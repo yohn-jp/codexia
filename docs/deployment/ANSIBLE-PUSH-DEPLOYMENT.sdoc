@@ -20,6 +20,8 @@ The [LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, initial deployment state mach
 
 The protected GitHub Actions workflow reaches the pinned SSH host through Cloudflare Access Service Auth and Tunnel. Ansible converges the rootless PostgreSQL and API Quadlets and controls the independent host publication gate. `site.yml` rejects the obsolete pull-updater stages.
 
+Production Backend handoff, lifecycle Preflight and Bootstrap/backup-maintenance controller runners install the same pinned `mitogen==0.3.55` strategy used in disposable App/Auth/host CI, and set `ANSIBLE_STRATEGY=mitogen_linear`, its resolved plugin path and SSH pipelining. This replaces per-task default SSH module launch overhead with the persistent Python RPC connection; the canonical Ansible playbooks, authorized SSH identity, Cloudflare Access boundary, state admission and host-lock transaction remain unchanged. A successful disposable lifecycle is compatibility evidence, not a measurement of the production Tunnel/SSH latency.
+
 The protected controller generates its inventory and pins SSH. An isolated stage test can use its own inventory:
 
 ```bash
@@ -28,9 +30,11 @@ ansible-playbook -i /private/codexia-inventory.yml deploy/ansible/site.yml -e co
 
 Supported stages are `inspect`, `bootstrap`, `host`, `secrets`, `base`, `auth-runtime`, `deploy`, `deploy-lifecycle-fixture` and `restore-drill`. The lifecycle fixture stage runs only from the run-bound disposable GitHub Actions workflow; it is not a production operation.
 
-The `host` stage validates Ubuntu 26.04, systemd and cgroup v2, and creates or adopts the authorized service account. The `secrets` stage installs the two PostgreSQL credentials without implicit rotation. The `base` stage converges networks, volumes and PostgreSQL 17, verifies the existing host connector, and installs the initial closed publication gate. These stages do not publish new API images.
+The `host` stage validates Ubuntu 26.04, systemd and cgroup v2, and creates or adopts the authorized service account. The `secrets` stage installs the two PostgreSQL credentials without implicit rotation. The `base` stage converges networks, volumes and PostgreSQL 17, verifies the existing host connector, and installs the initial closed publication gate. These stages do not publish new API images. The base convergence stage combines its read-only PostgreSQL application role, database owner, and schema-object count observations into one authenticated `psql` query; approval and empty-schema guards are unchanged.
 
 The `deploy` stage requires a certified immutable Full image, main-source provenance certificate, and a compatible deployed UI epoch. It recovers interrupted transactions, serializes application changes, and observes candidate health. Before replacing an existing API it requires off-VM backup through the active Console revision and VM-local executor settings. Image-only updates refuse changed migration fingerprint, persistence format or API epoch. A failed candidate restores the prior Quadlet and release record.
+
+The certified digest pull remains synchronous: PR #1064's initial `async`/`async_status` overlap was removed because the warm-cache pull took ~80 ms versus ~190–210 ms for async start+join. A candidate is always checked against its immutable digest and embedded identity before staging or activation; a failed pull or changed installed identity remains fail-closed. First-activation clean-target admission uses a Node.js native filesystem observer and concurrent read-only systemctl/Podman/gate checks instead of a separate Bash process plus sequential external commands. It is invoked under the existing host lock and retains all missing, dangling-symlink, stale journal, service and container refusal conditions; no new transaction authority is created.
 <<<
 
 [[SECTION]]

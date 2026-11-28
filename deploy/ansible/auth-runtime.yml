@@ -256,7 +256,7 @@
 
 - name: Install the shared clean API target check
   ansible.builtin.copy:
-    src: "{{ repo_root }}/deploy/ansible/require-clean-api-target.sh"
+    src: "{{ repo_root }}/deploy/ansible/require-clean-api-target.mjs"
     dest: "{{ home }}/.local/bin/codexia-require-clean-api-target"
     owner: "{{ codexia_service_user }}"
     group: "{{ codexia_service_group | default(codexia_service_user) }}"

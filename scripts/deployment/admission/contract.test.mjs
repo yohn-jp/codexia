@@ -786,7 +786,7 @@ test('both first-owner launchers require a clean API target under the deployment
   const auth = path.join(home, '.config/codexia-auth');
   for (const dir of [bin, state, quadlet, auth]) mkdirSync(dir, { recursive: true });
   const guard = path.join(bin, 'codexia-require-clean-api-target');
-  copyFileSync(new URL('../../../deploy/ansible/require-clean-api-target.sh', import.meta.url), guard);
+  copyFileSync(new URL('../../../deploy/ansible/require-clean-api-target.mjs', import.meta.url), guard);
   chmodSync(guard, 0o700);
   const mock = (name, body) => writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o700 });
   mock('id', 'echo codexia');
@@ -845,7 +845,9 @@ test('both first-owner launchers require a clean API target under the deployment
     refused({ CONTAINER_STATUS: '0' }); // Includes a stopped container with no remaining unit.
     refused({ CONTAINER_STATUS: '125' });
     refused({ GATE_STATE: 'open' });
+    refused({ GATE_STATE: 'closed ' }); // Noncanonical whitespace cannot bypass the publication gate.
     refused({ MANAGEMENT_STATE: 'inactive' });
+    refused({ MANAGEMENT_STATE: 'active ' });
     refused({ UNIT_STATE: '', UNIT_STATUS: '1' }); // Unreachable user manager.
     refused({ UNIT_STATE: 'LoadState=loaded\nActiveState=inactive', UNIT_STATUS: '0' });
     refused({ UNIT_STATE: 'LoadState=not-found\nActiveState=active', UNIT_STATUS: '0' });
@@ -856,6 +858,15 @@ test('both first-owner launchers require a clean API target under the deployment
       symlinkSync('missing', marker);
       refused({});
       rmSync(marker);
+    }
+    // Preserve the prior clean-slot contract: unrelated temporary paths
+    // are not active recovery markers and must not block first enrollment.
+    for (const name of ['rollback-api.container.tmp', 'rollback-release.json.tmp', 'backup-transaction.tmp']) {
+      const extra = path.join(state, name);
+      writeFileSync(extra, 'unrelated');
+      const admitted = run();
+      assert.equal(admitted.status, 0, admitted.stderr);
+      rmSync(extra);
     }
   }
 });
