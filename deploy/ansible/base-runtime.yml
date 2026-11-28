@@ -397,22 +397,17 @@
       - sh
       - -U
       - codexia_admin
-- name: Inspect the application role before handling a retryable empty-cluster initialization
+# Query global role/database metadata and the application catalog on one
+# PostgreSQL connection. Three individual podman exec/psql startups are unnecessary.
+- name: Observe application role, database owner and object count in one query
   ansible.builtin.command:
-    argv: "{{ base_runtime_admin_psql + ['-qAt', '-d', 'postgres', '-c', \"SELECT count(*) FROM pg_roles WHERE rolname='codexia'\"] }}"
-  register: base_runtime_app_role_count
-  changed_when: false
-- name: Inspect the existing application database owner
-  ansible.builtin.command:
-    argv: "{{ base_runtime_admin_psql + ['-qAt', '-d', 'postgres', '-c', \"SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='codexia'\"] }}"
-  register: base_runtime_app_database_owner
-  changed_when: false
-- name: Count application objects before any missing-role repair
-  ansible.builtin.command:
-    argv: "{{ base_runtime_admin_psql + ['-qAt', '-d', 'codexia', '-c', base_runtime_object_count_sql] }}"
+    argv: "{{ base_runtime_admin_psql + ['-qAt', '-d', 'codexia', '-c', base_runtime_catalog_sql] }}"
   vars:
-    base_runtime_object_count_sql: >-
-        SELECT count(*) FROM (
+    base_runtime_catalog_sql: >-
+      SELECT
+        (SELECT count(*) FROM pg_roles WHERE rolname='codexia')::text || '|' ||
+        COALESCE((SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='codexia'), '') || '|' ||
+        (SELECT count(*) FROM (
           SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
           WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
             AND n.nspname !~ '^pg_toast' AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
@@ -423,17 +418,23 @@
           SELECT t.oid FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
           WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
             AND n.nspname !~ '^pg_toast' AND t.typelem = 0
-        ) AS application_objects
-  register: base_runtime_application_object_count
+        ) AS application_objects)::text
+  register: base_runtime_catalog_observation
   changed_when: false
+  failed_when: >-
+    base_runtime_catalog_observation.rc != 0 or
+    (base_runtime_catalog_observation.stdout.split('|') | length) != 3 or
+    base_runtime_catalog_observation.stdout.split('|')[0] not in ['0', '1'] or
+    not (base_runtime_catalog_observation.stdout.split('|')[2] is match('^[0-9]+$'))
+
 - name: Require explicit approval and a pristine schema before creating a missing application role
   ansible.builtin.assert:
     that:
       - codexia_database_initialization_approved | default(false) | bool
-      - base_runtime_app_database_owner.stdout == 'codexia_admin'
-      - base_runtime_application_object_count.stdout | int == 0
+      - base_runtime_catalog_observation.stdout.split('|')[1] == 'codexia_admin'
+      - base_runtime_catalog_observation.stdout.split('|')[2] | int == 0
     fail_msg: Missing application role is recoverable only for an explicitly approved empty PostgreSQL database.
-  when: base_runtime_app_role_count.stdout == '0'
+  when: base_runtime_catalog_observation.stdout.split('|')[0] == '0'
 - name: Reconcile a missing application role after an interrupted fresh initdb transaction
   no_log: true
   ansible.builtin.command:
@@ -457,7 +458,7 @@
       COMMIT;
   register: base_runtime_app_role_recovery
   changed_when: true
-  when: base_runtime_app_role_count.stdout == '0'
+  when: base_runtime_catalog_observation.stdout.split('|')[0] == '0'
 - name: Verify app and administrator role attributes without changing database state
   no_log: true
   ansible.builtin.command:
