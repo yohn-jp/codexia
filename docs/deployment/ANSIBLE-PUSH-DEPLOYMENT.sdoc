@@ -20,6 +20,8 @@ The [LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, initial deployment state mach
 
 The protected GitHub Actions workflow reaches the pinned SSH host through Cloudflare Access Service Auth and Tunnel. Ansible converges the rootless PostgreSQL and API Quadlets and controls the independent host publication gate. `site.yml` rejects the obsolete pull-updater stages.
 
+Production Backend handoff, lifecycle Preflight and Bootstrap/backup-maintenance controller runners install the same pinned `mitogen==0.3.55` strategy used in disposable App/Auth/host CI, and set `ANSIBLE_STRATEGY=mitogen_linear`, its resolved plugin path and SSH pipelining. This replaces per-task default SSH module launch overhead with the persistent Python RPC connection; the canonical Ansible playbooks, authorized SSH identity, Cloudflare Access boundary, state admission and host-lock transaction remain unchanged. A successful disposable lifecycle is compatibility evidence, not a measurement of the production Tunnel/SSH latency.
+
 The protected controller generates its inventory and pins SSH. An isolated stage test can use its own inventory:
 
 ```bash
