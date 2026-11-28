@@ -294,7 +294,15 @@ test('auth configuration is staged before launch, with secret checks and canonic
   const installGuard = transactionTasks.find(task => task['ansible.builtin.assert']?.that?.some(rule =>
     rule.includes('CODEXIA_OIDC_')));
   assert.ok(installGuard, 'OIDC public configuration must be checked at admission');
-  assert.ok(transactionTasks.some(task => task.name === 'Verify every staged Better Auth Podman secret exists before activation'));
+  const secretProof = transactionTasks.find(task => {
+    const argv = task['ansible.builtin.command']?.argv;
+    return typeof argv === 'string' && argv.includes('codexia_auth_secret_names') &&
+      argv.includes('podman') && argv.includes('secret') && argv.includes('inspect');
+  });
+  assert.ok(secretProof, 'Podman must inspect every required secret by name');
+  assert.equal(secretProof.no_log, true, 'secret admission results stay private');
+  assert.match(secretProof.failed_when, /codexia_auth_secret_names/u,
+    'missing or replaced Podman secrets must prevent API activation');
   const candidate = transactionTasks.find(task =>
     task['ansible.builtin.copy']?.dest?.includes('codexia_candidate_unit_filename'));
   assert.ok(candidate, 'a digest-specific candidate is prepared outside the running writer');
