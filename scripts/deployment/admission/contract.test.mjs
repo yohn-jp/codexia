@@ -374,9 +374,9 @@ test('production admission reuses canonical runtime validators and checks exact 
   assert.deepEqual(networks['ansible.builtin.command'].argv.slice(5), ['codexia', 'codexia-data']);
   assert.match(networks.failed_when, /codexia-data\|bridge\|true/u);
   assert.match(networks.failed_when, /codexia\|bridge\|false/u);
-  const shell = transactionStages.find(task => task.name === 'Apply or recover the API Quadlet under the host lock')['ansible.builtin.shell'].cmd;
-  assert.match(shell, /systemctl --user show --property=SourcePath --value codexia-db\.service/u);
-  assert.match(shell, /gate_state="\$\(gate_control status\)"/u);
+  const source = readFileSync(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url), 'utf8');
+  assert.match(source, /'--property=SourcePath'/u);
+  assert.match(source, /gate\('status'\)/u);
 });
 
 test('unchanged API skips redundant systemd reload but repairs the missing activation link', () => {
@@ -519,15 +519,14 @@ test('Better Auth activation uses protected staged settings on a fresh or existi
   assert.equal(validateOidcTuple('CODEXIA_OIDC_ISSUER=https://idp.example\nCODEXIA_OIDC_ISSUER=https://idp.example\nCODEXIA_OIDC_CLIENT_ID=codexia\nCODEXIA_OIDC_CLIENT_ID=codexia'), false,
     'duplicate OIDC values are rejected');
 
-  const transaction = transactionTasks.find(task => task.name === 'Apply or recover the API Quadlet under the host lock');
-  const shell = transaction['ansible.builtin.shell'].cmd;
-  const backup = shell.indexOf('deploy-backup');
-  const verifyClients = shell.indexOf('/app/node_modules/@codexia/api/dist/verify-auth-clients.js', backup);
-  const installCandidate = shell.indexOf('install -m 0600 "$candidate_unit" "$active_unit"');
-  assert.ok(backup >= 0 && verifyClients > backup && installCandidate > verifyClients,
-    'Better Auth client checks must follow encrypted backup and precede candidate installation');
-  assert.match(shell, /authSettingsSha256/u);
-  assert.match(shell, /restore_previous/u);
+  const source = readFileSync(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url), 'utf8');
+  const backup = source.indexOf("'deploy-backup'");
+  const verified = source.indexOf("runAuth(cfg,'/app/node_modules/@codexia/api/dist/verify-auth-clients.js')", backup);
+  const activate = source.indexOf('install(cfg.candidateUnit,active)', verified);
+  assert.ok(backup >= 0 && verified > backup && activate > verified,
+    'client verification must follow encrypted backup and precede candidate activation');
+  assert.match(source, /authSettingsSha256/u);
+  assert.match(source, /restorePrevious/u);
 
   const betterAuthUnit = readFileSync(new URL('../../../deploy/quadlet/codexia-api.container', import.meta.url), 'utf8');
   assert.doesNotMatch(betterAuthUnit, /CODEXIA_AUTH_TOKEN|codexia-auth-token/u);
