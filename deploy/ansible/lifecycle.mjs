@@ -166,12 +166,12 @@ function parseIntent() {
   return { ...v, prior: prior?.image };
 }
 async function stopLoadedAPI() {
-  const load = await sys('--user', 'show', '--property=LoadState', '--value', 'codexia-api.service');
+  const load = await sys('--user', 'show', '--property=LoadState', '--value', 'codexia-api.service').catch(() => { throw Error('Could not inspect systemd load state for codexia-api.service'); });
   if (load === 'not-found') return false;
   requireState(load === 'loaded', 'Unexpected systemd load state during recovery');
-  await sys('--user', 'stop', 'codexia-api.service');
-  requireState((await sys('--user', 'show', '--property=ActiveState', '--value', 'codexia-api.service')) === 'inactive',
-    'Systemd API remained active after stop');
+  await sys('--user', 'stop', 'codexia-api.service').catch(() => { throw Error('Could not stop and verify the active API'); });
+  const stopped = await sys('--user', 'show', '--property=ActiveState', '--value', 'codexia-api.service').catch(() => { throw Error('Could not stop and verify the active API'); });
+  requireState(stopped === 'inactive', 'Could not stop and verify the active API');
   return true;
 }
 async function recover() {
@@ -180,7 +180,10 @@ async function recover() {
   requireState(regular(intent, false), 'Deployment journal is not a regular file');
   let v;
   try { v = parseIntent(); }
-  catch (err) { throw Error('Invalid deployment transaction or prior release snapshot; recovery state retained'); }
+  catch (err) {
+    if (err.message?.includes('Legacy v1 transaction')) throw err;
+    throw Error('Invalid deployment transaction or prior release snapshot; recovery state retained');
+  }
   if (v.phase === 'committed') {
     const [stateGate, source, activeStatus, running] = await Promise.all([
       gate('status'), sys('--user', 'show', '--property=SourcePath', '--value', 'codexia-api.service'),
@@ -203,7 +206,7 @@ async function recover() {
     requireState(presence.ok, 'Could not inspect orphan API container');
     if (presence.code === 0)
       requireState((await pod('inspect', '--format', '{{.State.Running}}', 'codexia-api')) === 'false',
-        'Orphan API container is still running');
+        'API container may still be running without a loaded systemd unit; recovery intent retained');
   }
   if (v.hadUnit) {
     install(path.join(state, 'rollback-api.container'), active);
@@ -214,7 +217,8 @@ async function recover() {
       pod('inspect', '--format', '{{.State.Health.Status}}', 'codexia-api'),
       pod('inspect', '--format', '{{.ImageName}}', 'codexia-api'),
     ]);
-    requireState(healthState === 'healthy' && image === v.prior, 'Recovered prior API is not the exact healthy writer');
+    requireState(healthState === 'healthy', 'Prior API did not recover from interrupted deployment');
+    requireState(image === v.prior, 'Recovered API image does not match the recorded prior release');
   } else {
     remove(active);
     if (v.apiLinkCreated && exists(link)) {
@@ -463,7 +467,7 @@ async function restorePrevious(s) {
     if (s.backupPendingId)
       await tryStep(() => checked(backupControl, ['deploy-interrupted', s.backupPendingId], { inheritLock: true }));
   }
-  if (!failed) cleanJournal();
+  if (!failed) { cleanJournal(); fsyncDirectory(state); }
   s.checkpoint('rollback');
   return !failed;
 }
