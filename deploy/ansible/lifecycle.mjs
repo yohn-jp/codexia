@@ -6,7 +6,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFile, spawnSync } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -68,8 +68,26 @@ function fsyncDirectory(directory) {
 function commitJSON(file, value) { const tmp = file + '.tmp'; durableWrite(tmp, value); fs.renameSync(tmp, file); fsyncDirectory(path.dirname(file)); }
 function cleanJournal() { remove(intent, intent + '.tmp', release + '.tmp', path.join(state, 'rollback-api.container'), path.join(state, 'rollback-release.json')); }
 
-function command(program, args, { allow = [0], input, timeout = 120000, log = false } = {}) {
+function command(program, args, { allow = [0], input, timeout = 120000, log = false, inheritLock = false } = {}) {
   return new Promise(resolve => {
+    if (inheritLock) {
+      const stdio = ['pipe', 'pipe', 'pipe', ...Array(6).fill('ignore'), 9];
+      const child = spawn(program, args, { stdio });
+      let stdout = '', stderr = '';
+      const deadline = setTimeout(() => child.kill('SIGKILL'), timeout);
+      child.stdout.setEncoding('utf8');
+      child.stderr.setEncoding('utf8');
+      child.stdout.on('data', part => { stdout += part; if (stdout.length > 8 * 1024 * 1024) child.kill(); });
+      child.stderr.on('data', part => { stderr += part; if (stderr.length > 8 * 1024 * 1024) child.kill(); });
+      child.on('error', () => {});
+      child.on('close', rc => {
+        clearTimeout(deadline);
+        const code = rc ?? -1;
+        resolve({ code, ok: allow.includes(code), stdout: stdout.replace(/\n+$/u, ''), stderr: log ? stderr : '' });
+      });
+      child.stdin.end(input);
+      return;
+    }
     const child = execFile(program, args, { timeout, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8' }, (err, stdout, stderr) => {
       const rc = err ? (typeof err.code === 'number' ? err.code : -1) : 0;
       resolve({ code: rc, ok: allow.includes(rc), stdout: stdout.replace(/\n+$/u, ''), stderr: log ? stderr : '' });
@@ -240,8 +258,13 @@ async function entry() {
   }
   const script = process.argv[1];
   requireState(script?.startsWith('/') && fs.existsSync(script), 'Executable lifecycle source is unavailable');
-  const spawned = spawnSync('flock', ['--exclusive', '--nonblock', '-E', '75', lock,
-    process.execPath, script, mode + '-locked'], { stdio: 'inherit', env: process.env });
+  // Descriptor 9 is the same independently verified lock inode used by the
+  // backup executor's --lock-fd=9 proof. Keep it inherited by the child process.
+  const fd9 = fs.openSync(lock, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_NOFOLLOW);
+  const descriptors = ['inherit', 'inherit', 'inherit', ...Array(6).fill('ignore'), fd9];
+  const spawned = spawnSync('flock', ['--exclusive', '--nonblock', '-E', '75', '9',
+    process.execPath, script, mode + '-locked'], { stdio: descriptors, env: process.env });
+  fs.closeSync(fd9);
   process.exit(spawned.status ?? 1);
 }
 entry().catch(err => { console.error(err.message ?? 'Host lifecycle failed'); process.exit(1); });
