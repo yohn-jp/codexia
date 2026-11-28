@@ -68,6 +68,4 @@ jobs:
           ANSIBLE_PLAYBOOK="$RUNNER_TEMP/codexia-ansible/bin/ansible-playbook" bash deploy/ansible/test-host-validation.sh
       - name: Exercise production Quadlet file admission
         if: steps.reuse.outputs.eligible != 'true'
-        env:
-          CODEXIA_LIFECYCLE_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: '"$RUNNER_TEMP/codexia-ansible/bin/python" -B deploy/ansible/test_deploy_quadlet_admission.py'
