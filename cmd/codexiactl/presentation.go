@@ -123,7 +123,7 @@ func detailBlock(message string, columns int) string {
 	}
 	var lines []string
 	for line := range strings.SplitSeq(wrapped, "\n") {
-		lines = append(lines, "  " + gutter + " " + line)
+		lines = append(lines, "  "+gutter+" "+line)
 	}
 	return strings.Join(lines, "\n")
 }
