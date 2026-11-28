@@ -285,6 +285,22 @@ func TestTerminalProtectedApprovalUsesHuhDefaultDeny(t *testing.T) {
 	}
 }
 
+func TestInstallationDetailBlocksStayWithinTTYWidth(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	message := "Cloudflare Device Flow target: https://codexia.yohn.jp; management codexia-ssh.yohn.jp.\nRequested scopes: zone:read account:read argotunnel.read"
+	for _, width := range []int{40, 80} {
+		view := detailBlock(message, width)
+		if !strings.Contains(view, "  | ") || strings.Contains(view, "\x1b[") {
+			t.Fatalf("detail block lacks accessible gutter or bypasses NO_COLOR: %q", view)
+		}
+		for line := range strings.SplitSeq(view, "\n") {
+			if got := lipgloss.Width(line); got > width {
+				t.Fatalf("detail at %d columns wrote %d-column line: %q", width, got, line)
+			}
+		}
+	}
+}
+
 func TestInstallationStagePanelsFitAndSanitize(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	for _, width := range []int{40, 80} {
