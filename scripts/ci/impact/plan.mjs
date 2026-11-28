@@ -118,7 +118,7 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'deploy/ansible/host.yml',
   'deploy/ansible/inspect.yml',
   'deploy/ansible/inventory.example.yml',
-  'deploy/ansible/push-deployment-recover.sh',
+  'deploy/ansible/lifecycle.mjs',
   'deploy/ansible/requirements.txt',
   'deploy/ansible/restore-drill.yml',
   'deploy/ansible/site.yml',
