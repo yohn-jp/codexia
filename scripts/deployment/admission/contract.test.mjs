@@ -35,19 +35,19 @@ test('production deployment consumes the verified Full digest and provenance cer
   assert.match(deploy.if, /needs\.verify-handoff\.outputs\.certified-full-image != ''/u);
   assert.match(deploy.if, /needs\.verify-handoff\.outputs\.deployment-certificate != ''/u);
 
-  const ssh = deploy.steps.find(step => step.name === 'Prepare pinned SSH identity');
+  const ssh = deploy.steps.find(step => step.run === 'bash deploy/ansible/prepare-deploy-ssh.sh');
   assert.ok(ssh, 'production deployment must prepare its dedicated SSH key and pinned host key');
   assert.equal(ssh.env.CODEXIA_DEPLOY_SSH_PRIVATE_KEY, '${{ secrets.CODEXIA_DEPLOY_SSH_PRIVATE_KEY }}');
   assert.equal(ssh.env.CODEXIA_DEPLOY_SSH_KNOWN_HOSTS, '${{ vars.CODEXIA_DEPLOY_SSH_KNOWN_HOSTS }}');
   assert.equal(ssh.env.CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET, '${{ vars.CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET }}');
   assert.equal(ssh.run, 'bash deploy/ansible/prepare-deploy-ssh.sh');
 
-  const liveUi = deploy.steps.find(step => step.name === 'Verify deployed frontend epoch and Access boundary for certified backend recovery');
+  const liveUi = deploy.steps.find(step => step.run === 'node scripts/release/frontend/verify-compatibility.mjs backend-preflight');
   assert.ok(liveUi, 'the job must admit the deployed frontend against the verified backend epoch before deployment');
   assert.equal(liveUi.env.CODEXIA_ACCESS_CLIENT_ID, '${{ secrets.CODEXIA_ACCESS_CLIENT_ID }}');
   assert.equal(liveUi.env.CODEXIA_EXPECTED_BACKEND_API_EPOCH, '${{ needs.verify-handoff.outputs.certified-full-api-epoch }}');
   assert.equal(liveUi.run, 'node scripts/release/frontend/verify-compatibility.mjs backend-preflight');
-  const ansible = deploy.steps.find(step => step.name === 'Converge certified backend digest');
+  const ansible = deploy.steps.find(step => step.run?.includes('ansible-playbook') && step.run.includes('deploy/ansible/site.yml'));
   assert.ok(ansible, 'production deployment must apply the digest through Ansible');
   assert.equal(ansible.env.CODEXIA_CERTIFIED_FULL_IMAGE, '${{ needs.verify-handoff.outputs.certified-full-image }}');
   assert.equal(ansible.env.CODEXIA_PROFILE, 'full');
@@ -59,7 +59,7 @@ test('production deployment consumes the verified Full digest and provenance cer
 });
 
 test('the convergence step forwards the certified identity, private certificate and typed approvals to Ansible', t => {
-  const converge = handoff.jobs['deploy-production'].steps.find(step => step.name === 'Converge certified backend digest');
+  const converge = handoff.jobs['deploy-production'].steps.find(step => step.run?.includes('ansible-playbook') && step.run.includes('deploy/ansible/site.yml'));
   const directory = mkdtempSync(path.join(tmpdir(), 'codexia-handoff-converge-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const bin = path.join(directory, 'codexia-ansible', 'bin');
@@ -453,14 +453,14 @@ test('production lifecycle preflight establishes Cloudflare SSH only for main in
   assert.match(job.if, /github.event.repository.default_branch == 'main'/u);
   assert.equal(job.permissions['id-token'], undefined, 'management uses a scoped Access Service Token');
   assert.ok(job.environment.includes('codexia-bootstrap') && job.environment.includes('codexia-production'));
-  const ssh = job.steps.find(step => step.name === 'Prepare runtime pinned SSH');
+  const ssh = job.steps.find(step => step.run === 'bash deploy/ansible/prepare-deploy-ssh.sh');
   assert.ok(ssh);
   assert.equal(ssh.env.CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET, '${{ vars.CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET }}');
   assert.equal(ssh.env.CODEXIA_MANAGEMENT_HOSTNAME, '${{ env.CODEXIA_MANAGEMENT_HOSTNAME }}');
   assert.equal(ssh.env.CODEXIA_SSH_ACCESS_CLIENT_ID, undefined, 'transport tokens are only available to SSH child processes');
   assert.equal(ssh.run, 'bash deploy/ansible/prepare-deploy-ssh.sh');
-  assert.ok(job.steps.some(step => step.name === 'Install checksum-pinned cloudflared client'));
-  const access = job.steps.find(step => step.name === 'Verify independent bootstrap identity and noninteractive sudo');
+  assert.ok(job.steps.some(step => step.run === 'bash scripts/deployment/ssh/install-cloudflared.sh'));
+  const access = job.steps.find(step => step.run?.includes("codexia-target 'sudo -n true'"));
   assert.equal(access.env.TUNNEL_SERVICE_TOKEN_ID, '${{ secrets.CODEXIA_SSH_ACCESS_CLIENT_ID }}');
   assert.equal(access.env.TUNNEL_SERVICE_TOKEN_SECRET, '${{ secrets.CODEXIA_SSH_ACCESS_CLIENT_SECRET }}');
 });
