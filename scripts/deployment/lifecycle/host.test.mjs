@@ -49,12 +49,8 @@ test('push-host fixture is a manual, isolated Ansible bootstrap proof', async ()
 test('disposable host CI selects pinned Mitogen without changing production SSH', async () => {
   for (const name of ['ansible-host.yml', 'push-host.yml']) {
     const workflow = await readFile(path.join(root, '.github/workflows', name), 'utf8');
-    assert.match(workflow, /mitogen==0\.3\.55/u, name);
-    assert.match(workflow, /ANSIBLE_STRATEGY=mitogen_linear/u, name);
-    assert.match(workflow, /ANSIBLE_STRATEGY_PLUGINS=\$plugin_dir/u, name);
-    assert.match(workflow, /mitogen_linear\.py/u, name);
-    assert.doesNotMatch(workflow, /ansible-doc.*mitogen_linear/u,
-      'Mitogen strategy does not include ansible-doc metadata');
+    assert.match(workflow, /scripts\/ci\/ansible\/strategy_env\.py/u, name);
+    assert.doesNotMatch(workflow, /mitogen==0\.3\.55/u, 'Mitogen version is pinned in requirements only');
   }
   const fixture = await readFile(path.join(root, 'deploy/ansible/test-host-integration.sh'), 'utf8');
   assert.match(fixture, /setfacl -m "u:\$uid:--x"/u);
