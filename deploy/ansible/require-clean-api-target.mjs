@@ -40,7 +40,7 @@ function status(command, args) {
     { encoding: 'utf8', timeout: 30000, maxBuffer: 65536 },
     (error, stdout) => resolve({
       code: error ? (typeof error.code === 'number' ? error.code : -1) : 0,
-      out: stdout.trim(),
+      out: stdout.replace(/\n+$/u, ''),
     }),
   ));
 }
@@ -70,7 +70,7 @@ requireState(api.code === 1, api.code === 0
 requireState(tunnel.code === 1, tunnel.code === 0
   ? 'Initial setup requires the obsolete rootless application Tunnel to be retired'
   : 'Could not verify that the obsolete application Tunnel is absent');
-const unitStates = userUnit.out.split(/\r?\n/u);
+const unitStates = userUnit.out.split('\n');
 requireState([0, 4].includes(userUnit.code) &&
   unitStates.includes('LoadState=not-found') && unitStates.includes('ActiveState=inactive'),
   'Initial setup requires a reachable user manager with no API service');
