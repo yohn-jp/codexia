@@ -528,12 +528,14 @@ test('production admission reuses canonical runtime validators and checks exact 
   assert.equal(preflightTask.when, 'not (codexia_lifecycle_fixture | default(false) | bool)');
   const checks = parse(readFileSync(new URL('../../../deploy/ansible/verify-deploy-base-runtime.yml', import.meta.url), 'utf8'));
   const quadlets = checks.find(task => task.name === 'Inspect every canonical base Quadlet without following links');
-  assert.deepEqual(quadlets.loop, [
+  const expectedQuadlets = [
     'codexia.network', 'codexia-data.network', 'codexia-postgres.volume', 'codexia-data.volume',
     'codexia-history.volume', 'codexia-db.container',
-  ]);
+  ];
+  assert.deepEqual(quadlets.codexia_quadlet_checksums, {directory: '{{ quadlet_dir }}', names: expectedQuadlets});
   const fileAdmission = checks.find(task => task.name ===
     'Require every base Quadlet to match the reviewed repository source');
+  assert.deepEqual(fileAdmission.loop, expectedQuadlets);
   assert.ok(fileAdmission['ansible.builtin.assert'].that.some(clause =>
     clause.includes("hash('sha256')")));
   const generatedOrigins = checks.find(task => task.name === 'Require PostgreSQL to originate from its canonical rootless Quadlet');
