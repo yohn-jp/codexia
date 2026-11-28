@@ -4,308 +4,548 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Codexia — 長編小説のためのセルフホスト型執筆環境</title>
-  <meta name="description" content="原稿・章立て・設定の控え・改稿履歴・承認制のAI提案をひとつの画面に収めた、長編小説のための個人用セルフホスト型執筆ソフトウェア。" />
+  <meta name="description" content="原稿・章立て・設定資料・改稿履歴・承認制のAI提案をひとつの机上に収めた、長編小説のための個人用セルフホスト型執筆ソフトウェア。" />
   <meta name="codexia-source" content="__SOURCE_SHA__">
-  <link rel="canonical" href="https://products.yohn.jp/codexia/">
-  <link rel="icon" href="./favicon.svg">
-  <link rel="stylesheet" href="./site.css">
+<link rel="canonical" href="https://products.yohn.jp/codexia/">
+<link rel="icon" href="./favicon.svg">
+<link rel="stylesheet" href="./site.css">
 </head>
 <body>
-  <a class="skip" href="#top">本文へ移動</a>
+<a class="skip" href="#top">本文へ移動</a>
 
   <!-- 1. Quiet Sticky Header -->
   <header class="site-header">
     <div class="header-inner">
       <a href="#top" class="brand-link">
-        <span class="brand-mark" aria-hidden="true">C</span>
-        <span class="brand-name">Codexia</span>
-        <span class="brand-sub">長編小説のための執筆環境</span>
+        <span class="brand-monogram" aria-hidden="true">C</span>
+        <span class="brand-title">Codexia</span>
+        <span class="brand-tagline">長編小説のための執筆環境</span>
       </a>
 
-      <div class="header-nav-group">
+      <div class="header-right">
         <nav class="header-nav" aria-label="ページ内移動">
-          <a href="#workspace">執筆画面プレビュー</a>
-          <a href="#scenes">執筆の場面</a>
-          <a href="#ownership">手元に置く仕組み</a>
+          <a href="#workspace">執筆画面</a>
+          <a href="#workflow">執筆の流れ</a>
+          <a href="#principles">設計と所有</a>
           <a href="#status">対応環境</a>
         </nav>
         <a
           href="https://github.com/yohn-jp/codexia"
           target="_blank"
           rel="noopener noreferrer"
-          class="header-source-link"
-        >ソースを見る ↗</a>
+          class="header-repo-link"
+        >GitHub ↗</a>
       </div>
     </div>
   </header>
 
   <main id="top">
-    <!-- 2. Section 1: Hero (Vertical Japanese Typography + Calm Whitespace) -->
-    <section class="hero-section" aria-labelledby="hero-heading">
-      <div class="hero-vertical-stage">
-        <h1 id="hero-heading" class="hero-vertical-title">
-          <span class="hero-vline">章を重ねても迷わない。</span>
-          <span class="hero-vline">長編を書き切るための執筆環境。</span>
+    <!-- 2. Hero Section: Direct Vertical Japanese Typography on Calm Paper Surface -->
+    <section class="hero-section" aria-labelledby="hero-title">
+      <div class="hero-vertical-wrap">
+        <h1 id="hero-title" class="hero-vertical-heading">
+          <span class="hero-vertical-line">章を重ねても、</span>
+          <span class="hero-vertical-line">物語の脈絡を手放さない。</span>
         </h1>
       </div>
 
-      <p class="hero-lead">
-        「あの人物の癖を第何章で書いたか」を探してファイルを遡るうちに、書きかけの一文の呼吸が途切れてしまう。Codexiaは、原稿・章立て・設定の控え・改稿履歴・承認制のAI提案をひとつの画面に収めた、個人用のセルフホスト型執筆ソフトウェアです。
-      </p>
+      <div class="hero-copy-block">
+        <p class="hero-lead">
+          人物の呼称や過去の伏線を確かめるために別ファイルを開いた瞬間、書きかけの一文の呼吸が途切れてしまう。Codexiaは、原稿・章立て・設定資料・改稿履歴・承認制のAI提案をひとつの机上に収めた、個人用のセルフホスト型執筆環境です。
+        </p>
 
-      <div class="hero-actions">
-        <a href="#workspace" class="btn-primary">執筆画面を触ってみる ↓</a>
-        <a
-          href="https://github.com/yohn-jp/codexia#readme"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="btn-secondary"
-        >READMEを読む ↗</a>
+        <div class="hero-actions">
+          <a href="#workspace" class="btn-solid">執筆画面を触ってみる ↓</a>
+          <a
+            href="https://github.com/yohn-jp/codexia#readme"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn-outline"
+          >README・仕様を確認 ↗</a>
+        </div>
+
+        <p class="hero-caption">
+          Windows / Chromium Desktop Web 対応 ・ 単一オーナーのセルフホスト構成
+        </p>
       </div>
-
-      <p class="hero-env-note">
-        Windows / Chromium Desktop Web 対応 ・ 単一オーナーのセルフホスト構成
-      </p>
     </section>
 
-    <!-- 3. Section 2: Full-Width High-Density Interactive Product Preview -->
-    <section id="workspace" class="workspace-section" aria-label="執筆画面の対話プレビュー">
-      <div class="preview-framing-bar">
-        <span class="preview-work-label">作品サンプル：『灰の書庫』</span>
-        <span class="preview-honest-badge">対話プレビュー（ブラウザ内の表示サンプル・外部通信やDB保存は行いません）</span>
+    <!-- 3. Interactive Workspace Section (Pre-rendered for JS-off visibility + In-place DOM updates) -->
+    <section id="workspace" class="workspace-section" aria-label="執筆ワークスペースの対話プレビュー">
+      <div class="workspace-caption-bar">
+        <span>作品サンプル：<strong class="workspace-sample-name">『灰の書庫』</strong></span>
+        <span>ブラウザ内プレビュー（外部通信およびデータベースへの保存は行いません）</span>
       </div>
 
-      <div id="workspace-window" class="workspace-window">
-        <!-- Top Workspace Toolbar -->
-        <div class="workspace-toolbar">
-          <div class="toolbar-left">
-            <span class="toolbar-app-mark" aria-hidden="true">C</span>
-            <span class="toolbar-work-title">Codexia / 灰の書庫</span>
-            <span class="toolbar-sep" aria-hidden="true">—</span>
-            <span id="toolbar-doc-status" class="toolbar-doc-status">第三章：硝子窓の降灰 — 第2稿</span>
+      <noscript><p>操作にはJavaScriptが必要です。初期原稿と設定資料は閲覧できます。</p></noscript>
+<div id="workspace-frame" class="workspace-frame" inert>
+        <!-- Top Workspace Bar -->
+        <div class="workspace-topbar">
+          <div class="topbar-doc-id">
+            <span class="topbar-mark" aria-hidden="true">C</span>
+            <span class="topbar-work-name">灰の書庫</span>
+            <span class="topbar-divider" aria-hidden="true">/</span>
+            <span id="topbar-chapter-meta" class="topbar-chapter-meta">03 硝子窓の降灰 — 第2稿</span>
           </div>
 
-          <div class="toolbar-controls">
-            <button
-              type="button"
-              id="focus-toggle-btn"
-              class="focus-toggle-btn"
-              aria-pressed="false"
-            >集中表示</button>
-
-            <div class="inspector-tablist" role="tablist" aria-label="右ペインの表示切替">
+          <div class="topbar-actions">
+            <!-- Interaction #5: Segmented Control with WAI-ARIA Roving Tabindex -->
+            <div class="segment-tablist" role="tablist" aria-label="作業モードの切替">
+              <span id="segment-thumb" class="segment-thumb" aria-hidden="true"></span>
               <button
                 type="button"
                 role="tab"
                 id="tab-knowledge"
-                class="inspector-tab"
-                data-tab="knowledge"
+                class="segment-tab"
+                data-mode="knowledge"
                 aria-selected="true"
-              >設定・根拠</button>
+                aria-controls="inspector-panel"
+                tabindex="0"
+              >執筆と根拠</button>
               <button
                 type="button"
                 role="tab"
                 id="tab-diff"
-                class="inspector-tab"
-                data-tab="diff"
+                class="segment-tab"
+                data-mode="diff"
                 aria-selected="false"
-              >改稿比較</button>
+                aria-controls="inspector-panel"
+                tabindex="-1"
+              >改稿履歴</button>
               <button
                 type="button"
                 role="tab"
                 id="tab-proposal"
-                class="inspector-tab"
-                data-tab="proposal"
+                class="segment-tab"
+                data-mode="proposal"
                 aria-selected="false"
+                aria-controls="inspector-panel"
+                tabindex="-1"
               >
-                <span>提案の確認</span>
-                <span id="pending-count-badge" class="pending-count-badge">2</span>
+                <span>MCP提案ゲート</span>
+                <span id="segment-pending-count" class="segment-count">(2)</span>
               </button>
             </div>
+
+            <!-- Interaction #3: Distraction-Free Focus Mode -->
+            <button
+              type="button"
+              id="focus-toggle-btn"
+              class="focus-mode-btn"
+              aria-pressed="false"
+            >集中表示</button>
           </div>
         </div>
 
-        <!-- 3-Pane Workspace Body -->
-        <div class="workspace-body">
-          <!-- Left Pane: Outline -->
-          <aside class="pane-outline" aria-label="章の構成">
-            <div class="pane-outline-inner">
-              <div>
-                <div class="pane-heading">
-                  <span>構成</span>
-                  <span>全4章</span>
-                </div>
-                <ul id="chapter-list" class="chapter-list"></ul>
-              </div>
+        <!-- Spatial Stage with Dynamic Vermilion SVG Bezier Overlay -->
+        <div id="workspace-stage" class="workspace-stage">
+          <!-- Interaction #2: Manuscript-to-Knowledge Vermilion SVG Tether -->
+          <svg id="workspace-tether-svg" class="workspace-tether-svg" aria-hidden="true">
+            <path id="tether-path" class="tether-path" d="" />
+            <circle id="tether-dot-start" class="tether-dot" cx="0" cy="0" r="2.5" />
+            <circle id="tether-dot-end" class="tether-dot" cx="0" cy="0" r="2.5" />
+          </svg>
 
-              <div class="outline-footnote">
-                <span class="outline-legend">
-                  <span class="chapter-pending-dot" aria-hidden="true"></span>
+          <div id="workspace-grid" class="workspace-grid">
+            <!-- Left Pane: Chapter Outline with Sliding Vermilion Bookmark -->
+            <aside id="pane-outline" class="pane-outline" aria-label="章の構成" aria-hidden="false">
+              <div class="pane-outline-inner">
+                <div>
+                  <div class="pane-header-line">
+                    <span>章一覧</span>
+                    <span>全4章</span>
+                  </div>
+
+                  <div id="chapter-list-wrap" class="chapter-list-wrap">
+                    <!-- Interaction #1: Sliding Bookmark Bar -->
+                    <span id="chapter-bookmark-bar" class="chapter-bookmark-bar" aria-hidden="true"></span>
+
+                    <ul id="chapter-list" class="chapter-list">
+                      <li>
+                        <button type="button" class="chapter-btn" data-chapter-id="ch01" aria-current="false">
+                          <span class="chapter-label-pair">
+                            <span class="chapter-code">01</span>
+                            <span class="chapter-name">序章</span>
+                          </span>
+                          <span class="chapter-pending-marker" hidden title="未判断の提案あり"></span>
+                        </button>
+                      </li>
+                      <li>
+                        <button type="button" class="chapter-btn" data-chapter-id="ch02" aria-current="false">
+                          <span class="chapter-label-pair">
+                            <span class="chapter-code">02</span>
+                            <span class="chapter-name">旧書庫</span>
+                          </span>
+                          <span class="chapter-pending-marker" title="未判断の提案あり"></span>
+                        </button>
+                      </li>
+                      <li>
+                        <button type="button" class="chapter-btn is-active" data-chapter-id="ch03" aria-current="true">
+                          <span class="chapter-label-pair">
+                            <span class="chapter-code">03</span>
+                            <span class="chapter-name">硝子窓の降灰</span>
+                          </span>
+                          <span class="chapter-pending-marker" title="未判断の提案あり"></span>
+                        </button>
+                      </li>
+                      <li>
+                        <button type="button" class="chapter-btn" data-chapter-id="ch04" aria-current="false">
+                          <span class="chapter-label-pair">
+                            <span class="chapter-code">04</span>
+                            <span class="chapter-name">閉ざされた書架</span>
+                          </span>
+                          <span class="chapter-pending-marker" hidden title="未判断の提案あり"></span>
+                        </button>
+                      </li>
+                    </ul>
+                  </div>
+                </div>
+
+                <div class="outline-legend-note">
+                  <span class="chapter-pending-marker" aria-hidden="true"></span>
                   <span>未判断の提案がある章</span>
-                </span>
-              </div>
-            </div>
-          </aside>
-
-          <!-- Center Pane: Manuscript -->
-          <div class="pane-manuscript">
-            <div class="manuscript-sheet">
-              <div class="manuscript-header">
-                <div class="manuscript-meta-row">
-                  <span id="manuscript-chapter-kicker" class="manuscript-chapter-kicker">第三章</span>
-                  <div id="revision-pill-bar" class="revision-pill-bar" role="group" aria-label="原稿の世代切替"></div>
                 </div>
-                <h2 id="manuscript-chapter-heading" class="manuscript-chapter-heading">硝子窓の降灰</h2>
               </div>
+            </aside>
 
-              <div id="manuscript-mode-guide" class="manuscript-mode-guide"></div>
+            <!-- Center Desk & Elevated Manuscript Sheet -->
+            <div class="pane-desk">
+              <article class="manuscript-sheet" aria-labelledby="manuscript-title">
+                <div>
+                  <header class="manuscript-head">
+                    <div class="manuscript-head-top">
+                      <span id="manuscript-kicker" class="manuscript-kicker">第三章</span>
+                      <div id="revision-strip" class="revision-strip" role="group" aria-label="原稿の世代切替">
+                        <button type="button" class="rev-btn" data-rev-slot="rev-1" aria-pressed="false">第1稿</button>
+                        <button type="button" class="rev-btn" data-rev-slot="rev-2" aria-pressed="true">第2稿</button>
+                        <button type="button" class="rev-btn" data-rev-slot="rev-3" aria-pressed="false" hidden>第3稿（提案反映）</button>
+                      </div>
+                    </div>
+                    <h2 id="manuscript-title" class="manuscript-title">硝子窓の降灰</h2>
+                  </header>
 
-              <div id="manuscript-prose" class="manuscript-prose"></div>
+                  <p id="manuscript-context-note" class="manuscript-context-note">
+                    本文の朱線語句を選択またはホバーすると、右側の設定資料と朱線で結ばれます。
+                  </p>
+
+                  <!-- Static initial prose ensures full readability even if JavaScript is disabled -->
+                  <div id="manuscript-prose" class="manuscript-prose">
+                    <p>塔の鐘が最後に鳴ったのは、港の霧が白い灰に変わった夕暮れだった。灰の書庫を取り巻く石畳から、足音と車輪の響きがひとつずつ遠のいていく。</p>
+                    <p>巡回の灯りを提げた佐伯 律は三階の廊下で立ち止まり、冷え切った北窓に額を寄せて運河の向こうを窺った。硝子の桟には、十二年前の降灰記録に記されたものと同じ細い灰が積もり始めていた。</p>
+                    <p>上着のポケットには、昼間に目録室で見つけた第四書架の鍵が沈んでいる。館内の柱時計が九時を打つと、律は地下へ降りる階段の前へ引き返した。</p>
+                  </div>
+                </div>
+
+                <footer class="manuscript-foot">
+                  <span id="manuscript-char-count">表示文字数：223字（抜粋）</span>
+                  <span id="manuscript-rev-id">世代：ch03 / r02</span>
+                </footer>
+              </article>
             </div>
 
-            <div class="manuscript-footer-meta">
-              <span id="manuscript-char-count"></span>
-              <span id="manuscript-rev-meta"></span>
-            </div>
+            <!-- Right Pane: Persistent Keyed Subpanels (Zero innerHTML destruction) -->
+            <aside
+              id="pane-inspector"
+              class="pane-inspector"
+              aria-label="設定資料・改稿履歴・提案の確認"
+              aria-hidden="false"
+            >
+              <div id="inspector-panel" class="pane-inspector-inner" role="tabpanel" aria-labelledby="tab-knowledge">
+
+                <!-- Subpanel A: Knowledge Cards -->
+                <div id="subpanel-knowledge" class="inspector-subpanel">
+                  <div class="pane-header-line">
+                    <span>設定資料（Knowledge）</span>
+                    <span>4件</span>
+                  </div>
+
+                  <div id="knowledge-card-list" class="knowledge-card-list">
+                    <article class="knowledge-card is-selected" data-kcard-id="saeki">
+                      <button type="button" class="knowledge-card-btn" data-select-knowledge="saeki" aria-pressed="true">
+                        <span class="knowledge-card-term">佐伯 律</span>
+                        <span class="knowledge-card-meta">登場人物 ・ 第一章より</span>
+                      </button>
+                      <div class="knowledge-card-body">
+                        <p>二十九歳。灰の書庫に勤める司書補。幼少期の火傷により左手の薬指に浅い痕が残り、考えごとをするとき親指で触れる癖がある。</p>
+                        <div class="knowledge-jump-bar" data-jump-container="saeki"></div>
+                      </div>
+                    </article>
+
+                    <article class="knowledge-card" data-kcard-id="ash-archive">
+                      <button type="button" class="knowledge-card-btn" data-select-knowledge="ash-archive" aria-pressed="false">
+                        <span class="knowledge-card-term">灰の書庫</span>
+                        <span class="knowledge-card-meta">舞台 ・ 第一章より</span>
+                      </button>
+                      <div class="knowledge-card-body">
+                        <p>運河沿いに残る煉瓦造り三階建ての旧湾岸保存書庫。降灰から蔵書を守るため、すべての窓が木製の二重窓に改修されている。</p>
+                        <div class="knowledge-jump-bar" data-jump-container="ash-archive"></div>
+                      </div>
+                    </article>
+
+                    <article class="knowledge-card" data-kcard-id="ash-record">
+                      <button type="button" class="knowledge-card-btn" data-select-knowledge="ash-record" aria-pressed="false">
+                        <span class="knowledge-card-term">降灰記録</span>
+                        <span class="knowledge-card-meta">資料 ・ 第一章より</span>
+                      </button>
+                      <div class="knowledge-card-body">
+                        <p>十二年前の冬、旧製紙工場跡から街へ降り積もった白灰の観測日誌。湿気を含むと硝子に固着する性質が記されている。</p>
+                        <div class="knowledge-jump-bar" data-jump-container="ash-record"></div>
+                      </div>
+                    </article>
+
+                    <article class="knowledge-card" data-kcard-id="fourth-key">
+                      <button type="button" class="knowledge-card-btn" data-select-knowledge="fourth-key" aria-pressed="false">
+                        <span class="knowledge-card-term">第四書架の鍵</span>
+                        <span class="knowledge-card-meta">物品 ・ 第二章より</span>
+                      </button>
+                      <div class="knowledge-card-body">
+                        <p>地下の閉鎖区画にある第四書架を開く真鍮の鍵。前任の主任司書が貸出簿の見返しに挟み残しており、番号刻印が半分削れている。</p>
+                        <div class="knowledge-jump-bar" data-jump-container="fourth-key"></div>
+                      </div>
+                    </article>
+                  </div>
+                </div>
+
+                <!-- Subpanel B: Revision History -->
+                <div id="subpanel-diff" class="inspector-subpanel" hidden>
+                  <div class="pane-header-line">
+                    <span id="diff-pane-title">改稿履歴（第三章）</span>
+                    <span id="diff-pane-count">2世代</span>
+                  </div>
+
+                  <div class="rev-card-list">
+                    <button type="button" class="rev-history-btn" data-rev-card="rev-3" aria-pressed="false" hidden>
+                      <div class="rev-history-top">
+                        <span class="rev-history-label" data-rev-label>第3稿（提案反映）</span>
+                        <span class="rev-history-code">r03</span>
+                      </div>
+                      <p class="rev-history-desc" data-rev-note></p>
+                    </button>
+
+                    <button type="button" class="rev-history-btn" data-rev-card="rev-2" aria-pressed="true">
+                      <div class="rev-history-top">
+                        <span class="rev-history-label" data-rev-label>第2稿</span>
+                        <span class="rev-history-code">r02</span>
+                      </div>
+                      <p class="rev-history-desc" data-rev-note></p>
+                    </button>
+
+                    <button type="button" class="rev-history-btn" data-rev-card="rev-1" aria-pressed="false">
+                      <div class="rev-history-top">
+                        <span class="rev-history-label" data-rev-label>第1稿</span>
+                        <span class="rev-history-code">r01</span>
+                      </div>
+                      <p class="rev-history-desc" data-rev-note></p>
+                    </button>
+                  </div>
+
+                  <p id="diff-helper-note" class="inspector-quiet-note"></p>
+                </div>
+
+                <!-- Subpanel C: MCP Proposal Gate (Persistent controls for focus preservation) -->
+                <div id="subpanel-proposal" class="inspector-subpanel" hidden>
+                  <div class="pane-header-line">
+                    <span>MCP提案ゲート</span>
+                    <span id="proposal-pane-count">1件</span>
+                  </div>
+
+                  <!-- Empty state when chapter has no proposal -->
+                  <div id="proposal-empty-box" class="inspector-quiet-note" hidden>
+                    <p id="proposal-empty-text"></p>
+                    <div id="proposal-pending-jumps" class="knowledge-jump-bar"></div>
+                  </div>
+
+                  <!-- Active Proposal Card -->
+                  <div id="proposal-gate-card" class="proposal-gate-card is-pending">
+                    <div class="proposal-meta-line">
+                      <span id="proposal-state-text" class="proposal-state-text is-pending">未判断の提案</span>
+                      <span class="rev-history-code">MCP経由</span>
+                    </div>
+
+                    <h3 id="proposal-heading" class="proposal-heading"></h3>
+                    <p id="proposal-rationale" class="proposal-rationale"></p>
+
+                    <button type="button" id="btn-prop-cite" class="proposal-cite-link"></button>
+
+                    <div class="proposal-diff-box">
+                      <div class="proposal-diff-item">
+                        <span class="proposal-diff-caption">変更前（第2稿）</span>
+                        <del id="proposal-before-text" class="diff-del"></del>
+                      </div>
+                      <div class="proposal-diff-item">
+                        <span class="proposal-diff-caption">提案表現</span>
+                        <ins id="proposal-after-text" class="diff-ins"></ins>
+                      </div>
+                    </div>
+
+                    <div class="proposal-actions-group">
+                      <div id="proposal-pending-actions" class="proposal-row-duo">
+                        <button type="button" id="btn-prop-approve" class="btn-gate-approve">承認して反映</button>
+                        <button type="button" id="btn-prop-reject" class="btn-gate-secondary">却下する</button>
+                      </div>
+                      <button type="button" id="btn-prop-diff" class="btn-gate-secondary" hidden>改稿履歴で差分を確認</button>
+                      <button type="button" id="btn-prop-reset" class="btn-gate-secondary" hidden>未判断に戻す</button>
+                    </div>
+                  </div>
+                </div>
+
+              </div>
+            </aside>
           </div>
-
-          <!-- Right Pane: Context Inspector -->
-          <aside class="pane-inspector" aria-label="設定・改稿・提案の確認">
-            <div id="inspector-inner" class="pane-inspector-inner"></div>
-          </aside>
         </div>
 
         <!-- Bottom Honest Status Bar -->
         <div class="workspace-statusbar" aria-live="polite">
-          <span id="statusbar-message">表示中：第三章「硝子窓の降灰」（第2稿）— 本文の朱線語句から設定の控えを参照できます</span>
-          <span>ブラウザ内サンプル動作</span>
+          <span id="workspace-status-msg">表示中：03「硝子窓の降灰」（第2稿）— 本文の朱線語句と設定資料が連動しています</span>
+          <span>Escキーで集中表示を解除</span>
         </div>
       </div>
     </section>
 
-    <!-- 4. Section 3: Four Concrete Writing Moments (2x2 Hairline Matrix) -->
-    <section id="scenes" class="scenes-section" aria-labelledby="scenes-heading">
-      <div class="scenes-inner">
-        <div class="scenes-header">
-          <h2 id="scenes-heading" class="section-title">執筆のなかの四つの場面</h2>
-          <p class="section-intro">
-            構想を練る日から最終稿を整える日まで、書き手が本文のリズムを手放さずに済むことを基準に画面を設計しています。
+    <!-- 4. Workflow Continuity Section -->
+    <section id="workflow" class="editorial-section" aria-labelledby="workflow-heading">
+      <div class="section-container">
+        <div class="section-header">
+          <h2 id="workflow-heading" class="section-heading">書く・確かめる・推敲するを分断しない。</h2>
+          <p class="section-lead">
+            長編の執筆では、本文を書く時間と同じくらい、過去の設定や改稿の経緯を確かめる時間が発生します。ツール間の往復で生じる思考の途切れを減らすための画面構成です。
           </p>
         </div>
 
-        <div class="scenes-matrix">
-          <article class="scene-cell">
-            <h3 class="scene-heading">一文の呼吸を止めずに確かめる</h3>
-            <p class="scene-body">
-              本文中の人物名や地名から、年齢・呼称・初出の章を同じ画面の脇に開けます。過去のファイルを探し回るうちに書きかけの文脈を見失うことがありません。
+        <div class="continuity-grid">
+          <article class="continuity-item">
+            <span class="continuity-num">01</span>
+            <h3 class="continuity-title">本文から根拠へ直接たどる</h3>
+            <p class="continuity-desc">
+              原稿内の人物名や舞台・資料の語句から、初出の章や設定の控えを同じ画面の脇に呼び出せます。別ウィンドウでメモ束を検索するあいだに一文の調子を見失うことがありません。
             </p>
           </article>
 
-          <article class="scene-cell">
-            <h3 class="scene-heading">消すことを恐れずに推敲する</h3>
-            <p class="scene-body">
-              章ごとに改稿履歴（Revision）を残し、前の稿との差分を朱字で見比べられます。いつでも元の表現に戻せる安心感が、思い切った削除や書き直しを支えます。
+          <article class="continuity-item">
+            <span class="continuity-num">02</span>
+            <h3 class="continuity-title">推敲の履歴を章ごとに残す</h3>
+            <p class="continuity-desc">
+              「最終稿_修正2」のようなファイル複製を作らずに、章単位で世代（Revision）を記録し、前の稿との句単位の差分を紙面上で静かに見比べられます。
             </p>
           </article>
 
-          <article class="scene-cell">
-            <h3 class="scene-heading">AIの提案と、自分の筆致を分ける</h3>
-            <p class="scene-body">
-              MCP経由でAIに設定照合や推敲案を求められますが、AIが原稿を直接書き換えることはありません。採用するかどうかは常に書き手自身の承認を通ります。
+          <article class="continuity-item">
+            <span class="continuity-num">03</span>
+            <h3 class="continuity-title">AIの提案を承認境界で止める</h3>
+            <p class="continuity-desc">
+              設定の整合確認や推敲案をMCP経由で受け取れますが、外部クライアントが本文を直接書き換える権限は持ちません。承認・却下の判断は常に書き手の手元に残ります。
             </p>
           </article>
 
-          <article class="scene-cell">
-            <h3 class="scene-heading">構想から改稿までひとつの机に収める</h3>
-            <p class="scene-body">
-              章の並び、設定の控え、執筆中の本文を同じワークスペースで扱えます。メモアプリとエディタの間でテキストを貼り直す手間を省きます。
+          <article class="continuity-item">
+            <span class="continuity-num">04</span>
+            <h3 class="continuity-title">必要なときだけ紙面だけにする</h3>
+            <p class="continuity-desc">
+              集中表示に切り替えると章一覧と資料ペインが退き、コントラストを保った原稿用紙だけが机上に残ります。調べる場面と書き進める場面をひとつの画面で往還できます。
             </p>
           </article>
         </div>
       </div>
     </section>
 
-    <!-- 5. Section 4: Ownership from the Writer's Perspective -->
-    <section id="ownership" class="ownership-section" aria-labelledby="ownership-heading">
-      <div class="ownership-inner">
-        <h2 id="ownership-heading" class="section-title">何年もかける作品を、自分の手元に置く。</h2>
-        <p class="ownership-prose">
-          長編の完成には長い時間がかかります。外部サービスの終了や規約変更、仕様のブラックボックス化に作品を左右されないよう、Codexiaは自分のPC環境で動かすセルフホスト構成を採っています。
-        </p>
+    <!-- 5. Design Principles & Data Ownership Section -->
+    <section id="principles" class="editorial-section is-toned" aria-labelledby="principles-heading">
+      <div class="section-container">
+        <div class="section-header">
+          <h2 id="principles-heading" class="section-heading">何年もかける原稿を、自分の管理下に置く。</h2>
+          <p class="section-lead">
+            長編の執筆は年単位に及びます。外部クラウドの仕様変更やサービス終了に作品を預け切りにしないため、データの保存先と外部接続の境界を明確に設計しています。
+          </p>
+        </div>
 
-        <dl class="ownership-dl">
-          <div class="ownership-row">
-            <dt class="ownership-dt">
-              原稿と設定をひとつの正本へ
-              <span class="ownership-dt-sub">PostgreSQLによる一元管理</span>
+        <dl class="architecture-dl">
+          <div class="architecture-row">
+            <dt class="architecture-dt">
+              単一の正本管理
+              <span class="architecture-sub">PostgreSQLによる永続化</span>
             </dt>
-            <dd class="ownership-dd">
-              作品・本文・改稿履歴・設定（Knowledge）を単一のPostgreSQLデータベースで管理します。複数ファイルへの分散による世代の食い違いを防ぎます。
+            <dd class="architecture-dd">
+              作品構成・本文・改稿履歴（Revision）・設定資料（Knowledge）を、自身の環境で稼働する単一のPostgreSQLデータベースに格納します。テキストファイルの散逸や世代の食い違いを防ぎます。
             </dd>
           </div>
 
-          <div class="ownership-row">
-            <dt class="ownership-dt">
-              権限と承認の分離
-              <span class="ownership-dt-sub">MCPによる外部AI接続</span>
+          <div class="architecture-row">
+            <dt class="architecture-dt">
+              外部AIとの権限分離
+              <span class="architecture-sub">Model Context Protocol (MCP)</span>
             </dt>
-            <dd class="ownership-dd">
-              Model Context Protocolを通じて外部のAIクライアントと接続します。参照や提案の権限と、本文を更新する書き手の承認を明確に分けています。
+            <dd class="architecture-dd">
+              MCPを通じてAIクライアントから作品コンテキストの参照や改稿提案を行えますが、原稿の正本を更新できるのは書き手自身の承認操作のみに限定しています。
             </dd>
           </div>
 
-          <div class="ownership-row">
-            <dt class="ownership-dt">
-              いつでも持ち出せるデータ形式
-              <span class="ownership-dt-sub">ポータブルなJSONエクスポート</span>
+          <div class="architecture-row">
+            <dt class="architecture-dt">
+              作品の持ち出しと移行
+              <span class="architecture-sub">ポータブルJSONエクスポート</span>
             </dt>
-            <dd class="ownership-dd">
-              作品データはポータブルなJSON形式で書き出せます。復旧や移行の条件もリポジトリで公開しており、特定の環境に作品を閉じ込めません。
+            <dd class="architecture-dd">
+              特定のソフトウェアに原稿を閉じ込めないよう、章・改稿履歴・設定資料を含む構造化JSONでの書き出しに対応し、復旧や移行の条件もリポジトリで公開しています。
+
+              <details class="export-details">
+                <summary class="export-summary">書き出しデータの構造イメージを確認する</summary>
+                <pre class="export-pre">{
+  "work": { "slug": "ash-archive", "title": "灰の書庫" },
+  "chapters": [
+    { "order": 3, "title": "硝子窓の降灰", "activeRevision": "r02" }
+  ],
+  "knowledge": [
+    { "term": "佐伯 律", "category": "登場人物", "originChapter": 1 }
+  ]
+}</pre>
+              </details>
             </dd>
           </div>
         </dl>
       </div>
     </section>
 
-    <!-- 6. Section 5: Honest Product Status Table -->
-    <section id="status" class="status-section" aria-labelledby="status-heading">
-      <div class="status-inner">
-        <h2 id="status-heading" class="section-title">対応環境と現在のステータス</h2>
-        <p class="section-intro">
-          現在サポートしている執筆環境と、今後の設計目標を明確に分けて公開しています。
-        </p>
+    <!-- 6. Honest Product Status Ledger -->
+    <section id="status" class="editorial-section" aria-labelledby="status-heading">
+      <div class="section-container">
+        <div class="section-header">
+          <h2 id="status-heading" class="section-heading">対応環境と開発ステータス</h2>
+          <p class="section-lead">
+            現在利用できる執筆環境と、構想・停止中のターゲットを混同しないよう、実装の現状をそのまま公開しています。
+          </p>
+        </div>
 
-        <div class="status-table-wrap">
-          <table class="status-table">
+        <div class="status-ledger-wrap">
+          <table class="status-ledger">
             <thead>
               <tr>
-                <th scope="col">区分</th>
+                <th scope="col">状態</th>
                 <th scope="col">対象環境</th>
-                <th scope="col">現在の状況</th>
+                <th scope="col">提供範囲と現在の状況</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td><span class="badge-supported">対応対象</span></td>
-                <td class="target-env-name">Windows / Chromium Desktop Web</td>
-                <td class="target-env-desc">現在サポートされる作者向け執筆環境。単一オーナーのセルフホスト構成。</td>
+                <td class="status-state-active">対応対象</td>
+                <td class="status-target-primary">Windows / Chromium Desktop Web</td>
+                <td class="status-note">現在サポートしている作者向け執筆環境。単一オーナーによるセルフホスト構成を前提としています。</td>
               </tr>
               <tr>
-                <td><span class="badge-unreleased">未提供（設計目標）</span></td>
-                <td class="target-env-muted">iOS / Native SwiftUI</td>
-                <td class="target-env-desc">今後の設計目標。開発・自動検証は停止中で、配布と実機受入は未完了。</td>
+                <td class="status-state-paused">未提供（停止中）</td>
+                <td class="status-target-muted">iOS / Native SwiftUI</td>
+                <td class="status-note">将来の設計目標。現在は開発および自動検証を停止しており、配布と実機受入は未完了です。</td>
               </tr>
             </tbody>
           </table>
         </div>
 
-        <div class="status-readme-row">
+        <div class="status-footer-link">
           <a
             href="https://github.com/yohn-jp/codexia#readme"
             target="_blank"
             rel="noopener noreferrer"
-            class="text-arrow-link"
-          >最新の状況を GitHub の README で確認する ↗</a>
+            class="quiet-text-link"
+          >最新の構成要件と導入手順を README で読む ↗</a>
         </div>
       </div>
     </section>
@@ -321,13 +561,12 @@
 
       <div class="footer-links">
         <a href="https://github.com/yohn-jp/codexia" target="_blank" rel="noopener noreferrer">GitHub リポジトリ ↗</a>
-        <a href="https://github.com/yohn-jp/codexia#readme" target="_blank" rel="noopener noreferrer">README ↗</a>
+        <a href="https://github.com/yohn-jp/codexia#readme" target="_blank" rel="noopener noreferrer">README・仕様 ↗</a>
       </div>
     </div>
   </footer>
 
-  <!-- Centralized State Store & Interactive Preview Controller -->
+  <!-- Centralized State, Non-Destructive DOM Updates & rAF Geometry Tracking -->
   <script type="module" src="./site.js"></script>
-<noscript><p>操作プレビューにはJavaScriptが必要です。製品説明とREADMEは引き続き閲覧できます。</p></noscript>
 </body>
 </html>
