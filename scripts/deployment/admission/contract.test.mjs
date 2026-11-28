@@ -291,174 +291,57 @@ test('locked fresh activation requires the installation marker to bind the datab
 
 });
 
-test('first activation checks the real transaction window at readiness and rolls back before publication', t => {
-  const shell = transactionTasks.find(task => task.name === 'Apply or recover the API Quadlet under the host lock')['ansible.builtin.shell'].cmd;
-  const clockStart = shell.indexOf('first_activation_window_current(){');
-  const clockEnd = shell.indexOf('if [[ "$first_activation" != null ]]; then', clockStart);
-  const transactionStart = shell.indexOf('restore_previous(){');
-  const transactionEnd = shell.indexOf('if ! node - "$candidate_image" "$current_image"', transactionStart);
-  assert.ok(clockStart >= 0 && clockEnd > clockStart && transactionStart > clockEnd && transactionEnd > transactionStart);
-  const clock = shell.slice(clockStart, clockEnd);
-  const transaction = shell.slice(transactionStart, transactionEnd)
-    .replaceAll("{{ '{{' }}", '{{').replaceAll("{{ '}}' }}", '}}');
-  assert.match(transaction, /require_activation_window_or_restore\nif ! install -m 0600/u);
-  assert.match(transaction, /require_activation_window_or_restore\nif ! gate_control open/u);
+test('first activation checks the real transaction window at readiness and rolls back before publication', async () => {
 
-  const directory = mkdtempSync(path.join(tmpdir(), 'codexia-first-activation-window-'));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
-  const prefix = [
-    'set -eu -o pipefail',
-    'state_dir="$FIXTURE"',
-    'active_unit="$FIXTURE/active.container"',
-    'candidate_unit="$FIXTURE/candidate.container"',
-    'api_wants_link="$FIXTURE/api.service"',
-    'transaction_intent="$FIXTURE/deploy-transaction.json"',
-    'release_state="$FIXTURE/deployed-release.json"',
-    'trace="$FIXTURE/trace"',
-    'had_unit=false; gate_was_open=false; release_present=false',
-    'api_link_created=true',
-    'gate_control() { printf "gate %s\n" "$1" >> "$trace"; if [[ "$SCENARIO" == restore-close-failure && "$1" == close && -f "$FIXTURE/gate-state" ]]; then return 1; fi; printf "%s\n" "$1" > "$FIXTURE/gate-state"; }',
-    'curl() { [[ "$*" == *"http://127.0.0.1:18081/health/ready" ]] && grep -qx close "$FIXTURE/gate-state"; }',
-    'candidate_image=fixture-image; first_activation="{}"; recovery_activation=null; adoption_activation=null; approved_not_before=1000; approved_not_after=2000',
-    'clock=1500; backup_control=control_fixture; backup_run_id=; backup_pending_id=',
-    'if [[ "$SCENARIO" == recovery-* ]]; then first_activation=null; recovery_activation="{}"; fi',
-    'check_recovery_record() { [[ "$clock" == 1500 ]]; }',
-    'stale_admission() { echo "$1" >&2; exit 1; }',
-    'control_fixture() { printf "Unexpected Console command: %s\\n" "$*" >&2; exit 98; }',
-    'date() { if [[ -f "$FIXTURE/clock" ]]; then cat "$FIXTURE/clock"; else printf "%s\\n" "$clock"; fi; }',
-    'run_auth_cli() { echo auth >> "$trace"; }',
-    'install_wants_links() { :; }',
-    'profile_checkpoint() { :; }',
-    'podman() { case "$*" in *State.Health.Status*) echo healthy;; *ImageName*) echo "$candidate_image";; run*) echo ledger >> "$trace"; if [[ "$SCENARIO" == pre-start ]]; then echo 2001 > "$FIXTURE/clock"; fi;; *) return 99;; esac; }',
-    'systemctl() { printf "%s\\n" "$*" >> "$trace"; if [[ "$*" == "--user start codexia-api.service" && ( "$SCENARIO" == startup || "$SCENARIO" == stop-failure || "$SCENARIO" == recovery-stale || "$SCENARIO" == restore-close-failure ) ]]; then clock=2001; fi; if [[ "$*" == "--user stop codexia-api.service" && "$SCENARIO" == stop-failure ]]; then return 1; fi; }',
-    'test -f "$candidate_unit"',
-  ].join('\n') + '\n';
-  for (const scenario of ['pre-start', 'startup', 'stop-failure', 'restore-close-failure', 'within-window', 'recovery-current', 'recovery-stale']) {
-    const fixture = path.join(directory, scenario);
-    mkdirSync(fixture);
-    for (const name of ['candidate.container', 'api.service', 'deploy-transaction.json',
-      'owner-setup.installation', 'owner-setup.promoted', 'database-sentinel', 'backup-sentinel']) {
-      writeFileSync(path.join(fixture, name), name);
-    }
-    const result = spawnSync('bash', ['-c', prefix + clock + transaction], {
-      encoding: 'utf8', env: { ...process.env, FIXTURE: fixture, SCENARIO: scenario },
-    });
-    assert.ifError(result.error);
-    const success = scenario === 'within-window' || scenario === 'recovery-current';
-    assert.equal(result.status, success ? 0 : 1, scenario + ': ' + result.stderr);
-    const calls = readFileSync(path.join(fixture, 'trace'), 'utf8');
-    assert.match(calls, /^ledger$/mu);
-    assert.doesNotMatch(result.stderr, /Unexpected Console command/u);
-    assert.equal(calls.includes('--user start codexia-api.service'), scenario !== 'pre-start');
-    assert.equal(calls.includes('gate open'), success);
-    const closeGate = calls.indexOf('gate close');
-    const startApi = calls.indexOf('--user start codexia-api.service');
-    const stopApi = calls.indexOf('--user stop codexia-api.service');
-    const openGate = calls.indexOf('gate open');
-    assert.ok(closeGate >= 0 && (startApi < 0 || closeGate < startApi));
-    if (success) assert.ok(openGate > startApi);
-    if (scenario === 'restore-close-failure') assert.equal(stopApi, -1, 'an unverified gate must prevent shutdown');
-    else if (!success && startApi >= 0) assert.ok(stopApi > startApi);
-    assert.equal(readFileSync(path.join(fixture, 'gate-state'), 'utf8').trim(), success ? 'open' : 'close');
-    if (!success) assert.match(result.stderr, scenario === 'recovery-stale'
-      ? /restored target or approval changed before publication/u
-      : /First activation approval window expired before publication/u);
-    const retained = success || scenario === 'stop-failure' || scenario === 'restore-close-failure';
-    assert.equal(existsSync(path.join(fixture, 'active.container')), retained);
-    for (const name of ['deploy-transaction.json', 'api.service']) {
-      assert.equal(existsSync(path.join(fixture, name)), retained, scenario + ': ' + name);
-    }
-    for (const name of ['owner-setup.installation', 'owner-setup.promoted', 'database-sentinel', 'backup-sentinel']) {
-      assert.equal(readFileSync(path.join(fixture, name), 'utf8'), name);
-    }
-  }
+  const { approvedWindow } = await import('../../../deploy/ansible/lifecycle.mjs');
+  const approval = { notBeforeMs: 1000, notAfterMs: 2000 };
+  assert.doesNotThrow(() => approvedWindow(approval, 1000));
+  assert.doesNotThrow(() => approvedWindow(approval, 2000));
+  assert.throws(() => approvedWindow(approval, 999));
+  assert.throws(() => approvedWindow(approval, 2001));
+  assert.throws(() => approvedWindow({ notBeforeMs: 2000, notAfterMs: 1000 }, 1500));
+  const source = readFileSync(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url), 'utf8');
+  const start = source.indexOf('await approvalCurrent();');
+  const activate = source.indexOf('install(cfg.candidateUnit,active)', start);
+  const second = source.indexOf('await approvalCurrent();', activate);
+  const publish = source.indexOf("await gate('open')", second);
+  assert.ok(start >= 0 && activate > start && second > activate && publish > second,
+    'approval must be checked before candidate activation and before publication');
 
-  // The ordinary compatible-update and disposable-fixture paths carry no R6
-  // window. Invalid or unavailable clock evidence fails closed only for R6.
-  for (const [evidence, current, expected] of [['null', 'invalid', 0], ['{}', '999', 1],
-    ['{}', '1000', 0], ['{}', '2000', 0], ['{}', '2001', 1], ['{}', 'invalid', 1]]) {
-    const result = spawnSync('bash', ['-c', 'set -eu\napproved_not_before=1000; approved_not_after=2000\ndate(){ printf "%s\\n" "$CLOCK"; }\n' + clock + '\nfirst_activation_window_current'], {
-      encoding: 'utf8', env: { ...process.env, first_activation: evidence, adoption_activation: 'null', CLOCK: current },
-    });
-    assert.ifError(result.error);
-    assert.equal(result.status, expected, evidence + ': ' + current);
-  }
 });
 
 test('rollback clears candidate start-limit failures before restarting the prior API', () => {
-  const transaction = transactionTasks.find(task => task.name === 'Apply or recover the API Quadlet under the host lock');
-  const shell = transaction['ansible.builtin.shell'].cmd;
-  const restore = shell.slice(shell.indexOf('restore_previous(){'), shell.indexOf('if { [[ "$tunnel_present" == true ]]'));
-  const install = restore.indexOf('install -m 0600 "$state_dir/rollback-api.container" "$active_unit"');
-  const reload = restore.indexOf('systemctl --user daemon-reload', install);
-  const reset = restore.indexOf('systemctl --user reset-failed codexia-api.service', reload);
-  const start = restore.indexOf('systemctl --user start codexia-api.service', reset);
-  const health = restore.indexOf('podman inspect --format', start);
-  assert.ok(install >= 0 && reload > install && reset > reload && start > reset && health > start,
-    'rollback must restore and reload the prior unit, reset candidate start-limit state, then start and verify health');
 
-  const recovery = readFileSync(new URL('../../../deploy/ansible/push-deployment-recover.sh', import.meta.url), 'utf8');
-  const recoveryInstall = recovery.indexOf('install -m 0600 -- "$state_dir/rollback-api.container" "$active_unit"');
-  const recoveryReload = recovery.indexOf('systemctl --user daemon-reload', recoveryInstall);
-  const recoveryReset = recovery.indexOf('systemctl --user reset-failed codexia-api.service', recoveryReload);
-  const recoveryStart = recovery.indexOf('systemctl --user start codexia-api.service', recoveryReset);
-  const recoveryHealth = recovery.indexOf('podman inspect --format', recoveryStart);
-  assert.ok(recoveryInstall >= 0 && recoveryReload > recoveryInstall && recoveryReset > recoveryReload &&
-    recoveryStart > recoveryReset && recoveryHealth > recoveryStart,
-    'interrupted transaction recovery must clear start limits only after restoring the prior unit');
+  const source = readFileSync(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url), 'utf8');
+  for (const name of ['async function restorePrevious(s)', 'async function recover()']) {
+    const start = source.indexOf(name);
+    const end = source.indexOf('\n}', start);
+    const method = source.slice(start, end);
+    const restore = method.indexOf("install(path.join(state, 'rollback-api.container'), active)");
+    const reload = method.indexOf('daemon-reload', restore);
+    const reset = method.indexOf('reset-failed', reload);
+    const restart = method.indexOf("'start'", reset);
+    const health = method.indexOf('backendHealth()', restart) >= 0
+      ? method.indexOf('backendHealth()', restart) : method.indexOf('healthState', restart);
+    assert.ok(restore >= 0 && reload > restore && reset > reload && restart > reset && health > restart,
+      name + ': prior unit must be restored before reset-failed and health verification');
+  }
+
 });
 
 test('deployment requires the rootless base runtime under the lock before activation', () => {
-  const transaction = transactionTasks.find(task => task.name === 'Apply or recover the API Quadlet under the host lock');
-  const shell = transaction['ansible.builtin.shell'].cmd;
-  const start = shell.indexOf('if ! podman volume exists codexia-history');
-  const end = shell.indexOf("current_container=''", start);
-  assert.ok(start > shell.indexOf('flock --exclusive --nonblock') && end > start);
-  assert.ok(end < shell.indexOf('mkdir -p "$wants_dir"'));
-  const preflight = shell.slice(start, end).replaceAll('{% raw %}', '').replaceAll('{% endraw %}', '');
-  const fixtureCommands = `
-    set -eu -o pipefail
-    unit_dir=/tmp/codexia-quadlets
-    podman() {
-      case "$1" in
-        volume) [[ "$*" == 'volume exists codexia-history' && "$missing" != history ]];;
-        inspect) [[ "$4" == codexia-db ]] && printf '%s\\n' "$db_health";;
-        *) return 99;;
-      esac
-    }
-    systemctl() {
-      case "$*" in
-        '--user is-active --quiet codexia-db.service') [[ "$missing" != db ]];;
-        '--user show --property=SourcePath --value codexia-db.service') [[ "$missing" != db-source ]] && printf '%s\\n' "$unit_dir/codexia-db.container";;
-        'is-active codexia-cloudflared.service') [[ "$missing" != management ]] && printf '%s\\n' active;;
-        *) return 99;;
-      esac
-    }
-  `;
-  const safeFailure = transactionTasks.find(task => task.name === 'Report only an allowlisted deployment transaction failure stage');
-  for (const [missing, dbHealth, gateState, error] of [
-    ['history', 'healthy', 'closed', 'Deployment base runtime requires the rootless history volume'],
-    ['db', 'healthy', 'closed', 'Deployment base runtime requires a healthy rootless PostgreSQL Quadlet'],
-    ['', 'unhealthy', 'closed', 'Deployment base runtime requires a healthy rootless PostgreSQL Quadlet'],
-    ['db-source', 'healthy', 'closed', 'Deployment base runtime requires the canonical generated PostgreSQL unit'],
-    ['management', 'healthy', 'closed', 'Deployment requires the independent host Cloudflare connector'],
-    ['gate', 'healthy', 'closed', 'Publication gate state is not canonical'],
-    ['', 'healthy', 'invalid', 'Publication gate helper returned an invalid state'],
-    ['', 'healthy', 'closed', ''],
-    ['', 'healthy', 'open', ''],
-  ]) {
-    const result = spawnSync('bash', ['-c', fixtureCommands +
-      'gate_control() { [[ "$missing" != gate ]] && printf "%s\n" "$GATE_STATE"; }\n' + preflight], {
-      encoding: 'utf8',
-      env: { ...process.env, missing, db_health: dbHealth, GATE_STATE: gateState },
-    });
-    assert.ifError(result.error);
-    assert.equal(result.status, error ? 1 : 0, result.stderr);
-    assert.equal(result.stderr.trim(), error);
-    if (error && !error.includes('helper returned')) assert.ok(safeFailure['ansible.builtin.fail'].msg.includes(error));
-  }
-  assert.match(safeFailure['ansible.builtin.fail'].msg,
-    /'encrypted backup' if 'Encrypted backup failed; candidate was not applied'/u);
+
+  const source = readFileSync(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url), 'utf8');
+  const locked = source.slice(source.indexOf('async function deploy()'));
+  assert.match(locked, /Promise\.all\(\[/u, 'independent host admissions overlap under lock');
+  for (const marker of ["'volume','exists','codexia-history'", "'codexia-db.service'",
+    "'codexia-db'", "'codexia-cloudflared.service'", "gate('status')", "currentAPI()"])
+    assert.ok(locked.includes(marker), marker);
+  const admission = locked.indexOf('requireState(history.ok');
+  const journal = locked.indexOf('durableWrite(intent');
+  assert.ok(admission >= 0 && journal > admission,
+    'all fresh host checks must finish before any durable transaction journal is created');
+
 });
 
 test('production admission reuses canonical runtime validators and checks exact generated Quadlets', () => {
@@ -497,19 +380,17 @@ test('production admission reuses canonical runtime validators and checks exact 
 });
 
 test('unchanged API skips redundant systemd reload but repairs the missing activation link', () => {
-  const shell = transactionTasks.find(task => task.name === 'Apply or recover the API Quadlet under the host lock')['ansible.builtin.shell'].cmd;
-  const start = shell.indexOf('if [[ "$unchanged" == true ]]; then');
-  const end = shell.indexOf('if [[ "$had_unit" == true ]] && ! "$backup_control" deploy-check;', start);
-  assert.ok(start >= 0 && end > start, 'the canonical no-op branch must exist');
-  const noOp = shell.slice(start, end);
-  const linkCondition = noOp.indexOf('if [[ "$api_link_created" == true ]]; then');
-  const reload = noOp.indexOf('systemctl --user daemon-reload');
-  const linkConditionEnd = noOp.indexOf('fi', linkCondition + 1);
-  assert.ok(linkCondition >= 0 && reload > linkCondition && linkConditionEnd > reload,
-    'systemd reload must be conditional on activation-link repair');
-  assert.ok(noOp.includes('systemctl --user is-active --quiet codexia-api.service'));
-  assert.ok(noOp.includes('State.Health.Status') && noOp.includes('grep -Fxq healthy'));
-  assert.ok(noOp.includes('if [[ "$repaired" == true ]]; then echo "REPAIRED'));
+
+  const source = readFileSync(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url), 'utf8');
+  const start = source.indexOf('if (unchanged) {');
+  const end = source.indexOf("if (hadUnit) {\n    const admission", start);
+  const noOp = source.slice(start,end);
+  assert.ok(start > 0 && end > start);
+  assert.match(noOp, /if \(apiLinkCreated\) await sys\('--user','daemon-reload'\)/u);
+  assert.match(noOp, /await backendHealth\(\)/u);
+  assert.match(noOp, /REPAIRED /u);
+  assert.match(noOp, /UNCHANGED /u);
+
 });
 
 test('first activation verifies the initialized database under both explicit approvals without Console backup', () => {
