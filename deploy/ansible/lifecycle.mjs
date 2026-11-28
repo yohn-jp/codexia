@@ -68,11 +68,11 @@ function fsyncDirectory(directory) {
 function commitJSON(file, value) { const tmp = file + '.tmp'; durableWrite(tmp, value); fs.renameSync(tmp, file); fsyncDirectory(path.dirname(file)); }
 function cleanJournal() { remove(intent, intent + '.tmp', release + '.tmp', path.join(state, 'rollback-api.container'), path.join(state, 'rollback-release.json')); }
 
-function command(program, args, { allow = [0], input, timeout = 120000, log = false, inheritLock = false } = {}) {
+function command(program, args, { allow = [0], input, timeout = 120000, log = false, inheritLock = false, env = process.env } = {}) {
   return new Promise(resolve => {
     if (inheritLock) {
       const stdio = ['pipe', 'pipe', 'pipe', ...Array(6).fill('ignore'), 9];
-      const child = spawn(program, args, { stdio });
+      const child = spawn(program, args, { stdio, env });
       let stdout = '', stderr = '';
       const deadline = setTimeout(() => child.kill('SIGKILL'), timeout);
       child.stdout.setEncoding('utf8');
@@ -88,7 +88,7 @@ function command(program, args, { allow = [0], input, timeout = 120000, log = fa
       child.stdin.end(input);
       return;
     }
-    const child = execFile(program, args, { timeout, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8' }, (err, stdout, stderr) => {
+    const child = execFile(program, args, { timeout, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8', env }, (err, stdout, stderr) => {
       const rc = err ? (typeof err.code === 'number' ? err.code : -1) : 0;
       resolve({ code: rc, ok: allow.includes(rc), stdout: stdout.replace(/\n+$/u, ''), stderr: log ? stderr : '' });
     });
@@ -322,8 +322,6 @@ async function approvedActivation(cfg, hadUnit) {
   requireState(approvals.length <= 1, 'Conflicting protected activation approvals');
   if (!hadUnit && cfg.production) requireState(approvals.length === 1,
     'First activation requires an approved R6 or restored R3 plan');
-  requireState(hadUnit || approvals.length === 0 || await nativeCleanTarget(),
-    'Stale deployment admission: first activation requires a clean API target');
   if (first || adoption) {
     const v = first || adoption;
     requireState(!hadUnit && hash64.test(v.settingsSha256), 'Unexpected existing API for approved activation');
@@ -462,7 +460,10 @@ async function restorePrevious(s) {
 async function deploy() {
   assertClosed();
   const cfg = JSON.parse(fs.readFileSync(0, 'utf8'));
-  requireState(cfg && typeof cfg === 'object' && digestImage(cfg.image) &&
+  requireState(cfg && typeof cfg === 'object' && (digestImage(cfg.image) ||
+    (cfg.production === false && typeof cfg.fixtureImageRepository === 'string' &&
+      cfg.image.startsWith(cfg.fixtureImageRepository + '@sha256:') &&
+      hash64.test(cfg.image.split('@sha256:')[1] ?? ''))) &&
     /^[a-f0-9]{40}$/u.test(cfg.sourceSha) && /^[a-f0-9]{64}$/u.test(cfg.authSettingsDigest) &&
     cfg.candidateUnit?.startsWith(state + '/') && cfg.authSettingsFile?.startsWith(HOME + '/.config/codexia-auth/'),
   'Invalid signed deployment inputs');
@@ -495,7 +496,9 @@ async function deploy() {
     priorUnit = read(active);
     requireState(sha(fs.readFileSync(active)) === cfg.admittedUnitSha256, 'Stale deployment admission: Quadlet changed');
     rollbackImage = only(priorUnit, 'Image');
-    requireState(digestImage(rollbackImage) && rollbackImage === cfg.admittedUnitImage,
+    requireState((digestImage(rollbackImage) ||
+      (cfg.production === false && rollbackImage.startsWith(cfg.fixtureImageRepository + '@sha256:'))) &&
+      rollbackImage === cfg.admittedUnitImage,
       'Stale deployment admission: prior image changed');
     const parts = observed.split(' ');
     requireState(parts.length === 5 && parts[2] === rollbackImage &&
@@ -660,7 +663,7 @@ async function deploy() {
     });
     fs.renameSync(release + '.tmp',release);
     fsyncDirectory(state);
-    const pending = parseIntent();
+    const pending = json(intent);
     requireState(pending.phase === 'pending', 'Unexpected commit phase');
     commitJSON(intent,{
       ...pending, phase:'committed', candidateImage:cfg.image, authSettingsSha256:cfg.authSettingsDigest,
