@@ -769,6 +769,7 @@ test('known operational inputs retain root proof and trace evidence for register
     ].includes(file)) expected.push('requirements-trace');
     if (file.startsWith('deploy/ansible/') && /\.ya?ml$/u.test(file) && !expected.includes('requirements-trace')) expected.push('requirements-trace');
     if (file === 'deploy/ansible/lifecycle.mjs' && !expected.includes('requirements-trace')) expected.push('requirements-trace');
+    if (file === 'scripts/ci/ansible/strategy_env.py' && !expected.includes('requirements-trace')) expected.push('requirements-trace');
     if (file.startsWith('deploy/cloudflare/') && file.endsWith('.json') && !expected.includes('requirements-trace')) expected.push('requirements-trace');
     if (isTraceTestSource(file) && !expected.includes('requirements-trace')) expected.push('requirements-trace');
     if (SWIFT_LINUX_RECIPES.includes(file)) expected.push('swift-linux');
