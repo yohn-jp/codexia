@@ -410,7 +410,7 @@
          'product publication gate admission' if 'Publication gate state is not canonical' in (codexia_deploy_transaction.stderr | default('')) else
          'off-VM backup admission' if 'Off-VM backup admission failed; candidate was not applied' in (codexia_deploy_transaction.stderr | default('')) else
          'encrypted backup' if 'Encrypted backup failed; candidate was not applied' in (codexia_deploy_transaction.stderr | default('')) else
-         'fresh database schema initialization' if 'Fresh database initialization failed' in (codexia_deploy_transaction.stderr | default('')) else
+         'fresh database schema initialization' if 'Fresh database initialization failed' in (codexia_deploy_transaction.stderr | default('')) or 'Fresh database schema verification failed' in (codexia_deploy_transaction.stderr | default('')) else
          'candidate API startup' if 'Candidate API failed to start' in (codexia_deploy_transaction.stderr | default('')) else
          'candidate API readiness' if 'Candidate API readiness failed' in (codexia_deploy_transaction.stderr | default('')) else
          'candidate image identity verification' if 'Candidate API image identity did not match' in (codexia_deploy_transaction.stderr | default('')) else
