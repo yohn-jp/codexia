@@ -42,7 +42,7 @@ grant_mitogen_traversal() {
     exit 1
   }
   local dir
-  for dir in "$repo_root/deploy/ansible" "$tmp"; do
+  for dir in "$repo_root/deploy/ansible" "$tmp" "$@"; do
     while [[ "$dir" != /home && "$dir" != / ]]; do
       if [[ -d "$dir" && -O "$dir" && ! -L "$dir" && ! -v mitogen_traversal_paths["$dir"] ]]; then
         sudo setfacl -m "u:$fixture_uid:--x" "$dir"
@@ -167,7 +167,7 @@ run_playbook() {
   local started_ms elapsed_ms
   started_ms=$(monotonic_ms)
   ANSIBLE_LOCAL_TEMP="$tmp/ansible-local" "$ANSIBLE_PLAYBOOK" -i "$tmp/inventory.yml" \
-    "$repo_root/deploy/ansible/site.yml" --extra-vars codexia_lifecycle_profile_backup=true "${shared_vars[@]}" --extra-vars "@$vars" >"$tmp/$name.log" 2>&1 || status=$?
+    "${4:-$repo_root/deploy/ansible/site.yml}" --extra-vars codexia_lifecycle_profile_backup=true "${shared_vars[@]}" --extra-vars "@$vars" >"$tmp/$name.log" 2>&1 || status=$?
   elapsed_ms=$(( $(monotonic_ms) - started_ms ))
   echo "LIFECYCLE_ANSIBLE_TIMING stage=$name duration_ms=$elapsed_ms status=$status"
   local timings="$fixture_home/.local/state/codexia-deploy/backup-release.timings"
@@ -227,7 +227,7 @@ $(if [[ -n "$fault_path" ]]; then printf 'codexia_lifecycle_fault_path: "%s"\n' 
 YAML
   local begin_ms elapsed_ms status=0
   begin_ms=$(monotonic_ms)
-  run_playbook "$tmp/deploy-vars.yml" "$log_name" || status=$?
+  run_playbook "$tmp/deploy-vars.yml" "$log_name" '' "${5:-}" || status=$?
   elapsed_ms=$(( $(monotonic_ms) - begin_ms ))
   node - "$report" "$log_name" "$elapsed_ms" "$status" <<'TIMING'
 const fs=require('node:fs');const [p,label,ms,exit]=process.argv.slice(2);const r=JSON.parse(fs.readFileSync(p,'utf8'));
@@ -235,6 +235,40 @@ r.timings ||= {}; (r.timings.ansible ||= []).push({label,durationMs:Number(ms),e
 fs.writeFileSync(p,JSON.stringify(r,null,2)+'\n',{mode:0o600});
 TIMING
   return "$status"
+}
+benchmark_candidate_identity() {
+  local key=$1 writer=$2 release=$3 base=${CODEXIA_LIFECYCLE_PR_BASE_SHA:-}
+  local module=deploy/ansible/library/codexia_candidate_identity.py
+  [[ -n "$base" ]] || return 0
+  [[ "$base" =~ ^[0-9a-f]{40}$ ]]
+  if git diff --quiet "$base"...HEAD -- "$module"; then return 0; else [[ $? == 1 ]]; fi
+
+  local started tree sample stage playbook expected timing
+  started=$(monotonic_ms)
+  tree=$(mktemp -d "$tmp/ansible-base.XXXXXX")
+  git archive "$base" | tar -x -C "$tree"
+  # The playbook revisions share one measurement callback and fixture.
+  cp "$repo_root/deploy/ansible/callback_plugins/codexia_profile.py" "$tree/deploy/ansible/callback_plugins/"
+  grant_mitogen_traversal "$tree/deploy/ansible"
+  echo "LIFECYCLE_IDENTITY_AB base=$base head=$source_sha strategy=$ANSIBLE_STRATEGY"
+  # The regular reapply has warmed HEAD. Warm the base, then reverse the pair.
+  for sample in base-warmup base-1 head-1 head-2 base-2; do
+    stage="identity-$sample"
+    playbook="$repo_root/deploy/ansible/site.yml"
+    expected=1
+    if [[ "$sample" == base-* ]]; then
+      playbook="$tree/deploy/ansible/site.yml"
+      [[ -f "$tree/$module" ]] || expected=4
+    fi
+    CODEXIA_PROFILE_CANDIDATE_IDENTITY=true run_deploy "$key" false '' "$stage" "$playbook"
+    grep -Fq 'Verified already active image ' "$tmp/$stage.log"
+    [[ "$(rootless_podman inspect --format '{{.Id}} {{.State.StartedAt}}' codexia-api)" == "$writer" ]]
+    [[ "$(rootless sha256sum "$fixture_home/.local/state/codexia-deploy/deployed-release.json" "$fixture_home/.config/containers/systemd/codexia-api.container")" == "$release" ]]
+    timing=$(grep -Ex "CODEXIA_CANDIDATE_IDENTITY_TIME tasks=$expected duration_ms=[0-9]+" "$tmp/$stage.log")
+    echo "LIFECYCLE_IDENTITY_AB stage=$stage ${timing#* }"
+  done
+  identity_benchmark_ms=$(( $(monotonic_ms) - started ))
+  record_phase_timing candidate_identity_comparison "$started"
 }
 observe_runtime() {
   local key=$1 role=$2
@@ -770,6 +804,7 @@ done
 
 observe_runtime same-digest-reapply "$initial_key"
 set_state same_digest_reapply PASS 'same immutable digest remained healthy with stable Quadlet and release record'
+benchmark_candidate_identity "$initial_key" "$before_repair" "$before_release"
 
 seed_database_sentinel
 if run_deploy "$update_key" false '' deploy-executor-missing; then
@@ -877,6 +912,7 @@ set_state database_volume_writer_quadlet_release_continuity PASS 'database senti
 }
 source "$repo_root/deploy/ansible/test-push-backup-host-lifecycle.sh"
 extraction_benchmark_ms=0
+identity_benchmark_ms=0
 scenario_started=$(monotonic_ms)
 case "${CODEXIA_LIFECYCLE_SCENARIO:?}" in
   app)
@@ -893,7 +929,7 @@ case "${CODEXIA_LIFECYCLE_SCENARIO:?}" in
     exit 1
     ;;
 esac
-record_phase_timing "${CODEXIA_LIFECYCLE_SCENARIO}_transitions" "$((scenario_started + extraction_benchmark_ms))"
+record_phase_timing "${CODEXIA_LIFECYCLE_SCENARIO}_transitions" "$((scenario_started + extraction_benchmark_ms + identity_benchmark_ms))"
 node - "$report" <<'REPORT_COMPLETE'
 const fs=require('node:fs');const p=process.argv[2],r=JSON.parse(fs.readFileSync(p,'utf8'));r.status='PASS';r.updatedAt=new Date().toISOString();fs.writeFileSync(p,JSON.stringify(r,null,2)+'\n',{mode:0o600});
 REPORT_COMPLETE
