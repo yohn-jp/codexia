@@ -179,14 +179,14 @@ test('lifecycle CI activates pinned Mitogen and profiles stage-specific Ansible 
   const lifecycle = workflow.jobs.lifecycle;
   const install = lifecycle.steps.find(step => step.name === 'Install disposable host and filesystem capabilities');
   assert.ok(install, 'the fixture must configure its Ansible controller');
-  assert.match(install.run, /mitogen==0\.3\.55/u);
-  assert.match(install.run, /ANSIBLE_STRATEGY=mitogen_linear/u);
-  assert.match(install.run, /ANSIBLE_STRATEGY_PLUGINS=\$plugin_dir/u);
-  assert.match(install.run, /mitogen_linear\.py/u);
-  assert.match(install.run, /-m py_compile.*codexia_profile\.py/u);
-  assert.doesNotMatch(install.run, /ansible-doc.*mitogen_linear/u,
-    'Mitogen has no ansible-doc metadata; its pinned strategy file is the contract');
-  assert.match(install.run, /ANSIBLE_CALLBACKS_ENABLED=codexia_profile/u);
+  const requirements = readFileSync(new URL('../../../deploy/ansible/requirements.txt', import.meta.url), 'utf8');
+  const strategySetup = readFileSync(new URL('../../../scripts/ci/ansible/strategy_env.py', import.meta.url), 'utf8');
+  assert.match(requirements, /^mitogen==0\.3\.55$/mu);
+  assert.match(install.run, /scripts\/ci\/ansible\/strategy_env\.py --profile/u);
+  assert.match(strategySetup, /ANSIBLE_STRATEGY.*STRATEGY/u);
+  assert.match(strategySetup, /mitogen_linear/u);
+  assert.match(strategySetup, /ANSIBLE_CALLBACKS_ENABLED/u);
+  assert.match(strategySetup, /ANSIBLE_SSH_PIPELINING/u);
   assert.ok(selectsPath(workflow.on.pull_request.paths, 'deploy/ansible/callback_plugins/codexia_profile.py'));
 
   const gather = site.tasks.find(task => task.name === 'Gather target host facts');
