@@ -108,6 +108,26 @@ var stageNames = [...]string{
 	"R5 Owner setup", "Handoff",
 }
 
+// detailBlock keeps ordinary evidence visually subordinate to the active
+// step instead of printing the same unstructured style as an action form.
+func detailBlock(message string, columns int) string {
+	message = safeTerminalText(message)
+	if columns < 32 {
+		return message
+	}
+	innerWidth := min(columns, 96) - 4
+	wrapped := lipgloss.Wrap(message, innerWidth, "/.-")
+	gutter := "|"
+	if _, noColor := os.LookupEnv("NO_COLOR"); !noColor {
+		gutter = lipgloss.NewStyle().Foreground(lipgloss.Cyan).Render(gutter)
+	}
+	var lines []string
+	for line := range strings.SplitSeq(wrapped, "\n") {
+		lines = append(lines, "  " + gutter + " " + line)
+	}
+	return strings.Join(lines, "\n")
+}
+
 // stageCard is a persistent, scrollback-friendly wizard step. It does not
 // infer completion from a step number: only explicit observed Results can do
 // that. Unlike an alternate-screen dashboard, evidence remains inspectable
