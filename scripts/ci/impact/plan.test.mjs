@@ -898,7 +898,7 @@ test('push backup changes and registered tests retain trace selection with indep
     'deploy/backup/backup.sh',
     'deploy/ansible/deploy.yml',
     'deploy/ansible/restore-drill.yml',
-    'deploy/ansible/push-deployment-recover.sh',
+    'deploy/ansible/lifecycle.mjs',
     'scripts/deployment/recovery/backup.test.mjs',
     'scripts/deployment/recovery/recovery.test.mjs',
     '.github/workflows/push-backup.yml',
