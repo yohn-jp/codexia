@@ -108,6 +108,28 @@ var stageNames = [...]string{
 	"R5 Owner setup", "Handoff",
 }
 
+// stageCard is a persistent, scrollback-friendly wizard step. It does not
+// infer completion from a step number: only explicit observed Results can do
+// that. Unlike an alternate-screen dashboard, evidence remains inspectable
+// after a dropped SSH session.
+func stageCard(step int, detail string, columns int) string {
+	if columns < 32 {
+		return fmt.Sprintf("STEP %02d/%02d | %s\n%s", step, len(stageNames), stageNames[step-1], safeTerminalText(detail))
+	}
+	cardWidth := min(columns, 96)
+	innerWidth := cardWidth - 4 // one border and one padding column on each side
+	header := fmt.Sprintf("STEP %02d/%02d  |  %s", step, len(stageNames), stageNames[step-1])
+	header = lipgloss.Wrap(safeTerminalText(header), innerWidth, "/.-")
+	body := lipgloss.Wrap(safeTerminalText(detail), innerWidth, "/.-")
+	title := lipgloss.NewStyle().Bold(true)
+	frame := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1)
+	if _, noColor := os.LookupEnv("NO_COLOR"); !noColor {
+		title = title.Foreground(lipgloss.Cyan)
+		frame = frame.BorderForeground(lipgloss.Cyan)
+	}
+	return frame.Render(title.Render(header) + "\n" + body)
+}
+
 // reportResult assigns presentation semantics at the observed result, not by
 // parsing provider messages. Plain operators retain the same textual evidence.
 func reportResult(o operator, role textRole, message string) {
