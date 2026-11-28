@@ -16,10 +16,11 @@ const stale = [
   join(units, 'codexia-tunnel.container'),
   join(units, 'codexia-api.container'),
   join(units, 'default.target.wants/codexia-api.service'),
-  ...['deploy-transaction.json', 'deployed-release.json', 'rollback-api.container',
-    'rollback-release.json', 'backup-transaction'].flatMap(name => [
+  ...['deploy-transaction.json', 'deployed-release.json'].flatMap(name => [
     join(state, name), join(state, name + '.tmp'),
   ]),
+  ...['rollback-api.container', 'rollback-release.json', 'backup-transaction']
+    .map(name => join(state, name)),
 ];
 for (const path of stale) {
   try {
