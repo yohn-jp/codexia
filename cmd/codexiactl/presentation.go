@@ -108,6 +108,48 @@ var stageNames = [...]string{
 	"R5 Owner setup", "Handoff",
 }
 
+// detailBlock keeps ordinary evidence visually subordinate to the active
+// step instead of printing the same unstructured style as an action form.
+func detailBlock(message string, columns int) string {
+	message = safeTerminalText(message)
+	if columns < 32 {
+		return message
+	}
+	innerWidth := min(columns, 96) - 4
+	wrapped := lipgloss.Wrap(message, innerWidth, "/.-")
+	gutter := "|"
+	if _, noColor := os.LookupEnv("NO_COLOR"); !noColor {
+		gutter = lipgloss.NewStyle().Foreground(lipgloss.Cyan).Render(gutter)
+	}
+	var lines []string
+	for line := range strings.SplitSeq(wrapped, "\n") {
+		lines = append(lines, "  "+gutter+" "+line)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// stageCard is a persistent, scrollback-friendly wizard step. It does not
+// infer completion from a step number: only explicit observed Results can do
+// that. Unlike an alternate-screen dashboard, evidence remains inspectable
+// after a dropped SSH session.
+func stageCard(step int, detail string, columns int) string {
+	if columns < 32 {
+		return fmt.Sprintf("STEP %02d/%02d | %s\n%s", step, len(stageNames), stageNames[step-1], safeTerminalText(detail))
+	}
+	cardWidth := min(columns, 96)
+	innerWidth := cardWidth - 4 // one border and one padding column on each side
+	header := fmt.Sprintf("STEP %02d/%02d", step, len(stageNames))
+	name := lipgloss.Wrap(safeTerminalText(stageNames[step-1]), innerWidth, "/.-")
+	body := lipgloss.Wrap(safeTerminalText(detail), innerWidth, "/.-")
+	title := lipgloss.NewStyle()
+	frame := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1)
+	if _, noColor := os.LookupEnv("NO_COLOR"); !noColor {
+		title = title.Bold(true).Foreground(lipgloss.Cyan)
+		frame = frame.BorderForeground(lipgloss.Cyan)
+	}
+	return frame.Render(title.Render(header) + "\n" + title.Render(name) + "\n" + body)
+}
+
 // reportResult assigns presentation semantics at the observed result, not by
 // parsing provider messages. Plain operators retain the same textual evidence.
 func reportResult(o operator, role textRole, message string) {
