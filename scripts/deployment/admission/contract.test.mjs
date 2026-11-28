@@ -249,7 +249,7 @@ test('production and disposable deployments execute the same protected native li
 });
 
 test('explicit first activation approval is required by the Ansible admission boundary', () => {
-  const approval = transactionTasks.find(task => task['ansible.builtin.assert']?.that?.some(rule =>
+  const approval = transactionTasks.find(task => Array.isArray(task['ansible.builtin.assert']?.that) && task['ansible.builtin.assert'].that.some(rule =>
     rule.includes('codexia_initial_install_approved')));
   assert.ok(approval, 'fresh installation needs explicit approval');
   assert.ok(approval['ansible.builtin.assert'].that.some(rule => rule.includes('codexia_database_initialization_approved')));
@@ -292,7 +292,7 @@ test('production admission uses the canonical base-runtime source and private ne
 });
 
 test('auth configuration is staged before launch, with secret checks and canonical initialization', () => {
-  const installGuard = transactionTasks.find(task => task['ansible.builtin.assert']?.that?.some(rule =>
+  const installGuard = transactionTasks.find(task => Array.isArray(task['ansible.builtin.assert']?.that) && task['ansible.builtin.assert'].that.some(rule =>
     rule.includes('CODEXIA_OIDC_')));
   assert.ok(installGuard, 'OIDC public configuration must be checked at admission');
   const secretProof = transactionTasks.find(task => {
