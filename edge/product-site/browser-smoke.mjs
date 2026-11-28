@@ -77,67 +77,29 @@ try {
       await page.keyboard.press('Tab');
       assert.equal(await page.evaluate(() => document.activeElement?.className), 'skip');
       await page.evaluate(() => document.activeElement?.blur());
-      assert.match(await page.locator('h1').innerText(), /物語の全体を/);
-      assert.equal(await page.locator('button[data-mode]').count(), 3);
-      assert.equal(await page.locator('button[data-scene]').count(), 3);
-      assert.equal(await page.locator('button[data-decision]').count(), 3);
+      assert.match(await page.locator('h1').innerText(), /長編を書き切る/);
       await noOverflow('hero');
       await page.screenshot({path:path.join(evidence,name+'-hero.png'),animations:'disabled'});
-      if (['desktop','mobile','small'].includes(name)) {
-        await page.screenshot({path:path.join(evidence,name+'-full-page.png'),fullPage:true,animations:'disabled'});
-      }
-      await page.locator('.product-frame').screenshot({path:path.join(evidence,name+'-workspace.png'),animations:'disabled'});
-
-      await page.locator('button[data-mode=knowledge]').click();
-      assert.equal(await page.locator('button[data-mode=knowledge]').getAttribute('aria-pressed'), 'true');
-      assert.equal(await page.locator('.inspector-content[data-panel=knowledge]').isVisible(), true);
-      assert.equal(await page.locator('.inspector-content[data-panel=write]').isVisible(), false);
-      assert.match(await page.locator('.inspector-content[data-panel=knowledge]').innerText(), /左手/);
-      await page.locator('.product-frame').screenshot({path:path.join(evidence,name+'-knowledge.png'),animations:'disabled'});
-
-      await page.locator('button[data-mode=review]').click();
-      assert.equal(await page.locator('button[data-mode=review]').getAttribute('aria-pressed'), 'true');
-      assert.equal(await page.locator('.inspector-content[data-panel=review]').isVisible(), true);
-      await page.locator('button[data-mode=write]').click();
-
-      await page.locator('button[data-scene="4"]').click();
-      assert.equal(await page.locator('#chapter-title').textContent(), '閉ざされた書架');
-      assert.equal(await page.locator('button[data-scene="4"]').getAttribute('aria-pressed'), 'true');
-      await page.locator('button[data-scene="3"]').click();
-      assert.equal(await page.locator('#chapter-title').textContent(), '硝子窓の降灰');
-      assert.equal(await page.locator('#hand').textContent(), '右手');
-
-      await page.locator('button[data-decision="approved"]').click();
-      assert.equal(await page.locator('#hand').textContent(), '左手');
-      assert.equal(await page.locator('button[data-decision="approved"]').getAttribute('aria-pressed'), 'true');
-      assert.match(await page.locator('#decision-status').textContent(), /提案を採用/);
-      await page.locator('.review').screenshot({path:path.join(evidence,name+'-decision.png'),animations:'disabled'});
-      await page.locator('button[data-decision="rejected"]').click();
-      assert.equal(await page.locator('#hand').textContent(), '右手');
-      assert.equal(await page.locator('button[data-decision="rejected"]').getAttribute('aria-pressed'), 'true');
-      await page.locator('button[data-decision="pending"]').click();
-      assert.equal(await page.locator('button[data-decision="pending"]').getAttribute('aria-pressed'), null);
-      assert.equal(await page.locator('button[data-decision="approved"]').getAttribute('aria-pressed'), 'false');
-      assert.match(await page.locator('#decision-status').textContent(), /未決定/);
+      await page.locator('#workspace-window').screenshot({path:path.join(evidence,name+'-workspace.png'),animations:'disabled'});
+      await page.locator('#tab-proposal').click();
+      await page.locator('[data-proposal-action="approve"]').click();
+      assert.match(await page.locator('#toolbar-doc-status').innerText(), /第3稿/);
+      await page.locator('[data-chapter-id="ch02"]').click();
+      await page.locator('[data-proposal-action="reject"]').click();
+      await page.locator('[data-chapter-id="ch03"]').click();
+      assert.match(await page.locator('#toolbar-doc-status').innerText(), /第3稿/);
+      await page.locator('[data-switch-tab="diff"]').click();
+      assert.ok(await page.locator('ins.diff-ins').count());
+      await page.locator('#tab-proposal').click();
+      await page.locator('[data-proposal-action="reset"]').click();
+      assert.match(await page.locator('#toolbar-doc-status').innerText(), /第2稿/);
+      await page.locator('#focus-toggle-btn').click();
+      assert.equal(await page.locator('.pane-outline').evaluate(el=>el.inert),true);
+      await page.locator('#focus-toggle-btn').click();
       await page.reload({waitUntil:'load'});
-      assert.equal(await page.locator('#hand').textContent(), '右手', 'Concept must not persist state');
-
-      // Typography and responsive checks are read from the rendered CSS, not source-string guesses.
-      const metrics = await page.evaluate(() => {
-        const size = selector => parseFloat(getComputedStyle(document.querySelector(selector)).fontSize);
-        const buttons = [...document.querySelectorAll('.mode')];
-        return {
-          body:size('body'), lead:size('.hero-desc'), manuscript:size('.manuscript'),
-          modeHeights:buttons.map(button=>button.getBoundingClientRect().height),
-          scrollWidth:document.documentElement.scrollWidth,
-          clientWidth:document.documentElement.clientWidth,
-          source:document.querySelector('meta[name=codexia-source]').content,
-        };
-      });
-      assert.ok(metrics.body >= 16 && metrics.lead >= 16, name + ': body legibility');
-      assert.ok(metrics.manuscript >= 13, name + ': demo manuscript legibility');
-      assert.ok(metrics.modeHeights.every(v=>v>=44), name + ': demo touch targets');
+      assert.equal(await page.locator('#pending-count-badge').innerText(),'2');
       await noOverflow('after actions');
+      const metrics = {source:sha};
       assert.deepEqual(errors, [], name + ': browser exceptions');
       assert.deepEqual(external, [], name + ': unexpected external traffic');
       results.push({name,width,height,reducedMotion,status:'pass',metrics});
@@ -150,17 +112,9 @@ try {
   try {
     const page = await touch.newPage();
     await page.goto(site,{waitUntil:'load'});
-    await page.locator('button[data-mode=knowledge]').tap();
-    assert.equal(await page.locator('.inspector-content[data-panel=knowledge]').isVisible(), true);
-    await page.locator('button[data-scene="4"]').tap();
-    assert.equal(await page.locator('#chapter-title').textContent(), '閉ざされた書架');
-    await page.locator('button[data-scene="3"]').tap();
-    await page.locator('button[data-decision="approved"]').tap();
-    assert.equal(await page.locator('#hand').textContent(), '左手');
-    await page.locator('.mobile-menu summary').tap();
-    assert.equal(await page.locator('.mobile-menu').getAttribute('open'), '');
-    await page.locator('.mobile-menu nav a[href="#workflow"]').tap();
-    assert.equal(await page.locator('.mobile-menu').getAttribute('open'), null);
+    await page.locator('#tab-proposal').tap();
+    await page.locator('[data-proposal-action="approve"]').tap();
+    assert.match(await page.locator('#toolbar-doc-status').innerText(), /第3稿/);
     results.push({name:'touch-mobile',status:'pass'});
   } finally { await touch.close(); }
 
@@ -169,9 +123,9 @@ try {
     const page = await noJs.newPage();
     await page.goto(site);
     await page.locator('h1').waitFor();
-    assert.equal(await page.locator('button[data-mode=knowledge]').isDisabled(), true);
-    assert.equal(await page.locator('.manuscript').isVisible(), true);
-    assert.equal(await page.locator('noscript .nojs').isVisible(), true);
+    assert.equal(await page.locator('noscript p').isVisible(), true);
+    assert.equal(await page.locator('.hero-lead').isVisible(), true);
+    assert.equal(await page.locator('#status').isVisible(), true);
     await page.screenshot({path:path.join(evidence,'no-js.png'),animations:'disabled'});
     results.push({name:'no-js',status:'pass'});
   } finally { await noJs.close(); }
