@@ -83,6 +83,26 @@ func (t *terminal) Ask(prompt string) (string, error) {
 	return strings.TrimSpace(value), nil
 }
 
+// confirmForm gives protected and routine approvals the same explicit form
+// semantics. Cancel is the default, and only a submitted affirmative grants
+// permission; stdin, an unsubmitted value, and terminal cancellation cannot.
+func (t *terminal) confirmForm(prompt, affirmative string) (bool, error) {
+	if err := unix.IoctlSetInt(t.fd, unix.TCFLSH, unix.TCIFLUSH); err != nil {
+		return false, errors.New("cannot clear pending SSH terminal input before approval")
+	}
+	approved := false
+	field := huh.NewConfirm().
+		Title(safeTerminalText(prompt)).
+		Description("Explicit approval required. Cancel is the default; use Y/N or arrow keys and Enter.").
+		Affirmative(affirmative).
+		Negative("Cancel").
+		Value(&approved)
+	if err := t.runForm(field); err != nil {
+		return false, err
+	}
+	return approved, nil
+}
+
 func supportsForms(fd int) bool {
 	terminalType := os.Getenv("TERM")
 	switch terminalType {
@@ -186,8 +206,7 @@ func privateNotice(o operator, message string) error {
 	return needsAction("This operation requires a private controlling SSH terminal.")
 }
 
-// Routine read-only confirmation may use the observed-choice form. Protected
-// write approval continues through requireApproval and the explicit line input.
+// Both routine and protected confirmations use the explicit-approval operator contract.
 func requireConfirmation(o operator, prompt string) error {
 	if choice, ok := o.(interface{ ConfirmChoice(string) (bool, error) }); ok {
 		accepted, err := choice.ConfirmChoice(prompt)
