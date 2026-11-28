@@ -429,6 +429,12 @@ async function restorePrevious(s) {
   let failed = false;
   const tryStep = async fn => { try { await fn(); } catch { failed = true; } };
   await tryStep(() => gate('close'));
+  if (failed) {
+    // Fail closed. Never stop/restart a writer unless the host publication
+    // gate was successfully fenced, even when handling a failed candidate.
+    s.checkpoint('failed_transition');
+    return false;
+  }
   if (s.hadUnit || exists(active))
     await tryStep(() => sys('--user', 'stop', 'codexia-api.service'));
   if (s.hadUnit) {
