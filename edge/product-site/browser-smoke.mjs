@@ -77,27 +77,27 @@ try {
       await page.keyboard.press('Tab');
       assert.equal(await page.evaluate(() => document.activeElement?.className), 'skip');
       await page.evaluate(() => document.activeElement?.blur());
-      assert.match(await page.locator('h1').innerText(), /長編を書き切る/);
+      assert.match(await page.locator('h1').innerText(), /物語の脈絡を手放さない/);
       await noOverflow('hero');
       await page.screenshot({path:path.join(evidence,name+'-hero.png'),animations:'disabled'});
-      await page.locator('#workspace-window').screenshot({path:path.join(evidence,name+'-workspace.png'),animations:'disabled'});
+      await page.locator('#workspace-frame').screenshot({path:path.join(evidence,name+'-workspace.png'),animations:'disabled'});
       await page.locator('#tab-proposal').click();
-      await page.locator('[data-proposal-action="approve"]').click();
-      assert.match(await page.locator('#toolbar-doc-status').innerText(), /第3稿/);
+      await page.locator('#btn-prop-approve').click();
+      assert.match(await page.locator('#topbar-chapter-meta').innerText(), /第3稿/);
       await page.locator('[data-chapter-id="ch02"]').click();
-      await page.locator('[data-proposal-action="reject"]').click();
+      await page.locator('#btn-prop-reject').click();
       await page.locator('[data-chapter-id="ch03"]').click();
-      assert.match(await page.locator('#toolbar-doc-status').innerText(), /第3稿/);
-      await page.locator('[data-switch-tab="diff"]').click();
+      assert.match(await page.locator('#topbar-chapter-meta').innerText(), /第3稿/);
+      await page.locator('#tab-diff').click();
       assert.ok(await page.locator('ins.diff-ins').count());
       await page.locator('#tab-proposal').click();
-      await page.locator('[data-proposal-action="reset"]').click();
-      assert.match(await page.locator('#toolbar-doc-status').innerText(), /第2稿/);
+      await page.locator('#btn-prop-reset').click();
+      assert.match(await page.locator('#topbar-chapter-meta').innerText(), /第2稿/);
       await page.locator('#focus-toggle-btn').click();
       assert.equal(await page.locator('.pane-outline').evaluate(el=>el.inert),true);
       await page.locator('#focus-toggle-btn').click();
       await page.reload({waitUntil:'load'});
-      assert.equal(await page.locator('#pending-count-badge').innerText(),'2');
+      assert.equal(await page.locator('#segment-pending-count').innerText(),'(2)');
       await noOverflow('after actions');
       const metrics = {source:sha};
       assert.deepEqual(errors, [], name + ': browser exceptions');
@@ -113,8 +113,8 @@ try {
     const page = await touch.newPage();
     await page.goto(site,{waitUntil:'load'});
     await page.locator('#tab-proposal').tap();
-    await page.locator('[data-proposal-action="approve"]').tap();
-    assert.match(await page.locator('#toolbar-doc-status').innerText(), /第3稿/);
+    await page.locator('#btn-prop-approve').tap();
+    assert.match(await page.locator('#topbar-chapter-meta').innerText(), /第3稿/);
     results.push({name:'touch-mobile',status:'pass'});
   } finally { await touch.close(); }
 
@@ -124,6 +124,7 @@ try {
     await page.goto(site);
     await page.locator('h1').waitFor();
     assert.equal(await page.locator('noscript p').isVisible(), true);
+    assert.equal(await page.locator('#workspace-frame').getAttribute('inert'), '');
     assert.equal(await page.locator('.hero-lead').isVisible(), true);
     assert.equal(await page.locator('#status').isVisible(), true);
     await page.screenshot({path:path.join(evidence,'no-js.png'),animations:'disabled'});
