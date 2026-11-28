@@ -8,7 +8,7 @@ import { test } from 'node:test';
 
 const repositoryBinding = { repository: 'yohn-jp/codexia', repositoryId: 401, ownerId: 502 };
 
-const recoveryScript = new URL('../../../deploy/ansible/push-deployment-recover.sh', import.meta.url);
+const recoveryScript = new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url);
 
 test('publication closure persists the reboot fence before either live unit stops', t => {
   const root = mkdtempSync(path.join(tmpdir(), 'codexia-gate-fence-'));
@@ -206,7 +206,7 @@ esac
 }
 
 function runRecovery(target) {
-  return spawnSync('bash', [recoveryScript.pathname], { encoding: 'utf8', env: target.env });
+  return spawnSync('node', [recoveryScript.pathname, 'recover'], { encoding: 'utf8', env: target.env });
 }
 
 test('interrupted deployment restores the exact previous unit and release before retry', () => {
@@ -535,7 +535,7 @@ test('committed recovery retains its evidence when the live release cannot be re
 test('CLI-10 cannot recover transaction evidence from another repository ID', () => {
   const target = fixture();
   try {
-    const result = spawnSync('bash', [recoveryScript.pathname], {
+    const result = spawnSync('node', [recoveryScript.pathname, 'recover'], {
       encoding: 'utf8', env: { ...target.env, CODEXIA_TARGET_REPOSITORY_ID: '818' },
     });
     assert.equal(result.status, 1);
