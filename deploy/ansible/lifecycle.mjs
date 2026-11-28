@@ -261,6 +261,7 @@ async function entry() {
   }
   // Linux flock(2) attaches the lock to the shared open-file description.
   // The parent keeps this descriptor until the native lifecycle operation ends.
+  const lockStartedAt = process.hrtime.bigint();
   lockFd = fs.openSync(lock, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_NOFOLLOW);
   try {
     const descriptors = ['ignore', 'ignore', 'pipe', ...Array(6).fill('ignore'), lockFd];
@@ -268,7 +269,7 @@ async function entry() {
       { stdio: descriptors, encoding: 'utf8' });
     requireState(acquired.status === 0, 'Another Codexia deployment or backup holds the host lock');
     if (mode === 'recover') await recover();
-    else await deploy();
+    else await deploy(lockStartedAt);
   } finally {
     fs.closeSync(lockFd);
     lockFd = null;
@@ -379,8 +380,8 @@ async function nativeCleanTarget() {
   const check = await command(path.join(HOME, '.local/bin/codexia-require-clean-api-target'), []);
   return check.ok;
 }
-function profileReporter(enabled) {
-  let since = process.hrtime.bigint();
+function profileReporter(enabled, startedAt = process.hrtime.bigint()) {
+  let since = startedAt;
   return stage => {
     if (!enabled) return;
     const now = process.hrtime.bigint();
@@ -471,7 +472,7 @@ async function restorePrevious(s) {
   s.checkpoint('rollback');
   return !failed;
 }
-async function deploy() {
+async function deploy(lockStartedAt = process.hrtime.bigint()) {
   assertClosed();
   const cfg = JSON.parse(fs.readFileSync(0, 'utf8'));
   requireState(cfg && typeof cfg === 'object' && (digestImage(cfg.image) ||
@@ -481,7 +482,8 @@ async function deploy() {
     /^[a-f0-9]{40}$/u.test(cfg.sourceSha) && /^[a-f0-9]{64}$/u.test(cfg.authSettingsDigest) &&
     cfg.candidateUnit?.startsWith(state + '/') && cfg.authSettingsFile?.startsWith(HOME + '/.config/codexia-auth/'),
   'Invalid signed deployment inputs');
-  const checkpoint = profileReporter(cfg.profile === true);
+  const checkpoint = profileReporter(cfg.profile === true, lockStartedAt);
+  checkpoint('lock_acquire');
   requireState(!exists(intent) && !exists(path.join(state,'backup-transaction')),
     'Stale deployment admission: pending journal requires recovery');
   const [history, dbActive, dbHealth, dbSource, connector, gateState, observed] = await Promise.all([
