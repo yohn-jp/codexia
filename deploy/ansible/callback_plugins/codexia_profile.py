@@ -1,5 +1,6 @@
 """Bounded CI-only Ansible task wall-time report (no task result data)."""
 
+from os import getenv
 from time import monotonic
 from ansible.plugins.callback import CallbackBase
 
@@ -43,3 +44,14 @@ class CallbackModule(CallbackBase):
         self._finish()
         for milliseconds, name in sorted(self.timings, reverse=True)[:20]:
             self._display.display(f"CODEXIA_ANSIBLE_TASK_TIME duration_ms={milliseconds} task={name}")
+        if getenv("CODEXIA_PROFILE_CANDIDATE_IDENTITY") == "true":
+            # Include all identity actions even when they are outside the top 20.
+            names = {
+                "Create a stopped metadata container without executing the candidate image",
+                "Copy the embedded identity from the stopped image",
+                "Read candidate backend identity metadata",
+                "Remove the stopped metadata container",
+                "Read the candidate identity from an isolated stopped container",
+            }
+            samples = [ms for ms, name in self.timings if name in names]
+            self._display.display(f"CODEXIA_CANDIDATE_IDENTITY_TIME tasks={len(samples)} duration_ms={sum(samples)}")
