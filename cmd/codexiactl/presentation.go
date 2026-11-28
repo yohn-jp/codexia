@@ -118,8 +118,8 @@ func stageCard(step int, detail string, columns int) string {
 	}
 	cardWidth := min(columns, 96)
 	innerWidth := cardWidth - 4 // one border and one padding column on each side
-	header := fmt.Sprintf("STEP %02d/%02d  |  %s", step, len(stageNames), stageNames[step-1])
-	header = lipgloss.Wrap(safeTerminalText(header), innerWidth, "/.-")
+	header := fmt.Sprintf("STEP %02d/%02d", step, len(stageNames))
+	name := lipgloss.Wrap(safeTerminalText(stageNames[step-1]), innerWidth, "/.-")
 	body := lipgloss.Wrap(safeTerminalText(detail), innerWidth, "/.-")
 	title := lipgloss.NewStyle().Bold(true)
 	frame := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1)
@@ -127,7 +127,7 @@ func stageCard(step int, detail string, columns int) string {
 		title = title.Foreground(lipgloss.Cyan)
 		frame = frame.BorderForeground(lipgloss.Cyan)
 	}
-	return frame.Render(title.Render(header) + "\n" + body)
+	return frame.Render(title.Render(header) + "\n" + title.Render(name) + "\n" + body)
 }
 
 // reportResult assigns presentation semantics at the observed result, not by
