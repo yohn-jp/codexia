@@ -268,3 +268,405 @@ async function entry() {
   process.exit(spawned.status ?? 1);
 }
 entry().catch(err => { console.error(err.message ?? 'Host lifecycle failed'); process.exit(1); });
+
+
+
+async function ownerDatabase() {
+  const sql = 'SELECT system_identifier || \' \' || (SELECT oid FROM pg_database WHERE datname=current_database()) ||' +
+    ' \' sha256:\' || encode(sha256(convert_to(setup.owner_id::text,\'UTF8\')),\'hex\') ' +
+    'FROM pg_control_system() CROSS JOIN codexia_auth.owner_setup setup ' +
+    'WHERE setup.id=\'first-owner\' AND setup.consumed_at IS NOT NULL ' +
+    'AND (SELECT count(*) FROM codexia_auth."user") = 1 ' +
+    'AND EXISTS (SELECT FROM codexia_auth."user" u JOIN codexia_auth."passkey" p ON p."userId"=u.id ' +
+    'WHERE u.id=setup.owner_id);';
+  const shell = 'export PGPASSWORD="$(cat /run/secrets/admin-password)"; ' +
+    'export PGOPTIONS="-c default_transaction_read_only=on -c statement_timeout=10000"; ' +
+    'exec psql -X -qAt -v ON_ERROR_STOP=1 -U codexia_admin -d codexia';
+  return checked('podman', ['exec', '-i', 'codexia-db', 'sh', '-ec', shell], { input: sql + '\n' });
+}
+function approvedWindow(record) {
+  requireState(Number.isSafeInteger(record.notBeforeMs) && Number.isSafeInteger(record.notAfterMs) &&
+    record.notBeforeMs > 0 && record.notAfterMs > record.notBeforeMs, 'Invalid first activation window');
+  requireState(Date.now() >= record.notBeforeMs && Date.now() <= record.notAfterMs,
+    'First activation approval window expired before publication');
+}
+function approvedHost(record) {
+  requireState(hash64.test(record.hostId) &&
+    sha(read('/etc/machine-id').trim()) === record.hostId, 'Approved host identity changed');
+}
+function ownerMarkers(cluster) {
+  for (const name of ['owner-setup.installation', 'owner-setup.intent', 'owner-setup.promoted'])
+    requireState(regular(path.join(state, name)), 'Prepared owner markers are unavailable');
+  requireState(read(path.join(state, 'owner-setup.installation')).trimEnd() === cluster,
+    'Prepared cluster identity changed');
+}
+function verifySettings(file, digest) {
+  return hash64.test(digest) && regular(file) && sha(fs.readFileSync(file)) === digest;
+}
+function approvedDatabaseRecord(record) {
+  requireState(/^[1-9][0-9]{0,19}$/u.test(record.clusterId) &&
+    /^[1-9][0-9]{0,9}$/u.test(record.databaseOid) &&
+    /^sha256:[a-f0-9]{64}$/u.test(record.ownerBindingSha256),
+  'Invalid approved database binding');
+}
+async function verifySecretSet(digest) {
+  requireState(hash64.test(digest), 'Approved secret-set identity is missing');
+  await checked(path.join(HOME, '.local/bin/codexia-preflight-observe'),
+    ['verify-secret-identities', digest]);
+}
+async function approvedActivation(cfg, hadUnit) {
+  const first = cfg.firstActivation;
+  const adoption = cfg.adoptionActivation;
+  const restored = cfg.recoveryActivation;
+  const approvals = [first, adoption, restored].filter(Boolean);
+  requireState(approvals.length <= 1, 'Conflicting protected activation approvals');
+  if (!hadUnit && cfg.production) requireState(approvals.length === 1,
+    'First activation requires an approved R6 or restored R3 plan');
+  requireState(hadUnit || approvals.length === 0 || await nativeCleanTarget(),
+    'Stale deployment admission: first activation requires a clean API target');
+  if (first || adoption) {
+    const v = first || adoption;
+    requireState(!hadUnit && hash64.test(v.settingsSha256), 'Unexpected existing API for approved activation');
+    approvedWindow(v); approvedHost(v); approvedDatabaseRecord(v);
+    requireState(cfg.authSettingsDigest === v.settingsSha256 &&
+      verifySettings(path.join(HOME, '.config/codexia-auth/runtime.env'), v.settingsSha256),
+      'Approved Better Auth runtime settings changed');
+    if (first) {
+      ownerMarkers(first.clusterId);
+      const setupUnit = path.join(HOME, '.config/codexia-auth/owner-setup.container');
+      requireState(regular(setupUnit) && only(read(setupUnit), 'Image') === cfg.image,
+        'The prepared owner setup image changed');
+      requireState(read(path.join(state, 'owner-setup.intent')).trimEnd() ===
+        target.repository + ':' + target.repositoryId + ':' + target.ownerId + ':' +
+          v.clusterId + ':' + v.databaseOid + ':' + cfg.image,
+        'The fresh installation identity changed');
+      requireState(read(path.join(state, 'owner-setup.promoted')).trimEnd() === 'activation-ready',
+        'The owner readiness marker changed');
+    } else {
+      requireState(hash64.test(v.secretSetSha256) && hash64.test(v.preservationSha256),
+        'Existing-owner adoption lacks preservation proof');
+    }
+    requireState((await ownerDatabase()) === v.clusterId + ' ' + v.databaseOid + ' ' + v.ownerBindingSha256,
+      'Approved database or owner identity changed');
+    await verifySecretSet(first ? v.secretSetSha256 : adoption.secretSetSha256);
+  }
+  if (restored) {
+    requireState(!hadUnit && hash64.test(restored.settingsSha256) &&
+      hash64.test(restored.evidenceSha256) && cfg.authSettingsDigest === restored.settingsSha256 &&
+      /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u.test(restored.operationId) &&
+      typeof restored.authSchemaQuery === 'string' && restored.authSchemaQuery.length > 0,
+    'Invalid restored R3 approval');
+    const observer = path.join(HOME, '.local/bin/codexia-preflight-observe');
+    const result = await command(observer,
+      ['verify-recovery-handoff', restored.evidenceSha256, restored.operationId, cfg.image, cfg.sourceSha],
+      { timeout: 30000, env: { ...process.env, CODEXIA_AUTH_SCHEMA_QUERY: restored.authSchemaQuery } });
+    // command() uses a fixed inherited host environment; the extra reviewed
+    // schema observer is a source-bound control input. It must be supplied.
+    requireState(result.ok, 'Restored target identity, fence or approval changed');
+    const fingerprint = await checked(path.join(HOME, '.local/bin/codexia-backup'),
+      ['fingerprint-restored-target', '--lock-file', lock, '--lock-fd', '9'], { inheritLock: true });
+    requireState(fingerprint === result.stdout, 'Restored database or history fingerprint changed');
+  }
+  return approvals.length ? approvals[0] : null;
+}
+async function nativeCleanTarget() {
+  const check = await command(path.join(HOME, '.local/bin/codexia-require-clean-api-target'), []);
+  return check.ok;
+}
+function profileReporter(enabled) {
+  let since = process.hrtime.bigint();
+  return stage => {
+    if (!enabled) return;
+    const now = process.hrtime.bigint();
+    const milliseconds = Number((now - since) / 1000000n);
+    try { fs.appendFileSync(path.join(state, 'deploy-transaction.timings'), stage + ' ' + milliseconds + '\n', { mode: 0o600 }); }
+    catch { /* profiling must not affect lifecycle acceptance */ }
+    since = now;
+  };
+}
+async function runAuth(cfg, script, args = []) {
+  const secrets = [
+    '--secret=codexia-auth-database-url,type=env,target=CODEXIA_AUTH_DATABASE_URL',
+    '--secret=codexia-auth-secret,type=env,target=CODEXIA_AUTH_SECRET',
+  ];
+  if (read(cfg.authSettingsFile).split(/\r?\n/u).some(line => line.startsWith('CODEXIA_OIDC_ISSUER=')))
+    secrets.push('--secret=codexia-oidc-client-secret,type=env,target=CODEXIA_OIDC_CLIENT_SECRET');
+  secrets.push('--secret=codexia-oauth-introspection-client-secret,type=env,target=CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET');
+  return command('podman', ['run', '--rm', '--network', 'codexia-data', ...secrets,
+    '--env-file', cfg.authSettingsFile, '--entrypoint=node', cfg.image, script, ...args], { timeout: 120000 });
+}
+async function priorRelease(cfg, hadUnit, currentImage, priorUnit) {
+  const present = exists(release);
+  requireState(!present || regular(release, false), 'Previous release record is not regular');
+  if (hadUnit) {
+    requireState(present, 'Installed API requires a previous release record');
+    const value = json(release);
+    const digest = only(priorUnit, 'Environment=CODEXIA_AUTH_SETTINGS_SHA256');
+    const identity = JSON.parse(await pod('exec', 'codexia-api', 'cat', '/app/update-identity.json'));
+    const bound = ['repository','repositoryId','ownerId'].some(k => Object.hasOwn(value, k));
+    requireState((!bound || matchTarget(value)) && value.format === 'codexia-push-deployment/v1' &&
+      value.authMode === 'better-auth' && value.authSettingsSha256 === digest &&
+      value.image === currentImage && isDeepStrictEqual(value.identity, identity) &&
+      identity.format === 'codexia-backend-identity/v1' && identity.profile === 'full',
+    'Prior deployment record mismatches Quadlet, identity or settings');
+  }
+  return present;
+}
+async function backendHealth() {
+  const result = await pod('inspect', '--format', '{{.State.Health.Status}}', 'codexia-api');
+  return result === 'healthy';
+}
+async function currentAPI() {
+  const presence = await command('podman', ['container', 'exists', 'codexia-api'], { allow: [0,1] });
+  requireState(presence.ok, 'Unable to inspect running API presence');
+  if (presence.code === 1) return '';
+  return pod('inspect', '--format', '{{.Id}} {{.Image}} {{.ImageName}} {{.State.Running}} {{.State.Health.Status}}',
+    'codexia-api');
+}
+async function restorePrevious(s) {
+  let failed = false;
+  const tryStep = async fn => { try { await fn(); } catch { failed = true; } };
+  await tryStep(() => gate('close'));
+  if (s.hadUnit || exists(active))
+    await tryStep(() => sys('--user', 'stop', 'codexia-api.service'));
+  if (s.hadUnit) {
+    await tryStep(async () => {
+      install(path.join(state, 'rollback-api.container'), active);
+      await sys('--user', 'daemon-reload');
+      await sys('--user', 'reset-failed', 'codexia-api.service');
+      await sys('--user', 'start', 'codexia-api.service');
+      requireState(await backendHealth() &&
+        (await pod('inspect','--format','{{.ImageName}}','codexia-api')) === s.rollbackImage,
+      'Previous API failed to recover with exact image');
+      if (s.gateWasOpen) await gate('open');
+    });
+  } else {
+    await tryStep(async () => {
+      remove(active);
+      if (s.apiLinkCreated) remove(link);
+      await sys('--user', 'daemon-reload');
+    });
+  }
+  if (!failed) {
+    await tryStep(async () => {
+      if (s.releasePresent) install(path.join(state, 'rollback-release.json'), release);
+      else remove(release);
+    });
+    if (s.backupPendingId)
+      await tryStep(() => checked(backupControl, ['deploy-interrupted', s.backupPendingId], { inheritLock: true }));
+  }
+  if (!failed) cleanJournal();
+  s.checkpoint('rollback');
+  return !failed;
+}
+async function deploy() {
+  assertClosed();
+  const cfg = JSON.parse(fs.readFileSync(0, 'utf8'));
+  requireState(cfg && typeof cfg === 'object' && digestImage(cfg.image) &&
+    /^[a-f0-9]{40}$/u.test(cfg.sourceSha) && /^[a-f0-9]{64}$/u.test(cfg.authSettingsDigest) &&
+    cfg.candidateUnit?.startsWith(state + '/') && cfg.authSettingsFile?.startsWith(HOME + '/.config/codexia-auth/'),
+  'Invalid signed deployment inputs');
+  const checkpoint = profileReporter(cfg.profile === true);
+  requireState(!exists(intent) && !exists(path.join(state,'backup-transaction')),
+    'Stale deployment admission: pending journal requires recovery');
+  const [history, dbActive, dbHealth, dbSource, connector, gateState, observed] = await Promise.all([
+    command('podman', ['volume','exists','codexia-history']),
+    command('systemctl', ['--user','is-active','--quiet','codexia-db.service']),
+    command('podman', ['inspect','--format','{{.State.Health.Status}}','codexia-db']),
+    sys('--user','show','--property=SourcePath','--value','codexia-db.service'),
+    command('systemctl', ['is-active','codexia-cloudflared.service']),
+    gate('status'),
+    currentAPI(),
+  ]);
+  requireState(history.ok, 'Deployment base runtime requires the rootless history volume');
+  requireState(dbActive.ok && dbHealth.ok && dbHealth.stdout === 'healthy',
+    'Deployment base runtime requires a healthy rootless PostgreSQL Quadlet');
+  requireState(dbSource === path.join(quadlet,'codexia-db.container'),
+    'Deployment base runtime requires the canonical generated PostgreSQL unit');
+  requireState(connector.ok && connector.stdout === 'active', 'Deployment requires the independent host Cloudflare connector');
+  requireState(['open','closed'].includes(gateState), 'Publication gate state is not canonical');
+  requireState(observed === cfg.admittedContainer, 'Stale deployment admission: API container changed');
+  const hadUnit = Boolean(cfg.admittedUnitSha256);
+  let priorUnit = '';
+  let rollbackImage = '';
+  let currentImage = '';
+  if (hadUnit) {
+    requireState(regular(active,false), 'Stale deployment admission: prior Quadlet unavailable');
+    priorUnit = read(active);
+    requireState(sha(fs.readFileSync(active)) === cfg.admittedUnitSha256, 'Stale deployment admission: Quadlet changed');
+    rollbackImage = only(priorUnit, 'Image');
+    requireState(digestImage(rollbackImage) && rollbackImage === cfg.admittedUnitImage,
+      'Stale deployment admission: prior image changed');
+    const parts = observed.split(' ');
+    requireState(parts.length === 5 && parts[2] === rollbackImage &&
+      parts[3] === 'true' && parts[4] === 'healthy',
+      'Stale deployment admission: running API identity changed');
+    const [activeService, liveHealth] = await Promise.all([
+      command('systemctl', ['--user','is-active','--quiet','codexia-api.service']),
+      pod('inspect','--format','{{.State.Health.Status}}',parts[0]),
+    ]);
+    requireState(activeService.ok && liveHealth === 'healthy',
+      'Stale deployment admission: API is no longer healthy');
+    currentImage = rollbackImage;
+  } else {
+    requireState(await nativeCleanTarget(), 'Stale deployment admission: first activation requires a clean API target');
+  }
+  checkpoint('locked_admission');
+  const approval = await approvedActivation(cfg, hadUnit);
+  const releasePresent = await priorRelease(cfg, hadUnit, currentImage, priorUnit);
+  requireState(verifySettings(cfg.authSettingsFile, cfg.authSettingsDigest),
+    'Candidate Better Auth settings snapshot is invalid');
+  if (hadUnit) {
+    const priorDigest = only(priorUnit, 'Environment=CODEXIA_AUTH_SETTINGS_SHA256');
+    const priorPath = path.join(HOME, '.config/codexia-auth/runtime-' + priorDigest + '.env');
+    requireState(hash64.test(priorDigest) && priorUnit.split(/\r?\n/u).includes('EnvironmentFile=' + priorPath) &&
+      verifySettings(priorPath, priorDigest), 'Prior Better Auth settings snapshot is invalid');
+    requireState((await runAuth(cfg, '/app/node_modules/@codexia/api/dist/verify-auth-clients.js')).ok,
+      'Better Auth schema or registered clients failed verification before service changes');
+  }
+  requireState(regular(cfg.candidateUnit), 'Staged candidate Quadlet is not protected');
+  const unchanged = hadUnit && currentImage === cfg.image &&
+    fs.readFileSync(active).equals(fs.readFileSync(cfg.candidateUnit));
+  const wants = path.dirname(link);
+  fs.mkdirSync(wants, {recursive: true, mode: 0o700});
+  const existingLink = info(link);
+  requireState(!existingLink || (existingLink.isSymbolicLink() && fs.readlinkSync(link) === '../codexia-api.service'),
+    'Unexpected systemd activation link');
+  const apiLinkCreated = !existingLink;
+  const installLink = () => { if (apiLinkCreated) fs.symlinkSync('../codexia-api.service',link); };
+  if (unchanged) {
+    installLink();
+    if (apiLinkCreated) await sys('--user','daemon-reload');
+    const service = await command('systemctl',['--user','is-active','--quiet','codexia-api.service']);
+    requireState(service.ok && await backendHealth(), 'Existing unchanged API failed a fresh health check');
+    checkpoint('reapply');
+    console.log((apiLinkCreated ? 'REPAIRED ' : 'UNCHANGED ') + cfg.image);
+    return;
+  }
+  if (hadUnit) {
+    const admission = await command(backupControl, ['deploy-check'], { inheritLock: true });
+    requireState(admission.ok, 'Off-VM backup admission failed; candidate was not applied');
+  }
+  checkpoint('backup_admission');
+  const s = {
+    hadUnit, gateWasOpen: gateState === 'open', apiLinkCreated, releasePresent, rollbackImage,
+    backupPendingId: hadUnit ? randomUUID() : '', checkpoint,
+  };
+  if (approval && s.gateWasOpen) throw Error('Stale deployment admission: initial publication gate opened before activation');
+  if (hadUnit) snapshot(active, path.join(state,'rollback-api.container'));
+  if (releasePresent) snapshot(release, path.join(state,'rollback-release.json'));
+  const activationHold = Boolean(approval);
+  durableWrite(intent, {
+    format: 'codexia-deploy-transaction/v2', phase: 'pending', ...target,
+    hadUnit, gateWasOpen: s.gateWasOpen, apiLinkCreated,
+    gateHeldForActivation: activationHold, releasePresent,
+    ...(s.backupPendingId && {backupRunId: s.backupPendingId}),
+    ...(cfg.recoveryActivation && {
+      recoveryOperationId: cfg.recoveryActivation.operationId,
+      recoveryEvidenceSha256: cfg.recoveryActivation.evidenceSha256,
+    }),
+  });
+  fsyncDirectory(state);
+  if (hadUnit) {
+    const start = await command(backupControl, ['deploy-start',s.backupPendingId,cfg.priorSourceSha,
+      currentImage.split('@').at(-1),cfg.sourceSha,cfg.image.split('@').at(-1)], { inheritLock: true });
+    if (!start.ok || start.stdout !== s.backupPendingId) {
+      const stop = await command(backupControl, ['deploy-interrupted',s.backupPendingId], { inheritLock: true });
+      if (stop.ok) cleanJournal();
+      throw Error('Off-VM backup admission failed; candidate was not applied');
+    }
+  }
+  checkpoint('transaction_prepare');
+  try {
+    await gate('close');
+    installLink();
+    if (hadUnit) await sys('--user','stop','codexia-api.service');
+  } catch {
+    throw Error('Could not close publication or stop API; transaction retained for recovery');
+  }
+  checkpoint('quiesce');
+  const fail = async (error) => {
+    const restored = await restorePrevious(s);
+    if (!restored) throw Error(error + '; rollback is unverified and journal retained');
+    throw Error(error);
+  };
+  if (hadUnit) {
+    const artifact = await command(backupControl,['deploy-backup',s.backupPendingId],{inheritLock:true, timeout:600000});
+    if (!artifact.ok) {
+      await command(backupControl,['deploy-fail',s.backupPendingId,'backup_failed'],{inheritLock:true});
+      return fail('Encrypted backup failed; candidate was not applied');
+    }
+    const fields = artifact.stdout.split(/\r?\n/u);
+    if (fields.length < 2 ||
+      !(await command(backupControl,['deploy-finish',s.backupPendingId,fields[0],fields[1]],
+        {inheritLock:true})).ok) return fail('Off-VM backup admission failed; candidate was not applied');
+  }
+  checkpoint('backup');
+  if (!(await runAuth(cfg,'/app/node_modules/@codexia/api/dist/verify-auth-clients.js')).ok)
+    return fail('Better Auth schema or registered clients failed verification');
+  if (!hadUnit) {
+    const verifyCode =
+      'import { readFileSync } from "node:fs";' +
+      'import { verifyPostgresSchema } from "@codexia/persistence-postgres";' +
+      'const pw = readFileSync(process.env.CODEXIA_DATABASE_PASSWORD_FILE, "utf8").trim();' +
+      'if (!/^[a-fA-F0-9]{64}$/u.test(pw)) throw Error("Invalid database application secret");' +
+      'await verifyPostgresSchema("postgres://codexia:" + pw + "@codexia-db:5432/codexia");';
+    const schema = await command('podman',['run','--rm','--network','codexia-data',
+      '--secret=codexia-postgres-app-password,type=mount,target=/run/secrets/app-password',
+      '--env','CODEXIA_DATABASE_PASSWORD_FILE=/run/secrets/app-password',
+      '--entrypoint=node',cfg.image,'--input-type=module','-e',verifyCode], { timeout:120000 });
+    if (!schema.ok) return fail('Fresh database schema verification failed; no API was activated');
+  }
+  checkpoint('auth_schema');
+  const approvalCurrent = async () => {
+    if (cfg.firstActivation || cfg.adoptionActivation) approvedWindow(cfg.firstActivation ?? cfg.adoptionActivation);
+    if (cfg.recoveryActivation) {
+      const restored = cfg.recoveryActivation;
+      const observed = await command(path.join(HOME, '.local/bin/codexia-preflight-observe'),
+        ['verify-recovery-handoff',restored.evidenceSha256,restored.operationId,cfg.image,cfg.sourceSha],
+        { env: { ...process.env, CODEXIA_AUTH_SCHEMA_QUERY: restored.authSchemaQuery } });
+      requireState(observed.ok, 'Restored target approval or fence changed before publication');
+    }
+  };
+  try { await approvalCurrent(); }
+  catch { return fail('First activation approval window expired before publication'); }
+  try {
+    install(cfg.candidateUnit,active);
+    await sys('--user','daemon-reload');
+    await sys('--user','start','codexia-api.service');
+  } catch { return fail('Candidate API failed to start'); }
+  try {
+    const [status,image] = await Promise.all([
+      pod('inspect','--format','{{.State.Health.Status}}','codexia-api'),
+      pod('inspect','--format','{{.ImageName}}','codexia-api'),
+    ]);
+    if (status !== 'healthy') return fail('Candidate API readiness failed');
+    if (image !== cfg.image) return fail('Candidate API image identity did not match the certified digest');
+    checkpoint('candidate_start');
+    await health();
+    await approvalCurrent();
+    await gate('open');
+  } catch { return fail('Candidate API readiness failed; publication gate remains closed'); }
+  checkpoint('publication');
+  try {
+    durableWrite(release + '.tmp', {
+      format:'codexia-push-deployment/v1', image:cfg.image, previousImage:currentImage,
+      ...target, identity:cfg.identity, authMode:'better-auth', authSettingsSha256:cfg.authSettingsDigest,
+      ...(s.backupPendingId && {backupRunId:s.backupPendingId}),
+      ...(cfg.recoveryActivation && {
+        recoveryOperationId:cfg.recoveryActivation.operationId,
+        recoveryEvidenceSha256:cfg.recoveryActivation.evidenceSha256,
+      }),
+    });
+    fs.renameSync(release + '.tmp',release);
+    fsyncDirectory(state);
+    const pending = parseIntent();
+    requireState(pending.phase === 'pending', 'Unexpected commit phase');
+    commitJSON(intent,{
+      ...pending, phase:'committed', candidateImage:cfg.image, authSettingsSha256:cfg.authSettingsDigest,
+    });
+  } catch { return fail('Could not commit the successful deployment record'); }
+  cleanJournal();
+  checkpoint('commit');
+  console.log('UPDATED ' + cfg.image);
+}
