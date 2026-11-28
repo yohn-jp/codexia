@@ -105,8 +105,10 @@ const sys = (...args) => checked('systemctl', args);
 const pod = (...args) => checked('podman', args);
 const gate = (...args) => checked('sudo', ['-n', gateTool, ...args]);
 const health = async () => {
-  const response = await fetch('http://127.0.0.1:18081/health/ready', { signal: AbortSignal.timeout(3000) });
-  requireState(response.ok, 'Host loopback health was not ready');
+  // Preserve the exact host loopback/timeout proof while moving its control
+  // flow into the native transaction authority.
+  await checked('curl', ['--noproxy', '*', '--fail', '--silent', '--show-error',
+    '--max-time', '3', 'http://127.0.0.1:18081/health/ready'], { timeout: 4000 });
 };
 const assertClosed = () => requireState(!exists(path.join(state, 'cutover-transaction.json')), 'Coordinated API epoch maintenance is pending');
 function reviewedRelease(unitPath, releasePath, phase) {
@@ -135,7 +137,7 @@ function reviewedRelease(unitPath, releasePath, phase) {
 function parseIntent() {
   const v = json(intent);
   if (v.format === 'codexia-deploy-transaction/v1')
-    throw Error('Legacy v1 transaction requires the exact protected prior-source recovery; state retained');
+    throw Error('Legacy v1 transaction requires the exact prior source revision that wrote this pending v1 journal; state retained');
   requireState(matchTarget(v) && v.format === 'codexia-deploy-transaction/v2' &&
     ['pending', 'committed'].includes(v.phase) &&
     ['hadUnit', 'gateWasOpen', 'apiLinkCreated', 'gateHeldForActivation', 'releasePresent']
