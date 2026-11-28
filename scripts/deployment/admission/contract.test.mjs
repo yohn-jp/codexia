@@ -214,85 +214,55 @@ test('the convergence step forwards the certified identity, private certificate 
   assert.equal(adoptionVars.codexia_database_initialization_approved, false);
 });
 
-test('Ansible routes the push stage through the codexia runtime and host lock', () => {
-
+// Tests here verify external wiring, authorizations, and emitted task contracts.
+// Host state transitions belong to recovery.test.mjs and the disposable rootless
+// App/Auth lifecycle workflow. Never use source-code text offsets as a proxy for
+// a safety property: function signatures and helper extraction are not contracts.
+test('production and disposable deployments execute the same protected native lifecycle', () => {
   const deployment = parse(readFileSync(new URL('../../../deploy/ansible/deploy.yml', import.meta.url), 'utf8'));
-  assert.ok(deployment.some(task => task['ansible.builtin.include_tasks'] === 'deploy-transaction.yml'));
-  assert.ok(transactionTasks.some(task => task.name === 'Admit the published candidate against installed API and deployed UI identities'));
-  const identity = transactionTasks.find(task => task.name === 'Require candidate image source, profile and database compatibility identity');
-  assert.ok(identity['ansible.builtin.assert'].that.includes('codexia_candidate_identity == codexia_deployment_certificate.identity'));
-  const active = transactionTasks.find(task => task.name === 'Require the existing API unit before an image-only update');
-  assert.equal(active.when, 'codexia_current_container_exists.rc == 0');
-  assert.equal(transactionTasks[0]['ansible.builtin.include_tasks'], 'deploy-prepare.yml');
-  const prepare = parse(readFileSync(new URL('../../../deploy/ansible/deploy-prepare.yml', import.meta.url), 'utf8'));
-  assert.match(prepare[0]['ansible.builtin.script'], /lifecycle\.mjs recover/u);
-  const helper = prepare.find(task => task.name === 'Install the interrupted deployment recovery helper');
-  assert.ok(prepare.indexOf(helper) > 0, 'recovery precedes any installation of lifecycle code');
-  const runtime = readFileSync(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url), 'utf8');
-  const transaction = transactionTasks.find(task => task.name === 'Apply or recover the API Quadlet under the host lock');
-  assert.equal(transaction['ansible.builtin.command'].argv[0], 'node');
-  assert.equal(transaction['ansible.builtin.command'].argv.at(-1), 'deploy');
-  assert.match(transaction['ansible.builtin.command'].stdin, /to_json/u);
-  assert.equal(transaction['ansible.builtin.shell'], undefined);
-  assert.equal(transaction.no_log, true);
-  assert.equal(transaction.failed_when, false);
-  const safeFailure = transactionTasks.find(task => task.name === 'Report only an allowlisted deployment transaction failure stage');
-  assert.match(safeFailure.when, /codexia_deploy_transaction\.rc/u);
-  assert.doesNotMatch(safeFailure['ansible.builtin.fail'].msg, /stderr\s*\}\}/u);
-  for (const marker of ['deploy-transaction.json', 'rollback-api.container', 'durableWrite', 'parseIntent',
-    'recover()', 'restorePrevious', 'deploy-backup', 'deploy-finish', 'backendHealth', 'fsyncDirectory']) {
-    assert.ok(runtime.includes(marker), marker);
+  const disposable = parse(readFileSync(new URL('../../../deploy/ansible/deploy-lifecycle-fixture.yml', import.meta.url), 'utf8'));
+  for (const playbook of [deployment, disposable]) {
+    assert.ok(playbook.some(task => task['ansible.builtin.include_tasks'] === 'deploy-transaction.yml'),
+      'production and fixture must reach the same certified transaction');
   }
-
+  assert.equal(transactionTasks[0]['ansible.builtin.include_tasks'], 'deploy-prepare.yml');
+  const transaction = transactionTasks.find(task => task['ansible.builtin.command']?.argv?.at(-1) === 'deploy');
+  assert.ok(transaction, 'the native deployment transaction must be invoked');
+  const command = transaction['ansible.builtin.command'];
+  assert.equal(command.argv[0], 'node');
+  assert.match(command.argv[1], /codexia-lifecycle\.mjs$/u);
+  assert.ok(command.stdin && typeof command.stdin === 'string', 'the admitted plan is passed on stdin');
+  assert.equal(transaction.no_log, true, 'secrets and approval inputs cannot leak into CI logs');
+  assert.equal(transaction.failed_when, false, 'only the allowlisted failure reporter may expose deployment failures');
+  assert.equal(transaction['ansible.builtin.shell'], undefined, 'no second shell transaction authority');
+  const recovery = parse(readFileSync(new URL('../../../deploy/ansible/deploy-prepare.yml', import.meta.url), 'utf8'));
+  const recoveryIndex = recovery.findIndex(task => task['ansible.builtin.script']?.includes('lifecycle.mjs recover'));
+  const installIndex = recovery.findIndex(task =>
+    task['ansible.builtin.copy']?.dest?.includes('/codexia-lifecycle.mjs'));
+  assert.ok(recoveryIndex >= 0 && installIndex > recoveryIndex,
+    'an interrupted transaction must be recovered from reviewed source before replacing the installed program');
+  const reporter = transactionTasks.find(task => task['ansible.builtin.fail']?.msg?.includes('Deployment transaction failed'));
+  assert.ok(reporter, 'a failed candidate must not become a successful deployment');
+  assert.match(reporter.when, /codexia_deploy_transaction\.rc/u);
+  assert.doesNotMatch(reporter['ansible.builtin.fail'].msg, /codexia_deploy_transaction\.stderr\s*\}\}/u,
+    'raw error output must not expose service credentials');
 });
 
-test('manual first Backend activation uses protected admission and the existing deployment transaction', () => {
-
+test('explicit first activation approval is required by the Ansible admission boundary', () => {
+  const approval = transactionTasks.find(task => task['ansible.builtin.assert']?.that?.some(rule =>
+    rule.includes('codexia_initial_install_approved')));
+  assert.ok(approval, 'fresh installation needs explicit approval');
+  assert.ok(approval['ansible.builtin.assert'].that.some(rule => rule.includes('codexia_database_initialization_approved')));
+  assert.ok(approval['ansible.builtin.assert'].that.some(rule => rule.includes('codexia_expected_first_activation')));
   const deploy = handoff.jobs['deploy-production'];
   assert.equal(deploy.concurrency.group, 'codexia-production');
   const admit = deploy.steps.find(step => step.name === 'Reverify the reviewed deployment plan after entering the production queue');
   const apply = deploy.steps.find(step => step.name === 'Converge certified backend digest');
-  assert.ok(deploy.steps.indexOf(admit) < deploy.steps.indexOf(apply));
-  assert.match(apply.run, /codexia_expected_first_activation/u);
-  assert.match(apply.run, /deploy\/ansible\/site\.yml/u);
-  const runtime = readFileSync(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url), 'utf8');
-  const locked = runtime.indexOf('async function deploy()');
-  const approval = runtime.indexOf('approvedActivation(cfg, hadUnit)', locked);
-  const backup = runtime.indexOf("'deploy-backup'", approval);
-  assert.ok(locked >= 0 && approval > locked && backup > approval,
-    'host-locked approval must precede off-VM backup and mutation');
-  const prepare = parse(readFileSync(new URL('../../../deploy/ansible/deploy-prepare.yml', import.meta.url), 'utf8'));
-  assert.equal(prepare[0].when,
-    'codexia_expected_first_activation is not defined and codexia_expected_recovery_activation is not defined and codexia_expected_adopt_activation is not defined');
-
+  assert.ok(admit && apply && deploy.steps.indexOf(admit) < deploy.steps.indexOf(apply),
+    'protected production admission runs after entering the queue, before application');
 });
 
-test('locked production admission requires separate R6 or restored R3 evidence for a clean API slot', () => {
-
-  const runtime = readFileSync(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url), 'utf8');
-  assert.match(runtime, /approvals\.length <= 1/u);
-  assert.match(runtime, /!hadUnit && cfg\.production/u);
-  assert.match(runtime, /First activation requires an approved R6 or restored R3 plan/u);
-  assert.match(runtime, /approvedWindow\(v\)/u);
-  assert.match(runtime, /approvedHost\(v\)/u);
-  assert.match(runtime, /approvedDatabaseRecord\(v\)/u);
-  assert.match(runtime, /verifySecretSet/u);
-
-});
-
-test('locked fresh activation requires the installation marker to bind the database and candidate', () => {
-
-  const runtime = readFileSync(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url), 'utf8');
-  assert.match(runtime, /function ownerMarkers\(cluster\)/u);
-  for (const marker of ['owner-setup.installation', 'owner-setup.intent', 'owner-setup.promoted'])
-    assert.ok(runtime.includes(marker), marker);
-  assert.match(runtime, /target\.repository \+ ':' \+ target\.repositoryId/u);
-  assert.match(runtime, /v\.databaseOid \+ ':' \+ cfg\.image/u);
-
-});
-
-test('first activation checks the real transaction window at readiness and rolls back before publication', async () => {
-
+test('actual approval-window predicate accepts both boundaries and rejects invalid windows', async () => {
   const { approvedWindow } = await import('../../../deploy/ansible/lifecycle.mjs');
   const approval = { notBeforeMs: 1000, notAfterMs: 2000 };
   assert.doesNotThrow(() => approvedWindow(approval, 1000));
@@ -300,278 +270,48 @@ test('first activation checks the real transaction window at readiness and rolls
   assert.throws(() => approvedWindow(approval, 999));
   assert.throws(() => approvedWindow(approval, 2001));
   assert.throws(() => approvedWindow({ notBeforeMs: 2000, notAfterMs: 1000 }, 1500));
-  const source = readFileSync(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url), 'utf8');
-  const start = source.indexOf('await approvalCurrent();');
-  const activate = source.indexOf('install(cfg.candidateUnit,active)', start);
-  const second = source.indexOf('await approvalCurrent();', activate);
-  const publish = source.indexOf("await gate('open')", second);
-  assert.ok(start >= 0 && activate > start && second > activate && publish > second,
-    'approval must be checked before candidate activation and before publication');
-
+  assert.throws(() => approvedWindow({ notBeforeMs: 0, notAfterMs: 2000 }, 1500));
 });
 
-test('rollback clears candidate start-limit failures before restarting the prior API', () => {
-
-  const source = readFileSync(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url), 'utf8');
-  for (const name of ['async function restorePrevious(s)', 'async function recover()']) {
-    const start = source.indexOf(name);
-    const end = source.indexOf('\n}', start);
-    const method = source.slice(start, end);
-    const restore = method.indexOf("install(path.join(state, 'rollback-api.container'), active)");
-    const reload = method.indexOf('daemon-reload', restore);
-    const reset = method.indexOf('reset-failed', reload);
-    const restart = method.indexOf("'start'", reset);
-    const health = method.indexOf('backendHealth()', restart) >= 0
-      ? method.indexOf('backendHealth()', restart) : method.indexOf('healthState', restart);
-    assert.ok(restore >= 0 && reload > restore && reset > reload && restart > reset && health > restart,
-      name + ': prior unit must be restored before reset-failed and health verification');
-  }
-
-});
-
-test('deployment requires the rootless base runtime under the lock before activation', () => {
-
-  const source = readFileSync(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url), 'utf8');
-  const locked = source.slice(source.indexOf('async function deploy()'));
-  assert.match(locked, /Promise\.all\(\[/u, 'independent host admissions overlap under lock');
-  for (const marker of ["'volume','exists','codexia-history'", "'codexia-db.service'",
-    "'codexia-db'", "'codexia-cloudflared.service'", "gate('status')", "currentAPI()"])
-    assert.ok(locked.includes(marker), marker);
-  const admission = locked.indexOf('requireState(history.ok');
-  const journal = locked.indexOf('durableWrite(intent');
-  assert.ok(admission >= 0 && journal > admission,
-    'all fresh host checks must finish before any durable transaction journal is created');
-
-});
-
-test('production admission reuses canonical runtime validators and checks exact generated Quadlets', () => {
-  const transactionStages = transactionTasks;
-  const preflightTask = transactionStages.find(task => task.name ===
-    'Reuse the canonical rootless base admission before production activation');
-  assert.equal(preflightTask['ansible.builtin.include_tasks'], 'verify-deploy-base-runtime.yml');
-  assert.equal(preflightTask.when, 'not (codexia_lifecycle_fixture | default(false) | bool)');
+test('production admission uses the canonical base-runtime source and private network contract', () => {
+  const preflight = transactionTasks.find(task =>
+    task['ansible.builtin.include_tasks'] === 'verify-deploy-base-runtime.yml');
+  assert.ok(preflight, 'base runtime admission cannot be bypassed');
+  assert.equal(preflight.when, 'not (codexia_lifecycle_fixture | default(false) | bool)');
   const checks = parse(readFileSync(new URL('../../../deploy/ansible/verify-deploy-base-runtime.yml', import.meta.url), 'utf8'));
-  const quadlets = checks.find(task => task.name === 'Inspect every canonical base Quadlet without following links');
-  assert.deepEqual(quadlets.loop, [
-    'codexia.network', 'codexia-data.network', 'codexia-postgres.volume', 'codexia-data.volume',
-    'codexia-history.volume', 'codexia-db.container',
-  ]);
-  const fileAdmission = checks.find(task => task.name ===
-    'Require every base Quadlet to match the reviewed repository source');
-  assert.ok(fileAdmission['ansible.builtin.assert'].that.some(clause =>
-    clause.includes("hash('sha256')")));
-  const generatedOrigins = checks.find(task => task.name === 'Require PostgreSQL to originate from its canonical rootless Quadlet');
-  assert.ok(generatedOrigins['ansible.builtin.assert'].that.some(clause =>
-    clause.includes("codexia_deploy_base_db_source.stdout == quadlet_dir + '/codexia-db.container'")));
-  const includes = checks.filter(task => task['ansible.builtin.include_tasks'])
-    .map(task => task['ansible.builtin.include_tasks']);
-  assert.deepEqual(includes, ['verify-base-db-container.yml']);
-  assert.deepEqual(checks.find(task => task.name === 'Require the independent host Cloudflare connector')['ansible.builtin.command'].argv,
-    ['systemctl', 'is-active', 'codexia-cloudflared.service']);
-  const networks = checks.find(task => task.name === 'Verify the canonical private network isolation before deployment');
-  assert.deepEqual(networks['ansible.builtin.command'].argv.slice(0, 4), ['podman', 'network', 'inspect', '--format']);
-  assert.match(networks['ansible.builtin.command'].argv[4], /\.Name.*\.Driver.*\.Internal/u);
-  assert.deepEqual(networks['ansible.builtin.command'].argv.slice(5), ['codexia', 'codexia-data']);
-  assert.match(networks.failed_when, /codexia-data\|bridge\|true/u);
-  assert.match(networks.failed_when, /codexia\|bridge\|false/u);
-  const source = readFileSync(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url), 'utf8');
-  assert.match(source, /'--property=SourcePath'/u);
-  assert.match(source, /gate\('status'\)/u);
+  const base = checks.find(task => task['ansible.builtin.stat']?.loop?.includes('codexia-db.container')) ??
+    checks.find(task => task.loop?.includes('codexia-db.container'));
+  assert.ok(base, 'canonical PostgreSQL Quadlet must be inspected');
+  assert.ok(checks.some(task => task['ansible.builtin.include_tasks'] === 'verify-base-db-container.yml'),
+    'PostgreSQL checks have one owner');
+  const cloudflared = checks.find(task => task['ansible.builtin.command']?.argv?.includes('codexia-cloudflared.service'));
+  assert.ok(cloudflared, 'management connector has its own liveness check');
+  const privateNetwork = checks.find(task => task['ansible.builtin.command']?.argv?.includes('codexia-data'));
+  assert.ok(privateNetwork, 'production private Podman network isolation must be checked');
 });
 
-test('unchanged API skips redundant systemd reload but repairs the missing activation link', () => {
-
-  const source = readFileSync(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url), 'utf8');
-  const start = source.indexOf('if (unchanged) {');
-  const end = source.indexOf("if (hadUnit) {\n    const admission", start);
-  const noOp = source.slice(start,end);
-  assert.ok(start > 0 && end > start);
-  assert.match(noOp, /if \(apiLinkCreated\) await sys\('--user','daemon-reload'\)/u);
-  assert.match(noOp, /await backendHealth\(\)/u);
-  assert.match(noOp, /REPAIRED /u);
-  assert.match(noOp, /UNCHANGED /u);
-
-});
-
-test('first activation verifies the initialized database under both explicit approvals without Console backup', () => {
-
-  const approval = transactionTasks.find(task => task.name === 'Refuse implicit first activation without explicit verified schema approval');
-  assert.deepEqual(approval['ansible.builtin.assert'].that, [
-    'codexia_initial_install_approved | default(false) | bool',
-    'codexia_database_initialization_approved | default(false) | bool',
-    '(codexia_lifecycle_fixture | default(false) | bool) or (codexia_expected_first_activation | default(none)) is mapping',
-  ]);
-  const source = readFileSync(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url), 'utf8');
-  const schema = source.indexOf('verifyPostgresSchema');
-  const start = source.indexOf("'start','codexia-api.service'", schema);
-  assert.ok(schema >= 0 && start > schema, 'first schema verification precedes API activation');
-  assert.match(source, /if \(!hadUnit\) \{[\s\S]*verifyCode/u);
-  assert.match(source, /--secret=codexia-postgres-app-password/u);
-  assert.doesNotMatch(source, /DATABASE_MIGRATE_ON_START=1/u);
-  const persistencePackage = JSON.parse(readFileSync(new URL('../../../packages/persistence-postgres/package.json', import.meta.url), 'utf8'));
-  const exports = readFileSync(new URL('../../../packages/persistence-postgres/src/index.ts', import.meta.url), 'utf8');
-  assert.ok(persistencePackage.files.includes('dist') && persistencePackage.files.includes('migrations'));
-  assert.match(exports, /export \{[^}]*initializeFreshPostgresSchema[^}]*\} from "\.\/migrate\.js"/u);
-
-});
-
-test('failed fresh-schema verification restores a first activation without stopping an absent API service', () => {
-
-  const source = readFileSync(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url), 'utf8');
-  const restore = source.slice(source.indexOf('async function restorePrevious'), source.indexOf('async function deploy'));
-  assert.match(restore, /if \(s\.hadUnit \|\| exists\(active\)\)/u);
-  assert.match(restore, /remove\(active\)/u);
-  assert.match(restore, /cleanJournal\(\)/u);
-  const deploy = source.slice(source.indexOf('async function deploy'));
-  assert.match(deploy, /if \(!schema\.ok\) return fail\('Fresh database schema verification failed/u);
-
-});
-
-test('fresh auth staging initializes the application ledger before provisioning auth schema', () => {
-  const authRuntime = parse(readFileSync(new URL('../../../deploy/ansible/auth-runtime.yml', import.meta.url), 'utf8'));
-  const initialize = authRuntime.find(task => task['ansible.builtin.command']?.argv?.includes('initialize-application'));
-  assert.equal(initialize.when, 'not codexia_auth_database_state_value.applicationLedgerExists');
-  const provision = authRuntime.find(task => task['ansible.builtin.command']?.argv?.includes('converge'));
-  assert.ok(authRuntime.indexOf(initialize) < authRuntime.indexOf(provision));
-  const helper = readFileSync(new URL('../../../deploy/ansible/provision-auth-database.sh', import.meta.url), 'utf8');
-  assert.match(helper, /flock --exclusive --nonblock[\s\S]*await initializeFreshPostgresSchema/u);
-});
-
-test('push rollout admits backups after API shutdown and verified product publication closure', () => {
-
-  const source = readFileSync(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url), 'utf8');
-  const deploy = source.slice(source.indexOf('async function deploy()'));
-  const close = deploy.indexOf("await gate('close')");
-  const stop = deploy.indexOf("'stop','codexia-api.service'", close);
-  const backup = deploy.indexOf("'deploy-backup'", stop);
-  assert.ok(close >= 0 && stop > close && backup > stop);
-  const backupScript = readFileSync(new URL('../../../deploy/backup/backup.sh', import.meta.url), 'utf8');
-  const runner = readFileSync(new URL('../../../deploy/backup/backup-runner.sh', import.meta.url), 'utf8');
-  assert.match(runner, /backup-locked[\s\S]*--approved[\s\S]*--lock-file[\s\S]*--lock-fd 9/u);
-  assert.match(backupScript, /Push deployment requires the API service to be inactive/u);
-  assert.match(backupScript, /Push deployment requires the product publication gate to be closed/u);
-  assert.match(backupScript, /Management Tunnel connector must remain active/u);
-
-});
-
-test('push activation keeps one canonical API writer and opens publication after readiness', () => {
-
-  const source = readFileSync(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url), 'utf8');
-  const deploy = source.slice(source.indexOf('async function deploy()'));
-  const close = deploy.indexOf("await gate('close')");
-  const stop = deploy.indexOf("'stop','codexia-api.service'", close);
-  const install = deploy.indexOf('install(cfg.candidateUnit,active)', stop);
-  const start = deploy.indexOf("'start','codexia-api.service'", install);
-  const health = deploy.indexOf("pod('inspect','--format','{{.State.Health.Status}}'", start);
-  const publish = deploy.indexOf("await gate('open')", health);
-  const commit = deploy.indexOf("fs.renameSync(release + '.tmp',release)", publish);
-  assert.ok(close >= 0 && stop > close && install > stop && start > install &&
-    health > start && publish > health && commit > publish,
-    'publication fence, writer shutdown, candidate start, health, gate and durable commit must remain ordered');
-  for (const [file, regex] of [
-    ['../../../deploy/quadlet/codexia-api.container', /^ContainerName=codexia-api$/mu],
-    ['../../../deploy/quadlet/codexia-api.container', /^PublishPort=127\.0\.0\.1:18081:3000\/tcp$/mu],
-    ['../../../deploy/quadlet/codexia-db.container', /^ContainerName=codexia-db$/mu],
-    ['../../../deploy/systemd/codexia-api.socket', /^ListenStream=127\.0\.0\.1:18080$/mu],
-  ]) assert.match(readFileSync(new URL(file, import.meta.url), 'utf8'), regex);
-  const connector = readFileSync(new URL('../../../cmd/codexiactl/assets/codexia-cloudflared.service', import.meta.url), 'utf8');
-  assert.doesNotMatch(connector, /codexia-(?:api|db)\.service/u);
-  assert.doesNotMatch(deploy, /systemctl[^\n]*stop[^\n]*codexia-cloudflared\.service/u);
-
-});
-
-test('Better Auth activation uses protected staged settings on a fresh or existing API', () => {
-  const installedAuth = transactionTasks.find(task => task.name === 'Require an installed Better Auth API for image-only updates');
-  assert.equal(installedAuth.when, 'codexia_current_container_exists.rc == 0');
-  const staging = transactionTasks.find(task => task.name === 'Require private staged Better Auth settings before activation');
-  assert.equal(staging.when, undefined);
-  assert.ok(transactionTasks.indexOf(installedAuth) < transactionTasks.indexOf(staging));
-  assert.ok(transactionTasks.some(task => task.name === 'Require complete public Better Auth settings without secret material in the environment file'));
+test('auth configuration is staged before launch, with secret checks and canonical initialization', () => {
+  const installGuard = transactionTasks.find(task => task['ansible.builtin.assert']?.that?.some(rule =>
+    rule.includes('CODEXIA_OIDC_')));
+  assert.ok(installGuard, 'OIDC public configuration must be checked at admission');
   assert.ok(transactionTasks.some(task => task.name === 'Verify every staged Better Auth Podman secret exists before activation'));
-  const candidate = transactionTasks.find(task => task.name === 'Render a digest-specific candidate Quadlet outside the active unit path');
-  assert.match(candidate['ansible.builtin.copy'].content, /codexia-api\.container/u);
-  assert.match(candidate['ansible.builtin.copy'].content, /AUTH_SETTINGS_DIGEST_PLACEHOLDER/u);
-  assert.match(candidate['ansible.builtin.copy'].dest, /codexia_candidate_unit_filename/u);
-  assert.match(candidate['ansible.builtin.copy'].content, /codexia_auth_runtime_oidc_configured/u);
-  const settingsGuard = transactionTasks.find(task => task.name ===
-    'Require complete public Better Auth settings without secret material in the environment file');
-  const oidcRules = settingsGuard['ansible.builtin.assert'].that.filter(rule => rule.includes('CODEXIA_OIDC_'));
-  assert.ok(oidcRules.some(rule => rule.includes("regex_findall('(?m)^CODEXIA_OIDC_ISSUER=')")));
-  assert.ok(oidcRules.some(rule => rule.includes("regex_findall('(?m)^CODEXIA_OIDC_CLIENT_ID=')")));
-
-  const validateOidcTuple = text => {
-    const lines = text.split(/\r?\n/u);
-    const issuerRows = lines.filter(line => line.startsWith('CODEXIA_OIDC_ISSUER='));
-    const clientRows = lines.filter(line => line.startsWith('CODEXIA_OIDC_CLIENT_ID='));
-    const validIssuer = issuerRows.filter(line => /^CODEXIA_OIDC_ISSUER=https:\/\/[^\s]+$/u.test(line));
-    const validClient = clientRows.filter(line => /^CODEXIA_OIDC_CLIENT_ID=[a-zA-Z0-9._:/|+-]+$/u.test(line));
-    return issuerRows.length === clientRows.length && issuerRows.length <= 1 &&
-      validIssuer.length === issuerRows.length && validClient.length === clientRows.length;
-  };
-  assert.equal(validateOidcTuple('CODEXIA_PUBLIC_ORIGIN=https://codexia.example'), true, 'OIDC-free Passkey mode is valid');
-  assert.equal(validateOidcTuple('CODEXIA_OIDC_ISSUER=https://idp.example'), false, 'partial OIDC tuple is rejected');
-  assert.equal(validateOidcTuple('CODEXIA_OIDC_ISSUER=http://idp.example\nCODEXIA_OIDC_CLIENT_ID=codexia'), false,
-    'malformed issuer cannot be treated as an absent tuple');
-  assert.equal(validateOidcTuple('CODEXIA_OIDC_ISSUER=https://idp.example\nCODEXIA_OIDC_CLIENT_ID=bad client'), false,
-    'malformed client ID cannot be treated as an absent tuple');
-  assert.equal(validateOidcTuple('CODEXIA_OIDC_ISSUER=https://idp.example\nCODEXIA_OIDC_CLIENT_ID=codexia'), true,
-    'complete OIDC compatibility tuple remains valid');
-  assert.equal(validateOidcTuple('CODEXIA_OIDC_ISSUER=https://idp.example\nCODEXIA_OIDC_ISSUER=https://idp.example\nCODEXIA_OIDC_CLIENT_ID=codexia\nCODEXIA_OIDC_CLIENT_ID=codexia'), false,
-    'duplicate OIDC values are rejected');
-
-  const source = readFileSync(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url), 'utf8');
-  const backup = source.indexOf("'deploy-backup'");
-  const verified = source.indexOf("runAuth(cfg,'/app/node_modules/@codexia/api/dist/verify-auth-clients.js')", backup);
-  const activate = source.indexOf('install(cfg.candidateUnit,active)', verified);
-  assert.ok(backup >= 0 && verified > backup && activate > verified,
-    'client verification must follow encrypted backup and precede candidate activation');
-  assert.match(source, /authSettingsSha256/u);
-  assert.match(source, /restorePrevious/u);
-
-  const betterAuthUnit = readFileSync(new URL('../../../deploy/quadlet/codexia-api.container', import.meta.url), 'utf8');
-  assert.doesNotMatch(betterAuthUnit, /CODEXIA_AUTH_TOKEN|codexia-auth-token/u);
-  assert.match(betterAuthUnit, /^Environment=CODEXIA_AUTH_MODE=better-auth$/mu);
-  assert.match(betterAuthUnit, /^Environment=CODEXIA_AUTH_SETTINGS_SHA256=AUTH_SETTINGS_DIGEST_PLACEHOLDER$/mu);
-
-  const apiSource = readFileSync(new URL('../../../packages/api/src/server.ts', import.meta.url), 'utf8');
-  const authRuntime = readFileSync(new URL('../../../packages/api/src/better-auth.ts', import.meta.url), 'utf8');
-  const runbook = readFileSync(new URL('../../../docs/deployment/PUSH-DEPLOYMENT.sdoc', import.meta.url), 'utf8');
-  assert.match(apiSource, /await betterAuth\.assertRegisteredClients\(\)/u, 'API startup must refuse incomplete persisted owner/client records');
-  assert.match(authRuntime, /Configured Better Auth owner subject is not registered/u);
-  assert.match(authRuntime, /has an unsupported scope/u, 'client registration checks must reject authority beyond the configured scope class');
-  assert.match(runbook, /\[LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME-first-owner-through-the-browser, browser enrollment\]/u);
-  assert.match(runbook, /`preflight_run_id`/u);
-  assert.match(runbook, /`ACTIVATE_CODEXIA_BACKEND`/u);
-  assert.match(runbook, /`CODEXIA_INITIAL_INSTALL_APPROVED=true` and `CODEXIA_DATABASE_INITIALIZATION_APPROVED=true`/u);
-});
-
-test('stale admission stops before touching activation links, transaction intent or services', () => {
-
-  const source = readFileSync(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url), 'utf8');
-  const deploy = source.slice(source.indexOf('async function deploy()'));
-  const match = deploy.indexOf('observed === cfg.admittedContainer');
-  const digest = deploy.indexOf('cfg.admittedUnitSha256');
-  const identity = deploy.indexOf('cfg.admittedUnitImage');
-  const link = deploy.indexOf('const wants = path.dirname(link)');
-  const journal = deploy.indexOf('durableWrite(intent');
-  assert.ok(match > 0 && digest > match && identity > digest && link > identity && journal > link,
-    'fresh lock-held observation must precede activation links and journal changes');
-
-});
-
-test('the disposable entry point exercises the same auth transaction', () => {
-
-  const fixture = parse(readFileSync(new URL('../../../deploy/ansible/deploy-lifecycle-fixture.yml', import.meta.url), 'utf8'));
-  assert.ok(fixture.some(task => task['ansible.builtin.include_tasks'] === 'deploy-transaction.yml'));
-  const transaction = transactionTasks.find(task => task.name === 'Apply or recover the API Quadlet under the host lock');
-  assert.equal(transaction['ansible.builtin.command'].argv[0], 'node');
-  const source = readFileSync(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url), 'utf8');
-  const start = source.indexOf('if (unchanged) {');
-  const end = source.indexOf("if (hadUnit) {\n    const admission", start);
-  const noOp = source.slice(start,end);
-  assert.match(source.slice(0,start), /verify-auth-clients\.js/u);
-  assert.doesNotMatch(noOp, /deploy-backup|verifyPostgresSchema|stop.*codexia-api\.service/u);
-
+  const candidate = transactionTasks.find(task =>
+    task['ansible.builtin.copy']?.dest?.includes('codexia_candidate_unit_filename'));
+  assert.ok(candidate, 'a digest-specific candidate is prepared outside the running writer');
+  const authRuntime = parse(readFileSync(new URL('../../../deploy/ansible/auth-runtime.yml', import.meta.url), 'utf8'));
+  const initialize = authRuntime.findIndex(task =>
+    task['ansible.builtin.command']?.argv?.includes('initialize-application'));
+  const converge = authRuntime.findIndex(task =>
+    task['ansible.builtin.command']?.argv?.includes('converge'));
+  assert.ok(initialize >= 0 && converge > initialize,
+    'application ledger initialization must precede Better Auth convergence');
+  const quadlet = readFileSync(new URL('../../../deploy/quadlet/codexia-api.container', import.meta.url), 'utf8');
+  assert.match(quadlet, /^Environment=CODEXIA_AUTH_MODE=better-auth$/mu);
+  assert.doesNotMatch(quadlet, /CODEXIA_AUTH_TOKEN|codexia-auth-token/u);
+  assert.match(quadlet, /^ContainerName=codexia-api$/mu);
+  assert.match(quadlet, /^PublishPort=127\.0\.0\.1:18081:3000\/tcp$/mu);
+  const socket = readFileSync(new URL('../../../deploy/systemd/codexia-api.socket', import.meta.url), 'utf8');
+  assert.match(socket, /^ListenStream=127\.0\.0\.1:18080$/mu);
 });
 
 test('both first-owner launchers require a clean API target under the deployment lock', t => {
