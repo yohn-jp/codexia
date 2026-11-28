@@ -29,32 +29,10 @@
       - codexia_image in (codexia_image_digests.stdout | from_json) or ((codexia_lifecycle_fixture | default(false) | bool) and ((codexia_fixture_image_repository + '@') + codexia_image.split('@')[-1]) in (codexia_image_digests.stdout | from_json))
     fail_msg: Pulled OCI image does not contain the certified immutable digest.
 
-- name: Create a stopped metadata container without executing the candidate image
-  ansible.builtin.command:
-    argv: [podman, create, --image-volume=ignore, --entrypoint, /bin/false, "{{ codexia_image }}"]
-  register: codexia_candidate_container
-  changed_when: false
-
-- name: Read the candidate backend identity file without starting its entrypoint
-  block:
-    - name: Copy the embedded identity from the stopped image
-      ansible.builtin.command:
-        argv:
-          - podman
-          - cp
-          - "{{ codexia_candidate_container.stdout }}:/app/update-identity.json"
-          - "{{ home }}/.local/state/codexia-deploy/candidate-identity.json"
-      changed_when: false
-    - name: Read candidate backend identity metadata
-      ansible.builtin.slurp:
-        src: "{{ home }}/.local/state/codexia-deploy/candidate-identity.json"
-      register: codexia_candidate_identity_file
-  always:
-    - name: Remove the stopped metadata container
-      ansible.builtin.command:
-        argv: [podman, rm, --force, "{{ codexia_candidate_container.stdout }}"]
-      changed_when: false
-      failed_when: false
+- name: Read the candidate identity from an isolated stopped container
+  codexia_candidate_identity:
+    image: "{{ codexia_image }}"
+  register: codexia_candidate_identity_file
 
 - name: Require candidate image source, profile and database compatibility identity
   ansible.builtin.assert:
