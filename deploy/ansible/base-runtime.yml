@@ -301,28 +301,35 @@
     - codexia-history.volume
     - codexia-db.container
   register: base_runtime_quadlet_copies
-- name: Create only missing fixed Podman networks
-  ansible.builtin.command:
-    argv: [podman, network, create, --driver, bridge, codexia]
-  when: base_runtime_networks.results[0].rc == 1
-  changed_when: true
-- name: Create only the missing internal PostgreSQL network
-  ansible.builtin.command:
-    argv: [podman, network, create, --driver, bridge, --internal, codexia-data]
-  when: base_runtime_networks.results[1].rc == 1
-  changed_when: true
-- name: Create only missing fixed Podman volumes
-  ansible.builtin.command:
-    argv: [podman, volume, create, "{{ item.item }}"]
-  loop: "{{ base_runtime_volumes.results | selectattr('rc', 'equalto', 1) | list }}"
-  changed_when: true
-- name: Reload generated rootless systemd units without restarting existing containers
-  ansible.builtin.command:
-    argv: [systemctl, --user, daemon-reload]
+# The reviewed Quadlet files own the network and volume definitions.
+# Only a generated systemd unit is allowed to create them; do not maintain a
+# second, imperative Podman resource creator with separate arguments.
+- name: Regenerate rootless Quadlet units when their sources or DB unit changed
+  ansible.builtin.systemd_service:
+    scope: user
+    daemon_reload: true
   changed_when: false
   when: >-
     (base_runtime_quadlet_copies.results | selectattr('changed', 'equalto', true) | list | length > 0) or
     base_runtime_db_service.rc == 4
+
+- name: Converge missing canonical Podman networks through Quadlet
+  ansible.builtin.systemd_service:
+    name: "{{ item.unit }}"
+    scope: user
+    state: started
+  loop:
+    - {unit: codexia-network.service, index: 0}
+    - {unit: codexia-data-network.service, index: 1}
+  when: base_runtime_networks.results[item.index].rc == 1
+
+- name: Converge missing persistent Podman volumes through Quadlet
+  ansible.builtin.systemd_service:
+    name: "{{ item.item }}-volume.service"
+    scope: user
+    state: started
+  loop: "{{ base_runtime_volumes.results | selectattr('rc', 'equalto', 1) | list }}"
+
 - name: Start PostgreSQL only when its container does not already exist
   ansible.builtin.systemd_service:
     name: codexia-db.service
