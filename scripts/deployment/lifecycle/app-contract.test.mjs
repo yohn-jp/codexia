@@ -241,7 +241,7 @@ test('lifecycle readiness uses real conditions without time-based sleep loops', 
     '../../../deploy/ansible/test-push-app-lifecycle.sh',
     '../../../deploy/ansible/test-push-auth-lifecycle.sh',
     '../../../deploy/ansible/deploy-transaction.yml',
-    '../../../deploy/ansible/push-deployment-recover.sh',
+    '../../../deploy/ansible/lifecycle.mjs',
     '../../../deploy/fixtures/sshfs-server/build.sh',
   ]) {
     const source = readFileSync(new URL(name, import.meta.url), 'utf8');
@@ -317,8 +317,10 @@ test('runtime verification uses a separate proof stage and shares the production
     'the exact digest may retain its GHCR source name after the fixture registry rewrite');
   assert.ok(prepare.some(task => task.name === 'Install the interrupted deployment recovery helper'));
   const transactionCommand = transaction.find(task => task.name === 'Apply or recover the API Quadlet under the host lock');
-  assert.equal(typeof transactionCommand['ansible.builtin.shell'], 'object');
-  assert.equal(typeof transactionCommand['ansible.builtin.shell'].cmd, 'string');
+  assert.equal(typeof transactionCommand['ansible.builtin.command'], 'object');
+  assert.equal(transactionCommand['ansible.builtin.command'].argv[0], 'node');
+  assert.match(transactionCommand['ansible.builtin.command'].stdin, /to_json/u);
+  assert.equal(transactionCommand['ansible.builtin.shell'], undefined);
   assert.equal(transactionCommand.failed_when, false);
   const safeFailure = transaction.find(task => task.name === 'Report only an allowlisted deployment transaction failure stage');
   assert.ok(safeFailure, 'transaction failure diagnostics must not expose command output');
