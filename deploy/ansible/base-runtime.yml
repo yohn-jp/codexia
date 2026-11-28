@@ -315,13 +315,10 @@
 
 - name: Converge missing canonical Podman networks through Quadlet
   ansible.builtin.systemd_service:
-    name: "{{ item.unit }}"
+    name: "{{ item.item }}-network.service"
     scope: user
     state: started
-  loop:
-    - {unit: codexia-network.service, index: 0}
-    - {unit: codexia-data-network.service, index: 1}
-  when: base_runtime_networks.results[item.index].rc == 1
+  loop: "{{ base_runtime_networks.results | selectattr('rc', 'equalto', 1) | list }}"
 
 - name: Converge missing persistent Podman volumes through Quadlet
   ansible.builtin.systemd_service:
