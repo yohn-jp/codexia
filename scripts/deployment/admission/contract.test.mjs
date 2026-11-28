@@ -256,8 +256,9 @@ test('explicit first activation approval is required by the Ansible admission bo
   assert.ok(approval['ansible.builtin.assert'].that.some(rule => rule.includes('codexia_expected_first_activation')));
   const deploy = handoff.jobs['deploy-production'];
   assert.equal(deploy.concurrency.group, 'codexia-production');
-  const admit = deploy.steps.find(step => step.name === 'Reverify the reviewed deployment plan after entering the production queue');
-  const apply = deploy.steps.find(step => step.name === 'Converge certified backend digest');
+  const admit = deploy.steps.find(step => step.run?.includes('activate-backend.mjs admit'));
+  const apply = deploy.steps.find(step => step.run?.includes('ansible-playbook') &&
+    step.run.includes('deploy/ansible/site.yml'));
   assert.ok(admit && apply && deploy.steps.indexOf(admit) < deploy.steps.indexOf(apply),
     'protected production admission runs after entering the queue, before application');
 });
