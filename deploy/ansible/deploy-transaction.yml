@@ -471,7 +471,7 @@
         fi
         had_unit=true
       else
-        node -e {{ lookup('ansible.builtin.file', repo_root + '/deploy/ansible/require-clean-api-target.mjs') | quote }} ||
+        node --input-type=module -e {{ lookup('ansible.builtin.file', repo_root + '/deploy/ansible/require-clean-api-target.mjs') | quote }} ||
           stale_admission 'first activation requires a clean API target'
       fi
       # A clean production slot requires an explicitly admitted R6 or R3.
