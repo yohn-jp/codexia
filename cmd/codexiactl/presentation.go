@@ -121,10 +121,10 @@ func stageCard(step int, detail string, columns int) string {
 	header := fmt.Sprintf("STEP %02d/%02d", step, len(stageNames))
 	name := lipgloss.Wrap(safeTerminalText(stageNames[step-1]), innerWidth, "/.-")
 	body := lipgloss.Wrap(safeTerminalText(detail), innerWidth, "/.-")
-	title := lipgloss.NewStyle().Bold(true)
+	title := lipgloss.NewStyle()
 	frame := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1)
 	if _, noColor := os.LookupEnv("NO_COLOR"); !noColor {
-		title = title.Foreground(lipgloss.Cyan)
+		title = title.Bold(true).Foreground(lipgloss.Cyan)
 		frame = frame.BorderForeground(lipgloss.Cyan)
 	}
 	return frame.Render(title.Render(header) + "\n" + title.Render(name) + "\n" + body)
