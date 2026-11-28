@@ -44,7 +44,12 @@ func (t *terminal) Stage(step int, message string) {
 }
 
 func (t *terminal) Notice(message string) {
-	t.print(bodyText, message)
+	if !supportsForms(t.fd) {
+		t.print(bodyText, message)
+		return
+	}
+	width, _, _ := term.GetSize(t.fd)
+	_ = t.write([]byte(detailBlock(message, width) + "\n"))
 }
 
 func (t *terminal) Result(role textRole, message string) {
