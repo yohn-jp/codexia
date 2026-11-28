@@ -67,6 +67,8 @@ export const REQUIREMENTS_TRACE_SURFACE_FILES = Object.freeze([
   '.github/workflows/backend-release.yml',
   '.github/workflows/push-backup.yml',
   'deploy/ansible/deploy-transaction.yml',
+  'deploy/ansible/lifecycle.mjs',
+  'scripts/ci/ansible/strategy_env.py',
   'deploy/ansible/deploy.yml',
   'deploy/ansible/restore-drill.yml',
   'deploy/backup/backup.sh',
