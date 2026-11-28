@@ -40,6 +40,18 @@ func TestTerminalSessionHelper(t *testing.T) {
 	defer func() { _ = tty.Close() }()
 	tty.bindContext(ctx)
 	switch scenario {
+	case "confirm-after-form":
+		choice, choiceErr := selectOption(tty, "Choose the observed Cloudflare target", []string{"production"})
+		if choiceErr != nil {
+			err = choiceErr
+		} else if choice != 0 {
+			err = errors.New("wrong target")
+		} else {
+			err = requireApproval(tty, "Start the official Cloudflare cf Device Flow with exactly the scopes listed above?")
+		}
+		if err == nil {
+			fmt.Print("approved")
+		}
 	case "confirm":
 		err = requireApproval(tty, "Apply protected fixture?")
 		// This marker stands for the protected side effect and must remain absent
@@ -234,6 +246,61 @@ func TestTerminalProtectedApprovalRequiresExplicitTTYInput(t *testing.T) {
 			}
 			s.checkRestored(t)
 		})
+	}
+}
+
+// Exercise the same UI transition as GitHub target selection followed by
+// Cloudflare's protected Device Flow consent. No stale line-input reader may
+// consume a legitimate affirmative after a previous Huh form.
+func TestTerminalCloudflareApprovalAfterRepositoryForm(t *testing.T) {
+	s := startTerminalSession(t, "confirm-after-form", "xterm-256color", 80, false)
+	s.waitFor(t, "Choose the observed Cloudflare target")
+	s.send(t, "\x1b[B\r") // cancel is the initial selection
+	s.waitFor(t, "Start the official Cloudflare cf Device Flow")
+	s.send(t, "y\r")
+	if code := s.finish(t); code != 0 || s.stdout.String() != "approved" {
+		t.Fatalf("Cloudflare approval was lost after a form: exit=%d stdout=%q stderr=%q tty=%q", code, &s.stdout, &s.stderr, s.output)
+	}
+	s.checkRestored(t)
+}
+
+func TestTerminalProtectedApprovalUsesHuhDefaultDeny(t *testing.T) {
+	for _, scenario := range []struct {
+		name, input string
+		approve     bool
+	}{
+		{name: "default no", input: "\r"},
+		{name: "explicit no", input: "n\r"},
+		{name: "explicit yes", input: "y\r", approve: true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			s := startTerminalSession(t, "confirm", "xterm-256color", 80, false)
+			s.waitFor(t, "Apply protected fixture?")
+			s.send(t, scenario.input)
+			if code := s.finish(t); (code == 0) != scenario.approve || (s.stdout.String() == "approved") != scenario.approve {
+				t.Fatalf("protected form approval mismatch: exit=%d stdout=%q stderr=%q tty=%q", code, &s.stdout, &s.stderr, s.output)
+			}
+			s.checkRestored(t)
+		})
+	}
+}
+
+func TestInstallationStagePanelsFitAndSanitize(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	for _, width := range []int{40, 80} {
+		view := stageCard(cloudflareAuthStage,
+			"Authenticate with the official Cloudflare device flow for codexia.yohn.jp", width)
+		if !strings.Contains(view, "Cloudflare Device Flow") || !strings.Contains(view, "STEP 03/10") {
+			t.Fatalf("missing wizard stage at %d columns: %q", width, view)
+		}
+		if strings.Contains(view, "\x1b[") {
+			t.Fatalf("NO_COLOR wizard emitted terminal controls: %q", view)
+		}
+		for line := range strings.SplitSeq(view, "\n") {
+			if got := lipgloss.Width(line); got > width {
+				t.Fatalf("wizard at %d columns wrote %d-column line: %q", width, got, line)
+			}
+		}
 	}
 }
 
