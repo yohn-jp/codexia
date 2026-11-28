@@ -31,6 +31,8 @@ Supported stages are `inspect`, `bootstrap`, `host`, `secrets`, `base`, `auth-ru
 The `host` stage validates Ubuntu 26.04, systemd and cgroup v2, and creates or adopts the authorized service account. The `secrets` stage installs the two PostgreSQL credentials without implicit rotation. The `base` stage converges networks, volumes and PostgreSQL 17, verifies the existing host connector, and installs the initial closed publication gate. These stages do not publish new API images.
 
 The `deploy` stage requires a certified immutable Full image, main-source provenance certificate, and a compatible deployed UI epoch. It recovers interrupted transactions, serializes application changes, and observes candidate health. Before replacing an existing API it requires off-VM backup through the active Console revision and VM-local executor settings. Image-only updates refuse changed migration fingerprint, persistence format or API epoch. A failed candidate restores the prior Quadlet and release record.
+
+For an admitted deployment, Ansible starts the certified digest pull asynchronously after interrupted-transaction recovery and canonical base-runtime admission. During the pull, only the installed API's read-only observations and assertions may run. An explicit `async_status` join must succeed before inspecting the candidate digest and embedded identity, staging backup helpers or authentication files, and entering the existing single-writer host-lock transaction. A failed pull or changed installed identity remains fail-closed; no bypass of certificate, database, backup, publication, rollback or rootless ownership checks is permitted.
 <<<
 
 [[SECTION]]
