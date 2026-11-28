@@ -768,6 +768,7 @@ test('known operational inputs retain root proof and trace evidence for register
       'docs/deployment/BACKUP.sdoc', 'docs/deployment/DEPLOYMENT-REFERENCE.sdoc',
     ].includes(file)) expected.push('requirements-trace');
     if (file.startsWith('deploy/ansible/') && /\.ya?ml$/u.test(file) && !expected.includes('requirements-trace')) expected.push('requirements-trace');
+    if (file === 'deploy/ansible/lifecycle.mjs' && !expected.includes('requirements-trace')) expected.push('requirements-trace');
     if (file.startsWith('deploy/cloudflare/') && file.endsWith('.json') && !expected.includes('requirements-trace')) expected.push('requirements-trace');
     if (isTraceTestSource(file) && !expected.includes('requirements-trace')) expected.push('requirements-trace');
     if (SWIFT_LINUX_RECIPES.includes(file)) expected.push('swift-linux');
@@ -907,7 +908,7 @@ test('push backup changes and registered tests retain trace selection with indep
     const expected = file === 'deploy/backup/backup.sh'
       ? ['unit-root', 'db-contract', 'coverage', 'requirements-trace']
       : ['unit-root', 'coverage'];
-    if (['deploy/ansible/deploy.yml', 'deploy/ansible/restore-drill.yml', '.github/workflows/push-backup.yml'].includes(file)) {
+    if (['deploy/ansible/deploy.yml', 'deploy/ansible/restore-drill.yml', '.github/workflows/push-backup.yml', 'deploy/ansible/lifecycle.mjs'].includes(file)) {
       expected.push('requirements-trace');
     }
     if (isTraceTestSource(file) && !expected.includes('requirements-trace')) expected.push('requirements-trace');
