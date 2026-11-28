@@ -786,7 +786,7 @@ test('both first-owner launchers require a clean API target under the deployment
   const auth = path.join(home, '.config/codexia-auth');
   for (const dir of [bin, state, quadlet, auth]) mkdirSync(dir, { recursive: true });
   const guard = path.join(bin, 'codexia-require-clean-api-target');
-  copyFileSync(new URL('../../../deploy/ansible/require-clean-api-target.sh', import.meta.url), guard);
+  copyFileSync(new URL('../../../deploy/ansible/require-clean-api-target.mjs', import.meta.url), guard);
   chmodSync(guard, 0o700);
   const mock = (name, body) => writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o700 });
   mock('id', 'echo codexia');
