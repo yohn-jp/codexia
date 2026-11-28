@@ -556,8 +556,13 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   if (unchanged) {
     installLink();
     if (apiLinkCreated) await sys('--user','daemon-reload');
-    const service = await command('systemctl',['--user','is-active','--quiet','codexia-api.service']);
-    requireState(service.ok && await backendHealth(), 'Existing unchanged API failed a fresh health check');
+    // Both proofs are independent and read-only under the existing host lock.
+    // Do not serialize a systemd round trip ahead of the Podman health proof.
+    const [service, healthy] = await Promise.all([
+      command('systemctl', ['--user', 'is-active', '--quiet', 'codexia-api.service']),
+      backendHealth(),
+    ]);
+    requireState(service.ok && healthy, 'Existing unchanged API failed a fresh health check');
     checkpoint('reapply');
     console.log((apiLinkCreated ? 'REPAIRED ' : 'UNCHANGED ') + cfg.image);
     return;
