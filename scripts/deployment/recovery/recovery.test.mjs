@@ -3,12 +3,13 @@ import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { test } from 'node:test';
 
 const repositoryBinding = { repository: 'yohn-jp/codexia', repositoryId: 401, ownerId: 502 };
 
-const recoveryScript = new URL('../../../deploy/ansible/push-deployment-recover.sh', import.meta.url);
+const recoveryScript = new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url);
 
 test('publication closure persists the reboot fence before either live unit stops', t => {
   const root = mkdtempSync(path.join(tmpdir(), 'codexia-gate-fence-'));
@@ -206,7 +207,7 @@ esac
 }
 
 function runRecovery(target) {
-  return spawnSync('bash', [recoveryScript.pathname], { encoding: 'utf8', env: target.env });
+  return spawnSync('node', [recoveryScript.pathname, 'recover'], { encoding: 'utf8', env: target.env });
 }
 
 test('interrupted deployment restores the exact previous unit and release before retry', () => {
@@ -535,13 +536,79 @@ test('committed recovery retains its evidence when the live release cannot be re
 test('CLI-10 cannot recover transaction evidence from another repository ID', () => {
   const target = fixture();
   try {
-    const result = spawnSync('bash', [recoveryScript.pathname], {
+    const result = spawnSync('node', [recoveryScript.pathname, 'recover'], {
       encoding: 'utf8', env: { ...target.env, CODEXIA_TARGET_REPOSITORY_ID: '818' },
     });
     assert.equal(result.status, 1);
     assert.match(result.stderr, /Invalid deployment transaction/u);
     assert.equal(existsSync(target.logFile), false);
     assert.equal(existsSync(path.join(target.stateDir, 'deploy-transaction.json')), true);
+  } finally {
+    rmSync(target.root, { recursive: true, force: true });
+  }
+});
+
+
+test('host lock is exclusive across native lifecycle and protected backup transaction processes', async t => {
+  const target = fixture();
+  t.after(() => rmSync(target.root, { recursive: true, force: true }));
+  const lock = path.join(target.stateDir, 'host.lock');
+  // Event-driven synchronisation: the marker is printed only after flock owns
+  // the same inode used by the native lifecycle and backup executor.
+  const holder = spawn('flock', ['--exclusive', lock, 'sh', '-c',
+    'printf "LOCKED\n"; read answer'], { stdio: ['pipe','pipe','pipe'] });
+  t.after(() => holder.kill('SIGKILL'));
+  const [chunk] = await once(holder.stdout, 'data', { signal: AbortSignal.timeout(10000) });
+  assert.match(chunk.toString(), /LOCKED/u);
+  const before = readFileSync(path.join(target.stateDir, 'deploy-transaction.json'), 'utf8');
+  const blocked = runRecovery(target);
+  assert.notEqual(blocked.status, 0, 'a second writer cannot enter the protected state machine');
+  assert.match(blocked.stderr, /host lock/u);
+  assert.equal(readFileSync(path.join(target.stateDir, 'deploy-transaction.json'), 'utf8'), before);
+  assert.equal(existsSync(target.logFile), false, 'blocked admission never calls services');
+  holder.stdin.end('release\n');
+  await once(holder, 'exit', { signal: AbortSignal.timeout(10000) });
+  const resumed = runRecovery(target);
+  assert.equal(resumed.status, 0, resumed.stderr);
+  assert.match(resumed.stdout, /RECOVERED_PREVIOUS_RELEASE/u);
+});
+
+
+test('publication fence failure preserves the candidate and journal without stopping either writer', () => {
+  const target = fixture();
+  target.env.CODEXIA_TEST_GATE_CLOSE_FAIL = 'true';
+  try {
+    const pending = path.join(target.stateDir, 'deploy-transaction.json');
+    const before = readFileSync(pending, 'utf8');
+    const unit = readFileSync(path.join(target.quadletDir, 'codexia-api.container'), 'utf8');
+    const result = runRecovery(target);
+    assert.notEqual(result.status, 0, 'failed gate closure must fail the entire recovery');
+    assert.equal(readFileSync(pending, 'utf8'), before, 'recovery intent must remain retriable');
+    assert.equal(readFileSync(path.join(target.quadletDir, 'codexia-api.container'), 'utf8'), unit);
+    assert.equal(readFileSync(target.env.CODEXIA_TEST_GATE_STATE_FILE, 'utf8'), 'open\n');
+    const calls = readFileSync(target.logFile, 'utf8');
+    assert.match(calls, /sudo -n \/usr\/local\/sbin\/codexia-api-gate close/u);
+    assert.doesNotMatch(calls, /systemctl --user (stop|start) codexia-api\.service/u,
+      'writer mutation is forbidden until the publication gate has closed');
+    assert.doesNotMatch(calls, /sudo -n \/usr\/local\/sbin\/codexia-api-gate open/u);
+  } finally {
+    rmSync(target.root, { recursive: true, force: true });
+  }
+});
+
+test('completed recovery is idempotent and never reopens or restarts an already restored writer', () => {
+  const target = fixture();
+  try {
+    const recovered = runRecovery(target);
+    assert.equal(recovered.status, 0, recovered.stderr);
+    const before = readFileSync(target.logFile, 'utf8');
+    const unit = readFileSync(path.join(target.quadletDir, 'codexia-api.container'), 'utf8');
+    const release = readFileSync(path.join(target.stateDir, 'deployed-release.json'), 'utf8');
+    const repeated = runRecovery(target);
+    assert.equal(repeated.status, 0, repeated.stderr);
+    assert.equal(readFileSync(target.logFile, 'utf8'), before, 'no external commands on a clean recovery');
+    assert.equal(readFileSync(path.join(target.quadletDir, 'codexia-api.container'), 'utf8'), unit);
+    assert.equal(readFileSync(path.join(target.stateDir, 'deployed-release.json'), 'utf8'), release);
   } finally {
     rmSync(target.root, { recursive: true, force: true });
   }

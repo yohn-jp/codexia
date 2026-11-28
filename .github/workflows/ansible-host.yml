@@ -58,15 +58,8 @@ jobs:
       - name: Install supported Ansible control environment
         if: steps.reuse.outputs.eligible != 'true'
         run: |
-          bash scripts/shared/python-env.sh create python3 "$RUNNER_TEMP/codexia-ansible" -r deploy/ansible/requirements.txt mitogen==0.3.55
-          python="$RUNNER_TEMP/codexia-ansible/bin/python"
-          plugin_dir=$("$python" -c 'import ansible_mitogen, os; print(os.path.join(os.path.dirname(ansible_mitogen.__file__), "plugins", "strategy"))')
-          test -f "$plugin_dir/mitogen_linear.py"
-          "$python" -c 'from importlib.metadata import version; assert version("mitogen") == "0.3.55"'
-          {
-            echo "ANSIBLE_STRATEGY=mitogen_linear"
-            echo "ANSIBLE_STRATEGY_PLUGINS=$plugin_dir"
-          } >> "$GITHUB_ENV"
+          bash scripts/shared/python-env.sh create python3 "$RUNNER_TEMP/codexia-ansible" -r deploy/ansible/requirements.txt
+          "$RUNNER_TEMP/codexia-ansible/bin/python" scripts/ci/ansible/strategy_env.py
           echo "HOST_ANSIBLE_PROFILE strategy=mitogen_linear"
       - name: Exercise host stage twice and run Quadlet with Actions-only environment isolation
         if: steps.reuse.outputs.eligible != 'true'

@@ -1,9 +1,9 @@
 ---
 - name: Recover interrupted deployment before preparing target state
   when: codexia_expected_first_activation is not defined and codexia_expected_recovery_activation is not defined and codexia_expected_adopt_activation is not defined
-  ansible.builtin.command:
-    argv: [bash, -s]
-    stdin: "{{ lookup('ansible.builtin.file', repo_root + '/deploy/ansible/push-deployment-recover.sh') }}"
+  # Transfer the reviewed native program into Ansible's ephemeral remote temp,
+  # not into the live host tree before pending transaction recovery completes.
+  ansible.builtin.script: "{{ repo_root }}/deploy/ansible/lifecycle.mjs recover"
   environment:
     CODEXIA_PUSH_STATE_DIR: "{{ home }}/.local/state/codexia-deploy"
     CODEXIA_PUSH_QUADLET_DIR: "{{ quadlet_dir }}"
@@ -43,8 +43,8 @@
 
 - name: Install the interrupted deployment recovery helper
   ansible.builtin.copy:
-    src: "{{ repo_root }}/deploy/ansible/push-deployment-recover.sh"
-    dest: "{{ home }}/.local/bin/codexia-deploy-recover"
+    src: "{{ repo_root }}/deploy/ansible/lifecycle.mjs"
+    dest: "{{ home }}/.local/bin/codexia-lifecycle.mjs"
     owner: codexia
     group: "{{ codexia_service_group | default('codexia') }}"
     mode: '0700'

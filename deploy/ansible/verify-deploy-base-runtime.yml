@@ -1,13 +1,38 @@
 ---
 # Read-only admission shared with the canonical base-runtime container validators.
 # The disposable lifecycle fixture has its own isolated base admission.
+# One remote Ansible module call inspects six reviewed Quadlets. The
+# assertions below are evaluated on the controller, not as six remote stat
+# invocations. A missing, symlinked or drifted file still fails closed.
 - name: Inspect every canonical base Quadlet without following links
-  ansible.builtin.stat:
-    path: "{{ quadlet_dir }}/{{ item }}"
+  ansible.builtin.find:
+    paths: "{{ quadlet_dir }}"
+    patterns:
+      - codexia.network
+      - codexia-data.network
+      - codexia-postgres.volume
+      - codexia-data.volume
+      - codexia-history.volume
+      - codexia-db.container
+    file_type: any
+    recurse: false
     follow: false
+    get_checksum: true
     checksum_algorithm: sha256
-    get_mime: false
-    get_attributes: false
+  register: codexia_deploy_base_quadlets
+  changed_when: false
+
+- name: Require every base Quadlet to match the reviewed repository source
+  ansible.builtin.assert:
+    that:
+      - matching | length == 1
+      - observed.isreg | default(false)
+      - not (observed.islnk | default(false))
+      - observed.checksum | default('') == (lookup('ansible.builtin.file', repo_root + '/deploy/quadlet/' + item, rstrip=false) | hash('sha256'))
+    fail_msg: The deployed base Quadlet is missing or differs from its reviewed repository source.
+  vars:
+    matching: "{{ codexia_deploy_base_quadlets.files | selectattr('path', 'equalto', quadlet_dir + '/' + item) | list }}"
+    observed: "{{ matching | first | default({}) }}"
   loop:
     - codexia.network
     - codexia-data.network
@@ -15,18 +40,6 @@
     - codexia-data.volume
     - codexia-history.volume
     - codexia-db.container
-  register: codexia_deploy_base_quadlets
-  changed_when: false
-
-- name: Require every base Quadlet to match the reviewed repository source
-  ansible.builtin.assert:
-    that:
-      - item.stat.exists
-      - item.stat.isreg | default(false)
-      - not (item.stat.islnk | default(false))
-      - item.stat.checksum | default('') == (lookup('ansible.builtin.file', repo_root + '/deploy/quadlet/' + item.item, rstrip=false) | hash('sha256'))
-    fail_msg: The deployed base Quadlet is missing or differs from its reviewed repository source.
-  loop: "{{ codexia_deploy_base_quadlets.results }}"
 
 - name: Read the generated PostgreSQL service origin
   ansible.builtin.command:

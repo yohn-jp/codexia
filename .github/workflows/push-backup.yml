@@ -13,7 +13,7 @@ on:
       - deploy/ansible/backup-release.yml
       - deploy/systemd/**
       - deploy/ansible/restore-drill.yml
-      - deploy/ansible/push-deployment-recover.sh
+      - deploy/ansible/lifecycle.mjs
       - scripts/deployment/recovery/backup.test.mjs
       - scripts/deployment/recovery/recovery.test.mjs
       - .github/workflows/push-backup.yml
@@ -30,7 +30,7 @@ on:
       - deploy/ansible/backup-release.yml
       - deploy/systemd/**
       - deploy/ansible/restore-drill.yml
-      - deploy/ansible/push-deployment-recover.sh
+      - deploy/ansible/lifecycle.mjs
       - scripts/deployment/recovery/backup.test.mjs
       - scripts/deployment/recovery/recovery.test.mjs
       - .github/workflows/push-backup.yml
@@ -69,11 +69,11 @@ jobs:
         if: steps.reuse.outputs.eligible != 'true'
         with:
           python-version: '3.12.12'
-      - name: Check backup and recovery shell syntax
+      - name: Check backup Bash and native lifecycle syntax
         if: steps.reuse.outputs.eligible != 'true'
         run: |
           bash -n deploy/backup/backup.sh
-          bash -n deploy/ansible/push-deployment-recover.sh
+          node --check deploy/ansible/lifecycle.mjs
       - name: Verify push backup lock and recovery contract
         if: steps.reuse.outputs.eligible != 'true'
         run: node --test scripts/deployment/recovery/backup.test.mjs scripts/deployment/recovery/recovery.test.mjs
