@@ -9,6 +9,7 @@ import path from 'node:path';
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { pathToFileURL } from 'node:url';
 
 const HOME = process.env.HOME;
 if (!HOME?.startsWith('/') || HOME.includes('\n')) throw Error('Invalid service home');
@@ -269,7 +270,8 @@ async function entry() {
   fs.closeSync(fd9);
   process.exit(spawned.status ?? 1);
 }
-entry().catch(err => { console.error(err.message ?? 'Host lifecycle failed'); process.exit(1); });
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+  entry().catch(err => { console.error(err.message ?? 'Host lifecycle failed'); process.exit(1); });
 
 
 
@@ -286,10 +288,10 @@ async function ownerDatabase() {
     'exec psql -X -qAt -v ON_ERROR_STOP=1 -U codexia_admin -d codexia';
   return checked('podman', ['exec', '-i', 'codexia-db', 'sh', '-ec', shell], { input: sql + '\n' });
 }
-function approvedWindow(record) {
+export function approvedWindow(record, now = Date.now()) {
   requireState(Number.isSafeInteger(record.notBeforeMs) && Number.isSafeInteger(record.notAfterMs) &&
     record.notBeforeMs > 0 && record.notAfterMs > record.notBeforeMs, 'Invalid first activation window');
-  requireState(Date.now() >= record.notBeforeMs && Date.now() <= record.notAfterMs,
+  requireState(now >= record.notBeforeMs && now <= record.notAfterMs,
     'First activation approval window expired before publication');
 }
 function approvedHost(record) {
