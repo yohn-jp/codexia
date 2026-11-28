@@ -13,7 +13,7 @@ on:
       - deploy/ansible/backup-release.yml
       - deploy/systemd/**
       - deploy/ansible/restore-drill.yml
-      - deploy/ansible/push-deployment-recover.sh
+      - deploy/ansible/lifecycle.mjs
       - scripts/deployment/recovery/backup.test.mjs
       - scripts/deployment/recovery/recovery.test.mjs
       - .github/workflows/push-backup.yml
@@ -30,7 +30,7 @@ on:
       - deploy/ansible/backup-release.yml
       - deploy/systemd/**
       - deploy/ansible/restore-drill.yml
-      - deploy/ansible/push-deployment-recover.sh
+      - deploy/ansible/lifecycle.mjs
       - scripts/deployment/recovery/backup.test.mjs
       - scripts/deployment/recovery/recovery.test.mjs
       - .github/workflows/push-backup.yml
@@ -73,7 +73,7 @@ jobs:
         if: steps.reuse.outputs.eligible != 'true'
         run: |
           bash -n deploy/backup/backup.sh
-          bash -n deploy/ansible/push-deployment-recover.sh
+          bash -n deploy/ansible/lifecycle.mjs
       - name: Verify push backup lock and recovery contract
         if: steps.reuse.outputs.eligible != 'true'
         run: node --test scripts/deployment/recovery/backup.test.mjs scripts/deployment/recovery/recovery.test.mjs
