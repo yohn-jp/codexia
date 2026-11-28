@@ -69,11 +69,11 @@ jobs:
         if: steps.reuse.outputs.eligible != 'true'
         with:
           python-version: '3.12.12'
-      - name: Check backup and recovery shell syntax
+      - name: Check backup Bash and native lifecycle syntax
         if: steps.reuse.outputs.eligible != 'true'
         run: |
           bash -n deploy/backup/backup.sh
-          bash -n deploy/ansible/lifecycle.mjs
+          node --check deploy/ansible/lifecycle.mjs
       - name: Verify push backup lock and recovery contract
         if: steps.reuse.outputs.eligible != 'true'
         run: node --test scripts/deployment/recovery/backup.test.mjs scripts/deployment/recovery/recovery.test.mjs
