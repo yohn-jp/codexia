@@ -1,152 +1,333 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="ja">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="Codexia — 長編の執筆、章構成、知識、変更提案をひとつにつなぐ、セルフホストの創作ワークスペース。">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Codexia — 長編小説のためのセルフホスト型執筆環境</title>
+  <meta name="description" content="原稿・章立て・設定の控え・改稿履歴・承認制のAI提案をひとつの画面に収めた、長編小説のための個人用セルフホスト型執筆ソフトウェア。" />
   <meta name="codexia-source" content="__SOURCE_SHA__">
-  <meta name="theme-color" content="#f5f4ee">
   <link rel="canonical" href="https://products.yohn.jp/codexia/">
-  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="icon" href="./favicon.svg">
   <link rel="stylesheet" href="./site.css">
-  <script type="module" src="./site.js"></script>
-  <title>Codexia — 物語の全体を、見失わずに書く。</title>
 </head>
 <body>
-  <a class="skip" href="#content">本文へ移動</a>
-  <div class="utility"><div class="container utility-inner"><span>THE INDEPENDENT WRITING WORKSPACE</span><span>MADE FOR LONG-FORM STORIES / 001</span></div></div>
-  <header class="header">
-    <div class="container header-inner">
-      <a class="brand" href="#top" aria-label="Codexia トップ"><span class="brand-mark" aria-hidden="true">C<span>.</span></span><span class="brand-name">Codexia</span><small>THE AUTHOR'S SPACE</small></a>
-      <nav class="nav" aria-label="サイトナビゲーション"><a href="#experience">体験</a><a href="#workflow">ワークフロー</a><a href="#principles">設計思想</a><a href="#platform">対応環境</a></nav>
-      <a class="header-link" href="https://github.com/yohn-jp/codexia" target="_blank" rel="noopener noreferrer">ソースを見る <span aria-hidden="true">↗</span></a>
-      <details class="mobile-menu"><summary aria-label="メニューを開く"><span aria-hidden="true">☰</span></summary><nav aria-label="モバイルナビゲーション"><a href="#experience">体験</a><a href="#workflow">ワークフロー</a><a href="#principles">設計思想</a><a href="#platform">対応環境</a><a href="https://github.com/yohn-jp/codexia">GitHub ↗</a></nav></details>
+  <a class="skip" href="#top">本文へ移動</a>
+
+  <!-- 1. Quiet Sticky Header -->
+  <header class="site-header">
+    <div class="header-inner">
+      <a href="#top" class="brand-link">
+        <span class="brand-mark" aria-hidden="true">C</span>
+        <span class="brand-name">Codexia</span>
+        <span class="brand-sub">長編小説のための執筆環境</span>
+      </a>
+
+      <div class="header-nav-group">
+        <nav class="header-nav" aria-label="ページ内移動">
+          <a href="#workspace">執筆画面プレビュー</a>
+          <a href="#scenes">執筆の場面</a>
+          <a href="#ownership">手元に置く仕組み</a>
+          <a href="#status">対応環境</a>
+        </nav>
+        <a
+          href="https://github.com/yohn-jp/codexia"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="header-source-link"
+        >ソースを見る ↗</a>
+      </div>
     </div>
   </header>
-  <main id="content">
-    <section class="hero container" id="top" aria-labelledby="hero-heading">
-      <div class="hero-copy">
-        <p class="eyebrow"><span class="line"></span> A WRITING WORKSPACE, BUILT AROUND THE STORY</p>
-        <h1 id="hero-heading">物語の全体を、<br><em>見失わずに書く。</em></h1>
-        <p class="hero-desc">一行に向き合う静けさと、長編を見渡す視点を、ひとつの場所に。原稿・構成・知識・提案をつなぐ、セルフホスト型の創作ワークスペース。</p>
-        <div class="hero-actions"><a class="button button-solid" href="#experience">製品体験を見る <span aria-hidden="true">↗</span></a><a class="button button-outline" href="https://github.com/yohn-jp/codexia#readme">README を読む <span aria-hidden="true">↗</span></a></div>
-        <p class="hero-fine"><span class="green-dot" aria-hidden="true"></span> Windows Chromium Desktop Web 対応 <span aria-hidden="true">·</span> 単一オーナー環境</p>
+
+  <main id="top">
+    <!-- 2. Section 1: Hero (Vertical Japanese Typography + Calm Whitespace) -->
+    <section class="hero-section" aria-labelledby="hero-heading">
+      <div class="hero-vertical-stage">
+        <h1 id="hero-heading" class="hero-vertical-title">
+          <span class="hero-vline">章を重ねても迷わない。</span>
+          <span class="hero-vline">長編を書き切るための執筆環境。</span>
+        </h1>
       </div>
-      <div class="hero-preview" aria-hidden="true">
-        <div class="preview-top"><span><i></i> WORKSPACE / CONCEPT</span><span>EXAMPLE / 01</span></div>
-        <div class="preview-window">
-          <div class="preview-toolbar"><strong>C.</strong> Codexia <span>/</span> 灰の書庫 <b>◇</b></div>
-          <div class="preview-layout">
-            <div class="preview-outline"><small>OUTLINE</small><p>01　序章</p><p>02　司書補</p><p class="preview-selected">03　硝子窓の降灰</p><p>04　閉ざされた書架</p><div>◎　KNOWLEDGE</div></div>
-            <div class="preview-page"><small>CHAPTER 03 / MANUSCRIPT</small><h3>硝子窓の降灰</h3><p>塔の鐘が最後に鳴ったのは、<br>港の霧が白灰に変わった夜だった。</p><p>旧書庫の司書補である <mark>佐伯律</mark> は、頁の端に指を添えた。</p><div class="preview-page-foot">FICTIONAL MANUSCRIPT <span>READ ONLY</span></div></div>
-          </div>
-          <div class="preview-callout"><small>LINKED CONTEXT / 03</small><strong>佐伯 律</strong><span>登場人物　/　第一章より　↗</span></div>
-        </div>
-        <div class="preview-bottom"><span>WRITING, WITH THE WHOLE STORY IN VIEW.</span><span>↓</span></div>
+
+      <p class="hero-lead">
+        「あの人物の癖を第何章で書いたか」を探してファイルを遡るうちに、書きかけの一文の呼吸が途切れてしまう。Codexiaは、原稿・章立て・設定の控え・改稿履歴・承認制のAI提案をひとつの画面に収めた、個人用のセルフホスト型執筆ソフトウェアです。
+      </p>
+
+      <div class="hero-actions">
+        <a href="#workspace" class="btn-primary">執筆画面を触ってみる ↓</a>
+        <a
+          href="https://github.com/yohn-jp/codexia#readme"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn-secondary"
+        >READMEを読む ↗</a>
       </div>
-      <div class="hero-index" aria-hidden="true"><span>CODEXIA / 001</span><span>WRITING WITH CONTEXT</span></div>
-      <div class="hero-corner" aria-hidden="true">STORIES ARE SYSTEMS OF MEANING.</div>
+
+      <p class="hero-env-note">
+        Windows / Chromium Desktop Web 対応 ・ 単一オーナーのセルフホスト構成
+      </p>
     </section>
 
-    <section id="experience" class="experience" aria-labelledby="experience-heading">
-      <div class="container">
-        <div class="section-head section-head-horizontal">
-          <div><p class="section-label">01 / PRODUCT EXPERIENCE</p><h2 id="experience-heading">書くことと、<br><em>考えることを分けない。</em></h2></div>
-          <div class="section-side"><p>原稿から知識へ、知識から提案へ。同じ作品の文脈で切り替えるインタラクティブな概念デモです。</p><p class="note">※ 架空の作品を使用しています。実製品の画面・サーバー・AI・保存機能には接続しません。</p></div>
-        </div>
-        <div class="product-frame">
-          <div class="frame-upper"><span><span class="frame-signal" aria-hidden="true"></span> WORKSPACE / INTERACTIVE CONCEPT</span><span>EXAMPLE PROJECT — 灰の書庫</span></div>
-          <div class="frame-switches" role="group" aria-label="見本のワークスペース表示">
-            <button type="button" data-mode="write" class="mode is-active" aria-pressed="true" disabled><small>01</small> 執筆</button>
-            <button type="button" data-mode="knowledge" class="mode" aria-pressed="false" disabled><small>02</small> 知識</button>
-            <button type="button" data-mode="review" class="mode" aria-pressed="false" disabled><small>03</small> レビュー</button>
-            <span>LOCAL SIMULATION / NO ACCOUNT</span>
+    <!-- 3. Section 2: Full-Width High-Density Interactive Product Preview -->
+    <section id="workspace" class="workspace-section" aria-label="執筆画面の対話プレビュー">
+      <div class="preview-framing-bar">
+        <span class="preview-work-label">作品サンプル：『灰の書庫』</span>
+        <span class="preview-honest-badge">対話プレビュー（ブラウザ内の表示サンプル・外部通信やDB保存は行いません）</span>
+      </div>
+
+      <div id="workspace-window" class="workspace-window">
+        <!-- Top Workspace Toolbar -->
+        <div class="workspace-toolbar">
+          <div class="toolbar-left">
+            <span class="toolbar-app-mark" aria-hidden="true">C</span>
+            <span class="toolbar-work-title">Codexia / 灰の書庫</span>
+            <span class="toolbar-sep" aria-hidden="true">—</span>
+            <span id="toolbar-doc-status" class="toolbar-doc-status">第三章：硝子窓の降灰 — 第2稿</span>
           </div>
-          <div class="workspace">
-            <div class="workspace-bar"><strong><span class="workspace-monogram">C.</span> Codexia</strong><span class="breadcrumb">/ &nbsp; 灰の書庫 &nbsp; / &nbsp; <span id="chapter-crumb">第三章</span></span><span class="workspace-type">CONCEPT PREVIEW <b aria-hidden="true">◇</b></span></div>
-            <div class="workspace-grid">
-              <aside class="outline" aria-label="見本の章構成">
-                <div class="small-heading">構成 <span>OUTLINE</span></div>
-                <p class="project"><span aria-hidden="true">⌄</span> 灰の書庫 <small>全5章</small></p>
-                <div class="scene-picker" role="group" aria-label="章の選択">
-                  <button type="button" data-scene="3" class="scene-choice is-active" aria-pressed="true" disabled><span>03</span><span>硝子窓の降灰<small>第三章</small></span></button>
-                  <button type="button" data-scene="4" class="scene-choice" aria-pressed="false" disabled><span>04</span><span>閉ざされた書架<small>第四章</small></span></button>
-                  <button type="button" data-scene="5" class="scene-choice" aria-pressed="false" disabled><span>05</span><span>鐘のない夜<small>第五章</small></span></button>
-                </div>
-                <p class="outline-bottom"><span aria-hidden="true">◎</span> Knowledge <span>12</span></p>
-              </aside>
-              <article class="document" aria-label="架空の原稿">
-                <div class="doc-top"><span>MANUSCRIPT</span><span id="chapter-index">CHAPTER 03</span></div>
-                <h3 id="chapter-title">硝子窓の降灰</h3>
-                <div class="manuscript" id="manuscript" aria-live="polite">
-                  <p>塔の鐘が最後に鳴ったのは、港の霧が白灰に変わった十月の夜だった。</p>
-                  <p>旧書庫の司書補である<span class="annotation">佐伯律</span>は、頁の端に爪を立て、七年前の自分が引いた鉛筆の傍線をなぞった。</p>
-                  <p>佐伯は<span class="annotation" id="hand">右手</span>の古傷を袖口で隠しながら、硝子戸の向こうに積もる灰を見つめた。</p>
-                </div>
-                <div class="doc-bottom"><span>◇　 FICTIONAL MANUSCRIPT</span><span>READ-ONLY EXAMPLE</span></div>
-              </article>
-              <aside class="inspector" aria-label="関連情報">
-                <div class="small-heading">CONTEXT <span id="inspector-caption">関連する知識</span></div>
-                <div class="inspector-content" data-panel="write"><p class="inspector-overline">LINKED TO THIS SCENE</p><h4>原稿の背景</h4><div class="related"><span>01</span><div>佐伯 律<small>登場人物 / 第一章</small></div><b>↗</b></div><div class="related"><span>02</span><div>黒曜の時計塔<small>舞台 / 関連する伏線</small></div><b>↗</b></div><div class="related"><span>03</span><div>古傷の左右<small>記述の整合性</small></div><b>↗</b></div><p class="inspector-note">原稿のそばで、作品の知識を参照する。</p></div>
-                <div class="inspector-content" data-panel="knowledge" hidden><p class="inspector-overline">KNOWLEDGE / EVIDENCE</p><h4>古傷の左右</h4><p>同じ人物について、原稿の別々の章に異なる記述があります。</p><div class="reference"><span>CHAPTER 01 / EVIDENCE</span><q>左手の甲に走る白い筋</q></div><div class="reference"><span>CHAPTER 03 / CURRENT</span><q>右手の古傷を袖口で隠した</q></div><p class="inspector-note">架空の引用を示す見本です。</p></div>
-                <div class="inspector-content" data-panel="review" hidden><p class="inspector-overline">CHANGE PROPOSAL</p><h4>作者による採否</h4><p>第一章に合わせ、第三章の記述を「左手」にする提案。</p><div class="mini-diff"><del>右手の古傷</del><ins>左手の古傷</ins></div><p class="inspector-note">変更の実行やデータ保存は行いません。</p></div>
-              </aside>
+
+          <div class="toolbar-controls">
+            <button
+              type="button"
+              id="focus-toggle-btn"
+              class="focus-toggle-btn"
+              aria-pressed="false"
+            >集中表示</button>
+
+            <div class="inspector-tablist" role="tablist" aria-label="右ペインの表示切替">
+              <button
+                type="button"
+                role="tab"
+                id="tab-knowledge"
+                class="inspector-tab"
+                data-tab="knowledge"
+                aria-selected="true"
+              >設定・根拠</button>
+              <button
+                type="button"
+                role="tab"
+                id="tab-diff"
+                class="inspector-tab"
+                data-tab="diff"
+                aria-selected="false"
+              >改稿比較</button>
+              <button
+                type="button"
+                role="tab"
+                id="tab-proposal"
+                class="inspector-tab"
+                data-tab="proposal"
+                aria-selected="false"
+              >
+                <span>提案の確認</span>
+                <span id="pending-count-badge" class="pending-count-badge">2</span>
+              </button>
             </div>
           </div>
-          <div class="frame-lower"><span>THREE WAYS OF WORKING. ONE STORY.</span><span>説明用のコンセプトUI / 実製品のスクリーンショットではありません</span></div>
+        </div>
+
+        <!-- 3-Pane Workspace Body -->
+        <div class="workspace-body">
+          <!-- Left Pane: Outline -->
+          <aside class="pane-outline" aria-label="章の構成">
+            <div class="pane-outline-inner">
+              <div>
+                <div class="pane-heading">
+                  <span>構成</span>
+                  <span>全4章</span>
+                </div>
+                <ul id="chapter-list" class="chapter-list"></ul>
+              </div>
+
+              <div class="outline-footnote">
+                <span class="outline-legend">
+                  <span class="chapter-pending-dot" aria-hidden="true"></span>
+                  <span>未判断の提案がある章</span>
+                </span>
+              </div>
+            </div>
+          </aside>
+
+          <!-- Center Pane: Manuscript -->
+          <div class="pane-manuscript">
+            <div class="manuscript-sheet">
+              <div class="manuscript-header">
+                <div class="manuscript-meta-row">
+                  <span id="manuscript-chapter-kicker" class="manuscript-chapter-kicker">第三章</span>
+                  <div id="revision-pill-bar" class="revision-pill-bar" role="group" aria-label="原稿の世代切替"></div>
+                </div>
+                <h2 id="manuscript-chapter-heading" class="manuscript-chapter-heading">硝子窓の降灰</h2>
+              </div>
+
+              <div id="manuscript-mode-guide" class="manuscript-mode-guide"></div>
+
+              <div id="manuscript-prose" class="manuscript-prose"></div>
+            </div>
+
+            <div class="manuscript-footer-meta">
+              <span id="manuscript-char-count"></span>
+              <span id="manuscript-rev-meta"></span>
+            </div>
+          </div>
+
+          <!-- Right Pane: Context Inspector -->
+          <aside class="pane-inspector" aria-label="設定・改稿・提案の確認">
+            <div id="inspector-inner" class="pane-inspector-inner"></div>
+          </aside>
+        </div>
+
+        <!-- Bottom Honest Status Bar -->
+        <div class="workspace-statusbar" aria-live="polite">
+          <span id="statusbar-message">表示中：第三章「硝子窓の降灰」（第2稿）— 本文の朱線語句から設定の控えを参照できます</span>
+          <span>ブラウザ内サンプル動作</span>
         </div>
       </div>
     </section>
 
-    <section class="manifesto container" aria-label="三つの基本方針"><div><span>01 / FOCUS</span><p>書くことに集中する。</p></div><div><span>02 / CONTEXT</span><p>作品のつながりをたどる。</p></div><div><span>03 / CONTROL</span><p>決めるのは、作者。</p></div></section>
+    <!-- 4. Section 3: Four Concrete Writing Moments (2x2 Hairline Matrix) -->
+    <section id="scenes" class="scenes-section" aria-labelledby="scenes-heading">
+      <div class="scenes-inner">
+        <div class="scenes-header">
+          <h2 id="scenes-heading" class="section-title">執筆のなかの四つの場面</h2>
+          <p class="section-intro">
+            構想を練る日から最終稿を整える日まで、書き手が本文のリズムを手放さずに済むことを基準に画面を設計しています。
+          </p>
+        </div>
 
-    <section id="workflow" class="workflow container" aria-labelledby="workflow-heading">
-      <div class="workflow-intro"><div><p class="section-label">02 / HOW IT WORKS</p><h2 id="workflow-heading">複雑な物語を、<br><em>複雑なまま扱える。</em></h2></div><p>書く、調べる、判断する。そのどれかのために別のツールへ移るのではなく、作品の文脈を保ったまま仕事を切り替えます。</p></div>
-      <div class="feature-list">
-        <article><span class="feature-num">01 <i>/</i> WRITE</span><div><h3>原稿に、集中する。</h3><p>静かな執筆面、作品の構成、Revisionと下書き保護。執筆を止めないための基盤。</p></div><a href="https://github.com/yohn-jp/codexia/blob/main/docs/design/DESKTOP-AUTHORING.sdoc">執筆設計を見る <span aria-hidden="true">↗</span></a></article>
-        <article><span class="feature-num">02 <i>/</i> CONNECT</span><div><h3>記述と、根拠を結ぶ。</h3><p>人物や舞台、設定を、原稿中の言葉と結びつける。必要な情報へ迷わず戻る。</p></div><a href="https://github.com/yohn-jp/codexia/blob/main/docs/design/KNOWLEDGE-REVIEW.sdoc">Knowledge設計 <span aria-hidden="true">↗</span></a></article>
-        <article><span class="feature-num">03 <i>/</i> DECIDE</span><div><h3>提案の先は、作者が決める。</h3><p>差分を確認して、採用か保持かを選ぶ。AIの提案と作品の確定を分ける。</p></div><a href="https://github.com/yohn-jp/codexia/blob/main/docs/design/INTERACTION-CONTRACT.sdoc">レビュー設計 <span aria-hidden="true">↗</span></a></article>
-      </div>
-    </section>
+        <div class="scenes-matrix">
+          <article class="scene-cell">
+            <h3 class="scene-heading">一文の呼吸を止めずに確かめる</h3>
+            <p class="scene-body">
+              本文中の人物名や地名から、年齢・呼称・初出の章を同じ画面の脇に開けます。過去のファイルを探し回るうちに書きかけの文脈を見失うことがありません。
+            </p>
+          </article>
 
-    <section class="knowledge-block" aria-labelledby="knowledge-heading">
-      <div class="container knowledge-grid">
-        <div><p class="section-label">03 / KNOWLEDGE WITH EVIDENCE</p><h2 id="knowledge-heading">文章の向こうにある、<br><em>世界をたどる。</em></h2><p>設定は、原稿から切り離された辞典ではありません。登場人物、出来事、根拠となる記述。関係を見失わずに読み進めるための知識設計です。</p><a class="text-link" href="https://github.com/yohn-jp/codexia/blob/main/docs/design/KNOWLEDGE-REVIEW.sdoc">Knowledge / Evidence の設計 <span aria-hidden="true">↗</span></a></div>
-        <div class="evidence-diagram" aria-label="架空の原稿と二つの参照情報の関係を表す図">
-          <div class="diagram-label"><span>STORY CONTEXT</span><span>EXAMPLE / 01</span></div>
-          <div class="diagram-node main-node"><small>MANUSCRIPT / CHAPTER 03</small><p>「佐伯は <mark>右手の古傷</mark> を袖口で隠した。」</p></div>
-          <div class="diagram-line" aria-hidden="true"><span></span><b>RELATED TO</b><span></span></div>
-          <div class="diagram-pair"><div class="diagram-node"><small>CHARACTER</small><strong>佐伯 律</strong><p>旧書庫の司書補</p></div><div class="diagram-node"><small>EVIDENCE / CHAPTER 01</small><strong>左手の古傷</strong><p>第一章の記述</p></div></div>
-          <p class="diagram-bottom">LINKED CONTEXT / NOT LIVE APPLICATION DATA</p>
+          <article class="scene-cell">
+            <h3 class="scene-heading">消すことを恐れずに推敲する</h3>
+            <p class="scene-body">
+              章ごとに改稿履歴（Revision）を残し、前の稿との差分を朱字で見比べられます。いつでも元の表現に戻せる安心感が、思い切った削除や書き直しを支えます。
+            </p>
+          </article>
+
+          <article class="scene-cell">
+            <h3 class="scene-heading">AIの提案と、自分の筆致を分ける</h3>
+            <p class="scene-body">
+              MCP経由でAIに設定照合や推敲案を求められますが、AIが原稿を直接書き換えることはありません。採用するかどうかは常に書き手自身の承認を通ります。
+            </p>
+          </article>
+
+          <article class="scene-cell">
+            <h3 class="scene-heading">構想から改稿までひとつの机に収める</h3>
+            <p class="scene-body">
+              章の並び、設定の控え、執筆中の本文を同じワークスペースで扱えます。メモアプリとエディタの間でテキストを貼り直す手間を省きます。
+            </p>
+          </article>
         </div>
       </div>
     </section>
 
-    <section class="decision" id="decision" aria-labelledby="decision-heading">
-      <div class="container decision-grid">
-        <div><p class="section-label">04 / THE AUTHOR REMAINS IN CONTROL</p><h2 id="decision-heading">提案は、<br><em>決定ではない。</em></h2><p>AIやモジュールは可能性を示せても、物語の決定権は作者にあります。違いを理解し、納得して選ぶ。その境界を明確にしています。</p><p class="decision-note">※ 以下は架空の差分を用いた操作デモです。実際のAI生成・保存は行いません。</p></div>
-        <div class="review">
-          <div class="review-header"><span>PROPOSAL / 001</span><span>AUTHOR DECISION</span></div>
-          <p class="review-eyebrow">原稿の整合性　/　古傷の左右</p><h3>どちらの記述を残しますか。</h3>
-          <p class="review-desc">第一章では「左手」、第三章では「右手」とあります。変更案を確認してください。</p>
-          <div class="diff"><div><small>ORIGINAL</small><p>佐伯は <del>右手</del> の古傷を袖口で隠した。</p></div><div><small>PROPOSED</small><p>佐伯は <ins>左手</ins> の古傷を袖口で隠した。</p></div></div>
-          <div class="decision-buttons" role="group" aria-label="見本の変更提案の採否"><button type="button" class="accept" data-decision="approved" aria-pressed="false" disabled>提案を採用 <span aria-hidden="true">↗</span></button><button type="button" data-decision="rejected" aria-pressed="false" disabled>原文を保持</button><button type="button" class="reset" data-decision="pending" disabled>リセット</button></div>
-          <p class="result" role="status" aria-live="polite"><span class="result-dot" aria-hidden="true"></span><span id="decision-status">未決定 — 原稿は変更されていません。</span></p>
-        </div>
+    <!-- 5. Section 4: Ownership from the Writer's Perspective -->
+    <section id="ownership" class="ownership-section" aria-labelledby="ownership-heading">
+      <div class="ownership-inner">
+        <h2 id="ownership-heading" class="section-title">何年もかける作品を、自分の手元に置く。</h2>
+        <p class="ownership-prose">
+          長編の完成には長い時間がかかります。外部サービスの終了や規約変更、仕様のブラックボックス化に作品を左右されないよう、Codexiaは自分のPC環境で動かすセルフホスト構成を採っています。
+        </p>
+
+        <dl class="ownership-dl">
+          <div class="ownership-row">
+            <dt class="ownership-dt">
+              原稿と設定をひとつの正本へ
+              <span class="ownership-dt-sub">PostgreSQLによる一元管理</span>
+            </dt>
+            <dd class="ownership-dd">
+              作品・本文・改稿履歴・設定（Knowledge）を単一のPostgreSQLデータベースで管理します。複数ファイルへの分散による世代の食い違いを防ぎます。
+            </dd>
+          </div>
+
+          <div class="ownership-row">
+            <dt class="ownership-dt">
+              権限と承認の分離
+              <span class="ownership-dt-sub">MCPによる外部AI接続</span>
+            </dt>
+            <dd class="ownership-dd">
+              Model Context Protocolを通じて外部のAIクライアントと接続します。参照や提案の権限と、本文を更新する書き手の承認を明確に分けています。
+            </dd>
+          </div>
+
+          <div class="ownership-row">
+            <dt class="ownership-dt">
+              いつでも持ち出せるデータ形式
+              <span class="ownership-dt-sub">ポータブルなJSONエクスポート</span>
+            </dt>
+            <dd class="ownership-dd">
+              作品データはポータブルなJSON形式で書き出せます。復旧や移行の条件もリポジトリで公開しており、特定の環境に作品を閉じ込めません。
+            </dd>
+          </div>
+        </dl>
       </div>
     </section>
 
-    <section id="principles" class="principles container" aria-labelledby="principles-heading">
-      <div class="principles-intro"><p class="section-label">05 / ENGINEERED FOR OWNERSHIP</p><h2 id="principles-heading">創作の自由は、<br><em>明確な設計から。</em></h2><p>信頼は曖昧な主張からではなく、確認できるアーキテクチャから生まれる。設計と実装の境界を公開しています。</p></div>
-      <div class="principle-grid"><article><span>01 / DATA AUTHORITY</span><h3>原稿の正本は<br>PostgreSQL。</h3><p>作品、文書、Revision、Knowledgeを一つの永続化境界に置く。</p><a href="https://github.com/yohn-jp/codexia/blob/main/docs/architecture/DATA-MODEL.sdoc">データモデル ↗</a></article><article><span>02 / INTEROPERABILITY</span><h3>AIとの接続は<br>MCPを通じて。</h3><p>外部クライアントの権限と、作者自身の承認を明確に分離する。</p><a href="https://github.com/yohn-jp/codexia/blob/main/docs/architecture/MCP-FIRST.sdoc">MCP-first設計 ↗</a></article><article><span>03 / PORTABILITY</span><h3>作品は、<br>持ち出せる。</h3><p>作品のポータブルJSONエクスポート。復旧と移行の条件も公開する。</p><a href="https://github.com/yohn-jp/codexia/blob/main/docs/architecture/OPEN-WORK-EXPORT-CONTRACT.sdoc">エクスポート仕様 ↗</a></article></div>
-      <p class="principles-disclaimer">掲載リンクは設計・仕様を示します。稼働や提供状況はリポジトリの実装・検証結果と分けて確認してください。</p>
+    <!-- 6. Section 5: Honest Product Status Table -->
+    <section id="status" class="status-section" aria-labelledby="status-heading">
+      <div class="status-inner">
+        <h2 id="status-heading" class="section-title">対応環境と現在のステータス</h2>
+        <p class="section-intro">
+          現在サポートしている執筆環境と、今後の設計目標を明確に分けて公開しています。
+        </p>
+
+        <div class="status-table-wrap">
+          <table class="status-table">
+            <thead>
+              <tr>
+                <th scope="col">区分</th>
+                <th scope="col">対象環境</th>
+                <th scope="col">現在の状況</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><span class="badge-supported">対応対象</span></td>
+                <td class="target-env-name">Windows / Chromium Desktop Web</td>
+                <td class="target-env-desc">現在サポートされる作者向け執筆環境。単一オーナーのセルフホスト構成。</td>
+              </tr>
+              <tr>
+                <td><span class="badge-unreleased">未提供（設計目標）</span></td>
+                <td class="target-env-muted">iOS / Native SwiftUI</td>
+                <td class="target-env-desc">今後の設計目標。開発・自動検証は停止中で、配布と実機受入は未完了。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="status-readme-row">
+          <a
+            href="https://github.com/yohn-jp/codexia#readme"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="text-arrow-link"
+          >最新の状況を GitHub の README で確認する ↗</a>
+        </div>
+      </div>
     </section>
-
-    <section id="platform" class="platform" aria-labelledby="platform-heading"><div class="container platform-grid"><div><p class="section-label">06 / PRODUCT STATUS</p><h2 id="platform-heading">使えるものと、<br><em>これからのもの。</em></h2><p>設計目標とリリース済みの製品を混同しないことも、品質の一部です。</p></div><div class="platform-rows"><div><div><small>CURRENT AUTHORING TARGET</small><h3>Windows / Chromium Desktop Web</h3><p>現在サポートされる作者向け執筆環境。単一オーナーのセルフホスト構成。</p></div><span class="status-live">対応対象</span></div><div><div><small>FUTURE DESIGN TARGET</small><h3>iOS / Native SwiftUI</h3><p>設計目標。開発・自動検証は停止中で、配布と実機受入は未完了。</p></div><span class="status-future">未提供</span></div><a href="https://github.com/yohn-jp/codexia#readme">最新状況をREADMEで確認 <span aria-hidden="true">↗</span></a></div></div></section>
-
-    <section class="closing" aria-labelledby="closing-heading"><div class="container"><p>THE STORY REMAINS YOURS</p><h2 id="closing-heading">続きを書く場所は、<br><em>自分で選べる。</em></h2><div class="closing-lower"><span>Codexia の設計とソースコードを公開しています。</span><div><a class="button button-light" href="https://github.com/yohn-jp/codexia">GitHubでソースを見る ↗</a><a class="button button-outline-light" href="https://yohn-jp.github.io/codexia/">設計・開発ポータル ↗</a></div></div></div></section>
   </main>
-  <footer><div class="container footer"><div><strong>Codexia<span>.</span></strong><p>For stories that deserve their own space.</p></div><nav aria-label="フッターナビゲーション"><a href="#experience">体験</a><a href="#workflow">ワークフロー</a><a href="#principles">設計</a><a href="#platform">対応環境</a><a href="https://github.com/yohn-jp/codexia">GitHub ↗</a></nav><p class="footer-meta">CODEXIA / YOHN-JP &nbsp; · &nbsp; PUBLIC CONCEPT / NO ACCOUNT CONNECTION</p></div></footer>
-  <noscript><p class="nojs">操作デモはJavaScript無効のため初期表示のみです。製品説明と資料へのリンクは利用できます。</p></noscript>
+
+  <!-- Quiet Footer -->
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <strong>Codexia</strong>
+        <span>長編小説のためのセルフホスト型執筆環境</span>
+      </div>
+
+      <div class="footer-links">
+        <a href="https://github.com/yohn-jp/codexia" target="_blank" rel="noopener noreferrer">GitHub リポジトリ ↗</a>
+        <a href="https://github.com/yohn-jp/codexia#readme" target="_blank" rel="noopener noreferrer">README ↗</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Centralized State Store & Interactive Preview Controller -->
+  <script type="module" src="./site.js"></script>
+<noscript><p>操作プレビューにはJavaScriptが必要です。製品説明とREADMEは引き続き閲覧できます。</p></noscript>
 </body>
 </html>
