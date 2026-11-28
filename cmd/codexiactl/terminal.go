@@ -35,11 +35,21 @@ func (t *terminal) bindContext(ctx context.Context) { t.ctx = ctx }
 func (t *terminal) Close() error { return unix.Close(t.fd) }
 
 func (t *terminal) Stage(step int, message string) {
-	t.print(headingText, fmt.Sprintf("\n%02d  %s\n    %s", step, stageNames[step-1], message))
+	if !supportsForms(t.fd) {
+		t.print(headingText, fmt.Sprintf("\n%02d  %s\n    %s", step, stageNames[step-1], message))
+		return
+	}
+	width, _, _ := term.GetSize(t.fd)
+	_ = t.write([]byte("\n" + stageCard(step, message, width) + "\n"))
 }
 
 func (t *terminal) Notice(message string) {
-	t.print(bodyText, message)
+	if !supportsForms(t.fd) {
+		t.print(bodyText, message)
+		return
+	}
+	width, _, _ := term.GetSize(t.fd)
+	_ = t.write([]byte(detailBlock(message, width) + "\n"))
 }
 
 func (t *terminal) Result(role textRole, message string) {
@@ -47,14 +57,10 @@ func (t *terminal) Result(role textRole, message string) {
 }
 
 func (t *terminal) ConfirmChoice(prompt string) (bool, error) {
-	if !supportsForms(t.fd) {
-		return t.Confirm(prompt)
+	if supportsForms(t.fd) {
+		return t.confirmForm(prompt, "Continue")
 	}
-	if err := unix.IoctlSetInt(t.fd, unix.TCFLSH, unix.TCIFLUSH); err != nil {
-		return false, errors.New("cannot clear pending SSH terminal input before confirmation")
-	}
-	choice, err := t.Select(prompt, []string{"Continue"})
-	return err == nil && choice == 0, err
+	return t.confirmLine(prompt)
 }
 
 func (t *terminal) print(role textRole, message string) {
@@ -83,6 +89,13 @@ func (t *terminal) askLine(prompt string) (string, error) {
 }
 
 func (t *terminal) Confirm(prompt string) (bool, error) {
+	if supportsForms(t.fd) {
+		return t.confirmForm(prompt, "Approve")
+	}
+	return t.confirmLine(prompt)
+}
+
+func (t *terminal) confirmLine(prompt string) (bool, error) {
 	// Discard input queued before the operator could see this request.
 	if err := unix.IoctlSetInt(t.fd, unix.TCFLSH, unix.TCIFLUSH); err != nil {
 		return false, errors.New("cannot clear pending SSH terminal input before approval")
