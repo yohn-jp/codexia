@@ -19,7 +19,7 @@ assert.deepEqual((await readdir(new URL('codexia/', dist))).sort(), ['favicon.sv
 const html = await readFile(new URL('codexia/index.html', dist), 'utf8');
 assert.ok(html.includes('<meta name="codexia-source" content="' + sha + '">'));
 assert.ok(html.includes('href="https://products.yohn.jp/codexia/"'));
-for (const id of ['workspace','scenes','ownership','status']) {
+for (const id of ['workspace','workflow','principles','status']) {
   assert.ok(html.includes('id="' + id + '"'), 'Required product explanation: ' + id);
 }
 assert.equal((html.match(/role="tab"/gu) ?? []).length, 3);
