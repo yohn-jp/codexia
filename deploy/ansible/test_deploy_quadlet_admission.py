@@ -113,7 +113,15 @@ def main():
         if len(cases) == 2:
             for i, case in enumerate([*cases, *reversed(cases)], 1):
                 run(case, paths, f"pair-{i}")
-        run(head, paths, "transport-smoke", strategy="mitogen_linear")
+        # Production uses Mitogen; compare both revisions with the same
+        # strategy and alternating order rather than only smoke-testing head.
+        for case in cases:
+            run(case, paths, "mitogen-warmup", strategy="mitogen_linear")
+        if len(cases) == 2:
+            for i, case in enumerate([*cases, *reversed(cases)], 1):
+                run(case, paths, f"mitogen-pair-{i}", strategy="mitogen_linear")
+        else:
+            run(head, paths, "transport-smoke", strategy="mitogen_linear")
 
         # Traversal of a known filename is sufficient, even if readdir is denied.
         quadlets.chmod(0o100)
