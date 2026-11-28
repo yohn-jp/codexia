@@ -572,3 +572,44 @@ test('host lock is exclusive across native lifecycle and protected backup transa
   assert.equal(resumed.status, 0, resumed.stderr);
   assert.match(resumed.stdout, /RECOVERED_PREVIOUS_RELEASE/u);
 });
+
+
+test('publication fence failure preserves the candidate and journal without stopping either writer', () => {
+  const target = fixture();
+  target.env.CODEXIA_TEST_GATE_CLOSE_FAIL = 'true';
+  try {
+    const pending = path.join(target.stateDir, 'deploy-transaction.json');
+    const before = readFileSync(pending, 'utf8');
+    const unit = readFileSync(path.join(target.quadletDir, 'codexia-api.container'), 'utf8');
+    const result = runRecovery(target);
+    assert.notEqual(result.status, 0, 'failed gate closure must fail the entire recovery');
+    assert.equal(readFileSync(pending, 'utf8'), before, 'recovery intent must remain retriable');
+    assert.equal(readFileSync(path.join(target.quadletDir, 'codexia-api.container'), 'utf8'), unit);
+    assert.equal(readFileSync(target.env.CODEXIA_TEST_GATE_STATE_FILE, 'utf8'), 'open\n');
+    const calls = readFileSync(target.logFile, 'utf8');
+    assert.match(calls, /sudo -n \/usr\/local\/sbin\/codexia-api-gate close/u);
+    assert.doesNotMatch(calls, /systemctl --user (stop|start) codexia-api\.service/u,
+      'writer mutation is forbidden until the publication gate has closed');
+    assert.doesNotMatch(calls, /sudo -n \/usr\/local\/sbin\/codexia-api-gate open/u);
+  } finally {
+    rmSync(target.root, { recursive: true, force: true });
+  }
+});
+
+test('completed recovery is idempotent and never reopens or restarts an already restored writer', () => {
+  const target = fixture();
+  try {
+    const recovered = runRecovery(target);
+    assert.equal(recovered.status, 0, recovered.stderr);
+    const before = readFileSync(target.logFile, 'utf8');
+    const unit = readFileSync(path.join(target.quadletDir, 'codexia-api.container'), 'utf8');
+    const release = readFileSync(path.join(target.stateDir, 'deployed-release.json'), 'utf8');
+    const repeated = runRecovery(target);
+    assert.equal(repeated.status, 0, repeated.stderr);
+    assert.equal(readFileSync(target.logFile, 'utf8'), before, 'no external commands on a clean recovery');
+    assert.equal(readFileSync(path.join(target.quadletDir, 'codexia-api.container'), 'utf8'), unit);
+    assert.equal(readFileSync(path.join(target.stateDir, 'deployed-release.json'), 'utf8'), release);
+  } finally {
+    rmSync(target.root, { recursive: true, force: true });
+  }
+});
