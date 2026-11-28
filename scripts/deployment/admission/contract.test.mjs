@@ -845,7 +845,9 @@ test('both first-owner launchers require a clean API target under the deployment
     refused({ CONTAINER_STATUS: '0' }); // Includes a stopped container with no remaining unit.
     refused({ CONTAINER_STATUS: '125' });
     refused({ GATE_STATE: 'open' });
+    refused({ GATE_STATE: 'closed ' }); // Noncanonical whitespace cannot bypass the publication gate.
     refused({ MANAGEMENT_STATE: 'inactive' });
+    refused({ MANAGEMENT_STATE: 'active ' });
     refused({ UNIT_STATE: '', UNIT_STATUS: '1' }); // Unreachable user manager.
     refused({ UNIT_STATE: 'LoadState=loaded\nActiveState=inactive', UNIT_STATUS: '0' });
     refused({ UNIT_STATE: 'LoadState=not-found\nActiveState=active', UNIT_STATUS: '0' });
