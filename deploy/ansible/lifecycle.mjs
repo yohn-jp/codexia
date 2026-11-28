@@ -23,6 +23,7 @@ const release = path.join(state, 'deployed-release.json');
 const lock = path.join(state, 'host.lock');
 const backupControl = path.join(HOME, '.local/bin/codexia-backup-control');
 const gateTool = '/usr/local/sbin/codexia-api-gate';
+let lockFd = null;
 const target = {
   repository: process.env.CODEXIA_TARGET_REPOSITORY,
   repositoryId: Number(process.env.CODEXIA_TARGET_REPOSITORY_ID),
@@ -72,7 +73,7 @@ function cleanJournal() { remove(intent, intent + '.tmp', release + '.tmp', path
 function command(program, args, { allow = [0], input, timeout = 120000, log = false, inheritLock = false, env = process.env } = {}) {
   return new Promise(resolve => {
     if (inheritLock) {
-      const stdio = ['pipe', 'pipe', 'pipe', ...Array(6).fill('ignore'), 9];
+      const stdio = ['pipe', 'pipe', 'pipe', ...Array(6).fill('ignore'), lockFd];
       const child = spawn(program, args, { stdio, env });
       let stdout = '', stderr = '';
       const deadline = setTimeout(() => child.kill('SIGKILL'), timeout);
@@ -240,16 +241,10 @@ async function recover() {
   cleanJournal(); fsyncDirectory(state);
   console.log('RECOVERED_PREVIOUS_RELEASE');
 }
-async function locked(mode) {
-  if (mode === 'recover-locked') return recover();
-  if (mode === 'deploy-locked') return deploy();
-  throw Error('Unsupported host lifecycle operation');
-}
 async function entry() {
-  const mode = process.argv[2] ?? process.argv[1];
+  const mode = process.argv[2];
   if (!owner || !Number.isSafeInteger(target.repositoryId) || target.repositoryId <= 0 ||
       !Number.isSafeInteger(target.ownerId) || target.ownerId <= 0) throw Error('Missing repository identity');
-  if (mode === 'recover-locked' || mode === 'deploy-locked') return locked(mode);
   requireState(mode === 'recover' || mode === 'deploy', 'Unexpected lifecycle command');
   assertClosed();
   if (mode === 'recover') {
@@ -257,18 +252,23 @@ async function entry() {
     requireState(regular(lock, false), 'Deployment lock is missing or not regular; recovery state retained');
   } else {
     fs.mkdirSync(state, { recursive: true, mode: 0o700 });
-    fs.closeSync(fs.openSync(lock, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_NOFOLLOW, 0o600));
+    fs.closeSync(fs.openSync(lock,
+      fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_NOFOLLOW, 0o600));
   }
-  const script = process.argv[1];
-  requireState(script?.startsWith('/') && fs.existsSync(script), 'Executable lifecycle source is unavailable');
-  // Descriptor 9 is the same independently verified lock inode used by the
-  // backup executor's --lock-fd=9 proof. Keep it inherited by the child process.
-  const fd9 = fs.openSync(lock, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_NOFOLLOW);
-  const descriptors = ['inherit', 'inherit', 'inherit', ...Array(6).fill('ignore'), fd9];
-  const spawned = spawnSync('flock', ['--exclusive', '--nonblock', '-E', '75', '9',
-    process.execPath, script, mode + '-locked'], { stdio: descriptors, env: process.env });
-  fs.closeSync(fd9);
-  process.exit(spawned.status ?? 1);
+  // Linux flock(2) attaches the lock to the shared open-file description.
+  // The parent keeps this descriptor until the native lifecycle operation ends.
+  lockFd = fs.openSync(lock, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_NOFOLLOW);
+  try {
+    const descriptors = ['ignore', 'ignore', 'pipe', ...Array(6).fill('ignore'), lockFd];
+    const acquired = spawnSync('flock', ['--exclusive', '--nonblock', '-E', '75', '9'],
+      { stdio: descriptors, encoding: 'utf8' });
+    requireState(acquired.status === 0, 'Another Codexia deployment or backup holds the host lock');
+    if (mode === 'recover') await recover();
+    else await deploy();
+  } finally {
+    fs.closeSync(lockFd);
+    lockFd = null;
+  }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
   entry().catch(err => { console.error(err.message ?? 'Host lifecycle failed'); process.exit(1); });
