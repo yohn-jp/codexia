@@ -244,15 +244,8 @@ jobs:
       - name: Install the pinned Ansible control environment
         run: |
           set -euo pipefail
-          bash scripts/shared/python-env.sh create python3 "$RUNNER_TEMP/codexia-ansible" -r deploy/ansible/requirements.txt mitogen==0.3.55
-          "$RUNNER_TEMP/codexia-ansible/bin/python" -c 'from importlib.metadata import version; assert version("mitogen") == "0.3.55"'
-          plugin_dir=$("$RUNNER_TEMP/codexia-ansible/bin/python" -c 'from pathlib import Path; import ansible_mitogen; print(Path(ansible_mitogen.__file__).parent / "plugins/strategy")')
-          test -f "$plugin_dir/mitogen_linear.py"
-          {
-            echo "ANSIBLE_STRATEGY=mitogen_linear"
-            echo "ANSIBLE_STRATEGY_PLUGINS=$plugin_dir"
-            echo "ANSIBLE_SSH_PIPELINING=True"
-          } >> "$GITHUB_ENV"
+          bash scripts/shared/python-env.sh create python3 "$RUNNER_TEMP/codexia-ansible" -r deploy/ansible/requirements.txt
+          "$RUNNER_TEMP/codexia-ansible/bin/python" scripts/ci/ansible/strategy_env.py
           echo "$RUNNER_TEMP/codexia-ansible/bin" >> "$GITHUB_PATH"
       - name: Install checksum-pinned cloudflared client
         run: bash scripts/deployment/ssh/install-cloudflared.sh
@@ -384,15 +377,8 @@ jobs:
           [[ "$INIT_REQUESTED" == false && -z "$LIFECYCLE_PLAN" && -z "$LIFECYCLE_APPROVAL" ]] ||
             { echo 'Backup maintenance cannot consume lifecycle approvals.' >&2; exit 1; }
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" = "$GITHUB_SHA"
-          bash scripts/shared/python-env.sh create python3 "$RUNNER_TEMP/codexia-ansible" -r deploy/ansible/requirements.txt mitogen==0.3.55
-          "$RUNNER_TEMP/codexia-ansible/bin/python" -c 'from importlib.metadata import version; assert version("mitogen") == "0.3.55"'
-          plugin_dir=$("$RUNNER_TEMP/codexia-ansible/bin/python" -c 'from pathlib import Path; import ansible_mitogen; print(Path(ansible_mitogen.__file__).parent / "plugins/strategy")')
-          test -f "$plugin_dir/mitogen_linear.py"
-          {
-            echo "ANSIBLE_STRATEGY=mitogen_linear"
-            echo "ANSIBLE_STRATEGY_PLUGINS=$plugin_dir"
-            echo "ANSIBLE_SSH_PIPELINING=True"
-          } >> "$GITHUB_ENV"
+          bash scripts/shared/python-env.sh create python3 "$RUNNER_TEMP/codexia-ansible" -r deploy/ansible/requirements.txt
+          "$RUNNER_TEMP/codexia-ansible/bin/python" scripts/ci/ansible/strategy_env.py
       - name: Install checksum-pinned cloudflared client
         run: bash scripts/deployment/ssh/install-cloudflared.sh
       - name: Prepare existing protected runtime SSH identity

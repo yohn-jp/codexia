@@ -179,14 +179,14 @@ test('lifecycle CI activates pinned Mitogen and profiles stage-specific Ansible 
   const lifecycle = workflow.jobs.lifecycle;
   const install = lifecycle.steps.find(step => step.name === 'Install disposable host and filesystem capabilities');
   assert.ok(install, 'the fixture must configure its Ansible controller');
-  assert.match(install.run, /mitogen==0\.3\.55/u);
-  assert.match(install.run, /ANSIBLE_STRATEGY=mitogen_linear/u);
-  assert.match(install.run, /ANSIBLE_STRATEGY_PLUGINS=\$plugin_dir/u);
-  assert.match(install.run, /mitogen_linear\.py/u);
-  assert.match(install.run, /-m py_compile.*codexia_profile\.py/u);
-  assert.doesNotMatch(install.run, /ansible-doc.*mitogen_linear/u,
-    'Mitogen has no ansible-doc metadata; its pinned strategy file is the contract');
-  assert.match(install.run, /ANSIBLE_CALLBACKS_ENABLED=codexia_profile/u);
+  const requirements = readFileSync(new URL('../../../deploy/ansible/requirements.txt', import.meta.url), 'utf8');
+  const strategySetup = readFileSync(new URL('../../../scripts/ci/ansible/strategy_env.py', import.meta.url), 'utf8');
+  assert.match(requirements, /^mitogen==0\.3\.55$/mu);
+  assert.match(install.run, /scripts\/ci\/ansible\/strategy_env\.py --profile/u);
+  assert.match(strategySetup, /ANSIBLE_STRATEGY.*STRATEGY/u);
+  assert.match(strategySetup, /mitogen_linear/u);
+  assert.match(strategySetup, /ANSIBLE_CALLBACKS_ENABLED/u);
+  assert.match(strategySetup, /ANSIBLE_SSH_PIPELINING/u);
   assert.ok(selectsPath(workflow.on.pull_request.paths, 'deploy/ansible/callback_plugins/codexia_profile.py'));
 
   const gather = site.tasks.find(task => task.name === 'Gather target host facts');
@@ -241,7 +241,7 @@ test('lifecycle readiness uses real conditions without time-based sleep loops', 
     '../../../deploy/ansible/test-push-app-lifecycle.sh',
     '../../../deploy/ansible/test-push-auth-lifecycle.sh',
     '../../../deploy/ansible/deploy-transaction.yml',
-    '../../../deploy/ansible/push-deployment-recover.sh',
+    '../../../deploy/ansible/lifecycle.mjs',
     '../../../deploy/fixtures/sshfs-server/build.sh',
   ]) {
     const source = readFileSync(new URL(name, import.meta.url), 'utf8');
@@ -317,8 +317,10 @@ test('runtime verification uses a separate proof stage and shares the production
     'the exact digest may retain its GHCR source name after the fixture registry rewrite');
   assert.ok(prepare.some(task => task.name === 'Install the interrupted deployment recovery helper'));
   const transactionCommand = transaction.find(task => task.name === 'Apply or recover the API Quadlet under the host lock');
-  assert.equal(typeof transactionCommand['ansible.builtin.shell'], 'object');
-  assert.equal(typeof transactionCommand['ansible.builtin.shell'].cmd, 'string');
+  assert.equal(typeof transactionCommand['ansible.builtin.command'], 'object');
+  assert.equal(transactionCommand['ansible.builtin.command'].argv[0], 'node');
+  assert.match(transactionCommand['ansible.builtin.command'].stdin, /to_json/u);
+  assert.equal(transactionCommand['ansible.builtin.shell'], undefined);
   assert.equal(transactionCommand.failed_when, false);
   const safeFailure = transaction.find(task => task.name === 'Report only an allowlisted deployment transaction failure stage');
   assert.ok(safeFailure, 'transaction failure diagnostics must not expose command output');

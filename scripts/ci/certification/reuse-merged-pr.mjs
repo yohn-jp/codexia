@@ -271,7 +271,7 @@ export const DEDICATED_PROOFS = Object.freeze({
   },
   '.github/workflows/push-backup.yml': {
     job: 'Verify push backup locks, writer quiescence and interrupted deployment recovery',
-    steps: ['Check backup and recovery shell syntax', 'Verify push backup lock and recovery contract'],
+    steps: ['Check backup Bash and native lifecycle syntax', 'Verify push backup lock and recovery contract'],
   },
   '.github/workflows/deployment-config.yml': {
     job: 'Verify Ansible configuration',
