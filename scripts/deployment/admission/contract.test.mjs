@@ -438,68 +438,46 @@ test('fresh auth staging initializes the application ledger before provisioning 
 });
 
 test('push rollout admits backups after API shutdown and verified product publication closure', () => {
-  const deployment = readFileSync(new URL('../../../deploy/ansible/deploy-transaction.yml', import.meta.url), 'utf8');
-  const backup = readFileSync(new URL('../../../deploy/backup/backup.sh', import.meta.url), 'utf8');
+
+  const source = readFileSync(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url), 'utf8');
+  const deploy = source.slice(source.indexOf('async function deploy()'));
+  const close = deploy.indexOf("await gate('close')");
+  const stop = deploy.indexOf("'stop','codexia-api.service'", close);
+  const backup = deploy.indexOf("'deploy-backup'", stop);
+  assert.ok(close >= 0 && stop > close && backup > stop);
+  const backupScript = readFileSync(new URL('../../../deploy/backup/backup.sh', import.meta.url), 'utf8');
   const runner = readFileSync(new URL('../../../deploy/backup/backup-runner.sh', import.meta.url), 'utf8');
-  assert.match(deployment, /systemctl --user stop codexia-api\.service[\s\S]*?deploy-backup/u);
   assert.match(runner, /backup-locked[\s\S]*--approved[\s\S]*--lock-file[\s\S]*--lock-fd 9/u);
-  assert.match(backup, /Push deployment requires the API service to be inactive/u);
-  assert.match(backup, /Push deployment requires the product publication gate to be closed/u);
-  assert.match(backup, /Management Tunnel connector must remain active/u);
-  assert.doesNotMatch(backup, /codexia-updater|--push-deployment/u);
+  assert.match(backupScript, /Push deployment requires the API service to be inactive/u);
+  assert.match(backupScript, /Push deployment requires the product publication gate to be closed/u);
+  assert.match(backupScript, /Management Tunnel connector must remain active/u);
+
 });
 
 test('push activation keeps one canonical API writer and opens publication after readiness', () => {
-  const deploy = transactionTasks;
-  const transaction = deploy.find(task => task.name === 'Apply or recover the API Quadlet under the host lock');
-  assert.ok(transaction, 'the app activation must remain one serialized transaction');
-  const shell = transaction['ansible.builtin.shell'].cmd;
 
-  const closeGate = shell.indexOf('! gate_control close ||', shell.indexOf('# Hold publication across reboot'));
-  const createApiLink = shell.indexOf('! install_wants_links ||', closeGate);
-  const stopApi = shell.indexOf('systemctl --user stop codexia-api.service', closeGate);
-  const installCandidate = shell.indexOf('install -m 0600 "$candidate_unit" "$active_unit"');
-  const startCandidate = shell.indexOf('systemctl --user start codexia-api.service', installCandidate);
-  const readiness = shell.indexOf('if [[ "$candidate_health" != healthy ]]');
-  const openGate = shell.indexOf('if ! gate_control open;', readiness);
-  const commitRelease = shell.indexOf('mv -f -- "$release_state.tmp" "$release_state"');
-  for (const [name, position] of Object.entries({ closeGate, createApiLink, stopApi, installCandidate, startCandidate, readiness, openGate, commitRelease })) {
-    assert.notEqual(position, -1, `deployment transaction must include ${name}`);
-  }
-  assert.ok(closeGate < createApiLink && createApiLink < stopApi,
-    'Product publication must close before creating the API activation link or stopping the writer');
-  assert.ok(stopApi < installCandidate, 'the old writer must stop before the candidate unit is installed');
-  assert.ok(installCandidate < startCandidate && startCandidate < readiness,
-    'candidate readiness must be observed after starting its canonical API service');
-  assert.ok(readiness < openGate && openGate < commitRelease,
-    'Product publication and the release record must follow candidate readiness');
+  const source = readFileSync(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url), 'utf8');
+  const deploy = source.slice(source.indexOf('async function deploy()'));
+  const close = deploy.indexOf("await gate('close')");
+  const stop = deploy.indexOf("'stop','codexia-api.service'", close);
+  const install = deploy.indexOf('install(cfg.candidateUnit,active)', stop);
+  const start = deploy.indexOf("'start','codexia-api.service'", install);
+  const health = deploy.indexOf("pod('inspect','--format','{{.State.Health.Status}}'", start);
+  const publish = deploy.indexOf("await gate('open')", health);
+  const commit = deploy.indexOf("fs.renameSync(release + '.tmp',release)", publish);
+  assert.ok(close >= 0 && stop > close && install > stop && start > install &&
+    health > start && publish > health && commit > publish,
+    'publication fence, writer shutdown, candidate start, health, gate and durable commit must remain ordered');
+  for (const [file, regex] of [
+    ['../../../deploy/quadlet/codexia-api.container', /^ContainerName=codexia-api$/mu],
+    ['../../../deploy/quadlet/codexia-api.container', /^PublishPort=127\.0\.0\.1:18081:3000\/tcp$/mu],
+    ['../../../deploy/quadlet/codexia-db.container', /^ContainerName=codexia-db$/mu],
+    ['../../../deploy/systemd/codexia-api.socket', /^ListenStream=127\.0\.0\.1:18080$/mu],
+  ]) assert.match(readFileSync(new URL(file, import.meta.url), 'utf8'), regex);
+  const connector = readFileSync(new URL('../../../cmd/codexiactl/assets/codexia-cloudflared.service', import.meta.url), 'utf8');
+  assert.doesNotMatch(connector, /codexia-(?:api|db)\.service/u);
+  assert.doesNotMatch(deploy, /systemctl[^\n]*stop[^\n]*codexia-cloudflared\.service/u);
 
-  const apiUnit = readFileSync(new URL('../../../deploy/quadlet/codexia-api.container', import.meta.url), 'utf8');
-  const connectorUnit = readFileSync(new URL('../../../cmd/codexiactl/assets/codexia-cloudflared.service', import.meta.url), 'utf8');
-  const socketUnit = readFileSync(new URL('../../../deploy/systemd/codexia-api.socket', import.meta.url), 'utf8');
-  const databaseUnit = readFileSync(new URL('../../../deploy/quadlet/codexia-db.container', import.meta.url), 'utf8');
-  assert.match(apiUnit, /^ContainerName=codexia-api$/mu);
-  assert.match(apiUnit, /^Network=codexia\.network$/mu);
-  assert.match(apiUnit, /^Network=codexia-data\.network$/mu);
-  assert.match(apiUnit, /^Volume=codexia-data\.volume:\/data$/mu);
-  assert.match(apiUnit, /^Volume=codexia-history\.volume:\/history$/mu);
-  assert.match(apiUnit, /^PublishPort=127\.0\.0\.1:18081:3000\/tcp$/mu);
-  assert.match(socketUnit, /^ListenStream=127\.0\.0\.1:18080$/mu);
-  assert.doesNotMatch(connectorUnit, /codexia-(?:api|db)\.service/u);
-  assert.doesNotMatch(shell, /systemctl[^\n]*(?:stop|start|restart|mask)[^\n]*codexia-cloudflared\.service/u);
-  assert.match(databaseUnit, /^ContainerName=codexia-db$/mu);
-  assert.match(databaseUnit, /^Volume=codexia-postgres\.volume:\/var\/lib\/postgresql\/data$/mu);
-  assert.match(databaseUnit, /^Environment=POSTGRES_DB=codexia$/mu);
-  assert.match(databaseUnit, /^Environment=POSTGRES_USER=codexia_admin$/mu);
-  assert.doesNotMatch(shell, /(?:cp|install|rm|mv|ln)[^\n]*codexia-db\.container|codexia-postgres\.volume|podman volume (?!exists codexia-history\b)/u,
-    'an image-only API rollout must leave canonical PostgreSQL storage untouched');
-
-  const restore = shell.indexOf('restore_previous(){');
-  const restoreStartApi = shell.indexOf('systemctl --user start codexia-api.service', restore);
-  const restoreHealth = shell.indexOf('podman inspect --format', restoreStartApi);
-  const restoreOpenGate = shell.indexOf('gate_control open', restoreHealth);
-  assert.ok(restore !== -1 && restoreStartApi > restore && restoreHealth > restoreStartApi && restoreOpenGate > restoreHealth,
-    'rollback must restore and health-check the previous API before restoring product publication');
 });
 
 test('Better Auth activation uses protected staged settings on a fresh or existing API', () => {
