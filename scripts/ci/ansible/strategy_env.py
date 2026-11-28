@@ -9,7 +9,17 @@ from pathlib import Path
 import os
 import sys
 
-EXPECTED = {"ansible-core": "2.21.6", "mitogen": "0.3.55"}
+# The requirements file is the sole authority for tool versions.
+REQUIREMENTS = Path(__file__).resolve().parents[3] / "deploy/ansible/requirements.txt"
+EXPECTED = {}
+for line in REQUIREMENTS.read_text(encoding="utf-8").splitlines():
+    if line and not line.startswith("#"):
+        name, pin = line.split("==", 1)
+        if not name or not pin or name in EXPECTED:
+            raise RuntimeError("Invalid pinned Ansible requirement")
+        EXPECTED[name] = pin
+if set(EXPECTED) != {"ansible-core", "mitogen"}:
+    raise RuntimeError("Ansible requirements must pin exactly core and Mitogen")
 STRATEGY = "mitogen_linear"
 
 
