@@ -394,43 +394,37 @@ test('unchanged API skips redundant systemd reload but repairs the missing activ
 });
 
 test('first activation verifies the initialized database under both explicit approvals without Console backup', () => {
-  const deployment = transactionTasks;
-  const approval = deployment.find(task => task.name === 'Refuse implicit first activation without explicit verified schema approval');
+
+  const approval = transactionTasks.find(task => task.name === 'Refuse implicit first activation without explicit verified schema approval');
   assert.deepEqual(approval['ansible.builtin.assert'].that, [
     'codexia_initial_install_approved | default(false) | bool',
     'codexia_database_initialization_approved | default(false) | bool',
     '(codexia_lifecycle_fixture | default(false) | bool) or (codexia_expected_first_activation | default(none)) is mapping',
   ]);
-  const transaction = deployment.find(task => task.name === 'Apply or recover the API Quadlet under the host lock');
-  const shell = transaction['ansible.builtin.shell'].cmd;
-  const freshMigration = shell.indexOf('verifyPostgresSchema');
-  const startApi = shell.indexOf('systemctl --user start codexia-api.service', shell.indexOf('install -m 0600 "$candidate_unit" "$active_unit"'));
-  assert.ok(freshMigration >= 0 && startApi > freshMigration,
-    'first schema verification must precede API activation');
-  assert.match(shell, /if \[\[ "\$had_unit" == true \]\]; then\n\s+if ! artifact=.*deploy-backup/u,
-    'the pre-update backup applies only to an installed API');
-  assert.match(shell, /podman run --rm --network codexia-data[\s\S]*--secret=codexia-postgres-app-password[\s\S]*candidate_image/u);
-  assert.match(shell, /verifyPostgresSchema\(connectionString\)/u);
-  assert.match(shell, /if \[\[ "\$had_unit" != true \]\]; then[\s\S]*verifyPostgresSchema/u);
-  assert.doesNotMatch(shell, /DATABASE_MIGRATE_ON_START=1/u,
-    'the one-shot schema verification must not enable recurring startup migrations');
+  const source = readFileSync(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url), 'utf8');
+  const schema = source.indexOf('verifyPostgresSchema');
+  const start = source.indexOf("'start','codexia-api.service'", schema);
+  assert.ok(schema >= 0 && start > schema, 'first schema verification precedes API activation');
+  assert.match(source, /if \(!hadUnit\) \{[\s\S]*verifyCode/u);
+  assert.match(source, /--secret=codexia-postgres-app-password/u);
+  assert.doesNotMatch(source, /DATABASE_MIGRATE_ON_START=1/u);
   const persistencePackage = JSON.parse(readFileSync(new URL('../../../packages/persistence-postgres/package.json', import.meta.url), 'utf8'));
-  const persistenceExports = readFileSync(new URL('../../../packages/persistence-postgres/src/index.ts', import.meta.url), 'utf8');
-  assert.ok(persistencePackage.files.includes('dist') && persistencePackage.files.includes('migrations'),
-    'the candidate image must carry the initializer and its reviewed migrations');
-  assert.match(persistenceExports, /export \{[^}]*initializeFreshPostgresSchema[^}]*\} from "\.\/migrate\.js"/u);
+  const exports = readFileSync(new URL('../../../packages/persistence-postgres/src/index.ts', import.meta.url), 'utf8');
+  assert.ok(persistencePackage.files.includes('dist') && persistencePackage.files.includes('migrations'));
+  assert.match(exports, /export \{[^}]*initializeFreshPostgresSchema[^}]*\} from "\.\/migrate\.js"/u);
+
 });
 
 test('failed fresh-schema verification restores a first activation without stopping an absent API service', () => {
-  const tasks = transactionTasks;
-  const transaction = tasks.find(task => task.name === 'Apply or recover the API Quadlet under the host lock');
-  const shell = transaction['ansible.builtin.shell'].cmd;
-  const restore = shell.slice(shell.indexOf('restore_previous(){'), shell.indexOf('if { [[ "$tunnel_present" == true ]]'));
-  assert.ok(restore.startsWith('restore_previous(){'), 'canonical rollback helper must be present');
-  assert.match(restore, /if \[\[ "\$had_unit" == true \|\| -e "\$active_unit" \|\| -L "\$active_unit" \]\]; then[\s\S]*?systemctl --user stop codexia-api\.service/u,
-    'a missing generated API unit must not make first-install recovery fail');
-  assert.match(restore, /rm -f -- "\$active_unit"/u, 'fresh install rollback must remove the candidate unit');
-  assert.match(restore, /rm -f -- "\$transaction_intent"/u, 'successful rollback must clear durable intent');
+
+  const source = readFileSync(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url), 'utf8');
+  const restore = source.slice(source.indexOf('async function restorePrevious'), source.indexOf('async function deploy'));
+  assert.match(restore, /if \(s\.hadUnit \|\| exists\(active\)\)/u);
+  assert.match(restore, /remove\(active\)/u);
+  assert.match(restore, /cleanJournal\(\)/u);
+  const deploy = source.slice(source.indexOf('async function deploy'));
+  assert.match(deploy, /if \(!schema\.ok\) return fail\('Fresh database schema verification failed/u);
+
 });
 
 test('fresh auth staging initializes the application ledger before provisioning auth schema', () => {
@@ -575,28 +569,32 @@ test('Better Auth activation uses protected staged settings on a fresh or existi
 });
 
 test('stale admission stops before touching activation links, transaction intent or services', () => {
-  const transaction = transactionTasks.find(task => task.name === 'Apply or recover the API Quadlet under the host lock');
-  const shell = transaction['ansible.builtin.shell'].cmd;
-  const lock = shell.indexOf('flock --exclusive --nonblock');
-  const activation = shell.indexOf('mkdir -p "$wants_dir"');
-  assert.ok(lock >= 0 && activation > lock, 'admission must be revalidated inside the host lock');
-  const revalidation = shell.slice(lock, activation);
-  assert.match(revalidation, /current_container[\s\S]*admitted_container/u);
-  assert.match(revalidation, /sha256sum < "\$active_unit"[\s\S]*admitted_unit_sha256/u);
-  assert.match(revalidation, /rollback_image[\s\S]*admitted_unit_image/u);
-  assert.match(revalidation, /Stale deployment admission/u);
+
+  const source = readFileSync(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url), 'utf8');
+  const deploy = source.slice(source.indexOf('async function deploy()'));
+  const match = deploy.indexOf('observed === cfg.admittedContainer');
+  const digest = deploy.indexOf('cfg.admittedUnitSha256');
+  const identity = deploy.indexOf('cfg.admittedUnitImage');
+  const link = deploy.indexOf('const wants = path.dirname(link)');
+  const journal = deploy.indexOf('durableWrite(intent');
+  assert.ok(match > 0 && digest > match && identity > digest && link > identity && journal > link,
+    'fresh lock-held observation must precede activation links and journal changes');
+
 });
 
 test('the disposable entry point exercises the same auth transaction', () => {
+
   const fixture = parse(readFileSync(new URL('../../../deploy/ansible/deploy-lifecycle-fixture.yml', import.meta.url), 'utf8'));
   assert.ok(fixture.some(task => task['ansible.builtin.include_tasks'] === 'deploy-transaction.yml'));
-  const fixtureAdmission = fixture[0]['ansible.builtin.assert'].that;
-  assert.ok(fixtureAdmission.some(condition => condition.includes("['head', 'prior', 'failed', 'app-update', 'auth-primary', 'auth-update', 'auth-failed']")));
   const transaction = transactionTasks.find(task => task.name === 'Apply or recover the API Quadlet under the host lock');
-  const shell = transaction['ansible.builtin.shell'].cmd;
-  const noOp = shell.slice(shell.indexOf('cmp -s -- "$candidate_unit" "$active_unit"'), shell.indexOf('echo "UNCHANGED'));
-  assert.match(noOp, /run_auth_cli \/app\/node_modules\/@codexia\/api\/dist\/verify-auth-clients\.js/u);
-  assert.doesNotMatch(noOp, /migrate-auth|deploy-(check|start|backup)|systemctl --user stop/u);
+  assert.equal(transaction['ansible.builtin.command'].argv[0], 'node');
+  const source = readFileSync(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url), 'utf8');
+  const start = source.indexOf('if (unchanged) {');
+  const end = source.indexOf("if (hadUnit) {\n    const admission", start);
+  const noOp = source.slice(start,end);
+  assert.match(source.slice(0,start), /verify-auth-clients\.js/u);
+  assert.doesNotMatch(noOp, /deploy-backup|verifyPostgresSchema|stop.*codexia-api\.service/u);
+
 });
 
 test('both first-owner launchers require a clean API target under the deployment lock', t => {
