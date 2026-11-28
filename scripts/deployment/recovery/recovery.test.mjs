@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { test } from 'node:test';
 
 const repositoryBinding = { repository: 'yohn-jp/codexia', repositoryId: 401, ownerId: 502 };
@@ -545,4 +546,29 @@ test('CLI-10 cannot recover transaction evidence from another repository ID', ()
   } finally {
     rmSync(target.root, { recursive: true, force: true });
   }
+});
+
+
+test('host lock is exclusive across native lifecycle and protected backup transaction processes', async t => {
+  const target = fixture();
+  t.after(() => rmSync(target.root, { recursive: true, force: true }));
+  const lock = path.join(target.stateDir, 'host.lock');
+  // Event-driven synchronisation: the marker is printed only after flock owns
+  // the same inode used by the native lifecycle and backup executor.
+  const holder = spawn('flock', ['--exclusive', lock, 'sh', '-c',
+    'printf "LOCKED\n"; read answer'], { stdio: ['pipe','pipe','pipe'] });
+  t.after(() => holder.kill('SIGKILL'));
+  const [chunk] = await once(holder.stdout, 'data', { signal: AbortSignal.timeout(10000) });
+  assert.match(chunk.toString(), /LOCKED/u);
+  const before = readFileSync(path.join(target.stateDir, 'deploy-transaction.json'), 'utf8');
+  const blocked = runRecovery(target);
+  assert.notEqual(blocked.status, 0, 'a second writer cannot enter the protected state machine');
+  assert.match(blocked.stderr, /host lock/u);
+  assert.equal(readFileSync(path.join(target.stateDir, 'deploy-transaction.json'), 'utf8'), before);
+  assert.equal(existsSync(target.logFile), false, 'blocked admission never calls services');
+  holder.stdin.end('release\n');
+  await once(holder, 'exit', { signal: AbortSignal.timeout(10000) });
+  const resumed = runRecovery(target);
+  assert.equal(resumed.status, 0, resumed.stderr);
+  assert.match(resumed.stdout, /RECOVERED_PREVIOUS_RELEASE/u);
 });
