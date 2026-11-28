@@ -257,7 +257,6 @@ jobs:
       - name: Run exact-source image selection and real app lifecycle fixture
         env:
           GH_TOKEN: ${{ github.token }}
-          CODEXIA_LIFECYCLE_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           CODEXIA_LIFECYCLE_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           CODEXIA_LIFECYCLE_SCENARIO: ${{ matrix.scenario }}
           CODEXIA_LIFECYCLE_FIXTURE_DIR: ${{ runner.temp }}/lifecycle-sshfs
