@@ -530,7 +530,6 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   } else {
     requireState(await nativeCleanTarget(), 'Stale deployment admission: first activation requires a clean API target');
   }
-  checkpoint('locked_admission');
   const approval = await approvedActivation(cfg, hadUnit);
   const releasePresent = await priorRelease(cfg, hadUnit, currentImage, priorUnit);
   requireState(verifySettings(cfg.authSettingsFile, cfg.authSettingsDigest),
@@ -546,6 +545,10 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   requireState(regular(cfg.candidateUnit), 'Staged candidate Quadlet is not protected');
   const unchanged = hadUnit && currentImage === cfg.image &&
     fs.readFileSync(active).equals(fs.readFileSync(cfg.candidateUnit));
+  // Admission completes only after owner approval, prior-release binding,
+  // Better Auth verification and candidate snapshot checks. This is the
+  // same mutation boundary that the former Bash checkpoint measured.
+  checkpoint('locked_admission');
   const wants = path.dirname(link);
   fs.mkdirSync(wants, {recursive: true, mode: 0o700});
   const existingLink = info(link);
