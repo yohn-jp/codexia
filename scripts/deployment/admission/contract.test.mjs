@@ -857,6 +857,15 @@ test('both first-owner launchers require a clean API target under the deployment
       refused({});
       rmSync(marker);
     }
+    // Preserve the prior clean-slot contract: unrelated temporary paths
+    // are not active recovery markers and must not block first enrollment.
+    for (const name of ['rollback-api.container.tmp', 'rollback-release.json.tmp', 'backup-transaction.tmp']) {
+      const extra = path.join(state, name);
+      writeFileSync(extra, 'unrelated');
+      const admitted = run();
+      assert.equal(admitted.status, 0, admitted.stderr);
+      rmSync(extra);
+    }
   }
 });
 
