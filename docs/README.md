@@ -6,6 +6,7 @@ Codexia is a PostgreSQL-backed writing workspace with a minimal Core and optiona
 | --- | --- |
 | Browser E2E execution and optimization | [E2E execution](verification/E2E-EXECUTION.sdoc) — Chromium target, migration gates, fixture/artifact reuse and measured optimization |
 | SDoc執筆・日本語表記・文書階層 | [SDoc執筆規約](architecture/SDOC-AUTHORING.sdoc) — 正本の記述、分割、閲覧、受入 |
+| 配備ライフサイクル状態遷移の検証義務 | [配備状態遷移検証契約](verification/DEPLOYMENT-LIFECYCLE-VERIFICATION.sdoc) — R0〜R8の正本に対する全ケース、Oracle、証明層とCI・実環境の境界 |
 | Documentation precedence and change governance | [Documentation authority](architecture/DOCUMENTATION-AUTHORITY.sdoc) — canonical design-first governance |
 | Implementation workstreams, dependencies and acceptance | [Specification implementation contract](architecture/SPECIFICATION-IMPLEMENTATION-CONTRACT.sdoc) — workstream boundaries and integration gates, not proof of implementation |
 | Owner backup management | [Backup console contract](architecture/BACKUP-CONSOLE-CONTRACT.sdoc) · [Backup screen flows](design/ADMIN-SCREEN-FLOW.sdoc) — owner screens for configuration and evidence, backed by the operator-provisioned API and executor |
