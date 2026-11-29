@@ -25,7 +25,6 @@ const githubPermissionNotice = "GitHub requires Metadata and Contents read, Repo
 
 const (
 	githubAppInstallationURL = "https://github.com/apps/codexiactl/installations/new"
-	githubAppSettingsURL     = "https://github.com/organizations/yohn-jp/settings/apps"
 	githubDeviceURL          = "https://github.com/login/device"
 	officialReleaseURL       = "https://github.com/" + officialDistribution + "/releases"
 )
@@ -33,7 +32,7 @@ const (
 func githubLogin(ctx context.Context, o operator, clientID string) (*githubControl, error) {
 	if !githubAppClientIDPattern.MatchString(clientID) {
 		return nil, needsAction("This build has no valid official GitHub App Client ID. Download the current verified release at " + officialReleaseURL +
-			". If the release is affected, ask the yohn-jp maintainer to check CODEXIACTL_GITHUB_APP_CLIENT_ID and the official App settings at " + githubAppSettingsURL)
+			". If the release is affected, ask the official App publisher to verify CODEXIACTL_GITHUB_APP_CLIENT_ID and its GitHub App registration")
 	}
 	o.Notice("First use only: install the official App for the intended codexia repository.")
 	if err := privateNotice(o, githubAppInstallationURL); err != nil {
@@ -148,7 +147,7 @@ func githubDeviceAccess(ctx context.Context, o operator, clientID string, client
 		return nil, githubDeviceError(ctx, err, "complete")
 	}
 	if tok.Expiry.IsZero() || !tok.Expiry.After(time.Now()) || !strings.HasPrefix(tok.AccessToken, "ghu_") {
-		return nil, needsAction("GitHub did not return an expiring GitHub App user access token. Ask the yohn-jp maintainer to check Expire user authorization tokens at " + githubAppSettingsURL)
+		return nil, needsAction("GitHub did not return an expiring GitHub App user access token. Ask the official App publisher to verify expiring user authorization tokens")
 	}
 	credential := []byte(tok.AccessToken)
 	tok.AccessToken = ""
@@ -223,7 +222,7 @@ func githubDeviceError(ctx context.Context, err error, phase string) error {
 
 func githubDeviceAppUnavailable() error {
 	return needsAction("GitHub could not authorize this release's App. Use the current verified release at " + officialReleaseURL +
-		" or ask the yohn-jp maintainer to check Device Flow and the Client ID at " + githubAppSettingsURL)
+		" or ask the official App publisher to verify Device Flow and the public Client ID")
 }
 
 func newGitHubControl(token []byte) (*githubControl, error) {
