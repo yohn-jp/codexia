@@ -13,7 +13,6 @@ globalStyle('.st-studio-header-slot > h1', {
   whiteSpace: 'nowrap',
 });
 globalStyle('.st-studio-shell .st-workspace :is(.sidebar, .writing-area)', { padding: '12px', border: '0', background: 'transparent' });
-globalStyle('.st-studio-shell .st-workspace .editor', { maxWidth: 'none' });
 globalStyle('.st-studio-shell .st-workspace .eyebrow', { color: 'var(--muted)', fontSize: '11px' });
 globalStyle('.st-studio-shell .st-workspace .cm-editor', { color: 'var(--ink)', background: 'var(--folio)' });
 globalStyle('.st-studio-shell .st-workspace .cm-content', {
