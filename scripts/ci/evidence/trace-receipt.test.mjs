@@ -17,7 +17,7 @@ const selected = {
   id: 98, digest: 'sha256:' + 'b'.repeat(64), workflow_run: { id: run.id, head_sha: sourceSha, repository_id: 81, head_repository_id: 81 },
 };
 const inputs = {
-  run, expected, certification: job, selected, producer: { ...job, name: 'types-trace', run_attempt: 1 },
+  run, expected, selected, producer: { ...job, name: 'types-trace', run_attempt: 1 },
   group: { group: 'types-trace', sha: sourceSha, workflowRunId: run.id, workflowAttempt: 1, workflowJob: 'types',
     results: [{ task: 'requirements-trace', status: 'passed' }] },
   trace: {
@@ -38,7 +38,7 @@ test('selects the latest exact source Verify run regardless of completion', () =
   assert.equal(selectTraceVerifyRun([run, { ...run, id: 22, run_number: 13, status: 'in_progress', conclusion: null }], expected).id, 22);
 });
 
-test('exports the certified trace artifact identity and the cases observed in its producer attempt', () => {
+test('exports the observed trace artifact identity and the cases observed in its producer attempt', () => {
   assert.deepEqual(summarizeObservedTrace(inputs), {
     status: 'OBSERVED', sourceSha, repository, runId: '21', attempt: 1, job: 'types', task: 'requirements-trace',
     runUrl: 'https://github.com/yohn-jp/codexia/actions/runs/21', artifactId: 98, artifactDigest: selected.digest,
@@ -82,7 +82,7 @@ test('successful producer evidence is independent of overall failure or progress
   }
 });
 
-test('certifies only passing browser observations matching the exact source registration', () => {
+test('admits only passing browser observations matching the exact source registration', () => {
   const file = 'tests/e2e/ui-v1.acceptance.spec.ts';
   const testId = 'TEST-UI-001-001';
   const name = '[TEST-UI-001-001] opens Desktop';
@@ -107,4 +107,43 @@ test('certifies only passing browser observations matching the exact source regi
   assert.deepEqual(summarizeObservedBrowser({ ...browserInputs, reports: [{ ...reports[0], tests: [{ ...observation, attempts: [{ status: 'failed' }] }] }] }), []);
   assert.throws(() => summarizeObservedBrowser({ ...browserInputs, group: { ...browserGroup, workflowAttempt: 2 } }), /browser producer attempt/iu);
   assert.throws(() => summarizeObservedBrowser({ ...browserInputs, reports: [{ ...reports[0], sourceSha: 'c'.repeat(40) }] }), /browser coverage source/iu);
+});
+
+test('a failed or unavailable trace producer does not suppress an independently observed browser artifact', async () => {
+  const failedRun = { ...run, run_attempt: 1, conclusion: 'failure' };
+  const name = 'browser-core-ui-v1';
+  const file = 'tests/e2e/ui-v1.acceptance.spec.ts';
+  const testId = 'TEST-UI-001-001';
+  const title = '[TEST-UI-001-001] opens Desktop';
+  const producer = { ...job, name, run_attempt: 1, started_at: '2026-11-29T05:00:00Z', completed_at: '2026-11-29T05:01:00Z' };
+  const artifact = { ...selected, name: 'ci-evidence-' + name, expired: false, created_at: '2026-11-29T05:00:30Z' };
+  const group = { group: name, sha: sourceSha, workflowRunId: run.id, workflowAttempt: 1, workflowJob: 'browser',
+    results: [{ task: name, status: 'passed' }] };
+  const reports = [{ schemaVersion: 1, sourceSha, outcome: 'PASS', runStatus: 'passed', profile: 'core', shard: 'ui-v1',
+    project: 'chromium', file: 'ui-v1.acceptance.spec.ts', expected: 1, executed: 1, passed: 1, skipped: 0, failed: 0, notRun: 0,
+    tests: [{ file, line: 42, title, outcome: 'expected', attempts: [{ status: 'passed' }] }] }];
+  const cases = [{ testId, name: title, sourceRefs: [{ path: file, line: 42 }], result: 'NOT_RUN' }];
+  let downloads = 0;
+  const result = await observeReceipt(expected, {
+    readRuns: async () => [failedRun],
+    readJobs: async () => [{ ...producer, name: 'types-trace', conclusion: 'failure' }, producer],
+    readArtifacts: async () => [artifact],
+    readBrowser: async value => { downloads++; assert.equal(value.id, artifact.id); return { group, reports }; },
+    readTrace: async () => { assert.fail('failed trace producer must not be downloaded'); },
+  }, cases, '2026-11-29T05:02:00Z');
+  assert.equal(downloads, 1);
+  assert.equal(result.status, 'NOT_AVAILABLE');
+  assert.equal(result.verifyObservation.conclusion, 'failure');
+  assert.deepEqual(result.productBrowser[0].passedCaseIds, [testId]);
+});
+
+test('unavailable artifact inventory preserves the observed run status without claiming evidence', async () => {
+  const result = await observeReceipt(expected, {
+    readRuns: async () => [{ ...run, conclusion: 'failure' }],
+    readJobs: async () => [],
+    readArtifacts: async () => { throw new Error('unavailable'); },
+  }, [], '2026-11-29T05:00:00Z');
+  assert.equal(result.status, 'NOT_AVAILABLE');
+  assert.equal(result.verifyObservation.conclusion, 'failure');
+  assert.equal(result.verifyObservation.runId, '21');
 });

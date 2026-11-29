@@ -125,10 +125,22 @@ export async function observeReceipt(expected, { readRuns, readJobs, readArtifac
   const verifyObservation = snapshotVerifyRun(run, expected.sourceSha, observedAt);
   const empty = { status: 'NOT_AVAILABLE', sourceSha: expected.sourceSha, verifyObservation };
   if (!run) return empty;
-  const [latestJobs, artifacts] = await Promise.all([readJobs(run.id), readArtifacts(run.id)]);
+  let latestJobs, artifacts;
+  try {
+    [latestJobs, artifacts] = await Promise.all([readJobs(run.id), readArtifacts(run.id)]);
+  } catch (error) {
+    console.error('Verify producer inventory unavailable:', error.message);
+    return empty;
+  }
   const browserNames = Object.keys(VERIFICATION_GROUPS).filter(name => name.startsWith('browser-'));
   const names = [producerName, ...browserNames];
-  const normalized = normalizeVerificationJobs(latestJobs);
+  let normalized;
+  try {
+    normalized = normalizeVerificationJobs(latestJobs);
+  } catch (error) {
+    console.error('Verify producer inventory invalid:', error.message);
+    return empty;
+  }
   // An absent, pending, skipped or failed producer does not delay or invalidate other observations.
   const candidates = normalized.filter(job => names.includes(job.name) && job.status === 'completed' && job.conclusion === 'success');
   const identity = { runId: String(run.id), sourceSha: expected.sourceSha };
