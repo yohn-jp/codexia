@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -227,7 +228,7 @@ func githubDeviceAppUnavailable() error {
 
 func newGitHubControl(token []byte) (*githubControl, error) {
 	api := githubHTTPClient(20 * time.Second)
-	api.Transport = &githubAPITransport{next: http.DefaultTransport, token: token}
+	api.Transport = &githubReadRetryTransport{next: &githubAPITransport{next: http.DefaultTransport, token: token}}
 	client, err := github.NewClient(github.WithHTTPClient(api))
 	if err != nil {
 		return nil, errors.New("could not initialize the GitHub API client")
@@ -248,6 +249,49 @@ func (t *githubAPITransport) RoundTrip(req *http.Request) (*http.Response, error
 	request.Header.Set("Authorization", "Bearer "+string(t.token))
 	request.Header.Set("X-GitHub-Api-Version", "2026-03-10")
 	return t.next.RoundTrip(request)
+}
+
+// Only idempotent GitHub GETs may be retried. This transport protects the
+// entire authenticated API read surface, including workflow and Environment
+// observation, without ever replaying a secret write or workflow dispatch.
+type githubReadRetryTransport struct {
+	next http.RoundTripper
+}
+
+func (t *githubReadRetryTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	if request.Method != http.MethodGet || request.Body != nil {
+		return t.next.RoundTrip(request)
+	}
+	for attempt := 0; ; attempt++ {
+		response, err := t.next.RoundTrip(request)
+		if err != nil {
+			return response, err
+		}
+		status := response.StatusCode
+		if attempt == 2 || (status != http.StatusBadGateway && status != http.StatusServiceUnavailable &&
+			status != http.StatusGatewayTimeout && status != http.StatusTooManyRequests) {
+			return response, nil
+		}
+		delay := time.Duration(300*(1<<attempt)) * time.Millisecond
+		if raw := response.Header.Get("Retry-After"); raw != "" {
+			if seconds, err := strconv.ParseInt(raw, 10, 32); err == nil && seconds >= 0 {
+				delay = max(delay, time.Duration(seconds)*time.Second)
+			} else if until, err := http.ParseTime(raw); err == nil {
+				delay = max(delay, time.Until(until))
+			}
+		}
+		if delay > 3*time.Second {
+			return response, nil
+		}
+		_ = response.Body.Close()
+		timer := time.NewTimer(delay)
+		select {
+		case <-request.Context().Done():
+			timer.Stop()
+			return nil, request.Context().Err()
+		case <-timer.C:
+		}
+	}
 }
 
 func githubHTTPClient(timeout time.Duration) *http.Client {
