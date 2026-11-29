@@ -2,6 +2,8 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { deploymentConfigIdentity } from '../../deployment/bootstrap/public-env.mjs';
+import { actionsRepository } from '../../github/repository.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BROWSER_SHARDS, CONFORMANCE_TASKS, PROFILES, TYPECHECK_TARGETS, VERIFICATION_GROUPS, VERIFICATION_TASKS, WORKSPACES, isOpenApiGenerationInput, isFastifyGenerationInput } from './contract.mjs';
@@ -309,7 +311,11 @@ function currentWorkspaceGraph() {
   return workspaceGraph;
 }
 
-export function createVerificationPlan({ files, event, sha, base = null }) {
+export function createVerificationPlan({ files, event, sha, base = null, configurationIdentity }) {
+  if (configurationIdentity !== undefined &&
+      (!['workflow_dispatch', 'push'].includes(event) || !/^[a-f0-9]{64}$/u.test(configurationIdentity))) {
+    throw new Error('Repository configuration recertification is restricted to verified manual main runs');
+  }
   if (!/^[a-f0-9]{40}$/.test(sha ?? '') || (base !== null && !/^[a-f0-9]{40}$/.test(base))) throw new Error('Invalid verification source identity');
   const selected = new Set(['coverage']);
   let full = event !== 'pull_request' || !Array.isArray(files);
@@ -343,7 +349,7 @@ export function createVerificationPlan({ files, event, sha, base = null }) {
       if (file === 'cmd/codexiactl/release-contract.json' || operationalRootPaths.has(file)) add('unit-root');
       continue;
     }
-    if (codexiactlSpecifications.has(file) || file === 'deploy/production.json' ||
+    if (codexiactlSpecifications.has(file) || file === 'deploy/product-contract.json' ||
         /^deploy\/cloudflare\/[^/]+\.json$/u.test(file) ||
         /^\.github\/workflows\/(?:production-bootstrap|production-preflight|frontend-release|publish-codexiactl)\.yml$/u.test(file)) {
       add('codexiactl-linux');
@@ -465,7 +471,8 @@ export function createVerificationPlan({ files, event, sha, base = null }) {
   for (const profile of PROFILES) if ([...selected].some(task => task.startsWith(`browser-${profile}-`))) add(`build-${profile}`);
   const tasks = VERIFICATION_TASKS.filter(task => task === 'swift-linux' ? swiftLinux : full || selected.has(task));
   return {
-    version: 3, sha, base, event, mode: full ? 'full' : 'affected', files: files ?? null,
+    version: 3, sha, base, event, ...(configurationIdentity === undefined ? {} : { configurationIdentity }),
+    mode: full ? 'full' : 'affected', files: files ?? null,
     full_model_oci: fullModelOci,
     tasks,
     groups: Object.keys(VERIFICATION_GROUPS).filter(group => VERIFICATION_GROUPS[group].some(task => tasks.includes(task))),
@@ -615,7 +622,23 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     !/^0{40}$/u.test(payload.before) ? payload.before : null;
   const base = payload.pull_request?.base?.sha ?? pushBase;
   const files = readVerificationFiles({ event, base, sha });
-  const plan = createVerificationPlan({ files, event, sha, base });
+  const supplied = payload.inputs?.configuration_identity;
+  let configurationIdentity;
+  if (event === 'workflow_dispatch' && supplied) {
+    if (process.env.GITHUB_REF !== 'refs/heads/main') throw new Error('Only protected main may certify repository configuration');
+    const expected = deploymentConfigIdentity(actionsRepository(process.env),
+      process.env.CODEXIA_PUBLIC_ORIGIN, process.env.CODEXIA_MANAGEMENT_HOSTNAME);
+    if (supplied !== expected) throw new Error('Manual Verify configuration input does not match the selected repository values');
+    configurationIdentity = expected;
+  }
+  if (event === 'push' && process.env.GITHUB_REF === 'refs/heads/main') {
+    const origin = process.env.CODEXIA_PUBLIC_ORIGIN;
+    const management = process.env.CODEXIA_MANAGEMENT_HOSTNAME;
+    if (origin || management) {
+      configurationIdentity = deploymentConfigIdentity(actionsRepository(process.env), origin, management);
+    }
+  }
+  const plan = createVerificationPlan({ files, event, sha, base, configurationIdentity });
   const planPath = process.env.CODEXIA_CI_PLAN_PATH ?? 'ci-plan.json';
   mkdirSync(path.dirname(planPath), { recursive: true });
   writeFileSync(planPath, `${JSON.stringify(plan, null, 2)}\n`);

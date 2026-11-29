@@ -540,7 +540,8 @@ test('compact main proof is resolved only on main push, skips all heavy families
   const { REUSED_MAIN_SKIPPED_JOBS, REUSED_MAIN_CERT_STEP } = await import('../../release/components/policy.mjs');
   const plan = workflow.jobs.plan;
   const reuse = plan.steps.find(step => step.id === 'reuse');
-  assert.equal(reuse.if, "github.event_name == 'push' && github.ref == 'refs/heads/main'");
+  assert.equal(reuse.if, "github.event_name == 'push' && github.ref == 'refs/heads/main' && fromJSON(steps.select.outputs.plan).configurationIdentity == null");
+  assert.match(reuse.if, /configurationIdentity == null/u, 'Production-configured main must never reuse fixture-certified PR proof');
   assert.equal(reuse.run, 'node scripts/ci/certification/reuse-merged-pr.mjs plan');
   assert.equal(plan.permissions.actions, 'read');
   assert.equal(plan.permissions['pull-requests'], 'read');

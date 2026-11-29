@@ -152,43 +152,66 @@ func (p managedEdgeProvider) observeAccount(ctx context.Context, spec managedEdg
 		if !cloudflareUUID.MatchString(tunnel.ID) || tunnel.AccountTag != spec.AccountID || tunnel.ConfigSrc != "cloudflare" {
 			return state, errors.New("invalid Cloudflare Tunnel identity")
 		}
-		config, err := cfResult[struct {
-			TunnelID  string `json:"tunnel_id"`
-			AccountID string `json:"account_id"`
-			Source    string
-			Config    map[string]json.RawMessage
-		}](ctx, p.cf, "tunnels", "config", "get", tunnel.ID)
+		config, err := cfResult[map[string]json.RawMessage](ctx, p.cf, "tunnels", "config", "get", tunnel.ID)
 		if err != nil {
 			return state, err
 		}
-		if err := verifyCloudflareTunnelConfigIdentity(tunnel.ID, spec.AccountID, config.TunnelID, config.AccountID, config.Source); err != nil {
+		if err := verifyCloudflareTunnelConfigIdentity(tunnel.ID, spec.AccountID, config); err != nil {
 			return state, err
 		}
-		state.TunnelConfig = config.Config
+		state.TunnelConfig, err = verifiedCloudflareTunnelConfig(config)
+		if err != nil {
+			return state, err
+		}
 	}
 	return state, nil
 }
 
+// The Configuration GET schema permits absent config metadata. An absent
+// ingress is not proof of an empty ingress: never plan a destructive PUT from
+// missing/unknown response data, even for an otherwise verified tunnel.
+func verifiedCloudflareTunnelConfig(result map[string]json.RawMessage) (map[string]json.RawMessage, error) {
+	raw, exists := result["config"]
+	if !exists {
+		return nil, needsAction("Cloudflare Tunnel ingress inventory is missing; no write may be planned from an unknown configuration")
+	}
+	var config map[string]json.RawMessage
+	if json.Unmarshal(raw, &config) != nil || config == nil {
+		return nil, errors.New("cloudflare returned an invalid Tunnel configuration object")
+	}
+	rules, exists := config["ingress"]
+	var ingress []json.RawMessage
+	if !exists || json.Unmarshal(rules, &ingress) != nil || ingress == nil {
+		return nil, needsAction("Cloudflare Tunnel ingress rules were not observable; no update may be planned")
+	}
+	return config, nil
+}
+
 // Report the specific identity disagreement without echoing arbitrary
 // provider-controlled bytes. Account and Tunnel IDs are not credentials.
-func verifyCloudflareTunnelConfigIdentity(expectedTunnel, expectedAccount, observedTunnel, observedAccount, observedSource string) error {
+func verifyCloudflareTunnelConfigIdentity(expectedTunnel, expectedAccount string, config map[string]json.RawMessage) error {
+	// The authenticated account-scoped request and the preceding Tunnel inventory
+	// establish the resource identity. The Configuration GET schema makes these
+	// three response metadata fields optional; a present contradiction is fatal.
 	var changes []string
-	if observedTunnel != expectedTunnel {
-		value := "<invalid>"
-		if cloudflareUUID.MatchString(observedTunnel) {
-			value = observedTunnel
+	for _, field := range []struct {
+		name, expected string
+		valid          func(string) bool
+	}{
+		{"tunnel_id", expectedTunnel, cloudflareUUID.MatchString},
+		{"account_id", expectedAccount, cloudflareID.MatchString},
+		{"source", "cloudflare", func(s string) bool { return s == "local" || s == "cloudflare" }},
+	} {
+		raw, present := config[field.name]
+		if !present {
+			continue
 		}
-		changes = append(changes, fmt.Sprintf("tunnel_id expected=%s observed=%s", expectedTunnel, value))
-	}
-	if observedAccount != expectedAccount {
-		value := "<invalid>"
-		if cloudflareID.MatchString(observedAccount) {
-			value = observedAccount
+		var observed string
+		if json.Unmarshal(raw, &observed) != nil || !field.valid(observed) {
+			changes = append(changes, fmt.Sprintf("%s expected=%s observed=<invalid>", field.name, field.expected))
+		} else if observed != field.expected {
+			changes = append(changes, fmt.Sprintf("%s expected=%s observed=%s", field.name, field.expected, observed))
 		}
-		changes = append(changes, fmt.Sprintf("account_id expected=%s observed=%s", expectedAccount, value))
-	}
-	if observedSource != "cloudflare" {
-		changes = append(changes, "source expected=cloudflare observed=<non-cloudflare>")
 	}
 	if len(changes) == 0 {
 		return nil
@@ -201,7 +224,7 @@ func observeManagedWorkerRouting(ctx context.Context, api cloudflareAPI, spec ma
 	if err != nil {
 		return cloudflareError("Worker Routes inventory", err)
 	}
-	if items == nil || items.JSON.Result.IsInvalid() || items.JSON.Result.IsNull() {
+	if items == nil || items.JSON.Result.IsMissing() || items.JSON.Result.IsInvalid() || items.JSON.Result.IsNull() {
 		return errors.New("cloudflare Worker Routes inventory is not verifiable")
 	}
 	for _, item := range items.Result {
@@ -217,7 +240,7 @@ func observeManagedWorkerRouting(ctx context.Context, api cloudflareAPI, spec ma
 		if err != nil {
 			return cloudflareError("Worker Custom Domains inventory", err)
 		}
-		if domains == nil || domains.JSON.Result.IsInvalid() || domains.JSON.Result.IsNull() {
+		if domains == nil || domains.JSON.Result.IsMissing() || domains.JSON.Result.IsInvalid() || domains.JSON.Result.IsNull() {
 			return errors.New("cloudflare Worker Custom Domains inventory is not verifiable")
 		}
 		state.CustomDomainConflict = state.CustomDomainConflict || len(domains.Result) != 0
@@ -339,12 +362,15 @@ func (p managedEdgeProvider) createWorker(ctx context.Context) error {
 	return nil
 }
 
-func (o *cloudflareObservation) converge(ctx context.Context, snapshot githubSnapshot, guard func(context.Context) error) (resultErr error) {
+func (o *cloudflareObservation) converge(ctx context.Context, snapshot githubSnapshot, guard func(context.Context) error, registerConfiguration func() error) (resultErr error) {
 	p := o.managed
-	if p == nil || guard == nil {
+	if p == nil || guard == nil || registerConfiguration == nil {
 		return errors.New("cloudflare convergence requires a guarded provider session")
 	}
-	settings := productionContract{PublicOrigin: o.target.Origin, ManagementHostname: p.spec.ManagementHost}
+	settings := productionContract{
+		PublicOrigin: o.target.Origin, ManagementHostname: p.spec.ManagementHost,
+		configIdentity: o.target.ConfigIdentity, allowIdentityUpgrade: true,
+	}
 	bindings, err := protectedCloudflareBindings(snapshot, p.spec.Repository, settings)
 	if err != nil {
 		return err
@@ -382,16 +408,26 @@ func (o *cloudflareObservation) converge(ctx context.Context, snapshot githubSna
 		return err
 	}
 	p.spec = spec
+	registered := false
 	o.Plan, err = reconcileManagedEdge(ctx, p, spec, func(plan []string) error {
 		o.operator.Notice("Cloudflare edge plan for repository " + spec.Repository.FullName() + ", account " + spec.AccountID +
 			", zone " + spec.ZoneID + ":\n- " + strings.Join(plan, "\n- "))
 		if err := requireApproval(o.operator, "Apply this Cloudflare edge plan while the publication gate is closed?"); err != nil {
 			return err
 		}
+		if err := registerConfiguration(); err != nil {
+			return err
+		}
+		registered = true
 		return o.prepareManagedWriters(ctx, plan, guard)
 	}, guard)
 	if err != nil {
 		return err
+	}
+	if !registered {
+		if err := registerConfiguration(); err != nil {
+			return err
+		}
 	}
 	return o.finalizeManagedObservation(ctx, spec)
 }

@@ -4,7 +4,12 @@ on:
   push:
     branches:
       - main
-  workflow_dispatch: null
+  workflow_dispatch:
+    inputs:
+      configuration_identity:
+        description: "Exact repository configuration digest for approved recertification; empty for ordinary diagnostics"
+        required: false
+        type: string
 permissions:
   contents: read
 # Only superseded revisions of the same PR may cancel each other.
@@ -53,6 +58,8 @@ jobs:
         env:
           CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           CODEXIA_CI_PLAN_PATH: ${{ runner.temp }}/ci-plan/ci-plan.json
+          CODEXIA_PUBLIC_ORIGIN: ${{ vars.CODEXIA_PUBLIC_ORIGIN }}
+          CODEXIA_MANAGEMENT_HOSTNAME: ${{ vars.CODEXIA_MANAGEMENT_HOSTNAME }}
         run: node scripts/ci/impact/plan.mjs
       - name: Install frozen CI evidence dependencies
         run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
@@ -67,7 +74,9 @@ jobs:
         run: node scripts/ci/evidence/reuse-coverage-proof.mjs plan
       - name: Resolve reusable merged PR source proof
         id: reuse
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        # Repository configuration is a separate certification dimension from
+        # source SHA. PR fixture evidence cannot certify a production config.
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && fromJSON(steps.select.outputs.plan).configurationIdentity == null
         env:
           GH_TOKEN: ${{ github.token }}
           CODEXIA_CI_PLAN_PATH: ${{ runner.temp }}/ci-plan/ci-plan.json

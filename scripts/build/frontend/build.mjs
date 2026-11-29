@@ -20,6 +20,12 @@ function run(command, args, env = process.env) {
 async function main() {
   const oauthConfig = readFrontendOAuthConfig();
   const oauthConfigIdentity = frontendOAuthConfigIdentity();
+  const deploymentConfigIdentity = process.env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY;
+  const deploymentConfigMode = process.env.CODEXIA_DEPLOYMENT_CONFIG_MODE;
+  if ((deploymentConfigIdentity !== undefined || deploymentConfigMode !== undefined) &&
+      (!/^[a-f0-9]{64}$/u.test(deploymentConfigIdentity ?? '') || !['repository', 'fixture', 'candidate'].includes(deploymentConfigMode))) {
+    throw new Error('Invalid deployment configuration identity');
+  }
   if (oauthConfig) process.env.VITE_CODEXIA_OAUTH_SCOPES = oauthConfig.scopes.join(' ');
   const profileName = process.env.CODEXIA_PROFILE ?? 'core';
   const profile = JSON.parse(await readFile(path.join(root, 'profiles', `${profileName}.json`), 'utf8'));
@@ -34,7 +40,7 @@ async function main() {
   for (const name of ['_headers', '_redirects']) {
     await copyFile(path.join(root, 'edge/frontend/static', name), path.join(root, 'app/dist', name));
   }
-  await writeFile(path.join(root, 'app/dist/desktop/update-identity.json'), JSON.stringify({ format: 'codexia-frontend-identity/v1', version, sourceSha, profile: profileName, apiEpoch, oauthConfigIdentity }) + '\n');
+  await writeFile(path.join(root, 'app/dist/desktop/update-identity.json'), JSON.stringify({ format: 'codexia-frontend-identity/v1', version, sourceSha, profile: profileName, apiEpoch, oauthConfigIdentity, ...(deploymentConfigIdentity === undefined ? {} : { deploymentConfigIdentity, deploymentConfigMode }) }) + '\n');
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

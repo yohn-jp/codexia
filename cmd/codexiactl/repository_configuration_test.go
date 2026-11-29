@@ -99,6 +99,19 @@ func TestRepositoryDeploymentConfigIdentityBindsBothHostnamesAndRepository(t *te
 	}
 }
 
+// Shared with scripts/deployment/bootstrap/public-env.test.mjs. The digest
+// is the independently specified canonical JSON wire format, not a test
+// copied from either implementation's return value.
+func TestRepositoryDeploymentIdentityMatchesProtectedWorkflow(t *testing.T) {
+	t.Parallel()
+	origin, management := "https://codexia.example.test", "codexia-ssh.example.test"
+	config := repositoryDeploymentConfig{PublicOrigin: &origin, ManagementHostname: &management}
+	target := githubTarget{Owner: "yohn-jp", OwnerID: 299811358, RepoID: 1450072993, InstallationID: 186663740}
+	digest, err := config.identity(target)
+	require.NoError(t, err)
+	require.Equal(t, "c479d536b47898ad1a999923e75a1b483b08288c10dab10d4dc634acde80e121", digest)
+}
+
 func TestRepositoryDeploymentConfigPaginationIsCompleteAndFailClosed(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -153,6 +166,34 @@ func TestRepositoryDeploymentConfigPaginationIsCompleteAndFailClosed(t *testing.
 			require.NoError(t, err)
 			require.NotNil(t, config.PublicOrigin)
 			require.NotNil(t, config.ManagementHostname)
+		})
+	}
+}
+
+func TestProtectedEnvironmentMustNotShadowRepositoryConfig(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		b, p map[string]string
+		want bool
+	}{
+		{"no-shadow", map[string]string{"UNRELATED": "value"}, nil, false},
+		{"bootstrap-origin", map[string]string{"CODEXIA_PUBLIC_ORIGIN": "https://shadow.example"}, nil, true},
+		{"bootstrap-ssh", map[string]string{"codexia_management_hostname": "shadow.example"}, nil, true},
+		{"production-origin", nil, map[string]string{"CODEXIA_PUBLIC_ORIGIN": "https://shadow.example"}, true},
+		{"production-ssh", nil, map[string]string{"CoDeXiA_MaNaGeMeNt_HoStNaMe": "shadow.example"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snapshot := githubSnapshot{
+				Bootstrap:  githubEnvironment{Variables: tc.b},
+				Production: githubEnvironment{Variables: tc.p},
+			}
+			err := rejectEnvironmentDeploymentConfigOverrides(snapshot)
+			if tc.want {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
 		})
 	}
 }

@@ -50,7 +50,7 @@ func TestDifferentCommitWithSameDeploymentContractAllowsFork(t *testing.T) {
 		}
 		entries := make([]map[string]any, 0, len(releaseContractPaths)+len(canonicalDocs)+2)
 		for _, path := range releaseContractPaths {
-			if path == "deploy/production.json" || path == legacySpecification || slices.Contains(canonicalDocs, path) {
+			if path == legacySpecification || slices.Contains(canonicalDocs, path) {
 				continue
 			}
 			if strings.HasSuffix(path, "/") {
@@ -68,9 +68,7 @@ func TestDifferentCommitWithSameDeploymentContractAllowsFork(t *testing.T) {
 			}
 			entries = append(entries, map[string]any{"path": path, "mode": "100644", "type": "blob", "sha": blob})
 		}
-		entries = append(entries,
-			map[string]any{"path": forkChangedPath, "mode": "100644", "type": "blob", "sha": controlBlob},
-			map[string]any{"path": "deploy/production.json", "mode": "100644", "type": "blob", "sha": r.URL.Path[len(r.URL.Path)-40:]})
+		entries = append(entries, map[string]any{"path": forkChangedPath, "mode": "100644", "type": "blob", "sha": controlBlob})
 		githubTestJSON(t, w, map[string]any{"truncated": false, "tree": entries})
 	})
 	ctx := context.Background()
@@ -108,33 +106,29 @@ func TestDifferentCommitWithSameDeploymentContractAllowsFork(t *testing.T) {
 	}
 }
 
-func TestProductionSettingsAcceptForkOriginAndRejectNoncanonicalValues(t *testing.T) {
-	const profile = `{"publicOrigin":"https://codexia.fork.example","managementHostname":"codexia-ssh.fork.example","desktopCallbackPath":"/desktop","webClientId":"codexia-web","iosClientId":"codexia-ios","introspectionClientId":"codexia-resource-server","scopes":"openid codexia:api","serviceUid":1001,"serviceGid":1001}`
+func TestProductContractRejectsEnvironmentAuthority(t *testing.T) {
+	const product = `{"desktopCallbackPath":"/desktop","webClientId":"codexia-web","iosClientId":"codexia-ios","introspectionClientId":"codexia-resource-server","scopes":"openid codexia:api","serviceUid":1001,"serviceGid":1001}`
 	var settings productionContract
-	if err := validateProductionSettings([]byte(profile), &settings); err != nil || settings.PublicOrigin != "https://codexia.fork.example" ||
-		settings.ManagementHostname != "codexia-ssh.fork.example" {
-		t.Fatalf("fork settings were rejected: %v", err)
+	if err := validateProductContract([]byte(product), &settings); err != nil || settings.ServiceUID != 1001 {
+		t.Fatalf("product constants rejected: %v", err)
+	}
+	for _, field := range []string{`"publicOrigin":"https://example.org",`, `"managementHostname":"ssh.example.org",`, `"serviceUid":1002,`} {
+		if err := validateProductContract([]byte("{"+field+product[1:]), &settings); err == nil {
+			t.Fatalf("accepted environment or ambiguous product authority %s", field)
+		}
 	}
 	for _, invalid := range []string{"https://10.0.0.1", "https://codexia.fork.example:443", "https://codexia.fork.example?", "https://codexia.fork.example/"} {
-		if err := validateProductionSettings([]byte(strings.ReplaceAll(profile, settings.PublicOrigin, invalid)), &settings); err == nil {
+		if validDeploymentHostnames(invalid, "ssh.fork.example") {
 			t.Fatalf("invalid origin %s was accepted", invalid)
 		}
 	}
 	for _, invalid := range []string{"", "codexia.fork.example", "-ssh.fork.example", "ssh..fork.example", "codexia.fork.example.", "127.0.0.1", "codexia.fork.example:22", "SSH.fork.example"} {
-		if err := validateProductionSettings([]byte(strings.Replace(profile, "codexia-ssh.fork.example", invalid, 1)), &settings); err == nil {
+		if validDeploymentHostnames("https://codexia.fork.example", invalid) {
 			t.Fatalf("invalid management hostname %q was accepted", invalid)
 		}
 	}
-	if err := validateProductionSettings([]byte(strings.Replace(profile, "codexia-ssh.fork.example", "codexia.fork.example", 1)), &settings); err == nil {
-		t.Fatal("public and management hostnames were allowed to collide")
-	}
-	for _, ambiguous := range []string{
-		strings.Replace(profile, `"publicOrigin":`, `"publicOrigin":"https://other.example","publicOrigin":`, 1),
-		strings.Replace(profile, `"publicOrigin":`, `"PublicOrigin":`, 1),
-	} {
-		if err := validateProductionSettings([]byte(ambiguous), &settings); err == nil {
-			t.Fatal("the CLI could interpret an ambiguous origin differently from the workflow")
-		}
+	if !validDeploymentHostnames("https://codexia.fork.example", "ssh.fork.example") {
+		t.Fatal("valid repository configuration rejected")
 	}
 }
 

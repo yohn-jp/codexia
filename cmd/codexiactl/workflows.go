@@ -30,6 +30,11 @@ type workflowOperation struct {
 }
 
 var operations = map[string]workflowOperation{
+	"verification": {
+		label: "Exact repository configuration verification", file: "verify.yml",
+		inputs: map[string]string{},
+		jobs:   []string{"plan", "certification"},
+	},
 	"management": {
 		label: "Management connection check", file: bootstrapFile, inputs: map[string]string{"mode": "preflight"},
 		jobs: []string{"Protected production controller (preflight)"},
@@ -79,6 +84,7 @@ type workflowController struct {
 	state               checkpoint
 	settingsWindow      *githubSecretWriteWindow
 	sha, hostID, origin string
+	configuration       *repositoryDeploymentConfig
 }
 
 func (t githubTarget) runLink(id int64) string {
@@ -97,6 +103,21 @@ func (c *workflowController) currentMain(ctx context.Context) error {
 	if current != c.sha || !sourceHash.MatchString(current) {
 		return refused("GitHub main advanced. Re-observe the target before approving any operation")
 	}
+	if c.configuration != nil {
+		reader, ok := c.github.(interface {
+			readRepositoryDeploymentConfig(context.Context) (repositoryDeploymentConfig, error)
+		})
+		if !ok {
+			return refused("Repository Variables observation is unavailable")
+		}
+		actual, err := reader.readRepositoryDeploymentConfig(ctx)
+		if err != nil {
+			return err
+		}
+		if !sameRepositoryDeploymentConfig(actual, *c.configuration) {
+			return refused("Repository Variables changed after target confirmation; reobserve before any operation")
+		}
+	}
 	return nil
 }
 
@@ -106,6 +127,15 @@ func (c *workflowController) dispatch(ctx context.Context, operation string, inp
 	}
 	if err := c.currentMain(ctx); err != nil {
 		return 0, err
+	}
+	if c.configuration != nil {
+		identity, err := c.configuration.identity(c.target)
+		if err != nil {
+			return 0, err
+		}
+		if identity != c.state.ConfigIdentity {
+			return 0, refused("The selected configuration does not match the checkpoint")
+		}
 	}
 	spec, ok := operations[operation]
 	if !ok {
@@ -296,4 +326,28 @@ func safeBlockers(blockers []string) string {
 		safe = append(safe, stateValue(b))
 	}
 	return strings.Join(safe, ", ")
+}
+
+// A successful full Verify is a prerequisite for an independently verified
+// candidate build. The checkpoint only prevents duplicate dispatches;
+// protected Preflight must still reverify the producer and archive.
+func (c *workflowController) ensureFrontendCertification(ctx context.Context, gh *githubControl) error {
+	if !checkpointHost.MatchString(c.state.ConfigIdentity) {
+		return refused("A verified Repository Variables configuration identity is required")
+	}
+	if c.state.CertifiedConfigSHA != c.sha || c.state.CertifiedConfigID != c.state.ConfigIdentity ||
+		c.state.CertifiedConfigRunID <= 0 {
+		if err := requireApproval(c.operator, "Run the existing full Verify workflow for the reviewed repository configuration? Only a candidate Frontend build may follow; no publication is authorized."); err != nil {
+			return err
+		}
+		id, err := c.execute(ctx, "verification", map[string]string{"configuration_identity": c.state.ConfigIdentity})
+		if err != nil {
+			return err
+		}
+		c.operator.Notice("Completed exact-source configuration Verify " + c.target.runLink(id) + ".")
+	}
+	if err := c.currentMain(ctx); err != nil {
+		return err
+	}
+	return gh.waitForFrontendCandidate(ctx, c.sha, c.state.CertifiedConfigRunID, c.operator)
 }

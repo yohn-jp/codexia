@@ -13,7 +13,7 @@ const taggedHash = /^sha256:[a-f0-9]{64}$/u;
 import { actionsRepository, assertBackendImageDigest } from '../../github/repository.mjs';
 const unknown = { M: 'unknown', H: 'unknown', D: 'unknown', A: 'unknown', B: 'unknown', F: 'unknown', T: 'unknown' };
 const hash = value => value == null ? null : digestEvidence(value);
-const fields = ['format', 'sourceSha', 'version', 'profile', 'apiEpoch', 'oauthConfigIdentity'];
+const fields = ['format', 'sourceSha', 'version', 'profile', 'apiEpoch', 'oauthConfigIdentity', 'deploymentConfigIdentity', 'deploymentConfigMode'];
 
 function frontendIdentity(value) {
   assertFrontendIdentity(value);
@@ -28,6 +28,11 @@ function candidateIdentity(backend, frontend, authSchemas, context) {
   assertBackendImageDigest(backend.image, context.repository);
   assert.equal(identity.apiEpoch, ui.apiEpoch, 'Candidate artifacts do not form a compatible Full pair');
   assert.ok(parsePublicFrontendConfigIdentity(ui.oauthConfigIdentity), 'Candidate frontend has no certified OAuth contract');
+  if (context.configIdentity !== undefined &&
+      (ui.deploymentConfigIdentity !== context.configIdentity ||
+        !['repository', 'candidate'].includes(ui.deploymentConfigMode))) {
+    throw new Error('Candidate frontend is not certified for the protected repository configuration');
+  }
   assert.ok(Array.isArray(authSchemas) && authSchemas.length > 0 &&
     authSchemas.every(value => taggedHash.test(value)), 'Candidate auth schema contract is missing');
   assert.ok(rawHash.test(frontend.artifactDigest ?? ''), 'Invalid candidate frontend archive digest');
@@ -36,12 +41,14 @@ function candidateIdentity(backend, frontend, authSchemas, context) {
 
 export function publicFrontendEvidence(value) {
   if (!value) return null;
-  const { format, sourceSha, version, profile, apiEpoch, oauthConfigIdentity } = assertFrontendIdentity(value);
+  const { format, sourceSha, version, profile, apiEpoch, oauthConfigIdentity,
+    deploymentConfigIdentity, deploymentConfigMode } = assertFrontendIdentity(value);
   assert.equal(profile, 'full');
   parsePublicFrontendConfigIdentity(oauthConfigIdentity);
   // The exact archive digest or immutable Worker deployment binds these
   // public settings. Keep only release identity fields in the plan evidence.
-  return { format, sourceSha, version, profile, apiEpoch };
+  return { format, sourceSha, version, profile, apiEpoch,
+    ...(deploymentConfigIdentity === undefined ? {} : { deploymentConfigIdentity, deploymentConfigMode }) };
 }
 
 function hasSameFrontendOAuthContract(deployed, desired) {

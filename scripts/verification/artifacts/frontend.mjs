@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compareComponentVersions, readComponentVersion } from '../../release/components/version.mjs';
-import { selectLatestJobArtifact } from '../../ci/evidence/artifact-selection.mjs';
+import { selectLatestJobArtifact, selectLatestPlanArtifact } from '../../ci/evidence/artifact-selection.mjs';
 import { downloadArtifact, extractArtifactFiles, extractJsonEntry, readArtifactFiles, MAX_ASSET_ARCHIVE, MAX_ASSET_BYTES } from '../../ci/evidence/download-artifacts.mjs';
 import { assertFrontendOAuthConfigIdentity, readFrontendOAuthConfig } from '../../build/frontend/oauth-config.mjs';
 import { assertVerificationRunJobs, verifiedSourceRun } from '../../release/components/policy.mjs';
@@ -16,6 +16,7 @@ import { assertFrontendIdentity } from '../../release/frontend/verify-compatibil
 import { verifyReusableMainProof } from '../../ci/certification/reuse-merged-pr.mjs';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
 import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
+import { assertFrontendConfigurationCertification } from '../../release/frontend/configuration-verification.mjs';
 
 const shaPattern = /^[a-f0-9]{40}$/u;
 const digestPattern = /^[a-f0-9]{64}$/u;
@@ -459,8 +460,21 @@ export async function verifyLifecycleFrontendArtifact(input, { env = process.env
   const sourceMatch = /^codexia-frontend-([a-f0-9]{40})-attempt-([1-9][0-9]*)$/u.exec(artifact.name ?? '');
   assert.ok(sourceMatch, 'Frontend archive has no certified component source');
   const sourceSha = sourceMatch[1];
-  verifiedSourceRun([verifyRun], sourceSha);
-  assertVerificationRunJobs(verifyJobs, verifyRun);
+  if (verifyRun.event === 'workflow_dispatch') {
+    assert.equal(verifyRun.status, 'completed', 'Manual Verify has not completed');
+    assert.equal(verifyRun.conclusion, 'success', 'Manual Verify was not successful');
+    const planArtifacts = await apiPages(request, 'actions/runs/' + verifyRunId + '/artifacts', 'artifacts');
+    const planArtifact = selectLatestPlanArtifact(planArtifacts, verifyJobs,
+      { runId: verifyRunId, sourceSha });
+    assertArtifactRunRepository(planArtifact, verifyRun);
+    const planBytes = await downloadArtifact(planArtifact, context.repository, token, fetchImpl);
+    const configurationPlan = JSON.parse(await extractJsonEntry(planBytes, 'ci-plan.json'));
+    assertFrontendConfigurationCertification(verifyRun, configurationPlan, sourceSha,
+      env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY, verifyJobs);
+  } else {
+    verifiedSourceRun([verifyRun], sourceSha);
+    assertVerificationRunJobs(verifyJobs, verifyRun);
+  }
   execFileSync('git', ['merge-base', '--is-ancestor', sourceSha, workflowSha], { stdio: 'ignore' });
   execFileSync('git', ['merge-base', '--is-ancestor', workflowSha, 'HEAD'], { stdio: 'ignore' });
   const producerJobs = jobs.filter(job => job?.name === 'Build and verify UI assets');

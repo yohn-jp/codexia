@@ -41,6 +41,23 @@ test('keeps the verified frontend source distinct from a later release workflow 
   await assert.rejects(discoverPublication('frontend', f.readers), /Missing or ambiguous certified UI archive/u);
 });
 
+test('configuration-specific candidate resolution selects the newest verified equivalent source', async () => {
+  const f = fixture('frontend');
+  const other = { ...f.run, id: 44 };
+  const latest = { ...f.archive, id: 45 };
+  f.readers.runs = async (_, sha) => sha === source ? [f.run, other] : [];
+  f.readers.artifacts = async id => [id === 44 ? latest : f.archive];
+  f.readers.inspectFrontend = async () => ({ mode: 'candidate' });
+  f.readers.verify = async (sha, mode) => {
+    assert.equal(sha, source);
+    assert.equal(mode, 'candidate');
+    return 99;
+  };
+  assert.deepEqual(await discoverPublication('frontend', f.readers), {
+    runId: 44, artifactId: 45, artifactDigest: 'd'.repeat(64), verifyRunId: 99,
+  });
+});
+
 test('rejects superseded source, ambiguous jobs, expired artifacts and non-main origin', async () => {
   for (const mutate of [
     f => { f.readers.currentSource = (_, sha) => sha === head; },
