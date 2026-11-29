@@ -33,7 +33,7 @@ func selectLine(o operator, title string, labels []string, ask func(string) (str
 	for i, label := range labels {
 		o.Notice(fmt.Sprintf("%d. %s", i+1, label))
 	}
-	answer, err := ask("Enter an option number, or press Enter to cancel:")
+	answer, err := ask(fmt.Sprintf("Enter a number from 1 to %d, or press Enter to cancel:", len(labels)))
 	if err != nil {
 		return -1, err
 	}
@@ -76,7 +76,38 @@ func (t *terminal) Ask(prompt string) (string, error) {
 		return t.askLine(prompt)
 	}
 	var value string
-	field := huh.NewInput().Title(safeTerminalText(prompt)).CharLimit(512).Value(&value)
+	field := huh.NewInput().
+		Title(safeTerminalText(prompt)).
+		Description("Enter the requested value, then press Enter to continue. Esc cancels.").
+		CharLimit(512).
+		Value(&value)
+	if err := t.runForm(field); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(value), nil
+}
+
+// The Owner supplies an exact public age recipient; there is no safe value
+// to infer or autocomplete. Validate before leaving Huh, not after the form.
+func (t *terminal) AskAgeRecipient() (string, error) {
+	const prompt = "Owner age recipient (age1... public key)"
+	validate := func(value string) error {
+		if !validAgeRecipient(strings.TrimSpace(value)) {
+			return errors.New("paste the complete independently verified age1... public recipient, not the private key")
+		}
+		return nil
+	}
+	if !supportsForms(t.fd) {
+		return askValidatedLine(t.askLine, prompt+" (Enter cancels):", validate)
+	}
+	var value string
+	field := huh.NewInput().
+		Title(prompt).
+		Description("Paste the Owner's verified age1... public recipient. Never enter an age private identity.").
+		Placeholder("age1... (complete public recipient)").
+		CharLimit(512).
+		Validate(validate).
+		Value(&value)
 	if err := t.runForm(field); err != nil {
 		return "", err
 	}
