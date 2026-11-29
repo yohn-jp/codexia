@@ -71,8 +71,16 @@ read_auth_password(){
   [[ -n "$auth_password" && ! "$auth_password" =~ [[:cntrl:]] ]] || die 'Auth password input is invalid'
 }
 
+db_socket="$HOME/.local/share/codexia-backup-postgres/socket"
+admin_password=''
 admin_psql(){
-  podman exec -i codexia-db sh -ec 'export PGPASSWORD="$(cat /run/secrets/admin-password)"; exec psql -X -qAt -v ON_ERROR_STOP=1 -U codexia_admin -d codexia'
+  [[ -S "$db_socket/.s.PGSQL.5432" ]] || die 'Canonical PostgreSQL host Unix socket is unavailable'
+  if [[ -z "$admin_password" ]]; then
+    admin_password="$(podman secret inspect --showsecret --format '{{.SecretData}}' codexia-postgres-admin-password)" ||
+      die 'Cannot read the existing PostgreSQL administrator secret'
+    [[ "$admin_password" =~ ^[a-fA-F0-9]{64}$ ]] || die 'Invalid PostgreSQL administrator secret'
+  fi
+  PGPASSWORD="$admin_password" psql -X -qAtw -v ON_ERROR_STOP=1 -h "$db_socket" -U codexia_admin -d codexia
 }
 
 application_schema(){
@@ -350,11 +358,8 @@ SQL
   verify)
     read_auth_password
     assert_role_security
-    runtime_user="$(printf '%s\n' "$auth_password" | podman exec -i codexia-db sh -ec '
-      IFS= read -r PGPASSWORD || exit 72
-      export PGPASSWORD
-      exec psql -X -qAt -v ON_ERROR_STOP=1 -h 127.0.0.1 -U codexia_auth_runtime -d codexia -c "SELECT current_user"
-    ')" || die 'Auth runtime role password or login is invalid'
+    runtime_user="$(PGPASSWORD="$auth_password" psql -X -qAtw -v ON_ERROR_STOP=1 -h "$db_socket" -U codexia_auth_runtime -d codexia -c 'SELECT current_user')" ||
+      die 'Auth runtime role password or login is invalid'
     [[ "$runtime_user" == codexia_auth_runtime ]] || die 'Auth runtime role login identity is invalid'
     printf '%s\n' 'AUTH_RUNTIME_ROLE_VERIFIED'
     ;;
@@ -396,11 +401,8 @@ ALTER ROLE codexia_auth_runtime IN DATABASE codexia SET search_path TO codexia_a
 SQL
     } | admin_psql
     assert_role_state
-    runtime_user="$(printf '%s\n' "$auth_password" | podman exec -i codexia-db sh -ec '
-      IFS= read -r PGPASSWORD || exit 72
-      export PGPASSWORD
-      exec psql -X -qAt -v ON_ERROR_STOP=1 -h 127.0.0.1 -U codexia_auth_runtime -d codexia -c "SELECT current_user || chr(124) || current_schema()"
-    ')" || die 'Auth runtime role password or login is invalid'
+    runtime_user="$(PGPASSWORD="$auth_password" psql -X -qAtw -v ON_ERROR_STOP=1 -h "$db_socket" -U codexia_auth_runtime -d codexia -c 'SELECT current_user || chr(124) || current_schema()')" ||
+      die 'Auth runtime role password or login is invalid'
     [[ "$runtime_user" == 'codexia_auth_runtime|codexia_auth' ]] || die 'Auth runtime role search path is invalid'
     printf '%s\n' 'AUTH_RUNTIME_ROLE_AND_SCHEMA_VERIFIED'
     ;;
