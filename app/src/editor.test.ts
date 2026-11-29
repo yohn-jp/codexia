@@ -6,9 +6,18 @@ import { dispatchManuscriptTransactions } from './editor/cm/editability';
 import { ellipsisNormalizeExtension, normalizeEllipsisInsert } from './editor/cm/ellipsisNormalize';
 import { externalDocumentSync } from './editor/cm/textAnchorDecorations';
 import { clampPageIndex, measureColumnPageCount, pageTranslateX, tapZoneAtX } from './editor/readingMetrics';
-import { documentBody, parseRubySegments, replaceDocumentBody } from './editor/ruby';
+import { endFileScope, setFileScope } from '@vanilla-extract/css/fileScope';
 import { normalizeTypographySettings, typographyPresetValues } from './editor/typography';
 import { planWritingSymbol } from './editor/writingSymbols';
+
+// The Node/tsx test does not run Vite's vanilla-extract transform: evaluate the ruby styles in their file scope first.
+setFileScope('src/editor/ruby.css.ts', '@codexia/app');
+try {
+  await import('./editor/ruby.css');
+} finally {
+  endFileScope();
+}
+const { documentBody, parseRubySegments, replaceDocumentBody } = await import('./editor/ruby');
 
 test('writing input retains Japanese bracket pairing and skips an existing closer', () => {
   const empty = Text.of(['']);
