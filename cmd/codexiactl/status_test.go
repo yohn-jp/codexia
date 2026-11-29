@@ -221,7 +221,8 @@ func TestIndependentProtectedInputDiagnosisContinuesWithoutProviderObservation(t
 	o := new(githubTestOperator)
 	err := reportIndependentProtectedInputs(o, snapshot, report)
 	if err == nil || !strings.Contains(err.Error(), "could not be reconciled") ||
-		!slices.Contains(report.Blockers, "existing-protected-input-mismatch") {
+		!slices.Contains(report.Blockers, "existing-protected-input-mismatch") ||
+		!slices.Contains(report.Blockers, "protected-inputs-missing") {
 		t.Fatalf("independent Service Auth mismatch was not reported: error=%v blockers=%v", err, report.Blockers)
 	}
 	if !strings.Contains(strings.Join(o.notices, "\n"), "NOT CONFIGURED |") {
