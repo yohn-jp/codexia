@@ -99,36 +99,69 @@ func (g *githubControl) Observe(ctx context.Context) (githubSnapshot, error) {
 	if err != nil {
 		return snapshot, err
 	}
-	for _, file := range githubWorkflows {
-		workflow, resp, err := g.client.Actions.GetWorkflowByFileName(ctx, g.target.Owner, deploymentRepositoryName, file)
-		if err != nil {
-			return snapshot, githubFailure("read the active "+file+" workflow", resp, err)
-		}
-		if workflow.GetState() != "active" || workflow.GetPath() != githubWorkflowPath(file) || workflow.GetID() <= 0 {
-			return snapshot, fmt.Errorf("GitHub does not report an active %s at its expected path", file)
+	// The workflow definitions are independent read-only observations of the
+	// selected repository. Preserve their error ordering without serial RTTs.
+	workflowErrs := make([]error, len(githubWorkflows))
+	var wg sync.WaitGroup
+	for i, file := range githubWorkflows {
+		wg.Go(func() {
+			workflowErrs[i] = g.observeWorkflow(ctx, file)
+		})
+	}
+	wg.Wait()
+	for _, workflowErr := range workflowErrs {
+		if workflowErr != nil {
+			return snapshot, workflowErr
 		}
 	}
 	var bootstrapErr, productionErr error
-	snapshot.Bootstrap, bootstrapErr = g.observeEnvironment(ctx, githubBootstrapEnvironment)
-	snapshot.Production, productionErr = g.observeEnvironment(ctx, githubProductionEnvironment)
+	wg.Go(func() {
+		snapshot.Bootstrap, bootstrapErr = g.observeEnvironment(ctx, githubBootstrapEnvironment)
+	})
+	wg.Go(func() {
+		snapshot.Production, productionErr = g.observeEnvironment(ctx, githubProductionEnvironment)
+	})
+	wg.Wait()
 	return snapshot, errors.Join(bootstrapErr, productionErr)
+}
+
+func (g *githubControl) observeWorkflow(ctx context.Context, file string) error {
+	workflow, resp, err := g.client.Actions.GetWorkflowByFileName(ctx, g.target.Owner, deploymentRepositoryName, file)
+	if err != nil {
+		return githubFailure("read the active "+file+" workflow", resp, err)
+	}
+	if workflow.GetState() != "active" || workflow.GetPath() != githubWorkflowPath(file) || workflow.GetID() <= 0 {
+		return fmt.Errorf("GitHub does not report an active %s at its expected path", file)
+	}
+	return nil
 }
 
 func (g *githubControl) observeEnvironment(ctx context.Context, name string) (githubEnvironment, error) {
 	env := githubEnvironment{
 		Variables: make(map[string]string), Secrets: make(map[string]bool), SecretUpdatedAt: make(map[string]time.Time),
 	}
-	protectionErr := g.requireProtection(ctx, name)
+	// Each reader owns a separate result. Do not publish partial maps until
+	// all three finish, and retain the original fail-closed protection result.
+	var protectionErr, variableErr, secretErr error
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		protectionErr = g.requireProtection(ctx, name)
+	})
+	wg.Go(func() {
+		variableErr = g.listVariables(ctx, name, env.Variables)
+	})
+	wg.Go(func() {
+		secretErr = g.listSecrets(ctx, name, env)
+	})
+	wg.Wait()
 	if protectionErr == nil {
 		env.Protected = true
 	} else {
 		env.ProtectionBlocker = protectionErr.Error()
 	}
-	variableErr := g.listVariables(ctx, name, env.Variables)
 	if variableErr != nil {
 		env.Variables = nil
 	}
-	secretErr := g.listSecrets(ctx, name, env)
 	if secretErr != nil {
 		env.Secrets, env.SecretUpdatedAt = nil, nil
 	}
