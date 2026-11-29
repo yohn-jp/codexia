@@ -19,7 +19,7 @@ var (
 	githubUserCode           = regexp.MustCompile(`^[A-Z0-9]{4}-[A-Z0-9]{4}$`)
 )
 
-const githubPermissionNotice = "GitHub requires Metadata and Contents read, Actions and Environments read/write, and Administration read for OIDC settings. " +
+const githubPermissionNotice = "GitHub requires Metadata and Contents read, Repository Variables read/write, Actions and Environments read/write, and Administration read for OIDC settings. " +
 	"Changing branch restrictions requires Administration write with separate approval. The official App maintainer configures these permissions."
 
 const (
