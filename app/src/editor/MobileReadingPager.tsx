@@ -1,5 +1,6 @@
 import { type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { clampPageIndex, measureColumnPageCount, pageTranslateX, READING_TAP_ZONE_PX, tapZoneAtX } from "./readingMetrics";
+import * as styles from "./MobileReadingPager.css";
 
 /** Mobile horizontal/vertical paged reader with source swipe and edge-tap behavior. */
 export function MobileReadingPager({
@@ -128,7 +129,7 @@ export function MobileReadingPager({
   return (
     <div
       ref={viewportRef}
-      className={`reading-pager ${chromeVisible ? "" : "is-chrome-hidden"}`}
+      className={`reading-pager ${styles.pager}`}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -139,7 +140,7 @@ export function MobileReadingPager({
     >
       <div
         ref={contentRef}
-        className={`reading-pager-content ${mode === "vertical" ? "is-vertical" : "is-horizontal"}`}
+        className={`reading-pager-content ${styles.content} ${styles.contentDirection[mode]}`}
         style={{
           transform: `translateX(${pageOffset + (dragging ? dragOffset : 0)}px)`,
           transition: dragging ? "none" : "transform 180ms ease-out",
@@ -148,11 +149,11 @@ export function MobileReadingPager({
       >
         {children}
       </div>
-      <p className="reading-page-count" aria-live="polite">{pageIndex + 1} / {pageCount}</p>
-      <span className="reading-tap-zone is-left" aria-hidden="true" />
-      <span className="reading-tap-zone is-right" aria-hidden="true" />
-      <button type="button" className="reading-page-control is-previous" onClick={() => turn("previous")} aria-label="前のページ" disabled={pageIndex <= 0}>‹</button>
-      <button type="button" className="reading-page-control is-next" onClick={() => turn("next")} aria-label="次のページ" disabled={pageIndex >= pageCount - 1}>›</button>
+      <p className={styles.count({ chrome: chromeVisible ? "visible" : "hidden" })} aria-live="polite">{pageIndex + 1} / {pageCount}</p>
+      <span className={styles.tapZone} aria-hidden="true" />
+      <span className={styles.tapZone} aria-hidden="true" />
+      <button type="button" className={styles.control({ chrome: chromeVisible ? "visible" : "hidden", side: "previous" })} onClick={() => turn("previous")} aria-label="前のページ" disabled={pageIndex <= 0}>‹</button>
+      <button type="button" className={styles.control({ chrome: chromeVisible ? "visible" : "hidden", side: "next" })} onClick={() => turn("next")} aria-label="次のページ" disabled={pageIndex >= pageCount - 1}>›</button>
       <span className="sr-only">画面の中央をタップするとページ表示を切り替えます。</span>
     </div>
   );
