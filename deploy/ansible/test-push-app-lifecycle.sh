@@ -170,6 +170,18 @@ run_playbook() {
     "$repo_root/deploy/ansible/site.yml" --extra-vars codexia_lifecycle_profile_backup=true "${shared_vars[@]}" --extra-vars "@$vars" >"$tmp/$name.log" 2>&1 || status=$?
   elapsed_ms=$(( $(monotonic_ms) - started_ms ))
   echo "LIFECYCLE_ANSIBLE_TIMING stage=$name duration_ms=$elapsed_ms status=$status"
+  # The existing CI-only aggregate callback already measures task durations,
+  # but playbook stdout is captured in a fixture log. Export only its bounded
+  # timing records so the real critical path is visible without exposing task
+  # arguments, results, credentials or the rest of the playbook output.
+  local profile_line profile_ms profile_task
+  while IFS= read -r profile_line; do
+    if [[ "$profile_line" =~ ^CODEXIA_ANSIBLE_TASK_TIME[[:space:]]duration_ms=([0-9]+)[[:space:]]task=(.*)$ ]]; then
+      profile_ms="${BASH_REMATCH[1]}"
+      profile_task="${BASH_REMATCH[2]}"
+      printf 'LIFECYCLE_ANSIBLE_TASK_TIMING stage=%s duration_ms=%s task=%s\n' "$name" "$profile_ms" "$profile_task"
+    fi
+  done < "$tmp/$name.log"
   local timings="$fixture_home/.local/state/codexia-deploy/backup-release.timings"
   local phase seconds
   if rootless test -f "$timings"; then
