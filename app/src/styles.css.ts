@@ -75,7 +75,7 @@ globalStyle('.login-panel', {
   boxShadow: '0 1rem 3rem var(--focus-shadow)',
 });
 globalStyle('.login-panel h1', { margin: '0.35rem 0', fontSize: '2rem' });
-globalStyle('.login-panel form, .project-form', { display: 'grid', gap: '0.7rem' });
+globalStyle('.login-panel form', { display: 'grid', gap: '0.7rem' });
 globalStyle('.login-panel form', { marginTop: '1.5rem' });
 globalStyle('.public-module-shell', { minHeight: '100vh', color: 'var(--ink)', background: 'var(--paper)' });
 globalStyle('.public-module-header', {
@@ -158,53 +158,12 @@ globalStyle('.workspace-grid', {
 });
 globalStyle('.sidebar', { minWidth: '0', padding: '1rem', borderRight: '1px solid var(--line)', background: 'var(--sidebar-bg)' });
 globalStyle('.sidebar h2, .tree h2, .recovery-panel h2', { margin: '0 0 0.8rem', fontSize: '1rem' });
-globalStyle('.project-form', { paddingBottom: '1.1rem', borderBottom: '1px solid var(--line)' });
-globalStyle('.project-form label, .manuscript-column label', { fontSize: '0.88rem', fontWeight: '650' });
-globalStyle('.project-list-section', { padding: '1rem 0', borderBottom: '1px solid var(--line)' });
-globalStyle('.project-management', { display: 'grid', gap: '0.65rem', padding: '1rem 0', borderBottom: '1px solid var(--line)' });
-globalStyle('.project-management h2', { margin: '0', fontSize: '1rem' });
-globalStyle('.project-facts', { display: 'grid', gap: '0.5rem', margin: '0' });
-globalStyle('.project-facts div', { minWidth: '0' });
-globalStyle('.project-facts dt', { color: 'var(--muted)', fontSize: '0.75rem' });
-globalStyle('.project-facts dd', { margin: '0.1rem 0 0', fontSize: '0.82rem', overflowWrap: 'anywhere' });
-globalStyle('.project-facts code', { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: '0.78rem' });
-globalStyle('.project-management-help', { margin: '0', color: 'var(--muted)', fontSize: '0.78rem', lineHeight: '1.5' });
-globalStyle('.project-management-actions', { display: 'grid', gap: '0.4rem' });
-globalStyle('.continue-panel', { display: 'grid', gap: '0.55rem', padding: '1rem 0', borderBottom: '1px solid var(--line)' });
+globalStyle('.continue-panel',{ display: 'grid', gap: '0.55rem', padding: '1rem 0', borderBottom: '1px solid var(--line)' });
 globalStyle('.continue-panel h2', { margin: '0', fontSize: '1rem' });
-globalStyle('.continue-list', { display: 'grid', gap: '0.75rem', margin: '0', padding: '0', listStyle: 'none' });
-globalStyle('.continue-list li', { display: 'grid', gap: '0.3rem', minWidth: '0' });
-globalStyle('.continue-list strong', { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' });
-globalStyle('.continue-list small, .continue-error', { margin: '0', color: 'var(--muted)', fontSize: '0.78rem', lineHeight: '1.45' });
-globalStyle('.continue-list button', { justifySelf: 'start' });
-globalStyle('.continue-error', { color: 'var(--error)' });
 globalStyle('.danger-button', { borderColor: 'var(--danger-border)', color: 'var(--danger-foreground)', background: 'var(--danger-bg)' });
 globalStyle('.danger-button:hover:not(:disabled)', { background: 'var(--danger-hover)' });
 globalStyle('.plain-list, .scene-list, .proposal-list, .recovery-list', { padding: '0', margin: '0', listStyle: 'none' });
 globalStyle('.plain-list li + li, .scene-list li + li', { marginTop: '0.18rem' });
-globalStyle('.project-button, .scene-button', {
-  display: 'block',
-  width: '100%',
-  minHeight: '2.6rem',
-  padding: '0.45rem 0.55rem',
-  overflow: 'hidden',
-  borderColor: 'transparent',
-  color: 'var(--ink)',
-  background: 'transparent',
-  textAlign: 'left',
-  textOverflow: 'ellipsis',
-  whiteSpace: 'nowrap',
-});
-globalStyle('.project-button[aria-current="true"], .scene-button[aria-current="true"]', {
-  borderColor: 'var(--surface-selected-border)',
-  color: 'var(--accent-strong)',
-  background: 'var(--surface-selected)',
-  fontWeight: '700',
-});
-globalStyle('.project-button:hover:not(:disabled), .scene-button:hover:not(:disabled)', {
-  color: 'var(--accent-strong)',
-  background: 'var(--surface-hover)',
-});
 globalStyle('.muted-list-item', { padding: '0.5rem', color: 'var(--muted)', fontSize: '0.86rem' });
 globalStyle('.tree', { paddingTop: '1rem' });
 globalStyle('.tree-volume', { margin: '0.9rem 0' });
@@ -212,7 +171,6 @@ globalStyle('.tree-volume h3', { margin: '0.5rem 0', fontSize: '0.95rem' });
 globalStyle('.tree details', { margin: '0.45rem 0' });
 globalStyle('.tree summary', { minHeight: '2rem', padding: '0.35rem 0', cursor: 'pointer', fontSize: '0.9rem', fontWeight: '650' });
 globalStyle('.scene-list', { paddingLeft: '0.4rem' });
-globalStyle('.scene-button', { paddingLeft: '0.65rem', fontSize: '0.86rem' });
 globalStyle('.writing-area', { minWidth: '0', padding: '1.25rem clamp(1rem, 3vw, 2.5rem) 3rem' });
 globalStyle('.empty-state', { maxWidth: '42rem', margin: '15vh auto', color: 'var(--muted)', textAlign: 'center' });
 globalStyle('.empty-state h1', { color: 'var(--ink)' });
