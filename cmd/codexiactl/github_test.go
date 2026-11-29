@@ -26,7 +26,7 @@ const (
 	githubTestAppID = "fixture-client-id"
 )
 
-var githubTestTarget = githubTarget{Owner: "yohn-jp", OwnerID: 299811358, RepoID: 1450072993, InstallationID: 317}
+var githubTestTarget = githubTarget{Owner: "fixture-org", OwnerID: 101, RepoID: 202, InstallationID: 317}
 
 func githubTestRepository(target githubTarget, permissions map[string]any) map[string]any {
 	return map[string]any{
@@ -50,7 +50,7 @@ func newTestGitHub(t *testing.T, handler http.HandlerFunc) *githubControl {
 			githubTestJSON(t, w, map[string]any{"total_count": 1, "installations": []any{i}})
 		case "/user/installations/317/repositories":
 			githubTestJSON(t, w, map[string]any{"total_count": 1, "repositories": []any{githubTestRepository(githubTestTarget, map[string]any{"push": true})}})
-		case "/repos/yohn-jp/codexia/actions/oidc/customization/sub":
+		case "/repos/fixture-org/codexia/actions/oidc/customization/sub":
 			githubTestJSON(t, w, map[string]any{"use_default": true, "use_immutable_subject": true, "sub_claim_prefix": githubTestTarget.oidcPrefix()})
 		default:
 			handler(w, r)
@@ -121,7 +121,7 @@ func githubTestProtection(t *testing.T, w http.ResponseWriter, r *http.Request) 
 		})
 	case strings.HasSuffix(r.URL.Path, "/branches/main"):
 		githubTestJSON(t, w, map[string]any{"name": "main", "protected": true, "commit": map[string]any{"sha": githubTestSHA}})
-	case r.URL.Path == "/repos/yohn-jp/codexia":
+	case r.URL.Path == "/repos/fixture-org/codexia":
 		githubTestJSON(t, w, githubTestRepository(githubTestTarget, map[string]any{"push": true}))
 	default:
 		return false
@@ -365,7 +365,7 @@ func TestGitHubArtifactDownloadDoesNotSendAuthorization(t *testing.T) {
 			githubTestJSON(t, w, map[string]any{"total_count": 1, "artifacts": []any{map[string]any{
 				"name": "lifecycle-preflight-41-1", "id": 42, "size_in_bytes": archive.Len(), "expired": false,
 				"digest":       fmt.Sprintf("sha256:%x", sha256.Sum256(archive.Bytes())),
-				"workflow_run": map[string]any{"id": 41, "repository_id": 1450072993, "head_repository_id": 1450072993, "head_branch": "main", "head_sha": githubTestSHA},
+				"workflow_run": map[string]any{"id": 41, "repository_id": 202, "head_repository_id": 202, "head_branch": "main", "head_sha": githubTestSHA},
 			}}})
 		case strings.HasSuffix(r.URL.Path, "/artifacts/42/zip"):
 			w.Header().Set("Location", "https://productionresultssa17.blob.core.windows.net"+signedPath)
@@ -433,7 +433,7 @@ func TestGitHubAdditiveBranchRestrictionWithOrWithoutReviewers(t *testing.T) {
 			created := 0
 			g := newTestGitHub(t, func(w http.ResponseWriter, r *http.Request) {
 				switch {
-				case r.URL.Path == "/repos/yohn-jp/codexia":
+				case r.URL.Path == "/repos/fixture-org/codexia":
 					githubTestJSON(t, w, githubTestRepository(githubTestTarget, map[string]any{"admin": true}))
 				case strings.HasSuffix(r.URL.Path, "/environments/codexia-bootstrap"):
 					rules := []any{}
@@ -567,5 +567,50 @@ func TestGitHubDeviceFlowCancelsTheInitialRequest(t *testing.T) {
 	if credential, err := githubDeviceAccess(ctx, o, "IvTestFixtureID", client); !errors.Is(err, context.Canceled) || len(credential) != 0 ||
 		len(o.privateNotices) != 0 || len(o.notices) != 0 {
 		t.Fatalf("cancelled OAuth request returned a credential, notices, or wrong error: %v", err)
+	}
+}
+
+func TestGitHubEnvironmentReadRetriesTransientGatewayResponse(t *testing.T) {
+	calls := 0
+	g := newTestGitHubFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/fixture-org/codexia/environments/codexia-production" {
+			t.Errorf("unexpected request: %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		calls++
+		if calls == 1 {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		githubTestJSON(t, w, map[string]any{"id": 42, "name": githubProductionEnvironment})
+	})
+	env, err := g.environment(context.Background(), githubProductionEnvironment)
+	if err != nil || env.GetID() != 42 || calls != 2 {
+		t.Fatalf("transient GitHub gateway response was not recovered: env=%v err=%v calls=%d", env, err, calls)
+	}
+}
+
+func TestGitHubEnvironmentReadNeverRetriesAuthorizationFailure(t *testing.T) {
+	calls := 0
+	g := newTestGitHubFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusForbidden)
+	})
+	if _, err := g.environment(context.Background(), githubProductionEnvironment); err == nil || calls != 1 {
+		t.Fatalf("permission failure was retried or accepted: err=%v calls=%d", err, calls)
+	}
+}
+
+func TestGitHubEnvironmentRetryHonorsCancellation(t *testing.T) {
+	calls := 0
+	g := newTestGitHubFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusBadGateway)
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := g.environment(ctx, githubProductionEnvironment); err == nil || calls > 1 {
+		t.Fatalf("cancelled read was retried: err=%v calls=%d", err, calls)
 	}
 }
