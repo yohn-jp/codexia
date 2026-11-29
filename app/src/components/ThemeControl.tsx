@@ -1,10 +1,22 @@
 import type { ThemeMode } from '../theme';
+import { themeControl, themeError, themeSelect } from './ThemeControl.css';
 
-export function ThemeControl({ mode, onChange, error }: { mode: ThemeMode; onChange: (mode: ThemeMode) => void; error?: string }) {
+export function ThemeControl({
+  mode,
+  onChange,
+  error,
+  placement = 'inline',
+}: {
+  mode: ThemeMode;
+  onChange: (mode: ThemeMode) => void;
+  error?: string;
+  placement?: 'inline' | 'header';
+}) {
   return (
-    <label className="theme-control">
+    <label className={themeControl({ placement })}>
       <span>外観</span>
       <select
+        className={themeSelect({ placement })}
         data-ux-control="DISPLAY-01.A"
         aria-label="外観"
         value={mode}
@@ -15,7 +27,7 @@ export function ThemeControl({ mode, onChange, error }: { mode: ThemeMode; onCha
         <option value="paper">紙</option>
       </select>
       {error && (
-        <span className="theme-error" role="alert">
+        <span className={themeError} role="alert">
           {error}
         </span>
       )}

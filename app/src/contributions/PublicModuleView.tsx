@@ -4,6 +4,7 @@ import { ThemeControl } from '../components/ThemeControl';
 import { moduleBrowserLoaders } from '../generated/browser-modules';
 import { publicShareGet, publicShareSceneGet } from '../generated/http/client';
 import type { ThemeMode } from '../theme';
+import * as styles from './PublicModuleView.css';
 
 function publicShareSource(request: Request): PublicShareReaderSource | undefined {
   const segments = new URL(request.url).pathname.split('/').filter(Boolean);
@@ -126,19 +127,19 @@ export function PublicModuleView({
   }, [moduleId]);
 
   return (
-    <main className="public-module-shell" aria-label="共有された読書ビュー">
-      <header className="public-module-header">
-        <span>Codexia</span>
+    <main className={`public-module-shell ${styles.shell}`} aria-label="共有された読書ビュー">
+      <header className={`public-module-header ${styles.header}`}>
+        <span className={styles.brand}>Codexia</span>
         <span>公開読書ビュー</span>
         <ThemeControl mode={themeMode} onChange={onThemeChange} error={themeError} />
       </header>
       {loading && (
-        <p className="public-module-status" role="status">
+        <p className={`public-module-status ${styles.status}`} role="status">
           公開コンテンツを読み込んでいます…
         </p>
       )}
       {error && (
-        <p className="public-module-status" data-kind="error" role="alert">
+        <p className={`public-module-status ${styles.status}`} data-kind="error" role="alert">
           {error}
         </p>
       )}

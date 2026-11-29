@@ -2,6 +2,10 @@ import { useActorRef, useSelector } from '@xstate/react';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { authClient } from '../auth-client';
 import { checkOwnerSession } from '../console/console-session';
+import { Button } from '../ui/Button';
+import { StatusMessage } from '../ui/StatusMessage';
+import * as styles from './identity-management.css';
+import { createOwnerGrantRevocationMachine } from './owner-grant-revocation-machine';
 import {
   fetchOwnerIdentity,
   type OwnerConsent,
@@ -9,8 +13,6 @@ import {
   OwnerSecurityRequestError,
   revokeOwnerConsent,
 } from './owner-security-client';
-import './identity-management.css';
-import { createOwnerGrantRevocationMachine } from './owner-grant-revocation-machine';
 
 type IdentityState = { status: 'loading' | 'unavailable' } | { status: 'ready'; identity: OwnerIdentity };
 type AuthResult<T> = { data?: T | null; error?: unknown };
@@ -74,6 +76,7 @@ export function OwnerIdentityPanel({ headingLevel = 3 }: { oidcConfigured?: bool
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const Heading = headingLevel === 2 ? 'h2' : 'h3';
+  const headingClass = styles.heading({ level: Heading });
 
   const loadIdentity = async (signal?: AbortSignal): Promise<OwnerIdentity | null> => {
     try {
@@ -146,37 +149,41 @@ export function OwnerIdentityPanel({ headingLevel = 3 }: { oidcConfigured?: bool
 
   return (
     <>
-      <section className="identity-management__section" aria-labelledby={`${id}-oidc`}>
-        <Heading id={`${id}-oidc`}>外部IDプロバイダー</Heading>
+      <section className={styles.section} aria-labelledby={`${id}-oidc`}>
+        <Heading className={headingClass} id={`${id}-oidc`}>
+          外部IDプロバイダー
+        </Heading>
         {state.status === 'loading' && (
-          <p className="identity-management__intro" role="status">
+          <p className={styles.intro} role="status">
             設定状態を確認しています。
           </p>
         )}
         {state.status === 'unavailable' && (
-          <p className="identity-management__intro" role="alert">
+          <p className={styles.intro} role="alert">
             設定状態を確認できませんでした。
           </p>
         )}
         {providerStatus === 'operator-configured-unverified' && (
-          <p className="identity-management__intro">運用者による設定があります。所有者との連携はこの画面では未確認です。</p>
+          <p className={styles.intro}>運用者による設定があります。所有者との連携はこの画面では未確認です。</p>
         )}
-        {providerStatus === 'not-configured' && <p className="identity-management__intro">外部IDプロバイダーは未設定です。</p>}
+        {providerStatus === 'not-configured' && <p className={styles.intro}>外部IDプロバイダーは未設定です。</p>}
       </section>
-      <section className="identity-management__section" aria-labelledby={`${id}-consents`}>
-        <Heading id={`${id}-consents`}>アプリに保存した同意</Heading>
+      <section className={styles.section} aria-labelledby={`${id}-consents`}>
+        <Heading className={headingClass} id={`${id}-consents`}>
+          アプリに保存した同意
+        </Heading>
         {state.status === 'loading' && (
-          <p className="identity-management__hint" role="status">
+          <p className={styles.hint} role="status">
             同意を読み込んでいます。
           </p>
         )}
         {state.status === 'unavailable' && (
           <>
-            <p className="identity-management__error" role="alert">
+            <StatusMessage tone="error" className={styles.errorBox} role="alert">
               同意を読み込めませんでした。
-            </p>
-            <button
-              className="identity-management__secondary"
+            </StatusMessage>
+            <Button
+              tone="quiet"
               type="button"
               onClick={() => {
                 setState({ status: 'loading' });
@@ -184,45 +191,40 @@ export function OwnerIdentityPanel({ headingLevel = 3 }: { oidcConfigured?: bool
               }}
             >
               同意を再読み込み
-            </button>
+            </Button>
           </>
         )}
         {state.status === 'ready' &&
           (state.identity.consents.length > 0 ? (
-            <ul className="identity-management__list" aria-label="保存したアプリ同意">
+            <ul className={styles.list} aria-label="保存したアプリ同意">
               {state.identity.consents.map(consent => {
                 const client = clients.get(consent.clientId);
                 const confirming = confirmingId === consent.id;
                 const busy = revocationBusy && activeGrantId === consent.id;
                 return (
-                  <li className="identity-management__list-item" key={consent.id}>
-                    <div className="identity-management__item-main">
-                      <h4>{client?.name ?? consent.clientId}</h4>
-                      <p className="identity-management__meta">{consent.clientId}</p>
-                      <p className="identity-management__meta">{consent.scopes.length ? consent.scopes.join('、') : 'スコープなし'}</p>
-                      <p className="identity-management__meta">更新: {formatDate(consent.updatedAt)}</p>
-                      {client?.disabled && <p className="identity-management__meta">このアプリは現在無効です。</p>}
+                  <li className={styles.listItem} key={consent.id}>
+                    <div className={styles.itemMain}>
+                      <h4 className={styles.heading({ level: 'h4' })}>{client?.name ?? consent.clientId}</h4>
+                      <p className={styles.meta}>{consent.clientId}</p>
+                      <p className={styles.meta}>{consent.scopes.length ? consent.scopes.join('、') : 'スコープなし'}</p>
+                      <p className={styles.meta}>更新: {formatDate(consent.updatedAt)}</p>
+                      {client?.disabled && <p className={styles.meta}>このアプリは現在無効です。</p>}
                     </div>
                     {confirming ? (
-                      <div className="identity-management__item-actions">
-                        <p className="identity-management__hint">
+                      <div>
+                        <p className={styles.hint}>
                           パスキーで再認証した後、このアプリの同意と既発行のアクセス・更新トークンを取り消します。
                         </p>
-                        <button className="identity-management__danger" type="button" disabled={busy} onClick={() => withdraw(consent)}>
+                        <Button tone="dangerOutline" type="button" disabled={busy} onClick={() => withdraw(consent)}>
                           {busy ? '再認証・取り消し中…' : 'パスキーで認証して取り消す'}
-                        </button>
-                        <button
-                          className="identity-management__secondary"
-                          type="button"
-                          disabled={busy}
-                          onClick={() => setConfirmingId(null)}
-                        >
+                        </Button>
+                        <Button tone="quiet" type="button" disabled={busy} onClick={() => setConfirmingId(null)}>
                           戻る
-                        </button>
+                        </Button>
                       </div>
                     ) : (
-                      <button
-                        className="identity-management__secondary"
+                      <Button
+                        tone="quiet"
                         type="button"
                         disabled={revocationBusy}
                         onClick={() => {
@@ -231,17 +233,17 @@ export function OwnerIdentityPanel({ headingLevel = 3 }: { oidcConfigured?: bool
                         }}
                       >
                         同意を取り消す
-                      </button>
+                      </Button>
                     )}
                   </li>
                 );
               })}
             </ul>
           ) : (
-            <p className="identity-management__empty">保存したアプリ同意はありません。</p>
+            <p className={styles.empty}>保存したアプリ同意はありません。</p>
           ))}
         {message && (
-          <p className="identity-management__intro" role="status">
+          <p className={styles.intro} role="status">
             {message}
           </p>
         )}

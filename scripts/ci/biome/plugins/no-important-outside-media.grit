@@ -1,0 +1,17 @@
+language js
+
+// Conflicts are resolved by ownership and variants, never by !important.
+// The only legitimate uses are print rules and prefers-reduced-motion rules.
+JsStringLiteralExpression() as $value where {
+  $value <: r".*!important.*",
+  not $value <: within `print: $_`,
+  not $value <: within `"print": $_`,
+  not $value <: within `'print': $_`,
+  not $value <: within `"(prefers-reduced-motion: reduce)": $_`,
+  not $value <: within `'(prefers-reduced-motion: reduce)': $_`,
+  register_diagnostic(
+    span = $value,
+    message = "Do not resolve style conflicts with !important; it is allowed only inside print and prefers-reduced-motion rules.",
+    severity = "error"
+  )
+}

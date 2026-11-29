@@ -2,10 +2,12 @@ import type { ChangeOperation, ProposalStatus } from '@codexia/contracts';
 import { useState } from 'react';
 import { api } from '../api';
 import { type BrowserJournal, type JournalEntry, type JournalProposal, proposalOperationEntry, stableJson } from '../storage/journal';
-import './ProposalReview.css';
+import { Button } from '../ui/Button';
+import { StatusMessage } from '../ui/StatusMessage';
+import * as styles from './ProposalReview.css';
 
 function operationKey(operation: ChangeOperation): string {
-  return operation.id + '\u0000' + operation.generation;
+  return `${operation.id}\u0000${operation.generation}`;
 }
 
 function applicationFor(status: ProposalStatus | undefined, operation: ChangeOperation) {
@@ -32,7 +34,7 @@ function beforeFileSummary(operation: ChangeOperation, path: string): string {
   const read = operation.reads.find(item => item.path === path);
   if (!read) return '変更前を示すread setがありません。';
   if (read.revision === null) return '基準snapshotに存在しない新規ファイルです。';
-  return '変更前の本文は提案に含まれていません（基準revision: ' + read.revision + '）。現在の本文を変更前として表示しません。';
+  return `変更前の本文は提案に含まれていません（基準revision: ${read.revision}）。現在の本文を変更前として表示しません。`;
 }
 
 function fileChangeLabel(operation: ChangeOperation, path: string, content: string | null): string {
@@ -47,9 +49,9 @@ function dateLabel(value: number): string {
   return Number.isNaN(parsed.valueOf()) ? '日時を確認できません' : parsed.toLocaleString('ja-JP');
 }
 
-function PreviewRegion({ label, children }: { label: string; children: string }) {
+function PreviewRegion({ label, children, placement = 'block' }: { label: string; children: string; placement?: 'block' | 'definition' }) {
   const rows = Math.min(12, children.split('\n').length);
-  return <textarea aria-label={label} className="module-proposal-preview" readOnly rows={rows} value={children} />;
+  return <textarea aria-label={label} className={styles.preview({ placement })} readOnly rows={rows} value={children} />;
 }
 
 export function ProposalReview({
@@ -143,7 +145,7 @@ export function ProposalReview({
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : '提案を処理できませんでした。';
       setError(message);
-      onStatus('提案はブラウザー回復記録に保持されています。' + message, 'error');
+      onStatus(`提案はブラウザー回復記録に保持されています。${message}`, 'error');
       onChange();
     } finally {
       setBusyId('');
@@ -183,24 +185,26 @@ export function ProposalReview({
 
   if (proposals.length === 0) return null;
   return (
-    <section className="proposal-review module-proposal-review" aria-labelledby="proposal-review-title">
-      <header className="module-review-masthead">
+    <section className={`proposal-review ${styles.review}`} aria-labelledby="proposal-review-title">
+      <header className={styles.masthead}>
         <div>
-          <h2 id="proposal-review-title">確認待ちの提案</h2>
-          <p>提案元、変更対象、根拠、状態を確認してから処理します。承認操作は適用まで続けて行います。</p>
+          <h2 id="proposal-review-title" className={styles.mastheadTitle}>
+            確認待ちの提案
+          </h2>
+          <p className={styles.mastheadNote}>提案元、変更対象、根拠、状態を確認してから処理します。承認操作は適用まで続けて行います。</p>
         </div>
-        <p className="module-review-count">{proposals.length}件</p>
+        <p className={styles.reviewCount}>{proposals.length}件</p>
       </header>
-      <p className="module-review-authority-note">
+      <p className={styles.authorityNote}>
         作者承認後、既存のAPIが各操作をPostgreSQL
         Revisionへ適用します。この提案経路にはサーバー側の却下APIがありません。「このブラウザーの一覧から隠す」は却下ではなく、PostgreSQL上の提案を保持します。
       </p>
       {error && (
-        <p className="status module-review-error" data-kind="error" role="alert">
+        <StatusMessage tone="error" className={styles.notice} data-kind="error" role="alert">
           {error}
-        </p>
+        </StatusMessage>
       )}
-      <ul className="proposal-list module-proposal-list">
+      <ul className={styles.proposalList}>
         {proposals.map(record => {
           const status = record.status;
           const published = new Set(status?.appliedOperationIds ?? []);
@@ -226,43 +230,39 @@ export function ProposalReview({
                 : needsApproval
                   ? '承認待ち'
                   : '承認済み・PostgreSQL Revision待ち';
+          const stateTone = unacceptedPayloadMissing || status?.stale ? 'attention' : completed ? 'complete' : 'pending';
           return (
-            <li key={record.proposal.id}>
-              <article className="proposal-card module-proposal-card">
-                <header className="module-proposal-heading">
+            <li key={record.proposal.id} className={styles.proposalItem}>
+              <article className={`proposal-card module-proposal-card ${styles.card}`}>
+                <header className={styles.cardHeading}>
                   <div>
-                    <h3>{record.proposal.operations[0]?.message || '変更内容を確認できません'}</h3>
-                    <p className="module-proposal-origin">{proposalSourceLabel(record.proposal.source)}</p>
+                    <h3 className={styles.cardTitle}>{record.proposal.operations[0]?.message || '変更内容を確認できません'}</h3>
+                    <p className={styles.origin}>{proposalSourceLabel(record.proposal.source)}</p>
                   </div>
-                  <time dateTime={new Date(record.createdAt).toISOString()}>{dateLabel(record.createdAt)}</time>
+                  <time className={styles.cardTime} dateTime={new Date(record.createdAt).toISOString()}>
+                    {dateLabel(record.createdAt)}
+                  </time>
                 </header>
-                <div className="module-proposal-summary">
-                  <span
-                    className={
-                      'module-proposal-state' +
-                      (unacceptedPayloadMissing || status?.stale ? ' is-attention' : completed ? ' is-complete' : '')
-                    }
-                  >
-                    {stateLabel}
-                  </span>
-                  <span>{record.proposal.operations.length}件の操作</span>
-                  <span>適用先: PostgreSQL Revision</span>
+                <div className={styles.cardSummary}>
+                  <span className={styles.state({ tone: stateTone })}>{stateLabel}</span>
+                  <span className={styles.summaryItem}>{record.proposal.operations.length}件の操作</span>
+                  <span className={styles.summaryItem}>適用先: PostgreSQL Revision</span>
                 </div>
                 {status?.stale && (
-                  <p className="status module-proposal-warning" data-kind="error" role="status">
+                  <StatusMessage tone="error" className={`${styles.notice} ${styles.warning}`} data-kind="error" role="status">
                     提案の基準snapshotが現在の状態より古い可能性があります。適用前にPostgreSQLがread setとrevisionを再確認します。
-                  </p>
+                  </StatusMessage>
                 )}
                 {unacceptedPayloadMissing ? (
-                  <p className="status module-proposal-warning" data-kind="error" role="alert">
+                  <StatusMessage tone="error" className={`${styles.notice} ${styles.warning}`} data-kind="error" role="alert">
                     PostgreSQL側の提案記録に未承認操作がなく、完全な元提案をブラウザー回復記録から確認できません。未承認分は表示・承認できません。
-                  </p>
+                  </StatusMessage>
                 ) : status?.payloadComplete === false ? (
-                  <p className="status module-proposal-warning" data-kind="error" role="status">
+                  <StatusMessage tone="error" className={`${styles.notice} ${styles.warning}`} data-kind="error" role="status">
                     PostgreSQL側の記録には承認済み操作だけがあります。承認前にブラウザー回復記録の完全な提案を照合します。
-                  </p>
+                  </StatusMessage>
                 ) : null}
-                <div className="module-proposal-operations">
+                <div className={styles.operations}>
                   {record.proposal.operations.map((operation, operationIndex) => {
                     const isPublished = published.has(operation.id);
                     const receipt = applicationFor(status, operation);
@@ -270,42 +270,42 @@ export function ProposalReview({
                     const operationState = isPublished
                       ? 'PostgreSQL 保存済み'
                       : receipt
-                        ? 'PostgreSQL Revision 済み · ' + receipt.projectVersion
+                        ? `PostgreSQL Revision 済み · ${receipt.projectVersion}`
                         : isApproved
                           ? '作者承認済み · PostgreSQL Revision 待ち'
                           : '承認待ち';
                     return (
-                      <section className="proposal-operation module-proposal-operation" key={operationKey(operation)}>
-                        <div className="module-operation-heading">
-                          <span className="module-operation-number">{operationIndex + 1}</span>
+                      <section className={styles.operation} key={operationKey(operation)}>
+                        <div className={styles.operationHeading}>
+                          <span className={styles.operationNumber}>{operationIndex + 1}</span>
                           <div>
-                            <h4>{operation.message || '操作内容を確認できません'}</h4>
-                            <p>
+                            <h4 className={styles.operationTitle}>{operation.message || '操作内容を確認できません'}</h4>
+                            <p className={styles.operationMeta}>
                               {effectLabel(operation.effect)} · {operation.writes.length}件のファイル変更
                             </p>
                           </div>
-                          <span className="module-operation-state">{operationState}</span>
+                          <span className={styles.operationState}>{operationState}</span>
                         </div>
-                        <ul className="module-change-list">
+                        <ul className={styles.changeList}>
                           {operation.writes.map(write => (
-                            <li className="module-change-entry" key={write.path}>
-                              <div className="module-change-heading">
-                                <span className={'module-change-kind' + (write.content === null ? ' is-delete' : '')}>
+                            <li className={styles.changeEntry} key={write.path}>
+                              <div className={styles.changeHeading}>
+                                <span className={styles.changeKind({ kind: write.content === null ? 'delete' : 'write' })}>
                                   {fileChangeLabel(operation, write.path, write.content)}
                                 </span>
-                                <code>{write.path}</code>
+                                <code className={styles.changePath}>{write.path}</code>
                               </div>
-                              <div className="module-change-before">
-                                <span>変更前</span>
-                                <p>{beforeFileSummary(operation, write.path)}</p>
+                              <div className={styles.changeBefore}>
+                                <span className={styles.changeBeforeLabel}>変更前</span>
+                                <p className={styles.changeBeforeText}>{beforeFileSummary(operation, write.path)}</p>
                               </div>
                               {write.content === null ? (
-                                <p className="module-change-after-label">
+                                <p className={styles.changeDeleted}>
                                   <strong>変更後:</strong> ファイルを削除
                                 </p>
                               ) : (
-                                <details className="module-change-after">
-                                  <summary>変更後の内容を読む</summary>
+                                <details className={styles.changeAfter}>
+                                  <summary className={styles.disclosureSummary}>変更後の内容を読む</summary>
                                   {write.encoding === 'base64' ? (
                                     <p>バイナリ内容を含みます。本文をテキストとして表示できません。</p>
                                   ) : (
@@ -316,34 +316,38 @@ export function ProposalReview({
                             </li>
                           ))}
                         </ul>
-                        <details className="module-operation-technical">
-                          <summary>operation、snapshot、読み取り前提を確認</summary>
-                          <dl>
-                            <div>
-                              <dt>Operation ID</dt>
-                              <dd>
-                                <code>{operation.id}</code>
+                        <details className={styles.sectionBorder}>
+                          <summary className={styles.disclosureSummary}>operation、snapshot、読み取り前提を確認</summary>
+                          <dl className={styles.definitionList}>
+                            <div className={styles.definitionRow}>
+                              <dt className={styles.definitionTerm}>Operation ID</dt>
+                              <dd className={styles.definitionValue}>
+                                <code className={styles.code}>{operation.id}</code>
                               </dd>
                             </div>
-                            <div>
-                              <dt>Generation</dt>
-                              <dd>{operation.generation}</dd>
+                            <div className={styles.definitionRow}>
+                              <dt className={styles.definitionTerm}>Generation</dt>
+                              <dd className={styles.definitionValue}>{operation.generation}</dd>
                             </div>
-                            <div>
-                              <dt>Base project version</dt>
-                              <dd>{operation.baseProjectVersion}</dd>
+                            <div className={styles.definitionRow}>
+                              <dt className={styles.definitionTerm}>Base project version</dt>
+                              <dd className={styles.definitionValue}>{operation.baseProjectVersion}</dd>
                             </div>
-                            <div>
-                              <dt>Read set</dt>
-                              <dd>
-                                <PreviewRegion label="Read setのJSON">{JSON.stringify(operation.reads, null, 2)}</PreviewRegion>
+                            <div className={styles.definitionRow}>
+                              <dt className={styles.definitionTerm}>Read set</dt>
+                              <dd className={styles.definitionValue}>
+                                <PreviewRegion label="Read setのJSON" placement="definition">
+                                  {JSON.stringify(operation.reads, null, 2)}
+                                </PreviewRegion>
                               </dd>
                             </div>
                             {operation.readScopes?.length ? (
-                              <div>
-                                <dt>Read scopes</dt>
-                                <dd>
-                                  <PreviewRegion label="Read scopesのJSON">{JSON.stringify(operation.readScopes, null, 2)}</PreviewRegion>
+                              <div className={styles.definitionRow}>
+                                <dt className={styles.definitionTerm}>Read scopes</dt>
+                                <dd className={styles.definitionValue}>
+                                  <PreviewRegion label="Read scopesのJSON" placement="definition">
+                                    {JSON.stringify(operation.readScopes, null, 2)}
+                                  </PreviewRegion>
                                 </dd>
                               </div>
                             ) : null}
@@ -354,24 +358,24 @@ export function ProposalReview({
                   })}
                 </div>
                 {record.proposal.evidence?.length ? (
-                  <details className="module-proposal-evidence">
-                    <summary>根拠を確認 · {record.proposal.evidence.length}件</summary>
-                    <ul>
+                  <details className={styles.sectionBorder}>
+                    <summary className={styles.disclosureSummary}>根拠を確認 · {record.proposal.evidence.length}件</summary>
+                    <ul className={styles.evidenceList}>
                       {record.proposal.evidence.map(evidence => (
-                        <li key={evidence.id}>
-                          <p>
+                        <li key={evidence.id} className={styles.evidenceItem}>
+                          <p className={styles.evidenceTitle}>
                             <strong>{evidence.kind}</strong> · {evidence.module}
                           </p>
-                          <ul>
+                          <ul className={styles.evidencePathList}>
                             {evidence.paths.map(path => (
-                              <li key={path.path}>
-                                <code>{path.path}</code>
+                              <li key={path.path} className={styles.evidencePath}>
+                                <code className={styles.code}>{path.path}</code>
                                 <span>revision: {path.revision ?? '新規'}</span>
                               </li>
                             ))}
                           </ul>
                           <details>
-                            <summary>根拠の詳細データ</summary>
+                            <summary className={styles.disclosureSummary}>根拠の詳細データ</summary>
                             <PreviewRegion label={`${evidence.kind}の根拠詳細JSON`}>
                               {JSON.stringify(evidence.details, null, 2)}
                             </PreviewRegion>
@@ -381,50 +385,50 @@ export function ProposalReview({
                     </ul>
                   </details>
                 ) : (
-                  <p className="module-proposal-no-evidence">根拠はこの提案に含まれていません。</p>
+                  <p className={styles.noEvidence}>根拠はこの提案に含まれていません。</p>
                 )}
-                <details className="module-proposal-technical">
-                  <summary>提案ID・作者scope・snapshotを確認</summary>
-                  <dl>
-                    <div>
-                      <dt>Proposal ID</dt>
-                      <dd>
-                        <code>{record.proposal.id}</code>
+                <details className={styles.technical}>
+                  <summary className={styles.disclosureSummary}>提案ID・作者scope・snapshotを確認</summary>
+                  <dl className={styles.definitionList}>
+                    <div className={styles.definitionRow}>
+                      <dt className={styles.definitionTerm}>Proposal ID</dt>
+                      <dd className={styles.definitionValue}>
+                        <code className={styles.code}>{record.proposal.id}</code>
                       </dd>
                     </div>
-                    <div>
-                      <dt>Source</dt>
-                      <dd>{record.proposal.source}</dd>
+                    <div className={styles.definitionRow}>
+                      <dt className={styles.definitionTerm}>Source</dt>
+                      <dd className={styles.definitionValue}>{record.proposal.source}</dd>
                     </div>
-                    <div>
-                      <dt>Author scope</dt>
-                      <dd>
-                        <code>{record.authorScope ?? '未割り当て'}</code>
+                    <div className={styles.definitionRow}>
+                      <dt className={styles.definitionTerm}>Author scope</dt>
+                      <dd className={styles.definitionValue}>
+                        <code className={styles.code}>{record.authorScope ?? '未割り当て'}</code>
                       </dd>
                     </div>
-                    <div>
-                      <dt>Snapshot</dt>
-                      <dd>
-                        <code>{JSON.stringify(record.proposal.snapshot)}</code>
+                    <div className={styles.definitionRow}>
+                      <dt className={styles.definitionTerm}>Snapshot</dt>
+                      <dd className={styles.definitionValue}>
+                        <code className={styles.code}>{JSON.stringify(record.proposal.snapshot)}</code>
                       </dd>
                     </div>
-                    <div>
-                      <dt>Original digest</dt>
-                      <dd>
-                        <code>{status?.originalDigest ?? '記録なし'}</code>
+                    <div className={styles.definitionRow}>
+                      <dt className={styles.definitionTerm}>Original digest</dt>
+                      <dd className={styles.definitionValue}>
+                        <code className={styles.code}>{status?.originalDigest ?? '記録なし'}</code>
                       </dd>
                     </div>
                   </dl>
                 </details>
-                <div className="module-proposal-action-note">
-                  <strong>承認とPostgreSQL適用</strong>
-                  <p>
+                <div className={styles.actionNote}>
+                  <strong className={styles.actionNoteTitle}>承認とPostgreSQL適用</strong>
+                  <p className={styles.actionNoteText}>
                     この操作は未承認の全操作を作者承認し、その後、同じproposal ID・operation
                     ID・generationの結果をPostgreSQLへ適用してreceiptを確認します。承認だけで画面を成功状態にはしません。
                   </p>
                 </div>
-                <div className="proposal-actions module-proposal-actions">
-                  <button
+                <div className={styles.actions}>
+                  <Button
                     type="button"
                     onClick={() => void approve(record)}
                     disabled={!canWrite || Boolean(busyId) || completed || unacceptedPayloadMissing}
@@ -442,11 +446,11 @@ export function ProposalReview({
                                 ? '元の提案を照合して承認'
                                 : '承認して PostgreSQL Revision'
                               : '承認済みを PostgreSQL Revision'}
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
+                    tone="quiet"
                     data-ux-control="REV-02.B"
-                    className="quiet-button"
                     onClick={() => void dismiss(record)}
                     disabled={
                       Boolean(busyId) ||
@@ -456,7 +460,7 @@ export function ProposalReview({
                     }
                   >
                     このブラウザーの一覧から隠す
-                  </button>
+                  </Button>
                 </div>
               </article>
             </li>

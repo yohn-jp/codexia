@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import type { BrowserJournal, ScratchPayloadReference, ScratchPayloadWrite, ScratchSnapshot } from '../storage/journal';
+import { Button } from '../ui/Button';
+import { fieldStyle } from '../ui/field.css';
+import * as scratch from './PersistenceScratch.css';
 
 interface ScratchNoteRequest {
   idempotencyKey: string;
@@ -404,10 +407,11 @@ export function PersistenceScratch({
   }
   const pendingMatchesCurrent = Boolean(draft.pendingNoteRequest && draft.pendingNoteRequest.contentGeneration === draft.contentGeneration);
   return (
-    <details className="scratch-panel">
-      <summary>スクラッチ · {protectedGeneration === draft.generation ? 'Draft を保護済み' : '記録中'}</summary>
+    <details className={`scratch-panel ${scratch.panel}`}>
+      <summary className={scratch.summary}>スクラッチ · {protectedGeneration === draft.generation ? 'Draft を保護済み' : '記録中'}</summary>
       <label htmlFor="pg-scratch">本文に含まれないメモ</label>
       <textarea
+        className={scratch.note}
         id="pg-scratch"
         value={draft.text}
         disabled={loading || saving}
@@ -423,6 +427,7 @@ export function PersistenceScratch({
       <label>
         画像を添付
         <input
+          className={fieldStyle({ control: 'text' })}
           aria-label="スクラッチ画像を添付"
           type="file"
           accept="image/*"
@@ -437,13 +442,15 @@ export function PersistenceScratch({
       {draft.images.map(image => (
         <img key={image.id} src={image.data} alt={image.name} width="120" />
       ))}
-      <button type="button" disabled={loading || saving} onClick={() => void protect().catch(() => {})}>
+      <Button tone="outline" size="control" type="button" disabled={loading || saving} onClick={() => void protect().catch(() => {})}>
         続ける
-      </button>
+      </Button>
       {draft.pendingNoteRequest && !pendingMatchesCurrent && (
         <p role="status">前回送信した内容の保存結果が未確認です。照合では現在のスクラッチを保持します。</p>
       )}
-      <button
+      <Button
+        tone="outline"
+        size="control"
         type="button"
         disabled={!canCreateNote || loading || saving || (!draft.text && !draft.images.length && !draft.pendingNoteRequest)}
         onClick={() => void saveNote()}
@@ -453,7 +460,7 @@ export function PersistenceScratch({
             ? 'ノート保存を再試行'
             : '前のノート保存を照合'
           : 'ノートとしてPostgreSQLへ保存'}
-      </button>
+      </Button>
       {attachmentError && <p role="alert">{attachmentError}</p>}
       {error && <p role="alert">{error}</p>}
     </details>

@@ -14,14 +14,15 @@ import {
   backupTime,
   backupValue,
 } from './backup-view';
+import * as consoleStyles from './console.css';
 
 const root = '/console/backups';
 const pages = [
   [root, '保全状況'],
-  [root + '/destination', '保存先設定'],
-  [root + '/verification', '接続検証'],
-  [root + '/history', '保全履歴'],
-  [root + '/recovery', '復旧の証拠'],
+  [`${root}/destination`, '保存先設定'],
+  [`${root}/verification`, '接続検証'],
+  [`${root}/history`, '保全履歴'],
+  [`${root}/recovery`, '復旧の証拠'],
 ] as const;
 export function BackupConsole({ href, onReauthenticate }: { href: BackupHref; onReauthenticate: () => void }) {
   const pathname = window.location.pathname.replace(/\/$/u, '');
@@ -34,13 +35,13 @@ export function BackupConsole({ href, onReauthenticate }: { href: BackupHref; on
           </a>
         ))}
       </nav>
-      {pathname === root + '/destination' ? (
+      {pathname === `${root}/destination` ? (
         <BackupDestination href={href} onReauthenticate={onReauthenticate} />
-      ) : pathname === root + '/verification' ? (
+      ) : pathname === `${root}/verification` ? (
         <BackupVerification href={href} onReauthenticate={onReauthenticate} />
-      ) : pathname === root + '/history' ? (
+      ) : pathname === `${root}/history` ? (
         <BackupHistory href={href} onReauthenticate={onReauthenticate} />
-      ) : pathname === root + '/recovery' ? (
+      ) : pathname === `${root}/recovery` ? (
         <BackupRecovery onReauthenticate={onReauthenticate} />
       ) : (
         <BackupOverview href={href} onReauthenticate={onReauthenticate} />
@@ -88,7 +89,7 @@ export function BackupHistory({ href, onReauthenticate }: { href: BackupHref; on
               {read.value.page.runs.map(run => (
                 <li className={styles.listItem} key={run.runId}>
                   <a
-                    className="codexia-console__link"
+                    className={`codexia-console__link ${consoleStyles.link}`}
                     href={backupQuery(href, 'history', { run: run.runId, cursor })}
                     aria-current={run.runId === selected ? 'true' : undefined}
                   >
@@ -102,17 +103,20 @@ export function BackupHistory({ href, onReauthenticate }: { href: BackupHref; on
             <p>このページにバックアップの実行記録はありません。</p>
           )}
           {cursor && (
-            <a className="codexia-console__link" href={backupQuery(href, 'history', {})}>
+            <a className={`codexia-console__link ${consoleStyles.link}`} href={backupQuery(href, 'history', {})}>
               最新の履歴
             </a>
           )}
           {read.value.page.nextCursor && (
-            <a className="codexia-console__link" href={backupQuery(href, 'history', { cursor: read.value.page.nextCursor })}>
+            <a
+              className={`codexia-console__link ${consoleStyles.link}`}
+              href={backupQuery(href, 'history', { cursor: read.value.page.nextCursor })}
+            >
               以前の履歴
             </a>
           )}
           <p>
-            <a className="codexia-console__link" href={href(root + '/recovery')}>
+            <a className={`codexia-console__link ${consoleStyles.link}`} href={href(`${root}/recovery`)}>
               独立した復元試験の証拠
             </a>
           </p>
@@ -215,7 +219,10 @@ function BackupRecovery({ onReauthenticate }: { onReauthenticate: () => void }) 
         />
       )}
       <p className={styles.hint}>本番の復元は、復旧担当者が承認を受けて実施します。</p>
-      <a className="codexia-console__link" href="https://github.com/yohn-jp/codexia/blob/main/docs/deployment/BACKUP.sdoc">
+      <a
+        className={`codexia-console__link ${consoleStyles.link}`}
+        href="https://github.com/yohn-jp/codexia/blob/main/docs/deployment/BACKUP.sdoc"
+      >
         復旧担当者向けの手順
       </a>
     </>

@@ -1,4 +1,6 @@
 import { type FormEvent, useCallback, useState } from 'react';
+import { Button } from '../ui/Button';
+import { CheckInput } from '../ui/Field';
 import {
   backupObservation,
   beginBackupAction,
@@ -12,6 +14,7 @@ import {
 import { type BackupConfiguration, type BackupDraftInput, backupConsoleClient } from './backup-client';
 import * as styles from './backup-console.css';
 import { BackupDetails, BackupFeedback, type BackupHref, BackupRefresh, backupStateLabel, backupTime, backupValue } from './backup-view';
+import * as consoleStyles from './console.css';
 
 interface Props {
   href: BackupHref;
@@ -142,8 +145,8 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
               ['リージョン', latest.draft?.region ?? '未設定'],
             ]}
           />
-          <button
-            className="quiet-button"
+          <Button
+            tone="quiet"
             type="button"
             onClick={() => {
               setRevision(latest.revision);
@@ -152,7 +155,7 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
             }}
           >
             このリビジョンに対して入力を使う
-          </button>
+          </Button>
         </div>
       )}
       <form
@@ -168,7 +171,7 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
           <label className={styles.field}>
             S3 の種類
             <select
-              className={styles.input}
+              className={consoleStyles.pageField}
               name="provider"
               value={provider}
               onChange={event => setProvider(event.currentTarget.value === 's3-compatible' ? 's3-compatible' : 'aws-s3')}
@@ -181,7 +184,7 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
             <label className={styles.field}>
               許可された HTTPS オリジン（必須）
               <input
-                className={styles.input}
+                className={consoleStyles.pageField}
                 type="url"
                 name="endpoint"
                 required
@@ -195,7 +198,7 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
           <label className={styles.field}>
             リージョン（必須）
             <input
-              className={styles.input}
+              className={consoleStyles.pageField}
               name="region"
               required
               spellCheck={false}
@@ -206,12 +209,12 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
           </label>
           <label className={styles.field}>
             バケット（必須）
-            <input className={styles.input} name="bucket" required spellCheck={false} autoCapitalize="none" maxLength={63} />
+            <input className={consoleStyles.pageField} name="bucket" required spellCheck={false} autoCapitalize="none" maxLength={63} />
           </label>
           <label className={styles.field}>
             プレフィックス（必須）
             <input
-              className={styles.input}
+              className={consoleStyles.pageField}
               name="prefix"
               required
               spellCheck={false}
@@ -226,7 +229,7 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
           <label className={styles.field}>
             認証方法
             <select
-              className={styles.input}
+              className={consoleStyles.pageField}
               name="credentialMode"
               value={credentialMode}
               onChange={event =>
@@ -248,7 +251,7 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
               <label className={styles.field}>
                 アクセスキー ID
                 <input
-                  className={styles.input}
+                  className={consoleStyles.pageField}
                   name="accessKeyId"
                   type="password"
                   autoComplete="new-password"
@@ -259,7 +262,7 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
               <label className={styles.field}>
                 シークレットアクセスキー
                 <input
-                  className={styles.input}
+                  className={consoleStyles.pageField}
                   name="secretAccessKey"
                   type="password"
                   autoComplete="new-password"
@@ -269,13 +272,19 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
               </label>
               <label className={styles.field}>
                 セッショントークン（任意）
-                <input className={styles.input} name="sessionToken" type="password" autoComplete="new-password" maxLength={4096} />
+                <input
+                  className={consoleStyles.pageField}
+                  name="sessionToken"
+                  type="password"
+                  autoComplete="new-password"
+                  maxLength={4096}
+                />
               </label>
             </>
           )}
           <label className={styles.field}>
             遠隔保全の方針（必須）
-            <select className={styles.input} name="offVmPolicy" defaultValue={current?.offVmPolicy ?? ''} required>
+            <select className={consoleStyles.pageField} name="offVmPolicy" defaultValue={current?.offVmPolicy ?? ''} required>
               <option value="" disabled>
                 選択してください
               </option>
@@ -286,7 +295,7 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
           <label className={styles.field}>
             保持を要求する日数（任意）
             <input
-              className={styles.input}
+              className={consoleStyles.pageField}
               name="days"
               type="number"
               min={1}
@@ -297,7 +306,7 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
           <label className={styles.field}>
             保持を要求する世代数（任意）
             <input
-              className={styles.input}
+              className={consoleStyles.pageField}
               name="generations"
               type="number"
               min={1}
@@ -306,14 +315,14 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
             />
           </label>
         </fieldset>
-        <div className="codexia-console__actions">
-          <button type="submit" disabled={!mutation.canStart('draft') || reviewRequired || reviewLoading}>
+        <div className={consoleStyles.actions}>
+          <Button type="submit" disabled={!mutation.canStart('draft') || reviewRequired || reviewLoading}>
             パスキーで再認証して設定案を保存
-          </button>
+          </Button>
           {reviewRequired && (
-            <button className="quiet-button" type="button" onClick={() => void reviewLatest()} disabled={reviewLoading}>
+            <Button tone="quiet" type="button" onClick={() => void reviewLatest()} disabled={reviewLoading}>
               最新のリビジョンを確認
-            </button>
+            </Button>
           )}
         </div>
       </form>
@@ -440,14 +449,14 @@ export function BackupVerification({ href, onReauthenticate }: Props) {
               ]}
             />
             <p className={styles.hint}>この画面で確認するのは接続と設定の適用です。遠隔保全の照合結果は保全履歴で確認できます。</p>
-            <div className="codexia-console__actions">
-              <button
+            <div className={consoleStyles.actions}>
+              <Button
                 type="button"
                 onClick={() => request('probe')}
                 disabled={!mutation.canStart('probe', data?.probe.action) || Boolean(probe && pending(probe.status)) || Boolean(applying)}
               >
                 {verifying && !probe ? '同じ接続検証要求を再送' : '接続検証を要求'}
-              </button>
+              </Button>
               {!current && (probe?.status === 'PASSED' || (applying && !operation)) && (
                 <form
                   aria-label="検証済み設定の有効化"
@@ -459,19 +468,19 @@ export function BackupVerification({ href, onReauthenticate }: Props) {
                   }}
                 >
                   <label className={styles.check}>
-                    <input className={styles.checkInput} type="checkbox" required /> この設定案を有効化する
+                    <CheckInput type="checkbox" required /> この設定案を有効化する
                   </label>
-                  <button
+                  <Button
                     type="submit"
                     disabled={!mutation.canStart('activate', data?.activate.action) || Boolean(operation && pending(operation.status))}
                   >
                     {applying && !operation ? '再認証して同じ有効化要求を再送' : 'パスキーで再認証して有効化を要求'}
-                  </button>
+                  </Button>
                 </form>
               )}
             </div>
             {current && (
-              <a className="codexia-console__link" href={href('/console/backups')}>
+              <a className={`codexia-console__link ${consoleStyles.link}`} href={href('/console/backups')}>
                 保全状況へ戻る
               </a>
             )}
@@ -480,7 +489,7 @@ export function BackupVerification({ href, onReauthenticate }: Props) {
           <p>保存済みの設定案がありません。</p>
         ))}
       <p>
-        <a className="codexia-console__link" href={href('/console/backups/destination')}>
+        <a className={`codexia-console__link ${consoleStyles.link}`} href={href('/console/backups/destination')}>
           保存先設定を開く
         </a>
       </p>

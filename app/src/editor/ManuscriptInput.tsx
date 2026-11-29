@@ -9,6 +9,7 @@ import { dispatchManuscriptTransactions } from './cm/editability';
 import { ellipsisNormalizeExtension } from './cm/ellipsisNormalize';
 import { refreshTermAdornments, termAdornmentsExtension } from './cm/termAdornments';
 import { externalDocumentSync, setDocumentEvidence, textAnchorDecorationsExtension } from './cm/textAnchorDecorations';
+import { manuscriptInput } from './codemirror.css';
 import { type DocumentEvidenceState, emptyDocumentEvidence, markEvidenceNeedsReview, type TextChange } from './evidence';
 import { editorOffsetReader, sourceEdit, sourceSelection } from './sourceText';
 import type { ResolveEditorTerms } from './terms';
@@ -360,7 +361,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     return () => cancelAnimationFrame(frame);
   }, [evidenceRangeRequest, onEvidenceRangeResult, evidenceSourceText]);
 
-  return <div ref={containerRef} className="manuscript-input" style={style} data-testid="manuscript-input" />;
+  return <div ref={containerRef} className={`manuscript-input ${manuscriptInput}`} style={style} data-testid="manuscript-input" />;
 });
 
 function styleNonceExtension() {

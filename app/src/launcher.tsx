@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { PublicModuleView, publicModuleIdForPath } from './contributions/PublicModuleView';
 import { applyThemeMode, loadThemeMode, persistThemeMode, type ThemeMode } from './theme';
 import './styles.css';
+import * as styles from './launcher.css';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing React root');
@@ -61,9 +62,11 @@ function InterfaceChoice() {
     window.location.assign(`/desktop${search.size ? `?${search}` : ''}${window.location.hash}`);
   };
   return (
-    <section className="empty-state" aria-labelledby="interface-title">
-      <p className="eyebrow">Codexia</p>
-      <h1 id="interface-title">執筆画面を選ぶ</h1>
+    <section className={`empty-state ${styles.emptyState}`} aria-labelledby="interface-title">
+      <p className={styles.eyebrow}>Codexia</p>
+      <h1 className={styles.emptyTitle} id="interface-title">
+        執筆画面を選ぶ
+      </h1>
       <p>作品はPostgreSQLへ保存されます。</p>
       <p>
         <button type="button" onClick={choose}>
