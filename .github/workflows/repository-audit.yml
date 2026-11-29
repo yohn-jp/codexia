@@ -425,15 +425,30 @@ jobs:
         env:
           PAGES_SCREENSHOTS: ${{ github.event_name == 'pull_request' && format('{0}/pages-screenshots', runner.temp) || '' }}
         run: |
-          node scripts/architecture-diagrams/smoke.mjs \
-            "$RUNNER_TEMP/audit-site/architecture" \
-            "$CODEXIA_AUDIT_TOOL_DIR/node_modules/playwright-core"
-          node scripts/verification/artifacts/pages-smoke.mjs "$RUNNER_TEMP/audit-site" \
-            "$CODEXIA_AUDIT_TOOL_DIR/node_modules/playwright-core" "$CODEXIA_E2E_CHROMIUM" "$PAGES_SCREENSHOTS"
-          node scripts/ux-simulator/projection.browser-test.mjs \
-            "$CODEXIA_AUDIT_TOOL_DIR/node_modules/playwright-core" "$CODEXIA_E2E_CHROMIUM" \
-            "$RUNNER_TEMP/audit-site" "$PAGES_SCREENSHOTS"
-          CODEXIA_PAGES_SITE="$RUNNER_TEMP/audit-site" node --test scripts/audit/specifications.browser.mjs
+          # Run two independent browser groups, requiring both exit statuses.
+          (
+            set -e
+            node scripts/verification/artifacts/pages-smoke.mjs "$RUNNER_TEMP/audit-site" \
+              "$CODEXIA_AUDIT_TOOL_DIR/node_modules/playwright-core" "$CODEXIA_E2E_CHROMIUM" "$PAGES_SCREENSHOTS"
+          ) > "$RUNNER_TEMP/pages-portal-browser.log" 2>&1 &
+          portal_pid=$!
+          (
+            set -e
+            node scripts/architecture-diagrams/smoke.mjs \
+              "$RUNNER_TEMP/audit-site/architecture" \
+              "$CODEXIA_AUDIT_TOOL_DIR/node_modules/playwright-core"
+            node scripts/ux-simulator/projection.browser-test.mjs \
+              "$CODEXIA_AUDIT_TOOL_DIR/node_modules/playwright-core" "$CODEXIA_E2E_CHROMIUM" \
+              "$RUNNER_TEMP/audit-site" "$PAGES_SCREENSHOTS"
+            CODEXIA_PAGES_SITE="$RUNNER_TEMP/audit-site" node --test scripts/audit/specifications.browser.mjs
+          ) > "$RUNNER_TEMP/pages-other-browser.log" 2>&1 &
+          other_pid=$!
+          status=0
+          wait "$portal_pid" || status=1
+          wait "$other_pid" || status=1
+          cat "$RUNNER_TEMP/pages-portal-browser.log"
+          cat "$RUNNER_TEMP/pages-other-browser.log"
+          exit "$status"
       - name: Verify manifests, links and public artifact scope
         run: node scripts/audit/portal.mjs verify "$RUNNER_TEMP/audit-site" "$PAGES_ORIGIN"
       - name: Bind the validated Pages artifact to its specification producer
