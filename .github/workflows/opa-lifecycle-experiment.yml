@@ -67,16 +67,7 @@ jobs:
         working-directory: cmd/codexiactl
         env:
           CODEXIA_OPA_POLICY_EXPERIMENT: '1'
-        run: go test -run '^TestInitialOperationRegoParity        if: always()
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: opa-direct-rego-${{ github.run_id }}-attempt-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/opa-direct-rego.json
-            ${{ runner.temp }}/opa-decision-parity.json
-          if-no-files-found: warn
-          retention-days: 14
- -count=1 -v .
+        run: go test -run TestInitialOperationRegoParity -count=1 -v .
       - name: Archive run-bound experimental metrics
         if: always()
         uses: actions/upload-artifact@v7.0.2
