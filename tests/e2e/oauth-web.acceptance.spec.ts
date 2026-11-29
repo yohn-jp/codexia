@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, test, type Request, type Route } from "@playwright/test";
 import { signInAuthorBrowser, startAuthorBrowserFixture } from "./author-oauth-server";
-import { expectServerSaved, manuscriptEditor } from "./postgres-fixture";
+import { expectServerSaved, manuscriptEditor, replaceManuscript } from "./postgres-fixture";
 import { createHash } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import { createPostgresPersistence } from "@codexia/persistence-postgres";
@@ -251,9 +251,10 @@ test("Web OAuth preserves consent, owner persistence, and drafts during reauthen
     const scene = await createDocument("scene", "OAuth Scene", chapter.title);
     await page.getByRole("heading", { name: scene.title, exact: true }).waitFor();
     const manuscript = "Bearer-authenticated manuscript text survives PostgreSQL revision storage.";
-    await manuscriptEditor(page).fill(manuscript);
-    const savePromise = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/v1/persistence/projects/${createdProject.id}/documents/${scene.id}` && response.request().method() === "PATCH" && response.status() === 200);
-    await savePromise;
+    await Promise.all([
+      page.waitForResponse((response) => new URL(response.url()).pathname === `/api/v1/persistence/projects/${createdProject.id}/documents/${scene.id}` && response.request().method() === "PATCH" && response.status() === 200),
+      replaceManuscript(page, manuscript),
+    ]);
     await expectServerSaved(page);
 
     const persisted = createPostgresPersistence(fixtureDatabaseUrl);
@@ -316,7 +317,7 @@ test("Web OAuth preserves consent, owner persistence, and drafts during reauthen
         };
       });
       const unsaved = "Editing without device storage must survive session recovery.";
-      await manuscriptEditor(page).fill(unsaved);
+      await replaceManuscript(page, unsaved);
       await expect(manuscriptEditor(page)).toHaveText(unsaved);
 
       const unavailableSession = (route: Route) =>
