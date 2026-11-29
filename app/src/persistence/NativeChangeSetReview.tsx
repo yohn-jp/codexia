@@ -819,7 +819,7 @@ export function NativeChangeSetReview({
                         <div className={styles.evidence}>
                           <Button tone="outline" size="control"
                             type="button"
-                            className={`quiet-button ${styles.evidenceAction}`}
+                            className={styles.evidenceAction}
                             disabled={busy || loading}
                             onClick={() => void inspectSource(operation.command, current.id + ':' + index)}
                           >
@@ -834,7 +834,7 @@ export function NativeChangeSetReview({
                               {onOpenSource && (
                                 <Button tone="outline" size="control"
                                   type="button"
-                                  className={`quiet-button ${styles.evidenceAction}`}
+                                  className={styles.evidenceAction}
                                   onClick={() =>
                                     void onOpenSource(operation.command, sourceQuote.quote).catch(error => setMessage(errorText(error)))
                                   }

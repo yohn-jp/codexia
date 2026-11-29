@@ -19,8 +19,6 @@ globalStyle(
   'button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, summary:focus-visible, a:focus-visible',
   { outline: '3px solid var(--focus-ring)', outlineOffset: '2px' },
 );
-globalStyle('.quiet-button', { borderColor: 'var(--input-border)', color: 'var(--accent-strong)', background: 'transparent' });
-globalStyle('.quiet-button:hover:not(:disabled)', { color: 'var(--button-foreground)' });
 globalStyle('.loading', { margin: '3rem auto', color: 'var(--muted)', textAlign: 'center' });
 globalStyle('.eyebrow', { margin: '0', color: 'var(--muted)', fontSize: '0.84rem', overflowWrap: 'anywhere' });
 globalStyle('.status', { minHeight: '1.5rem', margin: '0.25rem 0', color: 'var(--muted)', lineHeight: '1.5' });
