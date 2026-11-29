@@ -8,9 +8,12 @@ import type {
 } from '@codexia/persistence-contracts';
 import { useEffect, useMemo, useState } from 'react';
 import { api, type PersistenceAnchorView, type PersistenceNodeRead } from '../api';
+import { Button } from '../ui/Button';
+import { CheckInput, Select, TextArea, TextInput } from '../ui/Field';
+import { StatusMessage } from '../ui/StatusMessage';
 import { KnowledgeEvidenceList } from './KnowledgeEvidenceList';
 import { KnowledgeRelationProjection } from './KnowledgeRelationProjection';
-import './KnowledgeContextInspector.css';
+import * as styles from './KnowledgeContextInspector.css';
 
 type Modality = 'fact' | 'belief' | 'disclosure' | 'hypothesis';
 type PersistenceDocuments = Awaited<ReturnType<typeof api.persistenceDocuments>>['documents'];
@@ -33,6 +36,8 @@ export const emptyKnowledgeDraft: KnowledgeDraft = {
   modality: 'fact',
   perspective: 'author',
 };
+
+const actionClass = `${styles.button} ${styles.actionButton}`;
 
 function statusLabel(status: string): string {
   const labels: Record<string, string> = {
@@ -246,114 +251,126 @@ export function KnowledgeContextInspector({
   const canEdit = node.status !== 'retired' && !node.deletedAt;
 
   return (
-    <section className="kci" aria-label="Knowledge詳細">
-      <header className="kci__header">
-        <h3 className="kci__title">{node.name}</h3>
-        <p className="kci__meta">
+    <section className={styles.root} aria-label="Knowledge詳細">
+      <header className={styles.header}>
+        <h3 className={styles.title}>{node.name}</h3>
+        <p className={styles.kicker}>
           {node.type} · {statusLabel(node.status)}
         </p>
-        <p className="kci__lead">作品内のKnowledge。別名・関係・保存済み根拠・命題を、確定状態と一緒に確認できます。</p>
-        <details className="kci__technical">
-          <summary>識別情報と保存済み属性</summary>
-          <dl className="kci__technical-list">
-            <div>
-              <dt>Knowledge ID</dt>
-              <dd>
-                <code>{node.id}</code>
+        <p className={styles.lead}>作品内のKnowledge。別名・関係・保存済み根拠・命題を、確定状態と一緒に確認できます。</p>
+        <details className={styles.technical}>
+          <summary className={styles.technicalSummary}>識別情報と保存済み属性</summary>
+          <dl className={styles.technicalList}>
+            <div className={styles.factRow}>
+              <dt className={styles.factTerm}>Knowledge ID</dt>
+              <dd className={styles.factValue}>
+                <code className={styles.inlineCode}>{node.id}</code>
               </dd>
             </div>
-            <div>
-              <dt>状態</dt>
-              <dd>
+            <div className={styles.factRow}>
+              <dt className={styles.factTerm}>状態</dt>
+              <dd className={styles.factValue}>
                 {node.status} · version {node.version}
               </dd>
             </div>
           </dl>
           <section aria-label="Knowledgeの保存済み属性">
-            <pre>{JSON.stringify(node.attributes, null, 2)}</pre>
+            <pre className={styles.codeBlock}>{JSON.stringify(node.attributes, null, 2)}</pre>
           </section>
         </details>
       </header>
 
       {error && (
-        <div className="kci__alert" role="alert">
-          <p>{error}</p>
-          <button className="kci__quiet-action" type="button" onClick={() => setReload(current => current + 1)}>
+        <div className={styles.alert} role="alert">
+          <StatusMessage tone="error">{error}</StatusMessage>
+          <Button type="button" tone="quiet" size="compact" className={styles.button} onClick={() => setReload(current => current + 1)}>
             Knowledge詳細を再読み込み
-          </button>
+          </Button>
         </div>
       )}
       {!detail && !error && (
-        <p className="kci__loading" role="status">
+        <p className={styles.loading} role="status">
           Knowledge詳細を読み込んでいます。
         </p>
       )}
 
       {detail && (
-        <div className="kci__body">
-          <section className="kci__section" aria-labelledby="kci-aliases-heading">
-            <div className="kci__section-heading">
-              <div>
-                <p className="kci__section-kicker">表記</p>
-                <h4 id="kci-aliases-heading">別名</h4>
+        <div className={styles.body}>
+          <section className={styles.section} aria-labelledby="kci-aliases-heading">
+            <div className={styles.sectionHeading}>
+              <div className={styles.headingCopy}>
+                <p className={styles.kicker}>表記</p>
+                <h4 id="kci-aliases-heading" className={styles.headingTitle}>
+                  別名
+                </h4>
               </div>
-              <span className="kci__count">{detail.aliases.length}件</span>
+              <span className={styles.count}>{detail.aliases.length}件</span>
             </div>
             {detail.aliases.length === 0 ? (
-              <p className="kci__empty">このKnowledgeに登録された別名はありません。</p>
+              <p className={styles.empty}>このKnowledgeに登録された別名はありません。</p>
             ) : (
-              <ul className="kci__alias-list">
+              <ul className={styles.list}>
                 {detail.aliases.map(alias => (
-                  <li className="kci__alias" key={alias.id}>
-                    <div className="kci__alias-copy">
-                      <strong>
+                  <li className={styles.item} key={alias.id}>
+                    <div className={styles.aliasCopy}>
+                      <strong className={styles.aliasTitle}>
                         {alias.surface} · {alias.status}
                       </strong>
-                      <span>{statusLabel(alias.status)}</span>
-                      {alias.scope && <small>範囲: {alias.scope}</small>}
+                      <span className={styles.meta}>{statusLabel(alias.status)}</span>
+                      {alias.scope && <small className={styles.meta}>範囲: {alias.scope}</small>}
                     </div>
-                    <div className="kci__actions">
+                    <div className={styles.actions}>
                       {alias.status !== 'confirmed' && alias.status !== 'retired' && (
-                        <button type="button" disabled={busy || !canEdit} onClick={() => void aliasSave(alias, 'confirmed')}>
+                        <Button
+                          type="button"
+                          size="compact"
+                          className={actionClass}
+                          disabled={busy || !canEdit}
+                          onClick={() => void aliasSave(alias, 'confirmed')}
+                        >
                           別名を確定
-                        </button>
+                        </Button>
                       )}
                       {alias.status !== 'retired' && (
                         <>
-                          <button
+                          <Button
                             type="button"
-                            className="kci__quiet-action"
+                            tone="quiet"
+                            size="compact"
+                            className={actionClass}
                             disabled={busy || !canEdit}
                             onClick={() => void aliasSave(alias, 'ambiguous')}
                           >
                             曖昧にする
-                          </button>
-                          <button
+                          </Button>
+                          <Button
                             type="button"
-                            className="kci__quiet-action"
+                            tone="quiet"
+                            size="compact"
+                            className={actionClass}
                             disabled={busy || !canEdit}
                             onClick={() => void aliasSave(alias, 'retired')}
                           >
                             別名を退役
-                          </button>
+                          </Button>
                         </>
                       )}
                     </div>
-                    <details className="kci__technical">
-                      <summary>別名の照合情報</summary>
-                      <dl className="kci__technical-list">
-                        <div>
-                          <dt>正規化表記</dt>
-                          <dd>{alias.normalized}</dd>
+                    <details className={`${styles.technical} ${styles.technicalFull}`}>
+                      <summary className={styles.technicalSummary}>別名の照合情報</summary>
+                      <dl className={styles.technicalList}>
+                        <div className={styles.factRow}>
+                          <dt className={styles.factTerm}>正規化表記</dt>
+                          <dd className={styles.factValue}>{alias.normalized}</dd>
                         </div>
-                        <div>
-                          <dt>scope</dt>
-                          <dd>{alias.scope ?? '作品内'}</dd>
+                        <div className={styles.factRow}>
+                          <dt className={styles.factTerm}>scope</dt>
+                          <dd className={styles.factValue}>{alias.scope ?? '作品内'}</dd>
                         </div>
-                        <div>
-                          <dt>別名ID</dt>
-                          <dd>
-                            <code>{alias.id}</code>
+                        <div className={styles.factRow}>
+                          <dt className={styles.factTerm}>別名ID</dt>
+                          <dd className={styles.factValue}>
+                            <code className={styles.inlineCode}>{alias.id}</code>
                           </dd>
                         </div>
                       </dl>
@@ -365,7 +382,7 @@ export function KnowledgeContextInspector({
             <details className="kci__edit-disclosure">
               <summary>別名を追加</summary>
               <form
-                className="kci__form"
+                className={styles.form}
                 onSubmit={event => {
                   event.preventDefault();
                   void mutate(async () => {
@@ -382,9 +399,9 @@ export function KnowledgeContextInspector({
                   }, true);
                 }}
               >
-                <label className="kci__field">
+                <label className={styles.field}>
                   別名候補
-                  <input
+                  <TextInput
                     value={surface}
                     onChange={event => {
                       const alias = event.currentTarget.value;
@@ -394,18 +411,20 @@ export function KnowledgeContextInspector({
                     required
                   />
                 </label>
-                <button type="submit" disabled={busy || !canEdit || !surface.trim()}>
+                <Button type="submit" size="compact" className={styles.button} disabled={busy || !canEdit || !surface.trim()}>
                   別名候補を追加
-                </button>
+                </Button>
               </form>
             </details>
           </section>
 
-          <section className="kci__section" aria-labelledby="kci-relation-heading">
-            <div className="kci__section-heading">
-              <div>
-                <p className="kci__section-kicker">1 hop · 取得済みデータ</p>
-                <h4 id="kci-relation-heading">関係</h4>
+          <section className={styles.section} aria-labelledby="kci-relation-heading">
+            <div className={styles.sectionHeading}>
+              <div className={styles.headingCopy}>
+                <p className={styles.kicker}>1 hop · 取得済みデータ</p>
+                <h4 id="kci-relation-heading" className={styles.headingTitle}>
+                  関係
+                </h4>
               </div>
             </div>
             <KnowledgeRelationProjection
@@ -418,7 +437,7 @@ export function KnowledgeContextInspector({
             <details className="kci__edit-disclosure">
               <summary>関係を追加</summary>
               <form
-                className="kci__form kci__form--relation"
+                className={`kci__form--relation ${styles.form}`}
                 onSubmit={event => {
                   event.preventDefault();
                   const other =
@@ -447,10 +466,10 @@ export function KnowledgeContextInspector({
                   }, true);
                 }}
               >
-                <p className="kci__form-title">関係候補を登録</p>
-                <label className="kci__field">
+                <p className={styles.formTitle}>関係候補を登録</p>
+                <label className={styles.field}>
                   関係の種類
-                  <input
+                  <TextInput
                     value={relationType}
                     onChange={event => {
                       const relationType = event.currentTarget.value;
@@ -460,9 +479,9 @@ export function KnowledgeContextInspector({
                     required
                   />
                 </label>
-                <label className="kci__field">
+                <label className={styles.field}>
                   関係先
-                  <select
+                  <Select
                     value={target}
                     onChange={event => {
                       const target = event.currentTarget.value;
@@ -484,11 +503,11 @@ export function KnowledgeContextInspector({
                           {candidate.name} · {candidate.type} · {candidate.status}
                         </option>
                       ))}
-                  </select>
+                  </Select>
                 </label>
-                <button type="submit" disabled={busy || !canEdit || !target || !relationType.trim()}>
+                <Button type="submit" size="compact" className={styles.button} disabled={busy || !canEdit || !target || !relationType.trim()}>
                   関係候補を追加
-                </button>
+                </Button>
               </form>
             </details>
           </section>
@@ -506,71 +525,86 @@ export function KnowledgeContextInspector({
             onOpenEvidence={onOpenEvidence}
           />
 
-          <section className="kci__section" aria-labelledby="kci-assertions-heading">
-            <div className="kci__section-heading">
-              <div>
-                <p className="kci__section-kicker">根拠と視点</p>
-                <h4 id="kci-assertions-heading">保存済み命題</h4>
+          <section className={styles.section} aria-labelledby="kci-assertions-heading">
+            <div className={styles.sectionHeading}>
+              <div className={styles.headingCopy}>
+                <p className={styles.kicker}>根拠と視点</p>
+                <h4 id="kci-assertions-heading" className={styles.headingTitle}>
+                  保存済み命題
+                </h4>
               </div>
-              <span className="kci__count">{assertions.length}件</span>
+              <span className={styles.count}>{assertions.length}件</span>
             </div>
             {assertions.length === 0 ? (
-              <p className="kci__empty">このKnowledgeに結び付いた命題はありません。</p>
+              <p className={styles.empty}>このKnowledgeに結び付いた命題はありません。</p>
             ) : (
-              <ul className="kci__assertion-list">
+              <ul className={styles.list}>
                 {assertions.map(({ assertion, item }) => {
                   const statementText = String(assertion.proposition.statement ?? '');
                   return (
-                    <li className="kci__assertion" key={assertion.id}>
-                      <p className="kci__assertion-summary">
+                    <li className={styles.item} key={assertion.id}>
+                      <p className={styles.assertionSummary}>
                         {statementText} · {assertion.modality} · {assertion.perspective} · {assertion.status}
                       </p>
-                      <div className="kci__assertion-meta">
+                      <div className={styles.assertionMeta}>
                         <span>{statusLabel(assertion.status)}</span>
                         <span>視点: {assertion.perspective}</span>
                         <span>種別: {assertion.modality}</span>
                       </div>
-                      <button className="kci__quote-action" type="button" onClick={() => onOpenEvidence(item)}>
+                      <Button
+                        type="button"
+                        tone="quiet"
+                        size="compact"
+                        className={`${styles.button} ${styles.quoteAction}`}
+                        onClick={() => onOpenEvidence(item)}
+                      >
                         根拠を原稿で確認{item.quote ? ` · ${item.quote}` : ''}
-                      </button>
-                      <details className="kci__technical">
-                        <summary>命題の保存内容と根拠</summary>
-                        <p>
-                          Revision <code>{item.anchor.revisionId}</code> · Anchor <code>{item.anchor.id}</code>
+                      </Button>
+                      <details className={styles.technical}>
+                        <summary className={styles.technicalSummary}>命題の保存内容と根拠</summary>
+                        <p className={styles.technicalText}>
+                          Revision <code className={styles.inlineCode}>{item.anchor.revisionId}</code> · Anchor{' '}
+                          <code className={styles.inlineCode}>{item.anchor.id}</code>
                         </p>
                         <section aria-label="命題の保存内容">
-                          <pre>{JSON.stringify(assertion.proposition, null, 2)}</pre>
+                          <pre className={styles.codeBlock}>{JSON.stringify(assertion.proposition, null, 2)}</pre>
                         </section>
                       </details>
                       {assertion.status === 'proposed' && (
-                        <div className="kci__actions">
-                          <button
+                        <div className={styles.actions}>
+                          <Button
                             type="button"
+                            size="compact"
+                            className={actionClass}
                             disabled={busy || !canEdit || node.status !== 'confirmed' || item.anchor.status !== 'confirmed'}
                             onClick={() => void assertionSave(assertion, 'confirmed')}
                           >
                             命題を確定
-                          </button>
-                          <button
+                          </Button>
+                          <Button
                             type="button"
-                            className="kci__quiet-action"
+                            tone="quiet"
+                            size="compact"
+                            className={actionClass}
                             disabled={busy || !canEdit}
                             onClick={() => void assertionSave(assertion, 'rejected')}
                           >
                             命題を却下
-                          </button>
+                          </Button>
                         </div>
                       )}
                       {assertion.status === 'confirmed' && (
-                        <div className="kci__actions">
-                          <button
+                        <div className={styles.actions}>
+                          <Button
                             type="button"
-                            className="kci__quiet-action"
+                            tone="quiet"
+                            size="compact"
+                            className={actionClass}
                             disabled={busy || !canEdit}
                             onClick={() => void assertionSave(assertion, 'retired')}
                           >
                             命題を退役
-                          </button>
+                          </Button>
                         </div>
                       )}
                     </li>
@@ -579,7 +613,7 @@ export function KnowledgeContextInspector({
               </ul>
             )}
 
-            <p className="kci__guidance">
+            <p className={styles.guidance}>
               {current
                 ? '選択中の保存済みText Anchorを根拠に命題候補を作成します。'
                 : '現在の保存済みRevisionで、このKnowledgeへのリンクが確定したText Anchorを選択してください。'}
@@ -587,7 +621,7 @@ export function KnowledgeContextInspector({
             <details className="kci__edit-disclosure">
               <summary>命題候補を作成</summary>
               <form
-                className="kci__form"
+                className={styles.form}
                 onSubmit={event => {
                   event.preventDefault();
                   if (!current || !documentId || !revisionId || !clean || !statement.trim() || !perspective.trim()) return;
@@ -609,9 +643,9 @@ export function KnowledgeContextInspector({
                   }, true);
                 }}
               >
-                <label className="kci__field">
+                <label className={styles.field}>
                   命題
-                  <textarea
+                  <TextArea
                     value={statement}
                     onChange={event => {
                       const statement = event.currentTarget.value;
@@ -621,10 +655,10 @@ export function KnowledgeContextInspector({
                     required
                   />
                 </label>
-                <div className="kci__form-pair">
-                  <label className="kci__field">
+                <div className={styles.formPair}>
+                  <label className={styles.field}>
                     種別
-                    <select
+                    <Select
                       value={modality}
                       onChange={event => {
                         const modality = event.currentTarget.value as Modality;
@@ -635,11 +669,11 @@ export function KnowledgeContextInspector({
                       <option value="belief">人物の認識</option>
                       <option value="disclosure">読者への開示</option>
                       <option value="hypothesis">仮説</option>
-                    </select>
+                    </Select>
                   </label>
-                  <label className="kci__field">
+                  <label className={styles.field}>
                     視点
-                    <input
+                    <TextInput
                       value={perspective}
                       onChange={event => {
                         const perspective = event.currentTarget.value;
@@ -650,25 +684,32 @@ export function KnowledgeContextInspector({
                     />
                   </label>
                 </div>
-                <button type="submit" disabled={busy || !canEdit || !clean || !current || !statement.trim() || !perspective.trim()}>
+                <Button
+                  type="submit"
+                  size="compact"
+                  className={styles.button}
+                  disabled={busy || !canEdit || !clean || !current || !statement.trim() || !perspective.trim()}
+                >
                   命題候補を保存
-                </button>
+                </Button>
               </form>
             </details>
           </section>
 
-          <details className="kci__section kci__edit-disclosure" aria-labelledby="kci-merge-heading">
+          <details className={`kci__edit-disclosure ${styles.section}`} aria-labelledby="kci-merge-heading">
             <summary>Knowledgeを統合</summary>
-            <div className="kci__section-heading">
-              <div>
-                <p className="kci__section-kicker">正本の統合</p>
-                <h4 id="kci-merge-heading">Knowledge統合</h4>
+            <div className={styles.sectionHeading}>
+              <div className={styles.headingCopy}>
+                <p className={styles.kicker}>正本の統合</p>
+                <h4 id="kci-merge-heading" className={styles.headingTitle}>
+                  Knowledge統合
+                </h4>
               </div>
             </div>
-            <p className="kci__guidance">同じ型の確定済みKnowledgeを選び、統合先・影響・競合を確認してから適用します。</p>
-            <label className="kci__field">
+            <p className={styles.guidance}>同じ型の確定済みKnowledgeを選び、統合先・影響・競合を確認してから適用します。</p>
+            <label className={styles.field}>
               統合先
-              <select
+              <Select
                 value={mergeTarget}
                 onChange={event => {
                   setMergeTarget(event.target.value);
@@ -693,11 +734,12 @@ export function KnowledgeContextInspector({
                       {candidate.name} · {candidate.type} · {candidate.id}
                     </option>
                   ))}
-              </select>
+              </Select>
             </label>
-            <button
-              className="kci__merge-preview-button"
+            <Button
               type="button"
+              size="compact"
+              className={`${styles.button} ${styles.mergePreviewButton}`}
               disabled={busy || !canEdit || !mergeTarget}
               onClick={() =>
                 void mutate(async () => {
@@ -707,37 +749,44 @@ export function KnowledgeContextInspector({
               }
             >
               統合内容を確認
-            </button>
+            </Button>
             {mergePreview && (
-              <div className="kci__merge-preview">
-                <p className="kci__merge-direction">
+              <div className={styles.mergePreview}>
+                <p className={styles.mergeDirection}>
                   {mergePreview.source.name} <span aria-hidden="true">→</span> {mergePreview.target.name}
                 </p>
-                <p>
+                <p className={styles.mergeText}>
                   {mergePreview.sourceAliases.length} 別名 · {mergePreview.sourceRelations.length} 関係 ·{' '}
                   {mergePreview.sourceMentions.length} 根拠 · {mergePreview.assertions.length} 命題
                 </p>
                 {mergePreview.conflicts.length > 0 ? (
-                  <ul className="kci__conflicts">
+                  <ul className={styles.conflicts}>
                     {mergePreview.conflicts.map(conflict => (
                       <li key={conflict}>{conflict}</li>
                     ))}
                   </ul>
                 ) : (
-                  <p className="kci__status-note">現在確認できる競合はありません。適用前に以下の影響を確認してください。</p>
+                  <p className={styles.mergeText}>現在確認できる競合はありません。適用前に以下の影響を確認してください。</p>
                 )}
-                <details className="kci__technical">
-                  <summary>統合対象とAPIプレビュー</summary>
+                <details className={styles.technical}>
+                  <summary className={styles.technicalSummary}>統合対象とAPIプレビュー</summary>
                   <section aria-label="Knowledge統合のAPIプレビュー">
-                    <pre>{JSON.stringify(mergePreview, null, 2)}</pre>
+                    <pre className={styles.codeBlock}>{JSON.stringify(mergePreview, null, 2)}</pre>
                   </section>
                 </details>
-                <label className="kci__confirm">
-                  <input type="checkbox" checked={mergeConfirm} onChange={event => setMergeConfirm(event.target.checked)} />
+                <label className={styles.confirm}>
+                  <CheckInput
+                    type="checkbox"
+                    className={styles.confirmCheck}
+                    checked={mergeConfirm}
+                    onChange={event => setMergeConfirm(event.target.checked)}
+                  />
                   統合元を退役し、参照を統合先に移すことを確認しました。
                 </label>
-                <button
+                <Button
                   type="button"
+                  size="compact"
+                  className={styles.button}
                   data-ux-control="KNO-02.C"
                   disabled={busy || !mergeConfirm || mergePreview.conflicts.length > 0}
                   onClick={() =>
@@ -755,20 +804,22 @@ export function KnowledgeContextInspector({
                   }
                 >
                   作者承認で統合
-                </button>
+                </Button>
               </div>
             )}
           </details>
 
-          <details className="kci__section kci__technical-association">
-            <summary>Storyとの明示的な関連付け（詳細）</summary>
-            <p className="kci__guidance">IDを手入力する詳細操作です。同名のKnowledgeからStory実体を推定しません。</p>
-            <label className="kci__field">
+          <details className={styles.technicalAssociation}>
+            <summary className={styles.technicalAssociationSummary}>Storyとの明示的な関連付け（詳細）</summary>
+            <p className={styles.guidance}>IDを手入力する詳細操作です。同名のKnowledgeからStory実体を推定しません。</p>
+            <label className={styles.field}>
               Story entity ID
-              <input value={storyEntityId} onChange={event => setStoryEntityId(event.target.value)} />
+              <TextInput value={storyEntityId} onChange={event => setStoryEntityId(event.target.value)} />
             </label>
-            <button
+            <Button
               type="button"
+              size="compact"
+              className={styles.button}
               disabled={busy || !canEdit}
               onClick={() =>
                 void mutate(async () => {
@@ -784,7 +835,7 @@ export function KnowledgeContextInspector({
               }
             >
               関連付けを保存
-            </button>
+            </Button>
           </details>
         </div>
       )}
