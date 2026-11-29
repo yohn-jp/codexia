@@ -216,12 +216,11 @@ func managementInputsExist(env githubEnvironment, names []string, sshSecret stri
 func (c *workflowController) prepareInputs(ctx context.Context, gh *githubControl, o operator, vm vmObservation,
 	settings productionContract, snapshot githubSnapshot,
 ) error {
-	connectorNeedsInstall, err := CloudflareConnectorNeedsInstall(ctx)
-	if err != nil {
+	if _, err := CloudflareConnectorNeedsInstall(ctx); err != nil {
 		return err
 	}
 	reportStage(o, cloudflareAuthStage, "Authenticate through the official cf Device Flow and observe the Cloudflare target")
-	requirements := cloudflareRequirementsFor(snapshot).requireConnectorToken(connectorNeedsInstall)
+	requirements := initCloudflareRequirements()
 	edge, err := observeCloudflare(ctx, o, gh.target, settings, snapshot, requirements)
 	if edge != nil {
 		defer edge.Close()
