@@ -99,15 +99,49 @@ func (o *repositoryConfigTamperingForm) RepositoryDeploymentConfigForm(repositor
 
 func TestRepositoryConfigurationRejectsAFormOverwritingAnExistingVariable(t *testing.T) {
 	t.Parallel()
-	original := "https://codexia.example.test"
-	changed := "https://different.example.test"
-	management := "ssh.example.test"
-	o := &repositoryConfigTamperingForm{
-		result: repositoryDeploymentConfig{PublicOrigin: &changed, ManagementHostname: &management},
+	originalOrigin := "https://codexia.example.test"
+	otherOrigin := "https://different.example.test"
+	originalManagement := "ssh.example.test"
+	otherManagement := "alternate.example.test"
+	for _, tc := range []struct {
+		name     string
+		current  repositoryDeploymentConfig
+		proposed repositoryDeploymentConfig
+	}{
+		{
+			name: "origin already configured",
+			current: repositoryDeploymentConfig{
+				PublicOrigin: &originalOrigin,
+			},
+			proposed: repositoryDeploymentConfig{
+				PublicOrigin: &otherOrigin, ManagementHostname: &originalManagement,
+			},
+		},
+		{
+			name: "management already configured",
+			current: repositoryDeploymentConfig{
+				ManagementHostname: &originalManagement,
+			},
+			proposed: repositoryDeploymentConfig{
+				PublicOrigin: &originalOrigin, ManagementHostname: &otherManagement,
+			},
+		},
+		{
+			name: "existing management omitted by form",
+			current: repositoryDeploymentConfig{
+				ManagementHostname: &originalManagement,
+			},
+			proposed: repositoryDeploymentConfig{
+				PublicOrigin: &originalOrigin,
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			o := &repositoryConfigTamperingForm{result: tc.proposed}
+			result, err := collectRepositoryDeploymentConfig(o, tc.current)
+			require.ErrorContains(t, err, "cannot be changed")
+			require.Nil(t, result.PublicOrigin)
+			require.Nil(t, result.ManagementHostname)
+		})
 	}
-	result, err := collectRepositoryDeploymentConfig(
-		o, repositoryDeploymentConfig{PublicOrigin: &original})
-	require.ErrorContains(t, err, "cannot be changed")
-	require.Nil(t, result.PublicOrigin)
-	require.Nil(t, result.ManagementHostname)
 }
