@@ -1,4 +1,6 @@
-import AjvCompiler from '@fastify/ajv-compiler';
+import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import type { FastifySchema, FastifyServerOptions, HTTPMethods } from 'fastify';
 import generated from './generated/http-contract.json' with { type: 'json' };
 
@@ -17,15 +19,52 @@ export const httpContract = generated as unknown as {
   routes: ContractRoute[];
 };
 
-// HTTP query values arrive as strings. JSON payloads retain the types the caller sent.
+// Preserve the existing wire/query distinction in build-time Ajv compilation.
+export function httpValidatorOptions(query: boolean) {
+  return { removeAdditional: false, useDefaults: false, coerceTypes: query };
+}
+
+function digest(value: unknown): string {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+
+export function httpSchemaRegistryDigest(schemas: Record<string, unknown>): string {
+  return digest(Object.entries(schemas).sort(([left], [right]) => left.localeCompare(right)));
+}
+
+// Object member order is retained: serializers may emit properties in schema order.
+export function httpCompilerKey(kind: 'validator' | 'serializer', schema: unknown, httpPart?: string): string {
+  return digest([kind, kind === 'validator' ? httpValidatorOptions(httpPart === 'querystring') : null, schema]);
+}
+
+export const httpContractDigest = digest(httpContract);
+export const httpCompilerDirectory = fileURLToPath(new URL('../dist/generated/http-compiled/', import.meta.url));
+const load = createRequire(import.meta.url);
+
+function assertCompiledContract(externalSchemas: Record<string, unknown>): void {
+  const manifest = load(`${httpCompilerDirectory}manifest.json`) as { contractDigest: string; schemaDigest: string };
+  if (manifest.contractDigest !== httpContractDigest || manifest.schemaDigest !== httpSchemaRegistryDigest(externalSchemas)) {
+    throw new Error('Compiled HTTP contract does not match the registered schemas');
+  }
+}
+
+function restore(kind: 'validator' | 'serializer', schema: unknown, httpPart?: string) {
+  const compiled = load(`${httpCompilerDirectory}${httpCompilerKey(kind, schema, httpPart)}.cjs`);
+  if (typeof compiled !== 'function') throw new Error('Invalid compiled HTTP contract function');
+  return compiled;
+}
+
+// Fastify owns route admission and schema dispatch. Missing or stale artifacts
+// fail startup; there is no runtime compilation fallback.
 export const httpContractSchemaController: FastifyServerOptions['schemaController'] = {
   compilersFactory: {
     buildValidator(externalSchemas) {
-      const build = AjvCompiler();
-      const options = { removeAdditional: false, useDefaults: false };
-      const validateWire = build(externalSchemas, { customOptions: { ...options, coerceTypes: false } });
-      const validateQuery = build(externalSchemas, { customOptions: { ...options, coerceTypes: true } });
-      return route => (route.httpPart === 'querystring' ? validateQuery : validateWire)(route);
+      assertCompiledContract(externalSchemas);
+      return route => restore('validator', route.schema, route.httpPart);
+    },
+    buildSerializer(externalSchemas) {
+      assertCompiledContract(externalSchemas);
+      return route => restore('serializer', route.schema);
     },
   },
 };
