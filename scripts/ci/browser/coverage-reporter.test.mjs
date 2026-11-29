@@ -77,3 +77,14 @@ test('failure diagnostics do not infer a product defect from an unnamed failure'
   assert.equal(report.outcome, 'FAIL');
   assert.equal(report.tests[0].attempts[0].failure.phase, 'unclassified');
 });
+
+test('a subsequent teardown failure does not relabel an earlier unnamed test failure', t => {
+  const { result, report } = runPlaywright(t, [
+    'test.afterEach(() => { throw new Error("teardown failure"); });',
+    'test("earlier failure", async () => {',
+    '  await test.step("unnamed operation", async () => { throw new Error("body failure"); });',
+    '});',
+  ]);
+  assert.equal(result.status, 1, result.stderr || result.stdout);
+  assert.equal(report.tests[0].attempts[0].failure.phase, 'unclassified');
+});
