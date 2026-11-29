@@ -102,9 +102,9 @@ func TestRepositoryDeploymentConfigIdentityBindsBothHostnamesAndRepository(t *te
 func TestRepositoryDeploymentConfigPaginationIsCompleteAndFailClosed(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name string
+		name                             string
 		omitNext, duplicate, changeTotal bool
-		wantError bool
+		wantError                        bool
 	}{
 		{name: "all pages"},
 		{name: "missing next page", omitNext: true, wantError: true},
