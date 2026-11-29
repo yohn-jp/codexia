@@ -362,7 +362,7 @@ class ObserveDatabaseTests(unittest.TestCase):
             args = command.call_args.args[0]
             self.assertEqual(args[0], "psql")
             self.assertIn("-h", args)
-            self.assertIn(".local/share/codexia-backup-postgres/socket", args)
+            self.assertTrue(any(str(arg).endswith("/.local/share/codexia-backup-postgres/socket") for arg in args))
             self.assertNotIn(password, args)
             self.assertEqual(command.call_args.kwargs["stdin"], "SELECT 1;\n")
             env = command.call_args.kwargs["env"]
