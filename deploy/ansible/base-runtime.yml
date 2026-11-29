@@ -428,6 +428,13 @@
     path: "{{ home }}/.local/share/codexia-backup-postgres/socket/.s.PGSQL.5432"
     follow: false
   register: base_runtime_live_socket
+  # The official image may briefly expose its initdb server before its final
+  # postmaster takes over. An immediately missing socket is not a final state.
+  retries: 20
+  delay: 0.5
+  until: >-
+    (base_runtime_live_socket.stat.exists | default(false)) and
+    (base_runtime_live_socket.stat.issock | default(false))
 - name: Require the live PostgreSQL management socket before database operations
   ansible.builtin.assert:
     that:
