@@ -158,8 +158,6 @@ globalStyle('.workspace-grid', {
 });
 globalStyle('.sidebar', { minWidth: '0', padding: '1rem', borderRight: '1px solid var(--line)', background: 'var(--sidebar-bg)' });
 globalStyle('.sidebar h2, .tree h2, .recovery-panel h2', { margin: '0 0 0.8rem', fontSize: '1rem' });
-globalStyle('.continue-panel',{ display: 'grid', gap: '0.55rem', padding: '1rem 0', borderBottom: '1px solid var(--line)' });
-globalStyle('.continue-panel h2', { margin: '0', fontSize: '1rem' });
 globalStyle('.danger-button', { borderColor: 'var(--danger-border)', color: 'var(--danger-foreground)', background: 'var(--danger-bg)' });
 globalStyle('.danger-button:hover:not(:disabled)', { background: 'var(--danger-hover)' });
 globalStyle('.plain-list, .scene-list, .proposal-list, .recovery-list', { padding: '0', margin: '0', listStyle: 'none' });
@@ -673,17 +671,17 @@ globalStyle('.pg-layout', {
   alignItems: 'start',
   gap: '1rem',
 });
-globalStyle('.pg-library, .pg-knowledge, .pg-editor-column', { minWidth: '0' });
-globalStyle('.pg-library, .pg-knowledge', { display: 'grid', gap: '1rem' });
-globalStyle('.pg-library section, .pg-knowledge section, .pg-editor, .pg-empty, .pg-conflict, .pg-revisions', {
+globalStyle('.pg-knowledge, .pg-editor-column', { minWidth: '0' });
+globalStyle('.pg-knowledge', { display: 'grid', gap: '1rem' });
+globalStyle('.pg-knowledge section, .pg-editor, .pg-empty, .pg-conflict, .pg-revisions', {
   padding: '1rem',
   border: '1px solid var(--line)',
   borderRadius: '0.65rem',
   background: 'var(--paper)',
 });
-globalStyle('.pg-library h2, .pg-knowledge h2, .pg-editor h2', { margin: '0 0 0.8rem', fontSize: '1.05rem' });
-globalStyle('.pg-library form, .pg-knowledge form', { display: 'grid', gap: '0.45rem', marginTop: '0.9rem' });
-globalStyle('.pg-library select, .pg-knowledge select', {
+globalStyle('.pg-knowledge h2, .pg-editor h2', { margin: '0 0 0.8rem', fontSize: '1.05rem' });
+globalStyle('.pg-knowledge form', { display: 'grid', gap: '0.45rem', marginTop: '0.9rem' });
+globalStyle('.pg-knowledge select', {
   width: '100%',
   minHeight: '2.65rem',
   padding: '0.4rem',
@@ -692,34 +690,29 @@ globalStyle('.pg-library select, .pg-knowledge select', {
   color: 'var(--ink)',
   background: 'var(--paper)',
 });
-globalStyle('.pg-document-list, .pg-knowledge-list, :is(.pg-evidence-list, .pg-node-evidence-list)', {
+globalStyle('.pg-knowledge-list, :is(.pg-evidence-list, .pg-node-evidence-list)', {
   display: 'grid',
   gap: '0.55rem',
   margin: '0.7rem 0',
   padding: '0',
   listStyle: 'none',
 });
-globalStyle('.pg-document-list li, .pg-knowledge-list li, :is(.pg-evidence-list, .pg-node-evidence-list) li', { minWidth: '0' });
-globalStyle(
-  '.pg-document-list button, .pg-knowledge-list > li > button:first-child, :is(.pg-evidence-list, .pg-node-evidence-list) > li > button:first-child',
-  {
-    width: '100%',
-    display: 'grid',
-    justifyItems: 'start',
-    gap: '0.2rem',
-    textAlign: 'left',
-    color: 'var(--ink)',
-    background: 'var(--surface-subtle)',
-    borderColor: 'var(--input-border)',
-  },
-);
-globalStyle(
-  '.pg-document-list button.is-selected, .pg-knowledge-list button.is-selected, :is(.pg-evidence-list, .pg-node-evidence-list) button.is-selected',
-  { background: 'var(--surface-selected)', borderColor: 'var(--surface-selected-border)' },
-);
-globalStyle('.pg-document-list small, .pg-knowledge-list small, :is(.pg-evidence-list, .pg-node-evidence-list) small', {
-  color: 'var(--muted)',
+globalStyle('.pg-knowledge-list li, :is(.pg-evidence-list, .pg-node-evidence-list) li', { minWidth: '0' });
+globalStyle('.pg-knowledge-list > li > button:first-child, :is(.pg-evidence-list, .pg-node-evidence-list) > li > button:first-child', {
+  width: '100%',
+  display: 'grid',
+  justifyItems: 'start',
+  gap: '0.2rem',
+  textAlign: 'left',
+  color: 'var(--ink)',
+  background: 'var(--surface-subtle)',
+  borderColor: 'var(--input-border)',
 });
+globalStyle('.pg-knowledge-list button.is-selected, :is(.pg-evidence-list, .pg-node-evidence-list) button.is-selected', {
+  background: 'var(--surface-selected)',
+  borderColor: 'var(--surface-selected-border)',
+});
+globalStyle('.pg-knowledge-list small, :is(.pg-evidence-list, .pg-node-evidence-list) small', { color: 'var(--muted)' });
 globalStyle('.pg-editor-column', { display: 'grid', gap: '0.8rem' });
 globalStyle('.pg-editor', { display: 'grid', gap: '0.8rem' });
 globalStyle('.pg-editor-heading', { display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: '0.8rem' });
@@ -818,7 +811,7 @@ globalStyle('.pg-editor-actions', { '@media': { '(max-width: 620px)': { display:
 globalStyle('.pg-editor-actions button:last-child', { '@media': { '(max-width: 620px)': { gridColumn: '1 / -1' } } });
 globalStyle('.pg-shell', { padding: '0' });
 globalStyle('.pg-shell .pg-editor-column', { width: '100%' });
-globalStyle('.pg-shell .pg-library, .pg-shell .pg-knowledge', { padding: '0.75rem' });
+globalStyle('.pg-shell .pg-knowledge', { padding: '0.75rem' });
 globalStyle('.pg-shell .pg-editor', { border: '0', borderRadius: '0' });
 globalStyle('.pg-shell .pg-editor .cm-content', {
   fontFamily: 'var(--editor-font-family, var(--manuscript-serif))',

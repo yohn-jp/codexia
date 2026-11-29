@@ -48,7 +48,6 @@ globalStyle('.st-desktop-shell .sidebar h2,\n.st-desktop-shell .tree-volume h3,\
   fontWeight: '700',
   letterSpacing: '0.04em',
 });
-globalStyle('.st-desktop-shell .continue-panel', { padding: '0.9rem 0 1.3rem', borderBottom: '1px solid var(--line)' });
 globalStyle('.st-desktop-shell .tree', { marginTop: '1rem', paddingTop: '0' });
 globalStyle('.st-desktop-shell .tree-volume', { margin: '0.9rem 0', paddingLeft: '0.7rem', borderLeft: '1px solid var(--line)' });
 globalStyle('.st-desktop-shell .tree summary', { color: 'var(--ink)', fontSize: '0.84rem' });
