@@ -713,6 +713,9 @@ export function createServer(options: ApiServerOptions, profileStartup = false):
   let activeRequests = 0;
   let started = false;
   let startupReadyObserved = false;
+  let startupRequestObserved = false;
+  let startupFastifyObserved = false;
+  let startupReadinessEntered = false;
   let closed = false;
   let runtimeShutdownPromise: Promise<void> | undefined;
   const publishJobEvent = (event: JobEvent): void => {
@@ -2012,6 +2015,10 @@ export function createServer(options: ApiServerOptions, profileStartup = false):
       return;
     },
     health_ready_get: async ({ json }) => {
+      if (profileStartup && !startupReadinessEntered) {
+        startupReadinessEntered = true;
+        startupMark('readiness_entered');
+      }
       const databaseReady = await postgresReady(options.persistence);
       const ready = !shuttingDown && databaseReady;
       if (profileStartup && ready && !startupReadyObserved) {
@@ -3083,8 +3090,16 @@ export function createServer(options: ApiServerOptions, profileStartup = false):
 
   // Keep the historical synchronous Node server factory while routing every request through Fastify.
   const server = createHttpServer((request, response) => {
+    if (profileStartup && !startupRequestObserved) {
+      startupRequestObserved = true;
+      startupMark('first_request');
+    }
     void Promise.resolve(app.ready())
       .then(() => {
+        if (profileStartup && !startupFastifyObserved) {
+          startupFastifyObserved = true;
+          startupMark('fastify_ready');
+        }
         app.routing(request, response);
       })
       .catch((error: unknown) => sendError(response, error));

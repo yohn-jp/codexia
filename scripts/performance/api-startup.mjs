@@ -6,7 +6,7 @@ export const phases = [
   'launch_entry', 'start', 'core_loaded', 'auth_runtime_created', 'auth_schema_verified',
   'auth_verified', 'profile_loaded', 'db_schema_verified', 'db_connected',
   'assignments_verified', 'projections_verified', 'history_verified', 'server_created',
-  'listening', 'first_ready',
+  'listening', 'first_request', 'fastify_ready', 'readiness_entered', 'first_ready',
 ];
 
 export function parseMilestones(log) {
