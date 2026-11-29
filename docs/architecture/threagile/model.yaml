@@ -599,7 +599,7 @@ technical_assets:
     data_formats_accepted:
       - json
     communication_links:
-      Temporary API credential for OpenTofu:
+      OpenTofu用の一時API資格:
         target: opentofu
         description: 短寿命Account API Tokenを保護された子プロセス環境で渡す。
         protocol: local-file-access
@@ -644,7 +644,7 @@ technical_assets:
     data_formats_accepted:
       - json
     communication_links:
-      Authenticated Unix Socket State access:
+      認証済みUnix SocketによるStateアクセス:
         target: opentofu-state-db
         description: 同一クラスタの専用DB/Role、SCRAM、暗号化Stateとadvisory lock。
         protocol: sql-access-protocol
@@ -707,7 +707,7 @@ technical_assets:
       - json
     communication_links:
 
-  Cloudflare management API:
+  Cloudflare管理API:
     id: cloudflare-control-api
     description: 製品公開経路とは別のCloudflare管理API。専用資源の収束のみ許可する。
     type: external-entity
@@ -740,7 +740,7 @@ technical_assets:
 
   GitHub Actions protected operations:
     id: github-actions
-    description: Protected verify and deployment admission workflow
+    description: 保護された検証および将来のR8配備受付workflow
     type: process
     usage: devops
     used_as_client_by_human: false
@@ -757,7 +757,7 @@ technical_assets:
     confidentiality: restricted
     integrity: mission-critical
     availability: important
-    justification_cia_rating: GitHub Actions certifies immutable artifacts; its future R8 adapter invokes the same VM-local admission and Ansible operations.
+    justification_cia_rating: GitHub Actionsは不変成果物を認定し、後続R8の起動アダプターはVM内の共通入場検査とAnsibleを利用する。
     multi_tenant: false
     redundant: true
     custom_developed_parts: false
@@ -799,7 +799,7 @@ technical_assets:
 
   Dedicated Cloudflare management ingress:
     id: cloudflare-management
-    description: SSH-only Access Service Auth route of the same Tunnel as product ingress, fixed to host loopback SSH port 22
+    description: 製品ingressと同じTunnel上に設けるSSH専用Access Service Auth経路。接続先はhost loopbackのSSH port 22
     type: external-entity
     usage: devops
     used_as_client_by_human: false
@@ -902,7 +902,7 @@ technical_assets:
 
   Protected backup executor:
     id: backup-executor
-    description: Existing backup.sh producer under the host lock; no web or MCP invocation
+    description: host lock下の既存backup.sh producer。Web・MCP経由の呼出し禁止
     type: process
     usage: devops
     used_as_client_by_human: false
@@ -1269,12 +1269,12 @@ individual_risk_categories:
 
   Backup key and restore integrity:
     id: codexia-backup-key-restore
-    description: Off-VM backup integrity, independent receipts and age key separation must be maintained.
+    description: VM外バックアップの完全性、独立receipt、age鍵の分離を維持する。
     impact: Key loss, ciphertext substitution or a false receipt can make a recovery point unusable or unsafe.
     asvs: V8 - Data Protection
     cheat_sheet: https://age-encryption.org/
     action: Keep age recovery keys and S3 credentials outside public artifacts; compare downloaded bytes and protected receipt before isolated drill.
-    mitigation: Reuse backup.sh, host lock, age-encrypted PostgreSQL-only artifact and isolated restore drill; Web and MCP cannot restore production.
+    mitigation: 共通backup.sh、host lock、age暗号化PostgreSQL単独artifact、隔離復元を使用する。Web・MCPに本番復元を許可しない。
     check: EXT-OPS-003; REQ-OPS-003; REQ-OPS-004; REQ-OPS-005; BACKUP-S3-001; BACKUP-S3-002; BACKUP-S3-003; BACKUP-S3-004; BACKUP-S3-005; BACKUP-S3-006; BACKUP-S3-007; BKC-T04; BKC-T05; BKC-T06; BKC-T07; BKC-T08; BKC-T10; all S3 and restore checks remain unimplemented or unchecked.
     function: operations
     stride: tampering
