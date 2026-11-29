@@ -105,7 +105,7 @@ export function KnowledgeRelationProjection({
       );
     }
     return (
-      <button
+      <Button tone="outline" size="control"
         className={styles.endpoint({ kind: 'link' })}
         type="button"
         aria-label={`関係先の詳細を表示: ${candidate.name} · ${candidate.type} · ${candidate.id}`}
@@ -117,7 +117,7 @@ export function KnowledgeRelationProjection({
         <small className={styles.endpointMeta}>
           {candidate.type} · {candidate.status}
         </small>
-      </button>
+      </Button>
     );
   };
 
