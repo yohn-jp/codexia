@@ -220,12 +220,12 @@ func validateProtectedCloudflareTarget(snapshot githubSnapshot, repo githubTarge
 		if json.Unmarshal([]byte(value), &stored) != nil || stored.Repository == "" ||
 			stored.RepositoryID == 0 || stored.OwnerID == 0 || stored.Origin == "" ||
 			(settings.configIdentity != "" && stored.ConfigIdentity != settings.configIdentity &&
-				!(settings.allowIdentityUpgrade && stored.ConfigIdentity == "")) {
+				(!settings.allowIdentityUpgrade || stored.ConfigIdentity != "")) {
 			return refused(environment + "/" + edgeTarget + " lacks the required repository and origin binding. Reobserve the edge in doctor and have the repository settings owner review the existing target, then register the verified repository and origin in the same protected Variable at " + repo.URL() + "/settings/environments")
 		}
 		if stored.Repository != repo.FullName() || stored.RepositoryID != repo.RepoID || stored.OwnerID != repo.OwnerID || stored.Origin != settings.PublicOrigin ||
 			(settings.configIdentity != "" && stored.ConfigIdentity != settings.configIdentity &&
-				!(settings.allowIdentityUpgrade && stored.ConfigIdentity == "")) {
+				(!settings.allowIdentityUpgrade || stored.ConfigIdentity != "")) {
 			return refused(environment + "/" + edgeTarget + " belongs to a different repository or origin. Reconcile the environment with the independently verified Cloudflare account, zone and origin before continuing")
 		}
 		if stored.SSHHostname != "" || stored.SSHPolicyID != "" {
