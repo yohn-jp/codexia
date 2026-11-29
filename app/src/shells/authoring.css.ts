@@ -31,11 +31,6 @@ globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"]
   lineHeight: 'var(--editor-line-height, 1.85)',
   textWrap: 'pretty',
 });
-globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="outline"] #pg-outline-search', {
-  width: '100%',
-  minHeight: '34px',
-  marginBlockStart: '4px',
-});
 globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="outline"] .pg-outline-rename', {
   width: '100%',
   minWidth: '0',

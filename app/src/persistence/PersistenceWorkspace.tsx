@@ -66,7 +66,8 @@ import type { JournalProposal } from '../storage/journal';
 import { BrowserJournal, type PersistenceDraftTextChanges } from '../storage/journal';
 import { applyThemeMode, loadThemeMode, persistThemeMode } from '../theme';
 import { Button } from '../ui/Button';
-import { TextInput } from '../ui/Field';
+import { Select, TextInput } from '../ui/Field';
+import { fieldStyle } from '../ui/field.css';
 import { DocumentOutlineTree, type OutlineTreeDocument } from './DocumentOutlineTree';
 import { emptyKnowledgeDraft, KnowledgeContextInspector, type KnowledgeDraft } from './KnowledgeContextInspector';
 import { extractMarkdownHeadings } from './markdownOutline';
@@ -3467,6 +3468,7 @@ export function PersistenceWorkspace({
           <label htmlFor="pg-work-import">作品JSONをインポート（既存作品は上書きしません）</label>
           <input
             id="pg-work-import"
+            className={fieldStyle({ control: 'text' })}
             data-ux-control="LIB-01.C"
             type="file"
             accept=".json,application/json"
@@ -3546,6 +3548,7 @@ export function PersistenceWorkspace({
           </label>
           <input
             id="pg-outline-search"
+            className={libraryStyle.searchInput}
             data-ux-control="OUT-01.A"
             value={outlineQuery}
             onChange={event => setOutlineQuery(event.target.value)}
@@ -4011,7 +4014,7 @@ export function PersistenceWorkspace({
               <div className={editorStyle.menuPanel}>
                 <label>
                   組版
-                  <select
+                  <Select
                     data-ux-control="WRT-01.D"
                     aria-label="組版プリセット"
                     defaultValue=""
@@ -4029,11 +4032,11 @@ export function PersistenceWorkspace({
                         {preset.label}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </label>
                 <label>
                   文字サイズ
-                  <input
+                  <TextInput
                     aria-label="原稿の文字サイズ"
                     type="number"
                     min="14"
@@ -4049,14 +4052,14 @@ export function PersistenceWorkspace({
                 {reading && (
                   <label>
                     組方向
-                    <select
+                    <Select
                       aria-label="組方向"
                       value={readingDirection}
                       onChange={event => setReadingDirection(event.target.value as 'horizontal' | 'vertical')}
                     >
                       <option value="horizontal">横書き</option>
                       <option value="vertical">縦書き</option>
-                    </select>
+                    </Select>
                   </label>
                 )}
                 {!reading && (
@@ -4245,7 +4248,7 @@ export function PersistenceWorkspace({
           <summary className={knowledgeStyle.summary}>知識候補を追加・根拠に指定</summary>
           <form className={knowledgeStyle.form} data-ux-control="KNO-01.B" onSubmit={event => void createKnowledge(event)}>
             <label htmlFor="pg-knowledge-name">Knowledge候補を追加</label>
-            <input
+            <TextInput
               id="pg-knowledge-name"
               value={knowledgeName}
               onChange={event => setKnowledgeName(event.target.value)}
@@ -4306,7 +4309,7 @@ export function PersistenceWorkspace({
         <search aria-label="Knowledgeを検索・絞り込み">
           <form className={knowledgeStyle.form} onSubmit={event => event.preventDefault()}>
             <label htmlFor="pg-knowledge-search">名前または別名で検索</label>
-            <input
+            <TextInput
               id="pg-knowledge-search"
               data-ux-control="KNO-01.A"
               type="search"

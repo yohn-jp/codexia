@@ -46,6 +46,7 @@ export const select = style({
   borderRadius: '0.35rem',
   color: 'var(--ink)',
   background: 'var(--paper)',
+  font: 'inherit',
 });
 
 export const summary = style({ minBlockSize: '36px', color: 'var(--muted)', fontSize: '11px' });
