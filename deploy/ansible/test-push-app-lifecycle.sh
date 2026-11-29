@@ -932,7 +932,9 @@ for n,ms,r in st:
     print('MEASURE_STAGE %s %d st=%s | %s' % (n,ms,r,' ; '.join('%d %s'%(a,b[:38]) for a,b in t)))
 for n,(ms,c) in sorted(ph.items(), key=lambda kv:-kv[1][0]): print('MEASURE_PHASE %s %d x%d' % (n,ms,c))
 for n,v in ps.items(): print('MEASURE_BACKUP %s %s' % (n,','.join(v)))
-for n,(ms,c) in sorted(tk.items(), key=lambda kv:-kv[1][0])[:14]: print('MEASURE_TASK %d x%d %s' % (ms,c,n[:70]))
+for n,(ms,c) in sorted(tk.items()):
+    if any(k in n for k in ('rootless Podman','permanent PostgreSQL','runtime user manager','executor heartbeat')): print('MEASURE_PIN %d x%d %s' % (ms,c,n[:60]))
+for n,(ms,c) in sorted(tk.items(), key=lambda kv:-kv[1][0])[:8]: print('MEASURE_TASK %d x%d %s' % (ms,c,n[:70]))
 MEASURE
 node - "$report" <<'REPORT_COMPLETE'
 const fs=require('node:fs');const p=process.argv[2],r=JSON.parse(fs.readFileSync(p,'utf8'));r.status='PASS';r.updatedAt=new Date().toISOString();fs.writeFileSync(p,JSON.stringify(r,null,2)+'\n',{mode:0o600});
