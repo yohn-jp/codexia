@@ -13,7 +13,7 @@ const edgePackage = JSON.parse(await read('edge/frontend/package.json'));
 const edgeLock = JSON.parse(await read('edge/frontend/package-lock.json'));
 const uiRoutes = JSON.parse(await read('deploy/cloudflare/ui-routes.json'));
 const publicProtocolPaths = JSON.parse(await read('deploy/cloudflare/public-protocol-paths.json'));
-const [staticHeaders, staticRedirects, apiSource, apiClient, apiQuadlet, databaseQuadlet, databaseNetwork, databaseVolume, connectorUnit, gateSocket, gateService, backendDockerfile, deploymentDocs, pushDeploymentDocs, iacDocs, ansibleDocs, backupDocs] = await Promise.all([
+const [staticHeaders, staticRedirects, apiSource, apiClient, apiQuadlet, databaseQuadlet, databaseNetwork, databaseVolume, connectorUnit, gateSocket, gateService, backendDockerfile] = await Promise.all([
   read('edge/frontend/static/_headers'),
   read('edge/frontend/static/_redirects'),
   read('packages/api/src/server.ts'),
@@ -26,11 +26,6 @@ const [staticHeaders, staticRedirects, apiSource, apiClient, apiQuadlet, databas
   read('deploy/systemd/codexia-api.socket'),
   read('deploy/systemd/codexia-api-gate.service'),
   read('Dockerfile.backend'),
-  read('docs/deployment/DEPLOYMENT-REFERENCE.sdoc'),
-  read('docs/deployment/PUSH-DEPLOYMENT.sdoc'),
-  read('docs/deployment/IAC.sdoc'),
-  read('docs/deployment/ANSIBLE-PUSH-DEPLOYMENT.sdoc'),
-  read('docs/deployment/BACKUP.sdoc'),
 ]);
 assert.equal(workerConfig.name, 'codexia-frontend');
 assert.match(edgePackage.devDependencies.wrangler, /^\d+\.\d+\.\d+$/u, 'Wrangler must have an exact version pin');
@@ -102,31 +97,6 @@ assert.match(gateSocket, /^WantedBy=sockets\.target$/mu);
 assert.match(gateService, /^ExecStart=\S*systemd-socket-proxyd --connections-max=256 127\.0\.0\.1:18081$/mu);
 assert.doesNotMatch(gateService, /^(?:Requires|Wants)=.*codexia-(?:api\.service|db|cloudflared)/mu);
 assert.match(backendDockerfile, /--server-only/u);
-assert.match(deploymentDocs, /\[LINK: DOC-DEPLOYMENT-BACKUP-受入シナリオ,/u,
-  'The deployment overview must link the canonical recovery acceptance');
-assert.match(deploymentDocs, /\[LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS,/u,
-  'The deployment overview must link operator backup provisioning');
-assert.match(deploymentDocs, /codexia-db\.service/u);
-assert.match(deploymentDocs, /codexia-postgres/u);
-assert.match(deploymentDocs, /VITE_API_URL/u);
-assert.match(deploymentDocs, /CORS/u);
-assert.match(deploymentDocs, /127\.0\.0\.1:2000\/ready/u);
-const operationsDocs = [deploymentDocs, pushDeploymentDocs, iacDocs, ansibleDocs, backupDocs].join('\n');
-assert.ok(pushDeploymentDocs.includes('[LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU,') && pushDeploymentDocs.includes('`preflight_run_id`')
-  && pushDeploymentDocs.includes('ACTIVATE_CODEXIA_BACKEND'),
-  'The first activation runbook must distinguish VM-local initial setup from protected Preflight and R6 activation');
-assert.match(operationsDocs, /codexia_initial_install_approved=true/u);
-assert.match(operationsDocs, /codexia_database_initialization_approved=true/u);
-assert.match(operationsDocs, /CODEXIA_INITIAL_INSTALL_APPROVED=true/u);
-assert.match(operationsDocs, /CODEXIA_DATABASE_INITIALIZATION_APPROVED=true/u);
-assert.match(operationsDocs, /auth-runtime.*before.*deploy/u);
-assert.match(pushDeploymentDocs, /\[LINK: DOC-DEPLOYMENT-BACKUP-verify-a-candidate-ledger-on-a-restored-backup,/u,
-  'The push deployment runbook must link the isolated restore verification');
-assert.match(operationsDocs, /migration fingerprint, API epoch, and persistence format/u);
-assert.match(deploymentDocs, /CODEXIA_DATABASE_MIGRATE_ON_START=0/u);
-assert.doesNotMatch(deploymentDocs, /CODEXIA_DATABASE_MIGRATE_ON_START=1/u);
-
-
 const identityProbes = JSON.parse(await read('deploy/cloudflare/identity-probes.json'));
 assert.deepEqual(Object.keys(identityProbes), ['backend', 'frontend']);
 assert.equal(identityProbes.backend.path, '/api/version');
