@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { access, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, execFile } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -520,6 +520,26 @@ function execute(command, args, { cwd, encoding = 'utf8', env = process.env } = 
   return result;
 }
 
+// Preserve the synchronous helper's result contract for independent child processes.
+function executeAsync(command, args, { cwd, encoding = 'utf8', env = process.env } = {}) {
+  return new Promise((resolve, reject) => {
+    execFile(command, args, { cwd, encoding, env, maxBuffer: 20 * 1024 * 1024 }, (error, stdout, stderr) => {
+      if (error && typeof error.code !== 'number' && !error.signal) {
+        reject(new Error(`Could not run ${command}: ${error.message}`));
+        return;
+      }
+      resolve({ status: error ? (typeof error.code === 'number' ? error.code : null) : 0, stdout, stderr });
+    });
+  });
+}
+
+async function bothCompleted(first, second) {
+  const results = await Promise.allSettled([first, second]);
+  const failed = results.find(result => result.status === 'rejected');
+  if (failed) throw failed.reason;
+  return results.map(result => result.value);
+}
+
 export function collectTraceNodes(value, found = []) {
   if (!value || typeof value !== 'object') return found;
   if (TRACE_NODE_TYPES.has(value._NODE_TYPE)) found.push(value);
@@ -545,7 +565,7 @@ export function validateBaselineTraceIds(baselineNodes, currentNodes) {
 
 async function executeTraceTests(root, tempRoot, reportName, testFiles, env = process.env) {
   const resultPath = path.join(tempRoot, `${reportName}.ndjson`);
-  const result = execute(process.execPath, [
+  const result = await executeAsync(process.execPath, [
     '--test',
     '--test-reporter=tap', '--test-reporter-destination=stdout',
     '--test-reporter=./scripts/strictdoc/case-results.mjs', `--test-reporter-destination=${resultPath}`,
@@ -605,7 +625,7 @@ async function walkFiles(root, relative = '') {
 }
 
 async function runStrictDoc(command, root, inputPath, outputDir, { formats = 'html,json', env = process.env } = {}) {
-  const result = execute(command, [
+  const result = await executeAsync(command, [
     'export', path.resolve(root, inputPath),
     '--config', path.join(root, CONFIG_PATH),
     '--formats', formats,
@@ -742,8 +762,18 @@ async function runVerifier(args) {
     // Use an absolute CLI path only when supplied as a path. Installed commands
     // on PATH remain usable when the baseline is exported from a temp checkout.
     const command = args.strictdoc.includes(path.sep) ? path.resolve(root, args.strictdoc) : args.strictdoc;
-    const baselineNodes = await exportBaselineTraceNodes(command, root, args.baseRef, tempRoot);
-    await runStrictDoc(command, root, 'docs', run1);
+    // The baseline is an independent archived source tree. Keep the two current
+    // exports sequential for the determinism check and avoid shared-source writers.
+    let baselineNodes;
+    if (publicOnly) {
+      [baselineNodes] = await bothCompleted(
+        exportBaselineTraceNodes(command, root, args.baseRef, tempRoot),
+        runStrictDoc(command, root, 'docs', run1),
+      );
+    } else {
+      baselineNodes = await exportBaselineTraceNodes(command, root, args.baseRef, tempRoot);
+      await runStrictDoc(command, root, 'docs', run1);
+    }
     await runStrictDoc(command, root, 'docs', run2);
     const firstJson = JSON.parse(await readFile(path.join(run1, 'json/index.json'), 'utf8'));
     const traceNodes = collectTraceNodes(firstJson);
@@ -834,10 +864,17 @@ async function runVerifier(args) {
         throw new Error(`${node.UID} execution scope conflicts with the trace runner assignment for ${file}`);
       }
     }
-    const nodeTest = await executeTraceTests(root, tempRoot, 'node', nodeFiles);
-    const browserTest = await executeTraceTests(root, tempRoot, 'playwright', browserFiles, {
-      ...process.env, CODEXIA_STRICTDOC_OUTPUT_DIR: finalOutput,
-    });
+    const browserEnv = { ...process.env, CODEXIA_STRICTDOC_OUTPUT_DIR: finalOutput };
+    let nodeTest, browserTest;
+    if (publicOnly) {
+      [nodeTest, browserTest] = await bothCompleted(
+        executeTraceTests(root, tempRoot, 'node', nodeFiles),
+        executeTraceTests(root, tempRoot, 'playwright', browserFiles, browserEnv),
+      );
+    } else {
+      nodeTest = await executeTraceTests(root, tempRoot, 'node', nodeFiles);
+      browserTest = await executeTraceTests(root, tempRoot, 'playwright', browserFiles, browserEnv);
+    }
     const caseExecutions = associateTraceCases(testSources, [...nodeTest.outcomes, ...browserTest.outcomes]);
     const requiredCases = scenarioNodes.filter(node => node.EXECUTION_SCOPE !== 'PRODUCT');
     const caseById = new Map(caseExecutions.map(outcome => [outcome.testId, outcome]));
