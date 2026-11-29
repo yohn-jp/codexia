@@ -4,13 +4,14 @@ import { recipe } from '@vanilla-extract/recipes';
 export const review = style({
   container: 'module-review / inline-size',
   minWidth: '0',
-  marginTop: '1.35rem',
+  margin: '1.35rem 0 1rem',
   padding: 'clamp(0.75rem, 2.2cqi, 1.4rem)',
   border: '0',
   borderTop: '2px solid var(--accent)',
   borderRadius: '0',
   color: 'var(--ink)',
   background: 'transparent',
+  '@media': { print: { display: 'none !important' } },
 });
 
 export const masthead = style({

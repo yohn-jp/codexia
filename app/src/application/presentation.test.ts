@@ -7,10 +7,18 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 // The Node/tsx SSR test does not run Vite's vanilla-extract transform.
 // Evaluate the real recipe once in its file scope before loading consumers.
-for (const name of ['button', 'field', 'status', 'badge', 'diff-mark', 'disclosure']) {
-  setFileScope(`src/ui/${name}.css.ts`, '@codexia/app');
+for (const path of [
+  'src/ui/button.css.ts',
+  'src/ui/field.css.ts',
+  'src/ui/status.css.ts',
+  'src/ui/badge.css.ts',
+  'src/ui/diff-mark.css.ts',
+  'src/ui/disclosure.css.ts',
+  'src/contributions/ContributionHost.css.ts',
+]) {
+  setFileScope(path, '@codexia/app');
   try {
-    await import(`../ui/${name}.css`);
+    await import(`../${path.slice('src/'.length, -'.css.ts'.length)}.css`);
   } finally {
     endFileScope();
   }

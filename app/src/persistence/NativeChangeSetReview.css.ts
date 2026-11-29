@@ -104,7 +104,13 @@ export const coreFeed = style({
 });
 export const coreFeedIntro = style({ margin: '0.4rem 0 0.65rem', color: 'var(--muted)', fontSize: '0.8rem', lineHeight: '1.55' });
 export const coreList = style({ display: 'grid', gap: '0.55rem', margin: '0', padding: '0', listStyle: 'none' });
-export const coreCard = style({ margin: '0' });
+export const coreCard = style({
+  margin: '0',
+  padding: '0.9rem',
+  border: '1px solid var(--line)',
+  borderRadius: '0.5rem',
+  background: 'var(--proposal-bg)',
+});
 export const coreMeta = style({ ...metaRowBase, gap: '0.6rem' });
 export const coreTitle = style({ color: 'var(--ink)', fontSize: '0.84rem', letterSpacing: 'normal', overflowWrap: 'anywhere' });
 export const coreNote = style({ margin: '0.35rem 0', color: 'var(--muted)', fontSize: '0.77rem', lineHeight: '1.5' });
@@ -404,7 +410,18 @@ export const preBlock = recipe({
         background: 'var(--paper)',
       },
       diffRow: { ...preStandard, maxHeight: '12rem' },
-      core: { maxHeight: '18rem', margin: '0', fontSize: '0.72rem', lineHeight: 'inherit' },
+      core: {
+        maxHeight: '24rem',
+        margin: '0',
+        padding: '0.8rem',
+        border: '1px solid var(--line)',
+        overflow: 'auto',
+        background: 'var(--paper)',
+        whiteSpace: 'pre-wrap',
+        overflowWrap: 'anywhere',
+        fontSize: '0.72rem',
+        lineHeight: 'inherit',
+      },
     },
   },
   defaultVariants: { variant: 'standard' },
