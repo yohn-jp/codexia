@@ -4,7 +4,6 @@ import { BackupOverview } from './BackupOverview';
 import { useBackupRead } from './backup-actions';
 import { type BackupRun, backupConsoleClient, backupId } from './backup-client';
 import * as styles from './backup-console.css';
-import * as consoleStyles from './console.css';
 import {
   BackupDetails,
   BackupFeedback,
@@ -15,14 +14,15 @@ import {
   backupTime,
   backupValue,
 } from './backup-view';
+import * as consoleStyles from './console.css';
 
 const root = '/console/backups';
 const pages = [
   [root, '保全状況'],
-  [root + '/destination', '保存先設定'],
-  [root + '/verification', '接続検証'],
-  [root + '/history', '保全履歴'],
-  [root + '/recovery', '復旧の証拠'],
+  [`${root}/destination`, '保存先設定'],
+  [`${root}/verification`, '接続検証'],
+  [`${root}/history`, '保全履歴'],
+  [`${root}/recovery`, '復旧の証拠'],
 ] as const;
 export function BackupConsole({ href, onReauthenticate }: { href: BackupHref; onReauthenticate: () => void }) {
   const pathname = window.location.pathname.replace(/\/$/u, '');
@@ -35,13 +35,13 @@ export function BackupConsole({ href, onReauthenticate }: { href: BackupHref; on
           </a>
         ))}
       </nav>
-      {pathname === root + '/destination' ? (
+      {pathname === `${root}/destination` ? (
         <BackupDestination href={href} onReauthenticate={onReauthenticate} />
-      ) : pathname === root + '/verification' ? (
+      ) : pathname === `${root}/verification` ? (
         <BackupVerification href={href} onReauthenticate={onReauthenticate} />
-      ) : pathname === root + '/history' ? (
+      ) : pathname === `${root}/history` ? (
         <BackupHistory href={href} onReauthenticate={onReauthenticate} />
-      ) : pathname === root + '/recovery' ? (
+      ) : pathname === `${root}/recovery` ? (
         <BackupRecovery onReauthenticate={onReauthenticate} />
       ) : (
         <BackupOverview href={href} onReauthenticate={onReauthenticate} />
@@ -116,7 +116,7 @@ export function BackupHistory({ href, onReauthenticate }: { href: BackupHref; on
             </a>
           )}
           <p>
-            <a className={`codexia-console__link ${consoleStyles.link}`} href={href(root + '/recovery')}>
+            <a className={`codexia-console__link ${consoleStyles.link}`} href={href(`${root}/recovery`)}>
               独立した復元試験の証拠
             </a>
           </p>

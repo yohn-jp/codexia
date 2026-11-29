@@ -9,7 +9,7 @@ const root = '/console/backups';
 export type BackupHref = (path: string) => string;
 
 export function backupQuery(href: BackupHref, page: 'history', params: { run?: string; cursor?: string }) {
-  const url = new URL(href(root + '/' + page), window.location.origin);
+  const url = new URL(href(`${root}/${page}`), window.location.origin);
   for (const [key, value] of Object.entries(params)) {
     if (value) url.searchParams.set(key, value);
   }
@@ -35,7 +35,8 @@ const errorMessages: Readonly<Record<string, string>> = {
 export function backupErrorText(error: unknown): string {
   if (error instanceof BackupPasskeyError) return 'パスキーでの再認証を確認できませんでした。操作を送信する前に再認証してください。';
   if (!(error instanceof ApiError)) return '接続または結果を確認できません。通信を確認して状態を再取得してください。';
-  if (Object.hasOwn(errorMessages, error.code)) return errorMessages[error.code]!;
+  const known = Object.hasOwn(errorMessages, error.code) ? errorMessages[error.code] : undefined;
+  if (known !== undefined) return known;
   switch (error.status) {
     case 401:
       return '所有者セッションが失効しました。サインインしてください。';

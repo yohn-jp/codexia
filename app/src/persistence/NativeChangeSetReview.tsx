@@ -1,14 +1,12 @@
-import type { ChangeSet, ChangeSetApplicationResult, ChangeSetOperation, SaveEvidenceAnchorCommand } from '@codexia/persistence-contracts';
+import type { ChangeSet, ChangeSetOperation, SaveEvidenceAnchorCommand } from '@codexia/persistence-contracts';
 import { useActorRef, useSelector } from '@xstate/react';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type AuthorReviewFeedItem, api } from '../api';
 import { ApiError } from '../api-error';
 import { Button } from '../ui/Button';
-import { createNativeReviewMachine } from './native-review-machine';
 import * as styles from './NativeChangeSetReview.css';
-
-type Detail = { changeSet: ChangeSet; receipt?: ChangeSetApplicationResult };
+import { createNativeReviewMachine } from './native-review-machine';
 
 function errorText(error: unknown): string {
   if (error instanceof ApiError && (error.status === 409 || error.status === 412))
@@ -102,23 +100,23 @@ function operationTarget(operation: ChangeSetOperation): string {
     case 'document.create':
       return operation.command.title;
     case 'module.record.save':
-      return operation.command.moduleId + ' · ' + operation.command.key;
+      return `${operation.command.moduleId} · ${operation.command.key}`;
     case 'knowledge.node.save':
       return operation.command.name || operation.command.id;
     case 'knowledge.alias.save':
       return operation.command.surface || operation.command.nodeId;
     case 'knowledge.relation.save':
-      return operation.command.sourceId + ' → ' + operation.command.targetId;
+      return `${operation.command.sourceId} → ${operation.command.targetId}`;
     case 'evidence.anchor.save':
-      return '原稿 ' + operation.command.documentId;
+      return `原稿 ${operation.command.documentId}`;
     case 'evidence.mention.save':
-      return '知識 ' + operation.command.nodeId;
+      return `知識 ${operation.command.nodeId}`;
     case 'evidence.assertion.save':
       return operation.command.id;
     case 'evidence.assertion.link':
       return operation.command.assertionId;
     case 'knowledge.merge':
-      return mergePlanName(operation.command.plan, 'source') + ' → ' + mergePlanName(operation.command.plan, 'target');
+      return `${mergePlanName(operation.command.plan, 'source')} → ${mergePlanName(operation.command.plan, 'target')}`;
     default:
       return '対象を確認できません';
   }
@@ -148,7 +146,7 @@ function operationFields(operation: ChangeSetOperation): ReviewField[] {
       ];
     case 'document.save':
       return [
-        { label: '変更箇所', value: operation.command.changes.length + '件' },
+        { label: '変更箇所', value: `${operation.command.changes.length}件` },
         { label: '基準Revision', value: operation.command.baseRevisionId },
       ];
     case 'document.restore':
@@ -182,7 +180,7 @@ function operationFields(operation: ChangeSetOperation): ReviewField[] {
       return [
         { label: '文書ID', value: operation.command.documentId },
         { label: 'Revision', value: operation.command.revisionId },
-        { label: '引用範囲', value: operation.command.fromUtf16 + '–' + operation.command.toUtf16 },
+        { label: '引用範囲', value: `${operation.command.fromUtf16}–${operation.command.toUtf16}` },
         { label: '状態', value: operation.command.status },
       ];
     case 'evidence.mention.save':
@@ -235,7 +233,7 @@ function beforeSummary(operation: ChangeSetOperation): string {
   if (operation.type === 'document.create') return '新規文書';
   const version = versionValue(operation);
   if (version === null) return '新規登録';
-  if (typeof version === 'number') return '変更前の値は提案に含まれていません（version ' + version + '）';
+  if (typeof version === 'number') return `変更前の値は提案に含まれていません（version ${version}）`;
   if (operation.type === 'document.save') return '基準Revisionの本文を取得して照合します';
   if (operation.type === 'document.restore') return '基準Revisionの本文を取得して照合します';
   return '変更前を確認できません';
@@ -340,8 +338,7 @@ function DocumentBodyReview({ projectId, operation }: { projectId: string; opera
     );
   }
   if (operation.type === 'document.save') {
-    if (result && 'error' in result)
-      return <p className={styles.notice({ tone: 'error' })}>変更前を確認できません。{result.error}</p>;
+    if (result && 'error' in result) return <p className={styles.notice({ tone: 'error' })}>変更前を確認できません。{result.error}</p>;
     if (!result) return <p className={styles.notice({ tone: 'pending' })}>基準Revisionを照合しています。</p>;
     return (
       <section className={styles.diffList} aria-label="検証済み原稿差分">
@@ -572,7 +569,14 @@ export function NativeChangeSetReview({
       </header>
       <div className={`native-review-toolbar ${styles.toolbar}`}>
         <span className={styles.toolbarLabel}>この作品の変更記録</span>
-        <Button tone="outline" size="control" type="button" className={styles.refreshButton} disabled={busy} onClick={() => load(selectedId)}>
+        <Button
+          tone="outline"
+          size="control"
+          type="button"
+          className={styles.refreshButton}
+          disabled={busy}
+          onClick={() => load(selectedId)}
+        >
           最新状態を再確認
         </Button>
         {loading && (
@@ -664,7 +668,9 @@ export function NativeChangeSetReview({
                 const target = operation ? [...new Set(item.operations.map(operationTarget))].join(' / ') : '提案payloadを確認してください';
                 return (
                   <li key={item.id} className={styles.changesetItem}>
-                    <Button tone="outline" size="control"
+                    <Button
+                      tone="outline"
+                      size="control"
                       type="button"
                       className={`native-changeset-select ${styles.changesetSelect}`}
                       data-ux-control="REV-01.A"
@@ -707,7 +713,9 @@ export function NativeChangeSetReview({
                 <header className={styles.detailHeader}>
                   <div>
                     <div className={styles.detailMeta}>
-                      <span className={styles.reviewState({ status: current.status, context: 'detail' })}>{statusLabel(current.status)}</span>
+                      <span className={styles.reviewState({ status: current.status, context: 'detail' })}>
+                        {statusLabel(current.status)}
+                      </span>
                       <span className={styles.metaLabel}>提案の詳細</span>
                     </div>
                     <h3 className={styles.detailTitle}>{firstOperation ? operationLabel(firstOperation) : '提案内容を確認できません'}</h3>
@@ -745,7 +753,7 @@ export function NativeChangeSetReview({
                     <p className={styles.notice({ tone: 'error' })}>提案に操作が含まれていないため、変更内容を確認できません。</p>
                   )}
                   {current.operations.map((operation, index) => (
-                    <section className={styles.operation} key={operation.type + ':' + index}>
+                    <section className={styles.operation} key={`${operation.type}:${index}`}>
                       <div className={styles.operationHeading}>
                         <span className={styles.operationNumber}>{index + 1}</span>
                         <div>
@@ -817,22 +825,26 @@ export function NativeChangeSetReview({
                       )}
                       {operation.type === 'evidence.anchor.save' && (
                         <div className={styles.evidence}>
-                          <Button tone="outline" size="control"
+                          <Button
+                            tone="outline"
+                            size="control"
                             type="button"
                             className={styles.evidenceAction}
                             disabled={busy || loading}
-                            onClick={() => void inspectSource(operation.command, current.id + ':' + index)}
+                            onClick={() => void inspectSource(operation.command, `${current.id}:${index}`)}
                           >
                             引用元Revisionを確認
                           </Button>
-                          {sourceQuote?.key === current.id + ':' + index && (
+                          {sourceQuote?.key === `${current.id}:${index}` && (
                             <div className={styles.quote}>
                               <q className={styles.quoteText}>{sourceQuote.quote}</q>
                               <p className={styles.quoteMeta}>
                                 Revision: <code>{operation.command.revisionId}</code> · {operation.command.status}
                               </p>
                               {onOpenSource && (
-                                <Button tone="outline" size="control"
+                                <Button
+                                  tone="outline"
+                                  size="control"
                                   type="button"
                                   className={styles.evidenceAction}
                                   onClick={() =>
@@ -909,7 +921,9 @@ export function NativeChangeSetReview({
                   {current.status === 'proposed' && (
                     <>
                       <p className={styles.actionsNote}>承認後も正本は変わりません。適用前に同じ提案の内容とversionを再確認します。</p>
-                      <Button tone="outline" size="control"
+                      <Button
+                        tone="outline"
+                        size="control"
                         type="button"
                         data-ux-control="REV-02.A"
                         disabled={!canWrite || busy || reviewNeedsRefresh}
@@ -931,7 +945,9 @@ export function NativeChangeSetReview({
                   {current.status === 'approved' && (
                     <>
                       <p className={styles.actionsNote}>承認済みです。適用まではPostgreSQLの正本は変更されません。</p>
-                      <Button tone="outline" size="control"
+                      <Button
+                        tone="outline"
+                        size="control"
                         type="button"
                         data-ux-control="REV-02.A"
                         disabled={!canWrite || busy || reviewNeedsRefresh}

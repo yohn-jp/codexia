@@ -1,4 +1,6 @@
 import { type FormEvent, useCallback } from 'react';
+import { Button } from '../ui/Button';
+import { CheckInput } from '../ui/Field';
 import {
   backupObservation,
   beginBackupAction,
@@ -21,8 +23,6 @@ import {
   backupValue,
 } from './backup-view';
 import * as consoleStyles from './console.css';
-import { Button } from '../ui/Button';
-import { CheckInput } from '../ui/Field';
 
 export function BackupOverview({ href, onReauthenticate }: { href: BackupHref; onReauthenticate: () => void }) {
   const load = useCallback(async (signal: AbortSignal) => {
@@ -151,7 +151,10 @@ export function BackupOverview({ href, onReauthenticate }: { href: BackupHref; o
             <h3 id="manual-backup-heading">手動バックアップ</h3>
             {recordedRun && (
               <p>
-                <a className={`codexia-console__link ${consoleStyles.link}`} href={backupQuery(href, 'history', { run: recordedRun.runId })}>
+                <a
+                  className={`codexia-console__link ${consoleStyles.link}`}
+                  href={backupQuery(href, 'history', { run: recordedRun.runId })}
+                >
                   前回要求したバックアップ
                 </a>
                 {' · '}

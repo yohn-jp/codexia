@@ -1,5 +1,5 @@
-import { recipe } from '@vanilla-extract/recipes';
 import { style } from '@vanilla-extract/css';
+import { recipe } from '@vanilla-extract/recipes';
 
 /** Outline tree (作品の構成). The outline owns the look of its own rows, buttons and metadata. */
 

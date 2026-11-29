@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { EditorState, Text, type Transaction } from '@codemirror/state';
+import { endFileScope, setFileScope } from '@vanilla-extract/css/fileScope';
 import { resolveBracketInput } from './editor/cm/bracketLogic';
 import { dispatchManuscriptTransactions } from './editor/cm/editability';
 import { ellipsisNormalizeExtension, normalizeEllipsisInsert } from './editor/cm/ellipsisNormalize';
 import { externalDocumentSync } from './editor/cm/textAnchorDecorations';
 import { clampPageIndex, measureColumnPageCount, pageTranslateX, tapZoneAtX } from './editor/readingMetrics';
-import { endFileScope, setFileScope } from '@vanilla-extract/css/fileScope';
 import { normalizeTypographySettings, typographyPresetValues } from './editor/typography';
 import { planWritingSymbol } from './editor/writingSymbols';
 

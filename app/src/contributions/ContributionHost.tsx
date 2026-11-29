@@ -15,8 +15,8 @@ import { moduleBrowserLoaders } from '../generated/browser-modules';
 import type { BrowserJournal, JournalProposalOwnership } from '../storage/journal';
 import { Select } from '../ui/Field';
 import { StatusMessage } from '../ui/StatusMessage';
-import { discoverableContributions, workspaceContributions } from './catalog';
 import * as styles from './ContributionHost.css';
+import { discoverableContributions, workspaceContributions } from './catalog';
 
 const NATIVE_REVIEW_REFERENCE_ACTIONS = new Set([
   'publishing.episodes.propose',
@@ -70,7 +70,9 @@ export function ContributionHost({
 
   return (
     <section className={`contribution-host contribution-host-${slot} ${styles.host}`} aria-labelledby={headingId}>
-      <h2 id={headingId} className={styles.heading}>{SLOT_LABELS[slot]}</h2>
+      <h2 id={headingId} className={styles.heading}>
+        {SLOT_LABELS[slot]}
+      </h2>
       <label className="contribution-selector" htmlFor={selectorId}>
         <span>機能を選択</span>
         <Select id={selectorId} value={selected?.id ?? ''} onChange={event => setSelection(event.currentTarget.value)}>

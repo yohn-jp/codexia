@@ -6,9 +6,9 @@ import { OwnerIdentityPanel } from '../settings/OwnerIdentityPanel';
 import { Button } from '../ui/Button';
 import { BackupConsole } from './BackupConsole';
 import { ConsoleSetup } from './ConsoleSetup';
+import * as styles from './console.css';
 import { consumeConsoleReturnLocation, resolveConsoleReturnLocation } from './console-return';
 import { checkOwnerSession, type OwnerSessionState } from './console-session';
-import * as styles from './console.css';
 
 const SECTIONS = [
   { path: '/console/security', title: 'セキュリティ', description: 'Passkeyとセッションを管理します。' },
@@ -151,7 +151,10 @@ export function ConsoleEntry() {
         <div className={styles.wrap}>
           <header className={styles.masthead}>
             <a className={styles.brand} href="/desktop/" aria-label="Codexiaへ戻る">
-              Codexia<span className={styles.brandMark} aria-hidden="true">.</span>
+              Codexia
+              <span className={styles.brandMark} aria-hidden="true">
+                .
+              </span>
             </a>
             <Button tone="quiet" type="button" className={styles.returnButton} onClick={returnToAuthoring}>
               執筆画面へ戻る
@@ -168,7 +171,10 @@ export function ConsoleEntry() {
         <div className={styles.wrap}>
           <header className={styles.masthead}>
             <a className={styles.brand} href="/desktop/">
-              Codexia<span className={styles.brandMark} aria-hidden="true">.</span>
+              Codexia
+              <span className={styles.brandMark} aria-hidden="true">
+                .
+              </span>
             </a>
           </header>
           <section className={styles.panel}>
@@ -193,7 +199,10 @@ export function ConsoleEntry() {
         <div className={styles.wrap}>
           <header className={styles.masthead}>
             <a className={styles.brand} href="/desktop/">
-              Codexia<span className={styles.brandMark} aria-hidden="true">.</span>
+              Codexia
+              <span className={styles.brandMark} aria-hidden="true">
+                .
+              </span>
             </a>
           </header>
           <section className={styles.panel}>
@@ -215,7 +224,10 @@ export function ConsoleEntry() {
         <div className={styles.wrap}>
           <header className={styles.masthead}>
             <a className={styles.brand} href="/desktop/">
-              Codexia<span className={styles.brandMark} aria-hidden="true">.</span>
+              Codexia
+              <span className={styles.brandMark} aria-hidden="true">
+                .
+              </span>
             </a>
             <Button tone="quiet" type="button" className={styles.returnButton} onClick={returnToAuthoring}>
               執筆画面へ戻る
@@ -248,7 +260,10 @@ export function ConsoleEntry() {
         <div className={styles.wrap}>
           <header className={styles.masthead}>
             <a className={styles.brand} href="/desktop/">
-              Codexia<span className={styles.brandMark} aria-hidden="true">.</span>
+              Codexia
+              <span className={styles.brandMark} aria-hidden="true">
+                .
+              </span>
             </a>
             <Button tone="quiet" type="button" className={styles.returnButton} onClick={returnToAuthoring}>
               執筆画面へ戻る
@@ -259,7 +274,9 @@ export function ConsoleEntry() {
             <h1 id="console-title" className={styles.heading}>
               所有者としてサインイン
             </h1>
-            <p className={styles.lead}>管理画面へ入るには、登録済みのBetter Authセッションを確認します。作品用APIトークンは管理権限として使いません。</p>
+            <p className={styles.lead}>
+              管理画面へ入るには、登録済みのBetter Authセッションを確認します。作品用APIトークンは管理権限として使いません。
+            </p>
             {message && (
               <p className={styles.alert} role="alert">
                 {message}
@@ -305,7 +322,10 @@ export function ConsoleEntry() {
         <div className={styles.wrap}>
           <header className={styles.masthead}>
             <a className={styles.brand} href="/desktop/">
-              Codexia<span className={styles.brandMark} aria-hidden="true">.</span>
+              Codexia
+              <span className={styles.brandMark} aria-hidden="true">
+                .
+              </span>
             </a>
             <Button tone="quiet" type="button" className={styles.returnButton} onClick={returnToAuthoring}>
               執筆画面へ戻る
@@ -334,7 +354,10 @@ export function ConsoleEntry() {
       <div className={styles.wrap}>
         <header className={styles.masthead}>
           <a className={styles.brand} href="/desktop/" aria-label="Codexiaへ戻る">
-            Codexia<span className={styles.brandMark} aria-hidden="true">.</span>
+            Codexia
+            <span className={styles.brandMark} aria-hidden="true">
+              .
+            </span>
           </a>
           <div className={styles.mastheadActions}>
             <span className={styles.session} role="status">

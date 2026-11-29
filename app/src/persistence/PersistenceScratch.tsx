@@ -1,9 +1,9 @@
-import { Button } from '../ui/Button';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import type { BrowserJournal, ScratchPayloadReference, ScratchPayloadWrite, ScratchSnapshot } from '../storage/journal';
-import * as scratch from './PersistenceScratch.css';
+import { Button } from '../ui/Button';
 import { fieldStyle } from '../ui/field.css';
+import * as scratch from './PersistenceScratch.css';
 
 interface ScratchNoteRequest {
   idempotencyKey: string;
@@ -448,7 +448,9 @@ export function PersistenceScratch({
       {draft.pendingNoteRequest && !pendingMatchesCurrent && (
         <p role="status">前回送信した内容の保存結果が未確認です。照合では現在のスクラッチを保持します。</p>
       )}
-      <Button tone="outline" size="control"
+      <Button
+        tone="outline"
+        size="control"
         type="button"
         disabled={!canCreateNote || loading || saving || (!draft.text && !draft.images.length && !draft.pendingNoteRequest)}
         onClick={() => void saveNote()}

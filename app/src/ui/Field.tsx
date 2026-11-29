@@ -5,7 +5,10 @@ function join(variantClass: string, className?: string): string {
   return className ? `${variantClass} ${className}` : variantClass;
 }
 
-export function TextInput({ className, ...props }: Omit<ComponentPropsWithRef<'input'>, 'type'> & { type?: 'text' | 'email' | 'url' | 'password' | 'search' | 'number' }) {
+export function TextInput({
+  className,
+  ...props
+}: Omit<ComponentPropsWithRef<'input'>, 'type'> & { type?: 'text' | 'email' | 'url' | 'password' | 'search' | 'number' }) {
   return <input {...props} className={join(fieldStyle({ control: 'text' }), className)} />;
 }
 

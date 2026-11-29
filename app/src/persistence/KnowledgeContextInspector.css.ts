@@ -575,4 +575,3 @@ export const conflicts = style({
   lineHeight: '1.5',
   overflowWrap: 'anywhere',
 });
-

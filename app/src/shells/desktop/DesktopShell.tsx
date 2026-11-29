@@ -44,7 +44,14 @@ export function DesktopShell({
             </nav>
           </div>
           <div className={styles.mastheadActions}>
-            <Button type="button" tone="chrome" size="dense" data-ux-control="PREF-01.A" className={styles.consoleLink} onClick={requestConsoleNavigation}>
+            <Button
+              type="button"
+              tone="chrome"
+              size="dense"
+              data-ux-control="PREF-01.A"
+              className={styles.consoleLink}
+              onClick={requestConsoleNavigation}
+            >
               管理コンソール
             </Button>
             <IdentityManagementPanel placement="desktop" />

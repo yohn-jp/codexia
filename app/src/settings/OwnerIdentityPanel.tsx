@@ -2,6 +2,10 @@ import { useActorRef, useSelector } from '@xstate/react';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { authClient } from '../auth-client';
 import { checkOwnerSession } from '../console/console-session';
+import { Button } from '../ui/Button';
+import { StatusMessage } from '../ui/StatusMessage';
+import * as styles from './identity-management.css';
+import { createOwnerGrantRevocationMachine } from './owner-grant-revocation-machine';
 import {
   fetchOwnerIdentity,
   type OwnerConsent,
@@ -9,10 +13,6 @@ import {
   OwnerSecurityRequestError,
   revokeOwnerConsent,
 } from './owner-security-client';
-import { StatusMessage } from '../ui/StatusMessage';
-import { Button } from '../ui/Button';
-import * as styles from './identity-management.css';
-import { createOwnerGrantRevocationMachine } from './owner-grant-revocation-machine';
 
 type IdentityState = { status: 'loading' | 'unavailable' } | { status: 'ready'; identity: OwnerIdentity };
 type AuthResult<T> = { data?: T | null; error?: unknown };
@@ -150,7 +150,9 @@ export function OwnerIdentityPanel({ headingLevel = 3 }: { oidcConfigured?: bool
   return (
     <>
       <section className={styles.section} aria-labelledby={`${id}-oidc`}>
-        <Heading className={headingClass} id={`${id}-oidc`}>外部IDプロバイダー</Heading>
+        <Heading className={headingClass} id={`${id}-oidc`}>
+          外部IDプロバイダー
+        </Heading>
         {state.status === 'loading' && (
           <p className={styles.intro} role="status">
             設定状態を確認しています。
@@ -167,7 +169,9 @@ export function OwnerIdentityPanel({ headingLevel = 3 }: { oidcConfigured?: bool
         {providerStatus === 'not-configured' && <p className={styles.intro}>外部IDプロバイダーは未設定です。</p>}
       </section>
       <section className={styles.section} aria-labelledby={`${id}-consents`}>
-        <Heading className={headingClass} id={`${id}-consents`}>アプリに保存した同意</Heading>
+        <Heading className={headingClass} id={`${id}-consents`}>
+          アプリに保存した同意
+        </Heading>
         {state.status === 'loading' && (
           <p className={styles.hint} role="status">
             同意を読み込んでいます。
@@ -178,8 +182,8 @@ export function OwnerIdentityPanel({ headingLevel = 3 }: { oidcConfigured?: bool
             <StatusMessage tone="error" className={styles.errorBox} role="alert">
               同意を読み込めませんでした。
             </StatusMessage>
-            <Button tone="quiet"
-             
+            <Button
+              tone="quiet"
               type="button"
               onClick={() => {
                 setState({ status: 'loading' });
@@ -200,7 +204,7 @@ export function OwnerIdentityPanel({ headingLevel = 3 }: { oidcConfigured?: bool
                 return (
                   <li className={styles.listItem} key={consent.id}>
                     <div className={styles.itemMain}>
-                      <h4 className={styles.heading({ level: 'h4' })} >{client?.name ?? consent.clientId}</h4>
+                      <h4 className={styles.heading({ level: 'h4' })}>{client?.name ?? consent.clientId}</h4>
                       <p className={styles.meta}>{consent.clientId}</p>
                       <p className={styles.meta}>{consent.scopes.length ? consent.scopes.join('、') : 'スコープなし'}</p>
                       <p className={styles.meta}>更新: {formatDate(consent.updatedAt)}</p>
@@ -214,18 +218,13 @@ export function OwnerIdentityPanel({ headingLevel = 3 }: { oidcConfigured?: bool
                         <Button tone="dangerOutline" type="button" disabled={busy} onClick={() => withdraw(consent)}>
                           {busy ? '再認証・取り消し中…' : 'パスキーで認証して取り消す'}
                         </Button>
-                        <Button tone="quiet"
-                         
-                          type="button"
-                          disabled={busy}
-                          onClick={() => setConfirmingId(null)}
-                        >
+                        <Button tone="quiet" type="button" disabled={busy} onClick={() => setConfirmingId(null)}>
                           戻る
                         </Button>
                       </div>
                     ) : (
-                      <Button tone="quiet"
-                       
+                      <Button
+                        tone="quiet"
                         type="button"
                         disabled={revocationBusy}
                         onClick={() => {

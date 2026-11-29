@@ -1,4 +1,6 @@
 import { type FormEvent, useCallback, useState } from 'react';
+import { Button } from '../ui/Button';
+import { CheckInput } from '../ui/Field';
 import {
   backupObservation,
   beginBackupAction,
@@ -13,8 +15,6 @@ import { type BackupConfiguration, type BackupDraftInput, backupConsoleClient } 
 import * as styles from './backup-console.css';
 import { BackupDetails, BackupFeedback, type BackupHref, BackupRefresh, backupStateLabel, backupTime, backupValue } from './backup-view';
 import * as consoleStyles from './console.css';
-import { Button } from '../ui/Button';
-import { CheckInput } from '../ui/Field';
 
 interface Props {
   href: BackupHref;
@@ -272,7 +272,13 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
               </label>
               <label className={styles.field}>
                 セッショントークン（任意）
-                <input className={consoleStyles.pageField} name="sessionToken" type="password" autoComplete="new-password" maxLength={4096} />
+                <input
+                  className={consoleStyles.pageField}
+                  name="sessionToken"
+                  type="password"
+                  autoComplete="new-password"
+                  maxLength={4096}
+                />
               </label>
             </>
           )}

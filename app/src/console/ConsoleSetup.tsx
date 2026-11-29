@@ -176,12 +176,36 @@ export function ConsoleSetup({ consoleUrl }: { readonly consoleUrl: string }) {
       <h1 id="console-title" ref={heading} tabIndex={-1} className={styles.heading}>
         {headingText}
       </h1>
-      {current === 'checking' && <p role="status" className={styles.lead}>登録状況を確認しています。</p>}
-      {current === 'unavailable' && <p role="status" className={styles.lead}>登録状況を確認できません。接続を確認して再試行してください。</p>}
-      {current === 'waiting' && <p role="status" className={styles.lead}>初回登録を準備しています。構築担当者からキーを受け取ったら更新してください。</p>}
-      {current === 'blocked' && <p role="status" className={styles.lead}>この環境では初回登録を開始できません。復旧状況を構築担当者に確認してください。</p>}
-      {current === 'expired' && <p role="status" className={styles.lead}>初期登録キーの有効期限が切れました。構築担当者に再発行を依頼してください。</p>}
-      {current === 'active' && <p role="status" className={styles.lead}>初回登録は完了しています。管理コンソールでPasskeyを使ってサインインできます。</p>}
+      {current === 'checking' && (
+        <p role="status" className={styles.lead}>
+          登録状況を確認しています。
+        </p>
+      )}
+      {current === 'unavailable' && (
+        <p role="status" className={styles.lead}>
+          登録状況を確認できません。接続を確認して再試行してください。
+        </p>
+      )}
+      {current === 'waiting' && (
+        <p role="status" className={styles.lead}>
+          初回登録を準備しています。構築担当者からキーを受け取ったら更新してください。
+        </p>
+      )}
+      {current === 'blocked' && (
+        <p role="status" className={styles.lead}>
+          この環境では初回登録を開始できません。復旧状況を構築担当者に確認してください。
+        </p>
+      )}
+      {current === 'expired' && (
+        <p role="status" className={styles.lead}>
+          初期登録キーの有効期限が切れました。構築担当者に再発行を依頼してください。
+        </p>
+      )}
+      {current === 'active' && (
+        <p role="status" className={styles.lead}>
+          初回登録は完了しています。管理コンソールでPasskeyを使ってサインインできます。
+        </p>
+      )}
       {typeof status !== 'string' && status.state === 'owner-enrolled' && (
         <>
           <p role="status" className={styles.lead}>
@@ -196,10 +220,14 @@ export function ConsoleSetup({ consoleUrl }: { readonly consoleUrl: string }) {
         <>
           <p className={styles.lead}>初期登録キーと、画面ロックやセキュリティキーで本人確認できる端末をご用意ください。</p>
           {!webAuthnSupported && (
-            <p role="status" className={styles.lead}>このブラウザーではPasskeyを作成できません。対応ブラウザーまたは別の端末で開いてください。</p>
+            <p role="status" className={styles.lead}>
+              このブラウザーではPasskeyを作成できません。対応ブラウザーまたは別の端末で開いてください。
+            </p>
           )}
           <form className={styles.setupForm} onSubmit={submitKey} autoComplete="off">
-            <label className={styles.setupLabel} htmlFor="setup-key">初期登録キー</label>
+            <label className={styles.setupLabel} htmlFor="setup-key">
+              初期登録キー
+            </label>
             <input
               id="setup-key"
               className={styles.pageField}
@@ -218,7 +246,9 @@ export function ConsoleSetup({ consoleUrl }: { readonly consoleUrl: string }) {
                 setMessage('');
               }}
             />
-            <small id="setup-key-note" className={styles.setupHint}>構築担当者から受け取ったキーを貼り付けてください。有効期限は発行から24時間です。</small>
+            <small id="setup-key-note" className={styles.setupHint}>
+              構築担当者から受け取ったキーを貼り付けてください。有効期限は発行から24時間です。
+            </small>
             <Button type="submit" className={styles.setupSubmit} disabled={busy || !webAuthnSupported}>
               キーを確認
             </Button>
@@ -229,7 +259,9 @@ export function ConsoleSetup({ consoleUrl }: { readonly consoleUrl: string }) {
         <>
           <p className={styles.lead}>管理コンソールで使用する表示名と連絡先メールアドレスを入力します。</p>
           <form className={styles.setupForm} onSubmit={submitProfile}>
-            <label className={styles.setupLabel} htmlFor="setup-name">表示名</label>
+            <label className={styles.setupLabel} htmlFor="setup-name">
+              表示名
+            </label>
             <input
               id="setup-name"
               className={styles.pageField}
@@ -240,7 +272,9 @@ export function ConsoleSetup({ consoleUrl }: { readonly consoleUrl: string }) {
               value={name}
               onChange={event => setName(event.target.value)}
             />
-            <label className={styles.setupLabel} htmlFor="setup-email">連絡先メールアドレス</label>
+            <label className={styles.setupLabel} htmlFor="setup-email">
+              連絡先メールアドレス
+            </label>
             <input
               id="setup-email"
               className={styles.pageField}

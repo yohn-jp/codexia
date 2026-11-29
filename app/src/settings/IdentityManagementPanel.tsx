@@ -5,12 +5,12 @@ import { authClient } from '../auth-client';
 import { checkOwnerSession } from '../console/console-session';
 import { fetchAuthMethodAvailability } from '../oauth-login';
 import { Button } from '../ui/Button';
-import { OwnerIdentityPanel } from './OwnerIdentityPanel';
-import { createOwnerPasskeyReauthMachine } from './owner-passkey-reauth-machine';
-import { confirmAuthMutation, outcomeWasUnconfirmed } from './owner-security-client';
 import { TextInput } from '../ui/Field';
 import { StatusMessage } from '../ui/StatusMessage';
 import * as styles from './identity-management.css';
+import { OwnerIdentityPanel } from './OwnerIdentityPanel';
+import { createOwnerPasskeyReauthMachine } from './owner-passkey-reauth-machine';
+import { confirmAuthMutation, outcomeWasUnconfirmed } from './owner-security-client';
 
 type AuthClientResult<T> = { data?: T | null; error?: unknown };
 
@@ -451,7 +451,9 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
       </p>
     ) : (
       <section className={styles.unavailable} aria-labelledby={`${panelId}-unavailable`}>
-        <h2 className={styles.heading({ level: 'h2' })}  id={`${panelId}-unavailable`}>認証とセキュリティ</h2>
+        <h2 className={styles.heading({ level: 'h2' })} id={`${panelId}-unavailable`}>
+          認証とセキュリティ
+        </h2>
         <p className={styles.unavailableText}>{unavailableMessage}</p>
       </section>
     );
@@ -465,11 +467,13 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
   const content = (
     <div className={styles.content}>
       <section className={styles.section} aria-labelledby={`${panelId}-passkeys`}>
-        <SectionHeading className={styles.heading({ level: headingLevel })} id={`${panelId}-passkeys`}>パスキー</SectionHeading>
+        <SectionHeading className={styles.heading({ level: headingLevel })} id={`${panelId}-passkeys`}>
+          パスキー
+        </SectionHeading>
         <p className={styles.intro}>登録した認証器を管理します。追加・改名・削除には最近のサインインが必要です。</p>
         {placement === 'console' && passkeySupported && passkeys.length > 0 && (
-          <Button tone="quiet"
-           
+          <Button
+            tone="quiet"
             type="button"
             disabled={reauthenticating || addingPasskey || busyPasskeyId !== null || busySessionId !== null || revokingOtherSessions}
             onClick={() => void reauthenticateWithPasskey()}
@@ -478,16 +482,21 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
           </Button>
         )}
         <div className={styles.addForm}>
-          <h4 className={styles.heading({ level: 'h4' })}  id={`${panelId}-add-passkey-title`}>パスキーを追加</h4>
+          <h4 className={styles.heading({ level: 'h4' })} id={`${panelId}-add-passkey-title`}>
+            パスキーを追加
+          </h4>
           {passkeySupported ? (
             <form
               className="identity-management__add-form-fields"
               aria-labelledby={`${panelId}-add-passkey-title`}
               onSubmit={event => void addPasskey(event)}
             >
-              <label className={styles.fieldLabel} htmlFor={`${panelId}-new-passkey-name`}>名前（任意）</label>
+              <label className={styles.fieldLabel} htmlFor={`${panelId}-new-passkey-name`}>
+                名前（任意）
+              </label>
               <div className={styles.formRow}>
-                <TextInput className={styles.formRowInput}
+                <TextInput
+                  className={styles.formRowInput}
                   id={`${panelId}-new-passkey-name`}
                   name="passkeyName"
                   type="text"
@@ -498,8 +507,9 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
                   onChange={event => setNewPasskeyName(event.target.value)}
                   aria-describedby={`${panelId}-passkey-name-help`}
                 />
-                <Button tone="primary" className={styles.formRowButton}
-                 
+                <Button
+                  tone="primary"
+                  className={styles.formRowButton}
                   type="submit"
                   disabled={reauthenticating || addingPasskey || busyPasskeyId !== null || capabilityLoading}
                 >
@@ -554,7 +564,9 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
       </section>
 
       <section className={styles.section} aria-labelledby={`${panelId}-sessions`}>
-        <SectionHeading className={styles.heading({ level: headingLevel })} id={`${panelId}-sessions`}>セッション</SectionHeading>
+        <SectionHeading className={styles.heading({ level: headingLevel })} id={`${panelId}-sessions`}>
+          セッション
+        </SectionHeading>
         <p className={styles.intro}>サインイン中のブラウザーや端末を確認して、不要なセッションを終了できます。</p>
         {sessionError ? (
           <StatusMessage tone="error" className={styles.errorBox} role="alert">
@@ -582,18 +594,22 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
               (confirmingOtherSessions ? (
                 // biome-ignore lint/a11y/useSemanticElements: This groups confirmation actions, not form fields.
                 <div className={styles.inlineConfirm} role="group" aria-labelledby={`${panelId}-revoke-other`}>
-                  <p className={styles.confirmText} id={`${panelId}-revoke-other`}>現在のセッションを残して、ほかのセッションを終了しますか？</p>
+                  <p className={styles.confirmText} id={`${panelId}-revoke-other`}>
+                    現在のセッションを残して、ほかのセッションを終了しますか？
+                  </p>
                   <div className={styles.actions}>
-                    <Button tone="quiet" className={styles.actionButton}
-                     
+                    <Button
+                      tone="quiet"
+                      className={styles.actionButton}
                       type="button"
                       disabled={revokingOtherSessions}
                       onClick={() => setConfirmingOtherSessions(false)}
                     >
                       キャンセル
                     </Button>
-                    <Button tone="dangerOutline" className={styles.actionButton}
-                     
+                    <Button
+                      tone="dangerOutline"
+                      className={styles.actionButton}
                       type="button"
                       disabled={reauthenticating || revokingOtherSessions || busySessionId !== null}
                       onClick={() => void revokeOtherSessions()}
@@ -603,8 +619,8 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
                   </div>
                 </div>
               ) : (
-                <Button tone="quiet"
-                 
+                <Button
+                  tone="quiet"
                   type="button"
                   disabled={reauthenticating || busySessionId !== null}
                   onClick={() => setConfirmingOtherSessions(true)}
@@ -640,15 +656,11 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
       <Button tone="chrome" size="dense" type="button" onClick={openDialog}>
         認証・セキュリティ
       </Button>
-      <dialog
-        ref={dialogRef}
-        className={styles.dialog}
-        aria-labelledby={`${panelId}-title`}
-        onClose={() => setDialogOpen(false)}
-      >
+      <dialog ref={dialogRef} className={styles.dialog} aria-labelledby={`${panelId}-title`} onClose={() => setDialogOpen(false)}>
         <div className={styles.dialogHeader}>
-          <h2 className={styles.heading({ level: 'h2' })}  id={`${panelId}-title`}>認証とセキュリティ</h2>
-          {/* biome-ignore lint/a11y/noAutofocus: The user explicitly opened this modal dialog, so focus stays inside it. */}
+          <h2 className={styles.heading({ level: 'h2' })} id={`${panelId}-title`}>
+            認証とセキュリティ
+          </h2>
           <Button tone="quiet" type="button" autoFocus onClick={() => dialogRef.current?.close()}>
             閉じる
           </Button>
@@ -718,7 +730,7 @@ function PasskeyRow({
   return (
     <li className={styles.listItem}>
       <div className={styles.itemMain}>
-        <h4 className={styles.heading({ level: 'h4' })} >{displayName}</h4>
+        <h4 className={styles.heading({ level: 'h4' })}>{displayName}</h4>
         <p className={styles.meta}>
           {deviceLabel} · {backupLabel}
         </p>
@@ -726,8 +738,9 @@ function PasskeyRow({
       </div>
       {!editing && !confirmingDelete ? (
         <div className={styles.actions}>
-          <Button tone="quiet" className={styles.actionButton}
-           
+          <Button
+            tone="quiet"
+            className={styles.actionButton}
             type="button"
             disabled={disabled}
             aria-label={`${displayName}の名前を変更`}
@@ -735,8 +748,9 @@ function PasskeyRow({
           >
             名前を変更
           </Button>
-          <Button tone="dangerOutline" className={styles.actionButton}
-           
+          <Button
+            tone="dangerOutline"
+            className={styles.actionButton}
             type="button"
             disabled={disabled || !canDelete}
             aria-label={`${displayName}を削除`}
@@ -755,8 +769,12 @@ function PasskeyRow({
           aria-labelledby={`${rowId}-rename-title`}
           onSubmit={event => void submitRename(event)}
         >
-          <h5 className={styles.heading({ level: 'h5' })}  id={`${rowId}-rename-title`}>パスキー名を変更</h5>
-          <label className={styles.fieldLabel} htmlFor={`${rowId}-name`}>新しい名前</label>
+          <h5 className={styles.heading({ level: 'h5' })} id={`${rowId}-rename-title`}>
+            パスキー名を変更
+          </h5>
+          <label className={styles.fieldLabel} htmlFor={`${rowId}-name`}>
+            新しい名前
+          </label>
           <TextInput
             ref={renameInputRef}
             id={`${rowId}-name`}
@@ -774,8 +792,9 @@ function PasskeyRow({
             <Button tone="primary" className={styles.actionButton} type="submit" disabled={disabled}>
               保存
             </Button>
-            <Button tone="quiet" className={styles.actionButton}
-             
+            <Button
+              tone="quiet"
+              className={styles.actionButton}
               type="button"
               disabled={disabled}
               onClick={() => {
@@ -791,13 +810,22 @@ function PasskeyRow({
       {confirmingDelete && canDelete ? (
         // biome-ignore lint/a11y/useSemanticElements: This groups confirmation actions, not form fields.
         <div className={styles.inlineConfirm} role="group" aria-labelledby={`${rowId}-delete-title`}>
-          <p className={styles.confirmText} id={`${rowId}-delete-title`}>{displayName}を削除しますか？</p>
+          <p className={styles.confirmText} id={`${rowId}-delete-title`}>
+            {displayName}を削除しますか？
+          </p>
           <div className={styles.actions}>
-            <Button tone="quiet" className={styles.actionButton} type="button" disabled={disabled} onClick={() => setConfirmingDelete(false)}>
+            <Button
+              tone="quiet"
+              className={styles.actionButton}
+              type="button"
+              disabled={disabled}
+              onClick={() => setConfirmingDelete(false)}
+            >
               キャンセル
             </Button>
-            <Button tone="dangerOutline" className={styles.actionButton}
-             
+            <Button
+              tone="dangerOutline"
+              className={styles.actionButton}
               type="button"
               disabled={disabled || !canDelete}
               onClick={() => void confirmDelete()}
@@ -836,7 +864,7 @@ function SessionRow({
   return (
     <li className={styles.listItem}>
       <div className={styles.itemMain}>
-        <h4 className={styles.heading({ level: 'h4' })} >{current ? 'この端末' : 'セッション'}</h4>
+        <h4 className={styles.heading({ level: 'h4' })}>{current ? 'この端末' : 'セッション'}</h4>
         {session.userAgent ? (
           <p className={styles.userAgentText}>{session.userAgent}</p>
         ) : (
@@ -848,8 +876,9 @@ function SessionRow({
       </div>
       {canRevoke && !confirming ? (
         <div className={styles.actions}>
-          <Button tone="dangerOutline" className={styles.actionButton}
-           
+          <Button
+            tone="dangerOutline"
+            className={styles.actionButton}
             type="button"
             disabled={disabled}
             aria-label={`セッションを終了: ${session.userAgent ?? formatDate(session.updatedAt ?? session.createdAt)}`}
@@ -862,7 +891,9 @@ function SessionRow({
       {canRevoke && confirming ? (
         // biome-ignore lint/a11y/useSemanticElements: This groups confirmation actions, not form fields.
         <div className={styles.inlineConfirm} role="group" aria-labelledby={`${rowId}-revoke-title`}>
-          <p className={styles.confirmText} id={`${rowId}-revoke-title`}>このセッションを終了しますか？</p>
+          <p className={styles.confirmText} id={`${rowId}-revoke-title`}>
+            このセッションを終了しますか？
+          </p>
           <div className={styles.actions}>
             <Button tone="quiet" className={styles.actionButton} type="button" disabled={disabled} onClick={() => setConfirming(false)}>
               キャンセル
