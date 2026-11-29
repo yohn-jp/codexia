@@ -204,3 +204,38 @@ func TestCloudflareCredentialDeadlineStopsBeforeProviderWrite(t *testing.T) {
 		require.ErrorIs(t, o.requireCredentialWriteGuard(ctx), context.DeadlineExceeded)
 	})
 }
+
+func TestCloudflarePermissionCatalogDiagnostics(t *testing.T) {
+	t.Parallel()
+	const id = "12121212121212121212121212121212"
+	const name = "Workers Editor"
+	valid := cloudflarePermissionGroup{id: id, name: name, accountScope: true, selectable: true}
+	for _, tc := range []struct {
+		name   string
+		groups []cloudflarePermissionGroup
+		reason string
+	}{
+		{name: "missing", reason: "permission-name-missing"},
+		{name: "scope", groups: []cloudflarePermissionGroup{{id: id, name: name, zoneScope: true, selectable: true}}, reason: "permission-scope-mismatch"},
+		{name: "invalid id", groups: []cloudflarePermissionGroup{{id: "invalid", name: name, accountScope: true, selectable: true}}, reason: "permission-id-invalid"},
+		{name: "not selectable", groups: []cloudflarePermissionGroup{{id: id, name: name, accountScope: true}}, reason: "permission-not-selectable"},
+		{name: "ambiguous", groups: []cloudflarePermissionGroup{valid, valid}, reason: "permission-ambiguous"},
+		{name: "exact", groups: []cloudflarePermissionGroup{valid}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			o := &cloudflareObservation{target: cloudflareTarget{AccountID: id, ZoneID: id, RepositoryID: 12}}
+			plan, ok := cloudflarePermissionFor(cloudflareWorkerRole)
+			require.True(t, ok)
+			policies, _, err := o.exactTokenPolicies(tc.groups, plan, true)
+			if tc.reason == "" {
+				require.NoError(t, err)
+				require.Len(t, policies, 1)
+				return
+			}
+			require.ErrorIs(t, err, errCloudflareMintUnavailable)
+			require.ErrorContains(t, err, tc.reason)
+			require.ErrorContains(t, err, name)
+			require.Empty(t, policies)
+		})
+	}
+}
