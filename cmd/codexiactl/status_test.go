@@ -239,3 +239,12 @@ func TestIndependentProtectedInputDiagnosisContinuesWithoutProviderObservation(t
 		t.Fatalf("unobservable GitHub secret inventory was treated as known: %v, %v", err, o.notices)
 	}
 }
+
+func TestUnconfiguredConnectorRemainsAnExplicitObservedState(t *testing.T) {
+	t.Parallel()
+	o := new(githubTestOperator)
+	reportResult(o, unconfiguredText, "Cloudflare connector is not installed")
+	if len(o.notices) != 1 || o.notices[0] != "NOT CONFIGURED | Cloudflare connector is not installed" {
+		t.Fatalf("missing connector should be reported as unconfigured, got %v", o.notices)
+	}
+}
