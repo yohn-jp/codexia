@@ -158,52 +158,6 @@ globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"]
   color: 'var(--muted)',
   fontSize: '10px',
 });
-globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] .pg-save-state', {
-  position: 'relative',
-  flex: '0 0 auto',
-  color: 'var(--muted)',
-  fontSize: '11px',
-});
-globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] .pg-save-state summary', {
-  minBlockSize: '32px',
-  display: 'flex',
-  alignItems: 'center',
-  paddingInline: '8px',
-  border: '1px solid var(--folio-edge)',
-  borderRadius: '4px',
-  cursor: 'pointer',
-  whiteSpace: 'nowrap',
-});
-globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] .pg-save-state[open]', {
-  flex: '1 1 100%',
-  order: '2',
-  justifyItems: 'stretch',
-  textAlign: 'start',
-});
-globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] .pg-save-state[open] summary', { justifySelf: 'end' });
-globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] .pg-save-state[data-state="saved"] summary', {
-  color: 'var(--success)',
-});
-globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] .pg-save-state[data-state="uncertain"] summary', {
-  color: 'var(--error-text)',
-});
-globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] .pg-save-state-detail', {
-  position: 'static',
-  minInlineSize: '0',
-  maxInlineSize: '100%',
-  maxBlockSize: 'min(40dvh, 20rem)',
-  overflow: 'auto',
-  padding: '8px 12px',
-  border: '1px solid var(--folio-edge)',
-  borderRadius: '4px',
-  background: 'var(--paper)',
-  boxShadow: '0 4px 16px rgb(0 0 0 / 10%)',
-});
-globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] .pg-save-state-detail p', {
-  margin: '3px 0',
-  fontSize: '11px',
-  lineHeight: '1.4',
-});
 globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] .pg-editor-actions', {
   gap: '4px',
   marginBlock: '0 2px',
