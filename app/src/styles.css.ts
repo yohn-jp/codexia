@@ -479,48 +479,6 @@ globalStyle('.pg-layout', {
   alignItems: 'start',
   gap: '1rem',
 });
-globalStyle('.pg-knowledge', { minWidth: '0' });
-globalStyle('.pg-knowledge', { display: 'grid', gap: '1rem' });
-globalStyle('.pg-knowledge section', {
-  padding: '1rem',
-  border: '1px solid var(--line)',
-  borderRadius: '0.65rem',
-  background: 'var(--paper)',
-});
-globalStyle('.pg-knowledge h2', { margin: '0 0 0.8rem', fontSize: '1.05rem' });
-globalStyle('.pg-knowledge form', { display: 'grid', gap: '0.45rem', marginTop: '0.9rem' });
-globalStyle('.pg-knowledge select', {
-  width: '100%',
-  minHeight: '2.75rem',
-  padding: '0.4rem',
-  border: '1px solid var(--input-border)',
-  borderRadius: '0.35rem',
-  color: 'var(--ink)',
-  background: 'var(--paper)',
-});
-globalStyle('.pg-knowledge-list, :is(.pg-evidence-list, .pg-node-evidence-list)', {
-  display: 'grid',
-  gap: '0.55rem',
-  margin: '0.7rem 0',
-  padding: '0',
-  listStyle: 'none',
-});
-globalStyle('.pg-knowledge-list li, :is(.pg-evidence-list, .pg-node-evidence-list) li', { minWidth: '0' });
-globalStyle('.pg-knowledge-list > li > button:first-child, :is(.pg-evidence-list, .pg-node-evidence-list) > li > button:first-child', {
-  width: '100%',
-  display: 'grid',
-  justifyItems: 'start',
-  gap: '0.2rem',
-  textAlign: 'left',
-  color: 'var(--ink)',
-  background: 'var(--surface-subtle)',
-  borderColor: 'var(--input-border)',
-});
-globalStyle('.pg-knowledge-list button.is-selected, :is(.pg-evidence-list, .pg-node-evidence-list) button.is-selected', {
-  background: 'var(--surface-selected)',
-  borderColor: 'var(--surface-selected-border)',
-});
-globalStyle('.pg-knowledge-list small, :is(.pg-evidence-list, .pg-node-evidence-list) small', { color: 'var(--muted)' });
 globalStyle('.pg-editor .manuscript-input', {
   minHeight: '60vh',
   border: '1px solid var(--line)',
@@ -528,22 +486,15 @@ globalStyle('.pg-editor .manuscript-input', {
   background: 'var(--paper)',
 });
 globalStyle('.pg-editor .cm-editor, .pg-editor .cm-scroller, .pg-editor .cm-content', { minHeight: '60vh' });
-globalStyle(':is(.pg-evidence-list, .pg-node-evidence-list) q', { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' });
-globalStyle(':is(.pg-evidence-list, .pg-node-evidence-list) p', { margin: '0.35rem 0' });
 globalStyle('.pg-desktop .pg-layout', {
   '@media': { '(max-width: 1000px)': { gridTemplateColumns: 'minmax(12rem, 15rem) minmax(0, 1fr)' } },
-});
-globalStyle('.pg-desktop .pg-knowledge', {
-  '@media': { '(max-width: 1000px)': { gridColumn: '1 / -1', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' } },
 });
 globalStyle('.pg-workspace', { '@media': { '(max-width: 620px)': { padding: '0.5rem' } } });
 globalStyle('.pg-header', { '@media': { '(max-width: 620px)': { padding: '0.5rem 0.4rem 0.75rem' } } });
 globalStyle('.pg-header nav', { '@media': { '(max-width: 620px)': { gap: '0.45rem', fontSize: '0.86rem' } } });
 globalStyle('.pg-header nav button', { '@media': { '(max-width: 620px)': { padding: '0.4rem 0.55rem' } } });
 globalStyle('.pg-desktop .pg-layout', { '@media': { '(max-width: 620px)': { gridTemplateColumns: 'minmax(0, 1fr)' } } });
-globalStyle('.pg-desktop .pg-knowledge', { '@media': { '(max-width: 620px)': { gridColumn: 'auto', gridTemplateColumns: '1fr' } } });
 globalStyle('.pg-shell', { padding: '0' });
-globalStyle('.pg-shell .pg-knowledge', { padding: '0.75rem' });
 globalStyle('.pg-shell .pg-editor .cm-content', {
   fontFamily: 'var(--editor-font-family, var(--manuscript-serif))',
   fontSize: 'var(--editor-font-size, 1.05rem)',

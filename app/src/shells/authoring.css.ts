@@ -77,21 +77,6 @@ globalStyle('.st-studio-shell .application-status > summary', {
   paddingInline: 'clamp(18px, 3vw, 44px)',
   fontSize: '10px',
 });
-globalStyle('.st-studio-shell .pg-knowledge form', { marginBlockStart: '12px' });
-globalStyle('.st-studio-shell .pg-knowledge details > summary', {
-  minBlockSize: '36px',
-  color: 'var(--muted)',
-  fontSize: '11px',
-});
-globalStyle('.st-studio-shell .pg-knowledge section', { borderRadius: '0', boxShadow: 'none' });
-globalStyle('.st-studio-shell .pg-knowledge > section', {
-  padding: '12px 14px 16px',
-  border: '0',
-  borderTop: '1px solid var(--folio-edge)',
-  background: 'transparent',
-});
-globalStyle('.st-studio-shell .pg-knowledge > section:first-child', { borderTop: '0' });
-globalStyle('.st-studio-shell .pg-knowledge > section > h2', { margin: '0 0 10px', font: '500 15px/1.5 var(--manuscript-serif, serif)' });
 globalStyle('.st-studio-shell .native-changeset-select', {
   padding: '0.7rem 0.8rem',
   border: '0',
