@@ -51,24 +51,7 @@ export const fieldGroup = style({
 });
 export const form = style({ maxInlineSize: '38rem', display: 'grid', gap: '0.75rem' });
 export const field = style({ display: 'grid', gap: '0.3rem', minInlineSize: 0, fontWeight: 650 });
-export const input = style({
-  minInlineSize: 0,
-  inlineSize: '100%',
-  minBlockSize: '2.75rem',
-  padding: '0.55rem 0.7rem',
-  border: `1px solid ${themeVars.inputBorder}`,
-  borderRadius: '0.35rem',
-  color: themeVars.ink,
-  background: themeVars.pageBg,
-  font: 'inherit',
-  fontWeight: 'normal',
-  selectors: {
-    '&:focus-visible': { outline: `3px solid ${themeVars.focusRing}`, outlineOffset: '2px' },
-    '&:user-invalid': { borderColor: themeVars.errorBorder },
-  },
-});
 export const check = style({ display: 'flex', gap: '0.55rem', alignItems: 'baseline', lineHeight: 1.55 });
-export const checkInput = style({ accentColor: themeVars.accentStrong });
 export const list = style({ paddingInlineStart: 0, listStyle: 'none' });
 export const listItem = style({
   display: 'flex',
