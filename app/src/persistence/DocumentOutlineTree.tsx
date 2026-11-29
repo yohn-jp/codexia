@@ -7,7 +7,7 @@ import {
   syncDataLoaderFeature,
 } from "@headless-tree/core";
 import { useTree } from "@headless-tree/react";
-import "./DocumentOutlineTree.css";
+import * as outline from "./DocumentOutlineTree.css";
 
 const ROOT_ID = "codexia:outline-root";
 
@@ -142,23 +142,24 @@ export function DocumentOutlineTree({
     const isHeading = node.headingOffset !== undefined;
     const hasChildren = node.children.length > 0;
     const expanded = item.isExpanded();
-    return <li key={id} role="none" className="pg-outline-item"
+    const dropTarget = !isHeading && item.isUnorderedDragTarget();
+    return <li key={id} role="none" className={`pg-outline-item ${outline.item}`}
       data-kind={node.kind} data-document-id={!isHeading ? id : undefined}
       data-heading-offset={isHeading ? node.headingOffset : undefined}
       data-outline-node-kind={isHeading ? "heading" : "document"}
-      data-drop-target={!isHeading && item.isUnorderedDragTarget() ? "true" : undefined}>
-      <div className={`pg-outline-row${isHeading ? " is-heading" : ""}`}>
-        {hasChildren ? <button type="button" className="pg-outline-toggle" tabIndex={-1}
+      data-drop-target={dropTarget ? "true" : undefined}>
+      <div className={`pg-outline-row${isHeading ? " is-heading" : ""} ${outline.row({ heading: isHeading, dropTarget })}`}>
+        {hasChildren ? <button type="button" className={`pg-outline-toggle ${outline.toggle}`} tabIndex={-1}
           aria-label={expanded ? `${node.title}を折りたたむ` : `${node.title}を展開`}
           aria-expanded={expanded}
           onClick={(event) => { event.stopPropagation(); if (expanded) item.collapse(); else item.expand(); }}>
           {expanded ? "⌄" : "›"}
-        </button> : <span className="pg-outline-spacer" aria-hidden="true" />}
+        </button> : <span className={`pg-outline-spacer ${outline.spacer}`} aria-hidden="true" />}
         {item.isRenaming()
           ? <input {...item.getRenameInputProps()} className="pg-outline-rename" aria-label={`${node.title}の名前を変更`} maxLength={256} />
           : <button {...item.getProps()} type="button"
               data-ux-control={!isHeading ? "OUT-01.B" : undefined}
-              className={`pg-outline-document${isHeading ? " pg-outline-heading" : ""}${!isHeading && id === selectedId ? " is-selected" : ""}`}
+              className={`pg-outline-document${isHeading ? " pg-outline-heading" : ""}${!isHeading && id === selectedId ? " is-selected" : ""} ${outline.documentItem}`}
               aria-current={!isHeading && id === selectedId ? "page" : undefined}
               aria-selected={!isHeading && id === selectedId}
               aria-label={isHeading
@@ -176,20 +177,20 @@ export function DocumentOutlineTree({
               }}
               onClick={() => { item.setFocused(); item.primaryAction(); }}>
               <span>{isHeading && !node.title ? `見出し H${node.headingLevel}` : node.title}</span>
-              <small>{isHeading ? `見出し H${node.headingLevel} · ${node.headingLine}行目`
+              <small className={outline.meta({ selected: !isHeading && id === selectedId })}>{isHeading ? `見出し H${node.headingLevel} · ${node.headingLine}行目`
                 : node.misplaced ? `未配置 · ${kindLabel(node.kind)}` : kindLabel(node.kind)}</small>
             </button>}
-        {!isHeading && hasChildren && <button type="button" tabIndex={id === focusedId ? 0 : -1} className="pg-outline-zoom"
+        {!isHeading && hasChildren && <button type="button" tabIndex={id === focusedId ? 0 : -1} className={`pg-outline-zoom ${outline.zoom}`}
           aria-label={`${node.title}を拡大`} onClick={() => onZoom(id)}>拡大</button>}
-        {!isHeading && <button {...item.getDragHandleProps()} type="button" className="pg-outline-drag"
+        {!isHeading && <button {...item.getDragHandleProps()} type="button" className={`pg-outline-drag ${outline.drag}`}
           tabIndex={id === focusedId ? 0 : -1} aria-label={`${node.title}を移動`} disabled={busy}>⋮⋮</button>}
       </div>
       {hasChildren && expanded &&
-        <ul role="group" className="pg-document-children">{renderBranch(node.children.map((child) => child.id))}</ul>}
+        <ul role="group" className={`pg-document-children ${outline.children}`}>{renderBranch(node.children.map((child) => child.id))}</ul>}
     </li>;
   });
 
-  return <ul {...tree.getContainerProps("作品の構成")} className="pg-document-list pg-document-outline-tree">
+  return <ul {...tree.getContainerProps("作品の構成")} className={`pg-document-list pg-document-outline-tree ${outline.list}`}>
     {renderBranch(index.roots)}
   </ul>;
 }

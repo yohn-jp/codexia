@@ -65,11 +65,14 @@ import { DesktopShell } from '../shells/desktop/DesktopShell';
 import type { JournalProposal } from '../storage/journal';
 import { BrowserJournal, type PersistenceDraftTextChanges } from '../storage/journal';
 import { applyThemeMode, loadThemeMode, persistThemeMode } from '../theme';
+import { Button } from '../ui/Button';
+import { TextInput } from '../ui/Field';
 import { DocumentOutlineTree, type OutlineTreeDocument } from './DocumentOutlineTree';
 import { emptyKnowledgeDraft, KnowledgeContextInspector, type KnowledgeDraft } from './KnowledgeContextInspector';
 import { extractMarkdownHeadings } from './markdownOutline';
 import { NativeChangeSetReview } from './NativeChangeSetReview';
 import { PersistenceLegacyDraftImport } from './PersistenceLegacyDraftImport';
+import * as libraryStyle from './PersistenceLibrary.css';
 import { PersistenceScratch, type ScratchGuard } from './PersistenceScratch';
 import { RevisionDifference } from './RevisionDifference';
 import { readWorkspaceSelectionForLocation, workspaceSelectionPath, writeWorkspaceSelection } from './selection';
@@ -3380,11 +3383,11 @@ export function PersistenceWorkspace({
     '--reader-max-width': `${typography.maxWidth}px`,
   } as CSSProperties;
   const library = (
-    <aside className="pg-library" aria-label="作品と文書">
-      <section>
+    <aside className={`pg-library ${libraryStyle.aside}`} aria-label="作品と文書">
+      <section className={libraryStyle.panel}>
         {(projects.length > 0 || projectId) && <label htmlFor="pg-project">作品</label>}
         {(projects.length > 0 || projectId) && (
-          <select id="pg-project" data-ux-control="LIB-01.A" value={projectId} onChange={event => void selectProject(event.target.value)}>
+          <select className={libraryStyle.select} id="pg-project" data-ux-control="LIB-01.A" value={projectId} onChange={event => void selectProject(event.target.value)}>
             {projectId && !projects.some(item => item.id === projectId) && (
               <option value={projectId} disabled>
                 指定した作品を取得できません ({projectId})
@@ -3399,16 +3402,16 @@ export function PersistenceWorkspace({
         )}
         {projectId && projects.length === 0 && <p>指定された作品ID: {projectId}</p>}
         {(!projectPageReady || projectNextCursor) && (
-          <button type="button" onClick={() => void loadMoreProjects()} disabled={projectPageLoading}>
+          <Button type="button" onClick={() => void loadMoreProjects()} disabled={projectPageLoading}>
             {projectPageLoading ? '作品一覧を読み込み中' : projectPageReady ? 'さらに作品を読み込む' : '作品一覧を読み込む'}
-          </button>
+          </Button>
         )}
         {projectPageReady && <p>読み込み済みの作品: {projects.length}</p>}
         <details className="pg-library-create">
-          <summary>作品を作成</summary>
-          <form data-ux-control="LIB-01.B" onSubmit={event => void createProject(event)}>
+          <summary className={libraryStyle.summary}>作品を作成</summary>
+          <form className={libraryStyle.form} data-ux-control="LIB-01.B" onSubmit={event => void createProject(event)}>
             <label htmlFor="pg-project-title">作品名</label>
-            <input
+            <TextInput
               id="pg-project-title"
               value={projectTitle}
               onChange={event => setProjectTitle(event.target.value)}
@@ -3416,9 +3419,9 @@ export function PersistenceWorkspace({
               required
               placeholder="作品名"
             />
-            <button type="submit" disabled={loading || !projectTitle.trim()}>
+            <Button type="submit" disabled={loading || !projectTitle.trim()}>
               作成
-            </button>
+            </Button>
           </form>
         </details>
         <details
@@ -3433,24 +3436,24 @@ export function PersistenceWorkspace({
             Revision 履歴も含まれます。
           </p>
           {project && (
-            <button type="button" data-ux-control="LIB-01.E" disabled={workTransferBusy || loading} onClick={() => void exportOpenWork()}>
+            <Button type="button" data-ux-control="LIB-01.E" disabled={workTransferBusy || loading} onClick={() => void exportOpenWork()}>
               離脱用 ZIP をダウンロード
-            </button>
+            </Button>
           )}
           {openWorkExportAbort.current && (
-            <button type="button" onClick={() => openWorkExportAbort.current?.abort()}>
+            <Button type="button" onClick={() => openWorkExportAbort.current?.abort()}>
               ZIP の受信を中止
-            </button>
+            </Button>
           )}
           {project && (
-            <button
+            <Button
               type="button"
               data-ux-control="LIB-01.D"
               disabled={workTransferBusy || loading}
               onClick={() => void exportCurrentWork()}
             >
               選択中の作品をJSONでエクスポート
-            </button>
+            </Button>
           )}
           <label htmlFor="pg-work-import">作品JSONをインポート（既存作品は上書きしません）</label>
           <input
@@ -3466,11 +3469,11 @@ export function PersistenceWorkspace({
         </details>
       </section>
       {project && (
-        <section>
-          <h2>目次</h2>
+        <section className={libraryStyle.panel}>
+          <h2 className={libraryStyle.heading}>目次</h2>
           <details className="pg-library-continue">
-            <summary>続きを開く</summary>
-            <section className="continue-panel" aria-label="続きから">
+            <summary className={libraryStyle.summary}>続きを開く</summary>
+            <section className={libraryStyle.continuePanel} aria-label="続きから">
               {resume.error && <p role="status">再開位置を同期できません: {resume.error}</p>}
               {mergeContinueCandidates(
                 resume.localWriting,
@@ -3493,7 +3496,7 @@ export function PersistenceWorkspace({
                   <p key={candidate.sceneId}>
                     <span>{title}</span>
                     {handoff && <small>{handoff}</small>}
-                    <button
+                    <Button
                       type="button"
                       onClick={() =>
                         void selectDocument(candidate.sceneId, {
@@ -3504,9 +3507,9 @@ export function PersistenceWorkspace({
                       }
                     >
                       続きを書く
-                    </button>
+                    </Button>
                     {candidate.pageIndex !== null && (
-                      <button
+                      <Button
                         type="button"
                         onClick={() =>
                           void selectDocument(candidate.sceneId, {
@@ -3516,7 +3519,7 @@ export function PersistenceWorkspace({
                         }
                       >
                         読書位置を開く
-                      </button>
+                      </Button>
                     )}
                   </p>
                 );
@@ -3529,7 +3532,7 @@ export function PersistenceWorkspace({
             </p>
           )}
           {!outlineError && documents.length >= 999 && <p>現在の作品構成上限に達しています。文書を追加できません。</p>}
-          <label className="pg-outline-search" htmlFor="pg-outline-search">
+          <label className={`pg-outline-search ${libraryStyle.searchLabel}`} htmlFor="pg-outline-search">
             構成を検索
           </label>
           <input
@@ -3540,16 +3543,16 @@ export function PersistenceWorkspace({
             placeholder="文書名を検索"
           />
           {project && (
-            <nav className="pg-outline-breadcrumb" aria-label="構成の階層">
-              <button type="button" onClick={() => setOutlineZoomRoot(null)} aria-current={outlineZoomRoot ? undefined : 'page'}>
+            <nav className={`pg-outline-breadcrumb ${libraryStyle.breadcrumb}`} aria-label="構成の階層">
+              <Button type="button" onClick={() => setOutlineZoomRoot(null)} aria-current={outlineZoomRoot ? undefined : 'page'}>
                 全体
-              </button>
+              </Button>
               {zoomAncestors.map(ancestor => (
                 <span key={ancestor.id}>
                   <span aria-hidden="true"> › </span>
-                  <button type="button" onClick={() => setOutlineZoomRoot(ancestor.id)}>
+                  <Button type="button" onClick={() => setOutlineZoomRoot(ancestor.id)}>
                     {ancestor.title}
-                  </button>
+                  </Button>
                 </span>
               ))}
               {zoomNode && (
@@ -3619,9 +3622,9 @@ export function PersistenceWorkspace({
           )}
           <details className="pg-library-create-document">
             <summary>巻・章・シーンを追加</summary>
-            <form data-ux-control="OUT-01.C" onSubmit={event => void createDocument(event)}>
+            <form className={libraryStyle.form} data-ux-control="OUT-01.C" onSubmit={event => void createDocument(event)}>
               <label htmlFor="pg-document-title">文書名</label>
-              <input
+              <TextInput
                 id="pg-document-title"
                 value={documentTitle}
                 onChange={event => setDocumentTitle(event.target.value)}
@@ -3630,14 +3633,14 @@ export function PersistenceWorkspace({
                 placeholder="章・シーン名"
               />
               <label htmlFor="pg-document-kind">種類</label>
-              <select id="pg-document-kind" value={documentKind} onChange={event => setDocumentKind(event.target.value)}>
+              <select className={libraryStyle.select} id="pg-document-kind" value={documentKind} onChange={event => setDocumentKind(event.target.value)}>
                 <option value="volume">巻</option>
                 <option value="chapter">章</option>
                 <option value="scene">シーン</option>
                 <option value="note">ノート</option>
               </select>
               <label htmlFor="pg-document-parent">追加先</label>
-              <select id="pg-document-parent" value={newDocumentParent} onChange={event => setNewDocumentParent(event.target.value)}>
+              <select className={libraryStyle.select} id="pg-document-parent" value={newDocumentParent} onChange={event => setNewDocumentParent(event.target.value)}>
                 <option value="">作品の直下</option>
                 {documents.map(item => (
                   <option key={item.id} value={item.id}>
@@ -3645,15 +3648,15 @@ export function PersistenceWorkspace({
                   </option>
                 ))}
               </select>
-              <button type="submit" disabled={loading || !canCreateDocument || !documentTitle.trim()}>
+              <Button type="submit" disabled={loading || !canCreateDocument || !documentTitle.trim()}>
                 作成
-              </button>
+              </Button>
             </form>
           </details>
           {active && (
             <details>
               <summary>選択文書の構成を変更</summary>
-              <form
+              <form className={libraryStyle.form}
                 data-ux-control="OUT-01.D"
                 onSubmit={event => {
                   event.preventDefault();
@@ -3661,10 +3664,10 @@ export function PersistenceWorkspace({
                 }}
               >
                 <label htmlFor="pg-rename">新しい文書名</label>
-                <input id="pg-rename" value={renameTitle} onChange={event => setRenameTitle(event.target.value)} required maxLength={256} />
-                <button type="submit">文書名を変更</button>
+                <TextInput id="pg-rename" value={renameTitle} onChange={event => setRenameTitle(event.target.value)} required maxLength={256} />
+                <Button type="submit">文書名を変更</Button>
               </form>
-              <form
+              <form className={libraryStyle.form}
                 data-ux-control="OUT-01.D"
                 onSubmit={event => {
                   event.preventDefault();
@@ -3672,7 +3675,7 @@ export function PersistenceWorkspace({
                 }}
               >
                 <label htmlFor="pg-move">移動先</label>
-                <select id="pg-move" value={moveParent} onChange={event => setMoveParent(event.target.value)}>
+                <select className={libraryStyle.select} id="pg-move" value={moveParent} onChange={event => setMoveParent(event.target.value)}>
                   <option value="">作品の直下</option>
                   {!moveTargetAvailable && (
                     <option value={moveParent} disabled>
@@ -3685,11 +3688,11 @@ export function PersistenceWorkspace({
                     </option>
                   ))}
                 </select>
-                <button type="submit" disabled={!moveTargetAvailable}>
+                <Button type="submit" disabled={!moveTargetAvailable}>
                   文書を移動
-                </button>
+                </Button>
               </form>
-              <form
+              <form className={libraryStyle.form}
                 data-ux-control="OUT-01.D"
                 onSubmit={event => {
                   event.preventDefault();
@@ -3697,7 +3700,7 @@ export function PersistenceWorkspace({
                 }}
               >
                 <label htmlFor="pg-order">並び順</label>
-                <input
+                <TextInput
                   id="pg-order"
                   type="number"
                   min="0"
@@ -3705,9 +3708,9 @@ export function PersistenceWorkspace({
                   value={orderRank}
                   onChange={event => setOrderRank(Number(event.target.value))}
                 />
-                <button type="submit">並び順を変更</button>
+                <Button type="submit">並び順を変更</Button>
               </form>
-              <button
+              <Button
                 type="button"
                 data-ux-control="OUT-01.E"
                 onClick={() => {
@@ -3716,7 +3719,7 @@ export function PersistenceWorkspace({
                 }}
               >
                 文書を削除
-              </button>
+              </Button>
             </details>
           )}
         </section>
