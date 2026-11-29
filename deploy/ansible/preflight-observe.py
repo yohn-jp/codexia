@@ -16,6 +16,7 @@ import subprocess
 import sys
 from contextlib import ExitStack
 from datetime import datetime, timezone
+from functools import lru_cache
 
 def full_image_pattern():
     repository = os.environ.get("CODEXIA_IMAGE_REPOSITORY", "")
@@ -37,9 +38,9 @@ def digest(value):
                                      ensure_ascii=False).encode()).hexdigest()
 
 
-def command(args, allowed=(0,), stdin=None):
+def command(args, allowed=(0,), stdin=None, env=None):
     result = subprocess.run(args, input=stdin, text=True, capture_output=True,
-                            timeout=30, check=False)
+                            timeout=30, check=False, env=env)
     require(result.returncode in allowed)
     return result.returncode, result.stdout.strip()
 
@@ -301,15 +302,25 @@ def read_recovery_handoff(state_dir):
     return value, hashlib.sha256(raw).hexdigest()
 
 
+@lru_cache(maxsize=1)
+def postgres_admin_password():
+    # Cache only for this read-only observer process, never on disk or in output.
+    password = command(["podman", "secret", "inspect", "--showsecret", "--format",
+                        "{{.SecretData}}", "codexia-postgres-admin-password"])[1]
+    require(re.fullmatch(r"[a-fA-F0-9]{64}", password) is not None)
+    return password
+
+
 def sql(database, query):
-    # SQL is reviewed controller code, never a dispatch input. The existing
-    # administrator password stays in the DB container; stdout is not logged.
+    # Reviewed SQL only. The protected host socket is the sole management transport.
     require(database in ("postgres", "codexia"))
-    return command(["podman", "exec", "-i", "codexia-db", "sh", "-ec",
-                    'export PGPASSWORD="$(cat /run/secrets/admin-password)"; '
-                    'export PGOPTIONS="-c default_transaction_read_only=on -c statement_timeout=10000"; '
-                    'exec psql -X -qAt -v ON_ERROR_STOP=1 -h 127.0.0.1 -U codexia_admin -d "$1"',
-                    "sh", database], stdin=query + "\n")[1]
+    env = os.environ.copy()
+    env["PGPASSWORD"] = postgres_admin_password()
+    env["PGOPTIONS"] = "-c default_transaction_read_only=on -c statement_timeout=10000"
+    return command(["psql", "-X", "-qAtw", "-v", "ON_ERROR_STOP=1",
+                    "-h", str(Path.home() / ".local/share/codexia-backup-postgres/socket"),
+                    "-U", "codexia_admin", "-d", database],
+                   stdin=query + "\n", env=env)[1]
 
 
 def json_sql(database, query):
