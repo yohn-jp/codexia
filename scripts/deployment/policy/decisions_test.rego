@@ -42,7 +42,7 @@ test_bootstrap_owner_pending if {
     decision.allow == true with input as {
         "kind": "bootstrap", "mode": "owner-setup", "initializeDatabase": false,
         "resumeAuthOnly": false,
-        "plan": {"candidateRoute": "R5", "observation": {
+        "plan": {"candidateRoute": "R5", "requiredApprovals": ["owner-enrollment"], "observation": {
             "state": object.union(ready, {"A": "pending", "B": "setup"}),
         }},
     }
@@ -51,7 +51,7 @@ test_bootstrap_owner_existing_refused if {
     decision.allow == false with input as {
         "kind": "bootstrap", "mode": "owner-setup", "initializeDatabase": false,
         "resumeAuthOnly": false,
-        "plan": {"candidateRoute": "R5", "observation": {"state": ready}},
+        "plan": {"candidateRoute": "R5", "requiredApprovals": ["owner-enrollment"], "observation": {"state": ready}},
     }
 }
 test_image_compatibility_same_digest if {
