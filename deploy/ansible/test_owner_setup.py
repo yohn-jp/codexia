@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -136,6 +137,14 @@ except (ValueError, OSError):
         path.write_text(content)
         path.chmod(0o600)
 
+    def mock_host_postgres_socket(self):
+        """Expose a disposable AF_UNIX endpoint for the real socket-existence guard."""
+        directory = self.home / ".local/share/codexia-backup-postgres/socket"
+        directory.mkdir(parents=True, exist_ok=True)
+        endpoint = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        endpoint.bind(str(directory / ".s.PGSQL.5432"))
+        self.addCleanup(endpoint.close)
+
     def run_setup(self, operation, *args):
         return subprocess.run(["bash", str(SCRIPT), operation, IMAGE, *args], env=self.environment,
                               text=True, capture_output=True, check=False)
@@ -150,14 +159,21 @@ except (ValueError, OSError):
         }))
 
     def test_locked_application_resume_rejects_changed_binding_or_ledger(self):
+        self.mock_host_postgres_socket()
+        self.executable("psql", r'''#!/usr/bin/env bash
+set -eu
+[[ "$*" == *'-h '* ]] || exit 71
+query=$(cat)
+[[ "$query" == *pg_control_system* && "$query" == *codexia_auth* &&
+   "$query" == *codexia_schema_migrations* && "$query" == *"NOT EXISTS"* ]] || exit 72
+printf '%s\n' "${LIVE_DATABASE:-123:456}"
+''')
         self.executable("podman", r'''#!/usr/bin/env bash
 set -eu
 case "$1" in
-    exec)
-        query=$(cat)
-        [[ "$query" == *pg_control_system* && "$query" == *codexia_auth* &&
-           "$query" == *codexia_schema_migrations* && "$query" == *"NOT EXISTS"* ]] || exit 72
-        printf '%s\n' "${LIVE_DATABASE:-123:456}"
+    secret)
+        [[ "$2" == inspect && "$3" == --showsecret && "$4" == --format ]] || exit 71
+        printf '%064d\n' 1
         ;;
     run)
         [[ "${*: -2:1}" == require-ledger && "${*: -1}" == "$LEDGER" ]] || exit 73
@@ -202,21 +218,23 @@ esac
 if flock --exclusive --nonblock "$HOME/.local/state/codexia-deploy/host.lock" true; then exit 75; fi
 echo clean >>"$TRACE"
 ''')
+        self.mock_host_postgres_socket()
+        self.executable("psql", r'''#!/usr/bin/env bash
+set -eu
+query=$(cat)
+if [[ "$query" == *pg_control_system* ]]; then
+    [[ "$query" == *pg_namespace* && "$query" == *pg_depend* && "$query" == *pg_default_acl* ]] || exit 76
+    printf '%s' "${EMPTY_AUTH_DATABASE:-}"
+else
+    [[ "$query" == *codexia_auth_check* ]]
+fi
+''')
         self.executable("podman", r'''#!/usr/bin/env bash
 set -eu
 case "$1" in
-    exec)
-        if [[ "${*: -1}" == *pg_control_system* ]]; then
-            printf '%s\n' '123:456'
-        else
-            query=$(cat)
-            if [[ "$query" == *pg_control_system* ]]; then
-                [[ "$query" == *pg_namespace* && "$query" == *pg_depend* && "$query" == *pg_default_acl* ]] || exit 76
-                printf '%s' "${EMPTY_AUTH_DATABASE:-}"
-            else
-                [[ "$query" == *codexia_auth_check* ]]
-            fi
-        fi
+    secret)
+        [[ "$2" == inspect && "$3" == --showsecret && "$4" == --format ]] || exit 71
+        printf '%064d\n' 1
         ;;
     run)
         case "${*: -1}" in
