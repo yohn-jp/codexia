@@ -35,7 +35,9 @@ func githubLogin(ctx context.Context, o operator, clientID string) (*githubContr
 			". If the release is affected, ask the yohn-jp maintainer to check CODEXIACTL_GITHUB_APP_CLIENT_ID and the official App settings at " + githubAppSettingsURL)
 	}
 	o.Notice("First use only: install the official App for the intended codexia repository.")
-	reportResult(o, bodyText, githubAppInstallationURL)
+	if err := privateNotice(o, githubAppInstallationURL); err != nil {
+		return nil, err
+	}
 	if err := requireConfirmation(o, "Sign in with GitHub Device Flow?"); err != nil {
 		return nil, err
 	}
