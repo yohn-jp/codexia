@@ -179,7 +179,11 @@ func TestManagedEdgeRequiresManagementOriginAccess(t *testing.T) {
 		for _, tag := range tags {
 			p.Include = append(p.Include, map[string]json.RawMessage{"service_token_tag": json.RawMessage(fmt.Sprintf(`{"key":"codexia-scope","value":%q}`, tag))})
 		}
-		state.Policies = append(state.Policies, managedEdgePolicy{cloudflareAccessPolicy: p, AccountID: spec.AccountID})
+		name := fmt.Sprintf("Codexia %d identity-probe", spec.Repository.RepoID)
+		if len(tags) == 2 {
+			name = fmt.Sprintf("Codexia SSH (%d)", spec.Repository.RepoID)
+		}
+		state.Policies = append(state.Policies, managedEdgePolicy{cloudflareAccessPolicy: p, Name: name, AccountID: spec.AccountID})
 		return p
 	}
 	author := state.Policies[0].cloudflareAccessPolicy
@@ -469,7 +473,11 @@ func convergedManagedEdgeFixture(t *testing.T) (managedEdgeSpec, managedEdgeInve
 				"service_token_tag": json.RawMessage(fmt.Sprintf(`{"key":"codexia-scope","value":%q}`, tag)),
 			})
 		}
-		state.Policies = append(state.Policies, managedEdgePolicy{cloudflareAccessPolicy: p, AccountID: spec.AccountID})
+		name := fmt.Sprintf("Codexia %d identity-probe", spec.Repository.RepoID)
+		if len(tags) == 2 {
+			name = fmt.Sprintf("Codexia SSH (%d)", spec.Repository.RepoID)
+		}
+		state.Policies = append(state.Policies, managedEdgePolicy{cloudflareAccessPolicy: p, Name: name, AccountID: spec.AccountID})
 		return p
 	}
 	author := state.Policies[0].cloudflareAccessPolicy
@@ -701,132 +709,80 @@ func TestCloudflareTunnelIngressInventoryIsExplicitBeforeDiffOrWrite(t *testing.
 	}
 }
 
-func TestManagedEdgeSafelyConvergesExclusiveExistingProbeSelector(t *testing.T) {
-	spec, state := managedEdgeFixture(t)
-	id := func(n int) string { return fmt.Sprintf("10000000-0000-4000-8000-%012d", n) }
-	spec.ProbePolicyID = id(21)
-	tokenID := id(22)
-	legacy := cloudflareAccessPolicy{
-		ID: spec.ProbePolicyID, Decision: "non_identity",
-		Include: []map[string]json.RawMessage{{"service_token": json.RawMessage(fmt.Sprintf(`{"token_id":%q}`, tokenID))}},
+// Only the named policy is declared. An unrelated policy attached to the
+// application is detached, never mutated, deleted or retagged.
+func TestManagedEdgeUpdatesDeclaredPolicyAndAppAttachments(t *testing.T) {
+	spec, state := convergedManagedEdgeFixture(t)
+	old := cloudflareAccessPolicy{
+		ID: "10000000-0000-4000-8000-000000000090", Decision: "non_identity", Precedence: 1,
+		Include: []map[string]json.RawMessage{{"service_token": json.RawMessage(`{"token_id":"10000000-0000-4000-8000-000000000091"}`)}},
 	}
-	state.Policies = append(state.Policies, managedEdgePolicy{
-		cloudflareAccessPolicy: legacy, Name: "Dedicated probe policy", AccountID: spec.AccountID,
-	})
-	state.ServiceTokens = []managedEdgeServiceToken{{
-		ID: tokenID, Name: "synthetic-probe", Duration: "forever", Enabled: true,
-		ClientSecretVersion: 2, Tags: map[string]string{},
-	}}
-	parent := state.Policies[0].cloudflareAccessPolicy
-	state.AppPolicies = make(map[string][]cloudflareAccessPolicy)
-	app := func(n int, domain string, policies ...cloudflareAccessPolicy) {
-		id := id(n)
-		for i := range policies {
-			policies[i].Precedence = int64(i + 1)
+	state.Policies = append(state.Policies, managedEdgePolicy{cloudflareAccessPolicy: old, Name: "Unrelated shared policy", AccountID: spec.AccountID})
+	spec.ProbePolicyID = old.ID // An old protected reference must not authorize modifying that policy.
+	var probeAppID string
+	for _, app := range state.Apps {
+		if strings.HasPrefix(app.Domain, spec.Host+"/") {
+			probeAppID = app.ID
+			state.AppPolicies[app.ID][0] = old
+			break
 		}
-		state.Apps = append(state.Apps, managedEdgeApp{
-			cloudflareAccessApp: cloudflareAccessApp{
-				ID: id, AUD: strings.Repeat("a", 64), Domain: domain, Type: "self_hosted",
-			}, AllowedIDPs: slices.Clone(spec.AllowedIDPs), Policies: policies,
-		})
-		state.AppPolicies[id] = policies
 	}
-	app(30, spec.Host, parent)
-	var probes map[string]managedEdgePath
-	if err := json.Unmarshal(spec.Contract.identityProbes, &probes); err != nil {
-		t.Fatal(err)
-	}
-	for _, probe := range probes {
-		app(len(state.Apps)+31, spec.Host+probe.Path, legacy, parent)
-	}
-	key := func(changes []managedEdgeChange, name string) (int, managedEdgeChange) {
-		for i, change := range changes {
-			if change.Key == name {
-				return i, change
-			}
-		}
-		return -1, managedEdgeChange{}
+	if probeAppID == "" {
+		t.Fatal("no probe application")
 	}
 	plan, err := planManagedEdge(spec, state)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tagPos, tag := key(plan, "scope existing identity-probe token")
-	policyPos, policy := key(plan, "converge identity-probe policy selector")
-	if tagPos < 0 || policyPos <= tagPos || tag.Method != "PUT" || policy.Path != "" {
-		t.Fatalf("tag must be approved before resolving policy update: tag=%+v policy=%+v", tag, policy)
-	}
-	body, ok := tag.Body.(map[string]any)
-	if !ok || body["name"] != "synthetic-probe" || body["duration"] != "forever" ||
-		body["enabled"] != true || body["client_secret_version"] != 2 {
-		t.Fatalf("retag operation would alter existing credential properties: %+v", tag)
-	}
-	state.ServiceTokens[0].Tags = map[string]string{managedEdgeServiceTagKey: managedEdgeProbeTags(spec.Repository.RepoID)[0]}
-	plan, err = planManagedEdge(spec, state)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if pos, _ := key(plan, "scope existing identity-probe token"); pos >= 0 {
-		t.Fatal("already tagged Service Token was modified again")
-	}
-	_, policy = key(plan, "converge identity-probe policy selector")
-	if policy.Path != "accounts/"+spec.AccountID+"/access/policies/"+spec.ProbePolicyID || policy.Method != "PUT" {
-		t.Fatalf("expected a bounded update to the existing policy identity: %+v", policy)
-	}
-	// The approved tag is the only new auth selector; the ID and source
-	// credential remain unchanged and no shared Allow policy is mutated.
-	for i := range state.Policies {
-		if state.Policies[i].ID == spec.ProbePolicyID {
-			state.Policies[i].Include = []map[string]json.RawMessage{{"service_token_tag": json.RawMessage(fmt.Sprintf(
-				`{"key":"codexia-scope","value":%q}`, managedEdgeProbeTags(spec.Repository.RepoID)[0]))}}
+	for _, change := range plan {
+		if strings.HasPrefix(change.Path, "accounts/"+spec.AccountID+"/access/policies/") ||
+			strings.Contains(change.Path, "/service_tokens/") {
+			t.Fatalf("unrelated policy or token was targeted: %+v", change)
 		}
-	}
-	for id, attached := range state.AppPolicies {
-		for i := range attached {
-			if attached[i].ID == spec.ProbePolicyID {
-				attached[i].Include = state.Policies[1].Include
+		if change.Key == "update Access "+spec.Host+"/api/version" ||
+			change.Key == "update Access "+spec.Host+"/api/health" {
+			if change.Path != "accounts/"+spec.AccountID+"/access/apps/"+probeAppID ||
+				change.Method != http.MethodPut {
+				t.Fatalf("expected an application-only attachment update: %+v", change)
 			}
-		}
-		state.AppPolicies[id] = attached
-	}
-	plan, err = planManagedEdge(spec, state)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if pos, _ := key(plan, "converge identity-probe policy selector"); pos >= 0 {
-		t.Fatal("verified tag policy is not idempotent")
-	}
-	// An unrelated application using the legacy policy invalidates
-	// exclusivity, even if the requested production paths still match.
-	state.Policies[1].Include = legacy.Include
-	for id, attached := range state.AppPolicies {
-		for i := range attached {
-			if attached[i].ID == spec.ProbePolicyID {
-				attached[i].Include = legacy.Include
+			links := change.Body.(map[string]any)["policies"].([]any)
+			if links[0].(map[string]any)["id"] != "10000000-0000-4000-8000-000000000021" {
+				t.Fatalf("application did not attach the declared policy: %+v", links)
 			}
+			return
 		}
-		state.AppPolicies[id] = attached
 	}
-	state.Apps = append(state.Apps, managedEdgeApp{
-		cloudflareAccessApp: cloudflareAccessApp{ID: id(90), Domain: "other.example.test"},
-		Policies:            []cloudflareAccessPolicy{legacy},
-	})
-	if _, err := planManagedEdge(spec, state); err == nil || !strings.Contains(err.Error(), "shared") {
-		t.Fatalf("foreign application unexpectedly accepted shared policy: %v", err)
-	}
-	state.Apps = state.Apps[:len(state.Apps)-1]
-	state.ServiceTokens = append(state.ServiceTokens, managedEdgeServiceToken{
-		ID: id(91), Name: "unrelated", Enabled: true, Duration: "8760h",
-		ClientSecretVersion: 1, Tags: map[string]string{
-			managedEdgeServiceTagKey: managedEdgeProbeTags(spec.Repository.RepoID)[0],
-		},
-	})
-	if _, err := planManagedEdge(spec, state); err == nil || !strings.Contains(err.Error(), "another enabled credential") {
-		t.Fatalf("unrelated credential unexpectedly granted the scoped tag: %v", err)
-	}
+	t.Fatalf("missing application attachment update: %+v", plan)
 }
 
-func TestManagedEdgeScopedSelectorWritesUseOfficialCFAndVerifiedAccount(t *testing.T) {
+func TestManagedEdgeUpdatesDeclaredPolicyWithoutTokenMigration(t *testing.T) {
+	spec, state := convergedManagedEdgeFixture(t)
+	legacy := []map[string]json.RawMessage{{"service_token": json.RawMessage(`{"token_id":"10000000-0000-4000-8000-000000000091"}`)}}
+	for i := range state.Policies {
+		if state.Policies[i].ID == spec.ProbePolicyID {
+			state.Policies[i].Include = legacy
+		}
+	}
+	plan, err := planManagedEdge(spec, state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range plan {
+		if change.Key == "update policy identity-probe" {
+			if change.Method != http.MethodPut ||
+				change.Path != "accounts/"+spec.AccountID+"/access/policies/"+spec.ProbePolicyID {
+				t.Fatalf("unexpected declared policy update: %+v", change)
+			}
+			return
+		}
+		if strings.Contains(change.Path, "service_tokens") {
+			t.Fatalf("token migration was planned: %+v", change)
+		}
+	}
+	t.Fatalf("missing declared policy update: %+v", plan)
+}
+
+func TestManagedEdgePolicyAndApplicationUpdatesUseVerifiedAccount(t *testing.T) {
 	spec, _ := managedEdgeFixture(t)
 	var commands []string
 	cf := fixtureCFCommand(func(_ context.Context, args ...string) ([]byte, error) {
@@ -836,7 +792,7 @@ func TestManagedEdgeScopedSelectorWritesUseOfficialCFAndVerifiedAccount(t *testi
 		}
 		content, err := os.ReadFile(strings.TrimPrefix(args[6], "@"))
 		if err != nil || !json.Valid(content) {
-			t.Fatalf("Cloudflare update body was not private valid JSON: %v", err)
+			t.Fatalf("invalid Cloudflare update body: %v", err)
 		}
 		commands = append(commands, args[2])
 		return []byte(`{"id":"10000000-0000-4000-8000-000000000099"}`), nil
@@ -844,26 +800,27 @@ func TestManagedEdgeScopedSelectorWritesUseOfficialCFAndVerifiedAccount(t *testi
 	provider := managedEdgeProvider{cf: cf, spec: spec}
 	id := "10000000-0000-4000-8000-000000000021"
 	for _, change := range []managedEdgeChange{
-		{
-			Key: "scope existing identity-probe token", Method: http.MethodPut,
-			Path: "accounts/" + spec.AccountID + "/access/service_tokens/" + id,
-			Body: map[string]any{"tags": map[string]string{"codexia-scope": "repo-2-probe-codexia-production"}},
-		},
-		{
-			Key: "converge identity-probe policy selector", Method: http.MethodPut,
+		{Key: "update policy identity-probe", Method: http.MethodPut,
 			Path: "accounts/" + spec.AccountID + "/access/policies/" + id,
-			Body: map[string]any{"name": "Fixture", "decision": "non_identity"},
-		},
+			Body: map[string]any{"name": "Codexia 2 identity-probe", "decision": "non_identity"}},
+		{Key: "update Access " + spec.Host, Method: http.MethodPut,
+			Path: "accounts/" + spec.AccountID + "/access/apps/" + id,
+			Body: map[string]any{"name": "Codexia", "domain": spec.Host}},
 	} {
 		if err := provider.Apply(context.Background(), change); err != nil {
-			t.Fatalf("expected scoped official cf update: %v", err)
+			t.Fatalf("expected declared resource update: %v", err)
 		}
 		change.Path = strings.Replace(change.Path, spec.AccountID, strings.Repeat("c", 32), 1)
 		if err := provider.Apply(context.Background(), change); err == nil {
 			t.Fatal("cross-account mutation unexpectedly allowed")
 		}
 	}
-	if !slices.Equal(commands, []string{"service-tokens", "policies"}) {
-		t.Fatalf("unverified Cloudflare write commands: %v", commands)
+	if !slices.Equal(commands, []string{"policies", "applications"}) {
+		t.Fatalf("unexpected Cloudflare writes: %v", commands)
+	}
+	if err := provider.Apply(context.Background(), managedEdgeChange{Method: http.MethodPut,
+		Path: "accounts/" + spec.AccountID + "/access/service_tokens/" + id,
+		Body: map[string]any{"tags": map[string]string{managedEdgeServiceTagKey: "scope"}}); err == nil {
+		t.Fatal("non-declared token update was accepted")
 	}
 }
