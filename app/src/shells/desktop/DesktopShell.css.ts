@@ -1,4 +1,4 @@
-import { globalStyle, style } from '@vanilla-extract/css';
+import { style } from '@vanilla-extract/css';
 
 /** Shell frame: the single declaration site for the Desktop shell root and its masthead chrome. */
 export const shell = style({
@@ -13,6 +13,8 @@ export const shell = style({
   background: 'var(--canvas)',
   fontFamily: 'inherit',
   vars: { '--authoring-control-height': '2.75rem' },
+  // Print: the chrome is hidden and the shell releases its fixed height.
+  '@media': { print: { height: 'auto !important', overflow: 'visible !important', background: 'white !important' } },
 });
 
 export const main = style({
@@ -47,6 +49,7 @@ export const topbar = style({
   '@media': {
     '(max-width: 850px)': { minHeight: '4.5rem' },
     '(max-width: 900px)': { flexWrap: 'wrap', paddingBlock: '8px' },
+    print: { display: 'none !important' },
   },
 });
 
@@ -148,12 +151,5 @@ export const status = style({
   selectors: {
     '&:empty': { display: 'none' },
   },
-});
-
-// Print: the chrome is hidden and the shell releases its fixed height. Print rules may stay global.
-globalStyle('.st-desktop-shell', {
-  '@media': { print: { height: 'auto !important', overflow: 'visible !important', background: 'white !important' } },
-});
-globalStyle('.st-desktop-status', {
   '@media': { print: { display: 'none !important' } },
 });

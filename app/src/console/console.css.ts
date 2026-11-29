@@ -240,26 +240,6 @@ export const alert = style({
   overflowWrap: 'anywhere',
 });
 
-globalStyle('.codexia-console-nav-error', {
-  position: 'fixed',
-  zIndex: '20',
-  insetInline: 'max(1rem, calc((100vw - 38rem) / 2))',
-  insetBlockEnd: '1rem',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  gap: '1rem',
-  padding: '0.75rem 1rem',
-  border: '1px solid var(--error-border)',
-  borderRadius: '0.55rem',
-  color: 'var(--error-text)',
-  background: 'var(--error-bg)',
-  boxShadow: '0 0.5rem 1.5rem var(--focus-shadow)',
-});
-globalStyle('.codexia-console-nav-error p', { minWidth: '0', margin: '0', lineHeight: '1.5', overflowWrap: 'anywhere' });
-globalStyle('.codexia-console-nav-error', {
-  '@media': { '(max-width: 35rem)': { alignItems: 'stretch', flexDirection: 'column', insetInline: '0.75rem' } },
-});
 
 export const setup = style([
   panel,

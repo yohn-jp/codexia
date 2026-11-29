@@ -7,7 +7,7 @@ import { PersistenceWorkspace } from "./PersistenceWorkspace";
 import { createConsoleReturnLocation } from "../console/console-return";
 import { CONSOLE_NAVIGATION_REQUEST } from "../console/console-navigation";
 import { Button } from "../ui/Button";
-import { entry, eyebrow, login, loginLink, loginText, loginTitle, workspaceFrame } from "./PersistenceEntry.css";
+import { entry, eyebrow, login, loginLink, loginText, loginTitle, navError, navErrorText, workspaceFrame } from "./PersistenceEntry.css";
 
 type EntryState = "checking" | "signed-out" | "database" | "failed";
 
@@ -176,8 +176,8 @@ export function PersistenceEntry() {
         if (oauthConfig) void completeWebOAuthLogout();
       }} />
     </div>
-    {consoleNavigationError && <div className="codexia-console-nav-error" role="alert">
-      <p>{consoleNavigationError}</p>
+    {consoleNavigationError && <div className={navError} role="alert">
+      <p className={navErrorText}>{consoleNavigationError}</p>
       <Button type="button" tone="quiet" onClick={() => setConsoleNavigationError("")}>閉じる</Button>
     </div>}
     {sessionBlocked && <main className={entry}><section className={login} aria-labelledby="pg-recheck-title">
