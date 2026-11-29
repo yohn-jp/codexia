@@ -225,7 +225,7 @@ test('real app and Better Auth transitions execute independently and missing sta
     'the auth lane must activate its own initially empty database');
   assert.match(authShell, /seed_database_sentinel/u,
     'auth must independently prove PostgreSQL continuity');
-  assert.match(fixture, /scripts\\/deployment\\/lifecycle\\/outcome\\.mjs/u,
+  assert.ok(fixture.includes('scripts/deployment/lifecycle/outcome.mjs'),
     'host cleanup must qualify the outcome through the executable proof contract');
   assert.ok(fixture.includes('Lifecycle report has unverified required transitions'));
   assert.ok(fixture.includes('run_deploy "$initial_key" false "$fault_dir"'));
