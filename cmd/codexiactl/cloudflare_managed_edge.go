@@ -85,7 +85,7 @@ type managedEdgeServiceToken struct {
 	ID, Name                      string
 	Duration                      string
 	Enabled                       bool
-	ClientSecretVersion           int `json:"client_secret_version"`
+	ClientSecretVersion           int    `json:"client_secret_version"`
 	PreviousClientSecretExpiresAt string `json:"previous_client_secret_expires_at"`
 	Tags                          map[string]string
 }
