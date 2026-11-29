@@ -1,7 +1,7 @@
 threagile_version: 1.0.0
 
-title: Codexia architecture and threat inventory
-date: 2026-11-23
+title: Codexiaのアーキテクチャと脅威一覧
+date: 2026-11-29
 author:
   name: Codexia maintainers
   homepage: https://github.com/yohn-jp/codexia
@@ -12,16 +12,16 @@ management_summary_comment: >
 business_criticality: critical
 business_overview:
   description: >
-    Codexia stores an author's manuscript and related creative project data.
-    PostgreSQL is the only canonical manuscript authority.
+    Codexiaは執筆者の原稿と創作projectの関連データを保存する。
+    原稿の唯一の正本はPostgreSQLである。
   images:
 technical_overview:
   description: >
-    Desktop Web and native iOS client targets use Cloudflare edge routing and
-    the authenticated Fastify API. External AI clients use the restricted MCP
-    adapter. The approved target uses one Cloudflare Tunnel with separate
-    product and Access Service Auth management ingress. Protected GitHub
-    Actions, pinned SSH and Ansible remain a separate logical operations path.
+    Desktop Webとnative iOSはCloudflare edgeと認証済みFastify APIを利用する。
+    外部AIは機能制限したMCP adapterを使用する。単一Cloudflare Tunnel上に
+    製品通信と将来の管理Access Service Auth入口を分離する。R4〜R6は
+    独立SSH・VM内Bootstrap・OpenTofu・共通Ansibleで実行する。
+    R8はローカル優先とし、将来Actionsは同じ処理を起動する。
   images:
 questions:
   Is Cloudflare Access the Codexia object-authorization authority?: >
@@ -115,7 +115,7 @@ data_assets:
       client surfaces and must not be confused across principals.
   Age-encrypted backup artifacts:
     id: backup-ciphertext
-    description: Age-encrypted PostgreSQL, history and manifest artifacts
+    description: PostgreSQLとmanifestを含むage暗号化artifact
     usage: devops
     tags:
       - age-encrypted-backup
@@ -143,6 +143,20 @@ data_assets:
     justification_cia_rating: >
       These static documents are intentionally public, but must not contain
       credentials, private repository data or authorization claims.
+
+  OpenTofu Stateと配備資格:
+    id: iac-state
+    description: 暗号化State/Plan、一時Account API Token、Access Service Tokenの管理情報
+    usage: devops
+    tags:
+      - codexia
+    origin: VMローカルBootstrapとOpenTofu
+    owner: Codexia operators
+    quantity: very-few
+    confidentiality: strictly-confidential
+    integrity: mission-critical
+    availability: important
+    justification_cia_rating: Stateは再構築可能だが、資格漏えいと誤ったimportは管理対象資源の破壊につながる。暗号鍵はDB外の保護領域に置く。
 
 technical_assets:
   Desktop Web client target:
@@ -556,9 +570,177 @@ technical_assets:
       - json
     communication_links:
 
+  VMローカルBootstrap:
+    id: local-bootstrap
+    description: 独立SSHで起動する一時Node.jsプロセス。公式cf認証と資格取得、共通配備処理を担う。
+    type: process
+    usage: devops
+    used_as_client_by_human: false
+    out_of_scope: false
+    justification_out_of_scope:
+    size: service
+    technology: devops-client
+    tags:
+      - codexia
+    internet: false
+    machine: virtual
+    encryption: data-with-symmetric-shared-key
+    owner: Codexia operators
+    confidentiality: strictly-confidential
+    integrity: mission-critical
+    availability: important
+    justification_cia_rating: 独立した管理面として製品API・製品DBの権限から分離する。
+    multi_tenant: false
+    redundant: false
+    custom_developed_parts: true
+    data_assets_processed:
+      - iac-state
+    data_assets_stored:
+    data_formats_accepted:
+      - json
+    communication_links:
+      OpenTofu用の一時API資格:
+        target: opentofu
+        description: 短寿命Account API Tokenを保護された子プロセス環境で渡す。
+        protocol: local-file-access
+        authentication: credentials
+        authorization: technical-user
+        tags:
+          - codexia
+        vpn: false
+        ip_filtered: false
+        readonly: false
+        usage: devops
+        data_assets_sent:
+          - iac-state
+        data_assets_received:
+          - iac-state
+  OpenTofuによる資源構築:
+    id: opentofu
+    description: 専用Cloudflare資源のHCL収束とState管理。製品データ面を操作しない。
+    type: process
+    usage: devops
+    used_as_client_by_human: false
+    out_of_scope: false
+    justification_out_of_scope:
+    size: service
+    technology: devops-client
+    tags:
+      - codexia
+    internet: false
+    machine: virtual
+    encryption: data-with-symmetric-shared-key
+    owner: Codexia operators
+    confidentiality: strictly-confidential
+    integrity: mission-critical
+    availability: important
+    justification_cia_rating: 独立した管理面として製品API・製品DBの権限から分離する。
+    multi_tenant: false
+    redundant: false
+    custom_developed_parts: false
+    data_assets_processed:
+      - iac-state
+    data_assets_stored:
+    data_formats_accepted:
+      - json
+    communication_links:
+      認証済みUnix SocketによるStateアクセス:
+        target: opentofu-state-db
+        description: 同一クラスタの専用DB/Role、SCRAM、暗号化Stateとadvisory lock。
+        protocol: sql-access-protocol
+        authentication: credentials
+        authorization: technical-user
+        tags:
+          - codexia
+        vpn: false
+        ip_filtered: false
+        readonly: false
+        usage: devops
+        data_assets_sent:
+          - iac-state
+        data_assets_received:
+          - iac-state
+      Cloudflare管理API:
+        target: cloudflare-control-api
+        description: 一時Account API Tokenで管理APIを利用し、対象identityと所有権を確認する。
+        protocol: https
+        authentication: token
+        authorization: technical-user
+        tags:
+          - codexia
+        vpn: false
+        ip_filtered: false
+        readonly: false
+        usage: devops
+        data_assets_sent:
+          - iac-state
+        data_assets_received:
+          - iac-state
+  OpenTofu専用State DB:
+    id: opentofu-state-db
+    description: 製品DBと同一クラスタ内の独立したDB/Role/Schema。鍵はDB外。
+    type: datastore
+    usage: devops
+    used_as_client_by_human: false
+    out_of_scope: false
+    justification_out_of_scope:
+    size: service
+    technology: database
+    tags:
+      - codexia
+    internet: false
+    machine: container
+    encryption: data-with-symmetric-shared-key
+    owner: Codexia operators
+    confidentiality: strictly-confidential
+    integrity: mission-critical
+    availability: important
+    justification_cia_rating: 独立した管理面として製品API・製品DBの権限から分離する。
+    multi_tenant: false
+    redundant: false
+    custom_developed_parts: false
+    data_assets_processed:
+      - iac-state
+    data_assets_stored:
+      - iac-state
+    data_formats_accepted:
+      - json
+    communication_links:
+
+  Cloudflare管理API:
+    id: cloudflare-control-api
+    description: 製品公開経路とは別のCloudflare管理API。専用資源の収束のみ許可する。
+    type: external-entity
+    usage: devops
+    used_as_client_by_human: false
+    out_of_scope: false
+    justification_out_of_scope:
+    size: service
+    technology: gateway
+    tags:
+      - codexia
+    internet: true
+    machine: serverless
+    encryption: data-with-symmetric-shared-key
+    owner: Codexia operators
+    confidentiality: strictly-confidential
+    integrity: mission-critical
+    availability: important
+    justification_cia_rating: 独立した管理面として製品API・製品DBの権限から分離する。
+    multi_tenant: false
+    redundant: false
+    custom_developed_parts: false
+    data_assets_processed:
+      - iac-state
+    data_assets_stored:
+    data_formats_accepted:
+      - json
+    communication_links:
+
+
   GitHub Actions protected operations:
     id: github-actions
-    description: Protected verify and deployment admission workflow
+    description: 保護された検証および将来のR8配備受付workflow
     type: process
     usage: devops
     used_as_client_by_human: false
@@ -575,7 +757,7 @@ technical_assets:
     confidentiality: restricted
     integrity: mission-critical
     availability: important
-    justification_cia_rating: Protected workflows provide the only release admission path and execute approved Ansible state.
+    justification_cia_rating: GitHub Actionsは不変成果物を認定し、後続R8の起動アダプターはVM内の共通入場検査とAnsibleを利用する。
     multi_tenant: false
     redundant: true
     custom_developed_parts: false
@@ -617,7 +799,7 @@ technical_assets:
 
   Dedicated Cloudflare management ingress:
     id: cloudflare-management
-    description: SSH-only Access Service Auth route of the same Tunnel as product ingress, fixed to host loopback SSH port 22
+    description: 製品ingressと同じTunnel上に設けるSSH専用Access Service Auth経路。接続先はhost loopbackのSSH port 22
     type: external-entity
     usage: devops
     used_as_client_by_human: false
@@ -660,7 +842,7 @@ technical_assets:
 
   Operator SSH and Ansible host path:
     id: operator-host-path
-    description: Pinned SSH endpoint and approved Ansible actions on the Codexia VM
+    description: 独立認証済みSSHとVMローカル共通配備・Ansible。将来のActions R8も同じ処理を起動する。
     type: process
     usage: devops
     used_as_client_by_human: false
@@ -677,7 +859,7 @@ technical_assets:
     confidentiality: restricted
     integrity: mission-critical
     availability: important
-    justification_cia_rating: Host operations remain behind protected GitHub Actions, dedicated Access Service Auth and pinned SSH.
+    justification_cia_rating: 独立SSHは製品ゲートやTunnelに依存しない。将来のR8 Actionsは専用Access Service Authとpinned SSHを使う。
     multi_tenant: false
     redundant: false
     custom_developed_parts: false
@@ -687,6 +869,22 @@ technical_assets:
     data_formats_accepted:
       - json
     communication_links:
+      Starts local Bootstrap:
+        target: local-bootstrap
+        description: 運用者の独立SSHから一時Bootstrapを起動する。
+        protocol: local-file-access
+        authentication: credentials
+        authorization: technical-user
+        tags:
+          - codexia
+        vpn: false
+        ip_filtered: false
+        readonly: false
+        usage: devops
+        data_assets_sent:
+          - iac-state
+        data_assets_received:
+          - iac-state
       Invokes protected backup executor:
         target: backup-executor
         description: Invokes existing backup.sh with the host lock through approved operator automation
@@ -704,7 +902,7 @@ technical_assets:
 
   Protected backup executor:
     id: backup-executor
-    description: Existing backup.sh producer under the host lock; no web or MCP invocation
+    description: host lock下の既存backup.sh producer。Web・MCP経由の呼出し禁止
     type: process
     usage: devops
     used_as_client_by_human: false
@@ -850,6 +1048,7 @@ trust_boundaries:
       - cloudflare-workers
       - cloudflare-ingress
       - cloudflare-management
+      - cloudflare-control-api
     trust_boundaries_nested:
   Codexia application and persistence host:
     id: codexia-vm
@@ -880,6 +1079,9 @@ trust_boundaries:
       - codexia
     technical_assets_inside:
       - operator-host-path
+      - local-bootstrap
+      - opentofu
+      - opentofu-state-db
       - backup-executor
     trust_boundaries_nested:
   Off-VM object storage:
@@ -1067,12 +1269,12 @@ individual_risk_categories:
 
   Backup key and restore integrity:
     id: codexia-backup-key-restore
-    description: Off-VM backup integrity, independent receipts and age key separation must be maintained.
+    description: VM外バックアップの完全性、独立receipt、age鍵の分離を維持する。
     impact: Key loss, ciphertext substitution or a false receipt can make a recovery point unusable or unsafe.
     asvs: V8 - Data Protection
     cheat_sheet: https://age-encryption.org/
     action: Keep age recovery keys and S3 credentials outside public artifacts; compare downloaded bytes and protected receipt before isolated drill.
-    mitigation: Reuse backup.sh, host lock, age-encrypted v2 artifact and isolated restore drill; Web and MCP cannot restore production.
+    mitigation: 共通backup.sh、host lock、age暗号化PostgreSQL単独artifact、隔離復元を使用する。Web・MCPに本番復元を許可しない。
     check: EXT-OPS-003; REQ-OPS-003; REQ-OPS-004; REQ-OPS-005; BACKUP-S3-001; BACKUP-S3-002; BACKUP-S3-003; BACKUP-S3-004; BACKUP-S3-005; BACKUP-S3-006; BACKUP-S3-007; BKC-T04; BKC-T05; BKC-T06; BKC-T07; BKC-T08; BKC-T10; all S3 and restore checks remain unimplemented or unchecked.
     function: operations
     stride: tampering
@@ -1127,6 +1329,38 @@ individual_risk_categories:
         most_relevant_trust_boundary: public-pages
         most_relevant_shared_runtime:
 
+  Stateと資格情報の分離:
+    id: codexia-iac-state-credentials
+    description: State/Plan・一時資格の漏えい、製品DBとState roleの混同、誤ったimport/rotation、配備identityの混同を防止する。
+    impact: 専用Cloudflare資源の不正変更、資格漏えい、配備不能、製品状態への誤操作につながる。
+    asvs: V8 - Data Protection
+    cheat_sheet: https://owasp.org/www-project-application-security-verification-standard/
+    action: Stateを専用DB/Roleと公式暗号化で隔離し、鍵はDB外に保護する。既存資源は観測・import・plan・承認を経る。
+    mitigation: 独立SSH、用途別短寿命資格、専用State role、GitHub Environment Secretsへの直接引き渡し、必要な資格だけのrotationと疎通確認を用いる。
+    check: REQ-EXT-001; REQ-OPS-001; REQ-OPS-002; LOCAL-BOOTSTRAP-OPENTOFU; G5; 実環境の適合性検証は未完了。
+    function: operations
+    stride: information-disclosure
+    detection_logic: 製品roleとState roleの相互アクセス、秘密残存、誤同定、State/鍵喪失、rotation失敗、配備先identity不一致を試験する。
+    risk_assessment: 実装・実環境の受入証拠が揃うまでは未確認とする。
+    false_positives: 暗号化されたStateの再構築は製品DBの復元ではない。
+    model_failure_possible_reason: false
+    cwe: 522
+    risks_identified:
+      Stateと配備資格の侵害:
+        severity: high
+        exploitation_likelihood: unlikely
+        exploitation_impact: high
+        data_breach_probability: possible
+        data_breach_technical_assets:
+          - local-bootstrap
+          - opentofu
+          - opentofu-state-db
+        most_relevant_data_asset: iac-state
+        most_relevant_technical_asset: opentofu-state-db
+        most_relevant_communication_link:
+        most_relevant_trust_boundary: host-operations
+        most_relevant_shared_runtime:
+
 risk_tracking:
   codexia-bola-project-isolation@*:
     status: unchecked
@@ -1169,4 +1403,10 @@ risk_tracking:
     justification: Static risk inventory only; public artifact scanner is a source-level G5 check, not runtime authorization proof.
     ticket: REQ-QUAL-002
     date: 2026-11-23
+    checked_by: Codexia design-time model
+  codexia-iac-state-credentials@*:
+    status: unchecked
+    justification: State・資格分離・import/rotation・配備先照合の技術検証と実環境受入が未完了。
+    ticket: REQ-OPS-001
+    date: 2026-11-29
     checked_by: Codexia design-time model

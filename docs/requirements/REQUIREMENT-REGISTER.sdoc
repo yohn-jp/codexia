@@ -517,6 +517,102 @@ RELATIONS:
 - TYPE: File
   PATH: packages/api/src/owner-security.ts
 
+[OBLIGATION]
+MID: a6fa24ddd1cfa0669806801115d74834
+UID: OBL-REQ-AUTH-005-O02
+TITLE: OBL-REQ-AUTH-005-O02
+DESIGN_REFERENCE: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
+IMPLEMENTATION_IDENTIFIERS: NOT_ASSIGNED (adopted target; implementation mapping pending)
+TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
+EXACT_RUN_REFERENCE: NOT_RUN
+COMMENT: 採用済み義務。実装・検証・適合証拠は未確定。
+STATEMENT: `owner_oidc_get` はownerに限りactive/candidate概要、revisionと検証状態を返し、秘密値・raw ID tokenを返さずno-storeとする。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-AUTH-005
+- TYPE: File
+  PATH: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
+
+[OBLIGATION]
+MID: 2774a9d1a184f026355d15be2a41480f
+UID: OBL-REQ-AUTH-005-O03
+TITLE: OBL-REQ-AUTH-005-O03
+DESIGN_REFERENCE: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
+IMPLEMENTATION_IDENTIFIERS: NOT_ASSIGNED (adopted target; implementation mapping pending)
+TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
+EXACT_RUN_REFERENCE: NOT_RUN
+COMMENT: 採用済み義務。実装・検証・適合証拠は未確定。
+STATEMENT: `owner_oidc_stage_post` はowner cookie・Origin・CSRF・fresh auth、revision、operation IDとOPERATOR許可issuer境界を検証し、失敗時も従来activeを保持する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-AUTH-005
+- TYPE: File
+  PATH: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
+
+[OBLIGATION]
+MID: cd5f676bdd41e9a189993b685238d211
+UID: OBL-REQ-AUTH-005-O04
+TITLE: OBL-REQ-AUTH-005-O04
+DESIGN_REFERENCE: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
+IMPLEMENTATION_IDENTIFIERS: NOT_ASSIGNED (adopted target; implementation mapping pending)
+TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
+EXACT_RUN_REFERENCE: NOT_RUN
+COMMENT: 採用済み義務。実装・検証・適合証拠は未確定。
+STATEMENT: `owner_oidc_link_start_post` は正確なcandidate revisionと起動owner session・Better Auth stateに短寿命一回限りlinkを結び、callbackの消費とissuer/sub bindingを同一DBトランザクションで確定する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-AUTH-005
+- TYPE: File
+  PATH: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
+
+[OBLIGATION]
+MID: ff8207a1dee9ce606efec39ad502632d
+UID: OBL-REQ-AUTH-005-O05
+TITLE: OBL-REQ-AUTH-005-O05
+DESIGN_REFERENCE: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
+IMPLEMENTATION_IDENTIFIERS: NOT_ASSIGNED (adopted target; implementation mapping pending)
+TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
+EXACT_RUN_REFERENCE: NOT_RUN
+COMMENT: 採用済み義務。実装・検証・適合証拠は未確定。
+STATEMENT: `owner_oidc_activate_post` はfresh owner承認と同一candidateのowner検証を要求し、active referenceを原子的に更新する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-AUTH-005
+- TYPE: File
+  PATH: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
+
+[OBLIGATION]
+MID: cd2a6a4b4a6a0037d890a77328487a6c
+UID: OBL-REQ-AUTH-005-O06
+TITLE: OBL-REQ-AUTH-005-O06
+DESIGN_REFERENCE: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
+IMPLEMENTATION_IDENTIFIERS: NOT_ASSIGNED (adopted target; implementation mapping pending)
+TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
+EXACT_RUN_REFERENCE: NOT_RUN
+COMMENT: 採用済み義務。実装・検証・適合証拠は未確定。
+STATEMENT: `owner_oidc_disable_post` はfresh owner承認とrevisionを検証し、active sign-inを停止して検証済み設定とPasskeyを維持する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-AUTH-005
+- TYPE: File
+  PATH: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
+
+[OBLIGATION]
+MID: 22c01031f057bd48f16817d55c7ed0a5
+UID: OBL-REQ-AUTH-005-O07
+TITLE: OBL-REQ-AUTH-005-O07
+DESIGN_REFERENCE: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
+IMPLEMENTATION_IDENTIFIERS: NOT_ASSIGNED (adopted target; implementation mapping pending)
+TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
+EXACT_RUN_REFERENCE: NOT_RUN
+COMMENT: 採用済み義務。実装・検証・適合証拠は未確定。
+STATEMENT: `owner_oidc_remove_post` はdisabled/stagedの対象のみを承認付きで削除し、同じownerと独立した利用可能な認証経路を維持する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-AUTH-005
+- TYPE: File
+  PATH: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
+
 [REQUIREMENT]
 MID: 1da786a43f72f653d2cd7d1a3551d9f6
 UID: REQ-API-001
@@ -1058,8 +1154,8 @@ DECISION_STATUS: ACCEPTED
 CONFORMANCE_STATUS: MAPPED_UNVERIFIED
 APPLICABILITY: CURRENT
 DESIGN_OWNER: [Deployment](../deployment/DEPLOYMENT-REFERENCE.sdoc)、[System design](../architecture/SYSTEM-DESIGN.sdoc)
-IMPLEMENTATION_IDENTIFIERS: deploy/cloudflare/ui-routes.json; deploy/cloudflare/identity-probes.json; deploy/cloudflare/public-protocol-paths.json; cmd/codexiactl/cloudflare_managed_edge.go
-VERIFICATION_IDENTIFIERS: scripts/verification/infrastructure/deployment-config.mjs; cmd/codexiactl/cloudflare_deployment_contract_test.go
+IMPLEMENTATION_IDENTIFIERS: deploy/cloudflare/ui-routes.json; deploy/cloudflare/identity-probes.json; deploy/cloudflare/public-protocol-paths.json; OpenTofu/HCL (target, implementation mapping pending)
+VERIFICATION_IDENTIFIERS: scripts/verification/infrastructure/deployment-config.mjs; Provider適格性検証 (target, mapping pending)
 TEST_IDS: TEST-EXT-001-001
 EXACT_RUN_REFERENCE: NOT_RUN
 COMMENT: ACCEPTED／適合未認定; candidate file references remain MAPPED_UNVERIFIED and do not establish pass or full obligation coverage.
@@ -1079,7 +1175,7 @@ MID: 38f8a579218352387edacbee564f0d62
 UID: OBL-REQ-EXT-001-O01
 TITLE: OBL-REQ-EXT-001-O01
 DESIGN_REFERENCE: [Deployment](../deployment/DEPLOYMENT-REFERENCE.sdoc)、[System design](../architecture/SYSTEM-DESIGN.sdoc)
-IMPLEMENTATION_IDENTIFIERS: deploy/cloudflare/ui-routes.json; cmd/codexiactl/cloudflare_managed_edge.go: planManagedEdge; cmd/codexiactl/cloudflare_deployment_contract_test.go
+IMPLEMENTATION_IDENTIFIERS: deploy/cloudflare/ui-routes.json; OpenTofu/HCL (target, implementation mapping pending)
 SURFACE_IDENTIFIERS: iacResource=cloudflareRoute.static:/*; iacResource=cloudflareRoute.origin:/api*; iacResource=cloudflareRoute.origin:/health*; iacResource=cloudflareRoute.origin:/mcp*; iacResource=cloudflareRoute.origin:/.well-known/*; iacResource=cloudflareAccess.probe:/api/version; iacResource=cloudflareAccess.probe:/desktop/update-identity.json; iacResource=cloudflareAccess.protocol:/mcp; iacResource=cloudflareAccess.protocol:/.well-known/oauth-protected-resource/api; iacResource=cloudflareAccess.protocol:/.well-known/oauth-authorization-server/api/auth; iacResource=cloudflareAccess.protocol:/.well-known/openid-configuration/api/auth; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/authorize; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/token; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/introspect; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/revoke; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/userinfo; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/consent; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/consent-context; iacResource=cloudflareAccess.protocol:/api/auth/jwks; iacResource=cloudflareAccess.protocol:/api/auth/codexia/auth-methods; iacResource=cloudflareAccess.protocol:/api/auth/get-session; iacResource=cloudflareAccess.protocol:/api/auth/passkey/generate-authenticate-options; iacResource=cloudflareAccess.protocol:/api/auth/passkey/verify-authentication; iacResource=cloudflareAccess.protocol:/api/auth/sign-in/social; iacResource=cloudflareAccess.protocol:/api/auth/callback/workspace-oidc; iacResource=cloudflareAccess.protocol:/api/auth/sign-in/sso; iacResource=cloudflareAccess.protocol:/api/auth/sso/callback/codexia-owner-oidc; iacResource=cloudflareAccess.protocol:/oauth/login; iacResource=cloudflareAccess.protocol:/oauth/consent; iacResource=cloudflareAccess.protocol:/oauth/assets/*
 TEST_IDS: TEST-EXT-001-001
 EXACT_RUN_REFERENCE: NOT_RUN
@@ -1092,8 +1188,6 @@ RELATIONS:
   PATH: deploy/cloudflare/ui-routes.json
 - TYPE: File
   PATH: scripts/verification/infrastructure/deployment-config.mjs
-- TYPE: File
-  PATH: cmd/codexiactl/cloudflare_managed_edge.go
 
 [REQUIREMENT]
 MID: e752ee48cf448d04c76e06aaad7394f5
@@ -1156,7 +1250,7 @@ VERIFICATION_IDENTIFIERS: NOT_ASSIGNED (initial trace ledger has no resolvable t
 TEST_IDS: TEST-OPS-001-001
 EXACT_RUN_REFERENCE: NOT_RUN
 COMMENT: ACCEPTED／一部目標・適合未認定; candidate file references remain MAPPED_UNVERIFIED and do not establish pass or full obligation coverage.
-STATEMENT: 新規VMのbootstrap、owner登録、公開、復旧を明示した別状態として扱う
+STATEMENT: 新規VMのbootstrap、owner登録、公開、復旧を明示した別状態として扱う。R4〜R6は専用VMローカルのみ。
 RELATIONS:
 - TYPE: File
   PATH: docs/deployment/INITIAL-DEPLOYMENT-FLOW.sdoc
@@ -1208,6 +1302,86 @@ RELATIONS:
 - TYPE: File
   PATH: deploy/ansible/managed-bootstrap-secrets.yml
 
+[OBLIGATION]
+MID: cb27b407c7973bbd49d24c26765176d7
+UID: OBL-REQ-OPS-001-O02
+TITLE: OBL-REQ-OPS-001-O02
+DESIGN_REFERENCE: docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc
+IMPLEMENTATION_IDENTIFIERS: NOT_ASSIGNED (adopted target; implementation mapping pending)
+TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
+EXACT_RUN_REFERENCE: NOT_RUN
+COMMENT: 採用済み義務。実装・検証・適合証拠は未確定。
+STATEMENT: 独立SSHのVMローカルR4〜R6はGitHub App・Actions・Environment・管理Tunnel SSHを必須にせず、認定済み不変Full成果物と配備先identityを検証し、初回Frontend配備・Passkey登録・Backend activationを順に実行する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-OPS-001
+- TYPE: File
+  PATH: docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc
+
+[OBLIGATION]
+MID: 1dd15d998eb7f1350b3d4d54672ba648
+UID: OBL-REQ-OPS-001-O03
+TITLE: OBL-REQ-OPS-001-O03
+DESIGN_REFERENCE: docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc
+IMPLEMENTATION_IDENTIFIERS: NOT_ASSIGNED (adopted target; implementation mapping pending)
+TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
+EXACT_RUN_REFERENCE: NOT_RUN
+COMMENT: 採用済み義務。実装・検証・適合証拠は未確定。
+STATEMENT: 公式cf Device Flowから最小権限・短寿命Account API Tokenを事前取得してOpenTofuに渡し、利用後に失効する。資格値をログやGitへ出さない。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-OPS-001
+- TYPE: File
+  PATH: docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc
+
+[OBLIGATION]
+MID: c8e6b0c97ba2d35ede30f0fbc6982622
+UID: OBL-REQ-OPS-001-O04
+TITLE: OBL-REQ-OPS-001-O04
+DESIGN_REFERENCE: docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc
+IMPLEMENTATION_IDENTIFIERS: NOT_ASSIGNED (adopted target; implementation mapping pending)
+TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
+EXACT_RUN_REFERENCE: NOT_RUN
+COMMENT: 採用済み義務。実装・検証・適合証拠は未確定。
+STATEMENT: OpenTofuのpg Backendを同一PostgreSQLクラスタの専用DB/Role/Schema、Unix SocketのSCRAM、公式State/Plan暗号化、DB外の保護鍵で構成し、製品roleとの相互アクセスを拒否する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-OPS-001
+- TYPE: File
+  PATH: docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc
+
+[OBLIGATION]
+MID: 2c1d988af5c2ca068a8d45441c492323
+UID: OBL-REQ-OPS-001-O05
+TITLE: OBL-REQ-OPS-001-O05
+DESIGN_REFERENCE: docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc
+IMPLEMENTATION_IDENTIFIERS: NOT_ASSIGNED (adopted target; implementation mapping pending)
+TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
+EXACT_RUN_REFERENCE: NOT_RUN
+COMMENT: 採用済み義務。実装・検証・適合証拠は未確定。
+STATEMENT: State・鍵喪失時はCloudflare実資源の同一性確認・import・planで回復し、秘密値の再配置が必要なService Tokenのみ承認付きrotation/再発行・疎通後の旧資格失効を行う。専用外部State backupや互換経路を設けない。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-OPS-001
+- TYPE: File
+  PATH: docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc
+
+[OBLIGATION]
+MID: e04db70924719cd594c7481b87e0f179
+UID: OBL-REQ-OPS-001-O06
+TITLE: OBL-REQ-OPS-001-O06
+DESIGN_REFERENCE: docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc
+IMPLEMENTATION_IDENTIFIERS: NOT_ASSIGNED (adopted target; implementation mapping pending)
+TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
+EXACT_RUN_REFERENCE: NOT_RUN
+COMMENT: 採用済み義務。実装・検証・適合証拠は未確定。
+STATEMENT: Actions復旧時はOpenTofu管理の用途別Service Tokenの秘密値を対応するGitHub Environment Secretsへ直接登録し、読戻しや第三保管先を要求しない。初回ローカル配備の必須条件にしない。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-OPS-001
+- TYPE: File
+  PATH: docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc
+
 [REQUIREMENT]
 MID: ce4f2bf883e22452b4a76a7a5d58e84a
 UID: REQ-OPS-002
@@ -1221,7 +1395,7 @@ VERIFICATION_IDENTIFIERS: deploy/ansible/test-push-app-lifecycle.sh
 TEST_IDS: TEST-OPS-002-001
 EXACT_RUN_REFERENCE: NOT_RUN
 COMMENT: ACCEPTED／適合未認定; candidate file references remain MAPPED_UNVERIFIED and do not establish pass or full obligation coverage.
-STATEMENT: 更新はexact-source検証、互換性、snapshot保全、失敗時停止/rollback規則を守る
+STATEMENT: 更新はexact-source検証、互換性、snapshot保全、失敗時停止/rollback規則を守る。R8はVMローカル優先、将来Actionsも同じ配備処理を起動する。
 RELATIONS:
 - TYPE: File
   PATH: docs/deployment/UPDATE-FLOW.sdoc
@@ -1244,7 +1418,7 @@ SURFACE_IDENTIFIERS: iacResource=cloudflareRoute.static:/*; iacResource=cloudfla
 TEST_IDS: TEST-OPS-002-001
 EXACT_RUN_REFERENCE: NOT_RUN
 COMMENT: Candidate references only; obligation-level decomposition and exact-source certification remain unverified.
-STATEMENT: 更新はexact-source検証、互換性、snapshot保全、失敗時停止/rollback規則を守る
+STATEMENT: 更新はexact-source検証、互換性、snapshot保全、失敗時停止/rollback規則を守る。R8はVMローカル優先、将来Actionsも同じ配備処理を起動する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-OPS-002
@@ -1254,8 +1428,6 @@ RELATIONS:
   PATH: .github/workflows/backend-release.yml
 - TYPE: File
   PATH: deploy/ansible/test-push-app-lifecycle.sh
-- TYPE: File
-  PATH: cmd/codexiactl/cloudflare_managed_edge.go
 - TYPE: File
   PATH: deploy/ansible/deploy-lifecycle-fixture.yml
 - TYPE: File
@@ -2841,7 +3013,7 @@ IMPLEMENTATION_IDENTIFIERS: packages/http-contract/src/; packages/api/src/server
 TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 EXACT_RUN_REFERENCE: NOT_RUN
 COMMENT: Adopted target; implementation and independent execution evidence pending.
-STATEMENT: Codexia所有JSON成功応答のschema例外を廃止し、宣言外private fieldの不露出と正規生成clientとの整合を実APIで証明する。
+STATEMENT: Codexia所有JSON成功応答のschema例外を廃止し、宣言外private fieldの不露出と正規生成clientとの整合を実APIで証明する。7操作の200応答是正を初回本番前のepoch 5に統合する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-API-001
