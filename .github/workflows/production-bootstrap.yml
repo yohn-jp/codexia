@@ -229,6 +229,7 @@ jobs:
           CODEXIA_CONFIGURATION_MODE: repository
           CODEXIA_PUBLIC_ORIGIN: ${{ vars.CODEXIA_PUBLIC_ORIGIN }}
           CODEXIA_MANAGEMENT_HOSTNAME: ${{ vars.CODEXIA_MANAGEMENT_HOSTNAME }}
+          CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: ${{ vars.CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/deployment/bootstrap/public-env.mjs
       - name: Install frozen evidence-reader dependencies
@@ -373,6 +374,7 @@ jobs:
           CODEXIA_CONFIGURATION_MODE: repository
           CODEXIA_PUBLIC_ORIGIN: ${{ vars.CODEXIA_PUBLIC_ORIGIN }}
           CODEXIA_MANAGEMENT_HOSTNAME: ${{ vars.CODEXIA_MANAGEMENT_HOSTNAME }}
+          CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: ${{ vars.CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/deployment/bootstrap/public-env.mjs
       - name: Admit post-ACTIVE backup maintenance on current main

@@ -193,6 +193,7 @@ jobs:
           CODEXIA_CONFIGURATION_MODE: ${{ github.event_name == 'pull_request' && 'fixture' || 'repository' }}
           CODEXIA_PUBLIC_ORIGIN: ${{ github.event_name == 'pull_request' && 'https://codexia.example.test' || vars.CODEXIA_PUBLIC_ORIGIN }}
           CODEXIA_MANAGEMENT_HOSTNAME: ${{ github.event_name == 'pull_request' && 'codexia-ssh.example.test' || vars.CODEXIA_MANAGEMENT_HOSTNAME }}
+          CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: ${{ vars.CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET }}
           GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
         run: node scripts/deployment/bootstrap/public-env.mjs
       - name: Install frozen CI evidence dependencies
@@ -260,6 +261,7 @@ jobs:
           CODEXIA_CONFIGURATION_MODE: ${{ github.event_name == 'pull_request' && 'fixture' || 'repository' }}
           CODEXIA_PUBLIC_ORIGIN: ${{ github.event_name == 'pull_request' && 'https://codexia.example.test' || vars.CODEXIA_PUBLIC_ORIGIN }}
           CODEXIA_MANAGEMENT_HOSTNAME: ${{ github.event_name == 'pull_request' && 'codexia-ssh.example.test' || vars.CODEXIA_MANAGEMENT_HOSTNAME }}
+          CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: ${{ vars.CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET }}
           GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
         run: node scripts/deployment/bootstrap/public-env.mjs
       - name: Prepare locked pnpm toolchain
@@ -360,6 +362,7 @@ jobs:
           CODEXIA_CONFIGURATION_MODE: ${{ github.event_name == 'pull_request' && 'fixture' || 'repository' }}
           CODEXIA_PUBLIC_ORIGIN: ${{ github.event_name == 'pull_request' && 'https://codexia.example.test' || vars.CODEXIA_PUBLIC_ORIGIN }}
           CODEXIA_MANAGEMENT_HOSTNAME: ${{ github.event_name == 'pull_request' && 'codexia-ssh.example.test' || vars.CODEXIA_MANAGEMENT_HOSTNAME }}
+          CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: ${{ vars.CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET }}
           GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
         run: node scripts/deployment/bootstrap/public-env.mjs
       - name: Install frozen CI evidence dependencies
@@ -476,6 +479,7 @@ jobs:
           CODEXIA_CONFIGURATION_MODE: ${{ github.event_name == 'pull_request' && 'fixture' || 'repository' }}
           CODEXIA_PUBLIC_ORIGIN: ${{ github.event_name == 'pull_request' && 'https://codexia.example.test' || vars.CODEXIA_PUBLIC_ORIGIN }}
           CODEXIA_MANAGEMENT_HOSTNAME: ${{ github.event_name == 'pull_request' && 'codexia-ssh.example.test' || vars.CODEXIA_MANAGEMENT_HOSTNAME }}
+          CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: ${{ vars.CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET }}
           GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
         run: node scripts/deployment/bootstrap/public-env.mjs
       - name: Install frozen evidence-reader dependencies
