@@ -164,6 +164,7 @@ printf "podman %s\\n" "$*" >> "$CODEXIA_TEST_LOG"
 case "$*" in
   "container exists codexia-api") [ "$CODEXIA_TEST_API_CONTAINER" = present ] ;;
   *State.Running*ImageName*) printf "%s %s %s\\n" "$CODEXIA_TEST_API_RUNNING" "$CODEXIA_TEST_HEALTH" "$CODEXIA_TEST_RUNNING_IMAGE" ;;
+  *State.Health.Status*ImageName*) printf "%s %s\\n" "$CODEXIA_TEST_HEALTH" "$CODEXIA_TEST_RUNNING_IMAGE" ;;
   *State.Running*) printf "%s\\n" "$CODEXIA_TEST_API_RUNNING" ;;
   *ImageName*) printf "%s\\n" "$CODEXIA_TEST_RUNNING_IMAGE" ;;
   *) printf "%s\\n" "$CODEXIA_TEST_HEALTH" ;;
