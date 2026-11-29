@@ -1,4 +1,5 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // Each host lane forms its own prerequisites and must prove every owned state.
@@ -43,5 +44,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }
   const report = JSON.parse(readFileSync(file, 'utf8'));
   const result = finalizeLifecycleOutcome(report, exitCode, cleanupCode);
+  result.logs = readdirSync(dirname(file)).filter(name => name.endsWith('-bounded.log'))
+    .map(name => ({ file: name, redacted: true }));
   writeFileSync(file, JSON.stringify(result, null, 2) + '\n', { mode: 0o600 });
 }
