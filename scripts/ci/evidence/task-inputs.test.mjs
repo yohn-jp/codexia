@@ -32,7 +32,7 @@ async function fixture(t) {
   for (const file of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'scripts/ci/execution/group.mjs',
     'scripts/ci/impact/contract.mjs', 'scripts/ci/execution/workspace.mjs', '.github/workflows/verify.yml',
     'scripts/ci/evidence/package.json',
-    'scripts/architecture/package.json', 'scripts/architecture/package-lock.json', 'scripts/architecture/verify.mjs',
+    'scripts/architecture/package.json', 'scripts/architecture/pnpm-workspace.yaml', 'scripts/architecture/pnpm-lock.yaml', 'scripts/architecture/verify.mjs',
     'packages/core/package.json', 'packages/core/src/index.ts', 'packages/core/index.test.mjs',
     'app/package.json', 'app/src/api.ts', 'docs/README.md']) {
     const target = path.join(root, file);
@@ -92,7 +92,7 @@ test('task input closure binds source, test, dependency, environment, toolchain,
     ['packages/core/index.test.mjs', 'test change\n', 'tests'],
     ['packages/core/package.json', 'dependency change\n', 'dependencies'],
     ['scripts/ci/evidence/package.json', 'CI evidence dependency change\n', 'dependencies'],
-    ['scripts/architecture/package-lock.json', 'isolated architecture dependency change\n', 'dependencies'],
+    ['scripts/architecture/pnpm-lock.yaml', 'isolated architecture dependency change\n', 'dependencies'],
   ]) {
     await writeFile(path.join(root, file), nextSha);
     await git(root, 'add', '.');
@@ -312,7 +312,7 @@ test('architecture G5 proof binds its isolated tool lock, immutable image, invoc
   const closure = capture('architecture-g5');
   assert.equal(taskWorkflowJob('architecture-g5'), 'unit');
   assert.deepEqual(taskInvocation('architecture-g5', runtime.execPath), [
-    { executable: 'npm', arguments: ['ci', '--prefix', 'scripts/architecture', '--ignore-scripts', '--no-audit', '--no-fund'], environmentKeys: [] },
+    { executable: 'pnpm', arguments: ['--dir', 'scripts/architecture', 'install', '--frozen-lockfile', '--ignore-scripts', '--prefer-offline'], environmentKeys: [] },
     { executable: 'docker', arguments: ['pull', 'docker.io/threagile/threagile@sha256:abb9eccb111a2059c4876759a24245db02ad295b1608d3a4634ec250f38d9640'], environmentKeys: [] },
     { executable: runtime.execPath, arguments: ['scripts/architecture/verify.mjs'], environmentKeys: ['CODEXIA_ARCHITECTURE_EVIDENCE_DIR'] },
   ]);
@@ -331,8 +331,8 @@ test('architecture G5 proof binds its isolated tool lock, immutable image, invoc
   };
   assert.equal(closure.environment, createHash('sha256').update(JSON.stringify(expectedEnvironmentIdentity)).digest('hex'));
 
-  await writeFile(path.join(root, 'scripts/architecture/package-lock.json'), 'updated lock identity\n');
-  await git(root, 'add', 'scripts/architecture/package-lock.json');
+  await writeFile(path.join(root, 'scripts/architecture/pnpm-lock.yaml'), 'updated lock identity\n');
+  await git(root, 'add', 'scripts/architecture/pnpm-lock.yaml');
   await git(root, 'commit', '-qm', 'change architecture tool lock');
   const changed = captureTaskInputSource({ root, sha: await git(root, 'rev-parse', 'HEAD'), runtime })('architecture-g5');
   assert.notEqual(changed.dependencies, closure.dependencies);

@@ -104,7 +104,7 @@ export async function verifyArchitecture(evidenceDirectory, options = {}) {
   const threatModelFile = join(root, THREAT_MODEL_PATH);
   const designFile = join(root, 'docs/architecture/SYSTEM-DESIGN.sdoc');
   const threatDocFile = join(root, THREAT_MODEL_DOC_PATH);
-  const toolLockFile = join(root, 'scripts/architecture/package-lock.json');
+  const toolLockFile = join(root, 'scripts/architecture/pnpm-lock.yaml');
   const modelSource = await readFile(modelFile, 'utf8');
   const threatModel = await readFile(threatModelFile, 'utf8');
   const publicDesign = await readFile(designFile, 'utf8');
@@ -113,7 +113,7 @@ export async function verifyArchitecture(evidenceDirectory, options = {}) {
   validateThreatModelCheckIds(threatModel);
 
   const likec4Version = run(likec4Bin, ['--version']).trim();
-  assert.equal(likec4Version, LIKEC4_VERSION, 'LikeC4 binary does not match the isolated lock');
+  assert.equal(likec4Version, LIKEC4_VERSION, 'LikeC4 binary does not match the isolated pnpm lock');
   run(likec4Bin, ['validate', '--max-warnings', '0', join(root, 'docs/architecture/likec4')]);
 
   const temp = await mkdtemp(join(process.env.TMPDIR || '/tmp', 'codexia-architecture-g5-'));
@@ -213,7 +213,9 @@ export async function verifyArchitecture(evidenceDirectory, options = {}) {
       THREAT_MODEL_PATH,
       THREAT_MODEL_DOC_PATH,
       'docs/architecture/SYSTEM-DESIGN.sdoc',
-      'scripts/architecture/package-lock.json',
+      'scripts/architecture/package.json',
+      'scripts/architecture/pnpm-workspace.yaml',
+      'scripts/architecture/pnpm-lock.yaml',
     ];
     const report = {
       format: 'codexia-architecture-g5/v1',
