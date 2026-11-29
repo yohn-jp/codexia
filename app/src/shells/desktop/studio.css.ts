@@ -12,7 +12,6 @@ globalStyle('.st-studio-header-slot > h1', {
   clipPath: 'inset(50%)',
   whiteSpace: 'nowrap',
 });
-globalStyle('.st-studio-shell .st-workspace :is(.sidebar, .writing-area)', { padding: '12px', border: '0', background: 'transparent' });
 globalStyle('.st-studio-shell .st-workspace .eyebrow', { color: 'var(--muted)', fontSize: '11px' });
 globalStyle('.st-studio-shell .st-workspace .cm-editor', { color: 'var(--ink)', background: 'var(--folio)' });
 globalStyle('.st-studio-shell .st-workspace .cm-content', {
@@ -22,7 +21,6 @@ globalStyle('.st-studio-shell .st-workspace .cm-content', {
   lineHeight: 'var(--editor-line-height, 1.8)',
   letterSpacing: 'var(--editor-letter-spacing, normal)',
 });
-globalStyle('.st-studio-shell .st-workspace .sidebar :is(h2, h3)', { color: 'var(--ink)', fontFamily: 'var(--manuscript-serif)' });
 globalStyle('.st-studio-shell :is(button, a, summary, select, [tabindex]):focus-visible', {
   outline: '3px solid var(--focus-ring)',
   outlineOffset: '2px',

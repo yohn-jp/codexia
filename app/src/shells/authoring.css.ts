@@ -7,20 +7,6 @@ globalStyle('.st-studio-shell .st-workspace .cm-content', {
   letterSpacing: 'var(--editor-letter-spacing)',
   padding: '1rem 0.5rem',
 });
-globalStyle('.st-desktop-status .application-status-content', {
-  position: 'absolute',
-  bottom: '100%',
-  insetInline: '0.5rem',
-  maxHeight: 'min(35dvh, 18rem)',
-  overflow: 'auto',
-  padding: '0.8rem 1rem',
-  border: '1px solid var(--line)',
-  borderRadius: '0.4rem',
-  background: 'var(--paper)',
-  color: 'var(--ink)',
-  boxShadow: '0 -0.4rem 1.5rem rgb(0 0 0 / 12%)',
-  overflowWrap: 'anywhere',
-});
 globalStyle('.st-studio-shell :is(button, summary, select, a):focus-visible', {
   outline: '3px solid var(--focus-ring)',
   outlineOffset: '2px',
@@ -56,12 +42,6 @@ globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="outline"
   minHeight: '34px',
   padding: '5px 8px',
   font: 'inherit',
-});
-globalStyle('.st-studio-shell .application-status > summary', {
-  justifyContent: 'flex-start',
-  gap: '14px',
-  paddingInline: 'clamp(18px, 3vw, 44px)',
-  fontSize: '10px',
 });
 globalStyle('.st-studio-shell .native-changeset-select', {
   padding: '0.7rem 0.8rem',
