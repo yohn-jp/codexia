@@ -68,21 +68,34 @@ for (let i = 0; i < 1024; i++) {
   });
 }
 
+let routeBenchmark = null;
 test('OPA R0-R8 route decisions agree with the existing canonical Node decision on 1034 observations', () => {
-  // One OPA process evaluates the complete batch; test covers every route.
-  const started = performance.now();
+  // Same cases on the same runner. OPA is batched, including a single native
+  // process startup; Node has no startup. Neither cost models live host probes.
+  const nativeStarted = performance.now();
+  const expected = routes.map(request => selectRoute(
+    request.state, request.intent, request.frontendAdmission,
+    request.bootstrapResume, request.restored,
+  ));
+  const nativeTotalMs = performance.now() - nativeStarted;
+  const opaStarted = performance.now();
   const verdict = opaDecision({ kind: 'route-batch', examples: routes });
+  const opaBatchMs = performance.now() - opaStarted;
   assert.equal(verdict.valid, true);
   assert.equal(verdict.routes.length, routes.length);
   const encountered = new Set();
   for (const [i, request] of routes.entries()) {
-    const reference = selectRoute(request.state, request.intent, request.frontendAdmission,
-      request.bootstrapResume, request.restored);
+    const reference = expected[i];
     assert.equal(verdict.routes[i], reference, 'policy disagrees at route index ' + i + ': ' + JSON.stringify(request));
     encountered.add(reference);
   }
   assert.deepEqual([...encountered].sort(), ['R0','R1','R2','R3','R4','R5','R6','R8']);
-  samples.push(performance.now() - started);
+  routeBenchmark = {
+    observations: routes.length,
+    nativeNodeTotalMs: Number(nativeTotalMs.toFixed(3)),
+    opaBatchTotalMs: Number(opaBatchMs.toFixed(3)),
+    note: 'OPA is one process per 1,034-input batch; Node in-process. Neither includes runtime observation.',
+  };
 });
 
 test('OPA invalid route input fails closed rather than treating it as an authorized R0', () => {
@@ -186,6 +199,7 @@ test('record bounded adoption metrics and policy hash independently of lifecycle
     sourceSha:process.env.CODEXIA_SOURCE_SHA ?? null,
     regoSha256:policySha256,
     observations:routes.length,
+    routeBenchmark,
     evaluations:ordered.length,
     medianCliMs:Number(ordered[Math.floor(ordered.length/2)].toFixed(3)),
     inputTrust:'normalized and validated by existing production actors; no release authority from this test',
