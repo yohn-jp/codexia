@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { selectReleaseSource, verifiedReleaseEvent } from './source-gate.mjs';
+import { selectReleaseSource, verifiedReleaseEvent, frontendPushConfigMatches } from './source-gate.mjs';
+import { createVerificationPlan } from '../../ci/impact/plan.mjs';
+import { deploymentConfigIdentity } from '../../deployment/bootstrap/public-env.mjs';
 
 const sha='a'.repeat(40);
 const run={id:123,run_attempt:1,path:'.github/workflows/verify.yml',event:'push',head_branch:'main',
@@ -33,6 +35,18 @@ test('manual full Verify never gains privileged push publication authority', () 
     { allowFrontendCandidate: true }), manual);
   assert.throws(() => verifiedReleaseEvent({ workflow_run: { ...manual, head_branch: 'feature' } },
     env, sha, { allowFrontendCandidate: true }));
+});
+
+test('config-only main changes invalidate earlier push certification without relaxing the source gate', () => {
+  const origin = 'https://codexia.example.test';
+  const host = 'codexia-ssh.example.test';
+  const cfg = { ...env, CODEXIA_PUBLIC_ORIGIN: origin, CODEXIA_MANAGEMENT_HOSTNAME: host };
+  const configId = deploymentConfigIdentity({ repositoryId: 100, ownerId: 50 }, origin, host);
+  const plan = createVerificationPlan({ files: null, event: 'push', sha, configurationIdentity: configId });
+  assert.equal(frontendPushConfigMatches(plan, cfg), true);
+  assert.equal(frontendPushConfigMatches(plan, { ...cfg, CODEXIA_MANAGEMENT_HOSTNAME: 'other.example.test' }), false);
+  assert.equal(frontendPushConfigMatches(createVerificationPlan({ files: null, event: 'push', sha }), cfg), false);
+  assert.equal(frontendPushConfigMatches(createVerificationPlan({ files: null, event: 'pull_request', sha }), cfg), false);
 });
 
 test('full main verification persists the real push boundary as release evidence', t => {

@@ -313,7 +313,7 @@ function currentWorkspaceGraph() {
 
 export function createVerificationPlan({ files, event, sha, base = null, configurationIdentity }) {
   if (configurationIdentity !== undefined &&
-      (event !== 'workflow_dispatch' || !/^[a-f0-9]{64}$/u.test(configurationIdentity))) {
+      (!['workflow_dispatch', 'push'].includes(event) || !/^[a-f0-9]{64}$/u.test(configurationIdentity))) {
     throw new Error('Repository configuration recertification is restricted to verified manual main runs');
   }
   if (!/^[a-f0-9]{40}$/.test(sha ?? '') || (base !== null && !/^[a-f0-9]{40}$/.test(base))) throw new Error('Invalid verification source identity');
@@ -630,6 +630,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       process.env.CODEXIA_PUBLIC_ORIGIN, process.env.CODEXIA_MANAGEMENT_HOSTNAME);
     if (supplied !== expected) throw new Error('Manual Verify configuration input does not match the selected repository values');
     configurationIdentity = expected;
+  }
+  if (event === 'push' && process.env.GITHUB_REF === 'refs/heads/main') {
+    const origin = process.env.CODEXIA_PUBLIC_ORIGIN;
+    const management = process.env.CODEXIA_MANAGEMENT_HOSTNAME;
+    if (origin || management) {
+      configurationIdentity = deploymentConfigIdentity(actionsRepository(process.env), origin, management);
+    }
   }
   const plan = createVerificationPlan({ files, event, sha, base, configurationIdentity });
   const planPath = process.env.CODEXIA_CI_PLAN_PATH ?? 'ci-plan.json';
