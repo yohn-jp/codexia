@@ -39,6 +39,8 @@ func TestRepositoryConfigurationCollectsOnlyMissingInputs(t *testing.T) {
 		wantError       bool
 	}{
 		{name: "both missing", answers: []string{origin, management}, wantPromptCount: 2},
+		{name: "hostname only", answers: []string{"codexia.example.test", management}, wantPromptCount: 2},
+		{name: "invalid input corrected", answers: []string{"http://codexia.example.test", "codexia.example.test", management}, wantPromptCount: 3},
 		{
 			name: "origin present", current: repositoryDeploymentConfig{PublicOrigin: &origin},
 			answers: []string{management}, wantPromptCount: 1,
@@ -50,16 +52,16 @@ func TestRepositoryConfigurationCollectsOnlyMissingInputs(t *testing.T) {
 		{name: "already complete", current: repositoryDeploymentConfig{PublicOrigin: &origin, ManagementHostname: &management}},
 		{name: "empty input", answers: []string{""}, wantPromptCount: 1, wantError: true},
 		{
-			name: "invalid origin", answers: []string{"http://codexia.example.test", management},
+			name: "invalid origin then canceled", answers: []string{"http://codexia.example.test", ""},
 			wantPromptCount: 2, wantError: true,
 		},
 		{
-			name: "same host", answers: []string{origin, "codexia.example.test"},
-			wantPromptCount: 2, wantError: true,
+			name: "same host then canceled", answers: []string{origin, "codexia.example.test", ""},
+			wantPromptCount: 3, wantError: true,
 		},
 		{
 			name: "existing empty cannot be replaced", current: repositoryDeploymentConfig{PublicOrigin: new(string)},
-			answers: []string{management}, wantPromptCount: 1, wantError: true,
+			wantPromptCount: 0, wantError: true,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
