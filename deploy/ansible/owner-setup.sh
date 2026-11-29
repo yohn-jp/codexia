@@ -81,12 +81,13 @@ run_image() {
 
 operator_script=/app/node_modules/@codexia/api/dist/owner-setup-operator.js
 
+admin_password="$(podman secret inspect --showsecret --format '{{.SecretData}}' codexia-postgres-admin-password)" ||
+  die 'Unable to read the installed database administrator credential'
+[[ "$admin_password" =~ ^[a-fA-F0-9]{64}$ ]] || die 'Invalid database administrator credential'
 read_database() {
-  podman exec -i codexia-db sh -ec '
-    export PGPASSWORD="$(cat /run/secrets/admin-password)"
-    export PGOPTIONS="-c default_transaction_read_only=on"
-    exec psql -X -qAt -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c "$1"
-  ' sh "$1"
+  PGPASSWORD="$admin_password" PGOPTIONS="-c default_transaction_read_only=on" \
+    psql -X -qAtw -v ON_ERROR_STOP=1 \
+      -h "$HOME/.local/share/codexia-backup-postgres/socket" -U codexia_admin -d codexia -c "$1"
 }
 
 # This is the same grant identity used by lifecycle Preflight. It discloses
