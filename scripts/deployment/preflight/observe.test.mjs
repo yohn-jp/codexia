@@ -321,3 +321,29 @@ test('an installed legacy identity admits a newer frontend with the same Desktop
   assert.deepEqual(plan.observation.changeAxes, ['frontend']);
   assert.equal(plan.observation.frontendAdmission, 'allowed');
 });
+
+test('protected lifecycle refuses stale, missing or fixture-only frontend configuration proof', () => {
+  const expected = h('d');
+  const request = { ...context, configIdentity: expected };
+  const good = fixture();
+  good.candidateFrontend.identity = {
+    ...good.candidateFrontend.identity, deploymentConfigIdentity: expected, deploymentConfigMode: 'candidate',
+  };
+  const admissible = observeWithContext({ ...good, context: request });
+  assert.equal(admissible.evidence.candidate.frontend.deploymentConfigIdentity, expected);
+  assert.equal(admissible.evidence.candidate.frontend.deploymentConfigMode, 'candidate');
+  for (const altered of [
+    { deploymentConfigIdentity: h('e') },
+    { deploymentConfigMode: 'fixture' },
+    { deploymentConfigIdentity: undefined },
+    { deploymentConfigMode: undefined },
+  ]) {
+    const bad = fixture();
+    bad.candidateFrontend.identity = { ...good.candidateFrontend.identity, ...altered };
+    assert.throws(() => observeWithContext({ ...bad, context: request }),
+      /not certified for the protected repository configuration/u);
+  }
+  const nextConfig = { ...context, configIdentity: h('e') };
+  assert.throws(() => observeWithContext({ ...good, context: nextConfig }),
+    /not certified for the protected repository configuration/u);
+});
