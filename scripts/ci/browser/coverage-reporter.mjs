@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,9 +8,55 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.
 
 function timingSteps(steps) {
   return steps.flatMap(step => [
-    ...(step.category === "test.step" && step.title.startsWith("CI phase: ") ? [{ title: step.title, durationMs: step.duration }] : []),
+    ...(step.category === "test.step" && /^(CI|E2E) phase: /u.test(step.title) ? [{ title: step.title, durationMs: step.duration }] : []),
     ...timingSteps(step.steps ?? []),
   ]);
+}
+
+
+// Use a source-location-independent identity. The profile is an independent
+// comparison dimension; a title rename deliberately starts a new identity.
+function stableId(...parts) {
+  return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+}
+
+// Prefer the innermost failed named phase, not the enclosing test.step.
+// Only authored, static phase codes enter the public CI summary.
+function failedPhase(steps) {
+  for (const step of steps) {
+    if (!step.error) continue;
+    const nested = failedPhase(step.steps ?? []);
+    if (nested) return nested;
+    if (step.category === "test.step" && /^(CI|E2E) phase: [a-z0-9-]+$/u.test(step.title)) return step.title;
+    if (step.category === "hook") return "hook";
+  }
+  return null;
+}
+
+function traceReferences(attempt) {
+  return attempt.attachments.flatMap(attachment => {
+    if (attachment.name !== "trace" || !attachment.path) return [];
+    const relative = path.relative(root, attachment.path).split(path.sep).join("/");
+    return relative.startsWith("tests/e2e/test-results/") ? [relative] : [];
+  });
+}
+
+function attemptEvidence(attempt, testId, profile) {
+  const evidence = { durationMs: attempt.duration, status: attempt.status, phases: timingSteps(attempt.steps) };
+  if (["failed", "timedOut", "interrupted"].includes(attempt.status)) {
+    const phase = failedPhase(attempt.steps) ?? "unclassified";
+    evidence.failure = {
+      phase,
+      // Coarse grouping, not a claim that these failures share a root cause.
+      signature: stableId(testId, profile, phase, attempt.status),
+      traces: traceReferences(attempt),
+    };
+  }
+  return evidence;
+}
+
+function numericRunIdentity(value) {
+  return /^\d+$/u.test(value ?? "") ? value : null;
 }
 
 export default class BrowserCoverageReporter {
@@ -52,19 +99,26 @@ export default class BrowserCoverageReporter {
       sourceSha: process.env.CODEXIA_EXPECTED_SHA ?? null,
       outcome: complete ? "PASS" : "FAIL",
       runStatus: result.status,
+      runId: numericRunIdentity(process.env.GITHUB_RUN_ID),
+      runAttempt: numericRunIdentity(process.env.GITHUB_RUN_ATTEMPT),
+      runtime: { os: process.platform, arch: process.arch, node: process.version },
       profile,
       shard,
       project,
       file,
       ...summary,
       ...(error ? { error } : {}),
-      tests: this.discovered.map((test, index) => ({
-        title: test.titlePath().join(" › "),
-        file: path.relative(root, test.location.file),
-        line: test.location.line,
-        outcome: outcomes[index],
-        attempts: test.results.map(attempt => ({ durationMs: attempt.duration, status: attempt.status, phases: timingSteps(attempt.steps) })),
-      })),
+      tests: this.discovered.map((test, index) => {
+        const testId = stableId(test.titlePath().slice(1));
+        return {
+          testId,
+          title: test.titlePath().join(" › "),
+          file: path.relative(root, test.location.file),
+          line: test.location.line,
+          outcome: outcomes[index],
+          attempts: test.results.map(attempt => attemptEvidence(attempt, testId, profile)),
+        };
+      }),
     };
     await mkdir(path.dirname(this.outputFile), { recursive: true });
     await writeFile(this.outputFile, `${JSON.stringify(report, null, 2)}\n`, "utf8");
