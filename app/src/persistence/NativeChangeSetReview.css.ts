@@ -199,8 +199,15 @@ export const changesetSelect = style({
   },
 });
 export const selectHeadline = style({ fontSize: '0.92rem', lineHeight: '1.35' });
-export const selectSmall = style({ color: 'var(--muted)', fontSize: '0.74rem', lineHeight: '1.4' });
-export const rowMeta = style(metaRowBase);
+// On the selected surface the muted colour falls below 4.5:1 in the Light theme, so selected rows use the ink colour.
+const onSelected = `${changesetSelect}[aria-pressed="true"] &`;
+export const selectSmall = style({
+  color: 'var(--muted)',
+  fontSize: '0.74rem',
+  lineHeight: '1.4',
+  selectors: { [onSelected]: { color: 'var(--ink)' } },
+});
+export const rowMeta = style({ ...metaRowBase, selectors: { [onSelected]: { color: 'var(--ink)' } } });
 export const metaLabel = style({ fontSize: '0.66rem' });
 export const rowTarget = style({ overflowWrap: 'anywhere', color: 'var(--ink)', fontSize: '0.82rem', lineHeight: '1.4' });
 export const idToken = style({
