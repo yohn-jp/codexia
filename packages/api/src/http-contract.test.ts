@@ -103,6 +103,11 @@ test('uncompiled schemas and unexpected schema registries fail startup', async t
       { schema: { body: { type: 'object', properties: { uncompiledProperty: { type: 'number' } } } } },
       async () => ({}),
     );
-    await assert.rejects(app.ready(), addUnexpectedComponent ? /does not match the registered schemas/u : /Cannot find module/u);
+    await assert.rejects(
+      async () => {
+        await app.ready();
+      },
+      addUnexpectedComponent ? /does not match the registered schemas/u : /Cannot find module/u,
+    );
   }
 });
