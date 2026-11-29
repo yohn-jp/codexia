@@ -17,9 +17,9 @@ TITLE: 採用決定、権威、実装状態
 [TEXT]
 MID: ad0f2026112900000000000000000003
 STATEMENT: >>>
-**種別: 採用済みの規範的設計。** 2026-11-29 の設計決定として、Codexia 専用 VM 上の一時的な Node.js/TypeScript Bootstrap、公式 Cloudflare CLI `cf`、OpenTofu と Cloudflare Provider、PostgreSQL `pg` Backend、VM 上で実行する既存 Ansible、および継続配備の既存 GitHub Actions を採用する。本書は初回構築と Cloudflare IaC の唯一の統合境界を定める。外部資源の操作を伴う実環境への移行は未実装・未受入と区別する。
+**種別: 採用済みの規範的設計。** 専用VM上の一時Node.js/TypeScript Bootstrap、公式Cloudflare CLI `cf`、OpenTofuとCloudflare Provider、PostgreSQL `pg` Backend、既存Ansibleを採用する。R4〜R6はVMローカルのみ、R8もローカルを先行完成させ、GitHub ActionsによるR8は後続で同じ処理を起動する。設計採用は実装・実環境受入を意味しない。
 
-[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 配備ライフサイクル] が R0–R8、排他、公開ゲートと回復を、[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初期配備] が初回 owner 登録を、[LINK: DOC-DEPLOYMENT-IAC, IaC] が Ansible 所望状態を、[LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Push deployment] が本番適用を、[LINK: DOC-VERIFICATION-CI-CD, CI/CD] が exact-source 認定を所有する。これらの既存要件は本書で緩和しない。本書が明示的に変更する旧 `codexiactl` の実行言語、配置、Cloudflare 収束方法、Terraform 禁止、Runner に限定した初回 Ansible 経路についてのみ本書を優先する。旧文書に残る経路固有の文章は採用済み目標ではなく移行前の実装契約とし、承認済み要件を失わないように改訂する。
+[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 配備ライフサイクル] がR0–R8・排他・公開ゲート・復旧を、[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初回配備] が本人登録を、[LINK: DOC-DEPLOYMENT-IAC, IaC] がAnsible所望状態を、[LINK: DOC-VERIFICATION-CI-CD, CI/CD] がexact-source認定を所有する。本書はローカル配備、Cloudflare IaCおよび将来のActionsアダプターとの境界を所有し、旧経路固有の前提を置き換える。既存の安全性・認定・復旧要求は緩和しない。
 
 導入対象は専用 Ubuntu 26.04 x86-64 VM。これは製品データを置く本番 VM であり、別の管理専用 VM/DB、常駐 agent、定期 pull updater、独自 IaC エンジン、第二の配備 Workflow は導入しない。
 <<<
@@ -42,7 +42,7 @@ STATEMENT: >>>
 | VM・OS・DB・secret・systemd/Quadlet の所望状態 | 既存 Ansible Role/Playbook | Git、VM の承認済み保護 secret |
 | 製品原稿・Auth・運用データ | PostgreSQL 17 | アプリ専用 DB/Role/Schema |
 | OpenTofu の管理状態 | PostgreSQL 17 `pg` Backend | 同一クラスタの専用 DB/Role/Schema。アプリから不可視 |
-| 本番アプリ・Frontend の Release/Activation | 保護された GitHub Actions | 認定 source / immutable Full digest / 既存 Backend・Frontend workflow |
+| 本番Frontend/Backend配備・Activation | 専用VMの共通配備処理（将来R8のActionsも同じ処理を起動） | 認定済み不変Full成果物、検証済み配備先identity、明示承認 |
 | クラウド実在資源 | Cloudflare | Cloudflare の実状態。共有 account 資源は管理対象外 |
 | アプリケーションバックアップ・独立復旧 | 既存 backup producer と OPERATOR | 暗号化外部保全・独立秘密・復旧証跡 |
 
@@ -61,7 +61,7 @@ MID: ad0f2026112900000000000000000007
 STATEMENT: >>>
 Bootstrap は対象の専用 VM 上で、権限を持つ運用者が独立認証済み SSH セッションから起動する一時プロセスとする。初回インストールのために GitHub Actions → Tunnel → SSH 接続の成立を要求してはならない。Terraform/OpenTofu・Ansible・Node.js をユーザーに手動導入させず、固定版と checksum/provenance を検証した配布物から準備する。Node の常駐 daemon、Go 製 `codexiactl` の正規併存、任意 shell executor、root 常時実行、非公開 OAuth client/認証 API、SSH forwarding、未固定 `npx` を禁止する。
 
-TUI は入力欄・選択・承認・進捗・差分・理由コードを実際に提供し、単なる平文ログの羅列を完成 UX とみなさない。GitHub App が発見した正しい `codexia` repo と fork を同じ identity 検証で扱う。operator は対象 Account/Zone/Repo、変更差分、不可逆操作を確認できる。正常/失敗/中断のいずれも済んだ処理、未実施、未知を区別する。秘密、コード、token 応答、登録キーを端末・ログ・URL・コマンド引数・CI artifact に出さない。
+TUI は入力・選択・承認・進捗・差分・理由コードを提供する。認定成果物の発行元repo ID/owner ID・source SHAと配備先Account/Zone/hostnameを独立に照合する。GitHub Appは初回の前提とせず、将来のActions設定時にのみ利用する。秘密、コード、token応答、登録キーを端末・ログ・URL・コマンド引数・CI artifactに出さない。結果は済・未実施・未知を区別する。
 
 初回 `doctor` / `plan` 相当は読取りのみであり、別の予備操作を新規 `init` の必須前提にしない。認証と独立な観測は並行できるが、依存関係と承認の前後関係は固定する。定数 sleep、無意味な再ログイン、Cloudflare API の subprocess 一呼出しごとの Node 起動、無制限 retry を避ける。
 <<<
@@ -80,7 +80,7 @@ STATEMENT: >>>
 
 `cf` の公開 CLI が固定版で token plaintext を機械可読・安全に返せない、permission groups が取れない、取得 grant で発行できない、Cloudflare Provider が渡した token を利用できない場合は**設計上の未実証ゲート**として停止する。推測した引数・非公開ファイルを fallback にしない。実処理が終われば発行元で失効を確認する。中断時の不明 token は inventory を再観測し、重複発行や既存の有効 token を無断失効しない。
 
-保護された GitHub Environment に渡す通常運用資格は目的別に分割する。bootstrap SSH と production SSH の Access Service Token と SSH 秘密鍵、Deployment Read、Worker publication、製品 probe を共用させない。Token の有限期限・metadata・対象 repo/Environment/用途の完全一致・実アクセスを受入に含める。GitHub App の公式発見と Environment 公開鍵による sealed-box 登録を維持し、利用者に秘密を手転記させない。
+ローカル配備に必要なWorker公開・観測資格は用途別に取得し、最小権限・有限期限・対象を確認する。将来Actionsを復旧する時だけ、用途別Access Service Token・SSH鍵・Deployment Read・Worker publication・製品probe資格を構成する。OpenTofuで発行・更新したAccess Service Tokenの秘密値はBootstrapが対応するGitHub Environment Secretsへ公開鍵sealed-boxで直接登録し、手転記・第三の保管先を設けない。GitHub Appと保護Environmentは初回の必須条件ではない。
 <<<
 
 [[/SECTION]]
@@ -93,9 +93,9 @@ TITLE: Cloudflare資源の所有権とOpenTofu境界
 [TEXT]
 MID: ad0f202611290000000000000000000b
 STATEMENT: >>>
-OpenTofu の唯一の Cloudflare 管理対象は Codexia 専用の remotely managed Tunnel 一基・ingress、製品/管理 hostname の DNS、Access application と**専用 policy**、Worker routes と必要な空の通常 Worker 構成である。共有 IdP、共有 reusable policy 本体、Zone/WAF、別 repo/hostname の資源、通常 Worker Version/Assets/Deployment は管理しない。共有 policy の関連付けを除く必要がある場合も policy 本体を変更・削除しない。
+OpenTofuの管理対象はCodexia専用のremotely managed Tunnel一基・ingress、製品/管理hostnameのDNS、Access applicationと専用policy、必要なAccess Service Token、Worker routesと空の通常Worker構成である。Actions専用資源・資格はActions復旧時に構成する。共有IdP、共有reusable policy本体、Zone/WAF、別repo/hostnameの資源、通常Worker Version/Assets/Deploymentは管理しない。宣言外のpolicyは関連付けだけを解除し、共有policy本体を変更しない。
 
-Cloudflare 宣言の identity は、GitHub App が照合した owner/repo ID、Account/Zone、Repository Variables `CODEXIA_PUBLIC_ORIGIN` / `CODEXIA_MANAGEMENT_HOSTNAME`、認定 source の `deploy/cloudflare/ui-routes.json` / `identity-probes.json` / `public-protocol-paths.json` を利用する。廃止決定済み `deploy/production.json` や CLI 固有設定台帳を復活させない。既存 resource ID、Tunnel ID、Access AUD、通常 Worker identity、現行 version、他サービスの route を維持する。
+Cloudflare宣言のidentityは、認定成果物の発行元repo/owner ID、運用者が承認したAccount/Zone・公開origin・管理hostname、認定sourceの `deploy/cloudflare/ui-routes.json` / `identity-probes.json` / `public-protocol-paths.json` を利用する。配備時に対象identityを観測して照合し、GitHub Repository Variablesは将来Actionsの入力に限る。廃止済み `deploy/production.json` や独自永続台帳を復活させない。既存resource ID、Tunnel ID、Access AUD、通常Worker identity、現行version、他サービスrouteを維持する。
 
 Terraform からの移行・State消失時は、**書込み前にCloudflare実資源を観測**し、明示した所有先・名前・ID・AUD を同定して OpenTofu に import する。検出結果が複数・不明・別 ownership なら安全停止する。import 成否と再読取りの一致、plan の delete/replace/no-op を検証し、既存資源を新規作成したり destroy しない。現行 Terraform state は秘密として非破壊に扱い、移行が成立するまでは管理を二重化せず操作を停止する。
 
@@ -112,9 +112,9 @@ TITLE: PostgreSQL pg Backendと暗号化
 [TEXT]
 MID: ad0f202611290000000000000000000d
 STATEMENT: >>>
-OpenTofu `pg` Backend を PostgreSQL 17 の**専用 DB・Role**で利用する。アプリケーション原稿/Better Auth と管理 role を混同しない。既存 Unix domain Socket を接続に用い、State のために PostgreSQL TCP public listener を開かない。Bootstrap と Ansible による PostgreSQL 基盤準備は OpenTofu に依存しない。Backend Schema 初期化/接続、権限、advisory lock、接続断、再起動、並行 apply、失敗時ローカル退避を検証する。`PG_CONN_STR` / libpq の環境変数等を安全に子プロセスへ渡し、接続資格を HCL/plan/cache/ログに埋め込まない。
+OpenTofu `pg` BackendはPostgreSQL 17の専用DB・Role・Schemaで利用する。既存Unix Socket上のSCRAM認証を用い、アプリroleからStateを読み書きできず、State roleから製品DBを読み書きできない。Ansibleのhost/secrets/baseで専用資格とDBを準備する。TCP public listenerを追加しない。接続資格をHCL/plan/cache/logへ埋め込まず、安全な子プロセス環境で渡す。schema初期化、権限、advisory lock、接続断、再起動、並行apply、失敗時退避を検証する。
 
-OpenTofu 公式の State/Plan 暗号化を採用し、鍵は DB と別の保護された資格境界に置く。暗号化方式と鍵取得経路は固定版・オフライン/復旧試験で確定する。State に再取得不能な Service Token Secret や resource attributes が含まれ得る前提で機密扱いする。ローカル退避 State、provider cache、plan artifact、CLI stdout/stderr も同等に保護し、ユーザーの共有シェル履歴や GitHub artifact に漏らさない。暗号化鍵や State が失われても独立した Cloudflare 実資源観測から復旧できる設計とする。
+OpenTofu公式のState/Plan暗号化を採用し、鍵はDB外のVM上の所有者限定保護ファイルに置く。暗号化方式・取得経路は固定版で検証する。State、ローカル退避、provider cache、plan、CLI出力は機密扱いとし、共有履歴・CI artifactへ出さない。VM全損・鍵喪失時はStateを実資源から再構築する。アプリケーション復旧鍵の独立保管とは別とする。
 <<<
 
 [[/SECTION]]
@@ -129,7 +129,7 @@ MID: ad0f202611290000000000000000000f
 STATEMENT: >>>
 **合意済み: 初回BootstrapにState専用の外部バックアップ・S3・復旧receiptを必須化しない。** 専用 VM で実行する既存構成を前提とし、OpenTofu State は Git/HCL と Cloudflare 実資源から再構築可能な管理記録として扱う。Stateがないという理由だけで `tofu apply` して重複資源を作らない。資源未存在を実証できれば新規作成、資源が既存なら所有権を同定し import、識別不能なら停止する。State欠損/暗号化鍵喪失/DB交換/VM全損のすべてで同じ観測・import・plan 検証に戻る。
 
-State と実環境の差異が確定した場合のみ operator の変更承認後に apply する。未知の State 断片、作成結果不明、API失敗、token失効、接続中断はまず inventory と State を再観測し、無条件な再作成/rotation/rollback はしない。Token Secret 等再取得できない値は、既存有効資格を保持できれば継続し、不可能なら必要な専用資格だけ明示承認の下で再発行・疎通確認してから旧資格を失効する。Cloudflare 資源の正本 HCL と State は区別する。State消失後のimport完了が製品 Auth owner や原稿データ復旧を代替することはない。
+Stateと実環境の差異を確認してから承認済みapplyを行う。作成結果不明、API失敗、token失効、接続中断は再観測し、無条件に再作成しない。State消失後は既存資源をimportし、GitHub Environment Secrets等で有効な資格を利用できる限り保持する。秘密値の再取得不能かつ再配置が必要な場合は対象Access Service Tokenだけを承認の下でローテーション/再発行し、利用先登録・疎通確認後に不要な旧資格を失効させる。GitHub Secretsの読戻しを要求しない。固定版Providerのimport/rotation/replacement挙動を検証する。State復旧は製品Auth・原稿復旧を代替しない。
 
 [LINK: DOC-DEPLOYMENT-BACKUP, Backup] と [LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 復旧引渡し] の**アプリケーションDB、owner ID、Passkey、既存秘密、age復号鍵、独立 S3/復旧証跡**についての要件は変更しない。新規 R4–R6 に通常バックアップ受入を先取りさせない。ACTIVE 後は既存の Console 主導のバックアップ運用に従う。復旧担当が意図せず State をアプリケーションDBの復元で巻き戻さないよう、論理DB単位で復元対象を区別する。
 <<<
@@ -145,17 +145,17 @@ TITLE: 初回配備の段階制御と公開ゲート
 MID: ad0f2026112900000000000000000011
 STATEMENT: >>>
 1. 対象 VM・署名済み Bootstrap Release・GitHub repo/main SHA・host key・運用者権限・既存データ/owner/秘密の有無を観測し、R0/R1/R2/純新規を分類する。
-2. GitHub 公式 App Device Flow と `cf` 公式 Device Flow を行い、repo/Account/Zone・対象 hostname の identity を確認する。所有権と所望状態、read-only plan、承認条件を表示する。
+2. 公式 `cf` Device Flowで運用者を認証し、認定source/repo・Account/Zone・hostnameのidentityと変更意図を確認する。GitHub App・Environment・Actionsは要求しない。
 3. 専用 VM で既存 Ansible の `host → secrets → base` を所望状態として**ローカルに**適用し、Podman・PostgreSQL 17 と State 専用 DB/Role を準備する。既存データ/secretは無断初期化・回転しない。
 4. State既存なら検査、欠損なら Cloudflare実資源を観測して import する。cf が発行した一時 Account API Token を OpenTofu に渡し、差分・対象・delete/replace を審査し、承認範囲内だけを apply/reobserve する。
-5. Tunnel token、専用 Access Service Tokens、管理/観測/公開用資格と SSH 鍵を対象別に準備・検査し、GitHub protected Environmentへ登録する。共有 cloud 資源を変更しない。
-6. 単一 host `cloudflared` connector と管理 ingress、固定Host Key、SSH、Cloudflare Access Service Authを確認する。**管理接続は製品 API/DB/公開 gateに依存しない**。製品 ingress は別Hostname・別Access・API公開ゲート経由のみとする。Tailscaleは復活させない。
-7. 既存 Ansible の `auth-runtime` と認定済み Full image により canonical API slot の setup-only を準備する。通常 Frontend Worker/静的資産は**既存保護Release**が扱い、Terraformが即時版公開しない。
+5. Tunnel connector tokenとローカル公開・観測に必要な資格を安全に準備する。Actions専用Access Service Token/SSH鍵・Environment登録は後続のR8 Actions復旧まで要求しない。
+6. 単一host `cloudflared` connector、製品Access/Tunnel経路と閉鎖された公開gateを検証する。独立SSHによる管理を維持する。将来のActions管理ingressは別hostname/Accessとし、製品API/DB/gateに依存させない。Tailscaleを復活させない。
+7. 認定済み不変Full Frontend archiveとFull Backend OCI digestを取得し、source、署名/認定、profile、API epoch、配備先identityを検証する。通常Workerへローカルから認定済み静的資産を配備してversion・routeを確認する。環境非依存のFrontend成果物を使用し、同一origin相対パスと検証済み実行時設定で公開origin・OAuth client/issuer/callbackを解決する。VM上で未認定ビルドしない。既存Ansible `auth-runtime` と `owner-setup` で同じFull imageのsetup-only APIを準備し、限定公開を確認する。
 8. 既存 `/console/setup` で本人が一回限り256-bit登録キーとPasskeyを登録する。Ansibleはownerを作成しない。既存ownerや復旧中は新規キーを発行しない。
-9. activation preparationで owner/client/DB/identity を照合し公開ゲートを閉じる。その後、既存の保護された GitHub Actions preflight + Backend handoff により別承認の R6 を実施する。通常R8との互換性、certified digest、host lock、readiness、復旧条件を変えない。
+9. activation preparationでowner/client/DB/identityを照合し公開gateを閉じる。VM上の共通PreflightとBackend handoff/Ansible deployを別承認で実行してR6を完了する。認定digest、host lock、互換性、readiness、公開・復旧条件を維持する。
 10. 一時管理tokenを失効し、結果を VERIFIED/UNKNOWN/FAILED/WAITING等で区別する。R6成功・ACTIVE後にOwnerが通常backup設定を行い、独立復元を運用受入する。初回R4–R6にはS3登録を義務化しない。
 
-初回 Bootstrap は GitHub Actions への入力・接続を成立させる役割を持ち、通常 Backend/Frontend Release、独自CI認定、状態遷移エンジンの第二実装を持たない。製品への公開ゲートはR5限定公開・R6/R8承認まで fail closed。
+R4〜R6はローカルのみ。R8はVMローカルの共通配備処理を先行完成させ、将来Actionsは同じ処理を起動する。独自CI認定や第二の状態遷移・配備エンジンを作らない。製品公開gateはR5限定公開・R6/R8承認までfail closed。
 <<<
 
 [[/SECTION]]
@@ -170,7 +170,7 @@ MID: ad0f2026112900000000000000000013
 STATEMENT: >>>
 既存 `~/.local/state/codexia-deploy/host.lock` と native lifecycle recovery intent を維持する。OpenTofu は PostgreSQL advisory lock を使うが、これは IaC State の排他であり、R6/R8の host lock・公開ゲート排他を代替しない。管理対象が同じ VM/Cloudflare endpointに及ぶ操作では、全体の変更承認・管理窓を固定し、既存 host lock と競合しないように順序を定義する。採用した取得順序は **host lock → OpenTofu State lock** とし、逆順の長時間保持・デッドロック・未管理の並行applyを禁止する。初期 PostgreSQL 準備中に State Lock を要求しない。
 
-Cloudflare のインフラ変更と GitHub Actions のアプリ公開は相互に暗黙起動しない。保護 Environment・exact-main SHA・immutable Full digest・認定証跡・公開承認・既存バックアップ受入・rollback/restore・owner分離・独立受入の要件を維持する。通常のアプリ更新のたびに OpenTofu を実行せず、HCL変更・専用 Cloudflare drift 修復・資格更新に限定する。Cloudflareの正常な共有資源・既存有効資格の保護を維持する。
+Cloudflareインフラ変更とアプリ公開は相互に暗黙起動しない。exact-main SHA、immutable Full digest、認定証跡、配備先identity、公開承認、バックアップ受入、rollback/restore、owner分離を維持する。通常更新時のOpenTofuは不要であり、HCL変更・専用drift修復・資格更新に限定する。将来のActionsは追加で保護Environmentと管理接続を照合する。
 <<<
 
 [[/SECTION]]
@@ -204,8 +204,8 @@ STATEMENT: >>>
 - OpenTofu `pg` のUnix Socket接続、専用DB/Role分離、State暗号化、再実行no-op、advisory lock、競合・接続断・異常終了時の秘密残存検査。
 - Cloudflare Provider固定版のDNS/Tunnel/Ingress/Access Application/専用Policy/Service Token/tag/Worker Route/空の通常Workerの実資源 create/update/import/read/no-op と、管理外資源への無変更。
 - State欠損、暗号化鍵喪失、存在済み資源、新規資源、重複/同名/別owner候補、作成結果不明、戻り値Secret再取得不可の各ケースで、同一ID/AUDの採用または fail closed が成立。
-- 専用 VM 上のローカル Ansible bootstrap と既存 GitHub Actions 経由の通常deployが**同じRoleと所望状態**を実行できること。初期化/復旧分岐、既存owner不変、公開gate、管理SSH/Tokenの用途隔離、reboot/中断/再開、R5本人PasskeyとR6承認を実証。
-- GitHub exact-sourceの成果物と保護Environmentへの引き渡しを確認。性能は従来CTLの実測同等条件に対する操作単位のwall time・CLI起動回数・ユーザ再認証回数を記録する。
+- R4〜R6をActions/GitHub App/Environmentなしで実証する。R8ローカルで同じ共通Preflight・Ansible・host lock・rollbackを実行し、後続Actionsも同一処理を起動できることをその復旧時に検証する。初期化/復旧、owner不変、公開gate、reboot/中断/再開、R5 Passkey、R6承認を実証する。
+- exact-sourceのFull成果物の取得・認定検証、環境非依存Frontendと配備時identityの検証を実証する。Actions復旧時はService Tokenの発行・import・rotation/replaceとEnvironment Secrets登録・疎通・旧資格失効を実証する。
 - 実環境の操作は対象ownerの承認に従い、本番tokenや資源をレビュー専用の確認で勝手に更新しない。全ゲート未成立なら設計正本と実装の不一致を報告し、正式運用・既存経路撤去は不可。
 <<<
 
