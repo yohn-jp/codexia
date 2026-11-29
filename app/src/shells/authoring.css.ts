@@ -227,6 +227,15 @@ globalStyle('.st-studio-console-link', {
   cursor: 'pointer',
 });
 globalStyle('.st-studio-console-link:hover', { color: 'var(--ink)' });
+globalStyle('.st-studio-masthead-actions .identity-management__trigger', {
+  minBlockSize: '34px',
+  paddingInline: '8px',
+  border: '0',
+  color: 'var(--muted)',
+  background: 'transparent',
+  fontSize: '11px',
+});
+globalStyle('.st-studio-masthead-actions .identity-management__trigger:hover', { color: 'var(--ink)', background: 'var(--surface-hover)' });
 globalStyle('.st-studio-shell .st-workspace', {
   minBlockSize: '0',
   border: '0',
@@ -593,6 +602,9 @@ globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="outline"
   fontSize: '9px',
   fontWeight: '400',
 });
+globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="outline"] .pg-outline-document.is-selected small', {
+  color: 'var(--ink)',
+});
 globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="outline"] .pg-document-children', {
   display: 'grid',
   gap: '2px',
@@ -643,7 +655,8 @@ globalStyle('.st-studio-shell .application-status > summary', {
 globalStyle('.st-studio-shell .st-workspace-storage-state,\n.st-studio-shell .st-workspace-message', {
   minBlockSize: '0',
   margin: '0',
-  padding: '0',
+  paddingBlock: '3px',
+  paddingInline: 'clamp(18px, 3vw, 44px)',
 });
 globalStyle('.st-studio-shell .st-workspace-warning', { margin: '0' });
 globalStyle('.st-studio-shell .st-workspace-resize-handle', { background: 'transparent' });
@@ -707,6 +720,12 @@ globalStyle('.pg-workspace .pg-revision-diff-metadata,\n.pg-workspace .pg-revisi
 });
 globalStyle('.pg-workspace .pg-revision-diff-metadata dd', { margin: '0', overflowWrap: 'anywhere' });
 globalStyle('.pg-workspace .pg-revision-diff-hunk > div', { minWidth: '0', padding: '12px', background: 'var(--st-rail-selected)' });
+globalStyle('.pg-workspace .pg-revision-diff-hunk mark', {
+  color: 'var(--ink)',
+  background: 'var(--diff-add)',
+  boxShadow: 'inset 0 -2px 0 var(--accent)',
+});
+globalStyle('.pg-workspace .pg-revision-diff-hunk > div:first-child mark', { background: 'var(--diff-remove)' });
 globalStyle('.pg-workspace .pg-revision-diff-preview h4', {
   margin: '0 0 8px',
   color: 'var(--muted)',
