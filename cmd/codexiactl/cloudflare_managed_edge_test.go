@@ -814,6 +814,16 @@ func TestManagedEdgeSafelyConvergesExclusiveExistingProbeSelector(t *testing.T) 
 	if _, err := planManagedEdge(spec, state); err == nil || !strings.Contains(err.Error(), "shared") {
 		t.Fatalf("foreign application unexpectedly accepted shared policy: %v", err)
 	}
+	state.Apps = state.Apps[:len(state.Apps)-1]
+	state.ServiceTokens = append(state.ServiceTokens, managedEdgeServiceToken{
+		ID: id(91), Name: "unrelated", Enabled: true, Duration: "8760h",
+		ClientSecretVersion: 1, Tags: map[string]string{
+			managedEdgeServiceTagKey: managedEdgeProbeTags(spec.Repository.RepoID)[0],
+		},
+	})
+	if _, err := planManagedEdge(spec, state); err == nil || !strings.Contains(err.Error(), "another enabled credential") {
+		t.Fatalf("unrelated credential unexpectedly granted the scoped tag: %v", err)
+	}
 }
 
 func TestManagedEdgeScopedSelectorWritesUseOfficialCFAndVerifiedAccount(t *testing.T) {
