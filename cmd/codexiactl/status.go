@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"time"
 )
 
@@ -83,7 +84,7 @@ func renderStatus(out io.Writer, status statusReport) {
 		}
 	}
 	if len(status.Runs) > 0 {
-		printTerminalLine(out, headingText, "Latest recorded workflow per lane (history available with --json)")
+		printTerminalLine(out, headingText, "Historical workflow runs (not proof of the current VM state; full history: --json)")
 	}
 	for _, run := range latestWorkflowSummary(status.Runs) {
 		printTerminalLine(out, bodyText, fmt.Sprintf("  %s | %s | %s | %s", run.Workflow, run.Status,
@@ -270,6 +271,18 @@ func reportProtectedInputs(snapshot githubSnapshot, report *statusReport) {
 	}
 }
 
+// A missing map entry means the inventory was not observable, not absent.
+func knownMissingProtectedInputs(inventory map[string]bool) []string {
+	var missing []string
+	for name, exists := range inventory {
+		if !exists {
+			missing = append(missing, name)
+		}
+	}
+	slices.Sort(missing)
+	return missing
+}
+
 func inspectProviders(ctx context.Context, o operator, vm vmObservation, gh *githubControl, snapshot githubSnapshot, settings productionContract, report *statusReport) error {
 	var failures []error
 	var pin string
@@ -285,12 +298,16 @@ func inspectProviders(ctx context.Context, o operator, vm vmObservation, gh *git
 		report.Blockers = append(report.Blockers, "cloudflare-edge-unverified")
 		reportResult(o, warningText, "Cloudflare check: "+edgeErr.Error())
 		failures = append(failures, edgeErr)
+		reportStage(o, sshPinStage, "Management SSH host identity")
+		reportResult(o, bodyText, "SKIPPED | Cloudflare management ingress not verified; host pin comparison depends on that observation")
 	} else {
 		if edge.target.SSHHostname != settings.ManagementHostname {
 			err := refused("The verified Cloudflare SSH ingress does not match the selected production management hostname")
 			report.Blockers = append(report.Blockers, "cloudflare-edge-unverified")
 			reportResult(o, warningText, "Cloudflare check: "+err.Error())
 			failures = append(failures, err)
+			reportStage(o, sshPinStage, "Management SSH host identity")
+			reportResult(o, bodyText, "SKIPPED | Observed ingress differs from the required hostname")
 		} else {
 			report.ManagementHostname = settings.ManagementHostname
 			reportStage(o, sshPinStage, "Confirm the OpenSSH host key behind "+settings.ManagementHostname)
@@ -330,7 +347,19 @@ func inspectProviders(ctx context.Context, o operator, vm vmObservation, gh *git
 	}
 	reportStage(o, settingsStage, "Compare protected inputs with observed provider identity")
 	if len(failures) != 0 {
-		reportResult(o, warningText, "Input comparison incomplete because a provider check failed")
+		// Presence and Service Auth pairing depend only on GitHub's observed
+		// inventory, not on a successful Cloudflare comparison.
+		for _, name := range knownMissingProtectedInputs(report.ProtectedInputs) {
+			reportResult(o, bodyText, "NOT CONFIGURED | "+name)
+		}
+		if snapshot.Bootstrap.Secrets != nil && snapshot.Production.Secrets != nil {
+			if err := validateServiceAuthPairs(snapshot); err != nil {
+				report.Blockers = append(report.Blockers, "existing-protected-input-mismatch")
+				reportResult(o, warningText, "Protected Service Auth check: "+err.Error())
+				failures = append(failures, err)
+			}
+		}
+		reportResult(o, bodyText, "UNKNOWN | Provider-dependent input value comparison; independent GitHub presence checks are reported above")
 		return errors.Join(failures...)
 	}
 	if snapshot.Bootstrap.Variables == nil || snapshot.Production.Variables == nil ||
