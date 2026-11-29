@@ -83,6 +83,8 @@ STATEMENT: >>>
 
 **Declarative wait contract:** Fixed-duration `sleep` polling is prohibited in the production transaction and disposable lifecycle scripts. API Quadlet `Notify=healthy` makes `systemctl start` the actual readiness gate. `HealthStartupCmd` uses the identical `/health/ready` probe as `HealthCmd`, but runs at a 500-millisecond startup interval before reverting to the 30-second steady-state interval; `HealthStartupInterval` alone must not be mistaken for an active startup healthcheck. `TimeoutStartSec` bounds failed activation and systemd restart limits stop permanently failing candidates. Other resources require a condition-aware wait (Podman health, live HTTP readiness, manager activation or registration output); a timeout is a failure guard, not evidence of readiness. Do not bypass the canonical systemd behavior in disposable failure injection. The API writer, PostgreSQL, encrypted backup, Better Auth session and rollback assertions remain required.
 
+**並行準備:** exact-source Full OCI の既存 Producer 選択・取得・安全な展開はホスト初期化と独立に開始する。私有ディレクトリに repository/source/run/attempt、producer/artifact identity と archive SHA-256 を記録し、ホスト側は完了待機後に再照合して rootless Podman に読み込む。画像の実 Identity 検証、公開済み候補の証明書、Registry Mirror の検証は維持する。取得失敗時は停止し、別 source や旧 artifact へ代替しない。DB・秘密・稼働状態は共有しない。
+
 **Performance evidence:** The lifecycle report records durations for disposable-host bootstrap, SSHFS capability, exact backend image selection, local registry mirror, scenario transitions, and individual Ansible deployment invocations (including expected fault-injection failures). GitHub Actions step timing separately measures the producer image build and runner package installation. Compare fully successful equivalent runs and required scenario coverage before claiming a runtime reduction. Publishing a persistent GHCR fixture may replace the run-local producer later only after an independently verified immutable digest is approved; no mutable registry tag is accepted.
 
 
@@ -93,6 +95,8 @@ The fixture runs `site.yml` through `host`, `secrets`, `base` and a separate `de
 With a synthetic OIDC provider, the fixture registers the owner and clients, activates Better Auth, and verifies that the owner session, signing keys and auth schema survive same-digest reapplication, a compatible update and rollback of a failed candidate.
 
 The backup fixture mounts an SSHFS export served by a separate container on the same temporary runner. The real backup helper still checks for a remote filesystem, creates the encrypted archive under its normal lock, and validates the published checksum manifest. The runner and SSHFS server share a host. Production recovery requires a restore on an independent host. The disposable rootless container has a distinct network-namespace address: CI resolves its mount-source alias to that address solely so the unchanged backup destination guard can verify a non-local peer. SSH transport remains pinned to the same container through its localhost-mapped port, and the temporary host mapping is removed during cleanup. Neither container isolation nor this CI proof establishes physical backup independence.
+
+**Backup/Restore の証明責務:** 実配備に起因する暗号化成果物、必要保全失敗時の候補拒否、Backup 中断時の Writer・公開ゲート復旧、同一成果物の S3 転送と隔離復元は app レーンが証明する。S3 固有の単体・TLS・権限・転送契約は既存の専用 Workflow が所有する。S3 Fixture の pinned OCI、ハッシュ検証済みクライアントとロック済み Python 環境の準備だけを配備と並行実行し、転送前に join と再照合を必須とする。秘密・Bucket・DB・復元状態は事前共有しない。`backup_host_lifecycle` と `s3_restore_lifecycle` を個別の必須 PASS として認定する。
 <<<
 
 [[/SECTION]]
