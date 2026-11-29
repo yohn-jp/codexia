@@ -424,8 +424,10 @@ function validateRegistry(site,manifest,audit,origin,fragmentsByPath) {
     const expectedQualification={status:'PENDING_PAGES_PUBLISH',sourceSha,publisher:'.github/workflows/repository-audit.yml',strictDocStaticStaging:'PASSED',strictDocBrowserAcceptance:'PASSED',publicUrlConfirmation:'PENDING',publisherExecution:trace.execution,detail:'Staging checks passed; this exact source SHA still requires public Pages URL confirmation.'};
     assert.deepEqual(trace.pagesQualification,expectedQualification,'Traceability TRC-07 qualification is missing, stale, or foreign');
     assert.deepEqual(requirementsManifest.pagesQualification,expectedQualification,'Requirements manifest TRC-07 qualification differs from public trace JSON');
-    assert.ok(trace.verificationReceipt && trace.verificationReceipt.sourceSha === sourceSha && ['CERTIFIED','NOT_AVAILABLE'].includes(trace.verificationReceipt.status),'Verify artifact receipt is missing or source-mismatched');
+    assert.ok(trace.verificationReceipt && trace.verificationReceipt.sourceSha === sourceSha && ['OBSERVED','NOT_AVAILABLE'].includes(trace.verificationReceipt.status),'Verify artifact receipt is missing or source-mismatched');
     assert.deepEqual(requirementsManifest.verificationReceipt,trace.verificationReceipt,'Verify artifact receipt differs between trace JSON and requirements manifest');
+    assert.equal(trace.verifyObservation?.sourceSha,sourceSha,'Verify observation source mismatch');
+    assert.deepEqual(requirementsManifest.verifyObservation,trace.verifyObservation,'Verify observation differs between trace JSON and requirements manifest');
     assert.deepEqual(requirementsManifest.qualificationGates,trace.qualificationGates,'Qualification gate projection differs between trace JSON and requirements manifest');
     assert.deepEqual(Object.keys(trace.qualificationGates??{}).sort(),['G0','G1','G2','G3','G4','G5','G6','G7'],'Qualification gates G0-G7 are incomplete');
   }
