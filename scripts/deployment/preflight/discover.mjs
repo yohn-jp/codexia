@@ -4,13 +4,19 @@ import { createGitHubOctokit } from '../../github/octokit.mjs';
 import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
 import { selectReleaseSource } from '../../release/components/source-gate.mjs';
 import { selectExactMainVerifyRun } from '../../verification/artifacts/frontend.mjs';
+import { selectLatestPlanArtifact } from '../../ci/evidence/artifact-selection.mjs';
+import { downloadArtifact, extractJsonEntry, readArtifactFiles } from '../../ci/evidence/download-artifacts.mjs';
+import { assertFrontendConfigurationCertification } from '../../release/frontend/configuration-verification.mjs';
+import { assertFrontendIdentity } from '../../release/frontend/verify-compatibility.mjs';
+import { frontendOAuthConfigIdentity } from '../../build/frontend/oauth-config.mjs';
 
 import { actionsRepository, matchesRunRepository } from '../../github/repository.mjs';
 const positive = value => Number.isSafeInteger(value) && value > 0;
 
 // An artifact is only a locator. readLifecycleCandidate independently verifies
 // both producers, the archive, the Verify source, OCI contents and compatibility.
-export async function discoverPublication(component, { main, history, currentSource, runs, artifacts, jobs, verify, context = actionsRepository() }) {
+export async function discoverPublication(component, { main, history, currentSource, runs, artifacts, jobs, verify,
+  inspectFrontend, context = actionsRepository() }) {
   for (const [dispatchIndex, workflowSha] of history.entries()) {
     if (!currentSource(component, workflowSha, main)) break;
     const matches = await runs(component, workflowSha);
@@ -54,14 +60,25 @@ export async function discoverPublication(component, { main, history, currentSou
         assert.equal(archive.expired, false);
         assert.ok(positive(archive.id));
         assert.match(archive.digest, /^sha256:[a-f0-9]{64}$/u);
-        candidates.push({ runId: run.id, artifactId: archive.id, artifactDigest: archive.digest.slice(7), sourceSha });
+        const inspected = inspectFrontend ? await inspectFrontend(archive, sourceSha) : null;
+        if (inspectFrontend && !inspected) continue; // A different certified config remains in history.
+        candidates.push({ runId: run.id, artifactId: archive.id, artifactDigest: archive.digest.slice(7),
+          sourceSha, verificationMode: inspected?.mode });
       }
     }
-    assert.ok(candidates.length <= 1, 'Ambiguous certified ' + component + ' producers');
+    if (candidates.length > 1) {
+      // For equal source/config pairs, the newest completed producer supersedes
+      // earlier attempts. Identity and digest are still checked independently
+      // at protected readLifecycleCandidate before any mutation.
+      if (!inspectFrontend || new Set(candidates.map(candidate => candidate.runId)).size !== candidates.length) {
+        throw new Error('Ambiguous certified ' + component + ' producers');
+      }
+      candidates.sort((a, b) => b.runId - a.runId);
+    }
     if (candidates.length) {
       if (component === 'backend') return candidates[0];
-      const { sourceSha, ...selected } = candidates[0];
-      return { ...selected, verifyRunId: await verify(sourceSha) };
+      const { sourceSha, verificationMode, ...selected } = candidates[0];
+      return { ...selected, verifyRunId: await verify(sourceSha, verificationMode) };
     }
   }
   throw new Error('No certified ' + component + ' artifact matches current production source');
@@ -89,10 +106,42 @@ export async function discoverRequest(env, fetchImpl = fetch) {
       { workflow_id: component + '-release.yml', head_sha: source, branch: 'main', event: 'workflow_run' }, 'workflow_runs'),
     artifacts: id => pages(actions.listWorkflowRunArtifacts, { run_id: id }, 'artifacts'),
     jobs: id => pages(actions.listJobsForWorkflowRun, { run_id: id, filter: 'latest' }, 'jobs'),
-    verify: async source => {
-      const runs = await pages(actions.listWorkflowRuns,
+    inspectFrontend: env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY ? async (archive, expectedSource) => {
+      const files = await readArtifactFiles(await downloadArtifact(archive, context.repository, env.GH_TOKEN, fetchImpl));
+      const bytes = files.get('desktop/update-identity.json');
+      assert.ok(bytes, 'Frontend candidate archive is missing its signed-off identity');
+      const identity = assertFrontendIdentity(JSON.parse(bytes.toString('utf8')));
+      assert.equal(identity.sourceSha, expectedSource, 'Frontend candidate source is inconsistent');
+      return identity.deploymentConfigIdentity === env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY &&
+        identity.oauthConfigIdentity === frontendOAuthConfigIdentity(env)
+        ? { mode: identity.deploymentConfigMode } : null;
+    } : undefined,
+    verify: async (source, mode) => {
+      if (mode === 'candidate' && env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY) {
+        const manual = await pages(actions.listWorkflowRuns,
+          { workflow_id: 'verify.yml', head_sha: source, branch: 'main', event: 'workflow_dispatch' }, 'workflow_runs');
+        for (const run of manual.sort((a, b) => b.id - a.id)) {
+          if (run.head_sha !== source || run.head_branch !== 'main' || !matchesRunRepository(run, context) ||
+              run.status !== 'completed' || run.conclusion !== 'success') continue;
+          const [inventory, verificationJobs] = await Promise.all([
+            pages(actions.listWorkflowRunArtifacts, { run_id: run.id }, 'artifacts'),
+            pages(actions.listJobsForWorkflowRun, { run_id: run.id, filter: 'latest' }, 'jobs'),
+          ]);
+          const artifact = selectLatestPlanArtifact(inventory, verificationJobs, { runId: run.id, sourceSha: source });
+          const plan = JSON.parse(await extractJsonEntry(await downloadArtifact(artifact, context.repository,
+            env.GH_TOKEN, fetchImpl), 'ci-plan.json'));
+          try {
+            assertFrontendConfigurationCertification(run, plan, source,
+              env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY, verificationJobs);
+            return run.id;
+          } catch (error) {
+            if (plan.configurationIdentity === env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY) throw error;
+          }
+        }
+      }
+      const pushRuns = await pages(actions.listWorkflowRuns,
         { workflow_id: 'verify.yml', head_sha: source, branch: 'main', event: 'push' }, 'workflow_runs');
-      const run = selectExactMainVerifyRun(runs, {
+      const run = selectExactMainVerifyRun(pushRuns, {
         ...context, sourceSha: source,
       });
       assert.equal(run.status, 'completed');
