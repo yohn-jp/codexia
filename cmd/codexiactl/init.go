@@ -62,9 +62,18 @@ func runInit(ctx context.Context) (resultErr error) {
 		return err
 	}
 	defer closeGitHub(ctx, gh)
-	settings, err := gh.selectTarget(ctx, tty, vm, state)
+	settings, err := gh.selectTarget(ctx, tty, vm, state, true)
 	if err != nil {
 		return err
+	}
+	settings.allowIdentityUpgrade = true // Only init can plan the explicit, verified legacy target binding upgrade.
+	if settings.configIdentity == "" {
+		return needsAction("Both Repository Variables must be configured before installation")
+	}
+	if state.ConfigIdentity != settings.configIdentity && (state.Pending || state.SettingsWriterID != "" ||
+		state.FrontendRunID != 0 || state.OwnerSetupRunID != 0 || len(state.GateOriginal) != 0 ||
+		len(state.CloudflareServiceAuth) != 0 || state.BootstrapPublicKey != "") {
+		return refused("The previous operation does not bind the current Repository Variables. Use the protected recovery procedure; do not replay its writes")
 	}
 	if !independentAdministratorUID(vm.uid, settings.ServiceUID) {
 		return refused("the SSH administrator UID conflicts with the service UID in the selected repository contract")
@@ -86,6 +95,9 @@ func runInit(ctx context.Context) (resultErr error) {
 	if err != nil {
 		return err
 	}
+	if err := rejectEnvironmentDeploymentConfigOverrides(snapshot); err != nil {
+		return err
+	}
 	if err := validateProtectedCloudflareTarget(snapshot, gh.target, settings); err != nil {
 		return err
 	}
@@ -96,7 +108,9 @@ func runInit(ctx context.Context) (resultErr error) {
 	c := workflowController{
 		github: gh, operator: tty, store: store, state: state, target: gh.target,
 		sha: snapshot.MainSHA, hostID: vm.HostID, origin: settings.PublicOrigin,
+		configuration: &settings.observedConfig,
 	}
+	c.state.ConfigIdentity = settings.configIdentity
 	c.state.HostID = vm.HostID
 	c.state.bindTarget(gh.target)
 	defer func() {
@@ -130,7 +144,17 @@ func runInit(ctx context.Context) (resultErr error) {
 		management := existingManagement(snapshot, vm, settings.ManagementHostname)
 		if management == "" {
 			tty.Notice("Existing Codexia resources detected, but no complete Cloudflare management Environment is ready. The next stage can register only missing inputs after verifying the approved edge and this VM's host key. A protected management check and fresh lifecycle Preflight are required before deployment. For a mismatch, see " + c.runbookLink(recoveryRunbook))
+		} else if protectedTargetNeedsIdentityUpgrade(snapshot) {
+			// A protected target written before the single Repository Variable
+			// authority cannot pass the new lifecycle preflight yet. First
+			// migrate only its verified binding under the existing closed
+			// publication gate and exclusive writer approval. Active published
+			// environments remain protected by that gate.
+			tty.Notice("Legacy protected target requires a verified identity-only migration before lifecycle Preflight.")
 		} else {
+			if !sameRepositoryDeploymentConfig(settings.observedConfig, settings.configuration) {
+				return needsAction("Existing protected management requires verified Repository Variables before lifecycle observation; reconcile the existing origin and hostname through the protected recovery procedure")
+			}
 			tty.Notice("Existing Codexia resources detected. Observe the protected lifecycle before changing provider or repository settings.")
 			receipt, id, err := c.preflight(ctx, management)
 			if err != nil {
@@ -216,12 +240,11 @@ func managementInputsExist(env githubEnvironment, names []string, sshSecret stri
 func (c *workflowController) prepareInputs(ctx context.Context, gh *githubControl, o operator, vm vmObservation,
 	settings productionContract, snapshot githubSnapshot,
 ) error {
-	connectorNeedsInstall, err := CloudflareConnectorNeedsInstall(ctx)
-	if err != nil {
+	if _, err := CloudflareConnectorNeedsInstall(ctx); err != nil {
 		return err
 	}
 	reportStage(o, cloudflareAuthStage, "Authenticate through the official cf Device Flow and observe the Cloudflare target")
-	requirements := cloudflareRequirementsFor(snapshot).requireConnectorToken(connectorNeedsInstall)
+	requirements := initCloudflareRequirements()
 	edge, err := observeCloudflare(ctx, o, gh.target, settings, snapshot, requirements)
 	if edge != nil {
 		defer edge.Close()
@@ -239,6 +262,9 @@ func (c *workflowController) prepareInputs(ctx context.Context, gh *githubContro
 		return err
 	}
 	guard := func(ctx context.Context) error {
+		if err := c.currentMain(ctx); err != nil {
+			return err
+		}
 		if err := requireCloudflarePublicationClosed(ctx, vm); err != nil {
 			return err
 		}
@@ -255,6 +281,9 @@ func (c *workflowController) prepareInputs(ctx context.Context, gh *githubContro
 		if fresh.MainSHA != c.sha {
 			return refused("GitHub main advanced before an approved Cloudflare change")
 		}
+		if err := rejectEnvironmentDeploymentConfigOverrides(fresh); err != nil {
+			return err
+		}
 		freshBindings, err := protectedCloudflareBindings(fresh, gh.target, settings)
 		if err != nil {
 			return err
@@ -268,7 +297,17 @@ func (c *workflowController) prepareInputs(ctx context.Context, gh *githubContro
 		return nil
 	}
 	edge.credentialWriteGuard = guard
-	if err := edge.converge(ctx, snapshot, guard); err != nil {
+	registerConfiguration := func() error {
+		if err := guard(ctx); err != nil {
+			return err
+		}
+		if err := gh.registerMissingRepositoryDeploymentConfig(ctx, o, settings.observedConfig, settings.configuration); err != nil {
+			return err
+		}
+		c.configuration = &settings.configuration
+		return c.currentMain(ctx)
+	}
+	if err := edge.converge(ctx, snapshot, guard, registerConfiguration); err != nil {
 		return err
 	}
 	edge.credentialWriteGuard = func(ctx context.Context) error {
@@ -324,6 +363,10 @@ func (c *workflowController) reconcilePrevious(ctx context.Context, gh *githubCo
 
 func (c *workflowController) recordSuccessfulOperation(operation string, id int64) {
 	switch operation {
+	case "verification":
+		c.state.CertifiedConfigSHA = c.sha
+		c.state.CertifiedConfigID = c.state.ConfigIdentity
+		c.state.CertifiedConfigRunID = id
 	case "frontend":
 		c.state.FrontendRunID = id
 	case "owner-setup":
@@ -402,6 +445,9 @@ func (c *workflowController) requireIdle(ctx context.Context, gh *githubControl)
 }
 
 func (c *workflowController) install(ctx context.Context, gh *githubControl, settings productionContract) error {
+	if err := c.ensureFrontendCertification(ctx, gh); err != nil {
+		return err
+	}
 	reportStage(c.operator, managementStage, "Check pinned administrator SSH and sudo through GitHub Actions, then inspect the certified pair")
 	if err := requireApproval(c.operator, "Run the protected read-only administrator SSH and sudo check?"); err != nil {
 		return err

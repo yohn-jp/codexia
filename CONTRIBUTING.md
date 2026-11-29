@@ -28,6 +28,8 @@ Use clear, scoped commit subjects; prefer `type(scope): summary` where appropria
 
 ## Documentation
 
+Codexia自身の設計・要求・運用・検証文書は日本語を標準とし、機械識別子と固定形式は維持する。SDocの執筆、文書の階層化、改訂時の受入は [SDoc執筆規約](docs/architecture/SDOC-AUTHORING.sdoc) に従う。
+
 Update the owning normative design document before implementing architectural changes. Classify it as normative, runbook, proposal or historical evidence according to [design authority](docs/architecture/DOCUMENTATION-AUTHORITY.sdoc). A code/design mismatch is a deviation until an explicit design change is approved.
 
 Write documentation as a maintained reference for users, contributors or operators. Describe supported behavior, ownership, invariants and reproducible procedures. Identify design proposals by their intended contract and keep them separate from supported runtime behavior.

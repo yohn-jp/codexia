@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test, type AuthorizeAuthor } from "./author-oauth-fixture";
-import { expectDeviceDraft, manuscriptEditor, openWritingProject, readManuscriptMarkdown, readPersistenceDrafts, seedWritingProject, type WritingFixture } from "./postgres-fixture";
+import { expectDeviceDraft, manuscriptEditor, openWritingProject, readManuscriptMarkdown, readPersistenceDrafts, replaceManuscript, seedWritingProject, type WritingFixture } from "./postgres-fixture";
 
 async function openFixtureScene(authorizeAuthor: AuthorizeAuthor, page: Page, fixture: WritingFixture) {
   const author = await openWritingProject(authorizeAuthor, page, "desktop", fixture.project, fixture.scene);
@@ -31,10 +31,7 @@ async function expectSelectedDuplicatePosition(page: Page, text: string): Promis
 }
 
 async function fillExactDraft(page: Page, text: string): Promise<void> {
-  const editor = manuscriptEditor(page);
-  await editor.press("Control+a");
-  await editor.fill(text);
-  await expect.poll(() => readManuscriptMarkdown(page)).toBe(text);
+  await replaceManuscript(page, text);
   await expectDeviceDraft(page);
 }
 

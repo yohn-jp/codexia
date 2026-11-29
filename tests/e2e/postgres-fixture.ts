@@ -55,14 +55,22 @@ export async function openManuscriptScene(page: Page, scene: Pick<FixtureDocumen
   await expect(manuscriptEditor(page)).toBeVisible();
   await expect(page.getByRole("heading", { name: scene.title, exact: true })).toBeVisible();
 }
-export async function replaceManuscript(page: Page, text: string): Promise<void> {
-  const editor = manuscriptEditor(page);
-  const normalized = normalizeManuscriptNewlines(text);
-  await clickManuscriptEnd(editor);
-  await editor.press("ControlOrMeta+a");
-  if (normalized) await page.keyboard.insertText(normalized);
-  else await editor.press("Backspace");
-  await expect.poll(() => readManuscriptMarkdown(page)).toBe(normalized);
+export async function replaceManuscript(page: Page, text: string, journalDocumentId?: string): Promise<void> {
+  await test.step("E2E phase: manuscript-replace", async () => {
+    const editor = manuscriptEditor(page);
+    const normalized = normalizeManuscriptNewlines(text);
+    // Replacement selects the entire document; a pointer position is unnecessary.
+    // Locator.press focuses the actual editor even when an open command menu overlaps it.
+    await editor.press("ControlOrMeta+a");
+    if (normalized) await page.keyboard.insertText(normalized);
+    else await editor.press("Backspace");
+    // Long virtualized manuscripts cannot be read back from rendered lines alone.
+    // Callers opting into journal readback must keep the draft outstanding.
+    await expect.poll(async () => journalDocumentId === undefined
+      ? readManuscriptMarkdown(page)
+      : (await readPersistenceDrafts(page)).find(draft => draft.documentId === journalDocumentId)?.markdown
+    ).toBe(normalized);
+  });
 }
 
 export async function appendManuscript(page: Page, text: string): Promise<void> {

@@ -119,5 +119,12 @@ export function assertFrontendOAuthConfigIdentity(identity, env = process.env) {
       typeof identity.oauthConfigIdentity !== 'string' || identity.oauthConfigIdentity !== expected) {
     throw new Error('Frontend artifact OAuth configuration does not match the current public settings.');
   }
+  if (env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY !== undefined &&
+      (identity.deploymentConfigIdentity !== env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY ||
+        !((identity.deploymentConfigMode === 'candidate' &&
+          env.CODEXIA_DEPLOYMENT_CONFIG_MODE === 'repository') ||
+          identity.deploymentConfigMode === env.CODEXIA_DEPLOYMENT_CONFIG_MODE))) {
+    throw new Error('Frontend artifact deployment configuration does not match the verified repository settings');
+  }
   return identity;
 }

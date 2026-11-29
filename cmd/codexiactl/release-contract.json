@@ -39,5 +39,6 @@
   "deploy/quadlet/",
   "deploy/cloudflare/ui-routes.json",
   "deploy/cloudflare/identity-probes.json",
-  "deploy/cloudflare/public-protocol-paths.json"
+  "deploy/cloudflare/public-protocol-paths.json",
+  "deploy/product-contract.json"
 ]

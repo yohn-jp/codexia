@@ -224,7 +224,7 @@ Requirement RegisterはobligationとTEST-IDだけを結び、手入力の`Case n
 discovery対象のテストsourceだけを変更したPRも既存の`requirements-trace` taskを選択する。
 trace taskは従来の固定補助suiteも実行する。
 `PRODUCT`は製品検証taskのscopeであり、trace taskによる未実行をPASSへ置き換えない。
-実行観測はTEST-IDとdiscovery済みsource identityで結び、exact-source Verify認定とartifact identityの既存条件を維持する。
+実行観測はTEST-IDとdiscovery済みsource identityで結ぶ。Pagesは成功済み個別producerのexact-source/attempt/artifact identityを維持し、Verify全体の認定は別責務として待機しない。製品認定の既存条件は変更しない。
 
 - CIの検査結果は `PASSED`、`FAILED`、`BLOCKED`、`NOT_SELECTED` を区別し、docsの `VERIFIED` へ昇格するには要求の**対象義務すべて**について成功証拠が必要。
 - 追加検証がselectedなら、実行されたjob/attempt/artifactを同じplan digestとsource SHAに束縛する。selectedタスクがskipなら成功判定しない。

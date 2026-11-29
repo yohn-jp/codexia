@@ -142,3 +142,35 @@ func TestProtectedCloudflareTargetRejectsAnotherRepositoryWithSameOrigin(t *test
 		t.Fatal("an unbound Cloudflare target was accepted")
 	}
 }
+
+func TestProtectedCloudflareTargetConfigurationIdentityOnlyMigratesUnderInitGuard(t *testing.T) {
+	t.Parallel()
+	target := githubTestTarget
+	origin, hostname := "https://codexia.example.test", "codexia-ssh.example.test"
+	edge := cloudflareTarget{
+		Repository: target.FullName(), RepositoryID: target.RepoID, OwnerID: target.OwnerID,
+		Origin: origin, SSHHostname: hostname, SSHPolicyID: "10000000-0000-4000-8000-000000000001",
+	}
+	data, err := json.Marshal(edge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := githubSnapshot{Production: githubEnvironment{Variables: map[string]string{edgeTarget: string(data)}}}
+	settings := productionContract{PublicOrigin: origin, ManagementHostname: hostname, configIdentity: strings.Repeat("c", 64)}
+	if err := validateProtectedCloudflareTarget(snapshot, target, settings); err == nil {
+		t.Fatal("read-only verification accepted an unbound legacy target")
+	}
+	settings.allowIdentityUpgrade = true
+	if err := validateProtectedCloudflareTarget(snapshot, target, settings); err != nil {
+		t.Fatalf("the init-only verified migration should allow absent identity for planning: %v", err)
+	}
+	edge.ConfigIdentity = strings.Repeat("d", 64)
+	data, err = json.Marshal(edge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot.Production.Variables[edgeTarget] = string(data)
+	if err := validateProtectedCloudflareTarget(snapshot, target, settings); err == nil {
+		t.Fatal("init attempted to overwrite an explicitly different target identity")
+	}
+}

@@ -30,6 +30,10 @@ export function assertFrontendIdentity(identity) {
   if (identity.oauthConfigIdentity !== undefined) {
     assert.ok(typeof identity.oauthConfigIdentity === 'string' && identity.oauthConfigIdentity.length > 0 && identity.oauthConfigIdentity.length <= 4096, 'Frontend OAuth configuration identity is invalid');
   }
+  if (identity.deploymentConfigIdentity !== undefined || identity.deploymentConfigMode !== undefined) {
+    assert.ok(typeof identity.deploymentConfigIdentity === 'string' && /^[a-f0-9]{64}$/u.test(identity.deploymentConfigIdentity) &&
+      ['repository', 'fixture', 'candidate'].includes(identity.deploymentConfigMode), 'Frontend deployment configuration identity is invalid');
+  }
   return identity;
 }
 
@@ -55,6 +59,8 @@ export function assertFrontendReleaseAdmission(deployed, candidate) {
     assert.equal(candidate.profile, deployed.profile, `Frontend version ${candidate.version} is immutable and has a different profile`);
     assert.equal(candidate.apiEpoch, deployed.apiEpoch, `Frontend version ${candidate.version} is immutable and has a different API epoch`);
     assert.equal(candidate.oauthConfigIdentity, deployed.oauthConfigIdentity, `Frontend version ${candidate.version} is immutable and has different OAuth settings`);
+    assert.equal(candidate.deploymentConfigIdentity, deployed.deploymentConfigIdentity, 'Frontend version belongs to a different deployment configuration');
+    assert.equal(candidate.deploymentConfigMode, deployed.deploymentConfigMode, 'Frontend version belongs to a different configuration mode');
     return false;
   }
   return true;

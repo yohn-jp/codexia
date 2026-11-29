@@ -25,7 +25,10 @@ function runBinding() {
   assert.equal(env.GITHUB_EVENT_NAME, 'workflow_dispatch');
   assert.ok(sha.test(env.GITHUB_SHA ?? '') && positive(Number(env.GITHUB_RUN_ID)) &&
     positive(Number(env.GITHUB_RUN_ATTEMPT)), 'Invalid protected workflow identity');
-  return { repository, repositoryId, ownerId, sourceSha: env.GITHUB_SHA, runId: Number(env.GITHUB_RUN_ID), attempt: Number(env.GITHUB_RUN_ATTEMPT) };
+  assert.ok(env.CODEXIA_DEPLOYMENT_CONFIG_MODE === 'repository' &&
+    rawHash.test(env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY ?? ''), 'Protected preflight requires the reviewed repository configuration identity');
+  return { repository, repositoryId, ownerId, sourceSha: env.GITHUB_SHA, runId: Number(env.GITHUB_RUN_ID),
+    attempt: Number(env.GITHUB_RUN_ATTEMPT), configIdentity: env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY };
 }
 
 export function parsePreflightRequest(raw) {
@@ -137,6 +140,21 @@ async function certifiedAuthSchemas(sourceSha) {
   return values;
 }
 
+// The ordinary component-impact gate validates source-based Frontend releases.
+// A same-SHA manual configuration recertification is also valid when its
+// immutable candidate is bound to the exact protected Repository Variables.
+// The artifact reader independently verifies the successful main run, source,
+// configuration digest and original producer before this predicate is evaluated.
+export function frontendCandidateSourceEligible(identity, main, configurationIdentity, selectSource, git) {
+  // A source-affect check is not configuration authority. In particular,
+  // selectReleaseSource accepts an exact main SHA without a file diff.
+  if (!['candidate', 'repository'].includes(identity.deploymentConfigMode) ||
+      !/^[a-f0-9]{64}$/u.test(configurationIdentity ?? '') ||
+      identity.deploymentConfigIdentity !== configurationIdentity) return false;
+  if (identity.sourceSha === main) return true;
+  return selectSource('frontend', identity.sourceSha, main, git, null).affected;
+}
+
 export async function readLifecycleCandidate(request) {
   runBinding();
   const { verifyLifecycleBackendPublication } = await import('../handoff/verify-push.mjs');
@@ -151,7 +169,9 @@ export async function readLifecycleCandidate(request) {
   });
   const gitSync = (...args) => execFileSync('git', args, { encoding: 'utf8', timeout: 60_000 });
   assert.ok(selectReleaseSource('backend', candidateBackend.verifiedMainSha, main, gitSync, null).affected);
-  assert.ok(selectReleaseSource('frontend', candidateFrontend.identity.sourceSha, main, gitSync, null).affected);
+  assert.ok(frontendCandidateSourceEligible(candidateFrontend.identity, main,
+    env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY, selectReleaseSource, gitSync),
+  'Frontend candidate is neither an impacted certified source nor an exact configuration-bound main candidate');
   let priorBackend = null;
   if (request.priorBackendPublisherRunId === request.backendPublisherRunId) priorBackend = candidateBackend;
   else if (request.priorBackendPublisherRunId) {
@@ -231,7 +251,7 @@ async function planObservation({ bootstrapMode } = {}) {
     const result = planFromObservations({ host, edge, hostPinSha256: receipt.hostPinSha256,
       candidateBackend, candidateFrontend, authSchemas, priorBackend: candidate.priorBackend,
       intent: request.intent, window: request.window ?? null,
-      preservationReceipt });
+      preservationReceipt, context: { ...context, configIdentity: binding.configIdentity } });
     await mainSource();
     if (bootstrapMode) {
       const { createGitHubOctokit } = await import('../../github/octokit.mjs');
@@ -241,7 +261,7 @@ async function planObservation({ bootstrapMode } = {}) {
       if (bootstrapMode !== 'bootstrap') {
         assert.equal(host.database.setupImage, candidateBackend.image, 'Owner setup must use the certified installation image');
       }
-      for (const field of ['repository', 'repositoryId', 'ownerId', 'sourceSha']) {
+      for (const field of ['repository', 'repositoryId', 'ownerId', 'sourceSha', 'configIdentity']) {
         assert.equal(reviewed[field], binding[field], 'Reviewed preflight source or repository mismatch');
       }
       assert.equal(reviewed.runId, Number(env.CODEXIA_BOOTSTRAP_PREFLIGHT_RUN_ID));

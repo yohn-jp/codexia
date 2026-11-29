@@ -11,7 +11,7 @@ const sha = 'a'.repeat(40);
 function setup() {
   const root = mkdtempSync(join(tmpdir(), 'codexia-pages-parts-'));
   const parts = join(root, 'parts');
-  for (const name of ['audit', 'architecture', 'specification']) {
+  for (const name of ['audit', 'architecture', 'specification', 'reference']) {
     const dir = join(parts, 'pages-' + name);
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, name + '.txt'), name + ' contents');
@@ -28,7 +28,7 @@ test('Pages parts assemble independent paths with verified source and content di
   try {
     const result = assemble(context);
     assert.equal(result.status, 0, result.stderr);
-    for (const name of ['audit', 'architecture', 'specification']) {
+    for (const name of ['audit', 'architecture', 'specification', 'reference']) {
       assert.equal(readFileSync(join(context.destination, name + '.txt'), 'utf8'), name + ' contents');
     }
     assert.equal(existsSync(join(context.destination, '.codexia-part-receipt.json')), false);
