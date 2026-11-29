@@ -38,7 +38,8 @@ async function fixture(t) {
     const target = path.join(root, file);
     await mkdir(path.dirname(target), { recursive: true });
     const content = file === 'package.json' ? JSON.stringify({ packageManager: 'pnpm@12.21.0' })
-      : file.endsWith('/package.json') ? JSON.stringify({ name: '@codexia/core', dependencies: {} }) : file + '\n';
+      : file.endsWith('/package.json') ? JSON.stringify({ name: '@codexia/core', dependencies: {} })
+        : file.endsWith('pnpm-workspace.yaml') ? 'packages:\n  - .\n' : file + '\n';
     await writeFile(target, content);
   }
   await git(root, 'add', '.');
@@ -348,7 +349,7 @@ test('Swift tool acquisition overlaps G5, workspace writes and Go remain ordered
     await mkdir(path.resolve(root, directory), { recursive: true });
   }
   const shell = (file, body) => writeFile(file, '#!/bin/sh\nset -eu\n' + body + '\n', { mode: 0o755 });
-  for (const name of ['npm', 'docker']) await shell(path.join(bin, name), 'exit 0');
+  for (const name of ['pnpm', 'docker']) await shell(path.join(bin, name), 'exit 0');
   await shell(path.join(tools, 'swift'), `if [ "$1" = --version ]; then
     touch "$STATE/prepared"
     [ "$FAIL" != swift ] || exit 71
