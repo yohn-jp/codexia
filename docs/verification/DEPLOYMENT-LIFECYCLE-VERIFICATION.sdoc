@@ -17,6 +17,8 @@ TITLE: 目的・正本・適用範囲
 [TEXT]
 MID: d1e6a4b8c2f59e0730ab147900000003
 STATEMENT: >>>
+**採用済み初回Bootstrap検証の追加契約:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] を参照する。既存DLV-R0〜R8のケースID、oracle、拒否/回復の意味、74ケースとF0〜F7は維持する。旧Go CLIという実装手段をNode.jsに置換しても別の状態遷移/認定エンジンは追加しない。Cloudflare cf→短寿命Account API Token→OpenTofu、pg Backend Unix Socket/暗号化/lock、既存資源のimport/同一性/共有資源保護、専用VMでのローカルAnsible、GitHub Actions R6引渡し、秘密の無漏えい、State消失からの再構築/不明停止を独立の適格性ゲートとして実証する。旧Go固有のテスト説明は移行前ケースの情報保全とする。
+
 **種別: 正本・規範的な検証契約。** 所有領域は配備状態遷移に対する検証義務の全量と証拠境界。対象読者は配備設計者、実装者、検証・CI担当者、運用受入担当者。本書は製品仕様そのものを定義し直さない。[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 本番Deploymentライフサイクル] のM/H/D/A/B/F/T状態軸、R0〜R8（R7廃止）、成功段階と経路優先順位が最上位。初回・更新・Backup・復旧の詳細はそれぞれ [LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初回配備]、[LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 互換更新]、[LINK: DOC-DEPLOYMENT-BACKUP, Backup]、[LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 復旧引き渡し] が所有する。本書はそれらの適合性を確認する独立した検証義務の対応表である。
 
 [LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, テスト設計] が独立性と証明の配置を、[LINK: DOC-VERIFICATION-CI-CD, CI/CD] が実行DAG、選択、証拠、認定を所有する。既存のR0〜R8制御、Ansible、Backup Producer、Auth、systemd/Podman、Go CTLをXState等へ置換する判断は本書に含めない。新たなDeployment Controller、状態台帳、旧Cutover経路を導入しない。
