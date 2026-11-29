@@ -21,7 +21,7 @@ STATEMENT: >>>
 
 [LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, テスト設計] が独立性と証明の配置を、[LINK: DOC-VERIFICATION-CI-CD, CI/CD] が実行DAG、選択、証拠、認定を所有する。既存のR0〜R8制御、Ansible、Backup Producer、Auth、systemd/Podman、Go CTLをXState等へ置換する判断は本書に含めない。新たなDeployment Controller、状態台帳、旧Cutover経路を導入しない。
 
-**設計の完了と実装・検証の完了は別である。** 本書のケース全量は採用すべき規範的目標であり、現在のCIがすべて実装・合格しているという主張ではない。今回の変更はWorkflow、テスト実装、検証結果、実VMの受入を変更しない。実装移行までは既存のApp/Auth二レーンを削除・省略せず、移行時に同等以上の証明を示す。
+**設計の完了と実装・検証の完了は別である。** 本書のケース全量は採用すべき規範的目標であり、現在のCIがすべて実装・合格しているという主張ではない。使い捨て実ホストの検証は `app`（初回・冪等・通常更新・Backup/restore）、`app-recovery`（独立前状態からのRollback/中断復旧・単一Writer継続）、`auth`（Owner初期登録・拒否・冪等・Session）、`auth-update`（独立Owner初期登録からの互換更新・失敗Rollback）に分割する。各レーンは自己の状態を正規経路で形成し、必須証拠とCleanupを独立認定する。状態依存のある操作は同じレーンで直列を維持し、共有するのはsource/run/attemptで束縛されたSSHFSの不変Fixtureのみとする。実VM受入や本書の74ケースすべてが合格したことを意味しない。
 <<<
 
 [[/SECTION]]
