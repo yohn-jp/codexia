@@ -122,12 +122,14 @@ jobs:
           compression-level: 0
           retention-days: 7
   lifecycle:
+    # Each named proof owns a fresh PostgreSQL/Podman host. A failed shard
+    # cannot be accepted via successful sibling state or artifacts.
     name: Verify ${{ matrix.scenario }} state transitions on disposable rootless host
     needs: fixture
     strategy:
       fail-fast: false
       matrix:
-        scenario: [app, auth]
+        scenario: [app, app-recovery, auth, auth-update]
     runs-on: ubuntu-26.04
     timeout-minutes: 150
     permissions:
