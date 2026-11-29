@@ -799,9 +799,10 @@ func TestManagedEdgeSafelyConvergesExclusiveExistingProbeSelector(t *testing.T) 
 		}
 		state.AppPolicies[id] = attached
 	}
-	state.Apps = append(state.Apps, managedEdgeApp{cloudflareAccessApp: cloudflareAccessApp{
-		ID: id(90), Domain: "other.example.test", Policies: []cloudflareAccessPolicy{legacy},
-	}})
+	state.Apps = append(state.Apps, managedEdgeApp{
+		cloudflareAccessApp: cloudflareAccessApp{ID: id(90), Domain: "other.example.test"},
+		Policies: []cloudflareAccessPolicy{legacy},
+	})
 	if _, err := planManagedEdge(spec, state); err == nil || !strings.Contains(err.Error(), "shared") {
 		t.Fatalf("foreign application unexpectedly accepted shared policy: %v", err)
 	}
