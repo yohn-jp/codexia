@@ -137,7 +137,7 @@ VMのhost connectorはOpenTofuで承認済みのTunnel identityから資格を�
 
 Ansibleはsystemd lingeringとrootless Quadletを準備する。`codexia-api.service` は永続 `codexia-postgres` volumeを使う `codexia-db.service` に依存する。初回activation前にauth stagingで未初期化DBのアプリschemaを作成し、認定image起動直前にledgerを再照合する。既存DBのschema変更は独立承認されたバックアップ、migration、検証、復旧手順を要求する。PostgreSQLがhealthに応答するときのみAPIをreadyとする。
 
-通常WorkerのFrontend buildにはruntime secretやAPI origin変数を埋め込まない。環境固有の公開origin、OAuth issuer・clientとCallback、RP IDは配備先identityとの実行時照合で確定する。
+通常WorkerのFrontend buildにはruntime secretやAPI origin変数を埋め込まない。環境固有の公開origin、OAuth issuer・clientとCallback、RP IDは配備先identityとの実行時照合で確定する。将来のActions Worker公開資格は対応する保護Environmentに用途限定で配置する。Cloudflare AccessのメールアドレスとIdP IDは構成値であり認証秘密ではない。
 <<<
 
 [[/SECTION]]
@@ -145,38 +145,31 @@ Ansibleはsystemd lingeringとrootless Quadletを準備する。`codexia-api.ser
 [[SECTION]]
 MID: 72f18a8b489e5cfe889a43d52a27b583
 UID: DOC-DEPLOYMENT-DEPLOYMENT-REFERENCE-health-and-recovery
-TITLE: Health and recovery
+TITLE: ヘルスチェックと復旧
 
 [TEXT]
 MID: 88d6a4d446c9e2a01cfca7b877ca3a61
 STATEMENT: >>>
-The API exposes unauthenticated process probes at `/health/startup`, `/health/live` and `/health/ready`. The `/api/ready` path also reports request draining.
-Quadlet checks `/health/ready` from inside the API container.
-From the VM, `curl --fail http://127.0.0.1:2000/ready` checks for an active Cloudflare edge connection.
-The operator owns alerting from the loopback-only metrics endpoint.
+APIは未認証のprocess probeとして `/health/startup`、`/health/live`、`/health/ready` を提供する。`/api/ready` はrequest draining状態も報告する。QuadletはAPI container内で `/health/ready` を検証する。VMから `curl --fail http://127.0.0.1:2000/ready` でCloudflare edgeとの稼働接続を検証する。loopback専用metrics endpointの監視は運用者が所有する。
 
-Deployment, backup and recovery retain the connector and management route while the protected operation closes the publication listener and its forwarding service.
-Keep the gate closed when readiness, the running identity or recovery evidence is uncertain.
-Follow the [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, management and publication acceptance] to qualify the closed gate across existing connections, interruption and reboot.
+配備・backup・復旧中もconnectorと管理経路を維持し、製品公開listenerとforwarding serviceだけを閉鎖する。readiness、実行中identity、復旧証拠に不確実性があればゲートは閉じたままにする。[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 管理経路と製品公開の受入] に従い、既存接続・中断・再起動時の閉鎖動作を実証する。
 <<<
 
 [[SECTION]]
 MID: 56d2d2f00625f7f6eecb032351e36242
 UID: DOC-DEPLOYMENT-DEPLOYMENT-REFERENCE-persistence-and-backups
-TITLE: Persistence and backups
+TITLE: 永続化とバックアップ
 
 [TEXT]
 MID: 4dc5b36de5e0de945d480effcba297ef
 STATEMENT: >>>
-All workspaces use PostgreSQL as their canonical project, document, revision, Knowledge, and Evidence store. The schema is applied from the API image's existing checksum-verified migrations before the API accepts traffic. Use the explicit migration tooling to import an existing manuscript before opening it. Browser recovery drafts are local to their browser profile and remain separate from the database.
+すべてのworkspaceはproject、document、revision、Knowledge、Evidenceの正本をPostgreSQLに置く。API image内のchecksum検証済みmigrationでschemaを準備してから通信を許可する。ブラウザーの復元可能draftは当該profileのローカル領域に置き、DB正本とは分離する。初回の対象は正規新規構築であり、旧原稿ファイルのimport・移行・互換処理は実装しない。既存または不明なDBを発見したときは無変更で停止する。
 
-PostgreSQL uses the persistent `codexia-postgres` volume on an internal-only Podman network. Follow the [LINK: DOC-DEPLOYMENT-BACKUP, encrypted backup and isolated restore procedures] for the PostgreSQL database and `codexia-history` volume. The protected host transaction quiesces the writer and uses the canonical backup producer under the host lock. The operator retains an independent off-VM copy, verifies recovery on an isolated host, and maintains separate recovery material for database roles, secrets and keys.
+PostgreSQLは内部専用Podman network上で永続 `codexia-postgres` volumeを使用する。[LINK: DOC-ARCHITECTURE-DATA-MODEL, REQ-DATA-005] の確定状態集約を初回本番運用受入前に完了し、旧 `codexia-history` volumeへの依存を撤去する。[LINK: DOC-DEPLOYMENT-BACKUP, 暗号化バックアップと隔離復元] はPostgreSQL単独artifactを扱う。host lock下でwriterを静止させ、正規backup producerを使用する。運用者はVM外の独立保全物を維持し、隔離hostでの復旧を検証する。DB role・secret・鍵には別途復旧手段を確保する。
 
-The [LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, backup control plane] supports operator-provisioned S3-compatible destinations and the existing encrypted artifacts. The [LINK: DOC-DESIGN-ADMIN-SCREEN-FLOW, owner backup screens] provide configuration, verification, backup requests, and evidence when the control plane is provisioned. Disaster-recovery acceptance requires verified transfer and readback at the actual storage destination and a restore drill on an independent host. [LINK: DOC-DEPLOYMENT-BACKUP-受入シナリオ, Backup acceptance]
+[LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, バックアップ制御面] は運用者が準備したS3互換保存先とage暗号化artifactを利用する。[LINK: DOC-DESIGN-ADMIN-SCREEN-FLOW, ownerのバックアップ画面] は設定、検証、実行要求と証拠を扱う。本番運用受入では実保存先への転送・読戻し、独立hostでの復元を要求する。[LINK: DOC-DEPLOYMENT-BACKUP-受入シナリオ, バックアップ受入]
 
-The `codexia-data` volume (`/data`) holds derived module caches that can be rebuilt. Retain the prior certified API image and Worker version for protected rollback.
-
-[LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, Protected recovery handoff] defines the evidence required for the approved R2 restore and R3 publication through the existing deployment path.
+`codexia-data` volumeの `/data` は再生成可能なmodule cacheだけを保持する。切戻しのため直前の認定API imageとWorker versionを維持する。[LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 復旧handoff] が承認済みR2復元とR3公開の証拠を定める。
 <<<
 
 [[/SECTION]]
@@ -186,19 +179,14 @@ The `codexia-data` volume (`/data`) holds derived module caches that can be rebu
 [[SECTION]]
 MID: 4527288faac51e985ab011beedced079
 UID: DOC-DEPLOYMENT-DEPLOYMENT-REFERENCE-rollback-and-live-acceptance
-TITLE: Rollback and live acceptance
+TITLE: 切戻しと実環境受入
 
 [TEXT]
 MID: 94101b5d21566fa66f23839ea49dd645
 STATEMENT: >>>
-For a failed Frontend update, the protected Frontend release restores the captured compatible Worker version only after the publication job verifies the deployment and artifact identities.
-A conflicting deployment or an unknown current version requires protected recovery.
-For a Backend update, follow the [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, compatible update and rollback] to restore the prior certified digest and verify readiness under the publication gate.
-Keep the independent SSH session available until the approved management path is validated.
+Frontend更新が失敗した場合は、配備元の認定成果物と実配備identityを再確認した後、配備前の互換Worker versionを復元する。競合配備や現行version不明の場合は保護された復旧経路へ移す。Backend更新は[LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 互換更新と切戻し]に従い、以前の認定digestへ戻し、公開ゲート背後でreadinessを検証する。承認済み管理経路の検証までは独立SSH sessionを維持する。
 
-For live acceptance, verify anonymous Access denial, API login and CSRF protection for writes, an authenticated UI session and API behavior, static asset 404 responses, and Tunnel readiness.
-Check that the management SSH route works with the product gate closed and that the protected Frontend rollback restores the expected identity.
-Formal operation requires the exact-source certification and integrated service acceptance specified in the [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, deployment lifecycle].
+実環境受入では匿名Access拒否、APIログイン、書込みCSRF保護、認証済みUI session/API、静的assetの404、Tunnel readinessを観測する。製品公開ゲート閉鎖中の管理SSH到達性と、Frontend切戻し後のidentity一致を検証する。正式運用には[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 配備ライフサイクル] のexact-source認定と実サービス統合受入を要求する。
 <<<
 
 [[/SECTION]]
