@@ -23,14 +23,13 @@ function stableId(...parts) {
 // Prefer the innermost failed named phase, not the enclosing test.step.
 // Only authored, static phase codes enter the public CI summary.
 function failedPhase(steps) {
-  for (const step of steps) {
-    if (!step.error) continue;
-    const nested = failedPhase(step.steps ?? []);
-    if (nested) return nested;
-    if (step.category === "test.step" && /^(CI|E2E) phase: [a-z0-9-]+$/u.test(step.title)) return step.title;
-    if (step.category === "hook") return "hook";
-  }
-  return null;
+  const first = steps.find(step => step.error);
+  if (!first) return null;
+  const nested = failedPhase(first.steps ?? []);
+  if (nested && nested !== "unclassified") return nested;
+  if (first.category === "test.step" && /^(CI|E2E) phase: [a-z0-9-]+$/u.test(first.title)) return first.title;
+  if (first.category === "hook") return "hook";
+  return "unclassified";
 }
 
 function traceReferences(attempt) {
@@ -45,12 +44,12 @@ function attemptEvidence(attempt, testId, profile) {
   const evidence = { durationMs: attempt.duration, status: attempt.status, phases: timingSteps(attempt.steps) };
   if (["failed", "timedOut", "interrupted"].includes(attempt.status)) {
     const phase = failedPhase(attempt.steps) ?? "unclassified";
-    evidence.failure = {
+    return { ...evidence, failure: {
       phase,
       // Coarse grouping, not a claim that these failures share a root cause.
       signature: stableId(testId, profile, phase, attempt.status),
       traces: traceReferences(attempt),
-    };
+    } };
   }
   return evidence;
 }
