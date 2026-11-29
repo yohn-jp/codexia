@@ -261,6 +261,9 @@
   ansible.builtin.command:
     argv: "{{ backup_admin_command }}"
     stdin: SELECT clock_timestamp();
+  environment:
+    PGPASSWORD: "{{ backup_admin_password }}"
+  no_log: true
   changed_when: false
   register: backup_start_time
 
@@ -350,6 +353,9 @@
         AND executor_seen_at >= '{{ backup_start_time.stdout }}'::timestamptz
         AND executor_seen_at > clock_timestamp() - interval '10 seconds' FROM codexia_backup.state;
   register: backup_heartbeat
+  environment:
+    PGPASSWORD: "{{ backup_admin_password }}"
+  no_log: true
   changed_when: false
   retries: 15
   delay: 1
