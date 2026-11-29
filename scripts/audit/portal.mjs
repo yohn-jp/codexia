@@ -8,6 +8,7 @@ import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readApprovedOpenapi } from '../../packages/http-contract/scripts/approved-openapi.mjs';
 import { containsCredentialPattern } from './publication-policy.mjs';
+import { verifyDocsMarkdown } from './export.mjs';
 import { verifySpecifications } from './specifications.mjs';
 import { LIKEC4_OPERATIONS_VIEW_ID, LIKEC4_SOURCE_PATH, LIKEC4_VERSION, LIKEC4_VIEW_ID } from '../architecture/contract.mjs';
 import { LIKEC4_PUBLIC_BUNDLE, LIKEC4_PUBLIC_LICENSE } from '../architecture/webcomponent.mjs';
@@ -17,7 +18,7 @@ const self = fileURLToPath(import.meta.url);
 const CANONICAL_ORIGIN = 'https://yohn-jp.github.io/codexia';
 const MAX_SITE_BYTES = 900 * 1024 * 1024;
 const SHA = /^[a-f0-9]{40}$/u;
-const SNAPSHOT_OUTPUT = /^(?:repomix(?:-docs)?\.json|part-\d{4,}\.json)$/u;
+const SNAPSHOT_OUTPUT = /^(?:repomix\.json|docs\.md|part-\d{4,}\.json)$/u;
 const REVIEW_OUTPUTS = new Set(['gemini-review.md','gemini-diff.md','preview.json','rules.json','index.md','index.html']);
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 const json = value => JSON.stringify(value, null, 2) + '\n';
@@ -173,8 +174,8 @@ function renderSnapshotLanding(sha, snapshot, branchLabels) {
   const parts=(snapshot.outputs??[]).filter(item=>item.name.startsWith('part-'));
   const full=(snapshot.outputs??[]).find(item=>item.name==='repomix.json');
   assert.ok(full,'Snapshot full export is missing');
-  const docsLink=(snapshot.outputs??[]).some(item=>item.name==='repomix-docs.json') ?
-    `<a class="cx-pages-action" href="repomix-docs.json" download="codexia-${sha}-repomix-docs.json">Download main docs Repomix</a>` : '';
+  const docsLink=(snapshot.outputs??[]).some(item=>item.name==='docs.md') ?
+    `<a class="cx-pages-action" href="docs.md" download="codexia-${sha}-docs.md">Download main docs Markdown</a>` : '';
   const status=['ready','partial'].includes(snapshot.status)?snapshot.status:'unavailable';
   const partLinks=parts.map(item=>`<li><div class="cx-pages-file-entry"><a class="cx-pages-action" href="${esc(item.name)}" download="codexia-${sha}-${esc(item.name)}">Download ${esc(item.name)}</a><span>${item.bytes} bytes${item.scope?` · ${esc(item.scope)}`:''}</span></div><span class="cx-pages-output-detail">SHA-256 <code class="cx-pages-code">${esc(item.sha256)}</code></span></li>`).join('');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Source Snapshot ${sha}</title></head><body><main class="cx-pages-container cx-pages-main"><header class="cx-pages-hero"><h1>Source Snapshot</h1><p class="cx-pages-lede">A source export from an observed branch head.</p><div class="cx-pages-meta"><span class="cx-pages-meta-label">Source SHA</span><code class="cx-pages-code">${sha}</code><span class="cx-pages-meta-label">Observed for</span><span>${branchLabels.map(esc).join(', ')||'branch HEAD'}</span><span class="cx-pages-badge" data-state="${status}">${esc(snapshot.status)}</span><span>${snapshot.fileCount} files included · ${snapshot.excludedCount} excluded</span></div><div class="cx-pages-actions"><a class="cx-pages-action cx-pages-action--primary" href="repomix.json" download="codexia-${sha}-repomix.json">Download full JSON</a>${docsLink}<a class="cx-pages-action" href="manifest.json" download="codexia-${sha}-manifest.json">Download manifest</a><a class="cx-pages-action" href="repomix.json">View JSON</a><a class="cx-pages-action" href="../../audit/#sha-${sha}">Return to this exact SHA in Source Audit</a></div><p class="cx-pages-footnote">The manifest records file coverage, exclusions, and SHA-256 digests for each published output.</p></header><section><h2>Snapshot files</h2>${parts.length?`<details class="cx-pages-disclosure"><summary>Download snapshot parts (${parts.length})</summary><div class="cx-pages-disclosure-content"><ul class="cx-pages-output-list">${partLinks}</ul></div></details>`:'<p class="cx-pages-footnote">No split snapshot parts are available.</p>'}</section></main></body></html>\n`;
@@ -357,12 +358,11 @@ function verifyAuditArtifacts(site,audit) {
     assert.ok(full.audit?.sourceSha===sha && full.audit?.status===nested.status,'Full source export identity disagrees');
     assert.ok(Object.keys(full.files??{}).length===nested.files.length,'Full source export coverage disagrees');
     const main = audit.branches.some(branch=>branch.branch==='main' && branch.sha===sha);
-    const docs = Object.fromEntries(Object.entries(full.files??{}).filter(([path])=>path.startsWith('docs/')));
-    assert.equal(names.has('repomix-docs.json'),main && Object.keys(docs).length>0,'Main docs export scope disagrees');
-    if (names.has('repomix-docs.json')) {
-      const projection=JSON.parse(readFileSync(join(directory,'repomix-docs.json'),'utf8'));
-      assert.deepEqual(projection.audit,{...full.audit,scope:'docs/'},'Main docs export identity disagrees');
-      assert.deepEqual(projection.files,docs,'Main docs export differs from the approved source snapshot');
+    assert.equal(names.has('docs.md'),main,'Main docs export scope disagrees');
+    if (main) {
+      const docs = nested.outputs.find(output => output.name === 'docs.md');
+      assert.equal(docs.scope, 'docs/');
+      verifyDocsMarkdown(readFileSync(join(directory,'docs.md')), sha, docs.files);
     }
   }
   shaDirectories(site,'snapshots',readySnapshots);
