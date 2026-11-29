@@ -307,6 +307,7 @@ func (c *workflowController) prepareInputs(ctx context.Context, gh *githubContro
 		c.configuration = &settings.configuration
 		return c.currentMain(ctx)
 	}
+	reportStage(o, sshPinStage, "Verify the pinned SSH host and reconcile the approved Cloudflare Access, Tunnel and routing plan")
 	if err := edge.converge(ctx, snapshot, guard, registerConfiguration); err != nil {
 		return err
 	}
