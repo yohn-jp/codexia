@@ -53,13 +53,13 @@ type cloudflareAPI struct {
 }
 
 type cloudflareObservation struct {
-	Plan                   []string
-	cf                     cfCommandRunner
-	managed                *managedEdgeProvider
-	temporaryCredentials   map[string]cfCredentialReceipt
-	credentialWriteGuard   func(context.Context) error
-	Target                 string
-	ConnectorIDs           []string
+	Plan                 []string
+	cf                   cfCommandRunner
+	managed              *managedEdgeProvider
+	temporaryCredentials map[string]cfCredentialReceipt
+	credentialWriteGuard func(context.Context) error
+	Target               string
+	ConnectorIDs         []string
 
 	target    cloudflareTarget
 	operator  operator
