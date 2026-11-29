@@ -4,10 +4,6 @@ import { requestConsoleNavigation } from '../../console/console-navigation';
 import { IdentityManagementPanel } from '../../settings/IdentityManagementPanel';
 import { Button } from '../../ui/Button';
 import { Workspace } from '../../workspace/Workspace';
-import './desktop.css';
-import './studio.css';
-import '../authoring.css';
-import './desktop-refinement.css';
 import * as styles from './DesktopShell.css';
 
 /** Desktop manuscript surface; panels and commands remain owned by the shared workspace. */

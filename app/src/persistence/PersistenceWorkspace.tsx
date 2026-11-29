@@ -68,6 +68,7 @@ import type { JournalProposal } from '../storage/journal';
 import { BrowserJournal, type PersistenceDraftTextChanges } from '../storage/journal';
 import { applyThemeMode, loadThemeMode, persistThemeMode } from '../theme';
 import { Button } from '../ui/Button';
+import { visuallyHidden } from '../ui/visually-hidden.css';
 import { Select, TextInput } from '../ui/Field';
 import { fieldStyle } from '../ui/field.css';
 import { DocumentOutlineTree, type OutlineTreeDocument } from './DocumentOutlineTree';
@@ -3935,7 +3936,7 @@ export function PersistenceWorkspace({
             </div>
           )}
           <fieldset className={`pg-editor-actions ${editorStyle.actions}`} aria-label="原稿の操作">
-            <legend className="st-desktop-visually-hidden">原稿の操作</legend>
+            <legend className={visuallyHidden}>原稿の操作</legend>
             <button className={editorStyle.actionButton}
               type="button"
               data-ux-control="WRT-01.A"
@@ -4659,7 +4660,7 @@ export function PersistenceWorkspace({
       <DesktopShell
         header={
           <>
-            <h1>Database workspace</h1>
+            <h1 className={visuallyHidden}>Database workspace</h1>
             <JobInbox />
             <ThemeControl
               mode={theme}
