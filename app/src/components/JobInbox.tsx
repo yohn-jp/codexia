@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, api, type InboxItem, type JobEvent, type PublicJob } from '../api';
-import { buttonRecipe } from './button.css';
+import { Button } from '../ui/Button';
 import {
   dialog,
   footer,
@@ -352,9 +352,10 @@ export function JobInbox({ canWrite = true }: { canWrite?: boolean }) {
 
   return (
     <>
-      <button
+      <Button
         type="button"
-        className={`quiet-button ${buttonRecipe({ size: 'compact' })}`}
+        tone="chrome"
+        size="dense"
         onClick={() => {
           setOpen(true);
           void refresh();
@@ -364,21 +365,22 @@ export function JobInbox({ canWrite = true }: { canWrite?: boolean }) {
       >
         受信箱
         {unreadCount > 0 ? <span className={`durability-badge is-current ${unreadCountBadge}`}>{unreadCount}</span> : null}
-      </button>
+      </Button>
       <dialog ref={dialogRef} aria-labelledby="job-inbox-title" onClose={() => setOpen(false)} className={dialog}>
         <div className={header}>
           <h2 className={title} id="job-inbox-title">
             受信箱とジョブ履歴
           </h2>
-          <button
+          <Button
             type="button"
             data-ux-control="JOB-01.A"
-            className={`quiet-button ${buttonRecipe({ size: 'compact' })}`}
+            tone="quiet"
+            size="compact"
             onClick={() => void refresh()}
             disabled={loading}
           >
             更新
-          </button>
+          </Button>
         </div>
         <p className="eyebrow" role="status" aria-live="polite">
           {streamState === 'connected'
@@ -437,14 +439,15 @@ export function JobInbox({ canWrite = true }: { canWrite?: boolean }) {
                       <small>{formatWhen(item.createdAt)}</small>
                     </div>
                     {!item.read ? (
-                      <button
+                      <Button
                         type="button"
-                        className={`quiet-button ${buttonRecipe({ size: 'compact' })}`}
+                        tone="quiet"
+            size="compact"
                         onClick={() => void markRead(item.id)}
                         disabled={!canWrite || busyInboxAction !== null}
                       >
                         既読
-                      </button>
+                      </Button>
                     ) : null}
                   </div>
                 </li>
@@ -454,17 +457,18 @@ export function JobInbox({ canWrite = true }: { canWrite?: boolean }) {
         </section>
 
         <div className={footer}>
-          <button
+          <Button
             type="button"
-            className={`quiet-button ${buttonRecipe({ size: 'compact' })}`}
+            tone="quiet"
+            size="compact"
             onClick={() => void markAllRead()}
             disabled={!canWrite || unreadCount === 0 || busyInboxAction !== null}
           >
             すべて既読
-          </button>
-          <button type="button" className={buttonRecipe({ size: 'compact' })} onClick={() => dialogRef.current?.close()}>
+          </Button>
+          <Button type="button" size="compact" onClick={() => dialogRef.current?.close()}>
             閉じる
-          </button>
+          </Button>
         </div>
       </dialog>
     </>
