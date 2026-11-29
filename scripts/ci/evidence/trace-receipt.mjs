@@ -1,10 +1,10 @@
 import { deploymentRepository } from '../../github/repository.mjs';
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
-import { setTimeout as delay } from 'node:timers/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
 import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
+import { normalizeVerificationJobs } from './job-name.mjs';
 import { resolveProducerJobAttempts, selectLatestJobArtifact } from './artifact-selection.mjs';
 import { assertTraceArtifact, downloadArtifact, readBrowserArtifact, readTraceArtifact } from './download-artifacts.mjs';
 import { BROWSER_SHARDS, VERIFICATION_GROUPS } from '../impact/contract.mjs';
@@ -29,30 +29,22 @@ function latestTraceVerifyRun(runs, { sourceSha, repositoryId, event }) {
 }
 
 export function selectTraceVerifyRun(runs, expected) {
-  const newest = latestTraceVerifyRun(runs, expected);
-  return newest?.status === 'completed' && newest.conclusion === 'success' ? newest : null;
+  return latestTraceVerifyRun(runs, expected);
 }
 
-export async function waitForTraceVerifyRun(readRuns, expected, { waitSeconds = 0, pause = delay } = {}) {
-  assert.ok(Number.isSafeInteger(waitSeconds) && waitSeconds >= 0 && waitSeconds <= 600, 'Invalid Verify observation timeout');
-  const deadline = performance.now() + waitSeconds * 1000;
-  do {
-    const newest = latestTraceVerifyRun(await readRuns(), expected);
-    if (newest?.status === 'completed') return newest.conclusion === 'success' ? newest : null;
-    const remaining = deadline - performance.now();
-    if (remaining <= 0) return null;
-    await pause(Math.min(15_000, remaining));
-  } while (performance.now() < deadline);
-  return null;
+function assertObservedProducer(producer, run, expectedName) {
+  assert.ok(producer?.name === expectedName && producer.head_sha === run.head_sha &&
+    String(producer.run_id) === String(run.id) && producer.status === 'completed' &&
+    producer.conclusion === 'success' && Number.isSafeInteger(producer.run_attempt) &&
+    producer.run_attempt > 0 && producer.run_attempt <= run.run_attempt,
+  'Verify producer did not complete successfully for this source');
 }
 
-function assertTraceCertification(certification, run) {
-  assert.ok(certification?.name === 'certification' && certification.head_sha === run.head_sha &&
-    certification.run_id === run.id && certification.run_attempt === run.run_attempt &&
-    certification.status === 'completed' && certification.conclusion === 'success' &&
-    certification.steps?.some(step => step.name === 'Certify every required exact-source matrix element' &&
-      step.status === 'completed' && step.conclusion === 'success'),
-  'Verify did not certify the current exact-source matrix');
+export function snapshotVerifyRun(run, sourceSha, observedAt) {
+  return run ? { sourceSha, observedAt, status: run.status, conclusion: run.conclusion ?? null,
+    runId: String(run.id), attempt: run.run_attempt,
+    runUrl: `https://github.com/yohn-jp/codexia/actions/runs/${run.id}` }
+    : { sourceSha, observedAt, status: 'NOT_FOUND', conclusion: null };
 }
 
 function assertArtifactRepository(artifact, repositoryId) {
@@ -60,9 +52,9 @@ function assertArtifactRepository(artifact, repositoryId) {
   assert.equal(artifact.workflow_run?.head_repository_id, repositoryId, 'Trace artifact source repository mismatch');
 }
 
-export function summarizeCertifiedTrace({ expected, run, certification, producer, selected, group, trace }) {
+export function summarizeObservedTrace({ expected, run, producer, selected, group, trace }) {
   assert.equal(selectTraceVerifyRun([run], expected), run, 'Verify run source mismatch');
-  assertTraceCertification(certification, run);
+  assertObservedProducer(producer, run, producerName);
   assertArtifactRepository(selected, expected.repositoryId);
   assert.equal(group.workflowAttempt, producer.run_attempt, 'Wrong trace producer attempt');
   assert.deepEqual(group.results?.map(({ task, status }) => ({ task, status })), [{ task, status: 'passed' }],
@@ -75,16 +67,16 @@ export function summarizeCertifiedTrace({ expected, run, certification, producer
   assert.ok(Number.isSafeInteger(selected.id) && selected.id > 0, 'Invalid trace artifact ID');
   assert.match(selected.digest, /^sha256:[a-f0-9]{64}$/u, 'Invalid trace artifact digest');
   const passedCaseIds = trace.caseExecutions.filter(item => item.result === 'PASSED').map(item => item.testId).sort();
-  assert.ok(passedCaseIds.every(id => /^TEST-(?:[A-Z0-9]+-)+\d{3}$/u.test(id)), 'Invalid certified case identifier');
+  assert.ok(passedCaseIds.every(id => /^TEST-(?:[A-Z0-9]+-)+\d{3}$/u.test(id)), 'Invalid observed case identifier');
   return {
-    status: 'CERTIFIED', sourceSha, repository, runId, attempt: producer.run_attempt, job: group.workflowJob, task,
+    status: 'OBSERVED', sourceSha, repository, runId, attempt: producer.run_attempt, job: group.workflowJob, task,
     runUrl: trace.execution.runUrl, artifactId: selected.id, artifactDigest: selected.digest, passedCaseIds,
   };
 }
 
-export function summarizeCertifiedBrowser({ expected, run, certification, producer, selected, group, reports, cases }) {
+export function summarizeObservedBrowser({ expected, run, producer, selected, group, reports, cases }) {
   assert.equal(selectTraceVerifyRun([run], expected), run, 'Verify run source mismatch');
-  assertTraceCertification(certification, run);
+  assertObservedProducer(producer, run, producer.name);
   assertArtifactRepository(selected, expected.repositoryId);
   assert.equal(selected.workflow_run.id, run.id, 'Browser artifact belongs to another run');
   assert.equal(selected.workflow_run.head_sha, expected.sourceSha, 'Browser artifact source mismatch');
@@ -128,69 +120,77 @@ export function summarizeCertifiedBrowser({ expected, run, certification, produc
   });
 }
 
-async function readReceipt(expected, token, waitSeconds) {
+export async function observeReceipt(expected, { readRuns, readJobs, readArtifacts, readAttemptJobs, readTrace, readBrowser }, cases, observedAt = new Date().toISOString()) {
+  const run = selectTraceVerifyRun(await readRuns(), expected);
+  const verifyObservation = snapshotVerifyRun(run, expected.sourceSha, observedAt);
+  const empty = { status: 'NOT_AVAILABLE', sourceSha: expected.sourceSha, verifyObservation };
+  if (!run) return empty;
+  const [latestJobs, artifacts] = await Promise.all([readJobs(run.id), readArtifacts(run.id)]);
+  const browserNames = Object.keys(VERIFICATION_GROUPS).filter(name => name.startsWith('browser-'));
+  const names = [producerName, ...browserNames];
+  const normalized = normalizeVerificationJobs(latestJobs);
+  // An absent, pending, skipped or failed producer does not delay or invalidate other observations.
+  const candidates = normalized.filter(job => names.includes(job.name) && job.status === 'completed' && job.conclusion === 'success');
+  const identity = { runId: String(run.id), sourceSha: expected.sourceSha };
+  const observations = await Promise.all(candidates.map(async candidate => {
+    try {
+      const jobs = await resolveProducerJobAttempts(normalized, run, readAttemptJobs, [candidate.name]);
+      const producer = jobs.find(job => job.name === candidate.name);
+      const selected = selectLatestJobArtifact(candidate.name === producerName ? artifactName : `ci-evidence-${candidate.name}`, candidate.name, artifacts, jobs, identity);
+      assertArtifactRepository(selected, expected.repositoryId);
+      if (candidate.name === producerName) {
+        const { group, trace } = await readTrace(selected);
+        return { trace: summarizeObservedTrace({ expected, run, producer, selected, group, trace }) };
+      }
+      const { group, reports } = await readBrowser(selected, candidate.name);
+      return { browser: summarizeObservedBrowser({ expected, run, producer, selected, group, reports, cases }) };
+    } catch (error) {
+      console.error(`Case evidence unavailable for ${candidate.name}:`, error.message);
+      return {};
+    }
+  }));
+  return { ...(observations.find(item => item.trace)?.trace ?? empty), verifyObservation,
+    productBrowser: observations.flatMap(item => item.browser ?? []) };
+}
+
+async function readReceipt(expected, token, cases) {
   const { repository, repositoryId, sourceSha, event } = expected;
   const github = createGitHubOctokit({ token, repository, repositoryId });
   const [owner, repo] = repository.split('/');
   const target = { owner, repo };
   const actions = github.rest.actions;
-  const readRuns = () => paginateActionsInventory(github, actions.listWorkflowRuns,
-    { ...target, workflow_id: 'verify.yml', head_sha: sourceSha, event }, 'workflow_runs');
-  const run = await waitForTraceVerifyRun(readRuns, expected, { waitSeconds });
-  if (!run) return { status: 'NOT_AVAILABLE', sourceSha };
-  const args = { ...target, run_id: run.id };
-  const [latestJobs, artifacts] = await Promise.all([
-    paginateActionsInventory(github, actions.listJobsForWorkflowRun, { ...args, filter: 'latest' }, 'jobs'),
-    paginateActionsInventory(github, actions.listWorkflowRunArtifacts, args, 'artifacts'),
-  ]);
-  const certifications = latestJobs.filter(job => job.name === 'certification');
-  assert.equal(certifications.length, 1, 'Expected one Verify certification job');
-  const [certification] = certifications;
-  assertTraceCertification(certification, run);
-  const browserNames = Object.keys(VERIFICATION_GROUPS).filter(name => name.startsWith('browser-'));
-  const jobs = await resolveProducerJobAttempts(latestJobs, run,
-    (runId, attempt) => paginateActionsInventory(github, actions.listJobsForWorkflowRunAttempt,
-      { ...target, run_id: runId, attempt_number: attempt }, 'jobs'), [producerName, ...browserNames]);
-  const identity = { runId: String(run.id), sourceSha };
-  const selected = selectLatestJobArtifact(artifactName, producerName, artifacts, jobs, identity);
-  assertArtifactRepository(selected, repositoryId);
-  const { group, trace } = await readTraceArtifact(await downloadArtifact(selected, repository, token));
-  const receipt = summarizeCertifiedTrace({ expected, run, certification, producer: jobs.find(job => job.name === producerName),
-    selected, group, trace });
-  const productBrowser = await Promise.all(jobs.filter(job => browserNames.includes(job.name) && job.conclusion === 'success').map(async producer => {
-    try {
-      const artifact = selectLatestJobArtifact(`ci-evidence-${producer.name}`, producer.name, artifacts, jobs, identity);
-      assertArtifactRepository(artifact, repositoryId);
-      const { group: browserGroup, reports } = await readBrowserArtifact(
-        await downloadArtifact(artifact, repository, token), producer.name);
-      return summarizeCertifiedBrowser({ expected, run, certification, producer, selected: artifact, group: browserGroup, reports, cases: trace.caseExecutions });
-    } catch (error) {
-      console.error(`Browser case evidence unavailable for ${producer.name}:`, error.message);
-      return [];
-    }
-  }));
-  return { ...receipt, productBrowser: productBrowser.flat() };
+  return observeReceipt(expected, {
+    readRuns: () => paginateActionsInventory(github, actions.listWorkflowRuns,
+      { ...target, workflow_id: 'verify.yml', head_sha: sourceSha, event }, 'workflow_runs'),
+    readJobs: run_id => paginateActionsInventory(github, actions.listJobsForWorkflowRun, { ...target, run_id, filter: 'latest' }, 'jobs'),
+    readArtifacts: run_id => paginateActionsInventory(github, actions.listWorkflowRunArtifacts, { ...target, run_id }, 'artifacts'),
+    readAttemptJobs: (run_id, attempt_number) => paginateActionsInventory(github, actions.listJobsForWorkflowRunAttempt, { ...target, run_id, attempt_number }, 'jobs'),
+    readTrace: async artifact => readTraceArtifact(await downloadArtifact(artifact, repository, token)),
+    readBrowser: async (artifact, name) => readBrowserArtifact(await downloadArtifact(artifact, repository, token), name),
+  }, cases);
 }
 
 async function main() {
-  const [sourceSha, event, output, ...extra] = process.argv.slice(2);
+  const [sourceSha, event, output, reportPath, ...extra] = process.argv.slice(2);
   const { GH_TOKEN: token, GITHUB_REPOSITORY: repository, GITHUB_REPOSITORY_ID: id } = process.env;
   const repositoryId = Number(id);
-  const waitSeconds = Number(process.env.CODEXIA_TRACE_VERIFY_WAIT_SECONDS ?? 0);
   assert.match(sourceSha ?? '', /^[a-f0-9]{40}$/u);
-  assert.ok(['push', 'pull_request', 'workflow_dispatch'].includes(event) && output && extra.length === 0,
-    'Usage: trace-receipt.mjs SHA EVENT OUTPUT');
+  assert.ok(['push', 'pull_request', 'workflow_dispatch'].includes(event) && output && reportPath && extra.length === 0,
+    'Usage: trace-receipt.mjs SHA EVENT OUTPUT LOCAL_TRACE_REPORT');
   deploymentRepository(repository);
   assert.ok(Number.isSafeInteger(repositoryId) && repositoryId > 0, 'Missing repository ID');
   assert.ok(token, 'GitHub Actions read token is required');
-  const receipt = await readReceipt({ sourceSha, event, repository, repositoryId }, token, waitSeconds).catch(error => {
+  const report = JSON.parse(await readFile(reportPath, 'utf8'));
+  assert.equal(report.source?.sourceSha, sourceSha, 'Local case inventory source mismatch');
+  assert.ok(Array.isArray(report.caseExecutions), 'Local case inventory is missing');
+  const receipt = await readReceipt({ sourceSha, event, repository, repositoryId }, token, report.caseExecutions).catch(error => {
     console.error('Verify trace artifact was not authenticated:', error.message);
-    return { status: 'NOT_AVAILABLE', sourceSha };
+    return { status: 'NOT_AVAILABLE', sourceSha, verifyObservation: { sourceSha, observedAt: new Date().toISOString(), status: 'UNAVAILABLE', conclusion: null } };
   });
   await writeFile(output, JSON.stringify(receipt) + '\n', { flag: 'wx' });
-  console.log(receipt.status === 'CERTIFIED'
-    ? `Verify trace receipt certified: run ${receipt.runId}, producer attempt ${receipt.attempt}, artifact ${receipt.artifactId}, ${receipt.passedCaseIds.length} passing trace cases, ${receipt.productBrowser.reduce((total, browser) => total + browser.passedCaseIds.length, 0)} passing browser case observations.`
-    : 'No certified Verify trace receipt is available for this source.');
+  console.log(receipt.status === 'OBSERVED'
+    ? `Verify trace receipt observed: run ${receipt.runId}, producer attempt ${receipt.attempt}, artifact ${receipt.artifactId}, ${receipt.passedCaseIds.length} passing trace cases, ${(receipt.productBrowser ?? []).reduce((total, browser) => total + browser.passedCaseIds.length, 0)} passing browser case observations.`
+    : 'No observed Verify trace receipt is available for this source.');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();
