@@ -192,3 +192,19 @@ func TestDoctorReportsActionableBlockersWithoutDumpingWorkflowHistory(t *testing
 		}
 	}
 }
+
+func TestKnownMissingProtectedInputsDoesNotTreatUnknownAsAbsent(t *testing.T) {
+	t.Parallel()
+	inventory := map[string]bool{
+		"codexia-production/EXAMPLE": true,
+		"codexia-bootstrap/SECOND": false,
+		"codexia-bootstrap/FIRST":  false,
+	}
+	got := knownMissingProtectedInputs(inventory)
+	if strings.Join(got, ",") != "codexia-bootstrap/FIRST,codexia-bootstrap/SECOND" {
+		t.Fatalf("incorrect missing inventory: %v", got)
+	}
+	if len(knownMissingProtectedInputs(nil)) != 0 {
+		t.Fatal("unobserved inventory must not be reported absent")
+	}
+}
