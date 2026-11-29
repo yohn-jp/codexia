@@ -163,38 +163,9 @@ func (g *githubControl) environment(ctx context.Context, name string) (*github.E
 	if name != githubBootstrapEnvironment && name != githubProductionEnvironment {
 		return nil, errGitHubProtection
 	}
-	// Retry only bounded read-only requests on transient provider/gateway
-	// failures. Permission denials, target mismatch and writes are never retried.
-	var env *github.Environment
-	for attempt := 0; attempt < 3; attempt++ {
-		observed, resp, err := g.client.Repositories.GetEnvironment(ctx, g.target.Owner, deploymentRepositoryName, name)
-		if err == nil {
-			env = observed
-			break
-		}
-		failure := githubFailure("read protection for "+name, resp, err)
-		status := githubStatus(resp)
-		if attempt == 2 || (status != http.StatusBadGateway && status != http.StatusServiceUnavailable &&
-			status != http.StatusGatewayTimeout && status != http.StatusTooManyRequests) {
-			return nil, failure
-		}
-		delay := time.Duration(300*(1<<attempt)) * time.Millisecond
-		if retryAfter := githubRetryAfter(failure); retryAfter > 0 {
-			delay = max(delay, retryAfter)
-		}
-		if delay > 3*time.Second {
-			return nil, failure
-		}
-		timer := time.NewTimer(delay)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return nil, ctx.Err()
-		case <-timer.C:
-		}
-	}
-	if env == nil {
-		return nil, errors.New("GitHub did not return an Environment after bounded retries")
+	env, resp, err := g.client.Repositories.GetEnvironment(ctx, g.target.Owner, deploymentRepositoryName, name)
+	if err != nil {
+		return nil, githubFailure("read protection for "+name, resp, err)
 	}
 	if env.GetID() <= 0 || env.GetName() != name {
 		return nil, errGitHubTarget
