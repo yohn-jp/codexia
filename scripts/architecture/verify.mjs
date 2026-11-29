@@ -131,7 +131,7 @@ export async function verifyArchitecture(evidenceDirectory, options = {}) {
     const invalidModelDir = join(temp, 'invalid-boundary');
     await mkdir(invalidModelDir);
     // Inject by stable model element ID, not by the display label (which is localized).
-    const boundaryAnchor = /(fastify = container '[^'\\n]+' \\{\\n      #application\\n      metadata \\{ trustBoundary ')application(' \\})/u;
+    const boundaryAnchor = /(fastify = container '[^'\n]+' \{\n      #application\n      metadata \{ trustBoundary ')application(' \})/u;
     const injectedModel = modelSource.replace(boundaryAnchor, '$1edge$2');
     assert.notEqual(injectedModel, modelSource, 'Trust boundary failure injection target was not found');
     await writeFile(join(invalidModelDir, 'model.likec4'), injectedModel);
@@ -146,9 +146,9 @@ export async function verifyArchitecture(evidenceDirectory, options = {}) {
     const invalidOperationsDir = join(temp, 'invalid-operations-route');
     await mkdir(invalidOperationsDir);
     // Keep the relationship endpoint IDs stable while ignoring translated relation labels.
-    const operationsRouteAnchor = /^  author -> web '[^'\\n]+'$/mu;
+    const operationsRouteAnchor = /^  author -> web '[^'\n]+'$/mu;
     const injectedOperationsRoute = modelSource.replace(operationsRouteAnchor,
-      (line) => `${line}\\n  web -> codexia.ssh '禁止された管理SSHへの直接接続'`);
+      (line) => `${line}\n  web -> codexia.ssh '禁止された管理SSHへの直接接続'`);
     assert.notEqual(injectedOperationsRoute, modelSource,
       'Protected operations route failure injection target was not found');
     await writeFile(join(invalidOperationsDir, 'model.likec4'), injectedOperationsRoute);
