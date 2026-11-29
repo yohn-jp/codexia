@@ -522,7 +522,7 @@ globalStyle('.pg-layout', {
 });
 globalStyle('.pg-knowledge', { minWidth: '0' });
 globalStyle('.pg-knowledge', { display: 'grid', gap: '1rem' });
-globalStyle('.pg-knowledge section, .pg-conflict, .pg-revisions', {
+globalStyle('.pg-knowledge section, .pg-revisions', {
   padding: '1rem',
   border: '1px solid var(--line)',
   borderRadius: '0.65rem',
@@ -569,9 +569,7 @@ globalStyle('.pg-editor .manuscript-input', {
   background: 'var(--paper)',
 });
 globalStyle('.pg-editor .cm-editor, .pg-editor .cm-scroller, .pg-editor .cm-content', { minHeight: '60vh' });
-globalStyle('.pg-conflict-comparison', { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' });
-globalStyle('.pg-conflict-comparison > div', { minWidth: '0' });
-globalStyle('.pg-conflict pre, .pg-revisions pre', {
+globalStyle('.pg-revisions pre', {
   maxHeight: '18rem',
   overflow: 'auto',
   padding: '0.7rem',
@@ -581,7 +579,7 @@ globalStyle('.pg-conflict pre, .pg-revisions pre', {
   whiteSpace: 'pre-wrap',
   overflowWrap: 'anywhere',
 });
-globalStyle('.pg-conflict button, .pg-revisions button', { margin: '0 0.5rem 0.5rem 0' });
+globalStyle('.pg-revisions button', { margin: '0 0.5rem 0.5rem 0' });
 globalStyle('.pg-revision-confirmation', {
   maxInlineSize: 'min(28rem, calc(100vw - 2rem))',
   padding: '1.25rem',

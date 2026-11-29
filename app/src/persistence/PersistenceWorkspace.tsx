@@ -77,6 +77,7 @@ import * as noticeStyle from './PersistenceNotice.css';
 import * as saveState from './PersistenceSaveState.css';
 import * as editorStyle from './PersistenceEditor.css';
 import * as editorColumn from './PersistenceEditorColumn.css';
+import * as conflict from './PersistenceConflict.css';
 import { PersistenceScratch, type ScratchGuard } from './PersistenceScratch';
 import { RevisionDifference } from './RevisionDifference';
 import { readWorkspaceSelectionForLocation, workspaceSelectionPath, writeWorkspaceSelection } from './selection';
@@ -4164,23 +4165,23 @@ export function PersistenceWorkspace({
             />
           )}
           {active.remoteConflict && (
-            <section className="pg-conflict" aria-labelledby="pg-conflict-title">
+            <section className={`pg-conflict ${conflict.panel}`} aria-labelledby="pg-conflict-title">
               <h3 id="pg-conflict-title">Revision競合</h3>
               <p>ブラウザーDraftのbaseとPostgreSQLの最新版が違います。本文は上書きしていません。</p>
-              <div className="pg-conflict-comparison">
-                <div>
+              <div className={`pg-conflict-comparison ${conflict.comparison}`}>
+                <div className={conflict.comparisonColumn}>
                   <h4>PostgreSQL最新版</h4>
-                  <pre>{active.remoteConflict.markdown}</pre>
+                  <pre className={conflict.text}>{active.remoteConflict.markdown}</pre>
                 </div>
-                <div>
+                <div className={conflict.comparisonColumn}>
                   <h4>回復Draft</h4>
-                  <pre>{active.markdown}</pre>
+                  <pre className={conflict.text}>{active.markdown}</pre>
                 </div>
               </div>
-              <Button tone="outline" size="control" type="button" data-ux-control="REC-01.C" onClick={adoptRecoveredDraft}>
+              <Button tone="outline" size="control" type="button" className={conflict.action} data-ux-control="REC-01.C" onClick={adoptRecoveredDraft}>
                 比較後、この回復Draftを最新版へ適用
               </Button>
-              <Button tone="outline" size="control" type="button" onClick={() => confirmRevisionChange({ kind: 'discard' })}>
+              <Button tone="outline" size="control" type="button" className={conflict.action} onClick={() => confirmRevisionChange({ kind: 'discard' })}>
                 回復Draftを破棄してPostgreSQL最新版を開く
               </Button>
             </section>
