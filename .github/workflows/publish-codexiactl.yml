@@ -6,11 +6,9 @@ permissions:
 concurrency:
   group: codexiactl-release-${{ github.ref }}
   cancel-in-progress: false
-# TEMPORARY migration guard (#1068). Reject manual publication until the
-# integrated candidate passes the real-service acceptance gate.
 jobs:
   verify-source:
-    if: false && github.repository == 'yohn-jp/codexia' && startsWith(github.ref, 'refs/tags/v0.1.')
+    if: github.repository == 'yohn-jp/codexia' && startsWith(github.ref, 'refs/tags/v0.1.')
     name: Verified CLI release source
     runs-on: ubuntu-24.04
     timeout-minutes: 5
