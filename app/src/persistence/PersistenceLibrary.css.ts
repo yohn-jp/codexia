@@ -32,7 +32,7 @@ export const summary = style({ minBlockSize: '36px', color: 'var(--muted)', font
 export const select = style({
   width: '100%',
   minWidth: '0',
-  minHeight: '2.65rem',
+  minHeight: '2.75rem',
   padding: '0.4rem',
   border: '1px solid var(--input-border)',
   borderRadius: '0.35rem',
