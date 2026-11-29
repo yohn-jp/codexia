@@ -56,3 +56,11 @@ func TestRepositoryVariablesDistinctMissingAndEmptyAndInvalid(t *testing.T) {
 	})
 	require.Error(t, err)
 }
+
+func TestRepositoryVariableRegistrationRejectsInvalidPlanBeforeProviderIO(t *testing.T) {
+	t.Parallel()
+	control := new(githubControl)
+	err := control.registerMissingRepositoryDeploymentConfig(
+		t.Context(), new(githubTestOperator), repositoryDeploymentConfig{}, repositoryDeploymentConfig{})
+	require.Error(t, err)
+}
