@@ -383,6 +383,10 @@ cleanup() {
   if [[ -f "$tmp/cleanup-errors.log" ]]; then
     redact_log "$tmp/cleanup-errors.log" "$RUNNER_TEMP/codexia-push-app-lifecycle/cleanup-errors-bounded.log"
   fi
+  if [[ -n "${backend_prefetch_pid:-}" ]]; then
+    kill "$backend_prefetch_pid" 2>/dev/null || true
+    wait "$backend_prefetch_pid" 2>/dev/null || true
+  fi
   rm -rf -- "$tmp" || cleanup_failed "$LINENO"
   node - "$report" "$status" "$cleanup_status" <<'NODE'
 const fs=require('node:fs');const [path,status,cleanup]=process.argv.slice(2);try{const r=JSON.parse(fs.readFileSync(path,'utf8'));r.cleanup={status:Number(cleanup)===0?'PASS':'FAIL',exitCode:Number(cleanup)};r.states ||= {};if(Number(cleanup)===0)r.states.fixture_cleanup={status:'PASS',detail:'fixture resources removed'};else r.states.fixture_cleanup={status:'FAIL',detail:'fixture cleanup left a resource or mount'};if(Number(status)!==0&&r.states.backup_remote_filesystem?.status==='IN_PROGRESS')r.states.backup_remote_filesystem={status:'NOT_CHECKED',detail:'deployment did not reach backup artifact creation'};r.logs=fs.readdirSync(require('node:path').dirname(path)).filter(name=>name.endsWith('-bounded.log')).map(name=>({file:name,redacted:true}));if(Number(cleanup)!==0)r.status='FAIL';else if(Number(status)===78)r.status='NOT_CHECKED';else if(Number(status)!==0)r.status=r.status==='NOT_CHECKED'?'NOT_CHECKED':'FAIL';else {const app=['first_activation','same_digest_reapply','compatible_update','failed_candidate_rollback','durable_interruption_recovery','database_volume_writer_quadlet_release_continuity','backup_remote_filesystem'];const auth=['better_auth_activation','better_auth_same_digest','better_auth_compatible_update','better_auth_rollback'];const required=r.scenario==='app'?app:r.scenario==='auth'?auth:[];r.status=required.length>0&&[...required,'fixture_cleanup'].every(key=>r.states[key]?.status==='PASS')?'PASS':'NOT_CHECKED';}fs.writeFileSync(path,JSON.stringify(r,null,2)+'\n',{mode:0o600});}catch{}
@@ -429,6 +433,13 @@ if [[ -e /etc/codexia || -L /etc/codexia ]]; then
   set_state fixture_cleanup NOT_CHECKED 'refused to replace pre-existing /etc/codexia state'
   exit 1
 fi
+
+# Exact-source archive acquisition is independent of host/DB provisioning.
+# This child writes only a private archive and run-bound receipt, not outcome.json.
+export CODEXIA_LIFECYCLE_PREFETCH_DIR="$tmp/backend-prefetch"
+backend_prefetch_started=$(monotonic_ms)
+node "$repo_root/scripts/deployment/lifecycle/app.mjs" prefetch >"$tmp/backend-prefetch.log" 2>&1 &
+backend_prefetch_pid=$!
 
 # An explicit local inventory lets every stage execute the same site.yml with
 # separate run-bound variables, as the production SSH inventory does.
@@ -631,6 +642,16 @@ test "$backup_recipient" != ''
 
 # Resolve and verify published images before installing the disposable registry map.
 # This keeps public GHCR pulls pointed at GHCR, never at the empty test registry.
+prefetch_wait_started=$(monotonic_ms)
+if ! wait "$backend_prefetch_pid"; then
+  backend_prefetch_pid=''
+  redact_log "$tmp/backend-prefetch.log" "$RUNNER_TEMP/codexia-push-app-lifecycle/backend-prefetch-bounded.log"
+  echo 'Exact-source Backend prefetch failed' >&2
+  exit 1
+fi
+backend_prefetch_pid=''
+record_phase_timing backend_prefetch_elapsed "$backend_prefetch_started"
+record_phase_timing backend_prefetch_join_wait "$prefetch_wait_started"
 candidate_started=$(monotonic_ms)
 node "$repo_root/scripts/deployment/lifecycle/app.mjs" prepare
 record_phase_timing backend_candidate "$candidate_started"
