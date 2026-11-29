@@ -342,3 +342,120 @@ func githubArtifactMember(raw []byte, digest, member string) ([]byte, error) {
 	}
 	return content, nil
 }
+
+// waitForFrontendCandidate observes the existing ordinary Frontend pipeline
+// triggered by the verified manual main run. It never dispatches, publishes
+// or treats a successful build as R5 admission. Preflight independently
+// authenticates the immutable artifact and its repository configuration.
+func (g *githubControl) waitForFrontendCandidate(ctx context.Context, sha string, verificationID int64, o operator) error {
+	if !githubSHA.MatchString(sha) || verificationID < 1 {
+		return refused("Configuration certification has no exact verified main run")
+	}
+	verified, resp, err := g.client.Actions.GetWorkflowRunByID(ctx, g.target.Owner, deploymentRepositoryName, verificationID)
+	if err != nil {
+		return githubFailure("verify configuration certification run", resp, err)
+	}
+	if !g.githubRunMatches(verified, "verify.yml", "workflow_dispatch") || verified.GetID() != verificationID ||
+		verified.GetHeadSHA() != sha || verified.GetStatus() != "completed" || verified.GetConclusion() != "success" ||
+		verified.GetRunAttempt() != 1 {
+		return refused("Configuration recertification does not belong to the original successful main attempt")
+	}
+	eligibleFrom := verified.GetCreatedAt().Time
+	bounded, cancel := context.WithTimeout(ctx, 20*time.Minute)
+	defer cancel()
+	o.Notice("Observing the existing Frontend candidate producer for exact configuration Verify " + g.target.runLink(verificationID) + ". No publication is authorized.")
+	for {
+		runs, err := g.recentWorkflowRuns(bounded, frontendFile, "workflow_run")
+		if err != nil {
+			return err
+		}
+		for _, run := range runs {
+			if run.SHA != sha || run.CreatedAt.Before(eligibleFrom) {
+				continue
+			}
+			if run.Status != "completed" {
+				continue
+			}
+			if run.Conclusion != "success" {
+				return needsAction("Frontend candidate producer failed after configuration Verify. Review " + g.target.runLink(run.ID))
+			}
+			found, err := g.verifiedFrontendCandidateJob(bounded, sha, run.ID, run.Attempt)
+			if err != nil {
+				return err
+			}
+			if found {
+				o.Notice("Observed the source-verified Frontend candidate from " + g.target.runLink(run.ID) + ". Protected lifecycle Preflight will independently verify its artifact and configuration before use.")
+				return nil
+			}
+		}
+		if err := sleepContext(bounded, 5*time.Second); err != nil {
+			return needsAction("Frontend candidate is not yet verified. Rerun init on this VM to resume the exact source and repository configuration; no publication was performed")
+		}
+	}
+}
+
+// Only the ordinary unprivileged producer is permitted in a manual config
+// recertification. A successful privileged publication job here is a contract
+// violation, not stronger evidence of a candidate.
+func (g *githubControl) verifiedFrontendCandidateJob(ctx context.Context, sha string, runID int64, attempt int) (bool, error) {
+	if runID < 1 || attempt != 1 {
+		return false, refused("Frontend candidate must be from its original workflow attempt")
+	}
+	jobs := make(map[string]string)
+	for page := 1; page != 0; {
+		items, resp, err := g.client.Actions.ListWorkflowJobsAttempt(ctx, g.target.Owner, deploymentRepositoryName,
+			runID, int64(attempt), &github.ListOptions{Page: page, PerPage: 100})
+		if err != nil {
+			return false, githubFailure("observe Frontend candidate jobs", resp, err)
+		}
+		for _, job := range items.Jobs {
+			if job.GetRunID() != runID || job.GetHeadSHA() != sha || job.GetRunAttempt() != int64(attempt) ||
+				job.GetStatus() != "completed" || job.GetConclusion() == "" {
+				return false, refused("Frontend candidate job inventory is incomplete or mismatched")
+			}
+			if _, duplicate := jobs[job.GetName()]; duplicate {
+				return false, refused("Frontend candidate job inventory contains duplicates")
+			}
+			jobs[job.GetName()] = job.GetConclusion()
+		}
+		page = resp.NextPage
+	}
+	if jobs["Authorize exact-source frontend release"] != "success" ||
+		jobs["Build and verify UI assets"] != "success" {
+		return false, refused("The manually verified Frontend candidate source or build did not succeed")
+	}
+	for _, privileged := range []string{
+		"Verify production Access and identity paths",
+		"Deploy UI Static Assets",
+		"Publish canonical frontend for initial owner enrollment",
+	} {
+		if value, exists := jobs[privileged]; exists && value != "skipped" {
+			return false, refused("Manual configuration verification unexpectedly authorized a protected Frontend action")
+		}
+	}
+	expected := fmt.Sprintf("codexia-frontend-%s-attempt-%d", sha, attempt)
+	count := 0
+	for page := 1; page != 0; {
+		list, resp, err := g.client.Actions.ListWorkflowRunArtifacts(ctx, g.target.Owner, deploymentRepositoryName,
+			runID, &github.ListOptions{Page: page, PerPage: 100})
+		if err != nil {
+			return false, githubFailure("observe Frontend candidate artifact", resp, err)
+		}
+		for _, artifact := range list.Artifacts {
+			if artifact.GetName() != expected {
+				continue
+			}
+			count++
+			if artifact.GetExpired() || artifact.GetID() < 1 ||
+				!strings.HasPrefix(artifact.GetDigest(), "sha256:") ||
+				!checkpointHost.MatchString(strings.TrimPrefix(artifact.GetDigest(), "sha256:")) {
+				return false, refused("Frontend candidate artifact identity or integrity is invalid")
+			}
+		}
+		page = resp.NextPage
+	}
+	if count != 1 {
+		return false, refused("Frontend candidate artifact is absent or ambiguous after completed producer")
+	}
+	return true, nil
+}
