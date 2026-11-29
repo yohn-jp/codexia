@@ -419,5 +419,5 @@ test('image selection binds the exact-source Full artifact and verified publicat
   assert.match(fixture, /codexia-api-gate status\)" == open/u);
   assert.match(fixture, /http:\/\/127\.0\.0\.1:18080\/health\/ready[^\n]+\n  assert_fixture_management_continues/u,
     'observed product readiness must use the publication socket alongside management continuity');
-  assert.match(fixture, /apiContainer!==previous\.apiContainer/u);
+  // Runtime writer replacement is proven by runtime-continuity.test.mjs, not shell text.
 });
