@@ -362,7 +362,8 @@ test('manual configuration-only recertification accepts exact current main but n
   const identity = { sourceSha: main, deploymentConfigIdentity: config, deploymentConfigMode: 'candidate' };
   assert.equal(frontendCandidateSourceEligible(identity, main, config, selectReleaseSource, git), true);
   assert.equal(frontendCandidateSourceEligible(identity, main, 'd'.repeat(64), selectReleaseSource, git), false);
-  assert.equal(frontendCandidateSourceEligible({ ...identity, sourceSha: 'b'.repeat(40) }, main, config, selectReleaseSource, git), false);
+  assert.throws(() => frontendCandidateSourceEligible({ ...identity, sourceSha: 'b'.repeat(40) },
+    main, config, selectReleaseSource, git), /first-parent history/u);
   assert.equal(frontendCandidateSourceEligible({ ...identity, deploymentConfigMode: 'fixture' }, main, config, selectReleaseSource, git), false);
   assert.equal(frontendCandidateSourceEligible({ ...identity, deploymentConfigIdentity: undefined }, main, config, selectReleaseSource, git), false);
 });
