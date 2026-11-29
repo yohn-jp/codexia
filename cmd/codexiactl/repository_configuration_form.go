@@ -8,6 +8,50 @@ import (
 	"golang.org/x/term"
 )
 
+// The terminal asks for a DNS host, while Repository Variables keep the
+// canonical HTTPS origin. The scheme is fixed, not an operator choice.
+func canonicalPublicOriginInput(input string) (string, error) {
+	value := strings.TrimSpace(input)
+	if !strings.Contains(value, "://") {
+		value = "https://" + value
+	}
+	if !validPublicOrigin(value) {
+		return "", errors.New("enter a DNS hostname (example.org) or canonical https://example.org without a path, port or trailing slash")
+	}
+	return value, nil
+}
+
+func validateManagementInput(origin, input string) error {
+	host := strings.TrimSpace(input)
+	if !validDNSHostname(host) {
+		return errors.New("enter a lowercase DNS hostname (ssh.example.org) without https://, a port or a path")
+	}
+	if !validDeploymentHostnames(origin, host) {
+		return errors.New("the management hostname must differ from the public hostname")
+	}
+	return nil
+}
+
+// For non-Huh terminals, a blank line safely cancels; a nonempty invalid
+// value displays the exact validation error and can be corrected in place.
+func askValidatedLine(ask func(string) (string, error), prompt string, validate func(string) error) (string, error) {
+	for {
+		answer, err := ask(prompt)
+		if err != nil {
+			return "", err
+		}
+		answer = strings.TrimSpace(answer)
+		if answer == "" {
+			return "", needsAction("Input canceled. Rerun the command to continue.")
+		}
+		if err := validate(answer); err != nil {
+			prompt = err.Error() + ". Retry, or press Enter to cancel:"
+			continue
+		}
+		return answer, nil
+	}
+}
+
 // collectRepositoryDeploymentConfig only proposes the missing repository
 // inputs. It does not write to GitHub or authorize a deployment.
 func collectRepositoryDeploymentConfig(o operator, current repositoryDeploymentConfig) (repositoryDeploymentConfig, error) {
@@ -23,8 +67,8 @@ func collectRepositoryDeploymentConfig(o operator, current repositoryDeploymentC
 	if err != nil {
 		return repositoryDeploymentConfig{}, err
 	}
-	// Form implementations must never replace an existing nonempty or invalid
-	// variable. Existing settings require a separate protected migration.
+	// Existing values are authoritative and may only be changed by a
+	// separately approved migration, not initial configuration.
 	if current.PublicOrigin != nil && (desired.PublicOrigin == nil || *desired.PublicOrigin != *current.PublicOrigin) {
 		return repositoryDeploymentConfig{}, refused("The existing CODEXIA_PUBLIC_ORIGIN cannot be changed by initial configuration")
 	}
@@ -46,33 +90,33 @@ func collectRepositoryDeploymentConfig(o operator, current repositoryDeploymentC
 func askMissingRepositoryDeploymentConfig(ask func(string) (string, error), current repositoryDeploymentConfig) (repositoryDeploymentConfig, error) {
 	desired := current
 	if desired.PublicOrigin == nil {
-		answer, err := ask("CODEXIA_PUBLIC_ORIGIN (https://public.example.org):")
+		answer, err := askValidatedLine(ask, "Public DNS hostname (example.org; https:// added automatically; Enter cancels):", func(value string) error {
+			_, err := canonicalPublicOriginInput(value)
+			return err
+		})
 		if err != nil {
 			return repositoryDeploymentConfig{}, err
 		}
-		answer = strings.TrimSpace(answer)
-		if answer == "" {
-			return repositoryDeploymentConfig{}, needsAction("Public HTTPS origin was not entered")
+		origin, err := canonicalPublicOriginInput(answer)
+		if err != nil {
+			return repositoryDeploymentConfig{}, err
 		}
-		desired.PublicOrigin = &answer
+		desired.PublicOrigin = &origin
 	}
 	if desired.ManagementHostname == nil {
-		answer, err := ask("CODEXIA_MANAGEMENT_HOSTNAME (ssh.example.org):")
+		answer, err := askValidatedLine(ask, "Management SSH DNS hostname (ssh.example.org; no https://; Enter cancels):", func(value string) error {
+			return validateManagementInput(*desired.PublicOrigin, value)
+		})
 		if err != nil {
 			return repositoryDeploymentConfig{}, err
-		}
-		answer = strings.TrimSpace(answer)
-		if answer == "" {
-			return repositoryDeploymentConfig{}, needsAction("Management SSH hostname was not entered")
 		}
 		desired.ManagementHostname = &answer
 	}
 	return desired, nil
 }
 
-// Use the same Huh presentation and terminal lifetime as every other CTL
-// input. The two fields are a single form when terminal dimensions permit;
-// the established line-mode path remains available for narrow SSH terminals.
+// Huh owns the input and its immediate validation. Existing variables are
+// read-only; only missing inputs become editable fields.
 func (t *terminal) RepositoryDeploymentConfigForm(current repositoryDeploymentConfig) (repositoryDeploymentConfig, error) {
 	_, height, sizeErr := term.GetSize(t.fd)
 	if !supportsForms(t.fd) || sizeErr != nil || height < 12 {
@@ -80,42 +124,45 @@ func (t *terminal) RepositoryDeploymentConfigForm(current repositoryDeploymentCo
 	}
 	desired := current
 	var fields []huh.Field
-	var origin, management string
-	originDescription := "Canonical HTTPS origin for the selected repository (no trailing slash)"
+	var originInput, management string
+	originDescription := "Public DNS hostname. HTTPS is automatic; full https://example.org also accepted."
 	if current.ManagementHostname != nil {
 		originDescription += "\nExisting CODEXIA_MANAGEMENT_HOSTNAME (read-only): " + safeTerminalText(*current.ManagementHostname)
 	}
-	managementDescription := "Distinct DNS hostname for the management SSH ingress"
+	managementDescription := "Management SSH DNS hostname, no https://, port or path."
 	if current.PublicOrigin != nil {
 		managementDescription += "\nExisting CODEXIA_PUBLIC_ORIGIN (read-only): " + safeTerminalText(*current.PublicOrigin)
 	}
 	if current.PublicOrigin == nil {
 		fields = append(fields, huh.NewInput().
-			Title("CODEXIA_PUBLIC_ORIGIN").
+			Title("Public hostname (CODEXIA_PUBLIC_ORIGIN)").
 			Description(originDescription).
+			Placeholder("codexia.example.org").
 			CharLimit(512).
 			Validate(func(value string) error {
-				if !validPublicOrigin(strings.TrimSpace(value)) {
-					return errors.New("enter a canonical HTTPS origin without a path, port, query or trailing slash")
-				}
-				return nil
+				_, err := canonicalPublicOriginInput(value)
+				return err
 			}).
-			Value(&origin))
+			Value(&originInput))
 	}
 	if current.ManagementHostname == nil {
 		fields = append(fields, huh.NewInput().
-			Title("CODEXIA_MANAGEMENT_HOSTNAME").
+			Title("Management SSH hostname (CODEXIA_MANAGEMENT_HOSTNAME)").
 			Description(managementDescription).
+			Placeholder("ssh.example.org").
 			CharLimit(512).
 			Validate(func(value string) error {
-				publicOrigin := origin
+				publicOrigin := originInput
 				if current.PublicOrigin != nil {
 					publicOrigin = *current.PublicOrigin
+				} else {
+					var err error
+					publicOrigin, err = canonicalPublicOriginInput(publicOrigin)
+					if err != nil {
+						return err
+					}
 				}
-				if !validDeploymentHostnames(strings.TrimSpace(publicOrigin), strings.TrimSpace(value)) {
-					return errors.New("enter a lowercase DNS hostname distinct from the public HTTPS origin")
-				}
-				return nil
+				return validateManagementInput(publicOrigin, value)
 			}).
 			Value(&management))
 	}
@@ -126,7 +173,10 @@ func (t *terminal) RepositoryDeploymentConfigForm(current repositoryDeploymentCo
 		return repositoryDeploymentConfig{}, err
 	}
 	if current.PublicOrigin == nil {
-		origin = strings.TrimSpace(origin)
+		origin, err := canonicalPublicOriginInput(originInput)
+		if err != nil {
+			return repositoryDeploymentConfig{}, err
+		}
 		desired.PublicOrigin = &origin
 	}
 	if current.ManagementHostname == nil {
