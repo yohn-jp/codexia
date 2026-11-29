@@ -16,7 +16,7 @@ STATEMENT: >>>
 本書は、新規 VM の構築から PostgreSQL、本人認証、API の公開までの状態、遷移、停止条件を定める規範的設計である。[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 本番Deploymentライフサイクル] が全状態の経路選択、初回Backend activation、保守・復旧・排他の横断契約を所有する。
 本番の初回登録は通常の HTTPS オリジンを使う。[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計] [LINK: DOC-DEPLOYMENT-IAC, IaC] [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Push deployment] [LINK: DOC-DEPLOYMENT-ANSIBLE-PUSH-DEPLOYMENT, Ansible 運用] [LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME, 認証初期化]
 
-初回の認証・接続準備、保護 Environment 入力の整備、各既存 operation の起動と再開は [LINK: DOC-DEPLOYMENT-CODEXIACTL, codexiactl] が所有する。以下の state machine と DB/Owner/activation の受入は変わらない。
+初回の認証・接続準備、保護 Environment 入力の整備、CloudflareのOpenTofu管理、VM上でのローカルAnsible構築、既存operationの起動と再開は[LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計]が所有する。以下のstate machineとDB/Owner/activationの受入条件は変わらない。
 <<<
 
 [[SECTION]]
@@ -59,7 +59,7 @@ STATEMENT: >>>
 | `deploy` | protected GitHub Environment と証明済み Full digest | migration・auth・origin・API ready | durable transaction record に従い復旧 |
 | 公開受入 | 実 VM、Cloudflare、実ブラウザー、独立復元ホスト | API・OAuth・reboot・バックアップの観測 | fixture 成功だけで受入扱いしない |
 
-移行後の管理経路は **GitHub Actions → Cloudflare Access Service Auth → Cloudflare Tunnel → pinned OpenSSH → Ansible → rootless Podman Quadlet**。[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 単一 Tunnel と製品公開分離] の受入・撤去条件に従う。公開 UI/認証入口は Cloudflare **Workers Static Assets**、API origin は Cloudflare Tunnel。`/console`と`/console/setup`は通常の `codexia-frontend` Worker の同じFull静的アーカイブ・Desktopアプリルートであり、登録キー検証はVMのFastify/Better AuthとPostgreSQLが担当する。初回登録専用Worker・Environment・別 edge 経路切替・別Frontendビルドを設けない。Codexia 固有 Cloudflare 資源は CTL §4.3 の承認・検証を要し、共有 Access policy は account owner の管理とする。MCP は管理 VM の初期構築経路ではない。
+移行後の管理経路は **GitHub Actions → Cloudflare Access Service Auth → Cloudflare Tunnel → pinned OpenSSH → Ansible → rootless Podman Quadlet**。[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 単一 Tunnel と製品公開分離] の受入・撤去条件に従う。公開 UI/認証入口は Cloudflare **Workers Static Assets**、API origin は Cloudflare Tunnel。`/console`と`/console/setup`は通常の `codexia-frontend` Worker の同じFull静的アーカイブ・Desktopアプリルートであり、登録キー検証はVMのFastify/Better AuthとPostgreSQLが担当する。初回登録専用Worker・Environment・別 edge 経路切替・別Frontendビルドを設けない。Codexia 固有 Cloudflare 資源は[LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計]のOpenTofuで承認・検証し、共有 Access policy は account owner の管理とする。MCP は管理 VM の初期構築経路ではない。
 <<<
 
 [[/SECTION]]
@@ -72,7 +72,7 @@ TITLE: VMの入力契約と担当者の作業（合意済み目標）
 [TEXT]
 MID: 53a9f1f9286866498eea50705d6c8982
 STATEMENT: >>>
-**VMの基準:** 構築対象VMに対してAnsibleコントローラーからSSH接続でき、宣言されたユーザーが必要時にsudoできること。Ubuntu 26.04 x86-64、systemd/cgroup v2などのサポート条件はAnsibleの事前検査で強制する。VM作成プロバイダーやTerraformの導入をこの契約の前提にしない。VMの手作業によるPodman/DBインストールは不要。
+**VMの基準:** 初回は独立SSHで管理できる専用VMに一時Node.js Bootstrapを置き、ローカルAnsibleが必要時にsudoできること。継続R6/R8は従来のGitHub Actionsコントローラーから保護SSHで到達できること。Ubuntu 26.04 x86-64、systemd/cgroup v2などの条件は共通Ansibleが検査する。VM作成プロバイダーのTerraformによる構築は前提にしないが、Codexia専用Cloudflare資源の管理にはOpenTofuを使う。手動Podman/DBインストールは不要。
 
 | 順番 | 誰が | 実行・入力 | 誰に何を引き渡すか |
 | --- | --- | --- | --- |
