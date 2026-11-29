@@ -214,10 +214,10 @@ func planExistingProbeSelector(s managedEdgeSpec, state managedEdgeInventory, po
 			continue
 		}
 		if app.Policies == nil {
-			return errors.New("Cloudflare account Access inventory does not prove policy exclusivity")
+			return errors.New("cloudflare account Access inventory does not prove policy exclusivity")
 		}
 		if slices.ContainsFunc(app.Policies, func(p cloudflareAccessPolicy) bool { return p.ID == policy.ID }) {
-			return errors.New("Cloudflare probe policy is shared with an application outside the selected deployment")
+			return errors.New("cloudflare probe policy is shared with an application outside the selected deployment")
 		}
 	}
 	// An existing tag selector elsewhere would grant that application access
@@ -230,7 +230,7 @@ func planExistingProbeSelector(s managedEdgeSpec, state managedEdgeInventory, po
 			var tag map[string]string
 			if json.Unmarshal(include["service_token_tag"], &tag) == nil &&
 				tag["key"] == managedEdgeServiceTagKey && tag["value"] == tags[0] {
-				return errors.New("Cloudflare probe tag is already authorized by an unrelated account policy")
+				return errors.New("cloudflare probe tag is already authorized by an unrelated account policy")
 			}
 		}
 	}
@@ -238,13 +238,13 @@ func planExistingProbeSelector(s managedEdgeSpec, state managedEdgeInventory, po
 	for i := range state.ServiceTokens {
 		if state.ServiceTokens[i].ID == legacy.TokenID {
 			if token != nil {
-				return errors.New("Cloudflare Service Token inventory is ambiguous")
+				return errors.New("cloudflare Service Token inventory is ambiguous")
 			}
 			token = &state.ServiceTokens[i]
 		}
 	}
 	if token == nil || !token.Enabled || !cloudflareUUID.MatchString(token.ID) {
-		return errors.New("Cloudflare probe credential cannot be verified in the selected account")
+		return errors.New("cloudflare probe credential cannot be verified in the selected account")
 	}
 	fullPolicy := slices.IndexFunc(state.Policies, func(p managedEdgePolicy) bool { return p.ID == policy.ID })
 	if fullPolicy < 0 || state.Policies[fullPolicy].Name == "" ||
@@ -252,13 +252,13 @@ func planExistingProbeSelector(s managedEdgeSpec, state managedEdgeInventory, po
 		state.Policies[fullPolicy].Decision != policy.Decision ||
 		len(state.Policies[fullPolicy].Require) != 0 || len(state.Policies[fullPolicy].Exclude) != 0 ||
 		state.Policies[fullPolicy].AccountID != "" && state.Policies[fullPolicy].AccountID != s.AccountID {
-		return errors.New("Cloudflare probe policy is not a verified account-owned reusable policy")
+		return errors.New("cloudflare probe policy is not a verified account-owned reusable policy")
 	}
 	key := "converge identity-probe policy selector"
 	wanted := map[string]string{managedEdgeServiceTagKey: tags[0]}
 	if !reflect.DeepEqual(token.Tags, wanted) {
 		if len(token.Tags) != 0 {
-			return errors.New("Cloudflare probe token has unrelated tags and cannot be safely retagged")
+			return errors.New("cloudflare probe token has unrelated tags and cannot be safely retagged")
 		}
 		add("scope existing identity-probe token", "PUT",
 			"accounts/"+s.AccountID+"/access/service_tokens/"+token.ID,
@@ -351,11 +351,11 @@ func planManagedEdge(s managedEdgeSpec, state managedEdgeInventory) ([]managedEd
 			if a := apps[domain]; a.ID != "" {
 				p := state.AppPolicies[a.ID]
 				if len(p) == 0 || id != "" && id != p[0].ID {
-					return "", fmt.Errorf("Cloudflare Access %s: expected a policy owned by the selected repository; found a different policy identity", domain)
+					return "", fmt.Errorf("cloudflare Access %s: expected a policy owned by the selected repository; found a different policy identity", domain)
 				}
 				if !exactManagedServicePolicy(p[0], tags) {
 					if role != "identity-probe" || mismatched != nil && mismatched.ID != p[0].ID {
-						return "", fmt.Errorf("Cloudflare Access %s: existing %s policy does not match the repository and purpose tag selectors", domain, role)
+						return "", fmt.Errorf("cloudflare Access %s: existing %s policy does not match the repository and purpose tag selectors", domain, role)
 					}
 					candidate := p[0]
 					mismatched = &candidate
@@ -365,7 +365,7 @@ func planManagedEdge(s managedEdgeSpec, state managedEdgeInventory) ([]managedEd
 		}
 		if mismatched != nil {
 			if err := planExistingProbeSelector(s, state, *mismatched, domains, tags, add); err != nil {
-				return "", fmt.Errorf("Cloudflare Access identity-probe policy %s: %w", mismatched.ID, err)
+				return "", fmt.Errorf("cloudflare Access identity-probe policy %s: %w", mismatched.ID, err)
 			}
 		}
 		name := fmt.Sprintf("Codexia %d %s", s.Repository.RepoID, role)
