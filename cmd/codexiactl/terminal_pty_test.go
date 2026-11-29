@@ -344,7 +344,9 @@ func TestRepositoryDeploymentFormShowsExistingManagementWithinSSHPTY(t *testing.
 	s := startTerminalSession(t, "repository-config-existing-management", "xterm-256color", 80, false)
 	s.waitFor(t, "CODEXIA_PUBLIC_ORIGIN")
 	s.waitFor(t, "Existing CODEXIA_MANAGEMENT_HOSTNAME")
-	s.send(t, "https://codexia.yohn.jp\r")
+	s.send(t, "codexia-ssh.yohn.jp\r")
+	s.waitFor(t, "the management hostname must differ")
+	s.send(t, "\x15codexia.yohn.jp\r")
 	if code := s.finish(t); code != 0 || s.stdout.String() != "https://codexia.yohn.jp|codexia-ssh.yohn.jp" {
 		t.Fatalf("existing management input was not preserved: exit=%d stdout=%q stderr=%q tty=%q",
 			code, &s.stdout, &s.stderr, s.output)
