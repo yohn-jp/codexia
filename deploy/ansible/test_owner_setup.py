@@ -236,6 +236,12 @@ case "$1" in
         [[ "$2" == inspect && "$3" == --showsecret && "$4" == --format ]] || exit 71
         printf '%064d\n' 1
         ;;
+    exec)
+        # owner-setup.sh still reads the committed cluster fingerprint in-container;
+        # only provision-auth-database.sh changed to the host socket.
+        [[ "${*: -1}" == *pg_control_system* ]] || exit 76
+        printf '%s\n' '123:456'
+        ;;
     run)
         case "${*: -1}" in
             sha256:*) [[ "${*: -2:1}" == require-ledger && "${*: -1}" == "$LEDGER" ]]; echo ledger >>"$TRACE" ;;
