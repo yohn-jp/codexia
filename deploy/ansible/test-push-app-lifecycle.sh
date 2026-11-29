@@ -255,47 +255,23 @@ TIMING
   return "$status"
 }
 observe_runtime() {
-  local key=$1 role=$2
-  local container_id image_id api_health api_unit quadlet_sha release_sha pg_volume pg_mount pg_created data_volume data_mount data_created history_volume history_mount history_created db_container db_image api_count sentinel
+  local key=$1 role=$2 container_id image_id history_permissions
   [[ "$(rootless sudo -n /usr/local/sbin/codexia-api-gate status)" == open ]]
   curl --noproxy '*' --fail --silent --show-error --max-time 3 http://127.0.0.1:18080/health/ready >/dev/null
   assert_fixture_management_continues
-  container_id=$(rootless_podman inspect --format '{{.Id}}' codexia-api)
-  image_id=$(rootless_podman inspect --format '{{.Image}}' codexia-api)
-  api_health=$(rootless_podman inspect --format '{{.State.Health.Status}}' codexia-api)
-  local history_permissions
   history_permissions=$(rootless_podman exec codexia-api stat -c '%u:%g:%a' /history)
   [[ "$history_permissions" == '1000:1000:700' ]] || {
     echo "The mounted API history directory has unexpected owner, group or mode: $history_permissions" >&2
     return 1
   }
-  api_unit=$(rootless_systemctl show --property=ActiveState --value codexia-api.service)
-  quadlet_sha=$(rootless sha256sum "$fixture_home/.config/containers/systemd/codexia-api.container" | cut -d' ' -f1)
-  release_sha=$(rootless sha256sum "$fixture_home/.local/state/codexia-deploy/deployed-release.json" | cut -d' ' -f1)
-  read -r db_container db_image < <(rootless_podman inspect --format '{{.Id}} {{.Image}}' codexia-db)
-  pg_volume=$(rootless_podman volume inspect --format '{{.Name}}' codexia-postgres)
-  pg_mount=$(rootless_podman volume inspect --format '{{.Mountpoint}}' codexia-postgres)
-  pg_created=$(rootless_podman volume inspect --format '{{.CreatedAt}}' codexia-postgres)
-  data_volume=$(rootless_podman volume inspect --format '{{.Name}}' codexia-data)
-  data_mount=$(rootless_podman volume inspect --format '{{.Mountpoint}}' codexia-data)
-  data_created=$(rootless_podman volume inspect --format '{{.CreatedAt}}' codexia-data)
-  history_volume=$(rootless_podman volume inspect --format '{{.Name}}' codexia-history)
-  history_mount=$(rootless_podman volume inspect --format '{{.Mountpoint}}' codexia-history)
-  history_created=$(rootless_podman volume inspect --format '{{.CreatedAt}}' codexia-history)
-  api_count=$(rootless_podman ps --filter name=codexia-api --format '{{.ID}}' | wc -l)
-  # PostgreSQL resolves relation references before evaluating CASE; an absent
-  # sentinel table must be checked without referring to it in the same query.
-  sentinel=$(rootless_podman exec codexia-db sh -ec 'export PGPASSWORD="$(cat /run/secrets/admin-password)"; psql -X -qAt -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c "$1"' sh "SELECT to_regclass('public.codexia_lifecycle_sentinel') IS NOT NULL")
-  if [[ "$sentinel" == t ]]; then
-    sentinel=$(rootless_podman exec codexia-db sh -ec 'export PGPASSWORD="$(cat /run/secrets/admin-password)"; psql -X -qAt -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c "$1"' sh "SELECT value FROM codexia_lifecycle_sentinel WHERE id = 1")
-  else
-    [[ "$sentinel" == f ]] || return 1
-    sentinel=not-created
-  fi
   rootless_podman exec codexia-api node -e 'fetch("http://127.0.0.1:3000/health/ready").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))' >/dev/null
-  node "$repo_root/scripts/deployment/lifecycle/record-runtime-continuity.mjs" \
-    "$report" "$evidence" "$key" "$role" "$container_id" "$image_id" "$api_health" "$api_unit" "$quadlet_sha" "$release_sha" "$db_container" "$db_image" \
-    "$pg_volume" "$pg_mount" "$pg_created" "$data_volume" "$data_mount" "$data_created" "$history_volume" "$history_mount" "$history_created" "$api_count" "$sentinel"
+  # No positional observation fields: the real fixture user collects an
+  # allowlisted JSON snapshot and the shared evaluator checks it on stdin.
+  rootless "$(command -v node)" "$repo_root/scripts/deployment/lifecycle/observe-runtime.mjs" "$fixture_home" |
+    node "$repo_root/scripts/deployment/lifecycle/record-runtime-continuity.mjs" "$report" "$evidence" "$key" "$role"
+  # Startup metrics are diagnostic and independent from the certified snapshot.
+  container_id=$(rootless_podman inspect --format '{{.Id}}' codexia-api)
+  image_id=$(rootless_podman inspect --format '{{.Image}}' codexia-api)
   # OCI health history is diagnostic only. Do not export probe output or
   # container environment; missing/rotated observations are explicit.
   if ! rootless_podman inspect --format '{{json .Created}}|{{json .State.StartedAt}}|{{json .State.Health.Log}}' "$container_id" |
