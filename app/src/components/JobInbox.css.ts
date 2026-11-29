@@ -1,6 +1,11 @@
 import { style } from '@vanilla-extract/css';
 import { recipe } from '@vanilla-extract/recipes';
 
+/** Caption line (status and count above a list). Declared before the meta and detail classes, which set the size of captions that use it. */
+export const eyebrowText = style({ margin: '0', color: 'var(--muted)', fontSize: '0.84rem', overflowWrap: 'anywhere' });
+/** Loading placeholder centred in its panel. */
+export const loadingState = style({ margin: '3rem auto', color: 'var(--muted)', textAlign: 'center' });
+
 export const resultContent = style({
   maxHeight: '24rem',
   overflow: 'auto',

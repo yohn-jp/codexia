@@ -7,7 +7,7 @@ import { PersistenceWorkspace } from "./PersistenceWorkspace";
 import { createConsoleReturnLocation } from "../console/console-return";
 import { CONSOLE_NAVIGATION_REQUEST } from "../console/console-navigation";
 import { Button } from "../ui/Button";
-import { workspaceFrame } from "./PersistenceEntry.css";
+import { eyebrow, workspaceFrame } from "./PersistenceEntry.css";
 
 type EntryState = "checking" | "signed-out" | "database" | "failed";
 
@@ -197,7 +197,7 @@ export function PersistenceEntry() {
   if (state === "checking") return <main className={`pg-entry pg-${mode}`}><p role="status">PostgreSQL保存基盤を確認しています。</p></main>;
   if (state === "failed") return <main className={`pg-entry pg-${mode}`}>
     <section className="pg-login" aria-labelledby="pg-entry-title">
-      <p className="eyebrow">Codexia</p>
+      <p className={eyebrow}>Codexia</p>
       <h1 id="pg-entry-title">PostgreSQLへ接続できません</h1>
       <p role="alert">{message}</p>
       <button type="button" disabled={busy} onClick={() => void inspect()}>再試行</button>
@@ -207,7 +207,7 @@ export function PersistenceEntry() {
   </main>;
   if (oauthConfig) return <main className={`pg-entry pg-${mode}`}>
     <section className="pg-login" aria-labelledby="pg-oauth-entry-title">
-      <p className="eyebrow">Codexia</p>
+      <p className={eyebrow}>Codexia</p>
       <h1 id="pg-oauth-entry-title">作品を開く</h1>
       <p>APIに接続するため、登録済みのOAuthクライアントでサインインしてください。APIアクセストークンはこの画面を閉じると破棄されます。</p>
       {message && <p role="alert">{message}</p>}
@@ -217,7 +217,7 @@ export function PersistenceEntry() {
   </main>;
   return <main className={`pg-entry pg-${mode}`}>
     <section className="pg-login" aria-labelledby="pg-auth-configuration-title">
-      <p className="eyebrow">Codexia · Database</p>
+      <p className={eyebrow}>Codexia · Database</p>
       <h1 id="pg-auth-configuration-title">サインインを利用できません</h1>
       <p>管理者に Web OAuth クライアントの設定を確認してください。</p>
       {message && <p role="alert">{message}</p>}

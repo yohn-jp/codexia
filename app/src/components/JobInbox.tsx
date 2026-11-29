@@ -6,12 +6,14 @@ import { StatusMessage } from '../ui/StatusMessage';
 import {
   detail,
   dialog,
+  eyebrowText,
   entry,
   footer,
   header,
   jobProgress,
   list,
   listMeta,
+  loadingState,
   mutedItem,
   notificationBody,
   notificationContent,
@@ -118,7 +120,7 @@ function JobRecord({ job }: { job: PublicJob }) {
             <span className={listMeta}>{Math.round(progress * 100)}%</span>
           </div>
         ) : (
-          <span className={`eyebrow ${listMeta}`}>進行状況はありません</span>
+          <span className={`eyebrow ${eyebrowText} ${listMeta}`}>進行状況はありません</span>
         )
       ) : null}
       {job.error ? (
@@ -127,7 +129,7 @@ function JobRecord({ job }: { job: PublicJob }) {
         </StatusMessage>
       ) : null}
       {job.errorCode ? (
-        <p className={`eyebrow ${detail}`}>
+        <p className={`eyebrow ${eyebrowText} ${detail}`}>
           <code>{job.errorCode}</code>
           {job.retryable ? ' · 再試行できます' : ''}
         </p>
@@ -392,7 +394,7 @@ export function JobInbox({ canWrite = true }: { canWrite?: boolean }) {
             更新
           </Button>
         </div>
-        <p className="eyebrow" role="status" aria-live="polite">
+        <p className={`eyebrow ${eyebrowText}`} role="status" aria-live="polite">
           {streamState === 'connected'
             ? '進行状況をリアルタイムで受信しています。'
             : streamState === 'reconnecting'
@@ -413,7 +415,7 @@ export function JobInbox({ canWrite = true }: { canWrite?: boolean }) {
         <section className={panel} aria-labelledby="job-history-title">
           <h3 id="job-history-title">ジョブ履歴</h3>
           {loading && jobs.length === 0 ? (
-            <p className={`loading ${detail}`} role="status">
+            <p className={`${loadingState} ${detail}`} role="status">
               読み込み中…
             </p>
           ) : jobs.length === 0 ? (
@@ -430,7 +432,7 @@ export function JobInbox({ canWrite = true }: { canWrite?: boolean }) {
         <section className={panel} aria-labelledby="job-notifications-title">
           <div className={notificationHeader}>
             <h3 id="job-notifications-title">通知</h3>
-            <span className="eyebrow">未読 {unreadCount} 件</span>
+            <span className={`eyebrow ${eyebrowText}`}>未読 {unreadCount} 件</span>
           </div>
           {items.length === 0 ? (
             <p className={mutedItem}>通知はまだありません。</p>
