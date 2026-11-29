@@ -239,11 +239,15 @@ func planExistingProbeSelector(s managedEdgeSpec, state managedEdgeInventory, po
 	}
 	var token *managedEdgeServiceToken
 	for i := range state.ServiceTokens {
-		if state.ServiceTokens[i].ID == legacy.TokenID {
+		candidate := &state.ServiceTokens[i]
+		if candidate.ID != legacy.TokenID && candidate.Enabled && candidate.Tags[managedEdgeServiceTagKey] == tags[0] {
+			return errors.New("cloudflare probe tag is already assigned to another enabled credential")
+		}
+		if candidate.ID == legacy.TokenID {
 			if token != nil {
 				return errors.New("cloudflare Service Token inventory is ambiguous")
 			}
-			token = &state.ServiceTokens[i]
+			token = candidate
 		}
 	}
 	if token == nil || !token.Enabled || !cloudflareUUID.MatchString(token.ID) ||
