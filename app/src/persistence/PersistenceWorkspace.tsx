@@ -76,6 +76,7 @@ import * as libraryStyle from './PersistenceLibrary.css';
 import * as noticeStyle from './PersistenceNotice.css';
 import * as saveState from './PersistenceSaveState.css';
 import * as editorStyle from './PersistenceEditor.css';
+import * as editorColumn from './PersistenceEditorColumn.css';
 import { PersistenceScratch, type ScratchGuard } from './PersistenceScratch';
 import { RevisionDifference } from './RevisionDifference';
 import { readWorkspaceSelectionForLocation, workspaceSelectionPath, writeWorkspaceSelection } from './selection';
@@ -3751,7 +3752,7 @@ export function PersistenceWorkspace({
       ? evidenceLoadIssue
       : null;
   const editor = (
-    <main className="pg-editor-column" aria-label="PostgreSQL原稿編集">
+    <main className={`pg-editor-column ${editorColumn.column}`} aria-label="PostgreSQL原稿編集">
       <dialog
         ref={revisionDialogRef}
         className="pg-revision-confirmation"
@@ -3820,7 +3821,7 @@ export function PersistenceWorkspace({
         </section>
       )}
       {active && (
-        <section className="pg-editor" data-reader={reading ? 'true' : undefined} aria-label={active.document.title}>
+        <section className={`pg-editor ${editorColumn.surface}`} data-reader={reading ? 'true' : undefined} aria-label={active.document.title}>
           <div className={`pg-editor-heading ${editorStyle.heading}`}>
             <div>
               <p className={editorStyle.headingEyebrow}>{writingContext}</p>
@@ -4072,7 +4073,7 @@ export function PersistenceWorkspace({
             </details>
           </fieldset>
           <div hidden={reading || (pendingContinue !== undefined && pendingContinue === selectionIntentRef.current)}>
-            <label id="pg-manuscript-label" htmlFor="manuscript">
+            <label id="pg-manuscript-label" className={editorColumn.manuscriptLabel} htmlFor="manuscript">
               本文
             </label>
             <ManuscriptInput
@@ -4132,7 +4133,7 @@ export function PersistenceWorkspace({
               </MobileReadingPager>
             </section>
           )}
-          <p className="pg-editor-hint">
+          <p className={`pg-editor-hint ${editorColumn.hint}`}>
             {active.markdown.length}字 · UTF-16差分をRevisionへ保存します。本文を送る前にIndexedDBの回復Journalへ記録します。
           </p>
 

@@ -520,9 +520,9 @@ globalStyle('.pg-layout', {
   alignItems: 'start',
   gap: '1rem',
 });
-globalStyle('.pg-knowledge, .pg-editor-column', { minWidth: '0' });
+globalStyle('.pg-knowledge', { minWidth: '0' });
 globalStyle('.pg-knowledge', { display: 'grid', gap: '1rem' });
-globalStyle('.pg-knowledge section, .pg-editor, .pg-conflict, .pg-revisions', {
+globalStyle('.pg-knowledge section, .pg-conflict, .pg-revisions', {
   padding: '1rem',
   border: '1px solid var(--line)',
   borderRadius: '0.65rem',
@@ -562,8 +562,6 @@ globalStyle('.pg-knowledge-list button.is-selected, :is(.pg-evidence-list, .pg-n
   borderColor: 'var(--surface-selected-border)',
 });
 globalStyle('.pg-knowledge-list small, :is(.pg-evidence-list, .pg-node-evidence-list) small', { color: 'var(--muted)' });
-globalStyle('.pg-editor-column', { display: 'grid', gap: '0.8rem' });
-globalStyle('.pg-editor', { display: 'grid', gap: '0.8rem' });
 globalStyle('.pg-editor .manuscript-input', {
   minHeight: '60vh',
   border: '1px solid var(--line)',
@@ -571,7 +569,6 @@ globalStyle('.pg-editor .manuscript-input', {
   background: 'var(--paper)',
 });
 globalStyle('.pg-editor .cm-editor, .pg-editor .cm-scroller, .pg-editor .cm-content', { minHeight: '60vh' });
-globalStyle('.pg-editor-hint', { margin: '0', color: 'var(--muted)', fontSize: '0.85rem' });
 globalStyle('.pg-conflict-comparison', { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' });
 globalStyle('.pg-conflict-comparison > div', { minWidth: '0' });
 globalStyle('.pg-conflict pre, .pg-revisions pre', {
@@ -616,9 +613,7 @@ globalStyle('.pg-header nav button', { '@media': { '(max-width: 620px)': { paddi
 globalStyle('.pg-desktop .pg-layout', { '@media': { '(max-width: 620px)': { gridTemplateColumns: 'minmax(0, 1fr)' } } });
 globalStyle('.pg-desktop .pg-knowledge', { '@media': { '(max-width: 620px)': { gridColumn: 'auto', gridTemplateColumns: '1fr' } } });
 globalStyle('.pg-shell', { padding: '0' });
-globalStyle('.pg-shell .pg-editor-column', { width: '100%' });
 globalStyle('.pg-shell .pg-knowledge', { padding: '0.75rem' });
-globalStyle('.pg-shell .pg-editor', { border: '0', borderRadius: '0' });
 globalStyle('.pg-shell .pg-editor .cm-content', {
   fontFamily: 'var(--editor-font-family, var(--manuscript-serif))',
   fontSize: 'var(--editor-font-size, 1.05rem)',

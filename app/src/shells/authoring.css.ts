@@ -51,31 +51,6 @@ globalStyle('.st-studio-shell .st-workspace .manuscript-input', {
   maxWidth: 'min(100%, var(--reader-max-width, 960px))',
   alignSelf: 'center',
 });
-globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] .pg-editor-column', {
-  minBlockSize: '100%',
-  padding: 'clamp(4px, 0.4vw, 6px) clamp(24px, 5vw, 76px) 60px',
-  background: 'var(--folio)',
-});
-globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] .pg-editor', {
-  container: 'manuscript / inline-size',
-  width: 'min(100%, 68rem)',
-  marginInline: 'auto',
-  padding: '0',
-  border: '0',
-  background: 'transparent',
-  boxShadow: 'none',
-});
-globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] #pg-manuscript-label', {
-  position: 'absolute',
-  width: '1px',
-  height: '1px',
-  margin: '-1px',
-  padding: '0',
-  overflow: 'hidden',
-  clip: 'rect(0, 0, 0, 0)',
-  whiteSpace: 'nowrap',
-  border: '0',
-});
 globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] .cm-editor', { background: 'transparent' });
 globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] .cm-content', {
   maxInlineSize: 'min(100%, var(--reader-max-width, 960px))',
