@@ -243,10 +243,10 @@ function publicTraceability(report, sourceSha, receipt = { status: 'NOT_AVAILABL
       assert.ok(observation?.result === 'NOT_RUN' && observation.sourceRefs?.[0]?.path === `tests/e2e/${shard.file}`,
         `Verify browser evidence refers to a foreign case ${testId}`);
       const exactRun = {
-        testId, sourceSha, repository: TRACE_REPOSITORY, runId: observation.runId, attempt: browser.attempt,
-        job: browser.job, task: browser.task, profile: browser.profile, project: browser.project, result: 'PASS', url: observation.runUrl,
+        testId, sourceSha, repository: TRACE_REPOSITORY, runId: verifyObservation.runId, attempt: browser.attempt,
+        job: browser.job, task: browser.task, profile: browser.profile, project: browser.project, result: 'PASS', url: verifyObservation.runUrl,
         artifactId: browser.artifactId, artifactDigest: browser.artifactDigest,
-        artifactUrl: `${observation.runUrl}/artifacts/${browser.artifactId}`,
+        artifactUrl: `${verifyObservation.runUrl}/artifacts/${browser.artifactId}`,
       };
       const runs = browserRunsByTest.get(testId) ?? [];
       runs.push(exactRun);
