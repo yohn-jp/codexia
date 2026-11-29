@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: 95d244fcc1f8c5ca5a801ed086ade984
-TITLE: Shared Access policy migration
+TITLE: Cloudflare Access専用Policyの採用
 UID: DOC-DEPLOYMENT-ACCESS-POLICY-MIGRATION
 OPTIONS:
   ENABLE_MID: True
@@ -12,39 +12,26 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 02eb923d864ca895105f135251381165
 STATEMENT: >>>
-Cloudflare資源の採用と収束は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu] に従う。
-The account owner retains the reusable author Allow policy and its identity provider and session settings.
-Record the existing app IDs, AUDs and policy attachments as non-secret comparison evidence. Preserve legacy Terraform state under restricted custody as migration evidence.
-Keep the independently authenticated VM session available until the new SSH route and the closed publication gate pass the [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, integrated acceptance].
+Codexia専用のCloudflare資源の観測・採用・収束は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, VMローカルBootstrapとOpenTofu] に従う。Account ownerが共有のauthor Allow policy、IdP、session設定を維持し、Codexia専用Access applicationと専用policyだけをOpenTofuが管理する。専用applicationに紐付く宣言外policyは関連付けを解除するが、管理対象外の共有policy本体を変更しない。
+
+既存application ID、AUD、policyの関連付けを非秘密の比較証拠として記録する。旧Terraform Stateは移行証拠として権限を制限して保管し、新規設計のState正本とはしない。管理SSH経路と閉じた公開ゲートを [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 統合受入] で検証するまで独立認証済みVM sessionを維持する。
 <<<
 
 [[SECTION]]
 MID: c9db1d330241f91938918b42824cefc3
 UID: DOC-DEPLOYMENT-ACCESS-POLICY-MIGRATION-adopt-existing-ci-identity-applications
-TITLE: Adopt existing CI identity applications
+TITLE: 既存の専用Access資源の採用
 
 [TEXT]
 MID: b1ffe3c1afa96af2bdb273f2770bc111
 STATEMENT: >>>
-独立認証済みVMセッションから公式cfで観測し、OpenTofuのimport/planを実行する。
-Confirm the repository and the certified public and management hostnames, and review the observed account, zone, Tunnel, Access applications and policy attachments.
-With the fixed cf version, the read-only commands can report an incomplete observation when a Workers route or custom domain inventory requires a verified limited SDK credential.
-Record that limitation and resolve any independent target, scope or policy conflict before proceeding.
+独立認証済みVM sessionから公式cfでCloudflareを観測し、OpenTofuのimport/planを実行する。対象repository、認定済み公開・管理hostname、Account、Zone、Tunnel、Access applicationとpolicy関連付けを確認する。固定版cfでWorker routeやcustom domainの読取りに限定SDK資格が必要となる場合は、観測不能を明示し、用途限定の追加資格を検証するまでapplyしない。対象・scope・policyの競合も解消してから進める。
 
-変更は承認済みOpenTofu HCLのapplyで収束する。一時資格の目的・scope・期限と資源差分をそれぞれ承認する。
-Keep each probe app's ID and AUD and the author-only parent.
-Check that the exact-path Tunnel rules from `identity-probes.json` precede the catch-all and accept only each probe's AUD and the author AUD.
-Check that the product Service Auth policy matches its exact repository and purpose tag and that the separate management app accepts only the two SSH tags for the selected repository.
-Run the protected production preflight before changing an existing deployment and repeat it after the change.
-For a VM that still uses the retired management path, establish an independently authorized way to close and verify publication before applying Cloudflare changes.
-Preserve existing application and Tunnel IDs, audiences and valid credentials when the probe application still uses a shared policy selected by an explicit token ID, the protected host variables still identify the former management host, or public OAuth/MCP is already enabled.
-These states require a rehearsed, owner-approved transition with the existing independent SSH connection and rollback evidence. Stop if the CLI cannot verify that transition. Keep each existing credential until the replacement passes its intended access check.
+変更は承認済みOpenTofu HCLのapplyで収束する。一時資格の目的・scope・期限と差分を別々に承認する。各probe applicationのID・AUDとauthor専用の親applicationを維持する。`identity-probes.json` の正確なTunnel pathがcatch-allより先に評価されること、probeに対応するAUDとauthor AUDだけが許可されることを確認する。製品のService Auth policyは正確なrepositoryと目的tagに一致させ、管理用applicationには対象repository専用の2種類のSSH tagだけを許可する。
 
-After an interrupted issuance or registration, retain the CLI checkpoint and repeat observation in the same trusted VM session and exclusive Settings window.
-再試行前にrepository、account、用途とCloudflareの実資源を照合する。後続Actions資格を扱う場合のみ対応するEnvironmentと保護設定も照合する。
-An existing issuance record with unknown registration or a missing one-time secret requires reconciliation before another credential can be requested.
-Use the authorized account operation to determine whether the exact issuance was unused and may be retired. Verify expiry or retirement before replacing an ambiguous temporary credential.
-後続Actions用の既存Secretは保護された疎通確認で認証を検証する。名前やState上の記録だけを根拠にせず、再取得不能かつ必要な場合に限りService Tokenをrotationし、登録・疎通後に不要な旧資格を失効する。
+既存の稼働環境を変更するときは変更前後に本番の読取り専用Preflightを行う。廃止する管理経路を使用中のVMでは、Cloudflareの変更前に製品公開を独立に閉鎖・検証できる手段を確立する。probe applicationが特定token IDの共有policyを参照している、運用入力が旧管理hostnameを指す、公開OAuth/MCPが有効化済みなどの状態では、application/Tunnel ID、AUD、有効資格を維持して差分を審査する。独立SSHと切戻し証拠を保持し、ownerが承認した検証可能な切替以外は実行しない。不明な観測や切替失敗は停止する。新資格の用途別疎通成功までは旧資格を無効化しない。
+
+資格発行・GitHub登録中の中断後は、同じ保護VM sessionと排他的なSettings変更窓で対象を再観測する。再試行前にrepository、Account、用途、Cloudflare実資源を照合し、後続Actions資格を扱う場合のみ対応Environmentと秘密設定も確認する。発行済み資格の登録結果不明、または一回だけ取得できる秘密値の喪失時は、再発行の前に実資源と利用先の状態を照合する。対象資格の未使用・失効・廃止を認可されたAccount操作で確認する。GitHub Secretは名称だけで保存・認証成功と判断せず、用途に応じた疎通で検証する。秘密値の再配置が必要な場合のみ対象Service Tokenをrotation/再発行し、GitHub Environment Secretsへの登録と疎通確認後に不要な旧資格を失効させる。
 <<<
 
 [[/SECTION]]
