@@ -103,7 +103,6 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'deploy/ansible/prepare-api-gate.yml',
   'deploy/ansible/base-runtime.yml',
   'deploy/ansible/base-secrets.yml',
-  'deploy/ansible/backup-postgres-socket.sh',
   'deploy/ansible/backup-release.yml',
   'deploy/ansible/backup-runtime.yml',
   'deploy/ansible/check_postgres_volume.py',
