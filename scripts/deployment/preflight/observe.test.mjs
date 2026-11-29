@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { migrationSetFingerprint } from '../../../packages/persistence-postgres/src/migration-set.ts';
 import { planFromObservations as observeWithContext } from './observe.mjs';
 import { baseQuadletNames, parsePreflightRequest, frontendCandidateSourceEligible } from './run.mjs';
+import { selectReleaseSource } from '../../release/components/source-gate.mjs';
 import { frontendOAuthConfigIdentity } from '../../build/frontend/oauth-config.mjs';
 
 const context = { repository: 'yohn-jp/codexia', owner: 'yohn-jp', repo: 'codexia', repositoryId: 1450072993, ownerId: 405 };
@@ -359,9 +360,9 @@ test('manual configuration-only recertification accepts exact current main but n
     throw new Error('Unexpected source selection operation');
   };
   const identity = { sourceSha: main, deploymentConfigIdentity: config, deploymentConfigMode: 'candidate' };
-  assert.equal(frontendCandidateSourceEligible(identity, main, config, git), true);
-  assert.equal(frontendCandidateSourceEligible(identity, main, 'd'.repeat(64), git), false);
-  assert.equal(frontendCandidateSourceEligible({ ...identity, sourceSha: 'b'.repeat(40) }, main, config, git), false);
-  assert.equal(frontendCandidateSourceEligible({ ...identity, deploymentConfigMode: 'fixture' }, main, config, git), false);
-  assert.equal(frontendCandidateSourceEligible({ ...identity, deploymentConfigIdentity: undefined }, main, config, git), false);
+  assert.equal(frontendCandidateSourceEligible(identity, main, config, selectReleaseSource, git), true);
+  assert.equal(frontendCandidateSourceEligible(identity, main, 'd'.repeat(64), selectReleaseSource, git), false);
+  assert.equal(frontendCandidateSourceEligible({ ...identity, sourceSha: 'b'.repeat(40) }, main, config, selectReleaseSource, git), false);
+  assert.equal(frontendCandidateSourceEligible({ ...identity, deploymentConfigMode: 'fixture' }, main, config, selectReleaseSource, git), false);
+  assert.equal(frontendCandidateSourceEligible({ ...identity, deploymentConfigIdentity: undefined }, main, config, selectReleaseSource, git), false);
 });
