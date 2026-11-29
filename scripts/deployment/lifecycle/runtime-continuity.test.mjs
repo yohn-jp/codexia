@@ -5,143 +5,136 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { assertRuntimeContinuity } from './runtime-continuity.mjs';
+import { assertRuntimeContinuity, continuityPolicies, policySha256 } from './runtime-continuity.mjs';
 
-// Fixture values are intentionally independent of the production algorithm.
-// A fixed expected image ID represents the immutable run-bound OCI evidence.
-function observed(overrides = {}) {
+function snapshot(changes = {}) {
   return {
-    apiContainer: 'api-a',
-    apiImage: 'image-a',
-    apiHealth: 'healthy',
-    apiUnit: 'active',
-    quadletSha: 'quadlet-a',
-    releaseSha: 'release-a',
-    dbContainer: 'db-a',
-    dbImage: 'postgres17-a',
+    apiContainer: 'api-a', apiImage: 'image-a', apiHealth: 'healthy',
+    apiUnit: 'active', quadletSha: 'quadlet-a', releaseSha: 'release-a',
+    dbContainer: 'db-a', dbImage: 'postgres-a',
     volumes: {
-      postgres: { name: 'pg', mountpoint: '/pg', createdAt: 'time-pg' },
-      data: { name: 'data', mountpoint: '/data', createdAt: 'time-data' },
-      history: { name: 'history', mountpoint: '/history', createdAt: 'time-history' },
+      postgres: { name: 'pg', mountpoint: '/pg', createdAt: 'pg-created' },
+      data: { name: 'data', mountpoint: '/data', createdAt: 'data-created' },
+      history: { name: 'history', mountpoint: '/history', createdAt: 'history-created' },
     },
-    apiWriterCount: 1,
-    databaseSentinel: 'preserved',
-    ...overrides,
+    apiWriterCount: 1, databaseSentinel: 'preserved', ...changes,
   };
 }
-const verify = (checkpoint, current, previous = null, expectedImageId = current.apiImage) =>
+// Independent domain outcomes: neither the policy nor the evaluator generates
+// these expected successful transitions.
+const same = () => snapshot();
+const updated = () => snapshot({
+  apiContainer: 'api-b', apiImage: 'image-b',
+  quadletSha: 'quadlet-b', releaseSha: 'release-b',
+});
+const recovered = () => snapshot({ apiContainer: 'api-b' });
+const socket = () => snapshot({ apiContainer: 'api-b', dbContainer: 'db-b' });
+
+const golden = {
+  'first-activation': { previous: null, current: snapshot({ databaseSentinel: 'not-created' }) },
+  'better-auth-activation': { previous: null, current: same() },
+  'same-digest-reapply': {
+    previous: snapshot({ databaseSentinel: 'not-created' }),
+    current: snapshot({ databaseSentinel: 'not-created' }),
+  },
+  'better-auth-same-digest': { previous: snapshot(), current: same() },
+  'missing-executor': { previous: snapshot({ databaseSentinel: 'not-created' }), current: same() },
+  'private-backup-socket-restart': { previous: snapshot(), current: socket() },
+  'console-unconfigured': { previous: snapshot(), current: same() },
+  'compatible-update': { previous: snapshot(), current: updated() },
+  'better-auth-compatible-update': { previous: snapshot(), current: updated() },
+  'failed-candidate-rollback': { previous: snapshot(), current: recovered() },
+  'better-auth-rollback': { previous: snapshot(), current: recovered() },
+  'interrupted-recovery': { previous: snapshot(), current: recovered() },
+};
+const prove = (checkpoint, { current, previous }, expectedImageId = current.apiImage) =>
   assertRuntimeContinuity({ checkpoint, current, previous, expectedImageId });
 
-test('initial installation requires the proven candidate, healthy sole writer and no prior snapshot', () => {
-  assert.doesNotThrow(() => verify('first-activation', observed({ databaseSentinel: 'not-created' })));
-  assert.doesNotThrow(() => verify('better-auth-activation', observed()));
-  assert.throws(() => verify('first-activation', observed({ databaseSentinel: 'preserved' })), /sentinel/u);
-  assert.throws(() => verify('better-auth-activation', observed({ databaseSentinel: 'not-created' })), /sentinel/u);
-  assert.throws(() => verify('first-activation', observed({ databaseSentinel: 'not-created' }), observed()), /fresh/u);
-  assert.throws(() => verify('first-activation', observed({ databaseSentinel: 'not-created' }), null, 'other-image'), /candidate/u);
+test('all declared checkpoints have independent golden outcomes and valid DLV links', () => {
+  assert.deepEqual(Object.keys(continuityPolicies.checkpoints).sort(), Object.keys(golden).sort());
+  assert.match(policySha256, /^[0-9a-f]{64}$/u);
+  for (const [checkpoint, pair] of Object.entries(golden)) {
+    const proof = prove(checkpoint, pair);
+    assert.equal(proof.checkpoint, checkpoint);
+    assert.deepEqual(proof.dlvIds, continuityPolicies.checkpoints[checkpoint].dlvIds);
+    assert.equal(proof.policySha256, policySha256);
+  }
 });
 
-test('same-digest and backup-admission refusal preserve the exact writer, Quadlet and release', () => {
-  const initial = observed({ databaseSentinel: 'not-created' });
-  assert.doesNotThrow(() => verify('same-digest-reapply', { ...initial }, initial));
-  const before = observed();
-  for (const checkpoint of ['better-auth-same-digest', 'missing-executor', 'console-unconfigured']) {
-    assert.doesNotThrow(() => verify(checkpoint, observed(), before));
-    for (const field of ['apiContainer', 'quadletSha', 'releaseSha']) {
-      assert.throws(() => verify(checkpoint, observed({ [field]: 'changed' }), before), RegExp('writer|Quadlet|release', 'u'));
+test('declarative comparison operators reject counterexamples for every checkpoint and field', () => {
+  for (const [checkpoint, pair] of Object.entries(golden)) {
+    for (const [field, op] of Object.entries(continuityPolicies.checkpoints[checkpoint].compare)) {
+      const current = structuredClone(pair.current);
+      // Violate the declared relation, including a deep structural volume change.
+      if (field === 'volumes') {
+        current.volumes.data.createdAt = 'different-volume';
+      } else if (op === 'unchanged') {
+        current[field] = 'unexpected-change';
+      } else {
+        current[field] = pair.previous[field];
+      }
+      if (field === 'apiImage') {
+        // Isolate the relation oracle from exact-source image binding.
+        assert.throws(() => prove(checkpoint, { current, previous: pair.previous }, current.apiImage),
+          new RegExp(field, 'u'), checkpoint);
+      } else {
+        assert.throws(() => prove(checkpoint, { current, previous: pair.previous }, pair.current.apiImage),
+          new RegExp(field, 'u'), `${checkpoint}: ${field}`);
+      }
     }
   }
-  assert.throws(() => verify('same-digest-reapply', observed({ databaseSentinel: 'not-created' })), /previous/u);
 });
 
-test('compatible update changes admitted API image and records while preserving DB and volumes', () => {
-  const prior = observed();
-  const updated = observed({
-    apiContainer: 'api-b', apiImage: 'image-b', quadletSha: 'quadlet-b', releaseSha: 'release-b',
-  });
-  for (const checkpoint of ['compatible-update', 'better-auth-compatible-update']) {
-    assert.doesNotThrow(() => verify(checkpoint, updated, prior));
-    assert.throws(() => verify(checkpoint, { ...updated, quadletSha: prior.quadletSha }, prior), /Quadlet/u);
-    assert.throws(() => verify(checkpoint, { ...updated, releaseSha: prior.releaseSha }, prior), /release/u);
-    assert.throws(() => verify(checkpoint, { ...updated, dbContainer: 'db-b' }, prior), /PostgreSQL container/u);
-  }
-});
-
-test('candidate startup failure must restore the prior admitted Quadlet and release with a new writer', () => {
-  const before = observed({ apiImage: 'image-b', quadletSha: 'quadlet-b', releaseSha: 'release-b' });
-  const recovered = { ...before, apiContainer: 'api-recovered' };
-  for (const checkpoint of ['failed-candidate-rollback', 'better-auth-rollback']) {
-    assert.doesNotThrow(() => verify(checkpoint, recovered, before));
-    assert.throws(() => verify(checkpoint, before, before), /recreate/u);
-    assert.throws(() => verify(checkpoint, { ...recovered, quadletSha: 'failed-candidate-quadlet' }, before), /prior Quadlet/u);
-    assert.throws(() => verify(checkpoint, { ...recovered, releaseSha: 'failed-candidate-release' }, before), /prior release/u);
-  }
-});
-
-test('durable interruption recovery preserves prior admitted identity and PostgreSQL volumes', () => {
-  const prior = observed();
-  assert.doesNotThrow(() => verify('interrupted-recovery', observed({ apiContainer: 'api-recovered' }), prior));
-  assert.throws(() => verify('interrupted-recovery', observed({ releaseSha: 'candidate' }), prior), /previous release/u);
-  assert.throws(() => verify('interrupted-recovery', observed({ quadletSha: 'candidate' }), prior), /previous Quadlet/u);
-});
-
-test('private backup socket maintenance is the sole exception to DB container continuity', () => {
-  const prior = observed();
-  const restarted = observed({ dbContainer: 'db-restarted', apiContainer: 'api-restarted' });
-  assert.doesNotThrow(() => verify('private-backup-socket-restart', restarted, prior));
-  assert.throws(() => verify('private-backup-socket-restart', { ...restarted, dbContainer: prior.dbContainer }, prior), /database container/u);
-  assert.throws(() => verify('private-backup-socket-restart', { ...restarted, apiContainer: prior.apiContainer }, prior), /API container/u);
-  assert.throws(() => verify('private-backup-socket-restart', { ...restarted, dbImage: 'postgres-changed' }, prior), /PostgreSQL image/u);
-  assert.throws(() => verify('private-backup-socket-restart', { ...restarted, apiImage: 'image-changed' }, prior, 'image-changed'), /application image/u);
-});
-
-test('every checkpoint requires one healthy writer and unchanged persistent volumes', () => {
-  for (const [field, invalid, expected] of [
-    ['apiWriterCount', 0, /one API writer/u],
-    ['apiWriterCount', 2, /one API writer/u],
-    ['apiHealth', 'unhealthy', /not healthy/u],
-    ['apiUnit', 'inactive', /not active/u],
-    ['databaseSentinel', 'missing', /sentinel/u],
-    ['apiContainer', '', /invalid apiContainer/u],
+test('missing, unknown or malformed observations and previous state always fail closed', () => {
+  const first = golden['first-activation'];
+  assert.throws(() => prove('first-activation', { ...first, previous: snapshot() }), /fresh observation/u);
+  assert.throws(() => prove('better-auth-same-digest', { previous: null, current: snapshot() }), /previous/u);
+  assert.throws(() => prove('unknown-checkpoint', { previous: null, current: snapshot() }), /Unknown runtime/u);
+  assert.throws(() => prove('compatible-update', golden['compatible-update'], 'other-image'), /candidate image ID/u);
+  assert.throws(() => prove('compatible-update', golden['compatible-update'], ''), /candidate image ID/u);
+  for (const [field, value] of [
+    ['apiWriterCount', 0], ['apiWriterCount', 2], ['apiHealth', 'unhealthy'],
+    ['apiUnit', 'inactive'], ['databaseSentinel', 'missing'], ['apiContainer', ''],
+    ['apiImage', null], ['dbImage', undefined],
   ]) {
-    assert.throws(() => verify('better-auth-same-digest', observed({ [field]: invalid }), observed()), expected);
+    const pair = golden['compatible-update'];
+    assert.throws(() => prove('compatible-update', {
+      previous: pair.previous, current: { ...pair.current, [field]: value },
+    }, pair.current.apiImage), undefined, field);
   }
-  const changed = observed();
-  changed.volumes.data.createdAt = 'different-data-volume';
-  assert.throws(() => verify('better-auth-same-digest', changed, observed()), /persistent volume/u);
-  assert.throws(() => verify('unknown-checkpoint', observed(), observed()), /Unknown runtime/u);
-  assert.throws(() => verify('better-auth-same-digest', observed(), observed(), ''), /candidate image ID/u);
+  const damaged = structuredClone(golden['compatible-update']);
+  damaged.current.volumes.data.createdAt = '';
+  assert.throws(() => prove('compatible-update', damaged), /volume/u);
+  assert.throws(() => prove('compatible-update', {
+    previous: { ...snapshot(), volumes: null }, current: updated(),
+  }), /previous/u);
 });
 
-test('real-host observation recorder invokes the deterministic oracle and rejects failed checkpoints', t => {
-  const dir = mkdtempSync(join(tmpdir(), 'codexia-continuity-contract-'));
+test('recorder consumes a JSON document, binds exact run evidence, and never records failed proof', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'codexia-continuity-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const reportPath = join(dir, 'report.json');
   const evidencePath = join(dir, 'evidence.json');
   const runner = fileURLToPath(new URL('./record-runtime-continuity.mjs', import.meta.url));
-  writeFileSync(reportPath, JSON.stringify({ observations: {}, scenario: 'app' }));
-  writeFileSync(evidencePath, JSON.stringify({ candidates: { prior: { imageId: 'image-a' } } }));
-  const current = observed({ databaseSentinel: 'not-created' });
-  const values = [
-    reportPath, evidencePath, 'first-activation', 'prior',
-    current.apiContainer, current.apiImage, current.apiHealth, current.apiUnit,
-    current.quadletSha, current.releaseSha, current.dbContainer, current.dbImage,
-    current.volumes.postgres.name, current.volumes.postgres.mountpoint, current.volumes.postgres.createdAt,
-    current.volumes.data.name, current.volumes.data.mountpoint, current.volumes.data.createdAt,
-    current.volumes.history.name, current.volumes.history.mountpoint, current.volumes.history.createdAt,
-    String(current.apiWriterCount), current.databaseSentinel,
-  ];
-  const first = spawnSync(process.execPath, [runner, ...values], { encoding: 'utf8' });
+  const report = { sourceSha: 'a'.repeat(40), runId: 123, runAttempt: 1, scenario: 'app', observations: {} };
+  const evidence = { sourceSha: report.sourceSha, runId: report.runId, runAttempt: report.runAttempt,
+    candidates: { head: { imageId: 'image-a' } } };
+  writeFileSync(reportPath, JSON.stringify(report));
+  writeFileSync(evidencePath, JSON.stringify(evidence));
+  const run = (value, candidate = 'head') => spawnSync(process.execPath, [
+    runner, reportPath, evidencePath, 'first-activation', candidate,
+  ], { input: JSON.stringify(value), encoding: 'utf8' });
+  const first = run(golden['first-activation'].current);
   assert.equal(first.status, 0, first.stderr);
-  assert.deepEqual(readFileSync(reportPath, 'utf8').includes('"checkpoint": "first-activation"'), true);
   const saved = readFileSync(reportPath, 'utf8');
-  const repeated = spawnSync(process.execPath, [runner, ...values], { encoding: 'utf8' });
-  assert.notEqual(repeated.status, 0);
-  assert.match(repeated.stderr, /fresh observation history/u);
-  assert.equal(readFileSync(reportPath, 'utf8'), saved, 'failed proof must not append a PASS observation');
-  const mismatched = [...values];
-  mismatched[3] = 'head';
-  const missing = spawnSync(process.execPath, [runner, ...mismatched], { encoding: 'utf8' });
-  assert.notEqual(missing.status, 0);
+  const result = JSON.parse(saved);
+  assert.equal(result.observations.continuity[0].checkpoint, 'first-activation');
+  assert.deepEqual(result.observations.continuityPolicy[0].dlvIds, ['DLV-R6-01']);
+  assert.equal(result.observations.continuityPolicy[0].policySha256, policySha256);
+  assert.notEqual(run(golden['first-activation'].current).status, 0, 'replay cannot bypass fresh first-activation');
+  assert.notEqual(run(golden['first-activation'].current, 'missing').status, 0);
+  assert.equal(readFileSync(reportPath, 'utf8'), saved);
+  writeFileSync(evidencePath, JSON.stringify({ ...evidence, sourceSha: 'b'.repeat(40) }));
+  assert.notEqual(run(golden['first-activation'].current).status, 0);
   assert.equal(readFileSync(reportPath, 'utf8'), saved);
 });
