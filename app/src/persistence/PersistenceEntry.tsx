@@ -7,12 +7,11 @@ import { PersistenceWorkspace } from "./PersistenceWorkspace";
 import { createConsoleReturnLocation } from "../console/console-return";
 import { CONSOLE_NAVIGATION_REQUEST } from "../console/console-navigation";
 import { Button } from "../ui/Button";
-import { eyebrow, workspaceFrame } from "./PersistenceEntry.css";
+import { entry, eyebrow, login, loginLink, loginText, loginTitle, workspaceFrame } from "./PersistenceEntry.css";
 
 type EntryState = "checking" | "signed-out" | "database" | "failed";
 
 export function PersistenceEntry() {
-  const mode = "desktop";
   const [state, setState] = useState<EntryState>("checking");
   const [oauthConfig, setOAuthConfig] = useState<OAuthWebConfig | null>(null);
   const [authorScope, setAuthorScope] = useState("owner");
@@ -181,10 +180,10 @@ export function PersistenceEntry() {
       <p>{consoleNavigationError}</p>
       <Button type="button" tone="quiet" onClick={() => setConsoleNavigationError("")}>閉じる</Button>
     </div>}
-    {sessionBlocked && <main className={`pg-entry pg-${mode}`}><section className="pg-login" aria-labelledby="pg-recheck-title">
-      <h1 id="pg-recheck-title">認証・接続を再確認してください</h1>
-      <p role="alert">{message}</p>
-      <p>編集中の原稿は現在の画面に保持しています。認証と接続を確認するまで編集を停止します。</p>
+    {sessionBlocked && <main className={entry}><section className={login} aria-labelledby="pg-recheck-title">
+      <h1 className={loginTitle} id="pg-recheck-title">認証・接続を再確認してください</h1>
+      <p className={loginText} role="alert">{message}</p>
+      <p className={loginText}>編集中の原稿は現在の画面に保持しています。認証と接続を確認するまで編集を停止します。</p>
       <button type="button" disabled={busy} onClick={() => void inspect()}>再試行</button>
       {oauthConfig && <button type="button" disabled={busy} onClick={() => void startOAuthSignIn()}>OAuthで再認証</button>}
       {oauthConfig && <button type="button" disabled={busy} onClick={() => void completeWebOAuthLogout()}>ログアウトを再試行</button>}
@@ -194,34 +193,34 @@ export function PersistenceEntry() {
       })()}>下書きを保護して再読み込み</button>
     </section></main>}
   </>;
-  if (state === "checking") return <main className={`pg-entry pg-${mode}`}><p role="status">PostgreSQL保存基盤を確認しています。</p></main>;
-  if (state === "failed") return <main className={`pg-entry pg-${mode}`}>
-    <section className="pg-login" aria-labelledby="pg-entry-title">
+  if (state === "checking") return <main className={entry}><p role="status">PostgreSQL保存基盤を確認しています。</p></main>;
+  if (state === "failed") return <main className={entry}>
+    <section className={login} aria-labelledby="pg-entry-title">
       <p className={eyebrow}>Codexia</p>
-      <h1 id="pg-entry-title">PostgreSQLへ接続できません</h1>
-      <p role="alert">{message}</p>
+      <h1 className={loginTitle} id="pg-entry-title">PostgreSQLへ接続できません</h1>
+      <p className={loginText} role="alert">{message}</p>
       <button type="button" disabled={busy} onClick={() => void inspect()}>再試行</button>
       <button type="button" disabled={busy} onClick={() => window.location.reload()}>ページを再読み込み</button>
-      <a href="/">画面選択へ戻る</a>
+      <a className={loginLink} href="/">画面選択へ戻る</a>
     </section>
   </main>;
-  if (oauthConfig) return <main className={`pg-entry pg-${mode}`}>
-    <section className="pg-login" aria-labelledby="pg-oauth-entry-title">
+  if (oauthConfig) return <main className={entry}>
+    <section className={login} aria-labelledby="pg-oauth-entry-title">
       <p className={eyebrow}>Codexia</p>
-      <h1 id="pg-oauth-entry-title">作品を開く</h1>
-      <p>APIに接続するため、登録済みのOAuthクライアントでサインインしてください。APIアクセストークンはこの画面を閉じると破棄されます。</p>
-      {message && <p role="alert">{message}</p>}
+      <h1 className={loginTitle} id="pg-oauth-entry-title">作品を開く</h1>
+      <p className={loginText}>APIに接続するため、登録済みのOAuthクライアントでサインインしてください。APIアクセストークンはこの画面を閉じると破棄されます。</p>
+      {message && <p className={loginText} role="alert">{message}</p>}
       <button type="button" disabled={busy} onClick={() => void startOAuthSignIn()}>{busy ? "認証を開始しています…" : "OAuthでサインイン"}</button>
-      <a href="/">画面選択へ戻る</a>
+      <a className={loginLink} href="/">画面選択へ戻る</a>
     </section>
   </main>;
-  return <main className={`pg-entry pg-${mode}`}>
-    <section className="pg-login" aria-labelledby="pg-auth-configuration-title">
+  return <main className={entry}>
+    <section className={login} aria-labelledby="pg-auth-configuration-title">
       <p className={eyebrow}>Codexia · Database</p>
-      <h1 id="pg-auth-configuration-title">サインインを利用できません</h1>
-      <p>管理者に Web OAuth クライアントの設定を確認してください。</p>
-      {message && <p role="alert">{message}</p>}
-      <a href="/">画面選択へ戻る</a>
+      <h1 className={loginTitle} id="pg-auth-configuration-title">サインインを利用できません</h1>
+      <p className={loginText}>管理者に Web OAuth クライアントの設定を確認してください。</p>
+      {message && <p className={loginText} role="alert">{message}</p>}
+      <a className={loginLink} href="/">画面選択へ戻る</a>
     </section>
   </main>;
 }
