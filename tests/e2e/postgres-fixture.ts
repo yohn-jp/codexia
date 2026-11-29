@@ -59,7 +59,8 @@ export async function replaceManuscript(page: Page, text: string, journalDocumen
   await test.step("E2E phase: manuscript-replace", async () => {
     const editor = manuscriptEditor(page);
     const normalized = normalizeManuscriptNewlines(text);
-    await clickManuscriptEnd(editor);
+    // Replacement selects the entire document; a pointer position is unnecessary.
+    // Locator.press focuses the actual editor even when an open command menu overlaps it.
     await editor.press("ControlOrMeta+a");
     if (normalized) await page.keyboard.insertText(normalized);
     else await editor.press("Backspace");
