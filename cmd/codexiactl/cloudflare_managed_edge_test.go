@@ -807,3 +807,41 @@ func TestManagedEdgeSafelyConvergesExclusiveExistingProbeSelector(t *testing.T) 
 		t.Fatalf("foreign application unexpectedly accepted shared policy: %v", err)
 	}
 }
+
+func TestManagedEdgeScopedSelectorWritesUseOfficialCFAndVerifiedAccount(t *testing.T) {
+	spec, _ := managedEdgeFixture(t)
+	var commands []string
+	cf := fixtureCFCommand(func(_ context.Context, args ...string) ([]byte, error) {
+		if len(args) != 7 || args[0] != "zero-trust" || args[1] != "access" ||
+			args[3] != "update" || args[5] != "--body" || !strings.HasPrefix(args[6], "@") {
+			t.Fatalf("unexpected Cloudflare operation: %v", args)
+		}
+		content, err := os.ReadFile(strings.TrimPrefix(args[6], "@"))
+		if err != nil || !json.Valid(content) {
+			t.Fatalf("Cloudflare update body was not private valid JSON: %v", err)
+		}
+		commands = append(commands, args[2])
+		return []byte(`{"id":"10000000-0000-4000-8000-000000000099"}`), nil
+	})
+	provider := managedEdgeProvider{cf: cf, spec: spec}
+	id := "10000000-0000-4000-8000-000000000021"
+	for _, change := range []managedEdgeChange{
+		{Key: "scope existing identity-probe token", Method: http.MethodPut,
+			Path: "accounts/" + spec.AccountID + "/access/service_tokens/" + id,
+			Body: map[string]any{"tags": map[string]string{"codexia-scope": "repo-2-probe-codexia-production"}}},
+		{Key: "converge identity-probe policy selector", Method: http.MethodPut,
+			Path: "accounts/" + spec.AccountID + "/access/policies/" + id,
+			Body: map[string]any{"name": "Fixture", "decision": "non_identity"}},
+	} {
+		if err := provider.Apply(context.Background(), change); err != nil {
+			t.Fatalf("expected scoped official cf update: %v", err)
+		}
+		change.Path = strings.Replace(change.Path, spec.AccountID, strings.Repeat("c", 32), 1)
+		if err := provider.Apply(context.Background(), change); err == nil {
+			t.Fatal("cross-account mutation unexpectedly allowed")
+		}
+	}
+	if !slices.Equal(commands, []string{"service-tokens", "policies"}) {
+		t.Fatalf("unverified Cloudflare write commands: %v", commands)
+	}
+}
