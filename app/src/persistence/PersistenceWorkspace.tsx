@@ -3890,7 +3890,7 @@ export function PersistenceWorkspace({
         >
           <div className={`pg-editor-heading ${editorStyle.heading}`}>
             <div>
-              <p className={editorStyle.headingEyebrow}>{writingContext}</p>
+              <p className={`eyebrow ${editorStyle.headingEyebrow}`}>{writingContext}</p>
               <h2 className={editorStyle.headingTitle}>{active.document.title}</h2>
             </div>
             <details className={`pg-save-state ${saveState.root}`} data-state={desktopDurabilityFor(active)}>

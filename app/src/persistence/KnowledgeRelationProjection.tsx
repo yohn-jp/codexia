@@ -157,7 +157,7 @@ export function KnowledgeRelationProjection({
             const target = nodesById.get(relation.targetId);
             const relationStatus = statusLabel(relation.status);
             return (
-              <li className={styles.graphRow} data-status={relation.status} key={relation.id}>
+              <li className={`kci__graph-row ${styles.graphRow}`} data-status={relation.status} key={relation.id}>
                 <span className={styles.visuallyHidden}>
                   {endpointName(relation.sourceId, nodesById)}から{relation.type}を通って{endpointName(relation.targetId, nodesById)}へ
                 </span>

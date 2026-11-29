@@ -233,7 +233,7 @@ export function ProposalReview({
           const stateTone = unacceptedPayloadMissing || status?.stale ? 'attention' : completed ? 'complete' : 'pending';
           return (
             <li key={record.proposal.id} className={styles.proposalItem}>
-              <article className={`module-proposal-card ${styles.card}`}>
+              <article className={`proposal-card module-proposal-card ${styles.card}`}>
                 <header className={styles.cardHeading}>
                   <div>
                     <h3 className={styles.cardTitle}>{record.proposal.operations[0]?.message || '変更内容を確認できません'}</h3>
