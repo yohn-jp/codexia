@@ -226,13 +226,18 @@ func (o *cloudflareObservation) accountTokenName(role, environment string) strin
 func (o *cloudflareObservation) issueAccountCredential(ctx context.Context, role, environment string) ([]byte, error) {
 	plan, found := cloudflarePermissionFor(role)
 	verifier, canVerify := o.cf.(cfAccountTokenVerifier)
-	if !found || !canVerify || !cloudflareID.MatchString(o.target.AccountID) ||
-		!cloudflareID.MatchString(o.target.ZoneID) || o.target.RepositoryID <= 0 {
-		return nil, errCloudflareMintUnavailable
+	if !found {
+		return nil, fmt.Errorf("%w: [role-unknown] no permission plan for the requested credential role", errCloudflareMintUnavailable)
+	}
+	if !canVerify {
+		return nil, fmt.Errorf("%w: [verifier-unavailable] official cf account token verification is unavailable", errCloudflareMintUnavailable)
+	}
+	if !cloudflareID.MatchString(o.target.AccountID) || !cloudflareID.MatchString(o.target.ZoneID) || o.target.RepositoryID <= 0 {
+		return nil, fmt.Errorf("%w: [target-invalid] account, zone or repository identity is invalid", errCloudflareMintUnavailable)
 	}
 	groups, err := cfResult[[]accounts.TokenPermissionGroupListResponse](ctx, o.cf, "accounts", "tokens", "permission-groups", "list")
 	if err != nil {
-		return nil, needsAction("The official Cloudflare Device Flow did not authorize the account token permission catalog")
+		return nil, needsAction("[permission-catalog-unavailable] Could not read the official account token permission catalog. Check the authorized account, API Token Provisioning permission, grant and cf response compatibility")
 	}
 	catalog := make([]cloudflarePermissionGroup, 0, len(groups))
 	for _, group := range groups {
@@ -273,7 +278,7 @@ func (o *cloudflareObservation) issueAccountCredential(ctx context.Context, role
 	}
 	body, err := json.Marshal(policies)
 	if err != nil {
-		return nil, errCloudflareMintUnavailable
+		return nil, fmt.Errorf("%w: [policy-encoding] could not encode the approved permission policy", errCloudflareMintUnavailable)
 	}
 	issued, err := cfResult[accounts.TokenNewResponse](ctx, o.cf, "accounts", "tokens", "create", "--name", name,
 		"--expires-on", expiry.Format(time.RFC3339), "--policies", string(body))
@@ -357,15 +362,12 @@ func (o *cloudflareObservation) exactTokenPolicies(groups []cloudflarePermission
 		resource := scope + "." + scopeID
 		var permissions []shared.TokenPolicyPermissionGroupParam
 		for _, name := range plan.permissions[scope] {
-			var matches []string
-			for _, group := range groups {
-				scopeMatches := (scope == cloudflareAccountScope && group.accountScope) || (scope == cloudflareZoneScope && group.zoneScope)
-				if group.name == name && scopeMatches && cloudflareID.MatchString(group.id) && (!requireSelectable || group.selectable) {
-					matches = append(matches, group.id)
-				}
+			matches, reason := matchCloudflarePermission(groups, name, scope, requireSelectable)
+			if reason != "" {
+				return nil, nil, fmt.Errorf("%w: [%s] expected permission %q in %s (eligible matches: %d). Inspect the selected account permission catalog and approved grant", errCloudflareMintUnavailable, reason, name, scope, len(matches))
 			}
-			if len(matches) != 1 || slices.Contains(expected[resource], matches[0]) {
-				return nil, nil, errCloudflareMintUnavailable
+			if slices.Contains(expected[resource], matches[0]) {
+				return nil, nil, fmt.Errorf("%w: [permission-id-duplicate] expected distinct permission %q in %s", errCloudflareMintUnavailable, name, scope)
 			}
 			expected[resource] = append(expected[resource], matches[0])
 			permissions = append(permissions, shared.TokenPolicyPermissionGroupParam{ID: cloudflare.F(matches[0])})
@@ -380,6 +382,43 @@ func (o *cloudflareObservation) exactTokenPolicies(groups []cloudflarePermission
 		}
 	}
 	return policies, expected, nil
+}
+
+// Only report counts and contract names; never expose raw provider responses.
+func matchCloudflarePermission(groups []cloudflarePermissionGroup, name, scope string, requireSelectable bool) ([]string, string) {
+	var matches []string
+	var named, scoped, valid int
+	for _, group := range groups {
+		if group.name != name {
+			continue
+		}
+		named++
+		if (scope != cloudflareAccountScope || !group.accountScope) && (scope != cloudflareZoneScope || !group.zoneScope) {
+			continue
+		}
+		scoped++
+		if !cloudflareID.MatchString(group.id) {
+			continue
+		}
+		valid++
+		if !requireSelectable || group.selectable {
+			matches = append(matches, group.id)
+		}
+	}
+	switch {
+	case named == 0:
+		return matches, "permission-name-missing"
+	case scoped == 0:
+		return matches, "permission-scope-mismatch"
+	case valid == 0:
+		return matches, "permission-id-invalid"
+	case len(matches) == 0:
+		return matches, "permission-not-selectable"
+	case len(matches) != 1:
+		return matches, "permission-ambiguous"
+	default:
+		return matches, ""
+	}
 }
 
 func matchesCloudflareTokenPolicies(policies []shared.TokenPolicy, expected map[string][]string) bool {

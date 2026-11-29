@@ -104,3 +104,18 @@ func TestTerminalSecretInterruptionRestoresEcho(t *testing.T) {
 		t.Fatal("TTY echo was not restored after cancellation")
 	}
 }
+
+func TestDeviceFlowPromptPreservesCopyableURLAndCode(t *testing.T) {
+	t.Parallel()
+	const url = "https://dash.cloudflare.com/oauth2/device/verify"
+	const code = "AbC12345"
+	prompt := deviceFlowPrompt("Cloudflare", url, code, "Provider expiry not reported")
+	if !bytes.Contains([]byte(prompt), []byte("\n"+url+"\n")) ||
+		!bytes.Contains([]byte(prompt), []byte("\n"+code+"\n")) ||
+		!bytes.Contains([]byte(prompt), []byte("Expires: Provider expiry not reported")) {
+		t.Fatalf("challenge fields were not separated: %q", prompt)
+	}
+	if bytes.ContainsAny([]byte(prompt), "\x1b\x07") {
+		t.Fatal("challenge contains terminal control bytes")
+	}
+}
