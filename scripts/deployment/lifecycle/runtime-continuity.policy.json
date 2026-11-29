@@ -120,6 +120,21 @@
         "releaseSha": "changed"
       }
     },
+    "backup-interruption-recovery": {
+      "dlvIds": [
+        "DLV-REC-04"
+      ],
+      "previous": "required",
+      "sentinel": "preserved",
+      "compare": {
+        "dbContainer": "unchanged",
+        "dbImage": "unchanged",
+        "volumes": "unchanged",
+        "apiImage": "unchanged",
+        "quadletSha": "unchanged",
+        "releaseSha": "unchanged"
+      }
+    },
     "better-auth-compatible-update": {
       "dlvIds": [
         "DLV-R8-04",
@@ -182,6 +197,22 @@
         "apiImage": "unchanged",
         "quadletSha": "unchanged",
         "releaseSha": "unchanged"
+      }
+    },
+    "required-off-vm-backup-failure": {
+      "dlvIds": [
+        "DLV-R8-11"
+      ],
+      "previous": "required",
+      "sentinel": "preserved",
+      "compare": {
+        "dbContainer": "unchanged",
+        "dbImage": "unchanged",
+        "volumes": "unchanged",
+        "apiImage": "unchanged",
+        "quadletSha": "unchanged",
+        "releaseSha": "unchanged",
+        "apiContainer": "unchanged"
       }
     }
   }
