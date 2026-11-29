@@ -47,7 +47,7 @@ test('[TEST-TRC-08-001] projects obligations, reverse surfaces, and evidence lin
       testIds: [], exactRuns: [],
     });
     writeFileSync(join(output, 'trace-report.json'), JSON.stringify(report));
-    packSpecifications(site, output, sha, { status: 'CERTIFIED', sourceSha: sha, repository: 'yohn-jp/codexia', runId: '43', attempt: 2, job: 'types', task: 'requirements-trace', runUrl: 'https://github.com/yohn-jp/codexia/actions/runs/43', artifactId: 987, artifactDigest: 'sha256:' + 'd'.repeat(64), passedCaseIds: ['TEST-TRC-01-001'] });
+    packSpecifications(site, output, sha, { status: 'OBSERVED', sourceSha: sha, verifyObservation: { sourceSha: sha, status: 'in_progress', conclusion: null, runId: '43', attempt: 2, runUrl: 'https://github.com/yohn-jp/codexia/actions/runs/43', observedAt: '2026-11-29T05:00:00Z' }, repository: 'yohn-jp/codexia', runId: '43', attempt: 2, job: 'types', task: 'requirements-trace', runUrl: 'https://github.com/yohn-jp/codexia/actions/runs/43', artifactId: 987, artifactDigest: 'sha256:' + 'd'.repeat(64), passedCaseIds: ['TEST-TRC-01-001'] });
     assert.equal(verifySpecifications(site, sha).sourceSha, sha);
     const publishedTrace = readFileSync(join(site, 'requirements/html/docs/requirements/REQUIREMENT-REGISTER.sdoc-TRACE.html'), 'utf8');
     assert.equal((publishedTrace.match(/REQUIREMENT-REGISTER\.sdoc\.html#meaning/gu) ?? []).length, 2);
@@ -64,14 +64,14 @@ test('[TEST-TRC-08-001] projects obligations, reverse surfaces, and evidence lin
     assert.equal(traceJson.pagesQualification.status, 'PENDING_PAGES_PUBLISH');
     assert.equal(traceJson.pagesQualification.sourceSha, sha);
     assert.equal(traceJson.pagesQualification.publicUrlConfirmation, 'PENDING');
-    assert.equal(traceJson.verificationReceipt.status, 'CERTIFIED');
+    assert.equal(traceJson.verificationReceipt.status, 'OBSERVED');
     assert.equal(traceJson.qualificationGates.G7.status, 'PARTIAL');
     assert.equal(traceJson.qualificationGates.G7.runStatus, undefined, 'private gate diagnostics must not be projected');
     assert.match(tracePage, /Specification qualification gates/u);
     assert.match(tracePage, /Gate 7 evidence/u);
     assert.equal(traceJson.verificationReceipt.artifactId, 987);
     assert.equal(traceJson.caseExecutions[0].verificationArtifact.url, 'https://github.com/yohn-jp/codexia/actions/runs/43/artifacts/987');
-    assert.equal(traceJson.caseExecutions[1].verificationArtifact, undefined, 'artifact identity must only be attached to certified passed case IDs');
+    assert.equal(traceJson.caseExecutions[1].verificationArtifact, undefined, 'artifact identity must only be attached to observed passed case IDs');
     assert.match(tracePage, /TRC-07 生成時点: <strong>PENDING_PAGES_PUBLISH<\/strong>/u);
     assert.equal(traceJson.requirements[0].conformanceStatus, 'PARTIAL');
     assert.equal(traceJson.requirements[0].implementationDeclarationStatus, 'EXPLICIT_NOT_IMPLEMENTED');
@@ -133,7 +133,7 @@ test('[TEST-TRC-08-001] projects obligations, reverse surfaces, and evidence lin
     assert.ok(staleTrace.referenceAudit.broken.some(item => item.path === 'packages/api/src/missing-trace-target.ts'));
     assert.ok(staleTrace.referenceAudit.broken.some(item => item.path === 'packages/api/src/missing-gap-source.ts'));
     assert.equal(staleTrace.summary.brokenReferenceCount, staleTrace.referenceAudit.broken.length);
-    assert.deepEqual(staleTrace.verificationReceipt, { status: 'NOT_AVAILABLE', sourceSha: sha }, 'missing Verify certification must remain explicit');
+    assert.deepEqual(staleTrace.verificationReceipt, { status: 'NOT_AVAILABLE', sourceSha: sha }, 'missing Verify evidence must remain explicit');
     assert.match(readFileSync(join(staleSite, 'requirements/traceability/index.html'), 'utf8'), /data-status="UNVERIFIED"[^>]*data-search="[^"]*no exact-source run evidence/u);
     assert.match(readFileSync(join(staleSite, 'requirements/traceability/index.html'), 'utf8'), /missing-trace-target\.ts/u);
     writeFileSync(join(output, 'trace-report.json'), JSON.stringify(report));
@@ -156,7 +156,7 @@ test('[TEST-TRC-08-001] projects obligations, reverse surfaces, and evidence lin
     report.obligationTrace.gaps.push('OBL-REQ-UI-001-O01: no exact-source run evidence for TEST-TRC-02-001');
     writeFileSync(join(output, 'trace-report.json'), JSON.stringify(report));
     const browserSite = join(root, 'browser');
-    const browserReceipt = { status: 'CERTIFIED', sourceSha: sha, repository: 'yohn-jp/codexia', runId: '43', attempt: 2, job: 'types',
+    const browserReceipt = { status: 'OBSERVED', sourceSha: sha, verifyObservation: { sourceSha: sha, status: 'in_progress', conclusion: null, runId: '43', attempt: 2, runUrl: 'https://github.com/yohn-jp/codexia/actions/runs/43', observedAt: '2026-11-29T05:00:00Z' }, repository: 'yohn-jp/codexia', runId: '43', attempt: 2, job: 'types',
       task: 'requirements-trace', runUrl: 'https://github.com/yohn-jp/codexia/actions/runs/43', artifactId: 987,
       artifactDigest: 'sha256:' + 'd'.repeat(64), passedCaseIds: ['TEST-TRC-01-001'], productBrowser: [{
         job: 'browser-core-ui-v1', task: 'browser-core-ui-v1', attempt: 1, profile: 'core', project: 'chromium',
@@ -166,6 +166,14 @@ test('[TEST-TRC-08-001] projects obligations, reverse surfaces, and evidence lin
     packSpecifications(browserSite, output, sha, browserReceipt);
     const browserTrace = JSON.parse(readFileSync(join(browserSite, 'requirements/traceability/traceability.json'), 'utf8'));
     assert.equal(browserTrace.caseExecutions[1].result, 'PASSED');
+    assert.equal(browserTrace.verifyObservation.status, 'in_progress');
+    const independent = { status: 'NOT_AVAILABLE', sourceSha: sha, verifyObservation: { ...browserReceipt.verifyObservation, status: 'completed', conclusion: 'failure' }, productBrowser: browserReceipt.productBrowser };
+    const independentSite = join(root, 'independent-browser');
+    packSpecifications(independentSite, output, sha, independent);
+    const independentTrace = JSON.parse(readFileSync(join(independentSite, 'requirements/traceability/traceability.json'), 'utf8'));
+    assert.equal(independentTrace.verificationReceipt.status, 'NOT_AVAILABLE');
+    assert.equal(independentTrace.verifyObservation.conclusion, 'failure');
+    assert.equal(independentTrace.caseExecutions[1].result, 'PASSED');
     assert.equal(browserTrace.qualificationGates.G4.status, 'PARTIAL');
     assert.equal(browserTrace.caseExecutions[1].exactRuns[0].artifactId, 654);
     assert.equal(browserTrace.caseExecutions[1].exactRuns[0].attempt, 1);
