@@ -144,8 +144,8 @@ func supportsForms(fd int) bool {
 	return err == nil && width >= 20 && height >= 5
 }
 
-// Huh consumes background reports but does not request one for input and
-// selection. Request it while Huh owns the terminal and handles its reply.
+// Request the background only once per controlling-terminal session. Repeated
+// focus queries extend Bubble Tea's shutdown reply-drain window over SSH.
 type backgroundAwareField struct{ huh.Field }
 
 func (f backgroundAwareField) Focus() tea.Cmd {
@@ -184,6 +184,10 @@ func (t *terminal) runForm(fields ...huh.Field) error {
 			}
 			return tea.WindowSizeMsg{Width: width, Height: height}
 		}
+		if background, ok := msg.(tea.BackgroundColorMsg); ok {
+			t.backgroundKnown = true
+			t.backgroundDark = background.IsDark()
+		}
 		if key, ok := msg.(tea.KeyPressMsg); ok {
 			switch key.String() {
 			case "ctrl+c", "ctrl+d", "esc":
@@ -203,16 +207,22 @@ func (t *terminal) runForm(fields ...huh.Field) error {
 			}
 		}
 		program = append(program, tea.WithEnvironment(env))
-	} else {
-		for i, field := range fields {
-			fields[i] = backgroundAwareField{field}
-		}
+	} else if !t.backgroundRequested && len(fields) > 0 {
+		// The first focused field requests the background. Subsequent fields and
+		// forms reuse the observed palette; an unanswered query is not retried.
+		t.backgroundRequested = true
+		fields[0] = backgroundAwareField{fields[0]}
 	}
 	form := huh.NewForm(huh.NewGroup(fields...)).
 		WithProgramOptions(program...).
 		WithInput(file).
 		WithOutput(file).
-		WithTheme(huh.ThemeFunc(formTheme)).
+		WithTheme(huh.ThemeFunc(func(dark bool) *huh.Styles {
+			if t.backgroundKnown {
+				dark = t.backgroundDark
+			}
+			return formTheme(dark)
+		})).
 		WithKeyMap(keys).
 		WithShowHelp(false)
 	err = form.RunWithContext(t.ctx)
