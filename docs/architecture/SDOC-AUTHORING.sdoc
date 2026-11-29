@@ -1,0 +1,195 @@
+[DOCUMENT]
+MID: c5d0c1a0b8e34f71a2d3e4f500000001
+TITLE: SDoc執筆規約と設計文書の階層化
+UID: DOC-ARCHITECTURE-SDOC-AUTHORING
+OPTIONS:
+  ENABLE_MID: True
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @codexia
+
+[[SECTION]]
+MID: c5d0c1a0b8e34f71a2d3e4f500000002
+UID: DOC-ARCHITECTURE-SDOC-AUTHORING-purpose
+TITLE: 目的と適用範囲
+
+[TEXT]
+MID: c5d0c1a0b8e34f71a2d3e4f500000003
+STATEMENT: >>>
+**種別: 規範的な文書執筆規約。** 所有領域は文書ガバナンス、対象読者は設計者・実装者・レビュアー・エージェントである。製品の振る舞い、既存の要求、CIの検証義務、専門モデルの意味を変更するものではない。[LINK: DOC-ARCHITECTURE-DOCUMENTATION-AUTHORITY, 設計書の正本と保守規則] に従い、[LINK: DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN, 仕様ツールチェーン] のネイティブSDoc採用を日常の執筆・レビューに具体化する。
+
+設計正本は人間が読んで判断し、実装に先立ち承認するための設計図である。実装・テスト・生成HTML・CIログは適合を観測する資料であり、設計を逆生成して正本にしない。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: c5d0c1a0b8e34f71a2d3e4f500000004
+UID: DOC-ARCHITECTURE-SDOC-AUTHORING-language
+TITLE: 言語と表記
+
+[TEXT]
+MID: c5d0c1a0b8e34f71a2d3e4f500000005
+STATEMENT: >>>
+Codexia自身が維持する設計、要求、運用、検証文書の人間向け記述は日本語を標準とする。新規文書および実質改訂する節では、文書名、節名、要求文、説明、理由、表見出し、図の表示ラベル、コメント、受入条件を日本語で統一する。既存英語文書は意味を保持した領域単位の改訂で収束させ、翻訳のためだけに未採用仕様を採用済みに変えない。
+
+| 対象 | 表記規則 |
+| --- | --- |
+| 技術用語 | 日本語で意味を説明し、一般的な略語・製品名・プロトコル名は原表記を維持する |
+| UID、MID、REQ/OBL/TEST ID、タグ、フィールド名、列挙値 | 機械処理上の正規値を維持し翻訳しない |
+| API名、パス、コマンド、環境変数、コード、エラー文字列 | 実際の識別子を原表記で記載する |
+| 外部資料・引用・固定形式 | 原文やツール契約を保持し、必要に応じ日本語の説明を添える |
+| 状態表示 | 人間向け日本語表示と機械可読値を区別する。例: 対応付け済み・未検証（MAPPED_UNVERIFIED） |
+
+同じ概念に複数の翻訳を乱用しない。断定・禁止・条件・未採用・未確認を区別する。「できる」「適切」「必要に応じて」だけでは受入条件にしない。外部配布物、ライセンス、生成物、既存の機械入力、GitHubが要求する固定のテンプレート項目は一律翻訳しない。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: c5d0c1a0b8e34f71a2d3e4f500000006
+UID: DOC-ARCHITECTURE-SDOC-AUTHORING-hierarchy
+TITLE: 文書の階層と責務
+
+[TEXT]
+MID: c5d0c1a0b8e34f71a2d3e4f500000007
+STATEMENT: >>>
+階層はファイルサイズではなく、設計の抽象度と所有責任で定める。
+
+| 階層 | 役割 | 記載内容 |
+| --- | --- | --- |
+| 全体設計 | 製品と横断原則 | 目的、非目標、境界、基本構成、不可変条件 |
+| 領域基本設計 | サブシステムの責務 | 入出力、依存、状態、信頼境界、設計判断、詳細設計への導線 |
+| 領域詳細設計 | 独立して変更・検証できる契約 | 具体的な振る舞い、例外、制約、設計理由、受入条件 |
+| 運用手順 | 承認済み設計の利用方法 | 前提、操作、確認、失敗時の停止と復旧 |
+| 観測・証拠 | 適合と性能の実測 | CI artifact、PR、公開レポート。設計を上書きしない |
+
+上位は下位の要点と参照を持つが、同じ詳細要件を再掲して第二正本にしない。文書は既存領域に配置し、独立した変更理由・読者・受入責任があるとき分割する。行数だけで一律分割せず、関連の薄い章が連続する巨大文書、重複、循環した所有を避ける。文書の先頭で種別、所有領域、対象読者、対象と非目標を明らかにし、設計の概要から詳細に到達できるようにする。
+
+```mermaid
+flowchart TD
+  A[全体設計と横断原則] --> B[領域基本設計]
+  B --> C[領域詳細設計]
+  C --> D[実装と検証義務]
+  D --> E[適合・実行証拠]
+  C --> F[運用手順]
+  E -.->|設計改善の判断材料| B
+```
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: c5d0c1a0b8e34f71a2d3e4f500000008
+UID: DOC-ARCHITECTURE-SDOC-AUTHORING-native
+TITLE: ネイティブSDocの執筆
+
+[TEXT]
+MID: c5d0c1a0b8e34f71a2d3e4f500000009
+STATEMENT: >>>
+既存の共通Grammarを利用する。新しい独自DSLや文書ごとのGrammarを作らない。各ノードの役割は次のとおり。
+
+| 要素 | 用途 |
+| --- | --- |
+| DOCUMENT | 独立文書の識別、タイトル、設定、Grammarの参照 |
+| SECTION | 内容の意味的なまとまり。入れ子は見出し階層に対応させる |
+| TEXT | 設計説明、理由、表、図、手順、一般的な規範。独立した追跡が不要な説明 |
+| REQUIREMENT | 独立識別・承認・追跡を必要とする製品要求。既存要求登録簿の所有に従う |
+| OBLIGATION | 要求を検証可能な義務へ分解し、設計・実装・TESTへの関係を明示する |
+| TEST | 実行範囲を持つ登録済みの検証ケース。テスト実行そのものではない |
+
+文書冒頭は `[DOCUMENT]`、固有のMID、UID、意味のある日本語TITLE、既存の `ENABLE_MID: True` と `MARKUP: Markdown` の設定、`[GRAMMAR]` の `IMPORT_FROM_FILE: @codexia` を用いる。節は `[[SECTION]]` と `[[/SECTION]]` で囲み、MID・UID・TITLEを持たせる。複数行本文は `[TEXT]` の `STATEMENT: >>>` と終端 `<<<` で記述する（本書自体が実例である）。本文中でMarkdownの表、コードフェンス、箇条書き、リンクを使える。深いMarkdown見出しでSDocの節構造を代替しない。
+
+新しいMIDは重複しない32桁の16進識別子とし、要求・義務・テストの識別は既存の要求追跡規約と検証器に従う。既存UID/MIDは翻訳、改題、移動によって変更しない。新しい節UIDは文書の所有範囲内で安定した識別子を選ぶ。本文にはSDocのネイティブLINKで他ノードを参照する（本書冒頭の参照を例とする）。意味的な親子とsource relationは共通GrammarのRELATIONSで表し、閲覧用のリンクだけを検証証拠としない。
+
+要求・義務・テストの追加は [LINK: DOC-REQUIREMENTS-REQUIREMENTS-GOVERNANCE, 要求管理] と [LINK: DOC-REQUIREMENTS-STRICTDOC-TRACEABILITY, 追跡詳細設計] に従う。TITLEは識別子を繰り返すだけでなく内容を表す日本語を優先する。ただし既存のタイトルを機械処理が参照している場合は消費契約を確認してから変更する。実行結果を手入力して適合を認定しない。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: c5d0c1a0b8e34f71a2d3e4f50000000a
+UID: DOC-ARCHITECTURE-SDOC-AUTHORING-content
+TITLE: 設計記述の必須観点
+
+[TEXT]
+MID: c5d0c1a0b8e34f71a2d3e4f50000000b
+STATEMENT: >>>
+各設計対象に該当する観点を記述し、非該当の項目を空見出しとして量産しない。
+
+- 目的と非目標、責務、所有するデータ・契約、利用者と信頼境界。
+- 正常系、異常系、禁止される動作、前提、遷移、失敗と回復。
+- 依存する対象、依存の理由、入出力、排他・独立性、代替案を退ける理由。
+- 保証する性質と保証しない性質、観測可能な受入条件、対応する検証義務。
+
+設計図には目的、対象範囲、矢印や状態の意味を記載する。設計図と文章が別の契約を定義しないようにする。構成・信頼境界のLikeC4モデル、採用済み状態機械、APIワイヤ契約などの専門正本を再記述しない。Architecture Atlasへ掲載するMermaidは既存の [LINK: DOC-VERIFICATION-ARCHITECTURE-ATLAS, Atlasの生成契約] に従い、.mmdとcatalogの図ID・設計参照を管理する。SDoc内のMermaidフェンスだけでAtlas掲載が保証されるとはみなさない。同一図の独立編集コピーを作らず、本文と図の所有関係を明示する。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: c5d0c1a0b8e34f71a2d3e4f50000000c
+UID: DOC-ARCHITECTURE-SDOC-AUTHORING-ci-structure
+TITLE: CI/CD設計の階層化
+
+[TEXT]
+MID: c5d0c1a0b8e34f71a2d3e4f50000000d
+STATEMENT: >>>
+CI/CDは責務・依存・認定と、その領域固有の実行設計を分離する。次の表は文書配置の規範的目標であり、移動完了やCIの新規要件を主張しない。既存の契約を維持し、分割時に全文・参照・図・機械消費先の意味を照合する。
+
+| 正本または配置先 | 所有責務 |
+| --- | --- |
+| CI-CD.sdoc（既存UIDとパスを維持） | CI/CD基本設計、目的、保証境界、Workflow間DAG、責務一覧、依存の分類、詳細文書への参照 |
+| CI-EXECUTION.sdoc（分割先） | VerifyのJob/Task DAG、影響選択、Runner内の準備・並列・排他、Go/Swift・プロファイル・OCIの実行設計 |
+| CI-CERTIFICATION.sdoc（分割先） | 証跡、入力閉包、完全性、失敗状態、再利用、exact-source認定と公開認可 |
+| CI-RESOURCE-POLICY.sdoc（分割先） | Runner・ツールチェーン・キャッシュ・資源予算・キャンセル、性能最適化の採否原則 |
+| TEST-ARCHITECTURE-OPTIMIZATION.sdoc | 検証義務とテスト配置・品質。存在理由、削除・統合条件 |
+| E2E-EXECUTION.sdoc | Browser固有のfixture、プロファイル消費、実行と受入 |
+| CI-DASHBOARD.sdoc | 実測の収集、比較、可視化、クリティカルパス観測。設計DAGの第二正本ではない |
+| ARCHITECTURE-ATLAS.sdoc / PAGES-FUNCTION-INVENTORY.sdoc | 設計図の閲覧、Pagesの生成・観測・公開契約 |
+| OCI-RELEASE.sdoc / deployment領域の既存正本 | コンポーネント公開・配備の詳細と運用認可 |
+
+依存関係を要求する理由は、先行処理の成功、成果物消費、認定・認可、資源排他、非阻害の観測に分類する。観測は必須実行依存に変えない。CIの各検証は対応する要件・リスク・保証対象を持ち、検証の廃止・統合は保証の維持を示す。計算の重複は避けるが、独立信頼境界での再検証を省かない。性能は開発者への結果返却、マージ判断、失敗検出、累積Runner時間、公開・配備を別々に評価する。詳細の変更・採否は既存CI/CD契約を変更する承認に従い、文書分割だけで実行条件を緩和しない。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: c5d0c1a0b8e34f71a2d3e4f50000000e
+UID: DOC-ARCHITECTURE-SDOC-AUTHORING-presentation
+TITLE: 閲覧表示と日本語化の受入
+
+[TEXT]
+MID: c5d0c1a0b8e34f71a2d3e4f50000000f
+STATEMENT: >>>
+編集正本、標準HTML、検索、図の生成を分離する。閲覧時はタイトル・要求・設計本文を読み取りやすくし、管理メタデータと証跡を区別する。共通GrammarのHUMAN_TITLEを日本語化する目標と、列挙値・組込みラベル・ナビゲーションの日本語表示を区別する。フィールド名・状態値・UID/MID・JSONの関係を変更しない。
+
+まず現行固定版StrictDocの公式設定、Grammar、サポートされるテンプレート機能を確認する。実現可能な範囲を代表文書のHTMLとJSONで検証して採用し、標準機能で扱えない部分は未達として明示する。独自レンダラー、fork、HTMLを書き換える汎用基盤、別publisherは本規約で承認しない。日本語本文とUIDの検索、リンク遷移、図の描画、公開範囲、キーボード操作と既存アクセシビリティ要件を保つ。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: c5d0c1a0b8e34f71a2d3e4f500000010
+UID: DOC-ARCHITECTURE-SDOC-AUTHORING-validation
+TITLE: 改訂・分割の受入手順
+
+[TEXT]
+MID: c5d0c1a0b8e34f71a2d3e4f500000011
+STATEMENT: >>>
+改訂前に所有文書、既存UID/MID、参照元、実行契約の消費者、公開範囲を確認する。翻訳・構造整理・意味変更を区別し、意味変更は明示的に承認を得る。分割は節単位で移動し、既存の節UID/MIDを維持する。旧文書の重複本文は削除し、所有先への参照に置き換える。旧パス・公開anchorへの参照を調べて修復する。機械入力の参照先が変わる場合は同じPRで対応し、意味的に同等の検証を行う。
+
+| 受入観点 | 合格条件 |
+| --- | --- |
+| 内容 | 正常・異常・例外・禁止・理由・受入条件が欠落せず、意図しない意味変更なし |
+| 識別・追跡 | 既存UID/MID、REQ/OBL/TEST、relation、source・testの対応が維持される |
+| 所有 | 同一規範の独立編集コピーがなく、上位から下位へ辿れる |
+| 生成 | 既存StrictDoc検証、決定性、公開HTML/JSON、必要な図の描画が成功 |
+| 閲覧 | 日本語のタイトル・本文・検索、目次、元文書へのリンク、公開範囲を実際のPRプレビューで確認 |
+| 検証境界 | 実行していないものを合格とせず、変更影響の既存VerifyとPages契約を維持 |
+
+確認は既存の `scripts/strictdoc/verify.mjs` と固定依存を使用する。リポジトリルートで `node scripts/strictdoc/verify.mjs --help` により実行入口を確認し、既存Workflowが用意する固定版StrictDoc・依存・Chromium・base refに従って検証する。PRでは必要なrequirements-trace、VerifyおよびRepository Audit Pagesの成果物を確認する。公開プレビューは本番公開や製品適合を代替しない。レビューでは設計の意味を原文と照合し、構文成功や文字数の減少だけを受入証拠としない。作業順序、計測結果、実行ログはPRとartifactに残す。
+<<<
+
+[[/SECTION]]
