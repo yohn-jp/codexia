@@ -46,19 +46,19 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 7dbd2d274a7e1b79e4b564b3bc5f04bc
 UID: DOC-ARCHITECTURE-THREAT-MODEL-ownership-and-trust-boundaries
-TITLE: Ownership and trust boundaries
+TITLE: 責務と信頼境界
 
 [TEXT]
 MID: eca588c456d91a5a6542b57c74a5ae55
 STATEMENT: >>>
-- **Clients:** Desktop Web is the current supported authoring product; native iOS is the accepted target with development and automatic Xcode validation paused and device acceptance incomplete. Their local draft journals are separate recoverable stores, not manuscript authorities. Mobile Web and the Capacitor authentication bridge are retired. The [LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-7-implementation-slices-and-acceptance-gates, OAuth retirement procedure] covers historical registrations.
-- **Cloudflare edge:** Workers Static Assets and Tunnel/API ingress route traffic. Access protects the UI entry and never substitutes for Fastify's principal, project, object and effect authorization.
-- **Application and data:** Fastify admission, Better Auth, MCP, shared domain actions, the trusted optional module runtime and the PostgreSQL persistence adapter lead to PostgreSQL as the sole canonical data authority.
-- **Host operations:** The accepted target uses protected GitHub Actions, dedicated Cloudflare Access Service Auth, the shared Tunnel, pinned SSH and Ansible. Product routing has an independent fail-closed publication gate; the Cloudflare provider is a common availability domain, and finite-lifetime Service Tokens are distinct from federated ephemeral identities. The web UI, API and MCP adapter do not reach SSH or Ansible.
-- **Backup and offsite storage.** The existing host-locked `backup.sh` path handles PostgreSQL and history data. It transfers age-encrypted ciphertext to S3-compatible storage and verifies retrieved bytes and an independent protected receipt. Operational acceptance requires transfer and readback against the actual S3 destination and a restore on an independent recovery host. [LINK: DOC-DEPLOYMENT-BACKUP, Backup]
-- **Public Pages:** The existing Repository Audit Pages publisher exposes allowlisted static artifacts. The model treats this public boundary separately from the protected GitHub Actions workflow; G5 scans architecture inputs and generated public-source material for credential-like values.
+- **クライアント:** 現行の執筆プロダクトはDesktop Web。native iOSは採用済み目標だが開発・Xcode自動検証は停止中で、実機受入も未完了。端末内のdraft journalは復元可能な補助保存先であり原稿正本ではない。Mobile WebとCapacitor認証bridgeは廃止した。[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-7-implementation-slices-and-acceptance-gates, OAuth旧登録の廃止] を参照。
+- **Cloudflare edge:** Workers Static AssetsとTunnel/API ingressが通信を振り分ける。AccessはUIを保護するが、Fastifyのprincipal・project・object・effect認可に代わるものではない。
+- **アプリとデータ:** Fastify admission、Better Auth、MCP、共有domain action、信頼済み任意module runtime、PostgreSQL永続化adapterから構成し、PostgreSQLを確定済みアプリ状態の単一正本とする。
+- **ホスト運用:** 初回R4〜R6は独立SSH、VM内Bootstrap、OpenTofuと共通Ansibleで完結する。R8はローカルを先行し、後続Actionsは専用Access Service Auth、共有Tunnel、pin固定SSHから共通処理を起動する。製品公開ゲートは独立してfail closedとし、Cloudflareの障害は共通可用性リスクとして扱う。有限期限Service Tokenと連携認証の一時identityを区別する。Web UI、API、MCPからSSH、Ansible、OpenTofu、State DBにはアクセスさせない。
+- **バックアップと独立保存:** host lock下の `backup.sh` はPostgreSQL単独の確定データをage暗号化し、S3互換保存先へ転送する。取得したbytesと独立保護receiptを検証する。実保存先への転送・readbackと独立hostでの隔離復元を本番受入に要求する。旧history形式は復旧入力としない。[LINK: DOC-DEPLOYMENT-BACKUP, バックアップ]
+- **公開Pages:** Repository Audit Pagesはallowlistで許可した静的成果物のみを公開する。本番運用・保護Actionsとは別境界とし、G5はモデル入力・公開元の秘密らしき値を検知する。
 
-These groupings describe trust relationships in the design. Actual Cloudflare, publication gate, SSH, PostgreSQL, secret-store, S3 and restore-host configuration must be verified independently.
+これは設計上の信頼関係である。Cloudflare、公開ゲート、SSH、PostgreSQL、secret store、S3、独立復旧hostの実設定は別途実証する。
 <<<
 
 [[/SECTION]]
@@ -66,23 +66,23 @@ These groupings describe trust relationships in the design. Actual Cloudflare, p
 [[SECTION]]
 MID: b7954e034a9578006571d7d14fc05f8a
 UID: DOC-ARCHITECTURE-THREAT-MODEL-g5-static-verification
-TITLE: G5 static verification
+TITLE: G5の静的検証
 
 [TEXT]
 MID: f1f9670b108e3ae5afe71e5e76407ad2
 STATEMENT: >>>
-The scoped verifier runs LikeC4 syntax/semantic validation and structural boundary checks, checks the native architecture view in the LikeC4 model export, analyzes the Threagile model with the pinned image, checks required risk instances and suppression state, and scans public architecture inputs for secret-like values.
+G5はLikeC4構文・意味と信頼境界、正規architecture viewのexport、固定imageによるThreagile解析、必須リスク実体と抑制状態、および公開モデルへの秘密値混入を検査する。
 
-It injects a wrong LikeC4 trust boundary and a Desktop Web-to-host-SSH relation into separate fixtures. LikeC4 parses and exports both fixtures before the structural checks must reject them. It also marks a required risk as mitigated and inserts a synthetic bearer value. Missing verification identifiers, both boundary violations, risk suppression and secret exposure must be rejected. This proves that the static gate detects those model faults; it does not prove the live API, OAuth, UI, host, backup or restore implementation.
+負例としてLikeC4の不正な信頼境界とDesktop Webからhost SSHへの直接関係を別々に注入する。LikeC4が両方をparse/exportできても、構造検査は拒否しなければならない。さらに必須リスクを `mitigated` と偽装し、架空のbearer資格を挿入する。検証識別子の欠落、境界違反、リスクの不正抑制、秘密値露出をすべて拒否する。ただし、この静的検査は実API、OAuth、UI、host、backup、restoreの安全性を証明しない。
 
-Run from a clean source checkout:
+変更のないcheckoutから実行する。
 
 ```sh
 npm ci --prefix scripts/architecture --ignore-scripts --no-audit --no-fund
 node scripts/architecture/verify.mjs "$CODEXIA_ARCHITECTURE_EVIDENCE_DIR"
 ```
 
-`CODEXIA_ARCHITECTURE_EVIDENCE_DIR` must be outside the repository. The verifier writes the exact source SHA, input digests, tool identities and generated JSON outputs there. The evidence directory is not copied into Repository Audit Pages.
+`CODEXIA_ARCHITECTURE_EVIDENCE_DIR` はリポジトリ外に設ける。検証器は正確なsource SHA、入力digest、tool identity、生成JSONを保存する。証拠はRepository Audit Pagesにコピーしない。
 <<<
 
 [[/SECTION]]
