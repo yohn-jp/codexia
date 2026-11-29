@@ -805,12 +805,16 @@ func TestManagedEdgePolicyAndApplicationUpdatesUseVerifiedAccount(t *testing.T) 
 	provider := managedEdgeProvider{cf: cf, spec: spec}
 	id := "10000000-0000-4000-8000-000000000021"
 	for _, change := range []managedEdgeChange{
-		{Key: "update policy identity-probe", Method: http.MethodPut,
+		{
+			Key: "update policy identity-probe", Method: http.MethodPut,
 			Path: "accounts/" + spec.AccountID + "/access/policies/" + id,
-			Body: map[string]any{"name": "Codexia 2 identity-probe", "decision": "non_identity"}},
-		{Key: "update Access " + spec.Host, Method: http.MethodPut,
+			Body: map[string]any{"name": "Codexia 2 identity-probe", "decision": "non_identity"},
+		},
+		{
+			Key: "update Access " + spec.Host, Method: http.MethodPut,
 			Path: "accounts/" + spec.AccountID + "/access/apps/" + id,
-			Body: map[string]any{"name": "Codexia", "domain": spec.Host}},
+			Body: map[string]any{"name": "Codexia", "domain": spec.Host},
+		},
 	} {
 		if err := provider.Apply(context.Background(), change); err != nil {
 			t.Fatalf("expected declared resource update: %v", err)
@@ -823,9 +827,11 @@ func TestManagedEdgePolicyAndApplicationUpdatesUseVerifiedAccount(t *testing.T) 
 	if !slices.Equal(commands, []string{"policies", "applications"}) {
 		t.Fatalf("unexpected Cloudflare writes: %v", commands)
 	}
-	if err := provider.Apply(context.Background(), managedEdgeChange{Method: http.MethodPut,
-		Path: "accounts/" + spec.AccountID + "/access/service_tokens/" + id,
-		Body: map[string]any{"tags": map[string]string{managedEdgeServiceTagKey: "scope"}}}); err == nil {
+	if err := provider.Apply(context.Background(), managedEdgeChange{
+		Method: http.MethodPut,
+		Path:   "accounts/" + spec.AccountID + "/access/service_tokens/" + id,
+		Body:   map[string]any{"tags": map[string]string{managedEdgeServiceTagKey: "scope"}},
+	}); err == nil {
 		t.Fatal("non-declared token update was accepted")
 	}
 }
