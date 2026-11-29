@@ -23,7 +23,7 @@ async function main() {
   const deploymentConfigIdentity = process.env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY;
   const deploymentConfigMode = process.env.CODEXIA_DEPLOYMENT_CONFIG_MODE;
   if ((deploymentConfigIdentity !== undefined || deploymentConfigMode !== undefined) &&
-      (!/^[a-f0-9]{64}$/u.test(deploymentConfigIdentity ?? '') || !['repository', 'fixture'].includes(deploymentConfigMode))) {
+      (!/^[a-f0-9]{64}$/u.test(deploymentConfigIdentity ?? '') || !['repository', 'fixture', 'candidate'].includes(deploymentConfigMode))) {
     throw new Error('Invalid deployment configuration identity');
   }
   if (oauthConfig) process.env.VITE_CODEXIA_OAUTH_SCOPES = oauthConfig.scopes.join(' ');

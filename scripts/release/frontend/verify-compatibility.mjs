@@ -32,7 +32,7 @@ export function assertFrontendIdentity(identity) {
   }
   if (identity.deploymentConfigIdentity !== undefined || identity.deploymentConfigMode !== undefined) {
     assert.ok(typeof identity.deploymentConfigIdentity === 'string' && /^[a-f0-9]{64}$/u.test(identity.deploymentConfigIdentity) &&
-      ['repository', 'fixture'].includes(identity.deploymentConfigMode), 'Frontend deployment configuration identity is invalid');
+      ['repository', 'fixture', 'candidate'].includes(identity.deploymentConfigMode), 'Frontend deployment configuration identity is invalid');
   }
   return identity;
 }
