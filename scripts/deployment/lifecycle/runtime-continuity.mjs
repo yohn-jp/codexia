@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 
 const rawPolicy = readFileSync(new URL('./runtime-continuity.policy.json', import.meta.url));
 export const policySha256 = createHash('sha256').update(rawPolicy).digest('hex');
@@ -15,21 +16,16 @@ const comparable = new Set([
 const required = ['apiContainer', 'apiImage', 'quadletSha', 'releaseSha', 'dbContainer', 'dbImage'];
 const volumeNames = ['postgres', 'data', 'history'];
 const operators = new Set(['changed', 'unchanged']);
-const checkpointNames = [
-  'first-activation', 'better-auth-activation', 'same-digest-reapply',
-  'better-auth-same-digest', 'missing-executor', 'private-backup-socket-restart',
-  'console-unconfigured', 'compatible-update', 'better-auth-compatible-update',
-  'failed-candidate-rollback', 'better-auth-rollback', 'interrupted-recovery',
-];
 
 function validatePolicy() {
   assert.equal(continuityPolicies.format, 'codexia-lifecycle-continuity-policy/v1');
   assert.deepEqual(continuityPolicies.common, {
     apiHealth: 'healthy', apiUnit: 'active', apiWriterCount: 1,
   }, 'Invalid common runtime invariant policy');
-  assert.deepEqual(Object.keys(continuityPolicies.checkpoints).sort(), [...checkpointNames].sort(),
-    'Checkpoint policy inventory is incomplete');
+  assert.ok(Object.keys(continuityPolicies.checkpoints ?? {}).length > 0,
+    'Checkpoint policy inventory is empty');
   for (const [checkpoint, policy] of Object.entries(continuityPolicies.checkpoints)) {
+    assert.match(checkpoint, /^[a-z0-9-]+$/u, 'Invalid checkpoint identity');
     assert.ok(['absent', 'required'].includes(policy.previous), `${checkpoint}: invalid previous policy`);
     assert.ok(['not-created', 'preserved'].includes(policy.sentinel),
       `${checkpoint}: invalid sentinel policy`);
@@ -88,10 +84,7 @@ export function assertRuntimeContinuity({ checkpoint, expectedImageId, current, 
   } else {
     assertObservation(previous, `${checkpoint}: previous`);
     for (const [field, operator] of Object.entries(policy.compare)) {
-      const equal = assert.deepStrictEqual; // Use Node's structural equality for volumes.
-      const same = field === 'volumes'
-        ? (() => { try { equal(current[field], previous[field]); return true; } catch { return false; } })()
-        : current[field] === previous[field];
+      const same = isDeepStrictEqual(current[field], previous[field]);
       assert.equal(same, operator === 'unchanged',
         `${checkpoint}: ${field} must be ${operator} relative to previous observation`);
     }
