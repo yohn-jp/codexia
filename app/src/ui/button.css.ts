@@ -29,11 +29,29 @@ export const buttonStyle = recipe({
           '&:hover:not(:disabled)': { color: 'var(--button-foreground)', background: 'var(--accent-strong)' },
         },
       },
+      quietMuted: {
+        borderColor: 'var(--line)',
+        color: 'var(--muted)',
+        background: 'transparent',
+        selectors: {
+          '&:hover:not(:disabled)': {
+            borderColor: 'var(--accent)',
+            color: 'var(--accent-strong)',
+            background: 'var(--surface-selected)',
+          },
+        },
+      },
       danger: {
         borderColor: 'var(--danger-border)',
         color: 'var(--danger-foreground)',
         background: 'var(--danger-bg)',
         selectors: { '&:hover:not(:disabled)': { background: 'var(--danger-hover)' } },
+      },
+      dangerOutline: {
+        borderColor: 'var(--danger-border)',
+        color: 'var(--error-text)',
+        background: 'var(--paper)',
+        selectors: { '&:hover:not(:disabled)': { background: 'var(--error-bg)' } },
       },
       chrome: {
         borderColor: 'transparent',
