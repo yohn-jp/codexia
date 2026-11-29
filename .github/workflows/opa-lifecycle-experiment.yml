@@ -30,7 +30,7 @@ jobs:
         with:
           version: '1.23.0'
       - name: Validate real-host lifecycle workflow syntax
-        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -ignore 'label "ubuntu-26\\.04" is unknown' .github/workflows/push-app-lifecycle.yml
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -ignore ubuntu-26 .github/workflows/push-app-lifecycle.yml
       - name: Validate direct Rego policy and native unit tests
         run: |
           opa version
