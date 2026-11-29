@@ -111,35 +111,6 @@ globalStyle('.topbar', {
   background: 'var(--paper)',
 });
 globalStyle('.brand', { color: 'var(--accent-strong)', fontSize: '1.2rem', fontWeight: '750', textDecoration: 'none' });
-globalStyle('.theme-control', {
-  display: 'inline-flex',
-  alignItems: 'center',
-  gap: '0.4rem',
-  color: 'var(--muted)',
-  fontSize: '0.8rem',
-  whiteSpace: 'nowrap',
-});
-globalStyle('.theme-control select', {
-  maxInlineSize: '100%',
-  minHeight: '2.75rem',
-  padding: '0.35rem 0.5rem',
-  borderColor: 'var(--input-border)',
-  borderRadius: '0.35rem',
-  color: 'var(--ink)',
-  background: 'var(--paper)',
-});
-globalStyle('.theme-error', {
-  position: 'absolute',
-  top: '100%',
-  right: '1rem',
-  zIndex: '4',
-  padding: '0.35rem 0.55rem',
-  border: '1px solid var(--error-border)',
-  borderRadius: '0.35rem',
-  color: 'var(--error-text)',
-  background: 'var(--error-bg)',
-  fontSize: '0.75rem',
-});
 globalStyle('.topbar-status', {
   flex: '1',
   minWidth: '0',
@@ -521,7 +492,6 @@ globalStyle('.manuscript-input, .cm-scroller, .cm-content, .manuscript-preview',
 });
 globalStyle('.topbar', { '@media': { '(max-width: 640px)': { alignItems: 'flex-start', flexWrap: 'wrap' } } });
 globalStyle('.topbar-status', { '@media': { '(max-width: 640px)': { order: '3', flexBasis: '100%' } } });
-globalStyle('.theme-control', { '@media': { '(max-width: 640px)': { marginLeft: 'auto' } } });
 globalStyle('.workspace-grid', { '@media': { '(max-width: 640px)': { gridTemplateColumns: '1fr' } } });
 globalStyle('.sidebar', { '@media': { '(max-width: 640px)': { borderRight: '0', borderBottom: '1px solid var(--line)' } } });
 globalStyle('.tree', { '@media': { '(max-width: 640px)': { maxHeight: '17rem', overflow: 'auto' } } });

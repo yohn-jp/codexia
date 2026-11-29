@@ -4639,6 +4639,7 @@ export function PersistenceWorkspace({
             <JobInbox />
             <ThemeControl
               mode={theme}
+              placement="header"
               error={themeError}
               onChange={next => {
                 setTheme(next);
@@ -4651,8 +4652,10 @@ export function PersistenceWorkspace({
                 }
               }}
             />
-            <button
+            <Button
               type="button"
+              tone="chrome"
+              size="dense"
               onClick={() =>
                 void protectTransition().then(allowed => {
                   if (allowed) onSignOut();
@@ -4660,7 +4663,7 @@ export function PersistenceWorkspace({
               }
             >
               ログアウト
-            </button>
+            </Button>
           </>
         }
         documentTitle={active?.document.title}
