@@ -69,6 +69,7 @@ on:
       - 'scripts/deployment/admission/certificate.mjs'
       - 'scripts/deployment/handoff/verify-push.mjs'
       - 'scripts/deployment/lifecycle/app*.mjs'
+      - 'scripts/deployment/lifecycle/outcome.mjs'
       - 'scripts/performance/api-startup.mjs'
       - 'scripts/performance/oci-startup.mjs'
       - 'scripts/deployment/lifecycle/auth-oidc.mjs'
