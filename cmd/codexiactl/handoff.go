@@ -60,7 +60,11 @@ func chooseHandoff(o operator, existingRecipient string) (*ownerHandoff, error) 
 		switch method {
 		case 0:
 			o.Notice("Ask the Owner to share only their age public recipient (age1…). The Owner keeps their private key on their trusted device.")
-			recipient, err = o.Ask("Enter the Owner's independently verified age public recipient (age1…).")
+			if input, ok := o.(interface{ AskAgeRecipient() (string, error) }); ok {
+				recipient, err = input.AskAgeRecipient()
+			} else {
+				recipient, err = o.Ask("Enter the Owner's independently verified age public recipient (age1…).")
+			}
 			if err != nil {
 				return nil, err
 			}
