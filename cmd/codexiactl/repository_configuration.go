@@ -98,7 +98,7 @@ func (c repositoryDeploymentConfig) identity(target githubTarget) (string, error
 
 func rejectEnvironmentDeploymentConfigOverrides(snapshot githubSnapshot) error {
 	for _, env := range []struct {
-		name string
+		name      string
 		variables map[string]string
 	}{
 		{bootstrapEnvironment, snapshot.Bootstrap.Variables},

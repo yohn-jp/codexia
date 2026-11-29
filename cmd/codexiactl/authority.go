@@ -22,13 +22,13 @@ var releaseVersion = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]
 // productionContract belongs to the selected repository's exact protected main.
 // It is passed explicitly so different targets cannot share observed settings.
 type productionContract struct {
-	PublicOrigin       string
-	ManagementHostname string
-	ServiceUID         int
-	edge               cloudflareContract
-	observedConfig     repositoryDeploymentConfig
-	configuration      repositoryDeploymentConfig
-	configIdentity     string
+	PublicOrigin         string
+	ManagementHostname   string
+	ServiceUID           int
+	edge                 cloudflareContract
+	observedConfig       repositoryDeploymentConfig
+	configuration        repositoryDeploymentConfig
+	configIdentity       string
 	allowIdentityUpgrade bool
 }
 
