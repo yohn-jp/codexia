@@ -335,6 +335,13 @@ NODE
   else
     echo "API startup profile collection unavailable for $key" >&2
   fi
+  # One alternating client comparison per lane, against the already-admitted
+  # healthy API. The production probe and Podman timer remain unchanged.
+  if [[ "$key" == first-activation || "$key" == better-auth-activation ]]; then
+    rootless_podman exec -i "$container_id" node --input-type=module - \
+      < "$repo_root/scripts/performance/healthcheck.mjs" |
+      tee "$RUNNER_TEMP/codexia-push-app-lifecycle/healthcheck-comparison-bounded.log"
+  fi
 }
 cleanup() {
   local status=$?

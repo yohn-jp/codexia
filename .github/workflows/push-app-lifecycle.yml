@@ -70,6 +70,7 @@ on:
       - 'scripts/deployment/handoff/verify-push.mjs'
       - 'scripts/deployment/lifecycle/app*.mjs'
       - 'scripts/performance/api-startup.mjs'
+      - 'scripts/performance/healthcheck.mjs'
       - 'scripts/deployment/lifecycle/auth-oidc.mjs'
       - 'scripts/ci/evidence/artifact-selection.mjs'
       - 'scripts/ci/evidence/download-artifacts.mjs'
