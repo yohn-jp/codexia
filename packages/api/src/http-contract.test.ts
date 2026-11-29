@@ -37,7 +37,9 @@ test('all generated HTTP route schemas resolve to compiled functions', async t =
 
 test('standalone wire validation and serialization match the existing Fastify compiler semantics', async t => {
   const apps = [contractApp(), contractApp(dynamicController)];
-  const createProject = httpContract.routes.find(route => route.method === 'POST' && route.url === '/api/v1/persistence/projects');
+  const createProject = httpContract.routes.find(
+    route => route.method === 'POST' && route.url === '/api/v1/persistence/projects',
+  );
   const listDocuments = httpContract.routes.find(
     route => route.method === 'GET' && route.url === '/api/v1/persistence/projects/:projectId/documents',
   );
