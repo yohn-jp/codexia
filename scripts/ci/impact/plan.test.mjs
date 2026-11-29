@@ -136,12 +136,15 @@ test('PR paths and completed-Verify release impact retain component build inputs
   }
 });
 
-test('[TEST-QUAL-001-001] disposable app lifecycle admits only deployment-relevant PR inputs', () => {
+test('[TEST-QUAL-001-001] disposable app lifecycle admits only deployment-relevant PR inputs', async () => {
   const workflow = parse(readFileSync(new URL('../../../.github/workflows/push-app-lifecycle.yml', import.meta.url), 'utf8'));
   const paths = workflow.on.pull_request.paths;
   assert.ok(Object.hasOwn(workflow.on, 'workflow_dispatch'));
-  assert.deepEqual(workflow.jobs.lifecycle.strategy.matrix.scenario, ['app', 'auth'],
-    'admitted PRs must preserve both independent state-transition lanes');
+  const { REQUIRED_LIFECYCLE_PROOFS } = await import('../../deployment/lifecycle/outcome.mjs');
+  const lanes = workflow.jobs.lifecycle.strategy.matrix.scenario;
+  assert.equal(new Set(lanes).size, lanes.length, 'duplicate host-lifecycle scenario');
+  assert.deepEqual(new Set(lanes), new Set(Object.keys(REQUIRED_LIFECYCLE_PROOFS)),
+    'every scenario with required real-host proof must be scheduled');
   for (const file of [
     'packages/api/src/server.ts',
     'packages/api/src/better-auth.ts',
