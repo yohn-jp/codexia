@@ -733,7 +733,8 @@ test("refreshing the outline keeps open input when its document is removed elsew
     };
   });
   const manuscript = "Unprotected input in the removed document.";
-  await editor(page).fill(manuscript);
+  await replaceEditor(page, manuscript);
+  await expectEditor(page, manuscript);
   await expect(page.getByText("この入力はまだ保護されていません", { exact: true })).toBeVisible();
   const removed = await f.fetch(documentPath(f, f.two.document.id), { method: "DELETE", data: { expectedVersion: f.two.document.version } });
   expect(removed.ok()).toBe(true);
