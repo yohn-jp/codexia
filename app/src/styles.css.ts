@@ -26,28 +26,6 @@ globalStyle('.eyebrow', { margin: '0', color: 'var(--muted)', fontSize: '0.84rem
 globalStyle('.status', { minHeight: '1.5rem', margin: '0.25rem 0', color: 'var(--muted)', lineHeight: '1.5' });
 globalStyle('.status[data-kind="error"]', { color: 'var(--error)' });
 globalStyle('.status[data-kind="success"]', { color: 'var(--success)' });
-globalStyle('.workspace', { minHeight: '100vh' });
-globalStyle('.tree h2, .recovery-panel h2', { margin: '0 0 0.8rem', fontSize: '1rem' });
-globalStyle('.recovery-list', { padding: '0', margin: '0', listStyle: 'none' });
-globalStyle('.muted-list-item', { padding: '0.5rem', color: 'var(--muted)', fontSize: '0.86rem' });
-globalStyle('.tree', { paddingTop: '1rem' });
-globalStyle('.tree details', { margin: '0.45rem 0' });
-globalStyle('.tree summary', { minHeight: '2rem', padding: '0.35rem 0', cursor: 'pointer', fontSize: '0.9rem', fontWeight: '650' });
-globalStyle('.empty-state', { maxWidth: '42rem', margin: '15vh auto', color: 'var(--muted)', textAlign: 'center' });
-globalStyle('.empty-state h1', { color: 'var(--ink)' });
-globalStyle('.recovery-panel', { marginTop: '1rem', paddingTop: '1rem', borderTop: '1px solid var(--line)' });
-globalStyle('.recovery-panel p', { color: 'var(--muted)', fontSize: '0.85rem', lineHeight: '1.5' });
-globalStyle('.recovery-list', { display: 'grid', gap: '0.55rem' });
-globalStyle('.recovery-list li', {
-  display: 'grid',
-  gap: '0.15rem',
-  padding: '0.6rem',
-  border: '1px solid var(--line)',
-  borderRadius: '0.45rem',
-  background: 'var(--paper)',
-  overflowWrap: 'anywhere',
-});
-globalStyle('.recovery-list span, .recovery-list small', { color: 'var(--muted)', fontSize: '0.76rem' });
 globalStyle('.ruby-line', { minHeight: '1em', margin: '0 0 0.55em' });
 globalStyle('ruby', { rubyPosition: 'over' });
 globalStyle('rt', { color: 'var(--ruby-muted)', fontSize: '0.55em' });
@@ -113,11 +91,10 @@ globalStyle('.contribution-card', {
   background: 'var(--proposal-bg)',
 });
 globalStyle('.contribution-card h3', { margin: '0 0 0.55rem', fontSize: '0.92rem' });
-globalStyle('.tree', { '@media': { '(max-width: 640px)': { maxHeight: '17rem', overflow: 'auto' } } });
 globalStyle('*, *::before, *::after', {
   '@media': { '(prefers-reduced-motion: reduce)': { scrollBehavior: 'auto !important' as unknown as CSSProperties['scrollBehavior'] } },
 });
-globalStyle('body, .workspace', { '@media': { print: { background: 'white' } } });
+globalStyle('body', { '@media': { print: { background: 'white' } } });
 globalStyle(
   '.status, .scratch-panel, .proposal-review, .contribution-host',
   { '@media': { print: { display: 'none !important' } } },

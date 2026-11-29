@@ -39,3 +39,19 @@ export const notificationRow = style({ display: 'flex', alignItems: 'flex-start'
 export const notificationContent = style({ minWidth: '0', overflowWrap: 'anywhere' });
 export const notificationBody = style({ marginBlock: '0.35rem', whiteSpace: 'pre-wrap' });
 export const footer = style({ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', marginBlockStart: '1rem' });
+
+export const panel = style({ marginTop: '1rem', paddingTop: '1rem', borderTop: '1px solid var(--line)' });
+/** Panel body text: loading, empty and list detail copy share one size and line height. */
+export const detail = style({ color: 'var(--muted)', fontSize: '0.85rem', lineHeight: '1.5' });
+export const mutedItem = style({ padding: '0.5rem', color: 'var(--muted)', fontSize: '0.85rem', lineHeight: '1.5' });
+export const list = style({ display: 'grid', gap: '0.55rem', padding: '0', margin: '0', listStyle: 'none' });
+export const entry = style({
+  display: 'grid',
+  gap: '0.15rem',
+  padding: '0.6rem',
+  border: '1px solid var(--line)',
+  borderRadius: '0.45rem',
+  background: 'var(--paper)',
+  overflowWrap: 'anywhere',
+});
+export const listMeta = style({ color: 'var(--muted)', fontSize: '0.76rem' });

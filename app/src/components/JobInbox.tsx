@@ -4,15 +4,21 @@ import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { StatusMessage } from '../ui/StatusMessage';
 import {
+  detail,
   dialog,
+  entry,
   footer,
   header,
   jobProgress,
+  list,
+  listMeta,
+  mutedItem,
   notificationBody,
   notificationContent,
   notificationHeader,
   notificationItem,
   notificationRow,
+  panel,
   resultContent,
   title,
   unreadCountBadge,
@@ -101,27 +107,27 @@ function formatResult(result: unknown): string {
 function JobRecord({ job }: { job: PublicJob }) {
   const progress = job.progress;
   return (
-    <li>
+    <li className={entry}>
       <strong>{job.type}</strong>
-      <Badge tone={job.status === 'error' ? 'neutral' : 'current'}>{statusLabel(job.status)}</Badge>
-      <small>{formatWhen(job.updatedAt)}</small>
+      <Badge tone={job.status === 'error' ? 'neutral' : 'current'} className={listMeta}>{statusLabel(job.status)}</Badge>
+      <small className={listMeta}>{formatWhen(job.updatedAt)}</small>
       {job.status === 'running' || job.status === 'queued' ? (
         typeof progress === 'number' ? (
           <div className={jobProgress}>
             <progress max={1} value={progress} aria-label={`${job.type} の進行状況`} />
-            <span>{Math.round(progress * 100)}%</span>
+            <span className={listMeta}>{Math.round(progress * 100)}%</span>
           </div>
         ) : (
-          <span className="eyebrow">進行状況はありません</span>
+          <span className={`eyebrow ${listMeta}`}>進行状況はありません</span>
         )
       ) : null}
       {job.error ? (
-        <StatusMessage tone="error" role="alert">
+        <StatusMessage tone="error" role="alert" className={detail}>
           {job.error}
         </StatusMessage>
       ) : null}
       {job.errorCode ? (
-        <p className="eyebrow">
+        <p className={`eyebrow ${detail}`}>
           <code>{job.errorCode}</code>
           {job.retryable ? ' · 再試行できます' : ''}
         </p>
@@ -404,16 +410,16 @@ export function JobInbox({ canWrite = true }: { canWrite?: boolean }) {
           </StatusMessage>
         ) : null}
 
-        <section className="recovery-panel" aria-labelledby="job-history-title">
+        <section className={panel} aria-labelledby="job-history-title">
           <h3 id="job-history-title">ジョブ履歴</h3>
           {loading && jobs.length === 0 ? (
-            <p className="loading" role="status">
+            <p className={`loading ${detail}`} role="status">
               読み込み中…
             </p>
           ) : jobs.length === 0 ? (
-            <p className="muted-list-item">ジョブはまだありません。</p>
+            <p className={mutedItem}>ジョブはまだありません。</p>
           ) : (
-            <ul className="recovery-list">
+            <ul className={list}>
               {jobs.map(job => (
                 <JobRecord key={job.id} job={job} />
               ))}
@@ -421,24 +427,24 @@ export function JobInbox({ canWrite = true }: { canWrite?: boolean }) {
           )}
         </section>
 
-        <section className="recovery-panel" aria-labelledby="job-notifications-title">
+        <section className={panel} aria-labelledby="job-notifications-title">
           <div className={notificationHeader}>
             <h3 id="job-notifications-title">通知</h3>
             <span className="eyebrow">未読 {unreadCount} 件</span>
           </div>
           {items.length === 0 ? (
-            <p className="muted-list-item">通知はまだありません。</p>
+            <p className={mutedItem}>通知はまだありません。</p>
           ) : (
-            <ul className="recovery-list">
+            <ul className={list}>
               {items.map(item => (
-                <li className={notificationItem({ read: item.read })} key={item.id}>
+                <li className={`${entry} ${notificationItem({ read: item.read })}`} key={item.id}>
                   <div className={notificationRow}>
                     <div className={notificationContent}>
                       <strong>{item.title}</strong>{' '}
-                      <Badge tone={item.status === 'error' ? 'neutral' : 'current'}>{item.status === 'error' ? '失敗' : '完了'}</Badge>{' '}
-                      {!item.read ? <Badge>未読</Badge> : null}
-                      <p className={notificationBody}>{item.body}</p>
-                      <small>{formatWhen(item.createdAt)}</small>
+                      <Badge tone={item.status === 'error' ? 'neutral' : 'current'} className={listMeta}>{item.status === 'error' ? '失敗' : '完了'}</Badge>{' '}
+                      {!item.read ? <Badge className={listMeta}>未読</Badge> : null}
+                      <p className={`${notificationBody} ${detail}`}>{item.body}</p>
+                      <small className={listMeta}>{formatWhen(item.createdAt)}</small>
                     </div>
                     {!item.read ? (
                       <Button
