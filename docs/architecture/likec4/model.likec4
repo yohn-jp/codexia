@@ -88,7 +88,7 @@ model {
       #data
       metadata { trustBoundary 'data' }
     }
-    history = database 'Legacy host history volume (until DB consolidation acceptance)' {
+    state = database 'OpenTofu encrypted State (dedicated PostgreSQL DB / Role)' {
       #data
       metadata { trustBoundary 'data' }
     }
@@ -106,21 +106,21 @@ model {
     }
   }
 
-  operations = system 'Protected GitHub Actions deployment path' {
+  operations = system 'VM-local deployment and future R8 Actions adapter' {
     #operations
     metadata { trustBoundary 'operations' }
-    workflow = container 'GitHub Actions protected admission' {
+    workflow = container 'GitHub Actions certification / future R8 adapter' {
       #operations
       metadata { trustBoundary 'operations' }
       verify = component 'Verify and exact-source certificate' {
         #operations
         metadata { trustBoundary 'operations' }
       }
-      release = component 'Backend release workflow (digest publication)' {
+      release = component 'Certified immutable Full Backend and Frontend publication' {
         #operations
         metadata { trustBoundary 'operations' }
       }
-      admission = component 'Protected deployment admission' {
+      admission = component 'Future R8 Actions admission adapter' {
         #operations
         metadata { trustBoundary 'operations' }
       }
@@ -129,7 +129,23 @@ model {
       #operations
       metadata { trustBoundary 'operations' }
     }
-    ansible = component 'Pinned SSH and Ansible desired state' {
+    operator = person 'Deployment operator / independent SSH' {
+      #operations
+      metadata { trustBoundary 'operations' }
+    }
+    bootstrap = component 'VM-local one-shot Node.js Bootstrap / official cf' {
+      #operations
+      metadata { trustBoundary 'host-operations' }
+    }
+    tofu = component 'OpenTofu Cloudflare Provider' {
+      #operations
+      metadata { trustBoundary 'host-operations' }
+    }
+    local = component 'VM-local common deployment admission and artifact verification' {
+      #operations
+      metadata { trustBoundary 'host-operations' }
+    }
+    ansible = component 'Common Ansible desired state and host lock' {
       #operations
       metadata { trustBoundary 'operations' }
     }
@@ -169,16 +185,24 @@ model {
   github -> operations.workflow.verify 'Provides the main source for verification'
   operations.workflow.verify -> operations.workflow.release 'Provides the exact-source certificate'
   operations.workflow.release -> ghcr 'Publishes the immutable Full image by digest'
-  ghcr -> operations.workflow.admission 'Supplies the digest-pinned image'
-  operations.workflow.admission -> operations.ansible 'Runs the admitted deployment workflow'
-  operations.workflow -> operations.ansible 'Runs the admitted deployment workflow'
-  operations.ansible -> operations.managementIngress 'Uses dedicated protected Environment Service Auth and pinned SSH'
+  ghcr -> operations.local 'Supplies the certified digest-pinned image'
+  operations.workflow.release -> operations.local 'Supplies the certified immutable Full Frontend archive'
+  operations.operator -> codexia.ssh 'Uses independently authenticated SSH'
+  codexia.ssh -> operations.bootstrap 'Starts one-shot VM-local Bootstrap'
+  operations.bootstrap -> operations.tofu 'Passes a temporary Account API Token obtained through cf'
+  operations.tofu -> codexia.state 'Uses encrypted State in separate database / role via Unix Socket'
+  operations.tofu -> edge 'Converges dedicated Cloudflare resources, not Worker versions'
+  operations.bootstrap -> operations.local 'Starts common R4–R6 deployment'
+  codexia.ssh -> operations.local 'Starts VM-local R8 update'
+  operations.workflow.admission -> operations.managementIngress 'Future R8: dedicated Environment Service Token and pinned SSH'
+  operations.local -> operations.ansible 'Runs shared admitted deployment with host lock'
+  operations.local -> edge.workers 'Publishes and verifies certified Full Frontend assets'
   operations.managementIngress -> codexia.ssh 'Forwards only SSH independently of product publication'
   operations.ansible -> codexia.podman 'Converges the protected Quadlet desired state'
   codexia.podman -> codexia.postgres 'Runs PostgreSQL with preserved volumes'
-  codexia.ssh -> codexia.backupExecutor 'Invokes the protected host-locked backup path'
+  operations.ansible -> codexia.backupExecutor 'Invokes the protected host-locked backup path'
   codexia.backupExecutor -> codexia.postgres 'Reads a quiesced PostgreSQL backup source'
-  codexia.backupExecutor -> codexia.history 'Current backup includes host history until replacement acceptance'
+  
   codexia.backupExecutor -> offsite.s3 'Uploads and re-reads age-encrypted ciphertext'
 }
 
@@ -193,7 +217,7 @@ views {
   }
 
   view operations-topology {
-    title 'Protected deployment topology'
+    title 'Local-first deployment topology and future Actions adapter'
     include github
     include ghcr
     include operations.**
@@ -203,7 +227,7 @@ views {
     include codexia.backupExecutor
     include codexia.podman
     include codexia.postgres
-    include codexia.history
+    include codexia.state
     include offsite.**
   }
 }
