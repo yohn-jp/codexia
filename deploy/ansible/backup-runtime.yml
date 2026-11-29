@@ -375,7 +375,8 @@
     PGPASSWORD: "{{ backup_admin_password }}"
   no_log: true
   changed_when: false
-  retries: 15
-  delay: 1
+  # Poll at 0.25 s granularity; the 15 s heartbeat budget is unchanged.
+  retries: 60
+  delay: 0.25
   until: backup_heartbeat.stdout == 't'
   when: "'RESTORED_EXECUTOR_FENCED' not in backup_activation.stdout_lines"

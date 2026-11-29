@@ -164,8 +164,9 @@
         argv: [systemctl, is-active, "user@{{ codexia_service_uid }}.service"]
       register: host_manager
       until: host_manager.rc == 0 and host_manager.stdout == 'active'
-      retries: 10
-      delay: 2
+      # Poll at 0.5 s granularity; the 20 s activation budget is unchanged.
+      retries: 40
+      delay: 0.5
       changed_when: false
     - name: Verify lingering is enabled
       ansible.builtin.command:
