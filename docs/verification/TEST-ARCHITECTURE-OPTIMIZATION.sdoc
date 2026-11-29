@@ -12,6 +12,8 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: ae2473e7524cb40574c971de27bb6b6a
 STATEMENT: >>>
+**新しいBootstrap/IaC検証境界:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] のNode.js Bootstrap+公式cf token発行+OpenTofu+PostgreSQL pg Backend+ローカルAnsibleを検証する。旧Go/codexiactlのテスト実装は移行中の観測資料であり、Go固有プロセス構造を新実装に強制しない。GitHub App/repo同定、TUI/JSON、Cloudflare専用資源の所有権、State消失後import、token秘密保護、plan/承認/冪等/中断回復、PostgreSQL role/lock、protected Actions handoffと本番認定不変条件は必ず置き換えて検証する。静的なツール名一致を成功証拠にしない。
+
 Normative test design contract. [LINK: DOC-VERIFICATION-CI-CD, CI/CD architecture] owns execution, selection, artifact identity and release certification; [Verification](https://github.com/yohn-jp/codexia/blob/main/docs/verification/README.md) owns local commands. 配備ライフサイクルの全状態遷移に対する論理ケースと証拠配置は [LINK: DOC-VERIFICATION-DEPLOYMENT-LIFECYCLE-VERIFICATION, 配備ライフサイクル検証契約] に定める。 Existing implementation and acceptance evidence are separate from the target. This contract does not authorize deletion of tests or weakening of any gate.
 <<<
 
