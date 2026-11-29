@@ -66,6 +66,7 @@ func runInit(ctx context.Context) (resultErr error) {
 	if err != nil {
 		return err
 	}
+	settings.allowIdentityUpgrade = true // Only init can plan the explicit, verified legacy target binding upgrade.
 	if settings.configIdentity == "" {
 		return needsAction("Both Repository Variables must be configured before installation")
 	}

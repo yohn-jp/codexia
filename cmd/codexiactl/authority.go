@@ -29,6 +29,7 @@ type productionContract struct {
 	observedConfig     repositoryDeploymentConfig
 	configuration      repositoryDeploymentConfig
 	configIdentity     string
+	allowIdentityUpgrade bool
 }
 
 type cloudflareContract struct {

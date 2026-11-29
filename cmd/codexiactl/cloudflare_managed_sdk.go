@@ -348,7 +348,8 @@ func (o *cloudflareObservation) converge(ctx context.Context, snapshot githubSna
 	if p == nil || guard == nil || registerConfiguration == nil {
 		return errors.New("cloudflare convergence requires a guarded provider session")
 	}
-	settings := productionContract{PublicOrigin: o.target.Origin, ManagementHostname: p.spec.ManagementHost, configIdentity: o.target.ConfigIdentity}
+	settings := productionContract{PublicOrigin: o.target.Origin, ManagementHostname: p.spec.ManagementHost,
+		configIdentity: o.target.ConfigIdentity, allowIdentityUpgrade: true}
 	bindings, err := protectedCloudflareBindings(snapshot, p.spec.Repository, settings)
 	if err != nil {
 		return err
