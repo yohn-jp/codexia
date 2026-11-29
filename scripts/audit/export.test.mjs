@@ -76,6 +76,8 @@ test('real Repomix packs immutable Git blobs, skips unsafe input, reuses only ve
     const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
     git('init', '-q'); git('config', 'user.name', 'Audit test'); git('config', 'user.email', 'audit@example.invalid');
     writeFileSync(join(repo, 'source.ts'), 'export const value = 1;\n');
+    mkdirSync(join(repo, 'docs'));
+    writeFileSync(join(repo, 'docs', 'design.md'), '# Design\n');
     mkdirSync(join(repo, 'evidence', 'run'), { recursive: true });
     writeFileSync(join(repo, 'evidence', 'run', 'scene.md'), 'historical fixture');
     for (const skill of ['modern-web-guidance', 'chrome-extensions']) {
@@ -131,9 +133,16 @@ test('real Repomix packs immutable Git blobs, skips unsafe input, reuses only ve
       assert.equal(Object.hasOwn(files, path), true, path);
       assert.ok(manifest.files.some(x => x.path === path), path);
     }
-    assert.equal(manifest.outputs.filter(x => x.name.startsWith('part-')).length, 3);
+    const docs = read('site1', second, 'repomix-docs.json');
+    assert.equal(docs.audit.sourceSha, second);
+    assert.equal(docs.audit.scope, 'docs/');
+    assert.deepEqual(docs.files, { 'docs/design.md': files['docs/design.md'] });
+    assert.ok(manifest.outputs.some(item => item.name === 'repomix-docs.json'));
+    assert.equal(existsSync(join(root,'site1','snapshots',first,'repomix-docs.json')),false);
+    assert.ok(manifest.outputs.filter(x => x.name.startsWith('part-')).length >= 3);
     const c = run('site2', [{branch:'main',sha:second}], '/does-not-exist');
     assert.equal(c.snapshots[second].status, 'partial');
+    assert.deepEqual(read('site2',second,'repomix-docs.json'),docs);
     assert.equal(existsSync(join(root, 'site2', 'snapshots', first)), false);
     assert.equal(existsSync(join(cache, first)), false);
     writeFileSync(join(cache, second, 'repomix.json'), 'tampered');

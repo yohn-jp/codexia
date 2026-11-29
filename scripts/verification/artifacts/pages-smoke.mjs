@@ -194,6 +194,21 @@ try {
   await new Promise(done => server.listen(0, '127.0.0.1', done));
   const base = 'http://127.0.0.1:' + server.address().port + prefix;
   browser = await chromium.launch({ executablePath: chromiumPath, headless: true });
+  if (process.env.CODEXIA_PAGES_REQUIRE_JAPANESE_FONT === 'true') {
+    const fontPage = await browser.newPage();
+    try {
+      await fontPage.setContent('<p id="font-proof" lang="ja" style="font-family: Noto Sans CJK JP">日本語の設計文書</p>');
+      await fontPage.evaluate(() => document.fonts.ready);
+      const cdp = await fontPage.context().newCDPSession(fontPage);
+      await cdp.send('DOM.enable');
+      await cdp.send('CSS.enable');
+      const { root } = await cdp.send('DOM.getDocument');
+      const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: '#font-proof' });
+      const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId });
+      assert.ok(fonts.length && fonts.every(font => font.familyName.includes('Noto Sans CJK JP') && font.glyphCount > 0),
+        'Chromium did not render the Japanese glyphs with the pinned font');
+    } finally { await fontPage.close(); }
+  }
   for (const viewport of viewports) {
     const page = await browser.newPage({ viewport, reducedMotion: 'reduce', hasTouch: viewport.width <= 390 });
     page.setDefaultTimeout(8000);
@@ -484,6 +499,9 @@ try {
     const repomix = audit.snapshots[main.sha].outputs.find(output => output.name === 'repomix.json');
     assert.ok(repomix);
     await assertDownload(page, page.locator('a[download][href="repomix.json"]'), repomix);
+    const docsPack = audit.snapshots[main.sha].outputs.find(output => output.name === 'repomix-docs.json');
+    assert.ok(docsPack, 'Main docs Repomix must be available');
+    await assertDownload(page, page.locator('a[download][href="repomix-docs.json"]'), docsPack);
     assert.equal(page.url(), snapshotUrl.href);
     await assertReflow(page, 'Source Snapshot');
     await capture('snapshot');
