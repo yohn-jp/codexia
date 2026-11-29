@@ -60,6 +60,24 @@
         | selectattr('Source', 'equalto', '/etc/codexia/postgres/010-create-app-role.sh')
         | selectattr('RW', 'equalto', false)
         | list | length) == 1
+      - >-
+        (base_runtime_db_container.mounts
+        | selectattr('Type', 'equalto', 'bind')
+        | list | length) == 3
+      - >-
+        (base_runtime_db_container.mounts
+        | selectattr('Destination', 'equalto', '/run/codexia-backup-postgresql')
+        | selectattr('Type', 'equalto', 'bind')
+        | selectattr('Source', 'equalto', home + '/.local/share/codexia-backup-postgres/socket')
+        | selectattr('RW', 'equalto', true)
+        | list | length) == 1
+      - >-
+        (base_runtime_db_container.mounts
+        | selectattr('Destination', 'equalto', '/run/codexia-backup-pg_hba.conf')
+        | selectattr('Type', 'equalto', 'bind')
+        | selectattr('Source', 'equalto', home + '/.local/share/codexia-backup-postgres/pg_hba.conf')
+        | selectattr('RW', 'equalto', false)
+        | list | length) == 1
       - base_runtime_db_secrets | length == 2
       - base_runtime_db_admin_secret_ids | length == 1
       - base_runtime_db_app_secret_ids | length == 1
