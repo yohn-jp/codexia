@@ -13,14 +13,6 @@ globalStyle('.st-studio-header-slot > h1', {
   whiteSpace: 'nowrap',
 });
 globalStyle('.st-studio-shell .st-workspace .eyebrow', { color: 'var(--muted)', fontSize: '11px' });
-globalStyle('.st-studio-shell .st-workspace .cm-editor', { color: 'var(--ink)', background: 'var(--folio)' });
-globalStyle('.st-studio-shell .st-workspace .cm-content', {
-  padding: '18px 8px',
-  fontFamily: 'var(--editor-font-family, var(--manuscript-serif))',
-  fontSize: 'var(--editor-font-size, 16px)',
-  lineHeight: 'var(--editor-line-height, 1.8)',
-  letterSpacing: 'var(--editor-letter-spacing, normal)',
-});
 globalStyle('.st-studio-shell :is(button, a, summary, select, [tabindex]):focus-visible', {
   outline: '3px solid var(--focus-ring)',
   outlineOffset: '2px',
