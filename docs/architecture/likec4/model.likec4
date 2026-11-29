@@ -106,21 +106,21 @@ model {
     }
   }
 
-  operations = system 'VM-local deployment and future R8 Actions adapter' {
+  operations = system 'VMローカル配備と将来のR8 Actions起動アダプター' {
     #operations
     metadata { trustBoundary 'operations' }
-    workflow = container 'GitHub Actions certification / future R8 adapter' {
+    workflow = container 'GitHub Actionsによる認定・将来のR8起動' {
       #operations
       metadata { trustBoundary 'operations' }
       verify = component 'Verify and exact-source certificate' {
         #operations
         metadata { trustBoundary 'operations' }
       }
-      release = component 'Certified immutable Full Backend and Frontend publication' {
+      release = component '認定済み不変Full Backend・Frontendの発行' {
         #operations
         metadata { trustBoundary 'operations' }
       }
-      admission = component 'Future R8 Actions admission adapter' {
+      admission = component '将来のR8 Actions配備受付' {
         #operations
         metadata { trustBoundary 'operations' }
       }
@@ -129,11 +129,11 @@ model {
       #operations
       metadata { trustBoundary 'operations' }
     }
-    operator = person 'Deployment operator / independent SSH' {
+    operator = person '配備運用者・独立SSH' {
       #operations
       metadata { trustBoundary 'operations' }
     }
-    bootstrap = component 'VM-local one-shot Node.js Bootstrap / official cf' {
+    bootstrap = component 'VM内の一時Node.js Bootstrap・公式cf' {
       #operations
       metadata { trustBoundary 'host-operations' }
     }
@@ -145,11 +145,11 @@ model {
       #operations
       metadata { trustBoundary 'host-operations' }
     }
-    local = component 'VM-local common deployment admission and artifact verification' {
+    local = component 'VM内の共通配備受付と成果物検証' {
       #operations
       metadata { trustBoundary 'host-operations' }
     }
-    ansible = component 'Common Ansible desired state and host lock' {
+    ansible = component '共通Ansible所望状態とhost lock' {
       #operations
       metadata { trustBoundary 'operations' }
     }
@@ -189,22 +189,22 @@ model {
   github -> operations.workflow.verify 'Provides the main source for verification'
   operations.workflow.verify -> operations.workflow.release 'Provides the exact-source certificate'
   operations.workflow.release -> ghcr 'Publishes the immutable Full image by digest'
-  ghcr -> operations.local 'Supplies the certified digest-pinned image'
-  operations.workflow.release -> operations.local 'Supplies the certified immutable Full Frontend archive'
-  operations.operator -> codexia.ssh 'Uses independently authenticated SSH'
-  codexia.ssh -> operations.bootstrap 'Starts one-shot VM-local Bootstrap'
-  operations.bootstrap -> operations.tofu 'Passes a temporary Account API Token obtained through cf'
-  operations.tofu -> codexia.state 'Uses encrypted State in separate database / role via Unix Socket'
+  ghcr -> operations.local '認定済みdigest固定イメージを供給'
+  operations.workflow.release -> operations.local '認定済み不変Full Frontendアーカイブを供給'
+  operations.operator -> codexia.ssh '独立認証済みSSHを使用'
+  codexia.ssh -> operations.bootstrap 'VM内の一時Bootstrapを起動'
+  operations.bootstrap -> operations.tofu 'cfで取得した一時Account API Tokenを渡す'
+  operations.tofu -> codexia.state 'Unix Socket経由で専用DB・Roleの暗号化Stateを使用'
   operations.tofu -> operations.cloudflareControl '専用Cloudflare資源を収束（Worker Versionは対象外）'
-  operations.bootstrap -> operations.local 'Starts common R4–R6 deployment'
-  codexia.ssh -> operations.local 'Starts VM-local R8 update'
-  operations.workflow.admission -> operations.managementIngress 'Future R8: dedicated Environment Service Token and pinned SSH'
-  operations.local -> operations.ansible 'Runs shared admitted deployment with host lock'
+  operations.bootstrap -> operations.local 'R4〜R6の共通配備を起動'
+  codexia.ssh -> operations.local 'VM内のR8更新を起動'
+  operations.workflow.admission -> operations.managementIngress '将来のR8：専用EnvironmentのService Tokenと固定SSH host key'
+  operations.local -> operations.ansible 'host lock下で承認済み共通配備を実行'
   operations.local -> operations.cloudflareControl '認定済みFull Frontend資産を公開・検証'
   operations.managementIngress -> codexia.ssh 'Forwards only SSH independently of product publication'
   operations.ansible -> codexia.podman 'Converges the protected Quadlet desired state'
   codexia.podman -> codexia.postgres 'Runs PostgreSQL with preserved volumes'
-  operations.ansible -> codexia.backupExecutor 'Invokes the protected host-locked backup path'
+  operations.ansible -> codexia.backupExecutor 'host lock下の保護されたバックアップ処理を起動'
   codexia.backupExecutor -> codexia.postgres 'Reads a quiesced PostgreSQL backup source'
   
   codexia.backupExecutor -> offsite.s3 'Uploads and re-reads age-encrypted ciphertext'
@@ -221,7 +221,7 @@ views {
   }
 
   view operations-topology {
-    title 'Local-first deployment topology and future Actions adapter'
+    title 'ローカル優先の配備構成と将来のActions起動経路'
     include github
     include ghcr
     include operations.**

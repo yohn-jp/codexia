@@ -5,7 +5,7 @@ export const LIKEC4_GENERATOR = `likec4@${LIKEC4_VERSION}`;
 export const LIKEC4_SOURCE_PATH = 'docs/architecture/likec4/model.likec4';
 export const LIKEC4_VIEW_ID = 'architecture';
 export const LIKEC4_OPERATIONS_VIEW_ID = 'operations-topology';
-export const LIKEC4_OPERATIONS_VIEW_TITLE = 'Local-first deployment topology and future Actions adapter';
+export const LIKEC4_OPERATIONS_VIEW_TITLE = 'ローカル優先の配備構成と将来のActions起動経路';
 export const LIKEC4_VIEW_TITLE = 'Codexia system context, containers, and trust boundaries';
 
 export const REQUIRED_TRUST_BOUNDARIES = Object.freeze({
