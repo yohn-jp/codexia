@@ -15,49 +15,10 @@ globalStyle('html, body, #root', { minWidth: '320px', minHeight: '100%', margin:
 globalStyle('#root', { display: 'flow-root' });
 globalStyle('body', { minHeight: '100vh', color: 'var(--ink)', background: 'var(--page-bg)' });
 globalStyle('button, input, textarea', { font: 'inherit' });
-globalStyle('button', {
-  minHeight: '2.75rem',
-  padding: '0.55rem 0.9rem',
-  border: '1px solid var(--input-border)',
-  borderRadius: '0.4rem',
-  color: 'var(--button-foreground)',
-  background: 'var(--accent)',
-  cursor: 'pointer',
-});
-globalStyle('button:hover:not(:disabled)', { background: 'var(--accent-strong)' });
-globalStyle('button:disabled', { opacity: '0.55', cursor: 'not-allowed' });
 globalStyle(
   'button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, summary:focus-visible, a:focus-visible',
   { outline: '3px solid var(--focus-ring)', outlineOffset: '2px' },
 );
-globalStyle('input, textarea', {
-  minWidth: '0',
-  border: '1px solid var(--input-border)',
-  borderRadius: '0.35rem',
-  color: 'var(--ink)',
-  background: 'var(--paper)',
-});
-globalStyle('input:not([type="radio"]):not([type="checkbox"])', { width: '100%', minHeight: '2.75rem', padding: '0.55rem 0.7rem' });
-globalStyle('input:is([type="radio"], [type="checkbox"])', {
-  width: '1.1rem',
-  minWidth: '1.1rem',
-  height: '1.1rem',
-  minHeight: '1.1rem',
-  padding: '0',
-  flex: '0 0 auto',
-  accentColor: 'var(--accent-strong)',
-});
-globalStyle('textarea', { padding: '0.9rem' });
-globalStyle('select', {
-  minWidth: '0',
-  minHeight: '2.75rem',
-  padding: '0.45rem 0.65rem',
-  border: '1px solid var(--input-border)',
-  borderRadius: '0.35rem',
-  color: 'var(--ink)',
-  background: 'var(--paper)',
-  font: 'inherit',
-});
 globalStyle('.quiet-button', { borderColor: 'var(--input-border)', color: 'var(--accent-strong)', background: 'transparent' });
 globalStyle('.quiet-button:hover:not(:disabled)', { color: 'var(--button-foreground)' });
 globalStyle('.loading', { margin: '3rem auto', color: 'var(--muted)', textAlign: 'center' });

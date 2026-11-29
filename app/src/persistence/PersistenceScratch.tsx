@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import type { BrowserJournal, ScratchPayloadReference, ScratchPayloadWrite, ScratchSnapshot } from '../storage/journal';
 import * as scratch from './PersistenceScratch.css';
+import { fieldStyle } from '../ui/field.css';
 
 interface ScratchNoteRequest {
   idempotencyKey: string;
@@ -426,6 +427,7 @@ export function PersistenceScratch({
       <label>
         画像を添付
         <input
+          className={fieldStyle({ control: 'text' })}
           aria-label="スクラッチ画像を添付"
           type="file"
           accept="image/*"

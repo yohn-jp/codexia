@@ -15,5 +15,12 @@ export const note = style({
   minHeight: '5.5rem',
   margin: '0 0.6rem 0.6rem',
   resize: 'vertical',
+  minWidth: '0',
+  padding: '0.9rem',
+  border: '1px solid var(--input-border)',
+  borderRadius: '0.35rem',
+  color: 'var(--ink)',
+  background: 'var(--paper)',
+  font: 'inherit',
   fontSize: '0.92rem',
 });
