@@ -206,7 +206,7 @@ run_playbook() {
     rootless cat "$timings" > "$tmp/deploy-transaction.timings" || return 1
     rootless rm -- "$timings" || return 1
     while read -r phase duration_ms; do
-      [[ "$phase" =~ ^(lock_acquire|locked_admission|reapply|backup_admission|transaction_prepare|quiesce|backup|auth_schema|candidate_start|publication|commit|failed_transition|rollback)$ &&
+      [[ "$phase" =~ ^(lock_acquire|locked_admission|reapply|backup_admission|transaction_prepare|quiesce|backup|auth_schema|candidate_start|publication|commit|failed_transition|rollback|detail_(quiesce_stop|candidate_(install|reload|start|inspect)|rollback_(total|gate_close|stop|install|reload|reset_failed|start|inspect|gate_open|release|backup|cleanup)))$ &&
          "$duration_ms" =~ ^[0-9]+$ ]] || return 1
       echo "LIFECYCLE_DEPLOY_TIMING stage=$name phase=$phase duration_ms=$duration_ms" |
         tee -a "$RUNNER_TEMP/codexia-push-app-lifecycle/deploy-transaction-timings-bounded.log"

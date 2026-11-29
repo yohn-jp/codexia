@@ -390,14 +390,27 @@ async function nativeCleanTarget() {
 }
 function profileReporter(enabled, startedAt = process.hrtime.bigint()) {
   let since = startedAt;
-  return stage => {
+  const record = (stage, started, ended) => {
     if (!enabled) return;
-    const now = process.hrtime.bigint();
-    const milliseconds = Number((now - since) / 1000000n);
+    const milliseconds = Number((ended - started) / 1000000n);
     try { fs.appendFileSync(path.join(state, 'deploy-transaction.timings'), stage + ' ' + milliseconds + '\n', { mode: 0o600 }); }
     catch { /* profiling must not affect lifecycle acceptance */ }
+  };
+  const checkpoint = stage => {
+    if (!enabled) return;
+    const now = process.hrtime.bigint();
+    record(stage, since, now);
     since = now;
   };
+  // Nested operation timings do not advance the aggregate phase boundary.
+  // finally records failed commands too, without changing their outcome.
+  checkpoint.measure = async (stage, operation) => {
+    if (!enabled) return operation();
+    const start = process.hrtime.bigint();
+    try { return await operation(); }
+    finally { record('detail_' + stage, start, process.hrtime.bigint()); }
+  };
+  return checkpoint;
 }
 async function runAuth(cfg, script, args = []) {
   const secrets = [
@@ -441,7 +454,7 @@ async function currentAPI() {
 async function restorePrevious(s) {
   let failed = false;
   const tryStep = async fn => { try { await fn(); } catch { failed = true; } };
-  await tryStep(() => gate('close'));
+  await tryStep(() => s.checkpoint.measure('rollback_gate_close', () => gate('close')));
   if (failed) {
     // Fail closed. Never stop/restart a writer unless the host publication
     // gate was successfully fenced, even when handling a failed candidate.
@@ -449,18 +462,18 @@ async function restorePrevious(s) {
     return false;
   }
   if (s.hadUnit || exists(active))
-    await tryStep(() => sys('--user', 'stop', 'codexia-api.service'));
+    await tryStep(() => s.checkpoint.measure('rollback_stop', () => sys('--user', 'stop', 'codexia-api.service')));
   if (s.hadUnit) {
     await tryStep(async () => {
-      install(path.join(state, 'rollback-api.container'), active);
-      await sys('--user', 'daemon-reload');
-      await sys('--user', 'reset-failed', 'codexia-api.service');
-      await sys('--user', 'start', 'codexia-api.service');
-      const restored = await pod('inspect', '--format',
-        '{{.State.Health.Status}} {{.ImageName}}', 'codexia-api');
+      await s.checkpoint.measure('rollback_install', () => install(path.join(state, 'rollback-api.container'), active));
+      await s.checkpoint.measure('rollback_reload', () => sys('--user', 'daemon-reload'));
+      await s.checkpoint.measure('rollback_reset_failed', () => sys('--user', 'reset-failed', 'codexia-api.service'));
+      await s.checkpoint.measure('rollback_start', () => sys('--user', 'start', 'codexia-api.service'));
+      const restored = await s.checkpoint.measure('rollback_inspect', () => pod('inspect', '--format',
+        '{{.State.Health.Status}} {{.ImageName}}', 'codexia-api'));
       requireState(restored === 'healthy ' + s.rollbackImage,
         'Previous API failed to recover with exact image');
-      if (s.gateWasOpen) await gate('open');
+      if (s.gateWasOpen) await s.checkpoint.measure('rollback_gate_open', () => gate('open'));
     });
   } else {
     await tryStep(async () => {
@@ -471,13 +484,15 @@ async function restorePrevious(s) {
   }
   if (!failed) {
     await tryStep(async () => {
-      if (s.releasePresent) install(path.join(state, 'rollback-release.json'), release);
-      else remove(release);
+      await s.checkpoint.measure('rollback_release', () => {
+        if (s.releasePresent) install(path.join(state, 'rollback-release.json'), release);
+        else remove(release);
+      });
     });
     if (s.backupPendingId)
-      await tryStep(() => checked(backupControl, ['deploy-interrupted', s.backupPendingId], { inheritLock: true }));
+      await tryStep(() => s.checkpoint.measure('rollback_backup', () => checked(backupControl, ['deploy-interrupted', s.backupPendingId], { inheritLock: true })));
   }
-  if (!failed) { cleanJournal(); fsyncDirectory(state); }
+  if (!failed) await s.checkpoint.measure('rollback_cleanup', () => { cleanJournal(); fsyncDirectory(state); });
   s.checkpoint('rollback');
   return !failed;
 }
@@ -616,13 +631,13 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   try {
     await gate('close');
     installLink();
-    if (hadUnit) await sys('--user','stop','codexia-api.service');
+    if (hadUnit) await checkpoint.measure('quiesce_stop', () => sys('--user','stop','codexia-api.service'));
   } catch {
     throw Error('Could not close publication or stop API; transaction retained for recovery');
   }
   checkpoint('quiesce');
   const fail = async (error) => {
-    const restored = await restorePrevious(s);
+    const restored = await checkpoint.measure('rollback_total', () => restorePrevious(s));
     if (!restored) throw Error(error + '; rollback is unverified and journal retained');
     throw Error(error);
   };
@@ -667,15 +682,15 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   try { await approvalCurrent(); }
   catch { return fail('First activation approval window expired before publication'); }
   try {
-    install(cfg.candidateUnit,active);
-    await sys('--user','daemon-reload');
-    await sys('--user','start','codexia-api.service');
+    await checkpoint.measure('candidate_install', () => install(cfg.candidateUnit,active));
+    await checkpoint.measure('candidate_reload', () => sys('--user','daemon-reload'));
+    await checkpoint.measure('candidate_start', () => sys('--user','start','codexia-api.service'));
   } catch { return fail('Candidate API failed to start'); }
   try {
     // Capture both observations in a single Podman invocation. The health
     // and immutable image proof must refer to the same container snapshot.
-    const [status, image] = (await pod('inspect', '--format',
-      '{{.State.Health.Status}} {{.ImageName}}', 'codexia-api')).split(' ');
+    const [status, image] = (await checkpoint.measure('candidate_inspect', () => pod('inspect', '--format',
+      '{{.State.Health.Status}} {{.ImageName}}', 'codexia-api'))).split(' ');
     if (status !== 'healthy') return fail('Candidate API readiness failed');
     if (image !== cfg.image) return fail('Candidate API image identity did not match the certified digest');
     checkpoint('candidate_start');
