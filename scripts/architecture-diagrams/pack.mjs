@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -161,20 +162,27 @@ export async function buildAtlas(siteDir, sha, rendererPath, root = ROOT) {
         fontSize: '16px',
       },
     }));
-    for (const diagram of manifest.diagrams) {
-      if (diagram.renderer === 'likec4') continue;
+    const diagrams = manifest.diagrams.filter(diagram => diagram.renderer !== 'likec4');
+    const render = promisify(execFile);
+    async function renderDiagram(diagram) {
       const input = join(root, diagram.sourcePath);
       const dest = join(output, diagram.image);
       const rendererArgs = ['-i', input, '-o', dest, '-c', themeConfig, '-t', 'base', '-b', 'white'];
-      execFileSync(rendererPath.endsWith('.mjs') ? process.execPath : rendererPath,
+      await render(rendererPath.endsWith('.mjs') ? process.execPath : rendererPath,
         rendererPath.endsWith('.mjs') ? [rendererPath, ...rendererArgs] : rendererArgs, {
-        stdio: 'pipe', timeout: 90000, maxBuffer: 2 * 1024 * 1024,
+        timeout: 90000, maxBuffer: 2 * 1024 * 1024,
       });
       const rendered = await readFile(dest);
       assert.ok(rendered.length > 100 && rendered.length <= MAX_SVG_BYTES &&
         /<svg(?:\s|>)/u.test(rendered.toString('utf8', 0, 2048)) &&
         /<\/svg>/u.test(rendered.toString('utf8', Math.max(0, rendered.length - 2048))),
         'Mermaid CLI did not produce a valid SVG: ' + diagram.id);
+    }
+    // Settle both child processes before removing their shared configuration.
+    for (let index = 0; index < diagrams.length; index += 2) {
+      const results = await Promise.allSettled(diagrams.slice(index, index + 2).map(renderDiagram));
+      const failure = results.find(result => result.status === 'rejected');
+      if (failure) throw failure.reason;
     }
     for (const file of ['index.html', 'atlas.css', 'atlas.js']) {
       await cp(new URL('./' + file, import.meta.url), join(output, file));
