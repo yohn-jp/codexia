@@ -78,7 +78,7 @@ G5はLikeC4構文・意味と信頼境界、正規architecture viewのexport、�
 変更のないcheckoutから実行する。
 
 ```sh
-npm ci --prefix scripts/architecture --ignore-scripts --no-audit --no-fund
+corepack pnpm@12.21.0 --dir scripts/architecture install --frozen-lockfile --ignore-scripts
 node scripts/architecture/verify.mjs "$CODEXIA_ARCHITECTURE_EVIDENCE_DIR"
 ```
 

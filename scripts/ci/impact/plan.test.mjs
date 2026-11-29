@@ -661,7 +661,7 @@ test('architecture design documents select G5 in the existing Verify unit matrix
     'docs/architecture/likec4/model.likec4',
     'docs/architecture/threagile/model.yaml',
     'scripts/architecture/verify.mjs',
-    'scripts/architecture/package-lock.json',
+    'scripts/architecture/pnpm-lock.yaml',
     'scripts/architecture-diagrams/pack.mjs',
   ]) {
     const modelSource = await plan([file]);
