@@ -504,8 +504,14 @@ export function createDeploymentEdge({
       [null, [audits['']]],
     ];
     const ingress = tunnel.config?.ingress;
-    assert.ok(tunnel.tunnel_id === tunnelId && tunnel.account_id === accountId && tunnel.source === 'cloudflare' && Array.isArray(ingress) &&
-      ingress.length === expectedIngress.length + 2, 'Cloudflare Tunnel authority or ingress list differs from the reviewed topology');
+    // The account-scoped request and independently pinned Tunnel identity are
+    // authoritative. Configuration GET response metadata are optional in the
+    // provider schema; any supplied contradiction remains fatal.
+    assert.ok(tunnel && (tunnel.tunnel_id === undefined || tunnel.tunnel_id === tunnelId) &&
+      (tunnel.account_id === undefined || tunnel.account_id === accountId) &&
+      (tunnel.source === undefined || tunnel.source === 'cloudflare') &&
+      Array.isArray(ingress) && ingress.length === expectedIngress.length + 2,
+    'Cloudflare Tunnel authority or ingress list differs from the reviewed topology');
     for (const [index, [path, aud]] of expectedIngress.entries()) {
       const item = ingress[index];
       const access = item.originRequest?.access;

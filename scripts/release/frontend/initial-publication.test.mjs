@@ -45,6 +45,7 @@ function fixture() {
     scriptAbsent: false, inventoryDenied: false, backendAbsent: false, frontendDenied: false,
     workerId, initialUpload: null, previousDeploymentEvidence: false, controlsChanged: false,
     setupRoutes: false, setupExposed: false, foreignSshTag: false, bypassPublicationGate: false,
+    omitTunnelMetadata: false, wrongTunnelMetadata: false,
     candidateIdentity: null, rejectPromotion: false, uploadCount: 0, initialUploadReplyLost: false, initialVersionId: newVersion,
     uploadedInitialVersions: new Set(),
     publicEpoch: 1, publicAuth: ['cookie-owner', 'bearer-read-compute-propose'] };
@@ -160,7 +161,10 @@ function fixture() {
           originRequest: { httpHostHeader: hostname, access: { required: true, teamName: 'codexia-test',
             audTag: path ? [apps[index + 1].aud, apps[0].aud] : [apps[0].aud] } },
         }));
-        return apiResponse({ tunnel_id: tunnelId, account_id: accountId, source: 'cloudflare',
+        return apiResponse({ ...(state.omitTunnelMetadata ? {} : {
+          tunnel_id: tunnelId, account_id: state.wrongTunnelMetadata ? 'c'.repeat(32) : accountId,
+          source: 'cloudflare',
+        }),
           config: { ingress: [...ingress,
             { hostname: sshHostname, service: 'ssh://127.0.0.1:22',
               originRequest: { access: { required: true, teamName: 'codexia-test', audTag: [apps.at(-1).aud] } } },
@@ -179,6 +183,17 @@ test('edge observation refuses foreign SSH tags and direct ingress to the API', 
   state.foreignSshTag = false;
   state.bypassPublicationGate = true;
   await assert.rejects(client.observeIngress(), /Tunnel ingress endpoint/u);
+  assert.deepEqual(writes, []);
+});
+
+test('Cloudflare optional Tunnel metadata does not block a verified scoped ingress, but contradictions do', async () => {
+  const { client, state, writes } = fixture();
+  state.omitTunnelMetadata = true;
+  const observed = await client.observeIngress();
+  assert.equal(observed.origin, origin);
+  state.omitTunnelMetadata = false;
+  state.wrongTunnelMetadata = true;
+  await assert.rejects(client.observeIngress(), /Tunnel authority or ingress list/u);
   assert.deepEqual(writes, []);
 });
 
