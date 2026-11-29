@@ -340,3 +340,18 @@ STATEMENT: >>>
 <<<
 
 [[/SECTION]]
+
+[[SECTION]]
+MID: a6a77c6043f44791af8b00c19a0c1401
+UID: DOC-ARCHITECTURE-API-CONTRACT-transaction-timeout-and-resource-bounds
+TITLE: 有限待機・公開認証入口の資源制御
+
+[TEXT]
+MID: a6a77c6043f44791af8b00c19a0c1402
+STATEMENT: >>>
+DB lock／statement／idle timeoutを [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-bounded-write-transactions, DB有限待機] に従って扱う。rollbackが確認された一時的失敗は型付きretry可能な応答とし、結果不明は同一Idempotency-Keyでreceipt照合する。stale base・権限拒否・恒久エラーを無条件retryしない。新規エラーのstatus/codeと生成clientの判定はTypeSpecで確定する。
+
+公開認証入口については、Better Auth公式handlerの制限・実際のbody種別/サイズ、Fastifyのparse境界、Cloudflareの防御と信頼proxyを照合し、各入口の有限body上限と濫用時の制御を明示する。既存SDK・edge制御で満たせるものを重複実装しない。数値上限や新たなrate limiterの採用は正規OAuth/Passkey、token、metadata、正規最大requestと拒否／過負荷の検証をもとに決定する。公開入口の巨大body／反復失敗で原稿保存や認証正常系が枯渇しないことを確認する。実edge未確認の緩和を実証済みとはしない。
+<<<
+
+[[/SECTION]]

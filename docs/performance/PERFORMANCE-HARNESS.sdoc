@@ -158,3 +158,18 @@ integration into the canonical verification plan.
 <<<
 
 [[/SECTION]]
+
+[[SECTION]]
+MID: a7749de2d8fa416d9dcab9a4d80c1911
+UID: DOC-PERFORMANCE-PERFORMANCE-HARNESS-api-startup
+TITLE: API startup lifecycle harness
+
+[TEXT]
+MID: a7749de2d8fa416d9dcab9a4d80c1912
+STATEMENT: >>>
+The startup collector and validator are owned by `scripts/performance/api-startup.mjs`; its co-located unit tests run with `node --test scripts/performance/api-startup.test.mjs`. The existing disposable App/Auth lifecycle fixture calls the collector's `capture` command after runtime continuity verification with the outcome and evidence paths, checkpoint, image role, container ID, image ID, OCI timestamps and systemd timestamps, and passes container output through stdin. Only fixed startup milestones and numeric timings are persisted, not raw logs.
+
+The workflow invokes `node scripts/performance/api-startup.mjs validate "$RUNNER_TEMP/codexia-push-app-lifecycle/outcome.json"` to check profile completeness and write a job summary. The separate `api-startup-profile.json` artifact uses schema version 1 and contains source SHA, run ID, attempt, scenario and per-container samples with image identity, checkpoint labels, status, milestone uptimes/durations and separate host timing observations. The diagnostic artifact is retained for 90 days independently of the lifecycle acceptance bundle. The collector does not run a second host lifecycle or own any deployment mutation. See [LINK: DOC-PERFORMANCE-PERFORMANCE-MEASUREMENT, performance measurement] for comparison and evidence rules.
+<<<
+
+[[/SECTION]]

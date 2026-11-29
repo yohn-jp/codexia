@@ -682,3 +682,16 @@ R2 is a future optional storage backend only: require measured net savings (look
 [[/SECTION]]
 
 [[/SECTION]]
+
+[[SECTION]]
+MID: a6a77c6043f44791af8b00c19a0c1901
+UID: DOC-VERIFICATION-CI-CD-proof-convergence
+TITLE: Proof convergence without weakening certification
+
+[TEXT]
+MID: a6a77c6043f44791af8b00c19a0c1902
+STATEMENT: >>>
+Retain the deliberately advisory merge-readiness model and explicit authorized exact-head Verify procedure; required status checks or mandatory review-count rules are not adopted by this change. GitHub merge admission is not artifact certification. Consolidate shared proof schemas, producer/input identity validation and evidence lookup across task-level, merged-tree and coverage reuse where semantics are identical; keep purpose-specific admissibility rules and distinct independent verification. Use one canonical test-discovery implementation and reuse its source-bound projection only when identity and freshness are proven. Do not replace exact-main certification, seven-dimensional input closure, provenance, release promotion, or independent negative proof with a status check, cache hit or self-attestation. Do not mandate a fixed LOC reduction or new workflow. Compare affected-plan and full-plan results, stale/missing/corrupt/foreign proof rejection, exact attempt selection, cold/reuse critical path and runner usage before adopting simplification. Preserve existing action lock and explicit SHA-pin exceptions under their existing policy.
+<<<
+
+[[/SECTION]]
