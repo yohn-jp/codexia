@@ -70,7 +70,7 @@ func TestRepositoryVariablesRequireExplicitAppWriteDelegation(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, grant string
-		accepted bool
+		accepted    bool
 	}{
 		{name: "write", grant: "write", accepted: true},
 		{name: "read", grant: "read"},
