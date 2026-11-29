@@ -81,15 +81,6 @@ type managedEdgeAccess struct {
 
 type managedEdgeIdentityProvider struct{ ID, Name string }
 
-type managedEdgeServiceToken struct {
-	ID, Name                      string
-	Duration                      string
-	Enabled                       bool
-	ClientSecretVersion           int    `json:"client_secret_version"`
-	PreviousClientSecretExpiresAt string `json:"previous_client_secret_expires_at"`
-	Tags                          map[string]string
-}
-
 type managedEdgePath struct{ Name, Path, TunnelPath string }
 
 type managedEdgeInventory struct {
@@ -100,7 +91,6 @@ type managedEdgeInventory struct {
 	Apps                 []managedEdgeApp
 	Policies             []managedEdgePolicy
 	AppPolicies          map[string][]cloudflareAccessPolicy
-	ServiceTokens        []managedEdgeServiceToken
 	IdentityProviders    []string
 	Providers            []managedEdgeIdentityProvider
 	TeamName             string
@@ -192,108 +182,6 @@ func exactManagedServicePolicy(p cloudflareAccessPolicy, tags []string) bool {
 	return slices.Equal(slices.Sorted(slices.Values(actual)), slices.Sorted(slices.Values(tags)))
 }
 
-// A scoped in-place selector convergence is allowed only for a policy used
-// exclusively by the selected repository's identity-probe applications.
-// It preserves the existing token credential and policy ID. The token is
-// tagged before its policy stops selecting the explicit token ID.
-func planExistingProbeSelector(s managedEdgeSpec, state managedEdgeInventory, policy cloudflareAccessPolicy,
-	domains, tags []string, add func(string, string, string, any),
-) error {
-	if len(tags) != 1 || policy.ID == "" || s.ProbePolicyID != "" && s.ProbePolicyID != policy.ID ||
-		policy.Decision != "non_identity" || len(policy.Require) != 0 || len(policy.Exclude) != 0 ||
-		len(policy.Include) != 1 || len(policy.Include[0]) != 1 {
-		return errors.New("existing Cloudflare probe policy cannot be safely converged: policy identity or selectors differ")
-	}
-	var legacy struct {
-		TokenID string `json:"token_id"`
-	}
-	if json.Unmarshal(policy.Include[0]["service_token"], &legacy) != nil || !cloudflareUUID.MatchString(legacy.TokenID) {
-		return errors.New("existing Cloudflare probe policy cannot be safely converged: unrecognized selector")
-	}
-	// Account-wide app inventory must prove this policy is not shared with
-	// another application, even if that application is outside our zone.
-	for _, app := range state.Apps {
-		if slices.Contains(domains, app.Domain) {
-			continue
-		}
-		if app.Policies == nil {
-			return errors.New("cloudflare account Access inventory does not prove policy exclusivity")
-		}
-		if slices.ContainsFunc(app.Policies, func(p cloudflareAccessPolicy) bool { return p.ID == policy.ID }) {
-			return errors.New("cloudflare probe policy is shared with an application outside the selected deployment")
-		}
-	}
-	// An existing tag selector elsewhere would grant that application access
-	// to the legacy token as soon as the tag is attached.
-	for _, other := range state.Policies {
-		if other.ID == policy.ID {
-			continue
-		}
-		for _, include := range other.Include {
-			var tag map[string]string
-			if json.Unmarshal(include["service_token_tag"], &tag) == nil &&
-				tag["key"] == managedEdgeServiceTagKey && tag["value"] == tags[0] {
-				return errors.New("cloudflare probe tag is already authorized by an unrelated account policy")
-			}
-		}
-	}
-	var token *managedEdgeServiceToken
-	for i := range state.ServiceTokens {
-		candidate := &state.ServiceTokens[i]
-		if candidate.ID != legacy.TokenID && candidate.Enabled && candidate.Tags[managedEdgeServiceTagKey] == tags[0] {
-			return errors.New("cloudflare probe tag is already assigned to another enabled credential")
-		}
-		if candidate.ID == legacy.TokenID {
-			if token != nil {
-				return errors.New("cloudflare Service Token inventory is ambiguous")
-			}
-			token = candidate
-		}
-	}
-	if token == nil || !token.Enabled || !cloudflareUUID.MatchString(token.ID) ||
-		token.Name == "" || token.Duration == "" || token.ClientSecretVersion < 1 {
-		return errors.New("cloudflare probe credential cannot be verified in the selected account")
-	}
-	fullPolicy := slices.IndexFunc(state.Policies, func(p managedEdgePolicy) bool { return p.ID == policy.ID })
-	if fullPolicy < 0 || state.Policies[fullPolicy].Name == "" ||
-		!reflect.DeepEqual(state.Policies[fullPolicy].Include, policy.Include) ||
-		state.Policies[fullPolicy].Decision != policy.Decision ||
-		len(state.Policies[fullPolicy].Require) != 0 || len(state.Policies[fullPolicy].Exclude) != 0 ||
-		state.Policies[fullPolicy].AccountID != "" && state.Policies[fullPolicy].AccountID != s.AccountID {
-		return errors.New("cloudflare probe policy is not a verified account-owned reusable policy")
-	}
-	key := "converge identity-probe policy selector"
-	wanted := map[string]string{managedEdgeServiceTagKey: tags[0]}
-	if !reflect.DeepEqual(token.Tags, wanted) {
-		if len(token.Tags) != 0 {
-			return errors.New("cloudflare probe token has unrelated tags and cannot be safely retagged")
-		}
-		// Cloudflare's Service Token PUT can replace omitted metadata. Preserve
-		// the existing token lifetime, name, enabled flag and secret version:
-		// retagging must neither expire credentials nor rotate their secret.
-		body := map[string]any{
-			"name": token.Name, "duration": token.Duration, "enabled": token.Enabled,
-			"client_secret_version": token.ClientSecretVersion, "tags": wanted,
-		}
-		if token.PreviousClientSecretExpiresAt != "" {
-			body["previous_client_secret_expires_at"] = token.PreviousClientSecretExpiresAt
-		}
-		add("scope existing identity-probe token", "PUT",
-			"accounts/"+s.AccountID+"/access/service_tokens/"+token.ID, body)
-		// The policy write becomes concrete only after a fresh observation
-		// proves that the previously authorized token has its exact tag.
-		add(key, "PUT", "", nil)
-		return nil
-	}
-	include := []any{map[string]any{"service_token_tag": map[string]string{"key": managedEdgeServiceTagKey, "value": tags[0]}}}
-	add(key, "PUT", "accounts/"+s.AccountID+"/access/policies/"+policy.ID,
-		map[string]any{
-			"name": state.Policies[fullPolicy].Name, "decision": "non_identity",
-			"include": include, "require": []any{}, "exclude": []any{},
-		})
-	return nil
-}
-
 func exactManagedBypass(p cloudflareAccessPolicy) bool {
 	return p.Decision == "bypass" && p.Precedence == 1 && len(p.Require) == 0 && len(p.Exclude) == 0 &&
 		len(p.Include) == 1 && len(p.Include[0]) == 1 && string(p.Include[0]["everyone"]) == "{}"
@@ -301,7 +189,7 @@ func exactManagedBypass(p cloudflareAccessPolicy) bool {
 
 // A read-only plan describes every mutation. Dependencies created in an
 // earlier step are resolved by independent observation, never by local state.
-// Unexpected overlapping resources fail closed rather than being overwritten.
+// Only declared resources and their attachments are reconciled.
 func planManagedEdge(s managedEdgeSpec, state managedEdgeInventory) ([]managedEdgeChange, error) {
 	if err := s.validate(); err != nil {
 		return nil, err
@@ -361,67 +249,42 @@ func planManagedEdge(s managedEdgeSpec, state managedEdgeInventory) ([]managedEd
 		}
 		apps[a.Domain] = a
 	}
-	selectPolicy := func(role, wanted string, domains, tags []string) (string, error) {
-		id := wanted
-		var mismatched *cloudflareAccessPolicy
-		for _, domain := range domains {
-			if a := apps[domain]; a.ID != "" {
-				p := state.AppPolicies[a.ID]
-				if len(p) == 0 || id != "" && id != p[0].ID {
-					return "", fmt.Errorf("cloudflare Access %s: expected a policy owned by the selected repository; found a different policy identity", domain)
-				}
-				if !exactManagedServicePolicy(p[0], tags) {
-					if role != "identity-probe" || mismatched != nil && mismatched.ID != p[0].ID {
-						return "", fmt.Errorf("cloudflare Access %s: existing %s policy does not match the repository and purpose tag selectors", domain, role)
-					}
-					candidate := p[0]
-					mismatched = &candidate
-				}
-				id = p[0].ID
-			}
-		}
-		if mismatched != nil {
-			if err := planExistingProbeSelector(s, state, *mismatched, domains, tags, add); err != nil {
-				return "", fmt.Errorf("cloudflare Access identity-probe policy %s: %w", mismatched.ID, err)
-			}
-		}
+	// Identity is the declared dedicated policy name, not whichever policy
+	// happens to be attached to a target application.
+	selectPolicy := func(role string, tags []string) (string, error) {
 		name := fmt.Sprintf("Codexia %d %s", s.Repository.RepoID, role)
 		if role == "management-ssh" {
 			name = fmt.Sprintf("Codexia SSH (%d)", s.Repository.RepoID)
 		}
-		if id == "" {
-			for _, p := range state.Policies {
-				if p.Name == name {
-					if id != "" {
-						return "", errors.New("ambiguous dedicated Cloudflare policy name")
-					}
-					id = p.ID
-				}
+		var id string
+		for _, p := range state.Policies {
+			if p.Name != name {
+				continue
 			}
-		}
-		if id != "" {
-			p := policies[id]
-			if p.ID == "" || id == s.AuthorPolicyID || mismatched == nil && !exactManagedServicePolicy(p.cloudflareAccessPolicy, tags) {
-				return "", errors.New("cloudflare service policy differs from the approved policy")
+			if id != "" || p.ID == s.AuthorPolicyID {
+				return "", errors.New("ambiguous declared Cloudflare policy identity")
 			}
-			return id, nil
+			id = p.ID
 		}
 		var include []any
 		for _, tag := range tags {
 			include = append(include, map[string]any{"service_token_tag": map[string]string{"key": managedEdgeServiceTagKey, "value": tag}})
 		}
-		add("create policy "+role, "POST", account+"/access/policies", map[string]any{"name": name, "decision": "non_identity", "include": include})
-		return "", nil
+		body := map[string]any{"name": name, "decision": "non_identity", "include": include, "require": []any{}, "exclude": []any{}}
+		if id == "" {
+			add("create policy "+role, "POST", account+"/access/policies", body)
+			return "", nil
+		}
+		if !exactManagedServicePolicy(policies[id].cloudflareAccessPolicy, tags) {
+			add("update policy "+role, "PUT", account+"/access/policies/"+id, body)
+		}
+		return id, nil
 	}
-	var probeDomains []string
-	for _, key := range slices.Sorted(maps.Keys(probes)) {
-		probeDomains = append(probeDomains, s.Host+probes[key].Path)
-	}
-	probePolicy, err := selectPolicy("identity-probe", s.ProbePolicyID, probeDomains, managedEdgeProbeTags(s.Repository.RepoID))
+	probePolicy, err := selectPolicy("identity-probe", managedEdgeProbeTags(s.Repository.RepoID))
 	if err != nil {
 		return nil, err
 	}
-	sshPolicy, err := selectPolicy("management-ssh", s.ManagementPolicyID, []string{s.ManagementHost}, managedEdgeSSHTags(s.Repository.RepoID))
+	sshPolicy, err := selectPolicy("management-ssh", managedEdgeSSHTags(s.Repository.RepoID))
 	if err != nil {
 		return nil, err
 	}
@@ -431,26 +294,28 @@ func planManagedEdge(s managedEdgeSpec, state managedEdgeInventory) ([]managedEd
 	allowedDomains := map[string]bool{}
 	ensureApp := func(domain, name string, ids []string, serviceOnly bool) error {
 		allowedDomains[domain] = true
-		if a := apps[domain]; a.ID != "" {
+		a := apps[domain]
+		method, key, path := "POST", "create Access "+domain, account+"/access/apps"
+		if a.ID != "" {
+			method, key, path = "PUT", "update Access "+domain, account+"/access/apps/"+a.ID
 			attached := state.AppPolicies[a.ID]
-			if len(attached) != len(ids) {
-				return errors.New("cloudflare Access application has unexpected policies")
-			}
+			matches := len(attached) == len(ids)
 			for i, id := range ids {
-				if id == "" || attached[i].ID != id || attached[i].Precedence != int64(i+1) ||
+				if id == "" || i >= len(attached) || attached[i].ID != id ||
+					attached[i].Precedence != int64(i+1) ||
 					id == s.AuthorPolicyID && attached[i].Decision != "allow" {
-					return errors.New("cloudflare Access policy identity or precedence differs")
+					matches = false
+					break
 				}
 			}
-			if !serviceOnly && !slices.Equal(slices.Sorted(slices.Values(a.AllowedIDPs)), slices.Sorted(slices.Values(s.AllowedIDPs))) {
-				return errors.New("cloudflare Access identity providers differ from approved selection")
+			if matches && (serviceOnly || slices.Equal(slices.Sorted(slices.Values(a.AllowedIDPs)), slices.Sorted(slices.Values(s.AllowedIDPs)))) {
+				return nil
 			}
-			return nil
 		}
 		var links []any
 		for i, id := range ids {
 			if id == "" {
-				add("create Access "+domain, "POST", "", nil)
+				add(key, method, "", nil)
 				return nil
 			}
 			links = append(links, map[string]any{"id": id, "precedence": i + 1})
@@ -462,7 +327,7 @@ func planManagedEdge(s managedEdgeSpec, state managedEdgeInventory) ([]managedEd
 			body["allowed_idps"] = s.AllowedIDPs
 			body["auto_redirect_to_identity"] = len(s.AllowedIDPs) == 1
 		}
-		add("create Access "+domain, "POST", account+"/access/apps", body)
+		add(key, method, path, body)
 		return nil
 	}
 	if err := ensureApp(s.Host, "Codexia", []string{s.AuthorPolicyID}, false); err != nil {
