@@ -13,6 +13,8 @@ import { downloadArtifact, extractJsonEntry } from '../../ci/evidence/download-a
 import { validateVerificationPlan } from '../../ci/impact/plan.mjs';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
 import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
+import { deploymentConfigIdentity } from '../../deployment/bootstrap/public-env.mjs';
+import { assertFrontendConfigurationCertification } from '../frontend/configuration-verification.mjs';
 
 export function verifiedReleaseEvent(payload, env, checkoutSha, { allowFrontendCandidate = false } = {}) {
   const run = payload?.workflow_run;
