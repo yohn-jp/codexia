@@ -30,14 +30,15 @@
     PUBLIC_RECIPIENT: "{{ backup_vm_recipient.stdout }}"
   changed_when: false
 
-- name: Resume a protected socket transaction before checking the active API
-  ansible.builtin.command:
-    argv: [bash, -s, --, --recover-only]
-    stdin: "{{ lookup('ansible.builtin.file', repo_root + '/deploy/ansible/backup-postgres-socket.sh', rstrip=false) }}"
-  register: backup_socket_recovery
-  changed_when: >-
-    'PRIVATE_BACKUP_SOCKET_CONFIGURED' in backup_socket_recovery.stdout_lines or
-    'PRIVATE_BACKUP_SOCKET_RECOVERED' in backup_socket_recovery.stdout_lines
+- name: Observe an interrupted legacy socket transaction without attempting an unsafe implicit migration
+  ansible.builtin.stat:
+    path: "{{ home }}/.local/state/codexia-deploy/deploy-transaction.json"
+    follow: false
+  register: backup_socket_legacy_intent
+- name: Reject unresolved legacy socket transitions
+  ansible.builtin.assert:
+    that: not backup_socket_legacy_intent.stat.exists
+    fail_msg: Recover the legacy PostgreSQL socket transaction under the protected host lock before using the canonical socket.
 
 - name: Select the admitted executor from the running Full image
   ansible.builtin.include_tasks: backup-release.yml
@@ -185,12 +186,38 @@
   changed_when: false
   register: backup_key_id
 
-- name: Apply the private PostgreSQL socket under the existing host lock
+- name: Observe the preconfigured PostgreSQL host management socket
+  ansible.builtin.stat:
+    path: "{{ home }}/.local/share/codexia-backup-postgres/socket/.s.PGSQL.5432"
+    follow: false
+  register: backup_postgres_socket
+- name: Require the canonical socket before provisioning backup roles
+  ansible.builtin.assert:
+    that:
+      - backup_postgres_socket.stat.exists
+      - backup_postgres_socket.stat.issock | default(false)
+    fail_msg: PostgreSQL must expose the canonical host Unix socket before the backup runtime is enabled.
+- name: Verify PostgreSQL is using the canonical socket and SCRAM authentication policy
   ansible.builtin.command:
-    argv: [bash, -s]
-    stdin: "{{ lookup('ansible.builtin.file', repo_root + '/deploy/ansible/backup-postgres-socket.sh', rstrip=false) }}"
-  register: backup_socket
-  changed_when: "'PRIVATE_BACKUP_SOCKET_CONFIGURED' in backup_socket.stdout_lines"
+    argv:
+      - podman
+      - exec
+      - codexia-db
+      - sh
+      - -ec
+      - >-
+        export PGPASSWORD="$(cat /run/secrets/admin-password)";
+        exec psql -X -qAtw -v ON_ERROR_STOP=1 -U codexia_admin -d codexia
+        -c "SELECT current_setting('unix_socket_directories') || '|' ||
+        current_setting('hba_file') || '|' ||
+        (SELECT bool_and(auth_method='scram-sha-256' AND error IS NULL)::text
+        FROM pg_hba_file_rules)"
+  register: backup_postgres_socket_policy
+  changed_when: false
+  failed_when: >-
+    backup_postgres_socket_policy.rc != 0 or
+    backup_postgres_socket_policy.stdout !=
+      '/var/run/postgresql,/run/codexia-backup-postgresql|/run/codexia-backup-pg_hba.conf|true'
 
 - name: Install or verify the journal and its isolated logins
   ansible.builtin.include_tasks: backup-database.yml
@@ -234,6 +261,9 @@
   ansible.builtin.command:
     argv: "{{ backup_admin_command }}"
     stdin: SELECT clock_timestamp();
+  environment:
+    PGPASSWORD: "{{ backup_admin_password }}"
+  no_log: true
   changed_when: false
   register: backup_start_time
 
@@ -323,6 +353,9 @@
         AND executor_seen_at >= '{{ backup_start_time.stdout }}'::timestamptz
         AND executor_seen_at > clock_timestamp() - interval '10 seconds' FROM codexia_backup.state;
   register: backup_heartbeat
+  environment:
+    PGPASSWORD: "{{ backup_admin_password }}"
+  no_log: true
   changed_when: false
   retries: 15
   delay: 1

@@ -1,16 +1,31 @@
 ---
 # Included for the explicitly approved backup runtime, as the rootless service user.
-- name: Use the existing database administrator only for backup schema and role provisioning
+- name: Read the existing DB administrator secret into protected task memory
+  no_log: true
+  ansible.builtin.command:
+    argv: [podman, secret, inspect, --showsecret, codexia-postgres-admin-password]
+  register: backup_admin_secret_data
+  changed_when: false
+- name: Build the host Unix socket administrator command without exposing a password in arguments
+  no_log: true
   ansible.builtin.set_fact:
+    backup_admin_password: "{{ (backup_admin_secret_data.stdout | from_json | first).SecretData | trim }}"
     backup_admin_command:
-      - podman
-      - exec
-      - -i
-      - codexia-db
-      - sh
-      - -ec
-      - 'export PGPASSWORD="$(cat /run/secrets/admin-password)"; exec psql -XqAtw -v ON_ERROR_STOP=1 -U codexia_admin -d codexia'
+      - psql
+      - -XqAtw
+      - -v
+      - ON_ERROR_STOP=1
+      - -h
+      - "{{ home }}/.local/share/codexia-backup-postgres/socket"
+      - -U
+      - codexia_admin
+      - -d
+      - codexia
     backup_database_env: "{{ home }}/.config/codexia-backup/database.env"
+- name: Require the existing SCRAM administrator secret to be intact
+  no_log: true
+  ansible.builtin.assert:
+    that: backup_admin_password is match('^[0-9a-fA-F]{64}$')
 
 - name: Identify the existing backup schema and login roles before changing credentials
   ansible.builtin.command:
@@ -29,6 +44,9 @@
       FROM (SELECT array_agg(relname::text ORDER BY relname) AS tables FROM pg_class
             WHERE relnamespace=to_regnamespace('codexia_backup') AND relkind IN ('r','p','v','m','f')) AS existing;
       SELECT rolname FROM pg_roles WHERE rolname IN ('codexia_backup_api_login','codexia_backup_executor_login');
+  environment:
+    PGPASSWORD: "{{ backup_admin_password }}"
+  no_log: true
   register: backup_database_state
   changed_when: false
 
@@ -55,6 +73,9 @@
     stdin: "{{ lookup('ansible.builtin.file', repo_root + '/deploy/backup/' + schema_filename, rstrip=false) }}"
   vars:
     schema_filename: "{{ 'operational-schema.sql' if backup_database_state.stdout_lines[0] == 'absent' else 'operational-schema-667-upgrade.sql' }}"
+  environment:
+    PGPASSWORD: "{{ backup_admin_password }}"
+  no_log: true
   when: backup_database_state.stdout_lines[0] != 'journal'
 
 - name: Create missing local database credentials and verify both dedicated logins
@@ -64,8 +85,7 @@
       umask 077
       api_secret=codexia-backup-api-database-url
       admin() {
-        podman exec -i codexia-db sh -ec 'export PGPASSWORD="$(cat /run/secrets/admin-password)"
-          exec psql -XqAtw -v ON_ERROR_STOP=1 -U codexia_admin -d codexia'
+        psql -XqAtw -v ON_ERROR_STOP=1 -h "$DB_SOCKET" -U codexia_admin -d codexia
       }
       secret_status=0
       podman secret exists "$api_secret" || secret_status=$?
@@ -114,8 +134,7 @@
         echo 'COMMIT;'
       } | admin
       verify_login() {
-        printf '%s\n' "$2" | podman exec -i codexia-db sh -ec 'IFS= read -r PGPASSWORD; export PGPASSWORD
-          exec psql -XqAtw -h 127.0.0.1 -v ON_ERROR_STOP=1 -U "$1" -d codexia -c "SELECT current_user"' sh "$1" | grep -Fxq "$1"
+        PGPASSWORD="$2" psql -XqAtw -h "$DB_SOCKET" -v ON_ERROR_STOP=1 -U "$1" -d codexia -c 'SELECT current_user' | grep -Fxq "$1"
       }
       verify_login codexia_backup_api_login "$api_password"
       verify_login codexia_backup_executor_login "$executor_password"
@@ -137,6 +156,8 @@
     API_ROLE_EXISTS: "{{ ('codexia_backup_api_login' in backup_database_state.stdout_lines) | ternary('true', 'false') }}"
     EXECUTOR_ROLE_EXISTS: "{{ ('codexia_backup_executor_login' in backup_database_state.stdout_lines) | ternary('true', 'false') }}"
     DATABASE_ENV: "{{ backup_database_env }}"
+    DB_SOCKET: "{{ home }}/.local/share/codexia-backup-postgres/socket"
+    PGPASSWORD: "{{ backup_admin_password }}"
   no_log: true
   register: backup_database_logins
   changed_when: >-
