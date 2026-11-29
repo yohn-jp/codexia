@@ -8,7 +8,6 @@ on:
       - deploy/ansible/deploy.yml
       - deploy/ansible/deploy-transaction.yml
       - deploy/ansible/codexia-api-gate*
-      - deploy/ansible/backup-postgres-socket.sh
       - deploy/ansible/backup-runtime.yml
       - deploy/ansible/backup-release.yml
       - deploy/systemd/**
@@ -25,7 +24,6 @@ on:
       - deploy/ansible/deploy.yml
       - deploy/ansible/deploy-transaction.yml
       - deploy/ansible/codexia-api-gate*
-      - deploy/ansible/backup-postgres-socket.sh
       - deploy/ansible/backup-runtime.yml
       - deploy/ansible/backup-release.yml
       - deploy/systemd/**
