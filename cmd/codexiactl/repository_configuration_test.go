@@ -169,3 +169,31 @@ func TestRepositoryDeploymentConfigPaginationIsCompleteAndFailClosed(t *testing.
 		})
 	}
 }
+
+func TestProtectedEnvironmentMustNotShadowRepositoryConfig(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		b, p map[string]string
+		want bool
+	}{
+		{"no-shadow", map[string]string{"UNRELATED": "value"}, nil, false},
+		{"bootstrap-origin", map[string]string{"CODEXIA_PUBLIC_ORIGIN": "https://shadow.example"}, nil, true},
+		{"bootstrap-ssh", map[string]string{"codexia_management_hostname": "shadow.example"}, nil, true},
+		{"production-origin", nil, map[string]string{"CODEXIA_PUBLIC_ORIGIN": "https://shadow.example"}, true},
+		{"production-ssh", nil, map[string]string{"CoDeXiA_MaNaGeMeNt_HoStNaMe": "shadow.example"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snapshot := githubSnapshot{
+				Bootstrap: githubEnvironment{Variables: tc.b},
+				Production: githubEnvironment{Variables: tc.p},
+			}
+			err := rejectEnvironmentDeploymentConfigOverrides(snapshot)
+			if tc.want {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}

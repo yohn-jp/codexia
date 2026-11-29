@@ -95,3 +95,21 @@ func (c repositoryDeploymentConfig) identity(target githubTarget) (string, error
 	}
 	return fmt.Sprintf("%x", sha256.Sum256(data)), nil
 }
+
+func rejectEnvironmentDeploymentConfigOverrides(snapshot githubSnapshot) error {
+	for _, env := range []struct {
+		name string
+		variables map[string]string
+	}{
+		{bootstrapEnvironment, snapshot.Bootstrap.Variables},
+		{productionEnvironment, snapshot.Production.Variables},
+	} {
+		for name := range env.variables {
+			if strings.EqualFold(name, publicOriginVariable) || strings.EqualFold(name, managementHostnameVariable) {
+				return refused("Environment " + env.name + " shadows an authoritative repository deployment variable " +
+					strings.ToUpper(name) + ". Remove the conflicting Environment-scoped input through the approved settings procedure")
+			}
+		}
+	}
+	return nil
+}
