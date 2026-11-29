@@ -88,9 +88,9 @@ model {
       #data
       metadata { trustBoundary 'data' }
     }
-    state = database 'OpenTofu encrypted State (dedicated PostgreSQL DB / Role)' {
+    state = database 'OpenTofu暗号化State（専用DB・Role）' {
       #data
-      metadata { trustBoundary 'data' }
+      metadata { trustBoundary 'host-operations' }
     }
     podman = container 'Rootless Podman Quadlet host services' {
       #operations
@@ -136,6 +136,10 @@ model {
     bootstrap = component 'VM-local one-shot Node.js Bootstrap / official cf' {
       #operations
       metadata { trustBoundary 'host-operations' }
+    }
+    cloudflareControl = component 'Cloudflare管理API・Worker公開（製品データ面とは分離）' {
+      #operations
+      metadata { trustBoundary 'operations' }
     }
     tofu = component 'OpenTofu Cloudflare Provider' {
       #operations
@@ -191,12 +195,12 @@ model {
   codexia.ssh -> operations.bootstrap 'Starts one-shot VM-local Bootstrap'
   operations.bootstrap -> operations.tofu 'Passes a temporary Account API Token obtained through cf'
   operations.tofu -> codexia.state 'Uses encrypted State in separate database / role via Unix Socket'
-  operations.tofu -> edge 'Converges dedicated Cloudflare resources, not Worker versions'
+  operations.tofu -> operations.cloudflareControl '専用Cloudflare資源を収束（Worker Versionは対象外）'
   operations.bootstrap -> operations.local 'Starts common R4–R6 deployment'
   codexia.ssh -> operations.local 'Starts VM-local R8 update'
   operations.workflow.admission -> operations.managementIngress 'Future R8: dedicated Environment Service Token and pinned SSH'
   operations.local -> operations.ansible 'Runs shared admitted deployment with host lock'
-  operations.local -> edge.workers 'Publishes and verifies certified Full Frontend assets'
+  operations.local -> operations.cloudflareControl '認定済みFull Frontend資産を公開・検証'
   operations.managementIngress -> codexia.ssh 'Forwards only SSH independently of product publication'
   operations.ansible -> codexia.podman 'Converges the protected Quadlet desired state'
   codexia.podman -> codexia.postgres 'Runs PostgreSQL with preserved volumes'
