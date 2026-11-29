@@ -284,7 +284,11 @@ func knownMissingProtectedInputs(inventory map[string]bool) []string {
 }
 
 func reportIndependentProtectedInputs(o operator, snapshot githubSnapshot, report *statusReport) error {
-	for _, name := range knownMissingProtectedInputs(report.ProtectedInputs) {
+	missing := knownMissingProtectedInputs(report.ProtectedInputs)
+	if len(missing) > 0 {
+		report.Blockers = append(report.Blockers, "protected-inputs-missing")
+	}
+	for _, name := range missing {
 		reportResult(o, bodyText, "NOT CONFIGURED | "+name)
 	}
 	// An unobserved secret inventory must not be interpreted as an absent pair.
