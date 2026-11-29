@@ -26,26 +26,6 @@ globalStyle('.eyebrow', { margin: '0', color: 'var(--muted)', fontSize: '0.84rem
 globalStyle('.status', { minHeight: '1.5rem', margin: '0.25rem 0', color: 'var(--muted)', lineHeight: '1.5' });
 globalStyle('.status[data-kind="error"]', { color: 'var(--error)' });
 globalStyle('.status[data-kind="success"]', { color: 'var(--success)' });
-globalStyle('.public-module-shell', { minHeight: '100vh', color: 'var(--ink)', background: 'var(--paper)' });
-globalStyle('.public-module-header', {
-  position: 'relative',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  gap: '1rem',
-  padding: '0.8rem 1rem',
-  borderBottom: '1px solid var(--line)',
-  color: 'var(--muted)',
-  fontSize: '0.85rem',
-});
-globalStyle('.public-module-header > span:first-child', { color: 'var(--accent-strong)', fontWeight: '750' });
-globalStyle('.public-module-status', {
-  width: 'min(52rem, calc(100% - 2rem))',
-  margin: '2rem auto',
-  color: 'var(--muted)',
-  textAlign: 'center',
-});
-globalStyle('.public-module-status[data-kind="error"]', { color: 'var(--error)' });
 globalStyle('.workspace', { minHeight: '100vh' });
 globalStyle('.tree h2, .recovery-panel h2', { margin: '0 0 0.8rem', fontSize: '1rem' });
 globalStyle('.recovery-list', { padding: '0', margin: '0', listStyle: 'none' });
