@@ -77,6 +77,52 @@ CGO_ENABLED=1 go -C "$module" vet -mod=readonly ./...
 CGO_ENABLED=1 go -C "$module" test -mod=readonly -race -count=1 ./...
 printf 'Go vet and race tests: %ss\n' "$((SECONDS - started))"
 
+# Use the real controlling-PTY fixture and publish individual wall-clock samples.
+# Keep this diagnostic in the existing CTL verification task, not a new workflow.
+CGO_ENABLED=1 go -C "$module" test -mod=readonly -race -count=1 -run '^TestTerminalActionLatency
+if [[ $# -eq 1 ]]; then
+  mkdir -p -- "$1"
+  stage_dir=$(realpath -- "$1")
+else
+  stage_dir="$scratch_dir"
+fi
+asset=codexiactl-linux-amd64
+export CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1
+package_modules=$(go -C "$module" list -mod=readonly -deps -f '{{with .Module}}{{.Path}}{{end}}' .)
+if grep -Ex 'github\.com/stretchr/testify|github\.com/google/go-cmp|github\.com/golangci/golangci-lint(/v[0-9]+)?|golang\.org/x/(tools|vuln)|mvdan\.cc/gofumpt' <<< "$package_modules"; then
+  echo 'A Go test or analysis module entered the CLI release package closure.' >&2
+  exit 1
+fi
+go -C "$module" build \
+  -mod=readonly -trimpath -buildvcs=true \
+  -ldflags "-X main.version=$version -X main.source=$source_sha -X main.githubAppClientID=$client_id" \
+  -o "$stage_dir/$asset" .
+
+program_headers=$(readelf -lW "$stage_dir/$asset")
+build_info=$(go version -m "$stage_dir/$asset")
+if [[ "$program_headers" == *INTERP* || "$build_info" != *'CGO_ENABLED=0'* ||
+      "$build_info" != *'GOOS=linux'* || "$build_info" != *'GOARCH=amd64'* ]]; then
+  echo 'Expected a self-contained Linux amd64 binary.' >&2
+  exit 1
+fi
+if [[ "$build_info" != *"vcs.revision=$source_sha"* ||
+      ( "$version" != dev && "$build_info" != *'vcs.modified=false'* ) ]]; then
+  echo 'Build metadata does not identify the exact checked-out release source.' >&2
+  exit 1
+fi
+help_text=$("$stage_dir/$asset" help)
+version_text=$("$stage_dir/$asset" version)
+if [[ "$help_text" != *'init'* || "$help_text" != *'doctor'* ||
+      "$version_text" != *"$version"* || "$version_text" != *"$source_sha"* ]]; then
+  echo 'codexiactl help or version does not identify the verified build.' >&2
+  exit 1
+fi
+cd "$stage_dir"
+sha256sum "$asset" > "$asset.sha256"
+sha256sum --check --strict "$asset.sha256"
+printf 'Go release build and smoke: %ss\n' "$((SECONDS - started))"
+ -v .
+
 started=$SECONDS
 if [[ $# -eq 1 ]]; then
   mkdir -p -- "$1"
