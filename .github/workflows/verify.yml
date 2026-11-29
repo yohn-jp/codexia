@@ -74,7 +74,9 @@ jobs:
         run: node scripts/ci/evidence/reuse-coverage-proof.mjs plan
       - name: Resolve reusable merged PR source proof
         id: reuse
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        # Repository configuration is a separate certification dimension from
+        # source SHA. PR fixture evidence cannot certify a production config.
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && fromJSON(steps.select.outputs.plan).configurationIdentity == null
         env:
           GH_TOKEN: ${{ github.token }}
           CODEXIA_CI_PLAN_PATH: ${{ runner.temp }}/ci-plan/ci-plan.json
