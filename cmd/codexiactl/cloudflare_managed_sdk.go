@@ -145,24 +145,6 @@ func (p managedEdgeProvider) observeAccount(ctx context.Context, spec managedEdg
 		state.AppPolicies[app.ID] = detail.Policies
 		state.Apps[i] = detail
 	}
-	// A service token inventory is necessary only when an existing probe
-	// policy still selects a literal token ID. Fresh and converged installs
-	// avoid another external process/API round-trip on every observation.
-	legacyProbe := false
-	for _, attached := range state.AppPolicies {
-		for _, policy := range attached {
-			if policy.Decision == "non_identity" && slices.ContainsFunc(policy.Include, func(rule map[string]json.RawMessage) bool {
-				return len(rule["service_token"]) != 0
-			}) {
-				legacyProbe = true
-			}
-		}
-	}
-	if legacyProbe {
-		if state.ServiceTokens, err = cfList[managedEdgeServiceToken](ctx, p.cf, "zero-trust", "access", "service-tokens", "list"); err != nil {
-			return state, err
-		}
-	}
 	for _, tunnel := range state.Tunnels {
 		if tunnel.Name != cloudflareTunnel {
 			continue
@@ -273,6 +255,11 @@ func (p managedEdgeProvider) Apply(ctx context.Context, change managedEdgeChange
 		return runCFChange(ctx, p.cf, change.Body, "tunnels", "create")
 	case change.Method == http.MethodPost && change.Path == account+"/access/apps":
 		return runCFChange(ctx, p.cf, change.Body, "zero-trust", "access", "applications", "create")
+	case change.Method == http.MethodPut && strings.HasPrefix(change.Path, account+"/access/apps/"):
+		id := strings.TrimPrefix(change.Path, account+"/access/apps/")
+		if cloudflareUUID.MatchString(id) && change.Body != nil {
+			return runCFChange(ctx, p.cf, change.Body, "zero-trust", "access", "applications", "update", id)
+		}
 	case change.Method == http.MethodPost && change.Path == account+"/access/policies":
 		return runCFChange(ctx, p.cf, change.Body, "zero-trust", "access", "policies", "create")
 	case change.Method == http.MethodPost && change.Path == zone+"/dns_records":
@@ -282,10 +269,6 @@ func (p managedEdgeProvider) Apply(ctx context.Context, change managedEdgeChange
 	case change.Method == http.MethodPost && change.Path == account+"/workers/workers":
 		return p.createWorker(ctx)
 	case change.Method == http.MethodPut:
-		if id, ok := strings.CutPrefix(change.Path, account+"/access/service_tokens/"); ok &&
-			cloudflareUUID.MatchString(id) && change.Body != nil {
-			return runCFChange(ctx, p.cf, change.Body, "zero-trust", "access", "service-tokens", "update", id)
-		}
 		if id, ok := strings.CutPrefix(change.Path, account+"/access/policies/"); ok &&
 			cloudflareUUID.MatchString(id) && change.Body != nil {
 			return runCFChange(ctx, p.cf, change.Body, "zero-trust", "access", "policies", "update", id)
