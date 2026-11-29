@@ -74,6 +74,7 @@ import { NativeChangeSetReview } from './NativeChangeSetReview';
 import { PersistenceLegacyDraftImport } from './PersistenceLegacyDraftImport';
 import * as libraryStyle from './PersistenceLibrary.css';
 import * as noticeStyle from './PersistenceNotice.css';
+import * as saveState from './PersistenceSaveState.css';
 import { PersistenceScratch, type ScratchGuard } from './PersistenceScratch';
 import { RevisionDifference } from './RevisionDifference';
 import { readWorkspaceSelectionForLocation, workspaceSelectionPath, writeWorkspaceSelection } from './selection';
@@ -3824,8 +3825,9 @@ export function PersistenceWorkspace({
               <p className="eyebrow">{writingContext}</p>
               <h2>{active.document.title}</h2>
             </div>
-            <details className="pg-save-state" data-state={desktopDurabilityFor(active)}>
+            <details className={`pg-save-state ${saveState.root}`} data-state={desktopDurabilityFor(active)}>
               <summary
+                className={saveState.summary}
                 aria-live={
                   active.error || active.remoteConflict || active.recovery === 'failed' || active.recovery === 'other-tab'
                     ? 'off'
@@ -3842,8 +3844,8 @@ export function PersistenceWorkspace({
                   </span>
                 )}
               </summary>
-              <div className="pg-save-state-detail">
-                <p>
+              <div className={`pg-save-state-detail ${saveState.detail}`}>
+                <p className={saveState.detailText}>
                   この端末:{' '}
                   {active.recovery === 'stored'
                     ? active.dirty
@@ -3855,7 +3857,7 @@ export function PersistenceWorkspace({
                         ? '別タブに下書きがあります'
                         : '現在の編集の回復記録を確認できません。画面を開いたままエラーを確認してください。'}
                 </p>
-                <p>
+                <p className={saveState.detailText}>
                   サーバー:{' '}
                   {active.remoteConflict
                     ? '作品に別の版が保存されています。原稿の比較を確認してください。'
@@ -3865,12 +3867,12 @@ export function PersistenceWorkspace({
                         ? 'PostgreSQLへの保存を確認しました'
                         : '開いた版を表示しています。'}
                 </p>
-                <p>
+                <p className={saveState.detailText}>
                   確認した版の保存日時{' '}
                   <time dateTime={active.revision.createdAt}>{new Date(active.revision.createdAt).toLocaleString()}</time>
                 </p>
                 {pendingSaveForDisplay && (
-                  <p>
+                  <p className={saveState.detailText}>
                     {active.save === 'failed' ? '今回の保存結果を確認できません。' : '今回の保存結果を確認しています。'}
                     送信後の入力は今回の保存に含まれません。
                     {active.save === 'failed' &&
@@ -3885,14 +3887,14 @@ export function PersistenceWorkspace({
                   !active.remoteConflict &&
                   active.recovery !== 'failed' &&
                   active.recovery !== 'other-tab' && (
-                    <p>現在の編集を作品に保存できませんでした。エラーを確認してから再試行してください。</p>
+                    <p className={saveState.detailText}>現在の編集を作品に保存できませんでした。エラーを確認してから再試行してください。</p>
                   )}
                 {active.recovery === 'failed' && (
-                  <p>このタブを閉じないでください。下書きの記録に失敗しています。空き容量などを確認し、下書きを再保護してください。</p>
+                  <p className={saveState.detailText}>このタブを閉じないでください。下書きの記録に失敗しています。空き容量などを確認し、下書きを再保護してください。</p>
                 )}
-                {active.recovery === 'stored' && active.dirty && <p>このブラウザーに記録した後続入力は、別端末からはまだ開けません。</p>}
+                {active.recovery === 'stored' && active.dirty && <p className={saveState.detailText}>このブラウザーに記録した後続入力は、別端末からはまだ開けません。</p>}
                 {active.requiresExplicitSave && !active.remoteConflict && !pendingSaveForDisplay && (
-                  <p>復旧した下書きを作品に反映するには「今すぐ保存」を選んでください。</p>
+                  <p className={saveState.detailText}>復旧した下書きを作品に反映するには「今すぐ保存」を選んでください。</p>
                 )}
               </div>
             </details>

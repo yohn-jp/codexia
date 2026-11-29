@@ -644,14 +644,6 @@ globalStyle('.pg-editor', { display: 'grid', gap: '0.8rem' });
 globalStyle('.pg-editor-heading', { display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: '0.8rem' });
 globalStyle('.pg-editor-heading h2', { margin: '0', fontSize: '1.35rem', overflowWrap: 'anywhere' });
 globalStyle('.pg-editor-heading .eyebrow', { margin: '0 0 0.3rem' });
-globalStyle('.pg-save-state', {
-  display: 'grid',
-  justifyItems: 'end',
-  gap: '0.25rem',
-  color: 'var(--muted)',
-  fontSize: '0.82rem',
-  textAlign: 'right',
-});
 globalStyle('.pg-editor-actions', { display: 'flex', flexWrap: 'wrap', gap: '0.5rem' });
 globalStyle('.pg-editor-actions button', { minHeight: '2.45rem' });
 globalStyle('.pg-editor .manuscript-input', {
