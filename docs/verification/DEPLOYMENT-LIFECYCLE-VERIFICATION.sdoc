@@ -292,6 +292,8 @@ STATEMENT: >>>
 
 **第1段階の完了境界:** NはOBS-01〜OBS-12の決定論的経路選択・Admissionに関するL層の独立したOracleのみを証明する。OBS-01/02の実Cloudflare、OBS-03/07/11の実ホスト・lock、OBS-04/05/06/09/10/12の結合証拠は引き続きI/H/E層の候補と照合する必要がある。各DLVの総合合格は未認定である。現行App/Auth実ホストテストの削除はこの段階では認めない。
 
+**決定ロジックの統合（OPA非採用案）:** `scripts/deployment/policy/decisions.mjs` にR0〜R8の経路選択、R4/R5のBootstrap許可条件、更新候補と既存Backendの互換性判定を集約する。`preflight/plan.mjs`は観測・計画・承認の正本検証、`bootstrap/admission.mjs`は署名済み計画とFreshnessの検証、`admission/validate.mjs`は認証済み証明書の拘束を引き続き所有する。Go CLIの`initialOperation()`は別の信頼境界のため維持し、判定を無条件に削除しない。既存の独立Unit、全状態列挙、実ホスト証明が変わらず成立することを本案の受入条件とする。
+
 | 対応するケース群 | 現行の検証候補 | 主たる証明責務・統合方針 |
 | --- | --- | --- |
 | OBS | `scripts/deployment/preflight/plan.test.mjs`、`deploy/ansible/test_preflight_observe.py`、Admission Contract | 全状態・意図・Admissionの経路表を独立Oracleと照合。観測不能・無変更拒否を含む |
