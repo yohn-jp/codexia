@@ -65,18 +65,6 @@ globalStyle('.eyebrow', { margin: '0', color: 'var(--muted)', fontSize: '0.84rem
 globalStyle('.status', { minHeight: '1.5rem', margin: '0.25rem 0', color: 'var(--muted)', lineHeight: '1.5' });
 globalStyle('.status[data-kind="error"]', { color: 'var(--error)' });
 globalStyle('.status[data-kind="success"]', { color: 'var(--success)' });
-globalStyle('.login-panel', {
-  width: 'min(29rem, calc(100% - 2rem))',
-  margin: '12vh auto',
-  padding: '2rem',
-  border: '1px solid var(--line)',
-  borderRadius: '0.8rem',
-  background: 'var(--paper)',
-  boxShadow: '0 1rem 3rem var(--focus-shadow)',
-});
-globalStyle('.login-panel h1', { margin: '0.35rem 0', fontSize: '2rem' });
-globalStyle('.login-panel form', { display: 'grid', gap: '0.7rem' });
-globalStyle('.login-panel form', { marginTop: '1.5rem' });
 globalStyle('.public-module-shell', { minHeight: '100vh', color: 'var(--ink)', background: 'var(--paper)' });
 globalStyle('.public-module-header', {
   position: 'relative',
@@ -111,36 +99,13 @@ globalStyle('.topbar', {
   background: 'var(--paper)',
 });
 globalStyle('.brand', { color: 'var(--accent-strong)', fontSize: '1.2rem', fontWeight: '750', textDecoration: 'none' });
-globalStyle('.topbar-status', {
-  flex: '1',
-  minWidth: '0',
-  overflow: 'hidden',
-  color: 'var(--muted)',
-  fontSize: '0.87rem',
-  textOverflow: 'ellipsis',
-  whiteSpace: 'nowrap',
-});
-globalStyle('.topbar-status[data-kind="error"]', { color: 'var(--error)' });
-globalStyle('.topbar-status[data-kind="success"]', { color: 'var(--success)' });
-globalStyle('.workspace-grid', {
-  display: 'grid',
-  gridTemplateColumns: 'minmax(15rem, 19rem) minmax(0, 1fr)',
-  minHeight: 'calc(100vh - 3.8rem)',
-});
 globalStyle('.sidebar', { minWidth: '0', padding: '1rem', borderRight: '1px solid var(--line)', background: 'var(--sidebar-bg)' });
 globalStyle('.sidebar h2, .tree h2, .recovery-panel h2', { margin: '0 0 0.8rem', fontSize: '1rem' });
-globalStyle('.danger-button', { borderColor: 'var(--danger-border)', color: 'var(--danger-foreground)', background: 'var(--danger-bg)' });
-globalStyle('.danger-button:hover:not(:disabled)', { background: 'var(--danger-hover)' });
-globalStyle('.plain-list, .scene-list, .recovery-list', { padding: '0', margin: '0', listStyle: 'none' });
-globalStyle('.plain-list li + li, .scene-list li + li', { marginTop: '0.18rem' });
+globalStyle('.recovery-list', { padding: '0', margin: '0', listStyle: 'none' });
 globalStyle('.muted-list-item', { padding: '0.5rem', color: 'var(--muted)', fontSize: '0.86rem' });
 globalStyle('.tree', { paddingTop: '1rem' });
-globalStyle('.tree-volume', { margin: '0.9rem 0' });
-globalStyle('.tree-volume h3', { margin: '0.5rem 0', fontSize: '0.95rem' });
 globalStyle('.tree details', { margin: '0.45rem 0' });
 globalStyle('.tree summary', { minHeight: '2rem', padding: '0.35rem 0', cursor: 'pointer', fontSize: '0.9rem', fontWeight: '650' });
-globalStyle('.scene-list', { paddingLeft: '0.4rem' });
-globalStyle('.writing-area', { minWidth: '0', padding: '1.25rem clamp(1rem, 3vw, 2.5rem) 3rem' });
 globalStyle('.empty-state', { maxWidth: '42rem', margin: '15vh auto', color: 'var(--muted)', textAlign: 'center' });
 globalStyle('.empty-state h1', { color: 'var(--ink)' });
 globalStyle('.recovery-panel', { marginTop: '1rem', paddingTop: '1rem', borderTop: '1px solid var(--line)' });
@@ -156,8 +121,6 @@ globalStyle('.recovery-list li', {
   overflowWrap: 'anywhere',
 });
 globalStyle('.recovery-list span, .recovery-list small', { color: 'var(--muted)', fontSize: '0.76rem' });
-globalStyle('.toolbar-group', { display: 'inline-flex', alignItems: 'center', gap: '0.4rem' });
-globalStyle('.toolbar-group output', { minWidth: '3rem', color: 'var(--muted)', textAlign: 'center', fontSize: '0.85rem' });
 globalStyle('.manuscript-input', {
   flex: '1',
   width: '100%',
@@ -228,7 +191,6 @@ globalStyle('.proposal-card pre', {
   whiteSpace: 'pre-wrap',
   overflowWrap: 'anywhere',
 });
-globalStyle('.proposal-actions', { display: 'flex', flexWrap: 'wrap', gap: '0.5rem' });
 globalStyle('.proposal-review, .contribution-host', {
   margin: '1rem 0',
   padding: '1rem',
@@ -242,7 +204,6 @@ globalStyle('.proposal-card', {
   borderRadius: '0.5rem',
   background: 'var(--proposal-bg)',
 });
-globalStyle('.proposal-dock', { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.75rem' });
 globalStyle('.contribution-host > h2', { margin: '0 0 0.7rem', fontSize: '1rem' });
 globalStyle('.contribution-card', {
   minWidth: '0',
@@ -252,53 +213,27 @@ globalStyle('.contribution-card', {
   background: 'var(--proposal-bg)',
 });
 globalStyle('.contribution-card h3', { margin: '0 0 0.55rem', fontSize: '0.92rem' });
-globalStyle('.is-zen', {
-  position: 'fixed',
-  zIndex: '10',
-  inset: '0',
-  maxWidth: 'none',
-  overflow: 'auto',
-  padding: '1rem clamp(1rem, 8vw, 8rem)',
-  background: 'var(--page-bg)',
-});
 globalStyle(
   '.is-zen .scratch-panel',
   { display: 'none' },
 );
-globalStyle('.is-zen #manuscript', { minHeight: '72vh', border: '0', background: 'transparent' });
-globalStyle('.is-zen::after', {
-  position: 'fixed',
-  right: '1rem',
-  bottom: '0.8rem',
-  color: 'var(--muted)',
-  content: '"Esc で集中を終了"',
-  fontSize: '0.78rem',
-  pointerEvents: 'none',
-});
 globalStyle('.is-zen.is-typewriter-dim .cm-line', { transition: 'opacity 120ms ease' });
 globalStyle('.is-zen.is-typewriter-dim .cm-line:not(.cm-activeLine)', { opacity: '0.22' });
-globalStyle('.workspace-grid', { '@media': { '(max-width: 960px)': { gridTemplateColumns: 'minmax(13rem, 16rem) minmax(0, 1fr)' } } });
 globalStyle('.manuscript-input, .cm-scroller, .cm-content', {
   '@media': { '(max-width: 960px)': { minHeight: '38vh' } },
 });
 globalStyle('.topbar', { '@media': { '(max-width: 640px)': { alignItems: 'flex-start', flexWrap: 'wrap' } } });
-globalStyle('.topbar-status', { '@media': { '(max-width: 640px)': { order: '3', flexBasis: '100%' } } });
-globalStyle('.workspace-grid', { '@media': { '(max-width: 640px)': { gridTemplateColumns: '1fr' } } });
 globalStyle('.sidebar', { '@media': { '(max-width: 640px)': { borderRight: '0', borderBottom: '1px solid var(--line)' } } });
 globalStyle('.tree', { '@media': { '(max-width: 640px)': { maxHeight: '17rem', overflow: 'auto' } } });
-globalStyle('.writing-area', { '@media': { '(max-width: 640px)': { padding: '1rem 0.65rem 2rem' } } });
 globalStyle('.manuscript-input, .cm-scroller, .cm-content', { '@media': { '(max-width: 640px)': { minHeight: '48vh' } } });
-globalStyle('.proposal-dock', { '@media': { '(max-width: 640px)': { gridTemplateColumns: '1fr' } } });
 globalStyle('*, *::before, *::after', {
   '@media': { '(prefers-reduced-motion: reduce)': { scrollBehavior: 'auto !important' as unknown as CSSProperties['scrollBehavior'] } },
 });
-globalStyle('body, .workspace, .writing-area', { '@media': { print: { background: 'white' } } });
+globalStyle('body, .workspace', { '@media': { print: { background: 'white' } } });
 globalStyle(
   '.topbar, .sidebar, .status, .scratch-panel, .proposal-review, .contribution-host',
   { '@media': { print: { display: 'none !important' } } },
 );
-globalStyle('.workspace-grid', { '@media': { print: { display: 'block', minHeight: '0' } } });
-globalStyle('.writing-area', { '@media': { print: { padding: '0' } } });
 globalStyle('.manuscript-input', { '@media': { print: { display: 'none' } } });
 globalStyle('body > .pg-print-document.print-view', {
   '@media': {
@@ -386,29 +321,8 @@ globalStyle('.pg-login', {
 });
 globalStyle('.pg-login h1', { margin: '0' });
 globalStyle('.pg-login p', { margin: '0.2rem 0', color: 'var(--muted)' });
-globalStyle('.pg-login a, .pg-header a', { color: 'var(--accent-strong)' });
+globalStyle('.pg-login a', { color: 'var(--accent-strong)' });
 globalStyle('.pg-workspace', { minHeight: '100vh', padding: '1rem', color: 'var(--ink)' });
-globalStyle('.pg-header', {
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  gap: '1rem',
-  maxWidth: '1800px',
-  margin: '0 auto 1rem',
-  padding: '0.6rem 0.8rem 1rem',
-  borderBottom: '1px solid var(--line)',
-});
-globalStyle('.pg-header h1', { margin: '0', fontSize: '1.35rem' });
-globalStyle('.pg-header nav', { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.8rem' });
-globalStyle('.pg-header nav button', { minHeight: '2.4rem' });
-globalStyle('.pg-layout', {
-  maxWidth: '1800px',
-  margin: '0 auto',
-  display: 'grid',
-  gridTemplateColumns: 'minmax(14rem, 18rem) minmax(20rem, 1fr) minmax(17rem, 21rem)',
-  alignItems: 'start',
-  gap: '1rem',
-});
 globalStyle('.pg-editor .manuscript-input', {
   minHeight: '60vh',
   border: '1px solid var(--line)',
@@ -420,9 +334,6 @@ globalStyle('.pg-desktop .pg-layout', {
   '@media': { '(max-width: 1000px)': { gridTemplateColumns: 'minmax(12rem, 15rem) minmax(0, 1fr)' } },
 });
 globalStyle('.pg-workspace', { '@media': { '(max-width: 620px)': { padding: '0.5rem' } } });
-globalStyle('.pg-header', { '@media': { '(max-width: 620px)': { padding: '0.5rem 0.4rem 0.75rem' } } });
-globalStyle('.pg-header nav', { '@media': { '(max-width: 620px)': { gap: '0.45rem', fontSize: '0.86rem' } } });
-globalStyle('.pg-header nav button', { '@media': { '(max-width: 620px)': { padding: '0.4rem 0.55rem' } } });
 globalStyle('.pg-desktop .pg-layout', { '@media': { '(max-width: 620px)': { gridTemplateColumns: 'minmax(0, 1fr)' } } });
 globalStyle('.pg-shell', { padding: '0' });
 globalStyle('.pg-shell .pg-editor .cm-content', {
