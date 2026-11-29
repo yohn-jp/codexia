@@ -218,7 +218,7 @@ STATEMENT: >>>
 
 | ケースID | 事前状態・イベント・入力 | 必須Oracle（事後条件・禁止事項） | 証明層 | 現行検証候補（充足未認定） |
 | --- | --- | --- | --- | --- |
-| `DLV-INV-01` | 全Writer変更・Backup・Rollback・復旧遷移の進行中 | 事後だけでなく排他区間中の同時Writer数は最大1。複数Writerになり得る経路を拒否 | H | X,R,K |
+| `DLV-INV-01` | 全Writer変更・Backup・Rollback・復旧遷移の進行中 | 事後だけでなく排他区間中の同時Writer数は最大1。複数Writerになり得る経路を拒否 | H | X,R |
 | `DLV-INV-02` | 製品公開ゲート閉鎖から公開再開まで | API停止/Backup/Restoreより前にlistenerとforwarderが閉じ、既存接続も切断。ready/承認前に開かない | H＋E | G |
 | `DLV-INV-03` | 更新・失敗・Rollback・Setup・メンテナンス中 | 基盤Tunnel/管理SSHを製品公開ゲートに連動停止せず、保護された管理経路を維持 | H＋E | G,X |
 | `DLV-INV-04` | host lock競合、並行Backup・配備・Owner/Frontend操作 | 共有production slotとhost lockを尊重し、後続は安全停止・待機・再判定。排他抜けを認めない | I＋H | B,R |
@@ -273,7 +273,7 @@ STATEMENT: >>>
 | 略号 | 現行ソース（実装・試験の候補） |
 | --- | --- |
 | N | `scripts/deployment/preflight/route-contract.test.mjs`（第1段階、OBSの決定論的L層） |
-| K | `scripts/deployment/lifecycle/runtime-continuity.test.mjs`（実ホスト観測に対する決定論的な事後条件Oracle。`record-runtime-continuity.mjs`から実際にも利用） |
+| K | `scripts/deployment/lifecycle/runtime-continuity.policy.json`（Checkpoint別の単一編集定義。DLV-ID・前状態・観測要求・前後比較）、`runtime-continuity.mjs`（汎用Evaluator）、`runtime-continuity.test.mjs`（独立した期待値と反例）、`observe-runtime.mjs`（実Podman/systemd/PostgreSQLを直接観測）、`record-runtime-continuity.mjs`（Run束縛とReporter） |
 | P | `scripts/deployment/preflight/plan.test.mjs` |
 | O | `scripts/deployment/preflight/observe.test.mjs` |
 | V | `deploy/ansible/test_preflight_observe.py` |
@@ -288,7 +288,7 @@ STATEMENT: >>>
 | G | `deploy/ansible/test-publication-gate-fixture.sh` |
 | C | `scripts/deployment/lifecycle/app-contract.test.mjs` |
 
-**第2段階の移行境界:** KはApp/Authの実ホストから取得済みのWriter・Quadlet・Release・DB/Volumeの**事後観測値**に対する純粋な判定であり、異常系の反例をUnitで検証する。元の観測コマンド・候補/旧imageのRun束縛・失敗注入・公開ゲート・実PostgreSQL/Podman/systemd・後片付けはX/Y等のH層が引き続き証明する。Checkpoint間の瞬間的な二重WriterがなかったことをKの成功だけから認定しない。旧H層は削除しない。
+**第2段階の移行境界:** KはApp/Authの実ホストから取得済みのWriter・Quadlet・Release・DB/Volumeの**事後観測値**に対する純粋な判定であり、異常系の反例をUnitで検証する。 各Checkpointのpolicy JSONに記した `dlvIds` がL層の追跡可能な契約参照であり、実ホストReportには該当ポリシーのSHA-256、DLV-ID、source SHA、run/attemptを同時に記録する。 `DLV-INV-01` は遷移全期間の単一Writer不変性であり、Checkpoint単位のKを証明候補に数えず、継続監視・実ホスト実証（H）で証明する。元の観測コマンド・候補/旧imageのRun束縛・失敗注入・公開ゲート・実PostgreSQL/Podman/systemd・後片付けはX/Y等のH層が引き続き証明する。Checkpoint間の瞬間的な二重WriterがなかったことをKの成功だけから認定しない。旧H層は削除しない。
 
 **第1段階の完了境界:** NはOBS-01〜OBS-12の決定論的経路選択・Admissionに関するL層の独立したOracleのみを証明する。OBS-01/02の実Cloudflare、OBS-03/07/11の実ホスト・lock、OBS-04/05/06/09/10/12の結合証拠は引き続きI/H/E層の候補と照合する必要がある。各DLVの総合合格は未認定である。現行App/Auth実ホストテストの削除はこの段階では認めない。
 
