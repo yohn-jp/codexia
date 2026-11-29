@@ -114,3 +114,22 @@ STATEMENT: >>>
 <<<
 
 [[/SECTION]]
+
+[[SECTION]]
+MID: ebc71a945af34046998b957c4d0e0101
+UID: DOC-DEPLOYMENT-UPDATE-FLOW-frontend-rollback
+TITLE: Frontendの切戻しと整合性
+
+[TEXT]
+MID: ebc71a945af34046998b957c4d0e0102
+STATEMENT: >>>
+Frontend公開の切戻しはBackendのQuadlet切替とは別の実行責務であるが、同じ認定・配備先identity・互換性判定・運用排他・復旧契約に従う。ローカル優先のR8と将来のGitHub Actions起動経路で同じFrontend配備・復旧処理を利用し、OpenTofuによる資源構成管理へWorkerの版公開を混ぜない。
+
+公開前に、実際に稼働する対象Worker・deployment・version IDと認定成果物の対応、FrontendのAPI epoch、稼働Backendのidentityを観測する。直前の正常な認定版を既存の保護された配備記録に保持する。切替後は配備済みversion、静的資産の取得、API epoch、Access/route、作者操作を確認する。公開失敗または実利用上の重大な異常時は、既存の保護された公開権限と公式Wranglerの版切戻し機能を使用し、対象Workerの認定済み旧versionへ復旧する。推測したversion、未認定のartifact、別環境のWorkerへ切り替えない。秘密を配備記録に残さない。
+
+Frontend単独の切戻しは現行Backendと同じAPI epochおよび認可・公開経路の互換性を確認できる場合に限る。非互換epochをまたぐ組合せは通常R8では禁止する。独立承認された非互換復旧の契約がない場合は旧版を強制公開せず、公開を安全な状態に保ち、互換性のある認定修復版への前進配備を選ぶ。Frontendを戻すことはBackendやDBの復元を意味しない。
+
+受入では認定版AからBへの公開、Bの不良検出、Aへの同一epoch切戻し、異なるepoch・不明なversionの拒否、途中中断後の実deployment再観測、復旧後の実外部経路・作者操作を確認する。ローカル配備の運用受入と将来のActions経路の受入を区別し、CIだけで実サービス復旧済みとは主張しない。
+<<<
+
+[[/SECTION]]
