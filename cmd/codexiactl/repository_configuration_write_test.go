@@ -115,7 +115,7 @@ func TestRepositoryVariableRegistrationHTTPOutcomes(t *testing.T) {
 		name        string
 		postStatus  int
 		readbackBad bool
-		failSecond bool
+		failSecond  bool
 		deny        bool
 		wantWrites  int
 		wantError   bool
