@@ -6,6 +6,8 @@ on:
       - '.github/workflows/opa-lifecycle-experiment.yml'
       - 'experiments/opa-lifecycle/**'
       - 'scripts/deployment/lifecycle/runtime-continuity*'
+      - 'scripts/deployment/policy/**'
+      - 'cmd/codexiactl/lifecycle_rego_experiment_test.go'
       - 'scripts/deployment/lifecycle/record-runtime-continuity.mjs'
       - 'scripts/deployment/lifecycle/observe-runtime.mjs'
   workflow_dispatch:
@@ -44,6 +46,8 @@ jobs:
           opa version
           opa check --strict scripts/deployment/lifecycle/runtime-continuity.rego scripts/deployment/lifecycle/runtime-continuity_test.rego
           opa test -v scripts/deployment/lifecycle/runtime-continuity.rego scripts/deployment/lifecycle/runtime-continuity_test.rego
+          opa check --strict scripts/deployment/policy/decisions.rego scripts/deployment/policy/decisions_test.rego
+          opa test -v scripts/deployment/policy/decisions.rego scripts/deployment/policy/decisions_test.rego
       - name: Verify independent cases, evidence and measured native OPA execution
         env:
           CODEXIA_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
