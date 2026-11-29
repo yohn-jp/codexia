@@ -37,6 +37,19 @@ export function verifiedReleaseEvent(payload, env, checkoutSha, { allowFrontendC
   return run;
 }
 
+// A main push that was verified with a different or absent environment
+// configuration may prove source correctness but cannot authorize the current
+// production frontend. Only a new configuration-bound Verify can do that.
+export function frontendPushConfigMatches(plan, env) {
+  if (!plan || plan.event !== 'push' || !/^[a-f0-9]{64}$/u.test(plan.configurationIdentity ?? '')) return false;
+  try {
+    return plan.configurationIdentity === deploymentConfigIdentity(actionsRepository(env),
+      env.CODEXIA_PUBLIC_ORIGIN, env.CODEXIA_MANAGEMENT_HOSTNAME);
+  } catch {
+    return false;
+  }
+}
+
 export function selectReleaseSource(component, source, main, git, before) {
   assert.match(source, /^[a-f0-9]{40}$/u);
   assert.match(main, /^[a-f0-9]{40}$/u);
@@ -114,6 +127,13 @@ const main = async () => {
       'affected=true\nsource-sha=' + checkoutSha + '\nverify-run-id=' + runId + '\n');
     console.log(JSON.stringify({ component, candidateOnly: true, sourceSha: checkoutSha,
       configIdentity: expectedIdentity, verifyRunId: runId }));
+    return;
+  }
+  if (component === 'frontend' && !frontendPushConfigMatches(verified?.plan, process.env)) {
+    appendFileSync(process.env.GITHUB_OUTPUT,
+      'affected=false\nsource-sha=' + checkoutSha + '\nverify-run-id=' + runId + '\n');
+    console.log(JSON.stringify({ component, affected: false, reason: 'configuration-only recertification required',
+      sourceSha: checkoutSha, verifyRunId: runId }));
     return;
   }
   let before = verified?.plan.base ?? null;
