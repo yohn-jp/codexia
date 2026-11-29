@@ -41,6 +41,25 @@ func TestTerminalSessionHelper(t *testing.T) {
 	defer func() { _ = tty.Close() }()
 	tty.bindContext(ctx)
 	switch scenario {
+	case "latency":
+		choice, choiceErr := selectOption(tty, "Latency fixture selection", []string{"observed option"})
+		if choiceErr != nil {
+			err = choiceErr
+		} else if choice != 0 {
+			err = errors.New("wrong latency fixture selection")
+		} else {
+			err = requireApproval(tty, "Latency fixture approval")
+		}
+		if err == nil {
+			var value string
+			value, err = tty.Ask("Latency fixture input")
+			if err == nil && value != "fixture" {
+				err = errors.New("wrong latency fixture input")
+			}
+		}
+		if err == nil {
+			tty.Notice("Latency fixture completed")
+		}
 	case "confirm-after-form":
 		choice, choiceErr := selectOption(tty, "Choose the observed Cloudflare target", []string{"production"})
 		if choiceErr != nil {
@@ -161,6 +180,11 @@ func startTerminalSession(t *testing.T, scenario, terminalType string, cols uint
 	s.cmd.Env = append(s.cmd.Env, "CODEXIACTL_TEST_TTY_SCENARIO="+scenario, "TERM="+terminalType, "SSH_CONNECTION=")
 	if noColor {
 		s.cmd.Env = append(s.cmd.Env, "NO_COLOR=")
+	}
+	if scenario == "latency" {
+		// Model the environment of an SSH PTY without sending fake terminal
+		// capability replies. This includes the dependency's reply-drain cost.
+		s.cmd.Env = append(s.cmd.Env, "SSH_TTY=/dev/pts/fixture")
 	}
 	s.cmd.Stdin = strings.NewReader("yes\n2\nfixture-incorrect-stdin\n")
 	s.cmd.Stdout, s.cmd.Stderr = &s.stdout, &s.stderr
@@ -644,5 +668,35 @@ func TestTerminalGuidedInspectionUsesSemanticColors(t *testing.T) {
 			t.Fatalf("unexpected semantic color output (NO_COLOR=%v): %q", noColor, s.output)
 		}
 		s.checkRestored(t)
+	}
+}
+
+// Measure real input-to-next-screen latency without network or human think time.
+// The PTY intentionally does not emulate terminal capability replies, so the
+// reported samples include any bounded reply-drain overhead. No threshold is
+// imposed until comparable CI and real SSH measurements establish a budget.
+func TestTerminalActionLatency(t *testing.T) {
+	for sample := 1; sample <= 3; sample++ {
+		s := startTerminalSession(t, "latency", "xterm-256color", 80, false)
+		s.waitFor(t, "Latency fixture selection")
+		started := time.Now()
+		s.send(t, "\x1b[B\r")
+		s.waitFor(t, "Latency fixture approval")
+		selection := time.Since(started)
+		started = time.Now()
+		s.send(t, "y\r")
+		s.waitFor(t, "Latency fixture input")
+		approval := time.Since(started)
+		started = time.Now()
+		s.send(t, "fixture\r")
+		s.waitFor(t, "Latency fixture completed")
+		input := time.Since(started)
+		if code := s.finish(t); code != 0 {
+			t.Fatalf("latency fixture did not complete: exit=%d stderr=%q", code, &s.stderr)
+		}
+		s.checkRestored(t)
+		queries := bytes.Count(s.output, []byte("\x1b]11;?"))
+		t.Logf("CODEXIACTL_LATENCY sample=%d profile=ssh-pty-no-replies select_ms=%d confirm_ms=%d input_ms=%d background_queries=%d",
+			sample, selection.Milliseconds(), approval.Milliseconds(), input.Milliseconds(), queries)
 	}
 }
