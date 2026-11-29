@@ -90,7 +90,8 @@ def certified_image(env: dict[str, str], runner_temp: Path, repository: str,
             or type(receipt.get("attempt")) is not int or str(receipt["attempt"]) != attempt):
         raise InvalidBootstrapInput("Verified lifecycle candidate does not match the current workflow run and attempt")
     if (receipt.get("repository") != repository or receipt.get("repositoryId") != repository_id or
-            receipt.get("ownerId") != owner_id):
+            receipt.get("ownerId") != owner_id or
+            receipt.get("configIdentity") != required(env, "CODEXIA_DEPLOYMENT_CONFIG_IDENTITY")):
         raise InvalidBootstrapInput("Verified lifecycle candidate belongs to a different repository")
     verify_run = candidate.get("verifyRun", {})
     if (verify_run.get("repository") != repository or verify_run.get("repositoryId") != repository_id or
