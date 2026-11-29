@@ -145,11 +145,11 @@ async function certifiedAuthSchemas(sourceSha) {
 // immutable candidate is bound to the exact protected Repository Variables.
 // The artifact reader independently verifies the successful main run, source,
 // configuration digest and original producer before this predicate is evaluated.
-export function frontendCandidateSourceEligible(identity, main, configurationIdentity, git) {
+export function frontendCandidateSourceEligible(identity, main, configurationIdentity, selectSource, git) {
   if (identity.deploymentConfigMode === 'candidate' &&
       identity.sourceSha === main &&
       identity.deploymentConfigIdentity === configurationIdentity) return true;
-  return selectReleaseSource('frontend', identity.sourceSha, main, git, null).affected;
+  return selectSource('frontend', identity.sourceSha, main, git, null).affected;
 }
 
 export async function readLifecycleCandidate(request) {
@@ -167,7 +167,7 @@ export async function readLifecycleCandidate(request) {
   const gitSync = (...args) => execFileSync('git', args, { encoding: 'utf8', timeout: 60_000 });
   assert.ok(selectReleaseSource('backend', candidateBackend.verifiedMainSha, main, gitSync, null).affected);
   assert.ok(frontendCandidateSourceEligible(candidateFrontend.identity, main,
-    env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY, gitSync),
+    env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY, selectReleaseSource, gitSync),
   'Frontend candidate is neither an impacted certified source nor an exact configuration-bound main candidate');
   let priorBackend = null;
   if (request.priorBackendPublisherRunId === request.backendPublisherRunId) priorBackend = candidateBackend;
