@@ -12,6 +12,8 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: a5db147bdcef449276fbf647de88e4f2
 STATEMENT: >>>
+**IaC採用決定:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] の初回配備にOSS `OpenTofu` と `cloudflare/cloudflare` Provider、および一時 Node.js/TypeScript Bootstrap を採用する。Terraform CLI とGo/codexiactl固有の正規リリース契約は移行対象であり、新実装の永続二重系統にしない。正式版は実装PRで版/署名・SHA・ライセンス・Provider互換性・State暗号化・pg Backend Unix Socket・cf token発行・運用Ansible共通Roleを証明して固定する。現行Go/旧CLI依存記録は移行監査対象として残す。
+
 **種別: 正本・規範的設計（normative）。** 本書はCodexia全体の外部依存の選定、バージョン管理、既存の独自実装の置換、および受入条件を定義する。[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計]と[LINK: DOC-ARCHITECTURE-DOCUMENTATION-AUTHORITY, 設計書の正本]に従う。認証・永続化・UI・CIの個別仕様を上書きしない。
 <<<
 
