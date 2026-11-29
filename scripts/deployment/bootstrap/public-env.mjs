@@ -19,22 +19,22 @@ export function deploymentConfigIdentity({ repositoryId, ownerId }, publicOrigin
   })).digest('hex');
 }
 
-// A vars context is not evidence of repository scope: Organization/Environment
-// values may be inherited. Verify the exact repository REST resource and match
-// the immutable values supplied to the job. Denial is not proof of absence.
-async function observeRepositoryVariable(target, name, token, fetchImpl) {
-  if (!token) throw new Error('Repository Variables read authorization is unavailable');
-  const response = await fetchImpl(`https://api.github.com/repos/${target.repository}/actions/variables/${name}`, {
-    headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json',
-      'X-GitHub-Api-Version': '2022-11-28' }, redirect: 'error', signal: AbortSignal.timeout(15_000),
-  });
-  if (!response.ok) throw new Error(`Repository-scoped ${name} could not be verified (HTTP ${response.status}); Variables: read is required`);
-  const record = await response.json();
-  if (record?.name !== name || typeof record.value !== 'string') throw new Error(`Invalid Repository Variable response for ${name}`);
-  return record.value;
+// Protected target identity is written by CTL only after official GitHub App
+// repository-variable observation and Cloudflare target validation. Unlike the
+// unqualified vars context it binds the selected repo, owner and both hosts.
+function assertProtectedTarget(target, { repository, repositoryId, ownerId }, origin, hostname, identity) {
+  let record;
+  try { record = JSON.parse(target); } catch { throw new Error('Protected Cloudflare target is invalid'); }
+  if (!record || typeof record !== 'object' || Array.isArray(record) ||
+      record.repository !== repository || record.repositoryId !== repositoryId || record.ownerId !== ownerId ||
+      record.origin !== origin || record.sshHostname !== hostname || record.configIdentity !== identity ||
+      !/^[a-f0-9]{32}$/u.test(record.accountId ?? '') || !/^[a-f0-9]{32}$/u.test(record.zoneId ?? '') ||
+      !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u.test(record.tunnelId ?? '')) {
+    throw new Error('Protected target is not bound to the reviewed repository configuration and Cloudflare account');
+  }
 }
 
-export async function readDeploymentConfiguration(env = process.env, fetchImpl = fetch) {
+export async function readDeploymentConfiguration(env = process.env) {
   const target = actionsRepository(env);
   const mode = env.CODEXIA_CONFIGURATION_MODE;
   const values = names.map(name => env[name]);
@@ -43,19 +43,22 @@ export async function readDeploymentConfiguration(env = process.env, fetchImpl =
         values[1] !== 'codexia-ssh.example.test') throw new Error('Nonproduction configuration is restricted to the explicit PR fixture');
   } else if (mode === 'repository') {
     if (env.GITHUB_EVENT_NAME === 'pull_request') throw new Error('PR runs cannot use production deployment configuration');
-    const observed = await Promise.all(names.map(name => observeRepositoryVariable(target, name, env.GH_TOKEN, fetchImpl)));
-    if (observed.some((value, i) => value !== values[i])) throw new Error('Workflow variables differ from the selected Repository Variables');
+    // The derived protected target cannot attest a newer source change alone;
+    // source freshness is separately checked at the protected admission gate.
   } else {
     throw new Error('Explicit deployment configuration mode is required');
   }
   const [publicOrigin, managementHostname] = values;
   const identity = deploymentConfigIdentity(target, publicOrigin, managementHostname);
+  if (mode === 'repository') {
+    assertProtectedTarget(env.CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET, target, publicOrigin, managementHostname, identity);
+  }
   return { publicOrigin, managementHostname, identity, mode };
 }
 
-export async function loadPublicEnvironment(env = process.env, fetchImpl = fetch) {
+export async function loadPublicEnvironment(env = process.env) {
   const product = JSON.parse(readFileSync(new URL('../../../deploy/product-contract.json', import.meta.url)));
-  const { publicOrigin: origin, managementHostname, identity, mode } = await readDeploymentConfiguration(env, fetchImpl);
+  const { publicOrigin: origin, managementHostname, identity, mode } = await readDeploymentConfiguration(env);
   return {
     CODEXIA_PUBLIC_ORIGIN: origin,
     CODEXIA_MANAGEMENT_HOSTNAME: managementHostname,
