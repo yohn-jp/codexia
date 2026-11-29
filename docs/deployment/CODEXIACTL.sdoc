@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: bc1438de6e58b13f98ec15288211fdb8
-TITLE: Codexia 配備コントロールプレーン（codexiactl）設計
+TITLE: Bootstrap の UX・認証・中断復旧契約（旧 codexiactl 設計の移管）
 UID: DOC-DEPLOYMENT-CODEXIACTL
 OPTIONS:
   ENABLE_MID: True
@@ -12,6 +12,9 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 92e23ba2774a991cec143770b73a8738
 STATEMENT: >>>
+**採用済み変更と情報保全:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrapとOpenTofu・PostgreSQL IaC] は新しいNode.js/TypeScript Bootstrap・公式cf→短寿命API Token→OpenTofu、専用VMローカルAnsibleとPostgreSQL pg Stateの統合正本である。本書に残る Goバイナリの配布・発行、cfによるCloudflare資源CRUD、Terraform禁止、Runner限定の初回Ansible、旧CLI固有API/コマンドの説明は**移行前仕様であり新実装を拘束しない**。それ以外の本人性・repo/account同定・必要権限・TUI/JSON診断・失敗/中断・承認・秘密保護・既存リソースの同一性・単一Owner・本番公開ゲート・実サービス受入条件は情報を失わず新設計に引き継ぐ。元の節とUIDを残して移管漏れを監査する。実装未完了を本番適合とみなさない。
+
+
 **種別: 正本・規範的設計（normative）。** CLI の責務、操作契約、外部サービス認証、SSH 接続下の操作、配備制御面の登録、初回配備の実行・中断再開および受入条件を定める。実装済み・稼働済みとはみなさない。[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, Deployment lifecycle] が R0–R8 の経路選択と排他を所有し、[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, Initial deployment]、[LINK: DOC-DEPLOYMENT-IAC, IaC]、[LINK: DOC-DEPLOYMENT-PRODUCTION-BOOTSTRAP, Production Bootstrap]、[LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Push deployment]、[LINK: DOC-VERIFICATION-CI-CD, CI/CD] が配備・認定を所有する。本書はそれらの実装を CLI に移すものではない。
 <<<
 
@@ -23,9 +26,9 @@ TITLE: 1. 採用決定と完了目標
 [TEXT]
 MID: 19176d70877c472e5dafc3416df97daa
 STATEMENT: >>>
-Go 製の独立した一時的なインストーラー `codexiactl` を対象 VM の SSH セッションから起動する。VM の観測、認証の誘導、必要な外部資源の特定、制御面の入力整備、既存保護 Workflow の起動・監視、本人登録の案内を一連の対話として実行する。人間が入力名・ID・Run ID・公開鍵・Token を複数の管理画面の間で転記する運用を通常経路にしない。人間に残す操作は、外部アカウントの認証・委任、権限や対象の選択、明示的な変更承認、Owner の本人 Passkey 登録、必要な独立復旧受入に限定する。外部 API が値の取得を許さない場合の限定的な初期資格情報入力は許容する。
+新しい一時的な Node.js/TypeScript Bootstrap を対象 VM の SSH セッションから起動する（旧 `codexiactl` の操作・UX条件は移行対象として保持する）。VM の観測、認証の誘導、必要な外部資源の特定、制御面の入力整備、既存保護 Workflow の起動・監視、本人登録の案内を一連の対話として実行する。人間が入力名・ID・Run ID・公開鍵・Token を複数の管理画面の間で転記する運用を通常経路にしない。人間に残す操作は、外部アカウントの認証・委任、権限や対象の選択、明示的な変更承認、Owner の本人 Passkey 登録、必要な独立復旧受入に限定する。外部 API が値の取得を許さない場合の限定的な初期資格情報入力は許容する。
 
-CLI の実行主体は対象 VM に対し独立に認証済みの配備運用者である。CLI は root として常時動作しない。初回管理接続を可能にするための公式 cloudflared の導入・単一 Tunnel connector の基盤起動・必要な公開鍵登録だけが対象 VM 上の許可された初期準備であり、必要時に限定して sudo を使う。管理接続は DB/API の起動や製品公開に依存しない。Codexia の host/base/secrets/auth-runtime、DB の初期化、Quadlet、API/Tunnel の構成は従来どおり Runner 上の Ansible に委譲する。Cloudflare 固有資源は §4.3 に従い CodexiaCTL が公式 cf で構築・収束させる。移行後の通常配備は GitHub Actions → Cloudflare Access Service Auth → Cloudflare Tunnel → pinned OpenSSH → Ansible → rootless Podman Quadlet の一経路であり、CLI を必要としない。採用済み目標と移行の停止条件は [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, Deployment lifecycle] に従う。
+CLI の実行主体は対象 VM に対し独立に認証済みの配備運用者である。CLI は root として常時動作しない。初回管理接続を可能にするための公式 cloudflared の導入・単一 Tunnel connector の基盤起動・必要な公開鍵登録だけが対象 VM 上の許可された初期準備であり、必要時に限定して sudo を使う。管理接続は DB/API の起動や製品公開に依存しない。Codexia の初回 host/base/secrets/auth-runtime、DB の初期化、Quadlet、API/Tunnel の構成は専用VM上で既存Ansibleをローカル実行して収束する。通常本番R6/R8は従来どおり保護されたRunner上の同じAnsibleに委譲する。Cloudflare 固有資源は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrapとOpenTofu・PostgreSQL IaC] に従い、公式cfで認証・短寿命Tokenを発行してOpenTofuが構築・収束させる。移行後の通常配備は GitHub Actions → Cloudflare Access Service Auth → Cloudflare Tunnel → pinned OpenSSH → Ansible → rootless Podman Quadlet の一経路であり、CLI を必要としない。採用済み目標と移行の停止条件は [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, Deployment lifecycle] に従う。
 
 CLI を常駐 agent、self-hosted runner、独自 scheduler、pull updater、Ansible/SSH や汎用 IaC エンジンの代替実装、バックアップ・復元エンジンにしてはならない。第二の API/DB/運用台帳、第二の Bootstrap Workflow、設定同期用 Workflow、独自の認定機構は作らない。CLI による外部入力の登録は既存配備制御面に対する一時的な操作である。通常の Web Console と MCP にこれらの権限を付与しない。
 
@@ -134,7 +137,7 @@ CodexiaCTL は SSH の通常端末上で完結する、フォーム駆動のス�
 
 対話・表示を一つの operator/presentation 境界に集約する。Huh は観測済みの非秘密候補の選択（§4.1 の複数 repo 等）、通常入力、非保護の確認フォームを所有し、Lip Gloss は工程見出し、選択対象、状態、差分、診断、完了表示を所有する。provider SDK、Workflow 制御、R0–R8 の判定、認可、排他、証跡・入力検証は既存制御面に留め、描画ライブラリの状態を成功・承認・配備結果の根拠にしない。入力の意味検証とエラー処理を表示に移さない。全フォームの正常・異常結果を既存の operator 契約に戻し、独自 UI を各 provider に散在させない。
 
-**対話入力の必須設計契約:** 人間に要求する情報は、外部から安全に観測・選択できないものに限る。ユーザーにはホスト名・公開鍵等の意味のある最小単位を入力させ、定数・既定プロトコル・固定スキームは制御面で導出する。選択可能な候補は観測値に基づく Huh Select を使う。各自由入力は Huh の Title/Description/Placeholder で入力するもの、形式、具体例、補完される値を明示し、Placeholder を値または同意とみなさない。Suggestions/DescriptionFunc 等は根拠ある候補・依存関係があるときのみ採用し、追加フレームワークや重複した入力状態管理は作らない。既存値は読取り専用で提示し、欠落した値だけ入力する。固定値を補った正規化後の設定と変更対象は書込み承認前に明示する。
+**対話入力の必須設計契約:** 人間に要求する情報は、外部から安全に観測・選択できないものに限る。インストーラーの本体・配備フロー・配布物・汎用テストへ特定利用者のGitHub owner、repository ID、Cloudflare account/zone、実ドメイン、個人メールを固定値として埋め込まない。対象値は認証済みproviderと承認済みRepository Variablesから取得し、テストには合成のexampleドメインと合成IDだけを使用する。ユーザーにはホスト名・公開鍵等の意味のある最小単位を入力させ、定数・既定プロトコル・固定スキームは制御面で導出する。選択可能な候補は観測値に基づく Huh Select を使う。各自由入力は Huh の Title/Description/Placeholder で入力するもの、形式、具体例、補完される値を明示し、Placeholder を値または同意とみなさない。Suggestions/DescriptionFunc 等は根拠ある候補・依存関係があるときのみ採用し、追加フレームワークや重複した入力状態管理は作らない。既存値は読取り専用で提示し、欠落した値だけ入力する。固定値を補った正規化後の設定と変更対象は書込み承認前に明示する。
 
 **入力種別と形式:** Repository Variable `CODEXIA_PUBLIC_ORIGIN` はフォーム上では公開DNSホスト名（例: `codexia.example.org`）を入力し、CTLが固定の `https://` を加えて既存のcanonical HTTPS origin検証を行う。`https://`付きの完全なorigin入力も受理するが、`http://`、port、path、trailing slash等の不正な変更を自動修正しない。`CODEXIA_MANAGEMENT_HOSTNAME` はHTTPSスキームなしの独立したDNSホスト名（例: `ssh.example.org`）を入力する。Owner Setup Grantのage recipientはOwnerが独立に確認した `age1…` 形式の公開受信者鍵を正確に貼り付ける。鍵を推測・補完・変形しない。repo候補・SSH host key・Cloudflare policy・handoff方式は観測した候補を選択し、候補外や無選択を成功にしない。保護変更・秘密の表示は専用の既定拒否の明示承認、秘密入力は既存のecho無効TTY経路を使い、入力値・秘密をログに残さない。
 
@@ -340,7 +343,7 @@ STATEMENT: >>>
 
 Codexia 固有の Cloudflare edge 資源（単一 remotely managed Tunnel と ingress、製品・管理 hostname の DNS、Access application と専用 policy、空の通常 frontend Worker と routes）の唯一の構築・変更入口は CodexiaCTL の承認済み `init` とする。§4.1 の Repository Variables の設定 identity、認定 source の `deploy/cloudflare/ui-routes.json`、`identity-probes.json`、`public-protocol-paths.json` および本正本を所望状態とし、同じ契約から計画・適用・再観測を行う。Cloudflare の実状態が資源 ID の正本であり、独立 state backend や管理台帳は持たない。アカウント共通 IdP、共有 reusable Allow/Service Auth policy の規則、zone/WAF、他 repo/hostname の資源は account owner の所有のまま読み取り・照合のみを行う。共有 policy への attachment と専用 policy は区別する。通常 Worker の asset/version/deployment は既存 protected Frontend release の責務で、CTL に移さない。
 
-`doctor` / `init --plan` は変更を一切行わない。`init` は認定 source と owner/repo ID、account/zone、正確な hostname/path、既存 resource ID/AUD を照合し、必要な追加権限と具体的な差分を表示して本人の承認を得た後に公式 `cf` の公開コマンドを利用する。完全一致する既存資源は無変更で再利用し、存在しない Codexia 専用資源だけを作成する。重複、他用途、所有・依存不明、認可不一致は推測で上書きせず安全停止する。必要な変更は対象 ID と所有が確認できた場合のみ最小差分で行い、API 応答と独立した再読取り・実アクセスを確認する。Terraform state は非破壊の移管用証跡として秘密扱いで保全し、apply/destroy/import を新経路の前提または fallback にしない。既存 Tunnel/Access app/Worker の ID、AUD、既存 version と有効資格、他サービスの route を維持し、全面再作成しない。複数資源の変更は fail-closed の順序を守る。管理 DNS/ingress は専用 Access が有効な状態で接続し、製品の公開は独立 gate と既存 R5/R6/R8 admission に従う。OAuth/MCP Bypass は既存の exact-path のみ、runtime 受入後に限り有効化し、解除時は先に origin の Access JWT 検証を復帰する。Worker routes と scriptless exclusions は既存契約を維持する。
+`doctor` / `init --plan` は変更を一切行わない。`init` は認定 source と owner/repo ID、account/zone、正確な hostname/path、既存 resource ID/AUD を照合し、必要な追加権限と具体的な差分を表示して本人の承認を得た後に公式 `cf` の公開コマンドを利用する。宣言された Codexia 専用 Access application と専用 policy は、既存内容に関わらず所望状態に一致させる。専用 policy は repository ID から導出した宣言名で識別して更新または作成し、既存 application に紐づく別 policy は専用 policy と誤認しない。対象 application の policy 関連付けは宣言内容に置換し、不要な関連付けだけを外す。宣言外の policy 本体と Service Token は変更・削除しない。対象の重複や所有先が特定できない場合は安全停止する。差分適用後は API 応答と独立した再読取り・実アクセスを確認する。Terraform state は非破壊の移管用証跡として秘密扱いで保全し、apply/destroy/import を新経路の前提または fallback にしない。既存 Tunnel/Access app/Worker の ID、AUD、既存 version と有効資格、他サービスの route を維持し、全面再作成しない。複数資源の変更は fail-closed の順序を守る。管理 DNS/ingress は専用 Access が有効な状態で接続し、製品の公開は独立 gate と既存 R5/R6/R8 admission に従う。OAuth/MCP Bypass は既存の exact-path のみ、runtime 受入後に限り有効化し、解除時は先に origin の Access JWT 検証を復帰する。Worker routes と scriptless exclusions は既存契約を維持する。
 
 統合移行では Terraform 管理資源の等価な実装と実サービス受入を行い、従来の Terraform 構成、provider lock、tfvars、初回 Worker version 用 module、Terraform を使う release/CI/検証・運用経路を撤去する。通常のリリースは既存 Wrangler を維持する。未配備 Worker の初回 version は既存 protected Frontend release が公式 Worker Versions/Assets API 等で未配備のまま作成し、認定資産・`_headers`/`_redirects`・tag・version ID・未配備状態を照合してから既存 admission で昇格する。初回 upload のための `wrangler deploy` による即時公開は不可。移行中の旧実装は未移行記録であり、第二の正規経路とはしない。固定 cf の schema、必要 grant、作成・更新・再実行の挙動、既存資源の ID/AUD 維持、拒否と中断後の再開、認定前に公開されない初回 version を対象 owner が承認した既存環境で検証する。別の検証用 account/zone/VM/repo は必須とせず、コード実装と実検証を反復してよい。未検証事項を合格にせず、統合実サービス受入・CI 認定が成功するまで正式公開しない。
 

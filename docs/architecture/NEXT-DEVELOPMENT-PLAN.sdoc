@@ -278,9 +278,69 @@ STATEMENT: >>>
 [[/SECTION]]
 
 [[SECTION]]
+MID: ebc71a945af34046998b957c4d0e0103
+UID: DOC-ARCHITECTURE-NEXT-DEVELOPMENT-PLAN-roadmap
+TITLE: 8. 発展ロードマップと追加設計候補
+
+[TEXT]
+MID: ebc71a945af34046998b957c4d0e0104
+STATEMENT: >>>
+**種別:** 発展計画・設計候補。所有領域は創作系列の統合計画と優先順位で、対象読者は作者・設計者・実装者である。以下は検討対象として採録するもので、個別UI/API/DBの新規要求、実装着手、稼働済み機能の宣言ではない。既存の規範的な領域正本を変更せず、個別採用時は所有文書で設計と受入条件を確定する。
+
+| 段階 | 目的と対象 |
+| --- | --- |
+| 1. 初回本番受入 | ローカル配備・OpenTofuのPostgreSQL State・API epoch 5・PostgreSQL単独バックアップの採用済み設計を完成させる。MCP期限と実クライアント、認証失効記録の定常保守、文書上限境界、Frontend切戻しは各領域の正本で受入する。 |
+| 2. 運用・性能基盤 | R8のローカル共通経路の受入後、GitHub Actions起動経路を復旧する。Read Modelの実測、全件materializationの削減、長編の対応規模を評価する。 |
+| 3. 創作循環 | Knowledge/Evidence統合とContext Engineを中核に、既存Story計算の可視化、MCP経由の着想キャプチャを設計・受入する。 |
+| 4. 創作体験拡張 | 版固定共有、創作メトリクス、設定資料画像、凍結解除後のNative iOSを検討する。 |
+
+初回の受入範囲は [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 配備ライフサイクル]、MCPは [LINK: DOC-ARCHITECTURE-MCP-V2-MIGRATION, MCP移行]、認証保守は [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可]、長編の対応規模は [LINK: DOC-ARCHITECTURE-BACKEND-READ-MODEL, Read Model]、切戻しは [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 更新設計] が所有する。各段階の順序は依存と受入を示す計画であり、独立した設計検討や検証の並行実施を禁止しない。
+<<<
+
+[[SECTION]]
+MID: ebc71a945af34046998b957c4d0e0105
+UID: DOC-ARCHITECTURE-NEXT-DEVELOPMENT-PLAN-creative-views
+TITLE: 創作循環を支援する派生ビューと着想キャプチャ
+
+[TEXT]
+MID: ebc71a945af34046998b957c4d0e0106
+STATEMENT: >>>
+既存の固定Snapshot、Knowledge/Evidence、StoryとContext Engineの計算を再利用し、Desktop Workspaceの着脱可能パネルとして以下を優先検討する。
+
+- 二軸タイムライン：描写順と世界内時間を並べ、回想・時点不明・同時期・相対順を区別する。死亡後の登場や昇進前の呼称などの指摘は確定事実・候補・視点の違いを識別し、根拠Revision/Anchorへ移動できる。
+- 伏線ライフサイクルボード：`threadLifecycle` を使い、章・シーンごとの提示（planted）・進展・回収（payoff）と未回収状態を俯瞰する。読者開示と人物認識を混同しない。
+- 局所関係グラフ：既存の知識一覧と共通のID・Snapshot・権限に基づき、選択ノードの1-hopの関係、別名、根拠を辿る。KNO-03の正式採用は [LINK: DOC-DESIGN-KNOWLEDGE-REVIEW, 知識管理と変更レビュー] と画面台帳で確定する。無制限の全作品グラフは対象外。
+
+各ビューは読み取り専用の再生成可能な投影で、正本への変更は既存の作者編集・ChangeSet承認経路に戻す。選択中の作品・Snapshot・視点と不完全/古い結果を明示し、解析停止や失敗がForegroundの執筆を妨げない。受入候補は回想、未回収伏線、別名の曖昧さ、根拠の修正・削除、別作品への越境拒否、本文への遷移・復帰である。
+
+モバイル着想キャプチャはMobile WebやNative iOSの代替実装を追加せず、外部AIクライアントから既存MCP Streamable HTTPと作品割当・`mcp:propose`を用いて、着想・台詞・修正候補を既存Scratch/Proposalの契約内に提出できるかを確認する。作者のScratchを直接書き換える新たなMCP権限は与えず、必要ならScratchへの変更案として提出する。帰宅後にDesktop WebのREV-01等の既存レビューから確認・承認する。採用するスマホ上の実クライアントで認証、文脈取得、提案、stale/replay拒否、作者承認を証明する。既存toolで成立するなら専用API・認証・DB・toolを追加しない。Native iOSの凍結解除やMobile Webの再採用を意味しない。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: ebc71a945af34046998b957c4d0e0107
+UID: DOC-ARCHITECTURE-NEXT-DEVELOPMENT-PLAN-experience-candidates
+TITLE: 共有・執筆メトリクス・設定資料
+
+[TEXT]
+MID: ebc71a945af34046998b957c4d0e0108
+STATEMENT: >>>
+- **版固定共有リンク:** [LINK: DOC-DESIGN-PUBLISHING, 試読ファイルと読者リンク] の既存読み取り専用リンクに、最新追従と固定Snapshot/Revisionの選択を追加する候補。既存の不変Revision・Pinned Snapshotを利用し、作者の改稿後も固定した試読本文が変わらないこと、期限・失効・対象範囲・公開認可が守られることを受入候補とする。外部読者がUTF-16範囲へ指摘を付ける機能は別の将来候補として保留する。作者への参照メモに限定し、匿名書込みの認可・濫用対策・レート制限・失効/根拠の設計を別途採用するまで実装しない。
+- **創作メトリクス:** 既存writing-statsと不変Revisionから、日別/週別の純増文字数・追加削除による推敲量、章・シーンの文字数バランス、改稿回数のヒートマップを派生集計する候補。Unicode文字数の定義、日付境界、集計範囲、改稿差分と削除文書の扱いを決め、実際の履歴に対する集計の一致を検証する。未保存の作業時間や創作の質を推測で表示しない。
+- **設定資料画像:** 世界地図、間取り図、相関図、キャラクター設定画を作品スコープで添付・整理し、Researchパネル等で原稿と並べて参照するファーストパーティ候補。PostgreSQL単一正本を維持し、小容量の画像は`bytea`を第一評価候補とする。PNG/WebP/SVG等の対応は容量上限、SHA-256整合性、実データの形式検証、SVGの能動コンテンツ隔離、作品認可を決めて採用する。バックアップ/復元、離脱用ZIP（REQ-DATA-006）への同梱、容量の実測を受入候補とする。外部オブジェクトストレージやPlugin Platformを前提としない。
+
+Plugin Platformと匿名の外部読者フィードバックは当面の実装計画外とする。上記候補の採用は既存の正本・権限・永続化・性能契約を維持できることが条件であり、個別の画面・データ・API設計を承認せずに実装を開始しない。
+<<<
+
+[[/SECTION]]
+
+[[/SECTION]]
+
+[[SECTION]]
 MID: 2e6d754346e901d2c3374837fca980d4
 UID: DOC-ARCHITECTURE-NEXT-DEVELOPMENT-PLAN-8-参照資料
-TITLE: 8. 参照資料
+TITLE: 9. 参照資料
 
 [TEXT]
 MID: cf16adecf2bcc10f4961d29d8d3f8655

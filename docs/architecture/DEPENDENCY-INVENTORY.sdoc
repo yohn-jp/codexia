@@ -12,11 +12,13 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 0d65e73cc7c014d75715339afeedbd78
 STATEMENT: >>>
+**採用済み・未導入の新依存方針:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] に従い、専用VM上のNode.js/TypeScript Bootstrap、公式Cloudflare `cf`、OpenTofuとCloudflare Providerを新たなターゲット依存として選定する。本書の既存Go/codexiactl・cf runtime・自動Release欄の版と採用表示は**現行実装の棚卸し（新設計では撤去対象）**として保持する。新規の正確な固定版・Provider lock・サプライチェーン検証結果は実装PRで実測した後この台帳に記録する。版を現時点で推測しない。
+
 **種別: 維持管理する依存台帳。** [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 外部ライブラリ選定規約]の補助文書。実際のインストール版・integrityの機械的正本は各`package.json`、`pnpm-lock.yaml`、Nativeの`package-lock.json`、SwiftPM指定、`go.mod`と`go.sum`、Ansible要件、Actions参照およびOCI digestであり、本書は採用理由・例外・更新時の検証責務を管理する。設計の正本は[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム設計]と[LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 選定規約]。依存宣言が変更されるPRは本台帳も更新し、実装／設計のずれを放置しない。
 
 以下の値は**直接依存のマニフェスト指定**であり、npmレジストリの最新安定版とは限らない。`^`と`~`はSemVer範囲指定、数値のみはマニフェストの厳密指定である。いずれもlockfileは実際の依存ツリーを固定する。`workspace:*`、`file:`、推移依存は下表の外で管理する。検査対象には`edge/frontend`の独立したnpm lockfile、SwiftPM、Python、GitHub Actions、OCIも含める。
 
-pnpmワークスペースで共有する直接依存は、各manifestの`catalog:production`／`catalog:development`が`pnpm-workspace.yaml`の`catalogs`に指定した版を参照する。下表の版・範囲はCatalog参照時もその解決前の宣言値を示す。**実行時／開発時の実際の依存分類は各package.jsonの`dependencies`／`devDependencies`で決まり、Catalog名だけでは本番配布から除外されない。** 独立したnpm lockfileは別途管理する。
+pnpmワークスペースで共有する直接依存は、各manifestの`catalog:production`／`catalog:development`が`pnpm-workspace.yaml`の`catalogs`に指定した版を参照する。下表の版・範囲はCatalog参照時もその解決前の宣言値を示す。**実行時／開発時の実際の依存分類は各package.jsonの`dependencies`／`devDependencies`で決まり、Catalog名だけでは本番配布から除外されない。** 独立したnpmまたはpnpm workspaceのlockfileは別途管理する。
 <<<
 
 [[SECTION]]
@@ -148,7 +150,7 @@ STATEMENT: >>>
 
 | パッケージ | 直接依存宣言 | 所有・用途 | 判定／理由 |
 | --- | --- | --- | --- |
-| `likec4` | `1.61.0` | `scripts/architecture`・構造モデル検証と Web Component 生成 | **更新保留**: 最新1.61.1。独立npm lockfile再生成とAtlas構造ビューの検証が必要。MIT・自己ホストを維持 |
+| `likec4` | `1.61.0` | `scripts/architecture`・構造モデル検証と Web Component 生成 | **更新保留**: 最新1.61.1。独立pnpm lockfile再生成とAtlas構造ビューの検証が必要。MIT・自己ホストを維持 |
 | `@scalar/api-reference` | `1.83.0` | `scripts/pages-api`・TypeSpec由来OpenAPI 3.1の静的表示 | **更新保留**: 最新1.85.0。独立npm lockfileと生成ページを同時更新し、Try It／認証入力／外部fetch禁止をChromiumで再確認。MIT・API serverなしを維持 |
 | `esbuild` | `0.28.2` | `scripts/pages-api`・ScalarのローカルJS/CSS bundle | **連動**: Pages生成だけで使用し、Scalarと一緒にlockを固定 |
 <<<
