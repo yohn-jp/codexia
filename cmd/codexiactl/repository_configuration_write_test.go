@@ -12,9 +12,9 @@ func TestRepositoryVariablesCreateOnlyPlanning(t *testing.T) {
 	different := "https://different.example.test"
 	desired := repositoryDeploymentConfig{PublicOrigin: &origin, ManagementHostname: &management}
 	for _, tc := range []struct {
-		name string
-		current repositoryDeploymentConfig
-		want int
+		name     string
+		current  repositoryDeploymentConfig
+		want     int
 		conflict bool
 	}{
 		{name: "both missing", want: 2},
