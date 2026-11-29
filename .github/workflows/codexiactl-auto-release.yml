@@ -9,9 +9,12 @@ permissions:
 concurrency:
   group: codexiactl-auto-release
   cancel-in-progress: false
+# TEMPORARY migration guard (#1068). Do not release partial CodexiaCTL.
+# Remove only together with integrated real-service acceptance and certification.
 jobs:
   tag:
     if: >-
+      false &&
       github.repository == 'yohn-jp/codexia' &&
       github.event.workflow_run.path == '.github/workflows/verify.yml' &&
       github.event.workflow_run.event == 'push' &&
