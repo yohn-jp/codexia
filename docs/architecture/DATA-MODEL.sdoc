@@ -12,6 +12,8 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 62b5996b4ce191ef2702bac7bb7a9273
 STATEMENT: >>>
+**インフラStateの分類:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] により同じPostgreSQL 17クラスタ内にOpenTofu `pg` Backend専用DB/Roleを設けるが、このStateはProject/Document/Revision/Better Auth等の製品ドメイン正本ではない。HCLが所望状態、Cloudflare実資源が実在状態であり、Stateはimportで再構築可能な管理記録である。製品DBの初期化・更新・バックアップ復元はState DBを変更しない。State DBの障害・再採用は原稿のschema migration/owner再登録を引き起こさない。
+
 **種別: 正本・規範的設計。** 本書は [LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計] のデータ責務を具体化する。物理列型・索引・制約の現行実装は `packages/persistence-postgres/migrations/*.sql` により照合するが、変更の可否は本書と [LINK: DOC-ARCHITECTURE-CORE, Core] の不変条件で判断する。
 <<<
 

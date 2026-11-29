@@ -12,6 +12,8 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 468bdb95899e040098d0ef13cbb3c9dd
 STATEMENT: >>>
+**OpenTofu Stateと製品復旧の独立:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] に従い、VM全損時のCloudflare IaCのState DBは実資源観測・安全なimportで再構築でき、独立Stateバックアップは初回受入の必須条件にしない。これは復旧する製品DB、owner/Passkeyの同一性、暗号化バックアップ、外部の復号鍵、R2/R3の保護証跡を代替しない。製品DBを復元するとき管理State DBを不意に巻き戻さず、Cloudflare実資源とのdriftはapplyせずに再観測する。
+
 [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 単一 Cloudflare Tunnel と製品公開分離] が管理経路と公開ゲートの契約を所有する。正式運用には統合実サービス受入を要する。
 
 **種別は承認済みの規範的設計。**

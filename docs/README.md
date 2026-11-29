@@ -37,7 +37,8 @@ Codexia is a PostgreSQL-backed writing workspace with a minimal Core and optiona
 | User screen navigation and recovery | [User screen flows](design/USER-SCREEN-FLOW.sdoc) — canonical state transitions |
 | Owner security management and admin boundaries | [Admin screen flows](design/ADMIN-SCREEN-FLOW.sdoc) — Desktop Web Console, owner enrollment, Passkey and session management, and saved OAuth grant revocation. Owner-managed OIDC remains a design target. Backup operations require operator provisioning and separate deployment acceptance. |
 | Production deployment lifecycle and route selection | [Deployment lifecycle](deployment/DEPLOYMENT-LIFECYCLE.sdoc) — normative state classification, initial pair activation, compatible updates, maintenance/recovery and shared acceptance |
-| SSH-side initial deployment CLI | [codexiactl](deployment/CODEXIACTL.sdoc) — normative command, provider authentication, setup/dispatch, resume and acceptance contract |
+| Initial deployment and Cloudflare IaC (adopted) | [Local Node.js Bootstrap / OpenTofu / PostgreSQL](deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc) — normative dedicated-VM first-install design, cf short-lived token, state reconstruction, approval and Actions handoff |
+| Previous codexiactl UX and migration invariants | [codexiactl legacy contract](deployment/CODEXIACTL.sdoc) — preserve existing identity, TUI, recovery and acceptance requirements while replacing Go and cf CRUD |
 | Pristine VM, one-time setup key, first owner and recovery | [Initial deployment flows](deployment/INITIAL-DEPLOYMENT-FLOW.sdoc) — SSH-ready VM, Ansible, Workers setup-only/API, protected activation and existing-owner restore contract |
 | Compatible backend updates and rollback | [Update flows](deployment/UPDATE-FLOW.sdoc) — canonical state transitions |
 | Visual design system | [App design system](../app/DESIGN.md) — canonical visual direction and owner-confirmed decisions |

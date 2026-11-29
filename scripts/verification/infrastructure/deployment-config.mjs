@@ -112,8 +112,9 @@ assert.match(deploymentDocs, /VITE_API_URL/u);
 assert.match(deploymentDocs, /CORS/u);
 assert.match(deploymentDocs, /127\.0\.0\.1:2000\/ready/u);
 const operationsDocs = [deploymentDocs, pushDeploymentDocs, iacDocs, ansibleDocs, backupDocs].join('\n');
-assert.ok(pushDeploymentDocs.includes('[LINK: DOC-DEPLOYMENT-PRODUCTION-BOOTSTRAP,') && pushDeploymentDocs.includes('`preflight_run_id`'),
-  'The first activation runbook must use protected Bootstrap and the reviewed Preflight run');
+assert.ok(pushDeploymentDocs.includes('[LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU,') && pushDeploymentDocs.includes('`preflight_run_id`')
+  && pushDeploymentDocs.includes('ACTIVATE_CODEXIA_BACKEND'),
+  'The first activation runbook must distinguish VM-local initial setup from protected Preflight and R6 activation');
 assert.match(operationsDocs, /codexia_initial_install_approved=true/u);
 assert.match(operationsDocs, /codexia_database_initialization_approved=true/u);
 assert.match(operationsDocs, /CODEXIA_INITIAL_INSTALL_APPROVED=true/u);
