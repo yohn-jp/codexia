@@ -39,7 +39,7 @@
     "packages/persistence-contracts/src/**",
     "deploy/cloudflare/**",
     "deploy/frontend-compatibility.json",
-    "deploy/production.json",
+    "deploy/product-contract.json",
     "scripts/deployment/bootstrap/public-env.mjs",
     "scripts/ci/impact/contract.mjs",
     "scripts/ci/evidence/artifact-selection.mjs",

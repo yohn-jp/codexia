@@ -41,8 +41,7 @@ class ControllerTests(unittest.TestCase):
         }
         self.image = "ghcr.io/yohn-jp/codexia-backend@sha256:" + "b" * 64
         self.binding = {"repository": self.env["GITHUB_REPOSITORY"], "repositoryId": 401, "ownerId": 502}
-        self.env["CODEXIA_PUBLIC_ORIGIN"] = json.loads(Path(__file__).resolve().parents[1]
-                                                        .joinpath("production.json").read_text())["publicOrigin"]
+        self.env["CODEXIA_PUBLIC_ORIGIN"] = "https://codexia.example.test"
         self.receipt = {**self.binding, "sourceSha": self.env["GITHUB_SHA"], "runId": 10, "attempt": 2,
                         "candidateBackend": {"identity": {"profile": "full"}, "verifyRun": self.binding, "image": self.image}}
 

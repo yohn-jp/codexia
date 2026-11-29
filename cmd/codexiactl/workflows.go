@@ -79,7 +79,7 @@ type workflowController struct {
 	state               checkpoint
 	settingsWindow      *githubSecretWriteWindow
 	sha, hostID, origin string
-	configuration      *repositoryDeploymentConfig
+	configuration       *repositoryDeploymentConfig
 }
 
 func (t githubTarget) runLink(id int64) string {
