@@ -30,16 +30,6 @@
     PUBLIC_RECIPIENT: "{{ backup_vm_recipient.stdout }}"
   changed_when: false
 
-- name: Observe an interrupted legacy socket transaction without attempting an unsafe implicit migration
-  ansible.builtin.stat:
-    path: "{{ home }}/.local/state/codexia-deploy/deploy-transaction.json"
-    follow: false
-  register: backup_socket_legacy_intent
-- name: Reject unresolved legacy socket transitions
-  ansible.builtin.assert:
-    that: not backup_socket_legacy_intent.stat.exists
-    fail_msg: Recover the legacy PostgreSQL socket transaction under the protected host lock before using the canonical socket.
-
 - name: Select the admitted executor from the running Full image
   ansible.builtin.include_tasks: backup-release.yml
 
@@ -106,6 +96,21 @@
     mode: '0644'
     state: file
 
+- name: Read the installed PostgreSQL administrator Secret for host socket SQL
+  no_log: true
+  ansible.builtin.command:
+    argv: [podman, secret, inspect, --showsecret, --format, "{% raw %}{{.SecretData}}{% endraw %}", codexia-postgres-admin-password]
+  register: backup_admin_secret
+  changed_when: false
+- name: Retain the administrator credential only in protected task memory
+  no_log: true
+  ansible.builtin.set_fact:
+    backup_admin_password: "{{ backup_admin_secret.stdout | trim }}"
+- name: Require an intact SCRAM administrator secret before backup operations
+  no_log: true
+  ansible.builtin.assert:
+    that: backup_admin_password is match('^[0-9a-fA-F]{64}$')
+
 - name: Generate or verify the VM sealing key pair without rotating an existing credential
   ansible.builtin.shell: |
     set -euo pipefail
@@ -119,11 +124,14 @@
         [[ ! -e "$existing" && ! -L "$existing" ]] || { echo 'Recover the original sealing key before provisioning' >&2; exit 1; }
       done
       # A restored journal may outlive every local file. Never silently reseal it.
-      present="$(podman exec codexia-db sh -ec 'export PGPASSWORD="$(cat /run/secrets/admin-password)"
-        exec psql -XqAtw -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c "$1"' sh "SELECT to_regclass('codexia_backup.credentials') IS NOT NULL")"
+      # Query the canonical host Unix socket; never spawn a DB container shell.
+      backup_sql() {
+        psql -XqAtw -v ON_ERROR_STOP=1 \
+          -h "$HOME/.local/share/codexia-backup-postgres/socket" -U codexia_admin -d codexia -c "$1"
+      }
+      present="$(backup_sql "SELECT to_regclass('codexia_backup.credentials') IS NOT NULL")"
       if [[ "$present" == t ]]; then
-        [[ "$(podman exec codexia-db sh -ec 'export PGPASSWORD="$(cat /run/secrets/admin-password)"
-          exec psql -XqAtw -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c "SELECT NOT EXISTS(SELECT FROM codexia_backup.credentials)"')" == t ]]
+        [[ "$(backup_sql "SELECT NOT EXISTS(SELECT FROM codexia_backup.credentials)")" == t ]]
       else
         [[ "$present" == f ]]
       fi
@@ -143,6 +151,9 @@
   args:
     executable: /bin/bash
     chdir: "{{ backup_config }}"
+  environment:
+    PGPASSWORD: "{{ backup_admin_password }}"
+  no_log: true
   register: backup_sealing_key
   changed_when: "'CREATED' in backup_sealing_key.stdout_lines"
 
@@ -197,21 +208,28 @@
       - backup_postgres_socket.stat.exists
       - backup_postgres_socket.stat.issock | default(false)
     fail_msg: PostgreSQL must expose the canonical host Unix socket before the backup runtime is enabled.
-- name: Verify PostgreSQL is using the canonical socket and SCRAM authentication policy
+- name: Verify PostgreSQL policy over its authenticated host socket
+  no_log: true
   ansible.builtin.command:
     argv:
-      - podman
-      - exec
-      - codexia-db
-      - sh
-      - -ec
+      - psql
+      - -XqAtw
+      - -v
+      - ON_ERROR_STOP=1
+      - -h
+      - "{{ home }}/.local/share/codexia-backup-postgres/socket"
+      - -U
+      - codexia_admin
+      - -d
+      - codexia
+      - -c
       - >-
-        export PGPASSWORD="$(cat /run/secrets/admin-password)";
-        exec psql -X -qAtw -v ON_ERROR_STOP=1 -U codexia_admin -d codexia
-        -c "SELECT current_setting('unix_socket_directories') || '|' ||
+        SELECT current_setting('unix_socket_directories') || '|' ||
         current_setting('hba_file') || '|' ||
         (SELECT bool_and(auth_method='scram-sha-256' AND error IS NULL)::text
-        FROM pg_hba_file_rules)"
+        FROM pg_hba_file_rules)
+  environment:
+    PGPASSWORD: "{{ backup_admin_password }}"
   register: backup_postgres_socket_policy
   changed_when: false
   failed_when: >-
