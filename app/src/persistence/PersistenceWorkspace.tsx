@@ -78,6 +78,7 @@ import * as saveState from './PersistenceSaveState.css';
 import * as editorStyle from './PersistenceEditor.css';
 import * as editorColumn from './PersistenceEditorColumn.css';
 import * as conflict from './PersistenceConflict.css';
+import * as linkActions from './PersistenceLinkActions.css';
 import { PersistenceScratch, type ScratchGuard } from './PersistenceScratch';
 import { RevisionDifference } from './RevisionDifference';
 import { readWorkspaceSelectionForLocation, workspaceSelectionPath, writeWorkspaceSelection } from './selection';
@@ -4518,11 +4519,11 @@ export function PersistenceWorkspace({
                   <p key={candidate.id}>候補: {candidate.label}</p>
                 ))}
                 {anchor.status === 'current' && selectedNode && (
-                  <div className="pg-link-actions">
-                    <Button tone="outline" size="control" type="button" onClick={() => void linkKnowledge(anchor.id, 'proposed')}>
+                  <div className={`pg-link-actions ${linkActions.row}`}>
+                    <Button tone="outline" size="inline" type="button" onClick={() => void linkKnowledge(anchor.id, 'proposed')}>
                       候補としてリンク
                     </Button>
-                    <Button tone="outline" size="control"
+                    <Button tone="outline" size="inline"
                       type="button"
                       data-ux-control="KNO-02.B"
                       disabled={selectedNode.status !== 'confirmed'}

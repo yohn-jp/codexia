@@ -596,8 +596,6 @@ globalStyle('.pg-revisions', { marginTop: '0.8rem' });
 globalStyle('.pg-revisions article + article', { borderTop: '1px solid var(--line)' });
 globalStyle(':is(.pg-evidence-list, .pg-node-evidence-list) q', { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' });
 globalStyle(':is(.pg-evidence-list, .pg-node-evidence-list) p', { margin: '0.35rem 0' });
-globalStyle('.pg-link-actions', { display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginTop: '0.4rem' });
-globalStyle('.pg-link-actions button', { minHeight: '2.3rem', padding: '0.4rem 0.6rem', fontSize: '0.82rem' });
 globalStyle('.pg-desktop .pg-layout', {
   '@media': { '(max-width: 1000px)': { gridTemplateColumns: 'minmax(12rem, 15rem) minmax(0, 1fr)' } },
 });
