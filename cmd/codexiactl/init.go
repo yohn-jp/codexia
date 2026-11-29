@@ -95,6 +95,9 @@ func runInit(ctx context.Context) (resultErr error) {
 	if err != nil {
 		return err
 	}
+	if err := rejectEnvironmentDeploymentConfigOverrides(snapshot); err != nil {
+		return err
+	}
 	if err := validateProtectedCloudflareTarget(snapshot, gh.target, settings); err != nil {
 		return err
 	}
@@ -270,6 +273,9 @@ func (c *workflowController) prepareInputs(ctx context.Context, gh *githubContro
 		}
 		if fresh.MainSHA != c.sha {
 			return refused("GitHub main advanced before an approved Cloudflare change")
+		}
+		if err := rejectEnvironmentDeploymentConfigOverrides(fresh); err != nil {
+			return err
 		}
 		freshBindings, err := protectedCloudflareBindings(fresh, gh.target, settings)
 		if err != nil {

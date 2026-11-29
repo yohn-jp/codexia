@@ -144,6 +144,9 @@ func inspectReadOnly(ctx context.Context, i invocation, report *statusReport) er
 	} else {
 		targetErr = validateProtectedCloudflareTarget(snapshot, gh.target, settings)
 	}
+	if shadowErr := rejectEnvironmentDeploymentConfigOverrides(snapshot); shadowErr != nil {
+		targetErr = errors.Join(targetErr, shadowErr)
+	}
 	if targetErr != nil {
 		report.Blockers = append(report.Blockers, "existing-protected-input-mismatch")
 		reportResult(tty, warningText, targetErr.Error())
