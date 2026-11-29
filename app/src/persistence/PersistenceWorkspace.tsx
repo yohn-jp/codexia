@@ -3403,7 +3403,7 @@ export function PersistenceWorkspace({
         )}
         {projectId && projects.length === 0 && <p>指定された作品ID: {projectId}</p>}
         {(!projectPageReady || projectNextCursor) && (
-          <Button type="button" onClick={() => void loadMoreProjects()} disabled={projectPageLoading}>
+          <Button type="button" tone="outline" size="control" onClick={() => void loadMoreProjects()} disabled={projectPageLoading}>
             {projectPageLoading ? '作品一覧を読み込み中' : projectPageReady ? 'さらに作品を読み込む' : '作品一覧を読み込む'}
           </Button>
         )}
@@ -3545,7 +3545,14 @@ export function PersistenceWorkspace({
           />
           {project && (
             <nav className={`pg-outline-breadcrumb ${libraryStyle.breadcrumb}`} aria-label="構成の階層">
-              <Button type="button" onClick={() => setOutlineZoomRoot(null)} aria-current={outlineZoomRoot ? undefined : 'page'}>
+              <Button
+                type="button"
+                tone="outline"
+                size="control"
+                className={libraryStyle.breadcrumbAction}
+                onClick={() => setOutlineZoomRoot(null)}
+                aria-current={outlineZoomRoot ? undefined : 'page'}
+              >
                 全体
               </Button>
               {zoomAncestors.map(ancestor => (
