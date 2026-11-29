@@ -79,6 +79,7 @@ import * as editorStyle from './PersistenceEditor.css';
 import * as editorColumn from './PersistenceEditorColumn.css';
 import * as conflict from './PersistenceConflict.css';
 import * as linkActions from './PersistenceLinkActions.css';
+import * as revisionPanel from './PersistenceRevisions.css';
 import { PersistenceScratch, type ScratchGuard } from './PersistenceScratch';
 import { RevisionDifference } from './RevisionDifference';
 import { readWorkspaceSelectionForLocation, workspaceSelectionPath, writeWorkspaceSelection } from './selection';
@@ -3757,17 +3758,17 @@ export function PersistenceWorkspace({
     <main className={`pg-editor-column ${editorColumn.column}`} aria-label="PostgreSQL原稿編集">
       <dialog
         ref={revisionDialogRef}
-        className="pg-revision-confirmation"
+        className={`pg-revision-confirmation ${revisionPanel.dialog}`}
         aria-labelledby={revisionDialogTitle}
         onClose={event => finishRevisionConfirmation(event.currentTarget.returnValue === 'confirm')}
       >
-        <h2 id={revisionDialogTitle}>{revisionConfirmation?.kind === 'discard' ? '回復Draftの破棄' : 'Revisionの復元'}</h2>
+        <h2 className={revisionPanel.dialogTitle} id={revisionDialogTitle}>{revisionConfirmation?.kind === 'discard' ? '回復Draftの破棄' : 'Revisionの復元'}</h2>
         <p>
           {revisionConfirmation?.kind === 'discard'
             ? 'このブラウザーの回復Draftを破棄し、PostgreSQLの最新版を開きます。'
             : '選んだ内容を新しいRevisionとして保存します。現在のRevisionも履歴に残ります。'}
         </p>
-        <form method="dialog">
+        <form className={revisionPanel.dialogActions} method="dialog">
           {/* biome-ignore lint/a11y/noAutofocus: Focus the safe action when the author explicitly opens the dialog. */}
           <Button tone="outline" size="control" type="submit" value="cancel" autoFocus>
             キャンセル
@@ -4189,18 +4190,19 @@ export function PersistenceWorkspace({
           )}
 
           {showRevisions && (
-            <section className="pg-revisions" aria-label="Revision履歴">
+            <section className={`pg-revisions ${revisionPanel.section}`} aria-label="Revision履歴">
               <h3>Revision履歴</h3>
               {revisions.map(revision => (
-                <article key={revision.id} data-revision-id={revision.id}>
+                <article key={revision.id} className={revisionPanel.item} data-revision-id={revision.id}>
                   <p>
                     {new Date(revision.createdAt).toLocaleString()} · {revision.id === active.revision.id ? '現在' : '保存済み'}
                   </p>
-                  <pre>{revision.markdown.slice(0, 700) || '（空の原稿）'}</pre>
+                  <pre className={conflict.text}>{revision.markdown.slice(0, 700) || '（空の原稿）'}</pre>
                   {revision.id !== active.revision.id && <RevisionDifference previous={revision} current={active.revision} />}
                   {revision.id !== active.revision.id && (
                     <Button tone="outline" size="control"
                       type="button"
+                      className={conflict.action}
                       data-ux-control="WRT-02.B"
                       disabled={loading || restoring || active.dirty}
                       onClick={() => confirmRevisionChange({ kind: 'restore', source: revision })}
@@ -4215,6 +4217,7 @@ export function PersistenceWorkspace({
               {revisionCursor && (
                 <Button tone="outline" size="control"
                   type="button"
+                  className={conflict.action}
                   disabled={loading || restoring || revisionPageLoading || active.dirty || Boolean(active.remoteConflict)}
                   onClick={loadMoreRevisions}
                 >
@@ -4222,7 +4225,7 @@ export function PersistenceWorkspace({
                 </Button>
               )}
               {revisionPageError && revisions.length === 0 && (
-                <Button tone="outline" size="control" type="button" disabled={revisionPageLoading} onClick={() => void loadRevisionPage(undefined, true)}>
+                <Button tone="outline" size="control" type="button" className={conflict.action} disabled={revisionPageLoading} onClick={() => void loadRevisionPage(undefined, true)}>
                   Revision履歴を再試行
                 </Button>
               )}
