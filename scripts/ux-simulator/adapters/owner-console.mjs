@@ -208,7 +208,7 @@ export function projectConsole(source) {
     transition({ id: 'setup-profile-confirmed', platform: 'console', from: 'CON-02/profile', to: 'CON-02/passkey', event: 'submitProfile', screen: 'CON-02', condition: 'setStep("passkey")', location: sourceAt(source, setup, 'setStep("passkey");') }),
     sourceAt(source, setup, 'onClick={createPasskey}') && transition({ id: 'setup-owner-enrolled', platform: 'console', from: 'CON-02/passkey', to: 'CON-03/owner-enrolled', event: 'refresh', screen: 'CON-02', control: 'CON-02.A', condition: "state.state === 'owner-enrolled' && token", location: sourceAt(source, setup, "if (state.state === 'owner-enrolled' && token) {") }),
     transition({ id: 'setup-profile-expired', platform: 'console', from: 'CON-02/profile', to: 'CON-01/key', event: 'submitProfile failure', screen: 'CON-02', condition: 'state === "setup-pending"', location: sourceAt(source, setup, 'setStep("key");') }),
-    transition({ id: 'setup-active-console-link', platform: 'console', from: 'CON-03/active', to: 'CON-00/ready', event: 'open consoleUrl', screen: 'CON-03', condition: 'current === "active" || current === "blocked"', location: sourceAt(source, setup, '<a href={consoleUrl} className="codexia-console__link">管理コンソールへ</a>') }),
+    transition({ id: 'setup-active-console-link', platform: 'console', from: 'CON-03/active', to: 'CON-00/ready', event: 'open consoleUrl', screen: 'CON-03', condition: 'current === "active" || current === "blocked"', location: sourceAt(source, setup, '<a href={consoleUrl} className={`codexia-console__link ${styles.link}`}>') }),
     ...[
       ['/console/security', 'CON-10', 'console-security-home'],
       ['/console/identity', 'CON-20', 'console-identity-home'],

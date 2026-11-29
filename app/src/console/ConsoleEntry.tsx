@@ -397,9 +397,9 @@ export function ConsoleEntry() {
                 {methodsFailed ? (
                   <>
                     <p role="alert">外部IDプロバイダーの設定を確認できませんでした。</p>
-                    <button className="identity-management__secondary" type="button" onClick={() => void inspect()}>
+                    <Button tone="quiet" type="button" onClick={() => void inspect()}>
                       再試行
-                    </button>
+                    </Button>
                   </>
                 ) : methods ? (
                   <OwnerIdentityPanel oidcConfigured={methods.upstreamOidc} headingLevel={2} />
