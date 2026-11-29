@@ -278,3 +278,29 @@ func TestCloudflareCredentialPreflightReportsPreciseCauseWithoutProviderWrites(t
 		})
 	}
 }
+
+func TestCloudflareObservationUsesOAuthWorkersScriptsReadPermission(t *testing.T) {
+	t.Parallel()
+	const account = "12121212121212121212121212121212"
+	const zone = "34343434343434343434343434343434"
+	const scriptsRead = "56565656565656565656565656565656"
+	const routesRead = "78787878787878787878787878787878"
+	groups := []cloudflarePermissionGroup{
+		{id: "90909090909090909090909090909090", name: "Workers Content Read-Only", accountScope: true},
+		{id: scriptsRead, name: "Workers Scripts Read", accountScope: true, selectable: true},
+		{id: routesRead, name: "Workers Routes Read", zoneScope: true, selectable: true},
+	}
+	o := &cloudflareObservation{target: cloudflareTarget{AccountID: account, ZoneID: zone, RepositoryID: 12}}
+	plan, ok := cloudflarePermissionFor(cloudflareObservationRole)
+	require.True(t, ok)
+	_, expected, err := o.exactTokenPolicies(groups, plan, true)
+	require.NoError(t, err)
+	require.Equal(t, map[string][]string{
+		cloudflareAccountScope + "." + account: {scriptsRead},
+		cloudflareZoneScope + "." + zone:       {routesRead},
+	}, expected)
+
+	groups[1].selectable = false
+	_, _, err = o.exactTokenPolicies(groups, plan, true)
+	require.ErrorContains(t, err, "permission-not-selectable")
+}

@@ -355,14 +355,8 @@ func (o *cloudflareObservation) converge(ctx context.Context, snapshot githubSna
 	if err := guard(ctx); err != nil {
 		return err
 	}
-	// Observation requires a separately approved, short-lived credential
-	// because these inventory reads are absent from the pinned cf CLI.
-	req := o.cloudflareRequirements
-	req.accountTokenCreate = true
-	req.zoneID = p.spec.ZoneID
-	if err := o.replaceManagedSession(ctx, req); err != nil {
-		return err
-	}
+	// Issue a separately approved, short-lived observation credential using
+	// the already authenticated init session. Do not start another Device Flow.
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
@@ -393,14 +387,6 @@ func (o *cloudflareObservation) converge(ctx context.Context, snapshot githubSna
 			", zone " + spec.ZoneID + ":\n- " + strings.Join(plan, "\n- "))
 		if err := requireApproval(o.operator, "Apply this Cloudflare edge plan while the publication gate is closed?"); err != nil {
 			return err
-		}
-		requiresWorkerWrite, requiresRouteWrite := req.workerScriptsWrite, req.routeWrite
-		managedEdgeRequirements(plan, &req)
-		if req.managedAccess || req.managedDNS || req.managedTunnel ||
-			req.workerScriptsWrite != requiresWorkerWrite || req.routeWrite != requiresRouteWrite {
-			if err := o.replaceManagedSession(ctx, req); err != nil {
-				return err
-			}
 		}
 		return o.prepareManagedWriters(ctx, plan, guard)
 	}, guard)
@@ -444,46 +430,6 @@ func (o *cloudflareObservation) newManagedSDK(ctx context.Context, role string) 
 	}
 	defer clear(secret)
 	return newCloudflareAPI(secret, cloudflareAPIBase), nil
-}
-
-func (o *cloudflareObservation) replaceManagedSession(ctx context.Context, requirements cfDeviceRequirements) error {
-	p := o.managed
-	runtime, err := startCloudflareSession(ctx, o.operator, p.spec.Host, p.spec.ManagementHost, requirements)
-	if err != nil {
-		return err
-	}
-	if err := runtime.setAccount(p.spec.AccountID); err != nil {
-		_ = runtime.close()
-		return err
-	}
-	if o.closeAuth != nil {
-		o.closeAuth()
-	}
-	o.closeAuth = func() {
-		if err := runtime.close(); err != nil {
-			o.operator.Notice("Official cf session cleanup could not be fully verified")
-		}
-	}
-	o.cf, p.cf = runtime, runtime
-	return nil
-}
-
-func managedEdgeRequirements(plan []string, req *cfDeviceRequirements) {
-	for _, key := range plan {
-		switch {
-		case strings.HasPrefix(key, "create Access "), strings.HasPrefix(key, "create policy "),
-			strings.HasPrefix(key, "create Bypass "), strings.HasPrefix(key, "remove Bypass "):
-			req.managedAccess = true
-		case key == "create Tunnel", key == "converge Tunnel ingress":
-			req.managedTunnel = true
-		case strings.HasPrefix(key, "create DNS "):
-			req.managedDNS = true
-		case key == "create empty Worker":
-			req.workerScriptsWrite = true
-		case strings.HasPrefix(key, "create Worker route "):
-			req.routeWrite = true
-		}
-	}
 }
 
 func selectManagedEdgeAuthorities(o operator, spec managedEdgeSpec, state managedEdgeInventory) (managedEdgeSpec, error) {

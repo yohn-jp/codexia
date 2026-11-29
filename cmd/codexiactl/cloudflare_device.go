@@ -87,6 +87,9 @@ func (runtime *cfRuntime) deviceLogin(ctx context.Context, o operator, host, man
 	if runtime == nil || o == nil || !cloudflareHost.MatchString(host) || !cloudflareHost.MatchString(managementHost) {
 		return refused("Cloudflare Device Flow requires a verified production and management hostname")
 	}
+	if runtime.loggedIn {
+		return refused("Cloudflare Device Flow has already started in this session")
+	}
 	scopes := requirements.scopes()
 	if len(scopes) == 0 || !cfScopeSetAllowed(scopes) {
 		return refused("Cloudflare Device Flow requested an unsupported or unreviewed scope")
@@ -116,11 +119,6 @@ func (runtime *cfRuntime) deviceLogin(ctx context.Context, o operator, host, man
 	login, cancel := context.WithTimeout(ctx, cfDeviceLoginTimeout)
 	defer cancel()
 	args := []string{"auth", "login", "--device", "--no-browser", "--no-use-keyring"}
-	if runtime.loggedIn {
-		if err := runtime.logout(ctx); err != nil {
-			return needsAction("The previous Cloudflare profile could not be logged out before changing scopes")
-		}
-	}
 	args = append(args, "--scopes")
 	args = append(args, scopes...)
 	command := exec.CommandContext(login, runtime.node, append([]string{runtime.cli}, args...)...) //nolint:gosec // Both runtime entry points and the login scope allowlist are pinned and verified.
