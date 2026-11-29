@@ -330,7 +330,7 @@ NODE
   if api_timestamps=$(rootless_podman inspect --format '{{json .Created}}|{{json .State.StartedAt}}' "$container_id") &&
      api_unit_timestamps=$(rootless_systemctl show --property=InactiveExitTimestampMonotonic --property=ActiveEnterTimestampMonotonic codexia-api.service) &&
      rootless_podman logs --tail 1000 "$container_id" 2>&1 |
-       node "$repo_root/scripts/deployment/lifecycle/app-startup-profile.mjs" capture "$report" "$evidence" "$key" "$role" "$container_id" "$image_id" "$api_timestamps" "$api_unit_timestamps"; then
+       node "$repo_root/scripts/performance/api-startup.mjs" capture "$report" "$evidence" "$key" "$role" "$container_id" "$image_id" "$api_timestamps" "$api_unit_timestamps"; then
     :
   else
     echo "API startup profile collection unavailable for $key" >&2
