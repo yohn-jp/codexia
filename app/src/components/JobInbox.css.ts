@@ -48,6 +48,8 @@ export const footer = style({ display: 'flex', justifyContent: 'space-between', 
 export const panel = style({ marginTop: '1rem', paddingTop: '1rem', borderTop: '1px solid var(--line)' });
 /** Panel body text: loading, empty and list detail copy share one size and line height. */
 export const detail = style({ color: 'var(--muted)', fontSize: '0.85rem', lineHeight: '1.5' });
+/** Same copy size without the muted colour, for messages that carry their own tone (an error stays in the error colour). */
+export const detailSize = style({ fontSize: '0.85rem', lineHeight: '1.5' });
 export const mutedItem = style({ padding: '0.5rem', color: 'var(--muted)', fontSize: '0.85rem', lineHeight: '1.5' });
 export const list = style({ display: 'grid', gap: '0.55rem', padding: '0', margin: '0', listStyle: 'none' });
 export const entry = style({

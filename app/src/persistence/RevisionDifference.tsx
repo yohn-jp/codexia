@@ -13,7 +13,8 @@ function DiffExcerpt({ text, from, to, variant }: { text: string; from: number; 
   if (start > 0 && (text.charCodeAt(start) & 0xfc00) === 0xdc00) start -= 1;
   if (end < text.length && (text.charCodeAt(end) & 0xfc00) === 0xdc00) end += 1;
   return (
-    <pre className={`${conflict.text} ${diffStyle.excerpt}`}>
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: The excerpt scrolls, so keyboard users must be able to focus it (WCAG 2.1.1).
+    <pre className={`${conflict.text} ${diffStyle.excerpt}`} tabIndex={0}>
       {start > 0 && '…'}
       {text.slice(start, from)}
       <mark className={variant === 'add' ? diffMark.add : diffMark.remove}>{text.slice(from, to) || '（なし）'}</mark>

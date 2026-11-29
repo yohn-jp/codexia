@@ -5,6 +5,7 @@ import { Button } from '../ui/Button';
 import { StatusMessage } from '../ui/StatusMessage';
 import {
   detail,
+  detailSize,
   dialog,
   entry,
   eyebrowText,
@@ -126,7 +127,7 @@ function JobRecord({ job }: { job: PublicJob }) {
         )
       ) : null}
       {job.error ? (
-        <StatusMessage tone="error" role="alert" className={detail}>
+        <StatusMessage tone="error" role="alert" className={detailSize}>
           {job.error}
         </StatusMessage>
       ) : null}
