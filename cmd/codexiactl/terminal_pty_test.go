@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"charm.land/lipgloss/v2"
+	"filippo.io/age"
 	"golang.org/x/sys/unix"
 )
 
@@ -71,6 +72,31 @@ func TestTerminalSessionHelper(t *testing.T) {
 		value, err = tty.Ask("Enter an observed public identifier")
 		if err == nil {
 			fmt.Print(value)
+		}
+	case "age-recipient":
+		var recipient string
+		recipient, err = tty.AskAgeRecipient()
+		if err == nil {
+			fmt.Print(recipient)
+		}
+	case "repository-config", "repository-config-existing-origin", "repository-config-existing-management", "repository-config-confirm":
+		current := repositoryDeploymentConfig{}
+		if scenario == "repository-config-existing-origin" {
+			origin := "https://codexia.example.test"
+			current.PublicOrigin = &origin
+		}
+		if scenario == "repository-config-existing-management" {
+			management := "codexia-ssh.yohn.jp"
+			current.ManagementHostname = &management
+		}
+		var desired repositoryDeploymentConfig
+		desired, err = collectRepositoryDeploymentConfig(tty, current)
+		if err == nil && scenario == "repository-config-confirm" {
+			tty.Notice("Deployment target: " + *desired.PublicOrigin + " and " + *desired.ManagementHostname)
+			err = requireConfirmation(tty, "Confirm the observed deployment repository and VM?")
+		}
+		if err == nil {
+			fmt.Printf("%s|%s", *desired.PublicOrigin, *desired.ManagementHostname)
 		}
 	case "private":
 		if err := tty.PrivateNotice("Open the browser and enter the one-time code TTYC-1234."); err != nil {
@@ -199,6 +225,24 @@ func (s *terminalSession) waitFor(t *testing.T, value string) {
 	t.Fatalf("PTY output did not contain %q: %q", value, s.output)
 }
 
+// waitForAfter requires a new screen render rather than matching a label
+// already present in the first multi-field Huh frame.
+func (s *terminalSession) waitForAfter(t *testing.T, offset int, value string) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		s.readTTY(t)
+		if bytes.Contains(s.output[offset:], []byte(value)) {
+			return
+		}
+		_, err := unix.Poll([]unix.PollFd{{Fd: int32(s.master), Events: unix.POLLIN}}, 50) //nolint:gosec // PTY master from testPTY.
+		if err != nil && !errors.Is(err, unix.EINTR) {
+			t.Fatal(err)
+		}
+	}
+	t.Fatalf("PTY did not render %q after offset %d: %q", value, offset, s.output)
+}
+
 func (s *terminalSession) finish(t *testing.T) int {
 	t.Helper()
 	err := s.cmd.Wait()
@@ -224,6 +268,133 @@ func (s *terminalSession) checkRestored(t *testing.T) {
 	if bytes.Contains(s.output, []byte("\x1b[?25l")) && !bytes.Contains(s.output, []byte("\x1b[?25h")) {
 		t.Fatal("terminal cursor remained hidden")
 	}
+}
+
+// Exercise the real Huh fields through a controlling PTY, as used by an
+// interactive SSH client. Invalid entries must remain in the form until fixed.
+func TestRepositoryDeploymentFormValidatesWithinSSHPTY(t *testing.T) {
+	s := startTerminalSession(t, "repository-config", "xterm-256color", 80, false)
+	s.waitFor(t, "CODEXIA_PUBLIC_ORIGIN")
+	s.send(t, "\r")
+	s.waitFor(t, "enter a DNS hostname")
+	s.readTTY(t)
+	beforeNextField := len(s.output)
+	s.send(t, "https://codexia.example.test\r")
+	// In Huh's multi-field form the completed origin becomes an inactive field.
+	s.waitForAfter(t, beforeNextField, "  Public DNS hostname.")
+	s.send(t, "ssh.example.test\r")
+	if code := s.finish(t); code != 0 || s.stdout.String() != "https://codexia.example.test|ssh.example.test" {
+		t.Fatalf("repository form did not recover from an empty public origin: exit=%d stdout=%q stderr=%q tty=%q",
+			code, &s.stdout, &s.stderr, s.output)
+	}
+	s.checkRestored(t)
+}
+
+// A normal, first-attempt input must reach the subsequent approval in a
+// single SSH PTY session; correct form values must not disappear on Enter.
+func TestRepositoryDeploymentFormNormalInputReachesApprovalWithinSSHPTY(t *testing.T) {
+	s := startTerminalSession(t, "repository-config-confirm", "xterm-256color", 80, false)
+	s.waitFor(t, "CODEXIA_PUBLIC_ORIGIN")
+	s.readTTY(t)
+	beforeOriginCommit := len(s.output)
+	s.send(t, "codexia.yohn.jp\r")
+	s.waitForAfter(t, beforeOriginCommit, "  Public DNS hostname.")
+	s.send(t, "codexia-ssh.yohn.jp\r")
+	s.waitFor(t, "Confirm the observed deployment repository and VM?")
+	s.send(t, "y\r")
+	if code := s.finish(t); code != 0 || s.stdout.String() != "https://codexia.yohn.jp|codexia-ssh.yohn.jp" {
+		t.Fatalf("valid entered origin and management host were lost before approval: exit=%d stdout=%q stderr=%q tty=%q",
+			code, &s.stdout, &s.stderr, s.output)
+	}
+	s.checkRestored(t)
+}
+
+// Windows Terminal may send pasted hostnames using bracketed-paste markers.
+func TestRepositoryDeploymentFormAcceptsBracketedPasteWithinSSHPTY(t *testing.T) {
+	s := startTerminalSession(t, "repository-config", "xterm-256color", 80, false)
+	s.waitFor(t, "CODEXIA_PUBLIC_ORIGIN")
+	s.readTTY(t)
+	beforeOriginCommit := len(s.output)
+	s.send(t, "\x1b[200~https://codexia.yohn.jp\x1b[201~\r")
+	s.waitForAfter(t, beforeOriginCommit, "  Public DNS hostname.")
+	s.send(t, "\x1b[200~codexia-ssh.yohn.jp\x1b[201~\r")
+	if code := s.finish(t); code != 0 || s.stdout.String() != "https://codexia.yohn.jp|codexia-ssh.yohn.jp" {
+		t.Fatalf("repository form failed to receive pasted SSH terminal hostnames: exit=%d stdout=%q stderr=%q tty=%q",
+			code, &s.stdout, &s.stderr, s.output)
+	}
+	s.checkRestored(t)
+}
+
+func TestRepositoryDeploymentFormRejectsSameHostnameWithinSSHPTY(t *testing.T) {
+	s := startTerminalSession(t, "repository-config-existing-origin", "xterm-256color", 80, false)
+	s.waitFor(t, "CODEXIA_MANAGEMENT_HOSTNAME")
+	s.waitFor(t, "Existing CODEXIA_PUBLIC_ORIGIN")
+	s.send(t, "codexia.example.test\r")
+	s.waitFor(t, "the management hostname must differ")
+	// Bubble Tea text input uses Ctrl+U to clear the invalid entry.
+	s.send(t, "\x15ssh.example.test\r")
+	if code := s.finish(t); code != 0 || s.stdout.String() != "https://codexia.example.test|ssh.example.test" {
+		t.Fatalf("repository form accepted an identical host or failed to recover: exit=%d stdout=%q stderr=%q tty=%q",
+			code, &s.stdout, &s.stderr, s.output)
+	}
+	s.checkRestored(t)
+}
+
+func TestRepositoryDeploymentFormShowsExistingManagementWithinSSHPTY(t *testing.T) {
+	s := startTerminalSession(t, "repository-config-existing-management", "xterm-256color", 80, false)
+	s.waitFor(t, "CODEXIA_PUBLIC_ORIGIN")
+	s.waitFor(t, "Existing CODEXIA_MANAGEMENT_HOSTNAME")
+	s.send(t, "codexia-ssh.yohn.jp\r")
+	s.waitFor(t, "the management hostname must differ")
+	s.send(t, "\x15codexia.yohn.jp\r")
+	if code := s.finish(t); code != 0 || s.stdout.String() != "https://codexia.yohn.jp|codexia-ssh.yohn.jp" {
+		t.Fatalf("existing management input was not preserved: exit=%d stdout=%q stderr=%q tty=%q",
+			code, &s.stdout, &s.stderr, s.output)
+	}
+	s.checkRestored(t)
+}
+
+// The narrow/TERM=dumb fallback uses the same canonicalization and input hints.
+func TestRepositoryDeploymentLineModeNormalizesHostname(t *testing.T) {
+	s := startTerminalSession(t, "repository-config", "dumb", 80, true)
+	s.waitFor(t, "Public DNS hostname")
+	s.send(t, "codexia.yohn.jp\n")
+	s.waitFor(t, "Management SSH DNS hostname")
+	s.send(t, "codexia-ssh.yohn.jp\n")
+	if code := s.finish(t); code != 0 || s.stdout.String() != "https://codexia.yohn.jp|codexia-ssh.yohn.jp" {
+		t.Fatalf("line-mode repository hostname input did not normalize: exit=%d stdout=%q stderr=%q tty=%q",
+			code, &s.stdout, &s.stderr, s.output)
+	}
+	s.checkRestored(t)
+}
+
+func TestAgeRecipientFormRejectsInvalidAndAllowsCorrectionWithinSSHPTY(t *testing.T) {
+	identity, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipient := identity.Recipient().String()
+	s := startTerminalSession(t, "age-recipient", "xterm-256color", 80, false)
+	s.waitFor(t, "Owner age recipient")
+	s.send(t, "age1invalid\r")
+	s.waitFor(t, "paste the complete independently verified age1")
+	s.send(t, "\x15"+recipient+"\r")
+	if code := s.finish(t); code != 0 || s.stdout.String() != recipient {
+		t.Fatalf("age recipient form did not accept corrected public key: exit=%d stdout=%q stderr=%q tty=%q",
+			code, &s.stdout, &s.stderr, s.output)
+	}
+	s.checkRestored(t)
+}
+
+func TestRepositoryDeploymentFormCancellationWithinSSHPTY(t *testing.T) {
+	s := startTerminalSession(t, "repository-config", "xterm-256color", 80, false)
+	s.waitFor(t, "CODEXIA_PUBLIC_ORIGIN")
+	s.send(t, "\x03")
+	if code := s.finish(t); code != 130 || s.stdout.Len() != 0 {
+		t.Fatalf("canceled repository form returned a configuration: exit=%d stdout=%q stderr=%q tty=%q",
+			code, &s.stdout, &s.stderr, s.output)
+	}
+	s.checkRestored(t)
 }
 
 func TestTerminalProtectedApprovalRequiresExplicitTTYInput(t *testing.T) {
@@ -388,7 +559,7 @@ func TestTerminalUnsubmittedSelectionNeverDefaultsToRepository(t *testing.T) {
 		{name: "Huh default", term: "xterm-256color", input: "\r", prompt: "Select deployment repository"},
 		{name: "Huh escape", term: "xterm-256color", input: "\x1b", prompt: "Select deployment repository"},
 		{name: "Huh EOF", term: "xterm-256color", input: "\x04", prompt: "Select deployment repository"},
-		{name: "line invalid", term: "dumb", input: "99\n", prompt: "Enter an option number"},
+		{name: "line invalid", term: "dumb", input: "99\n", prompt: "Enter a number from 1 to"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			s := startTerminalSession(t, "select", test.term, 80, true)
