@@ -1,6 +1,8 @@
 import { passkeyClient } from '@better-auth/passkey/client';
 import { createAuthClient } from 'better-auth/react';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { Button } from '../ui/Button';
+import * as styles from './console.css';
 import { authorizeOwnerSetup, completeOwnerSetup, getOwnerSetupStatus, type OwnerSetupStatus, setOwnerSetupProfile } from './setup-client';
 
 type Status = OwnerSetupStatus;
@@ -170,36 +172,37 @@ export function ConsoleSetup({ consoleUrl }: { readonly consoleUrl: string }) {
         : '初回所有者登録';
 
   return (
-    <section className="codexia-console__panel codexia-setup" aria-labelledby="console-title" aria-busy={busy}>
-      <h1 id="console-title" ref={heading} tabIndex={-1}>
+    <section className={styles.setup} aria-labelledby="console-title" aria-busy={busy}>
+      <h1 id="console-title" ref={heading} tabIndex={-1} className={styles.heading}>
         {headingText}
       </h1>
-      {current === 'checking' && <p role="status">登録状況を確認しています。</p>}
-      {current === 'unavailable' && <p role="status">登録状況を確認できません。接続を確認して再試行してください。</p>}
-      {current === 'waiting' && <p role="status">初回登録を準備しています。構築担当者からキーを受け取ったら更新してください。</p>}
-      {current === 'blocked' && <p role="status">この環境では初回登録を開始できません。復旧状況を構築担当者に確認してください。</p>}
-      {current === 'expired' && <p role="status">初期登録キーの有効期限が切れました。構築担当者に再発行を依頼してください。</p>}
-      {current === 'active' && <p role="status">初回登録は完了しています。管理コンソールでPasskeyを使ってサインインできます。</p>}
+      {current === 'checking' && <p role="status" className={styles.lead}>登録状況を確認しています。</p>}
+      {current === 'unavailable' && <p role="status" className={styles.lead}>登録状況を確認できません。接続を確認して再試行してください。</p>}
+      {current === 'waiting' && <p role="status" className={styles.lead}>初回登録を準備しています。構築担当者からキーを受け取ったら更新してください。</p>}
+      {current === 'blocked' && <p role="status" className={styles.lead}>この環境では初回登録を開始できません。復旧状況を構築担当者に確認してください。</p>}
+      {current === 'expired' && <p role="status" className={styles.lead}>初期登録キーの有効期限が切れました。構築担当者に再発行を依頼してください。</p>}
+      {current === 'active' && <p role="status" className={styles.lead}>初回登録は完了しています。管理コンソールでPasskeyを使ってサインインできます。</p>}
       {typeof status !== 'string' && status.state === 'owner-enrolled' && (
         <>
-          <p role="status">
+          <p role="status" className={styles.lead}>
             {status.clientsReady
               ? 'PasskeyとOAuthクライアントの準備が完了しました。構築担当者が公開を承認するまでお待ちください。'
               : '所有者のPasskeyを登録しました。Web・iOS・API認証に必要なクライアントの準備状況を確認してください。'}
           </p>
-          {status.sessionConfirmed && <p>このブラウザーで登録完了を確認しました。</p>}
+          {status.sessionConfirmed && <p className={styles.lead}>このブラウザーで登録完了を確認しました。</p>}
         </>
       )}
       {current === 'setup-pending' && step === 'key' && (
         <>
-          <p>初期登録キーと、画面ロックやセキュリティキーで本人確認できる端末をご用意ください。</p>
+          <p className={styles.lead}>初期登録キーと、画面ロックやセキュリティキーで本人確認できる端末をご用意ください。</p>
           {!webAuthnSupported && (
-            <p role="status">このブラウザーではPasskeyを作成できません。対応ブラウザーまたは別の端末で開いてください。</p>
+            <p role="status" className={styles.lead}>このブラウザーではPasskeyを作成できません。対応ブラウザーまたは別の端末で開いてください。</p>
           )}
-          <form className="codexia-setup__form" onSubmit={submitKey} autoComplete="off">
-            <label htmlFor="setup-key">初期登録キー</label>
+          <form className={styles.setupForm} onSubmit={submitKey} autoComplete="off">
+            <label className={styles.setupLabel} htmlFor="setup-key">初期登録キー</label>
             <input
               id="setup-key"
+              className={styles.pageField}
               name="setup-key"
               type="password"
               disabled={busy || !webAuthnSupported}
@@ -215,20 +218,21 @@ export function ConsoleSetup({ consoleUrl }: { readonly consoleUrl: string }) {
                 setMessage('');
               }}
             />
-            <small id="setup-key-note">構築担当者から受け取ったキーを貼り付けてください。有効期限は発行から24時間です。</small>
-            <button type="submit" className="primary-button" disabled={busy || !webAuthnSupported}>
+            <small id="setup-key-note" className={styles.setupHint}>構築担当者から受け取ったキーを貼り付けてください。有効期限は発行から24時間です。</small>
+            <Button type="submit" className={styles.setupSubmit} disabled={busy || !webAuthnSupported}>
               キーを確認
-            </button>
+            </Button>
           </form>
         </>
       )}
       {current === 'setup-pending' && step === 'profile' && (
         <>
-          <p>管理コンソールで使用する表示名と連絡先メールアドレスを入力します。</p>
-          <form className="codexia-setup__form" onSubmit={submitProfile}>
-            <label htmlFor="setup-name">表示名</label>
+          <p className={styles.lead}>管理コンソールで使用する表示名と連絡先メールアドレスを入力します。</p>
+          <form className={styles.setupForm} onSubmit={submitProfile}>
+            <label className={styles.setupLabel} htmlFor="setup-name">表示名</label>
             <input
               id="setup-name"
+              className={styles.pageField}
               autoComplete="name"
               required
               maxLength={120}
@@ -236,9 +240,10 @@ export function ConsoleSetup({ consoleUrl }: { readonly consoleUrl: string }) {
               value={name}
               onChange={event => setName(event.target.value)}
             />
-            <label htmlFor="setup-email">連絡先メールアドレス</label>
+            <label className={styles.setupLabel} htmlFor="setup-email">連絡先メールアドレス</label>
             <input
               id="setup-email"
+              className={styles.pageField}
               type="email"
               autoComplete="email"
               required
@@ -247,41 +252,41 @@ export function ConsoleSetup({ consoleUrl }: { readonly consoleUrl: string }) {
               value={email}
               onChange={event => setEmail(event.target.value)}
             />
-            <div className="codexia-console__actions">
-              <button type="submit" className="primary-button" disabled={busy}>
+            <div className={styles.formActions}>
+              <Button type="submit" disabled={busy}>
                 次へ
-              </button>
-              <button type="button" className="quiet-button" disabled={busy} onClick={clearTransaction}>
+              </Button>
+              <Button tone="quiet" type="button" disabled={busy} onClick={clearTransaction}>
                 キー入力へ戻る
-              </button>
+              </Button>
             </div>
           </form>
         </>
       )}
       {current === 'setup-pending' && step === 'passkey' && (
         <>
-          <p>{name} さんのPasskeyを登録します。ボタンを押し、ブラウザーの案内に沿って本人確認を行ってください。</p>
-          <div className="codexia-console__actions">
-            <button type="button" className="primary-button" disabled={busy} onClick={createPasskey}>
+          <p className={styles.lead}>{name} さんのPasskeyを登録します。ボタンを押し、ブラウザーの案内に沿って本人確認を行ってください。</p>
+          <div className={styles.actions}>
+            <Button type="button" disabled={busy} onClick={createPasskey}>
               Passkeyを作成
-            </button>
-            <button type="button" className="quiet-button" disabled={busy} onClick={clearTransaction}>
+            </Button>
+            <Button tone="quiet" type="button" disabled={busy} onClick={clearTransaction}>
               キー入力へ戻る
-            </button>
+            </Button>
           </div>
         </>
       )}
       {message && (
-        <p className="codexia-setup__error" role="alert">
+        <p className={styles.setupError} role="alert">
           {message}
         </p>
       )}
       {current !== 'setup-pending' && current !== 'checking' && (
-        <div className="codexia-console__actions">
+        <div className={styles.actions}>
           {current !== 'active' && (
-            <button
+            <Button
+              tone="quiet"
               type="button"
-              className="quiet-button"
               disabled={busy}
               onClick={() => {
                 void run(async () => {
@@ -290,10 +295,10 @@ export function ConsoleSetup({ consoleUrl }: { readonly consoleUrl: string }) {
               }}
             >
               登録状況を更新
-            </button>
+            </Button>
           )}
           {(current === 'active' || current === 'blocked') && (
-            <a href={consoleUrl} className="codexia-console__link">
+            <a href={consoleUrl} className={`codexia-console__link ${styles.link}`}>
               管理コンソールへ
             </a>
           )}

@@ -3,11 +3,12 @@ import { authClient } from '../auth-client';
 import { type AuthMethodAvailability, fetchAuthMethodAvailability } from '../oauth-login';
 import { IdentityManagementPanel } from '../settings/IdentityManagementPanel';
 import { OwnerIdentityPanel } from '../settings/OwnerIdentityPanel';
+import { Button } from '../ui/Button';
 import { BackupConsole } from './BackupConsole';
 import { ConsoleSetup } from './ConsoleSetup';
 import { consumeConsoleReturnLocation, resolveConsoleReturnLocation } from './console-return';
 import { checkOwnerSession, type OwnerSessionState } from './console-session';
-import './console.css';
+import * as styles from './console.css';
 
 const SECTIONS = [
   { path: '/console/security', title: 'セキュリティ', description: 'Passkeyとセッションを管理します。' },
@@ -146,15 +147,15 @@ export function ConsoleEntry() {
 
   if (route === 'setup')
     return (
-      <main className="codexia-console" aria-labelledby="console-title">
-        <div className="codexia-console__wrap">
-          <header className="codexia-console__masthead">
-            <a className="codexia-console__brand" href="/desktop/" aria-label="Codexiaへ戻る">
-              Codexia<span aria-hidden="true">.</span>
+      <main className={styles.root} aria-labelledby="console-title">
+        <div className={styles.wrap}>
+          <header className={styles.masthead}>
+            <a className={styles.brand} href="/desktop/" aria-label="Codexiaへ戻る">
+              Codexia<span className={styles.brandMark} aria-hidden="true">.</span>
             </a>
-            <button className="codexia-console__return quiet-button" type="button" onClick={returnToAuthoring}>
+            <Button tone="quiet" type="button" className={styles.returnButton} onClick={returnToAuthoring}>
               執筆画面へ戻る
-            </button>
+            </Button>
           </header>
           <ConsoleSetup consoleUrl={consoleHref('/console')} />
         </div>
@@ -163,18 +164,22 @@ export function ConsoleEntry() {
 
   if (route === 'not-found')
     return (
-      <main className="codexia-console" aria-labelledby="console-title">
-        <div className="codexia-console__wrap">
-          <header className="codexia-console__masthead">
-            <a className="codexia-console__brand" href="/desktop/">
-              Codexia<span aria-hidden="true">.</span>
+      <main className={styles.root} aria-labelledby="console-title">
+        <div className={styles.wrap}>
+          <header className={styles.masthead}>
+            <a className={styles.brand} href="/desktop/">
+              Codexia<span className={styles.brandMark} aria-hidden="true">.</span>
             </a>
           </header>
-          <section className="codexia-console__panel">
-            <p className="codexia-console__eyebrow">404</p>
-            <h1 id="console-title">{routeTitle(route)}</h1>
-            <p role="status">指定された管理画面はありません。</p>
-            <a className="codexia-console__link" href={consoleHref('/console')}>
+          <section className={styles.panel}>
+            <p className={styles.eyebrow}>404</p>
+            <h1 id="console-title" className={styles.heading}>
+              {routeTitle(route)}
+            </h1>
+            <p role="status" className={styles.lead}>
+              指定された管理画面はありません。
+            </p>
+            <a className={`codexia-console__link ${styles.link}`} href={consoleHref('/console')}>
               コンソールへ戻る
             </a>
           </section>
@@ -184,17 +189,19 @@ export function ConsoleEntry() {
 
   if (access === 'checking')
     return (
-      <main className="codexia-console" aria-labelledby="console-title">
-        <div className="codexia-console__wrap">
-          <header className="codexia-console__masthead">
-            <a className="codexia-console__brand" href="/desktop/">
-              Codexia<span aria-hidden="true">.</span>
+      <main className={styles.root} aria-labelledby="console-title">
+        <div className={styles.wrap}>
+          <header className={styles.masthead}>
+            <a className={styles.brand} href="/desktop/">
+              Codexia<span className={styles.brandMark} aria-hidden="true">.</span>
             </a>
           </header>
-          <section className="codexia-console__panel">
-            <p className="codexia-console__eyebrow">OWNER-SESSION</p>
-            <h1 id="console-title">管理コンソール</h1>
-            <p role="status" aria-live="polite">
+          <section className={styles.panel}>
+            <p className={styles.eyebrow}>OWNER-SESSION</p>
+            <h1 id="console-title" className={styles.heading}>
+              管理コンソール
+            </h1>
+            <p role="status" aria-live="polite" className={styles.lead}>
               所有者の認証状態を確認しています。
             </p>
           </section>
@@ -204,27 +211,31 @@ export function ConsoleEntry() {
 
   if (access === 'unavailable')
     return (
-      <main className="codexia-console" aria-labelledby="console-title">
-        <div className="codexia-console__wrap">
-          <header className="codexia-console__masthead">
-            <a className="codexia-console__brand" href="/desktop/">
-              Codexia<span aria-hidden="true">.</span>
+      <main className={styles.root} aria-labelledby="console-title">
+        <div className={styles.wrap}>
+          <header className={styles.masthead}>
+            <a className={styles.brand} href="/desktop/">
+              Codexia<span className={styles.brandMark} aria-hidden="true">.</span>
             </a>
-            <button className="codexia-console__return quiet-button" type="button" onClick={returnToAuthoring}>
+            <Button tone="quiet" type="button" className={styles.returnButton} onClick={returnToAuthoring}>
               執筆画面へ戻る
-            </button>
+            </Button>
           </header>
-          <section className="codexia-console__panel">
-            <p className="codexia-console__eyebrow">接続を確認</p>
-            <h1 id="console-title">管理コンソールを利用できません</h1>
-            <p role="alert">所有者セッションを確認できません。APIの接続状態を確認して、もう一度お試しください。</p>
-            <div className="codexia-console__actions">
-              <button type="button" disabled={busy} onClick={() => void inspect()}>
+          <section className={styles.panel}>
+            <p className={styles.eyebrow}>接続を確認</p>
+            <h1 id="console-title" className={styles.heading}>
+              管理コンソールを利用できません
+            </h1>
+            <p role="alert" className={styles.lead}>
+              所有者セッションを確認できません。APIの接続状態を確認して、もう一度お試しください。
+            </p>
+            <div className={styles.actions}>
+              <Button type="button" disabled={busy} onClick={() => void inspect()}>
                 再試行
-              </button>
-              <button type="button" className="quiet-button" onClick={returnToAuthoring}>
+              </Button>
+              <Button tone="quiet" type="button" onClick={returnToAuthoring}>
                 執筆画面へ戻る
-              </button>
+              </Button>
             </div>
           </section>
         </div>
@@ -233,47 +244,55 @@ export function ConsoleEntry() {
 
   if (access === 'unauthorized')
     return (
-      <main className="codexia-console" aria-labelledby="console-title">
-        <div className="codexia-console__wrap">
-          <header className="codexia-console__masthead">
-            <a className="codexia-console__brand" href="/desktop/">
-              Codexia<span aria-hidden="true">.</span>
+      <main className={styles.root} aria-labelledby="console-title">
+        <div className={styles.wrap}>
+          <header className={styles.masthead}>
+            <a className={styles.brand} href="/desktop/">
+              Codexia<span className={styles.brandMark} aria-hidden="true">.</span>
             </a>
-            <button className="codexia-console__return quiet-button" type="button" onClick={returnToAuthoring}>
+            <Button tone="quiet" type="button" className={styles.returnButton} onClick={returnToAuthoring}>
               執筆画面へ戻る
-            </button>
+            </Button>
           </header>
-          <section className="codexia-console__panel codexia-console__sign-in" aria-labelledby="console-title">
-            <p className="codexia-console__eyebrow">OWNER-SESSION</p>
-            <h1 id="console-title">所有者としてサインイン</h1>
-            <p>管理画面へ入るには、登録済みのBetter Authセッションを確認します。作品用APIトークンは管理権限として使いません。</p>
+          <section className={styles.signIn} aria-labelledby="console-title">
+            <p className={styles.eyebrow}>OWNER-SESSION</p>
+            <h1 id="console-title" className={styles.heading}>
+              所有者としてサインイン
+            </h1>
+            <p className={styles.lead}>管理画面へ入るには、登録済みのBetter Authセッションを確認します。作品用APIトークンは管理権限として使いません。</p>
             {message && (
-              <p className="codexia-console__alert" role="alert">
+              <p className={styles.alert} role="alert">
                 {message}
               </p>
             )}
             {methodsFailed ? (
               <>
-                <p role="alert">サインイン方法を読み込めません。APIの接続を確認してください。</p>
-                <button type="button" disabled={busy} onClick={() => void inspect()}>
-                  再試行
-                </button>
+                <p role="alert" className={styles.lead}>
+                  サインイン方法を読み込めません。APIの接続を確認してください。
+                </p>
+                <div className={styles.actionRow}>
+                  <Button type="button" disabled={busy} onClick={() => void inspect()}>
+                    再試行
+                  </Button>
+                </div>
               </>
             ) : methods ? (
-              <div className="codexia-console__actions">
+              <div className={styles.actions}>
                 {methods.passkey && (
-                  <button type="button" disabled={busy} onClick={() => void signInWithPasskey()}>
+                  <Button type="button" disabled={busy} onClick={() => void signInWithPasskey()}>
                     {busy ? '認証を確認しています…' : 'Passkeyでサインイン'}
-                  </button>
+                  </Button>
                 )}
                 {methods.upstreamOidc && (
-                  <button type="button" className="quiet-button" disabled={busy} onClick={() => void signInWithProvider()}>
+                  <Button tone="quiet" type="button" disabled={busy} onClick={() => void signInWithProvider()}>
                     IDプロバイダーでサインイン
-                  </button>
+                  </Button>
                 )}
               </div>
             ) : (
-              <p role="status">サインイン方法を確認しています。</p>
+              <p role="status" className={styles.lead}>
+                サインイン方法を確認しています。
+              </p>
             )}
           </section>
         </div>
@@ -282,53 +301,60 @@ export function ConsoleEntry() {
 
   if (access === 'forbidden')
     return (
-      <main className="codexia-console" aria-labelledby="console-title">
-        <div className="codexia-console__wrap">
-          <header className="codexia-console__masthead">
-            <a className="codexia-console__brand" href="/desktop/">
-              Codexia<span aria-hidden="true">.</span>
+      <main className={styles.root} aria-labelledby="console-title">
+        <div className={styles.wrap}>
+          <header className={styles.masthead}>
+            <a className={styles.brand} href="/desktop/">
+              Codexia<span className={styles.brandMark} aria-hidden="true">.</span>
             </a>
-            <button className="codexia-console__return quiet-button" type="button" onClick={returnToAuthoring}>
+            <Button tone="quiet" type="button" className={styles.returnButton} onClick={returnToAuthoring}>
               執筆画面へ戻る
-            </button>
+            </Button>
           </header>
-          <section className="codexia-console__panel">
-            <p className="codexia-console__eyebrow">403 · FORBIDDEN</p>
-            <h1 id="console-title">管理権限がありません</h1>
-            <p role="alert">このセッションは管理コンソールの所有者として確認されませんでした。管理情報は表示していません。</p>
-            <button type="button" className="quiet-button" onClick={returnToAuthoring}>
-              執筆画面へ戻る
-            </button>
+          <section className={styles.panel}>
+            <p className={styles.eyebrow}>403 · FORBIDDEN</p>
+            <h1 id="console-title" className={styles.heading}>
+              管理権限がありません
+            </h1>
+            <p role="alert" className={styles.lead}>
+              このセッションは管理コンソールの所有者として確認されませんでした。管理情報は表示していません。
+            </p>
+            <div className={styles.actionRow}>
+              <Button tone="quiet" type="button" onClick={returnToAuthoring}>
+                執筆画面へ戻る
+              </Button>
+            </div>
           </section>
         </div>
       </main>
     );
 
   return (
-    <main className="codexia-console" aria-labelledby="console-title">
-      <div className="codexia-console__wrap">
-        <header className="codexia-console__masthead">
-          <a className="codexia-console__brand" href="/desktop/" aria-label="Codexiaへ戻る">
-            Codexia<span aria-hidden="true">.</span>
+    <main className={styles.root} aria-labelledby="console-title">
+      <div className={styles.wrap}>
+        <header className={styles.masthead}>
+          <a className={styles.brand} href="/desktop/" aria-label="Codexiaへ戻る">
+            Codexia<span className={styles.brandMark} aria-hidden="true">.</span>
           </a>
-          <div className="codexia-console__masthead-actions">
-            <span className="codexia-console__session" role="status">
+          <div className={styles.mastheadActions}>
+            <span className={styles.session} role="status">
               所有者セッションを確認済み
             </span>
-            <button className="codexia-console__return quiet-button" type="button" onClick={returnToAuthoring}>
+            <Button tone="quiet" type="button" className={styles.returnButton} onClick={returnToAuthoring}>
               執筆画面へ戻る
-            </button>
+            </Button>
           </div>
         </header>
-        <div className="codexia-console__layout">
-          <aside className="codexia-console__sidebar" aria-label="管理メニュー">
-            <p className="codexia-console__eyebrow">OWNER CONSOLE</p>
-            <nav aria-label="管理コンソール">
-              <a href={consoleHref('/console')} aria-current={route === 'home' ? 'page' : undefined}>
+        <div className={styles.layout}>
+          <aside className={styles.sidebar} aria-label="管理メニュー">
+            <p className={styles.eyebrow}>OWNER CONSOLE</p>
+            <nav className={styles.sidebarNav} aria-label="管理コンソール">
+              <a className={styles.sidebarLink} href={consoleHref('/console')} aria-current={route === 'home' ? 'page' : undefined}>
                 ホーム
               </a>
               {SECTIONS.map(section => (
                 <a
+                  className={styles.sidebarLink}
                   key={section.path}
                   href={consoleHref(section.path)}
                   aria-current={route === section.path.slice('/console/'.length) ? 'page' : undefined}
@@ -337,25 +363,27 @@ export function ConsoleEntry() {
                 </a>
               ))}
             </nav>
-            <p className="codexia-console__sidebar-note">本人の認証と設定を行います。VMや本番環境の操作は提供しません。</p>
+            <p className={styles.sidebarNote}>本人の認証と設定を行います。VMや本番環境の操作は提供しません。</p>
           </aside>
-          <section className="codexia-console__content" aria-labelledby="console-title">
-            <p className="codexia-console__eyebrow">CODEXIA · OWNER-SESSION</p>
-            <h1 id="console-title">{routeTitle(route)}</h1>
+          <section className={styles.content} aria-labelledby="console-title">
+            <p className={styles.eyebrow}>CODEXIA · OWNER-SESSION</p>
+            <h1 id="console-title" className={styles.heading}>
+              {routeTitle(route)}
+            </h1>
             {message && (
-              <p className="codexia-console__alert" role="alert">
+              <p className={styles.alert} role="alert">
                 {message}
               </p>
             )}
             {route === 'home' ? (
               <>
-                <p className="codexia-console__intro">本人の認証・連携先・バックアップの設定を管理します。</p>
-                <nav className="codexia-console__cards" aria-label="設定項目">
+                <p className={styles.lead}>本人の認証・連携先・バックアップの設定を管理します。</p>
+                <nav className={styles.cards} aria-label="設定項目">
                   {SECTIONS.map(section => (
-                    <a className="codexia-console__card" key={section.path} href={consoleHref(section.path)}>
-                      <span className="codexia-console__card-title">{section.title}</span>
+                    <a className={styles.card} key={section.path} href={consoleHref(section.path)}>
+                      <span className={styles.cardTitle}>{section.title}</span>
                       <span>{section.description}</span>
-                      <span className="codexia-console__card-action" aria-hidden="true">
+                      <span className={styles.cardAction} aria-hidden="true">
                         開く →
                       </span>
                     </a>
@@ -382,13 +410,13 @@ export function ConsoleEntry() {
             ) : (
               <BackupConsole href={consoleHref} onReauthenticate={() => void inspect()} />
             )}
-            <div className="codexia-console__auth-actions">
-              <button type="button" disabled={busy} onClick={() => void inspect()}>
+            <div className={styles.authActions}>
+              <Button type="button" disabled={busy} onClick={() => void inspect()}>
                 セッションを再確認
-              </button>
-              <button type="button" className="quiet-button" onClick={returnToAuthoring}>
+              </Button>
+              <Button tone="quiet" type="button" onClick={returnToAuthoring}>
                 執筆画面へ戻る
-              </button>
+              </Button>
             </div>
           </section>
         </div>
