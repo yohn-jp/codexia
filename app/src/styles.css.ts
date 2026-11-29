@@ -185,31 +185,9 @@ globalStyle('.cm-scroller', {
 globalStyle('.cm-content', { minHeight: '55vh', padding: '0.9rem', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' });
 globalStyle('.cm-line', { padding: '0' });
 globalStyle('.cm-placeholder', { color: 'var(--placeholder)', fontStyle: 'italic' });
-globalStyle('.manuscript-preview, .reading-view', {
-  minHeight: '55vh',
-  maxHeight: '75vh',
-  overflow: 'auto',
-  padding: '1rem',
-  border: '1px solid var(--reader-border)',
-  background: 'var(--paper)',
-  fontFamily: 'var(--reader-font-family, var(--manuscript-serif))',
-  fontSize: 'var(--reader-font-size, 1rem)',
-  lineHeight: 'var(--reader-line-height, 1.8)',
-  letterSpacing: 'var(--reader-letter-spacing, 0.02em)',
-  whiteSpace: 'pre-wrap',
-  overflowWrap: 'anywhere',
-});
-globalStyle('.manuscript-preview.is-vertical, .reading-view.is-vertical', { writingMode: 'vertical-rl', textOrientation: 'mixed' });
 globalStyle('.ruby-line', { minHeight: '1em', margin: '0 0 0.55em' });
 globalStyle('ruby', { rubyPosition: 'over' });
 globalStyle('rt', { color: 'var(--ruby-muted)', fontSize: '0.55em' });
-globalStyle('.reading-view', { maxWidth: 'var(--reader-max-width, 70rem)', margin: '1rem auto', padding: 'clamp(1.2rem, 5vw, 3.5rem)' });
-globalStyle('.manuscript-preview', {
-  maxWidth: 'var(--reader-max-width, 70rem)',
-  fontFamily: 'var(--reader-font-family, var(--manuscript-serif))',
-});
-globalStyle('.manuscript-preview.is-vertical', { maxHeight: 'var(--reader-max-width, 70rem)' });
-globalStyle('.pg-editor > .scene-reading', { minWidth: '0' });
 globalStyle('.reading-pager', { position: 'relative', width: '100%', minHeight: 'inherit' });
 globalStyle('.reading-pager-content', { minHeight: 'inherit' });
 globalStyle('.reading-pager-content.is-vertical', { writingMode: 'vertical-rl', textOrientation: 'mixed' });
@@ -335,7 +313,7 @@ globalStyle('.is-zen::after', {
 globalStyle('.is-zen.is-typewriter-dim .cm-line', { transition: 'opacity 120ms ease' });
 globalStyle('.is-zen.is-typewriter-dim .cm-line:not(.cm-activeLine)', { opacity: '0.22' });
 globalStyle('.workspace-grid', { '@media': { '(max-width: 960px)': { gridTemplateColumns: 'minmax(13rem, 16rem) minmax(0, 1fr)' } } });
-globalStyle('.manuscript-input, .cm-scroller, .cm-content, .manuscript-preview', {
+globalStyle('.manuscript-input, .cm-scroller, .cm-content', {
   '@media': { '(max-width: 960px)': { minHeight: '38vh' } },
 });
 globalStyle('.topbar', { '@media': { '(max-width: 640px)': { alignItems: 'flex-start', flexWrap: 'wrap' } } });
@@ -378,19 +356,6 @@ globalStyle('html:has(> body > .pg-print-document),\n  body:has(> .pg-print-docu
 globalStyle('body:has(> .pg-print-document)', { '@media': { print: { position: 'static', transform: 'none', background: 'white' } } });
 globalStyle('body:has(> .pg-print-document) > #root', { '@media': { print: { display: 'none !important' } } });
 globalStyle('body > .pg-print-document', { '@media': { print: { maxWidth: 'none', overflowWrap: 'anywhere' } } });
-globalStyle('.reading-view', {
-  '@media': {
-    '(max-width: 760px)': {
-      width: '100%',
-      maxWidth: 'none',
-      minHeight: '60vh',
-      maxHeight: '70vh',
-      margin: '0.5rem auto',
-      padding: '0.6rem',
-      overflow: 'hidden',
-    },
-  },
-});
 globalStyle('.reading-pager', {
   '@media': { '(max-width: 760px)': { height: '60vh', minHeight: '22rem', overflow: 'hidden', touchAction: 'pan-y' } },
 });

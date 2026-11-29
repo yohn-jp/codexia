@@ -81,6 +81,7 @@ import * as conflict from './PersistenceConflict.css';
 import * as linkActions from './PersistenceLinkActions.css';
 import * as revisionPanel from './PersistenceRevisions.css';
 import * as knowledgeStyle from './PersistenceKnowledge.css';
+import * as readingStyle from './PersistenceReading.css';
 import { PersistenceScratch, type ScratchGuard } from './PersistenceScratch';
 import { RevisionDifference } from './RevisionDifference';
 import { readWorkspaceSelectionForLocation, workspaceSelectionPath, writeWorkspaceSelection } from './selection';
@@ -4124,7 +4125,7 @@ export function PersistenceWorkspace({
             />
           </div>
           {reading && (
-            <section aria-label="原稿の閲覧" className={`scene-reading scene-reading-${readingDirection}`} style={typographyStyle}>
+            <section aria-label="原稿の閲覧" className={`scene-reading scene-reading-${readingDirection} ${readingStyle.view}`} style={typographyStyle}>
               <MobileReadingPager
                 mode={readingDirection}
                 pageIndex={readingPage}
