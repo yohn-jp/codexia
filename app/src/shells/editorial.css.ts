@@ -1,7 +1,6 @@
 import type { CSSProperties } from '@vanilla-extract/css';
 import { scopedGlobalStyle as globalStyle } from '../styles/scoped-global-style.css';
 
-globalStyle('.st-desktop-shell .st-desktop-chrome', { borderBottomColor: 'var(--line)', boxShadow: '0 1px 0 rgb(0 0 0 / 2%)' });
 globalStyle('.st-desktop-shell .topbar', {
   position: 'static',
   minHeight: '4.5rem',
@@ -39,19 +38,6 @@ globalStyle('.st-desktop-shell .topbar > .quiet-button', {
   borderColor: 'var(--input-border)',
   borderRadius: '0.5rem',
   fontSize: '0.8rem',
-});
-globalStyle('.st-desktop-shell .st-desktop-controls', {
-  minHeight: '2.5rem',
-  padding: '0.25rem clamp(1rem, 2.3vw, 2rem)',
-  borderTop: '1px solid var(--line)',
-  background: 'var(--surface-subtle)',
-});
-globalStyle('.st-desktop-shell .st-desktop-switch', {
-  minHeight: '1.95rem',
-  borderColor: 'var(--input-border)',
-  borderRadius: '0.35rem',
-  background: 'transparent',
-  fontSize: '0.75rem',
 });
 globalStyle('.st-desktop-shell .application-status', { display: 'grid', gap: '0.3rem', minWidth: '0' });
 globalStyle('.st-desktop-shell .topbar-status', { fontSize: '0.8rem', whiteSpace: 'normal', overflowWrap: 'anywhere' });
@@ -225,12 +211,6 @@ globalStyle('.st-desktop-shell .brand::before', {
 });
 globalStyle('.st-desktop-shell *', {
   '@media': { '(prefers-reduced-motion: reduce)': { scrollBehavior: 'auto !important' as unknown as CSSProperties['scrollBehavior'] } },
-});
-globalStyle('.st-desktop-shell', {
-  '@media': { print: { height: 'auto !important', overflow: 'visible !important', background: 'white !important' } },
-});
-globalStyle('.st-desktop-shell .st-desktop-chrome,\n  .st-desktop-shell .st-desktop-status', {
-  '@media': { print: { display: 'none !important' } },
 });
 globalStyle('.st-desktop-shell .manuscript-column', {
   '@media': { print: { border: '0', boxShadow: 'none' } },

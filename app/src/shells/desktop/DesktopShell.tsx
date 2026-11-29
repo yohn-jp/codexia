@@ -9,6 +9,7 @@ import '../editorial.css';
 import './studio.css';
 import '../authoring.css';
 import './desktop-refinement.css';
+import * as styles from './DesktopShell.css';
 
 /** Desktop manuscript surface; panels and commands remain owned by the shared workspace. */
 export function DesktopShell({
@@ -30,29 +31,29 @@ export function DesktopShell({
   }, [requestedPanel]);
 
   return (
-    <div className="st-desktop-shell st-studio-shell">
-      <div className="st-studio-main">
-        <div className="st-studio-topbar">
-          <div className="st-studio-identity">
-            <a className="st-studio-wordmark" href="/">
-              codexia<span>.</span>
+    <div className={`${styles.shell} st-desktop-shell st-studio-shell`}>
+      <div className={`${styles.main} st-studio-main`}>
+        <div className={`${styles.topbar} st-studio-topbar`}>
+          <div className={`${styles.identity} st-studio-identity`}>
+            <a className={`${styles.wordmark} st-studio-wordmark`} href="/">
+              codexia<span className={styles.wordmarkMark}>.</span>
             </a>
-            <nav className="st-studio-breadcrumb" aria-label="現在の原稿">
+            <nav className={`${styles.breadcrumb} st-studio-breadcrumb`} aria-label="現在の原稿">
               <span>{documentContext || '作品ライブラリ'}</span>
               {documentTitle ? (
                 <>
                   <span aria-hidden="true">/</span>
-                  <strong>{documentTitle}</strong>
+                  <strong className={styles.breadcrumbCurrent}>{documentTitle}</strong>
                 </>
               ) : null}
             </nav>
           </div>
-          <div className="st-studio-masthead-actions">
-            <Button type="button" tone="chrome" size="dense" data-ux-control="PREF-01.A" className="st-studio-console-link" onClick={requestConsoleNavigation}>
+          <div className={`${styles.mastheadActions} st-studio-masthead-actions`}>
+            <Button type="button" tone="chrome" size="dense" data-ux-control="PREF-01.A" className={`${styles.consoleLink} st-studio-console-link`} onClick={requestConsoleNavigation}>
               管理コンソール
             </Button>
             <IdentityManagementPanel placement="desktop" />
-            <div className="st-studio-header-slot">{header}</div>
+            <div className={`${styles.headerSlot} st-studio-header-slot`}>{header}</div>
           </div>
         </div>
 
@@ -63,7 +64,7 @@ export function DesktopShell({
           beforeLayoutChange={beforeLayoutChange}
           requestedPanel={effectiveRequest}
         />
-        <section className="st-desktop-status" aria-label="保存と接続の状態">
+        <section className={`${styles.status} st-desktop-status`} aria-label="保存と接続の状態">
           {status}
         </section>
       </div>
