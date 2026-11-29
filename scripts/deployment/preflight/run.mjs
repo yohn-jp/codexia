@@ -146,9 +146,12 @@ async function certifiedAuthSchemas(sourceSha) {
 // The artifact reader independently verifies the successful main run, source,
 // configuration digest and original producer before this predicate is evaluated.
 export function frontendCandidateSourceEligible(identity, main, configurationIdentity, selectSource, git) {
-  if (identity.deploymentConfigMode === 'candidate' &&
-      identity.sourceSha === main &&
-      identity.deploymentConfigIdentity === configurationIdentity) return true;
+  // A source-affect check is not configuration authority. In particular,
+  // selectReleaseSource accepts an exact main SHA without a file diff.
+  if (!['candidate', 'repository'].includes(identity.deploymentConfigMode) ||
+      !/^[a-f0-9]{64}$/u.test(configurationIdentity ?? '') ||
+      identity.deploymentConfigIdentity !== configurationIdentity) return false;
+  if (identity.sourceSha === main) return true;
   return selectSource('frontend', identity.sourceSha, main, git, null).affected;
 }
 
