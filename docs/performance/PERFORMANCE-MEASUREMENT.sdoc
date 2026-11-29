@@ -86,3 +86,16 @@ Retain immutable comparison inputs and raw evidence outside product documentatio
 <<<
 
 [[/SECTION]]
+
+[[SECTION]]
+MID: a6a77c6043f44791af8b00c19a0c1701
+UID: DOC-PERFORMANCE-MEASUREMENT-authoring-vitals
+TITLE: Authoring performance and recovery observations
+
+[TEXT]
+MID: a6a77c6043f44791af8b00c19a0c1702
+STATEMENT: >>>
+REQ-QUAL-003 uses the existing UX thresholds (field INP p75 ≤ 200 ms and CLS p75 ≤ 0.1). Measure with the supported browser PerformanceObserver event/layout-shift entries or an adopted maintained Web Vitals library; use correct interaction and layout-shift aggregation, not arbitrary input event latency as INP. Retain source SHA, browser/OS, profile, sample size, scenario, observation method, raw samples and limitations. Separate real field percentiles from repeatable lab proxies and explicitly report insufficient samples or unsupported metrics. Measure Japanese IME/input-to-render, caret/focus and layout stability, journal-to-receipt, offline/unknown-response and reload/crash recovery independently with the existing performance harness. Linux Chromium CI is a regression signal, not Windows Chromium field acceptance. Use synthetic manuscripts and never collect private manuscript contents. Bind new TEST-IDs and execution evidence to the actual scenarios when implemented; do not infer a pass from a dashboard.
+<<<
+
+[[/SECTION]]
