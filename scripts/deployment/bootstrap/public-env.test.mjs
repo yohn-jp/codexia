@@ -2,21 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deploymentConfigIdentity, readDeploymentConfiguration, loadPublicEnvironment } from './public-env.mjs';
 
-const expected = 'c479d536b47898ad1a999923e75a1b483b08288c10dab10d4dc634acde80e121';
-const repository = { repositoryId: 1450072993, ownerId: 299811358 };
+const expected = '4f9c92d7fde91eae1b7d20a2386e96607bc4969460a9585f8fbae39ccd8db80c';
+const repository = { repositoryId: 202, ownerId: 101 };
 const origin = 'https://codexia.example.test';
 const management = 'codexia-ssh.example.test';
 const context = {
-  GITHUB_REPOSITORY: 'yohn-jp/codexia',
-  GITHUB_REPOSITORY_ID: '1450072993',
-  GITHUB_REPOSITORY_OWNER_ID: '299811358',
+  GITHUB_REPOSITORY: 'fixture-org/codexia',
+  GITHUB_REPOSITORY_ID: '202',
+  GITHUB_REPOSITORY_OWNER_ID: '101',
   GITHUB_EVENT_NAME: 'workflow_dispatch',
   CODEXIA_CONFIGURATION_MODE: 'repository',
   CODEXIA_PUBLIC_ORIGIN: origin,
   CODEXIA_MANAGEMENT_HOSTNAME: management,
 };
 const protectedTarget = {
-  repository: 'yohn-jp/codexia', ...repository, origin, sshHostname: management,
+  repository: 'fixture-org/codexia', ...repository, origin, sshHostname: management,
   configIdentity: expected,
   accountId: 'a'.repeat(32), zoneId: 'b'.repeat(32),
   tunnelId: '10000000-0000-4000-8000-000000000001',

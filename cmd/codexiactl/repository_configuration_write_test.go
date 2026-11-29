@@ -132,7 +132,7 @@ func TestRepositoryVariableRegistrationHTTPOutcomes(t *testing.T) {
 			var writes int
 			vars := map[string]string{}
 			g := newTestGitHubFixture(t, func(w http.ResponseWriter, r *http.Request) {
-				const root = "/repos/yohn-jp/codexia/actions/variables"
+				const root = "/repos/fixture-org/codexia/actions/variables"
 				switch {
 				case r.URL.Path == "/user/installations":
 					githubTestJSON(t, w, map[string]any{
@@ -152,7 +152,7 @@ func TestRepositoryVariableRegistrationHTTPOutcomes(t *testing.T) {
 					githubTestJSON(t, w, map[string]any{"total_count": 1, "repositories": []any{
 						githubTestRepository(githubTestTarget, map[string]any{"push": true}),
 					}})
-				case r.URL.Path == "/repos/yohn-jp/codexia/actions/oidc/customization/sub":
+				case r.URL.Path == "/repos/fixture-org/codexia/actions/oidc/customization/sub":
 					githubTestJSON(t, w, map[string]any{
 						"use_default": true, "use_immutable_subject": true,
 						"sub_claim_prefix": githubTestTarget.oidcPrefix(),

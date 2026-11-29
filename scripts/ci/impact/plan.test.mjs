@@ -182,7 +182,6 @@ test('[TEST-QUAL-001-001] disposable app lifecycle admits only deployment-releva
     'docs/deployment/PUSH-DEPLOYMENT.sdoc',
     'docs/deployment/IAC.sdoc',
     '.github/workflows/verify.yml',
-    'scripts/deployment/admission/documentation.test.mjs',
     'scripts/ci/impact/plan.mjs',
     'scripts/ci/evidence/download-artifacts.test.mjs',
   ]) assert.equal(matchesWorkflowPaths(paths, [file]), false, file);
@@ -662,7 +661,7 @@ test('architecture design documents select G5 in the existing Verify unit matrix
     'docs/architecture/likec4/model.likec4',
     'docs/architecture/threagile/model.yaml',
     'scripts/architecture/verify.mjs',
-    'scripts/architecture/package-lock.json',
+    'scripts/architecture/pnpm-lock.yaml',
     'scripts/architecture-diagrams/pack.mjs',
   ]) {
     const modelSource = await plan([file]);

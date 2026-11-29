@@ -5,8 +5,8 @@ export const LIKEC4_GENERATOR = `likec4@${LIKEC4_VERSION}`;
 export const LIKEC4_SOURCE_PATH = 'docs/architecture/likec4/model.likec4';
 export const LIKEC4_VIEW_ID = 'architecture';
 export const LIKEC4_OPERATIONS_VIEW_ID = 'operations-topology';
-export const LIKEC4_OPERATIONS_VIEW_TITLE = 'Protected deployment topology';
-export const LIKEC4_VIEW_TITLE = 'Codexia system context, containers, and trust boundaries';
+export const LIKEC4_OPERATIONS_VIEW_TITLE = 'ローカル優先の配備構成と将来のActions起動経路';
+export const LIKEC4_VIEW_TITLE = 'Codexiaの全体構成・コンテナ・信頼境界';
 
 export const REQUIRED_TRUST_BOUNDARIES = Object.freeze({
   author: 'client',
@@ -27,11 +27,17 @@ export const REQUIRED_TRUST_BOUNDARIES = Object.freeze({
   'codexia.fastify.modules': 'application',
   'codexia.fastify.persistence': 'application',
   'codexia.postgres': 'data',
-  'codexia.history': 'data',
+  'codexia.state': 'host-operations',
   'codexia.backupExecutor': 'host-operations',
   'codexia.ssh': 'host-operations',
   operations: 'operations',
   'operations.workflow': 'operations',
+  'operations.workflow.admission': 'operations',
+  'operations.operator': 'operations',
+  'operations.bootstrap': 'host-operations',
+  'operations.tofu': 'host-operations',
+  'operations.local': 'host-operations',
+  'operations.cloudflareControl': 'operations',
   'operations.ansible': 'operations',
   'operations.managementIngress': 'operations',
   offsite: 'offsite-storage',
@@ -53,12 +59,19 @@ export const REQUIRED_RELATIONSHIPS = Object.freeze([
   ['codexia.fastify.core', 'codexia.fastify.persistence'],
   ['codexia.fastify.persistence', 'codexia.postgres'],
   ['codexia.fastify.betterAuth', 'codexia.postgres'],
-  ['operations.workflow', 'operations.ansible'],
-  ['operations.ansible', 'operations.managementIngress'],
+  ['operations.operator', 'codexia.ssh'],
+  ['codexia.ssh', 'operations.bootstrap'],
+  ['operations.bootstrap', 'operations.tofu'],
+  ['operations.tofu', 'codexia.state'],
+  ['operations.tofu', 'operations.cloudflareControl'],
+  ['operations.bootstrap', 'operations.local'],
+  ['codexia.ssh', 'operations.local'],
+  ['operations.workflow.admission', 'operations.managementIngress'],
+  ['operations.local', 'operations.ansible'],
+  ['operations.local', 'operations.cloudflareControl'],
   ['operations.managementIngress', 'codexia.ssh'],
-  ['codexia.ssh', 'codexia.backupExecutor'],
+  ['operations.ansible', 'codexia.backupExecutor'],
   ['codexia.backupExecutor', 'codexia.postgres'],
-  ['codexia.backupExecutor', 'codexia.history'],
   ['codexia.backupExecutor', 'offsite.s3'],
 ]);
 
@@ -77,6 +90,10 @@ export const FORBIDDEN_RELATIONSHIPS = Object.freeze([
   ['web', 'operations.ansible'],
   ['ios', 'operations.ansible'],
   ['externalAi', 'operations.ansible'],
+  ['codexia.fastify.persistence', 'codexia.state'],
+  ['codexia.fastify.betterAuth', 'codexia.state'],
+  ['codexia.backupExecutor', 'codexia.state'],
+  ['operations.tofu', 'codexia.postgres'],
 ]);
 
 const APPROVED_TRUST_BOUNDARIES = new Set([
@@ -94,6 +111,7 @@ export const REQUIRED_RISK_IDS = Object.freeze([
   'codexia-edge-operations-plane',
   'codexia-backup-key-restore',
   'codexia-public-pages-disclosure',
+  'codexia-iac-state-credentials',
 ]);
 
 export const REQUIRED_RISK_BOUNDARIES = Object.freeze({
@@ -103,6 +121,7 @@ export const REQUIRED_RISK_BOUNDARIES = Object.freeze({
   'codexia-false-db-receipt': 'codexia-vm',
   'codexia-edge-operations-plane': 'host-operations',
   'codexia-backup-key-restore': 'offsite-storage',
+  'codexia-iac-state-credentials': 'host-operations',
   'codexia-public-pages-disclosure': 'public-pages',
 });
 
@@ -113,6 +132,7 @@ export const REQUIRED_RISK_ASSETS = Object.freeze({
   'codexia-false-db-receipt': 'codexia-api',
   'codexia-edge-operations-plane': 'operator-host-path',
   'codexia-backup-key-restore': 'backup-executor',
+  'codexia-iac-state-credentials': 'opentofu-state-db',
   'codexia-public-pages-disclosure': 'public-pages',
 });
 
@@ -128,6 +148,7 @@ export const REQUIRED_RISK_CHECK_IDS = Object.freeze({
     'BKC-T07', 'BKC-T08', 'BKC-T10',
   ],
   'codexia-public-pages-disclosure': ['REQ-QUAL-002', 'AUTH-08', 'G5'],
+  'codexia-iac-state-credentials': ['REQ-EXT-001', 'REQ-OPS-001', 'REQ-OPS-002', 'G5'],
 });
 
 const SUPPRESSED_STATUSES = new Set(['mitigated', 'false-positive']);

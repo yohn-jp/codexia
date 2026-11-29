@@ -189,7 +189,7 @@ func exactManagedBypass(p cloudflareAccessPolicy) bool {
 
 // A read-only plan describes every mutation. Dependencies created in an
 // earlier step are resolved by independent observation, never by local state.
-// Unexpected overlapping resources fail closed rather than being overwritten.
+// Only declared resources and their attachments are reconciled.
 func planManagedEdge(s managedEdgeSpec, state managedEdgeInventory) ([]managedEdgeChange, error) {
 	if err := s.validate(); err != nil {
 		return nil, err
@@ -249,54 +249,42 @@ func planManagedEdge(s managedEdgeSpec, state managedEdgeInventory) ([]managedEd
 		}
 		apps[a.Domain] = a
 	}
-	selectPolicy := func(role, wanted string, domains, tags []string) (string, error) {
-		id := wanted
-		for _, domain := range domains {
-			if a := apps[domain]; a.ID != "" {
-				p := state.AppPolicies[a.ID]
-				if len(p) == 0 || !exactManagedServicePolicy(p[0], tags) || id != "" && id != p[0].ID {
-					return "", errors.New("existing Cloudflare service policy does not match the repository and purpose tags")
-				}
-				id = p[0].ID
-			}
-		}
+	// Identity is the declared dedicated policy name, not whichever policy
+	// happens to be attached to a target application.
+	selectPolicy := func(role string, tags []string) (string, error) {
 		name := fmt.Sprintf("Codexia %d %s", s.Repository.RepoID, role)
 		if role == "management-ssh" {
 			name = fmt.Sprintf("Codexia SSH (%d)", s.Repository.RepoID)
 		}
-		if id == "" {
-			for _, p := range state.Policies {
-				if p.Name == name {
-					if id != "" {
-						return "", errors.New("ambiguous dedicated Cloudflare policy name")
-					}
-					id = p.ID
-				}
+		var id string
+		for _, p := range state.Policies {
+			if p.Name != name {
+				continue
 			}
-		}
-		if id != "" {
-			p := policies[id]
-			if p.ID == "" || id == s.AuthorPolicyID || !exactManagedServicePolicy(p.cloudflareAccessPolicy, tags) {
-				return "", errors.New("cloudflare service policy differs from the approved policy")
+			if id != "" || p.ID == s.AuthorPolicyID {
+				return "", errors.New("ambiguous declared Cloudflare policy identity")
 			}
-			return id, nil
+			id = p.ID
 		}
 		var include []any
 		for _, tag := range tags {
 			include = append(include, map[string]any{"service_token_tag": map[string]string{"key": managedEdgeServiceTagKey, "value": tag}})
 		}
-		add("create policy "+role, "POST", account+"/access/policies", map[string]any{"name": name, "decision": "non_identity", "include": include})
-		return "", nil
+		body := map[string]any{"name": name, "decision": "non_identity", "include": include, "require": []any{}, "exclude": []any{}}
+		if id == "" {
+			add("create policy "+role, "POST", account+"/access/policies", body)
+			return "", nil
+		}
+		if !exactManagedServicePolicy(policies[id].cloudflareAccessPolicy, tags) {
+			add("update policy "+role, "PUT", account+"/access/policies/"+id, body)
+		}
+		return id, nil
 	}
-	var probeDomains []string
-	for _, key := range slices.Sorted(maps.Keys(probes)) {
-		probeDomains = append(probeDomains, s.Host+probes[key].Path)
-	}
-	probePolicy, err := selectPolicy("identity-probe", s.ProbePolicyID, probeDomains, managedEdgeProbeTags(s.Repository.RepoID))
+	probePolicy, err := selectPolicy("identity-probe", managedEdgeProbeTags(s.Repository.RepoID))
 	if err != nil {
 		return nil, err
 	}
-	sshPolicy, err := selectPolicy("management-ssh", s.ManagementPolicyID, []string{s.ManagementHost}, managedEdgeSSHTags(s.Repository.RepoID))
+	sshPolicy, err := selectPolicy("management-ssh", managedEdgeSSHTags(s.Repository.RepoID))
 	if err != nil {
 		return nil, err
 	}
@@ -306,26 +294,28 @@ func planManagedEdge(s managedEdgeSpec, state managedEdgeInventory) ([]managedEd
 	allowedDomains := map[string]bool{}
 	ensureApp := func(domain, name string, ids []string, serviceOnly bool) error {
 		allowedDomains[domain] = true
-		if a := apps[domain]; a.ID != "" {
+		a := apps[domain]
+		method, key, path := "POST", "create Access "+domain, account+"/access/apps"
+		if a.ID != "" {
+			method, key, path = "PUT", "update Access "+domain, account+"/access/apps/"+a.ID
 			attached := state.AppPolicies[a.ID]
-			if len(attached) != len(ids) {
-				return errors.New("cloudflare Access application has unexpected policies")
-			}
+			matches := len(attached) == len(ids)
 			for i, id := range ids {
-				if id == "" || attached[i].ID != id || attached[i].Precedence != int64(i+1) ||
+				if id == "" || i >= len(attached) || attached[i].ID != id ||
+					attached[i].Precedence != int64(i+1) ||
 					id == s.AuthorPolicyID && attached[i].Decision != "allow" {
-					return errors.New("cloudflare Access policy identity or precedence differs")
+					matches = false
+					break
 				}
 			}
-			if !serviceOnly && !slices.Equal(slices.Sorted(slices.Values(a.AllowedIDPs)), slices.Sorted(slices.Values(s.AllowedIDPs))) {
-				return errors.New("cloudflare Access identity providers differ from approved selection")
+			if matches && (serviceOnly || slices.Equal(slices.Sorted(slices.Values(a.AllowedIDPs)), slices.Sorted(slices.Values(s.AllowedIDPs)))) {
+				return nil
 			}
-			return nil
 		}
 		var links []any
 		for i, id := range ids {
 			if id == "" {
-				add("create Access "+domain, "POST", "", nil)
+				add(key, method, "", nil)
 				return nil
 			}
 			links = append(links, map[string]any{"id": id, "precedence": i + 1})
@@ -337,7 +327,7 @@ func planManagedEdge(s managedEdgeSpec, state managedEdgeInventory) ([]managedEd
 			body["allowed_idps"] = s.AllowedIDPs
 			body["auto_redirect_to_identity"] = len(s.AllowedIDPs) == 1
 		}
-		add("create Access "+domain, "POST", account+"/access/apps", body)
+		add(key, method, path, body)
 		return nil
 	}
 	if err := ensureApp(s.Host, "Codexia", []string{s.AuthorPolicyID}, false); err != nil {

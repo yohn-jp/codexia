@@ -19,7 +19,7 @@ import (
 const (
 	githubTestOperationA = "123456789abcdef00000000000000001"
 	githubTestOperationB = "123456789abcdef00000000000000002"
-	githubTestLockPath   = "/repos/yohn-jp/codexia/environments/codexia-bootstrap/variables"
+	githubTestLockPath   = "/repos/fixture-org/codexia/environments/codexia-bootstrap/variables"
 )
 
 type githubTestSettingsVariable struct {

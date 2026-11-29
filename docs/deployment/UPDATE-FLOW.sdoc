@@ -12,9 +12,11 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 09ca9997e09d927460349d3585f2874e
 STATEMENT: >>>
+**インフラ変更との独立:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカル配備契約] のOpenTofuは初回Cloudflare構築・承認済みインフラ変更・State再採用に限定し、通常R8のクリティカルパスでは実行しない。認定済みdigestをVMローカルの共通配備処理で適用し、将来Actionsは同じ処理を起動する。State DBの状態をアプリmigration/adoptionの条件にしない。
+
 [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 単一 Cloudflare Tunnel と製品公開分離] が管理経路と公開ゲートの契約を所有する。正式運用には統合実サービス受入を要する。
 
-**種別: 正本・規範的設計。** PostgreSQL schema を変更せず、特別なデータ統合を必要としない範囲の API/Core/module 機能を、承認済み main の検証・配布から自動的に本番へ適用する経路を定める。「自動」は **検証済み互換 digest だけを保護されたデプロイ制御が適用すること**であり、未知の migration や認証・保存形式の破壊を無条件で取り込むことではない。
+**種別: 正本・規範的設計。** 通常互換更新R8はVMローカルを先行完成させる。運用者が認定済みmain成果物の候補を選択・承認し、共通Preflight・互換性検査・host lock・backup・公開gate・rollbackを実行する。将来のActions起動アダプターでも処理を再実装しない。
 
 [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 本番Deploymentライフサイクル] が通常更新と初回activation・非互換停止・復旧の経路選択、共通排他、保守状態を所有する。本書は通常の互換更新に限定する。純新規のR4〜R6には事前バックアップを要求しない。ACTIVE後の運用受入を済ませ、R8のBackend更新時はConsoleで確定した通常バックアップ設定と同じVM内実行主体を使用する。GitHubへバックアップ設定・復号鍵を渡さない。
 
@@ -93,9 +95,9 @@ TITLE: 最新 main 追従と運用上の authority
 [TEXT]
 MID: 377d307fdc89da6614584542e20ac849
 STATEMENT: >>>
-- **採用済み・実装済みのゲート:** 保護された deploy queue の取得直後に、候補の main・published release・証明書を再確認し、古い認定結果、動くタグ、出所不明の registry artifact を拒否する。CI と運用環境での受入は別の証拠を要する。
-- **現行 main:** `.github/workflows/backend-release.yml` と `.github/workflows/backend-deployment-handoff.yml` が exact-main 検証、handoff、保護されたデプロイを所有する。Ansible `deploy` は互換 Full image を適用し、migration fingerprint / persistence format / API epoch 不一致を拒否する。queue 内の再検証と Better Auth catalog の事前照合は通常更新の admission に含まれる。稼働中 VM での成功は別途実証する。
-- **別の ownership:** Cloudflare Worker の Frontend release、CodexiaCTL による Cloudflare 固有資源構成 / account owner の共有 Access policy、認証 schema maintenance は backend image-only lane に混ぜない。MCP デプロイ経路、VM polling、旧 pull updater を復活させない。
+- **採用済みゲート:** 共通host lock取得後、認定候補のsource・release・証明書と対象identityを再確認し、古い認定結果、動くタグ、出所不明のartifactを拒否する。
+- **現行実装の移行参照:** `.github/workflows/backend-release.yml` と `.github/workflows/backend-deployment-handoff.yml` のexact-main検証・handoffとAnsible `deploy` の互換性拒否を共通処理へ移管する。ローカル先行の運用受入後、Actionsアダプターを復旧する。
+- **別のownership:** Worker Frontend公開、OpenTofuによるCloudflare固有資源構成、account ownerの共有policy、Auth schema maintenanceはBackend image-only laneと分離する。MCP配備、VM polling、旧Updaterを復活させない。
 <<<
 
 [[/SECTION]]
@@ -109,6 +111,25 @@ TITLE: 最低限の受入証拠
 MID: fbe2e6fe03a078e4b0172d12fb6c107e
 STATEMENT: >>>
 実際の job の commit/tree、必須 check と証明書、published digest、VM release record と image ID、バックアップ checksum、health、外部 OAuth / 作者 API を突き合わせる。同一 digest の no-op、互換更新、非互換拒否、壊れた候補の rollback、バックアップ拒否、host lock 競合、実 VM reboot、接続喪失後の復旧、独立 `restore-drill` を検証する。使い捨て CI host の成功は **本番 VM の受入の代替ではない**。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: ebc71a945af34046998b957c4d0e0101
+UID: DOC-DEPLOYMENT-UPDATE-FLOW-frontend-rollback
+TITLE: Frontendの切戻しと整合性
+
+[TEXT]
+MID: ebc71a945af34046998b957c4d0e0102
+STATEMENT: >>>
+Frontend公開の切戻しはBackendのQuadlet切替とは別の実行責務であるが、同じ認定・配備先identity・互換性判定・運用排他・復旧契約に従う。ローカル優先のR8と将来のGitHub Actions起動経路で同じFrontend配備・復旧処理を利用し、OpenTofuによる資源構成管理へWorkerの版公開を混ぜない。
+
+公開前に、実際に稼働する対象Worker・deployment・version IDと認定成果物の対応、FrontendのAPI epoch、稼働Backendのidentityを観測する。直前の正常な認定版を既存の保護された配備記録に保持する。切替後は配備済みversion、静的資産の取得、API epoch、Access/route、作者操作を確認する。公開失敗または実利用上の重大な異常時は、既存の保護された公開権限と公式Wranglerの版切戻し機能を使用し、対象Workerの認定済み旧versionへ復旧する。推測したversion、未認定のartifact、別環境のWorkerへ切り替えない。秘密を配備記録に残さない。
+
+Frontend単独の切戻しは現行Backendと同じAPI epochおよび認可・公開経路の互換性を確認できる場合に限る。非互換epochをまたぐ組合せは通常R8では禁止する。独立承認された非互換復旧の契約がない場合は旧版を強制公開せず、公開を安全な状態に保ち、互換性のある認定修復版への前進配備を選ぶ。Frontendを戻すことはBackendやDBの復元を意味しない。
+
+受入では認定版AからBへの公開、Bの不良検出、Aへの同一epoch切戻し、異なるepoch・不明なversionの拒否、途中中断後の実deployment再観測、復旧後の実外部経路・作者操作を確認する。ローカル配備の運用受入と将来のActions経路の受入を区別し、CIだけで実サービス復旧済みとは主張しない。
 <<<
 
 [[/SECTION]]

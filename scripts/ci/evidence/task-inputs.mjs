@@ -183,7 +183,7 @@ export function taskInvocation(task, executable = process.execPath) {
     return { executable, arguments: ['scripts/ci/browser/run-shard.mjs', '--profile', profile, '--suite', suite.join('-'), '--prebuilt'], environmentKeys };
   }
   if (task === 'architecture-g5') return [
-    { executable: 'npm', arguments: ['ci', '--prefix', 'scripts/architecture', '--ignore-scripts', '--no-audit', '--no-fund'], environmentKeys: [] },
+    { executable: 'pnpm', arguments: ['--dir', 'scripts/architecture', 'install', '--frozen-lockfile', '--ignore-scripts', '--prefer-offline'], environmentKeys: [] },
     { executable: 'docker', arguments: ['pull', THREAGILE_IMAGE], environmentKeys: [] },
     { executable, arguments: ['scripts/architecture/verify.mjs'], environmentKeys },
   ];

@@ -255,6 +255,11 @@ func (p managedEdgeProvider) Apply(ctx context.Context, change managedEdgeChange
 		return runCFChange(ctx, p.cf, change.Body, "tunnels", "create")
 	case change.Method == http.MethodPost && change.Path == account+"/access/apps":
 		return runCFChange(ctx, p.cf, change.Body, "zero-trust", "access", "applications", "create")
+	case change.Method == http.MethodPut && strings.HasPrefix(change.Path, account+"/access/apps/"):
+		id := strings.TrimPrefix(change.Path, account+"/access/apps/")
+		if cloudflareUUID.MatchString(id) && change.Body != nil {
+			return runCFChange(ctx, p.cf, change.Body, "zero-trust", "access", "applications", "update", id)
+		}
 	case change.Method == http.MethodPost && change.Path == account+"/access/policies":
 		return runCFChange(ctx, p.cf, change.Body, "zero-trust", "access", "policies", "create")
 	case change.Method == http.MethodPost && change.Path == zone+"/dns_records":
@@ -264,6 +269,10 @@ func (p managedEdgeProvider) Apply(ctx context.Context, change managedEdgeChange
 	case change.Method == http.MethodPost && change.Path == account+"/workers/workers":
 		return p.createWorker(ctx)
 	case change.Method == http.MethodPut:
+		if id, ok := strings.CutPrefix(change.Path, account+"/access/policies/"); ok &&
+			cloudflareUUID.MatchString(id) && change.Body != nil {
+			return runCFChange(ctx, p.cf, change.Body, "zero-trust", "access", "policies", "update", id)
+		}
 		id := strings.TrimSuffix(strings.TrimPrefix(change.Path, account+"/cfd_tunnel/"), "/configurations")
 		if cloudflareUUID.MatchString(id) && change.Path == account+"/cfd_tunnel/"+id+"/configurations" {
 			return runCFChange(ctx, p.cf, change.Body, "tunnels", "config", "update", id)
@@ -474,14 +483,20 @@ func selectManagedEdgeAuthorities(o operator, spec managedEdgeSpec, state manage
 		if app.Domain != spec.Host {
 			continue
 		}
-		policies := state.AppPolicies[app.ID]
-		if app.Type != "self_hosted" || len(policies) != 1 || policies[0].Decision != "allow" ||
-			(spec.AuthorPolicyID != "" && spec.AuthorPolicyID != policies[0].ID) || len(app.AllowedIDPs) == 0 ||
-			len(spec.AllowedIDPs) != 0 {
-			return spec, refused("Existing production Access application did not verify the shared author policy and selected identity providers")
+		if app.Type != "self_hosted" {
+			return spec, refused("Existing production Access application has an incompatible type")
 		}
-		spec.AuthorPolicyID = policies[0].ID
-		spec.AllowedIDPs = slices.Clone(app.AllowedIDPs)
+		// An existing attachment is only a candidate for the account-owned
+		// author policy. It does not define the declared app's desired links.
+		if spec.AuthorPolicyID == "" {
+			attached := state.AppPolicies[app.ID]
+			if len(attached) == 1 && attached[0].Decision == "allow" {
+				spec.AuthorPolicyID = attached[0].ID
+			}
+		}
+		if len(spec.AllowedIDPs) == 0 && len(app.AllowedIDPs) != 0 {
+			spec.AllowedIDPs = slices.Clone(app.AllowedIDPs)
+		}
 	}
 	if spec.AuthorPolicyID == "" {
 		var ids, labels []string

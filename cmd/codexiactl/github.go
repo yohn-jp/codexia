@@ -99,19 +99,35 @@ func (g *githubControl) Observe(ctx context.Context) (githubSnapshot, error) {
 	if err != nil {
 		return snapshot, err
 	}
-	for _, file := range githubWorkflows {
-		workflow, resp, err := g.client.Actions.GetWorkflowByFileName(ctx, g.target.Owner, deploymentRepositoryName, file)
-		if err != nil {
-			return snapshot, githubFailure("read the active "+file+" workflow", resp, err)
-		}
-		if workflow.GetState() != "active" || workflow.GetPath() != githubWorkflowPath(file) || workflow.GetID() <= 0 {
-			return snapshot, fmt.Errorf("GitHub does not report an active %s at its expected path", file)
-		}
-	}
+	// Workflow and Environment reads are independent once the exact main SHA
+	// has been checked. Running them together avoids serial provider latency.
+	workflowErrors := make([]error, len(githubWorkflows))
 	var bootstrapErr, productionErr error
-	snapshot.Bootstrap, bootstrapErr = g.observeEnvironment(ctx, githubBootstrapEnvironment)
-	snapshot.Production, productionErr = g.observeEnvironment(ctx, githubProductionEnvironment)
-	return snapshot, errors.Join(bootstrapErr, productionErr)
+	var observations sync.WaitGroup
+	observations.Add(len(githubWorkflows) + 2)
+	for i, file := range githubWorkflows {
+		go func() {
+			defer observations.Done()
+			workflow, resp, err := g.client.Actions.GetWorkflowByFileName(ctx, g.target.Owner, deploymentRepositoryName, file)
+			if err != nil {
+				workflowErrors[i] = githubFailure("read the active "+file+" workflow", resp, err)
+				return
+			}
+			if workflow.GetState() != "active" || workflow.GetPath() != githubWorkflowPath(file) || workflow.GetID() <= 0 {
+				workflowErrors[i] = fmt.Errorf("GitHub does not report an active %s at its expected path", file)
+			}
+		}()
+	}
+	go func() {
+		defer observations.Done()
+		snapshot.Bootstrap, bootstrapErr = g.observeEnvironment(ctx, githubBootstrapEnvironment)
+	}()
+	go func() {
+		defer observations.Done()
+		snapshot.Production, productionErr = g.observeEnvironment(ctx, githubProductionEnvironment)
+	}()
+	observations.Wait()
+	return snapshot, errors.Join(append(workflowErrors, bootstrapErr, productionErr)...)
 }
 
 func (g *githubControl) observeEnvironment(ctx context.Context, name string) (githubEnvironment, error) {

@@ -20,7 +20,12 @@ function fixture() {
     'repomix.json':JSON.stringify({audit:{sourceSha:sha,status:'ready'},files:{'src/a.ts':'export const a=1;'}}),
     'part-0001.json':'{"scope":"01-test"}\n',
   };
-  const snapOutputs=records(snap);
+  const docsSource='Design fixture\n';
+  const docsPath='docs/design.md';
+  const docsFiles=[{path:docsPath,bytes:Buffer.byteLength(docsSource),sha256:digest(docsSource)}];
+  snap['docs.md']='# Codexia design documents\n\nSource SHA: '+sha+'\nFiles: 1\nSource bytes: '+docsFiles[0].bytes+
+    '\n\n## File index\n\n- '+docsPath+'\n\n## '+docsPath+'\n\n~~~\n'+docsSource+'\n~~~\n\n';
+  const snapOutputs=records(snap).map(item=>item.name==='docs.md'?{...item,scope:'docs/',files:docsFiles}:item);
   const snapManifest={schemaVersion:1,sourceSha:sha,status:'ready',files:[{path:'src/a.ts'}],excluded:[],outputs:snapOutputs};
   const review={
     'gemini-review.md':'Review input only.\n','gemini-diff.md':'Diff input only.\n',
@@ -223,7 +228,7 @@ test('records and validates LikeC4 source, lock and published web component prov
     assert.equal(registry.likec4.sourceSha,sha);
     assert.equal(registry.likec4.model.sha256,digest(model));
     assert.equal(registry.likec4.generator.version,'1.61.0');
-    assert.equal(registry.likec4.generator.lockSha256,digest(readFileSync('scripts/architecture/package-lock.json')));
+    assert.equal(registry.likec4.generator.lockSha256,digest(readFileSync('scripts/architecture/pnpm-lock.yaml')));
     verify(site,origin);
     assert.deepEqual(registry.likec4.views,[
       {id:'system-1',viewId:'architecture'},

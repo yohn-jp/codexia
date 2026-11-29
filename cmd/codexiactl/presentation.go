@@ -110,7 +110,7 @@ func deviceFlowPrompt(provider, verificationURL, code, expiry string) string {
 }
 
 var stageNames = [...]string{
-	"VM", "GitHub App and repository", "Cloudflare Device Flow", "Management SSH host pin", "Protected inputs",
+	"VM", "GitHub App and repository", "Cloudflare Device Flow", "Cloudflare edge and management SSH", "Protected inputs",
 	"Management SSH and certified candidates", "R4 Bootstrap", "R5 Frontend",
 	"R5 Owner setup", "Handoff",
 }
