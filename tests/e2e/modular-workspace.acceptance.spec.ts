@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { expectNoUnsavedDeviceChanges, expectServerSaveFailure, expectServerSaved, manuscriptEditor, openRevisionHistory } from "./postgres-fixture";
+import { expectNoUnsavedDeviceChanges, expectServerSaveFailure, expectServerSaved, manuscriptEditor, openRevisionHistory, replaceManuscript } from "./postgres-fixture";
 
 const profile = process.env.CODEXIA_PROFILE ?? "core";
 const INITIAL_SCENE_ONE = "# Scene One\n\nThe first line of the story.\nBeacon Quay appears in this scene.\n";
@@ -170,7 +170,7 @@ test("a newer browser history selection supersedes a pending guarded popstate", 
   await expect(secondSceneButton).toHaveAttribute("aria-current", "page");
   const secondDraft = "The forward history entry must remain the active manuscript.";
   await page.route(`**/api/v1/persistence/projects/${fixture.project.id}/documents/${second.document.id}`, () => new Promise(() => undefined));
-  await replaceEditor(page, secondDraft);
+  await replaceManuscript(page, secondDraft);
   await expectDraft(page, second.document.id, secondDraft);
   await page.evaluate(() => (window as Window & { __holdNextPersistenceJournalCompletion?: () => void }).__holdNextPersistenceJournalCompletion?.());
 
@@ -354,13 +354,6 @@ async function expectDraft(page: Page, documentId: string, text: string): Promis
   )).toBe(true);
 }
 
-async function replaceEditor(page: Page, markdown: string): Promise<void> {
-  const editor = manuscriptEditor(page);
-  await editor.click();
-  await editor.press("ControlOrMeta+a");
-  await page.keyboard.insertText(markdown);
-}
-
 async function readPersistedDocument(author: AuthorSession, projectId: string, documentId: string): Promise<{ id: string; markdown: string }> {
   const response = await author.fetch(`/api/v1/persistence/projects/${projectId}/documents/${documentId}`);
   expect(response.ok()).toBe(true);
@@ -489,7 +482,7 @@ test("desktop workspace presets, arbitrary docking, panel visibility and layout 
   const draftPrefix = "Workspace changes preserve ";
   const draftSuffix = "the caret across panel state updates.";
   const editor = page.locator(".cm-content");
-  await replaceEditor(page, draftPrefix);
+  await replaceManuscript(page, draftPrefix);
   await expect(editor).toHaveText(draftPrefix);
   await editor.pressSequentially(draftSuffix);
   const draft = draftPrefix + draftSuffix;
@@ -612,7 +605,7 @@ test("desktop preset sizing updates the live split without replacing the editor 
 
 test("narrow Desktop keeps the manuscript internally scrollable while shell and workspace controls stay reachable", async ({ page, authorizeAuthor }) => {
   await page.setViewportSize({ width: 320, height: 760 });
-  await openFixtureScene(page, authorizeAuthor);
+  const fixture = await openFixtureScene(page, authorizeAuthor);
 
   const workspace = page.locator(".st-workspace");
   const toolbar = workspaceToolbar(page);
@@ -620,7 +613,11 @@ test("narrow Desktop keeps the manuscript internally scrollable while shell and 
   const manuscript = Array.from({ length: 48 }, (_, index) =>
     `第${index + 1}段落。　灯台の下に古い書庫があり、海図の端にはまだ知られていない港の名前が小さく記されていた。`,
   ).join("\n\n");
-  await editor.fill(manuscript);
+  // Verify the whole virtualized document through its exact protected draft;
+  // the rendered viewport alone is not a complete text readback.
+  await page.route("**/api/v1/persistence/projects/*/documents/*", (route) =>
+    route.request().method() === "PATCH" ? route.abort("failed") : route.continue());
+  await replaceManuscript(page, manuscript, fixture.scene.document.id);
   await expect(editor).toContainText("第48段落");
 
   const scrollState = await editor.evaluate((content) => {
@@ -693,7 +690,7 @@ test("editor remains unavailable until delayed browser recovery completes, then 
   });
 
   const draft = "Recovered after delayed IndexedDB readiness.";
-  await replaceEditor(page, draft);
+  await replaceManuscript(page, draft);
   await expectDraft(page, fixture.scene.document.id, draft);
   await expectServerSaveFailure(page);
 
@@ -759,9 +756,7 @@ test("failed IndexedDB open blocks editing and preserves the PostgreSQL manuscri
 
   const draft = "Existing recovery record survives an unavailable browser journal.";
   const editor = manuscriptEditor(page);
-  await editor.click();
-  await editor.press("ControlOrMeta+a");
-  await page.keyboard.insertText(draft);
+  await replaceManuscript(page, draft);
   await expect(editor).toHaveText(draft);
   await expectDraft(page, fixture.scene.document.id, draft);
   await expectServerSaveFailure(page);
@@ -830,7 +825,7 @@ test("PostgreSQL API restart preserves canonical content and replays the exact b
     await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "Synthetic interrupted save" }) });
   });
 
-  await replaceEditor(page, authorText);
+  await replaceManuscript(page, authorText);
   await expectDraft(page, fixture.scene.document.id, authorText);
   await saveStarted;
   await authorServer.restartApi();
@@ -867,7 +862,7 @@ test("[TEST-CORE-001-001] Core-only workspace keeps authoring available without 
   // not a draft already removed after a successful PostgreSQL save.
   await page.route("**/api/v1/persistence/projects/*/documents/*", (route) =>
     route.request().method() === "PATCH" ? route.abort("failed") : route.continue());
-  await page.locator(".cm-content").fill(draft);
+  await replaceManuscript(page, draft);
   await expectDraft(page, fixture.scene.document.id, draft);
 });
 
@@ -979,7 +974,7 @@ test("desktop floating panels preserve drafts and saved layout geometry", async 
   // instead of racing the normal 900ms PostgreSQL acknowledgement and cleanup.
   await page.route("**/api/v1/persistence/projects/*/documents/*", (route) =>
     route.request().method() === "PATCH" ? route.abort("failed") : route.continue());
-  await manuscript.fill(draft);
+  await replaceManuscript(page, draft);
   await expect(manuscript).toHaveText(draft);
   await expectDraft(page, fixture.scene.document.id, draft);
 

@@ -195,7 +195,7 @@ STATEMENT: >>>
 | 01 VM | 現在の SSH ユーザー、OS、CPU、時刻、sudo、既存 sshd の有効設定・公開 host key、既存 connector・公開ゲートの状態、既存 Codexia 資源の非破壊観測 | 対象 VM の同一性が確認でき、独立に認証した管理経路が残る。root・service account を bootstrap 管理者にしない |
 | 02 GitHub | §4.1 の Device Flow、公式 App installation とユーザーの権限の共通部分から `codexia` を発見し確認、owner/repo ID、main SHA、既存 Environment/protection、Variables/Secrets の名前、workflow と正本を取得 | 一意に承認された対象に固定。必要な権限・保護・現行 CLI 対応契約が成立。他の repo の入力・証跡を利用しない |
 | 03 配備設定・観測 | Repository Variables を取得し、未設定はフォームで入力（読取りコマンドは不足表示のみ）。§4.3 の公式 cf Device Flow で account/zone、Tunnel、Access、Worker/routes、既存資格と不足を観測 | 設定の候補・取得元・実観測を確定。まだ書込まない |
-| 04 変更計画・権限・安全確認 | create/update/reuse/no-op/blocked/unknown の具体的差分、追加 scope と権限、独立 SSH host pin、既存公開と旧 writer を確認。必要な設定書込みと外部操作を承認する | 変更直前に対象、設定 identity、権限、公開遮断を再照合。plan はここで終了し一切の構成変更を行わない |
+| 04 変更計画・権限・安全確認 | create/update/reuse/no-op/blocked/unknown の具体的差分、取得済み scope と権限、独立 SSH host pin、既存公開と旧 writer を確認。必要な設定書込みと外部操作を承認する | 変更直前に対象、設定 identity、権限、公開遮断を再照合。plan はここで終了し一切の構成変更を行わない |
 | 05 管理接続・制御面登録 | 承認済み Repository Variables を登録・再読取りし、§4.2/4.3 の安全順序で専用 edge 資源、cloudflared、用途別資格を収束。§5 の GitHub 登録と bootstrap/runtime の鍵分離を実施 | DB/API 不在でも管理接続基盤が成立。公開は閉鎖。登録結果・実資源・鍵・保護を再照合。Secrets の存在は実接続の代用にしない |
 | 06 管理接続 / 候補認定 | Protected production bootstrap の `mode=preflight` を dispatch。main の認定済み Full Backend と互換 Frontend を既存証拠から選択可能であることを確認 | 管理 SSH / sudo / host pin の実証、認定 source・artifact が確定。欠落時は正規 CI を待つか認定を起動し、公開・証明を自作しない |
 | 07 R4 | fresh lifecycle Preflight（install, bootstrap）。対象と DB 意図を承認し、必要な場合のみ独立した DB 初期化承認を取得。既存 Bootstrap に Plan ID を渡す | R4 の実ジョブ成功、runtime SSH、DB/Auth の同一性を再観測 |
@@ -203,7 +203,7 @@ STATEMENT: >>>
 | 09 R5 owner-setup | §4.4 の配送用公開鍵を確定。fresh lifecycle Preflight（install, bootstrap）。setup-only 起動と一回限り grant 発行を dispatch | 同一 origin、登録時の edge 保護、業務 API 拒否、暗号化 handoff を確認 |
 | 10 引き渡し・終了 | 通常端末のブラウザーで /console/setup を開く案内を表示し、一時認証を片付ける | 登録可能な状態を確認して終了。本人登録を待機しない |
 
-**計画契約:** `init` と `init --plan` は同じ観測・差分算出・安全判定を使う。plan は作成/変更/再利用/変更なし/停止/不明をリソース単位に提示し、未確認のものを確定計画にしない。read-only scope で得られない差分は理由と init での追加認証を示す。`doctor` は原因と修復先、`status` は現在の対象の状態を中心にし、過去の run の成功・失敗を現在の配備の成立/矛盾と推定しない。CLI は設定のためだけに source file の編集や PR を要求しない。
+**計画契約:** `init` と `init --plan` は同じ観測・差分算出・安全判定を使う。plan は作成/変更/再利用/変更なし/停止/不明をリソース単位に提示し、未確認のものを確定計画にしない。read-only scope で得られない差分は理由と init での一括認証を示す。`doctor` は原因と修復先、`status` は現在の対象の状態を中心にし、過去の run の成功・失敗を現在の配備の成立/矛盾と推定しない。CLI は設定のためだけに source file の編集や PR を要求しない。
 
 **空の VM と復旧:** 新規 VM では Codexia 固有の helper/unit/connector/DB/API が存在しないのが正常。独立管理接続上で公開 listener・unit・旧 writer が存在しないことを観測し、製品到達が遮断されることを確認して管理基盤だけを準備できる。Ansible が後続の canonical gate を配備し、API 起動前にその永続閉鎖を証明する。未導入の gate helper を新規導入の前提にしない。既存・旧構成に gate がない場合は不在を閉鎖とみなさない。独立管理経路と既存の承認済み保全・遮断/復旧手順で旧公開を安全に止め、確認できない場合は具体的な復旧経路を提示して停止する。別 VM の connector が残る場合も同一 writer と製品到達を確認し、無断停止・削除・再初期化しない。初回の独立 SSH を runner の pinned SSH と Ansible 実疎通が成功するまで維持する。
 
@@ -323,11 +323,11 @@ MID: 131559357b98e22b0012a2a668b39a11
 STATEMENT: >>>
 **採用決定:** Cloudflare 認証・API 操作は Cloudflare 公式 `cf` を一時アダプターとして利用し、`cf auth login --device --no-browser` による本人同意から必要な資格情報の自動発行・検証・GitHub 登録までを一貫して完了させる。自作 OAuth Client、Client ID の publisher variable、PKCE callback server、SSH local forwarding、手動 API Token template/input fallback を廃止する。第三者の Device Authorization Grant は公式非対応であり、公式 cf の対応 flow と混同しない。`cf` 1.0 RC は候補であり、未実測の API/flag/version を確定値にしない。固定された公式配布物の help、scope catalogue、実 grant、JSON schema を実サービス適格性試験で照合する。製品実装は試験と並行して進められる。
 
-`doctor` / `init --plan` / `status` は公式の read-only scopes のみで対象を観測する。`init` は GitHub の認証を同一対話中に再利用し、Cloudflare は正常時に必要最小の grant を一度の Device Flow で取得できるか固定版公式 cf の実 grant で検証する。一括取得が過剰権限または公式 flow の制約を招く場合は read と追加 grant に分け、再認証前に追加 scope・用途・理由を明示する。取得済みの十分な grant は同一セッション内で再利用し、コマンドをまたぐ恒久 token cache や ambient credentials を作らない。新規 init の前に doctor/plan を要求しない。Account API Token の発行に公式の `account_api_tokens:create` と対象 account の API Token Provisioning 等の権限、発行する全 permission group を包含する grant が必要である。scope の具体的な名前は公式 cf の固定版が受理するものと実際の grant を照合して確定する。変更前に account、user authorization、token issuance interface、permission-group catalogue の名前/ID/scope/selectable、発行先 resource と grant を検証する。catalogue 未取得、権限不足、permission 名/スコープの不一致・複数候補、SDK/公式 cf schema 不適合、入力不正、ポリシー生成失敗を異なる reason code で報告する。読取りで証明できない発行権限は未検証として明示し、承認前の試験 token 発行で代用しない。承認後の実発行・用途別実アクセスで成立を証明する。権限不足を広範な token で回避しない。CLI 内部の OAuth token を抽出せず、公式 cf の公開コマンドの構造化出力だけを使用する。認証プロファイル・HOME・XDG・keyring の影響を隔離し、既存利用者の資格情報を読まず、既存環境変数由来の API token を継承しない。実行結果の秘密を TTY、引数、CI 出力、永続的な設定ファイルに出さない。公式 logout/revoke と一時領域の消去を正常・失敗・中断で確認する。
+`doctor` / `init --plan` / `status` は公式の read-only scopes のみで対象を観測する。`init` は GitHub と Cloudflare それぞれ正常系で一度だけ Device Flow を実行する。Cloudflare は対象の実差分が認証前には不明なため、初回配備の許可済み収束操作に必要な read/write scope の閉包を最初に提示・承認し、一括取得する。観測・資格情報発行・差分適用で同じ検証済み grant を再利用し、追加 Device Flow は行わない。取得した grant は変更承認を代替せず、用途別の限定資格、対象の照合と既存の操作承認・書込み guard を維持する。grant 不足は安全停止する。コマンドをまたぐ token cache や ambient credentials を作らない。新規 init の前に doctor/plan を要求しない。Account API Token の発行に公式の `account_api_tokens:create` と対象 account の API Token Provisioning 等の権限、発行する全 permission group を包含する grant が必要である。scope の具体的な名前は公式 cf の固定版が受理するものと実際の grant を照合して確定する。変更前に account、user authorization、token issuance interface、permission-group catalogue の名前/ID/scope/selectable、発行先 resource と grant を検証する。catalogue 未取得、権限不足、permission 名/スコープの不一致・複数候補、SDK/公式 cf schema 不適合、入力不正、ポリシー生成失敗を異なる reason code で報告する。読取りで証明できない発行権限は未検証として明示し、承認前の試験 token 発行で代用しない。承認後の実発行・用途別実アクセスで成立を証明する。権限不足を広範な token で回避しない。CLI 内部の OAuth token を抽出せず、公式 cf の公開コマンドの構造化出力だけを使用する。認証プロファイル・HOME・XDG・keyring の影響を隔離し、既存利用者の資格情報を読まず、既存環境変数由来の API token を継承しない。実行結果の秘密を TTY、引数、CI 出力、永続的な設定ファイルに出さない。公式 logout/revoke と一時領域の消去を正常・失敗・中断で確認する。
 
 | 対象 | 公式 API / 責務 |
 | --- | --- |
-| Account API Token | `GET /accounts/{account_id}/tokens/permission_groups`、`POST /accounts/{account_id}/tokens`。既存の deployment-read と Worker publication を別々に自動発行し、scope・有限期限・metadata・実アクセスを検証。Read は既存契約の Workers Content Read-Only、Tunnel/Access/DNS/Routes read、publication は Workers Editor を維持 |
+| Account API Token | `GET /accounts/{account_id}/tokens/permission_groups`、`POST /accounts/{account_id}/tokens`。既存の deployment-read と Worker publication を別々に自動発行し、scope・有限期限・metadata・実アクセスを検証。Read と一時観測は公式 cf の `workers-scripts.read` に対応する Workers Scripts Read を使用する（Cloudflare 公式仕様上の Workers Content Read-Only と同等の account-level 読取り権限）。Tunnel/Access/DNS/Routes read、publication は Workers Editor を維持。selectable の検証は省略しない |
 | Access Service Token | `POST /accounts/{account_id}/access/service_tokens`。製品 probe と bootstrap/production SSH 専用の有限期限付き token を用途別に発行し、作成時の Client ID/Secret を直接封印・登録。既存有効 token の無断失効や広範な policy 付与は禁止 |
 | Tunnel connector | `GET /accounts/{account_id}/cfd_tunnel/{tunnel_id}/token`。対象 account/zone/単一 Tunnel の一致を検証して取得。既存 connector token を無断 rotation しない |
 | GitHub | 既存 App で選択 repo の Environment public key を取得し、sealed box で該当 Secret を登録。read-back 不可の値は実アクセスで照合 |
@@ -479,7 +479,7 @@ Cloudflare と GitHub の SDK は型付き Service、Params、Response を優先
 | ID | 必須証明 |
 | --- | --- |
 | CLI-01 | 認定バイナリを SSH のみの新規 VM で取得・実行。Go/Node/Ansible/Terraform の事前導入や利用者の追加コマンドを要求せず、公式 cf runtime の一時準備・清掃を実証し、既存 SSH を失わない |
-| CLI-02 | GitHub App と公式 cf Device Flow の実ブラウザー認証、必要 scope の取得と API Token/Access Service Token の実自動発行・検証・GitHub 登録、SSH 転送・callback listener・手動 token 入力の不在を証明。拒否・期限・権限不足・誤 account・中断時は安全停止し資格を残さない |
+| CLI-02 | GitHub App と公式 cf Device Flow の実ブラウザー認証（正常系では各1回）、必要 scope の一括取得と API Token/Access Service Token の実自動発行・検証・GitHub 登録、SSH 転送・callback listener・手動 token 入力の不在を証明。拒否・期限・権限不足・誤 account・中断時は安全停止し資格を残さない |
 | CLI-03 | 既存 production の値を維持し、不足 bootstrap 入力を整備。Secrets 読み出し不可、鍵分離、pin、既存 Token の保持、保護 Environment、provider token の分離、実 runner SSH/probe を確認 |
 | CLI-04 | 新規 install で 06–09 の既存 Workflow を順番に起動し、毎回 fresh preflight と同じ source/実ジョブを照合。Grant 引き渡しで終了し、Owner 登録を待たず、R6 を起動しない。skipped / stale main / denied approvals を成功にしない |
 | CLI-05 | R4/R5 の各境界で切断/中断/応答喪失から再開。既存 owner/DB/有効鍵/資格を再生成しない。二重 dispatch、別 VM、未知 DB、既存 writer、失われた age handoff を安全に処理 |

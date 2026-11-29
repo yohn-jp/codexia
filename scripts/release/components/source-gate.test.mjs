@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { selectReleaseSource, verifiedReleaseEvent } from './source-gate.mjs';
+import { selectReleaseSource, verifiedReleaseEvent, frontendPushConfigMatches } from './source-gate.mjs';
+import { createVerificationPlan } from '../../ci/impact/plan.mjs';
+import { deploymentConfigIdentity } from '../../deployment/bootstrap/public-env.mjs';
 
 const sha='a'.repeat(40);
 const run={id:123,run_attempt:1,path:'.github/workflows/verify.yml',event:'push',head_branch:'main',
@@ -24,6 +26,27 @@ test('only exact successful main Verify completion can authorize a privileged re
   ]) assert.throws(()=>verifiedReleaseEvent({workflow_run:{...run,...altered}},env,sha));
   assert.throws(()=>verifiedReleaseEvent({workflow_run:run},{...env,GITHUB_REF:'refs/pull/123/merge'},sha));
   assert.throws(()=>verifiedReleaseEvent({workflow_run:run},env,'b'.repeat(40)));
+});
+
+test('manual full Verify never gains privileged push publication authority', () => {
+  const manual = { ...run, event: 'workflow_dispatch' };
+  assert.throws(() => verifiedReleaseEvent({ workflow_run: manual }, env, sha));
+  assert.equal(verifiedReleaseEvent({ workflow_run: manual }, env, sha,
+    { allowFrontendCandidate: true }), manual);
+  assert.throws(() => verifiedReleaseEvent({ workflow_run: { ...manual, head_branch: 'feature' } },
+    env, sha, { allowFrontendCandidate: true }));
+});
+
+test('config-only main changes invalidate earlier push certification without relaxing the source gate', () => {
+  const origin = 'https://codexia.example.test';
+  const host = 'codexia-ssh.example.test';
+  const cfg = { ...env, CODEXIA_PUBLIC_ORIGIN: origin, CODEXIA_MANAGEMENT_HOSTNAME: host };
+  const configId = deploymentConfigIdentity({ repositoryId: 100, ownerId: 50 }, origin, host);
+  const plan = createVerificationPlan({ files: null, event: 'push', sha, configurationIdentity: configId });
+  assert.equal(frontendPushConfigMatches(plan, cfg), true);
+  assert.equal(frontendPushConfigMatches(plan, { ...cfg, CODEXIA_MANAGEMENT_HOSTNAME: 'other.example.test' }), false);
+  assert.equal(frontendPushConfigMatches(createVerificationPlan({ files: null, event: 'push', sha }), cfg), false);
+  assert.equal(frontendPushConfigMatches(createVerificationPlan({ files: null, event: 'pull_request', sha }), cfg), false);
 });
 
 test('full main verification persists the real push boundary as release evidence', t => {
@@ -111,4 +134,30 @@ test('only a newer change to the same component supersedes an affected source', 
   assert.equal(checkDeployment(frontend, backend), 'current=false');
   assert.match(readFileSync(summary, 'utf8'), /newer backend inputs/u);
   assert.equal(checkDeployment(backend, unrelated), 'current=true');
+});
+
+test('the actual manual Verify selector rejects a forged configuration input before any certification', t => {
+  const directory=mkdtempSync(path.join(tmpdir(), 'codexia-manual-identity-'));
+  t.after(()=>rmSync(directory,{recursive:true,force:true}));
+  const eventPath=path.join(directory,'event.json');
+  const planPath=path.join(directory,'plan.json');
+  const origin='https://codexia.example.test';
+  const host='codexia-ssh.example.test';
+  const digest=deploymentConfigIdentity({ repositoryId: 100, ownerId: 50 }, origin, host);
+  const env={
+    ...process.env, GITHUB_REPOSITORY:'yohn-jp/codexia', GITHUB_REPOSITORY_ID:'100',
+    GITHUB_REPOSITORY_OWNER_ID:'50', GITHUB_REF:'refs/heads/main', CODEXIA_PUBLIC_ORIGIN:origin,
+    CODEXIA_MANAGEMENT_HOSTNAME:host, CODEXIA_EXPECTED_SHA:sha, CODEXIA_CI_PLAN_PATH:planPath,
+    GITHUB_EVENT_PATH:eventPath, GITHUB_EVENT_NAME:'workflow_dispatch',
+    GITHUB_OUTPUT:'', GITHUB_STEP_SUMMARY:'',
+  };
+  writeFileSync(eventPath,JSON.stringify({ inputs:{ configuration_identity:digest } }));
+  execFileSync(process.execPath,[fileURLToPath(new URL('../../ci/impact/plan.mjs',import.meta.url))],{env});
+  const plan=JSON.parse(readFileSync(planPath,'utf8'));
+  assert.equal(plan.configurationIdentity,digest);
+  assert.equal(plan.mode,'full');
+  writeFileSync(eventPath,JSON.stringify({ inputs:{ configuration_identity:'f'.repeat(64) } }));
+  assert.throws(()=>execFileSync(process.execPath,
+    [fileURLToPath(new URL('../../ci/impact/plan.mjs',import.meta.url))],{env,stdio:'pipe'}),
+    /Manual Verify configuration input/u);
 });

@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test, type AuthorSession } from "./author-oauth-fixture";
-import { createOAuthWritingFixture, expectDeviceDraft, manuscriptEditor } from "./postgres-fixture";
+import { createOAuthWritingFixture, expectDeviceDraft, manuscriptEditor, replaceManuscript } from "./postgres-fixture";
 
 const databaseUrl = process.env.CODEXIA_E2E_DATABASE_URL;
 const originalMarkdown = "最初の本文。\n次の文章です。";
@@ -107,7 +107,7 @@ test("[TEST-CORE-002-001] desktop native author review keeps approval separate f
   });
   const editor = manuscriptEditor(page);
   const draft = "提案レビュー中も保持する未保存の原稿😀";
-  await editor.fill(draft);
+  await replaceManuscript(page, draft);
   await expectDeviceDraft(page);
 
   await openReview(page);
@@ -141,7 +141,7 @@ test("[TEST-CORE-002-001] desktop native author review keeps approval separate f
   expect((await afterApply.json() as { nodes: Array<{ id: string }> }).nodes.some((node) => node.id === proposal.id)).toBe(true);
   await returnToEditor(page);
   await expect(editor).toBeVisible();
-  await expect(editor).toContainText(draft);
+  await expect(editor).toHaveText(draft);
   const document = await author.fetch(`/api/v1/persistence/projects/${project.id}/documents/${scene.id}`);
   expect((await document.json() as { revision: { markdown: string } }).revision.markdown).not.toContain(draft);
 });

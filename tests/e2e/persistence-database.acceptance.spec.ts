@@ -4,7 +4,7 @@ import { expect, test, type AuthorApiFetch } from "./author-oauth-fixture";
 import { preparedAuthorTest } from "./prepared-author-session";
 import { createPostgresPersistence } from "@codexia/persistence-postgres";
 import type { KnowledgeAliasId, KnowledgeNodeId, ProjectId } from "@codexia/persistence-contracts";
-import { appendManuscript, confirmRevisionRestore, createOAuthWritingFixture, expectDeviceDraft, expectNoUnsavedDeviceChanges, expectServerSaveFailure, expectServerSaved, openManuscriptScene, openProtectionDetails, openRevisionHistory, readManuscriptMarkdown, readPersistenceDrafts, manuscriptEditor } from "./postgres-fixture";
+import { appendManuscript, confirmRevisionRestore, createOAuthWritingFixture, expectDeviceDraft, expectNoUnsavedDeviceChanges, expectServerSaveFailure, expectServerSaved, openManuscriptScene, openProtectionDetails, openRevisionHistory, readManuscriptMarkdown, readPersistenceDrafts, manuscriptEditor, replaceManuscript } from "./postgres-fixture";
 
 // Build the extra entry once for this spec, not once per test or worker transition.
 test.use({ preparedAuthorEntries: true });
@@ -1716,7 +1716,7 @@ test("PostgreSQL workspace saves, recovers, detects conflicts, and links Knowled
 
   const editor = manuscriptEditor(page);
   await expect(editor).toBeVisible();
-  await editor.fill(firstDraft);
+  await replaceManuscript(page, firstDraft);
   await expectServerSaved(page);
   await expectNoUnsavedDeviceChanges(page);
 
@@ -1795,9 +1795,9 @@ test("PostgreSQL workspace saves, recovers, detects conflicts, and links Knowled
 
   const winningDraft = "PostgreSQL側の先行Revision";
   const recoveredDraft = "別タブの回復Draft";
-  await editor.fill(winningDraft);
+  await replaceManuscript(page, winningDraft);
   await expectServerSaved(page);
-  await otherEditor.fill(recoveredDraft);
+  await replaceManuscript(otherPage, recoveredDraft);
   await expect(otherPage.getByRole("heading", { name: "Revision競合" })).toBeVisible({ timeout: 15_000 });
   await expect(otherPage.locator(".pg-conflict")).toContainText(winningDraft);
   await expect(otherPage.locator(".pg-conflict")).toContainText(recoveredDraft);
@@ -1812,7 +1812,7 @@ test("PostgreSQL workspace saves, recovers, detects conflicts, and links Knowled
     else await route.continue();
   });
   const interruptedDraft = "再読み込み後に復旧するDraft";
-  await otherEditor.fill(interruptedDraft);
+  await replaceManuscript(otherPage, interruptedDraft);
   await expectDeviceDraft(otherPage);
   await expectServerSaveFailure(otherPage);
   await otherPage.unroute("**/api/v1/persistence/projects/*/documents/*");

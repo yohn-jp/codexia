@@ -577,9 +577,18 @@ importers:
       '@zip.js/zip.js':
         specifier: 2.25.0
         version: 2.25.0
+      ajv:
+        specifier: 8.20.0
+        version: 8.20.0
+      ajv-formats:
+        specifier: 3.0.1
+        version: 3.0.1
       better-auth:
         specifier: catalog:production
         version: 1.7.28(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      fast-json-stringify:
+        specifier: 7.3.6
+        version: 7.3.6
       fastify:
         specifier: ^5.12.8
         version: 5.12.8

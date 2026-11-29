@@ -92,10 +92,10 @@ test("Desktop console requires the Better Auth owner cookie and returns to a pro
       return original.apply(this, args);
     };
   });
-  await manuscriptEditor(page).fill("保護が失敗した場合も画面に残る原稿。");
+  await replaceManuscript(page, "保護が失敗した場合も画面に残る原稿。");
   await page.getByRole("button", { name: "管理コンソール", exact: true }).click();
   await expect.poll(() => page.url()).toBe(authoringUrl);
-  await expect(manuscriptEditor(page)).toContainText("保護が失敗した場合も画面に残る原稿。");
+  await expect(manuscriptEditor(page)).toHaveText("保護が失敗した場合も画面に残る原稿。");
   await expect(page.getByRole("alert").filter({ hasText: "管理コンソールへの移動" })).toBeVisible();
   await page.evaluate(() => { (window as Window & { __consoleDraftFailure?: boolean }).__consoleDraftFailure = false; });
   await fillDraft(page, draft);
@@ -291,8 +291,8 @@ test("a failed pageshow session check cannot retry logout while the latest manus
       return original.apply(this, args);
     };
   });
-  await manuscriptEditor(page).fill("Latest manuscript that failed browser protection.");
-  await expect(manuscriptEditor(page)).toContainText("Latest manuscript that failed browser protection.");
+  await replaceManuscript(page, "Latest manuscript that failed browser protection.");
+  await expect(manuscriptEditor(page)).toHaveText("Latest manuscript that failed browser protection.");
 
   let sessionUnavailable = false;
   let logoutRequests = 0;
@@ -315,7 +315,7 @@ test("a failed pageshow session check cannot retry logout while the latest manus
 
   sessionUnavailable = false;
   await page.getByRole("button", { name: "再試行", exact: true }).click();
-  await expect(manuscriptEditor(page)).toContainText("Latest manuscript that failed browser protection.");
+  await expect(manuscriptEditor(page)).toHaveText("Latest manuscript that failed browser protection.");
   await expect(page.getByRole("heading", { name: fixture.scene.title, exact: true })).toBeVisible();
   expect(logoutRequests).toBe(0);
 });

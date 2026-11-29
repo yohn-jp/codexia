@@ -59,6 +59,25 @@ func TestInitialOperationFollowsObservedLifecycle(t *testing.T) {
 	}
 }
 
+func TestConfigurationVerificationCannotAuthorizeArbitraryWorkflowInputs(t *testing.T) {
+	t.Parallel()
+	id := strings.Repeat("a", 64)
+	if !githubDispatchAllowed("verify.yml", map[string]string{"configuration_identity": id}) {
+		t.Fatal("canonical configuration-only verification rejected")
+	}
+	for _, value := range []map[string]string{
+		nil,
+		{},
+		{"configuration_identity": ""},
+		{"configuration_identity": "invalid"},
+		{"configuration_identity": id, "approval_phrase": "PUBLISH_INITIAL_FRONTEND"},
+	} {
+		if githubDispatchAllowed("verify.yml", value) {
+			t.Fatalf("unexpected manual Verify input accepted: %+v", value)
+		}
+	}
+}
+
 func TestRequiredWorkflowJobsMustActuallyRun(t *testing.T) {
 	ok := githubRun{Status: "completed", Conclusion: "success", Attempt: 1}
 	spec := operations["bootstrap"]

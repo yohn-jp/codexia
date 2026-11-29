@@ -199,6 +199,12 @@ jobs:
         run: node scripts/deployment/handoff/recheck-verify.mjs
       - name: Load the public production origin and OAuth configuration
         if: steps.freshness.outputs.current == 'true'
+        env:
+          CODEXIA_CONFIGURATION_MODE: repository
+          CODEXIA_PUBLIC_ORIGIN: ${{ vars.CODEXIA_PUBLIC_ORIGIN }}
+          CODEXIA_MANAGEMENT_HOSTNAME: ${{ vars.CODEXIA_MANAGEMENT_HOSTNAME }}
+          CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: ${{ vars.CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET }}
+          GH_TOKEN: ${{ github.token }}
         run: node scripts/deployment/bootstrap/public-env.mjs
       - name: Verify the selected production Cloudflare ingress
         if: steps.freshness.outputs.current == 'true'

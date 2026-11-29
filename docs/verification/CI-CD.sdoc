@@ -135,8 +135,7 @@ TITLE: CI admission, execution and resource policy
 [TEXT]
 MID: 52b9c44ceee80ee55588e614a3d9f020
 STATEMENT: >>>
-This section is the **normative scheduling and resource contract**. The canonical task
-inventory, impact selection, input-closure proof and certifier above remain authoritative.
+This section is the **normative scheduling and resource contract**. The canonical machine inventory, impact selection, input-closure proof and certifier implement this design as the single executable authorities for their respective responsibilities.
 Workflow `paths`, local shell guards and special-purpose release filters are implementation
 of those decisions, never independent permission to waive a required verification task.
 The design below is the accepted target; an item is operational only after its workflow,
@@ -227,7 +226,7 @@ proof that a file is irrelevant: generated/test assets consumed by a build remai
 `main`; its non-publishing PR preview and integrated Chromium acceptance run only for
 changes to Pages-owned generators, renderers, direct evidence inputs and portal
 contracts, not every product/runtime/Verify change. Canonical requirements-trace
-validation remains in Verify for relevant PR changes. The disposable app lifecycle
+validation remains in Verify for relevant PR changes. Audit Pages is an independent observation snapshot: it never waits for Verify or its Certification, and its generation/publication does not depend on product verification success. It uses only available exact-source successful producer artifacts, identifies the observed run status and observation time, and links to the live run. Missing evidence is not success. Keep the single publisher and Pages-owned validation; do not trigger a second publication on Verify completion. The disposable app lifecycle
 workflow runs on PRs touching transaction, host/Quadlet, backup, auth/bootstrap,
 PostgreSQL schema/connection or image packaging/admission inputs. Ordinary module
 feature or core logic changes retain Verify, backend artifact and browser proof but
@@ -269,6 +268,63 @@ Never cancel source certification, image publication, rollback or protected
 deployment merely because a later PR arrives. Cancel only superseded PR heads
 in the *same* workflow and PR; no cross-PR or cross-source cancellation.
 Reuse verified artifacts, not stale success statuses or unverified skip contexts.
+
+**Normative workflow DAG and ownership.** Approved design is the authority; implementation and execution evidence must conform. Solid arrows denote required admission or execution relationships, dotted arrows denote nonblocking observation. An event is not a certificate. Merge protection may require several independent statuses without creating execution dependencies. A selected independent workflow must retain its own proof even if another owner fails.
+
+```mermaid
+flowchart TD
+  E[PR / main source event] --> V[Verify]
+  E --> A[Repository Audit Pages]
+  E --> S[CodeQL / Trivy / Gitleaks]
+  E --> D[Impeccable]
+  E --> PS[Product Site verification]
+  E --> H[Selected deployment and host contract CI]
+  E --> P[Component PR build proof]
+  V -.->|Available exact-source producer receipts| A
+  V -->|Successful exact-main-push gate| F[Frontend release]
+  V -->|Successful exact-main-push gate| B[Backend image release]
+  V -->|Successful exact-main-push gate| C[CodexiaCTL automatic release]
+  B -->|Certified image handoff| T[Backend deployment]
+  A -->|Main only - Pages proof| AP[Audit Pages publication]
+  PS -->|Own main gate| DP[Product Site publication]
+  M[Explicit protected dispatch] --> O[Preflight / bootstrap / revalidation]
+  M --> L[Manual publication admission]
+  N[Explicit native dispatch] --> I[Native iOS acceptance]
+```
+
+| Workflow owner | Proof or operation | Required relationship |
+| --- | --- | --- |
+| Verify / reusable profile | Product source, runtime and exact-source certification | Own plan and selected producers; no dependency on Audit Pages or scanners |
+| Repository Audit Pages | Source audit, architecture, StrictDoc, references and integrated portal browser acceptance | Own source and producer artifacts; trace/browser receipts are observations, not a completion gate |
+| CodeQL / security scans | JS/TS analysis, dependency/container/IaC policy and secrets | Independent input closure; no product build prerequisite |
+| Impeccable | Desktop design policy | Own design inputs, independent of certification |
+| Product Site | Static site build, behavior and publication identity | Own verification before protected main publication; no application release authority |
+| Deployment config / Ansible host / base secrets / push host / push backup | Configuration, host roles, rootless secrets, bootstrap and backup contracts | Selected operational closure and isolated proof; no dependency of unrelated product jobs |
+| Push app lifecycle | Disposable app and auth lifecycle | Exact fixture archive producer before independent scenario consumers |
+| Frontend / Backend release | PR artifact proof or exact-main component packaging and publication | PR build independent of completed Verify; mutation requires exact-main certification and lane-specific gates |
+| Backend handoff / revalidation | Certified candidate, protected activation and read-only revalidation | Activation requires admitted immutable handoff; revalidation cannot authorize mutation |
+| CodexiaCTL auto release / protected CLI publisher / tagged OCI publisher | Artifact publication and identity | Exact certified source and owning admission; no substitution for Verify or runtime activation |
+| Production preflight / bootstrap | Ingress/host observations and protected operations | Explicit mode, admitted candidate, applicable host identity, environment approval and lifecycle prerequisites |
+| Native iOS API/editor | Native macOS/Simulator/unsigned IPA proofs | Manual only during freeze; no prerequisite of unrelated desktop work |
+| Full-model OCI acceptance | Real pinned Full model lifecycle | Selected PR call or matching main/manual event; no required certification artifact |
+| Dependency cache / Chromium CI image | Bounded cache maintenance and pinned browser image qualification/publication | Independent infrastructure owners; cached inputs or tool image cannot certify product behavior |
+
+**Audit Pages job DAG.** Four independent producers validate disjoint outputs against the same source. Pack requires all four successful identity-checked outputs to assemble one portal and test its integrated links and browser behavior. Producer failure blocks Pack and publication, not Verify. PR Pack yields preview only; main deploy requires successful Pack and Pages-specific admission.
+
+```mermaid
+flowchart TD
+  E[Exact Pages source] --> A[audit - inventory and reports]
+  E --> B[architecture - diagrams and graph]
+  E --> S[specification - StrictDoc and trace snapshot]
+  E --> R[reference - API and UX references]
+  V[Available Verify receipts] -.->|No waiting| S
+  A --> P[pack - assemble and verify portal]
+  B --> P
+  S --> P
+  R --> P
+  P -->|PR only| Q[Preview artifact]
+  P -->|Main only| D[deploy]
+```
 
 **Required checks.** Before enabling a GitHub event-level path exclusion, verify
 the active branch ruleset and every effective required check context for the repo.
@@ -485,7 +541,7 @@ Linter の既定集合に依存せず allowlist を明示する。全ルール�
 | 振る舞い | `go test -mod=readonly -race -count=1 ./...`、fuzz seeds、API fixture と PTY 等。既存の Go vet と重複削減は検出範囲の等価性を証明してから |
 | build・認定 | 既存 exact-source Linux amd64、CGO_ENABLED=0、build metadata/source SHA、checksum、artifact provenance、CLI smoke と保護 publisher の契約を維持。通常 build の package dependency graph に Testify、go-cmp、分析ツールがないことを確認 |
 
-固定ツール版、digest、設定、Go module/checksum、対象ソース・テスト、実行 recipe、producer workflow、環境条件を既存 impact selector と task input closure の同じ正本に含める。既存の CLI release contract と自動発行入力選択にも必要な入力を反映する。設定・ツールだけの変更も選択され、full main の対象検証が維持され、無関係な PR では既存選択条件に従い追加実行されないことを意味的に証明する。キャッシュは Go version、OS/arch、module checksum、分析 tool version/config と実入力に束縛する。導入前後の cold/warm の setup、lint、test、build と critical path を同条件で計測し、無意味な二重実行・別 cache・常設 job を増やさない。証跡の再利用は全閉包・実 producer と一致するものだけ既存認定が許可する。開発品質ツールの合格は本番認証・資源収束・SSH・公開 gate の実サービス受入を証明しない。
+固定ツール版、digest、設定、Go module/checksum、対象ソース・テスト、実行 recipe、producer workflow、環境条件を既存 impact selector と task input closure の同じ正本に含める。既存の CLI release contract と自動発行入力選択にも必要な入力を反映する。設定・ツールだけの変更も選択され、full main の対象検証が維持され、無関係な PR では既存選択条件に従い追加実行されないことを意味的に証明する。GitHub Actions の Go cache key は Go version、OS/arch、module checksum、分析 tool version/config に束縛し、ソース全体の hash は含めない。GOMODCACHE と GOCACHE の再利用は Go 自身の実入力検証に従い、task input closure と exact-source 認定は変更しない。完全一致時は cache を再保存しない。Go の品質検証は逐次実行を維持し、並列化には同等の証明と実測上の利益を必要とする。導入前後の cold/warm の setup、lint、test、build と critical path を同条件で計測し、無意味な二重実行・別 cache・常設 job を増やさない。証跡の再利用は全閉包・実 producer と一致するものだけ既存認定が許可する。開発品質ツールの合格は本番認証・資源収束・SSH・公開 gate の実サービス受入を証明しない。
 
 **Security:** CodeQL（データフロー）、Gitleaks（secret）、Trivy（依存/配布物）、gosec（Go 実装）を相補的に維持する。govulncheck は Go vulnerability DB に対する到達可能性を補完する条件付き採用。固定版の toolchain 対応、DB の到達性・freshness、source/binary mode と検出対象、脆弱性検出/非検出/通信・ツール失敗の終了コードを実際に証明してから、既存 security scan の責務と重複しない箇所に統合する。JSON/SARIF 等の機械出力で exit code が脆弱性検出を示さない場合は構造化された検出結果を明示的に gate に投影し、report 生成成功だけを脆弱性なしとしない。DB 更新は Git SHA と独立するため、過去の exact-source proof を理由に最新の必須スキャンを省略しない。formatter の診断は security alert にしない。SARIF を採用する場合は固定版の対応形式・カテゴリ・exact SHA・権限を検証し、CodeQL 等の独立 alert producer を上書きしない。
 <<<
@@ -523,21 +579,103 @@ The certified graph retains the normative cap of at most twenty-two execution jo
 
 The `coverage` task reports a per-task input closure for its static-only check. The closure binds coverage and orchestration sources, the Verify workflow, workspace manifests and directories, discovered test file paths and contents, runtime/toolchain identity, invocation recipe, and the empty prerequisite set. Every other passed task in a successful full main run also reports a task execution proof. That conservative closure binds the exact Git tree except documentation paths excluded by the impact selector, test file identities, dependency manifests, runner/toolchain identity, canonical task invocation, and declared producer prerequisites. Documents asserted by root tests select the root unit and stay in the Git tree fingerprint. Each process captures the shared input digests once per exact source and runner, including the package manager from that source tree. The planner and certifier recompute independently, and each task still binds its own recipe and producer prerequisites. Impact selection is authoritative for PR execution: a task outside the verified changed-input closure is NOT_SELECTED, not PASSED or REUSED, and requires no historical task proof. Missing diff history, an unknown input, or a shared foundation change still selects the full graph. Certification independently checks the exact PR base and changed-file inventory against Git, recomputes the canonical plan, and requires verified execution reports for every selected task. Only the selected static `coverage` check may optionally reuse its own latest successful exact-base main proof when its seven input-closure dimensions match; absent, stale, incomplete, failed, foreign, expired, or mismatched coverage proof causes that check to execute normally, never a plan expansion. Supplemental CI contract tests still execute as required. On main/manual pushes the full graph remains mandatory unless the strict same-tree reuse of a previously fully verified PR passes independent certification; an affected PR plan never authorizes compact main certification.
 
+**Normative full-plan job DAG.** Each leaf is a required execution owner. An affected plan removes only explicitly NOT_SELECTED obligations; the compact main path retains its separately defined proof contract. Edges to Certification mean completion and evaluation, not success-only scheduling. Supplemental Full-model OCI is outside the 22-job certification inventory, but selected failure fails the overall workflow.
+
 ```mermaid
 flowchart TD
-  P[Exact-source plan] --> U[Unit / types / coverage]
-  P --> CB[profile-core Build]
-  CB --> BC[Core Browser matrix]
-  P --> FB[profile-full Build]
-  FB --> BF[Full Browser matrix]
-  P --> O[Core and Full OCI checks]
-  U --> G[Certification]
+  P[plan]
+  P --> J0[biome]
+  P --> J1[unit-core]
+  P --> J2[unit-api]
+  P --> J3[unit-db]
+  P --> J4[unit-modules]
+  P --> J5[unit-architecture]
+  P --> J6[types-sources]
+  P --> J7[types-tests]
+  P --> J8[types-trace]
+  P --> J9[oci-core]
+  P --> J10[oci-full]
+  P --> CB[build-core]
+  P --> FB[build-full]
+  CB --> C0[browser-core-writing]
+  FB --> F0[browser-full-writing]
+  CB --> C1[browser-core-reference]
+  FB --> F1[browser-full-reference]
+  CB --> C2[browser-core-ui-v1]
+  FB --> F2[browser-full-ui-v1]
+  P --> G[certification]
+  J0 --> G
+  J1 --> G
+  J2 --> G
+  J3 --> G
+  J4 --> G
+  J5 --> G
+  J6 --> G
+  J7 --> G
+  J8 --> G
+  J9 --> G
+  J10 --> G
   CB --> G
-  BC --> G
   FB --> G
-  BF --> G
-  O --> G
+  C0 --> G
+  C1 --> G
+  C2 --> G
+  F0 --> G
+  F1 --> G
+  F2 --> G
+  P --> FM[Supplemental Full-model OCI]
+  G --> R[Verify workflow outcome]
+  FM --> R
 ```
+
+| Job or group | Required validation | Dependency rationale |
+| --- | --- | --- |
+| plan | Exact source, selected obligations and plan digest | All producers consume the same verified plan |
+| biome | Static formatting and lint policy | Needs source and plan only; no runtime prerequisite |
+| unit-core | Contracts, persistence contracts/PostgreSQL implementation, module runtime, Core, HTTP contract and root scripts | Local declared workspace build; independent of browser and OCI |
+| unit-api | API unit and integration behavior | Local API prerequisites; separate from Core and DB to avoid needless serialization |
+| unit-db | PostgreSQL DB contract and HTTP/MCP protocol conformance | Pinned restore image or official tools and isolated fixtures; serialize heavy fixture work |
+| unit-modules | Desktop app and module unit behavior | Local declared workspace build; independent of profile build |
+| unit-architecture | G5 architecture, Linux Swift and CodexiaCTL Go quality and Linux artifact smoke | Separate proof domains share a runner; resource barriers, not success dependencies |
+| types-sources | Foundation, Core/API, HTTP contract, app and module typechecks; safety | Local generated and declared type inputs only |
+| types-tests | App E2E, package and module test typechecks; static inventory coverage | Static type and inventory checks do not need a successful test run |
+| types-trace | StrictDoc requirement/test mapping and trace validation | Pinned trace toolchain; Pages may observe receipts but never waits |
+| oci-core | Actual Core image build, startup/shutdown and profile contract | Own real OCI packaging; browser build is not equivalent proof |
+| oci-full | Actual Full image build, startup/shutdown and profile contract | Own real OCI packaging; independent of Core |
+| build-core / build-full | Exact profile build; Core additionally proves forbidden Full-only content absent | Core audit follows its build; each profile publishes its own immutable browser input, independently |
+| browser writing / reference / ui-v1 per profile | Writing and persistence; reference/activity, auth, backup, review and visual acceptance; UI/workspace/native-review/headings/jobs respectively | Only same-profile admitted Build plus isolated fixtures; no cross-profile prerequisite |
+| Supplemental Full-model OCI | Real pinned Full model lifecycle | Owning input selection; independent of certification artifact inventory |
+| certification | Recomputed plan, all selected results, producer identity, digest and permitted reuse | Wait for all required producers to settle; fail closed on missing, failed or blocked proof |
+
+**Runner-local task design.** The machine inventory implements the above allocation, not a second design authority. Workspace preparation builds declared dependencies in topological order, once per selected group. Only consumers of failed prerequisites are blocked. Run at most two independent tasks, with exclusive barriers for writers, shared fixtures, CPU-heavy work and performance measurement. Canonical task order is not itself a product dependency.
+
+```mermaid
+flowchart TD
+  P[Selected tasks and frozen inputs] --> W[Declared workspace dependency builds]
+  P --> T[Pinned tool and fixture preparation]
+  W --> I[Ready independent tasks - at most two]
+  T --> I
+  W --> E[Exclusive selected task]
+  T --> E
+  I --> R[Settle results and input proofs]
+  E --> R
+```
+
+The diagram describes prerequisites applicable to each task, not a universal requirement to prepare both workspace and external tools. The scheduler settles a ready batch before an exclusive barrier and continues independent work after failures. DB and protocol proofs remain independent even when serialized. Browser groups may overlap isolated fixtures but visual performance measurement is exclusive.
+
+```mermaid
+flowchart TD
+  P[Selected architecture group] --> G[Architecture G5]
+  P --> S[Swift tool acquisition]
+  G -->|Workspace released even on failure| W[Swift workspace work and tests]
+  S --> W
+  G --> Q[Settle G5 and Swift]
+  W --> Q
+  Q --> C[Exclusive CodexiaCTL validation]
+  C --> R[Group evidence]
+```
+
+This is the full selected architecture group with concurrency two. Swift tool acquisition may overlap G5; its first workspace operation must wait until G5 releases the shared workspace, including failure. This is resource exclusion rather than G5-success dependence. With concurrency one or partial selection, execute only selected tasks. CodexiaCTL runs exclusively: pinned Go/analyzer and module verification, sequential format/lint and vet/race, then exact Linux build and smoke after quality success. Cache reuse cannot waive any validation. Core build success gates Core audit and admissible profile artifact publication; browser consumers restore only that artifact.
 
 - Within a Runner, use at most two concurrent independent validations, retaining results in canonical task order. Build shared workspace prerequisites once per selected unit/type group; a failed build blocks only tasks that require its outputs. Serialize workspace writers, CPU-heavy model suites and performance measurement with respect to siblings. Browser specs own distinct disposable databases, API/control port pairs, state and trace output directories; do not increase worker count inside a spec. Keep profile generation within its profile Build.
 - Chromium browser lanes consume the same-profile build output through their direct reusable-workflow dependency; there is no producer polling. Each browser lane records bounded before/after container-visible CPU, cgroup quota/throttling, memory/pressure, kernel and image identity observations, tied to the source/run/attempt. They are diagnostic artifacts only and do not substitute for validation. Missing measurements remain unknown; provider/region must be confirmed from runner provisioner logs. The lane name does not redefine its test inventory. Each spec retains isolated DB, server, browser context, port and temporary state. Do not rebuild the workspace in each consumer.

@@ -122,6 +122,7 @@ jobs:
           name: pages-audit-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/site
           include-hidden-files: true
+          compression-level: 1
           if-no-files-found: error
           retention-days: 3
       - name: Save verified HEAD exports
@@ -179,6 +180,7 @@ jobs:
           name: pages-architecture-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/site
           include-hidden-files: true
+          compression-level: 1
           if-no-files-found: error
           retention-days: 3
   specification:
@@ -216,9 +218,6 @@ jobs:
           pnpm install --frozen-lockfile
       - name: Install pinned StrictDoc dependencies
         run: |
-          corepack enable
-          corepack pnpm@12.21.0 --version
-          pnpm install --frozen-lockfile
           bash scripts/shared/python-env.sh create python "$RUNNER_TEMP/strictdoc" -r scripts/strictdoc/requirements.lock.txt
       - name: Detect the installed Chromium browser
         run: |
@@ -258,14 +257,13 @@ jobs:
           node scripts/graphify-pages/pack.mjs \
             "$RUNNER_TEMP/graphify-out/graphify-out" "$RUNNER_TEMP/site" "$(git rev-parse HEAD)" \
             "$RUNNER_TEMP/graphify-out/graphify-out/candidates.json"
-      - name: Read exact-source Verify artifact receipt and stage specifications
+      - name: Observe available exact-source Verify evidence and stage specifications
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CODEXIA_TRACE_VERIFY_WAIT_SECONDS: '600'
         run: |
           VERIFY_EVENT="$GITHUB_EVENT_NAME"
           if [[ "$VERIFY_EVENT" == workflow_dispatch ]]; then VERIFY_EVENT=push; fi
-          node scripts/ci/evidence/trace-receipt.mjs "$(git rev-parse HEAD)" "$VERIFY_EVENT" "$RUNNER_TEMP/verify-receipt.json"
+          node scripts/ci/evidence/trace-receipt.mjs "$(git rev-parse HEAD)" "$VERIFY_EVENT" "$RUNNER_TEMP/verify-receipt.json" "$RUNNER_TEMP/strictdoc-output/trace-report.json"
           node scripts/audit/specifications.mjs "$RUNNER_TEMP/site" "$RUNNER_TEMP/strictdoc-output" "$(git rev-parse HEAD)" "$RUNNER_TEMP/verify-receipt.json"
       - name: Build Japanese search for the staged public specifications
         run: |
@@ -286,10 +284,85 @@ jobs:
           name: pages-specification-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/site
           include-hidden-files: true
+          compression-level: 1
+          if-no-files-found: error
+          retention-days: 3
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - name: Require the canonical public repository
+        env:
+          REPOSITORY: ${{ github.event.repository.full_name }}
+          REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          test "$REPOSITORY" = 'yohn-jp/codexia'
+          test "$REPOSITORY_PRIVATE" = 'false'
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24.22.3
+      - name: Install frozen workspace dependencies
+        run: |
+          corepack enable
+          corepack pnpm@12.21.0 --version
+          pnpm install --frozen-lockfile
+      - name: Install locked Scalar static reference builder
+        run: npm ci --prefix scripts/pages-api --ignore-scripts --no-audit --no-fund
+      - name: Test Scalar publication policy
+        run: node --test scripts/pages-api/*.test.mjs
+      - name: Generate and verify deterministic HTTP contract artifacts
+        run: pnpm --filter @codexia/http-contract check-generated
+      - name: Prepare reference output
+        run: mkdir -p "$RUNNER_TEMP/site"
+      - name: Generate static Scalar OpenAPI reference
+        run: node scripts/pages-api/pack.mjs "$RUNNER_TEMP/site" "$(git rev-parse HEAD)"
+      - name: Generate independent UX projection
+        env:
+          UX_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
+        run: |
+          SITE="$RUNNER_TEMP/site"
+          compare=()
+          if [[ "$UX_BASE_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+            git grep -q -F 'const schemaVersion = 2;' "$UX_BASE_SHA" -- scripts/ux-simulator/generate.mjs &&
+            git cat-file -e "$UX_BASE_SHA:scripts/ux-simulator/adapters/ios.mjs"; then
+            base="$RUNNER_TEMP/ux-base-source"
+            base_artifact="$RUNNER_TEMP/ux-base-artifact"
+            git worktree add --detach "$base" "$UX_BASE_SHA"
+            baseline_observation=()
+            if test -f "$base/scripts/ux-simulator/adapters/desktop.mjs" &&
+              test -f "$base/scripts/ux-simulator/execution.mjs" &&
+              cmp -s "$base/pnpm-lock.yaml" pnpm-lock.yaml; then
+              ln -s "$GITHUB_WORKSPACE/app/node_modules" "$base/app/node_modules"
+              baseline_observation+=(--observe)
+            fi
+            (
+              cd "$base"
+              node scripts/ux-simulator/generate.mjs --output "$base_artifact" --source-sha "$UX_BASE_SHA" "${baseline_observation[@]}"
+              node "$GITHUB_WORKSPACE/scripts/audit/ux-artifact.mjs" verify "$base_artifact" "$UX_BASE_SHA"
+            )
+            compare=(--comparison-base "$base_artifact")
+          fi
+          node scripts/ux-simulator/generate.mjs --output "$SITE/ux" --source-sha "$(git rev-parse HEAD)" --observe "${compare[@]}"
+      - name: Stamp reference source and content digest
+        run: node scripts/audit/assemble-parts.mjs stamp "$RUNNER_TEMP/site" reference "$(git rev-parse HEAD)"
+      - uses: actions/upload-artifact@v7.0.2
+        id: upload
+        with:
+          name: pages-reference-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/site
+          include-hidden-files: true
+          compression-level: 1
           if-no-files-found: error
           retention-days: 3
   pack:
-    needs: [audit, architecture, specification]
+    needs: [audit, architecture, specification, reference]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -322,16 +395,9 @@ jobs:
           corepack enable
           corepack pnpm@12.21.0 --version
           pnpm install --frozen-lockfile
-      - name: Install locked Scalar static reference builder
-        run: npm ci --prefix scripts/pages-api --ignore-scripts --no-audit --no-fund
-      - name: Test Scalar publication policy
-        run: node --test scripts/pages-api/*.test.mjs
-      - name: Generate and verify deterministic HTTP contract artifacts
-        run: pnpm --filter @codexia/http-contract check-generated
-      - name: Install the isolated audit tool
+      - name: Install the isolated browser tool
         run: |
-          npm install --prefix "$RUNNER_TEMP/audit-tool" --ignore-scripts --no-audit --no-fund repomix@1.19.0 playwright-core@1.64.1
-          echo "CODEXIA_AUDIT_REPOMIX_BIN=$RUNNER_TEMP/audit-tool/node_modules/.bin/repomix" >> "$GITHUB_ENV"
+          npm install --prefix "$RUNNER_TEMP/audit-tool" --ignore-scripts --no-audit --no-fund playwright-core@1.64.1
           echo "CODEXIA_AUDIT_TOOL_DIR=$RUNNER_TEMP/audit-tool" >> "$GITHUB_ENV"
       - name: Detect the installed Chromium browser
         run: |
@@ -350,11 +416,12 @@ jobs:
           AUDIT_ID: ${{ needs.audit.outputs.artifact-id }}
           ARCHITECTURE_ID: ${{ needs.architecture.outputs.artifact-id }}
           SPECIFICATION_ID: ${{ needs.specification.outputs.artifact-id }}
+          REFERENCE_ID: ${{ needs.reference.outputs.artifact-id }}
         run: |
-          for id in "$AUDIT_ID" "$ARCHITECTURE_ID" "$SPECIFICATION_ID"; do
+          for id in "$AUDIT_ID" "$ARCHITECTURE_ID" "$SPECIFICATION_ID" "$REFERENCE_ID"; do
             [[ "$id" =~ ^[1-9][0-9]*$ ]] || exit 1
           done
-          [[ "$AUDIT_ID" != "$ARCHITECTURE_ID" && "$AUDIT_ID" != "$SPECIFICATION_ID" && "$ARCHITECTURE_ID" != "$SPECIFICATION_ID" ]]
+          [[ "$AUDIT_ID" != "$ARCHITECTURE_ID" && "$AUDIT_ID" != "$SPECIFICATION_ID" && "$ARCHITECTURE_ID" != "$SPECIFICATION_ID" && "$REFERENCE_ID" != "$AUDIT_ID" && "$REFERENCE_ID" != "$ARCHITECTURE_ID" && "$REFERENCE_ID" != "$SPECIFICATION_ID" ]]
       - name: Download the exact audit part
         uses: actions/download-artifact@v8.0.2
         with:
@@ -373,6 +440,12 @@ jobs:
           artifact-ids: ${{ needs.specification.outputs.artifact-id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: ${{ runner.temp }}/pages-parts/pages-specification
+      - name: Download the exact reference part
+        uses: actions/download-artifact@v8.0.2
+        with:
+          artifact-ids: ${{ needs.reference.outputs.artifact-id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: ${{ runner.temp }}/pages-parts/pages-reference
       - name: Verify source identity and assemble disjoint outputs
         env:
           CODEXIA_EXPECTED_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
@@ -388,35 +461,9 @@ jobs:
         run: node -e 'const m=require(process.argv[1]); const main=m.branches.find(x=>x.branch==="main"); if(!main || m.snapshots[main.sha].status==="blocked") throw new Error("Main audit snapshot is unavailable");' "$RUNNER_TEMP/audit-site/manifest.json"
       - name: Bundle authenticated Code scanning export (no alert data)
         run: node scripts/code-scanning-pages/pack.mjs "$RUNNER_TEMP/audit-site"
-      - name: Generate static Scalar OpenAPI reference
-        run: node scripts/pages-api/pack.mjs "$RUNNER_TEMP/audit-site" "$(git rev-parse HEAD)"
       - name: Assemble the integrated Pages artifact
-        env:
-          UX_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
         run: |
           SITE="$RUNNER_TEMP/audit-site"
-          compare=()
-          if [[ "$UX_BASE_SHA" =~ ^[0-9a-f]{40}$ ]] &&
-            git grep -q -F 'const schemaVersion = 2;' "$UX_BASE_SHA" -- scripts/ux-simulator/generate.mjs &&
-            git cat-file -e "$UX_BASE_SHA:scripts/ux-simulator/adapters/ios.mjs"; then
-            base="$RUNNER_TEMP/ux-base-source"
-            base_artifact="$RUNNER_TEMP/ux-base-artifact"
-            git worktree add --detach "$base" "$UX_BASE_SHA"
-            baseline_observation=()
-            if test -f "$base/scripts/ux-simulator/adapters/desktop.mjs" &&
-              test -f "$base/scripts/ux-simulator/execution.mjs" &&
-              cmp -s "$base/pnpm-lock.yaml" pnpm-lock.yaml; then
-              ln -s "$GITHUB_WORKSPACE/app/node_modules" "$base/app/node_modules"
-              baseline_observation+=(--observe)
-            fi
-            (
-              cd "$base"
-              node scripts/ux-simulator/generate.mjs --output "$base_artifact" --source-sha "$UX_BASE_SHA" "${baseline_observation[@]}"
-              node "$GITHUB_WORKSPACE/scripts/audit/ux-artifact.mjs" verify "$base_artifact" "$UX_BASE_SHA"
-            )
-            compare=(--comparison-base "$base_artifact")
-          fi
-          node scripts/ux-simulator/generate.mjs --output "$SITE/ux" --source-sha "$(git rev-parse HEAD)" --observe "${compare[@]}"
           node scripts/audit/portal.mjs generate "$SITE" "$(git rev-parse HEAD)" "$PAGES_ORIGIN"
           node scripts/pages-ui/navigation.mjs "$SITE"
           node scripts/audit/ux-artifact.mjs seal "$SITE/ux" "$(git rev-parse HEAD)"
@@ -425,15 +472,30 @@ jobs:
         env:
           PAGES_SCREENSHOTS: ${{ github.event_name == 'pull_request' && format('{0}/pages-screenshots', runner.temp) || '' }}
         run: |
-          node scripts/architecture-diagrams/smoke.mjs \
-            "$RUNNER_TEMP/audit-site/architecture" \
-            "$CODEXIA_AUDIT_TOOL_DIR/node_modules/playwright-core"
-          node scripts/verification/artifacts/pages-smoke.mjs "$RUNNER_TEMP/audit-site" \
-            "$CODEXIA_AUDIT_TOOL_DIR/node_modules/playwright-core" "$CODEXIA_E2E_CHROMIUM" "$PAGES_SCREENSHOTS"
-          node scripts/ux-simulator/projection.browser-test.mjs \
-            "$CODEXIA_AUDIT_TOOL_DIR/node_modules/playwright-core" "$CODEXIA_E2E_CHROMIUM" \
-            "$RUNNER_TEMP/audit-site" "$PAGES_SCREENSHOTS"
-          CODEXIA_PAGES_SITE="$RUNNER_TEMP/audit-site" node --test scripts/audit/specifications.browser.mjs
+          # Run two independent browser groups, requiring both exit statuses.
+          (
+            set -e
+            node scripts/verification/artifacts/pages-smoke.mjs "$RUNNER_TEMP/audit-site" \
+              "$CODEXIA_AUDIT_TOOL_DIR/node_modules/playwright-core" "$CODEXIA_E2E_CHROMIUM" "$PAGES_SCREENSHOTS"
+          ) > "$RUNNER_TEMP/pages-portal-browser.log" 2>&1 &
+          portal_pid=$!
+          (
+            set -e
+            node scripts/architecture-diagrams/smoke.mjs \
+              "$RUNNER_TEMP/audit-site/architecture" \
+              "$CODEXIA_AUDIT_TOOL_DIR/node_modules/playwright-core"
+            node scripts/ux-simulator/projection.browser-test.mjs \
+              "$CODEXIA_AUDIT_TOOL_DIR/node_modules/playwright-core" "$CODEXIA_E2E_CHROMIUM" \
+              "$RUNNER_TEMP/audit-site" "$PAGES_SCREENSHOTS"
+            CODEXIA_PAGES_SITE="$RUNNER_TEMP/audit-site" node --test scripts/audit/specifications.browser.mjs
+          ) > "$RUNNER_TEMP/pages-other-browser.log" 2>&1 &
+          other_pid=$!
+          status=0
+          wait "$portal_pid" || status=1
+          wait "$other_pid" || status=1
+          cat "$RUNNER_TEMP/pages-portal-browser.log"
+          cat "$RUNNER_TEMP/pages-other-browser.log"
+          exit "$status"
       - name: Verify manifests, links and public artifact scope
         run: node scripts/audit/portal.mjs verify "$RUNNER_TEMP/audit-site" "$PAGES_ORIGIN"
       - name: Bind the validated Pages artifact to its specification producer
@@ -463,6 +525,7 @@ jobs:
           name: repository-audit-preview
           path: ${{ runner.temp }}/audit-site
           include-hidden-files: true
+          compression-level: 1
           if-no-files-found: error
           retention-days: 3
   deploy:

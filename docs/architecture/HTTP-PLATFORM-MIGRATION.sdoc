@@ -18,6 +18,7 @@ TypeSpecからの生成、スキーマ変換と検査は `packages/http-contract
 本番 API と setup 専用 API は TypeSpec から生成した Fastify スキーマを使用する。
 `packages/http-contract/scripts/generate-fastify.mjs` は OpenAPI から `packages/api/src/generated/http-contract.json` を生成する。
 `check-generated` は OpenAPI と Fastify 用スキーマの両方の再生成差分を検査する。
+API package build は生成済み HTTP Contract を Fastify 公式 StandaloneValidator と StandaloneSerializer で事前コンパイルし、未追跡の `dist/generated/http-compiled/` に収録する。通常 API と setup API は同一の生成物を使用し、登録済み schema と schema registry の照合に失敗した場合は起動を失敗させる。実行時の再コンパイルや schema 検証の迂回は許可しない。body/header/path の既存非 coercion と query の coercion、追加属性・default の既存設定、status/media 別の serializer を維持する。生成コードは独立した正本ではない。
 各 route は operation ID で処理へ接続し、CORS preflight は登録済みの API/MCP パスと method に限定する。
 <<<
 

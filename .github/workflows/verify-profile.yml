@@ -237,7 +237,6 @@ jobs:
           path: |
             ${{ runner.temp }}/ci-evidence/browser-${{ matrix.group }}
             !${{ runner.temp }}/ci-evidence/browser-${{ matrix.group }}/report.json
-            !${{ runner.temp }}/ci-evidence/browser-${{ matrix.group }}/**/browser-coverage.json
             !${{ runner.temp }}/ci-evidence/browser-${{ matrix.group }}/requirements-trace/strictdoc/trace-report.json
             !${{ runner.temp }}/ci-evidence/browser-${{ matrix.group }}/requirements-trace/strictdoc/html/**
             !${{ runner.temp }}/ci-evidence/browser-${{ matrix.group }}/requirements-trace/strictdoc/json/**
