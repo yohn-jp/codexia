@@ -29,9 +29,9 @@ func TestRepositoryDeploymentConfigReadsOnlySelectedRepositoryScope(t *testing.T
 					return
 				}
 				switch r.URL.Path {
-				case "/repos/yohn-jp/codexia":
+				case "/repos/fixture-org/codexia":
 					githubTestJSON(t, w, githubTestRepository(githubTestTarget, map[string]any{"push": true}))
-				case "/repos/yohn-jp/codexia/actions/variables":
+				case "/repos/fixture-org/codexia/actions/variables":
 					if tc.forbidden {
 						w.WriteHeader(http.StatusForbidden)
 						return
@@ -106,10 +106,10 @@ func TestRepositoryDeploymentIdentityMatchesProtectedWorkflow(t *testing.T) {
 	t.Parallel()
 	origin, management := "https://codexia.example.test", "codexia-ssh.example.test"
 	config := repositoryDeploymentConfig{PublicOrigin: &origin, ManagementHostname: &management}
-	target := githubTarget{Owner: "yohn-jp", OwnerID: 299811358, RepoID: 1450072993, InstallationID: 186663740}
+	target := githubTarget{Owner: "fixture-org", OwnerID: 101, RepoID: 202, InstallationID: 317}
 	digest, err := config.identity(target)
 	require.NoError(t, err)
-	require.Equal(t, "c479d536b47898ad1a999923e75a1b483b08288c10dab10d4dc634acde80e121", digest)
+	require.Equal(t, "4f9c92d7fde91eae1b7d20a2386e96607bc4969460a9585f8fbae39ccd8db80c", digest)
 }
 
 func TestRepositoryDeploymentConfigPaginationIsCompleteAndFailClosed(t *testing.T) {
@@ -127,9 +127,9 @@ func TestRepositoryDeploymentConfigPaginationIsCompleteAndFailClosed(t *testing.
 		t.Run(tc.name, func(t *testing.T) {
 			g := newTestGitHubFixture(t, func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
-				case "/repos/yohn-jp/codexia":
+				case "/repos/fixture-org/codexia":
 					githubTestJSON(t, w, githubTestRepository(githubTestTarget, map[string]any{"push": true}))
-				case "/repos/yohn-jp/codexia/actions/variables":
+				case "/repos/fixture-org/codexia/actions/variables":
 					if r.URL.Query().Get("page") == "2" {
 						name := "UNRELATED_VARIABLE"
 						if tc.duplicate {

@@ -12,6 +12,8 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 8bd6eaef94959f7fada84b2c9309e995
 STATEMENT: >>>
+**採用済み追加要件:** `base` はOpenTofuと独立に同一PostgreSQL 17クラスタ内の専用State DB・Role・Schemaを準備し、既存Unix SocketのSCRAM認証で接続する。アプリroleとState roleの相互アクセスを拒否し、製品DB初期化・復元でStateを消去しない。既存Stateを無断初期化せず、公開gateを閉じる。 [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカル配備契約]
+
 [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 単一 Cloudflare Tunnel と製品公開分離] が管理経路と公開ゲートの契約を所有する。正式運用には統合実サービス受入を要する。
 
 Run from the separate bootstrap SSH account after host inspection and before application initialization. That account needs the declared Ansible privilege escalation to root; the rootless service account receives only the exact publication gate commands. Ansible switches to the service account for Podman and user-systemd operations and uses root for the protected PostgreSQL initializer and host gate installation. Use a private inventory and a reviewed checkout. Run the [LINK: DOC-DEPLOYMENT-ANSIBLE-BASE-SECRETS, `secrets` stage] first.

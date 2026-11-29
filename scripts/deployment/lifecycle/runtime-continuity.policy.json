@@ -1,0 +1,218 @@
+{
+  "format": "codexia-lifecycle-continuity-policy/v1",
+  "common": {
+    "apiHealth": "healthy",
+    "apiUnit": "active",
+    "apiWriterCount": 1
+  },
+  "checkpoints": {
+    "first-activation": {
+      "dlvIds": [
+        "DLV-R6-01"
+      ],
+      "previous": "absent",
+      "sentinel": "not-created",
+      "compare": {}
+    },
+    "better-auth-activation": {
+      "dlvIds": [
+        "DLV-R6-01"
+      ],
+      "previous": "absent",
+      "sentinel": "preserved",
+      "compare": {}
+    },
+    "same-digest-reapply": {
+      "dlvIds": [
+        "DLV-R8-01"
+      ],
+      "previous": "required",
+      "sentinel": "not-created",
+      "compare": {
+        "dbContainer": "unchanged",
+        "dbImage": "unchanged",
+        "volumes": "unchanged",
+        "apiContainer": "unchanged",
+        "apiImage": "unchanged",
+        "quadletSha": "unchanged",
+        "releaseSha": "unchanged"
+      }
+    },
+    "better-auth-same-digest": {
+      "dlvIds": [
+        "DLV-R8-01",
+        "DLV-R8-13"
+      ],
+      "previous": "required",
+      "sentinel": "preserved",
+      "compare": {
+        "dbContainer": "unchanged",
+        "dbImage": "unchanged",
+        "volumes": "unchanged",
+        "apiContainer": "unchanged",
+        "apiImage": "unchanged",
+        "quadletSha": "unchanged",
+        "releaseSha": "unchanged"
+      }
+    },
+    "missing-executor": {
+      "dlvIds": [
+        "DLV-R8-06"
+      ],
+      "previous": "required",
+      "sentinel": "preserved",
+      "compare": {
+        "dbContainer": "unchanged",
+        "dbImage": "unchanged",
+        "volumes": "unchanged",
+        "apiContainer": "unchanged",
+        "apiImage": "unchanged",
+        "quadletSha": "unchanged",
+        "releaseSha": "unchanged"
+      }
+    },
+    "private-backup-socket-restart": {
+      "dlvIds": [
+        "DLV-R8-08"
+      ],
+      "previous": "required",
+      "sentinel": "preserved",
+      "compare": {
+        "dbContainer": "changed",
+        "dbImage": "unchanged",
+        "volumes": "unchanged",
+        "apiContainer": "changed",
+        "apiImage": "unchanged",
+        "quadletSha": "unchanged",
+        "releaseSha": "unchanged"
+      }
+    },
+    "console-unconfigured": {
+      "dlvIds": [
+        "DLV-R8-07"
+      ],
+      "previous": "required",
+      "sentinel": "preserved",
+      "compare": {
+        "dbContainer": "unchanged",
+        "dbImage": "unchanged",
+        "volumes": "unchanged",
+        "apiContainer": "unchanged",
+        "apiImage": "unchanged",
+        "quadletSha": "unchanged",
+        "releaseSha": "unchanged"
+      }
+    },
+    "compatible-update": {
+      "dlvIds": [
+        "DLV-R8-04",
+        "DLV-R8-12"
+      ],
+      "previous": "required",
+      "sentinel": "preserved",
+      "compare": {
+        "dbContainer": "unchanged",
+        "dbImage": "unchanged",
+        "volumes": "unchanged",
+        "apiContainer": "changed",
+        "apiImage": "changed",
+        "quadletSha": "changed",
+        "releaseSha": "changed"
+      }
+    },
+    "backup-interruption-recovery": {
+      "dlvIds": [
+        "DLV-REC-04"
+      ],
+      "previous": "required",
+      "sentinel": "preserved",
+      "compare": {
+        "dbContainer": "unchanged",
+        "dbImage": "unchanged",
+        "volumes": "unchanged",
+        "apiImage": "unchanged",
+        "quadletSha": "unchanged",
+        "releaseSha": "unchanged"
+      }
+    },
+    "better-auth-compatible-update": {
+      "dlvIds": [
+        "DLV-R8-04",
+        "DLV-R8-13"
+      ],
+      "previous": "required",
+      "sentinel": "preserved",
+      "compare": {
+        "dbContainer": "unchanged",
+        "dbImage": "unchanged",
+        "volumes": "unchanged",
+        "apiContainer": "changed",
+        "apiImage": "changed",
+        "quadletSha": "changed",
+        "releaseSha": "changed"
+      }
+    },
+    "failed-candidate-rollback": {
+      "dlvIds": [
+        "DLV-R8-14"
+      ],
+      "previous": "required",
+      "sentinel": "preserved",
+      "compare": {
+        "dbContainer": "unchanged",
+        "dbImage": "unchanged",
+        "volumes": "unchanged",
+        "apiContainer": "changed",
+        "apiImage": "unchanged",
+        "quadletSha": "unchanged",
+        "releaseSha": "unchanged"
+      }
+    },
+    "better-auth-rollback": {
+      "dlvIds": [
+        "DLV-R8-14"
+      ],
+      "previous": "required",
+      "sentinel": "preserved",
+      "compare": {
+        "dbContainer": "unchanged",
+        "dbImage": "unchanged",
+        "volumes": "unchanged",
+        "apiContainer": "changed",
+        "apiImage": "unchanged",
+        "quadletSha": "unchanged",
+        "releaseSha": "unchanged"
+      }
+    },
+    "interrupted-recovery": {
+      "dlvIds": [
+        "DLV-R8-15"
+      ],
+      "previous": "required",
+      "sentinel": "preserved",
+      "compare": {
+        "dbContainer": "unchanged",
+        "dbImage": "unchanged",
+        "volumes": "unchanged",
+        "apiImage": "unchanged",
+        "quadletSha": "unchanged",
+        "releaseSha": "unchanged"
+      }
+    },
+    "required-off-vm-backup-failure": {
+      "dlvIds": [
+        "DLV-R8-11"
+      ],
+      "previous": "required",
+      "sentinel": "preserved",
+      "compare": {
+        "dbContainer": "unchanged",
+        "dbImage": "unchanged",
+        "volumes": "unchanged",
+        "apiImage": "unchanged",
+        "quadletSha": "unchanged",
+        "releaseSha": "unchanged"
+      }
+    }
+  }
+}

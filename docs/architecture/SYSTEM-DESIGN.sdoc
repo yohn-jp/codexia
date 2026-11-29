@@ -17,6 +17,9 @@ TITLE: Desktop frontend toolchain — independent acceptance gates
 [TEXT]
 MID: 766558a20337d9ceb2152b0b49e9c02f
 STATEMENT: >>>
+
+**初回配備IaCの採用済み目標:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrapとOpenTofu・PostgreSQL IaC]。専用 VM 上の一時 Node.js Bootstrap が公式cfから短寿命Account API Tokenを受け取り、OpenTofu Cloudflare Providerを利用する。OpenTofuのpg Backendは同じPostgreSQL 17クラスタのアプリから分離したDB/Roleに置き、State消失は実資源を同定したimportで復旧し、初回の独立Stateバックアップを必須化しない。VM初回構築は同一Ansible Roleをローカル実行する。R4〜R6はVMローカルのみ、R8も共通ローカル配備を先行し、後続のGitHub Actions → Tunnel → SSHは同一入口の起動adapterとする。GitHub Actions認定・Owner Passkey・公開ゲート/host lock・製品データの独立復旧は変更しない。設計決定は実環境受入ではない。
+
 The accepted Desktop Web toolchain is **TypeScript 7 (native compiler/type checking) + Vite 8 + vanilla-extract**, including `@vanilla-extract/css`, `@vanilla-extract/vite-plugin`, and `@vanilla-extract/recipes` for typed design tokens, Light/Dark/Paper theme contracts and component variants. React 19, Headless Tree and CodeMirror retain their existing responsibilities. Desktop workspace panels use react-resizable-panels. Vite remains the bundler; replacing it with Rsbuild or another bundler is not part of this decision. The iOS client remains native SwiftUI and does not share Web UI/CSS implementation.
 
 **WEB-01 — TypeScript 7 native compiler + Vite 8:** The compiler migration is implemented in the dependency manifests and workspace verification commands. Node ambient types are explicit; no TypeScript 5 fallback or diagnostic suppression is permitted. Acceptance requires workspace and test type checking, declaration emit, Core/Full builds and OCI, desktop/OAuth boundaries and browser verification. Exact-source CI evidence establishes acceptance for the integrated revision, not production deployment. See [#790](https://github.com/yohn-jp/codexia/issues/790).
@@ -148,7 +151,7 @@ STATEMENT: >>>
 
 [Mermaid 正本](https://github.com/yohn-jp/codexia/blob/main/docs/architecture/diagrams/system-2.mmd) · [Architecture Atlas](https://yohn-jp.github.io/codexia/architecture/?diagram=system-2)
 
-- **一つのデプロイ制御プレーン:** GitHub Actions → Cloudflare Access Service Auth → Cloudflare Tunnel → pinned OpenSSH → Ansible → rootless Podman Quadlet（採用済み移行目標）。[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 管理通信と製品公開の分離] に従い、Tailscale を廃止する。VM 上の polling updater、pull timer、別のリリース選択器、MCP によるデプロイは設けない。
+- **本番アプリ更新の単一配備制御プレーン:** VM内共通配備入口 → Ansible → rootless Podman Quadlet（採用済み目標）。後続ActionsはCloudflare Access Service Auth → Tunnel → pinned SSHから同一入口を起動する。初回専用VM/bootstrapとCloudflare資源の管理は別責務としてローカルNode/OpenTofu/Ansibleが所有する。[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 管理通信と製品公開の分離] に従い、Tailscale を廃止する。VM 上の polling updater、pull timer、別のリリース選択器、MCP によるデプロイは設けない。
 - VMの最小前提はAnsibleからのSSH到達と権限付きの構成変更。OSの適合性は`inspect`/`bootstrap`で検証する。初期導入では新規DBと既存DBの復旧を分け、Ansibleは256-bitの登録キー発行を管理するがownerを作成しない。本人はWorkersの`/console/setup`でPasskey登録を行い、保護された本番`deploy`の承認は別操作とする。`bootstrap`の構成収束、setup-only API、本人登録と本番activationは個別の段階であり、全経路の実装・受入を一括して完了扱いしない。
 - 通常更新は **DB migration fingerprint、persistence format、API epoch、Full profile、認証スキーマ互換性** を検証し、互換なイメージのみ自動適用できる。互換でないものは承認済み別手順に隔離する。
 - 変更前バックアップ、host lock、停止、適用、health、失敗時の既知良好イメージへの復帰を一つのトランザクションとして扱う。コンテナーだけを戻してデータ変更が巻き戻ったと主張しない。
@@ -187,7 +190,7 @@ TITLE: 運用の責務境界
 [TEXT]
 MID: 17e6f5e32286b2b317fa45ccfc2ffe82
 STATEMENT: >>>
-[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-運用サイクルと実行主体全操作の責務境界, 本番Deploymentライフサイクル] が外部基盤準備、Bootstrap、本人登録、初回起動、バックアップ設定、通常更新、障害・復旧、終了の実行主体と受入境界を所有する。純新規構築はVM内部資格情報生成と通常Backend起動までで成立する。通常バックアップはowner ConsoleとVM内の実行主体に一本化し、復旧鍵と必要な復旧情報は独立したoperator custodyとする。GitHub Actionsは配備・検証のための制御面であって、バックアップ設定・復旧秘密の正本ではない。既存データの保全・独立復元の運用受入は引き続き必須である。
+[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-運用サイクルと実行主体全操作の責務境界, 本番Deploymentライフサイクル] が外部基盤準備、Bootstrap、本人登録、初回起動、バックアップ設定、通常更新、障害・復旧、終了の実行主体と受入境界を所有する。純新規構築はVM内部資格情報生成と通常Backend起動までで成立する。通常バックアップはowner ConsoleとVM内の実行主体に一本化し、復旧鍵と必要な復旧情報は独立したoperator custodyとする。GitHub ActionsはCI認定と後続R8の起動adapterであって、バックアップ設定・復旧秘密の正本ではない。既存データの保全・独立復元の運用受入は引き続き必須である。
 <<<
 
 [[/SECTION]]

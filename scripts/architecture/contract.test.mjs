@@ -43,6 +43,7 @@ function threatRisks(status = 'unchecked') {
     'codexia-edge-operations-plane',
     'codexia-backup-key-restore',
     'codexia-public-pages-disclosure',
+    'codexia-iac-state-credentials',
   ].map((id, index) => ({
     category: id,
     risk_status: status,
@@ -64,6 +65,10 @@ test('LikeC4 export keeps approved element boundaries and trust relationships', 
     id: 'untrusted', source: { model: 'web' }, target: { model: 'codexia.backupExecutor' },
   };
   assert.throws(() => validateLikeC4Export(crossedPlane), /web -> codexia\.backupExecutor/u);
+
+  const stateLeak = likeC4Export();
+  stateLeak.relations.stateLeak = { source: { model: 'codexia.fastify.persistence' }, target: { model: 'codexia.state' } };
+  assert.throws(() => validateLikeC4Export(stateLeak), /codexia\.fastify\.persistence -> codexia\.state/u);
 
   const directShell = likeC4Export();
   directShell.relations.webToSsh = {

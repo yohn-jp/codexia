@@ -1,13 +1,19 @@
 flowchart TD
-    PRE["VMはAnsibleからSSH接続可能<br/>sudo・適合OS・管理経路あり"] --> INPUT["保護環境の接続先・ホスト鍵pin / Gitの共通設定<br/>新規 or 既存復旧モードを宣言"]
+    PRE["専用VMへ独立SSH接続<br/>Ubuntu・sudo・host pinを確認"] --> NODE["一時Node.js Bootstrap<br/>公式cf Device Flow"]
+    NODE --> INPUT["対象Repo/Account/Zoneと所望HCLを承認<br/>新規 or 既存復旧を宣言"]
     INPUT --> CHECK{"inspect: 対象・DB/volume・復旧意図は一致?"}
     CHECK -->|不明/不一致| STOP1["停止: 既存状態を破棄・初期化しない"]
-    CHECK -->|はい| BOOT["Ansible bootstrap<br/>host → secrets → base → auth-runtime"]
+    CHECK -->|はい| HOST["VMローカルAnsible<br/>host → secrets → base / PostgreSQL17"]
+    HOST --> STATE["OpenTofu pg Backend<br/>専用DB/Role・既存State確認"]
+    STATE --> CF["公式cf短寿命Token → OpenTofu<br/>既存資源import → plan → 承認apply"]
+    CF -->|不明/衝突| STOP1
+    CF -->|同一性・再観測OK| BOOT["VMローカルAnsible auth-runtime<br/>Tunnel・Access接続を検証"]
     BOOT --> DB{"正本のDB状態"}
     DB -->|空・新規構築を承認済み| EMPTY["初回登録待機状態へ"]
     DB -->|既存ownerを復旧済み| RESTORED["既存owner/Passkey/clientを検証<br/>新しい初期キーは生成しない"]
     DB -->|復旧途中/不整合| STOP2["停止: 復旧が先<br/>セットアップ画面でownerを再作成しない"]
-    EMPTY --> GRANT["CSPRNG 256-bitの一回限りキーを発行<br/>hash保存・秘密経路で所有者に渡す"]
+    EMPTY --> FRONT["認定済みFull Frontendをローカル配備<br/>Worker version・route・identity確認"]
+    FRONT --> GRANT["CSPRNG 256-bitの一回限りキーを発行<br/>hash保存・秘密経路で所有者に渡す"]
     GRANT --> SETUPONLY["通常Frontend + 同じFull Backendのsetup-only API<br/>既存Access・Tunnel経路"]
     SETUPONLY --> KEY["所有者本人: ブラウザーでキー入力"]
     KEY --> PASS{"キー検証・WebAuthn Passkey ceremony"}
@@ -18,9 +24,9 @@ flowchart TD
     CLIENT -->|不整合| STOP3["停止: 本番公開しない<br/>登録結果の再検証"]
     CLIENT -->|準備完了| PREP["保護されたactivation preparation<br/>setup-only停止・初回本番配備承認待ち"]
     RESTORED --> PREP
-    PREP --> CERT{"認証済みmain Full digest/証明書<br/>互換Frontend・DB/認証/公開承認OK?"}
+    PREP --> CERT{"VMローカル共通R6 preflight<br/>認証済みmain Full digest/証明書<br/>互換Frontend・DB/認証/公開承認OK?"}
     CERT -->|いいえ| STOP4["停止: セットアップ以外の業務APIは公開しない"]
-    CERT -->|はい| DEPLOY["保護された初回activation<br/>互換UIを再確認してBackend deploy"]
+    CERT -->|はい| DEPLOY["VMローカル初回activation<br/>互換UIを再確認してBackend deploy"]
     DEPLOY --> HEALTH{"API・認証・Tunnel・UI正常?"}
     HEALTH -->|いいえ| STOP5["停止/切戻し・transaction復旧<br/>owner DBは初期化しない"]
     HEALTH -->|はい| ACT["setup APIの登録権限を無効化<br/>通常のownerログイン・/consoleへ"]

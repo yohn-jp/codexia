@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: 41d0f9dadb866105a57d7d8d6132e57a
-TITLE: Protected production Bootstrap workflow
+TITLE: 初回本番導入のローカル運用
 UID: DOC-DEPLOYMENT-PRODUCTION-BOOTSTRAP
 OPTIONS:
   ENABLE_MID: True
@@ -12,60 +12,24 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 12f0d31e9e43198819376eae71605c19
 STATEMENT: >>>
-[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 単一 Cloudflare Tunnel と製品公開分離] が管理経路と公開ゲートの契約を所有する。正式運用には統合実サービス受入を要する。
+初回導入の運用手順は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] を正本とする。R4・R5・R6 は専用VM内で完結する。GitHub App、保護Environment、管理Tunnel経由のSSH、配備Actionsは初回の前提としない。CIによる exact-source 認定と不変成果物の取得・検証は維持する。R8も同じローカル配備を先行し、後続のActionsは同一入口を呼び出す。
 
-Provision a VM, enroll its first owner through the normal frontend and activate the certified Backend. The activation ends at ACTIVE. Complete the independent restore drill after configuring backups to establish operational acceptance. [LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, Initial deployment] owns the input and recovery contract. [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, Deployment lifecycle] owns route selection. The accepted replacement management path is GitHub Actions → Cloudflare Access Service Auth → Cloudflare Tunnel → pinned OpenSSH → Ansible → rootless Podman Quadlet.
+[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 配備ライフサイクル] が経路選択と公開ゲートを、[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初回導入] が入力と復旧を所有する。R6の到達状態はACTIVEであり、通常バックアップを構成し独立復元を実証して初めてACCEPTEDとなる。設計採用は実サービス受入済みを意味しない。旧Go CLIと初回専用Workflowを新規運用に使用しない。
 <<<
 
 [[SECTION]]
 MID: 7289693834063c1a8a9a4c98c60bf951
 UID: DOC-DEPLOYMENT-PRODUCTION-BOOTSTRAP-guided-initial-deployment
-TITLE: Guided initial deployment
+TITLE: 初回導入
 
 [TEXT]
 MID: 70dea02104b62424998e7344b56480c5
 STATEMENT: >>>
-Use the [LINK: DOC-DEPLOYMENT-CODEXIACTL, initial deployment CLI] from a pinned OpenSSH session on the target Ubuntu 26.04 x86-64 VM. It prepares the inputs below and invokes the existing protected workflows. The individual steps in this runbook are available for diagnosis and independent recovery. Operator approval and owner enrollment remain mandatory; Environment reviewers and Prevent self-review are optional. Both deployment Environments must restrict deployment to branch main only.
+専用Ubuntu VMに、提供者コンソール等で独立に確認したhost keyを用いてSSH接続する。認定済みの不変Bootstrap成果物のsource・digest・署名証跡を検証し、VM内で一時Node.js Bootstrapを起動する。具体的な配布・起動コマンドは実装と認定時に確定し、未実装のコマンドを手順として扱わない。
 
-On your trusted workstation, select a published immutable official CLI version that has passed the single Tunnel deployment acceptance, including when deploying a fork.
-Keep formal operation on hold if the [Codexia releases](https://github.com/yohn-jp/codexia/releases) lack an accepted version.
-Use the official CLI publisher for the download and attestation.
-Set `vX.Y.Z` to the exact accepted tag and use an up-to-date GitHub CLI to verify the release and binary provenance.
+公式cf Device FlowでCloudflareの対象・権限を確認し、短期Account API Tokenを発行する。共通Ansibleのhost/secrets/baseでPostgreSQL 17と独立State DB/Roleを準備し、OpenTofuが承認されたHCLにより対象資源をplanし、必要な既存資源をimportしたうえでapplyする。別source・不明な資源・過剰権限・未承認差分は停止する。独立SSH経路は維持する。
 
-```sh
-tag=vX.Y.Z
-repo=yohn-jp/codexia
-gh release verify "$tag" --repo "$repo"
-gh release download "$tag" --repo "$repo" \
-  --pattern codexiactl-linux-amd64 --pattern codexiactl-linux-amd64.sha256
-sha256sum --check --strict codexiactl-linux-amd64.sha256
-gh attestation verify ./codexiactl-linux-amd64 --repo "$repo" \
-  --signer-workflow "$repo/.github/workflows/publish-codexiactl.yml" \
-  --source-ref "refs/tags/$tag" --deny-self-hosted-runners
-```
-
-Copy the binary and checksum to the VM over the independently verified SSH connection. Run these commands from the receiving directory as the deployment administrator.
-
-```sh
-sha256sum --check --strict codexiactl-linux-amd64.sha256
-chmod 0700 codexiactl-linux-amd64
-./codexiactl-linux-amd64 version
-./codexiactl-linux-amd64 init
-```
-
-The release identifies its official source and version. The official publisher provisions the public Codexia GitHub App and binds its public Client ID to release builds using `CODEXIACTL_GITHUB_APP_CLIENT_ID`. On the official App installation page, choose **Only select repositories** and select the intended `codexia` repository. In the browser Device Flow, sign in as a user authorized to operate that repository. The CLI confirms one discovered repository or prompts you to choose among eligible repositories. Review the selected repository, protected `main`, VM and public origin before approving. The same steps apply to the publisher's repository and to forks. See the [App installation page](https://github.com/apps/codexiactl/installations/new) and the [LINK: DOC-DEPLOYMENT-CODEXIACTL-41-github公式-app-による認証配備対象の発見, GitHub authentication and target discovery contract].
-
-Keep your existing verified SSH connection available and have an independently verified host key fingerprint ready to compare with the observed keys. The CLI uses Cloudflare’s official headless Device Flow and verifies the host connector from the independently pinned session. If optional Environment reviewers are configured, use the GitHub approval UI for the runs the CLI identifies.
-Use `init` alone for normal first installation. `doctor`, `init --plan` and `status` are optional read-only diagnostics; do not require them before init. A missing connector on a fresh VM is a planned installation, not an installation failure. CTL must show the configuration source and missing-input form, exact planned changes, permission requirements and safe recovery conditions.
-The read-only inspection can report that the selected CLI version could not complete Workers route and domain inventory.
-For an authorized deployment, use the credential and resource approvals within `init` to complete that observation and review the exact changes.
-Resolve other target and permission conflicts before continuing.
-After interruption, retain the checkpoint and resume `init` from the same VM and administrator account after reconciling any pending operation reported by the CLI.
-Follow the [LINK: DOC-DEPLOYMENT-CODEXIACTL-43-cloudflare管理認証配備用資格製品-access-を分離, Cloudflare provisioning and recovery contract] for interrupted provider credential issuance.
-
-After the CLI confirms the normal frontend and the registration-only API and hands off the Owner Setup Grant, the owner opens the normal `/console/setup` page. Use the existing protected procedures below after owner registration.
-
-Before changing protected GitHub Settings, arrange an exclusive administrative window for both Environments. Pause other administrators, integrations and automated credential writers for the window. The CLI acquires one create-only coordination marker in `codexia-bootstrap` for both Environments. GitHub's Secrets endpoint uses create-or-update semantics. Stop if exclusive administrative access cannot be established. Resume an interrupted write from the same VM and administrative account with the existing checkpoint. Reconcile an unmatched marker through the authorized GitHub maintenance operation.
+認定済みFull Backend/Frontendを取得し、同じローカル入口でR4からR6まで進める。初回設定のためのGitHub保護設定書込みを要求しない。
 <<<
 
 [[/SECTION]]
@@ -73,29 +37,16 @@ Before changing protected GitHub Settings, arrange an exclusive administrative w
 [[SECTION]]
 MID: 76010b8b4da141471f4b87820c23e269
 UID: DOC-DEPLOYMENT-PRODUCTION-BOOTSTRAP-establish-deployment-access
-TITLE: Establish deployment access
+TITLE: 配備先と資格の確認
 
 [TEXT]
 MID: b0f8e76da892707a613c9c7dc5f25e48
 STATEMENT: >>>
-Use GitHub Environments restricted to branch main; required reviewers and Prevent self-review are optional. Explicit operator approvals remain mandatory. The protected runners reach the VM through the dedicated Access Service Auth hostname on the shared Tunnel. The independent bootstrap administrator must have noninteractive sudo. Obtain the VM's SSH host key through the provider console or an independently authenticated channel. Provision the administrator's public SSH key on that account. Provision a separate deployment identity for the rootless service. R4 derives its public half inside the runtime Environment, installs it on the target, and verifies a real runtime login against the same VM identity.
+初回は独立に確認されたVM host key、承認済み運用者とsudo、rootless runtime identityを使用する。Gitのexact-source製品契約からWeb/iOS/OAuth識別子を取得し、配備先のrepository/owner ID、公開origin、Cloudflare account/zone/tunnel、Access対象、管理hostnameおよびVM/DB identityを観測して照合する。配備先の設定はVM内で保護し、環境非依存成果物に埋め込まない。
 
-| Location | Inputs | Who supplies them |
-| --- | --- | --- |
-| Repository Variables | `CODEXIA_PUBLIC_ORIGIN`, `CODEXIA_MANAGEMENT_HOSTNAME` | CTL reads, prompts for missing values, validates and writes only after approval. The same configuration identity binds build and deployment; see [LINK: DOC-DEPLOYMENT-CODEXIACTL, CTL configuration contract]. |
-| Exact-source product contract in Git | Desktop callback path and scopes, Web/iOS/introspection client IDs, rootless UID/GID | Maintainers review product changes in a PR. |
-| `codexia-bootstrap` | Variables `CODEXIA_BOOTSTRAP_HOST`, `CODEXIA_BOOTSTRAP_SSH_USER`, `CODEXIA_BOOTSTRAP_SSH_KNOWN_HOSTS`. Secrets `CODEXIA_BOOTSTRAP_SSH_PRIVATE_KEY`, `CODEXIA_SSH_ACCESS_CLIENT_ID`, `CODEXIA_SSH_ACCESS_CLIENT_SECRET`. | The CLI verifies the independent administrator and registers its separate key and bootstrap Service Token. |
-| `codexia-production` | Deployment SSH key, host pin, management hostname and separately scoped SSH Service Token in [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT-protected-inputs, Push deployment] | Runtime operator. The separately protected private key stays in this Environment. |
-| Bootstrap and production observers | Variable `CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET`, Secrets `CODEXIA_DEPLOYMENT_CLOUDFLARE_READ_TOKEN`, `CODEXIA_ACCESS_CLIENT_ID`, `CODEXIA_ACCESS_CLIENT_SECRET` | The target JSON carries canonical `repository`, numeric `repositoryId` and `ownerId`, the certified `origin`, and the observed `accountId`, `zoneId`, `tunnelId`, `authorPolicyId`, `ciPolicyId`, `sshHostname`, `sshPolicyId`, `tunnelTeamName` and `publicProtocolEnabled`. The normal frontend release uses its separate Worker publication credential and checks its account against this target. |
-| VM host connector | Root-owned protected connector credential | The CLI obtains the credential for the observed Tunnel and supplies it to the host systemd service before R4. |
-| `codexia-bootstrap`, R5 grant issuance | Variable `CODEXIA_OWNER_SETUP_AGE_RECIPIENT` | Owner provides an independently verified age public key for delivery of the registration grant. |
-| `codexia-bootstrap` | Variables `CODEXIA_BOOTSTRAP_ENABLED` and `CODEXIA_DATABASE_INITIALIZATION_APPROVED` | Operator enables the requested operation. Database initialization requires its own approval and dispatch selection. Both gates default closed. |
+R4の秘密はVM内で生成・保護する。既存DBがある場合は既存の識別子と資格を照合し、不足・不一致は停止する。State専用DB/Role、暗号鍵および製品DB/Roleの分離はローカルBootstrap正本に従う。R5のage公開鍵はowner本人に独立に確認する。
 
-The controller builds a single-host Ansible inventory in a private runner directory. R4 verifies the active host connector and installs the closed publication gate. On a fresh target the VM generates the PostgreSQL admin, application and auth-role passwords, Better Auth secret and OAuth introspection secret. On an existing target, the VM checks its existing identities and values. Missing credentials with existing data, a connector identity mismatch, a UID conflict or an unverified DB state require reconciliation before proceeding.
-
-Before enabling these workflows on an existing installation, review the repository and owner IDs, the repository's verified configuration identity and the live Cloudflare topology. Review and reconcile the protected Cloudflare target through the [LINK: DOC-DEPLOYMENT-CODEXIACTL, CLI registration process]. Existing credentials stay in their protected Environments while their use is verified. The workflow rejects an unbound target or a value copied from another repository. Use a fresh lifecycle Preflight after reconciling the Variables.
-
-For an existing VM, preserve its independently authenticated SSH path during migration. After the new management route, its two authorization boundaries, and the closed publication gate are demonstrated, the owner approves removal of the old connector and its dedicated credentials. If an interrupted deployment still has a journal from the old runtime, use the source that created the journal and the existing protected recovery procedure before this cleanup.
+後続のActions R8経路を導入する場合に限り、対象repository/mainに限定した保護Environment、専用SSH鍵、管理Access Service Tokenを構成する。秘密はOpenTofuとBootstrapからGitHub Environment Secretsへ直接登録し、競合する書込みを禁止する。既存資格を照合し、登録・認証が確認できない場合は停止する。初回導入をこの設定に依存させない。
 <<<
 
 [[/SECTION]]
@@ -103,15 +54,14 @@ For an existing VM, preserve its independently authenticated SSH path during mig
 [[SECTION]]
 MID: 8f7ecb7df289d7bdd37e3035297cdb03
 UID: DOC-DEPLOYMENT-PRODUCTION-BOOTSTRAP-read-only-lifecycle-preflight
-TITLE: Read-only lifecycle preflight
+TITLE: 読取り専用Preflight
 
 [TEXT]
 MID: 194ce061653fe1ad27dfefae5682032c
 STATEMENT: >>>
-1. Run [Production Bootstrap](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/production-bootstrap.yml) with `mode=preflight` to check the pinned administrator login, sudo and generated inventory. This connection test takes no DB passwords, Tunnel token, recovery credentials or release identifiers.
-2. Open [Production Access Preflight](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/production-preflight.yml) on main. Select `mode=lifecycle`, an intent and the management identity. Select `bootstrap` for R4 and the two R5 owner operations, and `runtime` for initial frontend publication and R6. For R6 supply the approved UTC window via `window_start` and `window_end`. When observing an existing writer, the prior publisher reference can identify its installed certificate.
-3. Review the candidate route, target, blockers, required approvals and window in the redacted plan. Preflight resolves the certified Backend and compatible Full frontend from CI evidence. A plan whose only blocker is approval can be reviewed. Missing evidence or unresolved source identity stops the operation.
-4. Pass that successful Preflight's run ID as `preflight_run_id` to the owning workflow. The workflow retrieves attempt 1 from the same repository, main SHA and management identity, recertifies the candidate and repeats the live observations in the production queue. After state changes or a rerun, start a new Preflight dispatch and review its new ID.
+VM内の読取り専用観測により対象のrepository/owner ID、source SHA、認定済みFull成果物のdigest、host・cluster/OID・Cloudflare・owner状態を照合する。操作intent、対象、必要な承認、期限付き実行窓を結んだplanを提示し、運用者が明示的に承認する。候補が未認定、不一致、観測不能の場合は停止する。
+
+共通配備処理はhost lock取得後に同じ証跡とlive stateを再観測する。source、対象または観測が変化した場合は再承認する。CIのproducer/run証跡は保持するが、初回のplan発行・承認・実行にActionsのrun IDを要求しない。
 <<<
 
 [[/SECTION]]
@@ -119,20 +69,20 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 4d78e1bc54e322b975dc8fe809c8e496
 UID: DOC-DEPLOYMENT-PRODUCTION-BOOTSTRAP-run-r4-and-r5
-TITLE: Run R4 and R5
+TITLE: R4・R5・R6の実行
 
 [TEXT]
 MID: 6a430cdb64890e41124f88c7c8ada887
 STATEMENT: >>>
-| Operation | Workflow and inputs | Evidence to review |
+| 操作 | VM内の実行入口 | 受入条件 |
 | --- | --- | --- |
-| R4 VM and DB | Production Bootstrap, `mode=bootstrap`, reviewed administrator Preflight ID and `BOOTSTRAP_CODEXIA`. Select `initialize_database` only for separately authorized initialization. | Pinned host, actual service-account SSH, approved DB identity and internally generated credentials. No backup destination, escrow, or recovery proof is required. |
-| R5 initial frontend | After R4, select a new runtime Preflight for `intent=install`. Run the existing [Frontend release](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/frontend-release.yml) with its ID and `PUBLISH_INITIAL_FRONTEND`. | Owner pending, ordinary writer absent and certified archive on the normal Worker. |
-| R5 issue grant | Obtain a fresh administrator plan. Run Production Bootstrap with `mode=owner-setup`, the run ID and `OWNER_SETUP_CODEXIA`. | The setup-only API verifies the edge and client bindings. Deliver the [LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME-first-owner-through-the-browser, encrypted handoff] to the owner for Passkey registration at `/console/setup`. |
-| R5 prepare activation | Observe the enrolled owner in a new administrator plan. Run `mode=prepare-activation` with that ID and `OWNER_SETUP_CODEXIA`. | Owner and clients verified, setup-only API stopped, publication gate closed, clean API slot. No initial backup or independent restore gate. |
-| R6 first Backend | Obtain a fresh runtime Preflight for `intent=install` with a valid window. Use [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT-first-application-activation, protected Backend activation] with that run ID, `ACTIVATE_CODEXIA_BACKEND`, and the protected first-install, DB-use and push approvals. | Exact candidate, compatible deployed frontend, same prepared owner, verified live DB/Auth/ledger, readiness and external Console. First configure and verify ordinary backup/recovery before accepting routine production operation; then R8 is available. |
-| R6 existing-owner adoption | For a clean API slot and **existing verified Better Auth owner**, request a fresh runtime Preflight with `intent=adopt` and an approved UTC window. Supply a matching independent preservation receipt through the existing protected Preflight authority; use the Backend activation workflow with `ADOPT_EXISTING_CODEXIA_BACKEND`. Enable only `CODEXIA_DATABASE_ADOPTION_APPROVED=true` and ordinary push deployment; both initial-install and database-initialization approvals must remain false. | Verify host, cluster/OID, Auth schema, owner Passkey, settings, secrets, preserved-data binding and compatible Frontend before activation. Do not create or re-register an owner, initialize an existing database or bypass the Tunnel publication fence. |
-| After ACTIVE, provision backups | Prepare the [LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, protected VM policy and public recovery recipient], then run Production Bootstrap with `mode=provision-backups`. Leave the initialization and lifecycle approval inputs empty or disabled. | The existing `codexia-production` runtime identity installs the executor from the admitted Full image. The owner selects and verifies the destination in the Console. |
+| R4 | 承認済みhost/secrets/base/DB準備 | host・DB identity、内部資格、明示的DB初期化承認。新規にバックアップ前提を課さない。 |
+| R5 Frontend | 認定済み不変Frontendを通常Workerへ配備 | source/digest、origin・Access・Tunnel経路、owner pending、通常writer不在。 |
+| R5 owner | setup-only APIと一回限りgrant | [LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME-first-owner-through-the-browser, 暗号化引渡し] と本人Passkey登録。 |
+| R5 activation準備 | ownerとclientを再観測しsetup-only停止 | 公開ゲート閉、clean API slot。 |
+| R6 | [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT-first-application-activation, 共通Backend初回activation] | exact候補、互換Frontend、owner、DB/Auth/ledger、独立の初回・DB使用・公開承認、readinessと外部Console。 |
+| 既存owner採用 | adopt intent・独立保全証跡の照合 | 既存ownerとDBを維持し再登録・初期化禁止。 |
+| ACTIVE後 | Consoleの通常バックアップ設定・独立復元 | REQ-DATA-005とDB単独復元を含むACCEPTEDの実証後に通常運用・R8へ進む。 |
 <<<
 
 [[/SECTION]]
@@ -140,18 +90,14 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 82d137661d9e9fd5c962b7a2cb2bf8ba
 UID: DOC-DEPLOYMENT-PRODUCTION-BOOTSTRAP-publishing-the-normal-frontend-for-first-owner-enrollment
-TITLE: Publishing the normal frontend for first-owner enrollment
+TITLE: 初回owner登録用の通常Frontend公開
 
 [TEXT]
 MID: 0ba5234eb6049eb1e890b8c75e440d6f
 STATEMENT: >>>
-The normal Full frontend contains the Desktop `/console/setup` route.
-After approved CodexiaCTL convergence, verify the canonical Worker and required scriptless exclusions with a fresh protected Preflight.
-Keep the public OAuth/MCP Bypass disabled until the required runtime acceptance.
-On a first publication, the protected R5 workflow stages the certified assets as an undeployed Worker version and validates the archive, version identity and Access routes before promotion.
-It checks the monotonic Frontend identity and reconciles the immutable release record.
-A retry after an interrupted upload or record write requires fresh observation.
-The same Worker serves the owner after activation.
+認定済みの環境非依存Full Frontendを通常Workerの未配備versionとしてstageする。配備元source・archive digest・version identity・配備先origin/OAuth設定、Access/Tunnelの正規経路と互換性を照合してから公開する。専用setup UI、環境別再ビルド、旧Mobile Webを導入しない。
+
+R5はowner登録に必要な公開面のみを許可し、通常writerを開始しない。R6は同じ認定済みFrontendを使用し、再ビルド・再公開を前提としない。中断や差分は再観測し、同じhost lockと公開ゲートの契約に従う。
 <<<
 
 [[/SECTION]]
@@ -159,7 +105,7 @@ The same Worker serves the owner after activation.
 [[SECTION]]
 MID: 5cab96bb5f200068d5deb705954afcb6
 UID: DOC-DEPLOYMENT-PRODUCTION-BOOTSTRAP-interrupted-installations-and-recovery
-TITLE: Interrupted installations and recovery
+TITLE: 中断と復旧
 
 [TEXT]
 MID: 20cd0e7d72bacd0621c95b5f6ffcc21f

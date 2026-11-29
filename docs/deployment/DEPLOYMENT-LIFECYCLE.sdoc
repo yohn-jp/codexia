@@ -16,7 +16,7 @@ STATEMENT: >>>
 
 [LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計]を上位とする。[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初期導入]はVM収束・owner登録、[LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 互換更新]は通常更新、[LINK: DOC-DEPLOYMENT-IAC, IaC]はAnsibleの所望状態、[LINK: DOC-DEPLOYMENT-BACKUP, Backup]は保全・復元、[LINK: DOC-VERIFICATION-CI-CD, CI/CD]はexact-source証明を所有する。本書はこれらを合成する横断契約であり、個別機能の第二正本を設けない。[LINK: DOC-DEPLOYMENT-PRODUCTION-BOOTSTRAP, Production Bootstrap]と[LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Push deployment]は運用手順である。状態遷移に対する検証義務の全量と証拠配置は [LINK: DOC-VERIFICATION-DEPLOYMENT-LIFECYCLE-VERIFICATION, 配備ライフサイクルの状態遷移検証契約] が所有し、状態・経路・許可条件そのものは本書および各領域正本を優先する。
 
-**非目標:** VM提供基盤そのものの構築、既存Ansible・backup・release検証の再実装、別writer・pull updater・常駐Deployment controllerの追加、互換性チェックの緩和、Web/MCPへのインフラ操作権限付与、暗黙のデータ削除、非互換releaseの協調Cutover・自動移行・汎用Migration executor。Codexia 固有 Cloudflare 資源は CTL の承認済み初回構築・必要変更に限定し、共有 Access policy、IdP、zone/WAF は account owner の管理権限に残す。移行後の唯一のVM管理経路は GitHub Actions → Cloudflare Access Service Auth → Cloudflare Tunnel → pinned OpenSSH → Ansible → rootless Podman Quadlet とする。次節の採用済み目標に従い、Tailscale は廃止する。
+**非目標:** VM提供基盤そのものの構築、既存Ansible・backup・release検証の再実装、別writer・pull updater・常駐Deployment controllerの追加、互換性チェックの緩和、Web/MCPへのインフラ操作権限付与、暗黙のデータ削除、非互換releaseの協調Cutover・自動移行・汎用Migration executor。Codexia 固有 Cloudflare 資源は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrapとOpenTofu・PostgreSQL IaC] の OpenTofu で承認済みの初回構築・必要変更に限定し、共有 Access policy、IdP、zone/WAF は account owner の管理権限に残す。移行後の唯一のVM管理経路は GitHub Actions → Cloudflare Access Service Auth → Cloudflare Tunnel → pinned OpenSSH → Ansible → rootless Podman Quadlet とする。次節の採用済み目標に従い、Tailscale は廃止する。
 <<<
 
 [[SECTION]]
@@ -31,9 +31,9 @@ STATEMENT: >>>
 
 | 責務 | 所有先 |
 | --- | --- |
-| 初回本人認証・限定資格の自動発行/登録 | [LINK: DOC-DEPLOYMENT-CODEXIACTL, CTL] の公式 cf Device Flow と既存 GitHub App。SSH 転送禁止 |
-| Codexia 固有 DNS、管理 hostname、単一 Tunnel ingress、Access app/専用 policy、空 Worker/routes | CodexiaCTL §4.3、公式 cf。管理 app は SSH 専用 Service Auth のみ。共有資源と Worker version/deployment は対象外 |
-| 管理接続 | CTL が最初の独立認証済み SSH 上で承認された基盤 cloudflared を起動。Runner は protected Environment の用途別 Service Token と pinned OpenSSH。通常は CLI 非依存 |
+| 初回本人認証・限定資格 | [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカル配備契約] の公式cf Device Flow。GitHub Appは将来のActions設定時のみ |
+| Codexia固有DNS/Tunnel/Access/専用policy/Service Token/空Worker/routes | OpenTofu/HCL。共有資源とWorker version/deploymentは対象外 |
+| 管理接続 | 独立認証済みSSHによるVMローカル操作。将来のR8 Runnerのみ用途別Service Tokenとpinned OpenSSH |
 | 製品公開遮断 | 既存 Ansible lifecycle が所有する VM-local gate。標準 systemd .socket/.service と systemd-socket-proxyd を第一候補に適格性を実証 |
 | API / DB / backup | 既存 rootless Podman Quadlet、PostgreSQL、host lock、既存 backup producer と transaction/recovery intent |
 
@@ -53,7 +53,7 @@ STATEMENT: >>>
 
 **管理経路の実サービス適格性（統合受入の条件）:** 製品実装と各系統の適格性試験は独立して並行できる。 対象 owner が明示承認した Cloudflare account/zone、Ubuntu 26.04 x86-64/Podman/systemd VM と GitHub repo/保護 Environment で実証する。既存の本番予定環境を対象にできる。既存データ・有効な資格・独立した復旧経路を保全し、閉鎖・障害・再起動・復元の試験に既存の排他・保全・復旧条件を適用する。固定版 cloudflared/ProxyCommand の実非対話 SSH、host pin、鍵認証、Ansible ping・実ファイル転送・通常の最大級 playbook/再接続を実行する。未認証・誤 token・別 repo/用途 token・誤 host pin・誤 SSH key を拒否する。同一 VM の両 Environment の SSH token は専用 Access app で受理し、保護 Environment への登録・使用、bootstrap/runtime の OS 利用者と鍵・sudo/rootless の分離は独立に検証する。製品 API/DB 不在でも管理接続を確立し、公開ゲートを実際に閉鎖したまま API 起動・失敗・既存接続・再起動/中断・回復を試し、外部公開を拒否し続け、同じ管理接続で再開できることを示す。R5 限定公開、R6/R8 の readiness 前拒否、正常公開、rollback/restore、直接 origin 迂回不可を確認する。公式 WebSocket の制約と長時間接続/転送を含め、固定版の service-token 認証に browser fallback がないことを確認する。局所的な socket proxy の実動作のみで全ゲートを合格にしない。実サービスを証明できなければ適格性を未成立と記録し、統合受入・正式運用を保留する。設計 PR の受入は規範的文書・設計モデルと既存 CI の整合で判定し、この実サービス適格性と製品実装の受入を設計のマージ条件に混同しない。
 
-**統合移行・撤去:** 認証/資格発行/Cloudflare 専用資源の構築と管理 SSH/公開ゲートを独立した作業単位で並行実装し、同一の認定 source で統合する。統合受入には両系統の実サービス適格性の実証を要する。Workflow/Ansible/backup/recovery/preflight/CTL/credential contract/CI impact/LikeC4・Threagile/Atlas・関連設計の消費先を同じ変更で切り替える。Codexia 固有 Cloudflare 資源の Terraform 実装と初回 Worker version の Terraform upload、旧 Tunnel Quadlet の停止を前提とする gate と旧管理実装・依存・検証・設定入力・Secret 名を撤去し、不要な第二管理経路を残さない。実環境切替には対象 owner の承認を要する。旧接続の撤去前に新接続・権限境界・閉鎖状態を実証する。実サービス適格性と統合受入に同じ承認済み実環境を使用できる。現行 main の実装を新仕様適合と推定せず、実装を統合した候補の exact-source 認定と統合実サービス受入がともに成功してから正式運用と正式リリースに進む。
+**統合移行・撤去:** 認証/資格発行/Cloudflare 専用資源の構築と管理 SSH/公開ゲートを独立した作業単位で並行実装し、同一の認定 source で統合する。統合受入には両系統の実サービス適格性の実証を要する。Workflow/Ansible/backup/recovery/preflight/CTL/credential contract/CI impact/LikeC4・Threagile/Atlas・関連設計の消費先を同じ変更で切り替える。Codexia 固有 Cloudflare 資源の旧cf CRUD/旧Terraform 実装と初回 Worker version の Terraform upload、旧 Tunnel Quadlet の停止を前提とする gate と旧管理実装・依存・検証・設定入力・Secret 名を、[LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrapとOpenTofu・PostgreSQL IaC] の OpenTofu/既存Worker Releaseに一致するよう移管・撤去し、不要な第二管理経路を残さない。実環境切替には対象 owner の承認を要する。旧接続の撤去前に新接続・権限境界・閉鎖状態を実証する。実サービス適格性と統合受入に同じ承認済み実環境を使用できる。現行 main の実装を新仕様適合と推定せず、実装を統合した候補の exact-source 認定と統合実サービス受入がともに成功してから正式運用と正式リリースに進む。
 
 公式根拠: [Cloudflare SSH](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/use-cases/ssh/), [published application protocols](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/routing-to-tunnel/protocols/), [Service tokens](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/), [systemd-socket-proxyd](https://www.freedesktop.org/software/systemd/man/latest/systemd-socket-proxyd.html).
 <<<
@@ -68,12 +68,12 @@ TITLE: 運用サイクルと実行主体（全操作の責務境界）
 [TEXT]
 MID: 9d4d6a6788912b5183e04d17a07cae5a
 STATEMENT: >>>
-新規 VM の初回登録は [LINK: DOC-DEPLOYMENT-CODEXIACTL, codexiactl 初回配備 CLI] を正本とする。運用者の SSH セッション上で外部認証・入力準備・既存 protected operation の起動と照合を自動化する。配備主体は [LINK: DOC-DEPLOYMENT-CODEXIACTL-41-github公式-app-による認証配備対象の発見, codexiactl §4.1] に従い公式 GitHub App で発見・確認された `codexia` repo 自身である。公式 CLI 配布元と区別し、同じ repository identity に main source、既存 Environment、認定済み候補、認定用 OIDC identity・管理 Access/SSH、host/edge 観測と復旧証跡を結合する。公式 repo と Fork で経路を分岐しない。これは R0–R8 の第二実装ではなく、Ansible は対象 VM で実行せず、Cloudflare 資源は CTL §4.3 に従い、Terraform を使用しない。外部サービス管理権限や独立した環境承認を迂回せず、通常配備には CLI を要求しない。
+新規VMの初回登録は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカル配備契約] を正本とする。R4〜R6は専用VM上のNode.js/TypeScript Bootstrapと共通配備処理のみで完結させる。R8もローカルを先行し、将来Actionsは同一Preflight、承認、host lock、Ansible、公開・復旧処理を起動する。初回にGitHub App、保護Environment、管理SSH Tunnel経由のRunner接続を要求しない。認定済みsource/Full成果物と配備先identityの照合、外部資源権限・明示承認は維持する。
 
 以下は運用の規範的な目標契約であり、実装済みとは主張しない。実装は本表に従う。新しいWorkflow・Environment・秘密情報管理経路・バックアップ形式を暗黙に追加する許可ではない。個々の詳細はリンク先の既存正本に従う。人が同一でも役割と資格情報は混同しない。
 
 - **インフラ管理者:** VM提供元、Cloudflare、S3/IAMの各管理面で外部資源を準備する。Gitで管理する設定はPRで変更する。
-- **配備運用者 (OPERATOR):** GitHub Actionsの既存保護環境で対象・導入意図・変更を承認し、AnsibleでVMを収束させる。Bootstrap管理者はsudoを使用し、通常配備はrootless identityを使用する。
+- **配備運用者 (OPERATOR):** 独立SSHで対象・導入意図・変更を承認し、VMローカルの共通配備処理を実行する。Bootstrap管理者はsudo、通常配備はrootless identity。将来Actionsは保護環境から同じ処理を起動する。
 - **所有者 (OWNER):** 通常のWeb Consoleに本人Passkeyでログインし、認証・認可・バックアップ運用・作品管理を行う。VM/SSH/IAM/本番復元権限は持たない。
 - **復旧担当 (OPERATOR):** GitHub/CDやCodexiaの稼働に依存しない保護された復旧ホストと独立秘密保管を使う。復号・復元・受入を明示承認し、配備運用者へ検証済み状態を引き渡す。
 - **自動実行主体:** CIは認定・公開・配備制御、VM上の既存バックアップ実行主体は保全・検証・結果記録、PostgreSQLは確定済みアプリケーション状態の正本。CIがバックアップ資格や復号鍵を受け取ることはない。
@@ -82,11 +82,11 @@ STATEMENT: >>>
 
 | 操作・発火条件 | 誰が・どこから操作 | 実行先・使用する入力 | 成功・失敗時の行き先 |
 | --- | --- | --- | --- |
-| 外部基盤準備・VM交換 | インフラ管理者／VM提供元・Cloudflare管理面、必要なGit PR | 対応OS、SSH管理者/sudo、独立確認済みhost pin、管理SSH専用Access Service Auth、既存通常Worker/Tunnel/DNS/Access。S3はここでは不要 | 管理接続と公開経路の観測。失敗はR0 |
-| 新規installの判断 | 配備運用者／既存Actions Preflight | Repository Variables の検証済み設定 identity、保護された管理接続・edge読取入力、認定済みFull成果物。DBの真の不在とinstall意図、初期化承認 | R4またはR0/R2。到達不能を空と見なさない |
-| Bootstrap (R4) | 配備運用者／既存Production Bootstrap | Ansibleがhost/secrets/base/auth-runtimeを収束。VMが内部秘密を生成・保管し、配備SSHを確認 | BOOTSTRAPPED。既存秘密・DBを勝手に再生成しない。S3/復号鍵/バックアップreceipt/復元検証を入力・完了条件にしない |
-| 初回Frontend、登録キー、本人登録 (R5) | 配備運用者／既存Frontend release・Bootstrap、所有者／通常HTTPSの /console/setup | 同じ認定済みFull pair・通常Worker・setup-only API・既存の暗号化grant配送。配送用owner公開鍵はgrant発行時のみ | owner/Passkey/client確定、grant失効。期限切れはowner不在を検証し承認済み再発行。既存ownerの作成は禁止 |
-| 初回Backend (R6) | 配備運用者／既存保護Backend handoff | 認定済みFull、互換Frontend、DB/Auth/owner検証、clean API slot、既存承認、host lock、readiness・公開検証 | ACTIVE、通常 /console に到達。純新規installには事前backup/restore receipt不要。既存データ採用は既存の保全と同一性を確認。失敗時はデータを保持しR1/R3 |
+| 外部基盤準備・VM交換 | インフラ管理者／VM提供元・Cloudflare管理面 | 対応OS、SSH管理者/sudo、独立確認済みhost pin、対象Account/Zone。S3・Actions資格は初回不要 | 管理接続と公開経路の観測。失敗はR0 |
+| 新規installの判断 | 配備運用者／VMローカルPreflight | 検証済み配備先identity、認定済みFull成果物、DBの真の不在とinstall意図・初期化承認 | R4またはR0/R2。到達不能を空と見なさない |
+| Bootstrap (R4) | 配備運用者／VMローカルBootstrap | Ansible host/secrets/base、State専用DB/Role、OpenTofu、Tunnel、閉鎖gateを収束 | BOOTSTRAPPED。既存秘密・DBを勝手に再生成しない。S3/復号鍵/バックアップreceipt/Actions資格を要求しない |
+| 初回Frontend、登録キー、本人登録 (R5) | 配備運用者／VMローカル配備、所有者／通常HTTPS /console/setup | 同じ認定済みFull pair。通常WorkerにFrontendを配備・検証し、setup-only APIと暗号化grant配送 | owner/Passkey/client確定、grant失効。期限切れはowner不在検証と明示再発行。既存owner作成禁止 |
+| 初回Backend (R6) | 配備運用者／VMローカル共通Backend handoff | 認定済みFull、互換Frontend、DB/Auth/owner、clean API slot、承認、host lock、readiness・公開検証 | ACTIVE。純新規に事前backup/restore receipt不要。既存データ採用は保全・同一性確認。失敗はR1/R3 |
 | バックアップ機能の配備 | 配備運用者／既存Ansible・通常認定成果物 | 既存のbackup実行主体、権限分離、運用schema、保護されたVM内設定。必要なローカル公開鍵・実行秘密はVM/独立秘密保管で管理 | OWNERがConsoleで設定できる。設定未完了は未保護、R4〜R6の失敗にしない。追加の手製bundle/常設GitHub secret不要 |
 | バケット/IAM・復旧鍵の準備 | インフラ・復旧担当／外部ストレージ管理面・独立秘密保管 | バケット/prefix、最小権限writer/read-only recovery、保持設定、復号鍵・VM復旧に必要な秘密の独立保管 | ownerへ必要な保存先設定とwrite-only入力を安全に渡す。秘密管理の不備はDR未受入 |
 | バックアップ設定・変更・資格更新 | 所有者／ /console/backups | Consoleで希望S3設定を入力、probe、active revision承認。VM上の実行主体が検証し、実行資格情報を専用運用領域で管理 | active設定または明示失敗。GitHub Variables/SecretsへのS3設定転記は禁止。provider/IAM変更は外部管理者 |
@@ -94,7 +94,7 @@ STATEMENT: >>>
 | 定期バックアップ | 所有者／Consoleで承認済み設定、VM内の既存実行主体 | scheduleが未受入なら無効。承認済みwindow/RPO/RTO/retentionに従う。新規scheduler・Actions cronを要求しない | 手動と同じ結果/失敗通知。未実装なら未実装と明示 |
 | 初回・定期復元試験 | 復旧担当／独立復旧ホスト | 選択したbackup ID、独立receipt、外部保管からのread権限・復号鍵・必要なruntime秘密。隔離DBで同一性・認証・readiness確認 | 結果を保護運用記録に保存し既存のConsole記録経路で参照。ACTIVEとACCEPTEDを区別。不成立は未受入/復旧試験を再実行。Actions Runnerに本番鍵を登録しない |
 | 運用開始 | 配備運用者＋所有者＋復旧担当／受入記録・通常Console | 実VM・edge・ownerログイン・reboot・独立保管・復元試験の証拠、復旧秘密の独立保管 | ACCEPTED。重要データ投入・通常自動更新は受入後。新たなライセンス/画面ロック/承認フラグは作らない |
-| 互換Frontend/Backend更新 (R8) | CI／認定済みmain release、配備運用者／既存保護承認 | 独立component配備。Backend変更前のみVM上の同じbackup経路で保全。CIは非秘密の結果のみ照合。Frontend単独更新・同一digest no-opはDB backup不要 | health/identity確認、失敗は既存transactionで切戻し。必要保全不成立・非互換・未知状態は停止 |
+| 互換Frontend/Backend更新 (R8) | CI／認定済みmain成果物、配備運用者／VMローカル（将来Actionsも同じ処理） | 独立component配備。Backend変更前のみ共通backup経路で保全 | health/identity確認、失敗は共通transactionで切戻し。必要保全不成立・非互換・未知状態は停止 |
 | 監視・再起動・障害調査 (R1/R3) | 所有者／Console、配備運用者／既存Actions・VMのhealth/log、インフラ管理者／外部管理面 | systemd/Quadlet、API readiness、DB、Tunnel、Access、release identityと既存運用記録 | writer二重起動なし。既知transactionを再開/切戻し。不明はR0、必要ならR2 |
 | 認証・資格情報管理/紛失 | 所有者／ /console/security・/console/identity、配備/復旧担当／保護運用 | owner Passkey・session・OIDC/OAuthは本人UI。外部接続credentialは元の管理面。VM内秘密の変更は役割とDB/サービスの整合を明示承認 | 既存ownerを保持。端末喪失時は本人確認した既存owner回復。初回setupを流用しない。無承認の一括rotationはしない |
 | 災害復旧・VM/DB喪失 (R2) | 復旧担当／独立ホスト＋保護されたoperator手順、配備運用者／既存Ansible | 元VMなし・Console停止でも復元可能。新VM基盤収束、外部保管から選択backupと独立秘密を取得、writer停止・DB/roles/Auth復元、同一ownerと認定releaseを検証 | [LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 保護された引き渡し]をPreflightで再観測し、R3で既存ownerの通常起動、外部疎通とbackup運用を再確認。復元点以後の書込み喪失は明示判断。無断上書き・新owner作成禁止 |
@@ -113,15 +113,15 @@ STATEMENT: >>>
 | 情報 | 唯一の正本・保管場所 | 禁止する経路 |
 | --- | --- | --- |
 | IaC・コード・製品/release contract | Git、認定済み不変成果物 | 手製inventory/bundleを第二正本にしない |
-| 配備固有の公開 origin・管理 hostname | GitHub Repository Variables。CTL の承認付き入力・登録 | [LINK: DOC-DEPLOYMENT-CODEXIACTL, CTL] の設定 identity を全認定・配備・再開で照合。Git の環境値・暗黙 fallback を廃止 |
+| 配備固有の公開origin・管理hostname | 運用者承認済みVMローカル配備入力（将来Actionsは同一identityのRepository Variables） | 環境非依存Frontend成果物と配備先identityを別々に検証。実行時の同一origin・OAuth設定・RP IDを照合し、暗黙fallback禁止 |
 | SSH/Cloudflare配備用資格 | 元の外部管理面から既存codexia-bootstrap / codexia-production等の担当保護環境へ最小限供給 | アプリの秘密・復旧秘密を配備環境に追加しない |
 | DB role password、Better Auth/内省等のVM内部秘密 | VMのcanonical Podman secrets・対応サービス。復元に必要な値は復旧担当が独立秘密管理に保全 | Git、Actions Variables/Secrets、CI artifact、独自S3資格情報エスクロー |
-| owner・Passkey・OAuth・作品・確定履歴・運用状態 | PostgreSQL（REQ-DATA-005の移行完了まで必要な現行historyも保全） | DBを平文の秘密保管庫にしない。client未確定draft/派生cacheは別 |
+| owner・Passkey・OAuth・作品・確定履歴・運用状態 | PostgreSQL（REQ-DATA-005を初回運用受入前に完遂） | DBを平文秘密保管庫にしない。client未確定draft/派生cacheは別 |
 | 通常バックアップの保存先と実行credential・schedule | Consoleのactive revisionとVM内の専用保護領域。provider/IAMは外部管理面 | GitHubへの二重設定、初回専用profile |
 | backup暗号文と独立receipt | 独立保管先と保護された運用記録。利用可能な復旧点を実証する | CI artifactを唯一の復旧点にしない |
 | 復旧鍵、復旧用read権限、復元に不可欠なruntime秘密 | 復旧担当の独立秘密管理／隔離復旧ホスト。実VMやGitHub喪失時にも取得可能 | Consoleからの読出し、Actionsへの常設、Bootstrap専用S3 escrow |
 
-バックアップ製品の選択・暗号化方式の変更・新しい秘密管理製品の導入は本契約では決めない。[LINK: DOC-DEPLOYMENT-BACKUP, Backup] と [LINK: DOC-ARCHITECTURE-DATA-MODEL, Data model] の移行条件を満たしてから別途設計を承認する。既存の暗号化v2とS3経路は代替の受入まで唯一のデータ保全経路として維持し、初回専用の分岐だけをなくす。復旧可能性の確保を不要にする決定ではない。
+バックアップの正本は [LINK: DOC-DEPLOYMENT-BACKUP, Backup]。初回運用受入前にREQ-DATA-005を完遂し、PostgreSQL単独のage暗号化・S3経路へ収束する。旧v2/history形式との恒久併存・互換readerを要求しない。既存保全物や独立復旧資格を無断破棄しない。
 <<<
 
 [[/SECTION]]
@@ -188,7 +188,7 @@ STATEMENT: >>>
 | R3 MAINTENANCE | H drift、A回復必要、B/F障害、または R2 後の検証済み復元先（既存データ・認証の非互換はR0） | 明示的な基盤修復、通常deploy復旧、既存owner回復、または[LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, Preflightで再照合した復元先の公開] |
 | R4 BOOTSTRAP | H未構築/部分構築、D未作成/新規空またはA未構成で、新規・既存採用・復旧の意図が確定。承認済みinstallでDの欠落を確認した場合は旧B/Aの残存より優先 | 必要なhost/secrets/base/auth-runtimeを収束。新規初期化を別承認。既存identity/ledger/資格情報保持 |
 | R5 OWNER_SETUP | 承認済み新規installでA登録待ちまたはactivation未準備、あるいはB setup-only | 通常Frontendの認定済みFullアーカイブを必要時に先行配備。同じFull Backendのsetup-only APIと一回限りgrantで本人登録、client検証、保護されたactivation preparation。既存ownerを再発行しない |
-| R6 ACTIVATE | H/D/A検証済み、B clean未配備、F互換、復旧意図なし | 既存の保護されたBackend-only初回deploy。初回・DB使用・公開承認。純新規はbackup/restoreを要求しない。既存データ採用は `intent=adopt` と独立保全証拠・`database-adoption`/`publication` 承認、`ADOPT_EXISTING_CODEXIA_BACKEND` で同一性を確認し、DB初期化を禁止 |
+| R6 ACTIVATE | H/D/A検証済み、B clean未配備、F互換、復旧意図なし | VMローカルの共通Backend-only初回deploy。初回・DB使用・公開承認。純新規にbackup/restore不要。既存データ採用は `intent=adopt` と独立保全・同一性確認、`database-adoption`/`publication`承認、`ADOPT_EXISTING_CODEXIA_BACKEND`。DB初期化禁止 |
 | R7 廃止 | 選択禁止 | 旧番号を再利用しない。非互換または未配備Frontendで通常Admissionが成立しない場合はR0 |
 | R8 UPDATE / VERIFY | B通常稼働・互換、Fが正常で通常admission成立 | 変更のあるcomponentのみ通常互換更新。完全同一ならno-op＋health/identity検証 |
 
@@ -272,7 +272,7 @@ Preflightは観測、候補identity、変更軸、必要な操作・承認・保
 
 R2 で復元した DB の公開は R3 に引き渡す。復元操作 ID、証拠の digest、対象 identity、候補、元 writer の遮断、承認期限を同じ計画に結び付ける。既存の保護された VM 管理経路と共通 Ansible 配備トランザクションを使う。restore 意図で R4〜R6 に進入しない。[LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 復旧引き渡しの詳細]
 
-通常更新は既存release triggerと保護条件を使用する。承認分離、本人Passkey登録、通常deploy transaction、単一writerを維持する。純新規のR4〜R6にbackup/独立復元の前提は置かない。既存データの採用・復旧と通常更新の保全、およびACTIVE後の運用受入でbackupと独立復元の証拠を要求する。公開後に新規書込みがあり得る場合、旧backupを無条件に復元しない。
+通常更新はVMローカルから共通配備処理を起動する。将来のActionsは同じ承認・認定・互換性・排他・復旧を使用する。本人Passkey・単一writerを維持する。純新規R4〜R6にbackup/独立復元を要求せず、既存データ採用・復旧・通常更新・ACTIVE後の受入では要求する。公開後の新規書込みを無視して旧backupを復元しない。
 <<<
 
 [[/SECTION]]
@@ -290,12 +290,12 @@ Workflowファイル数は固定しない。論理モードと権限・承認・
 | 実行経路 | 実行者・入力 | 完了と引き渡し |
 | --- | --- | --- |
 | Production Preflight | 保護された読取専用運用者、対象pin、読取権限 | 状態・経路判定。VM接続/syntaxだけでは完了しない |
-| Production Bootstrap | 独立管理者・sudo、exact-source の製品契約、検証済み Repository Variables と保護環境から生成したinventory、stage別承認、認定済みFull | host/secrets/base/auth-runtime、初回登録待ち/既存owner検証/停止。通常APIは起動しない |
+| Production Bootstrap | 独立管理者・sudo、認定済みFull、承認済み配備先identity、stage別承認 | VMローカルhost/secrets/base/OpenTofu/auth-runtime。通常APIを起動しない |
 | Production Activation | 保護運用者、rootless配備identity、初回・DB使用・公開の別承認、owner本人 | setup-onlyを閉じ、互換な通常Frontendを維持し、認定済みBackendを通常deployで有効化 |
 | Production Update | 認定済みmainのcomponent release、保護された有効化承認 | 互換Backend/Frontend更新、no-op、rollback |
 | Production Maintenance / Recovery | 明示保守/復旧承認、Cloudflare管理権限、復旧証拠 | 基盤修復、DB/Auth復元、通常deployの切戻し。非互換移行は実行しない |
 
-初回導入では Preflight が認定済みの候補を解決し、リポジトリ・main・run・attempt・管理経路に結び付けた計画を発行する。運用者は計画の実行 ID を選択する。実行系統はその計画を取得し、production queue 内で再観測した host・DB・owner・edge・成果物と比較する。承認のみを待つ計画はレビューに進める。観測不能・実体の不一致があれば実行を停止する。
+初回導入ではVMローカルの共通Preflightが認定候補を解決し、repo/source/digest・配備先・host/DB/owner/edge観測・承認期限を計画に結び付ける。適用直前にhost lockの下で再観測し、観測不能・不一致・承認不足は停止する。将来Actionsは同じ計画と検証を利用する。
 
 R4の資格情報はVMで生成または採用する。R5/R6では対象のVM・DB・資格情報・owner/clientの整合を再確認する。純新規installではS3エスクロー、資格情報復号証跡、初回データ保存・独立復元receiptを要求しない。ACTIVE後、所有者のConsole設定、通常バックアップ、復旧担当の独立復元試験によってACCEPTEDに進む。
 
@@ -316,9 +316,9 @@ MID: c2359c008eb6d4a157d55363e89b7fb9
 STATEMENT: >>>
 通常Frontend更新の互換性Admissionは維持する。初回だけR5の制限付き通常Frontend配備を利用し、R6で互換Frontendを再確認する。両者は認定済み候補を使い、R6はFrontendを書き換えない。欠落・非互換Frontendが残る場合はR0で停止し、R5の完了状態を確認する。
 
-新規owner登録では通常の `codexia-frontend` Worker・Full Frontendアーカイブ・canonical UI/Access/Tunnel経路のみを用いる。専用setup Worker、別Environment、別Frontendビルド、登録のための別 edge 経路切替を禁止する。R4後、確認済みR5（新規install、owner登録待ち、通常writer不在）に限り、`codexia-production` の保護されたFrontend workflowは認定済み候補を通常Workerへ配備できる。通常更新のlive Backend互換性Admissionは変更せず、初回配備は認定済み候補pair、fresh plan、Accessとcanonical route、version単調性でAdmissionする。既存writer/ownerを保持する必要がある場合は新規登録を行わない。通常業務/OAuth/MCP APIはsetup-only Backendが拒否し、public protocol bypassは通常runtime受入まで無効とする。setup-only API、Access/TLS/RP ID、登録キー追加認可、拒否経路を実測して本人へ引き渡す。登録後は既存の `--prepare-activation` 相当でowner/client検証、setup-only API/製品公開ゲート停止、通常認証設定確定、clean API slotへの復帰を行う。FrontendとUI経路は維持しR6で同じ認定Full Backendを通常起動する。
+新規owner登録は通常 `codexia-frontend` Worker、認定Full Frontend archive、canonical UI/Access/Tunnel経路のみを使う。R4後、R5の条件（新規install・owner登録待ち・通常writer不在）を確認し、ローカルから認定済みFrontendを配備・version/route/identityを検証してからsetup-only APIを限定公開する。専用setup Worker・別Frontendビルド・別Environment・別edge経路は禁止する。通常業務/OAuth/MCP APIはsetup-onlyで拒否し、public protocol bypassは通常runtime受入まで無効。Access/TLS/RP ID・登録キー・拒否経路を検証し本人へ引き渡す。登録後はprepare-activationでowner/clientを確認し、setup-onlyと公開gateを停止してclean slotに戻す。FrontendとUI経路を維持しR6は同じFull Backendを通常起動する。
 
-初回Backendの起動は既存の保護されたBackend deployment handoffとAnsible deploy transactionだけで行う。既存host lock下でledger/Auth検証・単一writer・readiness・製品公開ゲートと外部経路を確認する。既存データ採用では必要な保全と同一性を確認する。純新規では初回backupを発動しない。失敗時は通常deployの安全停止・復旧を利用し、登録済みownerとデータを保持する。
+初回BackendはVMローカルの共通Backend handoffとAnsible deploy transactionだけで起動する。host lock、ledger/Auth、単一writer、readiness、公開gateと外部経路を照合する。純新規には初回backup不要。既存採用は保全・同一性確認。失敗は共通復旧を使用しownerとデータを保持する。
 <<<
 
 [[SECTION]]

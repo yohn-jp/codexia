@@ -12,6 +12,8 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: b1fef2b6e9d2ce183b8b4532bb1c7014
 STATEMENT: >>>
+**採用済み初回配備との関係:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu] はState専用S3設定/独立バックアップをR4–R6のゲートに追加しない。ACTIVE後の通常バックアップ設定、既存の保護された `provision-backups` operation、ownerと復旧担当の資格・受入境界は変更しない。OpenTofu State専用DBはアプリケーションの復元対象と分離し、State消失時はCloudflare実資源同定・importに戻る。
+
 [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 単一 Cloudflare Tunnel と製品公開分離] が管理経路と公開ゲートの契約を所有する。正式運用には統合実サービス受入を要する。
 
 BKC-001 through BKC-010 are enabled by an operator on a single-owner installation. The Fastify routes and executor share the `codexia_backup` operational schema on PostgreSQL. The executor has no HTTP listener. Ansible applies the [journal upgrade](https://github.com/yohn-jp/codexia/blob/main/deploy/backup/operational-schema-667-upgrade.sql) to recognized earlier schemas and preserves existing settings.

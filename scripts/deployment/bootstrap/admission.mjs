@@ -3,34 +3,21 @@ import { isDeepStrictEqual } from 'node:util';
 import { assertFrontendReleaseAdmission } from '../../release/frontend/verify-compatibility.mjs';
 import { parsePublicFrontendConfigIdentity } from '../../build/frontend/oauth-config.mjs';
 import { assertDeploymentPlanApproval, assertFreshObservationTime } from '../preflight/plan.mjs';
+import { bootstrapDecision, assertOwnerSetupState } from '../policy/decisions.mjs';
 
 const stages = ['host', 'secrets', 'base', 'auth-runtime'];
 
 export function admitBootstrap({ mode, plan, planSha256, current, topology,
   initializeDatabase = false, resumeAuthOnly = false, now = new Date() }) {
-  const route = { bootstrap: 'R4', 'publish-frontend': 'R5', 'owner-setup': 'R5', 'prepare-activation': 'R5' }[mode];
-  assert.ok(route, 'Unsupported bootstrap admission mode');
+  const { route, grants } = bootstrapDecision({ mode, plan, initializeDatabase, resumeAuthOnly });
   assertFreshObservationTime(current.observation.observedAt, { now });
   assert.ok(Date.parse(plan?.observation?.observedAt) <= Date.parse(current.observation.observedAt),
     'Invalid approved observation timestamp');
-  assert.equal(plan.candidateRoute, route, 'Observed deployment route does not admit this operation');
-  const grants = route === 'R4' ? ['bootstrap'] : ['owner-enrollment'];
-  if (resumeAuthOnly) {
-    assert.ok(route === 'R4' && plan.observation.bootstrapResume && !initializeDatabase,
-      'Auth-only continuation requires the verified R4 checkpoint and no database initialization request');
-  }
-  if (initializeDatabase || resumeAuthOnly) {
-    assert.equal(route, 'R4', 'Only bootstrap can authorize database initialization or continuation');
-    grants.push('database-initialization');
-  }
   assertDeploymentPlanApproval({ plan, planSha256, approval: { planSha256, grants }, current, now });
 
   const state = plan.observation.state;
   if (route === 'R5') {
-    const expected = mode === 'prepare-activation' ? 'unprepared' : 'pending';
-    assert.equal(state.A, expected, 'Observed owner state does not admit this operation');
-    assert.ok(state.H === 'ready' && state.D === 'compatible' && ['absent', 'setup'].includes(state.B),
-      'Owner operation requires a ready host, compatible database and no ordinary API writer');
+    assertOwnerSetupState(state, mode);
     return { route, stages: [], installIntent: false };
   }
   if (plan.observation.bootstrapResume) return { route, stages: ['auth-runtime'], installIntent: true };
