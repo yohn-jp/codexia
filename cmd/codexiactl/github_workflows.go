@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/go-github/v93/github"
@@ -192,11 +193,21 @@ func (g *githubControl) Jobs(ctx context.Context, id int64, attempt int) (map[st
 }
 
 func (g *githubControl) Recent(ctx context.Context) ([]githubRunSummary, error) {
+	// Independent histories share the same immutable selected target.
+	// Retain the canonical workflow order when combining the observations.
+	histories := make([][]githubRunSummary, len(githubWorkflows))
+	errs := make([]error, len(githubWorkflows))
+	var wg sync.WaitGroup
+	for i, file := range githubWorkflows {
+		wg.Go(func() {
+			histories[i], errs[i] = g.recentWorkflowRuns(ctx, file, "workflow_dispatch")
+		})
+	}
+	wg.Wait()
 	var result []githubRunSummary
-	for _, file := range githubWorkflows {
-		runs, err := g.recentWorkflowRuns(ctx, file, "workflow_dispatch")
-		if err != nil {
-			return result, err
+	for i, runs := range histories {
+		if errs[i] != nil {
+			return result, errs[i]
 		}
 		result = append(result, runs...)
 	}
