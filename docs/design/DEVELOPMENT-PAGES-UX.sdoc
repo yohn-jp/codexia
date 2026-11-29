@@ -60,7 +60,7 @@ STATEMENT: >>>
 | `/ux/` | UX Simulator / UX-01〜04（採用目標） | 設計正本と正規コードから派生した画面構造・操作・遷移を汎用wireframeで辿り、体験・不足・版差分を検証。[LINK: DOC-DESIGN-UX-SIMULATOR-CONTRACT, UX Simulator契約] |
 | `/audit/` | Source Audit / AUDIT-01 | 観測したブランチ、snapshot、レビュー入力の索引と収録状況 |
 | `/reviews/<SHA>/` | Review Materials / AUDIT-02 | OCR が選定したレビュー入力、差分、収録の根拠 |
-| `/snapshots/<SHA>/` | Source Snapshot Artifacts / AUDIT-03 | Repomix の全体 JSON、分割 JSON、manifest |
+| `/snapshots/<SHA>/` | Source Snapshot Artifacts / AUDIT-03 | Repomix の全体 JSON、分割 JSON、manifest。観測した main のみ `docs/` に限定した Repomix JSON を提供し、Source Audit の main 導線からダウンロードできる。公開済みの機密検査済み全体 JSON から同一 SHA の文書だけを抽出し、manifest にサイズと SHA-256 を記録する。 |
 | GitHub Docs / Repository / Actions | External | 正本ドキュメント、ソース、Actions の実行記録 |
 
 サイト内の `/` は GitHub Pages のプロジェクトパス `/codexia/` を指す。[LINK: DOC-VERIFICATION-PAGES-FUNCTION-INVENTORY-統合ポータルの生成物, 統合ポータルの生成物]
