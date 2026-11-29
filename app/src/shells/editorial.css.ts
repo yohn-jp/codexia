@@ -52,7 +52,6 @@ globalStyle('.st-desktop-shell .tree', { marginTop: '1rem', paddingTop: '0' });
 globalStyle('.st-desktop-shell .tree-volume', { margin: '0.9rem 0', paddingLeft: '0.7rem', borderLeft: '1px solid var(--line)' });
 globalStyle('.st-desktop-shell .tree summary', { color: 'var(--ink)', fontSize: '0.84rem' });
 globalStyle('.st-desktop-shell .scene-list', { paddingLeft: '0.2rem' });
-globalStyle('.st-desktop-shell .editor', { maxWidth: '92rem' });
 globalStyle('.st-desktop-shell .manuscript-input:focus-within', { outline: '3px solid var(--focus-ring)', outlineOffset: '2px' });
 globalStyle('.st-desktop-shell .manuscript-input:focus-within .cm-editor.cm-focused', { outline: 'none' });
 globalStyle('.st-desktop-shell .manuscript-input', { border: '0', borderRadius: '0', background: 'transparent' });
