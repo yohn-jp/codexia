@@ -643,7 +643,7 @@ globalStyle('.pg-layout', {
 });
 globalStyle('.pg-knowledge, .pg-editor-column', { minWidth: '0' });
 globalStyle('.pg-knowledge', { display: 'grid', gap: '1rem' });
-globalStyle('.pg-knowledge section, .pg-editor, .pg-empty, .pg-conflict, .pg-revisions', {
+globalStyle('.pg-knowledge section, .pg-editor, .pg-conflict, .pg-revisions', {
   padding: '1rem',
   border: '1px solid var(--line)',
   borderRadius: '0.65rem',
@@ -706,22 +706,6 @@ globalStyle('.pg-editor .manuscript-input', {
 });
 globalStyle('.pg-editor .cm-editor, .pg-editor .cm-scroller, .pg-editor .cm-content', { minHeight: '60vh' });
 globalStyle('.pg-editor-hint', { margin: '0', color: 'var(--muted)', fontSize: '0.85rem' });
-globalStyle('.pg-alert', {
-  padding: '0.65rem 0.8rem',
-  border: '1px solid var(--error-border)',
-  borderRadius: '0.35rem',
-  color: 'var(--error-text)',
-  background: 'var(--error-bg)',
-});
-globalStyle('.pg-notice', {
-  padding: '0.65rem 0.8rem',
-  border: '1px solid var(--line)',
-  borderRadius: '0.35rem',
-  background: 'var(--paper)',
-});
-globalStyle('.pg-empty', { minHeight: '15rem', display: 'grid', alignContent: 'center', gap: '0.5rem' });
-globalStyle('.pg-empty h2, .pg-empty p', { margin: '0' });
-globalStyle('.pg-empty p', { color: 'var(--muted)' });
 globalStyle('.pg-conflict-comparison', { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' });
 globalStyle('.pg-conflict-comparison > div', { minWidth: '0' });
 globalStyle('.pg-conflict pre, .pg-revisions pre', {

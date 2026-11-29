@@ -1,5 +1,4 @@
 import { style } from '@vanilla-extract/css';
-import { scopedGlobalStyle as globalStyle } from '../styles/scoped-global-style.css';
 
 /** Library aside (作品と文書). The outline panel is its only host, so these values are the combined desktop cascade. */
 export const aside = style({ minWidth: '0', display: 'grid', gap: '1rem', padding: '0 0 28px' });
@@ -52,13 +51,3 @@ export const breadcrumb = style({
 });
 
 export const searchLabel = style({ display: 'block', marginBlockStart: '10px', color: 'var(--muted)', fontSize: '11px' });
-
-// Residual: PersistenceLegacyDraftImport is rendered inside this aside and keeps the aside's section and summary
-// values until its own region migrates. Remove these with that component's styles.
-globalStyle('.pg-legacy-import > summary', { minBlockSize: '36px', color: 'var(--muted)', fontSize: '11px' });
-globalStyle('.pg-legacy-import section', {
-  padding: '1rem',
-  border: '1px solid var(--line)',
-  borderRadius: '0.65rem',
-  background: 'var(--paper)',
-});

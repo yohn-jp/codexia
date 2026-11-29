@@ -6,6 +6,8 @@ import { authClient } from "../auth-client";
 import { PersistenceWorkspace } from "./PersistenceWorkspace";
 import { createConsoleReturnLocation } from "../console/console-return";
 import { CONSOLE_NAVIGATION_REQUEST } from "../console/console-navigation";
+import { Button } from "../ui/Button";
+import { workspaceFrame } from "./PersistenceEntry.css";
 
 type EntryState = "checking" | "signed-out" | "database" | "failed";
 
@@ -170,14 +172,14 @@ export function PersistenceEntry() {
   }
 
   if (state === "database") return <>
-    <div inert={sessionBlocked} hidden={sessionBlocked} style={{ display: sessionBlocked ? "none" : "contents" }}>
+    <div inert={sessionBlocked} hidden={sessionBlocked} className={workspaceFrame[sessionBlocked ? "blocked" : "open"]}>
       <PersistenceWorkspace authorScope={authorScope} sessionBlocked={sessionBlocked} registerProtection={registerProtection} onSignOut={() => {
         if (oauthConfig) void completeWebOAuthLogout();
       }} />
     </div>
     {consoleNavigationError && <div className="codexia-console-nav-error" role="alert">
       <p>{consoleNavigationError}</p>
-      <button type="button" className="quiet-button" onClick={() => setConsoleNavigationError("")}>閉じる</button>
+      <Button type="button" tone="quiet" onClick={() => setConsoleNavigationError("")}>閉じる</Button>
     </div>}
     {sessionBlocked && <main className={`pg-entry pg-${mode}`}><section className="pg-login" aria-labelledby="pg-recheck-title">
       <h1 id="pg-recheck-title">認証・接続を再確認してください</h1>

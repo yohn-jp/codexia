@@ -73,6 +73,7 @@ import { extractMarkdownHeadings } from './markdownOutline';
 import { NativeChangeSetReview } from './NativeChangeSetReview';
 import { PersistenceLegacyDraftImport } from './PersistenceLegacyDraftImport';
 import * as libraryStyle from './PersistenceLibrary.css';
+import * as noticeStyle from './PersistenceNotice.css';
 import { PersistenceScratch, type ScratchGuard } from './PersistenceScratch';
 import { RevisionDifference } from './RevisionDifference';
 import { readWorkspaceSelectionForLocation, workspaceSelectionPath, writeWorkspaceSelection } from './selection';
@@ -3527,7 +3528,7 @@ export function PersistenceWorkspace({
             </section>
           </details>
           {outlineError && (
-            <p className="pg-alert" role="alert">
+            <p className={`pg-alert ${noticeStyle.alert}`} role="alert">
               {outlineError}
             </p>
           )}
@@ -3765,45 +3766,45 @@ export function PersistenceWorkspace({
         </form>
       </dialog>
       {pageError && (
-        <p className="pg-alert" role="alert">
+        <p className={`pg-alert ${noticeStyle.alert}`} role="alert">
           {pageError}
         </p>
       )}
       {notice && (
-        <p className="pg-notice" role="status">
+        <p className={`pg-notice ${noticeStyle.notice}`} role="status">
           {notice}
         </p>
       )}
       {journalError && (
-        <p className="pg-alert" role="alert">
+        <p className={`pg-alert ${noticeStyle.alert}`} role="alert">
           {journalError}
         </p>
       )}
       {!project && !projectId && projectPageReady && !projectPageLoading && projects.length === 0 && !pageError && (
-        <section className="pg-empty">
-          <h2>最初の作品を作成してください</h2>
-          <p>作品、原稿Revision、Knowledge、EvidenceはPostgreSQLへ保存されます。</p>
+        <section className={`pg-empty ${noticeStyle.empty}`}>
+          <h2 className={noticeStyle.emptyHeading}>最初の作品を作成してください</h2>
+          <p className={noticeStyle.emptyText}>作品、原稿Revision、Knowledge、EvidenceはPostgreSQLへ保存されます。</p>
           <button type="button" onClick={() => openCreation('project')}>
             最初の作品を作成
           </button>
         </section>
       )}
       {openDocumentMissingFromOutline && (
-        <section className="pg-empty" role="status">
-          <h2>開いている文書が目次からなくなりました</h2>
-          <p>現在の原稿はこの画面に残しています。必要な内容を控えてから、目次で別の文書を選んでください。</p>
+        <section className={`pg-empty ${noticeStyle.empty}`} role="status">
+          <h2 className={noticeStyle.emptyHeading}>開いている文書が目次からなくなりました</h2>
+          <p className={noticeStyle.emptyText}>現在の原稿はこの画面に残しています。必要な内容を控えてから、目次で別の文書を選んでください。</p>
         </section>
       )}
       {missingExplicitRouteDocument && !openDocumentMissingFromOutline && (
-        <section className="pg-empty" role="status">
-          <h2>指定された文書が見つかりません</h2>
-          <p>この作品に指定された文書はありません。目次から開く文書を選択してください。</p>
+        <section className={`pg-empty ${noticeStyle.empty}`} role="status">
+          <h2 className={noticeStyle.emptyHeading}>指定された文書が見つかりません</h2>
+          <p className={noticeStyle.emptyText}>この作品に指定された文書はありません。目次から開く文書を選択してください。</p>
         </section>
       )}
       {project && outlineReadyProject === project.id && documents.length === 0 && !missingExplicitRouteDocument && !active && (
-        <section className="pg-empty">
-          <h2>{project.title}</h2>
-          <p>編集を始める文書を作成してください。</p>
+        <section className={`pg-empty ${noticeStyle.empty}`}>
+          <h2 className={noticeStyle.emptyHeading}>{project.title}</h2>
+          <p className={noticeStyle.emptyText}>編集を始める文書を作成してください。</p>
           <button type="button" disabled={!canCreateDocument} onClick={() => openCreation('document')}>
             最初の文書を作成
           </button>
@@ -3890,7 +3891,7 @@ export function PersistenceWorkspace({
             </details>
           </div>
           {active.error && (
-            <div className="pg-alert" role="alert">
+            <div className={`pg-alert ${noticeStyle.alert}`} role="alert">
               <p>{active.error}</p>
               {active.dirty && active.recovery === 'failed' && (
                 <button
@@ -3905,7 +3906,7 @@ export function PersistenceWorkspace({
             </div>
           )}
           {evidenceIssueForActive && (
-            <div className="pg-alert" role="alert">
+            <div className={`pg-alert ${noticeStyle.alert}`} role="alert">
               <p>このRevisionの根拠を取得できませんでした。登録状況は未確認です。{evidenceIssueForActive.message}</p>
               <button type="button" disabled={evidenceIssueForActive.retrying || sessionBlocked} onClick={() => void retryEvidence()}>
                 {evidenceIssueForActive.retrying ? '根拠を再読み込みしています…' : '根拠を再試行'}
@@ -4280,7 +4281,7 @@ export function PersistenceWorkspace({
           </select>
         </details>
         {knowledgeCreateError?.projectId === projectId && (
-          <p className="pg-alert" role="alert">
+          <p className={`pg-alert ${noticeStyle.alert}`} role="alert">
             {knowledgeCreateError.message}
           </p>
         )}
@@ -4373,7 +4374,7 @@ export function PersistenceWorkspace({
           </button>
         )}
         {knowledgeListError && (
-          <div className="pg-alert" role="alert">
+          <div className={`pg-alert ${noticeStyle.alert}`} role="alert">
             <p>Knowledge一覧を読み込めませんでした。{knowledgeListError}</p>
             <button type="button" onClick={() => setKnowledgeListRetryEpoch(value => value + 1)} disabled={knowledgeListLoading}>
               再試行
@@ -4383,7 +4384,7 @@ export function PersistenceWorkspace({
         {nodeId &&
           !selectedNode &&
           (selectedNodeError ? (
-            <p className="pg-alert" role="alert">
+            <p className={`pg-alert ${noticeStyle.alert}`} role="alert">
               {selectedNodeError}
             </p>
           ) : (
@@ -4461,7 +4462,7 @@ export function PersistenceWorkspace({
         {!active && <p>文書を開くと、この作品の知識と根拠を利用できます。</p>}
         {evidencePendingForActive && <p>Text Anchorを読み込んでいます。</p>}
         {!evidencePendingForActive && evidenceIssueForActive && (
-          <div className="pg-alert">
+          <div className={`pg-alert ${noticeStyle.alert}`}>
             <p>Text Anchorを取得できませんでした。{evidenceIssueForActive.message}</p>
             <button type="button" disabled={sessionBlocked} onClick={() => void retryEvidence()}>
               Text Anchorを再試行

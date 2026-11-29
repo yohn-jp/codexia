@@ -1,5 +1,8 @@
 import { useState } from "react";
+import { Button } from "../ui/Button";
 import { listLegacyDrafts, readLegacyDraft, removeImportedLegacyDraft, type LegacyDraftSnapshot } from "./legacy-drafts";
+import { summary as librarySummary } from "./PersistenceLibrary.css";
+import { preview as previewSection } from "./PersistenceLegacyDraftImport.css";
 
 export interface PersistenceLegacyDraftImportProps {
   targetKey: string;
@@ -42,14 +45,14 @@ export function PersistenceLegacyDraftImport({ targetKey, targetLabel, beforeImp
     } catch (error) { setMessage(error instanceof Error ? error.message : "取り込めません。元Draftは保持しています。"); }
     finally { setBusy(false); }
   }
-  return <details className="pg-legacy-import"><summary>旧ブラウザーDraftの回復</summary>
+  return <details className="pg-legacy-import"><summary className={librarySummary}>旧ブラウザーDraftの回復</summary>
     <p>保存元と移行先を確認して取り込んでください。旧記録には作者情報がありません。</p>
-    <button type="button" onClick={inspect} disabled={busy}>旧Draftを確認</button>
-    {items.map((item) => <button key={item.key} type="button" disabled={busy} onClick={() => preview(item.key)}>{item.draft.projectId} / {item.draft.sceneId}</button>)}
-    {selected && <section aria-label="旧Draftのプレビュー"><p>移行先: {targetLabel}</p><pre>{selected.draft.text}</pre>
-      <button type="button" disabled={busy || previewTarget !== targetKey} onClick={() => void importSelected()}>この文書へ取り込む</button>
-      <button type="button" disabled={busy} onClick={exportSource}>旧Draftを書き出す</button>
-      <button type="button" disabled={busy} onClick={() => setSelected(null)}>取り込みをキャンセル</button>
+    <Button type="button" onClick={inspect} disabled={busy}>旧Draftを確認</Button>
+    {items.map((item) => <Button key={item.key} type="button" disabled={busy} onClick={() => preview(item.key)}>{item.draft.projectId} / {item.draft.sceneId}</Button>)}
+    {selected && <section className={previewSection} aria-label="旧Draftのプレビュー"><p>移行先: {targetLabel}</p><pre>{selected.draft.text}</pre>
+      <Button type="button" disabled={busy || previewTarget !== targetKey} onClick={() => void importSelected()}>この文書へ取り込む</Button>
+      <Button type="button" disabled={busy} onClick={exportSource}>旧Draftを書き出す</Button>
+      <Button type="button" disabled={busy} onClick={() => setSelected(null)}>取り込みをキャンセル</Button>
     </section>}
     {message && <p role="status">{message}</p>}
   </details>;
