@@ -49,6 +49,23 @@ func sameRepositoryDeploymentConfig(a, b repositoryDeploymentConfig) bool {
 	return equal(a.PublicOrigin, b.PublicOrigin) && equal(a.ManagementHostname, b.ManagementHostname)
 }
 
+func (g *githubControl) requireRepositoryVariableWriteDelegation(ctx context.Context) error {
+	installations, err := g.installations(ctx)
+	if err != nil {
+		return err
+	}
+	for _, installation := range installations {
+		if installation.GetID() != g.target.InstallationID {
+			continue
+		}
+		if installation.GetPermissions().GetActionsVariables() == "write" {
+			return nil
+		}
+		break
+	}
+	return needsAction("The selected GitHub App installation has not granted Repository Variables write. The App maintainer must approve the Actions Variables permission before CTL may register deployment settings")
+}
+
 // registerMissingRepositoryDeploymentConfig is used by the guided installer
 // after it has observed repository scope. It cannot modify existing values.
 // A partial failure must be reobserved; GitHub provides no multi-variable
@@ -64,6 +81,9 @@ func (g *githubControl) registerMissingRepositoryDeploymentConfig(
 		return err
 	}
 	if err := g.requireApprovedTarget(ctx, false); err != nil {
+		return err
+	}
+	if err := g.requireRepositoryVariableWriteDelegation(ctx); err != nil {
 		return err
 	}
 	for _, write := range writes {
