@@ -171,12 +171,8 @@ func validateProductionSettings(content []byte, settings *productionContract) er
 	if json.Unmarshal(content, &profile, json.RejectUnknownMembers(true)) != nil {
 		return refused("The canonical production settings are invalid")
 	}
-	origin, err := url.Parse(profile.PublicOrigin)
-	if err != nil || origin.Scheme != "https" || origin.Hostname() != origin.Host || origin.User != nil ||
-		origin.Path != "" || origin.RawQuery != "" || origin.ForceQuery || origin.Fragment != "" ||
-		!strings.Contains(origin.Host, ".") || !cloudflareHost.MatchString(origin.Host) || net.ParseIP(origin.Host) != nil ||
-		"https://"+origin.Hostname() != profile.PublicOrigin || !validDNSHostname(profile.ManagementHostname) ||
-		profile.ManagementHostname == origin.Host || profile.ServiceUID <= 0 || profile.ServiceGID <= 0 ||
+	if !validDeploymentHostnames(profile.PublicOrigin, profile.ManagementHostname) ||
+		profile.ServiceUID <= 0 || profile.ServiceGID <= 0 ||
 		profile.DesktopCallbackPath != "/desktop" || !safeIdentifier.MatchString(profile.WebClientID) ||
 		!safeIdentifier.MatchString(profile.IOSClientID) || !safeIdentifier.MatchString(profile.IntrospectionClientID) ||
 		profile.Scopes != "openid codexia:api" || profile.WebClientID == profile.IOSClientID ||
@@ -185,6 +181,15 @@ func validateProductionSettings(content []byte, settings *productionContract) er
 	}
 	settings.PublicOrigin, settings.ManagementHostname, settings.ServiceUID = profile.PublicOrigin, profile.ManagementHostname, profile.ServiceUID
 	return nil
+}
+
+func validDeploymentHostnames(publicOrigin, managementHostname string) bool {
+	origin, err := url.Parse(publicOrigin)
+	return err == nil && origin.Scheme == "https" && origin.Hostname() == origin.Host && origin.User == nil &&
+		origin.Path == "" && origin.RawQuery == "" && !origin.ForceQuery && origin.Fragment == "" &&
+		validDNSHostname(origin.Host) && cloudflareHost.MatchString(origin.Host) &&
+		"https://"+origin.Hostname() == publicOrigin && validDNSHostname(managementHostname) &&
+		managementHostname != origin.Host
 }
 
 func validDNSHostname(host string) bool {
