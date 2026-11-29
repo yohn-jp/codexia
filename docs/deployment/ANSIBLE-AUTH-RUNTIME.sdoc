@@ -12,6 +12,8 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: b942199ec2093f8781017bf00a00ca44
 STATEMENT: >>>
+**採用済み初回操作:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, VM-local Node.js Bootstrap/OpenTofu] は専用VMで初回Ansible/Auth runtimeを実行する。R5 owner登録は既存の本番Workers `/console/setup`、256-bit一回限りキー、Better Auth/Passkey、唯一owner、承認された暗号化配送を使う。現行文書の `protected Bootstrap mode` というRunner前提の表現は旧実装の操作名であり、初回用ローカルBootstrapの同じ受入条件へ移管する。独立のR6承認・Actions配備は維持する。以下の `Legacy initial owner` 節にあるSSH `-L`、臨時TLS/専用hostname/旧Launcherは明示された旧実装資料であり復活させない。
+
 [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 単一 Cloudflare Tunnel と製品公開分離] が管理経路と公開ゲートの契約を所有する。正式運用には統合実サービス受入を要する。
 
 > Owner setup supports a same-origin browser enrollment through the setup-only Fastify runtime. An operator must validate the VM and Cloudflare boundary before handing off credentials. For a new installation, use the protected R5 enrollment operation. Design authority is [LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, Initial deployment] and [LINK: DOC-DESIGN-ADMIN-SCREEN-FLOW, Owner security].
