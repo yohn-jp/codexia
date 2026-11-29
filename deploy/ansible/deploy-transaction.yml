@@ -457,38 +457,17 @@
           changed_when: false
           failed_when: >-
             codexia_backup_worker_observation.rc != 0 or
-            (codexia_backup_worker_observation.stdout_lines | select('match', '^UnitFileState=(enabled|disabled|masked)
+            (codexia_backup_worker_observation.stdout_lines | select('match', '^UnitFileState=(enabled|disabled|masked)$') | list | length) != 1 or
+            (codexia_backup_worker_observation.stdout_lines | select('match', '^UnitFileState=') | list | length) != 1 or
+            (codexia_backup_worker_observation.stdout_lines | select('match', '^ActiveState=') | list | length) != 1 or
+            (codexia_backup_worker_observation.stdout_lines | select('match', '^ActiveState=.+$') | list | length) != 1
 
         - name: Select or resume the committed image through the shared host release installer
           ansible.builtin.include_tasks: backup-release.yml
           vars:
             codexia_backup_release_resume_enabled: true
           when:
-            - 'UnitFileState=enabled' in codexia_backup_worker_observation.stdout_lines
+            - "'UnitFileState=enabled' in codexia_backup_worker_observation.stdout_lines"
             - >-
               codexia_backup_selected.stat.lnk_source != home + '/.local/share/codexia-backup/releases/' + codexia_image.split(':')[-1] or
               'ActiveState=active' not in codexia_backup_worker_observation.stdout_lines
-) | list | length) != 1 or
-            (codexia_backup_worker_observation.stdout_lines | select('match', '^UnitFileState=') | list | length) != 1 or
-            (codexia_backup_worker_observation.stdout_lines | select('match', '^ActiveState=.+
-
-        - name: Select or resume the committed image through the shared host release installer
-          ansible.builtin.include_tasks: backup-release.yml
-          vars:
-            codexia_backup_release_resume_enabled: true
-          when:
-            - codexia_backup_unit_enabled.stdout == 'enabled'
-            - >-
-              codexia_backup_selected.stat.lnk_source != home + '/.local/share/codexia-backup/releases/' + codexia_image.split(':')[-1] or
-              codexia_backup_worker_state.stdout != 'active'
-) | list | length) != 1
-
-        - name: Select or resume the committed image through the shared host release installer
-          ansible.builtin.include_tasks: backup-release.yml
-          vars:
-            codexia_backup_release_resume_enabled: true
-          when:
-            - codexia_backup_unit_enabled.stdout == 'enabled'
-            - >-
-              codexia_backup_selected.stat.lnk_source != home + '/.local/share/codexia-backup/releases/' + codexia_image.split(':')[-1] or
-              codexia_backup_worker_state.stdout != 'active'
