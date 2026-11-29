@@ -69,6 +69,7 @@ on:
       - 'scripts/deployment/admission/certificate.mjs'
       - 'scripts/deployment/handoff/verify-push.mjs'
       - 'scripts/deployment/lifecycle/app*.mjs'
+      - 'scripts/performance/api-startup.mjs'
       - 'scripts/deployment/lifecycle/auth-oidc.mjs'
       - 'scripts/ci/evidence/artifact-selection.mjs'
       - 'scripts/ci/evidence/download-artifacts.mjs'
@@ -247,6 +248,10 @@ jobs:
           CODEXIA_LIFECYCLE_REPORT_FILE: ${{ runner.temp }}/codexia-push-app-lifecycle/outcome.json
           CODEXIA_LIFECYCLE_EVIDENCE_FILE: ${{ runner.temp }}/codexia-push-app-lifecycle/evidence.json
         run: bash deploy/ansible/test-push-app-lifecycle.sh
+      - name: Verify API startup profile completeness
+        run: |
+          node --test scripts/performance/api-startup.test.mjs
+          node scripts/performance/api-startup.mjs validate "$RUNNER_TEMP/codexia-push-app-lifecycle/outcome.json"
       - name: Upload run-bound lifecycle outcome and bounded logs
         if: always()
         uses: actions/upload-artifact@v7.0.2
@@ -258,3 +263,11 @@ jobs:
             ${{ runner.temp }}/codexia-push-app-lifecycle/*-bounded.log
           if-no-files-found: warn
           retention-days: 14
+      - name: Upload independent API startup performance profile
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: api-startup-profile-${{ github.run_id }}-attempt-${{ github.run_attempt }}-${{ matrix.scenario }}
+          path: ${{ runner.temp }}/codexia-push-app-lifecycle/api-startup-profile.json
+          if-no-files-found: warn
+          retention-days: 90

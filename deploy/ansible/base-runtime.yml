@@ -27,9 +27,11 @@
 - name: Require actual rootless Podman
   ansible.builtin.command:
     argv: [podman, info, --format, "{% raw %}{{.Host.Security.Rootless}}{% endraw %}"]
-  register: base_runtime_rootless
+  register: codexia_rootless_podman
   changed_when: false
-  failed_when: base_runtime_rootless.rc != 0 or base_runtime_rootless.stdout != 'true'
+  failed_when: codexia_rootless_podman.rc != 0 or codexia_rootless_podman.stdout != 'true'
+  # One host-identical observation per playbook run; later stages skip the ~1 s `podman info`.
+  when: codexia_rootless_podman is not defined
 - name: Require all fixed base secret identities in one read-only module invocation
   # Inspect all names in one Podman call; reject absent, additional, or
   # partially resolved names before any runtime resource mutation.
@@ -416,8 +418,9 @@
     argv: [pg_isready, -h, "{{ home }}/.local/share/codexia-backup-postgres/socket", -U, codexia_admin, -d, codexia]
   register: base_runtime_pg_ready
   changed_when: false
-  retries: 60
-  delay: 2
+  # Poll at 0.5 s granularity; the 120 s readiness budget is unchanged.
+  retries: 240
+  delay: 0.5
   until: base_runtime_pg_ready.rc == 0
   check_mode: false
 - name: Inspect the host-accessible PostgreSQL Unix socket

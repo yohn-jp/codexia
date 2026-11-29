@@ -184,7 +184,7 @@ MID: 007dd05315cc86292a93e108e688d796
 UID: REQ-DATA-002
 TITLE: REQ-DATA-002
 DECISION_STATUS: ACCEPTED
-CONFORMANCE_STATUS: MAPPED_UNVERIFIED
+CONFORMANCE_STATUS: PARTIAL
 APPLICABILITY: CURRENT
 DESIGN_OWNER: [Data model](../architecture/DATA-MODEL.sdoc)、[Core](../architecture/CORE.sdoc)
 IMPLEMENTATION_IDENTIFIERS: document_revision; document_revision_immutable trigger; edit_operation; packages/api/src/persistence-routes.ts
@@ -260,7 +260,7 @@ MID: 2fd422dfc7f2115ff4a44f858905d5b8
 UID: REQ-DATA-004
 TITLE: REQ-DATA-004
 DECISION_STATUS: ACCEPTED
-CONFORMANCE_STATUS: MAPPED_UNVERIFIED
+CONFORMANCE_STATUS: PARTIAL
 APPLICABILITY: CURRENT
 DESIGN_OWNER: [Data model](../architecture/DATA-MODEL.sdoc)、[Update flow](../deployment/UPDATE-FLOW.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/src/migrate.ts; migration-set.ts
@@ -340,7 +340,7 @@ MID: dbadd0a9d5ffe4d1daca067a90a4b332
 UID: REQ-AUTH-002
 TITLE: REQ-AUTH-002
 DECISION_STATUS: ACCEPTED
-CONFORMANCE_STATUS: MAPPED_UNVERIFIED
+CONFORMANCE_STATUS: PARTIAL
 APPLICABILITY: CURRENT
 DESIGN_OWNER: [Route authorization](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/server.ts; persistence-routes.ts
@@ -562,7 +562,7 @@ MID: 8ffbcb3626affc11f13e649ed5cf1a02
 UID: REQ-API-002
 TITLE: REQ-API-002
 DECISION_STATUS: ACCEPTED
-CONFORMANCE_STATUS: MAPPED_UNVERIFIED
+CONFORMANCE_STATUS: PARTIAL
 APPLICABILITY: CURRENT
 DESIGN_OWNER: [Core](../architecture/CORE.sdoc)、[Interaction contract](../design/INTERACTION-CONTRACT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: persistence-routes.ts; postgres-store.ts; app/src/api-documents.ts
@@ -799,7 +799,7 @@ MID: 340d6519232659932dbdaec6237e7b82
 UID: REQ-UI-002
 TITLE: REQ-UI-002
 DECISION_STATUS: ACCEPTED
-CONFORMANCE_STATUS: MAPPED_UNVERIFIED
+CONFORMANCE_STATUS: PARTIAL
 APPLICABILITY: CURRENT
 DESIGN_OWNER: [Interaction contract](../design/INTERACTION-CONTRACT.sdoc)、[UX contract](../design/UX-CONTRACT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: app/src/storage/; app/src/application/persistence-save-protocol.ts; app/src/journal.test.ts
@@ -1213,7 +1213,7 @@ MID: ce4f2bf883e22452b4a76a7a5d58e84a
 UID: REQ-OPS-002
 TITLE: REQ-OPS-002
 DECISION_STATUS: ACCEPTED
-CONFORMANCE_STATUS: MAPPED_UNVERIFIED
+CONFORMANCE_STATUS: PARTIAL
 APPLICABILITY: CURRENT
 DESIGN_OWNER: [Update flow](../deployment/UPDATE-FLOW.sdoc)、[CI/CD](../verification/CI-CD.sdoc)
 IMPLEMENTATION_IDENTIFIERS: deploy/update-compatibility.json; frontend-compatibility.json; .github/workflows/backend-release.yml
@@ -1478,7 +1478,7 @@ MID: 430a641c09fcc6c2f116d72d7d1db617
 UID: REQ-QUAL-002
 TITLE: REQ-QUAL-002
 DECISION_STATUS: ACCEPTED
-CONFORMANCE_STATUS: MAPPED_UNVERIFIED
+CONFORMANCE_STATUS: PARTIAL
 APPLICABILITY: CURRENT
 DESIGN_OWNER: [CI/CD](../verification/CI-CD.sdoc)
 IMPLEMENTATION_IDENTIFIERS: .github/workflows/verify.yml; scripts/ci/impact/plan.mjs
@@ -2547,14 +2547,14 @@ UID: REQ-DATA-005
 TITLE: REQ-DATA-005
 DECISION_STATUS: ACCEPTED
 CONFORMANCE_STATUS: UNMAPPED
-APPLICABILITY: FUTURE_TARGET
+APPLICABILITY: CURRENT
 DESIGN_OWNER: [Data model](../architecture/DATA-MODEL.sdoc)
 IMPLEMENTATION_IDENTIFIERS: JobHistoryStore; RecentActivityStore; PostgreSQL persistence and approved migrations; Quadlet volume lifecycle (target, 未実装)
 VERIFICATION_IDENTIFIERS: NOT_ASSIGNED (future acceptance scenarios in owning design)
 TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 EXACT_RUN_REFERENCE: NOT_RUN
-COMMENT: ACCEPTED／将来目標・未実装。既存sourceは移行候補であり適合証拠ではない。
-STATEMENT: 復旧に必要な確定済みサーバーアプリケーション状態を単一PostgreSQLクラスタに集約し、DB外のアプリケーション領域は再生成可能なデータまたは一時領域に限定する。
+COMMENT: ACCEPTED／初回本番運用受入に先行する現行要求。実装・検証未完了。
+STATEMENT: 復旧に必要な確定済みサーバーアプリケーション状態を単一PostgreSQLクラスタに集約し、DB外のアプリケーション領域は再生成可能なデータまたは一時領域に限定する。初回本番運用受入に先行し、旧データのない正規新規構築で完成させる。
 RELATIONS:
 - TYPE: File
   PATH: docs/architecture/DATA-MODEL.sdoc
@@ -2567,7 +2567,7 @@ DESIGN_REFERENCE: [Data model](../architecture/DATA-MODEL.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/; packages/api/src/backup-console-store.ts (target candidate)
 TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 EXACT_RUN_REFERENCE: NOT_RUN
-COMMENT: Future target; no implementation or exact-source evidence claimed.
+COMMENT: Current acceptance target; no implementation or exact-source evidence claimed.
 STATEMENT: 全runtime profileの永続状態を棚卸しし、作品、認証、ユーザー状態、運用記録を単一クラスタに保存する。スキーマ・role・owner/project境界を維持する。
 RELATIONS:
 - TYPE: Parent
@@ -2581,7 +2581,7 @@ DESIGN_REFERENCE: [Data model](../architecture/DATA-MODEL.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/job-history-store.ts: JobHistoryStore (target candidate)
 TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 EXACT_RUN_REFERENCE: NOT_RUN
-COMMENT: Future target; no implementation or exact-source evidence claimed.
+COMMENT: Current acceptance target; no implementation or exact-source evidence claimed.
 STATEMENT: ジョブ、結果、通知、既読と状態遷移を原子的に確定し、既存の状態・保持・中断契約を維持する。
 RELATIONS:
 - TYPE: Parent
@@ -2595,7 +2595,7 @@ DESIGN_REFERENCE: [Data model](../architecture/DATA-MODEL.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/recent-activity-store.ts: RecentActivityStore (target candidate)
 TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 EXACT_RUN_REFERENCE: NOT_RUN
-COMMENT: Future target; no implementation or exact-source evidence claimed.
+COMMENT: Current acceptance target; no implementation or exact-source evidence claimed.
 STATEMENT: Recent Activityのcursorとwriter/page順序を同一DBトランザクションで更新し、競合と遅延応答で新しい状態を失わない。
 RELATIONS:
 - TYPE: Parent
@@ -2606,11 +2606,11 @@ MID: 3610bface7e2a1e65b22bdbe02506477
 UID: OBL-REQ-DATA-005-O04
 TITLE: OBL-REQ-DATA-005-O04
 DESIGN_REFERENCE: [Data model](../architecture/DATA-MODEL.sdoc)
-IMPLEMENTATION_IDENTIFIERS: packages/api/src/maintain-job-history.ts; deploy/quadlet/codexia-api.container (target candidate)
+IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/migrations/; deploy/quadlet/codexia-api.container (target candidate)
 TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 EXACT_RUN_REFERENCE: NOT_RUN
-COMMENT: Future target; no implementation or exact-source evidence claimed.
-STATEMENT: 旧historyの検証付き移行を冪等に行い、DB障害時の代替ファイル書込みを禁止する。受入後に旧ストア・volume・互換分岐を廃止する。
+COMMENT: Current acceptance target; no implementation or exact-source evidence claimed.
+STATEMENT: 正規新規構築で空のDBを初期化し、旧history・旧ファイル移行、dual-write、互換分岐を設けない。既存または不明なデータは無変更停止し、DB障害時の代替ファイル書込みを禁止する。DB専用受入後に旧ストア・volume・保守CLIを廃止する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-005
@@ -2623,8 +2623,8 @@ DESIGN_REFERENCE: [Data model](../architecture/DATA-MODEL.sdoc)
 IMPLEMENTATION_IDENTIFIERS: deploy/backup/backup.sh; deploy/ansible/restore-drill.yml (target candidate)
 TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 EXACT_RUN_REFERENCE: NOT_RUN
-COMMENT: Future target; no implementation or exact-source evidence claimed.
-STATEMENT: 独立保全されたDB、再配備した構成/秘密情報、空の派生cacheだけで新規VMの確定済み状態を復旧できることを実証する。現行バックアップの廃止には別途承認を要する。
+COMMENT: Current acceptance target; no implementation or exact-source evidence claimed.
+STATEMENT: 独立保全されたDB、再配備した構成/秘密情報、空の派生cacheだけで新規VMの確定済み状態を復旧できることを実証する。初回本番運用受入に先行し、単一のpg_dump＋age＋S3保全経路で証明する。PITR・旧形式の予防的互換処理は対象外。既存保全物の削除は許可しない。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-005
@@ -2775,3 +2775,185 @@ STATEMENT: Chromium の作品画面から離脱用 ZIP と交換用 JSON を取�
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-006
+
+[OBLIGATION]
+MID: 5d4fef476ddc1eeb3769cb59041cce11
+UID: OBL-REQ-DATA-002-O04
+TITLE: OBL-REQ-DATA-002-O04
+DESIGN_REFERENCE: docs/architecture/DATABASE-DETAIL-CONTRACT.sdoc
+IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/migrations/; deploy/postgres/010-create-app-role.sh (target candidate)
+TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
+EXACT_RUN_REFERENCE: NOT_RUN
+COMMENT: Adopted target; implementation and independent execution evidence pending.
+STATEMENT: 実runtimeログインによるimmutable Revisionと確定receiptのUPDATE/DELETE/TRUNCATE、trigger変更・無効化を拒否し、正規の新Revision作成と読取を許可する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DATA-002
+
+[OBLIGATION]
+MID: b70665ddce4da0bd7eb5fe1abe7ca2ee
+UID: OBL-REQ-DATA-004-O02
+TITLE: OBL-REQ-DATA-004-O02
+DESIGN_REFERENCE: docs/architecture/DATABASE-DETAIL-CONTRACT.sdoc
+IMPLEMENTATION_IDENTIFIERS: deploy/postgres/010-create-app-role.sh; packages/persistence-postgres/src/migrate.ts (target candidate)
+TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
+EXACT_RUN_REFERENCE: NOT_RUN
+COMMENT: Adopted target; implementation and independent execution evidence pending.
+STATEMENT: runtimeログインはDB・schema・tableの所有権、DDL、所有者へのSET ROLE、grant、ledger改変を持たない。正規初期化とledger照合は別権限で成立する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DATA-004
+
+[OBLIGATION]
+MID: 0e0e79f255f5c65e590cab655006678c
+UID: OBL-REQ-API-002-O03
+TITLE: OBL-REQ-API-002-O03
+DESIGN_REFERENCE: docs/architecture/DATABASE-DETAIL-CONTRACT.sdoc
+IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/src/postgres-store.ts; packages/api/src/persistence-routes.ts (target candidate)
+TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
+EXACT_RUN_REFERENCE: NOT_RUN
+COMMENT: Adopted target; implementation and independent execution evidence pending.
+STATEMENT: 書込のlock／statement／idle待機を有限にし、timeoutや接続断後のrollback、接続解放、同一IDでの再送とreceipt照合を実DBで証明する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-API-002
+
+[OBLIGATION]
+MID: 0b442ceb2cc8eed63c709c27a7147506
+UID: OBL-REQ-AUTH-002-O02
+TITLE: OBL-REQ-AUTH-002-O02
+DESIGN_REFERENCE: docs/architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc
+IMPLEMENTATION_IDENTIFIERS: packages/http-contract/src/; packages/api/src/server.ts (target candidate)
+TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
+EXACT_RUN_REFERENCE: NOT_RUN
+COMMENT: Adopted target; implementation and independent execution evidence pending.
+STATEMENT: 全Operationの明示principal・effect・project bindingを生成metadataと中央admissionで強制し、未知policy・越権・別project・作者専用操作を独立認可行列で拒否する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-AUTH-002
+
+[OBLIGATION]
+MID: 910a21367f04412255a23d25fab4321b
+UID: OBL-REQ-API-001-O02
+TITLE: OBL-REQ-API-001-O02
+DESIGN_REFERENCE: docs/architecture/HTTP-PLATFORM-MIGRATION.sdoc
+IMPLEMENTATION_IDENTIFIERS: packages/http-contract/src/; packages/api/src/server.ts (target candidate)
+TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
+EXACT_RUN_REFERENCE: NOT_RUN
+COMMENT: Adopted target; implementation and independent execution evidence pending.
+STATEMENT: Codexia所有JSON成功応答のschema例外を廃止し、宣言外private fieldの不露出と正規生成clientとの整合を実APIで証明する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-API-001
+
+[OBLIGATION]
+MID: 9aa07ffcf8e77bba039356e04bc36860
+UID: OBL-REQ-API-001-O03
+TITLE: OBL-REQ-API-001-O03
+DESIGN_REFERENCE: docs/architecture/API-CONTRACT.sdoc
+IMPLEMENTATION_IDENTIFIERS: packages/api/src/server.ts; packages/api/src/better-auth.ts (target candidate)
+TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
+EXACT_RUN_REFERENCE: NOT_RUN
+COMMENT: Adopted target; implementation and independent execution evidence pending.
+STATEMENT: 公開認証入口の有限body上限、濫用時制御、正常OAuth/Passkeyを既存SDK・edgeを含めて検証する。未確認のedge緩和を成功としない。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-API-001
+
+[OBLIGATION]
+MID: 8742d1040bcb2d7c23518f82daa73462
+UID: OBL-REQ-UI-002-O03
+TITLE: OBL-REQ-UI-002-O03
+DESIGN_REFERENCE: docs/design/UX-CONTRACT.sdoc
+IMPLEMENTATION_IDENTIFIERS: app/src/storage/journal.ts (target candidate)
+TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
+EXACT_RUN_REFERENCE: NOT_RUN
+COMMENT: Adopted target; implementation and independent execution evidence pending.
+STATEMENT: Desktop journalの永続化要求の結果と容量／書込失敗を観測し、拒否・未対応時に保護の限界を表示し、DB確定を偽装しない。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-UI-002
+
+[OBLIGATION]
+MID: 1a3cad79668bbaf6368a702c2c636bb4
+UID: OBL-REQ-UI-002-O04
+TITLE: OBL-REQ-UI-002-O04
+DESIGN_REFERENCE: docs/design/INTERACTION-CONTRACT.sdoc
+IMPLEMENTATION_IDENTIFIERS: app/src/storage/journal.ts; app/src/application/ (target candidate)
+TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
+EXACT_RUN_REFERENCE: NOT_RUN
+COMMENT: Adopted target; implementation and independent execution evidence pending.
+STATEMENT: 同一owner/project/documentのWeb Locksによるwriter排他、複数タブ、close/reload/crash後の安全な再取得と原稿保持を実ブラウザで証明する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-UI-002
+
+[OBLIGATION]
+MID: 372f8d0d886f3e7b2c8ec4432767d1dc
+UID: OBL-REQ-OPS-002-O02
+TITLE: OBL-REQ-OPS-002-O02
+DESIGN_REFERENCE: docs/deployment/DEPLOYMENT-LIFECYCLE.sdoc
+IMPLEMENTATION_IDENTIFIERS: .github/workflows/backend-deployment-handoff.yml; scripts/deployment/ (target candidate)
+TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
+EXACT_RUN_REFERENCE: NOT_RUN
+COMMENT: Adopted target; implementation and independent execution evidence pending.
+STATEMENT: 認定対象とoperation intentの重複通知で本番副作用を重複させず、同一SHAの正当な再試行／復旧、未知状態の停止、適用済みno-opを証明する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-OPS-002
+
+[OBLIGATION]
+MID: 288a73cf89b8b1a62ec6739733ba6a5d
+UID: OBL-REQ-QUAL-002-O02
+TITLE: OBL-REQ-QUAL-002-O02
+DESIGN_REFERENCE: docs/verification/CI-CD.sdoc
+IMPLEMENTATION_IDENTIFIERS: scripts/ci/evidence/; scripts/ci/certification/ (target candidate)
+TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
+EXACT_RUN_REFERENCE: NOT_RUN
+COMMENT: Adopted target; implementation and independent execution evidence pending.
+STATEMENT: 証拠の共通validationとsource-bound入力閉包を統合し、異source・欠落・改変・古いattemptを拒否し、既存認定能力と実測結果を維持する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-QUAL-002
+
+[OBLIGATION]
+MID: c095900b5f65e09583b013943ac9ff46
+UID: OBL-REQ-QUAL-003-O02
+TITLE: OBL-REQ-QUAL-003-O02
+DESIGN_REFERENCE: docs/performance/PERFORMANCE-MEASUREMENT.sdoc
+IMPLEMENTATION_IDENTIFIERS: scripts/performance/ (target candidate)
+TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
+EXACT_RUN_REFERENCE: NOT_RUN
+COMMENT: Adopted target; implementation and independent execution evidence pending.
+STATEMENT: INP/CLSを正しい観測定義で計測し、field p75とlab proxy、Windows Chromium実機とLinux CI、未計測を区別する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-QUAL-003
+
+[OBLIGATION]
+MID: 819e812b7655e211de601078cf8161a4
+UID: OBL-REQ-QUAL-003-O03
+TITLE: OBL-REQ-QUAL-003-O03
+DESIGN_REFERENCE: docs/performance/PERFORMANCE-MEASUREMENT.sdoc
+IMPLEMENTATION_IDENTIFIERS: scripts/performance/; tests/e2e/ (target candidate)
+TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
+EXACT_RUN_REFERENCE: NOT_RUN
+COMMENT: Adopted target; implementation and independent execution evidence pending.
+STATEMENT: 日本語入力・caret/focus、journal-to-receipt、offline/応答不明、reload/crash復旧を別々に測定し、sourceと環境に結び付ける。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-QUAL-003
+
+[OBLIGATION]
+MID: c783075185da95a63620392e618d6851
+UID: OBL-REQ-TRACE-001-O10
+TITLE: OBL-REQ-TRACE-001-O10
+DESIGN_REFERENCE: docs/verification/TRACEABILITY-REGISTER.sdoc
+IMPLEMENTATION_IDENTIFIERS: scripts/strictdoc/; scripts/ci/evidence/ (target candidate)
+TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
+EXACT_RUN_REFERENCE: NOT_RUN
+COMMENT: Adopted target; implementation and independent execution evidence pending.
+STATEMENT: 同一sourceのTEST-ID discoveryを共通化し、生成artifact側の実行証拠を要求別に追跡する。手書きEXACT_RUN_REFERENCEはNOT_RUNのまま維持する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-TRACE-001
