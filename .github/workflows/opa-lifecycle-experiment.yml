@@ -29,6 +29,8 @@ jobs:
         uses: open-policy-agent/setup-opa@b2b258e089860efaadaaf71bf6e3aecb4a3eeff1 # v2.4.0
         with:
           version: '1.23.0'
+      - name: Validate real-host lifecycle workflow syntax
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 .github/workflows/push-app-lifecycle.yml
       - name: Validate direct Rego policy and native unit tests
         run: |
           opa version
