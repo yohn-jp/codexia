@@ -610,15 +610,21 @@ func TestManagedEdgeOfficialCFInventoryRequiresIndependentRoutingProof(t *testin
 	}
 }
 
-func TestManagedEdgeRejectsAnAttachedAuthorPolicyWithAnotherDecision(t *testing.T) {
+func TestManagedEdgeRepairsAnAttachedAuthorPolicyWithAnotherDecision(t *testing.T) {
 	spec, inventory := convergedManagedEdgeFixture(t)
 	for _, app := range inventory.Apps {
 		if app.Domain == spec.Host {
 			inventory.AppPolicies[app.ID][0].Decision = "bypass"
 		}
 	}
-	if _, err := planManagedEdge(spec, inventory); err == nil {
-		t.Fatal("accepted the author policy ID with a Bypass decision")
+	plan, err := planManagedEdge(spec, inventory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(plan, func(change managedEdgeChange) bool {
+		return change.Key == "update Access "+spec.Host && change.Method == http.MethodPut
+	}) {
+		t.Fatalf("missing declared Access attachment repair: %+v", plan)
 	}
 }
 
@@ -719,10 +725,10 @@ func TestManagedEdgeUpdatesDeclaredPolicyAndAppAttachments(t *testing.T) {
 	}
 	state.Policies = append(state.Policies, managedEdgePolicy{cloudflareAccessPolicy: old, Name: "Unrelated shared policy", AccountID: spec.AccountID})
 	spec.ProbePolicyID = old.ID // An old protected reference must not authorize modifying that policy.
-	var probeAppID string
+	var probeAppID, probeDomain string
 	for _, app := range state.Apps {
 		if strings.HasPrefix(app.Domain, spec.Host+"/") {
-			probeAppID = app.ID
+			probeAppID, probeDomain = app.ID, app.Domain
 			state.AppPolicies[app.ID][0] = old
 			break
 		}
@@ -739,8 +745,7 @@ func TestManagedEdgeUpdatesDeclaredPolicyAndAppAttachments(t *testing.T) {
 			strings.Contains(change.Path, "/service_tokens/") {
 			t.Fatalf("unrelated policy or token was targeted: %+v", change)
 		}
-		if change.Key == "update Access "+spec.Host+"/api/version" ||
-			change.Key == "update Access "+spec.Host+"/api/health" {
+		if change.Key == "update Access "+probeDomain {
 			if change.Path != "accounts/"+spec.AccountID+"/access/apps/"+probeAppID ||
 				change.Method != http.MethodPut {
 				t.Fatalf("expected an application-only attachment update: %+v", change)
