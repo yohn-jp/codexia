@@ -52,6 +52,7 @@ func TestRepositoryVariablesDistinctMissingAndEmptyAndInvalid(t *testing.T) {
 	require.True(t, sameRepositoryDeploymentConfig(desired, desired))
 	invalid := "http://codexia.example.test"
 	_, err = planMissingRepositoryVariables(repositoryDeploymentConfig{}, repositoryDeploymentConfig{
-		PublicOrigin: &invalid, ManagementHostname: &management})
+		PublicOrigin: &invalid, ManagementHostname: &management,
+	})
 	require.Error(t, err)
 }
