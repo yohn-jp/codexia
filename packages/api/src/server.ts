@@ -625,7 +625,7 @@ function resolveDataPath(child: string): string {
   return resolve(readCodexiaEnvironment('DATA_DIR') ?? process.env.CODEXIA_BUILD_DATA_DIR ?? './data', child);
 }
 
-export function createServer(options: ApiServerOptions): Server {
+export function createServer(options: ApiServerOptions, profileStartup = false): Server {
   if (!options.persistence) throw new Error('PostgreSQL persistence is required for Codexia authoring');
   if (!options.betterAuth) throw new Error('Standalone authentication requires Better Auth');
   const authenticateOAuthOwner = options.oauthOwner ? createOAuthOwnerAuthenticator(options.oauthOwner) : undefined;
@@ -712,6 +712,7 @@ export function createServer(options: ApiServerOptions): Server {
   let shuttingDown = false;
   let activeRequests = 0;
   let started = false;
+  let startupReadyObserved = false;
   let closed = false;
   let runtimeShutdownPromise: Promise<void> | undefined;
   const publishJobEvent = (event: JobEvent): void => {
@@ -2013,6 +2014,10 @@ export function createServer(options: ApiServerOptions): Server {
     health_ready_get: async ({ json }) => {
       const databaseReady = await postgresReady(options.persistence);
       const ready = !shuttingDown && databaseReady;
+      if (profileStartup && ready && !startupReadyObserved) {
+        startupReadyObserved = true;
+        startupMark('first_ready');
+      }
       json(ready ? 200 : 503, { ok: ready, pendingRequests: activeRequests, persistenceReady: databaseReady });
       return;
     },
@@ -3166,6 +3171,11 @@ function parsePositivePort(value: string | undefined): number {
   return port;
 }
 
+// Fixed phase names and process-monotonic uptime only; no settings or request data.
+function startupMark(phase: string): void {
+  console.info(`CODEXIA_API_STARTUP_V1 phase=${phase} uptime_ms=${Math.round(process.uptime() * 1000)}`);
+}
+
 export async function start(options?: ApiServerOptions): Promise<Server> {
   if (options) return startServer(options);
   const corsOriginsValue = readCodexiaEnvironment('CORS_ALLOWED_ORIGINS');
@@ -3205,7 +3215,9 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
   if (configuredAuthMode !== undefined && configuredAuthMode !== 'better-auth') {
     throw new Error('CODEXIA_AUTH_MODE must be better-auth or setup-only');
   }
+  startupMark('start');
   const { CoreStore, SNAPSHOT_PROJECTION_EPOCH } = await import('@codexia/core');
+  startupMark('core_loaded');
   const betterAuthValues = {
     databaseUrl: readCodexiaEnvironment('AUTH_DATABASE_URL'),
     publicOrigin: readCodexiaEnvironment('PUBLIC_ORIGIN'),
@@ -3262,14 +3274,17 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
     ownerClientIds,
     mcpClientIds,
   });
+  startupMark('auth_runtime_created');
   let persistenceOptions: Awaited<ReturnType<typeof postgresPersistenceOptions>> | undefined;
   let backupConsole: BackupConsoleOptions | undefined;
   try {
     await verifyAuthSchema(betterAuth.pool);
+    startupMark('auth_schema_verified');
     const { installedSetupOwner } = await import('./owner-setup-store.js');
     await installedSetupOwner(betterAuth.pool, betterAuthValues.ownerSubject);
     await betterAuth.assertRegisteredClients();
     await betterAuth.verifyIntrospectionCredentials();
+    startupMark('auth_verified');
     const oauthOwner: OAuthOwnerOptions = {
       issuer: betterAuth.issuer,
       audience: betterAuth.audience,
@@ -3304,6 +3319,7 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
     }
     const profile = readCodexiaEnvironment('PROFILE') ?? process.env.CODEXIA_BUILD_PROFILE ?? 'core';
     const runtimeOptions = await loadProfileRuntimeOptions(profile);
+    startupMark('profile_loaded');
     persistenceOptions = await postgresPersistenceOptions();
     if (Object.keys(mcpProjectAssignments).length > 0) {
       const missingMcpProjects = await persistenceOptions.persistence!.read(async reader => {
@@ -3318,7 +3334,9 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
       });
       if (missingMcpProjects.length) throw new Error('CODEXIA_OAUTH_MCP_PROJECT_ASSIGNMENTS contains a project that does not exist');
     }
+    startupMark('assignments_verified');
     await assertSnapshotProjectionReady(persistenceOptions.persistence, SNAPSHOT_PROJECTION_EPOCH);
+    startupMark('projections_verified');
     const store = new CoreStore({ persistence: persistenceOptions.persistence });
     backupConsole = loadBackupConsole();
     return await startServer({
@@ -3333,7 +3351,7 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
       trustProxy: readCodexiaEnvironment('TRUST_PROXY') === '1',
       runtimeOptions,
       profile,
-    });
+    }, true);
   } catch (error) {
     await backupConsole?.store.close().catch(() => undefined);
     await persistenceOptions?.persistence?.close().catch(() => undefined);
@@ -3383,6 +3401,7 @@ async function postgresPersistenceOptions() {
   if (migrateOnStart === '1') await migratePostgresDatabase(connectionString);
   // A healthy connection alone cannot prove that this image supports the deployed schema.
   await verifyPostgresSchema(connectionString);
+  startupMark('db_schema_verified');
   const persistence = createPostgresPersistence(connectionString);
   try {
     await persistence.checkHealth();
@@ -3390,6 +3409,7 @@ async function postgresPersistenceOptions() {
     await persistence.close();
     throw new Error('Codexia PostgreSQL is unavailable at startup', { cause: error });
   }
+  startupMark('db_connected');
   return { persistence, closePersistenceOnShutdown: true };
 }
 
@@ -3440,10 +3460,12 @@ async function loadProfileRuntimeOptions(profile: string): Promise<Omit<ModuleRu
   };
 }
 
-async function startServer(options: ApiServerOptions): Promise<Server> {
+async function startServer(options: ApiServerOptions, profileStartup = false): Promise<Server> {
   const usageDirectory = resolveUsageDirectory(options.usageDirectory);
   await assertCurrentJobHistory(usageDirectory);
-  const server = createServer({ ...options, usageDirectory });
+  if (profileStartup) startupMark('history_verified');
+  const server = createServer({ ...options, usageDirectory }, profileStartup);
+  if (profileStartup) startupMark('server_created');
   const host = process.env.HOST ?? '127.0.0.1';
   const port = parsePositivePort(process.env.PORT);
   await new Promise<void>((resolveListen, reject) => {
@@ -3454,6 +3476,7 @@ async function startServer(options: ApiServerOptions): Promise<Server> {
       resolveListen();
     });
   });
+  if (profileStartup) startupMark('listening');
   console.info(`Codexia is listening on http://${host}:${port}`);
   return server;
 }

@@ -1,5 +1,8 @@
 import { start } from "@codexia/api";
 
+// Node bootstrap and static API module loading precede this first observation.
+console.info(`CODEXIA_API_STARTUP_V1 phase=launch_entry uptime_ms=${Math.round(process.uptime() * 1000)}`);
+
 try {
   let server;
   let shutdownRequested = false;

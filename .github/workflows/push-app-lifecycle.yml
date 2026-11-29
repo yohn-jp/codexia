@@ -247,6 +247,10 @@ jobs:
           CODEXIA_LIFECYCLE_REPORT_FILE: ${{ runner.temp }}/codexia-push-app-lifecycle/outcome.json
           CODEXIA_LIFECYCLE_EVIDENCE_FILE: ${{ runner.temp }}/codexia-push-app-lifecycle/evidence.json
         run: bash deploy/ansible/test-push-app-lifecycle.sh
+      - name: Verify API startup profile completeness
+        run: |
+          node --test scripts/deployment/lifecycle/app-startup-profile.test.mjs
+          node scripts/deployment/lifecycle/app-startup-profile.mjs validate "$RUNNER_TEMP/codexia-push-app-lifecycle/outcome.json"
       - name: Upload run-bound lifecycle outcome and bounded logs
         if: always()
         uses: actions/upload-artifact@v7.0.2
@@ -255,6 +259,7 @@ jobs:
           path: |
             ${{ runner.temp }}/codexia-push-app-lifecycle/outcome.json
             ${{ runner.temp }}/codexia-push-app-lifecycle/evidence.json
+            ${{ runner.temp }}/codexia-push-app-lifecycle/api-startup-profile.json
             ${{ runner.temp }}/codexia-push-app-lifecycle/*-bounded.log
           if-no-files-found: warn
           retention-days: 14
