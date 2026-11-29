@@ -83,11 +83,11 @@ func (t *terminal) RepositoryDeploymentConfigForm(current repositoryDeploymentCo
 	var origin, management string
 	originDescription := "Canonical HTTPS origin for the selected repository (no trailing slash)"
 	if current.ManagementHostname != nil {
-		originDescription += "\nExisting CODEXIA_MANAGEMENT_HOSTNAME (read-only): " + *current.ManagementHostname
+		originDescription += "\nExisting CODEXIA_MANAGEMENT_HOSTNAME (read-only): " + safeTerminalText(*current.ManagementHostname)
 	}
 	managementDescription := "Distinct DNS hostname for the management SSH ingress"
 	if current.PublicOrigin != nil {
-		managementDescription += "\nExisting CODEXIA_PUBLIC_ORIGIN (read-only): " + *current.PublicOrigin
+		managementDescription += "\nExisting CODEXIA_PUBLIC_ORIGIN (read-only): " + safeTerminalText(*current.PublicOrigin)
 	}
 	if current.PublicOrigin == nil {
 		fields = append(fields, huh.NewInput().
