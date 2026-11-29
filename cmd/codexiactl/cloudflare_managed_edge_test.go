@@ -267,10 +267,18 @@ func TestManagedEdgeServiceAuthMatchesRepositoryPurposeAndEnvironment(t *testing
 				t.Fatal("unexpected service selector decision")
 			}
 			spec.ManagementPolicyID = policy.ID
-			state.Policies = append(state.Policies[:1], managedEdgePolicy{cloudflareAccessPolicy: policy, AccountID: spec.AccountID})
-			_, err := planManagedEdge(spec, state)
-			if (err == nil) != tc.want {
-				t.Fatalf("unexpected plan decision: %v", err)
+			state.Policies = append(state.Policies[:1], managedEdgePolicy{
+				cloudflareAccessPolicy: policy, Name: fmt.Sprintf("Codexia SSH (%d)", spec.Repository.RepoID), AccountID: spec.AccountID,
+			})
+			plan, err := planManagedEdge(spec, state)
+			if err != nil {
+				t.Fatal(err)
+			}
+			updates := slices.ContainsFunc(plan, func(change managedEdgeChange) bool {
+				return change.Key == "update policy management-ssh" && change.Method == http.MethodPut
+			})
+			if updates == tc.want {
+				t.Fatalf("policy drift was not reconciled as declared: want=%t plan=%+v", tc.want, plan)
 			}
 		})
 	}
