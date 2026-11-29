@@ -53,7 +53,7 @@ node --test scripts/architecture-diagrams/pack.test.mjs
 
 GitHub Actions は lockfile の LikeC4 CLI、固定版 Mermaid CLI と Chromium を用意し、次を実行する。
 ```sh
-npm ci --prefix scripts/architecture --ignore-scripts --no-audit --no-fund
+corepack pnpm@12.21.0 --dir scripts/architecture install --frozen-lockfile --ignore-scripts
 node scripts/architecture-diagrams/pack.mjs "$SITE" "$COMMIT_SHA" "$MMDC_PATH"
 node scripts/architecture-diagrams/smoke.mjs "$SITE/architecture" "$PLAYWRIGHT_CORE_PACKAGE_DIR"
 ```

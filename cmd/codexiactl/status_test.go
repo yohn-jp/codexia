@@ -32,7 +32,7 @@ func TestStatusJSONVersionReportsCloudflareManagementHostname(t *testing.T) {
 func TestStatusDoesNotUseSuccessBeforeNewerFailureOrDeployment(t *testing.T) {
 	t.Parallel()
 	const host = "fixture-host"
-	const origin = "https://codexia.yohn.jp"
+	const origin = "https://codexia.example.test"
 	now := time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)
 	observed := now.Add(-time.Minute)
 	receipt := statusFixtureReceipt(host, origin, observed)

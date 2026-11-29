@@ -126,6 +126,79 @@ export function validatePack(pack, inventory) {
   return { included, excluded, partial: expected.size > 0 || excluded.some(file => file.reason === 'credential-pattern') };
 }
 
+// Lossless Markdown projection from the exact Git tree, independent of Repomix.
+function docsHeader(sha, files) {
+  return '# Codexia design documents\n\nSource SHA: ' + sha + '\nFiles: ' + files.length +
+    '\nSource bytes: ' + files.reduce((sum, file) => sum + file.bytes, 0) +
+    '\n\n## File index\n\n' + files.map(file => '- ' + file.path + '\n').join('') + '\n';
+}
+
+function docsFence(content) {
+  let length = 3;
+  for (const match of content.matchAll(/~+/gu)) length = Math.max(length, match[0].length + 1);
+  return '~'.repeat(length);
+}
+
+export function verifyDocsMarkdown(data, sha, files) {
+  assert.match(sha, shaPattern);
+  assert.ok(Array.isArray(files) && files.length, 'Missing docs inventory');
+  let offset = 0, previous = '';
+  function consume(text) {
+    const expected = Buffer.from(text);
+    assert.ok(data.subarray(offset, offset + expected.length).equals(expected), 'Invalid docs Markdown framing');
+    offset += expected.length;
+  }
+  consume(docsHeader(sha, files));
+  for (const file of files) {
+    assert.ok(file.path.startsWith('docs/') && order(previous, file.path) < 0, 'Invalid docs inventory path');
+    assert.equal(exclusion(file.path, '100644', file.bytes), null);
+    assert.ok(Number.isSafeInteger(file.bytes) && file.bytes >= 0 && /^[a-f0-9]{64}$/u.test(file.sha256));
+    previous = file.path;
+    consume('## ' + file.path + '\n\n');
+    const end = data.indexOf(10, offset);
+    assert.ok(end >= offset, 'Missing docs fence');
+    const fence = decode(data.subarray(offset, end));
+    assert.match(fence, /^~{3,}$/u);
+    consume(fence + '\n');
+    const raw = data.subarray(offset, offset + file.bytes);
+    assert.equal(raw.length, file.bytes);
+    assert.equal(hash(raw), file.sha256, 'Docs source digest mismatch');
+    const content = decode(raw);
+    assert.ok(!content.includes('\0') && !containsCredentialPattern(content), 'Unsafe docs content');
+    assert.equal(fence, docsFence(content));
+    offset += file.bytes;
+    consume('\n' + fence + '\n\n');
+  }
+  assert.equal(offset, data.length, 'Unexpected docs Markdown content');
+}
+
+export function exportDocsMarkdown(root, sha) {
+  assert.match(sha, shaPattern);
+  const rows = decode(git(root, ['ls-tree', '-r', '-l', '-z', '--full-tree', sha, '--', 'docs/'])).split('\0').filter(Boolean);
+  assert.ok(rows.length, 'No tracked docs files');
+  const files = [], sections = [];
+  let total = 0;
+  for (const row of rows.sort((a,b) => order(a.slice(a.indexOf('\t') + 1), b.slice(b.indexOf('\t') + 1)))) {
+    const match = /^(\d{6}) (blob|commit) ([a-f0-9]{40}) +(\d+|-)\t([\s\S]+)$/u.exec(row);
+    assert.ok(match, 'Invalid docs Git tree entry');
+    const [, mode, , oid, rawSize, path] = match;
+    const size = Number(rawSize);
+    assert.ok(path.startsWith('docs/') && Number.isSafeInteger(size) && size >= 0 && !exclusion(path, mode, size), 'Unsafe or unsupported docs Git object');
+    const raw = git(root, ['cat-file', 'blob', oid], { maxBuffer: maxBlob + 1024 });
+    assert.equal(raw.length, size);
+    const content = decode(raw);
+    assert.ok(!content.includes('\0') && !containsCredentialPattern(content), 'Unsafe docs content');
+    total += size;
+    assert.ok(total <= maxInput, 'Docs input budget exceeded');
+    const fence = docsFence(content);
+    files.push({ path, bytes: size, sha256: hash(raw) });
+    sections.push(Buffer.from('## ' + path + '\n\n' + fence + '\n'), raw, Buffer.from('\n' + fence + '\n\n'));
+  }
+  const data = Buffer.concat([Buffer.from(docsHeader(sha, files)), ...sections]);
+  verifyDocsMarkdown(data, sha, files);
+  return { data, files };
+}
+
 function snapshot(root, sha, dest, executable, policyHash) {
   const temp = mkdtempSync(join(tmpdir(), 'codexia-audit-'));
   try {
@@ -242,8 +315,12 @@ export function renderIndex(manifest, { base = '' } = {}) {
   const empty = manifest.branches.length ? '' : '<div class="cx-pages-empty"><h2>No branch snapshots</h2><p>No remote branch snapshots were recorded in this generation.</p></div>';
   const mainBranch = manifest.branches.find(branch => branch.branch === 'main');
   const mainSnapshot = mainBranch && manifest.snapshots[mainBranch.sha];
+  const mainDocs = mainSnapshot?.outputs?.find(item => item.name === 'docs.md');
+  const mainDocsAction = mainDocs ? downloadLink(base + 'snapshots/' + mainBranch.sha + '/', mainDocs.name,
+    'codexia-' + mainBranch.sha + '-docs.md', 'Download main docs Markdown · ' + sizeLabel(mainDocs.bytes),
+    'cx-pages-action cx-pages-action--primary') : '';
   const mainAction = mainBranch && mainSnapshot?.status !== 'blocked'
-    ? '<div class="cx-pages-actions"><a class="cx-pages-action" href="' + escapeHtml(base + 'snapshots/' + mainBranch.sha + '/') + '">Open main snapshot</a></div>'
+    ? '<div class="cx-pages-actions"><a class="cx-pages-action" href="' + escapeHtml(base + 'snapshots/' + mainBranch.sha + '/') + '">Open main snapshot</a>' + mainDocsAction + '</div>'
     : '';
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Codexia source audit</title></head><body><main><div class="cx-pages-container cx-pages-main"><header class="cx-pages-hero"><h1>Source Audit</h1><p class="cx-pages-lede">Branch source snapshots and selected review materials.</p><details class="cx-pages-disclosure"><summary>How to read these exports</summary><div class="cx-pages-disclosure-content"><p>This is source review material, not release certification. Historical evidence and vendored agent skills are excluded; manifests list excluded files. Partial exports omit additional files, and blocked snapshots have no downloadable source. Branches may advance between refreshes.</p></div></details><div class="cx-pages-meta"><span class="cx-pages-meta-label">Observed</span><time datetime="' + escapeHtml(manifest.observedAt) + '">' + escapeHtml(manifest.observedAt) + '</time><span class="cx-pages-meta-label">Repomix</span><span>' + REPOMIX_VERSION + '</span></div><div class="cx-pages-actions">' + downloadLink(base, 'manifest.json', 'codexia-branches.json', 'Download branch index', 'cx-pages-action cx-pages-action--primary') + '</div></header><section aria-label="Observed branches"><h2>Observed branches</h2>' + mainAction + empty + (manifest.branches.length ? '<ul class="cx-pages-branch-list">' + branches + '</ul>' : '') + '</section></div></main></body></html>';
 }
@@ -269,6 +346,15 @@ export function buildPortal({ root, site, cache, executable, heads, observedAt =
       assert.ok(bytes <= maxSite, 'Pages size budget exceeded');
       mkdirSync(dirname(dest), { recursive: true });
       cpSync(cached, dest, { recursive: true, errorOnExist: true, force: false });
+      // Read main docs from the observed Git commit, never from Repomix.
+      if (heads.some(head => head.branch === 'main' && head.sha === sha)) {
+        const { data, files } = exportDocsMarkdown(root, sha);
+        bytes += data.length;
+        assert.ok(bytes <= maxSite, 'Pages size budget exceeded');
+        writeFileSync(join(dest, 'docs.md'), data, { flag: 'wx' });
+        result = { ...result, outputs: [...result.outputs, { name: 'docs.md', bytes: data.length, sha256: hash(data), scope: 'docs/', files }] };
+        writeFileSync(join(dest, 'manifest.json'), json(result));
+      }
       manifest.snapshots[sha] = { status: result.status, fileCount: result.files.length, excludedCount: result.excluded.length, outputs: result.outputs };
     } catch (error) {
       rmSync(dest, { recursive: true, force: true });

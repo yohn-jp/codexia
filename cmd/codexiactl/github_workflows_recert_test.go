@@ -25,7 +25,7 @@ func TestConfigurationFrontendCandidateCannotPublishOrChangeItsSource(t *testing
 		t.Run(tc.name, func(t *testing.T) {
 			g := newTestGitHubFixture(t, func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
-				case "/repos/yohn-jp/codexia/actions/runs/101/attempts/1/jobs":
+				case "/repos/fixture-org/codexia/actions/runs/101/attempts/1/jobs":
 					githubTestJSON(t, w, map[string]any{
 						"total_count": 3,
 						"jobs": []map[string]any{
@@ -43,7 +43,7 @@ func TestConfigurationFrontendCandidateCannotPublishOrChangeItsSource(t *testing
 							},
 						},
 					})
-				case "/repos/yohn-jp/codexia/actions/runs/101/artifacts":
+				case "/repos/fixture-org/codexia/actions/runs/101/artifacts":
 					var artifacts []map[string]any
 					if tc.artifact {
 						artifacts = []map[string]any{{

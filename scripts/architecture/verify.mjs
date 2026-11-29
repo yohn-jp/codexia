@@ -104,7 +104,7 @@ export async function verifyArchitecture(evidenceDirectory, options = {}) {
   const threatModelFile = join(root, THREAT_MODEL_PATH);
   const designFile = join(root, 'docs/architecture/SYSTEM-DESIGN.sdoc');
   const threatDocFile = join(root, THREAT_MODEL_DOC_PATH);
-  const toolLockFile = join(root, 'scripts/architecture/package-lock.json');
+  const toolLockFile = join(root, 'scripts/architecture/pnpm-lock.yaml');
   const modelSource = await readFile(modelFile, 'utf8');
   const threatModel = await readFile(threatModelFile, 'utf8');
   const publicDesign = await readFile(designFile, 'utf8');
@@ -113,7 +113,7 @@ export async function verifyArchitecture(evidenceDirectory, options = {}) {
   validateThreatModelCheckIds(threatModel);
 
   const likec4Version = run(likec4Bin, ['--version']).trim();
-  assert.equal(likec4Version, LIKEC4_VERSION, 'LikeC4 binary does not match the isolated lock');
+  assert.equal(likec4Version, LIKEC4_VERSION, 'LikeC4 binary does not match the isolated pnpm lock');
   run(likec4Bin, ['validate', '--max-warnings', '0', join(root, 'docs/architecture/likec4')]);
 
   const temp = await mkdtemp(join(process.env.TMPDIR || '/tmp', 'codexia-architecture-g5-'));
@@ -130,9 +130,9 @@ export async function verifyArchitecture(evidenceDirectory, options = {}) {
 
     const invalidModelDir = join(temp, 'invalid-boundary');
     await mkdir(invalidModelDir);
-    const boundaryAnchor = "fastify = container 'Fastify API admission' {\n      #application\n      metadata { trustBoundary 'application' }";
-    const injectedModel = modelSource.replace(boundaryAnchor,
-      "fastify = container 'Fastify API admission' {\n      #application\n      metadata { trustBoundary 'edge' }");
+    // Inject by stable model element ID, not by the display label (which is localized).
+    const boundaryAnchor = /(fastify = container '[^'\n]+' \{\n      #application\n      metadata \{ trustBoundary ')application(' \})/u;
+    const injectedModel = modelSource.replace(boundaryAnchor, '$1edge$2');
     assert.notEqual(injectedModel, modelSource, 'Trust boundary failure injection target was not found');
     await writeFile(join(invalidModelDir, 'model.likec4'), injectedModel);
     run(likec4Bin, ['validate', '--max-warnings', '0', invalidModelDir]);
@@ -145,9 +145,10 @@ export async function verifyArchitecture(evidenceDirectory, options = {}) {
 
     const invalidOperationsDir = join(temp, 'invalid-operations-route');
     await mkdir(invalidOperationsDir);
-    const operationsRouteAnchor = "  author -> web 'Writes through the authoring UI'";
+    // Keep the relationship endpoint IDs stable while ignoring translated relation labels.
+    const operationsRouteAnchor = /^  author -> web '[^'\n]+'$/mu;
     const injectedOperationsRoute = modelSource.replace(operationsRouteAnchor,
-      `${operationsRouteAnchor}\n  web -> codexia.ssh 'Unapproved direct host shell'`);
+      (line) => `${line}\n  web -> codexia.ssh '禁止された管理SSHへの直接接続'`);
     assert.notEqual(injectedOperationsRoute, modelSource,
       'Protected operations route failure injection target was not found');
     await writeFile(join(invalidOperationsDir, 'model.likec4'), injectedOperationsRoute);
@@ -213,7 +214,9 @@ export async function verifyArchitecture(evidenceDirectory, options = {}) {
       THREAT_MODEL_PATH,
       THREAT_MODEL_DOC_PATH,
       'docs/architecture/SYSTEM-DESIGN.sdoc',
-      'scripts/architecture/package-lock.json',
+      'scripts/architecture/package.json',
+      'scripts/architecture/pnpm-workspace.yaml',
+      'scripts/architecture/pnpm-lock.yaml',
     ];
     const report = {
       format: 'codexia-architecture-g5/v1',

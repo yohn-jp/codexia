@@ -166,7 +166,7 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/architecture-renderer" --ignore-scripts --no-audit --no-fund @mermaid-js/mermaid-cli@12.2.0 puppeteer@25.17.0
       - name: Install locked LikeC4 CLI
-        run: npm ci --prefix scripts/architecture --ignore-scripts --no-audit --no-fund
+        run: corepack pnpm@12.21.0 --dir scripts/architecture install --frozen-lockfile --ignore-scripts --prefer-offline
       - name: Render all canonical architecture diagrams
         run: |
           node scripts/architecture-diagrams/pack.mjs \
@@ -407,10 +407,18 @@ jobs:
           echo "PUPPETEER_EXECUTABLE_PATH=$CHROME" >> "$GITHUB_ENV"
       - name: Install Japanese fonts for faithful Pages browser QA
         run: |
-          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 update -qq
-          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 install -y --no-install-recommends fonts-noto-cjk
-          # apt's fontconfig trigger already refreshes the cache; avoid a redundant full scan.
-          fc-list :lang=ja family | grep -q 'Noto Sans CJK'
+          set -euo pipefail
+          # Noto Sans CJK 2.004: Japanese variable OTF, pinned upstream Git blob.
+          font_dir="$HOME/.local/share/fonts/codexia-pages"
+          mkdir -p "$font_dir"
+          font="$font_dir/NotoSansCJKjp-VF.otf"
+          curl --fail --silent --show-error --location --retry 2 --connect-timeout 10 --max-time 90 \
+            https://raw.githubusercontent.com/notofonts/noto-cjk/523d033d6cb47f4a80c58a35753646f5c3608a78/Sans/Variable/OTF/NotoSansCJKjp-VF.otf \
+            -o "$font"
+          test "$(git hash-object --no-filters "$font")" = a48f2b8b9882c7fc42c6c64b8b58d105ba329d1d
+          fc-cache -f "$font_dir"
+          fc-match -f '%{family}\n' 'Noto Sans CJK JP:lang=ja' | grep -Fq 'Noto Sans CJK JP'
+          echo 'CODEXIA_PAGES_REQUIRE_JAPANESE_FONT=true' >> "$GITHUB_ENV"
       - name: Require the exact Pages part artifacts
         env:
           AUDIT_ID: ${{ needs.audit.outputs.artifact-id }}

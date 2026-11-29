@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: 405d1c46448db58b1b61902457729a25
-TITLE: Codexia threat model
+TITLE: Codexiaの脅威モデル
 UID: DOC-ARCHITECTURE-THREAT-MODEL
 OPTIONS:
   ENABLE_MID: True
@@ -12,32 +12,33 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 69af1528a1375e44145856ac069652a4
 STATEMENT: >>>
-**Status: accepted design-time risk inventory; runtime acceptance not claimed.** The source model is [`threagile/model.yaml`](https://github.com/yohn-jp/codexia/blob/main/docs/architecture/threagile/model.yaml). Product behavior, authorization, persistence, deployment and recovery semantics remain owned by the referenced normative design documents and [LINK: DOC-REQUIREMENT-REGISTER, requirement register].
+**状態：採用済み設計時リスク一覧。実行環境の受入を証明するものではない。** 正本モデルは [`threagile/model.yaml`](https://github.com/yohn-jp/codexia/blob/main/docs/architecture/threagile/model.yaml)。製品の振る舞い、認可、永続化、配備、復旧の契約は参照先の規範的設計文書と[LINK: DOC-REQUIREMENT-REGISTER, 要件台帳]が所有する。
 
-Threagile owns threat scenarios, assets, trust boundaries, risk identifiers and mitigations. The [LikeC4 model](https://github.com/yohn-jp/codexia/blob/main/docs/architecture/likec4/model.likec4) owns C4 structure and trust relationships. G5 checks LikeC4 element boundaries and required/forbidden relations, plus the required Threagile risk-to-boundary and risk-to-asset assignments. Those selected structural invariants correspond to the approved API, PostgreSQL, external MCP, Cloudflare, protected operations, backup and public Pages surfaces; neither model certifies deployment or attack resistance.
+Threagileは脅威シナリオ、資産、信頼境界、リスク識別子と対策を所有する。[LikeC4モデル](https://github.com/yohn-jp/codexia/blob/main/docs/architecture/likec4/model.likec4)はC4構造と信頼関係を所有する。G5はLikeC4の要素境界と必須・禁止関係、およびThreagileのリスクと境界・資産の対応を検証する。ローカル優先の配備経路では独立SSH、VM内Bootstrap、OpenTofu、暗号化State専用DB/RoleとDB外の鍵、将来のR8 Actions Service Authを分離し、製品主体にホストやStateへのアクセスを許可しない。対象はAPI、PostgreSQL、外部MCP、Cloudflare、保護された運用、バックアップ、公開Pagesの構造上の不変条件であり、配備や攻撃耐性の実証ではない。
 <<<
 
 [[SECTION]]
 MID: fc9beea335e84a7dfba950ec8aacc79c
 UID: DOC-ARCHITECTURE-THREAT-MODEL-tracked-risks
-TITLE: Tracked risks
+TITLE: 追跡対象のリスク
 
 [TEXT]
 MID: 377ee57239826b1c825103282e81d5db
 STATEMENT: >>>
-| Threagile risk ID | Design references | Existing verification references | Threat focus | Tracking state |
+| ThreagileリスクID | 設計参照 | 既存検証参照 | 脅威の概要 | 追跡状態 |
 | --- | --- | --- | --- | --- |
-| `codexia-bola-project-isolation` | REQ-AUTH-002, REQ-DATA-003 | AUTH-06, MCPV-004; [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, traceability register] | Object or project identifier crosses an authorization boundary | `unchecked` |
-| `codexia-mcp-issuer-resource` | REQ-AUTH-001, REQ-AUTH-003, REQ-MCP-001 | EXT-MCP-001, AUTH-05/06, MCPV-002/004 | OAuth issuer, resource, client assignment or MCP scope is confused | `unchecked` |
-| `codexia-session-scope-confusion` | REQ-AUTH-002, REQ-AUTH-003, REQ-AUTH-005 | EXT-AUTH-001, EXT-SHARE-001, AUTH-04/05/06; REQ-AUTH-005 remains unmapped | Owner, browser session, external MCP client and reader disclosure scopes are confused | `unchecked` |
-| `codexia-false-db-receipt` | REQ-DATA-002, REQ-API-002 | REQ-DATA-002:O01, REQ-API-002:O01, MCPV-005; [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, existing E2E candidate] | A mutation is reported as committed without a durable PostgreSQL revision receipt | `unchecked` |
-| `codexia-edge-operations-plane` | REQ-EXT-001, REQ-OPS-001, REQ-OPS-002 | EXT-EDGE-001/002, EXT-OPS-001, AUTH-07, G5 | Public Cloudflare routing is mistaken for project authorization or host administration | `unchecked` |
-| `codexia-backup-key-restore` | REQ-OPS-003, REQ-OPS-004, REQ-OPS-005 | EXT-OPS-003, BACKUP-S3-001–007, BKC-T04–08 and BKC-T10 | Age key separation, ciphertext identity, independent receipt or isolated restore fails | `unchecked` |
-| `codexia-public-pages-disclosure` | REQ-EXT-002, REQ-QUAL-002 | AUTH-08, G5; `scripts/audit/portal.test.mjs` | A public static architecture artifact contains credentials or private source data | `unchecked` |
+| `codexia-bola-project-isolation` | REQ-AUTH-002, REQ-DATA-003 | AUTH-06, MCPV-004; [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, traceability register] | オブジェクトまたはプロジェクト識別子が認可境界を越える | `unchecked` |
+| `codexia-mcp-issuer-resource` | REQ-AUTH-001, REQ-AUTH-003, REQ-MCP-001 | EXT-MCP-001, AUTH-05/06, MCPV-002/004 | OAuth issuer、resource、client割当またはMCP scopeの混同 | `unchecked` |
+| `codexia-session-scope-confusion` | REQ-AUTH-002, REQ-AUTH-003, REQ-AUTH-005 | EXT-AUTH-001, EXT-SHARE-001, AUTH-04/05/06; REQ-AUTH-005はPARTIAL、owner管理OIDC操作の受入は未検証 | owner、ブラウザーsession、外部MCP client、読者への開示範囲の混同 | `unchecked` |
+| `codexia-false-db-receipt` | REQ-DATA-002, REQ-API-002 | REQ-DATA-002:O01, REQ-API-002:O01, MCPV-005; [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, existing E2E candidate] | PostgreSQLの永続的revision receiptなしに更新成功を報告する | `unchecked` |
+| `codexia-edge-operations-plane` | REQ-EXT-001, REQ-OPS-001, REQ-OPS-002 | EXT-EDGE-001/002, EXT-OPS-001, AUTH-07, G5 | Cloudflare公開経路をプロジェクト認可やホスト管理と混同する | `unchecked` |
+| `codexia-backup-key-restore` | REQ-OPS-003, REQ-OPS-004, REQ-OPS-005 | EXT-OPS-003, BACKUP-S3-001–007, BKC-T04–08 and BKC-T10 | age鍵分離、暗号文identity、独立receiptまたは隔離復元の失敗 | `unchecked` |
+| `codexia-iac-state-credentials` | REQ-EXT-001, REQ-OPS-001, REQ-OPS-002 | [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, local Bootstrap/OpenTofu] | State/Plan・一時資格の漏えい、製品/State roleの混同、不安全なimport・rotation、成果物・配備先identityの混同 | `unchecked` |
+| `codexia-public-pages-disclosure` | REQ-EXT-002, REQ-QUAL-002 | AUTH-08, G5; `scripts/audit/portal.test.mjs` | 公開静的設計成果物への資格情報・非公開sourceの混入 | `unchecked` |
 
-These are references to the repository's requirement, interface, and acceptance identifiers, not claims that the referenced runtime tests passed. Their current mapped/unverified, unmapped, or unimplemented status remains authoritative in the [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, traceability register]. The `check` field for every risk carries the exact references and is validated by G5.
+参照先はリポジトリの要求・インターフェース・受入識別子であり、実行時テストの成功を主張しない。対応付け済み・未検証、未対応付け、未実装の状態は[LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, トレーサビリティ台帳]を正本とする。G5は各リスクの`check`フィールドにある正確な参照を検証する。
 
-The `risk_tracking` entries use wildcard patterns to bind each category to its generated Threagile risk instances. Every risk remains `unchecked`; the listed mitigations are design controls that require separate implementation and runtime evidence. No risk is marked `mitigated` or `false-positive` by this model.
+`risk_tracking`はワイルドカードでカテゴリと生成されたリスク実体を対応付ける。全リスクを`unchecked`とし、対策は別途実装・実行環境の証拠を要求する。`mitigated`または`false-positive`には変更しない。
 <<<
 
 [[/SECTION]]
@@ -45,19 +46,19 @@ The `risk_tracking` entries use wildcard patterns to bind each category to its g
 [[SECTION]]
 MID: 7dbd2d274a7e1b79e4b564b3bc5f04bc
 UID: DOC-ARCHITECTURE-THREAT-MODEL-ownership-and-trust-boundaries
-TITLE: Ownership and trust boundaries
+TITLE: 責務と信頼境界
 
 [TEXT]
 MID: eca588c456d91a5a6542b57c74a5ae55
 STATEMENT: >>>
-- **Clients:** Desktop Web is the current supported authoring product; native iOS is the accepted target with development and automatic Xcode validation paused and device acceptance incomplete. Their local draft journals are separate recoverable stores, not manuscript authorities. Mobile Web and the Capacitor authentication bridge are retired. The [LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-7-implementation-slices-and-acceptance-gates, OAuth retirement procedure] covers historical registrations.
-- **Cloudflare edge:** Workers Static Assets and Tunnel/API ingress route traffic. Access protects the UI entry and never substitutes for Fastify's principal, project, object and effect authorization.
-- **Application and data:** Fastify admission, Better Auth, MCP, shared domain actions, the trusted optional module runtime and the PostgreSQL persistence adapter lead to PostgreSQL as the sole canonical data authority.
-- **Host operations:** The accepted target uses protected GitHub Actions, dedicated Cloudflare Access Service Auth, the shared Tunnel, pinned SSH and Ansible. Product routing has an independent fail-closed publication gate; the Cloudflare provider is a common availability domain, and finite-lifetime Service Tokens are distinct from federated ephemeral identities. The web UI, API and MCP adapter do not reach SSH or Ansible.
-- **Backup and offsite storage.** The existing host-locked `backup.sh` path handles PostgreSQL and history data. It transfers age-encrypted ciphertext to S3-compatible storage and verifies retrieved bytes and an independent protected receipt. Operational acceptance requires transfer and readback against the actual S3 destination and a restore on an independent recovery host. [LINK: DOC-DEPLOYMENT-BACKUP, Backup]
-- **Public Pages:** The existing Repository Audit Pages publisher exposes allowlisted static artifacts. The model treats this public boundary separately from the protected GitHub Actions workflow; G5 scans architecture inputs and generated public-source material for credential-like values.
+- **クライアント:** 現行の執筆プロダクトはDesktop Web。native iOSは採用済み目標だが開発・Xcode自動検証は停止中で、実機受入も未完了。端末内のdraft journalは復元可能な補助保存先であり原稿正本ではない。Mobile WebとCapacitor認証bridgeは廃止した。[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-7-implementation-slices-and-acceptance-gates, OAuth旧登録の廃止] を参照。
+- **Cloudflare edge:** Workers Static AssetsとTunnel/API ingressが通信を振り分ける。AccessはUIを保護するが、Fastifyのprincipal・project・object・effect認可に代わるものではない。
+- **アプリとデータ:** Fastify admission、Better Auth、MCP、共有domain action、信頼済み任意module runtime、PostgreSQL永続化adapterから構成し、PostgreSQLを確定済みアプリ状態の単一正本とする。
+- **ホスト運用:** 初回R4〜R6は独立SSH、VM内Bootstrap、OpenTofuと共通Ansibleで完結する。R8はローカルを先行し、後続Actionsは専用Access Service Auth、共有Tunnel、pin固定SSHから共通処理を起動する。製品公開ゲートは独立してfail closedとし、Cloudflareの障害は共通可用性リスクとして扱う。有限期限Service Tokenと連携認証の一時identityを区別する。Web UI、API、MCPからSSH、Ansible、OpenTofu、State DBにはアクセスさせない。
+- **バックアップと独立保存:** host lock下の `backup.sh` はPostgreSQL単独の確定データをage暗号化し、S3互換保存先へ転送する。取得したbytesと独立保護receiptを検証する。実保存先への転送・readbackと独立hostでの隔離復元を本番受入に要求する。旧history形式は復旧入力としない。[LINK: DOC-DEPLOYMENT-BACKUP, バックアップ]
+- **公開Pages:** Repository Audit Pagesはallowlistで許可した静的成果物のみを公開する。本番運用・保護Actionsとは別境界とし、G5はモデル入力・公開元の秘密らしき値を検知する。
 
-These groupings describe trust relationships in the design. Actual Cloudflare, publication gate, SSH, PostgreSQL, secret-store, S3 and restore-host configuration must be verified independently.
+これは設計上の信頼関係である。Cloudflare、公開ゲート、SSH、PostgreSQL、secret store、S3、独立復旧hostの実設定は別途実証する。
 <<<
 
 [[/SECTION]]
@@ -65,23 +66,23 @@ These groupings describe trust relationships in the design. Actual Cloudflare, p
 [[SECTION]]
 MID: b7954e034a9578006571d7d14fc05f8a
 UID: DOC-ARCHITECTURE-THREAT-MODEL-g5-static-verification
-TITLE: G5 static verification
+TITLE: G5の静的検証
 
 [TEXT]
 MID: f1f9670b108e3ae5afe71e5e76407ad2
 STATEMENT: >>>
-The scoped verifier runs LikeC4 syntax/semantic validation and structural boundary checks, checks the native architecture view in the LikeC4 model export, analyzes the Threagile model with the pinned image, checks required risk instances and suppression state, and scans public architecture inputs for secret-like values.
+G5はLikeC4構文・意味と信頼境界、正規architecture viewのexport、固定imageによるThreagile解析、必須リスク実体と抑制状態、および公開モデルへの秘密値混入を検査する。
 
-It injects a wrong LikeC4 trust boundary and a Desktop Web-to-host-SSH relation into separate fixtures. LikeC4 parses and exports both fixtures before the structural checks must reject them. It also marks a required risk as mitigated and inserts a synthetic bearer value. Missing verification identifiers, both boundary violations, risk suppression and secret exposure must be rejected. This proves that the static gate detects those model faults; it does not prove the live API, OAuth, UI, host, backup or restore implementation.
+負例としてLikeC4の不正な信頼境界とDesktop Webからhost SSHへの直接関係を別々に注入する。LikeC4が両方をparse/exportできても、構造検査は拒否しなければならない。さらに必須リスクを `mitigated` と偽装し、架空のbearer資格を挿入する。検証識別子の欠落、境界違反、リスクの不正抑制、秘密値露出をすべて拒否する。ただし、この静的検査は実API、OAuth、UI、host、backup、restoreの安全性を証明しない。
 
-Run from a clean source checkout:
+変更のないcheckoutから実行する。
 
 ```sh
-npm ci --prefix scripts/architecture --ignore-scripts --no-audit --no-fund
+corepack pnpm@12.21.0 --dir scripts/architecture install --frozen-lockfile --ignore-scripts
 node scripts/architecture/verify.mjs "$CODEXIA_ARCHITECTURE_EVIDENCE_DIR"
 ```
 
-`CODEXIA_ARCHITECTURE_EVIDENCE_DIR` must be outside the repository. The verifier writes the exact source SHA, input digests, tool identities and generated JSON outputs there. The evidence directory is not copied into Repository Audit Pages.
+`CODEXIA_ARCHITECTURE_EVIDENCE_DIR` はリポジトリ外に設ける。検証器は正確なsource SHA、入力digest、tool identity、生成JSONを保存する。証拠はRepository Audit Pagesにコピーしない。
 <<<
 
 [[/SECTION]]

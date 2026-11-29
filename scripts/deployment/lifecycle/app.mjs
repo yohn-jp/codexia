@@ -2,12 +2,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { constants } from 'node:fs';
+import { constants, createReadStream } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { selectBackendArtifacts, assertBackendProducerAttempt } from '../../verification/artifacts/backend.mjs';
 import { downloadArtifact, extractArtifactFiles } from '../../ci/evidence/download-artifacts.mjs';
 import { expectedBackendMigrationFingerprint, assertBackendImageIdentity } from '../../release/backend/image-inspection.mjs';
@@ -187,18 +187,54 @@ export async function readExactBackendProducerArtifacts(run, expected, { readCol
   }
 }
 
-async function loadExactSourceFullCandidate() {
+const fullArchiveName = 'codexia-backend-image.tar.gz';
+function prefetchDirectory() {
+  const dir = env.CODEXIA_LIFECYCLE_PREFETCH_DIR;
+  check(typeof dir === 'string' && path.isAbsolute(dir) &&
+    path.dirname(path.dirname(dir)) === path.resolve(tempRoot) &&
+    /^codexia-lifecycle\.[A-Za-z0-9]+$/u.test(path.basename(path.dirname(dir))) &&
+    path.basename(dir) === 'backend-prefetch', 'Invalid private lifecycle prefetch directory');
+  return dir;
+}
+async function archiveSha256(file) {
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(file, { flags: constants.O_RDONLY | constants.O_NOFOLLOW })) hash.update(chunk);
+  return hash.digest('hex');
+}
+async function prefetchExactSourceFullCandidate() {
+  check(actions && shaPattern.test(sourceSha || '') && positive(runId) && positive(attempt),
+    'Lifecycle prefetch requires exact repository Actions source and run');
+  const folder = prefetchDirectory();
+  await mkdir(folder, { mode: 0o700 });
   const run = await waitForExactSourceBackendRun();
   const selected = await readExactBackendProducerArtifacts(run, { sourceSha, runId: run.id, currentAttempt: run.run_attempt,
     event: run.event, workflowSha: sourceSha, headBranch: run.head_branch });
   const full = selected.find(item => item.profile === 'full');
   const bytes = await downloadArtifact(full.artifact, target().repository, token, fetch, { maxArchive: 512 * 1024 * 1024, downloadTimeoutMs: 60_000 });
-  const folder = await mkdtemp(path.join(tempRoot, 'codexia-lifecycle-pr-full-'));
+  const files = await extractArtifactFiles(bytes, folder, { maxArchive: 512 * 1024 * 1024, maxUncompressed: 512 * 1024 * 1024 });
+  check(files.length === 1 && files[0] === fullArchiveName, 'PR Full artifact contents are unexpected');
+  const receipt = { ...repositoryBinding(), sourceSha, runId, runAttempt: attempt,
+    producer: { id: run.id, run_attempt: run.run_attempt, run_number: run.run_number, path: run.path,
+      event: run.event, conclusion: run.conclusion }, artifact: { id: full.artifact.id, digest: full.artifact.digest },
+    archiveSha256: await archiveSha256(path.join(folder, fullArchiveName)) };
+  await writeFile(path.join(folder, 'receipt.json'), JSON.stringify(receipt), { mode: 0o600, flag: 'wx' });
+}
+async function loadExactSourceFullCandidate() {
+  const folder = prefetchDirectory();
   try {
-    const files = await extractArtifactFiles(bytes, folder, { maxArchive: 512 * 1024 * 1024, maxUncompressed: 512 * 1024 * 1024 });
-    check(files.length === 1 && files[0] === 'codexia-backend-image.tar.gz', 'PR Full artifact contents are unexpected');
+    const receipt = JSON.parse(await readFile(path.join(folder, 'receipt.json'), 'utf8'));
+    check(matchesEvidenceRepository(receipt) && receipt.sourceSha === sourceSha &&
+      receipt.runId === runId && receipt.runAttempt === attempt, 'Prefetch belongs to another lifecycle run');
+    const run = receipt.producer;
+    const full = { artifact: receipt.artifact };
+    check(positive(run.id) && positive(run.run_attempt) && positive(run.run_number) &&
+      run.path === '.github/workflows/backend-release.yml' && ['pull_request','workflow_run'].includes(run.event) &&
+      run.conclusion === 'success' && positive(full.artifact.id) && digestPattern.test(full.artifact.digest),
+      'Invalid prefetched backend producer receipt');
+    check(await archiveSha256(path.join(folder, fullArchiveName)) === receipt.archiveSha256,
+      'Prefetched backend archive checksum mismatch');
     const loadPath = path.join(os.tmpdir(), `codexia-lifecycle-pr-image-${runId}-${attempt}-${randomUUID()}.tar.gz`);
-    execFileSync('sudo', ['install', '-m', '0644', path.join(folder, files[0]), loadPath], { stdio: 'ignore' });
+    execFileSync('sudo', ['install', '-m', '0644', path.join(folder, fullArchiveName), loadPath], { stdio: 'ignore' });
     try { rootlessPodman(['load', '--input', loadPath]); }
     finally { execFileSync('sudo', ['rm', '-f', loadPath], { stdio: 'ignore' }); }
     const releaseVersion = readComponentVersion('backend', String(run.run_number));
@@ -442,12 +478,16 @@ async function recordAuthCandidate(scenario, image) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const command = process.argv[2] || 'prepare';
-  const operation = command === 'prepare' ? prepareImages : command === 'mirror' ? mirrorPreparedImages :
+  const operation = command === 'prefetch' ? prefetchExactSourceFullCandidate : command === 'prepare' ? prepareImages : command === 'mirror' ? mirrorPreparedImages :
     command === 'record-failed' ? () => recordFailedCandidate(process.argv[3]) :
     command === 'record-auth' ? () => recordAuthCandidate(process.argv[3], process.argv[4]) : null;
-  if (!operation) throw new Error('Usage: app.mjs [prepare|mirror|record-failed <immutable-image>|record-auth <scenario> <immutable-image>]');
+  if (!operation) throw new Error('Usage: app.mjs [prefetch|prepare|mirror|record-failed <immutable-image>|record-auth <scenario> <immutable-image>]');
   operation().catch(async error => {
     const bounded = publicError(error);
+    // The concurrent prefetch must never modify the host-owned outcome.
+    if (command === 'prefetch') {
+      console.error(bounded); process.exitCode = 1; return;
+    }
     try {
       await mkdir(path.dirname(reportPath), { recursive: true, mode: 0o700 });
       const prior = JSON.parse(await readFile(reportPath, 'utf8').catch(() => '{}'));

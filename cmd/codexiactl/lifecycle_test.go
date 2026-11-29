@@ -189,7 +189,7 @@ func TestValidateReceiptBoundToTargetAndTime(t *testing.T) {
 	r.Plan.Format = "codexia-deployment-plan/v1"
 	r.Plan.Observation.ObservedAt = now.Add(-time.Minute)
 	r.Plan.Observation.Binding.HostID = host
-	r.Evidence.Edge.Origin = "https://codexia.yohn.jp"
+	r.Evidence.Edge.Origin = "https://codexia.example.test"
 	r.Evidence.Candidate.BackendImage = githubTestTarget.imageRepository() + "@sha256:" + strings.Repeat("b", 64)
 	if err := r.validate(githubTestTarget, sha, id, "bootstrap", host, r.Evidence.Edge.Origin, now); err != nil {
 		t.Fatal(err)

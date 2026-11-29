@@ -1,19 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import { digestEvidence } from './evidence-digest.mjs';
+import { STATES, selectRoute, validAxes } from '../policy/decisions.mjs';
+export { STATES, selectRoute };
 
-// Normalized observations are produced by trusted read-only adapters, not by a
-// workflow dispatch request. Unknown is distinct from positively observed absence.
-export const STATES = Object.freeze({
-  M: Object.freeze(['unprepared', 'ready', 'unknown']),
-  H: Object.freeze(['absent', 'partial', 'ready', 'drift', 'unknown']),
-  D: Object.freeze(['absent', 'pristine', 'compatible', 'incompatible', 'lost', 'unknown']),
-  A: Object.freeze(['absent', 'pending', 'unprepared', 'ready', 'legacy', 'incompatible', 'recovery', 'unknown']),
-  B: Object.freeze(['absent', 'setup', 'compatible', 'incompatible', 'fault', 'unknown']),
-  F: Object.freeze(['absent', 'compatible', 'incompatible', 'fault', 'unknown']),
-  T: Object.freeze(['none', 'resume', 'recover', 'unknown']),
-});
-const axes = Object.keys(STATES);
-const intents = ['install', 'adopt', 'update', 'maintenance', 'restore'];
 const systems = Object.freeze({
   R0: null, R1: 'recovery', R2: 'recovery', R3: 'recovery',
   R4: 'bootstrap', R5: 'bootstrap', R6: 'bootstrap', R8: 'update',
@@ -48,59 +37,6 @@ export function assertFreshObservationTime(value, { now = new Date(), maxAgeMs =
     'Stale or future deployment observation');
   return observed;
 }
-function validAxes(state) {
-  return record(state, axes) && axes.every(key => STATES[key].includes(state[key]));
-}
-
-// Ordered lifecycle decision table. Admission evidence and change details are
-// checked separately; no R0 result confers permission to mutate.
-export function selectRoute(state, intent, frontendAdmission, bootstrapResume = false, restored = false) {
-  requireCondition(validAxes(state) && intents.includes(intent) &&
-    ['allowed', 'denied', 'not-applicable', 'unknown'].includes(frontendAdmission),
-  'Invalid normalized deployment observation');
-  const { M, H, D, A, B, F, T } = state;
-  if (M !== 'ready' || T === 'unknown') return 'R0';
-  if (T !== 'none') return 'R1';
-  if (D === 'lost') return intent === 'restore' ? 'R2' : 'R0';
-  if (axes.some(key => state[key] === 'unknown')) return 'R0';
-  if (intent === 'restore') {
-    return restored && H === 'ready' && D === 'compatible' && A === 'ready' &&
-      B === 'absent' && F === 'compatible' ? 'R3' : 'R0';
-  }
-  // A positively absent database has no prior schema or owner to migrate.
-  if (intent === 'install' && D === 'absent' && A === 'absent' &&
-      ['ready', 'partial'].includes(H) && ['absent', 'fault'].includes(B) && F !== 'fault') return 'R4';
-  if (H === 'absent' && (['compatible', 'incompatible'].includes(D) || B !== 'absent')) return 'R0';
-  // A clean database cannot substantiate an existing installed writer or owner.
-  if (['absent', 'pristine'].includes(D) &&
-      (['ready', 'legacy', 'unprepared'].includes(A) || ['setup', 'compatible', 'incompatible'].includes(B))) return 'R0';
-  if (['compatible', 'incompatible'].includes(B) && ['absent', 'pending', 'unprepared'].includes(A)) return 'R0';
-  if (D === 'incompatible' || ['legacy', 'incompatible'].includes(A) || B === 'incompatible') return 'R0';
-  if (H === 'drift' || A === 'recovery' || B === 'fault' || F === 'fault') return 'R3';
-  if (bootstrapResume && intent === 'install' && H === 'ready' && D === 'compatible' &&
-      A === 'absent' && B === 'absent') return 'R4';
-  if (['absent', 'partial'].includes(H) || ['absent', 'pristine'].includes(D) || A === 'absent') {
-    if (!['install', 'adopt'].includes(intent)) return 'R0';
-    if (intent === 'adopt' && ['absent', 'pristine'].includes(D)) return 'R0';
-    // Existing owners may be adopted, but a missing owner on an existing
-    // database is not permission to create one.
-    if (A === 'absent' && (intent === 'adopt' || D === 'compatible')) return 'R0';
-    return 'R4';
-  }
-  if (['pending', 'unprepared'].includes(A) || B === 'setup') {
-    return intent === 'install' && ['pending', 'unprepared'].includes(A) &&
-      ['absent', 'setup'].includes(B) ? 'R5' : 'R0';
-  }
-  if (A !== 'ready' || H !== 'ready' || D !== 'compatible') return 'R0';
-  if (B === 'absent') return ['install', 'adopt'].includes(intent) && F === 'compatible' ? 'R6' : 'R0';
-  if (F === 'absent') return 'R0';
-  if (F === 'incompatible') {
-    if (frontendAdmission === 'allowed') return 'R8';
-    return 'R0';
-  }
-  return frontendAdmission === 'allowed' ? 'R8' : 'R0';
-}
-
 function validateObservation(observation) {
   const fields = ['state', 'observedAt', 'binding', 'frontendAdmission', 'changeAxes'];
   if (Object.hasOwn(observation ?? {}, 'bootstrapResume')) fields.push('bootstrapResume');
