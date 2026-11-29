@@ -801,7 +801,7 @@ func TestManagedEdgeSafelyConvergesExclusiveExistingProbeSelector(t *testing.T) 
 	}
 	state.Apps = append(state.Apps, managedEdgeApp{
 		cloudflareAccessApp: cloudflareAccessApp{ID: id(90), Domain: "other.example.test"},
-		Policies: []cloudflareAccessPolicy{legacy},
+		Policies:            []cloudflareAccessPolicy{legacy},
 	})
 	if _, err := planManagedEdge(spec, state); err == nil || !strings.Contains(err.Error(), "shared") {
 		t.Fatalf("foreign application unexpectedly accepted shared policy: %v", err)
@@ -826,12 +826,16 @@ func TestManagedEdgeScopedSelectorWritesUseOfficialCFAndVerifiedAccount(t *testi
 	provider := managedEdgeProvider{cf: cf, spec: spec}
 	id := "10000000-0000-4000-8000-000000000021"
 	for _, change := range []managedEdgeChange{
-		{Key: "scope existing identity-probe token", Method: http.MethodPut,
+		{
+			Key: "scope existing identity-probe token", Method: http.MethodPut,
 			Path: "accounts/" + spec.AccountID + "/access/service_tokens/" + id,
-			Body: map[string]any{"tags": map[string]string{"codexia-scope": "repo-2-probe-codexia-production"}}},
-		{Key: "converge identity-probe policy selector", Method: http.MethodPut,
+			Body: map[string]any{"tags": map[string]string{"codexia-scope": "repo-2-probe-codexia-production"}},
+		},
+		{
+			Key: "converge identity-probe policy selector", Method: http.MethodPut,
 			Path: "accounts/" + spec.AccountID + "/access/policies/" + id,
-			Body: map[string]any{"name": "Fixture", "decision": "non_identity"}},
+			Body: map[string]any{"name": "Fixture", "decision": "non_identity"},
+		},
 	} {
 		if err := provider.Apply(context.Background(), change); err != nil {
 			t.Fatalf("expected scoped official cf update: %v", err)
