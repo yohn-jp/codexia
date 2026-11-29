@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+
+	"github.com/google/go-github/v93/github"
 )
 
 type repositoryVariableCreation struct {
@@ -20,7 +22,7 @@ func planMissingRepositoryVariables(current, desired repositoryDeploymentConfig)
 	}
 	var writes []repositoryVariableCreation
 	for _, item := range []struct {
-		name string
+		name      string
 		old, next *string
 	}{
 		{publicOriginVariable, current.PublicOrigin, desired.PublicOrigin},
