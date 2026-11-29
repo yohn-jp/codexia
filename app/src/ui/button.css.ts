@@ -35,6 +35,12 @@ export const buttonStyle = recipe({
         background: 'var(--danger-bg)',
         selectors: { '&:hover:not(:disabled)': { background: 'var(--danger-hover)' } },
       },
+      dangerOutline: {
+        borderColor: 'var(--danger-border)',
+        color: 'var(--error-text)',
+        background: 'var(--paper)',
+        selectors: { '&:hover:not(:disabled)': { background: 'var(--error-bg)' } },
+      },
       chrome: {
         borderColor: 'transparent',
         color: 'var(--muted)',
