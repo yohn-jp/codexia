@@ -1,9 +1,6 @@
 import type { CSSProperties } from '@vanilla-extract/css';
 import { scopedGlobalStyle as globalStyle } from '../styles/scoped-global-style.css';
 
-globalStyle('.st-studio-shell', {
-  vars: { '--authoring-control-height': '2.75rem', '--authoring-status-height': '2.25rem' },
-});
 globalStyle('.st-studio-shell .scene-heading', { minWidth: '0' });
 globalStyle('.st-studio-shell .scene-heading :is(h1, .eyebrow)', { overflowWrap: 'anywhere' });
 globalStyle('.st-studio-shell .editor-header', { gap: '0.75rem', flexWrap: 'wrap' });
@@ -82,31 +79,6 @@ globalStyle('.st-studio-shell .st-workspace .cm-content', {
 globalStyle('.st-studio-shell .st-workspace .editor-header', { padding: '0.5rem 0.25rem', margin: '0' });
 globalStyle('.st-studio-shell .st-workspace .editor-header h1', { fontSize: 'clamp(1.4rem, 2vw, 1.9rem)' });
 globalStyle('.st-studio-shell .st-workspace .typography-toolbar', { margin: '0' });
-globalStyle('.st-studio-shell .st-workspace-configuration > summary', { display: 'none' });
-globalStyle('.st-workspace-configuration', { flex: '0 0 auto' });
-globalStyle('.st-workspace-configuration > summary', {
-  padding: '0.4rem 0.7rem',
-  cursor: 'pointer',
-  color: 'var(--muted)',
-  fontSize: '0.8rem',
-});
-globalStyle('.st-studio-shell .st-desktop-status', {
-  position: 'relative',
-  inset: 'auto',
-  zIndex: '30',
-  flex: '0 0 var(--authoring-status-height)',
-  width: '100%',
-  height: 'var(--authoring-status-height)',
-  maxHeight: 'none',
-  overflow: 'visible',
-  padding: '0',
-  border: '0',
-  borderTop: '1px solid var(--line)',
-  borderRadius: '0',
-  background: 'var(--paper)',
-  color: 'var(--ink)',
-  boxShadow: 'none',
-});
 globalStyle('.application-status > summary', {
   display: 'flex',
   alignItems: 'center',
@@ -135,16 +107,10 @@ globalStyle('.st-desktop-status .application-status-content', {
 });
 globalStyle('.application-status-content .topbar-status', { whiteSpace: 'normal', margin: '0', maxWidth: 'none' });
 globalStyle('.application-status-content p', { margin: '0.35rem 0' });
-globalStyle('.st-studio-shell .st-desktop-switch-error', { position: 'absolute', bottom: '100%', insetInline: '0' });
 globalStyle('.st-studio-shell :is(button, summary, select, a):focus-visible', {
   outline: '3px solid var(--focus-ring)',
   outlineOffset: '2px',
 });
-globalStyle('.st-studio-topbar', {
-  '@media': { '(max-width: 850px)': { flex: '0 0 auto', height: 'auto', minHeight: '4.5rem', flexWrap: 'wrap', paddingBlock: '0.5rem' } },
-});
-globalStyle('.st-studio-wordmark', { '@media': { '(max-width: 850px)': { fontSize: '1.1rem' } } });
-globalStyle('.st-studio-masthead-actions', { '@media': { '(max-width: 850px)': { flexWrap: 'wrap', gap: '0.35rem' } } });
 globalStyle('.st-studio-shell .st-workspace-toolbar', { '@media': { '(max-width: 850px)': { flexWrap: 'wrap' } } });
 globalStyle('.st-studio-shell .st-workspace .editor-header', { '@media': { '(max-width: 850px)': { alignItems: 'flex-start' } } });
 globalStyle('.st-studio-shell .st-workspace .editor-actions', { '@media': { '(max-width: 850px)': { flexWrap: 'wrap' } } });
@@ -160,47 +126,14 @@ globalStyle('.st-studio-shell .st-workspace :is(.project-button, .scene-button)[
 });
 globalStyle('.st-studio-shell .st-workspace .tree details > summary', { color: 'var(--ink)' });
 globalStyle('.st-studio-shell .scene-button', { whiteSpace: 'normal', overflowWrap: 'anywhere' });
-globalStyle(
-  '.writing-toolbar, .typography-settings, .editor-protection,\n  .st-studio-rail, .st-studio-topbar, .st-workspace-configuration',
-  { '@media': { print: { display: 'none !important' } } },
-);
+globalStyle('.writing-toolbar, .typography-settings, .editor-protection, .st-studio-topbar', {
+  '@media': { print: { display: 'none !important' } },
+});
 globalStyle('.st-studio-shell .st-workspace .manuscript-input', {
   width: '100%',
   maxWidth: 'min(100%, var(--reader-max-width, 960px))',
   alignSelf: 'center',
 });
-globalStyle('.st-studio-shell', {
-  gridTemplateColumns: 'minmax(0, 1fr)',
-  minBlockSize: '100dvh',
-  background: 'var(--canvas)',
-  vars: { '--authoring-status-height': '30px' },
-});
-globalStyle('.st-studio-rail,\n.st-studio-footer', { display: 'none !important' });
-globalStyle('.st-studio-main', {
-  container: 'st-main / inline-size',
-  position: 'relative',
-  display: 'grid',
-  gridTemplateRows: 'minmax(54px, auto) minmax(0, 1fr)',
-  blockSize: '100dvh',
-  minBlockSize: '0',
-  overflow: 'clip',
-});
-globalStyle('.st-studio-topbar', {
-  minBlockSize: '54px',
-  blockSize: 'auto',
-  flex: '0 0 auto',
-  gap: 'clamp(12px, 2vw, 28px)',
-  paddingInline: 'clamp(18px, 3vw, 44px)',
-  borderColor: 'var(--folio-edge)',
-  background: 'var(--canvas)',
-});
-globalStyle('.st-studio-identity', { gap: 'clamp(14px, 2vw, 30px)' });
-globalStyle('.st-studio-wordmark', { color: 'var(--ink)', fontSize: '19px', letterSpacing: '-0.045em' });
-globalStyle('.st-studio-wordmark span', { color: 'var(--accent-strong)' });
-globalStyle('.st-studio-breadcrumb', { maxInlineSize: 'min(52vw, 46rem)', fontSize: '12px' });
-globalStyle('.st-studio-breadcrumb strong', { fontWeight: '600' });
-globalStyle('.st-studio-masthead-actions', { flex: '0 0 auto', gap: '10px' });
-globalStyle('.st-studio-real-actions button', { minBlockSize: '34px' });
 globalStyle('.st-studio-header-slot .theme-control', { fontSize: '0' });
 globalStyle('.st-studio-header-slot .theme-control select', {
   minBlockSize: 'var(--authoring-control-height)',
@@ -604,19 +537,6 @@ globalStyle(
   '.st-studio-shell .st-workspace-panel[data-workspace-panel="outline"] .pg-outline-item[data-drop-target="true"] > .pg-outline-row',
   { outline: '2px solid var(--surface-selected-border)', outlineOffset: '1px', borderRadius: '3px' },
 );
-globalStyle('.st-studio-shell .st-desktop-status', {
-  position: 'absolute',
-  insetInline: 'clamp(12px, 2vw, 28px)',
-  bottom: '12px',
-  zIndex: '40',
-  width: 'auto',
-  height: 'auto',
-  maxHeight: 'min(35dvh, 18rem)',
-  padding: '0',
-  border: '0',
-  background: 'transparent',
-});
-globalStyle('.st-studio-shell .st-desktop-status:empty', { display: 'none' });
 globalStyle('.st-studio-shell .application-status > summary', {
   justifyContent: 'flex-start',
   gap: '14px',
@@ -711,14 +631,6 @@ globalStyle('.pg-workspace .pg-revision-diff-preview pre', {
 globalStyle('.pg-workspace .pg-revision-diff-metadata,\n  .pg-workspace .pg-revision-diff-hunk', {
   '@media': { '(max-width: 640px)': { gridTemplateColumns: 'minmax(0, 1fr)' } },
 });
-globalStyle('.st-studio-breadcrumb', { '@container': { 'st-main (inline-size < 62rem)': { maxInlineSize: '35vw' } } });
-globalStyle('.st-studio-masthead-actions', { '@container': { 'st-main (inline-size < 62rem)': { gap: '5px' } } });
-globalStyle('.st-studio-main', { '@media': { '(max-width: 900px)': { gridTemplateRows: 'auto minmax(0, 1fr) 30px' } } });
-globalStyle('.st-studio-topbar', { '@media': { '(max-width: 900px)': { flexWrap: 'wrap', paddingBlock: '8px' } } });
-globalStyle('.st-studio-identity', { '@media': { '(max-width: 900px)': { flex: '1 1 100%' } } });
-globalStyle('.st-studio-breadcrumb', { '@media': { '(max-width: 900px)': { maxInlineSize: 'calc(100vw - 160px)' } } });
-globalStyle('.st-studio-masthead-actions', { '@media': { '(max-width: 900px)': { flex: '1 1 100%', flexWrap: 'wrap' } } });
-globalStyle('.st-studio-console-link', { '@media': { '(max-width: 900px)': { flex: '0 0 auto', marginInlineStart: 'auto' } } });
 globalStyle('.st-studio-shell .st-workspace-desktop-controls', { '@media': { '(max-width: 760px)': { alignItems: 'flex-start' } } });
 globalStyle('.st-studio-shell .st-workspace-toolbar', { '@media': { '(max-width: 760px)': { flexWrap: 'wrap' } } });
 globalStyle('.st-studio-shell .st-workspace-layout', { '@media': { '(max-width: 760px)': { overflow: 'auto' } } });
