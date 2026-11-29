@@ -130,11 +130,22 @@ esac
 # Canonical v2 fingerprint: application tables and Better Auth schema.
 db_fingerprint(){
   local schema_filter="n.nspname IN ('public','codexia_auth')" password
-  password="$(podman secret inspect --showsecret --format '{{.SecretData}}' codexia-postgres-admin-password)" ||
-    die 'Unable to read PostgreSQL administrator Secret'
-  [[ "$password" =~ ^[a-fA-F0-9]{64}$ ]] || die 'Invalid PostgreSQL administrator Secret'
-  PGPASSWORD="$password" psql -X -qAtw -v ON_ERROR_STOP=1 \
-    -h "$HOME/.local/share/codexia-backup-postgres/socket" -U codexia_admin -d codexia <<SQL | sha256sum | cut -d' ' -f1
+  local -a query
+  if (( $# == 0 )); then
+    password="$(podman secret inspect --showsecret --format '{{.SecretData}}' codexia-postgres-admin-password)" ||
+      die 'Unable to read PostgreSQL administrator Secret'
+    [[ "$password" =~ ^[a-fA-F0-9]{64}$ ]] || die 'Invalid PostgreSQL administrator Secret'
+    local -x PGPASSWORD="$password"
+    query=(psql -X -qAtw -v ON_ERROR_STOP=1 \
+      -h "$HOME/.local/share/codexia-backup-postgres/socket" -U codexia_admin -d codexia)
+  else
+    # The restore drill operates an isolated scratch PostgreSQL container with
+    # NetworkMode=none. It cannot access the primary DB host socket.
+    [[ $# == 2 && "$2" == postgres && "$1" == codexia-restore-* ]] ||
+      die 'Only an isolated restore target may use the scratch DB SQL path'
+    query=(podman exec -i "$1" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d codexia)
+  fi
+  "${query[@]}" <<SQL | sha256sum | cut -d' ' -f1
 SET TIME ZONE 'UTC';
 SET DateStyle TO ISO, YMD;
 SELECT format('SELECT %L; SELECT to_jsonb(t)::text FROM %I.%I t ORDER BY to_jsonb(t)::text COLLATE "C";', n.nspname || '.' || c.relname, n.nspname, c.relname)
