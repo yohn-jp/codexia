@@ -72,7 +72,7 @@ func TestTerminalSessionHelper(t *testing.T) {
 		if err == nil {
 			fmt.Print(value)
 		}
-	case "repository-config", "repository-config-existing-origin":
+	case "repository-config", "repository-config-existing-origin", "repository-config-confirm":
 		current := repositoryDeploymentConfig{}
 		if scenario == "repository-config-existing-origin" {
 			origin := "https://codexia.example.test"
@@ -80,6 +80,10 @@ func TestTerminalSessionHelper(t *testing.T) {
 		}
 		var desired repositoryDeploymentConfig
 		desired, err = collectRepositoryDeploymentConfig(tty, current)
+		if err == nil && scenario == "repository-config-confirm" {
+			tty.Notice("Deployment target: " + *desired.PublicOrigin + " and " + *desired.ManagementHostname)
+			err = requireConfirmation(tty, "Confirm the observed deployment repository and VM?")
+		}
 		if err == nil {
 			fmt.Printf("%s|%s", *desired.PublicOrigin, *desired.ManagementHostname)
 		}
@@ -270,6 +274,25 @@ func TestRepositoryDeploymentFormValidatesWithinSSHPTY(t *testing.T) {
 	s.send(t, "ssh.example.test\r")
 	if code := s.finish(t); code != 0 || s.stdout.String() != "https://codexia.example.test|ssh.example.test" {
 		t.Fatalf("repository form did not recover from an empty public origin: exit=%d stdout=%q stderr=%q tty=%q",
+			code, &s.stdout, &s.stderr, s.output)
+	}
+	s.checkRestored(t)
+}
+
+// A normal, first-attempt input must reach the subsequent approval in a
+// single SSH PTY session; correct form values must not disappear on Enter.
+func TestRepositoryDeploymentFormNormalInputReachesApprovalWithinSSHPTY(t *testing.T) {
+	s := startTerminalSession(t, "repository-config-confirm", "xterm-256color", 80, false)
+	s.waitFor(t, "CODEXIA_PUBLIC_ORIGIN")
+	s.readTTY(t)
+	beforeOriginCommit := len(s.output)
+	s.send(t, "https://codexia.yohn.jp\r")
+	s.waitForAfter(t, beforeOriginCommit, "  CODEXIA_PUBLIC_ORIGIN")
+	s.send(t, "codexia-ssh.yohn.jp\r")
+	s.waitFor(t, "Confirm the observed deployment repository and VM?")
+	s.send(t, "y\r")
+	if code := s.finish(t); code != 0 || s.stdout.String() != "https://codexia.yohn.jp|codexia-ssh.yohn.jp" {
+		t.Fatalf("valid entered origin and management host were lost before approval: exit=%d stdout=%q stderr=%q tty=%q",
 			code, &s.stdout, &s.stderr, s.output)
 	}
 	s.checkRestored(t)
