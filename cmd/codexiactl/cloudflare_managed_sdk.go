@@ -97,9 +97,6 @@ func (p managedEdgeProvider) observeAccount(ctx context.Context, spec managedEdg
 	if state.Policies, err = cfList[managedEdgePolicy](ctx, p.cf, "zero-trust", "access", "policies", "list"); err != nil {
 		return state, err
 	}
-	if state.ServiceTokens, err = cfList[managedEdgeServiceToken](ctx, p.cf, "zero-trust", "access", "service-tokens", "list"); err != nil {
-		return state, err
-	}
 	if state.Providers, err = cfList[managedEdgeIdentityProvider](ctx, p.cf, "zero-trust", "identity-providers", "list"); err != nil {
 		return state, err
 	}
@@ -147,6 +144,24 @@ func (p managedEdgeProvider) observeAccount(ctx context.Context, spec managedEdg
 		slices.SortFunc(detail.Policies, compareCloudflarePolicyPrecedence)
 		state.AppPolicies[app.ID] = detail.Policies
 		state.Apps[i] = detail
+	}
+	// A service token inventory is necessary only when an existing probe
+	// policy still selects a literal token ID. Fresh and converged installs
+	// avoid another external process/API round-trip on every observation.
+	legacyProbe := false
+	for _, attached := range state.AppPolicies {
+		for _, policy := range attached {
+			if policy.Decision == "non_identity" && slices.ContainsFunc(policy.Include, func(rule map[string]json.RawMessage) bool {
+				return len(rule["service_token"]) != 0
+			}) {
+				legacyProbe = true
+			}
+		}
+	}
+	if legacyProbe {
+		if state.ServiceTokens, err = cfList[managedEdgeServiceToken](ctx, p.cf, "zero-trust", "access", "service-tokens", "list"); err != nil {
+			return state, err
+		}
 	}
 	for _, tunnel := range state.Tunnels {
 		if tunnel.Name != cloudflareTunnel {
