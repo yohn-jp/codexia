@@ -39,7 +39,7 @@ MID: 249b6aa663bb1fa12b4e8464fd78f876
 STATEMENT: >>>
 [LINK: DOC-ARCHITECTURE-DATA-MODEL, Data model — REQ-DATA-005] owns the approved target of consolidating all recovery-required server application state into one PostgreSQL cluster. Once migrated and independently verified, application-state disaster recovery must not depend on the former host-history volume or derived caches. Infrastructure configuration, recovery keys, credentials and independently protected evidence remain separately recoverable. Author-facing [LINK: DOC-AUTHORING-PORTABLE, open work export] is data portability, not operational recovery.
 
-Continue the logical PostgreSQL backup using `pg_dump`, age, and S3-compatible off-VM storage. Retain the history input and the v2 recovery procedure until PostgreSQL-only recovery and the successor preservation path pass isolated restore, off-VM protection, key custody, integrity, failure and deployment admission tests. The [LINK: DOC-DEPLOYMENT-BACKUP-PRODUCT-PROPOSAL, backup design decision] records the approved simplification and the conditions for reevaluating physical backup.
+Continue the logical PostgreSQL backup using `pg_dump`, age, and S3-compatible off-VM storage. For the approved fresh-install target, replace the legacy history-dependent producer and restore path with the single PostgreSQL-only path before first production operational acceptance. The existing v2 description below records the current implementation until that replacement; it is not a requirement to maintain a second producer, legacy migration or compatibility reader. Preserve any existing backup artifacts and independent recovery keys; unexpected existing data blocks fresh installation. Require isolated restore, off-VM protection, key custody, integrity, failure and deployment admission tests on the new path. The [LINK: DOC-DEPLOYMENT-BACKUP-PRODUCT-PROPOSAL, backup design decision] records the approved simplification and the conditions for reevaluating physical backup.
 <<<
 
 [[/SECTION]]
@@ -277,6 +277,19 @@ No initial backup, credential escrow, S3 profile, recovery Environment, independ
 廃止対象は初回専用の credential escrow、initial-preservation/credential-recovery workflow と対応する gate、設定、receipt 形式とする。
 現行の実体と廃止対象の証拠を調査し、必要な復旧資料を復旧担当へ安全に引き渡した後に依存を除去する。
 GitHub Environment の廃止は既存資料の保全と運用承認に従う。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: a6a77c6043f44791af8b00c19a0c1101
+UID: DOC-DEPLOYMENT-BACKUP-postgres-only-acceptance
+TITLE: PostgreSQL-only preservation and recovery acceptance
+
+[TEXT]
+MID: a6a77c6043f44791af8b00c19a0c1102
+STATEMENT: >>>
+Keep logical pg_dump, age encryption, S3-compatible transfer, byte-level readback, independent receipt, one producer and the existing host-lock/admission authority. Dump all recovery-required application schemas from one consistent PostgreSQL snapshot; include role reconstruction and protected secrets in the existing independent recovery procedure, not plaintext in S3. Do not require old /history or /data to restore. For scheduled/manual backups, evaluate whether writer quiescence remains necessary from the actual single-DB snapshot and integrity contract; remove it only when concurrent writes and receipt consistency are proven. Deployment still observes its own writer-stop/publication safety requirements. No WAL archiving, physical backup or PITR is adopted. Validate off-VM protection, failure before commit marker, restore into a fresh PostgreSQL 17 instance, scope and role reconstruction, and readiness, then measure the existing RPO/RTO targets. No new first-install gate or destructive retention action is authorized.
 <<<
 
 [[/SECTION]]

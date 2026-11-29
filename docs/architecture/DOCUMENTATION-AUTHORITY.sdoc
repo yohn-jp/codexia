@@ -26,10 +26,10 @@ STATEMENT: >>>
 | 種別 | 役割 | 例 |
 | --- | --- | --- |
 | 規範的設計（normative） | 製品が従うべき構成・仕様・受入条件を確定する | `SYSTEM-DESIGN.sdoc`、`CORE.sdoc`、`API-AUTHN-AUTHZ.sdoc`、`UX-CONTRACT.sdoc`、`CI-CD.sdoc` |
-| 運用手順（runbook） | 既存の承認済み仕組みで行う操作と前提条件を定義する | `deployment/PUSH-DEPLOYMENT.md`、`deploy/ansible/README.md`、`verification/README.md` |
-| 設計詳細・提案（proposal） | 正本を細分化した候補・未決事項を扱う。明示採用されるまで正本を上書きしない | `INFORMATION-ARCHITECTURE.md`、`PLUGIN-PLATFORM.md`、`NEXT-DEVELOPMENT-PLAN.md` |
+| 運用手順（runbook） | 既存の承認済み仕組みで行う操作と前提条件を定義する | `deployment/PUSH-DEPLOYMENT.sdoc`、`deploy/ansible/README.md`、`verification/README.md` |
+| 設計詳細・提案（proposal） | 正本を細分化した候補・未決事項を扱う。明示採用されるまで正本を上書きしない | `INFORMATION-ARCHITECTURE.sdoc`、`PLUGIN-PLATFORM.sdoc`、`NEXT-DEVELOPMENT-PLAN.md` |
 | 受入証拠（evidence） | 実行したテスト・CI・実機・VM の結果。仕様の正本ではない | CI artifact、PR、保護された運用記録 |
-| 履歴・外部資料 | 移行の記録、設計比較、ベンダーの同梱資料 | `evidence/migration`、`.agents/skills`、`CODEXIA-REBOOT-RFC.md` |
+| 履歴・外部資料 | 移行の記録、設計比較、ベンダーの同梱資料 | `evidence/migration`、`.agents/skills`、`CODEXIA-REBOOT-RFC.sdoc` |
 
 **設計正本:** [LINK: DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN-strictdocによる設計正本の全面移行採用済み方針, StrictDocによる設計正本の全面移行] に従い、意味的な設計文書をネイティブ SDoc で管理する。専門モデル・実行可能契約の所有権は領域に残る。StrictDoc 標準出力と GitHub Pages、Pagefind の検索インデックスは閲覧用の派生物である。ページの公開範囲と、設計正本として管理する範囲は別に定める。
 
@@ -119,6 +119,19 @@ STATEMENT: >>>
 - 相対リンク・図の構文・実際の操作コマンドをレビューし、既存文書の重複定義を増やさない。
 
 **文書分類の範囲:** このガバナンスが管理するのは Codexia 自身の README、`docs`、`deploy`、`app`、`packages`、`modules`、`scripts` 配下の製品・運用文書である。同梱スキルのライセンスや配布された技術資料、閉じた移行証跡を製品設計の更新対象に含めない。外部資料は upstream の著作物として扱い、必要な場合にリンクする。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: a6a77c6043f44791af8b00c19a0c2101
+UID: DOC-ARCHITECTURE-DOCUMENTATION-AUTHORITY-classification-closure
+TITLE: 文書分類と参照の収束
+
+[TEXT]
+MID: a6a77c6043f44791af8b00c19a0c2102
+STATEMENT: >>>
+既存製品・運用文書について、種別・owner・対象読者・非目標と現行の参照先を棚卸しし、所有表と照合する。文書ごとの承認状態を観測し、未採用proposalを一括で正本へ昇格しない。同梱外部資料と閉じた移行証跡は対象外。リンク切れ、旧拡張子、重複するauthorityを修復し、既存StrictDoc／Pages検証で参照解決を確認する。新しい独自台帳や恒常的な第二分類機構は作らない。
 <<<
 
 [[/SECTION]]
