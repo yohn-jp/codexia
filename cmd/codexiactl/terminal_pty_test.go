@@ -72,11 +72,15 @@ func TestTerminalSessionHelper(t *testing.T) {
 		if err == nil {
 			fmt.Print(value)
 		}
-	case "repository-config", "repository-config-existing-origin", "repository-config-confirm":
+	case "repository-config", "repository-config-existing-origin", "repository-config-existing-management", "repository-config-confirm":
 		current := repositoryDeploymentConfig{}
 		if scenario == "repository-config-existing-origin" {
 			origin := "https://codexia.example.test"
 			current.PublicOrigin = &origin
+		}
+		if scenario == "repository-config-existing-management" {
+			management := "codexia-ssh.yohn.jp"
+			current.ManagementHostname = &management
 		}
 		var desired repositoryDeploymentConfig
 		desired, err = collectRepositoryDeploymentConfig(tty, current)
@@ -301,12 +305,25 @@ func TestRepositoryDeploymentFormNormalInputReachesApprovalWithinSSHPTY(t *testi
 func TestRepositoryDeploymentFormRejectsSameHostnameWithinSSHPTY(t *testing.T) {
 	s := startTerminalSession(t, "repository-config-existing-origin", "xterm-256color", 80, false)
 	s.waitFor(t, "CODEXIA_MANAGEMENT_HOSTNAME")
+	s.waitFor(t, "Existing CODEXIA_PUBLIC_ORIGIN")
 	s.send(t, "codexia.example.test\r")
 	s.waitFor(t, "enter a lowercase DNS hostname")
 	// Bubble Tea text input uses Ctrl+U to clear the invalid entry.
 	s.send(t, "\x15ssh.example.test\r")
 	if code := s.finish(t); code != 0 || s.stdout.String() != "https://codexia.example.test|ssh.example.test" {
 		t.Fatalf("repository form accepted an identical host or failed to recover: exit=%d stdout=%q stderr=%q tty=%q",
+			code, &s.stdout, &s.stderr, s.output)
+	}
+	s.checkRestored(t)
+}
+
+func TestRepositoryDeploymentFormShowsExistingManagementWithinSSHPTY(t *testing.T) {
+	s := startTerminalSession(t, "repository-config-existing-management", "xterm-256color", 80, false)
+	s.waitFor(t, "CODEXIA_PUBLIC_ORIGIN")
+	s.waitFor(t, "Existing CODEXIA_MANAGEMENT_HOSTNAME")
+	s.send(t, "https://codexia.yohn.jp\r")
+	if code := s.finish(t); code != 0 || s.stdout.String() != "https://codexia.yohn.jp|codexia-ssh.yohn.jp" {
+		t.Fatalf("existing management input was not preserved: exit=%d stdout=%q stderr=%q tty=%q",
 			code, &s.stdout, &s.stderr, s.output)
 	}
 	s.checkRestored(t)
