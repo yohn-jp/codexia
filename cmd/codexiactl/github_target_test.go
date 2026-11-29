@@ -34,7 +34,7 @@ func TestGitHubFindsInstalledCodexiaAcrossPages(t *testing.T) {
 		case "/user/installations":
 			var list []any
 			if r.URL.Query().Get("page") == "1" {
-				list = []any{installation(1, "yohn-jp", "selected", false), installation(3, "disabled", "selected", true)}
+				list = []any{installation(1, "fixture-org", "selected", false), installation(3, "disabled", "selected", true)}
 				w.Header().Set("Link", fmt.Sprintf("<http://%s%s?page=2>; rel=\"next\"", r.Host, r.URL.Path))
 			} else {
 				list = []any{installation(2, "Fork-Org", "selected", false), installation(4, "all", "all", false)}
@@ -43,9 +43,9 @@ func TestGitHubFindsInstalledCodexiaAcrossPages(t *testing.T) {
 		case "/user/installations/1/repositories":
 			if r.URL.Query().Get("page") == "1" {
 				w.Header().Set("Link", fmt.Sprintf("<http://%s%s?page=2>; rel=\"next\"", r.Host, r.URL.Path))
-				githubTestJSON(t, w, map[string]any{"total_count": 2, "repositories": []any{repo(50, 101, "yohn-jp", "other", true)}})
+				githubTestJSON(t, w, map[string]any{"total_count": 2, "repositories": []any{repo(50, 101, "fixture-org", "other", true)}})
 			} else {
-				githubTestJSON(t, w, map[string]any{"total_count": 2, "repositories": []any{repo(51, 101, "yohn-jp", "codexia", true)}})
+				githubTestJSON(t, w, map[string]any{"total_count": 2, "repositories": []any{repo(51, 101, "fixture-org", "codexia", true)}})
 			}
 		case "/user/installations/2/repositories":
 			githubTestJSON(t, w, map[string]any{"total_count": 2, "repositories": []any{
@@ -66,13 +66,13 @@ func TestGitHubFindsInstalledCodexiaAcrossPages(t *testing.T) {
 	for _, target := range got {
 		names = append(names, target.FullName())
 	}
-	if !reflect.DeepEqual(names, []string{"Fork-Org/codexia", "yohn-jp/codexia"}) {
+	if !reflect.DeepEqual(names, []string{"Fork-Org/codexia", "fixture-org/codexia"}) {
 		t.Fatalf("targets %v", names)
 	}
 	fork := got[0]
 	if fork.oidcPrefix() != "repo:Fork-Org@102/codexia@52" ||
 		!fork.matchesFullImage("ghcr.io/fork-org/codexia-backend@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef") ||
-		fork.matchesFullImage("ghcr.io/yohn-jp/codexia-backend@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef") {
+		fork.matchesFullImage("ghcr.io/fixture-org/codexia-backend@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef") {
 		t.Fatalf("target %v accepted unexpected image or OIDC identity", fork)
 	}
 }
@@ -84,7 +84,7 @@ type selectionOperator struct {
 }
 
 func (o *selectionOperator) Select(_ string, options []string) (int, error) {
-	if len(options) != 2 || !strings.Contains(options[0], "yohn-jp/codexia") ||
+	if len(options) != 2 || !strings.Contains(options[0], "fixture-org/codexia") ||
 		!strings.Contains(options[1], "Fork-Org/codexia") || !strings.Contains(options[1], "5562") {
 		return 0, fmt.Errorf("unexpected candidates: %v", options)
 	}
@@ -253,13 +253,13 @@ func TestGitHubOIDCRejectsLegacyCustomAndForeignSubjects(t *testing.T) {
 		want  bool
 	}{
 		{"immutable", map[string]any{"use_default": true, "use_immutable_subject": true, "sub_claim_prefix": githubTestTarget.oidcPrefix()}, true},
-		{"legacy", map[string]any{"use_default": true, "use_immutable_subject": false, "sub_claim_prefix": "repo:yohn-jp/codexia"}, false},
+		{"legacy", map[string]any{"use_default": true, "use_immutable_subject": false, "sub_claim_prefix": "repo:fixture-org/codexia"}, false},
 		{"custom", map[string]any{"use_default": false, "use_immutable_subject": true, "sub_claim_prefix": githubTestTarget.oidcPrefix(), "include_claim_keys": []string{"job_workflow_ref"}}, false},
 		{"foreign", map[string]any{"use_default": true, "use_immutable_subject": true, "sub_claim_prefix": "repo:other@5/codexia@7"}, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			g := newTestGitHubFixture(t, func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path != "/repos/yohn-jp/codexia/actions/oidc/customization/sub" {
+				if r.URL.Path != "/repos/fixture-org/codexia/actions/oidc/customization/sub" {
 					t.Errorf("unexpected request %s", r.URL.Path)
 					return
 				}

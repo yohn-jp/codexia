@@ -86,7 +86,7 @@ func TestTerminalSessionHelper(t *testing.T) {
 			current.PublicOrigin = &origin
 		}
 		if scenario == "repository-config-existing-management" {
-			management := "codexia-ssh.yohn.jp"
+			management := "ssh.example.test"
 			current.ManagementHostname = &management
 		}
 		var desired repositoryDeploymentConfig
@@ -297,12 +297,12 @@ func TestRepositoryDeploymentFormNormalInputReachesApprovalWithinSSHPTY(t *testi
 	s.waitFor(t, "CODEXIA_PUBLIC_ORIGIN")
 	s.readTTY(t)
 	beforeOriginCommit := len(s.output)
-	s.send(t, "codexia.yohn.jp\r")
+	s.send(t, "codexia.example.test\r")
 	s.waitForAfter(t, beforeOriginCommit, "  Public DNS hostname.")
-	s.send(t, "codexia-ssh.yohn.jp\r")
+	s.send(t, "ssh.example.test\r")
 	s.waitFor(t, "Confirm the observed deployment repository and VM?")
 	s.send(t, "y\r")
-	if code := s.finish(t); code != 0 || s.stdout.String() != "https://codexia.yohn.jp|codexia-ssh.yohn.jp" {
+	if code := s.finish(t); code != 0 || s.stdout.String() != "https://codexia.example.test|ssh.example.test" {
 		t.Fatalf("valid entered origin and management host were lost before approval: exit=%d stdout=%q stderr=%q tty=%q",
 			code, &s.stdout, &s.stderr, s.output)
 	}
@@ -315,10 +315,10 @@ func TestRepositoryDeploymentFormAcceptsBracketedPasteWithinSSHPTY(t *testing.T)
 	s.waitFor(t, "CODEXIA_PUBLIC_ORIGIN")
 	s.readTTY(t)
 	beforeOriginCommit := len(s.output)
-	s.send(t, "\x1b[200~https://codexia.yohn.jp\x1b[201~\r")
+	s.send(t, "\x1b[200~https://codexia.example.test\x1b[201~\r")
 	s.waitForAfter(t, beforeOriginCommit, "  Public DNS hostname.")
-	s.send(t, "\x1b[200~codexia-ssh.yohn.jp\x1b[201~\r")
-	if code := s.finish(t); code != 0 || s.stdout.String() != "https://codexia.yohn.jp|codexia-ssh.yohn.jp" {
+	s.send(t, "\x1b[200~ssh.example.test\x1b[201~\r")
+	if code := s.finish(t); code != 0 || s.stdout.String() != "https://codexia.example.test|ssh.example.test" {
 		t.Fatalf("repository form failed to receive pasted SSH terminal hostnames: exit=%d stdout=%q stderr=%q tty=%q",
 			code, &s.stdout, &s.stderr, s.output)
 	}
@@ -344,10 +344,10 @@ func TestRepositoryDeploymentFormShowsExistingManagementWithinSSHPTY(t *testing.
 	s := startTerminalSession(t, "repository-config-existing-management", "xterm-256color", 80, false)
 	s.waitFor(t, "CODEXIA_PUBLIC_ORIGIN")
 	s.waitFor(t, "Existing CODEXIA_MANAGEMENT_HOSTNAME")
-	s.send(t, "codexia-ssh.yohn.jp\r")
+	s.send(t, "ssh.example.test\r")
 	s.waitFor(t, "the management hostname must differ")
-	s.send(t, "\x15codexia.yohn.jp\r")
-	if code := s.finish(t); code != 0 || s.stdout.String() != "https://codexia.yohn.jp|codexia-ssh.yohn.jp" {
+	s.send(t, "\x15codexia.example.test\r")
+	if code := s.finish(t); code != 0 || s.stdout.String() != "https://codexia.example.test|ssh.example.test" {
 		t.Fatalf("existing management input was not preserved: exit=%d stdout=%q stderr=%q tty=%q",
 			code, &s.stdout, &s.stderr, s.output)
 	}
@@ -358,10 +358,10 @@ func TestRepositoryDeploymentFormShowsExistingManagementWithinSSHPTY(t *testing.
 func TestRepositoryDeploymentLineModeNormalizesHostname(t *testing.T) {
 	s := startTerminalSession(t, "repository-config", "dumb", 80, true)
 	s.waitFor(t, "Public DNS hostname")
-	s.send(t, "codexia.yohn.jp\n")
+	s.send(t, "codexia.example.test\n")
 	s.waitFor(t, "Management SSH DNS hostname")
-	s.send(t, "codexia-ssh.yohn.jp\n")
-	if code := s.finish(t); code != 0 || s.stdout.String() != "https://codexia.yohn.jp|codexia-ssh.yohn.jp" {
+	s.send(t, "ssh.example.test\n")
+	if code := s.finish(t); code != 0 || s.stdout.String() != "https://codexia.example.test|ssh.example.test" {
 		t.Fatalf("line-mode repository hostname input did not normalize: exit=%d stdout=%q stderr=%q tty=%q",
 			code, &s.stdout, &s.stderr, s.output)
 	}
@@ -458,7 +458,7 @@ func TestTerminalProtectedApprovalUsesHuhDefaultDeny(t *testing.T) {
 
 func TestInstallationDetailBlocksStayWithinTTYWidth(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
-	message := "Cloudflare Device Flow target: https://codexia.yohn.jp; management codexia-ssh.yohn.jp.\nRequested scopes: zone:read account:read argotunnel.read"
+	message := "Cloudflare Device Flow target: https://codexia.example.test; management ssh.example.test.\nRequested scopes: zone:read account:read argotunnel.read"
 	for _, width := range []int{40, 80} {
 		view := detailBlock(message, width)
 		if !strings.Contains(view, "  | ") || strings.Contains(view, "\x1b[") {
@@ -476,7 +476,7 @@ func TestInstallationStagePanelsFitAndSanitize(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	for _, width := range []int{40, 80} {
 		view := stageCard(cloudflareAuthStage,
-			"Authenticate with the official Cloudflare device flow for codexia.yohn.jp", width)
+			"Authenticate with the official Cloudflare device flow for codexia.example.test", width)
 		if !strings.Contains(view, "Cloudflare Device Flow") || !strings.Contains(view, "STEP 03/10") {
 			t.Fatalf("missing wizard stage at %d columns: %q", width, view)
 		}
