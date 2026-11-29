@@ -216,9 +216,6 @@ jobs:
           pnpm install --frozen-lockfile
       - name: Install pinned StrictDoc dependencies
         run: |
-          corepack enable
-          corepack pnpm@12.21.0 --version
-          pnpm install --frozen-lockfile
           bash scripts/shared/python-env.sh create python "$RUNNER_TEMP/strictdoc" -r scripts/strictdoc/requirements.lock.txt
       - name: Detect the installed Chromium browser
         run: |
@@ -328,10 +325,9 @@ jobs:
         run: node --test scripts/pages-api/*.test.mjs
       - name: Generate and verify deterministic HTTP contract artifacts
         run: pnpm --filter @codexia/http-contract check-generated
-      - name: Install the isolated audit tool
+      - name: Install the isolated browser tool
         run: |
-          npm install --prefix "$RUNNER_TEMP/audit-tool" --ignore-scripts --no-audit --no-fund repomix@1.19.0 playwright-core@1.64.1
-          echo "CODEXIA_AUDIT_REPOMIX_BIN=$RUNNER_TEMP/audit-tool/node_modules/.bin/repomix" >> "$GITHUB_ENV"
+          npm install --prefix "$RUNNER_TEMP/audit-tool" --ignore-scripts --no-audit --no-fund playwright-core@1.64.1
           echo "CODEXIA_AUDIT_TOOL_DIR=$RUNNER_TEMP/audit-tool" >> "$GITHUB_ENV"
       - name: Detect the installed Chromium browser
         run: |
