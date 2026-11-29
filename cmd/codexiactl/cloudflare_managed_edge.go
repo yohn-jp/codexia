@@ -82,9 +82,12 @@ type managedEdgeAccess struct {
 type managedEdgeIdentityProvider struct{ ID, Name string }
 
 type managedEdgeServiceToken struct {
-	ID, Name string
-	Enabled  bool
-	Tags     map[string]string
+	ID, Name                      string
+	Duration                      string
+	Enabled                       bool
+	ClientSecretVersion           int `json:"client_secret_version"`
+	PreviousClientSecretExpiresAt string `json:"previous_client_secret_expires_at"`
+	Tags                          map[string]string
 }
 
 type managedEdgePath struct{ Name, Path, TunnelPath string }
@@ -243,7 +246,8 @@ func planExistingProbeSelector(s managedEdgeSpec, state managedEdgeInventory, po
 			token = &state.ServiceTokens[i]
 		}
 	}
-	if token == nil || !token.Enabled || !cloudflareUUID.MatchString(token.ID) {
+	if token == nil || !token.Enabled || !cloudflareUUID.MatchString(token.ID) ||
+		token.Name == "" || token.Duration == "" || token.ClientSecretVersion < 1 {
 		return errors.New("cloudflare probe credential cannot be verified in the selected account")
 	}
 	fullPolicy := slices.IndexFunc(state.Policies, func(p managedEdgePolicy) bool { return p.ID == policy.ID })
@@ -260,9 +264,18 @@ func planExistingProbeSelector(s managedEdgeSpec, state managedEdgeInventory, po
 		if len(token.Tags) != 0 {
 			return errors.New("cloudflare probe token has unrelated tags and cannot be safely retagged")
 		}
+		// Cloudflare's Service Token PUT can replace omitted metadata. Preserve
+		// the existing token lifetime, name, enabled flag and secret version:
+		// retagging must neither expire credentials nor rotate their secret.
+		body := map[string]any{
+			"name": token.Name, "duration": token.Duration, "enabled": token.Enabled,
+			"client_secret_version": token.ClientSecretVersion, "tags": wanted,
+		}
+		if token.PreviousClientSecretExpiresAt != "" {
+			body["previous_client_secret_expires_at"] = token.PreviousClientSecretExpiresAt
+		}
 		add("scope existing identity-probe token", "PUT",
-			"accounts/"+s.AccountID+"/access/service_tokens/"+token.ID,
-			map[string]any{"tags": wanted})
+			"accounts/"+s.AccountID+"/access/service_tokens/"+token.ID, body)
 		// The policy write becomes concrete only after a fresh observation
 		// proves that the previously authorized token has its exact tag.
 		add(key, "PUT", "", nil)
