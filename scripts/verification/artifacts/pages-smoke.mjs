@@ -499,9 +499,9 @@ try {
     const repomix = audit.snapshots[main.sha].outputs.find(output => output.name === 'repomix.json');
     assert.ok(repomix);
     await assertDownload(page, page.locator('a[download][href="repomix.json"]'), repomix);
-    const docsPack = audit.snapshots[main.sha].outputs.find(output => output.name === 'repomix-docs.json');
-    assert.ok(docsPack, 'Main docs Repomix must be available');
-    await assertDownload(page, page.locator('a[download][href="repomix-docs.json"]'), docsPack);
+    const docsPack = audit.snapshots[main.sha].outputs.find(output => output.name === 'docs.md');
+    assert.ok(docsPack, 'Main docs Markdown must be available');
+    await assertDownload(page, page.locator('a[download][href="docs.md"]'), docsPack);
     assert.equal(page.url(), snapshotUrl.href);
     await assertReflow(page, 'Source Snapshot');
     await capture('snapshot');

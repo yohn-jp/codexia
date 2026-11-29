@@ -60,7 +60,7 @@ STATEMENT: >>>
 | `/ux/` | UX Simulator / UX-01〜04（採用目標） | 設計正本と正規コードから派生した画面構造・操作・遷移を汎用wireframeで辿り、体験・不足・版差分を検証。[LINK: DOC-DESIGN-UX-SIMULATOR-CONTRACT, UX Simulator契約] |
 | `/audit/` | Source Audit / AUDIT-01 | 観測したブランチ、snapshot、レビュー入力の索引と収録状況 |
 | `/reviews/<SHA>/` | Review Materials / AUDIT-02 | OCR が選定したレビュー入力、差分、収録の根拠 |
-| `/snapshots/<SHA>/` | Source Snapshot Artifacts / AUDIT-03 | Repomix の全体 JSON、分割 JSON、manifest。観測した main のみ `docs/` に限定した Repomix JSON を提供し、Source Audit の main 導線からダウンロードできる。公開済みの機密検査済み全体 JSON から同一 SHA の文書だけを抽出し、manifest にサイズと SHA-256 を記録する。 |
+| `/snapshots/<SHA>/` | Source Snapshot Artifacts / AUDIT-03 | Repomix の全体 JSON、分割 JSON、manifest。観測した main のみ `docs/` の全Git管理文書を収録した `docs.md` を提供し、Source Audit の main 導線からダウンロードできる。全体 Repomix JSON からは抽出せず、同一 SHA の Git tree と blob から直接生成する。冒頭に SHA・件数・原文バイト数・パス一覧を記載し、ファイルごとに見出しと原文を収録する。公開ポリシーに抵触するファイル、非UTF-8、非通常blob、欠落、改変、予算超過は失敗とし、不完全な文書を配布しない。manifest に成果物および各原文のサイズと SHA-256 を記録し、全件の復元・照合を行う。全体・分割JSONのRepomix経路は維持する。 |
 | GitHub Docs / Repository / Actions | External | 正本ドキュメント、ソース、Actions の実行記録 |
 
 サイト内の `/` は GitHub Pages のプロジェクトパス `/codexia/` を指す。[LINK: DOC-VERIFICATION-PAGES-FUNCTION-INVENTORY-統合ポータルの生成物, 統合ポータルの生成物]
