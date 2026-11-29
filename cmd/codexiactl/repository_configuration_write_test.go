@@ -1,0 +1,57 @@
+package main
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestRepositoryVariablesCreateOnlyPlanning(t *testing.T) {
+	t.Parallel()
+	origin, management := "https://codexia.example.test", "ssh.example.test"
+	different := "https://different.example.test"
+	desired := repositoryDeploymentConfig{PublicOrigin: &origin, ManagementHostname: &management}
+	for _, tc := range []struct {
+		name string
+		current repositoryDeploymentConfig
+		want int
+		conflict bool
+	}{
+		{name: "both missing", want: 2},
+		{name: "one missing", current: repositoryDeploymentConfig{PublicOrigin: &origin}, want: 1},
+		{name: "same values", current: desired},
+		{name: "do not overwrite", current: repositoryDeploymentConfig{PublicOrigin: &different}, conflict: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan, err := planMissingRepositoryVariables(tc.current, desired)
+			if tc.conflict {
+				require.Error(t, err)
+				require.Empty(t, plan)
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, plan, tc.want)
+			for _, write := range plan {
+				require.Contains(t, []string{publicOriginVariable, managementHostnameVariable}, write.name)
+				require.NotEmpty(t, write.value)
+			}
+		})
+	}
+}
+
+func TestRepositoryVariablesDistinctMissingAndEmptyAndInvalid(t *testing.T) {
+	t.Parallel()
+	origin, management := "https://codexia.example.test", "ssh.example.test"
+	desired := repositoryDeploymentConfig{PublicOrigin: &origin, ManagementHostname: &management}
+	empty := ""
+	plan, err := planMissingRepositoryVariables(repositoryDeploymentConfig{PublicOrigin: &empty}, desired)
+	require.Error(t, err)
+	require.Empty(t, plan)
+	require.False(t, sameRepositoryDeploymentConfig(
+		repositoryDeploymentConfig{PublicOrigin: nil}, repositoryDeploymentConfig{PublicOrigin: &empty}))
+	require.True(t, sameRepositoryDeploymentConfig(desired, desired))
+	invalid := "http://codexia.example.test"
+	_, err = planMissingRepositoryVariables(repositoryDeploymentConfig{}, repositoryDeploymentConfig{
+		PublicOrigin: &invalid, ManagementHostname: &management})
+	require.Error(t, err)
+}
