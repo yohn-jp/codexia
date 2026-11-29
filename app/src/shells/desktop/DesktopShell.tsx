@@ -32,9 +32,9 @@ export function DesktopShell({
 
   return (
     <div className={`${styles.shell} st-desktop-shell st-studio-shell`}>
-      <div className={`${styles.main} st-studio-main`}>
+      <div className={styles.main}>
         <div className={`${styles.topbar} st-studio-topbar`}>
-          <div className={`${styles.identity} st-studio-identity`}>
+          <div className={styles.identity}>
             <a className={`${styles.wordmark} st-studio-wordmark`} href="/">
               codexia<span className={styles.wordmarkMark}>.</span>
             </a>
@@ -48,8 +48,8 @@ export function DesktopShell({
               ) : null}
             </nav>
           </div>
-          <div className={`${styles.mastheadActions} st-studio-masthead-actions`}>
-            <Button type="button" tone="chrome" size="dense" data-ux-control="PREF-01.A" className={`${styles.consoleLink} st-studio-console-link`} onClick={requestConsoleNavigation}>
+          <div className={styles.mastheadActions}>
+            <Button type="button" tone="chrome" size="dense" data-ux-control="PREF-01.A" className={styles.consoleLink} onClick={requestConsoleNavigation}>
               管理コンソール
             </Button>
             <IdentityManagementPanel placement="desktop" />

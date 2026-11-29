@@ -1,4 +1,15 @@
-import { type DragEvent, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  type DragEvent,
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Group, type GroupImperativeHandle, Panel, Separator } from 'react-resizable-panels';
 import type { UiMode, WorkspacePanel, WorkspacePanelRequest } from '../application/contracts';
 import {
@@ -15,7 +26,7 @@ import {
   type WorkspacePreset,
 } from './layout';
 import { loadWorkspaceSnapshot, presetTitle, saveWorkspaceSnapshot, type WorkspaceLoad, type WorkspaceStorage } from './persistence';
-import './workspace.css';
+import * as styles from './Workspace.css';
 import type { FloatingPanelLayout } from './floating';
 
 interface WorkspaceProps {
@@ -55,6 +66,23 @@ function domId(prefix: string, panelId: string): string {
     .join('')}`;
 }
 
+function panelVariant(panelId: string, maximized: boolean, elsewhere: boolean): keyof typeof styles.panel {
+  const editor = panelId === 'editor';
+  if (maximized) return editor ? 'editor-maximized' : 'maximized';
+  if (elsewhere) return editor ? 'editor-elsewhere' : 'plain-elsewhere';
+  return editor ? 'editor' : 'plain';
+}
+
+function headingVariant(panelId: string, layoutEditing: boolean): keyof typeof styles.panelHeading {
+  if (layoutEditing) return 'editing';
+  return panelId === 'editor' ? 'editorHidden' : 'plain';
+}
+
+function bodyVariant(panelId: string): keyof typeof styles.panelBody {
+  if (panelId === 'editor') return 'editor';
+  return panelId === 'outline' ? 'outline' : 'plain';
+}
+
 function moveContainer(target: HTMLElement, container: HTMLElement): void {
   const moveBeforeTarget = target as HTMLElement & { moveBefore?: (node: Node, child: Node | null) => void };
   if (target.isConnected && container.isConnected && typeof moveBeforeTarget.moveBefore === 'function')
@@ -89,7 +117,7 @@ function PreservedPanelSlot({
 function PanelContent({ panel }: { panel?: WorkspacePanel }): ReactNode {
   if (!panel)
     return (
-      <p className="st-workspace-unavailable">このパネルは現在利用できません。パネル一覧から閉じるか、機能を再度有効にしてください。</p>
+      <p className={`${styles.unavailable} st-workspace-unavailable`}>このパネルは現在利用できません。パネル一覧から閉じるか、機能を再度有効にしてください。</p>
     );
   if (panel.preserveContainer) return <PreservedPanelSlot container={panel.preserveContainer} parkingRef={panel.preserveParkingRef} />;
   return <>{panel.render()}</>;
@@ -106,6 +134,7 @@ interface PanelFrameProps {
   onFloat(panelId: string): void;
   onMaximize(panelId: string): void;
   maximized: boolean;
+  maximizedElsewhere: boolean;
 }
 
 function PanelFrame({
@@ -119,6 +148,7 @@ function PanelFrame({
   onFloat,
   onMaximize,
   maximized,
+  maximizedElsewhere,
 }: PanelFrameProps): ReactNode {
   const title = panel?.title ?? panelId;
   const dragStart = (event: DragEvent<HTMLDivElement>): void => {
@@ -152,31 +182,31 @@ function PanelFrame({
 
   return (
     <section
-      className={`st-workspace-panel${maximized ? ' is-maximized' : ''}`}
+      className={`${styles.panel[panelVariant(panelId, maximized, maximizedElsewhere)]} st-workspace-panel${maximized ? ' is-maximized' : ''}`}
       tabIndex={-1}
       data-workspace-panel={panelId}
       aria-labelledby={domId('st-workspace-heading', panelId)}
     >
-      <header className="st-workspace-panel-heading">
+      <header className={`${styles.panelHeading[headingVariant(panelId, layoutEditing)]} st-workspace-panel-heading`}>
         {layoutEditing ? (
-          <div className="st-workspace-drag-grip" draggable aria-hidden="true" onDragStart={dragStart} title={`${title}をドラッグして移動`}>
+          <div className={`${styles.dragGrip} st-workspace-drag-grip`} draggable aria-hidden="true" onDragStart={dragStart} title={`${title}をドラッグして移動`}>
             ⠿
           </div>
         ) : null}
-        <h2 id={domId('st-workspace-heading', panelId)}>{title}</h2>
+        <h2 className={styles.panelTitle} id={domId('st-workspace-heading', panelId)}>{title}</h2>
         {layoutEditing ? (
-          <div className="st-workspace-drop-zones" aria-hidden="true" onDragOver={acceptDrop} onDrop={dock}>
+          <div className={`${styles.dropZones} st-workspace-drop-zones`} aria-hidden="true" onDragOver={acceptDrop} onDrop={dock}>
             {placementTitles.map(({ placement, mark }) => (
-              <div key={placement} className="st-workspace-drop-zone" data-placement={placement}>
+              <div key={placement} className={`${styles.dropZone} st-workspace-drop-zone`} data-placement={placement}>
                 {mark}
               </div>
             ))}
           </div>
         ) : null}
-        <div className="st-workspace-frame-actions">
+        <div className={`${styles.frameActions[layoutEditing ? 'editing' : 'idle']} st-workspace-frame-actions`}>
           <button
             type="button"
-            className="st-workspace-float-button"
+            className={`${styles.frameButton} st-workspace-float-button`}
             title={`${title}を別ウィンドウにする`}
             aria-label={`${title}を別ウィンドウにする`}
             disabled={!canHide}
@@ -186,7 +216,7 @@ function PanelFrame({
           </button>
           <button
             type="button"
-            className="st-workspace-maximize"
+            className={`${styles.frameButton} st-workspace-maximize`}
             title={maximized ? `${title}を元に戻す` : `${title}を最大化`}
             aria-label={maximized ? `${title}を元に戻す` : `${title}を最大化`}
             onClick={() => onMaximize(panelId)}
@@ -195,7 +225,7 @@ function PanelFrame({
           </button>
           {layoutEditing ? (
             <button
-              className="st-workspace-hide"
+              className={`${styles.hideButton} st-workspace-hide`}
               type="button"
               aria-label={`${title}を隠す`}
               title={`${title}を隠す`}
@@ -207,7 +237,7 @@ function PanelFrame({
           ) : null}
         </div>
       </header>
-      <div className="st-workspace-panel-body">
+      <div className={`${styles.panelBody[bodyVariant(panelId)]} st-workspace-panel-body`}>
         <PanelContent panel={panel} />
       </div>
     </section>
@@ -289,13 +319,14 @@ function WorkspaceTree({
         onFloat={onFloat}
         onMaximize={onMaximize}
         maximized={maximizedPanelId === node.panelId}
+        maximizedElsewhere={maximizedPanelId !== null && maximizedPanelId !== node.panelId}
       />
     );
   }
   if (node.type === 'stack') {
     return (
-      <div className="st-workspace-stack">
-        <div className="st-workspace-tabs" role="tablist" aria-label="パネル" ref={stackTabsRef}>
+      <div className={`${styles.stack} st-workspace-stack`}>
+        <div className={`${styles.tabs} st-workspace-tabs`} role="tablist" aria-label="パネル" ref={stackTabsRef}>
           {node.children.map(child => {
             const panel = catalog.get(child.panelId);
             const title = panel?.title ?? child.panelId;
@@ -303,7 +334,7 @@ function WorkspaceTree({
             const tabId = domId('st-workspace-tab', child.panelId);
             return (
               <button
-                className="st-workspace-tab"
+                className={`${styles.tab} st-workspace-tab`}
                 id={tabId}
                 key={child.panelId}
                 type="button"
@@ -349,7 +380,7 @@ function WorkspaceTree({
           })}
         </div>
         <div
-          className="st-workspace-tab-panel"
+          className={`${styles.tabPanel} st-workspace-tab-panel`}
           id={domId('st-workspace-pane', node.activePanelId)}
           role="tabpanel"
           aria-labelledby={domId('st-workspace-tab', node.activePanelId)}
@@ -367,6 +398,7 @@ function WorkspaceTree({
             onFloat={onFloat}
             onMaximize={onMaximize}
             maximized={maximizedPanelId === node.activePanelId}
+            maximizedElsewhere={maximizedPanelId !== null && maximizedPanelId !== node.activePanelId}
           />
         </div>
       </div>
@@ -376,7 +408,7 @@ function WorkspaceTree({
   return (
     <Group
       groupRef={groupRef}
-      className={`st-workspace-split st-workspace-split-${node.direction}`}
+      className={`${styles.split[node.direction]} st-workspace-split st-workspace-split-${node.direction}`}
       id={`st-workspace-${node.id}`}
       orientation={node.direction}
       onLayoutChange={layout => {
@@ -394,7 +426,7 @@ function WorkspaceTree({
           id={`st-workspace-panel-${node.id}-${index}`}
           defaultSize={`${node.sizes[index]}%`}
           minSize="12%"
-          className="st-workspace-resizable-panel"
+          className={`${styles.resizablePanel} st-workspace-resizable-panel`}
         >
           <WorkspaceTree
             node={child}
@@ -417,7 +449,7 @@ function WorkspaceTree({
           ? [
               <Separator
                 key={`resize-${node.id}-${index}`}
-                className={`st-workspace-resize-handle st-workspace-resize-${node.direction}`}
+                className={`${styles.resizeHandle[node.direction]} st-workspace-resize-handle st-workspace-resize-${node.direction}`}
                 aria-label={
                   depth === 0 && index === 0
                     ? `Resize ${node.direction} workspace panels`
@@ -461,13 +493,20 @@ function FloatingFrame({ record, panel, onMove, onDock, onMaximize, maximized }:
   const dragging = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
   return (
     <section
-      className={`st-workspace-float${maximized ? ' is-maximized' : ''}`}
+      className={`${styles.floatFrame[maximized ? 'maximized' : 'plain']} st-workspace-float${maximized ? ' is-maximized' : ''}`}
       data-floating-panel={record.panelId}
       aria-label={panel?.title ?? record.panelId}
-      style={{ left: record.left, top: record.top, width: record.width, height: record.height }}
+      style={
+        {
+          [styles.floatVarNames.left]: `${record.left}px`,
+          [styles.floatVarNames.top]: `${record.top}px`,
+          [styles.floatVarNames.width]: `${record.width}px`,
+          [styles.floatVarNames.height]: `${record.height}px`,
+        } as CSSProperties
+      }
     >
       <div
-        className="st-workspace-float-handle"
+        className={`${styles.floatHandle} st-workspace-float-handle`}
         role="toolbar"
         aria-label="フローティングパネル操作"
         onPointerDown={event => {
@@ -499,18 +538,23 @@ function FloatingFrame({ record, panel, onMove, onDock, onMaximize, maximized }:
           }
         }}
       >
-        <span className="st-workspace-float-mark" aria-hidden="true">
+        <span className={`${styles.floatMark} st-workspace-float-mark`} aria-hidden="true">
           ⠿
         </span>
-        <span className="st-workspace-float-title">{panel?.title ?? record.panelId}</span>
-        <button type="button" aria-label={maximized ? '元のサイズに戻す' : 'パネルを最大化'} onClick={() => onMaximize(record.panelId)}>
+        <span className={`${styles.floatTitle} st-workspace-float-title`}>{panel?.title ?? record.panelId}</span>
+        <button
+          type="button"
+          className={styles.floatHandleButton}
+          aria-label={maximized ? '元のサイズに戻す' : 'パネルを最大化'}
+          onClick={() => onMaximize(record.panelId)}
+        >
           {maximized ? '↙' : '⛶'}
         </button>
-        <button type="button" aria-label="パネルをドックへ戻す" onClick={() => onDock(record.panelId)}>
+        <button type="button" className={styles.floatHandleButton} aria-label="パネルをドックへ戻す" onClick={() => onDock(record.panelId)}>
           ↙ 戻す
         </button>
       </div>
-      <div className="st-workspace-float-content">
+      <div className={`${styles.floatContent} st-workspace-float-content`}>
         <PanelContent panel={panel} />
       </div>
     </section>
@@ -807,11 +851,12 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           ? 'ブラウザーの保存領域を利用できません。'
           : '配置の変更は「配置を保存」を選ぶまで記録されません。';
   const workspaceToolbar = (
-    <div className="st-workspace-toolbar" role="toolbar" aria-label="ワークスペース配置">
-      <div className="st-workspace-presets">
-        <span className="st-workspace-preset-label">作業面</span>
+    <div className={`${styles.toolbar} st-workspace-toolbar`} role="toolbar" aria-label="ワークスペース配置">
+      <div className={`${styles.presets} st-workspace-presets`}>
+        <span className={`${styles.presetLabel} st-workspace-preset-label`}>作業面</span>
         <button
           type="button"
+          className={styles.presetButton}
           aria-label="執筆"
           aria-pressed={layout.preset === 'writing'}
           onClick={() => changePreset('writing')}
@@ -821,6 +866,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
         </button>
         <button
           type="button"
+          className={styles.presetButton}
           aria-label="調査"
           aria-pressed={layout.preset === 'research'}
           onClick={() => changePreset('research')}
@@ -830,6 +876,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
         </button>
         <button
           type="button"
+          className={styles.presetButton}
           aria-label="レビュー"
           aria-pressed={layout.preset === 'review'}
           onClick={() => changePreset('review')}
@@ -839,31 +886,44 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
         </button>
       </div>
       <details
-        className="st-workspace-panel-menu"
+        className={`${styles.panelMenu} st-workspace-panel-menu`}
         ref={panelMenuRef}
         onToggle={event => {
           if (event.currentTarget.open) setLayoutEditing(false);
           if (!event.currentTarget.open) setPanelQuery('');
         }}
       >
-        <summary aria-label="パネル">{layout.preset === 'research' ? 'その他の調査パネル' : 'パネル'}</summary>
-        <div className="st-workspace-panel-menu-list">
-          <label className="st-workspace-panel-menu-search">
+        <summary className={styles.panelMenuSummary} aria-label="パネル">
+          {layout.preset === 'research' ? 'その他の調査パネル' : 'パネル'}
+        </summary>
+        <div className={`${styles.panelMenuList} st-workspace-panel-menu-list`}>
+          <label className={`${styles.panelMenuSearch} st-workspace-panel-menu-search`}>
             パネルを検索
-            <input type="search" value={panelQuery} onChange={event => setPanelQuery(event.target.value)} />
+            <input
+              className={styles.panelMenuSearchInput}
+              type="search"
+              value={panelQuery}
+              onChange={event => setPanelQuery(event.target.value)}
+            />
           </label>
           {matchingPanels.length === 0 && <p role="status">一致するパネルはありません。</p>}
           {matchingPanels.map(panel => {
             const visible = visibleIds.includes(panel.id);
             const isFloating = floating.some(item => item.panelId === panel.id);
             return (
-              <div className="st-workspace-panel-menu-item" key={panel.id}>
-                <span>{panel.title}</span>
-                <button type="button" disabled={changing} onClick={() => openPanelFromMenu(panel.id)}>
+              <div className={`${styles.panelMenuItem} st-workspace-panel-menu-item`} key={panel.id}>
+                <span className={styles.panelMenuItemTitle}>{panel.title}</span>
+                <button
+                  className={styles.panelMenuButton}
+                  type="button"
+                  disabled={changing}
+                  onClick={() => openPanelFromMenu(panel.id)}
+                >
                   {isFloating ? `${panel.title}を配置に戻す` : visible ? `${panel.title}を開く` : `${panel.title}を表示`}
                 </button>
                 {visible && (
                   <button
+                    className={styles.panelMenuButton}
                     type="button"
                     disabled={changing || visibleIds.length <= 1}
                     onClick={() => hidePanel(panel.id)}
@@ -871,6 +931,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
                 )}
                 {visible && visibleIds.length > 1 ? (
                   <button
+                    className={styles.panelMenuButton}
                     type="button"
                     disabled={changing}
                     onClick={() => floatPanel(panel.id)}
@@ -881,14 +942,14 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           })}
         </div>
       </details>
-      <button className="st-workspace-save" type="button" aria-label="配置を保存" onClick={save} disabled={changing}>
+      <button className={`${styles.saveButton} st-workspace-save`} type="button" aria-label="配置を保存" onClick={save} disabled={changing}>
         配置を保存
       </button>
     </div>
   );
   const layoutMoveMenu = (
     <details
-      className="st-workspace-move-menu"
+      className={`${styles.moveMenu[layoutEditing ? 'editing' : 'idle']} st-workspace-move-menu`}
       open={layoutEditing}
       onToggle={event => {
         const open = event.currentTarget.open;
@@ -896,11 +957,16 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
         if (open && panelMenuRef.current?.open) panelMenuRef.current.open = false;
       }}
     >
-      <summary>レイアウト</summary>
-      <div className="st-workspace-move-controls">
-        <label>
+      <summary className={styles.moveMenuSummary[layoutEditing ? 'open' : 'idle']}>レイアウト</summary>
+      <div className={`${styles.moveControls[layoutEditing ? 'open' : 'idle']} st-workspace-move-controls`}>
+        <label className={styles.moveLabel}>
           <span>移動するパネル</span>
-          <select value={moveSource} onChange={event => setMoveSource(event.target.value)} disabled={changing || visibleIds.length < 2}>
+          <select
+            className={styles.moveSelect}
+            value={moveSource}
+            onChange={event => setMoveSource(event.target.value)}
+            disabled={changing || visibleIds.length < 2}
+          >
             {visibleIds.map(id => (
               <option value={id} key={id}>
                 {titleOf(id)}
@@ -908,9 +974,14 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
             ))}
           </select>
         </label>
-        <label>
+        <label className={styles.moveLabel}>
           <span>移動先のパネル</span>
-          <select value={moveTarget} onChange={event => setMoveTarget(event.target.value)} disabled={changing || visibleIds.length < 2}>
+          <select
+            className={styles.moveSelect}
+            value={moveTarget}
+            onChange={event => setMoveTarget(event.target.value)}
+            disabled={changing || visibleIds.length < 2}
+          >
             {visibleIds
               .filter(id => id !== moveSource)
               .map(id => (
@@ -920,9 +991,14 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
               ))}
           </select>
         </label>
-        <label>
+        <label className={styles.moveLabel}>
           <span>配置</span>
-          <select value={placement} onChange={event => setPlacement(event.target.value as Placement)} disabled={changing}>
+          <select
+            className={styles.moveSelect}
+            value={placement}
+            onChange={event => setPlacement(event.target.value as Placement)}
+            disabled={changing}
+          >
             <option value="tab">同じタブ</option>
             <option value="left">左</option>
             <option value="right">右</option>
@@ -931,6 +1007,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           </select>
         </label>
         <button
+          className={styles.moveButton}
           type="button"
           aria-label="パネルを移動"
           disabled={changing || !moveSource || !moveTarget}
@@ -950,7 +1027,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
   return (
     <section
       ref={workspaceRef}
-      className={`st-workspace st-workspace-${mode}`}
+      className={`${styles.workspace} st-workspace st-workspace-${mode}`}
       data-preset={layout.preset}
       data-layout-editing={layoutEditing ? 'true' : 'false'}
       data-maximized-panel={maximizedPanelId ?? undefined}
@@ -958,28 +1035,28 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
       onFocusCapture={event => noteActivePanel(event.target)}
       onPointerDownCapture={event => noteActivePanel(event.target)}
     >
-      <div className="st-workspace-desktop-controls">
+      <div className={`${styles.controls[layoutEditing ? 'editing' : 'idle']} st-workspace-desktop-controls`}>
         {workspaceToolbar}
         {layoutMoveMenu}
       </div>
 
       {persistenceState === 'invalid' ? (
-        <p className="st-workspace-warning" role="alert">
+        <p className={`${styles.warning} st-workspace-warning`} role="alert">
           {storageLabel}
         </p>
       ) : null}
       {message ? (
-        <p className="st-workspace-message" role="status" aria-live="polite">
+        <p className={`${styles.messageLine} st-workspace-message`} role="status" aria-live="polite">
           {message}
         </p>
       ) : null}
       {!message && persistenceState === 'unavailable' ? (
-        <p className="st-workspace-storage-state" role="status">
+        <p className={`${styles.storageState} st-workspace-storage-state`} role="status">
           {storageLabel}
         </p>
       ) : null}
 
-      <div className="st-workspace-layout">
+      <div className={`${styles.layout} st-workspace-layout`}>
         <WorkspaceTree
           node={layout.root}
           mode={mode}
