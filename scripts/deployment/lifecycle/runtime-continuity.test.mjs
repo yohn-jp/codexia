@@ -42,7 +42,7 @@ const golden = {
   'private-backup-socket-restart': { previous: snapshot(), current: socket() },
   'console-unconfigured': { previous: snapshot(), current: same() },
   'backup-interruption-recovery': { previous: snapshot(), current: recovered() },
-  'required-off-vm-backup-failure': { previous: snapshot(), current: same() },
+  'required-off-vm-backup-failure': { previous: snapshot(), current: recovered() },
   'compatible-update': { previous: snapshot(), current: updated() },
   'better-auth-compatible-update': { previous: snapshot(), current: updated() },
   'failed-candidate-rollback': { previous: snapshot(), current: recovered() },
