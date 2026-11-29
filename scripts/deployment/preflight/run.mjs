@@ -25,7 +25,10 @@ function runBinding() {
   assert.equal(env.GITHUB_EVENT_NAME, 'workflow_dispatch');
   assert.ok(sha.test(env.GITHUB_SHA ?? '') && positive(Number(env.GITHUB_RUN_ID)) &&
     positive(Number(env.GITHUB_RUN_ATTEMPT)), 'Invalid protected workflow identity');
-  return { repository, repositoryId, ownerId, sourceSha: env.GITHUB_SHA, runId: Number(env.GITHUB_RUN_ID), attempt: Number(env.GITHUB_RUN_ATTEMPT) };
+  assert.ok(env.CODEXIA_DEPLOYMENT_CONFIG_MODE === 'repository' &&
+    rawHash.test(env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY ?? ''), 'Protected preflight requires the reviewed repository configuration identity');
+  return { repository, repositoryId, ownerId, sourceSha: env.GITHUB_SHA, runId: Number(env.GITHUB_RUN_ID),
+    attempt: Number(env.GITHUB_RUN_ATTEMPT), configIdentity: env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY };
 }
 
 export function parsePreflightRequest(raw) {
@@ -231,7 +234,7 @@ async function planObservation({ bootstrapMode } = {}) {
     const result = planFromObservations({ host, edge, hostPinSha256: receipt.hostPinSha256,
       candidateBackend, candidateFrontend, authSchemas, priorBackend: candidate.priorBackend,
       intent: request.intent, window: request.window ?? null,
-      preservationReceipt });
+      preservationReceipt, context: { ...context, configIdentity: binding.configIdentity } });
     await mainSource();
     if (bootstrapMode) {
       const { createGitHubOctokit } = await import('../../github/octokit.mjs');
@@ -241,7 +244,7 @@ async function planObservation({ bootstrapMode } = {}) {
       if (bootstrapMode !== 'bootstrap') {
         assert.equal(host.database.setupImage, candidateBackend.image, 'Owner setup must use the certified installation image');
       }
-      for (const field of ['repository', 'repositoryId', 'ownerId', 'sourceSha']) {
+      for (const field of ['repository', 'repositoryId', 'ownerId', 'sourceSha', 'configIdentity']) {
         assert.equal(reviewed[field], binding[field], 'Reviewed preflight source or repository mismatch');
       }
       assert.equal(reviewed.runId, Number(env.CODEXIA_BOOTSTRAP_PREFLIGHT_RUN_ID));

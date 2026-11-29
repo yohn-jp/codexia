@@ -572,7 +572,11 @@ export function createDeploymentEdge({
         // configuration reduced to its digest by the lifecycle controller.
         frontend = { format: value.format, sourceSha: value.sourceSha, version: value.version,
           profile: value.profile, apiEpoch: value.apiEpoch,
-          ...(value.oauthConfigIdentity === undefined ? {} : { oauthConfigIdentity: value.oauthConfigIdentity }) };
+          ...(value.oauthConfigIdentity === undefined ? {} : { oauthConfigIdentity: value.oauthConfigIdentity }),
+          ...(value.deploymentConfigIdentity === undefined ? {} : {
+            deploymentConfigIdentity: value.deploymentConfigIdentity,
+            deploymentConfigMode: value.deploymentConfigMode,
+          }) };
         frontendState = 'running';
       } catch { /* no positive identity evidence */ }
     }
