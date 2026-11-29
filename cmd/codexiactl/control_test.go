@@ -175,6 +175,66 @@ func TestProtectedManagementMigrationKeepsBothPinsThroughInterruptedWrites(t *te
 	}
 }
 
+func TestProtectedTargetIdentityOnlyMigrationUsesExactPreviousValue(t *testing.T) {
+	t.Parallel()
+	snapshot, vm, host, pin, original := managementMigrationFixture(t)
+	var target cloudflareTarget
+	if err := json.Unmarshal([]byte(original), &target); err != nil {
+		t.Fatal(err)
+	}
+	target.ConfigIdentity = strings.Repeat("c", 64)
+	raw, err := json.Marshal(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pair := range managementVariablePairs {
+		env := selectEnvironment(snapshot, pair.environment)
+		env.Variables[pair.hostName] = host
+		env.Variables[pair.pinName] = pin
+		env.Variables[edgeTarget] = original
+	}
+	writes, err := plannedProtectedVariables(snapshot, vm, host, pin, string(raw))
+	if err != nil || len(writes) != 2 {
+		t.Fatalf("identity-only migration did not plan two exact protected upgrades: %+v %v", writes, err)
+	}
+	for _, w := range writes {
+		if !w.update || w.name != edgeTarget || w.previous != original || w.value != string(raw) {
+			t.Fatalf("identity migration changed unrelated fields or lacked compare-and-swap: %+v", w)
+		}
+	}
+	// An explicit divergent identity is never upgraded or silently overwritten.
+	bad := target
+	bad.ConfigIdentity = strings.Repeat("d", 64)
+	other, _ := json.Marshal(bad)
+	snapshot.Bootstrap.Variables[edgeTarget] = string(other)
+	if changed, err := plannedProtectedVariables(snapshot, vm, host, pin, string(raw)); err == nil || len(changed) != 0 {
+		t.Fatalf("explicitly different identity was migrated: %+v, %v", changed, err)
+	}
+}
+
+func TestProtectedTargetIdentityAndSSHBindingMayMigrateTogether(t *testing.T) {
+	t.Parallel()
+	snapshot, vm, host, pin, raw := managementMigrationFixture(t)
+	var target cloudflareTarget
+	if err := json.Unmarshal([]byte(raw), &target); err != nil {
+		t.Fatal(err)
+	}
+	target.ConfigIdentity = strings.Repeat("c", 64)
+	verified, err := json.Marshal(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writes, err := plannedProtectedVariables(snapshot, vm, host, pin, string(verified))
+	if err != nil || len(writes) == 0 {
+		t.Fatalf("same-key management and identity migration rejected: %+v, %v", writes, err)
+	}
+	for _, w := range writes {
+		if w.name == edgeTarget && (!w.update || w.value != string(verified)) {
+			t.Fatalf("new target did not preserve exact approved resource IDs: %+v", w)
+		}
+	}
+}
+
 func TestProtectedManagementMigrationRefusesUnboundOrUnrelatedChanges(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"fresh VM", "missing legacy pin", "other effective host key", "missing target", "unknown target field", "changed account", "changed policy", "changed public protocol", "target duplicate identity", "malformed effective pin", "unknown additional pin"} {

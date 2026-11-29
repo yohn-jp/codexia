@@ -137,6 +137,17 @@ func matchesPreviousTarget(previous, verified, managementHost string, absentSSHB
 	if absentSSHBinding {
 		delete(verifiedFields, "sshHostname")
 		delete(verifiedFields, "sshPolicyId")
+		// The previous protected target may predate the one canonical
+		// configuration digest, but an explicitly different digest is never
+		// treated as missing.
+		if target.ConfigIdentity != "" {
+			if !checkpointHost.MatchString(target.ConfigIdentity) {
+				return false
+			}
+			if _, exists := previousFields["configIdentity"]; !exists {
+				delete(verifiedFields, "configIdentity")
+			}
+		}
 	}
 	return reflect.DeepEqual(previousFields, verifiedFields)
 }
