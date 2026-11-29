@@ -1,0 +1,49 @@
+name: OPA direct Rego experiment (non-merge)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/opa-lifecycle-experiment.yml'
+      - 'experiments/opa-lifecycle/**'
+      - 'scripts/deployment/lifecycle/runtime-continuity*'
+      - 'scripts/deployment/lifecycle/record-runtime-continuity.mjs'
+      - 'scripts/deployment/lifecycle/observe-runtime.mjs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Evaluate direct Rego tests and native OPA benchmark
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '24.22.3'
+      - name: Install pinned Go-native OPA policy evaluator
+        uses: open-policy-agent/setup-opa@b2b258e089860efaadaaf71bf6e3aecb4a3eeff1 # v2.4.0
+        with:
+          version: '1.23.0'
+      - name: Validate direct Rego policy and native unit tests
+        run: |
+          opa version
+          opa check --strict scripts/deployment/lifecycle/runtime-continuity.rego scripts/deployment/lifecycle/runtime-continuity_test.rego
+          opa test -v scripts/deployment/lifecycle/runtime-continuity.rego scripts/deployment/lifecycle/runtime-continuity_test.rego
+      - name: Verify independent cases, evidence and measured native OPA execution
+        env:
+          CODEXIA_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          OPA_EXPERIMENT_REPORT: ${{ runner.temp }}/opa-direct-rego.json
+        run: node --test experiments/opa-lifecycle/evaluate.spec.mjs
+      - name: Archive run-bound experimental metrics
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: opa-direct-rego-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/opa-direct-rego.json
+          if-no-files-found: warn
+          retention-days: 14
