@@ -152,43 +152,47 @@ func (p managedEdgeProvider) observeAccount(ctx context.Context, spec managedEdg
 		if !cloudflareUUID.MatchString(tunnel.ID) || tunnel.AccountTag != spec.AccountID || tunnel.ConfigSrc != "cloudflare" {
 			return state, errors.New("invalid Cloudflare Tunnel identity")
 		}
-		config, err := cfResult[struct {
-			TunnelID  string `json:"tunnel_id"`
-			AccountID string `json:"account_id"`
-			Source    string
-			Config    map[string]json.RawMessage
-		}](ctx, p.cf, "tunnels", "config", "get", tunnel.ID)
+		config, err := cfResult[map[string]json.RawMessage](ctx, p.cf, "tunnels", "config", "get", tunnel.ID)
 		if err != nil {
 			return state, err
 		}
-		if err := verifyCloudflareTunnelConfigIdentity(tunnel.ID, spec.AccountID, config.TunnelID, config.AccountID, config.Source); err != nil {
+		if err := verifyCloudflareTunnelConfigIdentity(tunnel.ID, spec.AccountID, config); err != nil {
 			return state, err
 		}
-		state.TunnelConfig = config.Config
+		if raw, present := config["config"]; present {
+			if err := json.Unmarshal(raw, &state.TunnelConfig); err != nil || state.TunnelConfig == nil {
+				return state, errors.New("cloudflare returned an invalid Tunnel configuration object")
+			}
+		}
 	}
 	return state, nil
 }
 
 // Report the specific identity disagreement without echoing arbitrary
 // provider-controlled bytes. Account and Tunnel IDs are not credentials.
-func verifyCloudflareTunnelConfigIdentity(expectedTunnel, expectedAccount, observedTunnel, observedAccount, observedSource string) error {
+func verifyCloudflareTunnelConfigIdentity(expectedTunnel, expectedAccount string, config map[string]json.RawMessage) error {
+	// The authenticated account-scoped request and the preceding Tunnel inventory
+	// establish the resource identity. The Configuration GET schema makes these
+	// three response metadata fields optional; a present contradiction is fatal.
 	var changes []string
-	if observedTunnel != expectedTunnel {
-		value := "<invalid>"
-		if cloudflareUUID.MatchString(observedTunnel) {
-			value = observedTunnel
+	for _, field := range []struct {
+		name, expected string
+		valid          func(string) bool
+	}{
+		{"tunnel_id", expectedTunnel, cloudflareUUID.MatchString},
+		{"account_id", expectedAccount, cloudflareID.MatchString},
+		{"source", "cloudflare", func(s string) bool { return s == "local" || s == "cloudflare" }},
+	} {
+		raw, present := config[field.name]
+		if !present {
+			continue
 		}
-		changes = append(changes, fmt.Sprintf("tunnel_id expected=%s observed=%s", expectedTunnel, value))
-	}
-	if observedAccount != expectedAccount {
-		value := "<invalid>"
-		if cloudflareID.MatchString(observedAccount) {
-			value = observedAccount
+		var observed string
+		if json.Unmarshal(raw, &observed) != nil || !field.valid(observed) {
+			changes = append(changes, fmt.Sprintf("%s expected=%s observed=<invalid>", field.name, field.expected))
+		} else if observed != field.expected {
+			changes = append(changes, fmt.Sprintf("%s expected=%s observed=%s", field.name, field.expected, observed))
 		}
-		changes = append(changes, fmt.Sprintf("account_id expected=%s observed=%s", expectedAccount, value))
-	}
-	if observedSource != "cloudflare" {
-		changes = append(changes, "source expected=cloudflare observed=<non-cloudflare>")
 	}
 	if len(changes) == 0 {
 		return nil
