@@ -1,4 +1,5 @@
 name: Repository Audit Pages
+# Timing control: no workflow behavior change.
 on:
   # Full portal is published on main; PR previews are reserved for changes to
   # its generators, renderers, direct evidence consumers and portal contracts.
