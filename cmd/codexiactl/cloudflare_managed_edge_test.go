@@ -825,7 +825,7 @@ func TestManagedEdgePolicyAndApplicationUpdatesUseVerifiedAccount(t *testing.T) 
 	}
 	if err := provider.Apply(context.Background(), managedEdgeChange{Method: http.MethodPut,
 		Path: "accounts/" + spec.AccountID + "/access/service_tokens/" + id,
-		Body: map[string]any{"tags": map[string]string{managedEdgeServiceTagKey: "scope"}}); err == nil {
+		Body: map[string]any{"tags": map[string]string{managedEdgeServiceTagKey: "scope"}}}); err == nil {
 		t.Fatal("non-declared token update was accepted")
 	}
 }
