@@ -102,6 +102,12 @@ func printTerminalLine(w io.Writer, role textRole, message string) {
 	_, _ = fmt.Fprintln(w, safeTerminalText(message))
 }
 
+// Device challenges are rendered only by the existing private TTY paths.
+// Keep the verification URL and user code on independent, unwrapped lines.
+func deviceFlowPrompt(provider, verificationURL, code, expiry string) string {
+	return safeTerminalText(fmt.Sprintf("\n%s browser authorization\n\n1. Open this URL on your computer:\n%s\n\n2. Enter this one-time code:\n%s\n\n3. Approve access in your browser.\nExpires: %s\nWaiting for authorization (Ctrl+C cancels).\n", provider, verificationURL, code, expiry))
+}
+
 var stageNames = [...]string{
 	"VM", "GitHub App and repository", "Cloudflare Device Flow", "Management SSH host pin", "Protected inputs",
 	"Management SSH and certified candidates", "R4 Bootstrap", "R5 Frontend",
