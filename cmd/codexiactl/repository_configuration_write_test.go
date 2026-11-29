@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -63,4 +64,40 @@ func TestRepositoryVariableRegistrationRejectsInvalidPlanBeforeProviderIO(t *tes
 	err := control.registerMissingRepositoryDeploymentConfig(
 		t.Context(), new(githubTestOperator), repositoryDeploymentConfig{}, repositoryDeploymentConfig{})
 	require.Error(t, err)
+}
+
+func TestRepositoryVariablesRequireExplicitAppWriteDelegation(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, grant string
+		accepted bool
+	}{
+		{name: "write", grant: "write", accepted: true},
+		{name: "read", grant: "read"},
+		{name: "not granted"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newTestGitHubFixture(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet || r.URL.Path != "/user/installations" {
+					t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+					http.NotFound(w, r)
+					return
+				}
+				permissions := map[string]string{"contents": "read", "metadata": "read"}
+				if tc.grant != "" {
+					permissions["actions_variables"] = tc.grant
+				}
+				githubTestJSON(t, w, map[string]any{"total_count": 1, "installations": []any{
+					map[string]any{"id": githubTestTarget.InstallationID, "client_id": githubTestAppID,
+						"permissions": permissions},
+				}})
+			})
+			err := g.requireRepositoryVariableWriteDelegation(t.Context())
+			if tc.accepted {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, "Actions Variables permission")
+			}
+		})
+	}
 }
