@@ -287,6 +287,85 @@
       - base_runtime_init_script.stat.pw_name == codexia_service_user
       - base_runtime_init_script.stat.checksum == (lookup('ansible.builtin.file', repo_root + '/deploy/postgres/010-create-app-role.sh', rstrip=false) | hash('sha256'))
     fail_msg: Existing PostgreSQL init script differs from the canonical initializer; it was not overwritten.
+- name: Inspect preexisting PostgreSQL host socket resources without following symlinks
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    follow: false
+    get_checksum: false
+  loop:
+    - "{{ home }}/.local/share/codexia-backup-postgres"
+    - "{{ home }}/.local/share/codexia-backup-postgres/socket"
+    - "{{ home }}/.local/share/codexia-backup-postgres/pg_hba.conf"
+  register: base_runtime_socket_paths
+- name: Reject unexpected socket path types, owners, or permissions before mutation
+  ansible.builtin.assert:
+    that:
+      - >-
+        not base_runtime_socket_paths.results[0].stat.exists or
+        (base_runtime_socket_paths.results[0].stat.isdir | default(false) and
+         not base_runtime_socket_paths.results[0].stat.islnk | default(false) and
+         base_runtime_socket_paths.results[0].stat.uid == codexia_service_uid and
+         base_runtime_socket_paths.results[0].stat.mode == '0700')
+      - >-
+        not base_runtime_socket_paths.results[1].stat.exists or
+        (base_runtime_socket_paths.results[1].stat.isdir | default(false) and
+         not base_runtime_socket_paths.results[1].stat.islnk | default(false) and
+         base_runtime_socket_paths.results[1].stat.mode == '0755')
+      - >-
+        not base_runtime_socket_paths.results[2].stat.exists or
+        (base_runtime_socket_paths.results[2].stat.isreg | default(false) and
+         not base_runtime_socket_paths.results[2].stat.islnk | default(false) and
+         base_runtime_socket_paths.results[2].stat.uid == codexia_service_uid and
+         base_runtime_socket_paths.results[2].stat.mode == '0644')
+    fail_msg: An existing PostgreSQL socket path differs from the approved host boundary.
+- name: Create the private PostgreSQL socket parent for both management and backup
+  ansible.builtin.file:
+    path: "{{ home }}/.local/share/codexia-backup-postgres"
+    state: directory
+    mode: '0700'
+  when: not base_runtime_socket_paths.results[0].stat.exists
+- name: Create the PostgreSQL socket bind directory only when absent
+  ansible.builtin.file:
+    path: "{{ home }}/.local/share/codexia-backup-postgres/socket"
+    state: directory
+    mode: '0755'
+  when: not base_runtime_socket_paths.results[1].stat.exists
+- name: Assign the new PostgreSQL socket directory to the container's mapped UID
+  ansible.builtin.command:
+    argv:
+      - podman
+      - unshare
+      - chown
+      - '999:999'
+      - "{{ home }}/.local/share/codexia-backup-postgres/socket"
+  when: not base_runtime_socket_paths.results[1].stat.exists
+- name: Verify the mapped PostgreSQL socket directory identity
+  ansible.builtin.command:
+    argv: [podman, unshare, stat, -c, '%u:%g:%a', "{{ home }}/.local/share/codexia-backup-postgres/socket"]
+  register: base_runtime_socket_owner
+  changed_when: false
+  failed_when: base_runtime_socket_owner.rc != 0 or base_runtime_socket_owner.stdout != '999:999:755'
+- name: Install the canonical SCRAM-only PostgreSQL host socket authentication policy
+  ansible.builtin.copy:
+    content: "local all all scram-sha-256\nhost all all all scram-sha-256\n"
+    dest: "{{ home }}/.local/share/codexia-backup-postgres/pg_hba.conf"
+    mode: '0644'
+    force: false
+- name: Verify the exact host socket authentication policy without altering existing files
+  ansible.builtin.stat:
+    path: "{{ home }}/.local/share/codexia-backup-postgres/pg_hba.conf"
+    follow: false
+    checksum_algorithm: sha256
+  register: base_runtime_socket_hba
+- name: Reject a PostgreSQL authentication policy mismatch
+  ansible.builtin.assert:
+    that:
+      - base_runtime_socket_hba.stat.isreg | default(false)
+      - not base_runtime_socket_hba.stat.islnk | default(false)
+      - base_runtime_socket_hba.stat.mode == '0644'
+      - base_runtime_socket_hba.stat.uid == codexia_service_uid
+      - base_runtime_socket_hba.stat.checksum == ("local all all scram-sha-256\nhost all all all scram-sha-256\n" | hash('sha256'))
+    fail_msg: Host PostgreSQL SCRAM authentication rules differ from the reviewed policy.
 - name: Install missing canonical network, volume, and database Quadlets
   ansible.builtin.copy:
     src: "{{ repo_root }}/deploy/quadlet/{{ item }}"
@@ -332,15 +411,26 @@
     scope: user
     state: started
   when: base_runtime_db_container_presence.rc == 1
-- name: Wait for the permanent PostgreSQL server to accept TCP connections
+- name: Wait for the permanent PostgreSQL server over its host Unix socket
   ansible.builtin.command:
-    argv: [podman, exec, codexia-db, pg_isready, -h, 127.0.0.1, -U, codexia_admin, -d, codexia]
+    argv: [pg_isready, -h, "{{ home }}/.local/share/codexia-backup-postgres/socket", -U, codexia_admin, -d, codexia]
   register: base_runtime_pg_ready
   changed_when: false
   retries: 60
   delay: 2
   until: base_runtime_pg_ready.rc == 0
   check_mode: false
+- name: Inspect the host-accessible PostgreSQL Unix socket
+  ansible.builtin.stat:
+    path: "{{ home }}/.local/share/codexia-backup-postgres/socket/.s.PGSQL.5432"
+    follow: false
+  register: base_runtime_live_socket
+- name: Require the live PostgreSQL management socket before database operations
+  ansible.builtin.assert:
+    that:
+      - base_runtime_live_socket.stat.exists
+      - base_runtime_live_socket.stat.issock | default(false)
+    fail_msg: PostgreSQL did not expose the canonical host Unix socket.
 - name: Verify the resulting database container before using its data
   ansible.builtin.include_tasks: verify-base-db-container.yml
 - name: Inspect the PostgreSQL volume after safe creation or adoption
@@ -372,32 +462,44 @@
       - (base_runtime_pgdata_after_start.stdout | from_json).state == 'ready'
       - (base_runtime_pgdata_after_start.stdout | from_json).version == '17'
     fail_msg: PostgreSQL did not leave an adoptable version-17 data directory; no schema migration was attempted.
-- name: Verify the private administrator can authenticate with its existing secret
+- name: Read existing database secrets only into protected Ansible task memory
   no_log: true
   ansible.builtin.command:
-    argv:
-      - podman
-      - exec
-      - codexia-db
-      - sh
-      - -ec
-      - "export PGPASSWORD=\"$(cat /run/secrets/admin-password)\"; exec psql -X -qAt -h 127.0.0.1 -U codexia_admin -d codexia -c 'SELECT current_user'"
-    expand_argument_vars: false
+    argv: [podman, secret, inspect, --showsecret, codexia-postgres-admin-password, codexia-postgres-app-password]
+  register: base_runtime_db_secret_data
+  changed_when: false
+- name: Extract the approved database login credentials without writing files
+  no_log: true
+  ansible.builtin.set_fact:
+    base_runtime_admin_password: "{{ (base_runtime_db_secret_data.stdout | from_json | selectattr('Spec.Name', 'equalto', 'codexia-postgres-admin-password') | first).SecretData | trim }}"
+    base_runtime_app_password: "{{ (base_runtime_db_secret_data.stdout | from_json | selectattr('Spec.Name', 'equalto', 'codexia-postgres-app-password') | first).SecretData | trim }}"
+- name: Require the managed PostgreSQL secrets to be intact
+  no_log: true
+  ansible.builtin.assert:
+    that:
+      - base_runtime_admin_password is match('^[0-9a-fA-F]{64}$')
+      - base_runtime_app_password is match('^[0-9a-fA-F]{64}$')
+      - base_runtime_admin_password != base_runtime_app_password
+- name: Verify the administrator can authenticate through the host Unix socket
+  no_log: true
+  ansible.builtin.command:
+    argv: [psql, -X, -qAtw, -v, ON_ERROR_STOP=1, -h, "{{ home }}/.local/share/codexia-backup-postgres/socket", -U, codexia_admin, -d, codexia, -c, 'SELECT current_user']
+  environment:
+    PGPASSWORD: "{{ base_runtime_admin_password }}"
   register: base_runtime_admin_login
   changed_when: false
   failed_when: base_runtime_admin_login.rc != 0 or base_runtime_admin_login.stdout != 'codexia_admin'
   check_mode: false
-- name: Use the installed administrator secret for local PostgreSQL management
+- name: Use a direct host Unix socket rather than spawning a Podman exec for each SQL query
   ansible.builtin.set_fact:
     base_runtime_admin_psql:
-      - podman
-      - exec
-      - -i
-      - codexia-db
-      - sh
-      - -ec
-      - 'export PGPASSWORD="$(cat /run/secrets/admin-password)"; exec psql -X -v ON_ERROR_STOP=1 "$@"'
-      - sh
+      - psql
+      - -X
+      - -w
+      - -v
+      - ON_ERROR_STOP=1
+      - -h
+      - "{{ home }}/.local/share/codexia-backup-postgres/socket"
       - -U
       - codexia_admin
 # Query global role/database metadata and the application catalog on one
@@ -422,6 +524,9 @@
           WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
             AND n.nspname !~ '^pg_toast' AND t.typelem = 0
         ) AS application_objects)::text
+  environment:
+    PGPASSWORD: "{{ base_runtime_admin_password }}"
+  no_log: true
   register: base_runtime_catalog_observation
   changed_when: false
   failed_when: >-
@@ -441,17 +546,7 @@
 - name: Reconcile a missing application role after an interrupted fresh initdb transaction
   no_log: true
   ansible.builtin.command:
-    argv:
-      - podman
-      - exec
-      - -i
-      - codexia-db
-      - sh
-      - -ec
-      - >-
-        export PGPASSWORD="$(cat /run/secrets/admin-password)" PG_APP_PASSWORD="$(cat /run/secrets/app-password)";
-        exec psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d postgres
-    expand_argument_vars: false
+    argv: "{{ base_runtime_admin_psql + ['-d', 'postgres'] }}"
     stdin: |-
       \getenv app_password PG_APP_PASSWORD
       BEGIN;
@@ -459,29 +554,28 @@
       WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'codexia') \gexec
       ALTER DATABASE codexia OWNER TO codexia;
       COMMIT;
+  environment:
+    PGPASSWORD: "{{ base_runtime_admin_password }}"
+    PG_APP_PASSWORD: "{{ base_runtime_app_password }}"
   register: base_runtime_app_role_recovery
   changed_when: true
   when: base_runtime_catalog_observation.stdout.split('|')[0] == '0'
 - name: Verify app and administrator role attributes without changing database state
   no_log: true
   ansible.builtin.command:
-    argv: [podman, exec, -i, codexia-db, sh, -ec, 'export PGPASSWORD="$(cat /run/secrets/admin-password)"; exec psql -X -qAt -v ON_ERROR_STOP=1 -h 127.0.0.1 -U codexia_admin -d codexia']
-    expand_argument_vars: false
+    argv: "{{ base_runtime_admin_psql + ['-qAt', '-d', 'codexia'] }}"
     stdin: "{{ lookup('ansible.builtin.file', repo_root + '/deploy/ansible/verify-postgres-roles.sql', rstrip=false) }}"
+  environment:
+    PGPASSWORD: "{{ base_runtime_admin_password }}"
   register: base_runtime_role_verification
   changed_when: false
   check_mode: false
-- name: Verify the app role can authenticate with its existing secret
+- name: Verify the app role can authenticate through its existing host socket credentials
   no_log: true
   ansible.builtin.command:
-    argv:
-      - podman
-      - exec
-      - codexia-db
-      - sh
-      - -ec
-      - "export PGPASSWORD=\"$(cat /run/secrets/app-password)\"; exec psql -X -qAt -h 127.0.0.1 -U codexia -d codexia -c 'SELECT current_user'"
-    expand_argument_vars: false
+    argv: [psql, -X, -qAtw, -v, ON_ERROR_STOP=1, -h, "{{ home }}/.local/share/codexia-backup-postgres/socket", -U, codexia, -d, codexia, -c, 'SELECT current_user']
+  environment:
+    PGPASSWORD: "{{ base_runtime_app_password }}"
   register: base_runtime_app_login
   changed_when: false
   failed_when: base_runtime_app_login.rc != 0 or base_runtime_app_login.stdout != 'codexia'
@@ -518,6 +612,9 @@
 - name: Observe whether the application schema ledger exists without creating it
   ansible.builtin.command:
     argv: "{{ base_runtime_admin_psql + ['-qAt', '-d', 'codexia', '-c', \"SELECT to_regclass('public.codexia_schema_migrations') IS NOT NULL\"] }}"
+  environment:
+    PGPASSWORD: "{{ base_runtime_admin_password }}"
+  no_log: true
   register: base_runtime_schema_present
   changed_when: false
 - name: Count untracked user schema objects when no migration ledger exists
@@ -537,6 +634,9 @@
           WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
             AND n.nspname !~ '^pg_toast' AND t.typelem = 0
         ) AS untracked
+  environment:
+    PGPASSWORD: "{{ base_runtime_admin_password }}"
+  no_log: true
   register: base_runtime_untracked_schema_objects
   changed_when: false
   when: base_runtime_schema_present.stdout == 'f'
@@ -556,6 +656,9 @@
           '[]'::json
         )::text
         FROM public.codexia_schema_migrations
+  environment:
+    PGPASSWORD: "{{ base_runtime_admin_password }}"
+  no_log: true
   register: base_runtime_schema_ledger_rows
   changed_when: false
   when: base_runtime_schema_present.stdout == 't'
