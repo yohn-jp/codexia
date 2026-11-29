@@ -30,6 +30,8 @@ Follow the latest explicit user instruction, accepted Issue/implementation contr
 
 Work on an isolated branch/worktree; never change `main` directly. Submit a PR for implementation changes. Merge, publish, or deploy only when explicitly authorized. Before an authorized merge, confirm the latest PR head is based on the current `main` and the exact-head Verify has succeeded; use the read-only `scripts/ci/certification/merge-readiness.mjs` advisory when available. Do not force a full PR plan solely to make main proof reusable. Do not overwrite unrelated work or bypass guards. Keep execution prompts and verification results in PRs or test artifacts, not maintained product documentation. Preserve the closed migration evidence in `evidence/migration`; do not reopen its ledger.
 
+Follow the [PR and commit conventions](CONTRIBUTING.md#pull-requests-and-commits) and use the repository PR template. Keep the PR body aligned with the actual diff, current-HEAD evidence and unresolved work; use Draft for knowingly unfinished implementation. Do not add AI-generated-by footers, AI co-author trailers, promotional links or session URLs to PR bodies or commit messages. Preserve authentic Git authorship and signatures.
+
 ## Validation
 
 Use `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test`, `pnpm build`, and `pnpm audit:core` as applicable. Follow [verification](docs/verification/VERIFICATION-REFERENCE.sdoc) for test-source/safety, browser, integration, and OCI checks when affected. Report checks actually executed; never treat pending or unavailable checks as passed. Verification does not publish or deploy; only the gated release workflow publishes. Follow [documentation rules](CONTRIBUTING.md#documentation).
