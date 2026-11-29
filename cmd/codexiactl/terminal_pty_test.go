@@ -210,6 +210,24 @@ func (s *terminalSession) waitFor(t *testing.T, value string) {
 	t.Fatalf("PTY output did not contain %q: %q", value, s.output)
 }
 
+// waitForAfter requires a new screen render rather than matching a label
+// already present in the first multi-field Huh frame.
+func (s *terminalSession) waitForAfter(t *testing.T, offset int, value string) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		s.readTTY(t)
+		if bytes.Contains(s.output[offset:], []byte(value)) {
+			return
+		}
+		_, err := unix.Poll([]unix.PollFd{{Fd: int32(s.master), Events: unix.POLLIN}}, 50) //nolint:gosec // PTY master from testPTY.
+		if err != nil && !errors.Is(err, unix.EINTR) {
+			t.Fatal(err)
+		}
+	}
+	t.Fatalf("PTY did not render %q after offset %d: %q", value, offset, s.output)
+}
+
 func (s *terminalSession) finish(t *testing.T) int {
 	t.Helper()
 	err := s.cmd.Wait()
@@ -244,11 +262,17 @@ func TestRepositoryDeploymentFormValidatesWithinSSHPTY(t *testing.T) {
 	s.waitFor(t, "CODEXIA_PUBLIC_ORIGIN")
 	s.send(t, "\r")
 	s.waitFor(t, "enter a canonical HTTPS origin")
-	s.send(t, "https://codexia.example.test\r")
-	s.waitFor(t, "CODEXIA_MANAGEMENT_HOSTNAME")
+	s.send(t, "https://codexia.example.test")
+	s.waitFor(t, "https://codexia.example.test")
+	s.readTTY(t)
+	beforeNextField := len(s.output)
+	s.send(t, "\r")
+	s.waitForAfter(t, beforeNextField, "CODEXIA_MANAGEMENT_HOSTNAME")
 	s.send(t, "\r")
 	s.waitFor(t, "enter a lowercase DNS hostname")
-	s.send(t, "ssh.example.test\r")
+	s.send(t, "ssh.example.test")
+	s.waitFor(t, "ssh.example.test")
+	s.send(t, "\r")
 	if code := s.finish(t); code != 0 || s.stdout.String() != "https://codexia.example.test|ssh.example.test" {
 		t.Fatalf("repository form did not recover from blank entries: exit=%d stdout=%q stderr=%q tty=%q",
 			code, &s.stdout, &s.stderr, s.output)
@@ -259,10 +283,15 @@ func TestRepositoryDeploymentFormValidatesWithinSSHPTY(t *testing.T) {
 func TestRepositoryDeploymentFormRejectsSameHostnameWithinSSHPTY(t *testing.T) {
 	s := startTerminalSession(t, "repository-config-existing-origin", "xterm-256color", 80, false)
 	s.waitFor(t, "CODEXIA_MANAGEMENT_HOSTNAME")
-	s.send(t, "codexia.example.test\r")
+	s.send(t, "codexia.example.test")
+	s.waitFor(t, "codexia.example.test")
+	s.send(t, "\r")
 	s.waitFor(t, "enter a lowercase DNS hostname")
 	// Bubble Tea text input uses Ctrl+U to clear the invalid entry.
-	s.send(t, "\x15ssh.example.test\r")
+	s.send(t, "\x15")
+	s.send(t, "ssh.example.test")
+	s.waitFor(t, "ssh.example.test")
+	s.send(t, "\r")
 	if code := s.finish(t); code != 0 || s.stdout.String() != "https://codexia.example.test|ssh.example.test" {
 		t.Fatalf("repository form accepted an identical host or failed to recover: exit=%d stdout=%q stderr=%q tty=%q",
 			code, &s.stdout, &s.stderr, s.output)
