@@ -7,6 +7,7 @@ import { join, matchesGlob } from 'node:path';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
 import { publicError, readExactBackendProducerArtifacts, selectPriorPublication, selectLifecycleTransition } from './app.mjs';
+import { REQUIRED_LIFECYCLE_PROOFS, finalizeLifecycleOutcome } from './outcome.mjs';
 
 const require = createRequire(new URL('../../../packages/core/package.json', import.meta.url));
 const { parse } = require('yaml');
@@ -149,7 +150,7 @@ test('app lifecycle CI is isolated, path limited, manually runnable, and has no 
   assert.equal(workflow.jobs.lifecycle.environment, undefined);
   assert.deepEqual(workflow.jobs.lifecycle.permissions, { contents: 'read', actions: 'read', 'pull-requests': 'read' });
   assert.equal(workflow.jobs.lifecycle.needs, 'fixture');
-  assert.deepEqual(workflow.jobs.lifecycle.strategy.matrix.scenario, ['app', 'auth']);
+  assert.deepEqual(new Set(workflow.jobs.lifecycle.strategy.matrix.scenario), new Set(Object.keys(REQUIRED_LIFECYCLE_PROOFS)));
   assert.equal(workflow.jobs.lifecycle.strategy['fail-fast'], false);
   assert.deepEqual(workflow.jobs.fixture.permissions, { contents: 'read' });
   const producer = workflow.jobs.fixture.steps;
@@ -218,13 +219,14 @@ test('real app and Better Auth transitions execute independently and missing sta
   assert.ok(fixture.includes('run_application_lifecycle'));
   assert.ok(fixture.includes('run_better_auth_lifecycle'));
   const authShell = readFileSync(new URL('../../../deploy/ansible/test-push-auth-lifecycle.sh', import.meta.url), 'utf8');
-  assert.match(authShell, /if \[\[ "\$\{1:-auth\}" == app \]\]; then\n    run_application_lifecycle/u,
-    'only the app scenario should run generic application transitions');
+  assert.match(authShell, /run_application_lifecycle/u,
+    'the app and app-recovery lanes must execute the real canonical lifecycle');
   assert.match(authShell, /run_deploy auth-primary true '' auth-verified-activation/u,
     'the auth lane must activate its own initially empty database');
   assert.match(authShell, /seed_database_sentinel/u,
     'auth must independently prove PostgreSQL continuity');
-  assert.ok(fixture.includes("r.status=required.length>0&&[...required,'fixture_cleanup'].every"));
+  assert.match(fixture, /scripts\\/deployment\\/lifecycle\\/outcome\\.mjs/u,
+    'host cleanup must qualify the outcome through the executable proof contract');
   assert.ok(fixture.includes('Lifecycle report has unverified required transitions'));
   assert.ok(fixture.includes('run_deploy "$initial_key" false "$fault_dir"'));
   assert.ok(fixture.includes('scripts/verification/artifacts/sshfs-fixture.mjs'));
@@ -234,6 +236,43 @@ test('real app and Better Auth transitions execute independently and missing sta
   assert.ok(producer.includes('codexia-backup@127.0.0.1 true'));
   assert.doesNotMatch(image, /COPY.*authorized_keys/u, 'per-run keys must never be packaged into the image');
   assert.ok(entry.includes('test -s /home/codexia-backup/.ssh/authorized_keys'));
+});
+
+test('each independent lifecycle proof fails closed for absent, unavailable, failed and incomplete states', () => {
+  const lanes = workflow.jobs.lifecycle.strategy.matrix.scenario;
+  assert.equal(new Set(lanes).size, lanes.length, 'each scheduled proof has an independent host');
+  assert.deepEqual(new Set(lanes), new Set(Object.keys(REQUIRED_LIFECYCLE_PROOFS)));
+  const essential = [
+    'same_digest_reapply', 'compatible_update', 'backup_remote_filesystem',
+    'failed_candidate_rollback', 'durable_interruption_recovery',
+    'database_volume_writer_quadlet_release_continuity',
+    'better_auth_same_digest', 'better_auth_compatible_update', 'better_auth_rollback',
+  ];
+  for (const state of essential) {
+    assert.equal(Object.values(REQUIRED_LIFECYCLE_PROOFS).filter(states => states.includes(state)).length, 1,
+      `${state}: exactly one host lane must own the full real-host proof`);
+  }
+  for (const [scenario, required] of Object.entries(REQUIRED_LIFECYCLE_PROOFS)) {
+    const source = { scenario, status: 'IN_PROGRESS',
+      states: Object.fromEntries(required.map(state => [state, { status: 'PASS' }])) };
+    assert.equal(finalizeLifecycleOutcome(source, 0, 0).status, 'PASS', scenario);
+    assert.equal(finalizeLifecycleOutcome(source, 78, 0).status, 'NOT_CHECKED', scenario);
+    assert.equal(finalizeLifecycleOutcome(source, 1, 0).status, 'FAIL', scenario);
+    assert.equal(finalizeLifecycleOutcome(source, 0, 1).status, 'FAIL', scenario);
+    for (const state of required) {
+      for (const status of ['NOT_CHECKED', 'FAIL', 'CAPABILITY_UNAVAILABLE']) {
+        const invalid = structuredClone(source);
+        invalid.states[state].status = status;
+        assert.notEqual(finalizeLifecycleOutcome(invalid, 0, 0).status, 'PASS',
+          `${scenario}/${state}/${status} may never certify`);
+      }
+      const missing = structuredClone(source);
+      delete missing.states[state];
+      assert.notEqual(finalizeLifecycleOutcome(missing, 0, 0).status, 'PASS',
+        `${scenario}/${state}: missing proof may never certify`);
+    }
+  }
+  assert.notEqual(finalizeLifecycleOutcome({ scenario: 'unknown', status: 'IN_PROGRESS', states: {} }, 0, 0).status, 'PASS');
 });
 
 test('lifecycle readiness uses real conditions without time-based sleep loops', () => {
