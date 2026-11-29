@@ -30,7 +30,7 @@ function validatePolicy() {
     assert.ok(['not-created', 'preserved'].includes(policy.sentinel),
       `${checkpoint}: invalid sentinel policy`);
     assert.ok(Array.isArray(policy.dlvIds) && policy.dlvIds.length > 0 &&
-      policy.dlvIds.every(value => /^DLV-(?:R6|R8)-[0-9]{2}$/u.test(value)),
+      policy.dlvIds.every(value => /^DLV-(?:R6|R8|REC)-[0-9]{2}$/u.test(value)),
     `${checkpoint}: invalid DLV contract reference`);
     assert.ok(policy.compare && typeof policy.compare === 'object' &&
       Object.keys(policy.compare).every(field => comparable.has(field) && operators.has(policy.compare[field])),
