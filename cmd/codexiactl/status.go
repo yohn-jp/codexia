@@ -363,7 +363,7 @@ func inspectProviders(ctx context.Context, o operator, vm vmObservation, gh *git
 	} else if needsInstall {
 		err := needsAction("the pinned Cloudflare connector is not installed and active on this VM")
 		report.Blockers = append(report.Blockers, "cloudflare-connector-install-required")
-		reportResult(o, warningText, "Cloudflare connector check: "+err.Error())
+		reportResult(o, unconfiguredText, "Cloudflare connector check: "+err.Error())
 		failures = append(failures, err)
 	}
 	reportStage(o, settingsStage, "Compare protected inputs with observed provider identity")

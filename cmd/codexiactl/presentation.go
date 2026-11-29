@@ -21,6 +21,7 @@ const (
 	warningText
 	errorText
 	successText
+	unconfiguredText
 )
 
 func terminalStyle(role textRole, dark bool) lipgloss.Style {
@@ -166,6 +167,8 @@ func reportResult(o operator, role textRole, message string) {
 		message = "BLOCKED | " + message
 	case errorText:
 		message = "ERROR | " + message
+	case unconfiguredText:
+		message = "NOT CONFIGURED | " + message
 	}
 	if presentation, ok := o.(interface{ Result(textRole, string) }); ok {
 		presentation.Result(role, message)
