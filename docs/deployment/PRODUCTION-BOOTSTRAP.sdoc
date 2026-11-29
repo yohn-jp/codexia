@@ -12,6 +12,8 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 12f0d31e9e43198819376eae71605c19
 STATEMENT: >>>
+**新たな採用済み配備手順:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] を初回構築の優先正本とする。旧 `codexiactl-linux-amd64` 配布・署名検証・initコマンド、および Production Bootstrap WorkflowによるR4/R5初回Ansibleの操作例は**移行前手順（新方式では実行しない）**として情報を残す。Node.js Bootstrapの正式Release/起動構文は実装と認定時に確定する。専用VM上のローカルAnsibleでR4を構築し、既存保護ActionsはFrontend公開・初回R6・継続R8を担当する。旧例にある対象本人確認・host pin・秘密配送・承認・保護Environment・owner本人登録・既存データ復旧の要件は引き継ぐ。
+
 [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 単一 Cloudflare Tunnel と製品公開分離] が管理経路と公開ゲートの契約を所有する。正式運用には統合実サービス受入を要する。
 
 Provision a VM, enroll its first owner through the normal frontend and activate the certified Backend. The activation ends at ACTIVE. Complete the independent restore drill after configuring backups to establish operational acceptance. [LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, Initial deployment] owns the input and recovery contract. [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, Deployment lifecycle] owns route selection. The accepted replacement management path is GitHub Actions → Cloudflare Access Service Auth → Cloudflare Tunnel → pinned OpenSSH → Ansible → rootless Podman Quadlet.
@@ -25,7 +27,7 @@ TITLE: Guided initial deployment
 [TEXT]
 MID: 70dea02104b62424998e7344b56480c5
 STATEMENT: >>>
-Use the [LINK: DOC-DEPLOYMENT-CODEXIACTL, initial deployment CLI] from a pinned OpenSSH session on the target Ubuntu 26.04 x86-64 VM. It prepares the inputs below and invokes the existing protected workflows. The individual steps in this runbook are available for diagnosis and independent recovery. Operator approval and owner enrollment remain mandatory; Environment reviewers and Prevent self-review are optional. Both deployment Environments must restrict deployment to branch main only.
+Use the adopted [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] on the dedicated Ubuntu 26.04 x86-64 VM from a verified and pinned OpenSSH session. The one-shot Node.js Bootstrap executes canonical Ansible locally for initial host/DB/auth preparation, converges Cloudflare with OpenTofu and registers GitHub protected inputs; the protected workflows remain the authority for normal Frontend publication, first R6 activation and subsequent updates. The following legacy Go CLI release commands are retained **solely as migration evidence and must not be used for the adopted path**. The individual steps in this runbook are available for diagnosis and independent recovery. Operator approval and owner enrollment remain mandatory; Environment reviewers and Prevent self-review are optional. Both deployment Environments must restrict deployment to branch main only.
 
 On your trusted workstation, select a published immutable official CLI version that has passed the single Tunnel deployment acceptance, including when deploying a fork.
 Keep formal operation on hold if the [Codexia releases](https://github.com/yohn-jp/codexia/releases) lack an accepted version.
