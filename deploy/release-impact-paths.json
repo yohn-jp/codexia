@@ -176,6 +176,7 @@
     "docs/deployment/PUSH-DEPLOYMENT.sdoc",
     "docs/deployment/IAC.sdoc",
     "scripts/deployment/lifecycle/app*.mjs",
+    "scripts/performance/api-startup.mjs",
     "scripts/deployment/lifecycle/auth-oidc.mjs",
     "scripts/verification/runtime/better-auth-fixture.sh"
   ]

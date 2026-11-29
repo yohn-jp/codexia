@@ -74,6 +74,7 @@ test('lifecycle-only changes do not request a backend production release', () =>
     'docs/deployment/PUSH-DEPLOYMENT.sdoc',
     'docs/deployment/IAC.sdoc',
     'scripts/deployment/lifecycle/app.mjs',
+    'scripts/performance/api-startup.mjs',
     'scripts/verification/runtime/better-auth-fixture.sh',
   ]) {
     assert.equal(componentReleaseAffected('backend', [path]), false, path);
