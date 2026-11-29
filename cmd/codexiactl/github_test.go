@@ -63,7 +63,9 @@ func newTestGitHubFixture(t *testing.T, handler http.HandlerFunc) *githubControl
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	base := server.URL + "/"
-	client, err := github.NewClient(github.WithHTTPClient(server.Client()), github.WithURLs(&base, nil))
+	httpClient := server.Client()
+	httpClient.Transport = &githubReadRetryTransport{next: httpClient.Transport}
+	client, err := github.NewClient(github.WithHTTPClient(httpClient), github.WithURLs(&base, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
