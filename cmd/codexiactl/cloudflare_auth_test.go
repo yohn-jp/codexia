@@ -21,21 +21,18 @@ func (f cfFixtureRunner) run(ctx context.Context, args ...string) ([]byte, error
 	return f(ctx, args...)
 }
 
-func TestCloudflareRequirementsFollowProtectedInputInventory(t *testing.T) {
-	snapshot := githubSnapshot{
-		Bootstrap:  githubEnvironment{Secrets: map[string]bool{}},
-		Production: githubEnvironment{Secrets: map[string]bool{}},
-	}
-	for _, input := range protectedSecrets() {
-		selectEnvironment(snapshot, input.environment).Secrets[input.name] = true
-	}
-	require.Equal(t, cfDeviceRequirements{accountTokenCreate: true, allowTemporaryObservation: true}, cloudflareRequirementsFor(snapshot))
-	delete(snapshot.Bootstrap.Secrets, sshAccessSecret)
-	require.True(t, cloudflareRequirementsFor(snapshot).accessTokenWrite)
-	delete(snapshot.Production.Secrets, cloudflareWorkerRole)
-	require.True(t, cloudflareRequirementsFor(snapshot).workerScriptsWrite)
-	require.Equal(t, cfDeviceRequirements{}, cfDeviceRequirements{}.requireConnectorToken(false))
-	require.True(t, cfDeviceRequirements{}.requireConnectorToken(true).tunnelToken)
+func TestCloudflareInitGrantCoversAllConvergenceOperations(t *testing.T) {
+	requirements := initCloudflareRequirements()
+	require.True(t, requirements.allowTemporaryObservation)
+	require.Equal(t, []string{
+		"access-app.read", "access-app.write", "access-idp.read", "access-org.read",
+		"access-policy.read", "access-policy.write", "access-service-token.read", "access-service-token.write",
+		"account:read", "account_api_tokens:create", "argotunnel.read", "argotunnel.write",
+		"dns.read", "dns.write", "workers-routes.read", "workers-routes.write",
+		"workers-scripts.read", "workers-scripts.write", "zone:read",
+	}, requirements.scopes())
+	require.Equal(t, cfReadScopes, (cfDeviceRequirements{}).scopes())
+	require.False(t, (cfDeviceRequirements{}).allowTemporaryObservation)
 }
 
 func TestCloudflareVerifiesExactDeviceGrant(t *testing.T) {
@@ -122,10 +119,11 @@ func TestCloudflareDeviceSessionUsesPrivateProcessAndExactScope(t *testing.T) {
 	t.Setenv("CLOUDFLARE_AUTH_PROFILE", "ambient-fixture-profile")
 	const account = "00000000000000000000000000000001"
 	script := filepath.Join(dir, "cf.sh")
+	requirements := initCloudflareRequirements()
 	identity, err := json.Marshal(map[string]any{
 		"authenticated": true, "tokenValid": true, "authSource": "OAuth token from an isolated fixture",
 		"accounts": []map[string]string{{"id": account}},
-		"scopes":   append(slices.Clone(cfReadScopes), "offline_access"),
+		"scopes":   append(requirements.scopes(), "offline_access"),
 		"profile":  map[string]any{"name": "default", "source": "default", "overridden": false},
 	})
 	require.NoError(t, err)
@@ -137,7 +135,7 @@ case "$2" in
   login)
     [[ "$3 $4 $5 $6" == "--device --no-browser --no-use-keyring --scopes" ]]
     shift 6
-    [[ "$*" == "` + strings.Join(cfReadScopes, " ") + `" ]]
+    [[ "$*" == "` + strings.Join(requirements.scopes(), " ") + `" ]]
     printf '\nTo authorize cf, please visit:\n\n  https://dash.cloudflare.com/fixture\n\nand enter the code:\n\n  jPqK6Qvs\n' >&2
     printf 'unstructured provider output holding fixture-login-secret\n' >&2
     touch authenticated
@@ -161,12 +159,13 @@ esac
 		baseEnv: []string{"PATH=/usr/bin:/bin", "HOME=" + dir},
 	}
 	tty := cloudflareTTYFixture{operator: cloudflareTestOperator{approves: true}, file: private}
-	require.NoError(t, runtime.deviceLogin(t.Context(), tty, "codexia.example.test", "ssh.example.test", cfDeviceRequirements{}))
+	require.NoError(t, runtime.deviceLogin(t.Context(), tty, "codexia.example.test", "ssh.example.test", requirements))
+	require.ErrorContains(t, runtime.deviceLogin(t.Context(), tty, "codexia.example.test", "ssh.example.test", requirements), "already started")
 	require.NoError(t, runtime.setAccount(account))
 	require.Error(t, runtime.setAccount("00000000000000000000000000000002"))
 	challenge, err := os.ReadFile(private.Name())
 	require.NoError(t, err)
-	require.Contains(t, string(challenge), "jPqK6Qvs")
+	require.Equal(t, 1, strings.Count(string(challenge), "jPqK6Qvs"))
 	require.NotContains(t, string(challenge), "fixture-login-secret")
 	require.NoError(t, runtime.logout(t.Context()))
 	require.NoFileExists(t, filepath.Join(dir, "authenticated"))

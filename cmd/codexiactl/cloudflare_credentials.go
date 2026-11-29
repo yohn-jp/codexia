@@ -125,17 +125,17 @@ func cloudflarePermissionFor(role string) (cloudflarePermissionPlan, bool) {
 	switch role {
 	case cloudflareReadRole:
 		return cloudflarePermissionPlan{
-			description: "Workers Content Read-Only, Cloudflare Tunnel Read and Access: Apps and Policies Read for the selected account; DNS Read and Workers Routes Read for the selected zone",
+			description: "Workers Scripts Read, Cloudflare Tunnel Read and Access: Apps and Policies Read for the selected account; DNS Read and Workers Routes Read for the selected zone",
 			permissions: map[string][]string{
-				cloudflareAccountScope: {"Workers Content Read-Only", "Cloudflare Tunnel Read", "Access: Apps and Policies Read"},
+				cloudflareAccountScope: {"Workers Scripts Read", "Cloudflare Tunnel Read", "Access: Apps and Policies Read"},
 				cloudflareZoneScope:    {"DNS Read", "Workers Routes Read"},
 			},
 		}, true
 	case cloudflareObservationRole:
 		return cloudflarePermissionPlan{
-			description: "Workers Content Read-Only for the selected account and Workers Routes Read for the selected zone",
+			description: "Workers Scripts Read for the selected account and Workers Routes Read for the selected zone",
 			permissions: map[string][]string{
-				cloudflareAccountScope: {"Workers Content Read-Only"},
+				cloudflareAccountScope: {"Workers Scripts Read"},
 				cloudflareZoneScope:    {"Workers Routes Read"},
 			},
 			temporary: true,

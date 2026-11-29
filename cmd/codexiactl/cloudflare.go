@@ -53,14 +53,13 @@ type cloudflareAPI struct {
 }
 
 type cloudflareObservation struct {
-	Plan                   []string
-	cf                     cfCommandRunner
-	managed                *managedEdgeProvider
-	cloudflareRequirements cfDeviceRequirements
-	temporaryCredentials   map[string]cfCredentialReceipt
-	credentialWriteGuard   func(context.Context) error
-	Target                 string
-	ConnectorIDs           []string
+	Plan                 []string
+	cf                   cfCommandRunner
+	managed              *managedEdgeProvider
+	temporaryCredentials map[string]cfCredentialReceipt
+	credentialWriteGuard func(context.Context) error
+	Target               string
+	ConnectorIDs         []string
 
 	target    cloudflareTarget
 	operator  operator
@@ -147,7 +146,8 @@ func observeCloudflare(ctx context.Context, o operator, repo githubTarget, setti
 	if err != nil {
 		return nil, err
 	}
-	runtime, err := startCloudflareSession(ctx, o, origin.Host, settings.ManagementHostname, cfDeviceRequirements{zoneID: bindings.ZoneID})
+	requirements.zoneID = bindings.ZoneID
+	runtime, err := startCloudflareSession(ctx, o, origin.Host, settings.ManagementHostname, requirements)
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +188,7 @@ func observeCloudflare(ctx context.Context, o operator, repo githubTarget, setti
 
 	keepSession = true
 	return &cloudflareObservation{
-		operator: o, cf: runtime, managed: provider, cloudflareRequirements: requirements,
+		operator: o, cf: runtime, managed: provider,
 		target: cloudflareTarget{
 			Repository: repo.FullName(), RepositoryID: repo.RepoID, OwnerID: repo.OwnerID,
 			Origin: settings.PublicOrigin, SSHHostname: settings.ManagementHostname, AccountID: zone.Account.ID, ZoneID: zone.ID,
