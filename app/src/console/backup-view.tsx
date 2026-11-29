@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react';
 import { ApiError } from '../api-error';
+import { Button } from '../ui/Button';
 import { BackupPasskeyError } from './backup-actions';
 import * as styles from './backup-console.css';
+import * as consoleStyles from './console.css';
 
 const root = '/console/backups';
 export type BackupHref = (path: string) => string;
@@ -59,12 +61,12 @@ export function BackupFeedback({ error, busy, onReauthenticate }: { error: unkno
     <>
       <div role="status">{busy ? '処理しています…' : ''}</div>
       {error ? (
-        <div className="codexia-console__alert">
+        <div className={consoleStyles.alert}>
           <p role="alert">{backupErrorText(error)}</p>
           {error instanceof ApiError && (error.status === 401 || error.status === 403) && (
-            <button className="quiet-button" type="button" onClick={onReauthenticate}>
+            <Button tone="quiet" type="button" onClick={onReauthenticate}>
               所有者セッションを再確認
-            </button>
+            </Button>
           )}
         </div>
       ) : null}
@@ -102,8 +104,8 @@ export const backupTime = (time: string) => <time dateTime={time}>{formatTime.fo
 
 export function BackupRefresh({ refresh, disabled }: { refresh: () => void; disabled?: boolean }) {
   return (
-    <button className="quiet-button" type="button" disabled={disabled} onClick={refresh}>
+    <Button tone="quiet" type="button" disabled={disabled} onClick={refresh}>
       状態を更新
-    </button>
+    </Button>
   );
 }
