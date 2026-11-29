@@ -56,8 +56,8 @@ globalStyle(`${manuscriptInput} .cm-content`, {
   '@media': { '(max-width: 1180px)': { minHeight: '48vh' } },
 });
 
-// The placeholder colour is not declared: CodeMirror's own placeholder colour wins today.
-globalStyle(`${manuscriptInput} .cm-placeholder`, { fontStyle: 'italic' });
+// CodeMirror's default placeholder (#888) is below 4.5:1 on the paper surfaces; the semantic token meets WCAG 2.2 AA.
+globalStyle(`${manuscriptInput} .cm-placeholder`, { color: 'var(--placeholder)', fontStyle: 'italic' });
 
 globalStyle(`${manuscriptInput} .cm-term-adornment`, {
   textDecorationLine: 'underline',
