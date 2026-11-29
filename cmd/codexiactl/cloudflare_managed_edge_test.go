@@ -713,7 +713,10 @@ func TestManagedEdgeSafelyConvergesExclusiveExistingProbeSelector(t *testing.T) 
 	state.Policies = append(state.Policies, managedEdgePolicy{
 		cloudflareAccessPolicy: legacy, Name: "Dedicated probe policy", AccountID: spec.AccountID,
 	})
-	state.ServiceTokens = []managedEdgeServiceToken{{ID: tokenID, Name: "existing-ci-credential", Enabled: true, Tags: map[string]string{}}}
+	state.ServiceTokens = []managedEdgeServiceToken{{
+		ID: tokenID, Name: "synthetic-probe", Duration: "forever", Enabled: true,
+		ClientSecretVersion: 2, Tags: map[string]string{},
+	}}
 	parent := state.Policies[0].cloudflareAccessPolicy
 	state.AppPolicies = make(map[string][]cloudflareAccessPolicy)
 	app := func(n int, domain string, policies ...cloudflareAccessPolicy) {
@@ -752,6 +755,11 @@ func TestManagedEdgeSafelyConvergesExclusiveExistingProbeSelector(t *testing.T) 
 	policyPos, policy := key(plan, "converge identity-probe policy selector")
 	if tagPos < 0 || policyPos <= tagPos || tag.Method != "PUT" || policy.Path != "" {
 		t.Fatalf("tag must be approved before resolving policy update: tag=%+v policy=%+v", tag, policy)
+	}
+	body, ok := tag.Body.(map[string]any)
+	if !ok || body["name"] != "synthetic-probe" || body["duration"] != "forever" ||
+		body["enabled"] != true || body["client_secret_version"] != 2 {
+		t.Fatalf("retag operation would alter existing credential properties: %+v", tag)
 	}
 	state.ServiceTokens[0].Tags = map[string]string{managedEdgeServiceTagKey: managedEdgeProbeTags(spec.Repository.RepoID)[0]}
 	plan, err = planManagedEdge(spec, state)
