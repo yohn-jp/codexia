@@ -83,7 +83,7 @@ func (t *terminal) RepositoryDeploymentConfigForm(current repositoryDeploymentCo
 			CharLimit(512).
 			Validate(func(value string) error {
 				if !validPublicOrigin(strings.TrimSpace(value)) {
-					return errors.New("Enter a canonical HTTPS origin without a path, port, query or trailing slash")
+					return errors.New("enter a canonical HTTPS origin without a path, port, query or trailing slash")
 				}
 				return nil
 			}).
@@ -100,7 +100,7 @@ func (t *terminal) RepositoryDeploymentConfigForm(current repositoryDeploymentCo
 					publicOrigin = *current.PublicOrigin
 				}
 				if !validDeploymentHostnames(strings.TrimSpace(publicOrigin), strings.TrimSpace(value)) {
-					return errors.New("Enter a lowercase DNS hostname distinct from the public HTTPS origin")
+					return errors.New("enter a lowercase DNS hostname distinct from the public HTTPS origin")
 				}
 				return nil
 			}).
