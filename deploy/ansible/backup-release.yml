@@ -73,10 +73,11 @@
       fi
     }
     backup_query() {
-      podman exec codexia-db sh -ec '
-        export PGPASSWORD="$(cat /run/secrets/admin-password)"
-        exec psql -X -qAtw -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c "$1"
-      ' sh "$1"
+      local password
+      password="$(podman secret inspect --showsecret --format '{% raw %}{{.SecretData}}{% endraw %}' codexia-postgres-admin-password)" || return 1
+      [[ "$password" =~ ^[a-fA-F0-9]{64}$ ]] || return 1
+      PGPASSWORD="$password" psql -X -qAtw -v ON_ERROR_STOP=1 \
+        -h "$HOME/.local/share/codexia-backup-postgres/socket" -U codexia_admin -d codexia -c "$1"
     }
     ensure_restore_reconciled() {
       [[ "$(backup_query "SELECT NOT EXISTS (SELECT 1 FROM codexia_backup.runs
