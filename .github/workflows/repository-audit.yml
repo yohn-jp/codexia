@@ -122,6 +122,7 @@ jobs:
           name: pages-audit-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/site
           include-hidden-files: true
+          compression-level: 1
           if-no-files-found: error
           retention-days: 3
       - name: Save verified HEAD exports
@@ -179,6 +180,7 @@ jobs:
           name: pages-architecture-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/site
           include-hidden-files: true
+          compression-level: 1
           if-no-files-found: error
           retention-days: 3
   specification:
@@ -286,6 +288,7 @@ jobs:
           name: pages-specification-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/site
           include-hidden-files: true
+          compression-level: 1
           if-no-files-found: error
           retention-days: 3
   pack:
@@ -463,6 +466,7 @@ jobs:
           name: repository-audit-preview
           path: ${{ runner.temp }}/audit-site
           include-hidden-files: true
+          compression-level: 1
           if-no-files-found: error
           retention-days: 3
   deploy:
