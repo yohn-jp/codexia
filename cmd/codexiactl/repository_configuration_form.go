@@ -95,7 +95,10 @@ func askMissingRepositoryDeploymentConfig(ask func(string) (string, error), curr
 	}
 	if desired.PublicOrigin == nil {
 		answer, err := askValidatedLine(ask, "Public DNS hostname (example.org; https:// added automatically; Enter cancels):", func(value string) error {
-			_, err := canonicalPublicOriginInput(value)
+			origin, err := canonicalPublicOriginInput(value)
+			if err == nil && desired.ManagementHostname != nil {
+				return validateManagementInput(origin, *desired.ManagementHostname)
+			}
 			return err
 		})
 		if err != nil {
@@ -144,7 +147,10 @@ func (t *terminal) RepositoryDeploymentConfigForm(current repositoryDeploymentCo
 			Placeholder("codexia.example.org").
 			CharLimit(512).
 			Validate(func(value string) error {
-				_, err := canonicalPublicOriginInput(value)
+				origin, err := canonicalPublicOriginInput(value)
+				if err == nil && current.ManagementHostname != nil {
+					return validateManagementInput(origin, *current.ManagementHostname)
+				}
 				return err
 			}).
 			Value(&originInput))
