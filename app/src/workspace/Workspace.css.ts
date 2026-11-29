@@ -168,7 +168,7 @@ export const panelMenuList = style({
   border: '1px solid var(--line)',
   borderRadius: '0.45rem',
   background: 'var(--paper)',
-  boxShadow: '0 0.5rem 1.5rem rgb(0 0 0 / 16%)',
+  boxShadow: 'var(--shadow-bar)',
 });
 
 export const panelMenuSearch = style({ display: 'grid', gap: '0.25rem', fontSize: '0.8rem', color: 'var(--muted)' });
@@ -437,7 +437,7 @@ const panelRule = (maximized: boolean, editor: boolean, elsewhere: boolean): Sty
         maxHeight: 'none',
         zIndex: '30',
         border: '1px solid var(--line)',
-        boxShadow: '0 20px 50px rgb(0 0 0 / 18%)',
+        boxShadow: 'var(--shadow-float)',
       }
     : { width: '100%', height: '100%' }),
   ...(editor ? { containerName: 'editor-panel', containerType: 'inline-size' } : {}),
@@ -610,7 +610,7 @@ const floatFrameRule = (maximized: boolean): StyleRule => ({
   border: '1px solid var(--line)',
   borderRadius: '8px',
   background: 'var(--paper)',
-  boxShadow: '0 20px 50px rgb(0 0 0 / 24%)',
+  boxShadow: 'var(--shadow-float-active)',
   overflow: 'hidden',
   ...(maximized ? { '@media': { '(max-width: 760px)': { inset: '110px 7px 35px 50px' } } } : {}),
   selectors: { '&:focus-within': { zIndex: maximized ? '35' : '9' } },

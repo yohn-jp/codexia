@@ -42,7 +42,7 @@ export const detail = style({
   border: '1px solid var(--folio-edge)',
   borderRadius: '4px',
   background: 'var(--paper)',
-  boxShadow: '0 4px 16px rgb(0 0 0 / 10%)',
+  boxShadow: 'var(--shadow-popover)',
 });
 
 export const detailText = style({ margin: '3px 0', fontSize: '11px', lineHeight: '1.4' });

@@ -71,11 +71,10 @@ globalStyle(`${manuscriptInput} .cm-text-anchor-current`, {
   background: 'color-mix(in srgb, currentColor 7%, transparent)',
 });
 globalStyle(`${manuscriptInput} .cm-text-anchor-current[role="link"]`, { cursor: 'pointer' });
-// No semantic token exists for the needs-review amber; the literals are kept until one is added to the theme tokens.
 globalStyle(`${manuscriptInput} .cm-text-anchor-needs_review`, {
-  borderBottom: '1px dashed #9a6700',
-  background: 'color-mix(in srgb, #e7a520 15%, transparent)',
-  textDecoration: 'underline wavy #9a6700',
+  borderBottom: '1px dashed var(--attention)',
+  background: 'color-mix(in srgb, var(--attention-tint) 15%, transparent)',
+  textDecoration: 'underline wavy var(--attention)',
   textUnderlineOffset: '0.2em',
 });
 globalStyle(`${manuscriptInput} .cm-text-anchor-proposed`, {

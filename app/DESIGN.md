@@ -85,15 +85,17 @@ Desktop Reactの静的スタイルは [採用技術契約](../docs/architecture/
 
 ### CSS architecture contract
 
-目標構造。現行実装は未達で、移行完了まで本節を目標として扱う（実装証拠ではない）。
+Desktop Reactの静的スタイルの構造と所有権。例外は下記と「機械的強制」に列挙したものだけで、増やす場合は本書を更新する。
 
-**所有権と依存方向**（上位から下位へのみimport可。逆・横断は禁止）:
+**所有権と依存方向**（上位から下位へのみ参照する。逆・横断は禁止）:
 
-1. `styles/tokens` — 型付き意味token（`createGlobalThemeContract`）。Light/Dark/Paperの値の唯一の宣言場所。`theme-tokens.ts`の値を正本とし、`--st-*`等の第2のtoken系統を恒久的に持たない。
-2. `styles/base` — reset・document・フォーカス・reduced-motion・印刷の `globalStyle`。素の要素セレクターはここだけ。
-3. `ui/*` — 共通部品（Button, Field, Badge, StatusMessage, Disclosure, Panel, DiffMark, Toolbar 等）。各部品が造形・状態・variantを所有し、`style`/`recipe`/`styleVariants`で表現する。型付きclass/recipeをexportし、featureからはそのclassを合成して使う。
-4. `layout/*` — shell・Workspace・パネル配置。配置、余白の枠、領域管理のみ所有する。子部品の色・文字・境界・サイズを上書きしない。
-5. `features/*`（writing, review, auth, console, settings, reader）— 自featureの造形のみ。他featureのCSSをimportしない。共有が必要なものは`ui/*`へ昇格する。
+1. tokens — `app/src/theme-tokens.ts`と`theme.css.ts`。型付き意味tokenの唯一の宣言場所。Light/Dark/Paperの値をここだけに置き、第2のtoken系統を持たない。
+2. base — `app/src/styles.css.ts`。reset・document・フォーカスリング・reduced-motion・印刷の`globalStyle`。素の要素の見た目（button・input等）は持たない。
+3. `app/src/ui/*` — 共通部品（Button, Field, StatusMessage, Badge, DiffMark, Disclosure, VisuallyHidden）。造形・状態・variantを所有し、`recipe`/`style`で表現する。
+4. layout — `app/src/shells/*`、`app/src/workspace/*`。配置と領域管理だけを所有し、子部品の色・文字・境界・サイズを上書きしない。
+5. features — `console`、`settings`、`persistence`、`contributions`、`editor`、`components`。自featureの造形だけを持ち、他featureのCSSをimportしない。共有が必要なものは`ui`へ昇格する。
+
+例外: `editor/codemirror.css.ts`（CodeMirror生成DOM）、`oauth*.css.ts`（分離されたOAuth entryのbundle）。
 
 **共通規則**:
 
@@ -106,7 +108,15 @@ Desktop Reactの静的スタイルは [採用技術契約](../docs/architecture/
 - 静的なJSXインラインスタイルは禁止。実行時値（組版設定、実測寸法）は型付きCSS変数（`createVar`/`assignInlineVars`）で渡す。
 - Mobile Web専用のスタイル・コンポーネントを追加・保持しない。Desktopの拡大表示・リフローは`@media (max-width)`のモバイル最適化ではなく、論理プロパティ・`minmax`・折り返しで満たす。
 
-**機械的強制**: 既存Biome（`biome ci`）を基盤とし、標準ルールで足りない設計制約のみ最小のGritQL pluginで補う。強制対象は(a)featureから他featureのCSS importの禁止、(b)`globalStyle`のファイル/用途の限定、(c)`!important`と静的インラインスタイルの禁止。個別のclass名・件数の文字列一致テストは追加しない。表示品質は実ブラウザー検証（Light/Dark/Paper、1440×900、1024×768、200%ズーム）で担保する。
+**機械的強制**: 既存Biome（`biome ci`、`biome.json`のoverrides）を基盤とし、標準ルールで足りない設計制約だけを最小のGritQL pluginで補う（`scripts/ci/biome/plugins/`）。
+
+- `no-important-outside-media`: `.css.ts`の`!important`は`@media`（print・reduced-motion）内だけ許可する。
+- `no-global-style-in-components`: `globalStyle`はdocument base（`styles.css.ts`）、theme契約、CodeMirror内部（`editor/codemirror.css.ts`、`editor/terminology.css.ts`）、独立したOAuth entryだけに限定する。許可ファイルは`biome.json`のoverrideで除外し、増やす場合は設計正本の更新を要する。
+- `no-static-inline-style`: JSXの静的な`style={{ prop: value }}`を禁止する。実行時の値は型付きCSS変数（`[variable]: value`）で渡す。
+- `style/noRestrictedImports`: featureは他featureのCSSをimportしない。`app/src/ui`はfeatureのCSSをimportしない。共有が必要な造形は`ui`へ昇格する。
+- 変更ファイルは全体がBiomeの整形・lintを満たす（CI `biome-ci`）。個別のclass名・件数の文字列一致テストは追加しない。
+
+表示品質は実ブラウザー検証（Light/Dark/Paper、1440×900、1024×768、200%ズーム）で担保する。
 
 ## Brand icon
 

@@ -27,7 +27,7 @@ export const dialog = style({
   background: 'var(--paper)',
   boxShadow: '0 12px 38px var(--focus-shadow)',
   selectors: {
-    '&::backdrop': { background: 'rgb(13 17 16 / 48%)' },
+    '&::backdrop': { background: 'var(--backdrop-dialog)' },
   },
 });
 
