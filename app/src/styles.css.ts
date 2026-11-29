@@ -131,7 +131,7 @@ globalStyle('.sidebar', { minWidth: '0', padding: '1rem', borderRight: '1px soli
 globalStyle('.sidebar h2, .tree h2, .recovery-panel h2', { margin: '0 0 0.8rem', fontSize: '1rem' });
 globalStyle('.danger-button', { borderColor: 'var(--danger-border)', color: 'var(--danger-foreground)', background: 'var(--danger-bg)' });
 globalStyle('.danger-button:hover:not(:disabled)', { background: 'var(--danger-hover)' });
-globalStyle('.plain-list, .scene-list, .proposal-list, .recovery-list', { padding: '0', margin: '0', listStyle: 'none' });
+globalStyle('.plain-list, .scene-list, .recovery-list', { padding: '0', margin: '0', listStyle: 'none' });
 globalStyle('.plain-list li + li, .scene-list li + li', { marginTop: '0.18rem' });
 globalStyle('.muted-list-item', { padding: '0.5rem', color: 'var(--muted)', fontSize: '0.86rem' });
 globalStyle('.tree', { paddingTop: '1rem' });
@@ -240,7 +240,7 @@ globalStyle('.cm-content', { minHeight: '55vh', padding: '0.9rem', whiteSpace: '
 globalStyle('.cm-line', { padding: '0' });
 globalStyle('.cm-placeholder', { color: 'var(--placeholder)', fontStyle: 'italic' });
 globalStyle('.editor-hint', { margin: '0', color: 'var(--muted)', fontSize: '0.8rem', lineHeight: '1.5' });
-globalStyle('.preview-column h2, .history-panel h2, .proposal-review h2', { margin: '0 0 0.65rem', fontSize: '1rem' });
+globalStyle('.preview-column h2, .history-panel h2', { margin: '0 0 0.65rem', fontSize: '1rem' });
 globalStyle('.manuscript-preview, .reading-view', {
   minHeight: '55vh',
   maxHeight: '75vh',
@@ -398,56 +398,12 @@ globalStyle('.history-panel ol', { paddingLeft: '1.5rem' });
 globalStyle('.history-panel li + li', { marginTop: '0.7rem' });
 globalStyle('.history-panel li strong, .history-panel li span', { display: 'block' });
 globalStyle('.history-panel li span', { marginTop: '0.15rem', color: 'var(--muted)', fontSize: '0.82rem' });
-globalStyle('.proposal-review > p', { color: 'var(--muted)', fontSize: '0.86rem' });
-globalStyle('.proposal-list', { display: 'grid', gap: '0.75rem' });
 globalStyle('.proposal-card', {
   padding: '0.9rem',
   border: '1px solid var(--line)',
   borderRadius: '0.5rem',
   background: 'var(--proposal-bg)',
 });
-globalStyle('.proposal-card header', { display: 'flex', justifyContent: 'space-between', gap: '0.6rem' });
-globalStyle('.proposal-card header span, .proposal-operation p', { color: 'var(--muted)', fontSize: '0.8rem' });
-globalStyle('.proposal-operation', { padding: '0.6rem 0', borderTop: '1px solid var(--line)' });
-globalStyle('.proposal-operation h3', { margin: '0.2rem 0', fontSize: '0.95rem' });
-globalStyle('.proposal-operation ul', { paddingLeft: '1.3rem', overflowWrap: 'anywhere' });
-globalStyle('.native-review-toolbar', { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.65rem', margin: '0.6rem 0' });
-globalStyle('.native-changeset-list', {
-  display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 15rem), 1fr))',
-  gap: '0.55rem',
-  padding: '0',
-  listStyle: 'none',
-});
-globalStyle('.native-changeset-select', {
-  display: 'grid',
-  width: '100%',
-  minHeight: '2.75rem',
-  gap: '0.25rem',
-  padding: '0.65rem',
-  border: '1px solid var(--line)',
-  borderRadius: '0.45rem',
-  color: 'inherit',
-  textAlign: 'left',
-  background: 'var(--paper)',
-  overflowWrap: 'anywhere',
-});
-globalStyle('.native-changeset-select[aria-pressed="true"]', { outline: '2px solid var(--accent)', outlineOffset: '1px' });
-globalStyle('.native-changeset-select small', { color: 'var(--muted)' });
-globalStyle('.native-changeset-card h3', { margin: '1rem 0 0.35rem', fontSize: '0.92rem' });
-globalStyle('.native-changeset-card h4', { margin: '0.3rem 0', fontSize: '0.85rem' });
-globalStyle('.native-changeset-card pre', {
-  maxHeight: '20rem',
-  overflow: 'auto',
-  padding: '0.7rem',
-  border: '1px solid var(--line)',
-  borderRadius: '0.3rem',
-  background: 'var(--paper)',
-  whiteSpace: 'pre-wrap',
-  overflowWrap: 'anywhere',
-  fontSize: '0.78rem',
-});
-globalStyle('.native-changeset-card .proposal-actions', { alignItems: 'flex-start' });
 globalStyle('.proposal-dock', { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.75rem' });
 globalStyle('.contribution-host > h2', { margin: '0 0 0.7rem', fontSize: '1rem' });
 globalStyle('.contribution-card', {

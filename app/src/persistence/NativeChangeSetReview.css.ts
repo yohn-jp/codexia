@@ -64,6 +64,7 @@ export const toolbar = style({
   alignItems: 'center',
   flexWrap: 'wrap',
   gap: '0.6rem 1rem',
+  margin: '0.6rem 0',
   padding: '0.7rem 0',
   borderBottom: '1px solid var(--line)',
   color: 'var(--muted)',
@@ -388,7 +389,13 @@ export const preBlock = recipe({
   base: { ...preBase },
   variants: {
     variant: {
-      standard: { ...preStandard },
+      standard: {
+        ...preStandard,
+        padding: '0.7rem',
+        border: '1px solid var(--line)',
+        borderRadius: '0.3rem',
+        background: 'var(--paper)',
+      },
       field: {
         ...preStandard,
         padding: '0.4rem 0.5rem',
