@@ -129,11 +129,12 @@ esac
 
 # Canonical v2 fingerprint: application tables and Better Auth schema.
 db_fingerprint(){
-  local container="$1" user="$2" schema_filter="n.nspname IN ('public','codexia_auth')"
-  podman exec -i "$container" sh -ec '
-    if [ -r /run/secrets/admin-password ]; then export PGPASSWORD="$(cat /run/secrets/admin-password)"; fi
-    exec psql -X -qAt -v ON_ERROR_STOP=1 -U "$1" -d codexia
-  ' sh "$user" <<SQL | sha256sum | cut -d' ' -f1
+  local schema_filter="n.nspname IN ('public','codexia_auth')" password
+  password="$(podman secret inspect --showsecret --format '{{.SecretData}}' codexia-postgres-admin-password)" ||
+    die 'Unable to read PostgreSQL administrator Secret'
+  [[ "$password" =~ ^[a-fA-F0-9]{64}$ ]] || die 'Invalid PostgreSQL administrator Secret'
+  PGPASSWORD="$password" psql -X -qAtw -v ON_ERROR_STOP=1 \
+    -h "$HOME/.local/share/codexia-backup-postgres/socket" -U codexia_admin -d codexia <<SQL | sha256sum | cut -d' ' -f1
 SET TIME ZONE 'UTC';
 SET DateStyle TO ISO, YMD;
 SELECT format('SELECT %L; SELECT to_jsonb(t)::text FROM %I.%I t ORDER BY to_jsonb(t)::text COLLATE "C";', n.nspname || '.' || c.relname, n.nspname, c.relname)
@@ -184,14 +185,14 @@ backup_artifact(){
   [[ ! -e "$final" && ! -L "$final" ]] || die 'Backup already exists'
   mkdir "$staging"
   trap 'rm -rf -- "$staging"' EXIT
-  db_hash="$(db_fingerprint codexia-db codexia_admin)" || die 'Could not retrieve database fingerprint'
+  db_hash="$(db_fingerprint)" || die 'Could not retrieve database fingerprint'
   history_hash="$(history_fingerprint codexia-history)" || die 'Could not retrieve history fingerprint'
   podman exec codexia-db sh -ec 'export PGPASSWORD="$(cat /run/secrets/admin-password)"; exec pg_dump -U codexia_admin -d codexia -Fc' |
     age -r "$recipient" -o "$staging/database.dump.age"
   podman volume export codexia-history | age -r "$recipient" -o "$staging/history.tar.age"
   # Recheck the stopped state and both logical fingerprints before publication.
   require_quiesced
-  verified_db_hash="$(db_fingerprint codexia-db codexia_admin)" || die 'Could not retrieve database fingerprint during backup verification'
+  verified_db_hash="$(db_fingerprint)" || die 'Could not retrieve database fingerprint during backup verification'
   verified_history_hash="$(history_fingerprint codexia-history)" || die 'Could not retrieve history fingerprint during backup verification'
   [[ "$verified_db_hash" == "$db_hash" ]] || die 'Database changed during backup'
   [[ "$verified_history_hash" == "$history_hash" ]] || die 'History changed during backup'
@@ -340,7 +341,7 @@ case "${1:-}" in
   fingerprint-restored-target)
     require_quiesced
     podman volume exists codexia-history || die 'Restored history volume absent'
-    database_hash="$(db_fingerprint codexia-db codexia_admin)" || die 'Could not fingerprint restored database'
+    database_hash="$(db_fingerprint)" || die 'Could not fingerprint restored database'
     history_hash="$(history_fingerprint codexia-history)" || die 'Could not fingerprint restored history'
     require_quiesced
     printf '{"databaseFingerprint":"%s","historyFingerprint":"%s"}\n' "$database_hash" "$history_hash"
