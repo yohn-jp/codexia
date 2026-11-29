@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { migrationSetFingerprint } from '../../../packages/persistence-postgres/src/migration-set.ts';
 import { planFromObservations as observeWithContext } from './observe.mjs';
-import { baseQuadletNames, parsePreflightRequest } from './run.mjs';
+import { baseQuadletNames, parsePreflightRequest, frontendCandidateSourceEligible } from './run.mjs';
+import { selectReleaseSource } from '../../release/components/source-gate.mjs';
 import { frontendOAuthConfigIdentity } from '../../build/frontend/oauth-config.mjs';
 
 const context = { repository: 'yohn-jp/codexia', owner: 'yohn-jp', repo: 'codexia', repositoryId: 1450072993, ownerId: 405 };
@@ -320,4 +321,49 @@ test('an installed legacy identity admits a newer frontend with the same Desktop
   assert.equal(plan.route, 'R8');
   assert.deepEqual(plan.observation.changeAxes, ['frontend']);
   assert.equal(plan.observation.frontendAdmission, 'allowed');
+});
+
+test('protected lifecycle refuses stale, missing or fixture-only frontend configuration proof', () => {
+  const expected = h('d');
+  const request = { ...context, configIdentity: expected };
+  const good = fixture();
+  good.candidateFrontend.identity = {
+    ...good.candidateFrontend.identity, deploymentConfigIdentity: expected, deploymentConfigMode: 'candidate',
+  };
+  const admissible = observeWithContext({ ...good, context: request });
+  assert.equal(admissible.evidence.candidate.frontend.deploymentConfigIdentity, expected);
+  assert.equal(admissible.evidence.candidate.frontend.deploymentConfigMode, 'candidate');
+  for (const altered of [
+    { deploymentConfigIdentity: h('e') },
+    { deploymentConfigMode: 'fixture' },
+    { deploymentConfigIdentity: undefined },
+    { deploymentConfigMode: undefined },
+  ]) {
+    const bad = fixture();
+    bad.candidateFrontend.identity = { ...good.candidateFrontend.identity, ...altered };
+    assert.throws(() => observeWithContext({ ...bad, context: request }),
+      /not certified for the protected repository configuration|Frontend deployment configuration identity is invalid/u);
+  }
+  const nextConfig = { ...context, configIdentity: h('e') };
+  assert.throws(() => observeWithContext({ ...good, context: nextConfig }),
+    /not certified for the protected repository configuration/u);
+});
+
+test('manual configuration-only recertification accepts exact current main but never a foreign or stale candidate', () => {
+  const main = 'a'.repeat(40);
+  const config = 'c'.repeat(64);
+  // For this existing main revision the ordinary component impact gate
+  // correctly reports no Frontend change, independent of configuration input.
+  const git = (...args) => {
+    if (args[0] === 'rev-list') return main + '\n';
+    if (args[0] === 'diff-tree') return 'docs/requirements/REQUIREMENT-REGISTER.sdoc\0';
+    throw new Error('Unexpected source selection operation');
+  };
+  const identity = { sourceSha: main, deploymentConfigIdentity: config, deploymentConfigMode: 'candidate' };
+  assert.equal(frontendCandidateSourceEligible(identity, main, config, selectReleaseSource, git), true);
+  assert.equal(frontendCandidateSourceEligible(identity, main, 'd'.repeat(64), selectReleaseSource, git), false);
+  assert.throws(() => frontendCandidateSourceEligible({ ...identity, sourceSha: 'b'.repeat(40) },
+    main, config, selectReleaseSource, git), /first-parent history/u);
+  assert.equal(frontendCandidateSourceEligible({ ...identity, deploymentConfigMode: 'fixture' }, main, config, selectReleaseSource, git), false);
+  assert.equal(frontendCandidateSourceEligible({ ...identity, deploymentConfigIdentity: undefined }, main, config, selectReleaseSource, git), false);
 });

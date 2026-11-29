@@ -1,5 +1,6 @@
 """Production controller tests using independent disposable SSH identities."""
 import importlib.util
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -41,9 +42,13 @@ class ControllerTests(unittest.TestCase):
         }
         self.image = "ghcr.io/yohn-jp/codexia-backend@sha256:" + "b" * 64
         self.binding = {"repository": self.env["GITHUB_REPOSITORY"], "repositoryId": 401, "ownerId": 502}
-        self.env["CODEXIA_PUBLIC_ORIGIN"] = json.loads(Path(__file__).resolve().parents[1]
-                                                        .joinpath("production.json").read_text())["publicOrigin"]
+        self.env["CODEXIA_PUBLIC_ORIGIN"] = "https://codexia.example.test"
+        canonical = {"schemaVersion": 1, "repositoryId": 401, "ownerId": 502,
+                     "publicOrigin": self.env["CODEXIA_PUBLIC_ORIGIN"], "managementHostname": self.host}
+        self.env["CODEXIA_DEPLOYMENT_CONFIG_IDENTITY"] = hashlib.sha256(
+            json.dumps(canonical, separators=(",", ":")).encode("utf-8")).hexdigest()
         self.receipt = {**self.binding, "sourceSha": self.env["GITHUB_SHA"], "runId": 10, "attempt": 2,
+                        "configIdentity": self.env["CODEXIA_DEPLOYMENT_CONFIG_IDENTITY"],
                         "candidateBackend": {"identity": {"profile": "full"}, "verifyRun": self.binding, "image": self.image}}
 
     def mutation(self, mode="bootstrap"):
@@ -87,6 +92,13 @@ class ControllerTests(unittest.TestCase):
         target["repositoryId"] = 999
         self.env["CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET"] = json.dumps(target)
         with self.assertRaisesRegex(bootstrap.InvalidBootstrapInput, "protected repository"):
+            self.prepare()
+
+    def test_mutating_bootstrap_refuses_a_certified_candidate_for_another_configuration(self):
+        self.mutation()
+        self.receipt["configIdentity"] = "0" * 64
+        (self.tmp / "codexia-lifecycle-candidate.json").write_text(json.dumps(self.receipt))
+        with self.assertRaisesRegex(bootstrap.InvalidBootstrapInput, "different repository|Verified lifecycle candidate belongs"):
             self.prepare()
 
     def test_bootstrap_refuses_missing_cloudflared(self):

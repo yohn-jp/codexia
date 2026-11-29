@@ -579,7 +579,7 @@ func TestManagedEdgeOfficialCFInventoryRequiresIndependentRoutingProof(t *testin
 		"zero-trust organization get":                 map[string]string{"auth_domain": spec.TeamName + ".cloudflareaccess.com"},
 		"zero-trust access applications get " + appID: app,
 		"tunnels config get " + tunnelID: map[string]any{
-			"tunnel_id": tunnelID, "account_id": spec.AccountID, "source": "cloudflare",
+			"tunnel_id": tunnelID, "source": "cloudflare",
 			"config": map[string][]any{"ingress": {}},
 		},
 	}
@@ -618,7 +618,13 @@ func TestCloudflareTunnelConfigIdentityReportsOnlyValidatedDifferences(t *testin
 	t.Parallel()
 	tunnel := "10000000-0000-4000-8000-000000000001"
 	account := strings.Repeat("a", 32)
-	if err := verifyCloudflareTunnelConfigIdentity(tunnel, account, tunnel, account, "cloudflare"); err != nil {
+	toConfig := func(tunnel, account, source string) map[string]json.RawMessage {
+		raw, _ := json.Marshal(map[string]string{"tunnel_id": tunnel, "account_id": account, "source": source})
+		var config map[string]json.RawMessage
+		_ = json.Unmarshal(raw, &config)
+		return config
+	}
+	if err := verifyCloudflareTunnelConfigIdentity(tunnel, account, toConfig(tunnel, account, "cloudflare")); err != nil {
 		t.Fatalf("matching tunnel configuration rejected: %v", err)
 	}
 	different := "10000000-0000-4000-8000-000000000002"
@@ -631,13 +637,65 @@ func TestCloudflareTunnelConfigIdentityReportsOnlyValidatedDifferences(t *testin
 		{name: "untrusted bytes", tunnel: "\x1b[31mbad", account: account, source: "cloudflare", want: "observed=<invalid>"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			err := verifyCloudflareTunnelConfigIdentity(tunnel, account, tc.tunnel, tc.account, tc.source)
+			err := verifyCloudflareTunnelConfigIdentity(tunnel, account, toConfig(tc.tunnel, tc.account, tc.source))
 			if err == nil || !strings.Contains(err.Error(), "cloudflare-tunnel-config-identity-mismatch") ||
 				!strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("missing diagnostic: %v", err)
 			}
 			if strings.ContainsAny(err.Error(), "\x1b\x07") {
 				t.Fatal("provider-controlled terminal escapes were emitted")
+			}
+		})
+	}
+}
+
+func TestTunnelConfigurationOptionalIdentityFields(t *testing.T) {
+	t.Parallel()
+	const tunnel = "10000000-0000-4000-8000-000000000001"
+	account := strings.Repeat("a", 32)
+	for _, field := range []string{"tunnel_id", "account_id", "source"} {
+		t.Run(field, func(t *testing.T) {
+			config := map[string]json.RawMessage{"config": json.RawMessage(`{"ingress":[]}`)}
+			if err := verifyCloudflareTunnelConfigIdentity(tunnel, account, config); err != nil {
+				t.Fatalf("optional response identity absent: %v", err)
+			}
+			for _, malformed := range []string{`null`, `""`, `123`, `{}`} {
+				config[field] = json.RawMessage(malformed)
+				if err := verifyCloudflareTunnelConfigIdentity(tunnel, account, config); err == nil {
+					t.Fatalf("accepted present malformed identity: %s", malformed)
+				}
+			}
+		})
+	}
+}
+
+func TestCloudflareTunnelIngressInventoryIsExplicitBeforeDiffOrWrite(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		config string
+		valid  bool
+	}{
+		{"missing config", `{}`, false},
+		{"null config", `{"config":null}`, false},
+		{"empty object without ingress", `{"config":{}}`, false},
+		{"null ingress", `{"config":{"ingress":null}}`, false},
+		{"malformed ingress", `{"config":{"ingress":{}}}`, false},
+		{"explicit empty ingress", `{"config":{"ingress":[]}}`, true},
+		{"observed rule", `{"config":{"ingress":[{"service":"http_status:404"}]}}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var response map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(tc.config), &response); err != nil {
+				t.Fatal(err)
+			}
+			inventory, err := verifiedCloudflareTunnelConfig(response)
+			if tc.valid {
+				if err != nil || inventory == nil {
+					t.Fatalf("explicit config rejected: %v", err)
+				}
+			} else if err == nil || inventory != nil {
+				t.Fatalf("unknown ingress incorrectly accepted: %+v %v", inventory, err)
 			}
 		})
 	}

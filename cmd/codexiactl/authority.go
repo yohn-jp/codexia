@@ -22,10 +22,14 @@ var releaseVersion = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]
 // productionContract belongs to the selected repository's exact protected main.
 // It is passed explicitly so different targets cannot share observed settings.
 type productionContract struct {
-	PublicOrigin       string
-	ManagementHostname string
-	ServiceUID         int
-	edge               cloudflareContract
+	PublicOrigin         string
+	ManagementHostname   string
+	ServiceUID           int
+	edge                 cloudflareContract
+	observedConfig       repositoryDeploymentConfig
+	configuration        repositoryDeploymentConfig
+	configIdentity       string
+	allowIdentityUpgrade bool
 }
 
 type cloudflareContract struct {
@@ -38,8 +42,7 @@ type cloudflareContract struct {
 // contract understood by the official CLI.
 // The same exact-match paths also select automatic CLI releases. The
 // manifest itself is checked so a changed contract cannot be silently accepted
-// by an earlier CLI. Target-specific production settings are read and validated
-// from the selected source, but are deliberately not compared byte-for-byte.
+// by an earlier CLI. Environment-specific values are never read from Git.
 //
 //go:embed release-contract.json
 var releaseContractJSON []byte
@@ -54,7 +57,7 @@ func loadReleaseContractPaths() []string {
 	if len(paths) == 0 {
 		panic("empty embedded CLI release contract")
 	}
-	return append(paths, "deploy/production.json")
+	return paths
 }
 
 func (g *githubControl) productionSettings(ctx context.Context, sha string) (productionContract, error) {
@@ -85,7 +88,7 @@ func (g *githubControl) productionSettings(ctx context.Context, sha string) (pro
 		name string
 		out  *[]byte
 	}{
-		{"deploy/production.json", nil},
+		{"deploy/product-contract.json", nil},
 		{"deploy/cloudflare/ui-routes.json", &settings.edge.routes},
 		{"deploy/cloudflare/identity-probes.json", &settings.edge.identityProbes},
 		{"deploy/cloudflare/public-protocol-paths.json", &settings.edge.protocolPaths},
@@ -100,7 +103,7 @@ func (g *githubControl) productionSettings(ctx context.Context, sha string) (pro
 		}
 		if file.out != nil {
 			*file.out = content
-		} else if err := validateProductionSettings(content, &settings); err != nil {
+		} else if err := validateProductContract(content, &settings); err != nil {
 			return settings, err
 		}
 	}
@@ -110,7 +113,7 @@ func (g *githubControl) productionSettings(ctx context.Context, sha string) (pro
 func requireCompatibleContract(expected, actual map[string]string) error {
 	keys := slices.Sorted(maps.Keys(expected))
 	for _, path := range keys {
-		if path != "deploy/production.json" && expected[path] != actual[path] {
+		if expected[path] != actual[path] {
 			return refused("The selected main is incompatible with the official CLI release contract at " + path + ". Update the repository contract or use a corresponding official CLI release")
 		}
 	}
@@ -156,10 +159,8 @@ func contractTree(ctx context.Context, client *github.Client, owner, repo, sha s
 	return entries, nil
 }
 
-func validateProductionSettings(content []byte, settings *productionContract) error {
+func validateProductContract(content []byte, settings *productionContract) error {
 	var profile struct {
-		PublicOrigin          string `json:"publicOrigin"`
-		ManagementHostname    string `json:"managementHostname"`
 		DesktopCallbackPath   string `json:"desktopCallbackPath"`
 		WebClientID           string `json:"webClientId"`
 		IOSClientID           string `json:"iosClientId"`
@@ -171,25 +172,27 @@ func validateProductionSettings(content []byte, settings *productionContract) er
 	if json.Unmarshal(content, &profile, json.RejectUnknownMembers(true)) != nil {
 		return refused("The canonical production settings are invalid")
 	}
-	if !validDeploymentHostnames(profile.PublicOrigin, profile.ManagementHostname) ||
-		profile.ServiceUID <= 0 || profile.ServiceGID <= 0 ||
+	if profile.ServiceUID <= 0 || profile.ServiceGID <= 0 ||
 		profile.DesktopCallbackPath != "/desktop" || !safeIdentifier.MatchString(profile.WebClientID) ||
 		!safeIdentifier.MatchString(profile.IOSClientID) || !safeIdentifier.MatchString(profile.IntrospectionClientID) ||
 		profile.Scopes != "openid codexia:api" || profile.WebClientID == profile.IOSClientID ||
 		profile.WebClientID == profile.IntrospectionClientID || profile.IOSClientID == profile.IntrospectionClientID {
 		return refused("The canonical production origin, identity, or protocol settings are invalid")
 	}
-	settings.PublicOrigin, settings.ManagementHostname, settings.ServiceUID = profile.PublicOrigin, profile.ManagementHostname, profile.ServiceUID
+	settings.ServiceUID = profile.ServiceUID
 	return nil
 }
 
 func validDeploymentHostnames(publicOrigin, managementHostname string) bool {
+	return validPublicOrigin(publicOrigin) && validDNSHostname(managementHostname) && managementHostname != strings.TrimPrefix(publicOrigin, "https://")
+}
+
+func validPublicOrigin(publicOrigin string) bool {
 	origin, err := url.Parse(publicOrigin)
 	return err == nil && origin.Scheme == "https" && origin.Hostname() == origin.Host && origin.User == nil &&
 		origin.Path == "" && origin.RawQuery == "" && !origin.ForceQuery && origin.Fragment == "" &&
 		validDNSHostname(origin.Host) && cloudflareHost.MatchString(origin.Host) &&
-		"https://"+origin.Hostname() == publicOrigin && validDNSHostname(managementHostname) &&
-		managementHostname != origin.Host
+		"https://"+origin.Hostname() == publicOrigin
 }
 
 func validDNSHostname(host string) bool {

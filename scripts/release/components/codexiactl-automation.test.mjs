@@ -105,7 +105,7 @@ test('every exact-match contract input selects a new official CLI release', asyn
   const paths = JSON.parse(readFileSync(new URL('../../../cmd/codexiactl/release-contract.json', import.meta.url), 'utf8'));
   assert.ok(paths.includes('cmd/codexiactl/release-contract.json'));
   assert.ok(paths.includes('docs/deployment/ANSIBLE-BASE-RUNTIME.sdoc'));
-  assert.ok(!paths.includes('deploy/production.json'));
+  assert.ok(paths.includes('deploy/product-contract.json'));
   assert.equal(new Set(paths).size, paths.length);
   for (const path of paths) {
     const file = path.endsWith('/') ? path + 'fixture' : path;
@@ -115,7 +115,7 @@ test('every exact-match contract input selects a new official CLI release', asyn
     assert.deepEqual(f.calls.filter(c => c[0] === 'create'), [['create', 'refs/tags/v0.1.3', sha]], file);
     assert.deepEqual(f.calls.filter(c => c[0] === 'dispatch'), [['dispatch', 'v0.1.3']], file);
   }
-  for (const file of ['deploy/production.json', 'docs/authoring.sdoc', 'docs/deployment/ANSIBLE-BASE-RUNTIME.sdoc.bak',
+  for (const file of ['docs/authoring.sdoc', 'docs/deployment/ANSIBLE-BASE-RUNTIME.sdoc.bak',
     'scripts/deployment-other/example.mjs', 'packages/api/src/server.ts']) {
     const f = fixture({ tags: [tag(2)], published: completeRelease('v0.1.2'), files: [file] });
     assert.equal(await releaseVerifiedCodexiactl(f.params), 'unaffected', file);

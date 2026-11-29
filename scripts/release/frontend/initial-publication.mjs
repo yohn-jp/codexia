@@ -44,12 +44,15 @@ export function protectedCloudflareTarget(env = process.env) {
   const target = JSON.parse(env.CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET || 'null');
   const keys = ['repository', 'repositoryId', 'ownerId', 'origin',
     'accountId', 'zoneId', 'tunnelId', 'authorPolicyId', 'ciPolicyId',
-    'sshHostname', 'sshPolicyId', 'tunnelTeamName', 'publicProtocolEnabled'];
+    'sshHostname', 'sshPolicyId', 'tunnelTeamName', 'publicProtocolEnabled', 'configIdentity'];
   assert.ok(target && keys.every(key => Object.hasOwn(target, key)) &&
     Object.keys(target).length === keys.length, 'Invalid protected Cloudflare target');
   assertReleaseRepositoryBinding(target, actionsRepository(env));
   assert.equal(target.origin, env.CODEXIA_PUBLIC_ORIGIN, 'Protected Cloudflare origin differs from the certified source');
   assert.equal(target.sshHostname, env.CODEXIA_MANAGEMENT_HOSTNAME, 'Protected SSH hostname differs from the certified source');
+  assert.ok(/^[a-f0-9]{64}$/u.test(target.configIdentity) &&
+    target.configIdentity === env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY,
+  'Protected Cloudflare target configuration identity differs from the certified repository settings');
   return target;
 }
 
@@ -504,8 +507,14 @@ export function createDeploymentEdge({
       [null, [audits['']]],
     ];
     const ingress = tunnel.config?.ingress;
-    assert.ok(tunnel.tunnel_id === tunnelId && tunnel.account_id === accountId && tunnel.source === 'cloudflare' && Array.isArray(ingress) &&
-      ingress.length === expectedIngress.length + 2, 'Cloudflare Tunnel authority or ingress list differs from the reviewed topology');
+    // The account-scoped request and independently pinned Tunnel identity are
+    // authoritative. Configuration GET response metadata are optional in the
+    // provider schema; any supplied contradiction remains fatal.
+    assert.ok(tunnel && (tunnel.tunnel_id === undefined || tunnel.tunnel_id === tunnelId) &&
+      (tunnel.account_id === undefined || tunnel.account_id === accountId) &&
+      (tunnel.source === undefined || tunnel.source === 'cloudflare') &&
+      Array.isArray(ingress) && ingress.length === expectedIngress.length + 2,
+    'Cloudflare Tunnel authority or ingress list differs from the reviewed topology');
     for (const [index, [path, aud]] of expectedIngress.entries()) {
       const item = ingress[index];
       const access = item.originRequest?.access;
@@ -566,7 +575,11 @@ export function createDeploymentEdge({
         // configuration reduced to its digest by the lifecycle controller.
         frontend = { format: value.format, sourceSha: value.sourceSha, version: value.version,
           profile: value.profile, apiEpoch: value.apiEpoch,
-          ...(value.oauthConfigIdentity === undefined ? {} : { oauthConfigIdentity: value.oauthConfigIdentity }) };
+          ...(value.oauthConfigIdentity === undefined ? {} : { oauthConfigIdentity: value.oauthConfigIdentity }),
+          ...(value.deploymentConfigIdentity === undefined ? {} : {
+            deploymentConfigIdentity: value.deploymentConfigIdentity,
+            deploymentConfigMode: value.deploymentConfigMode,
+          }) };
         frontendState = 'running';
       } catch { /* no positive identity evidence */ }
     }

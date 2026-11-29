@@ -27,9 +27,11 @@ function publicationEnvironment(owner, ownerId, repositoryId, hostname) {
     CODEXIA_SOURCE_SHA: 'a'.repeat(40),
     CODEXIA_PUBLIC_ORIGIN: 'https://' + hostname,
     CODEXIA_MANAGEMENT_HOSTNAME: sshHostname,
+    CODEXIA_DEPLOYMENT_CONFIG_IDENTITY: 'd'.repeat(64),
     CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: JSON.stringify({
       ...cloudflareTarget, repository: owner + '/codexia', repositoryId: Number(repositoryId),
       ownerId: Number(ownerId), origin: 'https://' + hostname, sshHostname,
+      configIdentity: 'd'.repeat(64),
     }),
     CLOUDFLARE_ACCOUNT_ID: cloudflareTarget.accountId,
     CLOUDFLARE_API_TOKEN: 'fixture',
@@ -53,6 +55,14 @@ test('frontend publication refuses a Worker credential for a different protected
     assert.throws(() => frontendPublicationContext({
       ...environment, CODEXIA_PUBLIC_ORIGIN: 'https://foreign.example.org',
     }), /origin differs/u);
+    assert.throws(() => frontendPublicationContext({
+      ...environment, CODEXIA_DEPLOYMENT_CONFIG_IDENTITY: 'e'.repeat(64),
+    }), /configuration identity differs/u);
+    const forged = JSON.parse(environment.CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET);
+    forged.configIdentity = 'e'.repeat(64);
+    assert.throws(() => frontendPublicationContext({
+      ...environment, CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: JSON.stringify(forged),
+    }), /configuration identity differs/u);
   }
 });
 
