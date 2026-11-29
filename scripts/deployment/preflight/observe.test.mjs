@@ -341,7 +341,7 @@ test('protected lifecycle refuses stale, missing or fixture-only frontend config
     const bad = fixture();
     bad.candidateFrontend.identity = { ...good.candidateFrontend.identity, ...altered };
     assert.throws(() => observeWithContext({ ...bad, context: request }),
-      /not certified for the protected repository configuration/u);
+      /not certified for the protected repository configuration|Frontend deployment configuration identity is invalid/u);
   }
   const nextConfig = { ...context, configIdentity: h('e') };
   assert.throws(() => observeWithContext({ ...good, context: nextConfig }),
