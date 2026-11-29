@@ -1,7 +1,6 @@
 import { actionsRepository, assertBackendImageDigest } from '../../github/repository.mjs';
-import { compareComponentVersions } from '../../release/components/version.mjs';
 import { validateBackendIdentity } from '../../release/backend/update-identity.mjs';
-import { isDeepStrictEqual } from 'node:util';
+import { assertDeploymentCompatibility } from '../policy/decisions.mjs';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -91,37 +90,11 @@ export function assertPushDeploymentAdmission(certificate, installedValue, { exp
   }
   assertBackendImageDigest(installedValue.image, context.repository);
   const installed = validateBackendIdentity(installedValue.identity);
-  if (!positive(deployedUiEpoch) || installed.apiEpoch !== deployedUiEpoch || candidate.apiEpoch !== deployedUiEpoch) {
-    throw new Error('Push deployment frontend/API epoch mismatch');
-  }
-  if (candidate.profile !== installed.profile || candidate.platform !== installed.platform) {
-    throw new Error('Push deployment profile or platform changed');
-  }
-  if (candidate.persistenceFormat !== installed.persistenceFormat) {
-    throw new Error('Manual persistent-format migration required');
-  }
-  if (candidate.migrationFingerprint !== installed.migrationFingerprint) {
-    throw new Error('Manual database migration required');
-  }
-  if (candidateImage === installedValue.image) {
-    if (!isDeepStrictEqual(candidate, installed)) {
-      throw new Error('Installed image digest does not have the certified candidate identity');
-    }
-    return Object.freeze({ image: candidateImage, identity: Object.freeze({ ...candidate }), unchanged: true,
-      verifiedMainSha, verifyRunId: verifyRun.id, verifyAttempt: verifyRun.attempt,
-      producerRunId: producer.runId, producerAttempt: producer.attempt, artifactId: producer.artifactId,
-      artifactDigest: producer.artifactDigest });
-  }
-  if (candidate.sourceSha === installed.sourceSha) {
-    throw new Error('Push deployment candidate must differ from the installed release');
-  }
-
-  if (compareComponentVersions(candidate.version, installed.version) <= 0) {
-    throw new Error('Push deployment requires a newer backend version for a different image');
-  }
-
+  const unchanged = assertDeploymentCompatibility({
+    candidate, installed, candidateImage, installedImage: installedValue.image, deployedUiEpoch,
+  });
   return Object.freeze({ image: candidateImage, identity: Object.freeze({ ...candidate }),
-    unchanged: false, verifiedMainSha, verifyRunId: verifyRun.id, verifyAttempt: verifyRun.attempt,
+    unchanged, verifiedMainSha, verifyRunId: verifyRun.id, verifyAttempt: verifyRun.attempt,
     producerRunId: producer.runId, producerAttempt: producer.attempt, artifactId: producer.artifactId,
     artifactDigest: producer.artifactDigest });
 }
