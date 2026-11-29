@@ -26,18 +26,6 @@ for (const path of [
 const buttonStyles = (await import('../ui/button.css')) as unknown as {
   buttonStyle?: (options: { tone?: 'chrome' | 'quiet'; size?: 'compact' | 'dense' }) => string;
 };
-let scopeGlobalSelector: ((selector: string) => string) | undefined;
-setFileScope('src/styles/scoped-global-style.css.ts', '@codexia/app');
-try {
-  const scopedStyles = (await import('../styles/scoped-global-style.css')) as unknown as {
-    scopeGlobalSelector?: typeof scopeGlobalSelector;
-  };
-  scopeGlobalSelector = scopedStyles.scopeGlobalSelector;
-} catch {
-  // Keep the red test assertion focused on the missing scoping contract.
-} finally {
-  endFileScope();
-}
 const { availableModulePanels } = await import('./AvailableModulePanels');
 
 test('canonical button recipe exposes distinct size and tone variants', () => {
@@ -45,29 +33,6 @@ test('canonical button recipe exposes distinct size and tone variants', () => {
   assert.notEqual(buttonStyles.buttonStyle?.({}), buttonStyles.buttonStyle?.({ size: 'compact' }));
   assert.notEqual(buttonStyles.buttonStyle?.({ size: 'dense' }), buttonStyles.buttonStyle?.({ size: 'compact' }));
   assert.notEqual(buttonStyles.buttonStyle?.({}), buttonStyles.buttonStyle?.({ tone: 'chrome' }));
-});
-
-test('global component selectors stay inside the React root while document and theme roots remain global', () => {
-  assert.equal(typeof scopeGlobalSelector, 'function');
-  assert.equal(
-    scopeGlobalSelector?.('.panel, body, :root[data-zp-theme="dark"] .panel'),
-    ':where(#root) .panel,\nbody,\n:root[data-zp-theme="dark"] :where(#root) .panel',
-  );
-  assert.equal(
-    scopeGlobalSelector?.('.shell :is(.a, .b), .shell[data-label="a,b"] .item'),
-    ':where(#root) .shell :is(.a, .b),\n:where(#root) .shell[data-label="a,b"] .item',
-  );
-});
-
-test('global selector scoping preserves pseudo-elements and selector-list boundaries', () => {
-  assert.equal(
-    scopeGlobalSelector?.('.panel::before, .panel::after, x-scroll-host::part(scroll), dialog::backdrop'),
-    ':where(#root) .panel::before,\n:where(#root) .panel::after,\n:where(#root) x-scroll-host::part(scroll),\n:where(#root) dialog::backdrop',
-  );
-  assert.equal(
-    scopeGlobalSelector?.(':root[data-zp-theme="dark"] .panel::before, .shell:is(.a, .b) /* a,b */ .item'),
-    ':root[data-zp-theme="dark"] :where(#root) .panel::before,\n:where(#root) .shell:is(.a, .b) /* a,b */ .item',
-  );
 });
 
 test('an available panel keeps its workspace identity and explains a missing project', () => {

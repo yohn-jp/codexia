@@ -1,4 +1,4 @@
-import { scopedGlobalStyle as globalStyle } from '../styles/scoped-global-style.css';
+import { globalStyle } from '@vanilla-extract/css';
 
 // Terminology decorations inside the CodeMirror editor are styled by codemirror.css.ts.
 globalStyle('.term-navigation', {

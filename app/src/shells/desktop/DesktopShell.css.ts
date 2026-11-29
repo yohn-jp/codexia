@@ -1,5 +1,4 @@
-import { style } from '@vanilla-extract/css';
-import { scopedGlobalStyle as globalStyle } from '../../styles/scoped-global-style.css';
+import { globalStyle, style } from '@vanilla-extract/css';
 
 /** Shell frame: the single declaration site for the Desktop shell root and its masthead chrome. */
 export const shell = style({

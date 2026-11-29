@@ -1,5 +1,4 @@
-import { style } from '@vanilla-extract/css';
-import { scopedGlobalStyle as globalStyle } from '../styles/scoped-global-style.css';
+import { globalStyle, style } from '@vanilla-extract/css';
 import { themeVars } from '../theme.css';
 
 const panelBorder = `1px solid ${themeVars.line}`;
