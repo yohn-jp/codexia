@@ -50,27 +50,27 @@ TITLE: Supported Ansible operations
 [TEXT]
 MID: 71e4bcc5159a9be55179565be85b9c9b
 STATEMENT: >>>
-| Stage | Responsibility |
+| Stage | 責務 |
 | --- | --- |
-| `inspect` | Read-only host and Podman inventory |
-| `bootstrap` | Converge the declared host, SSH deployment key, protected base secrets and base runtime. Include authentication provisioning when approved. |
-| `host` | Rootless service account and host prerequisites |
-| `secrets` | Initial protected Podman credential convergence |
-| `base` | Networks, persistent volumes, PostgreSQL Quadlets and the closed product publication gate; verify the existing host Tunnel without stopping or restarting it |
-| `auth-runtime` | Approved application schema initialization for a pristine database, Better Auth role, schema and protected runtime secrets |
-| `deploy` | Approved pristine-schema first activation or certified image update, with verified encrypted backup for the update. Both verify application health and support rollback |
-| `deploy-lifecycle-fixture` | GitHub Actions disposable-host verification only; local `localhost` connection, run-bound source evidence and the shared deployment transaction, with production admission kept on `deploy` |
-| `restore-drill` | Isolated encrypted backup restoration and checksum verification |
+| `inspect` | hostとPodmanの読取り専用観測 |
+| `bootstrap` | host、SSH配備鍵、保護された基本secretとruntimeの収束。承認済みの場合のみAuthも準備 |
+| `host` | rootlessサービスユーザーとhost前提条件 |
+| `secrets` | 初回の保護されたPodman資格 |
+| `base` | network、永続volume、PostgreSQL Quadlet、閉鎖された製品公開ゲート。Tunnel connectorを停止・再起動せず検証 |
+| `auth-runtime` | 正規の新規DBのアプリschema初期化、Better Auth role・schema・保護secret |
+| `deploy` | 承認済みの初回起動と認定imageの互換更新。更新時の暗号化backup、health検査、rollback |
+| `deploy-lifecycle-fixture` | GitHub Actionsの使い捨てhost専用検証。`localhost` inventoryとrunに紐付く証拠を用い、本番入場検査は`deploy`を使用 |
+| `restore-drill` | 隔離された暗号化backupの復元とchecksum検査 |
 
-Unsupported operations fail closed. The lifecycle fixture stage targets only a local `localhost` inventory entry and requires a matching GitHub Actions run with exact run-bound image evidence. It is not a production deployment input. Database schema changes require a separate approved migration process; image-only deployment refuses incompatible migration fingerprints, persistence formats and API epochs.
+宣言外stageは拒否する。使い捨てfixtureは `localhost` のみを対象とし、実行runと紐付く正確なimage証拠を要求する。本番配備入力として利用しない。DB schemaの変更は別承認の保守操作で行い、image-only配備ではmigration fingerprint、永続化形式、API epochの非互換を拒否する。
 
-Runtime state lives only in `~/.local/state/codexia-deploy`, with the host lock, deployment release record and interruption recovery intent. There is no polling journal or route selector.
+配備runtime状態は `~/.local/state/codexia-deploy` のhost lock、配備release記録と中断復旧intentに限定する。polling journal、独自経路選択器は設けない。
 
-独立に確認したSSH host key、明示承認、exact-source製品契約と配備先identityから生成したローカルinventoryを要求する。後続Actionsのみmain限定の保護Environmentを追加する。新規DB用の内部資格はVM上で保護して生成し、純新規R4〜R6にバックアップや復旧入力を要求しない。独立鍵管理と復旧受入は通常Consoleの利用開始後に行い、既存データの復旧は[LINK: DOC-DEPLOYMENT-BACKUP-通常運用のバックアップと災害復旧, 独立復旧手順]に従う。資格と秘密鍵をGitに保存しない。
+独立確認したSSH host key、明示承認、exact-source製品契約と対象identityから生成したローカルinventoryを要求する。後続Actionsのみmainに制限した保護Environmentを追加する。VMは新規storage上で内部資格を生成・保護する。純新規R4〜R6はbackupや復旧入力を前提としない。独立鍵管理と復旧受入はConsoleを利用可能にしてから行う。既存データの復旧は [LINK: DOC-DEPLOYMENT-BACKUP-通常運用のバックアップと災害復旧, 独立復旧手順] に従う。資格と秘密鍵をGitへ格納しない。
 
-`bootstrap` runs `host`, `secrets`, `base`, and the approved `auth-runtime` tasks in order. It initializes the application schema from the reviewed immutable Full image before provisioning the auth schema on a pristine database. Complete the protected browser enrollment procedure before requesting activation. Full activation requires both protected first-install and database-use approvals and a certified image. [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT-first-application-activation, Push deployment]
+`bootstrap` は `host → secrets → base`、承認済み `auth-runtime` の順で実行する。未初期化DBで認定済み不変Full imageのアプリschemaを作成した後、Auth schemaを準備する。本人のブラウザー登録が完了するまで初回activationを開始しない。Full activationには認定imageと初回インストール・DB使用の別承認を要求する。[LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT-first-application-activation, Backend配備]
 
-[LINK: DOC-DEPLOYMENT-BACKUP, Backup] and [LINK: DOC-DEPLOYMENT-PUSH-HOST-CI, Host bootstrap acceptance] describe independent restore and disposable-host verification. Production acceptance also requires observations on the target VM and its public route.
+[LINK: DOC-DEPLOYMENT-BACKUP, バックアップ] と [LINK: DOC-DEPLOYMENT-PUSH-HOST-CI, host初期化の受入] が独立復元と使い捨てhost検証を所有する。本番受入には実VMと外部公開経路の観測も必要である。
 <<<
 
 [[/SECTION]]
