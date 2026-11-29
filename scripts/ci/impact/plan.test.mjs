@@ -182,7 +182,6 @@ test('[TEST-QUAL-001-001] disposable app lifecycle admits only deployment-releva
     'docs/deployment/PUSH-DEPLOYMENT.sdoc',
     'docs/deployment/IAC.sdoc',
     '.github/workflows/verify.yml',
-    'scripts/deployment/admission/documentation.test.mjs',
     'scripts/ci/impact/plan.mjs',
     'scripts/ci/evidence/download-artifacts.test.mjs',
   ]) assert.equal(matchesWorkflowPaths(paths, [file]), false, file);

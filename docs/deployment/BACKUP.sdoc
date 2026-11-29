@@ -22,9 +22,9 @@ The [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, Deployment lifecycle] owns when 
 
 For an installed API update, the Ansible `deploy` stage requires the active Console backup revision. The VM-local [LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, executor settings] supply a private staging directory and the age recipient for both ordinary runs and updates. A remote NFS/CIFS/SSHFS destination is also supported and undergoes additional host-identity validation. Deployment is serialized under `~/.local/state/codexia-deploy/host.lock`. After verifying closure of the publication gate and stopping the API writer, the shared VM backup runner invokes `backup-locked` with the inherited lock descriptor. The producer confirms the writer is quiesced, encrypts the PostgreSQL logical dump, history and manifest with `age`, and verifies its fingerprints and ciphertext checksums. The executor verifies off-VM preservation against the pinned revision before the candidate can start. Recovery after loss of the VM or its disk relies on the verified off-VM artifact.
 
-An independent `restore-drill` stage decrypts a **v2** artifact on an isolated recovery host, imports it into disposable PostgreSQL/history resources, checks the logical database and history fingerprints, and removes the temporary resources. It never restores production data or writes credentials to the repository. Versions preceding v2 and the retired updater's rollback receipts are deliberately unsupported.
+独立 `restore-drill` は隔離復旧ホストでPostgreSQL単独の暗号化artifactを復号し、論理DB・role・schema・fingerprint・Authを検証する。旧history形式のreaderは要求しない。本番への書込みと資格のGit登録は禁止する。
 
-An operator can extend the isolated drill with `--candidate-full-image` and `--candidate-ledger` for the exact reviewed Full image. The `--candidate-api-ready` check also takes `--candidate-runtime-settings` and `--candidate-introspection-secret-file`, both protected recovery inputs for the restored Better Auth catalog. It verifies API readiness against the restored PostgreSQL and history during the drill.
+候補の認定済みFull imageとledger、保護されたruntime設定・内省secretを使って隔離DBでAPI readinessを検証する。
 
 Use the approved protected operator procedure and an independently supplied recipient/recovery identity on a recovery host. Only the holder of the external backup encryption private key can perform the restore drill. Production recovery keys, backup credentials and recovery material are not supplied to GitHub Actions.
 
@@ -39,9 +39,9 @@ TITLE: Accepted target: one PostgreSQL application-state recovery source
 [TEXT]
 MID: 249b6aa663bb1fa12b4e8464fd78f876
 STATEMENT: >>>
-[LINK: DOC-ARCHITECTURE-DATA-MODEL, Data model — REQ-DATA-005] owns the approved target of consolidating all recovery-required server application state into one PostgreSQL cluster. Once migrated and independently verified, application-state disaster recovery must not depend on the former host-history volume or derived caches. Infrastructure configuration, recovery keys, credentials and independently protected evidence remain separately recoverable. Author-facing [LINK: DOC-AUTHORING-PORTABLE, open work export] is data portability, not operational recovery.
+[LINK: DOC-ARCHITECTURE-DATA-MODEL, Data model — REQ-DATA-005] が復旧対象を所有する。初回運用受入前に全確定アプリケーション状態をPostgreSQLへ集約する。旧history volume・派生cacheは復旧入力としない。インフラ・復旧鍵・資格・独立証跡は分離する。
 
-Continue the logical PostgreSQL backup using `pg_dump`, age, and S3-compatible off-VM storage. For the approved fresh-install target, replace the legacy history-dependent producer and restore path with the single PostgreSQL-only path before first production operational acceptance. The existing v2 description below records the current implementation until that replacement; it is not a requirement to maintain a second producer, legacy migration or compatibility reader. Preserve any existing backup artifacts and independent recovery keys; unexpected existing data blocks fresh installation. Require isolated restore, off-VM protection, key custody, integrity, failure and deployment admission tests on the new path. The [LINK: DOC-DEPLOYMENT-BACKUP-PRODUCT-PROPOSAL, backup design decision] records the approved simplification and the conditions for reevaluating physical backup.
+単一のlogical pg_dump・age暗号化・S3互換オフVM保管に収束する。旧v2/history依存のproducer・reader・移行処理は初回運用受入前に撤去する。既存保全物・独立鍵は無断破棄しない。未知データは停止。隔離復元・完全性・独立保管・鍵・失敗・配備Admissionの検証を要求する。
 <<<
 
 [[/SECTION]]
@@ -96,7 +96,7 @@ STATEMENT: >>>
 1. 既存の唯一のbackup producer `deploy/backup/backup.sh` が、API writerの停止とhost lockのもとで、**現行v2形式のage暗号化PostgreSQL dump・history・manifest・ciphertext checksum**を作る。S3専用の第二dump/別の暗号化形式を作らない。
 2. 検証済みの暗号文一式を、保護されたS3互換bucket/prefixへ**オブジェクトとしてアップロード**する。未完了のmultipart uploadや途中オブジェクトを「利用可能な復旧点」として公開しない。全オブジェクトのサイズ・SHA-256/manifest digestとリモート取得内容を検証し、最後に**commit marker/receipt**を公開する。オブジェクト名はバックアップIDとsource identityで一意にし、既存の復旧点を上書きしない。
 3. **アップロード済みオブジェクトを再取得**し、manifestとchecksumを照合してからオフVM保管成功とする。S3のETagをSHA-256や完全性の唯一の証拠として扱わない。また、SHA-256は破損検出であり**作成者の真正性を証明しない**。復元時にはバックアップIDと暗号文digestを、S3オブジェクトとは独立した保護済みの運用receipt（実行主体・時刻・対象sourceを含む）と照合し、改ざんされたS3側manifestだけを信頼しない。
-4. 隔離restore hostは、明示したbackup IDとbucket/prefixから暗号文とmanifestを取得し、ローカルの一時領域で完全性を確認して、**既存の `backup.sh drill` の復号・PostgreSQL/history検証へ引き渡す**。本番DBへ直接復元しない。
+4. 隔離restore hostはbackup ID/bucket/prefixから暗号文とmanifestを取得し、完全性を確認して共通 `backup.sh drill` の復号・PostgreSQL検証へ引き渡す。本番DBへ直接復元しない。
 5. 現行バックアップ対象外であるPostgreSQL roles、Podman secrets、age秘密鍵、S3 credentialの復旧責務は別途維持し、これらを同一bucketに平文保管しない。
 <<<
 
@@ -110,7 +110,7 @@ TITLE: OPS-01 transfer adapter
 [TEXT]
 MID: 6b494cad562fb08baece11366e18386b
 STATEMENT: >>>
-`deploy/backup/s3_transfer.py` は既存の `backup.sh` が作成したv2 artifact一式だけを読み、`database.dump.age`、`history.tar.age`、`manifest.age`、`SHA256SUMS` をアップロードする。転送と復元ドリルは、生成時の `SHA256SUMS` と照合結果がバイト単位で一致することを要求する。第二のdumpや暗号化形式は作らない。AWS S3署名・retryはhash-locked Boto3 SDKへ委譲する。
+`deploy/backup/s3_transfer.py` は共通producerが生成するPostgreSQL単独artifact（`database.dump.age`、`manifest.age`、`SHA256SUMS`）だけを転送する。生成時のdigestとreadbackをバイト単位で照合する。第二のdump・暗号化形式は作らない。S3署名・retryはhash-locked Boto3 SDKへ委譲する。
 
 Profileは `schemaVersion`, `provider`, `region`, `bucket`, `prefix`, `endpointUrl`, `allowedOrigins`, `addressingStyle` を含むprivate JSON fileで、所有者が実行user、mode `0400` または `0600` であることを検査する。Credentialはprofileに置かず、Boto3の標準credential provider chainから取得する。S3リクエストは環境のHTTPプロキシ設定を使用せず、選択したHTTPS endpointへ直接送信する。EndpointGuardはHTTP transportで接続ごとにDNS回答を再検証し、検証済みIPアドレスへsocketを接続する。TLS SNI、証明書検証、HTTP Hostには元のendpoint hostnameを維持する。HTTPS検証とredirect拒否を維持し、S3側のETagをSHA-256の代用にしない。
 
@@ -231,7 +231,7 @@ STATEMENT: >>>
 - **通常Backend更新前バックアップ**は既存のhost lock・停止・暗号化・復元可能性の契約を維持する。S3を必須の保管先に指定した環境では、S3アップロードと検証が成功するまでcandidate activationを禁止する。S3が任意の二次保管先である環境では、既存の承認済み独立バックアップが成立した場合に限りS3失敗を別の運用障害として記録できる。失敗を黙って無視しない。
 - **定期的な保全**は既存の Console schedule と同じ VM 内実行主体で受け入れてから有効にする。writer 整合性、host lock、可用性、および上の復旧目標への適合を検証する。保持期間と世代数は運用方針に従う。
 - S3 provider障害、credential失効、quota不足、TLS失敗、誤bucket、アップロード中断、object改ざん、削除/retention違反、age鍵紛失を想定する。暗号文がアップロードされた事実だけで災害復旧成功とみなさない。
-- **Restore drill**は本番データを公開CIへ送らず、隔離した復旧ホスト・合成データでS3→download→decrypt→PostgreSQL/history→API readinessまで実証する。productionでの復旧には別途明示承認が必要。
+- **Restore drill** は隔離ホスト・合成データでS3→download→decrypt→PostgreSQL→API readinessを実証する。本番復元には別承認が必要。
 <<<
 
 [[/SECTION]]
@@ -250,7 +250,7 @@ STATEMENT: >>>
 | BACKUP-S3-002 | multipart中断、timeout、再試行、同一backup IDでの冪等性。未完成バックアップは列挙/復旧候補に現れない |
 | BACKUP-S3-003 | 間違ったendpoint/bucket/prefix、期限切れcredential、権限不足、TLS失敗を安全に拒否 |
 | BACKUP-S3-004 | Object Lock/retentionの有効性と未対応providerでの代替保護の区別 |
-| BACKUP-S3-005 | 隔離restore hostでS3取得→独立保護したreceiptで送信元/digest照合→既存drill→DB/history/schema fingerprint→API起動の実証 |
+| BACKUP-S3-005 | 隔離restore hostでS3取得→独立receiptで送信元/digest照合→共通drill→DB/schema fingerprint→API起動 |
 | BACKUP-S3-006 | 必須S3保管先の障害時はデプロイ停止。任意保管先の場合も監査可能な失敗を記録 |
 | BACKUP-S3-007 | bucket credential、age秘密鍵、原稿平文がログ・CI artifact・公開Pagesへ出ない |
 
@@ -272,9 +272,9 @@ STATEMENT: >>>
 No initial backup, credential escrow, S3 profile, recovery Environment, independent restore receipt, or backup encryption recipient is required to bootstrap and activate a genuinely new installation. R4 generates internal credentials on the VM; R5 enrolls the owner; R6 starts the normal Backend. These steps do not establish disaster-recovery acceptance.
 
 1. ACTIVE後、インフラ管理者は実バケット・prefix・IAM/retentionを準備する。復旧担当は独立秘密管理に復号鍵、復旧reader資格情報、復旧に不可欠なVM秘密（Podman secrets、DB role資格、Better Auth/内省、backup executorの封印解除鍵等の現行利用対象）を保全する。外部Tunnel/OIDC等は元の管理面から再取得または再発行できることを確認する。保全・取得は既存の保護されたoperator手順で行い、手製復旧bundle、独自の資格情報エスクロー、新規Workflowを要求しない。鍵/秘密を紛失したらDR未受入とする。
-2. 所有者は `/console/backups` で保存先、実行資格、保護方針を設定し、接続試験、有効化、通常バックアップを実行する。VMの共通実行主体が現行v2を生成し、転送・readbackを行う。GitHubへの保管先・age鍵・S3 credentialの転記は不要。手動・定期・通常Backend更新前のバックアップは同じ保管設定と実行経路を使う。既存host lock、整合性、暗号化・検証の条件を維持する。
-3. 復旧担当は別ホストで、独立保全したreceiptを用いて選択backupを取得・照合・復号し、隔離DB/historyに復元してowner/Auth/role/ledgerとAPI readinessを照合する。VM・Console・GitHubが失われても独立秘密・保管先から取り出せることを確認する。保護された運用記録に結果を保持し、既存のConsole記録経路で参照できるようにする。通常データ投入と継続的な自動配備を受け入れる前に実環境で確認する。未受入を新たな初回配備gateや実装上の画面ロックに置き換えない。
-4. 本番復元はR2として明示承認する。既存writerの停止と製品公開ゲートの閉鎖を確認し、復元先が隔離されていることを確認し、必要な新VMを既存Ansibleで収束する。復元対象DBに新規ownerを作らず、必要なruntime秘密/roleと選択したDB/historyを復元し、同一owner・Passkey・client・DB内容と認定済み候補を照合する。復元点以後の更新の扱いを承認し、readiness・公開経路・backup運用の再確認後に復帰する。完全なDB集約受入後は旧historyなしの復元を要求する。復元失敗・鍵欠落・未知状態は停止。
+2. 所有者は `/console/backups` で保存先・資格・保護方針を設定し、probe・有効化・通常backupを実行する。共通producerのPostgreSQL単独artifactを転送・readbackする。GitHubへの保管先・age鍵・S3資格の転記は不要。手動・定期・通常Backend更新前で同じ実行経路を使用する。
+3. 復旧担当は独立ホストでreceipt・backupを取得、照合、復号し、隔離DBに復元してowner/Auth/role/ledgerとAPI readinessを確認する。VM・Console・GitHub喪失時の独立復旧を確認して運用受入する。
+4. 本番復元はR2として明示承認する。元writerの停止、公開gate閉鎖、復元先隔離、必要なVM基盤収束を確認する。選択したDB・role・runtime秘密を復元し、同一owner/Passkey/client/DBと認定候補を照合する。新規ownerを作らない。復元点以後の書込みを明示判断し、readiness・公開経路・backup運用を再確認する。不明・失敗は停止。
 
 廃止対象は初回専用の credential escrow、initial-preservation/credential-recovery workflow と対応する gate、設定、receipt 形式とする。
 現行の実体と廃止対象の証拠を調査し、必要な復旧資料を復旧担当へ安全に引き渡した後に依存を除去する。
