@@ -1,0 +1,290 @@
+[DOCUMENT]
+MID: d1e6a4b8c2f59e0730ab147900000001
+TITLE: 配備ライフサイクルの状態遷移検証契約
+UID: DOC-VERIFICATION-DEPLOYMENT-LIFECYCLE-VERIFICATION
+OPTIONS:
+  ENABLE_MID: True
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @codexia
+
+[[SECTION]]
+MID: d1e6a4b8c2f59e0730ab147900000002
+UID: DOC-VERIFICATION-DEPLOYMENT-LIFECYCLE-VERIFICATION-authority
+TITLE: 目的・正本・適用範囲
+
+[TEXT]
+MID: d1e6a4b8c2f59e0730ab147900000003
+STATEMENT: >>>
+**種別: 正本・規範的な検証契約。** 所有領域は配備状態遷移に対する検証義務の全量と証拠境界。対象読者は配備設計者、実装者、検証・CI担当者、運用受入担当者。本書は製品仕様そのものを定義し直さない。[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 本番Deploymentライフサイクル] のM/H/D/A/B/F/T状態軸、R0〜R8（R7廃止）、成功段階と経路優先順位が最上位。初回・更新・Backup・復旧の詳細はそれぞれ [LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初回配備]、[LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 互換更新]、[LINK: DOC-DEPLOYMENT-BACKUP, Backup]、[LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 復旧引き渡し] が所有する。本書はそれらの適合性を確認する独立した検証義務の対応表である。
+
+[LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, テスト設計] が独立性と証明の配置を、[LINK: DOC-VERIFICATION-CI-CD, CI/CD] が実行DAG、選択、証拠、認定を所有する。既存のR0〜R8制御、Ansible、Backup Producer、Auth、systemd/Podman、Go CTLをXState等へ置換する判断は本書に含めない。新たなDeployment Controller、状態台帳、旧Cutover経路を導入しない。
+
+**設計の完了と実装・検証の完了は別である。** 本書のケース全量は採用すべき規範的目標であり、現在のCIがすべて実装・合格しているという主張ではない。今回の変更はWorkflow、テスト実装、検証結果、実VMの受入を変更しない。実装移行までは既存のApp/Auth二レーンを削除・省略せず、移行時に同等以上の証明を示す。
+<<<
+
+[[/SECTION]]
+[[SECTION]]
+MID: d1e6a4b8c2f59e0730ab147900000004
+UID: DOC-VERIFICATION-DEPLOYMENT-LIFECYCLE-VERIFICATION-principles
+TITLE: 検証設計と合否の規則
+
+[TEXT]
+MID: d1e6a4b8c2f59e0730ab147900000005
+STATEMENT: >>>
+- **対象はフローの形ではなく実装の契約適合。** 事前状態P、操作T、事後状態Qを観測し、遷移中の不変条件I、禁止遷移F、障害・中断時の回復条件Rを証明する。実装内の任意のステップ順、Shell関数名、Job名、Matrix数を要件にしない。ただし公開閉鎖→writer静止→必要保全→候補起動→readiness→公開という安全上の順序は製品契約として検証する。
+- **論理単位:** 下表の `DLV-*` は固有の検証義務・受入ケースIDである。各行の正常・拒否・境界条件を実証すること。既存の `REQ-*`/ネイティブ `TEST-*` とは別の安定した検証設計IDであり、この文書の表をソースコードのテスト登録や実行証拠と混同しない。実装時に対応する登録済みTEST-ID、実装箇所、exact-source実行結果を一対多/多対一で追跡する。
+- **独立性:** 全ケースを一本道で通す必要はない。各ケースは必要な事前状態を正規経路・不変なFixtureで独立に形成し、その事前状態も検証する。あるケースのPASSを別ケースの前提として暗黙に利用しない。複数回の中断・再開等、履歴自体が契約のケースのみその区間を連続実行する。
+- **証明層:** `L` は純粋な分岐・入力・モデルの決定的検証、`I` は実PostgreSQL/API/外部境界を模した結合検証、`H` は使い捨てUbuntu・実Ansible/Podman/systemd/OCI/プロセス・Lockを用いる検証、`E` は保護された実VM・Cloudflare・Browser・独立復元ホストの運用受入。表の `＋` は必要な証明層の併用を表す。L/IのモックのみでH/Eの性質を証明した扱いにしない。
+- **否定の証拠:** 拒否の終了コード/応答だけでなく、不可変更対象の前後identity、DB/Owner/Secret/Release、Writer、公開ゲート、durable intentを観測する。「無変更」は当該ケースで保護すべき資源に対する実測の意味とする。
+- **継続中の不変条件:** Checkpoint前後のみでは単一Writer・公開ゲート・管理接続の連続性を証明できない場合、対象区間中に観測を追加する。無根拠な時間sleep、ログ文字列だけの成功判断、別テストの副作用によるPASSは不可。
+- **証拠と認定:** ケースID、入力状態・操作意図・候補・旧identity、観測前後、遷移中の必要な不変量、成否・拒否原因、source SHA、run/attempt、Fixture/host、artifact digest、後片付けを結合する。未実装、未実行、skip、cancel、failed、inapplicableは理由とともに区別する。必須ケースが未証明なら当該検証の認定は不可。E層はCIのPASSで代替せず保護運用記録を要求する。
+- **実装・資源配置:** 論理ケースの個数とRunner/Shard数を結び付けない。正規の環境準備を再利用しても、ケース間の許可・副作用・failure isolationを検証する。CI上の成功依存は必要な成果物消費と合否認定に限定し、単なる観測順序やFixture便宜を業務上の因果依存にしない。
+<<<
+
+[[/SECTION]]
+[[SECTION]]
+MID: d1e6a4b8c2f59e0730ab147900000006
+UID: DOC-VERIFICATION-DEPLOYMENT-LIFECYCLE-VERIFICATION-observation
+TITLE: 状態観測・経路選択・Admission
+
+[TEXT]
+MID: d1e6a4b8c2f59e0730ab147900000007
+STATEMENT: >>>
+[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, Deploymentライフサイクル] の状態7軸・R0〜R8、[LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 互換更新]、[LINK: DOC-VERIFICATION-CI-CD, CI/CD] に規定された振る舞いから導く最低限の検証義務。各行について正当な許可、拒否、失敗または回復に該当する境界入力を選び、観測可能な結果と保護対象の不変性を確認する。
+
+| ケースID | 事前状態・イベント・入力 | 必須Oracle（事後条件・禁止事項） | 証明層 |
+| --- | --- | --- | --- |
+| `DLV-OBS-01` | 管理接続が未準備・認証失敗・pin不一致・観測不能 | 未配備ではなくR0。接続前後とも無変更。CloudflareとVMの観測を区別する | L＋E |
+| `DLV-OBS-02` | 外部Tunnelのみ、VM connectorのみ、両方存在、片側障害 | 存在と到達性・所有権を独立分類。別管理対象・旧Tailscaleを暗黙採用しない | L＋H＋E |
+| `DLV-OBS-03` | Hが未構築・部分構築・正常・drift・非canonical・不明 | 未構築と不明を混同せず、許可された収束またはR3/R0を選ぶ。既存資源を破壊しない | L＋H |
+| `DLV-OBS-04` | Dが未作成・新規空・既存互換・非互換・欠落・観測不能 | 到達不能をDB不存在としない。初期化済みの空DBをpristineとしない | L＋I |
+| `DLV-OBS-05` | Aが未構成・登録待ち・未準備・登録済み・旧方式・回復必要・不明 | 既存Ownerを新規Ownerと誤認せず、R5/R3/R0を区別する | L＋I |
+| `DLV-OBS-06` | Backend・Frontendの未配備・互換・非互換・故障と組合せ | 正本のB/Fマトリクスに一致。setup-onlyを通常Backendとして公開しない | L＋I |
+| `DLV-OBS-07` | Tがなし・既知pending・復旧必要・不明 | 既知はR1を優先し、不明はR0。別操作を開始せず記録を保持 | L＋H |
+| `DLV-OBS-08` | 7軸×操作意図×Admissionの全組合せと優先順位 | 一意のR0〜R6/R8または明示停止。R7を決して選ばず、各実行可能分岐の代表例を検証 | L |
+| `DLV-OBS-09` | 新規install・adopt・restore・update・maintenanceの意図差 | 同じ観測でも意図を勝手に変換しない。restoreをR4/R6へ、新規installをR2へ流さない | L＋I |
+| `DLV-OBS-10` | Preflight計画の環境・host・DB・候補・承認・期限を改変・欠落・再利用 | 別repo/owner/host/DB/source/候補と古い計画・承認を拒否しmutation前に停止 | L＋I |
+| `DLV-OBS-11` | 保護queue・host lock取得後に観測・window・candidate・releaseが変化 | 保護境界内で再照合して拒否し、旧writer/DB/Owner/公開を保つ | I＋H |
+| `DLV-OBS-12` | 未認定Full、動くtag、署名・証明・producer不一致、別repo artifact | 正しいimmutable candidate以外を適用しない。認可・出所のない証拠を採用しない | L＋I |
+<<<
+
+[[/SECTION]]
+[[SECTION]]
+MID: d1e6a4b8c2f59e0730ab147900000008
+UID: DOC-VERIFICATION-DEPLOYMENT-LIFECYCLE-VERIFICATION-bootstrap
+TITLE: R4 Bootstrap・DB初期化・再開
+
+[TEXT]
+MID: d1e6a4b8c2f59e0730ab147900000009
+STATEMENT: >>>
+[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初期配備]、[LINK: DOC-DEPLOYMENT-IAC, IaC]、[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-db不在時の再初期化r4, DB不存在時のR4] に規定された振る舞いから導く最低限の検証義務。各行について正当な許可、拒否、失敗または回復に該当する境界入力を選び、観測可能な結果と保護対象の不変性を確認する。
+
+| ケースID | 事前状態・イベント・入力 | 必須Oracle（事後条件・禁止事項） | 証明層 |
+| --- | --- | --- | --- |
+| `DLV-R4-01` | 真に未構築のVMに正当なinstall意図と承認 | host/secrets/base/auth-runtimeを正規のAnsibleで収束。APIは通常公開しない | H |
+| `DLV-R4-02` | 外部Cloudflare資源のみ既存、VM基盤なし | 外部資源を上書きせずVM側のみ構築し管理接続・公開遮断を維持 | H＋E |
+| `DLV-R4-03` | VM connectorのみ既存、外部資源・設定が部分欠落 | 同一性を再検証し不足だけ収束。別ownerのconnectorを流用しない | H＋E |
+| `DLV-R4-04` | canonicalな部分構築、既存UID/volume/Secret・roleがある | 既存同一性を保った冪等収束。Secret自動rotation・別DB削除なし | H |
+| `DLV-R4-05` | DB初期化承認がない、未確定または未認定Full | schema・ledger・Auth・Owner・公開を変更しない | I＋H |
+| `DLV-R4-06` | DB不存在と新規意図・初期化承認・Fullが確認済み | PostgreSQL17の専用logical DB、ledger、Auth schemaを正規に初期化、対象外cluster/DBを保持 | H |
+| `DLV-R4-07` | 既存clusterでlogical DBのみ不存在、旧API/Owner/Release残存 | queue＋lock内で不存在と対象同一性を再検証してDBに束縛された残存状態だけ整理。既存データがあれば停止 | I＋H |
+| `DLV-R4-08` | 初期化・schema・marker・grantの各Checkpointで中断 | 同一cluster・同一install intent・Owner未登録の証明がある場合だけ再開。証拠不明ならR0 | I＋H |
+| `DLV-R4-09` | 既存互換DB・Owner/Secretが存在する採用・再適用 | cluster・ledger・Owner・Passkey・Secret・dataを保持。登録キーを再発行しない | H |
+| `DLV-R4-10` | 非canonical構成、権限不足、認証失敗、別owner、未知DB | 既存DBと秘密を保持して安全停止。観測失敗を新規と扱わない | I＋H |
+<<<
+
+[[/SECTION]]
+[[SECTION]]
+MID: d1e6a4b8c2f59e0730ab14790000000a
+UID: DOC-VERIFICATION-DEPLOYMENT-LIFECYCLE-VERIFICATION-owner
+TITLE: R5 初回Owner登録・Activation準備
+
+[TEXT]
+MID: d1e6a4b8c2f59e0730ab14790000000b
+STATEMENT: >>>
+[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初期配備]、[LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME, Auth Runtime]、[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-初回配備, 初回配備] に規定された振る舞いから導く最低限の検証義務。各行について正当な許可、拒否、失敗または回復に該当する境界入力を選び、観測可能な結果と保護対象の不変性を確認する。
+
+| ケースID | 事前状態・イベント・入力 | 必須Oracle（事後条件・禁止事項） | 証明層 |
+| --- | --- | --- | --- |
+| `DLV-R5-01` | 正当なR5、認定済みFull pair、通常Frontend未配備 | 既存の通常Frontendとsetup-only APIだけを公開。別Worker/別setup経路を作らない | I＋H＋E |
+| `DLV-R5-02` | R5中に業務API、通常OAuth/MCP、無権限・別Originでアクセス | setup専用範囲以外拒否。Access/TLS/RP IDと公開経路の制限を観測 | I＋E |
+| `DLV-R5-03` | 初回登録キー発行・暗号化配送・有効期間 | 承認された受取公開鍵だけに引渡し、平文をログ・URL・artifactに記録せず、一度のみ消費 | I＋E |
+| `DLV-R5-04` | Ownerが正規のHTTPS UIからPasskey登録しclient確定 | Ownerは一人、Passkey・Web/iOS/内省clientが永続化。登録キー失効 | I＋E |
+| `DLV-R5-05` | 登録の重送・並行・期限切れ・途中失敗・再発行 | 二重Owner/Grantを生成せず、再発行は新承認・同一受取先/証拠の契約に従う | I＋H |
+| `DLV-R5-06` | 既存OwnerのDBを新規登録/Owner setupとして指定 | Owner・Secret・schemaは不変、setup再入場を拒否 | I＋H |
+| `DLV-R5-07` | 登録完了後のprepare-activation、途中中断・再試行 | Owner/client/設定を照合、setup-only入口と公開ゲートを閉じ、通常API clean slotに戻す。FrontendとOwnerを保持 | I＋H＋E |
+<<<
+
+[[/SECTION]]
+[[SECTION]]
+MID: d1e6a4b8c2f59e0730ab14790000000c
+UID: DOC-VERIFICATION-DEPLOYMENT-LIFECYCLE-VERIFICATION-activation
+TITLE: R6 初回Activation・既存DB採用
+
+[TEXT]
+MID: d1e6a4b8c2f59e0730ab14790000000d
+STATEMENT: >>>
+[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, Deploymentライフサイクル]、[LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Push配備]、[LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 保護された復旧] に規定された振る舞いから導く最低限の検証義務。各行について正当な許可、拒否、失敗または回復に該当する境界入力を選び、観測可能な結果と保護対象の不変性を確認する。
+
+| ケースID | 事前状態・イベント・入力 | 必須Oracle（事後条件・禁止事項） | 証明層 |
+| --- | --- | --- | --- |
+| `DLV-R6-01` | 新規DB・Owner登録済み・互換Frontend・clean slot・初回承認 | 認定済みFullを通常deployで有効化、ledger/Auth/readinessを確認。純新規に事前backupを要求しない | I＋H |
+| `DLV-R6-02` | 初回承認・DB使用承認・公開承認のいずれか不足 | 未配置を維持し、Owner/DB/Frontendに副作用を与えない | L＋H |
+| `DLV-R6-03` | API container/unit/activation link/rollbackまたはrelease残存 | 承認があってもclean slotを偽装せず停止。孤立recordを上書きしない | I＋H |
+| `DLV-R6-04` | Frontend欠落・非互換、Owner/client/Secret未検証 | R0/R5/R3で停止し、Backendだけを先行公開しない | L＋H |
+| `DLV-R6-05` | 既存互換DBの採用、保存証拠と別途承認が適切 | 専用adopt経路でDB初期化禁止、cluster・Owner・ledger・historyを保全して初回有効化 | I＋H |
+| `DLV-R6-06` | 採用対象・独立保全・Owner binding・承認が欠落/差替え | 無変更停止し、initial-install承認への読み替えを拒否 | L＋I |
+| `DLV-R6-07` | 保護window期限切れ・直前の承認/対象変更 | 候補開始前およびゲート開放直前の再照合で停止し、Owner/DBを保持 | I＋H |
+| `DLV-R6-08` | 初回起動・readiness・公開前に失敗/中断 | 公開閉のまま既知intentで安全復旧。初期化やOwner登録を再実行しない | H |
+| `DLV-R6-09` | R6成功とACTIVE判定、運用受入未完了 | ACTIVEとACCEPTEDを別管理し、独立復元・実環境受入なしに受入済み扱いにしない | L＋E |
+<<<
+
+[[/SECTION]]
+[[SECTION]]
+MID: d1e6a4b8c2f59e0730ab14790000000e
+UID: DOC-VERIFICATION-DEPLOYMENT-LIFECYCLE-VERIFICATION-update
+TITLE: R8 更新・保全・Rollback
+
+[TEXT]
+MID: d1e6a4b8c2f59e0730ab14790000000f
+STATEMENT: >>>
+[LINK: DOC-DEPLOYMENT-UPDATE-FLOW, Backend互換更新]、[LINK: DOC-DEPLOYMENT-BACKUP, Backup]、[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, Deploymentライフサイクル] に規定された振る舞いから導く最低限の検証義務。各行について正当な許可、拒否、失敗または回復に該当する境界入力を選び、観測可能な結果と保護対象の不変性を確認する。
+
+| ケースID | 事前状態・イベント・入力 | 必須Oracle（事後条件・禁止事項） | 証明層 |
+| --- | --- | --- | --- |
+| `DLV-R8-01` | 現稼働と同一Digestの再適用 | readiness・release/Quadlet/identityを再検査し、無条件のAPI再起動・backup・DB変更をしない | H |
+| `DLV-R8-02` | 同一DigestでQuadlet linkだけdrift | canonical linkのみ修復し、writer/process/Releaseを維持 | H |
+| `DLV-R8-03` | 候補のAPI epoch、persistence、migration fingerprint、Auth schemaが不一致 | image-only更新を一切許可せず、既存Writer/DB/Owner不変で停止 | L＋I＋H |
+| `DLV-R8-04` | 証明済み互換Backend digest更新、公開Frontend互換 | 旧identityとcandidateを記録して正常切替。単一Writer、DB/Volume/ledger/dataを維持 | I＋H |
+| `DLV-R8-05` | Frontendのみ更新、Backend unchanged、互換と認定あり | Backend/DBを更新せずFrontendを独立適用。非互換・未認証は拒否 | L＋I＋E |
+| `DLV-R8-06` | Backend変更前にBackup Executor未設定/未起動 | 保全未成立としてCandidate起動前に拒否し既存Writerを復旧 | I＋H |
+| `DLV-R8-07` | Console保存先・active revisionが未設定/利用不可 | 必要保全が証明できなければ更新拒否。初回Activationには同条件を課さない | I＋H |
+| `DLV-R8-08` | Backupのhost lock取得、writer静止、ゲート閉鎖 | lock/Executorを共用し、独立した並行writerなしで保全。静止前に暗号文成功扱いにしない | I＋H |
+| `DLV-R8-09` | 暗号化・manifest/sha256・保持・公開receipt | 暗号文を検証し、source/candidate/revisionとoff-VM結果を結合。HTTP受理だけで成功にしない | I＋H |
+| `DLV-R8-10` | 副保存先だけ失敗し、規定された独立mountの保全は成功 | 正本の許容条件に限り更新可能。失敗した転送・保存先を成功と偽装しない | I＋H |
+| `DLV-R8-11` | 必要なoff-VM保全・fingerprint検証が失敗 | Candidate起動禁止、旧Writer/公開を復旧し、失敗・不明runの記録を保持 | I＋H |
+| `DLV-R8-12` | 正常更新後のDB・history・Volume・Writer・Release観測 | schema変更なし、DB内容・データ永続性と新Digestのreadinessを確認 | H |
+| `DLV-R8-13` | Better Authの互換更新と同一Digest再適用 | Owner Session、署名鍵、schema、設定・clientを維持し、発行済みSessionを有効に保つ | I＋H |
+| `DLV-R8-14` | 候補起動・readiness失敗、旧Writerは健全 | 旧Digest/Quadlet/release/Ownerを復旧し、Candidateを公開しない | H |
+| `DLV-R8-15` | durable pending作成後のcontroller SIGKILL、再実行 | 同じ記録と実状態に基づき再開/切戻し。pending解消、Writer/DB保持、新規更新を混入させない | I＋H |
+| `DLV-R8-16` | 同一source・digest・対象・intentの重複通知/並行起動 | 同じ承認済み対象への副作用は高々1回。失敗後の正規再試行は許す | L＋I＋H |
+<<<
+
+[[/SECTION]]
+[[SECTION]]
+MID: d1e6a4b8c2f59e0730ab147900000010
+UID: DOC-VERIFICATION-DEPLOYMENT-LIFECYCLE-VERIFICATION-recovery
+TITLE: R1・R2・R3・復旧時の保証
+
+[TEXT]
+MID: d1e6a4b8c2f59e0730ab147900000011
+STATEMENT: >>>
+[LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 復旧引き渡し]、[LINK: DOC-DEPLOYMENT-BACKUP, Backup]、[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, Deploymentライフサイクル] に規定された振る舞いから導く最低限の検証義務。各行について正当な許可、拒否、失敗または回復に該当する境界入力を選び、観測可能な結果と保護対象の不変性を確認する。
+
+| ケースID | 事前状態・イベント・入力 | 必須Oracle（事後条件・禁止事項） | 証明層 |
+| --- | --- | --- | --- |
+| `DLV-REC-01` | 既知のpending/committed、未知・不完全・別repoのjournal | 既知の同一操作のみ再開/復旧。未知・異対象は証拠保持と安全停止 | L＋I＋H |
+| `DLV-REC-02` | Stop・gate・Quadlet・release復旧の各外部操作失敗 | 無理に成功宣言せずdurable intent維持。既存Writer確認できない間ゲートは閉 | I＋H |
+| `DLV-REC-03` | 正常復旧後の再実行とcommitted journal再実行 | 旧Writerの不要な再起動・Release変更・過剰なsnapshot削除なし | L＋I |
+| `DLV-REC-04` | BackupでSIGKILL・API停止・Executor再起動 | 復旧intentとrunをreconcile、Writerと公開を安全復旧。UNKNOWNを成功にしない | I＋H |
+| `DLV-REC-05` | VM/DB喪失、独立暗号化Backupと復号鍵によるR2 | 隔離先でDB/history、ledger、Auth、role、Secretを検証。新Ownerや新DB初期化に流用しない | I＋H＋E |
+| `DLV-REC-06` | 復元先のcluster/OID変化、source receiptとtarget fingerprint | source/targetを正確に別個識別し、選択した保全点・復旧操作を照合 | I＋H |
+| `DLV-REC-07` | R2後のR3公開handoff、承認済み対象・window・candidate | 元Writer停止証拠と復元済みOwner/DB、互換Frontendを照合し、既存deploy経路のみ起動 | I＋H＋E |
+| `DLV-REC-08` | 復旧handoffの改変・失効・別host・源Writer再出現 | 公開とExecutor再開を拒否し、復元データ・証拠を保持。R6/R4に迂回しない | L＋I＋H |
+| `DLV-REC-09` | 復元したBackup ExecutorのQUEUED/RUNNING/UNKNOWN・資格情報 | 自動再実行禁止。元Executorの遮断、run/slot/revision・保存先再照合後だけ再開 | I＋H＋E |
+| `DLV-REC-10` | 本番VM再起動・管理接続喪失・回復 | Unknown intentならfail closed。管理SSHと製品公開の独立性、releaseとOwner保持 | H＋E |
+<<<
+
+[[/SECTION]]
+[[SECTION]]
+MID: d1e6a4b8c2f59e0730ab147900000012
+UID: DOC-VERIFICATION-DEPLOYMENT-LIFECYCLE-VERIFICATION-invariants
+TITLE: 全遷移に共通する不変条件・最終受入
+
+[TEXT]
+MID: d1e6a4b8c2f59e0730ab147900000013
+STATEMENT: >>>
+[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, Deploymentライフサイクル]、[LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 更新]、[LINK: DOC-VERIFICATION-CI-CD, CI/CD] に規定された振る舞いから導く最低限の検証義務。各行について正当な許可、拒否、失敗または回復に該当する境界入力を選び、観測可能な結果と保護対象の不変性を確認する。
+
+| ケースID | 事前状態・イベント・入力 | 必須Oracle（事後条件・禁止事項） | 証明層 |
+| --- | --- | --- | --- |
+| `DLV-INV-01` | 全Writer変更・Backup・Rollback・復旧遷移の進行中 | 事後だけでなく排他区間中の同時Writer数は最大1。複数Writerになり得る経路を拒否 | H |
+| `DLV-INV-02` | 製品公開ゲート閉鎖から公開再開まで | API停止/Backup/Restoreより前にlistenerとforwarderが閉じ、既存接続も切断。ready/承認前に開かない | H＋E |
+| `DLV-INV-03` | 更新・失敗・Rollback・Setup・メンテナンス中 | 基盤Tunnel/管理SSHを製品公開ゲートに連動停止せず、保護された管理経路を維持 | H＋E |
+| `DLV-INV-04` | host lock競合、並行Backup・配備・Owner/Frontend操作 | 共有production slotとhost lockを尊重し、後続は安全停止・待機・再判定。排他抜けを認めない | I＋H |
+| `DLV-INV-05` | 実行中断・CI失敗・artifact不在・証拠流用 | 必要な検証を未実施/スキップ/取消/失敗ならPASSにしない。run/attempt/source/identityを束縛 | L＋H |
+| `DLV-INV-06` | 認証・DB・Backup・Cloudflare credentialと失敗証拠 | 生秘密・登録キー・原稿本文がログ・Artifact・Preflightへ漏れない。最小権限と対象IDを保持 | L＋I＋H |
+| `DLV-INV-07` | 同じFixtureでのCleanup、各契約の独立再実行 | 秘密・mount・container/volume・user/ACL・host mappingが残らず、先行テストの成功状態を暗黙利用しない | H |
+| `DLV-INV-08` | 公開済みBackendとFrontendの運用受入 | 実VM、Cloudflare Access/SSH/pin、Owner Passkeyログイン、許可・拒否、reboot、外部healthを確認 | E |
+| `DLV-INV-09` | ACTIVEからACCEPTED、通常自動更新の許可 | 独立ホストでの実Backup/復元、RPO/RTOと資格情報を受け入れるまでACCEPTEDにしない | E |
+| `DLV-INV-10` | 既知状態・経路に属さない操作、廃止R7や旧cutover | 新しい互換migration/cutover/二重controllerを自動生成・迂回採用しない | L＋I |
+<<<
+
+[[/SECTION]]
+[[SECTION]]
+MID: d1e6a4b8c2f59e0730ab147900000014
+UID: DOC-VERIFICATION-DEPLOYMENT-LIFECYCLE-VERIFICATION-faults
+TITLE: 中断注入と事前・事後・途中の検証
+
+[TEXT]
+MID: d1e6a4b8c2f59e0730ab147900000015
+STATEMENT: >>>
+状態遷移契約を網羅するため、以下の故障Checkpointと負ケースを各関連ケースに紐付ける。全てのCheckpointで重量級の実ホストE2Eを繰り返す義務ではない。正常・失敗・再実行の境界を決定的L/Iで広く検証し、プロセス・systemd・Volume・公開遮断の境界に固有の失敗をHで代表実証する。
+
+| 分類 | 必ず分離して検証する故障条件 | 期待する結果 |
+| --- | --- | --- |
+| F0 Admission前 | 未認証、証明欠落、非互換、観測不明、期限切れ | 実資源無変更・理由を示す安全停止 |
+| F1 Lockと計画再観測 | 競合、別host/DB/source/Owner、同時通知、失効 | 新操作不実施・承認流用禁止・既存記録保持 |
+| F2 Quiesce前後 | 公開遮断失敗、既存接続の残存、API停止失敗、controller中断 | 単一Writer維持・不明時fail-closed・durable intent保持 |
+| F3 保全前後 | Executor・Console・独立保存先未設定、暗号化/manifest/fingerprint/転送失敗 | 候補未起動・旧Writer復旧・必要runの失敗/不明記録を保持 |
+| F4 Candidate配置・起動 | Quadlet不一致、systemdエラー、起動不能・不健康 | 正しい旧identityへrollback、readyまで非公開 |
+| F5 公開直前 | 承認window失効、候補/Frontend/DB・Auth identity変化、元Writer再出現 | 公開拒否・証拠保全・必要時rollbackまたは明示復旧 |
+| F6 Commit前後 | Release書込み・fsync・journal cleanup失敗、runner/SSH消失 | 新旧とdurable intentを再照合、二重適用せず復旧 |
+| F7 復旧・再起動 | 旧Writer不健康、復旧コマンド失敗、未知record、DB/Secret復元不足 | 推測によるゲート開放を禁止。管理接続維持とR0/R1/R3再判定 |
+
+各故障では、失敗箇所の直後に何が変更されたか、何を維持したか、次の合法操作が何かを観測する。「期待したエラーが出た」だけでは不変条件を証明しない。障害注入のためだけに本番のsystemd・Ansible・Backupの挙動を変更しない。
+<<<
+
+[[/SECTION]]
+[[SECTION]]
+MID: d1e6a4b8c2f59e0730ab147900000016
+UID: DOC-VERIFICATION-DEPLOYMENT-LIFECYCLE-VERIFICATION-ownership
+TITLE: 検証義務と既存検証群の対応・重複排除
+
+[TEXT]
+MID: d1e6a4b8c2f59e0730ab147900000017
+STATEMENT: >>>
+以下は現行mainで確認できる**実装上の候補**であって、設計正本や全ケース充足の認定ではない。実装移行時に各 `DLV-*` へ登録済みTEST-IDと実際の証明結果を接続する。
+
+| 対応するケース群 | 現行の検証候補 | 主たる証明責務・統合方針 |
+| --- | --- | --- |
+| OBS | `scripts/deployment/preflight/plan.test.mjs`、`deploy/ansible/test_preflight_observe.py`、Admission Contract | 全状態・意図・Admissionの経路表を独立Oracleと照合。観測不能・無変更拒否を含む |
+| R4 | `.github/workflows/push-host.yml`、`deploy/ansible/test_owner_setup.py`、App/Auth Fixture | 初期化・基盤・既存同一性の境界。App/Authで同じ汎用拒否を二重実行することを必須にしない |
+| R5 | `deploy/ansible/test-push-auth-lifecycle.sh`、Owner Setup、API setup tests | 合成OIDCのSession証拠と正規Passkey/UI受入を明示的に区別 |
+| R6 | `deploy/ansible/test-push-app-lifecycle.sh`、`scripts/deployment/admission/contract.test.mjs` | 正常初回・失敗時保存・既存DB採用。R5の登録手順全体を毎回繰り返さない |
+| R8 | App/Auth Fixture、`scripts/deployment/lifecycle/app-contract.test.mjs` | 汎用Digest/Backup/rollbackは一つの主証拠、Auth固有のSession/key/schemaは追加の独立証拠 |
+| REC | `scripts/deployment/recovery/recovery.test.mjs`、`scripts/deployment/recovery/backup.test.mjs`、`.github/workflows/push-backup.yml` | 分岐・境界はL/I、実SIGKILL/プロセスはH、独立復旧受入はE |
+| INV | Publication Gate Fixture、disposable Lifecycle、保護実サービス受入 | 単一Writer/閉ゲート/管理経路を遷移中に観測。実VM・Cloudflareの成功はEで別証拠 |
+
+**移行前後の必要条件:** 廃止・統合する旧テストが証明していた条件をDLVのどのケースでどの新実装・証拠が引き継ぐか、旧→新の対応をPRごとに示す。同じ判定の重複は削減してよいが、独立信頼境界での再観測や保証に必要な組合せを削減してはならない。単にファイル・Workflowの文字列形状を固定する静的テストは、正当な安全性のOracleへ置換する。
+<<<
+
+[[/SECTION]]
+[[SECTION]]
+MID: d1e6a4b8c2f59e0730ab147900000018
+UID: DOC-VERIFICATION-DEPLOYMENT-LIFECYCLE-VERIFICATION-closure
+TITLE: 全量確定の判定と後続実装の受入
+
+[TEXT]
+MID: d1e6a4b8c2f59e0730ab147900000019
+STATEMENT: >>>
+本書が所有する検証義務は上記6群の `74` ケースIDと故障Checkpoint F0〜F7、各ケースの証明層で構成する。経路選択R0/R1/R2/R3/R4/R5/R6/R8、R7の禁止、7つの観測軸、初回導入・更新・バックアップ・復旧・外部受入を網羅する。個々のケースに属する正常/拒否/失敗の境界値は、ケース内の必要Oracleを省略せずパラメータ化してよい。
+
+実装着手条件は、この検証設計を正本として承認し、対象ケースと実装・証明の分担を明示すること。段階移行時は、移行対象ケースの旧証明を削除する前に、新旧の同等以上の証明と当該exact-headの実測成功を取得する。対象外のケースは従来のゲートを維持する。認定集約は全必須ケースを現在の対象source/実行に結び付け、`PASS`、`FAIL`、`NOT_RUN`、`SKIPPED`、`CANCELLED`、`BLOCKED`、`NOT_APPLICABLE`を区別し、不足をfail-closedにする。
+
+CIの物理分割数・Matrix・workflow名・具体的なActor実装は本書で固定しない。性能比較はsource-boundな同等ケース集合、各ケースの成否・契約網羅性、クリティカルパス、総Runner時間を揃えて行う。E層で必要な実VM/Cloudflare/独立復元の受入は、PR CIだけでは完了しない。設計に明記された別承認の非互換保守を通常更新のFixtureに紛れ込ませない。
+<<<
+
+[[/SECTION]]
