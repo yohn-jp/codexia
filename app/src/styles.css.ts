@@ -229,41 +229,6 @@ globalStyle('.proposal-card pre', {
   overflowWrap: 'anywhere',
 });
 globalStyle('.proposal-actions', { display: 'flex', flexWrap: 'wrap', gap: '0.5rem' });
-globalStyle('.scratch-panel', {
-  marginTop: '0.6rem',
-  border: '1px solid var(--line)',
-  borderRadius: '0.45rem',
-  background: 'var(--scratch-bg)',
-});
-globalStyle('.scratch-panel summary', { minHeight: '2.7rem', padding: '0.7rem', color: 'var(--muted)', cursor: 'pointer' });
-globalStyle('.scratch-panel textarea', {
-  width: 'calc(100% - 1.2rem)',
-  minHeight: '5.5rem',
-  margin: '0 0.6rem 0.6rem',
-  resize: 'vertical',
-  fontSize: '0.92rem',
-});
-globalStyle('.scratch-attachment-picker', {
-  display: 'grid',
-  gap: '0.35rem',
-  margin: '0.4rem 0.6rem',
-  color: 'var(--muted)',
-  fontSize: '0.84rem',
-});
-globalStyle('.scratch-recovery-list', { display: 'grid', gap: '0.4rem', margin: '0.5rem 0.6rem', padding: '0', listStyle: 'none' });
-globalStyle('.scratch-recovery-list li', {
-  display: 'flex',
-  flexWrap: 'wrap',
-  alignItems: 'center',
-  gap: '0.35rem',
-  justifyContent: 'space-between',
-  padding: '0.45rem',
-  border: '1px solid var(--line)',
-  borderRadius: '0.35rem',
-  fontSize: '0.78rem',
-  overflowWrap: 'anywhere',
-});
-globalStyle('.scratch-recovery-list li span', { flex: '1 1 12rem' });
 globalStyle('.proposal-review, .contribution-host', {
   margin: '1rem 0',
   padding: '1rem',

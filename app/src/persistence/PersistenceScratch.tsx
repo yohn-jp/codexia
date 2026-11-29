@@ -2,6 +2,7 @@ import { Button } from '../ui/Button';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import type { BrowserJournal, ScratchPayloadReference, ScratchPayloadWrite, ScratchSnapshot } from '../storage/journal';
+import * as scratch from './PersistenceScratch.css';
 
 interface ScratchNoteRequest {
   idempotencyKey: string;
@@ -405,10 +406,11 @@ export function PersistenceScratch({
   }
   const pendingMatchesCurrent = Boolean(draft.pendingNoteRequest && draft.pendingNoteRequest.contentGeneration === draft.contentGeneration);
   return (
-    <details className="scratch-panel">
-      <summary>スクラッチ · {protectedGeneration === draft.generation ? 'Draft を保護済み' : '記録中'}</summary>
+    <details className={`scratch-panel ${scratch.panel}`}>
+      <summary className={scratch.summary}>スクラッチ · {protectedGeneration === draft.generation ? 'Draft を保護済み' : '記録中'}</summary>
       <label htmlFor="pg-scratch">本文に含まれないメモ</label>
       <textarea
+        className={scratch.note}
         id="pg-scratch"
         value={draft.text}
         disabled={loading || saving}
