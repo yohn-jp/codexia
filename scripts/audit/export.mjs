@@ -242,8 +242,12 @@ export function renderIndex(manifest, { base = '' } = {}) {
   const empty = manifest.branches.length ? '' : '<div class="cx-pages-empty"><h2>No branch snapshots</h2><p>No remote branch snapshots were recorded in this generation.</p></div>';
   const mainBranch = manifest.branches.find(branch => branch.branch === 'main');
   const mainSnapshot = mainBranch && manifest.snapshots[mainBranch.sha];
+  const mainDocs = mainSnapshot?.outputs?.find(item => item.name === 'repomix-docs.json');
+  const mainDocsAction = mainDocs ? downloadLink(base + 'snapshots/' + mainBranch.sha + '/', mainDocs.name,
+    'codexia-' + mainBranch.sha + '-repomix-docs.json', 'Download main docs Repomix · ' + sizeLabel(mainDocs.bytes),
+    'cx-pages-action cx-pages-action--primary') : '';
   const mainAction = mainBranch && mainSnapshot?.status !== 'blocked'
-    ? '<div class="cx-pages-actions"><a class="cx-pages-action" href="' + escapeHtml(base + 'snapshots/' + mainBranch.sha + '/') + '">Open main snapshot</a></div>'
+    ? '<div class="cx-pages-actions"><a class="cx-pages-action" href="' + escapeHtml(base + 'snapshots/' + mainBranch.sha + '/') + '">Open main snapshot</a>' + mainDocsAction + '</div>'
     : '';
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Codexia source audit</title></head><body><main><div class="cx-pages-container cx-pages-main"><header class="cx-pages-hero"><h1>Source Audit</h1><p class="cx-pages-lede">Branch source snapshots and selected review materials.</p><details class="cx-pages-disclosure"><summary>How to read these exports</summary><div class="cx-pages-disclosure-content"><p>This is source review material, not release certification. Historical evidence and vendored agent skills are excluded; manifests list excluded files. Partial exports omit additional files, and blocked snapshots have no downloadable source. Branches may advance between refreshes.</p></div></details><div class="cx-pages-meta"><span class="cx-pages-meta-label">Observed</span><time datetime="' + escapeHtml(manifest.observedAt) + '">' + escapeHtml(manifest.observedAt) + '</time><span class="cx-pages-meta-label">Repomix</span><span>' + REPOMIX_VERSION + '</span></div><div class="cx-pages-actions">' + downloadLink(base, 'manifest.json', 'codexia-branches.json', 'Download branch index', 'cx-pages-action cx-pages-action--primary') + '</div></header><section aria-label="Observed branches"><h2>Observed branches</h2>' + mainAction + empty + (manifest.branches.length ? '<ul class="cx-pages-branch-list">' + branches + '</ul>' : '') + '</section></div></main></body></html>';
 }
@@ -269,6 +273,19 @@ export function buildPortal({ root, site, cache, executable, heads, observedAt =
       assert.ok(bytes <= maxSite, 'Pages size budget exceeded');
       mkdirSync(dirname(dest), { recursive: true });
       cpSync(cached, dest, { recursive: true, errorOnExist: true, force: false });
+      // Project the security-filtered exact Git snapshot, not the working tree.
+      if (heads.some(head => head.branch === 'main' && head.sha === sha)) {
+        const full = JSON.parse(readFileSync(join(dest, 'repomix.json'), 'utf8'));
+        const docs = Object.fromEntries(Object.entries(full.files).filter(([path]) => path.startsWith('docs/')));
+        if (Object.keys(docs).length) {
+          const data = Buffer.from(json({ audit: { ...full.audit, scope: 'docs/' }, files: docs }));
+          bytes += data.length;
+          assert.ok(bytes <= maxSite, 'Pages size budget exceeded');
+          writeFileSync(join(dest, 'repomix-docs.json'), data, { flag: 'wx' });
+          result = { ...result, outputs: [...result.outputs, { name: 'repomix-docs.json', bytes: data.length, sha256: hash(data) }] };
+          writeFileSync(join(dest, 'manifest.json'), json(result));
+        }
+      }
       manifest.snapshots[sha] = { status: result.status, fileCount: result.files.length, excludedCount: result.excluded.length, outputs: result.outputs };
     } catch (error) {
       rmSync(dest, { recursive: true, force: true });
