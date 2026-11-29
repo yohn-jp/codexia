@@ -143,7 +143,6 @@
     "scripts/deployment/admission/validate.test.mjs",
     "scripts/deployment/admission/certificate.test.mjs",
     "scripts/deployment/admission/contract.test.mjs",
-    "scripts/deployment/admission/documentation.test.mjs",
     "scripts/deployment/recovery/backup.test.mjs",
     "scripts/deployment/recovery/recovery.test.mjs",
     "scripts/deployment/handoff/backend-contract.test.mjs",
