@@ -15,7 +15,7 @@ import (
 func TestGitHubObservationOverlapsIndependentWorkflowReads(t *testing.T) {
 	for _, history := range []bool{false, true} {
 		t.Run(map[bool]string{false: "definitions", true: "history"}[history], func(t *testing.T) {
-			var arrived atomic.Int32
+			var arrived atomic.Int64
 			allArrived := make(chan struct{})
 			g := newTestGitHub(t, func(w http.ResponseWriter, r *http.Request) {
 				if r.Method != http.MethodGet {
@@ -25,7 +25,7 @@ func TestGitHubObservationOverlapsIndependentWorkflowReads(t *testing.T) {
 				}
 				switch {
 				case strings.Contains(r.URL.Path, "/actions/workflows/"):
-					if arrived.Add(1) == int32(len(githubWorkflows)) {
+					if arrived.Add(1) == int64(len(githubWorkflows)) {
 						close(allArrived)
 					}
 					select {
