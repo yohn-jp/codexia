@@ -52,6 +52,22 @@ test('protected deployment rejects absent, foreign and stale target identities',
   ]) await assert.rejects(() => readDeploymentConfiguration({ ...base, ...value }));
 });
 
+test('unprotected main candidate has no protected target and needs downstream attestation', async () => {
+  const candidate = {
+    ...context, GITHUB_EVENT_NAME: 'workflow_run', CODEXIA_CONFIGURATION_MODE: 'candidate',
+    CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: '',
+  };
+  const proposed = await readDeploymentConfiguration(candidate);
+  assert.equal(proposed.identity, expected);
+  assert.equal(proposed.mode, 'candidate');
+  await assert.rejects(() => readDeploymentConfiguration({
+    ...candidate, CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: JSON.stringify(protectedTarget),
+  }));
+  await assert.rejects(() => readDeploymentConfiguration({
+    ...candidate, GITHUB_EVENT_NAME: 'workflow_dispatch',
+  }));
+});
+
 test('fixture is explicit, confined to PR and cannot qualify as production', async () => {
   const fixture = {
     ...context, GITHUB_EVENT_NAME: 'pull_request', CODEXIA_CONFIGURATION_MODE: 'fixture',

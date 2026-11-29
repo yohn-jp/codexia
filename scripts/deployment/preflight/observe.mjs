@@ -29,7 +29,8 @@ function candidateIdentity(backend, frontend, authSchemas, context) {
   assert.equal(identity.apiEpoch, ui.apiEpoch, 'Candidate artifacts do not form a compatible Full pair');
   assert.ok(parsePublicFrontendConfigIdentity(ui.oauthConfigIdentity), 'Candidate frontend has no certified OAuth contract');
   if (context.configIdentity !== undefined &&
-      (ui.deploymentConfigIdentity !== context.configIdentity || ui.deploymentConfigMode !== 'repository')) {
+      (ui.deploymentConfigIdentity !== context.configIdentity ||
+        !['repository', 'candidate'].includes(ui.deploymentConfigMode))) {
     throw new Error('Candidate frontend is not certified for the protected repository configuration');
   }
   assert.ok(Array.isArray(authSchemas) && authSchemas.length > 0 &&

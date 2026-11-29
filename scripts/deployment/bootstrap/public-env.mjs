@@ -41,10 +41,15 @@ export async function readDeploymentConfiguration(env = process.env) {
   if (mode === 'fixture') {
     if (env.GITHUB_EVENT_NAME !== 'pull_request' || values[0] !== 'https://codexia.example.test' ||
         values[1] !== 'codexia-ssh.example.test') throw new Error('Nonproduction configuration is restricted to the explicit PR fixture');
+  } else if (mode === 'candidate') {
+    // The unprivileged main artifact producer has no protected Environment.
+    // Its identity is a proposal, not deployment authority. The protected
+    // consumer must verify it against the signed-off target before publishing.
+    if (env.GITHUB_EVENT_NAME !== 'workflow_run' || env.CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET) {
+      throw new Error('Unprotected candidate configuration must originate from the main-source artifact producer');
+    }
   } else if (mode === 'repository') {
     if (env.GITHUB_EVENT_NAME === 'pull_request') throw new Error('PR runs cannot use production deployment configuration');
-    // The derived protected target cannot attest a newer source change alone;
-    // source freshness is separately checked at the protected admission gate.
   } else {
     throw new Error('Explicit deployment configuration mode is required');
   }
