@@ -206,7 +206,7 @@ run_playbook() {
     rootless cat "$timings" > "$tmp/deploy-transaction.timings" || return 1
     rootless rm -- "$timings" || return 1
     while read -r phase duration_ms; do
-      [[ "$phase" =~ ^(lock_acquire|locked_admission|reapply|backup_admission|transaction_prepare|quiesce|backup|auth_schema|candidate_start|publication|commit|failed_transition|rollback)$ &&
+      [[ "$phase" =~ ^(lock_acquire|locked_admission|reapply|backup_admission|transaction_prepare|quiesce|backup|auth_schema|candidate_start|publication|commit|failed_transition|rollback|detail_(quiesce_stop|candidate_(install|reload|start|inspect)|rollback_(total|gate_close|stop|install|reload|reset_failed|start|inspect|gate_open|release|backup|cleanup)))$ &&
          "$duration_ms" =~ ^[0-9]+$ ]] || return 1
       echo "LIFECYCLE_DEPLOY_TIMING stage=$name phase=$phase duration_ms=$duration_ms" |
         tee -a "$RUNNER_TEMP/codexia-push-app-lifecycle/deploy-transaction-timings-bounded.log"
@@ -324,6 +324,13 @@ observations.push({checkpoint:key,apiContainer,apiImage,apiHealth,apiUnit,quadle
   volumes:{postgres:{name:pgVolume,mountpoint:pgMount,createdAt:pgCreated},data:{name:dataVolume,mountpoint:dataMount,createdAt:dataCreated},history:{name:historyVolume,mountpoint:historyMount,createdAt:historyCreated}},apiWriterCount:Number(apiCount),databaseSentinel:sentinel});
 report.updatedAt=new Date().toISOString();fs.writeFileSync(path,JSON.stringify(report,null,2)+'\n',{mode:0o600});
 NODE
+  # OCI health history is diagnostic only. Do not export probe output or
+  # container environment; missing/rotated observations are explicit.
+  if ! rootless_podman inspect --format '{{json .Created}}|{{json .State.StartedAt}}|{{json .State.Health.Log}}' "$container_id" |
+    node "$repo_root/scripts/performance/oci-startup.mjs" "$key" "$container_id" |
+    tee -a "$RUNNER_TEMP/codexia-push-app-lifecycle/oci-startup-bounded.log"; then
+    echo "OCI health history unavailable for $key" >&2
+  fi
   # Collect only fixed startup milestones after the existing runtime proof.
   # Performance evidence is separate from acceptance and must not leak logs.
   local api_timestamps api_unit_timestamps

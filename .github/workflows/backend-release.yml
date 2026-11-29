@@ -96,6 +96,7 @@ on:
       - docs/deployment/IAC.sdoc
       - scripts/deployment/lifecycle/app*.mjs
       - scripts/performance/api-startup.mjs
+      - scripts/performance/oci-startup.mjs
       - scripts/deployment/lifecycle/auth-oidc.mjs
       - scripts/verification/runtime/better-auth-fixture.sh
   workflow_run:

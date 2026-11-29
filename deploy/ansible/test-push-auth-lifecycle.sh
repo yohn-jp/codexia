@@ -124,9 +124,11 @@ ENV NODE_EXTRA_CA_CERTS=/fixture-ca.crt
 DOCKERFILE
   sudo install -o codexia -g codexia -m 0644 "$tmp/auth.Dockerfile" "$auth_context/Dockerfile"
   primary_image=$(build_auth_candidate auth-primary)
-  update_image=$(build_auth_candidate auth-update)
-  failed_image=$(build_auth_candidate auth-failed)
-  [[ "$primary_image" != "$update_image" && "$primary_image" != "$failed_image" && "$update_image" != "$failed_image" ]]
+  if [[ "${1:-auth}" == auth ]]; then
+    update_image=$(build_auth_candidate auth-update)
+    failed_image=$(build_auth_candidate auth-failed)
+    [[ "$primary_image" != "$update_image" && "$primary_image" != "$failed_image" && "$update_image" != "$failed_image" ]]
+  fi
   rootless_podman run -d --name codexia-lifecycle-proxy --userns=keep-id:uid=1000,gid=1000 \
     --user 1000:1000 --network codexia --read-only --cap-drop=all --security-opt=no-new-privileges \
     --volume "$proxy_context:/fixture:ro" --entrypoint=node "$primary_image" \
