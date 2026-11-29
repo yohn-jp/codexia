@@ -1,17 +1,17 @@
 flowchart LR
-    SRC["GitHub main"] --> CI["Verify / exact-source certificate"]
-    CI --> ART["Certified immutable Full Backend / Frontend"]
-    ART --> LOCAL["VM-local common deployment admission"]
-    OP["Operator / independent SSH"] --> LOCAL
-    FUTURE["Future R8 Actions adapter"] -.-> MANAGEMENT["Dedicated Access Service Auth / Tunnel / pinned SSH"]
+    SRC["GitHub main"] --> CI["Verify・exact-source認定"]
+    CI --> ART["認定済み不変Full Backend・Frontend"]
+    ART --> LOCAL["VM内の共通配備受付"]
+    OP["運用者・独立SSH"] --> LOCAL
+    FUTURE["将来のR8 Actions起動"] -.-> MANAGEMENT["専用Access Service Auth・Tunnel・固定SSH host key"]
     MANAGEMENT -.-> LOCAL
-    LOCAL --> ANS["Ansible desired state + host lock"]
+    LOCAL --> ANS["Ansible所望状態・host lock"]
     ANS --> POD["Rootless Podman Quadlet"]
-    POD --> PG[("PostgreSQL application DB")]
-    OP --> BOOT["Node Bootstrap / official cf Device Flow"]
+    POD --> PG[("PostgreSQL製品DB")]
+    OP --> BOOT["一時Node.js Bootstrap・公式cf Device Flow"]
     BOOT --> TOFU["OpenTofu"]
-    TOFU --> STATE[("PostgreSQL dedicated encrypted State DB")]
-    TOFU --> EDGE["Tunnel / DNS / Access / empty Worker"]
-    LOCAL --> UI["Publish certified Frontend assets"]
-    EDGE --> PUBLICATION["Independent product publication gate"]
+    TOFU --> STATE[("PostgreSQL専用暗号化State DB")]
+    TOFU --> EDGE["Tunnel・DNS・Access・空Worker"]
+    LOCAL --> UI["認定済みFrontend資産を公開"]
+    EDGE --> PUBLICATION["独立した製品公開ゲート"]
     PUBLICATION --> POD
