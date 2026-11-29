@@ -295,6 +295,10 @@ cleanup() {
   local status=$?
   trap - EXIT
   set +e
+  if [[ -n "${s3_prepare_pid:-}" ]]; then
+    kill -TERM "$s3_prepare_pid" 2>/dev/null || true
+    wait "$s3_prepare_pid" 2>/dev/null || true
+  fi
   if [[ "$backup_mounted" == true ]] || rootless mountpoint -q "$fixture_home/.local/state/codexia-backup-mount" 2>/dev/null; then
     rootless fusermount3 -u "$fixture_home/.local/state/codexia-backup-mount" || cleanup_failed "$LINENO" 'SSHFS unmount'
     rootless mountpoint -q "$fixture_home/.local/state/codexia-backup-mount" && cleanup_failed "$LINENO" 'SSHFS mount remains'
@@ -383,9 +387,13 @@ cleanup() {
   if [[ -f "$tmp/cleanup-errors.log" ]]; then
     redact_log "$tmp/cleanup-errors.log" "$RUNNER_TEMP/codexia-push-app-lifecycle/cleanup-errors-bounded.log"
   fi
+  if [[ -n "${backend_prefetch_pid:-}" ]]; then
+    kill "$backend_prefetch_pid" 2>/dev/null || true
+    wait "$backend_prefetch_pid" 2>/dev/null || true
+  fi
   rm -rf -- "$tmp" || cleanup_failed "$LINENO"
   node - "$report" "$status" "$cleanup_status" <<'NODE'
-const fs=require('node:fs');const [path,status,cleanup]=process.argv.slice(2);try{const r=JSON.parse(fs.readFileSync(path,'utf8'));r.cleanup={status:Number(cleanup)===0?'PASS':'FAIL',exitCode:Number(cleanup)};r.states ||= {};if(Number(cleanup)===0)r.states.fixture_cleanup={status:'PASS',detail:'fixture resources removed'};else r.states.fixture_cleanup={status:'FAIL',detail:'fixture cleanup left a resource or mount'};if(Number(status)!==0&&r.states.backup_remote_filesystem?.status==='IN_PROGRESS')r.states.backup_remote_filesystem={status:'NOT_CHECKED',detail:'deployment did not reach backup artifact creation'};r.logs=fs.readdirSync(require('node:path').dirname(path)).filter(name=>name.endsWith('-bounded.log')).map(name=>({file:name,redacted:true}));if(Number(cleanup)!==0)r.status='FAIL';else if(Number(status)===78)r.status='NOT_CHECKED';else if(Number(status)!==0)r.status=r.status==='NOT_CHECKED'?'NOT_CHECKED':'FAIL';else {const app=['first_activation','same_digest_reapply','compatible_update','failed_candidate_rollback','durable_interruption_recovery','database_volume_writer_quadlet_release_continuity','backup_remote_filesystem'];const auth=['better_auth_activation','better_auth_same_digest','better_auth_compatible_update','better_auth_rollback'];const required=r.scenario==='app'?app:r.scenario==='auth'?auth:[];r.status=required.length>0&&[...required,'fixture_cleanup'].every(key=>r.states[key]?.status==='PASS')?'PASS':'NOT_CHECKED';}fs.writeFileSync(path,JSON.stringify(r,null,2)+'\n',{mode:0o600});}catch{}
+const fs=require('node:fs');const [path,status,cleanup]=process.argv.slice(2);try{const r=JSON.parse(fs.readFileSync(path,'utf8'));r.cleanup={status:Number(cleanup)===0?'PASS':'FAIL',exitCode:Number(cleanup)};r.states ||= {};if(Number(cleanup)===0)r.states.fixture_cleanup={status:'PASS',detail:'fixture resources removed'};else r.states.fixture_cleanup={status:'FAIL',detail:'fixture cleanup left a resource or mount'};if(Number(status)!==0&&r.states.backup_remote_filesystem?.status==='IN_PROGRESS')r.states.backup_remote_filesystem={status:'NOT_CHECKED',detail:'deployment did not reach backup artifact creation'};r.logs=fs.readdirSync(require('node:path').dirname(path)).filter(name=>name.endsWith('-bounded.log')).map(name=>({file:name,redacted:true}));if(Number(cleanup)!==0)r.status='FAIL';else if(Number(status)===78)r.status='NOT_CHECKED';else if(Number(status)!==0)r.status=r.status==='NOT_CHECKED'?'NOT_CHECKED':'FAIL';else {const app=['first_activation','same_digest_reapply','compatible_update','failed_candidate_rollback','durable_interruption_recovery','database_volume_writer_quadlet_release_continuity','backup_remote_filesystem','backup_host_lifecycle','s3_restore_lifecycle'];const auth=['better_auth_activation','better_auth_same_digest','better_auth_compatible_update','better_auth_rollback'];const required=r.scenario==='app'?app:r.scenario==='auth'?auth:[];r.status=required.length>0&&[...required,'fixture_cleanup'].every(key=>r.states[key]?.status==='PASS')?'PASS':'NOT_CHECKED';}fs.writeFileSync(path,JSON.stringify(r,null,2)+'\n',{mode:0o600});}catch{}
 NODE
   if (( status == 0 && cleanup_status != 0 )); then status=$cleanup_status; fi
   # A job must never be green when a required transition is NOT_CHECKED.
@@ -399,7 +407,7 @@ trap cleanup EXIT
 
 mkdir -p "$(dirname "$report")"
 node - "$report" "$source_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" <<'NODE'
-const fs=require('node:fs');const [path,sha,run,attempt]=process.argv.slice(2);const scenario=process.env.CODEXIA_LIFECYCLE_SCENARIO;const states={};for(const key of ['first_activation','same_digest_reapply','compatible_update','failed_candidate_rollback','durable_interruption_recovery','database_volume_writer_quadlet_release_continuity','backup_remote_filesystem','better_auth_activation','better_auth_same_digest','better_auth_compatible_update','better_auth_rollback','fixture_cleanup'])states[key]={status:'NOT_CHECKED'};fs.mkdirSync(require('node:path').dirname(path),{recursive:true,mode:0o700});fs.writeFileSync(path,JSON.stringify({schemaVersion:1,sourceSha:sha,runId:Number(run),runAttempt:Number(attempt),scenario,status:'IN_PROGRESS',states,images:[],observations:{},timings:{},logs:[],capabilities:{},createdAt:new Date().toISOString()},null,2)+'\n',{mode:0o600});
+const fs=require('node:fs');const [path,sha,run,attempt]=process.argv.slice(2);const scenario=process.env.CODEXIA_LIFECYCLE_SCENARIO;const states={};for(const key of ['first_activation','same_digest_reapply','compatible_update','failed_candidate_rollback','durable_interruption_recovery','database_volume_writer_quadlet_release_continuity','backup_remote_filesystem','backup_host_lifecycle','s3_restore_lifecycle','better_auth_activation','better_auth_same_digest','better_auth_compatible_update','better_auth_rollback','fixture_cleanup'])states[key]={status:'NOT_CHECKED'};fs.mkdirSync(require('node:path').dirname(path),{recursive:true,mode:0o700});fs.writeFileSync(path,JSON.stringify({schemaVersion:1,sourceSha:sha,runId:Number(run),runAttempt:Number(attempt),scenario,status:'IN_PROGRESS',states,images:[],observations:{},timings:{},logs:[],capabilities:{},createdAt:new Date().toISOString()},null,2)+'\n',{mode:0o600});
 NODE
 trap 'record_failure "$?" "${BASH_LINENO[0]:-0}" "$BASH_COMMAND"' ERR
 set_state first_activation NOT_CHECKED 'runtime fixture not started'
@@ -429,6 +437,13 @@ if [[ -e /etc/codexia || -L /etc/codexia ]]; then
   set_state fixture_cleanup NOT_CHECKED 'refused to replace pre-existing /etc/codexia state'
   exit 1
 fi
+
+# Exact-source archive acquisition is independent of host/DB provisioning.
+# This child writes only a private archive and run-bound receipt, not outcome.json.
+export CODEXIA_LIFECYCLE_PREFETCH_DIR="$tmp/backend-prefetch"
+backend_prefetch_started=$(monotonic_ms)
+node "$repo_root/scripts/deployment/lifecycle/app.mjs" prefetch >"$tmp/backend-prefetch.log" 2>&1 &
+backend_prefetch_pid=$!
 
 # An explicit local inventory lets every stage execute the same site.yml with
 # separate run-bound variables, as the production SSH inventory does.
@@ -631,6 +646,16 @@ test "$backup_recipient" != ''
 
 # Resolve and verify published images before installing the disposable registry map.
 # This keeps public GHCR pulls pointed at GHCR, never at the empty test registry.
+prefetch_wait_started=$(monotonic_ms)
+if ! wait "$backend_prefetch_pid"; then
+  backend_prefetch_pid=''
+  redact_log "$tmp/backend-prefetch.log" "$RUNNER_TEMP/codexia-push-app-lifecycle/backend-prefetch-bounded.log"
+  echo 'Exact-source Backend prefetch failed' >&2
+  exit 1
+fi
+backend_prefetch_pid=''
+record_phase_timing backend_prefetch_elapsed "$backend_prefetch_started"
+record_phase_timing backend_prefetch_join_wait "$prefetch_wait_started"
 candidate_started=$(monotonic_ms)
 node "$repo_root/scripts/deployment/lifecycle/app.mjs" prepare
 record_phase_timing backend_candidate "$candidate_started"
@@ -705,6 +730,12 @@ INSERT INTO codexia_lifecycle_sentinel VALUES (1, 'preserved');
 SENTINEL_SQL
 }
 run_application_lifecycle() {
+  # Prefetch immutable S3 prerequisites while actual deployment and backup run.
+  # No fixture secrets or state are shared; the parent joins before S3 transfer.
+  local s3_prepare_started s3_wait_started
+  s3_prepare_started=$(monotonic_ms)
+  timeout 180s bash "$repo_root/deploy/backup/s3-fixture.sh" --prepare-transfer "$tmp/s3-prepared" >"$tmp/s3-prepare.log" 2>&1 &
+  s3_prepare_pid=$!
   local initial_key update_key update_image failed_image backup_validation backup_checksum
   local -a backup_artifacts=()
   if [[ "$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).transition.kind' "$evidence")" == test-only-digest ]]; then
@@ -802,8 +833,22 @@ node - "$report" "${backup_artifacts[0]}" "$backup_validation" "$backup_checksum
 const fs=require('node:fs');const [path,artifact,validation,checksum]=process.argv.slice(2);const r=JSON.parse(fs.readFileSync(path,'utf8'));r.backupEvidence={filesystem:'sshfs',remoteAlias:'codexia-backup-fixture',artifactPath:artifact,validatedBy:'deploy/backup/backup.sh validate-artifact',validation:validation.slice(0,300),sha256SumsFile:checksum,physicalIndependence:'NOT_PROVEN_BY_CI_FIXTURE'};r.states.backup_remote_filesystem={status:'PASS',detail:'canonical deploy transaction created and validated encrypted backup on isolated SSHFS server'};r.updatedAt=new Date().toISOString();fs.writeFileSync(path,JSON.stringify(r,null,2)+'\n',{mode:0o600});
 BACKUP_EVIDENCE
 
+set_state backup_host_lifecycle IN_PROGRESS
 verify_backup_host_lifecycle "$update_key" "$initial_key"
+set_state backup_host_lifecycle PASS 'host lock, interrupted backup recovery and required off-VM failure verified'
+s3_wait_started=$(monotonic_ms)
+if ! wait "$s3_prepare_pid"; then
+  s3_prepare_pid=''
+  redact_log "$tmp/s3-prepare.log" "$RUNNER_TEMP/codexia-push-app-lifecycle/s3-prepare-bounded.log"
+  echo 'S3 fixture preparation failed' >&2
+  exit 1
+fi
+s3_prepare_pid=''
+record_phase_timing s3_prepare_elapsed "$s3_prepare_started"
+record_phase_timing s3_prepare_join_wait "$s3_wait_started"
+set_state s3_restore_lifecycle IN_PROGRESS
 verify_s3_restore_lifecycle "$initial_key" "${backup_artifacts[0]}"
+set_state s3_restore_lifecycle PASS 'deployment-generated ciphertext transferred and isolated database/history/API restored'
 
 # Deliberately alter only a disposable image entrypoint to exercise real rollback.
 failed_context="$build_context/failed"

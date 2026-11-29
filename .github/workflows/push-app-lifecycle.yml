@@ -146,7 +146,7 @@ jobs:
           import json, os
           keys = ['first_activation', 'same_digest_reapply', 'compatible_update', 'failed_candidate_rollback',
                   'durable_interruption_recovery', 'database_volume_writer_quadlet_release_continuity',
-                  'backup_remote_filesystem', 'better_auth_activation', 'better_auth_same_digest',
+                  'backup_remote_filesystem', 'backup_host_lifecycle', 's3_restore_lifecycle', 'better_auth_activation', 'better_auth_same_digest',
                   'better_auth_compatible_update', 'better_auth_rollback', 'fixture_cleanup']
           value = {'schemaVersion': 1, 'sourceSha': os.environ['SOURCE_SHA'],
                    'runId': int(os.environ['GITHUB_RUN_ID']), 'runAttempt': int(os.environ['GITHUB_RUN_ATTEMPT']),
