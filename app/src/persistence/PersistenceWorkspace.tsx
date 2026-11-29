@@ -75,6 +75,7 @@ import { PersistenceLegacyDraftImport } from './PersistenceLegacyDraftImport';
 import * as libraryStyle from './PersistenceLibrary.css';
 import * as noticeStyle from './PersistenceNotice.css';
 import * as saveState from './PersistenceSaveState.css';
+import * as editorStyle from './PersistenceEditor.css';
 import { PersistenceScratch, type ScratchGuard } from './PersistenceScratch';
 import { RevisionDifference } from './RevisionDifference';
 import { readWorkspaceSelectionForLocation, workspaceSelectionPath, writeWorkspaceSelection } from './selection';
@@ -3820,10 +3821,10 @@ export function PersistenceWorkspace({
       )}
       {active && (
         <section className="pg-editor" data-reader={reading ? 'true' : undefined} aria-label={active.document.title}>
-          <div className="pg-editor-heading">
+          <div className={`pg-editor-heading ${editorStyle.heading}`}>
             <div>
-              <p className="eyebrow">{writingContext}</p>
-              <h2>{active.document.title}</h2>
+              <p className={editorStyle.headingEyebrow}>{writingContext}</p>
+              <h2 className={editorStyle.headingTitle}>{active.document.title}</h2>
             </div>
             <details className={`pg-save-state ${saveState.root}`} data-state={desktopDurabilityFor(active)}>
               <summary
@@ -3922,9 +3923,9 @@ export function PersistenceWorkspace({
               </Button>
             </div>
           )}
-          <fieldset className="pg-editor-actions" aria-label="原稿の操作" style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+          <fieldset className={`pg-editor-actions ${editorStyle.actions}`} aria-label="原稿の操作">
             <legend className="st-desktop-visually-hidden">原稿の操作</legend>
-            <button
+            <button className={editorStyle.actionButton}
               type="button"
               data-ux-control="WRT-01.A"
               data-ux-control-alias="REC-01.B"
@@ -3943,7 +3944,7 @@ export function PersistenceWorkspace({
                   ? '作品への保存を再試行'
                   : '今すぐ保存'}
             </button>
-            <button
+            <button className={editorStyle.actionButton}
               type="button"
               data-ux-control="WRT-01.B"
               aria-pressed={reading}
@@ -3957,10 +3958,10 @@ export function PersistenceWorkspace({
             >
               {reading ? '編集へ戻る' : '読む'}
             </button>
-            <details className="pg-editor-command-menu">
-              <summary>その他</summary>
-              <div>
-                <button
+            <details className={`pg-editor-command-menu ${editorStyle.menu}`}>
+              <summary className={editorStyle.menuSummary}>その他</summary>
+              <div className={editorStyle.menuPanel}>
+                <button className={editorStyle.actionButton}
                   type="button"
                   onClick={() => {
                     if (!editorRef.current) return;
@@ -3975,7 +3976,7 @@ export function PersistenceWorkspace({
                 >
                   印刷
                 </button>
-                <button
+                <button className={editorStyle.actionButton}
                   type="button"
                   data-ux-control="WRT-02.A"
                   onClick={() => void loadRevisions()}
@@ -3983,7 +3984,7 @@ export function PersistenceWorkspace({
                 >
                   Revision履歴
                 </button>
-                <button
+                <button className={editorStyle.actionButton}
                   type="button"
                   data-ux-control="WRT-01.C"
                   onClick={() => void createAnchor()}
@@ -3999,9 +4000,9 @@ export function PersistenceWorkspace({
                 </button>
               </div>
             </details>
-            <details className="pg-editor-display-menu">
-              <summary>表示と書式</summary>
-              <div>
+            <details className={`pg-editor-display-menu ${editorStyle.menu}`}>
+              <summary className={editorStyle.menuSummary}>表示と書式</summary>
+              <div className={editorStyle.menuPanel}>
                 <label>
                   組版
                   <select
@@ -4055,7 +4056,7 @@ export function PersistenceWorkspace({
                 {!reading && (
                   <div className="pg-editor-symbol-menu">
                     {WRITING_SYMBOLS.map(symbol => (
-                      <button
+                      <button className={editorStyle.actionButton}
                         key={symbol.id}
                         type="button"
                         aria-label={symbol.ariaLabel}

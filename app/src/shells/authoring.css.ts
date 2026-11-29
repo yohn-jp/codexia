@@ -65,66 +65,6 @@ globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"]
   background: 'transparent',
   boxShadow: 'none',
 });
-globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] .pg-editor-heading', {
-  flexWrap: 'wrap',
-  alignItems: 'center',
-  gap: '12px',
-  marginBlockEnd: '6px',
-  paddingBlockEnd: '7px',
-  borderBlockEnd: '1px solid var(--folio-edge)',
-});
-globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] .pg-editor-heading h2', {
-  marginBlock: '0',
-  font: '500 clamp(1.35rem, 2cqi, 1.65rem)/1.25 var(--manuscript-serif, serif)',
-  letterSpacing: '.015em',
-  textWrap: 'balance',
-});
-globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] .pg-editor-heading .eyebrow', {
-  margin: '0 0 2px',
-  color: 'var(--muted)',
-  fontSize: '10px',
-});
-globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] .pg-editor-actions', {
-  gap: '4px',
-  marginBlock: '0 2px',
-  paddingBlock: '0',
-});
-globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] .pg-editor-actions button', {
-  minBlockSize: '32px',
-  paddingBlock: '0.35rem',
-  paddingInline: '9px',
-  borderColor: 'transparent',
-  borderRadius: '3px',
-  color: 'var(--muted)',
-  background: 'transparent',
-  fontSize: '11px',
-});
-globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] .pg-editor-actions button:hover:not(:disabled)', {
-  color: 'var(--ink)',
-  background: 'var(--surface-hover)',
-});
-globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] .pg-editor-actions > details > summary', {
-  minBlockSize: '32px',
-  display: 'flex',
-  alignItems: 'center',
-  paddingInline: '8px',
-  color: 'var(--muted)',
-  fontSize: '11px',
-  cursor: 'pointer',
-});
-globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] .pg-editor-actions > details[open] > div', {
-  position: 'absolute',
-  zIndex: '8',
-  top: '100%',
-  insetInlineStart: '0',
-  minInlineSize: '15rem',
-  padding: '8px',
-  border: '1px solid var(--folio-edge)',
-  borderRadius: '4px',
-  background: 'var(--paper)',
-  boxShadow: '0 4px 16px rgb(0 0 0 / 10%)',
-});
-globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] .pg-editor-actions > details', { position: 'relative' });
 globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] #pg-manuscript-label', {
   position: 'absolute',
   width: '1px',
