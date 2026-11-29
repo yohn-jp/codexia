@@ -118,7 +118,7 @@ jobs:
     name: Authorize exact-source frontend release
     if: >-
       github.event_name == 'workflow_run' &&
-      github.event.workflow_run.event == 'push' &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') &&
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.repository.full_name == github.repository &&
@@ -150,11 +150,13 @@ jobs:
         id: gate
         env:
           GH_TOKEN: ${{ github.token }}
+          CODEXIA_PUBLIC_ORIGIN: ${{ vars.CODEXIA_PUBLIC_ORIGIN }}
+          CODEXIA_MANAGEMENT_HOSTNAME: ${{ vars.CODEXIA_MANAGEMENT_HOSTNAME }}
         run: node scripts/release/components/source-gate.mjs frontend
   preflight:
     name: Verify production Access and identity paths
     needs: source
-    if: needs.source.result == 'success' && needs.source.outputs.affected == 'true'
+    if: needs.source.result == 'success' && needs.source.outputs.affected == 'true' && github.event.workflow_run.event == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: codexia-production

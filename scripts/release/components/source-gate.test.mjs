@@ -26,6 +26,15 @@ test('only exact successful main Verify completion can authorize a privileged re
   assert.throws(()=>verifiedReleaseEvent({workflow_run:run},env,'b'.repeat(40)));
 });
 
+test('manual full Verify never gains privileged push publication authority', () => {
+  const manual = { ...run, event: 'workflow_dispatch' };
+  assert.throws(() => verifiedReleaseEvent({ workflow_run: manual }, env, sha));
+  assert.equal(verifiedReleaseEvent({ workflow_run: manual }, env, sha,
+    { allowFrontendCandidate: true }), manual);
+  assert.throws(() => verifiedReleaseEvent({ workflow_run: { ...manual, head_branch: 'feature' } },
+    env, sha, { allowFrontendCandidate: true }));
+});
+
 test('full main verification persists the real push boundary as release evidence', t => {
   const directory=mkdtempSync(path.join(tmpdir(),'codexia-verification-boundary-'));
   t.after(()=>rmSync(directory,{recursive:true,force:true}));

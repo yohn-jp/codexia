@@ -14,13 +14,14 @@ import { validateVerificationPlan } from '../../ci/impact/plan.mjs';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
 import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
 
-export function verifiedReleaseEvent(payload, env, checkoutSha) {
+export function verifiedReleaseEvent(payload, env, checkoutSha, { allowFrontendCandidate = false } = {}) {
   const run = payload?.workflow_run;
   assert.equal(env.GITHUB_EVENT_NAME, 'workflow_run', 'Release requires a completed Verify event');
   assert.equal(env.GITHUB_REF, 'refs/heads/main', 'Release event must run on main');
   const context = actionsRepository(env);
   assert.equal(run?.path, '.github/workflows/verify.yml', 'Unexpected verification workflow');
-  assert.equal(run?.event, 'push', 'PR verification cannot authorize releases');
+  assert.ok(run?.event === 'push' || (allowFrontendCandidate && run?.event === 'workflow_dispatch'),
+    'Only exact main push verification may authorize privileged releases');
   assert.equal(run?.head_branch, 'main', 'Release verification must come from main');
   assert.equal(run?.status, 'completed', 'Release verification is not complete');
   assert.equal(run?.conclusion, 'success', 'Unsuccessful verification cannot authorize release');
@@ -54,7 +55,7 @@ export function selectReleaseSource(component, source, main, git, before) {
   return { affected: true };
 }
 
-async function readVerifiedPushBase(run, runId, repository, token) {
+async function readVerifiedPlan(run, runId, repository, token) {
   assert.ok(token, 'Release requires Actions read permission');
   assert.ok(Number.isSafeInteger(runId) && runId > 0, 'Invalid trusted Verify run ID');
   const { owner, repo } = deploymentRepository(repository);
@@ -69,9 +70,9 @@ async function readVerifiedPushBase(run, runId, repository, token) {
   assertArtifactRunRepository(planArtifact, run);
   const data = await extractJsonEntry(await downloadArtifact(planArtifact, repository, token), 'ci-plan.json');
   const plan = validateVerificationPlan(JSON.parse(data));
-  assert.equal(plan.event, 'push');
+  assert.equal(plan.event, run.event);
   assert.equal(plan.sha, run.head_sha);
-  return plan.base;
+  return { plan, jobs };
 }
 
 const main = async () => {
@@ -91,11 +92,29 @@ const main = async () => {
     }
     return;
   }
-  const run = verifiedReleaseEvent(JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')),process.env,checkoutSha);
+  const run = verifiedReleaseEvent(JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')),
+    process.env, checkoutSha, { allowFrontendCandidate: component === 'frontend' });
   const runId = Number(process.env.CODEXIA_VERIFY_RUN_ID);
   git('fetch', '--no-tags', 'origin', 'refs/heads/main');
   const remoteMain = git('rev-parse', 'FETCH_HEAD').trim();
-  let before = await readVerifiedPushBase(run, runId, process.env.GITHUB_REPOSITORY, process.env.GH_TOKEN).catch(() => null);
+  const manualFrontend = component === 'frontend' && run.event === 'workflow_dispatch';
+  // For manual recertification the plan artifact is required and errors must not
+  // turn into a permissive source-selection fallback.
+  const verified = manualFrontend
+    ? await readVerifiedPlan(run, runId, process.env.GITHUB_REPOSITORY, process.env.GH_TOKEN)
+    : await readVerifiedPlan(run, runId, process.env.GITHUB_REPOSITORY, process.env.GH_TOKEN).catch(() => null);
+  if (manualFrontend) {
+    assert.equal(checkoutSha, remoteMain, 'Configuration recertification requires current protected main');
+    const expectedIdentity = deploymentConfigIdentity(actionsRepository(process.env),
+      process.env.CODEXIA_PUBLIC_ORIGIN, process.env.CODEXIA_MANAGEMENT_HOSTNAME);
+    assertFrontendConfigurationCertification(run, verified.plan, checkoutSha, expectedIdentity, verified.jobs);
+    appendFileSync(process.env.GITHUB_OUTPUT,
+      'affected=true\nsource-sha=' + checkoutSha + '\nverify-run-id=' + runId + '\n');
+    console.log(JSON.stringify({ component, candidateOnly: true, sourceSha: checkoutSha,
+      configIdentity: expectedIdentity, verifyRunId: runId }));
+    return;
+  }
+  let before = verified?.plan.base ?? null;
   if (before !== null) {
     try { git('cat-file', '-e', before + '^{commit}'); } catch { before = null; }
   }
