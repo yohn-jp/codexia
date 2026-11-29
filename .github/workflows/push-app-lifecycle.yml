@@ -69,6 +69,7 @@ on:
       - 'scripts/deployment/admission/certificate.mjs'
       - 'scripts/deployment/handoff/verify-push.mjs'
       - 'scripts/deployment/lifecycle/app*.mjs'
+      - 'scripts/performance/api-startup.mjs'
       - 'scripts/deployment/lifecycle/auth-oidc.mjs'
       - 'scripts/ci/evidence/artifact-selection.mjs'
       - 'scripts/ci/evidence/download-artifacts.mjs'
@@ -249,8 +250,8 @@ jobs:
         run: bash deploy/ansible/test-push-app-lifecycle.sh
       - name: Verify API startup profile completeness
         run: |
-          node --test scripts/deployment/lifecycle/app-startup-profile.test.mjs
-          node scripts/deployment/lifecycle/app-startup-profile.mjs validate "$RUNNER_TEMP/codexia-push-app-lifecycle/outcome.json"
+          node --test scripts/performance/api-startup.test.mjs
+          node scripts/performance/api-startup.mjs validate "$RUNNER_TEMP/codexia-push-app-lifecycle/outcome.json"
       - name: Upload run-bound lifecycle outcome and bounded logs
         if: always()
         uses: actions/upload-artifact@v7.0.2

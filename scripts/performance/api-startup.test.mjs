@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addSample, parseHostTiming, parseMilestones, phases, validateProfile } from './app-startup-profile.mjs';
+import { addSample, parseHostTiming, parseMilestones, phases, validateProfile } from './api-startup.mjs';
 
 const lines = phases.map((phase, index) => `CODEXIA_API_STARTUP_V1 phase=${phase} uptime_ms=${100 + index * 10}`);
 test('profiles only fixed ordered process milestones and computes interval durations', () => {
