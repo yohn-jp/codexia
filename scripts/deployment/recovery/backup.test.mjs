@@ -481,20 +481,11 @@ case "$1" in
     esac
     ;;
   container) exit 1;;
-  exec)
-    if [[ "$*" == *"exec psql"* ]]; then
-      count="$(next_count ${shellQuote(dbCalls)})"
-      case ${shellQuote(database)} in
-        empty) :;;
-        nonempty) printf 'database';;
-        mismatch) if (( count == 1 )); then printf 'database'; else printf 'changed database'; fi;;
-        fail-second) if (( count == 2 )); then exit 125; fi;;
-        *) exit 2;;
-      esac
-    else
-      printf 'database dump'
-    fi
+  secret)
+    [[ "$2" == inspect ]] || exit 2
+    printf '%064d\\n' 1
     ;;
+  exec) printf 'database dump';;
   run)
     count="$(next_count ${shellQuote(historyCalls)})"
     case ${shellQuote(history)} in
@@ -508,6 +499,24 @@ case "$1" in
   *) exit 1;;
 esac
 `);
+  await writeFile(path.join(fixture.bin, 'psql'), String.raw`#!/usr/bin/env bash
+set -u
+[[ "${PGPASSWORD:-}" =~ ^[0-9a-fA-F]{64}$ ]] || exit 98
+[[ "$*" == *codexia-backup-postgres/socket* ]] || exit 99
+cat >/dev/null
+file=${shellQuote(dbCalls)}
+count=0
+if [[ -f "$file" ]]; then read -r count < "$file"; fi
+count=$((count + 1))
+printf '%s\n' "$count" > "$file"
+case ${shellQuote(database)} in
+  empty) :;;
+  nonempty) printf 'database';;
+  mismatch) if (( count == 1 )); then printf 'database'; else printf 'changed database'; fi;;
+  fail-second) if (( count == 2 )); then exit 125; fi;;
+  *) exit 2;;
+esac
+`);
   await writeFile(path.join(fixture.bin, 'age'), String.raw`#!/usr/bin/env bash
 set -euo pipefail
 output=
@@ -518,6 +527,7 @@ done
 cat > "$output"
 `);
   await chmod(path.join(fixture.bin, 'podman'), 0o700);
+  await chmod(path.join(fixture.bin, 'psql'), 0o700);
   await chmod(path.join(fixture.bin, 'age'), 0o700);
 }
 
