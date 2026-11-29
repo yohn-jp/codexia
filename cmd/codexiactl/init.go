@@ -144,6 +144,13 @@ func runInit(ctx context.Context) (resultErr error) {
 		management := existingManagement(snapshot, vm, settings.ManagementHostname)
 		if management == "" {
 			tty.Notice("Existing Codexia resources detected, but no complete Cloudflare management Environment is ready. The next stage can register only missing inputs after verifying the approved edge and this VM's host key. A protected management check and fresh lifecycle Preflight are required before deployment. For a mismatch, see " + c.runbookLink(recoveryRunbook))
+		} else if protectedTargetNeedsIdentityUpgrade(snapshot) {
+			// A protected target written before the single Repository Variable
+			// authority cannot pass the new lifecycle preflight yet. First
+			// migrate only its verified binding under the existing closed
+			// publication gate and exclusive writer approval. Active published
+			// environments remain protected by that gate.
+			tty.Notice("Legacy protected target requires a verified identity-only migration before lifecycle Preflight.")
 		} else {
 			if !sameRepositoryDeploymentConfig(settings.observedConfig, settings.configuration) {
 				return needsAction("Existing protected management requires verified Repository Variables before lifecycle observation; reconcile the existing origin and hostname through the protected recovery procedure")

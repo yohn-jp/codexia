@@ -178,3 +178,23 @@ func matchesPreviousTargetIdentityUpgrade(previous, verified, managementHost str
 	delete(next, "configIdentity")
 	return reflect.DeepEqual(old, next)
 }
+
+// Detect an old target solely to order the protected init stages. This is not
+// authority to migrate: the caller's strict cloudflareTarget verification,
+// approval, previous-value compare-and-swap and closed gate remain required.
+func protectedTargetNeedsIdentityUpgrade(snapshot githubSnapshot) bool {
+	for _, env := range []githubEnvironment{snapshot.Bootstrap, snapshot.Production} {
+		raw := env.Variables[edgeTarget]
+		if raw == "" {
+			continue
+		}
+		var fields map[string]json.RawMessage
+		if json.Unmarshal([]byte(raw), &fields) != nil || fields == nil {
+			return false // malformed targets are separately rejected, never upgraded.
+		}
+		if _, exists := fields["configIdentity"]; !exists {
+			return true
+		}
+	}
+	return false
+}

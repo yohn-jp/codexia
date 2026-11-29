@@ -335,3 +335,21 @@ func managementMigrationFixture(t *testing.T) (githubSnapshot, vmObservation, st
 	}
 	return snapshot, vmObservation{User: "operator", CodexiaPresent: true, hostKeys: []ssh.PublicKey{key}}, host, host + " " + public, string(raw)
 }
+
+func TestLegacyTargetRequiresIdentityMigrationBeforeProtectedPreflight(t *testing.T) {
+	t.Parallel()
+	legacy := githubSnapshot{Bootstrap: githubEnvironment{Variables: map[string]string{
+		edgeTarget: `{"repository":"yohn-jp/codexia","sshHostname":"ssh.example.test"}`,
+	}}}
+	if !protectedTargetNeedsIdentityUpgrade(legacy) {
+		t.Fatal("an old target would enter Preflight without the configuration authority")
+	}
+	legacy.Bootstrap.Variables[edgeTarget] = `{"repository":"yohn-jp/codexia","configIdentity":"` + strings.Repeat("a", 64) + `"}`
+	if protectedTargetNeedsIdentityUpgrade(legacy) {
+		t.Fatal("an already bound target was flagged for an identity migration")
+	}
+	legacy.Bootstrap.Variables[edgeTarget] = `{"configIdentity":""}`
+	if protectedTargetNeedsIdentityUpgrade(legacy) {
+		t.Fatal("an explicit malformed identity must be rejected, not migrated")
+	}
+}
