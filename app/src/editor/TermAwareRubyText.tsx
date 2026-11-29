@@ -8,10 +8,12 @@ const MAX_ACTIVE_LINES = 8;
 /** Resolves cancellable visible reading lines and renders accessible, source-preserving links. */
 export function TermAwareRubyText({
   text,
+  className,
   resolveTerms,
   onTermNavigate,
 }: {
   text: string;
+  className?: string;
   resolveTerms?: ResolveEditorTerms;
   onTermNavigate?: (targetPath: string, termId: string) => void;
 }) {
@@ -147,7 +149,7 @@ export function TermAwareRubyText({
   }, [generation, text, resolveTerms, onTermNavigate]);
 
   return (
-    <div ref={containerRef}>
+    <div ref={containerRef} className={className}>
       <RubyText text={text} termSpans={spans} onTermNavigate={onTermNavigate} />
     </div>
   );

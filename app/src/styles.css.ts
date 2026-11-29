@@ -22,22 +22,6 @@ globalStyle(
 globalStyle('.ruby-line', { minHeight: '1em', margin: '0 0 0.55em' });
 globalStyle('ruby', { rubyPosition: 'over' });
 globalStyle('rt', { color: 'var(--ruby-muted)', fontSize: '0.55em' });
-globalStyle('.reading-pager', { position: 'relative', width: '100%', minHeight: 'inherit' });
-globalStyle('.reading-pager-content', { minHeight: 'inherit' });
-globalStyle('.reading-pager-content.is-vertical', { writingMode: 'vertical-rl', textOrientation: 'mixed' });
-globalStyle('.reading-page-count, .reading-page-control, .reading-tap-zone', { display: 'none' });
-globalStyle('.reading-page-control', {
-  minWidth: '2.75rem',
-  minHeight: '2.75rem',
-  padding: '0.3rem',
-  border: '1px solid var(--input-border)',
-  borderRadius: '999px',
-  color: 'var(--accent-strong)',
-  background: 'var(--paper)',
-  fontSize: '1.5rem',
-  lineHeight: '1',
-  opacity: '0.82',
-});
 // React portals the print document directly to body so print styles must cross the #root boundary.
 globalStyle(
   'body > .pg-print-document,\nbody > .pg-print-document::before,\nbody > .pg-print-document::after,\nbody > .pg-print-document *,\nbody > .pg-print-document *::before,\nbody > .pg-print-document *::after',
@@ -82,58 +66,6 @@ globalStyle('html:has(> body > .pg-print-document),\n  body:has(> .pg-print-docu
 globalStyle('body:has(> .pg-print-document)', { '@media': { print: { position: 'static', transform: 'none', background: 'white' } } });
 globalStyle('body:has(> .pg-print-document) > #root', { '@media': { print: { display: 'none !important' } } });
 globalStyle('body > .pg-print-document', { '@media': { print: { maxWidth: 'none', overflowWrap: 'anywhere' } } });
-globalStyle('.reading-pager', {
-  '@media': { '(max-width: 760px)': { height: '60vh', minHeight: '22rem', overflow: 'hidden', touchAction: 'pan-y' } },
-});
-globalStyle('.reading-pager-content.is-horizontal', {
-  '@media': {
-    '(max-width: 760px)': { height: '100%', columnWidth: 'var(--reading-page-width, 100%)', columnGap: '0', columnFill: 'auto' },
-  },
-});
-globalStyle('.reading-pager-content.is-horizontal > div', {
-  '@media': {
-    '(max-width: 760px)': {
-      width: 'var(--reading-page-width, 100%)',
-      height: '100%',
-      maxWidth: 'none',
-      boxSizing: 'border-box',
-      padding: '1rem 1.4rem',
-      overflowWrap: 'anywhere',
-    },
-  },
-});
-globalStyle('.reading-pager-content.is-vertical', {
-  '@media': { '(max-width: 760px)': { width: 'max-content', height: '100%', overflow: 'visible' } },
-});
-globalStyle('.reading-pager-content.is-vertical > div', {
-  '@media': { '(max-width: 760px)': { maxHeight: 'none', height: '100%', width: 'max-content', padding: '0.8rem 1rem' } },
-});
-globalStyle('.reading-page-count', {
-  '@media': {
-    '(max-width: 760px)': {
-      position: 'absolute',
-      right: '0.7rem',
-      bottom: '0.45rem',
-      zIndex: '2',
-      display: 'block',
-      margin: '0',
-      padding: '0.15rem 0.45rem',
-      borderRadius: '999px',
-      color: 'var(--muted)',
-      background: 'var(--paper)',
-      fontSize: '0.72rem',
-    },
-  },
-});
-globalStyle('.reading-page-control', {
-  '@media': { '(max-width: 760px)': { position: 'absolute', top: '50%', zIndex: '3', display: 'block', transform: 'translateY(-50%)' } },
-});
-globalStyle('.reading-page-control:disabled', { '@media': { '(max-width: 760px)': { visibility: 'hidden' } } });
-globalStyle('.reading-page-control.is-previous', { '@media': { '(max-width: 760px)': { left: '0.2rem' } } });
-globalStyle('.reading-page-control.is-next', { '@media': { '(max-width: 760px)': { right: '0.2rem' } } });
-globalStyle('.reading-pager.is-chrome-hidden .reading-page-count, .reading-pager.is-chrome-hidden .reading-page-control', {
-  '@media': { '(max-width: 760px)': { display: 'none' } },
-});
 globalStyle('.pg-entry', { minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 'clamp(1rem, 4vw, 4rem)' });
 globalStyle('.pg-login', {
   width: 'min(100%, 30rem)',

@@ -48,6 +48,7 @@ import {
 } from '../editor/evidence';
 import { type EvidenceRangeRequest, ManuscriptInput, type ManuscriptInputHandle, type ManuscriptPosition } from '../editor/ManuscriptInput';
 import { MobileReadingPager } from '../editor/MobileReadingPager';
+import { readingPage as pagerPage } from '../editor/MobileReadingPager.css';
 import { createPostgresEditorEvidenceAdapter } from '../editor/postgresEvidenceAdapter';
 import { TermAwareRubyText } from '../editor/TermAwareRubyText';
 import type { EditorTermSpan } from '../editor/terms';
@@ -4137,7 +4138,7 @@ export function PersistenceWorkspace({
                   resume.onReadingPage(active.document.id, page);
                 }}
               >
-                <TermAwareRubyText text={active.markdown} resolveTerms={resolveTerms} onTermNavigate={handleTermNavigate} />
+                <TermAwareRubyText className={pagerPage[readingDirection]} text={active.markdown} resolveTerms={resolveTerms} onTermNavigate={handleTermNavigate} />
               </MobileReadingPager>
             </section>
           )}
