@@ -270,8 +270,10 @@ func planExistingProbeSelector(s managedEdgeSpec, state managedEdgeInventory, po
 	}
 	include := []any{map[string]any{"service_token_tag": map[string]string{"key": managedEdgeServiceTagKey, "value": tags[0]}}}
 	add(key, "PUT", "accounts/"+s.AccountID+"/access/policies/"+policy.ID,
-		map[string]any{"name": state.Policies[fullPolicy].Name, "decision": "non_identity",
-			"include": include, "require": []any{}, "exclude": []any{}})
+		map[string]any{
+			"name": state.Policies[fullPolicy].Name, "decision": "non_identity",
+			"include": include, "require": []any{}, "exclude": []any{},
+		})
 	return nil
 }
 
