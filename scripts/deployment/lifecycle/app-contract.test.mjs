@@ -345,7 +345,7 @@ test('rollback proof requires a candidate startup or readiness failure and a res
   const rollback = script.slice(script.indexOf('before_failure='), script.indexOf('set_state failed_candidate_rollback PASS'));
   assert.match(rollback, /grep -Eq .*Deployment transaction failed during candidate API \(?startup\|readiness/u);
   assert.match(rollback, /rootless test ! -e .*deploy-transaction\.json/u);
-  assert.match(script, /key==='failed-candidate-rollback'\|\|key==='better-auth-rollback'\)&&apiContainer===previous\.apiContainer/u);
+  // Writer and durable release continuity are asserted behaviorally by runtime-continuity.test.mjs.
 });
 
 test('Better Auth checkpoints identify their exact installed image, including the restored writer', () => {
@@ -419,5 +419,5 @@ test('image selection binds the exact-source Full artifact and verified publicat
   assert.match(fixture, /codexia-api-gate status\)" == open/u);
   assert.match(fixture, /http:\/\/127\.0\.0\.1:18080\/health\/ready[^\n]+\n  assert_fixture_management_continues/u,
     'observed product readiness must use the publication socket alongside management continuity');
-  assert.match(fixture, /apiContainer!==previous\.apiContainer/u);
+  // Runtime writer replacement is proven by runtime-continuity.test.mjs, not shell text.
 });
