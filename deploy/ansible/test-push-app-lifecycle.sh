@@ -170,6 +170,7 @@ run_playbook() {
     "$repo_root/deploy/ansible/site.yml" --extra-vars codexia_lifecycle_profile_backup=true "${shared_vars[@]}" --extra-vars "@$vars" >"$tmp/$name.log" 2>&1 || status=$?
   elapsed_ms=$(( $(monotonic_ms) - started_ms ))
   echo "LIFECYCLE_ANSIBLE_TIMING stage=$name duration_ms=$elapsed_ms status=$status"
+  printf 'S\t%s\t%s\t%s\n' "$name" "$elapsed_ms" "$status" >> "$tmp/measure.tsv"
   # The existing CI-only aggregate callback already measures task durations,
   # but playbook stdout is captured in a fixture log. Export only its bounded
   # timing records so the real critical path is visible without exposing task
@@ -180,6 +181,7 @@ run_playbook() {
       profile_ms="${BASH_REMATCH[1]}"
       profile_task="${BASH_REMATCH[2]}"
       printf 'LIFECYCLE_ANSIBLE_TASK_TIMING stage=%s duration_ms=%s task=%s\n' "$name" "$profile_ms" "$profile_task"
+      printf 'T\t%s\t%s\t%s\n' "$name" "$profile_ms" "$profile_task" >> "$tmp/measure.tsv"
     elif [[ "$profile_line" =~ ^CODEXIA_ANSIBLE_SUMMARY[[:space:]]task_count=([0-9]+)[[:space:]]duration_ms=([0-9]+)[[:space:]]top20_duration_ms=([0-9]+)[[:space:]]tail_duration_ms=([0-9]+)$ ]]; then
       printf 'LIFECYCLE_ANSIBLE_SUMMARY stage=%s task_count=%s duration_ms=%s top20_duration_ms=%s tail_duration_ms=%s\n' \
         "$name" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}"
@@ -912,6 +914,17 @@ case "${CODEXIA_LIFECYCLE_SCENARIO:?}" in
     ;;
 esac
 record_phase_timing "${CODEXIA_LIFECYCLE_SCENARIO}_transitions" "$((scenario_started + extraction_benchmark_ms))"
+python3 - "$tmp/measure.tsv" <<'MEASURE'
+import sys, collections
+st=[];tk=collections.defaultdict(lambda:[0,0])
+for l in open(sys.argv[1]):
+    f=l.rstrip('\n').split('\t')
+    if f[0]=='S': st.append((f[1],int(f[2]),f[3]))
+    elif f[0]=='T': tk[f[3]][0]+=int(f[2]); tk[f[3]][1]+=1
+print('MEASURE_STAGES total_ms=%d' % sum(x[1] for x in st))
+for n,ms,r in st: print('MEASURE_STAGE %s %d st=%s' % (n,ms,r))
+for n,(ms,c) in sorted(tk.items(), key=lambda kv:-kv[1][0])[:25]: print('MEASURE_TASK %d x%d %s' % (ms,c,n[:90]))
+MEASURE
 node - "$report" <<'REPORT_COMPLETE'
 const fs=require('node:fs');const p=process.argv[2],r=JSON.parse(fs.readFileSync(p,'utf8'));r.status='PASS';r.updatedAt=new Date().toISOString();fs.writeFileSync(p,JSON.stringify(r,null,2)+'\n',{mode:0o600});
 REPORT_COMPLETE
