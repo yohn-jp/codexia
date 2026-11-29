@@ -12,6 +12,8 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: f718ba2244707cd4cddb4625f43de072
 STATEMENT: >>>
+**OpenTofu Stateの分離:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] が管理するPostgreSQL `pg` Backendは同一クラスタ内の専用DB/Roleだが、原稿・Auth・ownerのバックアップ要件とは異なる。初回Bootstrap/R4–R6にState専用バックアップ・S3・独立receiptを追加してはならない。Stateの消失・復号鍵の喪失はCloudflare実資源観測・同一性検証・import・planによって回復し、再取得不能な専用資格のみ必要時に明示承認の下で再発行する。アプリケーションDB・owner・Passkey・秘密・通常S3バックアップと独立復元の既存義務は一切緩和しない。アプリ復元時にState専用DBを巻き戻さない。
+
 [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 単一 Cloudflare Tunnel と製品公開分離] が管理経路と公開ゲートの契約を所有する。正式運用には統合実サービス受入を要する。
 
 The [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, Deployment lifecycle] owns when backup, independent recovery evidence and restore are required for route admission and operation acceptance. Fresh R4–R6 does not require backup or restore evidence; adoption/recovery and subsequent updates protect existing data. Backup is a prerequisite in the [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, compatible update state machine], and recovery acceptance is required by the [LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, initial deployment state machine]. A verified ciphertext file alone is not proof of independent-host recoverability.
