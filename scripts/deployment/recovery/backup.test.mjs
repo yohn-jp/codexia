@@ -168,10 +168,11 @@ test('a stopped enabled backup executor resumes before and after the release sym
     '  unshare*) shift; exec "$@";;',
     '  "image mount"*) echo "mount: operation not supported" >&2; exit 125;;',
     '  "inspect --type container"*) printf "true healthy sha256:%s\\n" "$FIXTURE_DIGEST";;',
-    '  "exec codexia-db"*) printf "%s\\n" "$FIXTURE_JOURNAL_READY";;',
+    '  "secret inspect"*) printf "%064d\\n" 1;;',
     '  run*) tar -cf - -C "$FIXTURE_PACKAGE" app bin; exit "$FIXTURE_EXTRACT_RC";;',
     '  *) exit 2;;', 'esac', '',
   ].join('\n'));
+  await writeFile(path.join(fixture.bin, 'psql'), '#!/bin/sh\nprintf "%s\\n" "$FIXTURE_JOURNAL_READY"\n', { mode: 0o700 });
   await writeFile(path.join(fixture.bin, 'systemctl'), [
     '#!/bin/sh', 'shift', 'case "$1:$*" in',
     '  show:*UnitFileState*) printf "%s\\n" "$FIXTURE_WORKER_ENABLED";;',
@@ -250,11 +251,12 @@ test('restored target fingerprints are read-only and require quiescence under th
     'case "$*" in',
     '  "volume exists codexia-history") exit 0;;',
     '  "container exists codexia-api") exit 1;;',
-    '  exec*) cat >/dev/null; printf "restored database\\n";;',
+    '  "secret inspect"*) printf "%064d\\n" 1;;',
     '  run*) printf "restored history\\n";;',
     '  *) exit 2;;',
     'esac',
   ].join('\n') + '\n');
+  await writeFile(path.join(fixture.bin, 'psql'), '#!/bin/sh\ncat >/dev/null; printf "restored database\\n"\n', { mode: 0o700 });
   const command = [backupProgram, 'fingerprint-restored-target', '--lock-file', fixture.lockFile,
     '--lock-fd', '9'].map(shellQuote).join(' ');
   const lock = 'exec 9>' + shellQuote(fixture.lockFile) + '; flock -nx 9 && ';
