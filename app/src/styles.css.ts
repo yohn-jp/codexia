@@ -653,7 +653,7 @@ globalStyle('.pg-knowledge h2, .pg-editor h2', { margin: '0 0 0.8rem', fontSize:
 globalStyle('.pg-knowledge form', { display: 'grid', gap: '0.45rem', marginTop: '0.9rem' });
 globalStyle('.pg-knowledge select', {
   width: '100%',
-  minHeight: '2.65rem',
+  minHeight: '2.75rem',
   padding: '0.4rem',
   border: '1px solid var(--input-border)',
   borderRadius: '0.35rem',

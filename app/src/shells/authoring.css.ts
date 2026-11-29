@@ -211,6 +211,7 @@ globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"]
 });
 globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] .pg-editor-actions button', {
   minBlockSize: '32px',
+  paddingBlock: '0.35rem',
   paddingInline: '9px',
   borderColor: 'transparent',
   borderRadius: '3px',
