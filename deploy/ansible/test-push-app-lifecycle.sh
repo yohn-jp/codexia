@@ -308,7 +308,7 @@ const explicitSocketRestart=key==='private-backup-socket-restart';
 if(explicitSocketRestart&&!previous)throw new Error('Private socket provisioning requires a previous runtime observation');
 if(previous){
   if(explicitSocketRestart){
-    // Installing the private socket and exercising its restart recreates both Quadlet containers.
+    // The fixture explicitly restarts the existing socket-enabled DB and API containers.
     if(dbContainer===previous.dbContainer||apiContainer===previous.apiContainer)throw new Error('Backup socket maintenance did not recreate the database and API containers');
     if(!dbImage||dbImage!==previous.dbImage)throw new Error('Backup provisioning changed the PostgreSQL image');
     if(apiImage!==previous.apiImage||quadletSha!==previous.quadletSha||releaseSha!==previous.releaseSha)throw new Error('Backup provisioning changed the admitted application image, Quadlet or release record');

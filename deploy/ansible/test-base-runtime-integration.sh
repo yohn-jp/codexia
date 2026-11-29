@@ -21,6 +21,11 @@ as_service() {
   sudo -u "$service_user" env HOME="$service_home" XDG_CONFIG_HOME="$service_home/.config" XDG_DATA_HOME="$service_home/.local/share" XDG_STATE_HOME="$service_home/.local/state" XDG_RUNTIME_DIR="/run/user/$service_uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$service_uid/bus" bash -c 'cd "$HOME" && exec "$@"' bash "$@"
 }
 podman() { as_service /usr/bin/podman "$@"; }
+fixture_admin_psql() {
+  # Test-only DDL and drift probes use the same authenticated host path as production.
+  as_service bash -ec 'PGPASSWORD="$(podman secret inspect --showsecret --format "{{.SecretData}}" codexia-postgres-admin-password)" \
+    exec psql -X -w -h "$HOME/.local/share/codexia-backup-postgres/socket" "$@"' bash "$@"
+}
 systemctl() {
   if [[ "${1:-}" == --user ]]; then as_service /usr/bin/systemctl "$@"; else command systemctl "$@"; fi
 }
@@ -424,6 +429,8 @@ cat > "$tmp/verify-db-stale-secrets.yml" <<YAML
   gather_facts: false
   become: true
   become_user: $service_user
+  vars:
+    home: "$service_home"
   environment:
     PATH: "$db_verifier_bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
     HOME: "$service_home"
@@ -472,6 +479,14 @@ test "$(podman inspect --format '{{range .Mounts}}{{if eq .Type "volume"}}{{.Nam
 podman inspect --format '{{json .Mounts}}' codexia-db | jq -e '[.[] | select(.Destination == "/var/lib/postgresql/data" or (.Destination | startswith("/var/lib/postgresql/data/")) or (.Destination | startswith("/var/lib/postgresql/")))] | length == 1 and .[0].Type == "volume" and .[0].Name == "codexia-postgres" and .[0].Destination == "/var/lib/postgresql/data" and .[0].RW == true' >/dev/null
 podman inspect --format '{{json .Config.Env}}' codexia-db | jq -e 'index("PGDATA=/var/lib/postgresql/data/pgdata") != null and index("POSTGRES_DB=codexia") != null and index("POSTGRES_USER=codexia_admin") != null and index("POSTGRES_PASSWORD_FILE=/run/secrets/admin-password") != null' >/dev/null
 podman exec codexia-db pg_isready -U codexia -d codexia >/dev/null
+# Host management must use the same Unix socket installed at initial DB startup.
+as_service test -S "$service_home/.local/share/codexia-backup-postgres/socket/.s.PGSQL.5432"
+as_service test ! -e "$quadlet_dir/codexia-db.container.d/10-backup-socket.conf"
+test "$(as_service bash -ec '
+  PGPASSWORD="$(podman secret inspect --showsecret --format "{{.SecretData}}" codexia-postgres-admin-password)" \
+    psql -XqAtw -v ON_ERROR_STOP=1 -h "$HOME/.local/share/codexia-backup-postgres/socket" -U codexia_admin -d codexia \
+      -c "SELECT inet_client_addr() IS NULL"
+')" = t
 
 # Independent management remains available after the database adoption checks.
 assert_fixture_management_continues
@@ -479,28 +494,28 @@ test "$(podman inspect --format '{{json .HostConfig.PortBindings}}' codexia-db |
 
 # A database containing only a user-defined type and no migration ledger is
 # not pristine. Role recovery must reject it and preserve the type and volume.
-podman exec codexia-db psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c \
+fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c \
   'ALTER SCHEMA public OWNER TO codexia_admin; CREATE TYPE public.phase_b_enum_probe AS ENUM ('"'"'kept'"'"');' >/dev/null
-podman exec codexia-db psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d postgres -c 'ALTER DATABASE codexia OWNER TO codexia_admin; DROP ROLE codexia' >/dev/null
+fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d postgres -c 'ALTER DATABASE codexia OWNER TO codexia_admin; DROP ROLE codexia' >/dev/null
 if apply_base > "$tmp/type-only-no-ledger.log" 2>&1; then
   echo 'Base convergence treated a user-defined type without a migration ledger as pristine' >&2
   exit 1
 fi
 grep -q 'Missing application role is recoverable only for an explicitly approved empty PostgreSQL database' "$tmp/type-only-no-ledger.log"
-test "$(podman exec codexia-db psql -X -qAt -U codexia_admin -d postgres -c "SELECT count(*) FROM pg_roles WHERE rolname='codexia'")" = 0
-test "$(podman exec codexia-db psql -X -qAt -U codexia_admin -d codexia -c "SELECT count(*) FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace WHERE n.nspname='public' AND t.typname='phase_b_enum_probe'")" = 1
-podman exec codexia-db psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c 'DROP TYPE public.phase_b_enum_probe' >/dev/null
+test "$(fixture_admin_psql -X -qAt -U codexia_admin -d postgres -c "SELECT count(*) FROM pg_roles WHERE rolname='codexia'")" = 0
+test "$(fixture_admin_psql -X -qAt -U codexia_admin -d codexia -c "SELECT count(*) FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace WHERE n.nspname='public' AND t.typname='phase_b_enum_probe'")" = 1
+fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c 'DROP TYPE public.phase_b_enum_probe' >/dev/null
 
 # Simulate initdb interruption after the role transaction rolled back: after
 # removing the test object, the truly empty database is recoverable without
 # replacing its volume or rotating either protected secret.
 apply_base > "$tmp/init-recovery.log" || { cat "$tmp/init-recovery.log"; exit 1; }
-test "$(podman exec codexia-db psql -X -qAt -U codexia_admin -d postgres -c "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='codexia'")" = codexia
+test "$(fixture_admin_psql -X -qAt -U codexia_admin -d postgres -c "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='codexia'")" = codexia
 
 # The interrupted-role fixture temporarily transfers public-schema ownership
 # to the administrator so the application role can be dropped. Restore the
 # normal application-owned schema before exercising the real app migrations.
-podman exec codexia-db psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c 'ALTER SCHEMA public OWNER TO codexia' >/dev/null
+fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c 'ALTER SCHEMA public OWNER TO codexia' >/dev/null
 
 # Apply the repository's exact migration set so later convergence proves a
 # real schema adoption instead of accepting an untracked application database.
@@ -533,38 +548,38 @@ podman exec codexia-db sh -ec 'export PGPASSWORD="$(cat /run/secrets/app-passwor
 CODEXIA_SERVICE_USER="$service_user" ANSIBLE_PLAYBOOK="${ANSIBLE_PLAYBOOK:-ansible-playbook}" GITHUB_ACTIONS=true CODEXIA_DISPOSABLE_HOST=base-integration bash "$repo_root/deploy/ansible/test-auth-runtime-integration.sh"
 
 # A role privilege mismatch must fail verification without silently repairing it.
-podman exec codexia-db psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c 'ALTER ROLE codexia WITH SUPERUSER' >/dev/null
+fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c 'ALTER ROLE codexia WITH SUPERUSER' >/dev/null
 if apply_base > "$tmp/role-mismatch.log" 2>&1; then
   echo 'Base verification accepted a superuser application role' >&2
   exit 1
 fi
-test "$(podman exec codexia-db psql -X -qAt -U codexia_admin -d codexia -c "SELECT rolsuper FROM pg_roles WHERE rolname='codexia'")" = t
-podman exec codexia-db psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c 'ALTER ROLE codexia WITH NOSUPERUSER' >/dev/null
+test "$(fixture_admin_psql -X -qAt -U codexia_admin -d codexia -c "SELECT rolsuper FROM pg_roles WHERE rolname='codexia'")" = t
+fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c 'ALTER ROLE codexia WITH NOSUPERUSER' >/dev/null
 apply_base > "$tmp/role-restored.log" || { cat "$tmp/role-restored.log"; exit 1; }
 
 # A schema checksum mismatch is detected and left untouched for operator repair.
 first_migration=$(find "$repo_root/packages/persistence-postgres/migrations" -maxdepth 1 -type f -name '*.sql' | sort | head -1)
 first_version=$(basename "$first_migration")
 first_checksum=$(sha256sum "$first_migration" | cut -d' ' -f1)
-podman exec codexia-db psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c "UPDATE codexia_schema_migrations SET checksum=repeat('0',64) WHERE version='$first_version'" >/dev/null
+fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c "UPDATE codexia_schema_migrations SET checksum=repeat('0',64) WHERE version='$first_version'" >/dev/null
 if apply_base > "$tmp/schema-mismatch.log" 2>&1; then
   echo 'Base verification accepted schema migration drift' >&2
   exit 1
 fi
 grep -q 'PostgreSQL schema migration ledger differs from the packaged release' "$tmp/schema-mismatch.log"
-test "$(podman exec codexia-db psql -X -qAt -U codexia_admin -d codexia -c "SELECT checksum FROM codexia_schema_migrations WHERE version='$first_version'")" = "$(printf '%064d' 0)"
-podman exec codexia-db psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c "UPDATE codexia_schema_migrations SET checksum='$first_checksum' WHERE version='$first_version'" >/dev/null
+test "$(fixture_admin_psql -X -qAt -U codexia_admin -d codexia -c "SELECT checksum FROM codexia_schema_migrations WHERE version='$first_version'")" = "$(printf '%064d' 0)"
+fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c "UPDATE codexia_schema_migrations SET checksum='$first_checksum' WHERE version='$first_version'" >/dev/null
 apply_base > "$tmp/schema-restored.log" || { cat "$tmp/schema-restored.log"; exit 1; }
 
 # Killing the connection after CREATE ROLE but before the following statement
 # rolls back the role. The canonical initializer keeps these effects in one txn.
 interrupted_role=codexia_phase_b_interrupted
-if podman exec codexia-db psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c "BEGIN; CREATE ROLE $interrupted_role LOGIN; SELECT pg_terminate_backend(pg_backend_pid()); ALTER DATABASE codexia OWNER TO $interrupted_role; COMMIT" > "$tmp/init-interrupted.log" 2>&1; then
+if fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c "BEGIN; CREATE ROLE $interrupted_role LOGIN; SELECT pg_terminate_backend(pg_backend_pid()); ALTER DATABASE codexia OWNER TO $interrupted_role; COMMIT" > "$tmp/init-interrupted.log" 2>&1; then
   echo 'Database interruption fixture unexpectedly completed' >&2
   exit 1
 fi
-test "$(podman exec codexia-db psql -X -qAt -U codexia_admin -d codexia -c "SELECT count(*) FROM pg_roles WHERE rolname='$interrupted_role'")" = 0
-test "$(podman exec codexia-db psql -X -qAt -U codexia_admin -d codexia -c "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='codexia'")" = codexia
+test "$(fixture_admin_psql -X -qAt -U codexia_admin -d codexia -c "SELECT count(*) FROM pg_roles WHERE rolname='$interrupted_role'")" = 0
+test "$(fixture_admin_psql -X -qAt -U codexia_admin -d codexia -c "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='codexia'")" = codexia
 
 # Stop and remove only this disposable container while retaining the exact named volume.
 volume_created=$(podman volume inspect --format '{{.CreatedAt}}|{{.Mountpoint}}' codexia-postgres)
