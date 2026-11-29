@@ -74,7 +74,9 @@ printf 'Go format and lint: %ss\n' "$((SECONDS - started))"
 
 started=$SECONDS
 CGO_ENABLED=1 go -C "$module" vet -mod=readonly ./...
-CGO_ENABLED=1 go -C "$module" test -mod=readonly -race -count=1 ./...
+# Verbose output includes real controlling-PTY latency samples without
+# executing tests twice or creating a separate standing workflow.
+CGO_ENABLED=1 go -C "$module" test -mod=readonly -race -count=1 -v ./...
 printf 'Go vet and race tests: %ss\n' "$((SECONDS - started))"
 
 started=$SECONDS
