@@ -339,12 +339,12 @@ func managementMigrationFixture(t *testing.T) (githubSnapshot, vmObservation, st
 func TestLegacyTargetRequiresIdentityMigrationBeforeProtectedPreflight(t *testing.T) {
 	t.Parallel()
 	legacy := githubSnapshot{Bootstrap: githubEnvironment{Variables: map[string]string{
-		edgeTarget: `{"repository":"yohn-jp/codexia","sshHostname":"ssh.example.test"}`,
+		edgeTarget: `{"repository":"fixture-org/codexia","sshHostname":"ssh.example.test"}`,
 	}}}
 	if !protectedTargetNeedsIdentityUpgrade(legacy) {
 		t.Fatal("an old target would enter Preflight without the configuration authority")
 	}
-	legacy.Bootstrap.Variables[edgeTarget] = `{"repository":"yohn-jp/codexia","configIdentity":"` + strings.Repeat("a", 64) + `"}`
+	legacy.Bootstrap.Variables[edgeTarget] = `{"repository":"fixture-org/codexia","configIdentity":"` + strings.Repeat("a", 64) + `"}`
 	if protectedTargetNeedsIdentityUpgrade(legacy) {
 		t.Fatal("an already bound target was flagged for an identity migration")
 	}
