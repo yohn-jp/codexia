@@ -12,6 +12,9 @@ import * as styles from './MobileReadingPager.css';
 import { clampPageIndex, measureColumnPageCount, pageTranslateX, tapZoneAtX } from './readingMetrics';
 
 /** Mobile horizontal/vertical paged reader with source swipe and edge-tap behavior. */
+/** Class names for the paged text inside the pager, exposed so the host never imports this component's stylesheet. */
+export const readingPageClassNames = styles.readingPage;
+
 export function MobileReadingPager({
   children,
   mode,

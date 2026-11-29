@@ -1,0 +1,14 @@
+language js
+
+// Conflicts are resolved by ownership and variants, never by !important.
+// The only legitimate uses sit inside an @media block (print, prefers-reduced-motion).
+JsStringLiteralExpression() as $value where {
+  $value <: r".*!important.*",
+  not $value <: within `"@media": $_`,
+  not $value <: within `'@media': $_`,
+  register_diagnostic(
+    span = $value,
+    message = "Do not resolve style conflicts with !important; it is allowed only inside @media print and prefers-reduced-motion rules.",
+    severity = "error"
+  )
+}
