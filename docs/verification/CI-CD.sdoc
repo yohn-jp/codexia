@@ -300,7 +300,7 @@ flowchart TD
 | Impeccable | Desktop design policy | Own design inputs, independent of certification |
 | Product Site | Static site build, behavior and publication identity | Own verification before protected main publication; no application release authority |
 | Deployment config / Ansible host / base secrets / push host / push backup | Configuration, host roles, rootless secrets, bootstrap and backup contracts | Selected operational closure and isolated proof; no dependency of unrelated product jobs |
-| Push app lifecycle | Disposable app and auth lifecycle | Exact fixture archive producer before independent scenario consumers |
+| Push app lifecycle | Four isolated transition proofs (`app`, `app-recovery`, `auth`, `auth-update`) | Exact fixture archive producer before independent scenario consumers; each proof forms and checks its own prerequisites and emits an independently qualified outcome |
 | Frontend / Backend release | PR artifact proof or exact-main component packaging and publication | PR build independent of completed Verify; mutation requires exact-main certification and lane-specific gates |
 | Backend handoff / revalidation | Certified candidate, protected activation and read-only revalidation | Activation requires admitted immutable handoff; revalidation cannot authorize mutation |
 | CodexiaCTL auto release / protected CLI publisher / tagged OCI publisher | Artifact publication and identity | Exact certified source and owning admission; no substitution for Verify or runtime activation |
