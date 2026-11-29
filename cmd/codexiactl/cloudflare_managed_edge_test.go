@@ -268,7 +268,9 @@ func TestManagedEdgeServiceAuthMatchesRepositoryPurposeAndEnvironment(t *testing
 			}
 			spec.ManagementPolicyID = policy.ID
 			state.Policies = append(state.Policies[:1], managedEdgePolicy{
-				cloudflareAccessPolicy: policy, Name: fmt.Sprintf("Codexia SSH (%d)", spec.Repository.RepoID), AccountID: spec.AccountID,
+				cloudflareAccessPolicy: policy,
+				Name:                   fmt.Sprintf("Codexia SSH (%d)", spec.Repository.RepoID),
+				AccountID:              spec.AccountID,
 			})
 			plan, err := planManagedEdge(spec, state)
 			if err != nil {
