@@ -98,3 +98,61 @@ func TestRepositoryDeploymentConfigIdentityBindsBothHostnamesAndRepository(t *te
 		require.Error(t, err)
 	}
 }
+
+func TestRepositoryDeploymentConfigPaginationIsCompleteAndFailClosed(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		omitNext, duplicate, changeTotal bool
+		wantError bool
+	}{
+		{name: "all pages"},
+		{name: "missing next page", omitNext: true, wantError: true},
+		{name: "duplicate across pages", duplicate: true, wantError: true},
+		{name: "changed total count", changeTotal: true, wantError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newTestGitHubFixture(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/repos/yohn-jp/codexia":
+					githubTestJSON(t, w, githubTestRepository(githubTestTarget, map[string]any{"push": true}))
+				case "/repos/yohn-jp/codexia/actions/variables":
+					if r.URL.Query().Get("page") == "2" {
+						name := "UNRELATED_VARIABLE"
+						if tc.duplicate {
+							name = publicOriginVariable
+						}
+						count := 3
+						if tc.changeTotal {
+							count = 4
+						}
+						githubTestJSON(t, w, map[string]any{"total_count": count, "variables": []any{
+							map[string]string{"name": name, "value": "other"},
+						}})
+						return
+					}
+					if !tc.omitNext {
+						w.Header().Set("Link", "<http://"+r.Host+r.URL.Path+"?page=2>; rel=\"next\"")
+					}
+					githubTestJSON(t, w, map[string]any{"total_count": 3, "variables": []any{
+						map[string]string{"name": publicOriginVariable, "value": "https://codexia.example.test"},
+						map[string]string{"name": managementHostnameVariable, "value": "ssh.example.test"},
+					}})
+				default:
+					t.Errorf("unexpected request path: %s", r.URL.Path)
+					http.NotFound(w, r)
+				}
+			})
+			config, err := g.readRepositoryDeploymentConfig(t.Context())
+			if tc.wantError {
+				require.Error(t, err)
+				require.Nil(t, config.PublicOrigin)
+				require.Nil(t, config.ManagementHostname)
+				return
+			}
+			require.NoError(t, err)
+			require.NotNil(t, config.PublicOrigin)
+			require.NotNil(t, config.ManagementHostname)
+		})
+	}
+}
