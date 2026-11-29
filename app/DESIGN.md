@@ -97,6 +97,12 @@ Desktop Reactの静的スタイルの構造と所有権。例外は下記と「�
 
 例外: `editor/codemirror.css.ts`（CodeMirror生成DOM）、`oauth*.css.ts`（分離されたOAuth entryのbundle）。
 
+**限定的な残存負債**（構造移行で解消せず、期限付きで追跡する。恒久的な例外にしない）:
+
+- `editor/MobileReadingPager`: Mobile Web廃止という上位の設計判断は変更しない。移行では造形を所有者のmoduleへ移しただけで、撤去は [#1129](https://github.com/yohn-jp/codexia/issues/1129) で扱う。Desktopの閲覧・縦書き・拡大表示は維持する。
+- `workspace/Workspace.css.ts`の通常操作ボタン（preset・save・move）: 既存の見た目を保つため共通`Button`へ未統合。[#1130](https://github.com/yohn-jp/codexia/issues/1130) で統合する。
+- 文字サイズ・余白・角丸の共有値は未整理で、semantic token化済みなのは色・影・Shell面。
+
 **共通規則**:
 
 - 造形・状態の所有者は部品自身。祖先セレクター（`.shell .child`）で子の造形を変更しない。文脈差はvariantまたは型付きCSS変数で受ける。
@@ -104,19 +110,19 @@ Desktop Reactの静的スタイルの構造と所有権。例外は下記と「�
 - 競合の解消に、詳細度の引き上げ、import順序への依存、`!important`を使わない。`!important`の例外は`prefers-reduced-motion`と`@media print`のみ。
 - `:where(#root)`等による詳細度の人工的な操作で順序依存を隠さない。同一要素・同一プロパティの宣言は1箇所に集約する。
 - 同じ造形を複数ファイルで再宣言しない。未使用class・非表示化された旧実装・互換用の重複宣言は、置換と同じ変更で撤去する。
-- 色・余白・文字・状態はsemantic tokenのみ。直接のhex/rgb値はtoken定義内に限る。10–11pxの文字は既存のa11y/UX契約に従い、tokenで下限を定める。
+- 色・影・状態はsemantic tokenのみ。直接のhex/rgb値はtoken定義内に限る。複数の部品で同じ意味を持つ余白・文字サイズ・角丸も、その意味でtoken化する。意味の異なる偶然同じ値は共通化しない。10–11pxの文字は既存のa11y/UX契約に従う。
 - 静的なJSXインラインスタイルは禁止。実行時値（組版設定、実測寸法）は型付きCSS変数（`createVar`/`assignInlineVars`）で渡す。
 - Mobile Web専用のスタイル・コンポーネントを追加・保持しない。Desktopの拡大表示・リフローは`@media (max-width)`のモバイル最適化ではなく、論理プロパティ・`minmax`・折り返しで満たす。
 
 **機械的強制**: 既存Biome（`biome ci`、`biome.json`のoverrides）を基盤とし、標準ルールで足りない設計制約だけを最小のGritQL pluginで補う（`scripts/ci/biome/plugins/`）。
 
-- `no-important-outside-media`: `.css.ts`の`!important`は`@media`（print・reduced-motion）内だけ許可する。
+- `no-important-outside-media`: `.css.ts`の`!important`は`print`と`prefers-reduced-motion`のルール内だけ許可する。その他の`@media`内でも禁止する。
 - `no-global-style-in-components`: `globalStyle`はdocument base（`styles.css.ts`）、theme契約、CodeMirror内部（`editor/codemirror.css.ts`、`editor/terminology.css.ts`）、独立したOAuth entryだけに限定する。許可ファイルは`biome.json`のoverrideで除外し、増やす場合は設計正本の更新を要する。
 - `no-static-inline-style`: JSXの静的な`style={{ prop: value }}`を禁止する。実行時の値は型付きCSS変数（`[variable]: value`）で渡す。
 - `style/noRestrictedImports`: featureは他featureのCSSをimportしない。`app/src/ui`はfeatureのCSSをimportしない。共有が必要な造形は`ui`へ昇格する。
 - 変更ファイルは全体がBiomeの整形・lintを満たす（CI `biome-ci`）。個別のclass名・件数の文字列一致テストは追加しない。
 
-表示品質は実ブラウザー検証（Light/Dark/Paper、1440×900、1024×768、200%ズーム）で担保する。
+**責務の分担**: 静的に強制できない規約（所有権、tokenの一元性、共通部品の造形を上書きしないこと）はコードレビューで担保する。実ブラウザー検証（Light/Dark/Paper、1440×900、1024×768、200%ズーム）は表示品質と既存表示の維持を担保するもので、所有権やtokenの一元性を証明しない。
 
 ## Brand icon
 
