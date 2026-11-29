@@ -281,7 +281,7 @@ func TestRepositoryDeploymentFormValidatesWithinSSHPTY(t *testing.T) {
 	beforeNextField := len(s.output)
 	s.send(t, "https://codexia.example.test\r")
 	// In Huh's multi-field form the completed origin becomes an inactive field.
-	s.waitForAfter(t, beforeNextField, "  Public hostname")
+	s.waitForAfter(t, beforeNextField, "  Public DNS hostname.")
 	s.send(t, "ssh.example.test\r")
 	if code := s.finish(t); code != 0 || s.stdout.String() != "https://codexia.example.test|ssh.example.test" {
 		t.Fatalf("repository form did not recover from an empty public origin: exit=%d stdout=%q stderr=%q tty=%q",
@@ -298,7 +298,7 @@ func TestRepositoryDeploymentFormNormalInputReachesApprovalWithinSSHPTY(t *testi
 	s.readTTY(t)
 	beforeOriginCommit := len(s.output)
 	s.send(t, "codexia.yohn.jp\r")
-	s.waitForAfter(t, beforeOriginCommit, "  Public hostname")
+	s.waitForAfter(t, beforeOriginCommit, "  Public DNS hostname.")
 	s.send(t, "codexia-ssh.yohn.jp\r")
 	s.waitFor(t, "Confirm the observed deployment repository and VM?")
 	s.send(t, "y\r")
@@ -316,7 +316,7 @@ func TestRepositoryDeploymentFormAcceptsBracketedPasteWithinSSHPTY(t *testing.T)
 	s.readTTY(t)
 	beforeOriginCommit := len(s.output)
 	s.send(t, "\x1b[200~https://codexia.yohn.jp\x1b[201~\r")
-	s.waitForAfter(t, beforeOriginCommit, "  Public hostname")
+	s.waitForAfter(t, beforeOriginCommit, "  Public DNS hostname.")
 	s.send(t, "\x1b[200~codexia-ssh.yohn.jp\x1b[201~\r")
 	if code := s.finish(t); code != 0 || s.stdout.String() != "https://codexia.yohn.jp|codexia-ssh.yohn.jp" {
 		t.Fatalf("repository form failed to receive pasted SSH terminal hostnames: exit=%d stdout=%q stderr=%q tty=%q",
@@ -559,7 +559,7 @@ func TestTerminalUnsubmittedSelectionNeverDefaultsToRepository(t *testing.T) {
 		{name: "Huh default", term: "xterm-256color", input: "\r", prompt: "Select deployment repository"},
 		{name: "Huh escape", term: "xterm-256color", input: "\x1b", prompt: "Select deployment repository"},
 		{name: "Huh EOF", term: "xterm-256color", input: "\x04", prompt: "Select deployment repository"},
-		{name: "line invalid", term: "dumb", input: "99\n", prompt: "Enter an option number"},
+		{name: "line invalid", term: "dumb", input: "99\n", prompt: "Enter a number from 1 to"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			s := startTerminalSession(t, "select", test.term, 80, true)
