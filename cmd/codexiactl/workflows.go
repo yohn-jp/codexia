@@ -33,7 +33,7 @@ var operations = map[string]workflowOperation{
 	"verification": {
 		label: "Exact repository configuration verification", file: "verify.yml",
 		inputs: map[string]string{},
-		jobs: []string{"plan", "certification"},
+		jobs:   []string{"plan", "certification"},
 	},
 	"management": {
 		label: "Management connection check", file: bootstrapFile, inputs: map[string]string{"mode": "preflight"},
