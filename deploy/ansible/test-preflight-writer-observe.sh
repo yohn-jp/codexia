@@ -78,13 +78,21 @@ case "$*" in
       CODEXIA_AUTH_SETTINGS_SHA256="$TEST_SETTINGS_DIGEST" CODEXIA_DATABASE_USER=codexia \
       CODEXIA_DATABASE_PASSWORD_FILE=/run/secrets/app-password CODEXIA_DATABASE_HOST=codexia-db CODEXIA_DATABASE_NAME=codexia \
       CODEXIA_AUTH_DATABASE_URL="${TEST_AUTH_DATABASE_URL:-postgres://codexia_auth_runtime:fixture@codexia-db:5432/codexia}" "$@";;
-  'exec codexia-db sh -ec '*pg_control_system*)
-    [[ "$*" == *default_transaction_read_only=on* ]] || exit 98
-    printf '{"clusterId":"1234567890123456789","ledger":%s}\n' "$TEST_LEDGER";;
-  'exec codexia-db sh -ec '*codexia_auth*)
-    [[ "$*" == *default_transaction_read_only=on* ]] || exit 98
-    printf '%s\n' "${TEST_OWNER_MATCH:-t}";;
+  'secret inspect --showsecret --format '*codexia-postgres-admin-password)
+    printf '%064d\n' 1;;
   *) printf 'unexpected fixture command with private content: %s\n' "$TEST_OWNER" >&2; exit 99;;
+esac
+STUB
+cat > "$scratch/bin/psql" <<'STUB'
+#!/usr/bin/env bash
+[[ "${PGPASSWORD:-}" =~ ^[0-9a-fA-F]{64}$ ]] || exit 97
+[[ "${PGOPTIONS:-}" == *default_transaction_read_only=on* &&
+   "${PGOPTIONS:-}" == *statement_timeout=10000* ]] || exit 98
+[[ "$*" == *".local/share/codexia-backup-postgres/socket"* ]] || exit 96
+case "$*" in
+  *pg_control_system*) printf '{"clusterId":"1234567890123456789","ledger":%s}\n' "$TEST_LEDGER";;
+  *codexia_auth*) printf '%s\n' "${TEST_OWNER_MATCH:-t}";;
+  *) exit 99;;
 esac
 STUB
 chmod +x "$scratch/bin/"*
