@@ -95,7 +95,8 @@ MID: 317989c2eae35b604565536c0aeadd69
 STATEMENT: >>>
 | 管理元 | 登録・生成する情報 | 利用先と再実行時の扱い |
 | --- | --- | --- |
-| Git | サービスの UID/GID、公開 origin、Web・iOS・内省 client ID、callback、scope | Frontend のビルド・検証と Ansible の登録設定が同じ [本番設定](https://github.com/yohn-jp/codexia/blob/main/deploy/production.json) を読む。 |
+| Git | サービスの UID/GID、Web・iOS・内省 client ID、callback、scope | exact-source の製品契約。 |
+| Repository Variables | `CODEXIA_PUBLIC_ORIGIN`、`CODEXIA_MANAGEMENT_HOSTNAME` | [LINK: DOC-DEPLOYMENT-CODEXIACTL, CTL] が取得・承認付き登録し、Frontend・認定・Ansible・Owner 認証は同一の設定 identity を照合する。 |
 | インフラ管理者・保護環境 | VM の管理先、独立に確認した SSH host key、管理者と配備用の別々の SSH 鍵、管理 SSH 専用 Access、製品 Access・Tunnel の資格情報 | 管理者は sudo、配備用アカウントは rootless。R4 は配備用公開鍵を導出して VM に登録し、別ジョブから実際に接続を確認する。 |
 | VM 上の R4 | PostgreSQL 管理・アプリ・認証ロールのパスワード、Better Auth secret、内省 secret | 生成を許すのは承認済みの新規状態に限る。PostgreSQL と Podman が同じ値を使い、再実行時は既存値を採用する。部分欠損や所有権の不一致は復旧へ戻す。 |
 | 復旧担当（ACTIVE後の運用受入、または既存環境の復旧） | 独立保管先・復旧権限・復号鍵・復元に必要なVM秘密 | 純新規R4〜R6の入力ではない。通常Consoleでバックアップを設定・実行し、復旧担当が独立ホストで復元試験を行う。既存環境の復旧ではR2で先に必要な情報を取得する。 |
@@ -129,7 +130,7 @@ TITLE: 宣言的な初期化と公開の責務分離
 [TEXT]
 MID: 662dcb86ea0f88c75e168c2620c2fdf6
 STATEMENT: >>>
-**採用済み設計:** Gitでレビューした共通設定と保護環境の承認で新規VMへ`bootstrap`一操作で`host → secrets → base → auth-runtime`を順序どおり収束させる。初回キーはAnsible管理下で安全に生成・配送するが、ownerをAnsibleは作成しない。通常Frontendを配備し、同じFull Backend imageをcanonical API slotのsetup-onlyモードで起動する。本人による通常Workers上の `/console/setup` / Better AuthでのPasskey登録を経て、保護されたactivation preparationでowner/clientを照合しsetup-onlyを停止した後、別途承認された本番activationに進む。通常Frontendや edge 経路の再配備・切替は不要。新規・復旧・通常更新を混同せず、再適用は冪等。秘密情報や既存データを無条件に初期化しない。既存VMで専用DBの不在が確認された場合も、[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-db不在時の再初期化r4, R4のDB不在時再初期化] に従い同じ新規導入を実行する。
+**採用済み設計:** Gitでレビューした製品契約、Repository Variables の検証済み設定 identity と保護環境の承認で新規VMへ`bootstrap`一操作で`host → secrets → base → auth-runtime`を順序どおり収束させる。初回キーはAnsible管理下で安全に生成・配送するが、ownerをAnsibleは作成しない。通常Frontendを配備し、同じFull Backend imageをcanonical API slotのsetup-onlyモードで起動する。本人による通常Workers上の `/console/setup` / Better AuthでのPasskey登録を経て、保護されたactivation preparationでowner/clientを照合しsetup-onlyを停止した後、別途承認された本番activationに進む。通常Frontendや edge 経路の再配備・切替は不要。新規・復旧・通常更新を混同せず、再適用は冪等。秘密情報や既存データを無条件に初期化しない。既存VMで専用DBの不在が確認された場合も、[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-db不在時の再初期化r4, R4のDB不在時再初期化] に従い同じ新規導入を実行する。
 
 **運用受入:** `bootstrap` は `host`、`secrets`、`base`、承認済みの `auth-runtime` を順に実行する。新規導入で承認を明示すると、同一オリジンの setup-only API と暗号化した一回限りのキー配送を構成できる。[LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME, 認証運用手順]に従い、Cloudflare 経路、使い捨て VM と実ブラウザーで受入を確認する。`inspect`、個別ステージ、`deploy-lifecycle-fixture`、`restore-drill` は引き続き利用できる。
 
