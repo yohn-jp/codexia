@@ -7,14 +7,14 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 // The Node/tsx SSR test does not run Vite's vanilla-extract transform.
 // Evaluate the real recipe once in its file scope before loading consumers.
-setFileScope('src/components/button.css.ts', '@codexia/app');
+setFileScope('src/ui/button.css.ts', '@codexia/app');
 try {
-  await import('../components/button.css');
+  await import('../ui/button.css');
 } finally {
   endFileScope();
 }
-const buttonStyles = (await import('../components/button.css')) as unknown as {
-  buttonRecipe?: (options: { size?: 'compact' }) => string;
+const buttonStyles = (await import('../ui/button.css')) as unknown as {
+  buttonStyle?: (options: { tone?: 'chrome' | 'quiet'; size?: 'compact' | 'dense' }) => string;
 };
 let scopeGlobalSelector: ((selector: string) => string) | undefined;
 setFileScope('src/styles/scoped-global-style.css.ts', '@codexia/app');
@@ -30,9 +30,11 @@ try {
 }
 const { availableModulePanels } = await import('./AvailableModulePanels');
 
-test('shared button recipe exposes a distinct compact size variant', () => {
-  assert.equal(typeof buttonStyles.buttonRecipe, 'function');
-  assert.notEqual(buttonStyles.buttonRecipe?.({}), buttonStyles.buttonRecipe?.({ size: 'compact' }));
+test('canonical button recipe exposes distinct size and tone variants', () => {
+  assert.equal(typeof buttonStyles.buttonStyle, 'function');
+  assert.notEqual(buttonStyles.buttonStyle?.({}), buttonStyles.buttonStyle?.({ size: 'compact' }));
+  assert.notEqual(buttonStyles.buttonStyle?.({ size: 'dense' }), buttonStyles.buttonStyle?.({ size: 'compact' }));
+  assert.notEqual(buttonStyles.buttonStyle?.({}), buttonStyles.buttonStyle?.({ tone: 'chrome' }));
 });
 
 test('global component selectors stay inside the React root while document and theme roots remain global', () => {

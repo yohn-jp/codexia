@@ -4,6 +4,7 @@ import { api } from '../api';
 import { authClient } from '../auth-client';
 import { checkOwnerSession } from '../console/console-session';
 import { fetchAuthMethodAvailability } from '../oauth-login';
+import { Button } from '../ui/Button';
 import { OwnerIdentityPanel } from './OwnerIdentityPanel';
 import { createOwnerPasskeyReauthMachine } from './owner-passkey-reauth-machine';
 import { confirmAuthMutation, outcomeWasUnconfirmed } from './owner-security-client';
@@ -633,9 +634,9 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
 
   return (
     <div className="identity-management identity-management--desktop">
-      <button className="identity-management__trigger" type="button" onClick={openDialog}>
+      <Button tone="chrome" size="dense" type="button" onClick={openDialog}>
         認証・セキュリティ
-      </button>
+      </Button>
       <dialog
         ref={dialogRef}
         className="identity-management__dialog"

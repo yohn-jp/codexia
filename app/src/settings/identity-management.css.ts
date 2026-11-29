@@ -14,17 +14,9 @@ globalStyle('.identity-management h4', { fontSize: '1rem' });
 globalStyle('.identity-management h5', { fontSize: '0.875rem' });
 globalStyle('.identity-management p', { margin: '0', lineHeight: '1.55' });
 globalStyle(
-  '.identity-management__trigger,\n.identity-management__primary,\n.identity-management__secondary,\n.identity-management__danger,\n.identity-management__danger-quiet',
+  '.identity-management__primary,\n.identity-management__secondary,\n.identity-management__danger,\n.identity-management__danger-quiet',
   { minHeight: '44px', font: 'inherit', lineHeight: '1.35', cursor: 'pointer' },
 );
-globalStyle('.identity-management__trigger', {
-  padding: '0.5rem 0.8rem',
-  border: '1px solid var(--input-border)',
-  borderRadius: '0.4rem',
-  color: 'var(--accent-strong)',
-  background: 'var(--paper)',
-  whiteSpace: 'nowrap',
-});
 globalStyle('.identity-management__primary', {
   padding: '0.55rem 0.9rem',
   border: '1px solid var(--accent-strong)',
@@ -48,7 +40,7 @@ globalStyle('.identity-management__danger,\n.identity-management__danger-quiet',
 });
 globalStyle('.identity-management__danger', { borderColor: '#8b352e', color: '#842a24', background: 'var(--paper)' });
 globalStyle(
-  '.identity-management__trigger:hover:not(:disabled),\n.identity-management__secondary:hover:not(:disabled),\n.identity-management__danger-quiet:hover:not(:disabled)',
+  '.identity-management__secondary:hover:not(:disabled),\n.identity-management__danger-quiet:hover:not(:disabled)',
   { background: 'var(--surface-hover)' },
 );
 globalStyle('.identity-management__primary:hover:not(:disabled)', { background: 'var(--accent-strong)' });
@@ -184,9 +176,6 @@ globalStyle('.identity-management__dialog-header', {
 globalStyle('.identity-management__dialog .identity-management__section + .identity-management__section', {
   marginBlockStart: '1.25rem',
   paddingBlockStart: '1.15rem',
-});
-globalStyle('.identity-management--desktop .identity-management__trigger', {
-  '@media': { '(max-width: 640px)': { whiteSpace: 'normal' } },
 });
 globalStyle('.identity-management__form-row', { '@media': { '(max-width: 640px)': { alignItems: 'stretch', flexDirection: 'column' } } });
 globalStyle('.identity-management__form-row button', { '@media': { '(max-width: 640px)': { width: '100%' } } });

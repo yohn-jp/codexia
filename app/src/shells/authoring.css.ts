@@ -172,7 +172,7 @@ globalStyle('.st-studio-shell .st-workspace .manuscript-input', {
 globalStyle('.st-studio-shell', {
   gridTemplateColumns: 'minmax(0, 1fr)',
   minBlockSize: '100dvh',
-  background: 'var(--st-canvas)',
+  background: 'var(--canvas)',
   vars: { '--authoring-status-height': '30px' },
 });
 globalStyle('.st-studio-rail,\n.st-studio-footer', { display: 'none !important' });
@@ -191,8 +191,8 @@ globalStyle('.st-studio-topbar', {
   flex: '0 0 auto',
   gap: 'clamp(12px, 2vw, 28px)',
   paddingInline: 'clamp(18px, 3vw, 44px)',
-  borderColor: 'var(--st-folio-edge)',
-  background: 'var(--st-canvas)',
+  borderColor: 'var(--folio-edge)',
+  background: 'var(--canvas)',
 });
 globalStyle('.st-studio-identity', { gap: 'clamp(14px, 2vw, 30px)' });
 globalStyle('.st-studio-wordmark', { color: 'var(--ink)', fontSize: '19px', letterSpacing: '-0.045em' });
@@ -200,15 +200,6 @@ globalStyle('.st-studio-wordmark span', { color: 'var(--accent-strong)' });
 globalStyle('.st-studio-breadcrumb', { maxInlineSize: 'min(52vw, 46rem)', fontSize: '12px' });
 globalStyle('.st-studio-breadcrumb strong', { fontWeight: '600' });
 globalStyle('.st-studio-masthead-actions', { flex: '0 0 auto', gap: '10px' });
-globalStyle('.st-studio-header-slot button:last-child', {
-  minBlockSize: '34px',
-  paddingInline: '8px',
-  borderColor: 'transparent',
-  color: 'var(--muted)',
-  background: 'transparent',
-  fontSize: '11px',
-});
-globalStyle('.st-studio-header-slot button:last-child:hover', { color: 'var(--ink)', background: 'var(--surface-hover)' });
 globalStyle('.st-studio-real-actions button', { minBlockSize: '34px' });
 globalStyle('.st-studio-header-slot .theme-control', { fontSize: '0' });
 globalStyle('.st-studio-header-slot .theme-control select', {
@@ -216,31 +207,11 @@ globalStyle('.st-studio-header-slot .theme-control select', {
   paddingInline: '8px',
   fontSize: '12px',
 });
-globalStyle('.st-studio-console-link', {
-  minBlockSize: '34px',
-  paddingInline: '8px',
-  border: '0',
-  color: 'var(--muted)',
-  background: 'transparent',
-  font: 'inherit',
-  fontSize: '11px',
-  cursor: 'pointer',
-});
-globalStyle('.st-studio-console-link:hover', { color: 'var(--ink)' });
-globalStyle('.st-studio-masthead-actions .identity-management__trigger', {
-  minBlockSize: '34px',
-  paddingInline: '8px',
-  border: '0',
-  color: 'var(--muted)',
-  background: 'transparent',
-  fontSize: '11px',
-});
-globalStyle('.st-studio-masthead-actions .identity-management__trigger:hover', { color: 'var(--ink)', background: 'var(--surface-hover)' });
 globalStyle('.st-studio-shell .st-workspace', {
   minBlockSize: '0',
   border: '0',
-  background: 'var(--st-canvas)',
-  vars: { '--paper': 'var(--st-canvas)', '--line': 'var(--st-folio-edge)', '--toolbar-bg': 'var(--st-canvas)' },
+  background: 'var(--canvas)',
+  vars: { '--paper': 'var(--canvas)', '--line': 'var(--folio-edge)', '--toolbar-bg': 'var(--canvas)' },
 });
 globalStyle('.st-studio-shell .st-workspace :is(button, select)', {
   minHeight: 'var(--authoring-control-height)',
@@ -249,14 +220,14 @@ globalStyle('.st-studio-shell .st-workspace :is(button, select)', {
 globalStyle('.st-studio-shell .st-workspace-desktop-controls', {
   minBlockSize: '48px',
   border: '0',
-  borderBlockEnd: '1px solid var(--st-folio-edge)',
-  background: 'var(--st-canvas)',
+  borderBlockEnd: '1px solid var(--folio-edge)',
+  background: 'var(--canvas)',
 });
 globalStyle('.st-studio-shell .st-workspace-toolbar', {
   minBlockSize: '48px',
   gap: 'clamp(10px, 1.6vw, 24px)',
   padding: '5px clamp(18px, 3vw, 44px)',
-  background: 'var(--st-canvas)',
+  background: 'var(--canvas)',
 });
 globalStyle('.st-studio-shell .st-workspace-presets', { gap: '8px' });
 globalStyle('.st-studio-shell .st-workspace-preset-label', {
@@ -294,13 +265,13 @@ globalStyle('.st-studio-shell .st-workspace-panel-menu summary,\n.st-studio-shel
 });
 globalStyle('.st-studio-shell .st-workspace-save', {
   minBlockSize: '34px',
-  borderColor: 'var(--st-folio-edge)',
+  borderColor: 'var(--folio-edge)',
   borderRadius: '3px',
   color: 'var(--muted)',
   background: 'transparent',
   fontSize: '11px',
 });
-globalStyle('.st-studio-shell .st-workspace-layout', { minBlockSize: '0', gap: '0', background: 'var(--st-canvas)' });
+globalStyle('.st-studio-shell .st-workspace-layout', { minBlockSize: '0', gap: '0', background: 'var(--canvas)' });
 globalStyle('.st-studio-shell .st-workspace-resizable-panel,\n.st-studio-shell .st-workspace-split', {
   minInlineSize: '0',
   minBlockSize: '0',
@@ -323,8 +294,8 @@ globalStyle('.st-studio-shell .st-workspace[data-layout-editing="true"] .st-work
 globalStyle('.st-studio-shell .st-workspace-panel-body', { minBlockSize: '0', border: '0', background: 'transparent' });
 globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="outline"] .st-workspace-panel-body', {
   paddingInline: 'clamp(14px, 1.8vw, 24px)',
-  borderInlineEnd: '1px solid var(--st-folio-edge)',
-  background: 'color-mix(in srgb, var(--st-canvas) 94%, var(--paper))',
+  borderInlineEnd: '1px solid var(--folio-edge)',
+  background: 'color-mix(in srgb, var(--canvas) 94%, var(--paper))',
 });
 globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] .st-workspace-panel-heading', { display: 'none' });
 globalStyle(
@@ -332,12 +303,12 @@ globalStyle(
   { display: 'flex' },
 );
 globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] .st-workspace-panel-body', {
-  background: 'var(--st-folio)',
+  background: 'var(--folio)',
 });
 globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] .pg-editor-column', {
   minBlockSize: '100%',
   padding: 'clamp(4px, 0.4vw, 6px) clamp(24px, 5vw, 76px) 60px',
-  background: 'var(--st-folio)',
+  background: 'var(--folio)',
 });
 globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] .pg-editor', {
   container: 'manuscript / inline-size',
@@ -354,7 +325,7 @@ globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"]
   gap: '12px',
   marginBlockEnd: '6px',
   paddingBlockEnd: '7px',
-  borderBlockEnd: '1px solid var(--st-folio-edge)',
+  borderBlockEnd: '1px solid var(--folio-edge)',
 });
 globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] .pg-editor-heading h2', {
   marginBlock: '0',
@@ -378,7 +349,7 @@ globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"]
   display: 'flex',
   alignItems: 'center',
   paddingInline: '8px',
-  border: '1px solid var(--st-folio-edge)',
+  border: '1px solid var(--folio-edge)',
   borderRadius: '4px',
   cursor: 'pointer',
   whiteSpace: 'nowrap',
@@ -403,7 +374,7 @@ globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"]
   maxBlockSize: 'min(40dvh, 20rem)',
   overflow: 'auto',
   padding: '8px 12px',
-  border: '1px solid var(--st-folio-edge)',
+  border: '1px solid var(--folio-edge)',
   borderRadius: '4px',
   background: 'var(--paper)',
   boxShadow: '0 4px 16px rgb(0 0 0 / 10%)',
@@ -447,7 +418,7 @@ globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"]
   insetInlineStart: '0',
   minInlineSize: '15rem',
   padding: '8px',
-  border: '1px solid var(--st-folio-edge)',
+  border: '1px solid var(--folio-edge)',
   borderRadius: '4px',
   background: 'var(--paper)',
   boxShadow: '0 4px 16px rgb(0 0 0 / 10%)',
@@ -482,7 +453,7 @@ globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="outline"
 globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="outline"] .pg-library > section', {
   padding: '14px 0 18px',
   border: '0',
-  borderBlockEnd: '1px solid var(--st-folio-edge)',
+  borderBlockEnd: '1px solid var(--folio-edge)',
   borderRadius: '0',
   background: 'transparent',
   boxShadow: 'none',
@@ -510,7 +481,7 @@ globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="outline"
 });
 globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="outline"] .pg-document-list button.is-selected', {
   borderInlineStartColor: 'var(--accent-strong)',
-  background: 'var(--st-rail-selected)',
+  background: 'var(--surface-selected)',
 });
 globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="outline"] .pg-document-list button small', {
   display: 'block',
@@ -593,7 +564,7 @@ globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="outline"
 globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="outline"] .pg-outline-document.is-selected', {
   borderInlineStartColor: 'var(--accent-strong)',
   color: 'var(--ink)',
-  background: 'var(--st-rail-selected)',
+  background: 'var(--surface-selected)',
   fontWeight: '650',
 });
 globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="outline"] .pg-outline-document small', {
@@ -610,7 +581,7 @@ globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="outline"
   gap: '2px',
   margin: '2px 0 2px 11px',
   padding: '0 0 0 8px',
-  borderInlineStart: '1px solid var(--st-folio-edge)',
+  borderInlineStart: '1px solid var(--folio-edge)',
   listStyle: 'none',
 });
 globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="outline"] .pg-outline-drag', {
@@ -661,7 +632,7 @@ globalStyle('.st-studio-shell .st-workspace-storage-state,\n.st-studio-shell .st
 globalStyle('.st-studio-shell .st-workspace-warning', { margin: '0' });
 globalStyle('.st-studio-shell .st-workspace-resize-handle', { background: 'transparent' });
 globalStyle('.st-studio-shell .st-workspace-resize-handle::after', {
-  background: 'var(--st-folio-edge)',
+  background: 'var(--folio-edge)',
   transition: 'background-color 140ms ease',
 });
 globalStyle('.st-studio-shell .st-workspace-resize-handle:hover::after', { background: 'var(--accent-strong)' });
@@ -678,7 +649,7 @@ globalStyle('.st-studio-shell .pg-knowledge section', { borderRadius: '0', boxSh
 globalStyle('.st-studio-shell .pg-knowledge > section', {
   padding: '12px 14px 16px',
   border: '0',
-  borderTop: '1px solid var(--st-folio-edge)',
+  borderTop: '1px solid var(--folio-edge)',
   background: 'transparent',
 });
 globalStyle('.st-studio-shell .pg-knowledge > section:first-child', { borderTop: '0' });
@@ -686,25 +657,25 @@ globalStyle('.st-studio-shell .pg-knowledge > section > h2', { margin: '0 0 10px
 globalStyle('.st-studio-shell .native-changeset-select', {
   padding: '0.7rem 0.8rem',
   border: '0',
-  borderBottom: '1px solid var(--st-folio-edge)',
+  borderBottom: '1px solid var(--folio-edge)',
   borderInlineStart: '2px solid transparent',
   borderRadius: '0',
   background: 'transparent',
 });
 globalStyle('.st-studio-shell .native-changeset-select[aria-pressed="true"]', {
   borderInlineStartColor: 'var(--surface-selected-border)',
-  background: 'var(--st-rail-selected)',
+  background: 'var(--surface-selected)',
 });
 globalStyle('.st-studio-shell .native-changeset-card', { border: '0', borderTop: '2px solid var(--accent-strong)', borderRadius: '0' });
 globalStyle('.st-studio-shell .native-review-facts', { background: 'transparent' });
 globalStyle('.st-studio-shell .native-review-diff-overview > div', {
   borderRadius: '0',
-  borderInlineStart: '2px solid var(--st-folio-edge)',
-  background: 'var(--st-rail-selected)',
+  borderInlineStart: '2px solid var(--folio-edge)',
+  background: 'var(--surface-selected)',
 });
 globalStyle('.st-studio-shell .native-review-diff-overview > div:last-child', { borderInlineStartColor: 'var(--success)' });
-globalStyle('.st-studio-shell .pg-revisions', { marginBlock: '24px', paddingBlock: '10px', borderTop: '1px solid var(--st-folio-edge)' });
-globalStyle('.pg-workspace .pg-revision-difference', { marginBlock: '12px', borderBlock: '1px solid var(--st-folio-edge)' });
+globalStyle('.st-studio-shell .pg-revisions', { marginBlock: '24px', paddingBlock: '10px', borderTop: '1px solid var(--folio-edge)' });
+globalStyle('.pg-workspace .pg-revision-difference', { marginBlock: '12px', borderBlock: '1px solid var(--folio-edge)' });
 globalStyle('.pg-workspace .pg-revision-difference > summary', {
   minHeight: '40px',
   display: 'flex',
@@ -719,13 +690,13 @@ globalStyle('.pg-workspace .pg-revision-diff-metadata,\n.pg-workspace .pg-revisi
   paddingBlock: '10px',
 });
 globalStyle('.pg-workspace .pg-revision-diff-metadata dd', { margin: '0', overflowWrap: 'anywhere' });
-globalStyle('.pg-workspace .pg-revision-diff-hunk > div', { minWidth: '0', padding: '12px', background: 'var(--st-rail-selected)' });
 globalStyle('.pg-workspace .pg-revision-diff-hunk mark', {
   color: 'var(--ink)',
   background: 'var(--diff-add)',
   boxShadow: 'inset 0 -2px 0 var(--accent)',
 });
 globalStyle('.pg-workspace .pg-revision-diff-hunk > div:first-child mark', { background: 'var(--diff-remove)' });
+globalStyle('.pg-workspace .pg-revision-diff-hunk > div', { minWidth: '0', padding: '12px', background: 'var(--surface-selected)' });
 globalStyle('.pg-workspace .pg-revision-diff-preview h4', {
   margin: '0 0 8px',
   color: 'var(--muted)',

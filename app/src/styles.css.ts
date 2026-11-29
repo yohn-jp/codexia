@@ -1,5 +1,4 @@
 import './theme.css';
-import './shell-theme.css';
 import type { CSSProperties } from '@vanilla-extract/css';
 import { scopedGlobalStyle as globalStyle } from './styles/scoped-global-style.css';
 
