@@ -91,7 +91,7 @@ func TestRepositoryVariablesRequireExplicitAppWriteDelegation(t *testing.T) {
 				}
 				githubTestJSON(t, w, map[string]any{"total_count": 1, "installations": []any{
 					map[string]any{
-						"id":                   githubTestTarget.InstallationID, "client_id":            githubTestAppID,
+						"id": githubTestTarget.InstallationID, "client_id": githubTestAppID,
 						"permissions": permissions,
 					},
 				}})
@@ -115,6 +115,7 @@ func TestRepositoryVariableRegistrationHTTPOutcomes(t *testing.T) {
 		name        string
 		postStatus  int
 		readbackBad bool
+		failSecond bool
 		deny        bool
 		wantWrites  int
 		wantError   bool
@@ -125,6 +126,7 @@ func TestRepositoryVariableRegistrationHTTPOutcomes(t *testing.T) {
 		{name: "permission revoked before create", postStatus: http.StatusForbidden, wantWrites: 1, wantError: true},
 		{name: "ambiguous upstream response", postStatus: http.StatusServiceUnavailable, wantWrites: 1, wantError: true},
 		{name: "created but readback absent", readbackBad: true, wantWrites: 1, wantError: true},
+		{name: "second write fails after first verified", failSecond: true, wantWrites: 2, wantError: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var writes int
@@ -135,8 +137,8 @@ func TestRepositoryVariableRegistrationHTTPOutcomes(t *testing.T) {
 				case r.URL.Path == "/user/installations":
 					githubTestJSON(t, w, map[string]any{
 						"total_count": 1, "installations": []any{map[string]any{
-							"id": githubTestTarget.InstallationID,
-							"client_id": githubTestAppID,
+							"id":                   githubTestTarget.InstallationID,
+							"client_id":            githubTestAppID,
 							"repository_selection": "selected",
 							"account":              map[string]any{"id": githubTestTarget.OwnerID, "login": githubTestTarget.Owner},
 							"permissions": map[string]string{
@@ -179,8 +181,12 @@ func TestRepositoryVariableRegistrationHTTPOutcomes(t *testing.T) {
 					if _, exists := vars[item.Name]; exists {
 						t.Error("attempted to overwrite an existing Repository Variable")
 					}
-					if tc.postStatus != 0 {
-						w.WriteHeader(tc.postStatus)
+					if tc.postStatus != 0 || (tc.failSecond && writes == 2) {
+						status := tc.postStatus
+						if status == 0 {
+							status = http.StatusServiceUnavailable
+						}
+						w.WriteHeader(status)
 						return
 					}
 					if !tc.readbackBad {
@@ -210,6 +216,10 @@ func TestRepositoryVariableRegistrationHTTPOutcomes(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, origin, vars[publicOriginVariable])
 				require.Equal(t, management, vars[managementHostnameVariable])
+			}
+			if tc.failSecond {
+				require.Equal(t, origin, vars[publicOriginVariable])
+				require.NotContains(t, vars, managementHostnameVariable)
 			}
 			require.Equal(t, tc.wantWrites, writes, "write count must stop at the first failure")
 			require.LessOrEqual(t, writes, 2)
