@@ -34,6 +34,7 @@ import {
 } from '../application/persistence-save-state';
 import { shouldProtectBeforeUnload } from '../application/unload-protection';
 import { JobInbox } from '../components/JobInbox';
+import { root as workspaceRoot } from './PersistenceWorkspace.css';
 import { ThemeControl } from '../components/ThemeControl';
 import { workspaceContributions } from '../contributions/catalog';
 import { ProposalReview } from '../contributions/ProposalReview';
@@ -4639,7 +4640,7 @@ export function PersistenceWorkspace({
     ...modulePanels,
   );
   return (
-    <div className={`pg-workspace pg-shell pg-${mode}`}>
+    <div className={workspaceRoot}>
       <div className="pg-preserved-editor-parking" hidden inert aria-hidden="true" ref={attachEditorPortalParking} />
       {editorPortalContainer ? createPortal(editor, editorPortalContainer) : null}
       {active &&
