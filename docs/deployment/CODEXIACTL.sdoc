@@ -133,6 +133,12 @@ STATEMENT: >>>
 CodexiaCTL は SSH の通常端末上で完結する、フォーム駆動のステップ型 TUI とする。対話フォームに [Huh v2](https://github.com/charmbracelet/huh)、表示・レイアウトに [Lip Gloss v2](https://github.com/charmbracelet/lipgloss) を採用する。採用版と依存管理は [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY-codexiactl-terminal-ux, 依存選定規約] に従う。Bubble Tea は Huh の描画・入力基盤として利用する。各入力画面は Huh が所有し、工程全体は Lip Gloss による実行コマンド別の工程パネルで可視化する。別の常駐 TUI イベントループや配備状態機械を作らず、SSH scrollback を保持する。現行の少数のコマンド・フラグには既存 parser を維持し、汎用 CLI framework を導入しない。
 
 対話・表示を一つの operator/presentation 境界に集約する。Huh は観測済みの非秘密候補の選択（§4.1 の複数 repo 等）、通常入力、非保護の確認フォームを所有し、Lip Gloss は工程見出し、選択対象、状態、差分、診断、完了表示を所有する。provider SDK、Workflow 制御、R0–R8 の判定、認可、排他、証跡・入力検証は既存制御面に留め、描画ライブラリの状態を成功・承認・配備結果の根拠にしない。入力の意味検証とエラー処理を表示に移さない。全フォームの正常・異常結果を既存の operator 契約に戻し、独自 UI を各 provider に散在させない。
+
+**対話入力の必須設計契約:** 人間に要求する情報は、外部から安全に観測・選択できないものに限る。ユーザーにはホスト名・公開鍵等の意味のある最小単位を入力させ、定数・既定プロトコル・固定スキームは制御面で導出する。選択可能な候補は観測値に基づく Huh Select を使う。各自由入力は Huh の Title/Description/Placeholder で入力するもの、形式、具体例、補完される値を明示し、Placeholder を値または同意とみなさない。Suggestions/DescriptionFunc 等は根拠ある候補・依存関係があるときのみ採用し、追加フレームワークや重複した入力状態管理は作らない。既存値は読取り専用で提示し、欠落した値だけ入力する。固定値を補った正規化後の設定と変更対象は書込み承認前に明示する。
+
+**入力種別と形式:** Repository Variable `CODEXIA_PUBLIC_ORIGIN` はフォーム上では公開DNSホスト名（例: `codexia.example.org`）を入力し、CTLが固定の `https://` を加えて既存のcanonical HTTPS origin検証を行う。`https://`付きの完全なorigin入力も受理するが、`http://`、port、path、trailing slash等の不正な変更を自動修正しない。`CODEXIA_MANAGEMENT_HOSTNAME` はHTTPSスキームなしの独立したDNSホスト名（例: `ssh.example.org`）を入力する。Owner Setup Grantのage recipientはOwnerが独立に確認した `age1…` 形式の公開受信者鍵を正確に貼り付ける。鍵を推測・補完・変形しない。repo候補・SSH host key・Cloudflare policy・handoff方式は観測した候補を選択し、候補外や無選択を成功にしない。保護変更・秘密の表示は専用の既定拒否の明示承認、秘密入力は既存のecho無効TTY経路を使い、入力値・秘密をログに残さない。
+
+**検証と退避:** Huh の各自由入力に既存のcanonical validatorを用いたフィールド検証を設定し、不正値はフォーム内で理由を示して再入力させる。フォームを完了した後も制御面で同じ意味検証と対象の再照合を維持し、UI検証だけを認可・保存の根拠にしない。`TERM=dumb` や小さいTTYのline modeでも期待形式と例を提示し、空欄・不正値の再入力または安全な中断を可能にする。Ctrl+C、端末切断、拒否では部分承認・部分設定を行わない。通常入力、貼付け、既存値、異常入力、キャンセル、TTY復元を既存PTY検証で確認する。
 <<<
 
 [[SECTION]]
