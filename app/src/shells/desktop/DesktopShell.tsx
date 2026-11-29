@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ApplicationShellProps, WorkspacePanelRequest } from '../../application/contracts';
 import { requestConsoleNavigation } from '../../console/console-navigation';
 import { IdentityManagementPanel } from '../../settings/IdentityManagementPanel';
+import { Button } from '../../ui/Button';
 import { Workspace } from '../../workspace/Workspace';
 import './desktop.css';
 import '../editorial.css';
@@ -47,9 +48,9 @@ export function DesktopShell({
             </nav>
           </div>
           <div className="st-studio-masthead-actions">
-            <button type="button" data-ux-control="PREF-01.A" className="st-studio-console-link" onClick={requestConsoleNavigation}>
+            <Button type="button" tone="chrome" size="dense" data-ux-control="PREF-01.A" className="st-studio-console-link" onClick={requestConsoleNavigation}>
               管理コンソール
-            </button>
+            </Button>
             <IdentityManagementPanel placement="desktop" />
             <div className="st-studio-header-slot">{header}</div>
           </div>

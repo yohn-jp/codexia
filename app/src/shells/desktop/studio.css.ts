@@ -5,7 +5,7 @@ globalStyle('.st-studio-shell', {
   display: 'grid',
   gridTemplateColumns: '56px minmax(0, 1fr)',
   color: 'var(--ink)',
-  background: 'var(--st-canvas)',
+  background: 'var(--canvas)',
   fontFamily: 'inherit',
 });
 globalStyle('.st-studio-rail', {
@@ -14,9 +14,9 @@ globalStyle('.st-studio-rail', {
   minWidth: '0',
   flexDirection: 'column',
   alignItems: 'center',
-  color: 'var(--st-rail-ink)',
-  background: 'var(--st-rail)',
-  borderRight: '1px solid var(--st-rail-edge)',
+  color: 'var(--ink)',
+  background: 'var(--canvas)',
+  borderRight: '1px solid var(--line)',
 });
 globalStyle('.st-studio-monogram', {
   display: 'grid',
@@ -24,7 +24,7 @@ globalStyle('.st-studio-monogram', {
   height: '64px',
   flex: '0 0 auto',
   placeItems: 'center',
-  color: 'var(--st-rail-ink)',
+  color: 'var(--ink)',
   font: '650 25px Georgia, "Times New Roman", serif',
   textDecoration: 'none',
 });
@@ -46,16 +46,16 @@ globalStyle('.st-studio-rail-item', {
   padding: '0',
   border: '1px solid transparent',
   borderRadius: '6px',
-  color: 'var(--st-rail-muted)',
+  color: 'var(--muted)',
   background: 'transparent',
   fontSize: '20px',
   lineHeight: '1',
   cursor: 'pointer',
 });
 globalStyle('.st-studio-rail-item:hover:not(:disabled),\n.st-studio-rail-item.is-current', {
-  borderColor: 'var(--st-rail-edge)',
-  color: 'var(--st-rail-ink)',
-  background: 'var(--st-rail-selected)',
+  borderColor: 'var(--line)',
+  color: 'var(--ink)',
+  background: 'var(--surface-selected)',
 });
 globalStyle('.st-studio-rail-item:disabled', { opacity: '0.42', cursor: 'default' });
 globalStyle('.st-studio-avatar', {
@@ -63,10 +63,10 @@ globalStyle('.st-studio-avatar', {
   width: '28px',
   height: '28px',
   placeItems: 'center',
-  border: '1px solid var(--st-rail-edge)',
+  border: '1px solid var(--line)',
   borderRadius: '50%',
-  color: 'var(--st-rail-ink)',
-  background: 'var(--st-rail-selected)',
+  color: 'var(--ink)',
+  background: 'var(--surface-selected)',
   font: '600 13px Georgia, "Times New Roman", serif',
 });
 globalStyle('.st-studio-main', {
@@ -194,8 +194,8 @@ globalStyle('.st-studio-shell .st-desktop-status', {
   boxShadow: '0 12px 30px rgb(0 0 0 / 14%)',
 });
 globalStyle('.st-studio-shell .st-workspace', {
-  background: 'var(--st-canvas)',
-  vars: { '--paper': 'var(--st-folio)', '--line': 'var(--st-folio-edge)', '--toolbar-bg': 'var(--st-folio)' },
+  background: 'var(--canvas)',
+  vars: { '--paper': 'var(--folio)', '--line': 'var(--folio-edge)', '--toolbar-bg': 'var(--folio)' },
 });
 globalStyle('.st-studio-shell .st-workspace-desktop-controls', {
   position: 'relative',
@@ -204,8 +204,8 @@ globalStyle('.st-studio-shell .st-workspace-desktop-controls', {
   minWidth: '0',
   flex: '0 0 auto',
   alignItems: 'center',
-  borderBottom: '1px solid var(--st-folio-edge)',
-  background: 'var(--st-folio)',
+  borderBottom: '1px solid var(--folio-edge)',
+  background: 'var(--folio)',
 });
 globalStyle('.st-studio-shell .st-workspace-toolbar', {
   minWidth: '0',
@@ -214,7 +214,7 @@ globalStyle('.st-studio-shell .st-workspace-toolbar', {
   gap: '10px',
   padding: '8px 14px',
   border: '0',
-  background: 'var(--st-folio)',
+  background: 'var(--folio)',
 });
 globalStyle('.st-studio-shell .st-workspace-presets', { flexWrap: 'nowrap', gap: '3px' });
 globalStyle('.st-studio-shell .st-workspace-preset-label', {
@@ -321,17 +321,17 @@ globalStyle('.st-studio-shell .st-workspace[data-layout-editing="true"] .st-work
   width: '100%',
   boxShadow: 'none',
 });
-globalStyle('.st-studio-shell .st-workspace-layout', { padding: '12px', background: 'var(--st-canvas)' });
+globalStyle('.st-studio-shell .st-workspace-layout', { padding: '12px', background: 'var(--canvas)' });
 globalStyle('.st-studio-shell .st-workspace-split', { gap: '7px', background: 'transparent' });
 globalStyle('.st-studio-shell .st-workspace-panel', {
-  border: '1px solid var(--st-folio-edge)',
+  border: '1px solid var(--folio-edge)',
   borderRadius: '6px',
-  background: 'var(--st-folio)',
+  background: 'var(--folio)',
 });
 globalStyle('.st-studio-shell .st-workspace-panel-heading', {
   minHeight: '38px',
   padding: '4px 9px',
-  borderBottom: '1px solid var(--st-folio-edge)',
+  borderBottom: '1px solid var(--folio-edge)',
   background: 'var(--surface-subtle)',
 });
 globalStyle('.st-studio-shell .st-workspace-panel-heading h2', { color: 'var(--ink)', fontSize: '12px', fontWeight: '650' });
@@ -365,9 +365,9 @@ globalStyle(
   '.st-studio-shell .st-workspace-resize-handle:hover,\n.st-studio-shell .st-workspace-resize-handle[data-resize-handle-active]',
   { background: 'var(--surface-selected-border)' },
 );
-globalStyle('.st-studio-shell .st-workspace-panel-body', { background: 'var(--st-folio)' });
+globalStyle('.st-studio-shell .st-workspace-panel-body', { background: 'var(--folio)' });
 globalStyle('.st-studio-shell .st-workspace-tab', { fontSize: '12px' });
-globalStyle('.st-studio-shell .st-workspace-stack', { background: 'var(--st-folio)' });
+globalStyle('.st-studio-shell .st-workspace-stack', { background: 'var(--folio)' });
 globalStyle('.st-studio-shell .st-workspace-message,\n.st-studio-shell .st-workspace-storage-state', {
   minHeight: '22px',
   padding: '3px 12px',
@@ -392,13 +392,13 @@ globalStyle('.st-studio-shell .st-workspace .editor-header h1', {
 globalStyle('.st-studio-shell .st-workspace .eyebrow', { color: 'var(--muted)', fontSize: '11px' });
 globalStyle('.st-studio-shell .st-workspace .editor-columns', { gridTemplateColumns: 'minmax(0, 1fr) minmax(210px, 0.3fr)', gap: '12px' });
 globalStyle('.st-studio-shell .st-workspace .manuscript-column,\n.st-studio-shell .st-workspace .preview-column', {
-  borderColor: 'var(--st-folio-edge)',
+  borderColor: 'var(--folio-edge)',
   borderRadius: '5px',
-  background: 'var(--st-folio)',
+  background: 'var(--folio)',
 });
 globalStyle('.st-studio-shell .st-workspace .manuscript-column', { padding: 'clamp(16px, 2vw, 30px)', boxShadow: 'none' });
 globalStyle('.st-studio-shell .st-workspace .manuscript-column > label', { color: 'var(--muted)', fontSize: '11px' });
-globalStyle('.st-studio-shell .st-workspace .cm-editor', { color: 'var(--ink)', background: 'var(--st-folio)' });
+globalStyle('.st-studio-shell .st-workspace .cm-editor', { color: 'var(--ink)', background: 'var(--folio)' });
 globalStyle('.st-studio-shell .st-workspace .cm-content', {
   padding: '18px 8px',
   fontFamily: 'var(--editor-font-family, var(--manuscript-serif))',

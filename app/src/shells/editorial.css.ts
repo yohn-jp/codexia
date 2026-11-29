@@ -57,42 +57,42 @@ globalStyle('.st-desktop-shell .application-status', { display: 'grid', gap: '0.
 globalStyle('.st-desktop-shell .topbar-status', { fontSize: '0.8rem', whiteSpace: 'normal', overflowWrap: 'anywhere' });
 globalStyle('.st-desktop-shell .sidebar', { padding: '0', border: '0', background: 'transparent' });
 globalStyle('.st-desktop-shell .sidebar h2,\n.st-desktop-shell .tree-volume h3,\n.st-desktop-shell .shared-tools h2', {
-  color: 'var(--st-rail-ink)',
+  color: 'var(--ink)',
   fontSize: '0.83rem',
   fontWeight: '700',
   letterSpacing: '0.04em',
 });
 globalStyle(
   '.st-desktop-shell .project-form,\n.st-desktop-shell .project-list-section,\n.st-desktop-shell .project-management,\n.st-desktop-shell .continue-panel',
-  { padding: '0.9rem 0 1.3rem', borderBottom: '1px solid var(--st-rail-edge)' },
+  { padding: '0.9rem 0 1.3rem', borderBottom: '1px solid var(--line)' },
 );
 globalStyle('.st-desktop-shell .project-form', { paddingTop: '0' });
-globalStyle('.st-desktop-shell .project-form label', { color: 'var(--st-rail-muted)' });
+globalStyle('.st-desktop-shell .project-form label', { color: 'var(--muted)' });
 globalStyle('.st-desktop-shell .project-form input', { borderRadius: '0.5rem' });
 globalStyle('.st-desktop-shell .project-button,\n.st-desktop-shell .scene-button', {
   minHeight: '2.75rem',
   padding: '0.65rem 0.8rem',
   borderLeft: '2px solid transparent',
   borderRadius: '0.45rem',
-  color: 'var(--st-rail-ink)',
+  color: 'var(--ink)',
   fontWeight: '500',
 });
 globalStyle('.st-desktop-shell :is(.project-button, .scene-button)[aria-current="true"]', {
   borderColor: 'var(--accent-strong)',
-  color: 'var(--st-rail-ink)',
-  background: 'var(--st-rail-selected)',
+  color: 'var(--ink)',
+  background: 'var(--surface-selected)',
   fontWeight: '700',
 });
 globalStyle('.st-desktop-shell .tree', { marginTop: '1rem', paddingTop: '0' });
-globalStyle('.st-desktop-shell .tree-volume', { margin: '0.9rem 0', paddingLeft: '0.7rem', borderLeft: '1px solid var(--st-rail-edge)' });
-globalStyle('.st-desktop-shell .tree summary', { color: 'var(--st-rail-ink)', fontSize: '0.84rem' });
+globalStyle('.st-desktop-shell .tree-volume', { margin: '0.9rem 0', paddingLeft: '0.7rem', borderLeft: '1px solid var(--line)' });
+globalStyle('.st-desktop-shell .tree summary', { color: 'var(--ink)', fontSize: '0.84rem' });
 globalStyle('.st-desktop-shell .scene-list', { paddingLeft: '0.2rem' });
 globalStyle('.st-desktop-shell .continue-list li', { padding: '0.45rem 0' });
 globalStyle('.st-desktop-shell .editor', { maxWidth: '92rem' });
 globalStyle('.st-desktop-shell .editor-header', {
   alignItems: 'center',
   paddingBottom: '1.1rem',
-  borderBottom: '1px solid var(--st-folio-edge)',
+  borderBottom: '1px solid var(--folio-edge)',
 });
 globalStyle('.st-desktop-shell .scene-heading .eyebrow', {
   marginBottom: '0.4rem',
@@ -158,7 +158,7 @@ globalStyle('.st-desktop-shell .typography-toolbar', {
   gap: '0.4rem 0.65rem',
   marginBottom: '1.4rem',
   padding: '0.6rem 0.8rem',
-  borderColor: 'var(--st-folio-edge)',
+  borderColor: 'var(--folio-edge)',
   borderRadius: '0.55rem',
   background: 'var(--surface-subtle)',
 });
@@ -176,10 +176,10 @@ globalStyle('.st-desktop-shell .typography-toolbar .quiet-button:hover:not(:disa
 globalStyle('.st-desktop-shell .editor-columns', { gridTemplateColumns: 'minmax(0, 1.27fr) minmax(15.5rem, 0.73fr)', gap: '1rem' });
 globalStyle('.st-desktop-shell .manuscript-column,\n.st-desktop-shell .preview-column', {
   padding: '1.1rem',
-  border: '1px solid var(--st-folio-edge)',
+  border: '1px solid var(--folio-edge)',
   borderRadius: '0.5rem',
-  background: 'var(--st-folio)',
-  boxShadow: 'var(--st-folio-shadow)',
+  background: 'var(--folio)',
+  boxShadow: 'var(--folio-shadow)',
 });
 globalStyle('.st-desktop-shell .manuscript-column', { border: '0', background: 'transparent', boxShadow: 'none' });
 globalStyle('.st-desktop-shell .manuscript-input:focus-within', { outline: '3px solid var(--focus-ring)', outlineOffset: '2px' });
@@ -196,10 +196,10 @@ globalStyle('.st-desktop-shell .preview-column', { background: 'var(--surface-su
 globalStyle('.st-desktop-shell .manuscript-preview', { borderColor: 'transparent', background: 'transparent' });
 globalStyle('.st-desktop-shell .editor-hint', { lineHeight: '1.7' });
 globalStyle('.st-desktop-shell .reading-view', {
-  borderColor: 'var(--st-folio-edge)',
+  borderColor: 'var(--folio-edge)',
   borderRadius: '0.4rem',
-  background: 'var(--st-folio)',
-  boxShadow: 'var(--st-folio-shadow)',
+  background: 'var(--folio)',
+  boxShadow: 'var(--folio-shadow)',
 });
 globalStyle('.st-desktop-shell .empty-state', {
   maxWidth: '37rem',
