@@ -7,7 +7,7 @@ import { preparedAuthorTest } from "./prepared-author-session";
 import { createHash, randomUUID } from "node:crypto";
 import { text as readStreamText } from "node:stream/consumers";
 import { CoreStore } from "../../packages/core/src/index.js";
-import { confirmRevisionRestore, expectDeviceDraft, expectNoUnsavedDeviceChanges, expectServerSaved, manuscriptEditor as editor, readManuscriptMarkdown, openRevisionHistory } from "./postgres-fixture";
+import { confirmRevisionRestore, expectDeviceDraft, expectNoUnsavedDeviceChanges, expectServerSaved, manuscriptEditor as editor, readManuscriptMarkdown, openRevisionHistory, replaceManuscript } from "./postgres-fixture";
 
 // Share the same worker build for opted-in and ordinary author scenarios.
 test.use({ preparedAuthorEntries: true });
@@ -29,12 +29,6 @@ async function pauseAutosaveClock(page: Page): Promise<void> {
   await page.clock.install({ time: startTime });
   // The browser clock runs between install and pause, including on a busy CI worker.
   await page.clock.pauseAt(startTime + 60_000);
-}
-
-async function replaceEditor(page: Page, markdown: string): Promise<void> {
-  await editor(page).click();
-  await editor(page).press("ControlOrMeta+a");
-  await page.keyboard.insertText(markdown);
 }
 
 async function fixture(page: Page, authorizeAuthor: AuthorizeAuthor, openProjectOnly = false): Promise<Fixture> {
@@ -218,9 +212,7 @@ test("appearance modes follow system preference initially and persist explicit l
 
 preparedAuthorTest("revision history keeps immutable content through a foreground refresh", async ({ page, authorizeAuthor }) => {
   const f = await fixture(page, authorizeAuthor); const text = "Saved immutable version.";
-  await editor(page).click();
-  await editor(page).press("ControlOrMeta+a");
-  await page.keyboard.insertText(text);
+  await replaceManuscript(page, text);
   await saved(page, f, text);
   await openRevisionHistory(page);
   await expect(page.getByRole("region", { name: "Revision履歴" })).toContainText(f.one.revision.markdown.trim());
@@ -272,9 +264,9 @@ test("same-origin stale tabs cannot replace an equal-generation journal draft", 
   await authorizeAuthor("desktop", second, { path: new URL(page.url()).pathname });
   await expectEditor(second, f.one.revision.markdown);
   try {
-    await replaceEditor(page, "First tab protected draft.");
+    await replaceManuscript(page, "First tab protected draft.");
     await expect.poll(async () => (await drafts(page)).some((d) => d.markdown === "First tab protected draft.")).toBe(true);
-    await replaceEditor(second, "Stale tab different draft.");
+    await replaceManuscript(second, "Stale tab different draft.");
     await expect(second.getByRole("alert")).toContainText("別タブ");
     expect((await drafts(page)).find((d) => d.documentId === f.one.document.id)?.markdown).toBe("First tab protected draft.");
     // The stale tab's manuscript surface is read-only, including formatting
@@ -308,7 +300,7 @@ preparedAuthorTest("IME composition blocks navigation while coalesced editor sta
       document.documentElement.dataset.printedManuscript = document.querySelector(".pg-print-manuscript")?.textContent ?? "";
     };
   });
-  const text = "Printed from the newest editor input."; await replaceEditor(page, text);
+  const text = "Printed from the newest editor input."; await replaceManuscript(page, text);
   await editor(page).evaluate((element) => element.dispatchEvent(new CompositionEvent("compositionstart", { data: "にほんご", bubbles: true })));
   await page.locator(".pg-document-list").getByRole("treeitem", { name: "Scene Two シーン", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Scene One", exact: true })).toBeVisible();
@@ -318,7 +310,7 @@ preparedAuthorTest("IME composition blocks navigation while coalesced editor sta
   await expect(page.getByRole("alert")).toHaveCount(1);
   await editor(page).evaluate((element) => element.dispatchEvent(new CompositionEvent("compositionend", { data: "日本語", bubbles: true })));
   const composedText = `${text} 日本語入力`;
-  await replaceEditor(page, composedText);
+  await replaceManuscript(page, composedText);
   await page.locator(".pg-editor-command-menu > summary").click();
   await page.getByRole("button", { name: "印刷", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-printed-manuscript", composedText);
@@ -333,7 +325,7 @@ preparedAuthorTest("IME composition blocks navigation while coalesced editor sta
 
 test("exact revision acknowledgement removes its draft without reviving deleted recovery on reload", async ({ page, authorizeAuthor }) => {
   const f = await fixture(page, authorizeAuthor); const text = "Acknowledged durable draft.";
-  await replaceEditor(page, text);
+  await replaceManuscript(page, text);
   await expectEditor(page, text);
   await saved(page, f, text);
   await expect.poll(async () => (await drafts(page)).filter((d) => d.documentId === f.one.document.id)).toEqual([]);
@@ -365,7 +357,7 @@ test("[TEST-API-002-001] a committed save with a lost response is reconciled aft
     await route.continue();
   });
 
-  await replaceEditor(page, text);
+  await replaceManuscript(page, text);
   await lost;
   await expect.poll(async () => (await drafts(page)).find((draft) => draft.documentId === f.one.document.id)?.pendingSave).toMatchObject({ markdown: text });
   await page.reload(); await authorizeAuthor("desktop", page, { continueCurrentPage: true });
@@ -402,7 +394,7 @@ for (const recovery of ["reload", "same-tab retry", "page resume"] as const) {
       await route.fulfill({ response: replay });
     });
 
-    await replaceEditor(page, submitted);
+    await replaceManuscript(page, submitted);
     await lost;
     const retry = page.getByRole("button", { name: "保存結果を確認して再試行", exact: true });
     await expect(retry).toBeEnabled();
@@ -469,9 +461,9 @@ test("[TEST-UI-002-001] [TEST-UI-006-002] a lost save response survives newer in
     await route.continue();
   });
 
-  await replaceEditor(page, submitted);
+  await replaceManuscript(page, submitted);
   await committedPromise;
-  await replaceEditor(page, newer);
+  await replaceManuscript(page, newer);
   await expect.poll(async () => {
     const draft = (await drafts(page)).find((entry) => entry.documentId === f.one.document.id);
     return { markdown: draft?.markdown, pending: draft?.pendingSave?.markdown };
@@ -527,9 +519,9 @@ test("a newer draft stays protected when a replayed save is already superseded r
     await route.fulfill({ response: replay });
   });
 
-  await replaceEditor(page, submitted);
+  await replaceManuscript(page, submitted);
   await committedPromise;
-  await replaceEditor(page, newer);
+  await replaceManuscript(page, newer);
   await expect.poll(async () => {
     const draft = (await drafts(page)).find((entry) => entry.documentId === f.one.document.id);
     return { markdown: draft?.markdown, pending: draft?.pendingSave?.markdown };
@@ -558,10 +550,10 @@ test("undoing an autosave draft back to the saved revision removes only that dra
     await route.continue();
   });
 
-  await replaceEditor(page, "Temporary draft that must be undone.");
+  await replaceManuscript(page, "Temporary draft that must be undone.");
   await expect.poll(async () => (await drafts(page)).find((d) => d.documentId === f.one.document.id)?.markdown).toBe("Temporary draft that must be undone.");
   await expectDeviceDraft(page);
-  await replaceEditor(page, savedMarkdown);
+  await replaceManuscript(page, savedMarkdown);
   await expectEditor(page, savedMarkdown);
   await expect.poll(async () => (await drafts(page)).filter((d) => d.documentId === f.one.document.id)).toEqual([]);
   await expectServerSaved(page);
@@ -588,7 +580,7 @@ test("undo cleanup cannot remove a higher-generation draft written by another ta
   const f = await fixture(page, authorizeAuthor);
   await pauseAutosaveClock(page);
   const savedMarkdown = f.one.revision.markdown;
-  await replaceEditor(page, "First tab temporary draft.");
+  await replaceManuscript(page, "First tab temporary draft.");
   await expect.poll(async () => (await drafts(page)).find((d) => d.documentId === f.one.document.id)?.markdown).toBe("First tab temporary draft.");
 
   // The Playwright clock belongs to the browser context, so the second
@@ -596,10 +588,10 @@ test("undo cleanup cannot remove a higher-generation draft written by another ta
   const second = await context.newPage();
   await authorizeAuthor("desktop", second, { path: new URL(page.url()).pathname });
   await expectEditor(second, "First tab temporary draft.");
-  await replaceEditor(second, "Newer second-tab draft.");
+  await replaceManuscript(second, "Newer second-tab draft.");
   await expect.poll(async () => (await drafts(second)).find((d) => d.documentId === f.one.document.id)?.markdown).toBe("Newer second-tab draft.");
 
-  await replaceEditor(page, savedMarkdown);
+  await replaceManuscript(page, savedMarkdown);
   await expectEditor(page, savedMarkdown);
   await expect.poll(async () => (await drafts(page)).find((d) => d.documentId === f.one.document.id)?.markdown).toBe("Newer second-tab draft.");
   await expect(page.locator(".pg-save-state")).toContainText("別タブに下書きがあります");
@@ -611,9 +603,9 @@ preparedAuthorTest("undo during an in-flight save preserves the request and save
   const savedMarkdown = f.one.revision.markdown;
   const gate = await holdSaves(page, f);
   try {
-    await replaceEditor(page, "B sent before undo.");
+    await replaceManuscript(page, "B sent before undo.");
     await gate.seen;
-    await replaceEditor(page, savedMarkdown);
+    await replaceManuscript(page, savedMarkdown);
     await expect.poll(async () => (await drafts(page)).find((d) => d.documentId === f.one.document.id)?.markdown).toBe(savedMarkdown);
     gate.release();
     await saved(page, f, savedMarkdown);
@@ -625,7 +617,7 @@ preparedAuthorTest("undo during an in-flight save preserves the request and save
 preparedAuthorTest("writing UI protects multiple document drafts separately from PostgreSQL revision durability", async ({ page, authorizeAuthor }) => {
   const f = await fixture(page, authorizeAuthor); const gate = await holdSaves(page, f);
   try {
-    await replaceEditor(page, "Scene One protected draft.");
+    await replaceManuscript(page, "Scene One protected draft.");
     await expectEditor(page, "Scene One protected draft.");
     // Establish the exact durable recovery record and an in-flight, unacknowledged
     // PostgreSQL save before switching documents.
@@ -635,7 +627,7 @@ preparedAuthorTest("writing UI protects multiple document drafts separately from
     // The guarded selection is asynchronous: do not type until Scene Two owns
     // the mounted editor, otherwise the test edits Scene One again.
     await expect(page.getByRole("heading", { name: "Scene Two", exact: true })).toBeVisible();
-    await replaceEditor(page, "Scene Two independent draft.");
+    await replaceManuscript(page, "Scene Two independent draft.");
     await expectEditor(page, "Scene Two independent draft.");
     await expect.poll(async () => {
       const records = await drafts(page);
@@ -652,8 +644,8 @@ preparedAuthorTest("new typing survives an older in-flight PostgreSQL save and e
   try {
     expect((await drafts(page)).filter(draft => draft.documentId === f.one.document.id)).toEqual([]);
     await expectNoUnsavedDeviceChanges(page);
-    await editor(page).fill("First generation awaiting acknowledgement."); await gate.seen;
-    await editor(page).fill("Newer generation while save is in flight.");
+    await replaceManuscript(page, "First generation awaiting acknowledgement."); await gate.seen;
+    await replaceManuscript(page, "Newer generation while save is in flight.");
     await expect.poll(async () => (await drafts(page)).some((d) => d.markdown === "Newer generation while save is in flight.")).toBe(true);
     await expectDeviceDraft(page);
     gate.release(); await saved(page, f, "Newer generation while save is in flight.");
@@ -668,9 +660,9 @@ test("new typing survives recovery against a newer PostgreSQL base revision", as
   const writes: string[] = [];
   page.on("request", (request) => { if (request.method() === "PATCH" && request.url().includes(documentPath(f))) writes.push(request.url()); });
   try {
-    await editor(page).fill("Recovered draft before competing revision."); await gate.seen;
+    await replaceManuscript(page, "Recovered draft before competing revision."); await gate.seen;
     await replace(f, "Competing PostgreSQL revision.");
-    await editor(page).fill("Newest input before conflict arrives."); gate.release();
+    await replaceManuscript(page, "Newest input before conflict arrives."); gate.release();
     await expect(page.getByRole("heading", { name: "Revision競合" })).toBeVisible();
     await expectEditor(page, "Newest input before conflict arrives.");
     await expect.poll(async () => (await drafts(page)).find((draft) => draft.documentId === f.one.document.id)?.pendingSave).toBeUndefined();
@@ -699,7 +691,7 @@ test("new typing survives recovery against a newer PostgreSQL base revision", as
 test("discarding a conflicting recovery draft requires separate confirmation", async ({ page, authorizeAuthor }) => {
   const f = await fixture(page, authorizeAuthor); const gate = await holdSaves(page, f);
   try {
-    await editor(page).fill("Local recovery draft."); await gate.seen;
+    await replaceManuscript(page, "Local recovery draft."); await gate.seen;
     await replace(f, "Current PostgreSQL revision."); gate.release();
     const conflict = page.getByRole("heading", { name: "Revision競合" });
     const discard = page.getByRole("button", { name: "回復Draftを破棄してPostgreSQL最新版を開く" });
@@ -721,29 +713,46 @@ test("discarding a conflicting recovery draft requires separate confirmation", a
 });
 
 test("refreshing the outline keeps open input when its document is removed elsewhere", async ({ page, authorizeAuthor }) => {
-  const f = await fixture(page, authorizeAuthor, true);
   const second = page.locator(".pg-document-list").getByRole("treeitem", { name: "Scene Two シーン", exact: true });
-  await second.click();
-  await expectEditor(page, f.two.revision.markdown);
-  await page.evaluate(() => {
-    const put = IDBObjectStore.prototype.put;
-    IDBObjectStore.prototype.put = function (...args) {
-      if (this.name === "persistenceDrafts") throw new DOMException("Injected quota failure", "QuotaExceededError");
-      return put.apply(this, args);
-    };
+  const f = await test.step("E2E phase: fixture-readiness", async () => {
+    const fixtureState = await fixture(page, authorizeAuthor, true);
+    await second.click();
+    await expectEditor(page, fixtureState.two.revision.markdown);
+    return fixtureState;
+  });
+  await test.step("E2E phase: fault-injection", async () => {
+    await page.evaluate(() => {
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (...args) {
+        if (this.name === "persistenceDrafts") {
+          (window as Window & { __outlineDraftFaultObserved?: boolean }).__outlineDraftFaultObserved = true;
+          throw new DOMException("Injected quota failure", "QuotaExceededError");
+        }
+        return put.apply(this, args);
+      };
+    });
   });
   const manuscript = "Unprotected input in the removed document.";
-  await replaceEditor(page, manuscript);
-  await expectEditor(page, manuscript);
-  await expect(page.getByText("この入力はまだ保護されていません", { exact: true })).toBeVisible();
-  const removed = await f.fetch(documentPath(f, f.two.document.id), { method: "DELETE", data: { expectedVersion: f.two.document.version } });
-  expect(removed.ok()).toBe(true);
-  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
-  await expect(second).toHaveCount(0);
-  await expect(page.getByText("開いている文書が目次からなくなりました", { exact: true })).toBeVisible();
-  await expectEditor(page, manuscript);
-  await page.locator(".pg-document-list").getByRole("treeitem", { name: "Scene One シーン", exact: true }).click();
-  await expectEditor(page, manuscript);
+  await replaceManuscript(page, manuscript);
+  await test.step("E2E phase: fault-observed", async () => {
+    await expect(page.getByText("この入力はまだ保護されていません", { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => (window as Window & { __outlineDraftFaultObserved?: boolean }).__outlineDraftFaultObserved)).toBe(true);
+    await expectEditor(page, manuscript);
+  });
+  await test.step("E2E phase: external-change", async () => {
+    const removed = await f.fetch(documentPath(f, f.two.document.id), { method: "DELETE", data: { expectedVersion: f.two.document.version } });
+    expect(removed.ok()).toBe(true);
+  });
+  await test.step("E2E phase: synchronization", async () => {
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+    await expect(second).toHaveCount(0);
+    await expect(page.getByText("開いている文書が目次からなくなりました", { exact: true })).toBeVisible();
+  });
+  await test.step("E2E phase: product-invariant", async () => {
+    await expectEditor(page, manuscript);
+    await page.locator(".pg-document-list").getByRole("treeitem", { name: "Scene One シーン", exact: true }).click();
+    await expectEditor(page, manuscript);
+  });
 });
 
 test("browser recovery is author-scoped and foreign records remain untouched", async ({ page, authorizeAuthor }) => {
@@ -757,7 +766,7 @@ test("one malformed legacy key does not hide later recoverable PostgreSQL drafts
   const f = await fixture(page, authorizeAuthor); const gate = await holdSaves(page, f);
   try {
     const markdown = "Valid protected draft after malformed entry.";
-    await replaceEditor(page, markdown);
+    await replaceManuscript(page, markdown);
     await expectEditor(page, markdown);
     await expect.poll(async () => (await drafts(page)).some((draft) => draft.markdown === markdown)).toBe(true);
     await writeRecords(page, [{ key: "malformed-legacy-key", version: 0, markdown: "Untrusted legacy content" }]);
@@ -814,7 +823,7 @@ test("full MCP proposal payload and approval state survive Core process and cach
 test("a PostgreSQL update during author approval keeps the conflicting editor draft visible", async ({ page, authorizeAuthor }) => {
   const f = await fixture(page, authorizeAuthor); const proposal = await submitProposal(f); const gate = await holdSaves(page, f);
   try {
-    await replaceEditor(page, "Author input must survive rejected approval."); await gate.seen;
+    await replaceManuscript(page, "Author input must survive rejected approval."); await gate.seen;
     await replace(f, "Another writer advanced the project.");
     const approval = await f.fetch(`/api/projects/${f.projectId}/approvals`, { method: "POST", data: { proposalId: proposal.id, operationIds: [proposal.operation.id] } }); expect(approval.status()).toBe(204);
     const applied = await f.fetch(`/api/projects/${f.projectId}/apply`, { method: "POST", data: proposal.operation }); expect(applied.status()).toBe(409);
@@ -834,7 +843,7 @@ preparedAuthorTest("IndexedDB quota failures remain visible and block PostgreSQL
   });
   const f = await fixture(page, authorizeAuthor); let remoteWrites = 0;
   page.on("request", (request) => { if (request.method() === "PATCH" && new URL(request.url()).pathname === documentPath(f)) remoteWrites += 1; });
-  await replaceEditor(page, "Unsaved text must remain visible after quota failure.");
+  await replaceManuscript(page, "Unsaved text must remain visible after quota failure.");
   await expect(page.getByRole("alert")).toContainText(/quota|容量|保存|database draft/i);
   await expect(page.getByRole("button", { name: /今すぐ保存|保存結果を確認して再試行|作品への保存を再試行/ })).toBeDisabled();
   expect(remoteWrites).toBe(0); expect((await read(f)).revision.id).toBe(f.one.revision.id);
@@ -843,7 +852,7 @@ preparedAuthorTest("IndexedDB quota failures remain visible and block PostgreSQL
 
 test("project reconstruction retains PostgreSQL revisions and removed Git lifecycle has no fallback", async ({ page, authorizeAuthor, authorServer }) => {
   const f = await fixture(page, authorizeAuthor); const text = "Survives process reconstruction.";
-  await replaceEditor(page, text);
+  await replaceManuscript(page, text);
   await expectEditor(page, text);
   await saved(page, f, text);
   const revision = (await read(f)).revision.id;
@@ -876,23 +885,34 @@ test("unmounting a contribution aborts its in-flight action request", async ({ p
   } finally { release(); }
 });
 
-async function delayImages(page: Page): Promise<void> {
+async function holdScratchImageRead(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const original = FileReader.prototype.readAsDataURL;
     const state = window as Window & { __scratchImageReadStarted?: boolean };
     state.__scratchImageReadStarted = false;
     FileReader.prototype.readAsDataURL = function (this: FileReader, blob: Blob) {
       const reader = this;
+      window.addEventListener("release-scratch-image", () => original.call(reader, blob), { once: true });
       state.__scratchImageReadStarted = true;
-      window.setTimeout(() => original.call(reader, blob), 700);
     };
   });
 }
 
+async function waitForScratchImageRead(page: Page): Promise<void> {
+  await page.waitForFunction(() => (window as Window & { __scratchImageReadStarted?: boolean }).__scratchImageReadStarted === true);
+}
+
+async function releaseScratchImageRead(page: Page): Promise<void> {
+  await page.evaluate(() => window.dispatchEvent(new Event("release-scratch-image")));
+}
+
 preparedAuthorTest("a pending scratch image read is flushed to its captured document before navigation", async ({ page, authorizeAuthor }) => {
-  await delayImages(page); const f = await fixture(page, authorizeAuthor); await scratch(page);
+  await holdScratchImageRead(page); const f = await fixture(page, authorizeAuthor); await scratch(page);
   await memo(page).fill("Attachment belongs to Scene One."); await image(page).setInputFiles(png);
+  await waitForScratchImageRead(page);
   await page.locator(".pg-document-list").getByRole("treeitem", { name: "Scene Two シーン", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Scene One", exact: true })).toBeVisible();
+  await releaseScratchImageRead(page);
   await expect(page.getByRole("heading", { name: "Scene Two", exact: true })).toBeVisible();
   await expect.poll(async () => (await scratchRecords(page)).some((r) => r.key.includes(f.one.document.id) && r.text.includes("Attachment belongs to Scene One."))).toBe(true);
   await expect.poll(async () => (await scratchPayloads(page)).some((r) => r.scratchKey.includes(f.one.document.id) && r.kind === "image" && r.value.startsWith("data:image/png;base64,"))).toBe(true);
@@ -900,21 +920,17 @@ preparedAuthorTest("a pending scratch image read is flushed to its captured docu
 });
 
 preparedAuthorTest("a scratch attachment awaiting FileReader blocks reload until the image is protected", async ({ page, authorizeAuthor }) => {
+  await holdScratchImageRead(page);
   const f = await fixture(page, authorizeAuthor);
   await scratch(page);
-  await page.evaluate(() => {
-    const read = FileReader.prototype.readAsDataURL;
-    FileReader.prototype.readAsDataURL = function (file: Blob) {
-      window.addEventListener("release-scratch-image", () => read.call(this, file), { once: true });
-    };
-  });
   await image(page).setInputFiles(png);
+  await waitForScratchImageRead(page);
   const prompt = page.waitForEvent("dialog", { timeout: 5_000 });
   await page.evaluate(() => { setTimeout(() => location.reload(), 0); });
   const dialog = await prompt;
   expect(dialog.type()).toBe("beforeunload");
   await dialog.dismiss();
-  await page.evaluate(() => window.dispatchEvent(new Event("release-scratch-image")));
+  await releaseScratchImageRead(page);
   await expect.poll(async () => (await scratchPayloads(page)).some(record =>
     record.scratchKey.includes(f.one.document.id) && record.kind === "image")).toBe(true);
   const preview = page.locator(".scratch-panel").getByRole("img", { name: png.name });
@@ -1286,18 +1302,20 @@ preparedAuthorTest("failed scratch protection refuses recovery selection and kee
 });
 
 preparedAuthorTest("resuming an older scratch entry waits for its pending image read and keeps the latest draft", async ({ page, authorizeAuthor }) => {
-  await delayImages(page); await fixture(page, authorizeAuthor); await scratch(page);
+  await holdScratchImageRead(page); await fixture(page, authorizeAuthor); await scratch(page);
   await memo(page).fill("Protected scratch before attachment."); await editor(page).click();
   await expect.poll(async () => (await scratchRecords(page)).some((r) => r.text.includes("Protected scratch before attachment."))).toBe(true);
   await memo(page).fill("Latest scratch with attachment."); await image(page).setInputFiles(png);
+  await waitForScratchImageRead(page);
   await page.locator(".scratch-panel").getByRole("button", { name: "続ける", exact: true }).click();
   await expect(memo(page)).toHaveValue("Latest scratch with attachment.");
+  await releaseScratchImageRead(page);
   await expect.poll(async () => (await scratchRecords(page)).some((r) => r.text.includes("Latest scratch with attachment."))).toBe(true);
   await expect.poll(async () => (await scratchPayloads(page)).some((r) => r.kind === "image" && r.value.startsWith("data:image/png;base64,"))).toBe(true);
 });
 
 preparedAuthorTest("scratch text and image input survive while navigation waits for protection", async ({ page, authorizeAuthor }) => {
-  await delayImages(page);
+  await holdScratchImageRead(page);
   await page.addInitScript(() => {
     type Gate = { armed: boolean; started: boolean; target?: IDBTransaction; release?: () => void };
     type GateWindow = Window & { __scratchProtectionGate?: Gate };
@@ -1345,8 +1363,9 @@ preparedAuthorTest("scratch text and image input survive while navigation waits 
   await expect(page.getByRole("heading", { name: "Scene One", exact: true })).toBeVisible();
   await memo(page).fill("Latest scratch input during protection.");
   await image(page).setInputFiles(png);
-  await page.waitForFunction(() => (window as Window & { __scratchImageReadStarted?: boolean }).__scratchImageReadStarted === true);
+  await waitForScratchImageRead(page);
   await page.evaluate(() => (window as Window & { __scratchProtectionGate?: { release?: () => void } }).__scratchProtectionGate!.release?.());
+  await releaseScratchImageRead(page);
   await expect.poll(async () => (await scratchRecords(page)).some((r) => r.text.includes("Latest scratch input during protection."))).toBe(true);
   await expect.poll(async () => (await scratchPayloads(page)).some((r) => r.kind === "image" && r.value.startsWith("data:image/png;base64,"))).toBe(true);
   await sceneTwo.click();
@@ -1445,7 +1464,7 @@ preparedAuthorTest("Issue 42: an updated PostgreSQL revision cannot supersede ex
   const f = await fixture(page, authorizeAuthor); const gate = await holdSaves(page, f);
   const draft = "Pending Scene One draft before explicit navigation.";
   try {
-    await replaceEditor(page, draft);
+    await replaceManuscript(page, draft);
     await expectEditor(page, draft);
     await gate.seen;
     await replace(f, "External PostgreSQL version.");
