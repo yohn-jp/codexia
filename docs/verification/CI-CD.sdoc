@@ -227,7 +227,7 @@ proof that a file is irrelevant: generated/test assets consumed by a build remai
 `main`; its non-publishing PR preview and integrated Chromium acceptance run only for
 changes to Pages-owned generators, renderers, direct evidence inputs and portal
 contracts, not every product/runtime/Verify change. Canonical requirements-trace
-validation remains in Verify for relevant PR changes. The disposable app lifecycle
+validation remains in Verify for relevant PR changes. Audit Pages is an independent observation snapshot: it never waits for Verify or its Certification, and its generation/publication does not depend on product verification success. It uses only available exact-source successful producer artifacts, identifies the observed run status and observation time, and links to the live run. Missing evidence is not success. Keep the single publisher and Pages-owned validation; do not trigger a second publication on Verify completion. The disposable app lifecycle
 workflow runs on PRs touching transaction, host/Quadlet, backup, auth/bootstrap,
 PostgreSQL schema/connection or image packaging/admission inputs. Ordinary module
 feature or core logic changes retain Verify, backend artifact and browser proof but
@@ -485,7 +485,7 @@ Linter の既定集合に依存せず allowlist を明示する。全ルール�
 | 振る舞い | `go test -mod=readonly -race -count=1 ./...`、fuzz seeds、API fixture と PTY 等。既存の Go vet と重複削減は検出範囲の等価性を証明してから |
 | build・認定 | 既存 exact-source Linux amd64、CGO_ENABLED=0、build metadata/source SHA、checksum、artifact provenance、CLI smoke と保護 publisher の契約を維持。通常 build の package dependency graph に Testify、go-cmp、分析ツールがないことを確認 |
 
-固定ツール版、digest、設定、Go module/checksum、対象ソース・テスト、実行 recipe、producer workflow、環境条件を既存 impact selector と task input closure の同じ正本に含める。既存の CLI release contract と自動発行入力選択にも必要な入力を反映する。設定・ツールだけの変更も選択され、full main の対象検証が維持され、無関係な PR では既存選択条件に従い追加実行されないことを意味的に証明する。キャッシュは Go version、OS/arch、module checksum、分析 tool version/config と実入力に束縛する。導入前後の cold/warm の setup、lint、test、build と critical path を同条件で計測し、無意味な二重実行・別 cache・常設 job を増やさない。証跡の再利用は全閉包・実 producer と一致するものだけ既存認定が許可する。開発品質ツールの合格は本番認証・資源収束・SSH・公開 gate の実サービス受入を証明しない。
+固定ツール版、digest、設定、Go module/checksum、対象ソース・テスト、実行 recipe、producer workflow、環境条件を既存 impact selector と task input closure の同じ正本に含める。既存の CLI release contract と自動発行入力選択にも必要な入力を反映する。設定・ツールだけの変更も選択され、full main の対象検証が維持され、無関係な PR では既存選択条件に従い追加実行されないことを意味的に証明する。GitHub Actions の Go cache key は Go version、OS/arch、module checksum、分析 tool version/config に束縛し、ソース全体の hash は含めない。GOMODCACHE と GOCACHE の再利用は Go 自身の実入力検証に従い、task input closure と exact-source 認定は変更しない。完全一致時は cache を再保存しない。#1107 の同一 SHA の cold/warm 実測は 257.885 秒 / 43.56 秒（復元約 14 秒、再保存なし）。別 SHA の cache hit は未計測。#1108 の cold 並列 lint/vet/race は品質検証 308 秒（従来 212 秒）のため不採用とし、逐次実行を維持する。導入前後の cold/warm の setup、lint、test、build と critical path を同条件で計測し、無意味な二重実行・別 cache・常設 job を増やさない。証跡の再利用は全閉包・実 producer と一致するものだけ既存認定が許可する。開発品質ツールの合格は本番認証・資源収束・SSH・公開 gate の実サービス受入を証明しない。
 
 **Security:** CodeQL（データフロー）、Gitleaks（secret）、Trivy（依存/配布物）、gosec（Go 実装）を相補的に維持する。govulncheck は Go vulnerability DB に対する到達可能性を補完する条件付き採用。固定版の toolchain 対応、DB の到達性・freshness、source/binary mode と検出対象、脆弱性検出/非検出/通信・ツール失敗の終了コードを実際に証明してから、既存 security scan の責務と重複しない箇所に統合する。JSON/SARIF 等の機械出力で exit code が脆弱性検出を示さない場合は構造化された検出結果を明示的に gate に投影し、report 生成成功だけを脆弱性なしとしない。DB 更新は Git SHA と独立するため、過去の exact-source proof を理由に最新の必須スキャンを省略しない。formatter の診断は security alert にしない。SARIF を採用する場合は固定版の対応形式・カテゴリ・exact SHA・権限を検証し、CodeQL 等の独立 alert producer を上書きしない。
 <<<
