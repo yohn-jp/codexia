@@ -213,7 +213,7 @@ func TestKnownMissingProtectedInputsDoesNotTreatUnknownAsAbsent(t *testing.T) {
 func TestIndependentProtectedInputDiagnosisContinuesWithoutProviderObservation(t *testing.T) {
 	t.Parallel()
 	snapshot := githubSnapshot{
-		Bootstrap: githubEnvironment{Secrets: map[string]bool{sshAccessClientID: true}},
+		Bootstrap:  githubEnvironment{Secrets: map[string]bool{sshAccessClientID: true}},
 		Production: githubEnvironment{Secrets: map[string]bool{}},
 	}
 	report := &statusReport{Blockers: []string{}}
