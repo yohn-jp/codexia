@@ -19,11 +19,6 @@ globalStyle(
   'button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, summary:focus-visible, a:focus-visible',
   { outline: '3px solid var(--focus-ring)', outlineOffset: '2px' },
 );
-globalStyle('.loading', { margin: '3rem auto', color: 'var(--muted)', textAlign: 'center' });
-globalStyle('.eyebrow', { margin: '0', color: 'var(--muted)', fontSize: '0.84rem', overflowWrap: 'anywhere' });
-globalStyle('.status', { minHeight: '1.5rem', margin: '0.25rem 0', color: 'var(--muted)', lineHeight: '1.5' });
-globalStyle('.status[data-kind="error"]', { color: 'var(--error)' });
-globalStyle('.status[data-kind="success"]', { color: 'var(--success)' });
 globalStyle('.ruby-line', { minHeight: '1em', margin: '0 0 0.55em' });
 globalStyle('ruby', { rubyPosition: 'over' });
 globalStyle('rt', { color: 'var(--ruby-muted)', fontSize: '0.55em' });
