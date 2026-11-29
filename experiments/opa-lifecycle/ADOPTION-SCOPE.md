@@ -22,6 +22,14 @@
 
 **初めて特定できた横断候補はGo/NodeのR4/R5の一部分。** 採用判断には、Regoへ入力する検証済みPlan/Edge/Owner/DBのDTO、Go・Node各境界で同一決定に委ねられる義務、削除できる分岐と残すべき独立ガードを具体的に算定する必要がある。現時点で削除可能な実コード量は**未証明**。ファイル全体の行数で代用しない。
 
+## 第二段階の実証結果（PR #1114 対 PR #1115）
+
+- #1114：独自の追加DSL/OPA依存を作らず、`scripts/deployment/policy/decisions.mjs` へ経路選択・R4/R5条件・Backend互換性判定を移した。Goの別信頼境界での操作選択は残す。
+- #1115：`scripts/deployment/policy/decisions.rego` が同じ対象をRegoのルールとして表現し、`decision-parity.spec.mjs` がNode既存判定との経路分類1,034件、Bootstrap・Backend互換性の代表的許可/拒否を比較する。加えてGo自身の`initialOperation()`を呼ぶ`lifecycle_rego_experiment_test.go`が15ケースでRegoと一致することを確認した。
+- [実験CI #46248879995](https://github.com/yohn-jp/codexia/actions/runs/46248879995)：OPA `opa test` 既存5件＋追加9件、Runtime Continuity 正常14件・拒否141件、Node/GoのパリティはPASS。R4で当初欠けていた必須承認集合の照合は実装して修正した。
+- **Regoの適用余地は実証できたが、実行中のNode/Go判定は実験段階では撤去していない。** したがって削除済みの重複コード行数は0。独立の証明書検証・管理CLI/CIゲートまでRegoへ移すものではない。
+- R0〜R8はNodeの正規実装が実際に1個であり、Regoへ移せば必ずコード量が減るわけではない。Go/Nodeで重なるR4/R5の許可条件は実測したが、許可を付与する信頼境界は異なる。OPAの正式採用判断まで重複を削除しない。
+
 ## 必須の次期評価方法
 
 1. 本PRと#1114の同じ14ケース・同じ実ホストApp/Auth/Backup検証をexact-headで成功させる。
