@@ -302,6 +302,22 @@ func TestRepositoryDeploymentFormNormalInputReachesApprovalWithinSSHPTY(t *testi
 	s.checkRestored(t)
 }
 
+// Windows Terminal may send pasted hostnames using bracketed-paste markers.
+func TestRepositoryDeploymentFormAcceptsBracketedPasteWithinSSHPTY(t *testing.T) {
+	s := startTerminalSession(t, "repository-config", "xterm-256color", 80, false)
+	s.waitFor(t, "CODEXIA_PUBLIC_ORIGIN")
+	s.readTTY(t)
+	beforeOriginCommit := len(s.output)
+	s.send(t, "\x1b[200~https://codexia.yohn.jp\x1b[201~\r")
+	s.waitForAfter(t, beforeOriginCommit, "  CODEXIA_PUBLIC_ORIGIN")
+	s.send(t, "\x1b[200~codexia-ssh.yohn.jp\x1b[201~\r")
+	if code := s.finish(t); code != 0 || s.stdout.String() != "https://codexia.yohn.jp|codexia-ssh.yohn.jp" {
+		t.Fatalf("repository form failed to receive pasted SSH terminal hostnames: exit=%d stdout=%q stderr=%q tty=%q",
+			code, &s.stdout, &s.stderr, s.output)
+	}
+	s.checkRestored(t)
+}
+
 func TestRepositoryDeploymentFormRejectsSameHostnameWithinSSHPTY(t *testing.T) {
 	s := startTerminalSession(t, "repository-config-existing-origin", "xterm-256color", 80, false)
 	s.waitFor(t, "CODEXIA_MANAGEMENT_HOSTNAME")
