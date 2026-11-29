@@ -613,3 +613,32 @@ func TestManagedEdgeRejectsAnAttachedAuthorPolicyWithAnotherDecision(t *testing.
 		t.Fatal("accepted the author policy ID with a Bypass decision")
 	}
 }
+
+func TestCloudflareTunnelConfigIdentityReportsOnlyValidatedDifferences(t *testing.T) {
+	t.Parallel()
+	tunnel := "10000000-0000-4000-8000-000000000001"
+	account := strings.Repeat("a", 32)
+	if err := verifyCloudflareTunnelConfigIdentity(tunnel, account, tunnel, account, "cloudflare"); err != nil {
+		t.Fatalf("matching tunnel configuration rejected: %v", err)
+	}
+	different := "10000000-0000-4000-8000-000000000002"
+	for _, tc := range []struct {
+		name, tunnel, account, source, want string
+	}{
+		{name: "tunnel", tunnel: different, account: account, source: "cloudflare", want: "tunnel_id expected="},
+		{name: "account", tunnel: tunnel, account: strings.Repeat("b", 32), source: "cloudflare", want: "account_id expected="},
+		{name: "source", tunnel: tunnel, account: account, source: "local", want: "source expected="},
+		{name: "untrusted bytes", tunnel: "\x1b[31mbad", account: account, source: "cloudflare", want: "observed=<invalid>"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := verifyCloudflareTunnelConfigIdentity(tunnel, account, tc.tunnel, tc.account, tc.source)
+			if err == nil || !strings.Contains(err.Error(), "cloudflare-tunnel-config-identity-mismatch") ||
+				!strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("missing diagnostic: %v", err)
+			}
+			if strings.ContainsAny(err.Error(), "\x1b\x07") {
+				t.Fatal("provider-controlled terminal escapes were emitted")
+			}
+		})
+	}
+}

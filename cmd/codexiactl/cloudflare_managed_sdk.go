@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"slices"
@@ -160,12 +161,39 @@ func (p managedEdgeProvider) observeAccount(ctx context.Context, spec managedEdg
 		if err != nil {
 			return state, err
 		}
-		if config.TunnelID != tunnel.ID || config.AccountID != spec.AccountID || config.Source != "cloudflare" {
-			return state, errors.New("cloudflare Tunnel configuration identity differs")
+		if err := verifyCloudflareTunnelConfigIdentity(tunnel.ID, spec.AccountID, config.TunnelID, config.AccountID, config.Source); err != nil {
+			return state, err
 		}
 		state.TunnelConfig = config.Config
 	}
 	return state, nil
+}
+
+// Report the specific identity disagreement without echoing arbitrary
+// provider-controlled bytes. Account and Tunnel IDs are not credentials.
+func verifyCloudflareTunnelConfigIdentity(expectedTunnel, expectedAccount, observedTunnel, observedAccount, observedSource string) error {
+	var changes []string
+	if observedTunnel != expectedTunnel {
+		value := "<invalid>"
+		if cloudflareUUID.MatchString(observedTunnel) {
+			value = observedTunnel
+		}
+		changes = append(changes, fmt.Sprintf("tunnel_id expected=%s observed=%s", expectedTunnel, value))
+	}
+	if observedAccount != expectedAccount {
+		value := "<invalid>"
+		if cloudflareID.MatchString(observedAccount) {
+			value = observedAccount
+		}
+		changes = append(changes, fmt.Sprintf("account_id expected=%s observed=%s", expectedAccount, value))
+	}
+	if observedSource != "cloudflare" {
+		changes = append(changes, "source expected=cloudflare observed=<non-cloudflare>")
+	}
+	if len(changes) == 0 {
+		return nil
+	}
+	return fmt.Errorf("cloudflare-tunnel-config-identity-mismatch: %s; no changes applied, inspect the selected account and Tunnel before retrying", strings.Join(changes, "; "))
 }
 
 func observeManagedWorkerRouting(ctx context.Context, api cloudflareAPI, spec managedEdgeSpec, state *managedEdgeInventory) error {
