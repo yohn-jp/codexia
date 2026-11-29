@@ -135,3 +135,29 @@ test('only a newer change to the same component supersedes an affected source', 
   assert.match(readFileSync(summary, 'utf8'), /newer backend inputs/u);
   assert.equal(checkDeployment(backend, unrelated), 'current=true');
 });
+
+test('the actual manual Verify selector rejects a forged configuration input before any certification', t => {
+  const directory=mkdtempSync(path.join(tmpdir(), 'codexia-manual-identity-'));
+  t.after(()=>rmSync(directory,{recursive:true,force:true}));
+  const eventPath=path.join(directory,'event.json');
+  const planPath=path.join(directory,'plan.json');
+  const origin='https://codexia.example.test';
+  const host='codexia-ssh.example.test';
+  const digest=deploymentConfigIdentity({ repositoryId: 100, ownerId: 50 }, origin, host);
+  const env={
+    ...process.env, GITHUB_REPOSITORY:'yohn-jp/codexia', GITHUB_REPOSITORY_ID:'100',
+    GITHUB_REPOSITORY_OWNER_ID:'50', GITHUB_REF:'refs/heads/main', CODEXIA_PUBLIC_ORIGIN:origin,
+    CODEXIA_MANAGEMENT_HOSTNAME:host, CODEXIA_EXPECTED_SHA:sha, CODEXIA_CI_PLAN_PATH:planPath,
+    GITHUB_EVENT_PATH:eventPath, GITHUB_EVENT_NAME:'workflow_dispatch',
+    GITHUB_OUTPUT:'', GITHUB_STEP_SUMMARY:'',
+  };
+  writeFileSync(eventPath,JSON.stringify({ inputs:{ configuration_identity:digest } }));
+  execFileSync(process.execPath,[fileURLToPath(new URL('../../ci/impact/plan.mjs',import.meta.url))],{env});
+  const plan=JSON.parse(readFileSync(planPath,'utf8'));
+  assert.equal(plan.configurationIdentity,digest);
+  assert.equal(plan.mode,'full');
+  writeFileSync(eventPath,JSON.stringify({ inputs:{ configuration_identity:'f'.repeat(64) } }));
+  assert.throws(()=>execFileSync(process.execPath,
+    [fileURLToPath(new URL('../../ci/impact/plan.mjs',import.meta.url))],{env,stdio:'pipe'}),
+    /Manual Verify configuration input/u);
+});
