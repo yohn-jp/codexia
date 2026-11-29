@@ -542,7 +542,7 @@ globalStyle('.pg-knowledge section, .pg-editor, .pg-conflict, .pg-revisions', {
   borderRadius: '0.65rem',
   background: 'var(--paper)',
 });
-globalStyle('.pg-knowledge h2, .pg-editor h2', { margin: '0 0 0.8rem', fontSize: '1.05rem' });
+globalStyle('.pg-knowledge h2', { margin: '0 0 0.8rem', fontSize: '1.05rem' });
 globalStyle('.pg-knowledge form', { display: 'grid', gap: '0.45rem', marginTop: '0.9rem' });
 globalStyle('.pg-knowledge select', {
   width: '100%',
@@ -578,11 +578,6 @@ globalStyle('.pg-knowledge-list button.is-selected, :is(.pg-evidence-list, .pg-n
 globalStyle('.pg-knowledge-list small, :is(.pg-evidence-list, .pg-node-evidence-list) small', { color: 'var(--muted)' });
 globalStyle('.pg-editor-column', { display: 'grid', gap: '0.8rem' });
 globalStyle('.pg-editor', { display: 'grid', gap: '0.8rem' });
-globalStyle('.pg-editor-heading', { display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: '0.8rem' });
-globalStyle('.pg-editor-heading h2', { margin: '0', fontSize: '1.35rem', overflowWrap: 'anywhere' });
-globalStyle('.pg-editor-heading .eyebrow', { margin: '0 0 0.3rem' });
-globalStyle('.pg-editor-actions', { display: 'flex', flexWrap: 'wrap', gap: '0.5rem' });
-globalStyle('.pg-editor-actions button', { minHeight: '2.45rem' });
 globalStyle('.pg-editor .manuscript-input', {
   minHeight: '60vh',
   border: '1px solid var(--line)',
@@ -614,7 +609,7 @@ globalStyle('.pg-revision-confirmation', {
   boxShadow: '0 12px 38px var(--focus-shadow)',
 });
 globalStyle('.pg-revision-confirmation::backdrop', { background: 'rgb(13 17 16 / 48%)' });
-globalStyle('.pg-revision-confirmation h2', { marginBlockStart: 0 });
+globalStyle('.pg-revision-confirmation h2', { margin: '0 0 0.8rem', fontSize: '1.05rem' });
 globalStyle('.pg-revision-confirmation form', { display: 'flex', flexWrap: 'wrap', gap: '0.5rem' });
 globalStyle('.pg-revisions', { marginTop: '0.8rem' });
 globalStyle('.pg-revisions article + article', { borderTop: '1px solid var(--line)' });
@@ -645,9 +640,6 @@ globalStyle('.pg-header nav', { '@media': { '(max-width: 620px)': { gap: '0.45re
 globalStyle('.pg-header nav button', { '@media': { '(max-width: 620px)': { padding: '0.4rem 0.55rem' } } });
 globalStyle('.pg-desktop .pg-layout', { '@media': { '(max-width: 620px)': { gridTemplateColumns: 'minmax(0, 1fr)' } } });
 globalStyle('.pg-desktop .pg-knowledge', { '@media': { '(max-width: 620px)': { gridColumn: 'auto', gridTemplateColumns: '1fr' } } });
-globalStyle('.pg-editor-heading h2', { '@media': { '(max-width: 620px)': { fontSize: '1.15rem' } } });
-globalStyle('.pg-editor-actions', { '@media': { '(max-width: 620px)': { display: 'grid', gridTemplateColumns: '1fr 1fr' } } });
-globalStyle('.pg-editor-actions button:last-child', { '@media': { '(max-width: 620px)': { gridColumn: '1 / -1' } } });
 globalStyle('.pg-shell', { padding: '0' });
 globalStyle('.pg-shell .pg-editor-column', { width: '100%' });
 globalStyle('.pg-shell .pg-knowledge', { padding: '0.75rem' });
