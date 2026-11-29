@@ -250,18 +250,24 @@ func TestCloudflareCredentialPreflightReportsPreciseCauseWithoutProviderWrites(t
 		role   string
 		reason string
 	}{
-		{name: "unknown role", target: cloudflareTarget{AccountID: id, ZoneID: id, RepositoryID: 12},
-			role: "unexpected-role", reason: "role-unknown"},
-		{name: "no verifier", target: cloudflareTarget{AccountID: id, ZoneID: id, RepositoryID: 12},
+		{
+			name: "unknown role", target: cloudflareTarget{AccountID: id, ZoneID: id, RepositoryID: 12},
+			role: "unexpected-role", reason: "role-unknown",
+		},
+		{
+			name: "no verifier", target: cloudflareTarget{AccountID: id, ZoneID: id, RepositoryID: 12},
 			runner: cfFixtureRunner(func(context.Context, ...string) ([]byte, error) {
 				t.Fatal("permission catalog unexpectedly called")
 				return nil, nil
-			}), role: cloudflareWorkerRole, reason: "verifier-unavailable"},
-		{name: "invalid identity", target: cloudflareTarget{AccountID: "invalid", ZoneID: id, RepositoryID: 12},
+			}), role: cloudflareWorkerRole, reason: "verifier-unavailable",
+		},
+		{
+			name: "invalid identity", target: cloudflareTarget{AccountID: "invalid", ZoneID: id, RepositoryID: 12},
 			runner: cfCredentialFixture{verify: func([]byte) (accounts.TokenVerifyResponse, error) {
 				t.Fatal("token verification unexpectedly called")
 				return accounts.TokenVerifyResponse{}, nil
-			}}, role: cloudflareWorkerRole, reason: "target-invalid"},
+			}}, role: cloudflareWorkerRole, reason: "target-invalid",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			o := &cloudflareObservation{target: tc.target, cf: tc.runner}
