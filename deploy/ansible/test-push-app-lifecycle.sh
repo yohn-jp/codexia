@@ -324,6 +324,13 @@ observations.push({checkpoint:key,apiContainer,apiImage,apiHealth,apiUnit,quadle
   volumes:{postgres:{name:pgVolume,mountpoint:pgMount,createdAt:pgCreated},data:{name:dataVolume,mountpoint:dataMount,createdAt:dataCreated},history:{name:historyVolume,mountpoint:historyMount,createdAt:historyCreated}},apiWriterCount:Number(apiCount),databaseSentinel:sentinel});
 report.updatedAt=new Date().toISOString();fs.writeFileSync(path,JSON.stringify(report,null,2)+'\n',{mode:0o600});
 NODE
+  # OCI health history is diagnostic only. Do not export probe output or
+  # container environment; missing/rotated observations are explicit.
+  if ! rootless_podman inspect --format '{{json .Created}}|{{json .State.StartedAt}}|{{json .State.Health.Log}}' "$container_id" |
+    node "$repo_root/scripts/performance/oci-startup.mjs" "$key" "$container_id" |
+    tee -a "$RUNNER_TEMP/codexia-push-app-lifecycle/oci-startup-bounded.log"; then
+    echo "OCI health history unavailable for $key" >&2
+  fi
   # Collect only fixed startup milestones after the existing runtime proof.
   # Performance evidence is separate from acceptance and must not leak logs.
   local api_timestamps api_unit_timestamps
