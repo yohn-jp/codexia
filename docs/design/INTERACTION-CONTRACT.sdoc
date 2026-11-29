@@ -192,3 +192,16 @@ Desktop WebとiOS Nativeの保存詳細は、現在の入力を**この端末**�
 [[/SECTION]]
 
 [[/SECTION]]
+
+[[SECTION]]
+MID: a6a77c6043f44791af8b00c19a0c1601
+UID: DOC-DESIGN-INTERACTION-CONTRACT-desktop-journal-ownership
+TITLE: Desktop journal ownership and storage persistence
+
+[TEXT]
+MID: a6a77c6043f44791af8b00c19a0c1602
+STATEMENT: >>>
+既存journal/save coordinatorとXState遷移を再利用する。Windows ChromiumのWeb Locks APIでowner/project/documentに束縛した編集・journal writerの排他を確立する。保持中の他タブはread-onlyまたは明示的な編集権取得待ちとし、既存draftを破棄してlockを奪わない。close、crash、reload、owner変更、文書移動の解放／取得とpending operationのreceipt照合を実証する。lock未取得・未対応・例外時は安全な編集制限と説明を行い、第二writerを許可するfallbackを設けない。DBのbase revision・idempotencyおよびjournal generation照合は別境界として維持する。永続化要求の拒否／未対応・quota failureで未保護を明示し、保存成功を偽装しない。複数タブの交互入力、応答喪失後close/reload、lock移譲、容量不足の独立ブラウザテストを実行する。
+<<<
+
+[[/SECTION]]
