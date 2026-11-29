@@ -94,8 +94,9 @@ func TestCloudflareDevicePromptOnlyForwardsOfficialBrowserChallenge(t *testing.T
 		require.NoError(t, err)
 	}
 	require.True(t, prompt.shown)
-	require.Contains(t, tty.String(), "https://dash.cloudflare.com/oauth2/device/verify")
-	require.Contains(t, tty.String(), "jPqK6Qvs")
+	require.Contains(t, tty.String(), "\nhttps://dash.cloudflare.com/oauth2/device/verify\n")
+	require.Contains(t, tty.String(), "\njPqK6Qvs\n")
+	require.Contains(t, tty.String(), "Provider expiry not reported")
 	require.NotContains(t, tty.String(), "confidential")
 	require.NotContains(t, tty.String(), "CLOUDFLARE_API_TOKEN")
 
