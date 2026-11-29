@@ -12,6 +12,8 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 0d65e73cc7c014d75715339afeedbd78
 STATEMENT: >>>
+**採用済み・未導入の新依存方針:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] に従い、専用VM上のNode.js/TypeScript Bootstrap、公式Cloudflare `cf`、OpenTofuとCloudflare Providerを新たなターゲット依存として選定する。本書の既存Go/codexiactl・cf runtime・自動Release欄の版と採用表示は**現行実装の棚卸し（新設計では撤去対象）**として保持する。新規の正確な固定版・Provider lock・サプライチェーン検証結果は実装PRで実測した後この台帳に記録する。版を現時点で推測しない。
+
 **種別: 維持管理する依存台帳。** [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 外部ライブラリ選定規約]の補助文書。実際のインストール版・integrityの機械的正本は各`package.json`、`pnpm-lock.yaml`、Nativeの`package-lock.json`、SwiftPM指定、`go.mod`と`go.sum`、Ansible要件、Actions参照およびOCI digestであり、本書は採用理由・例外・更新時の検証責務を管理する。設計の正本は[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム設計]と[LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 選定規約]。依存宣言が変更されるPRは本台帳も更新し、実装／設計のずれを放置しない。
 
 以下の値は**直接依存のマニフェスト指定**であり、npmレジストリの最新安定版とは限らない。`^`と`~`はSemVer範囲指定、数値のみはマニフェストの厳密指定である。いずれもlockfileは実際の依存ツリーを固定する。`workspace:*`、`file:`、推移依存は下表の外で管理する。検査対象には`edge/frontend`の独立したnpm lockfile、SwiftPM、Python、GitHub Actions、OCIも含める。

@@ -21,7 +21,8 @@ test('push deployment distinguishes approved first activation from image-only up
   assert.match(push, /First application activation/u);
   assert.match(push, /For an image-only update, the Ansible `deploy` stage requires a running, healthy Full API/u);
   assert.doesNotMatch(push, /The Ansible `deploy` stage requires a running, healthy Full API under the `codexia` rootless account\./u);
-  assert.match(push, /`auth-runtime` before `deploy`/u);
+  assert.match(push, /local stages execute `auth-runtime` before the canonical first activation/u);
+  assert.match(push, /Protected GitHub Actions still owns the R6 activation and R8 update/u);
   assert.match(push, /before starting the API, `deploy` verifies the exact application migration ledger/u);
   assert.doesNotMatch(push, /current production job is an image-update path, not a fresh VM initializer/u);
 });
