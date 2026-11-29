@@ -240,9 +240,15 @@ echo clean >>"$TRACE"
         self.executable("psql", r'''#!/usr/bin/env bash
 set -eu
 query=$(cat)
+# The owner observer invokes psql -c; the Auth bootstrap passes SQL on stdin.
+if [[ -z "$query" && "$*" == *" -c "* ]]; then query="${*: -1}"; fi
 if [[ "$query" == *pg_control_system* ]]; then
-    [[ "$query" == *pg_namespace* && "$query" == *pg_depend* && "$query" == *pg_default_acl* ]] || exit 76
-    printf '%s' "${EMPTY_AUTH_DATABASE:-}"
+    if [[ "$query" == *pg_namespace* ]]; then
+        [[ "$query" == *pg_depend* && "$query" == *pg_default_acl* ]] || exit 76
+        printf '%s' "${EMPTY_AUTH_DATABASE:-}"
+    else
+        printf '%s\n' '123:456'
+    fi
 else
     [[ "$query" == *codexia_auth_check* ]]
 fi
