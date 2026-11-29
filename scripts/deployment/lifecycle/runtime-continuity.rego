@@ -58,17 +58,15 @@ snapshot_valid(s) if {
     }
 }
 
-base_valid if {
-    dlv_ids[input.checkpoint]
-    snapshot_valid(input.current)
-    is_string(input.expectedImageId)
-    input.expectedImageId != ""
-    input.current.apiHealth == "healthy"
-    input.current.apiUnit == "active"
-    input.current.apiWriterCount == 1
-    input.current.apiImage == input.expectedImageId
+sentinel_valid if {
     input.checkpoint in {"first-activation", "same-digest-reapply"}
     input.current.databaseSentinel == "not-created"
+}
+
+sentinel_valid if {
+    input.checkpoint != "first-activation"
+    input.checkpoint != "same-digest-reapply"
+    input.current.databaseSentinel == "preserved"
 }
 
 base_valid if {
@@ -80,8 +78,7 @@ base_valid if {
     input.current.apiUnit == "active"
     input.current.apiWriterCount == 1
     input.current.apiImage == input.expectedImageId
-    input.checkpoint not in {"first-activation", "same-digest-reapply"}
-    input.current.databaseSentinel == "preserved"
+    sentinel_valid
 }
 
 previous_valid if {
