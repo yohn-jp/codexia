@@ -292,6 +292,8 @@ STATEMENT: >>>
 
 **第1段階の完了境界:** NはOBS-01〜OBS-12の決定論的経路選択・Admissionに関するL層の独立したOracleのみを証明する。OBS-01/02の実Cloudflare、OBS-03/07/11の実ホスト・lock、OBS-04/05/06/09/10/12の結合証拠は引き続きI/H/E層の候補と照合する必要がある。各DLVの総合合格は未認定である。現行App/Auth実ホストテストの削除はこの段階では認めない。
 
+**OPA/Rego比較実験（未採用案）:** `scripts/deployment/policy/decisions.rego` にはR0〜R8経路、R4/R5 Bootstrap権限、更新候補互換性、Go CLIの初期操作選択をRegoで直接表現する。`experiments/opa-lifecycle/decision-parity.spec.mjs` と Goの`lifecycle_rego_experiment_test.go`が現行Node/Goと同じ入力の判断一致を検証する。既存の本番Preflight・Admission・CLIは本実験で置換しない。Regoをこれらの領域の実行SoTとして正式採用するには、OPA実行環境の配布・更新・エラー時停止、元コードの実削除、正本の採用判断、I/H/E層の証明を別途完了する必要がある。CheckpointのRego判定は本PRの従前のK層実験に限定する。
+
 | 対応するケース群 | 現行の検証候補 | 主たる証明責務・統合方針 |
 | --- | --- | --- |
 | OBS | `scripts/deployment/preflight/plan.test.mjs`、`deploy/ansible/test_preflight_observe.py`、Admission Contract | 全状態・意図・Admissionの経路表を独立Oracleと照合。観測不能・無変更拒否を含む |
