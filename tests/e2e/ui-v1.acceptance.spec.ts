@@ -79,7 +79,7 @@ preparedAuthorTest("legacy draft import preserves active input when its journal 
   const { scene } = await createOAuthWritingFixture(authorizeAuthor, page); await seedLegacy(page); await previewLegacy(page);
   await page.route("**/api/v1/persistence/projects/*/documents/*", (route) => route.request().method() === "PATCH" ? route.abort("failed") : route.continue());
   const text = "現在入力中の原稿を旧記録で消さない。";
-  await editor(page).click(); await editor(page).press("ControlOrMeta+a"); await page.keyboard.insertText(text);
+  await replaceManuscript(page, text);
   await page.getByRole("button", { name: "この文書へ取り込む" }).click();
   await expectMarkdown(page, text); expect(await sourceExists(page)).toBe(true);
   await expect.poll(async () => (await readPersistenceDrafts(page)).some((draft) => draft.documentId === scene.id && draft.markdown === text)).toBe(true);
@@ -105,9 +105,7 @@ preparedAuthorTest("keyboard select-all replacement saves exactly the intended m
   const { project, scene, author } = await createOAuthWritingFixture(authorizeAuthor, page);
   const text = "先に確定した本文。";
   await expectMarkdown(page, "最初の本文。\n次の文章です。");
-  await editor(page).click();
-  await editor(page).press("ControlOrMeta+a");
-  await page.keyboard.insertText(text);
+  await replaceManuscript(page, text);
   await expectMarkdown(page, text);
   const url = `/api/v1/persistence/projects/${project.id}/documents/${scene.id}`;
   await expect.poll(async () => {
@@ -161,9 +159,7 @@ test("a committed save with a lost response stays unconfirmed until the same ope
       await route.continue();
     });
 
-    await editor(page).click();
-    await editor(page).press("ControlOrMeta+a");
-    await page.keyboard.insertText(body);
+    await replaceManuscript(page, body);
     await lost;
     const committed = await readDatabaseHead();
     expect(committed.markdown).toBe(body);
@@ -189,9 +185,7 @@ test("a committed save with a lost response stays unconfirmed until the same ope
 preparedAuthorTest("legacy draft import retains the confirmed PostgreSQL revision and creates a new generation", { tag: "@author-desktop" }, async ({ page, authorizeAuthor }) => {
   const { project, scene, author } = await createOAuthWritingFixture(authorizeAuthor, page); const text = "先に確定した本文。";
   // Use the user-facing replacement path rather than a diagnostic contenteditable fill.
-  await editor(page).click();
-  await editor(page).press("ControlOrMeta+a");
-  await page.keyboard.insertText(text);
+  await replaceManuscript(page, text);
   // "Saved" may still describe the previous revision until the async PATCH
   // completes. Pin only a revision whose canonical PostgreSQL body is this text.
   const url = `/api/v1/persistence/projects/${project.id}/documents/${scene.id}`;
@@ -683,9 +677,7 @@ test("recovery retry after pagehide retains its exact PostgreSQL draft", { tag: 
   const text = "頁を隠しても残る日本語のDraft。";
   await expectMarkdown(page, "最初の本文。\n次の文章です。");
   await page.route("**/api/v1/persistence/projects/*/documents/*", (route) => route.request().method() === "PATCH" ? route.abort("failed") : route.continue());
-  await editor(page).click();
-  await editor(page).press("ControlOrMeta+a");
-  await page.keyboard.insertText(text);
+  await replaceManuscript(page, text);
   await expectMarkdown(page, text);
   await expect.poll(async () => (await readPersistenceDrafts(page)).some((draft) => draft.documentId === scene.id && draft.markdown === text)).toBe(true);
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
@@ -849,7 +841,7 @@ preparedAuthorTest("UX canon puts Japanese prose before optional chrome at narro
 preparedAuthorTest("UX canon preserves focus and recovery when journal storage fails and returns", { tag: "@author-desktop" }, async ({ page, authorizeAuthor }) => {
   const { project, scene, author } = await createOAuthWritingFixture(authorizeAuthor, page); await denyWrites(page, true);
   const text = "保存領域が戻るまで失わない原稿。";
-  await editor(page).click(); await editor(page).press("ControlOrMeta+a"); await page.keyboard.insertText(text); await expect(page.getByRole("alert").first()).toBeVisible(); await expectMarkdown(page, text);
+  await replaceManuscript(page, text); await expect(page.getByRole("alert").first()).toBeVisible(); await expectMarkdown(page, text);
   await denyWrites(page, false); await editor(page).press("End"); await editor(page).press("!");
   const expectedMarkdown = text + "!";
   await expect.poll(async () => {
