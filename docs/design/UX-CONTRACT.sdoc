@@ -466,3 +466,16 @@ STATEMENT: >>>
 <<<
 
 [[/SECTION]]
+
+[[SECTION]]
+MID: a6a77c6043f44791af8b00c19a0c1501
+UID: DOC-DESIGN-UX-CONTRACT-local-draft-protection
+TITLE: Desktop未確定原稿の端末内保護
+
+[TEXT]
+MID: a6a77c6043f44791af8b00c19a0c1502
+STATEMENT: >>>
+Desktop Webは初回journal確定に伴ってStorage APIのpersistent storageを要求し、許可、拒否、未対応、容量不足を区別する。拒否やbest-effort状態では端末内保護の限界を伝え、DB確定と混同しない。容量の観測が可能な場合はjournal失敗前に警告できるようにするが、推定容量を保存保証にしない。ユーザーのブラウザデータ削除等からの完全保護を約束しない。同一owner/project/documentの複数タブで未確定原稿を黙って上書きしない。詳細と検証は [LINK: DOC-DESIGN-INTERACTION-CONTRACT-desktop-journal-ownership, Desktop journal ownership]。
+<<<
+
+[[/SECTION]]

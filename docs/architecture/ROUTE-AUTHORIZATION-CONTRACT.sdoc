@@ -272,3 +272,16 @@ STATEMENT: >>>
 [[/SECTION]]
 
 [[/SECTION]]
+
+[[SECTION]]
+MID: a6a77c6043f44791af8b00c19a0c1201
+UID: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT-operation-admission
+TITLE: Operation単位の宣言的admission
+
+[TEXT]
+MID: a6a77c6043f44791af8b00c19a0c1202
+STATEMENT: >>>
+採用目標: TypeSpecの各Codexia所有HTTP Operationに許可principal、MCP effect（read/compute/proposeまたは不許可）、project binding（対象なし、明示path等の承認済みsource）、必要なsession／再認証を明示し、生成されたroute metadataを既存Fastify admissionで強制する。意味の正本は本書で、生成物は別正本にしない。未分類・未知・矛盾するmetadataは起動／生成／admissionでfail closed。文字列prefixやエラー文言からprincipalを推測しない。Better Authの公式protocol route、public metadata、setup、backup console、module contribution、MCP RPCを例外として暗黙許可せず、各所有adapterと既存認可契約に結び付ける。MCP toolごとのeffect/assignmentとCore/DBのobject、revision、read/write set、作者承認、transaction内の再検証は維持する。重複した入口認可のみ整理する。全登録method/pathと生成metadataの一致、および独立した本書の認可マトリクスに基づく拒否テスト（別project、別client、scope不足、owner-only、public/setup分離）を実APIで実行する。実装自身のmetadataだけをテストoracleにしない。
+<<<
+
+[[/SECTION]]
