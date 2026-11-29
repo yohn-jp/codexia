@@ -355,11 +355,20 @@ class ObserveDatabaseTests(unittest.TestCase):
                 self.assertNotIn("emptyAuthSchema", result)
 
     def test_sql_forces_read_only_and_never_exports_password(self):
-        with patch.object(observer, "command", return_value=(0, "ok")) as command:
+        password = "1" * 64
+        with patch.object(observer, "postgres_admin_password", return_value=password), \
+                patch.object(observer, "command", return_value=(0, "ok")) as command:
             self.assertEqual(observer.sql("codexia", "SELECT 1;"), "ok")
             args = command.call_args.args[0]
-            self.assertIn("default_transaction_read_only=on", args[6])
+            self.assertEqual(args[0], "psql")
+            self.assertIn("-h", args)
+            self.assertTrue(any(str(arg).endswith("/.local/share/codexia-backup-postgres/socket") for arg in args))
+            self.assertNotIn(password, args)
             self.assertEqual(command.call_args.kwargs["stdin"], "SELECT 1;\n")
+            env = command.call_args.kwargs["env"]
+            self.assertEqual(env["PGPASSWORD"], password)
+            self.assertIn("default_transaction_read_only=on", env["PGOPTIONS"])
+            self.assertIn("statement_timeout=10000", env["PGOPTIONS"])
 
     def test_initialized_setup_without_grant_needs_matching_fresh_intent(self):
         cluster = {"clusterId": "123", "databaseOid": "456", "appExists": True, "rolesValid": True}

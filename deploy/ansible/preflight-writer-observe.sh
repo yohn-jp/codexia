@@ -28,8 +28,8 @@ const containerPattern = /^[a-f0-9]{64}$/;
 const ownerPattern = /^[a-zA-Z0-9._@:/|+-]+$/;
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 const digest = (value) => `sha256:${hash(value)}`;
-const command = (file, args) => execFileSync(file, args, {
-  encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1024 * 1024, timeout: 15000,
+const command = (file, args, env = process.env) => execFileSync(file, args, {
+  encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1024 * 1024, timeout: 15000, env,
 }).trim();
 
 function requireEvidence(condition) {
@@ -49,12 +49,23 @@ function field(contents, key, optional = false) {
   return lines.length ? lines[0].slice(key.length) : undefined;
 }
 
+let postgresPassword;
 function postgres(sql) {
-  return command('podman', ['exec', 'codexia-db', 'sh', '-ec', `
-    export PGPASSWORD="$(cat /run/secrets/admin-password)"
-    export PGOPTIONS="-c default_transaction_read_only=on -c statement_timeout=10000"
-    exec psql -X -qAt -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c "$1"
-  `, 'sh', sql]);
+  if (postgresPassword === undefined) {
+    postgresPassword = command('podman', [
+      'secret', 'inspect', '--showsecret', '--format', '{{.SecretData}}',
+      'codexia-postgres-admin-password',
+    ]);
+    requireEvidence(/^[a-fA-F0-9]{64}$/.test(postgresPassword));
+  }
+  return command('psql', [
+    '-X', '-qAtw', '-v', 'ON_ERROR_STOP=1',
+    '-h', join(process.env.HOME, '.local/share/codexia-backup-postgres/socket'),
+    '-U', 'codexia_admin', '-d', 'codexia', '-c', sql,
+  ], {
+    ...process.env, PGPASSWORD: postgresPassword,
+    PGOPTIONS: '-c default_transaction_read_only=on -c statement_timeout=10000',
+  });
 }
 
 function systemd(property, unit) {

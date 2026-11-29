@@ -287,10 +287,19 @@ async function ownerDatabase() {
     'AND (SELECT count(*) FROM codexia_auth."user") = 1 ' +
     'AND EXISTS (SELECT FROM codexia_auth."user" u JOIN codexia_auth."passkey" p ON p."userId"=u.id ' +
     'WHERE u.id=setup.owner_id);';
-  const shell = 'export PGPASSWORD="$(cat /run/secrets/admin-password)"; ' +
-    'export PGOPTIONS="-c default_transaction_read_only=on -c statement_timeout=10000"; ' +
-    'exec psql -X -qAt -v ON_ERROR_STOP=1 -U codexia_admin -d codexia';
-  return checked('podman', ['exec', '-i', 'codexia-db', 'sh', '-ec', shell], { input: sql + '\n' });
+  const password = await checked('podman', [
+    'secret', 'inspect', '--showsecret', '--format', '{{.SecretData}}',
+    'codexia-postgres-admin-password',
+  ]);
+  requireState(hash64.test(password), 'Invalid PostgreSQL administrator secret');
+  return checked('psql', [
+    '-X', '-qAtw', '-v', 'ON_ERROR_STOP=1',
+    '-h', path.join(HOME, '.local/share/codexia-backup-postgres/socket'),
+    '-U', 'codexia_admin', '-d', 'codexia',
+  ], { input: sql + '\n', env: {
+    ...process.env, PGPASSWORD: password,
+    PGOPTIONS: '-c default_transaction_read_only=on -c statement_timeout=10000',
+  } });
 }
 export function approvedWindow(record, now = Date.now()) {
   requireState(Number.isSafeInteger(record.notBeforeMs) && Number.isSafeInteger(record.notAfterMs) &&
