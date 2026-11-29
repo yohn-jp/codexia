@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"strings"
 
 	"charm.land/huh/v2"
@@ -79,13 +80,31 @@ func (t *terminal) RepositoryDeploymentConfigForm(current repositoryDeploymentCo
 		fields = append(fields, huh.NewInput().
 			Title("CODEXIA_PUBLIC_ORIGIN").
 			Description("Canonical HTTPS origin for the selected repository").
-			CharLimit(512).Value(&origin))
+			CharLimit(512).
+			Validate(func(value string) error {
+				if !validPublicOrigin(strings.TrimSpace(value)) {
+					return errors.New("Enter a canonical HTTPS origin without a path, port, query or trailing slash")
+				}
+				return nil
+			}).
+			Value(&origin))
 	}
 	if current.ManagementHostname == nil {
 		fields = append(fields, huh.NewInput().
 			Title("CODEXIA_MANAGEMENT_HOSTNAME").
 			Description("Distinct DNS hostname for the management SSH ingress").
-			CharLimit(512).Value(&management))
+			CharLimit(512).
+			Validate(func(value string) error {
+				publicOrigin := origin
+				if current.PublicOrigin != nil {
+					publicOrigin = *current.PublicOrigin
+				}
+				if !validDeploymentHostnames(strings.TrimSpace(publicOrigin), strings.TrimSpace(value)) {
+					return errors.New("Enter a lowercase DNS hostname distinct from the public HTTPS origin")
+				}
+				return nil
+			}).
+			Value(&management))
 	}
 	if len(fields) == 0 {
 		return desired, nil
