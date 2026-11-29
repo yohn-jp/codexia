@@ -211,3 +211,25 @@ STATEMENT: >>>
 
 [[/SECTION]]
 
+[[SECTION]]
+MID: ad0f2026112900000000000000000018
+UID: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-sources
+TITLE: 公式仕様・実装証拠の区別
+
+[TEXT]
+MID: ad0f2026112900000000000000000019
+STATEMENT: >>>
+設計選定の根拠は次の公式文書に置く。これらの仕様の存在は、Codexiaで固定する版・権限・接続・本番Resourceでの適格性を証明しない。
+
+- [OpenTofu `pg` Backend](https://opentofu.org/docs/language/settings/backends/pg/) — PostgreSQL、libpq/PG接続、Advisory Lock、schema初期化および版互換性。
+- [OpenTofu State/Plan encryption](https://opentofu.org/docs/language/state/encryption/) — 組込み暗号化、鍵provider、復号失敗・鍵変更時の制約。
+- [OpenTofu remote backend](https://opentofu.org/docs/language/state/backends/) — 失敗時にStateがローカルへ退避する可能性を含む。
+- [Cloudflare cf Get started](https://developers.cloudflare.com/cf/get-started/) — 正式CLIの認証・非対話的端末でのブラウザー認可、対象Account選択。
+- [Cloudflare Account API Token provisioning](https://developers.cloudflare.com/changelog/post/2026-10-01-account-api-token-provisioning/) — `account_api_tokens:create` 付き公式OAuth clientによるAccount Token作成。
+- [Cloudflare Provider](https://developers.cloudflare.com/api/terraform/) — Provider API Token入力と対応Resourceの出典。Cloudflare Provider利用がOpenTofuの全Resource import適格性を自動保証するわけではない。
+
+[LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 依存規約] に従い実装PR時に版・署名・再現可能な固定依存を確定し、[LINK: DOC-VERIFICATION-DEPLOYMENT-LIFECYCLE-VERIFICATION, 状態遷移検証]と実際のCloudflare/VM資格を用いて独立受入する。GitHubの文書PRのCI成功のみで実サービス受入を宣言しない。
+<<<
+
+[[/SECTION]]
+
