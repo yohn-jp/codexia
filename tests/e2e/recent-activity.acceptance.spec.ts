@@ -1,29 +1,12 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
-import { createServer } from "node:net";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { expect, test, type AuthorSession, type AuthorizeAuthor } from "./author-oauth-fixture";
 import { createOAuthWritingFixture, manuscriptEditor, writingFixturePath } from "./postgres-fixture";
 
-
-async function unusedTcpPort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((resolveListen, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      server.off("error", reject);
-      resolveListen();
-    });
-  });
-  const address = server.address();
-  if (!address || typeof address === "string") throw new Error("Could not allocate a loopback port for Chromium CDP");
-  const port = address.port;
-  await new Promise<void>((resolveClose, reject) => server.close((error) => error ? reject(error) : resolveClose()));
-  return port;
-}
 
 async function stopBrowserProcess(child: ChildProcess): Promise<void> {
   const hasExited = () => child.exitCode !== null || child.signalCode !== null;
@@ -63,11 +46,10 @@ async function createNativeHeadfulContext(width: number): Promise<{
   const executable = process.env.CODEXIA_E2E_CHROMIUM;
   if (!executable) throw new Error("Native visibility coverage requires CODEXIA_E2E_CHROMIUM");
   const profile = await mkdtemp(join(tmpdir(), "codexia-native-chromium-"));
-  const port = await unusedTcpPort();
   const child = spawn(executable, [
     "--no-sandbox",
     `--user-data-dir=${profile}`,
-    `--remote-debugging-port=${port}`,
+    "--remote-debugging-port=0",
     "--remote-allow-origins=*",
     "about:blank",
   ], { env: process.env, stdio: "ignore" });
@@ -76,21 +58,23 @@ async function createNativeHeadfulContext(width: number): Promise<{
   child.once("error", (error) => { spawnError = error; });
 
   try {
-    const deadline = Date.now() + 10_000;
-    let endpointReady = false;
-    while (Date.now() < deadline) {
+    let port = 0;
+    await expect.poll(async () => {
       if (spawnError) throw spawnError;
-      if (child.exitCode !== null) throw new Error(`Native Chromium exited before CDP was ready (code ${child.exitCode})`);
+      if (child.exitCode !== null || child.signalCode !== null) throw new Error("Native Chromium exited before CDP was ready");
       try {
-        const response = await fetch(`http://127.0.0.1:${port}/json/version`);
-        if (response.ok) {
-          endpointReady = true;
-          break;
-        }
-      } catch { /* Wait briefly for the local CDP endpoint. */ }
-      await new Promise((resolveWait) => setTimeout(resolveWait, 100));
-    }
-    if (!endpointReady) throw new Error("Native Chromium CDP endpoint did not start within 10 seconds");
+        // Chromium owns the ephemeral port, avoiding a release/rebind race.
+        const [portLine] = (await readFile(join(profile, "DevToolsActivePort"), "utf8")).split("\n");
+        const candidate = Number(portLine);
+        if (!Number.isInteger(candidate) || candidate < 1 || candidate > 65_535) return false;
+        const response = await fetch(`http://127.0.0.1:${candidate}/json/version`, { signal: AbortSignal.timeout(1_000) });
+        if (!response.ok) return false;
+        port = candidate;
+        return true;
+      } catch {
+        return false;
+      }
+    }, { timeout: 10_000, message: "Native Chromium CDP endpoint readiness" }).toBe(true);
     browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { noDefaults: true });
     const context = browser.contexts()[0];
     if (!context) throw new Error("Native Chromium did not expose its default browser context");
