@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -190,5 +191,51 @@ func TestDoctorReportsActionableBlockersWithoutDumpingWorkflowHistory(t *testing
 		if !strings.Contains(guidance, required) {
 			t.Errorf("protected-input guidance does not identify %q: %s", required, guidance)
 		}
+	}
+}
+
+func TestKnownMissingProtectedInputsDoesNotTreatUnknownAsAbsent(t *testing.T) {
+	t.Parallel()
+	inventory := map[string]bool{
+		"codexia-production/EXAMPLE": true,
+		"codexia-bootstrap/SECOND":   false,
+		"codexia-bootstrap/FIRST":    false,
+	}
+	got := knownMissingProtectedInputs(inventory)
+	if strings.Join(got, ",") != "codexia-bootstrap/FIRST,codexia-bootstrap/SECOND" {
+		t.Fatalf("incorrect missing inventory: %v", got)
+	}
+	if len(knownMissingProtectedInputs(nil)) != 0 {
+		t.Fatal("unobserved inventory must not be reported absent")
+	}
+}
+
+func TestIndependentProtectedInputDiagnosisContinuesWithoutProviderObservation(t *testing.T) {
+	t.Parallel()
+	snapshot := githubSnapshot{
+		Bootstrap:  githubEnvironment{Secrets: map[string]bool{sshAccessClientID: true}},
+		Production: githubEnvironment{Secrets: map[string]bool{}},
+	}
+	report := &statusReport{Blockers: []string{}}
+	reportProtectedInputs(snapshot, report)
+	o := new(githubTestOperator)
+	err := reportIndependentProtectedInputs(o, snapshot, report)
+	if err == nil || !strings.Contains(err.Error(), "could not be reconciled") ||
+		!slices.Contains(report.Blockers, "existing-protected-input-mismatch") ||
+		!slices.Contains(report.Blockers, "protected-inputs-missing") {
+		t.Fatalf("independent Service Auth mismatch was not reported: error=%v blockers=%v", err, report.Blockers)
+	}
+	if !strings.Contains(strings.Join(o.notices, "\n"), "NOT CONFIGURED |") {
+		t.Fatal("known missing GitHub inputs were skipped after provider failure")
+	}
+
+	unknown := githubSnapshot{Bootstrap: githubEnvironment{}, Production: githubEnvironment{}}
+	report = &statusReport{Blockers: []string{}}
+	reportProtectedInputs(unknown, report)
+	o = new(githubTestOperator)
+	if err := reportIndependentProtectedInputs(o, unknown, report); err != nil ||
+		strings.Contains(strings.Join(o.notices, "\n"), "NOT CONFIGURED |") ||
+		!strings.Contains(strings.Join(o.notices, "\n"), "UNKNOWN | Protected Service Auth inventory") {
+		t.Fatalf("unobservable GitHub secret inventory was treated as known: %v, %v", err, o.notices)
 	}
 }

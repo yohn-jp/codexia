@@ -202,7 +202,7 @@ func (p *cfDevicePrompt) Write(b []byte) (int, error) {
 		verification.Path == "" {
 		return 0, errors.New("the Cloudflare cf returned an unverified browser URL")
 	}
-	_, err = fmt.Fprintf(p.tty, "Open %s on your computer and enter code %s. Approve before the Cloudflare Device Flow expires.\n", verification.String(), match[2])
+	_, err = io.WriteString(p.tty, deviceFlowPrompt("Cloudflare", verification.String(), string(match[2]), "Provider expiry not reported; approve promptly"))
 	if err != nil {
 		return 0, errors.New("the Cloudflare Device Flow could not display the one-time code in the current terminal")
 	}

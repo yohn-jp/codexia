@@ -5,11 +5,11 @@ verify_private_backup_socket() (
   local settings="$fixture_home/.config/codexia-backup"
   local runtime="$fixture_home/.local/share/codexia-backup/current"
   local socket_parent="$fixture_home/.local/share/codexia-backup-postgres"
-  local image before after status=0
+  local image before after
   image="$(rootless_podman inspect --format '{{.Image}}' codexia-api)"
-  rootless flock -xn "$fixture_home/.local/state/codexia-deploy/host.lock" \
-    bash -s < "$repo_root/deploy/ansible/backup-postgres-socket.sh" || status=$?
-  test "$status" = 75
+  # The socket is part of PostgreSQL's initial canonical Quadlet, not a backup-time upgrade.
+  rootless test -S "$socket_parent/socket/.s.PGSQL.5432"
+  rootless test ! -e "$fixture_home/.config/containers/systemd/codexia-db.container.d/10-backup-socket.conf"
   rootless install -d -m 0700 "$settings"
   rootless install -m 0600 /dev/null "$settings/executor.json"
   rootless tee "$settings/executor.json" >/dev/null <<JSON
