@@ -99,19 +99,35 @@ func (g *githubControl) Observe(ctx context.Context) (githubSnapshot, error) {
 	if err != nil {
 		return snapshot, err
 	}
-	for _, file := range githubWorkflows {
-		workflow, resp, err := g.client.Actions.GetWorkflowByFileName(ctx, g.target.Owner, deploymentRepositoryName, file)
-		if err != nil {
-			return snapshot, githubFailure("read the active "+file+" workflow", resp, err)
-		}
-		if workflow.GetState() != "active" || workflow.GetPath() != githubWorkflowPath(file) || workflow.GetID() <= 0 {
-			return snapshot, fmt.Errorf("GitHub does not report an active %s at its expected path", file)
-		}
-	}
+	// Workflow and Environment reads are independent once the exact main SHA
+	// has been checked. Running them together avoids serial provider latency.
+	workflowErrors := make([]error, len(githubWorkflows))
 	var bootstrapErr, productionErr error
-	snapshot.Bootstrap, bootstrapErr = g.observeEnvironment(ctx, githubBootstrapEnvironment)
-	snapshot.Production, productionErr = g.observeEnvironment(ctx, githubProductionEnvironment)
-	return snapshot, errors.Join(bootstrapErr, productionErr)
+	var observations sync.WaitGroup
+	observations.Add(len(githubWorkflows) + 2)
+	for i, file := range githubWorkflows {
+		go func() {
+			defer observations.Done()
+			workflow, resp, err := g.client.Actions.GetWorkflowByFileName(ctx, g.target.Owner, deploymentRepositoryName, file)
+			if err != nil {
+				workflowErrors[i] = githubFailure("read the active "+file+" workflow", resp, err)
+				return
+			}
+			if workflow.GetState() != "active" || workflow.GetPath() != githubWorkflowPath(file) || workflow.GetID() <= 0 {
+				workflowErrors[i] = fmt.Errorf("GitHub does not report an active %s at its expected path", file)
+			}
+		}()
+	}
+	go func() {
+		defer observations.Done()
+		snapshot.Bootstrap, bootstrapErr = g.observeEnvironment(ctx, githubBootstrapEnvironment)
+	}()
+	go func() {
+		defer observations.Done()
+		snapshot.Production, productionErr = g.observeEnvironment(ctx, githubProductionEnvironment)
+	}()
+	observations.Wait()
+	return snapshot, errors.Join(append(workflowErrors, bootstrapErr, productionErr)...)
 }
 
 func (g *githubControl) observeEnvironment(ctx context.Context, name string) (githubEnvironment, error) {
@@ -147,9 +163,38 @@ func (g *githubControl) environment(ctx context.Context, name string) (*github.E
 	if name != githubBootstrapEnvironment && name != githubProductionEnvironment {
 		return nil, errGitHubProtection
 	}
-	env, resp, err := g.client.Repositories.GetEnvironment(ctx, g.target.Owner, deploymentRepositoryName, name)
-	if err != nil {
-		return nil, githubFailure("read protection for "+name, resp, err)
+	// Retry only bounded read-only requests on transient provider/gateway
+	// failures. Permission denials, target mismatch and writes are never retried.
+	var env *github.Environment
+	for attempt := 0; attempt < 3; attempt++ {
+		observed, resp, err := g.client.Repositories.GetEnvironment(ctx, g.target.Owner, deploymentRepositoryName, name)
+		if err == nil {
+			env = observed
+			break
+		}
+		failure := githubFailure("read protection for "+name, resp, err)
+		status := githubStatus(resp)
+		if attempt == 2 || (status != http.StatusBadGateway && status != http.StatusServiceUnavailable &&
+			status != http.StatusGatewayTimeout && status != http.StatusTooManyRequests) {
+			return nil, failure
+		}
+		delay := time.Duration(300*(1<<attempt)) * time.Millisecond
+		if retryAfter := githubRetryAfter(failure); retryAfter > 0 {
+			delay = max(delay, retryAfter)
+		}
+		if delay > 3*time.Second {
+			return nil, failure
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
+	}
+	if env == nil {
+		return nil, errors.New("GitHub did not return an Environment after bounded retries")
 	}
 	if env.GetID() <= 0 || env.GetName() != name {
 		return nil, errGitHubTarget
