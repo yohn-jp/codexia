@@ -474,6 +474,14 @@ test "$(podman inspect --format '{{range .Mounts}}{{if eq .Type "volume"}}{{.Nam
 podman inspect --format '{{json .Mounts}}' codexia-db | jq -e '[.[] | select(.Destination == "/var/lib/postgresql/data" or (.Destination | startswith("/var/lib/postgresql/data/")) or (.Destination | startswith("/var/lib/postgresql/")))] | length == 1 and .[0].Type == "volume" and .[0].Name == "codexia-postgres" and .[0].Destination == "/var/lib/postgresql/data" and .[0].RW == true' >/dev/null
 podman inspect --format '{{json .Config.Env}}' codexia-db | jq -e 'index("PGDATA=/var/lib/postgresql/data/pgdata") != null and index("POSTGRES_DB=codexia") != null and index("POSTGRES_USER=codexia_admin") != null and index("POSTGRES_PASSWORD_FILE=/run/secrets/admin-password") != null' >/dev/null
 podman exec codexia-db pg_isready -U codexia -d codexia >/dev/null
+# Host management must use the same Unix socket installed at initial DB startup.
+as_service test -S "$service_home/.local/share/codexia-backup-postgres/socket/.s.PGSQL.5432"
+as_service test ! -e "$quadlet_dir/codexia-db.container.d/10-backup-socket.conf"
+test "$(as_service bash -ec '
+  PGPASSWORD="$(podman secret inspect --showsecret --format "{{.SecretData}}" codexia-postgres-admin-password)" \
+    psql -XqAtw -v ON_ERROR_STOP=1 -h "$HOME/.local/share/codexia-backup-postgres/socket" -U codexia_admin -d codexia \
+      -c "SELECT inet_client_addr() IS NULL"
+')" = t
 
 # Independent management remains available after the database adoption checks.
 assert_fixture_management_continues
