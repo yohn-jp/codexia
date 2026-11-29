@@ -8,6 +8,7 @@ import re
 import stat
 import subprocess
 import sys
+from functools import lru_cache
 
 def full_image_pattern():
     repository = os.environ.get("CODEXIA_IMAGE_REPOSITORY", "")
@@ -30,8 +31,8 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def command(args, allowed=(0,)):
-    result = subprocess.run(args, capture_output=True, text=True, timeout=120, check=False)
+def command(args, allowed=(0,), env=None):
+    result = subprocess.run(args, capture_output=True, text=True, timeout=120, check=False, env=env)
     require(result.returncode in allowed, "Could not verify or converge canonical host resources")
     return result.returncode, result.stdout.strip()
 
@@ -60,13 +61,23 @@ def exists(kind, name):
     return command(["podman", kind, "exists", name], (0, 1))[0] == 0
 
 
+@lru_cache(maxsize=1)
+def admin_password():
+    secret = command(["podman", "secret", "inspect", "--showsecret", "--format",
+                      "{{.SecretData}}", "codexia-postgres-admin-password"])[1]
+    require(re.fullmatch(r"[a-fA-F0-9]{64}", secret) is not None,
+            "Invalid administrator Secret")
+    return secret
+
+
 def admin_sql(query, read_only=True):
     options = "-c default_transaction_read_only=on -c statement_timeout=10000" if read_only else "-c statement_timeout=10000"
-    return command(["podman", "exec", "codexia-db", "sh", "-ec",
-                    'export PGPASSWORD="$(cat /run/secrets/admin-password)"; '
-                    'export PGOPTIONS="$1"; exec psql -X -qAt -v ON_ERROR_STOP=1 '
-                    '-h 127.0.0.1 -U codexia_admin -d postgres -c "$2"',
-                    "sh", options, query])[1]
+    env = os.environ.copy()
+    env["PGPASSWORD"] = admin_password()
+    env["PGOPTIONS"] = options
+    return command(["psql", "-X", "-qAtw", "-v", "ON_ERROR_STOP=1",
+                    "-h", str(Path.home() / ".local/share/codexia-backup-postgres/socket"),
+                    "-U", "codexia_admin", "-d", "postgres", "-c", query], env=env)[1]
 
 
 def verify_absent(expected):
