@@ -672,9 +672,9 @@ func TestTunnelConfigurationOptionalIdentityFields(t *testing.T) {
 func TestCloudflareTunnelIngressInventoryIsExplicitBeforeDiffOrWrite(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name string
+		name   string
 		config string
-		valid bool
+		valid  bool
 	}{
 		{"missing config", `{}`, false},
 		{"null config", `{"config":null}`, false},

@@ -44,7 +44,7 @@ type cloudflareTarget struct {
 	CIPolicyID            string `json:"ciPolicyId"`
 	SSHHostname           string `json:"sshHostname"`
 	SSHPolicyID           string `json:"sshPolicyId"`
-	ConfigIdentity         string `json:"configIdentity,omitempty"`
+	ConfigIdentity        string `json:"configIdentity,omitempty"`
 	TunnelTeamName        string `json:"tunnelTeamName"`
 	PublicProtocolEnabled bool   `json:"publicProtocolEnabled"`
 }
@@ -220,7 +220,7 @@ func validateProtectedCloudflareTarget(snapshot githubSnapshot, repo githubTarge
 		if json.Unmarshal([]byte(value), &stored) != nil || stored.Repository == "" ||
 			stored.RepositoryID == 0 || stored.OwnerID == 0 || stored.Origin == "" ||
 			(settings.configIdentity != "" && stored.ConfigIdentity != settings.configIdentity &&
-			!(settings.allowIdentityUpgrade && stored.ConfigIdentity == "")) {
+				!(settings.allowIdentityUpgrade && stored.ConfigIdentity == "")) {
 			return refused(environment + "/" + edgeTarget + " lacks the required repository and origin binding. Reobserve the edge in doctor and have the repository settings owner review the existing target, then register the verified repository and origin in the same protected Variable at " + repo.URL() + "/settings/environments")
 		}
 		if stored.Repository != repo.FullName() || stored.RepositoryID != repo.RepoID || stored.OwnerID != repo.OwnerID || stored.Origin != settings.PublicOrigin ||

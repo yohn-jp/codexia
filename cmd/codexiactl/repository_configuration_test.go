@@ -185,7 +185,7 @@ func TestProtectedEnvironmentMustNotShadowRepositoryConfig(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			snapshot := githubSnapshot{
-				Bootstrap: githubEnvironment{Variables: tc.b},
+				Bootstrap:  githubEnvironment{Variables: tc.b},
 				Production: githubEnvironment{Variables: tc.p},
 			}
 			err := rejectEnvironmentDeploymentConfigOverrides(snapshot)
