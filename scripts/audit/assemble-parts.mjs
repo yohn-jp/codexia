@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 
-const PRODUCERS = ['audit', 'architecture', 'specification'];
+const PRODUCERS = ['audit', 'architecture', 'specification', 'graphify'];
 const RECEIPT = '.codexia-part-receipt.json';
 const SHA = /^[a-f0-9]{40}$/u;
 function files(root) {
