@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: badd605384e84dda8537cf4e77084f84
-TITLE: Codexia deployment
+TITLE: Codexiaの配備契約
 UID: DOC-DEPLOYMENT-DEPLOYMENT-REFERENCE
 OPTIONS:
   ENABLE_MID: True
@@ -12,21 +12,19 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: dc6778fd1b635a92f566b48764f15dab
 STATEMENT: >>>
-[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 単一 Cloudflare Tunnel と製品公開分離] が管理経路と公開ゲートの契約を所有する。正式運用には統合実サービス受入を要する。
+[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 単一Cloudflare Tunnelと製品公開の分離] が管理経路と公開ゲートを所有する。正式運用には実サービスの統合受入が必要である。
 
-**Normative lifecycle transitions:** [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, Deployment lifecycle] owns cross-component state classification, route selection, first Backend activation, maintenance and recovery. [LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, Initial deployment] and [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, Compatible backend update / rollback] define the required state machines. Runbooks describe how to operate the approved transition; the current script is implementation evidence, not the design authority.
+**規範的な状態遷移:** [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 配備ライフサイクル] はコンポーネント横断の状態分類、経路選択、初回Backend起動、保守・復旧を所有する。[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初回配備] と [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 互換Backend更新・切戻し] が状態遷移を定める。手順書は承認済み状態遷移の操作方法を示し、既存スクリプトは実装証拠であって設計正本ではない。
 
-**採用済み配備入口:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカル配備契約] に従いR4〜R6はVMローカルのみ、R8もローカル先行。R5で認定済み通常Frontendを配備し、R6は互換Backendのみ有効化する。将来のActionsは共通配備処理を起動する。
+**採用済み配備経路:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカル配備契約] に従いR4〜R6を専用VM内のみで完結させ、R8もローカルを先行する。R5で通常の認定Full FrontendをWorkerへ配備し、R6では互換Backendだけを起動する。将来GitHub Actionsを復旧する場合も共通配備入口を使用する。
 
-This directory implements the deployable boundary specified by [LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, System design] and [LINK: DOC-DEPLOYMENT-IAC, Infrastructure as code]. The React/Vite application is released as Cloudflare Workers Static Assets. The API is a separate rootless Podman service; Cloudflare Tunnel is its only public origin path.
-
-**Normative initial installation entrypoint:** [LINK: DOC-DEPLOYMENT-CODEXIACTL, codexiactl] owns the SSH-side guided authentication, registration, protected dispatch sequence, resume and acceptance contract. The existing protected workflows execute the deployment operations. The individual runbooks cover diagnosis and independent recovery. The official CLI is distributed by `yohn-jp/codexia`; the deployment target is the `codexia` repository discovered and confirmed through the official public GitHub App's user authorization under the [LINK: DOC-DEPLOYMENT-CODEXIACTL-41-github公式-app-による認証配備対象の発見, target discovery contract]. A fork uses its own reviewed production configuration, protected Environments, exact-source CI/release evidence and deployment resources, without a separate deployment engine.
+本ディレクトリは[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム設計] と [LINK: DOC-DEPLOYMENT-IAC, IaC設計] の配備境界を実現する。React/ViteはCloudflare Workers Static Assetsとして公開し、APIは独立したrootless Podmanサービスとして動かす。APIの公開originにはCloudflare Tunnelだけを使用する。初回の操作者認証、資源の採用・構築、秘密の引渡し・中断復旧はVM上の一時Node.js Bootstrap/公式cf/OpenTofuと共通Ansibleを使用し、旧codexiactl・GitHub App・保護Environment・Actions経由の初回配備を前提としない。フォーク自動更新と独立配備エンジンは今回の対象外とする。
 <<<
 
 [[SECTION]]
 MID: 54e1215d925885778bf5778d6c0fdf73
 UID: DOC-DEPLOYMENT-DEPLOYMENT-REFERENCE-request-and-release-paths
-TITLE: Request and release paths
+TITLE: リクエスト経路と配布経路
 
 [TEXT]
 MID: 4a349b2bc200c4f56040316dd3744390
@@ -52,7 +50,7 @@ Static response headers are defined in `edge/frontend/static/_headers`. The stat
 [[SECTION]]
 MID: d357c2a394d62abe03b9482521e5f9a0
 UID: DOC-DEPLOYMENT-DEPLOYMENT-REFERENCE-authentication-api-url-and-cors
-TITLE: Authentication, API URL, and CORS
+TITLE: 認証・API URL・CORS
 
 [TEXT]
 MID: 3a1ced560a0cc2728b8add96da4b4fad
@@ -67,18 +65,16 @@ The current UI uses relative `/api/...` URLs, so production has no `VITE_API_URL
 [[SECTION]]
 MID: 6525273d9336949eb1eab7d7cc55265b
 UID: DOC-DEPLOYMENT-DEPLOYMENT-REFERENCE-oauth-public-web-client
-TITLE: OAuth public Web client
+TITLE: OAuth公開Webクライアント
 
 [TEXT]
 MID: fd5abdb1d3ee1ea12c0457749a1fd264
 STATEMENT: >>>
-The Web client uses the embedded Better Auth OAuth Provider. Its authorization-server issuer is `${CODEXIA_PUBLIC_ORIGIN}/api/auth`; confirm its published metadata at `/.well-known/oauth-authorization-server/api/auth`. The provider exposes `/api/auth/oauth2/authorize` and `/api/auth/oauth2/token`. The owner signs in to Better Auth with a Passkey or a linked optional OIDC provider. The browser uses the API access token issued by Better Auth. Register the exact Desktop callback on one public Web client with Authorization Code + PKCE S256 and token endpoint auth method `none`. Bind the approved API resource to that client and request `resource` with `openid codexia:api`.
+公開Web clientは組込みBetter Auth OAuth Providerを利用する。authorization-server issuerは公開originの `/api/auth` であり、`/.well-known/oauth-authorization-server/api/auth` でmetadataを確認する。Providerは `/api/auth/oauth2/authorize` と `/api/auth/oauth2/token` を公開する。ownerはPasskeyまたはownerに連携済みの任意OIDC providerでBetter Authへログインする。ブラウザーはBetter Auth発行のAPI access tokenを利用する。単一の公開Web clientへ正確なDesktop callbackを登録し、Authorization Code + PKCE S256、token endpoint認証方式 `none` を使用する。承認済みAPI resourceをclientへ紐付け、`openid codexia:api` scopeとともに `resource` を要求する。
 
-Frontendは同一origin相対パスを基本とする環境非依存の認定済み不変成果物とする。実行時の公開origin、OAuth issuer/client ID/callback/scopesは製品契約と配備先identityに基づき照合し、信頼境界を緩和しない。成果物のsource認定と配備設定identityの受入を分離する。Repository Variablesは将来Actionsの同一identity入力とし、初回ローカル配備のビルド前提にしない。
+Frontendは同一originの相対パスを使用する環境非依存の認定済み不変成果物とする。公開origin、OAuth issuer、client ID、callbackとscopeは実行時の承認済み配備先identityと製品契約から検証する。成果物のsource認定と配備先設定identityの検証を分離し、信頼境界を緩和しない。Repository Variablesは将来Actions経路の入力に限り、初回ローカル配備のビルド前提とはしない。
 
-The browser discovers the authorization and token endpoints from the configured OAuth issuer metadata and checks the issuer, public-client method, code grant, PKCE S256, and authorization-response issuer support before starting sign-in. It validates the one-time OAuth state and issuer callback, keeps the PKCE verifier only in tab-scoped session storage during redirect, and keeps only the Codexia API `access_token` in JavaScript memory. It sends that token as `Authorization: Bearer` for API data requests and omits browser credentials. The client does not request or persist refresh tokens; after access-token expiry or page reload, the user signs in again. Sign-out clears the in-memory bearer and ends the Better Auth browser session; logout alone does not revoke an already-issued access JWT. A client can explicitly revoke one access token through the authenticated RFC 7009 endpoint at `/api/auth/oauth2/revoke`. Revocation is checked by API admission and OAuth introspection; it does not revoke sibling tokens or end the login session. The Better Auth login and consent handoff uses same-origin session operations separately from bearer API data calls.
-
-The static UI origin is selected per deployment repository from its verified `CODEXIA_PUBLIC_ORIGIN` Repository Variable; its Access-protected asset delivery is bound to that repository's exact certified source and configuration identity. No publisher-specific or operator-specific hostname is a default for another installation. OAuth login currently requires the Better Auth routes and the static `/oauth/login` and `/oauth/consent` UI routes on that same origin. `VITE_CODEXIA_API_ORIGIN` remains unset for the current same-origin route. Cross-origin bearer API calls remain an optional explicit operator configuration, but cross-origin Better Auth login/session behavior is unverified and the existing CORS policy does not permit credentialed cross-origin requests. No separate API hostname has been selected or deployed. The OAuth issuer, API resource, registered client and redirect URIs, any API hostname, exact CORS allowlist, Cloudflare Access application/policy, Tunnel hostname mapping and live authorization acceptance remain operator prerequisites. The client configuration alone does not establish these boundaries.
+ブラウザーは設定済みOAuth issuerのmetadataからauthorization/token endpointを発見し、issuer、公開client認証方式、code grant、PKCE S256、authorization応答のissuer対応を事前検査する。一回限りのOAuth stateとcallback issuerを検証し、PKCE verifierはredirect中のtab-scoped session storageに限り保持する。Codexia APIの `access_token` はJavaScript memoryにのみ保存し、データAPIに `Authorization: Bearer` で送信する。APIデータ呼出しではcookieなどブラウザー資格を送らない。refresh tokenは要求・保存せず、access tokenの失効またはページ再読み込み後は再ログインさせる。ログアウトはmemory内bearerを消去しBetter Auth browser sessionを終了するが、発行済みaccess JWTは自動失効しない。個別tokenの明示失効には認証済みRFC 7009 endpoint `/api/auth/oauth2/revoke` を使用する。失効はAPI入場検査とOAuth introspectionで確認し、兄弟tokenやログインsessionを失効させない。Better Authのログイン・consent操作とbearerによるデータAPI呼出しは分離する。
 <<<
 
 [[/SECTION]]
@@ -88,30 +84,25 @@ The static UI origin is selected per deployment repository from its verified `CO
 [[SECTION]]
 MID: 3e8ec502c79894ea0903b134c95854b7
 UID: DOC-DEPLOYMENT-DEPLOYMENT-REFERENCE-build-and-release-ownership
-TITLE: Build and release ownership
+TITLE: ビルドとリリースの責務
 
 [TEXT]
 MID: 58a5191d6e19a7b223d28517681b56dc
 STATEMENT: >>>
-[LINK: DOC-VERIFICATION-CI-CD, CI/CD architecture] owns verification, artifact certification and release admission. The following describes component artifacts, operational configuration and deployment ownership. A successful component build does not by itself authorize publication.
+[LINK: DOC-VERIFICATION-CI-CD, CI/CD正本] は検証、成果物の認定、リリースの入場検査を所有する。以下はコンポーネント成果物、運用設定、配備主体を定める。ビルド成功だけでは公開を許可しない。
 
-- CIは `app/dist` のFull Frontendを環境非依存の不変成果物として検証・認定・発行する。VMローカルで認定済みarchiveのsource/digest/provenanceを確認し、通常Workerのversion/routeを検証して配備する。R5は限定初回Admission、R8は通常互換Admissionに従う。OpenTofuはZone Routesと空Worker構成を所有する。
-- Frontend and Backend use independent SemVer bases in `app/package.json` and `packages/api/package.json`. CI adds the component workflow's run number to the base patch. Compatible changes need no version-only commit; intentionally change the major/minor base for a new version line. Local builds retain the declared base. Successful frontend deployment creates an immutable-by-policy `frontend-v<version>` GitHub Release; certified backend publication creates `backend-v<version>` with Core/Full immutable digest references. Release records include the API epoch. Existing release tags and records may not be repointed or replaced. GitHub workflow run numbers are independent, retries keep the same number, and unused PR numbers are harmless gaps.
-- The frontend declares its required API epoch in `deploy/frontend-compatibility.json`. Backend advertises its provided epoch in `deploy/update-compatibility.json` and its running `/api/version` response. Independent release versions are compatible exactly when their API epochs and deployment profiles match. For ordinary releases, require a live compatible backend and the appropriate deployed frontend identity. An absent or incompatible identity stops ordinary release admission. Only the VM-local R5 initial frontend and R6 Backend-only activation have their explicit clean-install admission. 配備前に指定のHTTPS originと用途別probe資格を検証する。Actions専用Environment SecretsはActions復旧時のみ要求する。 CI runs the read-only Production Access Preflight in parallel with the build, daily and on manual dispatch from main; it verifies both identity JSON responses, the candidate's required Full profile and API epoch against the live backend, anonymous denial and CI-token denial on non-probe paths. It reports endpoint, HTTP status and CF-Ray without logging credentials or bodies. A Cloudflare `cf-mitigated: challenge` on an identity path is reported separately as `EDGE_CHALLENGE`, not an Access token failure. Anonymous identity probes must reach the authorization boundary; a geographic challenge on an out-of-scope author route proves external denial only. The production mutation job still rechecks live backend compatibility immediately before replacing the UI. The VM checks the actual deployed UI before replacing the backend. The two identity probe paths and their exact Tunnel regexes are defined in `deploy/cloudflare/identity-probes.json`; the exact-path apps admit the product probe under its designated Service Auth policy. The parent application retains author-only authorization. A failing preflight blocks frontend replacement, not repository verification or backend artifact publication. API epoch changes that are incompatible with an installed environment stop without mutation.
-- Backend changes build `Dockerfile.backend`, test the resulting image, and publish `ghcr.io/<target-owner>/codexia-backend:sha-<40-character-commit>` (the official deployment uses `yohn-jp`; forks use the verified target owner) only after a push to the configured base branch and successful complete main-push verification for that exact commit, including certification. The publication gate waits up to one hour and fails closed if verification is unavailable or unsuccessful. Core retains the existing `sha-<40-character-commit>` tag. Full is independently built and tested in parallel and published as `ghcr.io/<target-owner>/codexia-backend:sha-<40-character-commit>-full` behind the same exact-source gate. Both images contain only the selected API profile and runtime dependencies, not `app/dist`.
-- Release lane selection and the common certification gate are defined in [LINK: DOC-VERIFICATION-CI-CD, CI/CD architecture].
-- VMローカルの共通配備処理は認定済みFull digestとprovenanceを検証し、初回承認・互換性・host lock・公開gate・復旧条件に従う。通常更新は受入済みbackup/recoveryを要求する。将来のActionsは同じ処理を起動し、PRに本番資格を与えない。署名pull channel、Updater service、timerを設けない。
-- ローカルWorker公開は最小権限・有限期限の目的別Cloudflare API Tokenを利用する。将来Actionsは対応するEnvironment Secretsを利用する。GHCR発行はjob-scoped `GITHUB_TOKEN` を用いる。
+- CIは環境非依存の `app/dist` Full Frontendを検証・認定し、不変成果物として発行する。VM内の共通配備入口はarchiveのsource・digest・provenanceを確認し、通常Workerのversion・routeを検証して適用する。R5は初回限定Admission、R8は通常互換Admissionを要求する。OpenTofuはZone routesと空Worker構成だけを所有する。
+- FrontendとBackendはそれぞれ `app/package.json`、`packages/api/package.json` の独立SemVerを使用する。CIはcomponent workflowのrun番号を基本patchへ付加する。互換変更にversion-only commitは不要で、major/minorの新系統だけ明示的に更新する。ローカルbuildは宣言済みの基本versionを保持する。Frontend公開成功時はpolicy上不変の `frontend-v<version>` Releaseを、認定Backend発行時はCore/Full不変digestを含む `backend-v<version>` Releaseを作成する。ReleaseにはAPI epochを記録する。既存tag/recordの移動・置換を禁止する。Workflow run番号は独立し、再実行でも同じ番号を使う。PR番号の欠番は許容する。
+- Frontendが要求するAPI epochは `deploy/frontend-compatibility.json`、Backendが提供するepochは `deploy/update-compatibility.json` と実行中の `/api/version` で表明する。独立versionの互換性はAPI epochと配備profileが一致する場合に限る。通常更新では互換Backendの実稼働と配備済みFrontend identityを確認し、不在・非互換なら停止する。純新規ではVM内R5 FrontendとR6 Backend-only activationに限って別のAdmissionを使用する。
+- 配備前にHTTPS originと目的別probe資格を確認する。Actions用のEnvironment Secretsは後続Actions経路を復旧する際にのみ要求する。CIの読取り専用Production Access Preflightはbuildと並行、毎日、またはmainからの手動実行で両identity JSON応答を観測し、候補のFull profileとAPI epochの実Backendとの整合、probe以外への匿名・CI token拒否を検証する。endpoint、HTTP status、CF-Rayは記録するが、秘密と本文は出力しない。Cloudflareの `cf-mitigated: challenge` は `EDGE_CHALLENGE` としてAccess token拒否とは区別する。匿名probeが認可境界まで到達することを確認し、対象外author routeの地域challengeは外部拒否の証拠としてのみ扱う。製品Frontend公開前の最終互換性と、Backend配備前の実Frontend identityはそれぞれ別途再照合する。
+- probe用の2経路と正確なTunnel regexは `deploy/cloudflare/identity-probes.json` を正本とする。個別Access appは指定Service Auth policyにより製品probeを許可する。親Access appはownerのみの認可を維持する。Preflight失敗はFrontendの置換を拒否するが、repository検証とBackend成果物の発行自体を停止しない。導入済み環境とのAPI epoch非互換更新は変更を実行せず拒否する。
+- Backend変更時は `Dockerfile.backend` からimageをbuild・検証し、対象base branchへのpushと同じcommitの完全なmain-push Verifyおよび認定成功後だけ `ghcr.io/<target-owner>/codexia-backend:sha-<40-character-commit>` を公開する。公式ownerは `yohn-jp`、forkは検証済み対象ownerを使用する。公開gateは最大1時間だけ証拠を待ち、未取得・失敗なら閉鎖する。Coreは既存 `sha-<40-character-commit>` tag、Fullは別途並列build・検証した `sha-<40-character-commit>-full` tagを使う。両imageは選択API profileとruntime依存のみを含み、`app/dist` を含めない。Release laneと共通認定はCI/CD正本に従う。
+- VM内の共通入口は認定済みFull digestとprovenance、初回承認、互換性、host lock、公開ゲート、復旧条件を検証する。通常更新は受入済みバックアップと復旧経路を要求する。将来Actionsは同じ入口を起動する。PRに本番資格は付与しない。署名pull channel、常駐Updater、polling timerは設けない。
+- ローカルWorker公開には最小権限・有限期限の目的別Cloudflare API Tokenを使用する。将来Actionsは対応するEnvironment Secretsを使用し、GHCR発行にはjob-scoped `GITHUB_TOKEN` を用いる。
 
-独立認証済みSSHで専用VM上の一時Node.js Bootstrapを実行し、認定sourceと配備先Account/Zone/hostnameを照合する。
-OpenTofuでCodexia専用DNS、Tunnel、Access、専用policy、空Worker/routesを承認付きで収束する。
-公式cf Device Flowで必要な一時管理API Tokenを事前取得し、初回はActions専用資格を要求しない。
-既存資源の採用・中断・State消失は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカル配備契約] に従う。
+運用者は独立認証済みSSHから専用VM上の一時Node.js Bootstrapを実行し、認定sourceと配備先Account/Zone/hostnameを照合する。公式cf Device Flowで一時管理API Tokenを先に取得し、OpenTofuの承認済みHCLで専用DNS、Tunnel、Access app・policy、空Worker/routesを収束する。初回にActions専用資格を要求しない。既存資源の採用・中断・State消失は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカル配備契約] に従う。
 
-The account owner manages the shared Access and identity provider rules.
-The zone owner handles any WAF exception for the exact HTTPS identity GET paths.
-For the selected deployment origin, the zone owner must independently review any WAF exception and restrict it to exact HTTPS GET identity-probe paths declared by the certified `identity-probes.json`. Preserve existing unrelated WAF predicates. Do not embed an account-specific WAF rule name, hostname, or regional condition in a general installation procedure.
-Verify that the exception is restricted to the identity paths from `identity-probes.json` and that the protected preflight still observes the expected Access decisions.
+Account ownerは共有AccessとIdP policyを管理し、Zone ownerはHTTPSの正確なidentity GET pathに対するWAF例外だけを審査する。対象originの例外は認定済み `identity-probes.json` に列挙されたidentity-probe GET経路に限定し、無関係なWAF条件を維持する。一般的な導入手順へ特定AccountのWAF rule名、hostname、地域条件を固定しない。例外の範囲とPreflightによるAccess許否の観測を再確認する。
 <<<
 
 [[/SECTION]]
@@ -119,47 +110,34 @@ Verify that the exception is restricted to the identity paths from `identity-pro
 [[SECTION]]
 MID: 1d76d16a443ab0fe3950927a4b8a4e5a
 UID: DOC-DEPLOYMENT-DEPLOYMENT-REFERENCE-vm-environment-and-secrets
-TITLE: VM environment and Secrets
+TITLE: VMの環境設定と秘密情報
 
 [TEXT]
 MID: bb79e466ffb79cf6ef2ef02e43c37383
 STATEMENT: >>>
-[LINK: DOC-DEPLOYMENT-IAC, Infrastructure as code] is the normative VM desired-state authority. The protected Ansible stages inspect the host, converge rootless secrets, storage, network and PostgreSQL, and verify the host connector. The push deployment and encrypted off-VM recovery contracts are defined in [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Push deployment] and [LINK: DOC-DEPLOYMENT-BACKUP, Backups].
+[LINK: DOC-DEPLOYMENT-IAC, IaC設計] がVM所望状態を所有する。既存Ansibleはhost、rootless secrets、storage、network、PostgreSQL、host connectorを宣言的に収束・検証する。初回はVMローカル実行とし、アプリ配備は [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Backend配備]、独立復旧は [LINK: DOC-DEPLOYMENT-BACKUP, バックアップと復旧] に従う。
 
-`deploy/quadlet/codexia-api.container` defines these runtime values:
+`deploy/quadlet/codexia-api.container` に関連するruntime設定は以下とする。
 
-| Variable | Owner | Purpose |
+| 変数 | 管理責務 | 用途 |
 | --- | --- | --- |
-| `HOST=0.0.0.0` | Container | Listen on the private Podman network. |
-| `PORT=3000` | Container | Container API port behind the host publication gate. |
-| `CODEXIA_PROFILE=full` | Release | 本番は認定済みFull profileに限定する。 |
-| `CODEXIA_DATA_DIR=/data` | VM operator | Derived module caches; project authoring state lives in PostgreSQL. |
-| `CODEXIA_USAGE_DIR=/history` | VM operator | Persistent usage/job history. |
-| `CODEXIA_DATABASE_MIGRATE_ON_START=0` | VM operator | Keep schema migration outside service startup; image activation requires a pre-initialized and compatible database. |
-| `CODEXIA_DATABASE_PASSWORD_FILE` | Podman secret | Startup reads the hexadecimal `codexia` application-role password and builds the private service connection URL. |
-| `CODEXIA_TRUST_PROXY=1` | Origin boundary | Honor HTTPS forwarding within the trusted origin boundary. The published API port binds to host loopback. |
+| `HOST=0.0.0.0` | Container | 非公開Podman network上でlistenする |
+| `PORT=3000` | Container | host公開ゲートの背後にあるAPI用port |
+| `CODEXIA_PROFILE=full` | Release | 本番には認定済みFull profileのみを使用 |
+| `CODEXIA_DATA_DIR=/data` | VM運用者 | 再生成可能なmodule cache。作品・確定状態はPostgreSQLのみ |
+| `CODEXIA_DATABASE_MIGRATE_ON_START=0` | VM運用者 | 起動時migrationを禁止。初期化済みで互換なDBのみ起動 |
+| `CODEXIA_DATABASE_PASSWORD_FILE` | Podman Secret | `codexia` アプリroleの16進passwordから非公開接続URLを組み立てる |
+| `CODEXIA_TRUST_PROXY=1` | Origin境界 | 信頼済みHTTPS forwardingを使用。公開API portはhost loopbackに限定 |
 
-The protected bootstrap stages provision the independent rootless Podman secrets `codexia-postgres-admin-password` and `codexia-postgres-app-password`.
-PostgreSQL creates the private `codexia_admin` role and the least-privileged `codexia` application role.
-Both secrets are mounted in PostgreSQL for role initialization. The API receives only the application secret.
-Ansible installs `deploy/postgres/010-create-app-role.sh` as mode `0555` in the service-owned `0750` directory before the first database start.
-The rootless container maps the host service owner to container root, so the PostgreSQL UID needs other-read and execute on this read-only bind.
+旧 `CODEXIA_USAGE_DIR=/history` と永続history volumeはDB集約の初回運用受入までに撤去する採用目標であり、恒久的な配備要件にしない。現行実装が残っている場合は未適合とし、互換readerや移行処理を追加しない。
 
-CodexiaCTL installs the host Tunnel connector and supplies its root-owned systemd credential.
-Keep connector credentials and database passwords out of Quadlet source, shell history and logs.
-The connector directs management SSH to `127.0.0.1:22` and product ingress to `127.0.0.1:18080`, the listener of `codexia-api.socket`.
-The forwarding service `codexia-api-gate.service` connects that listener to the API's loopback-only host port `127.0.0.1:18081`.
-The API and PostgreSQL share the internal-only `codexia-data` network. PostgreSQL has no published host port.
+Ansibleの初回stageは独立rootless Podman secrets `codexia-postgres-admin-password` と `codexia-postgres-app-password` を準備する。PostgreSQLは非公開の `codexia_admin` roleと最小権限の `codexia` アプリroleを作成する。DB側には両secretをmountし、API側にはアプリsecretだけを渡す。初回DB起動前に `deploy/postgres/010-create-app-role.sh` をservice所有directory mode `0750` の中へmode `0555` で配置する。rootless containerではhostのservice ownerがcontainer rootへmappingされるため、PostgreSQL UIDがread-only bindを読取り・実行できるpermissionを維持する。
 
-The protected Ansible operation sets up systemd lingering and installs the rootless Quadlets.
-The `codexia-api.service` dependency starts after `codexia-db.service`, which uses the persistent `codexia-postgres` volume.
-Before the first activation, Ansible initializes a pristine application schema during auth staging and verifies the exact ledger again before starting the certified image.
-Schema changes to a nonempty database require a separately approved backup, migration, verification and restore procedure.
-The API reports ready only while PostgreSQL answers health checks.
+VMのhost connectorはOpenTofuで承認済みのTunnel identityから資格を取得し、root所有のsystemd credentialとして配置する。connector資格とDB passwordをQuadlet source、shell history、ログへ出力しない。将来Actionsの管理SSHは `127.0.0.1:22`、製品ingressは `127.0.0.1:18080` の `codexia-api.socket` に導く。`codexia-api-gate.service` はこのsocketからAPIのloopback専用port `127.0.0.1:18081` に転送する。APIとPostgreSQLは内部専用 `codexia-data` networkに属し、PostgreSQLのhost portは公開しない。
 
-The Worker build has no runtime secret or API-origin variable.
-The protected production release uses the limited Worker publication token in its GitHub Environment.
-Cloudflare Access emails and IdP IDs are configuration, not authentication secrets.
+Ansibleはsystemd lingeringとrootless Quadletを準備する。`codexia-api.service` は永続 `codexia-postgres` volumeを使う `codexia-db.service` に依存する。初回activation前にauth stagingで未初期化DBのアプリschemaを作成し、認定image起動直前にledgerを再照合する。既存DBのschema変更は独立承認されたバックアップ、migration、検証、復旧手順を要求する。PostgreSQLがhealthに応答するときのみAPIをreadyとする。
+
+通常WorkerのFrontend buildにはruntime secretやAPI origin変数を埋め込まない。環境固有の公開origin、OAuth issuer・clientとCallback、RP IDは配備先identityとの実行時照合で確定する。
 <<<
 
 [[/SECTION]]
