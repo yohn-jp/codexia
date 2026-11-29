@@ -1,106 +1,100 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 
-// The real-host fixture owns observation. This module is only the deterministic
-// oracle for already observed values, never a substitute for Podman/systemd/DB.
-const firstActivation = new Set(['first-activation', 'better-auth-activation']);
-const initialWithoutSentinel = new Set(['first-activation', 'same-digest-reapply']);
-const sameWriter = new Set([
-  'same-digest-reapply', 'better-auth-same-digest',
-  'missing-executor', 'console-unconfigured',
+const rawPolicy = readFileSync(new URL('./runtime-continuity.policy.json', import.meta.url));
+export const policySha256 = createHash('sha256').update(rawPolicy).digest('hex');
+export const continuityPolicies = JSON.parse(rawPolicy.toString('utf8'));
+
+// The policy is the only editable checkpoint comparison inventory. Reject a
+// partial/unknown policy before any checkpoint can be reported as passed.
+const comparable = new Set([
+  'apiContainer', 'apiImage', 'dbContainer', 'dbImage',
+  'quadletSha', 'releaseSha', 'volumes',
 ]);
-const compatibleUpdate = new Set(['compatible-update', 'better-auth-compatible-update']);
-const rollback = new Set(['failed-candidate-rollback', 'better-auth-rollback']);
-const socketRestart = 'private-backup-socket-restart';
-const interruptedRecovery = 'interrupted-recovery';
-const checkpoints = new Set([
-  ...firstActivation, ...initialWithoutSentinel, ...sameWriter,
-  ...compatibleUpdate, ...rollback, socketRestart, interruptedRecovery,
-]);
+const required = ['apiContainer', 'apiImage', 'quadletSha', 'releaseSha', 'dbContainer', 'dbImage'];
+const volumeNames = ['postgres', 'data', 'history'];
+const operators = new Set(['changed', 'unchanged']);
+const checkpointNames = [
+  'first-activation', 'better-auth-activation', 'same-digest-reapply',
+  'better-auth-same-digest', 'missing-executor', 'private-backup-socket-restart',
+  'console-unconfigured', 'compatible-update', 'better-auth-compatible-update',
+  'failed-candidate-rollback', 'better-auth-rollback', 'interrupted-recovery',
+];
 
-/**
- * Verify one real-host snapshot against its independently observed predecessor.
- * A PASS here does not attest the source of either observation, and never proves
- * transient single-writer properties between the two checkpoints.
- */
-export function assertRuntimeContinuity({ checkpoint, expectedImageId, current, previous = null }) {
-  assert.ok(checkpoints.has(checkpoint), `Unknown runtime continuity checkpoint: ${checkpoint}`);
-  assert.ok(typeof expectedImageId === 'string' && expectedImageId.length > 0,
-    'The exact run-bound candidate image ID is required');
-  assert.ok(current && typeof current === 'object', 'Runtime observation is missing');
-  assert.equal(current.apiHealth, 'healthy', 'The observed API writer is not healthy');
-  assert.equal(current.apiUnit, 'active', 'The observed API unit is not active');
-  assert.equal(current.apiWriterCount, 1, 'Exactly one API writer is required');
-  assert.equal(current.apiImage, expectedImageId,
-    `${checkpoint}: API writer image ID differs from the run-bound candidate`);
-  assert.equal(current.databaseSentinel,
-    initialWithoutSentinel.has(checkpoint) ? 'not-created' : 'preserved',
-    `${checkpoint}: PostgreSQL sentinel data was absent or changed`);
-
-  for (const key of ['apiContainer', 'apiImage', 'quadletSha', 'releaseSha', 'dbContainer', 'dbImage']) {
-    assert.ok(typeof current[key] === 'string' && current[key].length > 0,
-      `${checkpoint}: invalid ${key} observation`);
+function validatePolicy() {
+  assert.equal(continuityPolicies.format, 'codexia-lifecycle-continuity-policy/v1');
+  assert.deepEqual(continuityPolicies.common, {
+    apiHealth: 'healthy', apiUnit: 'active', apiWriterCount: 1,
+  }, 'Invalid common runtime invariant policy');
+  assert.deepEqual(Object.keys(continuityPolicies.checkpoints).sort(), [...checkpointNames].sort(),
+    'Checkpoint policy inventory is incomplete');
+  for (const [checkpoint, policy] of Object.entries(continuityPolicies.checkpoints)) {
+    assert.ok(['absent', 'required'].includes(policy.previous), `${checkpoint}: invalid previous policy`);
+    assert.ok(['not-created', 'preserved'].includes(policy.sentinel),
+      `${checkpoint}: invalid sentinel policy`);
+    assert.ok(Array.isArray(policy.dlvIds) && policy.dlvIds.length > 0 &&
+      policy.dlvIds.every(value => /^DLV-(?:R6|R8)-[0-9]{2}$/u.test(value)),
+    `${checkpoint}: invalid DLV contract reference`);
+    assert.ok(policy.compare && typeof policy.compare === 'object' &&
+      Object.keys(policy.compare).every(field => comparable.has(field) && operators.has(policy.compare[field])),
+    `${checkpoint}: invalid comparison operator`);
+    if (policy.previous === 'absent') {
+      assert.deepEqual(policy.compare, {}, `${checkpoint}: initial state cannot compare previous evidence`);
+    } else {
+      for (const field of ['dbContainer', 'dbImage', 'volumes']) {
+        assert.ok(Object.hasOwn(policy.compare, field), `${checkpoint}: missing continuity of ${field}`);
+      }
+    }
   }
-  for (const volume of ['postgres', 'data', 'history']) {
+}
+validatePolicy();
+
+function assertObservation(current, checkpoint) {
+  assert.ok(current && typeof current === 'object' && !Array.isArray(current),
+    `${checkpoint}: runtime observation missing`);
+  for (const field of required) {
+    assert.ok(typeof current[field] === 'string' && current[field].length > 0,
+      `${checkpoint}: invalid ${field} observation`);
+  }
+  for (const volume of volumeNames) {
     const item = current.volumes?.[volume];
-    assert.ok(item && ['name', 'mountpoint', 'createdAt'].every(
-      key => typeof item[key] === 'string' && item[key].length > 0),
+    assert.ok(item && ['name', 'mountpoint', 'createdAt'].every(field =>
+      typeof item[field] === 'string' && item[field].length > 0),
     `${checkpoint}: invalid ${volume} volume observation`);
   }
+  assert.ok(Number.isSafeInteger(current.apiWriterCount) && current.apiWriterCount >= 0,
+    `${checkpoint}: invalid writer count observation`);
+  assert.ok(typeof current.apiHealth === 'string' && typeof current.apiUnit === 'string' &&
+    typeof current.databaseSentinel === 'string',
+  `${checkpoint}: incomplete runtime status observation`);
+}
 
-  if (firstActivation.has(checkpoint)) {
+export function assertRuntimeContinuity({ checkpoint, expectedImageId, current, previous = null }) {
+  const policy = continuityPolicies.checkpoints[checkpoint];
+  assert.ok(policy, `Unknown runtime continuity checkpoint: ${checkpoint}`);
+  assert.ok(typeof expectedImageId === 'string' && expectedImageId.length > 0,
+    'The exact run-bound candidate image ID is required');
+  assertObservation(current, checkpoint);
+  for (const [field, value] of Object.entries(continuityPolicies.common)) {
+    assert.equal(current[field], value, `${checkpoint}: ${field} must equal ${String(value)}`);
+  }
+  assert.equal(current.apiImage, expectedImageId,
+    `${checkpoint}: candidate image ID does not match run-bound evidence`);
+  assert.equal(current.databaseSentinel, policy.sentinel,
+    `${checkpoint}: database sentinel violates declared contract`);
+  if (policy.previous === 'absent') {
     assert.equal(previous, null, `${checkpoint}: first activation requires a fresh observation history`);
   } else {
-    assert.ok(previous, `${checkpoint}: previous runtime evidence is required`);
-  }
-
-  if (previous) {
-    if (checkpoint === socketRestart) {
-      assert.notEqual(current.dbContainer, previous.dbContainer,
-        'Backup socket maintenance did not recreate the database container');
-      assert.notEqual(current.apiContainer, previous.apiContainer,
-        'Backup socket maintenance did not recreate the API container');
-      assert.equal(current.dbImage, previous.dbImage,
-        'Backup provisioning changed the PostgreSQL image');
-      assert.equal(current.apiImage, previous.apiImage,
-        'Backup provisioning changed the admitted application image');
-      assert.equal(current.quadletSha, previous.quadletSha,
-        'Backup provisioning changed the API Quadlet');
-      assert.equal(current.releaseSha, previous.releaseSha,
-        'Backup provisioning changed the release record');
-    } else {
-      assert.equal(current.dbContainer, previous.dbContainer,
-        `${checkpoint}: PostgreSQL container identity changed`);
+    assertObservation(previous, `${checkpoint}: previous`);
+    for (const [field, operator] of Object.entries(policy.compare)) {
+      const equal = assert.deepStrictEqual; // Use Node's structural equality for volumes.
+      const same = field === 'volumes'
+        ? (() => { try { equal(current[field], previous[field]); return true; } catch { return false; } })()
+        : current[field] === previous[field];
+      assert.equal(same, operator === 'unchanged',
+        `${checkpoint}: ${field} must be ${operator} relative to previous observation`);
     }
-    assert.deepEqual(current.volumes, previous.volumes,
-      `${checkpoint}: persistent volume identity changed`);
   }
-
-  if (sameWriter.has(checkpoint)) {
-    assert.equal(current.apiContainer, previous.apiContainer,
-      `${checkpoint}: existing writer was replaced`);
-    assert.equal(current.quadletSha, previous.quadletSha,
-      `${checkpoint}: API Quadlet changed without an update`);
-    assert.equal(current.releaseSha, previous.releaseSha,
-      `${checkpoint}: deployed release record changed without an update`);
-  }
-  if (compatibleUpdate.has(checkpoint)) {
-    assert.notEqual(current.quadletSha, previous.quadletSha,
-      `${checkpoint}: compatible update did not change the API Quadlet`);
-    assert.notEqual(current.releaseSha, previous.releaseSha,
-      `${checkpoint}: compatible update did not change the release record`);
-  }
-  if (rollback.has(checkpoint)) {
-    assert.notEqual(current.apiContainer, previous.apiContainer,
-      `${checkpoint}: failed candidate rollback did not recreate the previous API writer`);
-    assert.equal(current.quadletSha, previous.quadletSha,
-      `${checkpoint}: failed candidate rollback did not restore the prior Quadlet`);
-    assert.equal(current.releaseSha, previous.releaseSha,
-      `${checkpoint}: failed candidate rollback did not restore the prior release record`);
-  }
-  if (checkpoint === interruptedRecovery) {
-    assert.equal(current.quadletSha, previous.quadletSha,
-      'Interrupted transaction recovery did not preserve the previous Quadlet');
-    assert.equal(current.releaseSha, previous.releaseSha,
-      'Interrupted transaction recovery did not preserve the previous release record');
-  }
+  return { checkpoint, dlvIds: policy.dlvIds, policySha256 };
 }
