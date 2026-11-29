@@ -122,6 +122,7 @@ jobs:
           name: pages-audit-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/site
           include-hidden-files: true
+          compression-level: 1
           if-no-files-found: error
           retention-days: 3
       - name: Save verified HEAD exports
@@ -179,6 +180,7 @@ jobs:
           name: pages-architecture-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/site
           include-hidden-files: true
+          compression-level: 1
           if-no-files-found: error
           retention-days: 3
   specification:
@@ -216,9 +218,6 @@ jobs:
           pnpm install --frozen-lockfile
       - name: Install pinned StrictDoc dependencies
         run: |
-          corepack enable
-          corepack pnpm@12.21.0 --version
-          pnpm install --frozen-lockfile
           bash scripts/shared/python-env.sh create python "$RUNNER_TEMP/strictdoc" -r scripts/strictdoc/requirements.lock.txt
       - name: Detect the installed Chromium browser
         run: |
@@ -286,6 +285,7 @@ jobs:
           name: pages-specification-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/site
           include-hidden-files: true
+          compression-level: 1
           if-no-files-found: error
           retention-days: 3
   pack:
@@ -328,10 +328,9 @@ jobs:
         run: node --test scripts/pages-api/*.test.mjs
       - name: Generate and verify deterministic HTTP contract artifacts
         run: pnpm --filter @codexia/http-contract check-generated
-      - name: Install the isolated audit tool
+      - name: Install the isolated browser tool
         run: |
-          npm install --prefix "$RUNNER_TEMP/audit-tool" --ignore-scripts --no-audit --no-fund repomix@1.19.0 playwright-core@1.64.1
-          echo "CODEXIA_AUDIT_REPOMIX_BIN=$RUNNER_TEMP/audit-tool/node_modules/.bin/repomix" >> "$GITHUB_ENV"
+          npm install --prefix "$RUNNER_TEMP/audit-tool" --ignore-scripts --no-audit --no-fund playwright-core@1.64.1
           echo "CODEXIA_AUDIT_TOOL_DIR=$RUNNER_TEMP/audit-tool" >> "$GITHUB_ENV"
       - name: Detect the installed Chromium browser
         run: |
@@ -425,15 +424,30 @@ jobs:
         env:
           PAGES_SCREENSHOTS: ${{ github.event_name == 'pull_request' && format('{0}/pages-screenshots', runner.temp) || '' }}
         run: |
-          node scripts/architecture-diagrams/smoke.mjs \
-            "$RUNNER_TEMP/audit-site/architecture" \
-            "$CODEXIA_AUDIT_TOOL_DIR/node_modules/playwright-core"
-          node scripts/verification/artifacts/pages-smoke.mjs "$RUNNER_TEMP/audit-site" \
-            "$CODEXIA_AUDIT_TOOL_DIR/node_modules/playwright-core" "$CODEXIA_E2E_CHROMIUM" "$PAGES_SCREENSHOTS"
-          node scripts/ux-simulator/projection.browser-test.mjs \
-            "$CODEXIA_AUDIT_TOOL_DIR/node_modules/playwright-core" "$CODEXIA_E2E_CHROMIUM" \
-            "$RUNNER_TEMP/audit-site" "$PAGES_SCREENSHOTS"
-          CODEXIA_PAGES_SITE="$RUNNER_TEMP/audit-site" node --test scripts/audit/specifications.browser.mjs
+          # Run two independent browser groups, requiring both exit statuses.
+          (
+            set -e
+            node scripts/verification/artifacts/pages-smoke.mjs "$RUNNER_TEMP/audit-site" \
+              "$CODEXIA_AUDIT_TOOL_DIR/node_modules/playwright-core" "$CODEXIA_E2E_CHROMIUM" "$PAGES_SCREENSHOTS"
+          ) > "$RUNNER_TEMP/pages-portal-browser.log" 2>&1 &
+          portal_pid=$!
+          (
+            set -e
+            node scripts/architecture-diagrams/smoke.mjs \
+              "$RUNNER_TEMP/audit-site/architecture" \
+              "$CODEXIA_AUDIT_TOOL_DIR/node_modules/playwright-core"
+            node scripts/ux-simulator/projection.browser-test.mjs \
+              "$CODEXIA_AUDIT_TOOL_DIR/node_modules/playwright-core" "$CODEXIA_E2E_CHROMIUM" \
+              "$RUNNER_TEMP/audit-site" "$PAGES_SCREENSHOTS"
+            CODEXIA_PAGES_SITE="$RUNNER_TEMP/audit-site" node --test scripts/audit/specifications.browser.mjs
+          ) > "$RUNNER_TEMP/pages-other-browser.log" 2>&1 &
+          other_pid=$!
+          status=0
+          wait "$portal_pid" || status=1
+          wait "$other_pid" || status=1
+          cat "$RUNNER_TEMP/pages-portal-browser.log"
+          cat "$RUNNER_TEMP/pages-other-browser.log"
+          exit "$status"
       - name: Verify manifests, links and public artifact scope
         run: node scripts/audit/portal.mjs verify "$RUNNER_TEMP/audit-site" "$PAGES_ORIGIN"
       - name: Bind the validated Pages artifact to its specification producer
@@ -463,6 +477,7 @@ jobs:
           name: repository-audit-preview
           path: ${{ runner.temp }}/audit-site
           include-hidden-files: true
+          compression-level: 1
           if-no-files-found: error
           retention-days: 3
   deploy:
