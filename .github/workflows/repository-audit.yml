@@ -166,7 +166,7 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/architecture-renderer" --ignore-scripts --no-audit --no-fund @mermaid-js/mermaid-cli@12.2.0 puppeteer@25.17.0
       - name: Install locked LikeC4 CLI
-        run: npm ci --prefix scripts/architecture --ignore-scripts --no-audit --no-fund
+        run: corepack pnpm@12.21.0 --dir scripts/architecture install --frozen-lockfile --ignore-scripts --prefer-offline
       - name: Render all canonical architecture diagrams
         run: |
           node scripts/architecture-diagrams/pack.mjs \

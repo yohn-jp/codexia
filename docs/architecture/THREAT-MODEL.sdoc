@@ -77,7 +77,7 @@ It injects a wrong LikeC4 trust boundary and a Desktop Web-to-host-SSH relation 
 Run from a clean source checkout:
 
 ```sh
-npm ci --prefix scripts/architecture --ignore-scripts --no-audit --no-fund
+corepack pnpm@12.21.0 --dir scripts/architecture install --frozen-lockfile --ignore-scripts
 node scripts/architecture/verify.mjs "$CODEXIA_ARCHITECTURE_EVIDENCE_DIR"
 ```
 

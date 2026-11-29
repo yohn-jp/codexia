@@ -223,7 +223,7 @@ test('records and validates LikeC4 source, lock and published web component prov
     assert.equal(registry.likec4.sourceSha,sha);
     assert.equal(registry.likec4.model.sha256,digest(model));
     assert.equal(registry.likec4.generator.version,'1.61.0');
-    assert.equal(registry.likec4.generator.lockSha256,digest(readFileSync('scripts/architecture/package-lock.json')));
+    assert.equal(registry.likec4.generator.lockSha256,digest(readFileSync('scripts/architecture/pnpm-lock.yaml')));
     verify(site,origin);
     assert.deepEqual(registry.likec4.views,[
       {id:'system-1',viewId:'architecture'},
