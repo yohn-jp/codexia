@@ -6,7 +6,7 @@ export const LIKEC4_SOURCE_PATH = 'docs/architecture/likec4/model.likec4';
 export const LIKEC4_VIEW_ID = 'architecture';
 export const LIKEC4_OPERATIONS_VIEW_ID = 'operations-topology';
 export const LIKEC4_OPERATIONS_VIEW_TITLE = 'ローカル優先の配備構成と将来のActions起動経路';
-export const LIKEC4_VIEW_TITLE = 'Codexia system context, containers, and trust boundaries';
+export const LIKEC4_VIEW_TITLE = 'Codexiaの全体構成・コンテナ・信頼境界';
 
 export const REQUIRED_TRUST_BOUNDARIES = Object.freeze({
   author: 'client',

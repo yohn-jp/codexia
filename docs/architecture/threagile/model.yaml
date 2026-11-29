@@ -1,6 +1,6 @@
 threagile_version: 1.0.0
 
-title: Codexia architecture and threat inventory
+title: Codexiaのアーキテクチャと脅威一覧
 date: 2026-11-29
 author:
   name: Codexia maintainers
@@ -12,15 +12,16 @@ management_summary_comment: >
 business_criticality: critical
 business_overview:
   description: >
-    Codexia stores an author's manuscript and related creative project data.
-    PostgreSQL is the only canonical manuscript authority.
+    Codexiaは執筆者の原稿と創作projectの関連データを保存する。
+    原稿の唯一の正本はPostgreSQLである。
   images:
 technical_overview:
   description: >
-    Desktop Web and native iOS client targets use Cloudflare edge routing and
-    the authenticated Fastify API. External AI clients use the restricted MCP
-    adapter. The approved target uses one Cloudflare Tunnel with separate
-    product and future Access Service Auth management ingress. R4–R6 uses independent SSH and VM-local Bootstrap, OpenTofu and common Ansible. R8 is local-first; future GitHub Actions calls the same operations.
+    Desktop Webとnative iOSはCloudflare edgeと認証済みFastify APIを利用する。
+    外部AIは機能制限したMCP adapterを使用する。単一Cloudflare Tunnel上に
+    製品通信と将来の管理Access Service Auth入口を分離する。R4〜R6は
+    独立SSH・VM内Bootstrap・OpenTofu・共通Ansibleで実行する。
+    R8はローカル優先とし、将来Actionsは同じ処理を起動する。
   images:
 questions:
   Is Cloudflare Access the Codexia object-authorization authority?: >
@@ -114,7 +115,7 @@ data_assets:
       client surfaces and must not be confused across principals.
   Age-encrypted backup artifacts:
     id: backup-ciphertext
-    description: Age-encrypted PostgreSQL and manifest artifacts
+    description: PostgreSQLとmanifestを含むage暗号化artifact
     usage: devops
     tags:
       - age-encrypted-backup
@@ -143,7 +144,7 @@ data_assets:
       These static documents are intentionally public, but must not contain
       credentials, private repository data or authorization claims.
 
-  OpenTofu State and provisioning credentials:
+  OpenTofu Stateと配備資格:
     id: iac-state
     description: 暗号化State/Plan、一時Account API Token、Access Service Tokenの管理情報
     usage: devops
@@ -569,7 +570,7 @@ technical_assets:
       - json
     communication_links:
 
-  VM local Bootstrap:
+  VMローカルBootstrap:
     id: local-bootstrap
     description: 独立SSHで起動する一時Node.jsプロセス。公式cf認証と資格取得、共通配備処理を担う。
     type: process
@@ -614,7 +615,7 @@ technical_assets:
           - iac-state
         data_assets_received:
           - iac-state
-  OpenTofu provisioning:
+  OpenTofuによる資源構築:
     id: opentofu
     description: 専用Cloudflare資源のHCL収束とState管理。製品データ面を操作しない。
     type: process
@@ -659,7 +660,7 @@ technical_assets:
           - iac-state
         data_assets_received:
           - iac-state
-      Cloudflare management API:
+      Cloudflare管理API:
         target: cloudflare-control-api
         description: 一時Account API Tokenで管理APIを利用し、対象identityと所有権を確認する。
         protocol: https
@@ -675,7 +676,7 @@ technical_assets:
           - iac-state
         data_assets_received:
           - iac-state
-  OpenTofu State database:
+  OpenTofu専用State DB:
     id: opentofu-state-db
     description: 製品DBと同一クラスタ内の独立したDB/Role/Schema。鍵はDB外。
     type: datastore

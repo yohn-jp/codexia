@@ -14,40 +14,40 @@ specification {
 }
 
 model {
-  author = person 'Owner / author' {
+  author = person '所有者・執筆者' {
     #client
     metadata { trustBoundary 'client' }
   }
 
-  web = system 'Desktop Web target (React + CodeMirror)' {
+  web = system 'Desktop Web（React・CodeMirror）' {
     #client
     metadata { trustBoundary 'client' }
   }
-  indexedDb = database 'Desktop IndexedDB (recoverable drafts only)' {
+  indexedDb = database 'Desktop IndexedDB（復元可能な下書きのみ）' {
     #data
     metadata { trustBoundary 'client' }
   }
-  ios = system 'iOS native target (SwiftUI + TextKit 2)' {
+  ios = system 'iOSネイティブ（SwiftUI・TextKit 2）' {
     #client
     metadata { trustBoundary 'client' }
   }
-  iosJournal = database 'iOS protected local draft journal' {
+  iosJournal = database 'iOSの保護された下書き記録' {
     #data
     metadata { trustBoundary 'client' }
   }
-  externalAi = system 'External AI / MCP client' {
+  externalAi = system '外部AI・MCPクライアント' {
     #client
     metadata { trustBoundary 'client' }
   }
 
-  edge = system 'Cloudflare public edge' {
+  edge = system 'Cloudflare公開エッジ' {
     #edge
     metadata { trustBoundary 'edge' }
-    workers = container 'Workers Static Assets + Access' {
+    workers = container 'Workers Static AssetsとAccess' {
       #edge
       metadata { trustBoundary 'edge' }
     }
-    tunnel = container 'Shared Tunnel: product API ingress' {
+    tunnel = container '共通Tunnelの製品API入口' {
       #edge
       metadata { trustBoundary 'edge' }
     }
@@ -56,35 +56,35 @@ model {
   codexia = system 'Codexia VM' {
     #application
     metadata { trustBoundary 'application-host' }
-    publicationGate = component 'Systemd publication socket and TCP forwarding service' {
+    publicationGate = component 'systemd公開socketとTCP転送サービス' {
       #application
       metadata { trustBoundary 'application-host' }
     }
-    fastify = container 'Fastify API admission' {
+    fastify = container 'Fastify API入場検査' {
       #application
       metadata { trustBoundary 'application' }
       betterAuth = component 'Better Auth / OAuth' {
         #application
         metadata { trustBoundary 'application' }
       }
-      mcp = component 'MCP adapter (stdio / Streamable HTTP)' {
+      mcp = component 'MCP接続器（stdio・Streamable HTTP）' {
         #application
         metadata { trustBoundary 'application' }
       }
-      core = component 'Shared domain actions and Core' {
+      core = component '共有domain操作とCore' {
         #application
         metadata { trustBoundary 'application' }
       }
-      modules = component 'Trusted optional module runtime (read / compute / propose)' {
+      modules = component '信頼済み任意module（読取り・計算・提案）' {
         #application
         metadata { trustBoundary 'application' }
       }
-      persistence = component 'PostgreSQL persistence adapter' {
+      persistence = component 'PostgreSQL永続化adapter' {
         #application
         metadata { trustBoundary 'application' }
       }
     }
-    postgres = database 'PostgreSQL (sole canonical data authority)' {
+    postgres = database 'PostgreSQL（唯一のデータ正本）' {
       #data
       metadata { trustBoundary 'data' }
     }
@@ -92,15 +92,15 @@ model {
       #data
       metadata { trustBoundary 'host-operations' }
     }
-    podman = container 'Rootless Podman Quadlet host services' {
+    podman = container 'Rootless Podman Quadletのhostサービス' {
       #operations
       metadata { trustBoundary 'host-operations' }
     }
-    ssh = component 'Pinned SSH host entry' {
+    ssh = component 'host key固定のSSH管理入口' {
       #operations
       metadata { trustBoundary 'host-operations' }
     }
-    backupExecutor = component 'Protected backup.sh executor + host lock' {
+    backupExecutor = component '保護されたbackup.sh実行者とhost lock' {
       #operations
       metadata { trustBoundary 'host-operations' }
     }
@@ -112,7 +112,7 @@ model {
     workflow = container 'GitHub Actionsによる認定・将来のR8起動' {
       #operations
       metadata { trustBoundary 'operations' }
-      verify = component 'Verify and exact-source certificate' {
+      verify = component 'Verifyとexact-source認定' {
         #operations
         metadata { trustBoundary 'operations' }
       }
@@ -125,7 +125,7 @@ model {
         metadata { trustBoundary 'operations' }
       }
     }
-    managementIngress = container 'Same Cloudflare Tunnel: dedicated Access Service Auth SSH ingress' {
+    managementIngress = container '共通Tunnel上の専用Access Service Auth管理SSH入口' {
       #operations
       metadata { trustBoundary 'operations' }
     }
@@ -141,7 +141,7 @@ model {
       #operations
       metadata { trustBoundary 'operations' }
     }
-    tofu = component 'OpenTofu Cloudflare Provider' {
+    tofu = component 'OpenTofuのCloudflare Provider' {
       #operations
       metadata { trustBoundary 'host-operations' }
     }
@@ -154,41 +154,41 @@ model {
       metadata { trustBoundary 'operations' }
     }
   }
-  offsite = system 'S3-compatible off-VM storage' {
+  offsite = system 'VM外のS3互換ストレージ' {
     #storage
     metadata { trustBoundary 'offsite-storage' }
-    s3 = externalSystem 'Age-encrypted backup objects' {
+    s3 = externalSystem 'age暗号化backupオブジェクト' {
       #storage
       metadata { trustBoundary 'offsite-storage' }
     }
   }
-  github = externalSystem 'GitHub main source repository' {
+  github = externalSystem 'GitHub mainのsource repository' {
     #operations
     metadata { trustBoundary 'operations' }
   }
-  ghcr = externalSystem 'GHCR Full image by digest' {
+  ghcr = externalSystem 'digest固定のGHCR Full image' {
     #operations
     metadata { trustBoundary 'operations' }
   }
 
-  author -> web 'Writes through the authoring UI'
-  web -> indexedDb 'Stores recoverable local drafts only'
-  ios -> iosJournal 'Stores recoverable protected local drafts only'
-  web -> edge.workers 'Loads static UI behind Access'
-  web -> edge.tunnel 'Calls the authenticated API'
-  ios -> edge.tunnel 'Calls the authenticated API'
-  externalAi -> codexia.fastify.mcp 'Uses assigned MCP read / compute / propose scopes'
-  edge.tunnel -> codexia.publicationGate 'Routes product traffic only to the gated endpoint'
-  codexia.publicationGate -> codexia.fastify 'Forwards product traffic only while admitted'
-  codexia.fastify.mcp -> codexia.fastify.core 'Uses shared authorized domain actions'
-  codexia.fastify.core <-> codexia.fastify.modules 'Reads, computes and proposes through trusted capabilities'
-  codexia.fastify.core -> codexia.fastify.persistence 'Uses the PostgreSQL persistence boundary'
-  codexia.fastify.persistence -> codexia.postgres 'Reads and commits canonical project data; target includes durable user and operations state'
-  codexia.fastify.betterAuth -> codexia.postgres 'Stores authentication state'
+  author -> web '執筆UIから原稿を更新'
+  web -> indexedDb '復元可能なローカル下書きだけを保管'
+  ios -> iosJournal '保護された復元可能な下書きだけを保管'
+  web -> edge.workers 'Access保護下の静的UIを取得'
+  web -> edge.tunnel '認証済みAPIを呼び出す'
+  ios -> edge.tunnel '認証済みAPIを呼び出す'
+  externalAi -> codexia.fastify.mcp '割当済みMCPの読取り・計算・提案scopeを使用'
+  edge.tunnel -> codexia.publicationGate '製品通信だけを公開ゲートへ振り分ける'
+  codexia.publicationGate -> codexia.fastify '許可された場合だけ製品通信を転送'
+  codexia.fastify.mcp -> codexia.fastify.core '認可済みの共有domain操作を実行'
+  codexia.fastify.core <-> codexia.fastify.modules '信頼済み権限で読取り・計算・提案'
+  codexia.fastify.core -> codexia.fastify.persistence 'PostgreSQL永続化境界を使用'
+  codexia.fastify.persistence -> codexia.postgres '正規のprojectデータを読取り・確定。目標にはユーザー・運用状態も含む'
+  codexia.fastify.betterAuth -> codexia.postgres '認証状態を保管'
 
-  github -> operations.workflow.verify 'Provides the main source for verification'
-  operations.workflow.verify -> operations.workflow.release 'Provides the exact-source certificate'
-  operations.workflow.release -> ghcr 'Publishes the immutable Full image by digest'
+  github -> operations.workflow.verify 'mainのsourceを検証へ提供'
+  operations.workflow.verify -> operations.workflow.release 'exact-source認定証拠を提供'
+  operations.workflow.release -> ghcr '不変Full imageをdigestで発行'
   ghcr -> operations.local '認定済みdigest固定イメージを供給'
   operations.workflow.release -> operations.local '認定済み不変Full Frontendアーカイブを供給'
   operations.operator -> codexia.ssh '独立認証済みSSHを使用'
@@ -201,18 +201,18 @@ model {
   operations.workflow.admission -> operations.managementIngress '将来のR8：専用EnvironmentのService Tokenと固定SSH host key'
   operations.local -> operations.ansible 'host lock下で承認済み共通配備を実行'
   operations.local -> operations.cloudflareControl '認定済みFull Frontend資産を公開・検証'
-  operations.managementIngress -> codexia.ssh 'Forwards only SSH independently of product publication'
-  operations.ansible -> codexia.podman 'Converges the protected Quadlet desired state'
-  codexia.podman -> codexia.postgres 'Runs PostgreSQL with preserved volumes'
+  operations.managementIngress -> codexia.ssh '製品公開と独立してSSHだけを転送'
+  operations.ansible -> codexia.podman '保護されたQuadlet所望状態へ収束'
+  codexia.podman -> codexia.postgres '永続volumeを保持してPostgreSQLを実行'
   operations.ansible -> codexia.backupExecutor 'host lock下の保護されたバックアップ処理を起動'
-  codexia.backupExecutor -> codexia.postgres 'Reads a quiesced PostgreSQL backup source'
+  codexia.backupExecutor -> codexia.postgres '静止済みPostgreSQLからbackupを取得'
   
-  codexia.backupExecutor -> offsite.s3 'Uploads and re-reads age-encrypted ciphertext'
+  codexia.backupExecutor -> offsite.s3 'age暗号化済みデータを転送し再取得'
 }
 
 views {
   view architecture {
-    title 'Codexia system context, containers, and trust boundaries'
+    title 'Codexiaの全体構成・コンテナ・信頼境界'
     include *
     include edge.**
     include codexia.**
