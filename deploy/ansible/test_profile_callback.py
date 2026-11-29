@@ -47,7 +47,7 @@ class ProfileCallbackTests(unittest.TestCase):
         # Use a deterministic monotonic progression so all wall times are 100 ms.
         with patch.object(callback._display, "display", side_effect=messages.append):
             with patch("callback_plugins.codexia_profile.monotonic",
-                       side_effect=[i / 10 for i in range(23)]):
+                       side_effect=[0.0] + [value for i in range(1, 22) for value in (i / 10, i / 10)] + [2.2]):
                 for i in range(22):
                     callback.v2_playbook_on_task_start(Task(f"task {i}", "ansible.builtin.assert"), False)
                 callback.v2_playbook_on_stats(None)
