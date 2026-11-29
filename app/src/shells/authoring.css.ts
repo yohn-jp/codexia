@@ -200,15 +200,6 @@ globalStyle('.st-studio-wordmark span', { color: 'var(--accent-strong)' });
 globalStyle('.st-studio-breadcrumb', { maxInlineSize: 'min(52vw, 46rem)', fontSize: '12px' });
 globalStyle('.st-studio-breadcrumb strong', { fontWeight: '600' });
 globalStyle('.st-studio-masthead-actions', { flex: '0 0 auto', gap: '10px' });
-globalStyle('.st-studio-header-slot button:last-child', {
-  minBlockSize: '34px',
-  paddingInline: '8px',
-  borderColor: 'transparent',
-  color: 'var(--muted)',
-  background: 'transparent',
-  fontSize: '11px',
-});
-globalStyle('.st-studio-header-slot button:last-child:hover', { color: 'var(--ink)', background: 'var(--surface-hover)' });
 globalStyle('.st-studio-real-actions button', { minBlockSize: '34px' });
 globalStyle('.st-studio-header-slot .theme-control', { fontSize: '0' });
 globalStyle('.st-studio-header-slot .theme-control select', {
@@ -216,17 +207,6 @@ globalStyle('.st-studio-header-slot .theme-control select', {
   paddingInline: '8px',
   fontSize: '12px',
 });
-globalStyle('.st-studio-console-link', {
-  minBlockSize: '34px',
-  paddingInline: '8px',
-  border: '0',
-  color: 'var(--muted)',
-  background: 'transparent',
-  font: 'inherit',
-  fontSize: '11px',
-  cursor: 'pointer',
-});
-globalStyle('.st-studio-console-link:hover', { color: 'var(--ink)' });
 globalStyle('.st-studio-shell .st-workspace', {
   minBlockSize: '0',
   border: '0',
