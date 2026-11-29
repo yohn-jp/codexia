@@ -50,4 +50,5 @@ export const breadcrumb = style({
   fontSize: '11px',
 });
 
+export const breadcrumbAction = style({ fontSize: '11px' });
 export const searchLabel = style({ display: 'block', marginBlockStart: '10px', color: 'var(--muted)', fontSize: '11px' });
