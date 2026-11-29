@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { migrationSetFingerprint } from '../../../packages/persistence-postgres/src/migration-set.ts';
 import { planFromObservations as observeWithContext } from './observe.mjs';
-import { baseQuadletNames, parsePreflightRequest } from './run.mjs';
+import { baseQuadletNames, parsePreflightRequest, frontendCandidateSourceEligible } from './run.mjs';
 import { frontendOAuthConfigIdentity } from '../../build/frontend/oauth-config.mjs';
 
 const context = { repository: 'yohn-jp/codexia', owner: 'yohn-jp', repo: 'codexia', repositoryId: 1450072993, ownerId: 405 };
@@ -346,4 +346,22 @@ test('protected lifecycle refuses stale, missing or fixture-only frontend config
   const nextConfig = { ...context, configIdentity: h('e') };
   assert.throws(() => observeWithContext({ ...good, context: nextConfig }),
     /not certified for the protected repository configuration/u);
+});
+
+test('manual configuration-only recertification accepts exact current main but never a foreign or stale candidate', () => {
+  const main = 'a'.repeat(40);
+  const config = 'c'.repeat(64);
+  // For this existing main revision the ordinary component impact gate
+  // correctly reports no Frontend change, independent of configuration input.
+  const git = (...args) => {
+    if (args[0] === 'rev-list') return main + '\n';
+    if (args[0] === 'diff-tree') return 'docs/requirements/REQUIREMENT-REGISTER.sdoc\0';
+    throw new Error('Unexpected source selection operation');
+  };
+  const identity = { sourceSha: main, deploymentConfigIdentity: config, deploymentConfigMode: 'candidate' };
+  assert.equal(frontendCandidateSourceEligible(identity, main, config, git), true);
+  assert.equal(frontendCandidateSourceEligible(identity, main, 'd'.repeat(64), git), false);
+  assert.equal(frontendCandidateSourceEligible({ ...identity, sourceSha: 'b'.repeat(40) }, main, config, git), false);
+  assert.equal(frontendCandidateSourceEligible({ ...identity, deploymentConfigMode: 'fixture' }, main, config, git), false);
+  assert.equal(frontendCandidateSourceEligible({ ...identity, deploymentConfigIdentity: undefined }, main, config, git), false);
 });
