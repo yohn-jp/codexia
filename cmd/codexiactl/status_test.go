@@ -197,8 +197,8 @@ func TestKnownMissingProtectedInputsDoesNotTreatUnknownAsAbsent(t *testing.T) {
 	t.Parallel()
 	inventory := map[string]bool{
 		"codexia-production/EXAMPLE": true,
-		"codexia-bootstrap/SECOND": false,
-		"codexia-bootstrap/FIRST":  false,
+		"codexia-bootstrap/SECOND":   false,
+		"codexia-bootstrap/FIRST":    false,
 	}
 	got := knownMissingProtectedInputs(inventory)
 	if strings.Join(got, ",") != "codexia-bootstrap/FIRST,codexia-bootstrap/SECOND" {
