@@ -122,7 +122,7 @@ func inspectReadOnly(ctx context.Context, i invocation, report *statusReport) er
 		report.Blockers = append(report.Blockers, "checkpoint-identity-unverified")
 		return err
 	}
-	settings, err := gh.selectTarget(ctx, tty, vm, state)
+	settings, err := gh.selectTarget(ctx, tty, vm, state, false)
 	if err != nil {
 		report.Blockers = append(report.Blockers, "github-target-or-contract-unverified")
 		return err
@@ -138,7 +138,12 @@ func inspectReadOnly(ctx context.Context, i invocation, report *statusReport) er
 	}
 	snapshot, snapshotErr := gh.Observe(ctx)
 	report.MainSHA = snapshot.MainSHA
-	targetErr := validateProtectedCloudflareTarget(snapshot, gh.target, settings)
+	var targetErr error
+	if settings.configIdentity == "" {
+		report.Blockers = append(report.Blockers, "repository-configuration-not-configured")
+	} else {
+		targetErr = validateProtectedCloudflareTarget(snapshot, gh.target, settings)
+	}
 	if targetErr != nil {
 		report.Blockers = append(report.Blockers, "existing-protected-input-mismatch")
 		reportResult(tty, warningText, targetErr.Error())
@@ -167,7 +172,12 @@ func inspectReadOnly(ctx context.Context, i invocation, report *statusReport) er
 	if historyErr == nil {
 		observeExistingReceipt(ctx, gh, vm.HostID, runs, time.Now().UTC(), report)
 	}
-	providerErr := inspectProviders(ctx, tty, vm, gh, snapshot, settings, report)
+	var providerErr error
+	if settings.configIdentity != "" {
+		providerErr = inspectProviders(ctx, tty, vm, gh, snapshot, settings, report)
+	} else {
+		tty.Notice("Cloudflare observation requires both Repository Variables. Run init to review missing inputs.")
+	}
 	if i.plan {
 		tty.Notice("If the prerequisites are satisfied, init reviews missing protected inputs, requests the management SSH and lifecycle checks, then uses the admitted R4 and R5 route.")
 		tty.Notice("Workflows: " + bootstrapFile + " for SSH, R4 and Owner setup; " + preflightFile + " for lifecycle evidence; " + frontendFile + " for initial Frontend publication.")

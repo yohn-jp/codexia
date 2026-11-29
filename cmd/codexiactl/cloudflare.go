@@ -176,6 +176,13 @@ func observeCloudflare(ctx context.Context, o operator, repo githubTarget, setti
 		ProductService: managedEdgePublicationService, SSHService: managedEdgeManagementService,
 		PublicProtocolEnabled: bindings.PublicProtocolEnabled, Contract: settings.edge,
 	}
+	managementZone, err := cfFindZone(ctx, runtime, settings.ManagementHostname)
+	if err != nil {
+		return nil, err
+	}
+	if managementZone.ID != zone.ID || managementZone.Account.ID != zone.Account.ID {
+		return nil, refused("Management hostname belongs to a different Cloudflare account or zone")
+	}
 	provider := &managedEdgeProvider{cf: runtime, spec: spec}
 	if !requirements.allowTemporaryObservation {
 		state, err := provider.Observe(ctx, spec)

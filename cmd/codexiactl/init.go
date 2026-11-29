@@ -62,9 +62,17 @@ func runInit(ctx context.Context) (resultErr error) {
 		return err
 	}
 	defer closeGitHub(ctx, gh)
-	settings, err := gh.selectTarget(ctx, tty, vm, state)
+	settings, err := gh.selectTarget(ctx, tty, vm, state, true)
 	if err != nil {
 		return err
+	}
+	if settings.configIdentity == "" {
+		return needsAction("Both Repository Variables must be configured before installation")
+	}
+	if state.ConfigIdentity != settings.configIdentity && (state.Pending || state.SettingsWriterID != "" ||
+		state.FrontendRunID != 0 || state.OwnerSetupRunID != 0 || len(state.GateOriginal) != 0 ||
+		len(state.CloudflareServiceAuth) != 0 || state.BootstrapPublicKey != "") {
+		return refused("The previous operation does not bind the current Repository Variables. Use the protected recovery procedure; do not replay its writes")
 	}
 	if !independentAdministratorUID(vm.uid, settings.ServiceUID) {
 		return refused("the SSH administrator UID conflicts with the service UID in the selected repository contract")
@@ -96,7 +104,9 @@ func runInit(ctx context.Context) (resultErr error) {
 	c := workflowController{
 		github: gh, operator: tty, store: store, state: state, target: gh.target,
 		sha: snapshot.MainSHA, hostID: vm.HostID, origin: settings.PublicOrigin,
+		configuration: &settings.observedConfig,
 	}
+	c.state.ConfigIdentity = settings.configIdentity
 	c.state.HostID = vm.HostID
 	c.state.bindTarget(gh.target)
 	defer func() {
@@ -131,6 +141,9 @@ func runInit(ctx context.Context) (resultErr error) {
 		if management == "" {
 			tty.Notice("Existing Codexia resources detected, but no complete Cloudflare management Environment is ready. The next stage can register only missing inputs after verifying the approved edge and this VM's host key. A protected management check and fresh lifecycle Preflight are required before deployment. For a mismatch, see " + c.runbookLink(recoveryRunbook))
 		} else {
+			if !sameRepositoryDeploymentConfig(settings.observedConfig, settings.configuration) {
+				return needsAction("Existing protected management requires verified Repository Variables before lifecycle observation; reconcile the existing origin and hostname through the protected recovery procedure")
+			}
 			tty.Notice("Existing Codexia resources detected. Observe the protected lifecycle before changing provider or repository settings.")
 			receipt, id, err := c.preflight(ctx, management)
 			if err != nil {
@@ -238,6 +251,9 @@ func (c *workflowController) prepareInputs(ctx context.Context, gh *githubContro
 		return err
 	}
 	guard := func(ctx context.Context) error {
+		if err := c.currentMain(ctx); err != nil {
+			return err
+		}
 		if err := requireCloudflarePublicationClosed(ctx, vm); err != nil {
 			return err
 		}
@@ -267,7 +283,17 @@ func (c *workflowController) prepareInputs(ctx context.Context, gh *githubContro
 		return nil
 	}
 	edge.credentialWriteGuard = guard
-	if err := edge.converge(ctx, snapshot, guard); err != nil {
+	registerConfiguration := func() error {
+		if err := guard(ctx); err != nil {
+			return err
+		}
+		if err := gh.registerMissingRepositoryDeploymentConfig(ctx, o, settings.observedConfig, settings.configuration); err != nil {
+			return err
+		}
+		c.configuration = &settings.configuration
+		return c.currentMain(ctx)
+	}
+	if err := edge.converge(ctx, snapshot, guard, registerConfiguration); err != nil {
 		return err
 	}
 	edge.credentialWriteGuard = func(ctx context.Context) error {
