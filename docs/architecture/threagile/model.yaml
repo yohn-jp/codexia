@@ -1329,7 +1329,7 @@ individual_risk_categories:
         most_relevant_trust_boundary: public-pages
         most_relevant_shared_runtime:
 
-  Infrastructure State and credential isolation:
+  Stateと資格情報の分離:
     id: codexia-iac-state-credentials
     description: State/Plan・一時資格の漏えい、製品DBとState roleの混同、誤ったimport/rotation、配備identityの混同を防止する。
     impact: 専用Cloudflare資源の不正変更、資格漏えい、配備不能、製品状態への誤操作につながる。
@@ -1337,7 +1337,7 @@ individual_risk_categories:
     cheat_sheet: https://owasp.org/www-project-application-security-verification-standard/
     action: Stateを専用DB/Roleと公式暗号化で隔離し、鍵はDB外に保護する。既存資源は観測・import・plan・承認を経る。
     mitigation: 独立SSH、用途別短寿命資格、専用State role、GitHub Environment Secretsへの直接引き渡し、必要な資格だけのrotationと疎通確認を用いる。
-    check: REQ-EXT-001; REQ-OPS-001; REQ-OPS-002; LOCAL-BOOTSTRAP-OPENTOFU; G5; runtime qualification pending.
+    check: REQ-EXT-001; REQ-OPS-001; REQ-OPS-002; LOCAL-BOOTSTRAP-OPENTOFU; G5; 実環境の適合性検証は未完了。
     function: operations
     stride: information-disclosure
     detection_logic: 製品roleとState roleの相互アクセス、秘密残存、誤同定、State/鍵喪失、rotation失敗、配備先identity不一致を試験する。
@@ -1346,7 +1346,7 @@ individual_risk_categories:
     model_failure_possible_reason: false
     cwe: 522
     risks_identified:
-      State or provisioning credential compromise:
+      Stateと配備資格の侵害:
         severity: high
         exploitation_likelihood: unlikely
         exploitation_impact: high
