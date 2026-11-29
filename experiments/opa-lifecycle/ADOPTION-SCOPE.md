@@ -12,6 +12,16 @@
 | C | `scripts/ci/certification/certify.mjs:20-69` — exact-source、required DAG、repo/run/evidenceを認証 | Job結果集合の判定は表現可能。ただしGitHub API証明・Artifact証拠・SHA照合・タスク入力閉包は既存コンポーネントが正本。OPAへ全移管できない | **入れ替え効果が小さければ現状維持** |
 | 不適 | TypeSpec/OpenAPI/Fastify/Ajv・Better Auth・PostgreSQL trigger/role・Ansible宣言的状態・CLIのGo側Cloudflare reconcile | API型とスキーマ、本人認証、データ完全性、設定収束、外部I/Oはそれぞれの専用プロダクトが担当。Regoで互換の代替実装を作らない | **対象外** |
 
+## 実際に観測した言語横断の重なり
+
+- `cmd/codexiactl/lifecycle.go:146-185`（Go）`initialOperation()` は、R4/R5、承認集合、管理経路・Transaction、Owner/DB/Frontend状態、auth-only再開を検証し、管理CLIの初期操作を選ぶ。
+- `scripts/deployment/bootstrap/admission.mjs:11-46`（Node.js）`admitBootstrap()` も、R4/R5、承認集合、Owner/DB状態、auth-only継続を検証する。**この2つには実際に意味的に重なる判定がある**。ただしGoはCLIのオペレータ操作選択、Nodeは承認済みPlanに基づく本番Admissionをそれぞれ保護するため、単純に片方のチェックを削除してはいけない。
+- `scripts/deployment/preflight/plan.mjs:57-101` のR0〜R8算出 `selectRoute()` は同一ファイルの計画作成から呼ばれ、GitHubコード検索での呼び出しはこれとテストだけだった。GoのR4/R5操作選択は**R0〜R8全般の経路計算の再実装ではない**。
+- `cmd/codexiactl/cloudflare_managed_edge.go`（Go）のAccess整合性判定は、Nodeで行うDB/Backend Deployment Admissionとは別の対象で、同一ポリシー二重実装の証拠とはならない。
+- `deploy/ansible/preflight-observe.py`（Python）は実ホスト状態の観測側。経路計算を二重実装していない。
+
+**初めて特定できた横断候補はGo/NodeのR4/R5の一部分。** 採用判断には、Regoへ入力する検証済みPlan/Edge/Owner/DBのDTO、Go・Node各境界で同一決定に委ねられる義務、削除できる分岐と残すべき独立ガードを具体的に算定する必要がある。現時点で削除可能な実コード量は**未証明**。ファイル全体の行数で代用しない。
+
 ## 必須の次期評価方法
 
 1. 本PRと#1114の同じ14ケース・同じ実ホストApp/Auth/Backup検証をexact-headで成功させる。
@@ -20,4 +30,4 @@
 4. GoはOPAネイティブCLIと組込みSDK、Node/PythonはCLIと必要であればWasmを比較し、**ビルド・配布・プロセス起動・メモリ・依存管理**まで含めたコストで判断する。第三の管理サーバーを作らない。
 5. 判定拒否、OPA実行失敗、未定義、証拠不足、policy source SHA変更の全ケースでfail-closedであり、現行のH/E検証を削らない。
 
-**現時点の結論:** Runtime Continuity以外に、Preflight RouteとDeployment Admissionは具体的な候補。ただし同一ポリシーの多言語重複の撤去可否は**未検証**。#1115が単体で成功しても、製品全体へのOPA採用を承認するものではない。
+**現時点の結論:** Runtime Continuity以外に、Preflight Route、Bootstrap/Deployment Admissionは具体的な候補。GoとNodeのR4/R5に意味的な重なりを確認したが、実際に減らせる正規判定コードと独立した安全境界の保存は**未実証**。他の多言語ポリシーの重複撤去も未証明であり、#1115単体の成功を製品全体へのOPA採用承認とはしない。
