@@ -393,7 +393,7 @@ func matchCloudflarePermission(groups []cloudflarePermissionGroup, name, scope s
 			continue
 		}
 		named++
-		if !((scope == cloudflareAccountScope && group.accountScope) || (scope == cloudflareZoneScope && group.zoneScope)) {
+		if (scope != cloudflareAccountScope || !group.accountScope) && (scope != cloudflareZoneScope || !group.zoneScope) {
 			continue
 		}
 		scoped++
