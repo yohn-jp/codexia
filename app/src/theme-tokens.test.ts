@@ -6,6 +6,13 @@ const modes = ['light', 'dark', 'paper'] as const;
 const expectedTokens = [
   'accent',
   'accentStrong',
+  'attention',
+  'attentionTint',
+  'backdropDialog',
+  'shadowBar',
+  'shadowFloat',
+  'shadowFloatActive',
+  'shadowPopover',
   'badgeBg',
   'badgeSelectedBg',
   'badgeSelectedBorder',
