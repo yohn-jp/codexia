@@ -58,6 +58,25 @@ jobs:
           CODEXIA_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           OPA_DECISION_REPORT: ${{ runner.temp }}/opa-decision-parity.json
         run: node --test experiments/opa-lifecycle/decision-parity.spec.mjs
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: cmd/codexiactl/go.mod
+          cache: true
+          cache-dependency-path: cmd/codexiactl/go.sum
+      - name: Compare existing Go CLI R4-R5 authorizations against Rego
+        working-directory: cmd/codexiactl
+        env:
+          CODEXIA_OPA_POLICY_EXPERIMENT: '1'
+        run: go test -run '^TestInitialOperationRegoParity        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: opa-direct-rego-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/opa-direct-rego.json
+            ${{ runner.temp }}/opa-decision-parity.json
+          if-no-files-found: warn
+          retention-days: 14
+ -count=1 -v .
       - name: Archive run-bound experimental metrics
         if: always()
         uses: actions/upload-artifact@v7.0.2
