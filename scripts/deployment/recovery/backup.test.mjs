@@ -724,6 +724,7 @@ const input = args.includes('-i') || verb === 'volume' && action === 'import' ? 
 if (args.some(value => value.startsWith('auth_password=')) && !input.startsWith('DO $$ BEGIN\\n')) process.exit(2);
 const save = () => fs.writeFileSync(statePath, JSON.stringify(state));
 const id = value => value.split('=')[1];
+if (verb === 'secret' && action === 'inspect') { process.stdout.write('0'.repeat(63) + '1'); process.exit(0); }
 if (['container', 'volume'].includes(verb) && action === 'exists') process.exit(subject in state.resources ? 0 : 1);
 if (verb === 'volume' && action === 'create') state.resources[args.at(-1)] = id(args[3]);
 else if (verb === 'volume' && action === 'inspect' || verb === 'inspect') {
