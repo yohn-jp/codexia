@@ -88,8 +88,10 @@ func TestRepositoryVariablesRequireExplicitAppWriteDelegation(t *testing.T) {
 					permissions["actions_variables"] = tc.grant
 				}
 				githubTestJSON(t, w, map[string]any{"total_count": 1, "installations": []any{
-					map[string]any{"id": githubTestTarget.InstallationID, "client_id": githubTestAppID,
-						"permissions": permissions},
+					map[string]any{
+						"id": githubTestTarget.InstallationID, "client_id": githubTestAppID,
+						"permissions": permissions,
+					},
 				}})
 			})
 			err := g.requireRepositoryVariableWriteDelegation(t.Context())
