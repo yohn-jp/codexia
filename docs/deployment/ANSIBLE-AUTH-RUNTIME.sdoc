@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: b942199ec2093f8781017bf00a00ca44
 STATEMENT: >>>
-**採用済み初回操作:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, VM-local Node.js Bootstrap/OpenTofu] は専用VMで初回Ansible/Auth runtimeを実行する。R5 owner登録は既存の本番Workers `/console/setup`、256-bit一回限りキー、Better Auth/Passkey、唯一owner、承認された暗号化配送を使う。現行文書の `protected Bootstrap mode` というRunner前提の表現は旧実装の操作名であり、初回用ローカルBootstrapの同じ受入条件へ移管する。独立のR6承認・Actions配備は維持する。以下の `Legacy initial owner` 節にあるSSH `-L`、臨時TLS/専用hostname/旧Launcherは明示された旧実装資料であり復活させない。
+**採用済み初回操作:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, VM-local Node.js Bootstrap/OpenTofu] は専用VMで初回Ansible/Auth runtimeを実行する。R5 owner登録は既存の本番Workers `/console/setup`、256-bit一回限りキー、Better Auth/Passkey、唯一owner、承認された暗号化配送を使う。現行文書の `protected Bootstrap mode` というRunner前提の表現は旧実装の操作名であり、初回用ローカルBootstrapの同じ受入条件へ移管する。独立のR6承認を維持し、R6もVM内の共通配備で実行する。旧SSH forwarding・臨時TLS・専用hostname・旧Launcherは廃止し復活させない。
 
 [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 単一 Cloudflare Tunnel と製品公開分離] が管理経路と公開ゲートの契約を所有する。正式運用には統合実サービス受入を要する。
 
@@ -37,7 +37,7 @@ TITLE: First owner through the browser
 [TEXT]
 MID: a4c1ebf90318bab84b6e7acb5aea889f
 STATEMENT: >>>
-Protected R4 reads the public origin, Web and iOS client IDs, introspection ID and Desktop callback from the verified Repository Variables configuration identity and exact-source product contract ([LINK: DOC-DEPLOYMENT-CODEXIACTL, CTL]). It generates the confidential introspection secret on the VM for a fresh installation. R5 checks the certified Web callback and browser origin before opening registration. The native callback is `jp.yohn.codexia:/oauth2redirect`.
+R4はVM内で承認・観測した配備先identityとexact-source製品契約からpublic origin、Web/iOS client ID、introspection ID、Desktop callbackを照合する。 It generates the confidential introspection secret on the VM for a fresh installation. R5 checks the certified Web callback and browser origin before opening registration. The native callback is `jp.yohn.codexia:/oauth2redirect`.
 
 Before setting `codexia_owner_setup_edge_approved: true`, verify the Access protections for `/console/setup`, `/api/auth/codexia/setup/*`, and the Better Auth registration options and verification paths. The browser and the Tunnel route must use the same production HTTPS origin and RP ID. Validate the edge rate controls and verify that the API host port binds to loopback behind the publication gate. The static route and its API requests must both pass Access for the intended browser. The normal Full frontend on `codexia-frontend` serves `/console/setup`; do not create a dedicated setup Worker or change UI routes for enrollment. These settings do not modify Cloudflare.
 
@@ -54,7 +54,7 @@ For the independent VM-side commands, set `CODEXIA_TARGET_REPOSITORY`, `CODEXIA_
 ~/.local/bin/codexia-owner-setup --replace-explicitly-approved <reviewed-full-image-digest> <previous-grant-id> <owner-age-recipient>
 ```
 
-After the owner registers a Passkey, run protected Bootstrap mode `prepare-activation`. It uses the existing `--prepare-activation` operator command to verify the enrolled owner and approved clients, close the publication gate and stop the setup-only API, and derive the normal runtime owner subject from PostgreSQL. A retry after the settings were written verifies the same owner and clients against the live database before marking the clean slot ready. The protected fresh R6 deployment checks compatibility, the confirmed installation intent, and separate approvals. Existing-data recovery requires independent preservation before activation. Retain the same already-published normal frontend and canonical routes. Clear the temporary enrollment approval after preparation.
+owner本人のPasskey登録後、VM内の共通Bootstrapでactivation準備を実行する。 It uses the existing `--prepare-activation` operator command to verify the enrolled owner and approved clients, close the publication gate and stop the setup-only API, and derive the normal runtime owner subject from PostgreSQL. A retry after the settings were written verifies the same owner and clients against the live database before marking the clean slot ready. The VM-local fresh R6 deployment checks compatibility, the confirmed installation intent, and separate approvals. Existing-data recovery requires independent preservation before activation. Retain the same already-published normal frontend and canonical routes. Clear the temporary enrollment approval after preparation.
 <<<
 
 [[/SECTION]]
@@ -67,31 +67,7 @@ TITLE: Legacy initial owner and OAuth client registration
 [TEXT]
 MID: 5202e2dacb0b0536ad258ba3ed109fde
 STATEMENT: >>>
-The procedure below records the enrollment path used by earlier source revisions. Use the [LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME-first-owner-through-the-browser, protected first-owner operation] for new deployments. Existing owners who have lost a device use [LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME-existing-owner-device-loss-recovery, device-loss recovery].
-
-For declarative staging, set `codexia_auth_enrollment_files_dir` to an absolute private directory on the control node containing `bootstrap.env`, `tls.crt`, and `tls.key` with mode 0400 or 0600 and ownership by the invoking user. Ansible installs these files as the service user while `codexia_auth_registration_pending` is true and removes the VM copies when that setting becomes false. Open an SSH session as the bootstrap administrator using the VM's pinned host key and the local forwarding option `-L 127.0.0.1:8443:127.0.0.1:8443`. In that session, enter the service environment before invoking any launcher:
-
-```sh
-runtime_dir="/run/user/$(id -u codexia)"
-sudo -Hu codexia env XDG_RUNTIME_DIR="$runtime_dir" DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime_dir/bus" bash -c 'cd "$HOME" && exec bash'
-```
-
-For a Passkey-first installation, set `codexia_auth_registration_pending: true`, omit `codexia_oauth_owner_subject`, and provide `codexia_auth_passkey_bootstrap_owner_id`, `codexia_auth_passkey_bootstrap_owner_email`, and `codexia_auth_passkey_bootstrap_owner_name`. Omit all three OIDC settings for a Passkey-only installation. The setup hostname must be a strict subdomain of the staged production authentication hostname (for example, `bootstrap.api.example.test` for `api.example.test`); the browser uses the production hostname as the stable WebAuthn RP ID while the ceremony origin remains the exact isolated setup origin. After `auth-runtime` succeeds, use the operator session and service shell above to run `~/.local/bin/codexia-grant-passkey-owner --apply <reviewed-full-image-digest>`. Capture the one-time grant from that terminal output; it expires after ten minutes and is stored only as a digest. With the SSH forward open, run `~/.local/bin/codexia-register-auth --apply <reviewed-full-image-digest>`. Open `https://<bootstrap-host>:8443/passkey` in a trusted browser, enter the grant, and create the owner Passkey. Continue to register the reviewed OAuth clients. The result provides the stable owner ID and client identifiers. Close the launcher and SSH forward, then rerun `auth-runtime` with registration no longer pending, the returned owner ID as `codexia_oauth_owner_subject`, and the three passkey-bootstrap variables omitted. Only then follow the separately approved protected push activation.
-
-For an OIDC-first installation, configure all three OIDC settings, omit the Passkey bootstrap variables and provide the immutable owner subject in `bootstrap.env`.
-
-1. For the optional OIDC path, choose the production API origin and its exact Desktop Web HTTPS redirect URI. Do not add a `/mobile/` Web redirect; native iOS uses the separately provisioned public client and the exact `jp.yohn.codexia:/oauth2redirect` callback owned by `ios/CodexiaTransport/Sources/CodexiaTransport/OAuthConfiguration.swift` and `packages/api/src/setup-oauth-clients.ts`. Generate three distinct client IDs and a high-entropy introspection secret of at least 32 characters. Keep the secret in the protected `codexia_oauth_introspection_client_secret_file`. Set `codexia_auth_runtime_approved: true` and `codexia_auth_registration_pending: true`. Omit `codexia_oauth_owner_subject` on this first pass. Existing deployed client registrations must be inventoried and reviewed separately; do not revoke a client based only on callback URI.
-2. Choose a dedicated bootstrap hostname distinct from the production API host. Register `https://<bootstrap-host>:8443/api/auth/callback/workspace-oidc` with the configured IdP client. Protect the registration listener with the pinned SSH management connection. On the operator workstation, resolve the dedicated hostname to `127.0.0.1` and use a TLS certificate for that hostname trusted by the operator browser. Store the certificate and private key as `tls.crt` and `tls.key` under `/home/codexia/.config/codexia-auth`. Store the following reviewed values in `bootstrap.env` in that directory. Use mode `0600` for all three files and ownership by `codexia`.
-
-   ```dotenv
-   CODEXIA_AUTH_BOOTSTRAP_ORIGIN=https://<bootstrap-host>:8443
-   CODEXIA_AUTH_BOOTSTRAP_OWNER_OIDC_SUBJECT=<immutable-IdP-subject>
-   CODEXIA_AUTH_BOOTSTRAP_WEB_REDIRECT_URIS=https://<production-host>/desktop
-   ```
-
-   Obtain the exact IdP subject from the approved identity authority. The bootstrap uses the issuer configured by `auth-runtime` and compares the issuer and subject on the verified ID token. The native redirect is `jp.yohn.codexia:/oauth2redirect`.
-3. With the operator SSH forward open, use the service shell above to run `~/.local/bin/codexia-register-auth --apply <reviewed-full-image-digest>`. Use the immutable Full image identified by the verified release certificate from the protected publication. The launcher fetches the specified digest if necessary. The candidate image runs the existing migration against the isolated auth schema and serves the TLS registration page for at most 15 minutes. Keep the temporary origin off the application Tunnel. In the operator browser, open the bootstrap origin, select the sign-in button, follow the link to the configured IdP, then register the approved clients. The result contains the internal Better Auth owner ID and three public client identifiers. Repeating the operation with identical inputs verifies existing records and returns the same identifiers.
-4. Stop the launcher and close the SSH forward. Remove the temporary callback from the IdP and remove `bootstrap.env` and the temporary TLS files from the host. Preserve the production IdP callback `https://<production-host>/api/auth/callback/workspace-oidc`. Rerun `auth-runtime` with the same secret files and client IDs, `codexia_auth_registration_pending: false`, and the returned internal `codexia_oauth_owner_subject`. Follow the [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT-first-application-activation, protected push activation], with both first-install approvals. On the isolated test host, verify discovery and an owner-authorized `/api/session` through the deployed instance. Production provider and VM acceptance are tracked in [#168](https://github.com/yohn-jp/codexia/issues/168).
+旧SSH forwarding・臨時TLS・専用hostname・旧Launcherによる初回owner登録は廃止した。新規登録は [LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME-first-owner-through-the-browser, 通常Frontendでの本人登録] のみを使用する。既存ownerのdevice喪失は本書の独立復旧手順に従う。
 <<<
 
 [[/SECTION]]

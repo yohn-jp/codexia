@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 02eb923d864ca895105f135251381165
 STATEMENT: >>>
-Use [LINK: DOC-DEPLOYMENT-CODEXIACTL-43-cloudflare管理認証配備用資格製品-access-を分離, CodexiaCTL] for adoption of Codexia's Cloudflare resources.
+Cloudflare資源の採用と収束は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu] に従う。
 The account owner retains the reusable author Allow policy and its identity provider and session settings.
 Record the existing app IDs, AUDs and policy attachments as non-secret comparison evidence. Preserve legacy Terraform state under restricted custody as migration evidence.
 Keep the independently authenticated VM session available until the new SSH route and the closed publication gate pass the [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, integrated acceptance].
@@ -26,12 +26,12 @@ TITLE: Adopt existing CI identity applications
 [TEXT]
 MID: b1ffe3c1afa96af2bdb273f2770bc111
 STATEMENT: >>>
-From the trusted VM session, run `codexiactl init --plan` or `codexiactl doctor`.
+独立認証済みVMセッションから公式cfで観測し、OpenTofuのimport/planを実行する。
 Confirm the repository and the certified public and management hostnames, and review the observed account, zone, Tunnel, Access applications and policy attachments.
 With the fixed cf version, the read-only commands can report an incomplete observation when a Workers route or custom domain inventory requires a verified limited SDK credential.
 Record that limitation and resolve any independent target, scope or policy conflict before proceeding.
 
-Use `codexiactl init` for changes. Review each purpose, scope and expiry before approving temporary credential issuance, and review the resource diff before approving changes.
+変更は承認済みOpenTofu HCLのapplyで収束する。一時資格の目的・scope・期限と資源差分をそれぞれ承認する。
 Keep each probe app's ID and AUD and the author-only parent.
 Check that the exact-path Tunnel rules from `identity-probes.json` precede the catch-all and accept only each probe's AUD and the author AUD.
 Check that the product Service Auth policy matches its exact repository and purpose tag and that the separate management app accepts only the two SSH tags for the selected repository.
@@ -41,10 +41,10 @@ Preserve existing application and Tunnel IDs, audiences and valid credentials wh
 These states require a rehearsed, owner-approved transition with the existing independent SSH connection and rollback evidence. Stop if the CLI cannot verify that transition. Keep each existing credential until the replacement passes its intended access check.
 
 After an interrupted issuance or registration, retain the CLI checkpoint and repeat observation in the same trusted VM session and exclusive Settings window.
-Compare the recorded repository, account, Environment and purpose against the Cloudflare inventory and the protected GitHub settings before retrying.
+再試行前にrepository、account、用途とCloudflareの実資源を照合する。後続Actions資格を扱う場合のみ対応するEnvironmentと保護設定も照合する。
 An existing issuance record with unknown registration or a missing one-time secret requires reconciliation before another credential can be requested.
 Use the authorized account operation to determine whether the exact issuance was unused and may be retired. Verify expiry or retirement before replacing an ambiguous temporary credential.
-Use a protected access check to confirm an existing GitHub Secret. Its name alone does not prove that the value was stored or can authenticate.
+後続Actions用の既存Secretは保護された疎通確認で認証を検証する。名前やState上の記録だけを根拠にせず、再取得不能かつ必要な場合に限りService Tokenをrotationし、登録・疎通後に不要な旧資格を失効する。
 <<<
 
 [[/SECTION]]
