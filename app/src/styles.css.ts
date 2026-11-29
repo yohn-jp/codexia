@@ -226,41 +226,6 @@ globalStyle('.reading-page-control', {
   lineHeight: '1',
   opacity: '0.82',
 });
-globalStyle('.manuscript-history header', { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '1rem' });
-globalStyle('.manuscript-history header h2', { margin: '0' });
-globalStyle('.manuscript-history header p', { margin: '0.35rem 0 0.8rem', color: 'var(--muted)', fontSize: '0.82rem' });
-globalStyle('.manuscript-history-layout', {
-  display: 'grid',
-  gridTemplateColumns: 'minmax(12rem, 0.35fr) minmax(0, 1fr)',
-  gap: '0.8rem',
-  maxHeight: '34rem',
-});
-globalStyle('.manuscript-history-layout > ol', { maxHeight: '34rem', overflow: 'auto', margin: '0', padding: '0', listStyle: 'none' });
-globalStyle('.manuscript-history-layout > ol button', {
-  display: 'grid',
-  width: '100%',
-  gap: '0.25rem',
-  padding: '0.65rem',
-  textAlign: 'left',
-});
-globalStyle('.manuscript-history-layout > ol button[aria-current="true"]', {
-  borderColor: 'var(--accent)',
-  background: 'var(--badge-selected-bg)',
-});
-globalStyle('.manuscript-history-layout > ol span', { color: 'var(--muted)', fontSize: '0.76rem' });
-globalStyle('.manuscript-history-detail', { minWidth: '0', maxHeight: '34rem', overflow: 'auto' });
-globalStyle('.history-detail-heading', {
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  flexWrap: 'wrap',
-  gap: '0.5rem',
-});
-globalStyle('.history-detail-heading p', { margin: '0.3rem 0', color: 'var(--muted)' });
-globalStyle('.manuscript-history-detail pre', { maxHeight: '24rem', overflow: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' });
-globalStyle('.diff-line', { display: 'block' });
-globalStyle('.diff-line.is-add', { background: 'var(--diff-add)' });
-globalStyle('.diff-line.is-remove', { color: 'var(--diff-remove-text)', background: 'var(--diff-remove)', textDecoration: 'line-through' });
 // React portals the print document directly to body so print styles must cross the #root boundary.
 globalStyle(
   'body > .pg-print-document,\nbody > .pg-print-document::before,\nbody > .pg-print-document::after,\nbody > .pg-print-document *,\nbody > .pg-print-document *::before,\nbody > .pg-print-document *::after',
@@ -321,17 +286,13 @@ globalStyle('.scratch-recovery-list li', {
   overflowWrap: 'anywhere',
 });
 globalStyle('.scratch-recovery-list li span', { flex: '1 1 12rem' });
-globalStyle('.history-panel, .proposal-review, .contribution-host', {
+globalStyle('.proposal-review, .contribution-host', {
   margin: '1rem 0',
   padding: '1rem',
   border: '1px solid var(--line)',
   borderRadius: '0.55rem',
   background: 'var(--paper)',
 });
-globalStyle('.history-panel ol', { paddingLeft: '1.5rem' });
-globalStyle('.history-panel li + li', { marginTop: '0.7rem' });
-globalStyle('.history-panel li strong, .history-panel li span', { display: 'block' });
-globalStyle('.history-panel li span', { marginTop: '0.15rem', color: 'var(--muted)', fontSize: '0.82rem' });
 globalStyle('.proposal-card', {
   padding: '0.9rem',
   border: '1px solid var(--line)',
@@ -482,8 +443,6 @@ globalStyle('.reading-page-control.is-next', { '@media': { '(max-width: 760px)':
 globalStyle('.reading-pager.is-chrome-hidden .reading-page-count, .reading-pager.is-chrome-hidden .reading-page-control', {
   '@media': { '(max-width: 760px)': { display: 'none' } },
 });
-globalStyle('.manuscript-history-layout', { '@media': { '(max-width: 760px)': { gridTemplateColumns: '1fr', maxHeight: 'none' } } });
-globalStyle('.manuscript-history-layout > ol', { '@media': { '(max-width: 760px)': { maxHeight: '12rem' } } });
 globalStyle('.pg-entry', { minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 'clamp(1rem, 4vw, 4rem)' });
 globalStyle('.pg-login', {
   width: 'min(100%, 30rem)',
@@ -522,7 +481,7 @@ globalStyle('.pg-layout', {
 });
 globalStyle('.pg-knowledge', { minWidth: '0' });
 globalStyle('.pg-knowledge', { display: 'grid', gap: '1rem' });
-globalStyle('.pg-knowledge section, .pg-revisions', {
+globalStyle('.pg-knowledge section', {
   padding: '1rem',
   border: '1px solid var(--line)',
   borderRadius: '0.65rem',
@@ -569,31 +528,6 @@ globalStyle('.pg-editor .manuscript-input', {
   background: 'var(--paper)',
 });
 globalStyle('.pg-editor .cm-editor, .pg-editor .cm-scroller, .pg-editor .cm-content', { minHeight: '60vh' });
-globalStyle('.pg-revisions pre', {
-  maxHeight: '18rem',
-  overflow: 'auto',
-  padding: '0.7rem',
-  border: '1px solid var(--line)',
-  borderRadius: '0.35rem',
-  background: 'var(--surface-subtle)',
-  whiteSpace: 'pre-wrap',
-  overflowWrap: 'anywhere',
-});
-globalStyle('.pg-revisions button', { margin: '0 0.5rem 0.5rem 0' });
-globalStyle('.pg-revision-confirmation', {
-  maxInlineSize: 'min(28rem, calc(100vw - 2rem))',
-  padding: '1.25rem',
-  border: '1px solid var(--line)',
-  borderRadius: '0.8rem',
-  color: 'var(--ink)',
-  background: 'var(--paper)',
-  boxShadow: '0 12px 38px var(--focus-shadow)',
-});
-globalStyle('.pg-revision-confirmation::backdrop', { background: 'rgb(13 17 16 / 48%)' });
-globalStyle('.pg-revision-confirmation h2', { margin: '0 0 0.8rem', fontSize: '1.05rem' });
-globalStyle('.pg-revision-confirmation form', { display: 'flex', flexWrap: 'wrap', gap: '0.5rem' });
-globalStyle('.pg-revisions', { marginTop: '0.8rem' });
-globalStyle('.pg-revisions article + article', { borderTop: '1px solid var(--line)' });
 globalStyle(':is(.pg-evidence-list, .pg-node-evidence-list) q', { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' });
 globalStyle(':is(.pg-evidence-list, .pg-node-evidence-list) p', { margin: '0.35rem 0' });
 globalStyle('.pg-desktop .pg-layout', {
