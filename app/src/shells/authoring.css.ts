@@ -126,12 +126,6 @@ globalStyle('.st-studio-shell .st-workspace .manuscript-input', {
   maxWidth: 'min(100%, var(--reader-max-width, 960px))',
   alignSelf: 'center',
 });
-globalStyle('.st-studio-header-slot .theme-control', { fontSize: '0' });
-globalStyle('.st-studio-header-slot .theme-control select', {
-  minBlockSize: 'var(--authoring-control-height)',
-  paddingInline: '8px',
-  fontSize: '12px',
-});
 globalStyle('.st-studio-shell .st-workspace', {
   minBlockSize: '0',
   border: '0',
