@@ -7,5 +7,6 @@
   "description": "Isolated deterministic architecture validation tools",
   "engines": {
     "node": ">=24.0.0"
-  }
+  },
+  "packageManager": "pnpm@12.21.0"
 }

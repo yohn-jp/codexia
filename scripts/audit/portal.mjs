@@ -56,16 +56,23 @@ function likec4Provenance(site, sourceSha) {
     assert.ok(diagrams?.some(item => item.id === id && item.viewId === viewId), `LikeC4 ${id} view missing`);
   }
   assert.equal(atlas.sourceSha, sourceSha, 'LikeC4 Atlas source mismatch');
-  const lockPath = 'scripts/architecture/package-lock.json';
+  const lockPath = 'scripts/architecture/pnpm-lock.yaml';
   const atSource = path => execFileSync('git', ['show', `${sourceSha}:${path}`]);
   const modelDigest = sha256(atSource(LIKEC4_SOURCE_PATH));
   const lock = atSource(lockPath);
-  const packageLock = JSON.parse(lock.toString('utf8'));
-  const version = packageLock.packages?.['']?.dependencies?.likec4;
+  const lockText = lock.toString('utf8');
+  const version = JSON.parse(atSource('scripts/architecture/package.json').toString('utf8')).dependencies?.likec4;
   assert.equal(version, LIKEC4_VERSION, 'Unexpected LikeC4 generator version');
-  const lockedDependency = packageLock.packages?.['node_modules/likec4'];
-  assert.equal(lockedDependency?.version, version, 'LikeC4 lock version mismatch');
-  assert.match(lockedDependency?.integrity ?? '', /^sha512-/u, 'LikeC4 lock integrity missing');
+  const imported = lockText.match(/^      likec4:\r?\n        specifier: ([^\r\n]+)\r?\n        version: ([^\r\n]+)/mu);
+  assert.ok(imported, 'LikeC4 is missing from the isolated pnpm importer');
+  assert.equal(imported[1], version, 'LikeC4 pnpm specifier mismatch');
+  assert.ok(imported[2] === version || imported[2].startsWith(version + '('),
+    'LikeC4 pnpm resolution differs from the pinned version');
+  const entries = lockText.split(`\n  likec4@${version}:\n`);
+  assert.equal(entries.length, 2, 'Expected exactly one pinned LikeC4 pnpm package');
+  const packageBlock = entries[1].split(/(?=\n  [^\s])/u, 1)[0];
+  const integrity = packageBlock.match(/^    resolution: \{integrity: (sha512-[A-Za-z0-9+/=]+)\}$/mu)?.[1];
+  assert.ok(integrity, 'LikeC4 pnpm lock integrity missing');
   const views = new Set();
   for (const diagram of diagrams) {
     assert.equal(diagram.sourceModel, LIKEC4_SOURCE_PATH, 'LikeC4 model path mismatch');
@@ -84,7 +91,7 @@ function likec4Provenance(site, sourceSha) {
   return {
     sourceSha, generatedAt: new Date().toISOString(), publication: 'public',
     model: { path: LIKEC4_SOURCE_PATH, sha256: modelDigest },
-    generator: { name: 'likec4', version, integrity: lockedDependency.integrity, lockPath, lockSha256: sha256(lock) },
+    generator: { name: 'likec4', version, integrity, lockPath, lockSha256: sha256(lock) },
     views: diagrams.map(({id, viewId}) => ({id, viewId})),
     outputs,
   };

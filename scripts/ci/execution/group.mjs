@@ -195,7 +195,7 @@ async function executeTaskInContext(task, index, scope) {
         // static coverage check itself is safely reused.
         if (!plan.tasks.includes('unit-root')) await node('--test', 'scripts/ci/impact/contract.test.mjs', 'scripts/ci/impact/plan.test.mjs', 'scripts/ci/evidence/profile-artifact.test.mjs', 'scripts/ci/execution/parallel.test.mjs', 'scripts/ci/evidence/input-proof.test.mjs', 'scripts/ci/certification/reuse-merged-pr.test.mjs');
       } else if (task === 'architecture-g5') {
-        await run('npm', ['ci', '--prefix', 'scripts/architecture', '--ignore-scripts', '--no-audit', '--no-fund']);
+        await run('pnpm', ['--dir', 'scripts/architecture', 'install', '--frozen-lockfile', '--ignore-scripts', '--prefer-offline']);
         const { THREAGILE_IMAGE } = await import('../../architecture/constants.mjs');
         await run('docker', ['pull', THREAGILE_IMAGE]);
         await run(process.execPath, ['scripts/architecture/verify.mjs'], {
