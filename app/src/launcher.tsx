@@ -64,7 +64,9 @@ function InterfaceChoice() {
   return (
     <section className={`empty-state ${styles.emptyState}`} aria-labelledby="interface-title">
       <p className={styles.eyebrow}>Codexia</p>
-      <h1 className={styles.emptyTitle} id="interface-title">執筆画面を選ぶ</h1>
+      <h1 className={styles.emptyTitle} id="interface-title">
+        執筆画面を選ぶ
+      </h1>
       <p>作品はPostgreSQLへ保存されます。</p>
       <p>
         <button type="button" onClick={choose}>

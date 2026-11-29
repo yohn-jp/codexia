@@ -6,8 +6,8 @@ import { StatusMessage } from '../ui/StatusMessage';
 import {
   detail,
   dialog,
-  eyebrowText,
   entry,
+  eyebrowText,
   footer,
   header,
   jobProgress,
@@ -111,7 +111,9 @@ function JobRecord({ job }: { job: PublicJob }) {
   return (
     <li className={entry}>
       <strong>{job.type}</strong>
-      <Badge tone={job.status === 'error' ? 'neutral' : 'current'} className={listMeta}>{statusLabel(job.status)}</Badge>
+      <Badge tone={job.status === 'error' ? 'neutral' : 'current'} className={listMeta}>
+        {statusLabel(job.status)}
+      </Badge>
       <small className={listMeta}>{formatWhen(job.updatedAt)}</small>
       {job.status === 'running' || job.status === 'queued' ? (
         typeof progress === 'number' ? (
@@ -374,23 +376,18 @@ export function JobInbox({ canWrite = true }: { canWrite?: boolean }) {
         aria-label={unreadCount > 0 ? `受信箱（未読 ${unreadCount}）` : '受信箱'}
       >
         受信箱
-        {unreadCount > 0 ? <Badge tone="current" className={unreadCountBadge}>
+        {unreadCount > 0 ? (
+          <Badge tone="current" className={unreadCountBadge}>
             {unreadCount}
-          </Badge> : null}
+          </Badge>
+        ) : null}
       </Button>
       <dialog ref={dialogRef} aria-labelledby="job-inbox-title" onClose={() => setOpen(false)} className={dialog}>
         <div className={header}>
           <h2 className={title} id="job-inbox-title">
             受信箱とジョブ履歴
           </h2>
-          <Button
-            type="button"
-            data-ux-control="JOB-01.A"
-            tone="quiet"
-            size="compact"
-            onClick={() => void refresh()}
-            disabled={loading}
-          >
+          <Button type="button" data-ux-control="JOB-01.A" tone="quiet" size="compact" onClick={() => void refresh()} disabled={loading}>
             更新
           </Button>
         </div>
@@ -401,11 +398,7 @@ export function JobInbox({ canWrite = true }: { canWrite?: boolean }) {
               ? '進行状況の接続を再試行しています。'
               : '進行状況の接続を利用できません。'}
         </p>
-        {streamError ? (
-          <StatusMessage tone="error">
-            {streamError}
-          </StatusMessage>
-        ) : null}
+        {streamError ? <StatusMessage tone="error">{streamError}</StatusMessage> : null}
         {error ? (
           <StatusMessage tone="error" role="alert">
             {error}
@@ -443,7 +436,9 @@ export function JobInbox({ canWrite = true }: { canWrite?: boolean }) {
                   <div className={notificationRow}>
                     <div className={notificationContent}>
                       <strong>{item.title}</strong>{' '}
-                      <Badge tone={item.status === 'error' ? 'neutral' : 'current'} className={listMeta}>{item.status === 'error' ? '失敗' : '完了'}</Badge>{' '}
+                      <Badge tone={item.status === 'error' ? 'neutral' : 'current'} className={listMeta}>
+                        {item.status === 'error' ? '失敗' : '完了'}
+                      </Badge>{' '}
                       {!item.read ? <Badge className={listMeta}>未読</Badge> : null}
                       <p className={`${notificationBody} ${detail}`}>{item.body}</p>
                       <small className={listMeta}>{formatWhen(item.createdAt)}</small>
@@ -452,7 +447,7 @@ export function JobInbox({ canWrite = true }: { canWrite?: boolean }) {
                       <Button
                         type="button"
                         tone="quiet"
-            size="compact"
+                        size="compact"
                         onClick={() => void markRead(item.id)}
                         disabled={!canWrite || busyInboxAction !== null}
                       >

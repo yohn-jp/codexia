@@ -34,7 +34,6 @@ import {
 } from '../application/persistence-save-state';
 import { shouldProtectBeforeUnload } from '../application/unload-protection';
 import { JobInbox } from '../components/JobInbox';
-import { root as workspaceRoot } from './PersistenceWorkspace.css';
 import { ThemeControl } from '../components/ThemeControl';
 import { workspaceContributions } from '../contributions/catalog';
 import { ProposalReview } from '../contributions/ProposalReview';
@@ -68,25 +67,26 @@ import type { JournalProposal } from '../storage/journal';
 import { BrowserJournal, type PersistenceDraftTextChanges } from '../storage/journal';
 import { applyThemeMode, loadThemeMode, persistThemeMode } from '../theme';
 import { Button } from '../ui/Button';
-import { visuallyHidden } from '../ui/visually-hidden.css';
 import { Select, TextInput } from '../ui/Field';
 import { fieldStyle } from '../ui/field.css';
+import { visuallyHidden } from '../ui/visually-hidden.css';
 import { DocumentOutlineTree, type OutlineTreeDocument } from './DocumentOutlineTree';
 import { emptyKnowledgeDraft, KnowledgeContextInspector, type KnowledgeDraft } from './KnowledgeContextInspector';
 import { extractMarkdownHeadings } from './markdownOutline';
 import { NativeChangeSetReview } from './NativeChangeSetReview';
-import { PersistenceLegacyDraftImport } from './PersistenceLegacyDraftImport';
-import * as libraryStyle from './PersistenceLibrary.css';
-import * as noticeStyle from './PersistenceNotice.css';
-import * as saveState from './PersistenceSaveState.css';
+import * as conflict from './PersistenceConflict.css';
 import * as editorStyle from './PersistenceEditor.css';
 import * as editorColumn from './PersistenceEditorColumn.css';
-import * as conflict from './PersistenceConflict.css';
-import * as linkActions from './PersistenceLinkActions.css';
-import * as revisionPanel from './PersistenceRevisions.css';
 import * as knowledgeStyle from './PersistenceKnowledge.css';
+import { PersistenceLegacyDraftImport } from './PersistenceLegacyDraftImport';
+import * as libraryStyle from './PersistenceLibrary.css';
+import * as linkActions from './PersistenceLinkActions.css';
+import * as noticeStyle from './PersistenceNotice.css';
 import * as readingStyle from './PersistenceReading.css';
+import * as revisionPanel from './PersistenceRevisions.css';
+import * as saveState from './PersistenceSaveState.css';
 import { PersistenceScratch, type ScratchGuard } from './PersistenceScratch';
+import { root as workspaceRoot } from './PersistenceWorkspace.css';
 import { RevisionDifference } from './RevisionDifference';
 import { readWorkspaceSelectionForLocation, workspaceSelectionPath, writeWorkspaceSelection } from './selection';
 import { protectEditorTransition } from './transition';
@@ -1993,7 +1993,7 @@ export function PersistenceWorkspace({
     try {
       const blob = await api.downloadOpenWorkExport(id, controller.signal);
       controller.signal.throwIfAborted();
-      saveWorkBlob(blob, 'codexia-work-' + id + '.zip');
+      saveWorkBlob(blob, `codexia-work-${id}.zip`);
       setWorkTransferStatus('ZIP の受信完了');
     } catch (error) {
       if (controller.signal.aborted) {
@@ -3400,7 +3400,13 @@ export function PersistenceWorkspace({
       <section className={libraryStyle.panel}>
         {(projects.length > 0 || projectId) && <label htmlFor="pg-project">作品</label>}
         {(projects.length > 0 || projectId) && (
-          <select className={libraryStyle.select} id="pg-project" data-ux-control="LIB-01.A" value={projectId} onChange={event => void selectProject(event.target.value)}>
+          <select
+            className={libraryStyle.select}
+            id="pg-project"
+            data-ux-control="LIB-01.A"
+            value={projectId}
+            onChange={event => void selectProject(event.target.value)}
+          >
             {projectId && !projects.some(item => item.id === projectId) && (
               <option value={projectId} disabled>
                 指定した作品を取得できません ({projectId})
@@ -3449,7 +3455,14 @@ export function PersistenceWorkspace({
             Revision 履歴も含まれます。
           </p>
           {project && (
-            <Button tone="outline" size="control" type="button" data-ux-control="LIB-01.E" disabled={workTransferBusy || loading} onClick={() => void exportOpenWork()}>
+            <Button
+              tone="outline"
+              size="control"
+              type="button"
+              data-ux-control="LIB-01.E"
+              disabled={workTransferBusy || loading}
+              onClick={() => void exportOpenWork()}
+            >
               離脱用 ZIP をダウンロード
             </Button>
           )}
@@ -3459,7 +3472,9 @@ export function PersistenceWorkspace({
             </Button>
           )}
           {project && (
-            <Button tone="outline" size="control"
+            <Button
+              tone="outline"
+              size="control"
               type="button"
               data-ux-control="LIB-01.D"
               disabled={workTransferBusy || loading}
@@ -3510,7 +3525,9 @@ export function PersistenceWorkspace({
                   <p key={candidate.sceneId}>
                     <span>{title}</span>
                     {handoff && <small>{handoff}</small>}
-                    <Button tone="outline" size="control"
+                    <Button
+                      tone="outline"
+                      size="control"
                       type="button"
                       onClick={() =>
                         void selectDocument(candidate.sceneId, {
@@ -3523,7 +3540,9 @@ export function PersistenceWorkspace({
                       続きを書く
                     </Button>
                     {candidate.pageIndex !== null && (
-                      <Button tone="outline" size="control"
+                      <Button
+                        tone="outline"
+                        size="control"
                         type="button"
                         onClick={() =>
                           void selectDocument(candidate.sceneId, {
@@ -3655,14 +3674,24 @@ export function PersistenceWorkspace({
                 placeholder="章・シーン名"
               />
               <label htmlFor="pg-document-kind">種類</label>
-              <select className={libraryStyle.select} id="pg-document-kind" value={documentKind} onChange={event => setDocumentKind(event.target.value)}>
+              <select
+                className={libraryStyle.select}
+                id="pg-document-kind"
+                value={documentKind}
+                onChange={event => setDocumentKind(event.target.value)}
+              >
                 <option value="volume">巻</option>
                 <option value="chapter">章</option>
                 <option value="scene">シーン</option>
                 <option value="note">ノート</option>
               </select>
               <label htmlFor="pg-document-parent">追加先</label>
-              <select className={libraryStyle.select} id="pg-document-parent" value={newDocumentParent} onChange={event => setNewDocumentParent(event.target.value)}>
+              <select
+                className={libraryStyle.select}
+                id="pg-document-parent"
+                value={newDocumentParent}
+                onChange={event => setNewDocumentParent(event.target.value)}
+              >
                 <option value="">作品の直下</option>
                 {documents.map(item => (
                   <option key={item.id} value={item.id}>
@@ -3678,7 +3707,8 @@ export function PersistenceWorkspace({
           {active && (
             <details>
               <summary className={libraryStyle.summary}>選択文書の構成を変更</summary>
-              <form className={libraryStyle.form}
+              <form
+                className={libraryStyle.form}
                 data-ux-control="OUT-01.D"
                 onSubmit={event => {
                   event.preventDefault();
@@ -3686,10 +3716,19 @@ export function PersistenceWorkspace({
                 }}
               >
                 <label htmlFor="pg-rename">新しい文書名</label>
-                <TextInput id="pg-rename" value={renameTitle} onChange={event => setRenameTitle(event.target.value)} required maxLength={256} />
-                <Button tone="outline" size="control" type="submit">文書名を変更</Button>
+                <TextInput
+                  id="pg-rename"
+                  value={renameTitle}
+                  onChange={event => setRenameTitle(event.target.value)}
+                  required
+                  maxLength={256}
+                />
+                <Button tone="outline" size="control" type="submit">
+                  文書名を変更
+                </Button>
               </form>
-              <form className={libraryStyle.form}
+              <form
+                className={libraryStyle.form}
                 data-ux-control="OUT-01.D"
                 onSubmit={event => {
                   event.preventDefault();
@@ -3697,7 +3736,12 @@ export function PersistenceWorkspace({
                 }}
               >
                 <label htmlFor="pg-move">移動先</label>
-                <select className={libraryStyle.select} id="pg-move" value={moveParent} onChange={event => setMoveParent(event.target.value)}>
+                <select
+                  className={libraryStyle.select}
+                  id="pg-move"
+                  value={moveParent}
+                  onChange={event => setMoveParent(event.target.value)}
+                >
                   <option value="">作品の直下</option>
                   {!moveTargetAvailable && (
                     <option value={moveParent} disabled>
@@ -3714,7 +3758,8 @@ export function PersistenceWorkspace({
                   文書を移動
                 </Button>
               </form>
-              <form className={libraryStyle.form}
+              <form
+                className={libraryStyle.form}
                 data-ux-control="OUT-01.D"
                 onSubmit={event => {
                   event.preventDefault();
@@ -3730,9 +3775,13 @@ export function PersistenceWorkspace({
                   value={orderRank}
                   onChange={event => setOrderRank(Number(event.target.value))}
                 />
-                <Button tone="outline" size="control" type="submit">並び順を変更</Button>
+                <Button tone="outline" size="control" type="submit">
+                  並び順を変更
+                </Button>
               </form>
-              <Button tone="outline" size="control"
+              <Button
+                tone="outline"
+                size="control"
                 type="button"
                 data-ux-control="OUT-01.E"
                 onClick={() => {
@@ -3770,14 +3819,15 @@ export function PersistenceWorkspace({
         aria-labelledby={revisionDialogTitle}
         onClose={event => finishRevisionConfirmation(event.currentTarget.returnValue === 'confirm')}
       >
-        <h2 className={revisionPanel.dialogTitle} id={revisionDialogTitle}>{revisionConfirmation?.kind === 'discard' ? '回復Draftの破棄' : 'Revisionの復元'}</h2>
+        <h2 className={revisionPanel.dialogTitle} id={revisionDialogTitle}>
+          {revisionConfirmation?.kind === 'discard' ? '回復Draftの破棄' : 'Revisionの復元'}
+        </h2>
         <p>
           {revisionConfirmation?.kind === 'discard'
             ? 'このブラウザーの回復Draftを破棄し、PostgreSQLの最新版を開きます。'
             : '選んだ内容を新しいRevisionとして保存します。現在のRevisionも履歴に残ります。'}
         </p>
         <form className={revisionPanel.dialogActions} method="dialog">
-          {/* biome-ignore lint/a11y/noAutofocus: Focus the safe action when the author explicitly opens the dialog. */}
           <Button tone="outline" size="control" type="submit" value="cancel" autoFocus>
             キャンセル
           </Button>
@@ -3813,7 +3863,9 @@ export function PersistenceWorkspace({
       {openDocumentMissingFromOutline && (
         <section className={`pg-empty ${noticeStyle.empty}`} role="status">
           <h2 className={noticeStyle.emptyHeading}>開いている文書が目次からなくなりました</h2>
-          <p className={noticeStyle.emptyText}>現在の原稿はこの画面に残しています。必要な内容を控えてから、目次で別の文書を選んでください。</p>
+          <p className={noticeStyle.emptyText}>
+            現在の原稿はこの画面に残しています。必要な内容を控えてから、目次で別の文書を選んでください。
+          </p>
         </section>
       )}
       {missingExplicitRouteDocument && !openDocumentMissingFromOutline && (
@@ -3832,7 +3884,11 @@ export function PersistenceWorkspace({
         </section>
       )}
       {active && (
-        <section className={`pg-editor ${editorColumn.surface}`} data-reader={reading ? 'true' : undefined} aria-label={active.document.title}>
+        <section
+          className={`pg-editor ${editorColumn.surface}`}
+          data-reader={reading ? 'true' : undefined}
+          aria-label={active.document.title}
+        >
           <div className={`pg-editor-heading ${editorStyle.heading}`}>
             <div>
               <p className={editorStyle.headingEyebrow}>{writingContext}</p>
@@ -3903,9 +3959,13 @@ export function PersistenceWorkspace({
                     <p className={saveState.detailText}>現在の編集を作品に保存できませんでした。エラーを確認してから再試行してください。</p>
                   )}
                 {active.recovery === 'failed' && (
-                  <p className={saveState.detailText}>このタブを閉じないでください。下書きの記録に失敗しています。空き容量などを確認し、下書きを再保護してください。</p>
+                  <p className={saveState.detailText}>
+                    このタブを閉じないでください。下書きの記録に失敗しています。空き容量などを確認し、下書きを再保護してください。
+                  </p>
                 )}
-                {active.recovery === 'stored' && active.dirty && <p className={saveState.detailText}>このブラウザーに記録した後続入力は、別端末からはまだ開けません。</p>}
+                {active.recovery === 'stored' && active.dirty && (
+                  <p className={saveState.detailText}>このブラウザーに記録した後続入力は、別端末からはまだ開けません。</p>
+                )}
                 {active.requiresExplicitSave && !active.remoteConflict && !pendingSaveForDisplay && (
                   <p className={saveState.detailText}>復旧した下書きを作品に反映するには「今すぐ保存」を選んでください。</p>
                 )}
@@ -3916,7 +3976,9 @@ export function PersistenceWorkspace({
             <div className={`pg-alert ${noticeStyle.alert}`} role="alert">
               <p>{active.error}</p>
               {active.dirty && active.recovery === 'failed' && (
-                <Button tone="outline" size="control"
+                <Button
+                  tone="outline"
+                  size="control"
                   type="button"
                   data-ux-control="REC-01.A"
                   disabled={protectingDraft || sessionBlocked}
@@ -3930,14 +3992,21 @@ export function PersistenceWorkspace({
           {evidenceIssueForActive && (
             <div className={`pg-alert ${noticeStyle.alert}`} role="alert">
               <p>このRevisionの根拠を取得できませんでした。登録状況は未確認です。{evidenceIssueForActive.message}</p>
-              <Button tone="outline" size="control" type="button" disabled={evidenceIssueForActive.retrying || sessionBlocked} onClick={() => void retryEvidence()}>
+              <Button
+                tone="outline"
+                size="control"
+                type="button"
+                disabled={evidenceIssueForActive.retrying || sessionBlocked}
+                onClick={() => void retryEvidence()}
+              >
                 {evidenceIssueForActive.retrying ? '根拠を再読み込みしています…' : '根拠を再試行'}
               </Button>
             </div>
           )}
           <fieldset className={`pg-editor-actions ${editorStyle.actions}`} aria-label="原稿の操作">
             <legend className={visuallyHidden}>原稿の操作</legend>
-            <button className={editorStyle.actionButton}
+            <button
+              className={editorStyle.actionButton}
               type="button"
               data-ux-control="WRT-01.A"
               data-ux-control-alias="REC-01.B"
@@ -3956,7 +4025,8 @@ export function PersistenceWorkspace({
                   ? '作品への保存を再試行'
                   : '今すぐ保存'}
             </button>
-            <button className={editorStyle.actionButton}
+            <button
+              className={editorStyle.actionButton}
               type="button"
               data-ux-control="WRT-01.B"
               aria-pressed={reading}
@@ -3973,7 +4043,8 @@ export function PersistenceWorkspace({
             <details className={`pg-editor-command-menu ${editorStyle.menu}`}>
               <summary className={editorStyle.menuSummary}>その他</summary>
               <div className={editorStyle.menuPanel}>
-                <button className={editorStyle.actionButton}
+                <button
+                  className={editorStyle.actionButton}
                   type="button"
                   onClick={() => {
                     if (!editorRef.current) return;
@@ -3988,7 +4059,8 @@ export function PersistenceWorkspace({
                 >
                   印刷
                 </button>
-                <button className={editorStyle.actionButton}
+                <button
+                  className={editorStyle.actionButton}
                   type="button"
                   data-ux-control="WRT-02.A"
                   onClick={() => void loadRevisions()}
@@ -3996,7 +4068,8 @@ export function PersistenceWorkspace({
                 >
                   Revision履歴
                 </button>
-                <button className={editorStyle.actionButton}
+                <button
+                  className={editorStyle.actionButton}
                   type="button"
                   data-ux-control="WRT-01.C"
                   onClick={() => void createAnchor()}
@@ -4068,7 +4141,8 @@ export function PersistenceWorkspace({
                 {!reading && (
                   <div className="pg-editor-symbol-menu">
                     {WRITING_SYMBOLS.map(symbol => (
-                      <button className={editorStyle.actionButton}
+                      <button
+                        className={editorStyle.actionButton}
                         key={symbol.id}
                         type="button"
                         aria-label={symbol.ariaLabel}
@@ -4131,7 +4205,11 @@ export function PersistenceWorkspace({
             />
           </div>
           {reading && (
-            <section aria-label="原稿の閲覧" className={`scene-reading scene-reading-${readingDirection} ${readingStyle.view}`} style={typographyStyle}>
+            <section
+              aria-label="原稿の閲覧"
+              className={`scene-reading scene-reading-${readingDirection} ${readingStyle.view}`}
+              style={typographyStyle}
+            >
               <MobileReadingPager
                 mode={readingDirection}
                 pageIndex={readingPage}
@@ -4140,7 +4218,12 @@ export function PersistenceWorkspace({
                   resume.onReadingPage(active.document.id, page);
                 }}
               >
-                <TermAwareRubyText className={pagerPage[readingDirection]} text={active.markdown} resolveTerms={resolveTerms} onTermNavigate={handleTermNavigate} />
+                <TermAwareRubyText
+                  className={pagerPage[readingDirection]}
+                  text={active.markdown}
+                  resolveTerms={resolveTerms}
+                  onTermNavigate={handleTermNavigate}
+                />
               </MobileReadingPager>
             </section>
           )}
@@ -4188,10 +4271,23 @@ export function PersistenceWorkspace({
                   <pre className={conflict.text}>{active.markdown}</pre>
                 </div>
               </div>
-              <Button tone="outline" size="control" type="button" className={conflict.action} data-ux-control="REC-01.C" onClick={adoptRecoveredDraft}>
+              <Button
+                tone="outline"
+                size="control"
+                type="button"
+                className={conflict.action}
+                data-ux-control="REC-01.C"
+                onClick={adoptRecoveredDraft}
+              >
                 比較後、この回復Draftを最新版へ適用
               </Button>
-              <Button tone="outline" size="control" type="button" className={conflict.action} onClick={() => confirmRevisionChange({ kind: 'discard' })}>
+              <Button
+                tone="outline"
+                size="control"
+                type="button"
+                className={conflict.action}
+                onClick={() => confirmRevisionChange({ kind: 'discard' })}
+              >
                 回復Draftを破棄してPostgreSQL最新版を開く
               </Button>
             </section>
@@ -4208,7 +4304,9 @@ export function PersistenceWorkspace({
                   <pre className={conflict.text}>{revision.markdown.slice(0, 700) || '（空の原稿）'}</pre>
                   {revision.id !== active.revision.id && <RevisionDifference previous={revision} current={active.revision} />}
                   {revision.id !== active.revision.id && (
-                    <Button tone="outline" size="control"
+                    <Button
+                      tone="outline"
+                      size="control"
                       type="button"
                       className={conflict.action}
                       data-ux-control="WRT-02.B"
@@ -4223,7 +4321,9 @@ export function PersistenceWorkspace({
               {revisionPageError && <p role="alert">{revisionPageError}</p>}
               {revisionPageLoading && <p role="status">古いRevision履歴を読み込んでいます。</p>}
               {revisionCursor && (
-                <Button tone="outline" size="control"
+                <Button
+                  tone="outline"
+                  size="control"
                   type="button"
                   className={conflict.action}
                   disabled={loading || restoring || revisionPageLoading || active.dirty || Boolean(active.remoteConflict)}
@@ -4233,7 +4333,14 @@ export function PersistenceWorkspace({
                 </Button>
               )}
               {revisionPageError && revisions.length === 0 && (
-                <Button tone="outline" size="control" type="button" className={conflict.action} disabled={revisionPageLoading} onClick={() => void loadRevisionPage(undefined, true)}>
+                <Button
+                  tone="outline"
+                  size="control"
+                  type="button"
+                  className={conflict.action}
+                  disabled={revisionPageLoading}
+                  onClick={() => void loadRevisionPage(undefined, true)}
+                >
                   Revision履歴を再試行
                 </Button>
               )}
@@ -4261,7 +4368,8 @@ export function PersistenceWorkspace({
               placeholder="人物・場所・用語"
             />
             <label htmlFor="pg-knowledge-type">種類</label>
-            <select className={knowledgeStyle.select}
+            <select
+              className={knowledgeStyle.select}
               id="pg-knowledge-type"
               value={knowledgeType}
               onChange={event => setKnowledgeType(event.target.value)}
@@ -4278,7 +4386,8 @@ export function PersistenceWorkspace({
             </Button>
           </form>
           <label htmlFor="pg-knowledge-target">Text AnchorのKnowledge先</label>
-          <select className={knowledgeStyle.select}
+          <select
+            className={knowledgeStyle.select}
             id="pg-knowledge-target"
             value={nodeId}
             onChange={event => {
@@ -4322,7 +4431,8 @@ export function PersistenceWorkspace({
               placeholder="名前・別名"
             />
             <label htmlFor="pg-knowledge-filter-type">種類で絞り込み</label>
-            <select className={knowledgeStyle.select}
+            <select
+              className={knowledgeStyle.select}
               id="pg-knowledge-filter-type"
               value={knowledgeTypeFilter}
               onChange={event => setKnowledgeTypeFilter(event.target.value)}
@@ -4343,7 +4453,8 @@ export function PersistenceWorkspace({
                 ))}
             </select>
             <label htmlFor="pg-knowledge-filter-status">状態で絞り込み</label>
-            <select className={knowledgeStyle.select}
+            <select
+              className={knowledgeStyle.select}
               id="pg-knowledge-filter-status"
               value={knowledgeStatusFilter}
               onChange={event => setKnowledgeStatusFilter(event.target.value)}
@@ -4367,7 +4478,11 @@ export function PersistenceWorkspace({
                   : `${nodes.length}件取得済み。続きがあります。`}
         </p>
         <ul className={`pg-knowledge-list ${knowledgeStyle.list}`}>
-          {knowledgeListLoading && nodes.length === 0 && <li className={knowledgeStyle.listItem} role="status">Knowledge一覧を読み込んでいます。</li>}
+          {knowledgeListLoading && nodes.length === 0 && (
+            <li className={knowledgeStyle.listItem} role="status">
+              Knowledge一覧を読み込んでいます。
+            </li>
+          )}
           {nodes.map(node => (
             <li className={knowledgeStyle.listItem} key={node.id}>
               <button
@@ -4400,7 +4515,13 @@ export function PersistenceWorkspace({
         {knowledgeListError && (
           <div className={`pg-alert ${noticeStyle.alert}`} role="alert">
             <p>Knowledge一覧を読み込めませんでした。{knowledgeListError}</p>
-            <Button tone="outline" size="control" type="button" onClick={() => setKnowledgeListRetryEpoch(value => value + 1)} disabled={knowledgeListLoading}>
+            <Button
+              tone="outline"
+              size="control"
+              type="button"
+              onClick={() => setKnowledgeListRetryEpoch(value => value + 1)}
+              disabled={knowledgeListLoading}
+            >
               再試行
             </Button>
           </div>
@@ -4527,14 +4648,18 @@ export function PersistenceWorkspace({
                   </p>
                 ))}
                 {anchor.candidates?.map(candidate => (
-                  <p className={knowledgeStyle.paragraph} key={candidate.id}>候補: {candidate.label}</p>
+                  <p className={knowledgeStyle.paragraph} key={candidate.id}>
+                    候補: {candidate.label}
+                  </p>
                 ))}
                 {anchor.status === 'current' && selectedNode && (
                   <div className={`pg-link-actions ${linkActions.row}`}>
                     <Button tone="outline" size="inline" type="button" onClick={() => void linkKnowledge(anchor.id, 'proposed')}>
                       候補としてリンク
                     </Button>
-                    <Button tone="outline" size="inline"
+                    <Button
+                      tone="outline"
+                      size="inline"
                       type="button"
                       data-ux-control="KNO-02.B"
                       disabled={selectedNode.status !== 'confirmed'}

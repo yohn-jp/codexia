@@ -125,6 +125,10 @@
         "useAdjacentOverloadSignatures": "error"
       },
       "a11y": {
+        "noLabelWithoutControl": {
+          "level": "on",
+          "options": { "inputComponents": ["TextInput", "TextArea", "Select", "CheckInput"] }
+        },
         "noAccessKey": "error",
         "noAmbiguousAnchorText": "error",
         "noAriaHiddenOnFocusable": "error",

@@ -7,7 +7,7 @@ import { StatusMessage } from '../ui/StatusMessage';
 import * as styles from './ProposalReview.css';
 
 function operationKey(operation: ChangeOperation): string {
-  return operation.id + '\u0000' + operation.generation;
+  return `${operation.id}\u0000${operation.generation}`;
 }
 
 function applicationFor(status: ProposalStatus | undefined, operation: ChangeOperation) {
@@ -34,7 +34,7 @@ function beforeFileSummary(operation: ChangeOperation, path: string): string {
   const read = operation.reads.find(item => item.path === path);
   if (!read) return '変更前を示すread setがありません。';
   if (read.revision === null) return '基準snapshotに存在しない新規ファイルです。';
-  return '変更前の本文は提案に含まれていません（基準revision: ' + read.revision + '）。現在の本文を変更前として表示しません。';
+  return `変更前の本文は提案に含まれていません（基準revision: ${read.revision}）。現在の本文を変更前として表示しません。`;
 }
 
 function fileChangeLabel(operation: ChangeOperation, path: string, content: string | null): string {
@@ -49,15 +49,7 @@ function dateLabel(value: number): string {
   return Number.isNaN(parsed.valueOf()) ? '日時を確認できません' : parsed.toLocaleString('ja-JP');
 }
 
-function PreviewRegion({
-  label,
-  children,
-  placement = 'block',
-}: {
-  label: string;
-  children: string;
-  placement?: 'block' | 'definition';
-}) {
+function PreviewRegion({ label, children, placement = 'block' }: { label: string; children: string; placement?: 'block' | 'definition' }) {
   const rows = Math.min(12, children.split('\n').length);
   return <textarea aria-label={label} className={styles.preview({ placement })} readOnly rows={rows} value={children} />;
 }
@@ -153,7 +145,7 @@ export function ProposalReview({
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : '提案を処理できませんでした。';
       setError(message);
-      onStatus('提案はブラウザー回復記録に保持されています。' + message, 'error');
+      onStatus(`提案はブラウザー回復記録に保持されています。${message}`, 'error');
       onChange();
     } finally {
       setBusyId('');
@@ -257,31 +249,16 @@ export function ProposalReview({
                   <span className={styles.summaryItem}>適用先: PostgreSQL Revision</span>
                 </div>
                 {status?.stale && (
-                  <StatusMessage
-                    tone="error"
-                    className={`${styles.notice} ${styles.warning}`}
-                    data-kind="error"
-                    role="status"
-                  >
+                  <StatusMessage tone="error" className={`${styles.notice} ${styles.warning}`} data-kind="error" role="status">
                     提案の基準snapshotが現在の状態より古い可能性があります。適用前にPostgreSQLがread setとrevisionを再確認します。
                   </StatusMessage>
                 )}
                 {unacceptedPayloadMissing ? (
-                  <StatusMessage
-                    tone="error"
-                    className={`${styles.notice} ${styles.warning}`}
-                    data-kind="error"
-                    role="alert"
-                  >
+                  <StatusMessage tone="error" className={`${styles.notice} ${styles.warning}`} data-kind="error" role="alert">
                     PostgreSQL側の提案記録に未承認操作がなく、完全な元提案をブラウザー回復記録から確認できません。未承認分は表示・承認できません。
                   </StatusMessage>
                 ) : status?.payloadComplete === false ? (
-                  <StatusMessage
-                    tone="error"
-                    className={`${styles.notice} ${styles.warning}`}
-                    data-kind="error"
-                    role="status"
-                  >
+                  <StatusMessage tone="error" className={`${styles.notice} ${styles.warning}`} data-kind="error" role="status">
                     PostgreSQL側の記録には承認済み操作だけがあります。承認前にブラウザー回復記録の完全な提案を照合します。
                   </StatusMessage>
                 ) : null}
@@ -293,7 +270,7 @@ export function ProposalReview({
                     const operationState = isPublished
                       ? 'PostgreSQL 保存済み'
                       : receipt
-                        ? 'PostgreSQL Revision 済み · ' + receipt.projectVersion
+                        ? `PostgreSQL Revision 済み · ${receipt.projectVersion}`
                         : isApproved
                           ? '作者承認済み · PostgreSQL Revision 待ち'
                           : '承認待ち';

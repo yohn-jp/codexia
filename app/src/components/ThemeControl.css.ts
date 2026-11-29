@@ -1,5 +1,5 @@
-import { recipe, type RecipeVariants } from '@vanilla-extract/recipes';
 import { style } from '@vanilla-extract/css';
+import { type RecipeVariants, recipe } from '@vanilla-extract/recipes';
 
 /**
  * Appearance selector. `inline` is the page default (public module view).

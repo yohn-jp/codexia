@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { Group, type GroupImperativeHandle, Panel, Separator } from 'react-resizable-panels';
 import type { UiMode, WorkspacePanel, WorkspacePanelRequest } from '../application/contracts';
+import type { FloatingPanelLayout } from './floating';
 import {
   activateWorkspacePanel,
   createWorkspacePreset,
@@ -27,7 +28,6 @@ import {
 } from './layout';
 import { loadWorkspaceSnapshot, presetTitle, saveWorkspaceSnapshot, type WorkspaceLoad, type WorkspaceStorage } from './persistence';
 import * as styles from './Workspace.css';
-import type { FloatingPanelLayout } from './floating';
 
 interface WorkspaceProps {
   scope: string;
@@ -57,7 +57,9 @@ function loadFor(scope: string, mode: UiMode, panelIds: string[]): WorkspaceLoad
 function firstActivePanel(node: WorkspaceNode): string {
   if (node.type === 'leaf') return node.panelId;
   if (node.type === 'stack') return node.activePanelId;
-  return firstActivePanel(node.children[0]!);
+  const [first] = node.children;
+  if (!first) throw new Error('A workspace split must contain at least one child');
+  return firstActivePanel(first);
 }
 
 function domId(prefix: string, panelId: string): string {
@@ -117,7 +119,9 @@ function PreservedPanelSlot({
 function PanelContent({ panel }: { panel?: WorkspacePanel }): ReactNode {
   if (!panel)
     return (
-      <p className={`${styles.unavailable} st-workspace-unavailable`}>このパネルは現在利用できません。パネル一覧から閉じるか、機能を再度有効にしてください。</p>
+      <p className={`${styles.unavailable} st-workspace-unavailable`}>
+        このパネルは現在利用できません。パネル一覧から閉じるか、機能を再度有効にしてください。
+      </p>
     );
   if (panel.preserveContainer) return <PreservedPanelSlot container={panel.preserveContainer} parkingRef={panel.preserveParkingRef} />;
   return <>{panel.render()}</>;
@@ -126,7 +130,6 @@ function PanelContent({ panel }: { panel?: WorkspacePanel }): ReactNode {
 interface PanelFrameProps {
   panelId: string;
   panel?: WorkspacePanel;
-  mode: UiMode;
   layoutEditing: boolean;
   canHide: boolean;
   onHide(panelId: string): void;
@@ -140,7 +143,6 @@ interface PanelFrameProps {
 function PanelFrame({
   panelId,
   panel,
-  mode,
   layoutEditing,
   canHide,
   onHide,
@@ -189,11 +191,19 @@ function PanelFrame({
     >
       <header className={`${styles.panelHeading[headingVariant(panelId, layoutEditing)]} st-workspace-panel-heading`}>
         {layoutEditing ? (
-          <div className={`${styles.dragGrip} st-workspace-drag-grip`} draggable aria-hidden="true" onDragStart={dragStart} title={`${title}をドラッグして移動`}>
+          <div
+            className={`${styles.dragGrip} st-workspace-drag-grip`}
+            draggable
+            aria-hidden="true"
+            onDragStart={dragStart}
+            title={`${title}をドラッグして移動`}
+          >
             ⠿
           </div>
         ) : null}
-        <h2 className={styles.panelTitle} id={domId('st-workspace-heading', panelId)}>{title}</h2>
+        <h2 className={styles.panelTitle} id={domId('st-workspace-heading', panelId)}>
+          {title}
+        </h2>
         {layoutEditing ? (
           <div className={`${styles.dropZones} st-workspace-drop-zones`} aria-hidden="true" onDragOver={acceptDrop} onDrop={dock}>
             {placementTitles.map(({ placement, mark }) => (
@@ -289,7 +299,7 @@ function WorkspaceTree({
   const presetLayoutRef = useRef<Record<string, number>>({});
   if (node.type === 'split') {
     presetLayoutRef.current = Object.fromEntries(
-      node.children.map((_, index) => [`st-workspace-panel-${node.id}-${index}`, node.sizes[index]!]),
+      node.children.map((_, index) => [`st-workspace-panel-${node.id}-${index}`, node.sizes[index] ?? 0]),
     );
   }
   useLayoutEffect(() => {
@@ -311,7 +321,6 @@ function WorkspaceTree({
       <PanelFrame
         panelId={node.panelId}
         panel={catalog.get(node.panelId)}
-        mode={mode}
         layoutEditing={layoutEditing}
         canHide={visibleCount > 1}
         onHide={onHide}
@@ -364,7 +373,8 @@ function WorkspaceTree({
                   else if (event.key === 'End') nextIndex = node.children.length - 1;
                   else return;
                   event.preventDefault();
-                  const next = node.children[nextIndex]!;
+                  const next = node.children[nextIndex];
+                  if (!next) return;
                   const trigger = event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role=tab]')[nextIndex];
                   void onActivate(next.panelId).then(allowed => {
                     if (!allowed || !trigger) return;
@@ -390,7 +400,6 @@ function WorkspaceTree({
           <PanelFrame
             panelId={node.activePanelId}
             panel={catalog.get(node.activePanelId)}
-            mode={mode}
             layoutEditing={layoutEditing}
             canHide={visibleCount > 1}
             onHide={onHide}
@@ -415,7 +424,7 @@ function WorkspaceTree({
         if (resizeGestureRef.current) {
           onResize(
             node.id,
-            node.children.map((_, index) => layout[`st-workspace-panel-${node.id}-${index}`] ?? node.sizes[index]!),
+            node.children.map((_, index) => layout[`st-workspace-panel-${node.id}-${index}`] ?? node.sizes[index] ?? 0),
           );
         }
       }}
@@ -453,7 +462,7 @@ function WorkspaceTree({
                 aria-label={
                   depth === 0 && index === 0
                     ? `Resize ${node.direction} workspace panels`
-                    : `「${describeNode(node.children[index]!, catalog)}」と「${describeNode(node.children[index + 1]!, catalog)}」の間の幅を変更`
+                    : `「${describeNode(node.children[index] as WorkspaceNode, catalog)}」と「${describeNode(node.children[index + 1] as WorkspaceNode, catalog)}」の間の幅を変更`
                 }
                 aria-orientation={node.direction === 'horizontal' ? 'vertical' : 'horizontal'}
                 onPointerDownCapture={() => {
@@ -534,7 +543,7 @@ function FloatingFrame({ record, panel, onMove, onDock, onMaximize, maximized }:
           const move = directions[event.key];
           if (move) {
             event.preventDefault();
-            onMove(record.panelId, record.left + move[0]!, record.top + move[1]!);
+            onMove(record.panelId, record.left + (move[0] ?? 0), record.top + (move[1] ?? 0));
           }
         }}
       >
@@ -913,12 +922,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
             return (
               <div className={`${styles.panelMenuItem} st-workspace-panel-menu-item`} key={panel.id}>
                 <span className={styles.panelMenuItemTitle}>{panel.title}</span>
-                <button
-                  className={styles.panelMenuButton}
-                  type="button"
-                  disabled={changing}
-                  onClick={() => openPanelFromMenu(panel.id)}
-                >
+                <button className={styles.panelMenuButton} type="button" disabled={changing} onClick={() => openPanelFromMenu(panel.id)}>
                   {isFloating ? `${panel.title}を配置に戻す` : visible ? `${panel.title}を開く` : `${panel.title}を表示`}
                 </button>
                 {visible && (

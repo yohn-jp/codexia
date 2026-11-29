@@ -105,7 +105,9 @@ export function KnowledgeRelationProjection({
       );
     }
     return (
-      <Button tone="outline" size="control"
+      <Button
+        tone="outline"
+        size="control"
         className={styles.endpoint({ kind: 'link' })}
         type="button"
         aria-label={`関係先の詳細を表示: ${candidate.name} · ${candidate.type} · ${candidate.id}`}
@@ -163,6 +165,7 @@ export function KnowledgeRelationProjection({
                   <div className={styles.graphSide}>{renderEndpoint(relation.sourceId)}</div>
                   <div
                     className={styles.graphEdge}
+                    role="img"
                     aria-label={`${endpointName(relation.sourceId, nodesById)}から${endpointName(relation.targetId, nodesById)}へ: ${relation.type}`}
                   >
                     <span className={styles.graphEdgeLabel}>{relation.type}</span>
@@ -261,12 +264,7 @@ export function KnowledgeRelationProjection({
       )}
 
       {openNode && (
-        <section
-          id="kci-neighbor-detail"
-          className={styles.neighbor}
-          aria-label={`${openNode.name}の読み取り専用詳細`}
-          aria-live="polite"
-        >
+        <section id="kci-neighbor-detail" className={styles.neighbor} aria-label={`${openNode.name}の読み取り専用詳細`} aria-live="polite">
           <header className={styles.neighborHeading}>
             <div className={styles.headingCopy}>
               <p className={styles.kicker}>関係先 · 読み取り専用</p>

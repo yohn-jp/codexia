@@ -11,9 +11,9 @@ import { api, type PersistenceAnchorView, type PersistenceNodeRead } from '../ap
 import { Button } from '../ui/Button';
 import { CheckInput, Select, TextArea, TextInput } from '../ui/Field';
 import { StatusMessage } from '../ui/StatusMessage';
+import * as styles from './KnowledgeContextInspector.css';
 import { KnowledgeEvidenceList } from './KnowledgeEvidenceList';
 import { KnowledgeRelationProjection } from './KnowledgeRelationProjection';
-import * as styles from './KnowledgeContextInspector.css';
 
 type Modality = 'fact' | 'belief' | 'disclosure' | 'hypothesis';
 type PersistenceDocuments = Awaited<ReturnType<typeof api.persistenceDocuments>>['documents'];
@@ -505,7 +505,12 @@ export function KnowledgeContextInspector({
                       ))}
                   </Select>
                 </label>
-                <Button type="submit" size="compact" className={styles.button} disabled={busy || !canEdit || !target || !relationType.trim()}>
+                <Button
+                  type="submit"
+                  size="compact"
+                  className={styles.button}
+                  disabled={busy || !canEdit || !target || !relationType.trim()}
+                >
                   関係候補を追加
                 </Button>
               </form>

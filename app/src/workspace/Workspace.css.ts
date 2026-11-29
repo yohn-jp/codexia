@@ -72,7 +72,7 @@ const controlsRule = (editing: boolean): StyleRule => ({
     'st-main (max-width: 540px)': { gridTemplateColumns: 'minmax(0, 1fr)' },
   },
 });
-export const controls = styleVariants({ idle: false, editing: true }, (editing) => (controlsRule(editing)));
+export const controls = styleVariants({ idle: false, editing: true }, editing => controlsRule(editing));
 
 export const toolbar = style({
   position: 'relative',
@@ -229,7 +229,7 @@ const moveMenuRule = (editing: boolean): StyleRule => ({
         },
       }),
 });
-export const moveMenu = styleVariants({ idle: false, editing: true }, (editing) => (moveMenuRule(editing)));
+export const moveMenu = styleVariants({ idle: false, editing: true }, editing => moveMenuRule(editing));
 
 const moveSummaryRule = (open: boolean): StyleRule => ({
   cursor: 'pointer',
@@ -250,7 +250,7 @@ const moveSummaryRule = (open: boolean): StyleRule => ({
   fontWeight: '650',
   whiteSpace: 'nowrap',
 });
-export const moveMenuSummary = styleVariants({ idle: false, open: true }, (open) => (moveSummaryRule(open)));
+export const moveMenuSummary = styleVariants({ idle: false, open: true }, open => moveSummaryRule(open));
 
 const moveControlsRule = (open: boolean): StyleRule => ({
   display: open ? 'grid' : 'none',
@@ -272,7 +272,7 @@ const moveControlsRule = (open: boolean): StyleRule => ({
   boxShadow: 'none',
   ...(open ? { '@container': { 'st-main (max-width: 540px)': { gridTemplateColumns: 'minmax(0, 1fr)' } } } : {}),
 });
-export const moveControls = styleVariants({ idle: false, open: true }, (open) => (moveControlsRule(open)));
+export const moveControls = styleVariants({ idle: false, open: true }, open => moveControlsRule(open));
 
 export const moveLabel = style({
   display: 'flex',
@@ -331,21 +331,17 @@ export const layout = style({
   '@media': { '(max-width: 760px)': { overflow: 'auto' } },
 });
 
-export const split = styleVariants(
-  { horizontal: true, vertical: false },
-  (horizontal) =>
-    ({
-      display: 'flex',
-      width: '100%',
-      height: '100%',
-      minWidth: '0',
-      minHeight: '0',
-      overflow: 'hidden',
-      gap: horizontal ? '0' : '7px',
-      background: 'transparent',
-      ...(horizontal ? { '@media': { '(max-width: 760px)': { minWidth: '720px' } } } : {}),
-    }),
-);
+export const split = styleVariants({ horizontal: true, vertical: false }, horizontal => ({
+  display: 'flex',
+  width: '100%',
+  height: '100%',
+  minWidth: '0',
+  minHeight: '0',
+  overflow: 'hidden',
+  gap: horizontal ? '0' : '7px',
+  background: 'transparent',
+  ...(horizontal ? { '@media': { '(max-width: 760px)': { minWidth: '720px' } } } : {}),
+}));
 
 export const resizablePanel = style({
   width: '100%',
@@ -374,7 +370,7 @@ const resizeHandleRule = (horizontal: boolean): StyleRule => ({
     '(prefers-reduced-motion: reduce)': { selectors: { '&::after': { transition: 'none' } } },
   },
 });
-export const resizeHandle = styleVariants({ horizontal: true, vertical: false }, (h) => (resizeHandleRule(h)));
+export const resizeHandle = styleVariants({ horizontal: true, vertical: false }, h => resizeHandleRule(h));
 
 export const stack = style({
   display: 'flex',
@@ -459,7 +455,7 @@ export const panel = styleVariants(
     'plain-elsewhere': [false, false, true],
     'editor-elsewhere': [false, true, true],
   },
-  ([maximized, editor, elsewhere]) => (panelRule(maximized, editor, elsewhere)),
+  ([maximized, editor, elsewhere]) => panelRule(maximized, editor, elsewhere),
 );
 
 const headingRule = (editing: boolean, editorIdle: boolean): StyleRule => ({
@@ -476,7 +472,7 @@ const headingRule = (editing: boolean, editorIdle: boolean): StyleRule => ({
 });
 export const panelHeading = styleVariants(
   { plain: [false, false], editing: [true, false], editorHidden: [false, true] },
-  ([editing, editorIdle]) => (headingRule(editing, editorIdle)),
+  ([editing, editorIdle]) => headingRule(editing, editorIdle),
 );
 
 export const panelTitle = style({
@@ -492,9 +488,11 @@ export const panelTitle = style({
   whiteSpace: 'nowrap',
 });
 
-export const frameActions = styleVariants({ idle: false, editing: true }, (editing) =>
-  ({ display: editing ? 'flex' : 'none', alignItems: 'center', gap: '4px' }),
-);
+export const frameActions = styleVariants({ idle: false, editing: true }, editing => ({
+  display: editing ? 'flex' : 'none',
+  alignItems: 'center',
+  gap: '4px',
+}));
 
 const frameButtonRule = (hide: boolean): StyleRule => ({
   minWidth: '28px',
@@ -543,26 +541,22 @@ export const dropZone = style({
   fontSize: '0.72rem',
 });
 
-export const panelBody = styleVariants(
-  { plain: 'plain', editor: 'editor', outline: 'outline' },
-  (variant) =>
-    ({
-      minWidth: '0',
-      minHeight: '0',
-      flex: '1 1 auto',
-      overflow: 'auto',
-      overscrollBehavior: 'contain',
-      border: '0',
-      background: variant === 'editor' ? 'var(--folio)' : 'transparent',
-      ...(variant === 'outline'
-        ? {
-            paddingInline: 'clamp(14px, 1.8vw, 24px)',
-            borderInlineEnd: '1px solid var(--folio-edge)',
-            background: 'color-mix(in srgb, var(--canvas) 94%, var(--paper))',
-          }
-        : {}),
-    }),
-);
+export const panelBody = styleVariants({ plain: 'plain', editor: 'editor', outline: 'outline' }, variant => ({
+  minWidth: '0',
+  minHeight: '0',
+  flex: '1 1 auto',
+  overflow: 'auto',
+  overscrollBehavior: 'contain',
+  border: '0',
+  background: variant === 'editor' ? 'var(--folio)' : 'transparent',
+  ...(variant === 'outline'
+    ? {
+        paddingInline: 'clamp(14px, 1.8vw, 24px)',
+        borderInlineEnd: '1px solid var(--folio-edge)',
+        background: 'color-mix(in srgb, var(--canvas) 94%, var(--paper))',
+      }
+    : {}),
+}));
 
 export const unavailable = style({ margin: '1rem', color: 'var(--muted)' });
 
@@ -621,7 +615,7 @@ const floatFrameRule = (maximized: boolean): StyleRule => ({
   ...(maximized ? { '@media': { '(max-width: 760px)': { inset: '110px 7px 35px 50px' } } } : {}),
   selectors: { '&:focus-within': { zIndex: maximized ? '35' : '9' } },
 });
-export const floatFrame = styleVariants({ plain: false, maximized: true }, (m) => (floatFrameRule(m)));
+export const floatFrame = styleVariants({ plain: false, maximized: true }, m => floatFrameRule(m));
 
 export const floatHandle = style({
   display: 'flex',

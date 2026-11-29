@@ -44,10 +44,7 @@ globalStyle('*, *::before, *::after', {
   },
 });
 globalStyle('body', { '@media': { print: { background: 'white' } } });
-globalStyle(
-  '.status, .scratch-panel',
-  { '@media': { print: { display: 'none !important' } } },
-);
+globalStyle('.status, .scratch-panel', { '@media': { print: { display: 'none !important' } } });
 globalStyle('body > .pg-print-document.print-view', {
   '@media': {
     print: {

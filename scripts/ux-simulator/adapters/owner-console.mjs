@@ -118,7 +118,7 @@ export function projectConsole(source) {
   const backupEntry = sourceAt(source, entry, '<BackupConsole href={consoleHref}');
   const backupRegion = (id) => 'backup-' + id.slice(4);
   const backupScreens = records(backupRoutes.map(([id, suffix, component, path, label]) => {
-    const branch = suffix ? sourceAt(source, backup, "pathname === root + '" + suffix + "'") : backupEntry;
+    const branch = suffix ? sourceAt(source, backup, 'pathname === `${root}' + suffix + '`') : backupEntry;
     if (!backupEntry || !branch || !sourceAt(source, backup, '<' + component + ' ')) return null;
     const heading = '<h2>' + label + '</h2>';
     return screen(source, routes, id, path, heading, [
@@ -163,15 +163,15 @@ export function projectConsole(source) {
       ],
     },
     screen(source, routes, 'CON-10', entry, '<IdentityManagementPanel placement="console" />', [
-      { id: 'passkey-management', role: 'list', label: 'パスキー管理', source: sourceRef(sourceAt(source, identity, '>パスキー</SectionHeading>')) },
+      { id: 'passkey-management', role: 'list', label: 'パスキー管理', source: sourceRef(sourceAt(source, identity, '\n          パスキー\n        </SectionHeading>')) },
     ], '/console/security'),
-    screen(source, routes, 'CON-11', identity, '>セッション</SectionHeading>', [
-      { id: 'session-management', role: 'list', label: 'セッション一覧', source: sourceRef(sourceAt(source, identity, '>セッション</SectionHeading>')) },
+    screen(source, routes, 'CON-11', identity, '\n          セッション\n        </SectionHeading>', [
+      { id: 'session-management', role: 'list', label: 'セッション一覧', source: sourceRef(sourceAt(source, identity, '\n          セッション\n        </SectionHeading>')) },
     ], '/console/security'),
-    screen(source, routes, 'CON-20', identityView, '>外部IDプロバイダー</Heading>', [
+    screen(source, routes, 'CON-20', identityView, '\n          外部IDプロバイダー\n        </Heading>', [
       { id: 'identity-provider-status', role: 'status', label: '運用者設定のOIDC状態', source: sourceRef(sourceAt(source, identityView, '運用者による設定があります。所有者との連携はこの画面では未確認です。')) },
     ], '/console/identity'),
-    screen(source, routes, 'CON-21', identityView, '>アプリに保存した同意</Heading>', [
+    screen(source, routes, 'CON-21', identityView, '\n          アプリに保存した同意\n        </Heading>', [
       { id: 'oauth-consent-list', role: 'list', label: '保存済みOAuth同意', source: sourceRef(sourceAt(source, identityView, 'fetchOwnerConsents(fetch, signal)')) },
     ], '/console/identity'),
     backupScreens,

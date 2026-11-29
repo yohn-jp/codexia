@@ -144,4 +144,3 @@ export const themeTokens: Record<ThemeMode, ThemeTokenValues> = {
     toolbarBg: '#f7f1e6',
   },
 };
-

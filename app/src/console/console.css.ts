@@ -1,4 +1,4 @@
-import { globalStyle, style } from '@vanilla-extract/css';
+import { style } from '@vanilla-extract/css';
 import { themeVars } from '../theme.css';
 
 const panelBorder = `1px solid ${themeVars.line}`;
@@ -240,11 +240,7 @@ export const alert = style({
   overflowWrap: 'anywhere',
 });
 
-
-export const setup = style([
-  panel,
-  { width: 'min(37rem, 100%)', marginInline: 'auto', marginBlockStart: 'clamp(1.5rem, 6vh, 4rem)' },
-]);
+export const setup = style([panel, { width: 'min(37rem, 100%)', marginInline: 'auto', marginBlockStart: 'clamp(1.5rem, 6vh, 4rem)' }]);
 
 export const setupForm = style({ display: 'grid', gap: '.6rem', marginBlockStart: '1.5rem' });
 export const setupLabel = style({ marginBlockStart: '.35rem', fontWeight: '650' });
