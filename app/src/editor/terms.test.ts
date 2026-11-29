@@ -2,8 +2,17 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { RubyText } from "./ruby";
+import { endFileScope, setFileScope } from "@vanilla-extract/css/fileScope";
 import { findTermSpanAtSelection, selectPendingTermLines, selectVisibleTermSlices, validateEditorTermSpans, type EditorTermSpan } from "./terms";
+
+// The Node/tsx test does not run Vite's vanilla-extract transform: evaluate the ruby styles in their file scope first.
+setFileScope("src/editor/ruby.css.ts", "@codexia/app");
+try {
+  await import("./ruby.css");
+} finally {
+  endFileScope();
+}
+const { RubyText } = await import("./ruby");
 
 test("visible reader lines are resolved once per visit and can be queued again after leaving", () => {
   const visible = [10, 20, 30];
@@ -87,5 +96,5 @@ test("reading terms render as accessible links over Ruby text without changing t
     onTermNavigate: () => undefined,
   }));
 
-  assert.match(html, /<ruby><button[^>]*aria-label="東京、用語を開く"[^>]*>東京<\/button><rt>とうきょう<\/rt><\/ruby>/u);
+  assert.match(html, /<ruby[^>]*><button[^>]*aria-label="東京、用語を開く"[^>]*>東京<\/button><rt[^>]*>とうきょう<\/rt><\/ruby>/u);
 });

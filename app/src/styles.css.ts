@@ -19,9 +19,6 @@ globalStyle(
   'button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, summary:focus-visible, a:focus-visible',
   { outline: '3px solid var(--focus-ring)', outlineOffset: '2px' },
 );
-globalStyle('.ruby-line', { minHeight: '1em', margin: '0 0 0.55em' });
-globalStyle('ruby', { rubyPosition: 'over' });
-globalStyle('rt', { color: 'var(--ruby-muted)', fontSize: '0.55em' });
 // React portals the print document directly to body so print styles must cross the #root boundary.
 globalStyle(
   'body > .pg-print-document,\nbody > .pg-print-document::before,\nbody > .pg-print-document::after,\nbody > .pg-print-document *,\nbody > .pg-print-document *::before,\nbody > .pg-print-document *::after',

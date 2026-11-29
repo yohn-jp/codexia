@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { EditorTermSpan } from "./terms";
+import * as styles from "./ruby.css";
 
 /** Source behavior from app/src/features/editor/manuscriptRuby.tsx: explicit Aozora `|漢字《よみ》` only. */
 const RUBY_RE = /\|([^《|\n]+?)《([^》]+)》/g;
@@ -33,7 +34,7 @@ export function renderRubySegmentNodes(
     const localStart = Number(segment.key.slice(segment.key.lastIndexOf("-") + 1));
     if (segment.kind === "ruby") {
       const baseStart = lineOffset + localStart + 1;
-      return <ruby key={segment.key}>{renderTermText(segment.base, baseStart, termSpans, onTermNavigate)}<rt>{segment.reading}</rt></ruby>;
+      return <ruby className={styles.ruby} key={segment.key}>{renderTermText(segment.base, baseStart, termSpans, onTermNavigate)}<rt className={styles.reading}>{segment.reading}</rt></ruby>;
     }
     return <span key={segment.key}>{renderTermText(segment.value || "\u00a0", lineOffset + localStart, termSpans, onTermNavigate)}</span>;
   });
@@ -51,7 +52,7 @@ export function RubyText({ text, className, termSpans = [], onTermNavigate }: {
       {text.split("\n").map((line, index) => {
         const lineOffset = sourceOffset;
         sourceOffset += line.length + 1;
-        return <p className="ruby-line" key={index} data-source-start={lineOffset} data-source-end={lineOffset + line.length}>
+        return <p className={`ruby-line ${styles.line}`} key={index} data-source-start={lineOffset} data-source-end={lineOffset + line.length}>
           {renderRubySegmentNodes(line, lineOffset, termSpans, onTermNavigate)}
         </p>;
       })}
