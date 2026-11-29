@@ -288,6 +288,14 @@ operation="${1:-}"
 [[ -n "$operation" ]] || exit 2
 shift
 case "$operation" in
+  secret)
+    [[ "$#" == 5 && "$1" == inspect && "$2" == --showsecret &&
+       "$3" == --format && "$4" == '{{.SecretData}}' &&
+       "$5" == codexia-postgres-admin-password ]] || exit 2
+    # Fixture only: provide a non-production 64-digit credential. The real
+    # rootless runtime still uses its existing Podman Secret.
+    printf '%064d\n' 1
+    ;;
   container)
     [[ "${1:-}" == exists && "$#" == 2 ]] || exit 2
     docker inspect --type container "$(map_container "$2")" >/dev/null 2>&1
@@ -381,7 +389,18 @@ case "$operation" in
     ;;
 esac
 SH
-chmod 0700 "$work/shims/systemctl" "$work/shims/sudo" "$work/shims/podman"
+# Fixture-only adapter: the S3 functional test uses an isolated Docker
+# PostgreSQL instance, while the production code invokes host psql via Unix
+# Socket. The real rootless lifecycle CI separately verifies the actual socket.
+cat > "$work/shims/psql" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "${PGPASSWORD:-}" =~ ^[a-fA-F0-9]{64}$ ]] || exit 2
+[[ "$*" == *codexia-backup-postgres/socket* ]] || exit 2
+exec docker exec -i "$CODEXIA_FIXTURE_DB_CONTAINER" \
+  psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d codexia
+SH
+chmod 0700 "$work/shims/systemctl" "$work/shims/sudo" "$work/shims/podman" "$work/shims/psql"
 
 export CODEXIA_FIXTURE_DB_CONTAINER="$source_db"
 export CODEXIA_FIXTURE_HISTORY_VOLUME="$history_volume"
