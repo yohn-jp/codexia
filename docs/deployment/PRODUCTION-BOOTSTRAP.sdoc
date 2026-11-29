@@ -50,15 +50,13 @@ Copy the binary and checksum to the VM over the independently verified SSH conne
 sha256sum --check --strict codexiactl-linux-amd64.sha256
 chmod 0700 codexiactl-linux-amd64
 ./codexiactl-linux-amd64 version
-./codexiactl-linux-amd64 doctor
-./codexiactl-linux-amd64 init --plan
 ./codexiactl-linux-amd64 init
 ```
 
 The release identifies its official source and version. The official publisher provisions the public Codexia GitHub App and binds its public Client ID to release builds using `CODEXIACTL_GITHUB_APP_CLIENT_ID`. On the official App installation page, choose **Only select repositories** and select the intended `codexia` repository. In the browser Device Flow, sign in as a user authorized to operate that repository. The CLI confirms one discovered repository or prompts you to choose among eligible repositories. Review the selected repository, protected `main`, VM and public origin before approving. The same steps apply to the publisher's repository and to forks. See the [App installation page](https://github.com/apps/codexiactl/installations/new) and the [LINK: DOC-DEPLOYMENT-CODEXIACTL-41-github公式-app-による認証配備対象の発見, GitHub authentication and target discovery contract].
 
 Keep your existing verified SSH connection available and have an independently verified host key fingerprint ready to compare with the observed keys. The CLI uses Cloudflare’s official headless Device Flow and verifies the host connector from the independently pinned session. If optional Environment reviewers are configured, use the GitHub approval UI for the runs the CLI identifies.
-Use `doctor` to identify missing prerequisites and `status` for the latest verified lifecycle observation.
+Use `init` alone for normal first installation. `doctor`, `init --plan` and `status` are optional read-only diagnostics; do not require them before init. A missing connector on a fresh VM is a planned installation, not an installation failure. CTL must show the configuration source and missing-input form, exact planned changes, permission requirements and safe recovery conditions.
 The read-only inspection can report that the selected CLI version could not complete Workers route and domain inventory.
 For an authorized deployment, use the credential and resource approvals within `init` to complete that observation and review the exact changes.
 Resolve other target and permission conflicts before continuing.
@@ -84,7 +82,8 @@ Use GitHub Environments restricted to branch main; required reviewers and Preven
 
 | Location | Inputs | Who supplies them |
 | --- | --- | --- |
-| [Production configuration](https://github.com/yohn-jp/codexia/blob/main/deploy/production.json) in Git | Public origin, management SSH hostname, Desktop callback path and scopes, Web/iOS/introspection client IDs, rootless UID/GID | Maintainers review changes in a PR. The build and controller read the same settings. |
+| Repository Variables | `CODEXIA_PUBLIC_ORIGIN`, `CODEXIA_MANAGEMENT_HOSTNAME` | CTL reads, prompts for missing values, validates and writes only after approval. The same configuration identity binds build and deployment; see [LINK: DOC-DEPLOYMENT-CODEXIACTL, CTL configuration contract]. |
+| Exact-source product contract in Git | Desktop callback path and scopes, Web/iOS/introspection client IDs, rootless UID/GID | Maintainers review product changes in a PR. |
 | `codexia-bootstrap` | Variables `CODEXIA_BOOTSTRAP_HOST`, `CODEXIA_BOOTSTRAP_SSH_USER`, `CODEXIA_BOOTSTRAP_SSH_KNOWN_HOSTS`. Secrets `CODEXIA_BOOTSTRAP_SSH_PRIVATE_KEY`, `CODEXIA_SSH_ACCESS_CLIENT_ID`, `CODEXIA_SSH_ACCESS_CLIENT_SECRET`. | The CLI verifies the independent administrator and registers its separate key and bootstrap Service Token. |
 | `codexia-production` | Deployment SSH key, host pin, management hostname and separately scoped SSH Service Token in [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT-protected-inputs, Push deployment] | Runtime operator. The separately protected private key stays in this Environment. |
 | Bootstrap and production observers | Variable `CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET`, Secrets `CODEXIA_DEPLOYMENT_CLOUDFLARE_READ_TOKEN`, `CODEXIA_ACCESS_CLIENT_ID`, `CODEXIA_ACCESS_CLIENT_SECRET` | The target JSON carries canonical `repository`, numeric `repositoryId` and `ownerId`, the certified `origin`, and the observed `accountId`, `zoneId`, `tunnelId`, `authorPolicyId`, `ciPolicyId`, `sshHostname`, `sshPolicyId`, `tunnelTeamName` and `publicProtocolEnabled`. The normal frontend release uses its separate Worker publication credential and checks its account against this target. |
@@ -94,7 +93,7 @@ Use GitHub Environments restricted to branch main; required reviewers and Preven
 
 The controller builds a single-host Ansible inventory in a private runner directory. R4 verifies the active host connector and installs the closed publication gate. On a fresh target the VM generates the PostgreSQL admin, application and auth-role passwords, Better Auth secret and OAuth introspection secret. On an existing target, the VM checks its existing identities and values. Missing credentials with existing data, a connector identity mismatch, a UID conflict or an unverified DB state require reconciliation before proceeding.
 
-Before enabling these workflows on an existing installation, review the repository and owner IDs, the main source's origin and the live Cloudflare topology. Review and reconcile the protected Cloudflare target through the [LINK: DOC-DEPLOYMENT-CODEXIACTL, CLI registration process]. Existing credentials stay in their protected Environments while their use is verified. The workflow rejects an unbound target or a value copied from another repository. Use a fresh lifecycle Preflight after reconciling the Variables.
+Before enabling these workflows on an existing installation, review the repository and owner IDs, the repository's verified configuration identity and the live Cloudflare topology. Review and reconcile the protected Cloudflare target through the [LINK: DOC-DEPLOYMENT-CODEXIACTL, CLI registration process]. Existing credentials stay in their protected Environments while their use is verified. The workflow rejects an unbound target or a value copied from another repository. Use a fresh lifecycle Preflight after reconciling the Variables.
 
 For an existing VM, preserve its independently authenticated SSH path during migration. After the new management route, its two authorization boundaries, and the closed publication gate are demonstrated, the owner approves removal of the old connector and its dedicated credentials. If an interrupted deployment still has a journal from the old runtime, use the source that created the journal and the existing protected recovery procedure before this cleanup.
 <<<
