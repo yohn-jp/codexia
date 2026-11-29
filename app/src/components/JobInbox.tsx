@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, api, type InboxItem, type JobEvent, type PublicJob } from '../api';
+import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
+import { StatusMessage } from '../ui/StatusMessage';
 import {
   dialog,
   footer,
@@ -101,7 +103,7 @@ function JobRecord({ job }: { job: PublicJob }) {
   return (
     <li>
       <strong>{job.type}</strong>
-      <span className={`durability-badge${job.status === 'error' ? '' : ' is-current'}`}>{statusLabel(job.status)}</span>
+      <Badge tone={job.status === 'error' ? 'neutral' : 'current'}>{statusLabel(job.status)}</Badge>
       <small>{formatWhen(job.updatedAt)}</small>
       {job.status === 'running' || job.status === 'queued' ? (
         typeof progress === 'number' ? (
@@ -114,9 +116,9 @@ function JobRecord({ job }: { job: PublicJob }) {
         )
       ) : null}
       {job.error ? (
-        <p className="status" data-kind="error" role="alert">
+        <StatusMessage tone="error" role="alert">
           {job.error}
-        </p>
+        </StatusMessage>
       ) : null}
       {job.errorCode ? (
         <p className="eyebrow">
@@ -364,7 +366,9 @@ export function JobInbox({ canWrite = true }: { canWrite?: boolean }) {
         aria-label={unreadCount > 0 ? `受信箱（未読 ${unreadCount}）` : '受信箱'}
       >
         受信箱
-        {unreadCount > 0 ? <span className={`durability-badge is-current ${unreadCountBadge}`}>{unreadCount}</span> : null}
+        {unreadCount > 0 ? <Badge tone="current" className={unreadCountBadge}>
+            {unreadCount}
+          </Badge> : null}
       </Button>
       <dialog ref={dialogRef} aria-labelledby="job-inbox-title" onClose={() => setOpen(false)} className={dialog}>
         <div className={header}>
@@ -390,14 +394,14 @@ export function JobInbox({ canWrite = true }: { canWrite?: boolean }) {
               : '進行状況の接続を利用できません。'}
         </p>
         {streamError ? (
-          <p className="status" data-kind="error">
+          <StatusMessage tone="error">
             {streamError}
-          </p>
+          </StatusMessage>
         ) : null}
         {error ? (
-          <p className="status" data-kind="error" role="alert">
+          <StatusMessage tone="error" role="alert">
             {error}
-          </p>
+          </StatusMessage>
         ) : null}
 
         <section className="recovery-panel" aria-labelledby="job-history-title">
@@ -431,10 +435,8 @@ export function JobInbox({ canWrite = true }: { canWrite?: boolean }) {
                   <div className={notificationRow}>
                     <div className={notificationContent}>
                       <strong>{item.title}</strong>{' '}
-                      <span className={`durability-badge${item.status === 'error' ? '' : ' is-current'}`}>
-                        {item.status === 'error' ? '失敗' : '完了'}
-                      </span>{' '}
-                      {!item.read ? <span className="durability-badge">未読</span> : null}
+                      <Badge tone={item.status === 'error' ? 'neutral' : 'current'}>{item.status === 'error' ? '失敗' : '完了'}</Badge>{' '}
+                      {!item.read ? <Badge>未読</Badge> : null}
                       <p className={notificationBody}>{item.body}</p>
                       <small>{formatWhen(item.createdAt)}</small>
                     </div>
