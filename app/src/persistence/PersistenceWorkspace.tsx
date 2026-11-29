@@ -3431,7 +3431,7 @@ export function PersistenceWorkspace({
             if (!event.currentTarget.open) openWorkExportAbort.current?.abort();
           }}
         >
-          <summary>作品のエクスポート・インポート</summary>
+          <summary className={libraryStyle.summary}>作品のエクスポート・インポート</summary>
           <p>
             交換用の作品 JSON には、現在の Markdown 本文、構成、Knowledge、Evidence、作者データを収録します。離脱用 ZIP には保存済みの
             Revision 履歴も含まれます。
@@ -3622,7 +3622,7 @@ export function PersistenceWorkspace({
             />
           )}
           <details className="pg-library-create-document">
-            <summary>巻・章・シーンを追加</summary>
+            <summary className={libraryStyle.summary}>巻・章・シーンを追加</summary>
             <form className={libraryStyle.form} data-ux-control="OUT-01.C" onSubmit={event => void createDocument(event)}>
               <label htmlFor="pg-document-title">文書名</label>
               <TextInput
@@ -3656,7 +3656,7 @@ export function PersistenceWorkspace({
           </details>
           {active && (
             <details>
-              <summary>選択文書の構成を変更</summary>
+              <summary className={libraryStyle.summary}>選択文書の構成を変更</summary>
               <form className={libraryStyle.form}
                 data-ux-control="OUT-01.D"
                 onSubmit={event => {
