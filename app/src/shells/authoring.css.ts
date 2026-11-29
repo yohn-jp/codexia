@@ -720,7 +720,11 @@ globalStyle('.pg-workspace .pg-revision-diff-metadata,\n.pg-workspace .pg-revisi
 });
 globalStyle('.pg-workspace .pg-revision-diff-metadata dd', { margin: '0', overflowWrap: 'anywhere' });
 globalStyle('.pg-workspace .pg-revision-diff-hunk > div', { minWidth: '0', padding: '12px', background: 'var(--st-rail-selected)' });
-globalStyle('.pg-workspace .pg-revision-diff-hunk mark', { color: 'var(--ink)', background: 'var(--diff-add)', boxShadow: 'inset 0 -2px 0 var(--accent)' });
+globalStyle('.pg-workspace .pg-revision-diff-hunk mark', {
+  color: 'var(--ink)',
+  background: 'var(--diff-add)',
+  boxShadow: 'inset 0 -2px 0 var(--accent)',
+});
 globalStyle('.pg-workspace .pg-revision-diff-hunk > div:first-child mark', { background: 'var(--diff-remove)' });
 globalStyle('.pg-workspace .pg-revision-diff-preview h4', {
   margin: '0 0 8px',
