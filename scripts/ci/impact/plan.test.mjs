@@ -262,11 +262,11 @@ test('MCP v2 migration edits select exact-source Verify trace proof', async () =
 
 test('Pages pack and deploy consume exact producer outputs across workflow attempts', () => {
   const workflow = parse(readFileSync(new URL('../../../.github/workflows/repository-audit.yml', import.meta.url), 'utf8'));
-  const { audit, architecture, specification, pack, deploy } = workflow.jobs;
-  assert.deepEqual(pack.needs, ['audit', 'architecture', 'specification']);
+  const { audit, architecture, specification, graphify, pack, deploy } = workflow.jobs;
+  assert.deepEqual(pack.needs, ['audit', 'architecture', 'specification', 'graphify']);
   const downloads = pack.steps.filter(step => step.uses?.startsWith('actions/download-artifact@'));
-  assert.equal(downloads.length, 3);
-  for (const [part, producer] of Object.entries({ audit, architecture, specification })) {
+  assert.equal(downloads.length, 4);
+  for (const [part, producer] of Object.entries({ audit, architecture, specification, graphify })) {
     const upload = producer.steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
     assert.equal(upload.with.name, 'pages-' + part + '-attempt-${{ github.run_attempt }}');
     assert.equal(producer.outputs['artifact-id'], '${{ steps.' + upload.id + '.outputs.artifact-id }}');
