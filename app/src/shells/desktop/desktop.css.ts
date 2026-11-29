@@ -12,12 +12,3 @@ globalStyle('.st-desktop-visually-hidden', {
   whiteSpace: 'nowrap',
   clipPath: 'inset(50%)',
 });
-globalStyle('.st-desktop-shell *,\n  .st-desktop-shell *::before,\n  .st-desktop-shell *::after', {
-  '@media': {
-    '(prefers-reduced-motion: reduce)': {
-      scrollBehavior: 'auto !important' as unknown as CSSProperties['scrollBehavior'],
-      animationDuration: '0.01ms !important',
-      transitionDuration: '0.01ms !important',
-    },
-  },
-});

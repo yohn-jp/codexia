@@ -133,3 +133,17 @@ export const children = style({
   borderInlineStart: '1px solid var(--folio-edge)',
   listStyle: 'none',
 });
+
+/** Inline rename field of an outline row. */
+export const renameInput = style({
+  boxSizing: 'border-box',
+  width: '100%',
+  minWidth: '0',
+  minHeight: '34px',
+  padding: '5px 8px',
+  border: '1px solid var(--input-border)',
+  borderRadius: '0.35rem',
+  color: 'var(--ink)',
+  background: 'var(--paper)',
+  font: 'inherit',
+});
