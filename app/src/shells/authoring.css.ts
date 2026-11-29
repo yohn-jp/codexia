@@ -1,84 +1,12 @@
 import type { CSSProperties } from '@vanilla-extract/css';
 import { scopedGlobalStyle as globalStyle } from '../styles/scoped-global-style.css';
 
-globalStyle('.st-studio-shell .scene-heading', { minWidth: '0' });
-globalStyle('.st-studio-shell .scene-heading :is(h1, .eyebrow)', { overflowWrap: 'anywhere' });
-globalStyle('.st-studio-shell .editor-header', { gap: '0.75rem', flexWrap: 'wrap' });
-globalStyle('.st-studio-shell .writing-toolbar', {
-  display: 'flex',
-  flexWrap: 'wrap',
-  gap: '0.35rem',
-  marginBlock: '0.35rem',
-});
-globalStyle('.st-studio-shell .writing-toolbar button', {
-  minHeight: 'var(--authoring-control-height)',
-  padding: '0.35rem 0.65rem',
-  borderColor: 'transparent',
-  color: 'var(--ink)',
-  background: 'transparent',
-});
-globalStyle('.st-studio-shell .writing-toolbar button[aria-pressed="true"]', {
-  borderColor: 'var(--surface-selected-border)',
-  background: 'var(--surface-selected)',
-});
-globalStyle('.st-studio-shell :is(.typography-settings, .editor-protection) > summary', {
-  display: 'flex',
-  alignItems: 'center',
-  minHeight: 'var(--authoring-control-height)',
-  padding: '0.3rem 0.4rem',
-  color: 'var(--muted)',
-  cursor: 'pointer',
-  fontSize: '0.8rem',
-});
-globalStyle('.st-studio-shell :is(.typography-settings, .editor-protection) > summary::before', {
-  content: '"+"',
-  marginRight: '0.5rem',
-});
-globalStyle('.st-studio-shell :is(.typography-settings, .editor-protection)[open] > summary::before', {
-  content: '"−"',
-});
-globalStyle('.st-studio-shell .editor-protection', { position: 'relative', zIndex: '3' });
-globalStyle('.st-studio-shell .editor-protection-detail', {
-  position: 'absolute',
-  insetInline: '0',
-  top: '100%',
-  maxHeight: '16rem',
-  overflow: 'auto',
-  padding: '0.75rem 1rem',
-  border: '1px solid var(--line)',
-  borderRadius: '0.4rem',
-  color: 'var(--ink)',
-  background: 'var(--paper)',
-  boxShadow: '0 0.5rem 1.5rem rgb(0 0 0 / 12%)',
-  fontSize: '0.85rem',
-  overflowWrap: 'anywhere',
-});
-globalStyle('.st-studio-shell .durability-row', { margin: '0', minHeight: '1.5rem' });
-globalStyle('.st-studio-shell .durability-badge.is-current', {
-  margin: '0',
-  padding: '0',
-  border: '0',
-  borderRadius: '0',
-  color: 'var(--accent-strong)',
-  background: 'transparent',
-  fontSize: '0.8rem',
-});
-globalStyle('.st-studio-shell .st-workspace .editor-columns:not(.has-preview)', { gridTemplateColumns: 'minmax(0, 1fr)' });
-globalStyle('.st-studio-shell .preview-column[hidden]', { display: 'none' });
-globalStyle('.st-studio-shell .st-workspace .manuscript-column', {
-  border: '0',
-  boxShadow: 'none',
-  padding: '1rem clamp(0.75rem, 2vw, 2rem)',
-});
 globalStyle('.st-studio-shell .st-workspace .cm-content', {
   fontFamily: 'var(--editor-font-family)',
   lineHeight: 'var(--editor-line-height)',
   letterSpacing: 'var(--editor-letter-spacing)',
   padding: '1rem 0.5rem',
 });
-globalStyle('.st-studio-shell .st-workspace .editor-header', { padding: '0.5rem 0.25rem', margin: '0' });
-globalStyle('.st-studio-shell .st-workspace .editor-header h1', { fontSize: 'clamp(1.4rem, 2vw, 1.9rem)' });
-globalStyle('.st-studio-shell .st-workspace .typography-toolbar', { margin: '0' });
 globalStyle('.application-status > summary', {
   display: 'flex',
   alignItems: 'center',
@@ -111,13 +39,11 @@ globalStyle('.st-studio-shell :is(button, summary, select, a):focus-visible', {
   outline: '3px solid var(--focus-ring)',
   outlineOffset: '2px',
 });
-globalStyle('.st-studio-shell .st-workspace .editor-header', { '@media': { '(max-width: 850px)': { alignItems: 'flex-start' } } });
-globalStyle('.st-studio-shell .st-workspace .editor-actions', { '@media': { '(max-width: 850px)': { flexWrap: 'wrap' } } });
 globalStyle('.st-studio-shell *', {
   '@media': { '(prefers-reduced-motion: reduce)': { scrollBehavior: 'auto !important' as unknown as CSSProperties['scrollBehavior'] } },
 });
 globalStyle('.st-studio-shell .st-workspace .tree details > summary', { color: 'var(--ink)' });
-globalStyle('.writing-toolbar, .typography-settings, .editor-protection, .st-studio-topbar', {
+globalStyle('.st-studio-topbar', {
   '@media': { print: { display: 'none !important' } },
 });
 globalStyle('.st-studio-shell .st-workspace .manuscript-input', {
@@ -209,12 +135,6 @@ globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"]
   clip: 'rect(0, 0, 0, 0)',
   whiteSpace: 'nowrap',
   border: '0',
-});
-globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] .manuscript-column', {
-  minBlockSize: 'min(64dvh, 52rem)',
-  padding: '16px clamp(8px, 2vw, 25px)',
-  border: '0',
-  background: 'transparent',
 });
 globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] .cm-editor', { background: 'transparent' });
 globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] .cm-content', {

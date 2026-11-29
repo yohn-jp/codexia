@@ -157,61 +157,8 @@ globalStyle('.recovery-list li', {
 });
 globalStyle('.recovery-list span, .recovery-list small', { color: 'var(--muted)', fontSize: '0.76rem' });
 globalStyle('.editor', { maxWidth: '100rem', margin: '0 auto' });
-globalStyle('.editor-header', {
-  display: 'flex',
-  alignItems: 'flex-end',
-  justifyContent: 'space-between',
-  gap: '1rem',
-  paddingBottom: '0.8rem',
-  borderBottom: '1px solid var(--line)',
-});
-globalStyle('.scene-heading', { minWidth: '0' });
-globalStyle('.editor-header h1', { margin: '0.2rem 0 0', fontSize: 'clamp(1.35rem, 2vw, 1.8rem)' });
-globalStyle('.editor-actions', { display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: '0.4rem' });
-globalStyle('.durability-row', { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.35rem', marginTop: '0.55rem' });
-globalStyle('.durability-badge', {
-  padding: '0.22rem 0.48rem',
-  border: '1px solid var(--line)',
-  borderRadius: '999px',
-  color: 'var(--muted)',
-  background: 'var(--badge-bg)',
-  fontSize: '0.74rem',
-});
-globalStyle('.durability-badge.is-current', {
-  borderColor: 'var(--badge-selected-border)',
-  color: 'var(--accent-strong)',
-  background: 'var(--badge-selected-bg)',
-  fontWeight: '700',
-});
-globalStyle('.pending-count', { marginLeft: '0.3rem', color: 'var(--muted)', fontSize: '0.78rem' });
-globalStyle('.durability-message', { minHeight: '1.4rem', margin: '0.65rem 0', color: 'var(--muted)', fontSize: '0.84rem' });
-globalStyle('.typography-toolbar', {
-  display: 'flex',
-  flexWrap: 'wrap',
-  alignItems: 'center',
-  gap: '0.4rem',
-  margin: '0 0 0.8rem',
-  padding: '0.5rem',
-  border: '1px solid var(--line)',
-  borderRadius: '0.55rem',
-  background: 'var(--toolbar-bg)',
-});
 globalStyle('.toolbar-group', { display: 'inline-flex', alignItems: 'center', gap: '0.4rem' });
 globalStyle('.toolbar-group output', { minWidth: '3rem', color: 'var(--muted)', textAlign: 'center', fontSize: '0.85rem' });
-globalStyle('.editor-columns', {
-  display: 'grid',
-  gridTemplateColumns: 'minmax(0, 1.2fr) minmax(18rem, 0.8fr)',
-  gap: '1rem',
-  minHeight: '55vh',
-});
-globalStyle('.manuscript-column, .preview-column', {
-  minWidth: '0',
-  padding: '1rem',
-  border: '1px solid var(--line)',
-  borderRadius: '0.55rem',
-  background: 'var(--paper)',
-});
-globalStyle('.manuscript-column', { display: 'flex', flexDirection: 'column', gap: '0.6rem' });
 globalStyle('.manuscript-input', {
   flex: '1',
   width: '100%',
@@ -239,8 +186,6 @@ globalStyle('.cm-scroller', {
 globalStyle('.cm-content', { minHeight: '55vh', padding: '0.9rem', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' });
 globalStyle('.cm-line', { padding: '0' });
 globalStyle('.cm-placeholder', { color: 'var(--placeholder)', fontStyle: 'italic' });
-globalStyle('.editor-hint', { margin: '0', color: 'var(--muted)', fontSize: '0.8rem', lineHeight: '1.5' });
-globalStyle('.preview-column h2, .history-panel h2', { margin: '0 0 0.65rem', fontSize: '1rem' });
 globalStyle('.manuscript-preview, .reading-view', {
   minHeight: '55vh',
   maxHeight: '75vh',
@@ -424,11 +369,9 @@ globalStyle('.is-zen', {
   background: 'var(--page-bg)',
 });
 globalStyle(
-  '.is-zen .editor-header, .is-zen .durability-message, .is-zen .conflict, .is-zen .preview-column, .is-zen .editor-hint, .is-zen .scratch-panel',
+  '.is-zen .conflict, .is-zen .scratch-panel',
   { display: 'none' },
 );
-globalStyle('.is-zen .editor-columns', { display: 'block', minHeight: '80vh' });
-globalStyle('.is-zen .manuscript-column', { minHeight: '88vh', padding: '1.5rem' });
 globalStyle('.is-zen #manuscript', { minHeight: '72vh', border: '0', background: 'transparent' });
 globalStyle('.is-zen::after', {
   position: 'fixed',
@@ -442,7 +385,6 @@ globalStyle('.is-zen::after', {
 globalStyle('.is-zen.is-typewriter-dim .cm-line', { transition: 'opacity 120ms ease' });
 globalStyle('.is-zen.is-typewriter-dim .cm-line:not(.cm-activeLine)', { opacity: '0.22' });
 globalStyle('.workspace-grid', { '@media': { '(max-width: 960px)': { gridTemplateColumns: 'minmax(13rem, 16rem) minmax(0, 1fr)' } } });
-globalStyle('.editor-columns', { '@media': { '(max-width: 960px)': { gridTemplateColumns: '1fr' } } });
 globalStyle('.manuscript-input, .cm-scroller, .cm-content, .manuscript-preview', {
   '@media': { '(max-width: 960px)': { minHeight: '38vh' } },
 });
@@ -452,24 +394,19 @@ globalStyle('.workspace-grid', { '@media': { '(max-width: 640px)': { gridTemplat
 globalStyle('.sidebar', { '@media': { '(max-width: 640px)': { borderRight: '0', borderBottom: '1px solid var(--line)' } } });
 globalStyle('.tree', { '@media': { '(max-width: 640px)': { maxHeight: '17rem', overflow: 'auto' } } });
 globalStyle('.writing-area', { '@media': { '(max-width: 640px)': { padding: '1rem 0.65rem 2rem' } } });
-globalStyle('.editor-header', { '@media': { '(max-width: 640px)': { alignItems: 'flex-start', flexDirection: 'column' } } });
-globalStyle('.editor-actions', { '@media': { '(max-width: 640px)': { justifyContent: 'flex-start' } } });
-globalStyle('.manuscript-column, .preview-column', { '@media': { '(max-width: 640px)': { padding: '0.7rem' } } });
 globalStyle('.manuscript-input, .cm-scroller, .cm-content', { '@media': { '(max-width: 640px)': { minHeight: '48vh' } } });
-globalStyle('.typography-toolbar', { '@media': { '(max-width: 640px)': { gap: '0.3rem' } } });
-globalStyle('.typography-toolbar > button', { '@media': { '(max-width: 640px)': { minHeight: '2.75rem' } } });
 globalStyle('.proposal-dock', { '@media': { '(max-width: 640px)': { gridTemplateColumns: '1fr' } } });
 globalStyle('*, *::before, *::after', {
   '@media': { '(prefers-reduced-motion: reduce)': { scrollBehavior: 'auto !important' as unknown as CSSProperties['scrollBehavior'] } },
 });
 globalStyle('body, .workspace, .writing-area', { '@media': { print: { background: 'white' } } });
 globalStyle(
-  '.topbar, .sidebar, .editor-header, .typography-toolbar, .durability-message, .status, .conflict, .editor-hint, .scratch-panel, .proposal-review, .contribution-host, .history-panel, .preview-column',
+  '.topbar, .sidebar, .status, .conflict, .scratch-panel, .proposal-review, .contribution-host',
   { '@media': { print: { display: 'none !important' } } },
 );
 globalStyle('.workspace-grid', { '@media': { print: { display: 'block', minHeight: '0' } } });
 globalStyle('.writing-area', { '@media': { print: { padding: '0' } } });
-globalStyle('.editor, .editor-columns, .manuscript-column', {
+globalStyle('.editor', {
   '@media': { print: { display: 'block', maxWidth: 'none', minHeight: '0', padding: '0', border: '0', boxShadow: 'none' } },
 });
 globalStyle('.manuscript-input', { '@media': { print: { display: 'none' } } });
