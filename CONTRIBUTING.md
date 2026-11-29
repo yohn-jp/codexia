@@ -13,6 +13,19 @@ For third-party dependencies, follow the [normative library selection policy](do
 
 Run `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test`, `pnpm build` and `pnpm audit:core`. Run test-source/safety type checks and the browser, integration or image checks appropriate to the changed paths; see [verification](docs/verification/VERIFICATION-REFERENCE.sdoc). Verification does not publish or deploy. Publication uses the [gated release workflow](docs/verification/OCI-RELEASE.sdoc).
 
+## Pull requests and commits
+
+Use the [pull request template](.github/PULL_REQUEST_TEMPLATE.md) for every PR. Keep its four headings in order and replace its guidance comments with concise, factual content. The body describes the **actual proposed changes and current evidence**, not just the original plan; update it as the diff or validation state changes.
+
+- **Summary:** state the problem and intended outcome; link the applicable Issue or accepted design contract when one exists.
+- **Changes and scope:** describe implemented behavior and material design decisions; identify preserved invariants or exclusions when they affect review.
+- **Validation:** report checks actually run and their observed results. Distinguish passed, failed, pending, skipped, blocked and not-run work; link relevant CI evidence and do not claim success for a different commit. For performance changes, show the same metrics before and after with measurement context and variance rather than claiming causality from one run.
+- **Risks and follow-up:** disclose known limitations, unverified acceptance, remaining work and operational or release boundaries when relevant. Write `None identified` if there are no known items; never silently describe unverified behavior as complete.
+
+Include screenshots or interaction evidence for visual changes, and production/rollback or approval boundaries for deployment changes, **when applicable**; do not create empty mandatory subsections for unrelated work. A knowingly unfinished implementation belongs in a Draft PR; pending CI alone does not make an otherwise complete implementation a draft. A PR is not merge-ready merely because the description is complete; follow the exact-HEAD verification and authorization requirements in [AGENTS.md](AGENTS.md).
+
+Use clear, scoped commit subjects; prefer `type(scope): summary` where appropriate. Do not add AI-generated-by or promotional footers, AI co-author trailers, or AI session links to commit messages or PR bodies. Preserve accurate Git author/committer identities, legitimate human co-authors and cryptographic signatures.
+
 ## Documentation
 
 Update the owning normative design document before implementing architectural changes. Classify it as normative, runbook, proposal or historical evidence according to [design authority](docs/architecture/DOCUMENTATION-AUTHORITY.sdoc). A code/design mismatch is a deviation until an explicit design change is approved.
