@@ -12,13 +12,14 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: c02ad2a8e9332151382a70c1dc1bff06
 STATEMENT: >>>
-**Normative lifecycle:** [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, Deployment lifecycle] defines cross-component admission, route selection, shared exclusion and recovery. [LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, Initial VM deployment], [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, Compatible backend updates], and [LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, system design] specify the approved state transitions. The implemented `bootstrap` operation and individually supported stages must conform to them.
+**規範的な配備契約:** [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 配備ライフサイクル] がコンポーネント横断の入場検査、経路選択、共通排他と復旧を所有する。[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, VM初回配備]、[LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 互換Backend更新]、[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム設計] が状態遷移を定める。既存 `bootstrap` stageと個別のAnsible stageはこれに適合しなければならない。
 
-初回R4〜R6および先行R8は **VM内の共通配備入口 → Ansible → rootless Podman Quadlet** とする。後続ActionsはAccess Service Auth、Tunnel、pinned OpenSSHを経て同一入口を起動する。 [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, Single Tunnel management and publication isolation] owns the migration, independent publication gate and acceptance. No pull updater, polling timer, signed release channel, custom reverse-proxy selector or alternate writer controller is maintained.
+初回R4〜R6と先行R8は **VM内の共通配備入口 → Ansible → rootless Podman Quadlet** とする。将来のActionsはAccess Service Auth、Tunnel、pin固定OpenSSHを経て同一入口を起動する。[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 単一Tunnelの管理経路と製品公開の分離] が移行、独立公開ゲート、受入を所有する。pull型Updater、polling timer、署名release channel、独自reverse proxy切替器、第二のwriter制御を設けない。
 
-The canonical production tasks are in [LINK: DOC-DEPLOYMENT-ANSIBLE-PUSH-DEPLOYMENT, Ansible] and the Quadlet definitions in [Quadlet](https://github.com/yohn-jp/codexia/blob/main/deploy/quadlet). The protected production workflow verifies a certified immutable Full GHCR digest and its provenance, serializes deployment under a rootless host lock, requires a verified encrypted backup for compatible image changes and probes readiness. Pull-request validation receives no production credentials.
+本番所望状態の正本は [LINK: DOC-DEPLOYMENT-ANSIBLE-PUSH-DEPLOYMENT, Ansible] と[Quadlet](https://github.com/yohn-jp/codexia/blob/main/deploy/quadlet)に置く。共通配備入口は認定済みの不変Full GHCR digestとprovenanceを照合し、rootless host lockの下で適用を直列化する。互換イメージ更新には検証済み暗号化バックアップを要求し、readinessを確認する。PR検証に本番資格を付与しない。
 
-**採用済み新構成:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrapとOpenTofu・PostgreSQL IaC] が専用VMの一時Node.js Bootstrap、公式cfによる資格委任、OpenTofuによるCodexia専用Cloudflare資源の宣言的収束、PostgreSQL pg State、ローカルAnsibleによる新規VM構築を所有する。初回AnsibleとGitHub Actionsからの本番Ansibleは**同じ既存Role/Playbook**を利用し、第二の所望状態を作らない。共有Cloudflare資源と通常Worker Version/Releaseは管理しない。Terraform CLIと旧cf CRUDは実装移行後に撤去する。R6/R8の配備処理はローカルで成立させ、後続Runnerは同一入口を呼び出す。Bootstrapは独自の本番Release/常駐主体にならない。
+**採用済みIaC境界:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, VM内BootstrapとOpenTofu] が一時Node.js Bootstrap、公式cf認証、Codexia専用Cloudflare資源のOpenTofu/HCL収束、専用PostgreSQL `pg` State、初回ローカルAnsibleを所有する。初回と将来Actionsは同じAnsible Role/Playbookと配備受付を共有し、第二の所望状態を作らない。共有Cloudflare資源と通常Worker Version/ReleaseはOpenTofuの対象外とする。Terraform CLIと旧cfによる直接CRUDは実装の移行後に撤去する。Bootstrapは常駐・独自Release主体にならない。
+
 <<<
 
 [[SECTION]]
@@ -65,7 +66,7 @@ Unsupported operations fail closed. The lifecycle fixture stage targets only a l
 
 Runtime state lives only in `~/.local/state/codexia-deploy`, with the host lock, deployment release record and interruption recovery intent. There is no polling journal or route selector.
 
-独立に確認したSSH host key、明示承認、exact-source製品契約と承認済み配備先identityから生成したローカルinventoryを要求する。後続Actionsのみmain限定の保護Environmentを追加する。 The VM generates internal credentials on approved fresh storage. No backup or recovery input is required for a genuine fresh R4–R6. Independent key custody and recovery acceptance follow normal Console availability; recovery of existing data uses the [LINK: DOC-DEPLOYMENT-BACKUP-通常運用のバックアップと災害復旧, independent recovery procedure]. Never put credentials or private keys in Git.
+独立に確認したSSH host key、明示承認、exact-source製品契約と配備先identityから生成したローカルinventoryを要求する。後続Actionsのみmain限定の保護Environmentを追加する。新規DB用の内部資格はVM上で保護して生成し、純新規R4〜R6にバックアップや復旧入力を要求しない。独立鍵管理と復旧受入は通常Consoleの利用開始後に行い、既存データの復旧は[LINK: DOC-DEPLOYMENT-BACKUP-通常運用のバックアップと災害復旧, 独立復旧手順]に従う。資格と秘密鍵をGitに保存しない。
 
 `bootstrap` runs `host`, `secrets`, `base`, and the approved `auth-runtime` tasks in order. It initializes the application schema from the reviewed immutable Full image before provisioning the auth schema on a pristine database. Complete the protected browser enrollment procedure before requesting activation. Full activation requires both protected first-install and database-use approvals and a certified image. [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT-first-application-activation, Push deployment]
 
