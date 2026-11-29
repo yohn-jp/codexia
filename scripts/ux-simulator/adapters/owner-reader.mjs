@@ -35,7 +35,7 @@ export function projectReader(source) {
   const publicReaderScreen = appRoute && component && apiRoute && shareMount ? {
     id: 'PUB-01', platform: 'reader', source: sourceRef(component), route: '/r/:module/:project/:slug',
     regions: [
-      { id: 'public-reader-header', role: 'navigation', label: '公開読書ビューと外観', source: sourceRef(sourceAt(source, shell, '<header className="public-module-header">')) },
+      { id: 'public-reader-header', role: 'navigation', label: '公開読書ビューと外観', source: sourceRef(sourceAt(source, shell, '<header className={`public-module-header ${styles.header}`}>')) },
       { id: 'public-content', role: 'content', label: 'share capabilityで公開された内容', source: sourceRef(sourceAt(source, publishing, 'function ShareReaderView({ source }: { source: PublicShareReaderSource })')) },
       { id: 'public-loading-state', role: 'status', label: '公開コンテンツ取得状態', source: sourceRef(sourceAt(source, shell, '公開コンテンツを読み込んでいます…')) },
     ],
