@@ -62,6 +62,7 @@ jobs:
           "$RUNNER_TEMP/codexia-ansible/bin/ansible-playbook" -i deploy/ansible/inventory.example.yml deploy/ansible/site.yml --syntax-check
           "$RUNNER_TEMP/codexia-ansible/bin/ansible-playbook" -i deploy/ansible/inventory.example.yml deploy/ansible/preflight-observe.yml --syntax-check
           "$RUNNER_TEMP/codexia-ansible/bin/python" -B -m unittest discover -s deploy/ansible -p 'test_candidate_identity.py'
+          "$RUNNER_TEMP/codexia-ansible/bin/python" -B -m unittest discover -s deploy/ansible -p 'test_profile_callback.py'
           python3 -B -m unittest discover -s deploy/ansible -p 'test_preflight_observe.py'
           ANSIBLE_PLAYBOOK="$RUNNER_TEMP/codexia-ansible/bin/ansible-playbook" bash deploy/ansible/test-base-secrets.sh
           ANSIBLE_PLAYBOOK="$RUNNER_TEMP/codexia-ansible/bin/ansible-playbook" bash deploy/ansible/test-inspect.sh
