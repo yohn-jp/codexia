@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,7 +25,6 @@ const githubPermissionNotice = "GitHub requires Metadata and Contents read, Repo
 
 const (
 	githubAppInstallationURL = "https://github.com/apps/codexiactl/installations/new"
-	githubAppSettingsURL     = "https://github.com/organizations/yohn-jp/settings/apps"
 	githubDeviceURL          = "https://github.com/login/device"
 	officialReleaseURL       = "https://github.com/" + officialDistribution + "/releases"
 )
@@ -32,7 +32,7 @@ const (
 func githubLogin(ctx context.Context, o operator, clientID string) (*githubControl, error) {
 	if !githubAppClientIDPattern.MatchString(clientID) {
 		return nil, needsAction("This build has no valid official GitHub App Client ID. Download the current verified release at " + officialReleaseURL +
-			". If the release is affected, ask the yohn-jp maintainer to check CODEXIACTL_GITHUB_APP_CLIENT_ID and the official App settings at " + githubAppSettingsURL)
+			". If the release is affected, ask the official App publisher to verify CODEXIACTL_GITHUB_APP_CLIENT_ID and its GitHub App registration")
 	}
 	o.Notice("First use only: install the official App for the intended codexia repository.")
 	if err := privateNotice(o, githubAppInstallationURL); err != nil {
@@ -147,7 +147,7 @@ func githubDeviceAccess(ctx context.Context, o operator, clientID string, client
 		return nil, githubDeviceError(ctx, err, "complete")
 	}
 	if tok.Expiry.IsZero() || !tok.Expiry.After(time.Now()) || !strings.HasPrefix(tok.AccessToken, "ghu_") {
-		return nil, needsAction("GitHub did not return an expiring GitHub App user access token. Ask the yohn-jp maintainer to check Expire user authorization tokens at " + githubAppSettingsURL)
+		return nil, needsAction("GitHub did not return an expiring GitHub App user access token. Ask the official App publisher to verify expiring user authorization tokens")
 	}
 	credential := []byte(tok.AccessToken)
 	tok.AccessToken = ""
@@ -222,12 +222,12 @@ func githubDeviceError(ctx context.Context, err error, phase string) error {
 
 func githubDeviceAppUnavailable() error {
 	return needsAction("GitHub could not authorize this release's App. Use the current verified release at " + officialReleaseURL +
-		" or ask the yohn-jp maintainer to check Device Flow and the Client ID at " + githubAppSettingsURL)
+		" or ask the official App publisher to verify Device Flow and the public Client ID")
 }
 
 func newGitHubControl(token []byte) (*githubControl, error) {
 	api := githubHTTPClient(20 * time.Second)
-	api.Transport = &githubAPITransport{next: http.DefaultTransport, token: token}
+	api.Transport = &githubReadRetryTransport{next: &githubAPITransport{next: http.DefaultTransport, token: token}}
 	client, err := github.NewClient(github.WithHTTPClient(api))
 	if err != nil {
 		return nil, errors.New("could not initialize the GitHub API client")
@@ -248,6 +248,49 @@ func (t *githubAPITransport) RoundTrip(req *http.Request) (*http.Response, error
 	request.Header.Set("Authorization", "Bearer "+string(t.token))
 	request.Header.Set("X-GitHub-Api-Version", "2026-03-10")
 	return t.next.RoundTrip(request)
+}
+
+// Only idempotent GitHub GETs may be retried. This transport protects the
+// entire authenticated API read surface, including workflow and Environment
+// observation, without ever replaying a secret write or workflow dispatch.
+type githubReadRetryTransport struct {
+	next http.RoundTripper
+}
+
+func (t *githubReadRetryTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	if request.Method != http.MethodGet || request.Body != nil {
+		return t.next.RoundTrip(request)
+	}
+	for attempt := 0; ; attempt++ {
+		response, err := t.next.RoundTrip(request)
+		if err != nil {
+			return response, err
+		}
+		status := response.StatusCode
+		if attempt == 2 || (status != http.StatusBadGateway && status != http.StatusServiceUnavailable &&
+			status != http.StatusGatewayTimeout && status != http.StatusTooManyRequests) {
+			return response, nil
+		}
+		delay := time.Duration(300*(1<<attempt)) * time.Millisecond
+		if raw := response.Header.Get("Retry-After"); raw != "" {
+			if seconds, err := strconv.ParseInt(raw, 10, 32); err == nil && seconds >= 0 {
+				delay = max(delay, time.Duration(seconds)*time.Second)
+			} else if until, err := http.ParseTime(raw); err == nil {
+				delay = max(delay, time.Until(until))
+			}
+		}
+		if delay > 3*time.Second {
+			return response, nil
+		}
+		_ = response.Body.Close()
+		timer := time.NewTimer(delay)
+		select {
+		case <-request.Context().Done():
+			timer.Stop()
+			return nil, request.Context().Err()
+		case <-timer.C:
+		}
+	}
 }
 
 func githubHTTPClient(timeout time.Duration) *http.Client {
