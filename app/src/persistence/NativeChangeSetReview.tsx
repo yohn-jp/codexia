@@ -917,15 +917,15 @@ export function NativeChangeSetReview({
                       >
                         {!canWrite ? '閲覧専用' : busy ? '処理中…' : '承認する'}
                       </Button>
-                      <button
+                      <Button
                         type="button"
+                        tone="dangerOutline"
                         data-ux-control="REV-02.A"
-                        className={styles.rejectAction}
                         disabled={!canWrite || busy || reviewNeedsRefresh}
                         onClick={() => void updateAfterAction(current.id, 'reject')}
                       >
                         却下する
-                      </button>
+                      </Button>
                     </>
                   )}
                   {current.status === 'approved' && (

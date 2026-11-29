@@ -503,15 +503,3 @@ export const actionsNote = style({
   fontSize: '0.82rem',
   lineHeight: '1.5',
 });
-export const rejectAction = style({
-  minHeight: '2.75rem',
-  padding: '0.55rem 0.9rem',
-  border: '1px solid var(--error-border)',
-  borderRadius: '0.4rem',
-  color: 'var(--error-text)',
-  background: 'transparent',
-  cursor: 'pointer',
-  selectors: {
-    '&:hover:not(:disabled)': { background: 'var(--error-bg)' },
-  },
-});
