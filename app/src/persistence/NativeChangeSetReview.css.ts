@@ -71,23 +71,7 @@ export const toolbar = style({
 });
 export const toolbarLabel = style({ flex: '1 1 auto', color: 'var(--accent-strong)', fontWeight: '650' });
 export const toolbarStatus = style({ flex: '1 1 100%' });
-export const refreshButton = style({
-  minHeight: '2.5rem',
-  padding: '0.35rem 0.7rem',
-  border: '1px solid var(--line)',
-  borderRadius: '0.4rem',
-  color: 'var(--ink)',
-  background: 'var(--paper)',
-  fontSize: '0.82rem',
-  cursor: 'pointer',
-  selectors: {
-    '&:hover:not(:disabled)': {
-      borderColor: 'var(--accent)',
-      color: 'var(--accent-strong)',
-      background: 'var(--surface-selected)',
-    },
-  },
-});
+export const refreshButton = style({ fontSize: '0.82rem' });
 
 export const notice = recipe({
   variants: {
@@ -502,4 +486,16 @@ export const actionsNote = style({
   color: 'var(--muted)',
   fontSize: '0.82rem',
   lineHeight: '1.5',
+});
+
+/** 却下する: a bordered destructive outline on a transparent surface, sized like the workspace control. */
+export const rejectAction = style({
+  minBlockSize: '2.75rem',
+  paddingBlock: '0.35rem',
+  paddingInline: '0.65rem',
+  border: '1px solid var(--input-border)',
+  borderRadius: '0.35rem',
+  color: 'var(--error-text)',
+  background: 'transparent',
+  selectors: { '&:hover:not(:disabled)': { background: 'var(--error-bg)' } },
 });

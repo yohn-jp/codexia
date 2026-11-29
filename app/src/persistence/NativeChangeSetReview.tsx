@@ -572,9 +572,9 @@ export function NativeChangeSetReview({
       </header>
       <div className={`native-review-toolbar ${styles.toolbar}`}>
         <span className={styles.toolbarLabel}>この作品の変更記録</span>
-        <button type="button" className={styles.refreshButton} disabled={busy} onClick={() => load(selectedId)}>
+        <Button tone="outline" size="control" type="button" className={styles.refreshButton} disabled={busy} onClick={() => load(selectedId)}>
           最新状態を再確認
-        </button>
+        </Button>
         {loading && (
           <span role="status" className={styles.toolbarStatus}>
             提案を読み込んでいます。
@@ -664,7 +664,7 @@ export function NativeChangeSetReview({
                 const target = operation ? [...new Set(item.operations.map(operationTarget))].join(' / ') : '提案payloadを確認してください';
                 return (
                   <li key={item.id} className={styles.changesetItem}>
-                    <button
+                    <Button tone="outline" size="control"
                       type="button"
                       className={`native-changeset-select ${styles.changesetSelect}`}
                       data-ux-control="REV-01.A"
@@ -685,7 +685,7 @@ export function NativeChangeSetReview({
                       <span className={styles.idToken} aria-hidden="true">
                         {item.id}
                       </span>
-                    </button>
+                    </Button>
                   </li>
                 );
               })}
@@ -817,14 +817,14 @@ export function NativeChangeSetReview({
                       )}
                       {operation.type === 'evidence.anchor.save' && (
                         <div className={styles.evidence}>
-                          <button
+                          <Button tone="outline" size="control"
                             type="button"
                             className={`quiet-button ${styles.evidenceAction}`}
                             disabled={busy || loading}
                             onClick={() => void inspectSource(operation.command, current.id + ':' + index)}
                           >
                             引用元Revisionを確認
-                          </button>
+                          </Button>
                           {sourceQuote?.key === current.id + ':' + index && (
                             <div className={styles.quote}>
                               <q className={styles.quoteText}>{sourceQuote.quote}</q>
@@ -832,7 +832,7 @@ export function NativeChangeSetReview({
                                 Revision: <code>{operation.command.revisionId}</code> · {operation.command.status}
                               </p>
                               {onOpenSource && (
-                                <button
+                                <Button tone="outline" size="control"
                                   type="button"
                                   className={`quiet-button ${styles.evidenceAction}`}
                                   onClick={() =>
@@ -840,7 +840,7 @@ export function NativeChangeSetReview({
                                   }
                                 >
                                   原稿で確認
-                                </button>
+                                </Button>
                               )}
                             </div>
                           )}
@@ -909,7 +909,7 @@ export function NativeChangeSetReview({
                   {current.status === 'proposed' && (
                     <>
                       <p className={styles.actionsNote}>承認後も正本は変わりません。適用前に同じ提案の内容とversionを再確認します。</p>
-                      <Button
+                      <Button tone="outline" size="control"
                         type="button"
                         data-ux-control="REV-02.A"
                         disabled={!canWrite || busy || reviewNeedsRefresh}
@@ -917,21 +917,21 @@ export function NativeChangeSetReview({
                       >
                         {!canWrite ? '閲覧専用' : busy ? '処理中…' : '承認する'}
                       </Button>
-                      <Button
+                      <button
                         type="button"
-                        tone="dangerOutline"
+                        className={styles.rejectAction}
                         data-ux-control="REV-02.A"
                         disabled={!canWrite || busy || reviewNeedsRefresh}
                         onClick={() => void updateAfterAction(current.id, 'reject')}
                       >
                         却下する
-                      </Button>
+                      </button>
                     </>
                   )}
                   {current.status === 'approved' && (
                     <>
                       <p className={styles.actionsNote}>承認済みです。適用まではPostgreSQLの正本は変更されません。</p>
-                      <Button
+                      <Button tone="outline" size="control"
                         type="button"
                         data-ux-control="REV-02.A"
                         disabled={!canWrite || busy || reviewNeedsRefresh}
