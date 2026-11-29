@@ -53,6 +53,11 @@ jobs:
         with:
           node-version: '24.22.3'
       - name: Load reviewed production OAuth settings
+        env:
+          CODEXIA_CONFIGURATION_MODE: repository
+          CODEXIA_PUBLIC_ORIGIN: ${{ vars.CODEXIA_PUBLIC_ORIGIN }}
+          CODEXIA_MANAGEMENT_HOSTNAME: ${{ vars.CODEXIA_MANAGEMENT_HOSTNAME }}
+          GH_TOKEN: ${{ github.token }}
         run: node scripts/deployment/bootstrap/public-env.mjs
       - name: Verify the selected production Cloudflare ingress
         env:
@@ -85,6 +90,11 @@ jobs:
         with:
           node-version: '24.22.3'
       - name: Load reviewed production OAuth settings
+        env:
+          CODEXIA_CONFIGURATION_MODE: repository
+          CODEXIA_PUBLIC_ORIGIN: ${{ vars.CODEXIA_PUBLIC_ORIGIN }}
+          CODEXIA_MANAGEMENT_HOSTNAME: ${{ vars.CODEXIA_MANAGEMENT_HOSTNAME }}
+          GH_TOKEN: ${{ github.token }}
         run: node scripts/deployment/bootstrap/public-env.mjs
       - name: Install frozen evidence-reader dependencies
         run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
@@ -127,6 +137,11 @@ jobs:
         with:
           node-version: '24.22.3'
       - name: Load reviewed production OAuth settings
+        env:
+          CODEXIA_CONFIGURATION_MODE: repository
+          CODEXIA_PUBLIC_ORIGIN: ${{ vars.CODEXIA_PUBLIC_ORIGIN }}
+          CODEXIA_MANAGEMENT_HOSTNAME: ${{ vars.CODEXIA_MANAGEMENT_HOSTNAME }}
+          GH_TOKEN: ${{ github.token }}
         run: node scripts/deployment/bootstrap/public-env.mjs
       - name: Install checksum-pinned cloudflared client
         run: bash scripts/deployment/ssh/install-cloudflared.sh
@@ -213,6 +228,11 @@ jobs:
         with:
           node-version: '24.22.3'
       - name: Load reviewed production OAuth settings
+        env:
+          CODEXIA_CONFIGURATION_MODE: repository
+          CODEXIA_PUBLIC_ORIGIN: ${{ vars.CODEXIA_PUBLIC_ORIGIN }}
+          CODEXIA_MANAGEMENT_HOSTNAME: ${{ vars.CODEXIA_MANAGEMENT_HOSTNAME }}
+          GH_TOKEN: ${{ github.token }}
         run: node scripts/deployment/bootstrap/public-env.mjs
       - name: Install frozen evidence-reader dependencies
         run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts

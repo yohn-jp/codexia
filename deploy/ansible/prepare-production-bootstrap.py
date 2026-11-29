@@ -140,7 +140,7 @@ def prepare(env: dict[str, str]) -> dict[str, str]:
     root.mkdir(mode=0o700)
     control = root / "control"
     control.mkdir(mode=0o700)
-    profile = json.loads(Path(__file__).resolve().parents[1].joinpath("production.json").read_text(encoding="utf-8"))
+    profile = json.loads(Path(__file__).resolve().parents[1].joinpath("product-contract.json").read_text(encoding="utf-8"))
     vars_ = {
         "codexia_service_user": "codexia", "codexia_service_group": "codexia",
         "codexia_service_home": "/home/codexia", "codexia_service_uid": profile["serviceUid"],
@@ -155,11 +155,11 @@ def prepare(env: dict[str, str]) -> dict[str, str]:
             "codexia_secrets_approved": True, "codexia_base_approved": True, "codexia_auth_runtime_approved": True,
             "codexia_managed_bootstrap_secrets": True,
             "codexia_deploy_ssh_public_key": runtime_key,
-            "codexia_public_origin": profile["publicOrigin"],
-            "codexia_api_audience": profile["publicOrigin"] + "/api",
+            "codexia_public_origin": required(env, "CODEXIA_PUBLIC_ORIGIN"),
+            "codexia_api_audience": required(env, "CODEXIA_PUBLIC_ORIGIN") + "/api",
             "codexia_oauth_introspection_client_id": profile["introspectionClientId"],
             "codexia_oauth_owner_client_ids": profile["webClientId"] + "," + profile["iosClientId"],
-            "codexia_owner_setup_web_redirect_uris": [profile["publicOrigin"] + profile["desktopCallbackPath"]],
+            "codexia_owner_setup_web_redirect_uris": [required(env, "CODEXIA_PUBLIC_ORIGIN") + profile["desktopCallbackPath"]],
         })
     if operation == "owner-setup":
         recipient = required(env, "CODEXIA_OWNER_SETUP_AGE_RECIPIENT")

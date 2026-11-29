@@ -343,7 +343,7 @@ export function createVerificationPlan({ files, event, sha, base = null }) {
       if (file === 'cmd/codexiactl/release-contract.json' || operationalRootPaths.has(file)) add('unit-root');
       continue;
     }
-    if (codexiactlSpecifications.has(file) || file === 'deploy/production.json' ||
+    if (codexiactlSpecifications.has(file) || file === 'deploy/product-contract.json' ||
         /^deploy\/cloudflare\/[^/]+\.json$/u.test(file) ||
         /^\.github\/workflows\/(?:production-bootstrap|production-preflight|frontend-release|publish-codexiactl)\.yml$/u.test(file)) {
       add('codexiactl-linux');

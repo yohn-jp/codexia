@@ -105,7 +105,7 @@ test('the same public Web OAuth settings govern promotion, fallback builds, and 
   const staticAcceptance = workflow.jobs.build.steps.find(step => step.run?.includes('oauth-static-smoke.mjs'));
   assert.ok(staticAcceptance);
   assert.equal(staticAcceptance.if, undefined);
-  for (const path of ['deploy/production.json', 'scripts/deployment/bootstrap/public-env.mjs',
+  for (const path of ['deploy/product-contract.json', 'scripts/deployment/bootstrap/public-env.mjs',
     'scripts/build/frontend/oauth-config.mjs', 'scripts/build/frontend/oauth-config.test.mjs']) {
     assert.ok(workflow.on.pull_request.paths.includes(path), path);
   }

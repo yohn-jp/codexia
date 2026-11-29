@@ -56,7 +56,7 @@ on:
       - 'packages/persistence-contracts/src/**'
       - deploy/cloudflare/**
       - deploy/frontend-compatibility.json
-      - deploy/production.json
+      - deploy/product-contract.json
       - scripts/deployment/bootstrap/public-env.mjs
       - scripts/ci/impact/contract.mjs
       - scripts/ci/evidence/artifact-selection.mjs
@@ -189,6 +189,11 @@ jobs:
         with:
           node-version: '24.22.3'
       - name: Load reviewed production OAuth settings
+        env:
+          CODEXIA_CONFIGURATION_MODE: ${{ github.event_name == 'pull_request' && 'fixture' || 'repository' }}
+          CODEXIA_PUBLIC_ORIGIN: ${{ github.event_name == 'pull_request' && 'https://codexia.example.test' || vars.CODEXIA_PUBLIC_ORIGIN }}
+          CODEXIA_MANAGEMENT_HOSTNAME: ${{ github.event_name == 'pull_request' && 'codexia-ssh.example.test' || vars.CODEXIA_MANAGEMENT_HOSTNAME }}
+          GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
         run: node scripts/deployment/bootstrap/public-env.mjs
       - name: Install frozen CI evidence dependencies
         run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
@@ -251,6 +256,11 @@ jobs:
         with:
           node-version: '24.22.3'
       - name: Load reviewed production OAuth settings
+        env:
+          CODEXIA_CONFIGURATION_MODE: ${{ github.event_name == 'pull_request' && 'fixture' || 'repository' }}
+          CODEXIA_PUBLIC_ORIGIN: ${{ github.event_name == 'pull_request' && 'https://codexia.example.test' || vars.CODEXIA_PUBLIC_ORIGIN }}
+          CODEXIA_MANAGEMENT_HOSTNAME: ${{ github.event_name == 'pull_request' && 'codexia-ssh.example.test' || vars.CODEXIA_MANAGEMENT_HOSTNAME }}
+          GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
         run: node scripts/deployment/bootstrap/public-env.mjs
       - name: Prepare locked pnpm toolchain
         run: |
@@ -346,6 +356,11 @@ jobs:
         with:
           node-version: '24.22.3'
       - name: Load reviewed production OAuth settings
+        env:
+          CODEXIA_CONFIGURATION_MODE: ${{ github.event_name == 'pull_request' && 'fixture' || 'repository' }}
+          CODEXIA_PUBLIC_ORIGIN: ${{ github.event_name == 'pull_request' && 'https://codexia.example.test' || vars.CODEXIA_PUBLIC_ORIGIN }}
+          CODEXIA_MANAGEMENT_HOSTNAME: ${{ github.event_name == 'pull_request' && 'codexia-ssh.example.test' || vars.CODEXIA_MANAGEMENT_HOSTNAME }}
+          GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
         run: node scripts/deployment/bootstrap/public-env.mjs
       - name: Install frozen CI evidence dependencies
         run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
@@ -457,6 +472,11 @@ jobs:
         with:
           node-version: '24.22.3'
       - name: Load reviewed production OAuth settings
+        env:
+          CODEXIA_CONFIGURATION_MODE: ${{ github.event_name == 'pull_request' && 'fixture' || 'repository' }}
+          CODEXIA_PUBLIC_ORIGIN: ${{ github.event_name == 'pull_request' && 'https://codexia.example.test' || vars.CODEXIA_PUBLIC_ORIGIN }}
+          CODEXIA_MANAGEMENT_HOSTNAME: ${{ github.event_name == 'pull_request' && 'codexia-ssh.example.test' || vars.CODEXIA_MANAGEMENT_HOSTNAME }}
+          GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
         run: node scripts/deployment/bootstrap/public-env.mjs
       - name: Install frozen evidence-reader dependencies
         run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
