@@ -247,8 +247,11 @@ func planExistingProbeSelector(s managedEdgeSpec, state managedEdgeInventory, po
 		return errors.New("Cloudflare probe credential cannot be verified in the selected account")
 	}
 	fullPolicy := slices.IndexFunc(state.Policies, func(p managedEdgePolicy) bool { return p.ID == policy.ID })
-	if fullPolicy < 0 || state.Policies[fullPolicy].Name == "" || state.Policies[fullPolicy].AccountID != "" &&
-		state.Policies[fullPolicy].AccountID != s.AccountID {
+	if fullPolicy < 0 || state.Policies[fullPolicy].Name == "" ||
+		!reflect.DeepEqual(state.Policies[fullPolicy].Include, policy.Include) ||
+		state.Policies[fullPolicy].Decision != policy.Decision ||
+		len(state.Policies[fullPolicy].Require) != 0 || len(state.Policies[fullPolicy].Exclude) != 0 ||
+		state.Policies[fullPolicy].AccountID != "" && state.Policies[fullPolicy].AccountID != s.AccountID {
 		return errors.New("Cloudflare probe policy is not a verified account-owned reusable policy")
 	}
 	key := "converge identity-probe policy selector"
