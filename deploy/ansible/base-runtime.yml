@@ -218,13 +218,13 @@
   ansible.builtin.stat:
     path: /etc/codexia/postgres/010-create-app-role.sh
     follow: false
-    checksum_algorithm: sha1
+    checksum_algorithm: sha256
   register: base_runtime_existing_init_script
 - name: Reject a symlinked or special existing PostgreSQL initializer
   ansible.builtin.assert:
     that:
       - not base_runtime_existing_init_script.stat.exists or ((base_runtime_existing_init_script.stat.isreg | default(false)) and not (base_runtime_existing_init_script.stat.islnk | default(false)))
-      - not base_runtime_existing_init_script.stat.exists or base_runtime_existing_init_script.stat.checksum == (lookup('ansible.builtin.file', repo_root + '/deploy/postgres/010-create-app-role.sh', rstrip=false) | hash('sha1'))
+      - not base_runtime_existing_init_script.stat.exists or base_runtime_existing_init_script.stat.checksum == (lookup('ansible.builtin.file', repo_root + '/deploy/postgres/010-create-app-role.sh', rstrip=false) | hash('sha256'))
     fail_msg: The PostgreSQL initializer must be a regular file, not a symlink or special file.
 - name: Ensure the PostgreSQL config parent is traversable by the rootless service account
   become: true
@@ -278,14 +278,14 @@
   ansible.builtin.stat:
     path: /etc/codexia/postgres/010-create-app-role.sh
     follow: false
-    checksum_algorithm: sha1
+    checksum_algorithm: sha256
   register: base_runtime_init_script
 - name: Reject an unexpected existing PostgreSQL initializer
   ansible.builtin.assert:
     that:
       - base_runtime_init_script.stat.mode == '0555'
       - base_runtime_init_script.stat.pw_name == codexia_service_user
-      - base_runtime_init_script.stat.checksum == (lookup('ansible.builtin.file', repo_root + '/deploy/postgres/010-create-app-role.sh', rstrip=false) | hash('sha1'))
+      - base_runtime_init_script.stat.checksum == (lookup('ansible.builtin.file', repo_root + '/deploy/postgres/010-create-app-role.sh', rstrip=false) | hash('sha256'))
     fail_msg: Existing PostgreSQL init script differs from the canonical initializer; it was not overwritten.
 - name: Install missing canonical network, volume, and database Quadlets
   ansible.builtin.copy:
@@ -308,7 +308,6 @@
   ansible.builtin.systemd_service:
     scope: user
     daemon_reload: true
-  changed_when: false
   when: >-
     (base_runtime_quadlet_copies.results | selectattr('changed', 'equalto', true) | list | length > 0) or
     base_runtime_db_service.rc == 4
