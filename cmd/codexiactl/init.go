@@ -356,6 +356,10 @@ func (c *workflowController) reconcilePrevious(ctx context.Context, gh *githubCo
 
 func (c *workflowController) recordSuccessfulOperation(operation string, id int64) {
 	switch operation {
+	case "verification":
+		c.state.CertifiedConfigSHA = c.sha
+		c.state.CertifiedConfigID = c.state.ConfigIdentity
+		c.state.CertifiedConfigRunID = id
 	case "frontend":
 		c.state.FrontendRunID = id
 	case "owner-setup":
@@ -434,6 +438,9 @@ func (c *workflowController) requireIdle(ctx context.Context, gh *githubControl)
 }
 
 func (c *workflowController) install(ctx context.Context, gh *githubControl, settings productionContract) error {
+	if err := c.ensureFrontendCertification(ctx, gh); err != nil {
+		return err
+	}
 	reportStage(c.operator, managementStage, "Check pinned administrator SSH and sudo through GitHub Actions, then inspect the certified pair")
 	if err := requireApproval(c.operator, "Run the protected read-only administrator SSH and sudo check?"); err != nil {
 		return err

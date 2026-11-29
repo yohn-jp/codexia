@@ -19,7 +19,7 @@ import (
 	"github.com/google/go-github/v93/github"
 )
 
-var githubWorkflows = []string{"production-bootstrap.yml", "production-preflight.yml", "frontend-release.yml"}
+var githubWorkflows = []string{"production-bootstrap.yml", "production-preflight.yml", "frontend-release.yml", "verify.yml"}
 
 var (
 	errGitHubDispatchUnknown = errors.New("GitHub dispatch outcome is unknown; reconcile the operation before retrying")
@@ -62,6 +62,9 @@ func githubWorkflowAllowed(file string) bool {
 
 func githubDispatchAllowed(file string, inputs map[string]string) bool {
 	switch file {
+	case "verify.yml":
+		return len(inputs) == 1 && inputs["configuration_identity"] != "" &&
+			checkpointHost.MatchString(inputs["configuration_identity"])
 	case "production-bootstrap.yml":
 		switch inputs["mode"] {
 		case "preflight":

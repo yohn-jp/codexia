@@ -40,6 +40,9 @@ type checkpoint struct {
 	HostID                string                          `json:"hostId"`
 	MainSHA               string                          `json:"mainSha"`
 	ConfigIdentity        string                          `json:"configIdentity,omitempty"`
+	CertifiedConfigSHA    string                          `json:"certifiedConfigSha,omitempty"`
+	CertifiedConfigID     string                          `json:"certifiedConfigId,omitempty"`
+	CertifiedConfigRunID  int64                           `json:"certifiedConfigRunId,omitempty"`
 	Operation             string                          `json:"operation,omitempty"`
 	StartedAt             time.Time                       `json:"startedAt,omitzero"`
 	RunID                 int64                           `json:"runId,omitzero"`
@@ -252,6 +255,12 @@ func (c checkpoint) validFor(hostID string) bool {
 	}
 	if c.ConfigIdentity != "" && !checkpointHost.MatchString(c.ConfigIdentity) {
 		return false
+	}
+	if c.CertifiedConfigSHA != "" || c.CertifiedConfigID != "" || c.CertifiedConfigRunID != 0 {
+		if !checkpointSource.MatchString(c.CertifiedConfigSHA) ||
+			!checkpointHost.MatchString(c.CertifiedConfigID) || c.CertifiedConfigRunID < 1 {
+			return false
+		}
 	}
 	if c.Operation != "" && !checkpointOperation.MatchString(c.Operation) {
 		return false
