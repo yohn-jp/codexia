@@ -61,7 +61,7 @@ func githubLogin(ctx context.Context, o operator, clientID string) (*githubContr
 	return control, nil
 }
 
-func (g *githubControl) selectTarget(ctx context.Context, o operator, vm vmObservation, state checkpoint) (productionContract, error) {
+func (g *githubControl) selectTarget(ctx context.Context, o operator, vm vmObservation, state checkpoint, collect bool) (productionContract, error) {
 	candidates, err := g.discoverTargets(ctx)
 	if err != nil {
 		return productionContract{}, err
@@ -78,9 +78,41 @@ func (g *githubControl) selectTarget(ctx context.Context, o operator, vm vmObser
 	if err != nil {
 		return productionContract{}, err
 	}
+	observed, err := g.readRepositoryDeploymentConfig(ctx)
+	if err != nil {
+		return productionContract{}, err
+	}
+	settings.observedConfig = observed
+	desired := observed
+	if observed.PublicOrigin != nil && !validPublicOrigin(*observed.PublicOrigin) ||
+		observed.ManagementHostname != nil && !validDNSHostname(*observed.ManagementHostname) {
+		return productionContract{}, refused("Repository Variables contain an invalid value; initial configuration cannot overwrite it")
+	}
+	if observed.PublicOrigin == nil || observed.ManagementHostname == nil {
+		o.Notice("Repository Variables are incomplete. Only missing inputs may be supplied.")
+		if collect {
+			desired, err = collectRepositoryDeploymentConfig(o, observed)
+			if err != nil {
+				return productionContract{}, err
+			}
+		}
+	}
+	settings.configuration = desired
+	if desired.PublicOrigin != nil {
+		settings.PublicOrigin = *desired.PublicOrigin
+	}
+	if desired.ManagementHostname != nil {
+		settings.ManagementHostname = *desired.ManagementHostname
+	}
+	if desired.PublicOrigin != nil && desired.ManagementHostname != nil {
+		settings.configIdentity, err = desired.identity(g.target)
+		if err != nil {
+			return productionContract{}, err
+		}
+	}
 	reportResult(o, headingText, "Deployment target")
-	o.Notice(fmt.Sprintf("Repository: %s\nOwner / repository / installation IDs: %d / %d / %d\nGitHub user: %s\nProtected main: %s\nPublic origin: %s\nVM: %s",
-		g.target.FullName(), g.target.OwnerID, g.target.RepoID, g.target.InstallationID, g.actor, sha, settings.PublicOrigin, vm.HostID))
+	o.Notice(fmt.Sprintf("Repository: %s\nOwner / repository / installation IDs: %d / %d / %d\nGitHub user: %s\nProtected main: %s\nRepository Variables public origin: %s\nRepository Variables management hostname: %s\nConfiguration identity: %s\nVM: %s",
+		g.target.FullName(), g.target.OwnerID, g.target.RepoID, g.target.InstallationID, g.actor, sha, settings.PublicOrigin, settings.ManagementHostname, settings.configIdentity, vm.HostID))
 	if err := requireConfirmation(o, "Confirm the observed deployment repository and VM?"); err != nil {
 		return productionContract{}, err
 	}

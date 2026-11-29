@@ -79,6 +79,7 @@ type workflowController struct {
 	state               checkpoint
 	settingsWindow      *githubSecretWriteWindow
 	sha, hostID, origin string
+	configuration      *repositoryDeploymentConfig
 }
 
 func (t githubTarget) runLink(id int64) string {
@@ -97,6 +98,21 @@ func (c *workflowController) currentMain(ctx context.Context) error {
 	if current != c.sha || !sourceHash.MatchString(current) {
 		return refused("GitHub main advanced. Re-observe the target before approving any operation")
 	}
+	if c.configuration != nil {
+		reader, ok := c.github.(interface {
+			readRepositoryDeploymentConfig(context.Context) (repositoryDeploymentConfig, error)
+		})
+		if !ok {
+			return refused("Repository Variables observation is unavailable")
+		}
+		actual, err := reader.readRepositoryDeploymentConfig(ctx)
+		if err != nil {
+			return err
+		}
+		if !sameRepositoryDeploymentConfig(actual, *c.configuration) {
+			return refused("Repository Variables changed after target confirmation; reobserve before any operation")
+		}
+	}
 	return nil
 }
 
@@ -106,6 +122,15 @@ func (c *workflowController) dispatch(ctx context.Context, operation string, inp
 	}
 	if err := c.currentMain(ctx); err != nil {
 		return 0, err
+	}
+	if c.configuration != nil {
+		identity, err := c.configuration.identity(c.target)
+		if err != nil {
+			return 0, err
+		}
+		if identity != c.state.ConfigIdentity {
+			return 0, refused("The selected configuration does not match the checkpoint")
+		}
 	}
 	spec, ok := operations[operation]
 	if !ok {

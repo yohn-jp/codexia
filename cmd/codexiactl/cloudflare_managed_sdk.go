@@ -343,9 +343,9 @@ func (p managedEdgeProvider) createWorker(ctx context.Context) error {
 	return nil
 }
 
-func (o *cloudflareObservation) converge(ctx context.Context, snapshot githubSnapshot, guard func(context.Context) error) (resultErr error) {
+func (o *cloudflareObservation) converge(ctx context.Context, snapshot githubSnapshot, guard func(context.Context) error, registerConfiguration func() error) (resultErr error) {
 	p := o.managed
-	if p == nil || guard == nil {
+	if p == nil || guard == nil || registerConfiguration == nil {
 		return errors.New("cloudflare convergence requires a guarded provider session")
 	}
 	settings := productionContract{PublicOrigin: o.target.Origin, ManagementHostname: p.spec.ManagementHost}
@@ -386,16 +386,26 @@ func (o *cloudflareObservation) converge(ctx context.Context, snapshot githubSna
 		return err
 	}
 	p.spec = spec
+	registered := false
 	o.Plan, err = reconcileManagedEdge(ctx, p, spec, func(plan []string) error {
 		o.operator.Notice("Cloudflare edge plan for repository " + spec.Repository.FullName() + ", account " + spec.AccountID +
 			", zone " + spec.ZoneID + ":\n- " + strings.Join(plan, "\n- "))
 		if err := requireApproval(o.operator, "Apply this Cloudflare edge plan while the publication gate is closed?"); err != nil {
 			return err
 		}
+		if err := registerConfiguration(); err != nil {
+			return err
+		}
+		registered = true
 		return o.prepareManagedWriters(ctx, plan, guard)
 	}, guard)
 	if err != nil {
 		return err
+	}
+	if !registered {
+		if err := registerConfiguration(); err != nil {
+			return err
+		}
 	}
 	return o.finalizeManagedObservation(ctx, spec)
 }
