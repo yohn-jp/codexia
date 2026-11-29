@@ -146,10 +146,18 @@ func supportsForms(fd int) bool {
 
 // Request the background only once per controlling-terminal session. Repeated
 // focus queries extend Bubble Tea's shutdown reply-drain window over SSH.
-type backgroundAwareField struct{ huh.Field }
+type backgroundAwareField struct {
+	huh.Field
+	requested *bool
+}
 
 func (f backgroundAwareField) Focus() tea.Cmd {
-	return tea.Batch(f.Field.Focus(), tea.RequestBackgroundColor)
+	cmd := f.Field.Focus()
+	if *f.requested {
+		return cmd
+	}
+	*f.requested = true
+	return tea.Batch(cmd, tea.RequestBackgroundColor)
 }
 
 func (t *terminal) runForm(fields ...huh.Field) error {
@@ -210,8 +218,7 @@ func (t *terminal) runForm(fields ...huh.Field) error {
 	} else if !t.backgroundRequested && len(fields) > 0 {
 		// The first focused field requests the background. Subsequent fields and
 		// forms reuse the observed palette; an unanswered query is not retried.
-		t.backgroundRequested = true
-		fields[0] = backgroundAwareField{fields[0]}
+		fields[0] = backgroundAwareField{Field: fields[0], requested: &t.backgroundRequested}
 	}
 	form := huh.NewForm(huh.NewGroup(fields...)).
 		WithProgramOptions(program...).
