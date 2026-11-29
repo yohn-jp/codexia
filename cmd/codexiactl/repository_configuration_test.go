@@ -99,6 +99,19 @@ func TestRepositoryDeploymentConfigIdentityBindsBothHostnamesAndRepository(t *te
 	}
 }
 
+// Shared with scripts/deployment/bootstrap/public-env.test.mjs. The digest
+// is the independently specified canonical JSON wire format, not a test
+// copied from either implementation's return value.
+func TestRepositoryDeploymentIdentityMatchesProtectedWorkflow(t *testing.T) {
+	t.Parallel()
+	origin, management := "https://codexia.example.test", "codexia-ssh.example.test"
+	config := repositoryDeploymentConfig{PublicOrigin: &origin, ManagementHostname: &management}
+	target := githubTarget{Owner: "yohn-jp", OwnerID: 299811358, RepoID: 1450072993, InstallationID: 186663740}
+	digest, err := config.identity(target)
+	require.NoError(t, err)
+	require.Equal(t, "c479d536b47898ad1a999923e75a1b483b08288c10dab10d4dc634acde80e121", digest)
+}
+
 func TestRepositoryDeploymentConfigPaginationIsCompleteAndFailClosed(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
