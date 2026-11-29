@@ -1,9 +1,11 @@
 stateDiagram-v2
     [*] --> SSHReady
-    SSHReady --> HostReady : inspectとbootstrap承認
-    HostReady --> DataReady : secrets/baseを収束
-    DataReady --> SetupPending : 空DB・明示的に新規構築
-    DataReady --> RestorePending : 既存状態・復旧を要求
+    SSHReady --> HostReady : 一時Node.js Bootstrap・GitHub App/cf認証・初回承認
+    HostReady --> DataReady : VMローカルAnsible host/secrets/base・PostgreSQL17
+    DataReady --> StateReady : pg専用DB/Roleを準備・Stateを観測
+    StateReady --> EdgeReady : cf短寿命Token・OpenTofu import/plan/承認apply
+    EdgeReady --> SetupPending : 空の製品DB・明示的な新規構築
+    EdgeReady --> RestorePending : 既存製品DB・復旧を要求
     RestorePending --> OwnerReady : owner/認証/業務DBを同一性検証
     RestorePending --> Blocked : バックアップ・secret不足
     SetupPending --> SetupExposed : 256-bit grant・setup-only API・edge保護確認
@@ -13,7 +15,8 @@ stateDiagram-v2
     ActivationPending --> Active : 保護された初回activation・既存互換Frontendを確認
     Active --> Accepted : Console設定・保全 / 公開経路・再起動・独立restore実測
     SSHReady --> Blocked : 接続・ホスト証明失敗
-    DataReady --> Blocked : 不明なDB・migration不一致
+    DataReady --> Blocked : 不明な製品DB・migration不一致
+    StateReady --> Blocked : Cloudflare資源の所有先不明・State不一致
     ActivationPending --> Blocked : 証明・承認不足 / 既存データ復旧不整合
     Blocked --> RestorePending : 既存データなら復旧専用
     Blocked --> SetupPending : 新規と空DBを再確認・承認
