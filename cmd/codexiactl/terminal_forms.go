@@ -121,7 +121,7 @@ func (f backgroundAwareField) Focus() tea.Cmd {
 	return tea.Batch(f.Field.Focus(), tea.RequestBackgroundColor)
 }
 
-func (t *terminal) runForm(field huh.Field) error {
+func (t *terminal) runForm(fields ...huh.Field) error {
 	if err := t.ctx.Err(); err != nil {
 		return err
 	}
@@ -173,9 +173,11 @@ func (t *terminal) runForm(field huh.Field) error {
 		}
 		program = append(program, tea.WithEnvironment(env))
 	} else {
-		field = backgroundAwareField{field}
+		for i, field := range fields {
+			fields[i] = backgroundAwareField{field}
+		}
 	}
-	form := huh.NewForm(huh.NewGroup(field)).
+	form := huh.NewForm(huh.NewGroup(fields...)).
 		WithProgramOptions(program...).
 		WithInput(file).
 		WithOutput(file).
