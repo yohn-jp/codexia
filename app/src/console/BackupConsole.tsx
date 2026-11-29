@@ -4,6 +4,7 @@ import { BackupOverview } from './BackupOverview';
 import { useBackupRead } from './backup-actions';
 import { type BackupRun, backupConsoleClient, backupId } from './backup-client';
 import * as styles from './backup-console.css';
+import * as consoleStyles from './console.css';
 import {
   BackupDetails,
   BackupFeedback,
@@ -88,7 +89,7 @@ export function BackupHistory({ href, onReauthenticate }: { href: BackupHref; on
               {read.value.page.runs.map(run => (
                 <li className={styles.listItem} key={run.runId}>
                   <a
-                    className="codexia-console__link"
+                    className={`codexia-console__link ${consoleStyles.link}`}
                     href={backupQuery(href, 'history', { run: run.runId, cursor })}
                     aria-current={run.runId === selected ? 'true' : undefined}
                   >
@@ -102,17 +103,20 @@ export function BackupHistory({ href, onReauthenticate }: { href: BackupHref; on
             <p>このページにバックアップの実行記録はありません。</p>
           )}
           {cursor && (
-            <a className="codexia-console__link" href={backupQuery(href, 'history', {})}>
+            <a className={`codexia-console__link ${consoleStyles.link}`} href={backupQuery(href, 'history', {})}>
               最新の履歴
             </a>
           )}
           {read.value.page.nextCursor && (
-            <a className="codexia-console__link" href={backupQuery(href, 'history', { cursor: read.value.page.nextCursor })}>
+            <a
+              className={`codexia-console__link ${consoleStyles.link}`}
+              href={backupQuery(href, 'history', { cursor: read.value.page.nextCursor })}
+            >
               以前の履歴
             </a>
           )}
           <p>
-            <a className="codexia-console__link" href={href(root + '/recovery')}>
+            <a className={`codexia-console__link ${consoleStyles.link}`} href={href(root + '/recovery')}>
               独立した復元試験の証拠
             </a>
           </p>
@@ -215,7 +219,10 @@ function BackupRecovery({ onReauthenticate }: { onReauthenticate: () => void }) 
         />
       )}
       <p className={styles.hint}>本番の復元は、復旧担当者が承認を受けて実施します。</p>
-      <a className="codexia-console__link" href="https://github.com/yohn-jp/codexia/blob/main/docs/deployment/BACKUP.sdoc">
+      <a
+        className={`codexia-console__link ${consoleStyles.link}`}
+        href="https://github.com/yohn-jp/codexia/blob/main/docs/deployment/BACKUP.sdoc"
+      >
         復旧担当者向けの手順
       </a>
     </>

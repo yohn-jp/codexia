@@ -20,6 +20,9 @@ import {
   backupTime,
   backupValue,
 } from './backup-view';
+import * as consoleStyles from './console.css';
+import { Button } from '../ui/Button';
+import { CheckInput } from '../ui/Field';
 
 export function BackupOverview({ href, onReauthenticate }: { href: BackupHref; onReauthenticate: () => void }) {
   const load = useCallback(async (signal: AbortSignal) => {
@@ -119,7 +122,7 @@ export function BackupOverview({ href, onReauthenticate }: { href: BackupHref; o
                 ) : (
                   <a
                     key="off-vm-proof"
-                    className="codexia-console__link"
+                    className={`codexia-console__link ${consoleStyles.link}`}
                     href={backupQuery(href, 'history', { run: data.status.lastVerifiedOffVmBackup.runId })}
                   >
                     {backupTime(data.status.lastVerifiedOffVmBackup.observedAt)}
@@ -131,7 +134,7 @@ export function BackupOverview({ href, onReauthenticate }: { href: BackupHref; o
                 data.status.restoreDrill === 'unknown' ? (
                   '未確認'
                 ) : (
-                  <a key="restore-proof" className="codexia-console__link" href={href('/console/backups/recovery')}>
+                  <a key="restore-proof" className={`codexia-console__link ${consoleStyles.link}`} href={href('/console/backups/recovery')}>
                     {backupTime(data.status.restoreDrill.observedAt)} の証拠を見る
                   </a>
                 ),
@@ -139,7 +142,7 @@ export function BackupOverview({ href, onReauthenticate }: { href: BackupHref; o
             ]}
           />
           {!active && (
-            <a className="codexia-console__link" href={href('/console/backups/destination')}>
+            <a className={`codexia-console__link ${consoleStyles.link}`} href={href('/console/backups/destination')}>
               保存先を設定
             </a>
           )}
@@ -148,7 +151,7 @@ export function BackupOverview({ href, onReauthenticate }: { href: BackupHref; o
             <h3 id="manual-backup-heading">手動バックアップ</h3>
             {recordedRun && (
               <p>
-                <a className="codexia-console__link" href={backupQuery(href, 'history', { run: recordedRun.runId })}>
+                <a className={`codexia-console__link ${consoleStyles.link}`} href={backupQuery(href, 'history', { run: recordedRun.runId })}>
                   前回要求したバックアップ
                 </a>
                 {' · '}
@@ -167,7 +170,7 @@ export function BackupOverview({ href, onReauthenticate }: { href: BackupHref; o
                 <label className={styles.field}>
                   承認済みの保守時間帯 ID（必須）
                   <input
-                    className={styles.input}
+                    className={consoleStyles.pageField}
                     name="window"
                     autoComplete="off"
                     autoCapitalize="none"
@@ -183,12 +186,12 @@ export function BackupOverview({ href, onReauthenticate }: { href: BackupHref; o
                   運用担当者が指定した ID を使用します。バックアップ中は執筆・閲覧 API と接続経路が一時停止します。
                 </p>
                 <label className={styles.check}>
-                  <input className={styles.checkInput} name="confirmed" type="checkbox" required /> 一時停止の影響を確認した
+                  <CheckInput name="confirmed" type="checkbox" required /> 一時停止の影響を確認した
                 </label>
                 <div>
-                  <button type="submit" disabled={!mutation.canStart('manual', manual)}>
+                  <Button type="submit" disabled={!mutation.canStart('manual', manual)}>
                     {unresolvedRun ? '再認証して同じ要求を照合' : 'パスキーで再認証してバックアップを要求'}
-                  </button>
+                  </Button>
                 </div>
               </form>
             )}
@@ -223,12 +226,12 @@ export function BackupOverview({ href, onReauthenticate }: { href: BackupHref; o
                     必須の保全に独立した代替がなければ、操作は拒否されます。
                   </p>
                   <label className={styles.check}>
-                    <input className={styles.checkInput} name="confirmed" type="checkbox" required /> 遠隔保全への影響を確認した
+                    <CheckInput name="confirmed" type="checkbox" required /> 遠隔保全への影響を確認した
                   </label>
                   <div>
-                    <button type="submit" className="quiet-button" disabled={!mutation.canStart('disable', data.disable)}>
+                    <Button tone="quiet" type="submit" disabled={!mutation.canStart('disable', data.disable)}>
                       {retryDisable ? '再認証して同じ無効化要求を再送' : 'パスキーで再認証して無効化を要求'}
-                    </button>
+                    </Button>
                   </div>
                 </form>
               )}
