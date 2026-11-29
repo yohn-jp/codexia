@@ -31,6 +31,7 @@ import type {
 import { createPostgresPersistence, migratePostgresDatabase } from '@codexia/persistence-postgres';
 import { fromNodeHeaders } from 'better-auth/node';
 import { advertisePublicClientTokenAuth } from './better-auth.js';
+import { httpContract } from './http-contract.js';
 import { JobHistoryError, JobHistoryStore, type WorkerJobLifecycle } from './job-history-store.js';
 import type { createOAuthMcpAuthenticator } from './oauth-mcp.js';
 import { type ApiServerOptions, createServer, start } from './server.js';

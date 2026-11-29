@@ -28,7 +28,8 @@ function digest(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
 
-export function httpSchemaRegistryDigest(schemas: Record<string, unknown>): string {
+export function httpSchemaRegistryDigest(schemas: unknown): string {
+  if (!schemas || typeof schemas !== 'object' || Array.isArray(schemas)) throw new Error('Invalid HTTP schema registry');
   return digest(Object.entries(schemas).sort(([left], [right]) => left.localeCompare(right)));
 }
 
@@ -41,7 +42,7 @@ export const httpContractDigest = digest(httpContract);
 export const httpCompilerDirectory = fileURLToPath(new URL('../dist/generated/http-compiled/', import.meta.url));
 const load = createRequire(import.meta.url);
 
-function assertCompiledContract(externalSchemas: Record<string, unknown>): void {
+function assertCompiledContract(externalSchemas: unknown): void {
   const manifest = load(`${httpCompilerDirectory}manifest.json`) as { contractDigest: string; schemaDigest: string };
   if (manifest.contractDigest !== httpContractDigest || manifest.schemaDigest !== httpSchemaRegistryDigest(externalSchemas)) {
     throw new Error('Compiled HTTP contract does not match the registered schemas');
