@@ -668,3 +668,35 @@ func TestTunnelConfigurationOptionalIdentityFields(t *testing.T) {
 		})
 	}
 }
+
+func TestCloudflareTunnelIngressInventoryIsExplicitBeforeDiffOrWrite(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		config string
+		valid bool
+	}{
+		{"missing config", `{}`, false},
+		{"null config", `{"config":null}`, false},
+		{"empty object without ingress", `{"config":{}}`, false},
+		{"null ingress", `{"config":{"ingress":null}}`, false},
+		{"malformed ingress", `{"config":{"ingress":{}}}`, false},
+		{"explicit empty ingress", `{"config":{"ingress":[]}}`, true},
+		{"observed rule", `{"config":{"ingress":[{"service":"http_status:404"}]}}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var response map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(tc.config), &response); err != nil {
+				t.Fatal(err)
+			}
+			inventory, err := verifiedCloudflareTunnelConfig(response)
+			if tc.valid {
+				if err != nil || inventory == nil {
+					t.Fatalf("explicit config rejected: %v", err)
+				}
+			} else if err == nil || inventory != nil {
+				t.Fatalf("unknown ingress incorrectly accepted: %+v %v", inventory, err)
+			}
+		})
+	}
+}

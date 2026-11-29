@@ -159,13 +159,32 @@ func (p managedEdgeProvider) observeAccount(ctx context.Context, spec managedEdg
 		if err := verifyCloudflareTunnelConfigIdentity(tunnel.ID, spec.AccountID, config); err != nil {
 			return state, err
 		}
-		if raw, present := config["config"]; present {
-			if err := json.Unmarshal(raw, &state.TunnelConfig); err != nil || state.TunnelConfig == nil {
-				return state, errors.New("cloudflare returned an invalid Tunnel configuration object")
-			}
+		state.TunnelConfig, err = verifiedCloudflareTunnelConfig(config)
+		if err != nil {
+			return state, err
 		}
 	}
 	return state, nil
+}
+
+// The Configuration GET schema permits absent config metadata. An absent
+// ingress is not proof of an empty ingress: never plan a destructive PUT from
+// missing/unknown response data, even for an otherwise verified tunnel.
+func verifiedCloudflareTunnelConfig(result map[string]json.RawMessage) (map[string]json.RawMessage, error) {
+	raw, exists := result["config"]
+	if !exists {
+		return nil, needsAction("Cloudflare Tunnel ingress inventory is missing; no write may be planned from an unknown configuration")
+	}
+	var config map[string]json.RawMessage
+	if json.Unmarshal(raw, &config) != nil || config == nil {
+		return nil, errors.New("cloudflare returned an invalid Tunnel configuration object")
+	}
+	rules, exists := config["ingress"]
+	var ingress []json.RawMessage
+	if !exists || json.Unmarshal(rules, &ingress) != nil || ingress == nil {
+		return nil, needsAction("Cloudflare Tunnel ingress rules were not observable; no update may be planned")
+	}
+	return config, nil
 }
 
 // Report the specific identity disagreement without echoing arbitrary
