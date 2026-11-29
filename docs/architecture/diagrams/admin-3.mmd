@@ -1,8 +1,11 @@
 flowchart LR
-    ADMIN["運用者の承認済み操作"] --> HOST["GitHub Actions 保護環境<br/>または分離された bootstrap control node"]
-    HOST --> SSH["専用Access Service Auth / 共用Tunnel / pinned SSH"]
-    SSH --> ANS["Ansible: inspect / host / secrets / base / auth-runtime / deploy"]
+    ADMIN["運用者の承認済み操作"] --> LOCAL["独立SSH・VMローカル共通配備"]
+    FUTURE["将来のR8 Actions"] -.-> SSH["専用Access Service Auth / Tunnel / pinned SSH"]
+    SSH -.-> LOCAL
+    LOCAL --> ANS["Ansible: inspect / host / secrets / base / auth-runtime / deploy"]
     ANS --> QUAD["rootless Quadlet + PostgreSQL"]
-    ADMIN --> EDGE["CodexiaCTL / 公式 cf Device Flow"]
+    ADMIN --> BOOT["Node Bootstrap / 公式cf Device Flow"]
+    BOOT --> TOFU["OpenTofu"]
+    TOFU --> STATE[("専用State DB / Role")]
+    TOFU --> EDGE["専用Cloudflare資源"]
     EDGE --> ROUTE["製品公開 routing"]
-    EDGE --> SSH

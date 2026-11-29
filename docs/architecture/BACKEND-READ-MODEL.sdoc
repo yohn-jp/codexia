@@ -114,7 +114,11 @@ TITLE: Resource envelope and long-form works
 [TEXT]
 MID: c8be8d9f3201f38bb87759068aa76583
 STATEMENT: >>>
-The existing 1,000-document materialization guard, projection per-node/per-anchor bounds, quote budgets and API result byte limits are explicit compatibility/safety boundaries until deliberately revised. They are not evidence of a supported maximum-size product. In particular, a full page at the existing snapshot limit is ambiguous; never silently truncate a hierarchy or claim an incomplete snapshot is complete.
+既存の1,000文書のmaterialization guard、projectionのノード・アンカー単位の上限、引用予算、API結果バイト上限は、明示的に改訂するまで互換性・安全性の境界とする。製品が保証する最大規模の証拠ではない。特に既存Snapshot上限と同じ件数のページだけでは完全性を判断できない。階層を無言で切り捨てたり、不完全なSnapshotを完全と扱ったりしない。
+
+初回本番受入までに、実際の作成拒否境界（アクティブ件数の数え方、文書種別、削除済み文書、同時作成を含む）をPostgreSQLで確認する。上限到達による拒否は通常の編集競合と区別可能な契約・利用者向け説明とし、保存済み本文や未保存入力を失わず、上限を超える作成を成功と表示しない。上限が残る場合は、警告表示に必要な正確な件数・境界を正規readから取得できるか評価し、近接警告のUXを設計する。エラー識別子や画面の変更は既存API・UX正本で確定する。
+
+規模拡張は独立の性能基盤改善として優先し、上限値を無根拠に増やすのではなく、既存Snapshot全件materialization、投影、SQL、索引、serializationのコストを切り分ける。増分索引と整合したページングを候補として比較し、数千シーン・数万アンカーの長編fixtureでforeground操作のINP 200ms以下を含む既存性能契約への適合を評価する。実測で支持される範囲のみ上限変更を承認する。
 
 The long-term target is long-form manuscripts without full-work CPU/SQL/serialization on every scene switch. Establish supported dataset sizes and resource budgets with actual PostgreSQL measurements, including boundary cases around the existing guard, many revisions and dense Knowledge/Evidence. Use deterministic paging or bounded bulk reads inside one consistent snapshot when evolving limits. Separate foreground reads from complete module projections where semantics allow; retain immutable revision/path behavior and prove callers that need the full projection still receive it. Reject unsupported work explicitly rather than returning partial success. Changing SQL schema or durable snapshot encoding requires a separately accepted compatibility/upgrade design under [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Push deployment].
 

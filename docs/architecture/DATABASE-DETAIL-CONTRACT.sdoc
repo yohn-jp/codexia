@@ -196,11 +196,11 @@ STATEMENT: >>>
 | `codexia_speaker_state.evaluation` | `(project_id, project_version, engine_identity)`。評価結果 JSONB、評価時刻 | project と source revision に結合。engine identity は module、engine、tokenizer と採用モデル revision を含む |
 | `codexia_speaker_state.rule_gate` | `(project_id, project_version, engine_identity)`。gate JSONB、適用時刻 | 評価のみの操作で既存 gate を変更しない。空の gate の適用と未作成を区別 |
 
-旧ジョブの project key と owner key、最近活動の owner key と writer key は SHA-256 値のまま保存する。
-関連する公開 ID を推定して補わず、ジョブ新規登録時にも既存の scope 計算を使用する。
-既に検証済みの project と一致しない旧ジョブは、由来と閲覧可能範囲を移行元で確認できる場合に限り元の key で保全し、確認できない場合は移行を停止する。
-Recent Activity の project と device は平文の cursor 属性と突合できるため、scope を検証してから cursor と writer の組に変換する。
-[ジョブの旧形式](https://github.com/yohn-jp/codexia/blob/main/packages/api/src/job-history-store.ts) と [Recent Activity の旧形式](https://github.com/yohn-jp/codexia/blob/main/packages/api/src/recent-activity-store.ts)
+新規ジョブ・最近活動のscopeは正規のproject/owner/writer契約に従って計算・保存する。
+関連する公開IDを推定して補わず、検証済みscopeのみを使用する。
+旧ジョブのimport・変換・移行元のkey保全処理は実装しない。
+Recent Activityは正規のcursorとwriterの組を新規状態として保存する。
+
 
 ジョブの結果確定、通知生成、未読通知の置換と保持上限の適用を同じトランザクションで行う。
 競合する書込みは DB 内で直列化し、既存の最大 500 ジョブ、200 通知、結果 8 MiB、合計 32 MiB と実行中の結果予約を維持する。
@@ -258,7 +258,7 @@ MID: 5cb0dcfeb076fbd225d67b14b657f2ee
 STATEMENT: >>>
 1. 正規新規構築で全確定状態をDBに保存し、旧history mount・旧ストア・旧形式読取・旧保守CLIを製品経路から除く。
 2. 既存の唯一のbackup producerをDB専用へ収束し、age・S3・独立receipt・host lock・復元時の権限検証を維持する。新しい恒常的な二重producerを作らない。
-3. PostgreSQL 17と空の派生cacheから新規隔離VMを復元する受入を先行させ、その構成で実S3・独立復元の本番運用受入を行う。保全物や独立鍵は削除しない。既存v2を読む必要性が実際に確認された場合は別途設計判断とし、予防的互換実装を設けない。
+3. PostgreSQL 17と空の派生cacheから新規隔離VMを復元する受入を先行させ、その構成で実S3・独立復元の本番運用受入を行う。保全物や独立鍵は削除しない。旧v2 reader・予防的互換実装は設けない。
 <<<
 
 [[/SECTION]]
