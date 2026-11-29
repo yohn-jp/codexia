@@ -109,7 +109,7 @@ func TestRepositoryDeploymentIdentityMatchesProtectedWorkflow(t *testing.T) {
 	target := githubTarget{Owner: "fixture-org", OwnerID: 101, RepoID: 202, InstallationID: 317}
 	digest, err := config.identity(target)
 	require.NoError(t, err)
-	require.Equal(t, "c479d536b47898ad1a999923e75a1b483b08288c10dab10d4dc634acde80e121", digest)
+	require.Equal(t, "4f9c92d7fde91eae1b7d20a2386e96607bc4969460a9585f8fbae39ccd8db80c", digest)
 }
 
 func TestRepositoryDeploymentConfigPaginationIsCompleteAndFailClosed(t *testing.T) {
