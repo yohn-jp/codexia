@@ -4,8 +4,9 @@ import type { ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type AuthorReviewFeedItem, api } from '../api';
 import { ApiError } from '../api-error';
+import { Button } from '../ui/Button';
 import { createNativeReviewMachine } from './native-review-machine';
-import './NativeChangeSetReview.css';
+import * as styles from './NativeChangeSetReview.css';
 
 type Detail = { changeSet: ChangeSet; receipt?: ChangeSetApplicationResult };
 
@@ -332,28 +333,31 @@ function DocumentBodyReview({ projectId, operation }: { projectId: string; opera
 
   if (operation.type === 'document.create') {
     return (
-      <details className="native-review-body-copy">
-        <summary>作成される本文を確認</summary>
+      <details className={styles.bodyCopy}>
+        <summary className={styles.summary()}>作成される本文を確認</summary>
         <ReviewText label="作成される本文">{operation.command.markdown}</ReviewText>
       </details>
     );
   }
   if (operation.type === 'document.save') {
-    if (result && 'error' in result) return <p className="native-review-unknown">変更前を確認できません。{result.error}</p>;
-    if (!result) return <p className="native-review-pending">基準Revisionを照合しています。</p>;
+    if (result && 'error' in result)
+      return <p className={styles.notice({ tone: 'error' })}>変更前を確認できません。{result.error}</p>;
+    if (!result) return <p className={styles.notice({ tone: 'pending' })}>基準Revisionを照合しています。</p>;
     return (
-      <section className="native-review-diff-list" aria-label="検証済み原稿差分">
+      <section className={styles.diffList} aria-label="検証済み原稿差分">
         {operation.command.changes.map((change, index) => (
-          <div className="native-review-diff-row" key={index}>
-            <div>
-              <h5>変更前</h5>
-              <ReviewText label={`変更前の本文、変更箇所${index + 1}`}>
+          <div className={styles.diffRow} key={index}>
+            <div className={styles.diffCell}>
+              <h5 className={styles.diffRowLabel}>変更前</h5>
+              <ReviewText label={`変更前の本文、変更箇所${index + 1}`} variant="diffRow">
                 {result.before.slice(change.fromUtf16, change.toUtf16) || '（この位置に本文はありません）'}
               </ReviewText>
             </div>
-            <div>
-              <h5>変更後</h5>
-              <ReviewText label={`変更後の本文、変更箇所${index + 1}`}>{change.insert || '（この範囲を削除）'}</ReviewText>
+            <div className={styles.diffCell}>
+              <h5 className={styles.diffRowLabel}>変更後</h5>
+              <ReviewText label={`変更後の本文、変更箇所${index + 1}`} variant="diffRow">
+                {change.insert || '（この範囲を削除）'}
+              </ReviewText>
             </div>
           </div>
         ))}
@@ -361,17 +365,22 @@ function DocumentBodyReview({ projectId, operation }: { projectId: string; opera
     );
   }
   if (operation.type === 'document.restore') {
-    if (result && 'error' in result) return <p className="native-review-unknown">復元する本文を確認できません。{result.error}</p>;
-    if (!result) return <p className="native-review-pending">基準と復元元のRevisionを照合しています。</p>;
+    if (result && 'error' in result)
+      return <p className={styles.notice({ tone: 'error' })}>復元する本文を確認できません。{result.error}</p>;
+    if (!result) return <p className={styles.notice({ tone: 'pending' })}>基準と復元元のRevisionを照合しています。</p>;
     return (
-      <div className="native-review-diff-row native-review-revision-bodies">
-        <details>
-          <summary>変更前の本文</summary>
-          <ReviewText label="復元前の本文">{result.before}</ReviewText>
+      <div className={`${styles.diffRow} ${styles.revisionBodies}`}>
+        <details className={styles.diffCell}>
+          <summary className={styles.summary({ density: 'revision' })}>変更前の本文</summary>
+          <ReviewText label="復元前の本文" variant="diffRow">
+            {result.before}
+          </ReviewText>
         </details>
-        <details>
-          <summary>復元後の本文</summary>
-          <ReviewText label="復元後の本文">{result.after}</ReviewText>
+        <details className={styles.diffCell}>
+          <summary className={styles.summary({ density: 'revision' })}>復元後の本文</summary>
+          <ReviewText label="復元後の本文" variant="diffRow">
+            {result.after}
+          </ReviewText>
         </details>
       </div>
     );
@@ -379,10 +388,18 @@ function DocumentBodyReview({ projectId, operation }: { projectId: string; opera
   return null;
 }
 
-function ReviewText({ label, children }: { label: string; children: ReactNode }) {
+function ReviewText({
+  label,
+  children,
+  variant = 'standard',
+}: {
+  label: string;
+  children: ReactNode;
+  variant?: 'standard' | 'field' | 'diffRow' | 'core';
+}) {
   return (
     <section aria-label={label}>
-      <pre>{children}</pre>
+      <pre className={styles.preBlock({ variant })}>{children}</pre>
     </section>
   );
 }
@@ -544,57 +561,67 @@ export function NativeChangeSetReview({
   const current = detail?.changeSet;
   const firstOperation = current?.operations[0];
   return (
-    <section className="proposal-review native-changeset-review" aria-labelledby="native-review-title">
-      <header className="native-review-masthead">
+    <section className={`proposal-review ${styles.root}`} aria-labelledby="native-review-title">
+      <header className={styles.masthead}>
         <div>
-          <h2 id="native-review-title">変更提案</h2>
-          <p className="native-review-intro">提案内容と対象を確認します。承認しても正本には反映されず、適用は別の操作です。</p>
+          <h2 className={styles.mastheadTitle} id="native-review-title">
+            変更提案
+          </h2>
+          <p className={styles.intro}>提案内容と対象を確認します。承認しても正本には反映されず、適用は別の操作です。</p>
         </div>
       </header>
-      <div className="native-review-toolbar">
-        <span>この作品の変更記録</span>
-        <button type="button" className="native-review-refresh" disabled={busy} onClick={() => load(selectedId)}>
+      <div className={`native-review-toolbar ${styles.toolbar}`}>
+        <span className={styles.toolbarLabel}>この作品の変更記録</span>
+        <button type="button" className={styles.refreshButton} disabled={busy} onClick={() => load(selectedId)}>
           最新状態を再確認
         </button>
-        {loading && <span role="status">提案を読み込んでいます。</span>}
+        {loading && (
+          <span role="status" className={styles.toolbarStatus}>
+            提案を読み込んでいます。
+          </span>
+        )}
       </div>
       {feedback && (
-        <p className="native-review-message" role="alert">
+        <p className={`native-review-message ${styles.notice({ tone: 'error' })}`} role="alert">
           {feedback}
         </p>
       )}
       {coreReviews.length > 0 && (
-        <section className="native-review-core-feed" aria-label="Core提案の承認と適用状況">
-          <div className="native-review-queue-heading">
-            <h3>操作単位の提案記録</h3>
-            <span>{coreReviews.length}件</span>
+        <section className={styles.coreFeed} aria-label="Core提案の承認と適用状況">
+          <div className={styles.queueHeading}>
+            <h3 className={styles.queueTitle}>操作単位の提案記録</h3>
+            <span className={styles.queueCount}>{coreReviews.length}件</span>
           </div>
-          <p>
+          <p className={styles.coreFeedIntro}>
             保存済みのCore提案状態とPostgreSQL適用receiptを表示します。元の変更内容は、下の「確認待ちの提案」でブラウザー回復記録と照合して確認します。
           </p>
-          <ul className="proposal-list">
+          <ul className={styles.coreList}>
             {coreReviews.map(item => {
               const operationCount = item.status.proposal.operations.length;
               const title = item.status.proposal.operations[0]?.message ?? '元の変更内容をこのブラウザーで確認できません';
               return (
                 <li key={item.id}>
-                  <article className="proposal-card">
-                    <header className="native-review-detail-meta">
-                      <strong>{title}</strong>
-                      <span>{coreProposalStateLabel(item.state)}</span>
+                  <article className={`proposal-card ${styles.coreCard}`}>
+                    <header className={styles.coreMeta}>
+                      <strong className={styles.coreTitle}>{title}</strong>
+                      <span className={styles.metaLabel}>{coreProposalStateLabel(item.state)}</span>
                     </header>
-                    <p>
+                    <p className={styles.coreNote}>
                       {item.status.proposal.source} · {operationCount}件の操作 · {item.receipts.length}件の適用receipt
                     </p>
                     {item.status.payloadComplete === false && (
-                      <p role="status">
+                      <p className={styles.coreNote} role="status">
                         PostgreSQL記録には承認済み操作だけがあります。元の提案内容は完全ではないため、回復記録との照合前に表示・承認できません。
                       </p>
                     )}
-                    {item.stale && <p role="status">基準snapshotより作品versionが進んでいます。適用時に前提条件を再確認します。</p>}
+                    {item.stale && (
+                      <p className={styles.coreNote} role="status">
+                        基準snapshotより作品versionが進んでいます。適用時に前提条件を再確認します。
+                      </p>
+                    )}
                     <details>
                       <summary>保存済みの承認状態とreceipt</summary>
-                      <ReviewText label="Core提案の承認状態とreceipt">
+                      <ReviewText label="Core提案の承認状態とreceipt" variant="core">
                         {JSON.stringify(
                           {
                             proposalId: item.id,
@@ -616,44 +643,46 @@ export function NativeChangeSetReview({
         </section>
       )}
       {changeSets.length === 0 && !loading ? (
-        <div className="native-review-empty">
-          <span aria-hidden="true">—</span>
-          <h3>この作品にネイティブ提案はありません。</h3>
-          <p>承認待ちや適用済みの変更が届くと、ここに表示されます。</p>
+        <div className={styles.emptyState}>
+          <span aria-hidden="true" className={styles.emptyMark}>
+            —
+          </span>
+          <h3 className={styles.emptyTitle}>この作品にネイティブ提案はありません。</h3>
+          <p className={styles.emptyText}>承認待ちや適用済みの変更が届くと、ここに表示されます。</p>
         </div>
       ) : (
-        <div className="native-review-layout">
-          <aside className="native-review-queue" aria-label="ネイティブ提案一覧">
-            <div className="native-review-queue-heading">
-              <h3>提案一覧</h3>
-              <span>{changeSets.length}件</span>
+        <div className={styles.layout}>
+          <aside className={styles.queue} aria-label="ネイティブ提案一覧">
+            <div className={styles.queueHeading}>
+              <h3 className={styles.queueTitle}>提案一覧</h3>
+              <span className={styles.queueCount}>{changeSets.length}件</span>
             </div>
-            <ul className="proposal-list native-changeset-list">
+            <ul className={`native-changeset-list ${styles.changesetList}`}>
               {changeSets.map(item => {
                 const operation = item.operations[0];
                 const headline = operation ? [...new Set(item.operations.map(operationLabel))].join(' / ') : '内容を確認できません';
                 const target = operation ? [...new Set(item.operations.map(operationTarget))].join(' / ') : '提案payloadを確認してください';
                 return (
-                  <li key={item.id}>
+                  <li key={item.id} className={styles.changesetItem}>
                     <button
                       type="button"
-                      className="native-changeset-select"
+                      className={`native-changeset-select ${styles.changesetSelect}`}
                       data-ux-control="REV-01.A"
                       data-status={item.status}
                       aria-pressed={selectedId === item.id}
                       onClick={() => void inspect(item.id)}
                       disabled={busy}
                     >
-                      <span className="native-review-row-meta">
-                        <span>保存済み提案</span>
-                        <span className={'native-review-state is-' + item.status}>{statusLabel(item.status)}</span>
+                      <span className={styles.rowMeta}>
+                        <span className={styles.metaLabel}>保存済み提案</span>
+                        <span className={styles.reviewState({ status: item.status })}>{statusLabel(item.status)}</span>
                       </span>
-                      <strong>{headline}</strong>
-                      <span className="native-review-row-target">{target}</span>
-                      <small>
+                      <strong className={styles.selectHeadline}>{headline}</strong>
+                      <span className={styles.rowTarget}>{target}</span>
+                      <small className={styles.selectSmall}>
                         {sourceLabel(item.provenance.source)} · {item.operations.length}件の変更
                       </small>
-                      <span className="native-review-id-token" aria-hidden="true">
+                      <span className={styles.idToken} aria-hidden="true">
                         {item.id}
                       </span>
                     </button>
@@ -662,79 +691,87 @@ export function NativeChangeSetReview({
               })}
             </ul>
           </aside>
-          <div className="native-review-detail">
+          <div className={styles.detail}>
             {!current ? (
               loading ? (
-                <p className="native-review-pending" role="status">
+                <p className={styles.notice({ tone: 'pending', placement: 'detail' })} role="status">
                   選択したChangeSetの詳細を取得しています。
                 </p>
               ) : (
-                <p className="native-review-unknown">提案の詳細を取得できません。最新状態を再確認してください。</p>
+                <p className={styles.notice({ tone: 'error', placement: 'detail' })}>
+                  提案の詳細を取得できません。最新状態を再確認してください。
+                </p>
               )
             ) : (
-              <article className="proposal-card native-changeset-card">
-                <header className="native-review-detail-header">
+              <article className={`native-changeset-card ${styles.changesetCard}`}>
+                <header className={styles.detailHeader}>
                   <div>
-                    <div className="native-review-detail-meta">
-                      <span className={'native-review-state is-' + current.status}>{statusLabel(current.status)}</span>
-                      <span>提案の詳細</span>
+                    <div className={styles.detailMeta}>
+                      <span className={styles.reviewState({ status: current.status })}>{statusLabel(current.status)}</span>
+                      <span className={styles.metaLabel}>提案の詳細</span>
                     </div>
-                    <h3>{firstOperation ? operationLabel(firstOperation) : '提案内容を確認できません'}</h3>
-                    {firstOperation && <p className="native-review-target">{operationTarget(firstOperation)}</p>}
+                    <h3 className={styles.detailTitle}>{firstOperation ? operationLabel(firstOperation) : '提案内容を確認できません'}</h3>
+                    {firstOperation && <p className={styles.target}>{operationTarget(firstOperation)}</p>}
                   </div>
-                  <div className="native-review-created">
-                    <span>作成</span>
-                    <time dateTime={current.createdAt}>{dateLabel(current.createdAt)}</time>
+                  <div className={styles.created}>
+                    <span className={styles.createdLabel}>作成</span>
+                    <time className={styles.createdTime} dateTime={current.createdAt}>
+                      {dateLabel(current.createdAt)}
+                    </time>
                   </div>
                 </header>
-                <div className="native-review-facts">
-                  <p>
-                    <span>提案元</span>
-                    <strong>{sourceLabel(current.provenance.source)}</strong>
+                <div className={`native-review-facts ${styles.facts}`}>
+                  <p className={styles.factItem}>
+                    <span className={styles.factLabel}>提案元</span>
+                    <strong className={styles.factValue}>{sourceLabel(current.provenance.source)}</strong>
                   </p>
-                  <p>
-                    <span>適用先</span>
-                    <strong>この作品のPostgreSQL正本</strong>
+                  <p className={styles.factItem}>
+                    <span className={styles.factLabel}>適用先</span>
+                    <strong className={styles.factValue}>この作品のPostgreSQL正本</strong>
                   </p>
-                  <p>
-                    <span>変更件数</span>
-                    <strong>{current.operations.length}件</strong>
+                  <p className={styles.factItem}>
+                    <span className={styles.factLabel}>変更件数</span>
+                    <strong className={styles.factValue}>{current.operations.length}件</strong>
                   </p>
                 </div>
-                <section className="native-review-changes" aria-labelledby="native-review-changes-title">
-                  <div className="native-review-section-heading">
-                    <h4 id="native-review-changes-title">変更内容</h4>
-                    <span>{current.operations.length}件の変更</span>
+                <section className={styles.changes} aria-labelledby="native-review-changes-title">
+                  <div className={styles.sectionHeading}>
+                    <h4 className={styles.sectionTitle} id="native-review-changes-title">
+                      変更内容
+                    </h4>
+                    <span className={styles.sectionCount}>{current.operations.length}件の変更</span>
                   </div>
                   {current.operations.length === 0 && (
-                    <p className="native-review-unknown">提案に操作が含まれていないため、変更内容を確認できません。</p>
+                    <p className={styles.notice({ tone: 'error' })}>提案に操作が含まれていないため、変更内容を確認できません。</p>
                   )}
                   {current.operations.map((operation, index) => (
-                    <section className="proposal-operation native-review-operation" key={operation.type + ':' + index}>
-                      <div className="native-review-operation-heading">
-                        <span className="native-review-operation-number">{index + 1}</span>
+                    <section className={styles.operation} key={operation.type + ':' + index}>
+                      <div className={styles.operationHeading}>
+                        <span className={styles.operationNumber}>{index + 1}</span>
                         <div>
-                          <h5>{operationLabel(operation)}</h5>
-                          <p>{operationTarget(operation)}</p>
+                          <h5 className={styles.operationTitle}>{operationLabel(operation)}</h5>
+                          <p className={styles.operationSubject}>{operationTarget(operation)}</p>
                         </div>
                       </div>
-                      <div className="native-review-diff-overview">
-                        <div className="native-review-before">
-                          <span>変更前</span>
-                          <p>{beforeSummary(operation)}</p>
+                      <div className={`native-review-diff-overview ${styles.diffOverview}`}>
+                        <div className={styles.diffSide({ side: 'before' })}>
+                          <span className={styles.diffLabel}>変更前</span>
+                          <p className={styles.diffText}>{beforeSummary(operation)}</p>
                         </div>
-                        <span className="native-review-diff-arrow" aria-hidden="true">
+                        <span className={styles.diffArrow} aria-hidden="true">
                           →
                         </span>
-                        <div className="native-review-after">
-                          <span>変更後</span>
-                          <dl className="native-review-fields">
+                        <div className={styles.diffSide({ side: 'after' })}>
+                          <span className={styles.diffLabel}>変更後</span>
+                          <dl className={`native-review-fields ${styles.fields}`}>
                             {operationFields(operation).map(field => (
-                              <div key={field.label}>
-                                <dt>{field.label}</dt>
-                                <dd>
+                              <div className={styles.fieldRow} key={field.label}>
+                                <dt className={styles.fieldLabel}>{field.label}</dt>
+                                <dd className={styles.fieldValue}>
                                   {typeof field.value === 'object' && field.value !== null ? (
-                                    <ReviewText label={`${field.label}の提案値`}>{readableValue(field.value)}</ReviewText>
+                                    <ReviewText label={`${field.label}の提案値`} variant="field">
+                                      {readableValue(field.value)}
+                                    </ReviewText>
                                   ) : (
                                     readableValue(field.value)
                                   )}
@@ -746,22 +783,22 @@ export function NativeChangeSetReview({
                       </div>
                       <DocumentBodyReview projectId={projectId} operation={operation} />
                       {operation.type === 'knowledge.merge' && (
-                        <section className="native-review-merge" aria-label="Knowledge merge proposal">
-                          <p>
+                        <section className={styles.mergeSection} aria-label="Knowledge merge proposal">
+                          <p className={styles.mergeText}>
                             <strong>{mergePlanName(operation.command.plan, 'source')}</strong> (<code>{operation.command.sourceId}</code>) →{' '}
                             <strong>{mergePlanName(operation.command.plan, 'target')}</strong> (<code>{operation.command.targetId}</code>)
                           </p>
-                          <p>
+                          <p className={styles.mergeText}>
                             Preview snapshot: <code>{operation.command.projectVersion}</code> · Digest:{' '}
                             <code>{operation.command.previewDigest}</code>
                           </p>
-                          <p>
+                          <p className={styles.mergeText}>
                             実際の書き込み対象: 別名 {mergeWriteCount(current, 'knowledge_alias')} 件 · 関係{' '}
                             {mergeWriteCount(current, 'knowledge_relation')} 件 · 根拠リンク {mergeWriteCount(current, 'mention_link')} 件 ·
                             命題 {mergeWriteCount(current, 'assertion')} 件
                           </p>
                           {mergePlanConflicts(operation.command.plan).length > 0 ? (
-                            <div role="alert">
+                            <div role="alert" className={styles.mergeAlert}>
                               <strong>競合</strong>
                               <ul>
                                 {mergePlanConflicts(operation.command.plan).map(conflict => (
@@ -770,34 +807,34 @@ export function NativeChangeSetReview({
                               </ul>
                             </div>
                           ) : (
-                            <p>Preview conflicts: なし</p>
+                            <p className={styles.mergeText}>Preview conflicts: なし</p>
                           )}
-                          <details>
-                            <summary>統合計画と対象リソースを確認</summary>
+                          <details className={styles.mergeDetails}>
+                            <summary className={styles.summary()}>統合計画と対象リソースを確認</summary>
                             <ReviewText label="Knowledge統合計画">{JSON.stringify(operation.command.plan, null, 2)}</ReviewText>
                           </details>
                         </section>
                       )}
                       {operation.type === 'evidence.anchor.save' && (
-                        <div className="native-review-evidence">
+                        <div className={styles.evidence}>
                           <button
                             type="button"
-                            className="quiet-button"
+                            className={`quiet-button ${styles.evidenceAction}`}
                             disabled={busy || loading}
                             onClick={() => void inspectSource(operation.command, current.id + ':' + index)}
                           >
                             引用元Revisionを確認
                           </button>
                           {sourceQuote?.key === current.id + ':' + index && (
-                            <div className="native-review-quote">
-                              <q>{sourceQuote.quote}</q>
-                              <p>
+                            <div className={styles.quote}>
+                              <q className={styles.quoteText}>{sourceQuote.quote}</q>
+                              <p className={styles.quoteMeta}>
                                 Revision: <code>{operation.command.revisionId}</code> · {operation.command.status}
                               </p>
                               {onOpenSource && (
                                 <button
                                   type="button"
-                                  className="quiet-button"
+                                  className={`quiet-button ${styles.evidenceAction}`}
                                   onClick={() =>
                                     void onOpenSource(operation.command, sourceQuote.quote).catch(error => setMessage(errorText(error)))
                                   }
@@ -809,26 +846,26 @@ export function NativeChangeSetReview({
                           )}
                         </div>
                       )}
-                      <details className="native-review-operation-payload">
-                        <summary>操作payloadと期待versionを確認</summary>
+                      <details className={styles.operationPayload}>
+                        <summary className={styles.summary()}>操作payloadと期待versionを確認</summary>
                         <ReviewText label="操作payloadと期待version">{JSON.stringify(operation.command, null, 2)}</ReviewText>
                       </details>
                     </section>
                   ))}
                 </section>
-                <details className="native-review-technical">
-                  <summary>read set・write set・作成元を確認</summary>
-                  <div className="native-review-technical-grid">
-                    <section>
-                      <h4>読み取り前提</h4>
+                <details className={styles.technicalDetails}>
+                  <summary className={styles.summary()}>read set・write set・作成元を確認</summary>
+                  <div className={styles.technicalGrid}>
+                    <section className={styles.technicalCell}>
+                      <h4 className={styles.technicalTitle}>読み取り前提</h4>
                       <ReviewText label="読み取り前提のJSON">{JSON.stringify(current.readSet, null, 2)}</ReviewText>
                     </section>
-                    <section>
-                      <h4>書き込み対象</h4>
+                    <section className={styles.technicalCell}>
+                      <h4 className={styles.technicalTitle}>書き込み対象</h4>
                       <ReviewText label="書き込み対象のJSON">{JSON.stringify(current.writeSet, null, 2)}</ReviewText>
                     </section>
-                    <section>
-                      <h4>作成元と権限</h4>
+                    <section className={styles.technicalCell}>
+                      <h4 className={styles.technicalTitle}>作成元と権限</h4>
                       <ReviewText label="作成元と権限のJSON">
                         {JSON.stringify(
                           {
@@ -854,54 +891,54 @@ export function NativeChangeSetReview({
                   </div>
                 </details>
                 {current.status === 'applied' && detail?.receipt && (
-                  <section className="native-review-receipt" aria-label="適用receipt">
-                    <div className="native-review-section-heading">
-                      <h4>適用receipt</h4>
-                      <span>{detail.receipt.replayed ? '再確認' : '適用結果'}</span>
+                  <section className={styles.receipt} aria-label="適用receipt">
+                    <div className={styles.sectionHeading}>
+                      <h4 className={styles.sectionTitle}>適用receipt</h4>
+                      <span className={styles.sectionCount}>{detail.receipt.replayed ? '再確認' : '適用結果'}</span>
                     </div>
-                    <p>正本への適用結果をサーバーのreceiptで確認しました。</p>
+                    <p className={styles.receiptText}>正本への適用結果をサーバーのreceiptで確認しました。</p>
                     <ReviewText label="receiptの詳細JSON">{JSON.stringify(detail.receipt, null, 2)}</ReviewText>
                   </section>
                 )}
                 {current.status === 'applied' && !detail?.receipt && (
-                  <p className="native-review-unknown" role="status">
+                  <p className={styles.notice({ tone: 'error' })} role="status">
                     適用済みの状態を確認しましたが、receiptを取得できませんでした。最新状態を再確認してください。
                   </p>
                 )}
-                <div className="proposal-actions native-review-actions">
+                <div className={styles.actions}>
                   {current.status === 'proposed' && (
                     <>
-                      <p>承認後も正本は変わりません。適用前に同じ提案の内容とversionを再確認します。</p>
-                      <button
+                      <p className={styles.actionsNote}>承認後も正本は変わりません。適用前に同じ提案の内容とversionを再確認します。</p>
+                      <Button
                         type="button"
                         data-ux-control="REV-02.A"
                         disabled={!canWrite || busy || reviewNeedsRefresh}
                         onClick={() => void updateAfterAction(current.id, 'approve')}
                       >
                         {!canWrite ? '閲覧専用' : busy ? '処理中…' : '承認する'}
-                      </button>
-                      <button
+                      </Button>
+                      <Button
                         type="button"
+                        tone="dangerOutline"
                         data-ux-control="REV-02.A"
-                        className="quiet-button"
                         disabled={!canWrite || busy || reviewNeedsRefresh}
                         onClick={() => void updateAfterAction(current.id, 'reject')}
                       >
                         却下する
-                      </button>
+                      </Button>
                     </>
                   )}
                   {current.status === 'approved' && (
                     <>
-                      <p>承認済みです。適用まではPostgreSQLの正本は変更されません。</p>
-                      <button
+                      <p className={styles.actionsNote}>承認済みです。適用まではPostgreSQLの正本は変更されません。</p>
+                      <Button
                         type="button"
                         data-ux-control="REV-02.A"
                         disabled={!canWrite || busy || reviewNeedsRefresh}
                         onClick={() => void updateAfterAction(current.id, 'apply')}
                       >
                         {!canWrite ? '閲覧専用' : busy ? '適用結果を照合中…' : '承認済み提案を適用'}
-                      </button>
+                      </Button>
                     </>
                   )}
                 </div>
