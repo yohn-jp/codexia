@@ -60,43 +60,12 @@ globalStyle('body > .pg-print-document.print-view', {
 });
 globalStyle('body > .pg-print-document.print-view.is-vertical', { maxHeight: 'var(--reader-max-width, 960px)' });
 globalStyle('body > .pg-print-document.print-view', { display: 'none' });
-globalStyle('.proposal-card pre', {
-  maxHeight: '24rem',
-  overflow: 'auto',
-  padding: '0.8rem',
-  border: '1px solid var(--line)',
-  background: 'var(--paper)',
-  whiteSpace: 'pre-wrap',
-  overflowWrap: 'anywhere',
-});
-globalStyle('.proposal-review, .contribution-host', {
-  margin: '1rem 0',
-  padding: '1rem',
-  border: '1px solid var(--line)',
-  borderRadius: '0.55rem',
-  background: 'var(--paper)',
-});
-globalStyle('.proposal-card', {
-  padding: '0.9rem',
-  border: '1px solid var(--line)',
-  borderRadius: '0.5rem',
-  background: 'var(--proposal-bg)',
-});
-globalStyle('.contribution-host > h2', { margin: '0 0 0.7rem', fontSize: '1rem' });
-globalStyle('.contribution-card', {
-  minWidth: '0',
-  padding: '0.75rem',
-  border: '1px solid var(--line)',
-  borderRadius: '0.45rem',
-  background: 'var(--proposal-bg)',
-});
-globalStyle('.contribution-card h3', { margin: '0 0 0.55rem', fontSize: '0.92rem' });
 globalStyle('*, *::before, *::after', {
   '@media': { '(prefers-reduced-motion: reduce)': { scrollBehavior: 'auto !important' as unknown as CSSProperties['scrollBehavior'] } },
 });
 globalStyle('body', { '@media': { print: { background: 'white' } } });
 globalStyle(
-  '.status, .scratch-panel, .proposal-review, .contribution-host',
+  '.status, .scratch-panel',
   { '@media': { print: { display: 'none !important' } } },
 );
 globalStyle('body > .pg-print-document.print-view', {
