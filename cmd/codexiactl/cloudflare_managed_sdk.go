@@ -97,6 +97,9 @@ func (p managedEdgeProvider) observeAccount(ctx context.Context, spec managedEdg
 	if state.Policies, err = cfList[managedEdgePolicy](ctx, p.cf, "zero-trust", "access", "policies", "list"); err != nil {
 		return state, err
 	}
+	if state.ServiceTokens, err = cfList[managedEdgeServiceToken](ctx, p.cf, "zero-trust", "access", "service-tokens", "list"); err != nil {
+		return state, err
+	}
 	if state.Providers, err = cfList[managedEdgeIdentityProvider](ctx, p.cf, "zero-trust", "identity-providers", "list"); err != nil {
 		return state, err
 	}
@@ -264,6 +267,14 @@ func (p managedEdgeProvider) Apply(ctx context.Context, change managedEdgeChange
 	case change.Method == http.MethodPost && change.Path == account+"/workers/workers":
 		return p.createWorker(ctx)
 	case change.Method == http.MethodPut:
+		if id, ok := strings.CutPrefix(change.Path, account+"/access/service_tokens/"); ok &&
+			cloudflareUUID.MatchString(id) && change.Body != nil {
+			return runCFChange(ctx, p.cf, change.Body, "zero-trust", "access", "service-tokens", "update", id)
+		}
+		if id, ok := strings.CutPrefix(change.Path, account+"/access/policies/"); ok &&
+			cloudflareUUID.MatchString(id) && change.Body != nil {
+			return runCFChange(ctx, p.cf, change.Body, "zero-trust", "access", "policies", "update", id)
+		}
 		id := strings.TrimSuffix(strings.TrimPrefix(change.Path, account+"/cfd_tunnel/"), "/configurations")
 		if cloudflareUUID.MatchString(id) && change.Path == account+"/cfd_tunnel/"+id+"/configurations" {
 			return runCFChange(ctx, p.cf, change.Body, "tunnels", "config", "update", id)
