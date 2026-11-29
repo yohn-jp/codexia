@@ -72,6 +72,17 @@ func TestTerminalSessionHelper(t *testing.T) {
 		if err == nil {
 			fmt.Print(value)
 		}
+	case "repository-config", "repository-config-existing-origin":
+		current := repositoryDeploymentConfig{}
+		if scenario == "repository-config-existing-origin" {
+			origin := "https://codexia.example.test"
+			current.PublicOrigin = &origin
+		}
+		var desired repositoryDeploymentConfig
+		desired, err = collectRepositoryDeploymentConfig(tty, current)
+		if err == nil {
+			fmt.Printf("%s|%s", *desired.PublicOrigin, *desired.ManagementHostname)
+		}
 	case "private":
 		if err := tty.PrivateNotice("Open the browser and enter the one-time code TTYC-1234."); err != nil {
 			t.Fatal(err)
@@ -224,6 +235,50 @@ func (s *terminalSession) checkRestored(t *testing.T) {
 	if bytes.Contains(s.output, []byte("\x1b[?25l")) && !bytes.Contains(s.output, []byte("\x1b[?25h")) {
 		t.Fatal("terminal cursor remained hidden")
 	}
+}
+
+// Exercise the real Huh fields through a controlling PTY, as used by an
+// interactive SSH client. Invalid entries must remain in the form until fixed.
+func TestRepositoryDeploymentFormValidatesWithinSSHPTY(t *testing.T) {
+	s := startTerminalSession(t, "repository-config", "xterm-256color", 80, false)
+	s.waitFor(t, "CODEXIA_PUBLIC_ORIGIN")
+	s.send(t, "\r")
+	s.waitFor(t, "Enter a canonical HTTPS origin")
+	s.send(t, "https://codexia.example.test\r")
+	s.waitFor(t, "CODEXIA_MANAGEMENT_HOSTNAME")
+	s.send(t, "\r")
+	s.waitFor(t, "Enter a lowercase DNS hostname")
+	s.send(t, "ssh.example.test\r")
+	if code := s.finish(t); code != 0 || s.stdout.String() != "https://codexia.example.test|ssh.example.test" {
+		t.Fatalf("repository form did not recover from blank entries: exit=%d stdout=%q stderr=%q tty=%q",
+			code, &s.stdout, &s.stderr, s.output)
+	}
+	s.checkRestored(t)
+}
+
+func TestRepositoryDeploymentFormRejectsSameHostnameWithinSSHPTY(t *testing.T) {
+	s := startTerminalSession(t, "repository-config-existing-origin", "xterm-256color", 80, false)
+	s.waitFor(t, "CODEXIA_MANAGEMENT_HOSTNAME")
+	s.send(t, "codexia.example.test\r")
+	s.waitFor(t, "Enter a lowercase DNS hostname")
+	// Bubble Tea text input uses Ctrl+U to clear the invalid entry.
+	s.send(t, "\x15ssh.example.test\r")
+	if code := s.finish(t); code != 0 || s.stdout.String() != "https://codexia.example.test|ssh.example.test" {
+		t.Fatalf("repository form accepted an identical host or failed to recover: exit=%d stdout=%q stderr=%q tty=%q",
+			code, &s.stdout, &s.stderr, s.output)
+	}
+	s.checkRestored(t)
+}
+
+func TestRepositoryDeploymentFormCancellationWithinSSHPTY(t *testing.T) {
+	s := startTerminalSession(t, "repository-config", "xterm-256color", 80, false)
+	s.waitFor(t, "CODEXIA_PUBLIC_ORIGIN")
+	s.send(t, "\x03")
+	if code := s.finish(t); code != 130 || s.stdout.Len() != 0 {
+		t.Fatalf("canceled repository form returned a configuration: exit=%d stdout=%q stderr=%q tty=%q",
+			code, &s.stdout, &s.stderr, s.output)
+	}
+	s.checkRestored(t)
 }
 
 func TestTerminalProtectedApprovalRequiresExplicitTTYInput(t *testing.T) {
