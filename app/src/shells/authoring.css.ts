@@ -1,12 +1,6 @@
 import type { CSSProperties } from '@vanilla-extract/css';
 import { scopedGlobalStyle as globalStyle } from '../styles/scoped-global-style.css';
 
-globalStyle('.st-studio-shell .st-workspace .cm-content', {
-  fontFamily: 'var(--editor-font-family)',
-  lineHeight: 'var(--editor-line-height)',
-  letterSpacing: 'var(--editor-letter-spacing)',
-  padding: '1rem 0.5rem',
-});
 globalStyle('.st-studio-shell :is(button, summary, select, a):focus-visible', {
   outline: '3px solid var(--focus-ring)',
   outlineOffset: '2px',
@@ -17,19 +11,6 @@ globalStyle('.st-studio-shell *', {
 globalStyle('.st-studio-shell .st-workspace .tree details > summary', { color: 'var(--ink)' });
 globalStyle('.st-studio-topbar', {
   '@media': { print: { display: 'none !important' } },
-});
-globalStyle('.st-studio-shell .st-workspace .manuscript-input', {
-  width: '100%',
-  maxWidth: 'min(100%, var(--reader-max-width, 960px))',
-  alignSelf: 'center',
-});
-globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] .cm-editor', { background: 'transparent' });
-globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="editor"] .cm-content', {
-  maxInlineSize: 'min(100%, var(--reader-max-width, 960px))',
-  marginInline: 'auto',
-  paddingBlock: '1rem 5rem',
-  lineHeight: 'var(--editor-line-height, 1.85)',
-  textWrap: 'pretty',
 });
 globalStyle('.st-studio-shell .st-workspace-panel[data-workspace-panel="outline"] .pg-outline-rename', {
   width: '100%',

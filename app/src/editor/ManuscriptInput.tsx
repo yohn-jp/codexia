@@ -11,6 +11,7 @@ import { refreshTermAdornments, termAdornmentsExtension } from './cm/termAdornme
 import { externalDocumentSync, setDocumentEvidence, textAnchorDecorationsExtension } from './cm/textAnchorDecorations';
 import { type DocumentEvidenceState, emptyDocumentEvidence, markEvidenceNeedsReview, type TextChange } from './evidence';
 import { editorOffsetReader, sourceEdit, sourceSelection } from './sourceText';
+import { manuscriptInput } from './codemirror.css';
 import type { ResolveEditorTerms } from './terms';
 import { planWritingSymbol, type WritingSymbolId } from './writingSymbols';
 import './terminology.css';
@@ -360,7 +361,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     return () => cancelAnimationFrame(frame);
   }, [evidenceRangeRequest, onEvidenceRangeResult, evidenceSourceText]);
 
-  return <div ref={containerRef} className="manuscript-input" style={style} data-testid="manuscript-input" />;
+  return <div ref={containerRef} className={`manuscript-input ${manuscriptInput}`} style={style} data-testid="manuscript-input" />;
 });
 
 function styleNonceExtension() {
