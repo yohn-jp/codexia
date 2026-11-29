@@ -31,9 +31,14 @@ func collectRepositoryDeploymentConfig(o operator, current repositoryDeploymentC
 	if current.ManagementHostname != nil && (desired.ManagementHostname == nil || *desired.ManagementHostname != *current.ManagementHostname) {
 		return repositoryDeploymentConfig{}, refused("The existing CODEXIA_MANAGEMENT_HOSTNAME cannot be changed by initial configuration")
 	}
-	if desired.PublicOrigin == nil || desired.ManagementHostname == nil ||
-		!validDeploymentHostnames(*desired.PublicOrigin, *desired.ManagementHostname) {
-		return repositoryDeploymentConfig{}, refused("Repository deployment inputs must be canonical HTTPS origin and distinct DNS management hostname")
+	if desired.PublicOrigin == nil || !validPublicOrigin(*desired.PublicOrigin) {
+		return repositoryDeploymentConfig{}, refused("CODEXIA_PUBLIC_ORIGIN was not received as a canonical HTTPS origin; no settings were changed")
+	}
+	if desired.ManagementHostname == nil || !validDNSHostname(*desired.ManagementHostname) {
+		return repositoryDeploymentConfig{}, refused("CODEXIA_MANAGEMENT_HOSTNAME was not received as a canonical DNS hostname; no settings were changed")
+	}
+	if !validDeploymentHostnames(*desired.PublicOrigin, *desired.ManagementHostname) {
+		return repositoryDeploymentConfig{}, refused("CODEXIA_MANAGEMENT_HOSTNAME must differ from CODEXIA_PUBLIC_ORIGIN; no settings were changed")
 	}
 	return desired, nil
 }
@@ -76,10 +81,18 @@ func (t *terminal) RepositoryDeploymentConfigForm(current repositoryDeploymentCo
 	desired := current
 	var fields []huh.Field
 	var origin, management string
+	originDescription := "Canonical HTTPS origin for the selected repository (no trailing slash)"
+	if current.ManagementHostname != nil {
+		originDescription += "\nExisting CODEXIA_MANAGEMENT_HOSTNAME (read-only): " + *current.ManagementHostname
+	}
+	managementDescription := "Distinct DNS hostname for the management SSH ingress"
+	if current.PublicOrigin != nil {
+		managementDescription += "\nExisting CODEXIA_PUBLIC_ORIGIN (read-only): " + *current.PublicOrigin
+	}
 	if current.PublicOrigin == nil {
 		fields = append(fields, huh.NewInput().
 			Title("CODEXIA_PUBLIC_ORIGIN").
-			Description("Canonical HTTPS origin for the selected repository").
+			Description(originDescription).
 			CharLimit(512).
 			Validate(func(value string) error {
 				if !validPublicOrigin(strings.TrimSpace(value)) {
@@ -92,7 +105,7 @@ func (t *terminal) RepositoryDeploymentConfigForm(current repositoryDeploymentCo
 	if current.ManagementHostname == nil {
 		fields = append(fields, huh.NewInput().
 			Title("CODEXIA_MANAGEMENT_HOSTNAME").
-			Description("Distinct DNS hostname for the management SSH ingress").
+			Description(managementDescription).
 			CharLimit(512).
 			Validate(func(value string) error {
 				publicOrigin := origin
