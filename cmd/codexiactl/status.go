@@ -283,6 +283,23 @@ func knownMissingProtectedInputs(inventory map[string]bool) []string {
 	return missing
 }
 
+func reportIndependentProtectedInputs(o operator, snapshot githubSnapshot, report *statusReport) error {
+	for _, name := range knownMissingProtectedInputs(report.ProtectedInputs) {
+		reportResult(o, bodyText, "NOT CONFIGURED | "+name)
+	}
+	// An unobserved secret inventory must not be interpreted as an absent pair.
+	if snapshot.Bootstrap.Secrets == nil || snapshot.Production.Secrets == nil {
+		reportResult(o, bodyText, "UNKNOWN | Protected Service Auth inventory could not be observed")
+		return nil
+	}
+	if err := validateServiceAuthPairs(snapshot); err != nil {
+		report.Blockers = append(report.Blockers, "existing-protected-input-mismatch")
+		reportResult(o, warningText, "Protected Service Auth check: "+err.Error())
+		return err
+	}
+	return nil
+}
+
 func inspectProviders(ctx context.Context, o operator, vm vmObservation, gh *githubControl, snapshot githubSnapshot, settings productionContract, report *statusReport) error {
 	var failures []error
 	var pin string
@@ -349,15 +366,8 @@ func inspectProviders(ctx context.Context, o operator, vm vmObservation, gh *git
 	if len(failures) != 0 {
 		// Presence and Service Auth pairing depend only on GitHub's observed
 		// inventory, not on a successful Cloudflare comparison.
-		for _, name := range knownMissingProtectedInputs(report.ProtectedInputs) {
-			reportResult(o, bodyText, "NOT CONFIGURED | "+name)
-		}
-		if snapshot.Bootstrap.Secrets != nil && snapshot.Production.Secrets != nil {
-			if err := validateServiceAuthPairs(snapshot); err != nil {
-				report.Blockers = append(report.Blockers, "existing-protected-input-mismatch")
-				reportResult(o, warningText, "Protected Service Auth check: "+err.Error())
-				failures = append(failures, err)
-			}
+		if err := reportIndependentProtectedInputs(o, snapshot, report); err != nil {
+			failures = append(failures, err)
 		}
 		reportResult(o, bodyText, "UNKNOWN | Provider-dependent input value comparison; independent GitHub presence checks are reported above")
 		return errors.Join(failures...)
