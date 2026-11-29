@@ -180,6 +180,12 @@ run_playbook() {
       profile_ms="${BASH_REMATCH[1]}"
       profile_task="${BASH_REMATCH[2]}"
       printf 'LIFECYCLE_ANSIBLE_TASK_TIMING stage=%s duration_ms=%s task=%s\n' "$name" "$profile_ms" "$profile_task"
+    elif [[ "$profile_line" =~ ^CODEXIA_ANSIBLE_SUMMARY[[:space:]]task_count=([0-9]+)[[:space:]]duration_ms=([0-9]+)[[:space:]]top20_duration_ms=([0-9]+)[[:space:]]tail_duration_ms=([0-9]+)$ ]]; then
+      printf 'LIFECYCLE_ANSIBLE_SUMMARY stage=%s task_count=%s duration_ms=%s top20_duration_ms=%s tail_duration_ms=%s\n' \
+        "$name" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}"
+    elif [[ "$profile_line" =~ ^CODEXIA_ANSIBLE_CATEGORY_TIME[[:space:]]category=([a-z_]+)[[:space:]]task_count=([0-9]+)[[:space:]]duration_ms=([0-9]+)$ ]]; then
+      printf 'LIFECYCLE_ANSIBLE_CATEGORY_TIMING stage=%s category=%s task_count=%s duration_ms=%s\n' \
+        "$name" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"
     fi
   done < "$tmp/$name.log"
   local timings="$fixture_home/.local/state/codexia-deploy/backup-release.timings"
