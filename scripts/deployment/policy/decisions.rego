@@ -98,13 +98,16 @@ classify_route(s, intent, frontend, bootstrap_resume, restored) := "R0" if {
     s.B == "absent"
 } else := "R0" if {
     s.H in {"absent", "partial"}
-    intent not in {"install", "adopt"}
+    intent != "install"
+    intent != "adopt"
 } else := "R0" if {
     s.D in {"absent", "pristine"}
-    intent not in {"install", "adopt"}
+    intent != "install"
+    intent != "adopt"
 } else := "R0" if {
     s.A == "absent"
-    intent not in {"install", "adopt"}
+    intent != "install"
+    intent != "adopt"
 } else := "R0" if {
     intent == "adopt"
     s.D in {"absent", "pristine"}
@@ -285,7 +288,8 @@ decision := {"kind": "compatibility", "allow": compatible_allow, "unchanged": un
 initial_guard if {
     input.kind == "initial-operation"
     is_object(input.state)
-    input.state.A not in {"ready", "unprepared"}
+    input.state.A != "ready"
+    input.state.A != "unprepared"
     is_array(input.blockers)
     every reason in input.blockers {
         reason == "approval-required"
