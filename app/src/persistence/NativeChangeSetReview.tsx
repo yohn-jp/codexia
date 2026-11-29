@@ -561,7 +561,7 @@ export function NativeChangeSetReview({
   const current = detail?.changeSet;
   const firstOperation = current?.operations[0];
   return (
-    <section className={`proposal-review ${styles.root}`} aria-labelledby="native-review-title">
+    <section className={styles.root} aria-labelledby="native-review-title">
       <header className={styles.masthead}>
         <div>
           <h2 className={styles.mastheadTitle} id="native-review-title">
@@ -707,7 +707,7 @@ export function NativeChangeSetReview({
                 <header className={styles.detailHeader}>
                   <div>
                     <div className={styles.detailMeta}>
-                      <span className={styles.reviewState({ status: current.status })}>{statusLabel(current.status)}</span>
+                      <span className={styles.reviewState({ status: current.status, context: 'detail' })}>{statusLabel(current.status)}</span>
                       <span className={styles.metaLabel}>提案の詳細</span>
                     </div>
                     <h3 className={styles.detailTitle}>{firstOperation ? operationLabel(firstOperation) : '提案内容を確認できません'}</h3>

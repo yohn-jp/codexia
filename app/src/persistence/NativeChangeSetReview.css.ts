@@ -208,7 +208,6 @@ export const reviewState = recipe({
     display: 'inline-flex',
     alignItems: 'center',
     gap: '0.35rem',
-    fontSize: '0.76rem',
     fontWeight: '700',
     letterSpacing: '0',
     selectors: {
@@ -223,6 +222,10 @@ export const reviewState = recipe({
     },
   },
   variants: {
+    context: {
+      list: { fontSize: '0.76rem' },
+      detail: { fontSize: '0.8rem' },
+    },
     status: {
       proposed: { color: 'var(--accent-strong)' },
       approved: { color: 'var(--focus-ring)' },
@@ -230,7 +233,7 @@ export const reviewState = recipe({
       rejected: { color: 'var(--muted)' },
     },
   },
-  defaultVariants: { status: 'proposed' },
+  defaultVariants: { context: 'list', status: 'proposed' },
 });
 
 export const changesetCard = style({
@@ -246,7 +249,7 @@ export const detailHeader = style({
   display: 'flex',
   alignItems: 'flex-start',
   justifyContent: 'space-between',
-  gap: '0.8rem',
+  gap: '0.6rem',
   padding: '1rem',
   borderBottom: '1px solid var(--line)',
 });
@@ -268,7 +271,7 @@ export const created = style({
   textAlign: 'right',
   '@container': { 'native-review (max-width: 35rem)': { maxWidth: '8rem' } },
 });
-export const createdLabel = style({ fontSize: '0.7rem' });
+export const createdLabel = style({ fontSize: '0.8rem' });
 export const createdTime = style({ fontSize: '0.8rem', fontVariantNumeric: 'tabular-nums' });
 
 export const facts = style({
