@@ -124,7 +124,7 @@ ENV NODE_EXTRA_CA_CERTS=/fixture-ca.crt
 DOCKERFILE
   sudo install -o codexia -g codexia -m 0644 "$tmp/auth.Dockerfile" "$auth_context/Dockerfile"
   primary_image=$(build_auth_candidate auth-primary)
-  if [[ "${1:-auth}" == auth ]]; then
+  if [[ "${1:-auth}" == auth-update ]]; then
     update_image=$(build_auth_candidate auth-update)
     failed_image=$(build_auth_candidate auth-failed)
     [[ "$primary_image" != "$update_image" && "$primary_image" != "$failed_image" && "$update_image" != "$failed_image" ]]
@@ -179,6 +179,7 @@ YAML
   database_before=$(observe_auth_database)
   [[ "$database_before" == $'no auth role\nno auth schema\nno application relations\nno application ledger' ]]
   require_inactive_api
+  if [[ "${1:-auth}" == auth ]]; then
   if run_playbook "$tmp/auth-stage-unapproved.yml" auth-schema-unapproved; then
     echo 'Fresh application schema initialization bypassed approval' >&2
     return 1
@@ -187,6 +188,7 @@ YAML
     'Require explicit approval and a reviewed immutable Full image before initializing application storage'
   [[ "$(observe_auth_database)" == "$database_before" ]]
   require_inactive_api
+  fi
   run_playbook "$tmp/auth-stage.yml" auth-stage-pending "$tmp/bootstrap.yml"
   rootless "$fixture_home/.local/bin/codexia-register-auth" --apply "$primary_image" >"$tmp/auth-bootstrap.log" 2>&1 &
   launcher_pid=$!
@@ -239,6 +241,7 @@ YAML
     rootless test ! -e "$fixture_home/.local/state/codexia-deploy/owner-setup.intent"
     require_inactive_api
   fi
+  if [[ "${1:-auth}" == auth ]]; then
   local before_reapply
   before_reapply=$(observe_auth_database)
   run_playbook "$tmp/auth-stage.yml" bootstrap-reapply "$tmp/bootstrap.yml"
@@ -247,9 +250,11 @@ YAML
   rootless grep -Fxq "restrict $deploy_public_key" "$fixture_home/.ssh/authorized_keys"
   assert_fixture_management_continues
 
+  fi
   database_before=$(observe_auth_database)
   [[ "$database_before" != *'no auth role'* && "$database_before" != *'no auth schema'* && "$database_before" != *'no application ledger'* ]]
   require_inactive_api
+  if [[ "${1:-auth}" == auth ]]; then
   if run_deploy head false '' auth-first-install-unapproved; then
     echo 'Fresh Better Auth activation bypassed its explicit installation approval' >&2
     return 1
@@ -269,7 +274,8 @@ YAML
   [[ "$(observe_auth_database)" == "$database_before" ]]
   rootless rm -- "$orphan_record"
   require_inactive_api
-  if [[ "${1:-auth}" == app ]]; then
+  fi
+  if [[ "${1:-auth}" == app || "${1:-auth}" == app-recovery ]]; then
     run_application_lifecycle
     # The independent auth lane owns the login/session-specific acceptance.
     set_state better_auth_activation NOT_CHECKED "tested by the separate auth scenario"
@@ -288,6 +294,7 @@ YAML
   record_auth better-auth-activation "$primary_image" "$proof"
   set_state better_auth_activation PASS 'isolated HTTPS registration, discovery and protected owner session verified'
 
+  if [[ "${1:-auth}" == auth ]]; then
   prior=$(release_checksums)
   local running_before secrets_before
   running_before=$(rootless_podman inspect --format '{{.Id}} {{.State.StartedAt}}' codexia-db codexia-api)
@@ -310,7 +317,12 @@ YAML
   observe_runtime better-auth-same-digest auth-primary
   record_auth better-auth-same-digest "$primary_image" "$proof"
   set_state better_auth_same_digest PASS 'same release, settings, signing keys, auth schema and owner session'
+  return 0
+  fi
 
+  # This lane independently reenrolls and activates the owner before exercising
+  # a distinct update and rollback; enrollment failure cases belong to auth.
+  [[ "${1:-auth}" == auth-update ]] || return 1
   verify_private_backup_socket
   observe_runtime private-backup-socket-restart auth-primary
   activate_fixture_backup_destination
