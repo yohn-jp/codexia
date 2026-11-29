@@ -80,6 +80,7 @@ import * as editorColumn from './PersistenceEditorColumn.css';
 import * as conflict from './PersistenceConflict.css';
 import * as linkActions from './PersistenceLinkActions.css';
 import * as revisionPanel from './PersistenceRevisions.css';
+import * as knowledgeStyle from './PersistenceKnowledge.css';
 import { PersistenceScratch, type ScratchGuard } from './PersistenceScratch';
 import { RevisionDifference } from './RevisionDifference';
 import { readWorkspaceSelectionForLocation, workspaceSelectionPath, writeWorkspaceSelection } from './selection';
@@ -4236,12 +4237,12 @@ export function PersistenceWorkspace({
     </main>
   );
   const knowledge = (
-    <aside className="pg-knowledge" aria-label="知識と根拠">
-      <section>
-        <h2>作品内の知識</h2>
+    <aside className={`pg-knowledge ${knowledgeStyle.aside}`} aria-label="知識と根拠">
+      <section className={knowledgeStyle.panel}>
+        <h2 className={knowledgeStyle.heading}>作品内の知識</h2>
         <details className="pg-knowledge-tools">
-          <summary>知識候補を追加・根拠に指定</summary>
-          <form data-ux-control="KNO-01.B" onSubmit={event => void createKnowledge(event)}>
+          <summary className={knowledgeStyle.summary}>知識候補を追加・根拠に指定</summary>
+          <form className={knowledgeStyle.form} data-ux-control="KNO-01.B" onSubmit={event => void createKnowledge(event)}>
             <label htmlFor="pg-knowledge-name">Knowledge候補を追加</label>
             <input
               id="pg-knowledge-name"
@@ -4253,7 +4254,7 @@ export function PersistenceWorkspace({
               placeholder="人物・場所・用語"
             />
             <label htmlFor="pg-knowledge-type">種類</label>
-            <select
+            <select className={knowledgeStyle.select}
               id="pg-knowledge-type"
               value={knowledgeType}
               onChange={event => setKnowledgeType(event.target.value)}
@@ -4270,7 +4271,7 @@ export function PersistenceWorkspace({
             </Button>
           </form>
           <label htmlFor="pg-knowledge-target">Text AnchorのKnowledge先</label>
-          <select
+          <select className={knowledgeStyle.select}
             id="pg-knowledge-target"
             value={nodeId}
             onChange={event => {
@@ -4302,7 +4303,7 @@ export function PersistenceWorkspace({
           </p>
         )}
         <search aria-label="Knowledgeを検索・絞り込み">
-          <form onSubmit={event => event.preventDefault()}>
+          <form className={knowledgeStyle.form} onSubmit={event => event.preventDefault()}>
             <label htmlFor="pg-knowledge-search">名前または別名で検索</label>
             <input
               id="pg-knowledge-search"
@@ -4314,7 +4315,7 @@ export function PersistenceWorkspace({
               placeholder="名前・別名"
             />
             <label htmlFor="pg-knowledge-filter-type">種類で絞り込み</label>
-            <select
+            <select className={knowledgeStyle.select}
               id="pg-knowledge-filter-type"
               value={knowledgeTypeFilter}
               onChange={event => setKnowledgeTypeFilter(event.target.value)}
@@ -4335,7 +4336,7 @@ export function PersistenceWorkspace({
                 ))}
             </select>
             <label htmlFor="pg-knowledge-filter-status">状態で絞り込み</label>
-            <select
+            <select className={knowledgeStyle.select}
               id="pg-knowledge-filter-status"
               value={knowledgeStatusFilter}
               onChange={event => setKnowledgeStatusFilter(event.target.value)}
@@ -4358,24 +4359,24 @@ export function PersistenceWorkspace({
                   ? `すべての絞り込み結果を取得済み（${nodes.length}件）。`
                   : `${nodes.length}件取得済み。続きがあります。`}
         </p>
-        <ul className="pg-knowledge-list">
-          {knowledgeListLoading && nodes.length === 0 && <li role="status">Knowledge一覧を読み込んでいます。</li>}
+        <ul className={`pg-knowledge-list ${knowledgeStyle.list}`}>
+          {knowledgeListLoading && nodes.length === 0 && <li className={knowledgeStyle.listItem} role="status">Knowledge一覧を読み込んでいます。</li>}
           {nodes.map(node => (
-            <li key={node.id}>
-              <Button tone="outline" size="control"
+            <li className={knowledgeStyle.listItem} key={node.id}>
+              <button
                 type="button"
-                className={node.id === nodeId ? 'is-selected' : ''}
+                className={`${knowledgeStyle.item} ${node.id === nodeId ? 'is-selected' : ''}`}
                 onClick={() => {
                   setNodeId(node.id);
                   setSelectedKnowledgeNode(node);
                 }}
               >
                 <span>{node.name}</span>
-                <small>
+                <small className={knowledgeStyle.meta}>
                   {knowledgeTypeLabel(node.type)} ·{' '}
                   {node.status === 'confirmed' ? '作者確定' : node.status === 'proposed' ? '未確認候補' : '退役'}
                 </small>
-              </Button>
+              </button>
               {node.status === 'proposed' && (
                 <Button tone="outline" size="control" type="button" onClick={() => void confirmKnowledge(node)}>
                   内容を確認して確定
@@ -4439,12 +4440,12 @@ export function PersistenceWorkspace({
           />
         )}
         {selectedNode && (
-          <section aria-label="Knowledgeの根拠">
+          <section className={knowledgeStyle.nested} aria-label="Knowledgeの根拠">
             <h3>{selectedNode.name}の根拠</h3>
             {nodeEvidenceError && <p role="alert">{nodeEvidenceError}</p>}
             {!nodeEvidenceError && selectedNodeEvidence === null && <p role="status">根拠を読み込んでいます。</p>}
             {selectedNodeEvidence?.length === 0 && <p>このKnowledgeにリンクされた根拠はありません。</p>}
-            <ul className="pg-node-evidence-list">
+            <ul className={`pg-node-evidence-list ${knowledgeStyle.list}`}>
               {selectedNodeEvidence?.map(item => {
                 const { anchor, quote } = item;
                 const link = item.mentions.find(({ link }) => link.nodeId === selectedNode.id)?.link;
@@ -4458,14 +4459,14 @@ export function PersistenceWorkspace({
                         ? '位置の再確認が必要'
                         : '確認待ち';
                 return (
-                  <li key={anchor.id}>
-                    <Button tone="outline" size="control" type="button" disabled={!title} onClick={() => void openNodeEvidence(item)}>
+                  <li className={knowledgeStyle.listItem} key={anchor.id}>
+                    <button className={knowledgeStyle.item} type="button" disabled={!title} onClick={() => void openNodeEvidence(item)}>
                       <span>{title ?? '文書不明'}</span>
-                      <q>{quote || '引用なし'}</q>
-                      <small>
+                      <q className={knowledgeStyle.quote}>{quote || '引用なし'}</q>
+                      <small className={knowledgeStyle.meta}>
                         {link?.status === 'confirmed' ? '確定リンク' : '候補リンク'} · {status}
                       </small>
-                    </Button>
+                    </button>
                   </li>
                 );
               })}
@@ -4473,8 +4474,8 @@ export function PersistenceWorkspace({
           </section>
         )}
       </section>
-      <section aria-busy={evidencePendingForActive}>
-        <h2>本文の根拠</h2>
+      <section className={knowledgeStyle.panel} aria-busy={evidencePendingForActive}>
+        <h2 className={knowledgeStyle.heading}>本文の根拠</h2>
         {!active && <p>文書を開くと、この作品の知識と根拠を利用できます。</p>}
         {evidencePendingForActive && <p>Text Anchorを読み込んでいます。</p>}
         {!evidencePendingForActive && evidenceIssueForActive && (
@@ -4489,16 +4490,16 @@ export function PersistenceWorkspace({
           <p>このRevisionにText Anchorはありません。本文で範囲を選び、作成してください。</p>
         )}
         {active && active.evidence.anchors.length > 0 && (
-          <ul className="pg-evidence-list">
+          <ul className={`pg-evidence-list ${knowledgeStyle.list}`}>
             {active.evidence.anchors.map(anchor => (
-              <li key={anchor.id}>
-                <Button tone="outline" size="control"
+              <li className={knowledgeStyle.listItem} key={anchor.id}>
+                <button
                   type="button"
-                  className={selectedEvidenceId === anchor.id ? 'is-selected' : ''}
+                  className={`${knowledgeStyle.item} ${selectedEvidenceId === anchor.id ? 'is-selected' : ''}`}
                   onClick={() => setSelectedEvidenceId(anchor.id)}
                 >
-                  <q>{anchor.quote || '引用位置を確認できません'}</q>
-                  <small>
+                  <q className={knowledgeStyle.quote}>{anchor.quote || '引用位置を確認できません'}</q>
+                  <small className={knowledgeStyle.meta}>
                     {anchor.status === 'current'
                       ? '現在のRevision'
                       : anchor.status === 'proposed'
@@ -4509,9 +4510,9 @@ export function PersistenceWorkspace({
                             ? '本文から削除'
                             : 'Revision不一致'}
                   </small>
-                </Button>
+                </button>
                 {(anchor.targets ?? (anchor.target ? [anchor.target] : [])).map(target => (
-                  <p key={target.id}>
+                  <p className={knowledgeStyle.paragraph} key={target.id}>
                     確定先: {target.label}{' '}
                     <Button tone="outline" size="control" type="button" onClick={() => setNodeId(target.id)}>
                       Knowledgeの根拠を表示
@@ -4519,7 +4520,7 @@ export function PersistenceWorkspace({
                   </p>
                 ))}
                 {anchor.candidates?.map(candidate => (
-                  <p key={candidate.id}>候補: {candidate.label}</p>
+                  <p className={knowledgeStyle.paragraph} key={candidate.id}>候補: {candidate.label}</p>
                 ))}
                 {anchor.status === 'current' && selectedNode && (
                   <div className={`pg-link-actions ${linkActions.row}`}>
