@@ -66,7 +66,8 @@ func TestConfigurationVerificationCannotAuthorizeArbitraryWorkflowInputs(t *test
 		t.Fatal("canonical configuration-only verification rejected")
 	}
 	for _, value := range []map[string]string{
-		nil, {},
+		nil,
+		{},
 		{"configuration_identity": ""},
 		{"configuration_identity": "invalid"},
 		{"configuration_identity": id, "approval_phrase": "PUBLISH_INITIAL_FRONTEND"},
