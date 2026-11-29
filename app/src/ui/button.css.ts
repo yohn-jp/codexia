@@ -80,6 +80,7 @@ export const buttonStyle = recipe({
     size: {
       default: { minBlockSize: '2.75rem', paddingBlock: '0.55rem', paddingInline: '0.9rem' },
       control: { minBlockSize: '2.75rem', paddingBlock: '0.35rem', paddingInline: '0.65rem', borderRadius: '0.35rem' },
+      inline: { minBlockSize: '2.3rem', paddingBlock: '0.4rem', paddingInline: '0.6rem', fontSize: '0.82rem' },
       compact: { minBlockSize: '2.4rem', paddingBlock: '0.35rem', paddingInline: '0.55rem' },
       dense: { minBlockSize: '34px', paddingBlock: '0.125rem', paddingInline: '8px', fontSize: '11px' },
       icon: { minBlockSize: '1.625rem', minInlineSize: '1.625rem', paddingBlock: '0.125rem', paddingInline: '0.3rem' },
