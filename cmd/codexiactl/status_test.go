@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -206,5 +207,34 @@ func TestKnownMissingProtectedInputsDoesNotTreatUnknownAsAbsent(t *testing.T) {
 	}
 	if len(knownMissingProtectedInputs(nil)) != 0 {
 		t.Fatal("unobserved inventory must not be reported absent")
+	}
+}
+
+func TestIndependentProtectedInputDiagnosisContinuesWithoutProviderObservation(t *testing.T) {
+	t.Parallel()
+	snapshot := githubSnapshot{
+		Bootstrap: githubEnvironment{Secrets: map[string]bool{sshAccessClientID: true}},
+		Production: githubEnvironment{Secrets: map[string]bool{}},
+	}
+	report := &statusReport{Blockers: []string{}}
+	reportProtectedInputs(snapshot, report)
+	o := new(githubTestOperator)
+	err := reportIndependentProtectedInputs(o, snapshot, report)
+	if err == nil || !strings.Contains(err.Error(), "could not be reconciled") ||
+		!slices.Contains(report.Blockers, "existing-protected-input-mismatch") {
+		t.Fatalf("independent Service Auth mismatch was not reported: error=%v blockers=%v", err, report.Blockers)
+	}
+	if !strings.Contains(strings.Join(o.notices, "\n"), "NOT CONFIGURED |") {
+		t.Fatal("known missing GitHub inputs were skipped after provider failure")
+	}
+
+	unknown := githubSnapshot{Bootstrap: githubEnvironment{}, Production: githubEnvironment{}}
+	report = &statusReport{Blockers: []string{}}
+	reportProtectedInputs(unknown, report)
+	o = new(githubTestOperator)
+	if err := reportIndependentProtectedInputs(o, unknown, report); err != nil ||
+		strings.Contains(strings.Join(o.notices, "\n"), "NOT CONFIGURED |") ||
+		!strings.Contains(strings.Join(o.notices, "\n"), "UNKNOWN | Protected Service Auth inventory") {
+		t.Fatalf("unobservable GitHub secret inventory was treated as known: %v, %v", err, o.notices)
 	}
 }
