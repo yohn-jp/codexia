@@ -111,9 +111,15 @@ TITLE: 初回アプリケーション起動
 [TEXT]
 MID: c92c3654a3b31f90a9230d400287f6b0
 STATEMENT: >>>
-On the supported dedicated VM, run [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] for initial R4 and R5 setup-only preparation using the existing Ansible desired-state roles locally. The local stages execute `auth-runtime` before the canonical first activation, verify the certified Full image and initialize only a separately approved pristine database. R6と先行R8はVM内の共通配備入口で実行し、既存の認定・承認・host lock・公開ゲートを維持する。後続Actionsは同一入口を呼ぶ。 Complete [LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME-first-owner-through-the-browser, browser enrollment] through the normal frontend, then run activation preparation. The publication gate closes and the setup-only API stops; the verified owner and client bindings remain on the initialized DB. No fresh-install recovery job follows.
+専用VMで [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] に従い、共通Ansible所望状態のroleを用いてR4とR5のsetup-only準備を実施する。ローカルstageは初回Backend activation前に `auth-runtime` を実行し、認定済みFull imageを検証する。DB schemaの初期化は未初期化と確認され、別途承認されたDBに限る。R6と先行R8もVM内の共通配備入口から実行し、認定・承認・host lock・公開ゲートを省略しない。将来Actionsは同じ入口を起動する。
 
-VM内のruntime identityでinstall intentと承認済み実行窓に結び付くR6 planを再観測・承認し、共通配備入口を起動する。host lock下で認定済み候補、実DB、準備済みowner、設定、配備済み互換Frontendを再照合する。純新規では事前backup/restore pointを要求しない。既存データ採用では `codexia-deployment-preservation/v1` の対象repository/owner ID、source host、DB digest、独立保全証跡digestを照合する。復旧は下記R3契約に従い、sourceまたはlive stateが変化した場合は再承認する。
+通常Frontendで[LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME-first-owner-through-the-browser, owner本人のPasskey登録]を完了した後、activationの準備を行う。この段階で公開ゲートを閉じてsetup-only APIを停止し、初期化済みDBのownerとclientのbindingを維持する。純新規導入では専用の復旧jobを起動しない。
+
+VM内の通常runtime identityで、install intentと期限付きの承認済みR6 planを再観測し、共通配備入口を実行する。host lock下で候補の認定証明書、配備先、DB、登録済みowner、設定、互換Frontendを再照合する。純新規に事前backup/restore pointは要求しない。既存データを採用するときは `codexia-deployment-preservation/v1` 証拠のrepository・repositoryId・ownerId、source host、DB digest、独立バックアップ証拠digestを対象と一致させる。復旧intentはR3の契約に分離する。source・観測された実状態が変化したときは新しいplanと承認を要求する。
+
+初回Backend起動は `codexia` として認定済み不変Full digest・対応証明書・配備済みUI epochを検証し、**初回インストールとDB使用を独立して承認**して実行する。共通入口は既存Ansibleの `codexia_initial_install_approved=true` と `codexia_database_initialization_approved=true` に対応付け、既定値はともに `false` とする。初回成功後には承認を解除する。実行中断時だけ永続transactionとDBを観測し、明示再承認を経て再試行できる。既存DBを採用する場合にもDB使用の独立承認を必須とし、旧DBやownerを勝手に初期化・置換しない。
+
+`deploy` はhost lockの下、APIを起動する前に認定済みimageを使って内部DB networkから正確なmigration ledgerを確認する。ledgerの欠落・部分適用・不一致は起動拒否とする。正規unitのない既存API containerや、containerがないのに残るunitも拒否する。候補のhealthが確定するまで公開ゲートを閉じる。承認済みR6の実行窓は候補起動直前と公開ゲート開放直前に再確認し、期限切れならDBと登録済みownerを維持して候補を停止し、共通の初回activation復旧経路で扱う。同じdigestの再適用はhealthを検証し、imageを切り替えない。
 <<<
 
 [[SECTION]]
@@ -124,32 +130,28 @@ TITLE: 復元したBackendの公開
 [TEXT]
 MID: 00e2d794b76ea98a47a2d728c2d929e8
 STATEMENT: >>>
-Complete R2 using the [LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, protected recovery contract]. On the isolated target, keep the publication gate closed and the API and `codexia-backup-executor.service` stopped. Leave the executor disabled until its restored journal is reconciled. Keep the existing owner, Passkey and compatible Frontend. The target uses the normal DB and Auth settings and a clean API slot. Prepare it under the normal `codexia` host lock at `~/.local/state/codexia-deploy/host.lock`. Start with a mode-0700 state directory and create the lock with `umask 077` if the isolated target has no lock yet.
+R2で [LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 保護された復旧契約] に従って隔離先を復旧する。公開ゲートを閉じ、APIと `codexia-backup-executor.service` を停止する。復元した実行journalが照合できるまでexecutorを無効のまま維持する。既存owner・Passkey・互換Frontendを維持し、通常DB/Auth設定とclean API slotを使用する。通常の `codexia` host lock `~/.local/state/codexia-deploy/host.lock` の下で準備する。隔離先にlockがない場合のみmode `0700` のstate directoryと `umask 077` で作成する。
 
-Run the existing read-only Preflight with runtime management and `restore` intent to observe the prepared target before placing the record. With no handoff present, the plan cannot approve publication. Use the redacted host observation to fill in the actual target data. The backup and restore receipts come from the recovery operator's independent record.
+最初に復旧intentのVM内共通読取り専用Preflightで対象を観測する。handoff未配置のplanで公開を承認しない。実host観測から対象値を確定し、バックアップ・復旧receiptは復旧担当の独立証跡から取得する。
 
-The deployment operator uses the existing protected VM management path and the shared host lock to place the approved record at `~/.local/state/codexia-deploy/recovery-handoff.json` for the `codexia` service identity. Place it by atomic rename into the mode-0700 state directory. The record is a regular, non-hardlinked mode-0600 JSON file of at most 16 KiB. Retain the authoritative record and restoration receipts in the independent protected operations record. The VM file carries only the following nonsecret values. Digests are lowercase SHA-256 in hexadecimal unless indicated.
+運用者は独立のVM管理経路と共通host lockの下で、承認済み `~/.local/state/codexia-deploy/recovery-handoff.json` を `codexia` に配置する。mode `0700` のdirectoryにatomic renameで配置し、JSONはhardlinkのない通常ファイル、mode `0600`、最大16 KiBとする。正本となるhandoffと復旧receiptは独立した保護運用記録に保持し、VM上のファイルには非秘密値のみを含める。特記のないdigestは小文字16進のSHA-256を用いる。
 
-| Field | Value |
+| 項目 | 値 |
 | --- | --- |
-| `format`, `environment`, `operationId` | `codexia-recovery-handoff/v1`, `codexia-production`, and the protected restoration operation ID |
-| `repository`, `repositoryId`, `ownerId` | Exact deployment repository name and numeric GitHub repository and owner IDs from the protected target |
-| `backup` | PostgreSQL単独バックアップartifact `id` with its UTC timestamp, `sourceHostId`, `manifestSha256`, `transferReceiptSha256`, `restoreReceiptSha256`, and restored `databaseFingerprint` from the verified DB-only manifest. Include `sourceClusterId` and `sourceDatabaseOid` as strings together if the source was observed. |
-| `target` | `hostId`, `clusterId` and `databaseOid` as observed by Preflight. Supply `ledgerSha256` for the reported `database.ledger` and `secretSetSha256` for `topology.secretHashes`, both as SHA-256 of canonical JSON with sorted object keys and no insignificant whitespace. Include observed `authSchemaSha256` and `ownerBindingSha256` with their `sha256:` prefix and the private runtime settings file's `settingsSha256`. |
-| `release` | Immutable certified Backend `image`, its 40-character producer `sourceSha`, and certified `frontendArtifactSha256` |
-| `window` | `id`, `notBefore`, and `notAfter` from the identical approved window. Use UTC ISO 8601 with milliseconds and a trailing `Z`. |
-| `writerFence` | `kind` is `decommissioned` or `write-access-revoked`. `recordSha256` identifies the independent proof that the source cannot resume writing. |
-| `executorFenceSha256`, `credentialsRecordSha256`, `postBackupWritesRecordSha256` | Independent evidence of the source executor fence, confirmation of required credentials on the target, and the approved disposition of writes after the selected backup point. |
+| `format`、`environment`、`operationId` | `codexia-recovery-handoff/v1`、`codexia-production`、保護された復元操作ID |
+| `repository`、`repositoryId`、`ownerId` | 承認対象の正確なrepository名と数値repository/owner ID |
+| `backup` | PostgreSQL単独artifactの`id`、UTC時刻、`sourceHostId`、`manifestSha256`、`transferReceiptSha256`、`restoreReceiptSha256`、検証済みmanifestの`databaseFingerprint`。元環境が観測済みなら`sourceClusterId`と`sourceDatabaseOid`も文字列として両方記録 |
+| `target` | Preflightで観測した`hostId`、`clusterId`、`databaseOid`。報告された`database.ledger`の`ledgerSha256`、`topology.secretHashes`の`secretSetSha256`はキー順ソート・余分な空白なしのcanonical JSONから算出するSHA-256。`authSchemaSha256`と`ownerBindingSha256`には`sha256:` prefixを維持し、非公開設定ファイルの`settingsSha256`も記録 |
+| `release` | 認定不変Backend `image`、40文字のproducer `sourceSha`、認定済み`frontendArtifactSha256` |
+| `window` | 同じ承認窓の`id`、`notBefore`、`notAfter`。UTCのミリ秒と末尾`Z`を含むISO 8601 |
+| `writerFence` | `kind`は`decommissioned`または`write-access-revoked`。`recordSha256`は元writerが再開できない独立証拠を識別 |
+| `executorFenceSha256`、`credentialsRecordSha256`、`postBackupWritesRecordSha256` | 元executorの停止・復元先資格の確認・選択したbackup時点以降の書込みの扱いに関する独立証拠 |
 
-Run Production Access Preflight with runtime management and `restore` intent using the record's exact window (`window_id`, `window_start`, `window_end`). Review the R3 plan and dispatch the existing Backend Deployment workflow with its `preflight_run_id` and `PUBLISH_RESTORED_CODEXIA_BACKEND`. The job reobserves the same evidence in the production queue. Under the host lock, the transaction checks the evidence digest, restored host, ledger, owner, Auth settings, Podman credential identities, frozen database fingerprint, and the approval window. It masks both publication gate units across a host restart until it has verified candidate readiness and rechecked the evidence. Failure keeps the protected proof for a new observation, and the existing R1 recovery clears a pending transaction and its publication gate state after removing the unpublished candidate. Retain the verified source fence for the whole operation and after publication. The transaction records the restoration operation ID and evidence digest with the deployed release.
+復旧intentと同一の承認済み実行窓（`window_id`、`window_start`、`window_end`）に基づいてVM内の共通R3 Preflightを再実行し、planを確認する。適用時はhost lockの下で証拠digest、復元先host・ledger・owner・Auth設定・Podman資格identity・DB fingerprint・承認窓を再観測する。候補のreadinessと証拠が再確認できるまで、host reboot後も両公開ゲートunitのmaskを維持する。失敗時は保護された証拠を残し、未公開候補を除去したうえで既存R1復旧を実行する。元writer停止の証拠は復旧作業中から公開後まで維持する。復元操作IDと証拠digestを配備release記録に関連付ける。
 
-Ansible verifies the staged private settings and protected Podman secrets and verifies the owner, registered clients, API resources and introspection credentials before installing the candidate. The API repeats the client and credential checks on startup.
+Ansibleは候補配置前に保護された設定、Podman secrets、owner、登録済みclient、API resource、内省資格を検証する。APIも起動時にclientと資格を再確認する。稼働中Better Auth QuadletはSHA-256で識別された非公開設定ファイルを参照する。image-only更新と中断再開はrelease記録、Quadlet、設定ファイルの一致を必須とする。旧token方式の互換配備や汎用cutoverは設けず、不明な旧transactionがあればサービス・復旧ファイルに触れず停止する。
 
-The active Better Auth Quadlet references a private settings file named by its SHA-256. Image-only updates and interrupted updates require a matching release record, Quadlet and settings file. If an earlier token-based deployment has a pending transaction, use the release that recorded it to recover under the approved procedure. The current deployment refuses that pending state before touching services or recovery files. An incompatible older installation is not automatically migrated; follow the explicitly approved, concrete maintenance or recovery procedure if needed.
-
-初回API activationはVM内の共通配備入口から `codexia` として実行し、認定Full digest、対応証明書、配備済みUI epoch、独立した初回・DB使用承認を照合する。共通入口は承認を既存Ansible入力 `codexia_initial_install_approved=true` and `codexia_database_initialization_approved=true` に対応付ける。 Their default is `false`. Clear both after first activation succeeds. Keep them true for a retry only when the first activation did not complete, after inspecting the durable transaction and database. The second approval is required even when adopting an existing database: it records that the operator verified the database to be used. Under the host lock, before starting the API, `deploy` verifies the exact application migration ledger using the certified image on the internal database network. A missing, partial or mismatched ledger blocks activation. `deploy` refuses an existing API container without a canonical unit, and refuses a unit left behind without its container. Keep the publication gate closed until the candidate passes health checks. Recheck the approved R6 window under the host lock before candidate startup and again immediately before opening the publication gate; expiry leaves the database and enrolled owner intact and stops the candidate using the existing first-activation recovery path. Reapplying that same digest verifies health and makes no image switch.
-
-Inspect the target data and retain an independent backup before adopting an existing production VM. The [LINK: DOC-DEPLOYMENT-PUSH-HOST-CI, host bootstrap acceptance] covers the host stage. On the target, separately verify VM reboot, Cloudflare routing, sign-in through the configured identity provider, and recovery from the independent backup.
+既存データを採用するときは対象と独立バックアップを事前に確認する。[LINK: DOC-DEPLOYMENT-PUSH-HOST-CI, ホスト基盤の受入] はhost stageを検証する。対象VMのreboot、Cloudflare routing、設定済みIdPでのログイン、独立backupからの復元をそれぞれ実測する。
 <<<
 
 [[/SECTION]]
