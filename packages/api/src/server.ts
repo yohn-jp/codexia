@@ -3339,19 +3339,22 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
     startupMark('projections_verified');
     const store = new CoreStore({ persistence: persistenceOptions.persistence });
     backupConsole = loadBackupConsole();
-    return await startServer({
-      ...(backupConsole ? { backupConsole } : {}),
-      store,
-      ...persistenceOptions,
-      oauthOwner,
-      ...(oauthMcp ? { oauthMcp } : {}),
-      betterAuth,
-      closeBetterAuthOnShutdown: true,
-      ...(corsAllowedOrigins ? { corsAllowedOrigins } : {}),
-      trustProxy: readCodexiaEnvironment('TRUST_PROXY') === '1',
-      runtimeOptions,
-      profile,
-    }, true);
+    return await startServer(
+      {
+        ...(backupConsole ? { backupConsole } : {}),
+        store,
+        ...persistenceOptions,
+        oauthOwner,
+        ...(oauthMcp ? { oauthMcp } : {}),
+        betterAuth,
+        closeBetterAuthOnShutdown: true,
+        ...(corsAllowedOrigins ? { corsAllowedOrigins } : {}),
+        trustProxy: readCodexiaEnvironment('TRUST_PROXY') === '1',
+        runtimeOptions,
+        profile,
+      },
+      true,
+    );
   } catch (error) {
     await backupConsole?.store.close().catch(() => undefined);
     await persistenceOptions?.persistence?.close().catch(() => undefined);

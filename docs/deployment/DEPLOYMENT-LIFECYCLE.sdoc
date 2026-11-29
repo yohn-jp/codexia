@@ -379,3 +379,16 @@ CIは認定済み候補、使い捨てUbuntu/rootless Podman/PostgreSQL 17、Clo
 <<<
 
 [[/SECTION]]
+
+[[SECTION]]
+MID: a6a77c6043f44791af8b00c19a0c1801
+UID: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-idempotent-delivery-trigger
+TITLE: 配備起動と再実行の冪等性
+
+[TEXT]
+MID: a6a77c6043f44791af8b00c19a0c1802
+STATEMENT: >>>
+採用目標: 既存保護Workflowの唯一の配備経路を維持し、同じ認定済み対象（exact-main source、backend digest、frontend compatibility、対象VM／環境、operation intent）の重複通知・重複起動によって新たな本番副作用を発生させない。必要な上流認定が揃うまで配備を選択しない。既存のprotected queue、host lock、Preflight、transaction/recovery intentと実稼働identityを用いて、適用済みの正常状態は再観測してno-op、失敗・中断・不明状態は既存の明示的な再試行／復旧へ導く。SHAだけで永久に再実行を拒否しない。別controller、別writer、常駐監視、独自キューを導入しない。duplicate event、並行通知、同一SHA失敗後の再試行、別digest／epoch、既に適用済み、ingress拒否を既存fixtureで検証し、起動回数と実際の副作用回数を別に計測する。実環境のCloudflare ingress失敗は保護された読み取り観測で原因を特定し、設定・認可を緩めず再検証する。
+<<<
+
+[[/SECTION]]

@@ -279,3 +279,16 @@ Kuniwak『E2Eテスト大全』をテスト設計の参考とした。特にE2E�
 <<<
 
 [[/SECTION]]
+
+[[SECTION]]
+MID: a6a77c6043f44791af8b00c19a0c2001
+UID: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION-independent-audit-proof
+TITLE: 追加受入義務の証明配置
+
+[TEXT]
+MID: a6a77c6043f44791af8b00c19a0c2002
+STATEMENT: >>>
+新規DB roleと有限待機は実PostgreSQL 17・pgTAP・API retryで、宣言的認可と応答schemaは独立認可表からの実API/MCP拒否行列で、journal保護は実Chromium複数page・reload・quota/permission故障注入で、配備冪等性は実行副作用の観測付き既存host lifecycle fixtureで証明する。生成metadataや実装条件をそのままoracleにしない。CIの証拠共通化は不正／欠落／異sourceの拒否を保ち、性能計測は既存品質目標を変更せず比較する。TEST-IDは実装時にネイティブ登録と結び付けるまで未割当・未検証とする。
+<<<
+
+[[/SECTION]]
