@@ -198,6 +198,7 @@ run_playbook() {
     while read -r phase seconds; do
       [[ "$phase" =~ ^(extract_release|validate_release|stop_worker|recover_worker|start_worker)$ &&
          "$seconds" =~ ^[0-9]+[.][0-9]{3}$ ]] || return 1
+      printf 'B\t%s\t%s\t%s\n' "$name" "$seconds" "$phase" >> "$tmp/measure.tsv"
       echo "LIFECYCLE_BACKUP_TIMING stage=$name phase=$phase seconds=$seconds" |
         tee -a "$RUNNER_TEMP/codexia-push-app-lifecycle/backup-release-timings-bounded.log"
     done < "$tmp/backup-release.timings"
@@ -210,6 +211,7 @@ run_playbook() {
     while read -r phase duration_ms; do
       [[ "$phase" =~ ^(lock_acquire|locked_admission|reapply|backup_admission|transaction_prepare|quiesce|backup|auth_schema|candidate_start|publication|commit|failed_transition|rollback)$ &&
          "$duration_ms" =~ ^[0-9]+$ ]] || return 1
+      printf 'P\t%s\t%s\t%s\n' "$name" "$duration_ms" "$phase" >> "$tmp/measure.tsv"
       echo "LIFECYCLE_DEPLOY_TIMING stage=$name phase=$phase duration_ms=$duration_ms" |
         tee -a "$RUNNER_TEMP/codexia-push-app-lifecycle/deploy-transaction-timings-bounded.log"
     done < "$tmp/deploy-transaction.timings"
@@ -916,14 +918,21 @@ esac
 record_phase_timing "${CODEXIA_LIFECYCLE_SCENARIO}_transitions" "$((scenario_started + extraction_benchmark_ms))"
 python3 - "$tmp/measure.tsv" <<'MEASURE'
 import sys, collections
-st=[];tk=collections.defaultdict(lambda:[0,0])
+st=[];tk=collections.defaultdict(lambda:[0,0]);top=collections.defaultdict(list);ph=collections.defaultdict(lambda:[0,0]);ps=collections.defaultdict(list)
 for l in open(sys.argv[1]):
     f=l.rstrip('\n').split('\t')
     if f[0]=='S': st.append((f[1],int(f[2]),f[3]))
-    elif f[0]=='T': tk[f[3]][0]+=int(f[2]); tk[f[3]][1]+=1
+    elif f[0]=='T':
+        tk[f[3]][0]+=int(f[2]); tk[f[3]][1]+=1; top[f[1]].append((int(f[2]),f[3]))
+    elif f[0]=='P': ph[f[3]][0]+=int(f[2]); ph[f[3]][1]+=1
+    elif f[0]=='B': ps[f[3]].append(f[2])
 print('MEASURE_STAGES total_ms=%d' % sum(x[1] for x in st))
-for n,ms,r in st: print('MEASURE_STAGE %s %d st=%s' % (n,ms,r))
-for n,(ms,c) in sorted(tk.items(), key=lambda kv:-kv[1][0])[:25]: print('MEASURE_TASK %d x%d %s' % (ms,c,n[:90]))
+for n,ms,r in st:
+    t=sorted(top[n],reverse=True)[:3]
+    print('MEASURE_STAGE %s %d st=%s | %s' % (n,ms,r,' ; '.join('%d %s'%(a,b[:38]) for a,b in t)))
+for n,(ms,c) in sorted(ph.items(), key=lambda kv:-kv[1][0]): print('MEASURE_PHASE %s %d x%d' % (n,ms,c))
+for n,v in ps.items(): print('MEASURE_BACKUP %s %s' % (n,','.join(v)))
+for n,(ms,c) in sorted(tk.items(), key=lambda kv:-kv[1][0])[:14]: print('MEASURE_TASK %d x%d %s' % (ms,c,n[:70]))
 MEASURE
 node - "$report" <<'REPORT_COMPLETE'
 const fs=require('node:fs');const p=process.argv[2],r=JSON.parse(fs.readFileSync(p,'utf8'));r.status='PASS';r.updatedAt=new Date().toISOString();fs.writeFileSync(p,JSON.stringify(r,null,2)+'\n',{mode:0o600});
