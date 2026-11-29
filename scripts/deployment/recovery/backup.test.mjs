@@ -745,7 +745,8 @@ else if (verb === 'run' && args.at(-1).includes('verifyPostgresSchema')) process
 else if (verb === 'exec' && args.some(value => value.includes('/health/ready'))) {
   if (process.env.DRILL_FIXTURE_FAIL_API_READINESS) process.exit(125);
 }
-else if (verb === 'exec' && (args.includes('sh') || args.includes('psql'))) {
+else if (verb === 'exec' && args.includes('psql') && input.includes("SET TIME ZONE 'UTC'")) {
+  // A failed logical fingerprint must not break the independent SELECT 1 readiness check.
   if (process.env.DRILL_FIXTURE_FAIL_DATABASE_FINGERPRINT) process.exit(125);
   if (!process.env.DRILL_FIXTURE_EMPTY_DATABASE) {
     process.stdout.write(process.env.DRILL_FIXTURE_BAD_RESTORE ? 'wrong database' : 'restored database');
