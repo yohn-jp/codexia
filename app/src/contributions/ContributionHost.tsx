@@ -13,6 +13,8 @@ import { api } from '../api';
 import { readActionChangeSet } from '../api-knowledge';
 import { moduleBrowserLoaders } from '../generated/browser-modules';
 import type { BrowserJournal, JournalProposalOwnership } from '../storage/journal';
+import { Select } from '../ui/Field';
+import { StatusMessage } from '../ui/StatusMessage';
 import { discoverableContributions, workspaceContributions } from './catalog';
 
 const NATIVE_REVIEW_REFERENCE_ACTIONS = new Set([
@@ -70,14 +72,14 @@ export function ContributionHost({
       <h2 id={headingId}>{SLOT_LABELS[slot]}</h2>
       <label className="contribution-selector" htmlFor={selectorId}>
         <span>機能を選択</span>
-        <select id={selectorId} value={selected?.id ?? ''} onChange={event => setSelection(event.currentTarget.value)}>
+        <Select id={selectorId} value={selected?.id ?? ''} onChange={event => setSelection(event.currentTarget.value)}>
           <option value="">選択してください</option>
           {visible.map(item => (
             <option key={item.id} value={item.id}>
               {item.title}（{item.module}）
             </option>
           ))}
-        </select>
+        </Select>
       </label>
       {selected && (
         <MountedContribution
@@ -274,9 +276,9 @@ export function MountedContribution({
     <article className="contribution-card" aria-label={item.title}>
       <h3>{item.title}</h3>
       {error && (
-        <p className="status" data-kind="error" role="status">
+        <StatusMessage tone="error" data-kind="error" role="status">
           {error}
-        </p>
+        </StatusMessage>
       )}
       <div ref={elementRef} data-contribution={item.id} />
     </article>
