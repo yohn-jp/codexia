@@ -324,6 +324,17 @@ observations.push({checkpoint:key,apiContainer,apiImage,apiHealth,apiUnit,quadle
   volumes:{postgres:{name:pgVolume,mountpoint:pgMount,createdAt:pgCreated},data:{name:dataVolume,mountpoint:dataMount,createdAt:dataCreated},history:{name:historyVolume,mountpoint:historyMount,createdAt:historyCreated}},apiWriterCount:Number(apiCount),databaseSentinel:sentinel});
 report.updatedAt=new Date().toISOString();fs.writeFileSync(path,JSON.stringify(report,null,2)+'\n',{mode:0o600});
 NODE
+  # Collect only fixed startup milestones after the existing runtime proof.
+  # Performance evidence is separate from acceptance and must not leak logs.
+  local api_timestamps api_unit_timestamps
+  if api_timestamps=$(rootless_podman inspect --format '{{json .Created}}|{{json .State.StartedAt}}' "$container_id") &&
+     api_unit_timestamps=$(rootless_systemctl show --property=InactiveExitTimestampMonotonic --property=ActiveEnterTimestampMonotonic codexia-api.service) &&
+     rootless_podman logs --tail 1000 "$container_id" 2>&1 |
+       node "$repo_root/scripts/deployment/lifecycle/app-startup-profile.mjs" capture "$report" "$evidence" "$key" "$role" "$container_id" "$image_id" "$api_timestamps" "$api_unit_timestamps"; then
+    :
+  else
+    echo "API startup profile collection unavailable for $key" >&2
+  fi
 }
 cleanup() {
   local status=$?
