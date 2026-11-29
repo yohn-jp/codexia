@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: ae2473e7524cb40574c971de27bb6b6a
 STATEMENT: >>>
-Normative test design contract. [LINK: DOC-VERIFICATION-CI-CD, CI/CD architecture] owns execution, selection, artifact identity and release certification; [Verification](https://github.com/yohn-jp/codexia/blob/main/docs/verification/README.md) owns local commands. Existing implementation and acceptance evidence are separate from the target. This contract does not authorize deletion of tests or weakening of any gate.
+Normative test design contract. [LINK: DOC-VERIFICATION-CI-CD, CI/CD architecture] owns execution, selection, artifact identity and release certification; [Verification](https://github.com/yohn-jp/codexia/blob/main/docs/verification/README.md) owns local commands. 配備ライフサイクルの全状態遷移に対する論理ケースと証拠配置は [LINK: DOC-VERIFICATION-DEPLOYMENT-LIFECYCLE-VERIFICATION, 配備ライフサイクル検証契約] に定める。 Existing implementation and acceptance evidence are separate from the target. This contract does not authorize deletion of tests or weakening of any gate.
 <<<
 
 [[SECTION]]
