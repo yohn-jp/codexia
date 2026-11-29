@@ -14,8 +14,11 @@ import (
 
 // The controlling terminal is separate from both machine output and stdin.
 type terminal struct {
-	fd  int
-	ctx context.Context
+	fd                  int
+	ctx                 context.Context
+	backgroundRequested bool
+	backgroundKnown     bool
+	backgroundDark      bool
 }
 
 func openTerminal() (*terminal, error) {
