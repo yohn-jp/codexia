@@ -35,7 +35,7 @@ TITLE: First owner through the browser
 [TEXT]
 MID: a4c1ebf90318bab84b6e7acb5aea889f
 STATEMENT: >>>
-Protected R4 reads the public origin, Web and iOS client IDs, introspection ID and Desktop callback from the [production configuration](https://github.com/yohn-jp/codexia/blob/main/deploy/production.json). It generates the confidential introspection secret on the VM for a fresh installation. R5 checks the certified Web callback and browser origin before opening registration. The native callback is `jp.yohn.codexia:/oauth2redirect`.
+Protected R4 reads the public origin, Web and iOS client IDs, introspection ID and Desktop callback from the verified Repository Variables configuration identity and exact-source product contract ([LINK: DOC-DEPLOYMENT-CODEXIACTL, CTL]). It generates the confidential introspection secret on the VM for a fresh installation. R5 checks the certified Web callback and browser origin before opening registration. The native callback is `jp.yohn.codexia:/oauth2redirect`.
 
 Before setting `codexia_owner_setup_edge_approved: true`, verify the Access protections for `/console/setup`, `/api/auth/codexia/setup/*`, and the Better Auth registration options and verification paths. The browser and the Tunnel route must use the same production HTTPS origin and RP ID. Validate the edge rate controls and verify that the API host port binds to loopback behind the publication gate. The static route and its API requests must both pass Access for the intended browser. The normal Full frontend on `codexia-frontend` serves `/console/setup`; do not create a dedicated setup Worker or change UI routes for enrollment. These settings do not modify Cloudflare.
 

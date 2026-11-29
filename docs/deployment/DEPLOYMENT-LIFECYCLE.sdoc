@@ -83,7 +83,7 @@ STATEMENT: >>>
 | 操作・発火条件 | 誰が・どこから操作 | 実行先・使用する入力 | 成功・失敗時の行き先 |
 | --- | --- | --- | --- |
 | 外部基盤準備・VM交換 | インフラ管理者／VM提供元・Cloudflare管理面、必要なGit PR | 対応OS、SSH管理者/sudo、独立確認済みhost pin、管理SSH専用Access Service Auth、既存通常Worker/Tunnel/DNS/Access。S3はここでは不要 | 管理接続と公開経路の観測。失敗はR0 |
-| 新規installの判断 | 配備運用者／既存Actions Preflight | Gitの公開設定、保護された管理接続・edge読取入力、認定済みFull成果物。DBの真の不在とinstall意図、初期化承認 | R4またはR0/R2。到達不能を空と見なさない |
+| 新規installの判断 | 配備運用者／既存Actions Preflight | Repository Variables の検証済み設定 identity、保護された管理接続・edge読取入力、認定済みFull成果物。DBの真の不在とinstall意図、初期化承認 | R4またはR0/R2。到達不能を空と見なさない |
 | Bootstrap (R4) | 配備運用者／既存Production Bootstrap | Ansibleがhost/secrets/base/auth-runtimeを収束。VMが内部秘密を生成・保管し、配備SSHを確認 | BOOTSTRAPPED。既存秘密・DBを勝手に再生成しない。S3/復号鍵/バックアップreceipt/復元検証を入力・完了条件にしない |
 | 初回Frontend、登録キー、本人登録 (R5) | 配備運用者／既存Frontend release・Bootstrap、所有者／通常HTTPSの /console/setup | 同じ認定済みFull pair・通常Worker・setup-only API・既存の暗号化grant配送。配送用owner公開鍵はgrant発行時のみ | owner/Passkey/client確定、grant失効。期限切れはowner不在を検証し承認済み再発行。既存ownerの作成は禁止 |
 | 初回Backend (R6) | 配備運用者／既存保護Backend handoff | 認定済みFull、互換Frontend、DB/Auth/owner検証、clean API slot、既存承認、host lock、readiness・公開検証 | ACTIVE、通常 /console に到達。純新規installには事前backup/restore receipt不要。既存データ採用は既存の保全と同一性を確認。失敗時はデータを保持しR1/R3 |
@@ -112,7 +112,8 @@ MID: 86f04e55f7667d8521e933b77f4f3e83
 STATEMENT: >>>
 | 情報 | 唯一の正本・保管場所 | 禁止する経路 |
 | --- | --- | --- |
-| 公開設定・IaC・コード・release contract | Git、認定済み不変成果物 | 手製inventory/bundleを第二正本にしない |
+| IaC・コード・製品/release contract | Git、認定済み不変成果物 | 手製inventory/bundleを第二正本にしない |
+| 配備固有の公開 origin・管理 hostname | GitHub Repository Variables。CTL の承認付き入力・登録 | [LINK: DOC-DEPLOYMENT-CODEXIACTL, CTL] の設定 identity を全認定・配備・再開で照合。Git の環境値・暗黙 fallback を廃止 |
 | SSH/Cloudflare配備用資格 | 元の外部管理面から既存codexia-bootstrap / codexia-production等の担当保護環境へ最小限供給 | アプリの秘密・復旧秘密を配備環境に追加しない |
 | DB role password、Better Auth/内省等のVM内部秘密 | VMのcanonical Podman secrets・対応サービス。復元に必要な値は復旧担当が独立秘密管理に保全 | Git、Actions Variables/Secrets、CI artifact、独自S3資格情報エスクロー |
 | owner・Passkey・OAuth・作品・確定履歴・運用状態 | PostgreSQL（REQ-DATA-005の移行完了まで必要な現行historyも保全） | DBを平文の秘密保管庫にしない。client未確定draft/派生cacheは別 |
@@ -289,7 +290,7 @@ Workflowファイル数は固定しない。論理モードと権限・承認・
 | 実行経路 | 実行者・入力 | 完了と引き渡し |
 | --- | --- | --- |
 | Production Preflight | 保護された読取専用運用者、対象pin、読取権限 | 状態・経路判定。VM接続/syntaxだけでは完了しない |
-| Production Bootstrap | 独立管理者・sudo、Gitの共通設定と保護環境から生成したinventory、stage別承認、認定済みFull | host/secrets/base/auth-runtime、初回登録待ち/既存owner検証/停止。通常APIは起動しない |
+| Production Bootstrap | 独立管理者・sudo、exact-source の製品契約、検証済み Repository Variables と保護環境から生成したinventory、stage別承認、認定済みFull | host/secrets/base/auth-runtime、初回登録待ち/既存owner検証/停止。通常APIは起動しない |
 | Production Activation | 保護運用者、rootless配備identity、初回・DB使用・公開の別承認、owner本人 | setup-onlyを閉じ、互換な通常Frontendを維持し、認定済みBackendを通常deployで有効化 |
 | Production Update | 認定済みmainのcomponent release、保護された有効化承認 | 互換Backend/Frontend更新、no-op、rollback |
 | Production Maintenance / Recovery | 明示保守/復旧承認、Cloudflare管理権限、復旧証拠 | 基盤修復、DB/Auth復元、通常deployの切戻し。非互換移行は実行しない |
