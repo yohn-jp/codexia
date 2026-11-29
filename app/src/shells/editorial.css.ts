@@ -53,112 +53,11 @@ globalStyle('.st-desktop-shell .tree-volume', { margin: '0.9rem 0', paddingLeft:
 globalStyle('.st-desktop-shell .tree summary', { color: 'var(--ink)', fontSize: '0.84rem' });
 globalStyle('.st-desktop-shell .scene-list', { paddingLeft: '0.2rem' });
 globalStyle('.st-desktop-shell .editor', { maxWidth: '92rem' });
-globalStyle('.st-desktop-shell .editor-header', {
-  alignItems: 'center',
-  paddingBottom: '1.1rem',
-  borderBottom: '1px solid var(--folio-edge)',
-});
-globalStyle('.st-desktop-shell .scene-heading .eyebrow', {
-  marginBottom: '0.4rem',
-  color: 'var(--muted)',
-  fontSize: '0.74rem',
-  lineHeight: '1.6',
-});
-globalStyle('.st-desktop-shell .editor-header h1', {
-  fontFamily: 'var(--manuscript-serif)',
-  fontSize: 'clamp(1.8rem, 2.9vw, 2.8rem)',
-  fontWeight: '600',
-  letterSpacing: '-0.035em',
-  lineHeight: '1.35',
-});
-globalStyle('.st-desktop-shell .editor-actions', { flex: '0 0 auto' });
-globalStyle('.st-desktop-shell .editor-actions button', {
-  minHeight: '2.45rem',
-  borderRadius: '0.5rem',
-  fontSize: '0.8rem',
-  fontWeight: '650',
-});
-globalStyle('.st-desktop-shell .editor-actions .quiet-button', {
-  borderColor: 'var(--input-border)',
-  color: 'var(--ink)',
-  background: 'var(--paper)',
-});
-globalStyle('.st-desktop-shell .editor-actions .quiet-button:hover:not(:disabled)', {
-  color: 'var(--accent-strong)',
-  background: 'var(--surface-hover)',
-});
-globalStyle('.st-desktop-shell .durability-row', { gap: '0.45rem', marginTop: '0.7rem' });
-globalStyle('.st-desktop-shell .durability-badge', {
-  padding: '0.28rem 0.55rem',
-  borderColor: 'transparent',
-  color: 'var(--muted)',
-  background: 'transparent',
-  fontSize: '0.72rem',
-  fontWeight: '550',
-});
-globalStyle('.st-desktop-shell .durability-badge.is-current', {
-  borderColor: 'var(--badge-selected-border)',
-  color: 'var(--accent-strong)',
-  background: 'var(--badge-selected-bg)',
-  fontWeight: '700',
-});
-globalStyle('.st-desktop-shell .durability-badge.is-current::before', {
-  display: 'inline-block',
-  width: '0.42rem',
-  height: '0.42rem',
-  marginRight: '0.42rem',
-  borderRadius: '50%',
-  background: 'currentColor',
-  verticalAlign: '0.09em',
-  content: '""',
-});
-globalStyle('.st-desktop-shell .durability-message', {
-  margin: '0.85rem 0 1rem',
-  color: 'var(--muted)',
-  fontSize: '0.8rem',
-  lineHeight: '1.65',
-});
-globalStyle('.st-desktop-shell .typography-toolbar', {
-  gap: '0.4rem 0.65rem',
-  marginBottom: '1.4rem',
-  padding: '0.6rem 0.8rem',
-  borderColor: 'var(--folio-edge)',
-  borderRadius: '0.55rem',
-  background: 'var(--surface-subtle)',
-});
-globalStyle('.st-desktop-shell .typography-toolbar button', {
-  minHeight: '2.15rem',
-  padding: '0.32rem 0.55rem',
-  borderColor: 'var(--input-border)',
-  background: 'transparent',
-  fontSize: '0.75rem',
-});
-globalStyle('.st-desktop-shell .typography-toolbar .quiet-button:hover:not(:disabled)', {
-  color: 'var(--ink)',
-  background: 'var(--surface-hover)',
-});
-globalStyle('.st-desktop-shell .editor-columns', { gridTemplateColumns: 'minmax(0, 1.27fr) minmax(15.5rem, 0.73fr)', gap: '1rem' });
-globalStyle('.st-desktop-shell .manuscript-column,\n.st-desktop-shell .preview-column', {
-  padding: '1.1rem',
-  border: '1px solid var(--folio-edge)',
-  borderRadius: '0.5rem',
-  background: 'var(--folio)',
-  boxShadow: 'var(--folio-shadow)',
-});
-globalStyle('.st-desktop-shell .manuscript-column', { border: '0', background: 'transparent', boxShadow: 'none' });
 globalStyle('.st-desktop-shell .manuscript-input:focus-within', { outline: '3px solid var(--focus-ring)', outlineOffset: '2px' });
 globalStyle('.st-desktop-shell .manuscript-input:focus-within .cm-editor.cm-focused', { outline: 'none' });
-globalStyle('.st-desktop-shell .manuscript-column > label,\n.st-desktop-shell .preview-column h2', {
-  color: 'var(--muted)',
-  fontSize: '0.74rem',
-  fontWeight: '750',
-  letterSpacing: '0.09em',
-});
 globalStyle('.st-desktop-shell .manuscript-input', { border: '0', borderRadius: '0', background: 'transparent' });
 globalStyle('.st-desktop-shell .cm-content', { maxWidth: '46em', marginInline: 'auto', padding: '2.1rem clamp(1.15rem, 2vw, 2.5rem)' });
-globalStyle('.st-desktop-shell .preview-column', { background: 'var(--surface-subtle)' });
 globalStyle('.st-desktop-shell .manuscript-preview', { borderColor: 'transparent', background: 'transparent' });
-globalStyle('.st-desktop-shell .editor-hint', { lineHeight: '1.7' });
 globalStyle('.st-desktop-shell .reading-view', {
   borderColor: 'var(--folio-edge)',
   borderRadius: '0.4rem',
@@ -177,8 +76,6 @@ globalStyle('.st-desktop-shell .empty-state h1', {
   fontSize: 'clamp(2.5rem, 5vw, 4rem)',
   fontWeight: '550',
 });
-globalStyle('.st-desktop-shell .editor-header', { '@media': { '(max-width: 1180px)': { alignItems: 'flex-start', flexWrap: 'wrap' } } });
-globalStyle('.st-desktop-shell .editor-columns', { '@media': { '(max-width: 1180px)': { gridTemplateColumns: 'minmax(0, 1fr)' } } });
 globalStyle('.st-desktop-shell .manuscript-input,\n  .st-desktop-shell .cm-scroller,\n  .st-desktop-shell .cm-content', {
   '@media': { '(max-width: 1180px)': { minHeight: '48vh' } },
 });
@@ -189,7 +86,4 @@ globalStyle('.st-desktop-shell .brand::before', {
 });
 globalStyle('.st-desktop-shell *', {
   '@media': { '(prefers-reduced-motion: reduce)': { scrollBehavior: 'auto !important' as unknown as CSSProperties['scrollBehavior'] } },
-});
-globalStyle('.st-desktop-shell .manuscript-column', {
-  '@media': { print: { border: '0', boxShadow: 'none' } },
 });
