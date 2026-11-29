@@ -224,7 +224,7 @@ func observeManagedWorkerRouting(ctx context.Context, api cloudflareAPI, spec ma
 	if err != nil {
 		return cloudflareError("Worker Routes inventory", err)
 	}
-	if items == nil || items.JSON.Result.IsInvalid() || items.JSON.Result.IsNull() {
+	if items == nil || items.JSON.Result.IsMissing() || items.JSON.Result.IsInvalid() || items.JSON.Result.IsNull() {
 		return errors.New("cloudflare Worker Routes inventory is not verifiable")
 	}
 	for _, item := range items.Result {
@@ -240,7 +240,7 @@ func observeManagedWorkerRouting(ctx context.Context, api cloudflareAPI, spec ma
 		if err != nil {
 			return cloudflareError("Worker Custom Domains inventory", err)
 		}
-		if domains == nil || domains.JSON.Result.IsInvalid() || domains.JSON.Result.IsNull() {
+		if domains == nil || domains.JSON.Result.IsMissing() || domains.JSON.Result.IsInvalid() || domains.JSON.Result.IsNull() {
 			return errors.New("cloudflare Worker Custom Domains inventory is not verifiable")
 		}
 		state.CustomDomainConflict = state.CustomDomainConflict || len(domains.Result) != 0
