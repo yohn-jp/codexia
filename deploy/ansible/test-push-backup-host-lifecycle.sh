@@ -220,7 +220,7 @@ CANDIDATE
     rootless cat "$source_artifact/$file" > "$archive/$file"
   done
   digest="$(sha256sum "$archive/SHA256SUMS" | cut -d ' ' -f1)"
-  if ! bash "$repo_root/deploy/backup/s3-fixture.sh" --transfer-only "$archive" "$source_sha" "$outputs" >"$tmp/s3-lifecycle-transfer.log" 2>&1; then
+  if ! CODEXIA_S3_PREPARED_DIR="$tmp/s3-prepared" bash "$repo_root/deploy/backup/s3-fixture.sh" --transfer-only "$archive" "$source_sha" "$outputs" >"$tmp/s3-lifecycle-transfer.log" 2>&1; then
     redact_log "$tmp/s3-lifecycle-transfer.log" "$RUNNER_TEMP/codexia-push-app-lifecycle/s3-lifecycle-transfer-bounded.log"
     echo 'S3 lifecycle transfer failed' >&2
     tail -30 "$RUNNER_TEMP/codexia-push-app-lifecycle/s3-lifecycle-transfer-bounded.log" >&2

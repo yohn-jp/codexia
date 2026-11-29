@@ -95,6 +95,8 @@ The fixture runs `site.yml` through `host`, `secrets`, `base` and a separate `de
 With a synthetic OIDC provider, the fixture registers the owner and clients, activates Better Auth, and verifies that the owner session, signing keys and auth schema survive same-digest reapplication, a compatible update and rollback of a failed candidate.
 
 The backup fixture mounts an SSHFS export served by a separate container on the same temporary runner. The real backup helper still checks for a remote filesystem, creates the encrypted archive under its normal lock, and validates the published checksum manifest. The runner and SSHFS server share a host. Production recovery requires a restore on an independent host. The disposable rootless container has a distinct network-namespace address: CI resolves its mount-source alias to that address solely so the unchanged backup destination guard can verify a non-local peer. SSH transport remains pinned to the same container through its localhost-mapped port, and the temporary host mapping is removed during cleanup. Neither container isolation nor this CI proof establishes physical backup independence.
+
+**Backup/Restore の証明責務:** 実配備に起因する暗号化成果物、必要保全失敗時の候補拒否、Backup 中断時の Writer・公開ゲート復旧、同一成果物の S3 転送と隔離復元は app レーンが証明する。S3 固有の単体・TLS・権限・転送契約は既存の専用 Workflow が所有する。S3 Fixture の pinned OCI、ハッシュ検証済みクライアントとロック済み Python 環境の準備だけを配備と並行実行し、転送前に join と再照合を必須とする。秘密・Bucket・DB・復元状態は事前共有しない。`backup_host_lifecycle` と `s3_restore_lifecycle` を個別の必須 PASS として認定する。
 <<<
 
 [[/SECTION]]

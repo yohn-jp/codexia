@@ -11,6 +11,30 @@ mc_sha256='01f866e9c5f9b87c2b09116fa5d7c06695b106242d829a8bb32990c00312e891'
 mc_url="https://github.com/minio/mc/releases/download/$mc_version/mc.linux-amd64.$mc_version"
 
 die(){ printf '%s\n' "$*" >&2; exit 1; }
+fetch_mc(){
+  local destination="$1"
+  curl --fail --silent --show-error --location --retry 3 --connect-timeout 10 --max-time 120 \
+    "$mc_url" -o "$destination"
+  printf '%s  %s\n' "$mc_sha256" "$destination" | sha256sum --check --status || die 'Pinned MinIO Client checksum mismatch'
+  chmod 0700 "$destination"
+}
+require_private_dir(){
+  [[ "$1" == /* && -d "$1" && ! -L "$1" ]] || die 'Preparation requires a private absolute directory'
+  [[ "$(stat -Lc '%u:%a' -- "$1")" == "$(id -u):700" ]] || die 'Preparation directory must be private and runner-owned'
+}
+if [[ "${1:-}" == --prepare-transfer ]]; then
+  [[ $# == 2 ]] || die 'Usage: s3-fixture.sh --prepare-transfer /absolute/private-directory'
+  prepared="$2"
+  mkdir -m 0700 -- "$prepared"
+  require_private_dir "$prepared"
+  # Fetch only immutable prerequisites. No bucket, TLS key, database or backup
+  # state exists until the ordinary transfer fixture runs.
+  docker pull "$silo_image" >/dev/null
+  fetch_mc "$prepared/mc"
+  "$script_dir/install-s3-runtime.sh" "$prepared/python-env" >/dev/null
+  printf '%s\n' "$silo_image" > "$prepared/ready"
+  exit 0
+fi
 transfer_only=false
 transfer_artifact=''
 transfer_source_identity=''
@@ -37,6 +61,17 @@ for command in docker openssl curl sha256sum python3 tar git flock find grep sed
   command -v "$command" >/dev/null || die "Missing fixture dependency: $command"
 done
 [[ -f "$backup_script" && -x "$script_dir/install-s3-runtime.sh" ]] || die 'Backup helper or pinned runtime installer is missing'
+prepared="${CODEXIA_S3_PREPARED_DIR:-}"
+if [[ -n "$prepared" ]]; then
+  [[ "$transfer_only" == true ]] || die 'Prepared dependencies are only admitted for transfer-only mode'
+  require_private_dir "$prepared"
+  [[ -f "$prepared/ready" && ! -L "$prepared/ready" && "$(cat "$prepared/ready")" == "$silo_image" ]] || die 'Prepared S3 image identity mismatch'
+  docker image inspect "$silo_image" >/dev/null || die 'Prepared S3 image is missing'
+  [[ -f "$prepared/mc" && ! -L "$prepared/mc" && -x "$prepared/mc" ]] || die 'Prepared MinIO Client is missing'
+  printf '%s  %s\n' "$mc_sha256" "$prepared/mc" | sha256sum --check --status || die 'Prepared MinIO Client checksum mismatch'
+  require_private_dir "$prepared/python-env"
+  "$prepared/python-env/bin/python" -c 'import boto3, botocore; assert boto3.__version__ == "1.44.9"; assert botocore.__version__ == "1.44.9"'
+fi
 
 pg_image="$(sed -n "s/^readonly PG_IMAGE='\(.*\)'$/\1/p" "$backup_script")"
 [[ "$pg_image" == docker.io/library/postgres:17-bookworm@sha256:* ]] || die 'Backup helper does not declare the pinned PostgreSQL 17 image'
@@ -108,7 +143,9 @@ writer_secret="$(openssl rand -hex 32)"
 docker volume create "$silo_volume" >/dev/null
 docker volume create "$database_volume" >/dev/null
 docker volume create "$history_volume" >/dev/null
-docker run --pull=missing -d --name "$silo_container" -p 127.0.0.1::9000 \
+pull_policy=missing
+[[ -z "$prepared" ]] || pull_policy=never
+docker run --pull="$pull_policy" -d --name "$silo_container" -p 127.0.0.1::9000 \
   -e "MINIO_ROOT_USER=$root_user" -e "MINIO_ROOT_PASSWORD=$root_secret" \
   -v "$certs:/tmp/.silo/certs:ro" -v "$silo_volume:/data" \
   "$silo_image" --anonymous server /data --address ':9000' --console-address ':9001' >/dev/null
@@ -133,11 +170,12 @@ PY
   sleep 1
 done
 
-mc_path="$work/tools/mc"
-curl --fail --silent --show-error --location --retry 3 --connect-timeout 10 --max-time 120 \
-  "$mc_url" -o "$mc_path"
-printf '%s  %s\n' "$mc_sha256" "$mc_path" | sha256sum --check --status || die 'Pinned MinIO Client checksum mismatch'
-chmod 0700 "$mc_path"
+if [[ -n "$prepared" ]]; then
+  mc_path="$prepared/mc"
+else
+  mc_path="$work/tools/mc"
+  fetch_mc "$mc_path"
+fi
 cp -- "$certs/ca.crt" "$work/mc-config/certs/CAs/fixture-ca.crt"
 export MC_CONFIG_DIR="$work/mc-config"
 export MC_HOST_silo="https://${root_user}:${root_secret}@127.0.0.1:${silo_port}"
@@ -222,8 +260,12 @@ docker run --rm --pull=never --network none --user 0:0 \
   -euo pipefail -c 'mkdir -m 0700 -p /history/jobs; printf "%s\n" "synthetic restore fixture" > /history/jobs/fixture.json; chown -R 1000:1000 /history; chmod 0700 /history /history/jobs; chmod 0600 /history/jobs/fixture.json' >/dev/null
 fi
 
-"$script_dir/install-s3-runtime.sh" "$work/tools/python-env" >/dev/null
-python_bin="$work/tools/python-env/bin/python"
+if [[ -n "$prepared" ]]; then
+  python_bin="$prepared/python-env/bin/python"
+else
+  "$script_dir/install-s3-runtime.sh" "$work/tools/python-env" >/dev/null
+  python_bin="$work/tools/python-env/bin/python"
+fi
 (
   cd -- "$repo_root"
   "$python_bin" -B -m unittest -v \
