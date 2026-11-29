@@ -28,7 +28,7 @@ same_writer := {"same-digest-reapply", "better-auth-same-digest",
     "missing-executor", "console-unconfigured"}
 compatible_update := {"compatible-update", "better-auth-compatible-update"}
 rollback := {"failed-candidate-rollback", "better-auth-rollback"}
-recovered := {"interrupted-recovery", "backup-interruption-recovery",
+prior_release_retained := {"interrupted-recovery", "backup-interruption-recovery",
     "required-off-vm-backup-failure"}
 
 default allow := false
@@ -147,9 +147,10 @@ transition_valid if {
     release_unchanged
 }
 
-# Recovery can recreate the old writer; only its admitted identity must stay.
+# Recovery and backup-admission rejection can recreate the prior writer.
+# Their contractual invariant is the prior admitted image/Quadlet/release, not a container ID.
 transition_valid if {
-    input.checkpoint in recovered
+    input.checkpoint in prior_release_retained
     previous_valid
     db_identity_unchanged
     input.current.apiImage == input.previous.apiImage
