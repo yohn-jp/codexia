@@ -243,11 +243,11 @@ func TestRepositoryDeploymentFormValidatesWithinSSHPTY(t *testing.T) {
 	s := startTerminalSession(t, "repository-config", "xterm-256color", 80, false)
 	s.waitFor(t, "CODEXIA_PUBLIC_ORIGIN")
 	s.send(t, "\r")
-	s.waitFor(t, "Enter a canonical HTTPS origin")
+	s.waitFor(t, "enter a canonical HTTPS origin")
 	s.send(t, "https://codexia.example.test\r")
 	s.waitFor(t, "CODEXIA_MANAGEMENT_HOSTNAME")
 	s.send(t, "\r")
-	s.waitFor(t, "Enter a lowercase DNS hostname")
+	s.waitFor(t, "enter a lowercase DNS hostname")
 	s.send(t, "ssh.example.test\r")
 	if code := s.finish(t); code != 0 || s.stdout.String() != "https://codexia.example.test|ssh.example.test" {
 		t.Fatalf("repository form did not recover from blank entries: exit=%d stdout=%q stderr=%q tty=%q",
@@ -260,7 +260,7 @@ func TestRepositoryDeploymentFormRejectsSameHostnameWithinSSHPTY(t *testing.T) {
 	s := startTerminalSession(t, "repository-config-existing-origin", "xterm-256color", 80, false)
 	s.waitFor(t, "CODEXIA_MANAGEMENT_HOSTNAME")
 	s.send(t, "codexia.example.test\r")
-	s.waitFor(t, "Enter a lowercase DNS hostname")
+	s.waitFor(t, "enter a lowercase DNS hostname")
 	// Bubble Tea text input uses Ctrl+U to clear the invalid entry.
 	s.send(t, "\x15ssh.example.test\r")
 	if code := s.finish(t); code != 0 || s.stdout.String() != "https://codexia.example.test|ssh.example.test" {
