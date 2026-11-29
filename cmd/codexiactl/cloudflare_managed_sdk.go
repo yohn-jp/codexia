@@ -30,11 +30,25 @@ type cfZone struct {
 }
 
 func cfFindZone(ctx context.Context, cf cfCommandRunner, host string) (cfZone, error) {
+	return cfFindZoneInObservation(ctx, cf, host, make(map[string][]cfZone))
+}
+
+// Share exact suffix inventory only within one observation using the same
+// authenticated account. A later observation or account change must read fresh.
+func cfFindZoneInObservation(ctx context.Context, cf cfCommandRunner, host string, inventory map[string][]cfZone) (cfZone, error) {
 	var candidates []cfZone
 	for suffix := host; strings.Contains(suffix, "."); {
-		zones, err := cfList[cfZone](ctx, cf, "zones", "list", "--name", suffix)
-		if err != nil {
+		if err := ctx.Err(); err != nil {
 			return cfZone{}, err
+		}
+		zones, ok := inventory[suffix]
+		if !ok {
+			var err error
+			zones, err = cfList[cfZone](ctx, cf, "zones", "list", "--name", suffix)
+			if err != nil {
+				return cfZone{}, err
+			}
+			inventory[suffix] = zones
 		}
 		for _, zone := range zones {
 			if zone.Name == suffix {
@@ -55,8 +69,9 @@ func cfFindZone(ctx context.Context, cf cfCommandRunner, host string) (cfZone, e
 // route or custom-domain inventory. Those observations use only the separately
 // verified, account and zone restricted SDK credential.
 func (p managedEdgeProvider) Observe(ctx context.Context, spec managedEdgeSpec) (managedEdgeInventory, error) {
+	zoneInventory := make(map[string][]cfZone)
 	for _, host := range []string{spec.Host, spec.ManagementHost} {
-		zone, err := cfFindZone(ctx, p.cf, host)
+		zone, err := cfFindZoneInObservation(ctx, p.cf, host, zoneInventory)
 		if err != nil {
 			return managedEdgeInventory{}, err
 		}
