@@ -174,6 +174,8 @@ STATEMENT: >>>
 | MCPV-007 | Protocol-era boundary | 2026-only と期限付きの 2025 fallback を試す。旧 sessionful 操作は移行期間中も 405 となり、期限以降は 2025 系の呼び出しも拒否する |
 | MCPV-008 | Client interop | 採用する外部AIクライアントでOAuth PKCE、token refresh、対象選択、Tool/Resultの実通信 |
 
+初回本番受入では MCPV-007 と MCPV-008 を組み合わせ、採用する外部AIクライアントの実際の製品名・版・transport・交渉されたプロトコル世代と、`2026-07-28` の認証付き実tool呼出しを証拠として残す。期限境界の直前・直後について、HTTPの各リクエストと新規stdioプロセスで旧世代の許否、新世代の継続利用、拒否理由を確認する。旧世代しか利用できないクライアントは期限後の対応済みとは扱わず、利用者に非対応と移行方法を明示する。必須クライアントが新世代で動作しない場合は受入未達として扱う。期限を暗黙に延長しない。前倒し廃止は採用対象の相互運用を証明してから明示的に設計変更し、期限後は不要になった互換分岐と試験fixtureを整理する。
+
 conformanceの `--requirements 2026-07-28` は仕様リリース時点のrequired scenario集合に対応し、単なる最新のall-suitesと区別する。テスト対象のOAuth authorization-server部分はMCP resource serverのconformanceだけでは証明できないため、Better Authの実認証E2Eで検証する。Inspectorが接続できることだけでconformance済みとしない。
 
 製品はtools-onlyのcapabilityを宣言する。公式suiteの診断専用toolや未採用のprompts/resources/completion/input-required機能を本番に追加しない。全required scenarioを実行してnative failureを保持したうえで、実際のdiscovery・tool catalogがtools-onlyである場合に限り、未採用機能または診断専用toolの欠如を示す固定版の個別checkを適用外として区別する。予期しないfailure・未実行・wire schema不整合・capability変化は不合格。製品固有の実tool成功、引数検証、未知tool拒否、HTTP/stdio、認可、Host/Originは必須とする。製品受入の合格を汎用suite全件合格とは表記しない。
