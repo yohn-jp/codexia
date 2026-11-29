@@ -83,6 +83,47 @@ Desktop Reactの静的スタイルは [採用技術契約](../docs/architecture/
 - Modern Web GuidanceのCSS・アクセシビリティ指針を使用する。原稿の縦書きとリサイズを踏まえ、意図に合う論理プロパティ、局所スコープ、低い詳細度、ブラウザー標準のセレクターを優先する。例外は意味・互換性に基づき、ライブラリ提供の内部セレクターやリセットを無条件に禁止しない。
 - 静的に強制できる規約は [Biome品質ゲート](https://yohn-jp.github.io/codexia/requirements/html/docs/architecture/DEPENDENCY-POLICY.sdoc.html#DOC-ARCHITECTURE-DEPENDENCY-POLICY-biome品質ゲートの正本) で扱う。型付きスタイルの参照はTypeScript、テーマ・表示・操作・性能は実ブラウザー検証でも確認する。ソース行数の削減そのものを目的にしない。
 
+### CSS architecture contract
+
+Desktop Reactの静的スタイルの構造と所有権。例外は下記と「機械的強制」に列挙したものだけで、増やす場合は本書を更新する。
+
+**所有権と依存方向**（上位から下位へのみ参照する。逆・横断は禁止）:
+
+1. tokens — `app/src/theme-tokens.ts`と`theme.css.ts`。型付き意味tokenの唯一の宣言場所。Light/Dark/Paperの値をここだけに置き、第2のtoken系統を持たない。
+2. base — `app/src/styles.css.ts`。reset・document・フォーカスリング・reduced-motion・印刷の`globalStyle`。素の要素の見た目（button・input等）は持たない。
+3. `app/src/ui/*` — 共通部品（Button, Field, StatusMessage, Badge, DiffMark, Disclosure, VisuallyHidden）。造形・状態・variantを所有し、`recipe`/`style`で表現する。
+4. layout — `app/src/shells/*`、`app/src/workspace/*`。配置と領域管理だけを所有し、子部品の色・文字・境界・サイズを上書きしない。
+5. features — `console`、`settings`、`persistence`、`contributions`、`editor`、`components`。自featureの造形だけを持ち、他featureのCSSをimportしない。共有が必要なものは`ui`へ昇格する。
+
+例外: `editor/codemirror.css.ts`（CodeMirror生成DOM）、`oauth*.css.ts`（分離されたOAuth entryのbundle）。
+
+**限定的な残存負債**（構造移行で解消せず、期限付きで追跡する。恒久的な例外にしない）:
+
+- `editor/MobileReadingPager`: Mobile Web廃止という上位の設計判断は変更しない。移行では造形を所有者のmoduleへ移しただけで、撤去は [#1129](https://github.com/yohn-jp/codexia/issues/1129) で扱う。Desktopの閲覧・縦書き・拡大表示は維持する。
+- `workspace/Workspace.css.ts`の通常操作ボタン（preset・save・move）: 既存の見た目を保つため共通`Button`へ未統合。[#1130](https://github.com/yohn-jp/codexia/issues/1130) で統合する。
+- 文字サイズ・余白・角丸の共有値は未整理で、semantic token化済みなのは色・影・Shell面。
+
+**共通規則**:
+
+- 造形・状態の所有者は部品自身。祖先セレクター（`.shell .child`）で子の造形を変更しない。文脈差はvariantまたは型付きCSS変数で受ける。
+- `globalStyle`は次に限定する: reset/base、外部ライブラリ内部（CodeMirror等）、`@media print`、Portal/ライブラリ生成DOM、`:root`のtheme宣言。それ以外は`style`/`recipe`。
+- 競合の解消に、詳細度の引き上げ、import順序への依存、`!important`を使わない。`!important`の例外は`prefers-reduced-motion`と`@media print`のみ。
+- `:where(#root)`等による詳細度の人工的な操作で順序依存を隠さない。同一要素・同一プロパティの宣言は1箇所に集約する。
+- 同じ造形を複数ファイルで再宣言しない。未使用class・非表示化された旧実装・互換用の重複宣言は、置換と同じ変更で撤去する。
+- 色・影・状態はsemantic tokenのみ。直接のhex/rgb値はtoken定義内に限る。複数の部品で同じ意味を持つ余白・文字サイズ・角丸も、その意味でtoken化する。意味の異なる偶然同じ値は共通化しない。10–11pxの文字は既存のa11y/UX契約に従う。
+- 静的なJSXインラインスタイルは禁止。実行時値（組版設定、実測寸法）は型付きCSS変数（`createVar`/`assignInlineVars`）で渡す。
+- Mobile Web専用のスタイル・コンポーネントを追加・保持しない。Desktopの拡大表示・リフローは`@media (max-width)`のモバイル最適化ではなく、論理プロパティ・`minmax`・折り返しで満たす。
+
+**機械的強制**: 既存Biome（`biome ci`、`biome.json`のoverrides）を基盤とし、標準ルールで足りない設計制約だけを最小のGritQL pluginで補う（`scripts/ci/biome/plugins/`）。
+
+- `no-important-outside-media`: `.css.ts`の`!important`は`print`と`prefers-reduced-motion`のルール内だけ許可する。その他の`@media`内でも禁止する。
+- `no-global-style-in-components`: `globalStyle`はdocument base（`styles.css.ts`）、theme契約、CodeMirror内部（`editor/codemirror.css.ts`、`editor/terminology.css.ts`）、独立したOAuth entryだけに限定する。許可ファイルは`biome.json`のoverrideで除外し、増やす場合は設計正本の更新を要する。
+- `no-static-inline-style`: JSXの静的な`style={{ prop: value }}`を禁止する。実行時の値は型付きCSS変数（`[variable]: value`）で渡す。
+- `style/noRestrictedImports`: featureは他featureのCSSをimportしない。`app/src/ui`はfeatureのCSSをimportしない。共有が必要な造形は`ui`へ昇格する。
+- 変更ファイルは全体がBiomeの整形・lintを満たす（CI `biome-ci`）。個別のclass名・件数の文字列一致テストは追加しない。
+
+**責務の分担**: 静的に強制できない規約（所有権、tokenの一元性、共通部品の造形を上書きしないこと）はコードレビューで担保する。実ブラウザー検証（Light/Dark/Paper、1440×900、1024×768、200%ズーム）は表示品質と既存表示の維持を担保するもので、所有権やtokenの一元性を証明しない。
+
 ## Brand icon
 
 The approved Codexia mark represents an **open leather-bound manuscript and a rising writing quill**. It must read as literature and writing even at a 16px favicon size; tiny versions shall retain only strong, aligned book and quill silhouettes instead of shrinking ornamental detail indiscriminately. Use separately optically adjusted masters for 16px, 24px, 32–40px, 41–96px, and 97px-and-above presentations. Small sizes require intentional pixel-grid placement, while larger variants can restore paper, binding and feather details. Maintain light, dark and single-color palettes and usable contrast. The icon does not replace accessible text or convey state by color alone.

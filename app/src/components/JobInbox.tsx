@@ -1,16 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, api, type InboxItem, type JobEvent, type PublicJob } from '../api';
-import { buttonRecipe } from './button.css';
+import { Badge } from '../ui/Badge';
+import { Button } from '../ui/Button';
+import { StatusMessage } from '../ui/StatusMessage';
 import {
+  detail,
+  detailSize,
   dialog,
+  entry,
+  eyebrowText,
   footer,
   header,
   jobProgress,
+  list,
+  listMeta,
+  loadingState,
+  mutedItem,
   notificationBody,
   notificationContent,
   notificationHeader,
   notificationItem,
   notificationRow,
+  panel,
   resultContent,
   title,
   unreadCountBadge,
@@ -99,27 +110,29 @@ function formatResult(result: unknown): string {
 function JobRecord({ job }: { job: PublicJob }) {
   const progress = job.progress;
   return (
-    <li>
+    <li className={entry}>
       <strong>{job.type}</strong>
-      <span className={`durability-badge${job.status === 'error' ? '' : ' is-current'}`}>{statusLabel(job.status)}</span>
-      <small>{formatWhen(job.updatedAt)}</small>
+      <Badge tone={job.status === 'error' ? 'neutral' : 'current'} className={listMeta}>
+        {statusLabel(job.status)}
+      </Badge>
+      <small className={listMeta}>{formatWhen(job.updatedAt)}</small>
       {job.status === 'running' || job.status === 'queued' ? (
         typeof progress === 'number' ? (
           <div className={jobProgress}>
             <progress max={1} value={progress} aria-label={`${job.type} の進行状況`} />
-            <span>{Math.round(progress * 100)}%</span>
+            <span className={listMeta}>{Math.round(progress * 100)}%</span>
           </div>
         ) : (
-          <span className="eyebrow">進行状況はありません</span>
+          <span className={`eyebrow ${eyebrowText} ${listMeta}`}>進行状況はありません</span>
         )
       ) : null}
       {job.error ? (
-        <p className="status" data-kind="error" role="alert">
+        <StatusMessage tone="error" role="alert" className={detailSize}>
           {job.error}
-        </p>
+        </StatusMessage>
       ) : null}
       {job.errorCode ? (
-        <p className="eyebrow">
+        <p className={`eyebrow ${eyebrowText} ${detail}`}>
           <code>{job.errorCode}</code>
           {job.retryable ? ' · 再試行できます' : ''}
         </p>
@@ -352,9 +365,10 @@ export function JobInbox({ canWrite = true }: { canWrite?: boolean }) {
 
   return (
     <>
-      <button
+      <Button
         type="button"
-        className={`quiet-button ${buttonRecipe({ size: 'compact' })}`}
+        tone="chrome"
+        size="dense"
         onClick={() => {
           setOpen(true);
           void refresh();
@@ -363,51 +377,45 @@ export function JobInbox({ canWrite = true }: { canWrite?: boolean }) {
         aria-label={unreadCount > 0 ? `受信箱（未読 ${unreadCount}）` : '受信箱'}
       >
         受信箱
-        {unreadCount > 0 ? <span className={`durability-badge is-current ${unreadCountBadge}`}>{unreadCount}</span> : null}
-      </button>
+        {unreadCount > 0 ? (
+          <Badge tone="current" className={unreadCountBadge}>
+            {unreadCount}
+          </Badge>
+        ) : null}
+      </Button>
       <dialog ref={dialogRef} aria-labelledby="job-inbox-title" onClose={() => setOpen(false)} className={dialog}>
         <div className={header}>
           <h2 className={title} id="job-inbox-title">
             受信箱とジョブ履歴
           </h2>
-          <button
-            type="button"
-            data-ux-control="JOB-01.A"
-            className={`quiet-button ${buttonRecipe({ size: 'compact' })}`}
-            onClick={() => void refresh()}
-            disabled={loading}
-          >
+          <Button type="button" data-ux-control="JOB-01.A" tone="quiet" size="compact" onClick={() => void refresh()} disabled={loading}>
             更新
-          </button>
+          </Button>
         </div>
-        <p className="eyebrow" role="status" aria-live="polite">
+        <p className={`eyebrow ${eyebrowText}`} role="status" aria-live="polite">
           {streamState === 'connected'
             ? '進行状況をリアルタイムで受信しています。'
             : streamState === 'reconnecting'
               ? '進行状況の接続を再試行しています。'
               : '進行状況の接続を利用できません。'}
         </p>
-        {streamError ? (
-          <p className="status" data-kind="error">
-            {streamError}
-          </p>
-        ) : null}
+        {streamError ? <StatusMessage tone="error">{streamError}</StatusMessage> : null}
         {error ? (
-          <p className="status" data-kind="error" role="alert">
+          <StatusMessage tone="error" role="alert">
             {error}
-          </p>
+          </StatusMessage>
         ) : null}
 
-        <section className="recovery-panel" aria-labelledby="job-history-title">
+        <section className={panel} aria-labelledby="job-history-title">
           <h3 id="job-history-title">ジョブ履歴</h3>
           {loading && jobs.length === 0 ? (
-            <p className="loading" role="status">
+            <p className={`${loadingState} ${detail}`} role="status">
               読み込み中…
             </p>
           ) : jobs.length === 0 ? (
-            <p className="muted-list-item">ジョブはまだありません。</p>
+            <p className={mutedItem}>ジョブはまだありません。</p>
           ) : (
-            <ul className="recovery-list">
+            <ul className={list}>
               {jobs.map(job => (
                 <JobRecord key={job.id} job={job} />
               ))}
@@ -415,36 +423,37 @@ export function JobInbox({ canWrite = true }: { canWrite?: boolean }) {
           )}
         </section>
 
-        <section className="recovery-panel" aria-labelledby="job-notifications-title">
+        <section className={panel} aria-labelledby="job-notifications-title">
           <div className={notificationHeader}>
             <h3 id="job-notifications-title">通知</h3>
-            <span className="eyebrow">未読 {unreadCount} 件</span>
+            <span className={`eyebrow ${eyebrowText}`}>未読 {unreadCount} 件</span>
           </div>
           {items.length === 0 ? (
-            <p className="muted-list-item">通知はまだありません。</p>
+            <p className={mutedItem}>通知はまだありません。</p>
           ) : (
-            <ul className="recovery-list">
+            <ul className={list}>
               {items.map(item => (
-                <li className={notificationItem({ read: item.read })} key={item.id}>
+                <li className={`${entry} ${notificationItem({ read: item.read })}`} key={item.id}>
                   <div className={notificationRow}>
                     <div className={notificationContent}>
                       <strong>{item.title}</strong>{' '}
-                      <span className={`durability-badge${item.status === 'error' ? '' : ' is-current'}`}>
+                      <Badge tone={item.status === 'error' ? 'neutral' : 'current'} className={listMeta}>
                         {item.status === 'error' ? '失敗' : '完了'}
-                      </span>{' '}
-                      {!item.read ? <span className="durability-badge">未読</span> : null}
-                      <p className={notificationBody}>{item.body}</p>
-                      <small>{formatWhen(item.createdAt)}</small>
+                      </Badge>{' '}
+                      {!item.read ? <Badge className={listMeta}>未読</Badge> : null}
+                      <p className={`${notificationBody} ${detail}`}>{item.body}</p>
+                      <small className={listMeta}>{formatWhen(item.createdAt)}</small>
                     </div>
                     {!item.read ? (
-                      <button
+                      <Button
                         type="button"
-                        className={`quiet-button ${buttonRecipe({ size: 'compact' })}`}
+                        tone="quiet"
+                        size="compact"
                         onClick={() => void markRead(item.id)}
                         disabled={!canWrite || busyInboxAction !== null}
                       >
                         既読
-                      </button>
+                      </Button>
                     ) : null}
                   </div>
                 </li>
@@ -454,17 +463,18 @@ export function JobInbox({ canWrite = true }: { canWrite?: boolean }) {
         </section>
 
         <div className={footer}>
-          <button
+          <Button
             type="button"
-            className={`quiet-button ${buttonRecipe({ size: 'compact' })}`}
+            tone="quiet"
+            size="compact"
             onClick={() => void markAllRead()}
             disabled={!canWrite || unreadCount === 0 || busyInboxAction !== null}
           >
             すべて既読
-          </button>
-          <button type="button" className={buttonRecipe({ size: 'compact' })} onClick={() => dialogRef.current?.close()}>
+          </Button>
+          <Button type="button" size="compact" onClick={() => dialogRef.current?.close()}>
             閉じる
-          </button>
+          </Button>
         </div>
       </dialog>
     </>

@@ -125,6 +125,12 @@
         "useAdjacentOverloadSignatures": "error"
       },
       "a11y": {
+        "noLabelWithoutControl": {
+          "level": "on",
+          "options": {
+            "inputComponents": ["TextInput", "TextArea", "Select", "CheckInput"]
+          }
+        },
         "noAccessKey": "error",
         "noAmbiguousAnchorText": "error",
         "noAriaHiddenOnFocusable": "error",
@@ -202,5 +208,408 @@
         "organizeImports": "on"
       }
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["app/src/console/**/*.{ts,tsx}", "!app/src/console/**/*.test.{ts,tsx}"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "../settings/*.css",
+                      "../../settings/*.css",
+                      "../../../settings/*.css",
+                      "../persistence/*.css",
+                      "../../persistence/*.css",
+                      "../../../persistence/*.css",
+                      "../contributions/*.css",
+                      "../../contributions/*.css",
+                      "../../../contributions/*.css",
+                      "../editor/*.css",
+                      "../../editor/*.css",
+                      "../../../editor/*.css",
+                      "../workspace/*.css",
+                      "../../workspace/*.css",
+                      "../../../workspace/*.css",
+                      "../shells/*.css",
+                      "../../shells/*.css",
+                      "../../../shells/*.css",
+                      "../components/*.css",
+                      "../../components/*.css",
+                      "../../../components/*.css"
+                    ],
+                    "message": "A feature does not import another feature’s styles; share through app/src/ui or a contract module."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["app/src/settings/**/*.{ts,tsx}", "!app/src/settings/**/*.test.{ts,tsx}"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "../console/*.css",
+                      "../../console/*.css",
+                      "../../../console/*.css",
+                      "../persistence/*.css",
+                      "../../persistence/*.css",
+                      "../../../persistence/*.css",
+                      "../contributions/*.css",
+                      "../../contributions/*.css",
+                      "../../../contributions/*.css",
+                      "../editor/*.css",
+                      "../../editor/*.css",
+                      "../../../editor/*.css",
+                      "../workspace/*.css",
+                      "../../workspace/*.css",
+                      "../../../workspace/*.css",
+                      "../shells/*.css",
+                      "../../shells/*.css",
+                      "../../../shells/*.css",
+                      "../components/*.css",
+                      "../../components/*.css",
+                      "../../../components/*.css"
+                    ],
+                    "message": "A feature does not import another feature’s styles; share through app/src/ui or a contract module."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["app/src/persistence/**/*.{ts,tsx}", "!app/src/persistence/**/*.test.{ts,tsx}"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "../console/*.css",
+                      "../../console/*.css",
+                      "../../../console/*.css",
+                      "../settings/*.css",
+                      "../../settings/*.css",
+                      "../../../settings/*.css",
+                      "../contributions/*.css",
+                      "../../contributions/*.css",
+                      "../../../contributions/*.css",
+                      "../editor/*.css",
+                      "../../editor/*.css",
+                      "../../../editor/*.css",
+                      "../workspace/*.css",
+                      "../../workspace/*.css",
+                      "../../../workspace/*.css",
+                      "../shells/*.css",
+                      "../../shells/*.css",
+                      "../../../shells/*.css",
+                      "../components/*.css",
+                      "../../components/*.css",
+                      "../../../components/*.css"
+                    ],
+                    "message": "A feature does not import another feature’s styles; share through app/src/ui or a contract module."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["app/src/contributions/**/*.{ts,tsx}", "!app/src/contributions/**/*.test.{ts,tsx}"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "../console/*.css",
+                      "../../console/*.css",
+                      "../../../console/*.css",
+                      "../settings/*.css",
+                      "../../settings/*.css",
+                      "../../../settings/*.css",
+                      "../persistence/*.css",
+                      "../../persistence/*.css",
+                      "../../../persistence/*.css",
+                      "../editor/*.css",
+                      "../../editor/*.css",
+                      "../../../editor/*.css",
+                      "../workspace/*.css",
+                      "../../workspace/*.css",
+                      "../../../workspace/*.css",
+                      "../shells/*.css",
+                      "../../shells/*.css",
+                      "../../../shells/*.css",
+                      "../components/*.css",
+                      "../../components/*.css",
+                      "../../../components/*.css"
+                    ],
+                    "message": "A feature does not import another feature’s styles; share through app/src/ui or a contract module."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["app/src/editor/**/*.{ts,tsx}", "!app/src/editor/**/*.test.{ts,tsx}"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "../console/*.css",
+                      "../../console/*.css",
+                      "../../../console/*.css",
+                      "../settings/*.css",
+                      "../../settings/*.css",
+                      "../../../settings/*.css",
+                      "../persistence/*.css",
+                      "../../persistence/*.css",
+                      "../../../persistence/*.css",
+                      "../contributions/*.css",
+                      "../../contributions/*.css",
+                      "../../../contributions/*.css",
+                      "../workspace/*.css",
+                      "../../workspace/*.css",
+                      "../../../workspace/*.css",
+                      "../shells/*.css",
+                      "../../shells/*.css",
+                      "../../../shells/*.css",
+                      "../components/*.css",
+                      "../../components/*.css",
+                      "../../../components/*.css"
+                    ],
+                    "message": "A feature does not import another feature’s styles; share through app/src/ui or a contract module."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["app/src/workspace/**/*.{ts,tsx}", "!app/src/workspace/**/*.test.{ts,tsx}"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "../console/*.css",
+                      "../../console/*.css",
+                      "../../../console/*.css",
+                      "../settings/*.css",
+                      "../../settings/*.css",
+                      "../../../settings/*.css",
+                      "../persistence/*.css",
+                      "../../persistence/*.css",
+                      "../../../persistence/*.css",
+                      "../contributions/*.css",
+                      "../../contributions/*.css",
+                      "../../../contributions/*.css",
+                      "../editor/*.css",
+                      "../../editor/*.css",
+                      "../../../editor/*.css",
+                      "../shells/*.css",
+                      "../../shells/*.css",
+                      "../../../shells/*.css",
+                      "../components/*.css",
+                      "../../components/*.css",
+                      "../../../components/*.css"
+                    ],
+                    "message": "A feature does not import another feature’s styles; share through app/src/ui or a contract module."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["app/src/shells/**/*.{ts,tsx}", "!app/src/shells/**/*.test.{ts,tsx}"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "../console/*.css",
+                      "../../console/*.css",
+                      "../../../console/*.css",
+                      "../settings/*.css",
+                      "../../settings/*.css",
+                      "../../../settings/*.css",
+                      "../persistence/*.css",
+                      "../../persistence/*.css",
+                      "../../../persistence/*.css",
+                      "../contributions/*.css",
+                      "../../contributions/*.css",
+                      "../../../contributions/*.css",
+                      "../editor/*.css",
+                      "../../editor/*.css",
+                      "../../../editor/*.css",
+                      "../workspace/*.css",
+                      "../../workspace/*.css",
+                      "../../../workspace/*.css",
+                      "../components/*.css",
+                      "../../components/*.css",
+                      "../../../components/*.css"
+                    ],
+                    "message": "A feature does not import another feature’s styles; share through app/src/ui or a contract module."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["app/src/components/**/*.{ts,tsx}", "!app/src/components/**/*.test.{ts,tsx}"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "../console/*.css",
+                      "../../console/*.css",
+                      "../../../console/*.css",
+                      "../settings/*.css",
+                      "../../settings/*.css",
+                      "../../../settings/*.css",
+                      "../persistence/*.css",
+                      "../../persistence/*.css",
+                      "../../../persistence/*.css",
+                      "../contributions/*.css",
+                      "../../contributions/*.css",
+                      "../../../contributions/*.css",
+                      "../editor/*.css",
+                      "../../editor/*.css",
+                      "../../../editor/*.css",
+                      "../workspace/*.css",
+                      "../../workspace/*.css",
+                      "../../../workspace/*.css",
+                      "../shells/*.css",
+                      "../../shells/*.css",
+                      "../../../shells/*.css"
+                    ],
+                    "message": "A feature does not import another feature’s styles; share through app/src/ui or a contract module."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["app/src/ui/**/*.{ts,tsx}"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "../console/*.css",
+                      "../../console/*.css",
+                      "../../../console/*.css",
+                      "../settings/*.css",
+                      "../../settings/*.css",
+                      "../../../settings/*.css",
+                      "../persistence/*.css",
+                      "../../persistence/*.css",
+                      "../../../persistence/*.css",
+                      "../contributions/*.css",
+                      "../../contributions/*.css",
+                      "../../../contributions/*.css",
+                      "../editor/*.css",
+                      "../../editor/*.css",
+                      "../../../editor/*.css",
+                      "../workspace/*.css",
+                      "../../workspace/*.css",
+                      "../../../workspace/*.css",
+                      "../shells/*.css",
+                      "../../shells/*.css",
+                      "../../../shells/*.css",
+                      "../components/*.css",
+                      "../../components/*.css",
+                      "../../../components/*.css"
+                    ],
+                    "message": "app/src/ui is the lowest layer and must not import a feature’s styles."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["app/src/**/*.css.ts"],
+      "plugins": ["./scripts/ci/biome/plugins/no-important-outside-media.grit"]
+    },
+    {
+      "includes": [
+        "app/src/**/*.css.ts",
+        "!app/src/styles.css.ts",
+        "!app/src/theme.css.ts",
+        "!app/src/oauth.css.ts",
+        "!app/src/oauth-theme.css.ts",
+        "!app/src/editor/codemirror.css.ts",
+        "!app/src/editor/terminology.css.ts"
+      ],
+      "plugins": ["./scripts/ci/biome/plugins/no-global-style-in-components.grit"]
+    },
+    {
+      "includes": ["app/src/**/*.tsx"],
+      "plugins": ["./scripts/ci/biome/plugins/no-static-inline-style.grit"]
+    }
+  ]
 }

@@ -1,0 +1,155 @@
+import { style } from '@vanilla-extract/css';
+
+/** Shell frame: the single declaration site for the Desktop shell root and its masthead chrome. */
+export const shell = style({
+  display: 'grid',
+  width: '100%',
+  minWidth: '0',
+  height: '100dvh',
+  minHeight: '100dvh',
+  gridTemplateColumns: 'minmax(0, 1fr)',
+  overflow: 'hidden',
+  color: 'var(--ink)',
+  background: 'var(--canvas)',
+  fontFamily: 'inherit',
+  vars: { '--authoring-control-height': '2.75rem' },
+  // Print: the chrome is hidden and the shell releases its fixed height.
+  '@media': { print: { height: 'auto !important', overflow: 'visible !important', background: 'white !important' } },
+});
+
+export const main = style({
+  container: 'st-main / inline-size',
+  position: 'relative',
+  display: 'grid',
+  gridTemplateRows: 'minmax(54px, auto) minmax(0, 1fr)',
+  height: '100dvh',
+  minWidth: '0',
+  minHeight: '0',
+  overflow: 'clip',
+  '@media': {
+    '(max-width: 900px)': { gridTemplateRows: 'auto minmax(0, 1fr) 30px' },
+  },
+});
+
+export const topbar = style({
+  position: 'relative',
+  zIndex: '6',
+  display: 'flex',
+  minWidth: '0',
+  minHeight: '54px',
+  flex: '0 0 auto',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: 'clamp(12px, 2vw, 28px)',
+  paddingBlock: '0',
+  paddingInline: 'clamp(18px, 3vw, 44px)',
+  borderColor: 'var(--folio-edge)',
+  borderBottom: '1px solid var(--folio-edge)',
+  background: 'var(--canvas)',
+  '@media': {
+    '(max-width: 850px)': { minHeight: '4.5rem' },
+    '(max-width: 900px)': { flexWrap: 'wrap', paddingBlock: '8px' },
+    print: { display: 'none !important' },
+  },
+});
+
+export const identity = style({
+  display: 'flex',
+  minWidth: '0',
+  flex: '1 1 auto',
+  alignItems: 'center',
+  gap: 'clamp(14px, 2vw, 30px)',
+  '@media': {
+    '(max-width: 900px)': { flex: '1 1 100%' },
+  },
+});
+
+export const wordmark = style({
+  flex: '0 0 auto',
+  color: 'var(--ink)',
+  font: '650 19px Georgia, "Times New Roman", serif',
+  letterSpacing: '-0.045em',
+  textDecoration: 'none',
+  '@media': {
+    '(max-width: 850px)': { fontSize: '1.1rem' },
+  },
+});
+
+export const wordmarkMark = style({ color: 'var(--accent-strong)' });
+
+export const breadcrumb = style({
+  display: 'flex',
+  minWidth: '0',
+  maxInlineSize: 'min(52vw, 46rem)',
+  alignItems: 'center',
+  gap: '8px',
+  overflow: 'hidden',
+  color: 'var(--muted)',
+  fontSize: '12px',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+  '@media': {
+    '(max-width: 1180px)': { display: 'none' },
+  },
+});
+
+export const breadcrumbCurrent = style({
+  minWidth: '0',
+  overflow: 'hidden',
+  color: 'var(--ink)',
+  fontWeight: '600',
+  textOverflow: 'ellipsis',
+});
+
+export const mastheadActions = style({
+  display: 'flex',
+  minWidth: '0',
+  flex: '0 0 auto',
+  alignItems: 'center',
+  gap: '10px',
+  '@container': {
+    'st-main (inline-size < 62rem)': { gap: '5px' },
+  },
+  '@media': {
+    '(max-width: 900px)': { flex: '1 1 100%', flexWrap: 'wrap' },
+    '(max-width: 680px)': { marginLeft: 'auto' },
+  },
+});
+
+export const consoleLink = style({
+  '@media': {
+    '(max-width: 900px)': { flex: '0 0 auto', marginInlineStart: 'auto' },
+  },
+});
+
+export const headerSlot = style({
+  display: 'flex',
+  minWidth: '0',
+  alignItems: 'center',
+  gap: '6px',
+  '@media': {
+    '(max-width: 680px)': { flexWrap: 'wrap' },
+  },
+});
+
+export const status = style({
+  position: 'absolute',
+  zIndex: '40',
+  insetInline: 'clamp(12px, 2vw, 28px)',
+  bottom: '12px',
+  width: 'auto',
+  height: 'auto',
+  maxHeight: 'min(35dvh, 18rem)',
+  padding: '0',
+  border: '0',
+  borderRadius: '0',
+  overflow: 'visible',
+  background: 'transparent',
+  color: 'var(--ink)',
+  boxShadow: 'none',
+  fontSize: '0.84rem',
+  selectors: {
+    '&:empty': { display: 'none' },
+  },
+  '@media': { print: { display: 'none !important' } },
+});
