@@ -257,14 +257,13 @@ jobs:
           node scripts/graphify-pages/pack.mjs \
             "$RUNNER_TEMP/graphify-out/graphify-out" "$RUNNER_TEMP/site" "$(git rev-parse HEAD)" \
             "$RUNNER_TEMP/graphify-out/graphify-out/candidates.json"
-      - name: Read exact-source Verify artifact receipt and stage specifications
+      - name: Observe available exact-source Verify evidence and stage specifications
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CODEXIA_TRACE_VERIFY_WAIT_SECONDS: '600'
         run: |
           VERIFY_EVENT="$GITHUB_EVENT_NAME"
           if [[ "$VERIFY_EVENT" == workflow_dispatch ]]; then VERIFY_EVENT=push; fi
-          node scripts/ci/evidence/trace-receipt.mjs "$(git rev-parse HEAD)" "$VERIFY_EVENT" "$RUNNER_TEMP/verify-receipt.json"
+          node scripts/ci/evidence/trace-receipt.mjs "$(git rev-parse HEAD)" "$VERIFY_EVENT" "$RUNNER_TEMP/verify-receipt.json" "$RUNNER_TEMP/strictdoc-output/trace-report.json"
           node scripts/audit/specifications.mjs "$RUNNER_TEMP/site" "$RUNNER_TEMP/strictdoc-output" "$(git rev-parse HEAD)" "$RUNNER_TEMP/verify-receipt.json"
       - name: Build Japanese search for the staged public specifications
         run: |
