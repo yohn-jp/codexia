@@ -176,11 +176,13 @@ export const changesetSelect = style({
   width: '100%',
   minHeight: '0',
   gap: '0.35rem',
-  padding: '0.75rem 0.8rem',
-  border: '1px solid var(--line)',
-  borderRadius: '0.35rem',
+  padding: '0.7rem 0.8rem',
+  border: '0',
+  borderBottom: '1px solid var(--folio-edge)',
+  borderInlineStart: '2px solid transparent',
+  borderRadius: '0',
   color: 'var(--ink)',
-  background: 'var(--paper)',
+  background: 'transparent',
   overflowWrap: 'anywhere',
   textAlign: 'left',
   selectors: {
@@ -247,8 +249,9 @@ export const changesetCard = style({
   minWidth: '0',
   margin: '0',
   padding: '0',
-  border: '1px solid var(--line)',
-  borderRadius: '0.4rem',
+  border: '0',
+  borderTop: '2px solid var(--accent-strong)',
+  borderRadius: '0',
   color: 'var(--ink)',
   background: 'var(--paper)',
 });
@@ -286,7 +289,7 @@ export const facts = style({
   gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
   gap: '0',
   borderBottom: '1px solid var(--line)',
-  background: 'var(--paper-dark)',
+  background: 'transparent',
   '@container': { 'native-review (max-width: 35rem)': { gridTemplateColumns: '1fr' } },
 });
 export const factItem = style({
@@ -353,11 +356,11 @@ export const diffOverview = style({
   '@container': { 'native-review (max-width: 35rem)': { gridTemplateColumns: 'minmax(0, 1fr)' } },
 });
 export const diffSide = recipe({
-  base: { minWidth: '0', padding: '0.65rem', borderRadius: '0.3rem' },
+  base: { minWidth: '0', padding: '0.65rem', borderRadius: '0', background: 'var(--surface-selected)' },
   variants: {
     side: {
-      before: { border: '1px solid var(--line)', background: 'var(--surface-subtle)' },
-      after: { border: '1px solid var(--surface-selected-border)', background: 'var(--surface-selected)' },
+      before: { border: '1px solid var(--line)', borderInlineStart: '2px solid var(--folio-edge)' },
+      after: { border: '1px solid var(--surface-selected-border)', borderInlineStart: '2px solid var(--success)' },
     },
   },
   defaultVariants: { side: 'before' },

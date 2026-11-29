@@ -12,17 +12,3 @@ globalStyle('.st-studio-header-slot > h1', {
   clipPath: 'inset(50%)',
   whiteSpace: 'nowrap',
 });
-globalStyle('.st-studio-shell .st-workspace .eyebrow', { color: 'var(--muted)', fontSize: '11px' });
-globalStyle('.st-studio-shell :is(button, a, summary, select, [tabindex]):focus-visible', {
-  outline: '3px solid var(--focus-ring)',
-  outlineOffset: '2px',
-});
-globalStyle('.st-studio-shell *,\n  .st-studio-shell *::before,\n  .st-studio-shell *::after', {
-  '@media': {
-    '(prefers-reduced-motion: reduce)': {
-      animationDuration: '0.01ms !important',
-      transitionDuration: '0.01ms !important',
-      scrollBehavior: 'auto !important' as unknown as CSSProperties['scrollBehavior'],
-    },
-  },
-});

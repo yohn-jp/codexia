@@ -16,7 +16,7 @@ globalStyle('#root', { display: 'flow-root' });
 globalStyle('body', { minHeight: '100vh', color: 'var(--ink)', background: 'var(--page-bg)' });
 globalStyle('button, input, textarea', { font: 'inherit' });
 globalStyle(
-  'button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, summary:focus-visible, a:focus-visible',
+  'button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, summary:focus-visible, a:focus-visible, [tabindex]:focus-visible',
   { outline: '3px solid var(--focus-ring)', outlineOffset: '2px' },
 );
 // React portals the print document directly to body so print styles must cross the #root boundary.
@@ -35,7 +35,13 @@ globalStyle('body > .pg-print-document.print-view', {
 globalStyle('body > .pg-print-document.print-view.is-vertical', { maxHeight: 'var(--reader-max-width, 960px)' });
 globalStyle('body > .pg-print-document.print-view', { display: 'none' });
 globalStyle('*, *::before, *::after', {
-  '@media': { '(prefers-reduced-motion: reduce)': { scrollBehavior: 'auto !important' as unknown as CSSProperties['scrollBehavior'] } },
+  '@media': {
+    '(prefers-reduced-motion: reduce)': {
+      scrollBehavior: 'auto !important' as unknown as CSSProperties['scrollBehavior'],
+      animationDuration: '0.01ms !important',
+      transitionDuration: '0.01ms !important',
+    },
+  },
 });
 globalStyle('body', { '@media': { print: { background: 'white' } } });
 globalStyle(

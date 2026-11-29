@@ -5,7 +5,6 @@ import { IdentityManagementPanel } from '../../settings/IdentityManagementPanel'
 import { Button } from '../../ui/Button';
 import { Workspace } from '../../workspace/Workspace';
 import './desktop.css';
-import '../editorial.css';
 import './studio.css';
 import '../authoring.css';
 import './desktop-refinement.css';

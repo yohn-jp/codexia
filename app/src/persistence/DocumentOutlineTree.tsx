@@ -8,7 +8,6 @@ import {
 } from "@headless-tree/core";
 import { useTree } from "@headless-tree/react";
 import * as outline from "./DocumentOutlineTree.css";
-import { fieldStyle } from "../ui/field.css";
 
 const ROOT_ID = "codexia:outline-root";
 
@@ -157,7 +156,7 @@ export function DocumentOutlineTree({
           {expanded ? "⌄" : "›"}
         </button> : <span className={`pg-outline-spacer ${outline.spacer}`} aria-hidden="true" />}
         {item.isRenaming()
-          ? <input {...item.getRenameInputProps()} className={`pg-outline-rename ${fieldStyle({ control: 'text' })}`} aria-label={`${node.title}の名前を変更`} maxLength={256} />
+          ? <input {...item.getRenameInputProps()} className={`pg-outline-rename ${outline.renameInput}`} aria-label={`${node.title}の名前を変更`} maxLength={256} />
           : <button {...item.getProps()} type="button"
               data-ux-control={!isHeading ? "OUT-01.B" : undefined}
               className={`pg-outline-document${isHeading ? " pg-outline-heading" : ""}${!isHeading && id === selectedId ? " is-selected" : ""} ${outline.documentItem}`}
