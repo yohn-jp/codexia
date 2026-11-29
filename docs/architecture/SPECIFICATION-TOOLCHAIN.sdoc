@@ -93,6 +93,7 @@ TITLE: 所有権と記述方法
 [TEXT]
 MID: 05f82784ea712a03ced5588e1e36a0d0
 STATEMENT: >>>
+- 日常の執筆・日本語表記・階層化・改訂受入は [LINK: DOC-ARCHITECTURE-SDOC-AUTHORING, SDoc執筆規約] に従う。表示の日本語化は機械可読契約と分離する。
 - 対象はCodexia自身の全設計文書（architecture、design/UX、deployment、verification/CI、requirements、performance、製品・インフラ・モジュールに分散する規範的設計を含む）。採用済み仕様、未採用提案、廃止・履歴、運用手順、単なる索引を区別し、意味的な設計・設計判断・関連する維持対象の説明文書をStrictDocプロジェクトに収録する。README/AGENTS/CONTRIBUTING/SECURITYなどホスティングやツールが要求する入口、第三者資料、証跡、プロンプト、過去の作業記録、ツール固有の入力は一律に変換しない。入口は必要な限り短くし、設計内容の別正本にしない。
 - 標準のDOCUMENT、SECTION、TEXTによる階層と説明、REQUIREMENTによる規範的要求・制約、必要な理由フィールド、UID・LINK・RELATIONSを優先する。既存のREQUIREMENT、OBLIGATION、TESTの意味・追跡を維持する。説明文をすべて要求へ変えず、独立した識別・関係・集計が必要なときのみカスタム型や属性を追加する。初期段階でDESIGN/CONSTRAINT/DECISIONの別型を必須化しない。ネイティブGrammarのimport・標準の文書構造・対応する本文マークアップを用い、文書ごとのGrammar複製、独自パーサー、独自DSL、StrictDoc本体のfork、汎用変換・traceability基盤を作らない。
 - 要求・設計意図・決定・制約の意味は承認済み設計が所有する。物理的な実行可能契約、設計値、観測事実はそれぞれ下表の正本が所有する。共通UID、Operation ID、model element ID、既存のsource relation、標準のJSON/OpenAPI/公式出力などで接続し、同じ事実を別々に編集しない。実装や実行結果から設計要求を無断生成・昇格しない。
