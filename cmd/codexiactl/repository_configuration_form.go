@@ -89,6 +89,10 @@ func collectRepositoryDeploymentConfig(o operator, current repositoryDeploymentC
 
 func askMissingRepositoryDeploymentConfig(ask func(string) (string, error), current repositoryDeploymentConfig) (repositoryDeploymentConfig, error) {
 	desired := current
+	if desired.PublicOrigin != nil && !validPublicOrigin(*desired.PublicOrigin) ||
+		desired.ManagementHostname != nil && !validDNSHostname(*desired.ManagementHostname) {
+		return repositoryDeploymentConfig{}, refused("Existing Repository Variables are invalid; initial input cannot replace them")
+	}
 	if desired.PublicOrigin == nil {
 		answer, err := askValidatedLine(ask, "Public DNS hostname (example.org; https:// added automatically; Enter cancels):", func(value string) error {
 			_, err := canonicalPublicOriginInput(value)
