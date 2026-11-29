@@ -211,8 +211,7 @@
         "volumes": "unchanged",
         "apiImage": "unchanged",
         "quadletSha": "unchanged",
-        "releaseSha": "unchanged",
-        "apiContainer": "unchanged"
+        "releaseSha": "unchanged"
       }
     }
   }
