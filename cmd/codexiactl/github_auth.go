@@ -34,7 +34,8 @@ func githubLogin(ctx context.Context, o operator, clientID string) (*githubContr
 		return nil, needsAction("This build has no valid official GitHub App Client ID. Download the current verified release at " + officialReleaseURL +
 			". If the release is affected, ask the yohn-jp maintainer to check CODEXIACTL_GITHUB_APP_CLIENT_ID and the official App settings at " + githubAppSettingsURL)
 	}
-	o.Notice("First use only: install the official App for the intended codexia repository at " + githubAppInstallationURL)
+	o.Notice("First use only: install the official App for the intended codexia repository.")
+	reportResult(o, bodyText, githubAppInstallationURL)
 	if err := requireConfirmation(o, "Sign in with GitHub Device Flow?"); err != nil {
 		return nil, err
 	}
@@ -102,8 +103,7 @@ func githubDeviceAccess(ctx context.Context, o operator, clientID string, client
 		return nil, errors.New("GitHub returned an invalid Device Flow URL, code or lifetime. Retry this command to request a fresh code")
 	}
 	defer func() { code.DeviceCode = "" }()
-	err = privateNotice(o, fmt.Sprintf("Open %s on your computer. Sign in as the user with repository access and enter %s by %s UTC. SSH forwarding is unnecessary.",
-		githubDeviceURL, code.UserCode, code.Expiry.UTC().Format("15:04:05")))
+	err = privateNotice(o, deviceFlowPrompt("GitHub", githubDeviceURL, code.UserCode, code.Expiry.UTC().Format(time.RFC3339)))
 	code.UserCode = ""
 	if err != nil {
 		return nil, err
