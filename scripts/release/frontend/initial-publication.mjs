@@ -44,12 +44,15 @@ export function protectedCloudflareTarget(env = process.env) {
   const target = JSON.parse(env.CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET || 'null');
   const keys = ['repository', 'repositoryId', 'ownerId', 'origin',
     'accountId', 'zoneId', 'tunnelId', 'authorPolicyId', 'ciPolicyId',
-    'sshHostname', 'sshPolicyId', 'tunnelTeamName', 'publicProtocolEnabled'];
+    'sshHostname', 'sshPolicyId', 'tunnelTeamName', 'publicProtocolEnabled', 'configIdentity'];
   assert.ok(target && keys.every(key => Object.hasOwn(target, key)) &&
     Object.keys(target).length === keys.length, 'Invalid protected Cloudflare target');
   assertReleaseRepositoryBinding(target, actionsRepository(env));
   assert.equal(target.origin, env.CODEXIA_PUBLIC_ORIGIN, 'Protected Cloudflare origin differs from the certified source');
   assert.equal(target.sshHostname, env.CODEXIA_MANAGEMENT_HOSTNAME, 'Protected SSH hostname differs from the certified source');
+  assert.ok(/^[a-f0-9]{64}$/u.test(target.configIdentity) &&
+    target.configIdentity === env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY,
+  'Protected Cloudflare target configuration identity differs from the certified repository settings');
   return target;
 }
 
