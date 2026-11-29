@@ -177,6 +177,7 @@
     "docs/deployment/PUSH-DEPLOYMENT.sdoc",
     "docs/deployment/IAC.sdoc",
     "scripts/deployment/lifecycle/app*.mjs",
+    "scripts/deployment/lifecycle/outcome.mjs",
     "scripts/performance/api-startup.mjs",
     "scripts/performance/oci-startup.mjs",
     "scripts/deployment/lifecycle/auth-oidc.mjs",
