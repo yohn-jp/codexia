@@ -91,7 +91,7 @@ func TestRepositoryVariablesRequireExplicitAppWriteDelegation(t *testing.T) {
 				}
 				githubTestJSON(t, w, map[string]any{"total_count": 1, "installations": []any{
 					map[string]any{
-						"id": githubTestTarget.InstallationID, "client_id": githubTestAppID,
+						"id":                   githubTestTarget.InstallationID, "client_id":            githubTestAppID,
 						"permissions": permissions,
 					},
 				}})
@@ -105,7 +105,6 @@ func TestRepositoryVariablesRequireExplicitAppWriteDelegation(t *testing.T) {
 		})
 	}
 }
-
 
 func TestRepositoryVariableRegistrationHTTPOutcomes(t *testing.T) {
 	t.Parallel()
@@ -139,7 +138,7 @@ func TestRepositoryVariableRegistrationHTTPOutcomes(t *testing.T) {
 							"id": githubTestTarget.InstallationID,
 							"client_id": githubTestAppID,
 							"repository_selection": "selected",
-							"account": map[string]any{"id": githubTestTarget.OwnerID, "login": githubTestTarget.Owner},
+							"account":              map[string]any{"id": githubTestTarget.OwnerID, "login": githubTestTarget.Owner},
 							"permissions": map[string]string{
 								"metadata": "read", "contents": "read", "actions": "write",
 								"environments": "write", "administration": "read",
@@ -156,7 +155,7 @@ func TestRepositoryVariableRegistrationHTTPOutcomes(t *testing.T) {
 						"use_default": true, "use_immutable_subject": true,
 						"sub_claim_prefix": githubTestTarget.oidcPrefix(),
 					})
-				case r.URL.Path == githubTestLockPath + "/" + githubSettingsWriterVariable:
+				case r.URL.Path == githubTestLockPath+"/"+githubSettingsWriterVariable:
 					githubTestJSON(t, w, map[string]string{
 						"name": githubSettingsWriterVariable, "value": githubTestOperationA,
 					})
