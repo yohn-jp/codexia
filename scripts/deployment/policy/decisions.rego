@@ -189,60 +189,67 @@ bootstrap_routes := {
     "prepare-activation": "R5",
 }
 
+# Grants are derived from requested operation independently of the allow rule
+# to avoid circular authorization. A signed plan must still be verified by
+# the caller before any operation is dispatched.
+requires_db_grant if {
+    input.initializeDatabase == true
+}
+requires_db_grant if {
+    input.resumeAuthOnly == true
+}
+
+bootstrap_grants := ["bootstrap", "database-initialization"] if {
+    input.mode == "bootstrap"
+    requires_db_grant
+} else := ["bootstrap"] if {
+    input.mode == "bootstrap"
+} else := ["owner-enrollment"] if {
+    input.mode in {"publish-frontend", "owner-setup", "prepare-activation"}
+} else := []
+
+bootstrap_resume_valid if {
+    input.resumeAuthOnly == false
+}
+bootstrap_resume_valid if {
+    input.resumeAuthOnly == true
+    input.initializeDatabase == false
+    is_object(input.plan.observation.bootstrapResume)
+}
+
+owner_state_valid if {
+    input.mode == "prepare-activation"
+    input.plan.observation.state.A == "unprepared"
+}
+owner_state_valid if {
+    input.mode in {"publish-frontend", "owner-setup"}
+    input.plan.observation.state.A == "pending"
+}
+
 default bootstrap_allow := false
 bootstrap_allow if {
     input.kind == "bootstrap"
     input.mode == "bootstrap"
     input.plan.candidateRoute == "R4"
-    input.resumeAuthOnly == false
     is_boolean(input.initializeDatabase)
-}
-bootstrap_allow if {
-    input.kind == "bootstrap"
-    input.mode == "bootstrap"
-    input.plan.candidateRoute == "R4"
-    input.resumeAuthOnly == true
-    input.initializeDatabase == false
-    is_object(input.plan.observation.bootstrapResume)
+    is_boolean(input.resumeAuthOnly)
+    bootstrap_resume_valid
+    is_array(input.plan.requiredApprovals)
+    sort(input.plan.requiredApprovals) == sort(bootstrap_grants)
 }
 bootstrap_allow if {
     input.kind == "bootstrap"
     input.mode in {"publish-frontend", "owner-setup", "prepare-activation"}
     input.plan.candidateRoute == "R5"
-    input.resumeAuthOnly == false
     input.initializeDatabase == false
+    input.resumeAuthOnly == false
+    is_array(input.plan.requiredApprovals)
+    sort(input.plan.requiredApprovals) == ["owner-enrollment"]
     input.plan.observation.state.H == "ready"
     input.plan.observation.state.D == "compatible"
     input.plan.observation.state.B in {"absent", "setup"}
-    input.mode == "prepare-activation"
-    input.plan.observation.state.A == "unprepared"
+    owner_state_valid
 }
-bootstrap_allow if {
-    input.kind == "bootstrap"
-    input.mode in {"publish-frontend", "owner-setup"}
-    input.plan.candidateRoute == "R5"
-    input.resumeAuthOnly == false
-    input.initializeDatabase == false
-    input.plan.observation.state.H == "ready"
-    input.plan.observation.state.D == "compatible"
-    input.plan.observation.state.B in {"absent", "setup"}
-    input.plan.observation.state.A == "pending"
-}
-
-bootstrap_grants := ["bootstrap", "database-initialization"] if {
-    bootstrap_allow
-    input.mode == "bootstrap"
-    input.initializeDatabase == true
-} else := ["bootstrap", "database-initialization"] if {
-    bootstrap_allow
-    input.mode == "bootstrap"
-    input.resumeAuthOnly == true
-} else := ["bootstrap"] if {
-    bootstrap_allow
-    input.mode == "bootstrap"
-} else := ["owner-enrollment"] if {
-    bootstrap_allow
-} else := []
 
 decision := {"kind": "bootstrap", "allow": bootstrap_allow, "grants": bootstrap_grants} if {
     input.kind == "bootstrap"
