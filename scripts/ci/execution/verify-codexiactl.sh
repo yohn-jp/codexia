@@ -63,19 +63,37 @@ go -C "$module" mod verify
 go -C "$module" list -mod=readonly -m all
 printf 'Go dependency verification: %ss\n' "$((SECONDS - started))"
 
-started=$SECONDS
+# Independent quality lanes use the same read-only module and Go's
+# concurrency-safe build cache. Do not start the release build until both pass.
+quality_started=$SECONDS
 (
+  started=$SECONDS
   cd "$module"
   "$lint" config verify --config .golangci.yml
   "$lint" fmt --config .golangci.yml --diff
   CGO_ENABLED=1 "$lint" run --config .golangci.yml ./...
-)
-printf 'Go format and lint: %ss\n' "$((SECONDS - started))"
-
-started=$SECONDS
-CGO_ENABLED=1 go -C "$module" vet -mod=readonly ./...
-CGO_ENABLED=1 go -C "$module" test -mod=readonly -race -count=1 ./...
-printf 'Go vet and race tests: %ss\n' "$((SECONDS - started))"
+  printf 'Go format and lint: %ss\n' "$((SECONDS - started))"
+) > "$scratch_dir/lint.log" 2>&1 &
+lint_pid=$!
+(
+  started=$SECONDS
+  CGO_ENABLED=1 go -C "$module" vet -mod=readonly ./...
+  printf 'Go vet: %ss\n' "$((SECONDS - started))"
+  started=$SECONDS
+  CGO_ENABLED=1 go -C "$module" test -mod=readonly -race -count=1 ./...
+  printf 'Go race tests: %ss\n' "$((SECONDS - started))"
+) > "$scratch_dir/test.log" 2>&1 &
+test_pid=$!
+lint_status=0
+test_status=0
+wait "$lint_pid" || lint_status=$?
+wait "$test_pid" || test_status=$?
+cat "$scratch_dir/lint.log" "$scratch_dir/test.log"
+printf 'Go parallel quality wall time: %ss\n' "$((SECONDS - quality_started))"
+if (( lint_status != 0 || test_status != 0 )); then
+  printf 'Go quality failed: lint=%s vet/race=%s\n' "$lint_status" "$test_status" >&2
+  exit 1
+fi
 
 started=$SECONDS
 if [[ $# -eq 1 ]]; then
