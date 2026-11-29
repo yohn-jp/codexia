@@ -83,6 +83,31 @@ Desktop Reactの静的スタイルは [採用技術契約](../docs/architecture/
 - Modern Web GuidanceのCSS・アクセシビリティ指針を使用する。原稿の縦書きとリサイズを踏まえ、意図に合う論理プロパティ、局所スコープ、低い詳細度、ブラウザー標準のセレクターを優先する。例外は意味・互換性に基づき、ライブラリ提供の内部セレクターやリセットを無条件に禁止しない。
 - 静的に強制できる規約は [Biome品質ゲート](https://yohn-jp.github.io/codexia/requirements/html/docs/architecture/DEPENDENCY-POLICY.sdoc.html#DOC-ARCHITECTURE-DEPENDENCY-POLICY-biome品質ゲートの正本) で扱う。型付きスタイルの参照はTypeScript、テーマ・表示・操作・性能は実ブラウザー検証でも確認する。ソース行数の削減そのものを目的にしない。
 
+### CSS architecture contract
+
+目標構造。現行実装は未達で、移行完了まで本節を目標として扱う（実装証拠ではない）。
+
+**所有権と依存方向**（上位から下位へのみimport可。逆・横断は禁止）:
+
+1. `styles/tokens` — 型付き意味token（`createGlobalThemeContract`）。Light/Dark/Paperの値の唯一の宣言場所。`theme-tokens.ts`の値を正本とし、`--st-*`等の第2のtoken系統を恒久的に持たない。
+2. `styles/base` — reset・document・フォーカス・reduced-motion・印刷の `globalStyle`。素の要素セレクターはここだけ。
+3. `ui/*` — 共通部品（Button, Field, Badge, StatusMessage, Disclosure, Panel, DiffMark, Toolbar 等）。各部品が造形・状態・variantを所有し、`style`/`recipe`/`styleVariants`で表現する。型付きclass/recipeをexportし、featureからはそのclassを合成して使う。
+4. `layout/*` — shell・Workspace・パネル配置。配置、余白の枠、領域管理のみ所有する。子部品の色・文字・境界・サイズを上書きしない。
+5. `features/*`（writing, review, auth, console, settings, reader）— 自featureの造形のみ。他featureのCSSをimportしない。共有が必要なものは`ui/*`へ昇格する。
+
+**共通規則**:
+
+- 造形・状態の所有者は部品自身。祖先セレクター（`.shell .child`）で子の造形を変更しない。文脈差はvariantまたは型付きCSS変数で受ける。
+- `globalStyle`は次に限定する: reset/base、外部ライブラリ内部（CodeMirror等）、`@media print`、Portal/ライブラリ生成DOM、`:root`のtheme宣言。それ以外は`style`/`recipe`。
+- 競合の解消に、詳細度の引き上げ、import順序への依存、`!important`を使わない。`!important`の例外は`prefers-reduced-motion`と`@media print`のみ。
+- `:where(#root)`等による詳細度の人工的な操作で順序依存を隠さない。同一要素・同一プロパティの宣言は1箇所に集約する。
+- 同じ造形を複数ファイルで再宣言しない。未使用class・非表示化された旧実装・互換用の重複宣言は、置換と同じ変更で撤去する。
+- 色・余白・文字・状態はsemantic tokenのみ。直接のhex/rgb値はtoken定義内に限る。10–11pxの文字は既存のa11y/UX契約に従い、tokenで下限を定める。
+- 静的なJSXインラインスタイルは禁止。実行時値（組版設定、実測寸法）は型付きCSS変数（`createVar`/`assignInlineVars`）で渡す。
+- Mobile Web専用のスタイル・コンポーネントを追加・保持しない。Desktopの拡大表示・リフローは`@media (max-width)`のモバイル最適化ではなく、論理プロパティ・`minmax`・折り返しで満たす。
+
+**機械的強制**: 既存Biome（`biome ci`）を基盤とし、標準ルールで足りない設計制約のみ最小のGritQL pluginで補う。強制対象は(a)featureから他featureのCSS importの禁止、(b)`globalStyle`のファイル/用途の限定、(c)`!important`と静的インラインスタイルの禁止。個別のclass名・件数の文字列一致テストは追加しない。表示品質は実ブラウザー検証（Light/Dark/Paper、1440×900、1024×768、200%ズーム）で担保する。
+
 ## Brand icon
 
 The approved Codexia mark represents an **open leather-bound manuscript and a rising writing quill**. It must read as literature and writing even at a 16px favicon size; tiny versions shall retain only strong, aligned book and quill silhouettes instead of shrinking ornamental detail indiscriminately. Use separately optically adjusted masters for 16px, 24px, 32–40px, 41–96px, and 97px-and-above presentations. Small sizes require intentional pixel-grid placement, while larger variants can restore paper, binding and feather details. Maintain light, dark and single-color palettes and usable contrast. The icon does not replace accessible text or convey state by color alone.
