@@ -293,37 +293,9 @@ observe_runtime() {
     sentinel=not-created
   fi
   rootless_podman exec codexia-api node -e 'fetch("http://127.0.0.1:3000/health/ready").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))' >/dev/null
-  node - "$report" "$key" "$role" "$container_id" "$image_id" "$api_health" "$api_unit" "$quadlet_sha" "$release_sha" "$db_container" "$db_image" \
-    "$pg_volume" "$pg_mount" "$pg_created" "$data_volume" "$data_mount" "$data_created" "$history_volume" "$history_mount" "$history_created" "$api_count" "$sentinel" <<'NODE'
-const fs=require('node:fs');
-const [path,key,role,apiContainer,apiImage,apiHealth,apiUnit,quadletSha,releaseSha,dbContainer,dbImage,pgVolume,pgMount,pgCreated,dataVolume,dataMount,dataCreated,historyVolume,historyMount,historyCreated,apiCount,sentinel]=process.argv.slice(2);
-const report=JSON.parse(fs.readFileSync(path,'utf8'));
-const evidence=JSON.parse(fs.readFileSync(process.env.CODEXIA_LIFECYCLE_EVIDENCE_FILE,'utf8'));
-const expectedImageId=evidence.candidates[role]?.imageId;
-if(apiHealth!=='healthy'||apiUnit!=='active'||Number(apiCount)!==1)throw new Error('The checkpoint requires exactly one healthy active API writer');
-if(!expectedImageId||apiImage!==expectedImageId)throw new Error(`${key}: API writer image ID differs from the run-bound ${role} candidate`);
-if(sentinel!==(['first-activation','same-digest-reapply'].includes(key)?'not-created':'preserved'))throw new Error(`${key}: PostgreSQL sentinel data was absent or changed`);
-report.observations ||= {}; const observations=report.observations.continuity ||= []; const previous=observations.at(-1);
-const explicitSocketRestart=key==='private-backup-socket-restart';
-if(explicitSocketRestart&&!previous)throw new Error('Private socket provisioning requires a previous runtime observation');
-if(previous){
-  if(explicitSocketRestart){
-    // The fixture explicitly restarts the existing socket-enabled DB and API containers.
-    if(dbContainer===previous.dbContainer||apiContainer===previous.apiContainer)throw new Error('Backup socket maintenance did not recreate the database and API containers');
-    if(!dbImage||dbImage!==previous.dbImage)throw new Error('Backup provisioning changed the PostgreSQL image');
-    if(apiImage!==previous.apiImage||quadletSha!==previous.quadletSha||releaseSha!==previous.releaseSha)throw new Error('Backup provisioning changed the admitted application image, Quadlet or release record');
-  }else if(dbContainer!==previous.dbContainer)throw new Error(`${key}: PostgreSQL container identity changed`);
-  if(JSON.stringify({postgres:{name:pgVolume,mountpoint:pgMount,createdAt:pgCreated},data:{name:dataVolume,mountpoint:dataMount,createdAt:dataCreated},history:{name:historyVolume,mountpoint:historyMount,createdAt:historyCreated}})!==JSON.stringify(previous.volumes))throw new Error(`${key}: persistent volume identity changed`);
-}
-if(['same-digest-reapply','better-auth-same-digest','missing-executor','console-unconfigured'].includes(key)&&(apiContainer!==previous.apiContainer||quadletSha!==previous.quadletSha||releaseSha!==previous.releaseSha))throw new Error(`${key}: expected the running API container, Quadlet and release record to be preserved`);
-if(['compatible-update','better-auth-compatible-update'].includes(key)&&(quadletSha===previous.quadletSha||releaseSha===previous.releaseSha))throw new Error('Compatible image update did not update the Quadlet and release record');
-if((key==='failed-candidate-rollback'||key==='better-auth-rollback')&&apiContainer===previous.apiContainer)throw new Error('Failed candidate rollback did not recreate the previous API writer');
-if((key==='failed-candidate-rollback'||key==='better-auth-rollback')&&(quadletSha!==previous.quadletSha||releaseSha!==previous.releaseSha))throw new Error('Failed candidate rollback did not restore the prior Quadlet and release record');
-if(key==='interrupted-recovery'&&(quadletSha!==previous.quadletSha||releaseSha!==previous.releaseSha))throw new Error('Interrupted transaction recovery did not preserve the previous Quadlet and release record');
-observations.push({checkpoint:key,apiContainer,apiImage,apiHealth,apiUnit,quadletSha,releaseSha,dbContainer,dbImage,
-  volumes:{postgres:{name:pgVolume,mountpoint:pgMount,createdAt:pgCreated},data:{name:dataVolume,mountpoint:dataMount,createdAt:dataCreated},history:{name:historyVolume,mountpoint:historyMount,createdAt:historyCreated}},apiWriterCount:Number(apiCount),databaseSentinel:sentinel});
-report.updatedAt=new Date().toISOString();fs.writeFileSync(path,JSON.stringify(report,null,2)+'\n',{mode:0o600});
-NODE
+  node "$repo_root/scripts/deployment/lifecycle/record-runtime-continuity.mjs" \
+    "$report" "$evidence" "$key" "$role" "$container_id" "$image_id" "$api_health" "$api_unit" "$quadlet_sha" "$release_sha" "$db_container" "$db_image" \
+    "$pg_volume" "$pg_mount" "$pg_created" "$data_volume" "$data_mount" "$data_created" "$history_volume" "$history_mount" "$history_created" "$api_count" "$sentinel"
   # OCI health history is diagnostic only. Do not export probe output or
   # container environment; missing/rotated observations are explicit.
   if ! rootless_podman inspect --format '{{json .Created}}|{{json .State.StartedAt}}|{{json .State.Health.Log}}' "$container_id" |
