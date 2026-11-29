@@ -483,7 +483,7 @@ case "$1" in
   container) exit 1;;
   secret)
     [[ "$2" == inspect ]] || exit 2
-    printf '%064d\\n' 1
+    printf '%064d\n' 1
     ;;
   exec) printf 'database dump';;
   run)
@@ -501,7 +501,7 @@ esac
 `);
   await writeFile(path.join(fixture.bin, 'psql'), String.raw`#!/usr/bin/env bash
 set -u
-[[ "${PGPASSWORD:-}" =~ ^[0-9a-fA-F]{64}$ ]] || exit 98
+[[ "\${PGPASSWORD:-}" =~ ^[0-9a-fA-F]{64}$ ]] || exit 98
 [[ "$*" == *codexia-backup-postgres/socket* ]] || exit 99
 cat >/dev/null
 file=${shellQuote(dbCalls)}
