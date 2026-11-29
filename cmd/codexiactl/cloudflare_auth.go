@@ -2,25 +2,17 @@ package main
 
 import "context"
 
-// Write scopes are needed only for init. The pinned cf cannot read Workers
-// Routes or Custom Domains itself. Init can request a short-lived, verified
-// account API token for those reads; the read-only commands never issue one.
-func cloudflareRequirementsFor(snapshot githubSnapshot) cfDeviceRequirements {
-	requirements := cfDeviceRequirements{accountTokenCreate: true, allowTemporaryObservation: true}
-	for _, input := range missingSecrets(snapshot) {
-		switch input.name {
-		case sshAccessSecret, cloudflareProbeSecret:
-			requirements.accessTokenWrite = true
-		case cloudflareWorkerRole:
-			requirements.workerScriptsWrite = true
-		}
+// Init must authorize every supported convergence operation before observing
+// the edge: the actual resource diff is not known until after sign-in.
+// The grant does not authorize a mutation without the existing write guards
+// and separate operation approvals. Read-only commands use zero requirements.
+func initCloudflareRequirements() cfDeviceRequirements {
+	return cfDeviceRequirements{
+		accountTokenCreate: true, accessTokenWrite: true,
+		workerScriptsWrite: true, managedTunnel: true,
+		managedAccess: true, managedDNS: true,
+		allowTemporaryObservation: true, routeWrite: true,
 	}
-	return requirements
-}
-
-func (r cfDeviceRequirements) requireConnectorToken(needed bool) cfDeviceRequirements {
-	r.tunnelToken = needed
-	return r
 }
 
 func startCloudflareSession(ctx context.Context, o operator, host, managementHost string, requirements cfDeviceRequirements) (*cfRuntime, error) {
