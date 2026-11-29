@@ -117,15 +117,7 @@ globalStyle('.st-studio-shell .st-workspace .editor-actions', { '@media': { '(ma
 globalStyle('.st-studio-shell *', {
   '@media': { '(prefers-reduced-motion: reduce)': { scrollBehavior: 'auto !important' as unknown as CSSProperties['scrollBehavior'] } },
 });
-globalStyle(
-  '.st-studio-shell .st-workspace :is(.project-button, .scene-button),\n.st-studio-shell .st-workspace :is(.project-button, .scene-button)[aria-current="true"]',
-  { color: 'var(--ink)' },
-);
-globalStyle('.st-studio-shell .st-workspace :is(.project-button, .scene-button)[aria-current="true"]', {
-  background: 'var(--surface-selected)',
-});
 globalStyle('.st-studio-shell .st-workspace .tree details > summary', { color: 'var(--ink)' });
-globalStyle('.st-studio-shell .scene-button', { whiteSpace: 'normal', overflowWrap: 'anywhere' });
 globalStyle('.writing-toolbar, .typography-settings, .editor-protection, .st-studio-topbar', {
   '@media': { print: { display: 'none !important' } },
 });
