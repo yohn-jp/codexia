@@ -1,15 +1,8 @@
 ---
 # Included for the explicitly approved backup runtime, as the rootless service user.
-- name: Read the existing DB administrator secret into protected task memory
-  no_log: true
-  ansible.builtin.command:
-    argv: [podman, secret, inspect, --showsecret, codexia-postgres-admin-password]
-  register: backup_admin_secret_data
-  changed_when: false
 - name: Build the host Unix socket administrator command without exposing a password in arguments
   no_log: true
   ansible.builtin.set_fact:
-    backup_admin_password: "{{ (backup_admin_secret_data.stdout | from_json | first).SecretData | trim }}"
     backup_admin_command:
       - psql
       - -XqAtw
@@ -22,11 +15,6 @@
       - -d
       - codexia
     backup_database_env: "{{ home }}/.config/codexia-backup/database.env"
-- name: Require the existing SCRAM administrator secret to be intact
-  no_log: true
-  ansible.builtin.assert:
-    that: backup_admin_password is match('^[0-9a-fA-F]{64}$')
-
 - name: Identify the existing backup schema and login roles before changing credentials
   ansible.builtin.command:
     argv: "{{ backup_admin_command }}"

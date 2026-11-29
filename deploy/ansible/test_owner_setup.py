@@ -56,6 +56,10 @@ set -eu
 case "$1" in
     secret)
         if [[ "$2" == exists ]]; then exit 1; fi
+        if [[ "$2" == inspect && "$3" == --showsecret ]]; then
+            printf '%064d\n' 1
+            exit 0
+        fi
         [[ "$2" == inspect ]] && shift 2
         python3 -c 'import json, sys; print(json.dumps([{"ID": name + "-id", "Spec": {"Name": name}} for name in sys.argv[1:]]))' "$@"
         ;;
@@ -89,6 +93,20 @@ case "$1" in
             *) exit 70 ;;
         esac ;;
     *) exit 70 ;;
+esac
+''')
+        self.executable("psql", r'''#!/usr/bin/env bash
+set -eu
+[[ "${PGPASSWORD:-}" =~ ^[a-fA-F0-9]{64}$ ]] || exit 94
+[[ "$*" == *codexia-backup-postgres/socket* ]] || exit 95
+case "${*: -1}" in
+    *pg_database*) printf '%s\n' '123:456' ;;
+    *json_build_array*)
+        if [[ "${*: -1}" != *"expires_at > now()"* || "${GRANT_LIVE:-t}" == t ]]; then
+            printf '%s\n' "${GRANT_BINDING:-}"
+        fi
+        ;;
+    *) printf '%s\n' "${GRANT_LIVE:-t}" ;;
 esac
 ''')
         self.executable("age", '#!/usr/bin/env bash\ncat >/dev/null\n'
@@ -222,9 +240,15 @@ echo clean >>"$TRACE"
         self.executable("psql", r'''#!/usr/bin/env bash
 set -eu
 query=$(cat)
+# The owner observer invokes psql -c; the Auth bootstrap passes SQL on stdin.
+if [[ -z "$query" && "$*" == *" -c "* ]]; then query="${*: -1}"; fi
 if [[ "$query" == *pg_control_system* ]]; then
-    [[ "$query" == *pg_namespace* && "$query" == *pg_depend* && "$query" == *pg_default_acl* ]] || exit 76
-    printf '%s' "${EMPTY_AUTH_DATABASE:-}"
+    if [[ "$query" == *pg_namespace* ]]; then
+        [[ "$query" == *pg_depend* && "$query" == *pg_default_acl* ]] || exit 76
+        printf '%s' "${EMPTY_AUTH_DATABASE:-}"
+    else
+        printf '%s\n' '123:456'
+    fi
 else
     [[ "$query" == *codexia_auth_check* ]]
 fi
