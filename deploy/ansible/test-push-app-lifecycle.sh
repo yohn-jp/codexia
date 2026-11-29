@@ -385,7 +385,7 @@ cleanup() {
   fi
   rm -rf -- "$tmp" || cleanup_failed "$LINENO"
   node - "$report" "$status" "$cleanup_status" <<'NODE'
-const fs=require('node:fs');const [path,status,cleanup]=process.argv.slice(2);try{const r=JSON.parse(fs.readFileSync(path,'utf8'));r.cleanup={status:Number(cleanup)===0?'PASS':'FAIL',exitCode:Number(cleanup)};r.states ||= {};if(Number(cleanup)===0)r.states.fixture_cleanup={status:'PASS',detail:'fixture resources removed'};else r.states.fixture_cleanup={status:'FAIL',detail:'fixture cleanup left a resource or mount'};if(Number(status)!==0&&r.states.backup_remote_filesystem?.status==='IN_PROGRESS')r.states.backup_remote_filesystem={status:'NOT_CHECKED',detail:'deployment did not reach backup artifact creation'};r.logs=fs.readdirSync(require('node:path').dirname(path)).filter(name=>name.endsWith('-bounded.log')).map(name=>({file:name,redacted:true}));if(Number(cleanup)!==0)r.status='FAIL';else if(Number(status)===78)r.status='NOT_CHECKED';else if(Number(status)!==0)r.status=r.status==='NOT_CHECKED'?'NOT_CHECKED':'FAIL';else {const app=['first_activation','same_digest_reapply','compatible_update','failed_candidate_rollback','durable_interruption_recovery','database_volume_writer_quadlet_release_continuity','backup_remote_filesystem'];const auth=['better_auth_activation','better_auth_same_digest','better_auth_compatible_update','better_auth_rollback'];const required=r.scenario==='app'?app:r.scenario==='auth'?auth:[];r.status=required.length>0&&[...required,'fixture_cleanup'].every(key=>r.states[key]?.status==='PASS')?'PASS':'NOT_CHECKED';}fs.writeFileSync(path,JSON.stringify(r,null,2)+'\n',{mode:0o600});}catch{}
+const fs=require('node:fs');const [path,status,cleanup]=process.argv.slice(2);try{const r=JSON.parse(fs.readFileSync(path,'utf8'));r.cleanup={status:Number(cleanup)===0?'PASS':'FAIL',exitCode:Number(cleanup)};r.states ||= {};if(Number(cleanup)===0)r.states.fixture_cleanup={status:'PASS',detail:'fixture resources removed'};else r.states.fixture_cleanup={status:'FAIL',detail:'fixture cleanup left a resource or mount'};if(Number(status)!==0&&r.states.backup_remote_filesystem?.status==='IN_PROGRESS')r.states.backup_remote_filesystem={status:'NOT_CHECKED',detail:'deployment did not reach backup artifact creation'};r.logs=fs.readdirSync(require('node:path').dirname(path)).filter(name=>name.endsWith('-bounded.log')).map(name=>({file:name,redacted:true}));if(Number(cleanup)!==0)r.status='FAIL';else if(Number(status)===78)r.status='NOT_CHECKED';else if(Number(status)!==0)r.status=r.status==='NOT_CHECKED'?'NOT_CHECKED':'FAIL';else {const app=['first_activation','same_digest_reapply','compatible_update','backup_remote_filesystem'];const appRecovery=['failed_candidate_rollback','durable_interruption_recovery','database_volume_writer_quadlet_release_continuity'];const auth=['better_auth_activation','better_auth_same_digest'];const authUpdate=['better_auth_compatible_update','better_auth_rollback'];const required={app,'app-recovery':appRecovery,auth,'auth-update':authUpdate}[r.scenario]??[];r.status=required.length>0&&[...required,'fixture_cleanup'].every(key=>r.states[key]?.status==='PASS')?'PASS':'NOT_CHECKED';}fs.writeFileSync(path,JSON.stringify(r,null,2)+'\n',{mode:0o600});}catch{}
 NODE
   if (( status == 0 && cleanup_status != 0 )); then status=$cleanup_status; fi
   # A job must never be green when a required transition is NOT_CHECKED.
@@ -705,6 +705,8 @@ INSERT INTO codexia_lifecycle_sentinel VALUES (1, 'preserved');
 SENTINEL_SQL
 }
 run_application_lifecycle() {
+  local lifecycle_scenario=${CODEXIA_LIFECYCLE_SCENARIO:?}
+  [[ "$lifecycle_scenario" == app || "$lifecycle_scenario" == app-recovery ]] || return 1
   local initial_key update_key update_image failed_image backup_validation backup_checksum
   local -a backup_artifacts=()
   if [[ "$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).transition.kind' "$evidence")" == test-only-digest ]]; then
@@ -731,6 +733,8 @@ test "$(rootless_systemctl show codexia-backup-executor.service --property=Activ
 test "$(rootless_systemctl show codexia-backup-executor.service --property=UnitFileState --value)" = disabled
 set_state first_activation PASS 'fresh schema and API readiness verified without backup inputs, artifacts or prior writer'
 
+# Same-digest link repair is owned by app; recovery forms its own independent pre-state.
+if [[ "$lifecycle_scenario" == app ]]; then
 # Exercise real link drift without replacing the writer or release record.
 link="$fixture_home/.config/containers/systemd/default.target.wants/codexia-api.service"
 [[ "$(rootless readlink -- "$link")" == ../codexia-api.service ]]
@@ -754,16 +758,20 @@ done
 
 observe_runtime same-digest-reapply "$initial_key"
 set_state same_digest_reapply PASS 'same immutable digest remained healthy with stable Quadlet and release record'
+fi
 
 seed_database_sentinel
+if [[ "$lifecycle_scenario" == app ]]; then
 if run_deploy "$update_key" false '' deploy-executor-missing; then
   echo 'An update reached candidate activation without protected backup settings' >&2
   return 1
 fi
 grep -Fq 'Deployment transaction failed during off-VM backup admission' "$tmp/deploy-executor-missing.log"
 observe_runtime missing-executor "$initial_key"
+fi
 verify_private_backup_socket
 observe_runtime private-backup-socket-restart "$initial_key"
+if [[ "$lifecycle_scenario" == app ]]; then
 if [[ "${CODEXIA_BENCHMARK_BACKUP_RUNTIME:-false}" == true ]]; then
   local benchmark_started benchmark_helper
   benchmark_started=$(monotonic_ms)
@@ -784,6 +792,7 @@ observe_runtime console-unconfigured "$initial_key"
 rootless test ! -e "$fixture_home/.local/state/codexia-deploy/deploy-transaction.json"
 mapfile -t backup_artifacts < <(rootless find "$fixture_home/.local/state/codexia-backup-mount" -mindepth 1 -maxdepth 1 -type d -name 'codexia-*' -print)
 [[ "${#backup_artifacts[@]}" == 0 ]]
+fi
 activate_fixture_backup_destination
 run_deploy "$update_key" false
 observe_runtime compatible-update "$update_key"
@@ -802,8 +811,12 @@ node - "$report" "${backup_artifacts[0]}" "$backup_validation" "$backup_checksum
 const fs=require('node:fs');const [path,artifact,validation,checksum]=process.argv.slice(2);const r=JSON.parse(fs.readFileSync(path,'utf8'));r.backupEvidence={filesystem:'sshfs',remoteAlias:'codexia-backup-fixture',artifactPath:artifact,validatedBy:'deploy/backup/backup.sh validate-artifact',validation:validation.slice(0,300),sha256SumsFile:checksum,physicalIndependence:'NOT_PROVEN_BY_CI_FIXTURE'};r.states.backup_remote_filesystem={status:'PASS',detail:'canonical deploy transaction created and validated encrypted backup on isolated SSHFS server'};r.updatedAt=new Date().toISOString();fs.writeFileSync(path,JSON.stringify(r,null,2)+'\n',{mode:0o600});
 BACKUP_EVIDENCE
 
-verify_backup_host_lifecycle "$update_key" "$initial_key"
-verify_s3_restore_lifecycle "$initial_key" "${backup_artifacts[0]}"
+if [[ "$lifecycle_scenario" == app ]]; then
+  verify_backup_host_lifecycle "$update_key" "$initial_key"
+  verify_s3_restore_lifecycle "$initial_key" "${backup_artifacts[0]}"
+  return 0
+fi
+# Fault injection uses a second, independently bootstrapped rootless host.
 
 # Deliberately alter only a disposable image entrypoint to exercise real rollback.
 failed_context="$build_context/failed"
@@ -863,14 +876,14 @@ source "$repo_root/deploy/ansible/test-push-backup-host-lifecycle.sh"
 extraction_benchmark_ms=0
 scenario_started=$(monotonic_ms)
 case "${CODEXIA_LIFECYCLE_SCENARIO:?}" in
-  app)
-    # The standalone API requires the same approved Better Auth bootstrap as the auth lane.
+  app|app-recovery)
+    # Each lane forms its own valid owner state on a fresh host.
     source "$repo_root/deploy/ansible/test-push-auth-lifecycle.sh"
-    run_better_auth_lifecycle app
+    run_better_auth_lifecycle "$CODEXIA_LIFECYCLE_SCENARIO"
     ;;
-  auth)
+  auth|auth-update)
     source "$repo_root/deploy/ansible/test-push-auth-lifecycle.sh"
-    run_better_auth_lifecycle
+    run_better_auth_lifecycle "$CODEXIA_LIFECYCLE_SCENARIO"
     ;;
   *)
     echo "Unknown lifecycle scenario" >&2
