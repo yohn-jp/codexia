@@ -213,10 +213,9 @@ async function recover() {
     await sys('--user', 'daemon-reload');
     await sys('--user', 'reset-failed', 'codexia-api.service');
     await sys('--user', 'start', 'codexia-api.service');
-    const [healthState, image] = await Promise.all([
-      pod('inspect', '--format', '{{.State.Health.Status}}', 'codexia-api'),
-      pod('inspect', '--format', '{{.ImageName}}', 'codexia-api'),
-    ]);
+    // One Podman snapshot proves health and image identity at the same instant.
+    const [healthState, image] = (await pod('inspect', '--format',
+      '{{.State.Health.Status}} {{.ImageName}}', 'codexia-api')).split(' ');
     requireState(healthState === 'healthy', 'Prior API did not recover from interrupted deployment');
     requireState(image === v.prior, 'Recovered API image does not match the recorded prior release');
   } else {
@@ -448,9 +447,10 @@ async function restorePrevious(s) {
       await sys('--user', 'daemon-reload');
       await sys('--user', 'reset-failed', 'codexia-api.service');
       await sys('--user', 'start', 'codexia-api.service');
-      requireState(await backendHealth() &&
-        (await pod('inspect','--format','{{.ImageName}}','codexia-api')) === s.rollbackImage,
-      'Previous API failed to recover with exact image');
+      const restored = await pod('inspect', '--format',
+        '{{.State.Health.Status}} {{.ImageName}}', 'codexia-api');
+      requireState(restored === 'healthy ' + s.rollbackImage,
+        'Previous API failed to recover with exact image');
       if (s.gateWasOpen) await gate('open');
     });
   } else {
@@ -663,10 +663,10 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     await sys('--user','start','codexia-api.service');
   } catch { return fail('Candidate API failed to start'); }
   try {
-    const [status,image] = await Promise.all([
-      pod('inspect','--format','{{.State.Health.Status}}','codexia-api'),
-      pod('inspect','--format','{{.ImageName}}','codexia-api'),
-    ]);
+    // Capture both observations in a single Podman invocation. The health
+    // and immutable image proof must refer to the same container snapshot.
+    const [status, image] = (await pod('inspect', '--format',
+      '{{.State.Health.Status}} {{.ImageName}}', 'codexia-api')).split(' ');
     if (status !== 'healthy') return fail('Candidate API readiness failed');
     if (image !== cfg.image) return fail('Candidate API image identity did not match the certified digest');
     checkpoint('candidate_start');
