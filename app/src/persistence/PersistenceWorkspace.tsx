@@ -43,7 +43,7 @@ import { JobInbox } from '../components/JobInbox';
 import { ThemeControl } from '../components/ThemeControl';
 import { workspaceContributions } from '../contributions/catalog';
 import { ProposalReview } from '../contributions/ProposalReview';
-import { type DocumentEvidenceState, initializeDocumentEvidence, markEvidenceNeedsReview } from '../editor/evidence';
+import type { DocumentEvidenceState } from '../editor/evidence';
 import { type EvidenceRangeRequest, ManuscriptInput, type ManuscriptInputHandle, type ManuscriptPosition } from '../editor/ManuscriptInput';
 import { MobileReadingPager, readingPageClassNames } from '../editor/MobileReadingPager';
 import { TermAwareRubyText } from '../editor/TermAwareRubyText';
@@ -65,7 +65,7 @@ import { Button } from '../ui/Button';
 import { Select, TextInput } from '../ui/Field';
 import { fieldStyle } from '../ui/field.css';
 import { visuallyHidden } from '../ui/visually-hidden.css';
-import { editorAdapter, type WorkspaceAuthoringCoordinator } from './authoring-composition';
+import type { WorkspaceAuthoringCoordinator } from './authoring-composition';
 import { DocumentOutlineTree, type OutlineTreeDocument } from './DocumentOutlineTree';
 import { KnowledgeContextInspector } from './KnowledgeContextInspector';
 import { extractMarkdownHeadings } from './markdownOutline';
@@ -86,6 +86,7 @@ import { root as workspaceRoot } from './PersistenceWorkspace.css';
 import { RevisionDifference } from './RevisionDifference';
 import { navigationBlockMessage, saveErrorMessage } from './saveMessages';
 import { workspaceSelectionPath, writeWorkspaceSelection } from './selection';
+import { useDocumentEvidence } from './useDocumentEvidence';
 import { useKnowledge, visibleNodeEvidence } from './useKnowledge';
 import { useModules } from './useModules';
 import { useRevisionHistory } from './useRevisionHistory';
@@ -105,20 +106,6 @@ interface ContinueRequest {
   documentId: string;
   intent: number;
   position: ContinuePosition;
-}
-
-interface EvidenceLoadIssue {
-  projectId: string;
-  documentId: string;
-  revisionId: string;
-  message: string;
-  retrying: boolean;
-}
-
-interface EvidenceLoadPending {
-  projectId: string;
-  documentId: string;
-  revisionId: string;
 }
 
 interface OutlineDocument extends PersistenceDocument {
@@ -460,10 +447,6 @@ export function PersistenceWorkspace({
   const [documentTitle, setDocumentTitle] = useState('');
   const [newDocumentParent, setNewDocumentParent] = useState('');
   const [selectedEvidenceId, setSelectedEvidenceId] = useState('');
-  const [evidenceLoadIssue, setEvidenceLoadIssue] = useState<EvidenceLoadIssue | null>(null);
-  const [evidenceLoadPending, setEvidenceLoadPending] = useState<EvidenceLoadPending | null>(null);
-  const evidenceReadSequenceRef = useRef(0);
-  const evidenceReadControllerRef = useRef<AbortController | null>(null);
   const [requestedPanel, setRequestedPanel] = useState<WorkspacePanelRequest>();
 
   const resume = useRecentActivityResume({
@@ -473,6 +456,12 @@ export function PersistenceWorkspace({
     enabled: Boolean(projectId),
   });
   const project = projects.find(candidate => candidate.id === projectId) ?? null;
+  const documentEvidence = useDocumentEvidence(
+    coordinator,
+    active ? { projectId: active.document.projectId, documentId: active.document.id } : null,
+    sessionBlocked,
+  );
+  const { reload: reloadEvidence } = documentEvidence;
   const revisionHistory = useRevisionHistory(coordinator, project?.id ?? '');
   const moduleFeature = useModules(coordinator, journal, {
     projectId,
@@ -819,67 +808,6 @@ export function PersistenceWorkspace({
     return () => controller.abort();
   }, [closeActiveDocument, coordinator, explicitRouteDocumentId, projectId, resumeEpoch, nativeOutlineEpoch, sessionBlocked]);
 
-  const loadOpenEvidence = useCallback(
-    async function loadOpenEvidence(
-      identity: { projectId: string; documentId: string; revisionId: string; markdown: string },
-      requestSequence: number,
-    ): Promise<void> {
-      evidenceReadControllerRef.current?.abort();
-      const controller = new AbortController();
-      evidenceReadControllerRef.current = controller;
-      setEvidenceLoadPending({ projectId: identity.projectId, documentId: identity.documentId, revisionId: identity.revisionId });
-      try {
-        const snapshot = await editorAdapter.read(identity, controller.signal);
-        if (controller.signal.aborted || requestSequence !== evidenceReadSequenceRef.current || coordinator.isSessionBlocked()) return;
-        const latest = coordinator.readSession();
-        if (!latest || latest.document.projectId !== identity.projectId || latest.document.id !== identity.documentId) return;
-        if (latest.revision.id !== identity.revisionId) {
-          const nextSequence = ++evidenceReadSequenceRef.current;
-          return loadOpenEvidence(
-            {
-              projectId: latest.document.projectId,
-              documentId: latest.document.id,
-              revisionId: latest.revision.id,
-              markdown: latest.revision.markdown,
-            },
-            nextSequence,
-          );
-        }
-        const evidence = initializeDocumentEvidence(identity.markdown, identity.revisionId, snapshot);
-        coordinator.attachEvidence(identity, unsettled => (unsettled ? markEvidenceNeedsReview(evidence) : evidence));
-        setEvidenceLoadPending(null);
-        setEvidenceLoadIssue(null);
-      } catch (error) {
-        if (controller.signal.aborted || requestSequence !== evidenceReadSequenceRef.current || coordinator.isSessionBlocked()) return;
-        const latest = coordinator.readSession();
-        if (!latest || latest.document.projectId !== identity.projectId || latest.document.id !== identity.documentId) return;
-        if (latest.revision.id !== identity.revisionId) {
-          const nextSequence = ++evidenceReadSequenceRef.current;
-          return loadOpenEvidence(
-            {
-              projectId: latest.document.projectId,
-              documentId: latest.document.id,
-              revisionId: latest.revision.id,
-              markdown: latest.revision.markdown,
-            },
-            nextSequence,
-          );
-        }
-        setEvidenceLoadPending(null);
-        setEvidenceLoadIssue({
-          projectId: identity.projectId,
-          documentId: identity.documentId,
-          revisionId: identity.revisionId,
-          message: error instanceof Error ? error.message : '根拠を読み込めませんでした。',
-          retrying: false,
-        });
-      } finally {
-        if (evidenceReadControllerRef.current === controller) evidenceReadControllerRef.current = null;
-      }
-    },
-    [coordinator],
-  );
-
   const refreshAfterNativeApply = useCallback(
     (changeSet: ChangeSet) => {
       const appliedProjectId = projectId;
@@ -891,16 +819,7 @@ export function PersistenceWorkspace({
       void refreshModules();
       const captured = coordinator.readSession();
       if (captured?.document.projectId === appliedProjectId) {
-        const evidenceRequestSequence = ++evidenceReadSequenceRef.current;
-        void loadOpenEvidence(
-          {
-            projectId: appliedProjectId,
-            documentId: captured.document.id,
-            revisionId: captured.revision.id,
-            markdown: captured.revision.markdown,
-          },
-          evidenceRequestSequence,
-        );
+        void reloadEvidence();
       }
       void api
         .persistenceProject(appliedProjectId)
@@ -917,7 +836,7 @@ export function PersistenceWorkspace({
             );
         });
     },
-    [loadOpenEvidence, projectId, refreshModules, knowledge.refresh],
+    [reloadEvidence, projectId, refreshModules, knowledge.refresh],
   );
 
   // The view side of the coordinator's events. `document-opened` is raised synchronously in the step that applied
@@ -938,12 +857,10 @@ export function PersistenceWorkspace({
         const { projectId: openedProjectId, documentId: openedDocumentId, revision } = event;
         if (!event.sameDocument) textSelectionRef.current = null;
         setNotice('');
-        evidenceReadSequenceRef.current++;
-        evidenceReadControllerRef.current?.abort();
-        evidenceReadControllerRef.current = null;
-        setEvidenceLoadIssue(null);
-        const evidenceIdentity = { projectId: openedProjectId, documentId: openedDocumentId, revisionId: revision.id };
-        setEvidenceLoadPending(evidenceIdentity);
+        documentEvidence.documentOpened(
+          { projectId: openedProjectId, documentId: openedDocumentId, revisionId: revision.id },
+          event.sameDocument,
+        );
         const confirmed = { projectId: openedProjectId, documentId: openedDocumentId };
         persistSelectionSafely(authorScope, confirmed);
         updateRouteSelection(confirmed, event.replaceRoute);
@@ -956,10 +873,6 @@ export function PersistenceWorkspace({
             : undefined;
         if (event.intent !== undefined) setReading(position?.kind === 'reading');
         setEvidenceJump(undefined);
-        if (event.sameDocument) {
-          // A same-document refresh does not rerun the document selection effect.
-          void loadOpenEvidence({ ...evidenceIdentity, markdown: revision.markdown }, evidenceReadSequenceRef.current);
-        }
         if (event.recovery === 'stale-draft')
           setNotice('ブラウザーに保存された下書きのbase Revisionが変わっています。比較してから、どちらを使うか選んでください。');
         if (event.recovery === 'pending-save') setNotice('応答が失われた可能性のある保存操作を照合しています。');
@@ -1074,42 +987,6 @@ export function PersistenceWorkspace({
     resumeEpoch,
     sessionBlocked,
   ]);
-
-  useEffect(() => {
-    if (!active || sessionBlocked) {
-      evidenceReadSequenceRef.current++;
-      evidenceReadControllerRef.current?.abort();
-      evidenceReadControllerRef.current = null;
-      setEvidenceLoadPending(null);
-      return;
-    }
-    const requestSequence = ++evidenceReadSequenceRef.current;
-    void loadOpenEvidence(
-      {
-        projectId: active.document.projectId,
-        documentId: active.document.id,
-        revisionId: active.revision.id,
-        markdown: active.revision.markdown,
-      },
-      requestSequence,
-    );
-    return () => {
-      if (evidenceReadSequenceRef.current === requestSequence) {
-        evidenceReadSequenceRef.current++;
-        evidenceReadControllerRef.current?.abort();
-        evidenceReadControllerRef.current = null;
-      }
-    };
-  }, [active?.document.projectId, active?.document.id, authorScope, loadOpenEvidence, sessionBlocked]);
-
-  useEffect(
-    () => () => {
-      evidenceReadSequenceRef.current++;
-      evidenceReadControllerRef.current?.abort();
-      evidenceReadControllerRef.current = null;
-    },
-    [],
-  );
 
   // A manual save is a request to the machine. Whether it is accepted (protected generation, no conflict,
   // not already saving, authenticated) is the machine's guard; the answer is read from its projection.
@@ -1710,112 +1587,6 @@ export function PersistenceWorkspace({
     }
   }
 
-  async function refreshEvidence(value = coordinator.readSession()): Promise<void> {
-    const currentProject = projects.find(item => item.id === projectId);
-    if (!currentProject || !value) return;
-    const requestSequence = ++evidenceReadSequenceRef.current;
-    evidenceReadControllerRef.current?.abort();
-    const controller = new AbortController();
-    evidenceReadControllerRef.current = controller;
-    setEvidenceLoadPending({ projectId: currentProject.id, documentId: value.document.id, revisionId: value.revision.id });
-    try {
-      const snapshot = await editorAdapter.read(
-        {
-          projectId: currentProject.id,
-          documentId: value.document.id,
-          revisionId: value.revision.id,
-          markdown: value.revision.markdown,
-        },
-        controller.signal,
-      );
-      const latest = coordinator.readSession();
-      if (
-        controller.signal.aborted ||
-        requestSequence !== evidenceReadSequenceRef.current ||
-        coordinator.isSessionBlocked() ||
-        latest?.document.projectId !== currentProject.id ||
-        latest.document.id !== value.document.id
-      )
-        return;
-      if (latest.revision.id !== value.revision.id) {
-        const nextSequence = ++evidenceReadSequenceRef.current;
-        void loadOpenEvidence(
-          {
-            projectId: latest.document.projectId,
-            documentId: latest.document.id,
-            revisionId: latest.revision.id,
-            markdown: latest.revision.markdown,
-          },
-          nextSequence,
-        );
-        return;
-      }
-      const evidence = initializeDocumentEvidence(value.revision.markdown, value.revision.id, snapshot);
-      coordinator.attachEvidence(
-        { projectId: currentProject.id, documentId: value.document.id, revisionId: value.revision.id },
-        unsettled => (unsettled ? markEvidenceNeedsReview(evidence) : evidence),
-      );
-      setEvidenceLoadPending(null);
-      setEvidenceLoadIssue(null);
-    } catch (error) {
-      if (controller.signal.aborted || requestSequence !== evidenceReadSequenceRef.current || coordinator.isSessionBlocked()) return;
-      const latest = coordinator.readSession();
-      if (
-        latest?.document.projectId === currentProject.id &&
-        latest.document.id === value.document.id &&
-        latest.revision.id !== value.revision.id
-      ) {
-        const nextSequence = ++evidenceReadSequenceRef.current;
-        void loadOpenEvidence(
-          {
-            projectId: latest.document.projectId,
-            documentId: latest.document.id,
-            revisionId: latest.revision.id,
-            markdown: latest.revision.markdown,
-          },
-          nextSequence,
-        );
-        return;
-      }
-      setEvidenceLoadPending(null);
-      setEvidenceLoadIssue({
-        projectId: currentProject.id,
-        documentId: value.document.id,
-        revisionId: value.revision.id,
-        message: error instanceof Error ? error.message : '根拠を読み込めませんでした。',
-        retrying: false,
-      });
-    } finally {
-      if (evidenceReadControllerRef.current === controller) evidenceReadControllerRef.current = null;
-    }
-  }
-
-  async function retryEvidence(): Promise<void> {
-    const issue = evidenceLoadIssue;
-    const value = coordinator.readSession();
-    if (
-      !issue ||
-      !value ||
-      issue.retrying ||
-      coordinator.isSessionBlocked() ||
-      value.document.projectId !== issue.projectId ||
-      value.document.id !== issue.documentId
-    )
-      return;
-    const requestedRevisionId = value.revision.id;
-    setEvidenceLoadIssue({ ...issue, revisionId: requestedRevisionId, retrying: true });
-    const requestSequence = ++evidenceReadSequenceRef.current;
-    void loadOpenEvidence(
-      {
-        projectId: value.document.projectId,
-        documentId: value.document.id,
-        revisionId: requestedRevisionId,
-        markdown: value.revision.markdown,
-      },
-      requestSequence,
-    );
-  }
-
   async function createAnchor(): Promise<void> {
     const current = coordinator.readSession();
     const editorSelection = editorRef.current?.getSelection();
@@ -1842,7 +1613,7 @@ export function PersistenceWorkspace({
         toUtf16: selection.to,
         status: 'confirmed',
       });
-      await refreshEvidence();
+      await documentEvidence.reload();
       setSelectedEvidenceId(created.anchor.id);
       setNotice(`Text Anchorを保存しました: ${created.quote}`);
       setRequestedPanel({ id: 'inspector', sequence: ++panelRequestSequenceRef.current });
@@ -1858,7 +1629,7 @@ export function PersistenceWorkspace({
         nodeId: selectedNode.id as KnowledgeNodeId,
         status,
       });
-      await refreshEvidence();
+      await documentEvidence.reload();
       setNotice(status === 'confirmed' ? 'Knowledge参照を作者確認済みとして保存しました。' : 'Knowledge参照候補を保存しました。');
     } catch (error) {
       setPageError(error instanceof Error ? error.message : 'Knowledge参照を保存できませんでした。');
@@ -2502,16 +2273,6 @@ export function PersistenceWorkspace({
     active && saveProjection.conflictRevisionId && active.remoteHead?.id === saveProjection.conflictRevisionId ? active.remoteHead : null;
   const editorReadOnly =
     Boolean(journalError) || legacyImportBusy || restoring || sessionBlocked || saveProjection.protection === 'other-tab';
-  const evidencePendingForActive = Boolean(
-    active &&
-      evidenceLoadPending &&
-      evidenceLoadPending.projectId === active.document.projectId &&
-      evidenceLoadPending.documentId === active.document.id,
-  );
-  const evidenceIssueForActive =
-    active && evidenceLoadIssue?.projectId === active.document.projectId && evidenceLoadIssue.documentId === active.document.id
-      ? evidenceLoadIssue
-      : null;
   const editor = (
     <main className={`pg-editor-column ${editorColumn.column}`} aria-label="PostgreSQL原稿編集">
       <dialog
@@ -2607,7 +2368,7 @@ export function PersistenceWorkspace({
                 }
               >
                 {saveProtectionLabel(saveProjection, Boolean(pendingSaveForDisplay))}
-                {evidencePendingForActive && (
+                {documentEvidence.loading && (
                   <span role="status" className="pg-evidence-pending">
                     {' '}
                     · 根拠を確認中
@@ -2691,17 +2452,17 @@ export function PersistenceWorkspace({
                 )}
             </div>
           )}
-          {evidenceIssueForActive && (
+          {documentEvidence.issue && (
             <div className={`pg-alert ${noticeStyle.alert}`} role="alert">
-              <p>このRevisionの根拠を取得できませんでした。登録状況は未確認です。{evidenceIssueForActive.message}</p>
+              <p>このRevisionの根拠を取得できませんでした。登録状況は未確認です。{documentEvidence.issue.message}</p>
               <Button
                 tone="outline"
                 size="control"
                 type="button"
-                disabled={evidenceIssueForActive.retrying || sessionBlocked}
-                onClick={() => void retryEvidence()}
+                disabled={documentEvidence.issue.retrying || sessionBlocked}
+                onClick={() => documentEvidence.retry()}
               >
-                {evidenceIssueForActive.retrying ? '根拠を再読み込みしています…' : '根拠を再試行'}
+                {documentEvidence.issue.retrying ? '根拠を再読み込みしています…' : '根拠を再試行'}
               </Button>
             </div>
           )}
@@ -2773,8 +2534,8 @@ export function PersistenceWorkspace({
                     saveProjection.dirty ||
                     hasConflict ||
                     saveProjection.save !== 'saved' ||
-                    evidencePendingForActive ||
-                    Boolean(evidenceIssueForActive)
+                    documentEvidence.loading ||
+                    Boolean(documentEvidence.issue)
                   }
                 >
                   選択範囲をText Anchorにする
@@ -3277,19 +3038,19 @@ export function PersistenceWorkspace({
           </section>
         )}
       </section>
-      <section className={knowledgeStyle.panel} aria-busy={evidencePendingForActive}>
+      <section className={knowledgeStyle.panel} aria-busy={documentEvidence.loading}>
         <h2 className={knowledgeStyle.heading}>本文の根拠</h2>
         {!active && <p>文書を開くと、この作品の知識と根拠を利用できます。</p>}
-        {evidencePendingForActive && <p>Text Anchorを読み込んでいます。</p>}
-        {!evidencePendingForActive && evidenceIssueForActive && (
+        {documentEvidence.loading && <p>Text Anchorを読み込んでいます。</p>}
+        {!documentEvidence.loading && documentEvidence.issue && (
           <div className={`pg-alert ${noticeStyle.alert}`}>
-            <p>Text Anchorを取得できませんでした。{evidenceIssueForActive.message}</p>
-            <Button tone="outline" size="control" type="button" disabled={sessionBlocked} onClick={() => void retryEvidence()}>
+            <p>Text Anchorを取得できませんでした。{documentEvidence.issue.message}</p>
+            <Button tone="outline" size="control" type="button" disabled={sessionBlocked} onClick={() => documentEvidence.retry()}>
               Text Anchorを再試行
             </Button>
           </div>
         )}
-        {active && !evidencePendingForActive && !evidenceIssueForActive && active.evidence.anchors.length === 0 && (
+        {active && !documentEvidence.loading && !documentEvidence.issue && active.evidence.anchors.length === 0 && (
           <p>このRevisionにText Anchorはありません。本文で範囲を選び、作成してください。</p>
         )}
         {active && active.evidence.anchors.length > 0 && (
