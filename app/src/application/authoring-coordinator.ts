@@ -978,13 +978,16 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
 
   type PrepareLegacyImportResult =
     | { ok: true }
-    | { ok: false; reason: 'journal-unavailable' | 'not-protected' | 'no-document' | 'unsettled' | 'editor-not-synced' };
+    | { ok: false; reason: 'journal-unavailable' | 'no-document' | 'unsettled' | 'editor-not-synced' }
+    /** The machine refused the protection; `blocked` says why (a composition, a journal failure, a newer request). */
+    | { ok: false; reason: 'not-protected'; blocked: PersistenceNavigationBlockReason | null };
 
   /** Protects the open text and records exactly what the import is allowed to replace. */
   async function prepareLegacyImport(projectId: string): Promise<PrepareLegacyImportResult> {
     legacyImportTarget = null;
     if (!journal) return { ok: false, reason: 'journal-unavailable' };
-    if (!(await protectTransition()).allowed) return { ok: false, reason: 'not-protected' };
+    const protection = await protectTransition();
+    if (!protection.allowed) return { ok: false, reason: 'not-protected', blocked: protection.reason };
     const current = session;
     if (!current || !projectId || current.document.projectId !== projectId) return { ok: false, reason: 'no-document' };
     if (!readProjection().settled) return { ok: false, reason: 'unsettled' };
