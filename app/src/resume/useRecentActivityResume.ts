@@ -99,9 +99,8 @@ export function useRecentActivityResume({
   const localFlushRef = useRef<() => void>(() => undefined);
   const serverFlushRef = useRef<(keepalive?: boolean) => void>(() => undefined);
 
-  /** Derives the position of the last reported caret and takes it as the pending writing position. */
-  const settleWritingReadRef = useRef<() => void>(() => undefined);
-  settleWritingReadRef.current = () => {
+  /** Derives the position of the last reported caret and takes it as the pending writing position. It reads refs only. */
+  const settleWritingRead = useCallback(() => {
     const pending = pendingReadRef.current;
     pendingReadRef.current = null;
     if (!pending) return;
@@ -111,10 +110,10 @@ export function useRecentActivityResume({
     lastWritingRef.current = { bindingKey: captured.projectIdentityKey, position };
     pendingLocalRef.current = { ...pendingLocalRef.current, binding: captured, writing: position };
     pendingServerRef.current = { binding: captured, input: { sceneId, sentenceOffset: cursorSentenceIndex, deviceType } };
-  };
+  }, []);
 
   localFlushRef.current = () => {
-    settleWritingReadRef.current();
+    settleWritingRead();
     if (localTimerRef.current !== null) window.clearTimeout(localTimerRef.current);
     localTimerRef.current = null;
     const pending = pendingLocalRef.current;
@@ -131,7 +130,7 @@ export function useRecentActivityResume({
   };
 
   serverFlushRef.current = (keepalive = false) => {
-    settleWritingReadRef.current();
+    settleWritingRead();
     if (serverTimerRef.current !== null) window.clearTimeout(serverTimerRef.current);
     serverTimerRef.current = null;
     const pending = pendingServerRef.current;
@@ -289,7 +288,7 @@ export function useRecentActivityResume({
         pageIndex < 0
       )
         return;
-      settleWritingReadRef.current();
+      settleWritingRead();
       if (pendingLocalRef.current.binding && pendingLocalRef.current.binding.identityKey !== active.identityKey) localFlushRef.current();
       pendingLocalRef.current = { ...pendingLocalRef.current, binding: active, reading: { sceneId, pageIndex } };
       if (localTimerRef.current !== null) window.clearTimeout(localTimerRef.current);
@@ -310,7 +309,7 @@ export function useRecentActivityResume({
       if (serverTimerRef.current !== null) window.clearTimeout(serverTimerRef.current);
       serverTimerRef.current = window.setTimeout(() => serverFlushRef.current(), SERVER_DEBOUNCE_MS);
     },
-    [enabled, items, itemsProjectIdentityKey],
+    [enabled, items, itemsProjectIdentityKey, settleWritingRead],
   );
 
   return { items, snapshotIdentityKey, itemsProjectIdentityKey, localWriting, error, onWritingPosition, onReadingPage, flush, deviceType };
