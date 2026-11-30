@@ -455,7 +455,9 @@ test("a work record requested after applying a ChangeSet is not adopted once the
   const expire = (route: Route) => route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ error: "Authentication required", code: "UNAUTHORIZED" }) });
   const apiUrl = (url: URL) => url.pathname.startsWith("/api/") && !url.pathname.startsWith("/api/auth/") && !url.pathname.includes("/oauth") && !recordUrl(url);
   await page.route(apiUrl, expire);
-  await returnToEditor(page);
+  // Background requests of the panels can observe the 401 first and hide the workspace; the click then has nothing to
+  // act on. Either request reaching the single receiver is the case under test.
+  await page.getByRole("toolbar", { name: "ワークスペース配置" }).getByRole("button", { name: "執筆", exact: true }).click({ timeout: 5_000 }).catch(() => undefined);
   await page.locator('[data-workspace-panel="outline"] .pg-outline-document').first().click({ timeout: 5_000 }).catch(() => undefined);
   await expect(page.getByRole("heading", { name: "認証・接続を再確認してください" })).toBeVisible();
   await page.unroute(apiUrl, expire);
