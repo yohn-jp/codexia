@@ -1,7 +1,7 @@
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { Compartment, EditorState, Transaction } from '@codemirror/state';
 import { placeholder as cmPlaceholder, drawSelection, EditorView, highlightActiveLine, keymap } from '@codemirror/view';
-import { type CSSProperties, forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
+import { type CSSProperties, forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef } from 'react';
 import { createUiSentencePositionIndexCache, type UiSentencePositionIndexCache } from '../resume/continueCandidates';
 import { bracketPairsExtension } from './cm/bracketPairs';
 import { editorCompositionExtension, isViewComposing } from './cm/compositionGuard';
@@ -114,13 +114,16 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
   const documentRevisionRef = useRef(documentRevision);
   const evidenceCallbackRef = useRef(onEvidenceChange);
   const lastEvidenceLoadKeyRef = useRef(evidenceLoadKey);
-  resolverRef.current = resolveTerms;
-  navigatorRef.current = onTermNavigate;
-  evidenceRef.current = evidenceState;
-  documentRevisionRef.current = documentRevision;
-  evidenceCallbackRef.current = onEvidenceChange;
   const latestRef = useRef({ onChange, onSelectionLengthChange, onSelectionChange, onCursorPositionChange });
-  latestRef.current = { onChange, onSelectionLengthChange, onSelectionChange, onCursorPositionChange };
+  // CodeMirror reads these through its own listeners and plugins, between renders. They follow the committed props.
+  useLayoutEffect(() => {
+    resolverRef.current = resolveTerms;
+    navigatorRef.current = onTermNavigate;
+    evidenceRef.current = evidenceState;
+    documentRevisionRef.current = documentRevision;
+    evidenceCallbackRef.current = onEvidenceChange;
+    latestRef.current = { onChange, onSelectionLengthChange, onSelectionChange, onCursorPositionChange };
+  });
 
   const sentencePositionIndex = useCallback((doc: EditorState['doc'], text?: string) => {
     sentencePositionIndexRef.current ??= createUiSentencePositionIndexCache<EditorState['doc']>();

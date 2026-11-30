@@ -19,6 +19,7 @@ import {
   useEffect,
   useEffectEvent,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -347,8 +348,11 @@ export function PersistenceWorkspace({
   });
   const [projectId, setProjectId] = useState(() => coordinator.selection()?.projectId ?? '');
   const [nativeReviewRequest, setNativeReviewRequest] = useState<{ projectId: string; changeSetId: string }>();
+  // The project an asynchronous result is applied for, compared after an await. It follows the committed project.
   const projectIdRef = useRef(projectId);
-  projectIdRef.current = projectId;
+  useLayoutEffect(() => {
+    projectIdRef.current = projectId;
+  }, [projectId]);
   const structureMutationRef = useRef(false);
   const [documentId, setDocumentId] = useState('');
   const [evidenceJump, setEvidenceJump] = useState<EvidenceJump>();
