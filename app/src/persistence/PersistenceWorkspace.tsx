@@ -64,10 +64,18 @@ import { Button } from '../ui/Button';
 import { Select, TextInput } from '../ui/Field';
 import { fieldStyle } from '../ui/field.css';
 import { visuallyHidden } from '../ui/visually-hidden.css';
+import {
+  ActiveCharacterCount,
+  ActiveDraftText,
+  ActiveEvidence,
+  ActiveManuscriptInput,
+  ActivePrintText,
+  ActiveReadingText,
+} from './ActiveTextViews';
 import type { WorkspaceAuthoringCoordinator } from './authoring-composition';
 import { DocumentOutlineTree, type OutlineTreeDocument } from './DocumentOutlineTree';
 import { KnowledgeContextInspector } from './KnowledgeContextInspector';
-import { extractMarkdownHeadings } from './markdownOutline';
+import { extractMarkdownHeadings, type MarkdownHeading } from './markdownOutline';
 import { NativeChangeSetReview } from './NativeChangeSetReview';
 import * as conflict from './PersistenceConflict.css';
 import * as editorStyle from './PersistenceEditor.css';
@@ -83,8 +91,15 @@ import * as saveState from './PersistenceSaveState.css';
 import { PersistenceScratch, type ScratchGuard } from './PersistenceScratch';
 import { root as workspaceRoot } from './PersistenceWorkspace.css';
 import { RevisionDifference } from './RevisionDifference';
+import { ManualSaveButton, SaveFailureAlert, SaveStateDisclosure } from './SaveStateDisclosure';
 import { navigationBlockMessage, saveErrorMessage } from './saveMessages';
 import { workspaceSelectionPath, writeWorkspaceSelection } from './selection';
+import {
+  selectWorkspaceSaveProjection,
+  useActiveHeadings,
+  useActiveStructure,
+  workspaceSaveProjectionEqual,
+} from './useAuthoringProjection';
 import { useDocumentEvidence } from './useDocumentEvidence';
 import { useKnowledge, visibleNodeEvidence } from './useKnowledge';
 import { useModules } from './useModules';
@@ -220,7 +235,11 @@ function firstOutlineNodeId(items: readonly OutlineDocument[]): string | null {
   return items[0]?.id ?? null;
 }
 
-function buildOutlineTreeItems(items: readonly OutlineDocument[], active: ActiveDocument | null): OutlineTreeDocument[] {
+function buildOutlineTreeItems(
+  items: readonly OutlineDocument[],
+  active: { document: { id: string } } | null,
+  headings: readonly MarkdownHeading[],
+): OutlineTreeDocument[] {
   const occupiedIds = new Set<string>();
   const collectDocumentIds = (nodes: readonly OutlineDocument[]) => {
     for (const node of nodes) {
@@ -236,7 +255,7 @@ function buildOutlineTreeItems(items: readonly OutlineDocument[], active: Active
   // during outline refresh; switching documents rebuilds this projection.
   if (active) {
     const stack: Array<{ level: number; node: OutlineTreeDocument }> = [];
-    for (const heading of extractMarkdownHeadings(active.markdown)) {
+    for (const heading of headings) {
       let id = `${active.document.id}:heading:${heading.offset}`;
       while (occupiedIds.has(id)) id = `heading:${id}`;
       occupiedIds.add(id);
@@ -290,38 +309,6 @@ function outlineAncestors(items: readonly OutlineDocument[], id: string, ancesto
 type RevisionChange = { kind: 'discard' } | { kind: 'restore'; source: DocumentRevision };
 type RevisionConfirmation = RevisionChange & { current: ActiveDocument };
 
-/** Presentation only: the machine's projection, the revision, the journal and the pending save remain authoritative. */
-function saveProtectionLabel(projection: PersistenceSaveProjection, pendingSave: boolean): string {
-  if (projection.protection === 'failed') return 'この入力はまだ保護されていません';
-  if (projection.protection === 'other-tab') return '別タブの下書きを確認してください';
-  if (projection.conflictRevisionId !== undefined) return '別の版と競合しています';
-  if (projection.save === 'failed') return pendingSave ? '保存結果を確認できません' : '作品への保存を確認できません';
-  const stored = projection.protection === 'protected';
-  if (projection.save === 'saving') {
-    if (!projection.dirty) return '作品への保存を確認中';
-    return stored ? '保存中・追加入力はブラウザーに記録済み' : '保存中・追加入力を保護中';
-  }
-  if (projection.dirty) return stored ? 'このブラウザーに下書きあり' : 'この入力を保護中';
-  return projection.save === 'saved' && stored ? '作品に保存済み' : '保存状態を確認中';
-}
-
-type DesktopDurability = 'draft' | 'saving' | 'uncertain' | 'saved';
-
-function desktopDurabilityFor(projection: PersistenceSaveProjection | null): DesktopDurability | undefined {
-  if (!projection) return undefined;
-  if (
-    projection.conflictRevisionId !== undefined ||
-    projection.error !== null ||
-    projection.save === 'failed' ||
-    projection.protection === 'failed' ||
-    projection.protection === 'other-tab'
-  )
-    return 'uncertain';
-  if (projection.save === 'saving') return 'saving';
-  if (projection.dirty) return 'draft';
-  return projection.save === 'saved' && projection.protection === 'protected' ? 'saved' : 'uncertain';
-}
-
 function persistSelectionSafely(authorScope: string, selection: { projectId: string; documentId: string }): void {
   try {
     writeWorkspaceSelection(window.localStorage, authorScope, selection);
@@ -367,7 +354,9 @@ export function PersistenceWorkspace({
   const [evidenceJump, setEvidenceJump] = useState<EvidenceJump>();
   // The open document as the coordinator projects it. The coordinator's session is the only writer; text typed
   // since the last projection is read with `coordinator.readSession()`.
-  const active = useSyncExternalStore(coordinator.subscribe, coordinator.getSessionProjection);
+  // Typed text and the evidence that follows it are read by the components that show them (`useActiveText`).
+  const active = useActiveStructure(coordinator);
+  const activeHeadings = useActiveHeadings(coordinator);
   const loadingDocument = useSyncExternalStore(coordinator.subscribe, coordinator.getLoadingDocument);
   const [revisionConfirmation, setRevisionConfirmation] = useState<RevisionConfirmation | null>(null);
   const revisionDialogRef = useRef<HTMLDialogElement>(null);
@@ -531,8 +520,8 @@ export function PersistenceWorkspace({
   );
   const visibleDocumentOutline = zoomNode ? zoomResults : filteredDocumentOutline;
   const outlineTreeItems = useMemo(
-    () => buildOutlineTreeItems(visibleDocumentOutline, active?.document.projectId === projectId ? active : null),
-    [visibleDocumentOutline, active?.document.id, active?.document.projectId, active?.markdown, projectId],
+    () => buildOutlineTreeItems(visibleDocumentOutline, active?.document.projectId === projectId ? active : null, activeHeadings),
+    [visibleDocumentOutline, active?.document.id, active?.document.projectId, activeHeadings, projectId],
   );
   const outlineFocusId =
     findOutlineTreeItem(outlineTreeItems, outline.view.focusedId)?.id ??
@@ -588,7 +577,7 @@ export function PersistenceWorkspace({
   } | null>(null);
   // The coordinator is the only owner of the editor session and of the save machine, which alone decides save,
   // recovery, conflict and transition protection. This component sends commands and reads projections.
-  const saveProjection = useSelector(coordinator.actor, selectPersistenceSaveProjection, persistenceSaveProjectionEqual);
+  const saveProjection = useSelector(coordinator.actor, selectWorkspaceSaveProjection, workspaceSaveProjectionEqual);
   const readSaveProjection = coordinator.readProjection;
   const _unsettledText = coordinator.hasUnsettledText;
   const closeActiveDocument = useCallback(() => {
@@ -1670,12 +1659,12 @@ export function PersistenceWorkspace({
       active.revision.id !== evidenceJump.revisionId ||
       saveProjection.dirty ||
       saveProjection.conflictRevisionId !== undefined ||
-      active.markdown !== active.revision.markdown
+      coordinator.readSession()?.markdown !== active.revision.markdown
     ) {
       setEvidenceJump(undefined);
       setNotice('原稿またはRevisionが変わっているため、根拠の位置は再確認してください。');
     }
-  }, [evidenceJump, projectId, documentId, active]);
+  }, [evidenceJump, projectId, documentId, active, coordinator, saveProjection.dirty, saveProjection.conflictRevisionId]);
 
   async function openNodeEvidence(item: {
     anchor: Pick<PersistenceAnchorView['anchor'], 'projectId' | 'documentId' | 'revisionId' | 'fromUtf16' | 'toUtf16' | 'status'>;
@@ -2127,15 +2116,6 @@ export function PersistenceWorkspace({
   );
   const pendingSaveForDisplay = saveProjection.operationPending;
   const hasConflict = saveProjection.conflictRevisionId !== undefined;
-  const saveFailureText =
-    saveProjection.error === 'save-failed' &&
-    saveFailureDetail &&
-    saveFailureDetail.identity.projectId === saveProjection.identity?.projectId &&
-    saveFailureDetail.identity.documentId === saveProjection.identity?.documentId
-      ? saveFailureDetail.message
-      : saveProjection.error
-        ? saveErrorMessage(saveProjection.error)
-        : '';
   // The comparison view needs the conflicting head's body, and only for the conflict the machine holds.
   const conflictHead =
     active && saveProjection.conflictRevisionId && active.remoteHead?.id === saveProjection.conflictRevisionId ? active.remoteHead : null;
@@ -2224,102 +2204,18 @@ export function PersistenceWorkspace({
               <p className={`eyebrow ${editorStyle.headingEyebrow}`}>{writingContext}</p>
               <h2 className={editorStyle.headingTitle}>{active.document.title}</h2>
             </div>
-            <details className={`pg-save-state ${saveState.root}`} data-state={desktopDurabilityFor(active ? saveProjection : null)}>
-              <summary
-                className={saveState.summary}
-                aria-live={
-                  saveProjection.error || hasConflict || saveProjection.protection === 'failed' || saveProjection.protection === 'other-tab'
-                    ? 'off'
-                    : saveProjection.save === 'saved' && !saveProjection.dirty && saveProjection.protection === 'protected'
-                      ? 'polite'
-                      : 'off'
-                }
-              >
-                {saveProtectionLabel(saveProjection, Boolean(pendingSaveForDisplay))}
-                {documentEvidence.loading && (
-                  <span role="status" className="pg-evidence-pending">
-                    {' '}
-                    · 根拠を確認中
-                  </span>
-                )}
-              </summary>
-              <div className={`pg-save-state-detail ${saveState.detail}`}>
-                <p className={saveState.detailText}>
-                  この端末:{' '}
-                  {saveProjection.protection === 'protected'
-                    ? saveProjection.dirty
-                      ? '現在の編集をこのブラウザーに記録しました。'
-                      : 'この原稿に未保存の変更はありません'
-                    : saveProjection.protection === 'pending'
-                      ? '現在の編集をこのブラウザーに記録しています。'
-                      : saveProjection.protection === 'other-tab'
-                        ? '別タブに下書きがあります'
-                        : '現在の編集の回復記録を確認できません。画面を開いたままエラーを確認してください。'}
-                </p>
-                <p className={saveState.detailText}>
-                  サーバー:{' '}
-                  {hasConflict
-                    ? '作品に別の版が保存されています。原稿の比較を確認してください。'
-                    : saveProjection.dirty
-                      ? '直前に確認した版は作品に保存されています。'
-                      : saveProjection.save === 'saved'
-                        ? 'PostgreSQLへの保存を確認しました'
-                        : '開いた版を表示しています。'}
-                </p>
-                <p className={saveState.detailText}>
-                  確認した版の保存日時{' '}
-                  <time dateTime={active.revision.createdAt}>{new Date(active.revision.createdAt).toLocaleString()}</time>
-                </p>
-                {pendingSaveForDisplay && (
-                  <p className={saveState.detailText}>
-                    {saveProjection.save === 'failed' ? '今回の保存結果を確認できません。' : '今回の保存結果を確認しています。'}
-                    送信後の入力は今回の保存に含まれません。
-                    {saveProjection.save === 'failed' &&
-                      saveProjection.dirty &&
-                      saveProjection.protection === 'protected' &&
-                      !hasConflict &&
-                      '保存を再試行すると同じ操作の結果を確かめます。'}
-                  </p>
-                )}
-                {saveProjection.save === 'failed' &&
-                  !pendingSaveForDisplay &&
-                  !hasConflict &&
-                  saveProjection.protection !== 'failed' &&
-                  saveProjection.protection !== 'other-tab' && (
-                    <p className={saveState.detailText}>現在の編集を作品に保存できませんでした。エラーを確認してから再試行してください。</p>
-                  )}
-                {saveProjection.protection === 'failed' && (
-                  <p className={saveState.detailText}>
-                    このタブを閉じないでください。下書きの記録に失敗しています。空き容量などを確認し、下書きを再保護してください。
-                  </p>
-                )}
-                {saveProjection.protection === 'protected' && saveProjection.dirty && (
-                  <p className={saveState.detailText}>このブラウザーに記録した後続入力は、別端末からはまだ開けません。</p>
-                )}
-                {saveProjection.explicitSaveRequired && !hasConflict && !pendingSaveForDisplay && (
-                  <p className={saveState.detailText}>復旧した下書きを作品に反映するには「今すぐ保存」を選んでください。</p>
-                )}
-              </div>
-            </details>
+            <SaveStateDisclosure
+              coordinator={coordinator}
+              revisionCreatedAt={active.revision.createdAt}
+              evidenceLoading={documentEvidence.loading}
+            />
           </div>
-          {saveProjection.error && (
-            <div className={`pg-alert ${noticeStyle.alert}`} role="alert">
-              <p>{saveFailureText}</p>
-              {saveProjection.dirty &&
-                (saveProjection.error === 'journal-write-failed' || saveProjection.error === 'journal-quota-exceeded') && (
-                  <Button
-                    tone="outline"
-                    size="control"
-                    type="button"
-                    data-ux-control="REC-01.A"
-                    disabled={saveProjection.protection === 'pending' || sessionBlocked}
-                    onClick={() => void retryDraftProtection()}
-                  >
-                    {saveProjection.protection === 'pending' ? '下書きを再保護中…' : '下書きを再保護'}
-                  </Button>
-                )}
-            </div>
-          )}
+          <SaveFailureAlert
+            coordinator={coordinator}
+            saveFailureDetail={saveFailureDetail}
+            sessionBlocked={sessionBlocked}
+            onRetryProtection={() => void retryDraftProtection()}
+          />
           {documentEvidence.issue && (
             <div className={`pg-alert ${noticeStyle.alert}`} role="alert">
               <p>このRevisionの根拠を取得できませんでした。登録状況は未確認です。{documentEvidence.issue.message}</p>
@@ -2336,20 +2232,7 @@ export function PersistenceWorkspace({
           )}
           <fieldset className={`pg-editor-actions ${editorStyle.actions}`} aria-label="原稿の操作">
             <legend className={visuallyHidden}>原稿の操作</legend>
-            <button
-              className={editorStyle.actionButton}
-              type="button"
-              data-ux-control="WRT-01.A"
-              data-ux-control-alias="REC-01.B"
-              onClick={() => saveDocument(saveProjection.save === 'failed' && pendingSaveForDisplay ? 'retry' : 'save')}
-              disabled={!saveProjection.canSaveManually}
-            >
-              {saveProjection.save === 'failed' && pendingSaveForDisplay
-                ? '保存結果を確認して再試行'
-                : saveProjection.save === 'failed'
-                  ? '作品への保存を再試行'
-                  : '今すぐ保存'}
-            </button>
+            <ManualSaveButton coordinator={coordinator} className={editorStyle.actionButton} onSave={saveDocument} />
             <button
               className={editorStyle.actionButton}
               type="button"
@@ -2375,7 +2258,13 @@ export function PersistenceWorkspace({
                     if (!editorRef.current) return;
                     try {
                       const markdown = editorRef.current.readForNavigation();
-                      flushSync(() => setPrintSnapshot({ documentId: active.document.id, generation: active.generation, markdown }));
+                      flushSync(() =>
+                        setPrintSnapshot({
+                          documentId: active.document.id,
+                          generation: coordinator.readSession()?.generation ?? 0,
+                          markdown,
+                        }),
+                      );
                       window.print();
                     } catch (error) {
                       setPageError(error instanceof Error ? error.message : '変換を確定してください。');
@@ -2486,7 +2375,8 @@ export function PersistenceWorkspace({
             <label id="pg-manuscript-label" className={editorColumn.manuscriptLabel} htmlFor="manuscript">
               本文
             </label>
-            <ManuscriptInput
+            <ActiveManuscriptInput
+              coordinator={coordinator}
               key={active.document.id}
               ref={editorRef}
               style={typographyStyle}
@@ -2502,14 +2392,8 @@ export function PersistenceWorkspace({
               onSelectionChange={selection => {
                 textSelectionRef.current = selection;
               }}
-              value={active.markdown}
-              externalTextRevision={active.generation}
               readOnly={editorReadOnly}
               onChange={onEditorChange}
-              documentRevision={active.revision.id}
-              evidenceState={active.evidence}
-              evidenceLoadKey={active.evidenceLoadKey}
-              evidenceSourceText={active.revision.markdown}
               evidenceRangeRequest={
                 evidenceJump?.positionConfirmed &&
                 evidenceJump.projectId === projectId &&
@@ -2543,9 +2427,9 @@ export function PersistenceWorkspace({
                   resume.onReadingPage(active.document.id, page);
                 }}
               >
-                <TermAwareRubyText
+                <ActiveReadingText
+                  coordinator={coordinator}
                   className={readingPageClassNames[readingDirection]}
-                  text={active.markdown}
                   resolveTerms={resolveTerms}
                   onTermNavigate={handleTermNavigate}
                 />
@@ -2553,7 +2437,8 @@ export function PersistenceWorkspace({
             </section>
           )}
           <p className={`pg-editor-hint ${editorColumn.hint}`}>
-            {active.markdown.length}字 · UTF-16差分をRevisionへ保存します。本文を送る前にIndexedDBの回復Journalへ記録します。
+            <ActiveCharacterCount coordinator={coordinator} />字 ·
+            UTF-16差分をRevisionへ保存します。本文を送る前にIndexedDBの回復Journalへ記録します。
           </p>
 
           {journal && (
@@ -2583,7 +2468,9 @@ export function PersistenceWorkspace({
                 </div>
                 <div className={conflict.comparisonColumn}>
                   <h4>回復Draft</h4>
-                  <pre className={conflict.text}>{active.markdown}</pre>
+                  <pre className={conflict.text}>
+                    <ActiveDraftText coordinator={coordinator} />
+                  </pre>
                 </div>
               </div>
               <Button
@@ -2913,64 +2800,72 @@ export function PersistenceWorkspace({
             </Button>
           </div>
         )}
-        {active && !documentEvidence.loading && !documentEvidence.issue && active.evidence.anchors.length === 0 && (
-          <p>このRevisionにText Anchorはありません。本文で範囲を選び、作成してください。</p>
-        )}
-        {active && active.evidence.anchors.length > 0 && (
-          <ul className={`pg-evidence-list ${knowledgeStyle.list}`}>
-            {active.evidence.anchors.map(anchor => (
-              <li className={knowledgeStyle.listItem} key={anchor.id}>
-                <button
-                  type="button"
-                  className={`${knowledgeStyle.item} ${selectedEvidenceId === anchor.id ? 'is-selected' : ''}`}
-                  onClick={() => setSelectedEvidenceId(anchor.id)}
-                >
-                  <q className={knowledgeStyle.quote}>{anchor.quote || '引用位置を確認できません'}</q>
-                  <small className={knowledgeStyle.meta}>
-                    {anchor.status === 'current'
-                      ? '現在のRevision'
-                      : anchor.status === 'proposed'
-                        ? '確認待ち'
-                        : anchor.status === 'needs_review'
-                          ? '再確認が必要'
-                          : anchor.status === 'orphaned'
-                            ? '本文から削除'
-                            : 'Revision不一致'}
-                  </small>
-                </button>
-                {(anchor.targets ?? (anchor.target ? [anchor.target] : [])).map(target => (
-                  <p className={knowledgeStyle.paragraph} key={target.id}>
-                    確定先: {target.label}{' '}
-                    <Button tone="outline" size="control" type="button" onClick={() => knowledge.select(null, target.id)}>
-                      Knowledgeの根拠を表示
-                    </Button>
-                  </p>
-                ))}
-                {anchor.candidates?.map(candidate => (
-                  <p className={knowledgeStyle.paragraph} key={candidate.id}>
-                    候補: {candidate.label}
-                  </p>
-                ))}
-                {anchor.status === 'current' && selectedNode && (
-                  <div className={`pg-link-actions ${linkActions.row}`}>
-                    <Button tone="outline" size="inline" type="button" onClick={() => void linkKnowledge(anchor.id, 'proposed')}>
-                      候補としてリンク
-                    </Button>
-                    <Button
-                      tone="outline"
-                      size="inline"
-                      type="button"
-                      data-ux-control="KNO-02.B"
-                      disabled={selectedNode.status !== 'confirmed'}
-                      onClick={() => void linkKnowledge(anchor.id, 'confirmed')}
-                    >
-                      Knowledgeリンクを確定
-                    </Button>
-                  </div>
+        {active && (
+          <ActiveEvidence coordinator={coordinator}>
+            {evidence => (
+              <>
+                {!documentEvidence.loading && !documentEvidence.issue && evidence.anchors.length === 0 && (
+                  <p>このRevisionにText Anchorはありません。本文で範囲を選び、作成してください。</p>
                 )}
-              </li>
-            ))}
-          </ul>
+                {evidence.anchors.length > 0 && (
+                  <ul className={`pg-evidence-list ${knowledgeStyle.list}`}>
+                    {evidence.anchors.map(anchor => (
+                      <li className={knowledgeStyle.listItem} key={anchor.id}>
+                        <button
+                          type="button"
+                          className={`${knowledgeStyle.item} ${selectedEvidenceId === anchor.id ? 'is-selected' : ''}`}
+                          onClick={() => setSelectedEvidenceId(anchor.id)}
+                        >
+                          <q className={knowledgeStyle.quote}>{anchor.quote || '引用位置を確認できません'}</q>
+                          <small className={knowledgeStyle.meta}>
+                            {anchor.status === 'current'
+                              ? '現在のRevision'
+                              : anchor.status === 'proposed'
+                                ? '確認待ち'
+                                : anchor.status === 'needs_review'
+                                  ? '再確認が必要'
+                                  : anchor.status === 'orphaned'
+                                    ? '本文から削除'
+                                    : 'Revision不一致'}
+                          </small>
+                        </button>
+                        {(anchor.targets ?? (anchor.target ? [anchor.target] : [])).map(target => (
+                          <p className={knowledgeStyle.paragraph} key={target.id}>
+                            確定先: {target.label}{' '}
+                            <Button tone="outline" size="control" type="button" onClick={() => knowledge.select(null, target.id)}>
+                              Knowledgeの根拠を表示
+                            </Button>
+                          </p>
+                        ))}
+                        {anchor.candidates?.map(candidate => (
+                          <p className={knowledgeStyle.paragraph} key={candidate.id}>
+                            候補: {candidate.label}
+                          </p>
+                        ))}
+                        {anchor.status === 'current' && selectedNode && (
+                          <div className={`pg-link-actions ${linkActions.row}`}>
+                            <Button tone="outline" size="inline" type="button" onClick={() => void linkKnowledge(anchor.id, 'proposed')}>
+                              候補としてリンク
+                            </Button>
+                            <Button
+                              tone="outline"
+                              size="inline"
+                              type="button"
+                              data-ux-control="KNO-02.B"
+                              disabled={selectedNode.status !== 'confirmed'}
+                              onClick={() => void linkKnowledge(anchor.id, 'confirmed')}
+                            >
+                              Knowledgeリンクを確定
+                            </Button>
+                          </div>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
+          </ActiveEvidence>
         )}
       </section>
     </aside>
@@ -3074,9 +2969,7 @@ export function PersistenceWorkspace({
           <article className="print-view pg-print-document" style={typographyStyle}>
             <h1>{active.document.title}</h1>
             <div className="pg-print-manuscript">
-              {printSnapshot?.documentId === active.document.id && printSnapshot.generation === active.generation
-                ? printSnapshot.markdown
-                : active.markdown}
+              <ActivePrintText coordinator={coordinator} snapshot={printSnapshot} />
             </div>
           </article>,
           document.body,
