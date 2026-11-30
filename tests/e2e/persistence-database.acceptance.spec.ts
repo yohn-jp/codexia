@@ -2052,3 +2052,126 @@ test("an evidence link opens Knowledge outside the current filter and ignores a 
   await expect(detail.getByRole("heading", { name: "一覧に表示する知識" })).toBeVisible();
   await expect(detail.getByRole("heading", { name: "絞り込み外の知識" })).toHaveCount(0);
 });
+
+// Coordinator wiring on the real workspace: document sessions, selection intents and the IME boundary through CodeMirror.
+
+async function holdDocumentRead(page: Page, projectId: string, documentId: string): Promise<{ started: Promise<void>; release: () => void }> {
+  const path = `/api/v1/persistence/projects/${projectId}/documents/${documentId}`;
+  let release!: () => void;
+  let started!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const seen = new Promise<void>((resolve) => { started = resolve; });
+  await page.route((url) => url.pathname === path, async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    started();
+    await gate;
+    await route.continue();
+  });
+  return { started: seen, release };
+}
+
+const outlineDocument = (page: Page, documentId: string) =>
+  page.locator(`.pg-outline-item[data-document-id="${documentId}"] .pg-outline-document`);
+
+preparedAuthorTest("A to B to A on the real workspace restores each document's own unsent text and never mixes sessions", async ({ page, authorizeAuthor }) => {
+  const { scene, second } = await createOAuthWritingFixture(authorizeAuthor, page, "desktop", undefined, "Alpha.");
+  const editor = manuscriptEditor(page);
+  await editor.press("Control+End");
+  await page.keyboard.insertText(" Alpha edit.");
+  await expect(editor).toHaveText("Alpha. Alpha edit.");
+
+  await outlineDocument(page, second.id).click();
+  await expect(page.getByRole("heading", { name: second.title, exact: true })).toBeVisible();
+  const secondBase = await readManuscriptMarkdown(page);
+  expect(secondBase).not.toContain("Alpha");
+  await editor.press("Control+End");
+  await page.keyboard.insertText(" Beta edit.");
+  await expect(editor).toHaveText(`${secondBase} Beta edit.`);
+
+  await outlineDocument(page, scene.id).click();
+  await expect(page.getByRole("heading", { name: scene.title, exact: true })).toBeVisible();
+  await expect(editor).toHaveText("Alpha. Alpha edit.");
+  expect(await readManuscriptMarkdown(page)).toBe("Alpha. Alpha edit.");
+  expect(new URL(page.url()).pathname).toContain(scene.id);
+
+  await outlineDocument(page, second.id).click();
+  await expect(page.getByRole("heading", { name: second.title, exact: true })).toBeVisible();
+  await expect(editor).toHaveText(`${secondBase} Beta edit.`);
+
+  const drafts = await readPersistenceDrafts(page);
+  const stored = (documentId: string) => drafts.find((draft) => draft.documentId === documentId)?.markdown;
+  expect(stored(scene.id)).toBe("Alpha. Alpha edit.");
+  expect(stored(second.id)).toBe(`${secondBase} Beta edit.`);
+});
+
+preparedAuthorTest("a read for an older selection that arrives after a newer selection never replaces the newer document", async ({ page, authorizeAuthor }) => {
+  const a = await createOAuthWritingFixture(authorizeAuthor, page, "desktop", undefined, "A manuscript.");
+  const c = await createAdditionalScene(a.author.fetch, a.project.id, "Scene C", "c", "C manuscript.");
+  await page.reload();
+  await authorizeAuthor("desktop", page, { continueCurrentPage: true });
+  await openManuscriptScene(page, a.scene);
+  const held = await holdDocumentRead(page, a.project.id, a.second.id);
+  try {
+    await outlineDocument(page, a.second.id).click();
+    await held.started;
+    await outlineDocument(page, c.id).click();
+    await expect(page.getByRole("heading", { name: c.title, exact: true })).toBeVisible();
+    await expect(manuscriptEditor(page)).toHaveText("C manuscript.");
+    const late = page.waitForResponse((response) => new URL(response.url()).pathname.endsWith(`/documents/${a.second.id}`) && response.request().method() === "GET");
+    held.release();
+    expect((await late).ok()).toBe(true);
+    await page.waitForTimeout(300);
+    await expect(page.getByRole("heading", { name: c.title, exact: true })).toBeVisible();
+    await expect(manuscriptEditor(page)).toHaveText("C manuscript.");
+    await expect(outlineDocument(page, c.id)).toHaveAttribute("aria-current", "page");
+    await expect(outlineDocument(page, a.second.id)).not.toHaveAttribute("aria-current", "page");
+  } finally { held.release(); }
+});
+
+preparedAuthorTest("an IME composition that starts while the next manuscript loads keeps the current manuscript and its text", async ({ page, authorizeAuthor }) => {
+  const { project, scene, second } = await createOAuthWritingFixture(authorizeAuthor, page, "desktop", undefined, "Before composing.");
+  const editor = manuscriptEditor(page);
+  const hold = await holdDocumentRead(page, project.id, second.id);
+  const typed = "Before composing. typed before composing.";
+  try {
+    await outlineDocument(page, second.id).click();
+    await hold.started;
+    await editor.press("Control+End");
+    await page.keyboard.insertText(" typed before composing.");
+    await editor.evaluate((element) => element.dispatchEvent(new CompositionEvent("compositionstart", { data: "にほん", bubbles: true })));
+    hold.release();
+    await expect(page.locator(".pg-editor-column").getByRole("alert")).toContainText("日本語入力の変換が完了していません");
+    await expect(page.getByRole("heading", { name: scene.title, exact: true })).toBeVisible();
+    await expect(editor).toHaveText(typed);
+    await editor.evaluate((element) => element.dispatchEvent(new CompositionEvent("compositionend", { data: "日本", bubbles: true })));
+  } finally { hold.release(); }
+  await page.unrouteAll({ behavior: "wait" });
+  await outlineDocument(page, second.id).click();
+  await expect(page.getByRole("heading", { name: second.title, exact: true })).toBeVisible();
+  await outlineDocument(page, scene.id).click();
+  await expect(page.getByRole("heading", { name: scene.title, exact: true })).toBeVisible();
+  await expect(editor).toHaveText(typed);
+});
+
+preparedAuthorTest("undo, redo and the cursor survive a document round trip only through the document's own session", async ({ page, authorizeAuthor }) => {
+  const { scene, second } = await createOAuthWritingFixture(authorizeAuthor, page, "desktop", undefined, "One.");
+  const editor = manuscriptEditor(page);
+  await editor.press("Control+End");
+  await page.keyboard.insertText(" Two.");
+  await page.keyboard.insertText(" Three.");
+  await expect(editor).toHaveText("One. Two. Three.");
+  await editor.press("Control+z");
+  await expect(editor).toHaveText("One. Two.");
+  await editor.press("Control+Shift+z");
+  await expect(editor).toHaveText("One. Two. Three.");
+  await outlineDocument(page, second.id).click();
+  await expect(page.getByRole("heading", { name: second.title, exact: true })).toBeVisible();
+  await outlineDocument(page, scene.id).click();
+  await expect(page.getByRole("heading", { name: scene.title, exact: true })).toBeVisible();
+  await expect(editor).toHaveText("One. Two. Three.");
+  await editor.press("Control+End");
+  await page.keyboard.insertText(" Four.");
+  await expect(editor).toHaveText("One. Two. Three. Four.");
+  await editor.press("Control+z");
+  await expect(editor).toHaveText("One. Two. Three.");
+});

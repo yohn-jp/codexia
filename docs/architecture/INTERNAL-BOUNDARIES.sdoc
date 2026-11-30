@@ -336,6 +336,8 @@ Authoring Coordinator は §3 の一つの保存プロトコルを実行し、�
 
 本文 projection は、本文を読む機能（outline の見出し、文字数、印刷、Evidence・Knowledge の「未保存でない」判定）のための、更新頻度に上限を持つ読み取り専用の複製である。打鍵ごとの同期的な React 公開を行わない。同期 editor 参照が局所の未確定入力に対する正本であり、projection が遅れても現在の入力を置き換えない（§2.5）。
 
+projection の更新時点は二つに分ける。打鍵だけによる本文の変化は、上限のある間隔で React へ公開する。文書・Revision・evidence・競合の変更のような構造の変化は、editor が一回の同期処理で報告した変更をすべて取り込んだ後、その同期処理の終端で公開し、処理の途中の session を公開しない。editor は、自分が既に進めた本文より古い projection の本文で、自分の内容を置き換えない。
+
 ```mermaid
 sequenceDiagram
   participant E as CodeMirror
