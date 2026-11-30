@@ -442,7 +442,6 @@ export function PersistenceWorkspace({
         if (source === 'deep-link') setProjectId(suggested);
         else setProjectId(current => current || suggested);
       },
-      onResult: failure => setPageError(failure ?? ''),
     },
   );
   const { projects, reload: reloadProject } = library;
@@ -487,7 +486,7 @@ export function PersistenceWorkspace({
     sessionBlocked,
   );
   const { reload: reloadEvidence } = documentEvidence;
-  const revisionHistory = useRevisionHistory(coordinator, project?.id ?? '');
+  const revisionHistory = useRevisionHistory(coordinator, project?.id ?? '', sessionBlocked);
   const moduleFeature = useModules(coordinator, journal, {
     projectId,
     authorScope,
@@ -501,7 +500,7 @@ export function PersistenceWorkspace({
     coordinator,
     { authorScope, projectId, projectReady: Boolean(project), sessionBlocked, freshness: resumeEpoch },
     { revisionId: active?.revision.id, evidenceLoadKey: active?.evidenceLoadKey ?? 0 },
-    { notice: setNotice, error: setPageError },
+    { notice: setNotice },
   );
   const { nodes, nodeId, selectedNode } = knowledge;
   const selectedNodeEvidence =
@@ -1149,17 +1148,15 @@ export function PersistenceWorkspace({
       // Refresh the canonical outline instead of assuming local order.
       if (projectIdRef.current !== project.id) return;
       setDocumentTitle('');
-      let createdOutline: PersistenceDocument[];
-      try {
-        createdOutline = await outline.fetch(project.id);
-      } catch (error) {
-        if (projectIdRef.current === project.id) {
-          outline.fail(project.id, `文書は作成済みですが、目次を再取得できませんでした。${error instanceof Error ? error.message : ''}`);
-        }
-        return;
-      }
+      const created = await outline.read(project.id, {
+        failurePrefix: '文書は作成済みですが、目次を再取得できませんでした。',
+        apply: false,
+      });
+      if (!created) return;
       if (projectIdRef.current !== project.id || !(await protectTransition()) || projectIdRef.current !== project.id) return;
-      outline.commit(project.id, createdOutline);
+      // The list is adopted only if no newer read of the outline replaced this one while the manuscript was protected.
+      if (!created.commit()) return;
+      const createdOutline = created.documents;
       if (!createdOutline.some(item => item.id === result.document.id)) {
         setPageError('文書は作成済みですが、現在の目次取得範囲に含まれていません。');
         return;
@@ -1397,9 +1394,15 @@ export function PersistenceWorkspace({
         else await api.updatePersistenceDocument(targetProjectId, target.id, { ...update, expectedVersion: target.version });
         committed = true;
         if (projectIdRef.current !== targetProjectId) return;
-        const nextDocuments = await outline.fetch(targetProjectId);
-        if (projectIdRef.current !== targetProjectId) return;
-        outline.commit(targetProjectId, nextDocuments);
+        const changed = await outline.read(targetProjectId, {
+          failurePrefix: remove
+            ? '文書は削除済みですが、目次を再取得できませんでした。'
+            : '構成は変更済みですが、目次を再取得できませんでした。',
+          apply: true,
+        });
+        // A failed read has shown its reason; a replaced one leaves the list to the newer read, which decides nothing here.
+        if (!changed?.commit() || projectIdRef.current !== targetProjectId) return;
+        const nextDocuments = changed.documents;
         if (remove) {
           const targetStillSelected = (): boolean => {
             const selection = coordinator.selection();
@@ -2163,9 +2166,9 @@ export function PersistenceWorkspace({
           </Button>
         </form>
       </dialog>
-      {pageError && (
+      {(pageError || library.error) && (
         <p className={`pg-alert ${noticeStyle.alert}`} role="alert">
-          {pageError}
+          {pageError || library.error}
         </p>
       )}
       {notice && (
@@ -2178,7 +2181,7 @@ export function PersistenceWorkspace({
           {journalError}
         </p>
       )}
-      {!project && !projectId && library.pageReady && !library.pageLoading && projects.length === 0 && !pageError && (
+      {!project && !projectId && library.pageReady && !library.pageLoading && projects.length === 0 && !pageError && !library.error && (
         <section className={`pg-empty ${noticeStyle.empty}`}>
           <h2 className={noticeStyle.emptyHeading}>最初の作品を作成してください</h2>
           <p className={noticeStyle.emptyText}>作品、原稿Revision、Knowledge、EvidenceはPostgreSQLへ保存されます。</p>
@@ -2565,7 +2568,7 @@ export function PersistenceWorkspace({
               onSaved={async () => {
                 if (projectIdRef.current !== projectId) return;
                 setNotice('スクラッチを独立したノートとしてPostgreSQLへ保存しました。');
-                await outline.readAfterChange(projectId, 'ノートは保存済みですが、目次を再取得できませんでした。');
+                await outline.read(projectId, { failurePrefix: 'ノートは保存済みですが、目次を再取得できませんでした。', apply: true });
               }}
             />
           )}
@@ -2817,10 +2820,15 @@ export function PersistenceWorkspace({
             {knowledge.pageLoading ? '読み込み中…' : '続きのKnowledgeを読み込む'}
           </Button>
         )}
+        {knowledge.writeError && (
+          <p className={`pg-alert ${noticeStyle.alert}`} role="alert">
+            {knowledge.writeError}
+          </p>
+        )}
         {knowledge.listError && (
           <div className={`pg-alert ${noticeStyle.alert}`} role="alert">
             <p>Knowledge一覧を読み込めませんでした。{knowledge.listError}</p>
-            <Button tone="outline" size="control" type="button" onClick={knowledge.refresh} disabled={knowledge.listLoading}>
+            <Button tone="outline" size="control" type="button" onClick={() => knowledge.refresh()} disabled={knowledge.listLoading}>
               再試行
             </Button>
           </div>
@@ -2847,15 +2855,15 @@ export function PersistenceWorkspace({
             selectedEvidenceId={selectedEvidenceId ?? ''}
             evidenceLoadKey={active?.evidenceLoadKey ?? 0}
             onOpenEvidence={item => void openNodeEvidence(item)}
-            onDataChanged={knowledge.refresh}
-            onChanged={knowledge.reloadSelected}
+            onDataChanged={() => knowledge.refresh({ projectId: selectedNode.projectId })}
+            onChanged={() => knowledge.reloadSelected({ projectId: selectedNode.projectId, nodeId: selectedNode.id })}
             detail={knowledge.detail}
             linked={knowledge.linkedEvidence ?? []}
             readError={knowledge.detailError || knowledge.evidenceError}
             documents={outlineReadyProject === projectId ? documents : null}
             documentsError={outlineError}
             onNodeUpdate={knowledge.nodeChanged}
-            onMerge={target => knowledge.merged(target)}
+            onMerge={(target, source) => knowledge.merged(target, source)}
           />
         )}
         {selectedNode && (

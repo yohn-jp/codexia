@@ -27,7 +27,11 @@ export interface RevisionHistory {
   reset(): void;
 }
 
-export function useRevisionHistory(coordinator: WorkspaceAuthoringCoordinator, projectId: string): RevisionHistory {
+export function useRevisionHistory(
+  coordinator: WorkspaceAuthoringCoordinator,
+  projectId: string,
+  sessionBlocked: boolean,
+): RevisionHistory {
   const [open, setOpen] = useState(false);
   const [revisions, setRevisions] = useState<DocumentRevision[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -56,19 +60,20 @@ export function useRevisionHistory(coordinator: WorkspaceAuthoringCoordinator, p
     clear();
   }, [abandon, clear]);
 
-  // The history of one project is not the history of another. Leaving a key, or unmounting, ends its requests.
+  // The history of one project is not the history of another, and a page read under a lost session is not shown
+  // after the same author resumes. Leaving a key, losing the session or unmounting ends its requests and the list.
   useEffect(
     () => () => {
       abandon();
       clear();
     },
-    [projectId, abandon, clear],
+    [projectId, sessionBlocked, abandon, clear],
   );
 
   const loadPage = useCallback(
     async (before: string | undefined, replace: boolean): Promise<void> => {
       const requested = coordinator.readSession();
-      if (!requested || !projectId || requested.document.projectId !== projectId) return;
+      if (!requested || !projectId || coordinator.isSessionBlocked() || requested.document.projectId !== projectId) return;
       const requestedDocumentId = requested.document.id;
       const requestedRevisionId = requested.revision.id;
       const documentSession = coordinator.capture();
@@ -110,7 +115,8 @@ export function useRevisionHistory(coordinator: WorkspaceAuthoringCoordinator, p
             setCursor(null);
             setError('');
             void loadPage(undefined, true);
-          } else if (sameDocument()) {
+          } else {
+            // A page that is no longer shown must not leave the list waiting for it.
             setLoading(false);
           }
         }

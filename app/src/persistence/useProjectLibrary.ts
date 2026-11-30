@@ -24,8 +24,6 @@ export interface LibraryScope {
 export interface LibraryListeners {
   /** A work to select: the deep link, or the first work of the first page when nothing is selected. */
   readonly onSuggested: (projectId: string, source: 'deep-link' | 'first-page') => void;
-  /** A read succeeded (`null`) or failed (a message to show). */
-  readonly onResult: (failure: string | null) => void;
 }
 
 export interface Library {
@@ -33,6 +31,8 @@ export interface Library {
   readonly pageReady: boolean;
   readonly pageLoading: boolean;
   readonly nextCursor: string | null;
+  /** Why the last read of the works failed. Owned here: no other feature's result clears or sets it. */
+  readonly error: string;
   /** Reads the next page, or the first one when none has arrived. */
   loadMore(): void;
   /** Shows a work that a command created or imported, or replaces the one the library already holds. */
@@ -47,12 +47,12 @@ export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, sc
   const [pageReady, setPageReady] = useState(false);
   const [pageLoading, setPageLoading] = useState(false);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [error, setError] = useState('');
   const pageControllerRef = useRef<AbortController | null>(null);
   // A change of the selected work ends the results that were still on their way for the previous one.
   const projectEpochRef = useRef(0);
 
   const onSuggested = useEffectEvent(listeners.onSuggested);
-  const onResult = useEffectEvent(listeners.onResult);
 
   // The first page follows the freshness of the page; a deep link needs no page to choose its work.
   useEffect(() => {
@@ -65,8 +65,11 @@ export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, sc
     if (deepLinkProjectId) {
       setPageLoading(false);
       onSuggested(deepLinkProjectId, 'deep-link');
-      onResult(null);
-      return () => controller.abort();
+      setError('');
+      return () => {
+        pageControllerRef.current?.abort();
+        pageControllerRef.current = null;
+      };
     }
     setPageLoading(true);
     void api
@@ -78,15 +81,18 @@ export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, sc
         setNextCursor(page.nextCursor);
         const first = page.projects[0]?.id;
         if (first) onSuggested(first, 'first-page');
-        onResult(null);
+        setError('');
       })
       .catch((cause: unknown) => {
-        if (!controller.signal.aborted) onResult(cause instanceof Error ? cause.message : '作品一覧を読み込めませんでした。');
+        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : '作品一覧を読み込めませんでした。');
       })
       .finally(() => {
         if (!controller.signal.aborted) setPageLoading(false);
       });
-    return () => controller.abort();
+    return () => {
+      pageControllerRef.current?.abort();
+      pageControllerRef.current = null;
+    };
   }, [coordinator, freshness, sessionBlocked]);
 
   const known = projects.some(candidate => candidate.id === projectId);
@@ -106,11 +112,11 @@ export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, sc
             ? current.map(item => (item.id === project.id ? project : item))
             : [project, ...current],
         );
-        onResult(null);
+        setError('');
       })
       .catch((cause: unknown) => {
         if (!controller.signal.aborted)
-          onResult(
+          setError(
             `指定された作品 (${projectId}) を読み込めませんでした。${cause instanceof Error ? cause.message : '作品を取得できませんでした。'}`,
           );
       });
@@ -137,10 +143,10 @@ export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, sc
         setNextCursor(page.nextCursor);
         const first = page.projects[0]?.id;
         if (first) listeners.onSuggested(first, 'first-page');
-        listeners.onResult(null);
+        setError('');
       })
       .catch((cause: unknown) => {
-        if (!controller.signal.aborted) listeners.onResult(cause instanceof Error ? cause.message : '作品一覧を読み込めませんでした。');
+        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : '作品一覧を読み込めませんでした。');
       })
       .finally(() => {
         if (pageControllerRef.current === controller) pageControllerRef.current = null;
@@ -165,5 +171,5 @@ export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, sc
     }
   }, []);
 
-  return { projects, pageReady, pageLoading, nextCursor, loadMore, upsert, reload };
+  return { projects, pageReady, pageLoading, nextCursor, error, loadMore, upsert, reload };
 }
