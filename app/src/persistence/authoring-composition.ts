@@ -1,6 +1,9 @@
+import type { RevisionId } from '@codexia/persistence-contracts';
 import { api } from '../api';
+import { ApiError } from '../api-error';
+import { setApiAuthenticationLossReceiver } from '../api-transport';
 import { type AuthoringCoordinator, createAuthoringCoordinator } from '../application/authoring-coordinator';
-import { type DocumentEvidenceState, emptyDocumentEvidence } from '../editor/evidence';
+import { type DocumentEvidenceState, emptyDocumentEvidence, initializeDocumentEvidence } from '../editor/evidence';
 import { createPostgresEditorEvidenceAdapter } from '../editor/postgresEvidenceAdapter';
 import type { BrowserJournal } from '../storage/journal';
 import { createPersistenceSaveServices } from './persistence-save-services';
@@ -30,6 +33,27 @@ export function createWorkspaceAuthoringCoordinator(authorScope: string): Worksp
     initialSelection: storedSelection(authorScope),
     readDocument: (projectId, documentId, signal) => api.persistenceDocument(projectId, documentId, signal),
     initialEvidence: revision => ({ ...emptyDocumentEvidence(revision.markdown, revision.id), positionsTrusted: false }),
+    readEvidence: async revision =>
+      initializeDocumentEvidence(
+        revision.markdown,
+        revision.id,
+        await editorAdapter.read(
+          { projectId: revision.projectId, documentId: revision.documentId, revisionId: revision.id, markdown: revision.markdown },
+          new AbortController().signal,
+        ),
+      ),
+    restoreRevision: (projectId, documentId, operation) =>
+      api.restorePersistenceDocument(projectId, documentId, {
+        baseRevisionId: operation.baseRevisionId as RevisionId,
+        sourceRevisionId: operation.sourceRevisionId as RevisionId,
+        idempotencyKey: operation.idempotencyKey,
+      }),
+    classifyFailure: error =>
+      error instanceof TypeError || (error instanceof ApiError && error.status >= 500)
+        ? 'unknown'
+        : error instanceof ApiError && error.status === 409
+          ? 'conflict'
+          : 'other',
     createServices: context =>
       createPersistenceSaveServices<DocumentEvidenceState>({
         authorScope,
@@ -43,4 +67,26 @@ export function createWorkspaceAuthoringCoordinator(authorScope: string): Worksp
         createId: () => crypto.randomUUID(),
       }),
   });
+}
+
+/**
+ * The single receiving point for session invalidation. When the typed API transport observes an authentication
+ * loss, the receiver stops the mounted coordinator's writing at once (journal data and started operations are kept)
+ * and asks the Composition Root to reconfirm the session. Whether the same author resumes or another author appears
+ * is decided by that reconfirmation, not here. Returns the function that removes the receiver.
+ */
+export function receiveSessionInvalidation(input: {
+  /** The mounted coordinator, or null when no workspace is mounted. */
+  coordinator(): object | null;
+  /** True while the Composition Root itself is probing the session; its own 401 is not a new loss. */
+  reconfirming(): boolean;
+  block(): void;
+  reconfirm(): void;
+}): () => void {
+  setApiAuthenticationLossReceiver(() => {
+    if (input.reconfirming() || !input.coordinator()) return;
+    input.block();
+    input.reconfirm();
+  });
+  return () => setApiAuthenticationLossReceiver(null);
 }

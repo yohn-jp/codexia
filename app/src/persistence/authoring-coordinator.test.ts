@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { SimulatedClock } from 'xstate';
 import { ApiError } from '../api-error';
+import { requestApi } from '../api-transport';
 import {
   type AuthoringEvent,
   type AuthoringView,
@@ -11,6 +12,7 @@ import {
 } from '../application/authoring-coordinator';
 import type { PersistenceSaveIdentity } from '../application/persistence-save-machine';
 import type { PersistenceDraftEntry, PersistenceDraftOperation } from '../storage/journal';
+import { receiveSessionInvalidation } from './authoring-composition';
 import { createPersistenceSaveServices, documentKey, type PersistenceDraftJournal } from './persistence-save-services';
 
 /**
@@ -139,6 +141,7 @@ function world() {
   const heads = new Map<string, { id: string; markdown: string }>();
   const apiCalls: ApiCall[] = [];
   const readGates = new Map<string, Deferred<void>[]>();
+  const restoreSources = new Map<string, { markdown: string; sha256: string }>();
   const reads: string[] = [];
   let ids = 0;
   const flush = async () => {
@@ -195,6 +198,38 @@ function world() {
       },
       readDocument,
       initialEvidence: () => ({}),
+      readEvidence: async () => ({}),
+      restoreRevision: async (projectId, documentId, operation) => {
+        const identity = { projectId, documentId };
+        const call: ApiCall = {
+          authorScope,
+          identity,
+          operation: operation as unknown as PersistenceDraftOperation,
+          result: deferred(),
+        };
+        apiCalls.push(call);
+        const outcome = await call.result.promise;
+        if (outcome instanceof Error) throw outcome;
+        if (outcome !== 'ok') throw new ApiError('conflict', outcome.status, 'CONFLICT');
+        const revisionId = `rev-restore-${++ids}`;
+        const source = restoreSources.get(operation.sourceRevisionId);
+        const markdown = source?.markdown ?? 'restored';
+        heads.set(documentKey(identity), { id: revisionId, markdown });
+        return {
+          document: documentOf(identity, revisionId) as never,
+          revision: {
+            ...revisionOf(identity, revisionId, markdown),
+            parentRevisionId: operation.baseRevisionId,
+            sha256: source?.sha256 ?? revisionId,
+          } as never,
+        };
+      },
+      classifyFailure: error =>
+        error instanceof TypeError || (error instanceof ApiError && error.status >= 500)
+          ? 'unknown'
+          : error instanceof ApiError && error.status === 409
+            ? 'conflict'
+            : 'other',
       createServices: context =>
         createPersistenceSaveServices<unknown>({
           authorScope,
@@ -246,7 +281,7 @@ function world() {
     };
     return { coordinator, clock, view, events, open, select, type, runProjection, projectionTasks };
   }
-  return { journal, heads, apiCalls, readGates, reads, flush, mount, headOf };
+  return { journal, heads, apiCalls, readGates, reads, flush, mount, headOf, restoreSources };
 }
 
 const gate = (w: ReturnType<typeof world>, documentId: string) => {
@@ -296,19 +331,26 @@ test('a structural change shows the text typed so far at once and drops the pend
   m.coordinator.actor.stop();
 });
 
-test('evidence moved by a keystroke is shown together with that keystroke, never with the text one keystroke earlier', async () => {
+test('evidence followed through every keystroke is part of the typed text projection: one publication per interval, always the newest text', async () => {
   const w = world();
   const m = w.mount();
   await m.open(docA);
-  const shown: Array<string | undefined> = [];
-  m.coordinator.subscribe(() => shown.push(m.coordinator.getSessionProjection()?.markdown));
-  // One synchronous step of the editor: the evidence extension reports first, then the change listener.
-  m.coordinator.replaceEvidence('doc-a', { moved: 1 });
-  m.type('base k1');
-  assert.equal(shown.length, 0, 'nothing is shown in the middle of the step');
+  const shown: Array<{ markdown: string | undefined; evidence: unknown }> = [];
+  m.coordinator.subscribe(() => {
+    const projection = m.coordinator.getSessionProjection();
+    shown.push({ markdown: projection?.markdown, evidence: projection?.evidence });
+  });
+  // The editor's evidence extension reports first, then the change listener, for every keystroke.
+  for (let index = 1; index <= 50; index += 1) {
+    m.coordinator.replaceEvidence('doc-a', { moved: index });
+    m.type(`base k${index}`);
+  }
   await Promise.resolve();
-  assert.deepEqual(shown, ['base k1'], 'what is shown at the end of the step holds the keystroke');
-  assert.deepEqual(m.coordinator.getSessionProjection()?.evidence, { moved: 1 });
+  assert.equal(shown.length, 0, 'fifty keystrokes with evidence publish nothing in the middle of the burst');
+  assert.equal(m.projectionTasks.length, 1, 'a single scheduled publication serves the burst');
+  assert.equal(m.coordinator.readSession()?.markdown, 'base k50', 'the synchronous session is exact');
+  m.runProjection();
+  assert.deepEqual(shown, [{ markdown: 'base k50', evidence: { moved: 50 } }], 'one publication, with the newest text and its evidence');
   m.coordinator.actor.stop();
 });
 
@@ -780,4 +822,318 @@ test('the opened session is derived from the journal: a stale draft is a conflic
   assert.equal(clean.recovery, 'clean');
   assert.equal(clean.active.markdown, 'server text');
   assert.equal(clean.active.generation, 0);
+});
+
+// ── Session invalidation: the typed API transport reaches the coordinator through one receiver ──────────────────
+
+function authLossWorld() {
+  const w = world();
+  const m = w.mount();
+  let reconfirmations = 0;
+  let blocks = 0;
+  let reconfirming = false;
+  const stop = receiveSessionInvalidation({
+    coordinator: () => m.coordinator,
+    reconfirming: () => reconfirming,
+    block: () => {
+      blocks += 1;
+      m.coordinator.setSessionBlocked(true);
+    },
+    reconfirm: () => {
+      reconfirmations += 1;
+    },
+  });
+  const answer = (status: number) => async () => new Response(JSON.stringify({ error: 'no' }), { status });
+  const call = (status: number, policy: { auth: 'api' | 'anonymous' | 'same-origin' } = { auth: 'api' }) =>
+    requestApi((value): value is unknown => true, '/api/projects', {}, policy, answer(status) as never).catch(() => undefined);
+  return { w, m, stop, call, counts: () => ({ blocks, reconfirmations }), setReconfirming: (value: boolean) => (reconfirming = value) };
+}
+
+test('a 401 answered to a real API request stops unsent writes; the same author resuming sends the same operation', async () => {
+  const { w, m, stop, call, counts } = authLossWorld();
+  await m.open(docA);
+  m.type('base edit');
+  await w.flush();
+  await call(401);
+  assert.deepEqual(counts(), { blocks: 1, reconfirmations: 1 });
+  m.clock.increment(AUTOSAVE_MS * 2);
+  await w.flush();
+  assert.equal(w.apiCalls.length, 0, 'the bound but unsent write is not sent');
+  assert.equal(w.journal.draft(docA)?.markdown, 'base edit', 'the recovery record is kept');
+  m.coordinator.setSessionBlocked(false);
+  await w.flush();
+  m.clock.increment(AUTOSAVE_MS);
+  await w.flush();
+  assert.equal(w.apiCalls.length, 1);
+  assert.equal(w.apiCalls[0]?.operation.markdown, 'base edit');
+  stop();
+  m.coordinator.actor.stop();
+});
+
+test('403, a network failure and an anonymous or same-origin 401 are not authentication loss', async () => {
+  const { w, m, stop, call, counts } = authLossWorld();
+  await m.open(docA);
+  await call(403);
+  await requestApi((value): value is unknown => true, '/api/projects', {}, { auth: 'api' }, (async () => {
+    throw new TypeError('network');
+  }) as never).catch(() => undefined);
+  await call(401, { auth: 'anonymous' });
+  await call(401, { auth: 'same-origin' });
+  assert.deepEqual(counts(), { blocks: 0, reconfirmations: 0 });
+  assert.equal(m.coordinator.isSessionBlocked(), false);
+  stop();
+  m.coordinator.actor.stop();
+  void w;
+});
+
+test('the composition root probing the session does not recurse into a new loss', async () => {
+  const { m, stop, call, counts, setReconfirming } = authLossWorld();
+  await m.open(docA);
+  setReconfirming(true);
+  await call(401);
+  assert.deepEqual(counts(), { blocks: 0, reconfirmations: 0 });
+  stop();
+  m.coordinator.actor.stop();
+});
+
+test('an operation already sent when the session was lost is still reconciled by its receipt', async () => {
+  const { w, m, stop, call } = authLossWorld();
+  await m.open(docA);
+  m.type('base sent');
+  await w.flush();
+  m.clock.increment(AUTOSAVE_MS);
+  await w.flush();
+  assert.equal(w.apiCalls.length, 1);
+  await call(401);
+  assert.equal(m.coordinator.isSessionBlocked(), true);
+  w.apiCalls[0]?.result.resolve('ok');
+  await w.flush();
+  assert.equal(w.heads.get(documentKey(docA))?.markdown, 'base sent', 'the commit is not retracted');
+  assert.ok(
+    w.journal.writes.some(entry => entry.startsWith('ack:')),
+    'the receipt is reconciled with the journal',
+  );
+  stop();
+  m.coordinator.actor.stop();
+});
+
+// ── Lifecycle commands: project switch, restore, database adoption, Draft import ─────────────────────────────────
+
+test('a project switch is protected first: composition and a failing journal keep the document open', async () => {
+  const w = world();
+  const m = w.mount();
+  await m.open(docA);
+  m.type('base typed');
+  m.view.composing = true;
+  const blocked = await m.coordinator.transitionTo({
+    intent: m.coordinator.beginSelection(),
+    selection: { projectId: 'project-2', documentId: '' },
+  });
+  assert.equal(blocked.transitioned, false);
+  assert.equal(blocked.blocked, 'ime-composing');
+  assert.equal(m.coordinator.readSession()?.document.id, 'doc-a');
+  m.view.composing = false;
+  w.journal.failWrites = new Error('quota');
+  m.type('base typed again');
+  const failing = await m.coordinator.transitionTo({
+    intent: m.coordinator.beginSelection(),
+    selection: { projectId: 'project-2', documentId: '' },
+  });
+  assert.equal(failing.transitioned, false);
+  assert.equal(m.coordinator.readSession()?.markdown, 'base typed again');
+  w.journal.failWrites = null;
+  m.coordinator.retryProtection(docA);
+  await w.flush();
+  const intent = m.coordinator.beginSelection();
+  const done = await m.coordinator.transitionTo({ intent, selection: { projectId: 'project-2', documentId: '' } });
+  assert.equal(done.transitioned, true);
+  assert.equal(m.coordinator.readSession(), null);
+  assert.deepEqual(m.coordinator.selection(), { projectId: 'project-2', documentId: '' });
+  assert.equal(w.journal.draft(docA)?.markdown, 'base typed again');
+  m.coordinator.actor.stop();
+});
+
+test('a newer selection supersedes a project switch that is still protecting', async () => {
+  const w = world();
+  const m = w.mount();
+  await m.open(docA);
+  m.type('base typed');
+  const first = m.coordinator.transitionTo({
+    intent: m.coordinator.beginSelection(),
+    selection: { projectId: 'project-2', documentId: '' },
+  });
+  m.coordinator.beginSelection();
+  const result = await first;
+  assert.equal(result.transitioned, false);
+  assert.equal(m.coordinator.readSession()?.document.id, 'doc-a');
+  m.coordinator.actor.stop();
+});
+
+test('a restore writes a new Revision only while the text is unchanged; typing during it keeps the author text', async () => {
+  const w = world();
+  const m = w.mount();
+  await m.open(docA);
+  const source = { ...revisionOf(docA, 'rev-old', 'old text'), sha256: 'sha-old' } as never;
+  w.restoreSources.set('rev-old', { markdown: 'old text', sha256: 'sha-old' });
+  const restoring = m.coordinator.restoreRevision(source);
+  await w.flush();
+  assert.equal(w.apiCalls.length, 1, 'the restore request was sent under one operation ID');
+  m.type('base typed meanwhile');
+  w.apiCalls[0]?.result.resolve('ok');
+  const result = await restoring;
+  assert.equal(result.kind, 'conflict', 'the restore is observed as a head the text does not rest on');
+  assert.equal(m.coordinator.readSession()?.markdown, 'base typed meanwhile');
+  m.coordinator.actor.stop();
+});
+
+test('a restore applies on an unchanged text, resends an unknown result under the same operation ID and releases its exclusivity', async () => {
+  const w = world();
+  const m = w.mount();
+  await m.open(docA);
+  const source = { ...revisionOf(docA, 'rev-old', 'old text'), sha256: 'sha-old' } as never;
+  w.restoreSources.set('rev-old', { markdown: 'old text', sha256: 'sha-old' });
+  const restoring = m.coordinator.restoreRevision(source);
+  await w.flush();
+  w.apiCalls[0]?.result.resolve(new TypeError('network'));
+  await w.flush();
+  assert.equal(w.apiCalls.length, 2, 'an unknown result is sent again');
+  assert.equal(w.apiCalls[1]?.operation.idempotencyKey, w.apiCalls[0]?.operation.idempotencyKey);
+  w.apiCalls[1]?.result.resolve('ok');
+  const result = await restoring;
+  assert.equal(result.kind, 'restored');
+  assert.equal(m.coordinator.readSession()?.markdown, 'old text');
+  assert.equal(m.coordinator.readProjection().dirty, false);
+  assert.equal(m.coordinator.readProjection().exclusive, null);
+  m.coordinator.actor.stop();
+});
+
+test('a restore that finishes after the document was switched is not applied to the new session', async () => {
+  const w = world();
+  const m = w.mount();
+  await m.open(docA);
+  const source = { ...revisionOf(docA, 'rev-old', 'old text'), sha256: 'sha-old' } as never;
+  w.restoreSources.set('rev-old', { markdown: 'old text', sha256: 'sha-old' });
+  const restoring = m.coordinator.restoreRevision(source);
+  await w.flush();
+  m.coordinator.closeDocument();
+  await m.open(docB);
+  w.apiCalls[0]?.result.resolve('ok');
+  const result = await restoring;
+  assert.notEqual(result.kind, 'restored');
+  assert.equal(m.coordinator.readSession()?.document.id, 'doc-b');
+  assert.equal(m.coordinator.readSession()?.markdown, 'base');
+  m.coordinator.actor.stop();
+});
+
+test('a restore is refused while the session is blocked, and a 409 is read back as a conflict', async () => {
+  const w = world();
+  const m = w.mount();
+  await m.open(docA);
+  const source = { ...revisionOf(docA, 'rev-old', 'old text'), sha256: 'sha-old' } as never;
+  m.coordinator.setSessionBlocked(true);
+  assert.equal((await m.coordinator.restoreRevision(source)).kind, 'refused');
+  m.coordinator.setSessionBlocked(false);
+  const restoring = m.coordinator.restoreRevision(source);
+  await w.flush();
+  w.heads.set(documentKey(docA), { id: 'rev-theirs', markdown: 'theirs' });
+  w.apiCalls[0]?.result.resolve({ status: 409 });
+  assert.equal((await restoring).kind, 'conflict');
+  assert.equal(m.coordinator.readProjection().conflictRevisionId, 'rev-theirs');
+  m.coordinator.actor.stop();
+});
+
+async function conflicted(w: ReturnType<typeof world>, m: ReturnType<ReturnType<typeof world>['mount']>) {
+  await m.open(docA);
+  m.type('base mine');
+  await w.flush();
+  m.clock.increment(AUTOSAVE_MS);
+  await w.flush();
+  w.heads.set(documentKey(docA), { id: 'rev-theirs', markdown: 'base theirs' });
+  w.apiCalls[0]?.result.resolve({ status: 409 });
+  await w.flush();
+}
+
+test('adopting the database head removes exactly the held draft and replaces the text; another tab keeps it', async () => {
+  const w = world();
+  const m = w.mount();
+  await conflicted(w, m);
+  const adopted = await m.coordinator.adoptDatabaseRevision();
+  assert.equal(adopted.kind, 'adopted');
+  assert.equal(m.coordinator.readSession()?.markdown, 'base theirs');
+  assert.equal(m.coordinator.readProjection().conflictRevisionId, undefined);
+  assert.equal(w.journal.draft(docA), undefined, 'the held draft is discarded explicitly');
+
+  const other = world();
+  const n = other.mount();
+  await conflicted(other, n);
+  other.journal.rejectNewer = false;
+  const stored = other.journal.draft(docA);
+  assert.ok(stored);
+  other.journal.drafts.set(JSON.stringify(['author-1', documentKey(docA)]), { ...stored, generation: stored.generation + 5 });
+  const refused = await n.coordinator.adoptDatabaseRevision();
+  assert.equal(refused.kind, 'other-tab', 'a newer record from another tab is never discarded');
+  assert.equal(n.coordinator.readSession()?.markdown, 'base mine');
+  m.coordinator.actor.stop();
+  n.coordinator.actor.stop();
+});
+
+test('adopting the database head is dropped when text is typed while it is read', async () => {
+  const w = world();
+  const m = w.mount();
+  await conflicted(w, m);
+  const slow = gate(w, 'doc-a');
+  const adopting = m.coordinator.adoptDatabaseRevision();
+  await w.flush();
+  m.type('base mine and more');
+  slow.resolve();
+  const result = await adopting;
+  assert.equal(result.kind, 'dropped');
+  assert.equal(m.coordinator.readSession()?.markdown, 'base mine and more');
+  m.coordinator.actor.stop();
+});
+
+test('an old Draft import replaces a settled text once; extra input, a protection failure and a changed document refuse it', async () => {
+  const w = world();
+  const m = w.mount();
+  await m.open(docA);
+  assert.deepEqual(await m.coordinator.prepareLegacyImport(docA.projectId), { ok: true });
+  const imported = await m.coordinator.importLegacyDraft('base from old draft', docA);
+  assert.deepEqual(imported, { kind: 'imported', dirty: true });
+  assert.equal(m.coordinator.readSession()?.markdown, 'base from old draft');
+  assert.equal(w.journal.draft(docA)?.markdown, 'base from old draft');
+  assert.equal(m.coordinator.readProjection().exclusive, null);
+  assert.equal((await m.coordinator.importLegacyDraft('again', docA)).kind, 'changed-after-preview', 'the preview is consumed');
+  await w.flush();
+
+  const x = world();
+  const n = x.mount();
+  await n.open(docA);
+  assert.deepEqual(await n.coordinator.prepareLegacyImport(docA.projectId), { ok: true });
+  n.type('base typed after preview');
+  assert.equal((await n.coordinator.importLegacyDraft('old', docA)).kind, 'changed-after-preview');
+  assert.equal(n.coordinator.readSession()?.markdown, 'base typed after preview');
+
+  const y = world();
+  const k = y.mount();
+  await k.open(docA);
+  assert.deepEqual(await k.coordinator.prepareLegacyImport(docA.projectId), { ok: true });
+  y.journal.failWrites = new Error('quota');
+  const failed = await k.coordinator.importLegacyDraft('old text', docA);
+  assert.equal(failed.kind, 'protection-failed');
+  assert.equal(k.coordinator.readSession()?.markdown, 'base', 'the previous text is put back');
+  m.coordinator.actor.stop();
+  n.coordinator.actor.stop();
+  k.coordinator.actor.stop();
+});
+
+test('an old Draft import cannot be prepared over unsent text or an unsynchronised editor', async () => {
+  const w = world();
+  const m = w.mount();
+  await m.open(docA);
+  m.type('base unsent');
+  await w.flush();
+  const unsettled = await m.coordinator.prepareLegacyImport(docA.projectId);
+  assert.deepEqual(unsettled, { ok: false, reason: 'unsettled' });
+  assert.equal((await m.coordinator.prepareLegacyImport('other-project')).ok, false);
+  m.coordinator.actor.stop();
 });

@@ -362,14 +362,6 @@ export function PersistenceWorkspace({
   const mode = 'desktop';
   const authorScope = coordinator.authorScope;
   const textSelectionRef = useRef<{ from: number; to: number; text: string } | null>(null);
-  const legacyImportTargetRef = useRef<{
-    authorScope: string;
-    projectId: string;
-    documentId: string;
-    revisionId: string;
-    generation: number;
-    markdown: string;
-  } | null>(null);
   const pageWasHiddenRef = useRef(false);
   const loadedDocumentsProjectRef = useRef<string | null>(null);
   const [reading, setReading] = useState(false);
@@ -651,11 +643,6 @@ export function PersistenceWorkspace({
   }, [coordinator]);
   const restoring = saveProjection.exclusive === 'restore';
   const legacyImportBusy = saveProjection.exclusive === 'legacy-import';
-  // Authentication loss and a same-author resume reach the coordinator, which stops or resumes writing.
-  useEffect(() => {
-    coordinator.setSessionBlocked(sessionBlocked);
-  }, [coordinator, sessionBlocked]);
-
   // What the coordinator can observe of the editor and protect before a transition. It is bound while mounted.
   useEffect(() => {
     coordinator.bindView({
@@ -1767,94 +1754,48 @@ export function PersistenceWorkspace({
   );
 
   const beforeLegacyImport = useCallback(async (): Promise<void> => {
-    legacyImportTargetRef.current = null;
-    if (!coordinator.journal()) throw new Error(journalError || '回復Journalが利用できません。');
-    if (!(await protectTransition())) throw new Error('現在の原稿を回復Journalへ保護できませんでした。');
-    const current = coordinator.readSession();
-    if (!current || !projectId || current.document.projectId !== projectId) throw new Error('先に移行先のPostgreSQL文書を開いてください。');
-    if (!readSaveProjection().settled) {
-      throw new Error('現在の原稿に未保存または競合中の変更があります。PostgreSQLへ保存してから旧Draftを取り込んでください。');
+    const prepared = await coordinator.prepareLegacyImport(projectId);
+    if (prepared.ok) return;
+    switch (prepared.reason) {
+      case 'journal-unavailable':
+        throw new Error(journalError || '回復Journalが利用できません。');
+      case 'not-protected':
+        throw new Error('現在の原稿を回復Journalへ保護できませんでした。');
+      case 'no-document':
+        throw new Error('先に移行先のPostgreSQL文書を開いてください。');
+      case 'unsettled':
+        throw new Error('現在の原稿に未保存または競合中の変更があります。PostgreSQLへ保存してから旧Draftを取り込んでください。');
+      case 'editor-not-synced':
+        throw new Error('現在の入力が画面状態へ反映されていません。原稿を保護してから再試行してください。');
     }
-    const editorMarkdown = editorRef.current?.readForNavigation();
-    if (editorMarkdown !== undefined && editorMarkdown !== current.markdown) {
-      throw new Error('現在の入力が画面状態へ反映されていません。原稿を保護してから再試行してください。');
-    }
-    legacyImportTargetRef.current = {
-      authorScope,
-      projectId,
-      documentId: current.document.id,
-      revisionId: current.revision.id,
-      generation: current.generation,
-      markdown: current.markdown,
-    };
-  }, [authorScope, journalError, projectId, protectTransition, readSaveProjection]);
+  }, [coordinator, journalError, projectId]);
 
   const importLegacyDraft = useCallback(
     async (markdown: string): Promise<void> => {
-      const target = legacyImportTargetRef.current;
-      legacyImportTargetRef.current = null;
-      const current = coordinator.readSession();
-      if (
-        !target ||
-        target.authorScope !== authorScope ||
-        target.projectId !== projectId ||
-        target.documentId !== documentId ||
-        !current ||
-        current.document.projectId !== target.projectId ||
-        current.document.id !== target.documentId ||
-        current.revision.id !== target.revisionId ||
-        current.generation !== target.generation ||
-        current.markdown !== target.markdown
-      ) {
-        throw new Error('プレビュー後に移行先の文書またはRevisionが変わりました。元Draftは保持しています。');
-      }
-      const editorMarkdown = editorRef.current?.readForNavigation();
-      if (editorMarkdown !== undefined && editorMarkdown !== target.markdown) {
-        throw new Error('プレビュー後に原稿が変更されました。元Draftは保持しています。');
-      }
-      if (markdown === current.markdown) return;
-
-      // The machine decides whether the document is settled enough to be replaced, and holds saving off meanwhile.
-      const identity = { projectId: current.document.projectId, documentId: current.document.id };
-      if (!coordinator.requestExclusive('legacy-import', identity)) {
-        throw new Error('プレビュー後に移行先の文書またはRevisionが変わりました。元Draftは保持しています。');
-      }
-      try {
-        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-        const latest = coordinator.readSession();
-        const editorText = editorRef.current?.readForNavigation();
-        if (
-          !latest ||
-          latest.document.projectId !== target.projectId ||
-          latest.document.id !== target.documentId ||
-          latest.revision.id !== target.revisionId ||
-          latest.generation !== target.generation ||
-          latest.markdown !== target.markdown ||
-          (editorText !== undefined && editorText !== target.markdown)
-        ) {
-          throw new Error('取り込み中に原稿が変更されました。元Draftは保持しています。');
-        }
-        const dirty = markdown !== latest.baseMarkdown;
-        const generation = coordinator.replaceText(markdown, { dirty, protection: dirty ? 'pending' : 'protected' });
-        if (generation === null) throw new Error('取り込み中に原稿が変更されました。元Draftは保持しています。');
-        const protection = dirty ? await coordinator.protectionOutcome(identity) : { protected: true as const };
-        if (!protection.protected) {
-          // The imported text could not be protected. Put the previous text back; the source Draft is kept.
-          coordinator.revertText(target.markdown, generation);
-          throw new Error(
-            protection.error === 'other-tab'
-              ? '別タブに新しい回復Draftがあります。元Draftは保持しています。'
-              : `${protection.error ? saveErrorMessage(protection.error) : '旧Draftを回復Journalへ保護できませんでした。'}元Draftは保持しています。`,
+      const result = await coordinator.importLegacyDraft(markdown, { projectId, documentId });
+      switch (result.kind) {
+        case 'same':
+          return;
+        case 'imported':
+          setNotice(
+            result.dirty
+              ? '旧DraftをIndexedDB回復Journalへ取り込みました。PostgreSQLへ保存します。'
+              : '旧DraftとPostgreSQLの原稿は同じ内容でした。',
           );
-        }
-        setNotice(
-          dirty ? '旧DraftをIndexedDB回復Journalへ取り込みました。PostgreSQLへ保存します。' : '旧DraftとPostgreSQLの原稿は同じ内容でした。',
-        );
-      } finally {
-        coordinator.releaseExclusive('legacy-import');
+          return;
+        case 'changed-after-preview':
+          throw new Error('プレビュー後に移行先の文書またはRevisionが変わりました。元Draftは保持しています。');
+        case 'edited-during-import':
+          throw new Error('取り込み中に原稿が変更されました。元Draftは保持しています。');
+        case 'protection-failed':
+          throw new Error(
+            result.error === 'other-tab'
+              ? '別タブに新しい回復Draftがあります。元Draftは保持しています。'
+              : `${result.error ? saveErrorMessage(result.error) : '旧Draftを回復Journalへ保護できませんでした。'}元Draftは保持しています。`,
+          );
       }
     },
-    [authorScope, coordinator, documentId, projectId],
+    [coordinator, documentId, projectId],
   );
 
   useEffect(() => {
@@ -1881,16 +1822,17 @@ export function PersistenceWorkspace({
       const intent = beginSelection();
       if (nextProjectId === projectId && nextDocumentId === documentId) return;
       void (async () => {
-        const allowed = await protectTransition(() => intent === coordinator.currentSelectionIntent(), intent);
-        if (intent !== coordinator.currentSelectionIntent()) return;
-        if (!allowed) {
+        const result = await coordinator.transitionTo({ intent, selection: target });
+        if (!coordinator.isSelectionCurrent(intent)) return;
+        if (!result.transitioned) {
+          const message = result.blocked ? navigationBlockMessage(result.blocked) : '';
+          if (message) setPageError(message);
           updateRouteSelection(projectId ? { projectId, documentId } : null, true);
           return;
         }
-        coordinator.confirmSelection(target);
         setExplicitRouteDocumentId(nextDocumentId);
         if (target) persistSelectionSafely(authorScope, target);
-        closeActiveDocument();
+        textSelectionRef.current = null;
         setReading(false);
         setProjectId(nextProjectId);
         setDocumentId(nextDocumentId);
@@ -2346,160 +2288,63 @@ export function PersistenceWorkspace({
     else void useDatabaseRevision();
   }
 
+  const resetRevisionHistory = () => {
+    revisionPageSequenceRef.current += 1;
+    setShowRevisions(false);
+    setRevisions([]);
+    setRevisionCursor(null);
+    setRevisionPageLoading(false);
+    setRevisionPageError('');
+  };
+
   async function restoreRevision(source: DocumentRevision): Promise<void> {
-    const captured = coordinator.readSession();
-    if (!project || !captured || coordinator.isSessionBlocked()) return;
-    if (source.projectId !== captured.document.projectId || source.documentId !== captured.document.id) return;
-    if (!(await protectTransition())) return;
-    const current = coordinator.readSession();
-    if (!current || current !== captured || coordinator.isSessionBlocked()) return;
-    const documentSession = coordinator.capture();
-    const projectId = captured.document.projectId;
-    const documentId = captured.document.id;
-    // The machine decides whether the document is settled enough for a restore and holds saving off meanwhile.
-    if (!coordinator.requestExclusive('restore', { projectId, documentId })) return;
-    const stillSelected = () =>
-      documentSession.isCurrent() &&
-      coordinator.readSession()?.document.projectId === projectId &&
-      coordinator.readSession()?.document.id === documentId;
-    const unchanged = () =>
-      stillSelected() &&
-      coordinator.readSession()?.generation === captured.generation &&
-      coordinator.readSession()?.revision.id === captured.revision.id &&
-      coordinator.readSession()?.markdown === captured.markdown;
+    if (!project) return;
     setPageError('');
-    try {
-      const operation = {
-        baseRevisionId: captured.revision.id as RevisionId,
-        sourceRevisionId: source.id as RevisionId,
-        idempotencyKey: crypto.randomUUID(),
-      };
-      const sendRestore = () => api.restorePersistenceDocument(projectId, documentId, operation);
-      const restored = await sendRestore().catch((error: unknown) => {
-        const resultUnknown = error instanceof TypeError || (error instanceof ApiError && error.status >= 500);
-        if (!resultUnknown || !unchanged() || coordinator.isSessionBlocked()) throw error;
-        return sendRestore();
-      });
-      if (
-        restored.document.projectId !== projectId ||
-        restored.document.id !== documentId ||
-        restored.revision.projectId !== projectId ||
-        restored.revision.documentId !== documentId ||
-        restored.revision.parentRevisionId !== operation.baseRevisionId ||
-        restored.revision.sha256 !== source.sha256 ||
-        restored.document.headRevisionId !== restored.revision.id
-      )
-        throw new Error('復元結果の識別子が一致しません。');
-      if (restored.replayed && unchanged()) {
-        const live = await api.persistenceDocument(projectId, documentId);
-        if (live.revision?.id !== restored.revision.id) {
-          if (stillSelected()) setNotice('復元は保存済みです。その後に更新された最新版を読み込みます。');
-          setResumeEpoch(value => value + 1);
-          return;
-        }
-      }
-      if (!unchanged()) {
-        if (!(stillSelected() && coordinator.observeConflict({ projectId, documentId }, restored.revision)))
-          setResumeEpoch(value => value + 1);
+    const result = await coordinator.restoreRevision(source);
+    switch (result.kind) {
+      case 'restored':
+        setNotice('選んだRevisionを新しいPostgreSQL Revisionとして復元しました。');
+        resetRevisionHistory();
         return;
-      }
-      const snapshot = await editorAdapter.read(
-        { projectId, documentId, revisionId: restored.revision.id, markdown: restored.revision.markdown },
-        new AbortController().signal,
-      );
-      if (!unchanged()) {
-        if (!(stillSelected() && coordinator.observeConflict({ projectId, documentId }, restored.revision)))
-          setResumeEpoch(value => value + 1);
-        return;
-      }
-      if (
-        !coordinator.applyRevision({
-          document: restored.document,
-          revision: restored.revision,
-          evidence: initializeDocumentEvidence(restored.revision.markdown, restored.revision.id, snapshot),
-          resolveConflict: false,
-        })
-      )
-        return;
-      setNotice('選んだRevisionを新しいPostgreSQL Revisionとして復元しました。');
-      revisionPageSequenceRef.current += 1;
-      setShowRevisions(false);
-      setRevisions([]);
-      setRevisionCursor(null);
-      setRevisionPageLoading(false);
-      setRevisionPageError('');
-    } catch (error) {
-      if (!stillSelected()) {
+      case 'reload':
+        if (result.newerHead) setNotice('復元は保存済みです。その後に更新された最新版を読み込みます。');
         setResumeEpoch(value => value + 1);
         return;
-      }
-      if (error instanceof ApiError && error.status === 409) {
-        try {
-          const latest = await api.persistenceDocument(projectId, documentId);
-          if (!stillSelected()) return;
-          if (!latest.revision) throw new Error('競合した最新Revisionを確認できませんでした。');
-          coordinator.observeConflict({ projectId, documentId }, latest.revision);
-        } catch (cause) {
-          if (stillSelected()) setPageError(cause instanceof Error ? cause.message : '競合した最新Revisionを確認できませんでした。');
+      case 'failed':
+        if (result.phase === 'conflict-readback')
+          setPageError(result.error instanceof Error ? result.error.message : '競合した最新Revisionを確認できませんでした。');
+        else {
+          setPageError('Revisionの復元結果を確認できませんでした。最新の履歴を再確認してください。');
+          setResumeEpoch(value => value + 1);
         }
-      } else {
-        setPageError('Revisionの復元結果を確認できませんでした。最新の履歴を再確認してください。');
-        setResumeEpoch(value => value + 1);
+        return;
+      case 'refused': {
+        const message = result.blocked ? navigationBlockMessage(result.blocked) : '';
+        if (message) setPageError(message);
+        return;
       }
-    } finally {
-      coordinator.releaseExclusive('restore');
+      case 'conflict':
+      case 'dropped':
+        return;
     }
   }
 
   async function useDatabaseRevision(): Promise<void> {
-    const current = coordinator.readSession();
-    const remote = current?.remoteHead;
-    const currentJournal = coordinator.journal();
-    if (!project || !current || !remote || !currentJournal || coordinator.isSessionBlocked()) return;
-    // Only a conflict the machine holds can be resolved by adopting the database revision.
-    if (readSaveProjection().conflictRevisionId !== remote.id) return;
-    const documentSession = coordinator.capture();
-    const stillCurrent = () =>
-      documentSession.isCurrent() &&
-      coordinator.readSession()?.document.id === current.document.id &&
-      coordinator.readSession()?.document.projectId === current.document.projectId &&
-      coordinator.readSession()?.generation === current.generation &&
-      coordinator.readSession()?.revision.id === current.revision.id &&
-      coordinator.readSession()?.remoteHead?.id === remote.id &&
-      coordinator.readSession()?.markdown === current.markdown;
-    try {
-      const read = await api.persistenceDocument(project.id, current.document.id);
-      if (!read.revision) throw new Error('最新Revisionを読み込めませんでした。');
-      const snapshot = await editorAdapter.read(
-        { projectId: project.id, documentId: current.document.id, revisionId: read.revision.id, markdown: read.revision.markdown },
-        new AbortController().signal,
-      );
-      if (!stillCurrent()) return;
-      const existing = await currentJournal.getPersistenceDraft(project.id, current.document.id, authorScope);
-      if (!stillCurrent()) return;
-      const removed = existing
-        ? existing.generation === current.generation &&
-          existing.markdown === current.markdown &&
-          existing.baseRevisionId === current.baseRevisionId &&
-          (await currentJournal.removePersistenceDraft(project.id, current.document.id, authorScope, current.generation, current))
-        : !readSaveProjection().dirty;
-      if (!stillCurrent()) return;
-      if (!removed) {
+    if (!project) return;
+    const result = await coordinator.adoptDatabaseRevision();
+    switch (result.kind) {
+      case 'adopted':
+        setNotice('PostgreSQLの最新版を開きました。回復Draftは明示的に破棄しました。');
+        return;
+      case 'other-tab':
         setPageError('別タブに新しい回復記録があるため、破棄しませんでした。まずそのタブの保存状態を確認してください。');
         return;
-      }
-      if (
-        !coordinator.applyRevision({
-          document: read.document,
-          revision: read.revision,
-          evidence: initializeDocumentEvidence(read.revision.markdown, read.revision.id, snapshot),
-          resolveConflict: true,
-        })
-      )
+      case 'failed':
+        setPageError(result.error instanceof Error ? result.error.message : 'PostgreSQLの最新版を開けませんでした。');
         return;
-      setNotice('PostgreSQLの最新版を開きました。回復Draftは明示的に破棄しました。');
-    } catch (error) {
-      setPageError(error instanceof Error ? error.message : 'PostgreSQLの最新版を開けませんでした。');
+      case 'refused':
+      case 'dropped':
+        return;
     }
   }
 
@@ -2511,10 +2356,16 @@ export function PersistenceWorkspace({
   const selectProject = async (nextProjectId: string): Promise<void> => {
     if (nextProjectId === projectId) return;
     const intent = beginSelection();
-    const isCurrent = () => intent === coordinator.currentSelectionIntent();
-    if (!(await protectTransition(isCurrent, intent)) || !isCurrent()) return;
-    closeActiveDocument();
-    commitSelection({ projectId: nextProjectId, documentId: '' }, false);
+    const next = { projectId: nextProjectId, documentId: '' };
+    const result = await coordinator.transitionTo({ intent, selection: next });
+    if (result.blocked) {
+      const message = navigationBlockMessage(result.blocked);
+      if (message) setPageError(message);
+    }
+    if (!result.transitioned) return;
+    persistSelectionSafely(authorScope, next);
+    updateRouteSelection(next, false);
+    textSelectionRef.current = null;
     setDocumentId('');
     setProjectId(nextProjectId);
     setOutlineQuery('');
