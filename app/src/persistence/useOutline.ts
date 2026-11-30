@@ -83,6 +83,8 @@ export function useOutline(coordinator: WorkspaceAuthoringCoordinator, scope: Ou
   const loadedProjectRef = useRef<string | null>(null);
   const lastExpandedRef = useRef('');
   const controllerRef = useRef<AbortController | null>(null);
+  // The newest read of the list. It stays after that read settled, so its result can still be adopted later.
+  const newestRef = useRef<AbortController | null>(null);
   // A change of the project ends every result that was still on its way for the previous one.
   const projectEpochRef = useRef(0);
 
@@ -96,9 +98,10 @@ export function useOutline(coordinator: WorkspaceAuthoringCoordinator, scope: Ou
       controllerRef.current?.abort();
       const controller = new AbortController();
       controllerRef.current = controller;
+      newestRef.current = controller;
       const epoch = projectEpochRef.current;
       const isNewest = () =>
-        controllerRef.current === controller &&
+        newestRef.current === controller &&
         !controller.signal.aborted &&
         projectEpochRef.current === epoch &&
         !coordinator.isSessionBlocked();
@@ -163,6 +166,8 @@ export function useOutline(coordinator: WorkspaceAuthoringCoordinator, scope: Ou
     return () => {
       controllerRef.current?.abort();
       controllerRef.current = null;
+      // A read that settled but was not adopted yet is not adopted after the key changed or the session was lost.
+      newestRef.current = null;
     };
   }, [start, freshness, sessionBlocked]);
 
