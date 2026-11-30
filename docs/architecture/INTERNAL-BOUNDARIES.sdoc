@@ -510,9 +510,9 @@ STATEMENT: >>>
 | 識別と有効性 | 連続した A→B→C の選択、同一文書への再入、保存中の追加入力、author の変更、feature の query の変更について、識別と有効性判定の所有者と失効条件が定まっている。旧応答は現在の session と projection に適用されず、完了済みの操作の receipt と journal の処理は破棄されない。同一ライフサイクルの有効性判定が重複しない | Coordinator の単体テスト、文書切替の Chromium acceptance |
 | 開始済みの保存操作の寿命 | 保存開始→文書切替→旧 receipt の到着、応答消失→再起動・再認証→同じ ID での再照合、保存中の追加入力、遷移保護中の追加入力について、既存の原稿保護が維持される。旧操作の完了が現在の文書の保存成功として表示されない | Coordinator と machine の単体テスト（fake journal・fake API）、既存の PostgreSQL・Chromium acceptance |
 | IME・Undo・選択 | 連続入力・IME 変換中の遷移・Undo・選択とカーソル位置が、projection の遅れと文書切替で失われない | 既存の Chromium acceptance（IME を含む） |
-| 層と依存方向 | §12.1 の依存方向がディレクトリ単位で成立し、ファイル単位の import cycle がない。Coordinator が React・DOM・feature を import しない | Biome `noRestrictedImports`、`noImportCycles`、TypeScript |
+| 層と依存方向 | §12.1 の依存方向がディレクトリ単位で成立し、ファイル単位の import cycle がない。Coordinator が React・DOM・feature を import しない | Biome `noRestrictedImports`（`biome.json` のディレクトリ別 override。`persistence/` の feature hook は相互・Composition Root・保存 machine を import できない）、`noImportCycles`、TypeScript |
 | feature の所有 | 一つの読み取り状態（対象・scope・query key・鮮度の契約）の所有者が一つで、同一目的・同一条件の不要な重複取得がない。契約上必要な再取得を区別して説明できる。key の変化と unmount で旧応答が棄却される。feature 間の import がない | 単体テスト、Chromium の request 観測（件数の削減だけを成功条件にしない）、Biome |
-| Effect と render の規律 | render 中の ref 書込・非決定的な値の読み取りがない。Effect が §12.6 の分類に適合する | Biome（`useExhaustiveDependencies` を含む）、構造レビュー |
+| Effect と render の規律 | render 中の ref 書込・非決定的な値の読み取りがない。Effect が §12.6 の分類に適合する | Biome（`useExhaustiveDependencies` を含む）、GritQL `scripts/ci/biome/plugins/no-render-ref-write.grit`（`function` で宣言した component と hook の本体の ref 書込。アロー関数の component、`ref.current++`、`useMemo`・`useState` の初期化関数内の書込、`Date.now`・storage・URL の読取は検出しないため、構造レビューで保証する）、構造レビュー |
 | レンダリング | §12.7 の構造要件が成立する（root の state を打鍵で更新しない、入力経路で無関係な feature の処理を行わない、購読が限定されている）。比較指標は同一 fixture・同一条件で変更前後を報告する | 構造レビュー、Chromium acceptance（React の commit 観測）、[LINK: DOC-PERFORMANCE-PERFORMANCE-MEASUREMENT, 性能計測] による比較 |
 | 検査の追従 | 構造の移動で UX simulator などの source 所有 inventory が実在の宣言を指す | 同一変更内の更新と既存テスト |
 
