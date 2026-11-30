@@ -95,8 +95,13 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
+  // The text in the editor's own (source) line-break form. It follows the editor's edits and a prop that was applied,
+  // never a prop that merely re-rendered late: the parent shows typed text at a bounded rate, so a render can carry a
+  // text that the editor has already moved past.
   const sourceTextRef = useRef(value);
-  sourceTextRef.current = value;
+  // How many author edits the editor has made. A render's `value` is stale when this has moved since the render.
+  const localEditCountRef = useRef(0);
+  const renderedEditCount = localEditCountRef.current;
   const sentencePositionIndexRef = useRef<UiSentencePositionIndexCache<EditorState['doc']> | null>(null);
   const editabilityCompartment = useRef(new Compartment()).current;
   const suppressPositionRef = useRef(false);
@@ -262,6 +267,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
           if (changedText !== null && !externalSync) {
             const edit = sourceEdit(sourceTextRef.current, changedText, textChanges);
             sourceTextRef.current = edit.markdown;
+            localEditCountRef.current += 1;
             latestRef.current.onChange(edit.markdown, edit.changes);
           }
           if (update.docChanged || update.selectionSet) {
@@ -316,11 +322,21 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
 
   useEffect(() => {
     const view = viewRef.current;
-    if (!view || readSourceText(view, value) === value) return;
+    if (!view) return;
+    // The author typed after this render. Its `value` is older than the editor's text, and the parent will render the
+    // newer text; replacing the editor with the older one would discard what was typed.
+    if (localEditCountRef.current !== renderedEditCount) return;
+    if (readSourceText(view, value) === value) {
+      sourceTextRef.current = value;
+      return;
+    }
+    sourceTextRef.current = value;
     view.dispatch({
       changes: { from: 0, to: view.state.doc.length, insert: value },
       annotations: [Transaction.addToHistory.of(false), externalDocumentSync.of(true)],
     });
+    // The render's edit count is read once per render; the effect re-runs when the prop changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [externalTextRevision, value]);
 
   useEffect(() => {

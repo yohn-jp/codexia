@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { sameRecoverySnapshot, settleRecoveryTarget } from './recoveryRead';
+import { sameRecoverySnapshot, settleRecoveryTarget } from './recovery-read';
 
 type Record = { generation: number; baseRevisionId: string; markdown: string; pendingSave?: { idempotencyKey: string } };
 const pendingRecord: Record = { generation: 1, baseRevisionId: 'rev-1', markdown: 'text', pendingSave: { idempotencyKey: 'op-A' } };
@@ -91,7 +91,7 @@ test('snapshots compare the bound operation as well as the text', () => {
   assert.equal(sameRecoverySnapshot(pendingRecord, { ...pendingRecord }), true);
 });
 
-import { readyTargetForApply } from './recoveryRead';
+import { readyTargetForApply } from './recovery-read';
 
 const head1 = target(undefined, 'rev-1');
 

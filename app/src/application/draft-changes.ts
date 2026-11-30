@@ -1,7 +1,7 @@
-import type { PersistenceSaveRequest } from '../application/persistence-save-protocol';
-import type { ActiveDocument } from '../application/persistence-save-state';
 import { applyTextChanges, composeTextChanges, type TextChange } from '../editor/evidence';
 import type { PersistenceDraftTextChanges } from '../storage/journal';
+import type { PersistenceSaveRequest } from './persistence-save-protocol';
+import type { ActiveDocument } from './persistence-save-state';
 
 /** A save operation that was started and may still need its receipt reconciled. */
 export type PendingSave = PersistenceSaveRequest;

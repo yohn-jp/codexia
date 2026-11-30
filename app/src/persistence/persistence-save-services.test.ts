@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createActor, SimulatedClock } from 'xstate';
 import { ApiError } from '../api-error';
+import type { PendingSave } from '../application/draft-changes';
+import { composeDraftChanges } from '../application/draft-changes';
 import {
   createPersistenceSaveMachine,
   type PersistenceSaveIdentity,
@@ -9,11 +11,9 @@ import {
   selectPersistenceSaveProjection,
 } from '../application/persistence-save-machine';
 import type { ActiveDocument } from '../application/persistence-save-state';
+import { readyTargetForApply, settleRecoveryTarget } from '../application/recovery-read';
 import type { PersistenceDraftEntry, PersistenceDraftOperation } from '../storage/journal';
-import type { PendingSave } from './draftChanges';
-import { composeDraftChanges } from './draftChanges';
 import { createPersistenceSaveServices, documentKey, type PersistenceDraftJournal } from './persistence-save-services';
-import { readyTargetForApply, settleRecoveryTarget } from './recoveryRead';
 
 /**
  * The machine and the real save services together, over an in-memory journal and a
