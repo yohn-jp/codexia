@@ -1,7 +1,7 @@
-import type { BrowserEditorDocument, ModuleStatus, SnapshotId, UiContribution } from "@codexia/contracts";
-import type { WorkspacePanel } from "./contracts";
-import { WorkspaceContribution } from "../contributions/ContributionHost";
-import type { BrowserJournal } from "../storage/journal";
+import type { BrowserEditorDocument, ModuleStatus, SnapshotId, UiContribution } from '@codexia/contracts';
+import { WorkspaceContribution } from '../contributions/ContributionHost';
+import type { BrowserJournal } from '../storage/journal';
+import type { WorkspacePanel } from '../workspace/contracts';
 
 export function availableModulePanels({
   items,
@@ -30,15 +30,27 @@ export function availableModulePanels({
   readCurrentEditor: () => BrowserEditorDocument | null;
   navigateDocument: (path: string) => Promise<void>;
 }): WorkspacePanel[] {
-  return items.map((item) => ({
+  return items.map(item => ({
     id: `module:${item.id}`,
     title: item.title,
-    render: () => projectId !== null && snapshot
-      ? <WorkspaceContribution item={item} contributions={contributions} modules={modules}
-          projectId={projectId} authorScope={authorScope} snapshot={snapshot}
-          refresh={refresh} journal={journal} onProposalStored={onProposalStored}
+    render: () =>
+      projectId !== null && snapshot ? (
+        <WorkspaceContribution
+          item={item}
+          contributions={contributions}
+          modules={modules}
+          projectId={projectId}
+          authorScope={authorScope}
+          snapshot={snapshot}
+          refresh={refresh}
+          journal={journal}
+          onProposalStored={onProposalStored}
           onNativeChangeSetProposed={onNativeChangeSetProposed}
-          readCurrentEditor={readCurrentEditor} navigateDocument={navigateDocument} />
-      : <p>作品を選択してください。</p>,
+          readCurrentEditor={readCurrentEditor}
+          navigateDocument={navigateDocument}
+        />
+      ) : (
+        <p>作品を選択してください。</p>
+      ),
   }));
 }

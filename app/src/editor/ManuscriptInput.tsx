@@ -2,7 +2,6 @@ import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { Compartment, EditorState, Transaction } from '@codemirror/state';
 import { placeholder as cmPlaceholder, drawSelection, EditorView, highlightActiveLine, keymap } from '@codemirror/view';
 import { type CSSProperties, forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef } from 'react';
-import { createUiSentencePositionIndexCache, type UiSentencePositionIndexCache } from '../resume/continueCandidates';
 import { bracketPairsExtension } from './cm/bracketPairs';
 import { editorCompositionExtension, isViewComposing } from './cm/compositionGuard';
 import { dispatchManuscriptTransactions } from './cm/editability';
@@ -11,6 +10,7 @@ import { refreshTermAdornments, termAdornmentsExtension } from './cm/termAdornme
 import { externalDocumentSync, setDocumentEvidence, textAnchorDecorationsExtension } from './cm/textAnchorDecorations';
 import { manuscriptInput } from './codemirror.css';
 import { type DocumentEvidenceState, emptyDocumentEvidence, markEvidenceNeedsReview, type TextChange } from './evidence';
+import { createUiSentencePositionIndexCache, type UiSentencePositionIndexCache } from './sentencePositions';
 import { editorOffsetReader, sourceEdit, sourceSelection } from './sourceText';
 import type { ResolveEditorTerms } from './terms';
 import { planWritingSymbol, type WritingSymbolId } from './writingSymbols';

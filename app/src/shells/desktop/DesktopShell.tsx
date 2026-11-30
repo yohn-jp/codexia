@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ApplicationShellProps, WorkspacePanelRequest } from '../../application/contracts';
 import { requestConsoleNavigation } from '../../console/console-navigation';
 import { IdentityManagementPanel } from '../../settings/IdentityManagementPanel';
 import { Button } from '../../ui/Button';
+import type { ApplicationShellProps, WorkspacePanelRequest } from '../../workspace/contracts';
 import { Workspace } from '../../workspace/Workspace';
 import * as styles from './DesktopShell.css';
 

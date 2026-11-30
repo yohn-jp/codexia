@@ -18,7 +18,7 @@ function fixture() {
       '<button data-ux-control="REV-02.A" onClick={() => updateAfterAction()}>Approve</button>',
     ].join('\n')],
     ['app/src/application/KnowledgeEvidenceList.tsx', 'export function KnowledgeEvidenceList() {} onOpenEvidence'],
-    ['app/src/application/AvailableModulePanels.tsx', 'export function AvailableModulePanels() {}'],
+    ['app/src/persistence/AvailableModulePanels.tsx', 'export function AvailableModulePanels() {}'],
     ['app/src/components/JobInbox.tsx', 'export function JobInbox() {}'],
     ['app/src/components/ThemeControl.tsx', 'export function ThemeControl() {}'],
     ['app/src/shells/desktop/DesktopShell.tsx', 'requestConsoleNavigation'],

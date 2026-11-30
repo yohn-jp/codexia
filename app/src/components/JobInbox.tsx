@@ -173,7 +173,8 @@ async function readJobEventStream(
 }
 
 /** Owner-only job completion inbox and bounded host job history. */
-export function JobInbox({ canWrite = true }: { canWrite?: boolean }) {
+/** `sessionBlocked` is the Composition Root's single notice that the session is invalid; reads and the stream stop until it clears. */
+export function JobInbox({ canWrite = true, sessionBlocked = false }: { canWrite?: boolean; sessionBlocked?: boolean }) {
   const [open, setOpen] = useState(false);
   const [jobs, setJobs] = useState<PublicJob[]>([]);
   const [items, setItems] = useState<InboxItem[]>([]);
@@ -271,14 +272,15 @@ export function JobInbox({ canWrite = true }: { canWrite?: boolean }) {
 
   useEffect(() => {
     mountedRef.current = true;
-    void refresh();
+    if (!sessionBlocked) void refresh();
     return () => {
       mountedRef.current = false;
       refreshControllerRef.current?.abort();
     };
-  }, [refresh]);
+  }, [refresh, sessionBlocked]);
 
   useEffect(() => {
+    if (sessionBlocked) return;
     let cancelled = false;
     let attempts = 0;
     let retryTimer: number | undefined;
@@ -328,7 +330,7 @@ export function JobInbox({ canWrite = true }: { canWrite?: boolean }) {
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);
       activeController?.abort();
     };
-  }, [onJobEvent, refresh]);
+  }, [onJobEvent, refresh, sessionBlocked]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
