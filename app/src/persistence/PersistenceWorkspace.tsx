@@ -1256,11 +1256,132 @@ export function PersistenceWorkspace({
             throw new Error('読み込んだ文書の識別子が一致しません。');
           return { read: next, revision: next.revision, draft: nextDraft };
         };
-        let target = await readTarget();
+        const target = await readTarget();
         if (!target) return false;
         // The source editor stays available while the target is loading. Its input is protected, the read is
         // checked against the journal, and the transition grant is confirmed in the step that applies the document.
-        const ready = await readyTargetForApply({
+        // Everything below runs synchronously: it is the step that applies the document.
+        const applyTarget = (ready: typeof target): boolean => {
+          const { read, revision, draft } = ready;
+          openSequenceRef.current += 1;
+          setNotice('');
+          evidenceReadSequenceRef.current++;
+          evidenceReadControllerRef.current?.abort();
+          evidenceReadControllerRef.current = null;
+          setEvidenceLoadIssue(null);
+          const evidenceIdentity = {
+            projectId: currentProject.id,
+            documentId: nextDocumentId,
+            revisionId: revision.id,
+          };
+          setEvidenceLoadPending(evidenceIdentity);
+          selectionRef.current = { projectId: currentProject.id, documentId: nextDocumentId };
+          persistSelectionSafely(authorScope, selectionRef.current);
+          updateRouteSelection(selectionRef.current, !selection || selection.replaceRoute === true);
+          setDocumentId(nextDocumentId);
+          const requested = continueRequestRef.current;
+          const position =
+            requested?.projectId === currentProject.id && requested.documentId === nextDocumentId && requested.intent === intent
+              ? requested.position
+              : undefined;
+          if (selection) setReading(position?.kind === 'reading');
+          setEvidenceJump(undefined);
+          const staleDraft = Boolean(draft && (draft.baseRevisionId !== revision.id || draft.baseMarkdown !== revision.markdown));
+          const recoveredSave = draft?.pendingSave;
+          const recoverablePending =
+            recoveredSave &&
+            typeof recoveredSave === 'object' &&
+            typeof recoveredSave.baseRevisionId === 'string' &&
+            recoveredSave.baseRevisionId === draft.baseRevisionId &&
+            typeof recoveredSave.baseMarkdown === 'string' &&
+            recoveredSave.baseMarkdown === draft.baseMarkdown &&
+            typeof recoveredSave.markdown === 'string' &&
+            Number.isSafeInteger(recoveredSave.generation) &&
+            recoveredSave.generation >= 1 &&
+            recoveredSave.generation <= draft.generation &&
+            Array.isArray(recoveredSave.changes) &&
+            recoveredSave.changes.every(change =>
+              Boolean(
+                change &&
+                  typeof change === 'object' &&
+                  Number.isSafeInteger(change.from) &&
+                  Number.isSafeInteger(change.to) &&
+                  change.from >= 0 &&
+                  change.to >= change.from &&
+                  typeof change.insert === 'string',
+              ),
+            ) &&
+            typeof recoveredSave.idempotencyKey === 'string' &&
+            recoveredSave.idempotencyKey.length > 0 &&
+            typeof recoveredSave.clientId === 'string' &&
+            recoveredSave.clientId.length > 0
+              ? { ...recoveredSave, projectId: currentProject.id, documentId: nextDocumentId }
+              : undefined;
+          const ownershipKey = JSON.stringify([currentProject.id, nextDocumentId]);
+          if (recoverablePending) pendingSaveRef.current.set(ownershipKey, recoverablePending);
+          else pendingSaveRef.current.delete(ownershipKey);
+          const markdown = draft?.markdown ?? revision.markdown;
+          const baseMarkdown = draft?.baseMarkdown ?? revision.markdown;
+          const baseRevisionId = draft?.baseRevisionId ?? revision.id;
+          const dirty = markdown !== baseMarkdown || (staleDraft && markdown !== revision.markdown);
+          const textChanges = recoveredTextChanges(draft?.textChanges, baseMarkdown, markdown, recoverablePending);
+          const generation = dirty ? Math.max(1, draft?.generation ?? 0) : (draft?.generation ?? 0);
+          saveActor.send({
+            type: 'RECOVERY.READY',
+            identity: { projectId: currentProject.id, documentId: nextDocumentId },
+            recovery: recoverablePending ? 'pending-save' : dirty ? 'draft' : 'clean',
+            generation,
+            draftProtected: !dirty || Boolean(draft),
+            explicitSaveRequired: dirty && draft?.requiresExplicitSave === true,
+            ...(staleDraft && !recoverablePending ? { conflictRevisionId: revision.id } : {}),
+            ...(recoverablePending
+              ? { operationId: recoverablePending.idempotencyKey, operationGeneration: recoverablePending.generation }
+              : {}),
+          });
+          publishEditor({
+            document: read.document,
+            revision,
+            baseRevisionId,
+            baseMarkdown,
+            markdown,
+            textChanges,
+            generation,
+            remoteHead: staleDraft && !recoverablePending ? revision : null,
+            evidence: { ...emptyDocumentEvidence(revision.markdown, revision.id), positionsTrusted: false },
+            evidenceLoadKey: 1,
+          });
+          if (source?.document.projectId === currentProject.id && source.document.id === nextDocumentId) {
+            // A same-document refresh does not rerun the document selection effect.
+            void loadOpenEvidence({ ...evidenceIdentity, markdown: revision.markdown }, evidenceReadSequenceRef.current);
+          }
+          if (draft && staleDraft && !recoverablePending)
+            setNotice('ブラウザーに保存された下書きのbase Revisionが変わっています。比較してから、どちらを使うか選んでください。');
+          if (recoverablePending) setNotice('応答が失われた可能性のある保存操作を照合しています。');
+          if (!position) {
+            const position = loadWritingResume(authorScope, currentProject.id);
+            const intent = selectionIntentRef.current;
+            if (position?.sceneId === nextDocumentId)
+              requestAnimationFrame(() => {
+                if (
+                  intent === selectionIntentRef.current &&
+                  activeRef.current?.document.projectId === currentProject.id &&
+                  activeRef.current.document.id === nextDocumentId
+                )
+                  editorRef.current?.restorePosition(position);
+              });
+          }
+          setReadingPage(
+            position?.kind === 'reading' ? position.pageIndex : loadReadingPage(authorScope, currentProject.id, nextDocumentId),
+          );
+          revisionPageSequenceRef.current += 1;
+          setRevisions([]);
+          setShowRevisions(false);
+          setRevisionCursor(null);
+          setRevisionPageLoading(false);
+          setRevisionPageError('');
+          return true;
+        };
+        const applied = await readyTargetForApply({
           target,
           protect: selection?.protect,
           confirm: () => {
@@ -1277,125 +1398,9 @@ export function PersistenceWorkspace({
           readDraft: () => currentJournal.getPersistenceDraft(currentProject.id, nextDocumentId, authorScope),
           readTarget,
           isCurrent,
+          apply: applyTarget,
         });
-        if (!ready) return false;
-        target = ready;
-        const { read, revision, draft } = target;
-        openSequenceRef.current += 1;
-        setNotice('');
-        evidenceReadSequenceRef.current++;
-        evidenceReadControllerRef.current?.abort();
-        evidenceReadControllerRef.current = null;
-        setEvidenceLoadIssue(null);
-        const evidenceIdentity = {
-          projectId: currentProject.id,
-          documentId: nextDocumentId,
-          revisionId: revision.id,
-        };
-        setEvidenceLoadPending(evidenceIdentity);
-        selectionRef.current = { projectId: currentProject.id, documentId: nextDocumentId };
-        persistSelectionSafely(authorScope, selectionRef.current);
-        updateRouteSelection(selectionRef.current, !selection || selection.replaceRoute === true);
-        setDocumentId(nextDocumentId);
-        const requested = continueRequestRef.current;
-        const position =
-          requested?.projectId === currentProject.id && requested.documentId === nextDocumentId && requested.intent === intent
-            ? requested.position
-            : undefined;
-        if (selection) setReading(position?.kind === 'reading');
-        setEvidenceJump(undefined);
-        const staleDraft = Boolean(draft && (draft.baseRevisionId !== revision.id || draft.baseMarkdown !== revision.markdown));
-        const recoveredSave = draft?.pendingSave;
-        const recoverablePending =
-          recoveredSave &&
-          typeof recoveredSave === 'object' &&
-          typeof recoveredSave.baseRevisionId === 'string' &&
-          recoveredSave.baseRevisionId === draft.baseRevisionId &&
-          typeof recoveredSave.baseMarkdown === 'string' &&
-          recoveredSave.baseMarkdown === draft.baseMarkdown &&
-          typeof recoveredSave.markdown === 'string' &&
-          Number.isSafeInteger(recoveredSave.generation) &&
-          recoveredSave.generation >= 1 &&
-          recoveredSave.generation <= draft.generation &&
-          Array.isArray(recoveredSave.changes) &&
-          recoveredSave.changes.every(change =>
-            Boolean(
-              change &&
-                typeof change === 'object' &&
-                Number.isSafeInteger(change.from) &&
-                Number.isSafeInteger(change.to) &&
-                change.from >= 0 &&
-                change.to >= change.from &&
-                typeof change.insert === 'string',
-            ),
-          ) &&
-          typeof recoveredSave.idempotencyKey === 'string' &&
-          recoveredSave.idempotencyKey.length > 0 &&
-          typeof recoveredSave.clientId === 'string' &&
-          recoveredSave.clientId.length > 0
-            ? { ...recoveredSave, projectId: currentProject.id, documentId: nextDocumentId }
-            : undefined;
-        const ownershipKey = JSON.stringify([currentProject.id, nextDocumentId]);
-        if (recoverablePending) pendingSaveRef.current.set(ownershipKey, recoverablePending);
-        else pendingSaveRef.current.delete(ownershipKey);
-        const markdown = draft?.markdown ?? revision.markdown;
-        const baseMarkdown = draft?.baseMarkdown ?? revision.markdown;
-        const baseRevisionId = draft?.baseRevisionId ?? revision.id;
-        const dirty = markdown !== baseMarkdown || (staleDraft && markdown !== revision.markdown);
-        const textChanges = recoveredTextChanges(draft?.textChanges, baseMarkdown, markdown, recoverablePending);
-        const generation = dirty ? Math.max(1, draft?.generation ?? 0) : (draft?.generation ?? 0);
-        saveActor.send({
-          type: 'RECOVERY.READY',
-          identity: { projectId: currentProject.id, documentId: nextDocumentId },
-          recovery: recoverablePending ? 'pending-save' : dirty ? 'draft' : 'clean',
-          generation,
-          draftProtected: !dirty || Boolean(draft),
-          explicitSaveRequired: dirty && draft?.requiresExplicitSave === true,
-          ...(staleDraft && !recoverablePending ? { conflictRevisionId: revision.id } : {}),
-          ...(recoverablePending
-            ? { operationId: recoverablePending.idempotencyKey, operationGeneration: recoverablePending.generation }
-            : {}),
-        });
-        publishEditor({
-          document: read.document,
-          revision,
-          baseRevisionId,
-          baseMarkdown,
-          markdown,
-          textChanges,
-          generation,
-          remoteHead: staleDraft && !recoverablePending ? revision : null,
-          evidence: { ...emptyDocumentEvidence(revision.markdown, revision.id), positionsTrusted: false },
-          evidenceLoadKey: 1,
-        });
-        if (source?.document.projectId === currentProject.id && source.document.id === nextDocumentId) {
-          // A same-document refresh does not rerun the document selection effect.
-          void loadOpenEvidence({ ...evidenceIdentity, markdown: revision.markdown }, evidenceReadSequenceRef.current);
-        }
-        if (draft && staleDraft && !recoverablePending)
-          setNotice('ブラウザーに保存された下書きのbase Revisionが変わっています。比較してから、どちらを使うか選んでください。');
-        if (recoverablePending) setNotice('応答が失われた可能性のある保存操作を照合しています。');
-        if (!position) {
-          const position = loadWritingResume(authorScope, currentProject.id);
-          const intent = selectionIntentRef.current;
-          if (position?.sceneId === nextDocumentId)
-            requestAnimationFrame(() => {
-              if (
-                intent === selectionIntentRef.current &&
-                activeRef.current?.document.projectId === currentProject.id &&
-                activeRef.current.document.id === nextDocumentId
-              )
-                editorRef.current?.restorePosition(position);
-            });
-        }
-        setReadingPage(position?.kind === 'reading' ? position.pageIndex : loadReadingPage(authorScope, currentProject.id, nextDocumentId));
-        revisionPageSequenceRef.current += 1;
-        setRevisions([]);
-        setShowRevisions(false);
-        setRevisionCursor(null);
-        setRevisionPageLoading(false);
-        setRevisionPageError('');
-        return true;
+        return applied ?? false;
       } catch (error) {
         if (isCurrent()) setPageError(error instanceof Error ? error.message : '文書を開けませんでした。');
         return false;
