@@ -1,51 +1,141 @@
-import { assign, fromPromise, setup } from 'xstate';
+import { and, assign, fromPromise, not, raise, type SnapshotFrom, setup, stateIn } from 'xstate';
+
+/**
+ * Executable WRT-01 / REC-01 coordination (XST-007, XST-008).
+ *
+ * This machine is the only owner of every save, recovery, conflict and
+ * transition decision. React and the editor session send observations as events
+ * (an identity, the editor's own edit generation, whether the text differs from
+ * its base) and read the state back through `selectPersistenceSaveProjection`.
+ * IndexedDB and PostgreSQL remain the authorities; the context holds only the
+ * identities and observed values a decision needs. It never holds manuscript
+ * text, a confirmed Revision or display wording.
+ *
+ * Shared facts are written once, by the top-level handlers, and the regions
+ * react to the resulting context. The regions therefore never keep a second copy
+ * of a fact or repeat the same decision.
+ */
 
 export interface PersistenceSaveIdentity {
   projectId: string;
   documentId: string;
 }
 
-export interface PersistenceSaveMachineInput {
-  identity: PersistenceSaveIdentity;
+/** Why the machine holds an error for the current document. A kind, never wording. */
+export type PersistenceSaveErrorKind =
+  | 'journal-write-failed'
+  | 'journal-quota-exceeded'
+  | 'other-tab'
+  | 'save-failed'
+  | 'receipt-unreconciled'
+  | 'conflict'
+  | 'conflict-journal-failed'
+  | 'conflict-head-unconfirmed'
+  | 'remote-revision-moved';
+
+export type PersistenceNavigationBlockReason =
+  | 'ime-composing'
+  | 'editor-unavailable'
+  | 'other-tab'
+  | 'journal-failed'
+  | 'journal-quota-exceeded'
+  | 'scratch-failed'
+  | 'edited-during-protection'
+  | 'superseded';
+
+export type PersistenceExclusiveKind = 'restore' | 'legacy-import';
+
+/** What the editor session reports about its own journal state after it replaced the document text. */
+export type SessionProtection = 'protected' | 'pending' | 'other-tab';
+
+export interface PersistenceSessionRebase {
+  generation: number;
+  dirty: boolean;
+  protection: SessionProtection;
 }
 
+export interface PersistenceSaveOperation {
+  identity: PersistenceSaveIdentity;
+  operationId: string;
+  generation: number;
+  reconcileReplay: boolean;
+}
+
+export type PersistenceSaveServiceResult =
+  | {
+      kind: 'confirmed';
+      receiptId: string;
+      /** Present only when the session of this operation was the open document and was rebased. */
+      rebase?: PersistenceSessionRebase;
+      /** The receipt is confirmed but the head moved past it while newer local text exists. */
+      conflictRevisionId?: string;
+    }
+  | { kind: 'conflict'; revisionId: string | null; failure?: 'journal' }
+  | { kind: 'unknown'; failure: 'save-failed' | 'receipt-unreconciled'; rebase?: PersistenceSessionRebase; conflictRevisionId?: string };
+
+export type PersistenceNavigationProtectionResult =
+  | { result: 'protected' }
+  | { result: 'other-tab' | 'journal-failed' | 'journal-quota-exceeded' | 'scratch-failed' | 'edited-during-protection' };
+
 export interface PersistenceSaveMachineServices {
+  createOperationId(): string;
   protectDraft(
-    input: { identity: PersistenceSaveIdentity; generation: number; dirty: boolean },
+    input: { identity: PersistenceSaveIdentity; generation: number; dirty: boolean; explicitSaveRequired: boolean },
     signal: AbortSignal,
   ): Promise<'protected' | 'other-tab'>;
-  saveOperation(
-    input: { identity: PersistenceSaveIdentity; operationId: string; generation: number; reconcileReplay: boolean },
+  saveOperation(input: PersistenceSaveOperation, signal: AbortSignal): Promise<PersistenceSaveServiceResult>;
+  protectNavigation(
+    input: {
+      requestId: string;
+      identity: PersistenceSaveIdentity | null;
+      generation: number;
+      dirty: boolean;
+      explicitSaveRequired: boolean;
+    },
     signal: AbortSignal,
-  ): Promise<
-    | { kind: 'confirmed'; operationId: string; generation: number; receiptId: string }
-    | { kind: 'conflict'; operationId: string; generation: number }
-    | { kind: 'unknown'; operationId: string; generation: number }
-  >;
+  ): Promise<PersistenceNavigationProtectionResult>;
+}
+
+export interface PersistenceSaveMachineOptions {
+  /** Waits for typing to pause before an automatic save. */
+  autosaveDelayMs?: number;
 }
 
 type RecoveryKind = 'clean' | 'draft' | 'pending-save';
 
-type SaveOperationOutcome =
-  | { kind: 'confirmed'; identity: PersistenceSaveIdentity; operationId: string; generation: number; receiptId: string }
-  | { kind: 'conflict'; identity: PersistenceSaveIdentity; operationId: string; generation: number }
-  | { kind: 'unknown'; identity: PersistenceSaveIdentity; operationId: string; generation: number };
+interface NavigationRequest {
+  requestId: string;
+  intent: number | null;
+  identity: PersistenceSaveIdentity | null;
+  generation: number;
+}
 
 interface PersistenceSaveMachineContext {
-  identity: PersistenceSaveIdentity;
+  identity: PersistenceSaveIdentity | null;
+  /** The editor session's edit generation. Observed, never advanced here. */
   generation: number;
+  /** Whether the editor text differs from what PostgreSQL holds. Observed. */
   dirty: boolean;
-  remoteConflict: boolean;
-  protectedIdentity: PersistenceSaveIdentity | null;
+  /** After a conflict was resolved by keeping the draft, only a manual save may write it. */
+  explicitSaveRequired: boolean;
+  sessionBlocked: boolean;
+  /** The generation whose text is known to be in the journal, for the current document. */
   protectedGeneration: number | null;
-  operationIdentity: PersistenceSaveIdentity | null;
-  operationId: string | null;
-  operationGeneration: number | null;
-  reconcileReplay: boolean;
-  receiptId: string | null;
-  receiptGeneration: number | null;
-  error: string;
-  navigationRequestId: string | null;
+  /** The single conflict fact. `revisionId` is null while the head could not be confirmed. */
+  conflict: { revisionId: string | null } | null;
+  /** The started save operation. It outlives a document switch while it is in flight. */
+  operation: PersistenceSaveOperation | null;
+  /** An operation recovered for the current document, waiting for the in-flight one to finish. */
+  recovered: PersistenceSaveOperation | null;
+  /** After a failed save, only a newer edit re-arms the automatic retry. */
+  retryAfterGeneration: number | null;
+  error: PersistenceSaveErrorKind | null;
+  protecting: { identity: PersistenceSaveIdentity | null; generation: number } | null;
+  exclusive: { kind: PersistenceExclusiveKind; identity: PersistenceSaveIdentity } | null;
+  navigation: NavigationRequest | null;
+  navigationBlock: PersistenceNavigationBlockReason | null;
+  /** The newest selection intent seen. An older request can never be granted. */
+  latestIntent: number;
 }
 
 type PersistenceSaveMachineEvent =
@@ -55,21 +145,57 @@ type PersistenceSaveMachineEvent =
       recovery: RecoveryKind;
       generation: number;
       draftProtected?: boolean;
-      remoteConflict?: boolean;
+      explicitSaveRequired?: boolean;
+      /** The stored draft's base is no longer PostgreSQL's head. */
+      conflictRevisionId?: string;
       operationId?: string;
       operationGeneration?: number;
     }
-  | { type: 'DRAFT.CHANGED'; identity?: PersistenceSaveIdentity; generation: number; dirty: boolean }
-  | { type: 'DRAFT.PROTECTED'; identity?: PersistenceSaveIdentity; generation: number; dirty: boolean }
-  | { type: 'DRAFT.FAILED'; identity?: PersistenceSaveIdentity; generation: number; message?: string }
-  | { type: 'DRAFT.OTHER_TAB'; identity?: PersistenceSaveIdentity; generation: number }
-  | { type: 'SAVE.MANUAL'; identity?: PersistenceSaveIdentity; operationId?: string; generation?: number; reconcileReplay?: boolean }
-  | { type: 'SAVE.RETRY' }
-  | { type: 'SAVE.CONFLICT.OBSERVED'; identity: PersistenceSaveIdentity }
-  | { type: 'SAVE.CONFLICT.RESOLVED' }
-  | { type: 'NAVIGATION.REQUESTED'; requestId: string }
-  | { type: 'NAVIGATION.BLOCKED'; requestId: string }
-  | { type: 'NAVIGATION.ALLOWED'; requestId: string };
+  | { type: 'DOCUMENT.CLOSED' }
+  | { type: 'DRAFT.CHANGED'; identity: PersistenceSaveIdentity; generation: number; dirty: boolean }
+  | {
+      type: 'SESSION.REPLACED';
+      identity: PersistenceSaveIdentity;
+      generation: number;
+      dirty: boolean;
+      protection: SessionProtection;
+      explicitSaveRequired?: boolean;
+    }
+  | { type: 'SESSION.BLOCKED' }
+  | { type: 'SESSION.RESUMED' }
+  | { type: 'PROTECTION.RETRY'; identity: PersistenceSaveIdentity }
+  | { type: 'SAVE.MANUAL'; identity: PersistenceSaveIdentity }
+  | { type: 'SAVE.RETRY'; identity: PersistenceSaveIdentity }
+  | { type: 'SAVE.CONFLICT.OBSERVED'; identity: PersistenceSaveIdentity; revisionId: string | null }
+  | { type: 'SAVE.CONFLICT.RESOLVED'; identity: PersistenceSaveIdentity }
+  | { type: 'NAVIGATION.REQUESTED'; requestId: string; intent?: number; editor?: 'ready' | 'composing' | 'unavailable' }
+  | { type: 'REMOTE.HEAD.OBSERVED'; identity: PersistenceSaveIdentity; revisionId: string }
+  | { type: 'EXCLUSIVE.REQUESTED'; kind: PersistenceExclusiveKind; identity: PersistenceSaveIdentity }
+  | { type: 'EXCLUSIVE.RELEASED'; kind: PersistenceExclusiveKind }
+  // Internal: raised after a top-level handler has written the shared context.
+  | { type: 'OBSERVED.DOCUMENT' }
+  | { type: 'OBSERVED.EDIT' }
+  | { type: 'OBSERVED.JOURNAL_FAILED'; quota: boolean }
+  | { type: 'OBSERVED.OTHER_TAB' };
+
+type SaveOutcome =
+  | {
+      kind: 'confirmed';
+      operation: PersistenceSaveOperation;
+      receiptId: string;
+      rebase?: PersistenceSessionRebase;
+      conflictRevisionId?: string;
+    }
+  | { kind: 'conflict'; operation: PersistenceSaveOperation; revisionId: string | null; failure?: 'journal' }
+  | {
+      kind: 'unknown';
+      operation: PersistenceSaveOperation;
+      failure: 'save-failed' | 'receipt-unreconciled';
+      rebase?: PersistenceSessionRebase;
+      conflictRevisionId?: string;
+    };
+
+type NavigationOutcome = { requestId: string } & PersistenceNavigationProtectionResult;
 
 function sameIdentity(left: PersistenceSaveIdentity | null | undefined, right: PersistenceSaveIdentity | null | undefined): boolean {
   return Boolean(left && right && left.projectId === right.projectId && left.documentId === right.documentId);
@@ -84,446 +210,730 @@ function conflictStatus(error: unknown): boolean {
   );
 }
 
-function generatedOperationId(): string {
-  return globalThis.crypto?.randomUUID?.() ?? `save-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+/** A browser storage quota failure is a different instruction for the author than any other journal failure. */
+export function isStorageQuotaFailure(error: unknown): boolean {
+  for (let current: unknown = error, depth = 0; current && typeof current === 'object' && depth < 4; depth += 1) {
+    if ((current as { name?: unknown }).name === 'QuotaExceededError') return true;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
 }
 
-function matchesOperation(context: PersistenceSaveMachineContext, outcome: SaveOperationOutcome): boolean {
-  return (
-    sameIdentity(context.operationIdentity, outcome.identity) &&
-    context.operationId === outcome.operationId &&
-    context.operationGeneration === outcome.generation
+function isAbort(error: unknown): boolean {
+  return Boolean(error && typeof error === 'object' && (error as { name?: unknown }).name === 'AbortError');
+}
+
+function sameOperation(left: PersistenceSaveOperation | null, right: PersistenceSaveOperation): boolean {
+  return Boolean(
+    left && sameIdentity(left.identity, right.identity) && left.operationId === right.operationId && left.generation === right.generation,
   );
 }
 
-function outcomeIsCurrent(context: PersistenceSaveMachineContext, outcome: SaveOperationOutcome): boolean {
-  return sameIdentity(context.identity, outcome.identity) && matchesOperation(context, outcome);
+function journalProtectsCurrentGeneration(context: PersistenceSaveMachineContext): boolean {
+  return context.identity !== null && context.protectedGeneration === context.generation;
+}
+
+function hasOperationForCurrentDocument(context: PersistenceSaveMachineContext): boolean {
+  return Boolean(context.operation && sameIdentity(context.operation.identity, context.identity));
+}
+
+function canWrite(context: PersistenceSaveMachineContext): boolean {
+  return context.identity !== null && !context.sessionBlocked && context.exclusive === null && journalProtectsCurrentGeneration(context);
+}
+
+/** A document the machine may write automatically: unsent text, protected, no conflict, no pending explicit decision. */
+function eligibleForAutomaticSave(context: PersistenceSaveMachineContext): boolean {
+  return canWrite(context) && context.dirty && context.conflict === null && !context.explicitSaveRequired;
+}
+
+function applyRebase(rebase: PersistenceSessionRebase) {
+  return {
+    generation: rebase.generation,
+    dirty: rebase.dirty,
+    protectedGeneration: rebase.protection === 'protected' ? rebase.generation : null,
+    explicitSaveRequired: false,
+  };
 }
 
 /**
- * Executable WRT-01 / REC-01 coordination. IndexedDB and PostgreSQL remain the
- * authorities; this actor holds only the current identity, generations,
- * operation identity, and observed receipt.
+ * Creates the save machine. `services` are the journal, save protocol, API and
+ * editor-session ports; they are bound once here and never replaced.
  */
-export function createPersistenceSaveMachine(services: PersistenceSaveMachineServices) {
+export function createPersistenceSaveMachine(services: PersistenceSaveMachineServices, options: PersistenceSaveMachineOptions = {}) {
+  const autosaveDelayMs = options.autosaveDelayMs ?? 900;
   return setup({
     types: {
       context: {} as PersistenceSaveMachineContext,
       events: {} as PersistenceSaveMachineEvent,
-      input: {} as PersistenceSaveMachineInput,
     },
+    delays: { AUTOSAVE: autosaveDelayMs },
     actors: {
       protectDraft: fromPromise(
         async ({
           input,
           signal,
         }: {
-          input: { identity: PersistenceSaveIdentity; generation: number; dirty: boolean };
+          input: { identity: PersistenceSaveIdentity; generation: number; dirty: boolean; explicitSaveRequired: boolean };
           signal: AbortSignal;
         }) => services.protectDraft(input, signal),
       ),
       saveOperation: fromPromise(
+        async ({ input, signal }: { input: PersistenceSaveOperation; signal: AbortSignal }): Promise<SaveOutcome> => {
+          try {
+            const result = await services.saveOperation(input, signal);
+            return { ...result, operation: input };
+          } catch (error) {
+            if (conflictStatus(error)) return { kind: 'conflict', operation: input, revisionId: null };
+            return { kind: 'unknown', operation: input, failure: 'save-failed' };
+          }
+        },
+      ),
+      protectNavigation: fromPromise(
         async ({
           input,
           signal,
         }: {
-          input: { identity: PersistenceSaveIdentity; operationId: string; generation: number; reconcileReplay: boolean };
+          input: {
+            requestId: string;
+            identity: PersistenceSaveIdentity | null;
+            generation: number;
+            dirty: boolean;
+            explicitSaveRequired: boolean;
+          };
           signal: AbortSignal;
-        }): Promise<SaveOperationOutcome> => {
+        }): Promise<NavigationOutcome> => {
           try {
-            const result = await services.saveOperation(input, signal);
-            return { ...result, identity: input.identity, operationId: input.operationId, generation: input.generation };
+            return { requestId: input.requestId, ...(await services.protectNavigation(input, signal)) };
           } catch (error) {
-            return {
-              kind: conflictStatus(error) ? 'conflict' : 'unknown',
-              identity: input.identity,
-              operationId: input.operationId,
-              generation: input.generation,
-            };
+            return { requestId: input.requestId, result: isStorageQuotaFailure(error) ? 'journal-quota-exceeded' : 'journal-failed' };
           }
         },
       ),
     },
     guards: {
-      readyDraftProtected: ({ event }) => event.type === 'RECOVERY.READY' && (event.recovery === 'clean' || event.draftProtected === true),
-      readyNeedsProtection: ({ event }) => event.type === 'RECOVERY.READY' && event.recovery === 'draft' && event.draftProtected !== true,
-      matchingIdentity: ({ context, event }) => !('identity' in event) || !event.identity || sameIdentity(context.identity, event.identity),
-      recoveredConflict: ({ event }) => event.type === 'RECOVERY.READY' && event.remoteConflict === true,
-      canSaveCurrentGeneration: ({ context, event }) =>
+      forCurrentDocument: ({ context, event }) =>
+        'identity' in event && sameIdentity(context.identity, event.identity as PersistenceSaveIdentity),
+      needsProtection: ({ context }) => context.identity !== null && context.protectedGeneration !== context.generation,
+      protectedNow: ({ context }) => journalProtectsCurrentGeneration(context),
+      protectionStale: ({ context }) =>
+        !context.protecting ||
+        context.protecting.generation !== context.generation ||
+        !sameIdentity(context.protecting.identity, context.identity),
+      abortedAndStale: ({ context, event }) =>
+        isAbort((event as { error?: unknown }).error) &&
+        (!context.protecting ||
+          context.protecting.generation !== context.generation ||
+          !sameIdentity(context.protecting.identity, context.identity)),
+      protectedOtherTab: ({ event }) => (event as { output?: unknown }).output === 'other-tab',
+      hasConflict: ({ context }) => context.conflict !== null,
+      noConflict: ({ context }) => context.conflict === null,
+      resumeRecovered: ({ context }) =>
+        context.recovered !== null &&
+        sameIdentity(context.recovered.identity, context.identity) &&
+        !context.sessionBlocked &&
+        context.exclusive === null,
+      eligibleForAutomaticSave: ({ context }) => eligibleForAutomaticSave(context),
+      /** An edit after a failed save re-arms the same operation, not a new one. */
+      newerEditAfterFailure: ({ context }) =>
+        eligibleForAutomaticSave(context) &&
+        hasOperationForCurrentDocument(context) &&
+        context.retryAfterGeneration !== null &&
+        context.generation > context.retryAfterGeneration,
+      canSaveManually: ({ context, event }) =>
         event.type === 'SAVE.MANUAL' &&
-        sameIdentity(context.identity, event.identity ?? context.identity) &&
+        sameIdentity(context.identity, event.identity) &&
+        canWrite(context) &&
+        (context.dirty || hasOperationForCurrentDocument(context)) &&
+        // An unconfirmed conflict head is re-attempted by an explicit save. A confirmed one needs a comparison first.
+        (context.conflict === null || context.conflict.revisionId === null),
+      canRetry: ({ context, event }) =>
+        event.type === 'SAVE.RETRY' &&
+        sameIdentity(context.identity, event.identity) &&
+        !context.sessionBlocked &&
+        context.exclusive === null &&
+        context.conflict === null &&
+        hasOperationForCurrentDocument(context),
+      exclusiveAllowedByContext: ({ context, event }) =>
+        event.type === 'EXCLUSIVE.REQUESTED' &&
+        sameIdentity(context.identity, event.identity) &&
+        context.exclusive === null &&
+        canWrite(context) &&
+        !context.dirty &&
+        context.conflict === null &&
+        context.operation === null &&
+        context.recovered === null,
+      serverIsSaving: stateIn({ server: 'saving' }),
+      canRetryProtection: ({ context, event }) =>
+        event.type === 'PROTECTION.RETRY' && sameIdentity(context.identity, event.identity) && !context.sessionBlocked,
+      nextIntentIsStale: ({ context, event }) =>
+        event.type === 'NAVIGATION.REQUESTED' && event.intent !== undefined && event.intent < context.latestIntent,
+      navigationEditorNotReady: ({ event }) =>
+        event.type === 'NAVIGATION.REQUESTED' && event.editor !== undefined && event.editor !== 'ready',
+      /** A head that moved while the open document has unsent text and no operation of its own to reconcile is a conflict. */
+      remoteHeadMovedUnderDraft: ({ context, event }) =>
+        event.type === 'REMOTE.HEAD.OBSERVED' &&
+        sameIdentity(context.identity, event.identity) &&
         context.dirty &&
-        !context.remoteConflict &&
-        sameIdentity(context.protectedIdentity, event.identity ?? context.identity) &&
-        context.protectedGeneration === (event.generation ?? context.generation),
-      hasPendingOperation: ({ context }) =>
-        Boolean(context.operationIdentity && context.operationId && context.operationGeneration !== null),
+        context.conflict === null &&
+        context.exclusive === null &&
+        !hasOperationForCurrentDocument(context),
+      // The protection is a grant only for the identity and generation that were current when it was requested.
+      navigationCovered: ({ context, event }) => {
+        const output = (event as unknown as { output: NavigationOutcome }).output;
+        const request = context.navigation;
+        if (output.result !== 'protected' || request === null || request.requestId !== output.requestId) return false;
+        if (request.generation !== context.generation) return false;
+        return request.identity === null ? context.identity === null : sameIdentity(request.identity, context.identity);
+      },
+      navigationJournalFailed: ({ event }) => {
+        const result = (event as unknown as { output: NavigationOutcome }).output.result;
+        return result === 'journal-failed' || result === 'journal-quota-exceeded';
+      },
+      navigationOtherTab: ({ event }) => (event as unknown as { output: NavigationOutcome }).output.result === 'other-tab',
+      // Outcomes of the save operation, judged against the context at the time they arrive.
+      outcomeUnmatched: ({ context, event }) =>
+        !sameOperation(context.operation, (event as unknown as { output: SaveOutcome }).output.operation),
+      outcomeForOpenDocument: ({ context, event }) =>
+        sameIdentity(context.identity, (event as unknown as { output: SaveOutcome }).output.operation.identity),
+      isConfirmed: ({ event }) => (event as unknown as { output: SaveOutcome }).output.kind === 'confirmed',
+      isConflict: ({ event }) => (event as unknown as { output: SaveOutcome }).output.kind === 'conflict',
+      isUnknown: ({ event }) => (event as unknown as { output: SaveOutcome }).output.kind === 'unknown',
+      unknownForOpenDocument: ({ context, event }) => {
+        const output = (event as unknown as { output: SaveOutcome }).output;
+        return output.kind === 'unknown' && sameIdentity(context.identity, output.operation.identity);
+      },
     },
     actions: {
-      acceptReady: assign(({ context, event }) =>
-        event.type === 'RECOVERY.READY'
-          ? {
-              identity: event.identity,
-              generation: event.generation,
-              dirty: event.recovery !== 'clean',
-              remoteConflict: event.remoteConflict ?? false,
-              protectedIdentity: event.recovery === 'clean' || event.draftProtected ? event.identity : context.protectedIdentity,
-              protectedGeneration: event.recovery === 'clean' || event.draftProtected ? event.generation : context.protectedGeneration,
-              operationIdentity: event.recovery === 'pending-save' && event.operationId ? event.identity : context.operationIdentity,
-              operationId: event.recovery === 'pending-save' ? (event.operationId ?? context.operationId) : context.operationId,
-              operationGeneration:
-                event.recovery === 'pending-save' ? (event.operationGeneration ?? event.generation) : context.operationGeneration,
-              reconcileReplay: event.recovery === 'pending-save' || context.reconcileReplay,
-              error: '',
-            }
-          : {},
-      ),
-      acceptDraftChange: assign(({ context, event }) =>
+      acceptRecovery: assign(({ event }) => {
+        if (event.type !== 'RECOVERY.READY') return {};
+        const clean = event.recovery === 'clean';
+        const protectedNow = clean || event.draftProtected === true;
+        const recovered =
+          event.recovery === 'pending-save' && event.operationId
+            ? {
+                identity: event.identity,
+                operationId: event.operationId,
+                generation: event.operationGeneration ?? event.generation,
+                reconcileReplay: true,
+              }
+            : null;
+        return {
+          identity: event.identity,
+          generation: event.generation,
+          dirty: !clean,
+          explicitSaveRequired: !clean && event.explicitSaveRequired === true,
+          protectedGeneration: protectedNow ? event.generation : null,
+          conflict: recovered === null && event.conflictRevisionId !== undefined ? { revisionId: event.conflictRevisionId } : null,
+          recovered,
+          retryAfterGeneration: null,
+          error: null,
+        };
+      }),
+      closeDocument: assign(() => ({
+        identity: null,
+        generation: 0,
+        dirty: false,
+        explicitSaveRequired: false,
+        protectedGeneration: null,
+        conflict: null,
+        recovered: null,
+        retryAfterGeneration: null,
+        error: null,
+        protecting: null,
+      })),
+      acceptEdit: assign(({ context, event }) =>
         event.type === 'DRAFT.CHANGED'
           ? {
-              identity: event.identity ?? context.identity,
               generation: event.generation,
               dirty: event.dirty,
-              remoteConflict: context.remoteConflict,
-              error: '',
+              explicitSaveRequired: event.dirty ? context.explicitSaveRequired : false,
+              // A newer edit can never reuse a protection that covered an older generation.
+              protectedGeneration: context.protectedGeneration === event.generation ? context.protectedGeneration : null,
+              error: context.error === 'other-tab' ? context.error : null,
             }
           : {},
       ),
-      markDraftProtected: assign(({ context, event }) =>
-        event.type === 'DRAFT.PROTECTED'
+      acceptReplacement: assign(({ event }) =>
+        event.type === 'SESSION.REPLACED'
           ? {
-              identity: event.identity ?? context.identity,
               generation: event.generation,
               dirty: event.dirty,
-              protectedIdentity: event.identity ?? context.identity,
-              protectedGeneration: event.generation,
-              error: '',
+              explicitSaveRequired: event.dirty && event.explicitSaveRequired === true,
+              protectedGeneration: event.protection === 'protected' ? event.generation : null,
+              error: event.protection === 'other-tab' ? ('other-tab' as const) : null,
             }
           : {},
       ),
-      markProtectionFailed: assign(({ context, event }) => ({
-        error: event.type === 'DRAFT.FAILED' ? (event.message ?? 'IndexedDB protection failed') : context.error,
-      })),
-      markOtherTab: assign(({ context, event }) => ({
-        protectedIdentity: event.type === 'DRAFT.OTHER_TAB' ? (event.identity ?? context.identity) : context.identity,
-        protectedGeneration: null,
-        error: 'A newer recovery draft belongs to another tab',
-      })),
-      setManualOperation: assign(({ context, event }) =>
-        event.type === 'SAVE.MANUAL'
-          ? {
-              operationIdentity: event.identity ?? context.identity,
-              operationId: event.operationId ?? generatedOperationId(),
-              operationGeneration: event.generation ?? context.generation,
-              reconcileReplay: event.reconcileReplay ?? false,
-              receiptId: null,
-              receiptGeneration: null,
-              error: '',
-            }
-          : {},
-      ),
-      clearSupersededOperation: assign(() => ({
-        operationIdentity: null,
-        operationId: null,
-        operationGeneration: null,
-        reconcileReplay: false,
-      })),
-      clearConflict: assign(() => ({
-        error: '',
-        remoteConflict: false,
-        operationIdentity: null,
-        operationId: null,
-        operationGeneration: null,
-        reconcileReplay: false,
-      })),
+      blockSession: assign({ sessionBlocked: true }),
+      resumeSession: assign({ sessionBlocked: false }),
       observeConflict: assign(({ context, event }) =>
         event.type === 'SAVE.CONFLICT.OBSERVED' && sameIdentity(context.identity, event.identity)
-          ? { remoteConflict: true, error: 'PostgreSQL has a newer revision' }
+          ? {
+              conflict: { revisionId: event.revisionId ?? context.conflict?.revisionId ?? null },
+              error: event.revisionId === null ? ('conflict-head-unconfirmed' as const) : ('conflict' as const),
+            }
           : {},
       ),
-      setNavigationRequest: assign(({ event }) => (event.type === 'NAVIGATION.REQUESTED' ? { navigationRequestId: event.requestId } : {})),
+      observeRemoteHead: assign(({ event }) =>
+        event.type === 'REMOTE.HEAD.OBSERVED'
+          ? { conflict: { revisionId: event.revisionId }, error: 'remote-revision-moved' as const }
+          : {},
+      ),
+      resolveConflict: assign(({ context, event }) =>
+        event.type === 'SAVE.CONFLICT.RESOLVED' && sameIdentity(context.identity, event.identity)
+          ? {
+              conflict: null,
+              error: null,
+              operation: sameIdentity(context.operation?.identity, context.identity) ? null : context.operation,
+            }
+          : {},
+      ),
+      beginExclusive: assign(({ event }) =>
+        event.type === 'EXCLUSIVE.REQUESTED' ? { exclusive: { kind: event.kind, identity: event.identity } } : {},
+      ),
+      releaseExclusive: assign(({ context, event }) =>
+        event.type === 'EXCLUSIVE.RELEASED' && context.exclusive?.kind === event.kind ? { exclusive: null } : {},
+      ),
+      dropOperationOfAnotherDocument: assign(({ context }) => ({
+        operation: sameIdentity(context.operation?.identity, context.identity) ? context.operation : null,
+      })),
+      beginAutomaticOperation: assign(({ context }) => ({
+        operation: hasOperationForCurrentDocument(context)
+          ? { ...(context.operation as PersistenceSaveOperation), reconcileReplay: true }
+          : {
+              identity: context.identity as PersistenceSaveIdentity,
+              operationId: services.createOperationId(),
+              generation: context.generation,
+              reconcileReplay: false,
+            },
+        error: null,
+      })),
+      beginManualOperation: assign(({ context }) => ({
+        operation: hasOperationForCurrentDocument(context)
+          ? { ...(context.operation as PersistenceSaveOperation), reconcileReplay: true }
+          : {
+              identity: context.identity as PersistenceSaveIdentity,
+              operationId: services.createOperationId(),
+              generation: context.generation,
+              reconcileReplay: false,
+            },
+        // An unconfirmed conflict head is replaced by whatever this explicit save learns.
+        conflict: null,
+        error: null,
+      })),
+      beginRetry: assign(({ context }) => ({
+        operation: { ...(context.operation as PersistenceSaveOperation), reconcileReplay: true },
+        error: null,
+      })),
+      beginRecoveredOperation: assign(({ context }) => ({
+        operation: context.recovered,
+        recovered: null,
+        error: null,
+      })),
+      settleConfirmed: assign(({ context, event }) => {
+        const output = (event as unknown as { output: SaveOutcome }).output;
+        if (output.kind !== 'confirmed') return {};
+        const open = sameIdentity(context.identity, output.operation.identity);
+        return {
+          operation: null,
+          ...(open && output.rebase ? applyRebase(output.rebase) : {}),
+          ...(open && output.conflictRevisionId
+            ? { conflict: { revisionId: output.conflictRevisionId }, error: 'remote-revision-moved' as const }
+            : {}),
+          ...(open && !output.conflictRevisionId
+            ? { error: output.rebase?.protection === 'other-tab' ? ('other-tab' as const) : null }
+            : {}),
+        };
+      }),
+      settleConflict: assign(({ context, event }) => {
+        const output = (event as unknown as { output: SaveOutcome }).output;
+        if (output.kind !== 'conflict') return {};
+        const open = sameIdentity(context.identity, output.operation.identity);
+        return {
+          operation: null,
+          ...(open
+            ? {
+                conflict: { revisionId: output.revisionId },
+                error:
+                  output.failure === 'journal'
+                    ? ('conflict-journal-failed' as const)
+                    : output.revisionId === null
+                      ? ('conflict-head-unconfirmed' as const)
+                      : ('conflict' as const),
+              }
+            : {}),
+        };
+      }),
+      settleUnknown: assign(({ context, event }) => {
+        const output = (event as unknown as { output: SaveOutcome }).output;
+        if (output.kind !== 'unknown') return {};
+        const open = sameIdentity(context.identity, output.operation.identity);
+        // The operation stays for the open document so it can be re-checked under the same ID.
+        // For another document the journal keeps it and a reopen recovers it.
+        if (!open) return { operation: null };
+        const rebase = output.rebase ? applyRebase(output.rebase) : {};
+        return {
+          error: output.failure,
+          retryAfterGeneration: output.rebase ? output.rebase.generation : context.generation,
+          ...rebase,
+          ...(output.conflictRevisionId ? { conflict: { revisionId: output.conflictRevisionId } } : {}),
+        };
+      }),
+      markProtected: assign(({ context }) => ({
+        protectedGeneration: context.protecting ? context.protecting.generation : context.protectedGeneration,
+        protecting: null,
+        error:
+          context.error === 'journal-write-failed' || context.error === 'journal-quota-exceeded' || context.error === 'other-tab'
+            ? null
+            : context.error,
+      })),
+      markJournalFailed: assign(({ event }) => ({
+        error: (event.type === 'OBSERVED.JOURNAL_FAILED' && event.quota
+          ? 'journal-quota-exceeded'
+          : 'journal-write-failed') as PersistenceSaveErrorKind,
+        protecting: null,
+      })),
+      markJournalFailedFromError: assign(({ event }) => ({
+        error: (isStorageQuotaFailure((event as { error?: unknown }).error)
+          ? 'journal-quota-exceeded'
+          : 'journal-write-failed') as PersistenceSaveErrorKind,
+        protecting: null,
+      })),
+      markOtherTab: assign({ protectedGeneration: null, error: 'other-tab' as const, protecting: null }),
+      recordProtecting: assign(({ context }) => ({ protecting: { identity: context.identity, generation: context.generation } })),
+      recordNavigation: assign(({ context, event }) =>
+        event.type === 'NAVIGATION.REQUESTED'
+          ? {
+              navigation: {
+                requestId: event.requestId,
+                intent: event.intent ?? null,
+                identity: context.identity,
+                generation: context.generation,
+              },
+              navigationBlock: null,
+              latestIntent: Math.max(context.latestIntent, event.intent ?? 0),
+            }
+          : {},
+      ),
+      blockNavigationEditor: assign(({ event }) => ({
+        navigationBlock: (event.type === 'NAVIGATION.REQUESTED' && event.editor === 'unavailable'
+          ? 'editor-unavailable'
+          : 'ime-composing') as PersistenceNavigationBlockReason,
+      })),
+      blockNavigationEdited: assign({ navigationBlock: 'edited-during-protection' as const }),
+      blockNavigationFromOutcome: assign(({ event }) => {
+        const output = (event as unknown as { output: NavigationOutcome }).output;
+        return {
+          navigationBlock: (output.result === 'protected' ? 'edited-during-protection' : output.result) as PersistenceNavigationBlockReason,
+        };
+      }),
+      markNavigationProtected: assign(({ context }) =>
+        context.identity && context.navigation ? { protectedGeneration: context.navigation.generation, error: null } : {},
+      ),
+      raiseDocumentObserved: raise({ type: 'OBSERVED.DOCUMENT' }),
+      raiseEditObserved: raise({ type: 'OBSERVED.EDIT' }),
+      raiseJournalFailed: raise(({ event }) => ({
+        type: 'OBSERVED.JOURNAL_FAILED' as const,
+        quota: (event as unknown as { output: NavigationOutcome }).output.result === 'journal-quota-exceeded',
+      })),
+      raiseOtherTab: raise({ type: 'OBSERVED.OTHER_TAB' }),
     },
   }).createMachine({
     id: 'persistenceSave',
-    initial: 'active',
-    context: ({ input }) => ({
-      identity: input.identity,
+    type: 'parallel',
+    context: {
+      identity: null,
       generation: 0,
       dirty: false,
-      remoteConflict: false,
-      protectedIdentity: null,
+      explicitSaveRequired: false,
+      sessionBlocked: false,
       protectedGeneration: null,
-      operationIdentity: null,
-      operationId: null,
-      operationGeneration: null,
-      reconcileReplay: false,
-      receiptId: null,
-      receiptGeneration: null,
-      error: '',
-      navigationRequestId: null,
-    }),
+      conflict: null,
+      operation: null,
+      recovered: null,
+      retryAfterGeneration: null,
+      error: null,
+      protecting: null,
+      exclusive: null,
+      navigation: null,
+      navigationBlock: null,
+      latestIntent: 0,
+    },
+    on: {
+      'RECOVERY.READY': { actions: ['acceptRecovery', 'raiseDocumentObserved'] },
+      'DOCUMENT.CLOSED': { actions: ['closeDocument', 'raiseDocumentObserved'] },
+      // Edits and session replacements for any document but the open one are late reports and are ignored.
+      'DRAFT.CHANGED': { guard: 'forCurrentDocument', actions: ['acceptEdit', 'raiseEditObserved'] },
+      'SESSION.REPLACED': { guard: 'forCurrentDocument', actions: ['acceptReplacement', 'raiseEditObserved'] },
+      'SESSION.BLOCKED': { actions: 'blockSession' },
+      'SESSION.RESUMED': { actions: 'resumeSession' },
+      'SAVE.CONFLICT.OBSERVED': { guard: 'forCurrentDocument', actions: 'observeConflict' },
+      'REMOTE.HEAD.OBSERVED': { guard: and(['remoteHeadMovedUnderDraft', not('serverIsSaving')]), actions: 'observeRemoteHead' },
+      'SAVE.CONFLICT.RESOLVED': { guard: 'forCurrentDocument', actions: 'resolveConflict' },
+      'EXCLUSIVE.REQUESTED': { guard: and(['exclusiveAllowedByContext', not('serverIsSaving')]), actions: 'beginExclusive' },
+      'EXCLUSIVE.RELEASED': { actions: 'releaseExclusive' },
+    },
     states: {
-      active: {
-        type: 'parallel',
+      journal: {
+        initial: 'protected',
+        on: {
+          // No `reenter` here: a re-entering transition on a region would restart every sibling region and abort a save in flight.
+          'OBSERVED.DOCUMENT': { target: '.protected' },
+          'OBSERVED.JOURNAL_FAILED': { target: '.failed', actions: 'markJournalFailed' },
+          'OBSERVED.OTHER_TAB': { target: '.other-tab', actions: 'markOtherTab' },
+        },
         states: {
-          journal: {
-            initial: 'unprotected',
-            states: {
-              unprotected: {
-                on: {
-                  'RECOVERY.READY': [
-                    { guard: 'readyDraftProtected', target: 'protected', actions: 'acceptReady' },
-                    { guard: 'readyNeedsProtection', target: 'protecting', actions: 'acceptReady' },
-                    { actions: 'acceptReady' },
-                  ],
-                  'DRAFT.CHANGED': { guard: 'matchingIdentity', target: 'protecting', actions: 'acceptDraftChange' },
-                  'DRAFT.PROTECTED': { guard: 'matchingIdentity', target: 'protected', actions: 'markDraftProtected' },
-                  'DRAFT.FAILED': { guard: 'matchingIdentity', target: 'failed', actions: 'markProtectionFailed' },
-                  'DRAFT.OTHER_TAB': { guard: 'matchingIdentity', target: 'other-tab', actions: 'markOtherTab' },
-                },
-              },
-              protecting: {
-                invoke: {
-                  src: 'protectDraft',
-                  input: ({ context }) => ({ identity: context.identity, generation: context.generation, dirty: context.dirty }),
-                  onDone: [
-                    {
-                      guard: ({ event }) => event.output === 'other-tab',
-                      target: 'other-tab',
-                      actions: assign(({ context }) => ({
-                        protectedIdentity: context.identity,
-                        protectedGeneration: null,
-                        error: 'A newer recovery draft belongs to another tab',
-                      })),
-                    },
-                    {
-                      target: 'protected',
-                      actions: assign(({ context }) => ({
-                        protectedIdentity: context.identity,
-                        protectedGeneration: context.generation,
-                        error: '',
-                      })),
-                    },
-                  ],
-                  onError: { target: 'failed', actions: assign(({ event }) => ({ error: String(event.error) })) },
-                },
-                on: {
-                  'RECOVERY.READY': [
-                    { guard: 'readyDraftProtected', target: 'protected', actions: 'acceptReady' },
-                    { guard: 'readyNeedsProtection', target: 'protecting', reenter: true, actions: 'acceptReady' },
-                    { target: 'unprotected', actions: 'acceptReady' },
-                  ],
-                  'DRAFT.CHANGED': { guard: 'matchingIdentity', target: 'protecting', reenter: true, actions: 'acceptDraftChange' },
-                  'DRAFT.PROTECTED': { guard: 'matchingIdentity', target: 'protected', actions: 'markDraftProtected' },
-                  'DRAFT.FAILED': { guard: 'matchingIdentity', target: 'failed', actions: 'markProtectionFailed' },
-                  'DRAFT.OTHER_TAB': { guard: 'matchingIdentity', target: 'other-tab', actions: 'markOtherTab' },
-                },
-              },
-              protected: {
-                on: {
-                  'RECOVERY.READY': [
-                    { guard: 'readyDraftProtected', actions: 'acceptReady' },
-                    { guard: 'readyNeedsProtection', target: 'protecting', actions: 'acceptReady' },
-                    { target: 'unprotected', actions: 'acceptReady' },
-                  ],
-                  'DRAFT.CHANGED': { guard: 'matchingIdentity', target: 'protecting', actions: 'acceptDraftChange' },
-                  'DRAFT.PROTECTED': { guard: 'matchingIdentity', target: 'protected', actions: 'markDraftProtected' },
-                  'DRAFT.FAILED': { guard: 'matchingIdentity', target: 'failed', actions: 'markProtectionFailed' },
-                  'DRAFT.OTHER_TAB': { guard: 'matchingIdentity', target: 'other-tab', actions: 'markOtherTab' },
-                },
-              },
-              failed: {
-                on: {
-                  'RECOVERY.READY': [
-                    { guard: 'readyDraftProtected', target: 'protected', actions: 'acceptReady' },
-                    { guard: 'readyNeedsProtection', target: 'protecting', actions: 'acceptReady' },
-                    { target: 'unprotected', actions: 'acceptReady' },
-                  ],
-                  'DRAFT.CHANGED': { guard: 'matchingIdentity', target: 'protecting', actions: 'acceptDraftChange' },
-                  'DRAFT.PROTECTED': { guard: 'matchingIdentity', target: 'protected', actions: 'markDraftProtected' },
-                  'DRAFT.OTHER_TAB': { guard: 'matchingIdentity', target: 'other-tab', actions: 'markOtherTab' },
-                  'DRAFT.FAILED': { guard: 'matchingIdentity', actions: 'markProtectionFailed' },
-                },
-              },
-              'other-tab': {
-                on: {
-                  'RECOVERY.READY': [
-                    { guard: 'readyDraftProtected', target: 'protected', actions: 'acceptReady' },
-                    { guard: 'readyNeedsProtection', target: 'protecting', actions: 'acceptReady' },
-                    { target: 'unprotected', actions: 'acceptReady' },
-                  ],
-                  'DRAFT.CHANGED': { guard: 'matchingIdentity', actions: 'acceptDraftChange' },
-                  'DRAFT.PROTECTED': { guard: 'matchingIdentity', target: 'protected', actions: 'markDraftProtected' },
-                  'DRAFT.FAILED': { guard: 'matchingIdentity', target: 'failed', actions: 'markProtectionFailed' },
-                  'DRAFT.OTHER_TAB': { guard: 'matchingIdentity', actions: 'markOtherTab' },
-                },
-              },
+          protected: {
+            always: { guard: 'needsProtection', target: 'protecting' },
+            on: { 'OBSERVED.EDIT': { guard: 'needsProtection', target: 'protecting' } },
+          },
+          protecting: {
+            entry: 'recordProtecting',
+            always: { guard: 'protectedNow', target: 'protected' },
+            invoke: {
+              src: 'protectDraft',
+              input: ({ context }) => ({
+                identity: context.identity as PersistenceSaveIdentity,
+                generation: context.generation,
+                dirty: context.dirty,
+                explicitSaveRequired: context.explicitSaveRequired,
+              }),
+              onDone: [
+                { guard: 'protectedOtherTab', target: 'other-tab', actions: 'markOtherTab' },
+                { target: 'protected', actions: 'markProtected' },
+              ],
+              onError: [
+                { guard: 'abortedAndStale', target: 'protecting', reenter: true },
+                { target: 'failed', actions: 'markJournalFailedFromError' },
+              ],
+            },
+            on: {
+              'OBSERVED.EDIT': { guard: 'protectionStale', target: 'protecting', reenter: true },
             },
           },
-          server: {
-            initial: 'idle',
-            states: {
-              idle: {
-                on: {
-                  'RECOVERY.READY': [
-                    {
-                      guard: ({ event }) =>
-                        event.type === 'RECOVERY.READY' && event.recovery === 'pending-save' && Boolean(event.operationId),
-                      target: 'saving',
-                      actions: 'acceptReady',
-                    },
-                    { guard: 'recoveredConflict', target: 'conflict', actions: 'acceptReady' },
-                    { actions: 'acceptReady' },
-                  ],
-                  'SAVE.CONFLICT.OBSERVED': { target: 'conflict', actions: 'observeConflict' },
-                  'SAVE.MANUAL': { guard: 'canSaveCurrentGeneration', target: 'saving', actions: 'setManualOperation' },
-                },
-              },
-              saving: {
-                invoke: {
-                  src: 'saveOperation',
-                  input: ({ context }) => ({
-                    identity: context.operationIdentity ?? context.identity,
-                    operationId: context.operationId ?? generatedOperationId(),
-                    generation: context.operationGeneration ?? context.generation,
-                    reconcileReplay: context.reconcileReplay,
-                  }),
-                  onDone: [
-                    {
-                      guard: ({ context, event }) => outcomeIsCurrent(context, event.output) && event.output.kind === 'confirmed',
-                      target: 'confirmed',
-                      actions: assign(({ context, event }) =>
-                        event.output.kind === 'confirmed'
-                          ? {
-                              operationIdentity: event.output.identity,
-                              operationId: event.output.operationId,
-                              operationGeneration: event.output.generation,
-                              receiptId: event.output.receiptId,
-                              receiptGeneration: event.output.generation,
-                              error: '',
-                            }
-                          : {},
-                      ),
-                    },
-                    {
-                      guard: ({ context, event }) => outcomeIsCurrent(context, event.output) && event.output.kind === 'conflict',
-                      target: 'conflict',
-                      actions: assign(() => ({ error: 'PostgreSQL reported a revision conflict' })),
-                    },
-                    {
-                      guard: ({ context, event }) => outcomeIsCurrent(context, event.output) && event.output.kind === 'unknown',
-                      target: 'unknown',
-                      actions: assign(() => ({ error: 'Save result is unknown; retry the same operation identity' })),
-                    },
-                    {
-                      guard: ({ context, event }) => context.remoteConflict && matchesOperation(context, event.output),
-                      target: 'conflict',
-                      actions: 'clearSupersededOperation',
-                    },
-                    {
-                      guard: ({ context, event }) =>
-                        Boolean(
-                          context.operationIdentity &&
-                            context.operationId &&
-                            context.operationGeneration !== null &&
-                            sameIdentity(context.identity, context.operationIdentity) &&
-                            !matchesOperation(context, event.output),
-                        ),
-                      target: 'saving',
-                      reenter: true,
-                    },
-                    {
-                      target: 'idle',
-                      actions: assign(({ context, event }) =>
-                        matchesOperation(context, event.output)
-                          ? { operationIdentity: null, operationId: null, operationGeneration: null, reconcileReplay: false }
-                          : {},
-                      ),
-                    },
-                  ],
-                },
-                on: {
-                  'RECOVERY.READY': { actions: 'acceptReady' },
-                  'SAVE.CONFLICT.OBSERVED': { actions: 'observeConflict' },
-                },
-              },
-              confirmed: {
-                on: {
-                  'DRAFT.CHANGED': { target: 'idle', actions: 'acceptDraftChange' },
-                  'SAVE.MANUAL': { guard: 'canSaveCurrentGeneration', target: 'saving', actions: 'setManualOperation' },
-                  'SAVE.CONFLICT.OBSERVED': { target: 'conflict', actions: 'observeConflict' },
-                  'RECOVERY.READY': [
-                    {
-                      guard: ({ event }) =>
-                        event.type === 'RECOVERY.READY' && event.recovery === 'pending-save' && Boolean(event.operationId),
-                      target: 'saving',
-                      actions: 'acceptReady',
-                    },
-                    { guard: 'recoveredConflict', target: 'conflict', actions: 'acceptReady' },
-                    { target: 'idle', actions: 'acceptReady' },
-                  ],
-                },
-              },
-              unknown: {
-                on: {
-                  'SAVE.RETRY': { guard: 'hasPendingOperation', target: 'saving', actions: assign({ reconcileReplay: true }) },
-                  'SAVE.MANUAL': { guard: 'canSaveCurrentGeneration', target: 'saving', actions: 'setManualOperation' },
-                  'DRAFT.CHANGED': { actions: 'acceptDraftChange' },
-                  'RECOVERY.READY': [
-                    {
-                      guard: ({ event }) =>
-                        event.type === 'RECOVERY.READY' && event.recovery === 'pending-save' && Boolean(event.operationId),
-                      target: 'saving',
-                      actions: 'acceptReady',
-                    },
-                    { guard: 'recoveredConflict', target: 'conflict', actions: 'acceptReady' },
-                    { target: 'idle', actions: 'acceptReady' },
-                  ],
-                  'SAVE.CONFLICT.OBSERVED': { actions: 'observeConflict' },
-                },
-              },
-              conflict: {
-                on: {
-                  'SAVE.CONFLICT.OBSERVED': { actions: 'observeConflict' },
-                  'SAVE.CONFLICT.RESOLVED': { target: 'idle', actions: 'clearConflict' },
-                  'DRAFT.CHANGED': { actions: 'acceptDraftChange' },
-                  'RECOVERY.READY': [
-                    {
-                      guard: ({ event }) =>
-                        event.type === 'RECOVERY.READY' && event.recovery === 'pending-save' && Boolean(event.operationId),
-                      target: 'saving',
-                      actions: 'acceptReady',
-                    },
-                    { guard: 'recoveredConflict', target: 'conflict', actions: 'acceptReady' },
-                    { target: 'idle', actions: 'acceptReady' },
-                  ],
-                },
-              },
+          failed: {
+            always: { guard: 'protectedNow', target: 'protected' },
+            on: {
+              'OBSERVED.EDIT': { guard: 'needsProtection', target: 'protecting' },
+              'PROTECTION.RETRY': { guard: 'canRetryProtection', target: 'protecting', reenter: true },
             },
           },
-          navigation: {
-            initial: 'idle',
-            states: {
-              idle: { on: { 'NAVIGATION.REQUESTED': { target: 'requested', actions: 'setNavigationRequest' } } },
-              requested: {
-                on: {
-                  'NAVIGATION.BLOCKED': {
-                    guard: ({ context, event }) => event.type === 'NAVIGATION.BLOCKED' && event.requestId === context.navigationRequestId,
-                    target: 'blocked',
-                  },
-                  'NAVIGATION.ALLOWED': {
-                    guard: ({ context, event }) => event.type === 'NAVIGATION.ALLOWED' && event.requestId === context.navigationRequestId,
-                    target: 'allowed',
-                  },
-                  'NAVIGATION.REQUESTED': { target: 'requested', reenter: true, actions: 'setNavigationRequest' },
-                },
-              },
-              blocked: { on: { 'NAVIGATION.REQUESTED': { target: 'requested', actions: 'setNavigationRequest' } } },
-              allowed: { on: { 'NAVIGATION.REQUESTED': { target: 'requested', actions: 'setNavigationRequest' } } },
+          // An edit stays in the editor; the stored recovery record of the other tab is never overwritten.
+          'other-tab': {
+            always: { guard: 'protectedNow', target: 'protected' },
+            on: { 'OBSERVED.EDIT': {} },
+          },
+        },
+      },
+      server: {
+        initial: 'idle',
+        on: {
+          'OBSERVED.DOCUMENT': { target: '.idle', actions: 'dropOperationOfAnotherDocument' },
+        },
+        states: {
+          idle: {
+            always: [
+              { guard: 'hasConflict', target: 'conflict' },
+              { guard: 'resumeRecovered', target: 'saving', actions: 'beginRecoveredOperation' },
+              { guard: 'eligibleForAutomaticSave', target: 'waiting' },
+            ],
+            on: {
+              'SAVE.MANUAL': { guard: 'canSaveManually', target: 'saving', actions: 'beginManualOperation' },
+            },
+          },
+          waiting: {
+            always: [
+              { guard: 'hasConflict', target: 'conflict' },
+              { guard: not('eligibleForAutomaticSave'), target: 'idle' },
+            ],
+            // Another edit starts the wait over; it can never save an older generation.
+            on: {
+              'OBSERVED.EDIT': { target: 'waiting', reenter: true },
+              'SAVE.MANUAL': { guard: 'canSaveManually', target: 'saving', actions: 'beginManualOperation' },
+            },
+            after: {
+              AUTOSAVE: { guard: 'eligibleForAutomaticSave', target: 'saving', actions: 'beginAutomaticOperation' },
+            },
+          },
+          saving: {
+            invoke: {
+              src: 'saveOperation',
+              input: ({ context }) => context.operation as PersistenceSaveOperation,
+              onDone: [
+                { guard: 'outcomeUnmatched', target: 'idle' },
+                { guard: 'isConfirmed', target: 'idle', actions: 'settleConfirmed' },
+                { guard: 'isConflict', target: 'idle', actions: 'settleConflict' },
+                { guard: 'unknownForOpenDocument', target: 'unknown', actions: 'settleUnknown' },
+                { target: 'idle', actions: 'settleUnknown' },
+              ],
+            },
+            // The started operation outlives a document switch; the switch is applied once it settles.
+            on: { 'OBSERVED.DOCUMENT': {} },
+          },
+          unknown: {
+            on: {
+              'SAVE.RETRY': { guard: 'canRetry', target: 'saving', actions: 'beginRetry' },
+              'SAVE.MANUAL': { guard: 'canSaveManually', target: 'saving', actions: 'beginManualOperation' },
+            },
+            always: [
+              { guard: 'hasConflict', target: 'conflict' },
+              { guard: 'newerEditAfterFailure', target: 'waiting' },
+            ],
+          },
+          conflict: {
+            always: { guard: 'noConflict', target: 'idle' },
+            on: {
+              'SAVE.MANUAL': { guard: 'canSaveManually', target: 'saving', actions: 'beginManualOperation' },
             },
           },
         },
       },
+      navigation: {
+        initial: 'idle',
+        on: {
+          'NAVIGATION.REQUESTED': [
+            // An older selection never overrides the state of a newer one; its caller reads `superseded`.
+            { guard: 'nextIntentIsStale', actions: [] },
+            { guard: 'navigationEditorNotReady', target: '.blocked', actions: ['recordNavigation', 'blockNavigationEditor'] },
+            { target: '.protecting', actions: 'recordNavigation' },
+          ],
+          'OBSERVED.DOCUMENT': { target: '.idle' },
+        },
+        states: {
+          idle: {},
+          protecting: {
+            invoke: {
+              src: 'protectNavigation',
+              input: ({ context }) => ({
+                requestId: (context.navigation as NavigationRequest).requestId,
+                identity: context.identity,
+                generation: context.generation,
+                dirty: context.dirty,
+                explicitSaveRequired: context.explicitSaveRequired,
+              }),
+              onDone: [
+                { guard: 'navigationCovered', target: 'allowed', actions: 'markNavigationProtected' },
+                { guard: 'navigationJournalFailed', target: 'blocked', actions: ['blockNavigationFromOutcome', 'raiseJournalFailed'] },
+                { guard: 'navigationOtherTab', target: 'blocked', actions: ['blockNavigationFromOutcome', 'raiseOtherTab'] },
+                { target: 'blocked', actions: 'blockNavigationFromOutcome' },
+              ],
+            },
+            on: {
+              // An edit after the request makes the protection stale; the grant is never reused.
+              'OBSERVED.EDIT': { target: 'blocked', actions: 'blockNavigationEdited' },
+              // A newer request replaces this one. It restarts only this region, so the older protection is aborted.
+              'NAVIGATION.REQUESTED': [
+                { guard: 'nextIntentIsStale', actions: [] },
+                { guard: 'navigationEditorNotReady', target: 'blocked', actions: ['recordNavigation', 'blockNavigationEditor'] },
+                { target: 'protecting', reenter: true, actions: 'recordNavigation' },
+              ],
+            },
+          },
+          allowed: { on: { 'OBSERVED.EDIT': { target: 'idle' } } },
+          blocked: {},
+        },
+      },
     },
   });
+}
+
+export type PersistenceSaveMachine = ReturnType<typeof createPersistenceSaveMachine>;
+export type PersistenceSaveSnapshot = SnapshotFrom<PersistenceSaveMachine>;
+
+export type PersistenceSaveStatus = 'idle' | 'saving' | 'saved' | 'failed';
+export type PersistenceProtection = 'protected' | 'pending' | 'failed' | 'other-tab';
+
+/** What the display layer may read. It is derived from the machine and holds nothing of its own. */
+export interface PersistenceSaveProjection {
+  identity: PersistenceSaveIdentity | null;
+  dirty: boolean;
+  save: PersistenceSaveStatus;
+  protection: PersistenceProtection;
+  /** `undefined` when there is no conflict; `null` while the conflicting head could not be confirmed. */
+  conflictRevisionId: string | null | undefined;
+  error: PersistenceSaveErrorKind | null;
+  explicitSaveRequired: boolean;
+  /** A started save operation of the open document whose receipt is not yet reconciled. */
+  operationPending: boolean;
+  exclusive: PersistenceExclusiveKind | null;
+  /** The machine's own answer to "would a manual save be accepted now". */
+  canSaveManually: boolean;
+  /** Nothing is unsent, in flight, undecided or in conflict, so the text may be replaced from PostgreSQL. */
+  settled: boolean;
+}
+
+const projections = new WeakMap<object, PersistenceSaveProjection>();
+
+export function selectPersistenceSaveProjection(snapshot: PersistenceSaveSnapshot): PersistenceSaveProjection {
+  const cached = projections.get(snapshot);
+  if (cached) return cached;
+  const { context } = snapshot;
+  const operationOfOpenDocument = sameIdentity(context.operation?.identity, context.identity);
+  const saving = snapshot.matches({ server: 'saving' }) && operationOfOpenDocument;
+  const protection: PersistenceProtection = snapshot.matches({ journal: 'failed' })
+    ? 'failed'
+    : snapshot.matches({ journal: 'other-tab' })
+      ? 'other-tab'
+      : snapshot.matches({ journal: 'protected' }) && !(context.identity && context.protectedGeneration !== context.generation)
+        ? 'protected'
+        : 'pending';
+  const failed = context.error !== null || snapshot.matches({ server: 'unknown' }) || snapshot.matches({ server: 'conflict' });
+  const projection: PersistenceSaveProjection = {
+    identity: context.identity,
+    dirty: context.dirty,
+    save: saving ? 'saving' : failed ? 'failed' : context.dirty ? 'idle' : 'saved',
+    protection,
+    conflictRevisionId: context.conflict ? context.conflict.revisionId : undefined,
+    error: context.error,
+    explicitSaveRequired: context.explicitSaveRequired,
+    operationPending: operationOfOpenDocument,
+    exclusive: context.exclusive && sameIdentity(context.exclusive.identity, context.identity) ? context.exclusive.kind : null,
+    canSaveManually: context.identity ? snapshot.can({ type: 'SAVE.MANUAL', identity: context.identity }) : false,
+    settled:
+      context.identity !== null &&
+      !context.dirty &&
+      context.conflict === null &&
+      context.operation === null &&
+      context.recovered === null &&
+      context.exclusive === null &&
+      !snapshot.matches({ server: 'saving' }) &&
+      protection === 'protected' &&
+      context.error === null,
+  };
+  projections.set(snapshot, projection);
+  return projection;
+}
+
+export function persistenceSaveProjectionEqual(left: PersistenceSaveProjection, right: PersistenceSaveProjection): boolean {
+  return (
+    (left.identity === null ? right.identity === null : sameIdentity(left.identity, right.identity)) &&
+    left.dirty === right.dirty &&
+    left.save === right.save &&
+    left.protection === right.protection &&
+    left.conflictRevisionId === right.conflictRevisionId &&
+    left.error === right.error &&
+    left.explicitSaveRequired === right.explicitSaveRequired &&
+    left.operationPending === right.operationPending &&
+    left.exclusive === right.exclusive &&
+    left.canSaveManually === right.canSaveManually &&
+    left.settled === right.settled
+  );
+}
+
+export type PersistenceNavigationResult =
+  | { state: 'pending' }
+  | { state: 'allowed' }
+  | { state: 'blocked'; reason: PersistenceNavigationBlockReason };
+
+/**
+ * The result of one navigation request, read from the machine's final state.
+ * A request that is no longer the machine's current one is `superseded`.
+ */
+export function selectPersistenceNavigationResult(snapshot: PersistenceSaveSnapshot, requestId: string): PersistenceNavigationResult {
+  const { context } = snapshot;
+  if (context.navigation?.requestId !== requestId) return { state: 'blocked', reason: 'superseded' };
+  if (snapshot.matches({ navigation: 'protecting' })) return { state: 'pending' };
+  if (snapshot.matches({ navigation: 'allowed' })) return { state: 'allowed' };
+  if (snapshot.matches({ navigation: 'blocked' })) return { state: 'blocked', reason: context.navigationBlock ?? 'superseded' };
+  return { state: 'blocked', reason: 'superseded' };
 }
