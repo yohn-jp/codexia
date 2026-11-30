@@ -1496,11 +1496,15 @@ export function PersistenceWorkspace({
 
   // A manual save is a request to the machine. Whether it is accepted (protected generation, no conflict,
   // not already saving, authenticated) is the machine's guard; the answer is read from its projection.
-  const saveDocument = useCallback((): void => {
-    const current = activeRef.current;
-    if (!current) return;
-    saveActor.send({ type: 'SAVE.MANUAL', identity: { projectId: current.document.projectId, documentId: current.document.id } });
-  }, [saveActor]);
+  const saveDocument = useCallback(
+    (request: 'save' | 'retry'): void => {
+      const current = activeRef.current;
+      if (!current) return;
+      const identity = { projectId: current.document.projectId, documentId: current.document.id };
+      saveActor.send(request === 'retry' ? { type: 'SAVE.RETRY', identity } : { type: 'SAVE.MANUAL', identity });
+    },
+    [saveActor],
+  );
 
   async function createProject(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -3521,7 +3525,7 @@ export function PersistenceWorkspace({
               type="button"
               data-ux-control="WRT-01.A"
               data-ux-control-alias="REC-01.B"
-              onClick={() => void saveDocument()}
+              onClick={() => saveDocument(saveProjection.save === 'failed' && pendingSaveForDisplay ? 'retry' : 'save')}
               disabled={!saveProjection.canSaveManually}
             >
               {saveProjection.save === 'failed' && pendingSaveForDisplay

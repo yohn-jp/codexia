@@ -64,14 +64,13 @@ export interface PersistenceSaveOperation {
 export type PersistenceSaveServiceResult =
   | {
       kind: 'confirmed';
-      receiptId: string;
       /** Present only when the session of this operation was the open document and was rebased. */
       rebase?: PersistenceSessionRebase;
       /** The receipt is confirmed but the head moved past it while newer local text exists. */
       conflictRevisionId?: string;
     }
   | { kind: 'conflict'; revisionId: string | null; failure?: 'journal' }
-  | { kind: 'unknown'; failure: 'save-failed' | 'receipt-unreconciled'; rebase?: PersistenceSessionRebase; conflictRevisionId?: string };
+  | { kind: 'unknown'; failure: 'save-failed' | 'receipt-unreconciled'; conflictRevisionId?: string };
 
 export type PersistenceNavigationProtectionResult =
   | { result: 'protected' }
@@ -182,7 +181,6 @@ type SaveOutcome =
   | {
       kind: 'confirmed';
       operation: PersistenceSaveOperation;
-      receiptId: string;
       rebase?: PersistenceSessionRebase;
       conflictRevisionId?: string;
     }
@@ -191,7 +189,6 @@ type SaveOutcome =
       kind: 'unknown';
       operation: PersistenceSaveOperation;
       failure: 'save-failed' | 'receipt-unreconciled';
-      rebase?: PersistenceSessionRebase;
       conflictRevisionId?: string;
     };
 
@@ -571,11 +568,9 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
         // The operation stays for the open document so it can be re-checked under the same ID.
         // For another document the journal keeps it and a reopen recovers it.
         if (!open) return { operation: null };
-        const rebase = output.rebase ? applyRebase(output.rebase) : {};
         return {
           error: output.failure,
-          retryAfterGeneration: output.rebase ? output.rebase.generation : context.generation,
-          ...rebase,
+          retryAfterGeneration: context.generation,
           ...(output.conflictRevisionId ? { conflict: { revisionId: output.conflictRevisionId } } : {}),
         };
       }),
