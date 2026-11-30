@@ -2358,3 +2358,89 @@ preparedAuthorTest("closing the Revision history abandons the page that is still
   expect(abandoned[0]).toMatch(/ABORTED/u);
   await expect(page.getByRole("status").filter({ hasText: "古いRevision履歴を読み込んでいます。" })).toHaveCount(0);
 });
+
+preparedAuthorTest("a Knowledge write that finishes after the author selected another node does not cancel the new selection's reads", async ({ page, authorizeAuthor }) => {
+  const fixture = await createOAuthWritingFixture(authorizeAuthor, page, "desktop", `Feature ownership stale write ${crypto.randomUUID()}`);
+  const [nodeA, nodeB] = await seedOwnershipNodes(fixture.project.id, ["Write A", "Write B"]);
+  await page.reload();
+  await authorizeAuthor("desktop", page, { continueCurrentPage: true });
+  await openResearchInspector(page);
+  const list = page.locator(".pg-knowledge-list");
+  await expect(list.locator("li")).toHaveCount(2);
+  const detail = page.getByRole("region", { name: "Knowledge詳細" });
+
+  await list.locator("li").filter({ hasText: "Write A" }).getByRole("button").first().click();
+  await expect(detail.getByRole("heading", { name: "Write A", exact: true })).toBeVisible();
+  await detail.locator("summary").filter({ hasText: "別名を追加" }).click();
+  await detail.getByLabel("別名候補", { exact: true }).fill("late alias");
+
+  const projectApi = `/api/v1/persistence/projects/${fixture.project.id}`;
+  let releaseWrite!: () => void;
+  let writeHeld!: () => void;
+  const writeGate = new Promise<void>(resolve => { releaseWrite = resolve; });
+  const writeReached = new Promise<void>(resolve => { writeHeld = resolve; });
+  await page.route(url => url.pathname === `${projectApi}/nodes/${nodeA}/aliases`, async route => {
+    writeHeld();
+    await writeGate;
+    await route.continue();
+  });
+  let releaseRead!: () => void;
+  let readHeld!: () => void;
+  const readGate = new Promise<void>(resolve => { releaseRead = resolve; });
+  const readReached = new Promise<void>(resolve => { readHeld = resolve; });
+  await detail.getByRole("button", { name: "別名候補を追加" }).click();
+  await writeReached;
+
+  // The author moves to B while A's write is on its way, and B's own detail read is still waiting.
+  await page.route(url => url.pathname === `${projectApi}/nodes/${nodeB}`, async route => {
+    readHeld();
+    await readGate;
+    await route.continue();
+  });
+  await list.locator("li").filter({ hasText: "Write B" }).getByRole("button").first().click();
+  await readReached;
+  const readsOfA: string[] = [];
+  page.on("request", request => {
+    const { pathname } = new URL(request.url());
+    if (request.method() === "GET" && pathname.startsWith(`${projectApi}/nodes/${nodeA}`)) readsOfA.push(pathname);
+  });
+  // A's write succeeds now. It was sent, so it is kept; it must not abandon B's read or start reads of A.
+  releaseWrite();
+  await page.waitForTimeout(800);
+  releaseRead();
+  await expect(page.getByRole("status").filter({ hasText: "Knowledge詳細を読み込んでいます。" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Knowledgeの根拠" })).toContainText("このKnowledgeにリンクされた根拠はありません。");
+  expect(readsOfA).toEqual([]);
+});
+
+preparedAuthorTest("a Revision history page that was waiting when the session was lost is gone after the same author resumes", async ({ page, authorizeAuthor }) => {
+  const { second } = await createOAuthWritingFixture(authorizeAuthor, page, "desktop", undefined, "Before.");
+  let held!: () => void;
+  const reached = new Promise<void>(resolve => { held = resolve; });
+  const holdRevisions = async () => {
+    held();
+    await new Promise(() => undefined);
+  };
+  const revisionsUrl = (url: URL) => /\/documents\/[^/]+\/revisions$/u.test(url.pathname);
+  await page.route(revisionsUrl, holdRevisions);
+  await openRevisionHistory(page);
+  await reached;
+  await expect(page.getByRole("status").filter({ hasText: "古いRevision履歴を読み込んでいます。" })).toBeVisible();
+  // The session is lost while that page is still waiting; the answer for it never arrives.
+  const expire = (route: Route) => route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ error: "Authentication required", code: "UNAUTHORIZED" }) });
+  const apiUrl = (url: URL) => url.pathname.startsWith("/api/") && !url.pathname.startsWith("/api/auth/") && !url.pathname.includes("/oauth") && !revisionsUrl(url);
+  await page.route(apiUrl, expire);
+  await outlineDocument(page, second.id).click({ timeout: 5_000 }).catch(() => undefined);
+  await expect(page.getByRole("heading", { name: "認証・接続を再確認してください" })).toBeVisible();
+  await page.unroute(apiUrl, expire);
+  await page.getByRole("button", { name: "再試行", exact: true }).click({ timeout: 15_000 });
+  await expect(page.getByRole("heading", { name: "認証・接続を再確認してください" })).toBeHidden();
+  // The same author resumed on the same document and head. The list that waited for the lost session is not
+  // left open and loading; the waiting request was abandoned, so a new read can proceed.
+  await expect(page.getByRole("status").filter({ hasText: "古いRevision履歴を読み込んでいます。" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Revision履歴", exact: true })).toHaveCount(0);
+  await page.unroute(revisionsUrl, holdRevisions);
+  await openRevisionHistory(page);
+  await expect(page.getByRole("region", { name: "Revision履歴", exact: true })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "古いRevision履歴を読み込んでいます。" })).toHaveCount(0);
+});

@@ -30,6 +30,12 @@ export interface OutlineListeners {
   readonly onLoaded: (projectId: string, documents: PersistenceDocument[]) => void;
 }
 
+export interface OutlineRead {
+  readonly documents: PersistenceDocument[];
+  /** Adopts the list if this read is still the newest of its project. Returns whether it was adopted. */
+  commit(): boolean;
+}
+
 export interface Outline {
   readonly documents: PersistenceDocument[];
   /** The project whose list `documents` is; empty while the list is being read or could not be read. */
@@ -38,14 +44,16 @@ export interface Outline {
   readonly loading: boolean;
   /** Reads the list again after a change in the project (an applied ChangeSet, a new note). */
   refresh(): void;
-  /** The one read of a project's documents. Resolves with the list and applies nothing. */
-  fetch(projectId: string): Promise<PersistenceDocument[]>;
-  /** Shows a list that `fetch` returned, if the outline is still on that project. */
-  commit(projectId: string, documents: PersistenceDocument[]): void;
-  /** The list could not be read after a change that was committed: the outline is not ready. */
+  /**
+   * Reads a project's documents for a workflow that changed them. There is one read at a time: a newer read
+   * (this one, or the outline's own) abandons the older, and only the newest result is adopted. With
+   * `apply: false` the result is held until `commit()`, for a workflow that must protect the open manuscript
+   * first; `commit()` adopts it only while it is still the newest read. Resolves with the read, or null when it
+   * failed (after showing `failurePrefix` and the reason) or was replaced.
+   */
+  read(projectId: string, options: { failurePrefix: string; apply: boolean }): Promise<OutlineRead | null>;
+  /** The list could not be shown after a change that was committed. `keepReady` leaves the adopted list in place. */
   fail(projectId: string, message: string, keepReady?: boolean): void;
-  /** `fetch` and `commit`, or `fail` with `failurePrefix` and the reason. Resolves with the list, or null. */
-  readAfterChange(projectId: string, failurePrefix: string): Promise<PersistenceDocument[] | null>;
   /** Clears the message of the last read. */
   clearError(): void;
   readonly view: {
@@ -81,6 +89,52 @@ export function useOutline(coordinator: WorkspaceAuthoringCoordinator, scope: Ou
   const onStart = useEffectEvent(listeners.onStart);
   const onLoaded = useEffectEvent(listeners.onLoaded);
 
+  // Every read of the list goes through here. A newer read abandons the older; a result is adopted only while it
+  // is the newest, the session is live and the project has not changed since it started.
+  const run = useCallback(
+    (target: string, failurePrefix: string | null, apply: boolean): Promise<OutlineRead | null> => {
+      controllerRef.current?.abort();
+      const controller = new AbortController();
+      controllerRef.current = controller;
+      const epoch = projectEpochRef.current;
+      const isNewest = () =>
+        controllerRef.current === controller &&
+        !controller.signal.aborted &&
+        projectEpochRef.current === epoch &&
+        !coordinator.isSessionBlocked();
+      setLoading(true);
+      return api
+        .persistenceDocuments(target, undefined, controller.signal)
+        .then(result => {
+          if (!isNewest()) return null;
+          const adopt = (): boolean => {
+            if (!isNewest()) return false;
+            setDocuments(result.documents);
+            setReadyProject(target);
+            setError('');
+            return true;
+          };
+          if (apply && adopt()) onLoaded(target, result.documents);
+          return { documents: result.documents, commit: apply ? () => isNewest() : adopt };
+        })
+        .catch((cause: unknown) => {
+          if (isNewest()) {
+            setReadyProject('');
+            setError(`${failurePrefix ?? ''}${cause instanceof Error ? cause.message : '作品の内容を読み込めませんでした。'}`);
+          }
+          return null;
+        })
+        .finally(() => {
+          // The newest read ends the loading state; an older one that was replaced leaves it to its replacement.
+          if (controllerRef.current === controller) {
+            controllerRef.current = null;
+            setLoading(false);
+          }
+        });
+    },
+    [coordinator],
+  );
+
   const start = useCallback(() => {
     controllerRef.current?.abort();
     controllerRef.current = null;
@@ -93,30 +147,14 @@ export function useOutline(coordinator: WorkspaceAuthoringCoordinator, scope: Ou
       onStart('', true);
       return;
     }
-    const controller = new AbortController();
-    controllerRef.current = controller;
-    setLoading(true);
     const changed = loadedProjectRef.current !== projectId;
     onStart(projectId, changed);
     if (changed) {
       loadedProjectRef.current = projectId;
       setDocuments([]);
     }
-    void api
-      .persistenceDocuments(projectId, undefined, controller.signal)
-      .then(result => {
-        if (controller.signal.aborted || coordinator.isSessionBlocked()) return;
-        setDocuments(result.documents);
-        setReadyProject(projectId);
-        onLoaded(projectId, result.documents);
-      })
-      .catch((cause: unknown) => {
-        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : '作品の内容を読み込めませんでした。');
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-  }, [coordinator, projectId]);
+    void run(projectId, null, true);
+  }, [projectId, run]);
 
   // The list follows its key. Leaving it, losing the session or unmounting abandons the read.
   useEffect(() => {
@@ -139,41 +177,21 @@ export function useOutline(coordinator: WorkspaceAuthoringCoordinator, scope: Ou
     if (!coordinator.isSessionBlocked()) start();
   }, [coordinator, start]);
 
-  const fetchDocuments = useCallback(async (target: string) => (await api.persistenceDocuments(target)).documents, []);
-
-  const commit = useCallback(
-    (target: string, next: PersistenceDocument[]) => {
-      if (target !== projectId) return;
-      setDocuments(next);
-      setReadyProject(target);
-      setError('');
+  const read = useCallback(
+    (target: string, options: { failurePrefix: string; apply: boolean }) => {
+      if (target !== projectId || coordinator.isSessionBlocked()) return Promise.resolve(null);
+      return run(target, options.failurePrefix, options.apply);
     },
-    [projectId],
+    [coordinator, projectId, run],
   );
 
   const fail = useCallback(
     (target: string, message: string, keepReady = false) => {
-      if (target !== projectId) return;
+      if (target !== projectId || coordinator.isSessionBlocked()) return;
       if (!keepReady) setReadyProject('');
       setError(message);
     },
-    [projectId],
-  );
-
-  const readAfterChange = useCallback(
-    async (target: string, failurePrefix: string): Promise<PersistenceDocument[] | null> => {
-      const epoch = projectEpochRef.current;
-      try {
-        const next = await fetchDocuments(target);
-        if (projectEpochRef.current !== epoch) return null;
-        commit(target, next);
-        return next;
-      } catch (cause) {
-        if (projectEpochRef.current === epoch) fail(target, `${failurePrefix}${cause instanceof Error ? cause.message : ''}`);
-        return null;
-      }
-    },
-    [commit, fail, fetchDocuments],
+    [projectId, coordinator],
   );
 
   // The ancestors of the selected document are expanded once per selection and tree shape, so that opening a
@@ -220,10 +238,8 @@ export function useOutline(coordinator: WorkspaceAuthoringCoordinator, scope: Ou
     error,
     loading,
     refresh,
-    fetch: fetchDocuments,
-    commit,
+    read,
     fail,
-    readAfterChange,
     clearError,
     view: { query, setQuery, zoomRoot, setZoomRoot, focusedId, setFocusedId, collapsedIds, setCollapsedIds, reset },
   };

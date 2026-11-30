@@ -38,6 +38,10 @@ export interface ModuleFeature {
 
 interface ModuleRead {
   readonly projectId: string;
+  readonly authorScope: string;
+  /** The document and head the snapshot was read for. */
+  readonly documentId: string | undefined;
+  readonly revisionId: string | undefined;
   readonly modules: ModuleStatus[];
   readonly contributions: UiContribution[];
   readonly read: EditorSnapshotRead;
@@ -57,8 +61,15 @@ export function useModules(
   const [loaded, setLoaded] = useState<ModuleRead | null>(null);
   const [errorState, setErrorState] = useState<{ projectId: string; message: string } | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
+  // The project this feature is bound to now. A refresh requested by a panel of another project is ignored, so it
+  // cannot abandon the read that belongs to the open one.
+  const liveProjectRef = useRef(projectId);
+  useEffect(() => {
+    liveProjectRef.current = projectId;
+  });
 
   const refresh = useCallback(async (): Promise<void> => {
+    if (liveProjectRef.current !== projectId) return;
     controllerRef.current?.abort();
     controllerRef.current = null;
     if (!projectId) {
@@ -70,8 +81,9 @@ export function useModules(
     const controller = new AbortController();
     controllerRef.current = controller;
     const isCurrent = () => !controller.signal.aborted && !coordinator.isSessionBlocked();
-    const document = coordinator.readSession()?.document;
-    const openDocumentId = document?.projectId === projectId ? document.id : undefined;
+    const session = coordinator.readSession();
+    const openDocumentId = session?.document.projectId === projectId ? session.document.id : undefined;
+    const openRevisionId = openDocumentId ? session?.revision.id : undefined;
     try {
       const [statuses, catalog, read, remote] = await Promise.all([
         api.modules(projectId, controller.signal),
@@ -88,7 +100,16 @@ export function useModules(
         proposals = await currentJournal.getProposals(projectId, authorScope);
         if (!isCurrent()) return;
       }
-      setLoaded({ projectId, modules: statuses, contributions: catalog, read, proposals });
+      setLoaded({
+        projectId,
+        authorScope,
+        documentId: openDocumentId,
+        revisionId: openRevisionId,
+        modules: statuses,
+        contributions: catalog,
+        read,
+        proposals,
+      });
       setErrorState(null);
     } catch (error) {
       if (!isCurrent()) return;
@@ -110,14 +131,18 @@ export function useModules(
     };
   }, [refresh, journal, documentId, revisionId, freshness, sessionBlocked]);
 
-  const current = loaded?.projectId === projectId ? loaded : null;
+  // What is read per project and author (statuses, contributions, proposals) is shown for that project and author
+  // only, and not while the session is lost. The snapshot is bound to the document and head it was read for: for
+  // another document or head it is not offered, and the panels wait for the read that follows the change.
+  const current = loaded && !sessionBlocked && loaded.projectId === projectId && loaded.authorScope === authorScope ? loaded : null;
+  const snapshotFits = current && current.documentId === documentId && current.revisionId === revisionId ? current : null;
   return {
     modules: current?.modules ?? NO_MODULES,
     contributions: current?.contributions ?? NO_CONTRIBUTIONS,
-    read: current?.read ?? null,
-    snapshot: current?.read.snapshot ?? null,
+    read: snapshotFits?.read ?? null,
+    snapshot: snapshotFits?.read.snapshot ?? null,
     proposals: current?.proposals ?? NO_PROPOSALS,
-    error: errorState?.projectId === projectId ? errorState.message : '',
+    error: !sessionBlocked && errorState?.projectId === projectId ? errorState.message : '',
     refresh,
   };
 }

@@ -78,12 +78,14 @@ export interface Knowledge {
   // commands
   readonly confirm: (node: KnowledgeNode) => Promise<void>;
   /** Reads the browse list, the detail and the evidence again. */
-  readonly refresh: () => void;
+  readonly refresh: (from?: { projectId: string }) => void;
   /** Reads the detail and the evidence of the selected node again (after the inspector wrote). */
-  readonly reloadSelected: () => void;
+  readonly reloadSelected: (from: { projectId: string; nodeId: string }) => void;
   /** Keeps a node the inspector changed, and reads the list again. */
   readonly nodeChanged: (node: KnowledgeNode) => void;
-  readonly merged: (target: KnowledgeNode) => void;
+  readonly merged: (target: KnowledgeNode, source: KnowledgeNode) => void;
+  /** Why the last confirmation failed, for the project that is open. Owned here, not by the shared notice. */
+  readonly writeError: string;
   // creation
   readonly create: {
     readonly name: string;
@@ -106,11 +108,11 @@ export function useKnowledge(
   coordinator: WorkspaceAuthoringCoordinator,
   scope: KnowledgeScope,
   document: KnowledgeOpenDocument,
-  report: { readonly notice: (message: string) => void; readonly error: (message: string) => void },
+  report: { readonly notice: (message: string) => void },
 ): Knowledge {
   const { authorScope, projectId, projectReady, sessionBlocked, freshness } = scope;
   const { revisionId, evidenceLoadKey } = document;
-  const { notice, error: reportError } = report;
+  const { notice } = report;
 
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
@@ -135,6 +137,7 @@ export function useKnowledge(
   const [type, setType] = useState('person');
   const [createError, setCreateError] = useState<{ projectId: string; message: string } | null>(null);
   const [createPending, setCreatePending] = useState(false);
+  const [confirmError, setConfirmError] = useState<{ projectId: string; message: string } | null>(null);
   const [createUncertain, setCreateUncertain] = useState<{ projectId: string; nodeId: KnowledgeNodeId } | null>(null);
   const createIntentRef = useRef<CreateIntent | null>(null);
 
@@ -157,13 +160,13 @@ export function useKnowledge(
     pageControllerRef.current = null;
   }, []);
 
-  const startBrowse = useCallback(
-    (delayMs: number) => {
+  const runBrowse = useCallback(
+    (targetProject: string, filters: { q: string; type: string; status: string }, delayMs: number) => {
       stopBrowse();
       setPageLoading(false);
       setList({ nodes: [], nextCursor: null, complete: false });
       setListError('');
-      if (!projectId) {
+      if (!targetProject) {
         setListLoading(false);
         return;
       }
@@ -171,7 +174,7 @@ export function useKnowledge(
       const controller = new AbortController();
       const run = () => {
         void api
-          .persistenceKnowledgePage(projectId, { q: query, type: typeFilter, status: statusFilter }, controller.signal)
+          .persistenceKnowledgePage(targetProject, filters, controller.signal)
           .then(result => {
             if (controller.signal.aborted || coordinator.isSessionBlocked()) return;
             setList({ nodes: result.nodes, nextCursor: result.nextCursor, complete: result.nextCursor === null });
@@ -193,8 +196,22 @@ export function useKnowledge(
         }, delayMs);
       else run();
     },
-    [coordinator, projectId, query, typeFilter, statusFilter, stopBrowse],
+    [coordinator, stopBrowse],
   );
+  const startBrowse = useCallback(
+    (delayMs: number) => runBrowse(projectId, { q: query, type: typeFilter, status: statusFilter }, delayMs),
+    [runBrowse, projectId, query, typeFilter, statusFilter],
+  );
+  // What the author has open now. Commands that finish later (a write that was sent earlier, an inspector that
+  // has since been replaced) read this instead of the values their own render closed over.
+  const liveRef = useRef({ projectId, nodeId: '', q: '', type: '', status: '' });
+  useEffect(() => {
+    liveRef.current = { projectId, nodeId, q: query, type: typeFilter, status: statusFilter };
+  });
+  const restartBrowse = useCallback(() => {
+    const live = liveRef.current;
+    runBrowse(live.projectId, { q: live.q, type: live.type, status: live.status }, 0);
+  }, [runBrowse]);
 
   // The list follows its key: the project, the filters and the freshness of the page.
   useEffect(() => {
@@ -252,37 +269,41 @@ export function useKnowledge(
   // not part of the key, or the read would ask for itself.
   const knownVersion = (listed ?? pickedHere)?.version;
 
-  const startDetail = useCallback(() => {
-    detailControllerRef.current?.abort();
-    detailControllerRef.current = null;
-    if (!projectId || !nodeId) return;
-    const controller = new AbortController();
-    detailControllerRef.current = controller;
-    setDetailFailure(null);
-    setDetailPending(true);
-    void api
-      .persistenceNode(projectId, nodeId, controller.signal)
-      .then(read => {
-        if (controller.signal.aborted || coordinator.isSessionBlocked()) return;
-        // A canonical evidence link can point outside the current browse page.
-        if (read.node.projectId !== projectId || read.node.id !== nodeId) throw new Error('Knowledgeの識別情報が一致しません。');
-        setDetailRead({ projectId, nodeId, read });
-      })
-      .catch((cause: unknown) => {
-        if (!controller.signal.aborted && !coordinator.isSessionBlocked())
-          setDetailFailure({
-            projectId,
-            nodeId,
-            message: cause instanceof Error ? cause.message : 'Knowledge詳細を読み込めませんでした。',
-          });
-      })
-      .finally(() => {
-        if (detailControllerRef.current === controller) {
-          detailControllerRef.current = null;
-          setDetailPending(false);
-        }
-      });
-  }, [coordinator, projectId, nodeId]);
+  const runDetail = useCallback(
+    (projectId: string, nodeId: string) => {
+      detailControllerRef.current?.abort();
+      detailControllerRef.current = null;
+      if (!projectId || !nodeId) return;
+      const controller = new AbortController();
+      detailControllerRef.current = controller;
+      setDetailFailure(null);
+      setDetailPending(true);
+      void api
+        .persistenceNode(projectId, nodeId, controller.signal)
+        .then(read => {
+          if (controller.signal.aborted || coordinator.isSessionBlocked()) return;
+          // A canonical evidence link can point outside the current browse page.
+          if (read.node.projectId !== projectId || read.node.id !== nodeId) throw new Error('Knowledgeの識別情報が一致しません。');
+          setDetailRead({ projectId, nodeId, read });
+        })
+        .catch((cause: unknown) => {
+          if (!controller.signal.aborted && !coordinator.isSessionBlocked())
+            setDetailFailure({
+              projectId,
+              nodeId,
+              message: cause instanceof Error ? cause.message : 'Knowledge詳細を読み込めませんでした。',
+            });
+        })
+        .finally(() => {
+          if (detailControllerRef.current === controller) {
+            detailControllerRef.current = null;
+            setDetailPending(false);
+          }
+        });
+    },
+    [coordinator],
+  );
+  const startDetail = useCallback(() => runDetail(projectId, nodeId), [runDetail, projectId, nodeId]);
 
   useEffect(() => {
     if (sessionBlocked) return;
@@ -293,28 +314,32 @@ export function useKnowledge(
     };
   }, [startDetail, knownVersion, sessionBlocked]);
 
-  const startEvidence = useCallback(() => {
-    evidenceControllerRef.current?.abort();
-    evidenceControllerRef.current = null;
-    setEvidenceRead(null);
-    setEvidenceFailure(null);
-    if (!projectId || !nodeId) return;
-    const controller = new AbortController();
-    evidenceControllerRef.current = controller;
-    void api
-      .persistenceNodeEvidence(projectId, nodeId, 500, controller.signal)
-      .then(result => {
-        if (controller.signal.aborted || coordinator.isSessionBlocked()) return;
-        setEvidenceRead({ projectId, nodeId, evidence: result.evidence });
-      })
-      .catch((cause: unknown) => {
-        if (!controller.signal.aborted)
-          setEvidenceFailure({ projectId, nodeId, message: cause instanceof Error ? cause.message : '根拠を読み込めませんでした。' });
-      })
-      .finally(() => {
-        if (evidenceControllerRef.current === controller) evidenceControllerRef.current = null;
-      });
-  }, [coordinator, projectId, nodeId]);
+  const runEvidence = useCallback(
+    (projectId: string, nodeId: string) => {
+      evidenceControllerRef.current?.abort();
+      evidenceControllerRef.current = null;
+      setEvidenceRead(null);
+      setEvidenceFailure(null);
+      if (!projectId || !nodeId) return;
+      const controller = new AbortController();
+      evidenceControllerRef.current = controller;
+      void api
+        .persistenceNodeEvidence(projectId, nodeId, 500, controller.signal)
+        .then(result => {
+          if (controller.signal.aborted || coordinator.isSessionBlocked()) return;
+          setEvidenceRead({ projectId, nodeId, evidence: result.evidence });
+        })
+        .catch((cause: unknown) => {
+          if (!controller.signal.aborted)
+            setEvidenceFailure({ projectId, nodeId, message: cause instanceof Error ? cause.message : '根拠を読み込めませんでした。' });
+        })
+        .finally(() => {
+          if (evidenceControllerRef.current === controller) evidenceControllerRef.current = null;
+        });
+    },
+    [coordinator],
+  );
+  const startEvidence = useCallback(() => runEvidence(projectId, nodeId), [runEvidence, projectId, nodeId]);
 
   useEffect(() => {
     if (sessionBlocked) return;
@@ -325,18 +350,28 @@ export function useKnowledge(
     };
   }, [startEvidence, revisionId, evidenceLoadKey, freshness, sessionBlocked]);
 
-  const refresh = useCallback(() => {
-    if (coordinator.isSessionBlocked()) return;
-    startBrowse(0);
-    startDetail();
-    startEvidence();
-  }, [coordinator, startBrowse, startDetail, startEvidence]);
+  /** Reads the list, the detail and the evidence of what is open now. A caller from another project is ignored. */
+  const refresh = useCallback(
+    (from?: { projectId: string }) => {
+      const live = liveRef.current;
+      if (coordinator.isSessionBlocked() || (from && from.projectId !== live.projectId)) return;
+      runBrowse(live.projectId, { q: live.q, type: live.type, status: live.status }, 0);
+      runDetail(live.projectId, live.nodeId);
+      runEvidence(live.projectId, live.nodeId);
+    },
+    [coordinator, runBrowse, runDetail, runEvidence],
+  );
 
-  const reloadSelected = useCallback(() => {
-    if (coordinator.isSessionBlocked()) return;
-    startDetail();
-    startEvidence();
-  }, [coordinator, startDetail, startEvidence]);
+  /** Reads the detail and the evidence of the node `from` names, only if it is still the open node. */
+  const reloadSelected = useCallback(
+    (from: { projectId: string; nodeId: string }) => {
+      const live = liveRef.current;
+      if (coordinator.isSessionBlocked() || from.projectId !== live.projectId || from.nodeId !== live.nodeId) return;
+      runDetail(live.projectId, live.nodeId);
+      runEvidence(live.projectId, live.nodeId);
+    },
+    [coordinator, runDetail, runEvidence],
+  );
 
   const select = useCallback(
     (node: KnowledgeNode | null, id?: string) => {
@@ -375,31 +410,40 @@ export function useKnowledge(
         // The write is sent; what the author sees follows only the project that is still open.
         if (projectEpochRef.current !== epoch) return;
         // The detail is read again by its own key when the version of the node changes.
-        setPicked(current => (current ? (current.id === node.id ? result.node : current) : nodeId === node.id ? result.node : current));
-        startBrowse(0);
+        setPicked(current =>
+          current ? (current.id === node.id ? result.node : current) : liveRef.current.nodeId === node.id ? result.node : current,
+        );
+        restartBrowse();
+        setConfirmError(null);
         notice(`Knowledge「${result.node.name}」を確定しました。`);
       } catch (cause) {
-        if (projectEpochRef.current === epoch) reportError(cause instanceof Error ? cause.message : 'Knowledgeを確定できませんでした。');
+        if (projectEpochRef.current === epoch)
+          setConfirmError({ projectId, message: cause instanceof Error ? cause.message : 'Knowledgeを確定できませんでした。' });
       }
     },
-    [projectReady, projectId, nodeId, startBrowse, notice, reportError],
+    [projectReady, projectId, restartBrowse, notice],
   );
 
+  // The inspector that wrote names its node; a write that finishes after the author moved on changes nothing shown.
   const nodeChanged = useCallback(
     (node: KnowledgeNode) => {
+      const live = liveRef.current;
+      if (node.projectId !== live.projectId || node.id !== live.nodeId) return;
       setPicked(node);
-      startBrowse(0);
+      restartBrowse();
     },
-    [startBrowse],
+    [restartBrowse],
   );
   const merged = useCallback(
-    (target: KnowledgeNode) => {
+    (target: KnowledgeNode, source: KnowledgeNode) => {
+      const live = liveRef.current;
+      if (source.projectId !== live.projectId || source.id !== live.nodeId) return;
       setPicked(target);
       setNodeId(target.id);
-      startBrowse(0);
+      restartBrowse();
       notice('Knowledgeを統合しました。');
     },
-    [startBrowse, notice],
+    [restartBrowse, notice],
   );
 
   const submit = useCallback(
@@ -423,7 +467,7 @@ export function useKnowledge(
         setCreateUncertain(null);
         setNodeId(node.id);
         setPicked(node);
-        startBrowse(0);
+        restartBrowse();
         setName('');
         notice('Knowledge候補を保存しました。内容を確認してから確定してください。');
       };
@@ -495,7 +539,7 @@ export function useKnowledge(
         setCreatePending(false);
       }
     },
-    [name, type, projectId, projectReady, startBrowse, notice],
+    [name, type, projectId, projectReady, restartBrowse, notice],
   );
 
   const extraTypes = useMemo(
@@ -540,6 +584,7 @@ export function useKnowledge(
     reloadSelected,
     nodeChanged,
     merged,
+    writeError: confirmError?.projectId === projectId ? confirmError.message : '',
     create: {
       name,
       type,
