@@ -6,7 +6,11 @@ import { CONSOLE_NAVIGATION_REQUEST } from '../console/console-navigation';
 import { createConsoleReturnLocation } from '../console/console-return';
 import { beginOAuthAuthorization, completeOAuthAuthorization, type OAuthWebConfig, webOAuthConfig } from '../oauth';
 import { Button } from '../ui/Button';
-import { createWorkspaceAuthoringCoordinator, type WorkspaceAuthoringCoordinator } from './authoring-composition';
+import {
+  createWorkspaceAuthoringCoordinator,
+  receiveSessionInvalidation,
+  type WorkspaceAuthoringCoordinator,
+} from './authoring-composition';
 import { entry, eyebrow, login, loginLink, loginText, loginTitle, navError, navErrorText, workspaceFrame } from './PersistenceEntry.css';
 import { PersistenceWorkspace } from './PersistenceWorkspace';
 
@@ -26,11 +30,18 @@ export function PersistenceEntry() {
   const registerCoordinator = useCallback((coordinator: WorkspaceAuthoringCoordinator | null) => {
     coordinatorRef.current = coordinator;
   }, []);
-  const [sessionBlocked, setSessionBlocked] = useState(false);
+  const [sessionBlocked, setSessionBlockedState] = useState(false);
+  // The one place a blocked session is decided: the coordinator stops writing and the view is hidden together.
+  const setSessionBlocked = useCallback((blocked: boolean) => {
+    coordinatorRef.current?.setSessionBlocked(blocked);
+    setSessionBlockedState(blocked);
+  }, []);
+  const reconfirmingRef = useRef(false);
   const [consoleNavigationError, setConsoleNavigationError] = useState('');
 
   const inspect = useCallback(async () => {
     const sequence = ++inspectSequenceRef.current;
+    reconfirmingRef.current = true;
     if (workspaceScopeRef.current !== null) setSessionBlocked(true);
     setBusy(true);
     setMessage('');
@@ -70,9 +81,12 @@ export function PersistenceEntry() {
         setMessage(error instanceof Error ? error.message : 'Codexia APIに接続できませんでした。');
       }
     } finally {
-      if (sequence === inspectSequenceRef.current) setBusy(false);
+      if (sequence === inspectSequenceRef.current) {
+        setBusy(false);
+        reconfirmingRef.current = false;
+      }
     }
-  }, []);
+  }, [setSessionBlocked]);
 
   useEffect(() => {
     let mounted = true;
@@ -114,6 +128,18 @@ export function PersistenceEntry() {
       window.removeEventListener('pageshow', resume);
     };
   }, [inspect]);
+
+  // Authentication loss observed by the typed API transport reaches the coordinator through this one receiver.
+  useEffect(
+    () =>
+      receiveSessionInvalidation({
+        coordinator: () => coordinatorRef.current,
+        reconfirming: () => reconfirmingRef.current,
+        block: () => setSessionBlocked(true),
+        reconfirm: () => void inspect(),
+      }),
+    [inspect, setSessionBlocked],
+  );
 
   const protectBeforeAuthTransition = useCallback(async (action: string): Promise<boolean> => {
     if (workspaceScopeRef.current === null) return true;
@@ -168,6 +194,7 @@ export function PersistenceEntry() {
     setMessage('');
     try {
       if (!(await protectBeforeAuthTransition('ログアウト'))) return;
+      reconfirmingRef.current = true;
       setSessionBlocked(true);
       setOAuthAccessToken(null);
       const result = await authClient.signOut();
@@ -180,6 +207,7 @@ export function PersistenceEntry() {
         `APIトークンはこの画面から削除しましたが、サーバー側セッションを終了できませんでした。${error instanceof Error ? ` ${error.message}` : ''}`,
       );
     } finally {
+      reconfirmingRef.current = false;
       setBusy(false);
     }
   }

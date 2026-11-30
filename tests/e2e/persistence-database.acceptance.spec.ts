@@ -2176,3 +2176,55 @@ preparedAuthorTest("undo, redo and the cursor survive a document round trip only
   await editor.press("Control+z");
   await expect.poll(() => readManuscriptMarkdown(page)).not.toBe("One. Two. Three. Four.");
 });
+
+preparedAuthorTest("typed text and its evidence reach React at a bounded rate through the real editor, and the newest text is always shown", async ({ page, authorizeAuthor }) => {
+  await createOAuthWritingFixture(authorizeAuthor, page, "desktop", undefined, "# Title\n\nBody text.");
+  const editor = manuscriptEditor(page);
+  await editor.focus();
+  await editor.press("Control+Home");
+  await editor.press("End");
+  await page.evaluate(() => {
+    const target = document.querySelector(".pg-document-list");
+    const w = window as unknown as { __outlineMutations: number };
+    w.__outlineMutations = 0;
+    if (target) new MutationObserver(records => { w.__outlineMutations += records.length; }).observe(target, { subtree: true, childList: true, characterData: true });
+  });
+  const result = await page.evaluate(async () => {
+    const started = performance.now();
+    for (let index = 0; index < 60; index += 1) {
+      document.execCommand("insertText", false, "x");
+      await new Promise((resolve) => setTimeout(resolve, 8));
+    }
+    return performance.now() - started;
+  });
+  await expect.poll(() => readManuscriptMarkdown(page)).toBe(`# Title${"x".repeat(60)}\n\nBody text.`);
+  await expect(page.locator(".pg-document-list")).toContainText(`Title${"x".repeat(60)}`);
+  const mutations = await page.evaluate(() => (window as unknown as { __outlineMutations: number }).__outlineMutations);
+  const keystrokes = 60;
+  // Publishing per keystroke would mutate the outline at least once per keystroke; a bounded rate does so per interval.
+  expect(mutations, `outline mutations during ${Math.round(result)}ms of typing`).toBeLessThan(keystrokes);
+});
+
+preparedAuthorTest("a 401 from the real transport stops unsent writes and the same author resumes with the same text", async ({ page, authorizeAuthor }) => {
+  const { scene, second } = await createOAuthWritingFixture(authorizeAuthor, page, "desktop", undefined, "Before.");
+  const writes: string[] = [];
+  page.on("request", (request) => { if (request.method() === "PATCH" && request.url().includes(`/documents/${scene.id}`)) writes.push(request.url()); });
+  const editor = manuscriptEditor(page);
+  await editor.press("Control+End");
+  await page.keyboard.insertText(" Unsent edit.");
+  await expect(editor).toHaveText("Before. Unsent edit.");
+  await page.route((url) => url.pathname.startsWith("/api/") && !url.pathname.startsWith("/api/auth/") && !url.pathname.includes("/oauth"), (route) =>
+    route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ error: "Authentication required", code: "UNAUTHORIZED" }) }));
+  await outlineDocument(page, second.id).click();
+  await expect(page.getByRole("heading", { name: "認証・接続を再確認してください" })).toBeVisible();
+  const before = writes.length;
+  await page.waitForTimeout(2500);
+  expect(writes.length, "no write is sent while the session is blocked").toBe(before);
+  expect((await readPersistenceDrafts(page)).find((draft) => draft.documentId === scene.id)?.markdown).toBe("Before. Unsent edit.");
+  await page.unrouteAll({ behavior: "wait" });
+  await page.getByRole("button", { name: "再試行", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "認証・接続を再確認してください" })).toBeHidden();
+  await expect(manuscriptEditor(page)).toHaveText("Before. Unsent edit.");
+  await expectServerSaved(page);
+  expect(writes.length).toBeGreaterThan(before);
+});

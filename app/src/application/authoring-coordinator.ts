@@ -35,6 +35,14 @@ import { readyTargetForApply } from './recovery-read';
 /** The journal reads the coordinator needs to open a document: the recovery record of one document. */
 export interface AuthoringJournal {
   getPersistenceDraft(projectId: string, documentId: string, authorScope: string): Promise<PersistenceDraftEntry | undefined>;
+  /** Compare-and-delete: removes the record only when it is still exactly the expected one. */
+  removePersistenceDraft(
+    projectId: string,
+    documentId: string,
+    authorScope: string,
+    expectedGeneration?: number,
+    expectedContent?: Pick<PersistenceDraftEntry, 'baseRevisionId' | 'baseMarkdown' | 'markdown'>,
+  ): Promise<boolean>;
 }
 
 /** What the open document's editor view lets the coordinator observe and protect. */
@@ -89,6 +97,16 @@ export interface AuthoringCoordinatorInput<TEvidence, TJournal extends Authoring
   readDocument(projectId: string, documentId: string, signal?: AbortSignal): Promise<AuthoringDocumentRead>;
   /** The evidence an opened document starts with, before its evidence has been read. */
   initialEvidence(revision: DocumentRevision): TEvidence;
+  /** Reads the evidence of exactly this Revision (the document's anchors resolved against its text). */
+  readEvidence(revision: DocumentRevision): Promise<TEvidence>;
+  /** Writes a restore as a new Revision under the given operation. A repeat of the same operation ID replays. */
+  restoreRevision(
+    projectId: string,
+    documentId: string,
+    operation: { baseRevisionId: string; sourceRevisionId: string; idempotencyKey: string },
+  ): Promise<{ document: PersistenceDocument; revision: DocumentRevision; replayed?: boolean }>;
+  /** How a failed write is to be read: the result is unknown (retry the same operation), a conflict, or a refusal. */
+  classifyFailure(error: unknown): 'unknown' | 'conflict' | 'other';
   initialSelection?: AuthoringSelection | null;
   machine?: PersistenceSaveMachineOptions;
   /** The machine's clock for its delayed transitions. Tests inject a simulated one. */
@@ -459,11 +477,14 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     return true;
   }
 
-  /** The editor changed its evidence (a confirmed or rejected mention) without reading it again. */
+  /**
+   * The editor followed its evidence anchors through an edit. This happens with every keystroke, so it is part of the
+   * typed text's bounded projection and never a structural change of its own. The session holds it at once.
+   */
   function replaceEvidence(documentId: string, evidence: TEvidence): boolean {
     const current = session;
     if (!current || current.document.id !== documentId) return false;
-    write({ ...current, evidence });
+    write({ ...current, evidence }, 'deferred');
     return true;
   }
 
@@ -552,6 +573,16 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     const dirty = current.markdown !== remote.markdown;
     machine.send({ type: 'SESSION.REPLACED', identity, generation, dirty, protection: 'pending', explicitSaveRequired: dirty });
     return true;
+  }
+
+  /** The machine decides whether the document is settled enough for an exclusive operation and holds saving off. */
+  function requestExclusive(kind: 'restore' | 'legacy-import', identity: PersistenceSaveIdentity): boolean {
+    machine.send({ type: 'EXCLUSIVE.REQUESTED', kind, identity });
+    return readProjection().exclusive === kind;
+  }
+
+  function releaseExclusive(kind: 'restore' | 'legacy-import'): void {
+    machine.send({ type: 'EXCLUSIVE.RELEASED', kind });
   }
 
   // ── Transition protection: the machine decides; this carries the observation and the answer ────────────────────
@@ -779,6 +810,262 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     }
   }
 
+  // ── Commands that end or replace the open text. The coordinator decides; the view shows the typed result. ──────
+
+  /** Leaves the open document for another project or for none: protected, then closed, and the selection confirmed. */
+  async function transitionTo(command: {
+    intent: number;
+    selection: AuthoringSelection | null;
+    isCurrent?(): boolean;
+  }): Promise<{ transitioned: boolean; blocked: PersistenceNavigationBlockReason | null }> {
+    const isCurrent = () => command.intent === selectionIntent && (command.isCurrent?.() ?? true);
+    const protection = await protectTransition({ intent: command.intent, isCurrent });
+    if (!protection.allowed) return { transitioned: false, blocked: protection.reason };
+    if (!isCurrent()) return { transitioned: false, blocked: null };
+    closeDocument();
+    selection = command.selection;
+    return { transitioned: true, blocked: null };
+  }
+
+  function sameIdentities(left: ActiveDocument<TEvidence> | null, right: ActiveDocument<TEvidence>): boolean {
+    return Boolean(
+      left &&
+        left.document.id === right.document.id &&
+        left.document.projectId === right.document.projectId &&
+        left.generation === right.generation &&
+        left.revision.id === right.revision.id &&
+        left.remoteHead?.id === right.remoteHead?.id &&
+        left.markdown === right.markdown,
+    );
+  }
+
+  /** What a restore ended as. Only `restored` replaced the open text. */
+  type RestoreResult =
+    | { kind: 'restored' }
+    /** The head moved or the session changed; the view reads the document again. `newerHead`: the restore itself is saved. */
+    | { kind: 'reload'; newerHead: boolean }
+    | { kind: 'conflict' }
+    | { kind: 'refused'; blocked: PersistenceNavigationBlockReason | null }
+    | { kind: 'dropped' }
+    | { kind: 'failed'; phase: 'restore' | 'conflict-readback'; error: unknown };
+
+  /**
+   * Restores a Revision as a new head. The machine holds saving off for the whole operation; a result that is unknown
+   * is sent again under the same operation ID; a restore that arrives after the text or the session moved on is never
+   * written over what the author typed.
+   */
+  async function restoreRevision(source: DocumentRevision): Promise<RestoreResult> {
+    const captured = session;
+    if (!captured || isBlocked()) return { kind: 'refused', blocked: null };
+    if (source.projectId !== captured.document.projectId || source.documentId !== captured.document.id)
+      return { kind: 'refused', blocked: null };
+    const protection = await protectTransition();
+    if (!protection.allowed) return { kind: 'refused', blocked: protection.reason };
+    if (!session || session !== captured || isBlocked()) return { kind: 'refused', blocked: null };
+    const guard = capture();
+    const { projectId } = captured.document;
+    const documentId = captured.document.id;
+    const identity = { projectId, documentId };
+    if (!requestExclusive('restore', identity)) return { kind: 'refused', blocked: null };
+    const stillSelected = () => guard.isCurrent() && sameDocument(session, projectId, documentId);
+    const unchanged = () =>
+      stillSelected() &&
+      session?.generation === captured.generation &&
+      session?.revision.id === captured.revision.id &&
+      session?.markdown === captured.markdown;
+    const supersededBy = (head: DocumentRevision): RestoreResult =>
+      stillSelected() && observeConflict(identity, head) ? { kind: 'conflict' } : { kind: 'reload', newerHead: false };
+    try {
+      const operation = { baseRevisionId: captured.revision.id, sourceRevisionId: source.id, idempotencyKey: createId() };
+      const send = () => input.restoreRevision(projectId, documentId, operation);
+      const restored = await send().catch((error: unknown) => {
+        if (input.classifyFailure(error) !== 'unknown' || !unchanged() || isBlocked()) throw error;
+        return send();
+      });
+      if (
+        restored.document.projectId !== projectId ||
+        restored.document.id !== documentId ||
+        restored.revision.projectId !== projectId ||
+        restored.revision.documentId !== documentId ||
+        restored.revision.parentRevisionId !== operation.baseRevisionId ||
+        restored.revision.sha256 !== source.sha256 ||
+        restored.document.headRevisionId !== restored.revision.id
+      )
+        throw new Error('復元結果の識別子が一致しません。');
+      if (restored.replayed && unchanged()) {
+        const live = await input.readDocument(projectId, documentId);
+        if (live.revision?.id !== restored.revision.id) return { kind: 'reload', newerHead: stillSelected() };
+      }
+      if (!unchanged()) return supersededBy(restored.revision);
+      const evidence = await input.readEvidence(restored.revision);
+      if (!unchanged()) return supersededBy(restored.revision);
+      return applyRevision({ document: restored.document, revision: restored.revision, evidence, resolveConflict: false })
+        ? { kind: 'restored' }
+        : { kind: 'dropped' };
+    } catch (error) {
+      if (!stillSelected()) return { kind: 'reload', newerHead: false };
+      if (input.classifyFailure(error) === 'conflict') {
+        try {
+          const latest = await input.readDocument(projectId, documentId);
+          if (!stillSelected()) return { kind: 'dropped' };
+          if (!latest.revision) throw new Error('競合した最新Revisionを確認できませんでした。');
+          observeConflict(identity, latest.revision);
+          return { kind: 'conflict' };
+        } catch (cause) {
+          return stillSelected() ? { kind: 'failed', phase: 'conflict-readback', error: cause } : { kind: 'dropped' };
+        }
+      }
+      return { kind: 'failed', phase: 'restore', error };
+    } finally {
+      releaseExclusive('restore');
+    }
+  }
+
+  type AdoptDatabaseResult =
+    | { kind: 'adopted' }
+    | { kind: 'refused' }
+    | { kind: 'dropped' }
+    /** A newer recovery record from another tab exists, so nothing was discarded. */
+    | { kind: 'other-tab' }
+    | { kind: 'failed'; error: unknown };
+
+  /**
+   * The author chose PostgreSQL's head over the recovered draft. The draft is removed only by compare-and-delete of
+   * exactly the record this session holds, and the head replaces the text only while nothing changed meanwhile.
+   */
+  async function adoptDatabaseRevision(): Promise<AdoptDatabaseResult> {
+    const current = session;
+    const remote = current?.remoteHead;
+    const currentJournal = journal;
+    if (!current || !remote || !currentJournal || isBlocked()) return { kind: 'refused' };
+    // Only a conflict the machine holds can be resolved by adopting the database revision.
+    if (readProjection().conflictRevisionId !== remote.id) return { kind: 'refused' };
+    const guard = capture();
+    const { projectId } = current.document;
+    const documentId = current.document.id;
+    const stillCurrent = () => guard.isCurrent() && sameIdentities(session, current);
+    try {
+      const read = await input.readDocument(projectId, documentId);
+      if (!read.revision) throw new Error('最新Revisionを読み込めませんでした。');
+      const evidence = await input.readEvidence(read.revision);
+      if (!stillCurrent()) return { kind: 'dropped' };
+      const existing = await currentJournal.getPersistenceDraft(projectId, documentId, authorScope);
+      if (!stillCurrent()) return { kind: 'dropped' };
+      const removed = existing
+        ? existing.generation === current.generation &&
+          existing.markdown === current.markdown &&
+          existing.baseRevisionId === current.baseRevisionId &&
+          (await currentJournal.removePersistenceDraft(projectId, documentId, authorScope, current.generation, current))
+        : !readProjection().dirty;
+      if (!stillCurrent()) return { kind: 'dropped' };
+      if (!removed) return { kind: 'other-tab' };
+      return applyRevision({ document: read.document, revision: read.revision, evidence, resolveConflict: true })
+        ? { kind: 'adopted' }
+        : { kind: 'dropped' };
+    } catch (error) {
+      return { kind: 'failed', error };
+    }
+  }
+
+  // The state an old Draft import was previewed against. Anything that changed since makes the import refuse.
+  let legacyImportTarget: {
+    projectId: string;
+    documentId: string;
+    revisionId: string;
+    generation: number;
+    markdown: string;
+  } | null = null;
+
+  type PrepareLegacyImportResult =
+    | { ok: true }
+    | { ok: false; reason: 'journal-unavailable' | 'not-protected' | 'no-document' | 'unsettled' | 'editor-not-synced' };
+
+  /** Protects the open text and records exactly what the import is allowed to replace. */
+  async function prepareLegacyImport(projectId: string): Promise<PrepareLegacyImportResult> {
+    legacyImportTarget = null;
+    if (!journal) return { ok: false, reason: 'journal-unavailable' };
+    if (!(await protectTransition()).allowed) return { ok: false, reason: 'not-protected' };
+    const current = session;
+    if (!current || !projectId || current.document.projectId !== projectId) return { ok: false, reason: 'no-document' };
+    if (!readProjection().settled) return { ok: false, reason: 'unsettled' };
+    const editorMarkdown = view?.readForNavigation();
+    if (editorMarkdown !== undefined && editorMarkdown !== current.markdown) return { ok: false, reason: 'editor-not-synced' };
+    legacyImportTarget = {
+      projectId,
+      documentId: current.document.id,
+      revisionId: current.revision.id,
+      generation: current.generation,
+      markdown: current.markdown,
+    };
+    return { ok: true };
+  }
+
+  type LegacyImportResult =
+    | { kind: 'same' }
+    | { kind: 'imported'; dirty: boolean }
+    | { kind: 'changed-after-preview' }
+    | { kind: 'edited-during-import' }
+    | { kind: 'protection-failed'; error: PersistenceSaveProjection['error'] };
+
+  const nextFrame = () =>
+    new Promise<void>(resolve =>
+      typeof requestAnimationFrame === 'function' ? requestAnimationFrame(() => resolve()) : setTimeout(resolve, 0),
+    );
+
+  /**
+   * Replaces the open text with the old Draft's, once. The machine decides whether the document is settled enough and
+   * holds saving off meanwhile; if the imported text cannot be protected, the previous text is put back.
+   */
+  async function importLegacyDraft(markdown: string, expected: { projectId: string; documentId: string }): Promise<LegacyImportResult> {
+    const target = legacyImportTarget;
+    legacyImportTarget = null;
+    const current = session;
+    if (
+      !target ||
+      target.projectId !== expected.projectId ||
+      target.documentId !== expected.documentId ||
+      !current ||
+      current.document.projectId !== target.projectId ||
+      current.document.id !== target.documentId ||
+      current.revision.id !== target.revisionId ||
+      current.generation !== target.generation ||
+      current.markdown !== target.markdown
+    )
+      return { kind: 'changed-after-preview' };
+    const editorMarkdown = view?.readForNavigation();
+    if (editorMarkdown !== undefined && editorMarkdown !== target.markdown) return { kind: 'edited-during-import' };
+    if (markdown === current.markdown) return { kind: 'same' };
+    const identity = { projectId: current.document.projectId, documentId: current.document.id };
+    if (!requestExclusive('legacy-import', identity)) return { kind: 'changed-after-preview' };
+    try {
+      await nextFrame();
+      const latest = session;
+      const editorText = view?.readForNavigation();
+      if (
+        !latest ||
+        latest.document.projectId !== target.projectId ||
+        latest.document.id !== target.documentId ||
+        latest.revision.id !== target.revisionId ||
+        latest.generation !== target.generation ||
+        latest.markdown !== target.markdown ||
+        (editorText !== undefined && editorText !== target.markdown)
+      )
+        return { kind: 'edited-during-import' };
+      const dirty = markdown !== latest.baseMarkdown;
+      const generation = replaceText(markdown, { dirty, protection: dirty ? 'pending' : 'protected' });
+      if (generation === null) return { kind: 'edited-during-import' };
+      const protection = dirty ? await protectionOutcome(identity) : { protected: true as const };
+      if (!protection.protected) {
+        // The imported text could not be protected. Put the previous text back; the source Draft is kept.
+        revertText(target.markdown, generation);
+        return { kind: 'protection-failed', error: protection.error };
+      }
+      return { kind: 'imported', dirty };
+    } finally {
+      releaseExclusive('legacy-import');
+    }
+  }
+
   // ── Author scope and session lifetime ───────────────────────────────────────────────────────────────────────────
 
   /** Authentication was lost, or came back for the same author. The journal's recovery data is kept either way. */
@@ -866,13 +1153,6 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     observeRemoteHead(identity: PersistenceSaveIdentity, revisionId: string) {
       machine.send({ type: 'REMOTE.HEAD.OBSERVED', identity, revisionId });
     },
-    requestExclusive(kind: 'restore' | 'legacy-import', identity: PersistenceSaveIdentity): boolean {
-      machine.send({ type: 'EXCLUSIVE.REQUESTED', kind, identity });
-      return readProjection().exclusive === kind;
-    },
-    releaseExclusive(kind: 'restore' | 'legacy-import'): void {
-      machine.send({ type: 'EXCLUSIVE.RELEASED', kind });
-    },
 
     // Transition, selection and opening
     protectTransition,
@@ -881,6 +1161,11 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     beginSelection,
     openDocument,
     selectDocument,
+    transitionTo,
+    restoreRevision,
+    adoptDatabaseRevision,
+    prepareLegacyImport,
+    importLegacyDraft,
 
     // Author scope and lifetime
     setSessionBlocked,
