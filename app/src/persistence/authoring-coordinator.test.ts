@@ -1137,3 +1137,16 @@ test('an old Draft import cannot be prepared over unsent text or an unsynchronis
   assert.equal((await m.coordinator.prepareLegacyImport('other-project')).ok, false);
   m.coordinator.actor.stop();
 });
+
+test('an old Draft import refused during a composition says why, so the view can show it', async () => {
+  const w = world();
+  const m = w.mount();
+  await m.open(docA);
+  m.view.composing = true;
+  assert.deepEqual(await m.coordinator.prepareLegacyImport(docA.projectId), {
+    ok: false,
+    reason: 'not-protected',
+    blocked: 'ime-composing',
+  });
+  m.coordinator.actor.stop();
+});

@@ -1759,8 +1759,11 @@ export function PersistenceWorkspace({
     switch (prepared.reason) {
       case 'journal-unavailable':
         throw new Error(journalError || '回復Journalが利用できません。');
-      case 'not-protected':
+      case 'not-protected': {
+        const message = prepared.blocked ? navigationBlockMessage(prepared.blocked) : '';
+        if (message) setPageError(message);
         throw new Error('現在の原稿を回復Journalへ保護できませんでした。');
+      }
       case 'no-document':
         throw new Error('先に移行先のPostgreSQL文書を開いてください。');
       case 'unsettled':
