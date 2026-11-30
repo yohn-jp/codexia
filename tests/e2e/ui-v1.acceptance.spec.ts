@@ -114,6 +114,15 @@ preparedAuthorTest("keyboard select-all replacement saves exactly the intended m
   }).toBe(text);
 });
 
+// A history page that the page abandons (the document changed, the list closed) ends as an aborted request, not a
+// response. Aborting abandons the wait; it does not undo anything on the server.
+function settledHistoryRequest(page: import("@playwright/test").Page, matches: (url: URL) => boolean): Promise<unknown> {
+  return Promise.race([
+    page.waitForResponse((response) => matches(new URL(response.url()))),
+    page.waitForEvent("requestfailed", (request) => matches(new URL(request.url()))),
+  ]);
+}
+
 test("a committed save with a lost response stays unconfirmed until the same operation receives a receipt", { tag: "@author-desktop" }, async ({ page, authorizeAuthor }) => {
   const { project, scene } = await createOAuthWritingFixture(authorizeAuthor, page, "desktop");
   const databaseUrl = process.env.CODEXIA_E2E_DATABASE_URL;
@@ -267,17 +276,20 @@ test("revision history responses and errors stay bound to the scene that request
   let markHistoryStarted!: () => void;
   const historyGate = new Promise<void>((resolve) => { releaseHistory = resolve; });
   const historyStarted = new Promise<void>((resolve) => { markHistoryStarted = resolve; });
+  // The page abandons this request when the document changes; the held route then has nothing to answer.
+  let markHistoryHandled!: () => void;
+  const historyHandled = new Promise<void>((resolve) => { markHistoryHandled = resolve; });
   await page.route(historyUrl, async (route) => {
     markHistoryStarted();
     await historyGate;
-    await route.continue();
+    await route.continue().catch(() => undefined);
+    markHistoryHandled();
   });
   await openRevisionHistory(page);
   await historyStarted;
   await openManuscriptScene(page, second);
-  const historyResponse = page.waitForResponse((response) => historyUrl(new URL(response.url())));
   releaseHistory();
-  await historyResponse;
+  await historyHandled;
   await openRevisionHistory(page);
   const history = page.getByRole("region", { name: "Revision履歴", exact: true });
   await expect(history).toBeVisible();
@@ -290,17 +302,19 @@ test("revision history responses and errors stay bound to the scene that request
   let markFailureStarted!: () => void;
   const failureGate = new Promise<void>((resolve) => { releaseFailure = resolve; });
   const failureStarted = new Promise<void>((resolve) => { markFailureStarted = resolve; });
+  let markFailureHandled!: () => void;
+  const failureHandled = new Promise<void>((resolve) => { markFailureHandled = resolve; });
   await page.route(historyUrl, async (route) => {
     markFailureStarted();
     await failureGate;
-    await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "A履歴の取得失敗", code: "TEST_FAILURE" }) });
+    await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "A履歴の取得失敗", code: "TEST_FAILURE" }) }).catch(() => undefined);
+    markFailureHandled();
   });
   await openRevisionHistory(page);
   await failureStarted;
   await openManuscriptScene(page, second);
-  const failureResponse = page.waitForResponse((response) => historyUrl(new URL(response.url())));
   releaseFailure();
-  await failureResponse;
+  await failureHandled;
   await expect(page.getByText("A履歴の取得失敗", { exact: true })).toHaveCount(0);
   await expect(editor(page)).toContainText(bCurrent);
 
@@ -310,10 +324,13 @@ test("revision history responses and errors stay bound to the scene that request
   let markInitialStarted!: () => void;
   const initialGate = new Promise<void>((resolve) => { releaseInitial = resolve; });
   const initialStarted = new Promise<void>((resolve) => { markInitialStarted = resolve; });
+  let markInitialHandled!: () => void;
+  const initialHandled = new Promise<void>((resolve) => { markInitialHandled = resolve; });
   await page.route(historyUrl, async (route) => {
     markInitialStarted();
     await initialGate;
-    await route.continue();
+    await route.continue().catch(() => undefined);
+    markInitialHandled();
   });
   await openRevisionHistory(page);
   await initialStarted;
@@ -327,9 +344,8 @@ test("revision history responses and errors stay bound to the scene that request
   await expectMarkdown(page, aCurrent);
   await expect(page).toHaveURL(url => url.pathname === writingFixturePath("desktop", project, scene));
   await expect(page.locator(`.pg-outline-item[data-document-id="${scene.id}"] .pg-outline-document`)).toHaveAttribute("aria-current", "page");
-  const initialResponse = page.waitForResponse((response) => historyUrl(new URL(response.url())));
   releaseInitial();
-  await initialResponse;
+  await initialHandled;
   await expect(page.getByRole("region", { name: "Revision履歴", exact: true })).toHaveCount(0);
   await page.unroute(historyUrl);
   // The previous history entry is B; a failed history read must preserve A.
@@ -502,7 +518,7 @@ preparedAuthorTest("revision history pages tied PostgreSQL revisions through ret
   });
   await history.getByRole("button", { name: "さらに古いRevisionを読む", exact: true }).click();
   await pageStarted;
-  const stalePageResponse = page.waitForResponse((response) => historyUrl(new URL(response.url())) && new URL(response.url()).searchParams.has("before"));
+  const stalePageResponse = settledHistoryRequest(page, (url) => historyUrl(url) && url.searchParams.has("before"));
   await openManuscriptScene(page, second);
   releasePage();
   await stalePageResponse;

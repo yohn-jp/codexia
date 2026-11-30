@@ -2,7 +2,7 @@ import type { KnowledgeNodeId, ProjectId } from "@codexia/persistence-contracts"
 import { createPostgresPersistence } from "@codexia/persistence-postgres";
 import type { Page, Request, Route } from "@playwright/test";
 import { expect, test } from "./author-oauth-fixture";
-import { createOAuthWritingFixture, manuscriptEditor } from "./postgres-fixture";
+import { createOAuthWritingFixture, manuscriptEditor, openRevisionHistory } from "./postgres-fixture";
 
 // Each feature of the workspace owns the reads it starts. These cases observe that ownership from the browser:
 // one read per semantic scope, and a result that arrives after its key has changed is not shown.
@@ -132,11 +132,10 @@ test("closing the Revision history abandons the page that is still on its way an
       await new Promise(() => undefined);
     },
   );
-  const open = page.getByRole("button", { name: "Revision履歴" });
-  await open.click();
+  await openRevisionHistory(page);
   await reached;
   await expect(page.getByRole("status").filter({ hasText: "古いRevision履歴を読み込んでいます。" })).toBeVisible();
-  await open.click();
+  await page.getByRole("button", { name: "Revision履歴", exact: true }).click();
   await expect(page.getByRole("region", { name: "Revision履歴", exact: true })).toHaveCount(0);
   await expect.poll(() => abandoned.length).toBeGreaterThan(0);
   expect(abandoned[0]).toMatch(/ABORTED/u);
