@@ -13,6 +13,7 @@ import type { PersistenceDraftEntry, PersistenceDraftOperation } from '../storag
 import type { PendingSave } from './draftChanges';
 import { composeDraftChanges } from './draftChanges';
 import { createPersistenceSaveServices, documentKey, type PersistenceDraftJournal } from './persistence-save-services';
+import { settleRecoveryTarget } from './recoveryRead';
 
 /**
  * The machine and the real save services together, over an in-memory journal and a
@@ -823,5 +824,86 @@ test('a navigation success keeps an unresolved save failure on display', async (
   assert.equal(selectPersistenceNavigationResult(env.actor.getSnapshot(), 'n1').state, 'allowed');
   assert.equal(env.projection().error, 'save-failed');
   assert.equal(env.projection().save, 'failed');
+  env.actor.stop();
+});
+
+test('a recovery read taken before the receipt is not applied after it: the confirmed operation does not come back', async () => {
+  const env = environment();
+  env.open(docA);
+  env.type('A text');
+  await env.flush();
+  env.clock.increment(AUTOSAVE_MS);
+  await env.flush();
+  const operationId = env.apiCalls[0]?.operation.idempotencyKey;
+  env.open(docB);
+  await env.flush();
+
+  // The author selects A. Its record is read while op-A is still bound, then the selection waits for B's protection.
+  const readA = (head: string) => ({ draft: structuredClone(env.draftOf(docA)), head });
+  const older = readA('rev-base');
+  assert.equal(older.draft?.pendingSave?.idempotencyKey, operationId);
+
+  // During that wait the receipt arrives: acknowledged, the Draft removed, the head moved.
+  env.apiCalls[0]?.result.resolve('ok');
+  await env.flush();
+  assert.equal(env.draftOf(docA), undefined);
+
+  const settled = await settleRecoveryTarget({
+    target: older,
+    readDraft: async () => env.draftOf(docA),
+    readTarget: async () => readA(env.serverHeads.get(documentKey(docA))?.id ?? ''),
+    isCurrent: () => true,
+  });
+  assert.equal(settled?.draft, undefined, 'the older record is not applied');
+  assert.equal(settled?.head.startsWith('rev-doc-a'), true, 'the head read again is the confirmed one');
+
+  // So A opens clean on its new head, with nothing to recover or re-send.
+  env.open(docA, 'A text');
+  await env.flush();
+  env.clock.increment(AUTOSAVE_MS * 5);
+  await env.flush();
+  assert.equal(env.apiCalls.length, 1, 'op-A is sent once');
+  assert.equal(env.projection().dirty, false);
+  assert.equal(env.projection().save, 'saved');
+  assert.equal(env.projection().error, null);
+  assert.equal(env.draftOf(docA), undefined);
+  assert.equal(env.pendingSaves.has(documentKey(docA)), false);
+
+  // Input typed after reentry is saved normally, under a new operation.
+  env.type('A text and more');
+  await env.flush();
+  env.clock.increment(AUTOSAVE_MS);
+  await env.flush();
+  assert.equal(env.apiCalls.length, 2);
+  assert.notEqual(env.apiCalls[1]?.operation.idempotencyKey, operationId);
+  env.actor.stop();
+});
+
+test('a receipt whose acknowledgement leaves newer input in the journal: the reread record is the journal content, not the older snapshot', async () => {
+  const env = environment();
+  env.open(docA);
+  env.type('A text');
+  await env.flush();
+  env.clock.increment(AUTOSAVE_MS);
+  await env.flush();
+  env.type('A text and more');
+  await env.flush();
+  env.open(docB);
+  await env.flush();
+  const older = { draft: structuredClone(env.draftOf(docA)), head: 'rev-base' };
+  env.apiCalls[0]?.result.resolve('ok');
+  await env.flush();
+  const journalNow = env.draftOf(docA);
+  assert.equal(journalNow?.markdown, 'A text and more');
+  assert.equal(journalNow?.pendingSave, undefined);
+  const settled = await settleRecoveryTarget({
+    target: older,
+    readDraft: async () => env.draftOf(docA),
+    readTarget: async () => ({ draft: structuredClone(env.draftOf(docA)), head: env.serverHeads.get(documentKey(docA))?.id ?? '' }),
+    isCurrent: () => true,
+  });
+  assert.notEqual(settled?.draft, older.draft);
+  assert.equal(settled?.draft?.pendingSave, undefined);
+  assert.equal(settled?.draft?.baseRevisionId.startsWith('rev-doc-a'), true, 'rebased on the confirmed Revision');
   env.actor.stop();
 });
