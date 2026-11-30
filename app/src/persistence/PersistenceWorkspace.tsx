@@ -656,6 +656,19 @@ export function PersistenceWorkspace({
     coordinator.setSessionBlocked(sessionBlocked);
   }, [coordinator, sessionBlocked]);
 
+  // What the coordinator can observe of the editor and protect before a transition. It is bound while mounted.
+  useEffect(() => {
+    coordinator.bindView({
+      isComposing: () => editorRef.current?.isComposing() ?? false,
+      readForNavigation: () => editorRef.current?.readForNavigation(),
+      protectScratch: async () => {
+        await scratchGuardRef.current?.protect();
+      },
+      flushResume: () => resume.flush(),
+    });
+    return () => coordinator.bindView(null);
+  }, [coordinator, resume.flush]);
+
   // The editor reports a change synchronously; the coordinator takes the text and tells the machine.
   const onEditorChange = coordinator.editorChanged;
 
