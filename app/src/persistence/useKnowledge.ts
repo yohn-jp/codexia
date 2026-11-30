@@ -336,7 +336,8 @@ export function useKnowledge(
   const select = useCallback(
     (node: KnowledgeNode | null, id?: string) => {
       setNodeId(node?.id ?? id ?? '');
-      setPicked(node && node.projectId === projectId ? node : null);
+      // A node that is only named by its id keeps the copy the author already picked, if it is that node.
+      setPicked(current => (node ? (node.projectId === projectId ? node : null) : current?.id === id ? current : null));
     },
     [projectId],
   );

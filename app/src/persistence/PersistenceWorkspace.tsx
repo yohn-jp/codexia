@@ -2701,7 +2701,7 @@ export function PersistenceWorkspace({
             value={nodeId}
             onChange={event => {
               const selectedId = event.target.value;
-              knowledge.select(nodes.find(item => item.id === selectedId && item.projectId === projectId) ?? selectedNode, selectedId);
+              knowledge.select(nodes.find(item => item.id === selectedId && item.projectId === projectId) ?? null, selectedId);
             }}
             disabled={nodes.length === 0 && !selectedNode}
           >
