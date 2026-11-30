@@ -5,7 +5,6 @@ import type {
   DocumentId,
   DocumentRevision,
   EvidenceId,
-  KnowledgeNode,
   KnowledgeNodeId,
   Document as PersistenceDocument,
   Project as PersistenceProject,
@@ -68,7 +67,7 @@ import { fieldStyle } from '../ui/field.css';
 import { visuallyHidden } from '../ui/visually-hidden.css';
 import { editorAdapter, type WorkspaceAuthoringCoordinator } from './authoring-composition';
 import { DocumentOutlineTree, type OutlineTreeDocument } from './DocumentOutlineTree';
-import { emptyKnowledgeDraft, KnowledgeContextInspector, type KnowledgeDraft } from './KnowledgeContextInspector';
+import { KnowledgeContextInspector } from './KnowledgeContextInspector';
 import { extractMarkdownHeadings } from './markdownOutline';
 import { NativeChangeSetReview } from './NativeChangeSetReview';
 import * as conflict from './PersistenceConflict.css';
@@ -87,6 +86,7 @@ import { root as workspaceRoot } from './PersistenceWorkspace.css';
 import { RevisionDifference } from './RevisionDifference';
 import { navigationBlockMessage, saveErrorMessage } from './saveMessages';
 import { workspaceSelectionPath, writeWorkspaceSelection } from './selection';
+import { useKnowledge, visibleNodeEvidence } from './useKnowledge';
 import { useModules } from './useModules';
 import { useRevisionHistory } from './useRevisionHistory';
 
@@ -105,14 +105,6 @@ interface ContinueRequest {
   documentId: string;
   intent: number;
   position: ContinuePosition;
-}
-
-interface KnowledgeCreateIntent {
-  projectId: string;
-  id: KnowledgeNodeId;
-  type: string;
-  name: string;
-  needsReconciliation: boolean;
 }
 
 interface EvidenceLoadIssue {
@@ -385,7 +377,6 @@ export function PersistenceWorkspace({
   const [projectPageLoading, setProjectPageLoading] = useState(false);
   const [projectNextCursor, setProjectNextCursor] = useState<string | null>(null);
   const projectPageSequenceRef = useRef(0);
-  const [nativeReviewEpoch, setNativeReviewEpoch] = useState(0);
   const [nativeOutlineEpoch, setNativeOutlineEpoch] = useState(0);
   const [nativeReviewRequest, setNativeReviewRequest] = useState<{ projectId: string; changeSetId: string }>();
   const projectIdRef = useRef(projectId);
@@ -398,26 +389,6 @@ export function PersistenceWorkspace({
   const [outlineFocusedId, setOutlineFocusedId] = useState('');
   const [documentId, setDocumentId] = useState('');
   const lastOutlineSelectionRef = useRef('');
-  const [nodes, setNodes] = useState<KnowledgeNode[]>([]);
-  const [knowledgeListError, setKnowledgeListError] = useState('');
-  const [knowledgeListLoading, setKnowledgeListLoading] = useState(false);
-  const [knowledgeListRetryEpoch, setKnowledgeListRetryEpoch] = useState(0);
-  const [knowledgeQuery, setKnowledgeQuery] = useState('');
-  const [knowledgeTypeFilter, setKnowledgeTypeFilter] = useState('');
-  const [knowledgeStatusFilter, setKnowledgeStatusFilter] = useState('');
-  const [knowledgeNextCursor, setKnowledgeNextCursor] = useState<string | null>(null);
-  const [knowledgeComplete, setKnowledgeComplete] = useState(false);
-  const [knowledgePageLoading, setKnowledgePageLoading] = useState(false);
-  const knowledgeBrowseSequenceRef = useRef(0);
-  const refreshKnowledgeBrowse = useCallback(() => setKnowledgeListRetryEpoch(current => current + 1), []);
-  const [nodeId, setNodeId] = useState('');
-  const [selectedKnowledgeNode, setSelectedKnowledgeNode] = useState<KnowledgeNode | null>(null);
-  const [knowledgeDrafts, setKnowledgeDrafts] = useState<Record<string, KnowledgeDraft>>({});
-  const [knowledgeSelectionError, setKnowledgeSelectionError] = useState<{ projectId: string; nodeId: string; message: string } | null>(
-    null,
-  );
-  const [nodeEvidence, setNodeEvidence] = useState<{ projectId: string; nodeId: string; evidence: PersistenceAnchorView[] } | null>(null);
-  const [nodeEvidenceError, setNodeEvidenceError] = useState('');
   const [evidenceJump, setEvidenceJump] = useState<EvidenceJump>();
   // The open document as the coordinator projects it. The coordinator's session is the only writer; text typed
   // since the last projection is read with `coordinator.readSession()`.
@@ -488,12 +459,6 @@ export function PersistenceWorkspace({
   const [moveParent, setMoveParent] = useState('');
   const [documentTitle, setDocumentTitle] = useState('');
   const [newDocumentParent, setNewDocumentParent] = useState('');
-  const [knowledgeName, setKnowledgeName] = useState('');
-  const [knowledgeType, setKnowledgeType] = useState('person');
-  const [knowledgeCreateError, setKnowledgeCreateError] = useState<{ projectId: string; message: string } | null>(null);
-  const knowledgeCreateIntentRef = useRef<KnowledgeCreateIntent | null>(null);
-  const [knowledgeCreatePending, setKnowledgeCreatePending] = useState(false);
-  const [knowledgeCreateUncertain, setKnowledgeCreateUncertain] = useState<{ projectId: string; nodeId: KnowledgeNodeId } | null>(null);
   const [selectedEvidenceId, setSelectedEvidenceId] = useState('');
   const [evidenceLoadIssue, setEvidenceLoadIssue] = useState<EvidenceLoadIssue | null>(null);
   const [evidenceLoadPending, setEvidenceLoadPending] = useState<EvidenceLoadPending | null>(null);
@@ -518,6 +483,15 @@ export function PersistenceWorkspace({
     sessionBlocked,
   });
   const { modules, contributions, proposals, refresh: refreshModules, snapshot: moduleSnapshot } = moduleFeature;
+  const knowledge = useKnowledge(
+    coordinator,
+    { authorScope, projectId, projectReady: Boolean(project), sessionBlocked, freshness: resumeEpoch },
+    { revisionId: active?.revision.id, evidenceLoadKey: active?.evidenceLoadKey ?? 0 },
+    { notice: setNotice, error: setPageError },
+  );
+  const { nodes, nodeId, selectedNode } = knowledge;
+  const selectedNodeEvidence =
+    selectedNode && knowledge.linkedEvidence ? visibleNodeEvidence(knowledge.linkedEvidence, selectedNode.id) : null;
   const selectedDocument = documents.find(candidate => candidate.id === documentId) ?? null;
   const explicitRouteDocumentUnavailable = Boolean(
     explicitRouteDocumentId &&
@@ -599,15 +573,6 @@ export function PersistenceWorkspace({
       return next;
     });
   }, [documents, documentId, projectId]);
-  const selectedNode =
-    nodes.find(candidate => candidate.id === nodeId && candidate.projectId === projectId) ??
-    (selectedKnowledgeNode?.id === nodeId && selectedKnowledgeNode.projectId === projectId ? selectedKnowledgeNode : null);
-  const knowledgeDraftKey = selectedNode ? JSON.stringify([authorScope, selectedNode.projectId, selectedNode.id]) : null;
-  const selectedNodeError =
-    knowledgeSelectionError?.projectId === projectId && knowledgeSelectionError.nodeId === nodeId ? knowledgeSelectionError.message : '';
-  const selectedNodeEvidence =
-    nodeEvidence?.projectId === projectId && nodeEvidence.nodeId === selectedNode?.id ? nodeEvidence.evidence : null;
-
   const updateRouteSelection = useCallback((selection: { projectId: string; documentId: string } | null, replace: boolean) => {
     const nextPath = workspaceSelectionPath(mode, selection, window.location.search);
     const currentPath = `${window.location.pathname}${window.location.search}${window.location.hash}`;
@@ -822,9 +787,6 @@ export function PersistenceWorkspace({
     if (loadedDocumentsProjectRef.current !== projectId) {
       loadedDocumentsProjectRef.current = projectId;
       setDocuments([]);
-      setNodes([]);
-      setNodeId('');
-      setSelectedKnowledgeNode(null);
       closeActiveDocument();
     }
     void api
@@ -856,143 +818,6 @@ export function PersistenceWorkspace({
       });
     return () => controller.abort();
   }, [closeActiveDocument, coordinator, explicitRouteDocumentId, projectId, resumeEpoch, nativeOutlineEpoch, sessionBlocked]);
-
-  useEffect(() => {
-    if (sessionBlocked) return;
-    const sequence = ++knowledgeBrowseSequenceRef.current;
-    if (!projectId) {
-      setNodes([]);
-      setNodeId('');
-      setSelectedKnowledgeNode(null);
-      setKnowledgeListError('');
-      setKnowledgeListLoading(false);
-      return;
-    }
-    const controller = new AbortController();
-    setKnowledgeListError('');
-    setKnowledgeListLoading(true);
-    setKnowledgePageLoading(false);
-    setKnowledgeNextCursor(null);
-    setKnowledgeComplete(false);
-    setNodes([]);
-    const delay = window.setTimeout(
-      () =>
-        void api
-          .persistenceKnowledgePage(
-            projectId,
-            {
-              q: knowledgeQuery,
-              type: knowledgeTypeFilter,
-              status: knowledgeStatusFilter,
-            },
-            controller.signal,
-          )
-          .then(result => {
-            if (
-              controller.signal.aborted ||
-              sequence !== knowledgeBrowseSequenceRef.current ||
-              coordinator.isSessionBlocked() ||
-              projectIdRef.current !== projectId
-            )
-              return;
-            setNodes(result.nodes);
-            setKnowledgeNextCursor(result.nextCursor);
-            setKnowledgeComplete(result.nextCursor === null);
-            setKnowledgeListError('');
-          })
-          .catch((error: unknown) => {
-            if (!controller.signal.aborted && sequence === knowledgeBrowseSequenceRef.current && projectIdRef.current === projectId) {
-              setKnowledgeListError(error instanceof Error ? error.message : 'Knowledge一覧を読み込めませんでした。');
-            }
-          })
-          .finally(() => {
-            if (!controller.signal.aborted && sequence === knowledgeBrowseSequenceRef.current && projectIdRef.current === projectId)
-              setKnowledgeListLoading(false);
-          }),
-      200,
-    );
-    return () => {
-      window.clearTimeout(delay);
-      controller.abort();
-    };
-  }, [projectId, knowledgeQuery, knowledgeTypeFilter, knowledgeStatusFilter, knowledgeListRetryEpoch, resumeEpoch, sessionBlocked]);
-
-  const loadMoreKnowledge = useCallback(async () => {
-    if (!projectId || !knowledgeNextCursor || knowledgePageLoading) return;
-    const cursor = knowledgeNextCursor;
-    const selectedProjectId = projectId;
-    const sequence = knowledgeBrowseSequenceRef.current;
-    setKnowledgePageLoading(true);
-    try {
-      const result = await api.persistenceKnowledgePage(selectedProjectId, {
-        q: knowledgeQuery,
-        type: knowledgeTypeFilter,
-        status: knowledgeStatusFilter,
-        cursor,
-      });
-      if (sequence !== knowledgeBrowseSequenceRef.current || projectIdRef.current !== selectedProjectId || coordinator.isSessionBlocked())
-        return;
-      setNodes(current => [...current, ...result.nodes]);
-      setKnowledgeNextCursor(result.nextCursor);
-      setKnowledgeComplete(result.nextCursor === null);
-      setKnowledgeListError('');
-    } catch (error) {
-      if (sequence === knowledgeBrowseSequenceRef.current && projectIdRef.current === selectedProjectId && !coordinator.isSessionBlocked())
-        setKnowledgeListError(error instanceof Error ? error.message : 'Knowledge一覧を読み込めませんでした。');
-    } finally {
-      if (sequence === knowledgeBrowseSequenceRef.current && projectIdRef.current === selectedProjectId && !coordinator.isSessionBlocked())
-        setKnowledgePageLoading(false);
-    }
-  }, [projectId, knowledgeNextCursor, knowledgePageLoading, knowledgeQuery, knowledgeTypeFilter, knowledgeStatusFilter]);
-
-  useEffect(() => {
-    setKnowledgeSelectionError(null);
-    if (sessionBlocked || !projectId || !nodeId || selectedNode) return;
-    // A canonical evidence link can point outside the current browse page.
-    const controller = new AbortController();
-    const isCurrent = () => !controller.signal.aborted && !coordinator.isSessionBlocked() && projectIdRef.current === projectId;
-    void api
-      .persistenceNode(projectId, nodeId, controller.signal)
-      .then(({ node }) => {
-        if (!isCurrent()) return;
-        if (node.projectId !== projectId || node.id !== nodeId) throw new Error('Knowledgeの識別情報が一致しません。');
-        setSelectedKnowledgeNode(node);
-      })
-      .catch((error: unknown) => {
-        if (isCurrent())
-          setKnowledgeSelectionError({
-            projectId,
-            nodeId,
-            message: error instanceof Error ? error.message : 'Knowledge詳細を読み込めませんでした。',
-          });
-      });
-    return () => controller.abort();
-  }, [projectId, nodeId, selectedNode?.id, sessionBlocked]);
-
-  useEffect(() => {
-    if (sessionBlocked) return;
-    setNodeEvidence(null);
-    setNodeEvidenceError('');
-    if (!projectId || !selectedNode) return;
-    const selectedId = selectedNode.id;
-    const controller = new AbortController();
-    void api
-      .persistenceNodeEvidence(projectId, selectedId, 500, controller.signal)
-      .then(result => {
-        if (!controller.signal.aborted && !coordinator.isSessionBlocked())
-          setNodeEvidence({
-            projectId,
-            nodeId: selectedId,
-            evidence: result.evidence.filter(item =>
-              item.mentions.some(({ link }) => link.nodeId === selectedId && link.status !== 'rejected'),
-            ),
-          });
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) setNodeEvidenceError(error instanceof Error ? error.message : '根拠を読み込めませんでした。');
-      });
-    return () => controller.abort();
-  }, [projectId, selectedNode?.id, active?.revision.id, active?.evidenceLoadKey, resumeEpoch, nativeReviewEpoch, sessionBlocked]);
 
   const loadOpenEvidence = useCallback(
     async function loadOpenEvidence(
@@ -1059,11 +884,10 @@ export function PersistenceWorkspace({
     (changeSet: ChangeSet) => {
       const appliedProjectId = projectId;
       if (projectIdRef.current !== appliedProjectId) return;
-      setNativeReviewEpoch(current => current + 1);
       if (changeSet.operations.some(({ type }) => type === 'document.update' || type === 'document.create' || type === 'document.delete')) {
         setNativeOutlineEpoch(current => current + 1);
       }
-      refreshKnowledgeBrowse();
+      knowledge.refresh();
       void refreshModules();
       const captured = coordinator.readSession();
       if (captured?.document.projectId === appliedProjectId) {
@@ -1093,7 +917,7 @@ export function PersistenceWorkspace({
             );
         });
     },
-    [loadOpenEvidence, projectId, refreshModules, refreshKnowledgeBrowse],
+    [loadOpenEvidence, projectId, refreshModules, knowledge.refresh],
   );
 
   // The view side of the coordinator's events. `document-opened` is raised synchronously in the step that applied
@@ -2024,110 +1848,6 @@ export function PersistenceWorkspace({
       setRequestedPanel({ id: 'inspector', sequence: ++panelRequestSequenceRef.current });
     } catch (error) {
       setPageError(error instanceof Error ? error.message : 'Text Anchorを保存できませんでした。');
-    }
-  }
-
-  async function createKnowledge(event: FormEvent<HTMLFormElement>): Promise<void> {
-    event.preventDefault();
-    if (!project || !knowledgeName.trim()) return;
-    setKnowledgeCreateError(null);
-    const name = knowledgeName.trim();
-    const currentIntent = knowledgeCreateIntentRef.current;
-    const intent =
-      currentIntent && currentIntent.projectId === project.id && currentIntent.type === knowledgeType && currentIntent.name === name
-        ? currentIntent
-        : { projectId: project.id, id: crypto.randomUUID() as KnowledgeNodeId, type: knowledgeType, name, needsReconciliation: false };
-    knowledgeCreateIntentRef.current = intent;
-    setKnowledgeCreatePending(true);
-    const complete = (node: KnowledgeNode): void => {
-      if (projectIdRef.current !== intent.projectId) return;
-      knowledgeCreateIntentRef.current = null;
-      setKnowledgeCreateUncertain(null);
-      refreshKnowledgeBrowse();
-      setNodeId(node.id);
-      setSelectedKnowledgeNode(node);
-      setKnowledgeName('');
-      setNotice('Knowledge候補を保存しました。内容を確認してから確定してください。');
-    };
-    const matchesIntent = (node: KnowledgeNode): boolean =>
-      node.projectId === intent.projectId &&
-      node.id === intent.id &&
-      node.type === intent.type &&
-      node.name === intent.name &&
-      node.status === 'proposed' &&
-      Object.keys(node.attributes).length === 0;
-    const reportCreateError = (message: string): void => {
-      if (projectIdRef.current !== intent.projectId) return;
-      setKnowledgeCreateError({ projectId: intent.projectId, message });
-    };
-    try {
-      if (intent.needsReconciliation) {
-        let existing: KnowledgeNode | null = null;
-        try {
-          ({ node: existing } = await api.persistenceNode(intent.projectId, intent.id));
-        } catch (error) {
-          if (!(error instanceof ApiError) || error.status !== 404) {
-            setKnowledgeCreateUncertain({ projectId: intent.projectId, nodeId: intent.id });
-            reportCreateError('保存結果を確認できません。入力を保ったまま、同じ候補の保存結果を再確認してください。');
-            return;
-          }
-        }
-        if (existing) {
-          if (matchesIntent(existing)) complete(existing);
-          else {
-            setKnowledgeCreateUncertain({ projectId: intent.projectId, nodeId: intent.id });
-            reportCreateError('保存結果が入力内容と一致しません。候補を変更せず、保存結果を再確認してください。');
-          }
-          return;
-        }
-        intent.needsReconciliation = false;
-        setKnowledgeCreateUncertain(null);
-      }
-      const result = await api.savePersistenceNode(intent.projectId, intent.id, {
-        type: intent.type,
-        name: intent.name,
-        attributes: {},
-        status: 'proposed',
-        expectedVersion: null,
-      });
-      complete(result.node);
-    } catch (error) {
-      intent.needsReconciliation = true;
-      setKnowledgeCreateUncertain({ projectId: intent.projectId, nodeId: intent.id });
-      const saveMessage = error instanceof Error ? error.message : 'Knowledgeを保存できませんでした。';
-      try {
-        const { node } = await api.persistenceNode(intent.projectId, intent.id);
-        if (matchesIntent(node)) complete(node);
-        else reportCreateError('保存結果が入力内容と一致しません。候補を変更せず、保存結果を再確認してください。');
-      } catch (readError) {
-        if (readError instanceof ApiError && readError.status === 404) {
-          intent.needsReconciliation = false;
-          setKnowledgeCreateUncertain(null);
-          reportCreateError(saveMessage);
-        } else {
-          reportCreateError('保存結果を確認できません。入力を保ったまま、同じ候補の保存結果を再確認してください。');
-        }
-      }
-    } finally {
-      setKnowledgeCreatePending(false);
-    }
-  }
-
-  async function confirmKnowledge(node: KnowledgeNode): Promise<void> {
-    if (!project) return;
-    try {
-      const result = await api.savePersistenceNode(project.id, node.id, {
-        type: node.type,
-        name: node.name,
-        attributes: node.attributes,
-        status: 'confirmed',
-        expectedVersion: node.version,
-      });
-      if (nodeId === node.id) setSelectedKnowledgeNode(result.node);
-      refreshKnowledgeBrowse();
-      setNotice(`Knowledge「${result.node.name}」を確定しました。`);
-    } catch (error) {
-      setPageError(error instanceof Error ? error.message : 'Knowledgeを確定できませんでした。');
     }
   }
 
@@ -3326,30 +3046,30 @@ export function PersistenceWorkspace({
       )}
     </main>
   );
-  const knowledge = (
+  const knowledgePanel = (
     <aside className={`pg-knowledge ${knowledgeStyle.aside}`} aria-label="知識と根拠">
       <section className={knowledgeStyle.panel}>
         <h2 className={knowledgeStyle.heading}>作品内の知識</h2>
         <details className="pg-knowledge-tools">
           <summary className={knowledgeStyle.summary}>知識候補を追加・根拠に指定</summary>
-          <form className={knowledgeStyle.form} data-ux-control="KNO-01.B" onSubmit={event => void createKnowledge(event)}>
+          <form className={knowledgeStyle.form} data-ux-control="KNO-01.B" onSubmit={event => void knowledge.create.submit(event)}>
             <label htmlFor="pg-knowledge-name">Knowledge候補を追加</label>
             <TextInput
               id="pg-knowledge-name"
-              value={knowledgeName}
-              onChange={event => setKnowledgeName(event.target.value)}
+              value={knowledge.create.name}
+              onChange={event => knowledge.create.setName(event.target.value)}
               maxLength={512}
               required
-              disabled={knowledgeCreatePending || knowledgeCreateUncertain?.projectId === projectId}
+              disabled={knowledge.create.pending || knowledge.create.uncertain}
               placeholder="人物・場所・用語"
             />
             <label htmlFor="pg-knowledge-type">種類</label>
             <select
               className={knowledgeStyle.select}
               id="pg-knowledge-type"
-              value={knowledgeType}
-              onChange={event => setKnowledgeType(event.target.value)}
-              disabled={knowledgeCreatePending || knowledgeCreateUncertain?.projectId === projectId}
+              value={knowledge.create.type}
+              onChange={event => knowledge.create.setType(event.target.value)}
+              disabled={knowledge.create.pending || knowledge.create.uncertain}
             >
               <option value="person">人物</option>
               <option value="place">場所</option>
@@ -3357,8 +3077,13 @@ export function PersistenceWorkspace({
               <option value="setting">設定</option>
               <option value="term">用語</option>
             </select>
-            <Button tone="outline" size="control" type="submit" disabled={!project || !knowledgeName.trim() || knowledgeCreatePending}>
-              {knowledgeCreatePending ? '保存中…' : knowledgeCreateUncertain?.projectId === projectId ? '保存結果を再確認' : '候補を保存'}
+            <Button
+              tone="outline"
+              size="control"
+              type="submit"
+              disabled={!project || !knowledge.create.name.trim() || knowledge.create.pending}
+            >
+              {knowledge.create.pending ? '保存中…' : knowledge.create.uncertain ? '保存結果を再確認' : '候補を保存'}
             </Button>
           </form>
           <label htmlFor="pg-knowledge-target">Text AnchorのKnowledge先</label>
@@ -3368,13 +3093,7 @@ export function PersistenceWorkspace({
             value={nodeId}
             onChange={event => {
               const selectedId = event.target.value;
-              setNodeId(selectedId);
-              setSelectedKnowledgeNode(
-                nodes.find(item => item.id === selectedId && item.projectId === projectId) ??
-                  (selectedKnowledgeNode?.id === selectedId && selectedKnowledgeNode.projectId === projectId
-                    ? selectedKnowledgeNode
-                    : null),
-              );
+              knowledge.select(nodes.find(item => item.id === selectedId && item.projectId === projectId) ?? selectedNode, selectedId);
             }}
             disabled={nodes.length === 0 && !selectedNode}
           >
@@ -3389,9 +3108,9 @@ export function PersistenceWorkspace({
             ))}
           </select>
         </details>
-        {knowledgeCreateError?.projectId === projectId && (
+        {knowledge.create.error && (
           <p className={`pg-alert ${noticeStyle.alert}`} role="alert">
-            {knowledgeCreateError.message}
+            {knowledge.create.error}
           </p>
         )}
         <search aria-label="Knowledgeを検索・絞り込み">
@@ -3402,16 +3121,16 @@ export function PersistenceWorkspace({
               data-ux-control="KNO-01.A"
               type="search"
               maxLength={128}
-              value={knowledgeQuery}
-              onChange={event => setKnowledgeQuery(event.target.value)}
+              value={knowledge.query}
+              onChange={event => knowledge.setQuery(event.target.value)}
               placeholder="名前・別名"
             />
             <label htmlFor="pg-knowledge-filter-type">種類で絞り込み</label>
             <select
               className={knowledgeStyle.select}
               id="pg-knowledge-filter-type"
-              value={knowledgeTypeFilter}
-              onChange={event => setKnowledgeTypeFilter(event.target.value)}
+              value={knowledge.typeFilter}
+              onChange={event => knowledge.setTypeFilter(event.target.value)}
             >
               <option value="">すべての種類</option>
               <option value="person">人物</option>
@@ -3419,21 +3138,18 @@ export function PersistenceWorkspace({
               <option value="event">出来事</option>
               <option value="setting">設定</option>
               <option value="term">用語</option>
-              {[...new Set(nodes.map(node => node.type))]
-                .filter(type => !['person', 'place', 'event', 'setting', 'term'].includes(type))
-                .sort()
-                .map(type => (
-                  <option key={type} value={type}>
-                    {type}
-                  </option>
-                ))}
+              {knowledge.extraTypes.map(type => (
+                <option key={type} value={type}>
+                  {type}
+                </option>
+              ))}
             </select>
             <label htmlFor="pg-knowledge-filter-status">状態で絞り込み</label>
             <select
               className={knowledgeStyle.select}
               id="pg-knowledge-filter-status"
-              value={knowledgeStatusFilter}
-              onChange={event => setKnowledgeStatusFilter(event.target.value)}
+              value={knowledge.statusFilter}
+              onChange={event => knowledge.setStatusFilter(event.target.value)}
             >
               <option value="">すべての状態</option>
               <option value="confirmed">作者確定</option>
@@ -3443,18 +3159,18 @@ export function PersistenceWorkspace({
           </form>
         </search>
         <p role="status" aria-live="polite">
-          {knowledgeListLoading
+          {knowledge.listLoading
             ? 'Knowledgeを検索しています。'
-            : knowledgeListError
+            : knowledge.listError
               ? `${nodes.length}件取得済み。Knowledgeの取得に失敗しました。`
-              : nodes.length === 0 && knowledgeComplete
+              : nodes.length === 0 && knowledge.complete
                 ? '該当するKnowledgeはありません。'
-                : knowledgeComplete
+                : knowledge.complete
                   ? `すべての絞り込み結果を取得済み（${nodes.length}件）。`
                   : `${nodes.length}件取得済み。続きがあります。`}
         </p>
         <ul className={`pg-knowledge-list ${knowledgeStyle.list}`}>
-          {knowledgeListLoading && nodes.length === 0 && (
+          {knowledge.listLoading && nodes.length === 0 && (
             <li className={knowledgeStyle.listItem} role="status">
               Knowledge一覧を読み込んでいます。
             </li>
@@ -3464,10 +3180,7 @@ export function PersistenceWorkspace({
               <button
                 type="button"
                 className={`${knowledgeStyle.item} ${node.id === nodeId ? 'is-selected' : ''}`}
-                onClick={() => {
-                  setNodeId(node.id);
-                  setSelectedKnowledgeNode(node);
-                }}
+                onClick={() => knowledge.select(node)}
               >
                 <span>{node.name}</span>
                 <small className={knowledgeStyle.meta}>
@@ -3476,78 +3189,64 @@ export function PersistenceWorkspace({
                 </small>
               </button>
               {node.status === 'proposed' && (
-                <Button tone="outline" size="control" type="button" onClick={() => void confirmKnowledge(node)}>
+                <Button tone="outline" size="control" type="button" onClick={() => void knowledge.confirm(node)}>
                   内容を確認して確定
                 </Button>
               )}
             </li>
           ))}
         </ul>
-        {knowledgeNextCursor && (
-          <Button tone="outline" size="control" type="button" onClick={() => void loadMoreKnowledge()} disabled={knowledgePageLoading}>
-            {knowledgePageLoading ? '読み込み中…' : '続きのKnowledgeを読み込む'}
+        {knowledge.nextCursor && (
+          <Button tone="outline" size="control" type="button" onClick={knowledge.loadMore} disabled={knowledge.pageLoading}>
+            {knowledge.pageLoading ? '読み込み中…' : '続きのKnowledgeを読み込む'}
           </Button>
         )}
-        {knowledgeListError && (
+        {knowledge.listError && (
           <div className={`pg-alert ${noticeStyle.alert}`} role="alert">
-            <p>Knowledge一覧を読み込めませんでした。{knowledgeListError}</p>
-            <Button
-              tone="outline"
-              size="control"
-              type="button"
-              onClick={() => setKnowledgeListRetryEpoch(value => value + 1)}
-              disabled={knowledgeListLoading}
-            >
+            <p>Knowledge一覧を読み込めませんでした。{knowledge.listError}</p>
+            <Button tone="outline" size="control" type="button" onClick={knowledge.refresh} disabled={knowledge.listLoading}>
               再試行
             </Button>
           </div>
         )}
         {nodeId &&
           !selectedNode &&
-          (selectedNodeError ? (
+          (knowledge.selectionError ? (
             <p className={`pg-alert ${noticeStyle.alert}`} role="alert">
-              {selectedNodeError}
+              {knowledge.selectionError}
             </p>
           ) : (
             <p role="status">Knowledge詳細を読み込んでいます。</p>
           ))}
-        {selectedNode && knowledgeDraftKey && (
+        {selectedNode && knowledge.draftKey && (
           <KnowledgeContextInspector
-            key={knowledgeDraftKey}
+            key={knowledge.draftKey}
             node={selectedNode}
             nodes={nodes}
-            draft={knowledgeDrafts[knowledgeDraftKey]}
-            onDraftChange={update => {
-              setKnowledgeDrafts(current => {
-                const previous = current[knowledgeDraftKey] ?? emptyKnowledgeDraft;
-                const next = update(previous);
-                return next === previous ? current : { ...current, [knowledgeDraftKey]: next };
-              });
-            }}
+            draft={knowledge.draft}
+            onDraftChange={knowledge.updateDraft}
             documentId={active?.document.id}
             revisionId={active?.revision.id}
             clean={Boolean(active && !saveProjection.dirty && !hasConflict && saveProjection.save === 'saved')}
             selectedEvidenceId={selectedEvidenceId ?? ''}
-            evidenceLoadKey={(active?.evidenceLoadKey ?? 0) + nativeReviewEpoch}
+            evidenceLoadKey={active?.evidenceLoadKey ?? 0}
             onOpenEvidence={item => void openNodeEvidence(item)}
-            onDataChanged={refreshKnowledgeBrowse}
-            onNodeUpdate={updated => {
-              setSelectedKnowledgeNode(updated);
-              refreshKnowledgeBrowse();
-            }}
-            onMerge={(target, _source) => {
-              setSelectedKnowledgeNode(target);
-              setNodeId(target.id);
-              refreshKnowledgeBrowse();
-              setNotice('Knowledgeを統合しました。');
-            }}
+            onDataChanged={knowledge.refresh}
+            onChanged={knowledge.reloadSelected}
+            detail={knowledge.detail}
+            linked={knowledge.linkedEvidence ?? []}
+            readError={knowledge.detailError || knowledge.evidenceError}
+            documents={outlineReadyProject === projectId ? documents : null}
+            documentsError={outlineError}
+            onNodeUpdate={knowledge.nodeChanged}
+            onMerge={target => knowledge.merged(target)}
           />
         )}
         {selectedNode && (
           <section className={knowledgeStyle.nested} aria-label="Knowledgeの根拠">
             <h3>{selectedNode.name}の根拠</h3>
-            {nodeEvidenceError && <p role="alert">{nodeEvidenceError}</p>}
-            {!nodeEvidenceError && selectedNodeEvidence === null && <p role="status">根拠を読み込んでいます。</p>}
+            {knowledge.evidenceError && <p role="alert">{knowledge.evidenceError}</p>}
+            {!knowledge.evidenceError && selectedNodeEvidence === null && <p role="status">根拠を読み込んでいます。</p>}
             {selectedNodeEvidence?.length === 0 && <p>このKnowledgeにリンクされた根拠はありません。</p>}
             <ul className={`pg-node-evidence-list ${knowledgeStyle.list}`}>
               {selectedNodeEvidence?.map(item => {
@@ -3618,7 +3317,7 @@ export function PersistenceWorkspace({
                 {(anchor.targets ?? (anchor.target ? [anchor.target] : [])).map(target => (
                   <p className={knowledgeStyle.paragraph} key={target.id}>
                     確定先: {target.label}{' '}
-                    <Button tone="outline" size="control" type="button" onClick={() => setNodeId(target.id)}>
+                    <Button tone="outline" size="control" type="button" onClick={() => knowledge.select(null, target.id)}>
                       Knowledgeの根拠を表示
                     </Button>
                   </p>
@@ -3661,7 +3360,7 @@ export function PersistenceWorkspace({
       preserveParkingRef: editorPortalParkingRef,
       render: () => editor,
     },
-    { id: 'inspector', title: '知識と根拠', render: () => knowledge },
+    { id: 'inspector', title: '知識と根拠', render: () => knowledgePanel },
   ];
   const readCurrentEditor = (): BrowserEditorDocument | null => {
     const current = coordinator.readSession();
