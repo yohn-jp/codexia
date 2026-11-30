@@ -54,6 +54,8 @@ test("selecting a Knowledge node reads its detail, its evidence and the project 
   await expect(page.getByRole("region", { name: "Knowledge詳細" }).getByRole("heading", { name: "Ownership A", exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "Knowledgeの根拠" })).toContainText("このKnowledgeにリンクされた根拠はありません。");
   page.off("request", observe);
+  test.info().annotations.push({ type: "reads-on-node-selection", description: JSON.stringify(reads) });
+  console.log(`reads on node selection: ${JSON.stringify(reads)}`);
 
   // The Knowledge feature reads the detail and the evidence of the node once, and the outline already holds the
   // documents, so the inspector asks for none.
