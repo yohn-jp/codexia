@@ -4,8 +4,8 @@ import { ApiError } from '../api-error';
 import { setApiAuthenticationLossReceiver } from '../api-transport';
 import { type AuthoringCoordinator, createAuthoringCoordinator } from '../application/authoring-coordinator';
 import { type DocumentEvidenceState, emptyDocumentEvidence, initializeDocumentEvidence } from '../editor/evidence';
-import { createPostgresEditorEvidenceAdapter } from '../editor/postgresEvidenceAdapter';
 import type { BrowserJournal } from '../storage/journal';
+import { createPostgresEditorEvidenceAdapter } from '../storage/postgresEvidenceAdapter';
 import { createPersistenceSaveServices } from './persistence-save-services';
 import { readWorkspaceSelectionForLocation } from './selection';
 
