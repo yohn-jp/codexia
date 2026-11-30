@@ -122,8 +122,7 @@
         "noUselessRegexBackrefs": "error",
         "noVar": "error",
         "noWith": "error",
-        "useAdjacentOverloadSignatures": "error",
-        "noImportCycles": "error"
+        "useAdjacentOverloadSignatures": "error"
       },
       "a11y": {
         "noLabelWithoutControl": {
@@ -830,6 +829,16 @@
                 ]
               }
             }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["app/src/**/*.{ts,tsx}", "!app/src/**/*.test.{ts,tsx}"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noImportCycles": "error"
           }
         }
       }
