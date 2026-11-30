@@ -35,11 +35,12 @@ test('the structure keeps its reference while only the text, generation and evid
   const source = store(active());
   const read = createStructureSnapshot(source);
   const first = read();
+  assert.ok(first);
   for (let generation = 1; generation <= 3; generation++) {
     source.set({
       ...active(),
-      document: first!.document,
-      revision: first!.revision,
+      document: first.document,
+      revision: first.revision,
       markdown: `typed ${generation}`,
       generation,
     });
@@ -54,8 +55,9 @@ test('the structure changes with the document, the revision, the remote head and
   const first = read();
   source.set({ ...base, revision: { ...base.revision, id: 'rev-2' } } as Active);
   const second = read();
+  assert.ok(second);
   assert.notEqual(second, first);
-  source.set({ ...base, revision: second!.revision, evidenceLoadKey: 1 } as Active);
+  source.set({ ...base, revision: second.revision, evidenceLoadKey: 1 } as Active);
   const third = read();
   assert.notEqual(third, second);
   source.set(null);

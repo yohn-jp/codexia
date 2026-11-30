@@ -32,11 +32,7 @@ import { availableModulePanels } from '../application/AvailableModulePanels';
 import type { AuthoringEvent } from '../application/authoring-coordinator';
 import type { WorkspacePanel, WorkspacePanelRequest } from '../application/contracts';
 import { parseApplicationLocation } from '../application/navigation';
-import {
-  type PersistenceSaveProjection,
-  persistenceSaveProjectionEqual,
-  selectPersistenceSaveProjection,
-} from '../application/persistence-save-machine';
+import { selectPersistenceSaveProjection } from '../application/persistence-save-machine';
 import type { ActiveDocument as PersistenceActiveDocument } from '../application/persistence-save-state';
 import { shouldProtectBeforeUnload } from '../application/unload-protection';
 import { JobInbox } from '../components/JobInbox';
@@ -44,15 +40,8 @@ import { ThemeControl } from '../components/ThemeControl';
 import { workspaceContributions } from '../contributions/catalog';
 import { ProposalReview } from '../contributions/ProposalReview';
 import type { DocumentEvidenceState } from '../editor/evidence';
-import {
-  type EvidenceRangeRequest,
-  type ManuscriptCaret,
-  ManuscriptInput,
-  type ManuscriptInputHandle,
-  type ManuscriptPosition,
-} from '../editor/ManuscriptInput';
+import type { EvidenceRangeRequest, ManuscriptCaret, ManuscriptInputHandle, ManuscriptPosition } from '../editor/ManuscriptInput';
 import { MobileReadingPager, readingPageClassNames } from '../editor/MobileReadingPager';
-import { TermAwareRubyText } from '../editor/TermAwareRubyText';
 import type { EditorTermSpan } from '../editor/terms';
 import {
   loadTypographySettings,
@@ -87,7 +76,6 @@ import * as linkActions from './PersistenceLinkActions.css';
 import * as noticeStyle from './PersistenceNotice.css';
 import * as readingStyle from './PersistenceReading.css';
 import * as revisionPanel from './PersistenceRevisions.css';
-import * as saveState from './PersistenceSaveState.css';
 import { PersistenceScratch, type ScratchGuard } from './PersistenceScratch';
 import { root as workspaceRoot } from './PersistenceWorkspace.css';
 import { RevisionDifference } from './RevisionDifference';
@@ -2126,7 +2114,6 @@ export function PersistenceWorkspace({
       )}
     </aside>
   );
-  const pendingSaveForDisplay = saveProjection.operationPending;
   const hasConflict = saveProjection.conflictRevisionId !== undefined;
   // The comparison view needs the conflicting head's body, and only for the conflict the machine holds.
   const conflictHead =
