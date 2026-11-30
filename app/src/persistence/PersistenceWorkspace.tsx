@@ -1,4 +1,4 @@
-import type { BrowserEditorDocument, ModuleStatus, SnapshotId, UiContribution } from '@codexia/contracts';
+import type { BrowserEditorDocument } from '@codexia/contracts';
 import { nextOrderKey, snapshotKey } from '@codexia/contracts';
 import type {
   ChangeSet,
@@ -27,7 +27,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { api, type EditorSnapshotRead, type PersistenceAnchorView } from '../api';
+import { api, type PersistenceAnchorView } from '../api';
 import { ApiError } from '../api-error';
 import { availableModulePanels } from '../application/AvailableModulePanels';
 import type { AuthoringEvent } from '../application/authoring-coordinator';
@@ -60,7 +60,6 @@ import { WRITING_SYMBOLS } from '../editor/writingSymbols';
 import { formatHandoffHint, loadReadingPage, loadWritingResume, mergeContinueCandidates } from '../resume/continueCandidates';
 import { useRecentActivityResume } from '../resume/useRecentActivityResume';
 import { DesktopShell } from '../shells/desktop/DesktopShell';
-import type { JournalProposal } from '../storage/journal';
 import { BrowserJournal } from '../storage/journal';
 import { applyThemeMode, loadThemeMode, persistThemeMode } from '../theme';
 import { Button } from '../ui/Button';
@@ -88,6 +87,8 @@ import { root as workspaceRoot } from './PersistenceWorkspace.css';
 import { RevisionDifference } from './RevisionDifference';
 import { navigationBlockMessage, saveErrorMessage } from './saveMessages';
 import { workspaceSelectionPath, writeWorkspaceSelection } from './selection';
+import { useModules } from './useModules';
+import { useRevisionHistory } from './useRevisionHistory';
 
 type ActiveDocument = PersistenceActiveDocument<DocumentEvidenceState>;
 
@@ -374,13 +375,6 @@ export function PersistenceWorkspace({
   const [themeError, setThemeError] = useState('');
   const [journal, setJournal] = useState<BrowserJournal | null>(null);
   const [journalError, setJournalError] = useState('');
-  const [modules, setModules] = useState<ModuleStatus[]>([]);
-  const [contributions, setContributions] = useState<UiContribution[]>([]);
-  const moduleReadRef = useRef<EditorSnapshotRead | null>(null);
-  const moduleSequenceRef = useRef(0);
-  const [moduleSnapshot, setModuleSnapshot] = useState<SnapshotId | null>(null);
-  const [proposals, setProposals] = useState<JournalProposal[]>([]);
-  const [moduleError, setModuleError] = useState('');
   const [projects, setProjects] = useState<PersistenceProject[]>([]);
   const [explicitRouteDocumentId, setExplicitRouteDocumentId] = useState(() => {
     const route = parseApplicationLocation(window.location.href);
@@ -500,12 +494,6 @@ export function PersistenceWorkspace({
   const knowledgeCreateIntentRef = useRef<KnowledgeCreateIntent | null>(null);
   const [knowledgeCreatePending, setKnowledgeCreatePending] = useState(false);
   const [knowledgeCreateUncertain, setKnowledgeCreateUncertain] = useState<{ projectId: string; nodeId: KnowledgeNodeId } | null>(null);
-  const [revisions, setRevisions] = useState<DocumentRevision[]>([]);
-  const [showRevisions, setShowRevisions] = useState(false);
-  const [revisionCursor, setRevisionCursor] = useState<string | null>(null);
-  const [revisionPageLoading, setRevisionPageLoading] = useState(false);
-  const [revisionPageError, setRevisionPageError] = useState('');
-  const revisionPageSequenceRef = useRef(0);
   const [selectedEvidenceId, setSelectedEvidenceId] = useState('');
   const [evidenceLoadIssue, setEvidenceLoadIssue] = useState<EvidenceLoadIssue | null>(null);
   const [evidenceLoadPending, setEvidenceLoadPending] = useState<EvidenceLoadPending | null>(null);
@@ -520,6 +508,16 @@ export function PersistenceWorkspace({
     enabled: Boolean(projectId),
   });
   const project = projects.find(candidate => candidate.id === projectId) ?? null;
+  const revisionHistory = useRevisionHistory(coordinator, project?.id ?? '');
+  const moduleFeature = useModules(coordinator, journal, {
+    projectId,
+    authorScope,
+    documentId: active?.document.id,
+    revisionId: active?.revision.id,
+    freshness: resumeEpoch,
+    sessionBlocked,
+  });
+  const { modules, contributions, proposals, refresh: refreshModules, snapshot: moduleSnapshot } = moduleFeature;
   const selectedDocument = documents.find(candidate => candidate.id === documentId) ?? null;
   const explicitRouteDocumentUnavailable = Boolean(
     explicitRouteDocumentId &&
@@ -996,50 +994,6 @@ export function PersistenceWorkspace({
     return () => controller.abort();
   }, [projectId, selectedNode?.id, active?.revision.id, active?.evidenceLoadKey, resumeEpoch, nativeReviewEpoch, sessionBlocked]);
 
-  const refreshModules = useCallback(async () => {
-    if (coordinator.isSessionBlocked() || projectIdRef.current !== projectId) return;
-    const sequence = ++moduleSequenceRef.current;
-    if (!projectId) {
-      moduleReadRef.current = null;
-      setModuleSnapshot(null);
-      setModules([]);
-      setContributions([]);
-      setProposals([]);
-      return;
-    }
-    const document = coordinator.readSession()?.document;
-    const documentId = document?.projectId === projectId ? document.id : undefined;
-    try {
-      const [statuses, catalog, read, remote] = await Promise.all([
-        api.modules(projectId),
-        api.contributions(projectId),
-        api.moduleSnapshot(projectId, documentId),
-        api.proposalStatuses(projectId),
-      ]);
-      if (coordinator.isSessionBlocked() || sequence !== moduleSequenceRef.current) return;
-      if (read.snapshot.projectId !== projectId) throw new Error('作品のRevisionが一致しません。');
-      const currentJournal = coordinator.journal();
-      if (currentJournal) {
-        for (const status of remote.proposals) await currentJournal.putProposal(projectId, authorScope, status.proposal, status);
-        const localProposals = await currentJournal.getProposals(projectId, authorScope);
-        if (coordinator.isSessionBlocked() || sequence !== moduleSequenceRef.current || projectIdRef.current !== projectId) return;
-        setProposals(localProposals);
-      }
-      if (coordinator.isSessionBlocked() || sequence !== moduleSequenceRef.current || projectIdRef.current !== projectId) return;
-      moduleReadRef.current = read;
-      setModules(statuses);
-      setContributions(catalog);
-      setModuleSnapshot(read.snapshot);
-      setModuleError('');
-    } catch (error) {
-      if (sequence !== moduleSequenceRef.current) return;
-      setModuleError(error instanceof Error ? error.message : 'モジュールを読み込めませんでした。');
-    }
-  }, [projectId, authorScope]);
-  useEffect(() => {
-    void refreshModules();
-  }, [refreshModules, journal, active?.document.id, active?.revision.id, resumeEpoch, sessionBlocked]);
-
   const loadOpenEvidence = useCallback(
     async function loadOpenEvidence(
       identity: { projectId: string; documentId: string; revisionId: string; markdown: string },
@@ -1153,12 +1107,7 @@ export function PersistenceWorkspace({
         setSaveFailureDetail({ identity: event.identity, message: event.message });
         return;
       case 'document-read-started':
-        revisionPageSequenceRef.current += 1;
-        setShowRevisions(false);
-        setRevisions([]);
-        setRevisionCursor(null);
-        setRevisionPageLoading(false);
-        setRevisionPageError('');
+        revisionHistory.reset();
         setPageError('');
         return;
       case 'document-opened': {
@@ -2196,75 +2145,6 @@ export function PersistenceWorkspace({
     }
   }
 
-  async function loadRevisionPage(before: string | undefined, replace: boolean): Promise<void> {
-    const requestedDocument = coordinator.readSession();
-    if (!requestedDocument) return;
-    const requestedProjectId = requestedDocument.document.projectId;
-    const requestedDocumentId = requestedDocument.document.id;
-    const requestedRevisionId = requestedDocument.revision.id;
-    if (!project || project.id !== requestedProjectId) return;
-    const documentSession = coordinator.capture();
-    const requestSequence = ++revisionPageSequenceRef.current;
-    const requestOwnsState = () => requestSequence === revisionPageSequenceRef.current;
-    const sameDocumentNavigation = () =>
-      !coordinator.isSessionBlocked() &&
-      requestSequence === revisionPageSequenceRef.current &&
-      projectIdRef.current === requestedProjectId &&
-      documentSession.isCurrent() &&
-      coordinator.readSession()?.document.projectId === requestedProjectId &&
-      coordinator.readSession()?.document.id === requestedDocumentId;
-    const requestIsCurrent = () => sameDocumentNavigation() && coordinator.readSession()?.revision.id === requestedRevisionId;
-    setRevisionPageLoading(true);
-    setRevisionPageError('');
-    try {
-      const page = await api.persistenceRevisions(requestedProjectId, requestedDocumentId, 50, before);
-      if (!requestIsCurrent()) return;
-      setRevisions(current => {
-        if (replace) return [...page.revisions];
-        const seen = new Set(current.map(revision => revision.id));
-        return [...current, ...page.revisions.filter(revision => !seen.has(revision.id))];
-      });
-      setRevisionCursor(page.nextBefore);
-    } catch (error) {
-      if (requestIsCurrent()) setRevisionPageError(error instanceof Error ? error.message : 'Revision履歴を読み込めませんでした。');
-    } finally {
-      if (requestOwnsState()) {
-        if (sameDocumentNavigation() && coordinator.readSession()?.revision.id !== requestedRevisionId) {
-          setRevisions([]);
-          setRevisionCursor(null);
-          setRevisionPageError('');
-          void loadRevisionPage(undefined, true);
-        } else if (sameDocumentNavigation()) {
-          setRevisionPageLoading(false);
-        }
-      }
-    }
-  }
-
-  async function loadRevisions(): Promise<void> {
-    if (showRevisions) {
-      revisionPageSequenceRef.current += 1;
-      setShowRevisions(false);
-      setRevisions([]);
-      setRevisionCursor(null);
-      setRevisionPageLoading(false);
-      setRevisionPageError('');
-      return;
-    }
-    const requestedDocument = coordinator.readSession();
-    if (!project || !requestedDocument || requestedDocument.document.projectId !== project.id) return;
-    setShowRevisions(true);
-    setRevisions([]);
-    setRevisionCursor(null);
-    setRevisionPageError('');
-    void loadRevisionPage(undefined, true);
-  }
-
-  function loadMoreRevisions(): void {
-    if (!revisionCursor || revisionPageLoading) return;
-    void loadRevisionPage(revisionCursor, false);
-  }
-
   function confirmRevisionChange(action: RevisionChange): void {
     const current = coordinator.readSession();
     const dialog = revisionDialogRef.current;
@@ -2292,15 +2172,6 @@ export function PersistenceWorkspace({
     else void useDatabaseRevision();
   }
 
-  const resetRevisionHistory = () => {
-    revisionPageSequenceRef.current += 1;
-    setShowRevisions(false);
-    setRevisions([]);
-    setRevisionCursor(null);
-    setRevisionPageLoading(false);
-    setRevisionPageError('');
-  };
-
   async function restoreRevision(source: DocumentRevision): Promise<void> {
     if (!project) return;
     setPageError('');
@@ -2308,7 +2179,7 @@ export function PersistenceWorkspace({
     switch (result.kind) {
       case 'restored':
         setNotice('選んだRevisionを新しいPostgreSQL Revisionとして復元しました。');
-        resetRevisionHistory();
+        revisionHistory.reset();
         return;
       case 'reload':
         if (result.newerHead) setNotice('復元は保存済みです。その後に更新された最新版を読み込みます。');
@@ -3168,7 +3039,7 @@ export function PersistenceWorkspace({
                   className={editorStyle.actionButton}
                   type="button"
                   data-ux-control="WRT-02.A"
-                  onClick={() => void loadRevisions()}
+                  onClick={revisionHistory.toggle}
                   disabled={saveProjection.dirty || hasConflict}
                 >
                   Revision履歴
@@ -3398,10 +3269,10 @@ export function PersistenceWorkspace({
             </section>
           )}
 
-          {showRevisions && (
+          {revisionHistory.open && (
             <section className={`pg-revisions ${revisionPanel.section}`} aria-label="Revision履歴">
               <h3>Revision履歴</h3>
-              {revisions.map(revision => (
+              {revisionHistory.revisions.map(revision => (
                 <article key={revision.id} className={revisionPanel.item} data-revision-id={revision.id}>
                   <p>
                     {new Date(revision.createdAt).toLocaleString()} · {revision.id === active.revision.id ? '現在' : '保存済み'}
@@ -3423,28 +3294,28 @@ export function PersistenceWorkspace({
                   )}
                 </article>
               ))}
-              {revisionPageError && <p role="alert">{revisionPageError}</p>}
-              {revisionPageLoading && <p role="status">古いRevision履歴を読み込んでいます。</p>}
-              {revisionCursor && (
+              {revisionHistory.error && <p role="alert">{revisionHistory.error}</p>}
+              {revisionHistory.loading && <p role="status">古いRevision履歴を読み込んでいます。</p>}
+              {revisionHistory.cursor && (
                 <Button
                   tone="outline"
                   size="control"
                   type="button"
                   className={conflict.action}
-                  disabled={loading || restoring || revisionPageLoading || saveProjection.dirty || hasConflict}
-                  onClick={loadMoreRevisions}
+                  disabled={loading || restoring || revisionHistory.loading || saveProjection.dirty || hasConflict}
+                  onClick={revisionHistory.loadMore}
                 >
                   さらに古いRevisionを読む
                 </Button>
               )}
-              {revisionPageError && revisions.length === 0 && (
+              {revisionHistory.error && revisionHistory.revisions.length === 0 && (
                 <Button
                   tone="outline"
                   size="control"
                   type="button"
                   className={conflict.action}
-                  disabled={revisionPageLoading}
-                  onClick={() => void loadRevisionPage(undefined, true)}
+                  disabled={revisionHistory.loading}
+                  onClick={revisionHistory.retry}
                 >
                   Revision履歴を再試行
                 </Button>
@@ -3794,7 +3665,7 @@ export function PersistenceWorkspace({
   ];
   const readCurrentEditor = (): BrowserEditorDocument | null => {
     const current = coordinator.readSession();
-    const read = moduleReadRef.current;
+    const read = moduleFeature.read;
     if (
       !current ||
       !read ||
@@ -3844,7 +3715,7 @@ export function PersistenceWorkspace({
       title: '提案レビュー',
       render: () => (
         <>
-          {moduleError && <p role="alert">{moduleError}</p>}
+          {moduleFeature.error && <p role="alert">{moduleFeature.error}</p>}
           <NativeChangeSetReview
             key={projectId}
             projectId={projectId}
