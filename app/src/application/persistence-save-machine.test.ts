@@ -724,3 +724,24 @@ test('navigation is refused while the editor is not ready for a safe read', () =
     actor.stop();
   }
 });
+
+test('a confirmed operation that could not rebase its session never makes the machine re-send the same text on its own', async () => {
+  const { actor, clock, saves, projection, editProtected, flush, open } = harness();
+  open();
+  await editProtected(docA, 1);
+  clock.increment(AUTOSAVE_MS);
+  await flush();
+  saves[0]?.result.resolve({ kind: 'confirmed' });
+  await flush();
+  clock.increment(AUTOSAVE_MS * 10);
+  await flush();
+  assert.equal(saves.length, 1, 'the text of generation 1 was already answered for');
+  // A genuinely newer edit is saved again.
+  await editProtected(docA, 2);
+  clock.increment(AUTOSAVE_MS);
+  await flush();
+  assert.equal(saves.length, 2);
+  assert.equal(saves[1]?.operation.generation, 2);
+  assert.equal(projection().save, 'saving');
+  actor.stop();
+});

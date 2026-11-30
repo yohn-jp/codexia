@@ -13,7 +13,7 @@ const scenarioId = 'observed-save-receipt';
 // This fixture supplies only an isolated service response and known test inputs.
 export async function captureSaveEvidence(source, repositoryRoot, sourceSha, observed) {
   const definition = source.location(machinePath, 'export function createPersistenceSaveMachine');
-  const expectation = source.location(testPath, 'an unknown response retries the same operation');
+  const expectation = source.location(testPath, 'a lost response is re-checked under the same operation ID');
   if (!definition || !expectation || !observed.screens.some(({ id, platform: scope }) => id === screen && scope === platform)) {
     return;
   }
@@ -22,7 +22,6 @@ export async function captureSaveEvidence(source, repositoryRoot, sourceSha, obs
   const { createPersistenceSaveMachine } = await import(pathToFileURL(join(repositoryRoot, machinePath)));
   const identity = { projectId: 'synthetic-project', documentId: 'synthetic-document' };
   const operationId = 'synthetic-operation';
-  const receiptId = 'synthetic-receipt';
   const actorId = 'ux-save-evidence';
   const calls = [];
   const states = new Map();
@@ -30,20 +29,23 @@ export async function captureSaveEvidence(source, repositoryRoot, sourceSha, obs
   let previous;
   const stateKey = (value) => screen + '/server/' + states.size + '/' + value;
   const actor = createActor(createPersistenceSaveMachine({
+    createOperationId: () => 'synthetic-new-operation',
     async protectDraft() {
       return 'protected';
     },
     async saveOperation(input) {
       calls.push(input.operationId);
       if (calls.length === 1) throw new Error('synthetic lost response');
-      return { kind: 'confirmed', operationId: input.operationId, generation: input.generation, receiptId };
+      return { kind: 'confirmed' };
+    },
+    async protectNavigation() {
+      return { result: 'protected' };
     },
   }), {
     id: actorId,
-    input: { identity },
     inspect(event) {
       if (event.type !== '@xstate.snapshot' || event.actorRef.id !== actorId) return;
-      const current = event.snapshot.value?.active?.server;
+      const current = event.snapshot.value?.server;
       if (typeof current !== 'string' || current === previous?.state) return;
       const currentId = stateKey(current);
       states.set(currentId, { id: currentId, platform, screen, label: current, source: definition });
@@ -54,7 +56,7 @@ export async function captureSaveEvidence(source, repositoryRoot, sourceSha, obs
           platform, screen, from: previous.id, to: currentId, event: event.event.type,
           source: codeLocation, method: 'trace',
           evidence: { expectation, sourceSha, method: 'isolated-canonical-actor', outcome: 'passed' },
-          context: { operationId: event.snapshot.context.operationId ?? null, receiptId: event.snapshot.context.receiptId ?? null },
+          context: { operationId: event.snapshot.context.operation?.operationId ?? null },
         });
       }
       previous = { id: currentId, state: current };
@@ -64,12 +66,13 @@ export async function captureSaveEvidence(source, repositoryRoot, sourceSha, obs
     actor.start();
     actor.send({ type: 'RECOVERY.READY', identity, recovery: 'pending-save', generation: 2,
       draftProtected: true, operationId, operationGeneration: 2 });
-    await waitFor(actor, (snapshot) => snapshot.matches({ active: { server: 'unknown' } }), { timeout: 1_000 });
-    assert.equal(actor.getSnapshot().context.receiptId, null);
-    actor.send({ type: 'SAVE.RETRY' });
-    await waitFor(actor, (snapshot) => snapshot.matches({ active: { server: 'confirmed' } }), { timeout: 1_000 });
+    await waitFor(actor, (snapshot) => snapshot.matches({ server: 'unknown' }), { timeout: 1_000 });
+    // A lost response is not a confirmation: the operation stays, and the machine holds the failure kind.
+    assert.equal(actor.getSnapshot().context.operation?.operationId, operationId);
+    assert.equal(actor.getSnapshot().context.error, 'save-failed');
+    actor.send({ type: 'SAVE.RETRY', identity });
+    await waitFor(actor, (snapshot) => snapshot.matches({ server: 'idle' }) && snapshot.context.operation === null, { timeout: 1_000 });
     assert.deepEqual(calls, [operationId, operationId]);
-    assert.equal(actor.getSnapshot().context.receiptId, receiptId);
   } finally {
     actor.stop();
   }
