@@ -44,6 +44,8 @@ interface PendingServer {
 
 export interface RecentActivityResumeState {
   items: RecentActivityItem[];
+  /** When `items` arrived. "N minutes ago" is measured from here, so rendering does not read the clock. */
+  itemsReadAtMs: number;
   snapshotIdentityKey: string;
   itemsProjectIdentityKey: string;
   localWriting: WritingResumePosition | null;
@@ -92,6 +94,7 @@ export function useRecentActivityResume({
     bindingRef.current = currentBinding;
   }, [currentBinding]);
   const [items, setItems] = useState<RecentActivityItem[]>([]);
+  const [itemsReadAtMs, setItemsReadAtMs] = useState(0);
   const [snapshotIdentityKey, setSnapshotIdentityKey] = useState('');
   const [itemsProjectIdentityKey, setItemsProjectIdentityKey] = useState('');
   const [localWriting, setLocalWriting] = useState<WritingResumePosition | null>(null);
@@ -155,6 +158,7 @@ export function useRecentActivityResume({
           const active = bindingRef.current;
           if (version === latestWriteVersionRef.current && active === pending.binding) {
             setItems(response.items);
+            setItemsReadAtMs(Date.now());
             setSnapshotIdentityKey(active.identityKey);
             setItemsProjectIdentityKey(active.projectIdentityKey);
             setError('');
@@ -222,6 +226,7 @@ export function useRecentActivityResume({
         const response = await api.recentActivity(captured.projectId, controller.signal);
         if (isCurrentRefresh()) {
           setItems(response.items);
+          setItemsReadAtMs(Date.now());
           setSnapshotIdentityKey(captured.identityKey);
           setItemsProjectIdentityKey(captured.projectIdentityKey);
           setError('');
@@ -324,5 +329,16 @@ export function useRecentActivityResume({
     [enabled, items, itemsProjectIdentityKey, localFlush, serverFlush, settleWritingRead],
   );
 
-  return { items, snapshotIdentityKey, itemsProjectIdentityKey, localWriting, error, onWritingPosition, onReadingPage, flush, deviceType };
+  return {
+    items,
+    itemsReadAtMs,
+    snapshotIdentityKey,
+    itemsProjectIdentityKey,
+    localWriting,
+    error,
+    onWritingPosition,
+    onReadingPage,
+    flush,
+    deviceType,
+  };
 }
