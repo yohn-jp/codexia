@@ -2215,14 +2215,16 @@ preparedAuthorTest("a 401 from the real transport stops unsent writes and the sa
   await expect(editor).toHaveText("Before. Unsent edit.");
   await page.route((url) => url.pathname.startsWith("/api/") && !url.pathname.startsWith("/api/auth/") && !url.pathname.includes("/oauth"), (route) =>
     route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ error: "Authentication required", code: "UNAUTHORIZED" }) }));
-  await outlineDocument(page, second.id).click();
+  // Background requests of the profile's panels can also observe the 401 first and hide the workspace; the click then
+  // has nothing to act on. Either request reaching the single receiver is the case under test.
+  await outlineDocument(page, second.id).click({ timeout: 5_000 }).catch(() => undefined);
   await expect(page.getByRole("heading", { name: "認証・接続を再確認してください" })).toBeVisible();
   const before = writes.length;
   await page.waitForTimeout(2500);
   expect(writes.length, "no write is sent while the session is blocked").toBe(before);
   expect((await readPersistenceDrafts(page)).find((draft) => draft.documentId === scene.id)?.markdown).toBe("Before. Unsent edit.");
-  await page.unrouteAll({ behavior: "wait" });
-  await page.getByRole("button", { name: "再試行", exact: true }).click();
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await page.getByRole("button", { name: "再試行", exact: true }).click({ timeout: 15_000 });
   await expect(page.getByRole("heading", { name: "認証・接続を再確認してください" })).toBeHidden();
   await expect(manuscriptEditor(page)).toHaveText("Before. Unsent edit.");
   await expectServerSaved(page);

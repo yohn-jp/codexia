@@ -1150,3 +1150,14 @@ test('an old Draft import refused during a composition says why, so the view can
   });
   m.coordinator.actor.stop();
 });
+
+test('requests that still fail while the session is blocked do not start another reconfirmation', async () => {
+  const { m, stop, call, counts } = authLossWorld();
+  await m.open(docA);
+  await call(401);
+  await call(401);
+  await call(401);
+  assert.deepEqual(counts(), { blocks: 1, reconfirmations: 1 });
+  stop();
+  m.coordinator.actor.stop();
+});
