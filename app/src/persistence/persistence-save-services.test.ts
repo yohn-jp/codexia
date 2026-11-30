@@ -954,6 +954,7 @@ test('input typed in the source while the target is reread voids the grant: the 
       return undefined;
     },
     readTarget: async () => ({ draft: undefined, head: 'rev-a' }),
+    apply: ready => ready,
     isCurrent: () => true,
   }).then(result => {
     applied = result;
@@ -987,6 +988,7 @@ test('composition that begins during the reread, with no text change, voids the 
       return undefined;
     },
     readTarget: async () => ({ draft: undefined, head: 'rev-a' }),
+    apply: ready => ready,
     isCurrent: () => true,
   });
   await env.flush();
@@ -1014,6 +1016,7 @@ test('a newer selection while the target is reread leaves the older one without 
       return undefined;
     },
     readTarget: async () => ({ draft: undefined, head: 'rev-a' }),
+    apply: ready => ready,
     isCurrent: () => current,
   });
   await env.flush();

@@ -49,19 +49,25 @@ export async function settleRecoveryTarget<T extends { draft: RecoveryRecord | u
  * applies the document. Every await in between can outdate either side: the read (an operation was acknowledged) or
  * the grant (more input, a composition began, a newer selection). When the grant no longer holds the source is
  * protected again and the read is checked again, a bounded number of times. Returns `null` when the document must not
- * be applied (the request is no longer current, the transition was refused, or the source's own conditions changed).
+ * be applied (the request is no longer current, the transition was refused, or the source's own conditions changed), and
+ * otherwise what `apply` returned.
  */
-export async function readyTargetForApply<T extends { draft: RecoveryRecord | undefined }>(input: {
+export async function readyTargetForApply<T extends { draft: RecoveryRecord | undefined }, R>(input: {
   target: T;
   /** Protects the source and obtains a grant. Absent for a refresh of the open document, which has no grant. */
   protect?: () => Promise<boolean>;
-  /** Called with no await before the document is applied: whether the grant (or the source's own conditions) still holds. */
+  /** Whether the grant (or, without one, the source's own conditions) still holds. */
   confirm(): boolean;
+  /**
+   * Applies the document. It runs in the same synchronous step as the confirmation that just succeeded, with no await
+   * between them, so nothing that was already queued can run between the two. It must be synchronous.
+   */
+  apply(target: T): R;
   readDraft(): Promise<RecoveryRecord | undefined>;
   readTarget(): Promise<T | null>;
   isCurrent(): boolean;
   maxAttempts?: number;
-}): Promise<T | null> {
+}): Promise<R | null> {
   let target = input.target;
   const attempts = input.maxAttempts ?? 3;
   for (let attempt = 0; ; attempt += 1) {
@@ -74,7 +80,7 @@ export async function readyTargetForApply<T extends { draft: RecoveryRecord | un
     });
     if (!settled) return null;
     target = settled;
-    if (input.confirm()) return target;
+    if (input.confirm()) return input.apply(target);
     // Without a grant there is nothing to ask for again: the source changed, so the refresh is dropped.
     if (!input.protect) return null;
     if (attempt + 1 >= attempts) throw new Error('保存中に本文が更新されました。記録が完了してから、もう一度操作してください。');

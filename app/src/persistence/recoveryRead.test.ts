@@ -95,9 +95,11 @@ import { readyTargetForApply } from './recoveryRead';
 
 const head1 = target(undefined, 'rev-1');
 
-function ready(overrides: Partial<Parameters<typeof readyTargetForApply<typeof head1>>[0]> = {}) {
+type ReadyInput = Parameters<typeof readyTargetForApply<typeof head1, typeof head1>>[0];
+
+function ready(overrides: Partial<ReadyInput> = {}) {
   const calls: string[] = [];
-  const input = {
+  const input: ReadyInput = {
     target: head1,
     protect: async () => {
       calls.push('protect');
@@ -106,6 +108,10 @@ function ready(overrides: Partial<Parameters<typeof readyTargetForApply<typeof h
     confirm: () => {
       calls.push('confirm');
       return true;
+    },
+    apply: applied => {
+      calls.push('apply');
+      return applied;
     },
     readDraft: async () => {
       calls.push('readDraft');
@@ -124,7 +130,7 @@ function ready(overrides: Partial<Parameters<typeof readyTargetForApply<typeof h
 test('the grant is confirmed after the last read and before anything else can happen', async () => {
   const { calls, run } = ready();
   assert.equal(await run(), head1);
-  assert.deepEqual(calls, ['protect', 'readDraft', 'confirm']);
+  assert.deepEqual(calls, ['protect', 'readDraft', 'confirm', 'apply']);
 });
 
 test('input typed or composition begun while the recovery state was reread voids the grant, and the source is protected again', async () => {
@@ -138,7 +144,7 @@ test('input typed or composition begun while the recovery state was reread voids
   assert.equal(await run(), head1);
   assert.deepEqual(
     calls,
-    ['protect', 'readDraft', 'protect', 'readDraft'],
+    ['protect', 'readDraft', 'protect', 'readDraft', 'apply'],
     'protected again, and the record checked again, before applying',
   );
   assert.equal(confirmations, 2);
@@ -172,4 +178,32 @@ test('a refresh of the open document has no grant: if the source changed meanwhi
   const { calls, run } = ready({ protect: undefined, confirm: () => false });
   assert.equal(await run(), null);
   assert.deepEqual(calls, ['readDraft']);
+});
+
+test('the document is applied in the same synchronous step as the confirmation: a continuation queued meanwhile cannot run between them', async () => {
+  const order: string[] = [];
+  const { run } = ready({
+    confirm: () => {
+      order.push('confirm');
+      // Something that was already waiting to run, as an input handler's promise continuation would be.
+      queueMicrotask(() => order.push('queued continuation'));
+      return true;
+    },
+    apply: applied => {
+      order.push('apply');
+      return applied;
+    },
+  });
+  await run();
+  await Promise.resolve();
+  assert.deepEqual(order, ['confirm', 'apply', 'queued continuation']);
+});
+
+test('a refused or voided grant never reaches apply', async () => {
+  const refused = ready({ protect: async () => false });
+  assert.equal(await refused.run(), null);
+  assert.equal(refused.calls.includes('apply'), false);
+  const voided = ready({ confirm: () => false });
+  await assert.rejects(voided.run());
+  assert.equal(voided.calls.includes('apply'), false);
 });

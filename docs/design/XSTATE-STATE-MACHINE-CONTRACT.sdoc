@@ -185,7 +185,7 @@ STATEMENT: >>>
 | WRT-01.A の保存 | `SAVE.MANUAL`（自動保存は保護済み・dirty・競合なしでの待機満了による machine の遅延遷移） | 文書、保護済み世代、未確定変更の存在を確認する。競合がなければ操作 ID を使い `persistence_document_patch` を実行する。明示保存が必要な下書きは自動保存の対象にせず、手動保存だけが書き込む。 | 保護前には PATCH が発生しない。対象操作と一致する receipt を確認するまで DB 確定表示に進まない。 |
 | REC-01.B の再照合 | `SAVE.RETRY` | `unknown` で保留中の操作 ID を使い、同じ `persistence_document_patch` を再送する。 | 応答を失った操作の再送 ID が変わらず、receipt の確認でだけ確定する。再読み込みの前後で同じ操作を使用する。 |
 | REC-01.C の競合検出と比較 | `SAVE.CONFLICT.OBSERVED`、`REMOTE.HEAD.OBSERVED`、`SAVE.CONFLICT.RESOLVED` | 最新 Revision の取得で競合を観測する。未確定変更がある文書で head が動いた観測は、自分の保存操作が未照合でなければ競合として一つの context に集約する。比較後の解決は保存待ちに戻し、別の明示保存操作を待つ。PATCH の 409/412 も競合へ進む。 | 競合中と照合失敗時に下書きを保持する。比較後に独立した保存操作でだけ書き込む。 |
-| WRT-01.B、OUT-01.B の画面遷移 | `NAVIGATION.REQUESTED` | 遷移保護 service（scratch の保護、journal の書込）の結果から、machine の最終 state が許可またはブロックを決める。許可は要求時点の文書・generation・選択 intent に結び付き、追加編集、IME の未確定、より新しい要求で失効する。IME を確定できない場合と、保護に失敗した場合は遷移をブロックする。 | IME 処理や保護を中断しても旧文書の原稿を保持し、新文書に書き込まない。 |
+| WRT-01.B、OUT-01.B の画面遷移 | `NAVIGATION.REQUESTED`、`NAVIGATION.CONSUME` | 遷移保護 service（scratch の保護、journal の書込）の結果から、machine の最終 state が許可またはブロックを決める。許可は要求時点の文書・generation・選択 intent に結び付き、追加編集、IME の未確定、より新しい要求で失効する。IME を確定できない場合と、保護に失敗した場合は遷移をブロックする。許可を実際に使う直前（対象文書の再読込みの後など、await を挟んだ後）に、editor を観測し直して `NAVIGATION.CONSUME` を送り、許可が有効なときだけ使う。失効していれば再度保護するか拒否する。 | IME 処理や保護を中断しても旧文書の原稿を保持し、新文書に書き込まない。 |
 
 machine 単体テストは保護前の保存拒否、世代変更時の actor 中断、412 の競合、保留操作の再送、遷移拒否を検証する。
 Chromium と PostgreSQL の受入テストは、別タブからの更新、作者別の journal、再読み込み後の receipt 照合、IME 中の画面遷移、IndexedDB quota を実際の操作から検証する。
