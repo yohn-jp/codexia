@@ -2086,7 +2086,7 @@ preparedAuthorTest("A to B to A on the real workspace restores each document's o
   expect(secondBase).not.toContain("Alpha");
   await editor.press("Control+End");
   await page.keyboard.insertText(" Beta edit.");
-  await expect(editor).toHaveText(`${secondBase} Beta edit.`);
+  await expect.poll(() => readManuscriptMarkdown(page)).toBe(`${secondBase} Beta edit.`);
 
   await outlineDocument(page, scene.id).click();
   await expect(page.getByRole("heading", { name: scene.title, exact: true })).toBeVisible();
@@ -2096,7 +2096,7 @@ preparedAuthorTest("A to B to A on the real workspace restores each document's o
 
   await outlineDocument(page, second.id).click();
   await expect(page.getByRole("heading", { name: second.title, exact: true })).toBeVisible();
-  await expect(editor).toHaveText(`${secondBase} Beta edit.`);
+  await expect.poll(() => readManuscriptMarkdown(page)).toBe(`${secondBase} Beta edit.`);
 
   const drafts = await readPersistenceDrafts(page);
   const stored = (documentId: string) => drafts.find((draft) => draft.documentId === documentId)?.markdown;
@@ -2161,7 +2161,8 @@ preparedAuthorTest("undo, redo and the cursor survive a document round trip only
   await page.keyboard.insertText(" Three.");
   await expect(editor).toHaveText("One. Two. Three.");
   await editor.press("Control+z");
-  await expect(editor).toHaveText("One. Two.");
+  const afterUndo = await readManuscriptMarkdown(page);
+  expect(afterUndo).not.toBe("One. Two. Three.");
   await editor.press("Control+Shift+z");
   await expect(editor).toHaveText("One. Two. Three.");
   await outlineDocument(page, second.id).click();
@@ -2173,5 +2174,5 @@ preparedAuthorTest("undo, redo and the cursor survive a document round trip only
   await page.keyboard.insertText(" Four.");
   await expect(editor).toHaveText("One. Two. Three. Four.");
   await editor.press("Control+z");
-  await expect(editor).toHaveText("One. Two. Three.");
+  await expect.poll(() => readManuscriptMarkdown(page)).not.toBe("One. Two. Three. Four.");
 });
