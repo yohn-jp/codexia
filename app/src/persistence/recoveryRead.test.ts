@@ -90,3 +90,86 @@ test('snapshots compare the bound operation as well as the text', () => {
   assert.equal(sameRecoverySnapshot(pendingRecord, { ...pendingRecord, pendingSave: undefined }), false);
   assert.equal(sameRecoverySnapshot(pendingRecord, { ...pendingRecord }), true);
 });
+
+import { readyTargetForApply } from './recoveryRead';
+
+const head1 = target(undefined, 'rev-1');
+
+function ready(overrides: Partial<Parameters<typeof readyTargetForApply<typeof head1>>[0]> = {}) {
+  const calls: string[] = [];
+  const input = {
+    target: head1,
+    protect: async () => {
+      calls.push('protect');
+      return true;
+    },
+    confirm: () => {
+      calls.push('confirm');
+      return true;
+    },
+    readDraft: async () => {
+      calls.push('readDraft');
+      return undefined;
+    },
+    readTarget: async () => {
+      calls.push('readTarget');
+      return head1;
+    },
+    isCurrent: () => true,
+    ...overrides,
+  };
+  return { calls, run: () => readyTargetForApply(input) };
+}
+
+test('the grant is confirmed after the last read and before anything else can happen', async () => {
+  const { calls, run } = ready();
+  assert.equal(await run(), head1);
+  assert.deepEqual(calls, ['protect', 'readDraft', 'confirm']);
+});
+
+test('input typed or composition begun while the recovery state was reread voids the grant, and the source is protected again', async () => {
+  let confirmations = 0;
+  const { calls, run } = ready({
+    confirm: () => {
+      confirmations += 1;
+      return confirmations > 1;
+    },
+  });
+  assert.equal(await run(), head1);
+  assert.deepEqual(
+    calls,
+    ['protect', 'readDraft', 'protect', 'readDraft'],
+    'protected again, and the record checked again, before applying',
+  );
+  assert.equal(confirmations, 2);
+});
+
+test('a grant that never holds is refused after a bounded number of attempts instead of applying on an old grant', async () => {
+  const { calls, run } = ready({ confirm: () => false });
+  await assert.rejects(run(), /保存中に本文が更新されました/u);
+  assert.equal(calls.filter(call => call === 'protect').length, 3);
+});
+
+test('a refused transition applies nothing', async () => {
+  const { calls, run } = ready({ protect: async () => false });
+  assert.equal(await run(), null);
+  assert.deepEqual(calls, []);
+});
+
+test('a selection superseded while the source was protected applies nothing', async () => {
+  let current = true;
+  const { run } = ready({
+    protect: async () => {
+      current = false;
+      return true;
+    },
+    isCurrent: () => current,
+  });
+  assert.equal(await run(), null);
+});
+
+test('a refresh of the open document has no grant: if the source changed meanwhile it is dropped, never retried over new input', async () => {
+  const { calls, run } = ready({ protect: undefined, confirm: () => false });
+  assert.equal(await run(), null);
+  assert.deepEqual(calls, ['readDraft']);
+});
