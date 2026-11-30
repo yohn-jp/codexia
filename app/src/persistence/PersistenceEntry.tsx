@@ -6,6 +6,7 @@ import { CONSOLE_NAVIGATION_REQUEST } from '../console/console-navigation';
 import { createConsoleReturnLocation } from '../console/console-return';
 import { beginOAuthAuthorization, completeOAuthAuthorization, type OAuthWebConfig, webOAuthConfig } from '../oauth';
 import { Button } from '../ui/Button';
+import { createWorkspaceAuthoringCoordinator, type WorkspaceAuthoringCoordinator } from './authoring-composition';
 import { entry, eyebrow, login, loginLink, loginText, loginTitle, navError, navErrorText, workspaceFrame } from './PersistenceEntry.css';
 import { PersistenceWorkspace } from './PersistenceWorkspace';
 
@@ -20,9 +21,10 @@ export function PersistenceEntry() {
   const pageWasHiddenRef = useRef(false);
   const workspaceScopeRef = useRef<string | null>(null);
   const inspectSequenceRef = useRef(0);
-  const protectionRef = useRef<(() => Promise<boolean>) | null>(null);
-  const registerProtection = useCallback((guard: (() => Promise<boolean>) | null) => {
-    protectionRef.current = guard;
+  // The coordinator of the mounted author scope. It is the single place that protects the open manuscript.
+  const coordinatorRef = useRef<WorkspaceAuthoringCoordinator | null>(null);
+  const registerCoordinator = useCallback((coordinator: WorkspaceAuthoringCoordinator | null) => {
+    coordinatorRef.current = coordinator;
   }, []);
   const [sessionBlocked, setSessionBlocked] = useState(false);
   const [consoleNavigationError, setConsoleNavigationError] = useState('');
@@ -116,7 +118,7 @@ export function PersistenceEntry() {
   const protectBeforeAuthTransition = useCallback(async (action: string): Promise<boolean> => {
     if (workspaceScopeRef.current === null) return true;
     try {
-      if (protectionRef.current && (await protectionRef.current())) return true;
+      if (coordinatorRef.current && (await coordinatorRef.current.protectTransition()).allowed) return true;
     } catch {
       // An unavailable local journal must never permit an auth transition.
     }
@@ -186,10 +188,11 @@ export function PersistenceEntry() {
     return (
       <>
         <div inert={sessionBlocked} hidden={sessionBlocked} className={workspaceFrame[sessionBlocked ? 'blocked' : 'open']}>
-          <PersistenceWorkspace
+          <AuthoringScope
+            key={authorScope}
             authorScope={authorScope}
             sessionBlocked={sessionBlocked}
-            registerProtection={registerProtection}
+            registerCoordinator={registerCoordinator}
             onSignOut={() => {
               if (oauthConfig) void completeWebOAuthLogout();
             }}
@@ -231,7 +234,7 @@ export function PersistenceEntry() {
                 disabled={busy}
                 onClick={() =>
                   void (async () => {
-                    if (!protectionRef.current || !(await protectionRef.current())) {
+                    if (!coordinatorRef.current || !(await coordinatorRef.current.protectTransition()).allowed) {
                       setMessage('入力を保護できないため再読み込みを停止しました。接続を再確認してください。');
                       return;
                     }
@@ -319,4 +322,31 @@ export function PersistenceEntry() {
       </section>
     </main>
   );
+}
+
+/**
+ * Composition Root for one author scope: creates the Authoring Coordinator once and disposes it with the scope.
+ * A different author is a different scope and gets a new coordinator; the previous one is disposed first, so its
+ * text, recovery records and in-flight results never reach the new author. Recovery data stays in the journal.
+ */
+function AuthoringScope({
+  authorScope,
+  sessionBlocked,
+  registerCoordinator,
+  onSignOut,
+}: {
+  authorScope: string;
+  sessionBlocked: boolean;
+  registerCoordinator: (coordinator: WorkspaceAuthoringCoordinator | null) => void;
+  onSignOut: () => void;
+}) {
+  const [coordinator] = useState(() => createWorkspaceAuthoringCoordinator(authorScope));
+  useEffect(() => {
+    registerCoordinator(coordinator);
+    return () => {
+      registerCoordinator(null);
+      coordinator.dispose();
+    };
+  }, [coordinator, registerCoordinator]);
+  return <PersistenceWorkspace coordinator={coordinator} sessionBlocked={sessionBlocked} onSignOut={onSignOut} />;
 }

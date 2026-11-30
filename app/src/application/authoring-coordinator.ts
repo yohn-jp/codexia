@@ -1,0 +1,867 @@
+import type { DocumentRevision, Document as PersistenceDocument } from '@codexia/persistence-contracts';
+import { type ActorRefFrom, createActor, waitFor } from 'xstate';
+import type { TextChange } from '../editor/evidence';
+import type { PersistenceDraftEntry } from '../storage/journal';
+import { composeDraftChanges, minimalTextChanges, type PendingSave, recoveredTextChanges } from './draft-changes';
+import {
+  createPersistenceSaveMachine,
+  type PersistenceNavigationBlockReason,
+  type PersistenceSaveIdentity,
+  type PersistenceSaveMachineOptions,
+  type PersistenceSaveMachineServices,
+  type PersistenceSaveProjection,
+  type PersistenceSaveSnapshot,
+  type SessionProtection,
+  selectPersistenceNavigationResult,
+  selectPersistenceSaveProjection,
+} from './persistence-save-machine';
+import { type ActiveDocument, withRemoteHead } from './persistence-save-state';
+import { readyTargetForApply } from './recovery-read';
+
+/**
+ * The Authoring Coordinator (INTERNAL-BOUNDARIES §12.3). It is plain TypeScript: no React, no DOM, no `window`.
+ * The Composition Root creates it once per author scope and disposes it with that scope.
+ *
+ * It owns, and nothing else writes:
+ * - the EditorSession: the open document's identity, base Revision, text and edit generation, readable synchronously;
+ * - the lifecycle identities that decide whether an asynchronous result may still be applied: the selection intent,
+ *   the document-session epoch and the document read sequence. They mean different things and are never merged;
+ * - the save / recovery / conflict / transition-protection machine actor, as the only way to ask it anything.
+ *
+ * It does not decide whether anything may be saved or whether a transition is allowed. The machine does; the
+ * coordinator forwards the observation and acts on the answer.
+ */
+
+/** The journal reads the coordinator needs to open a document: the recovery record of one document. */
+export interface AuthoringJournal {
+  getPersistenceDraft(projectId: string, documentId: string, authorScope: string): Promise<PersistenceDraftEntry | undefined>;
+}
+
+/** What the open document's editor view lets the coordinator observe and protect. */
+export interface AuthoringView {
+  isComposing(): boolean;
+  /** Throws while composing or when the editor is not ready. Returns the text exactly as the editor holds it. */
+  readForNavigation(): string;
+  /** Flushes the scratch pad before a transition. */
+  protectScratch(): Promise<void>;
+  /** Flushes the resume position before a transition. */
+  flushResume(): void;
+}
+
+export interface AuthoringDocumentRead {
+  document: PersistenceDocument;
+  revision: DocumentRevision | null;
+}
+
+export interface AuthoringSelection {
+  projectId: string;
+  documentId: string;
+}
+
+/** The ports the save services need. The coordinator hands them out; it does not hand out its own state. */
+export interface AuthoringServiceContext<TEvidence, TJournal> {
+  journal(): TJournal | null;
+  session: {
+    read(): ActiveDocument<TEvidence> | null;
+    publish(next: ActiveDocument<TEvidence>): void;
+    /** The open document was reopened while its operation was in flight; read it again. */
+    requestRevalidation(): void;
+    /** The server's own wording for a failed save, kept for display only. It never decides anything. */
+    reportSaveFailure(identity: PersistenceSaveIdentity, message: string): void;
+  };
+  pendingSaves: Map<string, PendingSave>;
+  editorCondition(): 'ready' | 'composing';
+  protectScratch(): Promise<void>;
+}
+
+export interface AuthoringScheduler {
+  schedule(task: () => void, delayMs: number): () => void;
+}
+
+export interface AuthoringCoordinatorInput<TEvidence, TJournal extends AuthoringJournal> {
+  authorScope: string;
+  createServices(context: AuthoringServiceContext<TEvidence, TJournal>): PersistenceSaveMachineServices;
+  readDocument(projectId: string, documentId: string, signal?: AbortSignal): Promise<AuthoringDocumentRead>;
+  /** The evidence an opened document starts with, before its evidence has been read. */
+  initialEvidence(revision: DocumentRevision): TEvidence;
+  initialSelection?: AuthoringSelection | null;
+  machine?: PersistenceSaveMachineOptions;
+  /** Upper bound on how often a typed text is projected to React. The synchronous session is always current. */
+  projectionIntervalMs?: number;
+  scheduler?: AuthoringScheduler;
+  createId?(): string;
+}
+
+/** Everything the presentation layer is told about, as events. None of them is a decision. */
+export type AuthoringEvent =
+  /**
+   * A document was applied as the open session. It is raised synchronously inside the step that applied it, so a
+   * listener updates its own view state (route, notice, reading position) before anything else can run.
+   */
+  | {
+      type: 'document-opened';
+      projectId: string;
+      documentId: string;
+      revision: DocumentRevision;
+      /** The selection intent that opened it. Absent for a refresh of the open document. */
+      intent: number | undefined;
+      replaceRoute: boolean;
+      /** The document was already the open one: this is a re-read, not a switch. */
+      sameDocument: boolean;
+      recovery: 'clean' | 'draft' | 'pending-save' | 'stale-draft';
+    }
+  /** A target document is being read. Whatever the view showed about the previous document's history is stale. */
+  | { type: 'document-read-started' }
+  | { type: 'revalidation-requested' }
+  | { type: 'save-failure-reported'; identity: PersistenceSaveIdentity; message: string };
+
+/** `dropped` is not a failure: the request was superseded, blocked by the machine (`blocked`), or the session ended. */
+export type OpenDocumentResult =
+  | { kind: 'opened' }
+  | { kind: 'dropped'; blocked: PersistenceNavigationBlockReason | null }
+  | { kind: 'failed'; error: unknown };
+
+export type TransitionProtection = { allowed: true } | { allowed: false; reason: PersistenceNavigationBlockReason | null };
+
+/** A captured document session. It stays valid until the session is replaced, closed, blocked or disposed. */
+export interface SessionGuard {
+  isCurrent(): boolean;
+}
+
+export interface OpenDocumentCommand {
+  projectId: string;
+  documentId: string;
+  /** Present when the author selected the document; absent when the open document is re-read. */
+  selection?: { intent: number; replaceRoute: boolean };
+}
+
+export interface SelectDocumentCommand {
+  /** The selection intent, from `beginSelection()` at the moment the author asked. */
+  intent: number;
+  projectId: string;
+  documentId: string;
+  /** The document is already the open one: it is protected but not read again. */
+  alreadyOpen: boolean;
+  /** Protect the source even when the document is already open (a continue request carries a position). */
+  force?: boolean;
+  replaceRoute?: boolean;
+  /** The caller's project is still the one the selection was made in. */
+  isProjectCurrent(): boolean;
+  /** Runs after the source is protected and the selection is still the newest, before the target is read. */
+  onProtected?(intent: number): void;
+  /** Runs when the selection settles, whatever the result. */
+  onSettled?(intent: number): void;
+}
+
+export type TypedEditorProjectionMode = 'deferred' | 'immediate';
+
+const DEFAULT_PROJECTION_INTERVAL_MS = 120;
+
+const timerScheduler: AuthoringScheduler = {
+  schedule(task, delayMs) {
+    const handle = setTimeout(task, delayMs);
+    return () => clearTimeout(handle);
+  },
+};
+
+function sameDocument(value: ActiveDocument<unknown> | null, projectId: string, documentId: string): boolean {
+  return Boolean(value && value.document.projectId === projectId && value.document.id === documentId);
+}
+
+export function pendingSaveKey(identity: { projectId: string; documentId: string }): string {
+  return JSON.stringify([identity.projectId, identity.documentId]);
+}
+
+/** A recovered operation is trusted only when every part of it is well formed and consistent with its draft. */
+export function recoverablePendingSave(
+  draft: PersistenceDraftEntry | undefined,
+  identity: { projectId: string; documentId: string },
+): PendingSave | undefined {
+  const recovered = draft?.pendingSave;
+  if (!draft || !recovered || typeof recovered !== 'object') return undefined;
+  const valid =
+    typeof recovered.baseRevisionId === 'string' &&
+    recovered.baseRevisionId === draft.baseRevisionId &&
+    typeof recovered.baseMarkdown === 'string' &&
+    recovered.baseMarkdown === draft.baseMarkdown &&
+    typeof recovered.markdown === 'string' &&
+    Number.isSafeInteger(recovered.generation) &&
+    recovered.generation >= 1 &&
+    recovered.generation <= draft.generation &&
+    Array.isArray(recovered.changes) &&
+    recovered.changes.every(change =>
+      Boolean(
+        change &&
+          typeof change === 'object' &&
+          Number.isSafeInteger(change.from) &&
+          Number.isSafeInteger(change.to) &&
+          change.from >= 0 &&
+          change.to >= change.from &&
+          typeof change.insert === 'string',
+      ),
+    ) &&
+    typeof recovered.idempotencyKey === 'string' &&
+    recovered.idempotencyKey.length > 0 &&
+    typeof recovered.clientId === 'string' &&
+    recovered.clientId.length > 0;
+  return valid ? { ...recovered, projectId: identity.projectId, documentId: identity.documentId } : undefined;
+}
+
+export interface OpenedSession<TEvidence> {
+  active: ActiveDocument<TEvidence>;
+  pending: PendingSave | undefined;
+  recovery: 'clean' | 'draft' | 'pending-save' | 'stale-draft';
+  /** What the machine is told when the session is applied. */
+  ready: {
+    recovery: 'clean' | 'draft' | 'pending-save';
+    generation: number;
+    draftProtected: boolean;
+    explicitSaveRequired: boolean;
+    conflictRevisionId?: string;
+    operationId?: string;
+    operationGeneration?: number;
+  };
+}
+
+/**
+ * Pure: the editor session a document read and its recovery record make. The recovery record is the author's
+ * unsent work; the head is what PostgreSQL has. Whether they conflict is observed here and decided by the machine.
+ */
+export function deriveOpenedSession<TEvidence>(
+  read: AuthoringDocumentRead,
+  revision: DocumentRevision,
+  draft: PersistenceDraftEntry | undefined,
+  evidence: TEvidence,
+): OpenedSession<TEvidence> {
+  const identity = { projectId: revision.projectId, documentId: revision.documentId };
+  const staleDraft = Boolean(draft && (draft.baseRevisionId !== revision.id || draft.baseMarkdown !== revision.markdown));
+  const pending = recoverablePendingSave(draft, identity);
+  const markdown = draft?.markdown ?? revision.markdown;
+  const baseMarkdown = draft?.baseMarkdown ?? revision.markdown;
+  const baseRevisionId = draft?.baseRevisionId ?? revision.id;
+  const dirty = markdown !== baseMarkdown || (staleDraft && markdown !== revision.markdown);
+  const textChanges = recoveredTextChanges(draft?.textChanges, baseMarkdown, markdown, pending);
+  const generation = dirty ? Math.max(1, draft?.generation ?? 0) : (draft?.generation ?? 0);
+  const conflicting = staleDraft && !pending;
+  const kind = pending ? 'pending-save' : dirty ? 'draft' : 'clean';
+  return {
+    pending,
+    recovery: pending ? 'pending-save' : conflicting ? 'stale-draft' : dirty ? 'draft' : 'clean',
+    ready: {
+      recovery: kind,
+      generation,
+      draftProtected: !dirty || Boolean(draft),
+      explicitSaveRequired: dirty && draft?.requiresExplicitSave === true,
+      ...(conflicting ? { conflictRevisionId: revision.id } : {}),
+      ...(pending ? { operationId: pending.idempotencyKey, operationGeneration: pending.generation } : {}),
+    },
+    active: {
+      document: read.document,
+      revision,
+      baseRevisionId,
+      baseMarkdown,
+      markdown,
+      textChanges,
+      generation,
+      remoteHead: conflicting ? revision : null,
+      evidence,
+      evidenceLoadKey: 1,
+    },
+  };
+}
+
+export function createAuthoringCoordinator<TEvidence, TJournal extends AuthoringJournal>(
+  input: AuthoringCoordinatorInput<TEvidence, TJournal>,
+) {
+  const { authorScope } = input;
+  const scheduler = input.scheduler ?? timerScheduler;
+  const projectionIntervalMs = input.projectionIntervalMs ?? DEFAULT_PROJECTION_INTERVAL_MS;
+  const createId = input.createId ?? (() => crypto.randomUUID());
+
+  // ── EditorSession. Written only by the commands below; read synchronously by everyone. ──────────────────────────
+  let session: ActiveDocument<TEvidence> | null = null;
+  // What React is shown. A typed text reaches it at a bounded rate; every other change reaches it at once.
+  let projected: ActiveDocument<TEvidence> | null = null;
+  let cancelProjection: (() => void) | null = null;
+  const pendingSaves = new Map<string, PendingSave>();
+  let selection: AuthoringSelection | null = input.initialSelection ?? null;
+
+  // ── Lifecycle identities. Each answers one question; none is a stand-in for another. ────────────────────────────
+  /** The newest "open this" request. An older request's result never overrides a newer selection. */
+  let selectionIntent = 0;
+  /** The document session in force. It changes when a document is applied or the session is closed. */
+  let sessionEpoch = 0;
+  /** The newest read of a target document. A superseded read neither applies nor clears the loading state. */
+  let documentRead = 0;
+  /** The selection that is protecting its source or reading its target right now. */
+  let pendingSelection: number | undefined;
+  let loadingDocument = false;
+  let disposed = false;
+  let lastGrant: string | null = null;
+
+  let journal: TJournal | null = null;
+  let view: AuthoringView | null = null;
+
+  const listeners = new Set<() => void>();
+  const eventListeners = new Set<(event: AuthoringEvent) => void>();
+  const notify = () => {
+    for (const listener of [...listeners]) listener();
+  };
+  const emit = (event: AuthoringEvent) => {
+    for (const listener of [...eventListeners]) listener(event);
+  };
+
+  function project(): void {
+    cancelProjection?.();
+    cancelProjection = null;
+    if (projected === session) return;
+    projected = session;
+    notify();
+  }
+
+  function write(next: ActiveDocument<TEvidence> | null, mode: TypedEditorProjectionMode = 'immediate'): void {
+    session = next;
+    if (mode === 'immediate' || next === null || projected === null || projected.document.id !== next.document.id) {
+      project();
+      return;
+    }
+    if (cancelProjection) return;
+    cancelProjection = scheduler.schedule(() => {
+      cancelProjection = null;
+      project();
+    }, projectionIntervalMs);
+  }
+
+  const services = input.createServices({
+    journal: () => journal,
+    session: {
+      read: () => session,
+      publish: next => write(next),
+      requestRevalidation: () => emit({ type: 'revalidation-requested' }),
+      reportSaveFailure: (identity, message) => emit({ type: 'save-failure-reported', identity, message }),
+    },
+    pendingSaves,
+    editorCondition: () => (view?.isComposing() ? 'composing' : 'ready'),
+    protectScratch: async () => {
+      await view?.protectScratch();
+    },
+  });
+  const actor = createActor(createPersistenceSaveMachine(services, input.machine));
+  actor.start();
+  type Actor = ActorRefFrom<ReturnType<typeof createPersistenceSaveMachine>>;
+  const machine: Actor = actor;
+
+  const readProjection = (): PersistenceSaveProjection => selectPersistenceSaveProjection(machine.getSnapshot());
+  const isBlocked = (): boolean => machine.getSnapshot().context.sessionBlocked;
+
+  function capture(): SessionGuard {
+    const epoch = sessionEpoch;
+    return { isCurrent: () => !disposed && !isBlocked() && epoch === sessionEpoch };
+  }
+
+  // ── Commands on the session ─────────────────────────────────────────────────────────────────────────────────────
+
+  /**
+   * The editor reports a change synchronously. The session takes the new text and a new generation at once; the
+   * machine is told the observation. Whether it is saved, protected or in conflict is decided there.
+   */
+  function editorChanged(markdown: string, changes: TextChange[]): void {
+    const current = session;
+    if (!current || markdown === current.markdown) return;
+    const pending = pendingSaves.get(pendingSaveKey({ projectId: current.document.projectId, documentId: current.document.id }));
+    const dirty = markdown !== current.baseMarkdown || Boolean(pending && markdown !== pending.markdown);
+    const generation = current.generation + 1;
+    write({ ...current, markdown, textChanges: composeDraftChanges(current, pending, markdown, changes), generation }, 'deferred');
+    machine.send({
+      type: 'DRAFT.CHANGED',
+      identity: { projectId: current.document.projectId, documentId: current.document.id },
+      generation,
+      dirty,
+    });
+  }
+
+  /** The open document and the machine agree on which document is open, so closing is one command. */
+  function closeDocument(): void {
+    sessionEpoch += 1;
+    write(null);
+    machine.send({ type: 'DOCUMENT.CLOSED' });
+  }
+
+  /** The head of the open document moved while its metadata did not conflict with the text. */
+  function refreshDocument(document: PersistenceDocument): boolean {
+    const current = session;
+    if (!current || current.document.id !== document.id || current.document.projectId !== document.projectId) return false;
+    if (current.document === document) return true;
+    write({ ...current, document });
+    return true;
+  }
+
+  /** Keeps the head Revision a conflict points at, for the comparison view. Whether it conflicts is the machine's fact. */
+  function holdRemoteHead(head: DocumentRevision, document?: PersistenceDocument): boolean {
+    const current = session;
+    if (!current) return false;
+    write(withRemoteHead(document ? { ...current, document } : current, head));
+    return true;
+  }
+
+  /** A save, a restore or a revalidation observed a head the open text does not rest on. */
+  function observeConflict(identity: PersistenceSaveIdentity, head: DocumentRevision): boolean {
+    machine.send({ type: 'SAVE.CONFLICT.OBSERVED', identity, revisionId: head.id });
+    return holdRemoteHead(head);
+  }
+
+  function sameOpenRevision(identity: { projectId: string; documentId: string; revisionId: string }): ActiveDocument<TEvidence> | null {
+    const current = session;
+    return current && sameDocument(current, identity.projectId, identity.documentId) && current.revision.id === identity.revisionId
+      ? current
+      : null;
+  }
+
+  /** The evidence read for exactly the open Revision. Unsent text or a conflict means it needs the author's review. */
+  function attachEvidence(
+    identity: { projectId: string; documentId: string; revisionId: string },
+    evidence: (unsettled: boolean) => TEvidence,
+  ): boolean {
+    const current = sameOpenRevision(identity);
+    if (!current) return false;
+    const projection = readProjection();
+    write({
+      ...current,
+      evidence: evidence(projection.dirty || projection.conflictRevisionId !== undefined),
+      evidenceLoadKey: current.evidenceLoadKey + 1,
+    });
+    return true;
+  }
+
+  /** The editor changed its evidence (a confirmed or rejected mention) without reading it again. */
+  function replaceEvidence(documentId: string, evidence: TEvidence): boolean {
+    const current = session;
+    if (!current || current.document.id !== documentId) return false;
+    write({ ...current, evidence });
+    return true;
+  }
+
+  /** The unsent text and a conflict mean the evidence read for the saved Revision needs the author's review. */
+  function hasUnsettledText(): boolean {
+    const projection = readProjection();
+    return projection.dirty || projection.conflictRevisionId !== undefined;
+  }
+
+  /**
+   * Replaces the open text as one step: the session takes the text under a new generation and the machine learns it.
+   * Returns the new generation, or `null` when no document is open.
+   */
+  function replaceText(markdown: string, state: { dirty: boolean; protection: SessionProtection }): number | null {
+    const current = session;
+    if (!current) return null;
+    const generation = current.generation + 1;
+    write({ ...current, markdown, textChanges: undefined, generation });
+    machine.send({
+      type: 'SESSION.REPLACED',
+      identity: { projectId: current.document.projectId, documentId: current.document.id },
+      generation,
+      dirty: state.dirty,
+      protection: state.protection,
+    });
+    return generation;
+  }
+
+  /** Puts the text back after a replacement that could not be protected, when nothing was typed meanwhile. */
+  function revertText(markdown: string, replacedGeneration: number): boolean {
+    const current = session;
+    if (!current || current.generation !== replacedGeneration) return false;
+    replaceText(markdown, { dirty: false, protection: 'pending' });
+    return true;
+  }
+
+  /** A Revision (a restore or the database head) becomes the open text. The previous text and conflict are gone. */
+  function applyRevision(next: {
+    document: PersistenceDocument;
+    revision: DocumentRevision;
+    evidence: TEvidence;
+    resolveConflict: boolean;
+  }): boolean {
+    const current = session;
+    if (!current) return false;
+    const identity = { projectId: current.document.projectId, documentId: current.document.id };
+    const generation = current.generation + 1;
+    write({
+      ...current,
+      document: next.document,
+      revision: next.revision,
+      baseRevisionId: next.revision.id,
+      baseMarkdown: next.revision.markdown,
+      markdown: next.revision.markdown,
+      textChanges: undefined,
+      generation,
+      remoteHead: null,
+      evidence: next.evidence,
+      evidenceLoadKey: current.evidenceLoadKey + 1,
+    });
+    if (next.resolveConflict) machine.send({ type: 'SAVE.CONFLICT.RESOLVED', identity });
+    machine.send({ type: 'SESSION.REPLACED', identity, generation, dirty: false, protection: 'protected' });
+    return true;
+  }
+
+  /** Keeps the recovered text on top of the newest Revision. Only a manual save may write it. */
+  function adoptRecoveredDraft(): boolean {
+    const current = session;
+    const remote = current?.remoteHead;
+    if (!current || !remote) return false;
+    if (readProjection().conflictRevisionId !== remote.id) return false;
+    const identity = { projectId: current.document.projectId, documentId: current.document.id };
+    pendingSaves.delete(pendingSaveKey(identity));
+    const generation = current.generation + 1;
+    machine.send({ type: 'SAVE.CONFLICT.RESOLVED', identity });
+    write({
+      ...current,
+      revision: remote,
+      baseRevisionId: remote.id,
+      baseMarkdown: remote.markdown,
+      textChanges: undefined,
+      generation,
+      remoteHead: null,
+      evidenceLoadKey: current.evidenceLoadKey + 1,
+    });
+    const dirty = current.markdown !== remote.markdown;
+    machine.send({ type: 'SESSION.REPLACED', identity, generation, dirty, protection: 'pending', explicitSaveRequired: dirty });
+    return true;
+  }
+
+  // ── Transition protection: the machine decides; this carries the observation and the answer ────────────────────
+
+  /**
+   * A transition request. The editor is observed synchronously, before any promise can settle after a composition
+   * ends: a request made during composition stays refused. The machine runs the protection and decides whether the
+   * transition is allowed for exactly this document, generation and selection intent. A grant is never reused.
+   */
+  async function protectTransition(options: { intent?: number; isCurrent?: () => boolean } = {}): Promise<TransitionProtection> {
+    const requestId = createId();
+    view?.flushResume();
+    let editor: 'ready' | 'composing' | 'unavailable' = 'ready';
+    let observed: string | undefined;
+    if (view) {
+      try {
+        observed = view.readForNavigation();
+      } catch {
+        editor = view.isComposing() ? 'composing' : 'unavailable';
+      }
+    }
+    const current = session;
+    if (current && observed !== undefined && observed !== current.markdown) {
+      editorChanged(observed, minimalTextChanges(current.markdown, observed));
+    }
+    machine.send({ type: 'NAVIGATION.REQUESTED', requestId, intent: options.intent, editor });
+    let result: ReturnType<typeof selectPersistenceNavigationResult>;
+    try {
+      const settled = await waitFor(machine, snapshot => selectPersistenceNavigationResult(snapshot, requestId).state !== 'pending', {
+        timeout: Number.POSITIVE_INFINITY,
+      });
+      result = selectPersistenceNavigationResult(settled, requestId);
+    } catch {
+      return { allowed: false, reason: null };
+    }
+    if (result.state === 'allowed') {
+      lastGrant = requestId;
+      return { allowed: true };
+    }
+    if (result.state === 'blocked' && (!options.isCurrent || options.isCurrent())) return { allowed: false, reason: result.reason };
+    return { allowed: false, reason: null };
+  }
+
+  /** Acting on a grant asks the machine again, with the editor observed anew. */
+  function confirmTransition(): boolean {
+    const requestId = lastGrant;
+    if (!requestId) return false;
+    machine.send({ type: 'NAVIGATION.CONSUME', requestId, editor: view?.isComposing() ? 'composing' : 'ready' });
+    return selectPersistenceNavigationResult(machine.getSnapshot(), requestId).state === 'allowed';
+  }
+
+  /** Resolves with the journal protection result of exactly this generation, read from the machine. */
+  async function protectionOutcome(
+    identity: PersistenceSaveIdentity,
+  ): Promise<{ protected: true } | { protected: false; error: PersistenceSaveProjection['error'] }> {
+    try {
+      const settled = await waitFor(
+        machine,
+        snapshot => {
+          const projection = selectPersistenceSaveProjection(snapshot);
+          return (
+            projection.identity?.projectId !== identity.projectId ||
+            projection.identity.documentId !== identity.documentId ||
+            projection.protection !== 'pending'
+          );
+        },
+        { timeout: Number.POSITIVE_INFINITY },
+      );
+      const projection = selectPersistenceSaveProjection(settled);
+      return projection.protection === 'protected' && projection.identity?.documentId === identity.documentId
+        ? { protected: true }
+        : { protected: false, error: projection.error };
+    } catch {
+      return { protected: false, error: null };
+    }
+  }
+
+  // ── Selection and opening ───────────────────────────────────────────────────────────────────────────────────────
+
+  /** Starts a newer selection. Whatever an older selection was doing is no longer the newest. */
+  function beginSelection(): number {
+    const intent = ++selectionIntent;
+    if (pendingSelection !== undefined) {
+      pendingSelection = undefined;
+      setLoading(false);
+    }
+    return intent;
+  }
+
+  function setLoading(value: boolean): void {
+    if (loadingDocument === value) return;
+    loadingDocument = value;
+    notify();
+  }
+
+  /**
+   * Reads the target document and its recovery record, protects the source, and applies the document in the same
+   * synchronous step that confirms the transition grant. A result of an older selection, an older read, an older
+   * document session or a blocked session is never applied.
+   */
+  async function openDocument(command: OpenDocumentCommand, options: { isProjectCurrent(): boolean }): Promise<OpenDocumentResult> {
+    const currentJournal = journal;
+    const { projectId, documentId } = command;
+    if (disposed || isBlocked() || !currentJournal || !documentId) return { kind: 'dropped', blocked: null };
+    if (!command.selection && pendingSelection !== undefined) return { kind: 'dropped', blocked: null };
+    const intent = command.selection?.intent ?? selectionIntent;
+    const readSequence = ++documentRead;
+    const epoch = sessionEpoch;
+    const source = session;
+    const isCurrent = () =>
+      !disposed &&
+      !isBlocked() &&
+      options.isProjectCurrent() &&
+      epoch === sessionEpoch &&
+      intent === selectionIntent &&
+      readSequence === documentRead;
+    let blocked: PersistenceNavigationBlockReason | null = null;
+    setLoading(true);
+    emit({ type: 'document-read-started' });
+    try {
+      // The head and the recovery record are read together. Both can change while this selection waits for the
+      // source's protection, so they are read again before they are applied.
+      const readTarget = async () => {
+        const [next, nextDraft] = await Promise.all([
+          input.readDocument(projectId, documentId),
+          currentJournal.getPersistenceDraft(projectId, documentId, authorScope),
+        ]);
+        if (!isCurrent()) return null;
+        if (!next.revision) throw new Error('この文書にRevisionがありません。');
+        if (
+          next.document.id !== documentId ||
+          next.document.projectId !== projectId ||
+          next.revision.documentId !== documentId ||
+          next.revision.projectId !== projectId ||
+          next.revision.id !== next.document.headRevisionId
+        )
+          throw new Error('読み込んだ文書の識別子が一致しません。');
+        return { read: next, revision: next.revision, draft: nextDraft };
+      };
+      const target = await readTarget();
+      if (!target) return { kind: 'dropped', blocked: null };
+      // Everything in `apply` runs synchronously: it is the step that applies the document.
+      const apply = (ready: typeof target): true => {
+        const { read, revision, draft } = ready;
+        const opened = deriveOpenedSession(read, revision, draft, input.initialEvidence(revision));
+        sessionEpoch += 1;
+        selection = { projectId, documentId };
+        if (opened.pending) pendingSaves.set(pendingSaveKey({ projectId, documentId }), opened.pending);
+        else pendingSaves.delete(pendingSaveKey({ projectId, documentId }));
+        machine.send({ type: 'RECOVERY.READY', identity: { projectId, documentId }, ...opened.ready });
+        write(opened.active);
+        emit({
+          type: 'document-opened',
+          projectId,
+          documentId,
+          revision,
+          intent: command.selection?.intent,
+          replaceRoute: !command.selection || command.selection.replaceRoute,
+          sameDocument: sameDocument(source, projectId, documentId),
+          recovery: opened.recovery,
+        });
+        return true;
+      };
+      const applied = await readyTargetForApply({
+        target,
+        protect: command.selection
+          ? async () => {
+              const protection = await protectTransition({ intent, isCurrent });
+              if (!protection.allowed) blocked = protection.reason;
+              return protection.allowed;
+            }
+          : undefined,
+        confirm: () => {
+          if (command.selection) return confirmTransition();
+          if (!source || source.document.id !== documentId) return true;
+          const current = session;
+          return Boolean(
+            current && !readProjection().dirty && current.generation === source.generation && current.revision.id === source.revision.id,
+          );
+        },
+        readDraft: () => currentJournal.getPersistenceDraft(projectId, documentId, authorScope),
+        readTarget,
+        isCurrent,
+        apply,
+      });
+      return applied ? { kind: 'opened' } : { kind: 'dropped', blocked };
+    } catch (error) {
+      return isCurrent() ? { kind: 'failed', error } : { kind: 'dropped', blocked };
+    } finally {
+      if (readSequence === documentRead) setLoading(false);
+    }
+  }
+
+  /** An explicit selection. The newest one owns the protection of the source and the read of the target. */
+  async function selectDocument(
+    command: SelectDocumentCommand,
+  ): Promise<{ opened: boolean; current: boolean; error?: unknown; blocked: PersistenceNavigationBlockReason | null }> {
+    const { intent } = command;
+    const isCurrent = () => intent === selectionIntent && command.isProjectCurrent() && !isBlocked() && !disposed;
+    if (command.alreadyOpen && !command.force) return { opened: true, current: true, blocked: null };
+    pendingSelection = intent;
+    try {
+      const protection = await protectTransition({ intent, isCurrent });
+      if (!protection.allowed || !isCurrent())
+        return { opened: false, current: isCurrent(), blocked: protection.allowed ? null : protection.reason };
+      command.onProtected?.(intent);
+      if (command.alreadyOpen) return { opened: true, current: isCurrent(), blocked: null };
+      const result = await openDocument(
+        {
+          projectId: command.projectId,
+          documentId: command.documentId,
+          selection: { intent, replaceRoute: command.replaceRoute === true },
+        },
+        { isProjectCurrent: command.isProjectCurrent },
+      );
+      return {
+        opened: result.kind === 'opened',
+        current: isCurrent(),
+        blocked: result.kind === 'dropped' ? result.blocked : null,
+        ...(result.kind === 'failed' ? { error: result.error } : {}),
+      };
+    } finally {
+      if (pendingSelection === intent) pendingSelection = undefined;
+      command.onSettled?.(intent);
+    }
+  }
+
+  // ── Author scope and session lifetime ───────────────────────────────────────────────────────────────────────────
+
+  /** Authentication was lost, or came back for the same author. The journal's recovery data is kept either way. */
+  function setSessionBlocked(blocked: boolean): void {
+    machine.send({ type: blocked ? 'SESSION.BLOCKED' : 'SESSION.RESUMED' });
+  }
+
+  /**
+   * The author scope ends. In-flight results are no longer applied and nothing new is sent. Operations already
+   * bound in the journal stay there, and an abort never undoes a commit: they are reconciled by their own
+   * operation ID when the same author opens the document again.
+   */
+  function dispose(): void {
+    if (disposed) return;
+    disposed = true;
+    sessionEpoch += 1;
+    cancelProjection?.();
+    cancelProjection = null;
+    listeners.clear();
+    eventListeners.clear();
+    machine.stop();
+  }
+
+  return {
+    authorScope,
+    /** The machine's actor, for selectors. Events are sent through the commands, not through this handle. */
+    actor: machine,
+
+    // Projection (what React subscribes to)
+    subscribe(listener: () => void): () => void {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    onEvent(listener: (event: AuthoringEvent) => void): () => void {
+      eventListeners.add(listener);
+      return () => eventListeners.delete(listener);
+    },
+    /** The open document as React is shown it. A typed text reaches it at a bounded rate. */
+    getSessionProjection: (): ActiveDocument<TEvidence> | null => projected,
+    getLoadingDocument: (): boolean => loadingDocument,
+    readProjection,
+    getSnapshot: (): PersistenceSaveSnapshot => machine.getSnapshot(),
+
+    // Synchronous reads
+    /** The open document right now, including text typed since the last projection. */
+    readSession: (): ActiveDocument<TEvidence> | null => session,
+    selection: (): AuthoringSelection | null => selection,
+    confirmSelection(next: AuthoringSelection | null): void {
+      selection = next;
+    },
+    isSessionBlocked: isBlocked,
+    isSelectionCurrent: (intent: number): boolean => intent === selectionIntent,
+    currentSelectionIntent: (): number => selectionIntent,
+    hasPendingSelection: (): boolean => pendingSelection !== undefined,
+    capture,
+    hasUnsettledText,
+
+    // Port binding
+    /** The recovery journal the coordinator reads and writes through, once opened. */
+    journal: (): TJournal | null => journal,
+    bindJournal(next: TJournal | null): void {
+      journal = next;
+    },
+    bindView(next: AuthoringView | null): void {
+      view = next;
+    },
+
+    // Commands on the session
+    editorChanged,
+    closeDocument,
+    refreshDocument,
+    holdRemoteHead,
+    observeConflict,
+    attachEvidence,
+    replaceEvidence,
+    replaceText,
+    revertText,
+    applyRevision,
+    adoptRecoveredDraft,
+
+    // Commands on the save machine
+    saveManually: (identity: PersistenceSaveIdentity) => machine.send({ type: 'SAVE.MANUAL', identity }),
+    retrySave: (identity: PersistenceSaveIdentity) => machine.send({ type: 'SAVE.RETRY', identity }),
+    retryProtection: (identity: PersistenceSaveIdentity) => machine.send({ type: 'PROTECTION.RETRY', identity }),
+    observeRemoteHead(identity: PersistenceSaveIdentity, revisionId: string) {
+      machine.send({ type: 'REMOTE.HEAD.OBSERVED', identity, revisionId });
+    },
+    requestExclusive(kind: 'restore' | 'legacy-import', identity: PersistenceSaveIdentity): boolean {
+      machine.send({ type: 'EXCLUSIVE.REQUESTED', kind, identity });
+      return readProjection().exclusive === kind;
+    },
+    releaseExclusive(kind: 'restore' | 'legacy-import'): void {
+      machine.send({ type: 'EXCLUSIVE.RELEASED', kind });
+    },
+
+    // Transition, selection and opening
+    protectTransition,
+    confirmTransition,
+    protectionOutcome,
+    beginSelection,
+    openDocument,
+    selectDocument,
+
+    // Author scope and lifetime
+    setSessionBlocked,
+    dispose,
+  };
+}
+
+export type AuthoringCoordinator<TEvidence, TJournal extends AuthoringJournal = AuthoringJournal> = ReturnType<
+  typeof createAuthoringCoordinator<TEvidence, TJournal>
+>;

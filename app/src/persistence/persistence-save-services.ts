@@ -1,4 +1,5 @@
 import { ApiError } from '../api-error';
+import { minimalTextChanges, type PendingSave } from '../application/draft-changes';
 import {
   isStorageQuotaFailure,
   type PersistenceNavigationProtectionResult,
@@ -17,7 +18,6 @@ import {
 } from '../application/persistence-save-protocol';
 import { type ActiveDocument, resolvePersistenceSaveSuccess, withRemoteHead } from '../application/persistence-save-state';
 import type { PersistenceDraftEntry } from '../storage/journal';
-import { minimalTextChanges, type PendingSave } from './draftChanges';
 
 /** The recovery journal the save services write through. `BrowserJournal` satisfies it. */
 export interface PersistenceDraftJournal extends PersistenceSaveJournal {
