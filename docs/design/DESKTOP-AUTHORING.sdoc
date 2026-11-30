@@ -214,7 +214,7 @@ TITLE: 責務の対応
 [TEXT]
 MID: 3cdc86e74fa923a49656753189ff1343
 STATEMENT: >>>
-`PersistenceWorkspace` のselectProject、selectDocument、protectTransition、saveDocument、editStructure、createAnchor、loadRevisions、restoreRevisionを通る。原稿のprojectionと保存処理をShellへ移さない。DesktopShellは主要導線と作業chrome、Workspaceはlayoutとpanel lifetimeを所有する。ManuscriptInputは編集・IME・undoの所有者であり、視覚刷新を理由に別editorへ置換しない。
+`PersistenceWorkspace` のselectProject、selectDocument、protectTransition、saveDocument、editStructure、createAnchor、restoreRevision と、Revision履歴の機能（`useRevisionHistory` の toggle）を通る。原稿のprojectionと保存処理をShellへ移さない。DesktopShellは主要導線と作業chrome、Workspaceはlayoutとpanel lifetimeを所有する。ManuscriptInputは編集・IME・undoの所有者であり、視覚刷新を理由に別editorへ置換しない。
 <<<
 
 [[/SECTION]]
