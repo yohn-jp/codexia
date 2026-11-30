@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type PersistenceStatus, setOAuthAccessToken } from '../api';
 import { ApiError } from '../api-error';
+import { markApiSessionConfirmed } from '../api-transport';
 import { authClient } from '../auth-client';
 import { CONSOLE_NAVIGATION_REQUEST } from '../console/console-navigation';
 import { createConsoleReturnLocation } from '../console/console-return';
@@ -63,6 +64,7 @@ export function PersistenceEntry() {
       if (workspaceScopeRef.current !== null && workspaceScopeRef.current !== scope)
         throw new Error('認証された作者が変わりました。現在の下書きを保護してから再読み込みしてください。');
       workspaceScopeRef.current = scope;
+      markApiSessionConfirmed();
       setAuthorScope(scope);
       setSessionBlocked(false);
       setState('database');

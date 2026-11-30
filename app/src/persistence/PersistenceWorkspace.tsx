@@ -652,6 +652,7 @@ export function PersistenceWorkspace({
         await scratchGuardRef.current?.protect();
       },
       flushResume: () => resume.flush(),
+      settle: () => new Promise<void>(resolve => requestAnimationFrame(() => resolve())),
     });
     return () => coordinator.bindView(null);
   }, [coordinator, resume.flush]);

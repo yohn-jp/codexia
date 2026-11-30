@@ -57,6 +57,8 @@ export interface AuthoringView {
   protectScratch(): Promise<void>;
   /** Flushes the resume position before a transition. */
   flushResume(): void;
+  /** Resolves once the editor has rendered what it was last given (one frame). */
+  settle(): Promise<void>;
 }
 
 export interface AuthoringDocumentRead {
@@ -818,10 +820,13 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     selection: AuthoringSelection | null;
     isCurrent?(): boolean;
   }): Promise<{ transitioned: boolean; blocked: PersistenceNavigationBlockReason | null }> {
+    const guard = capture();
     const isCurrent = () => command.intent === selectionIntent && (command.isCurrent?.() ?? true);
     const protection = await protectTransition({ intent: command.intent, isCurrent });
     if (!protection.allowed) return { transitioned: false, blocked: protection.reason };
-    if (!isCurrent()) return { transitioned: false, blocked: null };
+    // Protecting the text is allowed while the session is blocked; leaving the document is not. The grant is asked
+    // for again in the same synchronous step that ends the session, so nothing can run between the two.
+    if (!isCurrent() || !guard.isCurrent() || !confirmTransition()) return { transitioned: false, blocked: null };
     closeDocument();
     selection = command.selection;
     return { transitioned: true, blocked: null };
@@ -1010,7 +1015,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     | { kind: 'edited-during-import' }
     | { kind: 'protection-failed'; error: PersistenceSaveProjection['error'] };
 
-  const nextFrame = () =>
+  const _nextFrame = () =>
     new Promise<void>(resolve =>
       typeof requestAnimationFrame === 'function' ? requestAnimationFrame(() => resolve()) : setTimeout(resolve, 0),
     );
@@ -1041,7 +1046,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     const identity = { projectId: current.document.projectId, documentId: current.document.id };
     if (!requestExclusive('legacy-import', identity)) return { kind: 'changed-after-preview' };
     try {
-      await nextFrame();
+      await view?.settle();
       const latest = session;
       const editorText = view?.readForNavigation();
       if (
@@ -1073,6 +1078,10 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
 
   /** Authentication was lost, or came back for the same author. The journal's recovery data is kept either way. */
   function setSessionBlocked(blocked: boolean): void {
+    // A result that was asked for before the loss is never applied after the author resumes: losing the session
+    // ends every session guard captured so far, for good. Started save operations are not guards; their receipts and
+    // journal acknowledgements are reconciled by operation ID.
+    if (blocked && !isBlocked()) sessionEpoch += 1;
     machine.send({ type: blocked ? 'SESSION.BLOCKED' : 'SESSION.RESUMED' });
   }
 
