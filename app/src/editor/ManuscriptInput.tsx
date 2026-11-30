@@ -315,12 +315,14 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
       if (document.visibilityState !== 'visible') flushPositionReport();
     };
     view.scrollDOM.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('pagehide', flushPositionReport);
-    document.addEventListener('visibilitychange', onHidden);
+    // Capturing listeners run before the resume flush's own listeners on the same target, so the report that is still
+    // waiting for the caret to rest is part of what that flush sends.
+    window.addEventListener('pagehide', flushPositionReport, true);
+    document.addEventListener('visibilitychange', onHidden, true);
     return () => {
       view.scrollDOM.removeEventListener('scroll', onScroll);
-      window.removeEventListener('pagehide', flushPositionReport);
-      document.removeEventListener('visibilitychange', onHidden);
+      window.removeEventListener('pagehide', flushPositionReport, true);
+      document.removeEventListener('visibilitychange', onHidden, true);
       flushPositionReport();
       view.destroy();
       viewRef.current = null;
