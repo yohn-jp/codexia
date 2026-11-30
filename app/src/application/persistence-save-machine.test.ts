@@ -906,3 +906,33 @@ test('a navigation grant leaves a standing save error and a journal failure unto
   assert.equal(projection().error, 'save-failed');
   actor.stop();
 });
+
+test('acting on a grant observes the editor again: input, composition or a newer request void it', async () => {
+  const { actor, navigations, flush, open } = harness();
+  open();
+  const grant = async (requestId: string, intent: number) => {
+    actor.send({ type: 'NAVIGATION.REQUESTED', requestId, intent });
+    navigations.at(-1)?.result.resolve({ result: 'protected', journalWritten: false });
+    await flush();
+  };
+  const state = (requestId: string) => selectPersistenceNavigationResult(actor.getSnapshot(), requestId).state;
+
+  await grant('g1', 1);
+  actor.send({ type: 'NAVIGATION.CONSUME', requestId: 'g1', editor: 'ready' });
+  assert.equal(state('g1'), 'allowed', 'an unchanged grant holds');
+
+  actor.send({ type: 'NAVIGATION.CONSUME', requestId: 'g1', editor: 'composing' });
+  assert.deepEqual(selectPersistenceNavigationResult(actor.getSnapshot(), 'g1'), { state: 'blocked', reason: 'ime-composing' });
+
+  await grant('g2', 2);
+  actor.send({ type: 'DRAFT.CHANGED', identity: docA, generation: 1, dirty: true });
+  actor.send({ type: 'NAVIGATION.CONSUME', requestId: 'g2', editor: 'ready' });
+  assert.notEqual(state('g2'), 'allowed', 'input after the grant voids it');
+
+  await grant('g3', 3);
+  await grant('g4', 4);
+  actor.send({ type: 'NAVIGATION.CONSUME', requestId: 'g3', editor: 'ready' });
+  assert.deepEqual(selectPersistenceNavigationResult(actor.getSnapshot(), 'g3'), { state: 'blocked', reason: 'superseded' });
+  assert.equal(state('g4'), 'allowed', 'a newer request keeps its own grant');
+  actor.stop();
+});

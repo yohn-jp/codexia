@@ -194,6 +194,8 @@ type PersistenceSaveMachineEvent =
   | { type: 'SAVE.CONFLICT.OBSERVED'; identity: PersistenceSaveIdentity; revisionId: string | null }
   | { type: 'SAVE.CONFLICT.RESOLVED'; identity: PersistenceSaveIdentity }
   | { type: 'NAVIGATION.REQUESTED'; requestId: string; intent?: number; editor?: 'ready' | 'composing' | 'unavailable' }
+  /** The caller is about to act on a grant. The editor is observed again, and the machine says whether the grant still holds. */
+  | { type: 'NAVIGATION.CONSUME'; requestId: string; editor: 'ready' | 'composing' | 'unavailable' }
   | { type: 'REMOTE.HEAD.OBSERVED'; identity: PersistenceSaveIdentity; revisionId: string }
   | { type: 'EXCLUSIVE.REQUESTED'; kind: PersistenceExclusiveKind; identity: PersistenceSaveIdentity }
   | { type: 'EXCLUSIVE.RELEASED'; kind: PersistenceExclusiveKind }
@@ -420,6 +422,8 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
         event.type === 'NAVIGATION.REQUESTED' && event.requestId === context.navigation?.requestId,
       nextIntentIsStale: ({ context, event }) =>
         event.type === 'NAVIGATION.REQUESTED' && event.intent !== undefined && event.intent < context.latestIntent,
+      consumeMatches: ({ context, event }) => event.type === 'NAVIGATION.CONSUME' && context.navigation?.requestId === event.requestId,
+      consumeEditorNotReady: ({ event }) => event.type === 'NAVIGATION.CONSUME' && event.editor !== 'ready',
       navigationEditorNotReady: ({ event }) =>
         event.type === 'NAVIGATION.REQUESTED' && event.editor !== undefined && event.editor !== 'ready',
       /** A head that moved while the open document has unsent text and no operation of its own to reconcile is a conflict. */
@@ -692,7 +696,7 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
           : {},
       ),
       blockNavigationEditor: assign(({ event }) => ({
-        navigationBlock: (event.type === 'NAVIGATION.REQUESTED' && event.editor === 'unavailable'
+        navigationBlock: ((event.type === 'NAVIGATION.REQUESTED' || event.type === 'NAVIGATION.CONSUME') && event.editor === 'unavailable'
           ? 'editor-unavailable'
           : 'ime-composing') as PersistenceNavigationBlockReason,
       })),
@@ -918,7 +922,18 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
               ],
             },
           },
-          allowed: { on: { 'OBSERVED.EDIT': { target: 'idle' } } },
+          allowed: {
+            on: {
+              'OBSERVED.EDIT': { target: 'idle' },
+              // Acting on a grant re-observes the editor. Unfinished composition ends the grant; a clean observation
+              // leaves it as it was. A grant of another request is untouched (its caller reads `superseded`).
+              'NAVIGATION.CONSUME': {
+                guard: and(['consumeMatches', 'consumeEditorNotReady']),
+                target: 'blocked',
+                actions: 'blockNavigationEditor',
+              },
+            },
+          },
           blocked: {},
         },
       },

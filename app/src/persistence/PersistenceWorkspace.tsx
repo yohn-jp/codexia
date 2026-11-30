@@ -85,7 +85,7 @@ import { PersistenceScratch, type ScratchGuard } from './PersistenceScratch';
 import { root as workspaceRoot } from './PersistenceWorkspace.css';
 import { createPersistenceSaveServices } from './persistence-save-services';
 import { RevisionDifference } from './RevisionDifference';
-import { settleRecoveryTarget } from './recoveryRead';
+import { readyTargetForApply } from './recoveryRead';
 import { navigationBlockMessage, saveErrorMessage } from './saveMessages';
 import { readWorkspaceSelectionForLocation, workspaceSelectionPath, writeWorkspaceSelection } from './selection';
 
@@ -1212,7 +1212,7 @@ export function PersistenceWorkspace({
   const openDocument = useCallback(
     async (
       nextDocumentId: string,
-      selection?: { intent: number; protect: () => Promise<boolean>; replaceRoute?: boolean },
+      selection?: { intent: number; protect: () => Promise<boolean>; confirm: () => boolean; replaceRoute?: boolean },
     ): Promise<boolean> => {
       const currentProject = projects.find(item => item.id === projectId);
       const currentJournal = journalRef.current;
@@ -1258,28 +1258,28 @@ export function PersistenceWorkspace({
         };
         let target = await readTarget();
         if (!target) return false;
-        // The source editor stays available while the target is loading. Protect
-        // any input added in that interval before committing the new selection.
-        if (selection && (!(await selection.protect()) || !isCurrent())) return false;
-        if (!selection && source?.document.id === nextDocumentId) {
-          const current = activeRef.current;
-          if (
-            !current ||
-            readSaveProjection().dirty ||
-            current.generation !== source.generation ||
-            current.revision.id !== source.revision.id
-          )
-            return false;
-        }
-        // The head and record are applied only while they still match the journal (see `settleRecoveryTarget`).
-        const settled = await settleRecoveryTarget({
+        // The source editor stays available while the target is loading. Its input is protected, the read is
+        // checked against the journal, and the transition grant is confirmed in the step that applies the document.
+        const ready = await readyTargetForApply({
           target,
+          protect: selection?.protect,
+          confirm: () => {
+            if (selection) return selection.confirm();
+            if (!source || source.document.id !== nextDocumentId) return true;
+            const current = activeRef.current;
+            return Boolean(
+              current &&
+                !readSaveProjection().dirty &&
+                current.generation === source.generation &&
+                current.revision.id === source.revision.id,
+            );
+          },
           readDraft: () => currentJournal.getPersistenceDraft(currentProject.id, nextDocumentId, authorScope),
           readTarget,
           isCurrent,
         });
-        if (!settled) return false;
-        target = settled;
+        if (!ready) return false;
+        target = ready;
         const { read, revision, draft } = target;
         openSequenceRef.current += 1;
         setNotice('');
@@ -1852,6 +1852,15 @@ export function PersistenceWorkspace({
   // A transition request. The machine runs the protection (scratch pad, journal write), decides whether the
   // transition is allowed for exactly this document, generation and selection intent, and the answer is read from
   // its final state. A grant is never reused: an edit, an unfinished IME composition or a newer request voids it.
+  // The grant a caller is about to act on. Acting on it asks the machine again, with the editor observed anew.
+  const lastGrantRef = useRef<string | null>(null);
+  const confirmTransition = useCallback((): boolean => {
+    const requestId = lastGrantRef.current;
+    if (!requestId) return false;
+    const handle = editorRef.current;
+    saveActor.send({ type: 'NAVIGATION.CONSUME', requestId, editor: handle?.isComposing() ? 'composing' : 'ready' });
+    return selectPersistenceNavigationResult(saveActor.getSnapshot(), requestId).state === 'allowed';
+  }, [saveActor]);
   const protectTransition = useCallback(
     async (isCurrent?: () => boolean, intent?: number): Promise<boolean> => {
       const requestId = crypto.randomUUID();
@@ -1882,7 +1891,10 @@ export function PersistenceWorkspace({
       } catch {
         return false;
       }
-      if (result.state === 'allowed') return true;
+      if (result.state === 'allowed') {
+        lastGrantRef.current = requestId;
+        return true;
+      }
       if (result.state === 'blocked' && (!isCurrent || isCurrent())) {
         const message = navigationBlockMessage(result.reason);
         if (message) setPageError(message);
@@ -1914,6 +1926,7 @@ export function PersistenceWorkspace({
       const intent = beginSelection();
       const isCurrent = () => intent === selectionIntentRef.current && projectId === projectIdRef.current && !sessionBlockedRef.current;
       const protect = () => protectTransition(isCurrent, intent);
+      const confirm = confirmTransition;
       const alreadyOpen = nextId === documentId && selectionRef.current?.documentId === nextId && activeRef.current?.document.id === nextId;
       if (alreadyOpen && !position) return true;
       pendingSelectionRef.current = intent;
@@ -1923,7 +1936,7 @@ export function PersistenceWorkspace({
           continueRequestRef.current = { projectId, documentId: nextId, intent, position };
           if (!alreadyOpen) setPendingContinue(intent);
         }
-        const opened = alreadyOpen || (await openDocument(nextId, { intent, protect, replaceRoute }));
+        const opened = alreadyOpen || (await openDocument(nextId, { intent, protect, confirm, replaceRoute }));
         if (!opened && continueRequestRef.current?.intent === intent) continueRequestRef.current = undefined;
         if (opened && position && isCurrent()) setRequestedPanel({ id: 'editor', sequence: ++panelRequestSequenceRef.current });
         return opened && isCurrent();
@@ -1932,7 +1945,7 @@ export function PersistenceWorkspace({
         setPendingContinue(current => (current === intent ? undefined : current));
       }
     },
-    [beginSelection, documentId, openDocument, projectId, protectTransition],
+    [beginSelection, confirmTransition, documentId, openDocument, projectId, protectTransition],
   );
 
   const requestedContinue = continueRequestRef.current;

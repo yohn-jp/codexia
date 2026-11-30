@@ -13,7 +13,7 @@ import type { PersistenceDraftEntry, PersistenceDraftOperation } from '../storag
 import type { PendingSave } from './draftChanges';
 import { composeDraftChanges } from './draftChanges';
 import { createPersistenceSaveServices, documentKey, type PersistenceDraftJournal } from './persistence-save-services';
-import { settleRecoveryTarget } from './recoveryRead';
+import { readyTargetForApply, settleRecoveryTarget } from './recoveryRead';
 
 /**
  * The machine and the real save services together, over an in-memory journal and a
@@ -905,5 +905,122 @@ test('a receipt whose acknowledgement leaves newer input in the journal: the rer
   assert.notEqual(settled?.draft, older.draft);
   assert.equal(settled?.draft?.pendingSave, undefined);
   assert.equal(settled?.draft?.baseRevisionId.startsWith('rev-doc-a'), true, 'rebased on the confirmed Revision');
+  env.actor.stop();
+});
+
+/** The selection contract of `openDocument`, through the real machine and services: protect, reread, confirm, apply. */
+function selectionThroughMachine(env: ReturnType<typeof environment>) {
+  let sequence = 0;
+  let lastGrant = '';
+  const protect = async () => {
+    const requestId = `select-${++sequence}`;
+    env.actor.send({ type: 'NAVIGATION.REQUESTED', requestId, intent: sequence });
+    for (
+      let index = 0;
+      index < 50 && selectPersistenceNavigationResult(env.actor.getSnapshot(), requestId).state === 'pending';
+      index += 1
+    ) {
+      await env.flush();
+    }
+    const allowed = selectPersistenceNavigationResult(env.actor.getSnapshot(), requestId).state === 'allowed';
+    if (allowed) lastGrant = requestId;
+    return allowed;
+  };
+  const confirm = () => {
+    env.actor.send({
+      type: 'NAVIGATION.CONSUME',
+      requestId: lastGrant,
+      editor: env.editor.condition === 'composing' ? 'composing' : 'ready',
+    });
+    return selectPersistenceNavigationResult(env.actor.getSnapshot(), lastGrant).state === 'allowed';
+  };
+  return { protect, confirm, protections: () => sequence };
+}
+
+test('input typed in the source while the target is reread voids the grant: the source is protected again before the switch', async () => {
+  const env = environment();
+  env.open(docB);
+  env.type('B draft');
+  await env.flush();
+  const selection = selectionThroughMachine(env);
+  const gate = deferred<void>();
+  let applied: { head: string } | null = null;
+  const run = readyTargetForApply({
+    target: { draft: undefined as undefined, head: 'rev-a' },
+    protect: selection.protect,
+    confirm: selection.confirm,
+    readDraft: async () => {
+      await gate.promise;
+      return undefined;
+    },
+    readTarget: async () => ({ draft: undefined, head: 'rev-a' }),
+    isCurrent: () => true,
+  }).then(result => {
+    applied = result;
+    return result;
+  });
+  await env.flush();
+  assert.equal(selection.protections(), 1);
+  env.type('B draft and more input');
+  await env.flush();
+  gate.resolve();
+  await run;
+  assert.ok(applied, 'applied only after the grant was obtained again');
+  assert.equal(selection.protections(), 2, 'the first grant was not reused');
+  assert.equal(env.draftOf(docB)?.markdown, 'B draft and more input', 'the added input is in the journal before the switch');
+  env.actor.stop();
+});
+
+test('composition that begins during the reread, with no text change, voids the grant and the switch does not happen', async () => {
+  const env = environment();
+  env.open(docB);
+  env.type('B draft');
+  await env.flush();
+  const selection = selectionThroughMachine(env);
+  const gate = deferred<void>();
+  const run = readyTargetForApply({
+    target: { draft: undefined as undefined, head: 'rev-a' },
+    protect: selection.protect,
+    confirm: selection.confirm,
+    readDraft: async () => {
+      await gate.promise;
+      return undefined;
+    },
+    readTarget: async () => ({ draft: undefined, head: 'rev-a' }),
+    isCurrent: () => true,
+  });
+  await env.flush();
+  env.editor.condition = 'composing';
+  gate.resolve();
+  assert.equal(await run, null, 'the unfinished composition refuses the transition');
+  assert.equal(env.draftOf(docB)?.markdown, 'B draft');
+  env.actor.stop();
+});
+
+test('a newer selection while the target is reread leaves the older one without a grant', async () => {
+  const env = environment();
+  env.open(docB);
+  env.type('B draft');
+  await env.flush();
+  const older = selectionThroughMachine(env);
+  const gate = deferred<void>();
+  let current = true;
+  const run = readyTargetForApply({
+    target: { draft: undefined as undefined, head: 'rev-a' },
+    protect: older.protect,
+    confirm: older.confirm,
+    readDraft: async () => {
+      await gate.promise;
+      return undefined;
+    },
+    readTarget: async () => ({ draft: undefined, head: 'rev-a' }),
+    isCurrent: () => current,
+  });
+  await env.flush();
+  current = false;
+  env.actor.send({ type: 'NAVIGATION.REQUESTED', requestId: 'newer', intent: 99 });
+  await env.flush();
+  gate.resolve();
+  assert.equal(await run, null);
   env.actor.stop();
 });
