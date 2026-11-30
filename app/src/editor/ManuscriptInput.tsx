@@ -40,6 +40,9 @@ export interface EvidenceRangeRequest {
   quote: string;
 }
 
+/** How long the caret rests before its sentence ordinal is derived for the resume position. */
+const POSITION_REPORT_IDLE_MS = 120;
+
 export interface ManuscriptInputProps {
   value: string;
   externalTextRevision: number;
@@ -144,14 +147,34 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     [sentencePositionIndex],
   );
 
-  function reportPosition(view: EditorView): void {
-    if (suppressPositionRef.current) return;
+  // The sentence ordinal of the caret needs the sentence segmentation of the whole manuscript, which is O(n) after
+  // every edit. Only the resume position consumes it, and that consumer debounces by 400 ms, so the ordinal is read
+  // once the caret has rested. The pending report is flushed before a navigation and when the page is hidden.
+  const pendingPositionRef = useRef<{ view: EditorView; report: NonNullable<ManuscriptInputProps['onCursorPositionChange']> } | null>(null);
+  const positionTimerRef = useRef<number | null>(null);
+
+  const flushPositionReport = useCallback(() => {
+    if (positionTimerRef.current !== null) window.clearTimeout(positionTimerRef.current);
+    positionTimerRef.current = null;
+    const pending = pendingPositionRef.current;
+    pendingPositionRef.current = null;
+    if (!pending || suppressPositionRef.current) return;
+    const { view, report } = pending;
     const selection = view.state.selection.main;
-    latestRef.current.onCursorPositionChange?.(
-      sentencePositionIndex(view.state.doc).indexAtOffset(selection.head),
-      Math.max(0, view.scrollDOM.scrollTop),
-    );
-  }
+    report(sentencePositionIndex(view.state.doc).indexAtOffset(selection.head), Math.max(0, view.scrollDOM.scrollTop));
+  }, [sentencePositionIndex]);
+
+  const reportPosition = useCallback(
+    (view: EditorView): void => {
+      if (suppressPositionRef.current) return;
+      const report = latestRef.current.onCursorPositionChange;
+      if (!report) return;
+      pendingPositionRef.current = { view, report };
+      if (positionTimerRef.current !== null) window.clearTimeout(positionTimerRef.current);
+      positionTimerRef.current = window.setTimeout(flushPositionReport, POSITION_REPORT_IDLE_MS);
+    },
+    [flushPositionReport],
+  );
 
   useImperativeHandle(
     ref,
@@ -166,12 +189,14 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
       readForNavigation() {
         const view = viewRef.current;
         if (!view) throw new Error('原稿エディタが初期化されていません。本文を保護するため、画面の切り替えを中止しました。');
+        flushPositionReport();
         if (isViewComposing(view)) throw new Error('日本語入力の変換が完了していません。変換を確定してから画面を切り替えてください。');
         return readSourceText(view, sourceTextRef.current);
       },
       async flushComposition() {
         const view = viewRef.current;
         if (!view) return '';
+        flushPositionReport();
         if (isViewComposing(view)) {
           view.contentDOM.blur();
           await new Promise<void>(resolve => window.setTimeout(resolve, 0));
@@ -262,7 +287,6 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
             update.changes.iterChanges((from, to, _newFrom, _newTo, inserted) => {
               textChanges.push({ from, to, insert: inserted.toString() });
             });
-          const changedDocumentIndex = update.docChanged ? sentencePositionIndex(update.state.doc, changedText ?? undefined) : null;
           const externalSync = update.transactions.some(transaction => transaction.annotation(externalDocumentSync));
           if (changedText !== null && !externalSync) {
             const edit = sourceEdit(sourceTextRef.current, changedText, textChanges);
@@ -274,12 +298,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
             const selection = update.state.selection.main;
             latestRef.current.onSelectionLengthChange?.(selection.empty ? 0 : Math.abs(selection.to - selection.from));
             latestRef.current.onSelectionChange?.(sourceSelection(sourceTextRef.current, selection.from, selection.to));
-            if (!suppressPositionRef.current) {
-              latestRef.current.onCursorPositionChange?.(
-                (changedDocumentIndex ?? sentencePositionIndex(update.state.doc)).indexAtOffset(selection.head),
-                Math.max(0, viewRef.current?.scrollDOM.scrollTop ?? 0),
-              );
-            }
+            if (viewRef.current) reportPosition(viewRef.current);
           }
         }),
         placeholder ? cmPlaceholder(placeholder) : [],
@@ -289,9 +308,17 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     const view = new EditorView({ state, parent, dispatchTransactions: dispatchManuscriptTransactions });
     viewRef.current = view;
     const onScroll = () => reportPosition(view);
+    const onHidden = () => {
+      if (document.visibilityState !== 'visible') flushPositionReport();
+    };
     view.scrollDOM.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('pagehide', flushPositionReport);
+    document.addEventListener('visibilitychange', onHidden);
     return () => {
       view.scrollDOM.removeEventListener('scroll', onScroll);
+      window.removeEventListener('pagehide', flushPositionReport);
+      document.removeEventListener('visibilitychange', onHidden);
+      flushPositionReport();
       view.destroy();
       viewRef.current = null;
     };
