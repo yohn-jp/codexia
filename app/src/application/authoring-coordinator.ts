@@ -1,5 +1,5 @@
 import type { DocumentRevision, Document as PersistenceDocument } from '@codexia/persistence-contracts';
-import { type ActorRefFrom, type Clock, createActor, waitFor } from 'xstate';
+import { type ActorRefFrom, createActor, waitFor } from 'xstate';
 import type { TextChange } from '../editor/evidence';
 import type { PersistenceDraftEntry } from '../storage/journal';
 import { composeDraftChanges, minimalTextChanges, type PendingSave, recoveredTextChanges } from './draft-changes';
@@ -77,6 +77,8 @@ export interface AuthoringServiceContext<TEvidence, TJournal> {
   protectScratch(): Promise<void>;
 }
 
+type MachineClock = NonNullable<NonNullable<Parameters<typeof createActor>[1]>['clock']>;
+
 export interface AuthoringScheduler {
   schedule(task: () => void, delayMs: number): () => void;
 }
@@ -90,7 +92,7 @@ export interface AuthoringCoordinatorInput<TEvidence, TJournal extends Authoring
   initialSelection?: AuthoringSelection | null;
   machine?: PersistenceSaveMachineOptions;
   /** The machine's clock for its delayed transitions. Tests inject a simulated one. */
-  clock?: Clock;
+  clock?: MachineClock;
   /** Upper bound on how often a typed text is projected to React. The synchronous session is always current. */
   projectionIntervalMs?: number;
   scheduler?: AuthoringScheduler;
