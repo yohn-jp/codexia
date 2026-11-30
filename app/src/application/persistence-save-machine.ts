@@ -126,8 +126,11 @@ interface PersistenceSaveMachineContext {
   operation: PersistenceSaveOperation | null;
   /** An operation recovered for the current document, waiting for the in-flight one to finish. */
   recovered: PersistenceSaveOperation | null;
-  /** After a failed save, only a newer edit re-arms the automatic retry. */
-  retryAfterGeneration: number | null;
+  /**
+   * The newest generation a started operation has already answered for (confirmed, conflicted or failed).
+   * Automatic save needs a newer edit; the same text is never re-sent on its own.
+   */
+  settledGeneration: number | null;
   error: PersistenceSaveErrorKind | null;
   protecting: { identity: PersistenceSaveIdentity | null; generation: number } | null;
   exclusive: { kind: PersistenceExclusiveKind; identity: PersistenceSaveIdentity } | null;
@@ -240,7 +243,13 @@ function canWrite(context: PersistenceSaveMachineContext): boolean {
 
 /** A document the machine may write automatically: unsent text, protected, no conflict, no pending explicit decision. */
 function eligibleForAutomaticSave(context: PersistenceSaveMachineContext): boolean {
-  return canWrite(context) && context.dirty && context.conflict === null && !context.explicitSaveRequired;
+  return (
+    canWrite(context) &&
+    context.dirty &&
+    context.conflict === null &&
+    !context.explicitSaveRequired &&
+    (context.settledGeneration === null || context.generation > context.settledGeneration)
+  );
 }
 
 function applyRebase(rebase: PersistenceSessionRebase) {
@@ -334,8 +343,8 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
       newerEditAfterFailure: ({ context }) =>
         eligibleForAutomaticSave(context) &&
         hasOperationForCurrentDocument(context) &&
-        context.retryAfterGeneration !== null &&
-        context.generation > context.retryAfterGeneration,
+        context.settledGeneration !== null &&
+        context.generation > context.settledGeneration,
       canSaveManually: ({ context, event }) =>
         event.type === 'SAVE.MANUAL' &&
         sameIdentity(context.identity, event.identity) &&
@@ -422,7 +431,7 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
           protectedGeneration: protectedNow ? event.generation : null,
           conflict: recovered === null && event.conflictRevisionId !== undefined ? { revisionId: event.conflictRevisionId } : null,
           recovered,
-          retryAfterGeneration: null,
+          settledGeneration: null,
           error: null,
         };
       }),
@@ -434,7 +443,7 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
         protectedGeneration: null,
         conflict: null,
         recovered: null,
-        retryAfterGeneration: null,
+        settledGeneration: null,
         error: null,
         protecting: null,
       })),
@@ -533,6 +542,7 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
         const open = sameIdentity(context.identity, output.operation.identity);
         return {
           operation: null,
+          ...(open ? { settledGeneration: output.operation.generation } : {}),
           ...(open && output.rebase ? applyRebase(output.rebase) : {}),
           ...(open && output.conflictRevisionId
             ? { conflict: { revisionId: output.conflictRevisionId }, error: 'remote-revision-moved' as const }
@@ -550,6 +560,7 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
           operation: null,
           ...(open
             ? {
+                settledGeneration: output.operation.generation,
                 conflict: { revisionId: output.revisionId },
                 error:
                   output.failure === 'journal'
@@ -570,7 +581,7 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
         if (!open) return { operation: null };
         return {
           error: output.failure,
-          retryAfterGeneration: context.generation,
+          settledGeneration: context.generation,
           ...(output.conflictRevisionId ? { conflict: { revisionId: output.conflictRevisionId } } : {}),
         };
       }),
@@ -646,7 +657,7 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
       conflict: null,
       operation: null,
       recovered: null,
-      retryAfterGeneration: null,
+      settledGeneration: null,
       error: null,
       protecting: null,
       exclusive: null,
