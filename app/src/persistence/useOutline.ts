@@ -43,7 +43,7 @@ export interface Outline {
   /** Shows a list that `fetch` returned, if the outline is still on that project. */
   commit(projectId: string, documents: PersistenceDocument[]): void;
   /** The list could not be read after a change that was committed: the outline is not ready. */
-  fail(projectId: string, message: string): void;
+  fail(projectId: string, message: string, keepReady?: boolean): void;
   /** `fetch` and `commit`, or `fail` with `failurePrefix` and the reason. Resolves with the list, or null. */
   readAfterChange(projectId: string, failurePrefix: string): Promise<PersistenceDocument[] | null>;
   /** Clears the message of the last read. */
@@ -152,9 +152,9 @@ export function useOutline(coordinator: WorkspaceAuthoringCoordinator, scope: Ou
   );
 
   const fail = useCallback(
-    (target: string, message: string) => {
+    (target: string, message: string, keepReady = false) => {
       if (target !== projectId) return;
-      setReadyProject('');
+      if (!keepReady) setReadyProject('');
       setError(message);
     },
     [projectId],

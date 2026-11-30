@@ -141,6 +141,7 @@ export function KnowledgeContextInspector({
     anchorControllerRef.current?.abort();
     anchorControllerRef.current = null;
     setAnchors([]);
+    setMutationError('');
     if (!documentId || !revisionId) return;
     const abort = new AbortController();
     anchorControllerRef.current = abort;

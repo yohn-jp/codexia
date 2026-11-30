@@ -126,6 +126,7 @@ export function useKnowledge(
   const [nodeId, setNodeId] = useState('');
   const [picked, setPicked] = useState<KnowledgeNode | null>(null);
   const [detailRead, setDetailRead] = useState<{ projectId: string; nodeId: string; read: PersistenceNodeRead } | null>(null);
+  const [detailPending, setDetailPending] = useState(false);
   const [detailFailure, setDetailFailure] = useState<{ projectId: string; nodeId: string; message: string } | null>(null);
   const [evidenceRead, setEvidenceRead] = useState<{ projectId: string; nodeId: string; evidence: PersistenceAnchorView[] } | null>(null);
   const [evidenceFailure, setEvidenceFailure] = useState<{ projectId: string; nodeId: string; message: string } | null>(null);
@@ -258,6 +259,7 @@ export function useKnowledge(
     const controller = new AbortController();
     detailControllerRef.current = controller;
     setDetailFailure(null);
+    setDetailPending(true);
     void api
       .persistenceNode(projectId, nodeId, controller.signal)
       .then(read => {
@@ -275,7 +277,10 @@ export function useKnowledge(
           });
       })
       .finally(() => {
-        if (detailControllerRef.current === controller) detailControllerRef.current = null;
+        if (detailControllerRef.current === controller) {
+          detailControllerRef.current = null;
+          setDetailPending(false);
+        }
       });
   }, [coordinator, projectId, nodeId]);
 
@@ -370,7 +375,7 @@ export function useKnowledge(
         // The write is sent; what the author sees follows only the project that is still open.
         if (projectEpochRef.current !== epoch) return;
         // The detail is read again by its own key when the version of the node changes.
-        if (nodeId === node.id) setPicked(result.node);
+        setPicked(current => (current ? (current.id === node.id ? result.node : current) : nodeId === node.id ? result.node : current));
         startBrowse(0);
         notice(`Knowledge「${result.node.name}」を確定しました。`);
       } catch (cause) {
@@ -522,7 +527,8 @@ export function useKnowledge(
     select,
     // A node that cannot be read is a failure only while nothing of it is known.
     selectionError: selectedNode ? '' : detailFailed,
-    detail: detailHere,
+    // While the detail is read again, the inspector shows none: a write must not use the version of the old read.
+    detail: detailPending ? null : detailHere,
     detailError: detailFailed,
     linkedEvidence: evidenceHere,
     evidenceError: evidenceFailed,
