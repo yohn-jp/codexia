@@ -460,12 +460,6 @@ export function PersistenceWorkspace({
       : null,
     enabled: Boolean(projectId),
   });
-  // "N minutes ago" is read at the time the resume items arrive, not on every render.
-  const [handoffNowMs, setHandoffNowMs] = useState(() => Date.now());
-  const resumeItems = resume.items;
-  useEffect(() => {
-    if (resumeItems.length > 0) setHandoffNowMs(Date.now());
-  }, [resumeItems]);
   const project = projects.find(candidate => candidate.id === projectId) ?? null;
   const documentEvidence = useDocumentEvidence(
     coordinator,
@@ -1839,7 +1833,7 @@ export function PersistenceWorkspace({
                 },
               ).map(candidate => {
                 const title = documents.find(item => item.id === candidate.sceneId)?.title ?? candidate.sceneId;
-                const handoff = formatHandoffHint(candidate.deviceType, candidate.updatedAt, handoffNowMs, resume.deviceType);
+                const handoff = formatHandoffHint(candidate.deviceType, candidate.updatedAt, resume.itemsReadAtMs, resume.deviceType);
                 return (
                   <p key={candidate.sceneId}>
                     <span>{title}</span>
