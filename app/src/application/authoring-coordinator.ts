@@ -1,5 +1,5 @@
 import type { DocumentRevision, Document as PersistenceDocument } from '@codexia/persistence-contracts';
-import { type ActorRefFrom, createActor, waitFor } from 'xstate';
+import { type ActorRefFrom, type Clock, createActor, waitFor } from 'xstate';
 import type { TextChange } from '../editor/evidence';
 import type { PersistenceDraftEntry } from '../storage/journal';
 import { composeDraftChanges, minimalTextChanges, type PendingSave, recoveredTextChanges } from './draft-changes';
@@ -40,8 +40,11 @@ export interface AuthoringJournal {
 /** What the open document's editor view lets the coordinator observe and protect. */
 export interface AuthoringView {
   isComposing(): boolean;
-  /** Throws while composing or when the editor is not ready. Returns the text exactly as the editor holds it. */
-  readForNavigation(): string;
+  /**
+   * The text exactly as the editor holds it, or `undefined` when no editor is mounted (nothing to observe).
+   * Throws while a composition is unfinished or the editor is not ready.
+   */
+  readForNavigation(): string | undefined;
   /** Flushes the scratch pad before a transition. */
   protectScratch(): Promise<void>;
   /** Flushes the resume position before a transition. */
@@ -86,6 +89,8 @@ export interface AuthoringCoordinatorInput<TEvidence, TJournal extends Authoring
   initialEvidence(revision: DocumentRevision): TEvidence;
   initialSelection?: AuthoringSelection | null;
   machine?: PersistenceSaveMachineOptions;
+  /** The machine's clock for its delayed transitions. Tests inject a simulated one. */
+  clock?: Clock;
   /** Upper bound on how often a typed text is projected to React. The synchronous session is always current. */
   projectionIntervalMs?: number;
   scheduler?: AuthoringScheduler;
@@ -346,7 +351,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
       await view?.protectScratch();
     },
   });
-  const actor = createActor(createPersistenceSaveMachine(services, input.machine));
+  const actor = createActor(createPersistenceSaveMachine(services, input.machine), input.clock ? { clock: input.clock } : {});
   actor.start();
   type Actor = ActorRefFrom<ReturnType<typeof createPersistenceSaveMachine>>;
   const machine: Actor = actor;
