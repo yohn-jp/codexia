@@ -318,21 +318,40 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     for (const listener of [...eventListeners]) listener(event);
   };
 
+  let projectionQueued = false;
+
+  /** Shows React the session as it is now. Whatever was scheduled for a typed text is included, so it is dropped. */
   function project(): void {
     cancelProjection?.();
     cancelProjection = null;
-    if (projected === session) return;
+    if (disposed || projected === session) return;
     projected = session;
     notify();
+  }
+
+  /**
+   * A structural change (a document, a Revision, evidence, a conflict) is shown at the end of the current synchronous
+   * step, not in the middle of it. The editor reports a keystroke and the evidence it moved in the same step; the
+   * projection must take both, or React would be shown the text of one keystroke earlier than the editor holds.
+   */
+  function projectAfterStep(): void {
+    cancelProjection?.();
+    cancelProjection = null;
+    if (projectionQueued) return;
+    projectionQueued = true;
+    queueMicrotask(() => {
+      projectionQueued = false;
+      project();
+    });
   }
 
   function write(next: ActiveDocument<TEvidence> | null, mode: TypedEditorProjectionMode = 'immediate'): void {
     session = next;
     if (mode === 'immediate' || next === null || projected === null || projected.document.id !== next.document.id) {
-      project();
+      projectAfterStep();
       return;
     }
-    if (cancelProjection) return;
+    if (cancelProjection || projectionQueued) return;
     cancelProjection = scheduler.schedule(() => {
       cancelProjection = null;
       project();
