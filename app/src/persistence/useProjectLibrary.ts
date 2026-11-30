@@ -63,6 +63,7 @@ export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, sc
     // The address is read when the page is read, not on every render. A deep link needs no page to choose its work.
     const deepLinkProjectId = parseApplicationLocation(window.location.href)?.resource?.projectId;
     if (deepLinkProjectId) {
+      setPageLoading(false);
       onSuggested(deepLinkProjectId, 'deep-link');
       onResult(null);
       return () => controller.abort();

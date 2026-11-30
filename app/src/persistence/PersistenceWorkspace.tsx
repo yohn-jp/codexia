@@ -704,7 +704,7 @@ export function PersistenceWorkspace({
         );
       });
     },
-    [reloadEvidence, reloadProject, projectId, refreshModules, knowledge.refresh],
+    [outline.refresh, reloadEvidence, reloadProject, projectId, refreshModules, knowledge.refresh],
   );
 
   // The view side of the coordinator's events. `document-opened` is raised synchronously in the step that applied
@@ -1329,8 +1329,10 @@ export function PersistenceWorkspace({
         const intent = coordinator.currentSelectionIntent();
         void pending.then(opened => {
           if (intent !== coordinator.currentSelectionIntent()) return;
-          if (opened) setExplicitRouteDocumentId(nextDocumentId);
-          else updateRouteSelection(coordinator.selection(), true);
+          if (opened) {
+            setExplicitRouteDocumentId(nextDocumentId);
+            outline.refresh();
+          } else updateRouteSelection(coordinator.selection(), true);
         });
         return;
       }
@@ -1346,6 +1348,7 @@ export function PersistenceWorkspace({
           return;
         }
         setExplicitRouteDocumentId(nextDocumentId);
+        outline.refresh();
         if (target) persistSelectionSafely(authorScope, target);
         textSelectionRef.current = null;
         setReading(false);
@@ -1413,7 +1416,11 @@ export function PersistenceWorkspace({
           const latest = coordinator.readSession();
           if (mayTransition && latest && latest.generation !== requestGeneration) {
             if (!(await protectTransition())) {
-              outline.fail(targetProjectId, '文書は削除済みですが、現在の入力を回復Journalへ保護できないため別の文書へ移動していません。');
+              outline.fail(
+                targetProjectId,
+                '文書は削除済みですが、現在の入力を回復Journalへ保護できないため別の文書へ移動していません。',
+                true,
+              );
               mayTransition = false;
             } else if (projectIdRef.current !== targetProjectId) return;
             else mayTransition = targetStillSelected();
@@ -1429,6 +1436,7 @@ export function PersistenceWorkspace({
           const latest = coordinator.readSession();
           if (document && latest?.document.id === target.id) coordinator.refreshDocument(document);
         }
+        if (projectIdRef.current !== targetProjectId) return;
         await refreshModules();
       } catch (error) {
         if (projectIdRef.current !== targetProjectId) return;
