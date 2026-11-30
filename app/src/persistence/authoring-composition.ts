@@ -77,14 +77,17 @@ export function createWorkspaceAuthoringCoordinator(authorScope: string): Worksp
  */
 export function receiveSessionInvalidation(input: {
   /** The mounted coordinator, or null when no workspace is mounted. */
-  coordinator(): object | null;
+  coordinator(): { isSessionBlocked(): boolean } | null;
   /** True while the Composition Root itself is probing the session; its own 401 is not a new loss. */
   reconfirming(): boolean;
   block(): void;
   reconfirm(): void;
 }): () => void {
   setApiAuthenticationLossReceiver(() => {
-    if (input.reconfirming() || !input.coordinator()) return;
+    // While the session is already blocked, the author's retry (or the reconfirmation in flight) decides what happens
+    // next; requests that still fail meanwhile must not start another reconfirmation of their own.
+    const coordinator = input.coordinator();
+    if (input.reconfirming() || !coordinator || coordinator.isSessionBlocked()) return;
     input.block();
     input.reconfirm();
   });
