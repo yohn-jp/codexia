@@ -15,31 +15,27 @@ import type {
 import { useActorRef, useSelector } from '@xstate/react';
 import { type ChangeEvent, type CSSProperties, type FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
+import { waitFor } from 'xstate';
 import { api, type EditorSnapshotRead, type PersistenceAnchorView } from '../api';
 import { ApiError } from '../api-error';
 import { availableModulePanels } from '../application/AvailableModulePanels';
 import type { WorkspacePanel, WorkspacePanelRequest } from '../application/contracts';
 import { parseApplicationLocation } from '../application/navigation';
-import { createPersistenceSaveMachine, type PersistenceSaveMachineServices } from '../application/persistence-save-machine';
 import {
-  PersistenceSaveConflictJournalError,
-  type PersistenceSaveRequest,
-  runPersistenceSaveProtocol,
-} from '../application/persistence-save-protocol';
-import {
-  type ActiveDocument as PersistenceActiveDocument,
-  resolvePersistenceConflictReadFailure,
-  resolvePersistenceSaveConflict,
-  resolvePersistenceSaveSuccess,
-} from '../application/persistence-save-state';
+  createPersistenceSaveMachine,
+  type PersistenceSaveErrorKind,
+  type PersistenceSaveProjection,
+  persistenceSaveProjectionEqual,
+  selectPersistenceNavigationResult,
+  selectPersistenceSaveProjection,
+} from '../application/persistence-save-machine';
+import { type ActiveDocument as PersistenceActiveDocument, withRemoteHead } from '../application/persistence-save-state';
 import { shouldProtectBeforeUnload } from '../application/unload-protection';
 import { JobInbox } from '../components/JobInbox';
 import { ThemeControl } from '../components/ThemeControl';
 import { workspaceContributions } from '../contributions/catalog';
 import { ProposalReview } from '../contributions/ProposalReview';
 import {
-  applyTextChanges,
-  composeTextChanges,
   type DocumentEvidenceState,
   emptyDocumentEvidence,
   initializeDocumentEvidence,
@@ -63,13 +59,14 @@ import { formatHandoffHint, loadReadingPage, loadWritingResume, mergeContinueCan
 import { useRecentActivityResume } from '../resume/useRecentActivityResume';
 import { DesktopShell } from '../shells/desktop/DesktopShell';
 import type { JournalProposal } from '../storage/journal';
-import { BrowserJournal, type PersistenceDraftTextChanges } from '../storage/journal';
+import { BrowserJournal } from '../storage/journal';
 import { applyThemeMode, loadThemeMode, persistThemeMode } from '../theme';
 import { Button } from '../ui/Button';
 import { Select, TextInput } from '../ui/Field';
 import { fieldStyle } from '../ui/field.css';
 import { visuallyHidden } from '../ui/visually-hidden.css';
 import { DocumentOutlineTree, type OutlineTreeDocument } from './DocumentOutlineTree';
+import { composeDraftChanges, minimalTextChanges, type PendingSave, recoveredTextChanges } from './draftChanges';
 import { emptyKnowledgeDraft, KnowledgeContextInspector, type KnowledgeDraft } from './KnowledgeContextInspector';
 import { extractMarkdownHeadings } from './markdownOutline';
 import { NativeChangeSetReview } from './NativeChangeSetReview';
@@ -86,9 +83,10 @@ import * as revisionPanel from './PersistenceRevisions.css';
 import * as saveState from './PersistenceSaveState.css';
 import { PersistenceScratch, type ScratchGuard } from './PersistenceScratch';
 import { root as workspaceRoot } from './PersistenceWorkspace.css';
+import { createPersistenceSaveServices } from './persistence-save-services';
 import { RevisionDifference } from './RevisionDifference';
+import { navigationBlockMessage, saveErrorMessage } from './saveMessages';
 import { readWorkspaceSelectionForLocation, workspaceSelectionPath, writeWorkspaceSelection } from './selection';
-import { protectEditorTransition } from './transition';
 
 type ActiveDocument = PersistenceActiveDocument<DocumentEvidenceState>;
 
@@ -307,34 +305,39 @@ function outlineAncestors(items: readonly OutlineDocument[], id: string, ancesto
   return null;
 }
 
-interface PendingSave extends PersistenceSaveRequest {}
-
 type RevisionChange = { kind: 'discard' } | { kind: 'restore'; source: DocumentRevision };
 type RevisionConfirmation = RevisionChange & { current: ActiveDocument };
 
-/** Presentation only: revision, journal and the pending save remain authoritative. */
-function saveProtectionLabel(active: ActiveDocument, pendingSave: boolean): string {
-  if (active.recovery === 'failed') return 'この入力はまだ保護されていません';
-  if (active.recovery === 'other-tab') return '別タブの下書きを確認してください';
-  if (active.remoteConflict) return '別の版と競合しています';
-  if (active.save === 'failed') return pendingSave ? '保存結果を確認できません' : '作品への保存を確認できません';
-  if (active.save === 'saving') {
-    if (!active.dirty) return '作品への保存を確認中';
-    return active.recovery === 'stored' ? '保存中・追加入力はブラウザーに記録済み' : '保存中・追加入力を保護中';
+/** Presentation only: the machine's projection, the revision, the journal and the pending save remain authoritative. */
+function saveProtectionLabel(projection: PersistenceSaveProjection, pendingSave: boolean): string {
+  if (projection.protection === 'failed') return 'この入力はまだ保護されていません';
+  if (projection.protection === 'other-tab') return '別タブの下書きを確認してください';
+  if (projection.conflictRevisionId !== undefined) return '別の版と競合しています';
+  if (projection.save === 'failed') return pendingSave ? '保存結果を確認できません' : '作品への保存を確認できません';
+  const stored = projection.protection === 'protected';
+  if (projection.save === 'saving') {
+    if (!projection.dirty) return '作品への保存を確認中';
+    return stored ? '保存中・追加入力はブラウザーに記録済み' : '保存中・追加入力を保護中';
   }
-  if (active.dirty) return active.recovery === 'stored' ? 'このブラウザーに下書きあり' : 'この入力を保護中';
-  return active.save === 'saved' && active.recovery === 'stored' ? '作品に保存済み' : '保存状態を確認中';
+  if (projection.dirty) return stored ? 'このブラウザーに下書きあり' : 'この入力を保護中';
+  return projection.save === 'saved' && stored ? '作品に保存済み' : '保存状態を確認中';
 }
 
 type DesktopDurability = 'draft' | 'saving' | 'uncertain' | 'saved';
 
-function desktopDurabilityFor(active: ActiveDocument | null): DesktopDurability | undefined {
-  if (!active) return undefined;
-  if (active.remoteConflict || active.error || active.save === 'failed' || active.recovery === 'failed' || active.recovery === 'other-tab')
+function desktopDurabilityFor(projection: PersistenceSaveProjection | null): DesktopDurability | undefined {
+  if (!projection) return undefined;
+  if (
+    projection.conflictRevisionId !== undefined ||
+    projection.error !== null ||
+    projection.save === 'failed' ||
+    projection.protection === 'failed' ||
+    projection.protection === 'other-tab'
+  )
     return 'uncertain';
-  if (active.save === 'saving') return 'saving';
-  if (active.dirty) return 'draft';
-  return active.save === 'saved' && active.recovery === 'stored' ? 'saved' : 'uncertain';
+  if (projection.save === 'saving') return 'saving';
+  if (projection.dirty) return 'draft';
+  return projection.save === 'saved' && projection.protection === 'protected' ? 'saved' : 'uncertain';
 }
 
 const editorAdapter = createPostgresEditorEvidenceAdapter();
@@ -444,48 +447,14 @@ export function PersistenceWorkspace({
   const [nodeEvidenceError, setNodeEvidenceError] = useState('');
   const [evidenceJump, setEvidenceJump] = useState<EvidenceJump>();
   const [active, setActive] = useState<ActiveDocument | null>(null);
-  const saveMachineHandlersRef = useRef<PersistenceSaveMachineServices>({
-    async protectDraft() {
-      return 'protected';
-    },
-    async saveOperation(input) {
-      return { kind: 'unknown', operationId: input.operationId, generation: input.generation };
-    },
-  });
-  const saveMachine = useMemo(
-    () =>
-      createPersistenceSaveMachine({
-        protectDraft: (input, signal) => saveMachineHandlersRef.current.protectDraft(input, signal),
-        saveOperation: (input, signal) => saveMachineHandlersRef.current.saveOperation(input, signal),
-      }),
-    [],
-  );
-  const saveMachineActor = useActorRef(saveMachine, { input: { identity: { projectId: '', documentId: '' } } });
-  const protectingDraft = useSelector(saveMachineActor, snapshot => snapshot.matches({ active: { journal: 'protecting' } }));
-  const saveMachineBusy = useSelector(saveMachineActor, snapshot => snapshot.matches({ active: { server: 'saving' } }));
   const activeRef = useRef<ActiveDocument | null>(null);
   const pendingSaveRef = useRef(new Map<string, PendingSave>());
-  // Tracks only recovery records this editor instance successfully wrote. A clean
-  // undo may remove that exact stale record, while IndexedDB's compare-and-delete
-  // keeps a newer tab generation safe.
-  const ownedDraftsRef = useRef(new Map<string, { generation: number; baseRevisionId: string; baseMarkdown: string; markdown: string }>());
-  const draftChainsRef = useRef(new Map<string, Promise<boolean>>());
-  const restoreInFlightRef = useRef(false);
-  const [restoring, setRestoring] = useState(false);
   const [revisionConfirmation, setRevisionConfirmation] = useState<RevisionConfirmation | null>(null);
   const revisionDialogRef = useRef<HTMLDialogElement>(null);
   const revisionDialogTitle = useId();
   useEffect(() => {
     if (sessionBlocked) revisionDialogRef.current?.close('cancel');
   }, [sessionBlocked]);
-  const saveControllerRef = useRef<AbortController | null>(null);
-  useEffect(
-    () => () => {
-      saveControllerRef.current?.abort();
-    },
-    [],
-  );
-  const saveDocumentRef = useRef<() => Promise<void>>(async () => undefined);
   const scratchGuardRef = useRef<ScratchGuard | null>(null);
   const registerScratchGuard = useCallback((guard: ScratchGuard | null) => {
     scratchGuardRef.current = guard;
@@ -508,8 +477,6 @@ export function PersistenceWorkspace({
     },
     [editorPortalContainer],
   );
-  const transitionErrorRef = useRef('');
-  const clientIdRef = useRef('');
   const openSequenceRef = useRef(0);
   const documentReadRef = useRef(0);
   const selectionIntentRef = useRef(0);
@@ -531,7 +498,6 @@ export function PersistenceWorkspace({
     idempotencyKey: string;
   } | null>(null);
   const [resumeEpoch, setResumeEpoch] = useState(0);
-  const [legacyImportBusy, setLegacyImportBusy] = useState(false);
   const [loadingWorkspace, setLoading] = useState(false);
   const [loadingDocument, setLoadingDocument] = useState(false);
   const loading = loadingWorkspace || loadingDocument;
@@ -682,6 +648,69 @@ export function PersistenceWorkspace({
     window.history[replace ? 'replaceState' : 'pushState'](window.history.state, '', nextPath);
   }, []);
 
+  // The save machine is the only owner of save, recovery, conflict and transition decisions. Its services are
+  // bound here, once, and are never replaced; they read live values through the refs and ports below.
+  const [saveMachine] = useState(() =>
+    createPersistenceSaveMachine(
+      createPersistenceSaveServices<DocumentEvidenceState>({
+        authorScope,
+        journal: () => journalRef.current,
+        session: {
+          read: () => activeRef.current,
+          publish: publishEditor,
+          openSequence: () => openSequenceRef.current,
+          requestRevalidation: () => setResumeEpoch(value => value + 1),
+        },
+        pendingSaves: pendingSaveRef.current,
+        save: editorAdapter.save,
+        readDocument: (projectId, documentId, signal) => api.persistenceDocument(projectId, documentId, signal),
+        protectScratch: async () => {
+          await scratchGuardRef.current?.protect();
+        },
+        createId: () => crypto.randomUUID(),
+      }),
+    ),
+  );
+  const saveActor = useActorRef(saveMachine);
+  const saveProjection = useSelector(saveActor, selectPersistenceSaveProjection, persistenceSaveProjectionEqual);
+  // The machine's current answer for callbacks. It is a read of its projection, not a second decision.
+  const readSaveProjection = useCallback(() => selectPersistenceSaveProjection(saveActor.getSnapshot()), [saveActor]);
+  // The editor session and the machine always agree on which document is open, so closing is one command.
+  const closeActiveDocument = useCallback(() => {
+    publishEditor(null);
+    saveActor.send({ type: 'DOCUMENT.CLOSED' });
+  }, [publishEditor, saveActor]);
+  /** Unsent text or a conflict means any evidence read for the saved Revision needs the author's review. */
+  const unsettledText = useCallback(() => {
+    const projection = readSaveProjection();
+    return projection.dirty || projection.conflictRevisionId !== undefined;
+  }, [readSaveProjection]);
+  const restoring = saveProjection.exclusive === 'restore';
+  const legacyImportBusy = saveProjection.exclusive === 'legacy-import';
+  useEffect(() => {
+    saveActor.send({ type: sessionBlocked ? 'SESSION.BLOCKED' : 'SESSION.RESUMED' });
+  }, [saveActor, sessionBlocked]);
+
+  // The editor reports a change synchronously. The session takes the new text and a new generation, and the machine
+  // is told the observation; whether it is saved, protected or in conflict is decided there.
+  const onEditorChange = useCallback(
+    (markdown: string, changes: TextChange[]) => {
+      const current = activeRef.current;
+      if (!current || markdown === current.markdown) return;
+      const pending = pendingSaveRef.current.get(JSON.stringify([current.document.projectId, current.document.id]));
+      const dirty = markdown !== current.baseMarkdown || Boolean(pending && markdown !== pending.markdown);
+      const generation = current.generation + 1;
+      publishEditor({ ...current, markdown, textChanges: composeDraftChanges(current, pending, markdown, changes), generation });
+      saveActor.send({
+        type: 'DRAFT.CHANGED',
+        identity: { projectId: current.document.projectId, documentId: current.document.id },
+        generation,
+        dirty,
+      });
+    },
+    [publishEditor, saveActor],
+  );
+
   useEffect(() => {
     let open = true;
     void BrowserJournal.open()
@@ -725,19 +754,15 @@ export function PersistenceWorkspace({
         return;
       }
       if (!current) return;
-      const key = JSON.stringify([current.document.projectId, current.document.id]);
-      const owned = ownedDraftsRef.current.get(key);
-      const unsafeUndo = Boolean(
-        !current.dirty &&
-          current.markdown === current.baseMarkdown &&
-          ((owned && current.generation > owned.generation) || draftChainsRef.current.has(key)),
-      );
+      // The machine knows whether the open text is in the journal; a clean text whose stale record is still
+      // being removed is also unsafe to unload.
+      const projection = selectPersistenceSaveProjection(saveActor.getSnapshot());
       if (
         shouldProtectBeforeUnload({
           isComposing: editorRef.current?.isComposing() ?? false,
-          dirty: current.dirty,
-          recovery: current.recovery,
-          unsafeUndo,
+          dirty: projection.dirty,
+          recovery: projection.protection === 'protected' ? 'stored' : projection.protection,
+          unsafeUndo: !projection.dirty && projection.protection === 'pending',
         })
       ) {
         event.preventDefault();
@@ -752,7 +777,7 @@ export function PersistenceWorkspace({
       window.removeEventListener('pageshow', onPageShow);
       window.removeEventListener('beforeunload', beforeUnload);
     };
-  }, [resume.flush]);
+  }, [resume.flush, saveActor]);
 
   useEffect(() => {
     if (sessionBlocked) return;
@@ -841,7 +866,7 @@ export function PersistenceWorkspace({
     if (!projectId) {
       setDocuments([]);
       setDocumentId('');
-      publishEditor(null);
+      closeActiveDocument();
       return;
     }
     const controller = new AbortController();
@@ -853,7 +878,7 @@ export function PersistenceWorkspace({
       setNodes([]);
       setNodeId('');
       setSelectedKnowledgeNode(null);
-      publishEditor(null);
+      closeActiveDocument();
     }
     void api
       .persistenceDocuments(projectId, undefined, controller.signal)
@@ -1100,7 +1125,7 @@ export function PersistenceWorkspace({
         const evidence = initializeDocumentEvidence(identity.markdown, identity.revisionId, snapshot);
         publishEditor({
           ...latest,
-          evidence: latest.dirty || latest.remoteConflict ? markEvidenceNeedsReview(evidence) : evidence,
+          evidence: unsettledText() ? markEvidenceNeedsReview(evidence) : evidence,
           evidenceLoadKey: latest.evidenceLoadKey + 1,
         });
         setEvidenceLoadPending(null);
@@ -1133,7 +1158,7 @@ export function PersistenceWorkspace({
         if (evidenceReadControllerRef.current === controller) evidenceReadControllerRef.current = null;
       }
     },
-    [publishEditor],
+    [publishEditor, unsettledText],
   );
 
   const refreshAfterNativeApply = useCallback(
@@ -1225,7 +1250,12 @@ export function PersistenceWorkspace({
         if (selection && (!(await selection.protect()) || !isCurrent())) return false;
         if (!selection && source?.document.id === nextDocumentId) {
           const current = activeRef.current;
-          if (!current || current.dirty || current.generation !== source.generation || current.revision.id !== source.revision.id)
+          if (
+            !current ||
+            readSaveProjection().dirty ||
+            current.generation !== source.generation ||
+            current.revision.id !== source.revision.id
+          )
             return false;
         }
         openSequenceRef.current += 1;
@@ -1291,13 +1321,14 @@ export function PersistenceWorkspace({
         const dirty = markdown !== baseMarkdown || (staleDraft && markdown !== revision.markdown);
         const textChanges = recoveredTextChanges(draft?.textChanges, baseMarkdown, markdown, recoverablePending);
         const generation = dirty ? Math.max(1, draft?.generation ?? 0) : (draft?.generation ?? 0);
-        saveMachineActor.send({
+        saveActor.send({
           type: 'RECOVERY.READY',
           identity: { projectId: currentProject.id, documentId: nextDocumentId },
           recovery: recoverablePending ? 'pending-save' : dirty ? 'draft' : 'clean',
           generation,
           draftProtected: !dirty || Boolean(draft),
-          remoteConflict: staleDraft && !recoverablePending,
+          explicitSaveRequired: dirty && draft?.requiresExplicitSave === true,
+          ...(staleDraft && !recoverablePending ? { conflictRevisionId: revision.id } : {}),
           ...(recoverablePending
             ? { operationId: recoverablePending.idempotencyKey, operationGeneration: recoverablePending.generation }
             : {}),
@@ -1310,12 +1341,7 @@ export function PersistenceWorkspace({
           markdown,
           textChanges,
           generation,
-          dirty,
-          requiresExplicitSave: dirty && draft?.requiresExplicitSave === true ? true : undefined,
-          recovery: dirty ? 'pending' : 'stored',
-          save: dirty ? 'idle' : 'saved',
-          error: '',
-          remoteConflict: staleDraft && !recoverablePending ? revision : null,
+          remoteHead: staleDraft && !recoverablePending ? revision : null,
           evidence: { ...emptyDocumentEvidence(revision.markdown, revision.id), positionsTrusted: false },
           evidenceLoadKey: 1,
         });
@@ -1354,169 +1380,17 @@ export function PersistenceWorkspace({
         if (readSequence === documentReadRef.current) setLoadingDocument(false);
       }
     },
-    [authorScope, loadOpenEvidence, projectId, projects, publishEditor, saveMachineActor, updateRouteSelection],
+    [authorScope, loadOpenEvidence, projectId, projects, publishEditor, readSaveProjection, saveActor, updateRouteSelection],
   );
 
-  const persistDraft = useCallback(
-    async (value: ActiveDocument): Promise<boolean> => {
-      const currentJournal = journalRef.current;
-      if (!currentJournal) throw new Error(journalError || 'IndexedDB回復Journalを利用できません。');
-      if (value.recovery === 'other-tab') return !value.dirty;
-      const ownershipKey = JSON.stringify([value.document.projectId, value.document.id]);
-      const ownership = {
-        generation: value.generation,
-        baseRevisionId: value.baseRevisionId,
-        baseMarkdown: value.baseMarkdown,
-        markdown: value.markdown,
-      };
-      const preceding = draftChainsRef.current.get(ownershipKey) ?? Promise.resolve(true);
-      const operation = preceding
-        .catch(() => true)
-        .then(async () => {
-          if (value.dirty && value.generation > 0) {
-            const stored = await currentJournal.putPersistenceDraft({
-              projectId: value.document.projectId,
-              documentId: value.document.id,
-              authorScope,
-              baseRevisionId: value.baseRevisionId,
-              baseMarkdown: value.baseMarkdown,
-              markdown: value.markdown,
-              textChanges: value.textChanges,
-              generation: value.generation,
-              ...(value.requiresExplicitSave && { requiresExplicitSave: value.requiresExplicitSave }),
-            });
-            if (stored) ownedDraftsRef.current.set(ownershipKey, ownership);
-            return stored;
-          }
-
-          const owned = ownedDraftsRef.current.get(ownershipKey);
-          const latest = activeRef.current;
-          const pending = pendingSaveRef.current.get(ownershipKey);
-          if (
-            !owned ||
-            latest?.document.id !== value.document.id ||
-            latest.document.projectId !== value.document.projectId ||
-            latest.dirty ||
-            latest.generation !== value.generation ||
-            latest.markdown !== value.markdown ||
-            value.markdown !== value.baseMarkdown ||
-            value.generation <= owned.generation ||
-            (pending && pending.generation === owned.generation && pending.markdown === owned.markdown)
-          )
-            return true;
-          // The journal compares generation and content in one transaction, so a
-          // newer tab record cannot be removed by this undo cleanup.
-          await currentJournal.removePersistenceDraft(value.document.projectId, value.document.id, authorScope, owned.generation, owned);
-          if (ownedDraftsRef.current.get(ownershipKey) === owned) ownedDraftsRef.current.delete(ownershipKey);
-          return true;
-        });
-      draftChainsRef.current.set(ownershipKey, operation);
-      try {
-        return await operation;
-      } finally {
-        if (draftChainsRef.current.get(ownershipKey) === operation) draftChainsRef.current.delete(ownershipKey);
-      }
-    },
-    [authorScope, journalError],
-  );
-
-  const protectMachineDraft = useCallback(
-    async (
-      input: { identity: { projectId: string; documentId: string }; generation: number; dirty: boolean },
-      signal: AbortSignal,
-    ): Promise<'protected' | 'other-tab'> => {
-      const captured = activeRef.current;
-      if (
-        !captured ||
-        captured.document.projectId !== input.identity.projectId ||
-        captured.document.id !== input.identity.documentId ||
-        captured.generation !== input.generation
-      ) {
-        throw new DOMException('The editor generation changed before journal protection started', 'AbortError');
-      }
-      try {
-        const stored = await persistDraft(captured);
-        if (signal.aborted) throw new DOMException('Journal protection was superseded', 'AbortError');
-        const latest = activeRef.current;
-        if (
-          !latest ||
-          latest.document.projectId !== input.identity.projectId ||
-          latest.document.id !== input.identity.documentId ||
-          latest.generation !== input.generation
-        ) {
-          throw new DOMException('The editor generation changed during journal protection', 'AbortError');
-        }
-        if (!stored) {
-          publishEditor({
-            ...latest,
-            recovery: 'other-tab',
-            save: 'failed',
-            error: '別タブに、より新しい回復下書きがあります。回復記録を上書きせず、この文書の自動保存を止めました。',
-          });
-          return 'other-tab';
-        }
-        if (captured.dirty) {
-          publishEditor({ ...latest, recovery: 'stored', error: '' });
-          return 'protected';
-        }
-
-        const currentJournal = journalRef.current;
-        if (!currentJournal) throw new Error(journalError || 'IndexedDB回復Journalを利用できません。');
-        const remaining = await currentJournal.getPersistenceDraft(input.identity.projectId, input.identity.documentId, authorScope);
-        if (signal.aborted) throw new DOMException('Journal protection was superseded', 'AbortError');
-        const afterWrite = activeRef.current;
-        if (
-          !afterWrite ||
-          afterWrite.document.projectId !== input.identity.projectId ||
-          afterWrite.document.id !== input.identity.documentId ||
-          afterWrite.generation !== input.generation ||
-          afterWrite.dirty ||
-          afterWrite.recovery !== 'pending' ||
-          afterWrite.save !== 'idle' ||
-          afterWrite.remoteConflict ||
-          afterWrite.baseRevisionId !== afterWrite.revision.id ||
-          afterWrite.markdown !== afterWrite.revision.markdown ||
-          pendingSaveRef.current.has(JSON.stringify([input.identity.projectId, input.identity.documentId]))
-        )
-          return 'protected';
-        if (remaining) {
-          publishEditor({ ...afterWrite, recovery: 'other-tab', save: 'failed', error: '別タブの回復用の下書きを保持しています。' });
-          return 'other-tab';
-        }
-        publishEditor({ ...afterWrite, recovery: 'stored', save: 'saved' });
-        return 'protected';
-      } catch (error) {
-        const latest = activeRef.current;
-        if (
-          latest?.document.projectId === input.identity.projectId &&
-          latest.document.id === input.identity.documentId &&
-          latest.generation === input.generation &&
-          !signal.aborted
-        ) {
-          publishEditor({
-            ...latest,
-            recovery: 'failed',
-            save: 'failed',
-            error: error instanceof Error ? error.message : '回復Journalへ保存できませんでした。',
-          });
-        }
-        throw error;
-      }
-    },
-    [authorScope, journalError, persistDraft, publishEditor],
-  );
-  saveMachineHandlersRef.current.protectDraft = protectMachineDraft;
-
-  const retryDraftProtection = useCallback(async (): Promise<void> => {
-    const captured = activeRef.current;
-    if (!captured?.dirty || captured.recovery !== 'failed' || sessionBlockedRef.current) return;
-    saveMachineActor.send({
-      type: 'DRAFT.CHANGED',
-      identity: { projectId: captured.document.projectId, documentId: captured.document.id },
-      generation: captured.generation,
-      dirty: captured.dirty,
+  const retryDraftProtection = useCallback((): void => {
+    const current = activeRef.current;
+    if (!current) return;
+    saveActor.send({
+      type: 'PROTECTION.RETRY',
+      identity: { projectId: current.document.projectId, documentId: current.document.id },
     });
-  }, [saveMachineActor]);
+  }, [saveActor]);
 
   const revalidateActiveDocument = useCallback(
     async (signal: AbortSignal): Promise<void> => {
@@ -1524,8 +1398,6 @@ export function PersistenceWorkspace({
       const currentProject = projects.find(item => item.id === projectId);
       if (
         sessionBlockedRef.current ||
-        saveMachineActor.getSnapshot().matches({ active: { server: 'saving' } }) ||
-        restoreInFlightRef.current ||
         pendingSelectionRef.current !== undefined ||
         !captured ||
         !currentProject ||
@@ -1535,66 +1407,34 @@ export function PersistenceWorkspace({
         return;
       const sequence = openSequenceRef.current;
       const intent = selectionIntentRef.current;
-      const pendingKey = JSON.stringify([captured.document.projectId, captured.document.id]);
-      // A changed head can be the result of our own unconfirmed save. Leave
-      // it to the pending operation's receipt reconciliation to compare heads.
-      const isCurrent = () =>
-        !signal.aborted &&
-        sequence === openSequenceRef.current &&
-        intent === selectionIntentRef.current &&
-        !pendingSaveRef.current.has(pendingKey);
+      const isCurrent = () => !signal.aborted && sequence === openSequenceRef.current && intent === selectionIntentRef.current;
       try {
         const read = await api.persistenceDocument(projectId, captured.document.id, signal);
-        if (
-          sessionBlockedRef.current ||
-          saveMachineActor.getSnapshot().matches({ active: { server: 'saving' } }) ||
-          restoreInFlightRef.current ||
-          !isCurrent() ||
-          !read.revision
-        )
-          return;
+        if (sessionBlockedRef.current || !isCurrent() || !read.revision) return;
         const latest = activeRef.current;
         if (!latest || latest.document.id !== captured.document.id) return;
         if (latest.revision.id === read.revision.id) {
           if (latest.document.version !== read.document.version) publishEditor({ ...latest, document: read.document });
           return;
         }
-        if (!latest.dirty) {
-          await openDocument(captured.document.id);
+        // The head moved. Whether that is a conflict with unsent text, our own save's receipt, or a plain
+        // refresh is the machine's decision; this only reports the observation and acts on the answer.
+        saveActor.send({
+          type: 'REMOTE.HEAD.OBSERVED',
+          identity: { projectId: latest.document.projectId, documentId: latest.document.id },
+          revisionId: read.revision.id,
+        });
+        const answer = readSaveProjection();
+        if (answer.conflictRevisionId === read.revision.id) {
+          publishEditor(withRemoteHead({ ...latest, document: read.document }, read.revision));
           return;
         }
-        if (latest.recovery !== 'stored') {
-          const stored = await persistDraft(latest);
-          if (!isCurrent()) return;
-          const afterWrite = activeRef.current;
-          if (!stored && afterWrite?.document.id === latest.document.id) {
-            publishEditor({
-              ...afterWrite,
-              recovery: 'other-tab',
-              save: 'failed',
-              error: '別タブの回復Draftがあるため上書きを止めました。',
-            });
-            return;
-          }
-        }
-        const newest = activeRef.current;
-        if (!newest || newest.document.id !== captured.document.id) return;
-        saveMachineActor.send({
-          type: 'SAVE.CONFLICT.OBSERVED',
-          identity: { projectId: newest.document.projectId, documentId: newest.document.id },
-        });
-        publishEditor({
-          ...newest,
-          document: read.document,
-          remoteConflict: read.revision,
-          save: 'idle',
-          error: 'PostgreSQL上で別の端末が新しいRevisionを保存しました。現在のブラウザーDraftを保持しています。',
-        });
+        if (answer.settled) await openDocument(captured.document.id);
       } catch (error) {
         if (isCurrent()) setPageError(error instanceof Error ? error.message : '開いている文書を再確認できませんでした。');
       }
     },
-    [documentId, openDocument, persistDraft, projectId, projects, publishEditor, saveMachineActor],
+    [documentId, openDocument, projectId, projects, publishEditor, readSaveProjection, saveActor],
   );
 
   useEffect(() => {
@@ -1654,260 +1494,13 @@ export function PersistenceWorkspace({
     [],
   );
 
-  useEffect(() => {
-    if (!journal || !active || active.generation < 1) return;
-    const identity = { projectId: active.document.projectId, documentId: active.document.id };
-    if (active.recovery === 'other-tab') {
-      saveMachineActor.send({ type: 'DRAFT.OTHER_TAB', identity, generation: active.generation });
-    } else if (active.recovery === 'pending') {
-      saveMachineActor.send({ type: 'DRAFT.CHANGED', identity, generation: active.generation, dirty: active.dirty });
-    }
-    if (!active.dirty || active.recovery !== 'stored' || active.remoteConflict || sessionBlocked) return;
-    const generation = active.generation;
-    const markdown = active.markdown;
-    const timer = window.setTimeout(() => {
-      const latest = activeRef.current;
-      if (
-        !latest ||
-        latest.document.projectId !== identity.projectId ||
-        latest.document.id !== identity.documentId ||
-        latest.generation !== generation ||
-        latest.markdown !== markdown ||
-        !latest.dirty ||
-        latest.recovery !== 'stored' ||
-        latest.remoteConflict ||
-        sessionBlockedRef.current
-      )
-        return;
-      void saveDocumentRef.current();
-    }, 900);
-    // Replacing the generation or manuscript cancels its prior autosave deadline.
-    return () => window.clearTimeout(timer);
-  }, [
-    active?.document.id,
-    active?.document.projectId,
-    active?.generation,
-    active?.markdown,
-    active?.dirty,
-    active?.recovery,
-    active?.remoteConflict,
-    journal,
-    saveMachineActor,
-    sessionBlocked,
-  ]);
-
-  const executeSaveOperation = useCallback(
-    async (input: Parameters<PersistenceSaveMachineServices['saveOperation']>[0], actorSignal: AbortSignal) => {
-      const currentJournal = journalRef.current;
-      const pendingKey = JSON.stringify([input.identity.projectId, input.identity.documentId]);
-      const pending = pendingSaveRef.current.get(pendingKey);
-      if (!currentJournal || !pending || pending.idempotencyKey !== input.operationId || pending.generation !== input.generation) {
-        throw new Error('The exact IndexedDB save operation is unavailable for replay');
-      }
-      const controller = new AbortController();
-      if (actorSignal.aborted) controller.abort();
-      const abortFromActor = () => controller.abort();
-      actorSignal.addEventListener('abort', abortFromActor, { once: true });
-      saveControllerRef.current = controller;
-      const navigation = openSequenceRef.current;
-      const inScope = (value: ActiveDocument | null): boolean =>
-        Boolean(
-          value &&
-            value.document.projectId === pending.projectId &&
-            value.document.id === pending.documentId &&
-            navigation === openSequenceRef.current &&
-            !controller.signal.aborted,
-        );
-      const captured = activeRef.current;
-      if (captured && inScope(captured)) publishEditor({ ...captured, save: 'saving', error: '' });
-      try {
-        const protocol = await runPersistenceSaveProtocol({
-          authorScope,
-          pending,
-          reconcileReplay: input.reconcileReplay,
-          journal: currentJournal,
-          save: editorAdapter.save,
-          readHead: (projectId, documentId, signal) => api.persistenceDocument(projectId, documentId, signal),
-          signal: controller.signal,
-        });
-        const { acknowledgedDocument, acknowledgedRevision, replayWasSuperseded, acknowledgement, remainingDraft: remaining } = protocol;
-        if (controller.signal.aborted)
-          return { kind: 'unknown' as const, operationId: pending.idempotencyKey, generation: pending.generation };
-        const removed = acknowledgement.acknowledged && !acknowledgement.draft;
-        if (removed) {
-          const ownershipKey = JSON.stringify([pending.projectId, pending.documentId]);
-          const owned = ownedDraftsRef.current.get(ownershipKey);
-          if (
-            owned?.generation === pending.generation &&
-            owned.markdown === pending.markdown &&
-            owned.baseRevisionId === pending.baseRevisionId &&
-            owned.baseMarkdown === pending.baseMarkdown
-          ) {
-            ownedDraftsRef.current.delete(ownershipKey);
-          }
-        }
-        if (acknowledgement.acknowledged) pendingSaveRef.current.delete(pendingKey);
-        const latest = activeRef.current;
-        if (replayWasSuperseded && (!latest || !inScope(latest))) {
-          if (latest?.document.id === pending.documentId && latest.document.projectId === pending.projectId) {
-            setResumeEpoch(value => value + 1);
-          }
-          return acknowledgement.acknowledged
-            ? {
-                kind: 'confirmed' as const,
-                operationId: pending.idempotencyKey,
-                generation: pending.generation,
-                receiptId: acknowledgedRevision.id,
-              }
-            : { kind: 'unknown' as const, operationId: pending.idempotencyKey, generation: pending.generation };
-        }
-        if (latest && inScope(latest)) {
-          const decision = resolvePersistenceSaveSuccess({
-            current: latest,
-            pending,
-            acknowledgedDocument,
-            acknowledgedRevision,
-            replayWasSuperseded,
-            journalAcknowledged: acknowledgement.acknowledged,
-            remainingDraft: remaining,
-          });
-          if (decision.kind === 'publish') publishEditor(decision.active);
-        } else if (latest?.document.id === pending.documentId && latest.document.projectId === pending.projectId) {
-          setResumeEpoch(value => value + 1);
-        } else if (latest?.dirty) {
-          window.setTimeout(() => {
-            void saveDocumentRef.current();
-          }, 0);
-        }
-        return acknowledgement.acknowledged
-          ? {
-              kind: 'confirmed' as const,
-              operationId: pending.idempotencyKey,
-              generation: pending.generation,
-              receiptId: protocol.result.revision.id,
-            }
-          : { kind: 'unknown' as const, operationId: pending.idempotencyKey, generation: pending.generation };
-      } catch (error) {
-        if (controller.signal.aborted)
-          return { kind: 'unknown' as const, operationId: pending.idempotencyKey, generation: pending.generation };
-        if (error instanceof PersistenceSaveConflictJournalError) {
-          const latest = activeRef.current;
-          if (latest && inScope(latest)) publishEditor({ ...latest, recovery: 'failed', save: 'failed', error: error.message });
-          return { kind: 'conflict' as const, operationId: pending.idempotencyKey, generation: pending.generation };
-        } else if (error instanceof ApiError && (error.status === 409 || error.status === 412)) {
-          pendingSaveRef.current.delete(pendingKey);
-          try {
-            const currentRead = await api.persistenceDocument(pending.projectId, pending.documentId, controller.signal);
-            const latest = activeRef.current;
-            const currentHeadConfirmed = Boolean(
-              currentRead.revision &&
-                currentRead.document.projectId === pending.projectId &&
-                currentRead.document.id === pending.documentId &&
-                currentRead.document.headRevisionId === currentRead.revision.id &&
-                currentRead.revision.projectId === pending.projectId &&
-                currentRead.revision.documentId === pending.documentId,
-            );
-            if (latest && inScope(latest)) {
-              publishEditor(resolvePersistenceSaveConflict(latest, currentHeadConfirmed ? currentRead.revision : null));
-            }
-            if (currentHeadConfirmed)
-              return { kind: 'conflict' as const, operationId: pending.idempotencyKey, generation: pending.generation };
-          } catch (readError) {
-            const latest = activeRef.current;
-            if (latest && inScope(latest))
-              publishEditor(
-                resolvePersistenceConflictReadFailure(
-                  latest,
-                  readError instanceof Error ? readError.message : '競合した最新Revisionを読み込めませんでした.',
-                ),
-              );
-          }
-          return { kind: 'unknown' as const, operationId: pending.idempotencyKey, generation: pending.generation };
-        } else {
-          const latest = activeRef.current;
-          if (latest && inScope(latest)) {
-            publishEditor({
-              ...latest,
-              save: 'failed',
-              error: error instanceof Error ? error.message : 'PostgreSQLへ保存できませんでした。回復下書きは保持しています。',
-            });
-          }
-          return { kind: 'unknown' as const, operationId: pending.idempotencyKey, generation: pending.generation };
-        }
-      } finally {
-        actorSignal.removeEventListener('abort', abortFromActor);
-        if (saveControllerRef.current === controller) saveControllerRef.current = null;
-        const latest = activeRef.current;
-        if (
-          latest?.dirty &&
-          latest.recovery === 'stored' &&
-          !latest.remoteConflict &&
-          (latest.document.id !== pending.documentId || latest.document.projectId !== pending.projectId) &&
-          !controller.signal.aborted
-        ) {
-          window.setTimeout(() => {
-            void saveDocumentRef.current();
-          }, 0);
-        }
-      }
-    },
-    [authorScope, publishEditor],
-  );
-
-  saveMachineHandlersRef.current.saveOperation = executeSaveOperation;
-
-  const saveDocument = useCallback(
-    async (trigger: 'automatic' | 'manual' = 'automatic'): Promise<void> => {
-      const currentJournal = journalRef.current;
-      if (
-        !currentJournal ||
-        saveMachineActor.getSnapshot().matches({ active: { server: 'saving' } }) ||
-        restoreInFlightRef.current ||
-        sessionBlockedRef.current
-      )
-        return;
-      const current = activeRef.current;
-      if (!current || current.recovery === 'other-tab' || current.remoteConflict) return;
-      const pendingKey = JSON.stringify([current.document.projectId, current.document.id]);
-      const existingPending = pendingSaveRef.current.get(pendingKey);
-      let pending = existingPending;
-      if (!pending) {
-        if (!current.dirty || current.recovery !== 'stored' || (current.requiresExplicitSave && trigger !== 'manual')) return;
-        pending = {
-          projectId: current.document.projectId,
-          documentId: current.document.id,
-          baseRevisionId: current.baseRevisionId,
-          baseMarkdown: current.baseMarkdown,
-          markdown: current.markdown,
-          changes:
-            current.textChanges && current.textChanges.afterSaveKey === undefined
-              ? current.textChanges.changes
-              : minimalTextChanges(current.baseMarkdown, current.markdown),
-          generation: current.generation,
-          idempotencyKey: crypto.randomUUID(),
-          clientId: clientIdRef.current || crypto.randomUUID(),
-        };
-        clientIdRef.current = pending.clientId;
-        pendingSaveRef.current.set(pendingKey, pending);
-      }
-      const machineSnapshot = saveMachineActor.getSnapshot();
-      if (machineSnapshot.matches({ active: { server: 'conflict' } })) return;
-      if (existingPending && machineSnapshot.matches({ active: { server: 'unknown' } })) {
-        saveMachineActor.send({ type: 'SAVE.RETRY' });
-      } else {
-        saveMachineActor.send({
-          type: 'SAVE.MANUAL',
-          identity: { projectId: current.document.projectId, documentId: current.document.id },
-          operationId: pending.idempotencyKey,
-          generation: pending.generation,
-          reconcileReplay: Boolean(existingPending),
-        });
-      }
-    },
-    [saveMachineActor],
-  );
-
-  saveDocumentRef.current = saveDocument;
+  // A manual save is a request to the machine. Whether it is accepted (protected generation, no conflict,
+  // not already saving, authenticated) is the machine's guard; the answer is read from its projection.
+  const saveDocument = useCallback((): void => {
+    const current = activeRef.current;
+    if (!current) return;
+    saveActor.send({ type: 'SAVE.MANUAL', identity: { projectId: current.document.projectId, documentId: current.document.id } });
+  }, [saveActor]);
 
   async function createProject(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -2022,7 +1615,11 @@ export function PersistenceWorkspace({
   async function exportCurrentWork(): Promise<void> {
     if (!project || workTransferBusy) return;
     const current = activeRef.current;
-    if (current?.document.projectId === project.id && (current.dirty || current.save === 'saving' || current.remoteConflict)) {
+    const exportView = readSaveProjection();
+    if (
+      current?.document.projectId === project.id &&
+      (exportView.dirty || exportView.save === 'saving' || exportView.conflictRevisionId !== undefined)
+    ) {
       setPageError('現在の原稿にPostgreSQL未保存の変更があります。保存または競合解決後にエクスポートしてください。');
       return;
     }
@@ -2099,7 +1696,7 @@ export function PersistenceWorkspace({
           (latestEditor.generation !== importEditorIdentity.generation || latestEditor.markdown !== importEditorIdentity.markdown),
       );
       openSequenceRef.current += 1;
-      publishEditor(null);
+      closeActiveDocument();
       selectionRef.current = { projectId: imported.project.id, documentId: '' };
       persistSelectionSafely(authorScope, selectionRef.current);
       updateRouteSelection(selectionRef.current, false);
@@ -2225,102 +1822,47 @@ export function PersistenceWorkspace({
     }
   }
 
+  // A transition request. The machine runs the protection (scratch pad, journal write), decides whether the
+  // transition is allowed for exactly this document, generation and selection intent, and the answer is read from
+  // its final state. A grant is never reused: an edit, an unfinished IME composition or a newer request voids it.
   const protectTransition = useCallback(
-    async (isCurrent?: () => boolean): Promise<boolean> => {
+    async (isCurrent?: () => boolean, intent?: number): Promise<boolean> => {
       const requestId = crypto.randomUUID();
-      saveMachineActor.send({ type: 'NAVIGATION.REQUESTED', requestId });
-      let protectedIdentity: { projectId: string; documentId: string } | null = null;
-      let protectedGeneration: number | null = null;
+      resume.flush();
+      // Observe the editor synchronously, before any promise can settle after compositionend. A request made
+      // during composition stays refused even if the browser finishes composing meanwhile.
+      let editor: 'ready' | 'composing' | 'unavailable' = 'ready';
+      let observed: string | undefined;
+      const editorHandle = editorRef.current;
+      if (editorHandle) {
+        try {
+          observed = editorHandle.readForNavigation();
+        } catch {
+          editor = editorHandle.isComposing() ? 'composing' : 'unavailable';
+        }
+      }
+      const current = activeRef.current;
+      if (current && observed !== undefined && observed !== current.markdown) {
+        onEditorChange(observed, minimalTextChanges(current.markdown, observed));
+      }
+      saveActor.send({ type: 'NAVIGATION.REQUESTED', requestId, intent, editor });
+      let result: ReturnType<typeof selectPersistenceNavigationResult>;
       try {
-        transitionErrorRef.current = '';
-        // Capture the IME guard synchronously, before scratch/journal promises can
-        // settle after compositionend. A transition requested during composition
-        // must remain denied even if the browser finishes composing meanwhile.
-        editorRef.current?.readForNavigation();
-        resume.flush();
-        await scratchGuardRef.current?.protect();
-        await protectEditorTransition(
-          () => activeRef.current,
-          () => {
-            const markdown = editorRef.current?.readForNavigation();
-            const current = activeRef.current;
-            if (current) {
-              protectedIdentity = { projectId: current.document.projectId, documentId: current.document.id };
-              protectedGeneration = current.generation;
-            }
-            if (current && markdown !== undefined && markdown !== current.markdown) {
-              const pending = pendingSaveRef.current.get(JSON.stringify([current.document.projectId, current.document.id]));
-              const next = {
-                ...current,
-                markdown,
-                textChanges: composeDraftChanges(current, pending, markdown, minimalTextChanges(current.markdown, markdown)),
-                generation: current.generation + 1,
-                dirty: markdown !== current.baseMarkdown || Boolean(pending && markdown !== pending.markdown),
-                recovery: current.recovery === 'other-tab' ? ('other-tab' as const) : ('pending' as const),
-                save:
-                  current.recovery === 'other-tab'
-                    ? ('failed' as const)
-                    : current.save === 'saving'
-                      ? ('saving' as const)
-                      : ('idle' as const),
-              };
-              protectedGeneration = next.generation;
-              publishEditor({
-                ...next,
-              });
-            }
-          },
-          persistDraft,
-        );
-        const protectedEditor = activeRef.current;
-        const capturedIdentity = protectedIdentity as { projectId: string; documentId: string } | null;
-        const capturedGeneration = protectedGeneration as number | null;
-        if (
-          capturedIdentity &&
-          capturedGeneration !== null &&
-          protectedEditor &&
-          protectedEditor.document.projectId === capturedIdentity.projectId &&
-          protectedEditor.document.id === capturedIdentity.documentId &&
-          protectedEditor.generation === capturedGeneration
-        ) {
-          saveMachineActor.send({
-            type: 'DRAFT.PROTECTED',
-            identity: capturedIdentity,
-            generation: capturedGeneration,
-            dirty: protectedEditor.dirty,
-          });
-        }
-        saveMachineActor.send({ type: 'NAVIGATION.ALLOWED', requestId });
-        return true;
-      } catch (error) {
-        const current = activeRef.current;
-        const capturedIdentity = protectedIdentity as { projectId: string; documentId: string } | null;
-        const capturedGeneration = protectedGeneration as number | null;
-        if (
-          capturedIdentity &&
-          capturedGeneration !== null &&
-          current &&
-          current.recovery !== 'other-tab' &&
-          current.document.projectId === capturedIdentity.projectId &&
-          current.document.id === capturedIdentity.documentId &&
-          current.generation === capturedGeneration
-        ) {
-          saveMachineActor.send({
-            type: 'DRAFT.FAILED',
-            identity: capturedIdentity,
-            generation: capturedGeneration,
-            message: error instanceof Error ? error.message : '回復Journalを保存できませんでした。',
-          });
-        }
-        saveMachineActor.send({ type: 'NAVIGATION.BLOCKED', requestId });
-        if (!isCurrent || isCurrent()) {
-          transitionErrorRef.current = error instanceof Error ? error.message : '回復Journalを保存できませんでした。';
-          setPageError(transitionErrorRef.current);
-        }
+        const settled = await waitFor(saveActor, snapshot => selectPersistenceNavigationResult(snapshot, requestId).state !== 'pending', {
+          timeout: Number.POSITIVE_INFINITY,
+        });
+        result = selectPersistenceNavigationResult(settled, requestId);
+      } catch {
         return false;
       }
+      if (result.state === 'allowed') return true;
+      if (result.state === 'blocked' && (!isCurrent || isCurrent())) {
+        const message = navigationBlockMessage(result.reason);
+        if (message) setPageError(message);
+      }
+      return false;
     },
-    [persistDraft, publishEditor, resume.flush, saveMachineActor],
+    [onEditorChange, resume.flush, saveActor],
   );
 
   useEffect(() => {
@@ -2344,7 +1886,7 @@ export function PersistenceWorkspace({
       // The latest explicit selection owns the guard and the target read.
       const intent = beginSelection();
       const isCurrent = () => intent === selectionIntentRef.current && projectId === projectIdRef.current && !sessionBlockedRef.current;
-      const protect = () => protectTransition(isCurrent);
+      const protect = () => protectTransition(isCurrent, intent);
       const alreadyOpen = nextId === documentId && selectionRef.current?.documentId === nextId && activeRef.current?.document.id === nextId;
       if (alreadyOpen && !position) return true;
       pendingSelectionRef.current = intent;
@@ -2402,10 +1944,10 @@ export function PersistenceWorkspace({
   const beforeLegacyImport = useCallback(async (): Promise<void> => {
     legacyImportTargetRef.current = null;
     if (!journalRef.current) throw new Error(journalError || '回復Journalが利用できません。');
-    if (!(await protectTransition())) throw new Error(transitionErrorRef.current || '現在の原稿を回復Journalへ保護できませんでした。');
+    if (!(await protectTransition())) throw new Error('現在の原稿を回復Journalへ保護できませんでした。');
     const current = activeRef.current;
     if (!current || !projectId || current.document.projectId !== projectId) throw new Error('先に移行先のPostgreSQL文書を開いてください。');
-    if (current.dirty || current.recovery !== 'stored' || current.save !== 'saved' || current.remoteConflict) {
+    if (!readSaveProjection().settled) {
       throw new Error('現在の原稿に未保存または競合中の変更があります。PostgreSQLへ保存してから旧Draftを取り込んでください。');
     }
     const editorMarkdown = editorRef.current?.readForNavigation();
@@ -2420,7 +1962,37 @@ export function PersistenceWorkspace({
       generation: current.generation,
       markdown: current.markdown,
     };
-  }, [authorScope, journalError, projectId, protectTransition]);
+  }, [authorScope, journalError, projectId, protectTransition, readSaveProjection]);
+
+  /** Resolves with the journal protection result of exactly this generation, read from the machine. */
+  const protectionOutcome = useCallback(
+    async (identity: {
+      projectId: string;
+      documentId: string;
+    }): Promise<{ protected: true } | { protected: false; error: PersistenceSaveErrorKind | null }> => {
+      try {
+        const settled = await waitFor(
+          saveActor,
+          snapshot => {
+            const projection = selectPersistenceSaveProjection(snapshot);
+            return (
+              projection.identity?.projectId !== identity.projectId ||
+              projection.identity.documentId !== identity.documentId ||
+              projection.protection !== 'pending'
+            );
+          },
+          { timeout: Number.POSITIVE_INFINITY },
+        );
+        const projection = selectPersistenceSaveProjection(settled);
+        return projection.protection === 'protected' && projection.identity?.documentId === identity.documentId
+          ? { protected: true }
+          : { protected: false, error: projection.error };
+      } catch {
+        return { protected: false, error: null };
+      }
+    },
+    [saveActor],
+  );
 
   const importLegacyDraft = useCallback(
     async (markdown: string): Promise<void> => {
@@ -2437,11 +2009,7 @@ export function PersistenceWorkspace({
         current.document.id !== target.documentId ||
         current.revision.id !== target.revisionId ||
         current.generation !== target.generation ||
-        current.markdown !== target.markdown ||
-        current.dirty ||
-        current.recovery !== 'stored' ||
-        current.save !== 'saved' ||
-        current.remoteConflict
+        current.markdown !== target.markdown
       ) {
         throw new Error('プレビュー後に移行先の文書またはRevisionが変わりました。元Draftは保持しています。');
       }
@@ -2451,7 +2019,12 @@ export function PersistenceWorkspace({
       }
       if (markdown === current.markdown) return;
 
-      setLegacyImportBusy(true);
+      // The machine decides whether the document is settled enough to be replaced, and holds saving off meanwhile.
+      const identity = { projectId: current.document.projectId, documentId: current.document.id };
+      saveActor.send({ type: 'EXCLUSIVE.REQUESTED', kind: 'legacy-import', identity });
+      if (readSaveProjection().exclusive !== 'legacy-import') {
+        throw new Error('プレビュー後に移行先の文書またはRevisionが変わりました。元Draftは保持しています。');
+      }
       try {
         await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
         const latest = activeRef.current;
@@ -2463,57 +2036,37 @@ export function PersistenceWorkspace({
           latest.revision.id !== target.revisionId ||
           latest.generation !== target.generation ||
           latest.markdown !== target.markdown ||
-          latest.dirty ||
-          latest.recovery !== 'stored' ||
-          latest.save !== 'saved' ||
-          latest.remoteConflict ||
           (editorText !== undefined && editorText !== target.markdown)
         ) {
           throw new Error('取り込み中に原稿が変更されました。元Draftは保持しています。');
         }
-        const imported: ActiveDocument = {
-          ...latest,
-          markdown,
-          textChanges: undefined,
-          generation: latest.generation + 1,
-          dirty: markdown !== latest.baseMarkdown,
-          recovery: 'pending',
-          save: markdown === latest.baseMarkdown ? 'saved' : 'idle',
-          error: '',
-        };
-        if (imported.dirty) {
-          const stored = await persistDraft(imported);
-          if (!stored) throw new Error('別タブに新しい回復Draftがあります。元Draftは保持しています。');
+        const dirty = markdown !== latest.baseMarkdown;
+        const generation = latest.generation + 1;
+        publishEditor({ ...latest, markdown, textChanges: undefined, generation });
+        saveActor.send({ type: 'SESSION.REPLACED', identity, generation, dirty, protection: dirty ? 'pending' : 'protected' });
+        const protection = dirty ? await protectionOutcome(identity) : { protected: true as const };
+        if (!protection.protected) {
+          // The imported text could not be protected. Put the previous text back; the source Draft is kept.
+          const afterWrite = activeRef.current;
+          if (afterWrite && afterWrite.generation === generation) {
+            const restoredGeneration = generation + 1;
+            publishEditor({ ...afterWrite, markdown: target.markdown, textChanges: undefined, generation: restoredGeneration });
+            saveActor.send({ type: 'SESSION.REPLACED', identity, generation: restoredGeneration, dirty: false, protection: 'pending' });
+          }
+          throw new Error(
+            protection.error === 'other-tab'
+              ? '別タブに新しい回復Draftがあります。元Draftは保持しています。'
+              : `${protection.error ? saveErrorMessage(protection.error) : '旧Draftを回復Journalへ保護できませんでした。'}元Draftは保持しています。`,
+          );
         }
-        const afterWrite = activeRef.current;
-        if (
-          !afterWrite ||
-          afterWrite.document.projectId !== target.projectId ||
-          afterWrite.document.id !== target.documentId ||
-          afterWrite.revision.id !== target.revisionId ||
-          afterWrite.generation !== target.generation ||
-          afterWrite.markdown !== target.markdown ||
-          afterWrite.dirty
-        ) {
-          throw new Error('Journal保存中に原稿が変わりました。元Draftは保持しています。');
-        }
-        publishEditor({ ...imported, recovery: 'stored' });
-        saveMachineActor.send({
-          type: 'DRAFT.PROTECTED',
-          identity: { projectId: imported.document.projectId, documentId: imported.document.id },
-          generation: imported.generation,
-          dirty: imported.dirty,
-        });
         setNotice(
-          imported.dirty
-            ? '旧DraftをIndexedDB回復Journalへ取り込みました。PostgreSQLへ保存します。'
-            : '旧DraftとPostgreSQLの原稿は同じ内容でした。',
+          dirty ? '旧DraftをIndexedDB回復Journalへ取り込みました。PostgreSQLへ保存します。' : '旧DraftとPostgreSQLの原稿は同じ内容でした。',
         );
       } finally {
-        setLegacyImportBusy(false);
+        saveActor.send({ type: 'EXCLUSIVE.RELEASED', kind: 'legacy-import' });
       }
     },
-    [authorScope, documentId, persistDraft, projectId, publishEditor, saveMachineActor],
+    [authorScope, documentId, projectId, protectionOutcome, publishEditor, readSaveProjection, saveActor],
   );
 
   useEffect(() => {
@@ -2540,7 +2093,7 @@ export function PersistenceWorkspace({
       const intent = beginSelection();
       if (nextProjectId === projectId && nextDocumentId === documentId) return;
       void (async () => {
-        const allowed = await protectTransition(() => intent === selectionIntentRef.current);
+        const allowed = await protectTransition(() => intent === selectionIntentRef.current, intent);
         if (intent !== selectionIntentRef.current) return;
         if (!allowed) {
           updateRouteSelection(projectId ? { projectId, documentId } : null, true);
@@ -2550,7 +2103,7 @@ export function PersistenceWorkspace({
         setExplicitRouteDocumentId(nextDocumentId);
         if (target) persistSelectionSafely(authorScope, target);
         openSequenceRef.current += 1;
-        publishEditor(null);
+        closeActiveDocument();
         setReading(false);
         setProjectId(nextProjectId);
         setDocumentId(nextDocumentId);
@@ -2614,7 +2167,7 @@ export function PersistenceWorkspace({
           }
           if (mayTransition) {
             openSequenceRef.current++;
-            publishEditor(null);
+            closeActiveDocument();
             const nextDocumentId = result.documents[0]?.id ?? '';
             selectionRef.current = { projectId: targetProjectId, documentId: nextDocumentId };
             persistSelectionSafely(authorScope, selectionRef.current);
@@ -2686,7 +2239,7 @@ export function PersistenceWorkspace({
       const evidence = initializeDocumentEvidence(value.revision.markdown, value.revision.id, snapshot);
       publishEditor({
         ...latest,
-        evidence: latest.dirty || latest.remoteConflict ? markEvidenceNeedsReview(evidence) : evidence,
+        evidence: unsettledText() ? markEvidenceNeedsReview(evidence) : evidence,
         evidenceLoadKey: latest.evidenceLoadKey + 1,
       });
       setEvidenceLoadPending(null);
@@ -2763,7 +2316,8 @@ export function PersistenceWorkspace({
       setNotice('Text Anchorにする本文範囲を選択してください。');
       return;
     }
-    if (current.dirty || current.remoteConflict || current.save !== 'saved') {
+    const anchorView = readSaveProjection();
+    if (anchorView.dirty || anchorView.conflictRevisionId !== undefined || anchorView.save !== 'saved') {
       setNotice('Text Anchorを作るには、先に本文をPostgreSQLへ保存してください。');
       return;
     }
@@ -2991,7 +2545,7 @@ export function PersistenceWorkspace({
       current.document.id !== original.document.id ||
       current.generation !== original.generation ||
       current.revision.id !== original.revision.id ||
-      current.remoteConflict?.id !== original.remoteConflict?.id
+      current.remoteHead?.id !== original.remoteHead?.id
     )
       return;
     if (confirmation.kind === 'restore') void restoreRevision(confirmation.source);
@@ -3000,31 +2554,17 @@ export function PersistenceWorkspace({
 
   async function restoreRevision(source: DocumentRevision): Promise<void> {
     const captured = activeRef.current;
-    if (
-      !project ||
-      !captured ||
-      captured.dirty ||
-      captured.remoteConflict ||
-      saveMachineActor.getSnapshot().matches({ active: { server: 'saving' } }) ||
-      restoreInFlightRef.current ||
-      sessionBlockedRef.current
-    )
-      return;
+    if (!project || !captured || sessionBlockedRef.current) return;
     if (source.projectId !== captured.document.projectId || source.documentId !== captured.document.id) return;
     if (!(await protectTransition())) return;
     const current = activeRef.current;
-    if (
-      !current ||
-      current !== captured ||
-      current.dirty ||
-      restoreInFlightRef.current ||
-      saveMachineActor.getSnapshot().matches({ active: { server: 'saving' } }) ||
-      sessionBlockedRef.current
-    )
-      return;
+    if (!current || current !== captured || sessionBlockedRef.current) return;
     const navigation = openSequenceRef.current;
     const projectId = captured.document.projectId;
     const documentId = captured.document.id;
+    // The machine decides whether the document is settled enough for a restore and holds saving off meanwhile.
+    saveActor.send({ type: 'EXCLUSIVE.REQUESTED', kind: 'restore', identity: { projectId, documentId } });
+    if (readSaveProjection().exclusive !== 'restore') return;
     const stillSelected = () =>
       openSequenceRef.current === navigation &&
       activeRef.current?.document.projectId === projectId &&
@@ -3034,8 +2574,6 @@ export function PersistenceWorkspace({
       activeRef.current?.generation === captured.generation &&
       activeRef.current?.revision.id === captured.revision.id &&
       activeRef.current?.markdown === captured.markdown;
-    restoreInFlightRef.current = true;
-    setRestoring(true);
     setPageError('');
     try {
       const operation = {
@@ -3068,14 +2606,10 @@ export function PersistenceWorkspace({
         }
       }
       if (!unchanged()) {
-        if (stillSelected() && activeRef.current)
-          publishEditor({
-            ...activeRef.current,
-            remoteConflict: restored.revision,
-            save: 'failed',
-            error: '復元中に原稿が変わりました。現在の入力を保持しています。',
-          });
-        else setResumeEpoch(value => value + 1);
+        if (stillSelected() && activeRef.current) {
+          saveActor.send({ type: 'SAVE.CONFLICT.OBSERVED', identity: { projectId, documentId }, revisionId: restored.revision.id });
+          publishEditor(withRemoteHead(activeRef.current, restored.revision));
+        } else setResumeEpoch(value => value + 1);
         return;
       }
       const snapshot = await editorAdapter.read(
@@ -3083,14 +2617,10 @@ export function PersistenceWorkspace({
         new AbortController().signal,
       );
       if (!unchanged()) {
-        if (stillSelected() && activeRef.current)
-          publishEditor({
-            ...activeRef.current,
-            remoteConflict: restored.revision,
-            save: 'failed',
-            error: '復元中に原稿が変わりました。現在の入力を保持しています。',
-          });
-        else setResumeEpoch(value => value + 1);
+        if (stillSelected() && activeRef.current) {
+          saveActor.send({ type: 'SAVE.CONFLICT.OBSERVED', identity: { projectId, documentId }, revisionId: restored.revision.id });
+          publishEditor(withRemoteHead(activeRef.current, restored.revision));
+        } else setResumeEpoch(value => value + 1);
         return;
       }
       const latest = activeRef.current;
@@ -3104,14 +2634,16 @@ export function PersistenceWorkspace({
         markdown: restored.revision.markdown,
         textChanges: undefined,
         generation: latest.generation + 1,
-        dirty: false,
-        requiresExplicitSave: undefined,
-        recovery: 'stored',
-        save: 'saved',
-        error: '',
-        remoteConflict: null,
+        remoteHead: null,
         evidence: initializeDocumentEvidence(restored.revision.markdown, restored.revision.id, snapshot),
         evidenceLoadKey: latest.evidenceLoadKey + 1,
+      });
+      saveActor.send({
+        type: 'SESSION.REPLACED',
+        identity: { projectId, documentId },
+        generation: latest.generation + 1,
+        dirty: false,
+        protection: 'protected',
       });
       setNotice('選んだRevisionを新しいPostgreSQL Revisionとして復元しました。');
       revisionPageSequenceRef.current += 1;
@@ -3132,13 +2664,8 @@ export function PersistenceWorkspace({
           if (!latest.revision) throw new Error('競合した最新Revisionを確認できませんでした。');
           const current = activeRef.current;
           if (!current) return;
-          saveMachineActor.send({ type: 'SAVE.CONFLICT.OBSERVED', identity: { projectId, documentId } });
-          publishEditor({
-            ...current,
-            remoteConflict: latest.revision,
-            save: 'failed',
-            error: '復元前にRevisionが更新されました。最新Revisionを確認してください。',
-          });
+          saveActor.send({ type: 'SAVE.CONFLICT.OBSERVED', identity: { projectId, documentId }, revisionId: latest.revision.id });
+          publishEditor(withRemoteHead(current, latest.revision));
         } catch (cause) {
           if (stillSelected()) setPageError(cause instanceof Error ? cause.message : '競合した最新Revisionを確認できませんでした。');
         }
@@ -3147,18 +2674,17 @@ export function PersistenceWorkspace({
         setResumeEpoch(value => value + 1);
       }
     } finally {
-      restoreInFlightRef.current = false;
-      setRestoring(false);
-      const latest = activeRef.current;
-      if (latest?.dirty && latest.recovery === 'stored' && !latest.remoteConflict) void saveDocumentRef.current();
+      saveActor.send({ type: 'EXCLUSIVE.RELEASED', kind: 'restore' });
     }
   }
 
   async function useDatabaseRevision(): Promise<void> {
     const current = activeRef.current;
-    const remote = current?.remoteConflict;
+    const remote = current?.remoteHead;
     const currentJournal = journalRef.current;
     if (!project || !current || !remote || !currentJournal || sessionBlockedRef.current) return;
+    // Only a conflict the machine holds can be resolved by adopting the database revision.
+    if (readSaveProjection().conflictRevisionId !== remote.id) return;
     const navigation = openSequenceRef.current;
     const stillCurrent = () =>
       !sessionBlockedRef.current &&
@@ -3167,7 +2693,7 @@ export function PersistenceWorkspace({
       activeRef.current.document.projectId === current.document.projectId &&
       activeRef.current.generation === current.generation &&
       activeRef.current.revision.id === current.revision.id &&
-      activeRef.current.remoteConflict?.id === remote.id &&
+      activeRef.current.remoteHead?.id === remote.id &&
       activeRef.current.markdown === current.markdown;
     try {
       const read = await api.persistenceDocument(project.id, current.document.id);
@@ -3184,12 +2710,13 @@ export function PersistenceWorkspace({
           existing.markdown === current.markdown &&
           existing.baseRevisionId === current.baseRevisionId &&
           (await currentJournal.removePersistenceDraft(project.id, current.document.id, authorScope, current.generation, current))
-        : !current.dirty;
+        : !readSaveProjection().dirty;
       if (!stillCurrent()) return;
       if (!removed) {
         setPageError('別タブに新しい回復記録があるため、破棄しませんでした。まずそのタブの保存状態を確認してください。');
         return;
       }
+      const identity = { projectId: current.document.projectId, documentId: current.document.id };
       publishEditor({
         ...current,
         document: read.document,
@@ -3199,16 +2726,12 @@ export function PersistenceWorkspace({
         markdown: read.revision.markdown,
         textChanges: undefined,
         generation: current.generation + 1,
-        dirty: false,
-        requiresExplicitSave: undefined,
-        recovery: 'stored',
-        save: 'saved',
-        error: '',
-        remoteConflict: null,
+        remoteHead: null,
         evidence: initializeDocumentEvidence(read.revision.markdown, read.revision.id, snapshot),
         evidenceLoadKey: current.evidenceLoadKey + 1,
       });
-      saveMachineActor.send({ type: 'SAVE.CONFLICT.RESOLVED' });
+      saveActor.send({ type: 'SAVE.CONFLICT.RESOLVED', identity });
+      saveActor.send({ type: 'SESSION.REPLACED', identity, generation: current.generation + 1, dirty: false, protection: 'protected' });
       setNotice('PostgreSQLの最新版を開きました。回復Draftは明示的に破棄しました。');
     } catch (error) {
       setPageError(error instanceof Error ? error.message : 'PostgreSQLの最新版を開けませんでした。');
@@ -3217,57 +2740,42 @@ export function PersistenceWorkspace({
 
   function adoptRecoveredDraft(): void {
     const current = activeRef.current;
-    const remote = current?.remoteConflict;
+    const remote = current?.remoteHead;
     if (!current || !remote) return;
-    pendingSaveRef.current.delete(JSON.stringify([current.document.projectId, current.document.id]));
-    saveMachineActor.send({ type: 'SAVE.CONFLICT.RESOLVED' });
+    if (readSaveProjection().conflictRevisionId !== remote.id) return;
+    const identity = { projectId: current.document.projectId, documentId: current.document.id };
+    pendingSaveRef.current.delete(JSON.stringify([identity.projectId, identity.documentId]));
+    const generation = current.generation + 1;
+    saveActor.send({ type: 'SAVE.CONFLICT.RESOLVED', identity });
     publishEditor({
       ...current,
       revision: remote,
       baseRevisionId: remote.id,
       baseMarkdown: remote.markdown,
       textChanges: undefined,
-      generation: current.generation + 1,
-      dirty: current.markdown !== remote.markdown,
-      requiresExplicitSave: current.markdown !== remote.markdown ? true : undefined,
-      recovery: 'pending',
-      save: 'idle',
-      error: '',
-      remoteConflict: null,
+      generation,
+      remoteHead: null,
       evidenceLoadKey: current.evidenceLoadKey + 1,
+    });
+    // Keeping the draft rebases it on the newest Revision. Only a manual save may write it.
+    saveActor.send({
+      type: 'SESSION.REPLACED',
+      identity,
+      generation,
+      dirty: current.markdown !== remote.markdown,
+      protection: 'pending',
+      explicitSaveRequired: current.markdown !== remote.markdown,
     });
     setNotice('最新Revisionを基準に下書きを保護します。作品へ反映するには「今すぐ保存」を選んでください。');
   }
-
-  const onEditorChange = useCallback(
-    (markdown: string, changes: TextChange[]) => {
-      const current = activeRef.current;
-      if (!current || markdown === current.markdown) return;
-      const pending = pendingSaveRef.current.get(JSON.stringify([current.document.projectId, current.document.id]));
-      const textChanges = composeDraftChanges(current, pending, markdown, changes);
-      const dirty = markdown !== current.baseMarkdown || Boolean(pending && markdown !== pending.markdown);
-      publishEditor({
-        ...current,
-        markdown,
-        textChanges,
-        generation: current.generation + 1,
-        dirty,
-        requiresExplicitSave: dirty ? current.requiresExplicitSave : undefined,
-        recovery: current.recovery === 'other-tab' ? 'other-tab' : 'pending',
-        save: current.save === 'saving' ? 'saving' : current.recovery === 'other-tab' ? 'failed' : 'idle',
-        error: current.recovery === 'other-tab' ? current.error : '',
-      });
-    },
-    [publishEditor],
-  );
 
   const selectProject = async (nextProjectId: string): Promise<void> => {
     if (nextProjectId === projectId) return;
     const intent = beginSelection();
     const isCurrent = () => intent === selectionIntentRef.current;
-    if (!(await protectTransition(isCurrent)) || !isCurrent()) return;
+    if (!(await protectTransition(isCurrent, intent)) || !isCurrent()) return;
     openSequenceRef.current += 1;
-    publishEditor(null);
+    closeActiveDocument();
     selectionRef.current = { projectId: nextProjectId, documentId: '' };
     persistSelectionSafely(authorScope, selectionRef.current);
     updateRouteSelection(selectionRef.current, false);
@@ -3339,8 +2847,8 @@ export function PersistenceWorkspace({
     }
     if (
       active.revision.id !== evidenceJump.revisionId ||
-      active.dirty ||
-      active.remoteConflict ||
+      saveProjection.dirty ||
+      saveProjection.conflictRevisionId !== undefined ||
       active.markdown !== active.revision.markdown
     ) {
       setEvidenceJump(undefined);
@@ -3796,10 +3304,13 @@ export function PersistenceWorkspace({
       )}
     </aside>
   );
-  const pendingSaveForDisplay = active
-    ? pendingSaveRef.current.get(JSON.stringify([active.document.projectId, active.document.id]))
-    : undefined;
-  const editorReadOnly = Boolean(journalError) || legacyImportBusy || restoring || sessionBlocked || active?.recovery === 'other-tab';
+  const pendingSaveForDisplay = saveProjection.operationPending;
+  const hasConflict = saveProjection.conflictRevisionId !== undefined;
+  // The comparison view needs the conflicting head's body, and only for the conflict the machine holds.
+  const conflictHead =
+    active && saveProjection.conflictRevisionId && active.remoteHead?.id === saveProjection.conflictRevisionId ? active.remoteHead : null;
+  const editorReadOnly =
+    Boolean(journalError) || legacyImportBusy || restoring || sessionBlocked || saveProjection.protection === 'other-tab';
   const evidencePendingForActive = Boolean(
     active &&
       evidenceLoadPending &&
@@ -3893,18 +3404,18 @@ export function PersistenceWorkspace({
               <p className={`eyebrow ${editorStyle.headingEyebrow}`}>{writingContext}</p>
               <h2 className={editorStyle.headingTitle}>{active.document.title}</h2>
             </div>
-            <details className={`pg-save-state ${saveState.root}`} data-state={desktopDurabilityFor(active)}>
+            <details className={`pg-save-state ${saveState.root}`} data-state={desktopDurabilityFor(active ? saveProjection : null)}>
               <summary
                 className={saveState.summary}
                 aria-live={
-                  active.error || active.remoteConflict || active.recovery === 'failed' || active.recovery === 'other-tab'
+                  saveProjection.error || hasConflict || saveProjection.protection === 'failed' || saveProjection.protection === 'other-tab'
                     ? 'off'
-                    : active.save === 'saved' && !active.dirty && active.recovery === 'stored'
+                    : saveProjection.save === 'saved' && !saveProjection.dirty && saveProjection.protection === 'protected'
                       ? 'polite'
                       : 'off'
                 }
               >
-                {saveProtectionLabel(active, Boolean(pendingSaveForDisplay))}
+                {saveProtectionLabel(saveProjection, Boolean(pendingSaveForDisplay))}
                 {evidencePendingForActive && (
                   <span role="status" className="pg-evidence-pending">
                     {' '}
@@ -3915,23 +3426,23 @@ export function PersistenceWorkspace({
               <div className={`pg-save-state-detail ${saveState.detail}`}>
                 <p className={saveState.detailText}>
                   この端末:{' '}
-                  {active.recovery === 'stored'
-                    ? active.dirty
+                  {saveProjection.protection === 'protected'
+                    ? saveProjection.dirty
                       ? '現在の編集をこのブラウザーに記録しました。'
                       : 'この原稿に未保存の変更はありません'
-                    : active.recovery === 'pending'
+                    : saveProjection.protection === 'pending'
                       ? '現在の編集をこのブラウザーに記録しています。'
-                      : active.recovery === 'other-tab'
+                      : saveProjection.protection === 'other-tab'
                         ? '別タブに下書きがあります'
                         : '現在の編集の回復記録を確認できません。画面を開いたままエラーを確認してください。'}
                 </p>
                 <p className={saveState.detailText}>
                   サーバー:{' '}
-                  {active.remoteConflict
+                  {hasConflict
                     ? '作品に別の版が保存されています。原稿の比較を確認してください。'
-                    : active.dirty
+                    : saveProjection.dirty
                       ? '直前に確認した版は作品に保存されています。'
-                      : active.save === 'saved'
+                      : saveProjection.save === 'saved'
                         ? 'PostgreSQLへの保存を確認しました'
                         : '開いた版を表示しています。'}
                 </p>
@@ -3941,51 +3452,52 @@ export function PersistenceWorkspace({
                 </p>
                 {pendingSaveForDisplay && (
                   <p className={saveState.detailText}>
-                    {active.save === 'failed' ? '今回の保存結果を確認できません。' : '今回の保存結果を確認しています。'}
+                    {saveProjection.save === 'failed' ? '今回の保存結果を確認できません。' : '今回の保存結果を確認しています。'}
                     送信後の入力は今回の保存に含まれません。
-                    {active.save === 'failed' &&
-                      active.dirty &&
-                      active.recovery === 'stored' &&
-                      !active.remoteConflict &&
+                    {saveProjection.save === 'failed' &&
+                      saveProjection.dirty &&
+                      saveProjection.protection === 'protected' &&
+                      !hasConflict &&
                       '保存を再試行すると同じ操作の結果を確かめます。'}
                   </p>
                 )}
-                {active.save === 'failed' &&
+                {saveProjection.save === 'failed' &&
                   !pendingSaveForDisplay &&
-                  !active.remoteConflict &&
-                  active.recovery !== 'failed' &&
-                  active.recovery !== 'other-tab' && (
+                  !hasConflict &&
+                  saveProjection.protection !== 'failed' &&
+                  saveProjection.protection !== 'other-tab' && (
                     <p className={saveState.detailText}>現在の編集を作品に保存できませんでした。エラーを確認してから再試行してください。</p>
                   )}
-                {active.recovery === 'failed' && (
+                {saveProjection.protection === 'failed' && (
                   <p className={saveState.detailText}>
                     このタブを閉じないでください。下書きの記録に失敗しています。空き容量などを確認し、下書きを再保護してください。
                   </p>
                 )}
-                {active.recovery === 'stored' && active.dirty && (
+                {saveProjection.protection === 'protected' && saveProjection.dirty && (
                   <p className={saveState.detailText}>このブラウザーに記録した後続入力は、別端末からはまだ開けません。</p>
                 )}
-                {active.requiresExplicitSave && !active.remoteConflict && !pendingSaveForDisplay && (
+                {saveProjection.explicitSaveRequired && !hasConflict && !pendingSaveForDisplay && (
                   <p className={saveState.detailText}>復旧した下書きを作品に反映するには「今すぐ保存」を選んでください。</p>
                 )}
               </div>
             </details>
           </div>
-          {active.error && (
+          {saveProjection.error && (
             <div className={`pg-alert ${noticeStyle.alert}`} role="alert">
-              <p>{active.error}</p>
-              {active.dirty && active.recovery === 'failed' && (
-                <Button
-                  tone="outline"
-                  size="control"
-                  type="button"
-                  data-ux-control="REC-01.A"
-                  disabled={protectingDraft || sessionBlocked}
-                  onClick={() => void retryDraftProtection()}
-                >
-                  {protectingDraft ? '下書きを再保護中…' : '下書きを再保護'}
-                </Button>
-              )}
+              <p>{saveErrorMessage(saveProjection.error)}</p>
+              {saveProjection.dirty &&
+                (saveProjection.error === 'journal-write-failed' || saveProjection.error === 'journal-quota-exceeded') && (
+                  <Button
+                    tone="outline"
+                    size="control"
+                    type="button"
+                    data-ux-control="REC-01.A"
+                    disabled={saveProjection.protection === 'pending' || sessionBlocked}
+                    onClick={() => void retryDraftProtection()}
+                  >
+                    {saveProjection.protection === 'pending' ? '下書きを再保護中…' : '下書きを再保護'}
+                  </Button>
+                )}
             </div>
           )}
           {evidenceIssueForActive && (
@@ -4009,18 +3521,12 @@ export function PersistenceWorkspace({
               type="button"
               data-ux-control="WRT-01.A"
               data-ux-control-alias="REC-01.B"
-              onClick={() => void saveDocument('manual')}
-              disabled={
-                !active.dirty ||
-                active.recovery !== 'stored' ||
-                Boolean(active.remoteConflict) ||
-                active.save === 'saving' ||
-                saveMachineBusy
-              }
+              onClick={() => void saveDocument()}
+              disabled={!saveProjection.canSaveManually}
             >
-              {active.save === 'failed' && pendingSaveForDisplay
+              {saveProjection.save === 'failed' && pendingSaveForDisplay
                 ? '保存結果を確認して再試行'
-                : active.save === 'failed'
+                : saveProjection.save === 'failed'
                   ? '作品への保存を再試行'
                   : '今すぐ保存'}
             </button>
@@ -4063,7 +3569,7 @@ export function PersistenceWorkspace({
                   type="button"
                   data-ux-control="WRT-02.A"
                   onClick={() => void loadRevisions()}
-                  disabled={active.dirty || Boolean(active.remoteConflict)}
+                  disabled={saveProjection.dirty || hasConflict}
                 >
                   Revision履歴
                 </button>
@@ -4073,9 +3579,9 @@ export function PersistenceWorkspace({
                   data-ux-control="WRT-01.C"
                   onClick={() => void createAnchor()}
                   disabled={
-                    active.dirty ||
-                    Boolean(active.remoteConflict) ||
-                    active.save !== 'saved' ||
+                    saveProjection.dirty ||
+                    hasConflict ||
+                    saveProjection.save !== 'saved' ||
                     evidencePendingForActive ||
                     Boolean(evidenceIssueForActive)
                   }
@@ -4189,8 +3695,8 @@ export function PersistenceWorkspace({
                 evidenceJump.projectId === projectId &&
                 evidenceJump.documentId === active.document.id &&
                 evidenceJump.revisionId === active.revision.id &&
-                !active.dirty &&
-                !active.remoteConflict
+                !saveProjection.dirty &&
+                !hasConflict
                   ? evidenceJump
                   : undefined
               }
@@ -4256,14 +3762,14 @@ export function PersistenceWorkspace({
               }}
             />
           )}
-          {active.remoteConflict && (
+          {conflictHead && (
             <section className={`pg-conflict ${conflict.panel}`} aria-labelledby="pg-conflict-title">
               <h3 id="pg-conflict-title">Revision競合</h3>
               <p>ブラウザーDraftのbaseとPostgreSQLの最新版が違います。本文は上書きしていません。</p>
               <div className={`pg-conflict-comparison ${conflict.comparison}`}>
                 <div className={conflict.comparisonColumn}>
                   <h4>PostgreSQL最新版</h4>
-                  <pre className={conflict.text}>{active.remoteConflict.markdown}</pre>
+                  <pre className={conflict.text}>{conflictHead.markdown}</pre>
                 </div>
                 <div className={conflict.comparisonColumn}>
                   <h4>回復Draft</h4>
@@ -4309,7 +3815,7 @@ export function PersistenceWorkspace({
                       type="button"
                       className={conflict.action}
                       data-ux-control="WRT-02.B"
-                      disabled={loading || restoring || active.dirty}
+                      disabled={loading || restoring || saveProjection.dirty}
                       onClick={() => confirmRevisionChange({ kind: 'restore', source: revision })}
                     >
                       このRevisionを新しいRevisionとして復元
@@ -4325,7 +3831,7 @@ export function PersistenceWorkspace({
                   size="control"
                   type="button"
                   className={conflict.action}
-                  disabled={loading || restoring || revisionPageLoading || active.dirty || Boolean(active.remoteConflict)}
+                  disabled={loading || restoring || revisionPageLoading || saveProjection.dirty || hasConflict}
                   onClick={loadMoreRevisions}
                 >
                   さらに古いRevisionを読む
@@ -4549,7 +4055,7 @@ export function PersistenceWorkspace({
             }}
             documentId={active?.document.id}
             revisionId={active?.revision.id}
-            clean={Boolean(active && !active.dirty && !active.remoteConflict && active.save === 'saved')}
+            clean={Boolean(active && !saveProjection.dirty && !hasConflict && saveProjection.save === 'saved')}
             selectedEvidenceId={selectedEvidenceId ?? ''}
             evidenceLoadKey={(active?.evidenceLoadKey ?? 0) + nativeReviewEpoch}
             onOpenEvidence={item => void openNodeEvidence(item)}
@@ -4825,75 +4331,4 @@ export function PersistenceWorkspace({
       />
     </div>
   );
-}
-
-function composeDraftChanges(
-  current: ActiveDocument,
-  pending: PendingSave | undefined,
-  markdown: string,
-  changes: TextChange[],
-): PersistenceDraftTextChanges {
-  const baseMarkdown = pending?.markdown ?? current.baseMarkdown;
-  const afterSaveKey = pending?.idempotencyKey;
-  if (markdown === baseMarkdown) return { changes: [], afterSaveKey };
-  const previous = current.textChanges;
-  const preceding =
-    current.markdown === baseMarkdown
-      ? []
-      : previous && previous.afterSaveKey === afterSaveKey
-        ? previous.changes
-        : minimalTextChanges(baseMarkdown, current.markdown);
-  return {
-    changes: composeTextChanges(baseMarkdown, preceding, changes).filter(
-      change => baseMarkdown.slice(change.from, change.to) !== change.insert,
-    ),
-    afterSaveKey,
-  };
-}
-
-function recoveredTextChanges(
-  value: PersistenceDraftTextChanges | undefined,
-  base: string,
-  markdown: string,
-  pending: PendingSave | undefined,
-): PersistenceDraftTextChanges | undefined {
-  if (!value || !Array.isArray(value.changes)) return undefined;
-  if (value.afterSaveKey !== undefined) {
-    if (!pending || value.afterSaveKey !== pending.idempotencyKey) return undefined;
-    base = pending.markdown;
-  }
-  let previousEnd = 0;
-  for (const change of value.changes) {
-    if (
-      !change ||
-      !Number.isSafeInteger(change.from) ||
-      !Number.isSafeInteger(change.to) ||
-      change.from < previousEnd ||
-      change.to < change.from ||
-      change.to > base.length ||
-      typeof change.insert !== 'string'
-    )
-      return undefined;
-    previousEnd = change.to;
-  }
-  return applyTextChanges(base, value.changes) === markdown ? value : undefined;
-}
-
-function minimalTextChanges(source: string, target: string): TextChange[] {
-  if (source === target) return [];
-  const sourcePoints = Array.from(source);
-  const targetPoints = Array.from(target);
-  let prefix = 0;
-  while (prefix < sourcePoints.length && prefix < targetPoints.length && sourcePoints[prefix] === targetPoints[prefix]) prefix += 1;
-  let suffix = 0;
-  while (
-    suffix < sourcePoints.length - prefix &&
-    suffix < targetPoints.length - prefix &&
-    sourcePoints[sourcePoints.length - suffix - 1] === targetPoints[targetPoints.length - suffix - 1]
-  )
-    suffix += 1;
-  const from = sourcePoints.slice(0, prefix).join('').length;
-  const to = sourcePoints.slice(0, sourcePoints.length - suffix).join('').length;
-  const insert = targetPoints.slice(prefix, targetPoints.length - suffix).join('');
-  return [{ from, to, insert }];
 }
