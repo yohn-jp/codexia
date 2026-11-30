@@ -40,8 +40,10 @@ export interface EvidenceRangeRequest {
   quote: string;
 }
 
-/** How long the caret rests before its sentence ordinal is derived for the resume position. */
-const POSITION_REPORT_IDLE_MS = 120;
+export interface ManuscriptCaret {
+  cursorSentenceIndex: number | null;
+  scrollTop: number;
+}
 
 export interface ManuscriptInputProps {
   value: string;
@@ -50,7 +52,8 @@ export interface ManuscriptInputProps {
   onChange: (value: string, changes: TextChange[]) => void;
   onSelectionLengthChange?: (length: number) => void;
   onSelectionChange?: (selection: { from: number; to: number; text: string } | null) => void;
-  onCursorPositionChange?: (cursorSentenceIndex: number | null, scrollTop: number) => void;
+  /** The caret changed. `read` derives its position when called; it is cheap to report and costs O(n) to read. */
+  onCursorPositionChange?: (read: () => ManuscriptCaret) => void;
   requestedPosition?: ManuscriptPosition;
   consumeRequestedPosition?: (position: ManuscriptPosition) => boolean;
   placeholder?: string;
@@ -150,34 +153,18 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     [sentencePositionIndex],
   );
 
-  // The sentence ordinal of the caret needs the sentence segmentation of the whole manuscript, which is O(n) after
-  // every edit. Only the resume position consumes it, and that consumer debounces by 400 ms, so the ordinal is read
-  // once the caret has rested. The pending report is flushed before a navigation and when the page is hidden.
-  const pendingPositionRef = useRef<{ view: EditorView; report: NonNullable<ManuscriptInputProps['onCursorPositionChange']> } | null>(null);
-  const positionTimerRef = useRef<number | null>(null);
-
-  const flushPositionReport = useCallback(() => {
-    if (positionTimerRef.current !== null) window.clearTimeout(positionTimerRef.current);
-    positionTimerRef.current = null;
-    const pending = pendingPositionRef.current;
-    pendingPositionRef.current = null;
-    if (!pending || suppressPositionRef.current) return;
-    const { view, report } = pending;
-    const selection = view.state.selection.main;
-    report(sentencePositionIndex(view.state.doc).indexAtOffset(selection.head), Math.max(0, view.scrollDOM.scrollTop));
-  }, [sentencePositionIndex]);
-
-  const reportPosition = useCallback(
-    (view: EditorView): void => {
-      if (suppressPositionRef.current) return;
-      const report = latestRef.current.onCursorPositionChange;
-      if (!report) return;
-      pendingPositionRef.current = { view, report };
-      if (positionTimerRef.current !== null) window.clearTimeout(positionTimerRef.current);
-      positionTimerRef.current = window.setTimeout(flushPositionReport, POSITION_REPORT_IDLE_MS);
-    },
-    [flushPositionReport],
-  );
+  // The caret is reported as a reader of its position. The sentence ordinal needs the sentence segmentation of the
+  // whole manuscript, which is O(n) after every edit; its only consumer, the resume position, reads it when it
+  // flushes. The reader holds the immutable editor state of the report, so it stays exact after the editor is gone.
+  function reportPosition(view: EditorView): void {
+    if (suppressPositionRef.current) return;
+    const report = latestRef.current.onCursorPositionChange;
+    if (!report) return;
+    const { doc, selection } = view.state;
+    const head = selection.main.head;
+    const scrollTop = Math.max(0, view.scrollDOM.scrollTop);
+    report(() => ({ cursorSentenceIndex: sentencePositionIndex(doc).indexAtOffset(head), scrollTop }));
+  }
 
   useImperativeHandle(
     ref,
@@ -192,14 +179,12 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
       readForNavigation() {
         const view = viewRef.current;
         if (!view) throw new Error('原稿エディタが初期化されていません。本文を保護するため、画面の切り替えを中止しました。');
-        flushPositionReport();
         if (isViewComposing(view)) throw new Error('日本語入力の変換が完了していません。変換を確定してから画面を切り替えてください。');
         return readSourceText(view, sourceTextRef.current);
       },
       async flushComposition() {
         const view = viewRef.current;
         if (!view) return '';
-        flushPositionReport();
         if (isViewComposing(view)) {
           view.contentDOM.blur();
           await new Promise<void>(resolve => window.setTimeout(resolve, 0));
@@ -311,19 +296,9 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     const view = new EditorView({ state, parent, dispatchTransactions: dispatchManuscriptTransactions });
     viewRef.current = view;
     const onScroll = () => reportPosition(view);
-    const onHidden = () => {
-      if (document.visibilityState !== 'visible') flushPositionReport();
-    };
     view.scrollDOM.addEventListener('scroll', onScroll, { passive: true });
-    // Capturing listeners run before the resume flush's own listeners on the same target, so the report that is still
-    // waiting for the caret to rest is part of what that flush sends.
-    window.addEventListener('pagehide', flushPositionReport, true);
-    document.addEventListener('visibilitychange', onHidden, true);
     return () => {
       view.scrollDOM.removeEventListener('scroll', onScroll);
-      window.removeEventListener('pagehide', flushPositionReport, true);
-      document.removeEventListener('visibilitychange', onHidden, true);
-      flushPositionReport();
       view.destroy();
       viewRef.current = null;
     };

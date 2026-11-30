@@ -44,7 +44,13 @@ import { ThemeControl } from '../components/ThemeControl';
 import { workspaceContributions } from '../contributions/catalog';
 import { ProposalReview } from '../contributions/ProposalReview';
 import type { DocumentEvidenceState } from '../editor/evidence';
-import { type EvidenceRangeRequest, ManuscriptInput, type ManuscriptInputHandle, type ManuscriptPosition } from '../editor/ManuscriptInput';
+import {
+  type EvidenceRangeRequest,
+  type ManuscriptCaret,
+  ManuscriptInput,
+  type ManuscriptInputHandle,
+  type ManuscriptPosition,
+} from '../editor/ManuscriptInput';
 import { MobileReadingPager, readingPageClassNames } from '../editor/MobileReadingPager';
 import { TermAwareRubyText } from '../editor/TermAwareRubyText';
 import type { EditorTermSpan } from '../editor/terms';
@@ -331,7 +337,7 @@ export function PersistenceWorkspace({
   const [readingDirection, setReadingDirection] = useState<'horizontal' | 'vertical'>('horizontal');
   const [readingPage, setReadingPage] = useState(0);
   const [typography, setTypography] = useState(loadTypographySettings);
-  const editorPositionRef = useRef<{ cursorSentenceIndex: number | null; scrollTop: number }>({ cursorSentenceIndex: null, scrollTop: 0 });
+  const editorPositionRef = useRef<() => ManuscriptCaret>(() => ({ cursorSentenceIndex: null, scrollTop: 0 }));
   const [theme, setTheme] = useState(loadThemeMode);
   const [themeError, setThemeError] = useState('');
   const [journal, setJournal] = useState<BrowserJournal | null>(null);
@@ -2248,7 +2254,7 @@ export function PersistenceWorkspace({
                 void protectTransition().then(allowed => {
                   if (!allowed) return;
                   setReading(!reading);
-                  if (reading) requestAnimationFrame(() => editorRef.current?.restorePosition(editorPositionRef.current));
+                  if (reading) requestAnimationFrame(() => editorRef.current?.restorePosition(editorPositionRef.current()));
                 })
               }
             >
@@ -2383,9 +2389,9 @@ export function PersistenceWorkspace({
               resolveTerms={resolveTerms}
               termResolutionKey={moduleSnapshot ? snapshotKey(moduleSnapshot) : ''}
               onTermNavigate={handleTermNavigate}
-              onCursorPositionChange={(cursorSentenceIndex, scrollTop) => {
-                editorPositionRef.current = { cursorSentenceIndex, scrollTop };
-                resume.onWritingPosition(active.document.id, cursorSentenceIndex, scrollTop);
+              onCursorPositionChange={read => {
+                editorPositionRef.current = read;
+                resume.onWritingPosition(active.document.id, read);
               }}
               requestedPosition={!reading && activeContinue?.position.kind === 'writing' ? activeContinue.position : undefined}
               consumeRequestedPosition={consumeWritingContinue}
