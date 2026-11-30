@@ -5,13 +5,15 @@ import {
   type RefObject,
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
 import { Group, type GroupImperativeHandle, Panel, Separator } from 'react-resizable-panels';
-import type { UiMode, WorkspacePanel, WorkspacePanelRequest } from '../application/contracts';
+import type { UiMode } from '../application/navigation';
+import type { WorkspacePanel, WorkspacePanelRequest } from './contracts';
 import type { FloatingPanelLayout } from './floating';
 import {
   activateWorkspacePanel,
@@ -296,14 +298,15 @@ function WorkspaceTree({
   const resizeGestureRef = useRef(false);
   const groupRef = useRef<GroupImperativeHandle | null>(null);
   const stackTabsRef = useRef<HTMLDivElement | null>(null);
-  const presetLayoutRef = useRef<Record<string, number>>({});
-  if (node.type === 'split') {
-    presetLayoutRef.current = Object.fromEntries(
-      node.children.map((_, index) => [`st-workspace-panel-${node.id}-${index}`, node.sizes[index] ?? 0]),
+  // The layout of the committed split, read when a preset is applied, not mirrored into a ref while rendering.
+  const applyPresetLayout = useEffectEvent(() => {
+    if (node.type !== 'split') return;
+    groupRef.current?.setLayout(
+      Object.fromEntries(node.children.map((_, index) => [`st-workspace-panel-${node.id}-${index}`, node.sizes[index] ?? 0])),
     );
-  }
+  });
   useLayoutEffect(() => {
-    if (presetRevision > 0) groupRef.current?.setLayout(presetLayoutRef.current);
+    if (presetRevision > 0) applyPresetLayout();
   }, [presetRevision]);
   useLayoutEffect(() => {
     if (node.type !== 'stack') return;
