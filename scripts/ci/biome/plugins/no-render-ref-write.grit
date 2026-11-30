@@ -1,0 +1,23 @@
+language js
+
+// A component or hook renders; it does not write refs (§12.6 4). A ref that a timer, a response, CodeMirror or another
+// event reads follows the committed props through useLayoutEffect, useEffectEvent or an event handler instead.
+// Matches a write in the body of a `function` component or hook (named Capitalized or useX, with or without a return
+// type), including its if/else branches. A write inside an arrow function, a function expression, an async function or
+// a lower-case helper function is a handler and is not matched. Arrow-function components are not covered.
+`$ref.current = $value` as $write where {
+  $write <: within or { `function $name($params) { $body }`, `function $name($params): $result { $body }` } where {
+    $name <: or { r"[A-Z]\w*", r"use[A-Z]\w*" }
+  },
+  $write <: not within or { JsArrowFunctionExpression(), JsFunctionExpression() },
+  $write <: not within `async function $asyncName($asyncParams) { $asyncBody }`,
+  $write <: not within `async function $asyncName($asyncParams): $asyncResult { $asyncBody }`,
+  $write <: not within or { `function $helper($helperParams) { $helperBody }`, `function $helper($helperParams): $helperResult { $helperBody }` } where {
+    $helper <: not or { r"[A-Z]\w*", r"use[A-Z]\w*" }
+  },
+  register_diagnostic(
+    span = $write,
+    message = "A ref is not written while rendering; write it in useLayoutEffect, read the latest value through useEffectEvent, or set it in an event handler.",
+    severity = "error"
+  )
+}

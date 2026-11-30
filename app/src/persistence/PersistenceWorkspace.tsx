@@ -28,9 +28,7 @@ import {
 import { createPortal, flushSync } from 'react-dom';
 import { api, type PersistenceAnchorView } from '../api';
 import { ApiError } from '../api-error';
-import { availableModulePanels } from '../application/AvailableModulePanels';
 import type { AuthoringEvent } from '../application/authoring-coordinator';
-import type { WorkspacePanel, WorkspacePanelRequest } from '../application/contracts';
 import { parseApplicationLocation } from '../application/navigation';
 import { selectPersistenceSaveProjection } from '../application/persistence-save-machine';
 import type { ActiveDocument as PersistenceActiveDocument } from '../application/persistence-save-state';
@@ -60,7 +58,9 @@ import { Button } from '../ui/Button';
 import { Select, TextInput } from '../ui/Field';
 import { fieldStyle } from '../ui/field.css';
 import { visuallyHidden } from '../ui/visually-hidden.css';
+import type { WorkspacePanel, WorkspacePanelRequest } from '../workspace/contracts';
 import { ActiveCharacterCount, ActiveDraftText, ActiveEvidence, ActiveManuscriptInput, ActiveReadingText } from './ActiveTextViews';
+import { availableModulePanels } from './AvailableModulePanels';
 import type { WorkspaceAuthoringCoordinator } from './authoring-composition';
 import { DocumentOutlineTree, type OutlineTreeDocument } from './DocumentOutlineTree';
 import { KnowledgeContextInspector } from './KnowledgeContextInspector';
@@ -460,6 +460,12 @@ export function PersistenceWorkspace({
       : null,
     enabled: Boolean(projectId),
   });
+  // "N minutes ago" is read at the time the resume items arrive, not on every render.
+  const [handoffNowMs, setHandoffNowMs] = useState(() => Date.now());
+  const resumeItems = resume.items;
+  useEffect(() => {
+    if (resumeItems.length > 0) setHandoffNowMs(Date.now());
+  }, [resumeItems]);
   const project = projects.find(candidate => candidate.id === projectId) ?? null;
   const documentEvidence = useDocumentEvidence(
     coordinator,
@@ -822,27 +828,23 @@ export function PersistenceWorkspace({
     [coordinator, documentId, projectId, projects, readSaveProjection, reopenDocument],
   );
 
-  useEffect(() => {
-    if (sessionBlocked || !journal || !projectId || !documentId || explicitRouteDocumentUnavailable) return;
-    const controller = new AbortController();
+  // The open document is read again when its key changes, not when an unrelated list (the works' next page) is replaced.
+  // What is current is read when the effect runs, so only the key of the document and the freshness trigger are dependencies.
+  const projectKnown = projects.some(item => item.id === projectId);
+  const syncActiveDocument = useEffectEvent((signal: AbortSignal) => {
     const current = coordinator.readSession();
     if (current?.document.id === documentId && current.document.projectId === projectId) {
-      void revalidateActiveDocument(controller.signal);
+      void revalidateActiveDocument(signal);
     } else {
       void reopenDocument(documentId);
     }
+  });
+  useEffect(() => {
+    if (sessionBlocked || !journal || !projectKnown || !projectId || !documentId || explicitRouteDocumentUnavailable) return;
+    const controller = new AbortController();
+    syncActiveDocument(controller.signal);
     return () => controller.abort();
-  }, [
-    coordinator,
-    documentId,
-    explicitRouteDocumentUnavailable,
-    journal,
-    reopenDocument,
-    projectId,
-    revalidateActiveDocument,
-    resumeEpoch,
-    sessionBlocked,
-  ]);
+  }, [coordinator, documentId, explicitRouteDocumentUnavailable, journal, projectId, projectKnown, resumeEpoch, sessionBlocked]);
 
   // A manual save is a request to the machine. Whether it is accepted (protected generation, no conflict,
   // not already saving, authenticated) is the machine's guard; the answer is read from its projection.
@@ -1837,7 +1839,7 @@ export function PersistenceWorkspace({
                 },
               ).map(candidate => {
                 const title = documents.find(item => item.id === candidate.sceneId)?.title ?? candidate.sceneId;
-                const handoff = formatHandoffHint(candidate.deviceType, candidate.updatedAt, Date.now(), resume.deviceType);
+                const handoff = formatHandoffHint(candidate.deviceType, candidate.updatedAt, handoffNowMs, resume.deviceType);
                 return (
                   <p key={candidate.sceneId}>
                     <span>{title}</span>
@@ -2970,7 +2972,7 @@ export function PersistenceWorkspace({
         header={
           <>
             <h1 className={visuallyHidden}>Database workspace</h1>
-            <JobInbox />
+            <JobInbox sessionBlocked={sessionBlocked} />
             <ThemeControl
               mode={theme}
               placement="header"

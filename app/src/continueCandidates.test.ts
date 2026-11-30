@@ -6,15 +6,17 @@ import type { Tree } from './api';
 import {
   createUiSentencePositionIndex,
   createUiSentencePositionIndexCache,
+  offsetAtUiSentenceIndex,
+  uiSentenceIndexAtOffset,
+} from './editor/sentencePositions';
+import {
   formatHandoffHint,
   loadReadingPage,
   loadWritingResume,
   mergeContinueCandidates,
-  offsetAtUiSentenceIndex,
   recentActivityIdentityKey,
   saveReadingPage,
   saveWritingResume,
-  uiSentenceIndexAtOffset,
 } from './resume/continueCandidates';
 
 const tree: Tree = {
