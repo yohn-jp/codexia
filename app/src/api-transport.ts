@@ -50,6 +50,17 @@ export interface ApiAuthenticationLoss {
   path: string;
 }
 
+/**
+ * Which authentication a request was sent under. It changes when the credential changes or when the Composition Root
+ * confirms the session again, so a 401 answered to a request sent under an older one is not a new loss.
+ */
+let authenticationEpoch = 0;
+
+/** The session was confirmed again (the same author resumed). Requests sent before this are not a loss of it. */
+export function markApiSessionConfirmed(): void {
+  authenticationEpoch += 1;
+}
+
 let authenticationLossReceiver: ((loss: ApiAuthenticationLoss) => void) | null = null;
 
 /**
@@ -104,13 +115,14 @@ async function fetchApiRequest(path: string, init: RequestInit, policy: ApiTrans
   }
 
   if (oauthAccessToken) headers.set('Authorization', `Bearer ${oauthAccessToken}`);
+  const sentUnder = authenticationEpoch;
   const response = await fetcher(apiRequestUrl(path, configuredApiOrigin), {
     ...init,
     headers,
     // Bearer and ambient cookie credentials are never sent together.
     credentials: oauthAccessToken ? 'omit' : 'same-origin',
   });
-  if (response.status === 401) authenticationLossReceiver?.({ path });
+  if (response.status === 401 && sentUnder === authenticationEpoch) authenticationLossReceiver?.({ path });
   return response;
 }
 
@@ -146,6 +158,7 @@ export function requestApiNoContent(
 /** Store an API access token only in the current JavaScript runtime. */
 export function setOAuthAccessToken(token: string | null): void {
   oauthAccessToken = token ?? undefined;
+  authenticationEpoch += 1;
 }
 
 /** Raw SSE retains request options, response body, errors and lifecycle. */

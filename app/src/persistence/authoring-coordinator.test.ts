@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { SimulatedClock } from 'xstate';
 import { ApiError } from '../api-error';
-import { requestApi } from '../api-transport';
+import { markApiSessionConfirmed, requestApi } from '../api-transport';
 import {
   type AuthoringEvent,
   type AuthoringView,
@@ -257,6 +257,7 @@ function world() {
       flushResume: () => {
         view.resumeFlushes += 1;
       },
+      settle: async () => undefined,
     };
     coordinator.bindView(authoringView);
     coordinator.onEvent(event => events.push(event));
@@ -1158,6 +1159,118 @@ test('requests that still fail while the session is blocked do not start another
   await call(401);
   await call(401);
   assert.deepEqual(counts(), { blocks: 1, reconfirmations: 1 });
+  stop();
+  m.coordinator.actor.stop();
+});
+
+test('a project switch whose protection finishes after the session was lost protects the text but does not leave the document', async () => {
+  const w = world();
+  const m = w.mount();
+  await m.open(docA);
+  m.type('base typed');
+  await w.flush();
+  const gateWrite = deferred<void>();
+  const put = w.journal.putPersistenceDraft.bind(w.journal);
+  w.journal.putPersistenceDraft = async entry => {
+    await gateWrite.promise;
+    return put(entry);
+  };
+  m.type('base typed more');
+  const switching = m.coordinator.transitionTo({
+    intent: m.coordinator.beginSelection(),
+    selection: { projectId: 'project-2', documentId: '' },
+  });
+  await w.flush();
+  m.coordinator.setSessionBlocked(true);
+  gateWrite.resolve();
+  const result = await switching;
+  assert.equal(result.transitioned, false, 'protection succeeded, but the transition is not granted to a blocked session');
+  assert.equal(m.coordinator.readSession()?.document.id, 'doc-a');
+  assert.equal(w.journal.draft(docA)?.markdown, 'base typed more', 'protecting the draft is still allowed while the session is blocked');
+  assert.deepEqual(m.coordinator.selection(), { projectId: 'project-1', documentId: 'doc-a' });
+  m.coordinator.actor.stop();
+});
+
+test('a project switch is not granted after the coordinator was disposed or a newer selection began while protecting', async () => {
+  const w = world();
+  const m = w.mount();
+  await m.open(docA);
+  m.type('base typed');
+  const disposing = m.coordinator.transitionTo({
+    intent: m.coordinator.beginSelection(),
+    selection: { projectId: 'project-2', documentId: '' },
+  });
+  m.coordinator.dispose();
+  assert.equal((await disposing).transitioned, false);
+  const x = world();
+  const n = x.mount();
+  await n.open(docA);
+  n.type('base typed');
+  const first = n.coordinator.transitionTo({
+    intent: n.coordinator.beginSelection(),
+    selection: { projectId: 'project-2', documentId: '' },
+  });
+  n.coordinator.beginSelection();
+  assert.equal((await first).transitioned, false);
+  n.coordinator.actor.stop();
+});
+
+test('a guard or read from before the loss stays dead after the same author resumes', async () => {
+  const w = world();
+  const m = w.mount();
+  await m.open(docA);
+  const guard = m.coordinator.capture();
+  const slowB = gate(w, 'doc-b');
+  const selecting = m.select(docB);
+  await w.flush();
+  m.coordinator.setSessionBlocked(true);
+  m.coordinator.setSessionBlocked(false);
+  assert.equal(guard.isCurrent(), false, 'resuming does not revive what was asked before the loss');
+  assert.equal(m.coordinator.capture().isCurrent(), true, 'a guard captured after the resume is valid');
+  slowB.resolve();
+  const result = await selecting;
+  assert.equal(result.opened, false, 'a read that arrives after the resume is not applied');
+  assert.equal(m.coordinator.readSession()?.document.id, 'doc-a');
+  m.coordinator.actor.stop();
+});
+
+test('a 401 answered to a request sent before the session was confirmed again is not a new loss', async () => {
+  let losses = 0;
+  const { stop, m } = (() => {
+    const w = world();
+    const mounted = w.mount();
+    return {
+      stop: receiveSessionInvalidation({
+        coordinator: () => mounted.coordinator,
+        reconfirming: () => false,
+        block: () => {
+          losses += 1;
+        },
+        reconfirm: () => undefined,
+      }),
+      m: mounted,
+    };
+  })();
+  const slow = deferred<Response>();
+  const pending = requestApi(
+    (value): value is unknown => true,
+    '/api/projects',
+    {},
+    { auth: 'api' },
+    (async () => slow.promise) as never,
+  ).catch(() => undefined);
+  markApiSessionConfirmed();
+  slow.resolve(new Response(JSON.stringify({ error: 'no' }), { status: 401 }));
+  await pending;
+  assert.equal(losses, 0, 'the request was sent under the previous authentication');
+  await requestApi(
+    (value): value is unknown => true,
+    '/api/projects',
+    {},
+    { auth: 'api' },
+    (async () => new Response('{}', { status: 401 })) as never,
+  ).catch(() => undefined);
+  assert.equal(losses, 1, 'a request sent after the confirmation is a loss');
   stop();
   m.coordinator.actor.stop();
 });
