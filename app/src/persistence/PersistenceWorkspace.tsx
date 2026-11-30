@@ -65,14 +65,7 @@ import { Button } from '../ui/Button';
 import { Select, TextInput } from '../ui/Field';
 import { fieldStyle } from '../ui/field.css';
 import { visuallyHidden } from '../ui/visually-hidden.css';
-import {
-  ActiveCharacterCount,
-  ActiveDraftText,
-  ActiveEvidence,
-  ActiveManuscriptInput,
-  ActivePrintText,
-  ActiveReadingText,
-} from './ActiveTextViews';
+import { ActiveCharacterCount, ActiveDraftText, ActiveEvidence, ActiveManuscriptInput, ActiveReadingText } from './ActiveTextViews';
 import type { WorkspaceAuthoringCoordinator } from './authoring-composition';
 import { DocumentOutlineTree, type OutlineTreeDocument } from './DocumentOutlineTree';
 import { KnowledgeContextInspector } from './KnowledgeContextInspector';
@@ -333,7 +326,8 @@ export function PersistenceWorkspace({
   const textSelectionRef = useRef<{ from: number; to: number; text: string } | null>(null);
   const pageWasHiddenRef = useRef(false);
   const [reading, setReading] = useState(false);
-  const [printSnapshot, setPrintSnapshot] = useState<{ documentId: string; generation: number; markdown: string } | null>(null);
+  // The text of a print request. The print document exists only from the request until the print dialog closes.
+  const [printSnapshot, setPrintSnapshot] = useState<{ documentId: string; markdown: string } | null>(null);
   const [readingDirection, setReadingDirection] = useState<'horizontal' | 'vertical'>('horizontal');
   const [readingPage, setReadingPage] = useState(0);
   const [typography, setTypography] = useState(loadTypographySettings);
@@ -755,6 +749,14 @@ export function PersistenceWorkspace({
     }
   });
   useEffect(() => coordinator.onEvent(event => onCoordinatorEvent(event)), [coordinator]);
+
+  // The print document is removed when the print dialog closes.
+  useEffect(() => {
+    if (!printSnapshot) return;
+    const clear = () => setPrintSnapshot(null);
+    window.addEventListener('afterprint', clear);
+    return () => window.removeEventListener('afterprint', clear);
+  }, [printSnapshot]);
 
   const reportOpenResult = useCallback((result: Awaited<ReturnType<WorkspaceAuthoringCoordinator['openDocument']>>) => {
     if (result.kind === 'failed') setPageError(result.error instanceof Error ? result.error.message : '文書を開けませんでした。');
@@ -2262,13 +2264,7 @@ export function PersistenceWorkspace({
                     if (!editorRef.current) return;
                     try {
                       const markdown = editorRef.current.readForNavigation();
-                      flushSync(() =>
-                        setPrintSnapshot({
-                          documentId: active.document.id,
-                          generation: coordinator.readSession()?.generation ?? 0,
-                          markdown,
-                        }),
-                      );
+                      flushSync(() => setPrintSnapshot({ documentId: active.document.id, markdown }));
                       window.print();
                     } catch (error) {
                       setPageError(error instanceof Error ? error.message : '変換を確定してください。');
@@ -2969,12 +2965,11 @@ export function PersistenceWorkspace({
       {editorPortalContainer ? createPortal(editor, editorPortalContainer) : null}
       {active &&
         !sessionBlocked &&
+        printSnapshot?.documentId === active.document.id &&
         createPortal(
           <article className="print-view pg-print-document" style={typographyStyle}>
             <h1>{active.document.title}</h1>
-            <div className="pg-print-manuscript">
-              <ActivePrintText coordinator={coordinator} snapshot={printSnapshot} />
-            </div>
+            <div className="pg-print-manuscript">{printSnapshot.markdown}</div>
           </article>,
           document.body,
         )}

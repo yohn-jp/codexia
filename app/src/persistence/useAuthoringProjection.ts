@@ -34,7 +34,9 @@ function sameStructure(left: ActiveStructure | null, right: ActiveStructure | nu
   );
 }
 
-function createStructureSnapshot(coordinator: WorkspaceAuthoringCoordinator): () => ActiveStructure | null {
+export function createStructureSnapshot(
+  coordinator: Pick<WorkspaceAuthoringCoordinator, 'getSessionProjection'>,
+): () => ActiveStructure | null {
   let source: ActiveProjection | null | undefined;
   let structure: ActiveStructure | null = null;
   return () => {
@@ -71,7 +73,9 @@ function sameHeadings(left: readonly MarkdownHeading[], right: readonly Markdown
 
 const noHeadings: readonly MarkdownHeading[] = [];
 
-function createHeadingsSnapshot(coordinator: WorkspaceAuthoringCoordinator): () => readonly MarkdownHeading[] {
+export function createHeadingsSnapshot(
+  coordinator: Pick<WorkspaceAuthoringCoordinator, 'getSessionProjection'>,
+): () => readonly MarkdownHeading[] {
   let markdown: string | undefined;
   let documentId: string | undefined;
   let headings: readonly MarkdownHeading[] = noHeadings;

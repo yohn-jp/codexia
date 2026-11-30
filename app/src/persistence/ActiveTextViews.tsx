@@ -54,16 +54,6 @@ export function ActiveReadingText({ coordinator, ...props }: CoordinatorProps & 
   return <TermAwareRubyText {...props} text={useActiveText(coordinator)?.markdown ?? ''} />;
 }
 
-/** What is printed: the text read from the editor at the print request, otherwise the projected text. */
-export function ActivePrintText({
-  coordinator,
-  snapshot,
-}: CoordinatorProps & { snapshot: { documentId: string; generation: number; markdown: string } | null }): ReactNode {
-  const active = useActiveText(coordinator);
-  if (!active) return '';
-  return snapshot?.documentId === active.document.id && snapshot.generation === active.generation ? snapshot.markdown : active.markdown;
-}
-
 /** The evidence of the open document, which follows the text while the author types. */
 export function ActiveEvidence({
   coordinator,
