@@ -7,7 +7,6 @@ import type {
   EvidenceId,
   KnowledgeNodeId,
   Document as PersistenceDocument,
-  Project as PersistenceProject,
   ProjectId,
   RevisionId,
 } from '@codexia/persistence-contracts';
@@ -90,6 +89,7 @@ import { useDocumentEvidence } from './useDocumentEvidence';
 import { useKnowledge, visibleNodeEvidence } from './useKnowledge';
 import { useModules } from './useModules';
 import { useOutline } from './useOutline';
+import { useProjectLibrary } from './useProjectLibrary';
 import { useRevisionHistory } from './useRevisionHistory';
 
 type ActiveDocument = PersistenceActiveDocument<DocumentEvidenceState>;
@@ -354,16 +354,11 @@ export function PersistenceWorkspace({
   const [themeError, setThemeError] = useState('');
   const [journal, setJournal] = useState<BrowserJournal | null>(null);
   const [journalError, setJournalError] = useState('');
-  const [projects, setProjects] = useState<PersistenceProject[]>([]);
   const [explicitRouteDocumentId, setExplicitRouteDocumentId] = useState(() => {
     const route = parseApplicationLocation(window.location.href);
     return route?.mode === mode ? (route.resource?.sceneId ?? '') : '';
   });
   const [projectId, setProjectId] = useState(() => coordinator.selection()?.projectId ?? '');
-  const [projectPageReady, setProjectPageReady] = useState(false);
-  const [projectPageLoading, setProjectPageLoading] = useState(false);
-  const [projectNextCursor, setProjectNextCursor] = useState<string | null>(null);
-  const projectPageSequenceRef = useRef(0);
   const [nativeReviewRequest, setNativeReviewRequest] = useState<{ projectId: string; changeSetId: string }>();
   const projectIdRef = useRef(projectId);
   projectIdRef.current = projectId;
@@ -439,6 +434,18 @@ export function PersistenceWorkspace({
   const [selectedEvidenceId, setSelectedEvidenceId] = useState('');
   const [requestedPanel, setRequestedPanel] = useState<WorkspacePanelRequest>();
 
+  const library = useProjectLibrary(
+    coordinator,
+    { projectId, sessionBlocked, freshness: resumeEpoch },
+    {
+      onSuggested: (suggested, source) => {
+        if (source === 'deep-link') setProjectId(suggested);
+        else setProjectId(current => current || suggested);
+      },
+      onResult: failure => setPageError(failure ?? ''),
+    },
+  );
+  const { projects, reload: reloadProject } = library;
   const outline = useOutline(
     coordinator,
     { projectId, sessionBlocked, freshness: resumeEpoch, selectedDocumentId: documentId },
@@ -632,9 +639,9 @@ export function PersistenceWorkspace({
   }, [coordinator]);
 
   useEffect(() => {
+    // The resume feature flushes its own position when the page is hidden; here only the return is observed.
     const onPageHide = () => {
       pageWasHiddenRef.current = true;
-      resume.flush(true);
     };
     const onPageShow = (event: PageTransitionEvent) => {
       if (!pageWasHiddenRef.current && !event.persisted) return;
@@ -674,87 +681,7 @@ export function PersistenceWorkspace({
       window.removeEventListener('pageshow', onPageShow);
       window.removeEventListener('beforeunload', beforeUnload);
     };
-  }, [coordinator, resume.flush]);
-
-  useEffect(() => {
-    if (sessionBlocked) return;
-    const controller = new AbortController();
-    const deepLinkProjectId = parseApplicationLocation(window.location.href)?.resource?.projectId;
-    if (deepLinkProjectId) {
-      setProjectId(deepLinkProjectId);
-      setPageError('');
-      return () => controller.abort();
-    }
-    setProjectPageLoading(true);
-    void api
-      .persistenceProjectPage(200, undefined, controller.signal)
-      .then(page => {
-        if (controller.signal.aborted || coordinator.isSessionBlocked()) return;
-        setProjects(page.projects);
-        setProjectPageReady(true);
-        setProjectNextCursor(page.nextCursor);
-        setProjectId(current => current || page.projects[0]?.id || '');
-        setPageError('');
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) setPageError(error instanceof Error ? error.message : '作品一覧を読み込めませんでした。');
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setProjectPageLoading(false);
-      });
-    return () => controller.abort();
-  }, [resumeEpoch, sessionBlocked]);
-
-  useEffect(() => {
-    if (sessionBlocked || !projectId || projects.some(project => project.id === projectId)) return;
-    const controller = new AbortController();
-    const requestedProjectId = projectId;
-    void api
-      .persistenceProject(requestedProjectId, controller.signal)
-      .then(({ project }) => {
-        if (controller.signal.aborted || projectIdRef.current !== requestedProjectId || coordinator.isSessionBlocked()) return;
-        setProjects(current =>
-          current.some(item => item.id === project.id)
-            ? current.map(item => (item.id === project.id ? project : item))
-            : [project, ...current],
-        );
-        setPageError('');
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted && projectIdRef.current === requestedProjectId) {
-          setPageError(
-            `指定された作品 (${requestedProjectId}) を読み込めませんでした。${error instanceof Error ? error.message : '作品を取得できませんでした。'}`,
-          );
-        }
-      });
-    return () => controller.abort();
-  }, [projectId, projects, sessionBlocked]);
-
-  async function loadMoreProjects(): Promise<void> {
-    if (projectPageLoading || (projectPageReady && !projectNextCursor)) return;
-    const sequence = ++projectPageSequenceRef.current;
-    const cursor = projectPageReady ? (projectNextCursor ?? undefined) : undefined;
-    setProjectPageLoading(true);
-    try {
-      const page = await api.persistenceProjectPage(200, cursor);
-      if (sequence !== projectPageSequenceRef.current || coordinator.isSessionBlocked()) return;
-      setProjects(current => {
-        const byId = new Map(current.map(project => [project.id, project]));
-        for (const project of page.projects) byId.set(project.id, project);
-        return [...byId.values()];
-      });
-      setProjectPageReady(true);
-      setProjectNextCursor(page.nextCursor);
-      setProjectId(current => current || page.projects[0]?.id || '');
-      setPageError('');
-    } catch (error) {
-      if (sequence === projectPageSequenceRef.current) {
-        setPageError(error instanceof Error ? error.message : '作品一覧を読み込めませんでした。');
-      }
-    } finally {
-      if (sequence === projectPageSequenceRef.current) setProjectPageLoading(false);
-    }
-  }
+  }, [coordinator]);
 
   const refreshAfterNativeApply = useCallback(
     (changeSet: ChangeSet) => {
@@ -769,22 +696,15 @@ export function PersistenceWorkspace({
       if (captured?.document.projectId === appliedProjectId) {
         void reloadEvidence();
       }
-      void api
-        .persistenceProject(appliedProjectId)
-        .then(({ project: projectResult }) => {
-          if (projectIdRef.current !== appliedProjectId) return;
-          setProjects(current => current.map(item => (item.id === appliedProjectId ? projectResult : item)));
-        })
-        .catch((error: unknown) => {
-          if (projectIdRef.current === appliedProjectId)
-            setNotice(
-              error instanceof Error
-                ? `適用後の作品状態を再読み込みできませんでした。${error.message}`
-                : '適用後の作品状態を再読み込みできませんでした。',
-            );
-        });
+      reloadProject(appliedProjectId).catch((error: unknown) => {
+        setNotice(
+          error instanceof Error
+            ? `適用後の作品状態を再読み込みできませんでした。${error.message}`
+            : '適用後の作品状態を再読み込みできませんでした。',
+        );
+      });
     },
-    [reloadEvidence, projectId, refreshModules, knowledge.refresh],
+    [reloadEvidence, reloadProject, projectId, refreshModules, knowledge.refresh],
   );
 
   // The view side of the coordinator's events. `document-opened` is raised synchronously in the step that applied
@@ -986,11 +906,7 @@ export function PersistenceWorkspace({
       if (result.project.id !== intent.id || result.project.title !== intent.title) {
         throw new Error('作成応答が要求した作品と一致しませんでした。作品名を確認してください。');
       }
-      setProjects(current =>
-        current.some(item => item.id === result.project.id)
-          ? current.map(item => (item.id === result.project.id ? result.project : item))
-          : [result.project, ...current],
-      );
+      library.upsert(result.project);
       if (!(await protectTransition())) return;
       commitSelection({ projectId: result.project.id, documentId: '' }, false);
       setProjectId(result.project.id);
@@ -1113,7 +1029,7 @@ export function PersistenceWorkspace({
     try {
       const raw: unknown = JSON.parse(await file.text());
       const imported = await api.importWorkArchive(raw);
-      setProjects(current => (current.some(item => item.id === imported.project.id) ? current : [imported.project, ...current]));
+      library.upsert(imported.project);
       // Import commits before its response arrives. Protect input written while
       // the request was pending before changing the selected work. If protection
       // fails, keep the source editor in place and leave the imported work in the
@@ -1796,7 +1712,7 @@ export function PersistenceWorkspace({
     '--editor-font-family': editorFontFamily,
     '--reader-max-width': `${typography.maxWidth}px`,
   } as CSSProperties;
-  const library = (
+  const libraryPanel = (
     <aside className={`pg-library ${libraryStyle.aside}`} aria-label="作品と文書">
       <section className={libraryStyle.panel}>
         {(projects.length > 0 || projectId) && <label htmlFor="pg-project">作品</label>}
@@ -1821,12 +1737,12 @@ export function PersistenceWorkspace({
           </select>
         )}
         {projectId && projects.length === 0 && <p>指定された作品ID: {projectId}</p>}
-        {(!projectPageReady || projectNextCursor) && (
-          <Button type="button" tone="outline" size="control" onClick={() => void loadMoreProjects()} disabled={projectPageLoading}>
-            {projectPageLoading ? '作品一覧を読み込み中' : projectPageReady ? 'さらに作品を読み込む' : '作品一覧を読み込む'}
+        {(!library.pageReady || library.nextCursor) && (
+          <Button type="button" tone="outline" size="control" onClick={library.loadMore} disabled={library.pageLoading}>
+            {library.pageLoading ? '作品一覧を読み込み中' : library.pageReady ? 'さらに作品を読み込む' : '作品一覧を読み込む'}
           </Button>
         )}
-        {projectPageReady && <p>読み込み済みの作品: {projects.length}</p>}
+        {library.pageReady && <p>読み込み済みの作品: {projects.length}</p>}
         <details className="pg-library-create">
           <summary className={libraryStyle.summary}>作品を作成</summary>
           <form className={libraryStyle.form} data-ux-control="LIB-01.B" onSubmit={event => void createProject(event)}>
@@ -2254,7 +2170,7 @@ export function PersistenceWorkspace({
           {journalError}
         </p>
       )}
-      {!project && !projectId && projectPageReady && !projectPageLoading && projects.length === 0 && !pageError && (
+      {!project && !projectId && library.pageReady && !library.pageLoading && projects.length === 0 && !pageError && (
         <section className={`pg-empty ${noticeStyle.empty}`}>
           <h2 className={noticeStyle.emptyHeading}>最初の作品を作成してください</h2>
           <p className={noticeStyle.emptyText}>作品、原稿Revision、Knowledge、EvidenceはPostgreSQLへ保存されます。</p>
@@ -3044,7 +2960,7 @@ export function PersistenceWorkspace({
     </aside>
   );
   const panels: WorkspacePanel[] = [
-    { id: 'outline', title: '作品と構成', render: () => library },
+    { id: 'outline', title: '作品と構成', render: () => libraryPanel },
     {
       id: 'editor',
       title: '原稿',
