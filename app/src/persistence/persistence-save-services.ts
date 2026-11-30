@@ -2,10 +2,12 @@ import { ApiError } from '../api-error';
 import {
   isStorageQuotaFailure,
   type PersistenceNavigationProtectionResult,
+  type PersistenceSaveFailure,
   type PersistenceSaveIdentity,
   type PersistenceSaveMachineServices,
   type PersistenceSaveOperation,
   type PersistenceSaveServiceResult,
+  type PersistenceSaveWriteControl,
 } from '../application/persistence-save-machine';
 import {
   PersistenceSaveConflictJournalError,
@@ -41,8 +43,6 @@ export interface PersistenceSaveServicePorts<TEvidence> {
   session: {
     read(): ActiveDocument<TEvidence> | null;
     publish(next: ActiveDocument<TEvidence>): void;
-    /** The document-session fence: it changes whenever another document or project is opened. */
-    openSequence(): number;
     /** The open document was reopened while its operation was in flight; read it again. */
     requestRevalidation(): void;
     /** The server's own wording for a failed save, kept for display only. It never decides anything. */
@@ -52,9 +52,18 @@ export interface PersistenceSaveServicePorts<TEvidence> {
   pendingSaves: Map<string, PendingSave>;
   save: PersistenceSaveProtocolInput['save'];
   readDocument: PersistenceSaveProtocolInput['readHead'];
+  /** The editor right now: an unfinished IME composition makes it unsafe to leave. */
+  editorCondition(): 'ready' | 'composing';
   /** Flushes the scratch pad and resume position before a transition. */
   protectScratch(): Promise<void>;
   createId(): string;
+}
+
+class WriteBlockedError extends Error {
+  constructor() {
+    super('The session is blocked; the operation stays bound in the journal and is not sent.');
+    this.name = 'WriteBlockedError';
+  }
 }
 
 export function documentKey(identity: { projectId: string; documentId: string }): string {
@@ -193,7 +202,8 @@ export function createPersistenceSaveServices<TEvidence>(ports: PersistenceSaveS
     } catch {
       return { result: 'scratch-failed' };
     }
-    if (!input.identity) return { result: 'protected' };
+    if (!input.identity)
+      return ports.editorCondition() === 'composing' ? { result: 'ime-composing' } : { result: 'protected', journalWritten: false };
     if (signal.aborted) return { result: 'edited-during-protection' };
     const captured = session.read();
     if (!sameDocument(captured, input.identity) || captured.generation !== input.generation) return { result: 'edited-during-protection' };
@@ -206,10 +216,17 @@ export function createPersistenceSaveServices<TEvidence>(ports: PersistenceSaveS
     if (!stored) return { result: 'other-tab' };
     const latest = session.read();
     if (!sameDocument(latest, input.identity) || latest.generation !== input.generation) return { result: 'edited-during-protection' };
-    return { result: 'protected' };
+    // Composition can begin while the protection waits, without any text change. Observe the editor last.
+    if (ports.editorCondition() === 'composing') return { result: 'ime-composing' };
+    // Only a dirty text is written. A clean text leaves nothing in the journal to claim.
+    return { result: 'protected', journalWritten: input.dirty };
   }
 
-  async function saveOperation(operation: PersistenceSaveOperation, actorSignal: AbortSignal): Promise<PersistenceSaveServiceResult> {
+  async function saveOperation(
+    operation: PersistenceSaveOperation,
+    actorSignal: AbortSignal,
+    control: PersistenceSaveWriteControl,
+  ): Promise<PersistenceSaveServiceResult> {
     const journal = ports.journal();
     const key = documentKey(operation.identity);
     let pending = pendingSaves.get(key);
@@ -217,7 +234,7 @@ export function createPersistenceSaveServices<TEvidence>(ports: PersistenceSaveS
       // A new operation: capture exactly the text of the generation the machine decided to send.
       const current = session.read();
       if (!journal || !sameDocument(current, operation.identity) || current.generation !== operation.generation) {
-        return { kind: 'unknown', failure: 'save-failed' };
+        return { kind: 'unknown', session: 'open', failure: 'save-failed' };
       }
       pending = {
         projectId: current.document.projectId,
@@ -237,33 +254,46 @@ export function createPersistenceSaveServices<TEvidence>(ports: PersistenceSaveS
     }
     if (!journal || pending.idempotencyKey !== operation.operationId || pending.generation !== operation.generation) {
       // The exact IndexedDB operation is not available to replay under this ID.
-      return { kind: 'unknown', failure: 'save-failed' };
+      return { kind: 'unknown', session: 'open', failure: 'save-failed' };
     }
 
     const controller = new AbortController();
     if (actorSignal.aborted) controller.abort();
     const abortFromActor = () => controller.abort();
     actorSignal.addEventListener('abort', abortFromActor, { once: true });
-    const navigation = session.openSequence();
+    // The open session receives this completion only while it is the same document still based on the Revision
+    // the operation was made from. A reopened session with that base takes it (its text is preserved by the pure
+    // rebase); anything else is read again from the authority and is not overwritten by an old answer.
     const inScope = (value: ActiveDocument<TEvidence> | null): value is ActiveDocument<TEvidence> =>
       Boolean(
         value &&
           value.document.projectId === pending.projectId &&
           value.document.id === pending.documentId &&
-          navigation === session.openSequence() &&
+          value.baseRevisionId === pending.baseRevisionId &&
           !controller.signal.aborted,
       );
-    const unknown = (failure: 'save-failed' | 'receipt-unreconciled' = 'save-failed'): PersistenceSaveServiceResult => ({
+    const sessionOf = (value: ActiveDocument<TEvidence> | null): 'open' | 'elsewhere' => {
+      if (inScope(value)) return 'open';
+      if (value && sameDocument(value, operation.identity)) ports.session.requestRevalidation();
+      return 'elsewhere';
+    };
+    const unknown = (failure: PersistenceSaveFailure = 'save-failed'): PersistenceSaveServiceResult => ({
       kind: 'unknown',
+      session: sessionOf(session.read()),
       failure,
     });
+    // The operation is bound in the journal by now. A blocked session must not start a request that was not sent.
+    const guardedSave: PersistenceSaveServicePorts<TEvidence>['save'] = (identity, request, signal) => {
+      if (!control.mayWrite()) throw new WriteBlockedError();
+      return ports.save(identity, request, signal);
+    };
     try {
       const protocol = await runPersistenceSaveProtocol({
         authorScope,
         pending,
         reconcileReplay: operation.reconcileReplay,
         journal,
-        save: ports.save,
+        save: guardedSave,
         readHead: (projectId, documentId, signal) => ports.readDocument(projectId, documentId, signal),
         signal: controller.signal,
       });
@@ -283,10 +313,12 @@ export function createPersistenceSaveServices<TEvidence>(ports: PersistenceSaveS
       if (acknowledgement.acknowledged) pendingSaves.delete(key);
       const latest = session.read();
       if (!inScope(latest)) {
-        // The receipt is for a document that is no longer the open session. It is confirmed for its own
-        // document; nothing is applied to, or reported for, the document that is open now.
-        if (latest && sameDocument(latest, operation.identity)) ports.session.requestRevalidation();
-        return acknowledgement.acknowledged ? { kind: 'confirmed' } : unknown('receipt-unreconciled');
+        // The receipt is confirmed and acknowledged for its own document. Nothing is applied to, or reported for,
+        // the session that is open now unless it is still based on the same Revision.
+        const elsewhere = sessionOf(latest);
+        return acknowledgement.acknowledged
+          ? { kind: 'confirmed', session: elsewhere }
+          : { kind: 'unknown', session: elsewhere, failure: 'receipt-unreconciled' };
       }
       const decision = resolvePersistenceSaveSuccess({
         current: latest,
@@ -301,6 +333,7 @@ export function createPersistenceSaveServices<TEvidence>(ports: PersistenceSaveS
         session.publish(decision.active);
         return {
           kind: 'confirmed',
+          session: 'open',
           rebase: decision.rebase,
           ...(decision.conflictRevisionId ? { conflictRevisionId: decision.conflictRevisionId } : {}),
         };
@@ -309,14 +342,18 @@ export function createPersistenceSaveServices<TEvidence>(ports: PersistenceSaveS
         session.publish(decision.active);
         return {
           kind: 'unknown',
+          session: 'open',
           failure: 'receipt-unreconciled',
           ...(decision.conflictRevisionId ? { conflictRevisionId: decision.conflictRevisionId } : {}),
         };
       }
-      return acknowledgement.acknowledged ? { kind: 'confirmed' } : unknown('receipt-unreconciled');
+      return acknowledgement.acknowledged ? { kind: 'confirmed', session: 'open' } : unknown('receipt-unreconciled');
     } catch (error) {
       if (controller.signal.aborted) return unknown();
-      if (error instanceof PersistenceSaveConflictJournalError) return { kind: 'conflict', revisionId: null, failure: 'journal' };
+      if (error instanceof WriteBlockedError) return unknown('session-blocked');
+      if (error instanceof PersistenceSaveConflictJournalError) {
+        return { kind: 'conflict', session: sessionOf(session.read()), revisionId: null, failure: 'journal' };
+      }
       if (error instanceof ApiError && (error.status === 409 || error.status === 412)) {
         pendingSaves.delete(key);
         try {
@@ -330,10 +367,12 @@ export function createPersistenceSaveServices<TEvidence>(ports: PersistenceSaveS
               read.revision.documentId === pending.documentId,
           );
           const latest = session.read();
-          if (confirmed && read.revision && inScope(latest)) session.publish(withRemoteHead(latest, read.revision));
-          return { kind: 'conflict', revisionId: confirmed && read.revision ? read.revision.id : null };
+          const head = confirmed && read.revision ? read.revision : null;
+          // The comparison body belongs to the session that receives the conflict, and to no other.
+          if (head && inScope(latest)) session.publish(withRemoteHead(latest, head));
+          return { kind: 'conflict', session: sessionOf(session.read()), revisionId: head ? head.id : null };
         } catch {
-          return { kind: 'conflict', revisionId: null };
+          return { kind: 'conflict', session: sessionOf(session.read()), revisionId: null };
         }
       }
       if (error instanceof Error && error.message) session.reportSaveFailure(operation.identity, error.message);

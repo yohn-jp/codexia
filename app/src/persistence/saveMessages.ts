@@ -19,6 +19,8 @@ export function saveErrorMessage(kind: PersistenceSaveErrorKind): string {
       return '確定した保存競合を回復Journalへ記録できませんでした。下書きを保持しています。';
     case 'conflict-head-unconfirmed':
       return '競合した最新Revisionを確認できません。下書きは保持しています。';
+    case 'session-blocked':
+      return '認証を確認できないため送信を止めました。再認証後に同じ操作で結果を確認します。回復下書きは保持しています。';
     case 'remote-revision-moved':
       return 'PostgreSQL上で別の端末が新しいRevisionを保存しました。現在のブラウザーDraftを保持しています。';
   }

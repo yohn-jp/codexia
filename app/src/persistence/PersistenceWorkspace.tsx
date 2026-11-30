@@ -663,13 +663,13 @@ export function PersistenceWorkspace({
         session: {
           read: () => activeRef.current,
           publish: publishEditor,
-          openSequence: () => openSequenceRef.current,
           requestRevalidation: () => setResumeEpoch(value => value + 1),
           reportSaveFailure: (identity, message) => setSaveFailureDetail({ identity, message }),
         },
         pendingSaves: pendingSaveRef.current,
         save: editorAdapter.save,
         readDocument: (projectId, documentId, signal) => api.persistenceDocument(projectId, documentId, signal),
+        editorCondition: () => (editorRef.current?.isComposing() ? 'composing' : 'ready'),
         protectScratch: async () => {
           await scratchGuardRef.current?.protect();
         },

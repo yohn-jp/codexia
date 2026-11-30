@@ -123,6 +123,7 @@ test('a manual save is refused until the journal protects the current generation
 
   saves[0]?.result.resolve({
     kind: 'confirmed',
+    session: 'open',
     rebase: { generation: 1, dirty: false, protection: 'protected' },
   });
   await flush();
@@ -167,7 +168,7 @@ test('automatic save does not run for unprotected, conflicted, blocked or explic
   clock.increment(AUTOSAVE_MS);
   await flush();
   assert.equal(saves.length, 1, 'resumes once authentication returns');
-  saves[0]?.result.resolve({ kind: 'confirmed', rebase: { generation: 1, dirty: false, protection: 'protected' } });
+  saves[0]?.result.resolve({ kind: 'confirmed', session: 'open', rebase: { generation: 1, dirty: false, protection: 'protected' } });
   await flush();
 
   // A draft kept after a conflict decision needs an explicit save.
@@ -200,7 +201,7 @@ test('after a confirmed save with newer text the next save waits for the pause i
   // Typing continued while the save was in flight: the session rebased to generation 3 with unsent text.
   actor.send({ type: 'DRAFT.CHANGED', identity: docA, generation: 2, dirty: true });
   actor.send({ type: 'DRAFT.CHANGED', identity: docA, generation: 3, dirty: true });
-  saves[0]?.result.resolve({ kind: 'confirmed', rebase: { generation: 3, dirty: true, protection: 'pending' } });
+  saves[0]?.result.resolve({ kind: 'confirmed', session: 'open', rebase: { generation: 3, dirty: true, protection: 'pending' } });
   await flush();
   const protectsBefore = protects.length;
   protects.at(-1)?.result.resolve('protected');
@@ -248,7 +249,7 @@ test('every route to a conflict converges on the same single fact', async () => 
   await fromService.editProtected(docA, 1);
   fromService.clock.increment(AUTOSAVE_MS);
   await fromService.flush();
-  fromService.saves[0]?.result.resolve({ kind: 'conflict', revisionId: 'revision-7' });
+  fromService.saves[0]?.result.resolve({ kind: 'conflict', session: 'open', revisionId: 'revision-7' });
   await fromService.flush();
 
   const fromObservation = harness();
@@ -300,7 +301,7 @@ test('a lost response is re-checked under the same operation ID and never loops 
   await flush();
   assert.equal(saves.length, 3);
   assert.equal(saves[2]?.operation.operationId, first?.operationId);
-  saves[2]?.result.resolve({ kind: 'confirmed', rebase: { generation: 2, dirty: true, protection: 'pending' } });
+  saves[2]?.result.resolve({ kind: 'confirmed', session: 'open', rebase: { generation: 2, dirty: true, protection: 'pending' } });
   await flush();
   assert.equal(projection().error, null);
   actor.stop();
@@ -326,6 +327,7 @@ test('a save started on one document keeps its identity across a switch and its 
   // A's receipt arrives, rebasing A. It must not touch B.
   saves[0]?.result.resolve({
     kind: 'confirmed',
+    session: 'open',
     rebase: { generation: 9, dirty: false, protection: 'protected' },
   });
   await flush();
@@ -351,7 +353,7 @@ test('a late conflict or failure of the previous document does not appear on the
   clock.increment(AUTOSAVE_MS);
   await flush();
   actor.send({ type: 'RECOVERY.READY', identity: docB, recovery: 'clean', generation: 0 });
-  saves[0]?.result.resolve({ kind: 'conflict', revisionId: 'revision-a9' });
+  saves[0]?.result.resolve({ kind: 'conflict', session: 'open', revisionId: 'revision-a9' });
   await flush();
   assert.equal(projection().conflictRevisionId, undefined);
   assert.equal(projection().error, null);
@@ -380,7 +382,7 @@ test('an operation recovered for the newly opened document replays under its ori
     operationGeneration: 2,
   });
   assert.equal(saves.length, 1, 'B waits for the operation already in flight');
-  saves[0]?.result.resolve({ kind: 'confirmed', rebase: { generation: 1, dirty: false, protection: 'protected' } });
+  saves[0]?.result.resolve({ kind: 'confirmed', session: 'open', rebase: { generation: 1, dirty: false, protection: 'protected' } });
   await flush();
   assert.equal(saves.length, 2);
   assert.equal(saves[1]?.operation.operationId, 'journal-op-b');
@@ -399,6 +401,7 @@ test('a confirmed receipt whose head moved past newer local text becomes a confl
   await flush();
   saves[0]?.result.resolve({
     kind: 'confirmed',
+    session: 'open',
     conflictRevisionId: 'revision-3',
     rebase: { generation: 2, dirty: true, protection: 'protected' },
   });
@@ -532,7 +535,7 @@ test('navigation is allowed only when protection of the requested generation com
   assert.deepEqual(navigations[0]?.identity, docA);
   assert.equal(navigations[0]?.generation, 2);
   assert.deepEqual(selectPersistenceNavigationResult(actor.getSnapshot(), 'n1'), { state: 'pending' });
-  navigations[0]?.result.resolve({ result: 'protected' });
+  navigations[0]?.result.resolve({ result: 'protected', journalWritten: true });
   await flush();
   assert.deepEqual(selectPersistenceNavigationResult(actor.getSnapshot(), 'n1'), { state: 'allowed' });
   assert.equal(projection().protection, 'protected', 'the grant also leaves the draft protected');
@@ -555,7 +558,7 @@ test('an edit made while navigation protection runs voids that grant, even if pr
   actor.send({ type: 'DRAFT.CHANGED', identity: docA, generation: 1, dirty: true });
   actor.send({ type: 'NAVIGATION.REQUESTED', requestId: 'n1', intent: 1 });
   actor.send({ type: 'DRAFT.CHANGED', identity: docA, generation: 2, dirty: true });
-  navigations[0]?.result.resolve({ result: 'protected' });
+  navigations[0]?.result.resolve({ result: 'protected', journalWritten: true });
   await flush();
   assert.deepEqual(selectPersistenceNavigationResult(actor.getSnapshot(), 'n1'), { state: 'blocked', reason: 'edited-during-protection' });
   actor.stop();
@@ -565,7 +568,7 @@ test('a grant that was issued is withdrawn by a later edit', async () => {
   const { actor, navigations, flush, open } = harness();
   open();
   actor.send({ type: 'NAVIGATION.REQUESTED', requestId: 'n1', intent: 1 });
-  navigations[0]?.result.resolve({ result: 'protected' });
+  navigations[0]?.result.resolve({ result: 'protected', journalWritten: true });
   await flush();
   assert.equal(selectPersistenceNavigationResult(actor.getSnapshot(), 'n1').state, 'allowed');
   actor.send({ type: 'DRAFT.CHANGED', identity: docA, generation: 1, dirty: true });
@@ -579,8 +582,8 @@ test('consecutive selection requests: only the newest can be granted and older r
   actor.send({ type: 'NAVIGATION.REQUESTED', requestId: 'to-b', intent: 1 });
   actor.send({ type: 'NAVIGATION.REQUESTED', requestId: 'to-c', intent: 2 });
   assert.equal(navigations[0]?.signal.aborted, true, 'the older protection is cancelled');
-  navigations[0]?.result.resolve({ result: 'protected' });
-  navigations[1]?.result.resolve({ result: 'protected' });
+  navigations[0]?.result.resolve({ result: 'protected', journalWritten: true });
+  navigations[1]?.result.resolve({ result: 'protected', journalWritten: true });
   await flush();
   assert.deepEqual(selectPersistenceNavigationResult(actor.getSnapshot(), 'to-b'), { state: 'blocked', reason: 'superseded' });
   assert.deepEqual(selectPersistenceNavigationResult(actor.getSnapshot(), 'to-c'), { state: 'allowed' });
@@ -731,7 +734,7 @@ test('a confirmed operation that could not rebase its session never makes the ma
   await editProtected(docA, 1);
   clock.increment(AUTOSAVE_MS);
   await flush();
-  saves[0]?.result.resolve({ kind: 'confirmed' });
+  saves[0]?.result.resolve({ kind: 'confirmed', session: 'open' });
   await flush();
   clock.increment(AUTOSAVE_MS * 10);
   await flush();
@@ -792,7 +795,7 @@ test('a repeated recovery report does not re-send an operation the document alre
   actor.send(ready);
   await flush();
   assert.equal(saves.length, 1);
-  saves[0]?.result.resolve({ kind: 'confirmed', rebase: { generation: 1, dirty: false, protection: 'protected' } });
+  saves[0]?.result.resolve({ kind: 'confirmed', session: 'open', rebase: { generation: 1, dirty: false, protection: 'protected' } });
   await flush();
   actor.send(ready);
   clock.increment(AUTOSAVE_MS * 5);
@@ -819,7 +822,7 @@ test('resolving a conflict while a save is in flight keeps the operation and its
   await flush();
   actor.send({ type: 'SAVE.CONFLICT.OBSERVED', identity: docA, revisionId: 'rev-2' });
   actor.send({ type: 'SAVE.CONFLICT.RESOLVED', identity: docA });
-  saves[0]?.result.resolve({ kind: 'confirmed', rebase: { generation: 1, dirty: false, protection: 'protected' } });
+  saves[0]?.result.resolve({ kind: 'confirmed', session: 'open', rebase: { generation: 1, dirty: false, protection: 'protected' } });
   await flush();
   clock.increment(AUTOSAVE_MS * 5);
   await flush();
@@ -837,11 +840,69 @@ test('a rebase from a confirmed receipt keeps an explicit-save decision made whi
   actor.send({ type: 'SESSION.REPLACED', identity: docA, generation: 2, dirty: true, protection: 'pending', explicitSaveRequired: true });
   protects.at(-1)?.result.resolve('protected');
   await flush();
-  saves[0]?.result.resolve({ kind: 'confirmed', rebase: { generation: 2, dirty: true, protection: 'protected' } });
+  saves[0]?.result.resolve({ kind: 'confirmed', session: 'open', rebase: { generation: 2, dirty: true, protection: 'protected' } });
   await flush();
   clock.increment(AUTOSAVE_MS * 5);
   await flush();
   assert.equal(saves.length, 1, 'still needs the author to save explicitly');
   assert.equal(projection().explicitSaveRequired, true);
+  actor.stop();
+});
+
+test('an operation in flight is not registered a second time when its document is reopened and reports it again', async () => {
+  const { actor, clock, saves, flush, open, editProtected } = harness();
+  open(docA);
+  await editProtected(docA, 1);
+  clock.increment(AUTOSAVE_MS);
+  await flush();
+  const operationId = saves[0]?.operation.operationId as string;
+  actor.send({ type: 'RECOVERY.READY', identity: docB, recovery: 'clean', generation: 0 });
+  actor.send({
+    type: 'RECOVERY.READY',
+    identity: docA,
+    recovery: 'pending-save',
+    generation: 1,
+    draftProtected: true,
+    operationId,
+    operationGeneration: 1,
+  });
+  saves[0]?.result.resolve({ kind: 'confirmed', session: 'open', rebase: { generation: 1, dirty: false, protection: 'protected' } });
+  await flush();
+  clock.increment(AUTOSAVE_MS * 5);
+  await flush();
+  assert.equal(saves.length, 1);
+  actor.stop();
+});
+
+test('an outcome for a session that is no longer the open one changes nothing for the open document, even for the same document', async () => {
+  const { actor, clock, saves, projection, flush, open, editProtected } = harness();
+  open(docA);
+  await editProtected(docA, 1);
+  clock.increment(AUTOSAVE_MS);
+  await flush();
+  actor.send({ type: 'SAVE.CONFLICT.OBSERVED', identity: docA, revisionId: 'rev-1' });
+  actor.send({ type: 'SAVE.CONFLICT.RESOLVED', identity: docA });
+  actor.send({ type: 'DRAFT.CHANGED', identity: docA, generation: 2, dirty: true });
+  saves[0]?.result.resolve({ kind: 'conflict', session: 'elsewhere', revisionId: 'rev-old' });
+  await flush();
+  assert.equal(projection().conflictRevisionId, undefined, 'an old answer does not become the open session conflict');
+  assert.equal(projection().dirty, true);
+  actor.stop();
+});
+
+test('a navigation grant leaves a standing save error and a journal failure untouched when it wrote nothing', async () => {
+  const { actor, clock, saves, navigations, projection, flush, open, editProtected } = harness();
+  open();
+  await editProtected(docA, 1);
+  clock.increment(AUTOSAVE_MS);
+  await flush();
+  saves[0]?.result.reject(new TypeError('network'));
+  await flush();
+  assert.equal(projection().error, 'save-failed');
+  actor.send({ type: 'NAVIGATION.REQUESTED', requestId: 'n1', intent: 1 });
+  navigations[0]?.result.resolve({ result: 'protected', journalWritten: false });
+  await flush();
+  assert.equal(selectPersistenceNavigationResult(actor.getSnapshot(), 'n1').state, 'allowed');
+  assert.equal(projection().error, 'save-failed');
   actor.stop();
 });
