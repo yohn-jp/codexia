@@ -62,6 +62,11 @@ STATEMENT: >>>
 | DOC-01 | StrictDoc、Scalar、LikeC4を既存Repository Audit Pagesで生成、公開、表示検証 | `scripts/audit/`、`scripts/pages-ui/`、`.github/workflows/repository-audit.yml` | SPEC-01、SPEC-02、ARCH-01 |
 | QUAL-01 | k6性能budgetと異常負荷・streaming regression、現行比較 | scripts/performance/、性能契約 | HTTP-01、MCP-01の受入HEAD |
 | TRACE-01 | G0〜G7と実行source/run/artifact証拠、全REQと逆引き・未認定一覧の完成 | scripts/ci-contract等、trace evidence | SPEC-01/02/03と各実装完了 |
+| REACT-01 | 保存・復旧・競合・遷移保護の判断をXState machineへ一元化し、React側の二重の状態・guard・render中のservice差替を撤去する。既存の保存プロトコル・journal・APIは変更しない | `app/src/application/persistence-save-*`、保存・復旧に関わる `app/src/persistence/PersistenceWorkspace.tsx` の該当部 | STATE-01 |
+| REACT-02 | Authoring Coordinator（EditorSession、command・projection境界、文書切替fence、認証失効・author scope変更の受信、打鍵のReact公開の分離） | `app/src/application/`、journal・API adapterの利用部、Composition Root | REACT-01 |
+| REACT-03 | 機能固有の状態・読み取り・非同期をOutline・Knowledge・Revision・Module・Review・Jobsが所有し、重複取得と未中止の取得を除く | feature別の `app/src/persistence/` 配下、`app/src/contributions/`、`app/src/resume/`、`app/src/components/` | REACT-02、feature間のファイル排他 |
+| REACT-04 | 表示層の責務分離、不要なEffect・状態同期・render中の副作用の撤去、購読範囲とレンダリングの最適化 | `app/src/shells/`、`app/src/workspace/`、`app/src/editor/` の表示部、presentational component | REACT-03 |
+| REACT-05 | 層・依存方向とEffect規律の検査、Chromiumでのrender隔離の受入、同一条件の性能比較、累積変更の認定、残存負債の撤去 | `biome.json`、`app/src/**/*.test.ts`、`tests/e2e/`、`scripts/ux-simulator/` | REACT-04 |
 <<<
 
 [[/SECTION]]
@@ -80,6 +85,8 @@ iOSのSwift生成は [LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOS設計
 **初期並列6系列:** SPEC-01、SPEC-02、SPEC-03、STATE-01、OPS-01、ARCH-01。それぞれ専用branch/worktreeを使用してownerパスを競合させない。CON-01は画面・routerのファイル所有者を固定できれば第7系列として独立着手してよい。
 
 **依存が満たされ次第:** SPEC-02→HTTP-01/HTTP-02、HTTP-01→MCP-01、OPS-01/HTTP-01/CON-01→BKC-01、CON-01→CON-02/CON-03、BKC-01→BKC-02/BKC-03。CON-02とCON-03、HTTP-01とMCP-01、STATE-01とHTTP-02など共有ファイルがある組合せは**独立ファイルownershipを確認するまで同時変更しない**。
+
+**Desktop React再構築（REACT-01〜05）** は [LINK: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-12-desktop-react-web-internal-architecture, Desktop React Web の内部構造] の目標構造へ到達する。依存の順に直列で統合し、同じ `PersistenceWorkspace.tsx` を同時に変更しない。各workstreamは単独でbuild・test・受入を満たし、後続の変更による修復や暫定の互換層を前提にしない。安全機構（保存プロトコル、journal、receipt、世代fence、IME・Undo・選択の保護）を構造変更を理由に弱めない。
 
 **統合層:** DOC-01/QUAL-01/TRACE-01は入力が確定した領域から着手できるが、全量のG7認定は必要な実装とテストの証拠が揃うまで成功扱いしない。PRの同一HEAD/CI greenは各領域のrelease/host/実機の適合証拠ではない。
 <<<

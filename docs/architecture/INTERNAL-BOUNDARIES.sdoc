@@ -110,6 +110,8 @@ STATEMENT: >>>
 - Workspace layout and module panels consume permission-checked host contributions; they do not own manuscript durability, write receipts, database transactions or revision authority.
 
 Minimal design target: the authoring coordinator chooses *what* state and commands are available; presentational components decide *how* to render them; the save protocol decides *how one save attempt proceeds*. Do not add Redux, an event bus, a DI container or new observable state infrastructure.
+
+The Desktop React Web layering, state ownership, coordinator command/projection boundary, effect discipline and rendering design are owned by [LINK: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-12-desktop-react-web-internal-architecture, §12].
 <<<
 
 [[/SECTION]]
@@ -223,5 +225,272 @@ MID: 8c891115a298cf69214cbf2216c3009c
 STATEMENT: >>>
 Adding an ORM or a second manuscript authority, automatically approving module proposals, forcing shared React/SwiftUI UI components, creating a new routing framework, introducing a state-management platform, implementing the public third-party Plugin SDK/sandbox/marketplace, re-running completed migration phases, changing production resources or publishing OCI images solely because of this refactor.
 <<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: 2b71d7fb86224749a6fe540820832c14
+UID: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-12-desktop-react-web-internal-architecture
+TITLE: 12. Desktop React Web の内部構造
+
+[TEXT]
+MID: 4a1e4537ab654d73b636bb08dd9c4725
+STATEMENT: >>>
+**種別: 規範的な内部設計。** 所有領域は Desktop React Web の責務階層、状態所有権、非同期処理とレンダリングの規律である。対象読者は Desktop の実装者・レビュアー・エージェント。§2 の不変条件、§3 の保存プロトコル、API・DB スキーマ・認証方式、Native iOS の設計は変更しない。React 外の判断（XState の適用範囲）は [LINK: DOC-DESIGN-XSTATE-STATE-MACHINE-CONTRACT, XState 契約] が、レンダリングの計測方法は [LINK: DOC-PERFORMANCE-PERFORMANCE-MEASUREMENT, 性能計測] が、証明の配置は [LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, テスト設計] が所有する。
+
+本節は目標構造を定める。現行実装との差分、計測値、作業順序は Issue・PR・検証成果物に記録し、本書へ追記しない。ファイル名・hook 名・分割数は固定しない。固定するのは責務、依存方向、所有者と受入条件である。ファイル数・行数・hook 数の削減自体は目的ではない。
+<<<
+
+[[SECTION]]
+MID: 370ada4a90374e38ab2e89f40dbcbd5a
+UID: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-12-1-layers-and-dependency-direction
+TITLE: 12.1 責務階層と依存方向
+
+[TEXT]
+MID: 066fd302fe7946598d3713f970c7b0ac
+STATEMENT: >>>
+```text
+Entry ── Composition Root ──────────────────────────────┐
+ (entries)  author session / authorScope / session guard │ 構築と配線のみ
+                │                                        ▼
+                ▼                                 Authoring Coordinator
+ Shell・Workspace layout                         ├ EditorSession（同期・React外）
+ （panel host、layout 永続化）                    ├ 保存・復旧 XState actor
+                │                                ├ command API
+                ▼                                └ projection selector
+ Feature container ───── command / selector ────────────▶ │
+ （outline・knowledge・revisions・modules・                │ port のみ
+   review・jobs・resume・reading・scratch）                ▼
+                │                                 Ports / Adapters
+                ▼                                 （BrowserJournal、typed API client、
+ Presentation primitive                            evidence adapter）
+ （ui、CodeMirror view、純粋な表示部品）
+```
+
+矢印の向きにだけ import できる。逆向きの import、同一層内の他 feature への import は禁止する。
+
+| 層 | 責務 | 持ってはならないもの |
+| --- | --- | --- |
+| Entry / Composition Root | 認証済み author の確定、`authorScope` ごとの service 構築、Coordinator の生成と破棄、セッション無効化の単一受信点、feature の配置 | 業務判断、feature 固有の状態、取得処理 |
+| Shell / Workspace layout | パネルの配置・分割・float・表示/非表示・レイアウト永続化。パネルは host が受け取る descriptor | 原稿・保存・復旧・Revision の知識。feature の内部状態 |
+| Feature container | 一つの機能の状態、読み取り、非同期の寿命、エラー・読み込み・空状態、その機能の UI の結線 | 他 feature の状態や取得結果。保存・復旧・文書切替の判断 |
+| Authoring Coordinator | 開いている原稿の同期 session、保存・復旧・競合・遷移保護の判断、文書切替の世代 fence、command と projection | React、DOM、Shell、feature、`window`。typed port 以外への依存 |
+| Ports / Adapters | IndexedDB journal、typed API client、evidence 取得。外部 I/O の型付き境界 | Coordinator・feature・Shell への依存。UI 文言 |
+| Presentation primitive | 表示と入力の部品（`ui`、CodeMirror view 等）。受け取った値と callback だけで動く | API 通信、journal、Coordinator への依存 |
+
+既存ディレクトリは責務で次のように対応づける。`application` は Coordinator と純粋な保存・遷移ロジック、`storage` と `api*` は Ports、`editor` は CodeMirror view と純粋なテキスト処理、`ui` と `components` は Presentation primitive、`shells` と `workspace` は Shell、`persistence` は feature 群と Composition の現配置。ディレクトリ名と配置は実装が決めてよい。ただし上の依存方向はディレクトリ単位でも成立させ、Biome の `noRestrictedImports` と `noImportCycles` で検査可能な形にする。API を呼ぶ adapter が `editor` に、React component が `application` に残ることは、この規則への逸脱として扱う。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: 7018446fcde847fdae19c3e01967c422
+UID: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-12-2-state-classification-and-ownership
+TITLE: 12.2 状態の分類と所有権
+
+[TEXT]
+MID: f300a1e87bda4e8e99e162fe24f589c4
+STATEMENT: >>>
+状態は性質で分類し、分類ごとに正本・更新主体・遷移判断・副作用の実行主体を一つずつ割り当てる。同じ事実を React state、ref、machine context に重ねて保持しない。性質の異なるもの（同期 editor 参照、永続化された回復データ、React の表示 projection）は、重複ではなく別責務として保持する。
+
+| 状態 | 正本 | 更新主体 | 遷移の判断 | 副作用 | React 上の扱い | 破棄 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 入力中の本文 | CodeMirror の EditorState | CodeMirror（IME・Undo・選択を含む） | CodeMirror | なし | 打鍵ごとに React state へ複製しない | editor 破棄 |
+| EditorSession（開いている文書の識別・基底 Revision・世代・未送信の差分・保存操作の本文） | Coordinator 内の同期 object | editor の変更通知と保存プロトコルの完了 | Coordinator | なし | 参照を持たない。必要な値は selector で投影 | 文書切替・author 変更・unmount |
+| 保存・復旧・競合・遷移保護の状態 | XState の保存 machine の state と最小 context | command と service の結果を event として受ける machine | machine の guard と遷移だけ | machine が起動する service | selector の読み取りだけ | 文書切替で再初期化。actor は Coordinator と同寿命 |
+| 未確定原稿の回復データ | IndexedDB journal | Coordinator（draft と保存操作の唯一の書込者） | 保存プロトコル | journal port | 状態として複製しない | 確認済み receipt の後に compare-and-delete |
+| 確定データ | PostgreSQL（API 経由） | サーバー | サーバー | なし | 読み取り結果は取得した feature または Coordinator が所有し、receipt を受けるまで確定と表示しない | 取得 key の変化・unmount |
+| feature 固有の読み取り状態（outline の文書一覧、Knowledge の一覧・詳細・Evidence、Revision の page、module の状態・提案） | その feature | その feature の取得処理と command | feature | feature の取得処理 | feature 内の state。`projectId` などの key で定義 | key の変化・unmount・セッション無効化 |
+| UI 局所状態（入力欄、絞り込み、開閉、dialog、選択中の tab、layout、typography・theme） | 最も近い component、または永続化する場合は保存を所有する module | 利用者の操作 | component | なし | `useState`。複雑な遷移だけ XState | component 破棄 |
+| 選択と経路（project・document の選択、URL、直近選択） | 開く操作の結果として Coordinator が確定した文書 | `openDocument` command | Coordinator（遷移保護と世代 fence を通過した後） | URL・localStorage への書き出し | 確定後の projection | 次の選択 |
+| 派生値（開けるか、outline tree、表示用の保護ラベル） | 持たない | 該当なし | 該当なし | なし | render または selector で計算。state・ref・machine context に保存しない | 該当なし |
+
+次の ref は許可する。(a) 同期 editor・session 参照のように、IME・Undo・unload で即時の正しさに必要なもの。(b) DOM handle。(c) Effect または Coordinator が所有する `AbortController` と timer の handle。props・state・callback を最新値として写す ref を render 中に書いてはならない。Effect が最新の props・state を読む必要があるときは React の `useEffectEvent` を使う。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: d0722abc1f8f4b73b6f5d4d75a8cbb72
+UID: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-12-3-authoring-coordinator
+TITLE: 12.3 Authoring Coordinator
+
+[TEXT]
+MID: 2553eb8165184e539140c4f34c480624
+STATEMENT: >>>
+Authoring Coordinator は §3 の一つの保存プロトコルを実行し、原稿に関する判断の唯一の入口となる。React の component や hook ではなく、**React から独立した TypeScript の module と XState actor** として、Composition Root が `authorScope` ごとに一度だけ生成し、破棄する。render ごとの再生成、render 中の service 差し替えは行わない。service は journal・typed API・既存の `runPersistenceSaveProtocol` を、型付き port として生成時に受け取る。
+
+**責務**
+- 開いている文書の EditorSession を保持し、保存プロトコルの完了結果から新しい session を決定する純粋な遷移を呼ぶ。
+- 保存・復旧・競合・遷移保護の判断は XState actor に一元化する。自動保存の待機、手動保存と自動保存の区別、未確定操作の再送、競合の観測、遷移の可否を React の effect・callback に置かない。
+- 文書・作品の切替で世代 fence を一つ持つ。fence を通過しない旧世代・旧文書の応答は session と projection に反映しない。fence は DB に commit 済みの書込を取り消さない（§3）。
+- `authorScope` の変更と認証失効を event として受け、自動保存と通信を止める。journal の回復データは保持する。
+- 外部 I/O は port 経由とし、IME の確定・scratch の保護・journal の書込のような遷移前の保護は、遷移 command の一部として実行する。
+
+**command と projection の境界**
+
+| 方向 | 内容 | 規則 |
+| --- | --- | --- |
+| React → Coordinator（command） | `openDocument`、editor の変更通知、`save`（手動）、未確定操作の再送、競合の解決、回復 draft の採用、Revision の復元、遷移の保護、旧 draft の取込、セッション無効化 | 非同期 command は型付き結果を返す。成否の判断は Coordinator が行い、呼び出し側は結果を表示へ写すだけ |
+| Coordinator → React（projection） | 保護・保存・競合・遷移の状態、開いている文書の識別と Revision、dirty、競合した Revision、型付きのエラー種別、編集可否の理由、有限の頻度で更新する本文 projection | selector で購読する。React が session や machine の値を書き換えない。エラー文言は表示層が種別から作る |
+
+本文 projection は、本文を読む機能（outline の見出し、文字数、印刷、Evidence・Knowledge の「未保存でない」判定）のための、更新頻度に上限を持つ読み取り専用の複製である。打鍵ごとの同期的な React 公開を行わない。同期 editor 参照が局所の未確定入力に対する正本であり、projection が遅れても現在の入力を置き換えない（§2.5）。
+
+```mermaid
+sequenceDiagram
+  participant E as CodeMirror
+  participant C as Coordinator (EditorSession)
+  participant M as 保存 machine
+  participant J as BrowserJournal
+  participant A as typed API
+  participant R as React (selector)
+  E->>C: 変更通知（同期）
+  C->>M: DRAFT.CHANGED（世代）
+  M->>J: draft を保護（service）
+  J-->>M: 保護済み / 別タブ / 失敗
+  M-->>R: 状態 projection（狭い購読）
+  Note over M: 保護済みかつ dirty かつ競合なしで<br/>待機後に自動保存（machine の遅延遷移）
+  M->>A: 保存操作（同じ operationId）
+  A-->>M: receipt / 競合 / 応答不明
+  M-->>C: 結果。session を純粋に更新
+  C-->>R: projection 更新（receipt 後のみ「保存済み」）
+```
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: 634a499c860147059ef50e1e77f5bbb8
+UID: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-12-4-feature-state-and-async-ownership
+TITLE: 12.4 機能固有の状態と非同期処理の所有
+
+[TEXT]
+MID: 22e7f1f045c04e0cad66d13b16da44f4
+STATEMENT: >>>
+feature は自分の状態と読み取りの寿命を所有する。同じ endpoint の取得は一つの feature が所有し、他は props またはその feature の公開 selector で受け取る。feature 間の連携は Coordinator の command、または Composition Root が渡す明示的な callback で行い、feature 同士を import しない。
+
+| 読み取り | 唯一の所有者 | key | 再取得の契機 |
+| --- | --- | --- | --- |
+| 作品一覧・作品 | library | `authorScope`、cursor | 明示操作、`pageshow` 復帰、作成・適用の完了 |
+| 文書一覧（outline） | outline | `authorScope`、`projectId` | 作品の変更、構造操作・作成の完了、ChangeSet 適用の完了。他 feature は購読する |
+| 開いた文書とその head | Coordinator | 文書の世代 | `openDocument`、競合観測。feature は読まない |
+| Knowledge の一覧・選択 node・Evidence | knowledge | `projectId`、絞り込み、node の id と version | 絞り込みの変更、node の更新、本文 Revision の確定 |
+| Revision 履歴の page | revisions | `projectId`、`documentId` | 開く操作、さらに読み込む操作、復元の完了 |
+| module 状態・contribution・snapshot・提案 | modules | `projectId`、開いている文書の識別と確定 Revision | 作品の変更、文書の切替、確定 Revision の変更。進行中の取得は中止して一件に統合 |
+| ChangeSet の review | review | `projectId` | review machine の event |
+| job 一覧・event stream | jobs | `authorScope` | stream の event。接続の再試行は有限の待機と上限を持つ |
+| 再開位置 | resume | `projectId`、`authorScope` | 可視化・`pageshow`・間隔。書込は debounce |
+
+各 feature の読み取りは、共通の表示状態（読み込み中・成功・回復可能な失敗・未認証・権限なし・競合・結果不明）を [LINK: DOC-DESIGN-XSTATE-STATE-MACHINE-CONTRACT, XState 契約] の規則で区別し、一つの `error` に潰さない。単純な読み取りは React の `useEffect` と `AbortController`（key の変化と unmount で中止）で実装する。汎用の取得 framework や cache を新設せず、server state の library も採用しない。理由は §12.7 に記す。
+
+feature の書込は、その feature の画面操作として明示した command で実行し、同じ操作 ID を再送に使う。**書込の中止（abort）は応答待ちの放棄であり、DB の commit の取消しではない**。応答が不明な書込は、元の操作 ID で再照合する。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: b6948cd67de044769f65780af8f1bac0
+UID: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-12-5-composition-root
+TITLE: 12.5 Composition Root
+
+[TEXT]
+MID: f1f1735f1ebf476ab1ac6d8b5f51b095
+STATEMENT: >>>
+Composition Root は構築と配線だけを行う。具体的には、認証済み author の確定と `authorScope` の保持、`authorScope` ごとの journal・API adapter・Coordinator の生成と破棄、セッション無効化の単一の受信点、feature の配置と Shell への panel descriptor の受け渡しである。業務判断、feature 固有の状態、取得処理、保存・復旧・遷移の分岐を持たない。
+
+- **セッション無効化の単一受信点:** typed API の transport が 401 と author の変更を観測した時、受信点が一度だけ `sessionBlocked` を確定し、Coordinator へ event を送り、feature の読み取りを停止する。各 fetch が個別に認証失効を解釈しない。認証方式と API の契約は変更しない。
+- **Coordinator の配布:** 変更されない Coordinator の handle だけを React Context で配布してよい。Context の値は生成後に変わらず、再 render の波及を起こさない。頻繁に変わる値を Context に載せない。その他の依存は props で明示する。
+- 配線のための DI container、service locator、event bus、store を導入しない。関数による明示的な生成で足りる。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: 352e0efe6e0849dfa2809db615a6f4a4
+UID: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-12-6-effect-subscription-lifecycle-discipline
+TITLE: 12.6 Effect・購読・キャンセル・ライフサイクルの規律
+
+[TEXT]
+MID: dfd892b7cb734b5cb086786064f17dc5
+STATEMENT: >>>
+1. **Effect は外部システムとの同期だけに使う。** 対象は、key で識別されるネットワーク読み取り、DOM と CodeMirror、購読、timer である。派生値の計算、利用者の操作の結果、状態遷移の連鎖は、render・event handler・Coordinator の command で行う。
+2. **操作の結果を flag と Effect で伝えない。** 「次の render で Effect が拾う」型の要求（panel の focus 要求、Evidence への移動要求、epoch counter による再取得要求）は、command または handler 内の直接呼び出しに置き換える。DOM の focus など render 後にしか行えない処理は、DOM を所有する component の ref callback または局所の `useLayoutEffect` に閉じる。
+3. **寿命を持つものは、生成した場所に cleanup を置く。** subscription、timer、`AbortController`、listener は生成と解放を同じ単位で閉じ、component の再 mount に対して安全にする。
+4. **render は純粋にする。** render 中に ref を書かない、`Date.now` などの非決定的な値を読まない、環境（localStorage・URL）を読む処理を毎 render で実行しない。初期値は lazy initializer で一度だけ計算する。
+5. **最新値の参照は `useEffectEvent` を使う。** callback を ref に代入する形で stale closure を回避しない。
+6. **XState に置くもの:** 保存・復旧・遷移保護、ChangeSet review、本人認証、backup など、状態の組合せ・中止・再試行・結果不明が契約に含まれる遷移だけ。入力欄・開閉・単純な読み込み状態は React の局所 state とする（[LINK: DOC-DESIGN-XSTATE-STATE-MACHINE-CONTRACT, XState 契約]）。
+7. **memoization は根拠を持つものだけ。** 参照の同一性が契約の一部である場合（Effect の依存、外部 store の snapshot、Context の値）に限って使う。再 render の抑止は、購読範囲と所有者の修正を先に行う。
+
+**必要な安全機構と偶発的な複雑性の区別**
+
+| 機構 | 必要な理由 | 所有者 | 判断 |
+| --- | --- | --- | --- |
+| 保存操作の識別・journal への bind・receipt の再照合 | 応答消失・再送・別タブで二重 commit や喪失を防ぐ（§3） | Coordinator | 必須。変更しない |
+| 文書・作品切替の世代 fence | 旧文書の遅延応答で現在の文書を上書きしない | Coordinator（一つ） | 必須。現在の複数の counter と ref を一つの fence に統合する |
+| 読み取りの `AbortSignal` | key が変わった読み取りの結果を捨て、通信を止める | 各 feature の取得処理 | 必須。中止していない取得は欠陥 |
+| key 比較による旧応答の棄却 | abort できない処理（IndexedDB、Promise 連鎖）の旧結果を捨てる | 当該処理 | abort で足りる読み取りでは不要。共有 counter を置かない |
+| 自動保存の待機 | 連続入力をまとめ、保護済みの世代だけを送る | 保存 machine の遅延遷移 | 必須。React の Effect timer を置かない |
+| 遷移前の保護（IME・scratch・journal） | 未保護の入力を持ったまま文書・画面を離れない | Coordinator の遷移 command | 必須。可否は machine が決める |
+| 認証失効と `authorScope` 変更の受信 | 失効後の通信と他 author への混入を防ぐ | Composition Root と Coordinator | 必須。単一の受信点にする |
+| `setTimeout(0)` による保存の再実行、render 中の service 差し替え、callback ref の代入 | machine の再入、command の結果、`useEffectEvent` で置き換えられる | 該当なし | 偶発的。撤去する |
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: e9ed04f1c3034f84a94221b3af2db52e
+UID: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-12-7-rendering-and-performance-design
+TITLE: 12.7 レンダリングと性能の設計
+
+[TEXT]
+MID: 3a9e5dc794de4c86a47829002cbbb8c0
+STATEMENT: >>>
+打鍵の経路は「CodeMirror → EditorSession（同期）→ 保存 machine → 状態を購読する葉の component」とする。root component の state を打鍵ごとに更新しない。
+
+**構造的な不変条件（実ブラウザーで検査する）**
+- 連続入力の間、editor と保護状態の表示以外の領域（library・outline・module panel・inbox・組版 control・dialog など）は commit に含まれない。
+- 一つの入力 event に対する commit は一回以内。保護・保存の状態遷移による commit は別に数え、連続入力ではまとめる。
+- 一打鍵あたりの処理時間は、文書数・outline の大きさに依存しない。
+- 本文 projection を使う機能（見出し、印刷、文字数）は、`useDeferredValue` または `startTransition` で緊急でない更新として扱い、入力の応答を妨げない。印刷用の全文 DOM は印刷時に作る。
+- 応答性の品質目安は既存の INP p75 ≤ 200 ms と CLS p75 ≤ 0.1（REQ-QUAL-003）とし、この目標構造で新たな閾値を作らない。
+
+**計測**は [LINK: DOC-PERFORMANCE-PERFORMANCE-MEASUREMENT, 性能計測] に従う。構造の変更は同一条件の変更前後で比較し、一回の実行から因果を主張しない。
+
+**採用しない設計**
+- Redux・Zustand・汎用 event bus・DI container・新しい状態管理基盤。
+- 局所 UI 状態の XState への全面移行。
+- 本文を React の controlled state へ戻す設計。CodeMirror の同期 buffer が正本である。
+- TanStack Query などの server-state library。cache が Coordinator の世代 fence・author scope・確定 Revision の鮮度と別の正本を作る。観測された欠陥は取得の所有者と中止の欠落であり、library の不在が原因ではない。採用には独立した設計変更と証拠が必要である。
+- 所有者を決めずに component を複数の hook へ分割すること。session・timer・abort signal・author scope・polling を複数の hook に複製する（§4）。
+- React Compiler や広範な `memo` による再 render の抑止。構造と購読範囲を修正する前に適用すると、問題を隠す。render 中の ref 書込など、Compiler が前提とする純粋性を現在の構造は満たさない。
+- jsdom と Testing Library の導入。コンポーネント層は既存の実ブラウザー環境で局所的に検証する（[LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, テスト設計]）。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: 386cb62b52d54bec90243b55ece28689
+UID: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-12-8-structural-acceptance
+TITLE: 12.8 構造の受入条件
+
+[TEXT]
+MID: da7385cd888142cf95a301a67358d527
+STATEMENT: >>>
+| 境界 | 必要十分な証明 | 手段 |
+| --- | --- | --- |
+| 判断の単一所有 | 保存・復旧・競合・遷移の可否を決める React state、ref、callback がない。machine が読む値を React が独立に保持しない。machine の全 event が実際に発行され、全 context が読まれる | 保存 machine の単体テスト（独立した契約から作る）、構造レビュー |
+| 保存プロトコルの保存 | 既存の保存プロトコル・journal・receipt の契約を変更せず、§9 の「Revision protocol」行の反例（journal・propose・approve・save・receipt・cleanup の各失敗、応答消失、409/412、別タブ、IndexedDB quota、連続入力中の保存、author 変更、認証失効）が通る | Coordinator と machine の単体テスト（fake journal・fake API）、既存の PostgreSQL・Chromium acceptance |
+| 世代 fence | 旧文書・旧作品・旧 author の遅延応答が session と projection を書き換えない。fence の実装は一つ | Coordinator の単体テスト、文書切替の Chromium acceptance |
+| IME・Undo・選択 | 連続入力・IME 変換中の遷移・Undo・選択とカーソル位置が、projection の遅れと文書切替で失われない | 既存の Chromium acceptance（IME を含む） |
+| 層と依存方向 | §12.1 の依存方向がディレクトリ単位で成立し、ファイル単位の import cycle がない。Coordinator が React・DOM・feature を import しない | Biome `noRestrictedImports`、`noImportCycles`、TypeScript |
+| feature の所有 | 一つの endpoint を一つの feature が取得する。読み取りは key の変化と unmount で中止される。feature 間の import がない | 単体テスト、Chromium の request 観測、Biome |
+| Effect と render の規律 | render 中の ref 書込・非決定的な値の読み取りがない。Effect が §12.6 の分類に適合する | Biome（`useExhaustiveDependencies` を含む）、構造レビュー |
+| レンダリング | §12.7 の構造的な不変条件が、同一 fixture の実ブラウザーで成立する | Chromium acceptance（React の commit 観測）、[LINK: DOC-PERFORMANCE-PERFORMANCE-MEASUREMENT, 性能計測] による比較 |
+| 検査の追従 | 構造の移動で UX simulator などの source 所有 inventory が実在の宣言を指す | 同一変更内の更新と既存テスト |
+
+構造の変更は、各 boundary の焦点テストを先に実行し、統合検証はその後に行う。作業の分割は、各段階が単独で build・test・受入を満たし、後続の変更による修復や暫定の互換層を前提にしない。変更した既存ファイルは、Biome の変更差分ゲート（`biome ci`）を満たす形式にする。
+<<<
+
+[[/SECTION]]
 
 [[/SECTION]]

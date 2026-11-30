@@ -55,7 +55,7 @@ Codexia is a PostgreSQL-backed writing workspace with a minimal Core and optiona
 | Portable work JSON, new-project import and one-time source conversion | [Portable works](authoring-portable.sdoc) |
 | First-party file names and ownership directories | [Source layout and naming](architecture/SOURCE-LAYOUT-CONVENTIONS.sdoc) — approved naming and placement target; code movement not yet implemented |
 | Scripts migration tracking | [Issue #690](https://github.com/yohn-jp/codexia/issues/690) — implementation plan and full path map; not a normative document |
-| Shared internal ownership and maintainability | [Internal boundaries](architecture/INTERNAL-BOUNDARIES.sdoc) |
+| Shared internal ownership, maintainability and Desktop React Web internal structure (layers, state ownership, coordinator, effects, rendering) | [Internal boundaries](architecture/INTERNAL-BOUNDARIES.sdoc) |
 | Storage, snapshots, mutation and authentication | [Core architecture](architecture/CORE.sdoc) |
 | Passkey-first login, optional OIDC administration, API OAuth and BOLA prevention | [API authentication and authorization](architecture/API-AUTHN-AUTHZ.sdoc) — current behavior and accepted target; not deployment evidence |
 | Standalone MCP OAuth resource metadata and operation scopes | [Standalone MCP OAuth](architecture/MCP-OAUTH.sdoc) |
