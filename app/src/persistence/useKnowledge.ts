@@ -26,8 +26,6 @@ export interface KnowledgeScope {
   /** The project record is loaded; writes need it. */
   readonly projectReady: boolean;
   readonly sessionBlocked: boolean;
-  /** Advances when the page returns or the open document is revalidated. */
-  readonly freshness: number;
 }
 
 export interface KnowledgeOpenDocument {
@@ -79,6 +77,8 @@ export interface Knowledge {
   readonly confirm: (node: KnowledgeNode) => Promise<void>;
   /** Reads the browse list, the detail and the evidence again. */
   readonly refresh: (from?: { projectId: string }) => void;
+  /** The page returned or the open document was revalidated: reads the list and the evidence again. */
+  readonly revalidate: () => void;
   /** Reads the detail and the evidence of the selected node again (after the inspector wrote). */
   readonly reloadSelected: (from: { projectId: string; nodeId: string }) => void;
   /** Keeps a node the inspector changed, and reads the list again. */
@@ -110,7 +110,7 @@ export function useKnowledge(
   document: KnowledgeOpenDocument,
   report: { readonly notice: (message: string) => void },
 ): Knowledge {
-  const { authorScope, projectId, projectReady, sessionBlocked, freshness } = scope;
+  const { authorScope, projectId, projectReady, sessionBlocked } = scope;
   const { revisionId, evidenceLoadKey } = document;
   const { notice } = report;
 
@@ -213,12 +213,12 @@ export function useKnowledge(
     runBrowse(live.projectId, { q: live.q, type: live.type, status: live.status }, 0);
   }, [runBrowse]);
 
-  // The list follows its key: the project, the filters and the freshness of the page.
+  // The list follows its key: the project and the filters.
   useEffect(() => {
     if (sessionBlocked) return;
     startBrowse(200);
     return stopBrowse;
-  }, [startBrowse, stopBrowse, freshness, sessionBlocked]);
+  }, [startBrowse, stopBrowse, sessionBlocked]);
 
   const loadMore = useCallback(() => {
     const cursor = list.nextCursor;
@@ -348,7 +348,7 @@ export function useKnowledge(
       evidenceControllerRef.current?.abort();
       evidenceControllerRef.current = null;
     };
-  }, [startEvidence, revisionId, evidenceLoadKey, freshness, sessionBlocked]);
+  }, [startEvidence, revisionId, evidenceLoadKey, sessionBlocked]);
 
   /** Reads the list, the detail and the evidence of what is open now. A caller from another project is ignored. */
   const refresh = useCallback(
@@ -361,6 +361,14 @@ export function useKnowledge(
     },
     [coordinator, runBrowse, runDetail, runEvidence],
   );
+
+  /** The page returned or the open document was revalidated: reads the list and the evidence of what is open now. */
+  const revalidate = useCallback(() => {
+    const live = liveRef.current;
+    if (coordinator.isSessionBlocked()) return;
+    runBrowse(live.projectId, { q: live.q, type: live.type, status: live.status }, 0);
+    runEvidence(live.projectId, live.nodeId);
+  }, [coordinator, runBrowse, runEvidence]);
 
   /** Reads the detail and the evidence of the node `from` names, only if it is still the open node. */
   const reloadSelected = useCallback(
@@ -581,6 +589,7 @@ export function useKnowledge(
     updateDraft,
     confirm,
     refresh,
+    revalidate,
     reloadSelected,
     nodeChanged,
     merged,

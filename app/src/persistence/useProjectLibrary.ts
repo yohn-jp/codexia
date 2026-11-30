@@ -1,5 +1,5 @@
 import type { Project as PersistenceProject } from '@codexia/persistence-contracts';
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { parseApplicationLocation } from '../application/navigation';
 import type { WorkspaceAuthoringCoordinator } from './authoring-composition';
@@ -10,7 +10,7 @@ import { createLatestRead } from './latest-read';
  * has arrived, the cursor, and the loading of a page. It also reads the work a deep link names when that work
  * is not on a loaded page.
  *
- * The key of the page read is the author scope (the coordinator of this author) and the freshness of the page;
+ * The key of the page read is the author scope (the coordinator of this author); a returning page asks for a new read through `revalidate`;
  * the key of a single work read is the selected project. A request that the key has outdated is aborted, and
  * a result is never applied to another key. The library never selects a work: the workspace owns the
  * selection and is told when a deep link or the first page suggests one.
@@ -18,8 +18,6 @@ import { createLatestRead } from './latest-read';
 export interface LibraryScope {
   readonly projectId: string;
   readonly sessionBlocked: boolean;
-  /** Advances when the page returns or the open document is revalidated. */
-  readonly freshness: number;
 }
 
 export interface LibraryListeners {
@@ -38,12 +36,14 @@ export interface Library {
   loadMore(): void;
   /** Shows a work that a command created or imported, or replaces the one the library already holds. */
   upsert(project: PersistenceProject): void;
+  /** Reads the first page again (the page returned, or the open document was revalidated). */
+  revalidate(): void;
   /** Reads one work again (after a ChangeSet was applied). Resolves when it settled; rejects with the reason. */
   reload(projectId: string): Promise<void>;
 }
 
 export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, scope: LibraryScope, listeners: LibraryListeners): Library {
-  const { projectId, sessionBlocked, freshness } = scope;
+  const { projectId, sessionBlocked } = scope;
   const [projects, setProjects] = useState<PersistenceProject[]>([]);
   const [pageReady, setPageReady] = useState(false);
   const [pageLoading, setPageLoading] = useState(false);
@@ -54,11 +54,15 @@ export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, sc
   // a lost session or an unmount ends the older ones.
   const [recordReads] = useState(createLatestRead);
 
-  const onSuggested = useEffectEvent(listeners.onSuggested);
+  // The workspace's latest suggestion handler, read when a result arrives (after the render that started the read).
+  const suggest = useRef(listeners.onSuggested);
+  useLayoutEffect(() => {
+    suggest.current = listeners.onSuggested;
+  });
 
-  // The first page follows the freshness of the page; a deep link needs no page to choose its work.
-  useEffect(() => {
-    if (sessionBlocked) return;
+  // Reads the first page. The mount, a returning page and a revalidation request all come here; a newer read
+  // abandons the older, and the effect below abandons the read that the session or the scope outlives.
+  const readFirstPage = useCallback(() => {
     const controller = new AbortController();
     pageControllerRef.current?.abort();
     pageControllerRef.current = controller;
@@ -66,12 +70,9 @@ export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, sc
     const deepLinkProjectId = parseApplicationLocation(window.location.href)?.resource?.projectId;
     if (deepLinkProjectId) {
       setPageLoading(false);
-      onSuggested(deepLinkProjectId, 'deep-link');
+      suggest.current(deepLinkProjectId, 'deep-link');
       setError('');
-      return () => {
-        pageControllerRef.current?.abort();
-        pageControllerRef.current = null;
-      };
+      return;
     }
     recordReads.begin();
     setPageLoading(true);
@@ -83,7 +84,7 @@ export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, sc
         setPageReady(true);
         setNextCursor(page.nextCursor);
         const first = page.projects[0]?.id;
-        if (first) onSuggested(first, 'first-page');
+        if (first) suggest.current(first, 'first-page');
         setError('');
       })
       .catch((cause: unknown) => {
@@ -92,18 +93,28 @@ export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, sc
       .finally(() => {
         if (!controller.signal.aborted) setPageLoading(false);
       });
+  }, [coordinator, recordReads]);
+
+  const startFirstPage = useEffectEvent(readFirstPage);
+  useEffect(() => {
+    if (sessionBlocked) return;
+    startFirstPage();
     return () => {
       pageControllerRef.current?.abort();
       pageControllerRef.current = null;
     };
-  }, [coordinator, freshness, sessionBlocked, recordReads]);
+  }, [sessionBlocked]);
+
+  const revalidate = useCallback(() => {
+    if (!coordinator.isSessionBlocked()) readFirstPage();
+  }, [coordinator, readFirstPage]);
 
   const known = projects.some(candidate => candidate.id === projectId);
   // The selected work may not be on a loaded page (a deep link): it is read by its own key.
   useEffect(
     () => () => recordReads.invalidate(),
-    // The selected work, the session and the freshness of the page are the key of a record read.
-    [projectId, sessionBlocked, freshness, recordReads],
+    // The selected work and the session are the key of a record read.
+    [projectId, sessionBlocked, recordReads],
   );
   useEffect(() => {
     if (sessionBlocked || !projectId || known) return;
@@ -180,5 +191,5 @@ export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, sc
     [coordinator, recordReads],
   );
 
-  return { projects, pageReady, pageLoading, nextCursor, error, loadMore, upsert, reload };
+  return { projects, pageReady, pageLoading, nextCursor, error, loadMore, upsert, reload, revalidate };
 }

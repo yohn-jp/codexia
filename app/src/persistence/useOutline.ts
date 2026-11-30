@@ -9,7 +9,7 @@ import { createLatestRead } from './latest-read';
  * structure commands and the Knowledge inspector read), whether that list is ready, why it could not be read,
  * and how the author looks at it (search text, zoom root, focused row, collapsed rows).
  *
- * The key of the read is `projectId` and the freshness of the page. Leaving the key abandons the read that is
+ * The key of the read is `projectId`; a returning page asks for a new read through `refresh`. Leaving the key abandons the read that is
  * still waiting and forgets the list of the previous project. The workspace owns the selection of a document and
  * is told when a list arrived (`onLoaded`) so that it can choose what to open; the Outline never opens one.
  * The one read of a project's documents is `fetch`; the structure workflows of the workspace use it instead of
@@ -18,8 +18,6 @@ import { createLatestRead } from './latest-read';
 export interface OutlineScope {
   readonly projectId: string;
   readonly sessionBlocked: boolean;
-  /** Advances when the page returns or the open document is revalidated. */
-  readonly freshness: number;
   /** The selected document, whose ancestors are expanded when the list or the selection changes. */
   readonly selectedDocumentId: string;
 }
@@ -72,7 +70,7 @@ export interface Outline {
 }
 
 export function useOutline(coordinator: WorkspaceAuthoringCoordinator, scope: OutlineScope, listeners: OutlineListeners): Outline {
-  const { projectId, sessionBlocked, freshness, selectedDocumentId } = scope;
+  const { projectId, sessionBlocked, selectedDocumentId } = scope;
   const [documents, setDocuments] = useState<PersistenceDocument[]>([]);
   const [readyProject, setReadyProject] = useState('');
   const [error, setError] = useState('');
@@ -163,7 +161,7 @@ export function useOutline(coordinator: WorkspaceAuthoringCoordinator, scope: Ou
       // A read that settled but was not adopted yet is not adopted after the key changed or the session was lost.
       latest.invalidate();
     };
-  }, [start, freshness, sessionBlocked, latest]);
+  }, [start, sessionBlocked, latest]);
 
   useEffect(
     () => () => {

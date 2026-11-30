@@ -355,7 +355,7 @@ export function PersistenceEntry() {
 }
 
 /**
- * Composition Root for one author scope: creates the Authoring Coordinator once and disposes it with the scope.
+ * Composition Root for one author scope: creates the Authoring Coordinator when the scope mounts and disposes it with the scope.
  * A different author is a different scope and gets a new coordinator; the previous one is disposed first, so its
  * text, recovery records and in-flight results never reach the new author. Recovery data stays in the journal.
  */
@@ -370,13 +370,19 @@ function AuthoringScope({
   registerCoordinator: (coordinator: WorkspaceAuthoringCoordinator | null) => void;
   onSignOut: () => void;
 }) {
-  const [coordinator] = useState(() => createWorkspaceAuthoringCoordinator(authorScope));
+  // The coordinator starts its actor, so it is created, registered and disposed in one effect: a render that is
+  // discarded or repeated never leaves a running actor behind. The workspace mounts once it exists.
+  const [coordinator, setCoordinator] = useState<WorkspaceAuthoringCoordinator | null>(null);
   useEffect(() => {
-    registerCoordinator(coordinator);
+    const created = createWorkspaceAuthoringCoordinator(authorScope);
+    setCoordinator(created);
+    registerCoordinator(created);
     return () => {
       registerCoordinator(null);
-      coordinator.dispose();
+      created.dispose();
+      setCoordinator(null);
     };
-  }, [coordinator, registerCoordinator]);
+  }, [authorScope, registerCoordinator]);
+  if (!coordinator) return null;
   return <PersistenceWorkspace coordinator={coordinator} sessionBlocked={sessionBlocked} onSignOut={onSignOut} />;
 }

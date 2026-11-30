@@ -58,7 +58,7 @@ import { Button } from '../ui/Button';
 import { Select, TextInput } from '../ui/Field';
 import { fieldStyle } from '../ui/field.css';
 import { visuallyHidden } from '../ui/visually-hidden.css';
-import type { WorkspacePanel, WorkspacePanelRequest } from '../workspace/contracts';
+import type { WorkspaceCommands, WorkspacePanel, WorkspacePanelRequest } from '../workspace/contracts';
 import { ActiveCharacterCount, ActiveDraftText, ActiveEvidence, ActiveManuscriptInput, ActiveReadingText } from './ActiveTextViews';
 import { availableModulePanels } from './AvailableModulePanels';
 import type { WorkspaceAuthoringCoordinator } from './authoring-composition';
@@ -378,9 +378,14 @@ export function PersistenceWorkspace({
     },
     [editorPortalContainer],
   );
+  // A continue request travels from the selection command to the event that opens the document; it is never read while
+  // rendering. Once the document is open it is applied: a reading position sets the view, a writing position waits
+  // in `writingContinue` for the editor to take it.
   const continueRequestRef = useRef<ContinueRequest | undefined>(undefined);
+  const [writingContinue, setWritingContinue] = useState<ContinueRequest>();
   const [pendingContinue, setPendingContinue] = useState<number>();
-  const panelRequestSequenceRef = useRef(0);
+  const workspaceCommands = useRef<WorkspaceCommands>(null);
+  const requestPanel = useCallback((request: WorkspacePanelRequest): void => workspaceCommands.current?.revealPanel(request), []);
   const creationInFlightRef = useRef(false);
   const projectCreationIntentRef = useRef<{ id: ProjectId; title: string } | null>(null);
   const documentCreationIntentRef = useRef<{
@@ -394,7 +399,6 @@ export function PersistenceWorkspace({
     markdown: string;
     idempotencyKey: string;
   } | null>(null);
-  const [resumeEpoch, setResumeEpoch] = useState(0);
   const [busy, setBusy] = useState(false);
   const [workTransferBusy, setWorkTransferBusy] = useState(false);
   const [workTransferStatus, setWorkTransferStatus] = useState('');
@@ -413,11 +417,10 @@ export function PersistenceWorkspace({
   const [documentTitle, setDocumentTitle] = useState('');
   const [newDocumentParent, setNewDocumentParent] = useState('');
   const [selectedEvidenceId, setSelectedEvidenceId] = useState('');
-  const [requestedPanel, setRequestedPanel] = useState<WorkspacePanelRequest>();
 
   const library = useProjectLibrary(
     coordinator,
-    { projectId, sessionBlocked, freshness: resumeEpoch },
+    { projectId, sessionBlocked },
     {
       onSuggested: (suggested, source) => {
         if (source === 'deep-link') setProjectId(suggested);
@@ -428,7 +431,7 @@ export function PersistenceWorkspace({
   const { projects, reload: reloadProject } = library;
   const outline = useOutline(
     coordinator,
-    { projectId, sessionBlocked, freshness: resumeEpoch, selectedDocumentId: documentId },
+    { projectId, sessionBlocked, selectedDocumentId: documentId },
     {
       onStart: (startedProjectId, changed) => {
         if (!startedProjectId) {
@@ -473,13 +476,12 @@ export function PersistenceWorkspace({
     authorScope,
     documentId: active?.document.id,
     revisionId: active?.revision.id,
-    freshness: resumeEpoch,
     sessionBlocked,
   });
   const { modules, contributions, proposals, refresh: refreshModules, snapshot: moduleSnapshot } = moduleFeature;
   const knowledge = useKnowledge(
     coordinator,
-    { authorScope, projectId, projectReady: Boolean(project), sessionBlocked, freshness: resumeEpoch },
+    { authorScope, projectId, projectReady: Boolean(project), sessionBlocked },
     { revisionId: active?.revision.id, evidenceLoadKey: active?.evidenceLoadKey ?? 0 },
     { notice: setNotice },
   );
@@ -532,19 +534,21 @@ export function PersistenceWorkspace({
   }, [activeDocument, documentOutline, outlineReadyProject, project]);
   const moveTargets = useMemo(() => (activeDocument ? documentMoveTargets(documents, activeDocument) : []), [documents, activeDocument]);
   const moveTargetAvailable = !moveParent || moveTargets.some(target => target.id === moveParent);
-  const openCreation = useCallback((kind: 'project' | 'document') => {
-    setRequestedPanel({
-      id: 'outline',
-      sequence: ++panelRequestSequenceRef.current,
-      getFocusTarget: panel => {
-        const selector = kind === 'project' ? '.pg-library-create' : '.pg-library-create-document';
-        const details = panel.querySelector<HTMLDetailsElement>(selector);
-        if (!details) return undefined;
-        details.open = true;
-        return details.querySelector<HTMLInputElement>('input') ?? undefined;
-      },
-    });
-  }, []);
+  const openCreation = useCallback(
+    (kind: 'project' | 'document') => {
+      requestPanel({
+        id: 'outline',
+        getFocusTarget: panel => {
+          const selector = kind === 'project' ? '.pg-library-create' : '.pg-library-create-document';
+          const details = panel.querySelector<HTMLDetailsElement>(selector);
+          if (!details) return undefined;
+          details.open = true;
+          return details.querySelector<HTMLInputElement>('input') ?? undefined;
+        },
+      });
+    },
+    [requestPanel],
+  );
   const updateRouteSelection = useCallback((selection: { projectId: string; documentId: string } | null, replace: boolean) => {
     const nextPath = workspaceSelectionPath(mode, selection, window.location.search);
     const currentPath = `${window.location.pathname}${window.location.search}${window.location.hash}`;
@@ -626,7 +630,7 @@ export function PersistenceWorkspace({
     const onPageShow = (event: PageTransitionEvent) => {
       if (!pageWasHiddenRef.current && !event.persisted) return;
       pageWasHiddenRef.current = false;
-      setResumeEpoch(value => value + 1);
+      revalidateAfterReturn();
     };
     const beforeUnload = (event: BeforeUnloadEvent) => {
       const current = coordinator.readSession();
@@ -689,10 +693,20 @@ export function PersistenceWorkspace({
 
   // The view side of the coordinator's events. `document-opened` is raised synchronously in the step that applied
   // the document, so the route, the notice and the reading position follow the session before anything else runs.
+  const applyContinueRequest = useCallback((request: ContinueRequest): void => {
+    if (request.position.kind === 'reading') {
+      continueRequestRef.current = undefined;
+      setReadingPage(request.position.pageIndex);
+      setReading(true);
+    } else {
+      setReading(false);
+      setWritingContinue(request);
+    }
+  }, []);
   const onCoordinatorEvent = useEffectEvent((event: AuthoringEvent) => {
     switch (event.type) {
       case 'revalidation-requested':
-        setResumeEpoch(value => value + 1);
+        revalidateAll();
         return;
       case 'save-failure-reported':
         setSaveFailureDetail({ identity: event.identity, message: event.message });
@@ -720,6 +734,7 @@ export function PersistenceWorkspace({
             ? requested.position
             : undefined;
         if (event.intent !== undefined) setReading(position?.kind === 'reading');
+        if (requested && position) applyContinueRequest(requested);
         setEvidenceJump(undefined);
         if (event.recovery === 'stale-draft')
           setNotice('ブラウザーに保存された下書きのbase Revisionが変わっています。比較してから、どちらを使うか選んでください。');
@@ -823,22 +838,44 @@ export function PersistenceWorkspace({
   );
 
   // The open document is read again when its key changes, not when an unrelated list (the works' next page) is replaced.
-  // What is current is read when the effect runs, so only the key of the document and the freshness trigger are dependencies.
+  // A returning page or a coordinator request asks for the same read through `revalidateAll`.
   const projectKnown = projects.some(item => item.id === projectId);
-  const syncActiveDocument = useEffectEvent((signal: AbortSignal) => {
+  const headSyncable =
+    !sessionBlocked && Boolean(journal) && projectKnown && Boolean(projectId) && Boolean(documentId) && !explicitRouteDocumentUnavailable;
+  const headControllerRef = useRef<AbortController | null>(null);
+  const syncActiveDocument = useCallback((): void => {
+    headControllerRef.current?.abort();
+    headControllerRef.current = null;
+    if (!headSyncable) return;
+    const controller = new AbortController();
+    headControllerRef.current = controller;
     const current = coordinator.readSession();
     if (current?.document.id === documentId && current.document.projectId === projectId) {
-      void revalidateActiveDocument(signal);
+      void revalidateActiveDocument(controller.signal);
     } else {
       void reopenDocument(documentId);
     }
-  });
+  }, [coordinator, documentId, headSyncable, projectId, reopenDocument, revalidateActiveDocument]);
+  const syncOnKeyChange = useEffectEvent(syncActiveDocument);
   useEffect(() => {
-    if (sessionBlocked || !journal || !projectKnown || !projectId || !documentId || explicitRouteDocumentUnavailable) return;
-    const controller = new AbortController();
-    syncActiveDocument(controller.signal);
-    return () => controller.abort();
-  }, [coordinator, documentId, explicitRouteDocumentUnavailable, journal, projectId, projectKnown, resumeEpoch, sessionBlocked]);
+    if (!headSyncable) return;
+    syncOnKeyChange();
+    return () => {
+      headControllerRef.current?.abort();
+      headControllerRef.current = null;
+    };
+  }, [coordinator, documentId, explicitRouteDocumentUnavailable, journal, projectId, projectKnown, sessionBlocked, headSyncable]);
+
+  // The page returned or the open document was revalidated: every read that follows the page's freshness is
+  // requested directly, in the order the screen shows them, instead of through a counter that effects would notice.
+  const revalidateAll = useCallback((): void => {
+    library.revalidate();
+    outline.refresh();
+    moduleFeature.revalidate();
+    knowledge.revalidate();
+    syncActiveDocument();
+  }, [knowledge.revalidate, library.revalidate, moduleFeature.revalidate, outline.refresh, syncActiveDocument]);
+  const revalidateAfterReturn = useEffectEvent(revalidateAll);
 
   // A manual save is a request to the machine. Whether it is accepted (protected generation, no conflict,
   // not already saving, authenticated) is the machine's guard; the answer is read from its projection.
@@ -1174,7 +1211,9 @@ export function PersistenceWorkspace({
   const beginSelection = useCallback(() => {
     const intent = coordinator.beginSelection();
     continueRequestRef.current = undefined;
+    setWritingContinue(undefined);
     setPendingContinue(undefined);
+    setEvidenceJump(undefined);
     return intent;
   }, [coordinator]);
 
@@ -1205,32 +1244,18 @@ export function PersistenceWorkspace({
       }
       if (result.error !== undefined) setPageError(result.error instanceof Error ? result.error.message : '文書を開けませんでした。');
       if (!result.opened && continueRequestRef.current?.intent === intent) continueRequestRef.current = undefined;
-      if (result.opened && position && result.current) setRequestedPanel({ id: 'editor', sequence: ++panelRequestSequenceRef.current });
+      // A document that was already open raises no opening event: the request is applied here.
+      const requested = continueRequestRef.current;
+      if (alreadyOpen && result.opened && result.current && requested?.intent === intent) applyContinueRequest(requested);
+      if (result.opened && position && result.current) requestPanel({ id: 'editor' });
       return result.opened && result.current;
     },
-    [beginSelection, coordinator, documentId, projectId],
+    [applyContinueRequest, beginSelection, coordinator, documentId, projectId],
   );
 
-  const requestedContinue = continueRequestRef.current;
-  const activeContinue =
-    requestedContinue?.projectId === active?.document.projectId &&
-    requestedContinue?.documentId === active?.document.id &&
-    coordinator.isSelectionCurrent(requestedContinue?.intent ?? -1)
-      ? requestedContinue
-      : undefined;
-  useEffect(() => {
-    if (!activeContinue || continueRequestRef.current !== activeContinue || coordinator.isSessionBlocked()) return;
-    if (activeContinue.position.kind === 'reading') {
-      continueRequestRef.current = undefined;
-      setReadingPage(activeContinue.position.pageIndex);
-      setReading(true);
-    } else {
-      setReading(false);
-    }
-  }, [activeContinue, coordinator]);
   const consumeWritingContinue = useCallback(
     (position: ManuscriptPosition) => {
-      const request = continueRequestRef.current;
+      const request = writingContinue;
       const current = coordinator.readSession();
       if (
         !request ||
@@ -1242,9 +1267,10 @@ export function PersistenceWorkspace({
       )
         return false;
       continueRequestRef.current = undefined;
+      setWritingContinue(undefined);
       return true;
     },
-    [coordinator],
+    [coordinator, writingContinue],
   );
 
   const beforeLegacyImport = useCallback(async (): Promise<void> => {
@@ -1471,7 +1497,7 @@ export function PersistenceWorkspace({
       await documentEvidence.reload();
       setSelectedEvidenceId(created.anchor.id);
       setNotice(`Text Anchorを保存しました: ${created.quote}`);
-      setRequestedPanel({ id: 'inspector', sequence: ++panelRequestSequenceRef.current });
+      requestPanel({ id: 'inspector' });
     } catch (error) {
       setPageError(error instanceof Error ? error.message : 'Text Anchorを保存できませんでした。');
     }
@@ -1529,14 +1555,14 @@ export function PersistenceWorkspace({
         return;
       case 'reload':
         if (result.newerHead) setNotice('復元は保存済みです。その後に更新された最新版を読み込みます。');
-        setResumeEpoch(value => value + 1);
+        revalidateAll();
         return;
       case 'failed':
         if (result.phase === 'conflict-readback')
           setPageError(result.error instanceof Error ? result.error.message : '競合した最新Revisionを確認できませんでした。');
         else {
           setPageError('Revisionの復元結果を確認できませんでした。最新の履歴を再確認してください。');
-          setResumeEpoch(value => value + 1);
+          revalidateAll();
         }
         return;
       case 'refused': {
@@ -1628,7 +1654,7 @@ export function PersistenceWorkspace({
       if (!(await selectDocument(target.id))) throw new Error('回復JournalまたはIMEを確認できないため、参照先を開けませんでした。');
       // Search and terminology may be shown in another workspace tab. Reveal the
       // selected manuscript through the existing guarded panel request path.
-      setRequestedPanel({ id: 'editor', sequence: ++panelRequestSequenceRef.current });
+      requestPanel({ id: 'editor' });
     },
     [documents, moduleSnapshot, projectId, selectDocument],
   );
@@ -1638,29 +1664,6 @@ export function PersistenceWorkspace({
       revealed ? '現在のRevisionの根拠箇所を選択しました。' : '原稿またはRevisionが変わっているため、根拠の位置は再確認してください。',
     );
   }, []);
-
-  useEffect(() => {
-    if (!evidenceJump) return;
-    if (evidenceJump.projectId !== projectId || evidenceJump.documentId !== documentId) {
-      setEvidenceJump(undefined);
-      return;
-    }
-    if (active?.document.id !== evidenceJump.documentId) return;
-    if (!evidenceJump.positionConfirmed) {
-      setEvidenceJump(undefined);
-      setNotice('現在位置が未確定の根拠です。本文の位置を再確認してください。');
-      return;
-    }
-    if (
-      active.revision.id !== evidenceJump.revisionId ||
-      saveProjection.dirty ||
-      saveProjection.conflictRevisionId !== undefined ||
-      coordinator.readSession()?.markdown !== active.revision.markdown
-    ) {
-      setEvidenceJump(undefined);
-      setNotice('原稿またはRevisionが変わっているため、根拠の位置は再確認してください。');
-    }
-  }, [evidenceJump, projectId, documentId, active, coordinator, saveProjection.dirty, saveProjection.conflictRevisionId]);
 
   async function openNodeEvidence(item: {
     anchor: Pick<PersistenceAnchorView['anchor'], 'projectId' | 'documentId' | 'revisionId' | 'fromUtf16' | 'toUtf16' | 'status'>;
@@ -1677,7 +1680,12 @@ export function PersistenceWorkspace({
     if (!(await selectDocument(anchor.documentId))) return;
     if (coordinator.selection()?.projectId !== project.id || coordinator.selection()?.documentId !== anchor.documentId) return;
     setReading(false);
-    setRequestedPanel({ id: 'editor', sequence: ++panelRequestSequenceRef.current });
+    requestPanel({ id: 'editor' });
+    // An evidence whose position is not confirmed is reported here; a request is made only for one that can be revealed.
+    if (!(anchor.status === 'confirmed' && anchor.toUtf16 > anchor.fromUtf16 && Boolean(quote))) {
+      setNotice('現在位置が未確定の根拠です。本文の位置を再確認してください。');
+      return;
+    }
     setEvidenceJump({
       projectId: project.id,
       documentId: anchor.documentId,
@@ -1685,7 +1693,7 @@ export function PersistenceWorkspace({
       from: anchor.fromUtf16,
       to: anchor.toUtf16,
       quote,
-      positionConfirmed: anchor.status === 'confirmed' && anchor.toUtf16 > anchor.fromUtf16 && Boolean(quote),
+      positionConfirmed: true,
     });
   }
 
@@ -1948,7 +1956,7 @@ export function PersistenceWorkspace({
               } else {
                 if (!editor.revealOffset(offset)) return;
               }
-              setRequestedPanel({ id: 'editor', sequence: ++panelRequestSequenceRef.current });
+              requestPanel({ id: 'editor' });
             }}
             onZoom={outline.view.setZoomRoot}
             onRename={(id, title) => {
@@ -2376,7 +2384,14 @@ export function PersistenceWorkspace({
                 editorPositionRef.current = read;
                 resume.onWritingPosition(active.document.id, read);
               }}
-              requestedPosition={!reading && activeContinue?.position.kind === 'writing' ? activeContinue.position : undefined}
+              requestedPosition={
+                !reading &&
+                writingContinue?.position.kind === 'writing' &&
+                writingContinue.projectId === active.document.projectId &&
+                writingContinue.documentId === active.document.id
+                  ? writingContinue.position
+                  : undefined
+              }
               consumeRequestedPosition={consumeWritingContinue}
               onSelectionChange={selection => {
                 textSelectionRef.current = selection;
@@ -3001,7 +3016,7 @@ export function PersistenceWorkspace({
         status={loading && <p role="status">PostgreSQLの状態を読み込んでいます。</p>}
         workspaceScope={`postgres:${authorScope}`}
         panels={panels}
-        requestedPanel={requestedPanel}
+        commands={workspaceCommands}
         beforeLayoutChange={protectTransition}
       />
     </div>
