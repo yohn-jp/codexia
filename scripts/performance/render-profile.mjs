@@ -13,14 +13,15 @@ import { resolve, join } from 'node:path';
 import { chromium } from '@playwright/test';
 import { tsImport } from 'tsx/esm/api';
 import { distribution } from './common.mjs';
+import { assertCompleteProfile, parseRenderProfileArgs } from './render-profile-args.mjs';
 import { manuscriptEditor, selectManuscriptProject, openManuscriptScene, expectServerSaved } from '../../tests/e2e/postgres-fixture.ts';
 
-const args = process.argv.slice(2);
-const [datasetPathArg, output] = args;
+const { dataset: datasetPathArg, output, runs } = parseRenderProfileArgs(process.argv.slice(2));
 const datasetPath = resolve(datasetPathArg);
-const runs = Number(args[args.indexOf('--runs') + 1] || 1);
 const dataset = JSON.parse(await readFile(join(datasetPath, 'dataset.json'), 'utf8'));
 const scenarioScene = dataset.datasetId === 'long-form' ? 2 : 0; // 1 MiB scene for long-form, 1 KiB for small
+// Longest debounce of the deferred work (resume position: 400 ms local, 2 s server) plus margin.
+const DEFERRED_SETTLE_MS = 2600;
 const TYPED = 40, MOVES = 40, SELECTS = 40;
 
 function installRenderProbe() {
@@ -121,7 +122,11 @@ try {
         result.cpuProfiles[name] = [...rows].sort((a, b) => b[1] - a[1]).slice(0, 30).map(([k, ms]) => [k, Math.round(ms)]);
       }
       const elapsed = Date.now() - t0;
-      await page.waitForTimeout(400); // trailing deferred projections/timers are part of the operation
+      // Critical path: the operation interval. Deferred work (debounced resume position 400 ms / 2 s, projections) runs
+      // afterwards; wait past the longest debounce so its total cost is inside the measurement, and report both.
+      const critical = await metric();
+      const criticalProbe = await page.evaluate(() => { const p = window.__render; return { commits: p.commits.length, renders: Object.values(p.renders).reduce((a, b) => a + b, 0) }; });
+      await page.waitForTimeout(DEFERRED_SETTLE_MS);
       const after = await metric();
       const data = await page.evaluate(() => { const p = window.__render; p.active = false; return structuredClone({ commits: p.commits, renders: p.renders, longTasks: p.longTasks, inputs: p.inputs }); });
       const frames = data.inputs.map(i => i.frameMs).filter(Number.isFinite);
@@ -130,7 +135,11 @@ try {
         commitsPerEvent: perEvent ? data.commits.length / perEvent : null,
         renders: data.renders,
         rendersTotal: Object.values(data.renders).reduce((a, b) => a + b, 0),
+        // scriptDurationMs and commits/renders are totals including deferred work; critical* end with the operation.
         scriptDurationMs: (after.ScriptDuration - before.ScriptDuration) * 1000,
+        criticalScriptDurationMs: (critical.ScriptDuration - before.ScriptDuration) * 1000,
+        deferredScriptDurationMs: (after.ScriptDuration - critical.ScriptDuration) * 1000,
+        criticalCommits: criticalProbe.commits, criticalRenders: criticalProbe.renders,
         taskDurationMs: (after.TaskDuration - before.TaskDuration) * 1000,
         layoutDurationMs: (after.LayoutDuration - before.LayoutDuration) * 1000,
         recalcStyleMs: (after.RecalcStyleDuration - before.RecalcStyleDuration) * 1000,
@@ -177,6 +186,7 @@ try {
     report.results.push(result);
     await context.close();
   }
+  assertCompleteProfile(report);
   report.status = 'complete';
 } catch (error) {
   report.status = 'failed'; report.error = { message: error.message, stack: error.stack }; process.exitCode = 1;
