@@ -745,3 +745,103 @@ test('a confirmed operation that could not rebase its session never makes the ma
   assert.equal(projection().save, 'saving');
   actor.stop();
 });
+
+test('a recovered operation is replayed only after its draft is protected and when no conflict stands', async () => {
+  const unprotected = harness();
+  unprotected.actor.send({
+    type: 'RECOVERY.READY',
+    identity: docA,
+    recovery: 'pending-save',
+    generation: 5,
+    draftProtected: false,
+    operationId: 'op-r',
+  });
+  assert.equal(unprotected.saves.length, 0, 'not sent before the journal protects it');
+  unprotected.protects.at(-1)?.result.resolve('protected');
+  await unprotected.flush();
+  assert.equal(unprotected.saves.length, 1);
+  unprotected.actor.stop();
+
+  const conflicted = harness();
+  conflicted.actor.send({
+    type: 'RECOVERY.READY',
+    identity: docA,
+    recovery: 'pending-save',
+    generation: 1,
+    draftProtected: true,
+    operationId: 'op-r',
+    conflictRevisionId: 'rev-9',
+  });
+  await conflicted.flush();
+  assert.equal(conflicted.saves.length, 0);
+  assert.equal(conflicted.projection().conflictRevisionId, 'rev-9');
+  conflicted.actor.stop();
+});
+
+test('a repeated recovery report does not re-send an operation the document already settled', async () => {
+  const { actor, clock, saves, flush } = harness();
+  const ready = {
+    type: 'RECOVERY.READY',
+    identity: docA,
+    recovery: 'pending-save',
+    generation: 1,
+    draftProtected: true,
+    operationId: 'op-r',
+  } as const;
+  actor.send(ready);
+  actor.send(ready);
+  await flush();
+  assert.equal(saves.length, 1);
+  saves[0]?.result.resolve({ kind: 'confirmed', rebase: { generation: 1, dirty: false, protection: 'protected' } });
+  await flush();
+  actor.send(ready);
+  clock.increment(AUTOSAVE_MS * 5);
+  await flush();
+  assert.equal(saves.length, 1);
+  actor.stop();
+});
+
+test('a navigation request delivered twice protects once', () => {
+  const { actor, navigations, open } = harness();
+  open();
+  const request = { type: 'NAVIGATION.REQUESTED', requestId: 'r1', intent: 1 } as const;
+  actor.send(request);
+  actor.send(request);
+  assert.equal(navigations.length, 1);
+  actor.stop();
+});
+
+test('resolving a conflict while a save is in flight keeps the operation and its receipt', async () => {
+  const { actor, clock, saves, projection, editProtected, flush, open } = harness();
+  open();
+  await editProtected(docA, 1);
+  clock.increment(AUTOSAVE_MS);
+  await flush();
+  actor.send({ type: 'SAVE.CONFLICT.OBSERVED', identity: docA, revisionId: 'rev-2' });
+  actor.send({ type: 'SAVE.CONFLICT.RESOLVED', identity: docA });
+  saves[0]?.result.resolve({ kind: 'confirmed', rebase: { generation: 1, dirty: false, protection: 'protected' } });
+  await flush();
+  clock.increment(AUTOSAVE_MS * 5);
+  await flush();
+  assert.equal(saves.length, 1);
+  assert.equal(projection().dirty, false);
+  actor.stop();
+});
+
+test('a rebase from a confirmed receipt keeps an explicit-save decision made while it was in flight', async () => {
+  const { actor, clock, saves, protects, projection, editProtected, flush, open } = harness();
+  open();
+  await editProtected(docA, 1);
+  clock.increment(AUTOSAVE_MS);
+  await flush();
+  actor.send({ type: 'SESSION.REPLACED', identity: docA, generation: 2, dirty: true, protection: 'pending', explicitSaveRequired: true });
+  protects.at(-1)?.result.resolve('protected');
+  await flush();
+  saves[0]?.result.resolve({ kind: 'confirmed', rebase: { generation: 2, dirty: true, protection: 'protected' } });
+  await flush();
+  clock.increment(AUTOSAVE_MS * 5);
+  await flush();
+  assert.equal(saves.length, 1, 'still needs the author to save explicitly');
+  assert.equal(projection().explicitSaveRequired, true);
+  actor.stop();
+});
