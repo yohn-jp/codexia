@@ -1,7 +1,7 @@
 import type { ChangeSet, ChangeSetOperation, SaveEvidenceAnchorCommand } from '@codexia/persistence-contracts';
 import { useActorRef, useSelector } from '@xstate/react';
 import type { ReactNode } from 'react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type AuthorReviewFeedItem, api } from '../api';
 import { ApiError } from '../api-error';
 import { Button } from '../ui/Button';
@@ -470,7 +470,9 @@ export function NativeChangeSetReview({
   const sequence = useRef(0);
   const loadedRequest = useRef(requestedChangeSetId);
   const projectIdRef = useRef(projectId);
-  projectIdRef.current = projectId;
+  useLayoutEffect(() => {
+    projectIdRef.current = projectId;
+  }, [projectId]);
   const notifiedApplications = useRef(new Set<string>());
 
   const load = useCallback(
