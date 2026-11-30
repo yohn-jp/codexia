@@ -1015,11 +1015,6 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     | { kind: 'edited-during-import' }
     | { kind: 'protection-failed'; error: PersistenceSaveProjection['error'] };
 
-  const _nextFrame = () =>
-    new Promise<void>(resolve =>
-      typeof requestAnimationFrame === 'function' ? requestAnimationFrame(() => resolve()) : setTimeout(resolve, 0),
-    );
-
   /**
    * Replaces the open text with the old Draft's, once. The machine decides whether the document is settled enough and
    * holds saving off meanwhile; if the imported text cannot be protected, the previous text is put back.
