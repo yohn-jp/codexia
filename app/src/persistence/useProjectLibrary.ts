@@ -3,6 +3,7 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { api } from '../api';
 import { parseApplicationLocation } from '../application/navigation';
 import type { WorkspaceAuthoringCoordinator } from './authoring-composition';
+import { createLatestRead } from './latest-read';
 
 /**
  * The library feature. It owns the read state of the author's works: the loaded pages, whether the first page
@@ -49,8 +50,9 @@ export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, sc
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [error, setError] = useState('');
   const pageControllerRef = useRef<AbortController | null>(null);
-  // A change of the selected work ends the results that were still on their way for the previous one.
-  const projectEpochRef = useRef(0);
+  // Which read of a work's record may still be adopted. A page read, a newer reload, a change of the selected work,
+  // a lost session or an unmount ends the older ones.
+  const [recordReads] = useState(createLatestRead);
 
   const onSuggested = useEffectEvent(listeners.onSuggested);
 
@@ -71,6 +73,7 @@ export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, sc
         pageControllerRef.current = null;
       };
     }
+    recordReads.begin();
     setPageLoading(true);
     void api
       .persistenceProjectPage(200, undefined, controller.signal)
@@ -93,13 +96,15 @@ export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, sc
       pageControllerRef.current?.abort();
       pageControllerRef.current = null;
     };
-  }, [coordinator, freshness, sessionBlocked]);
+  }, [coordinator, freshness, sessionBlocked, recordReads]);
 
   const known = projects.some(candidate => candidate.id === projectId);
   // The selected work may not be on a loaded page (a deep link): it is read by its own key.
-  useEffect(() => {
-    projectEpochRef.current += 1;
-  }, [projectId]);
+  useEffect(
+    () => () => recordReads.invalidate(),
+    // The selected work, the session and the freshness of the page are the key of a record read.
+    [projectId, sessionBlocked, freshness, recordReads],
+  );
   useEffect(() => {
     if (sessionBlocked || !projectId || known) return;
     const controller = new AbortController();
@@ -129,6 +134,7 @@ export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, sc
     pageControllerRef.current?.abort();
     const controller = new AbortController();
     pageControllerRef.current = controller;
+    recordReads.begin();
     setPageLoading(true);
     void api
       .persistenceProjectPage(200, cursor, controller.signal)
@@ -152,7 +158,7 @@ export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, sc
         if (pageControllerRef.current === controller) pageControllerRef.current = null;
         if (!controller.signal.aborted) setPageLoading(false);
       });
-  }, [coordinator, listeners, nextCursor, pageLoading, pageReady]);
+  }, [coordinator, listeners, nextCursor, pageLoading, pageReady, recordReads]);
 
   const upsert = useCallback((project: PersistenceProject) => {
     setProjects(current =>
@@ -160,16 +166,19 @@ export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, sc
     );
   }, []);
 
-  const reload = useCallback(async (target: string): Promise<void> => {
-    const epoch = projectEpochRef.current;
-    try {
-      const { project } = await api.persistenceProject(target);
-      if (projectEpochRef.current !== epoch) return;
-      setProjects(current => current.map(item => (item.id === target ? project : item)));
-    } catch (cause) {
-      if (projectEpochRef.current === epoch) throw cause;
-    }
-  }, []);
+  const reload = useCallback(
+    async (target: string): Promise<void> => {
+      const ticket = recordReads.begin();
+      try {
+        const { project } = await api.persistenceProject(target);
+        if (!ticket.isCurrent() || coordinator.isSessionBlocked()) return;
+        setProjects(current => current.map(item => (item.id === target ? project : item)));
+      } catch (cause) {
+        if (ticket.isCurrent() && !coordinator.isSessionBlocked()) throw cause;
+      }
+    },
+    [coordinator, recordReads],
+  );
 
   return { projects, pageReady, pageLoading, nextCursor, error, loadMore, upsert, reload };
 }

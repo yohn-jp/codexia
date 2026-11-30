@@ -2,6 +2,7 @@ import type { Document as PersistenceDocument } from '@codexia/persistence-contr
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { api } from '../api';
 import type { WorkspaceAuthoringCoordinator } from './authoring-composition';
+import { createLatestRead } from './latest-read';
 
 /**
  * The Outline feature. It owns the document list of the open project (what the outline shows and what the
@@ -83,10 +84,8 @@ export function useOutline(coordinator: WorkspaceAuthoringCoordinator, scope: Ou
   const loadedProjectRef = useRef<string | null>(null);
   const lastExpandedRef = useRef('');
   const controllerRef = useRef<AbortController | null>(null);
-  // The newest read of the list. It stays after that read settled, so its result can still be adopted later.
-  const newestRef = useRef<AbortController | null>(null);
-  // A change of the project ends every result that was still on its way for the previous one.
-  const projectEpochRef = useRef(0);
+  // Which read of the list may still be adopted. See `createLatestRead`.
+  const [latest] = useState(createLatestRead);
 
   const onStart = useEffectEvent(listeners.onStart);
   const onLoaded = useEffectEvent(listeners.onLoaded);
@@ -98,13 +97,8 @@ export function useOutline(coordinator: WorkspaceAuthoringCoordinator, scope: Ou
       controllerRef.current?.abort();
       const controller = new AbortController();
       controllerRef.current = controller;
-      newestRef.current = controller;
-      const epoch = projectEpochRef.current;
-      const isNewest = () =>
-        newestRef.current === controller &&
-        !controller.signal.aborted &&
-        projectEpochRef.current === epoch &&
-        !coordinator.isSessionBlocked();
+      const ticket = latest.begin();
+      const isNewest = () => ticket.isCurrent() && !controller.signal.aborted && !coordinator.isSessionBlocked();
       setLoading(true);
       return api
         .persistenceDocuments(target, undefined, controller.signal)
@@ -135,7 +129,7 @@ export function useOutline(coordinator: WorkspaceAuthoringCoordinator, scope: Ou
           }
         });
     },
-    [coordinator],
+    [coordinator, latest],
   );
 
   const start = useCallback(() => {
@@ -167,15 +161,15 @@ export function useOutline(coordinator: WorkspaceAuthoringCoordinator, scope: Ou
       controllerRef.current?.abort();
       controllerRef.current = null;
       // A read that settled but was not adopted yet is not adopted after the key changed or the session was lost.
-      newestRef.current = null;
+      latest.invalidate();
     };
-  }, [start, freshness, sessionBlocked]);
+  }, [start, freshness, sessionBlocked, latest]);
 
   useEffect(
     () => () => {
-      projectEpochRef.current += 1;
+      latest.invalidate();
     },
-    [projectId],
+    [projectId, latest],
   );
 
   const refresh = useCallback(() => {

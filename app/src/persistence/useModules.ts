@@ -42,6 +42,8 @@ interface ModuleRead {
   /** The document and head the snapshot was read for. */
   readonly documentId: string | undefined;
   readonly revisionId: string | undefined;
+  /** The freshness of the page the read was started for. */
+  readonly freshness: number;
   readonly modules: ModuleStatus[];
   readonly contributions: UiContribution[];
   readonly read: EditorSnapshotRead;
@@ -63,13 +65,14 @@ export function useModules(
   const controllerRef = useRef<AbortController | null>(null);
   // The project this feature is bound to now. A refresh requested by a panel of another project is ignored, so it
   // cannot abandon the read that belongs to the open one.
-  const liveProjectRef = useRef(projectId);
+  const liveRef = useRef({ projectId, freshness });
   useEffect(() => {
-    liveProjectRef.current = projectId;
+    liveRef.current = { projectId, freshness };
   });
 
   const refresh = useCallback(async (): Promise<void> => {
-    if (liveProjectRef.current !== projectId) return;
+    if (liveRef.current.projectId !== projectId) return;
+    const startedFor = liveRef.current.freshness;
     controllerRef.current?.abort();
     controllerRef.current = null;
     if (!projectId) {
@@ -105,6 +108,7 @@ export function useModules(
         authorScope,
         documentId: openDocumentId,
         revisionId: openRevisionId,
+        freshness: startedFor,
         modules: statuses,
         contributions: catalog,
         read,
@@ -119,6 +123,14 @@ export function useModules(
     }
   }, [coordinator, projectId, authorScope]);
 
+  // A lost session ends what was read under it: after the same author resumes nothing of it is offered again,
+  // and the read that follows the resume provides the modules, the snapshot and the proposals.
+  useEffect(() => {
+    if (!sessionBlocked) return;
+    setLoaded(null);
+    setErrorState(null);
+  }, [sessionBlocked]);
+
   // The read follows its key. Leaving the key, or unmounting, abandons the read that is still waiting.
   // `journal`, `documentId`, `revisionId`, `freshness` and `sessionBlocked` are the parts of the key that
   // do not appear in `refresh` but decide when the modules are read again.
@@ -132,10 +144,11 @@ export function useModules(
   }, [refresh, journal, documentId, revisionId, freshness, sessionBlocked]);
 
   // What is read per project and author (statuses, contributions, proposals) is shown for that project and author
-  // only, and not while the session is lost. The snapshot is bound to the document and head it was read for: for
-  // another document or head it is not offered, and the panels wait for the read that follows the change.
+  // only, and not while the session is lost. The snapshot is bound to the document, the head and the freshness it was read for: for
+  // another document, head or revalidation it is not offered, and the panels wait for the read that follows the change.
   const current = loaded && !sessionBlocked && loaded.projectId === projectId && loaded.authorScope === authorScope ? loaded : null;
-  const snapshotFits = current && current.documentId === documentId && current.revisionId === revisionId ? current : null;
+  const snapshotFits =
+    current && current.documentId === documentId && current.revisionId === revisionId && current.freshness === freshness ? current : null;
   return {
     modules: current?.modules ?? NO_MODULES,
     contributions: current?.contributions ?? NO_CONTRIBUTIONS,
