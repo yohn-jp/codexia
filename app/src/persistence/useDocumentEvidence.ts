@@ -106,7 +106,6 @@ export function useDocumentEvidence(
   const openProjectId = open?.projectId;
   const openDocumentId = open?.documentId;
   // The read follows the open document. Leaving it, losing the session or unmounting abandons the read.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the open document is the key of the read
   useEffect(() => {
     if (!openDocumentId || sessionBlocked) {
       abandon();

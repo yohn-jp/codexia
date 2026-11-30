@@ -89,6 +89,7 @@ import { workspaceSelectionPath, writeWorkspaceSelection } from './selection';
 import { useDocumentEvidence } from './useDocumentEvidence';
 import { useKnowledge, visibleNodeEvidence } from './useKnowledge';
 import { useModules } from './useModules';
+import { useOutline } from './useOutline';
 import { useRevisionHistory } from './useRevisionHistory';
 
 type ActiveDocument = PersistenceActiveDocument<DocumentEvidenceState>;
@@ -343,7 +344,6 @@ export function PersistenceWorkspace({
   const authorScope = coordinator.authorScope;
   const textSelectionRef = useRef<{ from: number; to: number; text: string } | null>(null);
   const pageWasHiddenRef = useRef(false);
-  const loadedDocumentsProjectRef = useRef<string | null>(null);
   const [reading, setReading] = useState(false);
   const [printSnapshot, setPrintSnapshot] = useState<{ documentId: string; generation: number; markdown: string } | null>(null);
   const [readingDirection, setReadingDirection] = useState<'horizontal' | 'vertical'>('horizontal');
@@ -364,18 +364,11 @@ export function PersistenceWorkspace({
   const [projectPageLoading, setProjectPageLoading] = useState(false);
   const [projectNextCursor, setProjectNextCursor] = useState<string | null>(null);
   const projectPageSequenceRef = useRef(0);
-  const [nativeOutlineEpoch, setNativeOutlineEpoch] = useState(0);
   const [nativeReviewRequest, setNativeReviewRequest] = useState<{ projectId: string; changeSetId: string }>();
   const projectIdRef = useRef(projectId);
   projectIdRef.current = projectId;
-  const [documents, setDocuments] = useState<PersistenceDocument[]>([]);
   const structureMutationRef = useRef(false);
-  const [collapsedDocumentIds, setCollapsedDocumentIds] = useState<Set<string>>(() => new Set());
-  const [outlineQuery, setOutlineQuery] = useState('');
-  const [outlineZoomRoot, setOutlineZoomRoot] = useState<string | null>(null);
-  const [outlineFocusedId, setOutlineFocusedId] = useState('');
   const [documentId, setDocumentId] = useState('');
-  const lastOutlineSelectionRef = useRef('');
   const [evidenceJump, setEvidenceJump] = useState<EvidenceJump>();
   // The open document as the coordinator projects it. The coordinator's session is the only writer; text typed
   // since the last projection is read with `coordinator.readSession()`.
@@ -426,8 +419,7 @@ export function PersistenceWorkspace({
     idempotencyKey: string;
   } | null>(null);
   const [resumeEpoch, setResumeEpoch] = useState(0);
-  const [loadingWorkspace, setLoading] = useState(false);
-  const loading = loadingWorkspace || loadingDocument;
+  const [busy, setBusy] = useState(false);
   const [workTransferBusy, setWorkTransferBusy] = useState(false);
   const [workTransferStatus, setWorkTransferStatus] = useState('');
   const openWorkExportAbort = useRef<AbortController | null>(null);
@@ -436,8 +428,6 @@ export function PersistenceWorkspace({
     if (element === null) openWorkExportAbort.current?.abort();
   }, []);
   const [pageError, setPageError] = useState('');
-  const [outlineError, setOutlineError] = useState('');
-  const [outlineReadyProject, setOutlineReadyProject] = useState('');
   const [notice, setNotice] = useState('');
   const [projectTitle, setProjectTitle] = useState('');
   const [documentKind, setDocumentKind] = useState('scene');
@@ -449,6 +439,34 @@ export function PersistenceWorkspace({
   const [selectedEvidenceId, setSelectedEvidenceId] = useState('');
   const [requestedPanel, setRequestedPanel] = useState<WorkspacePanelRequest>();
 
+  const outline = useOutline(
+    coordinator,
+    { projectId, sessionBlocked, freshness: resumeEpoch, selectedDocumentId: documentId },
+    {
+      onStart: (startedProjectId, changed) => {
+        if (!startedProjectId) {
+          setDocumentId('');
+          closeActiveDocument();
+          return;
+        }
+        setPageError('');
+        if (changed) closeActiveDocument();
+      },
+      onLoaded: (loadedProjectId, loaded) => {
+        const openDocumentId =
+          coordinator.readSession()?.document.projectId === loadedProjectId ? coordinator.readSession()?.document.id : null;
+        const stored = coordinator.selection();
+        setDocumentId(current => {
+          if (current && (current === openDocumentId || loaded.some(item => item.id === current))) return current;
+          if (explicitRouteDocumentId && loadedProjectId === stored?.projectId && explicitRouteDocumentId === stored.documentId)
+            return explicitRouteDocumentId;
+          return loaded.find(item => loadedProjectId === stored?.projectId && item.id === stored.documentId)?.id ?? loaded[0]?.id ?? '';
+        });
+      },
+    },
+  );
+  const { documents, readyProject: outlineReadyProject, error: outlineError } = outline;
+  const loading = outline.loading || busy || loadingDocument;
   const resume = useRecentActivityResume({
     binding: projectId
       ? { projectId, authorScope, projectScopeKey: projectId, documentId, viewTarget: reading ? 'reading' : 'writing' }
@@ -493,22 +511,28 @@ export function PersistenceWorkspace({
   const openDocumentMissingFromOutline = active?.document.projectId === projectId && outlineReadyProject === projectId && !selectedDocument;
   const canCreateDocument = outlineReadyProject === projectId && !!projectId && documents.length < 999;
   const documentOutline = useMemo(() => buildDocumentOutline(documents), [documents]);
-  const filteredDocumentOutline = useMemo(() => filterDocumentOutline(documentOutline, outlineQuery), [documentOutline, outlineQuery]);
-  const zoomNode = useMemo(
-    () => (outlineZoomRoot ? findOutlineNode(documentOutline, outlineZoomRoot) : null),
-    [documentOutline, outlineZoomRoot],
+  const filteredDocumentOutline = useMemo(
+    () => filterDocumentOutline(documentOutline, outline.view.query),
+    [documentOutline, outline.view.query],
   );
-  const zoomResults = useMemo(() => (zoomNode ? filterDocumentOutline([zoomNode], outlineQuery) : []), [zoomNode, outlineQuery]);
+  const zoomNode = useMemo(
+    () => (outline.view.zoomRoot ? findOutlineNode(documentOutline, outline.view.zoomRoot) : null),
+    [documentOutline, outline.view.zoomRoot],
+  );
+  const zoomResults = useMemo(
+    () => (zoomNode ? filterDocumentOutline([zoomNode], outline.view.query) : []),
+    [zoomNode, outline.view.query],
+  );
   const visibleDocumentOutline = zoomNode ? zoomResults : filteredDocumentOutline;
   const outlineTreeItems = useMemo(
     () => buildOutlineTreeItems(visibleDocumentOutline, active?.document.projectId === projectId ? active : null),
     [visibleDocumentOutline, active?.document.id, active?.document.projectId, active?.markdown, projectId],
   );
   const outlineFocusId =
-    findOutlineTreeItem(outlineTreeItems, outlineFocusedId)?.id ??
+    findOutlineTreeItem(outlineTreeItems, outline.view.focusedId)?.id ??
     findOutlineTreeItem(outlineTreeItems, documentId)?.id ??
     firstOutlineNodeId(visibleDocumentOutline);
-  const zoomAncestors = outlineZoomRoot ? (outlineAncestors(documentOutline, outlineZoomRoot) ?? []) : [];
+  const zoomAncestors = outline.view.zoomRoot ? (outlineAncestors(documentOutline, outline.view.zoomRoot) ?? []) : [];
   const activeDocument = active?.document;
   const writingContext = useMemo(() => {
     const ancestors =
@@ -534,34 +558,6 @@ export function PersistenceWorkspace({
       },
     });
   }, []);
-  useEffect(() => {
-    if (!documentId || !projectId) {
-      lastOutlineSelectionRef.current = '';
-      return;
-    }
-    const byId = new Map<string, PersistenceDocument>(
-      documents.filter(document => document.projectId === projectId).map(document => [document.id, document]),
-    );
-    const selected = byId.get(documentId);
-    if (!selected) return; // A route can select a document before the list arrives.
-    const ancestors: string[] = [];
-    const visited = new Set<string>([documentId]);
-    let parent = selected.parentId ? byId.get(selected.parentId) : undefined;
-    while (parent && !visited.has(parent.id)) {
-      ancestors.push(parent.id);
-      visited.add(parent.id);
-      parent = parent.parentId ? byId.get(parent.parentId) : undefined;
-    }
-    const selection = JSON.stringify([projectId, documentId, ancestors]);
-    if (lastOutlineSelectionRef.current === selection) return;
-    lastOutlineSelectionRef.current = selection;
-    setCollapsedDocumentIds(current => {
-      if (!ancestors.some(id => current.has(id))) return current;
-      const next = new Set(current);
-      for (const id of ancestors) next.delete(id);
-      return next;
-    });
-  }, [documents, documentId, projectId]);
   const updateRouteSelection = useCallback((selection: { projectId: string; documentId: string } | null, replace: boolean) => {
     const nextPath = workspaceSelectionPath(mode, selection, window.location.search);
     const currentPath = `${window.location.pathname}${window.location.search}${window.location.hash}`;
@@ -760,60 +756,12 @@ export function PersistenceWorkspace({
     }
   }
 
-  useEffect(() => {
-    if (sessionBlocked) return;
-    setOutlineReadyProject('');
-    setOutlineError('');
-    if (!projectId) {
-      setDocuments([]);
-      setDocumentId('');
-      closeActiveDocument();
-      return;
-    }
-    const controller = new AbortController();
-    setLoading(true);
-    setPageError('');
-    if (loadedDocumentsProjectRef.current !== projectId) {
-      loadedDocumentsProjectRef.current = projectId;
-      setDocuments([]);
-      closeActiveDocument();
-    }
-    void api
-      .persistenceDocuments(projectId, undefined, controller.signal)
-      .then(documentResult => {
-        if (controller.signal.aborted || coordinator.isSessionBlocked() || projectIdRef.current !== projectId) return;
-        setDocuments(documentResult.documents);
-        setOutlineReadyProject(projectId);
-        const openDocumentId = coordinator.readSession()?.document.projectId === projectId ? coordinator.readSession()?.document.id : null;
-        const stored = coordinator.selection();
-        setDocumentId(current => {
-          if (current && (current === openDocumentId || documentResult.documents.some(item => item.id === current))) return current;
-          if (explicitRouteDocumentId && projectId === stored?.projectId && explicitRouteDocumentId === stored.documentId)
-            return explicitRouteDocumentId;
-          return (
-            documentResult.documents.find(item => projectId === stored?.projectId && item.id === stored.documentId)?.id ??
-            documentResult.documents[0]?.id ??
-            ''
-          );
-        });
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted && projectIdRef.current === projectId) {
-          setOutlineError(error instanceof Error ? error.message : '作品の内容を読み込めませんでした。');
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [closeActiveDocument, coordinator, explicitRouteDocumentId, projectId, resumeEpoch, nativeOutlineEpoch, sessionBlocked]);
-
   const refreshAfterNativeApply = useCallback(
     (changeSet: ChangeSet) => {
       const appliedProjectId = projectId;
       if (projectIdRef.current !== appliedProjectId) return;
       if (changeSet.operations.some(({ type }) => type === 'document.update' || type === 'document.create' || type === 'document.delete')) {
-        setNativeOutlineEpoch(current => current + 1);
+        outline.refresh();
       }
       knowledge.refresh();
       void refreshModules();
@@ -1016,7 +964,7 @@ export function PersistenceWorkspace({
     const previousIntent = projectCreationIntentRef.current;
     const intent = previousIntent?.title === title ? previousIntent : { id: crypto.randomUUID() as ProjectId, title };
     projectCreationIntentRef.current = intent;
-    setLoading(true);
+    setBusy(true);
     setPageError('');
     try {
       let result: Awaited<ReturnType<typeof api.createPersistenceProject>>;
@@ -1053,7 +1001,7 @@ export function PersistenceWorkspace({
       setPageError(error instanceof Error ? error.message : '作品を作成できませんでした。');
     } finally {
       creationInFlightRef.current = false;
-      setLoading(false);
+      setBusy(false);
     }
   }
 
@@ -1252,7 +1200,7 @@ export function PersistenceWorkspace({
             idempotencyKey: crypto.randomUUID(),
           };
     documentCreationIntentRef.current = intent;
-    setLoading(true);
+    setBusy(true);
     setPageError('');
     try {
       let result: Awaited<ReturnType<typeof api.createPersistenceDocument>>;
@@ -1285,21 +1233,18 @@ export function PersistenceWorkspace({
       // Refresh the canonical outline instead of assuming local order.
       if (projectIdRef.current !== project.id) return;
       setDocumentTitle('');
-      let documentResult: Awaited<ReturnType<typeof api.persistenceDocuments>>;
+      let createdOutline: PersistenceDocument[];
       try {
-        documentResult = await api.persistenceDocuments(project.id);
+        createdOutline = await outline.fetch(project.id);
       } catch (error) {
         if (projectIdRef.current === project.id) {
-          setOutlineReadyProject('');
-          setOutlineError(`文書は作成済みですが、目次を再取得できませんでした。${error instanceof Error ? error.message : ''}`);
+          outline.fail(project.id, `文書は作成済みですが、目次を再取得できませんでした。${error instanceof Error ? error.message : ''}`);
         }
         return;
       }
       if (projectIdRef.current !== project.id || !(await protectTransition()) || projectIdRef.current !== project.id) return;
-      setDocuments(documentResult.documents);
-      setOutlineReadyProject(project.id);
-      setOutlineError('');
-      if (!documentResult.documents.some(item => item.id === result.document.id)) {
+      outline.commit(project.id, createdOutline);
+      if (!createdOutline.some(item => item.id === result.document.id)) {
         setPageError('文書は作成済みですが、現在の目次取得範囲に含まれていません。');
         return;
       }
@@ -1310,7 +1255,7 @@ export function PersistenceWorkspace({
       setPageError(error instanceof Error ? error.message : '文書を作成できませんでした。');
     } finally {
       creationInFlightRef.current = false;
-      setLoading(false);
+      setBusy(false);
     }
   }
 
@@ -1527,17 +1472,15 @@ export function PersistenceWorkspace({
       const requestGeneration =
         requestEditor?.document.projectId === targetProjectId && requestEditor.document.id === target.id ? requestEditor.generation : -1;
       let committed = false;
-      setOutlineError('');
+      outline.clearError();
       try {
         if (remove) await api.deletePersistenceDocument(targetProjectId, target.id, target.version);
         else await api.updatePersistenceDocument(targetProjectId, target.id, { ...update, expectedVersion: target.version });
         committed = true;
         if (projectIdRef.current !== targetProjectId) return;
-        const result = await api.persistenceDocuments(targetProjectId);
+        const nextDocuments = await outline.fetch(targetProjectId);
         if (projectIdRef.current !== targetProjectId) return;
-        setDocuments(result.documents);
-        setOutlineReadyProject(targetProjectId);
-        setOutlineError('');
+        outline.commit(targetProjectId, nextDocuments);
         if (remove) {
           const targetStillSelected = (): boolean => {
             const selection = coordinator.selection();
@@ -1554,19 +1497,19 @@ export function PersistenceWorkspace({
           const latest = coordinator.readSession();
           if (mayTransition && latest && latest.generation !== requestGeneration) {
             if (!(await protectTransition())) {
-              setOutlineError('文書は削除済みですが、現在の入力を回復Journalへ保護できないため別の文書へ移動していません。');
+              outline.fail(targetProjectId, '文書は削除済みですが、現在の入力を回復Journalへ保護できないため別の文書へ移動していません。');
               mayTransition = false;
             } else if (projectIdRef.current !== targetProjectId) return;
             else mayTransition = targetStillSelected();
           }
           if (mayTransition) {
             closeActiveDocument();
-            const nextDocumentId = result.documents[0]?.id ?? '';
+            const nextDocumentId = nextDocuments[0]?.id ?? '';
             commitSelection({ projectId: targetProjectId, documentId: nextDocumentId }, true);
             setDocumentId(nextDocumentId);
           }
         } else {
-          const document = result.documents.find(item => item.id === target.id);
+          const document = nextDocuments.find(item => item.id === target.id);
           const latest = coordinator.readSession();
           if (document && latest?.document.id === target.id) coordinator.refreshDocument(document);
         }
@@ -1575,8 +1518,8 @@ export function PersistenceWorkspace({
         if (projectIdRef.current !== targetProjectId) return;
         const message = error instanceof Error ? error.message : '構成を更新できませんでした。';
         if (committed) {
-          setOutlineReadyProject('');
-          setOutlineError(
+          outline.fail(
+            targetProjectId,
             (remove ? '文書は削除済みですが、目次を再取得できませんでした。' : '構成は変更済みですが、目次を再取得できませんでした。') +
               message,
           );
@@ -1734,9 +1677,7 @@ export function PersistenceWorkspace({
     textSelectionRef.current = null;
     setDocumentId('');
     setProjectId(nextProjectId);
-    setOutlineQuery('');
-    setOutlineZoomRoot(null);
-    setOutlineFocusedId('');
+    outline.view.reset();
     setReading(false);
   };
 
@@ -2032,8 +1973,8 @@ export function PersistenceWorkspace({
             id="pg-outline-search"
             className={libraryStyle.searchInput}
             data-ux-control="OUT-01.A"
-            value={outlineQuery}
-            onChange={event => setOutlineQuery(event.target.value)}
+            value={outline.view.query}
+            onChange={event => outline.view.setQuery(event.target.value)}
             placeholder="文書名を検索"
           />
           {project && (
@@ -2043,15 +1984,15 @@ export function PersistenceWorkspace({
                 tone="outline"
                 size="control"
                 className={libraryStyle.breadcrumbAction}
-                onClick={() => setOutlineZoomRoot(null)}
-                aria-current={outlineZoomRoot ? undefined : 'page'}
+                onClick={() => outline.view.setZoomRoot(null)}
+                aria-current={outline.view.zoomRoot ? undefined : 'page'}
               >
                 全体
               </Button>
               {zoomAncestors.map(ancestor => (
                 <span key={ancestor.id}>
                   <span aria-hidden="true"> › </span>
-                  <Button tone="outline" size="control" type="button" onClick={() => setOutlineZoomRoot(ancestor.id)}>
+                  <Button tone="outline" size="control" type="button" onClick={() => outline.view.setZoomRoot(ancestor.id)}>
                     {ancestor.title}
                   </Button>
                 </span>
@@ -2068,10 +2009,10 @@ export function PersistenceWorkspace({
             items={outlineTreeItems}
             selectedId={documentId}
             focusedId={outlineFocusId ?? ''}
-            onFocusedIdChange={setOutlineFocusedId}
-            collapsedIds={collapsedDocumentIds}
-            onCollapsedIdsChange={setCollapsedDocumentIds}
-            forceExpanded={Boolean(outlineQuery || outlineZoomRoot)}
+            onFocusedIdChange={outline.view.setFocusedId}
+            collapsedIds={outline.view.collapsedIds}
+            onCollapsedIdsChange={outline.view.setCollapsedIds}
+            forceExpanded={Boolean(outline.view.query || outline.view.zoomRoot)}
             busy={loading}
             onSelect={id => {
               void selectDocument(id);
@@ -2097,7 +2038,7 @@ export function PersistenceWorkspace({
               }
               setRequestedPanel({ id: 'editor', sequence: ++panelRequestSequenceRef.current });
             }}
-            onZoom={setOutlineZoomRoot}
+            onZoom={outline.view.setZoomRoot}
             onRename={(id, title) => {
               void editStructure({ title }, false, id);
             }}
@@ -2700,17 +2641,7 @@ export function PersistenceWorkspace({
               onSaved={async () => {
                 if (projectIdRef.current !== projectId) return;
                 setNotice('スクラッチを独立したノートとしてPostgreSQLへ保存しました。');
-                try {
-                  const result = await api.persistenceDocuments(projectId);
-                  if (projectIdRef.current !== projectId) return;
-                  setDocuments(result.documents);
-                  setOutlineReadyProject(projectId);
-                  setOutlineError('');
-                } catch (error) {
-                  if (projectIdRef.current !== projectId) return;
-                  setOutlineReadyProject('');
-                  setOutlineError(`ノートは保存済みですが、目次を再取得できませんでした。${error instanceof Error ? error.message : ''}`);
-                }
+                await outline.readAfterChange(projectId, 'ノートは保存済みですが、目次を再取得できませんでした。');
               }}
             />
           )}
