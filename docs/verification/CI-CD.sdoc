@@ -688,12 +688,12 @@ This is the full selected architecture group with concurrency two. Swift tool ac
 [TEXT]
 MID: 1f7ea525a5ef4c85b8cd5675f496407a
 STATEMENT: >>>
-**依存PR（別PRのbranchを基底にするPR）の扱い。** `verify.yml` は基底branchを限定せず、依存PRでも実行される。Planは `pull_request.base.sha`（親branchの先端）との三点diffで変更を選ぶため、依存PRのVerifyが証明するのは**親との差分だけ**であり、親を含む累積変更の証明ではない。次を守る。
+**依存PR（別PRのbranchを基底にするPR）の扱い。** `verify.yml` は基底branchを限定しないため、依存PRでも実行される。Planは `pull_request.base.sha`（親branchの先端）との三点diffで変更を選ぶので、依存PRのVerifyが証明するのは**親との差分だけ**であり、親を含む累積変更の証明ではない。
 
-- 親の統合後、依存PRはmainを基底へ付け替え、親の先端から現在のmainへ `git rebase --onto` で載せ替える。squash統合では親のcommitが重複するためである。
-- `branches: [main]` に限定された workflow（CodeQL、security scans、Impeccable、backend/frontend release のPR検証など）は、基底がmainでない間は実行されない。付け替えとrebase後のpushで実行されたことを確認してから統合する。
-- 統合の可否は、最新のPR headがmainを基底とし、そのhead exactの Verify が成功していることで判定する（`merge-readiness.mjs` の助言は基底がmainでないPRを不適合とする）。依存PRのVerify成功を、親・子の累積のmain証明に使わない。
-- 依存PR間の同一ファイル変更は、親の統合後に基底を更新してから行う。
+- 親が未統合でも、親の確定したHEADを起点に子branchを順次作成してよい。同じファイルへの親子の並行・競合編集は避け、親を修正した場合は子へ伝播して差分と検証を更新する。
+- 親のmain統合後、子をmainへ付け替えて `git rebase --onto` で載せ替える（squash統合では親のcommitが重複するため）。最新のmainを基底にしたexact-headのVerifyと、適用される `branches: [main]` 限定のworkflow（CodeQL、security scans、Impeccable、backend/frontend releaseのPR検証など）の実行を確認してから統合する。
+- 統合の可否は、最新のPR headがmainを基底とし、そのhead exactのVerifyが成功していることで判定する（`merge-readiness.mjs` の助言は基底がmainでないPRを不適合とする）。
+- 累積変更の適合は、各段がmainへ統合される際のmain pushの全義務の計画と、載せ替え後の各段のexact-head Verifyで認定する。統合前に累積を確認する必要がある場合は、最上段の確定したHEADをmainを基底とするPRとして開き、通常の選択規則のVerifyを用いる。通常のVerifyがgreenであることだけを累積の認定とみなさない。main proofの再利用を目的とする強制的なfull planや、認定条件の緩和は行わない。
 <<<
 
 [[/SECTION]]
