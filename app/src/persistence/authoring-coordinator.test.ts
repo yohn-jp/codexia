@@ -288,10 +288,27 @@ test('a structural change shows the text typed so far at once and drops the pend
   m.type('base typed');
   assert.equal(m.coordinator.getSessionProjection()?.markdown, 'base');
   assert.equal(m.coordinator.refreshDocument({ ...documentOf(docA, 'rev-1'), version: 2 } as never), true);
+  await Promise.resolve();
   assert.equal(m.coordinator.getSessionProjection()?.markdown, 'base typed', 'the metadata update never shows an older text');
   assert.equal(m.coordinator.getSessionProjection()?.document.version, 2);
   m.runProjection();
   assert.equal(m.coordinator.getSessionProjection()?.markdown, 'base typed');
+  m.coordinator.actor.stop();
+});
+
+test('evidence moved by a keystroke is shown together with that keystroke, never with the text one keystroke earlier', async () => {
+  const w = world();
+  const m = w.mount();
+  await m.open(docA);
+  const shown: Array<string | undefined> = [];
+  m.coordinator.subscribe(() => shown.push(m.coordinator.getSessionProjection()?.markdown));
+  // One synchronous step of the editor: the evidence extension reports first, then the change listener.
+  m.coordinator.replaceEvidence('doc-a', { moved: 1 });
+  m.type('base k1');
+  assert.equal(shown.length, 0, 'nothing is shown in the middle of the step');
+  await Promise.resolve();
+  assert.deepEqual(shown, ['base k1'], 'what is shown at the end of the step holds the keystroke');
+  assert.deepEqual(m.coordinator.getSessionProjection()?.evidence, { moved: 1 });
   m.coordinator.actor.stop();
 });
 
@@ -670,6 +687,7 @@ test('closing the document ends its session: guards captured before are no longe
   m.coordinator.closeDocument();
   assert.equal(guard.isCurrent(), false);
   assert.equal(m.coordinator.readSession(), null);
+  await Promise.resolve();
   assert.equal(m.coordinator.getSessionProjection(), null);
   m.coordinator.actor.stop();
 });
