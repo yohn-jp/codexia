@@ -88,6 +88,10 @@ try {
     const cpuProfileOps = new Set((process.env.PERF_CPU_PROFILE_OPS ?? '').split(',').filter(Boolean));
     if (cpuProfileOps.size) await cdp.send('Profiler.enable');
     const requests = [];
+    page.on('request', r => {
+      const u = new URL(r.url());
+      if (u.pathname.startsWith('/api/') && !r.url().endsWith('/events')) requests.push(`${r.method()} ${u.pathname.replace(/[0-9a-f-]{36}/gu, ':id')}`);
+    });
     await page.goto(`${ready.origin}/desktop/`);
     await page.getByRole('button', { name: 'OAuthでサインイン', exact: true }).waitFor();
     await signInAuthorBrowser(page, ready.origin, 'desktop', { continueCurrentPage: true });
