@@ -78,6 +78,10 @@ export function buildAuthorBrowserAssets(
     encoding: "utf8",
     env: {
       ...process.env,
+      // The Better Auth fixture leaves NODE_ENV=test for its lifetime. Vite then bundles
+      // React's development build, so browser acceptance and performance probes would not
+      // exercise the production bundle the author actually receives.
+      NODE_ENV: "production",
       CODEXIA_PROFILE: profile,
       CODEXIA_VITE_BUILD_OUTPUT_ROOT: assets,
       VITE_CODEXIA_API_ORIGIN: server.apiOrigin,
