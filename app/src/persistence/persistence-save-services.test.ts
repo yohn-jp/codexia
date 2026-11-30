@@ -155,6 +155,7 @@ function environment() {
       requestRevalidation: () => {
         sessionState.revalidations += 1;
       },
+      reportSaveFailure: () => undefined,
     },
     pendingSaves,
     save: async (identity, request, signal) => {
@@ -420,6 +421,7 @@ test('destroying the actor mid-save keeps the durable operation; a new actor rec
           publish: next => (env.sessionState.active = next),
           openSequence: () => env.sessionState.openSequence,
           requestRevalidation: () => undefined,
+          reportSaveFailure: () => undefined,
         },
         pendingSaves: env.pendingSaves,
         save: async (identity, request) => {

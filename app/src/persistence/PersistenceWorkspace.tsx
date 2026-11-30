@@ -648,6 +648,11 @@ export function PersistenceWorkspace({
     window.history[replace ? 'replaceState' : 'pushState'](window.history.state, '', nextPath);
   }, []);
 
+  // Display-only wording of the last failed save. Whether a save failed is the machine's fact.
+  const [saveFailureDetail, setSaveFailureDetail] = useState<{
+    identity: { projectId: string; documentId: string };
+    message: string;
+  } | null>(null);
   // The save machine is the only owner of save, recovery, conflict and transition decisions. Its services are
   // bound here, once, and are never replaced; they read live values through the refs and ports below.
   const [saveMachine] = useState(() =>
@@ -660,6 +665,7 @@ export function PersistenceWorkspace({
           publish: publishEditor,
           openSequence: () => openSequenceRef.current,
           requestRevalidation: () => setResumeEpoch(value => value + 1),
+          reportSaveFailure: (identity, message) => setSaveFailureDetail({ identity, message }),
         },
         pendingSaves: pendingSaveRef.current,
         save: editorAdapter.save,
@@ -3310,6 +3316,15 @@ export function PersistenceWorkspace({
   );
   const pendingSaveForDisplay = saveProjection.operationPending;
   const hasConflict = saveProjection.conflictRevisionId !== undefined;
+  const saveFailureText =
+    saveProjection.error === 'save-failed' &&
+    saveFailureDetail &&
+    saveFailureDetail.identity.projectId === saveProjection.identity?.projectId &&
+    saveFailureDetail.identity.documentId === saveProjection.identity?.documentId
+      ? saveFailureDetail.message
+      : saveProjection.error
+        ? saveErrorMessage(saveProjection.error)
+        : '';
   // The comparison view needs the conflicting head's body, and only for the conflict the machine holds.
   const conflictHead =
     active && saveProjection.conflictRevisionId && active.remoteHead?.id === saveProjection.conflictRevisionId ? active.remoteHead : null;
@@ -3488,7 +3503,7 @@ export function PersistenceWorkspace({
           </div>
           {saveProjection.error && (
             <div className={`pg-alert ${noticeStyle.alert}`} role="alert">
-              <p>{saveErrorMessage(saveProjection.error)}</p>
+              <p>{saveFailureText}</p>
               {saveProjection.dirty &&
                 (saveProjection.error === 'journal-write-failed' || saveProjection.error === 'journal-quota-exceeded') && (
                   <Button

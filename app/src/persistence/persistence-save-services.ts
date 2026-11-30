@@ -45,6 +45,8 @@ export interface PersistenceSaveServicePorts<TEvidence> {
     openSequence(): number;
     /** The open document was reopened while its operation was in flight; read it again. */
     requestRevalidation(): void;
+    /** The server's own wording for a failed save, kept for display only. It never decides anything. */
+    reportSaveFailure(identity: PersistenceSaveIdentity, message: string): void;
   };
   /** Save operations whose receipt is not yet reconciled, by document. Shared with the editor session. */
   pendingSaves: Map<string, PendingSave>;
@@ -334,6 +336,7 @@ export function createPersistenceSaveServices<TEvidence>(ports: PersistenceSaveS
           return { kind: 'conflict', revisionId: null };
         }
       }
+      if (error instanceof Error && error.message) session.reportSaveFailure(operation.identity, error.message);
       return unknown();
     } finally {
       actorSignal.removeEventListener('abort', abortFromActor);
