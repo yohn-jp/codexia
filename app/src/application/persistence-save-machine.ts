@@ -31,7 +31,8 @@ export type PersistenceSaveErrorKind =
   | 'conflict'
   | 'conflict-journal-failed'
   | 'conflict-head-unconfirmed'
-  | 'remote-revision-moved';
+  | 'remote-revision-moved'
+  | 'session-blocked';
 
 export type PersistenceNavigationBlockReason =
   | 'ime-composing'
@@ -61,20 +62,38 @@ export interface PersistenceSaveOperation {
   reconcileReplay: boolean;
 }
 
+/**
+ * Whether the session this operation belongs to is the one open now. An operation outlives its session: its
+ * completion is always reconciled for its own document, but it is applied to, and reported for, the open session
+ * only while that session is still based on the same Revision.
+ */
+export type PersistenceOperationSession = 'open' | 'elsewhere';
+
+export type PersistenceSaveFailure = 'save-failed' | 'receipt-unreconciled' | 'session-blocked';
+
 export type PersistenceSaveServiceResult =
   | {
       kind: 'confirmed';
-      /** Present only when the session of this operation was the open document and was rebased. */
+      session: PersistenceOperationSession;
+      /** Present only when the open session was rebased. */
       rebase?: PersistenceSessionRebase;
       /** The receipt is confirmed but the head moved past it while newer local text exists. */
       conflictRevisionId?: string;
     }
-  | { kind: 'conflict'; revisionId: string | null; failure?: 'journal' }
-  | { kind: 'unknown'; failure: 'save-failed' | 'receipt-unreconciled'; conflictRevisionId?: string };
+  | { kind: 'conflict'; session: PersistenceOperationSession; revisionId: string | null; failure?: 'journal' }
+  | { kind: 'unknown'; session: PersistenceOperationSession; failure: PersistenceSaveFailure; conflictRevisionId?: string };
 
 export type PersistenceNavigationProtectionResult =
-  | { result: 'protected' }
-  | { result: 'other-tab' | 'journal-failed' | 'journal-quota-exceeded' | 'scratch-failed' | 'edited-during-protection' };
+  /** `journalWritten` is true only when this protection actually wrote the draft. A clean text writes nothing. */
+  | { result: 'protected'; journalWritten: boolean }
+  | {
+      result: 'other-tab' | 'journal-failed' | 'journal-quota-exceeded' | 'scratch-failed' | 'edited-during-protection' | 'ime-composing';
+    };
+
+/** What a service asks the machine just before it sends a request that has not been sent yet. */
+export interface PersistenceSaveWriteControl {
+  mayWrite(): boolean;
+}
 
 export interface PersistenceSaveMachineServices {
   createOperationId(): string;
@@ -82,7 +101,11 @@ export interface PersistenceSaveMachineServices {
     input: { identity: PersistenceSaveIdentity; generation: number; dirty: boolean; explicitSaveRequired: boolean },
     signal: AbortSignal,
   ): Promise<'protected' | 'other-tab'>;
-  saveOperation(input: PersistenceSaveOperation, signal: AbortSignal): Promise<PersistenceSaveServiceResult>;
+  saveOperation(
+    input: PersistenceSaveOperation,
+    signal: AbortSignal,
+    control: PersistenceSaveWriteControl,
+  ): Promise<PersistenceSaveServiceResult>;
   protectNavigation(
     input: {
       requestId: string;
@@ -184,14 +207,22 @@ type SaveOutcome =
   | {
       kind: 'confirmed';
       operation: PersistenceSaveOperation;
+      session: PersistenceOperationSession;
       rebase?: PersistenceSessionRebase;
       conflictRevisionId?: string;
     }
-  | { kind: 'conflict'; operation: PersistenceSaveOperation; revisionId: string | null; failure?: 'journal' }
+  | {
+      kind: 'conflict';
+      operation: PersistenceSaveOperation;
+      session: PersistenceOperationSession;
+      revisionId: string | null;
+      failure?: 'journal';
+    }
   | {
       kind: 'unknown';
       operation: PersistenceSaveOperation;
-      failure: 'save-failed' | 'receipt-unreconciled';
+      session: PersistenceOperationSession;
+      failure: PersistenceSaveFailure;
       conflictRevisionId?: string;
     };
 
@@ -221,6 +252,14 @@ export function isStorageQuotaFailure(error: unknown): boolean {
 
 function isAbort(error: unknown): boolean {
   return Boolean(error && typeof error === 'object' && (error as { name?: unknown }).name === 'AbortError');
+}
+
+/** The same document is open and its session is still the one the operation belongs to. */
+function outcomeAppliesToOpenSession(
+  context: PersistenceSaveMachineContext,
+  output: { operation: PersistenceSaveOperation; session: PersistenceOperationSession },
+): boolean {
+  return output.session === 'open' && sameIdentity(context.identity, output.operation.identity);
 }
 
 function sameOperation(left: PersistenceSaveOperation | null, right: PersistenceSaveOperation): boolean {
@@ -268,6 +307,9 @@ function applyRebase(rebase: PersistenceSessionRebase, context: PersistenceSaveM
  */
 export function createPersistenceSaveMachine(services: PersistenceSaveMachineServices, options: PersistenceSaveMachineOptions = {}) {
   const autosaveDelayMs = options.autosaveDelayMs ?? 900;
+  // A handle for requests that are already running. It follows the machine's `sessionBlocked`, so a service that has
+  // bound its operation but not yet sent it can still be stopped, like an AbortController is a handle for a request.
+  const writeControl = { blocked: false, mayWrite: () => !writeControl.blocked };
   return setup({
     types: {
       context: {} as PersistenceSaveMachineContext,
@@ -287,11 +329,11 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
       saveOperation: fromPromise(
         async ({ input, signal }: { input: PersistenceSaveOperation; signal: AbortSignal }): Promise<SaveOutcome> => {
           try {
-            const result = await services.saveOperation(input, signal);
+            const result = await services.saveOperation(input, signal, writeControl);
             return { ...result, operation: input };
           } catch (error) {
-            if (conflictStatus(error)) return { kind: 'conflict', operation: input, revisionId: null };
-            return { kind: 'unknown', operation: input, failure: 'save-failed' };
+            if (conflictStatus(error)) return { kind: 'conflict', operation: input, session: 'open', revisionId: null };
+            return { kind: 'unknown', operation: input, session: 'open', failure: 'save-failed' };
           }
         },
       ),
@@ -405,13 +447,13 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
       outcomeUnmatched: ({ context, event }) =>
         !sameOperation(context.operation, (event as unknown as { output: SaveOutcome }).output.operation),
       outcomeForOpenDocument: ({ context, event }) =>
-        sameIdentity(context.identity, (event as unknown as { output: SaveOutcome }).output.operation.identity),
+        outcomeAppliesToOpenSession(context, (event as unknown as { output: SaveOutcome }).output),
       isConfirmed: ({ event }) => (event as unknown as { output: SaveOutcome }).output.kind === 'confirmed',
       isConflict: ({ event }) => (event as unknown as { output: SaveOutcome }).output.kind === 'conflict',
       isUnknown: ({ event }) => (event as unknown as { output: SaveOutcome }).output.kind === 'unknown',
       unknownForOpenDocument: ({ context, event }) => {
         const output = (event as unknown as { output: SaveOutcome }).output;
-        return output.kind === 'unknown' && sameIdentity(context.identity, output.operation.identity);
+        return output.kind === 'unknown' && outcomeAppliesToOpenSession(context, output);
       },
     },
     actions: {
@@ -420,20 +462,28 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
         const clean = event.recovery === 'clean';
         const protectedNow = clean || event.draftProtected === true;
         const sameDocument = sameIdentity(context.identity, event.identity);
-        // A repeated report of an operation this document already settled must not re-arm it.
-        const alreadyAnswered =
+        const reported = event.recovery === 'pending-save' && event.operationId ? event.operationId : null;
+        // An operation is identified by its ID, not by which document is open. One already started, recovered, or
+        // settled for this document is never registered a second time, however often it is reported.
+        const sameAsOperation = reported !== null && context.operation?.operationId === reported;
+        const sameAsRecovered = reported !== null && context.recovered?.operationId === reported;
+        const settledForDocument =
           sameDocument &&
-          ((context.settledGeneration !== null && (event.operationGeneration ?? event.generation) <= context.settledGeneration) ||
-            context.operation?.operationId === event.operationId);
-        const recovered =
-          event.recovery === 'pending-save' && event.operationId && !alreadyAnswered
-            ? {
-                identity: event.identity,
-                operationId: event.operationId,
-                generation: event.operationGeneration ?? event.generation,
-                reconcileReplay: true,
-              }
-            : null;
+          context.settledGeneration !== null &&
+          (event.operationGeneration ?? event.generation) <= context.settledGeneration;
+        const recovered: PersistenceSaveOperation | null =
+          reported === null
+            ? null
+            : sameAsRecovered
+              ? context.recovered
+              : sameAsOperation || settledForDocument
+                ? null
+                : {
+                    identity: event.identity,
+                    operationId: reported,
+                    generation: event.operationGeneration ?? event.generation,
+                    reconcileReplay: true,
+                  };
         return {
           identity: event.identity,
           generation: event.generation,
@@ -481,8 +531,14 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
             }
           : {},
       ),
-      blockSession: assign({ sessionBlocked: true }),
-      resumeSession: assign({ sessionBlocked: false }),
+      blockSession: assign(() => {
+        writeControl.blocked = true;
+        return { sessionBlocked: true };
+      }),
+      resumeSession: assign(() => {
+        writeControl.blocked = false;
+        return { sessionBlocked: false };
+      }),
       observeConflict: assign(({ context, event }) =>
         event.type === 'SAVE.CONFLICT.OBSERVED' && sameIdentity(context.identity, event.identity)
           ? {
@@ -553,7 +609,7 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
       settleConfirmed: assign(({ context, event }) => {
         const output = (event as unknown as { output: SaveOutcome }).output;
         if (output.kind !== 'confirmed') return {};
-        const open = sameIdentity(context.identity, output.operation.identity);
+        const open = outcomeAppliesToOpenSession(context, output);
         return {
           operation: null,
           ...(open ? { settledGeneration: output.operation.generation } : {}),
@@ -569,7 +625,7 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
       settleConflict: assign(({ context, event }) => {
         const output = (event as unknown as { output: SaveOutcome }).output;
         if (output.kind !== 'conflict') return {};
-        const open = sameIdentity(context.identity, output.operation.identity);
+        const open = outcomeAppliesToOpenSession(context, output);
         return {
           operation: null,
           ...(open
@@ -589,7 +645,7 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
       settleUnknown: assign(({ context, event }) => {
         const output = (event as unknown as { output: SaveOutcome }).output;
         if (output.kind !== 'unknown') return {};
-        const open = sameIdentity(context.identity, output.operation.identity);
+        const open = outcomeAppliesToOpenSession(context, output);
         // The operation stays for the open document so it can be re-checked under the same ID.
         // For another document the journal keeps it and a reopen recovers it.
         if (!open) return { operation: null };
@@ -647,9 +703,15 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
           navigationBlock: (output.result === 'protected' ? 'edited-during-protection' : output.result) as PersistenceNavigationBlockReason,
         };
       }),
-      markNavigationProtected: assign(({ context }) =>
-        context.identity && context.navigation ? { protectedGeneration: context.navigation.generation, error: null } : {},
-      ),
+      // Only a draft this request actually wrote is a journal fact. Leaving a clean text proves nothing about the
+      // journal, and a save, receipt or conflict error is not the journal's to clear.
+      markNavigationProtected: assign(({ context, event }) => {
+        const output = (event as unknown as { output: NavigationOutcome }).output;
+        if (output.result !== 'protected' || !output.journalWritten || !context.identity || !context.navigation) return {};
+        const journalError =
+          context.error === 'journal-write-failed' || context.error === 'journal-quota-exceeded' || context.error === 'other-tab';
+        return { protectedGeneration: context.navigation.generation, ...(journalError ? { error: null } : {}) };
+      }),
       raiseDocumentObserved: raise({ type: 'OBSERVED.DOCUMENT' }),
       raiseEditObserved: raise({ type: 'OBSERVED.EDIT' }),
       raiseJournalFailed: raise(({ event }) => ({

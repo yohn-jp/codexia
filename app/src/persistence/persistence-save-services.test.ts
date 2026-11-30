@@ -55,6 +55,7 @@ class FakeJournal implements PersistenceDraftJournal {
   failWrites: unknown = null;
   rejectNewer = false;
   failClear = false;
+  bindGate: Deferred<void> | null = null;
   private key(projectId: string, documentId: string) {
     return documentKey({ projectId, documentId });
   }
@@ -86,6 +87,7 @@ class FakeJournal implements PersistenceDraftJournal {
     return true;
   }
   async bindPersistenceDraftSave(projectId: string, documentId: string, _scope: string, operation: PersistenceDraftOperation) {
+    if (this.bindGate) await this.bindGate.promise;
     const key = this.key(projectId, documentId);
     const existing = this.drafts.get(key);
     if (!existing) return false;
@@ -141,6 +143,7 @@ function environment() {
   const pendingSaves = new Map<string, PendingSave>();
   const sessionState = { active: null as ActiveDocument<unknown> | null, openSequence: 0, revalidations: 0 };
   const scratchProtections: string[] = [];
+  const editor = { condition: 'ready' as 'ready' | 'composing' };
   let ids = 0;
 
   const services = createPersistenceSaveServices<unknown>({
@@ -151,7 +154,6 @@ function environment() {
       publish: next => {
         sessionState.active = next;
       },
-      openSequence: () => sessionState.openSequence,
       requestRevalidation: () => {
         sessionState.revalidations += 1;
       },
@@ -179,6 +181,7 @@ function environment() {
       const identity = { projectId, documentId };
       return { document: documentOf(identity, head.id) as never, revision: revisionOf(identity, head.id, head.markdown) as never };
     },
+    editorCondition: () => editor.condition,
     protectScratch: async () => {
       scratchProtections.push('scratch');
     },
@@ -228,7 +231,37 @@ function environment() {
     actor.send({ type: 'DRAFT.CHANGED', identity, generation, dirty });
   }
   const draftOf = (identity: PersistenceSaveIdentity) => journal.drafts.get(documentKey(identity));
+  /** Opens a document again from what the journal holds, as `openDocument` does, reporting its pending operation. */
+  function reenter(identity: PersistenceSaveIdentity) {
+    const draft = journal.drafts.get(documentKey(identity));
+    assert.ok(draft?.pendingSave, 'the journal still names the started operation');
+    const head = serverHeads.get(documentKey(identity)) ?? { id: 'rev-base', markdown: 'base' };
+    sessionState.active = {
+      document: documentOf(identity, head.id) as never,
+      revision: revisionOf(identity, head.id, head.markdown) as never,
+      baseRevisionId: draft.baseRevisionId,
+      baseMarkdown: draft.baseMarkdown,
+      markdown: draft.markdown,
+      textChanges: draft.textChanges,
+      generation: draft.generation,
+      remoteHead: null,
+      evidence: {},
+      evidenceLoadKey: 1,
+    };
+    pendingSaves.set(documentKey(identity), { ...draft.pendingSave, projectId: identity.projectId, documentId: identity.documentId });
+    actor.send({
+      type: 'RECOVERY.READY',
+      identity,
+      recovery: 'pending-save',
+      generation: draft.generation,
+      draftProtected: true,
+      operationId: draft.pendingSave.idempotencyKey,
+      operationGeneration: draft.pendingSave.generation,
+    });
+  }
   return {
+    reenter,
+    editor,
     actor,
     clock,
     journal,
@@ -419,7 +452,6 @@ test('destroying the actor mid-save keeps the durable operation; a new actor rec
         session: {
           read: () => env.sessionState.active,
           publish: next => (env.sessionState.active = next),
-          openSequence: () => env.sessionState.openSequence,
           requestRevalidation: () => undefined,
           reportSaveFailure: () => undefined,
         },
@@ -438,6 +470,7 @@ test('destroying the actor mid-save keeps the durable operation; a new actor rec
           const target = { projectId, documentId };
           return { document: documentOf(target, 'rev-after') as never, revision: revisionOf(target, 'rev-after', 'mine') as never };
         },
+        editorCondition: () => 'ready',
         protectScratch: async () => undefined,
         createId: () => 'reborn-id',
       }),
@@ -587,5 +620,208 @@ test('a conflict is resolved only by an explicit decision, and a kept draft then
   env.actor.send({ type: 'SAVE.MANUAL', identity: docA });
   await env.flush();
   assert.equal(env.apiCalls.length, 1);
+  env.actor.stop();
+});
+
+/** A started on A, held at the server; the author goes to B and comes back to A while the first response is out. */
+async function startedOnAThenReentered() {
+  const env = environment();
+  env.open(docA);
+  env.type('A text');
+  await env.flush();
+  env.clock.increment(AUTOSAVE_MS);
+  await env.flush();
+  const operationId = env.apiCalls[0]?.operation.idempotencyKey as string;
+  env.open(docB);
+  await env.flush();
+  env.reenter(docA);
+  await env.flush();
+  return { env, operationId };
+}
+
+test('A to B to A: the receipt of the operation still in flight is applied once, with no second send', async () => {
+  const { env } = await startedOnAThenReentered();
+  assert.equal(env.apiCalls.length, 1);
+  env.apiCalls[0]?.result.resolve('ok');
+  await env.flush();
+  env.clock.increment(AUTOSAVE_MS * 5);
+  await env.flush();
+  assert.equal(env.apiCalls.length, 1, 'the same operation is not recovered a second time');
+  assert.equal(env.projection().save, 'saved');
+  assert.equal(env.projection().error, null);
+  assert.equal(env.draftOf(docA), undefined, 'acknowledged once');
+  assert.equal(env.pendingSaves.has(documentKey(docA)), false);
+  assert.equal(env.sessionState.active?.baseRevisionId.startsWith('rev-doc-a'), true, 'the reentered session takes the confirmed Revision');
+  env.actor.stop();
+});
+
+test('A to B to A with input typed after reentry: the confirmed save does not claim it, and it is saved next', async () => {
+  const { env, operationId } = await startedOnAThenReentered();
+  env.type('A text and more');
+  await env.flush();
+  env.apiCalls[0]?.result.resolve('ok');
+  await env.flush();
+  assert.equal(env.projection().dirty, true);
+  assert.equal(env.sessionState.active?.markdown, 'A text and more');
+  assert.equal(env.draftOf(docA)?.markdown, 'A text and more', 'the later input stays protected');
+  env.clock.increment(AUTOSAVE_MS);
+  await env.flush();
+  assert.equal(env.apiCalls.length, 2);
+  assert.notEqual(env.apiCalls[1]?.operation.idempotencyKey, operationId);
+  assert.equal(env.apiCalls[1]?.operation.markdown, 'A text and more');
+  env.actor.stop();
+});
+
+test('A to B to A: the old 409 gives the reentered session its own comparison head, never a headless conflict', async () => {
+  const { env } = await startedOnAThenReentered();
+  env.serverHeads.set(documentKey(docA), { id: 'rev-remote', markdown: 'theirs' });
+  env.apiCalls[0]?.result.resolve({ status: 409 });
+  await env.flush();
+  assert.equal(env.projection().conflictRevisionId, 'rev-remote');
+  assert.equal(env.sessionState.active?.remoteHead?.id, 'rev-remote', 'the conflict and its comparison body belong to the same session');
+  assert.equal(env.sessionState.active?.markdown, 'A text');
+  env.clock.increment(AUTOSAVE_MS * 5);
+  await env.flush();
+  assert.equal(env.apiCalls.length, 1, 'no automatic save over a standing conflict');
+  env.actor.stop();
+});
+
+test('A to B to A: a lost response is re-checked under the same operation ID', async () => {
+  const { env, operationId } = await startedOnAThenReentered();
+  env.apiCalls[0]?.result.resolve(new Error('network'));
+  await env.flush();
+  assert.equal(env.projection().save, 'failed');
+  assert.equal(env.draftOf(docA)?.pendingSave?.idempotencyKey, operationId);
+  env.actor.send({ type: 'SAVE.RETRY', identity: docA });
+  await env.flush();
+  assert.equal(env.apiCalls.length, 2);
+  assert.equal(env.apiCalls[1]?.operation.idempotencyKey, operationId);
+  env.apiCalls[1]?.result.resolve('ok');
+  await env.flush();
+  assert.equal(env.projection().save, 'saved');
+  env.actor.stop();
+});
+
+test('a clean transition never lifts the other-tab protection, and the other tab record is not overwritten', async () => {
+  const env = environment();
+  env.open(docA);
+  env.journal.rejectNewer = true;
+  env.type('mine');
+  await env.flush();
+  assert.equal(env.projection().protection, 'other-tab');
+  // The other tab holds a newer record. This tab undoes back to the base text (a clean generation).
+  const otherTab = {
+    projectId: docA.projectId,
+    documentId: docA.documentId,
+    markdown: 'other tab text',
+    generation: 5,
+  } as PersistenceDraftEntry;
+  env.journal.drafts.set(documentKey(docA), otherTab);
+  env.type('base');
+  await env.flush();
+  assert.equal(env.projection().dirty, false);
+  assert.equal(env.projection().protection, 'other-tab');
+
+  env.actor.send({ type: 'NAVIGATION.REQUESTED', requestId: 'n1', intent: 1 });
+  await env.flush();
+  assert.equal(env.projection().protection, 'other-tab', 'leaving a clean text proves nothing about the journal');
+  assert.equal(env.projection().error, 'other-tab');
+
+  env.type('edit again');
+  await env.flush();
+  env.clock.increment(AUTOSAVE_MS * 3);
+  await env.flush();
+  assert.equal(env.apiCalls.length, 0);
+  assert.equal(env.draftOf(docA)?.markdown, 'other tab text', 'the other tab record is untouched');
+  assert.equal(env.draftOf(docA)?.generation, 5);
+  env.actor.stop();
+});
+
+test('composition that begins while the protection waits voids the grant', async () => {
+  const env = environment();
+  env.open(docA);
+  env.type('text');
+  await env.flush();
+  const gate = deferred<void>();
+  const put = env.journal.putPersistenceDraft.bind(env.journal);
+  env.journal.putPersistenceDraft = async entry => {
+    await gate.promise;
+    return put(entry);
+  };
+  env.actor.send({ type: 'NAVIGATION.REQUESTED', requestId: 'n1', intent: 1 });
+  await env.flush();
+  env.editor.condition = 'composing';
+  gate.resolve();
+  await env.flush();
+  assert.deepEqual(selectPersistenceNavigationResult(env.actor.getSnapshot(), 'n1'), { state: 'blocked', reason: 'ime-composing' });
+  env.actor.stop();
+});
+
+test('losing authentication while the journal bind is pending sends nothing, keeps the operation, and replays it under the same ID', async () => {
+  const env = environment();
+  env.open(docA);
+  env.type('mine');
+  await env.flush();
+  const gate = deferred<void>();
+  env.journal.bindGate = gate;
+  env.clock.increment(AUTOSAVE_MS);
+  await env.flush();
+  env.actor.send({ type: 'SESSION.BLOCKED' });
+  gate.resolve();
+  env.journal.bindGate = null;
+  await env.flush();
+  assert.equal(env.apiCalls.length, 0, 'an operation that was not sent is not sent after the block');
+  const bound = env.draftOf(docA)?.pendingSave?.idempotencyKey;
+  assert.ok(bound, 'the operation stays bound in the journal');
+  assert.equal(env.projection().error, 'session-blocked');
+
+  env.actor.send({ type: 'SESSION.RESUMED' });
+  await env.flush();
+  assert.equal(env.apiCalls.length, 0, 'authentication returning does not send on its own; the author re-checks');
+  env.actor.send({ type: 'SAVE.RETRY', identity: docA });
+  await env.flush();
+  assert.equal(env.apiCalls.length, 1);
+  assert.equal(env.apiCalls[0]?.operation.idempotencyKey, bound);
+  env.apiCalls[0]?.result.resolve('ok');
+  await env.flush();
+  assert.equal(env.projection().save, 'saved');
+  env.actor.stop();
+});
+
+test('losing authentication after the request was sent keeps its result open and re-checks it under the same ID', async () => {
+  const env = environment();
+  env.open(docA);
+  env.type('mine');
+  await env.flush();
+  env.clock.increment(AUTOSAVE_MS);
+  await env.flush();
+  const operationId = env.apiCalls[0]?.operation.idempotencyKey;
+  env.actor.send({ type: 'SESSION.BLOCKED' });
+  assert.equal(env.apiCalls[0]?.signal.aborted, false);
+  env.apiCalls[0]?.result.resolve(new Error('401'));
+  await env.flush();
+  env.actor.send({ type: 'SESSION.RESUMED' });
+  env.actor.send({ type: 'SAVE.RETRY', identity: docA });
+  await env.flush();
+  assert.equal(env.apiCalls.length, 2);
+  assert.equal(env.apiCalls[1]?.operation.idempotencyKey, operationId);
+  env.actor.stop();
+});
+
+test('a navigation success keeps an unresolved save failure on display', async () => {
+  const env = environment();
+  env.open(docA);
+  env.type('mine');
+  await env.flush();
+  env.clock.increment(AUTOSAVE_MS);
+  await env.flush();
+  env.apiCalls[0]?.result.resolve(new Error('network'));
+  await env.flush();
+  assert.equal(env.projection().error, 'save-failed');
+  env.actor.send({ type: 'NAVIGATION.REQUESTED', requestId: 'n1', intent: 1 });
+  await env.flush();
+  assert.equal(selectPersistenceNavigationResult(env.actor.getSnapshot(), 'n1').state, 'allowed');
+  assert.equal(env.projection().error, 'save-failed');
+  assert.equal(env.projection().save, 'failed');
   env.actor.stop();
 });
