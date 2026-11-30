@@ -89,8 +89,8 @@ export const coreApi = {
       },
     ) as Promise<RecentActivityResponse>;
   },
-  proposalStatuses: async (projectId: string): Promise<{ proposals: ProposalStatus[] }> =>
-    validateProposalStatuses(await generated.projectProposalsListGet(projectId)),
+  proposalStatuses: async (projectId: string, signal?: AbortSignal): Promise<{ proposals: ProposalStatus[] }> =>
+    validateProposalStatuses(await generated.projectProposalsListGet(projectId, requestOptions(signal))),
   propose: async (projectId: string, proposal: ChangeProposal, signal?: AbortSignal): Promise<ChangeProposal> =>
     validatedProposal(await generated.projectProposalsCreatePost(projectId, { ...proposal }, requestOptions(signal))),
   approve: (projectId: string, approval: Approval, signal?: AbortSignal): Promise<void> =>
@@ -99,17 +99,22 @@ export const coreApi = {
       .then(() => undefined),
   apply: (projectId: string, operation: ChangeOperation, signal?: AbortSignal): Promise<ApplyReceipt> =>
     generated.projectApplyPost(projectId, { ...operation }, requestOptions(signal)) as Promise<ApplyReceipt>,
-  moduleSnapshot: async (projectId: string, documentId?: string): Promise<EditorSnapshotRead> => {
-    const result = await generated.projectSnapshotGet(projectId, { projection: 'editor', ...(documentId ? { documentId } : {}) });
+  moduleSnapshot: async (projectId: string, documentId?: string, signal?: AbortSignal): Promise<EditorSnapshotRead> => {
+    const result = await generated.projectSnapshotGet(
+      projectId,
+      { projection: 'editor', ...(documentId ? { documentId } : {}) },
+      requestOptions(signal),
+    );
     const expectedPath = documentId ? `documents/${documentId}.md` : undefined;
     if (result.document && result.document.path !== expectedPath) {
       throw new ApiError('The server returned a different editor document', 502, 'INVALID_RESPONSE');
     }
     return result;
   },
-  modules: (projectId: string): Promise<ModuleStatus[]> => generated.projectModulesGet(projectId) as Promise<ModuleStatus[]>,
-  contributions: (projectId: string): Promise<UiContribution[]> =>
-    generated.projectContributionsGet(projectId) as Promise<UiContribution[]>,
+  modules: (projectId: string, signal?: AbortSignal): Promise<ModuleStatus[]> =>
+    generated.projectModulesGet(projectId, requestOptions(signal)) as Promise<ModuleStatus[]>,
+  contributions: (projectId: string, signal?: AbortSignal): Promise<UiContribution[]> =>
+    generated.projectContributionsGet(projectId, requestOptions(signal)) as Promise<UiContribution[]>,
   action: (projectId: string, actionId: string, input: unknown, signal?: AbortSignal, snapshot?: SnapshotId): Promise<ActionResult> =>
     generated
       .projectActionPost(
