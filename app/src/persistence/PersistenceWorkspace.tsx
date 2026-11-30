@@ -85,6 +85,7 @@ import { PersistenceScratch, type ScratchGuard } from './PersistenceScratch';
 import { root as workspaceRoot } from './PersistenceWorkspace.css';
 import { createPersistenceSaveServices } from './persistence-save-services';
 import { RevisionDifference } from './RevisionDifference';
+import { settleRecoveryTarget } from './recoveryRead';
 import { navigationBlockMessage, saveErrorMessage } from './saveMessages';
 import { readWorkspaceSelectionForLocation, workspaceSelectionPath, writeWorkspaceSelection } from './selection';
 
@@ -1236,21 +1237,27 @@ export function PersistenceWorkspace({
       setLoadingDocument(true);
       setPageError('');
       try {
-        const [read, draft] = await Promise.all([
-          api.persistenceDocument(currentProject.id, nextDocumentId),
-          currentJournal.getPersistenceDraft(currentProject.id, nextDocumentId, authorScope),
-        ]);
-        if (!isCurrent()) return false;
-        if (!read.revision) throw new Error('この文書にRevisionがありません。');
-        const revision = read.revision;
-        if (
-          read.document.id !== nextDocumentId ||
-          read.document.projectId !== currentProject.id ||
-          revision.documentId !== nextDocumentId ||
-          revision.projectId !== currentProject.id ||
-          revision.id !== read.document.headRevisionId
-        )
-          throw new Error('読み込んだ文書の識別子が一致しません。');
+        // The head and the recovery record are read together. Both can change while this selection waits for the
+        // source's protection, so they are read again before they are applied (see below).
+        const readTarget = async () => {
+          const [next, nextDraft] = await Promise.all([
+            api.persistenceDocument(currentProject.id, nextDocumentId),
+            currentJournal.getPersistenceDraft(currentProject.id, nextDocumentId, authorScope),
+          ]);
+          if (!isCurrent()) return null;
+          if (!next.revision) throw new Error('この文書にRevisionがありません。');
+          if (
+            next.document.id !== nextDocumentId ||
+            next.document.projectId !== currentProject.id ||
+            next.revision.documentId !== nextDocumentId ||
+            next.revision.projectId !== currentProject.id ||
+            next.revision.id !== next.document.headRevisionId
+          )
+            throw new Error('読み込んだ文書の識別子が一致しません。');
+          return { read: next, revision: next.revision, draft: nextDraft };
+        };
+        let target = await readTarget();
+        if (!target) return false;
         // The source editor stays available while the target is loading. Protect
         // any input added in that interval before committing the new selection.
         if (selection && (!(await selection.protect()) || !isCurrent())) return false;
@@ -1264,6 +1271,16 @@ export function PersistenceWorkspace({
           )
             return false;
         }
+        // The head and record are applied only while they still match the journal (see `settleRecoveryTarget`).
+        const settled = await settleRecoveryTarget({
+          target,
+          readDraft: () => currentJournal.getPersistenceDraft(currentProject.id, nextDocumentId, authorScope),
+          readTarget,
+          isCurrent,
+        });
+        if (!settled) return false;
+        target = settled;
+        const { read, revision, draft } = target;
         openSequenceRef.current += 1;
         setNotice('');
         evidenceReadSequenceRef.current++;
