@@ -279,13 +279,12 @@ export function createPersistenceSaveServices<TEvidence>(ports: PersistenceSaveS
         }
       }
       if (acknowledgement.acknowledged) pendingSaves.delete(key);
-      const receiptId = replayWasSuperseded ? acknowledgedRevision.id : protocol.result.revision.id;
       const latest = session.read();
       if (!inScope(latest)) {
         // The receipt is for a document that is no longer the open session. It is confirmed for its own
         // document; nothing is applied to, or reported for, the document that is open now.
         if (latest && sameDocument(latest, operation.identity)) ports.session.requestRevalidation();
-        return acknowledgement.acknowledged ? { kind: 'confirmed', receiptId } : unknown('receipt-unreconciled');
+        return acknowledgement.acknowledged ? { kind: 'confirmed' } : unknown('receipt-unreconciled');
       }
       const decision = resolvePersistenceSaveSuccess({
         current: latest,
@@ -300,7 +299,6 @@ export function createPersistenceSaveServices<TEvidence>(ports: PersistenceSaveS
         session.publish(decision.active);
         return {
           kind: 'confirmed',
-          receiptId,
           rebase: decision.rebase,
           ...(decision.conflictRevisionId ? { conflictRevisionId: decision.conflictRevisionId } : {}),
         };
@@ -313,7 +311,7 @@ export function createPersistenceSaveServices<TEvidence>(ports: PersistenceSaveS
           ...(decision.conflictRevisionId ? { conflictRevisionId: decision.conflictRevisionId } : {}),
         };
       }
-      return acknowledgement.acknowledged ? { kind: 'confirmed', receiptId } : unknown('receipt-unreconciled');
+      return acknowledgement.acknowledged ? { kind: 'confirmed' } : unknown('receipt-unreconciled');
     } catch (error) {
       if (controller.signal.aborted) return unknown();
       if (error instanceof PersistenceSaveConflictJournalError) return { kind: 'conflict', revisionId: null, failure: 'journal' };

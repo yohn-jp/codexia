@@ -123,7 +123,6 @@ test('a manual save is refused until the journal protects the current generation
 
   saves[0]?.result.resolve({
     kind: 'confirmed',
-    receiptId: 'revision-2',
     rebase: { generation: 1, dirty: false, protection: 'protected' },
   });
   await flush();
@@ -168,7 +167,7 @@ test('automatic save does not run for unprotected, conflicted, blocked or explic
   clock.increment(AUTOSAVE_MS);
   await flush();
   assert.equal(saves.length, 1, 'resumes once authentication returns');
-  saves[0]?.result.resolve({ kind: 'confirmed', receiptId: 'r1', rebase: { generation: 1, dirty: false, protection: 'protected' } });
+  saves[0]?.result.resolve({ kind: 'confirmed', rebase: { generation: 1, dirty: false, protection: 'protected' } });
   await flush();
 
   // A draft kept after a conflict decision needs an explicit save.
@@ -201,7 +200,7 @@ test('after a confirmed save with newer text the next save waits for the pause i
   // Typing continued while the save was in flight: the session rebased to generation 3 with unsent text.
   actor.send({ type: 'DRAFT.CHANGED', identity: docA, generation: 2, dirty: true });
   actor.send({ type: 'DRAFT.CHANGED', identity: docA, generation: 3, dirty: true });
-  saves[0]?.result.resolve({ kind: 'confirmed', receiptId: 'r1', rebase: { generation: 3, dirty: true, protection: 'pending' } });
+  saves[0]?.result.resolve({ kind: 'confirmed', rebase: { generation: 3, dirty: true, protection: 'pending' } });
   await flush();
   const protectsBefore = protects.length;
   protects.at(-1)?.result.resolve('protected');
@@ -301,7 +300,7 @@ test('a lost response is re-checked under the same operation ID and never loops 
   await flush();
   assert.equal(saves.length, 3);
   assert.equal(saves[2]?.operation.operationId, first?.operationId);
-  saves[2]?.result.resolve({ kind: 'confirmed', receiptId: 'r1', rebase: { generation: 2, dirty: true, protection: 'pending' } });
+  saves[2]?.result.resolve({ kind: 'confirmed', rebase: { generation: 2, dirty: true, protection: 'pending' } });
   await flush();
   assert.equal(projection().error, null);
   actor.stop();
@@ -327,7 +326,6 @@ test('a save started on one document keeps its identity across a switch and its 
   // A's receipt arrives, rebasing A. It must not touch B.
   saves[0]?.result.resolve({
     kind: 'confirmed',
-    receiptId: 'revision-a2',
     rebase: { generation: 9, dirty: false, protection: 'protected' },
   });
   await flush();
@@ -382,7 +380,7 @@ test('an operation recovered for the newly opened document replays under its ori
     operationGeneration: 2,
   });
   assert.equal(saves.length, 1, 'B waits for the operation already in flight');
-  saves[0]?.result.resolve({ kind: 'confirmed', receiptId: 'r-a', rebase: { generation: 1, dirty: false, protection: 'protected' } });
+  saves[0]?.result.resolve({ kind: 'confirmed', rebase: { generation: 1, dirty: false, protection: 'protected' } });
   await flush();
   assert.equal(saves.length, 2);
   assert.equal(saves[1]?.operation.operationId, 'journal-op-b');
@@ -401,7 +399,6 @@ test('a confirmed receipt whose head moved past newer local text becomes a confl
   await flush();
   saves[0]?.result.resolve({
     kind: 'confirmed',
-    receiptId: 'revision-2',
     conflictRevisionId: 'revision-3',
     rebase: { generation: 2, dirty: true, protection: 'protected' },
   });
