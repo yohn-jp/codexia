@@ -252,12 +252,13 @@ function eligibleForAutomaticSave(context: PersistenceSaveMachineContext): boole
   );
 }
 
-function applyRebase(rebase: PersistenceSessionRebase) {
+function applyRebase(rebase: PersistenceSessionRebase, context: PersistenceSaveMachineContext) {
   return {
     generation: rebase.generation,
     dirty: rebase.dirty,
     protectedGeneration: rebase.protection === 'protected' ? rebase.generation : null,
-    explicitSaveRequired: false,
+    // An explicit-save decision made while the operation was in flight still stands for the remaining text.
+    explicitSaveRequired: rebase.dirty ? context.explicitSaveRequired : false,
   };
 }
 
@@ -336,8 +337,10 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
       resumeRecovered: ({ context }) =>
         context.recovered !== null &&
         sameIdentity(context.recovered.identity, context.identity) &&
+        context.conflict === null &&
         !context.sessionBlocked &&
-        context.exclusive === null,
+        context.exclusive === null &&
+        journalProtectsCurrentGeneration(context),
       eligibleForAutomaticSave: ({ context }) => eligibleForAutomaticSave(context),
       /** An edit after a failed save re-arms the same operation, not a new one. */
       newerEditAfterFailure: ({ context }) =>
@@ -371,6 +374,8 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
       serverIsSaving: stateIn({ server: 'saving' }),
       canRetryProtection: ({ context, event }) =>
         event.type === 'PROTECTION.RETRY' && sameIdentity(context.identity, event.identity) && !context.sessionBlocked,
+      duplicateNavigationRequest: ({ context, event }) =>
+        event.type === 'NAVIGATION.REQUESTED' && event.requestId === context.navigation?.requestId,
       nextIntentIsStale: ({ context, event }) =>
         event.type === 'NAVIGATION.REQUESTED' && event.intent !== undefined && event.intent < context.latestIntent,
       navigationEditorNotReady: ({ event }) =>
@@ -410,12 +415,18 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
       },
     },
     actions: {
-      acceptRecovery: assign(({ event }) => {
+      acceptRecovery: assign(({ context, event }) => {
         if (event.type !== 'RECOVERY.READY') return {};
         const clean = event.recovery === 'clean';
         const protectedNow = clean || event.draftProtected === true;
+        const sameDocument = sameIdentity(context.identity, event.identity);
+        // A repeated report of an operation this document already settled must not re-arm it.
+        const alreadyAnswered =
+          sameDocument &&
+          ((context.settledGeneration !== null && (event.operationGeneration ?? event.generation) <= context.settledGeneration) ||
+            context.operation?.operationId === event.operationId);
         const recovered =
-          event.recovery === 'pending-save' && event.operationId
+          event.recovery === 'pending-save' && event.operationId && !alreadyAnswered
             ? {
                 identity: event.identity,
                 operationId: event.operationId,
@@ -429,9 +440,9 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
           dirty: !clean,
           explicitSaveRequired: !clean && event.explicitSaveRequired === true,
           protectedGeneration: protectedNow ? event.generation : null,
-          conflict: recovered === null && event.conflictRevisionId !== undefined ? { revisionId: event.conflictRevisionId } : null,
+          conflict: event.conflictRevisionId !== undefined ? { revisionId: event.conflictRevisionId } : null,
           recovered,
-          settledGeneration: null,
+          settledGeneration: sameDocument ? context.settledGeneration : null,
           error: null,
         };
       }),
@@ -494,6 +505,9 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
             }
           : {},
       ),
+      resolveConflictKeepingOperation: assign(({ context, event }) =>
+        event.type === 'SAVE.CONFLICT.RESOLVED' && sameIdentity(context.identity, event.identity) ? { conflict: null, error: null } : {},
+      ),
       beginExclusive: assign(({ event }) =>
         event.type === 'EXCLUSIVE.REQUESTED' ? { exclusive: { kind: event.kind, identity: event.identity } } : {},
       ),
@@ -543,7 +557,7 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
         return {
           operation: null,
           ...(open ? { settledGeneration: output.operation.generation } : {}),
-          ...(open && output.rebase ? applyRebase(output.rebase) : {}),
+          ...(open && output.rebase ? applyRebase(output.rebase, context) : {}),
           ...(open && output.conflictRevisionId
             ? { conflict: { revisionId: output.conflictRevisionId }, error: 'remote-revision-moved' as const }
             : {}),
@@ -675,7 +689,11 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
       'SESSION.RESUMED': { actions: 'resumeSession' },
       'SAVE.CONFLICT.OBSERVED': { guard: 'forCurrentDocument', actions: 'observeConflict' },
       'REMOTE.HEAD.OBSERVED': { guard: and(['remoteHeadMovedUnderDraft', not('serverIsSaving')]), actions: 'observeRemoteHead' },
-      'SAVE.CONFLICT.RESOLVED': { guard: 'forCurrentDocument', actions: 'resolveConflict' },
+      'SAVE.CONFLICT.RESOLVED': [
+        // A started operation is never dropped while it is in flight; its receipt is still due.
+        { guard: and(['forCurrentDocument', not('serverIsSaving')]), actions: 'resolveConflict' },
+        { guard: 'forCurrentDocument', actions: 'resolveConflictKeepingOperation' },
+      ],
       'EXCLUSIVE.REQUESTED': { guard: and(['exclusiveAllowedByContext', not('serverIsSaving')]), actions: 'beginExclusive' },
       'EXCLUSIVE.RELEASED': { actions: 'releaseExclusive' },
     },
@@ -798,6 +816,8 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
         initial: 'idle',
         on: {
           'NAVIGATION.REQUESTED': [
+            // A request delivered twice is one request.
+            { guard: 'duplicateNavigationRequest', actions: [] },
             // An older selection never overrides the state of a newer one; its caller reads `superseded`.
             { guard: 'nextIntentIsStale', actions: [] },
             { guard: 'navigationEditorNotReady', target: '.blocked', actions: ['recordNavigation', 'blockNavigationEditor'] },
@@ -829,6 +849,7 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
               'OBSERVED.EDIT': { target: 'blocked', actions: 'blockNavigationEdited' },
               // A newer request replaces this one. It restarts only this region, so the older protection is aborted.
               'NAVIGATION.REQUESTED': [
+                { guard: 'duplicateNavigationRequest', actions: [] },
                 { guard: 'nextIntentIsStale', actions: [] },
                 { guard: 'navigationEditorNotReady', target: 'blocked', actions: ['recordNavigation', 'blockNavigationEditor'] },
                 { target: 'protecting', reenter: true, actions: 'recordNavigation' },
