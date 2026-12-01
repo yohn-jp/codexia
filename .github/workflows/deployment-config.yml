@@ -101,8 +101,8 @@ jobs:
           curl --fail --silent --show-error --location --output "$RUNNER_TEMP/cosign" "$cosign_url"
           echo "$cosign_sha  $RUNNER_TEMP/cosign" | sha256sum --check --strict
           chmod 0755 "$RUNNER_TEMP/cosign"
-          # BLOCKED checks (for example the Provider signing key that is not committed yet) are reported, never passed.
-          node scripts/infrastructure/opentofu/supply.mjs mirror --dir "$RUNNER_TEMP/opentofu-release" --out "$RUNNER_TEMP/opentofu-supply" --cosign "$RUNNER_TEMP/cosign" --report "$RUNNER_TEMP/supply-report.json" > /dev/null
+          # --require-full: any BLOCKED check fails the job; a partial verification is never a pass.
+          node scripts/infrastructure/opentofu/supply.mjs mirror --dir "$RUNNER_TEMP/opentofu-release" --out "$RUNNER_TEMP/opentofu-supply" --require-full --cosign "$RUNNER_TEMP/cosign" --report "$RUNNER_TEMP/supply-report.json" > /dev/null
           node -e "for (const c of JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8'))) console.log(c.status.padEnd(9), c.id, '-', c.evidence)" "$RUNNER_TEMP/supply-report.json"
       - name: Accept the shipped State backend and Cloudflare HCL on PostgreSQL 17 over a Unix socket
         env:
@@ -112,16 +112,3 @@ jobs:
           export TOFU_BIN="$RUNNER_TEMP/opentofu-supply/bin/tofu" TF_CLI_CONFIG_FILE="$RUNNER_TEMP/opentofu-supply/cli.tfrc"
           node scripts/verification/infrastructure/state-backend-acceptance.mjs > "$RUNNER_TEMP/state-backend-report.json"
           node -e "const r = JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')); for (const c of r.results) console.log(c.status.padEnd(9), c.id); console.log(JSON.stringify(r.summary), JSON.stringify(r.versions))" "$RUNNER_TEMP/state-backend-report.json"
-  provider-key-probe:
-    name: Provider key probe
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - name: Print registry signing keys
-        run: |
-          for r in registry.terraform.io registry.opentofu.org; do
-            echo "=== $r"
-            curl -fsS "https://$r/v1/providers/cloudflare/cloudflare/5.29.0/download/linux/amd64" | tee "/tmp/$r.json" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("shasum")); print(json.dumps(d.get("signing_keys"),indent=1))'
-          done

@@ -41,6 +41,35 @@ REVOKE ALL ON DATABASE tofu_state FROM PUBLIC;
 GRANT CONNECT ON DATABASE tofu_state TO codexia_state;
 ALTER DATABASE tofu_state OWNER TO codexia_state;
 
+-- Every re-run converges the State database to its owner alone: an explicit grant to any other role
+-- (left by an operator, an earlier run or another component) is revoked, not only the PUBLIC default.
+DO $$
+DECLARE explicit_grant record;
+BEGIN
+  FOR explicit_grant IN
+    SELECT DISTINCT a.grantee, a.privilege_type
+    FROM pg_database d CROSS JOIN LATERAL aclexplode(d.datacl) a
+    WHERE d.datname = 'tofu_state' AND a.grantee <> 0 AND a.grantee <> d.datdba
+  LOOP
+    EXECUTE format('REVOKE %s ON DATABASE tofu_state FROM %I', explicit_grant.privilege_type, pg_get_userbyid(explicit_grant.grantee));
+  END LOOP;
+END
+$$;
+
 \connect tofu_state
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
 CREATE SCHEMA IF NOT EXISTS tofu AUTHORIZATION codexia_state;
+REVOKE ALL ON SCHEMA tofu FROM PUBLIC;
+DO $$
+DECLARE explicit_grant record;
+BEGIN
+  FOR explicit_grant IN
+    SELECT DISTINCT a.grantee, a.privilege_type
+    FROM pg_namespace n CROSS JOIN LATERAL aclexplode(n.nspacl) a
+    WHERE n.nspname IN ('tofu', 'public') AND a.grantee <> 0 AND a.grantee <> n.nspowner
+  LOOP
+    EXECUTE format('REVOKE %s ON SCHEMA tofu FROM %I', explicit_grant.privilege_type, pg_get_userbyid(explicit_grant.grantee));
+    EXECUTE format('REVOKE %s ON SCHEMA public FROM %I', explicit_grant.privilege_type, pg_get_userbyid(explicit_grant.grantee));
+  END LOOP;
+END
+$$;

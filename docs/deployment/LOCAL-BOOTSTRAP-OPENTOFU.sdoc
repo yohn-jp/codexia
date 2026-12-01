@@ -167,7 +167,7 @@ STATEMENT: >>>
 
 **同一性の保護。** Tunnelと通常Workerは `prevent_destroy` を持ち、名前変更やimport差分による置換・削除を拒否する。専用Policyは repository ID 由来の固定名で同定し、`author_policy_id` と同一の資源や共有名を専用扱いで上書きしない。Import後に `false → null` と表示されるAccess Applicationのbool属性（`auto_redirect_to_identity`・`enable_binding_cookie`・`options_preflight_bypass`）はHCLで明示してno-opへ収束させる。`ignore_changes` で差分を隠さない。
 
-**Import契約と計画審査。** `import-contract.json` は全管理資源について、import ID形式（`<account_id>/<tunnel_id>` 等）、実資源の同定キー（名前・domain・pattern・tunnel_id）と必須条件、保持するID/AUD、Secret不復元の属性を宣言する。Bootstrapは書込み前に実資源を観測して同定し、一意に同定できた資源だけ `tofu import` する。同定が複数・不明・別ownershipなら停止する。`plan-guard.mjs` は `tofu show -json` の計画を審査し、削除・置換、契約外資源（共有Policy本体・Zone/WAF・IdP・Worker Version/Deployment等）、実資源の不在を観測していないcreate、承認されていない更新（import残差・drift）とService Token Secretのrotationを `STOP` にする。createと更新は呼び出し側が資源アドレス単位で `--allow-create` / `--allow-update` に明示した場合だけ通る。State欠損でも全資源がcreateと計画されるため、不在の観測なしに重複作成へ進めない。
+**Import契約と計画審査。** `import-contract.json` は全管理資源について、import ID形式（`<account_id>/<tunnel_id>` 等）、実資源の同定キー（名前・domain・pattern・tunnel_id）と必須条件、保持するID/AUD、Secret不復元の属性を宣言する。Bootstrapは書込み前に実資源を観測して同定し、一意に同定できた資源だけ `tofu import` する。同定が複数・不明・別ownershipなら停止する。`plan-guard.mjs` は `tofu show -json` の計画を審査し、置換、契約外資源（共有Policy本体・Zone/WAF・IdP・Worker Version/Deployment等）、実資源の不在を観測していないcreate、承認されていない更新（import残差・drift）、Service Token Secretの変更または適用後に未知となる計画（rotation）を `STOP` にする。削除は契約で `transitionDelete` を宣言した専用の任意資源（`public_protocol_enabled` を承認の下でtrue→falseにしたときの専用Bypass PolicyとApplication）だけを、`--allow-delete` で明示した場合に許可し、Tunnel・Worker・共有資源・通常の専用資源の削除は常に拒否する。create・通常の更新・rotation・削除は呼び出し側が資源アドレス単位で `--allow-create` / `--allow-update` / `--allow-rotate` / `--allow-delete` に明示した場合だけ通り、通常の更新承認はrotationを許可しない。State欠損でも全資源がcreateと計画されるため、不在の観測なしに重複作成へ進めない。
 <<<
 
 [[/SECTION]]
@@ -186,11 +186,10 @@ STATEMENT: >>>
 | --- | --- |
 | 固定値 | 配布物・SHA256SUMS・署名ファイルのsha256がmanifestの固定値と一致する。展開した `tofu` も固定値と一致する |
 | OpenTofu GPG | コミット済み公開鍵（fingerprint固定）で `SHA256SUMS` のdetached署名を隔離した `GNUPGHOME` で検証する |
-| OpenTofu Sigstore（オフライン連鎖） | コミット済みSigstore信頼根のFulcio連鎖、Release workflowの証明書identity、OIDC issuer、`SHA256SUMS` への署名を検証する。Rekor包含とTUFの鮮度は証明しないため、これだけでは完全検証としない |
-| OpenTofu Sigstore（Rekor/TUF） | 固定版の `cosign verify-blob` でRekor包含とTUF信頼根まで検証する。到達不能・cosign未提供は `BLOCKED` |
-| Provider | 配布zipのsha256とSHA256SUMS、`SHA256SUMS` のGPG署名（fingerprint `5251A4978B9A4CD40C865BC3C76001609EE3B136`）、`.terraform.lock.hcl` の `h1:` 一致を検証する。署名者の公開鍵が `trust/` にコミットされるまで署名検証は `BLOCKED` |
+| OpenTofu Sigstore | 固定版の `cosign verify-blob` でFulcio証明書identity・OIDC issuer・Rekor包含・TUF信頼根まで検証する。到達不能・cosign未提供は `BLOCKED`（署名・証明書の解析は自前で行わない） |
+| Provider | 配布zipのsha256とSHA256SUMS、`SHA256SUMS` のGPG署名（fingerprint `5251A4978B9A4CD40C865BC3C76001609EE3B136`）を検証する。`.terraform.lock.hcl` の `h1:` は `mirror` が展開済みOpenTofuの `providers lock -fs-mirror` で再計算した値と照合する（zip解析を自前で持たない） |
 
-OpenTofuの証明書identityはRelease workflowの `refs/heads/v1.13`（ブランチ）であり、タグではない。版を更新するとき固定する。公開鍵とSigstore信頼根はコミット済みの写しであり、TUFで検証した取得経路ではない。更新はTUFで検証された取得（固定版 `cosign initialize` 等）で行い、その結果のsha256をmanifestで固定する。Cloudflare Provider署名者の公開鍵は、公式の独立した入手経路（Provider Registryの公開鍵表示等）で入手して `trust/` へコミットしfingerprintと突合するまで未解決とする。Registry由来の署名済み表示だけを供給元検証の完了とみなさない。`mirror` は検証後に `bin/tofu`、`providers/` のファイルシステムミラー、これを指す `cli.tfrc` を空の出力先へ配置し、既存の内容を上書きしない。Provider lockはファイルシステムミラー由来のため `h1:` のみを持つ。
+OpenTofuの証明書identityはRelease workflowの `refs/heads/v1.13`（ブランチ）であり、タグではない。版を更新するとき固定する。Provider署名者の公開鍵は、`registry.terraform.io` と `registry.opentofu.org` の公式APIが返す同一の鍵（key ID `C76001609EE3B136`）を取得して `trust/` にコミットし、fingerprintと配布物の署名で照合した。OpenTofu署名者の公開鍵も同様にコミット済みで、fingerprintを固定する。鍵の更新は独立した公式経路の取得とfingerprint照合で行い、sha256をmanifestで固定する。Registry由来の署名済み表示だけを供給元検証の完了とみなさない。`mirror` は検証後に `bin/tofu`（展開後のsha256も固定値と照合）、`providers/` のファイルシステムミラー、これを指す `cli.tfrc` を空の出力先へ配置し、既存の内容を上書きしない。Provider lockはファイルシステムミラー由来のため `h1:` のみを持つ。
 <<<
 
 [[/SECTION]]
@@ -305,7 +304,7 @@ STATEMENT: >>>
 **実装条件**
 
 - `pg` Backendは純Goの `lib/pq` を内蔵し静的実行ファイルである。ホストへlibpq/PostgreSQLクライアントを導入する必要はない。接続文字列は `host=<Unix Socketディレクトリ>` を使い、パスワードは所有者限定の `PGPASSFILE`（`*:*:<DB>:<Role>:<パスワード>`、mode 0600）で供給する。環境変数にはファイルのパスだけが現れ、パスワードはargv・環境・HCL・`.terraform` キャッシュに現れない。`PGPASSWORD` を使う場合は子プロセス環境に限り、同一ユーザーとrootが `/proc` から読める露出と実行中だけの寿命を許容できる場合に限る。
-- State DBの分離は `CONNECT` 権限で成立する。既存Ansibleは `pg_hba` を全DB・全RoleにSCRAMで許可し `REVOKE CONNECT ... FROM PUBLIC` を行わないため、Bで State DB/Role 追加時に製品DBとState DBの双方へ `REVOKE CONNECT ... FROM PUBLIC` とRole別 `GRANT CONNECT` を追加しなければ相互遮断は成立しない。出荷する `provision-state-database.sql` はこれを実装し、製品DBを使う既存Role（`codexia`・`codexia_auth_runtime`・バックアップ用のgroup Role）へ明示的に `GRANT CONNECT` する。新規のバックアップRoleには `operational-schema.sql` が同じ付与を行う。製品データを含まないメンテナンスDB `postgres` と `template1` のPUBLIC CONNECTは変更しない。
+- State DBの分離は `CONNECT` 権限で成立する。既存Ansibleは `pg_hba` を全DB・全RoleにSCRAMで許可し `REVOKE CONNECT ... FROM PUBLIC` を行わないため、Bで State DB/Role 追加時に製品DBとState DBの双方へ `REVOKE CONNECT ... FROM PUBLIC` とRole別 `GRANT CONNECT` を追加しなければ相互遮断は成立しない。出荷する `provision-state-database.sql` はこれを実装し、製品DBを使う既存Role（`codexia`・`codexia_auth_runtime`・バックアップ用のgroup Role）へ明示的に `GRANT CONNECT` する。新規のバックアップRoleには `operational-schema.sql` が同じ付与を行う。再適用のたびにState DBとその `tofu`・`public` スキーマに対する所有者以外の明示的付与（PUBLIC以外の既存GRANTを含む）を取り消し、所有者だけの境界へ収束する。製品データを含まないメンテナンスDB `postgres` と `template1` のPUBLIC CONNECTは変更しない。
 - advisory lockはPostgreSQLセッション単位である。並行applyは `Workspace is already locked` で拒否され、`SIGKILL` でもセッション終了によりlockは自動解放される。PostgreSQLのクラッシュ再起動はこのセッションlockを失わせ、実行中のapplyはlockなしで継続し得る。したがってState lockだけに依存せず、host lock による外側の排他を維持する。
 - State/Plan暗号化はOpenTofu標準のPBKDF2鍵提供とAES-GCMを使い、独自の鍵提供プログラムを実装しない。`terraform { encryption { ... } }` を採用HCLに置き、`passphrase = trimspace(file(var.state_passphrase_file))` でAnsibleが管理するVM上のパスフレーズファイルを読む（パスは秘密ではなく内容だけが秘密。固定版1.13.11では暗号化ブロックで `file()` 等の関数と入力変数を使える。変数値は `init` の時点で必要であり、`TF_VAR_state_passphrase_file` を `init`・`validate`・`plan`・`apply`・`show`・`state` の全てで渡す）。パスフレーズはargv・環境変数・HCL・State・Plan・キャッシュ・出力に残らない。誤パスフレーズは復号前に失敗してStateを変更せず、暗号化設定のない作業ディレクトリは暗号化済みStateを読めず、保存Planも暗号化される。OpenTofuはパスフレーズファイルの所有者・modeを検査しないため、Ansibleが所有者限定で作成し、Bootstrapが起動前に存在・所有者・modeを確認する（固定版の一部は存在しないファイルでpanicする）。暗号化は**最初のState書込みより前**に有効化し、平文Stateを一度も保存しない。旧平文Stateの移行は要件に含めない。外部KMS・追加常駐サービス・独自鍵提供プログラムは導入しない。
 - Backend接続断で書込みに失敗するとOpenTofuは作業ディレクトリへ `errored.tfstate` を退避する。内容は暗号化されるがmodeは緩く、`state push` は暗号化済みファイルを直接読めない。退避ファイルは機密として所有者限定の領域で扱い、確認後に消去する。**復旧は技術的に可能でも自動で安全とは限らない。** 復旧する場合は、(1) 既存host lockを保持し他のapplyがないこと、(2) 対象identity（Account/Zone・State DB・作業ディレクトリ）の一致、(3) 別の空ローカルディレクトリで `state pull` して得た退避Stateの `lineage` がリモートStateと同一で `serial` が新しいこと（lineage不一致・古いserialは `-force` なしでは拒否される。強制pushはしない）、(4) push後のplanを実資源の観測と照合し、差分を審査してから承認すること、を全て満たす。満たせない場合はpushせず、観測とimportによる再採用へ進む。新規の復旧エンジンは作らない。
@@ -328,7 +327,7 @@ STATEMENT: >>>
 **工程別の検証・承認ゲート**
 
 - A（技術成立性）：公式CLIから短命Tokenを発行してProviderで利用できること、資源の宣言的管理、標準暗号化、PostgreSQL 17のUnix Socket・権限分離・排他・復旧の成立性を確認する。実装を要する受入項目は後続工程へ引き渡す。部分成立・未実証を全項目PASSと表示しない。
-- B（IaC実装）：固定版Providerの署名（公開鍵の入手経路を含む）、OpenTofuのprovenance・Rekor・TUF信頼根の検証、Provider lock、HCL、DB/Role分離、Import後のno-op化とSecret不復元時の安全停止を実装・検証する。実装契約は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-iac, IaC実装契約] が所有する。実Cloudflareでしか証明できない境界はFへ引き渡す。Bの着手はcfの例外承認や製品認証の実証を前提としない。Provider署名鍵の独立した入手とRekor/TUFの完全検証が閉じるまで、B成立の宣言は部分的である。実Cloudflareのimport差分・Secret不復元・Access認可はBの計画構造検証では閉じず、FとC〜Dへ移管する。
+- B（IaC実装）：固定版Providerの署名（公開鍵の入手経路を含む）、OpenTofuのprovenance・Rekor・TUF信頼根の検証、Provider lock、HCL、DB/Role分離、Import後のno-op化とSecret不復元時の安全停止を実装・検証する。実装契約は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-iac, IaC実装契約] が所有する。実Cloudflareでしか証明できない境界はFへ引き渡す。Bの着手はcfの例外承認や製品認証の実証を前提としない。Rekor/TUFの完全検証は到達可能な環境（CI）の `--require-full` で閉じる。実Cloudflareのimport差分・Secret不復元・Access認可はBの計画構造検証では閉じず、FとC〜Dへ移管する。
 - C〜D（共通配備経路・ローカルBootstrap）：既存Ansible host → secrets → base、systemd/Quadlet、read-onlyルートのsecret mount、host lock → State lock、資格情報の寿命・消去を実装し、利用可能な隔離環境で検証する。cfの固定・実運用経路への組込み前にprovenance・Rekor・TUF検証、RC例外承認（安定版がない場合）、OAuth平文保存の許容承認を完了する。承認されていない方式を正式運用しない。
 - F（総合受入）：Ubuntu 26.04 x86-64専用VM、Podman 5系、systemd/Quadlet、read-only secret mount、Ansible実適用、PostgreSQL 17の実Unix Socket・排他・復旧、別の有効Token＋一致Tag、複数includeのOR拡大がないこと、権限グループの必要十分性、Import後のno-op、Secret不復元時の個別rotation、実SSH/Tunnel接続、製品認証を実測する。実装工程で取得した同等の証拠は再利用する。
 
