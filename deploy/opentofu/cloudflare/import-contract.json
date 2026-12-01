@@ -47,7 +47,8 @@
       "importId": "<account_id>/<policy_id>",
       "identity": { "match": "name", "value": "local.policy_names.public", "require": { "notEqual": "var.author_policy_id" } },
       "preserve": ["id"],
-      "optional": "var.public_protocol_enabled"
+      "optional": "var.public_protocol_enabled",
+      "transitionDelete": "public_protocol_enabled=true→false の承認済み遷移でのみ、専用Bypass資源の削除を --allow-delete で許可する"
     },
     "cloudflare_zero_trust_access_application.product": {
       "importId": "accounts/<account_id>/<app_id>",
@@ -70,7 +71,8 @@
       "identity": { "match": "domain", "value": "var.product_hostname + public-protocol-paths[*].path", "require": { "type": "self_hosted" } },
       "preserve": ["id", "aud"],
       "instances": "for_each over deploy/cloudflare/public-protocol-paths.json",
-      "optional": "var.public_protocol_enabled"
+      "optional": "var.public_protocol_enabled",
+      "transitionDelete": "public_protocol_enabled=true→false の承認済み遷移でのみ、専用Bypass資源の削除を --allow-delete で許可する"
     },
     "cloudflare_zero_trust_access_service_token.purpose": {
       "importId": "accounts/<account_id>/<service_token_id>",
