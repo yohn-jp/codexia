@@ -56,7 +56,7 @@ STATEMENT: >>>
 | `bootstrap` | host、SSH配備鍵、保護された基本secretとruntimeの収束。承認済みの場合のみAuthも準備 |
 | `host` | rootlessサービスユーザーとhost前提条件 |
 | `secrets` | 初回の保護されたPodman資格 |
-| `base` | network、永続volume、PostgreSQL Quadlet、閉鎖された製品公開ゲート。Tunnel connectorを停止・再起動せず検証 |
+| `base` | network、永続volume、PostgreSQL Quadlet、閉鎖された製品公開ゲート。Tunnel connectorを停止・再起動せず検証。OpenTofu State用の専用DB・Role・Schemaと所有者限定の資格ファイル（PGPASSFILE・暗号化passphrase）を収束（[LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-iac, IaC実装契約]） |
 | `auth-runtime` | 正規の新規DBのアプリschema初期化、Better Auth role・schema・保護secret |
 | `deploy` | 承認済みの初回起動と認定imageの互換更新。更新時の暗号化backup、health検査、rollback |
 | `deploy-lifecycle-fixture` | GitHub Actionsの使い捨てhost専用検証。`localhost` inventoryとrunに紐付く証拠を用い、本番入場検査は`deploy`を使用 |
