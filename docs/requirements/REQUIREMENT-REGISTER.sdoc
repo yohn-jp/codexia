@@ -1974,7 +1974,7 @@ RELATIONS:
 - TYPE: File
   PATH: app/src/storage/journal.ts
 - TYPE: File
-  PATH: app/src/editor/postgresEvidenceAdapter.ts
+  PATH: app/src/storage/postgresEvidenceAdapter.ts
 
 [TEST]
 MID: e3482a445ad89e23de0934b7060fb831

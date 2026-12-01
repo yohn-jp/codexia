@@ -157,10 +157,10 @@ try {
       await assertHeading('unknown');
       await button('SAVE.RETRY').click();
       await stage.getByRole('button', { name: /^xstate\.done\.actor/ }).click();
-      await assertHeading('confirmed');
+      await assertHeading('idle');
       const proof = page.locator('.ux-inspector');
       if (await proof.getAttribute('open') === null) await proof.locator('summary').click();
-      assert.match(await proof.innerText(), /synthetic-receipt/);
+      assert.match(await proof.innerText(), /synthetic-operation/);
     }
     if (Object.hasOwn(manifest.outputs, 'compare/browser.mjs')) {
       const panel = page.getByRole('region', { name: '版比較' });

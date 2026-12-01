@@ -98,6 +98,19 @@ STATEMENT: >>>
 REQ-QUAL-003 uses the existing UX thresholds (field INP p75 ≤ 200 ms and CLS p75 ≤ 0.1). Measure with the supported browser PerformanceObserver event/layout-shift entries or an adopted maintained Web Vitals library; use correct interaction and layout-shift aggregation, not arbitrary input event latency as INP. Retain source SHA, browser/OS, profile, sample size, scenario, observation method, raw samples and limitations. Separate real field percentiles from repeatable lab proxies and explicitly report insufficient samples or unsupported metrics. Measure Japanese IME/input-to-render, caret/focus and layout stability, journal-to-receipt, offline/unknown-response and reload/crash recovery independently with the existing performance harness. Linux Chromium CI is a regression signal, not Windows Chromium field acceptance. Use synthetic manuscripts and never collect private manuscript contents. Bind new TEST-IDs and execution evidence to the actual scenarios when implemented; do not infer a pass from a dashboard.
 <<<
 
+[TEXT]
+MID: 92257970b1b640afb331206fc1086b35
+STATEMENT: >>>
+**Desktop React のレンダリング計測。** 原稿入力・文書切替・機能固有の操作が、無関係な領域の再描画や重複通信を起こしていないかを、変更前後で比較する。[LINK: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-12-7-rendering-and-performance-design, レンダリングと性能の設計] の構造的な不変条件の観測方法であり、閾値は新設しない。
+
+- **条件:** 正式対応の Chromium、本番相当の build（Core profile）、既存の harness の合成 fixture（`small` と `long-form`、文書数の違いを見る）、PostgreSQL を使う API と認証 fixture。測定ごとに新しい使い捨て DB を使い、各シナリオを3回以上繰り返す。対象 source の SHA と作業ツリーの dirty 状態、Node・Chromium・OS・CPU・viewport を記録する。
+- **観測:** 製品コードを変更せず、ページへ注入する React DevTools の global hook で commit ごとの回数と、描画を実行した関数・class component の数を数える。component 名は build で短縮されるため、結果は DOM の landmark（`pg-` で始まる class、role、`aria-label`）ごとに集計する。CDP の `Performance.getMetrics` で `ScriptDuration`・`TaskDuration`・`LayoutDuration`・`RecalcStyleDuration` の差分を取る。入力から二つ後の animation frame までの遅延、PerformanceObserver の `longtask` と Event Timing による INP、API request の method と正規化した path ごとの回数を併せて記録する。
+- **シナリオ:** 待機なしの連続入力、間隔入力（保護と自動保存を含む）、文書切替、outline の絞り込み、無操作。操作の窓と、窓の後に起きる自動保存などの commit を分けて数える。
+- **限界:** 本番相当の build では React の描画時間（`actualDuration`）を取得できないため、commit 数・component 数と CDP の合計 script 時間で代替し、推定値を実測値として扱わない。Linux の headless Chromium は Windows Chromium の field 受入ではなく、IME の実機入力は別に検証する。計測できなかった項目は理由とともに明記する。
+
+正式な基準値は、変更の前に、CIが採用するtoolchain（Node.js、PostgreSQLのmajor）と同一の条件で取得する。条件が異なる実行は予備計測として明示し、比較の基準にしない。注入するhook、シナリオの手順、集計の方法は後続の作業から再現できる形でPRへ記録し、raw の結果と summary は [LINK: DOC-PERFORMANCE-PERFORMANCE-MEASUREMENT-retaining-new-measurement-evidence, 証跡の保存規則] に従い checkout の外に置き、PR の記述には条件と summary だけを載せる。
+<<<
+
 [[/SECTION]]
 
 [[SECTION]]

@@ -1,6 +1,4 @@
-import type { ReactNode, RefObject } from 'react';
-
-export type UiMode = 'desktop';
+import type { ReactNode, Ref, RefObject } from 'react';
 
 /** A host-approved panel definition. The workspace stores its ID, never its renderer. */
 export interface WorkspacePanel {
@@ -14,9 +12,14 @@ export interface WorkspacePanel {
 
 export interface WorkspacePanelRequest {
   id: string;
-  sequence: number;
   /** Choose the focus target after the requested panel is revealed. */
   getFocusTarget?: (panel: HTMLElement) => HTMLElement | undefined;
+}
+
+/** What the Workspace layout lets its host do. A request is a call, not state that the layout has to notice. */
+export interface WorkspaceCommands {
+  /** Reveals a panel and moves focus into it once its layout is committed. A newer request replaces an older one. */
+  revealPanel(request: WorkspacePanelRequest): void;
 }
 
 /** Production Desktop UI assembled by the application controller. */
@@ -31,6 +34,6 @@ export interface ApplicationShellProps {
   panels: readonly WorkspacePanel[];
   /** Flush and validate the active editor before a panel switch can unmount it. */
   beforeLayoutChange?: () => Promise<boolean>;
-  /** Ask the workspace to reveal and focus a panel, for example History. */
-  requestedPanel?: WorkspacePanelRequest;
+  /** Filled with the workspace's commands once it is mounted (reveal and focus a panel, for example History). */
+  commands?: Ref<WorkspaceCommands>;
 }

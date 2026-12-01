@@ -2,16 +2,20 @@ import {
   type CSSProperties,
   type DragEvent,
   type ReactNode,
+  type Ref,
   type RefObject,
   useCallback,
   useEffect,
+  useEffectEvent,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
 import { Group, type GroupImperativeHandle, Panel, Separator } from 'react-resizable-panels';
-import type { UiMode, WorkspacePanel, WorkspacePanelRequest } from '../application/contracts';
+import type { UiMode } from '../application/navigation';
+import type { WorkspaceCommands, WorkspacePanel, WorkspacePanelRequest } from './contracts';
 import type { FloatingPanelLayout } from './floating';
 import {
   activateWorkspacePanel,
@@ -35,7 +39,7 @@ interface WorkspaceProps {
   panels: readonly WorkspacePanel[];
   onActivePanelChange?: (panelId: string) => void;
   beforeLayoutChange?: () => Promise<boolean>;
-  requestedPanel?: WorkspacePanelRequest;
+  commands?: Ref<WorkspaceCommands>;
 }
 
 type Placement = 'tab' | DockSide;
@@ -296,14 +300,15 @@ function WorkspaceTree({
   const resizeGestureRef = useRef(false);
   const groupRef = useRef<GroupImperativeHandle | null>(null);
   const stackTabsRef = useRef<HTMLDivElement | null>(null);
-  const presetLayoutRef = useRef<Record<string, number>>({});
-  if (node.type === 'split') {
-    presetLayoutRef.current = Object.fromEntries(
-      node.children.map((_, index) => [`st-workspace-panel-${node.id}-${index}`, node.sizes[index] ?? 0]),
+  // The layout of the committed split, read when a preset is applied, not mirrored into a ref while rendering.
+  const applyPresetLayout = useEffectEvent(() => {
+    if (node.type !== 'split') return;
+    groupRef.current?.setLayout(
+      Object.fromEntries(node.children.map((_, index) => [`st-workspace-panel-${node.id}-${index}`, node.sizes[index] ?? 0])),
     );
-  }
+  });
   useLayoutEffect(() => {
-    if (presetRevision > 0) groupRef.current?.setLayout(presetLayoutRef.current);
+    if (presetRevision > 0) applyPresetLayout();
   }, [presetRevision]);
   useLayoutEffect(() => {
     if (node.type !== 'stack') return;
@@ -570,7 +575,7 @@ function FloatingFrame({ record, panel, onMove, onDock, onMaximize, maximized }:
   );
 }
 
-export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayoutChange, requestedPanel }: WorkspaceProps): ReactNode {
+export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayoutChange, commands }: WorkspaceProps): ReactNode {
   const panelIds = useMemo(() => [...new Set(panels.map(panel => panel.id))], [panels]);
   const catalog = useMemo(() => new Map(panels.map(panel => [panel.id, panel])), [panels]);
   const [initial] = useState(() => loadFor(scope, mode, panelIds));
@@ -588,14 +593,12 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
   const [changing, setChanging] = useState(false);
   const [panelFocus, setPanelFocus] = useState<{
     panelId: string;
-    sequence: number;
     getFocusTarget: WorkspacePanelRequest['getFocusTarget'];
     isCurrent: () => boolean;
   }>();
   const changingRef = useRef(false);
   const workspaceRef = useRef<HTMLElement | null>(null);
   const panelMenuRef = useRef<HTMLDetailsElement | null>(null);
-  const handledRequestRef = useRef('');
   const workspaceIdentityRef = useRef({ scope, mode });
   useLayoutEffect(() => {
     workspaceIdentityRef.current = { scope, mode };
@@ -627,6 +630,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
     }
   }, [visibleIds, moveSource, moveTarget]);
 
+  const layoutChangeRef = useRef<Promise<unknown> | null>(null);
   const changeLayout = useCallback(
     async (
       change: (current: WorkspaceLayout) => WorkspaceLayout,
@@ -638,6 +642,10 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
       changingRef.current = true;
       setChanging(true);
       setMessage('');
+      let settle: () => void = () => undefined;
+      layoutChangeRef.current = new Promise<void>(resolve => {
+        settle = resolve;
+      });
       try {
         const allowed = runPreflight && beforeLayoutChange ? await beforeLayoutChange() : true;
         if (!isCurrent()) return false;
@@ -653,55 +661,46 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
         return false;
       } finally {
         changingRef.current = false;
+        layoutChangeRef.current = null;
+        settle();
         setChanging(false);
       }
     },
     [beforeLayoutChange],
   );
 
-  useEffect(() => {
-    const panelId = requestedPanel?.id;
-    const sequence = requestedPanel?.sequence;
-    const getFocusTarget = requestedPanel?.getFocusTarget;
-    if (!panelId || !sequence) return;
-    const requestKey = `${scope}:${mode}:${panelId}:${sequence}`;
-    if (handledRequestRef.current === requestKey || changingRef.current) return;
-    handledRequestRef.current = requestKey;
-    const isCurrent = () =>
-      workspaceIdentityRef.current.scope === scope &&
-      workspaceIdentityRef.current.mode === mode &&
-      handledRequestRef.current === requestKey;
-    if (!catalog.has(panelId)) {
-      setMessage(`${panelId}パネルを利用できません。`);
-      return;
-    }
-    const reveal = async (): Promise<void> => {
-      const change = visibleIds.includes(panelId)
-        ? (current: WorkspaceLayout) => activateWorkspacePanel(current, panelId)
-        : (current: WorkspaceLayout) => showWorkspacePanel(current, panelId);
-      const allowed = await changeLayout(change, 'パネルを開きました。次回も使うには配置を保存してください。', true, isCurrent);
-      if (!allowed || !isCurrent()) return;
-      setFloating(current => (isCurrent() ? current.filter(item => item.panelId !== panelId) : current));
-      if (getFocusTarget) setMaximizedPanelId(current => (isCurrent() && current !== panelId ? null : current));
-      onActivePanelChange?.(panelId);
-      setPanelFocus({ panelId, sequence, getFocusTarget, isCurrent });
-    };
-    void reveal();
-  }, [
-    requestedPanel?.id,
-    requestedPanel?.sequence,
-    requestedPanel?.getFocusTarget,
-    scope,
-    mode,
-    catalog,
-    visibleIds,
-    changeLayout,
-    changing,
-    onActivePanelChange,
-  ]);
+  // A request from the host is a call. A newer one replaces the older, and one that arrives while a layout change is
+  // running waits for it, as the layout change itself is serialized.
+  const revealTokenRef = useRef(0);
+  const revealPanel = useCallback(
+    ({ id: panelId, getFocusTarget }: WorkspacePanelRequest): void => {
+      const token = ++revealTokenRef.current;
+      const isCurrent = () =>
+        workspaceIdentityRef.current.scope === scope && workspaceIdentityRef.current.mode === mode && revealTokenRef.current === token;
+      if (!catalog.has(panelId)) {
+        setMessage(`${panelId}パネルを利用できません。`);
+        return;
+      }
+      const reveal = async (): Promise<void> => {
+        while (layoutChangeRef.current) await layoutChangeRef.current.catch(() => undefined);
+        if (!isCurrent()) return;
+        const change = (current: WorkspaceLayout) =>
+          visiblePanelIds(current.root).includes(panelId) ? activateWorkspacePanel(current, panelId) : showWorkspacePanel(current, panelId);
+        const allowed = await changeLayout(change, 'パネルを開きました。次回も使うには配置を保存してください。', true, isCurrent);
+        if (!allowed || !isCurrent()) return;
+        setFloating(current => (isCurrent() ? current.filter(item => item.panelId !== panelId) : current));
+        if (getFocusTarget) setMaximizedPanelId(current => (isCurrent() && current !== panelId ? null : current));
+        onActivePanelChange?.(panelId);
+        setPanelFocus({ panelId, getFocusTarget, isCurrent });
+      };
+      void reveal();
+    },
+    [catalog, changeLayout, mode, onActivePanelChange, scope],
+  );
+  useImperativeHandle(commands, () => ({ revealPanel }), [revealPanel]);
 
   useLayoutEffect(() => {
-    if (!panelFocus || requestedPanel?.sequence !== panelFocus.sequence || !panelFocus.isCurrent()) return;
+    if (!panelFocus?.isCurrent()) return;
     // The panel's DOM and any preserved content are available after React commits its layout.
     const element = Array.from(workspaceRef.current?.querySelectorAll<HTMLElement>('[data-workspace-panel]') ?? []).find(
       candidate => candidate.dataset.workspacePanel === panelFocus.panelId,
@@ -715,7 +714,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
       });
       return () => window.cancelAnimationFrame(frame);
     }
-  }, [panelFocus, requestedPanel?.sequence]);
+  }, [panelFocus]);
 
   const changePreset = (preset: Exclude<WorkspacePreset, 'custom'>): void => {
     void changeLayout(

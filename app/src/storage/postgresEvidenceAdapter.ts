@@ -9,7 +9,7 @@ import {
   type EditorPersistenceSaveResult,
   parseMarkdownBlocks,
   type TextAnchor,
-} from './evidence';
+} from '../editor/evidence';
 
 /** Connects CodeMirror evidence and saves to the authenticated PostgreSQL API. */
 export function createPostgresEditorEvidenceAdapter() {

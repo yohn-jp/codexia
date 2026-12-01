@@ -18,21 +18,16 @@ export function TermAwareRubyText({
   onTermNavigate?: (targetPath: string, termId: string) => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const generationRef = useRef(0);
-  const previousTextRef = useRef(text);
-  if (previousTextRef.current !== text) {
-    previousTextRef.current = text;
-    generationRef.current += 1;
-  }
-  const generation = generationRef.current;
-  const [termState, setTermState] = useState<{ generation: number; lines: ReadonlyMap<number, readonly EditorTermSpan[]> }>(() => ({
-    generation,
+  // The resolved spans belong to the text they were resolved for. Spans of another text are not shown, and the effect
+  // below disposes the requests of the previous text, so a late result cannot reach this one.
+  const [termState, setTermState] = useState<{ text: string; lines: ReadonlyMap<number, readonly EditorTermSpan[]> }>(() => ({
+    text,
     lines: new Map(),
   }));
-  const spans = termState.generation === generation ? [...termState.lines.values()].flat() : [];
+  const spans = termState.text === text ? [...termState.lines.values()].flat() : [];
 
   useEffect(() => {
-    setTermState({ generation, lines: new Map() });
+    setTermState({ text, lines: new Map() });
     const container = containerRef.current;
     const root = container?.closest<HTMLElement>('.reading-pager');
     if (!container || !root || !resolveTerms || !onTermNavigate || typeof IntersectionObserver === 'undefined') return;
@@ -45,10 +40,10 @@ export function TermAwareRubyText({
 
     const removeTerms = (lineStart: number) => {
       setTermState(current => {
-        if (current.generation !== generation || !current.lines.has(lineStart)) return current;
+        if (current.text !== text || !current.lines.has(lineStart)) return current;
         const next = new Map(current.lines);
         next.delete(lineStart);
-        return { generation, lines: next };
+        return { text, lines: next };
       });
     };
 
@@ -68,16 +63,13 @@ export function TermAwareRubyText({
           void Promise.resolve()
             .then(() => resolveTerms(excerpt, controller.signal))
             .then(results => {
-              if (disposed || generationRef.current !== generation || controller.signal.aborted || visibleLines.get(lineStart) !== element)
-                return;
+              if (disposed || controller.signal.aborted || visibleLines.get(lineStart) !== element) return;
               const valid = validateEditorTermSpans(excerpt, results).map(span => ({
                 ...span,
                 start: span.start + sourceStart,
                 end: span.end + sourceStart,
               }));
-              setTermState(current =>
-                current.generation === generation ? { generation, lines: new Map(current.lines).set(lineStart, valid) } : current,
-              );
+              setTermState(current => (current.text === text ? { text, lines: new Map(current.lines).set(lineStart, valid) } : current));
             })
             .catch(() => {
               // Optional terminology failures do not affect reading or editing.
@@ -157,7 +149,7 @@ export function TermAwareRubyText({
       cancelActive();
       visibleLines.clear();
     };
-  }, [generation, text, resolveTerms, onTermNavigate]);
+  }, [text, resolveTerms, onTermNavigate]);
 
   return (
     <div ref={containerRef} className={className}>

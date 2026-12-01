@@ -244,6 +244,18 @@
                       "../../../components/*.css"
                     ],
                     "message": "A feature does not import another feature’s styles; share through app/src/ui or a contract module."
+                  },
+                  {
+                    "group": [
+                      "**/persistence/**",
+                      "**/contributions/**",
+                      "**/resume/**",
+                      "**/workspace/**",
+                      "**/shells/**",
+                      "**/entries/**",
+                      "**/application/**"
+                    ],
+                    "message": "console/ must not import this layer or feature; dependencies point down the layers of INTERNAL-BOUNDARIES §12.1 and features do not import each other."
                   }
                 ]
               }
@@ -286,6 +298,18 @@
                       "../../../components/*.css"
                     ],
                     "message": "A feature does not import another feature’s styles; share through app/src/ui or a contract module."
+                  },
+                  {
+                    "group": [
+                      "**/persistence/**",
+                      "**/contributions/**",
+                      "**/resume/**",
+                      "**/workspace/**",
+                      "**/shells/**",
+                      "**/entries/**",
+                      "**/application/**"
+                    ],
+                    "message": "settings/ must not import this layer or feature; dependencies point down the layers of INTERNAL-BOUNDARIES §12.1 and features do not import each other."
                   }
                 ]
               }
@@ -370,6 +394,18 @@
                       "../../../components/*.css"
                     ],
                     "message": "A feature does not import another feature’s styles; share through app/src/ui or a contract module."
+                  },
+                  {
+                    "group": [
+                      "**/persistence/**",
+                      "**/resume/**",
+                      "**/console/**",
+                      "**/settings/**",
+                      "**/shells/**",
+                      "**/workspace/**",
+                      "**/entries/**"
+                    ],
+                    "message": "contributions/ must not import this layer or feature; dependencies point down the layers of INTERNAL-BOUNDARIES §12.1 and features do not import each other."
                   }
                 ]
               }
@@ -412,6 +448,21 @@
                       "../../../components/*.css"
                     ],
                     "message": "A feature does not import another feature’s styles; share through app/src/ui or a contract module."
+                  },
+                  {
+                    "group": [
+                      "**/application/**",
+                      "**/resume/**",
+                      "**/persistence/**",
+                      "**/contributions/**",
+                      "**/console/**",
+                      "**/settings/**",
+                      "**/shells/**",
+                      "**/workspace/**",
+                      "**/components/**",
+                      "**/entries/**"
+                    ],
+                    "message": "editor/ must not import this layer or feature; dependencies point down the layers of INTERNAL-BOUNDARIES §12.1 and features do not import each other."
                   }
                 ]
               }
@@ -454,6 +505,19 @@
                       "../../../components/*.css"
                     ],
                     "message": "A feature does not import another feature’s styles; share through app/src/ui or a contract module."
+                  },
+                  {
+                    "group": [
+                      "**/persistence/**",
+                      "**/contributions/**",
+                      "**/resume/**",
+                      "**/console/**",
+                      "**/settings/**",
+                      "**/shells/**",
+                      "**/entries/**",
+                      "**/storage/**"
+                    ],
+                    "message": "workspace/ must not import this layer or feature; dependencies point down the layers of INTERNAL-BOUNDARIES §12.1 and features do not import each other."
                   }
                 ]
               }
@@ -496,6 +560,10 @@
                       "../../../components/*.css"
                     ],
                     "message": "A feature does not import another feature’s styles; share through app/src/ui or a contract module."
+                  },
+                  {
+                    "group": ["**/persistence/**", "**/contributions/**", "**/resume/**", "**/entries/**"],
+                    "message": "shells/ must not import this layer or feature; dependencies point down the layers of INTERNAL-BOUNDARIES §12.1 and features do not import each other."
                   }
                 ]
               }
@@ -538,6 +606,22 @@
                       "../../../shells/*.css"
                     ],
                     "message": "A feature does not import another feature’s styles; share through app/src/ui or a contract module."
+                  },
+                  {
+                    "group": [
+                      "**/application/**",
+                      "**/storage/**",
+                      "**/editor/**",
+                      "**/resume/**",
+                      "**/contributions/**",
+                      "**/console/**",
+                      "**/settings/**",
+                      "**/shells/**",
+                      "**/workspace/**",
+                      "**/persistence/**",
+                      "**/entries/**"
+                    ],
+                    "message": "components/ must not import this layer or feature; dependencies point down the layers of INTERNAL-BOUNDARIES §12.1 and features do not import each other."
                   }
                 ]
               }
@@ -592,6 +676,174 @@
       }
     },
     {
+      "includes": ["app/src/ui/**/*.{ts,tsx}", "!app/src/ui/**/*.test.{ts,tsx}"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "**/application/**",
+                      "**/storage/**",
+                      "**/editor/**",
+                      "**/resume/**",
+                      "**/components/**",
+                      "**/contributions/**",
+                      "**/console/**",
+                      "**/settings/**",
+                      "**/shells/**",
+                      "**/workspace/**",
+                      "**/persistence/**",
+                      "**/entries/**"
+                    ],
+                    "message": "ui/ must not import this layer or feature; dependencies point down the layers of INTERNAL-BOUNDARIES §12.1 and features do not import each other."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["app/src/storage/**/*.{ts,tsx}", "!app/src/storage/**/*.test.{ts,tsx}"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "**/application/**",
+                      "**/resume/**",
+                      "**/components/**",
+                      "**/ui/**",
+                      "**/contributions/**",
+                      "**/console/**",
+                      "**/settings/**",
+                      "**/shells/**",
+                      "**/workspace/**",
+                      "**/persistence/**",
+                      "**/entries/**"
+                    ],
+                    "message": "storage/ must not import this layer or feature; dependencies point down the layers of INTERNAL-BOUNDARIES §12.1 and features do not import each other."
+                  }
+                ],
+                "paths": {
+                  "react": "The Authoring Coordinator and the Ports are not React; they take and give plain values.",
+                  "react-dom": "The Authoring Coordinator and the Ports are not React.",
+                  "@xstate/react": "React subscribes to the Coordinator’s projection; the Coordinator does not import React bindings."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["app/src/application/**/*.{ts,tsx}", "!app/src/application/**/*.test.{ts,tsx}"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "**/resume/**",
+                      "**/persistence/**",
+                      "**/contributions/**",
+                      "**/console/**",
+                      "**/settings/**",
+                      "**/shells/**",
+                      "**/workspace/**",
+                      "**/components/**",
+                      "**/ui/**",
+                      "**/entries/**"
+                    ],
+                    "message": "The Authoring Coordinator (application/) imports only typed ports and pure text modules, never React, the DOM, a feature or the Shell (INTERNAL-BOUNDARIES §12.1)."
+                  }
+                ],
+                "paths": {
+                  "react": "The Authoring Coordinator and the Ports are not React; they take and give plain values.",
+                  "react-dom": "The Authoring Coordinator and the Ports are not React.",
+                  "@xstate/react": "React subscribes to the Coordinator’s projection; the Coordinator does not import React bindings."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["app/src/resume/**/*.{ts,tsx}", "!app/src/resume/**/*.test.{ts,tsx}"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "**/persistence/**",
+                      "**/contributions/**",
+                      "**/console/**",
+                      "**/settings/**",
+                      "**/shells/**",
+                      "**/workspace/**",
+                      "**/entries/**"
+                    ],
+                    "message": "resume/ must not import this layer or feature; dependencies point down the layers of INTERNAL-BOUNDARIES §12.1 and features do not import each other."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["app/src/persistence/{useOutline,useProjectLibrary,useKnowledge,useModules,useRevisionHistory,useDocumentEvidence}.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["./use*", "./Persistence*", "./NativeChangeSetReview"],
+                    "message": "A feature hook owns one read state; it does not import another feature or the Composition Root. Receive what it needs through its arguments (INTERNAL-BOUNDARIES §12.4)."
+                  },
+                  {
+                    "group": ["**/application/persistence-save-*", "**/application/authoring-coordinator"],
+                    "message": "A feature hook reads the Coordinator through its typed handle; it does not import the save machine or its services (a save decision does not flow into React, §12.8)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["app/src/**/*.{ts,tsx}", "!app/src/**/*.test.{ts,tsx}"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noImportCycles": "error"
+          }
+        }
+      }
+    },
+    {
       "includes": ["app/src/**/*.css.ts"],
       "plugins": ["./scripts/ci/biome/plugins/no-important-outside-media.grit"]
     },
@@ -610,6 +862,15 @@
     {
       "includes": ["app/src/**/*.tsx"],
       "plugins": ["./scripts/ci/biome/plugins/no-static-inline-style.grit"]
+    },
+    {
+      "includes": [
+        "app/src/**/*.{ts,tsx}",
+        "!app/src/**/*.test.{ts,tsx}",
+        "!app/src/**/*.css.ts",
+        "!app/src/editor/MobileReadingPager.tsx"
+      ],
+      "plugins": ["./scripts/ci/biome/plugins/no-render-ref-write.grit"]
     }
   ]
 }

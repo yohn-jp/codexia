@@ -1,8 +1,7 @@
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { Compartment, EditorState, Transaction } from '@codemirror/state';
 import { placeholder as cmPlaceholder, drawSelection, EditorView, highlightActiveLine, keymap } from '@codemirror/view';
-import { type CSSProperties, forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
-import { createUiSentencePositionIndexCache, type UiSentencePositionIndexCache } from '../resume/continueCandidates';
+import { type CSSProperties, forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef } from 'react';
 import { bracketPairsExtension } from './cm/bracketPairs';
 import { editorCompositionExtension, isViewComposing } from './cm/compositionGuard';
 import { dispatchManuscriptTransactions } from './cm/editability';
@@ -11,6 +10,7 @@ import { refreshTermAdornments, termAdornmentsExtension } from './cm/termAdornme
 import { externalDocumentSync, setDocumentEvidence, textAnchorDecorationsExtension } from './cm/textAnchorDecorations';
 import { manuscriptInput } from './codemirror.css';
 import { type DocumentEvidenceState, emptyDocumentEvidence, markEvidenceNeedsReview, type TextChange } from './evidence';
+import { createUiSentencePositionIndexCache, type UiSentencePositionIndexCache } from './sentencePositions';
 import { editorOffsetReader, sourceEdit, sourceSelection } from './sourceText';
 import type { ResolveEditorTerms } from './terms';
 import { planWritingSymbol, type WritingSymbolId } from './writingSymbols';
@@ -40,6 +40,11 @@ export interface EvidenceRangeRequest {
   quote: string;
 }
 
+export interface ManuscriptCaret {
+  cursorSentenceIndex: number | null;
+  scrollTop: number;
+}
+
 export interface ManuscriptInputProps {
   value: string;
   externalTextRevision: number;
@@ -47,7 +52,8 @@ export interface ManuscriptInputProps {
   onChange: (value: string, changes: TextChange[]) => void;
   onSelectionLengthChange?: (length: number) => void;
   onSelectionChange?: (selection: { from: number; to: number; text: string } | null) => void;
-  onCursorPositionChange?: (cursorSentenceIndex: number | null, scrollTop: number) => void;
+  /** The caret changed. `read` derives its position when called; it is cheap to report and costs O(n) to read. */
+  onCursorPositionChange?: (read: () => ManuscriptCaret) => void;
   requestedPosition?: ManuscriptPosition;
   consumeRequestedPosition?: (position: ManuscriptPosition) => boolean;
   placeholder?: string;
@@ -95,8 +101,13 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
+  // The text in the editor's own (source) line-break form. It follows the editor's edits and a prop that was applied,
+  // never a prop that merely re-rendered late: the parent shows typed text at a bounded rate, so a render can carry a
+  // text that the editor has already moved past.
   const sourceTextRef = useRef(value);
-  sourceTextRef.current = value;
+  // How many author edits the editor has made. A render's `value` is stale when this has moved since the render.
+  const localEditCountRef = useRef(0);
+  const renderedEditCount = localEditCountRef.current;
   const sentencePositionIndexRef = useRef<UiSentencePositionIndexCache<EditorState['doc']> | null>(null);
   const editabilityCompartment = useRef(new Compartment()).current;
   const suppressPositionRef = useRef(false);
@@ -106,13 +117,16 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
   const documentRevisionRef = useRef(documentRevision);
   const evidenceCallbackRef = useRef(onEvidenceChange);
   const lastEvidenceLoadKeyRef = useRef(evidenceLoadKey);
-  resolverRef.current = resolveTerms;
-  navigatorRef.current = onTermNavigate;
-  evidenceRef.current = evidenceState;
-  documentRevisionRef.current = documentRevision;
-  evidenceCallbackRef.current = onEvidenceChange;
   const latestRef = useRef({ onChange, onSelectionLengthChange, onSelectionChange, onCursorPositionChange });
-  latestRef.current = { onChange, onSelectionLengthChange, onSelectionChange, onCursorPositionChange };
+  // CodeMirror reads these through its own listeners and plugins, between renders. They follow the committed props.
+  useLayoutEffect(() => {
+    resolverRef.current = resolveTerms;
+    navigatorRef.current = onTermNavigate;
+    evidenceRef.current = evidenceState;
+    documentRevisionRef.current = documentRevision;
+    evidenceCallbackRef.current = onEvidenceChange;
+    latestRef.current = { onChange, onSelectionLengthChange, onSelectionChange, onCursorPositionChange };
+  });
 
   const sentencePositionIndex = useCallback((doc: EditorState['doc'], text?: string) => {
     sentencePositionIndexRef.current ??= createUiSentencePositionIndexCache<EditorState['doc']>();
@@ -139,13 +153,17 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     [sentencePositionIndex],
   );
 
+  // The caret is reported as a reader of its position. The sentence ordinal needs the sentence segmentation of the
+  // whole manuscript, which is O(n) after every edit; its only consumer, the resume position, reads it when it
+  // flushes. The reader holds the immutable editor state of the report, so it stays exact after the editor is gone.
   function reportPosition(view: EditorView): void {
     if (suppressPositionRef.current) return;
-    const selection = view.state.selection.main;
-    latestRef.current.onCursorPositionChange?.(
-      sentencePositionIndex(view.state.doc).indexAtOffset(selection.head),
-      Math.max(0, view.scrollDOM.scrollTop),
-    );
+    const report = latestRef.current.onCursorPositionChange;
+    if (!report) return;
+    const { doc, selection } = view.state;
+    const head = selection.main.head;
+    const scrollTop = Math.max(0, view.scrollDOM.scrollTop);
+    report(() => ({ cursorSentenceIndex: sentencePositionIndex(doc).indexAtOffset(head), scrollTop }));
   }
 
   useImperativeHandle(
@@ -257,23 +275,18 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
             update.changes.iterChanges((from, to, _newFrom, _newTo, inserted) => {
               textChanges.push({ from, to, insert: inserted.toString() });
             });
-          const changedDocumentIndex = update.docChanged ? sentencePositionIndex(update.state.doc, changedText ?? undefined) : null;
           const externalSync = update.transactions.some(transaction => transaction.annotation(externalDocumentSync));
           if (changedText !== null && !externalSync) {
             const edit = sourceEdit(sourceTextRef.current, changedText, textChanges);
             sourceTextRef.current = edit.markdown;
+            localEditCountRef.current += 1;
             latestRef.current.onChange(edit.markdown, edit.changes);
           }
           if (update.docChanged || update.selectionSet) {
             const selection = update.state.selection.main;
             latestRef.current.onSelectionLengthChange?.(selection.empty ? 0 : Math.abs(selection.to - selection.from));
             latestRef.current.onSelectionChange?.(sourceSelection(sourceTextRef.current, selection.from, selection.to));
-            if (!suppressPositionRef.current) {
-              latestRef.current.onCursorPositionChange?.(
-                (changedDocumentIndex ?? sentencePositionIndex(update.state.doc)).indexAtOffset(selection.head),
-                Math.max(0, viewRef.current?.scrollDOM.scrollTop ?? 0),
-              );
-            }
+            if (viewRef.current) reportPosition(viewRef.current);
           }
         }),
         placeholder ? cmPlaceholder(placeholder) : [],
@@ -316,11 +329,21 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
 
   useEffect(() => {
     const view = viewRef.current;
-    if (!view || readSourceText(view, value) === value) return;
+    if (!view) return;
+    // The author typed after this render. Its `value` is older than the editor's text, and the parent will render the
+    // newer text; replacing the editor with the older one would discard what was typed.
+    if (localEditCountRef.current !== renderedEditCount) return;
+    if (readSourceText(view, value) === value) {
+      sourceTextRef.current = value;
+      return;
+    }
+    sourceTextRef.current = value;
     view.dispatch({
       changes: { from: 0, to: view.state.doc.length, insert: value },
       annotations: [Transaction.addToHistory.of(false), externalDocumentSync.of(true)],
     });
+    // The render's edit count is read once per render; the effect re-runs when the prop changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [externalTextRevision, value]);
 
   useEffect(() => {

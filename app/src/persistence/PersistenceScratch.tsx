@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import type { BrowserJournal, ScratchPayloadReference, ScratchPayloadWrite, ScratchSnapshot } from '../storage/journal';
 import { Button } from '../ui/Button';
@@ -293,7 +293,9 @@ export function PersistenceScratch({
       throw new Error('スクラッチに新しい入力があります。記録が完了してから再試行してください。');
   }
   const protectRef = useRef(protect);
-  protectRef.current = protect;
+  useLayoutEffect(() => {
+    protectRef.current = protect;
+  });
   useEffect(() => {
     let cancelled = false;
     void journal

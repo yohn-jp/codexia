@@ -6,7 +6,7 @@ import type {
   KnowledgeRelation,
   KnowledgeRelationId,
 } from '@codexia/persistence-contracts';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type PersistenceAnchorView, type PersistenceNodeRead } from '../api';
 import { Button } from '../ui/Button';
 import { CheckInput, Select, TextArea, TextInput } from '../ui/Field';
@@ -87,6 +87,12 @@ export function KnowledgeContextInspector({
   evidenceLoadKey,
   onOpenEvidence,
   onDataChanged,
+  onChanged,
+  detail,
+  linked,
+  readError,
+  documents,
+  documentsError,
   onMerge,
   onNodeUpdate,
   draft = emptyKnowledgeDraft,
@@ -101,81 +107,74 @@ export function KnowledgeContextInspector({
   evidenceLoadKey: number;
   onOpenEvidence: (item: PersistenceAnchorView) => void;
   onDataChanged: () => void;
+  /** The inspector wrote: the owner reads the detail and the evidence of the node again. */
+  onChanged: () => void;
+  /** The detail and the evidence of the node are read by the Knowledge feature, once for the selected node. */
+  detail: PersistenceNodeRead | null;
+  linked: PersistenceAnchorView[];
+  readError: string;
+  /** The documents of the project as the outline holds them; null until they are read. */
+  documents: PersistenceDocuments | null;
+  documentsError: string;
   onMerge: (target: KnowledgeNode, source: KnowledgeNode) => void;
   onNodeUpdate: (node: KnowledgeNode) => void;
   draft?: KnowledgeDraft;
   onDraftChange: (update: (draft: KnowledgeDraft) => KnowledgeDraft) => void;
 }) {
   const projectId = node.projectId;
-  const [detail, setDetail] = useState<PersistenceNodeRead | null>(null);
   const [anchors, setAnchors] = useState<PersistenceAnchorView[]>([]);
-  const [linked, setLinked] = useState<PersistenceAnchorView[]>([]);
-  const [error, setError] = useState('');
+  const [mutationError, setMutationError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [reload, setReload] = useState(0);
   const [mergeTarget, setMergeTarget] = useState('');
   const [mergeTargetNode, setMergeTargetNode] = useState<KnowledgeNode | null>(null);
   const [mergePreview, setMergePreview] = useState<Awaited<ReturnType<typeof api.previewPersistenceMerge>> | null>(null);
   const [mergeConfirm, setMergeConfirm] = useState(false);
   const [storyEntityId, setStoryEntityId] = useState(String(node.attributes.storyEntityId ?? ''));
-  const [documentLabels, setDocumentLabels] = useState<Record<string, string>>({});
-  const [documentsLoading, setDocumentsLoading] = useState(true);
-  const [documentsError, setDocumentsError] = useState('');
+  const documentLabels = useMemo(() => (documents ? documentPaths(documents) : {}), [documents]);
+  const documentsLoading = documents === null && !documentsError;
+  const error = mutationError || readError;
 
-  useEffect(() => {
-    const abort = new AbortController();
-    setDetail(null);
+  const anchorControllerRef = useRef<AbortController | null>(null);
+  // The anchors of the open revision are read for this node's panel; the detail and the evidence of the node
+  // are the Knowledge feature's read.
+  const readAnchors = useCallback(() => {
+    anchorControllerRef.current?.abort();
+    anchorControllerRef.current = null;
     setAnchors([]);
-    setLinked([]);
-    setError('');
-    void Promise.all([
-      api.persistenceNode(projectId, node.id, abort.signal),
-      api.persistenceNodeEvidence(projectId, node.id, 500, abort.signal),
-      documentId && revisionId ? api.persistenceDocumentAnchors(projectId, documentId, revisionId, abort.signal) : Promise.resolve(null),
-    ])
-      .then(([data, evidence, doc]) => {
-        if (!abort.signal.aborted) {
-          setDetail(data);
-          setLinked(evidence.evidence);
-          setAnchors(doc?.anchors ?? []);
-        }
+    setMutationError('');
+    if (!documentId || !revisionId) return;
+    const abort = new AbortController();
+    anchorControllerRef.current = abort;
+    void api
+      .persistenceDocumentAnchors(projectId, documentId, revisionId, abort.signal)
+      .then(doc => {
+        if (!abort.signal.aborted) setAnchors(doc.anchors);
       })
       .catch((reason: unknown) => {
-        if (!abort.signal.aborted) setError(reason instanceof Error ? reason.message : 'Knowledgeを取得できませんでした。');
+        if (!abort.signal.aborted) setMutationError(reason instanceof Error ? reason.message : 'Knowledgeを取得できませんでした。');
       });
-    return () => abort.abort();
-  }, [projectId, node.id, node.version, documentId, revisionId, evidenceLoadKey, reload]);
+  }, [projectId, documentId, revisionId]);
+  useEffect(() => {
+    readAnchors();
+    return () => {
+      anchorControllerRef.current?.abort();
+      anchorControllerRef.current = null;
+    };
+  }, [readAnchors, evidenceLoadKey]);
 
   const { alias: surface, target, targetNode, relationType, statement, modality, perspective } = draft;
-
-  useEffect(() => {
-    const abort = new AbortController();
-    setDocumentsLoading(true);
-    setDocumentsError('');
-    void api
-      .persistenceDocuments(projectId, undefined, abort.signal)
-      .then(result => {
-        if (!abort.signal.aborted) setDocumentLabels(documentPaths(result.documents));
-      })
-      .catch((reason: unknown) => {
-        if (!abort.signal.aborted) setDocumentsError(reason instanceof Error ? reason.message : '文書階層を取得できませんでした。');
-      })
-      .finally(() => {
-        if (!abort.signal.aborted) setDocumentsLoading(false);
-      });
-    return () => abort.abort();
-  }, [projectId]);
 
   const mutate = async (action: () => Promise<unknown>, refreshBrowse = false): Promise<void> => {
     if (busy) return;
     setBusy(true);
-    setError('');
+    setMutationError('');
     try {
       await action();
       if (refreshBrowse) onDataChanged();
-      setReload(current => current + 1);
+      onChanged();
+      readAnchors();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '保存できませんでした。');
+      setMutationError(reason instanceof Error ? reason.message : '保存できませんでした。');
     } finally {
       setBusy(false);
     }
@@ -283,7 +282,17 @@ export function KnowledgeContextInspector({
       {error && (
         <div className={styles.alert} role="alert">
           <StatusMessage tone="error">{error}</StatusMessage>
-          <Button type="button" tone="quiet" size="compact" className={styles.button} onClick={() => setReload(current => current + 1)}>
+          <Button
+            type="button"
+            tone="quiet"
+            size="compact"
+            className={styles.button}
+            onClick={() => {
+              setMutationError('');
+              onChanged();
+              readAnchors();
+            }}
+          >
             Knowledge詳細を再読み込み
           </Button>
         </div>
