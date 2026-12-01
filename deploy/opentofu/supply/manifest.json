@@ -4,31 +4,62 @@
   "opentofu": {
     "version": "1.13.11",
     "baseUrl": "https://github.com/opentofu/opentofu/releases/download/v1.13.11",
-    "archive": { "name": "tofu_1.13.11_linux_amd64.tar.gz", "sha256": "a1a6709a90d0e83a8ad8108df9a1aeec7e9d33127670e5a4ccbe244125a79e44", "binaryPath": "tofu", "binarySha256": "932936976b1de05f122dd3ead932364280a1078d0cc960345646d3656c9251a6" },
-    "sums": { "name": "tofu_1.13.11_SHA256SUMS", "sha256": "c111f1402c4a0184b8a79976822026f2674a56bc55d6f6dc4242beddc414e024" },
+    "archive": {
+      "name": "tofu_1.13.11_linux_amd64.tar.gz",
+      "sha256": "a1a6709a90d0e83a8ad8108df9a1aeec7e9d33127670e5a4ccbe244125a79e44",
+      "binaryPath": "tofu",
+      "binarySha256": "932936976b1de05f122dd3ead932364280a1078d0cc960345646d3656c9251a6"
+    },
+    "sums": {
+      "name": "tofu_1.13.11_SHA256SUMS",
+      "sha256": "c111f1402c4a0184b8a79976822026f2674a56bc55d6f6dc4242beddc414e024"
+    },
     "gpg": {
-      "signature": { "name": "tofu_1.13.11_SHA256SUMS.gpgsig", "sha256": "c5755087344f63a48529272b440639baab2e638c7756aa16506a8aca7a470b74" },
+      "signature": {
+        "name": "tofu_1.13.11_SHA256SUMS.gpgsig",
+        "sha256": "c5755087344f63a48529272b440639baab2e638c7756aa16506a8aca7a470b74"
+      },
       "fingerprint": "E3E6E43D84CB852EADB0051D0C0AF313E5FD9F80",
-      "key": { "path": "trust/opentofu-release-signing.asc", "sha256": "025db45f0e948e077f6c42a69640b7777c9e5de5bc979315004cb74a0d90ac5c" }
+      "key": {
+        "path": "trust/opentofu-release-signing.asc",
+        "sha256": "025db45f0e948e077f6c42a69640b7777c9e5de5bc979315004cb74a0d90ac5c"
+      }
     },
     "cosign": {
-      "signature": { "name": "tofu_1.13.11_SHA256SUMS.sig", "sha256": "67a9d014eeb4004dc94bf1c395857ee984fc956554708f213e94fc25f182243d" },
-      "certificate": { "name": "tofu_1.13.11_SHA256SUMS.pem", "sha256": "6c27dca1a5ac03853f4ca285bc9930360bd002f0b3d03a5e5b67486d6a582da2" },
+      "signature": {
+        "name": "tofu_1.13.11_SHA256SUMS.sig",
+        "sha256": "67a9d014eeb4004dc94bf1c395857ee984fc956554708f213e94fc25f182243d"
+      },
+      "certificate": {
+        "name": "tofu_1.13.11_SHA256SUMS.pem",
+        "sha256": "6c27dca1a5ac03853f4ca285bc9930360bd002f0b3d03a5e5b67486d6a582da2"
+      },
       "identity": "https://github.com/opentofu/opentofu/.github/workflows/release.yml@refs/heads/v1.13",
-      "issuer": "https://token.actions.githubusercontent.com",
-      "trustedRoot": { "path": "trust/sigstore-trusted-root.json", "sha256": "6494e21ea73fa7ee769f85f57d5a3e6a08725eae1e38c755fc3517c9e6bc0b66" }
+      "issuer": "https://token.actions.githubusercontent.com"
     }
   },
   "cloudflareProvider": {
     "version": "5.29.0",
     "address": "registry.opentofu.org/cloudflare/cloudflare",
     "baseUrl": "https://github.com/cloudflare/terraform-provider-cloudflare/releases/download/v5.29.0",
-    "zip": { "name": "terraform-provider-cloudflare_5.29.0_linux_amd64.zip", "sha256": "800cf3c99cb3a40132eb73295cea67b99b8133162e464de58775332854b41a41" },
-    "sums": { "name": "terraform-provider-cloudflare_5.29.0_SHA256SUMS", "sha256": "7b01bfa72775d3723e751cae1c1e74d93ea68ff4cc0d1291dafc23f67dc53f6b" },
+    "zip": {
+      "name": "terraform-provider-cloudflare_5.29.0_linux_amd64.zip",
+      "sha256": "800cf3c99cb3a40132eb73295cea67b99b8133162e464de58775332854b41a41"
+    },
+    "sums": {
+      "name": "terraform-provider-cloudflare_5.29.0_SHA256SUMS",
+      "sha256": "7b01bfa72775d3723e751cae1c1e74d93ea68ff4cc0d1291dafc23f67dc53f6b"
+    },
     "gpg": {
-      "signature": { "name": "terraform-provider-cloudflare_5.29.0_SHA256SUMS.sig", "sha256": "77e719f3a5e5d8093221cc319c5113e2b2e273b8be05cfa0d72d8fb158a0445b" },
+      "signature": {
+        "name": "terraform-provider-cloudflare_5.29.0_SHA256SUMS.sig",
+        "sha256": "77e719f3a5e5d8093221cc319c5113e2b2e273b8be05cfa0d72d8fb158a0445b"
+      },
       "fingerprint": "5251A4978B9A4CD40C865BC3C76001609EE3B136",
-      "key": { "path": "trust/cloudflare-provider-signing.asc", "sha256": null }
+      "key": {
+        "path": "trust/cloudflare-provider-signing.asc",
+        "sha256": "427dd72242bb1983d35c3a4beaf0ef7a4d608d3bebf0fc1945030aeb8ac9e26b"
+      }
     },
     "lockFile": "../cloudflare/.terraform.lock.hcl"
   },
