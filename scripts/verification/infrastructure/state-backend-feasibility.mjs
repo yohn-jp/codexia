@@ -8,40 +8,56 @@
 //     node scripts/verification/infrastructure/state-backend-feasibility.mjs
 //
 // Needs `psql` on PATH (or PSQL_BIN). Must not run as root (PostgreSQL refuses).
+// State and Plan are encrypted from the first write with OpenTofu's standard PBKDF2 key provider and
+// AES-GCM; the passphrase is read from an owner-only file by `file()` inside the encryption block.
+// The database password is read by the pg driver from an owner-only PGPASSFILE. Fault injection is
+// synchronised on observed conditions (provisioner reached, advisory lock held, process exit), never on delays.
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const keyProvider = fileURLToPath(new URL('./tofu-external-key-provider.mjs', import.meta.url));
 const pgBin = process.env.POSTGRES_BIN_DIR;
 const tofu = process.env.TOFU_BIN;
 const psqlBin = process.env.PSQL_BIN || 'psql';
 if (!pgBin || !tofu) { process.stderr.write('POSTGRES_BIN_DIR and TOFU_BIN are required\n'); process.exit(2); }
 if (process.getuid?.() === 0) { process.stderr.write('refusing to run as root\n'); process.exit(2); }
 
+const WAIT_MS = 60_000; // upper bound for every observed condition; never a delay
 const root = mkdtempSync(path.join(tmpdir(), 'codexia-state-feasibility-'));
 const dataDir = path.join(root, 'data');
 const sockDir = path.join(root, 'sock');
 const work = path.join(root, 'work');
-const keyPath = path.join(root, 'state.key');
-const wrongKeyPath = path.join(root, 'state.wrong.key');
+const flags = path.join(root, 'flags');
+const passphraseFile = path.join(root, 'state.passphrase');
+const pgpassFile = path.join(root, 'pgpass');
 const secrets = { admin: randomBytes(12).toString('hex'), app: randomBytes(12).toString('hex'), state: randomBytes(12).toString('hex') };
+const passphrase = randomBytes(32).toString('base64');
+const wrongPassphrase = randomBytes(32).toString('base64');
 const marker = `MARKER-${randomBytes(12).toString('hex')}`;
-const keyHex = randomBytes(32).toString('hex');
-const wrongHex = randomBytes(32).toString('hex');
+const controlMarker = `CONTROL-${randomBytes(12).toString('hex')}`;
 const strip = (text) => text.replace(/\u001b\[[0-9;]*m/g, '');
+const flat = (text) => text.replace(/[│╷╵]/g, ' ').replace(/\s+/g, ' ');
 const results = [];
 const observations = [];
 const transcript = [];
 
 function record(id, status, evidence) { results.push({ id, status, evidence }); }
 function check(id, condition, evidence) { record(id, condition ? 'VERIFIED' : 'FAILED', evidence); return condition; }
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+async function waitFor(label, condition, timeoutMs = WAIT_MS) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const value = await condition();
+    if (value) return value;
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${label}`);
+    await sleep(25);
+  }
+}
 
 function run(cmd, args, { env = {}, cwd = root, input } = {}) {
-  const result = spawnSync(cmd, args, { cwd, input, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: root, LD_LIBRARY_PATH: process.env.LD_LIBRARY_PATH ?? '', ...env } });
+  const result = spawnSync(cmd, args, { cwd, input, encoding: 'utf8', timeout: WAIT_MS * 2, env: { PATH: process.env.PATH, HOME: root, LD_LIBRARY_PATH: process.env.LD_LIBRARY_PATH ?? '', ...env } });
   const out = strip(`${result.stdout ?? ''}${result.stderr ?? ''}`);
   transcript.push(out);
   return { code: result.status, out };
@@ -53,71 +69,69 @@ function psql(user, password, db, sql) {
 const admin = (db, sql) => psql('postgres', secrets.admin, db, sql);
 
 const connStr = `postgres://tfstate@/tofu_state?host=${sockDir}&sslmode=disable`;
-function hcl(n) {
+// Encryption is configured in HCL; the path of the secret file is not secret, its content is read by file().
+const encryptionBlock = (file) => `  encryption {
+    key_provider "pbkdf2" "k" {
+      passphrase = trimspace(file(pathexpand("${file}")))
+    }
+    method "aes_gcm" "m" {
+      keys = key_provider.pbkdf2.k
+    }
+    state {
+      method = method.aes_gcm.m
+    }
+    plan {
+      method = method.aes_gcm.m
+    }
+  }
+`;
+function hcl(n, file = passphraseFile) {
   return `terraform {
   backend "pg" {
     conn_str    = "${connStr}"
     schema_name = "tofu"
   }
-}
-variable "n" { default = "v1" }
+${encryptionBlock(file)}}
+variable "n" { default = "${n}" }
 variable "marker" {
   default   = "${marker}"
   sensitive = true
 }
+variable "gate" { default = "" }
 resource "terraform_data" "a" {
   triggers_replace = var.n
   input            = var.marker
 }
 resource "terraform_data" "b" {
   triggers_replace = terraform_data.a.id
-  provisioner "local-exec" { command = "sleep \${var.sleep}" }
-}
-variable "sleep" { default = 0 }
-`.replace('v1', n);
-}
-function encryption(key, migrate) {
-  const fallback = migrate ? `
-  fallback {
-    method = method.unencrypted.u
-  }` : '';
-  return `${migrate ? 'method "unencrypted" "u" {}\n' : ''}key_provider "external" "k" {
-  command = ["${process.execPath}", "${keyProvider}", "${key}"]
-}
-method "aes_gcm" "m" {
-  keys = key_provider.external.k
-}
-state {
-  method = method.aes_gcm.m${fallback}
-}
-plan {
-  method = method.aes_gcm.m${fallback}
+  provisioner "local-exec" {
+    # Announce arrival, then hold until released (bounded) so the harness injects faults at a known point.
+    command = "[ -z '\${var.gate}' ] || { : > '${flags}/\${var.gate}.reached'; i=0; while [ ! -e '${flags}/\${var.gate}.release' ] && [ $i -lt 1200 ]; do sleep 0.1; i=$((i+1)); done; }"
+  }
 }
 `;
 }
-function tofuEnv({ key = keyPath, migrate = false, noEncryption = false, password = secrets.state } = {}) {
-  const env = { PGPASSWORD: password, TF_IN_AUTOMATION: '1', TF_DATA_DIR: path.join(work, '.tfdata') };
-  if (!noEncryption) env.TF_ENCRYPTION = encryption(key, migrate);
-  return env;
-}
-const tf = (args, options) => run(tofu, args, { cwd: work, env: tofuEnv(options) });
-function tfBackground(args, options) {
-  const child = spawn(tofu, args, { cwd: work, env: { PATH: process.env.PATH, HOME: root, ...tofuEnv(options) }, stdio: ['ignore', 'pipe', 'pipe'] });
+const tfEnv = () => ({ PGPASSFILE: pgpassFile, TF_IN_AUTOMATION: '1', TF_DATA_DIR: path.join(work, '.tfdata') });
+const tf = (args) => run(tofu, args, { cwd: work, env: tfEnv() });
+function tfBackground(args, gate) {
+  const full = gate ? [...args, '-var', `gate=${gate}`] : args;
+  const child = spawn(tofu, full, { cwd: work, env: { PATH: process.env.PATH, HOME: root, ...tfEnv() }, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
   child.stdout.on('data', (chunk) => { out += chunk; });
   child.stderr.on('data', (chunk) => { out += chunk; });
   const done = new Promise((resolve) => child.on('close', (code, signal) => { transcript.push(strip(out)); resolve({ code, signal, out: strip(out) }); }));
-  return { child, done };
+  const reached = () => waitFor(`${gate} reached`, () => existsSync(path.join(flags, `${gate}.reached`)));
+  const release = () => writeFileSync(path.join(flags, `${gate}.release`), '');
+  return { child, done, reached, release };
 }
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const advisoryLocks = () => admin('tofu_state', "select count(*) from pg_locks where locktype='advisory'").out.trim();
+const advisoryLocks = () => Number(admin('tofu_state', "select count(*) from pg_locks where locktype='advisory'").out.trim());
+const bounded = (promise, label) => Promise.race([promise, sleep(WAIT_MS).then(() => { throw new Error(`timed out waiting for ${label}`); })]);
 
 async function main() {
-  mkdirSync(sockDir, { recursive: true });
-  mkdirSync(work, { recursive: true });
+  for (const dir of [sockDir, work, flags]) mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(root, 'pw'), secrets.admin, { mode: 0o600 });
-  writeFileSync(keyPath, keyHex, { mode: 0o600 });
-  writeFileSync(wrongKeyPath, wrongHex, { mode: 0o600 });
+  writeFileSync(passphraseFile, passphrase, { mode: 0o600 });
+  writeFileSync(pgpassFile, `*:*:tofu_state:tfstate:${secrets.state}\n`, { mode: 0o600 });
   const version = pg('postgres', ['--version']).out.trim();
   const tofuVersion = run(tofu, ['version']).out.split('\n')[0];
 
@@ -144,91 +158,130 @@ async function main() {
   check('pg.app-role-cannot-reach-state-db', /permission denied for database/.test(psql('app', secrets.app, 'tofu_state', 'select 1').out), 'app -> tofu_state refused');
   check('pg.wrong-password-rejected', /password authentication failed/.test(psql('tfstate', 'wrong', 'tofu_state', 'select 1').out), 'bad SCRAM password refused');
 
-  // A-3 backend: init, apply, no-op. Unencrypted baseline first.
-  writeFileSync(path.join(work, 'main.tf'), hcl('v1'));
-  const initRun = tf(['init', '-input=false'], { noEncryption: true });
-  check('tofu.backend-init', initRun.code === 0 && /pg/.test(initRun.out), tofuVersion);
-  const apply = tf(['apply', '-auto-approve', '-input=false'], { noEncryption: true });
-  check('tofu.apply-first', apply.code === 0, 'apply succeeded against the pg backend');
-  check('tofu.rerun-noop', tf(['plan', '-detailed-exitcode', '-input=false'], { noEncryption: true }).code === 0, 'plan -detailed-exitcode exits 0');
-  check('tofu.state-in-dedicated-db', admin('tofu_state', 'select count(*) from tofu.states').out.trim() === '1', 'one state row in tofu_state.tofu.states');
+  // Positive control for the residue scan: a known plaintext marker in an unrelated database must be findable.
+  admin('postgres', 'create database control');
+  admin('control', `create table c(v text); insert into c values ('${controlMarker}')`);
+  admin('postgres', 'checkpoint');
 
-  // A-4 encryption: migrate plaintext -> AES-GCM, key from an owner-only file via the external provider.
-  const migrate = tf(['apply', '-auto-approve', '-input=false', '-var', 'n=enc1'], { migrate: true });
-  check('enc.migrate-plain-to-encrypted', migrate.code === 0, 'fallback to unencrypted used only for the migration run');
+  // A-3/A-4: first State write is already encrypted (fresh database); password via PGPASSFILE, key via file().
+  writeFileSync(path.join(work, 'main.tf'), hcl('v1'));
+  const initRun = tf(['init', '-input=false']);
+  check('tofu.backend-init', initRun.code === 0 && /pg/.test(initRun.out), tofuVersion);
+  const first = tfBackground(['apply', '-auto-approve', '-input=false'], 'first');
+  await first.reached();
+  const procEnv = readFileSync(`/proc/${first.child.pid}/environ`, 'latin1');
+  const procCmd = readFileSync(`/proc/${first.child.pid}/cmdline`, 'latin1');
+  const exposed = [passphrase, secrets.state, marker].some((s) => procEnv.includes(s) || procCmd.includes(s));
+  check('enc.no-secret-in-argv-or-environment', !exposed, 'running tofu process: passphrase, DB password and sensitive input absent from /proc argv and environ (only the PGPASSFILE path is in the environment)');
+  first.release();
+  const firstResult = await bounded(first.done, 'first apply');
+  check('tofu.apply-first', firstResult.code === 0, 'first apply with encryption enabled from the first State write');
+  check('tofu.rerun-noop', tf(['plan', '-detailed-exitcode', '-input=false']).code === 0, 'plan -detailed-exitcode exits 0');
   const stored = admin('tofu_state', 'select data from tofu.states').out;
-  check('enc.state-at-rest-encrypted', stored.includes('"encrypted_data"') && !stored.includes(marker), 'state row holds encrypted_data and no plaintext marker');
-  check('enc.noop-with-key', tf(['plan', '-detailed-exitcode', '-input=false', '-var', 'n=enc1']).code === 0, 'correct key: no changes');
-  const wrong = tf(['plan', '-input=false', '-var', 'n=enc1'], { key: wrongKeyPath });
-  check('enc.wrong-key-fails-closed', wrong.code !== 0 && /decryption failed/.test(wrong.out), 'wrong key: decryption failed, state untouched');
-  const lost = tf(['plan', '-input=false', '-var', 'n=enc1'], { key: path.join(root, 'nokey') });
-  check('enc.lost-key-fails-closed', lost.code !== 0 && /Unable to fetch encryption key data/.test(lost.out), 'missing key file: key provider error');
-  chmodSync(wrongKeyPath, 0o644);
-  const loose = tf(['plan', '-input=false', '-var', 'n=enc1'], { key: wrongKeyPath });
-  check('enc.loose-key-permissions-rejected', loose.code !== 0 && /Unable to fetch encryption key data/.test(loose.out), 'group/other-readable key file refused by the provider');
-  chmodSync(wrongKeyPath, 0o600);
-  const plain = tf(['plan', '-input=false', '-var', 'n=enc1'], { noEncryption: true });
-  check('enc.no-config-cannot-read-encrypted-state', plain.code !== 0 && /encrypted and can not be read/.test(plain.out), 'missing encryption config refuses encrypted state');
+  check('enc.first-write-encrypted', stored.includes('"encrypted_data"') && !stored.includes(marker) && admin('tofu_state', 'select count(*) from tofu.states').out.trim() === '1', 'the only State row holds encrypted_data and no plaintext marker');
   const planFile = path.join(work, 'p.plan');
   const planRun = tf(['plan', '-input=false', '-var', 'n=enc2', `-out=${planFile}`]);
-  if (planRun.code !== 0) throw new Error(`plan -out failed: ${planRun.out.slice(0, 600)}`);
-  const planHead = readFileSync(planFile, 'utf8').slice(0, 400);
-  check('enc.plan-file-encrypted', planHead.includes('key_provider.external.k') && !readFileSync(planFile, 'latin1').includes(marker), 'saved plan carries encryption meta and no plaintext marker');
+  check('enc.plan-file-encrypted', planRun.code === 0 && readFileSync(planFile, 'utf8').slice(0, 400).includes('key_provider.pbkdf2.k') && !readFileSync(planFile, 'latin1').includes(marker), 'saved plan carries encryption meta and no plaintext marker');
   rmSync(planFile);
 
-  // A-3 lock: concurrent apply is excluded; SIGKILL releases the session-scoped advisory lock.
-  const first = tfBackground(['apply', '-auto-approve', '-input=false', '-var', 'n=lock1', '-var', 'sleep=10']);
-  await sleep(5000);
-  const duringLocks = advisoryLocks();
+  // Key failure modes with the standard provider.
+  writeFileSync(passphraseFile, wrongPassphrase);
+  const wrong = tf(['plan', '-input=false']);
+  check('enc.wrong-key-fails-closed', wrong.code !== 0 && /decryption failed/.test(wrong.out), 'wrong passphrase: decryption failed, State untouched');
+  writeFileSync(passphraseFile, passphrase);
+  const missingFile = path.join(root, 'absent.passphrase');
+  writeFileSync(path.join(work, 'main.tf'), hcl('v1', missingFile));
+  const lost = tf(['plan', '-input=false']);
+  const crashed = /OPENTOFU CRASH/.test(lost.out);
+  check('enc.lost-key-fails-closed', lost.code !== 0 && (crashed || /no file exists/.test(flat(lost.out))), `passphrase file absent: non-zero exit before any State access (${crashed ? 'this OpenTofu version panics' : 'clean configuration error'})`);
+  if (crashed) observations.push('a missing passphrase file makes this OpenTofu version panic ("not a string") instead of reporting a configuration error: fail-closed, but Bootstrap must check the file (existence, owner, mode) before starting tofu');
+  writeFileSync(path.join(work, 'main.tf'), hcl('v1'));
+  const bareDir = path.join(root, 'bare');
+  mkdirSync(bareDir, { recursive: true });
+  writeFileSync(path.join(bareDir, 'main.tf'), `terraform {\n  backend "pg" {\n    conn_str    = "${connStr}"\n    schema_name = "tofu"\n  }\n}\nresource "terraform_data" "a" { input = "x" }\n`);
+  const bareEnv = { ...tfEnv(), TF_DATA_DIR: path.join(bareDir, '.d') };
+  run(tofu, ['init', '-input=false'], { cwd: bareDir, env: bareEnv });
+  const bare = run(tofu, ['plan', '-input=false'], { cwd: bareDir, env: bareEnv });
+  check('enc.no-config-cannot-read-encrypted-state', bare.code !== 0 && /encrypted and can not be read/.test(flat(bare.out)), 'a working directory without encryption configuration refuses the encrypted State');
+  const mode = statSync(passphraseFile).mode & 0o777;
+  observations.push(`OpenTofu does not check the passphrase file mode (${mode.toString(8)} here): Ansible must create it owner-only and Bootstrap must verify owner and mode before running`);
+
+  // A-3 lock: concurrent apply excluded, observed at the provisioner; SIGKILL releases the session lock.
+  const holder = tfBackground(['apply', '-auto-approve', '-input=false', '-var', 'n=lock1'], 'lock');
+  await holder.reached();
+  await waitFor('advisory lock held', () => advisoryLocks() === 1);
   const second = tf(['apply', '-auto-approve', '-input=false', '-var', 'n=lock2']);
-  check('lock.advisory-held-during-apply', duringLocks === '1', `advisory locks during apply: ${duringLocks}`);
-  check('lock.concurrent-apply-rejected', second.code !== 0 && /already locked/.test(second.out), 'second apply refused: Workspace is already locked');
-  await first.done;
-  const killed = tfBackground(['apply', '-auto-approve', '-input=false', '-var', 'n=kill1', '-var', 'sleep=10']);
-  await sleep(5000);
-  killed.child.kill('SIGKILL');
-  await killed.done;
-  await sleep(1000);
-  check('lock.sigkill-releases-lock', advisoryLocks() === '0', 'no advisory lock after SIGKILL');
+  check('lock.concurrent-apply-rejected', second.code !== 0 && /already locked/.test(second.out), 'advisory lock observed held; second apply refused: Workspace is already locked');
+  holder.release();
+  const holderResult = await bounded(holder.done, 'lock holder');
+  check('lock.holder-completes', holderResult.code === 0, 'the holding apply finished successfully after release');
+  const doomed = tfBackground(['apply', '-auto-approve', '-input=false', '-var', 'n=kill1'], 'kill');
+  await doomed.reached();
+  doomed.child.kill('SIGKILL');
+  const killed = await bounded(doomed.done, 'killed apply');
+  writeFileSync(path.join(flags, 'kill.release'), '');
+  check('lock.killed-process-exited', killed.signal === 'SIGKILL', 'apply terminated by SIGKILL at the provisioner');
+  await waitFor('advisory lock released', () => advisoryLocks() === 0);
+  check('lock.sigkill-releases-lock', true, 'no advisory lock remained after SIGKILL');
   check('lock.resume-after-sigkill', tf(['plan', '-input=false', '-var', 'n=kill1']).code === 0, 'plan works after abnormal termination');
 
-  // A-3 restart: immediate PostgreSQL restart during apply.
-  const restart = tfBackground(['apply', '-auto-approve', '-input=false', '-var', 'n=rs1', '-var', 'sleep=10']);
-  await sleep(5000);
+  // A-3 restart: immediate PostgreSQL restart while apply holds the lock.
+  const survivor = tfBackground(['apply', '-auto-approve', '-input=false', '-var', 'n=rs1'], 'restart');
+  await survivor.reached();
+  await waitFor('advisory lock held before restart', () => advisoryLocks() === 1);
   pg('pg_ctl', ['-D', dataDir, '-l', logFile, '-m', 'immediate', '-w', 'restart']);
-  const restarted = await restart.done;
-  const after = tf(['plan', '-detailed-exitcode', '-input=false', '-var', 'n=rs1', '-var', 'sleep=10']);
-  record('pg.restart-during-apply', restarted.code === 0 && after.code === 0 ? 'PARTIAL' : 'FAILED',
-    `apply exit=${restarted.code}; post-restart plan exit=${after.code}. The session advisory lock is lost on restart, so exclusion is not guaranteed for the rest of that run`);
+  const lockAfterRestart = advisoryLocks();
+  survivor.release();
+  const survived = await bounded(survivor.done, 'restarted apply');
+  const afterRestart = tf(['plan', '-detailed-exitcode', '-input=false', '-var', 'n=rs1']);
+  record('pg.restart-during-apply', survived.code === 0 && afterRestart.code === 0 && lockAfterRestart === 0 ? 'PARTIAL' : 'FAILED',
+    `lock held before restart; ${lockAfterRestart} advisory locks after it; apply exit=${survived.code}; post-restart plan exit=${afterRestart.code}. The apply continued without its lock, so exclusion for the rest of that run is not guaranteed`);
 
-  // A-3/A-4 backend loss mid-apply: local errored.tfstate, encrypted, recoverable.
+  // A-3/A-4 backend loss mid-apply: local errored.tfstate, encrypted; recovery only under safety conditions.
   rmSync(path.join(work, 'errored.tfstate'), { force: true });
-  const loss = tfBackground(['apply', '-auto-approve', '-input=false', '-var', 'n=loss1', '-var', 'sleep=10']);
-  await sleep(5000);
+  const loss = tfBackground(['apply', '-auto-approve', '-input=false', '-var', 'n=loss1'], 'loss');
+  await loss.reached();
   stop('fast');
-  const lossResult = await loss.done;
+  loss.release();
+  const lossResult = await bounded(loss.done, 'apply after backend loss');
   const errored = path.join(work, 'errored.tfstate');
-  check('loss.local-state-written', lossResult.code !== 0 && existsSync(errored), 'errored.tfstate left in the working directory');
+  check('loss.local-state-written', lossResult.code !== 0 && existsSync(errored), 'backend stopped at the provisioner; errored.tfstate left in the working directory');
+  start();
   if (existsSync(errored)) {
     const erroredText = readFileSync(errored, 'utf8');
     check('loss.local-state-encrypted', erroredText.includes('encrypted_data') && !erroredText.includes(marker), 'local fallback state is encrypted');
     observations.push(`errored.tfstate mode ${(statSync(errored).mode & 0o777).toString(8)} in the working directory: Bootstrap must secure and remove it`);
-  }
-  start();
-  const recoverDir = path.join(root, 'recover');
-  mkdirSync(recoverDir);
-  if (existsSync(errored)) {
+    const recoverDir = path.join(root, 'recover');
+    mkdirSync(recoverDir);
     writeFileSync(path.join(recoverDir, 'terraform.tfstate'), readFileSync(errored));
-    const pushDirect = tf(['state', 'push', errored]);
-    const pull = run(tofu, ['state', 'pull'], { cwd: recoverDir, env: { TF_ENCRYPTION: encryption(keyPath, false), TF_DATA_DIR: path.join(recoverDir, '.d') } });
-    const plainJson = path.join(recoverDir, 'plain.json');
-    writeFileSync(plainJson, pull.out, { mode: 0o600 });
-    const push = tf(['state', 'push', plainJson]);
-    rmSync(plainJson, { force: true });
-    check('loss.recover-via-pull-push', pull.code === 0 && push.code === 0, `state push of the encrypted file directly: exit ${pushDirect.code} (${/encrypted and can not be read/.test(pushDirect.out) ? 'refused' : 'accepted'}); decrypt with state pull in a local dir then push succeeds`);
+    writeFileSync(path.join(recoverDir, 'main.tf'), `terraform {\n${encryptionBlock(passphraseFile)}}\n`);
+    const recoverEnv = { TF_DATA_DIR: path.join(recoverDir, '.d') };
+    run(tofu, ['init', '-input=false'], { cwd: recoverDir, env: recoverEnv });
+    const pull = run(tofu, ['state', 'pull'], { cwd: recoverDir, env: recoverEnv });
+    const local = JSON.parse(pull.out);
+    const remote = JSON.parse(tf(['state', 'pull']).out);
+    const consistent = local.lineage === remote.lineage && local.serial > remote.serial;
+    check('recover.preconditions-observable', pull.code === 0 && Number.isInteger(local.serial) && Number.isInteger(remote.serial), `local lineage/serial and remote lineage/serial are readable (local ${local.serial} > remote ${remote.serial}, same lineage: ${local.lineage === remote.lineage})`);
+    const direct = tf(['state', 'push', errored]);
+    check('recover.encrypted-file-not-pushable-directly', direct.code !== 0 && /encrypted and can not be read/.test(flat(direct.out)), `direct push of the encrypted fallback file with the encryption configuration present: exit ${direct.code} (${direct.out.replace(/\s+/g, ' ').slice(0, 160)})`);
+    const tamper = (change) => { const file = path.join(recoverDir, 'tampered.json'); writeFileSync(file, JSON.stringify({ ...local, ...change }), { mode: 0o600 }); const r = tf(['state', 'push', file]); rmSync(file); return r; };
+    const otherLineage = tamper({ lineage: '00000000-0000-0000-0000-000000000000' });
+    check('recover.lineage-mismatch-refused', otherLineage.code !== 0 && /lineage/i.test(otherLineage.out), 'push of a different lineage is refused without -force');
+    const olderSerial = tamper({ serial: remote.serial - 1 });
+    check('recover.older-serial-refused', olderSerial.code !== 0 && /serial/i.test(olderSerial.out), 'push of an older serial over newer remote State is refused without -force');
+    if (consistent) {
+      const plain = path.join(recoverDir, 'plain.json');
+      writeFileSync(plain, pull.out, { mode: 0o600 });
+      const push = tf(['state', 'push', plain]);
+      rmSync(plain, { force: true });
+      const after = tf(['plan', '-input=false', '-var', 'n=loss1', '-detailed-exitcode']);
+      check('recover.pull-push-when-lineage-and-serial-agree', push.code === 0 && [0, 2].includes(after.code), `push accepted only because lineage matched and the fallback serial was newer; follow-up plan exit ${after.code} (0 no-op, 2 reconcile) must still be reviewed against real resources before apply`);
+    } else {
+      record('recover.pull-push-when-lineage-and-serial-agree', 'FAILED', 'fallback State was not newer than the remote State of the same lineage');
+    }
   }
 
-  // A-4/B state loss: DB missing fails closed; an empty recreated DB would duplicate, so import-before-apply is mandatory.
+  // State DB loss: fails closed; an empty re-created DB would duplicate, so observation and import must precede apply.
   admin('postgres', 'drop database tofu_state');
   const missing = tf(['plan', '-input=false', '-var', 'n=loss1']);
   check('state.db-missing-fails-closed', missing.code !== 0 && /does not exist/.test(missing.out), 'no automatic database creation');
@@ -239,28 +292,25 @@ async function main() {
   const empty = tf(['plan', '-input=false', '-var', 'n=loss1']);
   check('state.empty-db-plans-duplicate-creates', /Plan: [1-9]\d* to add/.test(empty.out), 'empty State DB plans to add existing resources: observation and import must precede apply');
 
-  // Secret residue and key hygiene.
-  const leaks = [];
+  // Residue: key, passwords and the sensitive marker, with a positive control proving the scan can see plaintext.
+  admin('postgres', 'checkpoint');
+  const found = { secret: [], marker: [], control: [] };
   const scan = (dir) => { for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, entry.name);
     if (entry.isDirectory()) { scan(p); continue; }
-    if (!entry.isFile()) continue;
-    if (p === keyPath || p === wrongKeyPath || p === path.join(root, 'pw')) continue;
+    if (!entry.isFile() || [passphraseFile, pgpassFile, path.join(root, 'pw'), path.join(root, 'flags')].includes(p)) continue;
     const text = readFileSync(p, 'latin1');
-    for (const [name, value] of [['key', keyHex], ['wrong-key', wrongHex], ...Object.entries(secrets), ['marker', marker]]) {
-      if (text.includes(value) && !(path.basename(p) === 'main.tf' && name === 'marker')) leaks.push(`${name}:${path.relative(root, p)}`);
-    }
+    for (const value of [passphrase, wrongPassphrase, ...Object.values(secrets)]) if (text.includes(value)) found.secret.push(path.relative(root, p));
+    if (text.includes(marker) && path.basename(p) !== 'main.tf') found.marker.push(path.relative(root, p));
+    if (text.includes(controlMarker)) found.control.push(path.relative(root, p));
   } };
   scan(root);
-  const secretLeaks = leaks.filter((l) => !l.startsWith('marker:'));
-  const markerLeaks = leaks.filter((l) => l.startsWith('marker:'));
-  check('residue.no-key-or-password-in-files', secretLeaks.length === 0, secretLeaks.length ? secretLeaks.join(', ') : 'no encryption key, role password or admin password in the work, data-dir or log files');
-  if (markerLeaks.length) observations.push(`the plaintext baseline phase of this probe left the sensitive marker in PostgreSQL files (${markerLeaks.join(', ')}): the real Bootstrap must enable encryption before the first State write so no plaintext State reaches WAL`);
+  check('residue.scan-positive-control', found.control.length > 0, `plaintext control marker found in ${found.control[0] ?? 'nothing'}: the scan can detect plaintext in PostgreSQL files`);
+  check('residue.no-passphrase-or-password-in-files', found.secret.length === 0, found.secret.length ? found.secret.join(', ') : 'no passphrase or role/admin password in work, data-dir or log files');
+  check('residue.no-plaintext-marker-in-state-wal-cache', found.marker.length === 0, found.marker.length ? found.marker.join(', ') : 'sensitive marker absent from data files, WAL, .tfdata cache, errored.tfstate and logs');
   const output = transcript.join('\n');
-  check('residue.no-key-or-password-in-cli-output', ![keyHex, wrongHex, ...Object.values(secrets)].some((s) => output.includes(s)), 'no key or password in any command output');
+  check('residue.no-secret-in-cli-output', ![passphrase, wrongPassphrase, ...Object.values(secrets)].some((s) => output.includes(s)), 'no passphrase or password in any command output');
   if (output.includes(marker)) observations.push('a sensitive input echoed via terraform_data.output appeared in plan output: CLI redaction depends on provider sensitive flags, so Bootstrap must treat tofu output as secret-bearing');
-  const environLeak = tf(['version']).out.includes(secrets.state);
-  check('residue.password-not-in-tofu-config-cache', !readFileSync(path.join(work, '.tfdata', 'terraform.tfstate'), 'utf8').includes(secrets.state), `.tfdata backend cache holds only the password-less connection string (version output leak: ${environLeak})`);
 
   stop('fast');
   return { postgres: version, opentofu: tofuVersion };
