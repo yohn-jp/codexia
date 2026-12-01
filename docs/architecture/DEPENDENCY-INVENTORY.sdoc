@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 0d65e73cc7c014d75715339afeedbd78
 STATEMENT: >>>
-**採用済み・未導入の新依存方針:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] に従い、専用VM上のNode.js/TypeScript Bootstrap、公式Cloudflare `cf`、OpenTofuとCloudflare Providerを新たなターゲット依存として選定する。本書の既存Go/codexiactl・cf runtime・自動Release欄の版と採用表示は**現行実装の棚卸し（新設計では撤去対象）**として保持する。実装PR前の技術検証で確認した実装候補版は末尾の「ローカルBootstrap・OpenTofu実装候補」に記録する。候補は未導入であり、固定版・Provider lock・Ubuntu 26.04実機での導入結果は実装PRで確定する。
+**採用済み・未導入の新依存方針:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] に従い、専用VM上のNode.js/TypeScript Bootstrap、公式Cloudflare `cf`、OpenTofuとCloudflare Providerを新たなターゲット依存として選定する。本書の既存Go/codexiactl・cf runtime・自動Release欄の版と採用表示は**現行実装の棚卸し（新設計では撤去対象）**として保持する。IaC基盤で固定した版と、未導入の候補版は末尾の「ローカルBootstrap・OpenTofu依存」に記録する。候補は未導入であり、Ubuntu 26.04実機での導入結果は実装PRで確定する。
 
 **種別: 維持管理する依存台帳。** [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 外部ライブラリ選定規約]の補助文書。実際のインストール版・integrityの機械的正本は各`package.json`、`pnpm-lock.yaml`、Nativeの`package-lock.json`、SwiftPM指定、`go.mod`と`go.sum`、Ansible要件、Actions参照およびOCI digestであり、本書は採用理由・例外・更新時の検証責務を管理する。設計の正本は[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム設計]と[LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 選定規約]。依存宣言が変更されるPRは本台帳も更新し、実装／設計のずれを放置しない。
 
@@ -322,17 +322,17 @@ Go module の直接依存・推移依存は `go.mod` と `go.sum`、Go の解決
 [[SECTION]]
 MID: 3c1a9f0d5e7b42a6b8d4f1e2a9c60b17
 UID: DOC-ARCHITECTURE-DEPENDENCY-INVENTORY-ローカルbootstrapopentofu実装候補
-TITLE: ローカルBootstrap・OpenTofu実装候補（未導入）
+TITLE: ローカルBootstrap・OpenTofu依存（IaC基盤で固定、Bootstrap未導入）
 
 [TEXT]
 MID: 9e2b7d41a0c84f35b6d8c3a1e5f70924
 STATEMENT: >>>
-[LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] の技術成立性検証で確認した実装候補である。**未導入**であり、実装PRで再度最新安定版・checksum・署名・脆弱性を照合して固定する。
+[LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] のIaC基盤（OpenTofu・Cloudflare Provider）は固定版を `deploy/opentofu/supply/manifest.json` とProvider lock（`deploy/opentofu/cloudflare/.terraform.lock.hcl`）で固定した。manifestが版・checksum・署名者・信頼根の正本であり、本表は同じ値を保持する。固定は導入（配布物の供給と検証手順の整備）であって、供給元検証の完了ではない。検証の状態は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-supply, 固定配布物の供給と検証] が `VERIFIED`・`BLOCKED`・`FAILED` で区別する。Node.js・`cf`・Ansible・Mitogenは候補のまま未導入である。
 
-| 対象 | 候補 | 判定・配布方式 |
+| 対象 | 固定版・候補 | 判定・配布方式 |
 | --- | --- | --- |
-| OpenTofu | `1.13.11`（MPL-2.0、静的Go実行ファイル） | **採用候補**: 公式release tar.gzをchecksumで固定。署名はcosign keyless。Fulcio/Rekor連鎖の検証材料（trust root）を配布物に同梱して検証する。Terraform CLIは使わない |
-| `cloudflare/cloudflare` Provider | `5.29.0`（Apache-2.0） | **採用候補**: 公式release zipをchecksumで固定しファイルシステムミラーから導入する。GPG公開鍵（fingerprint `5251A4978B9A4CD40C865BC3C76001609EE3B136`）を同梱して署名を検証し、`.terraform.lock.hcl` をsource管理する |
+| OpenTofu | `1.13.11`（MPL-2.0、静的Go実行ファイル。linux_amd64） | **固定（IaC基盤）**: 公式release tar.gzのsha256をmanifestで固定し、展開した `tofu` のsha256も固定する。署名はGPG（fingerprint `E3E6E43D84CB852EADB0051D0C0AF313E5FD9F80`）とSigstore（証明書identityはRelease workflowの `refs/heads/v1.13`）の二系統。GPG・Fulcio連鎖（オフライン）は検証済み、Rekor包含とTUF信頼根の検証（固定版cosign `v3.1.6`、sha256 `318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6`）はネットワーク可能なRelease構築で完了させる。Terraform CLIは使わない |
+| `cloudflare/cloudflare` Provider | `5.29.0`（Apache-2.0） | **固定（IaC基盤）**: 公式release zip（sha256 `800cf3c99cb3a40132eb73295cea67b99b8133162e464de58775332854b41a41`）をファイルシステムミラーから導入し、`.terraform.lock.hcl` の `h1:` で再現性を担保する。署名者のfingerprint `5251A4978B9A4CD40C865BC3C76001609EE3B136` は固定済みだが、公開鍵の独立した入手経路が未確定のため署名検証は `BLOCKED`。Registry由来の署名済み表示を供給元検証の完了とみなさない |
 | Cloudflare CLI `cf` | npm `cf@1.0.0-rc.7`（MIT OR Apache-2.0、`cloudflare/cf`、provenance付き） | **要承認**: 安定版は未公開でrelease candidateであり、依存に `miniflare` のbetaを含む。[LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 依存規約] のrelease candidate例外承認が先に必要。承認後も実Cloudflareでの受入が閉じるまで本番経路に固定しない |
 | Node.js | `24.23.0`（MIT） | **連動**: 既存のNode 24系・`cf` の `engines` と整合。Node 26への移行は承認と実証後に別PRで行う。公式SHASUMSの署名で固定 |
 | TypeScript | `7.0.2` | **連動**: 既存のrepo固定と一致 |

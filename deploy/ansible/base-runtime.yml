@@ -583,6 +583,8 @@
   changed_when: false
   failed_when: base_runtime_app_login.rc != 0 or base_runtime_app_login.stdout != 'codexia'
   check_mode: false
+- name: Converge the OpenTofu State backend database, role, schema and credential files
+  ansible.builtin.include_tasks: state-backend.yml
 - name: Read packaged PostgreSQL migration files from the reviewed control-node checkout
   ansible.builtin.find:
     paths: "{{ repo_root }}/packages/persistence-postgres/migrations"
