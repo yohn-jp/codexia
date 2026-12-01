@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { Workspace } from "../../../app/src/workspace/Workspace";
 import { createWorkspacePreset } from "../../../app/src/workspace/layout";
 import { saveWorkspaceSnapshot } from "../../../app/src/workspace/persistence";
-import type { WorkspacePanel } from "../../../app/src/application/contracts";
+import type { WorkspacePanel } from "../../../app/src/workspace/contracts";
 
 type GuardOutcome = boolean | "delayed";
 

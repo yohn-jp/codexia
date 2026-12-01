@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 import { expect, test, type AuthorSession } from "./author-oauth-fixture";
 import { createOAuthWritingFixture, expectDeviceDraft, manuscriptEditor, replaceManuscript } from "./postgres-fixture";
 
@@ -415,4 +415,57 @@ test("native assertion review exposes modality in the primary change fields", as
   await expect(fields.getByText("種別", { exact: true })).toBeVisible();
   await expect(fields.getByText("仮説", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "承認する" })).toBeVisible();
+});
+
+test("a work record requested after applying a ChangeSet is not adopted once the session was lost and resumed", async ({ page, authorizeAuthor }) => {
+  expect(databaseUrl, "native review browser checks require the disposable PostgreSQL fixture").toBeTruthy();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const title = `Late work record ${crypto.randomUUID()}`;
+  const { project, author } = await createOAuthWritingFixture(authorizeAuthor, page, "desktop", title, originalMarkdown);
+  const proposal = await proposeNode(author, project.id, "遅延reload対象");
+  const recordResponse = await author.fetch(`/api/v1/persistence/projects/${project.id}`);
+  const record = await recordResponse.json() as { project: { title: string } };
+  const staleBody = JSON.stringify({ ...record, project: { ...record.project, title: "STALE-WORK-TITLE" } });
+
+  await openReview(page);
+  await page.getByRole("button", { name: "承認する" }).click();
+  await expect(page.locator(".native-changeset-card")).toContainText("承認済み・未適用");
+
+  // The record that the apply asks for is held; it will be answered late with a different title.
+  const recordPath = `/api/v1/persistence/projects/${project.id}`;
+  const recordUrl = (url: URL) => url.pathname === recordPath;
+  let release!: () => void;
+  let held!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const reached = new Promise<void>(resolve => { held = resolve; });
+  let armed = true;
+  const holdRecord = async (route: Route) => {
+    if (!armed || route.request().method() !== "GET") return route.continue();
+    armed = false;
+    held();
+    await gate;
+    await route.fulfill({ status: 200, contentType: "application/json", body: staleBody }).catch(() => undefined);
+  };
+  await page.route(recordUrl, holdRecord);
+  await page.getByRole("button", { name: "承認済み提案を適用" }).click();
+  await expect(page.getByRole("region", { name: "適用receipt" })).toBeVisible();
+  await reached;
+
+  // The session is lost and the same author resumes before the held answer arrives.
+  const expire = (route: Route) => route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ error: "Authentication required", code: "UNAUTHORIZED" }) });
+  const apiUrl = (url: URL) => url.pathname.startsWith("/api/") && !url.pathname.startsWith("/api/auth/") && !url.pathname.includes("/oauth") && !recordUrl(url);
+  await page.route(apiUrl, expire);
+  // Background requests of the panels can observe the 401 first and hide the workspace; the click then has nothing to
+  // act on. Either request reaching the single receiver is the case under test.
+  await page.getByRole("toolbar", { name: "ワークスペース配置" }).getByRole("button", { name: "執筆", exact: true }).click({ timeout: 5_000 }).catch(() => undefined);
+  await page.locator('[data-workspace-panel="outline"] .pg-outline-document').first().click({ timeout: 5_000 }).catch(() => undefined);
+  await expect(page.getByRole("heading", { name: "認証・接続を再確認してください" })).toBeVisible();
+  await page.unroute(apiUrl, expire);
+  await page.getByRole("button", { name: "再試行", exact: true }).click({ timeout: 15_000 });
+  await expect(page.getByRole("heading", { name: "認証・接続を再確認してください" })).toBeHidden();
+
+  release();
+  await page.waitForTimeout(800);
+  await page.unroute(recordUrl, holdRecord);
+  await expect(page.getByText("STALE-WORK-TITLE")).toHaveCount(0);
 });

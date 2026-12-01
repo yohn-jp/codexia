@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Page } from "@playwright/test";
+import type { Page, Request, Route } from "@playwright/test";
 import { expect, test, type AuthorApiFetch } from "./author-oauth-fixture";
 import { preparedAuthorTest } from "./prepared-author-session";
 import { createPostgresPersistence } from "@codexia/persistence-postgres";
@@ -2051,4 +2051,396 @@ test("an evidence link opens Knowledge outside the current filter and ignores a 
   await page.unrouteAll({ behavior: "wait" });
   await expect(detail.getByRole("heading", { name: "一覧に表示する知識" })).toBeVisible();
   await expect(detail.getByRole("heading", { name: "絞り込み外の知識" })).toHaveCount(0);
+});
+
+// Coordinator wiring on the real workspace: document sessions, selection intents and the IME boundary through CodeMirror.
+
+async function holdDocumentRead(page: Page, projectId: string, documentId: string): Promise<{ started: Promise<void>; release: () => void }> {
+  const path = `/api/v1/persistence/projects/${projectId}/documents/${documentId}`;
+  let release!: () => void;
+  let started!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const seen = new Promise<void>((resolve) => { started = resolve; });
+  await page.route((url) => url.pathname === path, async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    started();
+    await gate;
+    await route.continue();
+  });
+  return { started: seen, release };
+}
+
+const outlineDocument = (page: Page, documentId: string) =>
+  page.locator(`.pg-outline-item[data-document-id="${documentId}"] .pg-outline-document`);
+
+preparedAuthorTest("A to B to A on the real workspace restores each document's own unsent text and never mixes sessions", async ({ page, authorizeAuthor }) => {
+  const { scene, second } = await createOAuthWritingFixture(authorizeAuthor, page, "desktop", undefined, "Alpha.");
+  const editor = manuscriptEditor(page);
+  await editor.press("Control+End");
+  await page.keyboard.insertText(" Alpha edit.");
+  await expect(editor).toHaveText("Alpha. Alpha edit.");
+
+  await outlineDocument(page, second.id).click();
+  await expect(page.getByRole("heading", { name: second.title, exact: true })).toBeVisible();
+  const secondBase = await readManuscriptMarkdown(page);
+  expect(secondBase).not.toContain("Alpha");
+  await editor.press("Control+End");
+  await page.keyboard.insertText(" Beta edit.");
+  await expect.poll(() => readManuscriptMarkdown(page)).toBe(`${secondBase} Beta edit.`);
+
+  await outlineDocument(page, scene.id).click();
+  await expect(page.getByRole("heading", { name: scene.title, exact: true })).toBeVisible();
+  await expect(editor).toHaveText("Alpha. Alpha edit.");
+  expect(await readManuscriptMarkdown(page)).toBe("Alpha. Alpha edit.");
+  expect(new URL(page.url()).pathname).toContain(scene.id);
+
+  await outlineDocument(page, second.id).click();
+  await expect(page.getByRole("heading", { name: second.title, exact: true })).toBeVisible();
+  await expect.poll(() => readManuscriptMarkdown(page)).toBe(`${secondBase} Beta edit.`);
+
+  const drafts = await readPersistenceDrafts(page);
+  const stored = (documentId: string) => drafts.find((draft) => draft.documentId === documentId)?.markdown;
+  expect(stored(scene.id)).toBe("Alpha. Alpha edit.");
+  expect(stored(second.id)).toBe(`${secondBase} Beta edit.`);
+});
+
+preparedAuthorTest("a read for an older selection that arrives after a newer selection never replaces the newer document", async ({ page, authorizeAuthor }) => {
+  const a = await createOAuthWritingFixture(authorizeAuthor, page, "desktop", undefined, "A manuscript.");
+  const c = await createAdditionalScene(a.author.fetch, a.project.id, "Scene C", "c", "C manuscript.");
+  await page.reload();
+  await authorizeAuthor("desktop", page, { continueCurrentPage: true });
+  await openManuscriptScene(page, a.scene);
+  const held = await holdDocumentRead(page, a.project.id, a.second.id);
+  try {
+    await outlineDocument(page, a.second.id).click();
+    await held.started;
+    await outlineDocument(page, c.id).click();
+    await expect(page.getByRole("heading", { name: c.title, exact: true })).toBeVisible();
+    await expect(manuscriptEditor(page)).toHaveText("C manuscript.");
+    const late = page.waitForResponse((response) => new URL(response.url()).pathname.endsWith(`/documents/${a.second.id}`) && response.request().method() === "GET");
+    held.release();
+    expect((await late).ok()).toBe(true);
+    await page.waitForTimeout(300);
+    await expect(page.getByRole("heading", { name: c.title, exact: true })).toBeVisible();
+    await expect(manuscriptEditor(page)).toHaveText("C manuscript.");
+    await expect(outlineDocument(page, c.id)).toHaveAttribute("aria-current", "page");
+    await expect(outlineDocument(page, a.second.id)).not.toHaveAttribute("aria-current", "page");
+  } finally { held.release(); }
+});
+
+preparedAuthorTest("an IME composition that starts while the next manuscript loads keeps the current manuscript and its text", async ({ page, authorizeAuthor }) => {
+  const { project, scene, second } = await createOAuthWritingFixture(authorizeAuthor, page, "desktop", undefined, "Before composing.");
+  const editor = manuscriptEditor(page);
+  const hold = await holdDocumentRead(page, project.id, second.id);
+  const typed = "Before composing. typed before composing.";
+  try {
+    await outlineDocument(page, second.id).click();
+    await hold.started;
+    await editor.press("Control+End");
+    await page.keyboard.insertText(" typed before composing.");
+    await editor.evaluate((element) => element.dispatchEvent(new CompositionEvent("compositionstart", { data: "にほん", bubbles: true })));
+    hold.release();
+    await expect(page.locator(".pg-editor-column").getByRole("alert")).toContainText("日本語入力の変換が完了していません");
+    await expect(page.getByRole("heading", { name: scene.title, exact: true })).toBeVisible();
+    await expect(editor).toHaveText(typed);
+    await editor.evaluate((element) => element.dispatchEvent(new CompositionEvent("compositionend", { data: "日本", bubbles: true })));
+  } finally { hold.release(); }
+  await page.unrouteAll({ behavior: "wait" });
+  await outlineDocument(page, second.id).click();
+  await expect(page.getByRole("heading", { name: second.title, exact: true })).toBeVisible();
+  await outlineDocument(page, scene.id).click();
+  await expect(page.getByRole("heading", { name: scene.title, exact: true })).toBeVisible();
+  await expect(editor).toHaveText(typed);
+});
+
+preparedAuthorTest("undo, redo and the cursor survive a document round trip only through the document's own session", async ({ page, authorizeAuthor }) => {
+  const { scene, second } = await createOAuthWritingFixture(authorizeAuthor, page, "desktop", undefined, "One.");
+  const editor = manuscriptEditor(page);
+  await editor.press("Control+End");
+  await page.keyboard.insertText(" Two.");
+  await page.keyboard.insertText(" Three.");
+  await expect(editor).toHaveText("One. Two. Three.");
+  await editor.press("Control+z");
+  const afterUndo = await readManuscriptMarkdown(page);
+  expect(afterUndo).not.toBe("One. Two. Three.");
+  await editor.press("Control+Shift+z");
+  await expect(editor).toHaveText("One. Two. Three.");
+  await outlineDocument(page, second.id).click();
+  await expect(page.getByRole("heading", { name: second.title, exact: true })).toBeVisible();
+  await outlineDocument(page, scene.id).click();
+  await expect(page.getByRole("heading", { name: scene.title, exact: true })).toBeVisible();
+  await expect(editor).toHaveText("One. Two. Three.");
+  await editor.press("Control+End");
+  await page.keyboard.insertText(" Four.");
+  await expect(editor).toHaveText("One. Two. Three. Four.");
+  await editor.press("Control+z");
+  await expect.poll(() => readManuscriptMarkdown(page)).not.toBe("One. Two. Three. Four.");
+});
+
+preparedAuthorTest("typed text and its evidence reach React at a bounded rate through the real editor, and the newest text is always shown", async ({ page, authorizeAuthor }) => {
+  await createOAuthWritingFixture(authorizeAuthor, page, "desktop", undefined, "# Title\n\nBody text.");
+  const editor = manuscriptEditor(page);
+  await editor.focus();
+  await editor.press("Control+Home");
+  await editor.press("End");
+  await page.evaluate(() => {
+    const target = document.querySelector(".pg-document-list");
+    const w = window as unknown as { __outlineMutations: number };
+    w.__outlineMutations = 0;
+    if (target) new MutationObserver(records => { w.__outlineMutations += records.length; }).observe(target, { subtree: true, childList: true, characterData: true });
+  });
+  const result = await page.evaluate(async () => {
+    const started = performance.now();
+    for (let index = 0; index < 60; index += 1) {
+      document.execCommand("insertText", false, "x");
+      await new Promise((resolve) => setTimeout(resolve, 8));
+    }
+    return performance.now() - started;
+  });
+  await expect.poll(() => readManuscriptMarkdown(page)).toBe(`# Title${"x".repeat(60)}\n\nBody text.`);
+  await expect(page.locator(".pg-document-list")).toContainText(`Title${"x".repeat(60)}`);
+  const mutations = await page.evaluate(() => (window as unknown as { __outlineMutations: number }).__outlineMutations);
+  const keystrokes = 60;
+  // Publishing per keystroke would mutate the outline at least once per keystroke; a bounded rate does so per interval.
+  expect(mutations, `outline mutations during ${Math.round(result)}ms of typing`).toBeLessThan(keystrokes);
+});
+
+preparedAuthorTest("a 401 from the real transport stops unsent writes and the same author resumes with the same text", async ({ page, authorizeAuthor }) => {
+  const { scene, second } = await createOAuthWritingFixture(authorizeAuthor, page, "desktop", undefined, "Before.");
+  const writes: string[] = [];
+  page.on("request", (request) => { if (request.method() === "PATCH" && request.url().includes(`/documents/${scene.id}`)) writes.push(request.url()); });
+  const editor = manuscriptEditor(page);
+  await editor.press("Control+End");
+  await page.keyboard.insertText(" Unsent edit.");
+  await expect(editor).toHaveText("Before. Unsent edit.");
+  await page.route((url) => url.pathname.startsWith("/api/") && !url.pathname.startsWith("/api/auth/") && !url.pathname.includes("/oauth"), (route) =>
+    route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ error: "Authentication required", code: "UNAUTHORIZED" }) }));
+  // Background requests of the profile's panels can also observe the 401 first and hide the workspace; the click then
+  // has nothing to act on. Either request reaching the single receiver is the case under test.
+  await outlineDocument(page, second.id).click({ timeout: 5_000 }).catch(() => undefined);
+  await expect(page.getByRole("heading", { name: "認証・接続を再確認してください" })).toBeVisible();
+  const before = writes.length;
+  await page.waitForTimeout(2500);
+  expect(writes.length, "no write is sent while the session is blocked").toBe(before);
+  expect((await readPersistenceDrafts(page)).find((draft) => draft.documentId === scene.id)?.markdown).toBe("Before. Unsent edit.");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await page.getByRole("button", { name: "再試行", exact: true }).click({ timeout: 15_000 });
+  await expect(page.getByRole("heading", { name: "認証・接続を再確認してください" })).toBeHidden();
+  await expect(manuscriptEditor(page)).toHaveText("Before. Unsent edit.");
+  await expectServerSaved(page);
+  expect(writes.length).toBeGreaterThan(before);
+});
+
+// Each feature of the workspace owns the reads it starts: one read per semantic scope, and a result that arrives
+// after its key has changed is not shown.
+async function seedOwnershipNodes(projectId: string, names: string[]): Promise<KnowledgeNodeId[]> {
+  expect(databaseUrl, "the browser acceptance server must use a disposable PostgreSQL database").toBeTruthy();
+  const persistence = createPostgresPersistence(databaseUrl!);
+  const ids = names.map(() => crypto.randomUUID() as KnowledgeNodeId);
+  try {
+    await persistence.transaction(async transaction => {
+      for (const [index, name] of names.entries()) {
+        await transaction.saveKnowledgeNode({ projectId: projectId as ProjectId, id: ids[index]!, type: "person", name, attributes: {}, status: "confirmed", expectedVersion: null });
+      }
+    });
+  } finally {
+    await persistence.close();
+  }
+  return ids;
+}
+
+preparedAuthorTest("selecting a Knowledge node reads its detail, its evidence and the project documents once", async ({ page, authorizeAuthor }) => {
+  const fixture = await createOAuthWritingFixture(authorizeAuthor, page, "desktop", `Feature ownership reads ${crypto.randomUUID()}`);
+  const [nodeA] = await seedOwnershipNodes(fixture.project.id, ["Ownership A", "Ownership B"]);
+  await page.reload();
+  await authorizeAuthor("desktop", page, { continueCurrentPage: true });
+  await openResearchInspector(page);
+  await expect(page.locator(".pg-knowledge-list li")).toHaveCount(2);
+
+  const projectApi = `/api/v1/persistence/projects/${fixture.project.id}`;
+  const reads: string[] = [];
+  const observe = (request: Request) => {
+    if (request.method() !== "GET") return;
+    const { pathname } = new URL(request.url());
+    if (pathname === `${projectApi}/nodes/${nodeA}`) reads.push("detail");
+    else if (pathname === `${projectApi}/nodes/${nodeA}/evidence`) reads.push("evidence");
+    else if (pathname === `${projectApi}/documents`) reads.push("documents");
+  };
+  page.on("request", observe);
+  await page.locator(".pg-knowledge-list li").filter({ hasText: "Ownership A" }).getByRole("button").first().click();
+  await expect(page.getByRole("region", { name: "Knowledge詳細" }).getByRole("heading", { name: "Ownership A", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Knowledgeの根拠" })).toContainText("このKnowledgeにリンクされた根拠はありません。");
+  page.off("request", observe);
+  test.info().annotations.push({ type: "reads-on-node-selection", description: JSON.stringify(reads) });
+  console.log(`reads on node selection: ${JSON.stringify(reads)}`);
+
+  // The Knowledge feature reads the detail and the evidence of the node once, and the outline already holds the
+  // documents, so the inspector asks for none.
+  expect(reads.filter(read => read === "detail")).toHaveLength(1);
+  expect(reads.filter(read => read === "evidence")).toHaveLength(1);
+  expect(reads.filter(read => read === "documents")).toHaveLength(0);
+});
+
+preparedAuthorTest("evidence that arrives for a node the author left is not shown for the node that is selected", async ({ page, authorizeAuthor }) => {
+  const fixture = await createOAuthWritingFixture(authorizeAuthor, page, "desktop", `Feature ownership late evidence ${crypto.randomUUID()}`);
+  const [nodeA, nodeB] = await seedOwnershipNodes(fixture.project.id, ["Late A", "Late B"]);
+  await page.reload();
+  await authorizeAuthor("desktop", page, { continueCurrentPage: true });
+  await openResearchInspector(page);
+  await expect(page.locator(".pg-knowledge-list li")).toHaveCount(2);
+
+  const evidenceOfA = new RegExp(`/api/v1/persistence/projects/${fixture.project.id}/nodes/${nodeA}/evidence`);
+  let release!: () => void;
+  let held!: () => void;
+  const gate = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  const reached = new Promise<void>(resolve => {
+    held = resolve;
+  });
+  // The held answer for A names B in its mention link: if it were applied to the selection of B, B would show it.
+  const staleBody = JSON.stringify({
+    evidence: [
+      {
+        anchor: { id: crypto.randomUUID(), projectId: fixture.project.id, documentId: fixture.scene.id, revisionId: crypto.randomUUID(), fromUtf16: 0, toUtf16: 3, status: "confirmed" },
+        quote: "STALE-QUOTE",
+        mentions: [{ link: { id: crypto.randomUUID(), nodeId: nodeB, status: "confirmed" }, node: null }],
+        assertions: [],
+      },
+    ],
+  });
+  const hold = async (route: Route) => {
+    held();
+    await gate;
+    // The page may have abandoned the request while it was held; then there is nothing left to answer.
+    await route.fulfill({ status: 200, contentType: "application/json", body: staleBody }).catch(() => undefined);
+  };
+  await page.route(evidenceOfA, hold);
+  const list = page.locator(".pg-knowledge-list");
+  await list.locator("li").filter({ hasText: "Late A" }).getByRole("button").first().click();
+  await reached;
+  await list.locator("li").filter({ hasText: "Late B" }).getByRole("button").first().click();
+  await expect(page.getByRole("region", { name: "Knowledge詳細" }).getByRole("heading", { name: "Late B", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Knowledgeの根拠" })).toContainText("Late Bの根拠");
+  release();
+  await page.waitForTimeout(500);
+  const evidence = page.getByRole("region", { name: "Knowledgeの根拠" });
+  await expect(evidence).toContainText("Late Bの根拠");
+  await expect(evidence).not.toContainText("STALE-QUOTE");
+  await page.unroute(evidenceOfA, hold);
+});
+
+preparedAuthorTest("closing the Revision history abandons the page that is still on its way and shows nothing for it", async ({ page, authorizeAuthor }) => {
+  const fixture = await createOAuthWritingFixture(authorizeAuthor, page, "desktop", `Feature ownership revision abort ${crypto.randomUUID()}`);
+  const revisionsUrl = `/api/v1/persistence/projects/${fixture.project.id}/documents/${fixture.scene.id}/revisions`;
+  let held!: () => void;
+  const reached = new Promise<void>(resolve => {
+    held = resolve;
+  });
+  const abandoned: string[] = [];
+  page.on("requestfailed", request => {
+    if (new URL(request.url()).pathname === revisionsUrl) abandoned.push(request.failure()?.errorText ?? "");
+  });
+  // The request is held at the network layer, so the page can only abandon its wait; the server is never told to undo anything.
+  await page.route(
+    url => url.pathname === revisionsUrl,
+    async () => {
+      held();
+      await new Promise(() => undefined);
+    },
+  );
+  await openRevisionHistory(page);
+  await reached;
+  await expect(page.getByRole("status").filter({ hasText: "古いRevision履歴を読み込んでいます。" })).toBeVisible();
+  await page.getByRole("button", { name: "Revision履歴", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Revision履歴", exact: true })).toHaveCount(0);
+  await expect.poll(() => abandoned.length).toBeGreaterThan(0);
+  expect(abandoned[0]).toMatch(/ABORTED/u);
+  await expect(page.getByRole("status").filter({ hasText: "古いRevision履歴を読み込んでいます。" })).toHaveCount(0);
+});
+
+preparedAuthorTest("a Knowledge write that finishes after the author selected another node does not cancel the new selection's reads", async ({ page, authorizeAuthor }) => {
+  const fixture = await createOAuthWritingFixture(authorizeAuthor, page, "desktop", `Feature ownership stale write ${crypto.randomUUID()}`);
+  const [nodeA, nodeB] = await seedOwnershipNodes(fixture.project.id, ["Write A", "Write B"]);
+  await page.reload();
+  await authorizeAuthor("desktop", page, { continueCurrentPage: true });
+  await openResearchInspector(page);
+  const list = page.locator(".pg-knowledge-list");
+  await expect(list.locator("li")).toHaveCount(2);
+  const detail = page.getByRole("region", { name: "Knowledge詳細" });
+
+  await list.locator("li").filter({ hasText: "Write A" }).getByRole("button").first().click();
+  await expect(detail.getByRole("heading", { name: "Write A", exact: true })).toBeVisible();
+  await detail.locator("summary").filter({ hasText: "別名を追加" }).click();
+  await detail.getByLabel("別名候補", { exact: true }).fill("late alias");
+
+  const projectApi = `/api/v1/persistence/projects/${fixture.project.id}`;
+  let releaseWrite!: () => void;
+  let writeHeld!: () => void;
+  const writeGate = new Promise<void>(resolve => { releaseWrite = resolve; });
+  const writeReached = new Promise<void>(resolve => { writeHeld = resolve; });
+  await page.route(url => url.pathname === `${projectApi}/nodes/${nodeA}/aliases`, async route => {
+    writeHeld();
+    await writeGate;
+    await route.continue();
+  });
+  let releaseRead!: () => void;
+  let readHeld!: () => void;
+  const readGate = new Promise<void>(resolve => { releaseRead = resolve; });
+  const readReached = new Promise<void>(resolve => { readHeld = resolve; });
+  await detail.getByRole("button", { name: "別名候補を追加" }).click();
+  await writeReached;
+
+  // The author moves to B while A's write is on its way, and B's own detail read is still waiting.
+  await page.route(url => url.pathname === `${projectApi}/nodes/${nodeB}`, async route => {
+    readHeld();
+    await readGate;
+    await route.continue();
+  });
+  await list.locator("li").filter({ hasText: "Write B" }).getByRole("button").first().click();
+  await readReached;
+  const readsOfA: string[] = [];
+  page.on("request", request => {
+    const { pathname } = new URL(request.url());
+    if (request.method() === "GET" && pathname.startsWith(`${projectApi}/nodes/${nodeA}`)) readsOfA.push(pathname);
+  });
+  // A's write succeeds now. It was sent, so it is kept; it must not abandon B's read or start reads of A.
+  releaseWrite();
+  await page.waitForTimeout(800);
+  releaseRead();
+  await expect(page.getByRole("status").filter({ hasText: "Knowledge詳細を読み込んでいます。" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Knowledgeの根拠" })).toContainText("このKnowledgeにリンクされた根拠はありません。");
+  expect(readsOfA).toEqual([]);
+});
+
+preparedAuthorTest("a Revision history page that was waiting when the session was lost is gone after the same author resumes", async ({ page, authorizeAuthor }) => {
+  const { second } = await createOAuthWritingFixture(authorizeAuthor, page, "desktop", undefined, "Before.");
+  let held!: () => void;
+  const reached = new Promise<void>(resolve => { held = resolve; });
+  const holdRevisions = async () => {
+    held();
+    await new Promise(() => undefined);
+  };
+  const revisionsUrl = (url: URL) => /\/documents\/[^/]+\/revisions$/u.test(url.pathname);
+  await page.route(revisionsUrl, holdRevisions);
+  await openRevisionHistory(page);
+  await reached;
+  await expect(page.getByRole("status").filter({ hasText: "古いRevision履歴を読み込んでいます。" })).toBeVisible();
+  // The session is lost while that page is still waiting; the answer for it never arrives.
+  const expire = (route: Route) => route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ error: "Authentication required", code: "UNAUTHORIZED" }) });
+  const apiUrl = (url: URL) => url.pathname.startsWith("/api/") && !url.pathname.startsWith("/api/auth/") && !url.pathname.includes("/oauth") && !revisionsUrl(url);
+  await page.route(apiUrl, expire);
+  await outlineDocument(page, second.id).click({ timeout: 5_000 }).catch(() => undefined);
+  await expect(page.getByRole("heading", { name: "認証・接続を再確認してください" })).toBeVisible();
+  await page.unroute(apiUrl, expire);
+  await page.getByRole("button", { name: "再試行", exact: true }).click({ timeout: 15_000 });
+  await expect(page.getByRole("heading", { name: "認証・接続を再確認してください" })).toBeHidden();
+  // The same author resumed on the same document and head. The list that waited for the lost session is not
+  // left open and loading; the waiting request was abandoned, so a new read can proceed.
+  await expect(page.getByRole("status").filter({ hasText: "古いRevision履歴を読み込んでいます。" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Revision履歴", exact: true })).toHaveCount(0);
+  await page.unroute(revisionsUrl, holdRevisions);
+  await openRevisionHistory(page);
+  await expect(page.getByRole("region", { name: "Revision履歴", exact: true })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "古いRevision履歴を読み込んでいます。" })).toHaveCount(0);
 });

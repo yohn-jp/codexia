@@ -8,7 +8,7 @@ import {
   snapshotKey,
   type UiContribution,
 } from '@codexia/contracts';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { readActionChangeSet } from '../api-knowledge';
 import { moduleBrowserLoaders } from '../generated/browser-modules';
@@ -130,8 +130,11 @@ export function MountedContribution({
   const snapshotId = snapshotKey(snapshot);
   // Callback identities change with workspace render state. Refresh their values
   // without remounting a live module panel or discarding in-flight search results.
+  // The module panel calls them after the effect that mounted it, so they follow the committed props, not the render.
   const hostCallbacksRef = useRef({ readCurrentEditor, navigateDocument, onProposalStored, onNativeChangeSetProposed, refresh });
-  hostCallbacksRef.current = { readCurrentEditor, navigateDocument, onProposalStored, onNativeChangeSetProposed, refresh };
+  useLayoutEffect(() => {
+    hostCallbacksRef.current = { readCurrentEditor, navigateDocument, onProposalStored, onNativeChangeSetProposed, refresh };
+  }, [readCurrentEditor, navigateDocument, onProposalStored, onNativeChangeSetProposed, refresh]);
 
   useEffect(() => {
     let cancelled = false;

@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
-import type { ApplicationShellProps, WorkspacePanelRequest } from '../../application/contracts';
 import { requestConsoleNavigation } from '../../console/console-navigation';
 import { IdentityManagementPanel } from '../../settings/IdentityManagementPanel';
 import { Button } from '../../ui/Button';
+import type { ApplicationShellProps } from '../../workspace/contracts';
 import { Workspace } from '../../workspace/Workspace';
 import * as styles from './DesktopShell.css';
 
@@ -15,16 +14,8 @@ export function DesktopShell({
   workspaceScope,
   panels,
   beforeLayoutChange,
-  requestedPanel,
+  commands,
 }: ApplicationShellProps) {
-  const requestSeq = useRef(0);
-  const [effectiveRequest, setEffectiveRequest] = useState<WorkspacePanelRequest>();
-
-  useEffect(() => {
-    if (!requestedPanel?.id || !requestedPanel.sequence) return;
-    setEffectiveRequest({ ...requestedPanel, sequence: ++requestSeq.current });
-  }, [requestedPanel]);
-
   return (
     <div className={`${styles.shell} st-desktop-shell st-studio-shell`}>
       <div className={styles.main}>
@@ -59,13 +50,7 @@ export function DesktopShell({
           </div>
         </div>
 
-        <Workspace
-          scope={workspaceScope}
-          mode="desktop"
-          panels={panels}
-          beforeLayoutChange={beforeLayoutChange}
-          requestedPanel={effectiveRequest}
-        />
+        <Workspace scope={workspaceScope} mode="desktop" panels={panels} beforeLayoutChange={beforeLayoutChange} commands={commands} />
         <section className={`${styles.status} st-desktop-status`} aria-label="保存と接続の状態">
           {status}
         </section>

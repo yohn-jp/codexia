@@ -1,5 +1,5 @@
 import type { RecentActivityDeviceType, RecentActivityInput, RecentActivityItem } from '@codexia/contracts';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import {
   loadWritingResume,
@@ -31,6 +31,12 @@ interface PendingLocal {
   reading?: { sceneId: string; pageIndex: number };
 }
 
+interface PendingWritingRead {
+  binding: Binding;
+  sceneId: string;
+  read: () => { cursorSentenceIndex: number | null; scrollTop: number };
+}
+
 interface PendingServer {
   binding: Binding;
   input: RecentActivityInput;
@@ -38,12 +44,15 @@ interface PendingServer {
 
 export interface RecentActivityResumeState {
   items: RecentActivityItem[];
+  /** When `items` arrived. "N minutes ago" is measured from here, so rendering does not read the clock. */
+  itemsReadAtMs: number;
   snapshotIdentityKey: string;
   itemsProjectIdentityKey: string;
   localWriting: WritingResumePosition | null;
   error: string;
   deviceType: RecentActivityDeviceType;
-  onWritingPosition: (sceneId: string, cursorSentenceIndex: number | null, scrollTop: number) => void;
+  /** The caret moved. `read` derives its position and is called when the position is flushed, not when it is reported. */
+  onWritingPosition: (sceneId: string, read: () => { cursorSentenceIndex: number | null; scrollTop: number }) => void;
   onReadingPage: (sceneId: string, pageIndex: number) => void;
   flush: (keepalive?: boolean) => void;
 }
@@ -68,30 +77,52 @@ export function useRecentActivityResume({
     : null;
   const projectIdentityKey = projectIdentity ? recentActivityIdentityKey(projectIdentity) : '';
   const identityKey = binding ? recentActivityIdentityKey(binding) : '';
-  const bindingRef = useRef<Binding | null>(null);
-  // Keep one binding per visit. Returning to the same identity after a
-  // switch must not revive responses from the earlier visit.
-  if (!binding || !enabled) bindingRef.current = null;
-  else if (bindingRef.current?.identityKey !== identityKey) {
-    bindingRef.current = { ...binding, identityKey, projectIdentityKey };
+  // One binding object per visit. Returning to the same identity after a switch makes a new object, so a response of
+  // the earlier visit never matches the current one. The visit is derived from the props and adjusted while rendering
+  // (React's pattern for state that follows props); nothing is written to a ref in render.
+  const visitKey = binding && enabled ? identityKey : '';
+  const [visit, setVisit] = useState<Binding | null>(null);
+  let currentBinding = visit;
+  if ((visit?.identityKey ?? '') !== visitKey) {
+    currentBinding = binding && enabled ? { ...binding, identityKey, projectIdentityKey } : null;
+    setVisit(currentBinding);
   }
-  const currentBinding = bindingRef.current;
+  // Timers, responses and handlers read the binding that was committed. It follows `currentBinding` before any passive
+  // effect (including the previous visit's cleanup) and before the next event.
+  const bindingRef = useRef<Binding | null>(null);
+  useLayoutEffect(() => {
+    bindingRef.current = currentBinding;
+  }, [currentBinding]);
   const [items, setItems] = useState<RecentActivityItem[]>([]);
+  const [itemsReadAtMs, setItemsReadAtMs] = useState(0);
   const [snapshotIdentityKey, setSnapshotIdentityKey] = useState('');
   const [itemsProjectIdentityKey, setItemsProjectIdentityKey] = useState('');
   const [localWriting, setLocalWriting] = useState<WritingResumePosition | null>(null);
   const [error, setError] = useState('');
   const pendingLocalRef = useRef<PendingLocal>({});
   const pendingServerRef = useRef<PendingServer | null>(null);
+  const pendingReadRef = useRef<PendingWritingRead | null>(null);
   const localTimerRef = useRef<number | null>(null);
   const serverTimerRef = useRef<number | null>(null);
   const lastWritingRef = useRef<{ bindingKey: string; position: WritingResumePosition } | null>(null);
   const latestWriteVersionRef = useRef(0);
   const refreshSequenceRef = useRef(0);
-  const localFlushRef = useRef<() => void>(() => undefined);
-  const serverFlushRef = useRef<(keepalive?: boolean) => void>(() => undefined);
 
-  localFlushRef.current = () => {
+  /** Derives the position of the last reported caret and takes it as the pending writing position. It reads refs only. */
+  const settleWritingRead = useCallback(() => {
+    const pending = pendingReadRef.current;
+    pendingReadRef.current = null;
+    if (!pending) return;
+    const { binding: captured, sceneId, read } = pending;
+    const { cursorSentenceIndex, scrollTop } = read();
+    const position: WritingResumePosition = { sceneId, cursorSentenceIndex, scrollTop: Math.max(0, scrollTop) };
+    lastWritingRef.current = { bindingKey: captured.projectIdentityKey, position };
+    pendingLocalRef.current = { ...pendingLocalRef.current, binding: captured, writing: position };
+    pendingServerRef.current = { binding: captured, input: { sceneId, sentenceOffset: cursorSentenceIndex, deviceType } };
+  }, []);
+
+  const localFlush = useCallback(() => {
+    settleWritingRead();
     if (localTimerRef.current !== null) window.clearTimeout(localTimerRef.current);
     localTimerRef.current = null;
     const pending = pendingLocalRef.current;
@@ -105,42 +136,50 @@ export function useRecentActivityResume({
     }
     if (pending.reading)
       saveReadingPage(captured.authorScope, captured.projectScopeKey, pending.reading.sceneId, pending.reading.pageIndex);
-  };
+  }, [settleWritingRead]);
 
-  serverFlushRef.current = (keepalive = false) => {
-    if (serverTimerRef.current !== null) window.clearTimeout(serverTimerRef.current);
-    serverTimerRef.current = null;
-    const pending = pendingServerRef.current;
-    pendingServerRef.current = null;
-    if (!pending) return;
-    if (bindingRef.current?.authorScope !== pending.binding.authorScope) return;
-    const version = ++latestWriteVersionRef.current;
-    // Dispatch immediately, including on pagehide. The server rejects older
-    // reports from this writer, so a delayed PUT cannot rewind the cursor.
-    activityWriter ??= crypto.randomUUID();
-    const order = `${activityWriter}:${++activitySequence}`;
-    void api
-      .putRecentActivity(pending.binding.projectId, pending.input, { keepalive, order })
-      .then(response => {
-        const active = bindingRef.current;
-        if (version === latestWriteVersionRef.current && active === pending.binding) {
-          setItems(response.items);
-          setSnapshotIdentityKey(active.identityKey);
-          setItemsProjectIdentityKey(active.projectIdentityKey);
-          setError('');
-        }
-      })
-      .catch((caught: unknown) => {
-        if (version === latestWriteVersionRef.current && bindingRef.current === pending.binding) {
-          setError(caught instanceof Error ? caught.message : '再開位置を同期できませんでした。');
-        }
-      });
-  };
+  const serverFlush = useCallback(
+    (keepalive = false) => {
+      settleWritingRead();
+      if (serverTimerRef.current !== null) window.clearTimeout(serverTimerRef.current);
+      serverTimerRef.current = null;
+      const pending = pendingServerRef.current;
+      pendingServerRef.current = null;
+      if (!pending) return;
+      if (bindingRef.current?.authorScope !== pending.binding.authorScope) return;
+      const version = ++latestWriteVersionRef.current;
+      // Dispatch immediately, including on pagehide. The server rejects older
+      // reports from this writer, so a delayed PUT cannot rewind the cursor.
+      activityWriter ??= crypto.randomUUID();
+      const order = `${activityWriter}:${++activitySequence}`;
+      void api
+        .putRecentActivity(pending.binding.projectId, pending.input, { keepalive, order })
+        .then(response => {
+          const active = bindingRef.current;
+          if (version === latestWriteVersionRef.current && active === pending.binding) {
+            setItems(response.items);
+            setItemsReadAtMs(Date.now());
+            setSnapshotIdentityKey(active.identityKey);
+            setItemsProjectIdentityKey(active.projectIdentityKey);
+            setError('');
+          }
+        })
+        .catch((caught: unknown) => {
+          if (version === latestWriteVersionRef.current && bindingRef.current === pending.binding) {
+            setError(caught instanceof Error ? caught.message : '再開位置を同期できませんでした。');
+          }
+        });
+    },
+    [settleWritingRead],
+  );
 
-  const flush = useCallback((keepalive = false) => {
-    localFlushRef.current();
-    serverFlushRef.current(keepalive);
-  }, []);
+  const flush = useCallback(
+    (keepalive = false) => {
+      localFlush();
+      serverFlush(keepalive);
+    },
+    [localFlush, serverFlush],
+  );
 
   useEffect(() => {
     if (!currentBinding) {
@@ -187,6 +226,7 @@ export function useRecentActivityResume({
         const response = await api.recentActivity(captured.projectId, controller.signal);
         if (isCurrentRefresh()) {
           setItems(response.items);
+          setItemsReadAtMs(Date.now());
           setSnapshotIdentityKey(captured.identityKey);
           setItemsProjectIdentityKey(captured.projectIdentityKey);
           setError('');
@@ -238,21 +278,19 @@ export function useRecentActivityResume({
   }, [currentBinding, flush]);
 
   const onWritingPosition = useCallback(
-    (sceneId: string, cursorSentenceIndex: number | null, scrollTop: number) => {
+    (sceneId: string, read: () => { cursorSentenceIndex: number | null; scrollTop: number }) => {
       const active = bindingRef.current;
       if (!active || !enabled || active.viewTarget !== 'writing' || sceneId !== active.documentId) return;
-      const position: WritingResumePosition = { sceneId, cursorSentenceIndex, scrollTop: Math.max(0, scrollTop) };
-      lastWritingRef.current = { bindingKey: active.projectIdentityKey, position };
-      if (pendingLocalRef.current.binding && pendingLocalRef.current.binding.identityKey !== active.identityKey) localFlushRef.current();
-      pendingLocalRef.current = { ...pendingLocalRef.current, binding: active, writing: position };
+      // A caret reported for another binding is settled with that binding before this one replaces it.
+      if (pendingReadRef.current && pendingReadRef.current.binding.identityKey !== active.identityKey) localFlush();
+      pendingReadRef.current = { binding: active, sceneId, read };
+      if (pendingLocalRef.current.binding && pendingLocalRef.current.binding.identityKey !== active.identityKey) localFlush();
       if (localTimerRef.current !== null) window.clearTimeout(localTimerRef.current);
-      localTimerRef.current = window.setTimeout(() => localFlushRef.current(), LOCAL_DEBOUNCE_MS);
-      const input: RecentActivityInput = { sceneId, sentenceOffset: cursorSentenceIndex, deviceType };
-      pendingServerRef.current = { binding: active, input };
+      localTimerRef.current = window.setTimeout(() => localFlush(), LOCAL_DEBOUNCE_MS);
       if (serverTimerRef.current !== null) window.clearTimeout(serverTimerRef.current);
-      serverTimerRef.current = window.setTimeout(() => serverFlushRef.current(), SERVER_DEBOUNCE_MS);
+      serverTimerRef.current = window.setTimeout(() => serverFlush(), SERVER_DEBOUNCE_MS);
     },
-    [enabled],
+    [enabled, localFlush, serverFlush],
   );
 
   const onReadingPage = useCallback(
@@ -267,10 +305,11 @@ export function useRecentActivityResume({
         pageIndex < 0
       )
         return;
-      if (pendingLocalRef.current.binding && pendingLocalRef.current.binding.identityKey !== active.identityKey) localFlushRef.current();
+      settleWritingRead();
+      if (pendingLocalRef.current.binding && pendingLocalRef.current.binding.identityKey !== active.identityKey) localFlush();
       pendingLocalRef.current = { ...pendingLocalRef.current, binding: active, reading: { sceneId, pageIndex } };
       if (localTimerRef.current !== null) window.clearTimeout(localTimerRef.current);
-      localTimerRef.current = window.setTimeout(() => localFlushRef.current(), LOCAL_DEBOUNCE_MS);
+      localTimerRef.current = window.setTimeout(() => localFlush(), LOCAL_DEBOUNCE_MS);
       const localWriting = lastWritingRef.current?.bindingKey === active.projectIdentityKey ? lastWritingRef.current.position : null;
       const serverWriting =
         itemsProjectIdentityKey === active.projectIdentityKey
@@ -285,10 +324,21 @@ export function useRecentActivityResume({
       };
       pendingServerRef.current = { binding: active, input };
       if (serverTimerRef.current !== null) window.clearTimeout(serverTimerRef.current);
-      serverTimerRef.current = window.setTimeout(() => serverFlushRef.current(), SERVER_DEBOUNCE_MS);
+      serverTimerRef.current = window.setTimeout(() => serverFlush(), SERVER_DEBOUNCE_MS);
     },
-    [enabled, items, itemsProjectIdentityKey],
+    [enabled, items, itemsProjectIdentityKey, localFlush, serverFlush, settleWritingRead],
   );
 
-  return { items, snapshotIdentityKey, itemsProjectIdentityKey, localWriting, error, onWritingPosition, onReadingPage, flush, deviceType };
+  return {
+    items,
+    itemsReadAtMs,
+    snapshotIdentityKey,
+    itemsProjectIdentityKey,
+    localWriting,
+    error,
+    onWritingPosition,
+    onReadingPage,
+    flush,
+    deviceType,
+  };
 }

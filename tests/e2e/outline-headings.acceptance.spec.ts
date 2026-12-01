@@ -124,3 +124,41 @@ test("switching documents protects the draft and derives headings from the newly
   await expect.poll(() => readManuscriptMarkdown(page)).toBe(markdown);
   expect((await readPersistenceDrafts(page)).find((draft) => draft.documentId === fixture.scene.id)?.markdown).toBe(firstDraft);
 });
+
+test("typing in the manuscript changes no other panel and reads nothing from the API", async ({ page, authorizeAuthor }) => {
+  const author = await authorizeAuthor("desktop");
+  const fixture = await seedWritingProject(author.fetch, author.origin, "Render isolation", duplicateHeadingManuscript().replaceAll("\n", "\r\n"));
+  // With the clock held, the autosave and the deferred resume report cannot run: what is observed is the input path.
+  await page.clock.install();
+  await openFixtureScene(authorizeAuthor, page, fixture);
+  await expect(page.locator(".pg-outline-heading").first()).toBeVisible();
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith("/api/")) requests.push(`${request.method()} ${new URL(request.url()).pathname}`);
+  });
+  await page.evaluate(() => {
+    const touched = new Set<string>();
+    (window as unknown as { __touchedPanels: Set<string> }).__touchedPanels = touched;
+    new MutationObserver((records) => {
+      for (const record of records) {
+        const node = record.target instanceof Element ? record.target : record.target.parentElement;
+        const panel = node?.closest<HTMLElement>("[data-workspace-panel]")?.dataset.workspacePanel;
+        if (panel) touched.add(panel);
+      }
+    }).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+  });
+  // The first edit legitimately changes the protection state (the text becomes dirty and is journaled), which the
+  // workspace shows. Observation starts after that transition has settled, so what follows is the input path itself.
+  await manuscriptEditor(page).press("ControlOrMeta+End");
+  await page.keyboard.type("A");
+  await expectDeviceDraft(page);
+  await manuscriptEditor(page).press("ControlOrMeta+End");
+  await page.evaluate(() => (window as unknown as { __touchedPanels: Set<string> }).__touchedPanels.clear());
+  requests.length = 0;
+  await page.keyboard.type(" plain sentence typed one key at a time.", { delay: 5 });
+  await expect.poll(() => readManuscriptMarkdown(page)).toContain("A plain sentence typed one key at a time.");
+  // The editor panel changes, and no other panel (the outline, the library, Knowledge, the modules) is touched by the keys.
+  const touched = await page.evaluate(() => [...(window as unknown as { __touchedPanels: Set<string> }).__touchedPanels]);
+  expect(touched.filter((panel) => panel !== "editor")).toEqual([]);
+  expect(requests).toEqual([]);
+});

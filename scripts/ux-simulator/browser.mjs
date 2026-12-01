@@ -223,8 +223,6 @@ function readout() {
     selected?.evidence && h('dd', {}, ref(selected.evidence.expectation, '正規試験の期待値')),
     selected?.context?.operationId && h('dt', {}, '操作 ID'),
     selected?.context?.operationId && h('dd', {}, selected.context.operationId),
-    selected?.context?.receiptId && h('dt', {}, 'Receipt ID'),
-    selected?.context?.receiptId && h('dd', {}, selected.context.receiptId),
   );
 }
 

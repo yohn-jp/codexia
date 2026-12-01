@@ -45,6 +45,33 @@ if (typeof window !== 'undefined') {
   window.addEventListener('pageshow', resumeDocument, { capture: true });
 }
 
+/** An API request was answered 401: the session or token the request carried is no longer accepted. */
+export interface ApiAuthenticationLoss {
+  path: string;
+}
+
+/**
+ * Which authentication a request was sent under. It changes when the credential changes or when the Composition Root
+ * confirms the session again, so a 401 answered to a request sent under an older one is not a new loss.
+ */
+let authenticationEpoch = 0;
+
+/** The session was confirmed again (the same author resumed). Requests sent before this are not a loss of it. */
+export function markApiSessionConfirmed(): void {
+  authenticationEpoch += 1;
+}
+
+let authenticationLossReceiver: ((loss: ApiAuthenticationLoss) => void) | null = null;
+
+/**
+ * The single receiving point for authentication loss. The Composition Root registers it once; the transport reports
+ * what it observed and each caller does not interpret a 401 on its own. A reauth challenge, a 403 and a network
+ * failure are not reported: only an API request that the server answered with 401 is.
+ */
+export function setApiAuthenticationLossReceiver(receiver: ((loss: ApiAuthenticationLoss) => void) | null): void {
+  authenticationLossReceiver = receiver;
+}
+
 function assertDocumentCanStartRequest(init: RequestInit): void {
   if (documentDeparting && init.keepalive !== true) throw new DocumentDepartureError();
 }
@@ -88,12 +115,15 @@ async function fetchApiRequest(path: string, init: RequestInit, policy: ApiTrans
   }
 
   if (oauthAccessToken) headers.set('Authorization', `Bearer ${oauthAccessToken}`);
-  return fetcher(apiRequestUrl(path, configuredApiOrigin), {
+  const sentUnder = authenticationEpoch;
+  const response = await fetcher(apiRequestUrl(path, configuredApiOrigin), {
     ...init,
     headers,
     // Bearer and ambient cookie credentials are never sent together.
     credentials: oauthAccessToken ? 'omit' : 'same-origin',
   });
+  if (response.status === 401 && sentUnder === authenticationEpoch) authenticationLossReceiver?.({ path });
+  return response;
 }
 
 /** Send an API request and validate its successful JSON body. Additive fields are retained. */
@@ -128,6 +158,7 @@ export function requestApiNoContent(
 /** Store an API access token only in the current JavaScript runtime. */
 export function setOAuthAccessToken(token: string | null): void {
   oauthAccessToken = token ?? undefined;
+  authenticationEpoch += 1;
 }
 
 /** Raw SSE retains request options, response body, errors and lifecycle. */

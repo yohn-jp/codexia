@@ -12,11 +12,21 @@ export function buildViews({ viteConfig, prepared = false } = {}) {
     execFileSync(process.execPath, [fileURLToPath(new URL('./generate-http.mjs', import.meta.url))], { stdio: 'inherit' });
   }
   for (const ui of ['launcher', 'desktop', 'oauth']) {
-    const result = spawnSync(process.execPath, [viteCli, 'build', ...(viteConfig ? ['--config', viteConfig] : [])], {
-      cwd: appRoot,
-      env: { ...process.env, CODEXIA_UI: ui },
-      stdio: 'inherit',
-    });
+    const result = spawnSync(
+      process.execPath,
+      [
+        viteCli,
+        'build',
+        ...(viteConfig ? ['--config', viteConfig] : []),
+        // Performance attribution builds keep component names; never set in release or CI builds.
+        ...(process.env.CODEXIA_PERF_UNMINIFIED === '1' ? ['--minify', 'false'] : []),
+      ],
+      {
+        cwd: appRoot,
+        env: { ...process.env, CODEXIA_UI: ui },
+        stdio: 'inherit',
+      },
+    );
     if (result.error) throw result.error;
     if (result.status !== 0) {
       throw new Error(`Vite ${ui} build exited with status ${String(result.status)}`);

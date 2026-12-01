@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type PersistenceStatus, setOAuthAccessToken } from '../api';
 import { ApiError } from '../api-error';
+import { markApiSessionConfirmed } from '../api-transport';
 import { authClient } from '../auth-client';
 import { CONSOLE_NAVIGATION_REQUEST } from '../console/console-navigation';
 import { createConsoleReturnLocation } from '../console/console-return';
 import { beginOAuthAuthorization, completeOAuthAuthorization, type OAuthWebConfig, webOAuthConfig } from '../oauth';
 import { Button } from '../ui/Button';
+import {
+  createWorkspaceAuthoringCoordinator,
+  receiveSessionInvalidation,
+  type WorkspaceAuthoringCoordinator,
+} from './authoring-composition';
 import { entry, eyebrow, login, loginLink, loginText, loginTitle, navError, navErrorText, workspaceFrame } from './PersistenceEntry.css';
 import { PersistenceWorkspace } from './PersistenceWorkspace';
 
@@ -20,15 +26,23 @@ export function PersistenceEntry() {
   const pageWasHiddenRef = useRef(false);
   const workspaceScopeRef = useRef<string | null>(null);
   const inspectSequenceRef = useRef(0);
-  const protectionRef = useRef<(() => Promise<boolean>) | null>(null);
-  const registerProtection = useCallback((guard: (() => Promise<boolean>) | null) => {
-    protectionRef.current = guard;
+  // The coordinator of the mounted author scope. It is the single place that protects the open manuscript.
+  const coordinatorRef = useRef<WorkspaceAuthoringCoordinator | null>(null);
+  const registerCoordinator = useCallback((coordinator: WorkspaceAuthoringCoordinator | null) => {
+    coordinatorRef.current = coordinator;
   }, []);
-  const [sessionBlocked, setSessionBlocked] = useState(false);
+  const [sessionBlocked, setSessionBlockedState] = useState(false);
+  // The one place a blocked session is decided: the coordinator stops writing and the view is hidden together.
+  const setSessionBlocked = useCallback((blocked: boolean) => {
+    coordinatorRef.current?.setSessionBlocked(blocked);
+    setSessionBlockedState(blocked);
+  }, []);
+  const reconfirmingRef = useRef(false);
   const [consoleNavigationError, setConsoleNavigationError] = useState('');
 
   const inspect = useCallback(async () => {
     const sequence = ++inspectSequenceRef.current;
+    reconfirmingRef.current = true;
     if (workspaceScopeRef.current !== null) setSessionBlocked(true);
     setBusy(true);
     setMessage('');
@@ -50,6 +64,7 @@ export function PersistenceEntry() {
       if (workspaceScopeRef.current !== null && workspaceScopeRef.current !== scope)
         throw new Error('認証された作者が変わりました。現在の下書きを保護してから再読み込みしてください。');
       workspaceScopeRef.current = scope;
+      markApiSessionConfirmed();
       setAuthorScope(scope);
       setSessionBlocked(false);
       setState('database');
@@ -68,9 +83,12 @@ export function PersistenceEntry() {
         setMessage(error instanceof Error ? error.message : 'Codexia APIに接続できませんでした。');
       }
     } finally {
-      if (sequence === inspectSequenceRef.current) setBusy(false);
+      if (sequence === inspectSequenceRef.current) {
+        setBusy(false);
+        reconfirmingRef.current = false;
+      }
     }
-  }, []);
+  }, [setSessionBlocked]);
 
   useEffect(() => {
     let mounted = true;
@@ -113,10 +131,22 @@ export function PersistenceEntry() {
     };
   }, [inspect]);
 
+  // Authentication loss observed by the typed API transport reaches the coordinator through this one receiver.
+  useEffect(
+    () =>
+      receiveSessionInvalidation({
+        coordinator: () => coordinatorRef.current,
+        reconfirming: () => reconfirmingRef.current,
+        block: () => setSessionBlocked(true),
+        reconfirm: () => void inspect(),
+      }),
+    [inspect, setSessionBlocked],
+  );
+
   const protectBeforeAuthTransition = useCallback(async (action: string): Promise<boolean> => {
     if (workspaceScopeRef.current === null) return true;
     try {
-      if (protectionRef.current && (await protectionRef.current())) return true;
+      if (coordinatorRef.current && (await coordinatorRef.current.protectTransition()).allowed) return true;
     } catch {
       // An unavailable local journal must never permit an auth transition.
     }
@@ -166,6 +196,7 @@ export function PersistenceEntry() {
     setMessage('');
     try {
       if (!(await protectBeforeAuthTransition('ログアウト'))) return;
+      reconfirmingRef.current = true;
       setSessionBlocked(true);
       setOAuthAccessToken(null);
       const result = await authClient.signOut();
@@ -178,6 +209,7 @@ export function PersistenceEntry() {
         `APIトークンはこの画面から削除しましたが、サーバー側セッションを終了できませんでした。${error instanceof Error ? ` ${error.message}` : ''}`,
       );
     } finally {
+      reconfirmingRef.current = false;
       setBusy(false);
     }
   }
@@ -186,10 +218,11 @@ export function PersistenceEntry() {
     return (
       <>
         <div inert={sessionBlocked} hidden={sessionBlocked} className={workspaceFrame[sessionBlocked ? 'blocked' : 'open']}>
-          <PersistenceWorkspace
+          <AuthoringScope
+            key={authorScope}
             authorScope={authorScope}
             sessionBlocked={sessionBlocked}
-            registerProtection={registerProtection}
+            registerCoordinator={registerCoordinator}
             onSignOut={() => {
               if (oauthConfig) void completeWebOAuthLogout();
             }}
@@ -231,7 +264,7 @@ export function PersistenceEntry() {
                 disabled={busy}
                 onClick={() =>
                   void (async () => {
-                    if (!protectionRef.current || !(await protectionRef.current())) {
+                    if (!coordinatorRef.current || !(await coordinatorRef.current.protectTransition()).allowed) {
                       setMessage('入力を保護できないため再読み込みを停止しました。接続を再確認してください。');
                       return;
                     }
@@ -319,4 +352,37 @@ export function PersistenceEntry() {
       </section>
     </main>
   );
+}
+
+/**
+ * Composition Root for one author scope: creates the Authoring Coordinator when the scope mounts and disposes it with the scope.
+ * A different author is a different scope and gets a new coordinator; the previous one is disposed first, so its
+ * text, recovery records and in-flight results never reach the new author. Recovery data stays in the journal.
+ */
+function AuthoringScope({
+  authorScope,
+  sessionBlocked,
+  registerCoordinator,
+  onSignOut,
+}: {
+  authorScope: string;
+  sessionBlocked: boolean;
+  registerCoordinator: (coordinator: WorkspaceAuthoringCoordinator | null) => void;
+  onSignOut: () => void;
+}) {
+  // The coordinator starts its actor, so it is created, registered and disposed in one effect: a render that is
+  // discarded or repeated never leaves a running actor behind. The workspace mounts once it exists.
+  const [coordinator, setCoordinator] = useState<WorkspaceAuthoringCoordinator | null>(null);
+  useEffect(() => {
+    const created = createWorkspaceAuthoringCoordinator(authorScope);
+    setCoordinator(created);
+    registerCoordinator(created);
+    return () => {
+      registerCoordinator(null);
+      created.dispose();
+      setCoordinator(null);
+    };
+  }, [authorScope, registerCoordinator]);
+  if (!coordinator) return null;
+  return <PersistenceWorkspace coordinator={coordinator} sessionBlocked={sessionBlocked} onSignOut={onSignOut} />;
 }
