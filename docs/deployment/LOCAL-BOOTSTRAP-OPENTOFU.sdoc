@@ -241,15 +241,15 @@ TITLE: 実装前に確定した技術条件と未実証ゲート
 [TEXT]
 MID: ad0f202611290000000000000000001b
 STATEMENT: >>>
-本節は採用済み設計を変更せず、実装が満たすべき**実装条件**と、実サービスでしか閉じない**未実証ゲート**を所有する。実行結果・経過・日付は本節に置かず、PRの検証記録とCI artifactに残す。再現手順は `scripts/verification/infrastructure/state-backend-feasibility.mjs`（実PostgreSQL 17と実OpenTofuを使用、Cloudflare非接続）と同ディレクトリの外部鍵提供プログラムである。
+本節は採用済み設計を変更せず、実装が満たすべき**実装条件**と、実サービスでしか閉じない**未実証ゲート**を所有する。実行結果・経過・日付は本節に置かず、PRの検証記録とCI artifactに残す。再現手順は `scripts/verification/infrastructure/state-backend-feasibility.mjs`（実PostgreSQL 17と実OpenTofuを使用、Cloudflare非接続）である。
 
 **実装条件**
 
-- `pg` Backendは純Goの `lib/pq` を内蔵し静的実行ファイルである。ホストへlibpq/PostgreSQLクライアントを導入する必要はない。接続文字列は `host=<Unix Socketディレクトリ>` を使い、パスワードは `PGPASSWORD` を子プロセス環境だけに渡す。`.terraform` のBackendキャッシュにパスワードは残らない。
+- `pg` Backendは純Goの `lib/pq` を内蔵し静的実行ファイルである。ホストへlibpq/PostgreSQLクライアントを導入する必要はない。接続文字列は `host=<Unix Socketディレクトリ>` を使い、パスワードは所有者限定の `PGPASSFILE`（`*:*:<DB>:<Role>:<パスワード>`、mode 0600）で供給する。環境変数にはファイルのパスだけが現れ、パスワードはargv・環境・HCL・`.terraform` キャッシュに現れない。`PGPASSWORD` を使う場合は子プロセス環境に限り、同一ユーザーとrootが `/proc` から読める露出と実行中だけの寿命を許容できる場合に限る。
 - State DBの分離は `CONNECT` 権限で成立する。既存Ansibleは `pg_hba` を全DB・全RoleにSCRAMで許可し `REVOKE CONNECT ... FROM PUBLIC` を行わないため、Bで State DB/Role 追加時に製品DBとState DBの双方へ `REVOKE CONNECT ... FROM PUBLIC` とRole別 `GRANT CONNECT` を追加しなければ相互遮断は成立しない。
 - advisory lockはPostgreSQLセッション単位である。並行applyは `Workspace is already locked` で拒否され、`SIGKILL` でもセッション終了によりlockは自動解放される。PostgreSQLの即時再起動はlockを失わせるが、実行中のapplyは継続しStateは保存された。したがってPostgreSQL再起動を伴う窓では host lock による外側の排他を維持し、State lockだけに依存しない。
-- State/Plan暗号化は、`TF_ENCRYPTION`（HCLを環境変数で供給し設定ファイルに鍵を置かない）と `external` 鍵提供プログラムで、DB外の所有者限定ファイルから鍵を供給できる。鍵は argv・環境変数・HCLに現れない。誤鍵・鍵欠落・暗号化設定なし・権限過大の鍵ファイルはいずれも復号前に失敗し、Stateを変更しない。保存Planも暗号化される。暗号化は**最初のState書込みより前**に有効化する。平文Stateを一度でも保存するとPostgreSQLのWALに平文が残る。
-- Backend接続断で書込みに失敗するとOpenTofuは作業ディレクトリへ `errored.tfstate` を退避する。内容は暗号化されるがmodeは緩く、`tofu state push` は暗号化済みファイルを直接読めない。復旧は別の空ローカルディレクトリで同じ暗号化設定のまま `state pull` し、その出力を `state push` する。退避ファイルとその復号出力は機密として所有者限定の一時領域に置き、確認後に消去する。
+- State/Plan暗号化はOpenTofu標準のPBKDF2鍵提供とAES-GCMを使い、独自の鍵提供プログラムを実装しない。`terraform { encryption { ... } }` を採用HCLに置き、`passphrase = trimspace(file(pathexpand("<所有者限定ファイルのパス>")))` でAnsibleが管理するVM上のパスフレーズファイルを読む（パスは秘密ではなく内容だけが秘密。`file()` 等の関数は暗号化ブロックで使える）。パスフレーズはargv・環境変数・HCL・State・Plan・キャッシュ・出力に残らない。誤パスフレーズは復号前に失敗してStateを変更せず、暗号化設定のない作業ディレクトリは暗号化済みStateを読めず、保存Planも暗号化される。OpenTofuはパスフレーズファイルの所有者・modeを検査しないため、Ansibleが所有者限定で作成し、Bootstrapが起動前に存在・所有者・modeを確認する（固定版の一部は存在しないファイルでpanicする）。暗号化は**最初のState書込みより前**に有効化し、平文Stateを一度も保存しない。旧平文Stateの移行は要件に含めない。外部KMS・追加常駐サービス・独自鍵提供プログラムは導入しない。
+- Backend接続断で書込みに失敗するとOpenTofuは作業ディレクトリへ `errored.tfstate` を退避する。内容は暗号化されるがmodeは緩く、`state push` は暗号化済みファイルを直接読めない。退避ファイルは機密として所有者限定の領域で扱い、確認後に消去する。**復旧は技術的に可能でも自動で安全とは限らない。** 復旧する場合は、(1) 既存host lockを保持し他のapplyがないこと、(2) 対象identity（Account/Zone・State DB・作業ディレクトリ）の一致、(3) 別の空ローカルディレクトリで `state pull` して得た退避Stateの `lineage` がリモートStateと同一で `serial` が新しいこと（lineage不一致・古いserialは `-force` なしでは拒否される。強制pushはしない）、(4) push後のplanを実資源の観測と照合し、差分を審査してから承認すること、を全て満たす。満たせない場合はpushせず、観測とimportによる再採用へ進む。新規の復旧エンジンは作らない。
 - State DB欠損は `database does not exist` で失敗閉鎖し、OpenTofuはDBを自動作成しない。空のState DBを再作成すると既存資源も全て新規作成と計画されるため、`apply` の前に実資源の観測とimportを必須とする既存設計を維持する。
 - OpenTofuのCLI出力はprovider schemaの `sensitive` 指定に依存して伏字になる。Bootstrapは標準出力・標準エラー・planテキストを秘密を含み得るものとして扱い、そのままログ・CI artifact・永続領域へ保存しない。検証では `sensitive` 入力を平文のまま出力した例（`terraform_data` の `output`）を確認した。
 - `cloudflare/cloudflare` Providerをファイルシステムミラーで導入できる（OpenTofu Registry非依存）。この場合 `.terraform.lock.hcl` にはローカル計算の `h1:` ハッシュのみが入り、Registry由来の `zh:` は入らない。配布物のchecksum・署名はBootstrap Releaseの検証で担保する。
@@ -261,7 +261,9 @@ STATEMENT: >>>
 - 公式 `cf` のDevice Flow完了、`account_api_tokens:create` grantの実付与、実permission groupの取得と最小権限の決定、有限期限Account API Tokenの発行、**token plaintextが応答JSONのどのフィールドに含まれるか**（固定版の静的metadataには応答schemaがない）、Providerへの受渡しとAPI到達、失効と失効後の拒否。keyring不可のVMでOAuth資格情報の平文保存を許容できるかは未確定であり、隔離プロファイル内の保存と終了時の消去を実証してから採否を決める。
 - 各Cloudflare資源（Tunnel・ingress・DNS・Access application・専用policy・Service Token・Worker route・空の通常Worker）の実create/read/update/import、replacement境界、同一ID/AUDの維持、drift検出と再適用no-op。宣言外policyの関連付け解除と共有policy本体の無変更、Service Token tagの他repo/用途tokenの拒否、policyが既に `reusable` として扱われる条件、ingressのcatch-all要件、Tunnel用CNAME target形式、通常Workerの空構成とVersion/Deploymentを管理しないことの実害。
 - Ubuntu 26.04 x86-64 実機での全導入物の実行、Ansible/Mitogenの実host経路、対象VMのPodman上PostgreSQL 17へのUnix Socket接続（Podman bind mountされたsocketの権限を含む）、並行applyと host lock の順序の実測、PostgreSQL再起動中のapply継続時にlockを失った区間の扱い。
-- 固定版Providerの署名（公開鍵未取得のためchecksumのみ確認）とOpenTofu署名のFulcio/Rekor連鎖の検証。
+- 固定版Providerの署名（公開鍵の入手経路を含む）とOpenTofu署名のFulcio/Rekor連鎖の検証、および `cf` のrelease candidate例外承認。
+
+文書PRのCI成功は技術成立性の最終承認ではない。上記ゲートを、運用者の承認の下で検証専用のAccount/Zone・使い捨て資源・対象VMに対して実施し、結果が揃うまでBの本番実装は開始しない。検証専用Accountが存在することを前提にせず、実施できない項目はBLOCKEDとして残す。
 
 `cf` の固定は[LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 依存規約]の「`beta`・release candidateを標準採用しない」の例外にあたるため、実装PRで安定版が公開されていればそれを採用し、公開されていなければrelease candidateの版・阻害条件・解消条件を設計変更として承認してから固定する。
 <<<
