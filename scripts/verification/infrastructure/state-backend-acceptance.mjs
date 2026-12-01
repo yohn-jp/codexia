@@ -1,13 +1,18 @@
 #!/usr/bin/env node
-// Reproducible feasibility probe for the adopted OpenTofu `pg` backend design
-// (docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc). It runs a real PostgreSQL 17 cluster and the
-// real OpenTofu binary in a throwaway directory, never touches Cloudflare, and prints one JSON report.
-// Verification only: nothing here is a deployment path or an Ansible/Bootstrap implementation.
+// Acceptance of the OpenTofu IaC foundation (docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc). It runs a real
+// PostgreSQL 17 cluster and the real, supply-verified OpenTofu binary in a throwaway directory and never touches
+// Cloudflare. It exercises the shipped artifacts themselves, not copies of their design:
+//   - deploy/ansible/provision-state-database.sql and deploy/ansible/state-backend-files.py (Ansible's State DB/role/schema
+//     and credential files),
+//   - the backend and encryption configuration of deploy/opentofu/cloudflare/versions.tf,
+//   - the Cloudflare HCL planned against the real `pg` backend and judged by scripts/infrastructure/opentofu/plan-guard.mjs.
+// Verification only: nothing here is a deployment path.
 //
-//   POSTGRES_BIN_DIR=/path/with/{initdb,pg_ctl,postgres} TOFU_BIN=/path/tofu \
-//     node scripts/verification/infrastructure/state-backend-feasibility.mjs
+//   POSTGRES_MODE=podman TOFU_BIN=/path/tofu TF_CLI_CONFIG_FILE=/path/cli.tfrc \
+//     node scripts/verification/infrastructure/state-backend-acceptance.mjs
 //
-// Needs `psql` on PATH (or PSQL_BIN). Must not run as root (PostgreSQL refuses).
+// TOFU_BIN and TF_CLI_CONFIG_FILE come from `scripts/infrastructure/opentofu/supply.mjs mirror` (pinned binary and the
+// filesystem-mirror Provider). Needs `psql` on PATH (or PSQL_BIN) and `python3`. Must not run as root.
 //
 // POSTGRES_MODE=embedded (default): a PostgreSQL 17 build from POSTGRES_BIN_DIR on a private Unix socket.
 // POSTGRES_MODE=podman: the digest-pinned PostgreSQL 17 OCI image declared in deploy/quadlet/codexia-db.container
@@ -16,14 +21,14 @@
 //   directory owned by the container's mapped UID. Needs `podman` (PODMAN_BIN, optional PODMAN_RUNTIME such as runc)
 //   and a user with subuid/subgid. If the runtime cannot mount the secret on a read-only root, the container is
 //   retried with a writable root and the read-only requirement is reported BLOCKED.
-//   Quadlet/systemd, the app-role init script and the Ubuntu 26.04 host are not reproduced.
-// State and Plan are encrypted from the first write with OpenTofu's standard PBKDF2 key provider and
-// AES-GCM; the passphrase is read from an owner-only file by `file()` inside the encryption block.
-// The database password is read by the pg driver from an owner-only PGPASSFILE. Fault injection is
-// synchronised on observed conditions (provisioner reached, advisory lock held, process exit), never on delays.
+//   Quadlet/systemd, Ansible itself and the Ubuntu 26.04 host are not reproduced.
+// State and Plan are encrypted from the first write with OpenTofu's standard PBKDF2 key provider and AES-GCM;
+// the passphrase is read from an owner-only file by `file()` inside the encryption block. The database password
+// is read by the pg driver from an owner-only PGPASSFILE. Fault injection is synchronised on observed conditions
+// (provisioner reached, advisory lock held, process exit), never on delays.
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { chmodSync, closeSync, constants, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, constants, copyFileSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -32,8 +37,10 @@ const pgBin = process.env.POSTGRES_BIN_DIR;
 const tofu = process.env.TOFU_BIN;
 const psqlBin = process.env.PSQL_BIN || 'psql';
 const podmanBin = process.env.PODMAN_BIN || 'podman';
+const cliConfig = process.env.TF_CLI_CONFIG_FILE;
+const repoRoot = new URL('../../../', import.meta.url).pathname;
 if (!['embedded', 'podman'].includes(mode)) { process.stderr.write('POSTGRES_MODE must be embedded or podman\n'); process.exit(2); }
-if (!tofu || (mode === 'embedded' && !pgBin)) { process.stderr.write('TOFU_BIN (and POSTGRES_BIN_DIR for embedded mode) are required\n'); process.exit(2); }
+if (!tofu || !cliConfig || (mode === 'embedded' && !pgBin)) { process.stderr.write('TOFU_BIN and TF_CLI_CONFIG_FILE (and POSTGRES_BIN_DIR for embedded mode) are required\n'); process.exit(2); }
 if (process.getuid?.() === 0) { process.stderr.write('refusing to run as root\n'); process.exit(2); }
 
 const WAIT_MS = 60_000; // upper bound for every observed condition; never a delay
@@ -42,15 +49,16 @@ const dataDir = path.join(root, 'data');
 const sockDir = path.join(root, 'sock');
 const work = path.join(root, 'work');
 const flags = path.join(root, 'flags');
-const passphraseFile = path.join(root, 'state.passphrase');
-const pgpassFile = path.join(root, 'pgpass');
+const credentialDirectory = path.join(root, 'credentials');
+const passphraseFile = path.join(credentialDirectory, 'state.passphrase');
+const pgpassFile = path.join(credentialDirectory, 'state.pgpass');
 const hostLockFile = path.join(root, 'state', 'host.lock');
 const suffix = randomBytes(4).toString('hex');
 const names = { container: `codexia-state-probe-${suffix}`, volume: `codexia-state-probe-${suffix}`, secret: `codexia-state-probe-${suffix}` };
 const adminUser = mode === 'podman' ? 'codexia_admin' : 'postgres';
-const secrets = { admin: randomBytes(12).toString('hex'), app: randomBytes(12).toString('hex'), state: randomBytes(12).toString('hex') };
-const passphrase = randomBytes(32).toString('base64');
-const wrongPassphrase = randomBytes(32).toString('base64');
+const secrets = { admin: randomBytes(32).toString('hex'), app: randomBytes(32).toString('hex'), state: '', cloudflareToken: `cf-${randomBytes(20).toString('hex')}` };
+let passphrase = '';
+const wrongPassphrase = randomBytes(48).toString('base64url');
 const marker = `MARKER-${randomBytes(12).toString('hex')}`;
 const controlMarker = `CONTROL-${randomBytes(12).toString('hex')}`;
 const strip = (text) => text.replace(/\u001b\[[0-9;]*m/g, '');
@@ -87,30 +95,15 @@ const podmanEnv = { HOME: process.env.HOME ?? root, XDG_RUNTIME_DIR: process.env
 const podmanRuntime = process.env.PODMAN_RUNTIME ? ['--runtime', process.env.PODMAN_RUNTIME] : [];
 const podman = (args) => run(podmanBin, [...podmanRuntime, ...args], { env: podmanEnv });
 
-const connStr = `postgres://tfstate@/tofu_state?host=${sockDir}&sslmode=disable`;
-// Encryption is configured in HCL; the path of the secret file is not secret, its content is read by file().
-const encryptionBlock = (file) => `  encryption {
-    key_provider "pbkdf2" "k" {
-      passphrase = trimspace(file(pathexpand("${file}")))
-    }
-    method "aes_gcm" "m" {
-      keys = key_provider.pbkdf2.k
-    }
-    state {
-      method = method.aes_gcm.m
-    }
-    plan {
-      method = method.aes_gcm.m
-    }
-  }
-`;
-function hcl(n, file = passphraseFile) {
-  return `terraform {
-  backend "pg" {
-    conn_str    = "${connStr}"
-    schema_name = "tofu"
-  }
-${encryptionBlock(file)}}
+const stateRole = 'codexia_state';
+const connStr = `postgres://${stateRole}@/tofu_state?host=${sockDir}&sslmode=disable`;
+// The backend and encryption configuration under test is the shipped file, verbatim.
+const shippedVersions = readFileSync(path.join(repoRoot, 'deploy/opentofu/cloudflare/versions.tf'), 'utf8');
+const shippedEncryption = /  encryption \{[\s\S]*?\n  \}\n/.exec(shippedVersions)?.[0];
+if (!shippedEncryption) throw new Error('the shipped encryption block was not found');
+function hcl(n) {
+  return `${shippedVersions}
+variable "state_passphrase_file" { type = string }
 variable "n" { default = "${n}" }
 variable "marker" {
   default   = "${marker}"
@@ -130,8 +123,8 @@ resource "terraform_data" "b" {
 }
 `;
 }
-const tfEnv = () => ({ PGPASSFILE: pgpassFile, TF_IN_AUTOMATION: '1', TF_DATA_DIR: path.join(work, '.tfdata') });
-const tf = (args) => run(tofu, args, { cwd: work, env: tfEnv() });
+const tfEnv = (overrides = {}) => ({ PGPASSFILE: pgpassFile, PG_CONN_STR: connStr, TF_VAR_state_passphrase_file: passphraseFile, TF_CLI_CONFIG_FILE: cliConfig, TF_IN_AUTOMATION: '1', TF_DATA_DIR: path.join(work, '.tfdata'), ...overrides });
+const tf = (args, overrides) => run(tofu, args, { cwd: work, env: tfEnv(overrides) });
 function tfBackground(args, gate, { hostLock = false } = {}) {
   const full = gate ? [...args, '-var', `gate=${gate}`] : args;
   const [cmd, cmdArgs] = hostLock ? ['flock', ['-xnF', hostLockFile, tofu, ...full]] : [tofu, full];
@@ -153,8 +146,6 @@ const bounded = (promise, label) => Promise.race([promise, sleep(WAIT_MS).then((
 async function main() {
   for (const dir of [sockDir, work, flags, path.dirname(hostLockFile)]) mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(root, 'pw'), secrets.admin, { mode: 0o600 });
-  writeFileSync(passphraseFile, passphrase, { mode: 0o600 });
-  writeFileSync(pgpassFile, `*:*:tofu_state:tfstate:${secrets.state}\n`, { mode: 0o600 });
   const tofuVersion = run(tofu, ['version']).out.split('\n')[0];
   const canonicalHba = 'local all all scram-sha-256\nhost all all all scram-sha-256\n';
 
@@ -224,22 +215,47 @@ async function main() {
   const whoami = admin('postgres', 'select current_user');
   check('pg.host-user-connects-over-socket', whoami.out.trim() === adminUser, `the unprivileged host user authenticates by SCRAM over the Unix socket as ${flat(whoami.out)}`);
 
-  admin('postgres', `create role app login password '${secrets.app}'; create role tfstate login password '${secrets.state}';`);
-  if (mode === 'embedded') admin('postgres', 'create database codexia owner app');
-  admin('postgres', 'create database tofu_state owner tfstate');
-  // Baseline: without REVOKE the default PUBLIC CONNECT privilege lets either role reach the other database.
-  const baselineState = psql('tfstate', secrets.state, 'codexia', 'select 1');
-  const baselineApp = psql('app', secrets.app, 'tofu_state', 'select 1');
-  check('pg.default-public-connect-crosses-databases', baselineState.code === 0 && baselineApp.code === 0, 'before any REVOKE, tfstate can connect to the product database and app to the State database (default PUBLIC CONNECT)');
-  for (const [db, role] of [['codexia', 'app'], ['tofu_state', 'tfstate']]) {
-    admin('postgres', `revoke connect on database ${db} from public`);
-    admin('postgres', `grant connect on database ${db} to ${role}`);
-  }
-  admin('codexia', 'revoke all on schema public from public; create table manuscripts(id int); insert into manuscripts values (1)');
-  admin('tofu_state', 'revoke all on schema public from public; create schema tofu authorization tfstate');
-  check('pg.state-role-cannot-reach-app-db', /permission denied for database/.test(psql('tfstate', secrets.state, 'codexia', 'select 1').out), 'tfstate -> codexia refused');
-  check('pg.app-role-cannot-reach-state-db', /permission denied for database/.test(psql('app', secrets.app, 'tofu_state', 'select 1').out), 'app -> tofu_state refused');
-  check('pg.wrong-password-rejected', /password authentication failed/.test(psql('tfstate', 'wrong', 'tofu_state', 'select 1').out), 'bad SCRAM password refused');
+  // Product-side roles as production creates them (init script, auth-runtime, backup logins), before the State backend exists.
+  admin('postgres', `create role codexia login password '${secrets.app}'`);
+  if (mode === 'embedded') admin('postgres', 'create database codexia owner codexia'); else admin('postgres', 'alter database codexia owner to codexia');
+  admin('codexia', 'revoke all on schema public from public; grant all on schema public to codexia; create table public.manuscripts(id int); insert into public.manuscripts values (1)');
+  admin('postgres', `create role codexia_auth_runtime login password '${secrets.app}'; grant connect on database codexia to codexia_auth_runtime`);
+  admin('postgres', `create role codexia_backup_api nologin; create role codexia_backup_executor nologin; create role codexia_backup_api_login login password '${secrets.app}' in role codexia_backup_api; create role codexia_backup_executor_login login password '${secrets.app}' in role codexia_backup_executor`);
+  admin('postgres', `create role intruder login password '${secrets.app}'`);
+  const intruderBefore = psql('intruder', secrets.app, 'codexia', 'select 1');
+  check('pg.default-public-connect-reaches-product-db', intruderBefore.code === 0, 'before the State backend is provisioned, any role reaches the product database through the default PUBLIC CONNECT privilege');
+
+  // Shipped Ansible artifacts: credential files by the helper, then the idempotent SQL. Run twice.
+  const helper = path.join(repoRoot, 'deploy/ansible/state-backend-files.py');
+  const ensured = run('python3', ['-I', helper, 'ensure', credentialDirectory]);
+  check('ansible.helper-creates-owner-only-credentials', ensured.code === 0 && /^CREATED state\.passphrase state\.pgpass$/m.test(ensured.out) && run('python3', ['-I', helper, 'ensure', credentialDirectory]).out.trim() === 'UNCHANGED', 'the Ansible helper creates the PGPASSFILE and passphrase once and never rotates them');
+  // The helper's `password` output is read directly (not through run()) so the harness transcript never holds it.
+  secrets.state = spawnSync('python3', ['-I', helper, 'password', credentialDirectory], { encoding: 'utf8' }).stdout;
+  check('ansible.helper-password-equals-pgpass', readFileSync(pgpassFile, 'utf8') === `*:*:tofu_state:${stateRole}:${secrets.state}\n`, 'the password handed to the SQL step is the one in the PGPASSFILE');
+  passphrase = readFileSync(passphraseFile, 'utf8');
+  const sqlFile = path.join(repoRoot, 'deploy/ansible/provision-state-database.sql');
+  const provision = () => run(psqlBin, ['-X', '-qAtw', '-v', 'ON_ERROR_STOP=1', '-h', sockDir, '-U', adminUser, '-d', 'postgres', '-f', sqlFile], { env: { PGPASSWORD: secrets.admin, PG_STATE_PASSWORD: secrets.state } });
+  const firstProvision = provision();
+  check('ansible.sql-converges', firstProvision.code === 0, flat(firstProvision.out).slice(-200) || 'the State database, role and schema were created');
+  const secondProvision = provision();
+  check('ansible.sql-idempotent', secondProvision.code === 0, flat(secondProvision.out).slice(-200) || 'a second run succeeds and changes nothing that matters');
+  const withoutPassword = run(psqlBin, ['-X', '-qAtw', '-v', 'ON_ERROR_STOP=1', '-h', sockDir, '-U', adminUser, '-d', 'postgres', '-f', sqlFile], { env: { PGPASSWORD: secrets.admin } });
+  check('ansible.sql-requires-password-variable', withoutPassword.code !== 0 && /PG_STATE_PASSWORD is required/.test(withoutPassword.out), 'without PG_STATE_PASSWORD the SQL stops before changing anything');
+  const attributes = admin('postgres', "select concat(rolcanlogin::int, rolsuper::int, rolcreatedb::int, rolcreaterole::int, rolreplication::int, rolbypassrls::int, rolinherit::int) from pg_roles where rolname='codexia_state'").out.trim();
+  const memberships = admin('postgres', "select count(*) from pg_auth_members m join pg_roles r on r.oid in (m.roleid, m.member) where r.rolname='codexia_state'").out.trim();
+  check('ansible.state-role-unprivileged', attributes === '1000000' && memberships === '0', `codexia_state attributes (login,super,createdb,createrole,repl,bypassrls,inherit)=${attributes}, memberships=${memberships}`);
+  const owner = admin('tofu_state', "select pg_get_userbyid(datdba) || '|' || (select pg_get_userbyid(nspowner) from pg_namespace where nspname='tofu') from pg_database where datname='tofu_state'").out.trim();
+  check('ansible.state-database-and-schema-owned-by-state-role', owner === `${stateRole}|${stateRole}`, `database|schema owner = ${owner}`);
+  check('pg.state-role-logs-in-with-pgpassfile', run(psqlBin, ['-X', '-qAtw', '-h', sockDir, '-U', stateRole, '-d', 'tofu_state', '-c', 'select current_user'], { env: { PGPASSFILE: pgpassFile } }).out.trim() === stateRole, 'the State role authenticates by SCRAM over the Unix socket using only the owner-only PGPASSFILE');
+  const denied = (user, password, db) => /permission denied for database/.test(psql(user, password, db, 'select 1').out);
+  check('pg.state-role-cannot-reach-product-db', denied(stateRole, secrets.state, 'codexia'), 'codexia_state -> codexia refused');
+  check('pg.state-role-cannot-read-product-data', psql(stateRole, secrets.state, 'postgres', 'select count(*) from public.manuscripts').code !== 0, 'no product relation is reachable from the State role in the maintenance database');
+  const roleChecks = [['codexia', 'application'], ['codexia_auth_runtime', 'auth runtime']].map(([role, label]) => [role, label, psql(role, secrets.app, 'tofu_state', 'select 1')]);
+  check('pg.product-roles-cannot-reach-state-db', roleChecks.every(([, , r]) => /permission denied for database/.test(r.out)), `refused for ${roleChecks.map(([, label]) => label).join(', ')}`);
+  check('pg.backup-logins-cannot-reach-state-db', ['codexia_backup_api_login', 'codexia_backup_executor_login'].every((role) => /permission denied for database/.test(psql(role, secrets.app, 'tofu_state', 'select 1').out)), 'backup logins -> tofu_state refused');
+  check('pg.product-roles-keep-product-access', ['codexia', 'codexia_auth_runtime', 'codexia_backup_api_login', 'codexia_backup_executor_login'].every((role) => psql(role, secrets.app, 'codexia', 'select 1').code === 0), 'application, auth runtime and both backup logins (via their group roles) still connect to the product database');
+  check('pg.unrelated-role-cannot-reach-product-db-after-revoke', denied('intruder', secrets.app, 'codexia') && denied('intruder', secrets.app, 'tofu_state'), 'a role without an explicit grant reaches neither database after the REVOKE from PUBLIC');
+  check('pg.wrong-password-rejected', /password authentication failed/.test(psql(stateRole, 'wrong', 'tofu_state', 'select 1').out), 'bad SCRAM password refused');
 
   // Positive control for the residue scan: a known plaintext marker in an unrelated database must be findable.
   admin('postgres', 'create database control');
@@ -264,8 +280,9 @@ async function main() {
   check('enc.first-write-encrypted', stored.includes('"encrypted_data"') && !stored.includes(marker) && admin('tofu_state', 'select count(*) from tofu.states').out.trim() === '1', 'the only State row holds encrypted_data and no plaintext marker');
   const planFile = path.join(work, 'p.plan');
   const planRun = tf(['plan', '-input=false', '-var', 'n=enc2', `-out=${planFile}`]);
-  check('enc.plan-file-encrypted', planRun.code === 0 && readFileSync(planFile, 'utf8').slice(0, 400).includes('key_provider.pbkdf2.k') && !readFileSync(planFile, 'latin1').includes(marker), 'saved plan carries encryption meta and no plaintext marker');
+  check('enc.plan-file-encrypted', planRun.code === 0 && readFileSync(planFile, 'utf8').slice(0, 400).includes('key_provider.pbkdf2.state') && !readFileSync(planFile, 'latin1').includes(marker), 'saved plan carries encryption meta and no plaintext marker');
   rmSync(planFile);
+  await verifyCloudflareConfiguration();
 
   // Key failure modes with the standard provider.
   writeFileSync(passphraseFile, wrongPassphrase);
@@ -273,12 +290,10 @@ async function main() {
   check('enc.wrong-key-fails-closed', wrong.code !== 0 && /decryption failed/.test(wrong.out), 'wrong passphrase: decryption failed, State untouched');
   writeFileSync(passphraseFile, passphrase);
   const missingFile = path.join(root, 'absent.passphrase');
-  writeFileSync(path.join(work, 'main.tf'), hcl('v1', missingFile));
-  const lost = tf(['plan', '-input=false']);
+  const lost = tf(['plan', '-input=false'], { TF_VAR_state_passphrase_file: missingFile });
   const crashed = /OPENTOFU CRASH/.test(lost.out);
   check('enc.lost-key-fails-closed', lost.code !== 0 && (crashed || /no file exists/.test(flat(lost.out))), `passphrase file absent: non-zero exit before any State access (${crashed ? 'this OpenTofu version panics' : 'clean configuration error'})`);
   if (crashed) observations.push('a missing passphrase file makes this OpenTofu version panic ("not a string") instead of reporting a configuration error: fail-closed, but Bootstrap must check the file (existence, owner, mode) before starting tofu');
-  writeFileSync(path.join(work, 'main.tf'), hcl('v1'));
   const bareDir = path.join(root, 'bare');
   mkdirSync(bareDir, { recursive: true });
   writeFileSync(path.join(bareDir, 'main.tf'), `terraform {\n  backend "pg" {\n    conn_str    = "${connStr}"\n    schema_name = "tofu"\n  }\n}\nresource "terraform_data" "a" { input = "x" }\n`);
@@ -286,7 +301,7 @@ async function main() {
   run(tofu, ['init', '-input=false'], { cwd: bareDir, env: bareEnv });
   const bare = run(tofu, ['plan', '-input=false'], { cwd: bareDir, env: bareEnv });
   check('enc.no-config-cannot-read-encrypted-state', bare.code !== 0 && /encrypted and can not be read/.test(flat(bare.out)), 'a working directory without encryption configuration refuses the encrypted State');
-  observations.push(`OpenTofu does not check the passphrase file mode (0600 here, set by this harness): Ansible must create it owner-only and Bootstrap must verify owner and mode before running`);
+  observations.push('OpenTofu does not check the passphrase file owner or mode (0600 here, created by the Ansible helper): Bootstrap must verify the helper-created owner-only files before running tofu');
 
   // A-3 lock: host lock (flock -xn, as the deployment flow uses) first, then the State advisory lock.
   const holder = tfBackground(['apply', '-auto-approve', '-input=false', '-var', 'n=lock1'], 'lock', { hostLock: true });
@@ -352,8 +367,8 @@ async function main() {
     const recoverDir = path.join(root, 'recover');
     mkdirSync(recoverDir);
     writeFileSync(path.join(recoverDir, 'terraform.tfstate'), erroredBytes);
-    writeFileSync(path.join(recoverDir, 'main.tf'), `terraform {\n${encryptionBlock(passphraseFile)}}\n`);
-    const recoverEnv = { TF_DATA_DIR: path.join(recoverDir, '.d') };
+    writeFileSync(path.join(recoverDir, 'main.tf'), `terraform {\n${shippedEncryption}}\nvariable "state_passphrase_file" { type = string }\n`);
+    const recoverEnv = { TF_DATA_DIR: path.join(recoverDir, '.d'), TF_VAR_state_passphrase_file: passphraseFile };
     run(tofu, ['init', '-input=false'], { cwd: recoverDir, env: recoverEnv });
     const pull = run(tofu, ['state', 'pull'], { cwd: recoverDir, env: recoverEnv });
     const local = JSON.parse(pull.out);
@@ -383,10 +398,8 @@ async function main() {
   admin('postgres', 'drop database tofu_state');
   const missing = tf(['plan', '-input=false', '-var', 'n=loss1']);
   check('state.db-missing-fails-closed', missing.code !== 0 && /does not exist/.test(missing.out), 'no automatic database creation');
-  admin('postgres', 'create database tofu_state owner tfstate');
-  admin('postgres', 'revoke connect on database tofu_state from public');
-  admin('postgres', 'grant connect on database tofu_state to tfstate');
-  admin('tofu_state', 'create schema tofu authorization tfstate');
+  const reprovision = provision();
+  check('state.reprovision-recreates-empty-state-db', reprovision.code === 0, 'the Ansible SQL recreates the dropped State database, role grant and schema; the State is empty');
   const empty = tf(['plan', '-input=false', '-var', 'n=loss1']);
   check('state.empty-db-plans-duplicate-creates', /Plan: [1-9]\d* to add/.test(empty.out), 'empty State DB plans to add existing resources: observation and import must precede apply');
 
@@ -419,11 +432,121 @@ async function main() {
   check('residue.no-passphrase-or-password-in-files', found.secret.length === 0, found.secret.length ? found.secret.join(', ') : 'no passphrase or role/admin password in work, data-dir or log files');
   check('residue.no-plaintext-marker-in-state-wal-cache', found.marker.length === 0, found.marker.length ? found.marker.join(', ') : 'sensitive marker absent from data files, WAL, .tfdata cache, errored.tfstate and logs');
   const output = transcript.join('\n');
-  check('residue.no-secret-in-cli-output', ![passphrase, wrongPassphrase, ...Object.values(secrets)].some((s) => output.includes(s)), 'no passphrase or password in any command output');
+  const leakedInOutput = Object.entries({ passphrase, wrongPassphrase, ...secrets }).filter(([, value]) => value && output.includes(value)).map(([name]) => name);
+  check('residue.no-secret-in-cli-output', leakedInOutput.length === 0, leakedInOutput.length ? `secret values present in command output: ${leakedInOutput.join(', ')}` : 'no passphrase, password or API token in any command output');
   if (output.includes(marker)) observations.push('a sensitive input echoed via terraform_data.output appeared in plan output: CLI redaction depends on provider sensitive flags, so Bootstrap must treat tofu output as secret-bearing');
 
   stopPg();
   return { mode, postgres: version, opentofu: tofuVersion };
+}
+
+
+// The shipped Cloudflare HCL against the real `pg` backend: provider lock honoured, formatting/validation, a create-only
+// plan over every optional resource, dependency edges, ownership boundary (plan-guard) and secret handling. Cloudflare is
+// never contacted: a plan that only creates resources makes no API call. Import/Secret behaviour on real accounts is Phase F.
+async function verifyCloudflareConfiguration() {
+  const source = path.join(repoRoot, 'deploy/opentofu/cloudflare');
+  const dir = path.join(root, 'cloudflare');
+  mkdirSync(dir, { recursive: true });
+  for (const name of readdirSync(source)) if (/\.(tf|hcl)$/.test(name)) copyFileSync(path.join(source, name), path.join(dir, name));
+  const lockBefore = readFileSync(path.join(dir, '.terraform.lock.hcl'), 'utf8');
+  const probes = JSON.parse(readFileSync(path.join(repoRoot, 'deploy/cloudflare/identity-probes.json'), 'utf8'));
+  const protocols = JSON.parse(readFileSync(path.join(repoRoot, 'deploy/cloudflare/public-protocol-paths.json'), 'utf8'));
+  const uiRoutes = JSON.parse(readFileSync(path.join(repoRoot, 'deploy/cloudflare/ui-routes.json'), 'utf8'));
+  const variables = {
+    account_id: '0123456789abcdef0123456789abcdef', zone_id: 'fedcba9876543210fedcba9876543210', repository_id: 1234567, team_name: 'example-team',
+    product_hostname: 'codexia.example.test', management_hostname: 'ssh.example.test', author_policy_id: '00000000-0000-4000-8000-000000000001',
+    public_protocol_enabled: true, service_token_purposes: ['probe', 'ssh_bootstrap', 'ssh_production'], contract_directory: path.join(repoRoot, 'deploy/cloudflare'),
+  };
+  writeFileSync(path.join(dir, 'acceptance.auto.tfvars.json'), JSON.stringify(variables));
+  const env = (extra = {}) => tfEnv({ TF_DATA_DIR: path.join(dir, '.tfdata'), CLOUDFLARE_API_TOKEN: secrets.cloudflareToken, ...extra });
+  const tfc = (args, extra) => run(tofu, args, { cwd: dir, env: env(extra) });
+
+  const fmt = tfc(['fmt', '-check', '-diff']);
+  check('hcl.format', fmt.code === 0, 'tofu fmt -check reports no differences');
+  const init = tfc(['init', '-input=false', '-lockfile=readonly']);
+  check('hcl.init-honours-provider-lock', init.code === 0 && readFileSync(path.join(dir, '.terraform.lock.hcl'), 'utf8') === lockBefore && /Installed cloudflare\/cloudflare v5\.29\.0/.test(init.out), 'init with -lockfile=readonly installed cloudflare/cloudflare v5.29.0 from the filesystem mirror against the committed lock and left it unchanged');
+  const validate = tfc(['validate']);
+  check('hcl.validate-matches-provider-schema', validate.code === 0, 'tofu validate accepts every resource and nested attribute against the pinned Provider schema');
+  const mirrorRoot = /path\s*=\s*"([^"]+)"/.exec(readFileSync(cliConfig, 'utf8'))?.[1];
+  const tamperedMirror = path.join(root, 'tampered-mirror');
+  const zip = readdirSync(path.join(mirrorRoot, 'registry.opentofu.org/cloudflare/cloudflare')).find((n) => n.endsWith('.zip'));
+  mkdirSync(path.join(tamperedMirror, 'registry.opentofu.org/cloudflare/cloudflare'), { recursive: true });
+  const tamperedZip = Buffer.from(readFileSync(path.join(mirrorRoot, 'registry.opentofu.org/cloudflare/cloudflare', zip)));
+  tamperedZip[Math.floor(tamperedZip.length / 2)] ^= 0xff;
+  writeFileSync(path.join(tamperedMirror, 'registry.opentofu.org/cloudflare/cloudflare', zip), tamperedZip);
+  const badConfig = path.join(root, 'tampered.tfrc');
+  writeFileSync(badConfig, readFileSync(cliConfig, 'utf8').replace(mirrorRoot, tamperedMirror));
+  const badDir = path.join(root, 'cloudflare-tampered');
+  mkdirSync(badDir, { recursive: true });
+  for (const name of readdirSync(dir)) if (/\.(tf|hcl|json)$/.test(name)) copyFileSync(path.join(dir, name), path.join(badDir, name));
+  const tampered = run(tofu, ['init', '-input=false', '-lockfile=readonly'], { cwd: badDir, env: env({ TF_CLI_CONFIG_FILE: badConfig, TF_DATA_DIR: path.join(badDir, '.tfdata') }) });
+  check('hcl.tampered-provider-refused-by-lock', tampered.code !== 0 && /checksum|hash|verif/i.test(flat(tampered.out)), `a Provider package that differs from the committed lock is refused (${flat(tampered.out).slice(-160)})`);
+
+  check('tofu.workspace-created', tfc(['workspace', 'new', 'cfplan']).code === 0, 'a separate State row (workspace) for the Cloudflare plan check');
+  const planFile = path.join(dir, 'cloudflare.plan');
+  const plan = tfc(['plan', '-input=false', `-out=${planFile}`], { TF_WORKSPACE: 'cfplan' });
+  check('hcl.plan-over-real-pg-backend', plan.code === 0 && /Plan: \d+ to add, 0 to change, 0 to destroy/.test(plan.out), flat(plan.out.split('\n').find((l) => /^Plan:/.test(l)) ?? plan.out).slice(0, 200));
+  const planText = readFileSync(planFile, 'latin1');
+  check('enc.cloudflare-plan-encrypted', planText.includes('key_provider.pbkdf2.state') && !planText.includes(variables.account_id) && !planText.includes(secrets.cloudflareToken), 'the saved Cloudflare plan is encrypted: identifiers and the API token are not readable in it');
+  const shown = tfc(['show', '-json', planFile], { TF_WORKSPACE: 'cfplan' });
+  const json = JSON.parse(shown.out);
+  const changes = json.resource_changes.filter((c) => c.mode === 'managed');
+  const base = (a) => a.replace(/\[[^\]]*\]$/, '');
+  const expected = 1 + 1 + 2 + 1 + 3 + (1 + Object.keys(probes).length + 1 + Object.keys(protocols).length) + 3 + 1 + (uiRoutes.routes.length + uiRoutes.originRoutes.length);
+  check('hcl.plan-creates-exactly-the-declared-resources', changes.length === expected && changes.every((c) => c.change.actions.join() === 'create'), `${changes.length} managed resources, all create (expected ${expected} from the declared inputs and contract JSON)`);
+  const contract = JSON.parse(readFileSync(path.join(source, 'import-contract.json'), 'utf8'));
+  const planned = new Set(changes.map((c) => base(c.address)));
+  check('import-contract.covers-every-resource', [...planned].sort().join() === Object.keys(contract.resources).sort().join(), `plan addresses ${planned.size} = contract entries ${Object.keys(contract.resources).length}`);
+  const types = new Set(changes.map((c) => c.type));
+  check('boundary.only-declared-resource-types', [...types].every((t) => ['cloudflare_zero_trust_tunnel_cloudflared', 'cloudflare_zero_trust_tunnel_cloudflared_config', 'cloudflare_dns_record', 'cloudflare_zero_trust_access_tag', 'cloudflare_zero_trust_access_service_token', 'cloudflare_zero_trust_access_policy', 'cloudflare_zero_trust_access_application', 'cloudflare_worker', 'cloudflare_workers_route'].includes(t)), `types: ${[...types].join(', ')} (no WAF, zone setting, IdP, Worker version or deployment)`);
+  const policies = changes.filter((c) => c.type === 'cloudflare_zero_trust_access_policy');
+  check('boundary.shared-policy-only-associated', policies.every((c) => c.change.after.name.startsWith(`Codexia`) && c.change.after.id === undefined) && changes.filter((c) => c.type === 'cloudflare_zero_trust_access_application' && !c.address.includes('public_protocol') && !c.address.includes('management')).every((c) => JSON.stringify(c.change.after.policies).includes(variables.author_policy_id)), 'the shared author policy appears only inside application policy links; no policy resource uses its id or a shared name');
+  const worker = changes.find((c) => c.type === 'cloudflare_worker').change.after;
+  check('boundary.worker-is-empty-and-private', worker.subdomain.enabled === false && worker.subdomain.previews_enabled === false && !('content' in worker) && !('assets' in worker), 'the Worker resource carries no code or assets and keeps workers.dev and previews off; Version/Deployment stay with the deployment process');
+
+  const guardRun = (...args) => run('node', [path.join(repoRoot, 'scripts/infrastructure/opentofu/plan-guard.mjs'), ...args], { input: shown.out });
+  const refused = guardRun();
+  check('guard.lost-state-plan-refused', refused.code === 3 && JSON.parse(refused.out).violations.every((v) => v.code === 'unattested-create') && JSON.parse(refused.out).violations.length === changes.length, 'a plan that would create every resource (State lost) is refused until absence is attested per address');
+  const attested = guardRun('--allow-create', changes.map((c) => c.address).join(','));
+  check('guard.attested-first-install-passes', attested.code === 0 && JSON.parse(attested.out).verdict === 'PASS', 'the same plan passes when every address is attested absent (first install)');
+
+  const graph = tfc(['graph'], { TF_WORKSPACE: 'cfplan' }).out;
+  const edges = [...graph.matchAll(/"\[root\] ([^"]+?)(?: \(expand\))?" -> "\[root\] ([^"]+?)(?: \(expand\))?"/g)].map((m) => [m[1], m[2]]);
+  const direct = new Map();
+  for (const [a, b] of edges) direct.set(a, [...(direct.get(a) ?? []), b]);
+  const depends = (from, to) => {
+    const seen = new Set();
+    const queue = [...direct.keys()].filter((k) => k.startsWith(from));
+    while (queue.length) {
+      const node = queue.pop();
+      if (seen.has(node)) continue;
+      seen.add(node);
+      if (node.startsWith(to)) return true;
+      queue.push(...(direct.get(node) ?? []));
+    }
+    return false;
+  };
+  const need = [
+    ['cloudflare_zero_trust_tunnel_cloudflared_config.codexia', 'cloudflare_zero_trust_tunnel_cloudflared.codexia'],
+    ['cloudflare_zero_trust_tunnel_cloudflared_config.codexia', 'cloudflare_zero_trust_access_application.product'],
+    ['cloudflare_zero_trust_tunnel_cloudflared_config.codexia', 'cloudflare_zero_trust_access_application.probe'],
+    ['cloudflare_zero_trust_tunnel_cloudflared_config.codexia', 'cloudflare_zero_trust_access_application.management'],
+    ['cloudflare_zero_trust_access_application.probe', 'cloudflare_zero_trust_access_policy.probe'],
+    ['cloudflare_zero_trust_access_application.management', 'cloudflare_zero_trust_access_policy.ssh'],
+    ['cloudflare_zero_trust_access_application.public_protocol', 'cloudflare_zero_trust_access_policy.public_protocol'],
+    ['cloudflare_zero_trust_access_application.product', 'cloudflare_zero_trust_access_tag.codexia'],
+    ['cloudflare_dns_record.product', 'cloudflare_zero_trust_tunnel_cloudflared.codexia'],
+    ['cloudflare_dns_record.product', 'cloudflare_zero_trust_tunnel_cloudflared_config.codexia'],
+    ['cloudflare_dns_record.product', 'cloudflare_workers_route.codexia'],
+    ['cloudflare_dns_record.management', 'cloudflare_zero_trust_tunnel_cloudflared_config.codexia'],
+    ['cloudflare_workers_route.codexia', 'cloudflare_worker.frontend'],
+  ];
+  const missing = need.filter(([a, b]) => !depends(a, b));
+  check('hcl.dependency-edges', missing.length === 0, missing.length ? `missing ${missing.map((m) => m.join(' -> ')).join('; ')}` : `${need.length} required (transitive) dependencies present: policies/tag/tunnel before applications, applications before ingress, ingress and Worker routes before DNS`);
+
+  tfc(['workspace', 'select', 'default']);
+  check('tofu.workspace-removed', tfc(['workspace', 'delete', 'cfplan']).code === 0, 'the temporary State row is removed');
 }
 
 let exit = 0;

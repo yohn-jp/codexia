@@ -131,7 +131,66 @@ STATEMENT: >>>
 
 Stateと実環境の差異を確認してから承認済みapplyを行う。作成結果不明、API失敗、token失効、接続中断は再観測し、無条件に再作成しない。State消失後は既存資源をimportし、GitHub Environment Secrets等で有効な資格を利用できる限り保持する。秘密値の再取得不能かつ再配置が必要な場合は対象Access Service Tokenだけを承認の下でローテーション/再発行し、利用先登録・疎通確認後に不要な旧資格を失効させる。GitHub Secretsの読戻しを要求しない。固定版Providerのimport/rotation/replacement挙動を検証する。State復旧は製品Auth・原稿復旧を代替しない。
 
+復旧・import後の計画審査は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-iac, IaC実装契約] の `plan-guard.mjs` が行い、削除・置換と不在未観測のcreateを常に停止する。復旧の承認・オーケストレーションは後続工程が所有し、本設計は契約と境界だけを定める。
+
 [LINK: DOC-DEPLOYMENT-BACKUP, Backup] と [LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 復旧引渡し] の**アプリケーションDB、owner ID、Passkey、既存秘密、age復号鍵、独立 S3/復旧証跡**についての要件は変更しない。新規 R4–R6 に通常バックアップ受入を先取りさせない。ACTIVE 後は既存の Console 主導のバックアップ運用に従う。復旧担当が意図せず State をアプリケーションDBの復元で巻き戻さないよう、論理DB単位で復元対象を区別する。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: ad0f2026120100000000000000000001
+UID: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-iac
+TITLE: IaC実装契約（配置・入力・資源境界）
+
+[TEXT]
+MID: ad0f2026120100000000000000000002
+STATEMENT: >>>
+本節は、後続の共通配備処理とローカルBootstrapがそのまま利用するIaC実装の配置・入力・実行環境・資源境界を所有する。実行はOpenTofuの標準機能に限り、独自のCloudflare CRUD、reconcile engine、State管理は置かない。
+
+| 領域 | 配置 | 責務 |
+| --- | --- | --- |
+| Cloudflare HCL | `deploy/opentofu/cloudflare/` | 固定版・`pg` backend・State/Plan暗号化（`versions.tf`）、入力（`variables.tf`）、資源（`tunnel.tf`・`access.tf`・`dns.tf`・`worker.tf`）、出力（`outputs.tf`）、Provider lock、`import-contract.json` |
+| 固定配布物 | `deploy/opentofu/supply/` | `manifest.json`（固定版・checksum・署名者・信頼根）と `trust/`（コミット済み公開鍵・Sigstore信頼根） |
+| 供給検証 | `scripts/infrastructure/opentofu/supply.mjs` | 取得・検証・ミラー配置（[LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-supply, 供給と検証]） |
+| 計画審査 | `scripts/infrastructure/opentofu/plan-guard.mjs` | `tofu show -json` が出す計画の所有境界審査。承認・apply・State変更は行わない |
+| State DB・資格 | `deploy/ansible/state-backend.yml`・`provision-state-database.sql`・`state-backend-files.py` | 既存Ansibleの `base` 段階がPostgreSQL検証後に収束する |
+| 受入 | `scripts/verification/infrastructure/state-backend-acceptance.mjs` | 出荷物を実PostgreSQL 17と実OpenTofuで検証する |
+
+**入力（identity）。** `account_id`・`zone_id`・`repository_id`・`team_name`・`product_hostname`・`management_hostname`・`author_policy_id` は既定値を持たず、運用者が承認し認定sourceと照合した値だけをBootstrapが渡す。資源識別子・hostname・資格をHCLに複製しない。経路とpathは認定sourceの `deploy/cloudflare/ui-routes.json`・`identity-probes.json`・`public-protocol-paths.json` を `contract_directory`（既定はリポジトリの正本）から読む。`public_protocol_enabled`（既定false）は承認された遷移でのみtrueにし、`service_token_purposes`（`probe`・`ssh_bootstrap`・`ssh_production` の部分集合。既定は空）はActions復旧時にだけ指定する。`tunnel_name`・`worker_name`・`product_service`・`management_service` は既存の契約値を既定とする。
+
+**実行環境。** OpenTofuは子プロセスとして次の環境だけで起動する。`PG_CONN_STR`（`postgres://codexia_state@/tofu_state?host=<Unix Socketディレクトリ>&sslmode=disable`。パスワードを含めない）、`PGPASSFILE`（`<service home>/.config/codexia-opentofu/state.pgpass`）、`TF_VAR_state_passphrase_file`（同ディレクトリの `state.passphrase`。全サブコマンドで必要）、`TF_CLI_CONFIG_FILE`（供給検証済みのファイルシステムミラー）、`CLOUDFLARE_API_TOKEN`（cfが発行した一時Token。HCL・変数・State・argvに置かない）、`TF_IN_AUTOMATION=1`、一時的な `TF_DATA_DIR`。Bootstrapは起動前にPGPASSFILEとpassphraseの存在・所有者・mode（0600）・親ディレクトリ（0700）を確認する。passphrase欠損は固定版でpanicになり得る。
+
+**管理対象と依存順序。** Tunnel一基（`config_src=cloudflare`）とingress、製品・管理hostnameのproxied CNAME、Access Tag、専用Policy（識別プローブ用・管理SSH用・承認時のみ公開プロトコルBypass用）、製品・識別プローブ・管理SSH・（承認時のみ）公開プロトコルのAccess Application、要求時のService Token、空の通常Workerとroute。依存は参照から決まる。Tag・専用Policy・Tunnelが各Applicationより先、各Application（AUD）がingressより先、ingressとWorker routeがDNSより先に収束する。ingressは「公開プロトコル → 識別プローブ → 製品hostname全体 → 管理SSH → `http_status:404`」の順とする。製品hostnameの共有Allow Policyは `author_policy_id` を各Applicationの `policies` に関連付けるだけであり、本体を宣言しない。
+
+**Worker。** 通常Workerは `cloudflare_worker`（workers.dev subdomainとpreviewを無効化した空のWorker）だけを宣言する。コード・Assets・Version・Deploymentは宣言せず、配備処理が所有する。routeは `ui-routes.json` の `routes` をWorkerへ、`originRoutes` をWorkerを通さずTunnelへ向ける。
+
+**同一性の保護。** Tunnelと通常Workerは `prevent_destroy` を持ち、名前変更やimport差分による置換・削除を拒否する。専用Policyは repository ID 由来の固定名で同定し、`author_policy_id` と同一の資源や共有名を専用扱いで上書きしない。Import後に `false → null` と表示されるAccess Applicationのbool属性（`auto_redirect_to_identity`・`enable_binding_cookie`・`options_preflight_bypass`）はHCLで明示してno-opへ収束させる。`ignore_changes` で差分を隠さない。
+
+**Import契約と計画審査。** `import-contract.json` は全管理資源について、import ID形式（`<account_id>/<tunnel_id>` 等）、実資源の同定キー（名前・domain・pattern・tunnel_id）と必須条件、保持するID/AUD、Secret不復元の属性を宣言する。Bootstrapは書込み前に実資源を観測して同定し、一意に同定できた資源だけ `tofu import` する。同定が複数・不明・別ownershipなら停止する。`plan-guard.mjs` は `tofu show -json` の計画を審査し、削除・置換、契約外資源（共有Policy本体・Zone/WAF・IdP・Worker Version/Deployment等）、実資源の不在を観測していないcreate、承認されていない更新（import残差・drift）とService Token Secretのrotationを `STOP` にする。createと更新は呼び出し側が資源アドレス単位で `--allow-create` / `--allow-update` に明示した場合だけ通る。State欠損でも全資源がcreateと計画されるため、不在の観測なしに重複作成へ進めない。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: ad0f2026120100000000000000000003
+UID: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-supply
+TITLE: 固定配布物の供給と検証
+
+[TEXT]
+MID: ad0f2026120100000000000000000004
+STATEMENT: >>>
+固定版・checksum・署名者・信頼根は `deploy/opentofu/supply/manifest.json` が唯一の正本であり、[LINK: DOC-ARCHITECTURE-DEPENDENCY-INVENTORY, 依存関係台帳] と一致させる。`supply.mjs` は公式Release配布物を取得し、各検査を `VERIFIED`・`BLOCKED`（信頼材料または到達先がなく、合格ではない）・`FAILED` で報告する。`--require-full` は `BLOCKED` を失敗にする（Release構築で使用）。
+
+| 検査 | 内容 |
+| --- | --- |
+| 固定値 | 配布物・SHA256SUMS・署名ファイルのsha256がmanifestの固定値と一致する。展開した `tofu` も固定値と一致する |
+| OpenTofu GPG | コミット済み公開鍵（fingerprint固定）で `SHA256SUMS` のdetached署名を隔離した `GNUPGHOME` で検証する |
+| OpenTofu Sigstore（オフライン連鎖） | コミット済みSigstore信頼根のFulcio連鎖、Release workflowの証明書identity、OIDC issuer、`SHA256SUMS` への署名を検証する。Rekor包含とTUFの鮮度は証明しないため、これだけでは完全検証としない |
+| OpenTofu Sigstore（Rekor/TUF） | 固定版の `cosign verify-blob` でRekor包含とTUF信頼根まで検証する。到達不能・cosign未提供は `BLOCKED` |
+| Provider | 配布zipのsha256とSHA256SUMS、`SHA256SUMS` のGPG署名（fingerprint `5251A4978B9A4CD40C865BC3C76001609EE3B136`）、`.terraform.lock.hcl` の `h1:` 一致を検証する。署名者の公開鍵が `trust/` にコミットされるまで署名検証は `BLOCKED` |
+
+OpenTofuの証明書identityはRelease workflowの `refs/heads/v1.13`（ブランチ）であり、タグではない。版を更新するとき固定する。公開鍵とSigstore信頼根はコミット済みの写しであり、TUFで検証した取得経路ではない。更新はTUFで検証された取得（固定版 `cosign initialize` 等）で行い、その結果のsha256をmanifestで固定する。Cloudflare Provider署名者の公開鍵は、公式の独立した入手経路（Provider Registryの公開鍵表示等）で入手して `trust/` へコミットしfingerprintと突合するまで未解決とする。Registry由来の署名済み表示だけを供給元検証の完了とみなさない。`mirror` は検証後に `bin/tofu`、`providers/` のファイルシステムミラー、これを指す `cli.tfrc` を空の出力先へ配置し、既存の内容を上書きしない。Provider lockはファイルシステムミラー由来のため `h1:` のみを持つ。
 <<<
 
 [[/SECTION]]
@@ -241,18 +300,18 @@ TITLE: 技術成立性から導出した実装条件と工程別ゲート
 [TEXT]
 MID: ad0f202611290000000000000000001b
 STATEMENT: >>>
-本節は採用済み設計を変更せず、実装が満たすべき**実装条件**と、実サービスでしか閉じない**未実証ゲート**を所有する。実行結果・経過・日付は本節に置かず、PRの検証記録とCI artifactに残す。再現手順は `scripts/verification/infrastructure/state-backend-feasibility.mjs`（実PostgreSQL 17と実OpenTofuを使用、Cloudflare非接続）である。
+本節は採用済み設計を変更せず、実装が満たすべき**実装条件**と、実サービスでしか閉じない**未実証ゲート**を所有する。実行結果・経過・日付は本節に置かず、PRの検証記録とCI artifactに残す。再現手順は `scripts/verification/infrastructure/state-backend-acceptance.mjs`（実PostgreSQL 17と供給検証済みの実OpenTofuを使用、Cloudflare非接続）である。この手順は出荷するAnsible SQL・資格ファイル作成処理・`deploy/opentofu/cloudflare/versions.tf` の暗号化とbackend設定・Cloudflare HCLそのものを検証し、設計の写しを検証しない。
 
 **実装条件**
 
 - `pg` Backendは純Goの `lib/pq` を内蔵し静的実行ファイルである。ホストへlibpq/PostgreSQLクライアントを導入する必要はない。接続文字列は `host=<Unix Socketディレクトリ>` を使い、パスワードは所有者限定の `PGPASSFILE`（`*:*:<DB>:<Role>:<パスワード>`、mode 0600）で供給する。環境変数にはファイルのパスだけが現れ、パスワードはargv・環境・HCL・`.terraform` キャッシュに現れない。`PGPASSWORD` を使う場合は子プロセス環境に限り、同一ユーザーとrootが `/proc` から読める露出と実行中だけの寿命を許容できる場合に限る。
-- State DBの分離は `CONNECT` 権限で成立する。既存Ansibleは `pg_hba` を全DB・全RoleにSCRAMで許可し `REVOKE CONNECT ... FROM PUBLIC` を行わないため、Bで State DB/Role 追加時に製品DBとState DBの双方へ `REVOKE CONNECT ... FROM PUBLIC` とRole別 `GRANT CONNECT` を追加しなければ相互遮断は成立しない。
+- State DBの分離は `CONNECT` 権限で成立する。既存Ansibleは `pg_hba` を全DB・全RoleにSCRAMで許可し `REVOKE CONNECT ... FROM PUBLIC` を行わないため、Bで State DB/Role 追加時に製品DBとState DBの双方へ `REVOKE CONNECT ... FROM PUBLIC` とRole別 `GRANT CONNECT` を追加しなければ相互遮断は成立しない。出荷する `provision-state-database.sql` はこれを実装し、製品DBを使う既存Role（`codexia`・`codexia_auth_runtime`・バックアップ用のgroup Role）へ明示的に `GRANT CONNECT` する。新規のバックアップRoleには `operational-schema.sql` が同じ付与を行う。製品データを含まないメンテナンスDB `postgres` と `template1` のPUBLIC CONNECTは変更しない。
 - advisory lockはPostgreSQLセッション単位である。並行applyは `Workspace is already locked` で拒否され、`SIGKILL` でもセッション終了によりlockは自動解放される。PostgreSQLのクラッシュ再起動はこのセッションlockを失わせ、実行中のapplyはlockなしで継続し得る。したがってState lockだけに依存せず、host lock による外側の排他を維持する。
-- State/Plan暗号化はOpenTofu標準のPBKDF2鍵提供とAES-GCMを使い、独自の鍵提供プログラムを実装しない。`terraform { encryption { ... } }` を採用HCLに置き、`passphrase = trimspace(file(pathexpand("<所有者限定ファイルのパス>")))` でAnsibleが管理するVM上のパスフレーズファイルを読む（パスは秘密ではなく内容だけが秘密。`file()` 等の関数は暗号化ブロックで使える）。パスフレーズはargv・環境変数・HCL・State・Plan・キャッシュ・出力に残らない。誤パスフレーズは復号前に失敗してStateを変更せず、暗号化設定のない作業ディレクトリは暗号化済みStateを読めず、保存Planも暗号化される。OpenTofuはパスフレーズファイルの所有者・modeを検査しないため、Ansibleが所有者限定で作成し、Bootstrapが起動前に存在・所有者・modeを確認する（固定版の一部は存在しないファイルでpanicする）。暗号化は**最初のState書込みより前**に有効化し、平文Stateを一度も保存しない。旧平文Stateの移行は要件に含めない。外部KMS・追加常駐サービス・独自鍵提供プログラムは導入しない。
+- State/Plan暗号化はOpenTofu標準のPBKDF2鍵提供とAES-GCMを使い、独自の鍵提供プログラムを実装しない。`terraform { encryption { ... } }` を採用HCLに置き、`passphrase = trimspace(file(var.state_passphrase_file))` でAnsibleが管理するVM上のパスフレーズファイルを読む（パスは秘密ではなく内容だけが秘密。固定版1.13.11では暗号化ブロックで `file()` 等の関数と入力変数を使える。変数値は `init` の時点で必要であり、`TF_VAR_state_passphrase_file` を `init`・`validate`・`plan`・`apply`・`show`・`state` の全てで渡す）。パスフレーズはargv・環境変数・HCL・State・Plan・キャッシュ・出力に残らない。誤パスフレーズは復号前に失敗してStateを変更せず、暗号化設定のない作業ディレクトリは暗号化済みStateを読めず、保存Planも暗号化される。OpenTofuはパスフレーズファイルの所有者・modeを検査しないため、Ansibleが所有者限定で作成し、Bootstrapが起動前に存在・所有者・modeを確認する（固定版の一部は存在しないファイルでpanicする）。暗号化は**最初のState書込みより前**に有効化し、平文Stateを一度も保存しない。旧平文Stateの移行は要件に含めない。外部KMS・追加常駐サービス・独自鍵提供プログラムは導入しない。
 - Backend接続断で書込みに失敗するとOpenTofuは作業ディレクトリへ `errored.tfstate` を退避する。内容は暗号化されるがmodeは緩く、`state push` は暗号化済みファイルを直接読めない。退避ファイルは機密として所有者限定の領域で扱い、確認後に消去する。**復旧は技術的に可能でも自動で安全とは限らない。** 復旧する場合は、(1) 既存host lockを保持し他のapplyがないこと、(2) 対象identity（Account/Zone・State DB・作業ディレクトリ）の一致、(3) 別の空ローカルディレクトリで `state pull` して得た退避Stateの `lineage` がリモートStateと同一で `serial` が新しいこと（lineage不一致・古いserialは `-force` なしでは拒否される。強制pushはしない）、(4) push後のplanを実資源の観測と照合し、差分を審査してから承認すること、を全て満たす。満たせない場合はpushせず、観測とimportによる再採用へ進む。新規の復旧エンジンは作らない。
 - State DB欠損は `database does not exist` で失敗閉鎖し、OpenTofuはDBを自動作成しない。空のState DBを再作成すると既存資源も全て新規作成と計画されるため、`apply` の前に実資源の観測とimportを必須とする既存設計を維持する。
 - OpenTofuのCLI出力はprovider schemaの `sensitive` 指定に依存して伏字になる。Bootstrapは標準出力・標準エラー・planテキストを秘密を含み得るものとして扱い、そのままログ・CI artifact・永続領域へ保存しない。検証では `sensitive` 入力を平文のまま出力した例（`terraform_data` の `output`）を確認した。
-- `cloudflare/cloudflare` Providerをファイルシステムミラーで導入できる（OpenTofu Registry非依存）。この場合 `.terraform.lock.hcl` にはローカル計算の `h1:` ハッシュのみが入り、Registry由来の `zh:` は入らない。配布物のchecksum・署名はBootstrap Releaseの検証で担保する。
+- `cloudflare/cloudflare` Providerをファイルシステムミラーで導入できる（OpenTofu Registry非依存）。この場合 `.terraform.lock.hcl` にはローカル計算の `h1:` ハッシュのみが入り、Registry由来の `zh:` は入らない。配布物のchecksum・署名・信頼根は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-supply, 固定配布物の供給と検証] の検証で担保し、`h1:` はコミット済みlockと照合する。lock済みの `h1:` と異なるProvider配布物は `init -lockfile=readonly` が拒否する。
 - Providerのschema上、`service_token_tag` は `cloudflare_zero_trust_access_policy`（共有・再利用policy）のinclude/exclude/requireにのみ存在し、`cloudflare_zero_trust_access_application` の埋込policyには存在しない。tag認可は専用policy resourceで表現し、applicationは `policies[].id` で参照する。`include` はOR、`require` はAND、`exclude` はNOTであり、Service Tokenの `tags` は `map(string)` で更新時に全置換される。`client_secret` はcomputed・sensitiveである。
 - `cf` は公式CLI（`cloudflare/cf`）で、npmの `latest` は release candidate のみ（安定版なし）。固定版helpにはDevice Flow login、`accounts tokens permission-groups list`、`accounts tokens create`（`--policies`、`--expires-on`）、`accounts tokens delete`、`accounts tokens verify`、`accounts tokens roll` がある。Accountの非対話指定は `CLOUDFLARE_ACCOUNT_ID` のみでグローバルの `--account` フラグはない。成功応答は標準出力のJSONで `--json` はなく、秘密値は応答の `value`、識別子は `id`（`result` 配下の場合がある）に入る。値は表示・永続化せず、OpenTofu子プロセスの `CLOUDFLARE_API_TOKEN` にだけ渡す。`CLOUDFLARE_API_TOKEN` が環境にあるとOAuthではなくそのtokenが使われるため、発行前にambientな値を除去する。
 - 資格の適格性は**実発行と実APIの認可**で判定する。権限グループの `is_selectable` などUI向けの属性だけで委譲可否を決めない。試験で成功したscopeやグループの集合は最小権限の証明ではない。実装時に固定版の公開catalogと実grantを照合し、個別権限の必要十分性と権限欠落時の拒否を受入で示す。Accountグループは `com.cloudflare.api.account.<account-id>`、Zoneグループは `com.cloudflare.api.account.zone.<zone-id>` を資源とする別policyに分ける。
@@ -269,7 +328,7 @@ STATEMENT: >>>
 **工程別の検証・承認ゲート**
 
 - A（技術成立性）：公式CLIから短命Tokenを発行してProviderで利用できること、資源の宣言的管理、標準暗号化、PostgreSQL 17のUnix Socket・権限分離・排他・復旧の成立性を確認する。実装を要する受入項目は後続工程へ引き渡す。部分成立・未実証を全項目PASSと表示しない。
-- B（IaC実装）：固定版Providerの署名（公開鍵の入手経路を含む）、OpenTofuのprovenance・Rekor・TUF信頼根の検証、Provider lock、HCL、DB/Role分離、Import後のno-op化とSecret不復元時の安全停止を実装・検証する。実Cloudflareでしか証明できない境界はFへ引き渡す。Bの着手はcfの例外承認や製品認証の実証を前提としない。
+- B（IaC実装）：固定版Providerの署名（公開鍵の入手経路を含む）、OpenTofuのprovenance・Rekor・TUF信頼根の検証、Provider lock、HCL、DB/Role分離、Import後のno-op化とSecret不復元時の安全停止を実装・検証する。実装契約は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-iac, IaC実装契約] が所有する。実Cloudflareでしか証明できない境界はFへ引き渡す。Bの着手はcfの例外承認や製品認証の実証を前提としない。Provider署名鍵の独立した入手とRekor/TUFの完全検証が閉じるまで、B成立の宣言は部分的である。実Cloudflareのimport差分・Secret不復元・Access認可はBの計画構造検証では閉じず、FとC〜Dへ移管する。
 - C〜D（共通配備経路・ローカルBootstrap）：既存Ansible host → secrets → base、systemd/Quadlet、read-onlyルートのsecret mount、host lock → State lock、資格情報の寿命・消去を実装し、利用可能な隔離環境で検証する。cfの固定・実運用経路への組込み前にprovenance・Rekor・TUF検証、RC例外承認（安定版がない場合）、OAuth平文保存の許容承認を完了する。承認されていない方式を正式運用しない。
 - F（総合受入）：Ubuntu 26.04 x86-64専用VM、Podman 5系、systemd/Quadlet、read-only secret mount、Ansible実適用、PostgreSQL 17の実Unix Socket・排他・復旧、別の有効Token＋一致Tag、複数includeのOR拡大がないこと、権限グループの必要十分性、Import後のno-op、Secret不復元時の個別rotation、実SSH/Tunnel接続、製品認証を実測する。実装工程で取得した同等の証拠は再利用する。
 
