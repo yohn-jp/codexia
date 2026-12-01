@@ -24,6 +24,11 @@ END $$;
 CREATE SCHEMA codexia_backup;
 REVOKE ALL ON SCHEMA codexia_backup FROM PUBLIC;
 GRANT USAGE ON SCHEMA codexia_backup TO codexia_backup_api, codexia_backup_executor;
+-- The product database is closed to PUBLIC (deploy/ansible/provision-state-database.sql), so the dedicated
+-- backup roles need an explicit CONNECT grant; their logins inherit it.
+DO $$ BEGIN
+  EXECUTE format('GRANT CONNECT ON DATABASE %I TO codexia_backup_api, codexia_backup_executor', current_database());
+END $$;
 
 CREATE TABLE codexia_backup.credentials (
   id uuid PRIMARY KEY,
