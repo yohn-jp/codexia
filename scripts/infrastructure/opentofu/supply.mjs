@@ -6,16 +6,16 @@
 //   node supply.mjs verify --dir <dir> [--require-full] [--offline] [--cosign <binary>] [--report <file>]
 //   node supply.mjs mirror --dir <dir> --out <new empty dir> [verify options]
 //
-// Every check ends VERIFIED, BLOCKED (its trust material or network is unavailable, so it is NOT a pass) or FAILED.
+// Verification delegates to standard tools (sha256, gpg, cosign, `tofu providers lock`); no signature, certificate or
+// archive format is parsed here. Every check ends VERIFIED, BLOCKED (its trust material or network is unavailable, so it is NOT a pass) or FAILED.
 // `--require-full` turns any BLOCKED into a failure; Release builds use it. Without it a BLOCKED check is reported and
 // the exit code stays 0 only when nothing FAILED, so a partial verification is never presented as complete.
 import { spawnSync } from 'node:child_process';
-import { createHash, createVerify, X509Certificate } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { inflateRawSync } from 'node:zlib';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const supplyDirectory = path.resolve(here, '../../../deploy/opentofu/supply');
@@ -23,39 +23,6 @@ export const loadManifest = () => JSON.parse(readFileSync(path.join(supplyDirect
 
 export const sha256 = (buffer) => createHash('sha256').update(buffer).digest('hex');
 const hexPattern = /^[0-9a-f]{64}$/;
-
-// `h1:` directory hash of a zip package, exactly as OpenTofu computes it for a filesystem-mirror provider.
-export function zipH1(zipBuffer) {
-  const entries = readZip(zipBuffer);
-  const summary = entries.sort((a, b) => (a.name < b.name ? -1 : 1)).map((e) => `${sha256(e.data)}  ${e.name}\n`).join('');
-  return `h1:${createHash('sha256').update(summary).digest('base64')}`;
-}
-
-function readZip(buffer) {
-  let end = buffer.length - 22;
-  while (end >= 0 && buffer.readUInt32LE(end) !== 0x06054b50) end -= 1;
-  if (end < 0) throw new Error('not a zip archive');
-  const count = buffer.readUInt16LE(end + 10);
-  let offset = buffer.readUInt32LE(end + 16);
-  const entries = [];
-  for (let i = 0; i < count; i += 1) {
-    if (buffer.readUInt32LE(offset) !== 0x02014b50) throw new Error('corrupt zip directory');
-    const method = buffer.readUInt16LE(offset + 10);
-    const compressed = buffer.readUInt32LE(offset + 20);
-    const nameLength = buffer.readUInt16LE(offset + 28);
-    const extraLength = buffer.readUInt16LE(offset + 30);
-    const commentLength = buffer.readUInt16LE(offset + 32);
-    const local = buffer.readUInt32LE(offset + 42);
-    const name = buffer.toString('utf8', offset + 46, offset + 46 + nameLength);
-    const dataStart = local + 30 + buffer.readUInt16LE(local + 26) + buffer.readUInt16LE(local + 28);
-    const raw = buffer.subarray(dataStart, dataStart + compressed);
-    if (method !== 0 && method !== 8) throw new Error('unsupported zip method');
-    if (name.includes('..') || name.startsWith('/')) throw new Error('unsafe zip entry');
-    entries.push({ name, data: method === 0 ? raw : inflateRawSync(raw) });
-    offset += 46 + nameLength + extraLength + commentLength;
-  }
-  return entries;
-}
 
 class Report {
   constructor() { this.checks = []; }
@@ -105,52 +72,6 @@ function gpgVerify(report, id, dir, spec, base) {
   } finally { rmSync(home, { recursive: true, force: true }); }
 }
 
-// Offline Sigstore check: Fulcio chain from the committed trusted root, certificate identity/issuer, and the signature over
-// the SHA256SUMS bytes. It cannot prove Rekor inclusion or TUF-rooted freshness, hence it never reports a full pass.
-const OIDC_ISSUER_OIDS = ['2b0601040183bf300108', '2b0601040183bf300101'];
-function oidcIssuer(der) {
-  for (const oid of OIDC_ISSUER_OIDS) {
-    const at = der.indexOf(Buffer.from(`06${(oid.length / 2).toString(16).padStart(2, '0')}${oid}`, 'hex'));
-    if (at < 0) continue;
-    let p = at + 2 + oid.length / 2;
-    if (der[p] === 0x01) p += 3; // optional critical BOOLEAN
-    if (der[p] !== 0x04) continue;
-    p += 2; // OCTET STRING header (short form)
-    if (der[p] === 0x0c || der[p] === 0x16) return der.toString('utf8', p + 2, p + 2 + der[p + 1]);
-    return der.toString('utf8', p, p + (der[p - 1]));
-  }
-  return null;
-}
-
-function cosignChain(report, dir, manifest, base) {
-  const spec = manifest.opentofu.cosign;
-  const rootPath = path.join(base, spec.trustedRoot.path);
-  if (!existsSync(rootPath) || sha256(readFileSync(rootPath)) !== spec.trustedRoot.sha256) { report.add('opentofu.sums.sigstore-chain', 'FAILED', 'committed Sigstore trusted root differs from the reviewed pin'); return; }
-  try {
-    const leaf = new X509Certificate(Buffer.from(read(dir, spec.certificate.name).toString('utf8').trim(), 'base64'));
-    const signingTime = new Date(leaf.validFrom);
-    const roots = JSON.parse(readFileSync(rootPath, 'utf8')).certificateAuthorities;
-    const authority = roots.find((ca) => new Date(ca.validFor.start) <= signingTime && (!ca.validFor.end || signingTime <= new Date(ca.validFor.end)));
-    if (!authority) throw new Error('no Fulcio authority covers the signing time');
-    const chain = authority.certChain.certificates.map((c) => new X509Certificate(Buffer.from(c.rawBytes, 'base64')));
-    let child = leaf;
-    for (const issuer of chain) {
-      if (!child.checkIssued(issuer) || !child.verify(issuer.publicKey)) throw new Error('certificate chain does not verify');
-      if (signingTime < new Date(issuer.validFrom) || signingTime > new Date(issuer.validTo)) throw new Error('issuer not valid at signing time');
-      child = issuer;
-    }
-    if (!child.verify(child.publicKey)) throw new Error('trust anchor is not self-signed');
-    const identity = leaf.subjectAltName?.split(', ').find((s) => s.startsWith('URI:'))?.slice(4);
-    const issuer = oidcIssuer(leaf.raw);
-    if (identity !== spec.identity || issuer !== spec.issuer) throw new Error('certificate identity or OIDC issuer differs from the reviewed values');
-    const verifier = createVerify('sha256').update(read(dir, manifest.opentofu.sums.name));
-    if (!verifier.verify(leaf.publicKey, Buffer.from(read(dir, spec.signature.name).toString('utf8').trim(), 'base64'))) throw new Error('signature does not verify');
-    report.add('opentofu.sums.sigstore-chain', 'VERIFIED', 'Fulcio chain, release workflow identity, OIDC issuer and signature verified offline; Rekor inclusion and TUF freshness are NOT proven by this check');
-  } catch (error) {
-    report.add('opentofu.sums.sigstore-chain', 'FAILED', error.message);
-  }
-}
-
 function cosignOnline(report, dir, manifest, { cosign, offline }) {
   const id = 'opentofu.sums.sigstore-rekor-tuf';
   const spec = manifest.opentofu.cosign;
@@ -184,7 +105,6 @@ export function verify(dir, options = {}) {
   pinned(report, 'opentofu.sigstore-certificate.pin', dir, tofu.cosign.certificate.name, tofu.cosign.certificate.sha256);
   if (tofuSums) {
     gpgVerify(report, 'opentofu.sums.gpg', dir, tofu, base);
-    cosignChain(report, dir, manifest, base);
     cosignOnline(report, dir, manifest, options);
   }
   const providerSums = pinned(report, 'cloudflare-provider.sums.pin', dir, provider.sums.name, provider.sums.sha256);
@@ -194,19 +114,31 @@ export function verify(dir, options = {}) {
     report.add('cloudflare-provider.zip.sums', sumsLine(providerSums, provider.zip.name) === provider.zip.sha256 ? 'VERIFIED' : 'FAILED', 'zip digest equals the SHA256SUMS entry');
   }
   if (providerSums) gpgVerify(report, 'cloudflare-provider.sums.gpg', dir, provider, base);
-  if (zip) {
-    const lock = readFileSync(path.resolve(base, provider.lockFile), 'utf8');
-    const h1 = zipH1(zip);
-    const declared = [...lock.matchAll(/"(h1:[A-Za-z0-9+/=]+)"/g)].map((m) => m[1]);
-    report.add('cloudflare-provider.lock.h1', declared.includes(h1) && lock.includes(`version     = "${provider.version}"`) ? 'VERIFIED' : 'FAILED', 'provider package h1 hash equals the committed .terraform.lock.hcl entry');
-  }
+  return options.deferPolicy ? report : enforce(report, options);
+}
+
+function enforce(report, options) {
   if (options.requireFull && report.blocked) report.add('policy.require-full', 'FAILED', 'a check is BLOCKED; a full verification is required');
   return report;
 }
 
+// The committed lock must equal what OpenTofu itself computes for the mirrored package.
+function lockCheck(report, manifest, tofuBinary, mirrorDirectory, base) {
+  const provider = manifest.cloudflareProvider;
+  const work = mkdtempSync(path.join(tmpdir(), 'codexia-lock-'));
+  try {
+    writeFileSync(path.join(work, 'main.tf'), `terraform {\n  required_providers {\n    p = {\n      source  = "${provider.address.split('/').slice(1).join('/')}"\n      version = "${provider.version}"\n    }\n  }\n}\n`);
+    const generated = spawnSync(tofuBinary, ['providers', 'lock', `-fs-mirror=${mirrorDirectory}`, `-platform=${manifest.platform}`], { cwd: work, env: { PATH: process.env.PATH, HOME: work, TF_IN_AUTOMATION: '1' }, encoding: 'utf8' });
+    const hashes = (text) => [...text.matchAll(/"(h1:[A-Za-z0-9+/=]+)"/g)].map((m) => m[1]).sort().join();
+    const committed = readFileSync(path.resolve(base, provider.lockFile), 'utf8');
+    const ok = generated.status === 0 && hashes(readFileSync(path.join(work, '.terraform.lock.hcl'), 'utf8')) === hashes(committed) && committed.includes(`version     = "${provider.version}"`);
+    report.add('cloudflare-provider.lock.h1', ok ? 'VERIFIED' : 'FAILED', 'the committed .terraform.lock.hcl equals the hash OpenTofu computes for the mirrored package');
+  } finally { rmSync(work, { recursive: true, force: true }); }
+}
+
 export function mirror(dir, out, options = {}) {
   const manifest = options.manifest ?? loadManifest();
-  const report = verify(dir, options);
+  const report = verify(dir, { ...options, deferPolicy: true });
   if (report.failed) return report;
   if (existsSync(out) && readdirSync(out).length) throw new Error('mirror output directory must be new or empty');
   const tofu = manifest.opentofu;
@@ -221,7 +153,8 @@ export function mirror(dir, out, options = {}) {
   mkdirSync(providerDirectory, { recursive: true });
   copyFileSync(path.join(dir, provider.zip.name), path.join(providerDirectory, provider.zip.name));
   writeFileSync(path.join(out, 'cli.tfrc'), `provider_installation {\n  filesystem_mirror {\n    path    = "${path.join(out, 'providers')}"\n    include = ["${provider.address}"]\n  }\n  direct {\n    exclude = ["${provider.address}"]\n  }\n}\n`);
-  return report;
+  lockCheck(report, manifest, binary, path.join(out, 'providers'), options.supplyDirectory ?? supplyDirectory);
+  return enforce(report, options);
 }
 
 async function fetchRelease(out) {
