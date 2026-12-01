@@ -14,7 +14,7 @@
 // synchronised on observed conditions (provisioner reached, advisory lock held, process exit), never on delays.
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -203,8 +203,7 @@ async function main() {
   run(tofu, ['init', '-input=false'], { cwd: bareDir, env: bareEnv });
   const bare = run(tofu, ['plan', '-input=false'], { cwd: bareDir, env: bareEnv });
   check('enc.no-config-cannot-read-encrypted-state', bare.code !== 0 && /encrypted and can not be read/.test(flat(bare.out)), 'a working directory without encryption configuration refuses the encrypted State');
-  const mode = statSync(passphraseFile).mode & 0o777;
-  observations.push(`OpenTofu does not check the passphrase file mode (${mode.toString(8)} here): Ansible must create it owner-only and Bootstrap must verify owner and mode before running`);
+  observations.push(`OpenTofu does not check the passphrase file mode (0600 here, set by this harness): Ansible must create it owner-only and Bootstrap must verify owner and mode before running`);
 
   // A-3 lock: concurrent apply excluded, observed at the provisioner; SIGKILL releases the session lock.
   const holder = tfBackground(['apply', '-auto-approve', '-input=false', '-var', 'n=lock1'], 'lock');
@@ -245,15 +244,22 @@ async function main() {
   loss.release();
   const lossResult = await bounded(loss.done, 'apply after backend loss');
   const errored = path.join(work, 'errored.tfstate');
-  check('loss.local-state-written', lossResult.code !== 0 && existsSync(errored), 'backend stopped at the provisioner; errored.tfstate left in the working directory');
+  // Open once and read through the descriptor: no check-then-use window on the fallback file.
+  let erroredBytes = null;
+  let erroredMode = 0;
+  try {
+    const fd = openSync(errored, constants.O_RDONLY | constants.O_NOFOLLOW);
+    try { erroredMode = fstatSync(fd).mode & 0o777; erroredBytes = readFileSync(fd); } finally { closeSync(fd); }
+  } catch { /* absent: reported by the check below */ }
+  check('loss.local-state-written', lossResult.code !== 0 && erroredBytes !== null, 'backend stopped at the provisioner; errored.tfstate left in the working directory');
   start();
-  if (existsSync(errored)) {
-    const erroredText = readFileSync(errored, 'utf8');
+  if (erroredBytes !== null) {
+    const erroredText = erroredBytes.toString('utf8');
     check('loss.local-state-encrypted', erroredText.includes('encrypted_data') && !erroredText.includes(marker), 'local fallback state is encrypted');
-    observations.push(`errored.tfstate mode ${(statSync(errored).mode & 0o777).toString(8)} in the working directory: Bootstrap must secure and remove it`);
+    observations.push(`errored.tfstate mode ${erroredMode.toString(8)} in the working directory: Bootstrap must secure and remove it`);
     const recoverDir = path.join(root, 'recover');
     mkdirSync(recoverDir);
-    writeFileSync(path.join(recoverDir, 'terraform.tfstate'), readFileSync(errored));
+    writeFileSync(path.join(recoverDir, 'terraform.tfstate'), erroredBytes);
     writeFileSync(path.join(recoverDir, 'main.tf'), `terraform {\n${encryptionBlock(passphraseFile)}}\n`);
     const recoverEnv = { TF_DATA_DIR: path.join(recoverDir, '.d') };
     run(tofu, ['init', '-input=false'], { cwd: recoverDir, env: recoverEnv });
