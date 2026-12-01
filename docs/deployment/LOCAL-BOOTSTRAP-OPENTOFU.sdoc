@@ -233,3 +233,37 @@ STATEMENT: >>>
 
 [[/SECTION]]
 
+[[SECTION]]
+MID: ad0f202611290000000000000000001a
+UID: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-feasibility
+TITLE: 実装前に確定した技術条件と未実証ゲート
+
+[TEXT]
+MID: ad0f202611290000000000000000001b
+STATEMENT: >>>
+本節は採用済み設計を変更せず、実装が満たすべき**実装条件**と、実サービスでしか閉じない**未実証ゲート**を所有する。実行結果・経過・日付は本節に置かず、PRの検証記録とCI artifactに残す。再現手順は `scripts/verification/infrastructure/state-backend-feasibility.mjs`（実PostgreSQL 17と実OpenTofuを使用、Cloudflare非接続）と同ディレクトリの外部鍵提供プログラムである。
+
+**実装条件**
+
+- `pg` Backendは純Goの `lib/pq` を内蔵し静的実行ファイルである。ホストへlibpq/PostgreSQLクライアントを導入する必要はない。接続文字列は `host=<Unix Socketディレクトリ>` を使い、パスワードは `PGPASSWORD` を子プロセス環境だけに渡す。`.terraform` のBackendキャッシュにパスワードは残らない。
+- State DBの分離は `CONNECT` 権限で成立する。既存Ansibleは `pg_hba` を全DB・全RoleにSCRAMで許可し `REVOKE CONNECT ... FROM PUBLIC` を行わないため、Bで State DB/Role 追加時に製品DBとState DBの双方へ `REVOKE CONNECT ... FROM PUBLIC` とRole別 `GRANT CONNECT` を追加しなければ相互遮断は成立しない。
+- advisory lockはPostgreSQLセッション単位である。並行applyは `Workspace is already locked` で拒否され、`SIGKILL` でもセッション終了によりlockは自動解放される。PostgreSQLの即時再起動はlockを失わせるが、実行中のapplyは継続しStateは保存された。したがってPostgreSQL再起動を伴う窓では host lock による外側の排他を維持し、State lockだけに依存しない。
+- State/Plan暗号化は、`TF_ENCRYPTION`（HCLを環境変数で供給し設定ファイルに鍵を置かない）と `external` 鍵提供プログラムで、DB外の所有者限定ファイルから鍵を供給できる。鍵は argv・環境変数・HCLに現れない。誤鍵・鍵欠落・暗号化設定なし・権限過大の鍵ファイルはいずれも復号前に失敗し、Stateを変更しない。保存Planも暗号化される。暗号化は**最初のState書込みより前**に有効化する。平文Stateを一度でも保存するとPostgreSQLのWALに平文が残る。
+- Backend接続断で書込みに失敗するとOpenTofuは作業ディレクトリへ `errored.tfstate` を退避する。内容は暗号化されるがmodeは緩く、`tofu state push` は暗号化済みファイルを直接読めない。復旧は別の空ローカルディレクトリで同じ暗号化設定のまま `state pull` し、その出力を `state push` する。退避ファイルとその復号出力は機密として所有者限定の一時領域に置き、確認後に消去する。
+- State DB欠損は `database does not exist` で失敗閉鎖し、OpenTofuはDBを自動作成しない。空のState DBを再作成すると既存資源も全て新規作成と計画されるため、`apply` の前に実資源の観測とimportを必須とする既存設計を維持する。
+- OpenTofuのCLI出力はprovider schemaの `sensitive` 指定に依存して伏字になる。Bootstrapは標準出力・標準エラー・planテキストを秘密を含み得るものとして扱い、そのままログ・CI artifact・永続領域へ保存しない。検証では `sensitive` 入力を平文のまま出力した例（`terraform_data` の `output`）を確認した。
+- `cloudflare/cloudflare` Providerをファイルシステムミラーで導入できる（OpenTofu Registry非依存）。この場合 `.terraform.lock.hcl` にはローカル計算の `h1:` ハッシュのみが入り、Registry由来の `zh:` は入らない。配布物のchecksum・署名はBootstrap Releaseの検証で担保する。
+- Providerのschema上、`service_token_tag` は `cloudflare_zero_trust_access_policy`（共有・再利用policy）のinclude/exclude/requireにのみ存在し、`cloudflare_zero_trust_access_application` の埋込policyには存在しない。tag認可は専用policy resourceで表現し、applicationは `policies[].id` で参照する。`include` はOR、`require` はAND、`exclude` はNOTであり、Service Tokenの `tags` は `map(string)` で更新時に全置換される。`client_secret` はcomputed・sensitiveである。
+- `cf` は公式CLI（`cloudflare/cf`）で、npmの `latest` は release candidate のみ（安定版なし）。固定版helpにはDevice Flow login、`accounts tokens permission-groups list`、`accounts tokens create`（`--policies`、`--expires-on`）、`accounts tokens delete`、`accounts tokens verify`、`accounts tokens roll` がある。Accountの非対話指定は `CLOUDFLARE_ACCOUNT_ID` のみでグローバルの `--account` フラグはない。成功応答は標準出力のJSONで `--json` はない。keyringのない端末ではOAuth資格情報の平文ファイル保存が警告される。`CLOUDFLARE_API_TOKEN` が環境にあるとOAuthではなくそのtokenが使われる。
+
+**未実証ゲート（実Cloudflare・対象VMでしか閉じない。閉じるまでB以降はこの前提を実装に固定しない）**
+
+- 公式 `cf` のDevice Flow完了、`account_api_tokens:create` grantの実付与、実permission groupの取得と最小権限の決定、有限期限Account API Tokenの発行、**token plaintextが応答JSONのどのフィールドに含まれるか**（固定版の静的metadataには応答schemaがない）、Providerへの受渡しとAPI到達、失効と失効後の拒否。keyring不可のVMでOAuth資格情報の平文保存を許容できるかは未確定であり、隔離プロファイル内の保存と終了時の消去を実証してから採否を決める。
+- 各Cloudflare資源（Tunnel・ingress・DNS・Access application・専用policy・Service Token・Worker route・空の通常Worker）の実create/read/update/import、replacement境界、同一ID/AUDの維持、drift検出と再適用no-op。宣言外policyの関連付け解除と共有policy本体の無変更、Service Token tagの他repo/用途tokenの拒否、policyが既に `reusable` として扱われる条件、ingressのcatch-all要件、Tunnel用CNAME target形式、通常Workerの空構成とVersion/Deploymentを管理しないことの実害。
+- Ubuntu 26.04 x86-64 実機での全導入物の実行、Ansible/Mitogenの実host経路、対象VMのPodman上PostgreSQL 17へのUnix Socket接続（Podman bind mountされたsocketの権限を含む）、並行applyと host lock の順序の実測、PostgreSQL再起動中のapply継続時にlockを失った区間の扱い。
+- 固定版Providerの署名（公開鍵未取得のためchecksumのみ確認）とOpenTofu署名のFulcio/Rekor連鎖の検証。
+
+`cf` の固定は[LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 依存規約]の「`beta`・release candidateを標準採用しない」の例外にあたるため、実装PRで安定版が公開されていればそれを採用し、公開されていなければrelease candidateの版・阻害条件・解消条件を設計変更として承認してから固定する。
+<<<
+
+[[/SECTION]]
