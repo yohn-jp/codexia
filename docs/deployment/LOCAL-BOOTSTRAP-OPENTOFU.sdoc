@@ -236,7 +236,7 @@ STATEMENT: >>>
 [[SECTION]]
 MID: ad0f202611290000000000000000001a
 UID: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-feasibility
-TITLE: 実装前に確定した技術条件と未実証ゲート
+TITLE: 技術成立性から導出した実装条件と工程別ゲート
 
 [TEXT]
 MID: ad0f202611290000000000000000001b
@@ -266,13 +266,14 @@ STATEMENT: >>>
 - 既存PostgreSQLコンテナ（socketディレクトリを `999:999:755` にマップし、SCRAMのみの `pg_hba` を用いる）に対し、ホストの非特権ユーザーがUnix SocketでSCRAM接続できる。コンテナ初回起動ではentrypointの一時サーバーが先にホスト側socketで応答し得るため、準備完了の判定は初期化完了後の常駐サーバーを待つ（Ansibleの待機を含む）。
 - host lock を先、State lock を後に取得する。host lock は既存と同じ `flock -xn` で保持し、獲得できない操作者はOpenTofuに到達せずState lockにも触れない。host lock を迂回した実行はState lockが拒止する。PostgreSQLのクラッシュ再起動でState lockは失われ host lock だけが残るため、host lock保持中のapplyでは再起動後に継続を再観測する。tofuが `SIGKILL` されても、その子プロセス（provisioner等）が host lock の記述子を保持し続け得るため、子プロセスの終了を待つか終了させてから host lock を再取得する。
 
-**受入ゲート（実環境・対象VMでしか閉じないもの。閉じるまでB以降はこの前提を実装に固定しない）**
+**工程別の検証・承認ゲート**
 
-- Ubuntu 26.04 x86-64 の専用VM上で、systemd/Quadlet、Podman 5系、read-onlyルートでのsecret mount、既存Ansible `host → secrets → base` の実適用、Podman上PostgreSQL 17のUnix Socket接続、host lock → State lock の順序を実測する。
-- 別の有効Token＋一致Tagの認可境界、複数includeのOR拡大が無いこと、実SSH/Tunnel接続、製品認証の受入、Import後のno-op化、Secretを再取得できない場合の個別rotationの実動作、権限グループの必要十分性を実測する。
-- 固定版Providerの署名（公開鍵の入手経路を含む）、OpenTofuと `cf` のprovenanceのtransparency log（Rekor）とTUF信頼根を含む検証、`cf` のrelease candidate例外承認、OAuth平文保存の許容承認を完了する。
+- A（技術成立性）：公式CLIから短命Tokenを発行してProviderで利用できること、資源の宣言的管理、標準暗号化、PostgreSQL 17のUnix Socket・権限分離・排他・復旧の成立性を確認する。実装を要する受入項目は後続工程へ引き渡す。部分成立・未実証を全項目PASSと表示しない。
+- B（IaC実装）：固定版Providerの署名（公開鍵の入手経路を含む）、OpenTofuのprovenance・Rekor・TUF信頼根の検証、Provider lock、HCL、DB/Role分離、Import後のno-op化とSecret不復元時の安全停止を実装・検証する。実Cloudflareでしか証明できない境界はFへ引き渡す。Bの着手はcfの例外承認や製品認証の実証を前提としない。
+- C〜D（共通配備経路・ローカルBootstrap）：既存Ansible host → secrets → base、systemd/Quadlet、read-onlyルートのsecret mount、host lock → State lock、資格情報の寿命・消去を実装し、利用可能な隔離環境で検証する。cfの固定・実運用経路への組込み前にprovenance・Rekor・TUF検証、RC例外承認（安定版がない場合）、OAuth平文保存の許容承認を完了する。承認されていない方式を正式運用しない。
+- F（総合受入）：Ubuntu 26.04 x86-64専用VM、Podman 5系、systemd/Quadlet、read-only secret mount、Ansible実適用、PostgreSQL 17の実Unix Socket・排他・復旧、別の有効Token＋一致Tag、複数includeのOR拡大がないこと、権限グループの必要十分性、Import後のno-op、Secret不復元時の個別rotation、実SSH/Tunnel接続、製品認証を実測する。実装工程で取得した同等の証拠は再利用する。
 
-運用者の手動試験や文書PRのCI成功は証拠の一部であり、技術成立性の最終承認ではない。未了のゲートが残る限り、Bの本番実装は開始しない。実施できない項目はBLOCKEDとして残し、全項目PASSと表示しない。
+技術成立性の確認は正式運用の承認ではない。後続工程の検証をAの着手・完了条件に逆流させない。旧経路の撤去は代替経路の適格性確認後に限り、未了の受入ゲートがある状態で正式運用へ移行しない。実施不能項目はBLOCKEDとして保持する。
 
 `cf` の固定は[LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 依存規約]の「`beta`・release candidateを標準採用しない」の例外にあたるため、実装PRで安定版が公開されていればそれを採用し、公開されていなければrelease candidateの版・阻害条件・解消条件を設計変更として承認してから固定する。
 <<<
