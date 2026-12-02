@@ -232,6 +232,57 @@ export async function changeInfrastructure(lock, config, { variables = {}, allow
 }
 
 /**
+ * Adopt observed real resources into the State with OpenTofu's own `import` (never a create). One transaction under
+ * the caller's host lock: credentials and State checks → init → readable State → every import is for an address whose
+ * existence and id were observed and whose import ID carries that exact id → `tofu import` → the State must now match
+ * the observation. Nothing is planned or applied here: residual differences go through `changeInfrastructure`.
+ */
+export async function importObservedResources(lock, config, { variables = {}, approvedTarget, observation, imports } = {}) {
+  assert.ok(lock?.held?.(), 'A State import requires the host lock');
+  assertObservationTarget({ approvedTarget, observation });
+  assert.ok(Array.isArray(imports) || typeof imports === 'function', 'Invalid import list');
+  assertStateCredentials(config.serviceHome);
+  assertNoErroredState(config.workingDirectory);
+  const identityVariables = { account_id: approvedTarget.accountId, zone_id: approvedTarget.zoneId };
+  for (const [name, expected] of Object.entries(identityVariables)) {
+    assert.ok(!(name in variables) || variables[name] === expected, `The ${name} variable differs from the approved target`);
+  }
+  return withPrivateDirectory('codexia-tofu-', async directory => {
+    const { env } = openSession(config, path.join(directory, 'data'));
+    const run = async args => {
+      const result = await execTofu({ lock, config, args, env });
+      assertNoErroredState(config.workingDirectory);
+      return result;
+    };
+    const vars = variableArguments({ ...variables, ...identityVariables });
+    const init = await run(['init', '-input=false', '-lockfile=readonly']);
+    if (init.code !== 0) throw new Error('OpenTofu initialisation failed: ' + init.stderr.split('\n')[0]);
+    const read = async () => {
+      const pulled = await run(['state', 'pull']);
+      if (pulled.code !== 0) throw new Error('State is unreadable (missing database, key or credentials): nothing was imported');
+      return pulled.stdout.trim() === '' ? null : JSON.parse(pulled.stdout);
+    };
+    const before = await read();
+    const recorded = stateResourceIds(before);
+    // A function derives the list from the observation and the State actually read under this lock.
+    const list = typeof imports === 'function' ? imports(observation, before) : imports;
+    assert.ok(Array.isArray(list) && list.every(item => nonEmpty(item?.address) && nonEmpty(item?.importId)), 'Invalid import list');
+    assert.equal(new Set(list.map(item => item.address)).size, list.length, 'An address may be imported once');
+    for (const { address, importId } of list) {
+      assert.ok(address in observation.existing, `Import ${address} is not backed by an observation of the real resource`);
+      assert.ok(importId.endsWith('/' + String(observation.existing[address])), `Import ID of ${address} does not carry the observed resource id`);
+    }
+    const pending = list.filter(({ address }) => !recorded.has(address));
+    for (const { address, importId } of pending) {
+      const imported = await run(['import', '-input=false', ...vars, address, importId]);
+      if (imported.code !== 0) throw new Error(`OpenTofu import of ${address} failed; observe before any retry`);
+    }
+    assertStateBoundToObservation({ state: pending.length === 0 ? before : await read(), observation });
+    return { status: pending.length === 0 ? 'NOOP' : 'IMPORTED', imported: pending.map(item => item.address) };
+  });
+}
+
+/**
  * Re-adopt a retained `errored.tfstate`: the same lineage, a newer serial and the same State database / working
  * directory, otherwise nothing is pushed (never forced). The result still requires a reviewed
  * `changeInfrastructure` against real resources before anything is applied.
