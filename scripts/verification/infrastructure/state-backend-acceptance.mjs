@@ -148,7 +148,7 @@ const harnessTarget = { accountId: 'probe-account', zoneId: 'probe-zone' };
 const observationFrom = (state, absent = []) => ({ target: harnessTarget, existing: Object.fromEntries(stateResourceIds(state)), absent });
 const observeReal = (absent = []) => { const pulled = tf(['state', 'pull']).out.trim(); return observationFrom(pulled === '' ? { resources: [] } : JSON.parse(pulled), absent); };
 const engine = (options = {}) => withHostLock(stateDirectory, (lock) => changeInfrastructure(lock, engineConfig(), { contract: engineContract, approvedTarget: harnessTarget,
-  observe: options.observe ?? (async () => observeReal(options.allow?.create ?? [])), ...options }));
+  observe: options.observe ?? (async () => observeReal(options.allow?.create ?? [])), confirm: async () => true, ...options }));
 const attempt = async (promise) => { try { return { result: await promise }; } catch (error) { return { error }; } };
 // Wait for a fault-injection gate, failing at once (with the reason) if the engine run ended before reaching it.
 const gateReached = (run, name) => Promise.race([waitFor(`${name} gate reached`, () => existsSync(path.join(flags, `${name}.reached`))), run.then((outcome) => { throw new Error(`engine run ended before ${name}: ${outcome.error?.message ?? outcome.result?.status}`); })]);

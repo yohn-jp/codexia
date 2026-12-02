@@ -26,7 +26,7 @@
     - name: Reject unsupported or obsolete deployment operations
       ansible.builtin.assert:
         that:
-          - codexia_stage in ['inspect', 'bootstrap', 'host', 'secrets', 'base', 'auth-runtime', 'deploy', 'deploy-lifecycle-fixture', 'restore-drill']
+          - codexia_stage in ['inspect', 'bootstrap', 'connector', 'host', 'secrets', 'base', 'auth-runtime', 'deploy', 'deploy-lifecycle-fixture', 'restore-drill']
         fail_msg: Select a supported operation from the Ansible inventory example.
 
     - name: Require local execution for a restore drill
@@ -130,6 +130,10 @@
           become_user: "{{ codexia_service_user }}"
           environment: "{{ service_runtime_env }}"
       when: codexia_stage == 'bootstrap' and codexia_expected_absent_database is defined
+
+    - name: Install the management Tunnel connector from the approved IaC credential
+      ansible.builtin.include_tasks: connector.yml
+      when: codexia_stage == 'connector'
 
     - name: Converge canonical database, networks, volumes and the closed publication gate
       ansible.builtin.include_tasks:
