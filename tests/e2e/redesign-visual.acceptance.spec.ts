@@ -1,19 +1,19 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import type { Page } from "@playwright/test";
-import { expect, test } from "./author-oauth-fixture";
-import { manuscriptEditor, openRevisionHistory } from "./postgres-fixture";
-import { buildManuscript, createDocument, type CreatedDocument } from "./visual-manuscript-fixture";
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { Page } from '@playwright/test';
+import { expect, test } from './author-oauth-fixture';
+import { manuscriptEditor, openRevisionHistory } from './postgres-fixture';
+import { buildManuscript, createDocument, type CreatedDocument } from './visual-manuscript-fixture';
 
-async function selectTheme(page: Page, mode: "light" | "dark" | "paper"): Promise<void> {
-  await page.getByLabel("外観").selectOption(mode);
+async function selectTheme(page: Page, mode: 'light' | 'dark' | 'paper'): Promise<void> {
+  await page.getByLabel('外観').selectOption(mode);
 }
 
-test("renders and exercises the full Quiet Page authoring surfaces", async ({ page, authorizeAuthor }, testInfo) => {
+test('renders and exercises the full Quiet Page authoring surfaces', async ({ page, authorizeAuthor }, testInfo) => {
   test.setTimeout(180_000);
-  const captureDirectory = process.env.CODEXIA_UI_REVIEW_CAPTURE_DIR ?? testInfo.outputPath("ui-review");
+  const captureDirectory = process.env.CODEXIA_UI_REVIEW_CAPTURE_DIR ?? testInfo.outputPath('ui-review');
   await mkdir(captureDirectory, { recursive: true });
   await page.addInitScript(() => {
     const windowWithMetrics = window as Window & {
@@ -30,15 +30,19 @@ test("renders and exercises the full Quiet Page authoring surfaces", async ({ pa
     const vitals = {
       lcpMs: null as number | null,
       cls: 0,
-      shifts: [] as Array<{ startTime: number; value: number; sources: Array<{ node: string; previousRect: DOMRectReadOnly; currentRect: DOMRectReadOnly }> }>,
+      shifts: [] as Array<{
+        startTime: number;
+        value: number;
+        sources: Array<{ node: string; previousRect: DOMRectReadOnly; currentRect: DOMRectReadOnly }>;
+      }>,
     };
     windowWithMetrics.__codexiaVitals = vitals;
     try {
-      new PerformanceObserver((list) => {
+      new PerformanceObserver(list => {
         const latest = list.getEntries().at(-1);
         if (latest) vitals.lcpMs = latest.startTime;
-      }).observe({ type: "largest-contentful-paint", buffered: true });
-      new PerformanceObserver((list) => {
+      }).observe({ type: 'largest-contentful-paint', buffered: true });
+      new PerformanceObserver(list => {
         for (const entry of list.getEntries()) {
           const shift = entry as PerformanceEntry & {
             hadRecentInput?: boolean;
@@ -55,44 +59,49 @@ test("renders and exercises the full Quiet Page authoring surfaces", async ({ pa
                 let element = node instanceof Element ? node : node?.parentElement;
                 const parts: string[] = [];
                 for (let depth = 0; element && depth < 4; depth += 1, element = element.parentElement) {
-                  parts.push(`${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""}${typeof element.className === "string" && element.className.trim() ? `.${element.className.trim().split(/\\s+/u).join(".")}` : ""}`);
+                  parts.push(
+                    `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ''}${typeof element.className === 'string' && element.className.trim() ? `.${element.className.trim().split(/\\s+/u).join('.')}` : ''}`,
+                  );
                 }
-                return { node: parts.join(" <- "), previousRect, currentRect };
+                return { node: parts.join(' <- '), previousRect, currentRect };
               }),
             });
           }
         }
-      }).observe({ type: "layout-shift", buffered: true });
+      }).observe({ type: 'layout-shift', buffered: true });
     } catch {
       // Unsupported performance entries remain null and are recorded as unavailable.
     }
   });
   const performanceRecords: Array<Record<string, unknown>> = [];
   const interactionMeasurementsMs: Record<string, number> = {};
-  const measureSince = async (mark: string): Promise<number> => page.evaluate((name) => {
-    const start = performance.getEntriesByName(`${name}:start`, "mark").at(-1);
-    return start ? Math.round(performance.now() - start.startTime) : -1;
-  }, mark);
+  const measureSince = async (mark: string): Promise<number> =>
+    page.evaluate(name => {
+      const start = performance.getEntriesByName(`${name}:start`, 'mark').at(-1);
+      return start ? Math.round(performance.now() - start.startTime) : -1;
+    }, mark);
   const capturePerformance = async () => {
     const record = await page.evaluate(() => {
-      const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
-      const resources = performance.getEntriesByType("resource") as PerformanceResourceTiming[];
+      const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+      const resources = performance.getEntriesByType('resource') as PerformanceResourceTiming[];
       const origin = window.location.origin;
-      const ownResources = resources.filter((entry) => entry.name.startsWith(origin));
-      const bundle = ownResources.filter((entry) => new URL(entry.name).pathname.includes("/assets/index-"));
-      const vitals = (window as Window & {
-        __codexiaVitals?: {
-          lcpMs: number | null;
-          cls: number;
-          shifts: Array<{
-            startTime: number;
-            value: number;
-            sources: Array<{ node: string; previousRect: DOMRectReadOnly; currentRect: DOMRectReadOnly }>;
-          }>;
-        };
-      }).__codexiaVitals;
+      const ownResources = resources.filter(entry => entry.name.startsWith(origin));
+      const bundle = ownResources.filter(entry => new URL(entry.name).pathname.includes('/assets/index-'));
+      const vitals = (
+        window as Window & {
+          __codexiaVitals?: {
+            lcpMs: number | null;
+            cls: number;
+            shifts: Array<{
+              startTime: number;
+              value: number;
+              sources: Array<{ node: string; previousRect: DOMRectReadOnly; currentRect: DOMRectReadOnly }>;
+            }>;
+          };
+        }
+      ).__codexiaVitals;
       return {
-        mode: "desktop",
+        mode: 'desktop',
         viewport: { width: window.innerWidth, height: window.innerHeight },
         domContentLoadedMs: navigation ? Math.round(navigation.domContentLoadedEventEnd) : null,
         loadEventEndMs: navigation ? Math.round(navigation.loadEventEnd) : null,
@@ -108,96 +117,108 @@ test("renders and exercises the full Quiet Page authoring surfaces", async ({ pa
     performanceRecords.push(record);
   };
   await page.setViewportSize({ width: 1440, height: 900 });
-  const { project, firstScene } = await buildManuscript(page, "desktop", authorizeAuthor);
+  const { project, firstScene } = await buildManuscript(page, 'desktop', authorizeAuthor);
   const network = await page.context().newCDPSession(page);
-  await network.send("Network.enable");
-  await network.send("Network.setCacheDisabled", { cacheDisabled: true });
-  await authorizeAuthor("desktop", page, { path: `/desktop/projects/${project.id}/scenes/${firstScene.id}` });
+  await network.send('Network.enable');
+  await network.send('Network.setCacheDisabled', { cacheDisabled: true });
+  await authorizeAuthor('desktop', page, { path: `/desktop/projects/${project.id}/scenes/${firstScene.id}` });
   await expect(manuscriptEditor(page)).toBeVisible();
   await capturePerformance();
 
-  await selectTheme(page, "light");
-  await expect(page.getByRole("button", { name: "執筆" })).toHaveAttribute("aria-pressed", "true");
-  await page.screenshot({ path: join(captureDirectory, "after-desktop-writing.png") });
+  await selectTheme(page, 'light');
+  await expect(page.getByRole('button', { name: '執筆' })).toHaveAttribute('aria-pressed', 'true');
+  await page.screenshot({ path: join(captureDirectory, 'after-desktop-writing.png') });
   await page.setViewportSize({ width: 1024, height: 768 });
   await expect(manuscriptEditor(page)).toBeVisible();
-  await page.screenshot({ path: join(captureDirectory, "after-desktop-writing-1024.png") });
+  await page.screenshot({ path: join(captureDirectory, 'after-desktop-writing-1024.png') });
   await page.setViewportSize({ width: 1440, height: 900 });
 
-  await page.locator(".pg-editor-command-menu > summary").click();
+  await page.locator('.pg-editor-command-menu > summary').click();
   await openRevisionHistory(page);
-  await expect(page.getByRole("region", { name: "Revision履歴" })).toContainText("羅針盤");
-  await page.getByText("最新版との違い", { exact: true }).click();
-  await expect(page.locator(".pg-revision-diff-preview")).toContainText("まだ誰にも読まれていない海図");
-  await page.locator(".pg-revision-diff-preview").scrollIntoViewIfNeeded();
-  await page.screenshot({ path: join(captureDirectory, "after-desktop-revisions.png") });
+  await expect(page.getByRole('region', { name: 'Revision履歴' })).toContainText('羅針盤');
+  await page.getByText('最新版との違い', { exact: true }).click();
+  await expect(page.locator('.pg-revision-diff-preview')).toContainText('まだ誰にも読まれていない海図');
+  await page.locator('.pg-revision-diff-preview').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(captureDirectory, 'after-desktop-revisions.png') });
   await openRevisionHistory(page);
 
-  await page.evaluate(() => performance.mark("desktop-research:start"));
-  await page.getByRole("button", { name: "調査" }).click();
+  await page.evaluate(() => performance.mark('desktop-research:start'));
+  await page.getByRole('button', { name: '調査' }).click();
   await expect(page.locator('.st-workspace[data-preset="research"]')).toBeVisible();
   await expect(page.locator('[data-workspace-panel="inspector"]')).toBeVisible();
-  interactionMeasurementsMs.desktopResearchPreset = await measureSince("desktop-research");
-  await page.screenshot({ path: join(captureDirectory, "after-desktop-research.png") });
-  await selectTheme(page, "dark");
-  await page.screenshot({ path: join(captureDirectory, "after-desktop-research-dark.png") });
-  await selectTheme(page, "light");
+  interactionMeasurementsMs.desktopResearchPreset = await measureSince('desktop-research');
+  await page.screenshot({ path: join(captureDirectory, 'after-desktop-research.png') });
+  await selectTheme(page, 'dark');
+  await page.screenshot({ path: join(captureDirectory, 'after-desktop-research-dark.png') });
+  await selectTheme(page, 'light');
 
-  await page.evaluate(() => performance.mark("desktop-review:start"));
-  await page.getByRole("button", { name: "レビュー" }).click();
+  await page.evaluate(() => performance.mark('desktop-review:start'));
+  await page.getByRole('button', { name: 'レビュー' }).click();
   await expect(page.locator('.st-workspace[data-preset="review"]')).toBeVisible();
   await expect(page.locator('[data-workspace-panel="review"]')).toBeVisible();
-  await expect(page.locator('[data-workspace-panel="review"]')).toContainText("凪");
-  interactionMeasurementsMs.desktopReviewPreset = await measureSince("desktop-review");
-  await page.screenshot({ path: join(captureDirectory, "after-desktop-review.png") });
-  await selectTheme(page, "dark");
-  await page.screenshot({ path: join(captureDirectory, "after-desktop-review-dark.png") });
-  await selectTheme(page, "light");
+  await expect(page.locator('[data-workspace-panel="review"]')).toContainText('凪');
+  interactionMeasurementsMs.desktopReviewPreset = await measureSince('desktop-review');
+  await page.screenshot({ path: join(captureDirectory, 'after-desktop-review.png') });
+  await selectTheme(page, 'dark');
+  await page.screenshot({ path: join(captureDirectory, 'after-desktop-review-dark.png') });
+  await selectTheme(page, 'light');
 
-  await page.getByRole("button", { name: "執筆" }).click();
-  await selectTheme(page, "paper");
-  await page.screenshot({ path: join(captureDirectory, "after-desktop-paper.png") });
-  await selectTheme(page, "dark");
-  await page.screenshot({ path: join(captureDirectory, "after-desktop-dark.png") });
+  await page.getByRole('button', { name: '執筆' }).click();
+  await selectTheme(page, 'paper');
+  await page.screenshot({ path: join(captureDirectory, 'after-desktop-paper.png') });
+  await selectTheme(page, 'dark');
+  await page.screenshot({ path: join(captureDirectory, 'after-desktop-dark.png') });
 
-  await writeFile(join(captureDirectory, "performance.json"), JSON.stringify({
-    method: "Local Chromium headless navigation timing; lab evidence, not field Core Web Vitals.",
-    observations: performanceRecords,
-    interactions: interactionMeasurementsMs,
-  }, null, 2) + "\n");
+  await writeFile(
+    join(captureDirectory, 'performance.json'),
+    JSON.stringify(
+      {
+        method: 'Local Chromium headless navigation timing; lab evidence, not field Core Web Vitals.',
+        observations: performanceRecords,
+        interactions: interactionMeasurementsMs,
+      },
+      null,
+      2,
+    ) + '\n',
+  );
 });
 
-test("outline preserves database sibling order and reveals a navigated document", async ({ page, authorizeAuthor }) => {
+test('outline preserves database sibling order and reveals a navigated document', async ({ page, authorizeAuthor }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  const { project, firstScene, author } = await buildManuscript(page, "desktop", authorizeAuthor);
+  const { project, firstScene, author } = await buildManuscript(page, 'desktop', authorizeAuthor);
   const url = `/api/v1/persistence/projects/${project.id}/documents`;
   const list = async () => {
     const response = await author.fetch(url);
     expect(response.ok()).toBe(true);
-    return (await response.json() as { documents: Array<CreatedDocument & { title: string; parentId: string | null; orderKey: string }> }).documents;
+    return ((await response.json()) as { documents: Array<CreatedDocument & { title: string; parentId: string | null; orderKey: string }> })
+      .documents;
   };
   const parentId = (await list()).find(document => document.id === firstScene.id)!.parentId!;
-  const a = await createDocument(author, project.id, { kind: "scene", parentId, title: "同順A", orderKey: "04", markdown: "同順の原稿A" });
-  const b = await createDocument(author, project.id, { kind: "scene", parentId, title: "同順B", orderKey: "04", markdown: "同順の原稿B" });
+  const a = await createDocument(author, project.id, { kind: 'scene', parentId, title: '同順A', orderKey: '04', markdown: '同順の原稿A' });
+  const b = await createDocument(author, project.id, { kind: 'scene', parentId, title: '同順B', orderKey: '04', markdown: '同順の原稿B' });
   const siblingsBefore = (await list()).filter(document => document.parentId === parentId);
   const ties = siblingsBefore.filter(document => document.id === a.id || document.id === b.id);
   expect(ties).toHaveLength(2);
-  const renamed = new Map([[ties[0]!.id, "ZZZ同順"], [ties[1]!.id, "AAA同順"]]);
+  const renamed = new Map([
+    [ties[0]!.id, 'ZZZ同順'],
+    [ties[1]!.id, 'AAA同順'],
+  ]);
   for (const document of ties) {
     const response = await author.fetch(`${url}/${document.id}/metadata`, {
-      method: "PATCH",
+      method: 'PATCH',
       headers: { Origin: author.origin },
       data: { expectedVersion: document.version, title: renamed.get(document.id) },
     });
     expect(response.ok(), await response.text()).toBe(true);
   }
   const persisted = await list();
-  expect(persisted.filter(document => document.parentId === parentId).map(document => document.id))
-    .toEqual(siblingsBefore.map(document => document.id));
+  expect(persisted.filter(document => document.parentId === parentId).map(document => document.id)).toEqual(
+    siblingsBefore.map(document => document.id),
+  );
   const expected = siblingsBefore.map(document => renamed.get(document.id) ?? document.title);
-  const other = persisted.find(document => document.title === "一　青い目録")!;
+  const other = persisted.find(document => document.title === '一　青い目録')!;
   await page.reload();
-  await authorizeAuthor("desktop", page, { continueCurrentPage: true });
+  await authorizeAuthor('desktop', page, { continueCurrentPage: true });
   await expect(manuscriptEditor(page)).toBeVisible();
   // Bind UI rows to the actual persisted IDs, not whitespace-normalized names.
   const outline = page.locator('[data-workspace-panel="outline"]');
@@ -206,28 +227,35 @@ test("outline preserves database sibling order and reveals a navigated document"
   const select = (id: string) => outline.locator(`${rowSelector(id)} > .pg-outline-row > .pg-outline-document`);
   const toggle = outline.locator(`${rowSelector(parentId)} > .pg-outline-row > .pg-outline-toggle`);
   await expect(row(parentId)).toBeVisible();
-  await expect(outline.locator(`${rowSelector(parentId)} > .pg-document-children > li > .pg-outline-row > .pg-outline-document > span`)).toHaveText(expected);
+  await expect(
+    outline.locator(`${rowSelector(parentId)} > .pg-document-children > li > .pg-outline-row > .pg-outline-document > span`),
+  ).toHaveText(expected);
   await select(other.id).click();
   await expect(manuscriptEditor(page)).toBeVisible();
-  await expect(select(other.id)).toHaveAttribute("aria-current", "page");
+  await expect(select(other.id)).toHaveAttribute('aria-current', 'page');
   await toggle.click();
   await expect(select(firstScene.id)).toHaveCount(0);
   await page.goBack();
-  await expect(select(firstScene.id)).toHaveAttribute("aria-current", "page");
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  await expect(manuscriptEditor(page)).toContainText("誰かが選ばなかった未来");
+  await expect(select(firstScene.id)).toHaveAttribute('aria-current', 'page');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(manuscriptEditor(page)).toContainText('誰かが選ばなかった未来');
   // Explicit collapse of the current branch does not change the selected manuscript.
   await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect(manuscriptEditor(page)).toContainText("誰かが選ばなかった未来");
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(manuscriptEditor(page)).toContainText('誰かが選ばなかった未来');
 });
 
-test("Core benchmark browser worker measures the redesigned manuscript and persisted receipts", async () => {
-  test.skip(process.env.CODEXIA_PROFILE !== "core" || !process.env.CODEXIA_CI_REPORT_DIR,
-    "The Core CI browser lane owns the disposable benchmark smoke database.");
+test('Core benchmark browser worker measures the redesigned manuscript and persisted receipts', async () => {
+  // The dedicated Core CI browser lane owns its disposable benchmark smoke database.
+  // biome-ignore lint/suspicious/noSkippedTests: this benchmark is owned by the Core CI lane.
+  test.skip(
+    process.env.CODEXIA_PROFILE !== 'core' || !process.env.CODEXIA_CI_REPORT_DIR,
+    'The Core CI browser lane owns the disposable benchmark smoke database.',
+  );
   test.setTimeout(240_000);
-  const { stdout } = await promisify(execFile)(process.execPath, ["scripts/performance/ci-browser-smoke.mjs"], {
-    timeout: 220_000, maxBuffer: 4 * 1024 * 1024,
+  const { stdout } = await promisify(execFile)(process.execPath, ['scripts/performance/ci-browser-smoke.mjs'], {
+    timeout: 220_000,
+    maxBuffer: 4 * 1024 * 1024,
   });
-  expect(stdout).toContain("PostgreSQL browser benchmark smoke passed");
+  expect(stdout).toContain('PostgreSQL browser benchmark smoke passed');
 });
