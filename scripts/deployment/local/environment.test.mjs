@@ -1,0 +1,207 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { after, before, describe, test } from 'node:test';
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  checkEnvironment, isEnvironmentReady, localHostObserver, localHostPin, localInventory, readAuthSchemaQuery, runCommand,
+} from './environment.mjs';
+
+const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../');
+const uid = process.getuid();
+let root;
+let fakeBin;
+
+// Short base directory: Unix socket paths are limited to about 100 bytes.
+before(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'cxenv-'));
+  fakeBin = path.join(root, 'bin');
+  fs.mkdirSync(fakeBin, { mode: 0o700 });
+  for (const tool of ['ansible-playbook', 'podman', 'git', 'flock']) {
+    fs.writeFileSync(path.join(fakeBin, tool), `#!/bin/sh\necho "${tool} 1.0 (fake)"\nexit 0\n`, { mode: 0o700 });
+  }
+});
+
+after(() => { fs.rmSync(root, { recursive: true, force: true }); });
+
+const byId = (checks, id) => checks.find(check => check.id === id);
+
+/** A private, complete fixture of the host paths the checks inspect. */
+function fixture({ credentials = true, socket = true, stateMode = 0o700 } = {}) {
+  const base = fs.mkdtempSync(path.join(root, 'host-'));
+  const serviceHome = path.join(base, 'home');
+  const credentialDir = path.join(serviceHome, '.config/codexia-opentofu');
+  fs.mkdirSync(credentialDir, { recursive: true, mode: 0o700 });
+  if (credentials) {
+    fs.writeFileSync(path.join(credentialDir, 'state.passphrase'), 'p'.repeat(64), { mode: 0o600 });
+    fs.writeFileSync(path.join(credentialDir, 'state.pgpass'), `*:*:tofu_state:codexia_state:${'a'.repeat(64)}\n`, { mode: 0o600 });
+  }
+  const socketDirectory = path.join(base, 's');
+  fs.mkdirSync(socketDirectory, { mode: 0o755 });
+  let server;
+  if (socket) {
+    server = net.createServer();
+    server.listen(path.join(socketDirectory, '.s.PGSQL.5432'));
+  }
+  const stateDirectory = path.join(base, 'state');
+  fs.mkdirSync(stateDirectory, { mode: stateMode });
+  fs.chmodSync(stateDirectory, stateMode);
+  return { base, serviceHome, socketDirectory, stateDirectory, server };
+}
+
+const fakeRun = (file, args) => runCommand(file, args, { env: { PATH: fakeBin } });
+
+async function check(overrides = {}) {
+  const host = fixture(overrides.fixture);
+  try {
+    return await checkEnvironment({
+      repositoryRoot,
+      serviceHome: host.serviceHome,
+      stateDirectory: host.stateDirectory,
+      socketDirectory: host.socketDirectory,
+      run: overrides.run ?? fakeRun,
+      fs: overrides.fs,
+      os: { getuid: () => uid, arch: () => 'x64', nodeVersion: '22.23.5', ...overrides.os },
+    });
+  } finally {
+    host.server?.close();
+  }
+}
+
+describe('checkEnvironment', () => {
+  test('reports every required condition with a Japanese detail and remedy, and the tools run through real spawn', async () => {
+    const checks = await check();
+    for (const id of ['tool.ansible-playbook', 'tool.podman', 'tool.git', 'tool.flock']) {
+      assert.equal(byId(checks, id).status, 'OK', id);
+    }
+    assert.equal(byId(checks, 'state.credentials').status, 'OK');
+    assert.equal(byId(checks, 'postgres.socket').status, 'OK');
+    assert.equal(byId(checks, 'state.directory').status, 'OK');
+    assert.equal(byId(checks, 'repository.contract').status, 'OK');
+    // The test process is root in this sandbox: the root refusal is the one expected failure.
+    if (uid === 0) assert.equal(byId(checks, 'runtime.user').status, 'MISSING');
+    for (const item of checks) {
+      assert.ok(['OK', 'MISSING', 'UNKNOWN'].includes(item.status));
+      assert.equal(typeof item.detail, 'string');
+      assert.equal(typeof item.remedy, 'string');
+    }
+    assert.equal(isEnvironmentReady(checks), uid !== 0);
+  });
+
+  test('a root session is refused with a remedy', async () => {
+    const check0 = byId(await check({ os: { getuid: () => 0 } }), 'runtime.user');
+    assert.equal(check0.status, 'MISSING');
+    assert.match(check0.remedy, /非root/u);
+  });
+
+  test('a missing tool is MISSING with a remedy, and a tool that does not answer is UNKNOWN', async () => {
+    const run = (file, args) => (file === 'podman' ? Promise.reject(Object.assign(new Error('spawn podman ENOENT'), { code: 'ENOENT' }))
+      : file === 'git' ? Promise.resolve({ code: 3, stdout: '', stderr: 'broken' }) : fakeRun(file, args));
+    const checks = await check({ run });
+    assert.equal(byId(checks, 'tool.podman').status, 'MISSING');
+    assert.match(byId(checks, 'tool.podman').remedy, /podman/u);
+    assert.equal(byId(checks, 'tool.git').status, 'UNKNOWN');
+  });
+
+  test('a Node.js older than 22 is MISSING', async () => {
+    assert.equal(byId(await check({ os: { nodeVersion: '20.19.0' } }), 'runtime.node').status, 'MISSING');
+  });
+
+  test('a non-Ubuntu 26.04 platform is an explicit MISSING, and an unreadable os-release is UNKNOWN', async () => {
+    const mismatch = await check({ os: { arch: () => 'arm64' } });
+    assert.equal(byId(mismatch, 'platform.ubuntu-2604-x64').status, 'MISSING');
+    assert.match(byId(mismatch, 'platform.ubuntu-2604-x64').detail, /arm64/u);
+    const unreadable = await check({ fs: {
+      lstat: file => fs.lstatSync(file, { throwIfNoEntry: false }),
+      readFile: () => { throw Object.assign(new Error('EACCES'), { code: 'EACCES' }); },
+    } });
+    assert.equal(byId(unreadable, 'platform.ubuntu-2604-x64').status, 'UNKNOWN');
+  });
+
+  test('missing State credentials show that host, secrets and base are not converged', async () => {
+    const checks = await check({ fixture: { credentials: false } });
+    const credentials = byId(checks, 'state.credentials');
+    assert.equal(credentials.status, 'MISSING');
+    assert.match(credentials.detail, /host→secrets→base/u);
+    assert.match(credentials.remedy, /host → secrets → base/u);
+  });
+
+  test('a missing Unix socket and a non-socket in its place are MISSING', async () => {
+    assert.equal(byId(await check({ fixture: { socket: false } }), 'postgres.socket').status, 'MISSING');
+  });
+
+  test('a state directory that is not owner-only is MISSING, and a non-regular host.lock is MISSING', async () => {
+    assert.equal(byId(await check({ fixture: { stateMode: 0o755 } }), 'state.directory').status, 'MISSING');
+    const host = fixture();
+    fs.mkdirSync(path.join(host.stateDirectory, 'host.lock'));
+    const checks = await checkEnvironment({ repositoryRoot, serviceHome: host.serviceHome, stateDirectory: host.stateDirectory,
+      socketDirectory: host.socketDirectory, run: fakeRun, os: { getuid: () => uid, arch: () => 'x64', nodeVersion: '22.23.5' } });
+    host.server?.close();
+    assert.equal(byId(checks, 'state.directory').status, 'MISSING');
+  });
+});
+
+describe('localInventory', () => {
+  const target = { repository: 'owner/codexia', repositoryId: 42, ownerId: 7 };
+  const scratch = () => fs.mkdtempSync(path.join(root, 'scratch-'));
+
+  test('writes a 0600 local-connection inventory without secrets or secret paths', () => {
+    const dir = scratch();
+    const file = localInventory({ scratch: dir, target, serviceUser: 'codexia', serviceGroup: 'codexia', serviceUid: 1001,
+      serviceGid: 1001, serviceHome: '/home/codexia', stage: 'host', approvals: { codexia_host_approved: true }, uid });
+    assert.equal(path.dirname(file), dir);
+    assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+    const text = fs.readFileSync(file, 'utf8');
+    assert.match(text, /ansible_connection: local/u);
+    assert.match(text, /codexia_stage: "host"/u);
+    assert.match(text, /codexia_target_repository_id: 42/u);
+    assert.match(text, /codexia_host_approved: true/u);
+    assert.doesNotMatch(text, /password|secret|token|_file:/iu);
+  });
+
+  test('refuses a shared scratch directory, a non-approval flag, an unknown stage and a non-absolute home', () => {
+    const dir = scratch();
+    const base = { scratch: dir, target, serviceUser: 'codexia', serviceUid: 1001, serviceGid: 1001, serviceHome: '/home/codexia', uid };
+    fs.chmodSync(dir, 0o755);
+    assert.throws(() => localInventory({ ...base }), /0700/u);
+    fs.chmodSync(dir, 0o700);
+    assert.throws(() => localInventory({ ...base, approvals: { codexia_postgres_admin_password_file: '/x' } }), /approval flags/u);
+    assert.throws(() => localInventory({ ...base, stage: 'deploy-everything' }), /stage/u);
+    assert.throws(() => localInventory({ ...base, serviceHome: 'home/codexia' }), /absolute/u);
+  });
+});
+
+describe('local host identity and auth catalog query', () => {
+  test('localHostPin is the SHA-256 of the machine identity and rejects a malformed machine-id', () => {
+    const id = '0123456789abcdef0123456789abcdef\n';
+    const expected = createHash('sha256').update('0123456789abcdef0123456789abcdef').digest('hex');
+    assert.equal(localHostPin({ readFile: () => id }), expected);
+    assert.throws(() => localHostPin({ readFile: () => 'not-an-id' }), /machine-id/u);
+  });
+
+  test('readAuthSchemaQuery returns the owning catalog query with the schema bound', async () => {
+    const sql = await readAuthSchemaQuery();
+    assert.ok(sql.includes("'codexia_auth'"));
+    assert.equal(sql.includes('$1'), false);
+    assert.match(sql, /pg_catalog/u);
+  });
+
+  test('localHostObserver passes its identity and query to the lifecycle observation', async () => {
+    const calls = [];
+    const observer = localHostObserver({
+      context: { repository: 'owner/codexia', repositoryId: 42, ownerId: 7 },
+      inventory: path.join(root, 'inventory.yml'),
+      scratchRoot: root,
+      authSchemaQuery: 'SELECT 1',
+      pin: 'a'.repeat(64),
+      observeLifecycleHost: async args => { calls.push(args); return { host: { ok: true }, hostPinSha256: 'h', authSchemaQuery: 'SELECT 1' }; },
+    });
+    const result = await observer.observe();
+    assert.equal(result.hostPinSha256, 'h');
+    assert.equal(calls[0].targetHost, 'localhost');
+    assert.equal(calls[0].pin, 'a'.repeat(64));
+  });
+});

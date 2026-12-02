@@ -81,9 +81,9 @@ if (args[0] === 'env') {
 }
 if (args[0] === 'leak') { process.stderr.write('SECRET-XYZ internal detail'); process.exit(1); }
 if (args[0] === 'reject') { process.stderr.write('HTTP 401 SECRET-XYZ'); process.exit(1); }
-if (args[0] === 'hang') { setTimeout(() => {}, 60000); }
-if (args[0] === 'big') { process.stdout.write('x'.repeat(17 * 1024 * 1024)); process.exit(0); }
-process.exit(3);
+if (args[0] === 'hang') { setInterval(() => {}, 1000); }
+else if (args[0] === 'big') { process.stdout.write('x'.repeat(17 * 1024 * 1024)); }
+else { process.exit(3); }
 `;
 
 /** @returns {{ spawn: Function, calls: Array<{ command: string, args: string[] }> }} */
