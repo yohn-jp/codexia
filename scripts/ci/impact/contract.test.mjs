@@ -347,7 +347,8 @@ test('profile callers start from plan and independent reusable profile graphs ca
     const caller = workflow.jobs[`profile_${profile}`];
     assert.deepEqual(caller.needs, ['plan']);
     assert.equal(caller.with.profile, profile);
-    assert.deepEqual(profileWorkflow.jobs.browser.needs, ['build']);
+    assert.deepEqual(profileWorkflow.jobs.browser.needs, ['build', 'browser-runtime']);
+    assert.equal(profileWorkflow.jobs['browser-runtime'].needs, undefined);
   }
   assert.ok(workflow.jobs.certification.needs.includes('profile_core'));
   assert.ok(workflow.jobs.certification.needs.includes('profile_full'));
@@ -394,13 +395,20 @@ test('browser groups retain immutable runtime and restore the exact producer bef
   const { chromium: chromiumDigest } = PLAYWRIGHT_IMAGE_DIGESTS;
   assert.deepEqual(Object.keys(PLAYWRIGHT_IMAGE_DIGESTS), ['chromium']);
   assert.match(chromiumDigest, /^sha256:[0-9a-f]{64}$/u);
-  assert.equal(browser.container.image, 'ghcr.io/yohn-jp/codexia/playwright-ubuntu-chromium@' + chromiumDigest);
-  assert.equal(browser.container.options, '--init --ipc=host');
-  assert.deepEqual(browser.container.credentials, {
-    username: '${{ github.actor }}',
-    password: '${{ secrets.GITHUB_TOKEN }}',
-  });
-  assert.equal(browser.permissions.packages, 'read');
+  const runtime = profileWorkflow.jobs['browser-runtime'];
+  assert.equal(browser.container, undefined);
+  assert.equal(runtime.permissions.packages, 'read');
+  assert.equal(browser.permissions.packages, undefined);
+  const pack = runtime.steps.find(step => step.id === 'pack');
+  assert.equal(pack.env.SOURCE_IMAGE, 'ghcr.io/yohn-jp/codexia/playwright-ubuntu-chromium@' + chromiumDigest);
+  assert.match(pack.run, /mksquashfs/u);
+  const download = browser.steps.find(step => step.name === 'Download exact Chromium SquashFS producer artifact');
+  const mount = browser.steps.find(step => step.name === 'Verify and mount read-only Chromium SquashFS');
+  assert.equal(download.with['artifact-ids'], '${{ needs.browser-runtime.outputs.artifact-id }}');
+  assert.equal(mount.env.EXPECTED_DIGEST, '${{ needs.browser-runtime.outputs.digest }}');
+  assert.ok(mount.run.indexOf('sha256sum --check') < mount.run.indexOf('sudo mount'));
+  assert.match(mount.run, /loop,ro,nodev,nosuid/u);
+  assert.deepEqual(browser.services.postgres.ports, ['127.0.0.1:5432:5432']);
   assert.equal(browser.env.CODEXIA_CI_BROWSER_GROUP, '${{ matrix.group }}');
   assert.equal(browser.env.CODEXIA_PLAYWRIGHT_IMAGE_DIGEST, chromiumDigest);
   const diagnostics = browser.steps.find(step => step.uses?.startsWith('actions/upload-artifact@') && step.with.name.startsWith('playwright-failure-'));
@@ -417,7 +425,7 @@ test('browser groups retain immutable runtime and restore the exact producer bef
   assert.ok(runnerIndex < diagnosticsIndex && diagnosticsIndex < reportIndex);
   const runner = readFileSync(new URL('../execution/group.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(runner, /(?:apt(?:-get)?\s|playwright install|--with-deps)/);
-  assert.equal(browser.if, "needs.build.result == 'success' && inputs.browser != '[]'");
+  assert.equal(browser.if, "needs.build.result == 'success' && needs.browser-runtime.result == 'success' && inputs.browser != '[]'");
   const restore = browser.steps.find(step => step.id === 'restore-profile');
   assert.ok(restore);
   assert.match(restore.run, /profile-artifact\.mjs restore/);

@@ -8,11 +8,11 @@ const canonicalJobs = new Set(Object.keys(VERIFICATION_GROUPS));
  * @param {unknown} name */
 export function normalizeVerificationJobName(name) {
   if (typeof name !== 'string') return null;
-  if (canonicalJobs.has(name)) return name;
+  if (canonicalJobs.has(name) || /^browser-runtime-(core|full)$/u.test(name)) return name;
   const match = /^profile-(core|full) \/ (.+)$/u.exec(name);
   if (!match) return null;
   const [, profile, child] = match;
-  if (child && (child === `build-${profile}` ||
+  if (child && (child === `build-${profile}` || child === `browser-runtime-${profile}` ||
       (child.startsWith(`browser-${profile}-`) && canonicalJobs.has(child)))) return child;
   return null;
 }

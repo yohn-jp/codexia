@@ -222,8 +222,9 @@ function taskEnvironment(task, group, runtime) {
     }
   }
   if (task.startsWith('browser-')) {
-    Object.assign(env, { CODEXIA_E2E_DATABASE_URL: 'postgres://codexia:codexia@postgres:5432/codexia_test',
-      CODEXIA_PLAYWRIGHT_IMAGE_DIGEST: browserRuntimeRequirements(group).imageDigest });
+    Object.assign(env, { CODEXIA_E2E_DATABASE_URL: 'postgres://codexia:codexia@127.0.0.1:5432/codexia_test',
+      CODEXIA_PLAYWRIGHT_IMAGE_DIGEST: browserRuntimeRequirements(group).imageDigest,
+      PLAYWRIGHT_BROWSERS_PATH: '<verified-squashfs-mount>', CODEXIA_CHROMIUM_SQUASHFS_SHA256: '<same-run-producer-sha256>' });
     if (task.endsWith('-passkey-bootstrap')) env.CODEXIA_PASSKEY_ACCEPTANCE = '1';
   }
   for (const [key, value] of Object.entries(taskOverrides(task))) {
@@ -245,6 +246,7 @@ function taskProducerRecipe(task, swiftToolchain, goToolchain) {
   }
   const external = [];
   if (task.startsWith('unit-') || task.startsWith('browser-') || Object.hasOwn(CONFORMANCE_TASKS, task)) external.push(POSTGRES_CI_IMAGE);
+  if (task.startsWith('browser-')) external.push(browserRuntimeRequirements(group).imageDigest, 'chromium-squashfs:zstd-level1-block262144');
   if (task === 'http-conformance') external.push('python:3.12', 'tests/conformance/http/requirements.lock.txt');
   if (task === 'mcp-conformance') external.push('tests/conformance/mcp/package-lock.json');
   if (task === 'biome-ci') external.push('@biomejs/biome@2.6.8');
@@ -261,7 +263,7 @@ function taskProducerRecipe(task, swiftToolchain, goToolchain) {
   if (swiftToolchain) external.push(`${swiftToolchain.url}#sha256=${swiftToolchain.sha256}`);
   if (goToolchain) external.push(`go:${goToolchain.version}`, `golangci-lint:${goToolchain.golangciLint.version}#sha256=${goToolchain.golangciLint.sha256}`);
   return { group, task, prerequisites: [...new Set(prerequisites)].sort(), external,
-    runnerClass: group.startsWith('browser-') ? 'pinned-playwright-container' : 'ubuntu-24.04' };
+    runnerClass: group.startsWith('browser-') ? 'ubuntu-24.04-pinned-chromium-squashfs' : 'ubuntu-24.04' };
 }
 
 function readGit(root, ...args) {

@@ -45,6 +45,7 @@ export function readVerifyGraph(source, profileSource) {
     const nested = parseWorkflowGraph(nestedSource);
     const build = nested.find(job => job.id === 'build');
     const browser = nested.find(job => job.id === 'browser');
+    const runtime = nested.find(job => job.id === 'browser-runtime');
     if (!build?.template || !browser?.template || !browser.needs.includes('build')) {
       throw new Error('Unrecognized Verify profile dependency graph');
     }
@@ -61,8 +62,10 @@ export function readVerifyGraph(source, profileSource) {
       const prefix = `profile-${profile} / `;
       graph.push({ id: `${caller.id}_build`, family: caller.id,
         template: prefix + nestedName(build.template), needs: [...callerNeeds] });
+      if (runtime) graph.push({ id: `${caller.id}_browser-runtime`, family: caller.id,
+        template: prefix + nestedName(runtime.template), needs: [...callerNeeds] });
       graph.push({ id: `${caller.id}_browser`, family: caller.id,
-        template: prefix + nestedName(browser.template), needs: [`${caller.id}_build`] });
+        template: prefix + nestedName(browser.template), needs: browser.needs.map(id => `${caller.id}_${id}`) });
       graph.push({ id: `${caller.id}_legacy_build`, family: caller.id,
         template: `build-${profile}`, needs: ['plan'] });
       for (const group of Object.keys(VERIFICATION_GROUPS).filter(name => name.startsWith(`browser-${profile}-`))) {
