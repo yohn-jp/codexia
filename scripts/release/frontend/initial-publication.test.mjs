@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { createDeploymentEdge, runInitialWorkerUpload } from './initial-publication.mjs';
 import { publishInitialFrontend } from '../../deployment/bootstrap/publish-frontend.mjs';
+import { initialFrontendPublisher, normalFrontendPublisher } from '../../deployment/engine/ports.mjs';
 
 const origin = 'https://deploy.example.com';
 const accountId = 'a'.repeat(32);
@@ -61,7 +62,7 @@ function fixture() {
       return newVersion;
     },
     readInitialWorkerAssets: async digest => {
-      assert.equal(digest, artifactDigest);
+      assert.equal(digest, state.expectedDigest ?? artifactDigest);
       return certifiedAssets();
     },
     uploadInitialVersion: async ({ workerId: targetWorker, tag, assets }) => {
@@ -541,4 +542,52 @@ test('first Worker upload stops on an HTTP redirect before forwarding credential
     },
   }), { message: 'Cloudflare asset upload session response could not be verified' });
   assert.deepEqual(requests, [{ url: workerPath + '/assets-upload-session', method: 'POST', authorization: 'Bearer worker-secret' }]);
+});
+
+// The engine's real Frontend adapters against the same Cloudflare API fake: R5 (no Backend) and R8 (running Backend).
+const verifiedArchive = Buffer.from('verified frontend archive');
+const verifiedSha = createHash('sha256').update(verifiedArchive).digest('hex');
+const admittedFrontend = identity => ({ target: { repository: 'example-org/codexia', repositoryId: 321, ownerId: 123 },
+  frontend: { identity, archive: Uint8Array.from(verifiedArchive), archiveSha256: verifiedSha } });
+
+test('engine adapter R8: an ordinary update is staged and promoted only over a running Backend and an existing version', async () => {
+  const f = fixture();
+  const publish = normalFrontendPublisher({ edge: f.client, observeEdge: () => f.client.observeLifecycle({ backendExpected: true }) });
+  const admitted = admittedFrontend({ ...enrollmentCandidate.identity });
+  assert.deepEqual(await publish({ admitted }), { deployed: true });
+  assert.equal(f.state.activeVersion, newVersion);
+  assert.deepEqual(f.writes.map(({ method, auth }) => [method, auth]), [['POST', 'Bearer worker-secret']]);
+  assert.equal(f.state.uploadTag, 'frontend-' + verifiedSha);
+  // no running Backend: this is not an ordinary update and nothing is uploaded or promoted
+  const initial = fixture();
+  initial.state.backendAbsent = true;
+  const refused = normalFrontendPublisher({ edge: initial.client, observeEdge: () => initial.client.observeLifecycle({ backendExpected: false }) });
+  await assert.rejects(refused({ admitted }), /running Backend/u);
+  assert.equal(initial.state.uploadCount, 0);
+  assert.deepEqual(initial.writes, []);
+  // bytes that no longer match the verified digest are never staged
+  const tampered = { ...admitted, frontend: { ...admitted.frontend, archive: Uint8Array.from(Buffer.from('other')) } };
+  const again = fixture();
+  await assert.rejects(normalFrontendPublisher({ edge: again.client, observeEdge: () => again.client.observeLifecycle({ backendExpected: true }) })({ admitted: tampered }),
+    /changed after verification/u);
+  assert.equal(again.state.uploadCount, 0);
+});
+
+test('engine adapter R5: the owner-enrollment publication of the first version needs no Backend and records its release', async () => {
+  const f = await enrollmentFixture({ empty: true });
+  f.state.expectedDigest = 'sha256:' + verifiedSha;
+  const records = [];
+  const publish = initialFrontendPublisher({ edge: f.client, observeEdge: f.observe, recordRelease: async record => records.push(record), assertCurrentSource: async () => {},
+    producer: { artifactDigest: verifiedSha, runId: 80, producerAttempt: 2, artifactId: 70 } });
+  const admitted = admittedFrontend({ ...enrollmentCandidate.identity });
+  assert.deepEqual(await publish({ admitted }), { deployed: true, releaseTag: 'frontend-v1.2.3' });
+  assert.equal(f.state.activeVersion, newVersion);
+  assert.equal(records.length, 1);
+  // the same R5 adapter refuses a running Backend: ordinary updates use the other adapter
+  const running = fixture();
+  running.state.expectedDigest = 'sha256:' + verifiedSha;
+  const observeRunning = () => running.client.observeLifecycle({ backendExpected: true });
+  await assert.rejects(initialFrontendPublisher({ edge: running.client, observeEdge: observeRunning, recordRelease: async () => {}, assertCurrentSource: async () => {},
+    producer: { artifactDigest: verifiedSha, runId: 80, producerAttempt: 2, artifactId: 70 } })({ admitted }), /protected canonical ingress|no ordinary API writer/u);
+  assert.deepEqual(running.writes, []);
 });

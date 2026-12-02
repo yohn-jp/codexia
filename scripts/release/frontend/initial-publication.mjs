@@ -428,6 +428,23 @@ export function createDeploymentEdge({
     });
   }
 
+  // Ordinary update: a staged candidate replaces the existing Worker version while the Backend serves traffic. The
+  // same version promotion and ingress/Worker boundary checks as owner enrollment, with the Backend expected live.
+  async function deployNormalVersion({ observed, staged, artifactDigest }) {
+    assert.ok(observed?.workerId && observed.routesReady && observed.backend && observed.deployment?.versionId,
+      'An ordinary Frontend update requires a running Backend and an existing Worker version');
+    await assertWorkerArtifact({ ...staged, artifactDigest, initialWorkerId: observed.workerId });
+    const fromVersionId = observed.deployment.versionId;
+    const toVersionId = staged.versionId;
+    return promoteVersion({ fromVersionId, toVersionId }, async after => {
+      const current = await observeLifecycle({ backendExpected: true });
+      assert.ok(current.routesReady && current.ingressDigest === observed.ingressDigest &&
+        current.workerId === observed.workerId, 'Canonical ingress changed during Frontend publication');
+      if (!after) assert.deepEqual(current.deployment, observed.deployment, 'Approved Worker deployment changed before publication');
+      else assert.equal(current.deployment?.versionId, toVersionId, 'Frontend Worker version changed after publication');
+    });
+  }
+
   async function observeIngress({ lifecycle = false } = {}) {
     const policyIds = [authorPolicyId, ciPolicyId, sshPolicyId];
     assert.ok(policyIds.every(id => uuid.test(id)) && new Set(policyIds).size === policyIds.length &&
@@ -604,7 +621,7 @@ export function createDeploymentEdge({
     return { ...after, frontendState, frontend, backend };
   }
 
-  return { observeLifecycle, observeIngress, observeDeployment, stage, assertStaged, assertWorkerArtifact, deployForOwnerEnrollment };
+  return { observeLifecycle, observeIngress, observeDeployment, stage, assertStaged, assertWorkerArtifact, deployForOwnerEnrollment, deployNormalVersion };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
