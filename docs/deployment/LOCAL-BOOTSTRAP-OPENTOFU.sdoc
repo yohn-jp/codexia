@@ -278,6 +278,34 @@ STATEMENT: >>>
 [[/SECTION]]
 
 [[SECTION]]
+MID: ad0f2026120300000000000000000001
+UID: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-entry
+TITLE: ローカルBootstrap入口の実装契約
+
+[TEXT]
+MID: ad0f2026120300000000000000000002
+STATEMENT: >>>
+正規の入口は `scripts/deployment/local/bootstrap.mjs`（`doctor`・`plan`・`run`）であり、専用VM上で非root運用者が起動する一時プロセスである。入口は対話と制御だけを所有し、配備の判定・排他・段階遷移は共通配備エンジン、Cloudflare資源は OpenTofu、VM構成は既存Ansibleに委ねる。独自のCloudflare CRUD・State管理・ロック・retryを持たない。
+
+| 責務 | 配置 | 契約 |
+| --- | --- | --- |
+| 環境確認 | `environment.mjs` | 読取りのみ。非root、Node、Ansible、Podman、flock、State資格、Unix Socketを確認し、不足は理由と次の操作を日本語で示す |
+| 認定Release | `release.mjs` | 署名付きManifest（`codexia-bootstrap-release/v1`）の署名・sha256・repository/owner identity・Backend OCI digest・Frontend archiveを検証し、作業ツリーが署名済みmainと一致しない場合は停止する。検証器の省略はできず、取得したFrontend archiveのバイト列をそのままエンジンへ渡す |
+| cf実行環境 | `cf-runtime.mjs` | 固定版cfの供給元・署名検証、隔離プロファイル、固定版のrelease candidateとOAuth資格の平文保存に対する承認記録（`deploy/opentofu/supply/cf-approval.json`）。承認が記録されるまでcfを起動できない。承認は実装者が代行しない |
+| 認証・資格 | `cloudflare-session.mjs` | `cf auth login --device`、Account/Zone実観測、用途別の最小権限・有限期限Account API Token、検証、失効。OAuth内部資格の読取りと手動Token貼付は存在しない。終了時に発行した全Tokenを失効し、確認できないものは未知として報告する |
+| 実資源観測・import | `cloudflare-observer.mjs` | 読取専用のCloudflare観測。同定が複数・不明・別ownershipなら停止する。不在と観測失敗を区別する |
+| OpenTofu配布物 | `toolchain.mjs` | 固定版OpenTofuとProviderを供給検証して配置する。検証できない（BLOCKED）場合は使用しない |
+| 承認 | `approvals.mjs` | 承認は対象のdigestに拘束される。対話は表示したdigestの先頭8桁の入力、非対話は `--approve <gate>@<digest>` の完全一致だけで、包括承認はない |
+| 制御 | `session.mjs` | 環境確認 → Release検証 → 対象確認 → 実観測 → Plan提示 → 単一段階の承認 → エンジン実行 → 結果（`VERIFIED`・`FAILED`・`UNKNOWN`・`NOT_RUN`）と次の操作 |
+
+段階の承認は混用しない。R4の承認でR5を、R5の承認でR6を実行しない。各段階は新しい実観測から作った別のPlanとdigestで承認する。実行後に次の段階が観測されても自動で続行せず、運用者が再度起動する。R6は実際に観測したOwner登録済みの状態でのみ計画され、承認ウィンドウを伴う。Cloudflare資源の収束は `cloudflare-change` として別に承認し、host lockの下でエンジンのOpenTofu取引（既存資源のimport → 保存Plan → 計画審査 → 同一Planのapply → 再観測）だけで実行する。通常更新（R8）はインフラ変更が不要ならOpenTofuを実行しない。
+
+状態は永続台帳に持たない。中断後の再実行は常に実観測から始まり、収束済みの段階はスキップされる。cfのOAuthプロファイルと一時Tokenは処理ごとの隔離領域にあり、終了時に失効・消去される。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
 MID: ad0f2026112900000000000000000014
 UID: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-tools
 TITLE: 依存管理・供給網・実装移行

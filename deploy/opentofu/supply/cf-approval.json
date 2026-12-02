@@ -1,0 +1,14 @@
+{
+  "format": "codexia-cf-approval/v1",
+  "releaseCandidate": {
+    "approved": false,
+    "version": "1.0.0-rc.6",
+    "approvedBy": "",
+    "reference": ""
+  },
+  "oauthPlaintextStorage": {
+    "approved": false,
+    "approvedBy": "",
+    "reference": ""
+  }
+}
