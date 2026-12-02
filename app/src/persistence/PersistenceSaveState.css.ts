@@ -1,4 +1,5 @@
 import { style } from '@vanilla-extract/css';
+import { themeVars } from '../theme.css';
 
 /** Save-state disclosure in the editor header. The summary shows the protection state; the detail explains it. */
 export const summary = style({
@@ -6,15 +7,15 @@ export const summary = style({
   display: 'flex',
   alignItems: 'center',
   paddingInline: '8px',
-  border: '1px solid var(--folio-edge)',
+  border: `1px solid ${themeVars.folioEdge}`,
   borderRadius: '4px',
-  color: 'var(--muted)',
+  color: themeVars.muted,
   cursor: 'pointer',
   whiteSpace: 'nowrap',
   selectors: {
     'details[open] > &': { justifySelf: 'end' },
-    'details[data-state="saved"] > &': { color: 'var(--success)' },
-    'details[data-state="uncertain"] > &': { color: 'var(--error-text)' },
+    'details[data-state="saved"] > &': { color: themeVars.success },
+    'details[data-state="uncertain"] > &': { color: themeVars.errorText },
   },
 });
 
@@ -24,7 +25,7 @@ export const root = style({
   justifyItems: 'end',
   gap: '0.25rem',
   flex: '0 0 auto',
-  color: 'var(--muted)',
+  color: themeVars.muted,
   fontSize: '11px',
   textAlign: 'right',
   selectors: {
@@ -39,10 +40,10 @@ export const detail = style({
   maxBlockSize: 'min(40dvh, 20rem)',
   overflow: 'auto',
   padding: '8px 12px',
-  border: '1px solid var(--folio-edge)',
+  border: `1px solid ${themeVars.folioEdge}`,
   borderRadius: '4px',
-  background: 'var(--paper)',
-  boxShadow: 'var(--shadow-popover)',
+  background: themeVars.paper,
+  boxShadow: themeVars.shadowPopover,
 });
 
 export const detailText = style({ margin: '3px 0', fontSize: '11px', lineHeight: '1.4' });

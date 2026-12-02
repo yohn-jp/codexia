@@ -1,23 +1,37 @@
-import { globalStyle } from '@vanilla-extract/css';
-import './theme.css';
 import type { CSSProperties } from '@vanilla-extract/css';
+import { createVar, fallbackVar, globalStyle } from '@vanilla-extract/css';
+import { themeVars } from './theme.css';
+
+export const editorTypographyVars = {
+  fontFamily: createVar('editor-font-family'),
+  fontSize: createVar('editor-font-size'),
+  letterSpacing: createVar('editor-letter-spacing'),
+  lineHeight: createVar('editor-line-height'),
+} as const;
+export const readerTypographyVars = {
+  fontFamily: createVar('reader-font-family'),
+  fontSize: createVar('reader-font-size'),
+  letterSpacing: createVar('reader-letter-spacing'),
+  lineHeight: createVar('reader-line-height'),
+} as const;
+export const readerMaxWidth = createVar('reader-max-width');
 
 globalStyle(':root', {
-  fontFamily: 'var(--manuscript-sans)',
+  fontFamily: themeVars.manuscriptSans,
   lineHeight: '1.5',
-  color: 'var(--ink)',
-  background: 'var(--page-bg)',
+  color: themeVars.ink,
+  background: themeVars.pageBg,
   fontSynthesis: 'none',
   textRendering: 'optimizeLegibility',
 });
 globalStyle('*', { boxSizing: 'border-box' });
 globalStyle('html, body, #root', { minWidth: '320px', minHeight: '100%', margin: '0' });
 globalStyle('#root', { display: 'flow-root' });
-globalStyle('body', { minHeight: '100vh', color: 'var(--ink)', background: 'var(--page-bg)' });
+globalStyle('body', { minHeight: '100vh', color: themeVars.ink, background: themeVars.pageBg });
 globalStyle('button, input, textarea', { font: 'inherit' });
 globalStyle(
   'button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, summary:focus-visible, a:focus-visible, [tabindex]:focus-visible',
-  { outline: '3px solid var(--focus-ring)', outlineOffset: '2px' },
+  { outline: `3px solid ${themeVars.focusRing}`, outlineOffset: '2px' },
 );
 // React portals the print document directly to body so print styles must cross the #root boundary.
 globalStyle(
@@ -25,14 +39,14 @@ globalStyle(
   { boxSizing: 'border-box' },
 );
 globalStyle('body > .pg-print-document.print-view', {
-  maxWidth: 'var(--reader-max-width, 960px)',
+  maxWidth: fallbackVar(readerMaxWidth, '960px'),
   margin: '0 auto',
-  fontFamily: 'var(--reader-font-family, var(--manuscript-serif))',
-  fontSize: 'var(--reader-font-size, 12pt)',
-  lineHeight: 'var(--reader-line-height, 1.8)',
-  letterSpacing: 'var(--reader-letter-spacing, 0)',
+  fontFamily: fallbackVar(readerTypographyVars.fontFamily, themeVars.manuscriptSerif),
+  fontSize: fallbackVar(readerTypographyVars.fontSize, '12pt'),
+  lineHeight: fallbackVar(readerTypographyVars.lineHeight, '1.8'),
+  letterSpacing: fallbackVar(readerTypographyVars.letterSpacing, '0'),
 });
-globalStyle('body > .pg-print-document.print-view.is-vertical', { maxHeight: 'var(--reader-max-width, 960px)' });
+globalStyle('body > .pg-print-document.print-view.is-vertical', { maxHeight: fallbackVar(readerMaxWidth, '960px') });
 globalStyle('body > .pg-print-document.print-view', { display: 'none' });
 globalStyle('*, *::before, *::after', {
   '@media': {
@@ -43,7 +57,7 @@ globalStyle('*, *::before, *::after', {
     },
   },
 });
-globalStyle('body', { '@media': { print: { background: 'white' } } });
+globalStyle('body', { '@media': { print: { background: themeVars.printPaper } } });
 globalStyle('.status, .scratch-panel', { '@media': { print: { display: 'none !important' } } });
 globalStyle('body > .pg-print-document.print-view', {
   '@media': {
@@ -53,8 +67,8 @@ globalStyle('body > .pg-print-document.print-view', {
       overflow: 'visible',
       padding: '0',
       border: '0',
-      color: 'black',
-      background: 'white',
+      color: themeVars.printInk,
+      background: themeVars.printPaper,
       whiteSpace: 'pre-wrap',
     },
   },
@@ -63,6 +77,8 @@ globalStyle('body > .pg-print-document.print-view.is-vertical', { '@media': { pr
 globalStyle('html:has(> body > .pg-print-document),\n  body:has(> .pg-print-document)', {
   '@media': { print: { height: 'auto', minHeight: '0', maxHeight: 'none', overflow: 'visible' } },
 });
-globalStyle('body:has(> .pg-print-document)', { '@media': { print: { position: 'static', transform: 'none', background: 'white' } } });
+globalStyle('body:has(> .pg-print-document)', {
+  '@media': { print: { position: 'static', transform: 'none', background: themeVars.printPaper } },
+});
 globalStyle('body:has(> .pg-print-document) > #root', { '@media': { print: { display: 'none !important' } } });
 globalStyle('body > .pg-print-document', { '@media': { print: { maxWidth: 'none', overflowWrap: 'anywhere' } } });

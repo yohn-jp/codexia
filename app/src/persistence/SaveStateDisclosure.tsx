@@ -77,7 +77,7 @@ export function SaveStateDisclosure({
         }
       >
         {saveProtectionLabel(saveProjection, Boolean(pendingSaveForDisplay))}
-        {evidenceLoading && (
+        {Boolean(evidenceLoading) && (
           <span role="status" className="pg-evidence-pending">
             {' '}
             · 根拠を確認中
@@ -110,7 +110,7 @@ export function SaveStateDisclosure({
         <p className={saveState.detailText}>
           確認した版の保存日時 <time dateTime={revisionCreatedAt}>{new Date(revisionCreatedAt).toLocaleString()}</time>
         </p>
-        {pendingSaveForDisplay && (
+        {Boolean(pendingSaveForDisplay) && (
           <p className={saveState.detailText}>
             {saveProjection.save === 'failed' ? '今回の保存結果を確認できません。' : '今回の保存結果を確認しています。'}
             送信後の入力は今回の保存に含まれません。

@@ -73,7 +73,7 @@ export function PersistenceLegacyDraftImport({ targetKey, targetLabel, beforeImp
           {item.draft.projectId} / {item.draft.sceneId}
         </Button>
       ))}
-      {selected && (
+      {selected != null && (
         <section className={previewSection} aria-label="旧Draftのプレビュー">
           <p>移行先: {targetLabel}</p>
           <pre>{selected.draft.text}</pre>
@@ -94,7 +94,7 @@ export function PersistenceLegacyDraftImport({ targetKey, targetLabel, beforeImp
           </Button>
         </section>
       )}
-      {message && <p role="status">{message}</p>}
+      {Boolean(message) && <p role="status">{message}</p>}
     </details>
   );
 }

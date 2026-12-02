@@ -1,6 +1,6 @@
 import { passkeyClient } from '@better-auth/passkey/client';
 import { createAuthClient } from 'better-auth/react';
-import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '../ui/Button';
 import * as styles from './console.css';
 import { authorizeOwnerSetup, completeOwnerSetup, getOwnerSetupStatus, type OwnerSetupStatus, setOwnerSetupProfile } from './setup-client';
@@ -11,6 +11,7 @@ type Step = 'key' | 'profile' | 'passkey';
 import { SetupError } from './setup-client';
 
 export function ConsoleSetup({ consoleUrl }: { readonly consoleUrl: string }) {
+  const uniqueElementId = useId();
   const [status, setStatus] = useState<Status | 'checking' | 'unavailable'>('checking');
   const [step, setStep] = useState<Step>('key');
   const [name, setName] = useState('');
@@ -172,8 +173,8 @@ export function ConsoleSetup({ consoleUrl }: { readonly consoleUrl: string }) {
         : '初回所有者登録';
 
   return (
-    <section className={styles.setup} aria-labelledby="console-title" aria-busy={busy}>
-      <h1 id="console-title" ref={heading} tabIndex={-1} className={styles.heading}>
+    <section className={styles.setup} aria-labelledby={`${uniqueElementId}-console-title`} aria-busy={busy}>
+      <h1 id={`${uniqueElementId}-console-title`} ref={heading} tabIndex={-1} className={styles.heading}>
         {headingText}
       </h1>
       {current === 'checking' && (
@@ -213,7 +214,7 @@ export function ConsoleSetup({ consoleUrl }: { readonly consoleUrl: string }) {
               ? 'PasskeyとOAuthクライアントの準備が完了しました。構築担当者が公開を承認するまでお待ちください。'
               : '所有者のPasskeyを登録しました。Web・iOS・API認証に必要なクライアントの準備状況を確認してください。'}
           </p>
-          {status.sessionConfirmed && <p className={styles.lead}>このブラウザーで登録完了を確認しました。</p>}
+          {Boolean(status.sessionConfirmed) && <p className={styles.lead}>このブラウザーで登録完了を確認しました。</p>}
         </>
       )}
       {current === 'setup-pending' && step === 'key' && (
@@ -225,16 +226,16 @@ export function ConsoleSetup({ consoleUrl }: { readonly consoleUrl: string }) {
             </p>
           )}
           <form className={styles.setupForm} onSubmit={submitKey} autoComplete="off">
-            <label className={styles.setupLabel} htmlFor="setup-key">
+            <label className={styles.setupLabel} htmlFor={`${uniqueElementId}-setup-key`}>
               初期登録キー
             </label>
             <input
-              id="setup-key"
+              id={`${uniqueElementId}-setup-key`}
               className={styles.pageField}
               name="setup-key"
               type="password"
               disabled={busy || !webAuthnSupported}
-              aria-describedby="setup-key-note"
+              aria-describedby={`${uniqueElementId}-setup-key-note`}
               aria-invalid={keyError || undefined}
               required
               autoComplete="off"
@@ -246,7 +247,7 @@ export function ConsoleSetup({ consoleUrl }: { readonly consoleUrl: string }) {
                 setMessage('');
               }}
             />
-            <small id="setup-key-note" className={styles.setupHint}>
+            <small id={`${uniqueElementId}-setup-key-note`} className={styles.setupHint}>
               構築担当者から受け取ったキーを貼り付けてください。有効期限は発行から24時間です。
             </small>
             <Button type="submit" className={styles.setupSubmit} disabled={busy || !webAuthnSupported}>
@@ -259,11 +260,11 @@ export function ConsoleSetup({ consoleUrl }: { readonly consoleUrl: string }) {
         <>
           <p className={styles.lead}>管理コンソールで使用する表示名と連絡先メールアドレスを入力します。</p>
           <form className={styles.setupForm} onSubmit={submitProfile}>
-            <label className={styles.setupLabel} htmlFor="setup-name">
+            <label className={styles.setupLabel} htmlFor={`${uniqueElementId}-setup-name`}>
               表示名
             </label>
             <input
-              id="setup-name"
+              id={`${uniqueElementId}-setup-name`}
               className={styles.pageField}
               autoComplete="name"
               required
@@ -272,11 +273,11 @@ export function ConsoleSetup({ consoleUrl }: { readonly consoleUrl: string }) {
               value={name}
               onChange={event => setName(event.target.value)}
             />
-            <label className={styles.setupLabel} htmlFor="setup-email">
+            <label className={styles.setupLabel} htmlFor={`${uniqueElementId}-setup-email`}>
               連絡先メールアドレス
             </label>
             <input
-              id="setup-email"
+              id={`${uniqueElementId}-setup-email`}
               className={styles.pageField}
               type="email"
               autoComplete="email"
@@ -310,7 +311,7 @@ export function ConsoleSetup({ consoleUrl }: { readonly consoleUrl: string }) {
           </div>
         </>
       )}
-      {message && (
+      {Boolean(message) && (
         <p className={styles.setupError} role="alert">
           {message}
         </p>

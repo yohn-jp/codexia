@@ -1,4 +1,5 @@
 import { style } from '@vanilla-extract/css';
+import { themeVars } from '../theme.css';
 
 /** Manuscript column: the editor panel's centred frame. Its container name is declared by the workspace panel. */
 export const column = style({
@@ -8,7 +9,7 @@ export const column = style({
   width: '100%',
   minBlockSize: '100%',
   padding: 'clamp(4px, 0.4vw, 6px) clamp(24px, 5vw, 76px) 60px',
-  background: 'var(--folio)',
+  background: themeVars.folio,
   '@container': {
     'editor-panel (max-width: 760px)': { paddingInline: 'clamp(0.5rem, 1.6cqi, 0.75rem)' },
   },
@@ -41,4 +42,4 @@ export const manuscriptLabel = style({
   border: '0',
 });
 
-export const hint = style({ margin: '0', color: 'var(--muted)', fontSize: '0.85rem' });
+export const hint = style({ margin: '0', color: themeVars.muted, fontSize: '0.85rem' });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { api, type PersistenceStatus, setOAuthAccessToken } from '../api';
 import { ApiError } from '../api-error';
 import { markApiSessionConfirmed } from '../api-transport';
@@ -18,6 +18,7 @@ import { PersistenceWorkspace } from './PersistenceWorkspace';
 type EntryState = 'checking' | 'signed-out' | 'database' | 'failed';
 
 export function PersistenceEntry() {
+  const uniqueElementId = useId();
   const [state, setState] = useState<EntryState>('checking');
   const [oauthConfig, setOAuthConfig] = useState<OAuthWebConfig | null>(null);
   const [authorScope, setAuthorScope] = useState('owner');
@@ -228,7 +229,7 @@ export function PersistenceEntry() {
             }}
           />
         </div>
-        {consoleNavigationError && (
+        {Boolean(consoleNavigationError) && (
           <div className={navError} role="alert">
             <p className={navErrorText}>{consoleNavigationError}</p>
             <Button type="button" tone="quiet" onClick={() => setConsoleNavigationError('')}>
@@ -236,10 +237,10 @@ export function PersistenceEntry() {
             </Button>
           </div>
         )}
-        {sessionBlocked && (
+        {Boolean(sessionBlocked) && (
           <main className={entry}>
-            <section className={login} aria-labelledby="pg-recheck-title">
-              <h1 className={loginTitle} id="pg-recheck-title">
+            <section className={login} aria-labelledby={`${uniqueElementId}-pg-recheck-title`}>
+              <h1 className={loginTitle} id={`${uniqueElementId}-pg-recheck-title`}>
                 認証・接続を再確認してください
               </h1>
               <p className={loginText} role="alert">
@@ -249,12 +250,12 @@ export function PersistenceEntry() {
               <button type="button" disabled={busy} onClick={() => void inspect()}>
                 再試行
               </button>
-              {oauthConfig && (
+              {Boolean(oauthConfig) && (
                 <button type="button" disabled={busy} onClick={() => void startOAuthSignIn()}>
                   OAuthで再認証
                 </button>
               )}
-              {oauthConfig && (
+              {Boolean(oauthConfig) && (
                 <button type="button" disabled={busy} onClick={() => void completeWebOAuthLogout()}>
                   ログアウトを再試行
                 </button>
@@ -288,9 +289,9 @@ export function PersistenceEntry() {
   if (state === 'failed')
     return (
       <main className={entry}>
-        <section className={login} aria-labelledby="pg-entry-title">
+        <section className={login} aria-labelledby={`${uniqueElementId}-pg-entry-title`}>
           <p className={eyebrow}>Codexia</p>
-          <h1 className={loginTitle} id="pg-entry-title">
+          <h1 className={loginTitle} id={`${uniqueElementId}-pg-entry-title`}>
             PostgreSQLへ接続できません
           </h1>
           <p className={loginText} role="alert">
@@ -311,15 +312,15 @@ export function PersistenceEntry() {
   if (oauthConfig)
     return (
       <main className={entry}>
-        <section className={login} aria-labelledby="pg-oauth-entry-title">
+        <section className={login} aria-labelledby={`${uniqueElementId}-pg-oauth-entry-title`}>
           <p className={eyebrow}>Codexia</p>
-          <h1 className={loginTitle} id="pg-oauth-entry-title">
+          <h1 className={loginTitle} id={`${uniqueElementId}-pg-oauth-entry-title`}>
             作品を開く
           </h1>
           <p className={loginText}>
             APIに接続するため、登録済みのOAuthクライアントでサインインしてください。APIアクセストークンはこの画面を閉じると破棄されます。
           </p>
-          {message && (
+          {Boolean(message) && (
             <p className={loginText} role="alert">
               {message}
             </p>
@@ -335,13 +336,13 @@ export function PersistenceEntry() {
     );
   return (
     <main className={entry}>
-      <section className={login} aria-labelledby="pg-auth-configuration-title">
+      <section className={login} aria-labelledby={`${uniqueElementId}-pg-auth-configuration-title`}>
         <p className={eyebrow}>Codexia · Database</p>
-        <h1 className={loginTitle} id="pg-auth-configuration-title">
+        <h1 className={loginTitle} id={`${uniqueElementId}-pg-auth-configuration-title`}>
           サインインを利用できません
         </h1>
         <p className={loginText}>管理者に Web OAuth クライアントの設定を確認してください。</p>
-        {message && (
+        {Boolean(message) && (
           <p className={loginText} role="alert">
             {message}
           </p>

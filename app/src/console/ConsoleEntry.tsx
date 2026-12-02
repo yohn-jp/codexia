@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { authClient } from '../auth-client';
 import { type AuthMethodAvailability, fetchAuthMethodAvailability } from '../oauth-login';
 import { IdentityManagementPanel } from '../settings/IdentityManagementPanel';
@@ -59,6 +59,7 @@ function consoleHref(path: string): string {
 }
 
 export function ConsoleEntry() {
+  const uniqueElementId = useId();
   const route = routeFor(window.location.pathname);
   const [access, setAccess] = useState<ConsoleAccess>(route === 'setup' || route === 'not-found' ? 'unavailable' : 'checking');
   const [methods, setMethods] = useState<AuthMethodAvailability | null>(null);
@@ -147,7 +148,7 @@ export function ConsoleEntry() {
 
   if (route === 'setup')
     return (
-      <main className={styles.root} aria-labelledby="console-title">
+      <main className={styles.root} aria-labelledby={`${uniqueElementId}-console-title`}>
         <div className={styles.wrap}>
           <header className={styles.masthead}>
             <a className={styles.brand} href="/desktop/" aria-label="Codexiaへ戻る">
@@ -167,7 +168,7 @@ export function ConsoleEntry() {
 
   if (route === 'not-found')
     return (
-      <main className={styles.root} aria-labelledby="console-title">
+      <main className={styles.root} aria-labelledby={`${uniqueElementId}-console-title`}>
         <div className={styles.wrap}>
           <header className={styles.masthead}>
             <a className={styles.brand} href="/desktop/">
@@ -179,7 +180,7 @@ export function ConsoleEntry() {
           </header>
           <section className={styles.panel}>
             <p className={styles.eyebrow}>404</p>
-            <h1 id="console-title" className={styles.heading}>
+            <h1 id={`${uniqueElementId}-console-title`} className={styles.heading}>
               {routeTitle(route)}
             </h1>
             <p role="status" className={styles.lead}>
@@ -195,7 +196,7 @@ export function ConsoleEntry() {
 
   if (access === 'checking')
     return (
-      <main className={styles.root} aria-labelledby="console-title">
+      <main className={styles.root} aria-labelledby={`${uniqueElementId}-console-title`}>
         <div className={styles.wrap}>
           <header className={styles.masthead}>
             <a className={styles.brand} href="/desktop/">
@@ -207,7 +208,7 @@ export function ConsoleEntry() {
           </header>
           <section className={styles.panel}>
             <p className={styles.eyebrow}>OWNER-SESSION</p>
-            <h1 id="console-title" className={styles.heading}>
+            <h1 id={`${uniqueElementId}-console-title`} className={styles.heading}>
               管理コンソール
             </h1>
             <p role="status" aria-live="polite" className={styles.lead}>
@@ -220,7 +221,7 @@ export function ConsoleEntry() {
 
   if (access === 'unavailable')
     return (
-      <main className={styles.root} aria-labelledby="console-title">
+      <main className={styles.root} aria-labelledby={`${uniqueElementId}-console-title`}>
         <div className={styles.wrap}>
           <header className={styles.masthead}>
             <a className={styles.brand} href="/desktop/">
@@ -235,7 +236,7 @@ export function ConsoleEntry() {
           </header>
           <section className={styles.panel}>
             <p className={styles.eyebrow}>接続を確認</p>
-            <h1 id="console-title" className={styles.heading}>
+            <h1 id={`${uniqueElementId}-console-title`} className={styles.heading}>
               管理コンソールを利用できません
             </h1>
             <p role="alert" className={styles.lead}>
@@ -256,7 +257,7 @@ export function ConsoleEntry() {
 
   if (access === 'unauthorized')
     return (
-      <main className={styles.root} aria-labelledby="console-title">
+      <main className={styles.root} aria-labelledby={`${uniqueElementId}-console-title`}>
         <div className={styles.wrap}>
           <header className={styles.masthead}>
             <a className={styles.brand} href="/desktop/">
@@ -269,15 +270,15 @@ export function ConsoleEntry() {
               執筆画面へ戻る
             </Button>
           </header>
-          <section className={styles.signIn} aria-labelledby="console-title">
+          <section className={styles.signIn} aria-labelledby={`${uniqueElementId}-console-title`}>
             <p className={styles.eyebrow}>OWNER-SESSION</p>
-            <h1 id="console-title" className={styles.heading}>
+            <h1 id={`${uniqueElementId}-console-title`} className={styles.heading}>
               所有者としてサインイン
             </h1>
             <p className={styles.lead}>
               管理画面へ入るには、登録済みのBetter Authセッションを確認します。作品用APIトークンは管理権限として使いません。
             </p>
-            {message && (
+            {Boolean(message) && (
               <p className={styles.alert} role="alert">
                 {message}
               </p>
@@ -295,12 +296,12 @@ export function ConsoleEntry() {
               </>
             ) : methods ? (
               <div className={styles.actions}>
-                {methods.passkey && (
+                {Boolean(methods.passkey) && (
                   <Button type="button" disabled={busy} onClick={() => void signInWithPasskey()}>
                     {busy ? '認証を確認しています…' : 'Passkeyでサインイン'}
                   </Button>
                 )}
-                {methods.upstreamOidc && (
+                {Boolean(methods.upstreamOidc) && (
                   <Button tone="quiet" type="button" disabled={busy} onClick={() => void signInWithProvider()}>
                     IDプロバイダーでサインイン
                   </Button>
@@ -318,7 +319,7 @@ export function ConsoleEntry() {
 
   if (access === 'forbidden')
     return (
-      <main className={styles.root} aria-labelledby="console-title">
+      <main className={styles.root} aria-labelledby={`${uniqueElementId}-console-title`}>
         <div className={styles.wrap}>
           <header className={styles.masthead}>
             <a className={styles.brand} href="/desktop/">
@@ -333,7 +334,7 @@ export function ConsoleEntry() {
           </header>
           <section className={styles.panel}>
             <p className={styles.eyebrow}>403 · FORBIDDEN</p>
-            <h1 id="console-title" className={styles.heading}>
+            <h1 id={`${uniqueElementId}-console-title`} className={styles.heading}>
               管理権限がありません
             </h1>
             <p role="alert" className={styles.lead}>
@@ -350,7 +351,7 @@ export function ConsoleEntry() {
     );
 
   return (
-    <main className={styles.root} aria-labelledby="console-title">
+    <main className={styles.root} aria-labelledby={`${uniqueElementId}-console-title`}>
       <div className={styles.wrap}>
         <header className={styles.masthead}>
           <a className={styles.brand} href="/desktop/" aria-label="Codexiaへ戻る">
@@ -388,12 +389,12 @@ export function ConsoleEntry() {
             </nav>
             <p className={styles.sidebarNote}>本人の認証と設定を行います。VMや本番環境の操作は提供しません。</p>
           </aside>
-          <section className={styles.content} aria-labelledby="console-title">
+          <section className={styles.content} aria-labelledby={`${uniqueElementId}-console-title`}>
             <p className={styles.eyebrow}>CODEXIA · OWNER-SESSION</p>
-            <h1 id="console-title" className={styles.heading}>
+            <h1 id={`${uniqueElementId}-console-title`} className={styles.heading}>
               {routeTitle(route)}
             </h1>
-            {message && (
+            {Boolean(message) && (
               <p className={styles.alert} role="alert">
                 {message}
               </p>

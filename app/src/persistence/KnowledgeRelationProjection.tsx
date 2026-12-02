@@ -1,5 +1,5 @@
 import type { KnowledgeNode, KnowledgeNodeId, KnowledgeRelation } from '@codexia/persistence-contracts';
-import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useState } from 'react';
 import { api, type PersistenceNodeRead } from '../api';
 import { Button } from '../ui/Button';
 import { StatusMessage } from '../ui/StatusMessage';
@@ -41,6 +41,7 @@ export function KnowledgeRelationProjection({
   actionsDisabled: boolean;
   onStatusChange: (relation: KnowledgeRelation, status: KnowledgeRelation['status']) => void;
 }) {
+  const uniqueElementId = useId();
   const [showInactive, setShowInactive] = useState(false);
   const [relationPage, setRelationPage] = useState(0);
   const [openNodeId, setOpenNodeId] = useState<KnowledgeNodeId | ''>('');
@@ -263,8 +264,13 @@ export function KnowledgeRelationProjection({
         </nav>
       )}
 
-      {openNode && (
-        <section id="kci-neighbor-detail" className={styles.neighbor} aria-label={`${openNode.name}の読み取り専用詳細`} aria-live="polite">
+      {openNode != null && (
+        <section
+          id={`${uniqueElementId}-kci-neighbor-detail`}
+          className={styles.neighbor}
+          aria-label={`${openNode.name}の読み取り専用詳細`}
+          aria-live="polite"
+        >
           <header className={styles.neighborHeading}>
             <div className={styles.headingCopy}>
               <p className={styles.kicker}>関係先 · 読み取り専用</p>
@@ -275,12 +281,12 @@ export function KnowledgeRelationProjection({
             </Button>
           </header>
           <p className={styles.guidance}>Knowledge一覧の選択と編集状態は変わっていません。</p>
-          {peekLoading && (
+          {Boolean(peekLoading) && (
             <p className={styles.loading} role="status">
               関係先の詳細を読み込んでいます。
             </p>
           )}
-          {peekError && (
+          {Boolean(peekError) && (
             <div className={styles.alert} role="alert">
               <StatusMessage tone="error">{peekError}</StatusMessage>
               <Button
@@ -294,7 +300,7 @@ export function KnowledgeRelationProjection({
               </Button>
             </div>
           )}
-          {peek && (
+          {peek != null && (
             <>
               <dl className={styles.facts}>
                 <div className={styles.factRow}>

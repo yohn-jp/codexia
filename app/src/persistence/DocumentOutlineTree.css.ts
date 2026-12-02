@@ -1,5 +1,6 @@
 import { style } from '@vanilla-extract/css';
 import { recipe } from '@vanilla-extract/recipes';
+import { themeVars } from '../theme.css';
 
 /** Outline tree (作品の構成). The outline owns the look of its own rows, buttons and metadata. */
 
@@ -15,7 +16,7 @@ export const row = recipe({
       false: {},
     },
     dropTarget: {
-      true: { outline: '2px solid var(--surface-selected-border)', outlineOffset: '1px', borderRadius: '3px' },
+      true: { outline: `2px solid ${themeVars.surfaceSelectedBorder}`, outlineOffset: '1px', borderRadius: '3px' },
       false: {},
     },
   },
@@ -31,7 +32,7 @@ const slot = style({
   padding: '0',
   border: '0',
   borderRadius: '0',
-  color: 'var(--muted)',
+  color: themeVars.muted,
   background: 'transparent',
   fontSize: '15px',
 });
@@ -59,25 +60,25 @@ export const documentItem = style({
   border: '0',
   borderInlineStart: '2px solid transparent',
   borderRadius: '0',
-  color: 'var(--ink)',
+  color: themeVars.ink,
   background: 'transparent',
   fontSize: '12px',
   fontWeight: '500',
   selectors: {
-    '&:hover:not(:disabled)': { background: 'var(--surface-hover)' },
+    '&:hover:not(:disabled)': { background: themeVars.surfaceHover },
     '&.is-selected': {
-      borderInlineStartColor: 'var(--accent-strong)',
-      background: 'var(--surface-selected)',
+      borderInlineStartColor: themeVars.accentStrong,
+      background: themeVars.surfaceSelected,
       fontWeight: '650',
     },
   },
 });
 
 export const meta = recipe({
-  base: { display: 'block', margin: '1px 0 0', color: 'var(--muted)', fontSize: '10px', fontWeight: '400' },
+  base: { display: 'block', margin: '1px 0 0', color: themeVars.muted, fontSize: '10px', fontWeight: '400' },
   variants: {
     selected: {
-      true: { color: 'var(--ink)' },
+      true: { color: themeVars.ink },
       false: {},
     },
   },
@@ -95,7 +96,7 @@ export const zoom = style({
   border: '0',
   borderInlineStart: '2px solid transparent',
   borderRadius: '0',
-  color: 'var(--ink)',
+  color: themeVars.ink,
   background: 'transparent',
   fontSize: '10px',
   selectors: { '&:hover:not(:disabled)': { background: 'transparent' } },
@@ -113,7 +114,7 @@ export const drag = style({
   border: '0',
   borderInlineStart: '2px solid transparent',
   borderRadius: '0',
-  color: 'var(--ink)',
+  color: themeVars.ink,
   background: 'transparent',
   cursor: 'grab',
   touchAction: 'none',
@@ -130,7 +131,7 @@ export const children = style({
   gap: '2px',
   margin: '2px 0 2px 4px',
   padding: '0 0 0 8px',
-  borderInlineStart: '1px solid var(--folio-edge)',
+  borderInlineStart: `1px solid ${themeVars.folioEdge}`,
   listStyle: 'none',
 });
 
@@ -141,9 +142,9 @@ export const renameInput = style({
   minWidth: '0',
   minHeight: '34px',
   padding: '5px 8px',
-  border: '1px solid var(--input-border)',
+  border: `1px solid ${themeVars.inputBorder}`,
   borderRadius: '0.35rem',
-  color: 'var(--ink)',
-  background: 'var(--paper)',
+  color: themeVars.ink,
+  background: themeVars.paper,
   font: 'inherit',
 });

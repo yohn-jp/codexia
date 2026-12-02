@@ -1,4 +1,5 @@
 import { type RecipeVariants, recipe } from '@vanilla-extract/recipes';
+import { themeVars } from '../theme.css';
 
 /**
  * Canonical button. Owns shape, tone, size and state.
@@ -7,7 +8,7 @@ import { type RecipeVariants, recipe } from '@vanilla-extract/recipes';
 export const buttonStyle = recipe({
   base: {
     boxSizing: 'border-box',
-    border: '1px solid var(--input-border)',
+    border: `1px solid ${themeVars.inputBorder}`,
     borderRadius: '0.4rem',
     cursor: 'pointer',
     font: 'inherit',
@@ -18,61 +19,61 @@ export const buttonStyle = recipe({
   variants: {
     tone: {
       primary: {
-        color: 'var(--button-foreground)',
-        background: 'var(--accent)',
-        selectors: { '&:hover:not(:disabled)': { background: 'var(--accent-strong)' } },
+        color: themeVars.buttonForeground,
+        background: themeVars.accent,
+        selectors: { '&:hover:not(:disabled)': { background: themeVars.accentStrong } },
       },
       quiet: {
-        color: 'var(--accent-strong)',
+        color: themeVars.accentStrong,
         background: 'transparent',
         selectors: {
-          '&:hover:not(:disabled)': { color: 'var(--button-foreground)', background: 'var(--accent-strong)' },
+          '&:hover:not(:disabled)': { color: themeVars.buttonForeground, background: themeVars.accentStrong },
         },
       },
       outline: {
-        color: 'var(--ink)',
-        background: 'var(--paper)',
-        selectors: { '&:hover:not(:disabled)': { background: 'var(--surface-hover)' } },
+        color: themeVars.ink,
+        background: themeVars.paper,
+        selectors: { '&:hover:not(:disabled)': { background: themeVars.surfaceHover } },
       },
       quietMuted: {
-        borderColor: 'var(--line)',
-        color: 'var(--muted)',
+        borderColor: themeVars.line,
+        color: themeVars.muted,
         background: 'transparent',
         selectors: {
           '&:hover:not(:disabled)': {
-            borderColor: 'var(--accent)',
-            color: 'var(--accent-strong)',
-            background: 'var(--surface-selected)',
+            borderColor: themeVars.accent,
+            color: themeVars.accentStrong,
+            background: themeVars.surfaceSelected,
           },
         },
       },
       danger: {
-        borderColor: 'var(--danger-border)',
-        color: 'var(--danger-foreground)',
-        background: 'var(--danger-bg)',
-        selectors: { '&:hover:not(:disabled)': { background: 'var(--danger-hover)' } },
+        borderColor: themeVars.dangerBorder,
+        color: themeVars.dangerForeground,
+        background: themeVars.dangerBg,
+        selectors: { '&:hover:not(:disabled)': { background: themeVars.dangerHover } },
       },
       dangerOutline: {
-        borderColor: 'var(--danger-border)',
-        color: 'var(--error-text)',
-        background: 'var(--paper)',
-        selectors: { '&:hover:not(:disabled)': { background: 'var(--error-bg)' } },
+        borderColor: themeVars.dangerBorder,
+        color: themeVars.errorText,
+        background: themeVars.paper,
+        selectors: { '&:hover:not(:disabled)': { background: themeVars.errorBg } },
       },
       chrome: {
         borderColor: 'transparent',
-        color: 'var(--muted)',
+        color: themeVars.muted,
         background: 'transparent',
-        selectors: { '&:hover:not(:disabled)': { color: 'var(--ink)', background: 'var(--surface-hover)' } },
+        selectors: { '&:hover:not(:disabled)': { color: themeVars.ink, background: themeVars.surfaceHover } },
       },
       ghost: {
         borderColor: 'transparent',
-        color: 'var(--ink)',
+        color: themeVars.ink,
         background: 'transparent',
         selectors: {
-          '&:hover:not(:disabled)': { background: 'var(--surface-hover)' },
+          '&:hover:not(:disabled)': { background: themeVars.surfaceHover },
           '&[aria-pressed="true"], &[aria-current="true"]': {
-            borderColor: 'var(--surface-selected-border)',
-            background: 'var(--surface-selected)',
+            borderColor: themeVars.surfaceSelectedBorder,
+            background: themeVars.surfaceSelected,
           },
         },
       },

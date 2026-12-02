@@ -384,7 +384,15 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     return () => cancelAnimationFrame(frame);
   }, [evidenceRangeRequest, onEvidenceRangeResult, evidenceSourceText]);
 
-  return <div ref={containerRef} className={`manuscript-input ${manuscriptInput}`} style={style} data-testid="manuscript-input" />;
+  return (
+    <div
+      ref={containerRef}
+      className={`manuscript-input ${manuscriptInput}`}
+      // biome-ignore lint/style/noInlineStyles: Runtime manuscript typography is passed through typed CSS variables.
+      style={style}
+      data-testid="manuscript-input"
+    />
+  );
 });
 
 function styleNonceExtension() {
