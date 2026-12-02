@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { assertPushDeploymentAdmission } from '../admission/validate.mjs';
+import { assertPushDeploymentAdmission, validatePushDeploymentCertificate } from '../admission/validate.mjs';
 import { assertFrontendIdentity } from '../../release/frontend/verify-compatibility.mjs';
 import { selectReleaseSource } from '../../release/components/source-selection.mjs';
 import { deploymentTarget } from './target.mjs';
@@ -21,7 +21,7 @@ export function assertCertifiedFrontend({ archive, certifiedArchiveSha256, ident
   assert.equal(identity.profile, 'full', 'Only the certified Full frontend may be published');
   assert.ok(sha1.test(certifiedSourceSha ?? '') && identity.sourceSha === certifiedSourceSha,
     'Frontend identity is not bound to the certified source');
-  assert.ok(identity.apiEpoch === backendIdentity.apiEpoch && identity.apiEpoch === deployedUiEpoch,
+  assert.ok(identity.apiEpoch === backendIdentity.apiEpoch && (deployedUiEpoch === undefined || identity.apiEpoch === deployedUiEpoch),
     'Frontend and Backend API epochs differ');
   return Object.freeze({ archiveSha256: certifiedArchiveSha256, identity });
 }
@@ -61,14 +61,32 @@ export async function assertBootstrapRelease({ release, target, certifiedSourceS
  * Exact-source admission of one deployment. Pure of the execution origin: every
  * input is explicit and no network, GitHub or environment access happens here.
  */
-export async function admitCertifiedDeployment({ target, certificate, installed, expectedMainSha, deployedUiEpoch,
+export const ADMISSION_MODES = Object.freeze(['update', 'bootstrap', 'activation', 'adoption', 'recovery']);
+
+/**
+ * `update` replaces a running Backend and needs the observed installed identity and the deployed UI epoch.
+ * `bootstrap` (host/base/setup preparation), `activation`, `adoption` and `recovery` have no running Backend by
+ * definition: the absence is honest (`installed` must be absent) and the mode-specific Preflight admission proves it
+ * from the live observation. Only the certificate, the Frontend and the sources are admitted here.
+ */
+export async function admitCertifiedDeployment({ mode = 'update', target, certificate, installed, expectedMainSha, deployedUiEpoch,
   frontend, main, git, bootstrapRelease, verifyRelease }) {
+  assert.ok(ADMISSION_MODES.includes(mode), 'Unknown admission mode');
   const context = deploymentTarget(target);
-  const backend = assertPushDeploymentAdmission(certificate, installed, { expectedMainSha, deployedUiEpoch, context });
+  let backend;
+  if (mode === 'update') {
+    assert.ok(installed, 'An update needs the observed installed Backend identity');
+    backend = assertPushDeploymentAdmission(certificate, installed, { expectedMainSha, deployedUiEpoch, context });
+  } else {
+    assert.ok(installed === undefined || installed === null, 'A first, adopted or restored Backend has no installed Backend to compare');
+    assert.ok(mode === 'bootstrap' ? deployedUiEpoch === undefined : Number.isSafeInteger(deployedUiEpoch) && deployedUiEpoch > 0,
+      'The deployed UI epoch is required only for activation, adoption and recovery');
+    backend = validatePushDeploymentCertificate(certificate, expectedMainSha, context);
+  }
   const certifiedFrontend = assertCertifiedFrontend({ ...frontend, backendIdentity: backend.identity, deployedUiEpoch });
   assertCertifiedSources({ backendSourceSha: backend.verifiedMainSha, frontendSourceSha: certifiedFrontend.identity.sourceSha, main, git });
   const release = bootstrapRelease === undefined ? null
     : await assertBootstrapRelease({ release: bootstrapRelease, target: context,
       certifiedSourceSha: backend.identity.sourceSha, verifyRelease });
-  return Object.freeze({ target: context, backend, frontend: certifiedFrontend, bootstrapRelease: release });
+  return Object.freeze({ mode, target: context, backend, certificate, frontend: certifiedFrontend, deployedUiEpoch, bootstrapRelease: release });
 }
