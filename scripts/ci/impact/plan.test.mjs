@@ -1041,7 +1041,10 @@ test('root, native document, and coverage-only plans have a single owner for con
   const runner = readFileSync(new URL('../execution/group.mjs', import.meta.url), 'utf8');
   const root = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8'));
   assert.match(root.scripts['test:scripts'], /node --test 'scripts\/\*\*\/\*\.test\.mjs'/u);
-  assert.match(runner, /if \(!plan\.tasks\.includes\('unit-root'\)\) await node\('--test', 'scripts\/ci\/impact\/contract\.test\.mjs'/u);
+  assert.match(
+    runner,
+    /if\s*\(!plan\.tasks\.includes\('unit-root'\)\)\s+await node\(\s*'--test',\s*'scripts\/ci\/impact\/contract\.test\.mjs'/u,
+  );
   assert.deepEqual((await plan(['docs/authoring.sdoc'])).tasks, ['coverage', 'requirements-trace']);
   assert.deepEqual((await plan(['deploy/ansible/host.yml'])).tasks, ['unit-root', 'coverage', 'requirements-trace']);
 });
