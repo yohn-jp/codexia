@@ -560,7 +560,7 @@ MID: 5b787177fc24cb1dcce53e0cbbd8418f
 STATEMENT: >>>
 認定対象のBrowser E2Eは、明示した `ubuntu-24.04` x64のGitHub-hosted VM上で実行する。PRは隔離された使い捨てVMを使用し、永続Runnerや長寿命資格情報は使用しない。pnpm storeと同一プロファイルのBuild成果物は独立した検証済み入力として維持し、Docker save/loadをActions Cacheへ保存しない。
 
-`VERIFICATION_GROUPS` をブラウザ検証の単一正本とする。Core/Fullの各プロファイルは、digest固定の既存GHCR Chromium OCIイメージを配布元として、選択されたBrowser E2Eに必要な `/ms-playwright` のみをSquashFSへ変換する。プロファイルBuildと独立して同一Workflow内で生成し、正確なartifact IDと生成時SHA-256を出力する。消費側は一致を検証してからread-only、nodev、nosuidでマウントし、非rootで実行する。Node、pnpm、Playwrightの固定版、Ubuntu Noble、実Chromiumの描画、マウントと取得元の識別を実行前に検証する。PostgreSQLは同じdigest固定サービスをループバックのみに公開し、従来の分離DBを維持する。準備失敗時に旧配布方式へ切り戻して認定してはならない。終了時はアンマウントする。本番OCIの検証・配備は変更しない。
+`VERIFICATION_GROUPS` をブラウザ検証の単一正本とする。Core/Fullの各プロファイルは、digest固定の既存GHCR Chromium OCIイメージを配布元として、選択されたBrowser E2Eに必要な `/ms-playwright` のみをSquashFSへ変換する。既存のプロファイルBuildジョブ内で選択されたブラウザ検証用に生成し、正確なartifact IDと生成時SHA-256を出力する。新しい認定ジョブを設けず既存のジョブ数上限とリリース認定の厳密なインベントリを維持する。消費側は一致を検証してからread-only、nodev、nosuidでマウントし、非rootで実行する。Node、pnpm、Playwrightの固定版、Ubuntu Noble、実Chromiumの描画、マウントと取得元の識別を実行前に検証する。PostgreSQLは同じdigest固定サービスをループバックのみに公開し、従来の分離DBを維持する。準備失敗時に旧配布方式へ切り戻して認定してはならない。終了時はアンマウントする。本番OCIの検証・配備は変更しない。
 
 基盤イメージ更新は既存のレビューとsmoke testを通じて行う。配布元digestの変更は全対象Browser E2Eの受入を要求する。[LINK: DOC-VERIFICATION-E2E-EXECUTION, E2E実行設計] の機能、セキュリティ、アクセシビリティの義務と端末認定の分離を維持する。永続配布先への公開は本変更に含めない。同一Workflow内の生成・転送・マウント・実行・終了処理、PostgreSQL readiness、待機、クリティカルパスと累積Runner時間を既存OCI方式と比較する。効果が確認されるまで本変更を統合しない。PRのsupersession以外の認定・リリース実行をキャンセルしない。
 <<<

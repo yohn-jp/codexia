@@ -43,7 +43,7 @@ export function collectRunnerObservation(phase, { read = readFileSync, env = pro
       availableParallelism: availableParallelism(), totalMemoryBytes: totalmem(), freeMemoryBytes: freemem(),
       loadAverage: loadavg() },
     cgroup: Object.fromEntries(Object.entries(paths).map(([name, file]) => [name, readMetric(read, file)])),
-    caveat: 'Container-visible metrics are not host utilization or a causal diagnosis. Provider/region is not supplied by the Actions environment; consult the job provisioner log.',
+    caveat: 'Runner-visible metrics are observations, not a causal diagnosis. Provider/region is not supplied by the Actions environment; consult the job provisioner log.',
   };
 }
 
