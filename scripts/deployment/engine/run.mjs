@@ -8,7 +8,7 @@ import { admitBackendActivation, admitBackendAdoption, admitBackendRecovery } fr
 import { withHostLock } from './lock.mjs';
 import { StateUnknown, reconcileLifecycle, runPhases, selectPhases } from './phases.mjs';
 import { changeInfrastructure, withPrivateDirectory } from './tofu.mjs';
-import { admitBootstrap } from '../bootstrap/admission.mjs';
+import { admitBootstrap, ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
 import { planFromObservations, publicFrontendEvidence } from '../preflight/observe.mjs';
 import { assertDeploymentPlanApproval, assertDeploymentPlanBinding } from '../preflight/plan.mjs';
 
@@ -66,6 +66,12 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
   assert.ok(!phases.includes('host-config') || mode === 'bootstrap', 'Host configuration is only admitted for the bootstrap route');
   assert.ok(!phases.includes('backend') || mode !== 'bootstrap', 'The bootstrap route does not activate the ordinary Backend');
   const { preflight: input } = request;
+  if (mode === 'bootstrap') {
+    const route = input.bootstrapMode ?? 'bootstrap';
+    assert.ok(['bootstrap', 'publish-frontend'].includes(route), 'The engine runs only the R4 bootstrap and the R5 initial Frontend publication');
+    if (route === 'bootstrap') assert.ok(!phases.includes('frontend'), 'The initial Frontend publication needs its own R5 plan and owner-enrollment approval');
+    else assert.deepEqual(phases, ['frontend'], 'The R5 initial publication runs only the Frontend phase');
+  }
   const target = admitted.target;
   const owned = request.stateDirectory;
   const candidateFrontend = { identity: admitted.frontend.identity, artifactDigest: admitted.frontend.archiveSha256 };
@@ -97,7 +103,13 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
       return { ...fresh, evidence: null };
     }
     if (mode === 'bootstrap') {
-      const admission = admitBootstrap({ mode: input.bootstrapMode ?? 'bootstrap', plan: approved.plan, planSha256: approved.planSha256,
+      const route = input.bootstrapMode ?? 'bootstrap';
+      if (route !== 'bootstrap') {
+        // R5 owner enrollment: the certified setup image and the certified public OAuth contract must match the live edge.
+        assert.equal(fresh.host.database?.setupImage, admitted.certificate.image, 'Owner setup must use the certified installation image');
+        ownerSetupFrontendBindings(candidateFrontend.identity.oauthConfigIdentity, fresh.edge.origin);
+      }
+      const admission = admitBootstrap({ mode: route, plan: approved.plan, planSha256: approved.planSha256,
         current: fresh.plan, topology: fresh.host.topology, initializeDatabase: input.initializeDatabase === true,
         resumeAuthOnly: input.resumeAuthOnly === true, now: fresh.now });
       return { ...fresh, admission };
