@@ -53,7 +53,7 @@ const imports = [
 test('observed resources are imported once, bound to the observation, and a rerun is a no-op', async () => {
   const w = workspace();
   try {
-    const run = () => withHostLock(w.work, lock => importObservedResources(lock, w.config, { approvedTarget, observation, imports }));
+    const run = () => withHostLock(w.work, lock => importObservedResources(lock, w.config, { approvedTarget, observation, imports, confirm: async () => true }));
     const first = await run();
     assert.equal(first.status, 'IMPORTED');
     assert.equal(first.imported.length, 2);
@@ -69,11 +69,11 @@ test('observed resources are imported once, bound to the observation, and a reru
 test('an import that is not backed by the observation, or whose ID differs, never reaches OpenTofu', async () => {
   const w = workspace();
   try {
-    const attempt = list => withHostLock(w.work, lock => importObservedResources(lock, w.config, { approvedTarget, observation, imports: list }));
+    const attempt = list => withHostLock(w.work, lock => importObservedResources(lock, w.config, { approvedTarget, observation, imports: list, confirm: async () => true }));
     await assert.rejects(attempt([{ address: 'cloudflare_dns_record.product', importId: 'zone/rec' }]), /not backed by an observation/u);
     await assert.rejects(attempt([{ address: 'cloudflare_zero_trust_tunnel_cloudflared.codexia', importId: 'acc/other' }]), /observed resource id/u);
     await assert.rejects(withHostLock(w.work, lock => importObservedResources(lock, w.config,
-      { approvedTarget: { accountId: 'x', zoneId: 'zone' }, observation, imports })), /differs from the approved target/u);
+      { approvedTarget: { accountId: 'x', zoneId: 'zone' }, observation, imports, confirm: async () => true })), /differs from the approved target/u);
     assert.ok(!fs.existsSync(path.join(w.work, 'calls.log')));
   } finally { w.cleanup(); }
 });
@@ -82,7 +82,7 @@ test('an unreadable State (lost database or key) imports nothing', async () => {
   const w = workspace();
   try {
     fs.writeFileSync(path.join(w.work, 'broken'), '');
-    await assert.rejects(withHostLock(w.work, lock => importObservedResources(lock, w.config, { approvedTarget, observation, imports })), /State is unreadable/u);
+    await assert.rejects(withHostLock(w.work, lock => importObservedResources(lock, w.config, { approvedTarget, observation, imports, confirm: async () => true })), /State is unreadable/u);
     assert.ok(!fs.existsSync(path.join(w.work, 'calls.log')));
   } finally { w.cleanup(); }
 });
@@ -90,8 +90,20 @@ test('an unreadable State (lost database or key) imports nothing', async () => {
 test('the import needs the held host lock and the owner-only State credentials', async () => {
   const w = workspace();
   try {
-    await assert.rejects(importObservedResources({ held: () => false }, w.config, { approvedTarget, observation, imports }), /host lock/u);
+    await assert.rejects(importObservedResources({ held: () => false }, w.config, { approvedTarget, observation, imports, confirm: async () => true }), /host lock/u);
     fs.chmodSync(path.join(w.home, '.config/codexia-opentofu/state.pgpass'), 0o644);
-    await assert.rejects(withHostLock(w.work, lock => importObservedResources(lock, w.config, { approvedTarget, observation, imports })), /owner-only/u);
+    await assert.rejects(withHostLock(w.work, lock => importObservedResources(lock, w.config, { approvedTarget, observation, imports, confirm: async () => true })), /owner-only/u);
+  } finally { w.cleanup(); }
+});
+
+test('a refused import approval imports nothing and the approval sees exactly the pending list', async () => {
+  const w = workspace();
+  try {
+    let seen = null;
+    const result = await withHostLock(w.work, lock => importObservedResources(lock, w.config,
+      { approvedTarget, observation, imports, confirm: async ({ pending }) => { seen = pending; return false; } }));
+    assert.equal(result.status, 'NOT_APPROVED');
+    assert.deepEqual(seen.map(item => item.address).sort(), imports.map(item => item.address).sort());
+    assert.ok(!fs.existsSync(path.join(w.work, 'calls.log')), 'nothing reached OpenTofu import');
   } finally { w.cleanup(); }
 });

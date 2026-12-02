@@ -22,7 +22,7 @@ start_fixture_management() {
   RUNNER_TEMP="$scratch/cloudflared-download" bash "$repo/scripts/deployment/ssh/install-cloudflared.sh"
   fixture_management_owned=true
   sudo install -m 0755 "$scratch/cloudflared-download/cloudflared" /usr/bin/cloudflared
-  sudo install -m 0644 "$repo/cmd/codexiactl/assets/codexia-cloudflared.service" /etc/systemd/system/
+  sudo install -m 0644 "$repo/deploy/systemd/codexia-cloudflared.service" /etc/systemd/system/
   cat > "$scratch/management.py" <<'PY'
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 

@@ -34,7 +34,7 @@ export async function observeLifecycleHost({ context, inventory, targetHost, pin
     const systemUnitSources = {
       'codexia-api.socket': 'deploy/systemd/codexia-api.socket',
       'codexia-api-gate.service': 'deploy/systemd/codexia-api-gate.service',
-      'codexia-cloudflared.service': 'cmd/codexiactl/assets/codexia-cloudflared.service',
+      'codexia-cloudflared.service': 'deploy/systemd/codexia-cloudflared.service',
     };
     for (const [name, source] of Object.entries(systemUnitSources)) systemUnits[name] = await hashOf(source);
     await writeFile(vars, JSON.stringify({

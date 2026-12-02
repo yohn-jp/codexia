@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { approvalDigest } from './approvals.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
 
@@ -27,7 +29,6 @@ const ROUTES = Object.freeze({
   R8: { label: 'R8 通常更新', mode: 'update', changes: { frontend: true, backend: true } },
 });
 
-const sorted = value => [...value].sort();
 
 /** The stage a plan leads to, or null when the plan is blocked (R0) or outside this entry point (recovery routes). */
 /** A plan whose only blocker is the pending approval is executable: its candidate route is the route. */
@@ -100,34 +101,72 @@ function reportVerdict(ui, result) {
  */
 export async function convergeCloudflare({ deps, target }) {
   const { engine, infrastructure, ui } = deps;
+  await infrastructure.prepare();
   const token = await deps.cloudflare.token('infrastructure');
   const observer = infrastructure.observer(token);
-  const observation = await observer.observe(target);
   const config = infrastructure.config(token);
-  const allow = { create: observation.absent, update: deps.allow.update, rotate: deps.allow.rotate, delete: deps.allow.delete };
-  const base = { variables: infrastructure.variables, approvedTarget: target, observe: () => observer.observe(target), contract: infrastructure.contract, allow };
-  const preview = await engine.withHostLock(deps.stateDirectory, async lock => {
-    try { return await engine.changeInfrastructure(lock, config, { ...base, allow: {} }); } catch (error) {
-      if (error?.result?.violations) return { status: 'REVIEW', violations: error.result.violations };
-      throw error;
-    }
-  });
-  if (preview.status === 'NOOP') { ui.notice('Cloudflare: 宣言どおり収束済み（変更なし）'); return 'NOOP'; }
-  const adopt = Object.keys(observation.existing);
-  const proposal = { target, adopt: sorted(adopt), create: sorted(observation.absent), update: sorted(allow.update), rotate: sorted(allow.rotate), delete: sorted(allow.delete) };
-  const approved = await ui.approve({ id: 'cloudflare-change', title: 'Cloudflare資源の宣言的収束（OpenTofu）', binding: proposal,
-    details: [`Account ${target.accountId} / Zone ${target.zoneId}`, `既存資源をStateへ取り込み: ${proposal.adopt.length}`,
-      `不在を観測して新規作成: ${proposal.create.length}`, `個別承認した更新: ${proposal.update.join(', ') || 'なし'}`,
-      `承認digest: ${approvalDigest('cloudflare-change', proposal)}`] });
-  if (!approved) throw new NeedsAction('NOT_APPROVED', 'Cloudflare変更が承認されなかった。変更なし', '承認して再実行');
+  const refuse = what => new NeedsAction('NOT_APPROVED', `${what}が承認されなかった。変更なし`, '表示されたdigestを確認し承認して再実行');
   return engine.withHostLock(deps.stateDirectory, async lock => {
+    // 1. Adopt observed resources into the State: the approval is bound to exactly the pending (address, import id) list.
     const imported = await engine.importObservedResources(lock, config, { variables: infrastructure.variables, approvedTarget: target,
-      observation: await observer.observe(target), imports: (seen, state) => observer.plannedImports({ observation: seen, state }) });
-    const applied = await engine.changeInfrastructure(lock, config, base);
+      observation: await observer.observe(target), imports: (seen, state) => observer.plannedImports({ observation: seen, state }),
+      confirm: ({ pending }) => ui.approve({ id: 'cloudflare-adopt', title: 'Cloudflare既存資源のState取込み（OpenTofu import）',
+        binding: { target, imports: pending.map(item => `${item.address}=${item.importId}`).sort() },
+        details: [`Account ${target.accountId} / Zone ${target.zoneId}`, ...pending.map(item => `取込み: ${item.address} (${item.importId})`)] }) });
+    if (imported.status === 'NOT_APPROVED') throw refuse('既存資源のState取込み');
+    // 2. Converge: the approval is bound to the digest of the exact saved Plan (target, observation, concrete diff),
+    // re-verified here under the lock. Absent-observed addresses may be created; update/rotate/delete need per-address grants.
+    const observation = await observer.observe(target);
+    const allow = { create: observation.absent, update: deps.allow.update, rotate: deps.allow.rotate, delete: deps.allow.delete };
+    const applied = await engine.changeInfrastructure(lock, config, { variables: infrastructure.variables, approvedTarget: target,
+      observe: () => observer.observe(target), contract: infrastructure.contract, allow,
+      confirm: ({ digest, summary }) => ui.approve({ id: 'cloudflare-change', title: 'Cloudflare資源の宣言的収束（OpenTofu apply）',
+        binding: { target, planDigest: digest },
+        details: [`Account ${target.accountId} / Zone ${target.zoneId}`, `Plan digest: ${digest}`, ...describeSummary(summary)] }) });
+    if (applied.status === 'NOT_APPROVED') throw refuse('Cloudflare変更Plan');
     ui.notice(`Cloudflare: import=${imported.status} apply=${applied.status}`);
     return applied.status;
   });
 }
+
+/**
+ * Install the management connector after the approved IaC: the credential comes only from the approved State outputs
+ * (never the environment, argv or a prompt), is handed to Ansible through a private 0600 file that is removed
+ * afterwards, and the probe Service Token of the same IaC is kept in memory for the later edge observation.
+ */
+export async function installConnector({ deps, target }) {
+  const { engine, infrastructure, ui } = deps;
+  await infrastructure.prepare();
+  const observation = await infrastructure.observer(await deps.cloudflare.token('observation')).observe(target);
+  const tunnelId = observation.existing['cloudflare_zero_trust_tunnel_cloudflared.codexia'];
+  if (!tunnelId) throw new NeedsAction('CONNECTOR_TUNNEL_ABSENT', 'Tunnelが未作成。Cloudflare収束が先', 'R4をやり直す');
+  const approved = await ui.approve({ id: 'connector-install', title: 'Tunnel connectorの配置と起動（pinned cloudflared）',
+    binding: { target, tunnelId, connector: infrastructure.connectorPin },
+    details: [`Tunnel ${tunnelId}`, `cloudflared ${infrastructure.connectorPin.version} sha256 ${infrastructure.connectorPin.sha256}`,
+      `unit sha256 ${infrastructure.connectorPin.unitSha256}`, '資格はApproved Stateのoutputから渡し、画面・argv・環境変数に出さない'] });
+  if (!approved) throw new NeedsAction('NOT_APPROVED', 'connector配置が承認されなかった。変更なし', '承認して再実行');
+  const config = infrastructure.config(await deps.cloudflare.token('observation'));
+  return engine.withHostLock(deps.stateDirectory, async lock => {
+    const outputs = await engine.readSensitiveOutputs(lock, config, { names: ['tunnel_id', 'tunnel_token', 'service_token_credentials'] });
+    if (outputs.tunnel_id !== tunnelId) throw new NeedsAction('CONNECTOR_TUNNEL_MISMATCH', 'Stateのtunnelが承認時に観測したTunnelと異なる。変更なし', '観測をやり直す');
+    if (typeof outputs.tunnel_token !== 'string' || !outputs.tunnel_token) {
+      throw new NeedsAction('CONNECTOR_CREDENTIAL', 'Stateにconnector資格がない。無断で再発行しない', 'Cloudflare収束（承認）からやり直す');
+    }
+    await engine.withPrivateDirectory('codexia-connector-', async directory => {
+      const extraVarsFile = path.join(directory, 'vars.json');
+      fs.writeFileSync(extraVarsFile, JSON.stringify({ codexia_connector_approved: true, codexia_connector_token: outputs.tunnel_token }), { mode: 0o600, flag: 'wx' });
+      await deps.ports.ansible.run('connector', { target: deps.target, extraVarsFile }, lock);
+    });
+    const probe = outputs.service_token_credentials?.probe;
+    if (probe?.client_id && probe?.client_secret) deps.rememberProbe({ clientId: probe.client_id, clientSecret: probe.client_secret });
+    ui.notice('connector: 配置・起動・readiness確認済み');
+    return 'INSTALLED';
+  });
+}
+
+const describeSummary = summary => (summary && typeof summary === 'object'
+  ? Object.entries(summary).map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(', ') || 'なし' : JSON.stringify(value)}`)
+  : []);
 
 /**
  * One guided session. `command`: doctor (read-only environment), plan (read-only plan), run (one approved stage).
@@ -138,8 +177,8 @@ export async function runLocalBootstrap({ command, deps }) {
   let release = null;
   try {
     const checks = await deps.checkEnvironment();
-    for (const check of checks) ui.notice(`[${check.status}] ${check.id}: ${check.detail}${check.status === 'OK' ? '' : ` → ${check.remedy}`}`);
-    const missing = checks.filter(check => check.status !== 'OK');
+    for (const check of checks) ui.notice(`[${check.status}] ${check.id}: ${check.detail}${check.status === 'OK' || check.status === 'PENDING' ? '' : ` → ${check.remedy}`}`);
+    const missing = checks.filter(check => check.status !== 'OK' && check.status !== 'PENDING');
     if (command === 'doctor') return missing.length ? EXIT.NEEDS_ACTION : EXIT.OK;
     if (missing.length) { ui.notice('停止: 不足条件を解消してから再実行する'); return EXIT.NEEDS_ACTION; }
 
@@ -172,8 +211,9 @@ export async function runLocalBootstrap({ command, deps }) {
     const status = reportVerdict(ui, result);
     if (status !== EXIT.OK) return status;
     if (planRoute === 'R4') {
-      ui.notice('R4完了。Cloudflare資源の収束は別承認（cloudflare-change）。続けて実行する');
+      ui.notice('R4のhost設定完了。続けて Cloudflare収束（別承認）→ connector配置（別承認）');
       await convergeCloudflare({ deps, target });
+      await installConnector({ deps, target });
     }
     ui.notice(`次の段階は新しい実観測と別承認で開始する（再実行: bootstrap run）`);
     return EXIT.OK;

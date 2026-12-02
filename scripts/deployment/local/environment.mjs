@@ -80,12 +80,12 @@ export async function checkEnvironment({
     else add('runtime.user', 'OK', `非root（uid ${uid}）で実行されています。`);
   } catch (error) { unknownError('runtime.user', error, '非root運用者アカウントで実行してください。'); }
 
-  // 2. Node.js 22 or newer.
+  // 2. Node.js 24 or newer.
   try {
     const major = Number(String(host.nodeVersion).split('.')[0]);
-    if (major >= 22) add('runtime.node', 'OK', `Node.js ${host.nodeVersion}`);
-    else add('runtime.node', 'MISSING', `Node.js ${host.nodeVersion} は 22 未満です。`, 'Node.js 22 以上を導入してください。');
-  } catch (error) { unknownError('runtime.node', error, 'Node.js 22 以上を導入してください。'); }
+    if (major >= 24) add('runtime.node', 'OK', `Node.js ${host.nodeVersion}`);
+    else add('runtime.node', 'MISSING', `Node.js ${host.nodeVersion} は 24 未満です。`, 'Node.js 24 以上を導入してください。');
+  } catch (error) { unknownError('runtime.node', error, 'Node.js 24 以上を導入してください。'); }
 
   // 3. Ubuntu 26.04 on x86-64. A mismatch is reported explicitly as MISSING, never as a silent warning.
   try {
@@ -128,6 +128,7 @@ export async function checkEnvironment({
     add('state.credentials', unknown ? 'UNKNOWN' : 'MISSING',
       unknown ? `State 資格を確認できませんでした: ${error.message}` : `State 資格が未準備、または所有者・modeが不正です（host→secrets→base 未収束の可能性）。`,
       unknown ? 'サービスホームの権限を確認してください。' : 'Ansible の host → secrets → base を承認のもとで順に収束させてください。');
+    if (!unknown && !files.lstat(path.join(serviceHome, '.config/codexia-opentofu'))) checks.at(-1).absent = true;
   }
 
   // 7. PostgreSQL 17 Unix Socket of the state database.
@@ -135,8 +136,8 @@ export async function checkEnvironment({
     if (!path.isAbsolute(socketDirectory ?? '')) add('postgres.socket', 'MISSING', 'Unix Socket ディレクトリが絶対パスではありません。', 'socket ディレクトリを絶対パスで指定してください。');
     else {
       const stat = files.lstat(path.join(socketDirectory, POSTGRES_SOCKET_NAME));
-      if (!stat) add('postgres.socket', 'MISSING', 'PostgreSQL の Unix Socket がありません。',
-        'PostgreSQL 17 のコンテナを base 段階で収束させ、起動を確認してください。');
+      if (!stat) { add('postgres.socket', 'MISSING', 'PostgreSQL の Unix Socket がありません。',
+        'PostgreSQL 17 のコンテナを base 段階で収束させ、起動を確認してください。'); checks.at(-1).absent = true; }
       else if (!stat.isSocket()) add('postgres.socket', 'MISSING', 'Socket の位置に通常のファイルがあります。', 'ファイルを調査し、無断で削除しないでください。');
       else add('postgres.socket', 'OK', 'PostgreSQL の Unix Socket があります。');
     }
@@ -146,7 +147,8 @@ export async function checkEnvironment({
   try {
     const uid = host.getuid();
     const dir = files.lstat(stateDirectory);
-    if (!dir || !dir.isDirectory()) add('state.directory', 'MISSING', '配備状態ディレクトリがありません。', 'base 段階で所有者限定の状態ディレクトリを作成してください。');
+    if (!dir) { add('state.directory', 'MISSING', '配備状態ディレクトリがありません。', 'base 段階で所有者限定の状態ディレクトリを作成してください。'); checks.at(-1).absent = true; }
+    else if (!dir.isDirectory()) add('state.directory', 'MISSING', '配備状態の位置がディレクトリではありません。', '調査してください。無断で削除しないでください。');
     else if (!ownedBy(dir, uid) || modeOf(dir) !== 0o700) add('state.directory', 'MISSING', '配備状態ディレクトリが所有者限定（0700）ではありません。', '所有者と mode を修正してから再確認してください。');
     else {
       const lock = files.lstat(path.join(stateDirectory, 'host.lock'));
@@ -156,11 +158,18 @@ export async function checkEnvironment({
     }
   } catch (error) { unknownError('state.directory', error, '配備状態ディレクトリの権限を確認してください。'); }
 
+  // A brand-new VM has none of the three State artifacts yet: the host/secrets/base stages create them under approval.
+  // That is PENDING (not a blocker). A partial or anomalous set stays MISSING/UNKNOWN (fail closed on lost State).
+  const stateIds = ['state.credentials', 'postgres.socket', 'state.directory'];
+  const stateChecks = checks.filter(check => stateIds.includes(check.id));
+  const absentEverywhere = stateChecks.length === stateIds.length && stateChecks.every(check => check.status === 'MISSING' && check.absent === true);
+  if (absentEverywhere) for (const check of stateChecks) { check.status = 'PENDING'; check.detail = `${check.detail} (新規VM: 配備段階で作成されます)`; }
+  for (const check of checks) delete check.absent;
   return checks;
 }
 
-/** True only when every check is OK. */
-export const isEnvironmentReady = checks => checks.length > 0 && checks.every(check => check.status === 'OK');
+/** True when every check is OK or PENDING (PENDING = created by a later, approved deployment stage). */
+export const isEnvironmentReady = checks => checks.length > 0 && checks.every(check => check.status === 'OK' || check.status === 'PENDING');
 
 const assertPrivateDirectory = (directory, uid) => {
   assert.ok(path.isAbsolute(directory ?? '') && !directory.includes('\n'), 'A private scratch directory must be absolute');
