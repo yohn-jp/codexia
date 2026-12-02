@@ -222,7 +222,7 @@ function taskEnvironment(task, group, runtime) {
     }
   }
   if (task.startsWith('browser-')) {
-    Object.assign(env, { CODEXIA_E2E_DATABASE_URL: 'postgres://codexia:codexia@127.0.0.1:5432/codexia_test',
+    Object.assign(env, { CODEXIA_E2E_DATABASE_URL: 'postgres://codexia:codexia@postgres:5432/codexia_test',
       CODEXIA_PLAYWRIGHT_IMAGE_DIGEST: browserRuntimeRequirements(group).imageDigest,
       PLAYWRIGHT_BROWSERS_PATH: '<verified-squashfs-mount>', CODEXIA_CHROMIUM_SQUASHFS_SHA256: '<same-run-producer-sha256>' });
     if (task.endsWith('-passkey-bootstrap')) env.CODEXIA_PASSKEY_ACCEPTANCE = '1';

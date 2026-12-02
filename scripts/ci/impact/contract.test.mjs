@@ -408,6 +408,11 @@ test('browser groups retain immutable runtime and restore the exact producer bef
   assert.ok(mount.run.indexOf('sha256sum --check') < mount.run.indexOf('sudo mount'));
   assert.match(mount.run, /loop,ro,nodev,nosuid/u);
   assert.deepEqual(browser.services.postgres.ports, ['127.0.0.1:5432:5432']);
+  const alias = browser.steps.find(step => step.name === 'Bind canonical PostgreSQL fixture name to loopback');
+  assert.match(alias.run, /getent ahosts postgres/u);
+  assert.match(alias.run, /127\.0\.0\.1 postgres/u);
+  assert.equal(browser.env.CODEXIA_E2E_DATABASE_URL, 'postgres://codexia:codexia@postgres:5432/codexia_test');
+  assert.ok(browser.steps.indexOf(alias) < browser.steps.indexOf(download));
   assert.equal(browser.env.CODEXIA_CI_BROWSER_GROUP, '${{ matrix.group }}');
   assert.equal(browser.env.CODEXIA_PLAYWRIGHT_IMAGE_DIGEST, chromiumDigest);
   const diagnostics = browser.steps.find(step => step.uses?.startsWith('actions/upload-artifact@') && step.with.name.startsWith('playwright-failure-'));

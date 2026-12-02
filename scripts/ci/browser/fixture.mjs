@@ -12,7 +12,7 @@ export function browserFixtureSettings(task, index, serviceURL, database, stateD
   assert.match(database, /^codexia_ci_[a-f0-9]{32}$/u);
   const service = new URL(serviceURL);
   assert.ok(['postgres:', 'postgresql:'].includes(service.protocol)
-    && service.hostname === '127.0.0.1' && service.pathname === '/codexia_test'
+    && service.hostname === 'postgres' && service.pathname === '/codexia_test'
     && (!service.port || service.port === '5432') && !service.search && !service.hash,
     'Browser fixtures require the canonical disposable CI service');
   const target = new URL(service);
