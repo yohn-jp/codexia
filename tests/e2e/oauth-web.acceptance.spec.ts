@@ -1,20 +1,20 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { expect, test, type Request, type Route } from '@playwright/test';
-import { signInAuthorBrowser, startAuthorBrowserFixture } from './author-oauth-server';
-import { expectServerSaved, manuscriptEditor, replaceManuscript } from './postgres-fixture';
-import { createHash } from 'node:crypto';
-import { request as httpRequest } from 'node:http';
-import { createPostgresPersistence } from '@codexia/persistence-postgres';
 import type { DocumentId, ProjectId } from '@codexia/persistence-contracts';
+import { createPostgresPersistence } from '@codexia/persistence-postgres';
+import { expect, type Request, type Route, test } from '@playwright/test';
 import {
-  startBetterAuthFixture,
   type BetterAuthFixture,
   type BootstrapRegistration,
+  startBetterAuthFixture,
 } from '../../packages/api/test/fixtures/better-auth-server.js';
+import { signInAuthorBrowser, startAuthorBrowserFixture } from './author-oauth-server';
+import { expectServerSaved, manuscriptEditor, replaceManuscript } from './postgres-fixture';
 
 const appAssets = mkdtempSync(join(tmpdir(), 'codexia-oauth-web-assets-'));
 const fixtureDatabaseUrl = process.env.CODEXIA_WEB_OAUTH_TEST_DATABASE_URL ?? process.env.CODEXIA_E2E_DATABASE_URL;

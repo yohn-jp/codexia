@@ -1,11 +1,11 @@
 import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import type { Page } from '@playwright/test';
 import { expect, test } from './author-oauth-fixture';
 import { manuscriptEditor, openRevisionHistory } from './postgres-fixture';
-import { buildManuscript, createDocument, type CreatedDocument } from './visual-manuscript-fixture';
+import { buildManuscript, type CreatedDocument, createDocument } from './visual-manuscript-fixture';
 
 async function selectTheme(page: Page, mode: 'light' | 'dark' | 'paper'): Promise<void> {
   await page.getByLabel('外観').selectOption(mode);

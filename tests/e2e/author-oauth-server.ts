@@ -1,12 +1,12 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, type Locator, type Page } from '@playwright/test';
-import { startBetterAuthFixture, type BetterAuthFixture } from '../../packages/api/test/fixtures/better-auth-server.js';
+import { type BetterAuthFixture, startBetterAuthFixture } from '../../packages/api/test/fixtures/better-auth-server.js';
 import { browserServerProfile, hasRestoredBrowserProfile } from './browser-server-profile';
 
 export type Shell = 'desktop';

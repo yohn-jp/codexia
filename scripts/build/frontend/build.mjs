@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 
-import { readFile, writeFile, copyFile } from 'node:fs/promises';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFile, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
-import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readComponentVersion } from '../../release/components/version.mjs';
-import { frontendOAuthConfigIdentity, readFrontendOAuthConfig } from './oauth-config.mjs';
 import { createBuildCommands } from '../packaging/profile-package.mjs';
+import { frontendOAuthConfigIdentity, readFrontendOAuthConfig } from './oauth-config.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 

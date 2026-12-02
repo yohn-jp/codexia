@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { expect, type Page, type TestInfo, test } from '@playwright/test';
 
 const repositoryRoot = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const hostSourcePath = resolve(repositoryRoot, 'app/src/contributions/ContributionHost.tsx');

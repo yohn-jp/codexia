@@ -9,8 +9,8 @@ import { BackupConsoleStore } from '../../packages/api/src/backup-console-store.
 import { createServer as createApiServer } from '../../packages/api/src/server.js';
 import {
   assertDisposableAuthFixtureDatabaseUrl,
-  startBetterAuthFixture,
   type BetterAuthFixture,
+  startBetterAuthFixture,
 } from '../../packages/api/test/fixtures/better-auth-server.js';
 
 const desktop = resolve('app/dist/desktop');

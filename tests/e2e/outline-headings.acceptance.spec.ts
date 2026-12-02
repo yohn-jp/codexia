@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test, type AuthorizeAuthor } from './author-oauth-fixture';
+import { type AuthorizeAuthor, expect, test } from './author-oauth-fixture';
 import {
   expectDeviceDraft,
   manuscriptEditor,

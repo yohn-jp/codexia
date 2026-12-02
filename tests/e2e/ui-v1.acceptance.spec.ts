@@ -1,24 +1,24 @@
-import type { Page, Request } from '@playwright/test';
-import { expect, test, type AuthorSession } from './author-oauth-fixture';
-import { preparedAuthorTest } from './prepared-author-session';
 import { createHash, randomUUID } from 'node:crypto';
-import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import type { Page, Request } from '@playwright/test';
+import { type AuthorSession, expect, test } from './author-oauth-fixture';
 import {
   appendManuscript,
   confirmRevisionRestore,
   createOAuthWritingFixture,
+  manuscriptEditor as editor,
   expectDeviceDraft,
   expectServerSaved,
+  readManuscriptMarkdown as markdown,
   openManuscriptScene,
   openProtectionDetails,
   openRevisionHistory,
   readPersistenceDrafts,
   replaceManuscript,
-  manuscriptEditor as editor,
-  readManuscriptMarkdown as markdown,
   writingFixturePath,
 } from './postgres-fixture';
+import { preparedAuthorTest } from './prepared-author-session';
 
 const requirePersistence = createRequire(new URL('../../packages/persistence-postgres/package.json', import.meta.url));
 type TestPostgresClient = {

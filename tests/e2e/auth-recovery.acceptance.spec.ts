@@ -4,9 +4,9 @@ import type { CDPSession, Page, Route } from '@playwright/test';
 import { expect, test } from './author-oauth-fixture';
 import {
   createOAuthWritingFixture,
+  fillDraft,
   manuscriptEditor,
   readPersistenceDrafts,
-  fillDraft,
   replaceManuscript,
   seedWritingProject,
   writingFixturePath,

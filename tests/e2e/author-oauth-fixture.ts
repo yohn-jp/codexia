@@ -1,10 +1,10 @@
-import { expect, test as base, type APIRequestContext, type Page } from '@playwright/test';
+import { type APIRequestContext, test as base, expect, type Page } from '@playwright/test';
 import {
-  signInAuthorBrowser,
-  startAuthorBrowserFixture,
   type AuthorBrowserFixture,
   type AuthorNavigation,
   type Shell,
+  signInAuthorBrowser,
+  startAuthorBrowserFixture,
 } from './author-oauth-server';
 
 export type AuthorApiFetch = APIRequestContext['fetch'];
