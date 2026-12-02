@@ -361,7 +361,9 @@ export function createDeploymentEdge({
     return staged;
   }
 
-  async function stage({ previousVersionId, artifactDigest }) {
+  // `assets` (the verified archive's files) is the only upload input when supplied: Cloudflare receives exactly those
+  // bytes through the direct asset upload, never the repository's local static directory.
+  async function stage({ previousVersionId, artifactDigest, assets: certifiedAssets }) {
     const tag = candidateTag(artifactDigest);
     const initial = previousVersionId === null ? await observeIngress({ lifecycle: true }) : null;
     if (initial) {
@@ -373,14 +375,17 @@ export function createDeploymentEdge({
     assert.ok((before?.versionId ?? null) === previousVersionId, 'Active Worker version changed before candidate upload');
     assert.ok(typeof workerToken === 'string' && workerToken.length > 0 && workerToken.trim() === workerToken,
       'Missing Cloudflare credential for candidate upload');
-    const assets = initial ? await readInitialWorkerAssets?.(artifactDigest) : undefined;
-    if (initial) assert.ok(assets instanceof Map, 'Initial Worker upload requires the certified frontend archive');
-    const initialControls = initial ? Object.fromEntries(publicationControls.map(name =>
+    const assets = certifiedAssets ?? (initial ? await readInitialWorkerAssets?.(artifactDigest) : undefined);
+    if (initial || certifiedAssets) assert.ok(assets instanceof Map, 'Worker upload requires the certified frontend archive');
+    const direct = Boolean(initial || certifiedAssets);
+    const normalWorkerId = !initial && certifiedAssets ? (await readWorkerInventory()).find(item => item.name === worker)?.id : undefined;
+    assert.ok(initial || !certifiedAssets || normalWorkerId, 'Normal Worker resource is missing');
+    const initialControls = direct ? Object.fromEntries(publicationControls.map(name =>
       [name, sha256(publicationControl(assets, name))])) : undefined;
-    const versionId = initial ? await uploadInitialVersion({ accountId, workerId: initial.workerId, workerToken, tag, assets, fetchImpl })
+    const versionId = direct ? await uploadInitialVersion({ accountId, workerId: initial?.workerId ?? normalWorkerId, workerToken, tag, assets, fetchImpl })
       : await uploadVersion({ accountId, workerToken, tag });
     const [staged, after] = await Promise.all([
-      assertStaged({ versionId, artifactDigest, initialWorkerId: initial?.workerId, initialControls }),
+      assertStaged({ versionId, artifactDigest, initialWorkerId: initial?.workerId ?? normalWorkerId, initialControls }),
       observeDeployment({ allowAbsent: true }),
     ]);
     assert.deepEqual(after, before, 'Active Worker deployment changed during candidate upload');
@@ -389,7 +394,7 @@ export function createDeploymentEdge({
       assert.ok(latest.ingressDigest === initial.ingressDigest && latest.workerNeverDeployed && latest.deployment === null,
         'Initial Worker or ingress changed during candidate upload');
     }
-    return initial ? { ...staged, initialControls } : staged;
+    return direct ? { ...staged, initialControls } : staged;
   }
 
   async function promoteVersion({ fromVersionId, toVersionId }, assertBoundary) {
