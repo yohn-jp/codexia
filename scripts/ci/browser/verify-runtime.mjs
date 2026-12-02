@@ -25,6 +25,7 @@ assert.equal(
   "The browser job must declare the source image digest matching its canonical browser group",
 );
 
+assert.ok(process.env.RUNNER_TEMP, "Browser requires the runner temporary directory");
 const browserPath = resolve(process.env.RUNNER_TEMP, "chromium-mounted");
 assert.equal(process.env.PLAYWRIGHT_BROWSERS_PATH, browserPath, "Browser must use the mounted bundle");
 assert.match(process.env.CODEXIA_CHROMIUM_SQUASHFS_SHA256 ?? "", /^[0-9a-f]{64}$/u);
