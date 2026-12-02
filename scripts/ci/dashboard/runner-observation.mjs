@@ -35,6 +35,7 @@ export function collectRunnerObservation(phase, { read = readFileSync, env = pro
     runAttempt: env.GITHUB_RUN_ATTEMPT ?? null,
     group: env.CODEXIA_CI_BROWSER_GROUP ?? null,
     imageDigest: env.CODEXIA_PLAYWRIGHT_IMAGE_DIGEST ?? null,
+    squashfsSha256: env.CODEXIA_CHROMIUM_SQUASHFS_SHA256 ?? null,
     imageOS: env.ImageOS ?? null,
     imageVersion: env.ImageVersion ?? null,
     runner: { platform: process.platform, arch: process.arch, kernel: release(),
