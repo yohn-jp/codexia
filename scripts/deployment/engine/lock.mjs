@@ -26,12 +26,34 @@ export function hostLockFile(stateDirectory) {
 }
 
 /**
- * argv that runs `program` while holding the host lock (flock -xn on the lock file). The lock lives on the open file
- * description that every child inherits, so an orphaned child keeps it until it exits. The program is never started
- * when the lock is busy.
+ * Acquire the host lock for a whole transaction with the same technique as lifecycle.mjs: flock(2) attaches to the
+ * open file description, which the engine keeps open and passes to every child as descriptor 9. A child that outlives
+ * its parent (SIGKILL, orphaned provisioner) keeps the lock until it exits. Throws HostLockBusy without side effects.
  */
-export function underHostLock(stateDirectory, program, args) {
-  return ['flock', '-xn', '-E', String(HOST_LOCK_BUSY), hostLockFile(stateDirectory), program, ...args];
+export function acquireHostLock(stateDirectory) {
+  const file = hostLockFile(stateDirectory);
+  const fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_NOFOLLOW);
+  const acquired = spawnSync('flock', ['--exclusive', '--nonblock', '-E', String(HOST_LOCK_BUSY), '9'],
+    { stdio: ['ignore', 'ignore', 'pipe', ...Array(6).fill('ignore'), fd] });
+  if (acquired.status !== 0) {
+    fs.closeSync(fd);
+    if (acquired.status === HOST_LOCK_BUSY) throw new HostLockBusy();
+    throw new Error('Host lock could not be acquired');
+  }
+  let open = true;
+  return Object.freeze({
+    file,
+    /** stdio for a child that must keep the lock alive after the engine ends. */
+    stdio: ['ignore', 'pipe', 'pipe', ...Array(6).fill('ignore'), fd],
+    held: () => open,
+    release() { if (open) { open = false; fs.closeSync(fd); } },
+  });
+}
+
+/** Run one transaction while holding the host lock; the lock is released when it ends, however it ends. */
+export async function withHostLock(stateDirectory, transaction) {
+  const lock = acquireHostLock(stateDirectory);
+  try { return await transaction(lock); } finally { lock.release(); }
 }
 
 /** Observation (not a delay): true when nobody holds the host lock right now. */

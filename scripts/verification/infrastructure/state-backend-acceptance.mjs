@@ -28,11 +28,11 @@
 // (provisioner reached, advisory lock held, process exit), never on delays.
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { chmodSync, closeSync, constants, copyFileSync, existsSync, fstatSync, statSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, constants, copyFileSync, existsSync, fstatSync, realpathSync, statSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { hostLockFree, waitForHostLockRelease } from '../../deployment/engine/host-lock.mjs';
-import { assertErroredStateRecoverable, assertStateAvailableForApply, ErroredStateRetained, runTofu } from '../../deployment/engine/tofu.mjs';
+import { acquireHostLock, hostLockFree, waitForHostLockRelease, withHostLock } from '../../deployment/engine/lock.mjs';
+import { changeInfrastructure, ErroredStateRetained, PlanStopped, recoverErroredState, shippedEncryption } from '../../deployment/engine/tofu.mjs';
 
 const mode = process.env.POSTGRES_MODE || 'embedded';
 const pgBin = process.env.POSTGRES_BIN_DIR;
@@ -102,8 +102,7 @@ const stateRole = 'codexia_state';
 const connStr = `postgres://${stateRole}@/tofu_state?host=${sockDir}&sslmode=disable`;
 // The backend and encryption configuration under test is the shipped file, verbatim.
 const shippedVersions = readFileSync(path.join(repoRoot, 'deploy/opentofu/cloudflare/versions.tf'), 'utf8');
-const shippedEncryption = /  encryption \{[\s\S]*?\n  \}\n/.exec(shippedVersions)?.[0];
-if (!shippedEncryption) throw new Error('the shipped encryption block was not found');
+const encryptionBlock = shippedEncryption(shippedVersions);
 function hcl(n) {
   return `${shippedVersions}
 variable "state_passphrase_file" { type = string }
@@ -113,9 +112,16 @@ variable "marker" {
   sensitive = true
 }
 variable "gate" { default = "" }
+variable "egate" { default = "" }
 resource "terraform_data" "a" {
   triggers_replace = var.n
   input            = var.marker
+}
+resource "terraform_data" "g" {
+  for_each = toset(compact(split(",", var.egate)))
+  provisioner "local-exec" {
+    command = "{ : > '${flags}/\${each.key}.reached'; i=0; while [ ! -e '${flags}/\${each.key}.release' ] && [ $i -lt 1200 ]; do sleep 0.1; i=$((i+1)); done; }"
+  }
 }
 resource "terraform_data" "b" {
   triggers_replace = terraform_data.a.id
@@ -128,12 +134,17 @@ resource "terraform_data" "b" {
 }
 const tfEnv = (overrides = {}) => ({ PGPASSFILE: pgpassFile, PG_CONN_STR: connStr, TF_VAR_state_passphrase_file: passphraseFile, TF_CLI_CONFIG_FILE: cliConfig, TF_IN_AUTOMATION: '1', TF_DATA_DIR: path.join(work, '.tfdata'), ...overrides });
 const tf = (args, overrides) => run(tofu, args, { cwd: work, env: tfEnv(overrides) });
-// The common deployment engine's own OpenTofu runner (scripts/deployment/engine/tofu.mjs): host lock first, closed environment.
-const engine = (args, overrides = {}) => runTofu({ stateDirectory: path.dirname(hostLockFile), serviceHome, socketDirectory: sockDir,
-  cliConfigFile: cliConfig, dataDirectory: path.join(work, '.tfdata'), tofuBinary: tofu, workingDirectory: work, args,
-  token: secrets.cloudflareToken, ...overrides });
-const engineTranscript = (result) => { transcript.push(strip(result.stdout + result.stderr)); return result; };
-// flock(1) forks: the process to fault-inject is the tofu child (argv[0]), never the flock parent.
+// The common deployment engine's canonical OpenTofu change path (scripts/deployment/engine/tofu.mjs): the caller's
+// host lock, closed environment, saved Plan, ownership guard, the same Plan applied, re-observation.
+const engineContract = { resources: { 'terraform_data.a': {}, 'terraform_data.b': {}, 'terraform_data.g': {} } };
+const engineConfig = () => ({ serviceHome, socketDirectory: sockDir, cliConfigFile: cliConfig, tofuBinary: tofu, workingDirectory: work,
+  versionsFile: path.join(work, 'main.tf'), token: secrets.cloudflareToken });
+const stateDirectory = path.dirname(hostLockFile);
+const engine = (options = {}) => withHostLock(stateDirectory, (lock) => changeInfrastructure(lock, engineConfig(), { contract: engineContract, ...options }));
+const attempt = async (promise) => { try { return { result: await promise }; } catch (error) { return { error }; } };
+// Wait for a fault-injection gate, failing at once (with the reason) if the engine run ended before reaching it.
+const gateReached = (run, name) => Promise.race([waitFor(`${name} gate reached`, () => existsSync(path.join(flags, `${name}.reached`))), run.then((outcome) => { throw new Error(`engine run ended before ${name}: ${outcome.error?.message ?? outcome.result?.status}`); })]);
+// flock(1) forks: the process to fault-inject is the tofu child (argv[0]), never a wrapper.
 const pidOf = (needle) => readdirSync('/proc').filter((name) => /^\d+$/.test(name)).find((pid) => { try { const argv = readFileSync(`/proc/${pid}/cmdline`, 'latin1').split('\0'); return argv[0] === tofu && argv.includes(needle); } catch { return false; } });
 function tfBackground(args, gate, { hostLock = false } = {}) {
   const full = gate ? [...args, '-var', `gate=${gate}`] : args;
@@ -308,10 +319,9 @@ async function main() {
   check('enc.wrong-key-fails-closed', wrong.code !== 0 && /decryption failed/.test(wrong.out), 'wrong passphrase: decryption failed, State untouched');
   writeFileSync(passphraseFile, passphrase);
   renameSync(passphraseFile, passphraseFile + '.away');
-  let keyMissing = null;
-  try { await engine(['plan', '-input=false']); } catch (error) { keyMissing = error; }
+  const keyMissing = await attempt(engine({ variables: { n: 'lock1' } }));
   renameSync(passphraseFile + '.away', passphraseFile);
-  check('engine.missing-key-stops-before-opentofu', /missing|owner-only/.test(keyMissing?.message ?? ''), 'a missing passphrase file is detected by the engine before OpenTofu starts (no panic, no State access)');
+  check('engine.missing-key-stops-before-opentofu', /missing|owner-only/.test(keyMissing.error?.message ?? ''), 'a missing passphrase file is detected by the engine before OpenTofu starts (no panic, no State access)');
   const missingFile = path.join(root, 'absent.passphrase');
   const lost = tf(['plan', '-input=false'], { TF_VAR_state_passphrase_file: missingFile });
   const crashed = /OPENTOFU CRASH/.test(lost.out);
@@ -350,45 +360,44 @@ async function main() {
   if (hostHeldByOrphan) observations.push('after SIGKILL of tofu the host lock stayed held by the orphaned provisioner child that inherited its descriptor until that child exited: recovery must wait for or terminate such children before re-acquiring the host lock');
   check('lock.resume-after-sigkill', tf(['plan', '-input=false', '-var', 'n=kill1']).code === 0, 'plan works after abnormal termination');
 
-  // Common deployment engine on the same real components (PostgreSQL, OpenTofu, flock): the canonical code path.
-  const planned = engineTranscript(await engine(['plan', '-input=false', '-var', 'n=kill1']));
-  check('engine.plan-under-host-lock', planned.code === 0 && hostLockFree(path.dirname(hostLockFile)), 'engine runs OpenTofu through the shipped credential files and releases the host lock afterwards');
-  const engineApply = engine(['apply', '-auto-approve', '-input=false', '-var', 'n=eng1', '-var', 'gate=eng1']);
-  await waitFor('engine apply reached the gate', () => existsSync(path.join(flags, 'eng1.reached')));
-  const enginePid = pidOf('gate=eng1');
+  // Common deployment engine on the same real components (PostgreSQL, OpenTofu, flock): the canonical change path.
+  const noop = await attempt(engine({ variables: { n: 'lock1' } }));
+  check('engine.noop-change-reobserved', noop.result?.status === 'NOOP' && hostLockFree(stateDirectory), 'a converged State yields NOOP through init, State check, saved Plan and no apply; the host lock is released');
+  const gateAddress = (name) => `terraform_data.g["${name}"]`;
+  const engineApply = attempt(engine({ variables: { n: 'lock1', egate: 'eng1' }, allow: { create: [gateAddress('eng1')] } }));
+  await gateReached(engineApply, 'eng1');
+  const enginePid = pidOf('apply');
   const engEnv = enginePid ? readFileSync(`/proc/${enginePid}/environ`, 'latin1').split('\0') : [];
   const engCmd = enginePid ? readFileSync(`/proc/${enginePid}/cmdline`, 'latin1') : '';
   const allowed = ['CLOUDFLARE_API_TOKEN', 'HOME', 'PATH', 'PGPASSFILE', 'PG_CONN_STR', 'TF_CLI_CONFIG_FILE', 'TF_DATA_DIR', 'TF_IN_AUTOMATION', 'TF_VAR_state_passphrase_file'];
   const envNames = engEnv.filter(Boolean).map((entry) => entry.split('=')[0]);
   check('engine.closed-environment-and-clean-argv', Boolean(enginePid) && envNames.every((name) => allowed.includes(name)) && envNames.includes('CLOUDFLARE_API_TOKEN') && ![secrets.cloudflareToken, secrets.state, secrets.admin, passphrase, marker].some((value) => engCmd.includes(value)) && !engEnv.some((entry) => [secrets.state, secrets.admin, passphrase].some((value) => entry.includes(value))), `running tofu sees only [${envNames.join(', ')}]; argv holds no token, password or passphrase; the passphrase and DB password are absent from its environment`);
   const advisoryBefore = advisoryLocks();
-  let busy = null;
-  try { await engine(['apply', '-auto-approve', '-input=false', '-var', 'n=eng2']); } catch (error) { busy = error; }
-  check('engine.concurrent-run-refused-by-host-lock-before-state', busy?.name === 'Error' && /host lock/.test(busy?.message ?? '') && advisoryLocks() === advisoryBefore && advisoryBefore === 1, `a second engine run is refused before reaching OpenTofu (State advisory locks stay ${advisoryLocks()})`);
+  const intruder = await attempt(engine({ variables: { n: 'lock1', egate: 'eng1,eng2' }, allow: { create: [gateAddress('eng2')] } }));
+  const noTransactionStep = !existsSync(path.join(flags, 'eng2.reached'));
+  check('engine.transaction-spans-plan-and-apply-against-contenders', /host lock/.test(intruder.error?.message ?? '') && noTransactionStep && advisoryBefore === 1 && advisoryLocks() === 1, `while one transaction sits between its saved Plan and the end of apply, a second change is refused before OpenTofu starts (State advisory locks stay ${advisoryLocks()})`);
   writeFileSync(path.join(flags, 'eng1.release'), '');
-  const engineDone = engineTranscript(await bounded(engineApply, 'engine apply'));
-  check('engine.apply-completes-and-releases', engineDone.code === 0 && hostLockFree(path.dirname(hostLockFile)) && engineDone.stdout.length > 0, 'the guarded engine apply completed and released both locks');
-  const outsider = spawn('flock', ['-xn', hostLockFile, 'sleep', '30'], { stdio: 'ignore' });
-  await waitFor('outsider holds the host lock', () => !hostLockFree(path.dirname(hostLockFile)));
-  const reachedBefore = existsSync(path.join(flags, 'eng3.reached'));
-  let hostDenied = null;
-  try { await engine(['apply', '-auto-approve', '-input=false', '-var', 'n=eng3', '-var', 'gate=eng3']); } catch (error) { hostDenied = error; }
-  check('engine.no-mutation-before-host-lock', /host lock/.test(hostDenied?.message ?? '') && !reachedBefore && !existsSync(path.join(flags, 'eng3.reached')) && advisoryLocks() === 0, 'with the host lock held elsewhere the engine never started OpenTofu: no provisioner ran and no State lock was taken');
-  outsider.kill('SIGKILL');
-  await waitFor('outsider released the host lock', () => hostLockFree(path.dirname(hostLockFile)));
-  const killedRun = engine(['apply', '-auto-approve', '-input=false', '-var', 'n=eng4', '-var', 'gate=eng4']);
-  await waitFor('engine kill gate reached', () => existsSync(path.join(flags, 'eng4.reached')));
-  process.kill(Number(pidOf('gate=eng4')), 'SIGKILL');
-  const killedResult = await bounded(killedRun, 'killed engine run').catch((error) => ({ code: -1, error }));
+  const engineDone = await bounded(engineApply, 'engine apply');
+  check('engine.apply-completes-reobserves-and-releases', engineDone.result?.status === 'APPLIED' && hostLockFree(stateDirectory), 'the same saved Plan was applied, the re-observation was a no-op and the host lock was released');
+  const unapproved = await attempt(engine({ variables: { n: 'lock1', egate: 'eng1,eng5' } }));
+  check('engine.plan-guard-cannot-be-bypassed', unapproved.error instanceof PlanStopped && unapproved.error.result.violations.some((v) => v.code === 'unattested-create') && !existsSync(path.join(flags, 'eng5.reached')), 'a create without the explicit per-address approval is stopped by the ownership guard and nothing is applied');
+  const foreign = await attempt(engine({ variables: { n: 'lock1', egate: 'eng1,eng5' }, allow: { create: [gateAddress('eng5')] }, contract: { resources: { 'terraform_data.a': {}, 'terraform_data.b': {} } } }));
+  check('engine.unowned-resource-stopped', foreign.error instanceof PlanStopped && foreign.error.result.violations.some((v) => v.code === 'unmanaged-resource'), 'a resource outside the import contract is never applied');
+  const outsider = acquireHostLock(stateDirectory);
+  const heldElsewhere = await attempt(engine({ variables: { n: 'lock1', egate: 'eng1,eng3' }, allow: { create: [gateAddress('eng3')] } }));
+  outsider.release();
+  check('engine.no-mutation-before-host-lock', /host lock/.test(heldElsewhere.error?.message ?? '') && !existsSync(path.join(flags, 'eng3.reached')) && advisoryLocks() === 0, 'with the host lock held elsewhere the engine never started OpenTofu: no provisioner ran and no State lock was taken');
+  const killedRun = attempt(engine({ variables: { n: 'lock1', egate: 'eng1,eng4' }, allow: { create: [gateAddress('eng4')] } }));
+  await gateReached(killedRun, 'eng4');
+  process.kill(Number(pidOf('apply')), 'SIGKILL');
+  const killedResult = await bounded(killedRun, 'killed engine run');
   await waitFor('advisory lock released after SIGKILL', () => advisoryLocks() === 0);
-  const orphanHolds = !hostLockFree(path.dirname(hostLockFile));
-  let whileOrphan = null;
-  try { await engine(['plan', '-input=false', '-var', 'n=eng4']); } catch (error) { whileOrphan = error; }
+  const orphanHolds = !hostLockFree(stateDirectory);
+  const whileOrphan = await attempt(engine({ variables: { n: 'lock1' } }));
   writeFileSync(path.join(flags, 'eng4.release'), '');
-  const released = await waitForHostLockRelease(path.dirname(hostLockFile), { timeoutMs: WAIT_MS });
-  const resumed = engineTranscript(await engine(['plan', '-input=false', '-var', 'n=eng4']));
-  check('engine.sigkill-orphan-keeps-host-lock-then-safe-resume', (killedResult.code === 137 || killedResult.signal === 'SIGKILL') && orphanHolds && /host lock/.test(whileOrphan?.message ?? '') && released && resumed.code === 0, 'after SIGKILL the orphaned provisioner kept the host lock (engine runs refused); once it exited the lock was observed free and a fresh run re-observed with plan');
-
+  const released = await waitForHostLockRelease(stateDirectory, { timeoutMs: WAIT_MS });
+  const resumed = await attempt(engine({ variables: { n: 'lock1', egate: 'eng1,eng4' }, allow: { create: [gateAddress('eng4')] } }));
+  check('engine.sigkill-orphan-keeps-host-lock-then-safe-resume', Boolean(killedResult.error) && orphanHolds && /host lock/.test(whileOrphan.error?.message ?? '') && released && ['APPLIED', 'NOOP'].includes(resumed.result?.status), `after SIGKILL the orphaned provisioner kept the host lock (engine runs refused); once it exited the lock was observed free and a fresh transaction re-observed and finished (${resumed.result?.status ?? resumed.error?.message})`);
   // A-3 restart: PostgreSQL crash-restart while an apply holds both locks.
   const survivor = tfBackground(['apply', '-auto-approve', '-input=false', '-var', 'n=rs1'], 'restart', { hostLock: true });
   await survivor.reached();
@@ -397,9 +406,8 @@ async function main() {
   const lockAfterRestart = advisoryLocks();
   const hostAfterRestart = run('flock', ['-xn', hostLockFile, 'true']);
   const bareAfterRestart = tf(['plan', '-input=false', '-var', 'n=rs1']);
-  let restartContender = null;
-  try { await engine(['plan', '-input=false', '-var', 'n=rs1']); } catch (error) { restartContender = error; }
-  check('engine.host-lock-protects-after-state-restart', lockAfterRestart === 0 && /host lock/.test(restartContender?.message ?? ''), 'after the PostgreSQL crash-restart the State lock is gone but the engine still refuses a concurrent run through the host lock');
+  const restartContender = await attempt(engine({ variables: { n: 'rs1' } }));
+  check('engine.host-lock-protects-after-state-restart', lockAfterRestart === 0 && /host lock/.test(restartContender.error?.message ?? ''), 'after the PostgreSQL crash-restart the State lock is gone but the engine still refuses a concurrent change through the host lock');
   check('lock.host-lock-survives-state-restart', hostAfterRestart.code === 1, `after the PostgreSQL crash-restart the host lock is still held by the running apply (flock exit ${hostAfterRestart.code})`);
   check('lock.state-lock-lost-after-restart', lockAfterRestart === 0 && !/already locked/.test(bareAfterRestart.out), `the State advisory lock is gone (${lockAfterRestart} held) and a bare plan acquired the State lock while the apply was still running: the host lock is the only remaining guard`);
   survivor.release();
@@ -432,7 +440,7 @@ async function main() {
     const recoverDir = path.join(root, 'recover');
     mkdirSync(recoverDir);
     writeFileSync(path.join(recoverDir, 'terraform.tfstate'), erroredBytes);
-    writeFileSync(path.join(recoverDir, 'main.tf'), `terraform {\n${shippedEncryption}}\nvariable "state_passphrase_file" { type = string }\n`);
+    writeFileSync(path.join(recoverDir, 'main.tf'), `terraform {\n${encryptionBlock}}\nvariable "state_passphrase_file" { type = string }\n`);
     const recoverEnv = { TF_DATA_DIR: path.join(recoverDir, '.d'), TF_VAR_state_passphrase_file: passphraseFile };
     run(tofu, ['init', '-input=false'], { cwd: recoverDir, env: recoverEnv });
     const pull = run(tofu, ['state', 'pull'], { cwd: recoverDir, env: recoverEnv });
@@ -440,12 +448,10 @@ async function main() {
     const remote = JSON.parse(tf(['state', 'pull']).out);
     const consistent = local.lineage === remote.lineage && local.serial > remote.serial;
     check('recover.preconditions-observable', pull.code === 0 && Number.isInteger(local.serial) && Number.isInteger(remote.serial), `local lineage/serial and remote lineage/serial are readable (local ${local.serial} > remote ${remote.serial}, same lineage: ${local.lineage === remote.lineage})`);
-    let engineErrored = null;
-    try { await engine(['plan', '-input=false', '-var', 'n=loss1']); } catch (error) { engineErrored = error; }
-    const recoverable = (() => { try { return assertErroredStateRecoverable({ errored: local, remote, expectedIdentity: { database: 'tofu_state' }, observedIdentity: { database: 'tofu_state' } }); } catch { return false; } })();
-    const refusals = [{ errored: { ...local, lineage: 'other' } }, { errored: { ...local, serial: remote.serial } }, { observedIdentity: { database: 'other' } }].every((patch) => { try { assertErroredStateRecoverable({ errored: local, remote, expectedIdentity: { database: 'tofu_state' }, observedIdentity: { database: 'tofu_state' }, ...patch }); return false; } catch { return true; } });
-    check('engine.errored-state-stops-changes-and-is-secured', engineErrored instanceof ErroredStateRetained && (statSync(errored).mode & 0o777) === 0o600, 'with errored.tfstate present the engine refuses further OpenTofu runs and has set the file to owner-only');
-    check('engine.errored-state-recovery-preconditions-enforced', consistent && recoverable === true && refusals, 'the engine accepts the retained State only for the same lineage, a newer serial and the same identity, and refuses lineage mismatch, equal serial and identity mismatch');
+    const engineErrored = await attempt(engine({ variables: { n: 'loss1' } }));
+    check('engine.errored-state-stops-changes-and-is-secured', engineErrored.error instanceof ErroredStateRetained && (statSync(errored).mode & 0o777) === 0o600, 'with errored.tfstate present the engine refuses further changes before OpenTofu starts and has set the file to owner-only');
+    const wrongIdentity = await attempt(withHostLock(stateDirectory, (lock) => recoverErroredState(lock, engineConfig(), { expectedIdentity: { stateDatabase: 'other', workingDirectory: work } })));
+    check('engine.errored-state-identity-mismatch-not-pushed', /identity/.test(wrongIdentity.error?.message ?? '') && existsSync(errored), 'a retained State for a different State database or working directory is refused and kept');
     const direct = tf(['state', 'push', errored]);
     check('recover.encrypted-file-not-pushable-directly', direct.code !== 0 && /encrypted and can not be read/.test(flat(direct.out)), `direct push of the encrypted fallback file with the encryption configuration present: exit ${direct.code} (${direct.out.replace(/\s+/g, ' ').slice(0, 160)})`);
     const tamper = (change) => { const file = path.join(recoverDir, 'tampered.json'); writeFileSync(file, JSON.stringify({ ...local, ...change }), { mode: 0o600 }); const r = tf(['state', 'push', file]); rmSync(file); return r; };
@@ -453,31 +459,26 @@ async function main() {
     check('recover.lineage-mismatch-refused', otherLineage.code !== 0 && /lineage/i.test(otherLineage.out), 'push of a different lineage is refused without -force');
     const olderSerial = tamper({ serial: remote.serial - 1 });
     check('recover.older-serial-refused', olderSerial.code !== 0 && /serial/i.test(olderSerial.out), 'push of an older serial over newer remote State is refused without -force');
-    if (consistent) {
-      const plain = path.join(recoverDir, 'plain.json');
-      writeFileSync(plain, pull.out, { mode: 0o600 });
-      const push = tf(['state', 'push', plain]);
-      rmSync(plain, { force: true });
-      const after = tf(['plan', '-input=false', '-var', 'n=loss1', '-detailed-exitcode']);
-      check('recover.pull-push-when-lineage-and-serial-agree', push.code === 0 && [0, 2].includes(after.code), `push accepted only because lineage matched and the fallback serial was newer; follow-up plan exit ${after.code} (0 no-op, 2 reconcile) must still be reviewed against real resources before apply`);
-    } else {
-      record('recover.pull-push-when-lineage-and-serial-agree', 'FAILED', 'fallback State was not newer than the remote State of the same lineage');
-    }
+    const recovered = await attempt(withHostLock(stateDirectory, (lock) => recoverErroredState(lock, engineConfig(), { expectedIdentity: { stateDatabase: 'tofu_state', workingDirectory: realpathSync(work) } })));
+    const afterRecovery = await attempt(engine({ variables: { n: 'loss1' } }));
+    check('engine.recover-pull-push-when-lineage-serial-identity-agree', consistent && recovered.result?.status === 'RECOVERED_REVIEW_REQUIRED' && !existsSync(errored) && ['NOOP', 'APPLIED'].includes(afterRecovery.result?.status), `the retained State was pushed only because lineage and identity matched and its serial was newer; the follow-up reviewed change returned ${afterRecovery.result?.status ?? afterRecovery.error?.message}`);
   }
-
   rmSync(errored, { force: true });
+
   // State DB loss: fails closed; an empty re-created DB would duplicate, so observation and import must precede apply.
   admin('postgres', 'drop database tofu_state');
   const missing = tf(['plan', '-input=false', '-var', 'n=loss1']);
   check('state.db-missing-fails-closed', missing.code !== 0 && /does not exist/.test(missing.out), 'no automatic database creation');
-  const engineMissing = engineTranscript(await engine(['plan', '-input=false', '-var', 'n=loss1']));
-  check('engine.state-db-missing-fails-closed', engineMissing.code !== 0 && /does not exist/.test(engineMissing.stdout + engineMissing.stderr), 'the engine reports the missing State database and creates nothing');
-  const apply1 = (() => { try { assertStateAvailableForApply({ stateExists: false, keyReadable: true, importVerified: false }); return false; } catch { return true; } })();
-  check('engine.apply-needs-observed-import-when-state-absent', apply1, 'an absent State blocks apply until existing resources are observed and imported');
+  const engineMissing = await attempt(engine({ variables: { n: 'loss1' } }));
+  check('engine.state-db-missing-fails-closed', /State is unreadable|initialisation failed/.test(engineMissing.error?.message ?? ''), 'the engine stops on the missing State database and creates nothing');
   const reprovision = provision();
   check('state.reprovision-recreates-empty-state-db', reprovision.code === 0, 'the Ansible SQL recreates the dropped State database, role grant and schema; the State is empty');
   const empty = tf(['plan', '-input=false', '-var', 'n=loss1']);
   check('state.empty-db-plans-duplicate-creates', /Plan: [1-9]\d* to add/.test(empty.out), 'empty State DB plans to add existing resources: observation and import must precede apply');
+  const emptyState = await attempt(engine({ variables: { n: 'loss1' } }));
+  check('engine.empty-state-needs-observed-import', /import/.test(emptyState.error?.message ?? ''), 'an empty State stops before any plan or apply until existing resources are observed and imported');
+  const importedButUnattested = await attempt(engine({ variables: { n: 'loss1' }, importVerified: true }));
+  check('engine.empty-state-creates-need-attested-absence', importedButUnattested.error instanceof PlanStopped && importedButUnattested.error.result.violations.some((v) => v.code === 'unattested-create'), 'even after an import claim, creates from an empty State are stopped unless absence was observed and approved per address');
 
   // Residue: key, passwords and the sensitive marker, with a positive control proving the scan can see plaintext.
   admin('postgres', 'checkpoint');

@@ -236,6 +236,8 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'scripts/deployment/ssh/cloudflared-proxy.sh',
   'scripts/deployment/ssh/install-cloudflared.sh',
   'scripts/deployment/bootstrap/activate-backend.mjs',
+  'scripts/deployment/engine/backend-admission.mjs',
+  'scripts/deployment/engine/host-observation.mjs',
   'scripts/deployment/bootstrap/activate-backend.test.mjs',
   'scripts/deployment/handoff/backend-contract.test.mjs',
   'scripts/deployment/admission/create-certificates.mjs',
