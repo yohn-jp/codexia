@@ -1,4 +1,4 @@
-import { renderDesktopTabsFixture } from "./desktop-tabs";
-import "../../../app/src/styles.css";
+import { renderDesktopTabsFixture } from './desktop-tabs';
+import '../../../app/src/styles.css';
 
-renderDesktopTabsFixture(document.getElementById("root")!);
+renderDesktopTabsFixture(document.getElementById('root')!);

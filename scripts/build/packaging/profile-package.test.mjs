@@ -18,20 +18,34 @@ test('Core package depends on the API and builds no optional module package', ()
 
   const commands = createBuildCommands('core', profile);
   assert.equal(
-    commands.some(({ args }) => args.some((argument) =>
-      argument.startsWith('@codexia/module-') && argument !== '@codexia/module-runtime')),
+    commands.some(({ args }) => args.some(argument => argument.startsWith('@codexia/module-') && argument !== '@codexia/module-runtime')),
     false,
   );
   assert.deepEqual(commands.find(({ args }) => args.includes('@codexia/app'))?.env, { CODEXIA_PROFILE: 'core' });
 
   const backendCommands = createBuildCommands('core', profile, { includeUi: false });
-  assert.equal(backendCommands.some(({ args }) => args.includes('@codexia/app')), false);
-  assert.equal(backendCommands.some(({ args }) => args.some((argument) => argument.includes('@codexia/api'))), true);
+  assert.equal(
+    backendCommands.some(({ args }) => args.includes('@codexia/app')),
+    false,
+  );
+  assert.equal(
+    backendCommands.some(({ args }) => args.some(argument => argument.includes('@codexia/api'))),
+    true,
+  );
 
   const frontendCommands = createBuildCommands('core', profile, { includeApi: false });
-  assert.equal(frontendCommands.some(({ args }) => args.some((argument) => argument.includes('@codexia/api'))), false);
-  assert.equal(frontendCommands.some(({ args }) => args.includes('@codexia/app')), true);
-  assert.equal(frontendCommands.some(({ args }) => args.includes('@codexia/persistence-postgres')), false);
+  assert.equal(
+    frontendCommands.some(({ args }) => args.some(argument => argument.includes('@codexia/api'))),
+    false,
+  );
+  assert.equal(
+    frontendCommands.some(({ args }) => args.includes('@codexia/app')),
+    true,
+  );
+  assert.equal(
+    frontendCommands.some(({ args }) => args.includes('@codexia/persistence-postgres')),
+    false,
+  );
 });
 
 test('Full package waits for selected module producers and exact package dependencies', () => {
@@ -55,27 +69,42 @@ test('Full package waits for selected module producers and exact package depende
     /not been produced: search/u,
   );
   assert.throws(
-    () => validateProfilePackage('full', profile, {
-      ...packageManifest,
-      dependencies: {
-        '@codexia/api': 'workspace:*',
-        '@codexia/persistence-postgres': 'workspace:*',
-        '@codexia/module-story': 'workspace:*',
-      },
-    }, new Set(['story', 'semantic', 'search'])),
+    () =>
+      validateProfilePackage(
+        'full',
+        profile,
+        {
+          ...packageManifest,
+          dependencies: {
+            '@codexia/api': 'workspace:*',
+            '@codexia/persistence-postgres': 'workspace:*',
+            '@codexia/module-story': 'workspace:*',
+          },
+        },
+        new Set(['story', 'semantic', 'search']),
+      ),
     /dependencies do not match/u,
   );
   assert.throws(
-    () => validateProfilePackage('full', profile, {
-      ...packageManifest,
-      dependencies: Object.fromEntries(Object.entries(packageManifest.dependencies)
-        .filter(([name]) => name !== '@codexia/persistence-postgres')),
-    }, new Set(['story', 'semantic', 'search'])),
+    () =>
+      validateProfilePackage(
+        'full',
+        profile,
+        {
+          ...packageManifest,
+          dependencies: Object.fromEntries(
+            Object.entries(packageManifest.dependencies).filter(([name]) => name !== '@codexia/persistence-postgres'),
+          ),
+        },
+        new Set(['story', 'semantic', 'search']),
+      ),
     /must depend on @codexia\/persistence-postgres/u,
   );
 
   const commands = createBuildCommands('full', profile);
-  const moduleBuild = commands.find(({ args }) => args.includes('build') && args.some((argument) => argument.includes('@codexia/module-story')));
+  const moduleBuild = commands.find(
+    ({ args }) => args.includes('build') && args.some(argument => argument.includes('@codexia/module-story')),
+  );
   assert.ok(moduleBuild);
   assert.ok(moduleBuild.args.includes('@codexia/module-semantic...'));
   assert.ok(moduleBuild.args.includes('@codexia/module-search...'));

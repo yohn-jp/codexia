@@ -16,13 +16,17 @@ function usage() {
 }
 
 export function validateProfilePackage(profileName, profile, packageManifest, installedModules) {
-  if (!['core', 'full'].includes(profileName) || profile?.profile !== profileName || !Array.isArray(profile.modules) ||
-      profile.modules.some((id) => typeof id !== 'string' || !knownModules.includes(id)) ||
-      new Set(profile.modules).size !== profile.modules.length) {
+  if (
+    !['core', 'full'].includes(profileName) ||
+    profile?.profile !== profileName ||
+    !Array.isArray(profile.modules) ||
+    profile.modules.some(id => typeof id !== 'string' || !knownModules.includes(id)) ||
+    new Set(profile.modules).size !== profile.modules.length
+  ) {
     throw new Error(`Invalid ${profileName} profile manifest`);
   }
 
-  const missing = profile.modules.filter((id) => !installedModules.has(id));
+  const missing = profile.modules.filter(id => !installedModules.has(id));
   if (missing.length) {
     throw new Error(`Profile ${profileName} requires module packages that have not been produced: ${missing.join(', ')}`);
   }
@@ -38,9 +42,9 @@ export function validateProfilePackage(profileName, profile, packageManifest, in
     throw new Error(`Profile ${profileName} package must depend on @codexia/persistence-postgres`);
   }
   const directModuleDependencies = Object.keys(dependencies)
-    .filter((name) => knownModules.includes(name.startsWith(modulePackagePrefix) ? name.slice(modulePackagePrefix.length) : ''))
+    .filter(name => knownModules.includes(name.startsWith(modulePackagePrefix) ? name.slice(modulePackagePrefix.length) : ''))
     .sort();
-  const expectedDependencies = profile.modules.map((id) => `${modulePackagePrefix}${id}`).sort();
+  const expectedDependencies = profile.modules.map(id => `${modulePackagePrefix}${id}`).sort();
   if (JSON.stringify(directModuleDependencies) !== JSON.stringify(expectedDependencies)) {
     throw new Error(`Profile ${profileName} package module dependencies do not match its profile manifest`);
   }
@@ -52,19 +56,32 @@ export function createBuildCommands(profileName, profile, { includeUi = true, in
   // for each profile module and again for the API. Keep profile generation and
   // the profile-specific UI build behind the workspace build barrier.
   const roots = [
-    '@codexia/contracts', '@codexia/persistence-contracts',
+    '@codexia/contracts',
+    '@codexia/persistence-contracts',
     '@codexia/module-runtime',
-    ...profile.modules.map((id) => `${modulePackagePrefix}${id}...`),
+    ...profile.modules.map(id => `${modulePackagePrefix}${id}...`),
   ];
-  const commands = [{
-    command: 'pnpm',
-    args: ['--recursive', '--sort', '--workspace-concurrency=2', '--fail-if-no-match',
-      ...roots.flatMap((name) => ['--filter', name]),
-      // The API builds its schema from TypeSpec source. Its dev-only test
-      // workspaces stay installed, but aren't profile build products.
-      ...(includeApi ? ['--filter-prod', '@codexia/api...'] : []), 'run', 'build'],
-  }];
-  commands.push({ command: process.execPath, args: [path.join(root, 'scripts/build/packaging/profile-build.mjs'), '--profile', profileName] });
+  const commands = [
+    {
+      command: 'pnpm',
+      args: [
+        '--recursive',
+        '--sort',
+        '--workspace-concurrency=2',
+        '--fail-if-no-match',
+        ...roots.flatMap(name => ['--filter', name]),
+        // The API builds its schema from TypeSpec source. Its dev-only test
+        // workspaces stay installed, but aren't profile build products.
+        ...(includeApi ? ['--filter-prod', '@codexia/api...'] : []),
+        'run',
+        'build',
+      ],
+    },
+  ];
+  commands.push({
+    command: process.execPath,
+    args: [path.join(root, 'scripts/build/packaging/profile-build.mjs'), '--profile', profileName],
+  });
   if (includeUi) {
     commands.push({ command: 'pnpm', args: ['--filter', '@codexia/app', 'run', 'build'], env: { CODEXIA_PROFILE: profileName } });
   }
@@ -132,30 +149,44 @@ async function main() {
 
   for (const step of createBuildCommands(profileName, profile, { includeUi: !serverOnly })) run(step.command, step.args, step.env);
   try {
-    const storeArgs = process.env.CODEXIA_PNPM_STORE_DIR
-      ? ['--store-dir', process.env.CODEXIA_PNPM_STORE_DIR]
-      : [];
-    run('pnpm', ['--filter', packageManifest.name, 'deploy', '--prod', '--frozen-lockfile', '--prefer-offline', ...storeArgs, outputDirectory]);
+    const storeArgs = process.env.CODEXIA_PNPM_STORE_DIR ? ['--store-dir', process.env.CODEXIA_PNPM_STORE_DIR] : [];
+    run('pnpm', [
+      '--filter',
+      packageManifest.name,
+      'deploy',
+      '--prod',
+      '--frozen-lockfile',
+      '--prefer-offline',
+      ...storeArgs,
+      outputDirectory,
+    ]);
     await cp(path.join(root, 'profiles/launch.mjs'), path.join(outputDirectory, 'launch.mjs'));
     if (!serverOnly) await cp(path.join(root, 'app/dist'), path.join(outputDirectory, 'app/dist'), { recursive: true });
     run(process.execPath, [
-      path.join(root, 'scripts/build/packaging/profile-build.mjs'), '--profile', profileName, '--verify-deploy', outputDirectory,
+      path.join(root, 'scripts/build/packaging/profile-build.mjs'),
+      '--profile',
+      profileName,
+      '--verify-deploy',
+      outputDirectory,
     ]);
     if (profileName === 'core') {
       const apiPackage = await realpath(path.join(outputDirectory, 'node_modules/@codexia/api'));
       const runtimeDists = [
         path.join(apiPackage, 'dist'),
-        ...await Promise.all(['core', 'contracts', 'module-runtime'].map(async (name) => {
-          const packageDirectory = await realpath(path.join(outputDirectory, 'node_modules/.pnpm/node_modules/@codexia', name));
-          return path.join(packageDirectory, 'dist');
-        })),
+        ...(await Promise.all(
+          ['core', 'contracts', 'module-runtime'].map(async name => {
+            const packageDirectory = await realpath(path.join(outputDirectory, 'node_modules/.pnpm/node_modules/@codexia', name));
+            return path.join(packageDirectory, 'dist');
+          }),
+        )),
         ...(!serverOnly ? [path.join(outputDirectory, 'app/dist')] : []),
       ];
       run(process.execPath, [
         path.join(root, 'scripts/verification/dependencies/audit-runtime.mjs'),
-        '--node-modules', path.join(outputDirectory, 'node_modules'),
+        '--node-modules',
+        path.join(outputDirectory, 'node_modules'),
         '--production',
-        ...runtimeDists.flatMap((directory) => ['--dist', directory]),
+        ...runtimeDists.flatMap(directory => ['--dist', directory]),
       ]);
     }
     console.log(`Prepared ${profileName} production package at ${outputDirectory}`);
@@ -166,7 +197,7 @@ async function main() {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main().catch((error) => {
+  main().catch(error => {
     console.error(error instanceof Error ? error.message : 'Profile packaging failed');
     process.exitCode = 1;
   });

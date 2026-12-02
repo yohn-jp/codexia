@@ -1,8 +1,8 @@
-import { useState } from "react";
-import { createRoot } from "react-dom/client";
-import type { ChangeOperation, ChangeProposal, ModuleStatus, ProposalStatus, SnapshotId, UiContribution } from "@codexia/contracts";
-import { ContributionHost } from "../../../app/src/contributions/ContributionHost";
-import { BrowserJournal, projectKey, type JournalProposalOwnership } from "../../../app/src/storage/journal";
+import { useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import type { ChangeOperation, ChangeProposal, ModuleStatus, ProposalStatus, SnapshotId, UiContribution } from '@codexia/contracts';
+import { ContributionHost } from '../../../app/src/contributions/ContributionHost';
+import { BrowserJournal, projectKey, type JournalProposalOwnership } from '../../../app/src/storage/journal';
 
 interface HostLifecycleMetrics {
   loaderCalls: number;
@@ -50,12 +50,12 @@ declare global {
 
 const query = new URLSearchParams(window.location.search);
 const harness: HostLifecycleHarness = {
-  currentAuthor: "author-old",
-  deferFirstMount: query.has("defer-first-mount"),
-  lateProposalAfterDeferredMount: query.has("late-proposal"),
-  deferFirstJournalWrite: query.has("defer-first-journal"),
-  proposalOnFirstMount: query.has("proposal-on-first-mount"),
-  deferProposalApi: query.has("defer-proposal-api"),
+  currentAuthor: 'author-old',
+  deferFirstMount: query.has('defer-first-mount'),
+  lateProposalAfterDeferredMount: query.has('late-proposal'),
+  deferFirstJournalWrite: query.has('defer-first-journal'),
+  proposalOnFirstMount: query.has('proposal-on-first-mount'),
+  deferProposalApi: query.has('defer-proposal-api'),
   resolveFirstMount: null,
   resolveFirstJournalWrite: null,
   resolveProposalApi: null,
@@ -86,14 +86,14 @@ const harness: HostLifecycleHarness = {
 };
 window.__core64HostLifecycle = harness;
 
-const projectId = "project-1";
+const projectId = 'project-1';
 
 const contribution: UiContribution = {
-  id: "publishing.lifecycle-fixture",
-  module: "publishing",
-  slot: "dock",
-  title: "Lifecycle fixture",
-  action: "publishing.lifecycle-fixture",
+  id: 'publishing.lifecycle-fixture',
+  module: 'publishing',
+  slot: 'dock',
+  title: 'Lifecycle fixture',
+  action: 'publishing.lifecycle-fixture',
 };
 
 function snapshot(scene: number): SnapshotId {
@@ -105,24 +105,26 @@ function snapshot(scene: number): SnapshotId {
 
 function proposalOperation(currentSnapshot: SnapshotId): ChangeOperation {
   return {
-    id: "late-contribution-operation",
+    id: 'late-contribution-operation',
     generation: 1,
     projectId,
     baseProjectVersion: currentSnapshot.projectVersion,
-    effect: "metadata",
-    reads: [{ path: "meta/scriptorium/modules/publishing/lifecycle-late-callback.md", revision: null }],
-    writes: [{
-      path: "meta/scriptorium/modules/publishing/lifecycle-late-callback.md",
-      revision: null,
-      content: "This callback belongs to a disposed author scope.\n",
-    }],
-    message: "late lifecycle fixture proposal",
+    effect: 'metadata',
+    reads: [{ path: 'meta/scriptorium/modules/publishing/lifecycle-late-callback.md', revision: null }],
+    writes: [
+      {
+        path: 'meta/scriptorium/modules/publishing/lifecycle-late-callback.md',
+        revision: null,
+        content: 'This callback belongs to a disposed author scope.\n',
+      },
+    ],
+    message: 'late lifecycle fixture proposal',
   };
 }
 
 function proposalFor(id: string): ChangeProposal {
   const currentSnapshot = snapshot(0);
-  return { id, snapshot: currentSnapshot, operations: [proposalOperation(currentSnapshot)], source: "author" };
+  return { id, snapshot: currentSnapshot, operations: [proposalOperation(currentSnapshot)], source: 'author' };
 }
 
 let browserJournal: BrowserJournal;
@@ -131,33 +133,23 @@ let firstJournalWrite = true;
 
 async function syncJournalRecords(): Promise<void> {
   const records = (await browserJournal.getAllProposals())
-    .filter((record) => record.projectKey === projectKey(projectId))
-    .map((record) => ({ authorScope: record.authorScope ?? "", proposalId: record.proposal.id }));
+    .filter(record => record.projectKey === projectKey(projectId))
+    .map(record => ({ authorScope: record.authorScope ?? '', proposalId: record.proposal.id }));
   harness.metrics.journalRecords = records;
   const all = await browserJournal.getAllProposals();
-  const scoped = all.filter((record) => record.projectKey === projectKey(projectId));
-  harness.metrics.legacyProposalIds = scoped
-    .filter((record) => record.ownershipToken === undefined)
-    .map((record) => record.proposal.id);
-  harness.metrics.reviewStatusProposalIds = scoped
-    .filter((record) => record.status !== undefined)
-    .map((record) => record.proposal.id);
-  harness.metrics.dismissedProposalIds = scoped
-    .filter((record) => record.dismissedAt !== undefined)
-    .map((record) => record.proposal.id);
+  const scoped = all.filter(record => record.projectKey === projectKey(projectId));
+  harness.metrics.legacyProposalIds = scoped.filter(record => record.ownershipToken === undefined).map(record => record.proposal.id);
+  harness.metrics.reviewStatusProposalIds = scoped.filter(record => record.status !== undefined).map(record => record.proposal.id);
+  harness.metrics.dismissedProposalIds = scoped.filter(record => record.dismissedAt !== undefined).map(record => record.proposal.id);
 }
 
 const journal = {
-  async putProposal(
-    owner: string,
-    authorScope: string,
-    proposal: ChangeProposal,
-  ): Promise<JournalProposalOwnership | null> {
+  async putProposal(owner: string, authorScope: string, proposal: ChangeProposal): Promise<JournalProposalOwnership | null> {
     lastProposal = proposal;
     if (harness.deferFirstJournalWrite && firstJournalWrite) {
       firstJournalWrite = false;
       harness.metrics.pendingJournalWrites += 1;
-      await new Promise<void>((resolve) => {
+      await new Promise<void>(resolve => {
         harness.resolveFirstJournalWrite = () => {
           harness.resolveFirstJournalWrite = null;
           resolve();
@@ -170,12 +162,7 @@ const journal = {
     await syncJournalRecords();
     return ownership;
   },
-  async removeProposal(
-    owner: string,
-    authorScope: string,
-    proposalId: string,
-    ownership?: JournalProposalOwnership,
-  ): Promise<boolean> {
+  async removeProposal(owner: string, authorScope: string, proposalId: string, ownership?: JournalProposalOwnership): Promise<boolean> {
     const removed = await browserJournal.removeProposal(owner, authorScope, proposalId, ownership);
     if (removed) harness.metrics.journalRemovals.push({ authorScope, proposalId });
     await syncJournalRecords();
@@ -184,22 +171,22 @@ const journal = {
 };
 
 async function seedLegacyProposal(): Promise<void> {
-  const request = indexedDB.open("scriptorium-recovery", 5);
+  const request = indexedDB.open('scriptorium-recovery', 5);
   const database = await new Promise<IDBDatabase>((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
   try {
     await new Promise<void>((resolve, reject) => {
-      const transaction = database.transaction("pgProposals", "readwrite", { durability: "strict" });
-      const store = transaction.objectStore("pgProposals");
-      const key = JSON.stringify([projectKey(projectId), "author-old", "preexisting-proposal-id"]);
+      const transaction = database.transaction('pgProposals', 'readwrite', { durability: 'strict' });
+      const store = transaction.objectStore('pgProposals');
+      const key = JSON.stringify([projectKey(projectId), 'author-old', 'preexisting-proposal-id']);
       const read = store.get(key);
       read.onsuccess = () => {
         const legacyRecord = read.result as { ownershipToken?: string } | undefined;
         if (!legacyRecord) {
           transaction.abort();
-          reject(new Error("The preexisting proposal was not seeded."));
+          reject(new Error('The preexisting proposal was not seeded.'));
           return;
         }
         delete legacyRecord.ownershipToken;
@@ -207,8 +194,8 @@ async function seedLegacyProposal(): Promise<void> {
       };
       read.onerror = () => reject(read.error);
       transaction.oncomplete = () => resolve();
-      transaction.onabort = () => reject(transaction.error ?? new Error("Legacy record transaction aborted."));
-      transaction.onerror = () => reject(transaction.error ?? new Error("Legacy record transaction failed."));
+      transaction.onabort = () => reject(transaction.error ?? new Error('Legacy record transaction aborted.'));
+      transaction.onerror = () => reject(transaction.error ?? new Error('Legacy record transaction failed.'));
     });
   } finally {
     database.close();
@@ -219,60 +206,84 @@ async function reviewCurrentProposal(): Promise<void> {
   if (!lastProposal) return;
   const status: ProposalStatus = {
     proposal: lastProposal,
-    state: "proposed",
+    state: 'proposed',
     approvedOperationIds: [],
     applications: [],
     appliedOperationIds: [],
     stale: false,
   };
-  await browserJournal.putProposal(projectId, "author-old", lastProposal, status);
+  await browserJournal.putProposal(projectId, 'author-old', lastProposal, status);
   harness.metrics.reviewStatusProposalIds.push(lastProposal.id);
   await syncJournalRecords();
 }
 
 async function dismissCurrentProposal(): Promise<void> {
   if (!lastProposal) return;
-  await browserJournal.dismissProposal(projectId, "author-old", lastProposal.id);
+  await browserJournal.dismissProposal(projectId, 'author-old', lastProposal.id);
   harness.metrics.dismissedProposalIds.push(lastProposal.id);
   await syncJournalRecords();
 }
 
 async function replaceCurrentProposalVersion(): Promise<void> {
   if (!lastProposal) return;
-  await browserJournal.removeProposal(projectId, "author-old", lastProposal.id);
-  const ownership = await browserJournal.putProposal(projectId, "author-old", lastProposal);
+  await browserJournal.removeProposal(projectId, 'author-old', lastProposal.id);
+  const ownership = await browserJournal.putProposal(projectId, 'author-old', lastProposal);
   if (ownership) harness.metrics.proposalReinsertions += 1;
   await syncJournalRecords();
 }
 
 const refresh = async () => {};
 const readCurrentEditor = () => null;
-const onProposalStored = () => { harness.metrics.proposalStoredEvents += 1; };
+const onProposalStored = () => {
+  harness.metrics.proposalStoredEvents += 1;
+};
 
 function HostFixture() {
   const [visible, setVisible] = useState(true);
-  const [authorScope, setAuthorScope] = useState("author-old");
+  const [authorScope, setAuthorScope] = useState('author-old');
   const [scene, setScene] = useState(0);
-  const [moduleAvailability, setModuleAvailability] = useState<ModuleStatus["availability"]>(
-    query.has("start-disabled") ? "disabled" : "enabled-idle",
+  const [moduleAvailability, setModuleAvailability] = useState<ModuleStatus['availability']>(
+    query.has('start-disabled') ? 'disabled' : 'enabled-idle',
   );
   harness.currentAuthor = authorScope;
 
-  const modules: ModuleStatus[] = [{ id: "publishing", availability: moduleAvailability, activeJobs: 0 }];
+  const modules: ModuleStatus[] = [{ id: 'publishing', availability: moduleAvailability, activeJobs: 0 }];
 
   return (
     <main>
-      <button type="button" onClick={() => setVisible(false)}>Unmount host</button>
-      <button type="button" onClick={() => setScene((value) => value + 1)}>Change scene snapshot</button>
-      <button type="button" onClick={() => setAuthorScope("author-new")}>Change author</button>
-      <button type="button" onClick={() => harness.resolveFirstMount?.()}>Resolve deferred mount</button>
-      <button type="button" onClick={() => harness.resolveFirstJournalWrite?.()}>Resolve deferred journal write</button>
-      <button type="button" onClick={() => harness.resolveProposalApi?.()}>Resolve deferred proposal API</button>
-      <button type="button" onClick={() => void reviewCurrentProposal()}>Mark proposal reviewed</button>
-      <button type="button" onClick={() => void dismissCurrentProposal()}>Dismiss proposal</button>
-      <button type="button" onClick={() => void replaceCurrentProposalVersion()}>Replace proposal with same ID</button>
-      <button type="button" onClick={() => setModuleAvailability("enabled-idle")}>Enable fixture module</button>
-      <button type="button" onClick={() => setModuleAvailability("disabled")}>Disable fixture module</button>
+      <button type="button" onClick={() => setVisible(false)}>
+        Unmount host
+      </button>
+      <button type="button" onClick={() => setScene(value => value + 1)}>
+        Change scene snapshot
+      </button>
+      <button type="button" onClick={() => setAuthorScope('author-new')}>
+        Change author
+      </button>
+      <button type="button" onClick={() => harness.resolveFirstMount?.()}>
+        Resolve deferred mount
+      </button>
+      <button type="button" onClick={() => harness.resolveFirstJournalWrite?.()}>
+        Resolve deferred journal write
+      </button>
+      <button type="button" onClick={() => harness.resolveProposalApi?.()}>
+        Resolve deferred proposal API
+      </button>
+      <button type="button" onClick={() => void reviewCurrentProposal()}>
+        Mark proposal reviewed
+      </button>
+      <button type="button" onClick={() => void dismissCurrentProposal()}>
+        Dismiss proposal
+      </button>
+      <button type="button" onClick={() => void replaceCurrentProposalVersion()}>
+        Replace proposal with same ID
+      </button>
+      <button type="button" onClick={() => setModuleAvailability('enabled-idle')}>
+        Enable fixture module
+      </button>
+      <button type="button" onClick={() => setModuleAvailability('disabled')}>
+        Disable fixture module
+      </button>
       <output aria-label="Current author">{authorScope}</output>
       <output aria-label="Scene revision">{scene}</output>
       {visible && (
@@ -286,7 +297,9 @@ function HostFixture() {
           refresh={refresh}
           journal={journal as never}
           onProposalStored={onProposalStored}
-          onNativeChangeSetProposed={() => { throw new Error("Unexpected native ChangeSet in the lifecycle fixture"); }}
+          onNativeChangeSetProposed={() => {
+            throw new Error('Unexpected native ChangeSet in the lifecycle fixture');
+          }}
           readCurrentEditor={readCurrentEditor}
         />
       )}
@@ -296,16 +309,16 @@ function HostFixture() {
 
 async function startFixture(): Promise<void> {
   browserJournal = await BrowserJournal.open();
-  if (query.has("preexisting-proposal")) {
-    Object.defineProperty(window.crypto, "randomUUID", {
+  if (query.has('preexisting-proposal')) {
+    Object.defineProperty(window.crypto, 'randomUUID', {
       configurable: true,
-      value: () => "preexisting-proposal-id",
+      value: () => 'preexisting-proposal-id',
     });
-    await browserJournal.putProposal(projectId, "author-old", proposalFor("preexisting-proposal-id"));
+    await browserJournal.putProposal(projectId, 'author-old', proposalFor('preexisting-proposal-id'));
     await seedLegacyProposal();
     await syncJournalRecords();
   }
-  createRoot(document.getElementById("root")!).render(<HostFixture />);
+  createRoot(document.getElementById('root')!).render(<HostFixture />);
 }
 
 void startFixture();

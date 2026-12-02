@@ -30,11 +30,11 @@ for (let index = 0; index < args.length; index += 1) {
 if (!['core', 'full'].includes(profileName)) usage();
 const profilePath = path.join(root, 'profiles', `${profileName}.json`);
 const profile = JSON.parse(await readFile(profilePath, 'utf8'));
-if (profile.profile !== profileName || !Array.isArray(profile.modules) || profile.modules.some((id) => typeof id !== 'string')) {
+if (profile.profile !== profileName || !Array.isArray(profile.modules) || profile.modules.some(id => typeof id !== 'string')) {
   throw new Error(`Invalid profile manifest: ${profilePath}`);
 }
 const requestedIds = profile.modules;
-if (new Set(requestedIds).size !== requestedIds.length || requestedIds.some((id) => !moduleIds.includes(id))) {
+if (new Set(requestedIds).size !== requestedIds.length || requestedIds.some(id => !moduleIds.includes(id))) {
   throw new Error(`Profile ${profileName} has an unknown or duplicate module ID`);
 }
 
@@ -55,8 +55,10 @@ while (pendingIds.length > 0) {
     throw new Error(`${packagePath} must declare name ${expectedName} and codexiaModule metadata for ${id}`);
   }
   const metadata = packageManifest.codexiaModule;
-  if ((metadata.serverEntry !== undefined && !packageManifest.exports?.['.']) ||
-      (metadata.browserEntry !== undefined && !packageManifest.exports?.['./browser'])) {
+  if (
+    (metadata.serverEntry !== undefined && !packageManifest.exports?.['.']) ||
+    (metadata.browserEntry !== undefined && !packageManifest.exports?.['./browser'])
+  ) {
     throw new Error(`${packagePath} must export the declared server and browser entry points`);
   }
   for (const dependency of metadata.dependencies ?? []) {
@@ -79,14 +81,15 @@ try {
 }
 const plan = resolveModulePlan(packageManifests, requestedIds);
 const includedIds = [...plan.order];
-const includedManifests = includedIds.map((id) => packageById.get(id).metadata);
+const includedManifests = includedIds.map(id => packageById.get(id).metadata);
 
 const profilePackagePath = path.join(root, 'profiles', profileName, 'package.json');
 try {
   const profilePackage = JSON.parse(await readFile(profilePackagePath, 'utf8'));
   const directModuleDependencies = Object.keys({ ...profilePackage.dependencies, ...profilePackage.optionalDependencies })
-    .filter((name) => name.startsWith(modulePackagePrefix) && moduleIds.includes(name.slice(modulePackagePrefix.length))).sort();
-  const expectedDependencies = requestedIds.map((id) => `${modulePackagePrefix}${id}`).sort();
+    .filter(name => name.startsWith(modulePackagePrefix) && moduleIds.includes(name.slice(modulePackagePrefix.length)))
+    .sort();
+  const expectedDependencies = requestedIds.map(id => `${modulePackagePrefix}${id}`).sort();
   if (JSON.stringify(directModuleDependencies) !== JSON.stringify(expectedDependencies)) {
     throw new Error(`Profile package ${profilePackage.name} module dependencies do not match ${profileName}.json`);
   }
@@ -96,15 +99,18 @@ try {
 
 const output = outputDirectory ?? path.join(root, 'profiles', profileName, 'generated');
 const metadataJson = JSON.stringify({ profile: profileName, modules: includedManifests }, null, 2) + '\n';
-const serverImports = includedIds.map((id) => {
+const serverImports = includedIds.map(id => {
   const { packageName, metadata } = packageById.get(id);
-  const loader = `  ${JSON.stringify(id)}: async (context) => {\n` +
+  const loader =
+    `  ${JSON.stringify(id)}: async (context) => {\n` +
     `    const module = await import(${JSON.stringify(packageName)});\n` +
     `    if (typeof module.createModule !== "function") throw new TypeError(${JSON.stringify(`${packageName} must export createModule(context)`)});\n` +
     `    return module.createModule(context);\n` +
     `  },`;
-  const worker = metadata.workerEntry === undefined ? undefined :
-    `  ${JSON.stringify(id)}: path.resolve(fileURLToPath(new URL("../", import.meta.resolve(${JSON.stringify(packageName)}))), ${JSON.stringify(metadata.workerEntry)}),`;
+  const worker =
+    metadata.workerEntry === undefined
+      ? undefined
+      : `  ${JSON.stringify(id)}: path.resolve(fileURLToPath(new URL("../", import.meta.resolve(${JSON.stringify(packageName)}))), ${JSON.stringify(metadata.workerEntry)}),`;
   const directory = `  ${JSON.stringify(id)}: fileURLToPath(new URL("../", import.meta.resolve(${JSON.stringify(packageName)}))),`;
   return { loader, worker, directory };
 });
@@ -114,26 +120,28 @@ const serverSource = [
   `export const profile = ${JSON.stringify(profileName)};`,
   `export const moduleManifests = Object.freeze(${JSON.stringify(includedManifests, null, 2)});`,
   'export const moduleLoaders = Object.freeze({',
-  ...serverImports.map((entry) => entry.loader),
+  ...serverImports.map(entry => entry.loader),
   '});',
   'export const moduleDirectories = Object.freeze({',
-  ...serverImports.map((entry) => entry.directory),
+  ...serverImports.map(entry => entry.directory),
   '});',
   'export const moduleWorkerEntries = Object.freeze({',
-  ...serverImports.filter((entry) => entry.worker).map((entry) => entry.worker),
+  ...serverImports.filter(entry => entry.worker).map(entry => entry.worker),
   '});',
   '',
 ].join('\n');
 
-const browserImports = includedIds.flatMap((id) => {
+const browserImports = includedIds.flatMap(id => {
   const item = packageById.get(id);
   if (!item.metadata.browserEntry) return [];
   const specifier = `${item.packageName}/browser`;
-  return [`  ${JSON.stringify(id)}: async () => {\n` +
-    `    const module = await import(${JSON.stringify(specifier)});\n` +
-    `    if (!module.browserModule) throw new TypeError(${JSON.stringify(`${specifier} must export browserModule`)});\n` +
-    '    return module.browserModule;\n' +
-    '  },'];
+  return [
+    `  ${JSON.stringify(id)}: async () => {\n` +
+      `    const module = await import(${JSON.stringify(specifier)});\n` +
+      `    if (!module.browserModule) throw new TypeError(${JSON.stringify(`${specifier} must export browserModule`)});\n` +
+      '    return module.browserModule;\n' +
+      '  },',
+  ];
 });
 const browserSource = [
   `export const profile = ${JSON.stringify(profileName)};`,
@@ -161,13 +169,16 @@ async function verifyDeploy(directory, selectedProfile, selectedIds) {
   if (JSON.stringify(expectedIds) !== JSON.stringify(actualIds)) {
     throw new Error(`Deployed ${selectedProfile} module package closure mismatch: expected [${expectedIds}], found [${actualIds}]`);
   }
-  const selectedNames = new Set(expectedIds.map((id) => `${modulePackagePrefix}${id}`));
+  const selectedNames = new Set(expectedIds.map(id => `${modulePackagePrefix}${id}`));
   await scanImports(directory, selectedNames);
 }
 
 async function readPackageManifest(packageDirectory) {
-  try { return JSON.parse(await readFile(path.join(packageDirectory, 'package.json'), 'utf8')); }
-  catch { return undefined; }
+  try {
+    return JSON.parse(await readFile(path.join(packageDirectory, 'package.json'), 'utf8'));
+  } catch {
+    return undefined;
+  }
 }
 
 async function findInstalledModulePackages(nodeModules) {

@@ -1,20 +1,21 @@
-import type { BrowserModuleContext, BrowserModuleDefinition, ChangeOperation } from "@codexia/contracts";
-
+import type { BrowserModuleContext, BrowserModuleDefinition, ChangeOperation } from '@codexia/contracts';
 
 function lateOperation(context: BrowserModuleContext): ChangeOperation {
   return {
-    id: "late-contribution-operation",
+    id: 'late-contribution-operation',
     generation: 1,
     projectId: context.snapshot.projectId,
     baseProjectVersion: context.snapshot.projectVersion,
-    effect: "metadata",
-    reads: [{ path: "meta/scriptorium/modules/publishing/lifecycle-late-callback.md", revision: null }],
-    writes: [{
-      path: "meta/scriptorium/modules/publishing/lifecycle-late-callback.md",
-      revision: null,
-      content: "This callback belongs to a disposed author scope.\n",
-    }],
-    message: "late lifecycle fixture proposal",
+    effect: 'metadata',
+    reads: [{ path: 'meta/scriptorium/modules/publishing/lifecycle-late-callback.md', revision: null }],
+    writes: [
+      {
+        path: 'meta/scriptorium/modules/publishing/lifecycle-late-callback.md',
+        revision: null,
+        content: 'This callback belongs to a disposed author scope.\n',
+      },
+    ],
+    message: 'late lifecycle fixture proposal',
   };
 }
 
@@ -26,19 +27,27 @@ const definition: BrowserModuleDefinition = {
     metrics.mountAuthors.push(harness.currentAuthor);
 
     let resourcesReleased = false;
-    const timer = window.setInterval(() => { metrics.timerTicks += 1; }, 1000);
+    const timer = window.setInterval(() => {
+      metrics.timerTicks += 1;
+    }, 1000);
     metrics.activeTimers += 1;
 
     metrics.activeRequests += 1;
-    void fetch("/api/lifecycle-held", { signal: context.signal })
+    void fetch('/api/lifecycle-held', { signal: context.signal })
       .catch(() => undefined)
-      .finally(() => { metrics.activeRequests -= 1; });
+      .finally(() => {
+        metrics.activeRequests -= 1;
+      });
 
-    const workerUrl = URL.createObjectURL(new Blob(["postMessage('ready'); onmessage = () => {};"], { type: "text/javascript" }));
+    const workerUrl = URL.createObjectURL(new Blob(["postMessage('ready'); onmessage = () => {};"], { type: 'text/javascript' }));
     const worker = new Worker(workerUrl);
-    worker.addEventListener("message", (event) => {
-      if (event.data === "ready") metrics.workersReady += 1;
-    }, { once: true });
+    worker.addEventListener(
+      'message',
+      event => {
+        if (event.data === 'ready') metrics.workersReady += 1;
+      },
+      { once: true },
+    );
     metrics.activeWorkers += 1;
 
     const releaseResources = () => {
@@ -51,13 +60,17 @@ const definition: BrowserModuleDefinition = {
       metrics.activeWorkers -= 1;
     };
 
-    context.signal.addEventListener("abort", () => {
-      metrics.signalAborts += 1;
-      releaseResources();
-    }, { once: true });
+    context.signal.addEventListener(
+      'abort',
+      () => {
+        metrics.signalAborts += 1;
+        releaseResources();
+      },
+      { once: true },
+    );
 
     if (harness.deferFirstMount && mountNumber === 1) {
-      await new Promise<void>((resolve) => {
+      await new Promise<void>(resolve => {
         harness.resolveFirstMount = () => {
           harness.resolveFirstMount = null;
           resolve();
@@ -69,9 +82,9 @@ const definition: BrowserModuleDefinition = {
       metrics.lateCallbackAttempts += 1;
       try {
         await context.propose([lateOperation(context)]);
-        metrics.lateCallbackOutcomes.push("resolved");
+        metrics.lateCallbackOutcomes.push('resolved');
       } catch {
-        metrics.lateCallbackOutcomes.push("rejected");
+        metrics.lateCallbackOutcomes.push('rejected');
       }
     }
 
@@ -79,13 +92,13 @@ const definition: BrowserModuleDefinition = {
       metrics.lateCallbackAttempts += 1;
       try {
         await context.propose([lateOperation(context)]);
-        metrics.lateCallbackOutcomes.push("resolved");
+        metrics.lateCallbackOutcomes.push('resolved');
       } catch {
-        metrics.lateCallbackOutcomes.push("rejected");
+        metrics.lateCallbackOutcomes.push('rejected');
       }
     }
 
-    element.textContent = "Synthetic trusted contribution mounted";
+    element.textContent = 'Synthetic trusted contribution mounted';
     return () => {
       metrics.disposeCalls += 1;
       releaseResources();
