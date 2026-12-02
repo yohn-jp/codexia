@@ -130,7 +130,7 @@ function ports(s, calls, hooks = {}) {
         if (s.mode === 'activation') s.world.host.database.authState = 'ready';
       }
       if (stage === 'bootstrap') {
-        s.world.host = { ...s.world.host, H: 'ready', database: { ...s.world.host.database, state: 'initialized', clusterId: '123', ledger, authSchemaSha256: schema,
+        s.world.host = { ...s.world.host, H: 'ready', topology: { ...s.world.host.topology, secrets: { 'codexia-postgres-admin-password': true, 'codexia-postgres-app-password': true } }, database: { ...s.world.host.database, state: 'initialized', clusterId: '123', ledger, authSchemaSha256: schema,
           ownerBindingSha256: digest('d'), authState: 'pending' } };
         s.world.edge = { ...s.world.edge, ...(s.world.edge.frontend ? {} : {}) };
       }
@@ -411,4 +411,70 @@ test('an ordinary update never reaches OpenTofu and Cloudflare changes need thei
     assert.equal(calls.some(call => /cloudflare|tofu/u.test(call)), false);
     await assert.rejects(run(s, state, [], undefined, { changes: { cloudflare: true } }), /own approval/u);
   } finally { cleanup(); }
+});
+
+test('a contender during the change and the post-change observation is refused; the checkpoint is final only inside the transaction', async () => {
+  const { s, state, cleanup } = setup();
+  try {
+    const during = []; const calls = [];
+    // observation 1 = first preflight, 2 = look, 3 = preflight under the lock, 4 = the verification after the change.
+    const result = await run(s, state, calls, { onObserve: n => {
+      if (n === 4) { try { acquireHostLock(state).release(); during.push('acquired'); } catch (error) { during.push(error instanceof HostLockBusy ? 'busy' : 'other'); } }
+    } });
+    assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
+    assert.deepEqual(during, ['busy'], 'the host lock is still held while the result is observed and the checkpoint is recorded');
+  } finally { cleanup(); }
+});
+
+test('a change that touches state the phase does not own, or does not converge, stops without a checkpoint', async () => {
+  {
+    const { s, state, cleanup } = setup();
+    try {
+      const calls = [];
+      // the Frontend publication also lets the Backend change underneath: not the Frontend phase's change to launder
+      const result = await run(s, state, calls, { frontend: async () => { s.world.host.backend = { ...s.world.host.backend, writer: { ...s.world.host.backend.writer, authMode: 'legacy' } }; } });
+      assert.equal(result.phases.frontend, 'FAILED');
+      assert.match(result.errors.frontend, /does not own/u);
+      assert.equal(result.phases.backend, 'NOT_RUN');
+      assert.equal(calls.includes('ansible:deploy:unlocked'), false);
+    } finally { cleanup(); }
+  }
+  {
+    const { s, state, cleanup } = setup();
+    try {
+      const calls = [];
+      const quiet = ports(s, calls);
+      quiet.publishFrontend = async () => { calls.push('frontend:locked'); };   // nothing changes
+      const result = await runDeployment({ request: request(s, state), ports: quiet, clock: s.clock });
+      assert.equal(result.phases.frontend, 'UNKNOWN');
+      assert.equal(result.phases.backend, 'NOT_RUN');
+    } finally { cleanup(); }
+  }
+});
+
+test('host configuration converges only when every admitted stage is observed done', async () => {
+  const { s, state, cleanup } = setup('bootstrap');
+  try {
+    const calls = [];
+    const stalled = ports(s, calls);
+    const original = stalled.ansible.run;
+    stalled.ansible.run = async (stage, details, lock) => {
+      await original(stage, details, lock);
+      s.world.host.topology = { ...s.world.host.topology, secrets: { 'codexia-postgres-admin-password': true, 'codexia-postgres-app-password': false } };
+    };
+    const result = await runDeployment({ request: request(s, state), ports: stalled, clock: s.clock });
+    assert.equal(result.phases['host-config'], 'UNKNOWN', 'a missing secret is not a success even though the host and database look ready');
+    assert.equal(result.verdict, 'UNKNOWN');
+  } finally { cleanup(); }
+});
+
+test('the deploy variables name the approved prior release so the native admission can bind to it', async () => {
+  for (const [mode, expected] of [['update', installedImage], ['activation', '']]) {
+    const { s, state, cleanup } = setup(mode);
+    try {
+      let seen = null;
+      assert.equal((await run(s, state, [], { vars: (stage, vars) => { if (stage === 'deploy') seen = vars; } })).verdict, 'VERIFIED');
+      assert.equal(seen.codexia_expected_prior_image, expected, mode);
+    } finally { cleanup(); }
+  }
 });

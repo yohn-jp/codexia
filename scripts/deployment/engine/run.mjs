@@ -14,21 +14,50 @@ import { assertDeploymentPlanApproval, assertDeploymentPlanBinding } from '../pr
 
 const activationModes = Object.freeze({ activation: admitBackendActivation, adoption: admitBackendAdoption, recovery: admitBackendRecovery });
 const axisUnknown = (state, axes) => axes.some(axis => state[axis] === 'unknown');
+const secretNames = ['codexia-postgres-admin-password', 'codexia-postgres-app-password'];
+
+/**
+ * What a phase may change in the normalized observation (`plan.observation`, see preflight/plan.mjs). Everything else
+ * is retained evidence that must be identical before and after: a phase never gets to launder a change it did not
+ * make into the next checkpoint.
+ */
+export const PHASE_CHANGES = Object.freeze({
+  'host-config': { state: ['M', 'H', 'D', 'A'], binding: ['databaseSha256', 'authSha256', 'infrastructureSha256'] },
+  cloudflare: { state: [], binding: ['infrastructureSha256', 'ingressSha256'] },
+  frontend: { state: ['F'], binding: ['frontendSha256'] },
+  backend: { state: ['B', 'A', 'T'], binding: ['backendSha256', 'authSha256', 'transactionSha256', 'databaseSha256'] },
+});
+
+export class UnexpectedChange extends Error {
+  constructor(phase) { super(`The observation after ${phase} contains a change that ${phase} does not own`); }
+}
+class ExternalChange extends Error {
+  constructor() { super('The observed state differs from the last verified checkpoint: another operation changed it'); }
+}
+
+const retained = (observation, phase) => {
+  const { state, binding } = observation;
+  const drop = (value, keys) => Object.fromEntries(Object.entries(value).filter(([key]) => !keys.includes(key)));
+  return JSON.stringify({ ...observation, observedAt: null, changeAxes: null, frontendAdmission: null,
+    state: drop(state, PHASE_CHANGES[phase].state), binding: drop(binding, PHASE_CHANGES[phase].binding) });
+};
 
 /**
  * The canonical deployment entry point, independent of the execution origin.
  *
- *   Admission (pure) → Preflight (fresh observation, exact-plan approval) → per phase: host lock, then the approval
- *   and observation are checked again under the lock, then the change → re-observation → verdict.
+ *   Admission (pure) → Preflight (fresh observation, exact-plan approval) → per phase ONE host-lock transaction:
+ *   re-observe and re-admit, change, re-observe, verify the expected change, record the checkpoint → verdict.
  *
- * request: { admission (incl. mode), preflight, changes, approvals, stateDirectory, infrastructure, previousRelease }
+ * request: { admission (incl. mode), preflight, changes, approvals, stateDirectory, infrastructure }
  * ports:   { observe() → {host, edge, hostPinSha256, authSchemaQuery?}, ansible: { run(stage, {target, extraVarsFile}, lock?) },
  *            lifecycle: { journalPresent(), recover(), observeRelease() }, publishFrontend({admitted, lock}) }
  * The Frontend candidate, the Backend image, the certificate file, the Ansible stages and the activation evidence are
- * all derived from the admitted evidence; nothing else can name them. Lock ownership: the engine holds the host lock
- * for host-config, OpenTofu and Frontend publication; `deploy` runs through lifecycle.mjs, which owns its own
- * whole-transaction lock, so the engine re-checks approval immediately before it and never nests the lock.
- * `clock` supplies the current time at every observation, approval check and re-observation.
+ * all derived from the admitted evidence. A checkpoint is recorded only inside the transaction that made the change,
+ * only if the observation after it equals the observation before it except for what that phase owns and only if the
+ * phase's own convergence condition holds. Between phases the next one must start from exactly that checkpoint.
+ * `deploy` runs through lifecycle.mjs, which owns its own whole-transaction host lock; the engine hands it the
+ * approved prior release (re-verified by lifecycle.mjs under its lock) and verifies the result immediately after, never
+ * nesting the lock. `clock` supplies the current time at every observation, approval check and re-observation.
  */
 export async function runDeployment({ request, ports, clock = () => new Date() }) {
   const admitted = await admitCertifiedDeployment(request.admission);
@@ -40,6 +69,9 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
   const target = admitted.target;
   const owned = request.stateDirectory;
   const candidateFrontend = { identity: admitted.frontend.identity, artifactDigest: admitted.frontend.archiveSha256 };
+  let checkpoint = null;
+  let first = null;
+  const completed = new Set();
 
   const observeState = async () => {
     const observation = await ports.observe();
@@ -47,24 +79,18 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
     const result = planFromObservations({ ...observation, candidateBackend: admitted.certificate, candidateFrontend,
       authSchemas: input.authSchemas, priorBackend: input.priorBackend ?? null, intent: input.intent,
       window: input.window ?? null, preservationReceipt: input.preservationReceipt ?? null, now, context: target });
-    return { ...observation, plan: result.plan, state: result.plan.observation.state, now };
+    return { ...observation, plan: result.plan, observation: result.plan.observation, state: result.plan.observation.state, now };
   };
 
-  const normalized = fresh => JSON.stringify({ ...fresh.plan.observation, observedAt: null });
-  class ExternalChange extends Error {
-    constructor() { super('The observed state differs from the last verified checkpoint: another operation changed it'); }
-  }
-
   // The first mutation needs the exact reviewed plan against a fresh observation (mode-specific). Later phases of the
-  // same run must start from exactly the state this run verified after the previous phase (an external change is
-  // rejected, this run's own change is the new baseline) and keep the plan's approval and window valid.
+  // same run must start from exactly the checkpoint this run verified and keep the plan's approval and window valid.
   const preflight = async () => {
     const fresh = await observeState();
     const { approved, flags = {} } = input;
     if (checkpoint !== null) {
       assertDeploymentPlanBinding({ plan: approved.plan, planSha256: approved.planSha256, approval: approved.approval, now: fresh.now });
-      if (normalized(fresh) !== checkpoint) throw new ExternalChange();
-      return { ...fresh, evidence: firstEvidence?.evidence ?? null, admission: firstEvidence?.admission, ansibleVariables: firstEvidence?.ansibleVariables };
+      if (JSON.stringify({ ...fresh.observation, observedAt: null }) !== checkpoint) throw new ExternalChange();
+      return { ...fresh, evidence: first.evidence, admission: first.admission };
     }
     if (mode === 'update') {
       assertDeploymentPlanApproval({ ...approved, current: fresh.plan, now: fresh.now });
@@ -74,7 +100,7 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
       const admission = admitBootstrap({ mode: input.bootstrapMode ?? 'bootstrap', plan: approved.plan, planSha256: approved.planSha256,
         current: fresh.plan, topology: fresh.host.topology, initializeDatabase: input.initializeDatabase === true,
         resumeAuthOnly: input.resumeAuthOnly === true, now: fresh.now });
-      return { ...fresh, admission, ansibleVariables: bootstrapAnsibleVariables({ admission, host: fresh.host, plan: fresh.plan, candidateFrontend, edge: fresh.edge }) };
+      return { ...fresh, admission };
     }
     if (mode === 'activation') {
       assert.equal(fresh.host.database?.setupImage, admitted.certificate.image, 'First activation must use the certified owner setup image');
@@ -83,16 +109,27 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
     return { ...fresh, evidence: mode === 'activation' ? evidence : { ...evidence, authSchemaQuery: fresh.authSchemaQuery } };
   };
 
-  let admittedStages = [];
-  // After a phase, the verified post-change observation is the checkpoint: the next phase may only start from exactly it.
-  let checkpoint = null;
-  let firstEvidence = null;
+  first = await preflight();
+  const admittedStages = first.admission?.stages ?? [];
+
+  // Each admitted bootstrap stage has its own convergence condition; an unknown relevant axis is never a success.
+  const stageVerdicts = fresh => {
+    const { state } = fresh;
+    const secrets = fresh.host.topology?.secrets;
+    return {
+      host: axisUnknown(state, ['H']) ? 'unknown' : state.H === 'ready' ? 'converged' : 'pending',
+      secrets: secretNames.every(name => secrets?.[name] === true) ? 'converged' : 'pending',
+      base: axisUnknown(state, ['H', 'D']) ? 'unknown' : state.H === 'ready' && state.D === 'compatible' ? 'converged' : 'pending',
+      'auth-runtime': axisUnknown(state, ['A']) ? 'unknown' : state.A !== 'absent' ? 'converged' : 'pending',
+    };
+  };
   const phaseState = (phase, fresh) => {
     const { state, edge } = fresh;
     if (phase === 'host-config') {
-      if (axisUnknown(state, ['H', 'D'])) return 'unknown';
-      if (admittedStages.length === 0) return 'converged';
-      return state.H === 'ready' && state.D === 'compatible' && (!admittedStages.includes('auth-runtime') || state.A !== 'absent') ? 'converged' : 'pending';
+      const verdicts = stageVerdicts(fresh);
+      const wanted = admittedStages.map(stage => verdicts[stage]);
+      if (wanted.includes('unknown')) return 'unknown';
+      return wanted.every(verdict => verdict === 'converged') ? 'converged' : 'pending';
     }
     if (phase === 'frontend') {
       if (axisUnknown(state, ['F'])) return 'unknown';
@@ -106,25 +143,22 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
     return 'pending';
   };
 
-  // Before the first mutation, nothing is changed unless the reviewed plan matches a fresh observation.
-  firstEvidence = await preflight();
-  admittedStages = firstEvidence.admission?.stages ?? [];
-
-  const verdictOf = (phase, fresh, kind) => {
-    if (kind === 'after') checkpoint = normalized(fresh);
-    else if (checkpoint !== null && normalized(fresh) !== checkpoint) return 'unknown';
+  // Read-only look before a transaction: skips converged work and stops on unknown or externally changed state.
+  const look = async phase => {
+    const fresh = await observeState();
+    if (checkpoint !== null && JSON.stringify({ ...fresh.observation, observedAt: null }) !== checkpoint) return 'unknown';
     return phaseState(phase, fresh);
   };
 
-  // A mutation under the engine lock: re-observe and re-admit after the lock is held, so an operation that finished
-  // (or an observation that turned unknown) between the first check and the lock is honoured without side effects.
-  const underLock = (phase, mutate) => () => withHostLock(owned, async lock => {
-    const fresh = await preflight();
-    const verdict = phaseState(phase, fresh);
-    if (verdict === 'unknown') throw new StateUnknown(`${phase} state is unknown under the host lock`);
-    if (verdict === 'converged') return;
-    await mutate({ lock, fresh });
-  });
+  // After a change: the expected change is verified, and only then does the observation become the checkpoint.
+  const settle = async (phase, before) => {
+    const after = await observeState();
+    if (retained(before.observation, phase) !== retained(after.observation, phase)) throw new UnexpectedChange(phase);
+    // OpenTofu's own transaction already re-planned to no difference; the other phases have an observable condition.
+    if (phase !== 'cloudflare' && phaseState(phase, after) !== 'converged') throw new StateUnknown(`${phase} did not reach its expected state`);
+    checkpoint = JSON.stringify({ ...after.observation, observedAt: null });
+    completed.add(phase);
+  };
 
   const runAnsible = (stage, vars, lock) => withPrivateDirectory('codexia-ansible-', async directory => {
     const extraVarsFile = path.join(directory, 'vars.json');
@@ -132,48 +166,54 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
     await ports.ansible.run(stage, { target, extraVarsFile }, lock);
   });
 
+  // One host-lock transaction: re-observe and re-admit under the lock, change, observe again, verify, checkpoint.
+  const transaction = (phase, mutate) => () => withHostLock(owned, async lock => {
+    const fresh = await preflight();
+    const verdict = phaseState(phase, fresh);
+    if (verdict === 'unknown') throw new StateUnknown(`${phase} state is unknown under the host lock`);
+    if (verdict === 'converged') throw new ExternalChange();
+    await mutate({ lock, fresh });
+    await settle(phase, fresh);
+  });
+
   const errors = {};
+  const done = phase => (kind, verdict) => (kind === 'after' ? (completed.has(phase) ? 'converged' : 'unknown') : verdict);
   const results = await runPhases(phases, {
     'host-config': {
-      observe: async kind => verdictOf('host-config', await observeState(), kind),
-      apply: underLock('host-config', ({ lock, fresh }) => runAnsible('bootstrap', fresh.ansibleVariables, lock)),
+      observe: async kind => done('host-config')(kind, await look('host-config')),
+      apply: transaction('host-config', ({ lock, fresh }) => runAnsible('bootstrap',
+        bootstrapAnsibleVariables({ admission: fresh.admission, host: fresh.host, plan: fresh.plan, candidateFrontend, edge: fresh.edge }), lock)),
     },
-    cloudflare: (() => {
-      let done = false;
-      return {
-        observe: async kind => verdictOf('cloudflare', await observeState(), kind) === 'unknown' ? 'unknown' : (done ? 'converged' : 'pending'),
-        apply: () => withHostLock(owned, async lock => {
-          await preflight();
-          const result = await changeInfrastructure(lock, request.infrastructure.config, request.infrastructure.change);
-          done = ['NOOP', 'APPLIED'].includes(result.status);
-        }),
-      };
-    })(),
+    cloudflare: {
+      observe: async kind => done('cloudflare')(kind, (await look('cloudflare')) === 'unknown' ? 'unknown' : 'pending'),
+      apply: transaction('cloudflare', async ({ lock }) => {
+        const result = await changeInfrastructure(lock, request.infrastructure.config, request.infrastructure.change);
+        assert.ok(['NOOP', 'APPLIED'].includes(result.status), 'The infrastructure change did not converge');
+      }),
+    },
     frontend: {
-      observe: async kind => verdictOf('frontend', await observeState(), kind),
-      apply: underLock('frontend', ({ lock }) => ports.publishFrontend({ admitted, lock })),
+      observe: async kind => done('frontend')(kind, await look('frontend')),
+      apply: transaction('frontend', ({ lock }) => ports.publishFrontend({ admitted, lock })),
     },
     backend: {
-      observe: async kind => {
-        const fresh = await observeState();
-        const verdict = verdictOf('backend', fresh, kind);
-        if (verdict === 'unknown') return 'unknown';
-        return verdict === 'converged' && !(await ports.lifecycle.journalPresent()) ? 'converged' : 'pending';
-      },
+      observe: async kind => done('backend')(kind, await look('backend')),
       apply: async () => {
-        const verdict = await reconcileLifecycle({ journalPresent: await ports.lifecycle.journalPresent(), recover: ports.lifecycle.recover,
-          observeRelease: ports.lifecycle.observeRelease, previousRelease: request.previousRelease, targetRelease: admitted.certificate.image });
-        // lifecycle.mjs owns the deploy transaction lock; approval is re-checked immediately before handing over.
+        // lifecycle.mjs owns the deploy lock. Everything it can re-verify under that lock is handed over (the approved
+        // prior release and the mode-specific activation evidence); the rest is re-checked just before and verified after.
+        const settled = await reconcileLifecycle({ journalPresent: await ports.lifecycle.journalPresent(), recover: ports.lifecycle.recover,
+          observeRelease: ports.lifecycle.observeRelease, previousRelease: request.previousRelease ?? null, targetRelease: admitted.certificate.image });
         const fresh = await preflight();
-        if (verdict === 'converged' && phaseState('backend', fresh) === 'converged') return;
-        if (phaseState('backend', fresh) === 'unknown') throw new StateUnknown('backend state is unknown');
+        const verdict = phaseState('backend', fresh);
+        if (verdict === 'unknown') throw new StateUnknown('backend state is unknown');
+        if (verdict === 'converged' && settled === 'converged') throw new ExternalChange();
+        const priorImage = fresh.host.backend?.state === 'running' ? fresh.host.backend.writer.image : '';
         await withPrivateDirectory('codexia-certificate-', async directory => {
           const certificateFile = path.join(directory, 'certificate.json');
           fs.writeFileSync(certificateFile, JSON.stringify(admitted.certificate), { mode: 0o600, flag: 'wx' });
-          const vars = deployAnsibleVariables({ admitted, certificateFile, flags: input.flags, evidence: fresh.evidence,
-            deployedUiEpoch: admitted.deployedUiEpoch });
-          await runAnsible('deploy', vars, null);
+          await runAnsible('deploy', deployAnsibleVariables({ admitted, certificateFile, flags: input.flags, evidence: fresh.evidence,
+            deployedUiEpoch: admitted.deployedUiEpoch, priorImage }), null);
         });
+        await settle('backend', fresh);
       },
     },
   }, (phase, error) => { errors[phase] = error?.message ?? String(error); });
