@@ -188,6 +188,15 @@
     fail_msg: A deployment must retain the exact admitted running API image in the regular prior Quadlet for rollback.
   when: codexia_current_container_exists.rc == 0
 
+- name: Bind the running API to the release the approved deployment plan observed
+  # Supplied only by the common deployment engine. lifecycle.mjs then re-verifies this exact admitted state under the host lock.
+  ansible.builtin.assert:
+    that:
+      - (codexia_expected_prior_image == '' and codexia_current_container_exists.rc != 0) or
+        (codexia_expected_prior_image != '' and codexia_current_container_exists.rc == 0 and codexia_expected_prior_image in (codexia_current_api_repo_digests.stdout | from_json))
+    fail_msg: The running API is not the release that the approved deployment plan observed.
+  when: codexia_expected_prior_image is defined
+
 - name: Admit the published candidate against installed API and deployed UI identities
   ansible.builtin.command:
     argv:

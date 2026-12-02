@@ -274,6 +274,13 @@ test('the admitted Frontend carries a snapshot of the verified bytes', async () 
   archive[0] ^= 0xff;
 });
 
+test('the deploy transaction binds the running API to the approved prior release before lifecycle.mjs admits it', () => {
+  const text = fs.readFileSync(path.join(here, '../../../deploy/ansible/deploy-transaction.yml'), 'utf8');
+  const bind = text.indexOf('Bind the running API to the release the approved deployment plan observed');
+  assert.ok(bind > 0 && bind < text.indexOf('Admit the published candidate against installed API'), 'the binding precedes the candidate admission and the locked lifecycle step');
+  assert.match(text.slice(bind, bind + 700), /codexia_expected_prior_image is defined/u);
+});
+
 test('the token is redacted from any returned output', () => {
   assert.equal(redact('a TOKEN b TOKEN', ['TOKEN']), 'a [REDACTED] b [REDACTED]');
 });
