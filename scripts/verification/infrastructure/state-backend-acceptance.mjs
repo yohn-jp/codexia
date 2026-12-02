@@ -359,8 +359,8 @@ async function main() {
   const engEnv = enginePid ? readFileSync(`/proc/${enginePid}/environ`, 'latin1').split('\0') : [];
   const engCmd = enginePid ? readFileSync(`/proc/${enginePid}/cmdline`, 'latin1') : '';
   const allowed = ['CLOUDFLARE_API_TOKEN', 'HOME', 'PATH', 'PGPASSFILE', 'PG_CONN_STR', 'TF_CLI_CONFIG_FILE', 'TF_DATA_DIR', 'TF_IN_AUTOMATION', 'TF_VAR_state_passphrase_file'];
-  const names = engEnv.filter(Boolean).map((entry) => entry.split('=')[0]);
-  check('engine.closed-environment-and-clean-argv', Boolean(enginePid) && names.every((name) => allowed.includes(name)) && names.includes('CLOUDFLARE_API_TOKEN') && ![secrets.cloudflareToken, secrets.state, secrets.admin, passphrase, marker].some((value) => engCmd.includes(value)) && !engEnv.some((entry) => [secrets.state, secrets.admin, passphrase].some((value) => entry.includes(value))), `running tofu sees only [${names.join(', ')}]; argv holds no token, password or passphrase; the passphrase and DB password are absent from its environment`);
+  const envNames = engEnv.filter(Boolean).map((entry) => entry.split('=')[0]);
+  check('engine.closed-environment-and-clean-argv', Boolean(enginePid) && envNames.every((name) => allowed.includes(name)) && envNames.includes('CLOUDFLARE_API_TOKEN') && ![secrets.cloudflareToken, secrets.state, secrets.admin, passphrase, marker].some((value) => engCmd.includes(value)) && !engEnv.some((entry) => [secrets.state, secrets.admin, passphrase].some((value) => entry.includes(value))), `running tofu sees only [${envNames.join(', ')}]; argv holds no token, password or passphrase; the passphrase and DB password are absent from its environment`);
   const advisoryBefore = advisoryLocks();
   let busy = null;
   try { await engine(['apply', '-auto-approve', '-input=false', '-var', 'n=eng2']); } catch (error) { busy = error; }
