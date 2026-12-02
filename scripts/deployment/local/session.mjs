@@ -1,6 +1,9 @@
-import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { approvalDigest } from './approvals.mjs';
+import { digestEvidence } from '../preflight/evidence-digest.mjs';
+
+/** What an operator approves: the plan without its volatile timestamps, so a digest shown by `plan` still matches the later run. */
+export const stablePlanDigest = plan => digestEvidence({ ...plan, window: plan.window ? { ...plan.window, id: null, notBefore: null, notAfter: null } : null,
+  observation: { ...plan.observation, observedAt: null } });
 
 /**
  * The guided Local Bootstrap session. It owns only the operator-facing control flow: environment check, verified
@@ -24,17 +27,18 @@ const ROUTES = Object.freeze({
   R8: { label: 'R8 通常更新', mode: 'update', changes: { frontend: true, backend: true } },
 });
 
-const digestOf = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const sorted = value => [...value].sort();
 
 /** The stage a plan leads to, or null when the plan is blocked (R0) or outside this entry point (recovery routes). */
-export const stageOf = plan => ROUTES[plan.route] ?? null;
+/** A plan whose only blocker is the pending approval is executable: its candidate route is the route. */
+export const routeOf = plan => (plan.blockers.every(code => code === 'approval-required') ? plan.candidateRoute : 'R0');
+export const stageOf = plan => ROUTES[routeOf(plan)] ?? null;
 
 export function describePlan(plan, planSha256) {
   const { state } = plan.observation;
-  const route = ROUTES[plan.route];
+  const route = ROUTES[routeOf(plan)];
   return [
-    `経路: ${route ? route.label : `${plan.route}（実行不可）`}`,
+    `経路: ${route ? route.label : `${routeOf(plan)}（実行不可）`}`,
     `状態: ${Object.entries(state).map(([axis, value]) => `${axis}=${value}`).join(' ')}`,
     `変更軸: ${plan.observation.changeAxes.join(', ') || 'なし'}`,
     `必要な承認: ${plan.requiredApprovals.join(', ') || 'なし'}`,
@@ -146,29 +150,28 @@ export async function runLocalBootstrap({ command, deps }) {
 
     const observed = await deps.observeWorld();
     const intent = intentOf(observed);
-    const stage = ROUTES[deps.createPlan ? undefined : undefined];
-    void stage;
     const first = currentPlan({ deps, release, observed, intent, window: null, createPlan: deps.createPlan });
-    const route = first.plan.route;
+    const route = routeOf(first.plan);
     const window = windowFor(route, deps.clock, deps.windowMinutes ?? 60);
     const { plan, planSha256 } = window ? currentPlan({ deps, release, observed, intent, window, createPlan: deps.createPlan }) : first;
     for (const line of describePlan(plan, planSha256)) ui.notice(line);
-    if (!ROUTES[plan.route]) {
+    const planRoute = routeOf(plan);
+    if (!ROUTES[planRoute]) {
       ui.notice('停止: この状態はローカルBootstrapの通常経路（R4/R5/R6/R8）ではない。観測と阻害要因を確認する');
       return EXIT.NEEDS_ACTION;
     }
     if (plan.noOp) { ui.notice('変更なし: 収束済み'); return EXIT.OK; }
     if (command === 'plan') return EXIT.OK;
 
-    const approved = await ui.approve({ id: plan.route.toLowerCase(), title: ROUTES[plan.route].label, binding: planSha256,
-      details: [...describePlan(plan, planSha256), `承認digest: ${approvalDigest(plan.route.toLowerCase(), planSha256)}`] });
+    const approved = await ui.approve({ id: planRoute.toLowerCase(), title: ROUTES[planRoute].label, binding: stablePlanDigest(plan),
+      details: [...describePlan(plan, planSha256), `承認digest: ${approvalDigest(planRoute.toLowerCase(), stablePlanDigest(plan))}`] });
     if (!approved) { ui.notice('停止: 承認されなかった。変更は行っていない'); return EXIT.NEEDS_ACTION; }
 
-    const request = engineRequest({ route: plan.route, plan, planSha256, release, observed, intent, window, deps, flags: activationFlags(plan.route) });
+    const request = engineRequest({ route: planRoute, plan, planSha256, release, observed, intent, window, deps, flags: activationFlags(planRoute) });
     const result = await deps.engine.runDeployment({ request, ports: deps.ports, clock: deps.clock });
     const status = reportVerdict(ui, result);
     if (status !== EXIT.OK) return status;
-    if (plan.route === 'R4') {
+    if (planRoute === 'R4') {
       ui.notice('R4完了。Cloudflare資源の収束は別承認（cloudflare-change）。続けて実行する');
       await convergeCloudflare({ deps, target });
     }
@@ -182,6 +185,5 @@ export async function runLocalBootstrap({ command, deps }) {
     const closed = await Promise.allSettled([deps.cloudflare?.close?.(), release?.cleanup?.()]);
     const credentials = closed[0].status === 'fulfilled' ? closed[0].value : null;
     if (credentials?.unknown?.length) ui.notice(`警告: 失効を確認できない一時Tokenがある (${credentials.unknown.length})。Cloudflare Account tokenで確認する`);
-    assert.ok(true);
   }
 }
