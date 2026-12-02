@@ -137,7 +137,8 @@ export function parseBootstrapManifest(bytes) {
 
   exactKeys(manifest.backend, ['certificate', 'image'], 'RELEASE_MANIFEST_INVALID', 'manifest.backend');
   exactKeys(manifest.backend.certificate, ['name', 'sha256'], 'RELEASE_MANIFEST_INVALID', 'manifest.backend.certificate');
-  exactKeys(manifest.frontend, ['archive', 'sourceSha'], 'RELEASE_MANIFEST_INVALID', 'manifest.frontend');
+  exactKeys(manifest.frontend, ['archive', 'producer', 'sourceSha'], 'RELEASE_MANIFEST_INVALID', 'manifest.frontend');
+  exactKeys(manifest.frontend.producer, ['artifactDigest', 'artifactId', 'attempt', 'runId'], 'RELEASE_MANIFEST_INVALID', 'manifest.frontend.producer');
   exactKeys(manifest.frontend.archive, ['name', 'sha256'], 'RELEASE_MANIFEST_INVALID', 'manifest.frontend.archive');
 
   const image = manifest.backend.image;
@@ -150,6 +151,11 @@ export function parseBootstrapManifest(bytes) {
   }
   if (!SHA256.test(manifest.backend.certificate.sha256 ?? '') || !SHA256.test(manifest.frontend.archive.sha256 ?? '')) {
     fail('RELEASE_MANIFEST_INVALID', '成果物の sha256 は 64 桁の 16 進である必要がある');
+  }
+  // The Frontend producer receipt: the workflow run/attempt/artifact that built exactly this archive (never derived from the Backend).
+  for (const key of ['runId', 'attempt', 'artifactId']) assertPositive(manifest.frontend.producer[key], 'RELEASE_MANIFEST_INVALID', `frontend.producer.${key}`);
+  if (manifest.frontend.producer.artifactDigest !== manifest.frontend.archive.sha256) {
+    fail('RELEASE_MANIFEST_INVALID', 'Frontend producer の artifactDigest が archive の sha256 と一致しない');
   }
   if (!SHA1.test(manifest.frontend.sourceSha ?? '')) fail('RELEASE_MANIFEST_INVALID', 'Frontend sourceSha は 40 桁の SHA である必要がある');
   const names = [manifest.backend.certificate.name, manifest.frontend.archive.name];
@@ -417,6 +423,8 @@ export async function acquireBootstrapRelease({ source, target, repositoryRoot, 
           certifiedArchiveSha256: manifest.frontend.archive.sha256,
           identity: frontendIdentity,
           certifiedSourceSha: manifest.frontend.sourceSha,
+          producer: Object.freeze({ runId: manifest.frontend.producer.runId, producerAttempt: manifest.frontend.producer.attempt,
+            artifactId: manifest.frontend.producer.artifactId, artifactDigest: manifest.frontend.producer.artifactDigest }),
         }),
         bootstrapRelease: Object.freeze({ archiveSha256: manifestSha256 }),
         verifyRelease,

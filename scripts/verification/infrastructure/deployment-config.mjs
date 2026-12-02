@@ -22,7 +22,7 @@ const [staticHeaders, staticRedirects, apiSource, apiClient, apiQuadlet, databas
   read('deploy/quadlet/codexia-db.container'),
   read('deploy/quadlet/codexia-data.network'),
   read('deploy/quadlet/codexia-postgres.volume'),
-  read('cmd/codexiactl/assets/codexia-cloudflared.service'),
+  read('deploy/systemd/codexia-cloudflared.service'),
   read('deploy/systemd/codexia-api.socket'),
   read('deploy/systemd/codexia-api-gate.service'),
   read('Dockerfile.backend'),

@@ -12,7 +12,7 @@ import { ANSIBLE_STAGES, PHASES, ansibleCommand, ansibleStages, reconcileLifecyc
 import { targetFromEnvironment } from './target.mjs';
 import { assertErroredStateRecoverable, assertNoErroredState, assertStateAvailableForApply, assertStateCredentials,
   assertCreatesObservedAbsent, assertObservationTarget, assertStateBoundToObservation, changeInfrastructure, redact, stateResourceIds,
-  tofuEnvironment } from './tofu.mjs';
+  planDigest, tofuEnvironment } from './tofu.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const target = { repository: 'yohn-jp/codexia', repositoryId: 1450072993, ownerId: 405 };
@@ -212,7 +212,7 @@ test('a retained errored.tfstate blocks further changes and is made owner-only',
     assert.throws(() => assertNoErroredState(work), /errored\.tfstate/u);
     assert.equal(fs.statSync(path.join(work, 'errored.tfstate')).mode & 0o777, 0o600);
     await assert.rejects(withHostLock(work, lock => changeInfrastructure(lock, { serviceHome: work, socketDirectory: '/s', cliConfigFile: '/c',
-      tofuBinary: '/bin/true', workingDirectory: work, token: 'x'.repeat(30) }, { contract: { resources: {} }, approvedTarget, observe: async () => observation })), /State credential|errored\.tfstate/u);
+      tofuBinary: '/bin/true', workingDirectory: work, token: 'x'.repeat(30) }, { contract: { resources: {} }, approvedTarget, confirm: async () => false, observe: async () => observation })), /State credential|errored\.tfstate/u);
   } finally { fs.rmSync(work, { recursive: true, force: true }); }
 });
 
@@ -253,7 +253,7 @@ test('the IaC identity is derived from the approved target and the observation i
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-work-'));
   try {
     const config = { serviceHome: work, socketDirectory: '/s', cliConfigFile: '/c', tofuBinary: '/bin/true', workingDirectory: work, token: 'x'.repeat(30) };
-    const base = { contract: { resources: {} }, approvedTarget, observe: async () => observation };
+    const base = { contract: { resources: {} }, approvedTarget, confirm: async () => false, observe: async () => observation };
     for (const variables of [{ account_id: 'other-account' }, { zone_id: 'other-zone' }]) {
       await assert.rejects(withHostLock(work, lock => changeInfrastructure(lock, config, { ...base, variables })), /differs from the approved target/u);
     }
@@ -283,4 +283,18 @@ test('the deploy transaction binds the running API to the approved prior release
 
 test('the token is redacted from any returned output', () => {
   assert.equal(redact('a TOKEN b TOKEN', ['TOKEN']), 'a [REDACTED] b [REDACTED]');
+});
+
+test('planDigest binds target, observation and concrete changes, and redacts sensitive values', () => {
+  const plan = secret => ({ resource_changes: [
+    { address: 'a.b', change: { actions: ['update'], before: { v: 1, token: 'old' }, after: { v: 2, token: secret }, before_sensitive: { token: true }, after_sensitive: { token: true } } },
+    { address: 'a.c', change: { actions: ['no-op'], before: {}, after: {} } },
+  ] });
+  const digest = (p, extra = {}) => planDigest({ plan: p, observation: { existing: { 'a.b': '1' }, absent: [], ...extra }, approvedTarget });
+  assert.equal(digest(plan('s1')), digest(plan('s2')), 'sensitive values never enter the digest');
+  const changed = plan('s1'); changed.resource_changes[0].change.after.v = 3;
+  assert.notEqual(digest(plan('s1')), digest(changed), 'a different concrete diff changes the digest');
+  assert.notEqual(digest(plan('s1')), digest(plan('s1'), { existing: { 'a.b': '2' } }), 'a different observation changes the digest');
+  assert.notEqual(digest(plan('s1')), planDigest({ plan: plan('s1'), observation: { existing: { 'a.b': '1' }, absent: [] }, approvedTarget: { ...approvedTarget, zoneId: 'z2' } }));
+  assert.match(digest(plan('s1')), /^[a-f0-9]{64}$/u);
 });
