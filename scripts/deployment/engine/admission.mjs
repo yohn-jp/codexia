@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { assertPushDeploymentAdmission } from '../admission/validate.mjs';
+import { assertFrontendIdentity } from '../../release/frontend/verify-compatibility.mjs';
+import { deploymentTarget } from './target.mjs';
+
+const sha1 = /^[a-f0-9]{40}$/u;
+const sha256 = /^[a-f0-9]{64}$/u;
+
+/**
+ * Frontend archive integrity and identity against the certified publication.
+ * `archive` are the bytes about to be published; the digest is the certified one.
+ */
+export function assertCertifiedFrontend({ archive, certifiedArchiveSha256, identity, certifiedSourceSha, backendIdentity, deployedUiEpoch }) {
+  assert.ok(archive instanceof Uint8Array && archive.length > 0, 'Frontend archive is missing');
+  assert.ok(sha256.test(certifiedArchiveSha256 ?? ''), 'Certified frontend archive digest is missing');
+  assert.equal(createHash('sha256').update(archive).digest('hex'), certifiedArchiveSha256,
+    'Frontend archive differs from the certified digest');
+  assertFrontendIdentity(identity);
+  assert.equal(identity.profile, 'full', 'Only the certified Full frontend may be published');
+  assert.ok(sha1.test(certifiedSourceSha ?? '') && identity.sourceSha === certifiedSourceSha,
+    'Frontend identity is not bound to the certified source');
+  assert.ok(identity.apiEpoch === backendIdentity.apiEpoch && identity.apiEpoch === deployedUiEpoch,
+    'Frontend and Backend API epochs differ');
+  return Object.freeze({ archiveSha256: certifiedArchiveSha256, identity });
+}
+
+/**
+ * The Bootstrap Release is verified by an injected verifier (the adapter owns the
+ * signature mechanism); the engine only accepts claims that match the certified
+ * source. Absent verifier or any mismatch stops fail-closed.
+ */
+export async function assertBootstrapRelease({ release, target, certifiedSourceSha, verifyRelease }) {
+  assert.equal(typeof verifyRelease, 'function', 'Bootstrap Release verification is unavailable');
+  assert.ok(release && sha256.test(release.archiveSha256 ?? ''), 'Bootstrap Release subject digest is missing');
+  const claims = await verifyRelease({ archiveSha256: release.archiveSha256 });
+  const bound = deploymentTarget(target);
+  assert.ok(claims && claims.archiveSha256 === release.archiveSha256 && claims.sourceSha === certifiedSourceSha &&
+    claims.repositoryId === bound.repositoryId && claims.ownerId === bound.ownerId,
+  'Bootstrap Release is not signed for the certified source and repository');
+  return Object.freeze({ archiveSha256: claims.archiveSha256, sourceSha: claims.sourceSha });
+}
+
+/**
+ * Exact-source admission of one deployment. Pure of the execution origin: every
+ * input is explicit and no network, GitHub or environment access happens here.
+ */
+export async function admitCertifiedDeployment({ target, certificate, installed, expectedMainSha, deployedUiEpoch,
+  frontend, bootstrapRelease, verifyRelease }) {
+  const context = deploymentTarget(target);
+  const backend = assertPushDeploymentAdmission(certificate, installed, { expectedMainSha, deployedUiEpoch, context });
+  const certifiedFrontend = assertCertifiedFrontend({ ...frontend, backendIdentity: backend.identity, deployedUiEpoch });
+  const release = bootstrapRelease === undefined ? null
+    : await assertBootstrapRelease({ release: bootstrapRelease, target: context,
+      certifiedSourceSha: backend.identity.sourceSha, verifyRelease });
+  return Object.freeze({ target: context, backend, frontend: certifiedFrontend, bootstrapRelease: release });
+}

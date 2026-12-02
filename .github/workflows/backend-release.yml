@@ -58,6 +58,7 @@ on:
       - scripts/release/backend/verify-image-identity.mjs
       - scripts/deployment/policy/decisions.mjs
       - scripts/deployment/admission/validate.mjs
+      - scripts/deployment/engine/target.mjs
       - scripts/deployment/admission/certificate.mjs
       - scripts/deployment/admission/create-certificates.mjs
       - scripts/deployment/handoff/verify-push.mjs

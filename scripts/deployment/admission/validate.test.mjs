@@ -144,17 +144,20 @@ test('admits an exact same-digest reapplication as an idempotent no-op', () => {
 });
 
 test('CLI admits the same certificate and installed identity Ansible supplies', () => {
+  const targetEnvironment = { ...process.env, CODEXIA_TARGET_REPOSITORY: context.repository,
+    CODEXIA_TARGET_REPOSITORY_ID: String(context.repositoryId), CODEXIA_TARGET_OWNER_ID: String(context.ownerId) };
+  for (const name of Object.keys(targetEnvironment)) if (name.startsWith('GITHUB_')) delete targetEnvironment[name];
   const directory = mkdtempSync(path.join(tmpdir(), 'codexia-push-admission-'));
   try {
     const certificatePath = path.join(directory, 'certificate.json');
     writeFileSync(certificatePath, JSON.stringify(certificate()));
     const installedValue = Buffer.from(JSON.stringify(installed())).toString('base64');
     const result = spawnSync(process.execPath, [fileURLToPath(new URL('./validate.mjs', import.meta.url)),
-      '--admit', certificatePath, installedValue, sha('b'), '1'], { encoding: 'utf8', env: { ...process.env, GITHUB_REPOSITORY: context.repository, GITHUB_REPOSITORY_ID: String(context.repositoryId), GITHUB_REPOSITORY_OWNER_ID: String(context.ownerId), } });
+      '--admit', certificatePath, installedValue, sha('b'), '1'], { encoding: 'utf8', env: targetEnvironment });
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /Admitted certified image/u);
     const rejected = spawnSync(process.execPath, [fileURLToPath(new URL('./validate.mjs', import.meta.url)),
-      '--admit', certificatePath, installedValue, sha('9'), '1'], { encoding: 'utf8', env: { ...process.env, GITHUB_REPOSITORY: context.repository, GITHUB_REPOSITORY_ID: String(context.repositoryId), GITHUB_REPOSITORY_OWNER_ID: String(context.ownerId), } });
+      '--admit', certificatePath, installedValue, sha('9'), '1'], { encoding: 'utf8', env: targetEnvironment });
     assert.equal(rejected.status, 1);
     assert.match(rejected.stderr, /main revision/u);
   } finally {
