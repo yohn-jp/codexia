@@ -26,7 +26,7 @@ export function ansibleStages(requested) {
 }
 
 export function ansibleCommand({ inventory, stage, target, extraVarsFile }) {
-  assert.ok(ANSIBLE_STAGES.includes(stage) || stage === 'deploy', 'Unsupported Ansible stage');
+  assert.ok(ANSIBLE_STAGES.includes(stage) || ['bootstrap', 'deploy'].includes(stage), 'Unsupported Ansible stage');
   const args = ['-i', inventory, 'deploy/ansible/site.yml', '-e', `codexia_stage=${stage}`];
   if (extraVarsFile) args.push('--extra-vars', '@' + extraVarsFile);
   return { program: 'ansible-playbook', args, env: {
@@ -41,7 +41,11 @@ export function ansibleCommand({ inventory, stage, target, extraVarsFile }) {
  * after acting and stops (never retries) on anything unknown. Handlers are the existing components.
  * Results are VERIFIED, FAILED, UNKNOWN or NOT_RUN; nothing is retried or recreated unconditionally.
  */
-export async function runPhases(phases, handlers) {
+export class StateUnknown extends Error {
+  constructor(message = 'The observed state is unknown') { super(message); }
+}
+
+export async function runPhases(phases, handlers, onError = () => {}) {
   const results = Object.fromEntries(PHASES.map(phase => [phase, 'NOT_RUN']));
   for (const phase of phases) {
     const handler = handlers[phase];
@@ -49,7 +53,7 @@ export async function runPhases(phases, handlers) {
     let observed = await handler.observe();
     if (observed === 'converged') { results[phase] = 'VERIFIED'; continue; }
     if (observed !== 'pending') { results[phase] = 'UNKNOWN'; break; }
-    try { await handler.apply(); } catch { results[phase] = 'FAILED'; break; }
+    try { await handler.apply(); } catch (error) { onError(phase, error); results[phase] = error instanceof StateUnknown ? 'UNKNOWN' : 'FAILED'; break; }
     observed = await handler.observe();
     results[phase] = observed === 'converged' ? 'VERIFIED' : 'UNKNOWN';
     if (results[phase] !== 'VERIFIED') break;
@@ -64,6 +68,6 @@ export async function runPhases(phases, handlers) {
 export async function reconcileLifecycle({ journalPresent, recover, observeRelease, previousRelease, targetRelease }) {
   if (journalPresent) await recover();
   const live = await observeRelease();
-  assert.ok(live === previousRelease || live === targetRelease, 'Live release matches neither the previous nor the target release');
+  assert.ok(live === previousRelease || live === targetRelease, 'Live release matches neither the previous nor the target release');  // previousRelease is null for a first activation (nothing live)
   return live === targetRelease ? 'converged' : 'pending';
 }

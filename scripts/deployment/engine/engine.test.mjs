@@ -11,7 +11,8 @@ import { acquireHostLock, HostLockBusy, hostLockFile, hostLockFree, withHostLock
 import { ANSIBLE_STAGES, PHASES, ansibleCommand, ansibleStages, reconcileLifecycle, runPhases, selectPhases } from './phases.mjs';
 import { targetFromEnvironment } from './target.mjs';
 import { assertErroredStateRecoverable, assertNoErroredState, assertStateAvailableForApply, assertStateCredentials,
-  changeInfrastructure, redact, tofuEnvironment } from './tofu.mjs';
+  assertCreatesObservedAbsent, assertObservationTarget, assertStateBoundToObservation, changeInfrastructure, redact, stateResourceIds,
+  tofuEnvironment } from './tofu.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const target = { repository: 'yohn-jp/codexia', repositoryId: 1450072993, ownerId: 405 };
@@ -200,6 +201,9 @@ test('the host lock is held for a whole transaction, refused to a second holder 
   } finally { fs.rmSync(state, { recursive: true, force: true }); }
 });
 
+const approvedTarget = { accountId: 'acc', zoneId: 'zone' };
+const observation = { target: approvedTarget, existing: { 'terraform_data.a': 'id-a' }, absent: ['terraform_data.g["x"]'] };
+
 test('a retained errored.tfstate blocks further changes and is made owner-only', async () => {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-work-'));
   try {
@@ -208,7 +212,7 @@ test('a retained errored.tfstate blocks further changes and is made owner-only',
     assert.throws(() => assertNoErroredState(work), /errored\.tfstate/u);
     assert.equal(fs.statSync(path.join(work, 'errored.tfstate')).mode & 0o777, 0o600);
     await assert.rejects(withHostLock(work, lock => changeInfrastructure(lock, { serviceHome: work, socketDirectory: '/s', cliConfigFile: '/c',
-      tofuBinary: '/bin/true', workingDirectory: work, token: 'x'.repeat(30) }, { contract: { resources: {} } })), /State credential|errored\.tfstate/u);
+      tofuBinary: '/bin/true', workingDirectory: work, token: 'x'.repeat(30) }, { contract: { resources: {} }, approvedTarget, observation })), /State credential|errored\.tfstate/u);
   } finally { fs.rmSync(work, { recursive: true, force: true }); }
 });
 
@@ -221,10 +225,28 @@ test('retained State recovery needs the same lineage, a newer serial and the sam
   assert.throws(() => assertErroredStateRecoverable({ ...ok, errored: { lineage: 'L', serial: 3 } }), /newer/u);
   assert.throws(() => assertErroredStateRecoverable({ ...ok, observedIdentity: { account: 'b', database: 'tofu_state' } }), /identity/u);
   assert.throws(() => assertErroredStateRecoverable({ ...ok, errored: null }), /unreadable/u);
-  assert.throws(() => assertStateAvailableForApply({ stateExists: true, keyReadable: false, importVerified: true }), /key/u);
-  assert.throws(() => assertStateAvailableForApply({ stateExists: false, keyReadable: true, importVerified: false }), /import/u);
-  assertStateAvailableForApply({ stateExists: false, keyReadable: true, importVerified: true });
-  assertStateAvailableForApply({ stateExists: true, keyReadable: true, importVerified: false });
+  assert.throws(() => assertStateAvailableForApply({ stateExists: true, keyReadable: false, observation }), /key/u);
+  assert.throws(() => assertStateAvailableForApply({ stateExists: false, keyReadable: true, observation }), /import/u);
+  assertStateAvailableForApply({ stateExists: false, keyReadable: true, observation: { ...observation, existing: {} } });
+  assertStateAvailableForApply({ stateExists: true, keyReadable: true, observation });
+});
+
+test('real-resource evidence is bound to the approved target, the State content and every create', () => {
+  assertObservationTarget({ approvedTarget, observation });
+  assert.throws(() => assertObservationTarget({ approvedTarget, observation: { ...observation, target: { ...approvedTarget, zoneId: 'other' } } }), /approved target/u);
+  assert.throws(() => assertObservationTarget({ approvedTarget: { accountId: 'acc' }, observation }), /Account and Zone/u);
+  assert.throws(() => assertObservationTarget({ approvedTarget, observation: undefined }), /independent observation/u);
+  assert.throws(() => assertObservationTarget({ approvedTarget, observation: { ...observation, absent: ['terraform_data.a'] } }), /both existing and absent/u);
+  const state = { resources: [{ mode: 'managed', type: 'terraform_data', name: 'a', instances: [{ attributes: { id: 'id-a' } }] },
+    { mode: 'managed', type: 'terraform_data', name: 'g', instances: [{ index_key: 'x', attributes: { id: 'id-x' } }] }] };
+  assert.deepEqual([...stateResourceIds(state)], [['terraform_data.a', 'id-a'], ['terraform_data.g["x"]', 'id-x']]);
+  assertStateBoundToObservation({ state, observation });
+  const mismatch = { ...observation, existing: { 'terraform_data.a': 'other-id' } };
+  assert.throws(() => assertStateBoundToObservation({ state, observation: mismatch }), /not the observed resource/u);
+  assert.throws(() => assertStateBoundToObservation({ state, observation: { ...observation, absent: [] } }), /was not observed/u);
+  assert.throws(() => assertStateBoundToObservation({ state: { resources: [] }, observation }), /import it/u);
+  assertCreatesObservedAbsent({ allowCreate: ['terraform_data.g["x"]'], observation });
+  assert.throws(() => assertCreatesObservedAbsent({ allowCreate: ['terraform_data.g["y"]'], observation }), /absence/u);
 });
 
 test('the token is redacted from any returned output', () => {

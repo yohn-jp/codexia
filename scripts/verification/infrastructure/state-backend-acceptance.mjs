@@ -32,7 +32,7 @@ import { chmodSync, closeSync, constants, copyFileSync, existsSync, fstatSync, r
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { acquireHostLock, hostLockFree, waitForHostLockRelease, withHostLock } from '../../deployment/engine/lock.mjs';
-import { changeInfrastructure, ErroredStateRetained, PlanStopped, recoverErroredState, shippedEncryption } from '../../deployment/engine/tofu.mjs';
+import { changeInfrastructure, ErroredStateRetained, PlanStopped, recoverErroredState, shippedEncryption, stateResourceIds } from '../../deployment/engine/tofu.mjs';
 
 const mode = process.env.POSTGRES_MODE || 'embedded';
 const pgBin = process.env.POSTGRES_BIN_DIR;
@@ -140,7 +140,13 @@ const engineContract = { resources: { 'terraform_data.a': {}, 'terraform_data.b'
 const engineConfig = () => ({ serviceHome, socketDirectory: sockDir, cliConfigFile: cliConfig, tofuBinary: tofu, workingDirectory: work,
   versionsFile: path.join(work, 'main.tf'), token: secrets.cloudflareToken });
 const stateDirectory = path.dirname(hostLockFile);
-const engine = (options = {}) => withHostLock(stateDirectory, (lock) => changeInfrastructure(lock, engineConfig(), { contract: engineContract, ...options }));
+// Independent evidence of the real resources. In this probe the real resources are the local terraform_data objects, so
+// the observation is read from the State that actually describes them; against Cloudflare an observer supplies it.
+const harnessTarget = { accountId: 'probe-account', zoneId: 'probe-zone' };
+const observationFrom = (state, absent = []) => ({ target: harnessTarget, existing: Object.fromEntries(stateResourceIds(state)), absent });
+const observeReal = (absent = []) => { const pulled = tf(['state', 'pull']).out.trim(); return observationFrom(pulled === '' ? { resources: [] } : JSON.parse(pulled), absent); };
+const engine = (options = {}) => withHostLock(stateDirectory, (lock) => changeInfrastructure(lock, engineConfig(), { contract: engineContract, approvedTarget: harnessTarget,
+  observation: options.observation ?? observeReal(options.allow?.create ?? []), ...options }));
 const attempt = async (promise) => { try { return { result: await promise }; } catch (error) { return { error }; } };
 // Wait for a fault-injection gate, failing at once (with the reason) if the engine run ended before reaching it.
 const gateReached = (run, name) => Promise.race([waitFor(`${name} gate reached`, () => existsSync(path.join(flags, `${name}.reached`))), run.then((outcome) => { throw new Error(`engine run ended before ${name}: ${outcome.error?.message ?? outcome.result?.status}`); })]);
@@ -318,8 +324,9 @@ async function main() {
   const wrong = tf(['plan', '-input=false']);
   check('enc.wrong-key-fails-closed', wrong.code !== 0 && /decryption failed/.test(wrong.out), 'wrong passphrase: decryption failed, State untouched');
   writeFileSync(passphraseFile, passphrase);
+  const realWithKey = observeReal();
   renameSync(passphraseFile, passphraseFile + '.away');
-  const keyMissing = await attempt(engine({ variables: { n: 'lock1' } }));
+  const keyMissing = await attempt(engine({ variables: { n: 'lock1' }, observation: realWithKey }));
   renameSync(passphraseFile + '.away', passphraseFile);
   check('engine.missing-key-stops-before-opentofu', /missing|owner-only/.test(keyMissing.error?.message ?? ''), 'a missing passphrase file is detected by the engine before OpenTofu starts (no panic, no State access)');
   const missingFile = path.join(root, 'absent.passphrase');
@@ -450,7 +457,7 @@ async function main() {
     check('recover.preconditions-observable', pull.code === 0 && Number.isInteger(local.serial) && Number.isInteger(remote.serial), `local lineage/serial and remote lineage/serial are readable (local ${local.serial} > remote ${remote.serial}, same lineage: ${local.lineage === remote.lineage})`);
     const engineErrored = await attempt(engine({ variables: { n: 'loss1' } }));
     check('engine.errored-state-stops-changes-and-is-secured', engineErrored.error instanceof ErroredStateRetained && (statSync(errored).mode & 0o777) === 0o600, 'with errored.tfstate present the engine refuses further changes before OpenTofu starts and has set the file to owner-only');
-    const wrongIdentity = await attempt(withHostLock(stateDirectory, (lock) => recoverErroredState(lock, engineConfig(), { expectedIdentity: { stateDatabase: 'other', workingDirectory: work } })));
+    const wrongIdentity = await attempt(withHostLock(stateDirectory, (lock) => recoverErroredState(lock, engineConfig(), { expectedIdentity: { stateDatabase: 'other', workingDirectory: work }, approvedTarget: harnessTarget, observation: observationFrom(local) })));
     check('engine.errored-state-identity-mismatch-not-pushed', /identity/.test(wrongIdentity.error?.message ?? '') && existsSync(errored), 'a retained State for a different State database or working directory is refused and kept');
     const direct = tf(['state', 'push', errored]);
     check('recover.encrypted-file-not-pushable-directly', direct.code !== 0 && /encrypted and can not be read/.test(flat(direct.out)), `direct push of the encrypted fallback file with the encryption configuration present: exit ${direct.code} (${direct.out.replace(/\s+/g, ' ').slice(0, 160)})`);
@@ -459,25 +466,31 @@ async function main() {
     check('recover.lineage-mismatch-refused', otherLineage.code !== 0 && /lineage/i.test(otherLineage.out), 'push of a different lineage is refused without -force');
     const olderSerial = tamper({ serial: remote.serial - 1 });
     check('recover.older-serial-refused', olderSerial.code !== 0 && /serial/i.test(olderSerial.out), 'push of an older serial over newer remote State is refused without -force');
-    const recovered = await attempt(withHostLock(stateDirectory, (lock) => recoverErroredState(lock, engineConfig(), { expectedIdentity: { stateDatabase: 'tofu_state', workingDirectory: realpathSync(work) } })));
+    const wrongResources = observationFrom(local); for (const key of Object.keys(wrongResources.existing)) { wrongResources.existing[key] = 'a-different-real-resource'; break; }
+    const unboundRecovery = await attempt(withHostLock(stateDirectory, (lock) => recoverErroredState(lock, engineConfig(), { expectedIdentity: { stateDatabase: 'tofu_state', workingDirectory: realpathSync(work) }, approvedTarget: harnessTarget, observation: wrongResources })));
+    check('engine.errored-state-not-pushed-for-different-real-resources', /not the observed resource/.test(unboundRecovery.error?.message ?? '') && existsSync(errored), 'a retained State that does not describe the observed real resources (id mismatch) is refused and kept, even with matching lineage, serial and local identity');
+    const otherTarget = await attempt(withHostLock(stateDirectory, (lock) => recoverErroredState(lock, engineConfig(), { expectedIdentity: { stateDatabase: 'tofu_state', workingDirectory: realpathSync(work) }, approvedTarget: harnessTarget, observation: { ...observationFrom(local), target: { accountId: 'other', zoneId: 'probe-zone' } } })));
+    check('engine.errored-state-not-pushed-for-different-account', /approved target/.test(otherTarget.error?.message ?? '') && existsSync(errored), 'an observation of a different Account/Zone than the approved one stops the recovery before any push');
+    const recovered = await attempt(withHostLock(stateDirectory, (lock) => recoverErroredState(lock, engineConfig(), { expectedIdentity: { stateDatabase: 'tofu_state', workingDirectory: realpathSync(work) }, approvedTarget: harnessTarget, observation: observationFrom(local) })));
     const afterRecovery = await attempt(engine({ variables: { n: 'loss1' } }));
     check('engine.recover-pull-push-when-lineage-serial-identity-agree', consistent && recovered.result?.status === 'RECOVERED_REVIEW_REQUIRED' && !existsSync(errored) && ['NOOP', 'APPLIED'].includes(afterRecovery.result?.status), `the retained State was pushed only because lineage and identity matched and its serial was newer; the follow-up reviewed change returned ${afterRecovery.result?.status ?? afterRecovery.error?.message}`);
   }
   rmSync(errored, { force: true });
 
   // State DB loss: fails closed; an empty re-created DB would duplicate, so observation and import must precede apply.
+  const realBeforeLoss = observeReal();
   admin('postgres', 'drop database tofu_state');
   const missing = tf(['plan', '-input=false', '-var', 'n=loss1']);
   check('state.db-missing-fails-closed', missing.code !== 0 && /does not exist/.test(missing.out), 'no automatic database creation');
-  const engineMissing = await attempt(engine({ variables: { n: 'loss1' } }));
+  const engineMissing = await attempt(engine({ variables: { n: 'loss1' }, observation: realBeforeLoss }));
   check('engine.state-db-missing-fails-closed', /State is unreadable|initialisation failed/.test(engineMissing.error?.message ?? ''), 'the engine stops on the missing State database and creates nothing');
   const reprovision = provision();
   check('state.reprovision-recreates-empty-state-db', reprovision.code === 0, 'the Ansible SQL recreates the dropped State database, role grant and schema; the State is empty');
   const empty = tf(['plan', '-input=false', '-var', 'n=loss1']);
   check('state.empty-db-plans-duplicate-creates', /Plan: [1-9]\d* to add/.test(empty.out), 'empty State DB plans to add existing resources: observation and import must precede apply');
-  const emptyState = await attempt(engine({ variables: { n: 'loss1' } }));
+  const emptyState = await attempt(engine({ variables: { n: 'loss1' }, observation: realBeforeLoss }));
   check('engine.empty-state-needs-observed-import', /import/.test(emptyState.error?.message ?? ''), 'an empty State stops before any plan or apply until existing resources are observed and imported');
-  const importedButUnattested = await attempt(engine({ variables: { n: 'loss1' }, importVerified: true }));
+  const importedButUnattested = await attempt(engine({ variables: { n: 'loss1' }, observation: { target: harnessTarget, existing: {}, absent: [] } }));
   check('engine.empty-state-creates-need-attested-absence', importedButUnattested.error instanceof PlanStopped && importedButUnattested.error.result.violations.some((v) => v.code === 'unattested-create'), 'even after an import claim, creates from an empty State are stopped unless absence was observed and approved per address');
 
   // Residue: key, passwords and the sensitive marker, with a positive control proving the scan can see plaintext.
