@@ -4,13 +4,13 @@ import { readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { discoverWorkspacePaths, trackedHttpOutputs } from '../evidence/coverage-inputs.mjs';
-import { runDependencyBuilds } from './parallel.mjs';
-import { createWorkspaceGraph } from '../impact/workspace-graph.mjs';
 import { TEST_TYPECHECK_SCOPES, TYPECHECK_TARGETS, UNIT_TARGETS, WORKSPACES } from '../impact/contract.mjs';
+import { createWorkspaceGraph } from '../impact/workspace-graph.mjs';
+import { runDependencyBuilds } from './parallel.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const generatedDirectoryNames = new Set(['.git', '.next', '.turbo', 'build', 'coverage', 'dist', 'node_modules', 'out', 'target']);
-const workspaceById = new Map(WORKSPACES.map((workspace) => [workspace.id, workspace]));
+const workspaceById = new Map(WORKSPACES.map(workspace => [workspace.id, workspace]));
 const rootManifest = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
 const packageManifests = new Map();
 
@@ -42,8 +42,14 @@ function runWorkspaceScript(targets, script) {
   }
   if (targets.length === 0) return;
   // pnpm schedules only the selected closure, respecting workspace dependency edges.
-  run('pnpm', ['--recursive', '--sort', '--workspace-concurrency=2',
-    ...targets.flatMap(id => ['--filter', packageManifests.get(id).name]), 'run', script]);
+  run('pnpm', [
+    '--recursive',
+    '--sort',
+    '--workspace-concurrency=2',
+    ...targets.flatMap(id => ['--filter', packageManifests.get(id).name]),
+    'run',
+    script,
+  ]);
 }
 
 function getUnitTarget(targetId) {
@@ -61,7 +67,8 @@ function getTypecheckTarget(targetId) {
 async function runUnit(targetId) {
   const target = getUnitTarget(targetId);
   if (target.path === '.') {
-    if (target.id !== 'root' || !rootManifest.scripts?.['test:scripts']) fail('Root unit target requires package.json scripts.test:scripts');
+    if (target.id !== 'root' || !rootManifest.scripts?.['test:scripts'])
+      fail('Root unit target requires package.json scripts.test:scripts');
     if (!rootManifest.scripts.test?.includes('pnpm run test:scripts')) fail('Root pnpm test must include the scripts test target');
     console.log('Unit target root: using package.json script test:scripts');
     run('pnpm', ['run', 'test:scripts']);
@@ -77,7 +84,7 @@ async function runUnit(targetId) {
 function typecheckWorkspaceIds(targetId) {
   const target = getTypecheckTarget(targetId);
   const ids = target.workspaces;
-  const invalid = ids.filter((id) => !workspaceById.has(id));
+  const invalid = ids.filter(id => !workspaceById.has(id));
   if (invalid.length) fail(`Production typecheck target ${targetId} has unknown workspaces: ${invalid.join(', ')}`);
   return ids;
 }
@@ -93,12 +100,13 @@ async function runTypecheck(targetId) {
 }
 
 function testTypecheckWorkspaceIds(scope) {
-  if (!TEST_TYPECHECK_SCOPES.includes(scope)) fail(`Unknown test typecheck scope ${scope}; expected one of ${TEST_TYPECHECK_SCOPES.join(', ')}`);
+  if (!TEST_TYPECHECK_SCOPES.includes(scope))
+    fail(`Unknown test typecheck scope ${scope}; expected one of ${TEST_TYPECHECK_SCOPES.join(', ')}`);
   return scope === 'app-e2e'
     ? ['app', 'api']
-    : WORKSPACES.filter(({ path: workspacePath }) => scope === 'packages'
-      ? workspacePath.startsWith('packages/')
-      : workspacePath.startsWith('modules/')).map(({ id }) => id);
+    : WORKSPACES.filter(({ path: workspacePath }) =>
+        scope === 'packages' ? workspacePath.startsWith('packages/') : workspacePath.startsWith('modules/'),
+      ).map(({ id }) => id);
 }
 
 function runTestTypecheck(scope, { prepare = false } = {}) {
@@ -110,7 +118,6 @@ function runTestTypecheck(scope, { prepare = false } = {}) {
   }
   run(process.execPath, ['scripts/ci/execution/typecheck-tests.mjs', ...(scope === undefined ? [] : [scope])]);
 }
-
 
 function buildWorkspace() {
   // Build the same 15 pre-profile packages as build:workspace, not profiles or the UI.
@@ -124,17 +131,24 @@ function typecheckWorkspace() {
   const remaining = WORKSPACES.filter(({ id }) => {
     const { scripts } = packageManifests.get(id);
     // Only a successful plain tsc invocation covers the same project checked with --noEmit.
-    const checkedByBuild = built.has(id) && scripts.build === 'tsc -p tsconfig.json' &&
+    const checkedByBuild =
+      built.has(id) &&
+      scripts.build === 'tsc -p tsconfig.json' &&
       scripts.typecheck === 'tsc -p tsconfig.json --noEmit' &&
-      !scripts.postbuild && !scripts.pretypecheck && !scripts.posttypecheck;
+      !scripts.postbuild &&
+      !scripts.pretypecheck &&
+      !scripts.posttypecheck;
     return !checkedByBuild;
   });
-  runWorkspaceScript(remaining.map(({ id }) => id), 'typecheck');
+  runWorkspaceScript(
+    remaining.map(({ id }) => id),
+    'typecheck',
+  );
 }
 
 function prerequisiteIds(task) {
-  if ((task === 'safety' || task === 'test-types-app-e2e') &&
-      rootManifest.devDependencies?.['@codexia/api'] !== 'workspace:*') fail('API workspace dependency is required');
+  if ((task === 'safety' || task === 'test-types-app-e2e') && rootManifest.devDependencies?.['@codexia/api'] !== 'workspace:*')
+    fail('API workspace dependency is required');
   return taskPrerequisites(task);
 }
 
@@ -150,7 +164,9 @@ async function prepareSelectedGroup(filename) {
       console.log('$ pnpm --filter ' + manifest.name + ' run build');
       const child = spawn('pnpm', ['--filter', manifest.name, 'run', 'build'], { cwd: root, stdio: 'inherit', env: process.env });
       child.once('error', reject);
-      child.once('close', (code, signal) => code === 0 && !signal ? resolve() : reject(new Error('Build failed: ' + id + ' (' + (signal ?? code) + ')')));
+      child.once('close', (code, signal) =>
+        code === 0 && !signal ? resolve() : reject(new Error('Build failed: ' + id + ' (' + (signal ?? code) + ')')),
+      );
     });
   };
   const limit = Number(process.env.CODEXIA_CI_CONCURRENCY ?? '2');
@@ -159,7 +175,8 @@ async function prepareSelectedGroup(filename) {
   const httpWriters = new Set(['typecheck-app', 'typecheck-core-api', 'safety', 'test-types-app-e2e', 'test-types-packages']);
   const report = tasks.map(task => {
     const missing = requirements.get(task).filter(id => builds.get(id)?.status !== 'passed');
-    const exclusive = httpWriters.has(task) ||
+    const exclusive =
+      httpWriters.has(task) ||
       (task.startsWith('typecheck-') && typecheckWorkspaceIds(task.slice(10)).some(id => !packageManifests.get(id).scripts?.typecheck));
     return { task, exclusive, ...(missing.length ? { error: 'Failed workspace prerequisites: ' + missing.join(', ') } : {}) };
   });
@@ -201,11 +218,15 @@ function sourcePatternFromRunnerPattern(pattern) {
 }
 
 function runnerPatterns(script, label) {
-  const segments = script.split(/\s*&&\s*/u).filter((part) => part.includes('--test'));
+  const segments = script.split(/\s*&&\s*/u).filter(part => part.includes('--test'));
   if (segments.length === 0) fail(`${label} has no Node test runner command`);
-  const patterns = segments.flatMap((segment) => {
-    const tokens = segment.slice(segment.indexOf('--test') + '--test'.length).trim().split(/\s+/u).filter(Boolean);
-    return tokens.map((token) => token.replace(/^['"]|['"]$/gu, '')).filter((token) => !token.startsWith('--'));
+  const patterns = segments.flatMap(segment => {
+    const tokens = segment
+      .slice(segment.indexOf('--test') + '--test'.length)
+      .trim()
+      .split(/\s+/u)
+      .filter(Boolean);
+    return tokens.map(token => token.replace(/^['"]|['"]$/gu, '')).filter(token => !token.startsWith('--'));
   });
   if (patterns.length === 0) fail(`${label} has no explicit test file pattern`);
   return patterns.map(sourcePatternFromRunnerPattern);
@@ -217,8 +238,8 @@ function isUnitTestFile(filename) {
 
 async function assertTestPatterns({ label, script, files, relativeTo }) {
   const patterns = runnerPatterns(script, label);
-  const relativeFiles = files.map((filename) => normalizePath(path.relative(relativeTo, filename)));
-  const missing = relativeFiles.filter((filename) => !patterns.some((pattern) => testFilePattern(pattern, filename)));
+  const relativeFiles = files.map(filename => normalizePath(path.relative(relativeTo, filename)));
+  const missing = relativeFiles.filter(filename => !patterns.some(pattern => testFilePattern(pattern, filename)));
   if (missing.length) fail(`${label} does not execute these test files: ${missing.join(', ')}`);
   if (relativeFiles.length === 0) fail(`${label} has no test files`);
   return relativeFiles.length;
@@ -234,8 +255,8 @@ async function checkCoverage() {
   if (committed.length) fail('HTTP contract build outputs must be untracked: ' + committed.join(', '));
   const actualWorkspacePaths = await discoverWorkspacePaths(root);
   const declaredPaths = WORKSPACES.map(({ path: workspacePath }) => workspacePath);
-  const missingTargets = actualWorkspacePaths.filter((workspacePath) => !declaredPaths.includes(workspacePath));
-  const unknownTargets = declaredPaths.filter((workspacePath) => !actualWorkspacePaths.includes(workspacePath));
+  const missingTargets = actualWorkspacePaths.filter(workspacePath => !declaredPaths.includes(workspacePath));
+  const unknownTargets = declaredPaths.filter(workspacePath => !actualWorkspacePaths.includes(workspacePath));
   assertUnique(declaredPaths, 'WORKSPACES');
   if (missingTargets.length || unknownTargets.length) {
     fail(`Workspace manifest coverage mismatch: unregistered=[${missingTargets.join(', ')}], missing=[${unknownTargets.join(', ')}]`);
@@ -245,7 +266,8 @@ async function checkCoverage() {
   const unitPaths = UNIT_TARGETS.map(({ path: workspacePath }) => workspacePath);
   assertUnique(unitIds, 'UNIT_TARGETS ids');
   assertUnique(unitPaths, 'UNIT_TARGETS paths');
-  if (unitPaths.length !== declaredPaths.length + 1 || !unitPaths.includes('.')) fail('UNIT_TARGETS must cover every workspace exactly once and include the root scripts target');
+  if (unitPaths.length !== declaredPaths.length + 1 || !unitPaths.includes('.'))
+    fail('UNIT_TARGETS must cover every workspace exactly once and include the root scripts target');
   for (const workspace of WORKSPACES) {
     const target = UNIT_TARGETS.find(({ id, path: workspacePath }) => id === workspace.id && workspacePath === workspace.path);
     if (!target) fail(`UNIT_TARGETS has no path-matched target for ${workspace.id} (${workspace.path})`);
@@ -258,10 +280,13 @@ async function checkCoverage() {
   }
 
   const typecheckedIds = TYPECHECK_TARGETS.flatMap(({ workspaces }) => workspaces);
-  assertUnique(TYPECHECK_TARGETS.map(({ id }) => id), 'TYPECHECK_TARGETS ids');
+  assertUnique(
+    TYPECHECK_TARGETS.map(({ id }) => id),
+    'TYPECHECK_TARGETS ids',
+  );
   assertUnique(typecheckedIds, 'TYPECHECK_TARGETS workspace membership');
-  const missingTypechecks = WORKSPACES.map(({ id }) => id).filter((id) => !typecheckedIds.includes(id));
-  const unknownTypechecks = typecheckedIds.filter((id) => !workspaceById.has(id));
+  const missingTypechecks = WORKSPACES.map(({ id }) => id).filter(id => !typecheckedIds.includes(id));
+  const unknownTypechecks = typecheckedIds.filter(id => !workspaceById.has(id));
   if (missingTypechecks.length || unknownTypechecks.length) {
     fail(`Production typecheck coverage mismatch: missing=[${missingTypechecks.join(', ')}], unknown=[${unknownTypechecks.join(', ')}]`);
   }
@@ -286,11 +311,14 @@ async function checkCoverage() {
     });
   }
 
-  console.log(`Coverage PASS: ${WORKSPACES.length} workspaces, ${UNIT_TARGETS.length} unit targets, ${TYPECHECK_TARGETS.length} production typecheck groups, ${TEST_TYPECHECK_SCOPES.length} test typecheck scopes, ${testFiles} test/spec files mapped to package scripts.`);
+  console.log(
+    `Coverage PASS: ${WORKSPACES.length} workspaces, ${UNIT_TARGETS.length} unit targets, ${TYPECHECK_TARGETS.length} production typecheck groups, ${TEST_TYPECHECK_SCOPES.length} test typecheck scopes, ${testFiles} test/spec files mapped to package scripts.`,
+  );
 }
 
 const [command, targetId, scopeOrTarget, ...extra] = process.argv.slice(2);
-const usage = 'Usage: node scripts/ci/execution/workspace.mjs <build-workspace|prepare selected-group <report>|unit <target>|typecheck [target]|test-types <scope>|test-types --prepare [scope]|coverage>';
+const usage =
+  'Usage: node scripts/ci/execution/workspace.mjs <build-workspace|prepare selected-group <report>|unit <target>|typecheck [target]|test-types <scope>|test-types --prepare [scope]|coverage>';
 if (extra.length || !command) fail(usage);
 if (command === 'build-workspace' && !targetId) buildWorkspace();
 else if (command === 'prepare' && targetId === 'selected-group' && scopeOrTarget) await prepareSelectedGroup(scopeOrTarget);

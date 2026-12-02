@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { WORKSPACES } from '../impact/contract.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -27,7 +27,10 @@ async function makeWorkspaceFixture(rootTestScript) {
   await mkdir(path.join(projectRoot, 'scripts/ci/execution'), { recursive: true });
   await mkdir(path.join(projectRoot, 'scripts/ci/impact'), { recursive: true });
   await mkdir(path.join(projectRoot, 'scripts/ci/evidence'), { recursive: true });
-  await copyFile(path.join(root, 'scripts/ci/evidence/coverage-inputs.mjs'), path.join(projectRoot, 'scripts/ci/evidence/coverage-inputs.mjs'));
+  await copyFile(
+    path.join(root, 'scripts/ci/evidence/coverage-inputs.mjs'),
+    path.join(projectRoot, 'scripts/ci/evidence/coverage-inputs.mjs'),
+  );
   await copyFile(runner, path.join(projectRoot, 'scripts/ci/execution/workspace.mjs'));
   await copyFile(path.join(root, 'scripts/ci/impact/contract.mjs'), path.join(projectRoot, 'scripts/ci/impact/contract.mjs'));
   await copyFile(path.join(root, 'scripts/ci/impact/workspace-graph.mjs'), path.join(projectRoot, 'scripts/ci/impact/workspace-graph.mjs'));
@@ -47,7 +50,10 @@ async function makeWorkspaceFixture(rootTestScript) {
   const pnpm = path.join(bin, 'pnpm');
   const record = path.join(projectRoot, 'pnpm-commands.jsonl');
   await mkdir(bin);
-  await writeFile(pnpm, '#!/usr/bin/env node\nconst fs = require("node:fs");\nfs.appendFileSync(process.env.CODEXIA_CI_PNPM_RECORD, JSON.stringify(process.argv.slice(2)) + "\\n");\n');
+  await writeFile(
+    pnpm,
+    '#!/usr/bin/env node\nconst fs = require("node:fs");\nfs.appendFileSync(process.env.CODEXIA_CI_PNPM_RECORD, JSON.stringify(process.argv.slice(2)) + "\\n");\n',
+  );
   await chmod(pnpm, 0o755);
 
   return {
@@ -109,7 +115,9 @@ test('speaker preparation follows manifest dependencies independently of root te
     t.after(() => rm(fixture.projectRoot, { recursive: true, force: true }));
     const reportPath = path.join(fixture.projectRoot, 'prepare.json');
     const prepared = runProject(fixture.projectRoot, ['prepare', 'selected-group', reportPath], {
-      ...fixture.env, CODEXIA_CI_GROUP_TASKS: '["unit-speaker"]', CODEXIA_CI_CONCURRENCY: '1',
+      ...fixture.env,
+      CODEXIA_CI_GROUP_TASKS: '["unit-speaker"]',
+      CODEXIA_CI_CONCURRENCY: '1',
     });
     assert.equal(prepared.status, 0, prepared.stderr);
     assert.deepEqual(JSON.parse(await readFile(reportPath, 'utf8')), [{ task: 'unit-speaker', exclusive: false }]);
@@ -156,7 +164,9 @@ test('real workspace preparation overlaps independent builds and blocks dependen
     await copyFile(path.join(root, 'pnpm-workspace.yaml'), path.join(fixture.projectRoot, 'pnpm-workspace.yaml'));
     const probe = path.join(fixture.projectRoot, 'probe.cjs');
     const events = path.join(fixture.projectRoot, 'events.jsonl');
-    await writeFile(probe, `
+    await writeFile(
+      probe,
+      `
       const fs = require('node:fs');
       const path = require('node:path');
       const id = process.argv[2];
@@ -187,7 +197,8 @@ test('real workspace preparation overlaps independent builds and blocks dependen
         fs.writeFileSync(path.join(__dirname, id + '.done'), '');
         log('end');
       });
-    `);
+    `,
+    );
     // Prevent pnpm's automatic install from delaying the fake builds in this isolated workspace.
     await mkdir(path.join(fixture.projectRoot, 'node_modules'));
     for (const workspace of WORKSPACES) {
@@ -204,15 +215,28 @@ test('real workspace preparation overlaps independent builds and blocks dependen
     const success = runProject(fixture.projectRoot, args, env);
     assert.equal(success.status, 0, success.stderr);
     const successReport = JSON.parse(await readFile(reportPath, 'utf8'));
-    assert.deepEqual(successReport.map(entry => entry.task), tasks);
+    assert.deepEqual(
+      successReport.map(entry => entry.task),
+      tasks,
+    );
     const observedLines = (await readFile(events, 'utf8')).trim().split('\n');
-    assert.ok(successReport.every(entry => !entry.error), `${JSON.stringify(successReport)}\n${success.stdout}\n${success.stderr}\n${observedLines.join('\n')}`);
+    assert.ok(
+      successReport.every(entry => !entry.error),
+      `${JSON.stringify(successReport)}\n${success.stdout}\n${success.stderr}\n${observedLines.join('\n')}`,
+    );
     const observed = observedLines.map(JSON.parse);
     const started = observed.filter(event => event.event === 'start').map(event => event.id);
     assert.equal(new Set(started).size, started.length, 'tasks share a single build per workspace');
-    assert.ok(observed.some(event => event.id === 'api' && event.event === 'end'), 'root tests prepare the API');
+    assert.ok(
+      observed.some(event => event.id === 'api' && event.event === 'end'),
+      'root tests prepare the API',
+    );
     assert.ok(observed.some(event => event.id === 'persistence-postgres' && event.event === 'end'));
-    assert.equal(observed.filter(event => event.event === 'barrier-release').length, 2, 'the independent-build barrier releases only after both peers start');
+    assert.equal(
+      observed.filter(event => event.event === 'barrier-release').length,
+      2,
+      'the independent-build barrier releases only after both peers start',
+    );
     let active = 0;
     let maximum = 0;
     for (const event of observed) {
@@ -228,19 +252,28 @@ test('real workspace preparation overlaps independent builds and blocks dependen
     const failed = runProject(fixture.projectRoot, args, { ...env, CODEXIA_FAIL_BUILD: 'persistence-contracts' });
     assert.equal(failed.status, 0, failed.stderr);
     const failureReport = JSON.parse(await readFile(reportPath, 'utf8'));
-    assert.deepEqual(failureReport.map(entry => entry.task), tasks);
+    assert.deepEqual(
+      failureReport.map(entry => entry.task),
+      tasks,
+    );
     assert.match(failureReport[0].error, /persistence-contracts/u);
     assert.match(failureReport[1].error, /persistence-contracts/u);
     assert.equal(failureReport[2].error, undefined);
     const failureEvents = (await readFile(events, 'utf8')).trim().split('\n').map(JSON.parse);
-    assert.equal(failureEvents.some(event => event.id === 'persistence-postgres'), false);
+    assert.equal(
+      failureEvents.some(event => event.id === 'persistence-postgres'),
+      false,
+    );
     await rm(events);
     const databaseTasks = ['db-contract'];
     const databaseEnv = { ...env, CODEXIA_CI_GROUP_TASKS: JSON.stringify(databaseTasks) };
     const databasePreparation = runProject(fixture.projectRoot, args, databaseEnv);
     assert.equal(databasePreparation.status, 0, databasePreparation.stderr);
     const databaseReport = JSON.parse(await readFile(reportPath, 'utf8'));
-    assert.deepEqual(databaseReport.map(entry => entry.task), databaseTasks);
+    assert.deepEqual(
+      databaseReport.map(entry => entry.task),
+      databaseTasks,
+    );
     assert.equal(databaseReport[0].error, undefined);
     const databaseEvents = (await readFile(events, 'utf8')).trim().split('\n').map(JSON.parse);
     assert.ok(databaseEvents.some(event => event.id === 'api' && event.event === 'end'));
@@ -257,23 +290,30 @@ test('pre-profile builds cover the pnpm workspaces needed before building API an
     assert.equal(result.status, 0, result.stderr);
     const commands = (await readFile(fixture.record, 'utf8')).trim().split('\n').map(JSON.parse);
     assert.equal(commands.length, 1);
-    const filters = commands[0].flatMap((arg, index) => arg === '--filter' ? [commands[0][index + 1]] : []);
+    const filters = commands[0].flatMap((arg, index) => (arg === '--filter' ? [commands[0][index + 1]] : []));
     const installed = spawnSync('pnpm', ['list', '--recursive', '--depth=-1', '--json'], { cwd: root, encoding: 'utf8' });
     assert.ifError(installed.error);
     assert.equal(installed.status, 0, installed.stderr);
-    const expected = JSON.parse(installed.stdout).filter(({ name, path: workspacePath }) =>
-      name !== '@codexia/api' && ['packages', 'modules'].includes(path.relative(root, workspacePath).split(path.sep)[0]))
+    const expected = JSON.parse(installed.stdout)
+      .filter(
+        ({ name, path: workspacePath }) =>
+          name !== '@codexia/api' && ['packages', 'modules'].includes(path.relative(root, workspacePath).split(path.sep)[0]),
+      )
       .map(({ name }) => name);
     assert.deepEqual(filters.sort(), expected.sort());
     assert.deepEqual(commands[0].slice(0, 3), ['--recursive', '--sort', '--workspace-concurrency=2']);
     assert.deepEqual(commands[0].slice(-2), ['run', 'build']);
-  } finally { await rm(fixture.projectRoot, { recursive: true, force: true }); }
+  } finally {
+    await rm(fixture.projectRoot, { recursive: true, force: true });
+  }
 });
 
 test('local module test typecheck builds its workspace declarations before invoking the scoped checker', async t => {
   const fixture = await makeWorkspaceFixture('pnpm run test:scripts');
   t.after(() => rm(fixture.projectRoot, { recursive: true, force: true }));
-  await writeFile(path.join(fixture.projectRoot, 'scripts/ci/execution/typecheck-tests.mjs'), `
+  await writeFile(
+    path.join(fixture.projectRoot, 'scripts/ci/execution/typecheck-tests.mjs'),
+    `
     import assert from 'node:assert/strict';
     import { readFileSync } from 'node:fs';
     assert.deepEqual(process.argv.slice(2), ['modules']);
@@ -281,9 +321,12 @@ test('local module test typecheck builds its workspace declarations before invok
     assert.equal(build.at(-1), 'build');
     assert.ok(build.includes('@codexia/module-nlp'));
     assert.ok(!build.includes('@codexia/api'));
-  `);
+  `,
+  );
   const result = spawnSync(process.execPath, ['--run', 'typecheck:tests', '--', 'modules'], {
-    cwd: fixture.projectRoot, env: fixture.env, encoding: 'utf8',
+    cwd: fixture.projectRoot,
+    env: fixture.env,
+    encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr);
 });
@@ -305,9 +348,13 @@ test('root typecheck shares completed compiler builds and runs distinct checks',
   const result = runProject(fixture.projectRoot, ['typecheck'], fixture.env);
   assert.equal(result.status, 0, result.stderr);
   const commands = (await readFile(fixture.record, 'utf8')).trim().split('\n').map(JSON.parse);
-  assert.deepEqual(commands.map(command => command.at(-1)), ['build', 'typecheck']);
-  const [build, typecheck] = commands.map(command =>
-    new Set(command.flatMap((arg, index) => arg === '--filter' ? [command[index + 1]] : [])));
+  assert.deepEqual(
+    commands.map(command => command.at(-1)),
+    ['build', 'typecheck'],
+  );
+  const [build, typecheck] = commands.map(
+    command => new Set(command.flatMap((arg, index) => (arg === '--filter' ? [command[index + 1]] : []))),
+  );
   for (const { path: workspacePath } of WORKSPACES) {
     const { name } = JSON.parse(await readFile(path.join(fixture.projectRoot, workspacePath, 'package.json'), 'utf8'));
     assert.ok(build.has(name) || typecheck.has(name), `Missing production check for ${name}`);
