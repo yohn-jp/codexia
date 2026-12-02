@@ -29,7 +29,8 @@ export function bootstrapAnsibleVariables({ admission, host, plan, candidateFron
 }
 
 /** `deploy` stage variables for the certified Full image, as the handoff workflow builds them. */
-export function deployAnsibleVariables({ admitted, certificateFile, flags = {}, evidence = null, deployedUiEpoch }) {
+export function deployAnsibleVariables({ admitted, certificateFile, flags = {}, evidence = null, deployedUiEpoch, priorImage }) {
+  assert.ok(typeof priorImage === 'string', 'The approved prior release (empty for none) is required');
   const { mode, certificate } = admitted;
   assert.ok(certificateFile?.startsWith('/'), 'The certificate file must be absolute');
   const vars = {
@@ -39,6 +40,8 @@ export function deployAnsibleVariables({ admitted, certificateFile, flags = {}, 
     codexia_verified_main_sha: certificate.verifiedMainSha,
     codexia_deployed_ui_epoch: deployedUiEpoch,
     codexia_deployment_certificate_file: certificateFile,
+    // The release the approved plan observed; deploy-transaction.yml refuses to start unless the running API is exactly it.
+    codexia_expected_prior_image: priorImage,
     codexia_initial_install_approved: mode === 'activation' && flags.initialInstall === true,
     codexia_database_initialization_approved: mode === 'activation' && flags.databaseUse === true,
     codexia_database_adoption_approved: mode === 'adoption' && flags.databaseAdoption === true,
