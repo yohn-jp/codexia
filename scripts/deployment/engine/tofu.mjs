@@ -71,10 +71,62 @@ export function assertErroredStateRecoverable({ errored, remote, expectedIdentit
   return true;
 }
 
+const nonEmpty = value => typeof value === 'string' && value.length > 0;
+
+/**
+ * Real-resource evidence the caller must supply from an independent observation of Cloudflare (the observer is
+ * not part of the engine): `{ target: {accountId, zoneId}, existing: {address: id}, absent: [address] }`.
+ * It is bound to the approved target and to the State content before anything is applied or pushed.
+ */
+export function assertObservationTarget({ approvedTarget, observation }) {
+  assert.ok(nonEmpty(approvedTarget?.accountId) && nonEmpty(approvedTarget?.zoneId), 'The approved Account and Zone are required');
+  assert.ok(observation && typeof observation.existing === 'object' && Array.isArray(observation.absent),
+    'An independent observation of the real resources is required');
+  assert.deepEqual({ accountId: observation.target?.accountId, zoneId: observation.target?.zoneId }, approvedTarget,
+    'The observed Account/Zone differs from the approved target');
+  const overlap = observation.absent.filter(address => address in observation.existing);
+  assert.equal(overlap.length, 0, 'A resource is reported both existing and absent');
+}
+
+/** Managed resource instances of a State as `address → id`. */
+export function stateResourceIds(state) {
+  const ids = new Map();
+  for (const resource of state?.resources ?? []) {
+    if (resource.mode !== 'managed') continue;
+    for (const instance of resource.instances ?? []) {
+      const key = instance.index_key === undefined ? '' : `[${JSON.stringify(instance.index_key)}]`;
+      ids.set(`${resource.type}.${resource.name}${key}`, instance.attributes?.id);
+    }
+  }
+  return ids;
+}
+
+/**
+ * The State must describe exactly the observed real resources: every recorded resource has the observed id (or is
+ * observed absent, to be recreated only with an attested create), and no observed resource is missing from the State
+ * (that needs an import first). Unobserved State content is never trusted.
+ */
+export function assertStateBoundToObservation({ state, observation }) {
+  const recorded = stateResourceIds(state);
+  for (const [address, id] of recorded) {
+    if (address in observation.existing) assert.equal(observation.existing[address], id, `State resource ${address} is not the observed resource`);
+    else assert.ok(observation.absent.includes(address), `State resource ${address} was not observed`);
+  }
+  for (const address of Object.keys(observation.existing)) {
+    assert.ok(recorded.has(address), `Observed resource ${address} is not in the State: import it before any change`);
+  }
+}
+
+/** Every create must be at an address whose absence was observed. */
+export function assertCreatesObservedAbsent({ allowCreate, observation }) {
+  for (const address of allowCreate) assert.ok(observation.absent.includes(address), `Create ${address} is not backed by an observation of its absence`);
+}
+
 /** State DB loss, key loss and an empty State all return to observation and import; apply is never a fallback. */
-export function assertStateAvailableForApply({ stateExists, keyReadable, importVerified }) {
+export function assertStateAvailableForApply({ stateExists, keyReadable, observation }) {
   assert.ok(keyReadable, 'State encryption key is unavailable');
-  assert.ok(stateExists || importVerified, 'State is absent: observe and import existing resources before apply');
+  if (!stateExists) assert.equal(Object.keys(observation.existing).length, 0,
+    'State is absent but resources exist: import the observed resources before any change');
 }
 
 export function redact(text, secrets) {
@@ -126,8 +178,10 @@ const asSet = value => value instanceof Set ? value : new Set(value ?? []);
  * Nothing is applied unless the Plan passed `plan-guard` with the caller's explicit per-address approvals, and a
  * State that is absent, undecryptable or retained as `errored.tfstate` stops before OpenTofu can change anything.
  */
-export async function changeInfrastructure(lock, config, { variables = {}, allow = {}, importVerified = false, contract } = {}) {
+export async function changeInfrastructure(lock, config, { variables = {}, allow = {}, approvedTarget, observation, contract } = {}) {
   assert.ok(lock?.held?.(), 'An infrastructure change requires the host lock');
+  assertObservationTarget({ approvedTarget, observation });
+  assertCreatesObservedAbsent({ allowCreate: asSet(allow.create), observation });
   assertStateCredentials(config.serviceHome);
   assertNoErroredState(config.workingDirectory);
   const rules = contract ?? JSON.parse(fs.readFileSync(path.join(config.workingDirectory, 'import-contract.json'), 'utf8'));
@@ -144,8 +198,9 @@ export async function changeInfrastructure(lock, config, { variables = {}, allow
     const pulled = await run(['state', 'pull']);
     if (pulled.code !== 0) throw new Error('State is unreadable (missing database, key or credentials): no change was made');
     const state = pulled.stdout.trim() === '' ? null : JSON.parse(pulled.stdout);
-    assertStateAvailableForApply({ stateExists: Boolean(state && state.serial > 0 && state.resources?.length > 0),
-      keyReadable: true, importVerified });
+    const stateExists = Boolean(state && state.serial > 0 && state.resources?.length > 0);
+    assertStateAvailableForApply({ stateExists, keyReadable: true, observation });
+    if (stateExists) assertStateBoundToObservation({ state, observation });
     const planFile = path.join(directory, 'change.plan');
     const planned = await run(['plan', '-input=false', '-detailed-exitcode', `-out=${planFile}`], vars);
     if (planned.code === 0) return { status: 'NOOP' };
@@ -168,8 +223,9 @@ export async function changeInfrastructure(lock, config, { variables = {}, allow
  * directory, otherwise nothing is pushed (never forced). The result still requires a reviewed
  * `changeInfrastructure` against real resources before anything is applied.
  */
-export async function recoverErroredState(lock, config, { expectedIdentity }) {
+export async function recoverErroredState(lock, config, { expectedIdentity, approvedTarget, observation }) {
   assert.ok(lock?.held?.(), 'State recovery requires the host lock');
+  assertObservationTarget({ approvedTarget, observation });
   assertStateCredentials(config.serviceHome);
   const errored = path.join(config.workingDirectory, 'errored.tfstate');
   const stat = fs.lstatSync(errored, { throwIfNoEntry: false });
@@ -193,8 +249,10 @@ export async function recoverErroredState(lock, config, { expectedIdentity }) {
     assert.ok(pulledLocal.code === 0 && remoteInit.code === 0 && pulledRemote.code === 0, 'Retained or remote State is unreadable');
     const observedIdentity = { stateDatabase: /\/([A-Za-z0-9_]+)\?/u.exec(env.PG_CONN_STR)?.[1],
       workingDirectory: fs.realpathSync(config.workingDirectory) };
-    assertErroredStateRecoverable({ errored: JSON.parse(pulledLocal.stdout), remote: JSON.parse(pulledRemote.stdout),
-      expectedIdentity, observedIdentity });
+    const erroredState = JSON.parse(pulledLocal.stdout);
+    assertErroredStateRecoverable({ errored: erroredState, remote: JSON.parse(pulledRemote.stdout), expectedIdentity, observedIdentity });
+    // The retained State is adopted only if it describes the observed real resources of the approved Account/Zone.
+    assertStateBoundToObservation({ state: erroredState, observation });
     const plain = path.join(recoverDir, 'plain.json');
     fs.writeFileSync(plain, pulledLocal.stdout, { mode: 0o600 });
     const pushed = await exec(config, ['state', 'push', plain], env);
