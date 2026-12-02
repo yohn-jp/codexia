@@ -212,7 +212,7 @@ test('a retained errored.tfstate blocks further changes and is made owner-only',
     assert.throws(() => assertNoErroredState(work), /errored\.tfstate/u);
     assert.equal(fs.statSync(path.join(work, 'errored.tfstate')).mode & 0o777, 0o600);
     await assert.rejects(withHostLock(work, lock => changeInfrastructure(lock, { serviceHome: work, socketDirectory: '/s', cliConfigFile: '/c',
-      tofuBinary: '/bin/true', workingDirectory: work, token: 'x'.repeat(30) }, { contract: { resources: {} }, approvedTarget, observation })), /State credential|errored\.tfstate/u);
+      tofuBinary: '/bin/true', workingDirectory: work, token: 'x'.repeat(30) }, { contract: { resources: {} }, approvedTarget, observe: async () => observation })), /State credential|errored\.tfstate/u);
   } finally { fs.rmSync(work, { recursive: true, force: true }); }
 });
 
@@ -247,6 +247,31 @@ test('real-resource evidence is bound to the approved target, the State content 
   assert.throws(() => assertStateBoundToObservation({ state: { resources: [] }, observation }), /import it/u);
   assertCreatesObservedAbsent({ allowCreate: ['terraform_data.g["x"]'], observation });
   assert.throws(() => assertCreatesObservedAbsent({ allowCreate: ['terraform_data.g["y"]'], observation }), /absence/u);
+});
+
+test('the IaC identity is derived from the approved target and the observation is taken under the lock', async () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-work-'));
+  try {
+    const config = { serviceHome: work, socketDirectory: '/s', cliConfigFile: '/c', tofuBinary: '/bin/true', workingDirectory: work, token: 'x'.repeat(30) };
+    const base = { contract: { resources: {} }, approvedTarget, observe: async () => observation };
+    for (const variables of [{ account_id: 'other-account' }, { zone_id: 'other-zone' }]) {
+      await assert.rejects(withHostLock(work, lock => changeInfrastructure(lock, config, { ...base, variables })), /differs from the approved target/u);
+    }
+    let observedUnderLock = null;
+    await assert.rejects(withHostLock(work, lock => changeInfrastructure(lock, config, { ...base, observe: async () => { observedUnderLock = lock.held(); return observation; } })), /State credential/u);
+    assert.equal(observedUnderLock, true, 'the observer runs while the host lock is held');
+    await assert.rejects(changeInfrastructure({ held: () => false }, config, base), /host lock/u);
+    await assert.rejects(withHostLock(work, lock => changeInfrastructure(lock, config, { ...base, observe: undefined })), /observer/u);
+  } finally { fs.rmSync(work, { recursive: true, force: true }); }
+});
+
+test('the admitted Frontend carries a snapshot of the verified bytes', async () => {
+  const admitted = await admitCertifiedDeployment(inputs());
+  assert.ok(admitted.frontend.archive instanceof Uint8Array);
+  assert.equal(createHash('sha256').update(admitted.frontend.archive).digest('hex'), admitted.frontend.archiveSha256);
+  archive[0] ^= 0xff;
+  assert.equal(createHash('sha256').update(admitted.frontend.archive).digest('hex'), admitted.frontend.archiveSha256, 'a later change of the caller buffer does not reach the snapshot');
+  archive[0] ^= 0xff;
 });
 
 test('the token is redacted from any returned output', () => {
