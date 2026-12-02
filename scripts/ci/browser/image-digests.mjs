@@ -2,9 +2,15 @@ import assert from 'node:assert/strict';
 import { BROWSER_SHARDS, VERIFICATION_GROUPS } from '../impact/contract.mjs';
 
 // Runtime image identities shared by task input proofs and live browser preflight.
-// The immutable workflow container pins are independently checked for parity.
+// The immutable workflow distribution pins are independently checked for parity.
 export const PLAYWRIGHT_IMAGE_DIGESTS = Object.freeze({
   chromium: 'sha256:d11b4fa1128d937fcda9dd0106d138b65c3e72cbad07d4801547aa66fc1c4725',
+});
+
+export const CHROMIUM_SQUASHFS = Object.freeze({
+  sourceImageDigest: PLAYWRIGHT_IMAGE_DIGESTS.chromium,
+  url: 'https://github.com/yohn-jp/codexia/releases/download/ci-squashfs-benchmark-46983758613-1/chromium.squashfs',
+  sha256: 'e0fd5ce4a7ec08f3873e900a7e824bde8af6a1e844a2004e3ab44627fa0d9291',
 });
 
 const projectByShard = new Map(BROWSER_SHARDS.map(shard => [shard.id, shard.project]));
