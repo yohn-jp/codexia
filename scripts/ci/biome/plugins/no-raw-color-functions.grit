@@ -1,0 +1,52 @@
+language js
+
+// Color-bearing CSS properties must use the typed semantic theme contract.
+or {
+  `accentColor: $value`,
+  `background: $value`,
+  `backgroundColor: $value`,
+  `border: $value`,
+  `borderBlock: $value`,
+  `borderBlockEnd: $value`,
+  `borderBlockStart: $value`,
+  `borderBottom: $value`,
+  `borderColor: $value`,
+  `borderInline: $value`,
+  `borderInlineEnd: $value`,
+  `borderInlineStart: $value`,
+  `borderLeft: $value`,
+  `borderRight: $value`,
+  `borderTop: $value`,
+  `boxShadow: $value`,
+  `caretColor: $value`,
+  `color: $value`,
+  `columnRule: $value`,
+  `fill: $value`,
+  `floodColor: $value`,
+  `lightingColor: $value`,
+  `outline: $value`,
+  `outlineColor: $value`,
+  `stopColor: $value`,
+  `stroke: $value`,
+  `textDecoration: $value`,
+  `textDecorationColor: $value`,
+  `textEmphasisColor: $value`,
+  `textShadow: $value`
+} as $declaration where {
+  $value <: or { JsStringLiteralExpression(), JsTemplateExpression() },
+  $value <: or {
+    r".*rgb.*\(.*",
+    r".*hsl.*\(.*",
+    r".*hwb.*\(.*",
+    r".*lab.*\(.*",
+    r".*lch.*\(.*",
+    r".*oklab.*\(.*",
+    r".*oklch.*\(.*",
+    r".*color\(.*"
+  },
+  register_diagnostic(
+    span = $declaration,
+    message = "Use a typed semantic theme token for CSS colors; raw color functions belong in the theme token definition.",
+    severity = "error"
+  )
+}

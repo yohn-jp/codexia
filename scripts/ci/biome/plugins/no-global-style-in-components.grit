@@ -3,7 +3,12 @@ language js
 // Components own their look through style/recipe in their own module.
 // globalStyle is reserved for the files listed in the biome.json override that omits this plugin
 // (document base, theme contract, CodeMirror internals, the isolated OAuth entry).
-`globalStyle($selector, $declarations)` as $call where {
+or {
+  `globalStyle($selector, $declarations)`,
+  `$namespace.globalStyle($selector, $declarations)`,
+  `import { globalStyle as $alias } from '@vanilla-extract/css'`,
+  `import { globalStyle } from '@vanilla-extract/css'`
+} as $call where {
   register_diagnostic(
     span = $call,
     message = "globalStyle is reserved for the document base, themes, CodeMirror internals and print; style a component with style/recipe in its own module.",

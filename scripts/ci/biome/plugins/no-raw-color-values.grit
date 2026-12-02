@@ -1,0 +1,44 @@
+language js
+
+// Color-bearing CSS properties must use the typed semantic theme contract.
+// Token definitions live outside the .css.ts lint scope; numeric and geometry values remain ordinary CSS.
+or {
+  `accentColor: $value`,
+  `background: $value`,
+  `backgroundColor: $value`,
+  `border: $value`,
+  `borderBlock: $value`,
+  `borderBlockEnd: $value`,
+  `borderBlockStart: $value`,
+  `borderBottom: $value`,
+  `borderColor: $value`,
+  `borderInline: $value`,
+  `borderInlineEnd: $value`,
+  `borderInlineStart: $value`,
+  `borderLeft: $value`,
+  `borderRight: $value`,
+  `borderTop: $value`,
+  `boxShadow: $value`,
+  `caretColor: $value`,
+  `color: $value`,
+  `columnRule: $value`,
+  `fill: $value`,
+  `floodColor: $value`,
+  `lightingColor: $value`,
+  `outline: $value`,
+  `outlineColor: $value`,
+  `stopColor: $value`,
+  `stroke: $value`,
+  `textDecoration: $value`,
+  `textDecorationColor: $value`,
+  `textEmphasisColor: $value`,
+  `textShadow: $value`
+} as $declaration where {
+  $value <: or { JsStringLiteralExpression(), JsTemplateExpression() },
+  $value <: r".*#[0-9a-fA-F]{3}.*",
+  register_diagnostic(
+    span = $declaration,
+    message = "Use a typed semantic theme token for CSS colors; raw hex values belong in the theme token definition.",
+    severity = "error"
+  )
+}
