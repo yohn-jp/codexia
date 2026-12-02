@@ -1,0 +1,12 @@
+language js
+
+// Template literals with substitutions still contain authored CSS text. Runtime variables
+// in them must use a createVar value (`var(${readerFont})`), not a raw custom-property name.
+JsTemplateExpression() as $value where {
+  $value <: r".*var\( *--.*",
+  register_diagnostic(
+    span = $value,
+    message = "Use typed CSS variable references in template literals; literal var(--...) names are not typed.",
+    severity = "error"
+  )
+}

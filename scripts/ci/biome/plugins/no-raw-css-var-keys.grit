@@ -1,0 +1,12 @@
+language js
+
+// CSS custom property names passed as raw `vars` keys bypass vanilla-extract's typed variables.
+JsLiteralMemberName() as $key where {
+  $key <: r".*--.*",
+  $key <: within `vars: { $vars }`,
+  register_diagnostic(
+    span = $key,
+    message = "Use a createVar value as a `vars` key instead of a literal CSS custom property name.",
+    severity = "error"
+  )
+}
