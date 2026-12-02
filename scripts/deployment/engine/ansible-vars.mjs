@@ -16,6 +16,8 @@ export function bootstrapAnsibleVariables({ admission, host, plan, candidateFron
     codexia_bootstrap_secret_hashes: host.topology?.secretHashes ?? {},
     codexia_owner_setup_install_intent: admission.installIntent,
     codexia_owner_setup_approved: false,
+    // The connector needs the credential of the approved Cloudflare IaC, which needs the State database created by this run.
+    codexia_connector_deferred: true,
     ...(admission.installIntent && plan.observation.state.D === 'absent' &&
       (host.database.state === 'missing' || (host.database.state === 'absent' && host.topology?.storagePresent === true)) ? {
       codexia_expected_absent_database: host.database.state === 'missing' ? host.database.clusterId : 'absent',

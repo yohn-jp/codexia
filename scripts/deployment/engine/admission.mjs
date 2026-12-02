@@ -12,7 +12,7 @@ const sha256 = /^[a-f0-9]{64}$/u;
  * Frontend archive integrity and identity against the certified publication.
  * `archive` are the bytes about to be published; the digest is the certified one.
  */
-export function assertCertifiedFrontend({ archive, certifiedArchiveSha256, identity, certifiedSourceSha, backendIdentity, deployedUiEpoch }) {
+export function assertCertifiedFrontend({ archive, certifiedArchiveSha256, identity, certifiedSourceSha, backendIdentity, deployedUiEpoch, producer }) {
   assert.ok(archive instanceof Uint8Array && archive.length > 0, 'Frontend archive is missing');
   assert.ok(sha256.test(certifiedArchiveSha256 ?? ''), 'Certified frontend archive digest is missing');
   assert.equal(createHash('sha256').update(archive).digest('hex'), certifiedArchiveSha256,
@@ -23,8 +23,15 @@ export function assertCertifiedFrontend({ archive, certifiedArchiveSha256, ident
     'Frontend identity is not bound to the certified source');
   assert.ok(identity.apiEpoch === backendIdentity.apiEpoch && (deployedUiEpoch === undefined || identity.apiEpoch === deployedUiEpoch),
     'Frontend and Backend API epochs differ');
+  // The producer receipt (run, attempt, artifact) travels with the signed Release; it must describe exactly this archive.
+  if (producer !== undefined) {
+    assert.ok([producer.runId, producer.producerAttempt, producer.artifactId].every(value => Number.isSafeInteger(value) && value > 0),
+      'The Frontend producer receipt is invalid');
+    assert.equal(producer.artifactDigest, certifiedArchiveSha256, 'The Frontend producer receipt does not describe the admitted archive');
+  }
   // The verified bytes travel with the admission: publication uses this snapshot, never a later re-read.
-  return Object.freeze({ archiveSha256: certifiedArchiveSha256, identity, archive: Uint8Array.from(archive) });
+  return Object.freeze({ archiveSha256: certifiedArchiveSha256, identity, archive: Uint8Array.from(archive),
+    ...(producer === undefined ? {} : { producer: Object.freeze({ ...producer }) }) });
 }
 
 /**

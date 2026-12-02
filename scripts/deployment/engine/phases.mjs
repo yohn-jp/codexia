@@ -26,7 +26,7 @@ export function ansibleStages(requested) {
 }
 
 export function ansibleCommand({ inventory, stage, target, extraVarsFile }) {
-  assert.ok(ANSIBLE_STAGES.includes(stage) || ['bootstrap', 'deploy'].includes(stage), 'Unsupported Ansible stage');
+  assert.ok(ANSIBLE_STAGES.includes(stage) || ['bootstrap', 'connector', 'deploy'].includes(stage), 'Unsupported Ansible stage');
   const args = ['-i', inventory, 'deploy/ansible/site.yml', '-e', `codexia_stage=${stage}`];
   if (extraVarsFile) args.push('--extra-vars', '@' + extraVarsFile);
   return { program: 'ansible-playbook', args, env: {

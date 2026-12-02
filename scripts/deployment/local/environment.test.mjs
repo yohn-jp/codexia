@@ -64,12 +64,33 @@ async function check(overrides = {}) {
       socketDirectory: host.socketDirectory,
       run: overrides.run ?? fakeRun,
       fs: overrides.fs,
-      os: { getuid: () => uid, arch: () => 'x64', nodeVersion: '22.23.5', ...overrides.os },
+      os: { getuid: () => uid, arch: () => 'x64', nodeVersion: '24.1.0', ...overrides.os },
     });
   } finally {
     host.server?.close();
   }
 }
+
+describe('fresh VM state', () => {
+  const freshOptions = () => {
+    const base = fs.mkdtempSync(path.join(root, 'fresh-'));
+    return { repositoryRoot, serviceHome: path.join(base, 'home'), stateDirectory: path.join(base, 'state'), socketDirectory: path.join(base, 's'),
+      run: fakeRun, os: { getuid: () => uid, arch: () => 'x64', nodeVersion: '24.1.0' } };
+  };
+  test('absent State artifacts on a new VM are PENDING, not blockers', async () => {
+    fs.mkdirSync(path.join(root, 'x'), { recursive: true });
+    const options = freshOptions();
+    const checks = await checkEnvironment(options);
+    for (const id of ['state.credentials', 'postgres.socket', 'state.directory']) assert.equal(byId(checks, id).status, 'PENDING', id);
+  });
+  test('a partial set (state directory present, credentials and socket absent) stays MISSING', async () => {
+    const options = freshOptions();
+    fs.mkdirSync(options.stateDirectory, { recursive: true, mode: 0o700 });
+    const checks = await checkEnvironment(options);
+    assert.equal(byId(checks, 'state.credentials').status, 'MISSING');
+    assert.equal(byId(checks, 'postgres.socket').status, 'MISSING');
+  });
+});
 
 describe('checkEnvironment', () => {
   test('reports every required condition with a Japanese detail and remedy, and the tools run through real spawn', async () => {
@@ -108,7 +129,7 @@ describe('checkEnvironment', () => {
   });
 
   test('a Node.js older than 22 is MISSING', async () => {
-    assert.equal(byId(await check({ os: { nodeVersion: '20.19.0' } }), 'runtime.node').status, 'MISSING');
+    assert.equal(byId(await check({ os: { nodeVersion: '22.23.5' } }), 'runtime.node').status, 'MISSING');
   });
 
   test('a non-Ubuntu 26.04 platform is an explicit MISSING, and an unreadable os-release is UNKNOWN', async () => {
@@ -139,7 +160,7 @@ describe('checkEnvironment', () => {
     const host = fixture();
     fs.mkdirSync(path.join(host.stateDirectory, 'host.lock'));
     const checks = await checkEnvironment({ repositoryRoot, serviceHome: host.serviceHome, stateDirectory: host.stateDirectory,
-      socketDirectory: host.socketDirectory, run: fakeRun, os: { getuid: () => uid, arch: () => 'x64', nodeVersion: '22.23.5' } });
+      socketDirectory: host.socketDirectory, run: fakeRun, os: { getuid: () => uid, arch: () => 'x64', nodeVersion: '24.1.0' } });
     host.server?.close();
     assert.equal(byId(checks, 'state.directory').status, 'MISSING');
   });
