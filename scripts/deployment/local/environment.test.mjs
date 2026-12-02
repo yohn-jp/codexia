@@ -88,7 +88,8 @@ describe('checkEnvironment', () => {
       assert.equal(typeof item.detail, 'string');
       assert.equal(typeof item.remedy, 'string');
     }
-    assert.equal(isEnvironmentReady(checks), uid !== 0);
+    // Readiness is exactly "every condition OK" (platform and user checks depend on the machine running the test).
+    assert.equal(isEnvironmentReady(checks), checks.every(item => item.status === 'OK'));
   });
 
   test('a root session is refused with a remedy', async () => {
