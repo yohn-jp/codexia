@@ -1,0 +1,229 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { admitCertifiedDeployment, assertBootstrapRelease } from './admission.mjs';
+import { hostLockFile, hostLockFree, underHostLock } from './host-lock.mjs';
+import { ANSIBLE_STAGES, PHASES, ansibleCommand, ansibleStages, reconcileLifecycle, runPhases, selectPhases } from './phases.mjs';
+import { targetFromEnvironment } from './target.mjs';
+import { assertErroredStateRecoverable, assertNoErroredState, assertStateAvailableForApply, assertStateCredentials,
+  redact, runTofu, tofuEnvironment } from './tofu.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const target = { repository: 'yohn-jp/codexia', repositoryId: 1450072993, ownerId: 405 };
+const sha = char => char.repeat(40);
+const digest = char => `sha256:${char.repeat(64)}`;
+const identity = (sourceSha, extra = {}) => ({ format: 'codexia-backend-identity/v1', version: '0.1.2', sourceSha,
+  profile: 'full', platform: 'linux/amd64', migrationFingerprint: digest('a'), persistenceFormat: 1, apiEpoch: 1, ...extra });
+const installed = () => ({ image: `ghcr.io/yohn-jp/codexia-backend@${digest('a')}`, identity: identity(sha('a'), { version: '0.1.1' }) });
+const certificate = (extra = {}) => ({ format: 'codexia-backend-deployment-certificate/v1',
+  verifiedMainSha: sha('b'), verifiedMainTree: sha('c'),
+  verifyRun: { event: 'push', branch: 'main', conclusion: 'success', ...target, repository: target.repository, headSha: sha('b'), id: 100, attempt: 1 },
+  producer: { event: 'workflow_run', sourceSha: sha('d'), sourceTree: sha('c'), runId: 101, attempt: 1, artifactId: 102,
+    artifactDigest: digest('e'), receipt: { format: 'codexia-backend-build/v1', ...target, event: 'workflow_run', sourceSha: sha('d'),
+      sourceTree: sha('c'), workflowRunId: 101, workflowRunNumber: 4, version: '0.1.2',
+      artifacts: { full: { id: 102, digest: digest('e'), producerAttempt: 1, archiveSha256: 'e'.repeat(64) } } } },
+  image: `ghcr.io/yohn-jp/codexia-backend@${digest('f')}`, identity: identity(sha('d')), ...extra });
+const archive = Buffer.from('certified frontend archive');
+const frontend = (extra = {}) => ({ archive, certifiedArchiveSha256: createHash('sha256').update(archive).digest('hex'),
+  identity: { format: 'codexia-frontend-identity/v1', version: '0.1.2', sourceSha: sha('d'), profile: 'full', apiEpoch: 1 },
+  certifiedSourceSha: sha('d'), ...extra });
+const inputs = (extra = {}) => ({ target, certificate: certificate(), installed: installed(), expectedMainSha: sha('b'),
+  deployedUiEpoch: 1, frontend: frontend(), ...extra });
+
+test('admission is a pure function of explicit inputs and works with no GitHub variables at all', () => {
+  const script = `import { admitCertifiedDeployment } from ${JSON.stringify(path.join(here, 'admission.mjs'))};
+    const input = JSON.parse(process.argv[1]); input.frontend.archive = Buffer.from(input.frontend.archive, 'base64');
+    const admitted = await admitCertifiedDeployment(input); console.log(admitted.backend.image);`;
+  const wire = inputs(); wire.frontend = { ...wire.frontend, archive: archive.toString('base64') };
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', script, JSON.stringify(wire)],
+    { encoding: 'utf8', env: { PATH: process.env.PATH } });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /codexia-backend@sha256:f{64}/u);
+});
+
+test('admission is identical for any adapter and stops on missing, mutable, tampered or uncertified material', async () => {
+  const admitted = await admitCertifiedDeployment(inputs());
+  assert.equal(admitted.backend.image, certificate().image);
+  assert.deepEqual(await admitCertifiedDeployment(inputs()), admitted);
+  const reject = async (patch, pattern) => assert.rejects(admitCertifiedDeployment(inputs(patch)), pattern);
+  await reject({ certificate: certificate({ image: 'ghcr.io/yohn-jp/codexia-backend:latest' }) }, /digest/u);
+  await reject({ certificate: certificate({ verifiedMainSha: sha('9') }) }, /main revision/u);
+  await reject({ certificate: undefined }, /certificate/u);
+  await reject({ target: { ...target, ownerId: 406 } }, /not bound|Certificate|Producer|owner/iu);
+  await reject({ frontend: frontend({ archive: Buffer.from('tampered') }) }, /certified digest/u);
+  await reject({ frontend: frontend({ archive: Buffer.alloc(0) }) }, /archive is missing/u);
+  await reject({ frontend: frontend({ certifiedSourceSha: sha('9') }) }, /certified source/u);
+  await reject({ frontend: frontend({ identity: { ...frontend().identity, profile: 'core' } }) }, /Full/u);
+  await reject({ frontend: frontend({ identity: { ...frontend().identity, apiEpoch: 2 } }) }, /epoch/u);
+  await reject({ frontend: undefined }, /./u);
+});
+
+test('Bootstrap Release needs a verifier whose claims match the certified source and repository', async () => {
+  const release = { archiveSha256: 'a'.repeat(64) };
+  const claims = { archiveSha256: 'a'.repeat(64), sourceSha: sha('d'), ...target };
+  const ok = await admitCertifiedDeployment(inputs({ bootstrapRelease: release, verifyRelease: async () => claims }));
+  assert.equal(ok.bootstrapRelease.sourceSha, sha('d'));
+  for (const bad of [{ ...claims, sourceSha: sha('9') }, { ...claims, archiveSha256: 'b'.repeat(64) }, { ...claims, repositoryId: 2 }, null]) {
+    await assert.rejects(assertBootstrapRelease({ release, target, certifiedSourceSha: sha('d'), verifyRelease: async () => bad }), /not signed|Bootstrap/u);
+  }
+  await assert.rejects(assertBootstrapRelease({ release, target, certifiedSourceSha: sha('d') }), /unavailable/u);
+  await assert.rejects(assertBootstrapRelease({ release: {}, target, certifiedSourceSha: sha('d'), verifyRelease: async () => claims }), /digest/u);
+});
+
+test('the engine source carries no GitHub Actions or ambient environment dependency', () => {
+  for (const file of fs.readdirSync(here).filter(name => name.endsWith('.mjs') && !name.endsWith('.test.mjs'))) {
+    const text = fs.readFileSync(path.join(here, file), 'utf8');
+    assert.doesNotMatch(text, /GITHUB_|GH_TOKEN|actionsRepository|octokit|RUNNER_TEMP|process\.env/iu, file);
+  }
+  const text = fs.readFileSync(path.join(here, '../admission/validate.mjs'), 'utf8');
+  assert.doesNotMatch(text, /actionsRepository|GITHUB_/u);
+});
+
+test('the neutral target variables, not GitHub ones, identify the deployment target', () => {
+  assert.deepEqual({ ...targetFromEnvironment({ CODEXIA_TARGET_REPOSITORY: target.repository,
+    CODEXIA_TARGET_REPOSITORY_ID: '1450072993', CODEXIA_TARGET_OWNER_ID: '405' }) }, target);
+  assert.throws(() => targetFromEnvironment({ GITHUB_REPOSITORY: target.repository, GITHUB_REPOSITORY_ID: '1', GITHUB_REPOSITORY_OWNER_ID: '2' }));
+});
+
+test('an ordinary update never selects OpenTofu; Cloudflare changes need their own approval', () => {
+  assert.deepEqual(selectPhases({ changes: { frontend: true, backend: true } }), ['frontend', 'backend']);
+  assert.throws(() => selectPhases({ changes: { cloudflare: true } }), /own approval/u);
+  assert.deepEqual(selectPhases({ changes: { hostConfig: true, cloudflare: true, backend: true }, approvals: ['cloudflare-change'] }),
+    ['host-config', 'cloudflare', 'backend']);
+  assert.throws(() => selectPhases({ changes: {} }), /No deployment change/u);
+  assert.deepEqual([...PHASES], ['host-config', 'cloudflare', 'frontend', 'backend']);
+});
+
+test('Ansible keeps host → secrets → base and receives the target without GitHub variables', () => {
+  assert.deepEqual(ansibleStages(['host', 'secrets', 'base']), [...ANSIBLE_STAGES]);
+  assert.deepEqual(ansibleStages(['secrets', 'base']), ['secrets', 'base']);
+  for (const bad of [['base', 'host'], ['host', 'base', 'secrets'], ['auth-runtime'], ['host', 'host']]) assert.throws(() => ansibleStages(bad));
+  const command = ansibleCommand({ inventory: '/i.yml', stage: 'base', target });
+  assert.deepEqual(command.args.slice(-2), ['-e', 'codexia_stage=base']);
+  assert.deepEqual(Object.keys(command.env).sort(), ['CODEXIA_TARGET_OWNER_ID', 'CODEXIA_TARGET_REPOSITORY', 'CODEXIA_TARGET_REPOSITORY_ID']);
+});
+
+test('phases observe first, skip converged work, stop on unknown and never retry a failure', async () => {
+  const calls = [];
+  const handler = (name, observations, apply = async () => {}) => ({
+    observe: async () => { calls.push(`observe:${name}`); return observations.shift(); },
+    apply: async () => { calls.push(`apply:${name}`); await apply(); },
+  });
+  const done = await runPhases(['host-config', 'backend'], {
+    'host-config': handler('host-config', ['converged']), backend: handler('backend', ['pending', 'converged']) });
+  assert.deepEqual(done, { 'host-config': 'VERIFIED', cloudflare: 'NOT_RUN', frontend: 'NOT_RUN', backend: 'VERIFIED' });
+  assert.deepEqual(calls, ['observe:host-config', 'observe:backend', 'apply:backend', 'observe:backend']);
+  calls.length = 0;
+  const failed = await runPhases(['frontend', 'backend'], {
+    frontend: handler('frontend', ['pending'], async () => { throw new Error('boom'); }), backend: handler('backend', ['pending']) });
+  assert.equal(failed.frontend, 'FAILED'); assert.equal(failed.backend, 'NOT_RUN');
+  const unknown = await runPhases(['cloudflare', 'backend'], { cloudflare: handler('cloudflare', ['unknown']), backend: handler('backend', []) });
+  assert.equal(unknown.cloudflare, 'UNKNOWN'); assert.equal(unknown.backend, 'NOT_RUN');
+  const partial = await runPhases(['frontend'], { frontend: handler('frontend', ['pending', 'pending']) });
+  assert.equal(partial.frontend, 'UNKNOWN');
+});
+
+test('an interrupted lifecycle journal is recovered first and the live release must be the previous or target one', async () => {
+  const run = (journalPresent, live, recover = async () => {}) => reconcileLifecycle({ journalPresent, recover, observeRelease: async () => live,
+    previousRelease: 'old', targetRelease: 'new' });
+  assert.equal(await run(false, 'new'), 'converged');
+  assert.equal(await run(true, 'old'), 'pending');
+  let recovered = false;
+  await run(true, 'new', async () => { recovered = true; });
+  assert.ok(recovered);
+  await assert.rejects(run(true, 'other'), /neither/u);
+  await assert.rejects(run(true, 'old', async () => { throw new Error('recovery failed'); }), /recovery failed/u);
+});
+
+function serviceHome() {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-home-'));
+  const directory = path.join(home, '.config/codexia-opentofu');
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  for (const name of ['state.pgpass', 'state.passphrase']) fs.writeFileSync(path.join(directory, name), 'secret\n', { mode: 0o600 });
+  return { home, directory };
+}
+
+test('State credentials are verified before OpenTofu and the child environment is closed', () => {
+  const { home, directory } = serviceHome();
+  try {
+    const token = 'cf-' + 'x'.repeat(30);
+    process.env.CLOUDFLARE_API_TOKEN = 'ambient'; process.env.GITHUB_TOKEN = 'ambient'; process.env.PGPASSWORD = 'ambient';
+    const env = tofuEnvironment({ serviceHome: home, socketDirectory: '/run/pg', cliConfigFile: '/c/cli.tfrc', dataDirectory: '/tmp/d', token });
+    assert.deepEqual(Object.keys(env).sort(), ['CLOUDFLARE_API_TOKEN', 'HOME', 'PATH', 'PGPASSFILE', 'PG_CONN_STR', 'TF_CLI_CONFIG_FILE',
+      'TF_DATA_DIR', 'TF_IN_AUTOMATION', 'TF_VAR_state_passphrase_file']);
+    assert.equal(env.CLOUDFLARE_API_TOKEN, token);
+    assert.equal(env.PG_CONN_STR, 'postgres://codexia_state@/tofu_state?host=/run/pg&sslmode=disable');
+    assert.throws(() => tofuEnvironment({ serviceHome: home, socketDirectory: '/run/pg', cliConfigFile: '/c', dataDirectory: '/d', token: 'short' }), /token/u);
+    assert.throws(() => tofuEnvironment({ serviceHome: home, socketDirectory: '/run/p g?x', cliConfigFile: '/c', dataDirectory: '/d', token }), /URI-safe/u);
+    fs.chmodSync(path.join(directory, 'state.pgpass'), 0o640);
+    assert.throws(() => assertStateCredentials(home), /owner-only/u);
+    fs.chmodSync(path.join(directory, 'state.pgpass'), 0o600);
+    fs.rmSync(path.join(directory, 'state.passphrase'));
+    assert.throws(() => assertStateCredentials(home), /missing/u);
+    fs.chmodSync(directory, 0o755);
+    assert.throws(() => assertStateCredentials(home), /owner-only/u);
+  } finally {
+    for (const name of ['CLOUDFLARE_API_TOKEN', 'GITHUB_TOKEN', 'PGPASSWORD']) delete process.env[name];
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('a busy host lock stops before the program starts; a free one runs it and is released', async () => {
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-state-'));
+  try {
+    const marker = path.join(state, 'reached');
+    const lockFile = hostLockFile(state);
+    assert.equal(fs.statSync(lockFile).mode & 0o777, 0o600);
+    const [program, ...args] = underHostLock(state, '/bin/sh', ['-c', `: > ${marker}`]);
+    assert.equal(spawnSync(program, args).status, 0);
+    assert.ok(fs.existsSync(marker)); fs.rmSync(marker);
+    assert.ok(hostLockFree(state));
+    // hold the lock in a long-lived process and contend
+    const { spawn } = await import('node:child_process');
+    const child = spawn('flock', ['-xn', lockFile, 'sh', '-c', 'echo held; read x'], { stdio: ['pipe', 'pipe', 'inherit'] });
+    await new Promise(resolve => child.stdout.once('data', resolve));
+    assert.equal(hostLockFree(state), false);
+    const [p2, ...a2] = underHostLock(state, '/bin/sh', ['-c', `: > ${marker}`]);
+    assert.equal(spawnSync(p2, a2).status, 75);
+    assert.equal(fs.existsSync(marker), false, 'the program must not start while the host lock is held');
+    child.stdin.end('\n');
+    await new Promise(resolve => child.on('close', resolve));
+    assert.ok(hostLockFree(state));
+  } finally { fs.rmSync(state, { recursive: true, force: true }); }
+});
+
+test('a retained errored.tfstate blocks further changes and is made owner-only', async () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-work-'));
+  try {
+    assertNoErroredState(work);
+    fs.writeFileSync(path.join(work, 'errored.tfstate'), '{}', { mode: 0o644 });
+    assert.throws(() => assertNoErroredState(work), /errored\.tfstate/u);
+    assert.equal(fs.statSync(path.join(work, 'errored.tfstate')).mode & 0o777, 0o600);
+    await assert.rejects(runTofu({ stateDirectory: work, serviceHome: work, socketDirectory: '/s', cliConfigFile: '/c', dataDirectory: '/d',
+      tofuBinary: '/bin/true', workingDirectory: work, args: [], token: 'x'.repeat(30) }), /errored\.tfstate/u);
+  } finally { fs.rmSync(work, { recursive: true, force: true }); }
+});
+
+test('retained State recovery needs the same lineage, a newer serial and the same identity; absent State needs import', () => {
+  const identityOf = { account: 'a', database: 'tofu_state' };
+  const ok = { errored: { lineage: 'L', serial: 5 }, remote: { lineage: 'L', serial: 4 }, expectedIdentity: identityOf, observedIdentity: { ...identityOf } };
+  assert.equal(assertErroredStateRecoverable(ok), true);
+  assert.throws(() => assertErroredStateRecoverable({ ...ok, remote: { lineage: 'M', serial: 4 } }), /lineage/u);
+  assert.throws(() => assertErroredStateRecoverable({ ...ok, remote: { lineage: 'L', serial: 5 } }), /newer/u);
+  assert.throws(() => assertErroredStateRecoverable({ ...ok, errored: { lineage: 'L', serial: 3 } }), /newer/u);
+  assert.throws(() => assertErroredStateRecoverable({ ...ok, observedIdentity: { account: 'b', database: 'tofu_state' } }), /identity/u);
+  assert.throws(() => assertErroredStateRecoverable({ ...ok, errored: null }), /unreadable/u);
+  assert.throws(() => assertStateAvailableForApply({ stateExists: true, keyReadable: false, importVerified: true }), /key/u);
+  assert.throws(() => assertStateAvailableForApply({ stateExists: false, keyReadable: true, importVerified: false }), /import/u);
+  assertStateAvailableForApply({ stateExists: false, keyReadable: true, importVerified: true });
+  assertStateAvailableForApply({ stateExists: true, keyReadable: true, importVerified: false });
+});
+
+test('the token is redacted from any returned output', () => {
+  assert.equal(redact('a TOKEN b TOKEN', ['TOKEN']), 'a [REDACTED] b [REDACTED]');
+});
