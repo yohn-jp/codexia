@@ -20,14 +20,18 @@ function assertScopesAreComplete() {
   const declared = [...scopeWorkspaces.keys()].sort();
   const configured = [...TEST_TYPECHECK_SCOPES].sort();
   if (new Set(configured).size !== configured.length || JSON.stringify(configured) !== JSON.stringify(declared)) {
-    throw new Error(`Test typecheck scopes do not match executable scopes: declared [${configured.join(', ')}], available [${declared.join(', ')}]`);
+    throw new Error(
+      `Test typecheck scopes do not match executable scopes: declared [${configured.join(', ')}], available [${declared.join(', ')}]`,
+    );
   }
   const assigned = [...scopeWorkspaces.values()].flat();
   const duplicate = assigned.find((id, index) => assigned.indexOf(id) !== index);
-  const missing = WORKSPACES.map(({ id }) => id).filter((id) => !assigned.includes(id));
-  const unknown = assigned.filter((id) => !WORKSPACES.some((workspace) => workspace.id === id));
+  const missing = WORKSPACES.map(({ id }) => id).filter(id => !assigned.includes(id));
+  const unknown = assigned.filter(id => !WORKSPACES.some(workspace => workspace.id === id));
   if (duplicate || missing.length || unknown.length) {
-    throw new Error(`Test typecheck scope coverage is invalid: duplicate=${duplicate ?? 'none'}, missing=[${missing.join(', ')}], unknown=[${unknown.join(', ')}]`);
+    throw new Error(
+      `Test typecheck scope coverage is invalid: duplicate=${duplicate ?? 'none'}, missing=[${missing.join(', ')}], unknown=[${unknown.join(', ')}]`,
+    );
   }
 }
 
@@ -51,7 +55,10 @@ function isTestFile(filename) {
 function sourceIncludes(directory, configDirectory, files, testFiles) {
   const names = new Set(files.map(filename => path.resolve(configDirectory, filename)));
   const missing = testFiles.filter(filename => !names.has(filename));
-  if (missing.length) throw new Error(`TypeScript input omitted test sources for ${directory}: ${missing.map(filename => path.relative(root, filename)).join(', ')}`);
+  if (missing.length)
+    throw new Error(
+      `TypeScript input omitted test sources for ${directory}: ${missing.map(filename => path.relative(root, filename)).join(', ')}`,
+    );
   if (files.length === 0) throw new Error(`Test typecheck selected no TypeScript files in ${directory}`);
 }
 
@@ -69,21 +76,24 @@ async function checkDirectory(directory, { configDirectory = directory, include,
   const temporary = await mkdtemp(path.join(workspaceDirectory, '.ci-test-types-'));
   try {
     const project = path.join(temporary, 'tsconfig.json');
-    await writeFile(project, JSON.stringify({
-      extends: '../tsconfig.json',
-      compilerOptions: {
-        noEmit: true,
-        composite: false,
-        incremental: false,
-        declaration: false,
-        declarationMap: false,
-        rootDir: null,
-        outDir: null,
-        tsBuildInfoFile: null,
-      },
-      include: include.map(pattern => `../${pattern}`),
-      exclude: [],
-    }));
+    await writeFile(
+      project,
+      JSON.stringify({
+        extends: '../tsconfig.json',
+        compilerOptions: {
+          noEmit: true,
+          composite: false,
+          incremental: false,
+          declaration: false,
+          declarationMap: false,
+          rootDir: null,
+          outDir: null,
+          tsBuildInfoFile: null,
+        },
+        include: include.map(pattern => `../${pattern}`),
+        exclude: [],
+      }),
+    );
 
     const args = [tsc, '--project', project, '--pretty', 'false'];
     const shown = spawnSync(process.execPath, [...args, '--showConfig'], { cwd: root, encoding: 'utf8' });
@@ -108,41 +118,37 @@ async function checkScope(scopeId) {
   const workspaceIds = scopeWorkspaces.get(scopeId);
   if (!workspaceIds) throw new Error(`Unknown test typecheck scope ${scopeId}; expected one of ${TEST_TYPECHECK_SCOPES.join(', ')}`);
 
-  const selected = workspaceIds.map((id) => WORKSPACES.find((workspace) => workspace.id === id));
+  const selected = workspaceIds.map(id => WORKSPACES.find(workspace => workspace.id === id));
   const results = [];
   if (scopeId === 'app-e2e') {
     const appDirectory = path.join(root, 'app');
     const appTests = (await listTypeScriptFiles(appDirectory)).filter(isTestFile);
-    results.push(await checkDirectory(
-      'app',
-      { include: ['src/**/*.ts', 'src/**/*.tsx'], testFiles: appTests },
-    ));
+    results.push(await checkDirectory('app', { include: ['src/**/*.ts', 'src/**/*.tsx'], testFiles: appTests }));
 
     const e2eDirectory = path.join(root, 'tests/e2e');
     const e2eFiles = await listTypeScriptFiles(e2eDirectory);
     const e2eTests = e2eFiles.filter(isTestFile);
-    results.push(await checkDirectory(
-      'tests/e2e',
-      {
+    results.push(
+      await checkDirectory('tests/e2e', {
         configDirectory: 'app',
         include: ['../tests/e2e/**/*.ts', '../tests/e2e/**/*.tsx'],
         testFiles: e2eTests,
-      },
-    ));
+      }),
+    );
   } else {
     for (const workspace of selected) {
       const testFiles = (await listTypeScriptFiles(path.join(root, workspace.path))).filter(isTestFile);
-      results.push(await checkDirectory(
-        workspace.path,
-        { include: ['src/**/*.ts', 'src/**/*.tsx', 'test/**/*.ts', 'test/**/*.tsx'], testFiles },
-      ));
+      results.push(
+        await checkDirectory(workspace.path, { include: ['src/**/*.ts', 'src/**/*.tsx', 'test/**/*.ts', 'test/**/*.tsx'], testFiles }),
+      );
     }
   }
 
   const failed = results.some(({ failed: resultFailed }) => resultFailed);
   const fileCount = results.reduce((sum, result) => sum + result.fileCount, 0);
   const testCount = results.reduce((sum, result) => sum + result.testCount, 0);
-  if (fileCount === 0 || testCount === 0) throw new Error(`Test typecheck scope ${scopeId} was empty (files=${fileCount}, tests=${testCount})`);
+  if (fileCount === 0 || testCount === 0)
+    throw new Error(`Test typecheck scope ${scopeId} was empty (files=${fileCount}, tests=${testCount})`);
   console.log(`Test typecheck ${scopeId}: ${fileCount} TypeScript files, ${testCount} test/spec files, ${failed ? 'FAIL' : 'PASS'}.`);
   if (failed) process.exitCode = 1;
 }

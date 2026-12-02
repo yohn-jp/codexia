@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createWorkspaceGraph } from './workspace-graph.mjs';
 import { WORKSPACES } from './contract.mjs';
+import { createWorkspaceGraph } from './workspace-graph.mjs';
 
 const manifests = () => new Map(WORKSPACES.map(({ id }) => [id, { name: '@fixture/' + id }]));
 test('dependency closure and affected consumers use the same transitive workspace edges', () => {
@@ -15,8 +15,10 @@ test('dependency closure and affected consumers use the same transitive workspac
   assert.deepEqual(graph.taskPrerequisites('typecheck-app'), graph.buildDependencies(['app']));
   assert.deepEqual(graph.taskPrerequisites('test-types-app-e2e'), ['contracts', 'core', 'api']);
   assert.deepEqual(graph.taskWorkspaceClosure('unit-app'), graph.taskWorkspaceClosure('typecheck-app'));
-  assert.deepEqual(graph.affectedTasks('packages/contracts/src/index.ts', ['unit-app', 'unit-search', 'typecheck-app', 'test-types-app-e2e']),
-    ['unit-app', 'typecheck-app', 'test-types-app-e2e']);
+  assert.deepEqual(
+    graph.affectedTasks('packages/contracts/src/index.ts', ['unit-app', 'unit-search', 'typecheck-app', 'test-types-app-e2e']),
+    ['unit-app', 'typecheck-app', 'test-types-app-e2e'],
+  );
   assert.equal(graph.taskWorkspaceClosure('browser-full-core'), null);
   assert.throws(() => graph.taskPrerequisites('unknown'), /Unknown workspace preparation task/u);
   assert.ok(graph.affectedTypechecks('packages/contracts/src/index.ts').includes('typecheck-app'));

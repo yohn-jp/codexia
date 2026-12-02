@@ -1,14 +1,22 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { cp, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PLAYWRIGHT_IMAGE_DIGESTS } from '../browser/image-digests.mjs';
-import { captureTaskInputSource, taskInvocation, taskWorkflowJob, UX_PROJECTION_DOCUMENTS, isRequirementsTraceInput, isNonExecutableDocumentation, isTaskInputDocument } from './task-inputs.mjs';
 import { createVerificationPlan } from '../impact/plan.mjs';
+import {
+  captureTaskInputSource,
+  isNonExecutableDocumentation,
+  isRequirementsTraceInput,
+  isTaskInputDocument,
+  taskInvocation,
+  taskWorkflowJob,
+  UX_PROJECTION_DOCUMENTS,
+} from './task-inputs.mjs';
 
 function captureTaskInputClosure({ root, sha, task, runtime }) {
   return captureTaskInputSource({ root, sha, runtime })(task);
@@ -27,19 +35,42 @@ async function fixture(t) {
   await mkdir(path.join(root, 'scripts/ci/execution'), { recursive: true });
   await mkdir(path.join(root, 'scripts/ci/impact'), { recursive: true });
   await mkdir(path.join(root, 'scripts/ci/browser'), { recursive: true });
+  await mkdir(path.join(root, 'scripts/ci/biome'), { recursive: true });
+  await mkdir(path.join(root, 'scripts/ci/biome/plugins'), { recursive: true });
+  await mkdir(path.join(root, 'scripts/build'), { recursive: true });
+  await mkdir(path.join(root, 'tests/e2e'), { recursive: true });
   await mkdir(path.join(root, 'scripts/architecture'), { recursive: true });
   await mkdir(path.join(root, '.github/workflows'), { recursive: true });
-  for (const file of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'scripts/ci/execution/group.mjs',
-    'scripts/ci/impact/contract.mjs', 'scripts/ci/execution/workspace.mjs', '.github/workflows/verify.yml',
+  for (const file of [
+    'package.json',
+    'pnpm-lock.yaml',
+    'pnpm-workspace.yaml',
+    'scripts/ci/execution/group.mjs',
+    'scripts/ci/impact/contract.mjs',
+    'scripts/ci/execution/workspace.mjs',
+    '.github/workflows/verify.yml',
     'scripts/ci/evidence/package.json',
-    'scripts/architecture/package.json', 'scripts/architecture/pnpm-workspace.yaml', 'scripts/architecture/pnpm-lock.yaml', 'scripts/architecture/verify.mjs',
-    'packages/core/package.json', 'packages/core/src/index.ts', 'packages/core/index.test.mjs',
-    'app/package.json', 'app/src/api.ts', 'docs/README.md']) {
+    'scripts/architecture/package.json',
+    'scripts/architecture/pnpm-workspace.yaml',
+    'scripts/architecture/pnpm-lock.yaml',
+    'scripts/architecture/verify.mjs',
+    'packages/core/package.json',
+    'packages/core/src/index.ts',
+    'packages/core/index.test.mjs',
+    'app/package.json',
+    'app/src/api.ts',
+    'docs/README.md',
+  ]) {
     const target = path.join(root, file);
     await mkdir(path.dirname(target), { recursive: true });
-    const content = file === 'package.json' ? JSON.stringify({ packageManager: 'pnpm@12.21.0' })
-      : file.endsWith('/package.json') ? JSON.stringify({ name: '@codexia/core', dependencies: {} })
-        : file.endsWith('pnpm-workspace.yaml') ? 'packages:\n  - .\n' : file + '\n';
+    const content =
+      file === 'package.json'
+        ? JSON.stringify({ packageManager: 'pnpm@12.21.0' })
+        : file.endsWith('/package.json')
+          ? JSON.stringify({ name: '@codexia/core', dependencies: {} })
+          : file.endsWith('pnpm-workspace.yaml')
+            ? 'packages:\n  - .\n'
+            : file + '\n';
     await writeFile(target, content);
   }
   await git(root, 'add', '.');
@@ -47,8 +78,15 @@ async function fixture(t) {
   return root;
 }
 
-const runtime = { platform: 'linux', arch: 'x64', nodeVersion: 'v24.22.3', execPath: '/opt/node/bin/node',
-  cwd: '/home/runner/work/codexia/codexia', imageOS: 'ubuntu24', imageVersion: '20261122.1' };
+const runtime = {
+  platform: 'linux',
+  arch: 'x64',
+  nodeVersion: 'v24.22.3',
+  execPath: '/opt/node/bin/node',
+  cwd: '/home/runner/work/codexia/codexia',
+  imageOS: 'ubuntu24',
+  imageVersion: '20261122.1',
+};
 
 test('task input closure is stable for an unchanged tree and ignores only impact-excluded documentation', async t => {
   const root = await fixture(t);
@@ -75,12 +113,15 @@ test('unit-api proof binds the imported public app adapter and its runtime depen
   assert.notEqual(sourceChanged.source, original.source, 'app adapter source must invalidate the API task proof');
 
   await git(root, 'reset', '--hard', sha);
-  await writeFile(path.join(root, 'app/package.json'), JSON.stringify({ name: '@codexia/app', dependencies: { 'oauth4webapi': '3.8.9' } }));
+  await writeFile(path.join(root, 'app/package.json'), JSON.stringify({ name: '@codexia/app', dependencies: { oauth4webapi: '3.8.9' } }));
   await git(root, 'add', '.');
   await git(root, 'commit', '-qm', 'change app runtime dependencies');
   const dependencyChanged = captureTaskInputClosure({ ...input, sha: await git(root, 'rev-parse', 'HEAD') });
-  assert.notEqual(dependencyChanged.dependencies, original.dependencies,
-    'app runtime dependencies used by the imported adapter must invalidate the API task proof');
+  assert.notEqual(
+    dependencyChanged.dependencies,
+    original.dependencies,
+    'app runtime dependencies used by the imported adapter must invalidate the API task proof',
+  );
 });
 
 test('task input closure binds source, test, dependency, environment, toolchain, recipe, and producer inputs', async t => {
@@ -102,13 +143,34 @@ test('task input closure binds source, test, dependency, environment, toolchain,
     assert.notEqual(changed[dimension], original[dimension], `${dimension} change must invalidate the proof`);
     await git(root, 'reset', '--hard', sha);
   }
-  const changedRuntime = captureTaskInputClosure({ ...input,
-    runtime: { ...runtime, imageVersion: '20261123.1' } });
+  const changedRuntime = captureTaskInputClosure({ ...input, runtime: { ...runtime, imageVersion: '20261123.1' } });
   assert.notEqual(changedRuntime.environment, original.environment);
   assert.notEqual(changedRuntime.toolchain, original.toolchain);
   const changedRecipe = captureTaskInputClosure({ ...input, task: 'unit-app' });
   assert.notEqual(changedRecipe.recipe, original.recipe);
   assert.notEqual(changedRecipe.producers, original.producers);
+});
+
+test('Biome proof source binds its rule configuration, plugins and expanded scan inputs', async t => {
+  const root = await fixture(t);
+  const input = { root, sha: await git(root, 'rev-parse', 'HEAD'), task: 'biome-ci', runtime };
+  const original = captureTaskInputClosure(input);
+  for (const file of [
+    'biome.json',
+    'scripts/ci/biome/plugins/policy.grit',
+    'scripts/ci/biome/check.mjs',
+    'scripts/ci/impact/plan.mjs',
+    'scripts/build/root.mjs',
+    'tests/e2e/acceptance.spec.ts',
+  ]) {
+    await mkdir(path.dirname(path.join(root, file)), { recursive: true });
+    await writeFile(path.join(root, file), `Biome input ${file}\n`);
+    await git(root, 'add', '.');
+    await git(root, 'commit', '-qm', 'change Biome input');
+    const changed = captureTaskInputClosure({ ...input, sha: await git(root, 'rev-parse', 'HEAD') });
+    assert.notEqual(changed.source, original.source, `${file} must invalidate the exact-source Biome proof`);
+    await git(root, 'reset', '--hard', input.sha);
+  }
 });
 
 test('a historical task closure uses the package manager from its requested Git tree', async t => {
@@ -258,15 +320,20 @@ test('browser input proofs bind the Chromium image for every lane', async t => {
   await cp(new URL('../browser/image-digests.mjs', import.meta.url), path.join(mutatedRoot, 'scripts/ci/browser/image-digests.mjs'));
   const toolchainDirectory = path.join(mutatedRoot, 'packages/persistence-postgres/tests/db-contract');
   await mkdir(toolchainDirectory, { recursive: true });
-  await cp(new URL('../../../packages/persistence-postgres/tests/db-contract/toolchain.json', import.meta.url),
-    path.join(toolchainDirectory, 'toolchain.json'));
+  await cp(
+    new URL('../../../packages/persistence-postgres/tests/db-contract/toolchain.json', import.meta.url),
+    path.join(toolchainDirectory, 'toolchain.json'),
+  );
   const digestsFile = path.join(mutatedRoot, 'scripts/ci/browser/image-digests.mjs');
   const digests = await readFile(digestsFile, 'utf8');
   await writeFile(digestsFile, digests.replace(PLAYWRIGHT_IMAGE_DIGESTS.chromium, `sha256:${'f'.repeat(64)}`));
   await mkdir(path.join(mutatedRoot, 'scripts/architecture'), { recursive: true });
   await cp(new URL('../../architecture/constants.mjs', import.meta.url), path.join(mutatedRoot, 'scripts/architecture/constants.mjs'));
   await mkdir(path.join(mutatedRoot, 'scripts/strictdoc'), { recursive: true });
-  await cp(new URL('../../strictdoc/test-source-path.mjs', import.meta.url), path.join(mutatedRoot, 'scripts/strictdoc/test-source-path.mjs'));
+  await cp(
+    new URL('../../strictdoc/test-source-path.mjs', import.meta.url),
+    path.join(mutatedRoot, 'scripts/strictdoc/test-source-path.mjs'),
+  );
   const { captureTaskInputSource: captureWithChangedChromiumImage } = await import(
     pathToFileURL(path.join(mutatedScripts, 'task-inputs.mjs')).href
   );
@@ -285,9 +352,16 @@ test('Passkey browser shard binds the dedicated acceptance environment', () => {
   assert.deepEqual(taskInvocation('browser-core-passkey-bootstrap', '/opt/node/bin/node'), {
     executable: '/opt/node/bin/node',
     arguments: ['scripts/ci/browser/run-shard.mjs', '--profile', 'core', '--suite', 'passkey-bootstrap', '--prebuilt'],
-    environmentKeys: ['CODEXIA_CI_REPORT_DIR', 'CODEXIA_E2E_ADMIN_DATABASE_URL', 'CODEXIA_E2E_DATABASE_URL',
-      'CODEXIA_E2E_OUTPUT_DIR', 'CODEXIA_E2E_PORT', 'CODEXIA_E2E_PROJECT_TITLE', 'CODEXIA_E2E_STATE_DIR',
-      'CODEXIA_PASSKEY_ACCEPTANCE'],
+    environmentKeys: [
+      'CODEXIA_CI_REPORT_DIR',
+      'CODEXIA_E2E_ADMIN_DATABASE_URL',
+      'CODEXIA_E2E_DATABASE_URL',
+      'CODEXIA_E2E_OUTPUT_DIR',
+      'CODEXIA_E2E_PORT',
+      'CODEXIA_E2E_PROJECT_TITLE',
+      'CODEXIA_E2E_STATE_DIR',
+      'CODEXIA_PASSKEY_ACCEPTANCE',
+    ],
   });
 });
 
@@ -313,14 +387,30 @@ test('architecture G5 proof binds its isolated tool lock, immutable image, invoc
   const closure = capture('architecture-g5');
   assert.equal(taskWorkflowJob('architecture-g5'), 'unit');
   assert.deepEqual(taskInvocation('architecture-g5', runtime.execPath), [
-    { executable: 'pnpm', arguments: ['--dir', 'scripts/architecture', 'install', '--frozen-lockfile', '--ignore-scripts', '--prefer-offline'], environmentKeys: [] },
-    { executable: 'docker', arguments: ['pull', 'docker.io/threagile/threagile@sha256:abb9eccb111a2059c4876759a24245db02ad295b1608d3a4634ec250f38d9640'], environmentKeys: [] },
-    { executable: runtime.execPath, arguments: ['scripts/architecture/verify.mjs'], environmentKeys: ['CODEXIA_ARCHITECTURE_EVIDENCE_DIR'] },
+    {
+      executable: 'pnpm',
+      arguments: ['--dir', 'scripts/architecture', 'install', '--frozen-lockfile', '--ignore-scripts', '--prefer-offline'],
+      environmentKeys: [],
+    },
+    {
+      executable: 'docker',
+      arguments: ['pull', 'docker.io/threagile/threagile@sha256:abb9eccb111a2059c4876759a24245db02ad295b1608d3a4634ec250f38d9640'],
+      environmentKeys: [],
+    },
+    {
+      executable: runtime.execPath,
+      arguments: ['scripts/architecture/verify.mjs'],
+      environmentKeys: ['CODEXIA_ARCHITECTURE_EVIDENCE_DIR'],
+    },
   ]);
   assert.notEqual(closure.recipe, capture('unit-core').recipe);
   assert.notEqual(closure.producers, capture('unit-core').producers);
   const expectedEnvironment = {
-    CI: 'true', NODE_ENV: 'workflow-default', TZ: 'workflow-default', LANG: 'runner-default', LC_ALL: 'runner-default',
+    CI: 'true',
+    NODE_ENV: 'workflow-default',
+    TZ: 'workflow-default',
+    LANG: 'runner-default',
+    LC_ALL: 'runner-default',
     CODEXIA_TEST_DATABASE_URL: 'postgres://codexia:codexia@127.0.0.1:5432/codexia_test',
     CODEXIA_AUTH_TEST_DATABASE_URL: 'postgres://codexia:codexia@127.0.0.1:5432/codexia_auth_test',
     CODEXIA_AUTH_TEST_DISPOSABLE: '1',
@@ -350,25 +440,40 @@ test('Swift tool acquisition overlaps G5, workspace writes and Go remain ordered
   }
   const shell = (file, body) => writeFile(file, '#!/bin/sh\nset -eu\n' + body + '\n', { mode: 0o755 });
   for (const name of ['pnpm', 'docker']) await shell(path.join(bin, name), 'exit 0');
-  await shell(path.join(tools, 'swift'), `if [ "$1" = --version ]; then
+  await shell(
+    path.join(tools, 'swift'),
+    `if [ "$1" = --version ]; then
     touch "$STATE/prepared"
     [ "$FAIL" != swift ] || exit 71
     printf '%s\\n' 'Swift version 6.3.2 (swift-6.3.2-RELEASE)' 'Target: x86_64-unknown-linux-gnu'
   else
     test -f "$STATE/g5-finished"
     if [ "$1" = test ]; then echo "$3" >> "$STATE/tested"; fi
-  fi`);
+  fi`,
+  );
   const archive = path.join(assets, 'swift.tar.gz');
   execFileSync('tar', ['-czf', archive, '-C', assets, 'toolchain']);
-  await writeFile(path.join(root, 'scripts/ios/swift-linux-toolchain.json'), JSON.stringify({
-    version: '6.3.2', url: pathToFileURL(archive).href, sha256: createHash('sha256').update(await readFile(archive)).digest('hex'),
-  }));
+  await writeFile(
+    path.join(root, 'scripts/ios/swift-linux-toolchain.json'),
+    JSON.stringify({
+      version: '6.3.2',
+      url: pathToFileURL(archive).href,
+      sha256: createHash('sha256')
+        .update(await readFile(archive))
+        .digest('hex'),
+    }),
+  );
   await cp(new URL('../../ios/verify-linux-swift.sh', import.meta.url), path.join(root, 'scripts/ios/verify-linux-swift.sh'));
   await shell(path.join(root, 'scripts/shared/python-env.sh'), 'mkdir -p "$3/bin"');
   await shell(path.join(root, 'ios/CodexiaTransport/generate.sh'), 'test -f "$STATE/g5-finished"');
-  await shell(path.join(root, 'scripts/ci/execution/verify-codexiactl.sh'), `test -f "$STATE/g5-finished"
-    if [ "$FAIL" != swift ]; then test "$(wc -l < "$STATE/tested")" -eq 2; fi`);
-  await writeFile(path.join(root, 'scripts/architecture/verify.mjs'), `import { existsSync, writeFileSync } from 'node:fs';
+  await shell(
+    path.join(root, 'scripts/ci/execution/verify-codexiactl.sh'),
+    `test -f "$STATE/g5-finished"
+    if [ "$FAIL" != swift ]; then test "$(wc -l < "$STATE/tested")" -eq 2; fi`,
+  );
+  await writeFile(
+    path.join(root, 'scripts/architecture/verify.mjs'),
+    `import { existsSync, writeFileSync } from 'node:fs';
     import { setTimeout } from 'node:timers/promises';
     const state = process.env.STATE;
     if (process.env.CODEXIA_CI_CONCURRENCY === '1') {
@@ -380,7 +485,8 @@ test('Swift tool acquisition overlaps G5, workspace writes and Go remain ordered
     }
     writeFileSync(state + '/g5-finished', '');
     if (process.env.FAIL === 'g5') process.exitCode = 72;
-  `);
+  `,
+  );
   await git(root, 'add', '.');
   await git(root, 'commit', '-qm', 'architecture overlap fixture');
   const sha = await git(root, 'rev-parse', 'HEAD');
@@ -391,21 +497,44 @@ test('Swift tool acquisition overlaps G5, workspace writes and Go remain ordered
   for (const mode of ['overlap', 'g5', 'swift', 'serial']) {
     const state = path.join(assets, mode);
     await mkdir(state);
-    const env = { ...baseEnv, PATH: bin + path.delimiter + process.env.PATH, STATE: state, FAIL: mode,
-      RUNNER_TEMP: state, CODEXIA_CI_PLAN_PATH: planFile, CODEXIA_CI_REPORT_DIR: state, CODEXIA_CI_CONCURRENCY: mode === 'serial' ? '1' : '2' };
+    const env = {
+      ...baseEnv,
+      PATH: bin + path.delimiter + process.env.PATH,
+      STATE: state,
+      FAIL: mode,
+      RUNNER_TEMP: state,
+      CODEXIA_CI_PLAN_PATH: planFile,
+      CODEXIA_CI_REPORT_DIR: state,
+      CODEXIA_CI_CONCURRENCY: mode === 'serial' ? '1' : '2',
+    };
     const result = spawnSync(process.execPath, [runner, 'unit-architecture'], { cwd: root, env, encoding: 'utf8', timeout: 15_000 });
     assert.equal(result.status, ['g5', 'swift'].includes(mode) ? 1 : 0, mode + ': ' + result.stdout + result.stderr);
     const { results } = JSON.parse(await readFile(path.join(state, 'report.json'), 'utf8'));
-    assert.deepEqual(results.map(({ task, status }) => [task, status]), [
-      ['architecture-g5', mode === 'g5' ? 'failed' : 'passed'], ['swift-linux', mode === 'swift' ? 'failed' : 'passed'], ['codexiactl-linux', 'passed'],
-    ]);
+    assert.deepEqual(
+      results.map(({ task, status }) => [task, status]),
+      [
+        ['architecture-g5', mode === 'g5' ? 'failed' : 'passed'],
+        ['swift-linux', mode === 'swift' ? 'failed' : 'passed'],
+        ['codexiactl-linux', 'passed'],
+      ],
+    );
     assert.deepEqual(results[1].invocations, [taskInvocation('swift-linux')]);
     if (mode !== 'swift') assert.equal(await readFile(path.join(state, 'tested'), 'utf8'), 'ios/CodexiaTransport\nios/CodexiaEditor\n');
     assert.equal(await git(root, 'status', '--porcelain'), '');
   }
   // Standalone verification never reads stdin. A CI process losing its parent fails closed.
-  const env = { ...baseEnv, PATH: bin + path.delimiter + process.env.PATH, STATE: path.join(assets, 'serial'), FAIL: '', RUNNER_TEMP: assets };
-  for (const [args, input, status] of [[[], '', 0], [['--wait-for-workspace'], '', 1], [['--wait-for-workspace'], 'wrong\n', 1]]) {
+  const env = {
+    ...baseEnv,
+    PATH: bin + path.delimiter + process.env.PATH,
+    STATE: path.join(assets, 'serial'),
+    FAIL: '',
+    RUNNER_TEMP: assets,
+  };
+  for (const [args, input, status] of [
+    [[], '', 0],
+    [['--wait-for-workspace'], '', 1],
+    [['--wait-for-workspace'], 'wrong\n', 1],
+  ]) {
     const result = spawnSync('bash', ['scripts/ios/verify-linux-swift.sh', ...args], { cwd: root, env, input, timeout: 3000 });
     assert.equal(result.status, status);
   }
@@ -421,13 +550,16 @@ test('affected requirements trace receives the exact source and isolated task en
   await symlink(path.join(sourceRoot, 'packages/core/node_modules'), path.join(root, 'packages/core/node_modules'));
   await symlink(path.join(sourceRoot, 'scripts/ci/evidence/node_modules'), path.join(root, 'scripts/ci/evidence/node_modules'));
   const trace = path.join(root, 'scripts/strictdoc/verify.mjs');
-  await writeFile(trace, `import { mkdir, writeFile } from 'node:fs/promises';
+  await writeFile(
+    trace,
+    `import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 const { CODEXIA_CI_REPORT_DIR: report, CODEXIA_CI_SOURCE_SHA: source,
   CODEXIA_CI_TASK: task, STRICTDOC_BIN: tool } = process.env;
 await mkdir(report, { recursive: true });
 await writeFile(path.join(report, 'observed.json'), JSON.stringify({ report, source, task, tool, cwd: process.cwd(), node: process.execPath }));
-`);
+`,
+  );
   await git(root, 'add', '-A');
   await git(root, 'commit', '-qm', 'fixture baseline');
   const base = await git(root, 'rev-parse', 'HEAD');
@@ -442,21 +574,41 @@ await writeFile(path.join(report, 'observed.json'), JSON.stringify({ report, sou
   const report = path.join(root, 'reports');
   const tool = path.join(root, 'isolated-strictdoc');
   await writeFile(planPath, JSON.stringify(plan));
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-    !key.startsWith('GITHUB_') && !key.startsWith('CODEXIA_CI_') && !key.startsWith('NODE_TEST_') && key !== 'STRICTDOC_BIN'));
-  Object.assign(env, { CODEXIA_CI_PLAN_PATH: planPath, CODEXIA_CI_REPORT_DIR: report,
-    CODEXIA_CI_SOURCE_SHA: 'f'.repeat(40), CODEXIA_CI_TASK: 'wrong-task', STRICTDOC_BIN: tool });
-  execFileSync(process.execPath, ['scripts/ci/execution/group.mjs', 'types-trace'],
-    { cwd: root, env, encoding: 'utf8', maxBuffer: 20 * 1024 * 1024 });
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([key]) => !key.startsWith('GITHUB_') && !key.startsWith('CODEXIA_CI_') && !key.startsWith('NODE_TEST_') && key !== 'STRICTDOC_BIN',
+    ),
+  );
+  Object.assign(env, {
+    CODEXIA_CI_PLAN_PATH: planPath,
+    CODEXIA_CI_REPORT_DIR: report,
+    CODEXIA_CI_SOURCE_SHA: 'f'.repeat(40),
+    CODEXIA_CI_TASK: 'wrong-task',
+    STRICTDOC_BIN: tool,
+  });
+  execFileSync(process.execPath, ['scripts/ci/execution/group.mjs', 'types-trace'], {
+    cwd: root,
+    env,
+    encoding: 'utf8',
+    maxBuffer: 20 * 1024 * 1024,
+  });
   const observed = JSON.parse(await readFile(path.join(report, 'requirements-trace/observed.json'), 'utf8'));
-  assert.deepEqual(observed, { report: path.join(report, 'requirements-trace'), source: sha,
-    task: 'requirements-trace', tool, cwd: root, node: process.execPath });
+  assert.deepEqual(observed, {
+    report: path.join(report, 'requirements-trace'),
+    source: sha,
+    task: 'requirements-trace',
+    tool,
+    cwd: root,
+    node: process.execPath,
+  });
   const result = JSON.parse(await readFile(path.join(report, 'report.json'), 'utf8'));
   const traceResult = result.results.find(item => item.task === 'requirements-trace');
-  assert.deepEqual(traceResult.invocations, [taskInvocation('requirements-trace', process.execPath)],
-    'Observed execution must match the certified task recipe');
-  assert.deepEqual(Object.fromEntries(result.results.map(({ task, status }) => [task, status])),
-    { 'requirements-trace': 'passed' });
+  assert.deepEqual(
+    traceResult.invocations,
+    [taskInvocation('requirements-trace', process.execPath)],
+    'Observed execution must match the certified task recipe',
+  );
+  assert.deepEqual(Object.fromEntries(result.results.map(({ task, status }) => [task, status])), { 'requirements-trace': 'passed' });
 });
 
 test('projection authority documents are task inputs only for the simulator root proof', () => {
@@ -502,5 +654,6 @@ test('specification authority and native iOS and IaC sources select the existing
     'packages/api/package.json',
     'modules/mcp/package.json',
     'modules/publishing/package.json',
-  ]) assert.equal(isRequirementsTraceInput(file), true, file);
+  ])
+    assert.equal(isRequirementsTraceInput(file), true, file);
 });
