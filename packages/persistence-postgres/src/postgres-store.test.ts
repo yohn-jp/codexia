@@ -408,7 +408,9 @@ test('Knowledge search returns retired nodes only for the explicit retired filte
         expectedVersion: current!.version,
       }),
     );
-    nodes.push(await persistence.read(reader => reader.getKnowledgeNode(project.id, id)));
+    const retiredNode = await persistence.read(reader => reader.getKnowledgeNode(project.id, id));
+    assert.ok(retiredNode);
+    nodes.push(retiredNode);
   }
   const firstPage = await persistence.read(reader =>
     reader.searchKnowledgeNodes!(project.id, { status: 'retired', query: 'Ada', limit: 1 }),
@@ -424,7 +426,7 @@ test('Knowledge search returns retired nodes only for the explicit retired filte
   );
   assert.deepEqual(
     [firstPage[0], ...secondPage].map(node => node.id),
-    nodes.map(node => node!.id),
+    nodes.map(node => node.id),
   );
   assert.deepEqual(await persistence.read(reader => reader.searchKnowledgeNodes!(project.id, { status: 'confirmed', limit: 10 })), []);
   assert.deepEqual(await persistence.read(reader => reader.searchKnowledgeNodes!(project.id, { limit: 10 })), []);

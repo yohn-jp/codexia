@@ -18,7 +18,7 @@ const INITIAL_SCENE_ONE = '# Scene One\n\nThe first line of the story.\nBeacon Q
 const INITIAL_SCENE_TWO = '# Scene Two\n\nThe second line of the story.\nA submerged brass archive waits below Lantern Harbor.\n';
 
 // Only the Vite server is shared. Each test still gets its own browser context and journal.
-const test = base.extend<Record<string, never>, { transitionURL: string }>({
+const test = base.extend<Record<never, never>, { transitionURL: string }>({
   transitionURL: [
     // biome-ignore lint/correctness/noEmptyPattern: Playwright worker fixtures require object destructuring when no test fixtures are needed.
     async ({}, use) => {
