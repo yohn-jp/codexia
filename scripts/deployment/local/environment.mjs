@@ -1,0 +1,249 @@
+// Local execution environment of the dedicated VM (docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc).
+// Everything here is read-only except the explicit inventory file in a caller-owned private scratch directory.
+// Checks report OK / MISSING / UNKNOWN with Japanese detail and remedy; they never repair the host.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import nodeOs from 'node:os';
+import path from 'node:path';
+import { assertStateCredentials } from '../engine/tofu.mjs';
+import { observeLifecycleHost } from '../engine/host-observation.mjs';
+import { authSchemaFingerprint, CODEXIA_AUTH_SCHEMA } from '../../../packages/api/src/auth-schema.ts';
+
+export const SAFE_PATH = '/usr/local/bin:/usr/bin:/bin';
+export const REQUIRED_TOOLS = Object.freeze(['ansible-playbook', 'podman', 'git', 'flock']);
+export const ANSIBLE_STAGES = Object.freeze(['inspect', 'bootstrap', 'host', 'secrets', 'base', 'auth-runtime', 'deploy', 'restore-drill']);
+const REPOSITORY_CONTRACT_FILES = Object.freeze(['deploy/ansible/site.yml', 'deploy/opentofu/cloudflare/versions.tf',
+  'deploy/opentofu/cloudflare/import-contract.json', 'deploy/opentofu/supply/manifest.json', 'deploy/cloudflare/ui-routes.json']);
+const POSTGRES_SOCKET_NAME = '.s.PGSQL.5432';
+const OUTPUT_LIMIT = 64 * 1024;
+
+/**
+ * Runs one executable with an explicit, minimal environment (no ambient inheritance) and returns its result.
+ * A missing executable rejects with `ENOENT`; a non-zero exit resolves with its code.
+ */
+export function runCommand(file, args, { env = { PATH: SAFE_PATH }, cwd, timeout = 60_000 } = {}) {
+  assert.ok(typeof file === 'string' && file.length > 0 && Array.isArray(args), 'A command and its arguments are required');
+  return new Promise((resolve, reject) => {
+    const child = spawn(file, args, { env, cwd, timeout, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8').on('data', part => { if (stdout.length < OUTPUT_LIMIT) stdout += part; });
+    child.stderr.setEncoding('utf8').on('data', part => { if (stderr.length < OUTPUT_LIMIT) stderr += part; });
+    child.on('error', reject);
+    child.on('close', (code, signal) => resolve({ code: code ?? -1, signal, stdout, stderr }));
+  });
+}
+
+const defaultOs = () => ({
+  getuid: () => process.getuid?.(),
+  arch: () => nodeOs.arch(),
+  nodeVersion: process.versions.node,
+});
+
+const defaultFs = () => ({
+  lstat: file => fs.lstatSync(file, { throwIfNoEntry: false }),
+  readFile: file => fs.readFileSync(file, 'utf8'),
+});
+
+const ownedBy = (stat, uid) => stat.uid === uid;
+const modeOf = stat => stat.mode & 0o777;
+
+function parseOsRelease(text) {
+  const values = {};
+  for (const line of text.split('\n')) {
+    const match = /^([A-Z_]+)=(.*)$/u.exec(line.trim());
+    if (match) values[match[1]] = match[2].replace(/^"(.*)"$/u, '$1');
+  }
+  return values;
+}
+
+/** Reads the environment and returns `[{id, status, detail, remedy}]`. Status is OK, MISSING or UNKNOWN. */
+export async function checkEnvironment({
+  repositoryRoot, serviceHome, stateDirectory, socketDirectory,
+  run = (file, args) => runCommand(file, args),
+  fs: files = defaultFs(),
+  os: host = defaultOs(),
+} = {}) {
+  assert.ok(path.isAbsolute(repositoryRoot ?? ''), 'repositoryRoot must be absolute');
+  const checks = [];
+  const add = (id, status, detail, remedy = '') => checks.push({ id, status, detail, remedy });
+  const unknownError = (id, error, remedy) => add(id, 'UNKNOWN', `確認できませんでした: ${error.message}`, remedy);
+
+  // 1. Not root: the Codexia runtime never runs as root permanently.
+  try {
+    const uid = host.getuid();
+    if (uid === undefined) add('runtime.user', 'UNKNOWN', '実行ユーザーを特定できません。', 'Linux 上の専用の運用者アカウントで実行してください。');
+    else if (uid === 0) add('runtime.user', 'MISSING', 'root で実行されています。Codexia の常時実行は禁止です。',
+      '専用の非root運用者アカウントで実行し直してください。');
+    else add('runtime.user', 'OK', `非root（uid ${uid}）で実行されています。`);
+  } catch (error) { unknownError('runtime.user', error, '非root運用者アカウントで実行してください。'); }
+
+  // 2. Node.js 22 or newer.
+  try {
+    const major = Number(String(host.nodeVersion).split('.')[0]);
+    if (major >= 22) add('runtime.node', 'OK', `Node.js ${host.nodeVersion}`);
+    else add('runtime.node', 'MISSING', `Node.js ${host.nodeVersion} は 22 未満です。`, 'Node.js 22 以上を導入してください。');
+  } catch (error) { unknownError('runtime.node', error, 'Node.js 22 以上を導入してください。'); }
+
+  // 3. Ubuntu 26.04 on x86-64. A mismatch is reported explicitly as MISSING, never as a silent warning.
+  try {
+    const release = parseOsRelease(files.readFile('/etc/os-release'));
+    const arch = host.arch();
+    const ok = release.ID === 'ubuntu' && release.VERSION_ID === '26.04' && arch === 'x64';
+    add('platform.ubuntu-2604-x64', ok ? 'OK' : 'MISSING',
+      ok ? 'Ubuntu 26.04 x86-64 です。' : `対象外の環境です（${release.ID ?? '不明'} ${release.VERSION_ID ?? '不明'} / ${arch}）。`,
+      ok ? '' : 'Ubuntu 26.04 x86-64 の専用VMでのみ実行してください。');
+  } catch (error) { unknownError('platform.ubuntu-2604-x64', error, '/etc/os-release を確認してください。'); }
+
+  // 4. Required tools: present (exit 0 on --version), missing (ENOENT) or present but not answering (UNKNOWN).
+  for (const tool of REQUIRED_TOOLS) {
+    const id = `tool.${tool}`;
+    try {
+      const result = await run(tool, ['--version']);
+      if (result.code === 0) add(id, 'OK', result.stdout.split('\n')[0].trim() || `${tool} が利用できます。`);
+      else add(id, 'UNKNOWN', `${tool} --version が終了コード ${result.code} を返しました。`, `${tool} の導入状態を確認してください。`);
+    } catch (error) {
+      if (error?.code === 'ENOENT') add(id, 'MISSING', `${tool} が見つかりません。`, `${tool} を導入してください（OS標準パッケージまたは固定版の手順）。`);
+      else unknownError(id, error, `${tool} の導入状態を確認してください。`);
+    }
+  }
+
+  // 5. The certified repository contract files are present.
+  try {
+    const absent = [];
+    for (const relative of REPOSITORY_CONTRACT_FILES) if (!files.lstat(path.join(repositoryRoot, relative))) absent.push(relative);
+    add('repository.contract', absent.length === 0 ? 'OK' : 'MISSING',
+      absent.length === 0 ? '認定リポジトリの契約ファイルがあります。' : `契約ファイルがありません: ${absent.join(', ')}`,
+      absent.length === 0 ? '' : '認定 source のリポジトリを正しくチェックアウトしてください。');
+  } catch (error) { unknownError('repository.contract', error, '認定 source のチェックアウトを確認してください。'); }
+
+  // 6. State credentials (owner-only files written by Ansible secrets/base). Missing means host -> secrets -> base is not converged.
+  try {
+    assertStateCredentials(serviceHome);
+    add('state.credentials', 'OK', 'State 資格ファイルは所有者限定で存在します。');
+  } catch (error) {
+    const unknown = error?.code === 'EACCES' || error?.code === 'EPERM';
+    add('state.credentials', unknown ? 'UNKNOWN' : 'MISSING',
+      unknown ? `State 資格を確認できませんでした: ${error.message}` : `State 資格が未準備、または所有者・modeが不正です（host→secrets→base 未収束の可能性）。`,
+      unknown ? 'サービスホームの権限を確認してください。' : 'Ansible の host → secrets → base を承認のもとで順に収束させてください。');
+  }
+
+  // 7. PostgreSQL 17 Unix Socket of the state database.
+  try {
+    if (!path.isAbsolute(socketDirectory ?? '')) add('postgres.socket', 'MISSING', 'Unix Socket ディレクトリが絶対パスではありません。', 'socket ディレクトリを絶対パスで指定してください。');
+    else {
+      const stat = files.lstat(path.join(socketDirectory, POSTGRES_SOCKET_NAME));
+      if (!stat) add('postgres.socket', 'MISSING', 'PostgreSQL の Unix Socket がありません。',
+        'PostgreSQL 17 のコンテナを base 段階で収束させ、起動を確認してください。');
+      else if (!stat.isSocket()) add('postgres.socket', 'MISSING', 'Socket の位置に通常のファイルがあります。', 'ファイルを調査し、無断で削除しないでください。');
+      else add('postgres.socket', 'OK', 'PostgreSQL の Unix Socket があります。');
+    }
+  } catch (error) { unknownError('postgres.socket', error, 'Socket ディレクトリの権限を確認してください。'); }
+
+  // 8. The deployment state directory is owner-only and host.lock (if present) is an owner-only regular file.
+  try {
+    const uid = host.getuid();
+    const dir = files.lstat(stateDirectory);
+    if (!dir || !dir.isDirectory()) add('state.directory', 'MISSING', '配備状態ディレクトリがありません。', 'base 段階で所有者限定の状態ディレクトリを作成してください。');
+    else if (!ownedBy(dir, uid) || modeOf(dir) !== 0o700) add('state.directory', 'MISSING', '配備状態ディレクトリが所有者限定（0700）ではありません。', '所有者と mode を修正してから再確認してください。');
+    else {
+      const lock = files.lstat(path.join(stateDirectory, 'host.lock'));
+      if (!lock) add('state.directory', 'OK', '配備状態ディレクトリは所有者限定です（host.lock は初回取引で作成されます）。');
+      else if (lock.isFile() && ownedBy(lock, uid) && modeOf(lock) === 0o600) add('state.directory', 'OK', '配備状態ディレクトリと host.lock は所有者限定です。');
+      else add('state.directory', 'MISSING', 'host.lock が所有者限定の通常ファイルではありません。', 'host.lock を調査し、無断で削除しないでください。');
+    }
+  } catch (error) { unknownError('state.directory', error, '配備状態ディレクトリの権限を確認してください。'); }
+
+  return checks;
+}
+
+/** True only when every check is OK. */
+export const isEnvironmentReady = checks => checks.length > 0 && checks.every(check => check.status === 'OK');
+
+const assertPrivateDirectory = (directory, uid) => {
+  assert.ok(path.isAbsolute(directory ?? '') && !directory.includes('\n'), 'A private scratch directory must be absolute');
+  const stat = fs.lstatSync(directory, { throwIfNoEntry: false });
+  assert.ok(stat?.isDirectory() && ownedBy(stat, uid) && modeOf(stat) === 0o700, 'The scratch directory must be an owner-only (0700) directory');
+};
+
+const quote = value => JSON.stringify(value);
+
+/**
+ * Writes the one-host Ansible inventory (`ansible_connection=local`) into the caller's private scratch directory.
+ * Only identity, stage, service account and boolean approval flags are written; no secret or secret path is.
+ * Returns the inventory file path (mode 0600). The caller removes the scratch directory.
+ */
+export function localInventory({
+  scratch, target, serviceUser, serviceGroup, serviceUid, serviceGid, serviceHome,
+  stage = 'inspect', approvals = {}, uid = process.getuid?.(),
+}) {
+  assertPrivateDirectory(scratch, uid);
+  assert.ok(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u.test(target?.repository ?? ''), 'target.repository must be owner/name');
+  assert.ok(Number.isSafeInteger(target.repositoryId) && target.repositoryId > 0 && Number.isSafeInteger(target.ownerId) && target.ownerId > 0,
+    'target repository and owner IDs must be positive integers');
+  assert.ok(/^[a-z_][a-z0-9_-]{0,31}$/u.test(serviceUser ?? ''), 'serviceUser is invalid');
+  assert.ok(path.isAbsolute(serviceHome ?? '') && !serviceHome.includes('\n'), 'serviceHome must be absolute');
+  assert.ok(Number.isSafeInteger(serviceUid) && serviceUid > 0 && Number.isSafeInteger(serviceGid) && serviceGid > 0, 'service uid/gid are invalid');
+  assert.ok(ANSIBLE_STAGES.includes(stage), `Unknown Ansible stage ${stage}`);
+  for (const [name, value] of Object.entries(approvals)) {
+    assert.ok(/^codexia_[a-z0-9_]+_approved$/u.test(name) && typeof value === 'boolean', `Only boolean approval flags are allowed: ${name}`);
+  }
+  const vars = {
+    codexia_target_repository: target.repository,
+    codexia_target_repository_id: target.repositoryId,
+    codexia_target_owner_id: target.ownerId,
+    codexia_stage: stage,
+    codexia_service_user: serviceUser,
+    codexia_service_group: serviceGroup ?? serviceUser,
+    codexia_service_uid: serviceUid,
+    codexia_service_gid: serviceGid,
+    codexia_service_home: serviceHome,
+    ...approvals,
+  };
+  const lines = ['all:', '  children:', '    codexia:', '      hosts:', '        node:', '          ansible_connection: local', '      vars:'];
+  for (const [name, value] of Object.entries(vars)) lines.push(`        ${name}: ${quote(value)}`);
+  const file = path.join(scratch, 'inventory.yml');
+  fs.writeFileSync(file, `${lines.join('\n')}\n`, { mode: 0o600, flag: 'wx' });
+  return file;
+}
+
+/** Stable, non-secret identity of this VM: SHA-256 of /etc/machine-id (the same digest lifecycle.mjs compares). */
+export function localHostPin({ readFile = file => fs.readFileSync(file, 'utf8') } = {}) {
+  const machineId = readFile('/etc/machine-id').trim();
+  assert.ok(/^[0-9a-f]{32}$/u.test(machineId), 'The machine identity is not a valid machine-id');
+  return createHash('sha256').update(machineId).digest('hex');
+}
+
+/**
+ * The reviewed read-only catalog query of the Codexia auth schema, taken from the owning definition exactly as
+ * preflight/run.mjs does (the owner's fingerprint function is invoked with a query adapter that captures the SQL).
+ */
+export async function readAuthSchemaQuery() {
+  assert.equal(CODEXIA_AUTH_SCHEMA, 'codexia_auth', 'The auth schema name changed; review the catalog query binding');
+  let query;
+  await authSchemaFingerprint({ query: async (sql, parameters) => {
+    assert.deepEqual(parameters, [CODEXIA_AUTH_SCHEMA]);
+    assert.equal(sql.split('$1').length, 2, 'The auth catalog query must bind exactly one schema name');
+    query = sql.replace('$1', "'codexia_auth'");
+    return { rows: [] };
+  } });
+  assert.ok(typeof query === 'string' && query.length > 0, 'The auth catalog query was not produced');
+  return query;
+}
+
+/**
+ * Host observer for the local VM. `observe()` runs the existing read-only Ansible observation through
+ * `observeLifecycleHost` and returns `{host, hostPinSha256, authSchemaQuery}`. The caller adds the edge observation.
+ */
+export function localHostObserver({
+  context, inventory, scratchRoot, authSchemaQuery, observeLifecycleHost: observe = observeLifecycleHost,
+  pin = localHostPin(), targetHost = 'localhost', recovery = false, adoption = false,
+}) {
+  assert.ok(context?.repository && Number.isSafeInteger(context.repositoryId) && Number.isSafeInteger(context.ownerId), 'A target context is required');
+  assert.ok(path.isAbsolute(inventory) && path.isAbsolute(scratchRoot) && typeof authSchemaQuery === 'string', 'Inventory, scratch root and auth query are required');
+  return {
+    observe: () => observe({ context, inventory, targetHost, pin, scratchRoot, authSchemaQuery, recovery, adoption }),
+  };
+}
