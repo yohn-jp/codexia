@@ -9,6 +9,7 @@ import {
   type DocumentId,
   type EvidenceId,
   type KnowledgeAliasId,
+  type KnowledgeNode,
   type KnowledgeNodeId,
   type KnowledgeProjectionBatch,
   PersistenceError,
@@ -381,7 +382,7 @@ test('Knowledge browse searches literals and aliases, pages 501 nodes in stable 
 
 test('Knowledge search returns retired nodes only for the explicit retired filter', async () => {
   const project = await createProject(`knowledge-retired-${randomUUID()}`);
-  const nodes = [];
+  const nodes: KnowledgeNode[] = [];
   for (const name of ['Retired Ada One', 'Retired Ada Two']) {
     const id = randomUUID() as KnowledgeNodeId;
     await persistence.transaction(transaction =>
