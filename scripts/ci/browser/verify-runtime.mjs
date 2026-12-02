@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { resolve } from "node:path";
 import { chromium } from "@playwright/test";
 import { fileURLToPath } from "node:url";
-import { browserRuntimeRequirements } from "./image-digests.mjs";
+import { browserRuntimeRequirements, CHROMIUM_SQUASHFS } from "./image-digests.mjs";
 
 const execFileAsync = promisify(execFile);
 const root = fileURLToPath(new URL("../../../", import.meta.url));
@@ -28,7 +28,8 @@ assert.equal(
 assert.ok(process.env.RUNNER_TEMP, "Browser requires the runner temporary directory");
 const browserPath = resolve(process.env.RUNNER_TEMP, "chromium-mounted");
 assert.equal(process.env.PLAYWRIGHT_BROWSERS_PATH, browserPath, "Browser must use the mounted bundle");
-assert.match(process.env.CODEXIA_CHROMIUM_SQUASHFS_SHA256 ?? "", /^[0-9a-f]{64}$/u);
+assert.equal(CHROMIUM_SQUASHFS.sourceImageDigest, expectedImageDigest, "Bundle must match the canonical source OCI digest");
+assert.equal(process.env.CODEXIA_CHROMIUM_SQUASHFS_SHA256, CHROMIUM_SQUASHFS.sha256, "Browser must use the pinned SquashFS digest");
 const { stdout: mountInfo } = await execFileAsync("findmnt", ["--mountpoint", browserPath, "-n", "-o", "FSTYPE,OPTIONS"], { encoding: "utf8" });
 const [filesystem, options] = mountInfo.trim().split(/\s+/u);
 assert.equal(filesystem, "squashfs");
