@@ -246,7 +246,7 @@ STATEMENT: >>>
 | 責務 | 配置 | 所有する内容 | 所有しない内容 |
 | --- | --- | --- | --- |
 | 正規入口 | `engine/run.mjs` の `runDeployment` | Admission → Preflight → 段階ごとの排他取引（取得後に再観測・再承認）→ 再観測 → 判定を一本の経路で強制し、Frontend候補・Backend image・証明書ファイル・Ansible段階・有効化証拠をAdmission済みの証拠だけから導出する | 観測の実接続・資格取得（呼出し元） |
-| 既存実装へのポート | `engine/ports.mjs` | `ansibleRunner`（既存の `site.yml` を閉じた環境で起動）、`lifecyclePort`（既存の `lifecycle.mjs recover` とjournal・releaseの観測）、`initialFrontendPublisher`（既存の初回Worker公開）。承認済み証拠から導出した変数は `engine/ansible-vars.mjs` が所有する | 実Cloudflare・実Ansible資格の取得 |
+| 既存実装へのポート | `engine/ports.mjs` | `ansibleRunner`（既存の `site.yml` を閉じた環境で起動）、`lifecyclePort`（既存の `lifecycle.mjs recover` とjournal・releaseの観測）、`initialFrontendPublisher`（R5の初回Worker公開）と `normalFrontendPublisher`（R8の通常更新。既存のedge clientの候補stageと、Backend稼働を前提とした `deployNormalVersion` による昇格）。承認済み証拠から導出した変数は `engine/ansible-vars.mjs` が所有する | 実Cloudflare・実Ansible資格の取得 |
 | 入力契約 | `engine/target.mjs` | 配備対象 `{repository, repositoryId, ownerId}` の明示入力。中立な `CODEXIA_TARGET_*` からの変換 | GitHub Actionsの環境変数・認証・成果物取得・Environment・Workflow出力 |
 | Admission | `engine/admission.mjs` | 既存 `admission/validate.mjs` による証明書・Backend OCI digest・互換性の検証、Frontend archiveのsha256照合とidentity・API epoch拘束、各成分のsourceが保護mainで最新であること（`release/components/source-selection.mjs`）、Bootstrap Release検証結果とsourceの照合 | 署名方式そのもの（検証器を注入して受け取る）、成果物の取得 |
 | Preflight | `preflight/observe.mjs`・`preflight/plan.mjs`・`engine/backend-admission.mjs` | 新しい観測からの計画再生成、承認済み計画との完全一致、初回有効化・採用・復旧の厳密な承認検査（Actions用 `activate-backend.mjs` も同じ関数を使う） | Actions固有の取得・出力 |
@@ -256,7 +256,7 @@ STATEMENT: >>>
 
 **入力契約。** エンジンは `process.env` と `GITHUB_*` を読まない。Admissionの入力は、配備対象、認定証明書、観測した現行Backend identity、検証済みmain SHA、保護main、source履歴（`git` ポート）、配備済みUI epoch、Frontend archiveのバイト列と認定digest・identity・認定source、必要なら署名検証器を伴うBootstrap Releaseである。同じ入力は実行元にかかわらず同じ判定と状態遷移を返す。Ansibleの `validate.mjs --admit` は `CODEXIA_TARGET_REPOSITORY`・`CODEXIA_TARGET_REPOSITORY_ID`・`CODEXIA_TARGET_OWNER_ID` を読み、Playbookが同じ値を明示的に渡す。Actions固有の取得・認証・出力は各Workflow側の薄いアダプターに残し、判定を持たない。
 
-**経路（mode）。** `update`（実行中のBackendを置換。観測した現行identityと配備済みUI epochが必要）、`bootstrap`（R4/R5の準備。実行中のBackendも配備済みUIも要求しない）、`activation`・`adoption`・`recovery`（実行中のBackendが存在しないことが定義であり、`installed` は正直に空とする）。後者三つの不在・初回・採用・復旧の証明は、既存のmode固有Admission（`engine/backend-admission.mjs`、`bootstrap/admission.mjs`）が新しい観測から行う。`activation` は認定済みsetup imageの一致も要求する。架空のinstalledを要求しない。
+**経路（mode）。** `update`（実行中のBackendを置換。観測した現行identityと配備済みUI epochが必要）、`bootstrap`（R4の準備とR5の初回公開。実行中のBackendも配備済みUIも要求しない。R4の承認ではFrontend公開へ進めず、R5は新しい実観測・exact-plan・owner-enrollment承認を伴う `publish-frontend` としてFrontend段階だけを実行する）、`activation`・`adoption`・`recovery`（実行中のBackendが存在しないことが定義であり、`installed` は正直に空とする）。後者三つの不在・初回・採用・復旧の証明は、既存のmode固有Admission（`engine/backend-admission.mjs`、`bootstrap/admission.mjs`）が新しい観測から行う。`activation` と R5 は認定済みsetup imageの一致も要求し、R5は認定済み公開OAuth契約と観測した公開originの一致も要求する。架空のinstalledを要求しない。
 
 **導出と拘束。** Preflightの候補Frontend・Backendは、Admissionが検証した成果物そのものであり、別入力を持たない。したがって成果物を差し替えると承認済み計画と一致せず、副作用なしに拒否される。`deploy` のAnsible変数（image、source、検証済みmain、UI epoch、一時の証明書ファイル、承認フラグ、mode固有の有効化証拠）と `bootstrap` の段階一覧は承認済み証拠から導出し、所有者限定の一時ファイルで渡して終了時に消去する。
 

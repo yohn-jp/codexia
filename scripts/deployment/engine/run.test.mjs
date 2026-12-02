@@ -78,6 +78,10 @@ function build({ mode = 'update', sources, git, main, mutateCertificate }) {
       bootstrapIntent: { clusterId: '123', databaseOid: '456', image: certificate.image } }, backend: { state: 'absent' },
     topology: { secretHashes: { 'codexia-auth-secret': h('1') } } };
     world.edge = { ...frontendRunning('0.1.2'), backend: null };
+  } else if (mode === 'r5') {
+    intent = 'install'; bootstrap = { bootstrapMode: 'publish-frontend' };
+    world.host = { H: 'ready', database: { ...database, authState: 'pending', setupImage: certificate.image }, backend: { state: 'setup' }, topology: {} };
+    world.edge = { deployment: null, frontendState: 'absent', frontend: null, backend: null };
   } else if (mode === 'bootstrap') {
     intent = 'install'; bootstrap = { initializeDatabase: true };
     world.host = { H: 'absent', database: { state: 'absent', authState: 'absent' }, backend: { state: 'absent' }, topology: {} };
@@ -101,8 +105,9 @@ function build({ mode = 'update', sources, git, main, mutateCertificate }) {
 }
 
 function request(s, stateDirectory, overrides = {}) {
-  const { mode } = s;
-  const phasesByMode = { update: { frontend: true, backend: true }, activation: { backend: true }, bootstrap: { hostConfig: true } };
+  const { mode: scenarioMode } = s;
+  const mode = scenarioMode === 'r5' ? 'bootstrap' : scenarioMode;
+  const phasesByMode = { update: { frontend: true, backend: true }, activation: { backend: true }, bootstrap: { hostConfig: true }, r5: { frontend: true } };
   return {
     admission: { mode, target, certificate: s.certificate,
       ...(mode === 'update' ? { installed: { image: installedImage, identity: s.installedIdentity } } : {}),
@@ -112,7 +117,7 @@ function request(s, stateDirectory, overrides = {}) {
       ...(mode === 'bootstrap' ? { bootstrapRelease: { archiveSha256: h('b') },
         verifyRelease: async () => ({ archiveSha256: h('b'), sourceSha: s.certificate.identity.sourceSha, ...target }) } : {}) },
     preflight: { ...s.preflightBase, approved: s.approved },
-    changes: phasesByMode[mode], approvals: [], previousRelease: mode === 'update' ? installedImage : null, stateDirectory, ...overrides };
+    changes: phasesByMode[scenarioMode], approvals: [], previousRelease: mode === 'update' ? installedImage : null, stateDirectory, ...overrides };
 }
 
 function ports(s, calls, hooks = {}) {
@@ -215,6 +220,41 @@ test('the bootstrap route needs neither a running Backend nor a deployed UI and 
   } finally { cleanup(); }
 });
 
+test('R4 never carries the R5 initial Frontend publication; R5 publishes only through its own plan and approval', async () => {
+  {
+    const { s, state, cleanup } = setup('bootstrap');
+    try {
+      const calls = [];
+      await assert.rejects(run(s, state, calls, undefined, { changes: { hostConfig: true, frontend: true } }), /own R5 plan and owner-enrollment approval/u);
+      assert.deepEqual(calls, [], 'no observation, stage, publication or lock for an R4 approval that asks for R5');
+      assert.equal(fs.existsSync(path.join(state, 'host.lock')), false);
+    } finally { cleanup(); }
+  }
+  {
+    const { s, state, cleanup } = setup('r5');
+    try {
+      assert.equal(s.plan.candidateRoute, 'R5');
+      const calls = [];
+      const result = await run(s, state, calls);
+      assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
+      assert.deepEqual(effects(calls), ['frontend:locked']);
+      // the R5 route runs only the Frontend phase and never host configuration or the ordinary Backend
+      await assert.rejects(run(s, state, [], undefined, { changes: { frontend: true, hostConfig: true } }), /only the Frontend phase/u);
+      await assert.rejects(run(s, state, [], undefined, { changes: { frontend: true, backend: true } }), /only the Frontend phase|bootstrap route does not activate/u);
+    } finally { cleanup(); }
+  }
+  {
+    // an R4 plan cannot be replayed as the R5 admission
+    const { s, state, cleanup } = setup('bootstrap');
+    try {
+      const calls = [];
+      await assert.rejects(run(s, state, calls, undefined, { preflight: { ...s.preflightBase, approved: s.approved, bootstrapMode: 'publish-frontend' }, changes: { frontend: true } }),
+        /Observed deployment route does not admit|setup image|Owner setup/u);
+      assert.deepEqual(effects(calls), []);
+    } finally { cleanup(); }
+  }
+});
+
 test('the bootstrap route requires a Bootstrap Release signed for the certified source', async () => {
   for (const [name, patch, pattern] of [
     ['missing release', admission => { delete admission.bootstrapRelease; delete admission.verifyRelease; }, /requires a signed Bootstrap Release/u],
@@ -233,15 +273,6 @@ test('the bootstrap route requires a Bootstrap Release signed for the certified 
 });
 
 test('phases of one run proceed only from the state this run verified: own changes are the baseline, external changes are refused', async () => {
-  {
-    const { s, state, cleanup } = setup('bootstrap');
-    try {
-      const calls = [];
-      const result = await run(s, state, calls, undefined, { changes: { hostConfig: true, frontend: true } });
-      assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
-      assert.deepEqual(effects(calls), ['ansible:bootstrap:locked', 'frontend:locked']);
-    } finally { cleanup(); }
-  }
   {
     // another operator changes the Backend between this run's Frontend publication and its Backend deployment
     const { s, state, cleanup } = setup();
