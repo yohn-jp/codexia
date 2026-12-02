@@ -221,6 +221,7 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'scripts/deployment/handoff/backend-contract.test.mjs',
   'scripts/deployment/admission/create-certificates.mjs',
   'scripts/deployment/admission/validate.mjs',
+  'scripts/deployment/engine/target.mjs',
   'scripts/deployment/admission/validate.test.mjs',
   'scripts/deployment/recovery/backup.test.mjs',
   'scripts/deployment/admission/certificate.mjs',
