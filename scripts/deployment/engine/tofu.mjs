@@ -178,8 +178,17 @@ const asSet = value => value instanceof Set ? value : new Set(value ?? []);
  * Nothing is applied unless the Plan passed `plan-guard` with the caller's explicit per-address approvals, and a
  * State that is absent, undecryptable or retained as `errored.tfstate` stops before OpenTofu can change anything.
  */
-export async function changeInfrastructure(lock, config, { variables = {}, allow = {}, approvedTarget, observation, contract } = {}) {
+export async function changeInfrastructure(lock, config, { variables = {}, allow = {}, approvedTarget, observe, contract } = {}) {
   assert.ok(lock?.held?.(), 'An infrastructure change requires the host lock');
+  assert.equal(typeof observe, 'function', 'An observer of the real resources is required');
+  // The HCL identity is derived from the approved target; a caller cannot name a different Account or Zone.
+  for (const [name, expected] of [['account_id', approvedTarget?.accountId], ['zone_id', approvedTarget?.zoneId]]) {
+    assert.ok(nonEmpty(expected), 'The approved Account and Zone are required');
+    assert.ok(!(name in variables) || variables[name] === expected, `The ${name} variable differs from the approved target`);
+  }
+  const identityVariables = { account_id: approvedTarget.accountId, zone_id: approvedTarget.zoneId };
+  // Observed under the host lock, then bound to the approved target, the State and every create.
+  const observation = await observe();
   assertObservationTarget({ approvedTarget, observation });
   assertCreatesObservedAbsent({ allowCreate: asSet(allow.create), observation });
   assertStateCredentials(config.serviceHome);
@@ -192,7 +201,7 @@ export async function changeInfrastructure(lock, config, { variables = {}, allow
       assertNoErroredState(config.workingDirectory);
       return result;
     };
-    const vars = variableArguments(variables);
+    const vars = variableArguments({ ...variables, ...identityVariables });
     const init = await run(['init', '-input=false', '-lockfile=readonly']);
     if (init.code !== 0) throw new Error('OpenTofu initialisation failed: ' + init.stderr.split('\n')[0]);
     const pulled = await run(['state', 'pull']);
@@ -207,7 +216,11 @@ export async function changeInfrastructure(lock, config, { variables = {}, allow
     if (planned.code !== 2) throw new Error('OpenTofu plan failed');
     const shown = await run(['show', '-json', planFile]);
     if (shown.code !== 0) throw new Error('OpenTofu plan could not be reviewed');
-    const review = guard(JSON.parse(shown.stdout), { contract: rules, allowCreate: asSet(allow.create), allowUpdate: asSet(allow.update),
+    const plan = JSON.parse(shown.stdout);
+    for (const [name, expected] of Object.entries(identityVariables)) {
+      assert.equal(plan.variables?.[name]?.value, expected, `The plan was not made for the approved ${name}`);
+    }
+    const review = guard(plan, { contract: rules, allowCreate: asSet(allow.create), allowUpdate: asSet(allow.update),
       allowRotate: asSet(allow.rotate), allowDelete: asSet(allow.delete) });
     if (review.verdict !== 'PASS') throw new PlanStopped(review);
     const applied = await run(['apply', '-input=false', planFile]);

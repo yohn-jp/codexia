@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { acquireHostLock } from './lock.mjs';
 import { ansibleRunner, initialFrontendPublisher, lifecyclePort } from './ports.mjs';
@@ -60,6 +61,19 @@ test('the initial Frontend publisher publishes only the admitted archive through
       deployment: { versionId: 'v' }, frontend: identity, ingressDigest: 'i' }) };
   const publisher = producer => initialFrontendPublisher({ edge, observeEdge: async () => ({ routesReady: true, publicProtocolEnabled: false, backend: null,
     frontendState: 'absent', deployment: null, ingressDigest: 'i' }), producer, recordRelease: async () => calls.push('record'), assertCurrentSource: async () => {} });
+  const bytes = Buffer.from('verified frontend archive');
+  const verified = { target, frontend: { identity, archive: Uint8Array.from(bytes), archiveSha256: createHash('sha256').update(bytes).digest('hex') } };
+  const staged = [];
+  const checking = initialFrontendPublisher({ edge: { ...edge, stage: async arguments_ => { staged.push(arguments_); return {}; } }, observeEdge: async () => ({ routesReady: true,
+    publicProtocolEnabled: false, backend: null, frontendState: 'absent', deployment: null, ingressDigest: 'i' }),
+  producer: { artifactDigest: verified.frontend.archiveSha256, runId: 1, producerAttempt: 1, artifactId: 2 }, recordRelease: async () => {}, assertCurrentSource: async () => {} });
+  await checking({ admitted: verified });
+  assert.equal(Buffer.from(staged[0].archive).toString(), 'verified frontend archive', 'the verified bytes reach the publication');
+  const tampered = { ...verified, frontend: { ...verified.frontend, archive: Uint8Array.from(Buffer.from('another archive')) } };
+  staged.length = 0;
+  await assert.rejects(checking({ admitted: tampered }), /changed after verification/u);
+  assert.deepEqual(staged, [], 'bytes that no longer match the verified digest are never staged');
+  calls.length = 0;
   await assert.rejects(publisher({ artifactDigest: 'c'.repeat(64), runId: 1, producerAttempt: 1, artifactId: 2 })({ admitted }), /does not describe the admitted/u);
   assert.deepEqual(calls, [], 'a different archive digest is refused before any edge call');
   assert.ok(typeof publisher({ artifactDigest: 'b'.repeat(64), runId: 1, producerAttempt: 1, artifactId: 2 }) === 'function');

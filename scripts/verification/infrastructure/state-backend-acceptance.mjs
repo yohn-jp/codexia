@@ -113,6 +113,8 @@ variable "marker" {
 }
 variable "gate" { default = "" }
 variable "egate" { default = "" }
+variable "account_id" { default = "" }
+variable "zone_id" { default = "" }
 resource "terraform_data" "a" {
   triggers_replace = var.n
   input            = var.marker
@@ -146,7 +148,7 @@ const harnessTarget = { accountId: 'probe-account', zoneId: 'probe-zone' };
 const observationFrom = (state, absent = []) => ({ target: harnessTarget, existing: Object.fromEntries(stateResourceIds(state)), absent });
 const observeReal = (absent = []) => { const pulled = tf(['state', 'pull']).out.trim(); return observationFrom(pulled === '' ? { resources: [] } : JSON.parse(pulled), absent); };
 const engine = (options = {}) => withHostLock(stateDirectory, (lock) => changeInfrastructure(lock, engineConfig(), { contract: engineContract, approvedTarget: harnessTarget,
-  observation: options.observation ?? observeReal(options.allow?.create ?? []), ...options }));
+  observe: options.observe ?? (async () => observeReal(options.allow?.create ?? [])), ...options }));
 const attempt = async (promise) => { try { return { result: await promise }; } catch (error) { return { error }; } };
 // Wait for a fault-injection gate, failing at once (with the reason) if the engine run ended before reaching it.
 const gateReached = (run, name) => Promise.race([waitFor(`${name} gate reached`, () => existsSync(path.join(flags, `${name}.reached`))), run.then((outcome) => { throw new Error(`engine run ended before ${name}: ${outcome.error?.message ?? outcome.result?.status}`); })]);
@@ -326,7 +328,7 @@ async function main() {
   writeFileSync(passphraseFile, passphrase);
   const realWithKey = observeReal();
   renameSync(passphraseFile, passphraseFile + '.away');
-  const keyMissing = await attempt(engine({ variables: { n: 'lock1' }, observation: realWithKey }));
+  const keyMissing = await attempt(engine({ variables: { n: 'lock1' }, observe: async () => realWithKey }));
   renameSync(passphraseFile + '.away', passphraseFile);
   check('engine.missing-key-stops-before-opentofu', /missing|owner-only/.test(keyMissing.error?.message ?? ''), 'a missing passphrase file is detected by the engine before OpenTofu starts (no panic, no State access)');
   const missingFile = path.join(root, 'absent.passphrase');
@@ -370,6 +372,11 @@ async function main() {
   // Common deployment engine on the same real components (PostgreSQL, OpenTofu, flock): the canonical change path.
   const noop = await attempt(engine({ variables: { n: 'lock1' } }));
   check('engine.noop-change-reobserved', noop.result?.status === 'NOOP' && hostLockFree(stateDirectory), 'a converged State yields NOOP through init, State check, saved Plan and no apply; the host lock is released');
+  let observedWhileLocked = null;
+  await attempt(engine({ variables: { n: 'lock1' }, observe: async () => { observedWhileLocked = !hostLockFree(stateDirectory); return observeReal(); } }));
+  check('engine.observation-taken-under-the-host-lock', observedWhileLocked === true, 'the real-resource observation is taken inside the transaction while the host lock is held');
+  const otherAccount = await attempt(engine({ variables: { n: 'lock1', account_id: 'another-account' } }));
+  check('engine.hcl-identity-bound-to-approved-target', /differs from the approved target/.test(otherAccount.error?.message ?? ''), 'a variable naming another Account or Zone than the approved one is refused before OpenTofu starts');
   const gateAddress = (name) => `terraform_data.g["${name}"]`;
   const engineApply = attempt(engine({ variables: { n: 'lock1', egate: 'eng1' }, allow: { create: [gateAddress('eng1')] } }));
   await gateReached(engineApply, 'eng1');
@@ -482,15 +489,15 @@ async function main() {
   admin('postgres', 'drop database tofu_state');
   const missing = tf(['plan', '-input=false', '-var', 'n=loss1']);
   check('state.db-missing-fails-closed', missing.code !== 0 && /does not exist/.test(missing.out), 'no automatic database creation');
-  const engineMissing = await attempt(engine({ variables: { n: 'loss1' }, observation: realBeforeLoss }));
+  const engineMissing = await attempt(engine({ variables: { n: 'loss1' }, observe: async () => realBeforeLoss }));
   check('engine.state-db-missing-fails-closed', /State is unreadable|initialisation failed/.test(engineMissing.error?.message ?? ''), 'the engine stops on the missing State database and creates nothing');
   const reprovision = provision();
   check('state.reprovision-recreates-empty-state-db', reprovision.code === 0, 'the Ansible SQL recreates the dropped State database, role grant and schema; the State is empty');
   const empty = tf(['plan', '-input=false', '-var', 'n=loss1']);
   check('state.empty-db-plans-duplicate-creates', /Plan: [1-9]\d* to add/.test(empty.out), 'empty State DB plans to add existing resources: observation and import must precede apply');
-  const emptyState = await attempt(engine({ variables: { n: 'loss1' }, observation: realBeforeLoss }));
+  const emptyState = await attempt(engine({ variables: { n: 'loss1' }, observe: async () => realBeforeLoss }));
   check('engine.empty-state-needs-observed-import', /import/.test(emptyState.error?.message ?? ''), 'an empty State stops before any plan or apply until existing resources are observed and imported');
-  const importedButUnattested = await attempt(engine({ variables: { n: 'loss1' }, observation: { target: harnessTarget, existing: {}, absent: [] } }));
+  const importedButUnattested = await attempt(engine({ variables: { n: 'loss1' }, observe: async () => ({ target: harnessTarget, existing: {}, absent: [] }) }));
   check('engine.empty-state-creates-need-attested-absence', importedButUnattested.error instanceof PlanStopped && importedButUnattested.error.result.violations.some((v) => v.code === 'unattested-create'), 'even after an import claim, creates from an empty State are stopped unless absence was observed and approved per address');
 
   // Residue: key, passwords and the sensitive marker, with a positive control proving the scan can see plaintext.
