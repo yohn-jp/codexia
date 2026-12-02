@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 
-import { access, cp, readFile, readdir, realpath, rm } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { access, cp, readdir, readFile, realpath, rm } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');

@@ -1,10 +1,10 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { type ChildProcess, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { expect, test, type AuthorSession, type AuthorizeAuthor } from './author-oauth-fixture';
+import { type Browser, type BrowserContext, chromium, type Page } from '@playwright/test';
+import { type AuthorizeAuthor, type AuthorSession, expect, test } from './author-oauth-fixture';
 import { createOAuthWritingFixture, manuscriptEditor, writingFixturePath } from './postgres-fixture';
 
 async function stopBrowserProcess(child: ChildProcess): Promise<void> {

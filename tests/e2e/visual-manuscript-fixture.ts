@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Page } from '@playwright/test';
-import { expect, type AuthorizeAuthor, type AuthorSession } from './author-oauth-fixture';
+import { type AuthorizeAuthor, type AuthorSession, expect } from './author-oauth-fixture';
 import { expectServerSaved, manuscriptEditor } from './postgres-fixture';
 
 const prose = [

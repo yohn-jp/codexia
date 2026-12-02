@@ -1,5 +1,5 @@
 import type { Page, Request } from '@playwright/test';
-import { createAuthorSession, expect, test as authorTest } from './author-oauth-fixture';
+import { test as authorTest, createAuthorSession, expect } from './author-oauth-fixture';
 
 interface PendingClaim {
   destination: string;

@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const appPackage = new URL('../../../app/package.json', import.meta.url);
 const appRoot = fileURLToPath(new URL('../../../app/', import.meta.url));

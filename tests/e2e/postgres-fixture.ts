@@ -1,4 +1,4 @@
-import { test, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { type APIRequestContext, expect, type Locator, type Page, test } from '@playwright/test';
 import type { AuthorizeAuthor, AuthorSession } from './author-oauth-fixture';
 
 export interface FixtureProject {

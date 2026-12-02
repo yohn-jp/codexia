@@ -1,22 +1,22 @@
-import type { Page, Response } from '@playwright/test';
+import { createHash, randomUUID } from 'node:crypto';
+import { text as readStreamText } from 'node:stream/consumers';
 import type { ChangeOperation } from '@codexia/contracts';
 import type { ChangeSet } from '@codexia/persistence-contracts';
 import { createPostgresPersistence } from '@codexia/persistence-postgres';
-import { expect, test, type AuthorApiFetch, type AuthorizeAuthor } from './author-oauth-fixture';
-import { preparedAuthorTest } from './prepared-author-session';
-import { createHash, randomUUID } from 'node:crypto';
-import { text as readStreamText } from 'node:stream/consumers';
+import type { Page, Response } from '@playwright/test';
 import { CoreStore } from '../../packages/core/src/index.js';
+import { type AuthorApiFetch, type AuthorizeAuthor, expect, test } from './author-oauth-fixture';
 import {
   confirmRevisionRestore,
+  manuscriptEditor as editor,
   expectDeviceDraft,
   expectNoUnsavedDeviceChanges,
   expectServerSaved,
-  manuscriptEditor as editor,
-  readManuscriptMarkdown,
   openRevisionHistory,
+  readManuscriptMarkdown,
   replaceManuscript,
 } from './postgres-fixture';
+import { preparedAuthorTest } from './prepared-author-session';
 
 // Share the same worker build for opted-in and ordinary author scenarios.
 test.use({ preparedAuthorEntries: true });

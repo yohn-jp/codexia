@@ -1,5 +1,5 @@
 import type { Page, Request, Route } from '@playwright/test';
-import { expect, test, type AuthorSession } from './author-oauth-fixture';
+import { type AuthorSession, expect, test } from './author-oauth-fixture';
 import { createOAuthWritingFixture, expectDeviceDraft, manuscriptEditor, replaceManuscript } from './postgres-fixture';
 
 const databaseUrl = process.env.CODEXIA_E2E_DATABASE_URL;

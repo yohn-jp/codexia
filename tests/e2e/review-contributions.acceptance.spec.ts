@@ -1,9 +1,9 @@
-import type { Page } from '@playwright/test';
-import { expect, test, type AuthorSession } from './author-oauth-fixture';
 import { randomUUID } from 'node:crypto';
 import type { ProposalStatus } from '@codexia/contracts';
 import { createPostgresPersistence } from '@codexia/persistence-postgres';
+import type { Page } from '@playwright/test';
 import { CoreStore } from '../../packages/core/src/index.js';
+import { type AuthorSession, expect, test } from './author-oauth-fixture';
 import { createOAuthWritingFixture } from './postgres-fixture';
 
 const zukanPath = 'meta/scriptorium/modules/story/zukan-suggestions.jsonl';

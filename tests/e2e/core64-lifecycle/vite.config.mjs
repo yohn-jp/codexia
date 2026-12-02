@@ -1,5 +1,5 @@
-import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const fixtureRoot = resolve(fileURLToPath(new URL('../../..', import.meta.url)));

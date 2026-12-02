@@ -1,8 +1,8 @@
+import type { ChangeOperation, ChangeProposal, ModuleStatus, ProposalStatus, SnapshotId, UiContribution } from '@codexia/contracts';
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { ChangeOperation, ChangeProposal, ModuleStatus, ProposalStatus, SnapshotId, UiContribution } from '@codexia/contracts';
 import { ContributionHost } from '../../../app/src/contributions/ContributionHost';
-import { BrowserJournal, projectKey, type JournalProposalOwnership } from '../../../app/src/storage/journal';
+import { BrowserJournal, type JournalProposalOwnership, projectKey } from '../../../app/src/storage/journal';
 
 interface HostLifecycleMetrics {
   loaderCalls: number;
