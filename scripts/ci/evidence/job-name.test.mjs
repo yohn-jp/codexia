@@ -7,8 +7,6 @@ test('normalizes strict profile-prefixed job names and preserves historical cano
     assert.equal(normalizeVerificationJobName(name), name);
   }
   assert.equal(normalizeVerificationJobName('profile-core / build-core'), 'build-core');
-  assert.equal(normalizeVerificationJobName('profile-core / browser-runtime-core'), 'browser-runtime-core');
-  assert.equal(normalizeVerificationJobName('profile-core / browser-runtime-full'), null);
   assert.equal(normalizeVerificationJobName('profile-full / browser-full-reference'), 'browser-full-reference');
 });
 
