@@ -77,7 +77,8 @@ function buildRelease(repo, { mutateManifest, mutateCertificate } = {}) {
   const manifest = { format: BOOTSTRAP_RELEASE_FORMAT, repository: target.repository, repositoryId: target.repositoryId,
     ownerId: target.ownerId, sourceSha: repo.backend, mainSha: repo.backend,
     backend: { certificate: { name: 'backend-certificate.json', sha256: sha256(certBytes) }, image: certificate.image },
-    frontend: { archive: { name: 'frontend.zip', sha256: sha256(archive) }, sourceSha: repo.frontend } };
+    frontend: { archive: { name: 'frontend.zip', sha256: sha256(archive) }, sourceSha: repo.frontend,
+      producer: { runId: 201, attempt: 1, artifactId: 202, artifactDigest: sha256(archive) } } };
   const signedManifestBytes = Buffer.from(JSON.stringify(manifest, null, 2));
   mutateManifest?.(manifest);
   const manifestBytes = Buffer.from(JSON.stringify(manifest, null, 2));
@@ -169,6 +170,8 @@ test('a signed Bootstrap Release is acquired, verified by the real gh path and a
   assert.equal(admitted.bootstrapRelease.archiveSha256, w.release.signedManifestSha);
   assert.ok(Buffer.from(admitted.frontend.archive).equals(w.release.archive), 'the frontend archive bytes are passed unchanged');
   await assertCode(result.admission.verifyRelease({ archiveSha256: '0'.repeat(64) }), 'RELEASE_DIGEST_MISMATCH');
+  assert.deepEqual(result.admission.frontend.producer, { runId: 201, producerAttempt: 1, artifactId: 202, artifactDigest: sha256(w.release.archive) },
+    'the Frontend producer receipt is the signed manifest\'s own, not derived from the Backend');
 
   result.cleanup();
   assert.deepEqual(scratchEntries(w), []);
@@ -224,6 +227,19 @@ test('a manifest with an unknown or missing key is refused before any verifier r
   const w = world({ mutateManifest: manifest => { manifest.extra = true; } });
   await assertCode(withPath(w.bin, () => acquire(w)), 'RELEASE_MANIFEST_INVALID');
   assert.equal(ghLog(w), '');
+});
+
+test('a Frontend producer receipt that does not describe the archive, or a missing one, is refused', async () => {
+  for (const mutate of [
+    manifest => { manifest.frontend.producer.artifactDigest = 'f'.repeat(64); },
+    manifest => { delete manifest.frontend.producer; },
+    manifest => { manifest.frontend.producer.runId = 0; },
+    manifest => { manifest.frontend.producer.extra = 1; },
+  ]) {
+    const w = world({ mutateManifest: mutate });
+    await assertCode(withPath(w.bin, () => acquire(w)), 'RELEASE_MANIFEST_INVALID');
+    assert.equal(ghLog(w), '');
+  }
 });
 
 test('a tampered frontend ZIP is refused by digest before any verifier runs', async () => {

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
-import { changeInfrastructure, importObservedResources } from '../engine/tofu.mjs';
+import { changeInfrastructure, importObservedResources, readSensitiveOutputs, withPrivateDirectory } from '../engine/tofu.mjs';
 import { withHostLock } from '../engine/lock.mjs';
 import { runDeployment } from '../engine/run.mjs';
 import { ansibleRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from '../engine/ports.mjs';
@@ -18,7 +18,7 @@ import { acquireBootstrapRelease, assertCheckoutMatchesRelease } from './release
 import { CF_READ_SCOPES, CF_WRITE_SCOPES, createCloudflareSession } from './cloudflare-session.mjs';
 import { loadCfApproval, prepareCfRuntime } from './cf-runtime.mjs';
 import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
-import { checkEnvironment, localHostObserver, localInventory, readAuthSchemaQuery } from './environment.mjs';
+import { checkEnvironment, isEnvironmentReady, localHostObserver, localInventory, readAuthSchemaQuery } from './environment.mjs';
 import { NeedsAction, runLocalBootstrap } from './session.mjs';
 import { prepareToolchain } from './toolchain.mjs';
 import { parsePublicFrontendConfigIdentity } from '../../build/frontend/oauth-config.mjs';
@@ -68,6 +68,15 @@ const certifiedAuthSchemas = () => {
   return values;
 };
 
+const connectorPin = () => {
+  const vars = fs.readFileSync(path.join(repositoryRoot, 'deploy/ansible/repository-vars.yml'), 'utf8');
+  const url = /^codexia_connector_binary_url: (\S+)$/mu.exec(vars)?.[1];
+  const binarySha = /^codexia_connector_binary_sha256: ([a-f0-9]{64})$/mu.exec(vars)?.[1];
+  const version = /\/download\/([0-9.]+)\/cloudflared-linux-amd64$/u.exec(url ?? '')?.[1];
+  assert.ok(url && binarySha && version, 'The pinned connector release is not declared');
+  return { version, sha256: binarySha, unitSha256: sha(fs.readFileSync(path.join(repositoryRoot, 'deploy/systemd/codexia-cloudflared.service'))) };
+};
+const PROBE_PURPOSES = ['probe'];
 const sha = value => createHash('sha256').update(value).digest('hex');
 
 /** Absent-edge evidence: nothing is deployed in Cloudflare yet, so only the observed inventory binds the plan. */
@@ -75,7 +84,12 @@ const absentEdge = (origin, observation, now) => ({ observedAt: now.toISOString(
   backend: null, ingressDigest: 'sha256:' + sha(JSON.stringify(digestEvidence({ existing: observation.existing, absent: observation.absent }))) });
 
 /** Real wiring of every port to the canonical implementation. Nothing here reimplements Cloudflare, State or locking. */
-export async function buildDeps({ command, values }, { ui, stdin = process.stdin, env = process.env, clock = () => new Date() }) {
+/** The process-boundary collaborators (external tools and networks); tests substitute only these, never the wiring. */
+export const defaultSeams = Object.freeze({ acquireBootstrapRelease, loadCfApproval, prepareCfRuntime, createCloudflareSession, createCloudflareObserver,
+  localHostObserver, localInventory, readAuthSchemaQuery, prepareToolchain, checkEnvironment, createDeploymentEdge });
+
+export async function buildDeps({ command, values }, { ui, stdin = process.stdin, clock = () => new Date(), seams = {} }) {
+  const seam = { ...defaultSeams, ...seams };
   const target = { repository: values.repository, repositoryId: positive(values['repository-id'], 'repository-id'), ownerId: positive(values['owner-id'], 'owner-id') };
   const serviceHome = values['service-home'] ?? os.homedir();
   const stateDirectory = values['state-dir'] ?? path.join(serviceHome, '.local/state/codexia-deploy');
@@ -86,15 +100,15 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
   const cleanups = [() => fs.rmSync(scratch, { recursive: true, force: true })];
   let cloudflareSession = null; let runtime = null;
   const issued = new Map();
-  const state = { release: null, selection: null, observer: null, edge: null, toolchain: null };
+  const state = { release: null, selection: null, observer: null, edge: null, toolchain: null, probe: null };
   const ui2 = { notice: ui.notice, approve: request => approve(request) };
 
   const lazy = async () => {
     if (runtime) return;
-    runtime = await prepareCfRuntime({ approval: await loadCfApproval({ file: path.join(supplyDirectory, 'cf-approval.json') }),
+    runtime = await seam.prepareCfRuntime({ approval: await seam.loadCfApproval({ file: path.join(supplyDirectory, 'cf-approval.json') }),
       directory: path.join(scratch, 'cf'), supplyDirectory });
     cleanups.push(() => runtime.cleanup());
-    cloudflareSession = createCloudflareSession({ runtime, repositoryId: target.repositoryId, approve, notice: ui.notice, clock });
+    cloudflareSession = seam.createCloudflareSession({ runtime, repositoryId: target.repositoryId, approve, notice: ui.notice, clock });
   };
 
   const cloudflare = {
@@ -125,13 +139,15 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
   };
 
   const variables = () => ({ repository_id: String(target.repositoryId), team_name: values['team-name'], product_hostname: state.origin.hostname,
-    management_hostname: values['management-hostname'], author_policy_id: values['author-policy-id'] });
-  const observerFor = token => createCloudflareObserver({ token, contract: loadContract(), hcl: { directory: hclDirectory },
+    management_hostname: values['management-hostname'], author_policy_id: values['author-policy-id'],
+    // The local first run issues the probe Service Token so the public path can be observed without any manual credential.
+    service_token_purposes: JSON.stringify(PROBE_PURPOSES) });
+  const observerFor = token => seam.createCloudflareObserver({ token, contract: loadContract(), hcl: { directory: hclDirectory },
     variables: { repository_id: target.repositoryId, author_policy_id: values['author-policy-id'], product_hostname: state.origin.hostname,
-      management_hostname: values['management-hostname'], tunnel_name: 'codexia', worker_name: 'codexia-frontend' } });
+      management_hostname: values['management-hostname'], tunnel_name: 'codexia', worker_name: 'codexia-frontend', service_token_purposes: PROBE_PURPOSES } });
 
   const sourceOf = dir => ({ directory: dir });
-  const acquire = async source => acquireBootstrapRelease({ source, target, repositoryRoot, scratchRoot: scratch });
+  const acquire = async source => seam.acquireBootstrapRelease({ source, target, repositoryRoot, scratchRoot: scratch });
   const acquireRelease = async () => {
     const source = values['release-dir'] ? sourceOf(values['release-dir']) : { tag: values['release-tag'], repository: target.repository };
     assert.ok(source.directory || source.tag, '--release-dir か --release-tag が必要');
@@ -143,8 +159,20 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
 
   let inventory = null;
   const hostObserver = async () => {
-    inventory ??= localInventory({ scratch, target, serviceUser: os.userInfo().username, serviceHome });
-    return localHostObserver({ context: target, inventory, scratchRoot: scratch, authSchemaQuery: await readAuthSchemaQuery() }).observe();
+    inventory ??= seam.localInventory({ scratch, target, serviceUser: os.userInfo().username, serviceHome });
+    return seam.localHostObserver({ context: target, inventory, scratchRoot: scratch, authSchemaQuery: await seam.readAuthSchemaQuery() }).observe();
+  };
+
+  // The probe credential exists only in the approved State (created once by the IaC); read under the host lock.
+  const readProbe = async () => {
+    const prepared = await toolchain();
+    const token = await cloudflare.token('observation');
+    const outputs = await withHostLock(stateDirectory, lock => readSensitiveOutputs(lock,
+      { serviceHome, socketDirectory, cliConfigFile: prepared.cliConfigFile, tofuBinary: prepared.tofuBinary, workingDirectory: hclDirectory, token },
+      { names: ['service_token_credentials'] }));
+    const probe = outputs.service_token_credentials?.probe;
+    state.probe = probe?.client_id && probe?.client_secret ? { clientId: probe.client_id, clientSecret: probe.client_secret } : null;
+    return state.probe;
   };
 
   const observeWorld = async () => {
@@ -153,22 +181,36 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
     const observation = await observer.observe(state.selection);
     const tunnel = observation.existing['cloudflare_zero_trust_tunnel_cloudflared.codexia'];
     if (!tunnel) return { ...host, edge: absentEdge(state.origin.origin, observation, clock()) };
-    const clientId = env.CODEXIA_ACCESS_CLIENT_ID; const clientSecret = env.CODEXIA_ACCESS_CLIENT_SECRET;
-    if (!clientId || !clientSecret) throw new NeedsAction('PROBE_CREDENTIAL', '公開経路の実観測に必要なAccess probe資格が未準備', 'probe用Service Tokenの準備後に CODEXIA_ACCESS_CLIENT_ID/SECRET を渡す');
-    const edge = createDeploymentEdge({ origin: state.origin.origin, ...state.selection, tunnelId: tunnel, repositoryId: target.repositoryId,
+    const probe = state.probe ?? await readProbe();
+    if (!probe) throw new NeedsAction('PROBE_CREDENTIAL', '公開経路の実観測に必要なprobe Service Tokenの資格がStateにない。無断で再発行しない', 'State復旧後にCloudflare収束（承認）からやり直す');
+    const edge = seam.createDeploymentEdge({ origin: state.origin.origin, ...state.selection, tunnelId: tunnel, repositoryId: target.repositoryId,
       authorPolicyId: values['author-policy-id'], ciPolicyId: observation.existing['cloudflare_zero_trust_access_policy.probe'],
       sshHostname: values['management-hostname'], sshPolicyId: observation.existing['cloudflare_zero_trust_access_policy.ssh'],
       tunnelTeamName: values['team-name'], publicProtocolEnabled: false, readToken: await cloudflare.token('observation'),
       workerToken: await cloudflare.token('publication'),
-      accessEnv: { CODEXIA_PUBLIC_ORIGIN: state.origin.origin, CODEXIA_ACCESS_CLIENT_ID: clientId, CODEXIA_ACCESS_CLIENT_SECRET: clientSecret } });
+      accessEnv: { CODEXIA_PUBLIC_ORIGIN: state.origin.origin, CODEXIA_ACCESS_CLIENT_ID: probe.clientId, CODEXIA_ACCESS_CLIENT_SECRET: probe.clientSecret } });
     state.edge = edge;
     return { ...host, edge: await edge.observeLifecycle({ backendExpected: host.host.backend?.state === 'running', ownerSetup: host.host.backend?.state === 'setup' }) };
   };
 
   const toolchain = async () => {
-    state.toolchain ??= await prepareToolchain({ supplyDirectory, downloadDirectory: path.join(serviceHome, '.cache/codexia-opentofu-supply'),
+    state.toolchain ??= await seam.prepareToolchain({ supplyDirectory, downloadDirectory: path.join(serviceHome, '.cache/codexia-opentofu-supply'),
       outputDirectory: path.join(serviceHome, '.local/share/codexia-opentofu') });
     return state.toolchain;
+  };
+
+  // The local first run needs no GitHub write access: the immutable Frontend release record is kept in the owner-only
+  // State directory (idempotent, never overwritten with different content). Recording it as a GitHub Release is a later,
+  // separately authorised step.
+  const recordLocalRelease = async release => {
+    const file = path.join(stateDirectory, 'frontend-release-record.json');
+    const text = JSON.stringify(release, null, 2) + '\n';
+    const existing = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (existing) {
+      assert.ok(existing.isFile() && fs.readFileSync(file, 'utf8') === text, 'A different Frontend release record already exists');
+      return;
+    }
+    fs.writeFileSync(file, text, { mode: 0o600, flag: 'wx' });
   };
 
   const baseEnvironment = { PATH: '/usr/local/bin:/usr/bin:/bin', HOME: serviceHome, LANG: 'C.UTF-8' };
@@ -178,17 +220,15 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
     const observeEdge = () => edge.observeLifecycle({ backendExpected: false, ownerSetup: true });
     const assertCurrentSource = async () => assertCheckoutMatchesRelease({ repositoryRoot, manifest: { mainSha: state.release.admission.main }, git: state.release.admission.git });
     const initial = admitted.mode === 'bootstrap';
-    const cert = admitted.certificate.producer;
     return (initial
-      ? initialFrontendPublisher({ edge, observeEdge, producer: { artifactDigest: admitted.frontend.archiveSha256, runId: cert.runId, producerAttempt: cert.attempt, artifactId: cert.artifactId },
-        recordRelease: async () => {}, assertCurrentSource })
+      ? initialFrontendPublisher({ edge, observeEdge, producer: admitted.frontend.producer, recordRelease: recordLocalRelease, assertCurrentSource })
       : normalFrontendPublisher({ edge, observeEdge: () => edge.observeLifecycle({ backendExpected: true }) }))({ admitted, lock });
   };
 
   const ports = {
     observe: observeWorld,
     ansible: { run: (...args) => ansibleRunner({ repositoryRoot, baseEnvironment,
-      inventory: inventory ??= localInventory({ scratch, target, serviceUser: os.userInfo().username, serviceHome }) }).run(...args) },
+      inventory: inventory ??= seam.localInventory({ scratch, target, serviceUser: os.userInfo().username, serviceHome }) }).run(...args) },
     lifecycle: lifecyclePort({ stateDirectory, quadletDirectory: path.join(serviceHome, '.config/containers/systemd'),
       lifecycleScript: path.join(repositoryRoot, 'deploy/ansible/lifecycle.mjs'), target, baseEnvironment }),
     publishFrontend: publisherFor,
@@ -197,23 +237,28 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
   return {
     clock, ui: ui2, target, stateDirectory, windowMinutes: Number(values['window-minutes'] ?? 60),
     allow: { update: values['allow-update'] ?? [], rotate: values['allow-rotate'] ?? [], delete: values['allow-delete'] ?? [] },
-    checkEnvironment: () => checkEnvironment({ repositoryRoot, serviceHome, stateDirectory, socketDirectory }),
+    checkEnvironment: () => seam.checkEnvironment({ repositoryRoot, serviceHome, stateDirectory, socketDirectory }),
     acquireRelease: async () => { const release = await acquireRelease(); cleanups.push(() => release.cleanup()); return release; },
     cloudflare, observeWorld, ports,
     get authSchemas() { return certifiedAuthSchemas(); },
     createPlan: input => planFromObservations(input),
-    engine: { runDeployment, withHostLock, changeInfrastructure, importObservedResources },
+    engine: { runDeployment, withHostLock, changeInfrastructure, importObservedResources, readSensitiveOutputs, withPrivateDirectory },
     infrastructure: {
-      variables: variables(), contract: loadContract(),
+      get variables() { return variables(); }, contract: loadContract(),
       observer: token => { const observer = observerFor(token); return { observe: target2 => observer.observe(target2), plannedImports: ({ observation, state: s }) => plannedImports({ observation, state: s, contract: loadContract() }) }; },
-      config: token => ({ serviceHome, socketDirectory, cliConfigFile: state.toolchain?.cliConfigFile, tofuBinary: state.toolchain?.tofuBinary, workingDirectory: hclDirectory, token }),
+      config: token => {
+        assert.ok(state.toolchain?.tofuBinary && state.toolchain?.cliConfigFile, 'OpenTofuツールチェーンが未準備（prepare前にOpenTofuは実行しない）');
+        return { serviceHome, socketDirectory, cliConfigFile: state.toolchain.cliConfigFile, tofuBinary: state.toolchain.tofuBinary, workingDirectory: hclDirectory, token };
+      },
       prepare: toolchain,
+      get connectorPin() { return connectorPin(); },
     },
+    rememberProbe: probe => { state.probe = probe; },
     dispose: async () => { for (const clean of cleanups.reverse()) { try { await clean(); } catch { /* best effort */ } } },
   };
 }
 
-export async function main(argv, io = { stdout: process.stderr }) {
+export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
   const ui = { notice: line => io.stdout.write(line + '\n') };
   let cli;
   try { cli = parseCli(argv); } catch (error) { ui.notice(`${error.message}\n${usage}`); return 2; }
@@ -224,10 +269,10 @@ export async function main(argv, io = { stdout: process.stderr }) {
       const serviceHome = cli.values['service-home'] ?? os.homedir();
       const checks = await checkEnvironment({ repositoryRoot, serviceHome, stateDirectory: cli.values['state-dir'] ?? path.join(serviceHome, '.local/state/codexia-deploy'),
         socketDirectory: cli.values['socket-dir'] ?? path.join(serviceHome, '.local/share/codexia-backup-postgres/socket') });
-      for (const check of checks) ui.notice(`[${check.status}] ${check.id}: ${check.detail}${check.status === 'OK' ? '' : ` → ${check.remedy}`}`);
-      return checks.every(check => check.status === 'OK') ? 0 : 2;
+      for (const check of checks) ui.notice(`[${check.status}] ${check.id}: ${check.detail}${check.status === 'OK' || check.status === 'PENDING' ? '' : ` → ${check.remedy}`}`);
+      return isEnvironmentReady(checks) ? 0 : 2;
     }
-    deps = await buildDeps(cli, { ui });
+    deps = await buildDeps(cli, { ui, stdin: io.stdin, seams });
     return await runLocalBootstrap({ command: cli.command, deps });
   } catch (error) {
     ui.notice(`失敗: ${error.message}`);

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -146,6 +147,32 @@ export function shippedEncryption(versionsTf) {
   return block;
 }
 
+const SENSITIVE = '[sensitive]';
+/** Replaces every value the plan marks sensitive (the mask mirrors the value's shape) so the digest never carries secrets. */
+const redactBySensitive = (value, mask) => {
+  if (mask === true) return SENSITIVE;
+  if (!mask || typeof mask !== 'object' || value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map((item, index) => redactBySensitive(item, mask[index]));
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, redactBySensitive(item, mask[key])]));
+};
+const canonical = value => Array.isArray(value) ? value.map(canonical)
+  : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
+
+/**
+ * The reviewable identity of one saved Plan: the approved target, the observed real resources it was made against and
+ * every concrete resource change (secrets redacted). An approval bound to this digest cannot authorise a different diff.
+ */
+export function planDigest({ plan, observation, approvedTarget }) {
+  const changes = (plan.resource_changes ?? []).filter(change => !(change.change?.actions ?? []).every(action => action === 'no-op')).map(change => ({
+    address: change.address, actions: change.change.actions,
+    before: redactBySensitive(change.change.before, change.change.before_sensitive),
+    after: redactBySensitive(change.change.after, change.change.after_sensitive),
+    unknown: change.change.after_unknown ?? null,
+  })).sort((a, b) => a.address < b.address ? -1 : 1);
+  const body = canonical({ target: approvedTarget, existing: observation.existing, absent: [...observation.absent].sort(), changes });
+  return createHash('sha256').update(JSON.stringify(body)).digest('hex');
+}
+
 export class PlanStopped extends Error {
   constructor(result) { super('OpenTofu plan was stopped by the ownership guard: ' + result.violations.map(v => v.code).join(', ')); this.result = result; }
 }
@@ -178,8 +205,9 @@ const asSet = value => value instanceof Set ? value : new Set(value ?? []);
  * Nothing is applied unless the Plan passed `plan-guard` with the caller's explicit per-address approvals, and a
  * State that is absent, undecryptable or retained as `errored.tfstate` stops before OpenTofu can change anything.
  */
-export async function changeInfrastructure(lock, config, { variables = {}, allow = {}, approvedTarget, observe, contract } = {}) {
+export async function changeInfrastructure(lock, config, { variables = {}, allow = {}, approvedTarget, observe, contract, confirm } = {}) {
   assert.ok(lock?.held?.(), 'An infrastructure change requires the host lock');
+  assert.equal(typeof confirm, 'function', 'An approval of the reviewed Plan is required before apply');
   assert.equal(typeof observe, 'function', 'An observer of the real resources is required');
   // The HCL identity is derived from the approved target; a caller cannot name a different Account or Zone.
   for (const [name, expected] of [['account_id', approvedTarget?.accountId], ['zone_id', approvedTarget?.zoneId]]) {
@@ -223,11 +251,14 @@ export async function changeInfrastructure(lock, config, { variables = {}, allow
     const review = guard(plan, { contract: rules, allowCreate: asSet(allow.create), allowUpdate: asSet(allow.update),
       allowRotate: asSet(allow.rotate), allowDelete: asSet(allow.delete) });
     if (review.verdict !== 'PASS') throw new PlanStopped(review);
+    // The approval is checked against the exact saved Plan about to be applied, under the same lock; a mismatch applies nothing.
+    const digest = planDigest({ plan, observation, approvedTarget });
+    if (!(await confirm({ digest, summary: review.summary, plan }))) return { status: 'NOT_APPROVED', digest, summary: review.summary };
     const applied = await run(['apply', '-input=false', planFile]);
     if (applied.code !== 0) throw new Error('OpenTofu apply failed; observe before any retry');
     const after = await run(['plan', '-input=false', '-detailed-exitcode'], vars);
     if (after.code !== 0) throw new Error('Re-observation after apply is not converged');
-    return { status: 'APPLIED', summary: review.summary };
+    return { status: 'APPLIED', digest, summary: review.summary };
   });
 }
 
@@ -237,8 +268,9 @@ export async function changeInfrastructure(lock, config, { variables = {}, allow
  * existence and id were observed and whose import ID carries that exact id → `tofu import` → the State must now match
  * the observation. Nothing is planned or applied here: residual differences go through `changeInfrastructure`.
  */
-export async function importObservedResources(lock, config, { variables = {}, approvedTarget, observation, imports } = {}) {
+export async function importObservedResources(lock, config, { variables = {}, approvedTarget, observation, imports, confirm } = {}) {
   assert.ok(lock?.held?.(), 'A State import requires the host lock');
+  assert.equal(typeof confirm, 'function', 'An approval of the import list is required before any import');
   assertObservationTarget({ approvedTarget, observation });
   assert.ok(Array.isArray(imports) || typeof imports === 'function', 'Invalid import list');
   assertStateCredentials(config.serviceHome);
@@ -273,12 +305,44 @@ export async function importObservedResources(lock, config, { variables = {}, ap
       assert.ok(importId.endsWith('/' + String(observation.existing[address])), `Import ID of ${address} does not carry the observed resource id`);
     }
     const pending = list.filter(({ address }) => !recorded.has(address));
+    // Approval of exactly the pending list, checked under the lock against the State just read; refusal imports nothing.
+    if (pending.length > 0 && !(await confirm({ pending: pending.map(({ address, importId }) => ({ address, importId })), observation }))) {
+      return { status: 'NOT_APPROVED', pending: pending.map(item => item.address) };
+    }
     for (const { address, importId } of pending) {
       const imported = await run(['import', '-input=false', ...vars, address, importId]);
       if (imported.code !== 0) throw new Error(`OpenTofu import of ${address} failed; observe before any retry`);
     }
     assertStateBoundToObservation({ state: pending.length === 0 ? before : await read(), observation });
     return { status: pending.length === 0 ? 'NOOP' : 'IMPORTED', imported: pending.map(item => item.address) };
+  });
+}
+
+const OUTPUT_NAMES = Object.freeze(['tunnel_token', 'service_token_credentials', 'access_aud', 'tunnel_id']);
+
+/**
+ * Read named outputs of the approved State (the only place the Tunnel credential and the probe Service Token secret
+ * exist after creation). Under the host lock; the values are returned in memory and never logged or written here.
+ * An output the State does not hold is absent from the result (never guessed or re-issued).
+ */
+export async function readSensitiveOutputs(lock, config, { names } = {}) {
+  assert.ok(lock?.held?.(), 'Reading State outputs requires the host lock');
+  assert.ok(Array.isArray(names) && names.length > 0 && names.every(name => OUTPUT_NAMES.includes(name)), 'Only the declared outputs may be read');
+  assertStateCredentials(config.serviceHome);
+  assertNoErroredState(config.workingDirectory);
+  return withPrivateDirectory('codexia-tofu-', async directory => {
+    const { env } = openSession(config, path.join(directory, 'data'));
+    const run = async args => {
+      const result = await execTofu({ lock, config, args, env });
+      assertNoErroredState(config.workingDirectory);
+      return result;
+    };
+    const init = await run(['init', '-input=false', '-lockfile=readonly']);
+    if (init.code !== 0) throw new Error('OpenTofu initialisation failed: ' + init.stderr.split('\n')[0]);
+    const read = await run(['output', '-json']);
+    if (read.code !== 0) throw new Error('State outputs are unreadable (missing database, key or credentials)');
+    const all = JSON.parse(read.stdout.trim() || '{}');
+    return Object.fromEntries(names.filter(name => all[name] && 'value' in all[name]).map(name => [name, all[name].value]));
   });
 }
 

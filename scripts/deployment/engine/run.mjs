@@ -128,10 +128,13 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
   const stageVerdicts = fresh => {
     const { state } = fresh;
     const secrets = fresh.host.topology?.secrets;
+    // R4 defers the management connector (it needs the credential of the approved IaC): every other host condition is
+    // complete when the host observation says so. Later routes observe H strictly and still require the connector.
+    const hostSettled = state.H === 'ready' || (state.H === 'partial' && fresh.host.topology?.hostReadyExceptConnector === true);
     return {
-      host: axisUnknown(state, ['H']) ? 'unknown' : state.H === 'ready' ? 'converged' : 'pending',
+      host: axisUnknown(state, ['H']) ? 'unknown' : hostSettled ? 'converged' : 'pending',
       secrets: secretNames.every(name => secrets?.[name] === true) ? 'converged' : 'pending',
-      base: axisUnknown(state, ['H', 'D']) ? 'unknown' : state.H === 'ready' && state.D === 'compatible' ? 'converged' : 'pending',
+      base: axisUnknown(state, ['H', 'D']) ? 'unknown' : hostSettled && state.D === 'compatible' ? 'converged' : 'pending',
       'auth-runtime': axisUnknown(state, ['A']) ? 'unknown' : state.A !== 'absent' ? 'converged' : 'pending',
     };
   };
