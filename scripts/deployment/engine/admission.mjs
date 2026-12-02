@@ -23,7 +23,8 @@ export function assertCertifiedFrontend({ archive, certifiedArchiveSha256, ident
     'Frontend identity is not bound to the certified source');
   assert.ok(identity.apiEpoch === backendIdentity.apiEpoch && (deployedUiEpoch === undefined || identity.apiEpoch === deployedUiEpoch),
     'Frontend and Backend API epochs differ');
-  return Object.freeze({ archiveSha256: certifiedArchiveSha256, identity });
+  // The verified bytes travel with the admission: publication uses this snapshot, never a later re-read.
+  return Object.freeze({ archiveSha256: certifiedArchiveSha256, identity, archive: Uint8Array.from(archive) });
 }
 
 /**
@@ -85,6 +86,7 @@ export async function admitCertifiedDeployment({ mode = 'update', target, certif
   }
   const certifiedFrontend = assertCertifiedFrontend({ ...frontend, backendIdentity: backend.identity, deployedUiEpoch });
   assertCertifiedSources({ backendSourceSha: backend.verifiedMainSha, frontendSourceSha: certifiedFrontend.identity.sourceSha, main, git });
+  assert.ok(mode !== 'bootstrap' || bootstrapRelease !== undefined, 'The bootstrap route requires a signed Bootstrap Release');
   const release = bootstrapRelease === undefined ? null
     : await assertBootstrapRelease({ release: bootstrapRelease, target: context,
       certifiedSourceSha: backend.identity.sourceSha, verifyRelease });

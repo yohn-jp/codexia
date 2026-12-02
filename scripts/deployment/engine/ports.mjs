@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { ansibleCommand } from './phases.mjs';
 import { publishInitialFrontend } from '../bootstrap/publish-frontend.mjs';
 
@@ -58,6 +59,9 @@ export function initialFrontendPublisher({ edge, observeEdge, producer, recordRe
     assert.equal(producer?.artifactDigest, admitted.frontend.archiveSha256, 'The producer receipt does not describe the admitted Frontend archive');
     const candidate = { identity: admitted.frontend.identity, artifactDigest: admitted.frontend.archiveSha256,
       runId: producer.runId, producerAttempt: producer.producerAttempt, artifactId: producer.artifactId };
-    return publishInitialFrontend({ edge, observed: await observeEdge(), candidate, context: admitted.target, assertCurrentSource, recordRelease });
+    // The bytes to publish are the verified snapshot, re-hashed immediately before publication.
+    const archive = admitted.frontend.archive;
+    assert.equal(createHash('sha256').update(archive).digest('hex'), admitted.frontend.archiveSha256, 'The Frontend archive changed after verification');
+    return publishInitialFrontend({ edge, observed: await observeEdge(), candidate, context: admitted.target, assertCurrentSource, recordRelease, archive });
   };
 }

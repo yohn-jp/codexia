@@ -108,7 +108,9 @@ function request(s, stateDirectory, overrides = {}) {
       ...(mode === 'update' ? { installed: { image: installedImage, identity: s.installedIdentity } } : {}),
       expectedMainSha: s.certificate.verifiedMainSha, ...(mode === 'bootstrap' ? {} : { deployedUiEpoch: 1 }),
       frontend: { archive: s.archive, certifiedArchiveSha256: s.archiveSha256, identity: s.frontendIdentity, certifiedSourceSha: s.frontendIdentity.sourceSha },
-      main: s.main, git: s.git },
+      main: s.main, git: s.git,
+      ...(mode === 'bootstrap' ? { bootstrapRelease: { archiveSha256: h('b') },
+        verifyRelease: async () => ({ archiveSha256: h('b'), sourceSha: s.certificate.identity.sourceSha, ...target }) } : {}) },
     preflight: { ...s.preflightBase, approved: s.approved },
     changes: phasesByMode[mode], approvals: [], previousRelease: mode === 'update' ? installedImage : null, stateDirectory, ...overrides };
 }
@@ -211,6 +213,47 @@ test('the bootstrap route needs neither a running Backend nor a deployed UI and 
     const upd = setup('update');
     try { await assert.rejects(run(upd.s, upd.state, [], undefined, { changes: { hostConfig: true } }), /only admitted for the bootstrap route/u); } finally { upd.cleanup(); }
   } finally { cleanup(); }
+});
+
+test('the bootstrap route requires a Bootstrap Release signed for the certified source', async () => {
+  for (const [name, patch, pattern] of [
+    ['missing release', admission => { delete admission.bootstrapRelease; delete admission.verifyRelease; }, /requires a signed Bootstrap Release/u],
+    ['no verifier', admission => { delete admission.verifyRelease; }, /unavailable/u],
+    ['another source', admission => { admission.verifyRelease = async () => ({ archiveSha256: h('b'), sourceSha: 'e'.repeat(40), ...target }); }, /not signed for the certified source/u],
+    ['another archive', admission => { admission.verifyRelease = async () => ({ archiveSha256: h('c'), sourceSha: admission.certificate.identity.sourceSha, ...target }); }, /not signed for the certified source/u],
+  ]) {
+    const { s, state, cleanup } = setup('bootstrap');
+    try {
+      const calls = [];
+      const bad = request(s, state); patch(bad.admission);
+      await assert.rejects(runDeployment({ request: bad, ports: ports(s, calls), clock: s.clock }), pattern, name);
+      assert.deepEqual(calls, [], name);
+    } finally { cleanup(); }
+  }
+});
+
+test('phases of one run proceed only from the state this run verified: own changes are the baseline, external changes are refused', async () => {
+  {
+    const { s, state, cleanup } = setup('bootstrap');
+    try {
+      const calls = [];
+      const result = await run(s, state, calls, undefined, { changes: { hostConfig: true, frontend: true } });
+      assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
+      assert.deepEqual(effects(calls), ['ansible:bootstrap:locked', 'frontend:locked']);
+    } finally { cleanup(); }
+  }
+  {
+    // another operator changes the Backend between this run's Frontend publication and its Backend deployment
+    const { s, state, cleanup } = setup();
+    try {
+      const calls = []; let flipped = false;
+      const result = await run(s, state, calls, { frontend: async () => { flipped = false; },
+        onObserve: n => { if (n >= 5 && !flipped && calls.includes('frontend:locked')) { flipped = true; s.world.host.backend = { ...s.world.host.backend, writer: { ...s.world.host.backend.writer, authMode: 'legacy' } }; } } });
+      assert.equal(result.phases.frontend, 'VERIFIED');
+      assert.notEqual(result.phases.backend, 'VERIFIED', JSON.stringify(result));
+      assert.equal(calls.includes('ansible:deploy:unlocked'), false, 'no deployment on top of an externally changed state');
+    } finally { cleanup(); }
+  }
 });
 
 test('a rejected Admission has no side effect: no observation, no stage, no host lock file', async () => {
