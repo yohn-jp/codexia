@@ -805,11 +805,15 @@ def observe():
         elif full:
             require(database.get("clusterId") == writer["database"]["clusterId"])
         base_unknown = facts["baseDrift"] or legacy_tunnel
-        publication_ready = (system_evidence["unitsMatch"] and system_evidence["gateState"] in ("open", "closed")
-                             and system_evidence["connectorActive"] and system_evidence["connectorReady"])
-        h = "drift" if drift or system_evidence["unitsDrift"] else "unknown" if base_unknown else "ready" if facts["hostReady"] and publication_ready and all(networks.values()) and all(volumes.values()) \
-            and all(secrets.values()) and containers["codexia-db"] and facts["baseEvidence"]["database"] \
-            and set(unit_hashes) == set(facts["quadlets"]) else "partial"
+        gate_ready = system_evidence["unitsMatch"] and system_evidence["gateState"] in ("open", "closed")
+        # Everything the host stage owns except the management connector, which the `connector` stage installs
+        # only after the approved Cloudflare IaC produced its credential.
+        core_ready = bool(facts["hostReady"] and gate_ready and all(networks.values()) and all(volumes.values())
+                          and all(secrets.values()) and containers["codexia-db"] and facts["baseEvidence"]["database"]
+                          and set(unit_hashes) == set(facts["quadlets"]))
+        connector_ready = bool(system_evidence["connectorActive"] and system_evidence["connectorReady"])
+        h = "drift" if drift or system_evidence["unitsDrift"] else "unknown" if base_unknown else "ready" if core_ready and connector_ready else "partial"
+        topology["hostReadyExceptConnector"] = core_ready and not drift and not system_evidence["unitsDrift"] and not base_unknown
         result = {**base, "H": h, "database": database, "backend": backend,
                   "transaction": transaction, "topology": topology}
         if recovery is not None:

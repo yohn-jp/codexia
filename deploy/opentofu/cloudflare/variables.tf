@@ -120,7 +120,7 @@ variable "worker_name" {
 }
 
 variable "service_token_purposes" {
-  description = "発行するAccess Service Tokenの用途。ローカル初回は空。後続のActions復旧時にだけ指定する。"
+  description = "発行するAccess Service Tokenの用途。ローカル初回は公開経路の実観測用に probe だけを指定する。ssh_* は後続のActions復旧時にだけ指定する。"
   type        = set(string)
   default     = []
   nullable    = false

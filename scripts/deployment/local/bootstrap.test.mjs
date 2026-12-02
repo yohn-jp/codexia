@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { migrationSetFingerprint } from '../../../packages/persistence-postgres/src/migration-set.ts';
+import { frontendOAuthConfigIdentity } from '../../build/frontend/oauth-config.mjs';
+import { zipOf } from '../engine/zip-fixture.mjs';
+import { buildDeps, main, parseCli } from './bootstrap.mjs';
+
+// The canonical entry (`main` → `buildDeps` → `runLocalBootstrap`) with only the external-process collaborators replaced.
+// Everything between them (lazy origin/variables, Account/Zone selection, observation wiring, plan, approvals) is real.
+const h = c => c.repeat(64); const digest = c => `sha256:${c.repeat(64)}`;
+const main40 = 'a'.repeat(40);
+const settings = { VITE_CODEXIA_OAUTH_ISSUER: 'https://example.test/api/auth', VITE_CODEXIA_OAUTH_CLIENT_ID: 'fixture-public-config',
+  VITE_CODEXIA_API_AUDIENCE: 'https://example.test/api', VITE_CODEXIA_OAUTH_DESKTOP_REDIRECT_URI: 'https://example.test/desktop' };
+const flags = ['--repository', 'yohn-jp/codexia', '--repository-id', '1450072993', '--owner-id', '405', '--management-hostname', 'ssh.example.test',
+  '--author-policy-id', '11111111-1111-4111-8111-111111111111', '--team-name', 'team', '--release-dir', '/unused', '--non-interactive'];
+
+function fixture() {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'boot-main-'));
+  const identity = { format: 'codexia-frontend-identity/v1', version: '0.1.2', sourceSha: main40, profile: 'full', apiEpoch: 1, oauthConfigIdentity: frontendOAuthConfigIdentity(settings) };
+  const archive = zipOf({ 'index.html': 'x', 'desktop/update-identity.json': JSON.stringify(identity) });
+  const archiveSha = createHash('sha256').update(archive).digest('hex');
+  const certificate = { format: 'codexia-backend-deployment-certificate/v1', verifiedMainSha: main40,
+    identity: { format: 'codexia-backend-identity/v1', version: '0.1.2', sourceSha: main40, profile: 'full', platform: 'linux/amd64',
+      migrationFingerprint: migrationSetFingerprint([{ version: '0001-initial.sql', checksum: h('b') }]), persistenceFormat: 1, apiEpoch: 1 },
+    image: `ghcr.io/yohn-jp/codexia-backend@${digest('f')}` };
+  const calls = [];
+  const seams = {
+    checkEnvironment: async () => [{ id: 'x', status: 'OK', detail: 'ok' }, { id: 'state.directory', status: 'PENDING', detail: '新規VM', remedy: '' }],
+    acquireBootstrapRelease: async () => ({ summary: { sourceSha: main40, backendImage: certificate.image, frontendSha256: archiveSha }, cleanup: async () => {},
+      admission: { certificate, expectedMainSha: main40, main: main40, git: {}, frontend: { archive, certifiedArchiveSha256: archiveSha, identity, certifiedSourceSha: main40 },
+        bootstrapRelease: { archiveSha256: h('b') }, verifyRelease: async () => ({}) } }),
+    loadCfApproval: async () => ({}),
+    prepareCfRuntime: async () => ({ cleanup: async () => {} }),
+    createCloudflareSession: () => ({
+      isAuthenticated: async () => true, login: async () => ({}), listAccounts: async () => [{ id: 'a'.repeat(32), name: 'acct' }],
+      listZones: async () => [{ id: 'b'.repeat(32), name: 'example.test' }], verifyTarget: async input => { calls.push(['verifyTarget', input]); return {}; },
+      issue: async ({ role }) => ({ role, token: `token-${role}` }), assertUsable: async () => {}, close: async () => ({ revoked: [], unknown: [] }) }),
+    createCloudflareObserver: ({ token, variables }) => {
+      calls.push(['observer', token, variables.product_hostname]);
+      return { observe: async target => ({ target, existing: {}, absent: ['cloudflare_zero_trust_tunnel_cloudflared.codexia'] }) };
+    },
+    localInventory: () => '/inventory.yml',
+    readAuthSchemaQuery: async () => 'select 1',
+    localHostObserver: () => ({ observe: async () => ({ host: { format: 'codexia-lifecycle-host/v1', hostId: h('a'), M: 'ready', observedAt: new Date().toISOString(),
+      transaction: null, topology: {}, H: 'absent', database: { state: 'absent', authState: 'absent' }, backend: { state: 'absent' } }, hostPinSha256: h('f'), authSchemaQuery: 'select 1' }) }),
+    prepareToolchain: async () => { calls.push(['toolchain']); return { tofuBinary: '/tofu', cliConfigFile: '/cli.tfrc' }; },
+  };
+  return { home, seams, calls, cleanup: () => fs.rmSync(home, { recursive: true, force: true }) };
+}
+
+const run = async (argv, seams, lines) => main(argv, { stdout: { write: line => lines.push(line) } }, seams);
+
+test('plan through the canonical entry reaches the plan with a lazily-derived origin, real selection and observation', async () => {
+  const f = fixture(); const lines = [];
+  try {
+    const status = await run(['plan', ...flags, '--service-home', f.home], f.seams, lines);
+    assert.equal(status, 0, lines.join(''));
+    const text = lines.join('');
+    assert.match(text, /認定Release検証済み/u);
+    assert.match(text, /対象: Account a{32} \/ Zone b{32}/u);
+    assert.match(text, /経路: .*R4|ホスト/u);
+    assert.deepEqual(f.calls.find(call => call[0] === 'observer').slice(1), ['token-observation', 'example.test'], 'the observer is wired lazily with the origin from the signed Frontend');
+    assert.ok(!f.calls.some(call => call[0] === 'toolchain'), 'plan never prepares or runs OpenTofu');
+  } finally { f.cleanup(); }
+});
+
+test('run without a grant stops at the approval with the exact grant to pass, and changes nothing', async () => {
+  const f = fixture(); const lines = [];
+  try {
+    const status = await run(['run', ...flags, '--service-home', f.home], f.seams, lines);
+    assert.equal(status, 2, lines.join(''));
+    assert.match(lines.join(''), /--approve r4@[a-f0-9]{64}/u);
+    assert.ok(!f.calls.some(call => call[0] === 'toolchain'));
+  } finally { f.cleanup(); }
+});
+
+test('OpenTofu configuration is unavailable until the toolchain is prepared, then carries the real binary and CLI config', async () => {
+  const f = fixture();
+  try {
+    const cli = parseCli(['plan', ...flags, '--service-home', f.home]);
+    const deps = await buildDeps(cli, { ui: { notice: () => {} }, seams: f.seams });
+    try {
+      assert.throws(() => deps.infrastructure.config('token'), /ツールチェーンが未準備/u);
+      await deps.infrastructure.prepare();
+      const config = deps.infrastructure.config('token');
+      assert.equal(config.tofuBinary, '/tofu');
+      assert.equal(config.cliConfigFile, '/cli.tfrc');
+      assert.throws(() => deps.infrastructure.variables, /origin|undefined|null/u, 'variables need the signed origin and are not evaluated eagerly');
+    } finally { await deps.dispose(); }
+  } finally { f.cleanup(); }
+});
+
+test('the connector unit and pinned release have one authority until the legacy CTL copy is retired', () => {
+  const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../..');
+  const canonical = fs.readFileSync(path.join(root, 'deploy/systemd/codexia-cloudflared.service'));
+  assert.ok(canonical.equals(fs.readFileSync(path.join(root, 'cmd/codexiactl/assets/codexia-cloudflared.service'))), 'the CTL asset must stay byte-identical until Phase E removes it');
+  const vars = fs.readFileSync(path.join(root, 'deploy/ansible/repository-vars.yml'), 'utf8');
+  const go = fs.readFileSync(path.join(root, 'cmd/codexiactl/cloudflare_connector.go'), 'utf8');
+  assert.equal(/codexia_connector_binary_sha256: ([a-f0-9]{64})/u.exec(vars)[1], /cloudflareConnectorSHA256\s*=\s*"([a-f0-9]{64})"/u.exec(go)[1]);
+  const play = fs.readFileSync(path.join(root, 'deploy/ansible/base-runtime.yml'), 'utf8');
+  assert.match(fs.readFileSync(path.join(root, 'deploy/ansible/prepare-api-gate.yml'), 'utf8'), /codexia_connector_deferred/u);
+  assert.ok(play.includes('prepare-api-gate.yml'));
+});

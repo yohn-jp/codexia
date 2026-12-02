@@ -157,7 +157,7 @@ STATEMENT: >>>
 | State DB・資格 | `deploy/ansible/state-backend.yml`・`provision-state-database.sql`・`state-backend-files.py` | 既存Ansibleの `base` 段階がPostgreSQL検証後に収束する |
 | 受入 | `scripts/verification/infrastructure/state-backend-acceptance.mjs` | 出荷物と共通配備エンジンのOpenTofu実行（`engine/tofu.mjs`・`engine/lock.mjs`）を実PostgreSQL 17と実OpenTofuで検証する |
 
-**入力（identity）。** `account_id`・`zone_id`・`repository_id`・`team_name`・`product_hostname`・`management_hostname`・`author_policy_id` は既定値を持たず、運用者が承認し認定sourceと照合した値だけをBootstrapが渡す。資源識別子・hostname・資格をHCLに複製しない。経路とpathは認定sourceの `deploy/cloudflare/ui-routes.json`・`identity-probes.json`・`public-protocol-paths.json` を `contract_directory`（既定はリポジトリの正本）から読む。`public_protocol_enabled`（既定false）は承認された遷移でのみtrueにし、`service_token_purposes`（`probe`・`ssh_bootstrap`・`ssh_production` の部分集合。既定は空）はActions復旧時にだけ指定する。`tunnel_name`・`worker_name`・`product_service`・`management_service` は既存の契約値を既定とする。
+**入力（identity）。** `account_id`・`zone_id`・`repository_id`・`team_name`・`product_hostname`・`management_hostname`・`author_policy_id` は既定値を持たず、運用者が承認し認定sourceと照合した値だけをBootstrapが渡す。資源識別子・hostname・資格をHCLに複製しない。経路とpathは認定sourceの `deploy/cloudflare/ui-routes.json`・`identity-probes.json`・`public-protocol-paths.json` を `contract_directory`（既定はリポジトリの正本）から読む。`public_protocol_enabled`（既定false）は承認された遷移でのみtrueにし、`service_token_purposes`（`probe`・`ssh_bootstrap`・`ssh_production` の部分集合。既定は空）は、ローカル初回では公開経路の実観測用に `probe` だけを指定し、`ssh_*` はActions復旧時にだけ指定する。`tunnel_name`・`worker_name`・`product_service`・`management_service` は既存の契約値を既定とする。
 
 **実行環境。** OpenTofuは子プロセスとして次の環境だけで起動する。`PG_CONN_STR`（`postgres://codexia_state@/tofu_state?host=<Unix Socketディレクトリ>&sslmode=disable`。パスワードを含めない）、`PGPASSFILE`（`<service home>/.config/codexia-opentofu/state.pgpass`）、`TF_VAR_state_passphrase_file`（同ディレクトリの `state.passphrase`。全サブコマンドで必要）、`TF_CLI_CONFIG_FILE`（供給検証済みのファイルシステムミラー）、`CLOUDFLARE_API_TOKEN`（cfが発行した一時Token。HCL・変数・State・argvに置かない）、`TF_IN_AUTOMATION=1`、一時的な `TF_DATA_DIR`。Bootstrapは起動前にPGPASSFILEとpassphraseの存在・所有者・mode（0600）・親ディレクトリ（0700）を確認する。passphrase欠損は固定版でpanicになり得る。
 
@@ -289,8 +289,8 @@ STATEMENT: >>>
 
 | 責務 | 配置 | 契約 |
 | --- | --- | --- |
-| 環境確認 | `environment.mjs` | 読取りのみ。非root、Node、Ansible、Podman、flock、State資格、Unix Socketを確認し、不足は理由と次の操作を日本語で示す |
-| 認定Release | `release.mjs` | 署名付きManifest（`codexia-bootstrap-release/v1`）の署名・sha256・repository/owner identity・Backend OCI digest・Frontend archiveを検証し、作業ツリーが署名済みmainと一致しない場合は停止する。検証器の省略はできず、取得したFrontend archiveのバイト列をそのままエンジンへ渡す |
+| 環境確認 | `environment.mjs` | 読取りのみ。非root、Node.js 24以上（`package.json` の `engines` と同一）、Ansible、Podman、flock、State資格、Unix Socket、状態ディレクトリを確認し、不足は理由と次の操作を日本語で示す。新規VMでState資格・Unix Socket・状態ディレクトリがすべて未作成の場合だけ `PENDING`（後続の承認済みhost/base段階が作る。阻害要因ではない）とし、一部だけ存在する・所有者やmodeが不正・確認できないものは停止する（既存State喪失・異常でfail closed） |
+| 認定Release | `release.mjs` | 署名付きManifest（`codexia-bootstrap-release/v1`。Frontendの生成元 `producer`＝workflow run・attempt・artifact IDを含み、その `artifactDigest` はarchiveのsha256と一致しなければならない。Backend生成元からの代用はしない）の署名・sha256・repository/owner identity・Backend OCI digest・Frontend archiveを検証し、作業ツリーが署名済みmainと一致しない場合は停止する。検証器の省略はできず、取得したFrontend archiveのバイト列をそのままエンジンへ渡す |
 | cf実行環境 | `cf-runtime.mjs` | 固定版cfの供給元・署名検証、隔離プロファイル、固定版のrelease candidateとOAuth資格の平文保存に対する承認記録（`deploy/opentofu/supply/cf-approval.json`）。承認が記録されるまでcfを起動できない。承認は実装者が代行しない |
 | 認証・資格 | `cloudflare-session.mjs` | `cf auth login --device`、Account/Zone実観測、用途別の最小権限・有限期限Account API Token、検証、失効。OAuth内部資格の読取りと手動Token貼付は存在しない。終了時に発行した全Tokenを失効し、確認できないものは未知として報告する |
 | 実資源観測・import | `cloudflare-observer.mjs` | 読取専用のCloudflare観測。同定が複数・不明・別ownershipなら停止する。不在と観測失敗を区別する |
@@ -298,7 +298,11 @@ STATEMENT: >>>
 | 承認 | `approvals.mjs` | 承認は対象のdigestに拘束される。対話は表示したdigestの先頭8桁の入力、非対話は `--approve <gate>@<digest>` の完全一致だけで、包括承認はない |
 | 制御 | `session.mjs` | 環境確認 → Release検証 → 対象確認 → 実観測 → Plan提示 → 単一段階の承認 → エンジン実行 → 結果（`VERIFIED`・`FAILED`・`UNKNOWN`・`NOT_RUN`）と次の操作 |
 
-段階の承認は混用しない。R4の承認でR5を、R5の承認でR6を実行しない。各段階は新しい実観測から作った別のPlanとdigestで承認する。実行後に次の段階が観測されても自動で続行せず、運用者が再度起動する。R6は実際に観測したOwner登録済みの状態でのみ計画され、承認ウィンドウを伴う。Cloudflare資源の収束は `cloudflare-change` として別に承認し、host lockの下でエンジンのOpenTofu取引（既存資源のimport → 保存Plan → 計画審査 → 同一Planのapply → 再観測）だけで実行する。通常更新（R8）はインフラ変更が不要ならOpenTofuを実行しない。
+段階の承認は混用しない。R4の承認でR5を、R5の承認でR6を実行しない。各段階は新しい実観測から作った別のPlanとdigestで承認する。実行後に次の段階が観測されても自動で続行せず、運用者が再度起動する。R6は実際に観測したOwner登録済みの状態でのみ計画され、承認ウィンドウを伴う。**R4の実行順序（新規VMで成立する依存順）。** (1) host・secrets・base: Host設定、秘密、PostgreSQL 17、State用DB・role・暗号資格まで（公開connectorの検証だけを `codexia_connector_deferred` で後段へ送る。閉じた公開gateは従来どおりこの段で配置する）。(2) Cloudflare収束: State DBが存在する状態で、承認済みのCloudflare HCL（OpenTofu）。(3) connector: 承認済みStateのoutput（`tunnel_token`）だけを0600の一時ファイル経由でAnsible `connector` 段階へ渡し、固定版cloudflaredと正規unitを配置・起動し、readinessと公開経路を検証する。各段はhost lockの下で別取引とし、host lock → State lockの順を守る。host観測は (1) 完了時点で `topology.hostReadyExceptConnector` を示し、エンジンのR4は connector 以外が収束していればhost-config段を完了とみなす（R5以降はconnectorを含む `H=ready` を厳密に要求する）。中断後の再実行は実観測から始まり、収束済みの段（Ansible・Cloudflare）は再実行されない。
+
+**Cloudflare承認の拘束。** `cloudflare-adopt`（既存資源のState取込み）の承認は対象Account/Zoneとholdした時点のState・観測から導出した取込みリスト（アドレスとimport ID）のdigestに、`cloudflare-change`（apply）の承認は対象・観測した実資源・具体的な差分（秘密値は伏せる）を含む保存Planのdigest（`planDigest`）に拘束する。digestはhost lockの下で同じ保存Planから再計算し、承認時と異なれば何も適用せず停止する。digestはlock下の保存Planからしか得られないため、この2つの承認はhost lockを保持したまま問い合わせる（拒否・不一致では何も変更せずlockを解放する）。
+
+**probe Service Token。** ローカル初回のIaCは `service_token_purposes=["probe"]` を指定し、公開経路の実観測に使うAccess probe資格を発行する。資格は承認済みStateのoutputだけから読み、画面・argv・環境変数・ファイルに出さずメモリ内で観測に渡す。Stateにoutputがない（State喪失後に既存Tokenだけが残る等）場合は無断で再発行せず停止し、承認付きのローテーションを案内する。通常更新（R8）はインフラ変更が不要ならOpenTofuを実行しない。
 
 状態は永続台帳に持たない。中断後の再実行は常に実観測から始まり、収束済みの段階はスキップされる。cfのOAuthプロファイルと一時Tokenは処理ごとの隔離領域にあり、終了時に失効・消去される。
 <<<

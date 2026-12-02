@@ -1,0 +1,57 @@
+---
+- name: Require the Codexia-managed management Tunnel service unit
+  become: true
+  become_user: root
+  ansible.builtin.stat:
+    path: /etc/systemd/system/codexia-cloudflared.service
+    follow: false
+    checksum_algorithm: sha256
+    get_mime: false
+    get_attributes: false
+  register: base_runtime_cloudflared_unit
+
+- name: Require the Codexia-managed management Tunnel unit to match the canonical source
+  ansible.builtin.assert:
+    that:
+      - base_runtime_cloudflared_unit.stat.exists
+      - base_runtime_cloudflared_unit.stat.isreg | default(false)
+      - not (base_runtime_cloudflared_unit.stat.islnk | default(false))
+      - base_runtime_cloudflared_unit.stat.pw_name == 'root'
+      - base_runtime_cloudflared_unit.stat.gr_name == 'root'
+      - base_runtime_cloudflared_unit.stat.mode == '0644'
+      - base_runtime_cloudflared_unit.stat.checksum == (lookup('ansible.builtin.file', repo_root + '/deploy/systemd/codexia-cloudflared.service', rstrip=false) | hash('sha256'))
+    fail_msg: Codexia management Tunnel unit is missing or differs from the reviewed source; publication remains unchanged.
+
+- name: Verify the installed management cloudflared binary version
+  become: true
+  become_user: root
+  ansible.builtin.command:
+    argv: [/usr/bin/cloudflared, version]
+  register: base_runtime_cloudflared_version
+  changed_when: false
+  failed_when: >-
+    base_runtime_cloudflared_version.rc != 0 or
+    base_runtime_cloudflared_version.stdout is not match('^cloudflared version 2026\\.11\\.0(?: |$)')
+
+- name: Require the independently managed Tunnel connector to remain active
+  become: true
+  become_user: root
+  ansible.builtin.command:
+    argv: [systemctl, is-active, codexia-cloudflared.service]
+  register: base_runtime_cloudflared_active
+  changed_when: false
+  failed_when: base_runtime_cloudflared_active.rc != 0 or base_runtime_cloudflared_active.stdout != 'active'
+
+- name: Verify the management Tunnel readiness endpoint
+  ansible.builtin.uri:
+    url: http://127.0.0.1:2000/ready
+    method: GET
+    status_code: 200
+    return_content: false
+    use_proxy: false
+  register: base_runtime_cloudflared_ready
+  changed_when: false
+  retries: 12
+  delay: 5
+  until: base_runtime_cloudflared_ready.status == 200
+
