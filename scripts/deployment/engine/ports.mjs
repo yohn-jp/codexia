@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import { readArtifactFiles } from '../../ci/evidence/artifact-zip.mjs';
 import { ansibleCommand } from './phases.mjs';
 import { publishInitialFrontend } from '../bootstrap/publish-frontend.mjs';
 
@@ -25,6 +27,20 @@ export function ansibleRunner({ binary = 'ansible-playbook', repositoryRoot, inv
   };
 }
 
+
+/**
+ * The files the Worker receives are exactly the verified archive's files: the ZIP is re-hashed immediately before use,
+ * read in memory, and its embedded identity must be the admitted Frontend identity.
+ */
+async function verifiedAssets(admitted) {
+  const archive = Buffer.from(admitted.frontend.archive);
+  assert.equal(createHash('sha256').update(archive).digest('hex'), admitted.frontend.archiveSha256, 'The Frontend archive changed after verification');
+  const assets = await readArtifactFiles(archive);
+  const identityFile = assets.get('desktop/update-identity.json');
+  assert.ok(identityFile && isDeepStrictEqual(JSON.parse(identityFile.toString('utf8')), admitted.frontend.identity),
+    'The Frontend archive does not contain the admitted identity');
+  return assets;
+}
 
 const regularFile = file => fs.lstatSync(file, { throwIfNoEntry: false })?.isFile() === true;
 
@@ -59,10 +75,8 @@ export function initialFrontendPublisher({ edge, observeEdge, producer, recordRe
     assert.equal(producer?.artifactDigest, admitted.frontend.archiveSha256, 'The producer receipt does not describe the admitted Frontend archive');
     const candidate = { identity: admitted.frontend.identity, artifactDigest: admitted.frontend.archiveSha256,
       runId: producer.runId, producerAttempt: producer.producerAttempt, artifactId: producer.artifactId };
-    // The bytes to publish are the verified snapshot, re-hashed immediately before publication.
-    const archive = admitted.frontend.archive;
-    assert.equal(createHash('sha256').update(archive).digest('hex'), admitted.frontend.archiveSha256, 'The Frontend archive changed after verification');
-    return publishInitialFrontend({ edge, observed: await observeEdge(), candidate, context: admitted.target, assertCurrentSource, recordRelease, archive });
+    const assets = await verifiedAssets(admitted);
+    return publishInitialFrontend({ edge, observed: await observeEdge(), candidate, context: admitted.target, assertCurrentSource, recordRelease, assets });
   };
 }
 
@@ -73,12 +87,11 @@ export function initialFrontendPublisher({ edge, observeEdge, producer, recordRe
  */
 export function normalFrontendPublisher({ edge, observeEdge }) {
   return async ({ admitted }) => {
-    const archive = admitted.frontend.archive;
-    assert.equal(createHash('sha256').update(archive).digest('hex'), admitted.frontend.archiveSha256, 'The Frontend archive changed after verification');
+    const assets = await verifiedAssets(admitted);
     const artifactDigest = 'sha256:' + admitted.frontend.archiveSha256;
     const observed = await observeEdge();
     assert.ok(observed?.backend && observed.deployment?.versionId, 'An ordinary Frontend update requires a running Backend and an existing Worker version');
-    const staged = await edge.stage({ previousVersionId: observed.deployment.versionId, artifactDigest, archive });
+    const staged = await edge.stage({ previousVersionId: observed.deployment.versionId, artifactDigest, assets });
     await edge.deployNormalVersion({ observed, staged, artifactDigest });
     return { deployed: true };
   };
