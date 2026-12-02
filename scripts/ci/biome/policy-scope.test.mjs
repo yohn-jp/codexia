@@ -6,7 +6,10 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-const fixtureRoot = mkdtempSync(path.join(os.tmpdir(), 'biome-policy-scope-'));
+// The dedicated Biome task requires the pinned binary before running these
+// fixtures. The independent root unit task does not install Biome.
+const available = spawnSync('biome', ['--version'], { encoding: 'utf8' }).status === 0;
+let fixtureRoot;
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 const pluginPath = path.join(scriptDirectory, 'plugins/no-render-ref-write.grit');
 const checkPath = path.join(scriptDirectory, 'check.mjs');
@@ -43,8 +46,8 @@ function writeConfig(withPolicy) {
   execFileSync('biome', ['format', '--write', 'biome.json'], { cwd: fixtureRoot, stdio: 'ignore' });
 }
 
-test('policy-only changes run full configured rules while ordinary source checks stay changed-file scoped', t => {
-  assert.equal(spawnSync('biome', ['--version'], { encoding: 'utf8' }).status, 0, 'Pinned Biome must be available');
+test('policy-only changes run full configured rules while ordinary source checks stay changed-file scoped', { skip: !available }, t => {
+  fixtureRoot = mkdtempSync(path.join(os.tmpdir(), 'biome-policy-scope-'));
   t.after(() => rmSync(fixtureRoot, { recursive: true, force: true }));
 
   mkdirSync(path.join(fixtureRoot, 'src'), { recursive: true });
@@ -115,7 +118,7 @@ test('policy-only changes run full configured rules while ordinary source checks
   assert.ok(ruleIds.includes('plugin'), 'SARIF should contain the GritQL plugin diagnostic');
 });
 
-test('configured HTML source is selected by the pinned CLI while full support and formatting stay disabled', () => {
+test('configured HTML source is selected by the pinned CLI while full support and formatting stay disabled', { skip: !available }, () => {
   const result = spawnSync('biome', ['ci', 'app/index.html', '--verbose', '--colors=off', '--reporter=summary'], {
     encoding: 'utf8',
   });
@@ -143,7 +146,7 @@ test('the source inventory admits build and HTML inputs while excluding generate
   assert.ok(!includes.includes('**/*'), 'The inventory must not expand to every repository file');
 });
 
-test('configured build scripts are selected by the pinned CLI', () => {
+test('configured build scripts are selected by the pinned CLI', { skip: !available }, () => {
   const fixture = path.resolve('scripts/build/__biome-scope-fixture.mjs');
   writeFileSync(fixture, 'export const scopeFixture = true;\n');
   try {
