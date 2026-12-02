@@ -203,6 +203,9 @@
   environment:
     HOME: "{{ lookup('ansible.builtin.env', 'HOME') }}"
     PATH: "{{ lookup('ansible.builtin.env', 'PATH') }}"
+    CODEXIA_TARGET_REPOSITORY: "{{ codexia_target_repository }}"
+    CODEXIA_TARGET_REPOSITORY_ID: "{{ codexia_target_repository_id }}"
+    CODEXIA_TARGET_OWNER_ID: "{{ codexia_target_owner_id }}"
   register: codexia_deployment_admission
   changed_when: false
   no_log: true
