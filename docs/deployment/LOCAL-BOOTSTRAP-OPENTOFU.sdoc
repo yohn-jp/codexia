@@ -155,7 +155,7 @@ STATEMENT: >>>
 | 供給検証 | `scripts/infrastructure/opentofu/supply.mjs` | 取得・検証・ミラー配置（[LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-supply, 供給と検証]） |
 | 計画審査 | `scripts/infrastructure/opentofu/plan-guard.mjs` | `tofu show -json` が出す計画の所有境界審査。承認・apply・State変更は行わない |
 | State DB・資格 | `deploy/ansible/state-backend.yml`・`provision-state-database.sql`・`state-backend-files.py` | 既存Ansibleの `base` 段階がPostgreSQL検証後に収束する |
-| 受入 | `scripts/verification/infrastructure/state-backend-acceptance.mjs` | 出荷物と共通配備エンジンのOpenTofu実行（`engine/tofu.mjs`・`engine/host-lock.mjs`）を実PostgreSQL 17と実OpenTofuで検証する |
+| 受入 | `scripts/verification/infrastructure/state-backend-acceptance.mjs` | 出荷物と共通配備エンジンのOpenTofu実行（`engine/tofu.mjs`・`engine/lock.mjs`）を実PostgreSQL 17と実OpenTofuで検証する |
 
 **入力（identity）。** `account_id`・`zone_id`・`repository_id`・`team_name`・`product_hostname`・`management_hostname`・`author_policy_id` は既定値を持たず、運用者が承認し認定sourceと照合した値だけをBootstrapが渡す。資源識別子・hostname・資格をHCLに複製しない。経路とpathは認定sourceの `deploy/cloudflare/ui-routes.json`・`identity-probes.json`・`public-protocol-paths.json` を `contract_directory`（既定はリポジトリの正本）から読む。`public_protocol_enabled`（既定false）は承認された遷移でのみtrueにし、`service_token_purposes`（`probe`・`ssh_bootstrap`・`ssh_production` の部分集合。既定は空）はActions復旧時にだけ指定する。`tunnel_name`・`worker_name`・`product_service`・`management_service` は既存の契約値を既定とする。
 
@@ -241,25 +241,29 @@ TITLE: 共通配備エンジン契約（実行元非依存）
 [TEXT]
 MID: ad0f2026120200000000000000000002
 STATEMENT: >>>
-共通配備エンジンは `scripts/deployment/engine/` に置く。ローカルBootstrap、既存のAnsible Playbook、現行のActions Workflowおよび将来のActions管理経路は、同じ入力契約でこのエンジンを呼ぶ。エンジンは**Admission、排他、実行順序、状態遷移、失敗判定、再開・復旧**だけを所有し、構成管理・Cloudflare資源・Worker Versionの実装は持たない。独自のState管理、分散ロック、Cloudflare CRUD、汎用リトライを置かない。
+共通配備エンジンは `scripts/deployment/engine/` に置く。ローカルBootstrap、既存のAnsible Playbook、現行のActions Workflowおよび将来のActions管理経路は、同じ入力契約でこのエンジンを呼ぶ。エンジンは**Admission、Preflight承認、排他、実行順序、状態遷移、失敗判定、再開・復旧**を所有し、構成管理・Cloudflare資源・Worker Versionの実装は持たない。独自のState管理、分散ロック、Cloudflare CRUD、汎用リトライを置かない。
 
 | 責務 | 配置 | 所有する内容 | 所有しない内容 |
 | --- | --- | --- | --- |
+| 正規入口 | `engine/run.mjs` の `runDeployment` | Admission → Preflight → 段階ごとの排他取引 → 再観測 → 判定を一本の経路で強制する | 観測・Ansible実行・Worker公開の低水準I/O（ポートとして受け取る） |
 | 入力契約 | `engine/target.mjs` | 配備対象 `{repository, repositoryId, ownerId}` の明示入力。中立な `CODEXIA_TARGET_*` からの変換 | GitHub Actionsの環境変数・認証・成果物取得・Environment・Workflow出力 |
-| Admission | `engine/admission.mjs` | 既存の `admission/validate.mjs` による証明書・Backend OCI digest・互換性の検証、Frontend archiveのsha256照合とidentity・source・API epoch拘束、Bootstrap Release検証結果とsourceの照合 | 署名方式そのもの（検証器を注入して受け取る）、成果物の取得 |
-| 排他 | `engine/host-lock.mjs` | 既存 `host.lock`（`flock -xn`、所有者限定の通常ファイル）の取得・観測・解放待ち | ロックの二重実装（`lifecycle.mjs` と同一ファイル・同一意味） |
-| OpenTofu実行 | `engine/tofu.mjs` | 起動前のState資格検証、閉じた子プロセス環境、host lock配下での実行、出力の秘匿、`errored.tfstate` の保護、退避State復旧条件の判定 | `init`・`plan`・`apply` の意味、計画審査（`plan-guard.mjs`）、HCL |
+| Admission | `engine/admission.mjs` | 既存 `admission/validate.mjs` による証明書・Backend OCI digest・互換性の検証、Frontend archiveのsha256照合とidentity・API epoch拘束、各成分のsourceが保護mainで最新であること（`release/components/source-selection.mjs`）、Bootstrap Release検証結果とsourceの照合 | 署名方式そのもの（検証器を注入して受け取る）、成果物の取得 |
+| Preflight | `preflight/observe.mjs`・`preflight/plan.mjs`・`engine/backend-admission.mjs` | 新しい観測からの計画再生成、承認済み計画との完全一致、初回有効化・採用・復旧の厳密な承認検査（Actions用 `activate-backend.mjs` も同じ関数を使う） | Actions固有の取得・出力 |
+| 排他 | `engine/lock.mjs` | 既存 `host.lock` を取引全体で保持する（`lifecycle.mjs` と同じ開いたファイル記述のflock継承）。他の保持者は副作用なしで拒否する | ロックの二重実装（同一ファイル・同一意味） |
+| OpenTofu | `engine/tofu.mjs` の `changeInfrastructure`・`recoverErroredState` | State資格・State可用性・鍵の確認、保存Plan、`plan-guard`、承認アドレス単位の許可、同一Planのapply、再観測を一つの取引で強制 | 低水準実行の公開、`init`・`plan` の意味、計画審査の判定（`plan-guard.mjs`）、HCL |
 | 段階制御 | `engine/phases.mjs` | 段階の選択と順序、Ansible段階の `host → secrets → base` 固定、観測先行の実行、Lifecycle journalと実状態の整合 | Ansible・Worker・Lifecycleの実体（既存実装を呼ぶ） |
 
-**入力契約。** エンジンは `process.env` と `GITHUB_*` を読まない。Admissionの入力は、配備対象、認定証明書、観測した現行Backend identity、検証済みmain SHA、配備済みUI epoch、Frontend archiveのバイト列と認定digest・identity・認定source、必要なら署名検証器を伴うBootstrap Releaseである。同じ入力は実行元にかかわらず同じ判定と状態遷移を返す。Ansibleの `validate.mjs --admit` は `CODEXIA_TARGET_REPOSITORY`・`CODEXIA_TARGET_REPOSITORY_ID`・`CODEXIA_TARGET_OWNER_ID` を読み、Playbookが同じ値を明示的に渡す。Actions固有の取得・認証・出力は各Workflow側の薄いアダプターに残し、判定を持たない。
+**入力契約。** エンジンは `process.env` と `GITHUB_*` を読まない。Admissionの入力は、配備対象、認定証明書、観測した現行Backend identity、検証済みmain SHA、保護main、source履歴（`git` ポート）、配備済みUI epoch、Frontend archiveのバイト列と認定digest・identity・認定source、必要なら署名検証器を伴うBootstrap Releaseである。同じ入力は実行元にかかわらず同じ判定と状態遷移を返す。Ansibleの `validate.mjs --admit` は `CODEXIA_TARGET_REPOSITORY`・`CODEXIA_TARGET_REPOSITORY_ID`・`CODEXIA_TARGET_OWNER_ID` を読み、Playbookが同じ値を明示的に渡す。Actions固有の取得・認証・出力は各Workflow側の薄いアダプターに残し、判定を持たない。
 
-**Admission。** 不一致・欠損・改ざん・未認定は例外で安全停止し、継続や代替を行わない。mutable tagのBackend参照、認定digestと異なるFrontend archive、Full以外のFrontend、Backendと異なるAPI epoch、認定sourceと異なるFrontend identity、検証器がない・主張が一致しないBootstrap Releaseを拒否する。VM上の製品ビルド、未認定成果物へのフォールバック、GitHub APIへの接続を必須としない。
+**Admission。** 不一致・欠損・改ざん・未認定は例外で安全停止し、副作用（観測・ロック取得・段階実行）より前に拒否する。mutable tagのBackend参照、認定digestと異なるFrontend archive、Full以外のFrontend、Backendと異なるAPI epoch、認定sourceと異なるFrontend identity、検証器がない・主張が一致しないBootstrap Releaseを拒否する。Backendの認定sourceとFrontendの認定sourceは同一である必要はないが、各成分は保護mainの第一親履歴上にあり、その成分の入力が後続のmainで変更されていない（置換されていない）場合に限り組として認める。無関係なsourceの組は拒否する。VM上の製品ビルド、未認定成果物へのフォールバック、GitHub APIへの接続を必須としない。
 
-**排他と順序。** OpenTofuは `flock -xn` で既存host lockを取得してから起動し、取得できなければOpenTofuを起動せずStateにも触れない（終了コード75）。順序は host lock → State lock。`flock` は子を生成して待つため、tofuが `SIGKILL` されても継承した記述子を持つ孤児子プロセスがhost lockを保持し続ける。エンジンは他の実行を拒否し、孤児の終了を観測（上限付きポーリング）してから再開する。PostgreSQLの再起動でState lockが失われてもhost lockが拒否を続ける。AnsibleのPlaybookと `lifecycle.mjs` はhost lockを内部で取得するため、エンジンは入れ子にしてロックを保持しない。通常のアプリケーション更新は `frontend`・`backend` 段階だけを選び、OpenTofuは独立した承認（`cloudflare-change`）がある場合に限り実行する。
+**排他の所有。** エンジンはOpenTofu取引（観測→計画→審査→適用→再観測）、host-config段階（Ansible `host → secrets → base`）、Frontend公開の各取引の全体をhost lockで保護する。`deploy` 段階は `lifecycle.mjs` が取引全体のhost lockを所有するため、エンジンは保持せず入れ子にしない。バックアップruntimeの段階はhost lockを内部で取得するためエンジン段階に含めない。ロックは子プロセスへ記述子9として継承されるので、tofuが `SIGKILL` されても孤児子プロセスが終了するまで他の実行は拒否される。順序は host lock → State lock。PostgreSQLの再起動でState lockが失われてもhost lockが拒否を続ける。通常のアプリケーション更新は `frontend`・`backend` 段階だけを選び、OpenTofuは独立した承認（`cloudflare-change`）がある場合に限り実行する。
 
-**資格情報。** Cloudflare一時tokenはOpenTofu子プロセスの `CLOUDFLARE_API_TOKEN` にだけ置く。子の環境は `PATH`・`HOME`（一時）・`PG_CONN_STR`・`PGPASSFILE`・`TF_VAR_state_passphrase_file`・`TF_CLI_CONFIG_FILE`・`TF_DATA_DIR`・`TF_IN_AUTOMATION`・`CLOUDFLARE_API_TOKEN` に限り、呼出し元の環境（GitHub・`CLOUDFLARE_*`・`PG*`・`TF_*`）を継承しない。`PGPASSFILE`・パスフレーズは起動前に所有者・mode 0600・親0700を検証し、欠損は起動前に停止する。出力は返却時にtokenを伏字にし、エンジンは保存しない。`TF_DATA_DIR` は操作単位の一時ディレクトリであり、終了時に消去する。
+**OpenTofu取引。** 取引はhost lockを保持した呼出し元から始まる。`errored.tfstate` の存在・State資格の所有者とmodeを検査し、`init -lockfile=readonly`、State読取り（DB欠損・鍵欠損・復号不能は停止）、State欠損時は観測済みimportの確認、保存Plan、`plan-guard`（資源アドレス単位の create・update・rotate・delete 承認）を経て、**同じ保存Plan** だけをapplyし、再planが差分なしであることを確認する。承認のないcreate・置換・契約外資源・Secret rotationは適用前に停止する。退避Stateの復旧は、同一lineage・より新しいserial・同一のState DBと作業ディレクトリの全てを満たす場合に限り `state push` し（強制しない）、その後に審査付きの変更取引を要求する。満たさない場合は観測とimportによる再採用へ進む。AccountとZoneの実在確認は実Cloudflareでのみ成立するため、このエンジンの対象外とする。
 
-**失敗判定と再開。** 各段階は観測から始め、収束済みならスキップし、実行後に再観測する。結果は `VERIFIED`・`FAILED`・`UNKNOWN`・`NOT_RUN` を区別し、失敗・未知で後続段階へ進まず、無条件に再試行・再作成しない。Lifecycle journalが残る場合は既存のnative recoveryをhost lock下で先に実行し、その後に観測した配備実体が直前または目標のreleaseのどちらかでなければ停止する。`errored.tfstate` が残る間はOpenTofuを起動せず、ファイルを所有者限定にして復旧判断へ戻す。退避Stateの復旧は、同一lineage・より新しいserial・同一identityの全てを満たす場合にだけ許可し、満たさない場合は観測とimportによる再採用へ進む。State欠損・鍵欠損・復旧不能では、実資源の観測とimportの前にapplyしない。
+**資格情報。** Cloudflare一時tokenはOpenTofu子プロセスの `CLOUDFLARE_API_TOKEN` にだけ置く。子の環境は `PATH`・`HOME`（一時）・`PG_CONN_STR`・`PGPASSFILE`・`TF_VAR_state_passphrase_file`・`TF_CLI_CONFIG_FILE`・`TF_DATA_DIR`・`TF_IN_AUTOMATION`・`CLOUDFLARE_API_TOKEN` に限り、呼出し元の環境（GitHub・`CLOUDFLARE_*`・`PG*`・`TF_*`）を継承しない。`PGPASSFILE`・パスフレーズは起動前に所有者・mode 0600・親0700を検証し、欠損は起動前に停止する。出力は返却時にtokenを伏字にし、エンジンは保存しない。`TF_DATA_DIR` と保存Planは操作単位の一時ディレクトリであり、終了時に消去する。
+
+**失敗判定と再開。** 各段階は観測から始め、収束済みならスキップし、実行後に再観測する。結果は `VERIFIED`・`FAILED`・`UNKNOWN`・`NOT_RUN` を区別し、失敗・未知で後続段階へ進まず、無条件に再試行・再作成しない。Lifecycle journalが残る場合は既存のnative recoveryをhost lock下で先に実行し、その後に観測した配備実体が直前または目標のreleaseのどちらかでなければ停止する。
 
 **本契約の対象外。** ローカルBootstrapのUI・Device Flow・Bootstrap Release署名検証器、旧CTLの撤去、実Cloudflare・実VM・製品認証・Podman/systemd/Quadletの実受入は別の所有範囲であり、本契約の成立をこれらの完了とみなさない。
 <<<

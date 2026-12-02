@@ -76,7 +76,8 @@ function stateDatabase(database, target, intent) {
 // supplied state, certificate body, digest-only backup claim or transition.
 export function planFromObservations({ host, edge, hostPinSha256, candidateBackend,
   candidateFrontend, authSchemas, priorBackend = null, intent, window = null,
-  preservationReceipt = null, now = new Date(), context = actionsRepository() }) {
+  preservationReceipt = null, now = new Date(), context }) {
+  assert.ok(context?.repository && context.repositoryId && context.ownerId, 'The deployment target must be explicit');
   assert.ok(rawHash.test(hostPinSha256));
   const installed = host?.backend;
   const installedCertificate = installed?.state === 'running' && installed.writer.image === candidateBackend.image

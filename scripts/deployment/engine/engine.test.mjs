@@ -7,11 +7,11 @@ import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { admitCertifiedDeployment, assertBootstrapRelease } from './admission.mjs';
-import { hostLockFile, hostLockFree, underHostLock } from './host-lock.mjs';
+import { acquireHostLock, HostLockBusy, hostLockFile, hostLockFree, withHostLock } from './lock.mjs';
 import { ANSIBLE_STAGES, PHASES, ansibleCommand, ansibleStages, reconcileLifecycle, runPhases, selectPhases } from './phases.mjs';
 import { targetFromEnvironment } from './target.mjs';
 import { assertErroredStateRecoverable, assertNoErroredState, assertStateAvailableForApply, assertStateCredentials,
-  redact, runTofu, tofuEnvironment } from './tofu.mjs';
+  changeInfrastructure, redact, tofuEnvironment } from './tofu.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const target = { repository: 'yohn-jp/codexia', repositoryId: 1450072993, ownerId: 405 };
@@ -32,12 +32,13 @@ const archive = Buffer.from('certified frontend archive');
 const frontend = (extra = {}) => ({ archive, certifiedArchiveSha256: createHash('sha256').update(archive).digest('hex'),
   identity: { format: 'codexia-frontend-identity/v1', version: '0.1.2', sourceSha: sha('d'), profile: 'full', apiEpoch: 1 },
   certifiedSourceSha: sha('d'), ...extra });
-const inputs = (extra = {}) => ({ target, certificate: certificate(), installed: installed(), expectedMainSha: sha('b'),
+const git = operation => (operation === 'rev-list' ? [sha('b'), sha('d')].join('\n') : '');
+const inputs = (extra = {}) => ({ target, main: sha('b'), git, certificate: certificate(), installed: installed(), expectedMainSha: sha('b'),
   deployedUiEpoch: 1, frontend: frontend(), ...extra });
 
 test('admission is a pure function of explicit inputs and works with no GitHub variables at all', () => {
   const script = `import { admitCertifiedDeployment } from ${JSON.stringify(path.join(here, 'admission.mjs'))};
-    const input = JSON.parse(process.argv[1]); input.frontend.archive = Buffer.from(input.frontend.archive, 'base64');
+    const input = JSON.parse(process.argv[1]); input.frontend.archive = Buffer.from(input.frontend.archive, 'base64'); input.git = operation => (operation === 'rev-list' ? [input.main, 'dddddddddddddddddddddddddddddddddddddddd'].join('\\n') : '');
     const admitted = await admitCertifiedDeployment(input); console.log(admitted.backend.image);`;
   const wire = inputs(); wire.frontend = { ...wire.frontend, archive: archive.toString('base64') };
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', script, JSON.stringify(wire)],
@@ -173,25 +174,27 @@ test('State credentials are verified before OpenTofu and the child environment i
   }
 });
 
-test('a busy host lock stops before the program starts; a free one runs it and is released', async () => {
+test('the host lock is held for a whole transaction, refused to a second holder and inherited by children', async () => {
   const state = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-state-'));
   try {
-    const marker = path.join(state, 'reached');
-    const lockFile = hostLockFile(state);
-    assert.equal(fs.statSync(lockFile).mode & 0o777, 0o600);
-    const [program, ...args] = underHostLock(state, '/bin/sh', ['-c', `: > ${marker}`]);
-    assert.equal(spawnSync(program, args).status, 0);
-    assert.ok(fs.existsSync(marker)); fs.rmSync(marker);
+    assert.equal(fs.statSync(hostLockFile(state)).mode & 0o777, 0o600);
     assert.ok(hostLockFree(state));
-    // hold the lock in a long-lived process and contend
+    await withHostLock(state, async lock => {
+      assert.equal(hostLockFree(state), false);
+      assert.throws(() => acquireHostLock(state), HostLockBusy);
+      assert.ok(lock.held());
+    });
+    assert.ok(hostLockFree(state), 'released when the transaction ends');
+    await assert.rejects(withHostLock(state, async () => { throw new Error('boom'); }), /boom/u);
+    assert.ok(hostLockFree(state), 'released when the transaction fails');
+    // A child that outlives the engine keeps the lock through the inherited open file description.
+    const lock = acquireHostLock(state);
     const { spawn } = await import('node:child_process');
-    const child = spawn('flock', ['-xn', lockFile, 'sh', '-c', 'echo held; read x'], { stdio: ['pipe', 'pipe', 'inherit'] });
+    const child = spawn('sh', ['-c', 'echo up; exec sleep 30'], { stdio: lock.stdio });
     await new Promise(resolve => child.stdout.once('data', resolve));
-    assert.equal(hostLockFree(state), false);
-    const [p2, ...a2] = underHostLock(state, '/bin/sh', ['-c', `: > ${marker}`]);
-    assert.equal(spawnSync(p2, a2).status, 75);
-    assert.equal(fs.existsSync(marker), false, 'the program must not start while the host lock is held');
-    child.stdin.end('\n');
+    lock.release();
+    assert.equal(hostLockFree(state), false, 'an orphaned child keeps the host lock');
+    child.kill('SIGKILL');
     await new Promise(resolve => child.on('close', resolve));
     assert.ok(hostLockFree(state));
   } finally { fs.rmSync(state, { recursive: true, force: true }); }
@@ -204,8 +207,8 @@ test('a retained errored.tfstate blocks further changes and is made owner-only',
     fs.writeFileSync(path.join(work, 'errored.tfstate'), '{}', { mode: 0o644 });
     assert.throws(() => assertNoErroredState(work), /errored\.tfstate/u);
     assert.equal(fs.statSync(path.join(work, 'errored.tfstate')).mode & 0o777, 0o600);
-    await assert.rejects(runTofu({ stateDirectory: work, serviceHome: work, socketDirectory: '/s', cliConfigFile: '/c', dataDirectory: '/d',
-      tofuBinary: '/bin/true', workingDirectory: work, args: [], token: 'x'.repeat(30) }), /errored\.tfstate/u);
+    await assert.rejects(withHostLock(work, lock => changeInfrastructure(lock, { serviceHome: work, socketDirectory: '/s', cliConfigFile: '/c',
+      tofuBinary: '/bin/true', workingDirectory: work, token: 'x'.repeat(30) }, { contract: { resources: {} } })), /State credential|errored\.tfstate/u);
   } finally { fs.rmSync(work, { recursive: true, force: true }); }
 });
 
