@@ -1,13 +1,14 @@
 import { type RecipeVariants, recipe } from '@vanilla-extract/recipes';
+import { themeVars } from '../theme.css';
 
 /** Canonical form controls. Contexts pick a control; they never restyle it from an ancestor selector. */
 export const fieldStyle = recipe({
   base: {
     boxSizing: 'border-box',
     minInlineSize: '0',
-    border: '1px solid var(--input-border)',
-    color: 'var(--ink)',
-    background: 'var(--paper)',
+    border: `1px solid ${themeVars.inputBorder}`,
+    color: themeVars.ink,
+    background: themeVars.paper,
     font: 'inherit',
   },
   variants: {
@@ -22,7 +23,7 @@ export const fieldStyle = recipe({
         minBlockSize: '1.1rem',
         padding: '0',
         flex: '0 0 auto',
-        accentColor: 'var(--accent-strong)',
+        accentColor: themeVars.accentStrong,
       },
     },
   },

@@ -6,7 +6,7 @@ import type {
   KnowledgeRelation,
   KnowledgeRelationId,
 } from '@codexia/persistence-contracts';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { api, type PersistenceAnchorView, type PersistenceNodeRead } from '../api';
 import { Button } from '../ui/Button';
 import { CheckInput, Select, TextArea, TextInput } from '../ui/Field';
@@ -121,6 +121,7 @@ export function KnowledgeContextInspector({
   draft?: KnowledgeDraft;
   onDraftChange: (update: (draft: KnowledgeDraft) => KnowledgeDraft) => void;
 }) {
+  const uniqueElementId = useId();
   const projectId = node.projectId;
   const [anchors, setAnchors] = useState<PersistenceAnchorView[]>([]);
   const [mutationError, setMutationError] = useState('');
@@ -279,7 +280,7 @@ export function KnowledgeContextInspector({
         </details>
       </header>
 
-      {error && (
+      {Boolean(error) && (
         <div className={styles.alert} role="alert">
           <StatusMessage tone="error">{error}</StatusMessage>
           <Button
@@ -303,13 +304,13 @@ export function KnowledgeContextInspector({
         </p>
       )}
 
-      {detail && (
+      {detail != null && (
         <div className={styles.body}>
-          <section className={styles.section} aria-labelledby="kci-aliases-heading">
+          <section className={styles.section} aria-labelledby={`${uniqueElementId}-kci-aliases-heading`}>
             <div className={styles.sectionHeading}>
               <div className={styles.headingCopy}>
                 <p className={styles.kicker}>表記</p>
-                <h4 id="kci-aliases-heading" className={styles.headingTitle}>
+                <h4 id={`${uniqueElementId}-kci-aliases-heading`} className={styles.headingTitle}>
                   別名
                 </h4>
               </div>
@@ -326,7 +327,7 @@ export function KnowledgeContextInspector({
                         {alias.surface} · {alias.status}
                       </strong>
                       <span className={styles.meta}>{statusLabel(alias.status)}</span>
-                      {alias.scope && <small className={styles.meta}>範囲: {alias.scope}</small>}
+                      {Boolean(alias.scope) && <small className={styles.meta}>範囲: {alias.scope}</small>}
                     </div>
                     <div className={styles.actions}>
                       {alias.status !== 'confirmed' && alias.status !== 'retired' && (
@@ -427,11 +428,11 @@ export function KnowledgeContextInspector({
             </details>
           </section>
 
-          <section className={styles.section} aria-labelledby="kci-relation-heading">
+          <section className={styles.section} aria-labelledby={`${uniqueElementId}-kci-relation-heading`}>
             <div className={styles.sectionHeading}>
               <div className={styles.headingCopy}>
                 <p className={styles.kicker}>1 hop · 取得済みデータ</p>
-                <h4 id="kci-relation-heading" className={styles.headingTitle}>
+                <h4 id={`${uniqueElementId}-kci-relation-heading`} className={styles.headingTitle}>
                   関係
                 </h4>
               </div>
@@ -539,11 +540,11 @@ export function KnowledgeContextInspector({
             onOpenEvidence={onOpenEvidence}
           />
 
-          <section className={styles.section} aria-labelledby="kci-assertions-heading">
+          <section className={styles.section} aria-labelledby={`${uniqueElementId}-kci-assertions-heading`}>
             <div className={styles.sectionHeading}>
               <div className={styles.headingCopy}>
                 <p className={styles.kicker}>根拠と視点</p>
-                <h4 id="kci-assertions-heading" className={styles.headingTitle}>
+                <h4 id={`${uniqueElementId}-kci-assertions-heading`} className={styles.headingTitle}>
                   保存済み命題
                 </h4>
               </div>
@@ -710,12 +711,12 @@ export function KnowledgeContextInspector({
             </details>
           </section>
 
-          <details className={`kci__edit-disclosure ${styles.section}`} aria-labelledby="kci-merge-heading">
+          <details className={`kci__edit-disclosure ${styles.section}`} aria-labelledby={`${uniqueElementId}-kci-merge-heading`}>
             <summary>Knowledgeを統合</summary>
             <div className={styles.sectionHeading}>
               <div className={styles.headingCopy}>
                 <p className={styles.kicker}>正本の統合</p>
-                <h4 id="kci-merge-heading" className={styles.headingTitle}>
+                <h4 id={`${uniqueElementId}-kci-merge-heading`} className={styles.headingTitle}>
                   Knowledge統合
                 </h4>
               </div>
@@ -764,7 +765,7 @@ export function KnowledgeContextInspector({
             >
               統合内容を確認
             </Button>
-            {mergePreview && (
+            {mergePreview != null && (
               <div className={styles.mergePreview}>
                 <p className={styles.mergeDirection}>
                   {mergePreview.source.name} <span aria-hidden="true">→</span> {mergePreview.target.name}

@@ -11,6 +11,10 @@ import {
 import * as styles from './MobileReadingPager.css';
 import { clampPageIndex, measureColumnPageCount, pageTranslateX, tapZoneAtX } from './readingMetrics';
 
+function inlineVarName(variable: `var(--${string})`): `--${string}` {
+  return variable.slice(4, -1) as `--${string}`;
+}
+
 /** Mobile horizontal/vertical paged reader with source swipe and edge-tap behavior. */
 /** Class names for the paged text inside the pager, exposed so the host never imports this component's stylesheet. */
 export const readingPageClassNames = styles.readingPage;
@@ -54,7 +58,7 @@ export function MobileReadingPager({
       setContentWidth(0);
       return;
     }
-    content.style.setProperty('--reading-page-width', `${width}px`);
+    content.style.setProperty(inlineVarName(styles.readingPageWidth), `${width}px`);
     const measuredContentWidth = content.scrollWidth;
     setContentWidth(measuredContentWidth);
     const count = measureColumnPageCount(measuredContentWidth, width);
@@ -160,11 +164,12 @@ export function MobileReadingPager({
       <div
         ref={contentRef}
         className={`reading-pager-content ${styles.content} ${styles.contentDirection[mode]}`}
+        // biome-ignore lint/style/noInlineStyles: Measured page width and pointer gesture state are runtime CSS variables.
         style={
           {
-            transform: `translateX(${pageOffset + (dragging ? dragOffset : 0)}px)`,
-            transition: dragging ? 'none' : 'transform 180ms ease-out',
-            '--reading-page-width': pageWidth > 0 ? `${pageWidth}px` : '100%',
+            [inlineVarName(styles.pageOffset)]: `${pageOffset + (dragging ? dragOffset : 0)}px`,
+            [inlineVarName(styles.pageTransition)]: dragging ? 'none' : 'transform 180ms ease-out',
+            [inlineVarName(styles.readingPageWidth)]: pageWidth > 0 ? `${pageWidth}px` : '100%',
           } as CSSProperties
         }
       >

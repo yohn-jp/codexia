@@ -133,12 +133,12 @@ export function PublicModuleView({
         <span>公開読書ビュー</span>
         <ThemeControl mode={themeMode} onChange={onThemeChange} error={themeError} />
       </header>
-      {loading && (
+      {Boolean(loading) && (
         <p className={`public-module-status ${styles.status}`} role="status">
           公開コンテンツを読み込んでいます…
         </p>
       )}
-      {error && (
+      {Boolean(error) && (
         <p className={`public-module-status ${styles.status}`} data-kind="error" role="alert">
           {error}
         </p>

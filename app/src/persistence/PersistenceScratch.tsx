@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import type { BrowserJournal, ScratchPayloadReference, ScratchPayloadWrite, ScratchSnapshot } from '../storage/journal';
 import { Button } from '../ui/Button';
@@ -219,6 +219,7 @@ export function PersistenceScratch({
   registerGuard(guard: ScratchGuard | null): void;
   onSaved(): Promise<void>;
 }) {
+  const uniqueElementId = useId();
   const [draft, setDraft] = useState<Scratch>(empty);
   const draftRef = useRef(draft);
   const [error, setError] = useState('');
@@ -411,10 +412,10 @@ export function PersistenceScratch({
   return (
     <details className={`scratch-panel ${scratch.panel}`}>
       <summary className={scratch.summary}>スクラッチ · {protectedGeneration === draft.generation ? 'Draft を保護済み' : '記録中'}</summary>
-      <label htmlFor="pg-scratch">本文に含まれないメモ</label>
+      <label htmlFor={`${uniqueElementId}-pg-scratch`}>本文に含まれないメモ</label>
       <textarea
         className={scratch.note}
-        id="pg-scratch"
+        id={`${uniqueElementId}-pg-scratch`}
         value={draft.text}
         disabled={loading || saving}
         onChange={event =>
@@ -463,8 +464,8 @@ export function PersistenceScratch({
             : '前のノート保存を照合'
           : 'ノートとしてPostgreSQLへ保存'}
       </Button>
-      {attachmentError && <p role="alert">{attachmentError}</p>}
-      {error && <p role="alert">{error}</p>}
+      {Boolean(attachmentError) && <p role="alert">{attachmentError}</p>}
+      {Boolean(error) && <p role="alert">{error}</p>}
     </details>
   );
 }
