@@ -1,25 +1,25 @@
 import { createHash } from 'node:crypto';
-import type { Page, Request, Route } from '@playwright/test';
-import { expect, test, type AuthorApiFetch } from './author-oauth-fixture';
-import { preparedAuthorTest } from './prepared-author-session';
-import { createPostgresPersistence } from '@codexia/persistence-postgres';
 import type { KnowledgeAliasId, KnowledgeNodeId, ProjectId } from '@codexia/persistence-contracts';
+import { createPostgresPersistence } from '@codexia/persistence-postgres';
+import type { Page, Request, Response, Route } from '@playwright/test';
+import { type AuthorApiFetch, expect, test } from './author-oauth-fixture';
 import {
   appendManuscript,
   confirmRevisionRestore,
   createOAuthWritingFixture,
   expectDeviceDraft,
   expectNoUnsavedDeviceChanges,
-  expectServerSaveFailure,
   expectServerSaved,
+  expectServerSaveFailure,
+  manuscriptEditor,
   openManuscriptScene,
   openProtectionDetails,
   openRevisionHistory,
   readManuscriptMarkdown,
   readPersistenceDrafts,
-  manuscriptEditor,
   replaceManuscript,
 } from './postgres-fixture';
+import { preparedAuthorTest } from './prepared-author-session';
 
 // Build the extra entry once for this spec, not once per test or worker transition.
 test.use({ preparedAuthorEntries: true });
@@ -2910,6 +2910,10 @@ preparedAuthorTest(
     const staleEvidenceResponse = new Promise<void>(resolve => {
       markStaleAnswered = resolve;
     });
+    let settleStaleRequest!: (outcome: { kind: 'response'; response: Response } | { kind: 'failed'; error: string }) => void;
+    const staleRequestOutcome = new Promise<{ kind: 'response'; response: Response } | { kind: 'failed'; error: string }>(resolve => {
+      settleStaleRequest = resolve;
+    });
     // The held answer for A names B in its mention link: if it were applied to the selection of B, B would show it.
     const staleBody = JSON.stringify({
       evidence: [
@@ -2937,6 +2941,14 @@ preparedAuthorTest(
       await route.fulfill({ status: 200, contentType: 'application/json', body: staleBody }).finally(markStaleAnswered);
     };
     await page.route(evidenceOfA, hold);
+    const observeStaleResponse = (response: Response) => {
+      if (response.request() === heldRequest) settleStaleRequest({ kind: 'response', response });
+    };
+    const observeStaleFailure = (request: Request) => {
+      if (request === heldRequest) settleStaleRequest({ kind: 'failed', error: request.failure()?.errorText ?? 'unknown failure' });
+    };
+    page.on('response', observeStaleResponse);
+    page.on('requestfailed', observeStaleFailure);
     const list = page.locator('.pg-knowledge-list');
     await list.locator('li').filter({ hasText: 'Late A' }).getByRole('button').first().click();
     await reached;
@@ -2944,18 +2956,22 @@ preparedAuthorTest(
     await expect(page.getByRole('region', { name: 'Knowledge詳細' }).getByRole('heading', { name: 'Late B', exact: true })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Knowledgeの根拠' })).toContainText('Late Bの根拠');
     await test.step('E2E phase: deliver stale evidence and assert selected node', async () => {
-      const lateResponse = page.waitForResponse(
-        response => new URL(response.url()).pathname === `/api/v1/persistence/projects/${fixture.project.id}/nodes/${nodeA}/evidence`,
-      );
       expect(heldRequest).toBeDefined();
       release();
-      const response = await lateResponse;
-      await response.finished();
-      expect(response.ok()).toBe(true);
-      await staleEvidenceResponse;
+      const outcome = await staleRequestOutcome;
+      if (outcome.kind === 'response') {
+        expect(await outcome.response.finished()).toBeNull();
+        expect(outcome.response.ok()).toBe(true);
+        await staleEvidenceResponse;
+      } else {
+        // Selection may abort the obsolete read before the deliberately delayed answer is delivered.
+        expect(outcome.error).toMatch(/ABORTED/u);
+      }
       const evidence = page.getByRole('region', { name: 'Knowledgeの根拠' });
       await expect(evidence).toContainText('Late Bの根拠');
       await expect(evidence).not.toContainText('STALE-QUOTE');
+      page.off('response', observeStaleResponse);
+      page.off('requestfailed', observeStaleFailure);
       await page.unroute(evidenceOfA, hold);
     });
   },
@@ -3029,9 +3045,11 @@ preparedAuthorTest(
     const writeReached = new Promise<void>(resolve => {
       writeHeld = resolve;
     });
+    let heldWrite: Request | undefined;
     await page.route(
       url => url.pathname === `${projectApi}/nodes/${nodeA}/aliases`,
       async route => {
+        heldWrite = route.request();
         writeHeld();
         await writeGate;
         await route.continue();
@@ -3066,14 +3084,12 @@ preparedAuthorTest(
     });
     // A's write succeeds now. It was sent, so it is kept; it must not abandon B's read or start reads of A.
     await test.step('E2E phase: complete old-node write while new-node read waits', async () => {
-      const writeResponse = page.waitForResponse(response => {
-        const request = response.request();
-        return request.method() === 'PATCH' && new URL(response.url()).pathname === `${projectApi}/nodes/${nodeA}/aliases`;
-      });
+      expect(heldWrite?.method()).toBe('POST');
+      const writeResponse = page.waitForResponse(response => response.request() === heldWrite);
       releaseWrite();
       const response = await writeResponse;
-      await response.finished();
-      expect(response.ok()).toBe(true);
+      expect(response.status()).toBe(201);
+      expect(await response.finished()).toBeNull();
     });
     releaseRead();
     await expect(page.getByRole('status').filter({ hasText: 'Knowledge詳細を読み込んでいます。' })).toHaveCount(0);
