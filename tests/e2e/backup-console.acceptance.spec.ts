@@ -159,7 +159,7 @@ test('Backup Console displays fixture-backed evidence and recovers a lost probe 
               phase: 'probe' | 'activate';
               status?: 'QUEUED' | 'PASSED' | 'APPLIED';
               reasonCode: null;
-              observedAt: number;
+              observedAt: string;
             }
           | undefined;
         if (probe && requestId === probe.requestId) {
