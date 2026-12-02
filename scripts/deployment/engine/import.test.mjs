@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { withHostLock } from './lock.mjs';
+import { importObservedResources } from './tofu.mjs';
+
+// A real child process under the real host lock: a stand-in `tofu` keeps its "State" in the working directory so the
+// import transaction's own checks (State readable, id-bound imports, State matching the observation) are exercised.
+const approvedTarget = { accountId: 'acc', zoneId: 'zone' };
+const fakeTofu = `#!/usr/bin/env node
+const fs = require('node:fs');
+const file = process.cwd() + '/fake-state.json';
+const args = process.argv.slice(2);
+const read = () => fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { resources: [] };
+if (args[0] === 'init') process.exit(0);
+if (args[0] === 'state' && args[1] === 'pull') {
+  if (fs.existsSync(process.cwd() + '/broken')) { console.error('database does not exist'); process.exit(1); }
+  const state = read(); console.log(state.resources.length ? JSON.stringify(state) : ''); process.exit(0);
+}
+if (args[0] === 'import') {
+  fs.appendFileSync(process.cwd() + '/calls.log', args.join(' ') + '\\n');
+  const [address, id] = args.slice(-2);
+  const match = /^(\\w+)\\.(\\w+)(?:\\["(.*)"\\])?$/.exec(address);
+  const state = read();
+  state.resources.push({ mode: 'managed', type: match[1], name: match[2], instances: [{ ...(match[3] ? { index_key: match[3] } : {}), attributes: { id: id.split('/').at(-1) } }] });
+  fs.writeFileSync(file, JSON.stringify(state)); process.exit(0);
+}
+process.exit(1);
+`;
+
+function workspace() {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'import-home-'));
+  const directory = path.join(home, '.config/codexia-opentofu');
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  for (const name of ['state.pgpass', 'state.passphrase']) fs.writeFileSync(path.join(directory, name), 'secret\n', { mode: 0o600 });
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'import-work-'));
+  const tofuBinary = path.join(work, 'tofu');
+  fs.writeFileSync(tofuBinary, fakeTofu, { mode: 0o700 });
+  return { home, work, config: { serviceHome: home, socketDirectory: '/run/pg', cliConfigFile: '/c/cli.tfrc', tofuBinary, workingDirectory: work, token: 'x'.repeat(30) },
+    cleanup: () => { fs.rmSync(home, { recursive: true, force: true }); fs.rmSync(work, { recursive: true, force: true }); } };
+}
+
+const observation = { target: approvedTarget,
+  existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tun-1', 'cloudflare_zero_trust_access_application.probe["a"]': 'app-1' },
+  absent: ['cloudflare_dns_record.product'] };
+const imports = [
+  { address: 'cloudflare_zero_trust_tunnel_cloudflared.codexia', importId: 'acc/tun-1' },
+  { address: 'cloudflare_zero_trust_access_application.probe["a"]', importId: 'accounts/acc/app-1' },
+];
+
+test('observed resources are imported once, bound to the observation, and a rerun is a no-op', async () => {
+  const w = workspace();
+  try {
+    const run = () => withHostLock(w.work, lock => importObservedResources(lock, w.config, { approvedTarget, observation, imports }));
+    const first = await run();
+    assert.equal(first.status, 'IMPORTED');
+    assert.equal(first.imported.length, 2);
+    const logged = fs.readFileSync(path.join(w.work, 'calls.log'), 'utf8');
+    assert.match(logged, /import -input=false .* cloudflare_zero_trust_access_application\.probe\["a"\] accounts\/acc\/app-1/u);
+    assert.ok(!logged.includes(w.config.token), 'the token never reaches argv');
+    const second = await run();
+    assert.equal(second.status, 'NOOP');
+    assert.equal(fs.readFileSync(path.join(w.work, 'calls.log'), 'utf8'), logged, 'converged State is not imported again');
+  } finally { w.cleanup(); }
+});
+
+test('an import that is not backed by the observation, or whose ID differs, never reaches OpenTofu', async () => {
+  const w = workspace();
+  try {
+    const attempt = list => withHostLock(w.work, lock => importObservedResources(lock, w.config, { approvedTarget, observation, imports: list }));
+    await assert.rejects(attempt([{ address: 'cloudflare_dns_record.product', importId: 'zone/rec' }]), /not backed by an observation/u);
+    await assert.rejects(attempt([{ address: 'cloudflare_zero_trust_tunnel_cloudflared.codexia', importId: 'acc/other' }]), /observed resource id/u);
+    await assert.rejects(withHostLock(w.work, lock => importObservedResources(lock, w.config,
+      { approvedTarget: { accountId: 'x', zoneId: 'zone' }, observation, imports })), /differs from the approved target/u);
+    assert.ok(!fs.existsSync(path.join(w.work, 'calls.log')));
+  } finally { w.cleanup(); }
+});
+
+test('an unreadable State (lost database or key) imports nothing', async () => {
+  const w = workspace();
+  try {
+    fs.writeFileSync(path.join(w.work, 'broken'), '');
+    await assert.rejects(withHostLock(w.work, lock => importObservedResources(lock, w.config, { approvedTarget, observation, imports })), /State is unreadable/u);
+    assert.ok(!fs.existsSync(path.join(w.work, 'calls.log')));
+  } finally { w.cleanup(); }
+});
+
+test('the import needs the held host lock and the owner-only State credentials', async () => {
+  const w = workspace();
+  try {
+    await assert.rejects(importObservedResources({ held: () => false }, w.config, { approvedTarget, observation, imports }), /host lock/u);
+    fs.chmodSync(path.join(w.home, '.config/codexia-opentofu/state.pgpass'), 0o644);
+    await assert.rejects(withHostLock(w.work, lock => importObservedResources(lock, w.config, { approvedTarget, observation, imports })), /owner-only/u);
+  } finally { w.cleanup(); }
+});
