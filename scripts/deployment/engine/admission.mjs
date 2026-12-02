@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { assertPushDeploymentAdmission } from '../admission/validate.mjs';
 import { assertFrontendIdentity } from '../../release/frontend/verify-compatibility.mjs';
+import { selectReleaseSource } from '../../release/components/source-selection.mjs';
 import { deploymentTarget } from './target.mjs';
 
 const sha1 = /^[a-f0-9]{40}$/u;
@@ -26,6 +27,21 @@ export function assertCertifiedFrontend({ archive, certifiedArchiveSha256, ident
 }
 
 /**
+ * Exact-source binding derived from the release source gate: each certified component source must be in the
+ * first-parent history of the protected main and its own component inputs must be unchanged up to that main.
+ * Different Backend and Frontend sources are therefore admitted only when each is still the current source of its
+ * own component (the existing individual-update compatibility), never for an unrelated pair.
+ */
+export function assertCertifiedSources({ backendSourceSha, frontendSourceSha, main, git }) {
+  assert.equal(typeof git, 'function', 'Source history is unavailable');
+  assert.ok(sha1.test(main ?? ''), 'Protected main is missing');
+  assert.ok(selectReleaseSource('backend', backendSourceSha, main, git, null).affected,
+    'The certified Backend source has been superseded by newer Backend inputs');
+  assert.ok(selectReleaseSource('frontend', frontendSourceSha, main, git, null).affected,
+    'The certified Frontend source has been superseded by newer Frontend inputs');
+}
+
+/**
  * The Bootstrap Release is verified by an injected verifier (the adapter owns the
  * signature mechanism); the engine only accepts claims that match the certified
  * source. Absent verifier or any mismatch stops fail-closed.
@@ -46,10 +62,11 @@ export async function assertBootstrapRelease({ release, target, certifiedSourceS
  * input is explicit and no network, GitHub or environment access happens here.
  */
 export async function admitCertifiedDeployment({ target, certificate, installed, expectedMainSha, deployedUiEpoch,
-  frontend, bootstrapRelease, verifyRelease }) {
+  frontend, main, git, bootstrapRelease, verifyRelease }) {
   const context = deploymentTarget(target);
   const backend = assertPushDeploymentAdmission(certificate, installed, { expectedMainSha, deployedUiEpoch, context });
   const certifiedFrontend = assertCertifiedFrontend({ ...frontend, backendIdentity: backend.identity, deployedUiEpoch });
+  assertCertifiedSources({ backendSourceSha: backend.verifiedMainSha, frontendSourceSha: certifiedFrontend.identity.sourceSha, main, git });
   const release = bootstrapRelease === undefined ? null
     : await assertBootstrapRelease({ release: bootstrapRelease, target: context,
       certifiedSourceSha: backend.identity.sourceSha, verifyRelease });
