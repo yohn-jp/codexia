@@ -50,15 +50,24 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
     return { ...observation, plan: result.plan, state: result.plan.observation.state, now };
   };
 
-  // Admission of the reviewed plan against a fresh observation; returns the evidence the approved mode derives.
+  const normalized = fresh => JSON.stringify({ ...fresh.plan.observation, observedAt: null });
+  class ExternalChange extends Error {
+    constructor() { super('The observed state differs from the last verified checkpoint: another operation changed it'); }
+  }
+
+  // The first mutation needs the exact reviewed plan against a fresh observation (mode-specific). Later phases of the
+  // same run must start from exactly the state this run verified after the previous phase (an external change is
+  // rejected, this run's own change is the new baseline) and keep the plan's approval and window valid.
   const preflight = async () => {
     const fresh = await observeState();
     const { approved, flags = {} } = input;
+    if (checkpoint !== null) {
+      assertDeploymentPlanBinding({ plan: approved.plan, planSha256: approved.planSha256, approval: approved.approval, now: fresh.now });
+      if (normalized(fresh) !== checkpoint) throw new ExternalChange();
+      return { ...fresh, evidence: firstEvidence?.evidence ?? null, admission: firstEvidence?.admission, ansibleVariables: firstEvidence?.ansibleVariables };
+    }
     if (mode === 'update') {
-      // The first mutation needs the exact plan against the current observation. After this run has changed the system,
-      // later phases re-verify the plan's integrity, approval and window only (the executor owns the checkpoints).
-      if (mutated) assertDeploymentPlanBinding({ plan: approved.plan, planSha256: approved.planSha256, approval: approved.approval, now: fresh.now });
-      else assertDeploymentPlanApproval({ ...approved, current: fresh.plan, now: fresh.now });
+      assertDeploymentPlanApproval({ ...approved, current: fresh.plan, now: fresh.now });
       return { ...fresh, evidence: null };
     }
     if (mode === 'bootstrap') {
@@ -75,7 +84,9 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
   };
 
   let admittedStages = [];
-  let mutated = false;
+  // After a phase, the verified post-change observation is the checkpoint: the next phase may only start from exactly it.
+  let checkpoint = null;
+  let firstEvidence = null;
   const phaseState = (phase, fresh) => {
     const { state, edge } = fresh;
     if (phase === 'host-config') {
@@ -96,7 +107,14 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
   };
 
   // Before the first mutation, nothing is changed unless the reviewed plan matches a fresh observation.
-  admittedStages = (await preflight()).admission?.stages ?? [];
+  firstEvidence = await preflight();
+  admittedStages = firstEvidence.admission?.stages ?? [];
+
+  const verdictOf = (phase, fresh, kind) => {
+    if (kind === 'after') checkpoint = normalized(fresh);
+    else if (checkpoint !== null && normalized(fresh) !== checkpoint) return 'unknown';
+    return phaseState(phase, fresh);
+  };
 
   // A mutation under the engine lock: re-observe and re-admit after the lock is held, so an operation that finished
   // (or an observation that turned unknown) between the first check and the lock is honoured without side effects.
@@ -105,7 +123,6 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
     const verdict = phaseState(phase, fresh);
     if (verdict === 'unknown') throw new StateUnknown(`${phase} state is unknown under the host lock`);
     if (verdict === 'converged') return;
-    mutated = true;
     await mutate({ lock, fresh });
   });
 
@@ -118,13 +135,13 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
   const errors = {};
   const results = await runPhases(phases, {
     'host-config': {
-      observe: async () => phaseState('host-config', await observeState()),
+      observe: async kind => verdictOf('host-config', await observeState(), kind),
       apply: underLock('host-config', ({ lock, fresh }) => runAnsible('bootstrap', fresh.ansibleVariables, lock)),
     },
     cloudflare: (() => {
       let done = false;
       return {
-        observe: async () => (done ? 'converged' : 'pending'),
+        observe: async kind => verdictOf('cloudflare', await observeState(), kind) === 'unknown' ? 'unknown' : (done ? 'converged' : 'pending'),
         apply: () => withHostLock(owned, async lock => {
           await preflight();
           const result = await changeInfrastructure(lock, request.infrastructure.config, request.infrastructure.change);
@@ -133,13 +150,13 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
       };
     })(),
     frontend: {
-      observe: async () => phaseState('frontend', await observeState()),
+      observe: async kind => verdictOf('frontend', await observeState(), kind),
       apply: underLock('frontend', ({ lock }) => ports.publishFrontend({ admitted, lock })),
     },
     backend: {
-      observe: async () => {
+      observe: async kind => {
         const fresh = await observeState();
-        const verdict = phaseState('backend', fresh);
+        const verdict = verdictOf('backend', fresh, kind);
         if (verdict === 'unknown') return 'unknown';
         return verdict === 'converged' && !(await ports.lifecycle.journalPresent()) ? 'converged' : 'pending';
       },
@@ -150,7 +167,6 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
         const fresh = await preflight();
         if (verdict === 'converged' && phaseState('backend', fresh) === 'converged') return;
         if (phaseState('backend', fresh) === 'unknown') throw new StateUnknown('backend state is unknown');
-        mutated = true;
         await withPrivateDirectory('codexia-certificate-', async directory => {
           const certificateFile = path.join(directory, 'certificate.json');
           fs.writeFileSync(certificateFile, JSON.stringify(admitted.certificate), { mode: 0o600, flag: 'wx' });
