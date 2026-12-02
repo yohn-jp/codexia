@@ -1,0 +1,240 @@
+#!/usr/bin/env node
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { parseArgs } from 'node:util';
+import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
+import { changeInfrastructure, importObservedResources } from '../engine/tofu.mjs';
+import { withHostLock } from '../engine/lock.mjs';
+import { runDeployment } from '../engine/run.mjs';
+import { ansibleRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from '../engine/ports.mjs';
+import { planFromObservations } from '../preflight/observe.mjs';
+import { digestEvidence } from '../preflight/evidence-digest.mjs';
+import { createDeploymentEdge } from '../../release/frontend/initial-publication.mjs';
+import { createGrantApprover, createTerminalApprover, parseGrants } from './approvals.mjs';
+import { acquireBootstrapRelease, assertCheckoutMatchesRelease } from './release.mjs';
+import { CF_READ_SCOPES, CF_WRITE_SCOPES, createCloudflareSession } from './cloudflare-session.mjs';
+import { loadCfApproval, prepareCfRuntime } from './cf-runtime.mjs';
+import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
+import { checkEnvironment, localHostObserver, localInventory, readAuthSchemaQuery } from './environment.mjs';
+import { NeedsAction, runLocalBootstrap } from './session.mjs';
+import { prepareToolchain } from './toolchain.mjs';
+import { parsePublicFrontendConfigIdentity } from '../../build/frontend/oauth-config.mjs';
+
+const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const supplyDirectory = path.join(repositoryRoot, 'deploy/opentofu/supply');
+const hclDirectory = path.join(repositoryRoot, 'deploy/opentofu/cloudflare');
+
+const optionSpec = {
+  'release-dir': { type: 'string' }, 'release-tag': { type: 'string' }, 'prior-release-dir': { type: 'string' },
+  repository: { type: 'string' }, 'repository-id': { type: 'string' }, 'owner-id': { type: 'string' },
+  'management-hostname': { type: 'string' }, 'author-policy-id': { type: 'string' }, 'team-name': { type: 'string' },
+  'account-id': { type: 'string' }, 'zone-id': { type: 'string' },
+  approve: { type: 'string', multiple: true }, 'allow-update': { type: 'string', multiple: true },
+  'allow-rotate': { type: 'string', multiple: true }, 'allow-delete': { type: 'string', multiple: true },
+  'non-interactive': { type: 'boolean' }, 'window-minutes': { type: 'string' },
+  'service-home': { type: 'string' }, 'state-dir': { type: 'string' }, 'socket-dir': { type: 'string' },
+  help: { type: 'boolean', short: 'h' },
+};
+
+export const usage = `使い方: node scripts/deployment/local/bootstrap.mjs <doctor|plan|run> [オプション]
+  doctor  環境確認のみ（読取り）。不足条件と次の操作を表示
+  plan    認定Release検証・実観測・Plan提示まで（変更なし）
+  run     Planを承認した単一段階（R4/R5/R6/R8のいずれか）を実行
+必須(plan/run): --release-dir <dir>（または --release-tag <tag>）--repository <owner/name> --repository-id <n> --owner-id <n>
+                --management-hostname <host> --author-policy-id <uuid> --team-name <name>
+非対話: --non-interactive --approve <gate>@<digest>（plan/対話実行で表示されるdigestに拘束。包括承認なし）`;
+
+const positive = (value, name) => {
+  const number = Number(value);
+  assert.ok(/^[1-9][0-9]{0,15}$/u.test(String(value ?? '')) && Number.isSafeInteger(number), `${name} が不正`);
+  return number;
+};
+
+export function parseCli(argv, env = {}) {
+  const { values, positionals } = parseArgs({ args: argv, options: optionSpec, allowPositionals: true, strict: true });
+  const command = positionals[0];
+  assert.ok(['doctor', 'plan', 'run'].includes(command) && positionals.length === 1, '先頭に doctor|plan|run のいずれかを指定する');
+  return { command, values, env };
+}
+
+/** Fixed catalog identities of the certified source (the checkout equals the signed main, verified clean). */
+const certifiedAuthSchemas = () => {
+  const text = fs.readFileSync(path.join(repositoryRoot, 'packages/api/src/auth-schema.ts'), 'utf8');
+  const values = [...text.matchAll(/^const EXPECTED_(?:SETUP_)?AUTH_SCHEMA = "(sha256:[a-f0-9]{64})";$/gmu)].map(match => match[1]);
+  assert.ok(values.length > 0 && new Set(values).size === values.length, 'Certified auth schema identity not found');
+  return values;
+};
+
+const sha = value => createHash('sha256').update(value).digest('hex');
+
+/** Absent-edge evidence: nothing is deployed in Cloudflare yet, so only the observed inventory binds the plan. */
+const absentEdge = (origin, observation, now) => ({ observedAt: now.toISOString(), origin, deployment: null, frontendState: 'absent', frontend: null,
+  backend: null, ingressDigest: 'sha256:' + sha(JSON.stringify(digestEvidence({ existing: observation.existing, absent: observation.absent }))) });
+
+/** Real wiring of every port to the canonical implementation. Nothing here reimplements Cloudflare, State or locking. */
+export async function buildDeps({ command, values }, { ui, stdin = process.stdin, env = process.env, clock = () => new Date() }) {
+  const target = { repository: values.repository, repositoryId: positive(values['repository-id'], 'repository-id'), ownerId: positive(values['owner-id'], 'owner-id') };
+  const serviceHome = values['service-home'] ?? os.homedir();
+  const stateDirectory = values['state-dir'] ?? path.join(serviceHome, '.local/state/codexia-deploy');
+  const socketDirectory = values['socket-dir'] ?? path.join(serviceHome, '.local/share/codexia-backup-postgres/socket');
+  const nonInteractive = values['non-interactive'] === true;
+  const approve = nonInteractive ? createGrantApprover(parseGrants(values.approve), { notice: ui.notice }) : createTerminalApprover({ input: stdin });
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'codexia-local-'));
+  const cleanups = [() => fs.rmSync(scratch, { recursive: true, force: true })];
+  let cloudflareSession = null; let runtime = null;
+  const issued = new Map();
+  const state = { release: null, selection: null, observer: null, edge: null, toolchain: null };
+  const ui2 = { notice: ui.notice, approve: request => approve(request) };
+
+  const lazy = async () => {
+    if (runtime) return;
+    runtime = await prepareCfRuntime({ approval: await loadCfApproval({ file: path.join(supplyDirectory, 'cf-approval.json') }),
+      directory: path.join(scratch, 'cf'), supplyDirectory });
+    cleanups.push(() => runtime.cleanup());
+    cloudflareSession = createCloudflareSession({ runtime, repositoryId: target.repositoryId, approve, notice: ui.notice, clock });
+  };
+
+  const cloudflare = {
+    async select() {
+      await lazy();
+      if (!(await cloudflareSession.isAuthenticated())) await cloudflareSession.login({ scopes: [...new Set([...CF_READ_SCOPES, ...CF_WRITE_SCOPES])] });
+      const accounts = await cloudflareSession.listAccounts();
+      const accountId = values['account-id'] ?? (accounts.length === 1 ? accounts[0].id : null);
+      if (!accountId || !accounts.some(account => account.id === accountId)) {
+        throw new NeedsAction('ACCOUNT_SELECTION', `Accountを一意に決められない: ${accounts.map(a => `${a.id}(${a.name})`).join(', ')}`, '--account-id を指定');
+      }
+      const hostnames = [state.origin.hostname, values['management-hostname']];
+      const zones = (await cloudflareSession.listZones(accountId)).filter(zone => hostnames.every(host => host === zone.name || host.endsWith('.' + zone.name)));
+      const zoneId = values['zone-id'] ?? (zones.length === 1 ? zones[0].id : null);
+      if (!zoneId || !zones.some(zone => zone.id === zoneId)) throw new NeedsAction('ZONE_SELECTION', 'Zoneを一意に決められない', '--zone-id を指定');
+      await cloudflareSession.verifyTarget({ accountId, zoneId, hostnames });
+      state.selection = { accountId, zoneId };
+      return state.selection;
+    },
+    async token(role) {
+      const existing = issued.get(role);
+      if (existing) { await cloudflareSession.assertUsable(existing); return existing.token; }
+      const handle = await cloudflareSession.issue({ role, ...state.selection });
+      issued.set(role, handle);
+      return handle.token;
+    },
+    close: async () => (cloudflareSession ? cloudflareSession.close() : { revoked: [], unknown: [] }),
+  };
+
+  const variables = () => ({ repository_id: String(target.repositoryId), team_name: values['team-name'], product_hostname: state.origin.hostname,
+    management_hostname: values['management-hostname'], author_policy_id: values['author-policy-id'] });
+  const observerFor = token => createCloudflareObserver({ token, contract: loadContract(), hcl: { directory: hclDirectory },
+    variables: { repository_id: target.repositoryId, author_policy_id: values['author-policy-id'], product_hostname: state.origin.hostname,
+      management_hostname: values['management-hostname'], tunnel_name: 'codexia', worker_name: 'codexia-frontend' } });
+
+  const sourceOf = dir => ({ directory: dir });
+  const acquire = async source => acquireBootstrapRelease({ source, target, repositoryRoot, scratchRoot: scratch });
+  const acquireRelease = async () => {
+    const source = values['release-dir'] ? sourceOf(values['release-dir']) : { tag: values['release-tag'], repository: target.repository };
+    assert.ok(source.directory || source.tag, '--release-dir か --release-tag が必要');
+    state.release = await acquire(source);
+    const config = parsePublicFrontendConfigIdentity(state.release.admission.frontend.identity.oauthConfigIdentity);
+    state.origin = new URL(new URL(config.issuer).origin);
+    return state.release;
+  };
+
+  let inventory = null;
+  const hostObserver = async () => {
+    inventory ??= localInventory({ scratch, target, serviceUser: os.userInfo().username, serviceHome });
+    return localHostObserver({ context: target, inventory, scratchRoot: scratch, authSchemaQuery: await readAuthSchemaQuery() }).observe();
+  };
+
+  const observeWorld = async () => {
+    const host = await hostObserver();
+    const observer = observerFor(await cloudflare.token('observation'));
+    const observation = await observer.observe(state.selection);
+    const tunnel = observation.existing['cloudflare_zero_trust_tunnel_cloudflared.codexia'];
+    if (!tunnel) return { ...host, edge: absentEdge(state.origin.origin, observation, clock()) };
+    const clientId = env.CODEXIA_ACCESS_CLIENT_ID; const clientSecret = env.CODEXIA_ACCESS_CLIENT_SECRET;
+    if (!clientId || !clientSecret) throw new NeedsAction('PROBE_CREDENTIAL', '公開経路の実観測に必要なAccess probe資格が未準備', 'probe用Service Tokenの準備後に CODEXIA_ACCESS_CLIENT_ID/SECRET を渡す');
+    const edge = createDeploymentEdge({ origin: state.origin.origin, ...state.selection, tunnelId: tunnel, repositoryId: target.repositoryId,
+      authorPolicyId: values['author-policy-id'], ciPolicyId: observation.existing['cloudflare_zero_trust_access_policy.probe'],
+      sshHostname: values['management-hostname'], sshPolicyId: observation.existing['cloudflare_zero_trust_access_policy.ssh'],
+      tunnelTeamName: values['team-name'], publicProtocolEnabled: false, readToken: await cloudflare.token('observation'),
+      workerToken: await cloudflare.token('publication'),
+      accessEnv: { CODEXIA_PUBLIC_ORIGIN: state.origin.origin, CODEXIA_ACCESS_CLIENT_ID: clientId, CODEXIA_ACCESS_CLIENT_SECRET: clientSecret } });
+    state.edge = edge;
+    return { ...host, edge: await edge.observeLifecycle({ backendExpected: host.host.backend?.state === 'running', ownerSetup: host.host.backend?.state === 'setup' }) };
+  };
+
+  const toolchain = async () => {
+    state.toolchain ??= await prepareToolchain({ supplyDirectory, downloadDirectory: path.join(serviceHome, '.cache/codexia-opentofu-supply'),
+      outputDirectory: path.join(serviceHome, '.local/share/codexia-opentofu') });
+    return state.toolchain;
+  };
+
+  const baseEnvironment = { PATH: '/usr/local/bin:/usr/bin:/bin', HOME: serviceHome, LANG: 'C.UTF-8' };
+  const publisherFor = async ({ admitted, lock }) => {
+    const edge = state.edge;
+    if (!edge) throw new NeedsAction('EDGE_UNAVAILABLE', 'Frontend公開に必要なCloudflare経路が未構成', 'R4のCloudflare収束後に再実行');
+    const observeEdge = () => edge.observeLifecycle({ backendExpected: false, ownerSetup: true });
+    const assertCurrentSource = async () => assertCheckoutMatchesRelease({ repositoryRoot, manifest: { mainSha: state.release.admission.main }, git: state.release.admission.git });
+    const initial = admitted.mode === 'bootstrap';
+    const cert = admitted.certificate.producer;
+    return (initial
+      ? initialFrontendPublisher({ edge, observeEdge, producer: { artifactDigest: admitted.frontend.archiveSha256, runId: cert.runId, producerAttempt: cert.attempt, artifactId: cert.artifactId },
+        recordRelease: async () => {}, assertCurrentSource })
+      : normalFrontendPublisher({ edge, observeEdge: () => edge.observeLifecycle({ backendExpected: true }) }))({ admitted, lock });
+  };
+
+  const ports = {
+    observe: observeWorld,
+    ansible: { run: (...args) => ansibleRunner({ repositoryRoot, baseEnvironment,
+      inventory: inventory ??= localInventory({ scratch, target, serviceUser: os.userInfo().username, serviceHome }) }).run(...args) },
+    lifecycle: lifecyclePort({ stateDirectory, quadletDirectory: path.join(serviceHome, '.config/containers/systemd'),
+      lifecycleScript: path.join(repositoryRoot, 'deploy/ansible/lifecycle.mjs'), target, baseEnvironment }),
+    publishFrontend: publisherFor,
+  };
+
+  return {
+    clock, ui: ui2, target, stateDirectory, windowMinutes: Number(values['window-minutes'] ?? 60),
+    allow: { update: values['allow-update'] ?? [], rotate: values['allow-rotate'] ?? [], delete: values['allow-delete'] ?? [] },
+    checkEnvironment: () => checkEnvironment({ repositoryRoot, serviceHome, stateDirectory, socketDirectory }),
+    acquireRelease: async () => { const release = await acquireRelease(); cleanups.push(() => release.cleanup()); return release; },
+    cloudflare, observeWorld, ports,
+    get authSchemas() { return certifiedAuthSchemas(); },
+    createPlan: input => planFromObservations(input),
+    engine: { runDeployment, withHostLock, changeInfrastructure, importObservedResources },
+    infrastructure: {
+      variables: variables(), contract: loadContract(),
+      observer: token => { const observer = observerFor(token); return { observe: target2 => observer.observe(target2), plannedImports: ({ observation, state: s }) => plannedImports({ observation, state: s, contract: loadContract() }) }; },
+      config: token => ({ serviceHome, socketDirectory, cliConfigFile: state.toolchain?.cliConfigFile, tofuBinary: state.toolchain?.tofuBinary, workingDirectory: hclDirectory, token }),
+      prepare: toolchain,
+    },
+    dispose: async () => { for (const clean of cleanups.reverse()) { try { await clean(); } catch { /* best effort */ } } },
+  };
+}
+
+export async function main(argv, io = { stdout: process.stderr }) {
+  const ui = { notice: line => io.stdout.write(line + '\n') };
+  let cli;
+  try { cli = parseCli(argv); } catch (error) { ui.notice(`${error.message}\n${usage}`); return 2; }
+  if (cli.values.help) { ui.notice(usage); return 0; }
+  let deps;
+  try {
+    if (cli.command === 'doctor' && !cli.values.repository) {
+      const serviceHome = cli.values['service-home'] ?? os.homedir();
+      const checks = await checkEnvironment({ repositoryRoot, serviceHome, stateDirectory: cli.values['state-dir'] ?? path.join(serviceHome, '.local/state/codexia-deploy'),
+        socketDirectory: cli.values['socket-dir'] ?? path.join(serviceHome, '.local/share/codexia-backup-postgres/socket') });
+      for (const check of checks) ui.notice(`[${check.status}] ${check.id}: ${check.detail}${check.status === 'OK' ? '' : ` → ${check.remedy}`}`);
+      return checks.every(check => check.status === 'OK') ? 0 : 2;
+    }
+    deps = await buildDeps(cli, { ui });
+    return await runLocalBootstrap({ command: cli.command, deps });
+  } catch (error) {
+    ui.notice(`失敗: ${error.message}`);
+    return 1;
+  } finally { await deps?.dispose?.(); }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = await main(process.argv.slice(2));
+}
