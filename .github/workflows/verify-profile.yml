@@ -100,6 +100,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      packages: read
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
@@ -131,20 +132,33 @@ jobs:
             printf '127.0.0.1 postgres\n' | sudo tee -a /etc/hosts >/dev/null
           fi
           test "$(getent ahosts postgres | awk '{print $1}' | sort -u)" = 127.0.0.1
-      - name: Download pinned Chromium SquashFS from immutable Release
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install pinned ORAS
+        shell: bash
+        run: bash scripts/ci/browser/install-oras.sh "$RUNNER_TEMP/oras"
+      - name: Pull pinned Chromium SquashFS OCI artifact
         shell: bash
         env:
-          BUNDLE_URL: https://github.com/yohn-jp/codexia/releases/download/ci-squashfs-benchmark-46983758613-1/chromium.squashfs
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE_REFERENCE: ghcr.io/yohn-jp/codexia/chromium-squashfs@sha256:96805bbd96fedc1e60df0db2b9e08b02fafd3e828e633832ea93e11862a66219
         run: |
           set -euo pipefail
+          auth="$(mktemp -d)"
+          trap 'rm -rf "$auth"' EXIT
           mkdir "$RUNNER_TEMP/chromium-input"
-          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 60 \
-            --output "$RUNNER_TEMP/chromium-input/chromium.squashfs" \
-            --write-out 'SQUASHFS_TRANSFER seconds=%{time_total} bytes=%{size_download} speed=%{speed_download}\n' "$BUNDLE_URL"
+          started="$(date +%s%N)"
+          printf '%s' "$GH_TOKEN" | docker --config "$auth" login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          timeout 60s "$RUNNER_TEMP/oras/oras" pull --registry-config "$auth/config.json" --output "$RUNNER_TEMP/chromium-input" "$BUNDLE_REFERENCE"
+          finished="$(date +%s%N)"
+          awk -v start="$started" -v end="$finished" -v bytes="$(stat -c %s "$RUNNER_TEMP/chromium-input/chromium.squashfs")" 'BEGIN { printf "SQUASHFS_TRANSFER seconds=%.6f bytes=%s\\n", (end-start)/1e9, bytes }'
+          echo "CODEXIA_CHROMIUM_SQUASHFS_REFERENCE=$BUNDLE_REFERENCE" >> "$GITHUB_ENV"
       - name: Verify and mount read-only Chromium SquashFS
         shell: bash
         env:
-          EXPECTED_DIGEST: e0fd5ce4a7ec08f3873e900a7e824bde8af6a1e844a2004e3ab44627fa0d9291
+          EXPECTED_DIGEST: 794ab85bfcd72b1154fa8d07f7a904ff37e2bb6f7c536ce13e7f43c761202d5f
         run: |
           set -euo pipefail
           [[ "$EXPECTED_DIGEST" =~ ^[0-9a-f]{64}$ ]]
@@ -156,10 +170,6 @@ jobs:
           echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/chromium-mounted" >> "$GITHUB_ENV"
           echo "CODEXIA_CHROMIUM_SQUASHFS_SHA256=$EXPECTED_DIGEST" >> "$GITHUB_ENV"
           findmnt --mountpoint "$RUNNER_TEMP/chromium-mounted"
-      - uses: actions/checkout@v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          persist-credentials: false
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: 24.22.3

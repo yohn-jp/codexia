@@ -8,10 +8,10 @@ export const PLAYWRIGHT_IMAGE_DIGESTS = Object.freeze({
 });
 
 export const CHROMIUM_SQUASHFS = Object.freeze({
-  // Independently pinned from the immutable release's generation run; do not derive from the consumer pin.
+  // Independently pinned from the GHCR artifact's generation run; do not derive from the consumer pin.
   sourceImageDigest: 'sha256:d11b4fa1128d937fcda9dd0106d138b65c3e72cbad07d4801547aa66fc1c4725',
-  url: 'https://github.com/yohn-jp/codexia/releases/download/ci-squashfs-benchmark-46983758613-1/chromium.squashfs',
-  sha256: 'e0fd5ce4a7ec08f3873e900a7e824bde8af6a1e844a2004e3ab44627fa0d9291',
+  reference: 'ghcr.io/yohn-jp/codexia/chromium-squashfs@sha256:96805bbd96fedc1e60df0db2b9e08b02fafd3e828e633832ea93e11862a66219',
+  sha256: '794ab85bfcd72b1154fa8d07f7a904ff37e2bb6f7c536ce13e7f43c761202d5f',
 });
 
 const projectByShard = new Map(BROWSER_SHARDS.map(shard => [shard.id, shard.project]));

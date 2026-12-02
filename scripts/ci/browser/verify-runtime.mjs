@@ -30,6 +30,7 @@ const browserPath = resolve(process.env.RUNNER_TEMP, "chromium-mounted");
 assert.equal(process.env.PLAYWRIGHT_BROWSERS_PATH, browserPath, "Browser must use the mounted bundle");
 assert.equal(CHROMIUM_SQUASHFS.sourceImageDigest, expectedImageDigest, "Bundle must match the canonical source OCI digest");
 assert.equal(process.env.CODEXIA_CHROMIUM_SQUASHFS_SHA256, CHROMIUM_SQUASHFS.sha256, "Browser must use the pinned SquashFS digest");
+assert.equal(process.env.CODEXIA_CHROMIUM_SQUASHFS_REFERENCE, CHROMIUM_SQUASHFS.reference, "Browser must use the pinned OCI artifact");
 const { stdout: mountInfo } = await execFileAsync("findmnt", ["--mountpoint", browserPath, "-n", "-o", "FSTYPE,OPTIONS"], { encoding: "utf8" });
 const [filesystem, options] = mountInfo.trim().split(/\s+/u);
 assert.equal(filesystem, "squashfs");
@@ -64,6 +65,7 @@ process.stdout.write(`PLAYWRIGHT_RUNTIME PASS ${JSON.stringify({
   os: "ubuntu-noble",
   imageDigest: expectedImageDigest,
   squashfsSha256: process.env.CODEXIA_CHROMIUM_SQUASHFS_SHA256,
+  squashfsReference: process.env.CODEXIA_CHROMIUM_SQUASHFS_REFERENCE,
   group: browserGroup,
   node: process.version,
   pnpm: pnpmVersion,
