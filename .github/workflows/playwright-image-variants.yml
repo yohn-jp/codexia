@@ -5,7 +5,7 @@ on:
       - .github/docker/playwright-ubuntu-minimal.Dockerfile
       - .github/workflows/playwright-image-variants.yml
   push:
-    branches: [main]
+    branches: [main, experiment/squashfs-release-transfer]
     paths:
       - .github/docker/playwright-ubuntu-minimal.Dockerfile
       - .github/workflows/playwright-image-variants.yml
@@ -46,7 +46,7 @@ jobs:
           docker image inspect --format 'Uncompressed size: {{.Size}} bytes' "$image" >> "$GITHUB_STEP_SUMMARY"
 
   publish:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.ref_name != 'experiment/squashfs-release-transfer'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -85,3 +85,68 @@ jobs:
             echo "\`$image@$digest\`"
             echo 'Source Playwright: 1.65.1; platform linux/amd64'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  experiment-publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/experiment/squashfs-release-transfer' && github.repository == 'yohn-jp/codexia'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      packages: read
+    outputs:
+      digest: ${{ steps.pack.outputs.digest }}
+      tag: ${{ steps.pack.outputs.tag }}
+    steps:
+      - name: Publish isolated non-product benchmark asset
+        id: pack
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_IMAGE: ghcr.io/yohn-jp/codexia/playwright-ubuntu-chromium@sha256:d11b4fa1128d937fcda9dd0106d138b65c3e72cbad07d4801547aa66fc1c4725
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          container=""
+          trap 'if [[ -n "$container" ]]; then docker rm -f "$container" >/dev/null; fi; rm -rf "$work"' EXIT
+          mkdir "$work/docker" "$work/browsers"
+          printf '%s' "$GH_TOKEN" | docker --config "$work/docker" login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker --config "$work/docker" pull --platform linux/amd64 "$SOURCE_IMAGE"
+          rm -rf "$work/docker"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$SOURCE_IMAGE")" = linux/amd64
+          container="$(docker create "$SOURCE_IMAGE")"
+          docker cp "$container:/ms-playwright/." "$work/browsers/"
+          test -n "$(find "$work/browsers" -type f -name chrome-headless-shell -print -quit)"
+          mksquashfs "$work/browsers" "$work/chromium.squashfs" -noappend -comp zstd -Xcompression-level 1 -b 262144 -all-root -no-xattrs -processors 2
+          digest="$(sha256sum "$work/chromium.squashfs" | cut -d ' ' -f 1)"
+          tag="ci-squashfs-benchmark-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          gh release create "$tag" "$work/chromium.squashfs" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "CI SquashFS transfer benchmark (not a product release)" --notes "Temporary CI benchmark asset from pinned Chromium OCI. SHA-256: $digest"
+          printf 'digest=%s\ntag=%s\n' "$digest" "$tag" >> "$GITHUB_OUTPUT"
+  experiment-download:
+    needs: experiment-publish
+    if: github.ref == 'refs/heads/experiment/squashfs-release-transfer'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [1, 2, 3, 4, 5, 6]
+    steps:
+      - name: Measure direct release transfer and mount
+        shell: bash
+        env:
+          DIGEST: ${{ needs.experiment-publish.outputs.digest }}
+          TAG: ${{ needs.experiment-publish.outputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$TAG" =~ ^ci-squashfs-benchmark-[0-9]+-[0-9]+$ ]]
+          work="$(mktemp -d)"
+          mkdir "$work/mount"
+          trap 'if mountpoint -q "$work/mount"; then sudo umount "$work/mount"; fi; rm -rf "$work"' EXIT
+          curl --fail --silent --show-error --location --max-time 180 --output "$work/chromium.squashfs" --write-out 'TRANSFER seconds=%{time_total} bytes=%{size_download} speed=%{speed_download}\n' "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/chromium.squashfs"
+          printf '%s  %s\n' "$DIGEST" "$work/chromium.squashfs" | sha256sum --check --strict
+          sudo mount -t squashfs -o loop,ro,nodev,nosuid "$work/chromium.squashfs" "$work/mount"
+          findmnt --mountpoint "$work/mount"
+          test -n "$(find "$work/mount" -type f -name chrome-headless-shell -print -quit)"
