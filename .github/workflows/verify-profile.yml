@@ -5,47 +5,7 @@ on:
       profile:
         required: true
         type: string
-          - name: Produce Chromium SquashFS from pinned OCI runtime
-        id: chromium_pack
-        if: inputs.browser != '[]'
-        shell: bash
-        env:
-          GHCR_TOKEN: ${{ github.token }}
-          GHCR_ACTOR: ${{ github.actor }}
-          SOURCE_IMAGE: ghcr.io/yohn-jp/codexia/playwright-ubuntu-chromium@sha256:d11b4fa1128d937fcda9dd0106d138b65c3e72cbad07d4801547aa66fc1c4725
-        run: |
-          set -euo pipefail
-          if ! command -v mksquashfs >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends squashfs-tools
-          fi
-          work="$(mktemp -d "$RUNNER_TEMP/chromium-pack.XXXXXXXX")"
-          container=""
-          trap 'if [[ -n "$container" ]]; then docker rm -f "$container" >/dev/null; fi; rm -rf "$work"' EXIT
-          mkdir "$work/docker-config"
-          printf '%s' "$GHCR_TOKEN" | docker --config "$work/docker-config" login ghcr.io --username "$GHCR_ACTOR" --password-stdin
-          unset GHCR_TOKEN
-          docker --config "$work/docker-config" pull --platform linux/amd64 "$SOURCE_IMAGE"
-          rm -rf "$work/docker-config"
-          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$SOURCE_IMAGE")" = linux/amd64
-          container="$(docker create "$SOURCE_IMAGE")"
-          mkdir "$work/browsers"
-          docker cp "$container:/ms-playwright/." "$work/browsers/"
-          test -n "$(find "$work/browsers" -type f -name chrome-headless-shell -print -quit)"
-          mksquashfs "$work/browsers" "$RUNNER_TEMP/chromium.squashfs" -noappend -comp zstd -Xcompression-level 1 -b 262144 -all-root -no-xattrs -processors 2
-          digest="$(sha256sum "$RUNNER_TEMP/chromium.squashfs" | cut -d ' ' -f 1)"
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          printf 'Source OCI: %s\nSquashFS SHA-256: %s\nSquashFS bytes: %s\n' "$SOURCE_IMAGE" "$digest" "$(stat -c %s "$RUNNER_TEMP/chromium.squashfs")" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7.0.2
-        id: chromium_upload
-        if: inputs.browser != '[]'
-        with:
-          name: chromium-squashfs-${{ inputs.profile }}-attempt-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/chromium.squashfs
-          if-no-files-found: error
-          retention-days: 7
-          compression-level: 0
-  browser:
+      browser:
         required: true
         type: string
 jobs:
@@ -136,6 +96,46 @@ jobs:
             !${{ runner.temp }}/ci-evidence/build-${{ inputs.profile }}/requirements-trace/strictdoc/json/**
           if-no-files-found: ignore
           retention-days: 7
+      - name: Produce Chromium SquashFS from pinned OCI runtime
+        id: chromium_pack
+        if: inputs.browser != '[]'
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          GHCR_ACTOR: ${{ github.actor }}
+          SOURCE_IMAGE: ghcr.io/yohn-jp/codexia/playwright-ubuntu-chromium@sha256:d11b4fa1128d937fcda9dd0106d138b65c3e72cbad07d4801547aa66fc1c4725
+        run: |
+          set -euo pipefail
+          if ! command -v mksquashfs >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends squashfs-tools
+          fi
+          work="$(mktemp -d "$RUNNER_TEMP/chromium-pack.XXXXXXXX")"
+          container=""
+          trap 'if [[ -n "$container" ]]; then docker rm -f "$container" >/dev/null; fi; rm -rf "$work"' EXIT
+          mkdir "$work/docker-config"
+          printf '%s' "$GHCR_TOKEN" | docker --config "$work/docker-config" login ghcr.io --username "$GHCR_ACTOR" --password-stdin
+          unset GHCR_TOKEN
+          docker --config "$work/docker-config" pull --platform linux/amd64 "$SOURCE_IMAGE"
+          rm -rf "$work/docker-config"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$SOURCE_IMAGE")" = linux/amd64
+          container="$(docker create "$SOURCE_IMAGE")"
+          mkdir "$work/browsers"
+          docker cp "$container:/ms-playwright/." "$work/browsers/"
+          test -n "$(find "$work/browsers" -type f -name chrome-headless-shell -print -quit)"
+          mksquashfs "$work/browsers" "$RUNNER_TEMP/chromium.squashfs" -noappend -comp zstd -Xcompression-level 1 -b 262144 -all-root -no-xattrs -processors 2
+          digest="$(sha256sum "$RUNNER_TEMP/chromium.squashfs" | cut -d ' ' -f 1)"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          printf 'Source OCI: %s\nSquashFS SHA-256: %s\nSquashFS bytes: %s\n' "$SOURCE_IMAGE" "$digest" "$(stat -c %s "$RUNNER_TEMP/chromium.squashfs")" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7.0.2
+        id: chromium_upload
+        if: inputs.browser != '[]'
+        with:
+          name: chromium-squashfs-${{ inputs.profile }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/chromium.squashfs
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
   browser:
     name: browser-${{ matrix.group }}
     needs:
