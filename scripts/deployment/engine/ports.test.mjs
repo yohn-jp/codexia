@@ -4,9 +4,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
+import { zipOf } from './zip-fixture.mjs';
 import { fileURLToPath } from 'node:url';
 import { acquireHostLock } from './lock.mjs';
-import { ansibleRunner, initialFrontendPublisher, lifecyclePort } from './ports.mjs';
+import { ansibleRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from './ports.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const target = { repository: 'yohn-jp/codexia', repositoryId: 1450072993, ownerId: 405 };
@@ -51,30 +52,39 @@ test('the lifecycle port drives the real lifecycle.mjs: no journal is a no-op, a
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('the initial Frontend publisher publishes only the admitted archive through the existing implementation', async () => {
-  const identity = { format: 'codexia-frontend-identity/v1', version: '0.1.2', sourceSha: 'd'.repeat(40), profile: 'full', apiEpoch: 1,
-    oauthConfigIdentity: 'unused' };
-  const admitted = { target, frontend: { identity, archiveSha256: 'b'.repeat(64) } };
-  const calls = [];
-  const edge = { stage: async () => { calls.push('stage'); return {}; }, deployForOwnerEnrollment: async () => { calls.push('deploy'); },
-    observeLifecycle: async () => ({ routesReady: true, publicProtocolEnabled: false, backend: null, frontendState: 'running',
-      deployment: { versionId: 'v' }, frontend: identity, ingressDigest: 'i' }) };
-  const publisher = producer => initialFrontendPublisher({ edge, observeEdge: async () => ({ routesReady: true, publicProtocolEnabled: false, backend: null,
-    frontendState: 'absent', deployment: null, ingressDigest: 'i' }), producer, recordRelease: async () => calls.push('record'), assertCurrentSource: async () => {} });
-  const bytes = Buffer.from('verified frontend archive');
-  const verified = { target, frontend: { identity, archive: Uint8Array.from(bytes), archiveSha256: createHash('sha256').update(bytes).digest('hex') } };
+const identity = { format: 'codexia-frontend-identity/v1', version: '0.1.2', sourceSha: 'd'.repeat(40), profile: 'full', apiEpoch: 1 };
+const archiveOf = (overrides = {}, identityFile = identity) => zipOf({ '_headers': 'certified headers', '_redirects': 'certified redirects',
+  'index.html': '<html>certified</html>', 'desktop/update-identity.json': JSON.stringify(identityFile), ...overrides });
+const admittedOf = archive => ({ target, frontend: { identity, archive: Uint8Array.from(archive), archiveSha256: createHash('sha256').update(archive).digest('hex') } });
+
+test('the Frontend publishers upload exactly the verified archive files and refuse any other bytes or identity', async () => {
+  const archive = archiveOf();
+  const admitted = admittedOf(archive);
   const staged = [];
-  const checking = initialFrontendPublisher({ edge: { ...edge, stage: async arguments_ => { staged.push(arguments_); return {}; } }, observeEdge: async () => ({ routesReady: true,
-    publicProtocolEnabled: false, backend: null, frontendState: 'absent', deployment: null, ingressDigest: 'i' }),
-  producer: { artifactDigest: verified.frontend.archiveSha256, runId: 1, producerAttempt: 1, artifactId: 2 }, recordRelease: async () => {}, assertCurrentSource: async () => {} });
-  await checking({ admitted: verified });
-  assert.equal(Buffer.from(staged[0].archive).toString(), 'verified frontend archive', 'the verified bytes reach the publication');
-  const tampered = { ...verified, frontend: { ...verified.frontend, archive: Uint8Array.from(Buffer.from('another archive')) } };
+  const edge = { stage: async details => { staged.push(details); return { versionId: 'v2', tag: 't' }; }, deployNormalVersion: async () => {},
+    deployForOwnerEnrollment: async () => {}, observeLifecycle: async () => ({ routesReady: true, publicProtocolEnabled: false, backend: null, frontendState: 'running',
+      deployment: { versionId: 'v2' }, frontend: identity, ingressDigest: 'i' }) };
+  // R8
+  const normal = normalFrontendPublisher({ edge, observeEdge: async () => ({ backend: { name: 'codexia' }, deployment: { versionId: 'v1' } }) });
+  assert.deepEqual(await normal({ admitted }), { deployed: true });
+  assert.equal(staged[0].previousVersionId, 'v1');
+  assert.equal(staged[0].artifactDigest, 'sha256:' + admitted.frontend.archiveSha256);
+  assert.equal(staged[0].assets.get('index.html').toString(), '<html>certified</html>', 'the verified archive files reach the upload');
+  assert.deepEqual([...staged[0].assets.keys()].sort(), ['_headers', '_redirects', 'desktop/update-identity.json', 'index.html']);
+  // R5
+  const initial = initialFrontendPublisher({ edge, observeEdge: async () => ({ routesReady: true, publicProtocolEnabled: false, backend: null, frontendState: 'absent', deployment: null, ingressDigest: 'i' }),
+    producer: { artifactDigest: admitted.frontend.archiveSha256, runId: 1, producerAttempt: 1, artifactId: 2 }, recordRelease: async () => {}, assertCurrentSource: async () => {} });
   staged.length = 0;
-  await assert.rejects(checking({ admitted: tampered }), /changed after verification/u);
-  assert.deepEqual(staged, [], 'bytes that no longer match the verified digest are never staged');
-  calls.length = 0;
-  await assert.rejects(publisher({ artifactDigest: 'c'.repeat(64), runId: 1, producerAttempt: 1, artifactId: 2 })({ admitted }), /does not describe the admitted/u);
-  assert.deepEqual(calls, [], 'a different archive digest is refused before any edge call');
-  assert.ok(typeof publisher({ artifactDigest: 'b'.repeat(64), runId: 1, producerAttempt: 1, artifactId: 2 }) === 'function');
+  await initial({ admitted });
+  assert.equal(staged[0].assets.get('index.html').toString(), '<html>certified</html>');
+  // other bytes, another identity, or a different producer digest: refused before any edge call
+  staged.length = 0;
+  const swapped = { ...admitted, frontend: { ...admitted.frontend, archive: Uint8Array.from(archiveOf({ 'index.html': '<html>local</html>' })) } };
+  await assert.rejects(normal({ admitted: swapped }), /changed after verification/u);
+  await assert.rejects(initial({ admitted: swapped }), /changed after verification/u);
+  const otherIdentity = admittedOf(archiveOf({}, { ...identity, version: '9.9.9' }));
+  await assert.rejects(normal({ admitted: otherIdentity }), /does not contain the admitted identity/u);
+  await assert.rejects(initialFrontendPublisher({ edge, observeEdge: async () => ({}), producer: { artifactDigest: 'c'.repeat(64) }, recordRelease: async () => {}, assertCurrentSource: async () => {} })({ admitted }), /does not describe the admitted/u);
+  await assert.rejects(normalFrontendPublisher({ edge, observeEdge: async () => ({ backend: null, deployment: null }) })({ admitted }), /running Backend/u);
+  assert.deepEqual(staged, [], 'nothing reached the edge');
 });
