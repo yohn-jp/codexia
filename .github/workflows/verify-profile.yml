@@ -165,6 +165,16 @@ jobs:
       matrix:
         include: ${{ fromJSON(inputs.browser) }}
     steps:
+      - name: Bind canonical PostgreSQL fixture name to loopback
+        shell: bash
+        run: |
+          set -euo pipefail
+          if existing="$(getent ahosts postgres)"; then
+            test "$(printf '%s\n' "$existing" | awk '{print $1}' | sort -u)" = 127.0.0.1
+          else
+            printf '127.0.0.1 postgres\n' | sudo tee -a /etc/hosts >/dev/null
+          fi
+          test "$(getent ahosts postgres | awk '{print $1}' | sort -u)" = 127.0.0.1
       - name: Download exact Chromium SquashFS producer artifact
         uses: actions/download-artifact@v8.0.2
         with:
@@ -320,4 +330,4 @@ jobs:
       CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       CODEXIA_CI_BROWSER_GROUP: ${{ matrix.group }}
       CODEXIA_PLAYWRIGHT_IMAGE_DIGEST: sha256:d11b4fa1128d937fcda9dd0106d138b65c3e72cbad07d4801547aa66fc1c4725
-      CODEXIA_E2E_DATABASE_URL: postgres://codexia:codexia@127.0.0.1:5432/codexia_test
+      CODEXIA_E2E_DATABASE_URL: postgres://codexia:codexia@postgres:5432/codexia_test
