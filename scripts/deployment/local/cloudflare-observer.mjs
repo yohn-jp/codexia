@@ -1,0 +1,278 @@
+// Read-only observation of the real Cloudflare resources (docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc, import contract).
+// It issues GET requests only. A resource is `absent` only when a complete listing was read and nothing matched;
+// a refused, failed or ambiguous observation throws a coded error instead of being reported as absence.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { stateResourceIds } from '../engine/tofu.mjs';
+
+const API = 'https://api.cloudflare.com/client/v4';
+const TIMEOUT_MS = 20_000;
+const PER_PAGE = 50;
+const MAX_PAGES = 100;
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repositoryRoot = path.resolve(here, '../../../');
+const defaultContractFile = path.join(repositoryRoot, 'deploy/opentofu/cloudflare/import-contract.json');
+const safeId = /^[A-Za-z0-9_.-]{1,128}$/u;
+const hex32 = /^[0-9a-f]{32}$/u;
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+const purposeNames = ['probe', 'ssh_bootstrap', 'ssh_production'];
+
+/** Coded error. Codes: INVALID_INPUT, CONTRACT_MISMATCH, PERMISSION_DENIED, API_FAILED, AMBIGUOUS. */
+export class CloudflareObservationError extends Error {
+  constructor(code, message) { super(message); this.name = 'CloudflareObservationError'; this.code = code; }
+}
+
+const fail = (code, message) => { throw new CloudflareObservationError(code, message); };
+
+export function loadContract(file = defaultContractFile) {
+  return JSON.parse(fs.readFileSync(file, 'utf8'));
+}
+
+const baseAddress = address => address.replace(/\[[^\]]*\]$/u, '');
+
+/** `type.name` of every managed resource declared in the shipped HCL directory. */
+function hclResourceAddresses(directory) {
+  const addresses = new Set();
+  for (const file of fs.readdirSync(directory).filter(name => name.endsWith('.tf')).sort()) {
+    const text = fs.readFileSync(path.join(directory, file), 'utf8');
+    for (const match of text.matchAll(/^resource\s+"([a-z0-9_]+)"\s+"([A-Za-z0-9_-]+)"/gmu)) addresses.add(`${match[1]}.${match[2]}`);
+  }
+  return addresses;
+}
+
+function readContractJson(directory, name) {
+  return JSON.parse(fs.readFileSync(path.join(directory, `${name}.json`), 'utf8'));
+}
+
+function createClient({ token, fetchImpl }) {
+  async function get(label, endpoint) {
+    let response;
+    let body;
+    try {
+      response = await fetchImpl(API + endpoint, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+        redirect: 'error',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      body = await response.json();
+    } catch {
+      fail('API_FAILED', `Cloudflare ${label} could not be observed`);
+    }
+    if (response.status === 401 || response.status === 403) {
+      fail('PERMISSION_DENIED', `Cloudflare ${label} was refused (HTTP ${response.status}); this is not an observed absence`);
+    }
+    if (!response.ok || body?.success !== true || (body.errors ?? []).length > 0 || body.result === undefined) {
+      fail('API_FAILED', `Cloudflare ${label} failed (HTTP ${response.status}); this is not an observed absence`);
+    }
+    return body;
+  }
+
+  /** A complete listing: stops only on the reported last page; an unbounded listing is an error. */
+  async function list(label, endpoint) {
+    const items = [];
+    const separator = endpoint.includes('?') ? '&' : '?';
+    for (let page = 1; page <= MAX_PAGES; page += 1) {
+      const body = await get(label, `${endpoint}${separator}page=${page}&per_page=${PER_PAGE}`);
+      if (!Array.isArray(body.result)) fail('API_FAILED', `Cloudflare ${label} list is invalid`);
+      items.push(...body.result);
+      const total = body.result_info?.total_pages;
+      if (Number.isSafeInteger(total) ? page >= total : body.result.length < PER_PAGE) return items;
+    }
+    return fail('API_FAILED', `Cloudflare ${label} pagination exceeded its bound`);
+  }
+  return { get, list };
+}
+
+/**
+ * Creates the observer. `variables` carries the approved identity inputs (repository_id, hostnames, tunnel/worker
+ * names, author_policy_id, service_token_purposes, public_protocol_enabled). `hcl.directory` is the shipped
+ * deploy/opentofu/cloudflare directory; its resource addresses must equal the import contract exactly.
+ */
+export function createCloudflareObserver({ token, fetch: fetchImpl = globalThis.fetch, contract, hcl, variables }) {
+  assert.ok(typeof token === 'string' && token.length >= 20 && !/\s/u.test(token), 'A Cloudflare API token is required');
+  assert.equal(typeof fetchImpl, 'function', 'A fetch implementation is required');
+  const rules = contract ?? loadContract();
+  assert.ok(path.isAbsolute(hcl?.directory ?? ''), 'hcl.directory must be absolute');
+  const declared = hclResourceAddresses(hcl.directory);
+  const contracted = new Set(Object.keys(rules.resources));
+  const extra = [...declared].filter(address => !contracted.has(address));
+  const missing = [...contracted].filter(address => !declared.has(address));
+  if (extra.length || missing.length) fail('CONTRACT_MISMATCH', `HCL and import contract differ (extra: ${extra.join(', ') || '-'}; missing: ${missing.join(', ') || '-'})`);
+
+  const v = variables ?? {};
+  assert.ok(Number.isSafeInteger(v.repository_id) && v.repository_id > 0, 'repository_id must be a positive integer');
+  assert.ok(uuid.test(v.author_policy_id ?? ''), 'author_policy_id must be an Access policy UUID');
+  for (const key of ['product_hostname', 'management_hostname', 'tunnel_name', 'worker_name']) {
+    assert.ok(typeof v[key] === 'string' && v[key].length > 0, `${key} is required`);
+  }
+  const purposes = [...(v.service_token_purposes ?? [])];
+  assert.ok(purposes.every(purpose => purposeNames.includes(purpose)), 'service_token_purposes accepts only probe, ssh_bootstrap and ssh_production');
+  const contractDirectory = v.contract_directory ?? path.resolve(hcl.directory, '../../cloudflare');
+  const probes = readContractJson(contractDirectory, 'identity-probes');
+  const uiRoutes = readContractJson(contractDirectory, 'ui-routes');
+  const publicPaths = readContractJson(contractDirectory, 'public-protocol-paths');
+  const product = v.product_hostname;
+  const management = v.management_hostname;
+  const repo = v.repository_id;
+  const client = createClient({ token, fetchImpl });
+
+  return {
+    /** Observes `{ target: {accountId, zoneId}, existing: {address: id}, absent: [address] }` under the caller's lock. */
+    async observe({ accountId, zoneId }) {
+      assert.ok(hex32.test(accountId ?? '') && hex32.test(zoneId ?? ''), 'accountId and zoneId must be 32-character hex identifiers');
+      const account = `/accounts/${accountId}`;
+      const zone = `/zones/${zoneId}`;
+      const tunnels = await client.list('tunnel inventory', `${account}/cfd_tunnel?is_deleted=false`);
+      const tags = await client.list('Access tags', `${account}/access/tags`);
+      const policies = await client.list('Access policies', `${account}/access/policies`);
+      const apps = await client.list('Access applications', `${account}/access/apps`);
+      const workers = await client.list('Worker inventory', `${account}/workers/workers`);
+      const routes = await client.list('Worker routes', `${zone}/workers/routes`);
+      const tokens = purposes.length > 0 ? await client.list('Access service tokens', `${account}/access/service_tokens`) : [];
+      const dnsFor = async hostname => client.list('DNS records', `${zone}/dns_records?name=${encodeURIComponent(hostname)}`);
+      const productDns = await dnsFor(product);
+      const managementDns = await dnsFor(management);
+
+      const existing = {};
+      const absent = [];
+      const expected = new Set();
+      const decide = (address, matches, label) => {
+        assert.ok(!expected.has(address), `Duplicate observation of ${address}`);
+        expected.add(address);
+        if (matches.length > 1) fail('AMBIGUOUS', `${label}: ${matches.length} resources match the identity`);
+        if (matches.length === 1) {
+          const [{ id }] = matches;
+          assert.ok(typeof id === 'string' && safeId.test(id), `${label}: the observed identifier is unsafe`);
+          existing[address] = id;
+        } else absent.push(address);
+      };
+      const appsFor = (domain, label) => {
+        const matches = apps.filter(app => app.domain === domain);
+        if (matches.some(app => app.type !== 'self_hosted')) fail('AMBIGUOUS', `${label}: a non-self_hosted application owns the domain`);
+        return matches.map(app => ({ id: app.id }));
+      };
+
+      // Tunnel: name + cloudflare-managed + not deleted. Any same-name tunnel that fails the requirement is a conflict.
+      const tunnelName = tunnels.filter(item => item.name === v.tunnel_name);
+      if (tunnelName.some(item => item.config_src !== 'cloudflare' || item.deleted_at)) {
+        fail('AMBIGUOUS', 'tunnel: a same-name tunnel is not a cloudflare-managed, undeleted tunnel');
+      }
+      decide('cloudflare_zero_trust_tunnel_cloudflared.codexia', tunnelName.map(item => ({ id: item.id })), 'tunnel');
+      const tunnelId = existing['cloudflare_zero_trust_tunnel_cloudflared.codexia'];
+      // The connector configuration is keyed by the tunnel: it is observed exactly when the tunnel is.
+      decide('cloudflare_zero_trust_tunnel_cloudflared_config.codexia',
+        tunnelId ? [{ id: tunnelId }] : [], 'tunnel configuration');
+
+      // DNS: a same-name record that is not the exact tunnel CNAME (proxied) is another owner's record: stop.
+      const tunnelCname = tunnelId ? `${tunnelId}.cfargotunnel.com` : null;
+      for (const [address, hostname, records] of [
+        ['cloudflare_dns_record.product', product, productDns],
+        ['cloudflare_dns_record.management', management, managementDns],
+      ]) {
+        const same = records.filter(record => record.name === hostname);
+        const ours = tunnelCname ? same.filter(record => record.type === 'CNAME' && String(record.content).toLowerCase() === tunnelCname
+          && record.proxied === true) : [];
+        if (same.length !== ours.length) fail('AMBIGUOUS', `${address}: a record with the hostname is not the tunnel CNAME`);
+        decide(address, ours.map(record => ({ id: record.id })), address);
+      }
+
+      // Access tag: name identity; its import identifier is the name.
+      const tagName = `codexia-${repo}`;
+      decide('cloudflare_zero_trust_access_tag.codexia', tags.filter(tag => tag.name === tagName).map(tag => ({ id: tag.name })), 'access tag');
+
+      // Reusable policies: dedicated names only. A name that resolves to the shared author policy is an ownership conflict.
+      const policyNames = {
+        'cloudflare_zero_trust_access_policy.probe': `Codexia ${repo} identity-probe`,
+        'cloudflare_zero_trust_access_policy.ssh': `Codexia SSH (${repo})`,
+        'cloudflare_zero_trust_access_policy.public_protocol': `Codexia ${repo} public-protocol`,
+      };
+      for (const [address, name] of Object.entries(policyNames)) {
+        const matches = policies.filter(policy => policy.name === name);
+        if (matches.some(policy => policy.id === v.author_policy_id)) fail('AMBIGUOUS', `${address}: the shared author policy carries a dedicated name`);
+        decide(address, matches.map(policy => ({ id: policy.id })), address);
+      }
+
+      // Access applications, identified by domain and self_hosted type.
+      decide('cloudflare_zero_trust_access_application.product', appsFor(product, 'product application'), 'product application');
+      for (const key of Object.keys(probes)) {
+        const address = `cloudflare_zero_trust_access_application.probe["${key}"]`;
+        decide(address, appsFor(`${product}${probes[key].path}`, address), address);
+      }
+      decide('cloudflare_zero_trust_access_application.management', appsFor(management, 'management application'), 'management application');
+      // Public-protocol resources are observed even when disabled: a State that still holds them must be reconciled.
+      for (const key of Object.keys(publicPaths)) {
+        const address = `cloudflare_zero_trust_access_application.public_protocol["${key}"]`;
+        decide(address, appsFor(`${product}${publicPaths[key].path}`, address), address);
+      }
+
+      // Service tokens: only the requested purposes are observed; the Secret is never read back.
+      for (const purpose of purposes) {
+        const address = `cloudflare_zero_trust_access_service_token.purpose["${purpose}"]`;
+        const name = `codexia-${repo}-${purpose.replace(/_/gu, '-')}`;
+        decide(address, tokens.filter(item => item.name === name).map(item => ({ id: item.id })), address);
+      }
+
+      // Worker: name identity; the required private subdomain settings must be present and disabled.
+      const workerName = workers.filter(worker => worker.name === v.worker_name);
+      if (workerName.some(worker => worker.subdomain?.enabled !== false || worker.subdomain?.previews_enabled !== false)) {
+        fail('AMBIGUOUS', 'worker: a same-name Worker does not declare disabled subdomain and previews');
+      }
+      decide('cloudflare_worker.frontend', workerName.map(worker => ({ id: worker.id })), 'worker');
+
+      // Worker routes: pattern identity; the script must match the contract (Worker for routes, none for origin routes).
+      const routeScript = new Map([
+        ...uiRoutes.routes.map(item => [`${product}${item}`, v.worker_name]),
+        ...uiRoutes.originRoutes.map(item => [`${product}${item}`, null]),
+      ]);
+      for (const [pattern, script] of routeScript) {
+        const address = `cloudflare_workers_route.codexia["${pattern}"]`;
+        const matches = routes.filter(route => route.pattern === pattern);
+        if (matches.some(route => (route.script ?? null) !== script)) fail('AMBIGUOUS', `${address}: a route with this pattern points elsewhere`);
+        decide(address, matches.map(route => ({ id: route.id })), address);
+      }
+
+      // Completeness: every observed address was decided exactly once, and every contracted resource was reached
+      // (service tokens are reached only when a purpose is requested).
+      const observed = new Set([...Object.keys(existing), ...absent]);
+      assert.equal(observed.size, expected.size, 'Observation produced an unexpected address');
+      const observedBases = new Set([...observed].map(baseAddress));
+      for (const base of contracted) {
+        if (base.startsWith('cloudflare_zero_trust_access_service_token.')) continue;
+        assert.ok(observedBases.has(base), `Observation is incomplete for ${base}`);
+      }
+      return { target: { accountId, zoneId }, existing, absent: absent.sort() };
+    },
+  };
+}
+
+/**
+ * Import identifiers for the observed existing resources, built from the contract templates. `<account_id>` and
+ * `<zone_id>` come from the observation target; every other placeholder is the resource's own observed identifier.
+ */
+export function importIdsFor(observation, contract = loadContract()) {
+  const { accountId, zoneId } = observation.target ?? {};
+  return Object.fromEntries(Object.keys(observation.existing).map(address => {
+    const rule = contract.resources[baseAddress(address)];
+    assert.ok(rule, `No import contract for ${address}`);
+    const id = observation.existing[address];
+    const importId = rule.importId.replace(/<([a-z_]+)>/gu, (_, token) => {
+      if (token === 'account_id') return accountId;
+      if (token === 'zone_id') return zoneId;
+      return id;
+    });
+    assert.ok(!/[<>]/u.test(importId), `Unresolved import placeholder for ${address}`);
+    return [address, importId];
+  }));
+}
+
+/** Existing resources that the State does not hold yet: `[{address, importId}]` (sorted). Pure; no tofu run. */
+export function plannedImports({ observation, state, contract = loadContract() }) {
+  const recorded = stateResourceIds(state);
+  const ids = importIdsFor(observation, contract);
+  return Object.keys(observation.existing).filter(address => !recorded.has(address)).sort()
+    .map(address => ({ address, importId: ids[address] }));
+}
