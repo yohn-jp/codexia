@@ -45,3 +45,7 @@ playwright-report/
 *.tfstate.*
 *.tfplan
 crash.log
+
+# Python bytecode is regenerated and never committed.
+__pycache__/
+*.pyc
