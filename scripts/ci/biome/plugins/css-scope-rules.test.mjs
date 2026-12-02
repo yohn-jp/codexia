@@ -69,7 +69,7 @@ css.globalStyle('body', { color: 'red' });
   assert.match(`${forbidden.stdout}${forbidden.stderr}`, /globalStyle is reserved/iu);
 
   const aliased = lint(
-    `import { globalStyle as global } from '@vanilla-extract/css';\nglobal('body', { color: 'red' });`,
+    `import { style, globalStyle as global, createVar } from '@vanilla-extract/css';\nglobal('body', { color: 'red' });`,
     'no-global-style-in-components.grit',
   );
   assert.notEqual(aliased.status, 0, 'Biome must reject an aliased globalStyle import');

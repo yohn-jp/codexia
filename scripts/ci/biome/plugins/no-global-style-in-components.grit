@@ -6,11 +6,20 @@ language js
 or {
   `globalStyle($selector, $declarations)`,
   `$namespace.globalStyle($selector, $declarations)`,
-  `import { globalStyle as $alias } from '@vanilla-extract/css'`,
-  `import { globalStyle } from '@vanilla-extract/css'`
-} as $call where {
+  or {
+    JsNamedImportSpecifier(name = $name),
+    JsShorthandNamedImportSpecifier(local_name = $name)
+  } as $specifier where {
+    $name <: r"^(?:globalStyle|['\"]globalStyle['\"])$",
+    $specifier <: within JsImport() as $import where {
+      $import <: contains JsModuleSource() as $source where {
+        $source <: r"^['\"]@vanilla-extract/css['\"]$"
+      }
+    }
+  }
+} as $usage where {
   register_diagnostic(
-    span = $call,
+    span = $usage,
     message = "globalStyle is reserved for the document base, themes, CodeMirror internals and print; style a component with style/recipe in its own module.",
     severity = "error"
   )
