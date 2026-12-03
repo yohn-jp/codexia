@@ -16,7 +16,10 @@ export const stablePlanDigest = plan => digestEvidence({ ...plan, window: plan.w
  * injected `deps`, wired to the real implementations in `bootstrap.mjs`.
  */
 
-export const EXIT = Object.freeze({ OK: 0, FAILED: 1, NEEDS_ACTION: 2, UNKNOWN: 3 });
+export const EXIT = Object.freeze({ OK: 0, FAILED: 1, NEEDS_ACTION: 2, UNKNOWN: 3, INTERRUPTED: 130 });
+
+/** Gate of the termination contract (lifecycle.mjs): after a stop request no new operation starts. */
+const running = deps => deps.lifecycle?.assertRunning();
 
 export class NeedsAction extends Error {
   constructor(code, message, next) { super(message); this.code = code; this.next = next; }
@@ -106,6 +109,7 @@ function reportVerdict(ui, result) {
  */
 export async function convergeCloudflare({ deps, target }) {
   const { engine, infrastructure, ui } = deps;
+  running(deps);
   await infrastructure.prepare();
   const token = await deps.cloudflare.token('infrastructure');
   const observer = infrastructure.observer(token);
@@ -141,6 +145,7 @@ export async function convergeCloudflare({ deps, target }) {
  */
 export async function installConnector({ deps, target }) {
   const { engine, infrastructure, ui } = deps;
+  running(deps);
   await infrastructure.prepare();
   const observation = await infrastructure.observer(await deps.cloudflare.token('observation')).observe(target);
   const tunnelId = observation.existing['cloudflare_zero_trust_tunnel_cloudflared.codexia'];
@@ -150,6 +155,7 @@ export async function installConnector({ deps, target }) {
     details: [`Tunnel ${tunnelId}`, `cloudflared ${infrastructure.connectorPin.version} sha256 ${infrastructure.connectorPin.sha256}`,
       `unit sha256 ${infrastructure.connectorPin.unitSha256}`, '資格はApproved Stateのoutputから渡し、画面・argv・環境変数に出さない'] });
   if (!approved) throw new NeedsAction('NOT_APPROVED', 'connector配置が承認されなかった。変更なし', '承認して再実行');
+  running(deps);
   const config = infrastructure.config(await deps.cloudflare.token('observation'));
   return engine.withHostLock(deps.stateDirectory, async lock => {
     const outputs = await engine.readSensitiveOutputs(lock, config, { names: ['tunnel_id', 'tunnel_token', 'service_token_credentials'] });
@@ -187,11 +193,14 @@ export async function runLocalBootstrap({ command, deps }) {
     if (command === 'doctor') return missing.length ? EXIT.NEEDS_ACTION : EXIT.OK;
     if (missing.length) { ui.notice('停止: 不足条件を解消してから再実行する'); return EXIT.NEEDS_ACTION; }
 
+    running(deps);
     release = await deps.acquireRelease();
     ui.notice(`認定Release検証済み: source ${release.summary.sourceSha.slice(0, 12)} / Backend ${release.summary.backendImage} / Frontend sha256 ${release.summary.frontendSha256.slice(0, 12)}`);
+    running(deps);
     const target = await deps.cloudflare.select();
     ui.notice(`対象: Account ${target.accountId} / Zone ${target.zoneId}（実観測で確認済み）`);
 
+    running(deps);
     const observed = await deps.observeWorld();
     const intent = intentOf(observed);
     const first = currentPlan({ deps, release, observed, intent, window: null, createPlan: deps.createPlan });
@@ -219,12 +228,16 @@ export async function runLocalBootstrap({ command, deps }) {
       details: [...describePlan(plan, planSha256), ...(ownerRecipient ? [`grant受取人（age公開鍵）: ${ownerRecipient}`] : []),
         `承認digest: ${approvalDigest(gate, binding)}`] });
     if (!approved) { ui.notice('停止: 承認されなかった。変更は行っていない'); return EXIT.NEEDS_ACTION; }
+    // An approval that returned is not a licence to start: the stop request may have arrived while it was pending.
+    running(deps);
 
     const request = engineRequest({ route: planRoute, plan, planSha256, release, observed, intent, window, deps, flags: activationFlags(planRoute), ownerRecipient });
     const result = await deps.engine.runDeployment({ request, ports: deps.ports, clock: deps.clock });
     const status = reportVerdict(ui, result);
     if (status !== EXIT.OK) return status;
     if (planRoute === 'R4') {
+      // The deployment transaction above ran to its safe end; nothing further starts after a stop request.
+      running(deps);
       ui.notice('R4のhost設定完了。続けて Cloudflare収束（別承認）→ connector配置（別承認）');
       await convergeCloudflare({ deps, target });
       await installConnector({ deps, target });
@@ -235,6 +248,7 @@ export async function runLocalBootstrap({ command, deps }) {
     ui.notice(`次の段階は新しい実観測と別承認で開始する（再実行: bootstrap run）`);
     return EXIT.OK;
   } catch (error) {
+    if (error?.code === 'INTERRUPTED') { ui.notice('中断: 新しい操作は開始していない。進行中の操作は安全な終了点まで完了し、後始末（失効・logout・資格削除）を行う。再開は新しい実観測と別承認から'); return EXIT.INTERRUPTED; }
     if (error instanceof NeedsAction) { ui.notice(`停止[${error.code}]: ${error.message}${error.next ? ` → ${error.next}` : ''}`); return EXIT.NEEDS_ACTION; }
     ui.notice(`失敗: ${error?.message ?? String(error)}`);
     return EXIT.FAILED;

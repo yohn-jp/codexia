@@ -150,6 +150,24 @@ describe('tmpfs-only credential store', () => {
     second.remove();
   });
 
+  it('survives concurrent first starts that race on creating the parent directory', () => {
+    const runtime = runtimeDirectory();
+    let second = null;
+    const base = scriptedHost(runtime);
+    const racing = { ...base, mkdir: (dir, options) => {
+      // another process creates the parent in the window between our existence check and our mkdir
+      if (dir.endsWith(CREDENTIAL_PARENT) && !second) { second = true; base.mkdir(dir, options); }
+      return base.mkdir(dir, options);
+    } };
+    const store = createCredentialStore({ env: { XDG_RUNTIME_DIR: runtime }, fs: racing });
+    store.assertSafe();
+    assert.ok(second);
+    store.remove();
+    // an existing parent that is not owner-only is still refused
+    fs.chmodSync(path.join(runtime, CREDENTIAL_PARENT), 0o755);
+    assert.equal(codeOf(() => createCredentialStore({ env: { XDG_RUNTIME_DIR: runtime }, fs: scriptedHost(runtime) })), 'CRED_PERMISSIONS');
+  });
+
   it('fails closed when it cannot observe its own process', () => {
     const runtime = runtimeDirectory();
     assert.equal(codeOf(() => sweep(runtime, 111, () => 'unknown')), 'CRED_UNVERIFIABLE');
