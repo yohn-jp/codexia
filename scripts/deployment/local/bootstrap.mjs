@@ -6,8 +6,8 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
-import { changeInfrastructure, importObservedResources, readSensitiveOutputs, withPrivateDirectory } from '../engine/tofu.mjs';
-import { withHostLock } from '../engine/lock.mjs';
+import { assertStateCredentials, changeInfrastructure, importObservedResources, readSensitiveOutputs, withPrivateDirectory } from '../engine/tofu.mjs';
+import { currentHostLock, withHostLock } from '../engine/lock.mjs';
 import { runDeployment } from '../engine/run.mjs';
 import { ansibleRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from '../engine/ports.mjs';
 import { planFromObservations } from '../preflight/observe.mjs';
@@ -28,7 +28,7 @@ const supplyDirectory = path.join(repositoryRoot, 'deploy/opentofu/supply');
 const hclDirectory = path.join(repositoryRoot, 'deploy/opentofu/cloudflare');
 
 const optionSpec = {
-  'release-dir': { type: 'string' }, 'release-tag': { type: 'string' }, 'prior-release-dir': { type: 'string' },
+  'release-dir': { type: 'string' }, 'release-tag': { type: 'string' }, 'prior-release-dir': { type: 'string' }, 'prior-release-tag': { type: 'string' }, 'owner-age-recipient': { type: 'string' },
   repository: { type: 'string' }, 'repository-id': { type: 'string' }, 'owner-id': { type: 'string' },
   'management-hostname': { type: 'string' }, 'author-policy-id': { type: 'string' }, 'team-name': { type: 'string' },
   'account-id': { type: 'string' }, 'zone-id': { type: 'string' },
@@ -45,6 +45,8 @@ export const usage = `使い方: node scripts/deployment/local/bootstrap.mjs <do
   run     Planを承認した単一段階（R4/R5/R6/R8のいずれか）を実行
 必須(plan/run): --release-dir <dir>（または --release-tag <tag>）--repository <owner/name> --repository-id <n> --owner-id <n>
                 --management-hostname <host> --author-policy-id <uuid> --team-name <name>
+R5のOwner登録開始: --owner-age-recipient <age公開鍵>（grantはこの受取人宛に暗号化される）
+R8（稼働中Backendを更新）: --prior-release-dir <dir>（または --prior-release-tag <tag>）で、稼働中imageの署名済みReleaseを渡す
 非対話: --non-interactive --approve <gate>@<digest>（plan/対話実行で表示されるdigestに拘束。包括承認なし）`;
 
 const positive = (value, name) => {
@@ -100,7 +102,7 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
   const cleanups = [() => fs.rmSync(scratch, { recursive: true, force: true })];
   let cloudflareSession = null; let runtime = null;
   const issued = new Map();
-  const state = { release: null, selection: null, observer: null, edge: null, toolchain: null, probe: null };
+  const state = { prior: null, release: null, selection: null, observer: null, edge: null, toolchain: null, probe: null };
   const ui2 = { notice: ui.notice, approve: request => approve(request) };
 
   const lazy = async () => {
@@ -152,6 +154,13 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
     const source = values['release-dir'] ? sourceOf(values['release-dir']) : { tag: values['release-tag'], repository: target.repository };
     assert.ok(source.directory || source.tag, '--release-dir か --release-tag が必要');
     state.release = await acquire(source);
+    // R8: the running Backend's identity must be backed by its own signed Release (never trusted from the host's say-so).
+    if (values['prior-release-dir'] || values['prior-release-tag']) {
+      const prior = await seam.acquireBootstrapRelease({ source: values['prior-release-dir'] ? sourceOf(values['prior-release-dir']) : { tag: values['prior-release-tag'], repository: target.repository },
+        target, repositoryRoot, scratchRoot: scratch, checkout: false });
+      cleanups.push(() => prior.cleanup());
+      state.prior = prior.admission.certificate;
+    }
     const config = parsePublicFrontendConfigIdentity(state.release.admission.frontend.identity.oauthConfigIdentity);
     state.origin = new URL(new URL(config.issuer).origin);
     return state.release;
@@ -168,9 +177,12 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
   const readProbe = async () => {
     const prepared = await toolchain();
     const token = await cloudflare.token('observation');
-    const outputs = await withHostLock(stateDirectory, lock => readSensitiveOutputs(lock,
+    const read = lock => readSensitiveOutputs(lock,
       { serviceHome, socketDirectory, cliConfigFile: prepared.cliConfigFile, tofuBinary: prepared.tofuBinary, workingDirectory: hclDirectory, token },
-      { names: ['service_token_credentials'] }));
+      { names: ['service_token_credentials'] });
+    // Inside an engine transaction the host lock is already held by this process: use it (a second open would self-conflict).
+    const held = currentHostLock();
+    const outputs = held ? await read(held) : await withHostLock(stateDirectory, read);
     const probe = outputs.service_token_credentials?.probe;
     state.probe = probe?.client_id && probe?.client_secret ? { clientId: probe.client_id, clientSecret: probe.client_secret } : null;
     return state.probe;
@@ -188,7 +200,10 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
     // (an existing Service Token is never re-issued without approval). A Frontend that exists cannot be identified without the
     // probe, so that stays a stop that names the missing credential; it is never guessed.
     const stateReachable = fs.lstatSync(path.join(socketDirectory, '.s.PGSQL.5432'), { throwIfNoEntry: false })?.isSocket() === true;
-    const probe = state.probe ?? (stateReachable ? await readProbe() : null);
+    // The probe exists only after the approved IaC created it in an established State: skip the read when the State
+    // credentials or socket are not there yet (a first run, or one interrupted before the State backend existed).
+    const stateEstablished = stateReachable && (() => { try { assertStateCredentials(serviceHome); return true; } catch { return false; } })();
+    const probe = state.probe ?? (stateEstablished ? await readProbe() : null);
     if (!probe) {
       const unprobed = seam.createDeploymentEdge({ origin: state.origin.origin, ...state.selection, tunnelId: tunnel, repositoryId: target.repositoryId,
         authorPolicyId: values['author-policy-id'], ciPolicyId: observation.existing['cloudflare_zero_trust_access_policy.probe'],
@@ -250,6 +265,13 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
       const file = seam.localInventory({ scratch, target, ...seam.serviceIdentity({ userInfo: () => os.userInfo() }), stage,
         approvals: inputs.approvals, variables: inputs.variables, name: `inventory-${stage}-${stageRuns}.yml` });
       return ansibleRunner({ repositoryRoot, baseEnvironment, inventory: file }).run(stage, ...rest);
+    },
+    // Protected operator playbooks (owner-setup) run against an inventory carrying only the service account identity; their
+    // approvals come from the approved exact plan through extra-vars.
+    playbook: (playbook, ...rest) => {
+      stageRuns += 1;
+      const file = seam.localInventory({ scratch, target, ...seam.serviceIdentity({ userInfo: () => os.userInfo() }), stage: 'inspect', name: `inventory-playbook-${stageRuns}.yml` });
+      return ansibleRunner({ repositoryRoot, baseEnvironment, inventory: file }).playbook(playbook, ...rest);
     } },
     lifecycle: lifecyclePort({ stateDirectory, quadletDirectory: path.join(serviceHome, '.config/containers/systemd'),
       lifecycleScript: path.join(repositoryRoot, 'deploy/ansible/lifecycle.mjs'), target, baseEnvironment }),
@@ -263,6 +285,8 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
     acquireRelease: async () => { const release = await acquireRelease(); cleanups.push(() => release.cleanup()); return release; },
     cloudflare, observeWorld, ports,
     get authSchemas() { return certifiedAuthSchemas(); },
+    get priorBackend() { return state.prior; },
+    ownerAgeRecipient: values['owner-age-recipient'],
     createPlan: input => planFromObservations(input),
     engine: { runDeployment, withHostLock, changeInfrastructure, importObservedResources, readSensitiveOutputs, withPrivateDirectory },
     infrastructure: {

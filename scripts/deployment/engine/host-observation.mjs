@@ -19,7 +19,7 @@ export { baseQuadletNames };
  * R6/R8 deployment, not to host base readiness.
  */
 export async function observeLifecycleHost({ context, inventory, targetHost, pin, scratchRoot, authSchemaQuery,
-  recovery = false, adoption = false }) {
+  recovery = false, adoption = false, lockHolderPid = null }) {
   const { repository, repositoryId, ownerId } = context;
   assert.ok(targetHost && pin && authSchemaQuery);
   const scratch = await mkdtemp(join(scratchRoot, 'codexia-lifecycle-'));
@@ -41,6 +41,7 @@ export async function observeLifecycleHost({ context, inventory, targetHost, pin
       codexia_preflight_observation_file: out, codexia_preflight_auth_schema_query: authSchemaQuery,
       codexia_preflight_quadlets: quadlets, codexia_preflight_system_units: systemUnits,
       codexia_preflight_recovery: recovery, codexia_preflight_adoption: adoption,
+      ...(lockHolderPid ? { codexia_host_lock_holder_pid: lockHolderPid } : {}),
     }), { mode: 0o600, flag: 'wx' });
     await run('ansible-playbook', ['-i', inventory,
       'deploy/ansible/preflight-observe.yml', '--extra-vars', '@' + vars], { timeout: 180_000, maxBuffer: 2 * 1024 * 1024 });

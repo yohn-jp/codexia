@@ -26,6 +26,7 @@ export class NeedsAction extends Error {
 const ROUTES = Object.freeze({
   R4: { label: 'R4 基盤準備', mode: 'bootstrap', changes: { hostConfig: true } },
   R5: { label: 'R5 初回Frontend公開・Owner登録', mode: 'bootstrap', bootstrapMode: 'publish-frontend', changes: { frontend: true } },
+  'R5-owner': { label: 'R5 Owner登録の開始（既存owner-setupでgrant発行、受取人宛に暗号化して引渡し）', mode: 'bootstrap', bootstrapMode: 'owner-setup', changes: { ownerSetup: true }, gate: 'r5-owner-setup' },
   R6: { label: 'R6 Backend有効化', mode: 'activation', changes: { backend: true } },
   R8: { label: 'R8 通常更新', mode: 'update', changes: { frontend: true, backend: true } },
 });
@@ -34,11 +35,13 @@ const ROUTES = Object.freeze({
 /** The stage a plan leads to, or null when the plan is blocked (R0) or outside this entry point (recovery routes). */
 /** A plan whose only blocker is the pending approval is executable: its candidate route is the route. */
 export const routeOf = plan => (plan.blockers.every(code => code === 'approval-required') ? plan.candidateRoute : 'R0');
-export const stageOf = plan => ROUTES[routeOf(plan)] ?? null;
+/** R5 has two operations: publish the Frontend while it is absent, then (Frontend serving the certified candidate) start Owner setup. */
+export const shapeKey = plan => (routeOf(plan) === 'R5' && plan.observation.state.F === 'compatible' ? 'R5-owner' : routeOf(plan));
+export const stageOf = plan => ROUTES[shapeKey(plan)] ?? null;
 
 export function describePlan(plan, planSha256) {
   const { state } = plan.observation;
-  const route = ROUTES[routeOf(plan)];
+  const route = ROUTES[shapeKey(plan)];
   return [
     `経路: ${route ? route.label : `${routeOf(plan)}（実行不可）`}`,
     `状態: ${Object.entries(state).map(([axis, value]) => `${axis}=${value}`).join(' ')}`,
@@ -69,7 +72,7 @@ const windowFor = (route, clock, minutes) => (route === 'R6'
   : null);
 
 function engineRequest({ route, plan, planSha256, release, observed, intent, window, deps, flags }) {
-  const shape = ROUTES[route];
+  const shape = ROUTES[shapeKey(plan)];
   const host = observed.host;
   const admission = { ...release.admission, mode: shape.mode, target: deps.target,
     ...(shape.mode === 'update' ? { installed: { image: host.backend.writer.image, identity: host.backend.writer.identity } } : {}),
@@ -81,6 +84,7 @@ function engineRequest({ route, plan, planSha256, release, observed, intent, win
       initializeDatabase: route === 'R4' && plan.requiredApprovals.includes('database-initialization'),
       approved: { plan, planSha256, approval: { planSha256, grants: [...plan.requiredApprovals] } } },
     changes: shape.changes, approvals: [],
+    ...(shape.bootstrapMode === 'owner-setup' ? { ownerSetup: { ageRecipient: deps.ownerAgeRecipient } } : {}),
     previousRelease: shape.mode === 'update' ? host.backend.writer.image : null,
     stateDirectory: deps.stateDirectory,
   };
@@ -196,15 +200,20 @@ export async function runLocalBootstrap({ command, deps }) {
     const { plan, planSha256 } = window ? currentPlan({ deps, release, observed, intent, window, createPlan: deps.createPlan }) : first;
     for (const line of describePlan(plan, planSha256)) ui.notice(line);
     const planRoute = routeOf(plan);
-    if (!ROUTES[planRoute]) {
+    if (!ROUTES[shapeKey(plan)]) {
       ui.notice('停止: この状態はローカルBootstrapの通常経路（R4/R5/R6/R8）ではない。観測と阻害要因を確認する');
       return EXIT.NEEDS_ACTION;
     }
     if (plan.noOp) { ui.notice('変更なし: 収束済み'); return EXIT.OK; }
     if (command === 'plan') return EXIT.OK;
 
-    const approved = await ui.approve({ id: planRoute.toLowerCase(), title: ROUTES[planRoute].label, binding: stablePlanDigest(plan),
-      details: [...describePlan(plan, planSha256), `承認digest: ${approvalDigest(planRoute.toLowerCase(), stablePlanDigest(plan))}`] });
+    const shape = ROUTES[shapeKey(plan)];
+    const gate = shape.gate ?? planRoute.toLowerCase();
+    if (shape.bootstrapMode === 'owner-setup' && !/^age1[0-9a-z]+$/u.test(deps.ownerAgeRecipient ?? '')) {
+      throw new NeedsAction('OWNER_RECIPIENT', 'Ownerへのgrant引渡しに使う受取人（age公開鍵）が未指定', '--owner-age-recipient age1... を指定して再実行');
+    }
+    const approved = await ui.approve({ id: gate, title: shape.label, binding: stablePlanDigest(plan),
+      details: [...describePlan(plan, planSha256), `承認digest: ${approvalDigest(gate, stablePlanDigest(plan))}`] });
     if (!approved) { ui.notice('停止: 承認されなかった。変更は行っていない'); return EXIT.NEEDS_ACTION; }
 
     const request = engineRequest({ route: planRoute, plan, planSha256, release, observed, intent, window, deps, flags: activationFlags(planRoute) });
@@ -215,6 +224,9 @@ export async function runLocalBootstrap({ command, deps }) {
       ui.notice('R4のhost設定完了。続けて Cloudflare収束（別承認）→ connector配置（別承認）');
       await convergeCloudflare({ deps, target });
       await installConnector({ deps, target });
+    }
+    if (shape.bootstrapMode === 'owner-setup') {
+      ui.notice(`Owner登録を開始した。grantは受取人宛に暗号化されたファイルだけ（${path.join(deps.stateDirectory, 'owner-setup.age')}）。平文は端末にも出力していない。受取人の秘密鍵で復号して限定公開の登録に使う`);
     }
     ui.notice(`次の段階は新しい実観測と別承認で開始する（再実行: bootstrap run）`);
     return EXIT.OK;
