@@ -260,9 +260,10 @@ export async function verifyCfPackageAssets(supplyDirectory, pinnedVersion = CF_
  * @param {Record<string, string>} options.env
  * @param {number} options.timeoutMs
  * @param {'pipe' | 'inherit'} [options.stdio]
- * @returns {Promise<{ code: number | null, stdout: string, timedOut: boolean, overflow: boolean, rejected: boolean, spawnFailed: boolean }>}
+ * @param {AbortSignal} [options.signal] aborting kills the child; the result resolves only after the child has exited
+ * @returns {Promise<{ code: number | null, stdout: string, timedOut: boolean, overflow: boolean, rejected: boolean, spawnFailed: boolean, aborted: boolean }>}
  */
-export function runChild({ spawn, command, args, cwd, env, timeoutMs, stdio = 'pipe' }) {
+export function runChild({ spawn, command, args, cwd, env, timeoutMs, stdio = 'pipe', signal }) {
   return new Promise((resolve) => {
     /** @type {Buffer[]} */
     const out = [];
@@ -272,6 +273,7 @@ export function runChild({ spawn, command, args, cwd, env, timeoutMs, stdio = 'p
     let timedOut = false;
     let overflow = false;
     let settled = false;
+    let aborted = false;
     /** @type {any} */
     let child;
     /** @type {ReturnType<typeof setTimeout> | undefined} */
@@ -284,7 +286,8 @@ export function runChild({ spawn, command, args, cwd, env, timeoutMs, stdio = 'p
       out.length = 0;
       const rejected = /http 40[13]|unauthorized|forbidden/i.test(errTail);
       errTail = '';
-      resolve({ code, stdout, timedOut, overflow, rejected, spawnFailed });
+      signal?.removeEventListener('abort', onAbort);
+      resolve({ code, stdout, timedOut, overflow, rejected, spawnFailed, aborted });
     };
     const kill = () => {
       try {
@@ -293,6 +296,12 @@ export function runChild({ spawn, command, args, cwd, env, timeoutMs, stdio = 'p
         // The process may already have exited.
       }
     };
+    const onAbort = () => { aborted = true; kill(); };
+    if (signal?.aborted) {
+      aborted = true;
+      finish(null, false);
+      return;
+    }
     try {
       child = spawn(command, args, {
         cwd,
@@ -305,6 +314,7 @@ export function runChild({ spawn, command, args, cwd, env, timeoutMs, stdio = 'p
       finish(null, true);
       return;
     }
+    signal?.addEventListener('abort', onAbort, { once: true });
     timer = setTimeout(() => {
       timedOut = true;
       kill();
@@ -377,6 +387,7 @@ function childEnvironment({ root, home = name => join(root, name), nodeBin, inhe
  * @param {string} [options.npmCli] npm-cli.js entry; defaults to the npm shipped with nodeExecutable
  * @param {string} [options.pinnedVersion]
  * @param {{ callMs?: number, installMs?: number }} [options.timeouts]
+ * @param {AbortSignal} [options.signal] aborts the preparation: the running npm child is killed and everything created is removed
  * @returns {Promise<{ cli: string, version: string, run: (args: string[], options?: CfRunOptions) => Promise<{ stdout: string }>, cleanup: () => Promise<void> }>}
  */
 export async function prepareCfRuntime({
@@ -389,6 +400,7 @@ export async function prepareCfRuntime({
   npmCli,
   pinnedVersion = CF_PINNED_VERSION,
   timeouts = {},
+  signal,
 }) {
   assertCfApproved(approval, pinnedVersion);
   if (!credentialStore || typeof credentialStore.assertSafe !== 'function') {
@@ -441,10 +453,11 @@ export async function prepareCfRuntime({
     };
     const installMs = timeouts.installMs ?? INSTALL_TIMEOUT_MS;
     const install = await runChild({
-      spawn, command: nodeExecutable, cwd: workDir, env: npmEnv, timeoutMs: installMs,
+      spawn, command: nodeExecutable, cwd: workDir, env: npmEnv, timeoutMs: installMs, signal,
       args: [npmEntry, 'ci', '--ignore-scripts', '--no-audit', '--no-fund', '--no-progress',
         '--fetch-retries=1', '--fetch-timeout=120000', `--registry=${NPM_REGISTRY}`],
     });
+    if (install.aborted) throw new CfRuntimeError('CF_ABORTED', 'cf の準備は中断されました');
     if (install.code !== 0 || install.timedOut || install.overflow || install.spawnFailed) {
       throw new CfRuntimeError('CF_INSTALL_FAILED', '固定版 cf の依存導入が完了しませんでした（integrity・registry・期限を確認してください）');
     }
@@ -452,9 +465,10 @@ export async function prepareCfRuntime({
     // Provenance is checked against the registry's signing trust root. Any
     // unreachable or blocked check is a failure, never a skipped verification.
     const signatures = await runChild({
-      spawn, command: nodeExecutable, cwd: workDir, env: npmEnv, timeoutMs: installMs,
+      spawn, command: nodeExecutable, cwd: workDir, env: npmEnv, timeoutMs: installMs, signal,
       args: [npmEntry, 'audit', 'signatures', `--registry=${NPM_REGISTRY}`],
     });
+    if (signatures.aborted) throw new CfRuntimeError('CF_ABORTED', 'cf の準備は中断されました');
     if (signatures.code !== 0 || signatures.timedOut || signatures.overflow || signatures.spawnFailed) {
       throw new CfRuntimeError('CF_PROVENANCE_UNVERIFIED', '固定版 cf の署名・provenance を検証できませんでした（fail closed）');
     }
@@ -491,6 +505,7 @@ export async function prepareCfRuntime({
         cwd: workDir,
         env: childEnvironment({ root, home: (name) => credentialStore.environment(name), nodeBin, inherit, token: options.token, accountId: options.accountId }),
         timeoutMs: options.timeoutMs ?? timeouts.callMs ?? CALL_TIMEOUT_MS,
+        signal: options.signal,
         stdio: inherit ? 'inherit' : 'pipe',
         args: [cli, ...args],
         });
@@ -498,6 +513,7 @@ export async function prepareCfRuntime({
         process.umask(previousUmask);
       }
       const result = await pending;
+      if (result.aborted) throw new CfRuntimeError('CF_ABORTED', 'cf の呼出しは中断されました（子プロセスは終了済み）');
       if (result.overflow) throw new CfRuntimeError('CF_OUTPUT_LIMIT', 'cf の出力が上限を超えました');
       if (result.timedOut) throw new CfRuntimeError('CF_TIMEOUT', 'cf の呼出しが期限内に完了しませんでした');
       if (result.spawnFailed) throw new CfRuntimeError('CF_COMMAND_FAILED', 'cf を起動できませんでした');
@@ -508,7 +524,7 @@ export async function prepareCfRuntime({
       return { stdout: inherit ? '' : result.stdout };
     };
 
-    const versionOutput = await run(['--version']);
+    const versionOutput = await run(['--version'], { signal });
     if (versionOutput.stdout.trim() !== pinnedVersion) {
       throw new CfRuntimeError('CF_VERSION_MISMATCH', '導入された cf の版が固定値と一致しません');
     }
@@ -528,7 +544,7 @@ export async function prepareCfRuntime({
 }
 
 /**
- * @typedef {{ token?: string, accountId?: string, stdio?: 'pipe' | 'inherit', timeoutMs?: number }} CfRunOptions
+ * @typedef {{ token?: string, accountId?: string, stdio?: 'pipe' | 'inherit', timeoutMs?: number, signal?: AbortSignal }} CfRunOptions
  */
 
 /**

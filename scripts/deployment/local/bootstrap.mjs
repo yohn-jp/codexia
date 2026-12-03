@@ -18,9 +18,10 @@ import { acquireBootstrapRelease, assertCheckoutMatchesRelease } from './release
 import { CF_READ_SCOPES, CF_WRITE_SCOPES, createCloudflareSession } from './cloudflare-session.mjs';
 import { loadCfApproval, prepareCfRuntime } from './cf-runtime.mjs';
 import { checkCredentialStorage, createCredentialStore } from './credential-store.mjs';
+import { createLifecycle } from './lifecycle.mjs';
 import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
 import { bootstrapInventoryInputs, checkEnvironment, isEnvironmentReady, localHostObserver, localInventory, readAuthSchemaQuery, serviceIdentity } from './environment.mjs';
-import { NeedsAction, runLocalBootstrap } from './session.mjs';
+import { EXIT, NeedsAction, runLocalBootstrap } from './session.mjs';
 import { prepareToolchain } from './toolchain.mjs';
 import { parsePublicFrontendConfigIdentity } from '../../build/frontend/oauth-config.mjs';
 
@@ -88,7 +89,7 @@ const absentEdge = (origin, observation, now) => ({ observedAt: now.toISOString(
 
 /** Real wiring of every port to the canonical implementation. Nothing here reimplements Cloudflare, State or locking. */
 /** The process-boundary collaborators (external tools and networks); tests substitute only these, never the wiring. */
-export const defaultSeams = Object.freeze({ acquireBootstrapRelease, loadCfApproval, prepareCfRuntime, createCredentialStore, checkCredentialStorage, createCloudflareSession, createCloudflareObserver,
+export const defaultSeams = Object.freeze({ acquireBootstrapRelease, loadCfApproval, prepareCfRuntime, createCredentialStore, checkCredentialStorage, createTerminalApprover, runDeployment, createCloudflareSession, createCloudflareObserver,
   localHostObserver, localInventory, readAuthSchemaQuery, serviceIdentity, bootstrapInventoryInputs, prepareToolchain, checkEnvironment, createDeploymentEdge });
 
 export async function buildDeps({ command, values }, { ui, stdin = process.stdin, clock = () => new Date(), seams = {} }) {
@@ -98,30 +99,38 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
   const stateDirectory = values['state-dir'] ?? path.join(serviceHome, '.local/state/codexia-deploy');
   const socketDirectory = values['socket-dir'] ?? path.join(serviceHome, '.local/share/codexia-backup-postgres/socket');
   const nonInteractive = values['non-interactive'] === true;
-  const approve = nonInteractive ? createGrantApprover(parseGrants(values.approve), { notice: ui.notice }) : createTerminalApprover({ input: stdin });
+  const approve = nonInteractive ? createGrantApprover(parseGrants(values.approve), { notice: ui.notice }) : seam.createTerminalApprover({ input: stdin });
+  const lifecycle = createLifecycle();
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'codexia-local-'));
   const cleanups = [() => fs.rmSync(scratch, { recursive: true, force: true })];
   let cloudflareSession = null; let runtime = null;
   const issued = new Map();
   const state = { prior: null, release: null, selection: null, observer: null, edge: null, toolchain: null, probe: null };
-  const ui2 = { notice: ui.notice, approve: request => approve(request) };
+  const ui2 = { notice: ui.notice, approve: request => lifecycle.guard(() => approve(request)) };
 
-  let disposed = false;
-  const lazy = async () => {
-    assert.ok(!disposed, 'セッションは終了済み（後始末後にcfは起動しない）');
-    if (runtime) return;
-    const approval = await seam.loadCfApproval({ file: path.join(supplyDirectory, 'cf-approval.json') });
-    // The tmpfs-only credential store is created before cf and removed on every exit path, including a refused or failed start.
-    const credentialStore = seam.createCredentialStore({ notice: ui.notice });
-    cleanups.push(() => credentialStore.remove());
-    runtime = await seam.prepareCfRuntime({ approval, credentialStore, directory: path.join(scratch, 'cf'), supplyDirectory });
-    cleanups.push(() => runtime.cleanup());
-    cloudflareSession = seam.createCloudflareSession({ runtime, repositoryId: target.repositoryId, approve, notice: ui.notice, clock });
+  // cf preparation is side-effect free until login: a stop request kills its child and removes everything it created.
+  let preparing = null;
+  const lazy = () => {
+    lifecycle.assertRunning();
+    preparing ??= (async () => {
+      const approval = await seam.loadCfApproval({ file: path.join(supplyDirectory, 'cf-approval.json') });
+      // The tmpfs-only credential store is created before cf and removed on every exit path, including a refused or failed start.
+      const credentialStore = seam.createCredentialStore({ notice: ui.notice });
+      cleanups.push(() => credentialStore.remove());
+      const cfDirectory = path.join(scratch, 'cf');
+      fs.mkdirSync(cfDirectory, { mode: 0o700 });
+      runtime = await seam.prepareCfRuntime({ approval, credentialStore, directory: cfDirectory, supplyDirectory, signal: lifecycle.signal });
+      cleanups.push(() => runtime.cleanup());
+      lifecycle.assertRunning();
+      cloudflareSession = seam.createCloudflareSession({ runtime, repositoryId: target.repositoryId, approve, notice: ui.notice, clock, stopSignal: lifecycle.signal });
+    })();
+    return preparing;
   };
 
   const cloudflare = {
     async select() {
       await lazy();
+      lifecycle.assertRunning();
       if (!(await cloudflareSession.isAuthenticated())) await cloudflareSession.login({ scopes: [...new Set([...CF_READ_SCOPES, ...CF_WRITE_SCOPES])] });
       const accounts = await cloudflareSession.listAccounts();
       const accountId = values['account-id'] ?? (accounts.length === 1 ? accounts[0].id : null);
@@ -289,12 +298,12 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
     allow: { update: values['allow-update'] ?? [], rotate: values['allow-rotate'] ?? [], delete: values['allow-delete'] ?? [] },
     checkEnvironment: () => seam.checkEnvironment({ repositoryRoot, serviceHome, stateDirectory, socketDirectory }),
     acquireRelease: async () => { const release = await acquireRelease(); cleanups.push(() => release.cleanup()); return release; },
-    cloudflare, observeWorld, ports,
+    cloudflare, observeWorld, ports, lifecycle,
     get authSchemas() { return certifiedAuthSchemas(); },
     get priorBackend() { return state.prior; },
     ownerAgeRecipient: values['owner-age-recipient'],
     createPlan: input => planFromObservations(input),
-    engine: { runDeployment, withHostLock, changeInfrastructure, importObservedResources, readSensitiveOutputs, withPrivateDirectory },
+    engine: { runDeployment: input => seam.runDeployment(input), withHostLock, changeInfrastructure, importObservedResources, readSensitiveOutputs, withPrivateDirectory },
     infrastructure: {
       get variables() { return variables(); }, contract: loadContract(),
       observer: token => { const observer = observerFor(token); return { observe: target2 => observer.observe(target2), plannedImports: ({ observation, state: s }) => plannedImports({ observation, state: s, contract: loadContract() }) }; },
@@ -306,7 +315,7 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
       get connectorPin() { return connectorPin(); },
     },
     rememberProbe: probe => { state.probe = probe; },
-    dispose: async () => { disposed = true; try { await cloudflare.close(); } catch { /* best effort */ } for (const clean of cleanups.reverse()) { try { await clean(); } catch { /* best effort */ } } },
+    dispose: async () => { lifecycle.requestStop(); try { await preparing; } catch { /* a failed or aborted preparation cleans itself up */ } try { await cloudflare.close(); } catch { /* best effort */ } for (const clean of cleanups.reverse()) { try { await clean(); } catch { /* best effort */ } } },
   };
 }
 
@@ -327,12 +336,25 @@ export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
       return isEnvironmentReady(checks) ? 0 : 2;
     }
     deps = await buildDeps(cli, { ui, stdin: io.stdin, seams });
-    // Catchable termination signals still log out, revoke issued tokens and delete the tmpfs credentials (SIGKILL cannot; the next run sweeps residue).
-    const interrupted = new Promise(resolve => { for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) signalHandlers.push([name, () => resolve(name)]); });
-    for (const [name, handler] of signalHandlers) process.once(name, handler);
-    const outcome = await Promise.race([runLocalBootstrap({ command: cli.command, deps }), interrupted]);
-    if (typeof outcome === 'string') { ui.notice(`${outcome} を受信。後始末して中断`); return 130; }
-    return outcome;
+    // A stop request does not abort the run: it closes the gates (lifecycle.mjs), the run reaches its safe end, and the
+    // session's own `finally` revokes tokens, logs out and removes the credentials. A second signal stops waiting for a
+    // deployment operation that does not finish (the host lock still protects it) and goes straight to cleanup.
+    let signals = 0;
+    let force = () => {};
+    const forced = new Promise(resolve => { force = () => resolve('FORCED'); });
+    for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+      const handler = () => {
+        signals += 1;
+        if (signals === 1) { ui.notice(`${name} を受信。新しい操作を止め、進行中の操作の安全な終了点まで待ってから後始末する（もう一度で待機を打ち切る）`); deps.lifecycle.requestStop(); } else { ui.notice('再度の中断要求。待機を打ち切って後始末する（配備操作が継続している可能性。host lockが保護する）'); force(); }
+      };
+      process.on(name, handler);
+      signalHandlers.push([name, handler]);
+    }
+    const run = runLocalBootstrap({ command: cli.command, deps });
+    run.catch(() => {});
+    const outcome = await Promise.race([run, forced]);
+    if (outcome === 'FORCED') return EXIT.INTERRUPTED;
+    return deps.lifecycle.stopping ? EXIT.INTERRUPTED : outcome;
   } catch (error) {
     ui.notice(`失敗: ${error.message}`);
     return 1;
