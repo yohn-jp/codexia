@@ -4,10 +4,9 @@ import { isIP } from "node:net";
 import { createServer as createHttpServer, type Server } from "node:http";
 import { once } from "node:events";
 import { test } from "node:test";
-import { createLocalJWKSet, exportJWK, generateKeyPair, jwtVerify, SignJWT } from "jose";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { Pool } from "pg";
 import { createBetterAuthRuntime } from "./better-auth.js";
-import { migrateJwtAccessTokenRevocationSchema } from "./jwt-access-token-revocation.js";
 import { verifyAuthSchema } from "./auth-schema.js";
 
 const databaseUrl = process.env.CODEXIA_AUTH_TEST_DATABASE_URL;
@@ -99,7 +98,7 @@ test("auth persistence fixture preserves an existing codexia_auth schema", {
   }
 });
 
-test("Better Auth PostgreSQL restart preserves JWKS signing key, session and refresh continuity", {
+test("Better Auth PostgreSQL restart preserves opaque grants, session and refresh continuity", {
   skip: !databaseUrl || !disposableDatabaseOptIn ? "Set CODEXIA_AUTH_TEST_DISPOSABLE=1 and CODEXIA_AUTH_TEST_DATABASE_URL for a disposable PostgreSQL database" : false,
   timeout: 120_000,
 }, async () => {
@@ -213,10 +212,7 @@ test("Better Auth PostgreSQL restart preserves JWKS signing key, session and ref
     const firstContext = await firstRuntime.auth.$context;
     await assert.rejects(verifyAuthSchema(firstRuntime.pool), /requires explicit maintenance/u);
     await firstContext.runMigrations();
-    await assert.rejects(verifyAuthSchema(firstRuntime.pool), /requires explicit maintenance/u);
-    await migrateJwtAccessTokenRevocationSchema(firstRuntime.pool);
     await verifyAuthSchema(firstRuntime.pool);
-    assert.equal((await firstRuntime.pool.query("SELECT * FROM codexia_auth.oauth_jwt_access_token_revocation")).rowCount, 0);
 
     await firstRuntime.pool.query("ALTER TABLE codexia_auth.passkey ALTER COLUMN counter TYPE text");
     await assert.rejects(verifyAuthSchema(firstRuntime.pool), /requires explicit maintenance/u);
@@ -224,9 +220,6 @@ test("Better Auth PostgreSQL restart preserves JWKS signing key, session and ref
     await firstRuntime.pool.query("ALTER TABLE codexia_auth.passkey ADD COLUMN removed_field text");
     await assert.rejects(verifyAuthSchema(firstRuntime.pool), /requires explicit maintenance/u);
     await firstRuntime.pool.query("ALTER TABLE codexia_auth.passkey DROP COLUMN removed_field");
-    await firstRuntime.pool.query("DROP INDEX codexia_auth.oauth_jwt_access_token_revocation_expiry_idx");
-    await assert.rejects(verifyAuthSchema(firstRuntime.pool), /requires explicit maintenance/u);
-    await migrateJwtAccessTokenRevocationSchema(firstRuntime.pool);
     await firstRuntime.pool.query("ALTER TABLE codexia_auth.passkey ADD CONSTRAINT counter_nonnegative CHECK (counter >= 0)");
     await assert.rejects(verifyAuthSchema(firstRuntime.pool), /requires explicit maintenance/u);
     await firstRuntime.pool.query("ALTER TABLE codexia_auth.passkey DROP CONSTRAINT counter_nonnegative");
@@ -254,7 +247,7 @@ test("Better Auth PostgreSQL restart preserves JWKS signing key, session and ref
         redirect_uris: [`${publicOrigin}/client/callback`],
         client_name: "Codexia persistence fixture client",
         resources: [apiAudience],
-        scope: "openid codexia:api offline_access",
+        scope: "codexia:api offline_access",
         token_endpoint_auth_method: "none",
         grant_types: ["authorization_code", "refresh_token"],
         response_types: ["code"],
@@ -284,7 +277,7 @@ test("Better Auth PostgreSQL restart preserves JWKS signing key, session and ref
     const authorizeUrl = new URL(`${authBase}/oauth2/authorize`);
     authorizeUrl.search = new URLSearchParams({
       response_type: "code", client_id: registered.client_id,
-      redirect_uri: `${publicOrigin}/client/callback`, scope: "openid codexia:api offline_access",
+      redirect_uri: `${publicOrigin}/client/callback`, scope: "codexia:api offline_access",
       state: "codexia-persistence-fixture-state", code_challenge: challenge,
       code_challenge_method: "S256", resource: apiAudience,
     }).toString();
@@ -316,10 +309,6 @@ test("Better Auth PostgreSQL restart preserves JWKS signing key, session and ref
     const originalRefreshToken = String(initial.refresh_token);
     assert.ok(originalAccessToken && originalRefreshToken, "OAuth token exchange must return access and refresh tokens");
 
-    const firstJwksResponse = await requestHandler(firstRuntime, `${firstRuntime.issuer}/jwks`);
-    assert.equal(firstJwksResponse.status, 200);
-    const firstJwks = await firstJwksResponse.json() as { keys: Array<{ kid: string; kty: string; alg?: string }> };
-    assert.ok(firstJwks.keys.some((key) => key.kid && key.kty === "EC"), "Better Auth must publish its ES256 signing key");
     const firstSession = await requestHandler(firstRuntime, `${authBase}/get-session`, { headers: { cookie: cookies.header() } });
     assert.equal(firstSession.status, 200, "OIDC callback must establish a persisted Better Auth session");
     const firstSessionBody = await firstSession.json() as { user?: { id?: string; email?: string }; session?: { id?: string } };
@@ -332,7 +321,7 @@ test("Better Auth PostgreSQL restart preserves JWKS signing key, session and ref
     assert.deepEqual(await firstRuntime.checkOwnerSession(new Headers({ Origin: publicOrigin, Cookie: cookies.header() })), { status: 403 });
     const ownerRuntime = createBetterAuthRuntime({ ...config, ownerSubject: firstSessionBody.user.id });
     try {
-      assert.deepEqual(await ownerRuntime.checkOwnerSession(new Headers({ Origin: publicOrigin, Cookie: cookies.header() })), { status: 200 });
+      assert.deepEqual(await ownerRuntime.checkOwnerSession(new Headers({ Origin: publicOrigin, Cookie: cookies.header() })), { status: 200, ownerId: firstSessionBody.user.id });
       assert.deepEqual(await ownerRuntime.checkOwnerSession(new Headers({ Origin: publicOrigin })), { status: 401 });
       assert.deepEqual(await ownerRuntime.checkOwnerSession(new Headers({ Origin: "https://attacker.example", Cookie: cookies.header() })), { status: 403 });
       assert.deepEqual(await ownerRuntime.checkOwnerSession(new Headers({ Origin: publicOrigin, Cookie: cookies.header(), Authorization: "Bearer unrelated" })), { status: 403 });
@@ -349,17 +338,14 @@ test("Better Auth PostgreSQL restart preserves JWKS signing key, session and ref
     await firstRuntime.pool.end();
     firstRuntime = undefined;
 
-    secondRuntime = createBetterAuthRuntime(config);
-    const secondJwksResponse = await requestHandler(secondRuntime, `${secondRuntime.issuer}/jwks`);
-    assert.equal(secondJwksResponse.status, 200);
-    const secondJwks = await secondJwksResponse.json() as { keys: Array<{ kid: string; kty: string; alg?: string }> };
-    assert.deepEqual(secondJwks.keys, firstJwks.keys, "restart must expose the same persisted Better Auth JWKS keys");
-
-    const verifyWithRestartedJwks = createLocalJWKSet(secondJwks);
-    await jwtVerify(originalAccessToken, verifyWithRestartedJwks, {
-      issuer: secondRuntime.issuer, audience: apiAudience, algorithms: ["ES256"], typ: "at+jwt",
-      requiredClaims: ["iss", "sub", "aud", "exp", "iat", "jti", "client_id"],
+    assert.ok(introspection.client_secret);
+    secondRuntime = createBetterAuthRuntime({
+      ...config,
+      oauthIntrospectionClientId: introspection.client_id,
+      oauthIntrospectionClientSecret: introspection.client_secret,
     });
+
+    assert.equal(originalAccessToken.split(".").length, 1, "OAuth access tokens must be opaque, not JWTs");
 
     const restoredSession = await requestHandler(secondRuntime, `${secondRuntime.issuer}/get-session`, { headers: { cookie: cookies.header() } });
     assert.equal(restoredSession.status, 200);
@@ -383,6 +369,9 @@ test("Better Auth PostgreSQL restart preserves JWKS signing key, session and ref
     const introspectionBody = await introspectionResponse.json() as { active?: boolean };
     assert.equal(introspectionResponse.status, 200);
     assert.equal(introspectionBody.active, true, "restarted runtime must recognize the access token issued after persisted refresh");
+    const restoredIntrospection = await secondRuntime.introspectAccessToken(originalAccessToken) as { active?: boolean; sub?: string; scope?: string };
+    assert.equal(restoredIntrospection.active, true, "persisted opaque access token must remain introspectable after restart");
+    assert.equal(restoredIntrospection.sub, firstSessionBody.user?.id, "introspection must resolve the OIDC owner user");
   } finally {
     if (firstRuntime) await firstRuntime.pool.end();
     if (secondRuntime) await secondRuntime.pool.end();

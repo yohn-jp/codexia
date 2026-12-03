@@ -30,6 +30,7 @@ function validateManifestEpoch(spec, update, frontend, label) {
 // Every later same-epoch comparison still requires zero breaking issues.
 export function approvedEpochTransition(baseSha, baseEpoch, candidateEpoch) {
   if (baseSha === 'ed11a58d1c92f749d67e2d0db2c3d251c0bc5c87' && baseEpoch === 3 && candidateEpoch === 4) return { from: 3, to: 4 };
+  if (baseSha === '28b5cfe53abe41a4950379fd810c8c9ef9ca58d5' && baseEpoch === 4 && candidateEpoch === 5) return { from: 4, to: 5 };
   return undefined;
 }
 
@@ -64,6 +65,20 @@ export function assertBreakingComparison({ stdout, status, transition }) {
   assert.ok(Array.isArray(issues), 'oasdiff JSON comparison output must be an array');
   const errors = issues.filter(issue => issue?.level === 3 || issue?.level === 'ERR');
 
+  if (transition?.from === 4 && transition.to === 5) {
+    // PR #1151 admits a new cookie name and corrects the consent/backup
+    // operations that already require that cookie at runtime.
+    const reviewed = new Set([
+      '5ac534f90bb8', 'd4ac313fa22d', 'b8888d600ceb', '5edc225a60bd',
+      '777a7d416cc7', '0729b4686ecc', '42450c7fbfdc', 'c5b5c437364b',
+      '462226c9d43b', '0bccb6b6f32a', 'b49d47d0e2e8', 'ba4cb05bcde8',
+      '47df5bbd9d56', '2916a4995270',
+    ]);
+    const outside = errors.filter(issue => !reviewed.has(issue.fingerprint));
+    assert.equal(outside.length, 0, `oasdiff reported breaking changes outside auth transition: ${JSON.stringify(outside)}`);
+    assert.equal(status, errors.length ? 1 : 0, 'oasdiff exit does not match reported ERR issues');
+    return;
+  }
   if (transition) {
     assert.deepEqual(transition, { from: 3, to: 4 });
     const outside = errors.filter(issue => {

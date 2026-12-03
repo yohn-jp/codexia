@@ -135,7 +135,6 @@ export async function issueOwnerSetupGrant(
         WHERE NOT EXISTS (SELECT 1 FROM "user") AND NOT EXISTS (SELECT 1 FROM "account")
           AND NOT EXISTS (SELECT 1 FROM "passkey") AND NOT EXISTS (SELECT 1 FROM "session")
           AND NOT EXISTS (SELECT 1 FROM "verification") AND NOT EXISTS (SELECT 1 FROM "oauthClient")
-          AND NOT EXISTS (SELECT 1 FROM "jwks")
         ON CONFLICT (id) DO NOTHING
       `, [SETUP_ID]);
     }

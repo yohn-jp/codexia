@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash, generateKeyPairSync, randomUUID, sign as signJwt } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { cp, lstat, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { get as httpGet, request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -30,7 +30,6 @@ import type {
 } from '@codexia/persistence-contracts';
 import { createPostgresPersistence, migratePostgresDatabase } from '@codexia/persistence-postgres';
 import { fromNodeHeaders } from 'better-auth/node';
-import { advertisePublicClientTokenAuth } from './better-auth.js';
 import { httpContract } from './http-contract.js';
 import { JobHistoryError, JobHistoryStore, type WorkerJobLifecycle } from './job-history-store.js';
 import type { createOAuthMcpAuthenticator } from './oauth-mcp.js';
@@ -683,7 +682,7 @@ async function startCustomApi(
     >
   > = {},
 ) {
-  const defaults = testClientSettings('project-1', signedRequests.publicJwks, signedRequests.isActive);
+  const defaults = testClientSettings('project-1', signedRequests.introspectAccessToken);
   const explicitIdentity = options.betterAuth || options.oauthOwner || options.oauthMcp;
   const server = createServer({
     store,
@@ -713,7 +712,7 @@ it('refuses to listen with old job history and leaves the offline input intact',
   await writeFile(statePath, state, { mode: 0o600 });
   const store = makeStore();
   const client = createSignedRequestFixture();
-  const settings = testClientSettings('project-1', client.publicJwks, client.isActive);
+  const settings = testClientSettings('project-1', client.introspectAccessToken);
   const cli = fileURLToPath(new URL('./maintain-job-history.js', import.meta.url));
   await assert.rejects(
     async () => {
@@ -732,60 +731,48 @@ it('refuses to listen with old job history and leaves the offline input intact',
 const TEST_ISSUER = 'https://auth.codexia.test/api/auth';
 const TEST_AUDIENCE = 'https://auth.codexia.test/api';
 const TEST_OWNER_SUBJECT = 'owner';
-const TEST_WEB_CLIENT = 'codexia-web';
+const TEST_IOS_CLIENT = 'codexia-ios';
 const TEST_MCP_CLIENT = 'codexia-mcp';
 
 function createSignedRequestFixture() {
-  const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-  const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'codexia-fixture-key', alg: 'ES256', use: 'sig' };
-  const active = new Set<string>();
+  const replies = new Map<string, Record<string, unknown>>();
   function requestHeaders(clientId: string, scope: string) {
-    const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
-    const now = Math.floor(Date.now() / 1000);
-    const unsigned =
-      encode({ alg: 'ES256', typ: 'at+jwt', kid: jwk.kid }) +
-      '.' +
-      encode({
+    const token = `synthetic-request-${randomUUID()}`;
+    replies.set(token, {
+        active: true,
         iss: TEST_ISSUER,
         aud: TEST_AUDIENCE,
         sub: TEST_OWNER_SUBJECT,
         client_id: clientId,
         azp: clientId,
-        iat: now,
-        exp: now + 300,
-        jti: randomUUID(),
+        token_type: 'Bearer',
+        exp: Math.floor(Date.now() / 1000) + 300,
         scope,
-      });
-    const signature = signJwt('sha256', Buffer.from(unsigned), { key: privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url');
-    const token = unsigned + '.' + signature;
-    active.add(token);
+    });
     return { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
   }
   return {
-    publicJwks: { keys: [jwk] },
-    isActive: async (token: string) => active.has(token),
-    ownerHeaders: () => requestHeaders(TEST_WEB_CLIENT, 'codexia:api'),
+    introspectAccessToken: async (token: string) => replies.get(token) ?? { active: false },
+    ownerHeaders: () => requestHeaders(TEST_IOS_CLIENT, 'codexia:api'),
     mcpHeaders: (scope = 'mcp:read mcp:compute mcp:propose') => requestHeaders(TEST_MCP_CLIENT, scope),
   };
 }
 
-function testClientSettings(projectId: string, publicJwks: object, isActive: (token: string) => Promise<boolean>) {
+function testClientSettings(projectId: string, introspectAccessToken: (token: string) => Promise<unknown>) {
   const verifier = {
     issuer: TEST_ISSUER,
     audience: TEST_AUDIENCE,
     ownerSubject: TEST_OWNER_SUBJECT,
-    jwksUrl: TEST_ISSUER + '/jwks',
-    fetch: async () => Response.json(publicJwks),
-    verifyActiveToken: isActive,
+    introspectAccessToken,
   };
   return {
     // These API contracts exercise bearer verification and do not call the OAuth provider routes.
-    betterAuth: { issuer: TEST_ISSUER, audience: TEST_AUDIENCE } as NonNullable<ApiServerOptions['betterAuth']>,
-    oauthOwner: { ...verifier, requiredScopes: ['codexia:api'], allowedClientIds: [TEST_WEB_CLIENT] },
+    betterAuth: { issuer: TEST_ISSUER, audience: TEST_AUDIENCE, hasSessionCookie: async () => false } as unknown as NonNullable<ApiServerOptions['betterAuth']>,
+    oauthOwner: { ...verifier, requiredScopes: ['codexia:api'], allowedClientIds: [TEST_IOS_CLIENT] },
     oauthMcp: {
       ...verifier,
       allowedClientIds: [TEST_MCP_CLIENT],
-      ownerClientIds: [TEST_WEB_CLIENT],
+      ownerClientIds: [TEST_IOS_CLIENT],
       projectIdsByClient: { [TEST_MCP_CLIENT]: [projectId] },
     },
   };
@@ -812,7 +799,7 @@ it('starts standalone API only with Better Auth and exposes no static session mu
   assert.equal(oldLogin.status, 404);
   assert.equal(oldLogin.headers.get('set-cookie'), null);
   const session = await fetch(instance.base + '/api/session', { headers: owner });
-  assert.deepEqual(await session.json(), { authenticated: true, authorScope: 'owner' });
+  assert.deepEqual(await session.json(), { authenticated: true, authorScope: 'owner', ownerId: 'owner' });
   const retiredLogout = await fetch(instance.base + '/api/logout', { method: 'POST', headers: owner, body: '{}' });
   assert.equal(retiredLogout.status, 404);
   assert.equal(retiredLogout.headers.get('set-cookie'), null);
@@ -868,6 +855,89 @@ it('confirms only a cookie-backed owner session on the exact same origin', async
   const crossOrigin = await post({ Origin: 'https://attacker.example', Cookie: 'codexia_session=owner' });
   assert.equal(crossOrigin.status, 403);
   assert.equal(checks.length, beforeCrossOrigin, 'a mismatched Origin must not reach Better Auth session lookup');
+});
+
+it('admits cookie authors on API reads and writes while excluding invalid, cross-site, mixed, and MCP credentials', async t => {
+  const staticDir = await mkdtemp(resolve(tmpdir(), 'codexia-cookie-author-admission-'));
+  t.after(() => rm(staticDir, { recursive: true, force: true }));
+  const checks: Array<{ cookie: string; write: boolean }> = [];
+  let unavailable = false;
+  let sameOrigin = '';
+  const betterAuth = {
+    issuer: TEST_ISSUER,
+    audience: TEST_AUDIENCE,
+    toHeaders: (input: Record<string, string | string[] | undefined>) => new Headers(input as HeadersInit),
+    hasSessionCookie: (cookie: string) => cookie.split(';').some(part => part.trim() === 'codexia_session=owner' || part.trim() === 'codexia_session=invalid'),
+    async checkOwnerSession(headers: Headers, options: { write?: boolean } = {}) {
+      const cookie = headers.get('cookie') ?? '';
+      checks.push({ cookie, write: options.write === true });
+      if (unavailable) throw new Error('session store unavailable');
+      const origin = headers.get('origin');
+      if ((origin !== null && origin !== sameOrigin) || (options.write && origin !== sameOrigin) || headers.get('sec-fetch-site') === 'cross-site') {
+        return { status: 403 } as const;
+      }
+      if (cookie.includes('codexia_session=owner')) return { status: 200, ownerId: 'owner' } as const;
+      if (cookie.includes('codexia_session=invalid')) return { status: 403 } as const;
+      return { status: 401 } as const;
+    },
+  } as unknown as NonNullable<ApiServerOptions['betterAuth']>;
+  const api = await startCustomApi(makeStore(), staticDir, {
+    betterAuth,
+    oauthMcp: testClientSettings('project-1', signedRequests.introspectAccessToken).oauthMcp,
+  });
+  t.after(api.close);
+  sameOrigin = api.base;
+
+  const session = await fetch(api.base + '/api/session', {
+    headers: { Cookie: 'codexia_session=owner', 'Sec-Fetch-Site': 'same-origin' },
+  });
+  assert.equal(session.status, 200);
+  assert.deepEqual(await session.json(), { authenticated: true, authorScope: 'owner', ownerId: 'owner' });
+  assert.equal(checks.at(-1)?.write, false, 'session probes verify without requesting a fresh write session');
+
+  const write = await fetch(api.base + '/api/projects', {
+    method: 'POST',
+    headers: { Cookie: 'codexia_session=owner', Origin: api.base, 'Sec-Fetch-Site': 'same-origin', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title: 'Cookie author project' }),
+  });
+  assert.equal(write.status, 201, await write.text());
+  assert.equal(checks.at(-1)?.write, true, 'writer routes request write session admission');
+
+  assert.equal((await fetch(api.base + '/api/session')).status, 401, 'missing cookie is unauthenticated');
+  assert.equal(
+    (await fetch(api.base + '/api/session', { headers: { Cookie: 'codexia_session=invalid' } })).status,
+    403,
+    'a present but invalid owner session is forbidden',
+  );
+  const beforeMixed = checks.length;
+  const mixed = await fetch(api.base + '/api/session', {
+    headers: { Cookie: 'codexia_session=owner', Authorization: 'Bearer opaque-token' },
+  });
+  assert.equal(mixed.status, 403, 'actual cookie and bearer credentials cannot be combined');
+  assert.equal(checks.length, beforeMixed, 'ambiguous credentials are rejected before session lookup');
+
+  const crossOrigin = await fetch(api.base + '/api/session', {
+    headers: { Cookie: 'codexia_session=owner', Origin: 'https://attacker.example', 'Sec-Fetch-Site': 'cross-site' },
+  });
+  assert.equal(crossOrigin.status, 403, 'cross-origin cookies are denied');
+  const crossSite = await fetch(api.base + '/api/session', {
+    headers: { Cookie: 'codexia_session=owner', 'Sec-Fetch-Site': 'cross-site' },
+  });
+  assert.equal(crossSite.status, 403, 'Fetch-Site cross-site requests are denied without relying on Origin');
+
+  unavailable = true;
+  assert.equal(
+    (await fetch(api.base + '/api/session', { headers: { Cookie: 'codexia_session=owner' } })).status,
+    503,
+    'session authority outages fail closed',
+  );
+  unavailable = false;
+  const mcp = await fetch(api.base + '/mcp', {
+    method: 'POST',
+    headers: { Cookie: 'codexia_session=owner', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
+  });
+  assert.equal(mcp.status, 401, 'cookies cannot authenticate MCP requests');
 });
 
 it('registers every contracted backup console operation on the owner session boundary', async t => {
@@ -981,7 +1051,7 @@ describe('Codexia HTTP boundary', () => {
     const delegated: Array<{ method: string; path: string; body: string }> = [];
     const metadata = Response.json({
       issuer: 'https://api.example.test/api/auth',
-      token_endpoint_auth_methods_supported: ['client_secret_post'],
+      token_endpoint_auth_methods_supported: ['none', 'client_secret_basic', 'client_secret_post', 'private_key_jwt'],
     });
     const fake = {
       issuer: 'https://api.example.test/api/auth',
@@ -992,19 +1062,17 @@ describe('Codexia HTTP boundary', () => {
         return Response.json({ accepted: true });
       },
       authorizationServerMetadata: async () => metadata.clone(),
-      openIdConfigMetadata: async () => metadata.clone(),
       toHeaders: fromNodeHeaders,
-      advertisePublicClientTokenAuth,
     } as unknown as NonNullable<ApiServerOptions['betterAuth']>;
     const api = await startCustomApi(makeStore(), staticDir, { betterAuth: fake });
     t.after(api.close);
 
-    for (const path of ['/.well-known/oauth-authorization-server/api/auth', '/.well-known/openid-configuration/api/auth']) {
-      const response = await fetch(`${api.base}${path}`);
-      assert.equal(response.status, 200);
-      const document = (await response.json()) as { token_endpoint_auth_methods_supported: string[] };
-      assert.ok(document.token_endpoint_auth_methods_supported.includes('none'));
-    }
+    const oauthMetadata = await fetch(`${api.base}/.well-known/oauth-authorization-server/api/auth`);
+    assert.equal(oauthMetadata.status, 200);
+    const document = (await oauthMetadata.json()) as { token_endpoint_auth_methods_supported: string[] };
+    assert.deepEqual(document.token_endpoint_auth_methods_supported, ['none', 'client_secret_basic', 'client_secret_post', 'private_key_jwt']);
+    assert.equal((await fetch(`${api.base}/.well-known/openid-configuration/api/auth`)).status, 404);
+    assert.equal((await fetch(`${api.base}/api/auth/jwks`)).status, 404);
     const mcp = await fetch(`${api.base}/mcp`, { method: 'POST' });
     assert.equal(mcp.status, 401);
     assert.match(
@@ -2022,27 +2090,23 @@ describe('Codexia HTTP boundary', () => {
     const issuer = 'https://identity.example.test/';
     const audience = 'https://api.codexia.example';
     const webOrigin = 'https://web.codexia.test';
-    const key = generateKeyPairSync('rsa', { modulusLength: 2048 });
-    const jwk = { ...key.publicKey.export({ format: 'jwk' }), kid: 'oauth-owner-test-key', alg: 'RS256', use: 'sig' };
     const now = Math.floor(Date.now() / 1000);
-    const token = (overrides: Record<string, unknown> = {}, typ = 'at+jwt', kid = jwk.kid) => {
-      const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
-      const unsigned =
-        encode({ alg: 'RS256', typ, kid }) +
-        '.' +
-        encode({
+    const introspection = new Map<string, Record<string, unknown>>();
+    const token = (overrides: Record<string, unknown> = {}, typ = 'at+jwt', kid = 'fixture-key') => {
+      const opaque = `synthetic-owner-${randomUUID()}`;
+      introspection.set(opaque, {
+          active: true,
           iss: issuer,
           sub: 'owner-subject',
           aud: audience,
-          client_id: 'codexia-web',
-          azp: 'codexia-web',
+          client_id: 'codexia-ios',
+          azp: 'codexia-ios',
           scope: 'codexia:api',
-          iat: now,
+          token_type: typ === 'at+jwt' ? 'Bearer' : typ,
           exp: now + 300,
-          jti: randomUUID(),
           ...overrides,
-        });
-      return unsigned + '.' + signJwt('RSA-SHA256', Buffer.from(unsigned), key.privateKey).toString('base64url');
+      });
+      return kid === 'fixture-key' ? opaque : `unknown-${opaque}`;
     };
     const persistence = await nativePersistence(t);
     const store = new CoreStore({ persistence });
@@ -2053,14 +2117,9 @@ describe('Codexia HTTP boundary', () => {
       oauthOwner: {
         issuer,
         audience,
-        jwksUrl: 'https://identity.example.test/.well-known/jwks.json',
         ownerSubject: 'owner-subject',
         requiredScopes: ['codexia:api'],
-        verifyActiveToken: async () => true,
-        fetch: async input => {
-          assert.equal(String(input), 'https://identity.example.test/.well-known/jwks.json');
-          return Response.json({ keys: [jwk] });
-        },
+        introspectAccessToken: async credential => introspection.get(credential) ?? { active: false },
       },
     });
     t.after(api.close);
@@ -2100,7 +2159,7 @@ describe('Codexia HTTP boundary', () => {
     assert.equal(blockedCookiePreflight.status, 403);
     const session = await fetch(api.base + '/api/session', { headers: browserHeaders(valid) });
     assert.equal(session.status, 200);
-    assert.deepEqual(await session.json(), { authenticated: true, authorScope: 'owner' });
+    assert.deepEqual(await session.json(), { authenticated: true, authorScope: 'owner', ownerId: 'owner-subject' });
     assert.equal(session.headers.get('access-control-allow-origin'), webOrigin);
 
     const write = await fetch(api.base + '/api/projects', {
@@ -2193,10 +2252,8 @@ describe('Codexia HTTP boundary', () => {
       body: JSON.stringify({ title: 'Denied project' }),
     });
     assert.equal(noScope.status, 403);
-    const signature = valid.split('.')[2]!;
-    const badSignature = valid.slice(0, valid.lastIndexOf('.') + 1) + (signature[0] === 'A' ? 'B' : 'A') + signature.slice(1);
     const invalidTokens = [
-      badSignature,
+      'malformed-opaque-token',
       token({ iss: 'https://wrong.example.test/' }),
       token({ aud: 'https://other-api.example' }),
       token({ exp: now - 30 }),
@@ -2226,18 +2283,16 @@ describe('Codexia HTTP boundary', () => {
       oauthOwner: {
         issuer,
         audience,
-        jwksUrl: 'https://identity.example.test/.well-known/unavailable.json',
         ownerSubject: 'owner-subject',
         requiredScopes: ['codexia:api'],
-        verifyActiveToken: async () => true,
-        fetch: async () => new Response(null, { status: 503 }),
+        introspectAccessToken: async () => { throw new Error('introspection unavailable'); },
       },
     });
     t.after(unavailableApi.close);
     assert.equal(
       (await fetch(unavailableApi.base + '/api/session', { headers: headers(valid) })).status,
       503,
-      'unavailable JWKS fails closed without treating it as bad credentials',
+      'unavailable introspection fails closed without treating it as bad credentials',
     );
   });
 
@@ -2246,28 +2301,22 @@ describe('Codexia HTTP boundary', () => {
     tempDirs.push(staticDir);
     const issuer = 'https://api.codexia.example/api/auth';
     const audience = 'https://api.codexia.example/api';
-    const key = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-    const jwk = { ...key.publicKey.export({ format: 'jwk' }), kid: 'oauth-mcp-test-key', alg: 'ES256', use: 'sig' };
     const now = Math.floor(Date.now() / 1000);
+    const introspection = new Map<string, Record<string, unknown>>();
     const makeToken = (scope: string, overrides: Record<string, unknown> = {}, typ = 'at+jwt') => {
-      const encode = (value: unknown) => Buffer.from(JSON.stringify(value), 'utf8').toString('base64url');
-      const unsigned =
-        encode({ alg: 'ES256', typ, kid: jwk.kid }) +
-        '.' +
-        encode({
+      const opaque = `synthetic-mcp-route-${randomUUID()}`;
+      introspection.set(opaque, {
+          active: true,
           iss: issuer,
           sub: 'owner-subject',
           aud: audience,
           client_id: 'codexia-mcp-client',
-          azp: 'codexia-mcp-client',
           scope,
-          iat: now,
+          token_type: typ === 'at+jwt' ? 'Bearer' : typ,
           exp: now + 300,
-          jti: randomUUID(),
           ...overrides,
-        });
-      const signature = signJwt('sha256', Buffer.from(unsigned, 'ascii'), { key: key.privateKey, dsaEncoding: 'ieee-p1363' });
-      return `${unsigned}.${signature.toString('base64url')}`;
+      });
+      return opaque;
     };
     const firstAssignedId = '00000000-0000-4000-8000-000000000001';
     const missingAssignedId = '00000000-0000-4000-8000-000000000003';
@@ -2276,21 +2325,16 @@ describe('Codexia HTTP boundary', () => {
     const oauthMcp = {
       issuer,
       audience,
-      jwksUrl: `${issuer}/jwks`,
       ownerSubject: 'owner-subject',
-      ownerClientIds: ['codexia-web', 'codexia-ios'],
+      ownerClientIds: ['codexia-ios'],
       allowedClientIds: ['codexia-mcp-client', 'single-project-client'],
       projectIdsByClient: {
         'codexia-mcp-client': ['project-1', missingAssignedId, firstAssignedId],
         'single-project-client': [firstAssignedId],
       },
-      verifyActiveToken: async () => {
+      introspectAccessToken: async token => {
         onlineChecks += 1;
-        return true;
-      },
-      fetch: async (input: string | URL | Request) => {
-        assert.equal(String(input), `${issuer}/jwks`);
-        return Response.json({ keys: [jwk] });
+        return introspection.get(token) ?? { active: false };
       },
     } satisfies Parameters<typeof createOAuthMcpAuthenticator>[0];
     const storeFixture = makeSnapshotStore();
@@ -2316,12 +2360,10 @@ describe('Codexia HTTP boundary', () => {
       oauthOwner: {
         issuer,
         audience,
-        jwksUrl: oauthMcp.jwksUrl,
         ownerSubject: oauthMcp.ownerSubject,
         allowedClientIds: oauthMcp.ownerClientIds,
         requiredScopes: ['codexia:api'],
-        verifyActiveToken: oauthMcp.verifyActiveToken,
-        fetch: oauthMcp.fetch,
+        introspectAccessToken: oauthMcp.introspectAccessToken,
       },
       oauthMcp,
     });
@@ -2346,11 +2388,11 @@ describe('Codexia HTTP boundary', () => {
       bearer_methods_supported: ['header'],
     });
 
-    const readToken = makeToken('openid mcp:read');
-    const computeToken = makeToken('openid mcp:compute');
-    const proposeToken = makeToken('openid mcp:propose');
+    const readToken = makeToken('mcp:read');
+    const computeToken = makeToken('mcp:compute');
+    const proposeToken = makeToken('mcp:propose');
     const singleProjectToken = makeToken('mcp:read', { client_id: 'single-project-client', azp: 'single-project-client' });
-    const ownerToken = makeToken('codexia:api', { client_id: 'codexia-web', azp: 'codexia-web' });
+    const ownerToken = makeToken('codexia:api', { client_id: 'codexia-ios', azp: 'codexia-ios' });
 
     const initialize = {
       method: 'POST',
@@ -2598,11 +2640,11 @@ describe('Codexia HTTP boundary', () => {
 
     const foreignProject = await send('/api/projects/not-a-project', readToken);
     assert.equal(foreignProject.status, 404, 'MCP audience does not bypass existing project identity checks');
-    const ownerClient = await send('/api/projects', makeToken('openid mcp:read', { client_id: 'codexia-web', azp: 'codexia-web' }));
+    const ownerClient = await send('/api/projects', makeToken('mcp:read', { client_id: 'codexia-ios', azp: 'codexia-ios' }));
     assert.equal(ownerClient.status, 403, 'the owner client cannot be reclassified as MCP by scope alone');
-    const audienceMismatch = await send('/api/projects', makeToken('openid mcp:read', { aud: 'https://other.example/api' }));
+    const audienceMismatch = await send('/api/projects', makeToken('mcp:read', { aud: 'https://other.example/api' }));
     assert.equal(audienceMismatch.status, 401);
-    const typeConfusion = await send('/api/projects', makeToken('openid mcp:read', {}, 'JWT'));
+    const typeConfusion = await send('/api/projects', makeToken('mcp:read', {}, 'JWT'));
     assert.equal(typeConfusion.status, 401);
     assert.ok(onlineChecks >= 6, 'every admitted or scope-bearing MCP API request checks online token activity');
   });
@@ -2622,7 +2664,7 @@ describe('Codexia HTTP boundary', () => {
             store,
             persistence,
             corsAllowedOrigins: origins,
-            ...testClientSettings('project-1', signedRequests.publicJwks, signedRequests.isActive),
+            ...testClientSettings('project-1', signedRequests.introspectAccessToken),
           }),
         /exact normalized HTTPS origins/u,
         origins.join(', '),
@@ -2992,7 +3034,7 @@ describe('Codexia HTTP boundary', () => {
     });
 
     const project = await store.createProject({ title: 'Native API test project' });
-    const settings = testClientSettings(project.id, signedRequests.publicJwks, signedRequests.isActive);
+    const settings = testClientSettings(project.id, signedRequests.introspectAccessToken);
     apiServer = await startCustomApi(store, staticDir, { persistence, ...settings });
     let owner = signedRequests.ownerHeaders();
     const ownerHeaders = () => ({ ...owner, Origin: apiServer!.base });
@@ -3737,7 +3779,7 @@ describe('Codexia HTTP boundary', () => {
     const native = await nativeProject(t, 'Scratch attachment paths');
     const staticDir = await mkdtemp(resolve(tmpdir(), 'codexia-api-native-scratch-'));
     t.after(() => rm(staticDir, { recursive: true, force: true }));
-    const settings = testClientSettings(native.project.id, signedRequests.publicJwks, signedRequests.isActive);
+    const settings = testClientSettings(native.project.id, signedRequests.introspectAccessToken);
     const apiServer = await startCustomApi(native.store, staticDir, { persistence: native.persistence, ...settings });
     t.after(apiServer.close);
     const owner = signedRequests.ownerHeaders();
@@ -3947,7 +3989,7 @@ describe('Codexia HTTP boundary', () => {
       observeCalls += 1;
       throw new Error('simulated unavailable project observation');
     };
-    const settings = testClientSettings(native.project.id, signedRequests.publicJwks, signedRequests.isActive);
+    const settings = testClientSettings(native.project.id, signedRequests.introspectAccessToken);
     let apiServer = await startCustomApi(native.store, staticDir, { usageDirectory, persistence: native.persistence, ...settings });
     t.after(() => apiServer.close().catch(() => undefined));
     let owner = signedRequests.ownerHeaders();
@@ -4128,7 +4170,7 @@ it('native actions use real PostgreSQL through direct and composed OAuth admissi
   t.after(() => rm(staticDir, { recursive: true, force: true }));
   t.after(() => rm(cacheDir, { recursive: true, force: true }));
   const client = createSignedRequestFixture();
-  const settings = testClientSettings(native.project.id, client.publicJwks, client.isActive);
+  const settings = testClientSettings(native.project.id, client.introspectAccessToken);
   const standalone = await startCustomApi(native.store, staticDir, {
     persistence: native.persistence,
     runtime: actionBoundaryRuntime(cacheDir),
@@ -4246,7 +4288,7 @@ it('excludes preserved module files from live resolution while retaining portabl
   const client = createSignedRequestFixture();
   const api = await startCustomApi(store, staticDir, {
     persistence,
-    ...testClientSettings(project.id, client.publicJwks, client.isActive),
+    ...testClientSettings(project.id, client.introspectAccessToken),
   });
   t.after(api.close);
   for (const headers of [client.ownerHeaders(), client.mcpHeaders()]) {
@@ -4368,7 +4410,7 @@ it('restricts Publishing review payloads and legacy files to authenticated autho
   const client = createSignedRequestFixture();
   const standalone = await startCustomApi(store, staticDir, {
     persistence,
-    ...testClientSettings(projectId, client.publicJwks, client.isActive),
+    ...testClientSettings(projectId, client.introspectAccessToken),
   });
   t.after(standalone.close);
   const projectPath = '/api/projects/' + projectId;
@@ -4533,7 +4575,7 @@ it('binds Publishing record ports to the requested snapshot and authenticated au
   const standalone = await startCustomApi(store, directory, {
     persistence,
     runtime: fixtureRuntime(),
-    ...testClientSettings(project.id, client.publicJwks, client.isActive),
+    ...testClientSettings(project.id, client.introspectAccessToken),
   });
   t.after(standalone.close);
   const base = '/api/projects/' + project.id;
@@ -4631,7 +4673,7 @@ it('allows scoped NLP settings proposals while reserving application for the aut
   const api = await startCustomApi(store, directory, {
     persistence,
     runtime,
-    ...testClientSettings(project.id, client.publicJwks, client.isActive),
+    ...testClientSettings(project.id, client.introspectAccessToken),
   });
   t.after(api.close);
   const snapshot = (await store.reader(project.id)).snapshot;
@@ -4690,7 +4732,7 @@ it('reorders hierarchy only by approving a version-bound native ChangeSet', asyn
   const staticDir = await mkdtemp(resolve(tmpdir(), 'codexia-native-reorder-'));
   t.after(() => rm(staticDir, { recursive: true, force: true }));
   const client = createSignedRequestFixture();
-  const settings = testClientSettings(native.project.id, client.publicJwks, client.isActive);
+  const settings = testClientSettings(native.project.id, client.introspectAccessToken);
   const instance = await startCustomApi(native.store, staticDir, { persistence: native.persistence, ...settings });
   t.after(instance.close);
   const projectId = native.project.id;
@@ -4812,7 +4854,7 @@ it('resolves the canonical document ID for a mapped manuscript at the requested 
   const client = createSignedRequestFixture();
   const api = await startCustomApi(store, staticDir, {
     persistence,
-    ...testClientSettings(project.id, client.publicJwks, client.isActive),
+    ...testClientSettings(project.id, client.introspectAccessToken),
   });
   t.after(api.close);
   const resolvePath = async (snapshot: SnapshotId) => {
@@ -4833,7 +4875,7 @@ it('replays native hierarchy creation and deletion through authenticated Postgre
   const staticDir = await mkdtemp(resolve(tmpdir(), 'codexia-core-action-replay-'));
   t.after(() => rm(staticDir, { recursive: true, force: true }));
   const client = createSignedRequestFixture();
-  const settings = testClientSettings(native.project.id, client.publicJwks, client.isActive);
+  const settings = testClientSettings(native.project.id, client.introspectAccessToken);
   const apiServer = await startCustomApi(native.store, staticDir, { persistence: native.persistence, ...settings });
   t.after(apiServer.close);
   const projectId = native.project.id;
@@ -4968,7 +5010,7 @@ it('restores a manuscript revision only through an approved native ChangeSet and
   t.after(() => rm(staticDir, { recursive: true, force: true }));
   const projectId = native.project.id;
   const client = createSignedRequestFixture();
-  const settings = testClientSettings(projectId, client.publicJwks, client.isActive);
+  const settings = testClientSettings(projectId, client.introspectAccessToken);
   const instance = await startCustomApi(native.store, staticDir, { persistence: native.persistence, ...settings });
   t.after(instance.close);
 
@@ -5115,12 +5157,12 @@ it('[TEST-MCPV-006-005] does not activate the MCP module for a request cancelled
     activations += 1;
     return activate(moduleId);
   };
-  const settings = testClientSettings('project-1', client.publicJwks, async token => {
+  const settings = testClientSettings('project-1', async token => {
     if (`Bearer ${token}` === cancelledHeaders.Authorization) {
       markStarted();
       await admissionGate;
     }
-    return client.isActive(token);
+    return client.introspectAccessToken(token);
   });
   const api = await startCustomApi(makeSnapshotStore().store, staticDir, { ...settings, runtime, usageDirectory: staticDir });
   t.after(async () => {

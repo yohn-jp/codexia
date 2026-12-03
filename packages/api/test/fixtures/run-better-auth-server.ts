@@ -19,7 +19,7 @@ process.stdout.write(`${JSON.stringify({
   issuer: fixture.issuer,
   audience: fixture.audience,
   idpIssuer: fixture.idpIssuer,
-  webClientId: fixture.webClientId,
+  iosClientId: fixture.iosClientId,
   ownerSubject: fixture.ownerSubject,
 })}\n`);
 

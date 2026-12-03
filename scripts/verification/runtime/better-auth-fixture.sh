@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Shared smoke fixture for packaged standalone images on a disposable network and PostgreSQL.
-OCI_AUTH_WEB_CLIENT='codexia-oci-web'
+OCI_AUTH_IOS_CLIENT='codexia-oci-ios'
 
 # Exposes oci_owner_subject and oci_auth_runtime_args for the writer and preflight containers.
 setup_oci_better_auth() {
@@ -11,7 +11,7 @@ setup_oci_better_auth() {
   if [[ -n "$user_namespace" ]]; then user_args=("$user_namespace"); fi
   local api_origin='https://codexia-lifecycle-proxy:4443'
   local bootstrap_origin='https://codexia-auth-registration:8443'
-  local ios_client='codexia-oci-ios' introspection_client='codexia-oci-introspection'
+  local ios_client=$OCI_AUTH_IOS_CLIENT introspection_client='codexia-oci-introspection'
   local auth_database_password auth_secret introspection_secret attempt
   command -v openssl >/dev/null 2>&1 || {
     echo "OpenSSL is required for the isolated HTTPS authentication fixture." >&2
@@ -40,7 +40,7 @@ CODEXIA_OIDC_CLIENT_ID=codexia-fixture-client
 CODEXIA_OIDC_CLIENT_SECRET=codexia-fixture-oidc-secret-32-characters
 CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID=$introspection_client
 CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET=$introspection_secret
-CODEXIA_OAUTH_OWNER_CLIENT_IDS=$OCI_AUTH_WEB_CLIENT,$ios_client
+CODEXIA_OAUTH_OWNER_CLIENT_IDS=$ios_client
 ENV
 
   {
@@ -63,7 +63,6 @@ SQL
     --env-file "$secret_directory/auth.env" --env NODE_EXTRA_CA_CERTS=/run/codexia-bootstrap/tls.crt \
     --env "CODEXIA_AUTH_BOOTSTRAP_ORIGIN=$bootstrap_origin" \
     --env CODEXIA_AUTH_BOOTSTRAP_OWNER_OIDC_SUBJECT=codexia-fixture-owner \
-    --env "CODEXIA_AUTH_BOOTSTRAP_WEB_REDIRECT_URIS=$api_origin/desktop" \
     --entrypoint node "$image" /app/node_modules/@codexia/api/dist/bootstrap-auth.js --apply >/dev/null
 
   for attempt in $(seq 1 40); do
@@ -80,10 +79,10 @@ SQL
     import assert from "node:assert/strict";
     import { readFileSync } from "node:fs";
     const registration = JSON.parse(readFileSync(0, "utf8"));
-    assert.deepEqual([registration.webClientId, registration.iosClientId, registration.introspectionClientId], process.argv.slice(1));
+    assert.deepEqual([registration.iosClientId, registration.introspectionClientId], process.argv.slice(1));
     assert.match(registration.ownerSubject, /^[a-zA-Z0-9._@:/|+-]+$/u);
     console.log(registration.ownerSubject);
-  ' "$OCI_AUTH_WEB_CLIENT" "$ios_client" "$introspection_client")"
+  ' "$ios_client" "$introspection_client")"
   "$engine" stop "$bootstrap_container" >/dev/null
 
   local ca_path=/run/secrets/fixture-ca.crt

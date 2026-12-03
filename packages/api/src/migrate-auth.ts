@@ -2,7 +2,6 @@ import { realpathSync } from "node:fs";
 import { readCodexiaEnvironment } from "./environment.js";
 import { CODEXIA_AUTH_SCHEMA } from "./auth-schema.js";
 import { createBetterAuthRuntime, type BetterAuthRuntimeConfig } from "./better-auth.js";
-import { migrateJwtAccessTokenRevocationSchema } from "./jwt-access-token-revocation.js";
 import { migrateOwnerSetupConstraints, ownerSetupTableExists } from "./owner-setup-store.js";
 import type { Pool } from "pg";
 import { fileURLToPath } from "node:url";
@@ -86,7 +85,6 @@ export async function migrateBetterAuth(config = readBetterAuthMigrationConfig()
       if (!data.rows[0]?.pristine) throw new Error("Setup-only cannot replace an existing auth installation");
     }
     await (await runtime.auth.$context).runMigrations();
-    await migrateJwtAccessTokenRevocationSchema(runtime.pool);
     if (config.installOwnerSetupSchema) await migrateOwnerSetupConstraints(runtime.pool);
   } finally {
     await runtime.pool.end();

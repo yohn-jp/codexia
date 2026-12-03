@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { setOAuthAccessToken } from '../api-transport';
 import { getBackupConsoleStatusGetUrl } from '../generated/http/client';
 import { createBackupConsoleClient } from './backup-client';
 
@@ -36,16 +35,11 @@ test('owner Console reconciles the exact request with same-origin cookie and no 
       },
     });
   });
-  setOAuthAccessToken('manuscript-token');
-  try {
-    assert.equal((await client.status(requestId)).operation?.operationId, runId);
-    assert.equal(requests[0]?.url, '/api/console/backups/status?requestId=' + requestId);
-    assert.equal(requests[0]?.init?.credentials, 'same-origin');
-    assert.equal(requests[0]?.init?.redirect, 'error');
-    assert.equal(new Headers(requests[0]?.init?.headers).has('authorization'), false);
-  } finally {
-    setOAuthAccessToken(null);
-  }
+  assert.equal((await client.status(requestId)).operation?.operationId, runId);
+  assert.equal(requests[0]?.url, '/api/console/backups/status?requestId=' + requestId);
+  assert.equal(requests[0]?.init?.credentials, 'same-origin');
+  assert.equal(requests[0]?.init?.redirect, 'error');
+  assert.equal(new Headers(requests[0]?.init?.headers).has('authorization'), false);
 });
 
 test('manual acceptance sends the existing request ID and CSRF header, and is only a receipt', async () => {

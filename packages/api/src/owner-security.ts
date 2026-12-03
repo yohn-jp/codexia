@@ -32,7 +32,6 @@ interface OwnerSecurityPolicyOptions {
 interface OwnerSecurityOptions extends OwnerSecurityPolicyOptions {
   readonly oauthClientIds: readonly string[];
   readonly legacyOidcConfigured: boolean;
-  readonly revokeOAuthGrant: (input: { readonly clientId: string; readonly subject: string; readonly revokedAt: Date }) => Promise<void>;
 }
 
 interface OAuthClient {
@@ -267,10 +266,6 @@ export function ownerSecurity(options: OwnerSecurityOptions) {
             // Delete the full refresh family, including rotated rows with replay
             // responses; a revoked timestamp alone can leave replay state usable.
             await transaction.deleteMany({ model: 'oauthRefreshToken', where: grantWhere });
-            // The existing online JWT store has a separate connection. Record
-            // its cutoff before committing provider writes; an error rolls back
-            // consent deletion, while a lost commit response remains fail-closed.
-            await options.revokeOAuthGrant({ clientId, subject: user.id, revokedAt });
           });
           return ctx.json({ consentRemoved: true, grantRevoked: true });
         },

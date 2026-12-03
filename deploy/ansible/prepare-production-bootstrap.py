@@ -159,8 +159,7 @@ def prepare(env: dict[str, str]) -> dict[str, str]:
             "codexia_public_origin": required(env, "CODEXIA_PUBLIC_ORIGIN"),
             "codexia_api_audience": required(env, "CODEXIA_PUBLIC_ORIGIN") + "/api",
             "codexia_oauth_introspection_client_id": profile["introspectionClientId"],
-            "codexia_oauth_owner_client_ids": profile["webClientId"] + "," + profile["iosClientId"],
-            "codexia_owner_setup_web_redirect_uris": [required(env, "CODEXIA_PUBLIC_ORIGIN") + profile["desktopCallbackPath"]],
+            "codexia_oauth_owner_client_ids": profile["iosClientId"],
         })
     if operation == "owner-setup":
         recipient = required(env, "CODEXIA_OWNER_SETUP_AGE_RECIPIENT")

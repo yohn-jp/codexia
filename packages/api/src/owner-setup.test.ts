@@ -9,11 +9,11 @@ const settings = {
   authSecret: 'x'.repeat(32),
   oauthIntrospectionClientId: 'fixture-introspection',
   oauthIntrospectionClientSecret: 'y'.repeat(32),
-  ownerClientIds: ['fixture-web', 'fixture-ios'],
+  ownerClientIds: ['fixture-ios'],
 };
 
 test('setup-only Fastify admits only the narrow setup routes without leaking authentication or business data', async t => {
-  const app = createOwnerSetupApp(settings, [origin + '/desktop/'], ['127.0.0.1']);
+  const app = createOwnerSetupApp(settings, ['10.89.0.1', '10.89.1.1']);
   t.after(() => app.close());
   for (const [method, url] of [
     ['GET', '/api/projects'],
@@ -32,7 +32,7 @@ test('setup-only Fastify admits only the narrow setup routes without leaking aut
 });
 
 test('setup key admission rejects cross-origin, ambient API bearer, and non-JSON requests before connecting to PostgreSQL', async t => {
-  const app = createOwnerSetupApp(settings, [origin + '/desktop/'], ['127.0.0.1']);
+  const app = createOwnerSetupApp(settings, ['10.89.0.1', '10.89.1.1']);
   t.after(() => app.close());
   for (const headers of [
     { 'content-type': 'application/json' },
@@ -52,7 +52,7 @@ test('setup key admission rejects cross-origin, ambient API bearer, and non-JSON
 });
 
 test('setup endpoints require TLS through the configured origin and reject query input', async t => {
-  const app = createOwnerSetupApp(settings, [origin + '/desktop/'], ['10.89.0.1', '10.89.1.1']);
+  const app = createOwnerSetupApp(settings, ['10.89.0.1', '10.89.1.1']);
   t.after(() => app.close());
   const url = '/api/auth/codexia/setup/authorize';
   const headers = { host: new URL(origin).host, origin, 'content-type': 'application/json' };

@@ -38,14 +38,12 @@ const credentialBody = z
   .strict();
 
 export function readOwnerSetupConfig() {
-  const redirects = readCodexiaEnvironment('OWNER_SETUP_WEB_REDIRECT_URIS');
   const publicationPeers = readCodexiaEnvironment('OWNER_SETUP_PUBLICATION_PEERS')?.split(',') ?? [];
   if (publicationPeers.some(address => !isIPv4(address)) || new Set(publicationPeers).size !== publicationPeers.length) {
     throw new Error('Setup requires distinct IPv4 publication proxy peers');
   }
   return {
     config: readBetterAuthMigrationConfig(false),
-    redirects: redirects?.split(',').map(value => value.trim()) ?? [],
     publicationPeers,
   };
 }
@@ -72,33 +70,25 @@ function createSetupRateLimiter() {
 
 export function createOwnerSetupApp(
   config: BetterAuthRuntimeConfig,
-  webRedirectUris: readonly string[],
   trustedPublicationPeers: readonly string[] = [],
 ) {
   const origin = new URL(config.publicOrigin);
-  const [web, ios] = config.ownerClientIds;
+  const [ios] = config.ownerClientIds;
   const introspection = config.oauthIntrospectionClientId;
   const httpFixture = config.allowInsecureLoopbackForTests === true && process.env.NODE_ENV === 'test' && origin.protocol === 'http:';
   if (
-    !web ||
     !ios ||
-    config.ownerClientIds.length !== 2 ||
-    new Set([web, ios, introspection]).size !== 3 ||
+    config.ownerClientIds.length !== 1 ||
+    new Set([ios, introspection]).size !== 2 ||
     config.oauthIntrospectionClientSecret.length < 32 ||
     config.ownerSubject ||
     config.passkeyBootstrap ||
     config.oidcIssuer ||
     config.mcpClientIds?.length ||
     (config.apiAudience && config.apiAudience !== origin.origin + '/api') ||
-    (config.passkeyRpId && config.passkeyRpId !== origin.hostname) ||
-    !webRedirectUris.length ||
-    webRedirectUris.some(uri => {
-      const redirect = new URL(uri);
-      return redirect.origin !== origin.origin || redirect.username || redirect.password || redirect.search || redirect.hash;
-    }) ||
-    new Set(webRedirectUris).size !== webRedirectUris.length
+    (config.passkeyRpId && config.passkeyRpId !== origin.hostname)
   ) {
-    throw new Error('Setup requires the production origin, no existing owner, and three distinct preapproved OAuth clients');
+    throw new Error('Setup requires the production origin, no existing owner, and distinct preapproved iOS and introspection clients');
   }
 
   const app = Fastify({ bodyLimit: 128 * 1024, logger: false, exposeHeadRoutes: false, schemaController: httpContractSchemaController });
@@ -172,8 +162,7 @@ export function createOwnerSetupApp(
         clientId,
         new Headers(),
         ownerId,
-        { web: web!, ios: ios!, introspection },
-        webRedirectUris,
+        { ios: ios!, introspection },
         httpFixture,
         true,
       );
@@ -192,7 +181,7 @@ export function createOwnerSetupApp(
       if (!claim.rows[0]?.acquired) throw new Error('Client provisioning is already in progress');
       if ((await installedSetupOwner(auth.pool, undefined)) !== ownerId) throw new Error('Setup owner changed');
       // Use Better Auth's server-only registration operation. The temporary session
-      // stays on the server and is removed even if one of the three clients fails.
+      // stays on the server and is removed even if one of the clients fails.
       const session = await provisioningOwner.run(ownerId, () =>
         auth.auth.api.setupProvisioningSession({
           returnHeaders: true,
@@ -208,9 +197,8 @@ export function createOwnerSetupApp(
           clientId,
           new Headers({ cookie, origin: origin.origin }),
           ownerId,
-          { web: web!, ios: ios!, introspection },
-          webRedirectUris,
-          httpFixture,
+          { ios: ios!, introspection },
+            httpFixture,
         );
       } finally {
         await (await auth.auth.$context).internalAdapter.deleteSession(session.response.token);

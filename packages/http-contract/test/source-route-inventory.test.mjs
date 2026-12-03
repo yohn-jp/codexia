@@ -326,8 +326,13 @@ test('generated owner-session request, response, header, error and security sema
   assert.equal(route.responseHeaders['200']['cache-control'].schema.enum[0], 'no-store');
   const consentContext = contract.paths['/api/auth/oauth2/consent-context'].post;
   const consents = contract.paths['/api/auth/oauth2/get-consents'].get;
-  assert.match(consentContext['x-codexia-security-deviation'], /approved baseline encodes BearerAuth/u);
-  assert.match(consents['x-codexia-security-deviation'], /approved baseline encodes BearerAuth/u);
+  assert.deepEqual(consentContext.security, [{ ApiKeyAuth: [] }]);
+  assert.deepEqual(consents.security, [{ ApiKeyAuth: [] }]);
+  assert.equal(contract.components.securitySchemes.ApiKeyAuth.name, '__Host-codexia.session_token');
+  const sessionOperation = contract.paths['/api/session'].get;
+  assert.deepEqual(sessionOperation.security ?? contract.security, [{ BearerAuth: [] }, { ApiKeyAuth: [] }]);
+  assert.ok(contract.components.schemas.ApiSessionBody.required.includes('ownerId'));
+  assert.deepEqual(contract.paths['/mcp'].post.security, [{ BearerAuth: [] }]);
   assert.match(consents['x-codexia-runtime-response-deviation'], /top-level array/u);
   assert.equal(consents.responses['200'].content['application/json'].schema.type, 'object');
   assert.equal(consents['x-codexia-desktop-response-schema'], '#/components/schemas/OAuthConsentRowList');

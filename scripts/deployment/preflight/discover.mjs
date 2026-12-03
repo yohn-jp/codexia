@@ -8,7 +8,6 @@ import { selectLatestPlanArtifact } from '../../ci/evidence/artifact-selection.m
 import { downloadArtifact, extractJsonEntry, readArtifactFiles } from '../../ci/evidence/download-artifacts.mjs';
 import { assertFrontendConfigurationCertification } from '../../release/frontend/configuration-verification.mjs';
 import { assertFrontendIdentity } from '../../release/frontend/verify-compatibility.mjs';
-import { frontendOAuthConfigIdentity } from '../../build/frontend/oauth-config.mjs';
 
 import { actionsRepository, matchesRunRepository } from '../../github/repository.mjs';
 const positive = value => Number.isSafeInteger(value) && value > 0;
@@ -112,8 +111,7 @@ export async function discoverRequest(env, fetchImpl = fetch) {
       assert.ok(bytes, 'Frontend candidate archive is missing its signed-off identity');
       const identity = assertFrontendIdentity(JSON.parse(bytes.toString('utf8')));
       assert.equal(identity.sourceSha, expectedSource, 'Frontend candidate source is inconsistent');
-      return identity.deploymentConfigIdentity === env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY &&
-        identity.oauthConfigIdentity === frontendOAuthConfigIdentity(env)
+      return identity.deploymentConfigIdentity === env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY
         ? { mode: identity.deploymentConfigMode } : null;
     } : undefined,
     verify: async (source, mode) => {

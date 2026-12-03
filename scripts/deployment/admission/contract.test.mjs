@@ -359,7 +359,6 @@ test('both first-owner launchers require a clean API target under the deployment
   ].join('\n'), { mode: 0o600 });
   writeFileSync(path.join(auth, 'bootstrap.env'), [
     'CODEXIA_AUTH_BOOTSTRAP_ORIGIN=https://setup.example.test',
-    'CODEXIA_AUTH_BOOTSTRAP_WEB_REDIRECT_URIS=https://app.example.test/desktop',
   ].join('\n'), { mode: 0o600 });
   for (const file of ['tls.crt', 'tls.key']) writeFileSync(path.join(auth, file), '', { mode: 0o600 });
   const env = {

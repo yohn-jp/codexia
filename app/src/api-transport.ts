@@ -1,5 +1,5 @@
 import { ApiError, type ApiResponseGuard, readApiResponse } from './api-error';
-import { apiRequestUrl } from './oauth';
+import { apiRequestUrl } from './api-request-url';
 
 export type ApiTransportAuth = 'api' | 'same-origin' | 'anonymous';
 
@@ -14,8 +14,6 @@ export class DocumentDepartureError extends DOMException {
   }
 }
 
-let oauthAccessToken: string | undefined;
-const configuredApiOrigin = (import.meta as ImportMeta & { env?: { VITE_CODEXIA_API_ORIGIN?: string } }).env?.VITE_CODEXIA_API_ORIGIN;
 let documentDeparting = false;
 let documentLifecycle = 0;
 
@@ -91,14 +89,6 @@ async function withDocumentDepartureClassification<T>(lifecycle: number, init: R
   }
 }
 
-function effectivePolicy(path: string, policy: ApiTransportPolicy): ApiTransportPolicy {
-  // Better Auth and the Codexia auth adapter must never receive API OAuth credentials.
-  if (path.startsWith('/api/auth/') && policy.auth === 'api') {
-    throw new ApiError('Auth routes require an explicit cookie or anonymous policy.', 403, 'AUTH_TRANSPORT_POLICY_REQUIRED');
-  }
-  return policy;
-}
-
 async function fetchApiRequest(path: string, init: RequestInit, policy: ApiTransportPolicy, fetcher: typeof fetch): Promise<Response> {
   assertDocumentCanStartRequest(init);
   const headers = new Headers(init.headers);
@@ -109,18 +99,14 @@ async function fetchApiRequest(path: string, init: RequestInit, policy: ApiTrans
     return fetcher(apiRequestUrl(path), { ...init, headers, credentials: 'omit' });
   }
 
-  if (policy.auth === 'same-origin') {
-    headers.delete('Authorization');
-    return fetcher(apiRequestUrl(path), { ...init, headers, credentials: 'same-origin' });
-  }
-
-  if (oauthAccessToken) headers.set('Authorization', `Bearer ${oauthAccessToken}`);
+  // Desktop author API traffic is bound to the Better Auth same-origin session.
+  // Never forward a caller-supplied bearer credential or combine it with cookies.
+  headers.delete('Authorization');
   const sentUnder = authenticationEpoch;
-  const response = await fetcher(apiRequestUrl(path, configuredApiOrigin), {
+  const response = await fetcher(apiRequestUrl(path), {
     ...init,
     headers,
-    // Bearer and ambient cookie credentials are never sent together.
-    credentials: oauthAccessToken ? 'omit' : 'same-origin',
+    credentials: 'same-origin',
   });
   if (response.status === 401 && sentUnder === authenticationEpoch) authenticationLossReceiver?.({ path });
   return response;
@@ -135,9 +121,8 @@ export async function requestApi<T>(
   fetcher: typeof fetch = fetch,
 ): Promise<T> {
   const lifecycle = documentLifecycle;
-  const routePolicy = effectivePolicy(path, policy);
   return withDocumentDepartureClassification(lifecycle, init, async () =>
-    readApiResponse(await fetchApiRequest(path, init, routePolicy, fetcher), guard),
+    readApiResponse(await fetchApiRequest(path, init, policy, fetcher), guard),
   );
 }
 
@@ -149,16 +134,9 @@ export function requestApiNoContent(
   fetcher: typeof fetch = fetch,
 ): Promise<void> {
   const lifecycle = documentLifecycle;
-  const routePolicy = effectivePolicy(path, policy);
   return withDocumentDepartureClassification(lifecycle, init, async () =>
-    readApiResponse(await fetchApiRequest(path, init, routePolicy, fetcher), (value): value is undefined => value === undefined),
+    readApiResponse(await fetchApiRequest(path, init, policy, fetcher), (value): value is undefined => value === undefined),
   );
-}
-
-/** Store an API access token only in the current JavaScript runtime. */
-export function setOAuthAccessToken(token: string | null): void {
-  oauthAccessToken = token ?? undefined;
-  authenticationEpoch += 1;
 }
 
 /** Raw SSE retains request options, response body, errors and lifecycle. */
@@ -172,9 +150,8 @@ export async function requestApiEventStream(
   if (!headers.has('Accept')) headers.set('Accept', 'text/event-stream');
   const streamInit = { ...init, headers };
   const lifecycle = documentLifecycle;
-  const routePolicy = effectivePolicy(path, policy);
   return withDocumentDepartureClassification(lifecycle, streamInit, async () => {
-    const response = await fetchApiRequest(path, streamInit, routePolicy, fetcher);
+    const response = await fetchApiRequest(path, streamInit, policy, fetcher);
     if (!response.ok) {
       let body: unknown = null;
       try {

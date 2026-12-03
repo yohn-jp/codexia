@@ -175,7 +175,7 @@ export async function discoverReverseSurfaces({ repositoryRoot = DEFAULT_ROOT, b
   if (boundedDiscovery?.routes) {
     for (const id of boundedDiscovery.routes) {
       const deniedBoundary = id === 'ANY /api/auth/token';
-      const delegatedMetadata = id === 'GET /.well-known/oauth-authorization-server/api/auth' || id === 'GET /.well-known/openid-configuration/api/auth';
+      const delegatedMetadata = id === 'GET /.well-known/oauth-authorization-server/api/auth';
       const classification = deniedBoundary ? 'explicitly-rejected-boundary' : delegatedMetadata ? 'delegated-better-auth-metadata' : 'bounded-source-discovery';
       const reason = deniedBoundary ? 'Server explicitly rejects generic Better Auth token issuance at /api/auth/token.' : delegatedMetadata ? 'Route is listed under the admitted HTTP inventory Better Auth external metadata paths.' : 'Existing bounded StrictDoc source discovery; parser scope is partial and this is not a complete runtime route inventory.';
       surfaces.push({ kind: 'httpBoundedRoute', id, classification, source: { path: 'scripts/strictdoc/surface-inventory.json' }, provenance: reason });

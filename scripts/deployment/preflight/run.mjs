@@ -283,7 +283,7 @@ async function planObservation({ bootstrapMode } = {}) {
         assert.equal(request.intent, 'install');
         assert.ok(env.CLOUDFLARE_API_TOKEN && env.CLOUDFLARE_ACCOUNT_ID === config.accountId,
           'Canonical Worker publication credential and account must match the protected target');
-        ownerSetupFrontendBindings(candidateFrontend.identity.oauthConfigIdentity, edge.origin);
+        ownerSetupFrontendBindings(candidateFrontend.identity, edge.origin);
         stage = 'canonical-frontend-publication';
         const { publishInitialFrontend } = await import('../bootstrap/publish-frontend.mjs');
         const { recordComponentRelease } = await import('../../release/components/record.mjs');
@@ -324,7 +324,7 @@ async function planObservation({ bootstrapMode } = {}) {
         },
       };
       if (admission.installIntent || admission.route === 'R5') {
-        Object.assign(overrides, ownerSetupFrontendBindings(candidateFrontend.identity.oauthConfigIdentity, edge.origin));
+        Object.assign(overrides, ownerSetupFrontendBindings(candidateFrontend.identity, edge.origin));
       }
       await writeFile(join(env.RUNNER_TEMP, 'codexia-bootstrap/control/admission.json'),
         JSON.stringify(overrides) + '\n', { mode: 0o600, flag: 'wx' });

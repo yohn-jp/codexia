@@ -8,7 +8,7 @@ using TypeSpec.OpenAPI;
 namespace Codexia.Http;
 
 alias JsonObject = Record<unknown>;
-alias OwnerSessionCookie = ApiKeyAuth<ApiKeyLocation.cookie, "__Secure-better-auth.session_token">;
+alias OwnerSessionCookie = ApiKeyAuth<ApiKeyLocation.cookie, "__Host-codexia.session_token">;
 
 // Native persistence uses PostgreSQL UUID identities. Portable archives
 // require the lowercase canonical representation emitted by the exporter.
@@ -154,6 +154,7 @@ model OAuthConsentContextBody {
 }
 
 model ApiSessionBody {
+  ownerId: string;
   authenticated: true;
   authorScope: string;
   ...Record<unknown>;

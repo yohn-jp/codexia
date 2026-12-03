@@ -40,7 +40,6 @@ all:
         # codexia_owner_setup_approved: true
         # codexia_owner_setup_edge_approved: true
         # codexia_owner_setup_age_recipient: age1<reviewed-owner-public-recipient>
-        # codexia_owner_setup_web_redirect_uris:
         #   - https://codexia.example.invalid/desktop/
         # For legacy first enrollment, stage these three private files on the controller:
         # bootstrap.env, tls.crt and tls.key. Keep the directory configured on

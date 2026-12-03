@@ -1,113 +1,79 @@
-import type { Page, Request } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { test as authorTest, createAuthorSession, expect } from './author-oauth-fixture';
+import { seedOwnerSessionCookie } from './author-oauth-server';
 
-interface PendingClaim {
-  destination: string;
-  token: string;
-}
-interface Handoff {
-  pending?: PendingClaim;
-}
-
-/** Restore a real test-scoped bearer only on an explicitly selected document. */
+/** Restore the fixture owner's HttpOnly Cookie Session without passing credentials through app JavaScript. */
 async function openPreparedAuthor(
   page: Page,
   origin: string,
+  cookie: string,
   shell: 'desktop',
   destination: URL,
-  token: string,
-  handoffs: WeakMap<Page, Handoff>,
   expectedView = page.getByRole('heading', { name: 'Database workspace' }),
 ): Promise<void> {
   if (destination.origin !== origin || (destination.pathname !== `/${shell}` && !destination.pathname.startsWith(`/${shell}/`))) {
     throw new Error('Prepared author navigation escaped the fixture shell');
   }
-  let handoff = handoffs.get(page);
-  if (!handoff) {
-    const installed: Handoff = {};
-    await page.exposeBinding('__codexiaClaimPreparedAuthor', ({ page: caller, frame }) => {
-      const claim = installed.pending;
-      if (!claim) return null;
-      if (caller !== page || frame !== page.mainFrame() || frame.url() !== claim.destination) {
-        throw new Error('Prepared author token claim was not bound to this document');
-      }
-      delete installed.pending;
-      return claim.token;
-    });
-    handoffs.set(page, installed);
-    handoff = installed;
-  }
-  let oauthRequests = 0;
-  const observe = (request: Request) => {
+  await seedOwnerSessionCookie(page.context(), origin, cookie);
+  const oauthPaths = new Set([
+    '/oauth/login',
+    '/oauth/consent',
+    '/api/auth/oauth2/authorize',
+    '/api/auth/oauth2/token',
+    '/api/auth/oauth2/consent',
+    '/api/auth/sign-in/social',
+  ]);
+  let browserOAuthRequests = 0;
+  const observe = (request: import('@playwright/test').Request) => {
     const url = new URL(request.url());
-    if (
-      url.origin === origin &&
-      (/^\/oauth\/(?:login|consent)(?:\/|$)/u.test(url.pathname) ||
-        /^\/api\/auth\/(?:oauth2\/(?:authorize|token|consent)|sign-in\/social)(?:\/|$)/u.test(url.pathname))
-    )
-      oauthRequests++;
+    if (url.origin === origin && oauthPaths.has(url.pathname)) browserOAuthRequests++;
   };
-  handoff.pending = { destination: destination.href, token };
   page.on('request', observe);
   try {
-    await Promise.all([
-      page.waitForResponse(response => response.url() === `${origin}/api/session` && response.ok()),
-      page.goto(destination.href, { waitUntil: 'domcontentloaded' }),
-    ]);
+    const sessionResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/session' && response.ok());
+    await page.goto(destination.href, { waitUntil: 'domcontentloaded' });
+    const session = await sessionResponse;
+    const value = await session.json() as { ownerId?: unknown };
+    expect(typeof value.ownerId === 'string' && value.ownerId.length > 0, 'Desktop requires stable owner identity from the cookie session').toBe(true);
     await expect(expectedView).toBeVisible();
-    expect(handoff.pending === undefined, 'prepared token must be claimed once').toBe(true);
-    expect(oauthRequests, 'non-authentication setup must not execute browser OAuth').toBe(0);
+    expect(browserOAuthRequests, 'Desktop Cookie Session must not execute browser OAuth').toBe(0);
   } finally {
-    delete handoff.pending;
     page.off('request', observe);
   }
 }
 
-/** Explicit opt-in only: normal OAuth and reload/reauthentication proofs remain canonical. */
+/** Explicit opt-in only: normal session reload and reauthentication proofs remain canonical. */
 export const preparedAuthorTest = authorTest.extend({
   authorizeAuthor: async ({ authorizeAuthor, page, playwright, authorServer }, use) => {
     const request = await playwright.request.newContext();
-    const handoffs = new WeakMap<Page, Handoff>();
     let token: Promise<string> | undefined;
-    const realToken = () =>
-      (token ??= authorTest.step('CI phase: prepare-test-author-token', async () => {
-        const started = performance.now();
-        const value = await authorServer.issueOwnerAccessToken();
-        console.log(JSON.stringify({ phase: 'prepared-author-token', durationMs: Math.round(performance.now() - started) }));
-        return value;
-      }));
+    const iosAccessToken = () => token ??= authorTest.step('CI phase: prepare-test-ios-token', async () => {
+      const started = performance.now();
+      const value = await authorServer.issueOwnerAccessToken();
+      console.log(JSON.stringify({ phase: 'prepared-ios-token', durationMs: Math.round(performance.now() - started) }));
+      return value;
+    });
     try {
       await use(async (shell, targetPage = page, navigation = {}) => {
-        // Cross-version frontend proof and explicit reauthentication keep the ordinary path.
-        if (navigation.continueCurrentPage || process.env.CODEXIA_E2E_COMPAT_FRONTEND_SOURCE)
+        if (navigation.continueCurrentPage || process.env.CODEXIA_E2E_COMPAT_FRONTEND_SOURCE) {
           return authorizeAuthor(shell, targetPage, navigation);
-        if (!authorServer.preparedAuthorEntries) throw new Error('Prepared author entry missing for explicitly opted-in test');
+        }
+        if (!authorServer.preparedAuthorEntries) throw new Error('Prepared Cookie Session entry missing for explicitly opted-in test');
         if (navigation.apiSetupOnly) {
           if (navigation.path || navigation.expectedView) throw new Error('API-only setup cannot request browser navigation');
-          return createAuthorSession(request, authorServer.apiOrigin, await realToken());
+          return createAuthorSession(request, authorServer.apiOrigin, await iosAccessToken());
         }
-        const accessToken = await realToken();
         const started = performance.now();
-        await authorTest.step('CI phase: prepared-browser-runtime', () =>
-          openPreparedAuthor(
-            targetPage,
-            authorServer.apiOrigin,
-            shell,
-            new URL(navigation.path ?? `/${shell}/`, authorServer.apiOrigin),
-            accessToken,
-            handoffs,
-            navigation.expectedView,
-          ),
-        );
-        console.log(
-          JSON.stringify({
-            phase: 'prepared-author-runtime',
-            shell,
-            durationMs: Math.round(performance.now() - started),
-            browserOAuthRequests: 0,
-          }),
-        );
-        return createAuthorSession(request, authorServer.apiOrigin, accessToken);
+        await authorTest.step('CI phase: prepared-browser-cookie-session', () => openPreparedAuthor(
+          targetPage,
+          authorServer.apiOrigin,
+          authorServer.ownerSessionCookie(),
+          shell,
+          new URL(navigation.path ?? `/${shell}/`, authorServer.apiOrigin),
+          navigation.expectedView,
+        ));
+        console.log(JSON.stringify({ phase: 'prepared-author-runtime', shell, durationMs: Math.round(performance.now() - started), browserOAuthRequests: 0 }));
+        return createAuthorSession(request, authorServer.apiOrigin, await iosAccessToken());
       });
     } finally {
       token = undefined;

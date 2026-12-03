@@ -17,7 +17,7 @@ assert.equal(new URL(process.env.CODEXIA_PUBLIC_ORIGIN).origin, API_ORIGIN,
   "The OCI lifecycle must use its pinned private HTTPS reverse proxy");
 const PROJECT_ID = process.env.P13_PROJECT_ID;
 const OWNER_SUBJECT = process.env.CODEXIA_OAUTH_OWNER_SUBJECT;
-const WEB_CLIENT_ID = process.env.P13_OAUTH_WEB_CLIENT;
+const IOS_CLIENT_ID = process.env.P13_OAUTH_IOS_CLIENT;
 const execFile = promisify(execFileCallback);
 const MODEL_IDS = {
   embedding: { id: "Xenova/multilingual-e5-small", revision: "761b726dd34fb83930e26aab4e9ac3899aa1fa78" },
@@ -30,7 +30,7 @@ const SETTINGS_PATHS = [
 ];
 
 assert.ok(PROJECT_ID && /^[0-9a-f-]{36}$/iu.test(PROJECT_ID), "project fixture ID is required");
-assert.ok(OWNER_SUBJECT && WEB_CLIENT_ID, "registered OAuth owner and web client are required");
+assert.ok(OWNER_SUBJECT && IOS_CLIENT_ID, "registered OAuth owner and iOS client are required");
 
 let failureStage = "startup";
 const reportedFailureCodes = new Set([
@@ -239,21 +239,19 @@ let authorCredential;
 let pendingAuthorization;
 async function authorizeOwner() {
   let accessToken;
+  let expiresIn;
   try {
-    const { stdout } = await execFile(process.execPath, ["/fixture/fixture.mjs", "authorize", WEB_CLIENT_ID, OWNER_SUBJECT], {
+    const { stdout } = await execFile(process.execPath, ["/fixture/fixture.mjs", "authorize", IOS_CLIENT_ID, OWNER_SUBJECT], {
       encoding: "utf8", timeout: 60_000, maxBuffer: 256 * 1024,
     });
-    ({ accessToken } = JSON.parse(stdout));
+    ({ accessToken, expiresIn } = JSON.parse(stdout));
   } catch {
     throw new Error("the verified OIDC and OAuth owner flow failed");
   }
   assert.equal(typeof accessToken, "string", "the OAuth token endpoint must issue a bearer token");
-  const [, payload] = accessToken.split(".");
-  assert.ok(payload, "the owner access token must carry issuer claims");
-  // The fixture has already proved the token at /api/session. Read exp only to schedule another authorization.
-  const { exp } = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
-  assert.ok(Number.isSafeInteger(exp) && exp * 1000 > Date.now(), "the issued owner token must have a future expiry");
-  authorCredential = { accessToken, expiresAt: exp * 1000 };
+  assert.equal(accessToken.includes("."), false, "the owner access token must remain opaque");
+  assert.ok(Number.isSafeInteger(expiresIn) && expiresIn > 0, "the OAuth response must provide token lifetime");
+  authorCredential = { accessToken, expiresAt: Date.now() + expiresIn * 1000 };
   return accessToken;
 }
 
@@ -517,9 +515,9 @@ async function runLifecycle() {
     server = await start({ store, persistence, runtime, profile: "full", usageDirectory: "/history", staticDir: "/app/app/dist",
       betterAuth, closeBetterAuthOnShutdown: true, trustProxy: true,
       oauthOwner: {
-        issuer: betterAuth.issuer, audience: betterAuth.audience, jwksUrl: betterAuth.issuer + "/jwks",
+        issuer: betterAuth.issuer, audience: betterAuth.audience,
         ownerSubject: authConfig.ownerSubject, requiredScopes: [CODEXIA_OWNER_SCOPE], allowedClientIds: authConfig.ownerClientIds,
-        verifyActiveToken: betterAuth.verifyActiveAccessToken,
+        introspectAccessToken: betterAuth.introspectAccessToken,
       },
     });
   } catch (error) {

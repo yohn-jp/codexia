@@ -12,12 +12,11 @@ export async function verifyBetterAuthClientRegistrations(): Promise<void> {
     await assertAuthMigrationDatabaseIdentity(runtime.pool);
     await verifyAuthSchema(runtime.pool);
     await installedSetupOwner(runtime.pool, config.ownerSubject);
-    const [webClientId, iosClientId] = config.ownerClientIds;
-    if (!webClientId || !iosClientId || config.ownerClientIds.length !== 2) {
-      throw new Error('The reviewed owner client pair is missing');
+    const [iosClientId] = config.ownerClientIds;
+    if (!iosClientId || config.ownerClientIds.length !== 1) {
+      throw new Error('The reviewed iOS client is missing');
     }
     const redirects = {
-      [webClientId]: [new URL('/desktop', config.publicOrigin).href],
       [iosClientId]: [CODEXIA_IOS_REDIRECT_URI],
       [config.oauthIntrospectionClientId]: [new URL('/oauth/introspection', runtime.audience).href],
     };

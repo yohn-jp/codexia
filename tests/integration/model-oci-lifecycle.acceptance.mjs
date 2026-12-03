@@ -219,19 +219,19 @@ test("full OCI runs actual tokenizer, speaker, E5 and BGE lifecycle and survives
       source "$1"
       shift
       setup_oci_better_auth "$@"
-      printf '%s\n%s\n' "$oci_owner_subject" "$OCI_AUTH_WEB_CLIENT"
+      printf '%s\n%s\n' "$oci_owner_subject" "$OCI_AUTH_IOS_CLIENT"
     `, "setup-model-oci-auth", join(root, "scripts/verification/runtime/better-auth-fixture.sh"),
     podman, image, network, databaseName, authDirectory, bootstrapName, oidcName, "codexia_test", nodeUserNamespace], { timeout: 180_000 });
-    const [ownerSubject, webClientId] = authIdentity.split("\n");
+    const [ownerSubject, iosClientId] = authIdentity.split("\n");
     assert.match(ownerSubject, /^[a-zA-Z0-9._@:/|+-]+$/u);
-    assert.match(webClientId, /^[a-zA-Z0-9_-]+$/u);
+    assert.match(iosClientId, /^[a-zA-Z0-9_-]+$/u);
     const modelLink = join(dataDirectory, "module-cache", "semantic", "semantic", "models");
     await mkdir(dirname(modelLink), { recursive: true });
     await symlink("/models", modelLink);
 
     await writeFile(envFilename, [
       "CODEXIA_OAUTH_OWNER_SUBJECT=" + ownerSubject,
-      "P13_OAUTH_WEB_CLIENT=" + webClientId,
+      "P13_OAUTH_IOS_CLIENT=" + iosClientId,
       "P13_PROJECT_ID=" + projectId,
       "CODEXIA_DATABASE_URL=postgres://codexia:" + databasePassword + "@" + databaseName + ":5432/codexia_test",
       "CODEXIA_DATABASE_MIGRATE_ON_START=1",

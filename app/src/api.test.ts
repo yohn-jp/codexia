@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { api, setOAuthAccessToken } from './api.js';
+import { api } from './api.js';
 
 function runtimeVersion(profile: 'core' | 'full') {
   return { name: 'codexia', version: '0.1.0', contractVersion: 2, profile, auth: ['oauth-owner', 'oauth-mcp'], runtime: {}, modules: [] };
@@ -35,53 +35,46 @@ test('browser version stays on the author application endpoint after denial, abs
   );
 });
 
-test('OAuth API requests send a bearer token without ambient cookies', async () => {
+test('author API requests use the same-origin cookie without bearer credentials', async () => {
   const originalFetch = globalThis.fetch;
   let requestInit: RequestInit | undefined;
   globalThis.fetch = async (_input, init) => {
     requestInit = init;
     return Response.json(runtimeVersion('core'));
   };
-  setOAuthAccessToken('short-lived-api-token');
-  try {
-    await api.version();
-    assert.equal(new Headers(requestInit?.headers).get('Authorization'), 'Bearer short-lived-api-token');
-    assert.equal(requestInit?.credentials, 'omit');
-  } finally {
-    setOAuthAccessToken(null);
-    globalThis.fetch = originalFetch;
-  }
+  await api.version();
+  assert.equal(new Headers(requestInit?.headers).has('Authorization'), false);
+  assert.equal(requestInit?.credentials, 'same-origin');
+  globalThis.fetch = originalFetch;
 });
 
-test('OAuth API admission preserves 401, 403, and 503 without refresh or downgrade', async () => {
+test('cookie API admission preserves 401, 403, and 503 without credential fallback', async () => {
   const originalFetch = globalThis.fetch;
   let requestCount = 0;
   globalThis.fetch = async (_input, init) => {
     requestCount += 1;
-    assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer api-token');
+    assert.equal(new Headers(init?.headers).has('Authorization'), false);
+    assert.equal(init?.credentials, 'same-origin');
     return Response.json({ error: 'Denied', code: 'DENIED' }, { status: [401, 403, 503][requestCount - 1] });
   };
-  setOAuthAccessToken('api-token');
   try {
     for (const status of [401, 403, 503]) {
       await assert.rejects(api.session(), (error: unknown) => error instanceof Error && 'status' in error && error.status === status);
     }
     assert.equal(requestCount, 3);
   } finally {
-    setOAuthAccessToken(null);
     globalThis.fetch = originalFetch;
   }
 });
 
 test('browser mutations never retry automatically after authorization or response loss', async t => {
-  setOAuthAccessToken('author-token');
-  t.after(() => setOAuthAccessToken(null));
   const requests: string[] = [];
   t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
     requests.push(path);
     assert.equal(init?.method, 'POST');
-    assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer author-token');
+    assert.equal(new Headers(init?.headers).has('Authorization'), false);
+    assert.equal(init?.credentials, 'same-origin');
     if (path === '/api/v1/persistence/projects') {
       return Response.json({ error: 'Authentication required', code: 'UNAUTHORIZED' }, { status: 401 });
     }

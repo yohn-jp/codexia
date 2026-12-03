@@ -12,7 +12,6 @@ import { provisionSetupOAuthClients } from "./setup-oauth-clients.js";
 interface BootstrapOptions {
   readonly ownerOidcSubject?: string;
   readonly passkeyRecoveryOwnerId?: string;
-  readonly webRedirectUris: readonly string[];
 }
 
 export function resolvePasskeyBootstrapRpId(
@@ -53,23 +52,17 @@ export function assertInitialAuthBootstrapMode(
 export function createBetterAuthBootstrap(config: BetterAuthRuntimeConfig, options: BootstrapOptions) {
   const origin = new URL(config.publicOrigin);
   const audience = new URL(config.apiAudience!);
-  const [webClientId, iosClientId] = config.ownerClientIds;
+  const [iosClientId] = config.ownerClientIds;
   const introspectionClientId = config.oauthIntrospectionClientId;
   const disposableLoopback = config.allowInsecureLoopbackForTests === true && process.env.NODE_ENV === "test" && audience.protocol === "http:";
   if (origin.origin === audience.origin || (!disposableLoopback && origin.hostname === audience.hostname) ||
-      config.ownerClientIds.length !== 2 ||
-      new Set([webClientId, iosClientId, introspectionClientId]).size !== 3 ||
+      config.ownerClientIds.length !== 1 ||
+      new Set([iosClientId, introspectionClientId]).size !== 2 ||
       (config.oidcIssuer && !options.ownerOidcSubject && !options.passkeyRecoveryOwnerId) ||
       (options.passkeyRecoveryOwnerId && (config.passkeyBootstrap || options.passkeyRecoveryOwnerId !== config.ownerSubject)) ||
       (options.ownerOidcSubject !== undefined && !/^[!-~]+$/u.test(options.ownerOidcSubject)) ||
-      config.oauthIntrospectionClientSecret.length < 32 ||
-      (!options.passkeyRecoveryOwnerId && options.webRedirectUris.length === 0) ||
-      new Set(options.webRedirectUris).size !== options.webRedirectUris.length ||
-      options.webRedirectUris.some((uri) => {
-        const redirect = new URL(uri);
-        return redirect.origin !== audience.origin || Boolean(redirect.username || redirect.password || redirect.search || redirect.hash);
-      })) {
-    throw new Error("Bootstrap requires an isolated origin, exact owner and callbacks, and three distinct client IDs");
+      config.oauthIntrospectionClientSecret.length < 32) {
+    throw new Error("Bootstrap requires an isolated origin, exact owner identity, and distinct iOS and introspection client IDs");
   }
   if ((config.passkeyBootstrap || options.passkeyRecoveryOwnerId) && !config.passkeyRpId) {
     throw new Error("Passkey setup requires an RP ID derived from the production auth hostname");
@@ -111,8 +104,8 @@ export function createBetterAuthBootstrap(config: BetterAuthRuntimeConfig, optio
     registering = true;
     try {
       await provisionSetupOAuthClients(runtime, registrationId, headers, ownerSubject,
-        { web: webClientId!, ios: iosClientId!, introspection: introspectionClientId }, options.webRedirectUris, disposableLoopback);
-      return Response.json({ ownerSubject, webClientId, iosClientId, introspectionClientId });
+        { ios: iosClientId!, introspection: introspectionClientId }, disposableLoopback);
+      return Response.json({ ownerSubject, iosClientId, introspectionClientId });
     } finally {
       registering = false;
     }
@@ -276,7 +269,6 @@ async function main(): Promise<void> {
   const bootstrap = createBetterAuthBootstrap(config, {
     ...(process.env.CODEXIA_AUTH_BOOTSTRAP_OWNER_OIDC_SUBJECT ? { ownerOidcSubject: process.env.CODEXIA_AUTH_BOOTSTRAP_OWNER_OIDC_SUBJECT } : {}),
     ...(recoveryMode && staged.ownerSubject ? { passkeyRecoveryOwnerId: staged.ownerSubject } : {}),
-    webRedirectUris: (process.env.CODEXIA_AUTH_BOOTSTRAP_WEB_REDIRECT_URIS ?? "").split(",").filter(Boolean),
   });
   const server = createServer(tls, bootstrap.listener);
   if (enrollmentMode) {
