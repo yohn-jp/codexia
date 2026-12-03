@@ -86,7 +86,7 @@ else if (!state.loggedIn) done(1, '', 'HTTP 401 unauthorized');
 else if (has('accounts', 'list')) done(0, JSON.stringify(CFG.accounts));
 else if (has('zones', 'list')) done(0, JSON.stringify(CFG.zones.filter((z) => z.account.id === flag('--account-id'))));
 else if (has('accounts', 'tokens', 'permission-groups', 'list')) done(0, JSON.stringify(CFG.catalog));
-else if (has('accounts', 'tokens', 'list')) done(0, JSON.stringify(state.tokens.filter((t) => t.status !== 'deleted').map(plain)));
+else if (has('accounts', 'tokens', 'list')) done(0, S.listMalformed ? JSON.stringify([{ foo: 1 }]) : JSON.stringify(state.tokens.filter((t) => t.status !== 'deleted').map(plain)));
 else if (has('accounts', 'tokens', 'create')) {
   const id = crypto.randomBytes(16).toString('hex');
   const value = 'cfut_' + crypto.randomBytes(16).toString('hex');
@@ -94,11 +94,16 @@ else if (has('accounts', 'tokens', 'create')) {
   const notBefore = new Date().toISOString();
   state.tokens.push({ id, name: flag('--name'), value, status: 'active', expires_on: flag('--expires-on'), not_before: notBefore, policies });
   const returned = S.tamperCreate ? [{ effect: 'allow', permission_groups: [{ id: CFG.catalog[0].id }], resources: { ['com.cloudflare.api.account.' + CFG.accountId]: '*' } }] : policies;
-  done(0, JSON.stringify({ id, value, name: flag('--name'), status: 'active', expires_on: flag('--expires-on'), not_before: notBefore, policies: returned }));
+  if (S.createLost) { done(1, '', 'HTTP 502 bad gateway'); return; }
+  done(0, JSON.stringify({ id, value, name: S.createNameMismatch ? 'other-name' : flag('--name'), status: 'active', expires_on: flag('--expires-on'), not_before: notBefore, policies: returned }));
 }
 else if (has('accounts', 'tokens', 'verify')) {
   const t = state.tokens.find((x) => x.value === process.env.CLOUDFLARE_API_TOKEN && x.status === 'active');
-  if (!t) done(1, '', 'HTTP 401 unauthorized');
+  const gone = state.tokens.find((x) => x.value === process.env.CLOUDFLARE_API_TOKEN && x.status === 'deleted');
+  if (!t && gone && S.verifyDisabled) done(0, JSON.stringify({ id: gone.id, status: 'disabled' }));
+  else if (!t && gone && S.verifyEmpty) done(0, '{}');
+  else if (!t && gone && S.verifyOtherActive) done(0, JSON.stringify({ id: 'f'.repeat(32), status: 'active' }));
+  else if (!t) done(1, '', 'HTTP 401 unauthorized');
   else done(0, JSON.stringify({ id: t.id, status: 'active', expires_on: S.verifyExpiresTamper ? new Date(Date.parse(t.expires_on) + 60000).toISOString() : t.expires_on, not_before: t.not_before }));
 }
 else if (args[1] === 'tokens' && args[2] === 'get') {
@@ -417,6 +422,18 @@ describe('status, usability, revoke, residual and close', () => {
     const state = await h.state();
     state.tokens[0].status = 'deleted';
     await writeFile(join(h.dir, 'state.json'), JSON.stringify(state));
+    // A 401/403 rejection of the token is stderr classification, not proof that this token was deleted.
+    assert.equal(await h.session.status(handle), 'unknown');
+    await assert.rejects(h.session.assertUsable(handle), (/** @type {any} */ e) => e.code === 'TOKEN_UNVERIFIED');
+  });
+
+  it('reports revoked only when the token itself says disabled', async () => {
+    const h = await harness({ verifyDisabled: true });
+    await targeted(h);
+    const handle = await h.session.issue({ role: 'observation', accountId: ACCOUNT, zoneId: ZONE });
+    const state = await h.state();
+    state.tokens[0].status = 'deleted';
+    await writeFile(join(h.dir, 'state.json'), JSON.stringify(state));
     assert.equal(await h.session.status(handle), 'revoked');
     await assert.rejects(h.session.assertUsable(handle), (/** @type {any} */ e) => e.code === 'REVOKED');
   });
@@ -459,7 +476,8 @@ describe('status, usability, revoke, residual and close', () => {
     assert.ok((await h.state()).tokens.every((t) => t.status === 'deleted'));
     assert.equal((await h.calls('auth logout')).length, 1);
     assert.deepEqual((await readdir(h.dir)).filter((n) => n.startsWith('cf-')), [], 'isolated profile must be removed');
-    assert.deepEqual(await h.session.close(), { revoked: [], unknown: [] });
+    assert.deepEqual(await h.session.close(), result, 'closing again returns the same settled result and repeats nothing');
+    assert.equal((await h.calls('auth logout')).length, 1);
     await assert.rejects(h.session.listAccounts(), (/** @type {any} */ e) => e.code === 'SESSION_CLOSED');
   });
 
@@ -470,6 +488,65 @@ describe('status, usability, revoke, residual and close', () => {
     const result = await h.session.close();
     assert.deepEqual(result.revoked, []);
     assert.equal(result.unknown.length, 1);
+  });
+});
+
+describe('revocation evidence and token tracking', () => {
+  const issueOne = async (/** @type {any} */ h) => { await targeted(h); return h.session.issue({ role: 'observation', accountId: ACCOUNT, zoneId: ZONE }); };
+  const closeResult = async (/** @type {any} */ h) => h.session.close();
+
+  it('treats an empty or mismatched verify response as no evidence and falls back to a well-formed listing', async () => {
+    for (const scenario of [{ verifyEmpty: true }, { verifyOtherActive: true }]) {
+      const h = await harness(scenario);
+      await issueOne(h);
+      const result = await closeResult(h);
+      assert.equal(result.revoked.length, 1, JSON.stringify(scenario));
+      assert.ok((await h.calls('accounts tokens list')).length >= 1, 'the authenticated listing supplied the evidence');
+    }
+  });
+
+  it('reports UNKNOWN when neither the token state nor a well-formed listing proves revocation', async () => {
+    const h = await harness({ verifyEmpty: true, listMalformed: true });
+    await issueOne(h);
+    const result = await closeResult(h);
+    assert.deepEqual(result.revoked, []);
+    assert.equal(result.unknown.length, 1);
+    assert.match(h.notices.join('\n'), /失効を確認できません/);
+  });
+
+  it('tracks a token from its receipt: a mismatched receipt with a failed delete is retried at close and never reported as revoked', async () => {
+    const h = await harness({ createNameMismatch: true, deleteFails: true });
+    await targeted(h);
+    await assert.rejects(h.session.issue({ role: 'observation', accountId: ACCOUNT, zoneId: ZONE }), (/** @type {any} */ e) => {
+      assert.equal(e.code, 'TOKEN_UNVERIFIED');
+      assert.match(e.message, /失効も確認できません/);
+      assert.doesNotMatch(e.message, /失効させました/);
+      return true;
+    });
+    const deletesBefore = (await h.calls('accounts tokens delete')).length;
+    const result = await closeResult(h);
+    assert.equal((await h.calls('accounts tokens delete')).length, deletesBefore + 1, 'close retried the revocation');
+    assert.deepEqual(result.revoked, []);
+    assert.equal(result.unknown.length, 1);
+  });
+
+  it('a mismatched receipt is revoked and confirmed when delete works', async () => {
+    const h = await harness({ createNameMismatch: true });
+    await targeted(h);
+    await assert.rejects(h.session.issue({ role: 'observation', accountId: ACCOUNT, zoneId: ZONE }), (/** @type {any} */ e) => e.code === 'TOKEN_UNVERIFIED' && /失効を確認しました/.test(e.message));
+    assert.deepEqual((await closeResult(h)).revoked, []);
+    assert.ok((await h.state()).tokens.every((t) => t.status === 'deleted'));
+  });
+
+  it('a lost create response is reported with the residual check and never deletes a token by name', async () => {
+    const h = await harness({ createLost: true });
+    await targeted(h);
+    await assert.rejects(h.session.issue({ role: 'observation', accountId: ACCOUNT, zoneId: ZONE }), (/** @type {any} */ e) => e.code === 'ISSUE_FAILED');
+    const result = await closeResult(h);
+    assert.equal(result.unknown.length, 1);
+    assert.match(result.unknown[0], /id不明/);
+    assert.equal((await h.calls('accounts tokens delete')).length, 0, 'no token is deleted by name');
+    assert.match(h.notices.join('\n'), /残存している可能性/);
   });
 });
 
