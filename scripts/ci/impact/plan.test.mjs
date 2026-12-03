@@ -853,12 +853,12 @@ test('known operational inputs retain root proof and trace evidence for register
       file === 'deploy/backup/backup.sh'
         ? ['unit-root', 'db-contract', 'coverage', 'requirements-trace']
         : file.startsWith('docs/deployment/')
-            ? ['unit-root', 'coverage', 'architecture-g5', 'requirements-trace']
-            : file.startsWith('edge/frontend/') && /\.[cm]?[jt]sx?$/u.test(file)
+          ? ['unit-root', 'coverage', 'architecture-g5', 'requirements-trace']
+          : file.startsWith('edge/frontend/') && /\.[cm]?[jt]sx?$/u.test(file)
+            ? ['unit-root', 'coverage', 'biome-ci']
+            : biomeSourceFiles.includes(file)
               ? ['unit-root', 'coverage', 'biome-ci']
-              : biomeSourceFiles.includes(file)
-                ? ['unit-root', 'coverage', 'biome-ci']
-                : ['unit-root', 'coverage'];
+              : ['unit-root', 'coverage'];
     if (
       !expected.includes('requirements-trace') &&
       [

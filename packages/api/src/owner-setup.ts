@@ -68,10 +68,7 @@ function createSetupRateLimiter() {
   };
 }
 
-export function createOwnerSetupApp(
-  config: BetterAuthRuntimeConfig,
-  trustedPublicationPeers: readonly string[] = [],
-) {
+export function createOwnerSetupApp(config: BetterAuthRuntimeConfig, trustedPublicationPeers: readonly string[] = []) {
   const origin = new URL(config.publicOrigin);
   const [ios] = config.ownerClientIds;
   const introspection = config.oauthIntrospectionClientId;
@@ -158,15 +155,7 @@ export function createOwnerSetupApp(
 
   async function clientsReady(ownerId: string) {
     try {
-      await provisionSetupOAuthClients(
-        auth,
-        clientId,
-        new Headers(),
-        ownerId,
-        { ios: ios!, introspection },
-        httpFixture,
-        true,
-      );
+      await provisionSetupOAuthClients(auth, clientId, new Headers(), ownerId, { ios: ios!, introspection }, httpFixture, true);
       return true;
     } catch {
       return false;
@@ -199,7 +188,7 @@ export function createOwnerSetupApp(
           new Headers({ cookie, origin: origin.origin }),
           ownerId,
           { ios: ios!, introspection },
-            httpFixture,
+          httpFixture,
         );
       } finally {
         await (await auth.auth.$context).internalAdapter.deleteSession(session.response.token);
