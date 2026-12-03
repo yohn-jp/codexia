@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { type BrowserContext, expect, type Locator, type Page } from '@playwright/test';
 import { type BetterAuthFixture, startBetterAuthFixture } from '../../packages/api/test/fixtures/better-auth-server.js';
 import { browserServerProfile, hasRestoredBrowserProfile } from './browser-server-profile';
 
@@ -81,15 +81,9 @@ function compareAuthorAssets(producer: string, fixture: string, profile: string)
   );
 }
 
-export function buildAuthorBrowserAssets(
-  profile: string,
-  assets: string,
-  frontendSource?: string,
-): void {
+export function buildAuthorBrowserAssets(profile: string, assets: string, frontendSource?: string): void {
   const command = frontendSource ? 'pnpm' : process.execPath;
-  const args = frontendSource
-    ? ['build:frontend']
-    : ['app/scripts/build-views.mjs'];
+  const args = frontendSource ? ['build:frontend'] : ['app/scripts/build-views.mjs'];
   // The CI browser group has already validated the producer receipt and restored the generated clients.
   if (!frontendSource && hasRestoredBrowserProfile(profile)) {
     args.push('--prepared');
@@ -169,21 +163,44 @@ export async function startAuthorBrowserFixture({
   }
 }
 
-function sessionCookie(origin: string, header: string): { name: string; value: string; url: string; httpOnly: true; sameSite: 'Lax' } {
-  const pair = header.split(';', 1)[0] ?? '';
-  const separator = pair.indexOf('=');
-  if (separator < 1) throw new Error('The fixture did not provide an owner session cookie');
-  return { name: pair.slice(0, separator), value: pair.slice(separator + 1), url: origin, httpOnly: true, sameSite: 'Lax' };
+function sessionCookies(
+  origin: string,
+  header: string,
+): Array<{ name: string; value: string; url: string; httpOnly: true; sameSite: 'Lax' }> {
+  // The fixture provides the browser cookie jar header: every pair (state and session token) is part of the owner session.
+  const cookies = header
+    .split(';')
+    .map(pair => pair.trim())
+    .filter(Boolean)
+    .map(pair => {
+      const separator = pair.indexOf('=');
+      if (separator < 1) throw new Error('The fixture provided an invalid owner session cookie');
+      return {
+        name: pair.slice(0, separator),
+        value: pair.slice(separator + 1),
+        url: origin,
+        httpOnly: true as const,
+        sameSite: 'Lax' as const,
+      };
+    });
+  if (!cookies.some(cookie => cookie.name.endsWith('session_token')))
+    throw new Error('The fixture did not provide an owner session cookie');
+  return cookies;
 }
 
 export async function seedOwnerSessionCookie(context: BrowserContext, origin: string, header: string): Promise<void> {
-  await context.addCookies([sessionCookie(origin, header)]);
+  await context.addCookies(sessionCookies(origin, header));
 }
 
 // Classify observed requests without retaining query strings, codes, tokens, headers or project IDs.
 const observedAuthContexts = new WeakSet<ReturnType<Page['context']>>();
 
-export async function signInAuthorBrowser(page: Page, server: BetterAuthFixture, shell: Shell, navigation: AuthorNavigation = {}): Promise<string> {
+export async function signInAuthorBrowser(
+  page: Page,
+  server: BetterAuthFixture,
+  shell: Shell,
+  navigation: AuthorNavigation = {},
+): Promise<string> {
   const origin = server.apiOrigin;
   const destination = new URL(navigation.continueCurrentPage ? page.url() : (navigation.path ?? `/${shell}/`), origin);
   if (destination.origin !== origin || (destination.pathname !== `/${shell}` && !destination.pathname.startsWith(`/${shell}/`))) {
@@ -209,20 +226,20 @@ export async function signInAuthorBrowser(page: Page, server: BetterAuthFixture,
           : url.pathname === '/api/auth/oauth2/token'
             ? 'token-exchange'
             : url.pathname.startsWith('/api/auth/oauth2/') || url.pathname === '/api/auth/sign-in/social'
-            ? 'oauth-api'
-            : url.pathname.startsWith('/api/auth/')
-              ? 'auth-api'
-              : url.pathname === '/api/version'
-                ? 'version'
-                : url.pathname === '/api/session'
-                  ? 'session'
-                  : url.pathname.startsWith('/api/')
-                    ? 'data-api'
-                    : type === 'document'
-                      ? 'document'
-                      : type === 'script'
-                        ? 'script'
-                        : 'other';
+              ? 'oauth-api'
+              : url.pathname.startsWith('/api/auth/')
+                ? 'auth-api'
+                : url.pathname === '/api/version'
+                  ? 'version'
+                  : url.pathname === '/api/session'
+                    ? 'session'
+                    : url.pathname.startsWith('/api/')
+                      ? 'data-api'
+                      : type === 'document'
+                        ? 'document'
+                        : type === 'script'
+                          ? 'script'
+                          : 'other';
     let row = requests[key];
     if (!row) {
       row = { count: 0, durationMs: 0 };
@@ -238,8 +255,9 @@ export async function signInAuthorBrowser(page: Page, server: BetterAuthFixture,
     const sessionResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/session' && response.ok());
     if (navigation.continueCurrentPage) await page.reload();
     else await page.goto(destination.href);
-    const session = await sessionResponse;
-    const body = (await session.json()) as { ownerId?: unknown };
+    await sessionResponse;
+    // The navigation may already have released the response body; the same cookie session answers an identical request.
+    const body = (await (await context.request.get(new URL('/api/session', origin).href)).json()) as { ownerId?: unknown };
     if (typeof body.ownerId !== 'string' || !body.ownerId) throw new Error('The Cookie Session did not return a stable owner identity');
     phases.workspaceReady = now();
     await expect(expectedView).toBeVisible();
