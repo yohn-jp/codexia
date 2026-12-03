@@ -52,13 +52,11 @@ test('OpenTofu configuration is unavailable until the toolchain is prepared, the
   } finally { f.cleanup(); }
 });
 
-test('the connector unit and pinned release have one authority until the legacy CTL copy is retired', () => {
+test('the connector unit and pinned release have one canonical authority', () => {
   const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../..');
-  const canonical = fs.readFileSync(path.join(root, 'deploy/systemd/codexia-cloudflared.service'));
-  assert.ok(canonical.equals(fs.readFileSync(path.join(root, 'cmd/codexiactl/assets/codexia-cloudflared.service'))), 'the CTL asset must stay byte-identical until Phase E removes it');
+  assert.ok(fs.existsSync(path.join(root, 'deploy/systemd/codexia-cloudflared.service')));
   const vars = fs.readFileSync(path.join(root, 'deploy/ansible/repository-vars.yml'), 'utf8');
-  const go = fs.readFileSync(path.join(root, 'cmd/codexiactl/cloudflare_connector.go'), 'utf8');
-  assert.equal(/codexia_connector_binary_sha256: ([a-f0-9]{64})/u.exec(vars)[1], /cloudflareConnectorSHA256\s*=\s*"([a-f0-9]{64})"/u.exec(go)[1]);
+  assert.match(vars, /^codexia_connector_binary_sha256: [a-f0-9]{64}$/mu);
   const play = fs.readFileSync(path.join(root, 'deploy/ansible/base-runtime.yml'), 'utf8');
   assert.match(fs.readFileSync(path.join(root, 'deploy/ansible/prepare-api-gate.yml'), 'utf8'), /codexia_connector_deferred/u);
   assert.ok(play.includes('prepare-api-gate.yml'));

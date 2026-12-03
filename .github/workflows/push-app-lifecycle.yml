@@ -25,7 +25,6 @@ on:
       - 'deploy/postgres/**'
       - 'deploy/quadlet/**'
       - 'deploy/systemd/**'
-      - 'cmd/codexiactl/assets/codexia-cloudflared.service'
       - 'deploy/systemd/codexia-cloudflared.service'
       - 'deploy/ansible/verify-api-connector.yml'
       - 'scripts/deployment/ssh/install-cloudflared.sh'

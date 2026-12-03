@@ -127,7 +127,6 @@ test('PR paths and completed-Verify release impact retain component build inputs
     ['Initial frontend Assets API uploader', ['scripts/release/frontend/initial-publication.mjs'], [true, false]],
     ['Frontend upload dependencies', ['edge/frontend/package-lock.json'], [true, false]],
     ['Certified edge route contract', ['deploy/cloudflare/ui-routes.json'], [true, false]],
-    ['Managed edge planner source', ['cmd/codexiactl/cloudflare_managed_edge.go'], [false, false]],
     ['Packaged Core dependency audit', ['scripts/verification/dependencies/audit-runtime.mjs'], [false, true]],
     ['Shared release evidence pagination', ['scripts/github/paginate-actions.mjs'], [true, true]],
     ['Shared release evidence SDK', ['scripts/ci/evidence/github-rest-sdk.mjs'], [true, true]],
@@ -385,12 +384,6 @@ test('generated Fastify artifact, registration adapter, and module route manifes
   }
 });
 
-test('the shared CLI compatibility manifest selects both of its consumers', async () => {
-  const selection = await plan(['cmd/codexiactl/release-contract.json']);
-  assert.deepEqual(selection.tasks, ['unit-root', 'coverage', 'codexiactl-linux']);
-  assert.equal(selection.full_model_oci, false);
-});
-
 test('iOS deployment documentation selects the root tests that assert its contents', async () => {
   const selection = await plan(['docs/deployment/IOS-CLIENT.sdoc']);
   assert.deepEqual(selection.tasks, ['unit-root', 'coverage', 'architecture-g5', 'requirements-trace']);
@@ -399,7 +392,7 @@ test('iOS deployment documentation selects the root tests that assert its conten
 test('the relocated Ansible runbook selects its direct root verification consumer', async () => {
   const file = 'docs/deployment/ANSIBLE-PUSH-DEPLOYMENT.sdoc';
   const selection = await plan([file]);
-  assert.deepEqual(selection.tasks, ['unit-root', 'coverage', 'architecture-g5', 'requirements-trace', 'codexiactl-linux']);
+  assert.deepEqual(selection.tasks, ['unit-root', 'coverage', 'architecture-g5', 'requirements-trace']);
   assert.equal(isTaskInputDocument(file, 'unit-root'), true);
   assert.equal(selection.full_model_oci, false);
 });
@@ -481,10 +474,8 @@ test('changes to trace inputs select the existing trace task without dropping do
     ['deploy/ansible/deploy.yml', 'unit-root'],
     ['deploy/ansible/site.yml', 'unit-root'],
     ['deploy/cloudflare/ui-routes.json', 'unit-root'],
-    ['deploy/cloudflare/identity-probes.json', 'codexiactl-linux'],
-    ['deploy/cloudflare/public-protocol-paths.json', 'codexiactl-linux'],
-    ['cmd/codexiactl/cloudflare_managed_edge.go', 'codexiactl-linux'],
-    ['cmd/codexiactl/cloudflare_deployment_contract_test.go', 'codexiactl-linux'],
+    ['deploy/cloudflare/identity-probes.json', 'unit-root'],
+    ['deploy/cloudflare/public-protocol-paths.json', 'unit-root'],
     ['ios/CodexiaApp/Sources/CodexiaApp.swift', 'unit-root'],
     ['deploy/backup/backup.sh', 'db-contract'],
   ]) {
@@ -850,7 +841,7 @@ test('known operational inputs retain root proof and trace evidence for register
   for (const file of [
     'deploy/systemd/codexia-api.socket',
     'deploy/systemd/codexia-api-gate.service',
-    'cmd/codexiactl/assets/codexia-cloudflared.service',
+    'deploy/systemd/codexia-cloudflared.service',
     'scripts/deployment/ssh/cloudflared-proxy.sh',
     'scripts/deployment/ssh/install-cloudflared.sh',
   ])
@@ -861,9 +852,7 @@ test('known operational inputs retain root proof and trace evidence for register
     const expected =
       file === 'deploy/backup/backup.sh'
         ? ['unit-root', 'db-contract', 'coverage', 'requirements-trace']
-        : file.startsWith('cmd/codexiactl/')
-          ? ['unit-root', 'coverage', 'codexiactl-linux']
-          : file.startsWith('docs/deployment/')
+        : file.startsWith('docs/deployment/')
             ? ['unit-root', 'coverage', 'architecture-g5', 'requirements-trace']
             : file.startsWith('edge/frontend/') && /\.[cm]?[jt]sx?$/u.test(file)
               ? ['unit-root', 'coverage', 'biome-ci']
@@ -892,13 +881,6 @@ test('known operational inputs retain root proof and trace evidence for register
       expected.push('requirements-trace');
     if (isTraceTestSource(file) && !expected.includes('requirements-trace')) expected.push('requirements-trace');
     if (SWIFT_LINUX_RECIPES.includes(file)) expected.push('swift-linux');
-    if (
-      file === 'deploy/product-contract.json' ||
-      ['.github/workflows/production-preflight.yml', '.github/workflows/publish-codexiactl.yml'].includes(file) ||
-      ['docs/deployment/ACCESS-POLICY-MIGRATION.sdoc', 'docs/deployment/ANSIBLE-PUSH-DEPLOYMENT.sdoc'].includes(file) ||
-      /^deploy\/cloudflare\/[^/]+\.json$/u.test(file)
-    )
-      expected.push('codexiactl-linux');
     assert.deepEqual(selected.tasks, expected, file);
     assert.equal(selected.full_model_oci, false, file);
   }
@@ -917,11 +899,10 @@ test('known operational inputs retain root proof and trace evidence for register
   assert.deepEqual((await plan(null)).tasks, VERIFICATION_TASKS);
 });
 
-test('deployment fixture and CLI publication changes narrow only their reviewed PR inputs', async () => {
+test('deployment fixture changes narrow only their reviewed PR inputs', async () => {
   const fixture = 'deploy/ansible/test-push-app-lifecycle.sh';
-  const publish = '.github/workflows/publish-codexiactl.yml';
-  const known = [fixture, publish, 'cmd/codexiactl/main.go'];
-  assert.deepEqual((await plan(known)).tasks, ['unit-root', 'coverage', 'codexiactl-linux']);
+  const known = [fixture];
+  assert.deepEqual((await plan(known)).tasks, ['unit-root', 'coverage']);
   const unknown = 'deploy/ansible/test-push-new-lifecycle.sh';
   assert.equal((await plan([...known, unknown])).full_model_oci, true);
   assert.deepEqual((await plan([...known, unknown])).tasks, NON_SWIFT_TASKS);
@@ -942,7 +923,7 @@ test('operational proof remains owned by one exact-head root task and matching i
       'deploy/quadlet/**',
       'deploy/systemd/**',
       'deploy/postgres/**',
-      'cmd/codexiactl/assets/codexia-cloudflared.service',
+      'deploy/opentofu/**',
     ]) {
       assert.ok(infra.on[event].paths.includes(path), path);
     }

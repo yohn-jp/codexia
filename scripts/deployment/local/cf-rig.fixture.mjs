@@ -20,18 +20,18 @@ export const catalog = () => ['Cloudflare Tunnel Write', 'Access: Apps and Polic
 
 const fakeCf = ctl => `#!/usr/bin/env node
 const fs = require('node:fs');
-const CTL = ${JSON.stringify(ctl)};
+const CONTROL = ${JSON.stringify(ctl)};
 const args = process.argv.slice(2);
 const has = (...p) => p.every((v, i) => args[i] === v);
-fs.mkdirSync(CTL + '/pids', { recursive: true });
-fs.writeFileSync(CTL + '/pids/' + process.pid, args.join(' '));
-const ev = text => fs.appendFileSync(CTL + '/events.log', text + '\\n');
-const exists = file => fs.existsSync(CTL + '/' + file);
-const gate = async name => { fs.writeFileSync(CTL + '/' + name + '-started', String(process.pid)); while (!exists(name + '-release')) await new Promise(r => setTimeout(r, 10)); };
-const finish = (code, out, err) => { if (out) process.stdout.write(out); if (err) process.stderr.write(err); fs.rmSync(CTL + '/pids/' + process.pid, { force: true }); process.exit(code); };
-const alive = () => fs.readdirSync(CTL + '/pids').filter(p => Number(p) !== process.pid).filter(p => { try { process.kill(Number(p), 0); return true; } catch { return false; } }).length;
-const tokens = () => (exists('tokens.json') ? JSON.parse(fs.readFileSync(CTL + '/tokens.json', 'utf8')) : []);
-const save = value => fs.writeFileSync(CTL + '/tokens.json', JSON.stringify(value));
+fs.mkdirSync(CONTROL + '/pids', { recursive: true });
+fs.writeFileSync(CONTROL + '/pids/' + process.pid, args.join(' '));
+const ev = text => fs.appendFileSync(CONTROL + '/events.log', text + '\\n');
+const exists = file => fs.existsSync(CONTROL + '/' + file);
+const gate = async name => { fs.writeFileSync(CONTROL + '/' + name + '-started', String(process.pid)); while (!exists(name + '-release')) await new Promise(r => setTimeout(r, 10)); };
+const finish = (code, out, err) => { if (out) process.stdout.write(out); if (err) process.stderr.write(err); fs.rmSync(CONTROL + '/pids/' + process.pid, { force: true }); process.exit(code); };
+const alive = () => fs.readdirSync(CONTROL + '/pids').filter(p => Number(p) !== process.pid).filter(p => { try { process.kill(Number(p), 0); return true; } catch { return false; } }).length;
+const tokens = () => (exists('tokens.json') ? JSON.parse(fs.readFileSync(CONTROL + '/tokens.json', 'utf8')) : []);
+const save = value => fs.writeFileSync(CONTROL + '/tokens.json', JSON.stringify(value));
 const flag = name => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 const plain = t => ({ id: t.id, name: t.name, status: t.status, expires_on: t.expires_on, not_before: t.not_before, policies: t.policies });
 (async () => {
@@ -39,14 +39,14 @@ const plain = t => ({ id: t.id, name: t.name, status: t.status, expires_on: t.ex
   const profile = { name: 'default', source: 'default', overridden: false };
   if (has('auth', 'whoami')) {
     if (!exists('authed')) return finish(0, JSON.stringify({ authenticated: false, profile }));
-    return finish(0, JSON.stringify({ authenticated: true, authSource: 'OAuth token from default', tokenValid: true, scopes: [...JSON.parse(fs.readFileSync(CTL + '/authed', 'utf8')), 'openid', 'offline_access'], profile }));
+    return finish(0, JSON.stringify({ authenticated: true, authSource: 'OAuth token from default', tokenValid: true, scopes: [...JSON.parse(fs.readFileSync(CONTROL + '/authed', 'utf8')), 'openid', 'offline_access'], profile }));
   }
   if (has('auth', 'login')) {
     ev('login-start'); await gate('login');
-    fs.writeFileSync(CTL + '/authed', JSON.stringify(args.slice(args.indexOf('--scopes') + 1)));
+    fs.writeFileSync(CONTROL + '/authed', JSON.stringify(args.slice(args.indexOf('--scopes') + 1)));
     ev('login-done'); return finish(0, '');
   }
-  if (has('auth', 'logout')) { ev('logout alive=' + alive()); fs.rmSync(CTL + '/authed', { force: true }); return finish(0, ''); }
+  if (has('auth', 'logout')) { ev('logout alive=' + alive()); fs.rmSync(CONTROL + '/authed', { force: true }); return finish(0, ''); }
   if (!exists('authed')) return finish(1, '', 'HTTP 401 unauthorized');
   if (has('accounts', 'list')) return finish(0, JSON.stringify([{ id: ${JSON.stringify(ACCOUNT)}, name: 'acct' }]));
   if (has('zones', 'list')) return finish(0, JSON.stringify([{ id: ${JSON.stringify(ZONE)}, name: 'example.test', account: { id: ${JSON.stringify(ACCOUNT)} } }]));
