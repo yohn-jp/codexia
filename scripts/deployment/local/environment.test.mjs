@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  checkEnvironment, isEnvironmentReady, localHostObserver, localHostPin, localInventory, readAuthSchemaQuery, runCommand,
+  checkEnvironment, isEnvironmentReady, localHostObserver, localHostPin, localInventory, readAuthSchemaQuery, runCommand, serviceIdentity, bootstrapInventoryInputs,
 } from './environment.mjs';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../');
@@ -83,12 +83,24 @@ describe('fresh VM state', () => {
     const checks = await checkEnvironment(options);
     for (const id of ['state.credentials', 'postgres.socket', 'state.directory']) assert.equal(byId(checks, id).status, 'PENDING', id);
   });
-  test('a partial set (state directory present, credentials and socket absent) stays MISSING', async () => {
+  test('an interrupted first run (State directory with only host.lock) stays resumable', async () => {
     const options = freshOptions();
     fs.mkdirSync(options.stateDirectory, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(options.stateDirectory, 'host.lock'), '', { mode: 0o600 });
     const checks = await checkEnvironment(options);
-    assert.equal(byId(checks, 'state.credentials').status, 'MISSING');
-    assert.equal(byId(checks, 'postgres.socket').status, 'MISSING');
+    for (const id of ['state.credentials', 'postgres.socket']) assert.equal(byId(checks, id).status, 'PENDING', id);
+    assert.equal(byId(checks, 'state.directory').status, 'OK');
+    assert.ok(isEnvironmentReady(checks.filter(check => check.id.startsWith('state.') || check.id.startsWith('postgres.'))));
+  });
+  test('lost State (journal or release record present, credentials and socket gone) stays MISSING', async () => {
+    for (const leftover of ['deploy-transaction.json', 'deployed-release.json']) {
+      const options = freshOptions();
+      fs.mkdirSync(options.stateDirectory, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(path.join(options.stateDirectory, leftover), '{}', { mode: 0o600 });
+      const checks = await checkEnvironment(options);
+      assert.equal(byId(checks, 'state.credentials').status, 'MISSING', leftover);
+      assert.equal(byId(checks, 'postgres.socket').status, 'MISSING', leftover);
+    }
   });
 });
 
@@ -225,5 +237,30 @@ describe('local host identity and auth catalog query', () => {
     assert.equal(result.hostPinSha256, 'h');
     assert.equal(calls[0].targetHost, 'localhost');
     assert.equal(calls[0].pin, 'a'.repeat(64));
+  });
+});
+
+describe('service identity and bootstrap inventory', () => {
+  const group = 'codexia:x:1001:\n';
+  const info = { username: 'codexia', uid: 1001, gid: 1001, homedir: '/home/codexia' };
+  test('the service identity comes from the contract account, never guessed', () => {
+    assert.deepEqual(serviceIdentity({ userInfo: () => info, readGroups: () => group }),
+      { serviceUser: 'codexia', serviceGroup: 'codexia', serviceUid: 1001, serviceGid: 1001, serviceHome: '/home/codexia' });
+    assert.throws(() => serviceIdentity({ userInfo: () => ({ ...info, username: 'root', uid: 0, gid: 0, homedir: '/root' }), readGroups: () => group }), /codexia/u);
+    assert.throws(() => serviceIdentity({ userInfo: () => ({ ...info, uid: 1002 }), readGroups: () => group }), /product-contract/u);
+    assert.throws(() => serviceIdentity({ userInfo: () => info, readGroups: () => 'other:x:5:\n' }), /主グループ/u);
+  });
+  test('the approved run inventory carries approvals and public identity from the signed origin', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cxinv-'));
+    fs.chmodSync(dir, 0o700);
+    try {
+      const inputs = bootstrapInventoryInputs({ origin: 'https://example.test' });
+      const file = localInventory({ scratch: dir, target: { repository: 'o/r', repositoryId: 1, ownerId: 2 },
+        ...serviceIdentity({ userInfo: () => info, readGroups: () => group }), stage: 'bootstrap', ...inputs, name: 'inventory-bootstrap-1.yml' });
+      const text = fs.readFileSync(file, 'utf8');
+      for (const expected of ['codexia_host_approved: true', 'codexia_public_origin: "https://example.test"', 'codexia_service_uid: 1001', 'codexia_stage: "bootstrap"']) {
+        assert.ok(text.includes(expected) || text.includes(expected.replace(': ', ': ')), expected);
+      }
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
 });
