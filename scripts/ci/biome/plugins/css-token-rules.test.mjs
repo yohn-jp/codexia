@@ -23,7 +23,7 @@ function lint(source) {
   writeFileSync(path.join(dir, 'biome.json'), JSON.stringify({ linter: { enabled: true, rules: { preset: 'none' } }, plugins }));
   const file = path.join(dir, 'sample.css.ts');
   writeFileSync(file, source);
-  return spawnSync(biome, ['lint', '--config-path', dir, '--colors=off', file], { encoding: 'utf8' });
+  return spawnSync(biome, ['lint', '--config-path', dir, '--colors=off', '--max-diagnostics=none', file], { encoding: 'utf8' });
 }
 
 test('typed semantic and runtime CSS variables are allowed', { skip: !available }, () => {
@@ -48,6 +48,7 @@ export const example = style({
   background: \`color-mix(in srgb, \${themeVars.paper} 20%, transparent)\`,
   color: 'currentColor',
   backgroundColor: 'transparent',
+  backgroundImage: 'url("/assets/red-paper.png")',
   borderColor: 'CanvasText',
   outlineColor: 'inherit',
   vars: { [runtimeSpacing]: '0.5rem' },
@@ -88,4 +89,26 @@ export const example = style({
   assert.match(output, /literal var\(--\.\.\.\) CSS references are not allowed/iu);
   assert.match(output, /Use a createVar value as a `vars` key/iu);
   assert.match(output, /sample\.css\.ts:\d+:\d+ plugin/gu);
+});
+
+test('logical color longhands reject raw tokens, including uppercase color functions', { skip: !available }, () => {
+  const cases = [
+    [`borderBlockColor: 'rgb(1 2 3)'`, /raw color functions belong in the theme token definition/iu],
+    [`borderTopColor: 'RGB(1 2 3)'`, /raw color functions belong in the theme token definition/iu],
+    [`borderInlineEndColor: '#abc'`, /raw hex values belong in the theme token definition/iu],
+    [`borderRightColor: '#def'`, /raw hex values belong in the theme token definition/iu],
+    [`borderBottomColor: 'purple'`, /CSS named color/iu],
+    [`columnRuleColor: 'blue'`, /CSS named color/iu],
+    [`background: 'url("/assets/paper.png"), RGB(1 2 3)'`, /raw color functions belong in the theme token definition/iu],
+    [`backgroundImage: 'linear-gradient(red, var(--paper))'`, /CSS named color/iu],
+    [`backgroundImage: 'linear-gradient(#abc, var(--paper))'`, /raw hex values belong in the theme token definition/iu],
+    [`backgroundImage: 'linear-gradient(RGB(1 2 3), var(--paper))'`, /raw color functions belong in the theme token definition/iu],
+  ];
+  for (const [declaration, diagnostic] of cases) {
+    const result = lint(`import { style } from '@vanilla-extract/css';\nstyle({ ${declaration} });\n`);
+    const output = `${result.stdout}${result.stderr}`;
+    assert.notEqual(result.status, 0, `${declaration} must fail lint`);
+    assert.match(output, diagnostic, declaration);
+    assert.match(output, /sample\.css\.ts:\d+:\d+ plugin/u, declaration);
+  }
 });
