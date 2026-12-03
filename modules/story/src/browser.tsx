@@ -982,7 +982,7 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
         <label>
           Entity ID <input value={id} onChange={event => setId(event.target.value)} />
         </label>
-        <button type="button" style={buttonStyle} disabled={busy || !id.trim()}>
+        <button type="submit" style={buttonStyle} disabled={busy || !id.trim()}>
           Open
         </button>
       </form>
