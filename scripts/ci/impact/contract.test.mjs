@@ -410,6 +410,14 @@ test('browser groups retain immutable runtime and restore the exact producer bef
   assert.ok(browser.steps.indexOf(oras) < browser.steps.indexOf(download));
   assert.match(oras.run, /install-oras\.sh/u);
   assert.match(download.run, /timeout 60s .* pull/u);
+  const publication = parse(readFileSync(new URL('../../../.github/workflows/playwright-image-variants.yml', import.meta.url), 'utf8'));
+  const publish = publication.jobs.publish;
+  const bundleProducer = publish.steps.find(step => step.name === 'Publish Chromium SquashFS OCI artifact');
+  assert.equal(publish.permissions.packages, 'write');
+  assert.equal(bundleProducer.if, "github.repository == 'yohn-jp/codexia' && github.ref == 'refs/heads/main'");
+  assert.match(bundleProducer.run, /publish-squashfs\.sh/u);
+  assert.match(bundleProducer.run, /containerimage\.digest/u);
+  assert.ok(!publication.jobs['verify-ubuntu'].steps.some(step => step.run?.includes('publish-squashfs.sh')));
   assert.equal(mount.env.EXPECTED_DIGEST, CHROMIUM_SQUASHFS.sha256);
   assert.ok(browser.steps.indexOf(download) < browser.steps.indexOf(mount));
   assert.ok(mount.run.indexOf('sha256sum --check') < mount.run.indexOf('sudo mount'));
