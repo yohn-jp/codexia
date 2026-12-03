@@ -179,9 +179,10 @@ function resolvePermissions(groups, plan, accountId, zoneId) {
  *   notice: (line: string) => void,
  *   clock?: () => Date,
  *   ttlMs?: number,
+ *   stopSignal?: AbortSignal,
  * }} options
  */
-export function createCloudflareSession({ runtime, repositoryId, approve, notice, clock = () => new Date(), ttlMs = 3600_000 }) {
+export function createCloudflareSession({ runtime, repositoryId, approve, notice, clock = () => new Date(), ttlMs = 3600_000, stopSignal }) {
   if (!runtime || typeof runtime.run !== 'function' || typeof runtime.cleanup !== 'function') {
     throw fail('CF_ARGUMENT_INVALID', 'cf の実行環境が渡されていません');
   }
@@ -194,8 +195,16 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
   /** @type {Map<string, CloudflareTokenHandle>} */
   const issued = new Map();
   let closed = false;
+  /** Aborts interruptible work (Device Flow, approvals, reads) when the session closes; token creation and revocation never use it. */
+  const controller = new AbortController();
+  /** @type {Set<Promise<unknown>>} */
+  const inflight = new Set();
+  /** Issues whose create response never arrived: the token id is unknown. @type {Array<{ name: string, accountId: string, expiresIso: string }>} */
+  const lostIssues = [];
   let authenticated = false;
   let loginStarted = false;
+  /** @type {Promise<{ revoked: string[], unknown: string[] }> | null} */
+  let closing = null;
   /** @type {{ accountId: string, zoneId: string, zoneName: string } | null} */
   let target = null;
 
@@ -209,7 +218,33 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
    * @param {any} [options]
    * @returns {Promise<T>}
    */
-  const json = async (args, options) => parseCfJson(/** @type {string} */ ((await runtime.run(args, options)).stdout));
+  // An explicit `signal` key (even undefined) opts out of the session's abort signal.
+  const withSignal = (options) => (options && 'signal' in options ? options : { ...options, signal: controller.signal });
+  const json = async (args, options) => parseCfJson(/** @type {string} */ ((await runtime.run(args, withSignal(options))).stdout));
+
+  /** An approval wait ends when the session closes, and an answer that arrives after that is never acted on. */
+  const ask = async (request) => {
+    open();
+    const pending = approve(request);
+    pending.catch(() => {});
+    /** @type {() => void} */
+    let release = () => {};
+    const closing = new Promise((_, reject) => {
+      const onClose = () => reject(fail('SESSION_CLOSED', 'Cloudflare セッションは終了しています'));
+      const onStop = () => reject(fail('INTERRUPTED', '中断要求を受けたため承認待ちを終了しました'));
+      controller.signal.addEventListener('abort', onClose, { once: true });
+      stopSignal?.addEventListener('abort', onStop, { once: true });
+      if (stopSignal?.aborted) onStop();
+      release = () => { controller.signal.removeEventListener('abort', onClose); stopSignal?.removeEventListener('abort', onStop); };
+    });
+    closing.catch(() => {});
+    try {
+      const answer = await Promise.race([pending, closing]);
+      open();
+      if (stopSignal?.aborted) throw fail('INTERRUPTED', '中断要求を受けたため承認結果を使いません');
+      return answer;
+    } finally { release(); }
+  };
 
   /**
    * @param {string[]} baseArgs
@@ -265,39 +300,59 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
     if (!(await isAuthenticated())) throw fail('NOT_AUTHENTICATED', 'Cloudflare にまだ認証されていません');
   };
 
+  const UNINTERRUPTIBLE = { signal: undefined };
+  // Work that precedes any use of a token (selection reads, an issue's own checks) also ends on a stop request; checks of a
+  // token that an in-flight operation is using (status) do not, so that operation can reach its safe end.
+  const interruptible = stopSignal ? AbortSignal.any([controller.signal, stopSignal]) : controller.signal;
+  const BEFORE_USE = { signal: interruptible };
+
   /**
-   * Removes a token by id. Errors are swallowed here and judged by observation.
+   * Asks Cloudflare to delete a token by id. Never interrupted by the session's abort. The outcome is judged by
+   * observation in `revocationEvidence`; a failed delete is reported, not hidden.
    * @param {string} id
    * @param {string} accountId
+   * @returns {Promise<boolean>} whether the delete command itself succeeded
    */
   const deleteToken = async (id, accountId) => {
     try {
-      await runtime.run(['accounts', 'tokens', 'delete', id, '--force'], { accountId });
+      await runtime.run(['accounts', 'tokens', 'delete', id, '--force'], { accountId, ...UNINTERRUPTIBLE });
+      return true;
     } catch {
-      // Confirmed or refuted by observation in confirmRevocation.
+      return false;
     }
   };
 
   /**
+   * Observes the target token itself. Only evidence about this exact id counts: its own verify state, or its
+   * presence/absence in a well-formed authenticated listing. A rejected call, a malformed or mismatched response
+   * and an unobservable state are UNKNOWN, never proof of revocation.
    * @param {string} id
    * @param {string} accountId
    * @param {string} [token]
+   * @returns {Promise<'REVOKED' | 'ACTIVE' | 'UNKNOWN'>}
    */
-  const confirmRevocation = async (id, accountId, token) => {
-    if (token !== undefined) {
+  const revocationEvidence = async (id, accountId, token) => {
+    /** @param {unknown} status */
+    const classify = (status) => (status === 'active' ? 'ACTIVE' : status === 'disabled' || status === 'expired' ? 'REVOKED' : 'UNKNOWN');
+    if (token) {
       try {
-        const verified = await json(['accounts', 'tokens', 'verify'], { token, accountId });
-        if (!(isObject(verified) && verified.status === 'active' && verified.id === id)) return true;
-        return false;
-      } catch (error) {
-        if (error instanceof CfRuntimeError && error.code === 'CF_REJECTED') return true;
+        const verified = await json(['accounts', 'tokens', 'verify'], { token, accountId, ...UNINTERRUPTIBLE });
+        if (isObject(verified) && verified.id === id) {
+          const state = classify(verified.status);
+          if (state !== 'UNKNOWN') return state;
+        }
+      } catch {
+        // A rejected or failed verify says nothing about this token; fall through to the listing.
       }
     }
     try {
-      const inventory = await listAll(['accounts', 'tokens', 'list', '--include-expired'], { accountId });
-      return !inventory.some((entry) => isObject(entry) && entry.id === id);
+      const inventory = await listAll(['accounts', 'tokens', 'list', '--include-expired'], { accountId, ...UNINTERRUPTIBLE });
+      if (!inventory.every((entry) => isObject(entry) && typeof entry.id === 'string')) return 'UNKNOWN';
+      const entry = inventory.find((item) => item.id === id);
+      if (!entry) return 'REVOKED';
+      return classify(entry.status);
     } catch {
-      return false;
+      return 'UNKNOWN';
     }
   };
 
@@ -306,14 +361,15 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
    * @returns {Promise<'REVOKED' | 'UNKNOWN'>}
    */
   const revoke = async (handle) => {
-    await deleteToken(handle.id, handle.accountId);
-    const gone = await confirmRevocation(handle.id, handle.accountId, handle.token);
-    if (gone) {
+    const deleted = await deleteToken(handle.id, handle.accountId);
+    const evidence = await revocationEvidence(handle.id, handle.accountId, handle.token);
+    if (evidence === 'REVOKED') {
       issued.delete(handle.id);
-      notice(`一時トークンを失効しました: ${handle.name}`);
+      notice(`一時トークンの失効を確認しました: ${handle.name}`);
       return 'REVOKED';
     }
-    notice(`一時トークンの失効を確認できませんでした（期限 ${handle.expiresOn.toISOString()} まで有効な可能性）: ${handle.name}`);
+    const why = evidence === 'ACTIVE' ? `削除後も有効です${deleted ? '' : '（delete コマンドも失敗）'}` : `${deleted ? '失効の証拠を得られません' : 'delete が失敗し失効の証拠もありません'}`;
+    notice(`一時トークンの失効を確認できません（${why}。期限 ${handle.expiresOn.toISOString()} まで有効な可能性）: ${handle.name}`);
     return 'UNKNOWN';
   };
 
@@ -335,7 +391,7 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
         notice('既存の Cloudflare 認証を再利用します（再ログインなし）');
         return { status: 'ALREADY_AUTHENTICATED' };
       }
-      const approved = await approve({
+      const approved = await ask({
         id: 'cf-login',
         title: 'Cloudflare cf の Device Flow で運用者を認証',
         details: [
@@ -352,9 +408,10 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
       try {
         await runtime.run(
           ['auth', 'login', '--device', '--no-browser', '--no-use-keyring', '--scopes', ...sorted],
-          { stdio: 'inherit', timeoutMs: LOGIN_TIMEOUT_MS },
+          { stdio: 'inherit', timeoutMs: LOGIN_TIMEOUT_MS, signal: stopSignal ? AbortSignal.any([controller.signal, stopSignal]) : controller.signal },
         );
-      } catch {
+      } catch (error) {
+        if (stopSignal?.aborted) throw fail('INTERRUPTED', '中断要求により Cloudflare 認証を中止しました（子プロセスは終了済み）');
         throw fail('LOGIN_FAILED', 'Cloudflare 認証が完了しませんでした（期限切れ・中断・拒否）');
       }
       verifyIdentity(await whoami(), sorted);
@@ -369,7 +426,7 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
     async listAccounts() {
       open();
       await requireAuthenticated();
-      const accounts = await listAll(['accounts', 'list']);
+      const accounts = await listAll(['accounts', 'list'], BEFORE_USE);
       return accounts.map((account) => {
         if (!isObject(account) || typeof account.id !== 'string' || !HEX32.test(account.id) || typeof account.name !== 'string') {
           throw fail('CF_RESULT_INVALID', 'Cloudflare のアカウント一覧が不正です');
@@ -386,7 +443,7 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
       open();
       if (typeof accountId !== 'string' || !HEX32.test(accountId)) throw fail('CF_ARGUMENT_INVALID', 'アカウントIDが不正です');
       await requireAuthenticated();
-      const zones = await listAll(['zones', 'list', '--account-id', accountId]);
+      const zones = await listAll(['zones', 'list', '--account-id', accountId], BEFORE_USE);
       return zones.map((zone) => {
         if (!isObject(zone) || typeof zone.id !== 'string' || !HEX32.test(zone.id) || typeof zone.name !== 'string') {
           throw fail('CF_RESULT_INVALID', 'Cloudflare のゾーン一覧が不正です');
@@ -437,12 +494,12 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
       if (!target || target.accountId !== accountId || target.zoneId !== zoneId) {
         throw fail('TARGET_MISMATCH', '発行前に対象（アカウント・ゾーン）を verifyTarget で確認してください');
       }
-      const groups = await json(['accounts', 'tokens', 'permission-groups', 'list'], { accountId });
+      const groups = await json(['accounts', 'tokens', 'permission-groups', 'list'], { accountId, ...BEFORE_USE });
       const { policies, expected, names } = resolvePermissions(groups, plan, accountId, zoneId);
 
       const name = `codexia-${repositoryId}-${zoneId.slice(0, 8)}-${role}`;
       const now = clock();
-      const inventory = await listAll(['accounts', 'tokens', 'list', '--include-expired'], { accountId });
+      const inventory = await listAll(['accounts', 'tokens', 'list', '--include-expired'], { accountId, ...BEFORE_USE });
       const live = inventory.some((entry) => isObject(entry) && entry.name === name && (
         entry.status !== 'expired' && (typeof entry.expires_on !== 'string' || Date.parse(entry.expires_on) > now.getTime())
       ));
@@ -450,7 +507,7 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
 
       const expiresOn = new Date(Math.floor((now.getTime() + ttlMs) / 1000) * 1000);
       const expiresIso = expiresOn.toISOString();
-      const approved = await approve({
+      const approved = await ask({
         id: `cf-token:${role}`,
         title: 'Cloudflare 一時 Account API Token を発行',
         details: [
@@ -469,28 +526,36 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
       try {
         created = await json(
           ['accounts', 'tokens', 'create', '--name', name, '--expires-on', expiresIso, '--policies', JSON.stringify(policies)],
-          { accountId },
+          { accountId, ...UNINTERRUPTIBLE },
         );
       } catch {
-        throw fail('ISSUE_FAILED', `Cloudflare が ${name} の発行を確認できませんでした。残存トークンを確認してください`);
+        // The response was lost: the token id is unknown. Never delete another session's token by name; report it at close.
+        lostIssues.push({ name, accountId, expiresIso });
+        throw fail('ISSUE_FAILED', `Cloudflare が ${name} の発行を確認できませんでした。残存トークンを確認してください（失効できない場合は期限 ${expiresIso} まで有効）`);
       }
       const createdId = isObject(created) && typeof created.id === 'string' && HEX32.test(created.id) ? created.id : null;
       const value = isObject(created) && typeof created.value === 'string' ? created.value : '';
-      const receiptOk = createdId !== null && value.length > 0 && /^\S+$/.test(value) && created.name === name &&
+      if (createdId === null) {
+        lostIssues.push({ name, accountId, expiresIso });
+        throw fail('TOKEN_UNVERIFIED', `${name} の発行結果にトークンIDがなく、検証できません。残存トークンを確認してください（期限 ${expiresIso}）`);
+      }
+      // From the moment the id is known the token is tracked, so every later failure (and close) can still revoke it.
+      const early = new CloudflareTokenHandle({ id: createdId, name, role, accountId, zoneId, expiresOn }, /^\S+$/.test(value) ? value : '');
+      issued.set(createdId, early);
+      const stopUnverified = async (/** @type {string} */ reason) => {
+        const outcome = await revoke(early);
+        throw fail('TOKEN_UNVERIFIED', outcome === 'REVOKED'
+          ? `${name} の${reason}を検証できず、失効を確認しました`
+          : `${name} の${reason}を検証できず、失効も確認できません（期限 ${expiresIso} まで有効な可能性。終了時に再試行します）`);
+      };
+      const receiptOk = value.length > 0 && /^\S+$/.test(value) && created.name === name &&
         created.status === 'active' && typeof created.expires_on === 'string' && Date.parse(created.expires_on) === expiresOn.getTime() &&
         policiesMatch(created.policies, expected);
-      if (!receiptOk) {
-        if (createdId) await deleteToken(createdId, accountId);
-        throw fail('TOKEN_UNVERIFIED', `${name} の発行結果を検証できず、トークンを失効させました`);
-      }
-      const id = /** @type {string} */ (createdId);
-      const stopUnverified = async (/** @type {string} */ reason) => {
-        await deleteToken(id, accountId);
-        throw fail('TOKEN_UNVERIFIED', `${name} の${reason}を検証できず、トークンを失効させました`);
-      };
+      if (!receiptOk) await stopUnverified('発行結果');
+      const id = createdId;
 
       try {
-        const verified = await json(['accounts', 'tokens', 'verify'], { token: value, accountId });
+        const verified = await json(['accounts', 'tokens', 'verify'], { token: value, accountId, ...BEFORE_USE });
         if (!isObject(verified) || verified.id !== id || verified.status !== 'active' ||
           typeof verified.expires_on !== 'string' || Date.parse(verified.expires_on) !== expiresOn.getTime()) {
           await stopUnverified('有効性');
@@ -500,7 +565,7 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
         await stopUnverified('有効性');
       }
       try {
-        const metadata = await json(['accounts', 'tokens', 'get', id], { accountId });
+        const metadata = await json(['accounts', 'tokens', 'get', id], { accountId, ...BEFORE_USE });
         if (!isObject(metadata) || metadata.id !== id || metadata.name !== name || metadata.status !== 'active' ||
           typeof metadata.expires_on !== 'string' || Date.parse(metadata.expires_on) !== expiresOn.getTime() ||
           !policiesMatch(metadata.policies, expected)) {
@@ -511,8 +576,7 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
         await stopUnverified('権限・期限');
       }
 
-      const handle = new CloudflareTokenHandle({ id, name, role, accountId, zoneId, expiresOn }, value);
-      issued.set(id, handle);
+      const handle = early;
       notice(`一時トークンを発行し検証しました: ${name}（期限 ${expiresIso}）`);
       return handle;
     },
@@ -531,7 +595,7 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
         if (verified.status === 'disabled') return 'revoked';
         return 'unknown';
       } catch (error) {
-        if (error instanceof CfRuntimeError && error.code === 'CF_REJECTED') return 'revoked';
+        // A rejection (401/403) is a classification of stderr, not proof that this token was deleted.
         return 'unknown';
       }
     },
@@ -573,29 +637,66 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
      * Idempotent.
      * @returns {Promise<{ revoked: string[], unknown: string[] }>}
      */
-    async close() {
-      if (closed) return { revoked: [], unknown: [] };
-      closed = true;
-      /** @type {string[]} */
-      const revoked = [];
-      /** @type {string[]} */
-      const unknown = [];
-      for (const handle of [...issued.values()]) {
-        if ((await revoke(handle)) === 'REVOKED') revoked.push(handle.id);
-        else unknown.push(handle.id);
-      }
-      if (loginStarted) {
-        try {
-          await runtime.run(['auth', 'logout'], { timeoutMs: 15_000 });
-        } catch {
-          notice('Cloudflare のログアウトを確認できませんでした。隔離プロファイルは削除します');
+    close() {
+      closing ??= (async () => {
+        // 1. No new operation starts, interruptible work (Device Flow, approval waits, reads) is aborted, and every
+        //    in-flight operation — including a token creation that cannot be interrupted — settles before anything is revoked,
+        //    so a token created during shutdown is already tracked when it is revoked.
+        closed = true;
+        controller.abort();
+        while (inflight.size) await Promise.allSettled([...inflight]);
+        /** @type {string[]} */
+        const revoked = [];
+        /** @type {string[]} */
+        const unknown = [];
+        for (const handle of [...issued.values()]) {
+          if ((await revoke(handle)) === 'REVOKED') revoked.push(handle.id);
+          else unknown.push(handle.id);
         }
-      }
-      await runtime.cleanup();
-      authenticated = false;
-      target = null;
-      return { revoked, unknown };
+        // 2. A create whose response was lost: look for residual tokens by name, report them, never delete them.
+        for (const lost of lostIssues) {
+          unknown.push(`${lost.name}(id不明)`);
+          try {
+            const inventory = await listAll(['accounts', 'tokens', 'list', '--include-expired'], { accountId: lost.accountId, ...UNINTERRUPTIBLE });
+            const found = inventory.filter((entry) => isObject(entry) && entry.name === lost.name && entry.status !== 'expired');
+            notice(found.length
+              ? `発行応答を失ったトークンが残存している可能性があります: ${found.map((entry) => String(entry.id)).join(', ')}（無断で削除しません。期限 ${lost.expiresIso}）`
+              : `発行応答を失ったトークンの残存は一覧で見つかりませんでした: ${lost.name}（確定ではありません。期限 ${lost.expiresIso}）`);
+          } catch {
+            notice(`発行応答を失ったトークンの残存を確認できません: ${lost.name}（期限 ${lost.expiresIso} まで有効な可能性）`);
+          }
+        }
+        // 3. Only after every child has exited: local logout, then removal of the isolated runtime and credentials.
+        if (loginStarted) {
+          try {
+            await runtime.run(['auth', 'logout'], { timeoutMs: 15_000, ...UNINTERRUPTIBLE });
+          } catch {
+            notice('Cloudflare のログアウトを確認できませんでした。隔離プロファイルは削除します');
+          }
+        }
+        await runtime.cleanup();
+        authenticated = false;
+        target = null;
+        return { revoked, unknown };
+      })();
+      return closing;
     },
   };
+  // Every operation is tracked so that close() can stop new work, abort what is interruptible and wait for the rest.
+  for (const name of /** @type {const} */ (['login', 'isAuthenticated', 'listAccounts', 'listZones', 'verifyTarget', 'issue', 'status', 'assertUsable', 'residual'])) {
+    const original = /** @type {(...args: any[]) => Promise<any>} */ (/** @type {any} */ (session)[name]);
+    /** @type {any} */ (session)[name] = (/** @type {any[]} */ ...args) => {
+      let pending;
+      try {
+        open();
+        pending = original(...args);
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      const settled = pending.catch(() => {}).then(() => { inflight.delete(settled); });
+      inflight.add(settled);
+      return pending;
+    };
+  }
   return session;
 }
