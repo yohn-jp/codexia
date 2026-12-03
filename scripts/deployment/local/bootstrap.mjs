@@ -250,12 +250,16 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
   const recordLocalRelease = async release => {
     const file = path.join(stateDirectory, 'frontend-release-record.json');
     const text = JSON.stringify(release, null, 2) + '\n';
-    const existing = fs.lstatSync(file, { throwIfNoEntry: false });
-    if (existing) {
-      assert.ok(existing.isFile() && fs.readFileSync(file, 'utf8') === text, 'A different Frontend release record already exists');
-      return;
+    try {
+      fs.writeFileSync(file, text, { mode: 0o600, flag: 'wx' });
+    } catch (error) {
+      if (error?.code !== 'EEXIST') throw error;
+      // Re-open without following a symlink and compare the very file that was opened.
+      const descriptor = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+      try {
+        assert.ok(fs.fstatSync(descriptor).isFile() && fs.readFileSync(descriptor, 'utf8') === text, 'A different Frontend release record already exists');
+      } finally { fs.closeSync(descriptor); }
     }
-    fs.writeFileSync(file, text, { mode: 0o600, flag: 'wx' });
   };
 
   const baseEnvironment = { PATH: '/usr/local/bin:/usr/bin:/bin', HOME: serviceHome, LANG: 'C.UTF-8' };
