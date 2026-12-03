@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { readFile, writeFile, mkdtemp, rm } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { readPreservationEvidence } from './preservation.mjs';
 import { actionsRepository } from '../../github/repository.mjs';
 import { digestEvidence } from './evidence-digest.mjs';
+import { baseQuadletNames, observeLifecycleHost } from '../engine/host-observation.mjs';
 import { authSchemaFingerprint, CODEXIA_AUTH_SCHEMA } from '../../../packages/api/src/auth-schema.ts';
 
 const run = promisify(execFile);
@@ -15,8 +15,7 @@ const env = process.env;
 const positive = value => Number.isSafeInteger(value) && value > 0;
 const rawHash = /^[a-f0-9]{64}$/u;
 const sha = /^[a-f0-9]{40}$/u;
-export const baseQuadletNames = Object.freeze(['codexia.network', 'codexia-data.network',
-  'codexia-postgres.volume', 'codexia-data.volume', 'codexia-history.volume', 'codexia-db.container']);
+export { baseQuadletNames };
 const output = () => join(env.RUNNER_TEMP, 'codexia-lifecycle-preflight.json');
 
 function runBinding() {
@@ -55,52 +54,19 @@ export function parsePreflightRequest(raw) {
 }
 
 export async function readLifecycleHost({ inventory, targetHost, sshDirectory = 'codexia-ssh', recovery = false, adoption = false }) {
-  const { repository, repositoryId, ownerId } = actionsRepository(env);
-  const scratch = await mkdtemp(join(env.RUNNER_TEMP, 'codexia-lifecycle-'));
-  try {
-    const pin = (await readFile(join(env.RUNNER_TEMP, sshDirectory, 'known_hosts'), 'utf8')).trimEnd();
-    assert.ok(targetHost && pin);
-    const hostPinSha256 = digestEvidence({ repository, repositoryId, ownerId, target: targetHost, pin });
-    const out = join(scratch, 'host.json');
-    const vars = join(scratch, 'vars.json');
-    let query;
-    // Invoke the owning auth catalog definition with a read-only query adapter.
-    // The reviewed SQL is executed in the existing PostgreSQL instance.
-    await authSchemaFingerprint({ query: async (sql, parameters) => {
-      assert.deepEqual(parameters, [CODEXIA_AUTH_SCHEMA]);
-      assert.equal(sql.split('$1').length, 2);
-      query = sql.replace('$1', "'codexia_auth'");
-      return { rows: [] };
-    }});
-    assert.ok(query);
-    const quadlets = {};
-    // R4 installs only these permanent base Quadlets. The API slot is owned by
-    // setup-only R5 or the certified R6/R8 deployment, not host base readiness.
-    for (const name of baseQuadletNames) {
-      quadlets[name] = createHash('sha256').update(await readFile(new URL('../../../deploy/quadlet/' + name, import.meta.url))).digest('hex');
-    }
-    const systemUnits = {};
-    const systemUnitSources = {
-      'codexia-api.socket': '../../../deploy/systemd/codexia-api.socket',
-      'codexia-api-gate.service': '../../../deploy/systemd/codexia-api-gate.service',
-      'codexia-cloudflared.service': '../../../cmd/codexiactl/assets/codexia-cloudflared.service',
-    };
-    for (const [name, source] of Object.entries(systemUnitSources)) {
-      systemUnits[name] = createHash('sha256').update(await readFile(new URL(source, import.meta.url))).digest('hex');
-    }
-    await writeFile(vars, JSON.stringify({
-      codexia_preflight_observation_file: out, codexia_preflight_auth_schema_query: query,
-      codexia_preflight_quadlets: quadlets, codexia_preflight_system_units: systemUnits,
-      codexia_preflight_recovery: recovery,
-       codexia_preflight_adoption: adoption,
-    }), { mode: 0o600, flag: 'wx' });
-    await run('ansible-playbook', ['-i', inventory,
-      'deploy/ansible/preflight-observe.yml', '--extra-vars', '@' + vars], { timeout: 180_000, maxBuffer: 2 * 1024 * 1024 });
-    const host = JSON.parse(await readFile(out, 'utf8'));
-    return { hostPinSha256, host, authSchemaQuery: query };
-  } finally {
-    await rm(scratch, { recursive: true, force: true });
-  }
+  const context = actionsRepository(env);
+  const pin = (await readFile(join(env.RUNNER_TEMP, sshDirectory, 'known_hosts'), 'utf8')).trimEnd();
+  let authSchemaQuery;
+  // Invoke the owning auth catalog definition with a read-only query adapter.
+  // The reviewed SQL is executed in the existing PostgreSQL instance.
+  await authSchemaFingerprint({ query: async (sql, parameters) => {
+    assert.deepEqual(parameters, [CODEXIA_AUTH_SCHEMA]);
+    assert.equal(sql.split('$1').length, 2);
+    authSchemaQuery = sql.replace('$1', "'codexia_auth'");
+    return { rows: [] };
+  }});
+  assert.ok(authSchemaQuery);
+  return observeLifecycleHost({ context, inventory, targetHost, pin, scratchRoot: env.RUNNER_TEMP, authSchemaQuery, recovery, adoption });
 }
 
 async function hostObservation({ bootstrap = false } = {}) {

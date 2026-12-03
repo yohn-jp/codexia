@@ -276,7 +276,7 @@ function dedicatedFixture(workflowPath, files, extraSteps = []) {
 test('Ansible configuration reuse requires successful validation for the exact input tree', async () => {
   const workflow = '.github/workflows/deployment-config.yml';
   for (const file of ['deploy/ansible/site.yml', 'scripts/shared/python-env.sh',
-    'deploy/systemd/codexia-api.socket', 'cmd/codexiactl/assets/codexia-cloudflared.service']) {
+    'deploy/systemd/codexia-api.socket', 'deploy/systemd/codexia-cloudflared.service']) {
     const { args, job } = dedicatedFixture(workflow, [file]);
     assert.equal((await verifyReusableDedicatedProof(args)).jobId, 500);
     job.steps.find(step => step.name === 'Check Ansible configuration').conclusion = 'skipped';
