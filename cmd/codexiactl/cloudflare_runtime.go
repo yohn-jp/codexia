@@ -27,13 +27,13 @@ import (
 )
 
 const (
-	cfCLIVersion         = "1.0.0-rc.6"
+	cfCLIVersion         = "1.0.0-rc.7"
 	cfNodeVersion        = "24.22.3"
 	cfNodeArchiveURL     = "https://nodejs.org/dist/v" + cfNodeVersion + "/node-v" + cfNodeVersion + "-linux-x64.tar.gz"
 	cfNodeArchiveSHA256  = "061ec3e3062115705b56b51fa9cc330ab50d34b6969387d4e4b1a50c6809acc2"
-	cfNPMManifestSHA256  = "d856977aca90a1171da81d82e1ade3b5c64408753aebdfe78bedfd4f04412419"
-	cfNPMLockSHA256      = "2cf88a4e7124b76d324401d68db1bb88c595f31beae1359a4e8c854cf52933ca"
-	cfNPMPackageSRI      = "sha512-w/L+DmEPrcOVJ9TrqtVJiZ2htnx+/fctGlDMrUZhuuEJSxayfc9QuEk2k3yaeXHPZIF5srovQLFxwB3YfVuwig=="
+	cfNPMManifestSHA256  = "63fa2d9f3811fe5eec653a6f63aa618d4129ab380d573bdd73b7484425c4ec70"
+	cfNPMLockSHA256      = "d305516b2d2372841d1b047d8497f538059a40ff1a5f3891ac3cb5979e221631"
+	cfNPMPackageSRI      = "sha512-UE+XKdKo6ka2G/Du+B/ei6RyCBB3Tiy8170My9f8+0/ql52p4G1TOKHDLRYYTDmb4i1fNbYFkPkC6rUikLfxZg=="
 	cfNodeArchiveMax     = 96 << 20
 	cfExtractedMax       = 256 << 20
 	cfCommandOutputMax   = 16 << 20

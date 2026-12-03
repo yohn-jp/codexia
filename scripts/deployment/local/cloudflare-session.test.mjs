@@ -1,13 +1,15 @@
 // @ts-check
 import assert from 'node:assert/strict';
 import { spawn as nodeSpawn } from 'node:child_process';
-import { readdir, readFile, rm, writeFile, mkdtemp } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile, mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it, afterEach } from 'node:test';
 
 import { CF_PINNED_VERSION, prepareCfRuntime } from './cf-runtime.mjs';
+import { createCredentialStore } from './credential-store.mjs';
+import { scriptedHost } from './credential-store.fixture.mjs';
 import { CF_READ_SCOPES, CF_WRITE_SCOPES, createCloudflareSession } from './cloudflare-session.mjs';
 
 const SUPPLY = fileURLToPath(new URL('../../../deploy/opentofu/supply', import.meta.url));
@@ -150,11 +152,13 @@ process.exit(0);
     return child;
   };
   const approval = {
-    format: 'codexia-cf-approval/v1',
+    format: 'codexia-cf-approval/v2',
     releaseCandidate: { approved: true, version: CF_PINNED_VERSION, approvedBy: 'test-operator', reference: 'TEST-RC' },
-    oauthPlaintextStorage: { approved: true, approvedBy: 'test-operator', reference: 'TEST-OAUTH' },
+    oauthPlaintextStorage: { approved: true, scope: 'tmpfs-only', approvedBy: 'test-operator', reference: 'TEST-OAUTH' },
   };
-  const runtime = await prepareCfRuntime({ approval, directory: dir, supplyDirectory: SUPPLY, npmCli: npmPath, spawn });
+  const xdg = join(dir, 'xdg-runtime'); await mkdir(xdg, { mode: 0o700 });
+  const credentialStore = createCredentialStore({ env: { XDG_RUNTIME_DIR: xdg }, fs: scriptedHost(xdg) });
+  const runtime = await prepareCfRuntime({ approval, credentialStore, directory: dir, supplyDirectory: SUPPLY, npmCli: npmPath, spawn });
   /** @type {any[]} */
   const approvals = [];
   /** @type {string[]} */
