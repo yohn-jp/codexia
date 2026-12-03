@@ -276,6 +276,10 @@ STATEMENT: >>>
 
 **第4回レビューの承認拘束。** R5 Owner登録の承認bindingは、安定Planのdigestと、実際に使うage公開鍵（`--owner-age-recipient`）の組とし、承認画面にも受取人を表示する。エンジンへ渡す受取人は承認時と同一の確定値から導出するため、別の公開鍵へ差し替えた実行では旧承認が成立せず、grant発行・playbook実行の前に停止する。R5の連続実行（Frontend初回公開 → 再観測 → Owner登録判定 → 別承認 → 既存 `prepare-owner-activation.yml` → 暗号化handoffとgrant bindingの観測 → 完了判定）は、正規session・共通engine・route判定・inventory/extra-vars生成・完了判定をそのまま使い、外部プロセス境界（`ansible-playbook` 実行体とCloudflare edge client）だけを差し替えた統合テストで確認する。実Cloudflare・実VMでの受入はPhase Fの範囲である。
 
+**OAuth一時資格のtmpfs限定保存（運用者最終判断）。** 公式 `cf` のkeyringなしOAuth保存は、`XDG_RUNTIME_DIR` 配下の専用tmpfs領域に限って承認された。実装は `credential-store.mjs` が所有する。(1) 保存先は `$XDG_RUNTIME_DIR/codexia-cf/s-<pid>-<乱数>/`（0700）だけで、永続ディスクへのフォールバックはない。`XDG_RUNTIME_DIR` が無い、`/proc/self/mountinfo` の実体のファイルシステムが `tmpfs` でない、所有者・modeが0700でない場合は作成せずに失敗する。(2) swapは `/proc/swaps` が空、または保存先mountが `noswap` のときだけ許す。tmpfsはswapされうるため、どちらも示せなければ保存しない。(3) cfの `HOME`・`XDG_CONFIG/CACHE/DATA/STATE_HOME`・`TMPDIR` はすべてこの領域へ向け、npm導入物のあるディスク上の作業領域には資格情報を置かない。cf起動時はumask 077で、cfが作るディレクトリも所有者限定とする。(4) `doctor`（`credential.tmpfs`）とcfの**各起動の直前**に、tmpfs・swap・所有者・0700/0600・シンボリックリンクなし・別ファイルシステムなしを再検査し、満たさなければcfを起動しない。(5) 通常終了・失敗・捕捉可能な終了シグナル（SIGINT/SIGTERM/SIGHUP）では、発行Tokenの失効、`cf auth logout`、領域の削除を行い、シグナル後はcfを起動しない。(6) SIGKILLや電源断では後始末できない。次回起動時、各セッション領域の `owner`（pidとプロセス開始時刻）を照合し、**死んだセッションの残骸だけ**を削除する。生存中の並行セッションと無関係な項目には触れない。再起動でtmpfsは消える。(7) 資格情報はログ・バックアップ・永続ファイルへ書かない（cfのstderrは返さず、保存先はバックアップ対象外のtmpfsである）。
+
+**サーバー側のOAuth失効は未検証。** `cf auth logout` と `auth whoami` の成功は、ローカル資格が消えたことしか示さない（logoutは失効要求を送るが応答を検査しない）。Account API Tokenの `verify` もOAuthグラントの失効を示さない。公式機能でサーバー側失効を証明できないため、これを成功とはみなさず、SIGKILL後の残骸削除時にも「サーバー側失効は未検証」と通知する。Account API Tokenの失効と `verify` による確認は従来どおり行う。実Cloudflareでの失効確認、実VM上のtmpfs・swap実測、cfの `auth login` 実行は**Phase Fの受入項目**であり、この工程では実測していない。
+
 **失敗判定と再開。** 各段階は観測から始め、収束済みならスキップし、実行後に再観測する。結果は `VERIFIED`・`FAILED`・`UNKNOWN`・`NOT_RUN` を区別し、失敗・未知で後続段階へ進まず、無条件に再試行・再作成しない。Lifecycle journalが残る場合は既存のnative recoveryをhost lock下で先に実行し、その後に観測した配備実体が直前または目標のreleaseのどちらかでなければ停止する。
 
 **本契約の対象外。** ローカルBootstrapのUI・Device Flow・Bootstrap Release署名検証器、旧CTLの撤去、実Cloudflare・実VM・製品認証・Podman/systemd/Quadletの実受入は別の所有範囲であり、本契約の成立をこれらの完了とみなさない。
@@ -297,7 +301,7 @@ STATEMENT: >>>
 | --- | --- | --- |
 | 環境確認 | `environment.mjs` | 読取りのみ。非root、Node.js 24以上（`package.json` の `engines` と同一）、Ansible、Podman、flock、State資格、Unix Socket、状態ディレクトリを確認し、不足は理由と次の操作を日本語で示す。新規VMでState資格・Unix Socket・状態ディレクトリがすべて未作成の場合だけ `PENDING`（後続の承認済みhost/base段階が作る。阻害要因ではない）とし、一部だけ存在する・所有者やmodeが不正・確認できないものは停止する（既存State喪失・異常でfail closed） |
 | 認定Release | `release.mjs` | 署名付きManifest（`codexia-bootstrap-release/v1`。生成workflow（`bootstrap-release.yml`）は、Backend証明書を手入力で受け取らず、既存の認定検証（`scripts/deployment/handoff/verify-push.mjs` の `verifyLifecycleBackendPublication`：Backend公開run・Verify由来・証明書artifact digest・OCI同一性）で選んだ公開runから導出し、署名者は対象リポジトリのmainに限る。Frontendの生成元 `producer`＝workflow run・attempt・artifact IDを含み、その `artifactDigest` はarchiveのsha256と一致しなければならない。Backend生成元からの代用はしない）の署名・sha256・repository/owner identity・Backend OCI digest・Frontend archiveを検証し、作業ツリーが署名済みmainと一致しない場合は停止する。検証器の省略はできず、取得したFrontend archiveのバイト列をそのままエンジンへ渡す |
-| cf実行環境 | `cf-runtime.mjs` | 固定版cfの供給元・署名検証、隔離プロファイル、固定版のrelease candidateとOAuth資格の平文保存に対する承認記録（`deploy/opentofu/supply/cf-approval.json`）。承認が記録されるまでcfを起動できない。承認は実装者が代行しない |
+| cf実行環境 | `cf-runtime.mjs`、`credential-store.mjs` | 固定版cfの供給元・署名検証、隔離プロファイル、承認記録（`deploy/opentofu/supply/cf-approval.json`、形式 `codexia-cf-approval/v2`）。記録は運用者決定（PR 1145の最終判断コメント）に紐づく release candidate 例外（`1.0.0-rc.7`）と、**tmpfs限定**のOAuth一時平文保存（`scope: tmpfs-only`）だけを表す。汎用の平文保存承認ではなく、範囲が `tmpfs-only` でない記録・版が固定版と異なる記録ではcfを起動しない |
 | 認証・資格 | `cloudflare-session.mjs` | `cf auth login --device`、Account/Zone実観測、用途別の最小権限・有限期限Account API Token、検証、失効。OAuth内部資格の読取りと手動Token貼付は存在しない。終了時に発行した全Tokenを失効し、確認できないものは未知として報告する |
 | 実資源観測・import | `cloudflare-observer.mjs` | 読取専用のCloudflare観測。同定が複数・不明・別ownershipなら停止する。不在と観測失敗を区別する |
 | OpenTofu配布物 | `toolchain.mjs` | 固定版OpenTofuとProviderを供給検証して配置する。検証できない（BLOCKED）場合は使用しない |
@@ -397,7 +401,7 @@ STATEMENT: >>>
 - `cf` は公式CLI（`cloudflare/cf`）で、npmの `latest` は release candidate のみ（安定版なし）。固定版helpにはDevice Flow login、`accounts tokens permission-groups list`、`accounts tokens create`（`--policies`、`--expires-on`）、`accounts tokens delete`、`accounts tokens verify`、`accounts tokens roll` がある。Accountの非対話指定は `CLOUDFLARE_ACCOUNT_ID` のみでグローバルの `--account` フラグはない。成功応答は標準出力のJSONで `--json` はなく、秘密値は応答の `value`、識別子は `id`（`result` 配下の場合がある）に入る。値は表示・永続化せず、OpenTofu子プロセスの `CLOUDFLARE_API_TOKEN` にだけ渡す。`CLOUDFLARE_API_TOKEN` が環境にあるとOAuthではなくそのtokenが使われるため、発行前にambientな値を除去する。
 - 資格の適格性は**実発行と実APIの認可**で判定する。権限グループの `is_selectable` などUI向けの属性だけで委譲可否を決めない。試験で成功したscopeやグループの集合は最小権限の証明ではない。実装時に固定版の公開catalogと実grantを照合し、個別権限の必要十分性と権限欠落時の拒否を受入で示す。Accountグループは `com.cloudflare.api.account.<account-id>`、Zoneグループは `com.cloudflare.api.account.zone.<zone-id>` を資源とする別policyに分ける。
 - `cf accounts tokens verify` は終了コードだけで有効性を判定しない。期限切れでも `status=expired` を返し得るため、`status` と期限を検査する。失効・期限切れの資格で保存Planを再利用しない。
-- keyringのないVMでは公式 `cf` がOAuth資格情報を平文ファイル（mode 0600）へ保存する。隔離したHOME/プロファイルだけで実行し、終了時に消去する。この保存形態を許容するかは承認事項であり、OAuth内部資格の読取り・Providerへの移譲は行わない。
+- keyringのないVMでは公式 `cf` がOAuth資格情報を平文ファイル（mode 0600）へ保存する。運用者はこの保存形態を **tmpfs上の一時保存に限って承認済み**（永続ディスク上の平文保存は承認外）。OAuth内部資格の読取り・Providerへの移譲、独自暗号化、常駐サービスの追加は行わない。
 - Import後のplanは、create/delete/replaceが0でも差分を出し得る（Access Applicationの `auto_redirect_to_identity` 等のbool属性 false→null、Service Tokenの `client_secret`・`client_secret_version`・`enabled`・`expires_at` 等）。差分を無条件にapplyせず、同一のresource IDとAUDを独立に比較し、安全停止または独立承認に進む。既存Service Tokenの秘密はimportで復元されない。秘密を再取得できず再配置が必要な場合だけ、承認の下で対象Tokenを個別にrotationし、自動rotationは行わない。
 - Access認可の反映はコントロールプレーンとデータプレーンで時間差があり、apply直後の判定は期待と逆になり得る。固定待機や一回の判定ではなく、間隔・上限・連続一致回数を定めたpollingで期待状態への収束を確認し、収束しなければ失敗する。観測された秒数はベンダー保証でも確定timeoutでもない。
 - Access applicationとpolicyの関連付けだけを管理する。共有policy本体は変更せず、関連付けの追加・解除の前後で本体の正規化snapshot（id・name・decision・include・require・exclude・reusable）が一致することを確認する。利用者固有のWAF・セキュリティルールは管理対象外であり、例外の自動作成や既存ルールの変更を要求しない。資格の有無にかかわらず403が続く場合は利用者ルールを疑い、報告して停止する。
@@ -410,12 +414,12 @@ STATEMENT: >>>
 
 - A（技術成立性）：公式CLIから短命Tokenを発行してProviderで利用できること、資源の宣言的管理、標準暗号化、PostgreSQL 17のUnix Socket・権限分離・排他・復旧の成立性を確認する。実装を要する受入項目は後続工程へ引き渡す。部分成立・未実証を全項目PASSと表示しない。
 - B（IaC実装）：固定版Providerの署名（公開鍵の入手経路を含む）、OpenTofuのprovenance・Rekor・TUF信頼根の検証、Provider lock、HCL、DB/Role分離、Import後のno-op化とSecret不復元時の安全停止を実装・検証する。実装契約は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-iac, IaC実装契約] が所有する。実Cloudflareでしか証明できない境界はFへ引き渡す。Bの着手はcfの例外承認や製品認証の実証を前提としない。Rekor/TUFの完全検証は到達可能な環境（CI）の `--require-full` で閉じる。実Cloudflareのimport差分・Secret不復元・Access認可はBの計画構造検証では閉じず、FとC〜Dへ移管する。
-- C〜D（共通配備経路・ローカルBootstrap）：既存Ansible host → secrets → base、systemd/Quadlet、read-onlyルートのsecret mount、host lock → State lock、資格情報の寿命・消去を実装し、利用可能な隔離環境で検証する。cfの固定・実運用経路への組込み前にprovenance・Rekor・TUF検証、RC例外承認（安定版がない場合）、OAuth平文保存の許容承認を完了する。承認されていない方式を正式運用しない。
+- C〜D（共通配備経路・ローカルBootstrap）：既存Ansible host → secrets → base、systemd/Quadlet、read-onlyルートのsecret mount、host lock → State lock、資格情報の寿命・消去を実装し、利用可能な隔離環境で検証する。cfの固定は承認記録（RC例外・tmpfs限定のOAuth一時平文保存）に基づくが、**承認は供給網検証の代替ではない**。npm registry署名・provenance署名と発行者identity・Sigstore/Rekor/TUF の検証が成立しない限りcfを起動しない（`npm audit signatures` を実行時に必須とし、失敗・未確立は fail closed）。ネットワーク到達可能なCIでの `npm audit signatures` 実行証跡をPRに残す。
 - F（総合受入）：Ubuntu 26.04 x86-64専用VM、Podman 5系、systemd/Quadlet、read-only secret mount、Ansible実適用、PostgreSQL 17の実Unix Socket・排他・復旧、別の有効Token＋一致Tag、複数includeのOR拡大がないこと、権限グループの必要十分性、Import後のno-op、Secret不復元時の個別rotation、実SSH/Tunnel接続、製品認証を実測する。実装工程で取得した同等の証拠は再利用する。
 
 技術成立性の確認は正式運用の承認ではない。後続工程の検証をAの着手・完了条件に逆流させない。旧経路の撤去は代替経路の適格性確認後に限り、未了の受入ゲートがある状態で正式運用へ移行しない。実施不能項目はBLOCKEDとして保持する。
 
-`cf` の固定は[LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 依存規約]の「`beta`・release candidateを標準採用しない」の例外にあたるため、実装PRで安定版が公開されていればそれを採用し、公開されていなければrelease candidateの版・阻害条件・解消条件を設計変更として承認してから固定する。
+`cf` の固定は[LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 依存規約]の「`beta`・release candidateを標準採用しない」の例外にあたる。運用者がPR 1145の最終判断で `1.0.0-rc.7`（安定版は公開されていない。実測した最新安定版 `0.15.0` には `accounts tokens delete --force`・`auth login --use-keyring`・provenance がない）を承認した。阻害条件は安定版の不在とRCが依存する `miniflare` のbeta、解消条件は安定版が必要機能とprovenanceを備えた時点での置換とする。
 <<<
 
 [[/SECTION]]

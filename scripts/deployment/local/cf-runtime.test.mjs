@@ -1,7 +1,7 @@
 // @ts-check
 import assert from 'node:assert/strict';
 import { spawn as nodeSpawn } from 'node:child_process';
-import { cp, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +14,8 @@ import {
   loadCfApproval,
   prepareCfRuntime,
 } from './cf-runtime.mjs';
+import { createCredentialStore } from './credential-store.mjs';
+import { scriptedHost } from './credential-store.fixture.mjs';
 
 const SUPPLY = fileURLToPath(new URL('../../../deploy/opentofu/supply', import.meta.url));
 const SHIPPED_APPROVAL = fileURLToPath(new URL('../../../deploy/opentofu/supply/cf-approval.json', import.meta.url));
@@ -21,10 +23,17 @@ const SHIPPED_APPROVAL = fileURLToPath(new URL('../../../deploy/opentofu/supply/
 /** @returns {any} */
 function approvedRecord(overrides = {}) {
   return {
-    format: 'codexia-cf-approval/v1',
+    format: 'codexia-cf-approval/v2',
     releaseCandidate: { approved: true, version: CF_PINNED_VERSION, approvedBy: 'test-operator', reference: 'TEST-RC', ...overrides.releaseCandidate },
-    oauthPlaintextStorage: { approved: true, approvedBy: 'test-operator', reference: 'TEST-OAUTH', ...overrides.oauthPlaintextStorage },
+    oauthPlaintextStorage: { approved: true, scope: 'tmpfs-only', approvedBy: 'test-operator', reference: 'TEST-OAUTH', ...overrides.oauthPlaintextStorage },
   };
+}
+
+/** A tmpfs-only credential store over a scripted tmpfs (see credential-store.fixture.mjs). @param {string} dir */
+async function storeFor(dir) {
+  const runtimeDirectory = join(dir, 'xdg-runtime');
+  await mkdir(runtimeDirectory, { mode: 0o700, recursive: true });
+  return createCredentialStore({ env: { XDG_RUNTIME_DIR: runtimeDirectory }, fs: scriptedHost(runtimeDirectory) });
 }
 
 /** @type {string[]} */
@@ -79,6 +88,17 @@ if (args[0] === 'env') {
   }));
   process.exit(0);
 }
+if (args[0] === 'paths') {
+  const e = process.env;
+  process.stdout.write(JSON.stringify({ HOME: e.HOME, XDG_CONFIG_HOME: e.XDG_CONFIG_HOME, XDG_CACHE_HOME: e.XDG_CACHE_HOME, XDG_DATA_HOME: e.XDG_DATA_HOME, XDG_STATE_HOME: e.XDG_STATE_HOME, TMPDIR: e.TMPDIR }));
+  process.exit(0);
+}
+if (args[0] === 'save') {
+  const fs = require('node:fs'); const dir = process.env.XDG_CONFIG_HOME + '/cf/profiles';
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(dir + '/credentials.json', '{"oauth_token":"t"}', { mode: 0o600 });
+  process.exit(0);
+}
 if (args[0] === 'leak') { process.stderr.write('SECRET-XYZ internal detail'); process.exit(1); }
 if (args[0] === 'reject') { process.stderr.write('HTTP 401 SECRET-XYZ'); process.exit(1); }
 if (args[0] === 'hang') { setInterval(() => {}, 1000); }
@@ -108,6 +128,7 @@ describe('approval gate', () => {
     await assert.rejects(
       prepareCfRuntime({
         approval,
+        credentialStore: await storeFor(dir),
         directory: dir,
         supplyDirectory: SUPPLY,
         npmCli: npm,
@@ -123,6 +144,9 @@ describe('approval gate', () => {
     await assert.rejects(readFile(marker), /ENOENT/);
   }
 
+  it('refuses a plaintext approval that is not scoped to tmpfs-only', () =>
+    assertNotStarted(approvedRecord({ oauthPlaintextStorage: { scope: 'any' } })));
+
   it('refuses when the approval record is missing', () => assertNotStarted(undefined));
 
   it('refuses when release-candidate approval is false', () =>
@@ -132,7 +156,7 @@ describe('approval gate', () => {
     assertNotStarted(approvedRecord({ oauthPlaintextStorage: { approved: false } })));
 
   it('refuses when the approved version differs from the pinned version', () =>
-    assertNotStarted(approvedRecord({ releaseCandidate: { version: '1.0.0-rc.7' } })));
+    assertNotStarted(approvedRecord({ releaseCandidate: { version: '1.0.0-rc.6' } })));
 
   it('refuses when approvedBy is empty', () =>
     assertNotStarted(approvedRecord({ releaseCandidate: { approvedBy: '  ' } })));
@@ -150,12 +174,16 @@ describe('approval gate', () => {
     assert.equal(assertCfApproved(approvedRecord()), true);
   });
 
-  it('ships with both approvals false and no approver', async () => {
+  it('ships the operator decision: rc.7 and plaintext OAuth scoped to tmpfs-only, bound to the decision comment', async () => {
     const approval = await loadCfApproval({ file: SHIPPED_APPROVAL });
-    assert.equal(approval.releaseCandidate.approved, false);
-    assert.equal(approval.oauthPlaintextStorage.approved, false);
-    assert.equal(approval.releaseCandidate.approvedBy, '');
-    assert.throws(() => assertCfApproved(approval), CfNotApproved);
+    assert.equal(approval.releaseCandidate.approved, true);
+    assert.equal(approval.releaseCandidate.version, '1.0.0-rc.7');
+    assert.equal(approval.oauthPlaintextStorage.approved, true);
+    assert.equal(approval.oauthPlaintextStorage.scope, 'tmpfs-only');
+    assert.match(approval.oauthPlaintextStorage.reference, /pull\/1145#issuecomment-7376982729$/);
+    assert.equal(assertCfApproved(approval), true);
+    // The generic approval never widens: flipping the scope away from tmpfs-only is refused.
+    assert.throws(() => assertCfApproved({ ...approval, oauthPlaintextStorage: { ...approval.oauthPlaintextStorage, scope: 'disk' } }), CfNotApproved);
   });
 
   it('loadCfApproval reports a missing file as not approved and malformed records as invalid', async () => {
@@ -175,11 +203,11 @@ describe('supply assets', () => {
     const supply = join(dir, 'supply');
     await cp(SUPPLY, supply, { recursive: true });
     const lock = join(supply, 'cf-runtime', 'package-lock.json');
-    await writeFile(lock, (await readFile(lock, 'utf8')).replace('"version": "1.0.0-rc.6"', '"version": "1.0.0-rc.6", "x": 1'));
+    await writeFile(lock, (await readFile(lock, 'utf8')).replace('"version": "1.0.0-rc.7"', '"version": "1.0.0-rc.7", "x": 1'));
     const npm = await writeFakeNpm(dir);
     const { spawn, calls } = recordingSpawn();
     await assert.rejects(
-      prepareCfRuntime({ approval: approvedRecord(), directory: dir, supplyDirectory: supply, npmCli: npm, spawn }),
+      prepareCfRuntime({ approval: approvedRecord(), credentialStore: await storeFor(dir), directory: dir, supplyDirectory: supply, npmCli: npm, spawn }),
       (/** @type {any} */ e) => e.code === 'CF_ASSET_INVALID',
     );
     assert.equal(calls.length, 0);
@@ -188,8 +216,50 @@ describe('supply assets', () => {
   it('fails closed when the npm entry point is absent', async () => {
     const dir = await tempDir('cfrt-npm-');
     await assert.rejects(
-      prepareCfRuntime({ approval: approvedRecord(), directory: dir, supplyDirectory: SUPPLY, npmCli: join(dir, 'missing.mjs') }),
+      prepareCfRuntime({ approval: approvedRecord(), credentialStore: await storeFor(dir), directory: dir, supplyDirectory: SUPPLY, npmCli: join(dir, 'missing.mjs') }),
       (/** @type {any} */ e) => e.code === 'CF_NPM_UNAVAILABLE',
+    );
+  });
+});
+
+describe('tmpfs-only credential paths', () => {
+  it('puts every cf HOME/XDG/TMP path in the tmpfs store, never in the disk scratch, and removes them on cleanup', async () => {
+    const dir = await tempDir('cfrt-cred-');
+    const store = await storeFor(dir);
+    const runtime = await prepareCfRuntime({ approval: approvedRecord(), credentialStore: store, directory: dir, supplyDirectory: SUPPLY, npmCli: await writeFakeNpm(dir) });
+    const paths = JSON.parse((await runtime.run(['paths'])).stdout);
+    for (const value of Object.values(paths)) assert.ok(String(value).startsWith(store.directory + '/'), `${value} must be inside the tmpfs store`);
+    await runtime.run(['save']);
+    assert.equal((await readFile(join(store.directory, 'config/cf/profiles/credentials.json'), 'utf8')).includes('oauth_token'), true);
+    assert.deepEqual((await readdir(dir)).filter((n) => n.startsWith('cf-')).length, 1);
+    for (const name of await readdir(join(dir, (await readdir(dir)).find((n) => n.startsWith('cf-')) ?? ''), { recursive: true })) {
+      assert.ok(!String(name).includes('credentials.json'), 'no credential file on the disk scratch');
+    }
+    await runtime.run(['paths']); // owner-only dirs created by cf (077 umask) still pass the pre-run inspection
+    await runtime.cleanup();
+    await assert.rejects(readdir(store.directory), /ENOENT/);
+  });
+
+  it('refuses to start cf when the store is tampered with, without spawning', async () => {
+    const dir = await tempDir('cfrt-tamper-');
+    const store = await storeFor(dir);
+    const { spawn, calls } = recordingSpawn();
+    const runtime = await prepareCfRuntime({ approval: approvedRecord(), credentialStore: store, directory: dir, supplyDirectory: SUPPLY, npmCli: await writeFakeNpm(dir), spawn });
+    try {
+      await runtime.run(['save']);
+      const credential = join(store.directory, 'config/cf/profiles/credentials.json');
+      await chmod(credential, 0o644);
+      const before = calls.length;
+      await assert.rejects(runtime.run(['paths']), (/** @type {any} */ e) => e.code === 'CRED_PERMISSIONS');
+      assert.equal(calls.length, before, 'cf is not started when the inspection fails');
+    } finally { await runtime.cleanup(); }
+  });
+
+  it('refuses a missing credential store before any child process', async () => {
+    const dir = await tempDir('cfrt-nostore-');
+    await assert.rejects(
+      prepareCfRuntime({ approval: approvedRecord(), directory: dir, supplyDirectory: SUPPLY, npmCli: join(dir, 'x'), spawn: () => { throw new Error('no spawn'); } }),
+      (/** @type {any} */ e) => e instanceof CfNotApproved,
     );
   });
 });
@@ -203,7 +273,7 @@ describe('isolated runtime with a real spawn of a fake cf', () => {
     process.env.CLOUDFLARE_API_TOKEN = 'ambient-token-must-not-leak';
     process.env.PGPASSWORD = 'ambient-pg-must-not-leak';
     try {
-      const runtime = await prepareCfRuntime({ approval: approvedRecord(), directory: dir, supplyDirectory: SUPPLY, npmCli: npm, spawn });
+      const runtime = await prepareCfRuntime({ approval: approvedRecord(), credentialStore: await storeFor(dir), directory: dir, supplyDirectory: SUPPLY, npmCli: npm, spawn });
       assert.equal(runtime.version, CF_PINNED_VERSION);
       assert.ok(calls.some((c) => c.args.includes('ci') && c.args.includes('--ignore-scripts')));
       assert.ok(calls.some((c) => c.args.includes('audit') && c.args.includes('signatures')));
@@ -237,7 +307,7 @@ describe('isolated runtime with a real spawn of a fake cf', () => {
     const dir = await tempDir('cfrt-prov-');
     const npm = await writeFakeNpm(dir, { auditExit: 1 });
     await assert.rejects(
-      prepareCfRuntime({ approval: approvedRecord(), directory: dir, supplyDirectory: SUPPLY, npmCli: npm }),
+      prepareCfRuntime({ approval: approvedRecord(), credentialStore: await storeFor(dir), directory: dir, supplyDirectory: SUPPLY, npmCli: npm }),
       (/** @type {any} */ e) => e.code === 'CF_PROVENANCE_UNVERIFIED',
     );
     assert.deepEqual((await readdir(dir)).filter((n) => n.startsWith('cf-')), []);
@@ -247,7 +317,7 @@ describe('isolated runtime with a real spawn of a fake cf', () => {
     const dir = await tempDir('cfrt-ver-');
     const npm = await writeFakeNpm(dir, { cfVersion: '1.0.0-rc.5', cfSource: FAKE_CF.replace(CF_PINNED_VERSION, '1.0.0-rc.5') });
     await assert.rejects(
-      prepareCfRuntime({ approval: approvedRecord(), directory: dir, supplyDirectory: SUPPLY, npmCli: npm }),
+      prepareCfRuntime({ approval: approvedRecord(), credentialStore: await storeFor(dir), directory: dir, supplyDirectory: SUPPLY, npmCli: npm }),
       (/** @type {any} */ e) => e.code === 'CF_VERSION_MISMATCH',
     );
     assert.deepEqual((await readdir(dir)).filter((n) => n.startsWith('cf-')), []);
@@ -255,7 +325,7 @@ describe('isolated runtime with a real spawn of a fake cf', () => {
 
   it('never returns raw stderr and classifies rejections by code only', async () => {
     const dir = await tempDir('cfrt-err-');
-    const runtime = await prepareCfRuntime({ approval: approvedRecord(), directory: dir, supplyDirectory: SUPPLY, npmCli: await writeFakeNpm(dir) });
+    const runtime = await prepareCfRuntime({ approval: approvedRecord(), credentialStore: await storeFor(dir), directory: dir, supplyDirectory: SUPPLY, npmCli: await writeFakeNpm(dir) });
     try {
       await assert.rejects(runtime.run(['leak']), (/** @type {any} */ e) => {
         assert.equal(e.code, 'CF_COMMAND_FAILED');
@@ -274,7 +344,7 @@ describe('isolated runtime with a real spawn of a fake cf', () => {
 
   it('enforces the call timeout by killing the child', async () => {
     const dir = await tempDir('cfrt-timeout-');
-    const runtime = await prepareCfRuntime({ approval: approvedRecord(), directory: dir, supplyDirectory: SUPPLY, npmCli: await writeFakeNpm(dir) });
+    const runtime = await prepareCfRuntime({ approval: approvedRecord(), credentialStore: await storeFor(dir), directory: dir, supplyDirectory: SUPPLY, npmCli: await writeFakeNpm(dir) });
     try {
       const started = Date.now();
       await assert.rejects(runtime.run(['hang'], { timeoutMs: 300 }), (/** @type {any} */ e) => e.code === 'CF_TIMEOUT');
@@ -286,7 +356,7 @@ describe('isolated runtime with a real spawn of a fake cf', () => {
 
   it('bounds command output', async () => {
     const dir = await tempDir('cfrt-big-');
-    const runtime = await prepareCfRuntime({ approval: approvedRecord(), directory: dir, supplyDirectory: SUPPLY, npmCli: await writeFakeNpm(dir) });
+    const runtime = await prepareCfRuntime({ approval: approvedRecord(), credentialStore: await storeFor(dir), directory: dir, supplyDirectory: SUPPLY, npmCli: await writeFakeNpm(dir) });
     try {
       await assert.rejects(runtime.run(['big']), (/** @type {any} */ e) => e.code === 'CF_OUTPUT_LIMIT');
     } finally {
@@ -296,7 +366,7 @@ describe('isolated runtime with a real spawn of a fake cf', () => {
 
   it('rejects non-string arguments', async () => {
     const dir = await tempDir('cfrt-args-');
-    const runtime = await prepareCfRuntime({ approval: approvedRecord(), directory: dir, supplyDirectory: SUPPLY, npmCli: await writeFakeNpm(dir) });
+    const runtime = await prepareCfRuntime({ approval: approvedRecord(), credentialStore: await storeFor(dir), directory: dir, supplyDirectory: SUPPLY, npmCli: await writeFakeNpm(dir) });
     try {
       await assert.rejects(runtime.run(/** @type {any} */ (['env', 1])), (/** @type {any} */ e) => e.code === 'CF_ARGUMENT_INVALID');
     } finally {
