@@ -241,6 +241,16 @@ jobs:
             core|modules) pnpm install --frozen-lockfile --prefer-offline ;;
             *) exit 2 ;;
           esac
+      # Cache only SwiftPM compiler products. Never cache the downloaded toolchain,
+      # generated OpenAPI sources, credentials, or a test result.
+      - name: Restore SwiftPM compilation cache
+        id: swiftpm_cache
+        if: matrix.group == 'architecture' && contains(fromJSON(needs.plan.outputs.plan).tasks, 'swift-linux')
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ${{ runner.temp }}/codexia-swift-build
+          key: swiftpm-v1-${{ runner.os }}-${{ hashFiles('scripts/ios/swift-linux-toolchain.json', 'ios/CodexiaTransport/Package.resolved', 'ios/CodexiaEditor/Package.resolved') }}-${{ hashFiles('ios/CodexiaTransport/Sources/**/*.swift', 'ios/CodexiaEditor/Sources/**/*.swift', 'ios/CodexiaTransport/Tests/**/*.swift', 'ios/CodexiaEditor/Tests/**/*.swift', 'packages/http-contract/openapi/codexia.openapi.yaml') }}
+          restore-keys: swiftpm-v1-${{ runner.os }}-${{ hashFiles('scripts/ios/swift-linux-toolchain.json', 'ios/CodexiaTransport/Package.resolved', 'ios/CodexiaEditor/Package.resolved') }}-
       - name: Materialize pinned DB contract restore image
         id: db_contract_image
         if: matrix.group == 'db' && contains(fromJSON(needs.plan.outputs.plan).tasks, 'db-contract')
@@ -318,6 +328,19 @@ jobs:
           CODEXIA_CI_HTTP_CONFORMANCE_SETUP: ${{ steps.http_conformance_setup.outcome }}
           CODEXIA_CI_MCP_CONFORMANCE_SETUP: ${{ steps.mcp_conformance_setup.outcome }}
         run: node scripts/ci/execution/group.mjs "unit-${{ matrix.group }}"
+      - name: Save SwiftPM compilation cache after passing selected validations
+        if: matrix.group == 'architecture' && contains(fromJSON(needs.plan.outputs.plan).tasks, 'swift-linux') && steps.swiftpm_cache.outputs.cache-hit != 'true' && success()
+        continue-on-error: true
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: ${{ runner.temp }}/codexia-swift-build
+          key: ${{ steps.swiftpm_cache.outputs.cache-primary-key }}
+      - name: Report SwiftPM cache status
+        if: matrix.group == 'architecture' && contains(fromJSON(needs.plan.outputs.plan).tasks, 'swift-linux') && always()
+        env:
+          HIT: ${{ steps.swiftpm_cache.outputs.cache-hit }}
+          RESTORE: ${{ steps.swiftpm_cache.outcome }}
+        run: echo "SwiftPM compilation cache hit=${HIT:-false} restore=${RESTORE:-unknown}" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
