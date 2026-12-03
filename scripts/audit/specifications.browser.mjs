@@ -92,7 +92,7 @@ test('integrated Pages shows requirements, trace matrix and LikeC4 provenance', 
     for (const [query, document] of [
       ['資格情報', 'INITIAL-DEPLOYMENT-FLOW.sdoc.html'],
       ['REQ-OPS-004', 'REQUIREMENT-REGISTER.sdoc.html'],
-      ['UX・認証・中断復旧契約', 'CODEXIACTL.sdoc.html'],
+      ['UX・認証・中断復旧契約', 'LOCAL-BOOTSTRAP-OPENTOFU.sdoc.html'],
     ]) {
       await search.fill(query);
       const result = page.locator(`#design-search .pagefind-ui__result-link[href$="/${document}"]`).first();
