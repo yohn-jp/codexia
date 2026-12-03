@@ -1,17 +1,18 @@
-import { useEffect, useState } from "react";
-import { authClient } from "./auth-client";
+import { useEffect, useId, useState } from 'react';
+import { authClient } from './auth-client';
 import {
+  type AuthMethodAvailability,
   continueOAuthLogin,
   continuePasskeyLogin,
   fetchAuthMethodAvailability,
   hasSignedOAuthPrompt,
   oauthConsentContinuationURL,
-  type AuthMethodAvailability,
-} from "./oauth-login";
+} from './oauth-login';
 
 export function OAuthLoginPage() {
+  const titleId = useId();
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState('');
   const [methods, setMethods] = useState<AuthMethodAvailability | null>(null);
   const [methodsFailed, setMethodsFailed] = useState(false);
   const session = authClient.useSession();
@@ -19,12 +20,16 @@ export function OAuthLoginPage() {
 
   useEffect(() => {
     let active = true;
-    void fetchAuthMethodAvailability().then((availability) => {
-      if (active) setMethods(availability);
-    }).catch(() => {
-      if (active) setMethodsFailed(true);
-    });
-    return () => { active = false; };
+    void fetchAuthMethodAvailability()
+      .then(availability => {
+        if (active) setMethods(availability);
+      })
+      .catch(() => {
+        if (active) setMethodsFailed(true);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -35,12 +40,12 @@ export function OAuthLoginPage() {
   async function signInWithPasskey(): Promise<void> {
     if (busy || !validPrompt) return;
     setBusy(true);
-    setMessage("");
+    setMessage('');
     try {
       await continuePasskeyLogin(authClient, window.location.search);
       window.location.replace(oauthConsentContinuationURL(window.location.search));
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Passkeyでサインインできませんでした。");
+      setMessage(error instanceof Error ? error.message : 'Passkeyでサインインできませんでした。');
       setBusy(false);
     }
   }
@@ -48,37 +53,47 @@ export function OAuthLoginPage() {
   async function signInWithProvider(): Promise<void> {
     if (busy || !validPrompt) return;
     setBusy(true);
-    setMessage("");
+    setMessage('');
     try {
       await continueOAuthLogin(authClient, window.location.search);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "サインインを開始できませんでした。");
+      setMessage(error instanceof Error ? error.message : 'サインインを開始できませんでした。');
       setBusy(false);
     }
   }
 
-  return <main className="pg-entry pg-desktop">
-    <section className="pg-login" aria-labelledby="oauth-login-title">
-      <p className="eyebrow">Codexia</p>
-      <h1 id="oauth-login-title">Codexiaへサインイン</h1>
-      {validPrompt
-        ? <p>サインイン後、要求されたCodexia APIアクセスの確認へ進みます。</p>
-        : <p role="alert">認証リクエストを確認できません。Codexiaからサインインをやり直してください。</p>}
-      {message && <p role="alert">{message}</p>}
-      {methodsFailed && <p role="alert">サインイン方法を読み込めません。ページを再読み込みしてください。</p>}
-      {session.isPending
-        ? <p role="status">サインイン状態を確認しています…</p>
-        : session.data
-          ? <p role="status">認証後のアクセス確認へ進んでいます…</p>
-          : methods && <>
-            <button type="button" disabled={busy || !validPrompt} onClick={() => void signInWithPasskey()}>
-              {busy ? "認証を開始しています…" : "Passkeyでサインイン"}
-            </button>
-            {methods.upstreamOidc && <button type="button" disabled={busy || !validPrompt} onClick={() => void signInWithProvider()}>
-              IDプロバイダーでサインイン
-            </button>}
-          </>}
-      <a href="/">画面選択へ戻る</a>
-    </section>
-  </main>;
+  return (
+    <main className="pg-entry pg-desktop">
+      <section className="pg-login" aria-labelledby={titleId}>
+        <p className="eyebrow">Codexia</p>
+        <h1 id={titleId}>Codexiaへサインイン</h1>
+        {validPrompt ? (
+          <p>サインイン後、要求されたCodexia APIアクセスの確認へ進みます。</p>
+        ) : (
+          <p role="alert">認証リクエストを確認できません。Codexiaからサインインをやり直してください。</p>
+        )}
+        {message ? <p role="alert">{message}</p> : null}
+        {methodsFailed ? <p role="alert">サインイン方法を読み込めません。ページを再読み込みしてください。</p> : null}
+        {session.isPending ? (
+          <p role="status">サインイン状態を確認しています…</p>
+        ) : session.data ? (
+          <p role="status">認証後のアクセス確認へ進んでいます…</p>
+        ) : (
+          methods && (
+            <>
+              <button type="button" disabled={busy || !validPrompt} onClick={() => void signInWithPasskey()}>
+                {busy ? '認証を開始しています…' : 'Passkeyでサインイン'}
+              </button>
+              {methods.upstreamOidc ? (
+                <button type="button" disabled={busy || !validPrompt} onClick={() => void signInWithProvider()}>
+                  IDプロバイダーでサインイン
+                </button>
+              ) : null}
+            </>
+          )
+        )}
+        <a href="/">画面選択へ戻る</a>
+      </section>
+    </main>
+  );
 }

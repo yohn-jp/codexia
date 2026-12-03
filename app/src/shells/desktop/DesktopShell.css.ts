@@ -1,4 +1,6 @@
 import { style } from '@vanilla-extract/css';
+import { themeVars } from '../../theme.css';
+import { authoringControlHeight } from '../../ui/disclosure.css';
 
 /** Shell frame: the single declaration site for the Desktop shell root and its masthead chrome. */
 export const shell = style({
@@ -9,12 +11,14 @@ export const shell = style({
   minHeight: '100dvh',
   gridTemplateColumns: 'minmax(0, 1fr)',
   overflow: 'hidden',
-  color: 'var(--ink)',
-  background: 'var(--canvas)',
+  color: themeVars.ink,
+  background: themeVars.canvas,
   fontFamily: 'inherit',
-  vars: { '--authoring-control-height': '2.75rem' },
+  vars: { [authoringControlHeight]: '2.75rem' },
   // Print: the chrome is hidden and the shell releases its fixed height.
-  '@media': { print: { height: 'auto !important', overflow: 'visible !important', background: 'white !important' } },
+  '@media': {
+    print: { height: 'auto !important', overflow: 'visible !important', background: `${themeVars.printPaper} !important` },
+  },
 });
 
 export const main = style({
@@ -43,9 +47,9 @@ export const topbar = style({
   gap: 'clamp(12px, 2vw, 28px)',
   paddingBlock: '0',
   paddingInline: 'clamp(18px, 3vw, 44px)',
-  borderColor: 'var(--folio-edge)',
-  borderBottom: '1px solid var(--folio-edge)',
-  background: 'var(--canvas)',
+  borderColor: themeVars.folioEdge,
+  borderBottom: `1px solid ${themeVars.folioEdge}`,
+  background: themeVars.canvas,
   '@media': {
     '(max-width: 850px)': { minHeight: '4.5rem' },
     '(max-width: 900px)': { flexWrap: 'wrap', paddingBlock: '8px' },
@@ -66,7 +70,7 @@ export const identity = style({
 
 export const wordmark = style({
   flex: '0 0 auto',
-  color: 'var(--ink)',
+  color: themeVars.ink,
   font: '650 19px Georgia, "Times New Roman", serif',
   letterSpacing: '-0.045em',
   textDecoration: 'none',
@@ -75,7 +79,7 @@ export const wordmark = style({
   },
 });
 
-export const wordmarkMark = style({ color: 'var(--accent-strong)' });
+export const wordmarkMark = style({ color: themeVars.accentStrong });
 
 export const breadcrumb = style({
   display: 'flex',
@@ -84,7 +88,7 @@ export const breadcrumb = style({
   alignItems: 'center',
   gap: '8px',
   overflow: 'hidden',
-  color: 'var(--muted)',
+  color: themeVars.muted,
   fontSize: '12px',
   textOverflow: 'ellipsis',
   whiteSpace: 'nowrap',
@@ -96,7 +100,7 @@ export const breadcrumb = style({
 export const breadcrumbCurrent = style({
   minWidth: '0',
   overflow: 'hidden',
-  color: 'var(--ink)',
+  color: themeVars.ink,
   fontWeight: '600',
   textOverflow: 'ellipsis',
 });
@@ -145,7 +149,7 @@ export const status = style({
   borderRadius: '0',
   overflow: 'visible',
   background: 'transparent',
-  color: 'var(--ink)',
+  color: themeVars.ink,
   boxShadow: 'none',
   fontSize: '0.84rem',
   selectors: {

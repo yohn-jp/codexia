@@ -44,6 +44,8 @@ const expectedTokens = [
   'paper',
   'paperDark',
   'placeholder',
+  'printInk',
+  'printPaper',
   'proposalBg',
   'readerBorder',
   'rubyMuted',
@@ -60,6 +62,8 @@ const expectedTokens = [
 test('light, dark and paper define the same typed semantic token set', () => {
   for (const mode of modes) {
     assert.deepEqual(Object.keys(themeTokens[mode]).sort(), expectedTokens);
+    assert.equal(themeTokens[mode].printInk, 'black');
+    assert.equal(themeTokens[mode].printPaper, 'white');
   }
 });
 

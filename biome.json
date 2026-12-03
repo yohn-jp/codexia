@@ -11,8 +11,34 @@
       "packages/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
       "modules/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
       "edge/frontend/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+      "app/*.html",
+      "modules/*/tests/*.html",
+      "tests/e2e/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+      "tests/e2e/**/*.html",
+      "scripts/build/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+      "scripts/dev/test-changed-units.mjs",
+      "scripts/dev/test-changed-units.test.mjs",
+      "scripts/verification/run.mjs",
+      "scripts/ci/evidence/task-inputs.test.mjs",
+      "scripts/ci/biome/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+      "scripts/ci/impact/contract.mjs",
+      "scripts/ci/impact/contract.test.mjs",
+      "scripts/ci/impact/plan.mjs",
+      "scripts/ci/impact/plan.test.mjs",
+      "scripts/ci/impact/workspace-graph.mjs",
+      "scripts/ci/impact/workspace-graph.test.mjs",
+      "scripts/ci/execution/group.mjs",
+      "scripts/ci/execution/parallel.mjs",
+      "scripts/ci/execution/parallel.test.mjs",
+      "scripts/ci/execution/typecheck-tests.mjs",
+      "scripts/ci/execution/typecheck-tests.test.mjs",
+      "scripts/ci/execution/workspace.mjs",
+      "scripts/ci/execution/workspace.test.mjs",
       "!**/dist",
-      "!**/build",
+      "!app/**/build",
+      "!packages/**/build",
+      "!modules/**/build",
+      "!edge/frontend/**/build",
       "!**/generated",
       "!**/node_modules"
     ]
@@ -22,6 +48,12 @@
     "indentStyle": "space",
     "indentWidth": 2,
     "lineWidth": 140
+  },
+  "html": {
+    "experimentalFullSupportEnabled": false,
+    "formatter": {
+      "enabled": false
+    }
   },
   "javascript": {
     "formatter": {
@@ -42,6 +74,7 @@
         "noGlobalObjectCalls": "error",
         "noInvalidBuiltinInstantiation": "error",
         "noInvalidConstructorSuper": "error",
+        "noUnusedInstantiation": "error",
         "noNestedComponentDefinitions": "error",
         "noNonoctalDecimalEscape": "error",
         "noPrecisionLoss": "error",
@@ -88,6 +121,7 @@
         "noDuplicatedSpreadProps": "error",
         "noEmptyInterface": "error",
         "noExtraNonNullAssertion": "error",
+        "noEvolvingTypes": "error",
         "noFallthroughSwitchClause": "error",
         "noFocusedTests": "error",
         "noFunctionAssign": "error",
@@ -210,6 +244,92 @@
     }
   },
   "overrides": [
+    {
+      "includes": [
+        "tests/e2e/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "scripts/build/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "scripts/dev/test-changed-units.mjs",
+        "scripts/dev/test-changed-units.test.mjs",
+        "scripts/verification/run.mjs",
+        "scripts/ci/evidence/task-inputs.test.mjs",
+        "scripts/ci/biome/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "scripts/ci/impact/contract.test.mjs",
+        "scripts/ci/impact/plan.test.mjs",
+        "scripts/ci/impact/workspace-graph.test.mjs",
+        "scripts/ci/execution/**/*.test.mjs"
+      ],
+      "linter": {
+        "domains": {
+          "playwright": "recommended",
+          "test": "recommended"
+        },
+        "rules": {
+          "correctness": {
+            "noPlaywrightMissingAwait": "error",
+            "usePlaywrightValidDescribeCallback": "error"
+          },
+          "suspicious": {
+            "noPlaywrightForceOption": "error",
+            "noPlaywrightNetworkidle": "error",
+            "noPlaywrightPagePause": "error",
+            "noPlaywrightWaitForNavigation": "error",
+            "noPlaywrightWaitForTimeout": "error"
+          },
+          "style": {
+            "noPlaywrightElementHandle": "error",
+            "noPlaywrightWaitForSelector": "error"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["app/src/**/*.{jsx,tsx}"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "useUniqueElementIds": "error"
+          },
+          "suspicious": {
+            "noArrayIndexKey": "error",
+            "noLeakedRender": "error"
+          },
+          "style": {
+            "noInlineStyles": "error"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["app/src/**/*.{js,jsx,ts,tsx}", "modules/*/src/**/*.{js,jsx,ts,tsx}"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noComponentHookFactories": "error",
+            "useHookAtTopLevel": "error"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["modules/*/src/**/*.{jsx,tsx}"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noLeakedRender": "error"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["modules/*/src/**/*.{jsx,tsx}", "!modules/story/src/**/*.{jsx,tsx}"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noArrayIndexKey": "error"
+          }
+        }
+      }
+    },
     {
       "includes": ["app/src/console/**/*.{ts,tsx}", "!app/src/console/**/*.test.{ts,tsx}"],
       "linter": {
@@ -845,7 +965,15 @@
     },
     {
       "includes": ["app/src/**/*.css.ts"],
-      "plugins": ["./scripts/ci/biome/plugins/no-important-outside-media.grit"]
+      "plugins": [
+        "./scripts/ci/biome/plugins/no-important-outside-media.grit",
+        "./scripts/ci/biome/plugins/no-raw-color-values.grit",
+        "./scripts/ci/biome/plugins/no-raw-color-functions.grit",
+        "./scripts/ci/biome/plugins/no-raw-named-colors.grit",
+        "./scripts/ci/biome/plugins/no-raw-css-var-keys.grit",
+        "./scripts/ci/biome/plugins/no-untyped-theme-css-vars.grit",
+        "./scripts/ci/biome/plugins/no-untyped-theme-css-template-vars.grit"
+      ]
     },
     {
       "includes": [
@@ -858,10 +986,6 @@
         "!app/src/editor/terminology.css.ts"
       ],
       "plugins": ["./scripts/ci/biome/plugins/no-global-style-in-components.grit"]
-    },
-    {
-      "includes": ["app/src/**/*.tsx"],
-      "plugins": ["./scripts/ci/biome/plugins/no-static-inline-style.grit"]
     },
     {
       "includes": [

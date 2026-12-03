@@ -1,4 +1,5 @@
 import { style } from '@vanilla-extract/css';
+import { themeVars } from '../theme.css';
 
 /** Knowledge aside (知識と根拠): the author's Knowledge list and the Evidence of the open document. */
 export const aside = style({
@@ -16,7 +17,7 @@ export const aside = style({
 export const panel = style({
   padding: '12px 14px 16px',
   border: '0',
-  borderTop: '1px solid var(--folio-edge)',
+  borderTop: `1px solid ${themeVars.folioEdge}`,
   borderRadius: '0',
   background: 'transparent',
   boxShadow: 'none',
@@ -28,13 +29,13 @@ export const panel = style({
 /** Nested section of an open Knowledge node: a bordered card without shadow. */
 export const nested = style({
   padding: '1rem',
-  border: '1px solid var(--line)',
+  border: `1px solid ${themeVars.line}`,
   borderRadius: '0',
-  background: 'var(--paper)',
+  background: themeVars.paper,
   boxShadow: 'none',
 });
 
-export const heading = style({ margin: '0 0 10px', font: '500 15px/1.5 var(--manuscript-serif, serif)' });
+export const heading = style({ margin: '0 0 10px', font: `500 15px/1.5 ${themeVars.manuscriptSerif}` });
 
 export const form = style({ display: 'grid', gap: '0.45rem', marginBlockStart: '12px' });
 
@@ -42,14 +43,14 @@ export const select = style({
   width: '100%',
   minHeight: '2.75rem',
   padding: '0.4rem',
-  border: '1px solid var(--input-border)',
+  border: `1px solid ${themeVars.inputBorder}`,
   borderRadius: '0.35rem',
-  color: 'var(--ink)',
-  background: 'var(--paper)',
+  color: themeVars.ink,
+  background: themeVars.paper,
   font: 'inherit',
 });
 
-export const summary = style({ minBlockSize: '36px', color: 'var(--muted)', fontSize: '11px' });
+export const summary = style({ minBlockSize: '36px', color: themeVars.muted, fontSize: '11px' });
 
 export const list = style({
   display: 'grid',
@@ -71,17 +72,17 @@ export const item = style({
   paddingBlock: '0.35rem',
   paddingInline: '0.65rem',
   textAlign: 'left',
-  border: '1px solid var(--input-border)',
+  border: `1px solid ${themeVars.inputBorder}`,
   borderRadius: '0.35rem',
-  color: 'var(--ink)',
-  background: 'var(--surface-subtle)',
+  color: themeVars.ink,
+  background: themeVars.surfaceSubtle,
   font: 'inherit',
   selectors: {
-    '&:hover:not(:disabled)': { background: 'var(--surface-hover)' },
+    '&:hover:not(:disabled)': { background: themeVars.surfaceHover },
   },
 });
 
-export const meta = style({ color: 'var(--muted)' });
+export const meta = style({ color: themeVars.muted });
 
 export const quote = style({ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' });
 

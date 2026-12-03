@@ -118,7 +118,7 @@ Desktop Reactの静的スタイルの構造と所有権。例外は下記と「�
 
 - `no-important-outside-media`: `.css.ts`の`!important`は`print`と`prefers-reduced-motion`のルール内だけ許可する。その他の`@media`内でも禁止する。
 - `no-global-style-in-components`: `globalStyle`はdocument base（`styles.css.ts`）、theme契約、CodeMirror内部（`editor/codemirror.css.ts`、`editor/terminology.css.ts`）、独立したOAuth entryだけに限定する。許可ファイルは`biome.json`のoverrideで除外し、増やす場合は設計正本の更新を要する。
-- `no-static-inline-style`: JSXの静的な`style={{ prop: value }}`を禁止する。実行時の値は型付きCSS変数（`[variable]: value`）で渡す。
+- `style/noInlineStyles`でJSXの静的なインラインスタイルを禁止する。実行時の値は型付きCSS変数で渡し、その代入箇所に値の由来を記した局所的な例外を置く。
 - `style/noRestrictedImports`: featureは他featureのCSSをimportしない。`app/src/ui`はfeatureのCSSをimportしない。共有が必要な造形は`ui`へ昇格する。
 - 変更ファイルは全体がBiomeの整形・lintを満たす（CI `biome-ci`）。個別のclass名・件数の文字列一致テストは追加しない。
 

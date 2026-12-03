@@ -150,7 +150,7 @@ function ScopeFields({
   const chapters = volume?.chapters ?? [];
   return (
     <div style={{ display: 'grid', gap: 8 }}>
-      {tree && <p style={{ margin: 0 }}>作品 {tree.title}</p>}
+      {tree !== null ? <p style={{ margin: 0 }}>作品 {tree.title}</p> : null}
       <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
         <legend>範囲</legend>
         {(['all', 'volume', 'chapter'] as const).map(value => (
@@ -488,22 +488,22 @@ function EpubPanel({ context, tree, treeError }: { context: BrowserModuleContext
         <input type="checkbox" checked={cover} onChange={event => setCover(event.target.checked)} />
         表紙を含める
       </label>
-      {cover && (
+      {cover ? (
         <label style={{ display: 'grid', gap: 4 }}>
           表紙パス
           <input style={fieldStyle()} value={coverPath} onChange={event => setCoverPath(event.target.value)} spellCheck={false} />
           <small>プロジェクトルート相対です。ファイルが無ければ表紙なしで出力します。</small>
         </label>
-      )}
+      ) : null}
       <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44 }}>
         <input type="checkbox" checked={appendix} onChange={event => setAppendix(event.target.checked)} />
         図鑑付録（登場人物・設定・場所）を含める
       </label>
-      {appendix && (
+      {appendix ? (
         <p role="status" style={{ margin: 0 }}>
           図鑑付録を含める設定です。本文とは別に付録の内容も確認してから渡してください。
         </p>
-      )}
+      ) : null}
       <button type="button" style={buttonStyle()} disabled={busy || empty} onClick={() => void download()}>
         {busy ? '書き出し中…' : 'EPUB をダウンロード'}
       </button>
@@ -617,7 +617,7 @@ function EpisodeMapPanel({ context, tree }: { context: BrowserModuleContext; tre
             削除
           </button>
         </div>
-        {selectedEpisode && (
+        {selectedEpisode !== null ? (
           <div style={{ display: 'grid', gap: 8, flex: 1 }}>
             <label>
               話数{' '}
@@ -732,7 +732,7 @@ function EpisodeMapPanel({ context, tree }: { context: BrowserModuleContext; tre
               </fieldset>
             )}
           </div>
-        )}
+        ) : null}
       </div>
       <button type="button" style={buttonStyle()} disabled={busy} onClick={() => void save()}>
         {busy ? '保存中…' : 'レビューに保存'}
@@ -840,7 +840,7 @@ function ShareLinksPanel({ context, tree }: { context: BrowserModuleContext; tre
       </p>
       <p style={{ margin: 0 }}>リンクが失効すると、以後のリンク経由の閲覧が止まります。読者がすでに保存したコピーは手元に残ります。</p>
       {!readerOrigin && <p role="status">公開読者サイトのHTTPS URLが未設定のため、配布用リンクを作成できません。</p>}
-      {revealed && (
+      {revealed !== null ? (
         <div style={{ border: '1px solid #547a40', padding: 10, overflowWrap: 'anywhere' }}>
           <p>
             <strong>発行提案中：{revealed.target}</strong>
@@ -855,7 +855,7 @@ function ShareLinksPanel({ context, tree }: { context: BrowserModuleContext; tre
             閉じる
           </button>
         </div>
-      )}
+      ) : null}
       <form
         onSubmit={event => {
           event.preventDefault();
@@ -863,7 +863,7 @@ function ShareLinksPanel({ context, tree }: { context: BrowserModuleContext; tre
         }}
         style={{ display: 'grid', gap: 8 }}
       >
-        {tree && <p style={{ margin: 0 }}>作品 {tree.title}</p>}
+        {tree !== null ? <p style={{ margin: 0 }}>作品 {tree.title}</p> : null}
         <label>
           範囲
           <select style={fieldStyle()} value={kind} onChange={event => setKind(event.target.value as typeof kind)}>
@@ -938,16 +938,16 @@ function ShareLinksPanel({ context, tree }: { context: BrowserModuleContext; tre
 function Status({ error, status }: { error: string; status: string }) {
   return (
     <>
-      {error && (
+      {error !== '' ? (
         <p role="alert" style={{ color: '#a41426', margin: 0 }}>
           {error}
         </p>
-      )}
-      {status && (
+      ) : null}
+      {status !== '' ? (
         <p role="status" style={{ margin: 0 }}>
           {status}
         </p>
-      )}
+      ) : null}
     </>
   );
 }
@@ -956,7 +956,7 @@ function SettingsView({ contributionId, context }: { contributionId: string; con
   const { tree, treeError } = usePublishingContext(context);
   return (
     <div style={{ display: 'grid', gap: 12, maxWidth: 960 }}>
-      {treeError && <Status error={treeError} status="" />}
+      {treeError !== '' ? <Status error={treeError} status="" /> : null}
       {contributionId.startsWith('publishing.export.') && (
         <ExportPanels contributionId={contributionId} context={context} tree={tree} treeError={treeError} />
       )}
@@ -1056,12 +1056,12 @@ function ShareReaderView({ source }: { source: PublicShareReaderSource }) {
           ))}
         </section>
       ))}
-      {scene && (
+      {scene !== null ? (
         <article style={{ whiteSpace: 'pre-wrap', borderTop: '1px solid #aaa', paddingTop: 16 }}>
           <h2>{scene.title}</h2>
           {scene.body}
         </article>
-      )}
+      ) : null}
       <Status error={error} status="" />
     </main>
   );

@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import type { PersistenceAnchorView } from '../api';
 import { Button } from '../ui/Button';
 import * as styles from './KnowledgeContextInspector.css';
@@ -45,23 +46,26 @@ export function KnowledgeEvidenceList({
   selectedEvidenceId: string;
   onOpenEvidence: (item: PersistenceAnchorView) => void;
 }) {
+  const uniqueElementId = useId();
   return (
-    <section className={styles.section} aria-labelledby="kci-evidence-heading">
+    <section className={styles.section} aria-labelledby={`${uniqueElementId}-kci-evidence-heading`}>
       <div className={styles.sectionHeading}>
         <div className={styles.headingCopy}>
           <p className={styles.kicker}>Text Anchor · 最大500件</p>
-          <h4 id="kci-evidence-heading" className={styles.headingTitle}>
+          <h4 id={`${uniqueElementId}-kci-evidence-heading`} className={styles.headingTitle}>
             根拠・引用
           </h4>
         </div>
         <span className={styles.count}>{items.length}件</span>
       </div>
-      {documentsLoading && (
+      {Boolean(documentsLoading) && (
         <p className={styles.loading} role="status">
           文書階層を照合しています。
         </p>
       )}
-      {documentsError && <p className={styles.statusNote}>文書階層を取得できませんでした。文書IDとRevisionを使って照合できます。</p>}
+      {Boolean(documentsError) && (
+        <p className={styles.statusNote}>文書階層を取得できませんでした。文書IDとRevisionを使って照合できます。</p>
+      )}
       {items.length === 0 ? (
         <p className={styles.empty}>このKnowledgeにリンクされた保存済み根拠はありません。</p>
       ) : (

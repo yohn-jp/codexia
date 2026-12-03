@@ -2,12 +2,12 @@
 // Local-only visual-review harness: canonical API + disposable PostgreSQL + seeded E2E data.
 import { spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const artifactDir = path.join(root, 'artifacts', 'ui-preview');
@@ -61,19 +61,35 @@ async function run(command, args, { env = process.env, inherit = false } = {}) {
       windowsHide: true,
     });
     if (!inherit) {
-      child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk; });
-      child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
+      child.stdout.setEncoding('utf8').on('data', chunk => {
+        stdout += chunk;
+      });
+      child.stderr.setEncoding('utf8').on('data', chunk => {
+        stderr += chunk;
+      });
     }
     child.once('error', reject);
-    child.once('close', code => code === 0 ? resolve(stdout) : reject(new Error(`${command} ${args.slice(0, 2).join(' ')} failed (${code ?? 'signal'})${inherit ? '' : `: ${[stdout.trim(), stderr.trim()].filter(Boolean).join('\n')}`}`)));
+    child.once('close', code =>
+      code === 0
+        ? resolve(stdout)
+        : reject(
+            new Error(
+              `${command} ${args.slice(0, 2).join(' ')} failed (${code ?? 'signal'})${inherit ? '' : `: ${[stdout.trim(), stderr.trim()].filter(Boolean).join('\n')}`}`,
+            ),
+          ),
+    );
   });
 }
 
 async function engineFor(preference) {
   const candidates = preference === 'auto' ? ['docker', 'podman'] : [preference];
   for (const command of candidates) {
-    try { await run(command, ['info']); return command; }
-    catch { /* Try the next installed, running engine. */ }
+    try {
+      await run(command, ['info']);
+      return command;
+    } catch {
+      /* Try the next installed, running engine. */
+    }
   }
   throw new Error('Start Docker Desktop or Podman first. UI preview needs an isolated disposable PostgreSQL 17 container.');
 }
@@ -88,10 +104,14 @@ async function build(profile) {
 }
 
 async function verifyBuild(profile) {
-  await Promise.all([
-    'packages/api/dist/server.js', 'packages/core/dist/index.js',
-    `profiles/${profile}/generated/browser.mjs`, `profiles/${profile}/generated/server.mjs`,
-  ].map(filename => readFile(path.join(root, filename))));
+  await Promise.all(
+    [
+      'packages/api/dist/server.js',
+      'packages/core/dist/index.js',
+      `profiles/${profile}/generated/browser.mjs`,
+      `profiles/${profile}/generated/server.mjs`,
+    ].map(filename => readFile(path.join(root, filename))),
+  );
 }
 
 async function waitForDatabase(connectionString) {
@@ -127,8 +147,11 @@ async function seedPreviewProject(fixture) {
   const headers = { Origin: origin, Authorization: `Bearer ${await fixture.issueOwnerAccessToken()}`, 'Content-Type': 'application/json' };
   async function create(endpoint, data) {
     const response = await fetch(new URL(endpoint, origin), {
-      method: 'POST', headers: { ...headers, 'Idempotency-Key': randomUUID() },
-      body: JSON.stringify(data), redirect: 'error', signal: AbortSignal.timeout(5000),
+      method: 'POST',
+      headers: { ...headers, 'Idempotency-Key': randomUUID() },
+      body: JSON.stringify(data),
+      redirect: 'error',
+      signal: AbortSignal.timeout(5000),
     });
     if (response.status !== 201) throw new Error(`Preview ${data.kind ?? 'project'} creation returned ${response.status}`);
     return response.json();
@@ -136,13 +159,25 @@ async function seedPreviewProject(fixture) {
   const { project } = await create('/api/v1/persistence/projects', { title: `UI Preview ${randomUUID()}` });
   const documents = `/api/v1/persistence/projects/${project.id}/documents`;
   const { document: volume } = await create(documents, { kind: 'volume', title: 'Volume One', orderKey: 'a', markdown: '' });
-  const { document: chapter } = await create(documents, { kind: 'chapter', parentId: volume.id, title: 'Chapter One', orderKey: 'a', markdown: '' });
+  const { document: chapter } = await create(documents, {
+    kind: 'chapter',
+    parentId: volume.id,
+    title: 'Chapter One',
+    orderKey: 'a',
+    markdown: '',
+  });
   const { document: scene } = await create(documents, {
-    kind: 'scene', parentId: chapter.id, title: 'Scene One', orderKey: 'a',
+    kind: 'scene',
+    parentId: chapter.id,
+    title: 'Scene One',
+    orderKey: 'a',
     markdown: '# Scene One\n\nThe first line of the story.\nBeacon Quay appears in this scene.\n',
   });
   await create(documents, {
-    kind: 'scene', parentId: chapter.id, title: 'Scene Two', orderKey: 'b',
+    kind: 'scene',
+    parentId: chapter.id,
+    title: 'Scene Two',
+    orderKey: 'b',
     markdown: '# Scene Two\n\nThe second line of the story.\nA submerged brass archive waits below Lantern Harbor.\n',
   });
   return { project, scene };
@@ -152,8 +187,11 @@ async function captureScreenshots(baseURL, { project, scene }, signInAuthorBrows
   const { chromium } = await import('@playwright/test');
   let browser;
   try {
-    try { browser = await chromium.launch({ channel: 'chrome', headless: true }); }
-    catch { browser = await chromium.launch({ headless: true }); }
+    try {
+      browser = await chromium.launch({ channel: 'chrome', headless: true });
+    } catch {
+      browser = await chromium.launch({ headless: true });
+    }
   } catch {
     throw new Error('Browser capture requires Chrome or Playwright Chromium. Install with: corepack pnpm exec playwright install chromium');
   }
@@ -183,7 +221,9 @@ async function captureScreenshots(baseURL, { project, scene }, signInAuthorBrows
             style.textContent = css;
             copiedLinks[i].replaceWith(style);
           }
-          copy.querySelectorAll('script,link[rel="modulepreload"],link[rel="preload"]').forEach(element => element.remove());
+          copy.querySelectorAll('script,link[rel="modulepreload"],link[rel="preload"]').forEach(element => {
+            element.remove();
+          });
           const base = document.createElement('base');
           base.href = location.origin + '/';
           copy.querySelector('head')?.prepend(base);
@@ -192,23 +232,37 @@ async function captureScreenshots(baseURL, { project, scene }, signInAuthorBrows
         if (html.includes(accessToken)) throw new Error(`${mode} visual snapshot unexpectedly contains an OAuth bearer`);
         await writeFile(path.join(artifactDir, 'snapshots', `${mode}.html`), html);
         htmlByMode[mode] = html;
-      } finally { await context.close(); }
+      } finally {
+        await context.close();
+      }
     }
-  } finally { await browser.close(); }
+  } finally {
+    await browser.close();
+  }
   return htmlByMode;
 }
 
 async function serveSnapshots(htmlByMode, baseURL, id) {
   const server = createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
-    if (request.method !== 'GET') { response.writeHead(405).end(); return; }
+    if (request.method !== 'GET') {
+      response.writeHead(405).end();
+      return;
+    }
     if (url.pathname === '/health') {
       response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ id }));
       return;
     }
     const mode = /^\/(desktop)\/$/u.exec(url.pathname)?.[1];
     if (mode && htmlByMode[mode]) {
-      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; script-src 'none'; connect-src 'none'; form-action 'none'; object-src 'none'" }).end(htmlByMode[mode]);
+      response
+        .writeHead(200, {
+          'content-type': 'text/html; charset=utf-8',
+          'cache-control': 'no-store',
+          'content-security-policy':
+            "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; script-src 'none'; connect-src 'none'; form-action 'none'; object-src 'none'",
+        })
+        .end(htmlByMode[mode]);
       return;
     }
     // Built, uncredentialed assets only; never proxy an API or a write method.
@@ -218,12 +272,17 @@ async function serveSnapshots(htmlByMode, baseURL, id) {
         if (!asset.ok) throw new Error('Asset unavailable');
         response.writeHead(200, { 'content-type': asset.headers.get('content-type') ?? 'application/octet-stream' });
         response.end(Buffer.from(await asset.arrayBuffer()));
-      } catch { response.writeHead(404).end(); }
+      } catch {
+        response.writeHead(404).end();
+      }
       return;
     }
     response.writeHead(404).end();
   });
-  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
   return { server, port: server.address().port };
 }
 
@@ -243,22 +302,40 @@ async function main() {
   let snapshotServer;
   let containerStarted = false;
   let stopRequested = false;
-  const requestStop = () => { stopRequested = true; };
+  const requestStop = () => {
+    stopRequested = true;
+  };
   process.once('SIGINT', requestStop);
   process.once('SIGTERM', requestStop);
   try {
     // Fail early if the expected host port is already in use, before building anything.
     const { createServer: createTcpServer } = await import('node:net');
     const probe = createTcpServer();
-    await new Promise((resolve, reject) => { probe.once('error', reject); probe.listen(options.port, '127.0.0.1', resolve); });
+    await new Promise((resolve, reject) => {
+      probe.once('error', reject);
+      probe.listen(options.port, '127.0.0.1', resolve);
+    });
     await new Promise(resolve => probe.close(resolve));
     if (!options.skipBuild) await build(options.profile);
     await verifyBuild(options.profile);
     console.log(`Starting disposable PostgreSQL 17 with ${engine}`);
     await run(engine, [
-      'run', '-d', '--rm', '--name', container, '--label', 'dev.codexia.purpose=ui-preview',
-      '-e', 'POSTGRES_USER=codexia', '-e', `POSTGRES_PASSWORD=${password}`,
-      '-e', `POSTGRES_DB=${databaseName}`, '-p', '127.0.0.1::5432', 'postgres:17',
+      'run',
+      '-d',
+      '--rm',
+      '--name',
+      container,
+      '--label',
+      'dev.codexia.purpose=ui-preview',
+      '-e',
+      'POSTGRES_USER=codexia',
+      '-e',
+      `POSTGRES_PASSWORD=${password}`,
+      '-e',
+      `POSTGRES_DB=${databaseName}`,
+      '-p',
+      '127.0.0.1::5432',
+      'postgres:17',
     ]);
     containerStarted = true;
     const databasePort = parsePublishedPort(await run(engine, ['port', container, '5432/tcp']));
@@ -294,11 +371,17 @@ async function main() {
     try {
       await fixture?.close();
     } finally {
-      if (containerStarted) await run(engine, ['stop', '--time', '3', container]).catch(error => console.error('Remove preview container manually:', container, error.message));
+      if (containerStarted)
+        await run(engine, ['stop', '--time', '3', container]).catch(error =>
+          console.error('Remove preview container manually:', container, error.message),
+        );
     }
   }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main().catch(error => { console.error(`UI preview failed: ${error?.message ?? error}`); process.exitCode = 1; });
+  main().catch(error => {
+    console.error(`UI preview failed: ${error?.message ?? error}`);
+    process.exitCode = 1;
+  });
 }

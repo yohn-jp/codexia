@@ -1,4 +1,3 @@
-
 const requiredSettings = Object.freeze([
   ['VITE_CODEXIA_OAUTH_ISSUER', 'OAuth issuer'],
   ['VITE_CODEXIA_OAUTH_CLIENT_ID', 'OAuth client ID'],
@@ -15,8 +14,11 @@ function configured(value) {
 
 function trustedWebUrl(value, label) {
   let parsed;
-  try { parsed = new URL(value); }
-  catch { throw new Error(`${label} must be an absolute HTTPS URL.`); }
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error(`${label} must be an absolute HTTPS URL.`);
+  }
   const loopbackHttp = parsed.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname);
   if ((parsed.protocol !== 'https:' && !loopbackHttp) || !parsed.hostname || parsed.username || parsed.password || parsed.hash) {
     throw new Error(`${label} must be an absolute HTTPS URL without credentials or a fragment.`);
@@ -78,8 +80,11 @@ export function parsePublicFrontendConfigIdentity(serialized) {
   const invalid = () => new Error('Invalid public frontend configuration identity');
   if (typeof serialized !== 'string' || serialized.length > 4096) throw invalid();
   let value;
-  try { value = JSON.parse(serialized); }
-  catch { throw invalid(); }
+  try {
+    value = JSON.parse(serialized);
+  } catch {
+    throw invalid();
+  }
   if (!value || ![configFormat, legacyConfigFormat].includes(value.format)) throw invalid();
   const { format } = value;
   if (value.settings === null) {
@@ -87,8 +92,13 @@ export function parsePublicFrontendConfigIdentity(serialized) {
     return null;
   }
   const settings = value.settings;
-  if (!settings || typeof settings !== 'object' || Array.isArray(settings) ||
-      !Array.isArray(settings.scopes) || !settings.scopes.every(scope => typeof scope === 'string')) {
+  if (
+    !settings ||
+    typeof settings !== 'object' ||
+    Array.isArray(settings) ||
+    !Array.isArray(settings.scopes) ||
+    !settings.scopes.every(scope => typeof scope === 'string')
+  ) {
     throw invalid();
   }
   let publicConfig;
@@ -102,12 +112,18 @@ export function parsePublicFrontendConfigIdentity(serialized) {
     });
     if (publicConfig && format === legacyConfigFormat) {
       const { mobileRedirectUri } = settings;
-      if (typeof mobileRedirectUri !== 'string' || mobileRedirectUri !== mobileRedirectUri.trim() ||
-          trustedWebUrl(mobileRedirectUri, 'Mobile redirect URI').origin !== new URL(publicConfig.issuer).origin) throw invalid();
+      if (
+        typeof mobileRedirectUri !== 'string' ||
+        mobileRedirectUri !== mobileRedirectUri.trim() ||
+        trustedWebUrl(mobileRedirectUri, 'Mobile redirect URI').origin !== new URL(publicConfig.issuer).origin
+      )
+        throw invalid();
       const { scopes, ...desktopConfig } = publicConfig;
       publicConfig = { ...desktopConfig, mobileRedirectUri, scopes };
     }
-  } catch { throw invalid(); }
+  } catch {
+    throw invalid();
+  }
   if (!publicConfig || JSON.stringify({ format, settings: publicConfig }) !== serialized) throw invalid();
   return publicConfig;
 }
@@ -115,15 +131,23 @@ export function parsePublicFrontendConfigIdentity(serialized) {
 /** Reject promotion or release artifacts that were built with different public OAuth settings. */
 export function assertFrontendOAuthConfigIdentity(identity, env = process.env) {
   const expected = frontendOAuthConfigIdentity(env);
-  if (!identity || typeof identity !== 'object' || Array.isArray(identity) ||
-      typeof identity.oauthConfigIdentity !== 'string' || identity.oauthConfigIdentity !== expected) {
+  if (
+    !identity ||
+    typeof identity !== 'object' ||
+    Array.isArray(identity) ||
+    typeof identity.oauthConfigIdentity !== 'string' ||
+    identity.oauthConfigIdentity !== expected
+  ) {
     throw new Error('Frontend artifact OAuth configuration does not match the current public settings.');
   }
-  if (env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY !== undefined &&
-      (identity.deploymentConfigIdentity !== env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY ||
-        !((identity.deploymentConfigMode === 'candidate' &&
-          env.CODEXIA_DEPLOYMENT_CONFIG_MODE === 'repository') ||
-          identity.deploymentConfigMode === env.CODEXIA_DEPLOYMENT_CONFIG_MODE))) {
+  if (
+    env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY !== undefined &&
+    (identity.deploymentConfigIdentity !== env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY ||
+      !(
+        (identity.deploymentConfigMode === 'candidate' && env.CODEXIA_DEPLOYMENT_CONFIG_MODE === 'repository') ||
+        identity.deploymentConfigMode === env.CODEXIA_DEPLOYMENT_CONFIG_MODE
+      ))
+  ) {
     throw new Error('Frontend artifact deployment configuration does not match the verified repository settings');
   }
   return identity;

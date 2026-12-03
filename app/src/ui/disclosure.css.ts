@@ -1,13 +1,16 @@
-import { style } from '@vanilla-extract/css';
+import { createVar, style } from '@vanilla-extract/css';
+import { themeVars } from '../theme.css';
+
+export const authoringControlHeight = createVar('authoring-control-height');
 
 /** Summary row for native `<details>`; the +/− marker reflects the open state. */
 export const disclosureSummary = style({
   display: 'flex',
   alignItems: 'center',
-  minBlockSize: 'var(--authoring-control-height, 2.75rem)',
+  minBlockSize: authoringControlHeight,
   paddingBlock: '0.3rem',
   paddingInline: '0.4rem',
-  color: 'var(--muted)',
+  color: themeVars.muted,
   cursor: 'pointer',
   fontSize: '0.8rem',
   selectors: {

@@ -16,8 +16,9 @@ test('omitted and explicit Core profiles build the API and browser with a Core r
     const commands = createRootBuildCommands(selection, core);
     const app = commands.findIndex(({ args }) => args.includes('@codexia/app'));
     const api = commands.findIndex(({ args }) => args.includes('@codexia/api...'));
-    const registry = commands.findIndex(({ args }) =>
-      args.some(argument => path.basename(argument) === 'profile-build.mjs') && args.includes('core'));
+    const registry = commands.findIndex(
+      ({ args }) => args.some(argument => path.basename(argument) === 'profile-build.mjs') && args.includes('core'),
+    );
     const runtime = commands.findIndex(({ args }) => args.includes('@codexia/module-runtime'));
     assert.ok(runtime >= 0 && runtime === api && runtime < registry && registry < app);
     assert.ok(commands[runtime].args.includes('--recursive') && commands[runtime].args.includes('--sort'));
@@ -29,8 +30,10 @@ test('omitted and explicit Core profiles build the API and browser with a Core r
 test('Full root builds keep the existing workspace graph', () => {
   assert.equal(packageManifest.scripts.build, 'node scripts/build/root.mjs');
   assert.equal(typeof packageManifest.scripts['build:workspace'], 'string');
-  assert.deepEqual(createRootBuildCommands('full'), [{
-    command: 'pnpm',
-    args: ['run', 'build:workspace'],
-  }]);
+  assert.deepEqual(createRootBuildCommands('full'), [
+    {
+      command: 'pnpm',
+      args: ['run', 'build:workspace'],
+    },
+  ]);
 });
