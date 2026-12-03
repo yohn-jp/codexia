@@ -21,7 +21,7 @@ STATEMENT: >>>
 
 **種別: 正本・規範的な検証契約。** 所有領域は配備状態遷移に対する検証義務の全量と証拠境界。対象読者は配備設計者、実装者、検証・CI担当者、運用受入担当者。本書は製品仕様そのものを定義し直さない。[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 本番Deploymentライフサイクル] のM/H/D/A/B/F/T状態軸、R0〜R8（R7廃止）、成功段階と経路優先順位が最上位。初回・更新・Backup・復旧の詳細はそれぞれ [LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初回配備]、[LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 互換更新]、[LINK: DOC-DEPLOYMENT-BACKUP, Backup]、[LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 復旧引き渡し] が所有する。本書はそれらの適合性を確認する独立した検証義務の対応表である。
 
-[LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, テスト設計] が独立性と証明の配置を、[LINK: DOC-VERIFICATION-CI-CD, CI/CD] が実行DAG、選択、証拠、認定を所有する。既存のR0〜R8制御、Ansible、Backup Producer、Auth、systemd/Podman、Go CTLをXState等へ置換する判断は本書に含めない。新たなDeployment Controller、状態台帳、旧Cutover経路を導入しない。
+[LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, テスト設計] が独立性と証明の配置を、[LINK: DOC-VERIFICATION-CI-CD, CI/CD] が実行DAG、選択、証拠、認定を所有する。既存のR0〜R8制御、Ansible、Backup Producer、Auth、systemd/Podman、ローカルBootstrapをXState等へ置換する判断は本書に含めない。新たなDeployment Controller、状態台帳、旧Cutover経路を導入しない。
 
 **設計の完了と実装・検証の完了は別である。** 本書のケース全量は採用すべき規範的目標であり、現在のCIがすべて実装・合格しているという主張ではない。今回の変更はWorkflow、テスト実装、検証結果、実VMの受入を変更しない。実装移行までは既存のApp/Auth二レーンを削除・省略せず、移行時に同等以上の証明を示す。
 <<<

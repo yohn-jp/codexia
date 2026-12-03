@@ -1,6 +1,6 @@
 ---
 # Install the management Tunnel connector (stage `connector`). Runs once the approved Cloudflare IaC exists and its
-# connector credential was handed over through a private extra-vars file; it replaces the retired CTL installation.
+# connector credential was handed over through a private extra-vars file; it is the only connector installation path.
 # Existing non-matching files stop the stage before replacement. The credential is never logged.
 - name: Require explicit approval and the pinned connector inputs
   ansible.builtin.assert:

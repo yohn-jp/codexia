@@ -12,9 +12,9 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 0d65e73cc7c014d75715339afeedbd78
 STATEMENT: >>>
-**採用済み・未導入の新依存方針:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] に従い、専用VM上のNode.js/TypeScript Bootstrap、公式Cloudflare `cf`、OpenTofuとCloudflare Providerを新たなターゲット依存として選定する。本書の既存Go/codexiactl・cf runtime・自動Release欄の版と採用表示は**現行実装の棚卸し（新設計では撤去対象）**として保持する。IaC基盤で固定した版と、未導入の候補版は末尾の「ローカルBootstrap・OpenTofu依存」に記録する。候補は未導入であり、Ubuntu 26.04実機での導入結果は実装PRで確定する。
+**採用済み・未導入の新依存方針:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] に従い、専用VM上のNode.js/TypeScript Bootstrap、公式Cloudflare `cf`、OpenTofuとCloudflare Providerを新たなターゲット依存として選定する。旧Go製`codexiactl`とそのGo直接依存・開発ツール・自動Releaseの欄はPhase Eで撤去済みであり、Go toolchain・`go.mod`・`go.sum`はリポジトリに存在しない。IaC基盤で固定した版と、未導入の候補版は末尾の「ローカルBootstrap・OpenTofu依存」に記録する。候補は未導入であり、Ubuntu 26.04実機での導入結果は実装PRで確定する。
 
-**種別: 維持管理する依存台帳。** [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 外部ライブラリ選定規約]の補助文書。実際のインストール版・integrityの機械的正本は各`package.json`、`pnpm-lock.yaml`、Nativeの`package-lock.json`、SwiftPM指定、`go.mod`と`go.sum`、Ansible要件、Actions参照およびOCI digestであり、本書は採用理由・例外・更新時の検証責務を管理する。設計の正本は[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム設計]と[LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 選定規約]。依存宣言が変更されるPRは本台帳も更新し、実装／設計のずれを放置しない。
+**種別: 維持管理する依存台帳。** [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 外部ライブラリ選定規約]の補助文書。実際のインストール版・integrityの機械的正本は各`package.json`、`pnpm-lock.yaml`、Nativeの`package-lock.json`、SwiftPM指定、Ansible要件、Actions参照およびOCI digestであり、本書は採用理由・例外・更新時の検証責務を管理する。設計の正本は[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム設計]と[LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 選定規約]。依存宣言が変更されるPRは本台帳も更新し、実装／設計のずれを放置しない。
 
 以下の値は**直接依存のマニフェスト指定**であり、npmレジストリの最新安定版とは限らない。`^`と`~`はSemVer範囲指定、数値のみはマニフェストの厳密指定である。いずれもlockfileは実際の依存ツリーを固定する。`workspace:*`、`file:`、推移依存は下表の外で管理する。検査対象には`edge/frontend`の独立したnpm lockfile、SwiftPM、Python、GitHub Actions、OCIも含める。
 
@@ -241,7 +241,6 @@ STATEMENT: >>>
 | 対象 | 宣言・実装の基準 | 分類／更新条件 |
 | --- | --- | --- |
 | Node.js | root `engines.node >=24`、Verifyでは`24.22.3`、Backend OCIはNode 24 digest固定 | **連動**: 実行版・型定義・CIイメージ・本番OCIを別々に更新しない。Node 26への移行を承認し実証した後で`@types/node` 26へ進む |
-| Go | `cmd/codexiactl/go.mod` の `1.27.4`。Verify とタグ配布が `actions/setup-go` `v7.1.0` で同じ宣言を使用 | **採用**: Linux amd64 の独立した初回配備用バイナリ。race test、vet、CGO 無効の build、リリース provenance を確認 |
 | Swift OpenAPI Generator | `ios/CodexiaTransport/Package.resolved`: generator `1.14.4`, runtime `1.13.4`, URLSession `1.4.0` | **連動**: TypeSpec由来のOpenAPI 3.1から全operation IDを照合し、再生成、Swift契約テスト、Simulatorを確認 |
 | Swift HTTP Types | `ios/CodexiaEditor`・`ios/CodexiaTransport` の exact `1.8.0`、SwiftPM 3箇所で同じ revision | **連動**: OpenAPI runtime/generatorとの型互換、Swift contract・Simulatorの受入が必要。独立して旧版に戻さない |
 | Swift Crypto | `ios/CodexiaEditor/Package.swift` Linux用 exact `5.2.0` | **連動**: Swift 6.2以上が前提。CryptographyおよびLinux Swift test、`Package.resolved` の依存閉包を検査。iOSのCryptoKitへ二重導入しない |
@@ -261,62 +260,6 @@ STATEMENT: >>>
 | Encrypted restore drill tools | `packages/persistence-postgres/tests/db-contract/toolchain.json`: Podman stable OCI digest, age 1.3.2 archive SHA-256 | **契約検証用**: synthetic artifactをage v2形式で暗号化し、network-isolated Podman targetへ復元。production credentialは使用しない |
 <<<
 
-[[SECTION]]
-MID: 668fc4474dc464f645ce5f28fc7d2ca9
-UID: DOC-ARCHITECTURE-DEPENDENCY-INVENTORY-codexiactl-の-go-直接依存
-TITLE: codexiactl の Go 直接依存
-
-[TEXT]
-MID: 0f01b17a8960e72cd3aceb9a685f7f6b
-STATEMENT: >>>
-`cmd/codexiactl/go.mod` と `go.sum` が Go モジュールの版と検証チェックサムを保持する。Cloudflare の実行時依存は公式 `cf 1.0.0-rc.7`、Node.js `24.22.3`、`cloudflared 2026.11.0` を実装候補とする。配布元と固定チェックサムを検証し、認証と API/SSH の実サービス適格性を確認した版を配備・公開に使う。
-
-| モジュール | バージョン | 用途と更新時の確認 |
-| --- | --- | --- |
-| `github.com/google/go-github/v93` | `v93.0.0` | GitHub REST の型付きクライアント。Environment 保護、run/attempt/Artifact の出所照合、リダイレクト時の認証分離を確認 |
-| `github.com/cloudflare/cloudflare-go/v7` | `v7.15.0` | Apache-2.0。既存の型付き REST SDK。公式 cf が所有する認証・資格発行と分離し、検証済み限定 API 資格で利用する。重複 transport は撤去し、cf/cloudflared の実適格性と SDK 操作の schema・権限を検証 |
-| `golang.org/x/oauth2` | `v0.38.0` | GitHub App Device Flow。拒否、ポーリング、失効と安全停止を確認 |
-| `golang.org/x/crypto` | `v0.59.0` | OpenSSH の Ed25519 形式と GitHub Environment Secret の Libsodium 互換 sealed box |
-| `golang.org/x/sys` | `v0.50.0` | Linux ファイル操作とローカル排他。既存ファイルの所有権、モード、symlink 拒否を確認 |
-| `golang.org/x/term` | `v0.48.0` | TTY 専用の非表示端末入力。非対話実行と機械向け出力からの分離を確認 |
-| `filippo.io/age` | `v1.3.2` | Owner Setup Grant の既存 age envelope。受取人の照合と一時鍵を確認 |
-| `charm.land/huh/v2` | `v2.0.3` | MIT。非秘密フォーム・選択。明示 TTY、Context、拒否・中断・既定値、line mode との意味同等性を検証 |
-| `charm.land/lipgloss/v2` | `v2.1.1` | MIT。共通表示・style。端末 capability、狭幅、色なし、機械出力との分離を検証 |
-| `charm.land/bubbletea/v2` | `v2.1.3` | **更新保留**: 最新v2.2.0。go.mod・go.sumの全依存閉包とCLIのTTY/EOF・キャンセル・背景色・狭幅レンダリングをまとめて検証する。MITライセンス |
-
-Huh v2.0.3 の宣言は Bubble Tea v2.0.2、Bubbles v2.0.0、Lip Gloss v2.0.1。
-解決版は Bubble Tea v2.1.3、Bubbles v2.0.0、Lip Gloss v2.1.1。
-Bubbles は推移依存として扱い、秘密入力と TTY の境界には既存の `golang.org/x/term` を使う。
-<<<
-
-[[/SECTION]]
-
-[[/SECTION]]
-
-[[SECTION]]
-MID: 9d4fd21eaf244529990e7a4c4bf6932f
-UID: DOC-ARCHITECTURE-DEPENDENCY-INVENTORY-go-quality-toolchain
-TITLE: CodexiaCTL の Go 開発依存・ツール
-
-[TEXT]
-MID: 4f74267ac14a4b5b927a0b5861ee8d33
-STATEMENT: >>>
-[LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY-go-engineering, Go 開発基盤の選定] に従い、テスト専用 module の宣言版と checksum は `cmd/codexiactl/go.mod` と `go.sum` で管理する。Linux amd64 の linter アーカイブは `cmd/codexiactl/quality-toolchain.json` に版と SHA-256 を固定する。実行時の直接依存は前節を参照する。
-
-| 対象 | 版 | 分類・更新時の責務 |
-| --- | --- | --- |
-| `github.com/stretchr/testify` | v1.12.1 (MIT) | テスト専用、`assert`/`require`。objx、yaml 等の実解決閉包を確認。`go.mod`/`go.sum` を実装と同期し、通常 build の import graph から除外 |
-| `github.com/google/go-cmp` | v0.7.0 (BSD-3-Clause) | テスト専用、構造差分。既存 go-github の依存と同じ解決版を共有。直接 import を追加する際に manifest を同期 |
-| `golangci-lint` | v2.15.0 (GPL-3.0) | Go 1.27.0 でビルドされた公式 Linux amd64 配布物。版と digest の検証、設定 schema、実行時間、ライセンス条件の確認を `codexiactl-linux` の更新条件とする |
-| `gofumpt` | v0.12.0 | golangci-lint に内包。独立インストール・別設定を設けない |
-| `goimports` | x/tools v0.52.0 相当 | 同上。独立インストールしない |
-| `govulncheck` | 安定版・固定版は適格性確認時に確定 | 条件付き開発専用。公式配布又は別 module による固定ビルド、checksum、DB freshness、検出/失敗の区別、Go 対応を確認 |
-| Go 標準 testing / synctest / fstest / httptest / fuzz / race | 現行 Go 1.27.4 | module 追加不要。対応機能は同じ Go toolchain で実行 |
-| GoMock・Cobra | 非採用 | 依存・生成ツールを追加しない。再評価条件は選定正本に従う |
-
-Go module の直接依存・推移依存は `go.mod` と `go.sum`、Go の解決結果で管理する。ツールの版・配布 digest は [LINK: DOC-VERIFICATION-CI-CD-go-quality-gate, Go quality gate] の機械的な固定入力を正本とし、CI/リリースの双方で再利用する。Go 更新と分析ツール更新は対応 Go 版・解析結果を連動確認する。テスト専用依存・独立ツールは製品の配布バイナリに含めない。
-<<<
-
 [[/SECTION]]
 
 [[SECTION]]
@@ -333,7 +276,7 @@ STATEMENT: >>>
 | --- | --- | --- |
 | OpenTofu | `1.13.11`（MPL-2.0、静的Go実行ファイル。linux_amd64） | **固定（IaC基盤）**: 公式release tar.gzのsha256をmanifestで固定し、展開した `tofu` のsha256も固定する。署名はGPG（fingerprint `E3E6E43D84CB852EADB0051D0C0AF313E5FD9F80`）とSigstore（証明書identityはRelease workflowの `refs/heads/v1.13`）の二系統。GPGと、Fulcio・Rekor・TUFのcosign検証（固定版cosign `v3.1.6`、sha256 `318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6`）をネットワーク可能なRelease構築で `--require-full` により完了させる。Terraform CLIは使わない |
 | `cloudflare/cloudflare` Provider | `5.29.0`（Apache-2.0） | **固定（IaC基盤）**: 公式release zip（sha256 `800cf3c99cb3a40132eb73295cea67b99b8133162e464de58775332854b41a41`）をファイルシステムミラーから導入し、`.terraform.lock.hcl` の `h1:` で再現性を担保する。署名者のfingerprint `5251A4978B9A4CD40C865BC3C76001609EE3B136` の公開鍵は、Terraform RegistryとOpenTofu Registryの公式APIが返す同一の鍵をコミットし、配布物の署名と照合する。`.terraform.lock.hcl` の `h1:` はOpenTofuの `providers lock -fs-mirror` の再計算値と照合する |
-| Cloudflare CLI `cf` | npm `cf@1.0.0-rc.7`（MIT OR Apache-2.0、`cloudflare/cf`、provenance付き） | release candidate例外は運用者がPR 1145の最終判断で承認済み（記録: `deploy/opentofu/supply/cf-approval.json`）。承認は供給網検証の代替ではなく、registry署名・provenance署名と発行者identity・Sigstore/Rekor/TUF の検証が成立しなければ起動しない。依存に `miniflare` のbetaを含む。固定値は `package.json`・lock・SRI（`sha512-UE+XKdKo6ka2G/Du+B/ei6RyCBB3Tiy8170My9f8+0/ql52p4G1TOKHDLRYYTDmb4i1fNbYFkPkC6rUikLfxZg==`）・SHA-256を `cf-runtime.mjs` と旧CTL（`cmd/codexiactl/cloudflare_runtime.go`、`assets/cf-runtime/`）で同一にし、旧CTLはPhase Eの撤去まで同一性を保つ。実Cloudflareでの認証・権限受入はPhase Fで閉じるまで本番経路に固定しない |
+| Cloudflare CLI `cf` | npm `cf@1.0.0-rc.7`（MIT OR Apache-2.0、`cloudflare/cf`、provenance付き） | release candidate例外は運用者がPR 1145の最終判断で承認済み（記録: `deploy/opentofu/supply/cf-approval.json`）。承認は供給網検証の代替ではなく、registry署名・provenance署名と発行者identity・Sigstore/Rekor/TUF の検証が成立しなければ起動しない。依存に `miniflare` のbetaを含む。固定値は `package.json`・lock（`deploy/opentofu/supply/cf-runtime/`）・SRI（`sha512-UE+XKdKo6ka2G/Du+B/ei6RyCBB3Tiy8170My9f8+0/ql52p4G1TOKHDLRYYTDmb4i1fNbYFkPkC6rUikLfxZg==`）・SHA-256を `cf-runtime.mjs` が単一の正規実装として保持する。実Cloudflareでの認証・権限受入はPhase Fで閉じるまで本番経路に固定しない |
 | Node.js | `24.23.0`（MIT） | **連動**: 既存のNode 24系・`cf` の `engines` と整合。Node 26への移行は承認と実証後に別PRで行う。公式SHASUMSの署名で固定 |
 | TypeScript | `7.0.2` | **連動**: 既存のrepo固定と一致 |
 | ansible-core / Mitogen | `2.22.1`（Python 3.13以上）または既存`2.21.x` / `0.3.55` | **制約**: Python runtimeと現行CI（一部3.12）を整合してから更新する。`deploy/ansible/requirements.txt` にはhashがなく既存の他のPython lockより弱い。実host経路は未確認 |

@@ -13,7 +13,7 @@
  */
 import { CfRuntimeError, parseCfJson } from './cf-runtime.mjs';
 
-/** Official cf scopes permitted for login (mirrors cmd/codexiactl cfReadScopes / cfWriteScopes). */
+/** Official cf scopes permitted for login. */
 export const CF_READ_SCOPES = Object.freeze([
   'access-app.read', 'access-idp.read', 'access-org.read', 'access-policy.read', 'access-service-token.read',
   'account:read', 'argotunnel.read', 'dns.read', 'workers-routes.read', 'workers-scripts.read', 'zone:read',

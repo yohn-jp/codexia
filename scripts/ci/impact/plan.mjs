@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BROWSER_SHARDS, CONFORMANCE_TASKS, PROFILES, TYPECHECK_TARGETS, VERIFICATION_GROUPS, VERIFICATION_TASKS, WORKSPACES, isOpenApiGenerationInput, isFastifyGenerationInput } from './contract.mjs';
 import { createWorkspaceGraph } from './workspace-graph.mjs';
-import { CODEXIACTL_SPECIFICATIONS, ROOT_VERIFICATION_DOCUMENTS, UX_PROJECTION_DOCUMENTS, isDesignProjectionModel, isNonExecutableDocumentation, isRequirementsTraceInput, taskGroup, taskWorkflowJob } from '../evidence/task-inputs.mjs';
+import { ROOT_VERIFICATION_DOCUMENTS, UX_PROJECTION_DOCUMENTS, isDesignProjectionModel, isNonExecutableDocumentation, isRequirementsTraceInput, taskGroup, taskWorkflowJob } from '../evidence/task-inputs.mjs';
 
 export const FULL_MODEL_OCI_PATHS = Object.freeze([
   'scripts/shared/python-env.sh',
@@ -95,14 +95,12 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   '.github/workflows/ansible-host.yml',
   '.github/workflows/backend-deployment-handoff.yml',
   '.github/workflows/deployment-config.yml',
-  '.github/workflows/publish-codexiactl.yml',
   '.github/workflows/bootstrap-release.yml',
   'scripts/release/bootstrap/assemble-release.mjs',
   'scripts/release/bootstrap/resolve-certificate.mjs',
   '.github/workflows/push-backup.yml',
   '.github/workflows/push-host.yml',
   '.github/workflows/repository-audit.yml',
-  'cmd/codexiactl/assets/codexia-cloudflared.service',
   'deploy/ansible/codexia-api-gate',
   'deploy/ansible/codexia-api-gate.sudoers.j2',
   'deploy/ansible/prepare-api-gate.yml',
@@ -302,7 +300,6 @@ function isChangedPath(file) {
 const operationalRootPaths = new Set(OPERATIONAL_ROOT_PATHS);
 export const OPERATIONAL_ROOT_PREFIXES = Object.freeze(['scripts/ci/dashboard/', 'scripts/pages-ui/', 'scripts/ux-simulator/', 'scripts/audit/']);
 const uxProjectionDocuments = new Set(UX_PROJECTION_DOCUMENTS);
-const codexiactlSpecifications = new Set(CODEXIACTL_SPECIFICATIONS);
 const DB_CONTRACT_SOURCE_PATHS = new Set([
   'docs/architecture/POSTGRES-CONTRACT-VERIFICATION.sdoc',
   'docs/architecture/DATABASE-DETAIL-CONTRACT.sdoc',
@@ -355,17 +352,6 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
     if (!isChangedPath(file)) { full = true; break; }
     // The official product site has its own static-only CI and no application inputs.
     if (file === '.github/workflows/product-site.yml' || file.startsWith('edge/product-site/')) continue;
-    if (file.startsWith('cmd/codexiactl/') || file === 'scripts/ci/execution/verify-codexiactl.sh') {
-      add('codexiactl-linux');
-      if (isRequirementsTraceInput(file)) add('requirements-trace');
-      if (file === 'cmd/codexiactl/release-contract.json' || operationalRootPaths.has(file)) add('unit-root');
-      continue;
-    }
-    if (codexiactlSpecifications.has(file) || file === 'deploy/product-contract.json' ||
-        /^deploy\/cloudflare\/[^/]+\.json$/u.test(file) ||
-        /^\.github\/workflows\/(?:production-bootstrap|production-preflight|frontend-release|publish-codexiactl)\.yml$/u.test(file)) {
-      add('codexiactl-linux');
-    }
     if (isRequirementsTraceInput(file) || HTTP_CONTRACT_ROUTE_SOURCE_PATHS.has(file)) add('requirements-trace');
     const conformanceTask = Object.entries(CONFORMANCE_TASKS).find(([, entry]) => file.startsWith(`${path.dirname(entry)}/`));
     if (conformanceTask) {

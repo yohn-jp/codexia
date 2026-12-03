@@ -13,9 +13,9 @@ import { constants as fsConstants } from 'node:fs';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-/** Pinned official cf release (cmd/codexiactl/cloudflare_runtime.go cfCLIVersion). */
+/** Pinned official cf release (approval record: deploy/opentofu/supply/cf-approval.json). */
 export const CF_PINNED_VERSION = '1.0.0-rc.7';
-/** SHA-256 of the committed package.json and package-lock.json (same values as the Go pins). */
+/** SHA-256 of the committed deploy/opentofu/supply/cf-runtime package.json and package-lock.json. */
 export const CF_NPM_MANIFEST_SHA256 = '63fa2d9f3811fe5eec653a6f63aa618d4129ab380d573bdd73b7484425c4ec70';
 export const CF_NPM_LOCK_SHA256 = 'd305516b2d2372841d1b047d8497f538059a40ff1a5f3891ac3cb5979e221631';
 /** Integrity of the `cf` package tarball itself. */

@@ -9,7 +9,6 @@ on:
       - deploy/backup/**
       - deploy/quadlet/**
       - deploy/systemd/**
-      - cmd/codexiactl/assets/codexia-cloudflared.service
       - deploy/postgres/**
       - deploy/opentofu/**
       - scripts/infrastructure/opentofu/**
@@ -17,7 +16,6 @@ on:
       - scripts/deployment/engine/**
       - scripts/deployment/local/**
       - scripts/verification/infrastructure/cf-runtime-acceptance.mjs
-      - cmd/codexiactl/assets/cf-runtime/**
       - .github/workflows/deployment-config.yml
   push:
     branches: [main]
@@ -27,7 +25,6 @@ on:
       - deploy/backup/**
       - deploy/quadlet/**
       - deploy/systemd/**
-      - cmd/codexiactl/assets/codexia-cloudflared.service
       - deploy/postgres/**
       - deploy/opentofu/**
       - scripts/infrastructure/opentofu/**
@@ -35,7 +32,6 @@ on:
       - scripts/deployment/engine/**
       - scripts/deployment/local/**
       - scripts/verification/infrastructure/cf-runtime-acceptance.mjs
-      - cmd/codexiactl/assets/cf-runtime/**
       - .github/workflows/deployment-config.yml
 permissions:
   contents: read
