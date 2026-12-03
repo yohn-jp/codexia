@@ -108,7 +108,7 @@ async function fetchApiRequest(path: string, init: RequestInit, policy: ApiTrans
     headers,
     credentials: 'same-origin',
   });
-  if (response.status === 401 && sentUnder === authenticationEpoch) authenticationLossReceiver?.({ path });
+  if (policy.auth === 'api' && response.status === 401 && sentUnder === authenticationEpoch) authenticationLossReceiver?.({ path });
   return response;
 }
 
