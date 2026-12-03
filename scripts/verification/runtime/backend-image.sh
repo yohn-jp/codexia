@@ -122,7 +122,7 @@ desktop_status="${desktop_response##*$'\n'}"
 # Materialize two real snapshots with the author API before simulating an older
 # projection epoch on the disposable database. Both must be safe to inspect
 # using the exact dedicated read-only updater role, including a mismatched one.
-projects="$("$engine" exec "$oidc_container" node /fixture/fixture.mjs backend-smoke "$OCI_AUTH_WEB_CLIENT" "$oci_owner_subject" | node --input-type=module -e '
+projects="$("$engine" exec "$oidc_container" node /fixture/fixture.mjs backend-smoke "$OCI_AUTH_IOS_CLIENT" "$oci_owner_subject" | node --input-type=module -e '
   import assert from "node:assert/strict";
   import { readFileSync } from "node:fs";
   const {legacyProject,incompatibleProject} = JSON.parse(readFileSync(0, "utf8"));
