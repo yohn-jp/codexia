@@ -328,8 +328,9 @@ jobs:
           CODEXIA_CI_HTTP_CONFORMANCE_SETUP: ${{ steps.http_conformance_setup.outcome }}
           CODEXIA_CI_MCP_CONFORMANCE_SETUP: ${{ steps.mcp_conformance_setup.outcome }}
         run: node scripts/ci/execution/group.mjs "unit-${{ matrix.group }}"
+      # Never publish PR-controlled compiler artifacts to a cross-run cache.
       - name: Save SwiftPM compilation cache after passing selected validations
-        if: matrix.group == 'architecture' && contains(fromJSON(needs.plan.outputs.plan).tasks, 'swift-linux') && steps.swiftpm_cache.outputs.cache-hit != 'true' && success()
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.group == 'architecture' && contains(fromJSON(needs.plan.outputs.plan).tasks, 'swift-linux') && steps.swiftpm_cache.outputs.cache-hit != 'true' && success()
         continue-on-error: true
         uses: actions/cache/save@v6.1.0
         with:
