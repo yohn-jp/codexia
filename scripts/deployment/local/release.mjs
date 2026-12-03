@@ -331,7 +331,7 @@ export function assertCheckoutMatchesRelease({ repositoryRoot, manifest, git }) 
  *   repositoryRoot: string, scratchRoot?: string, run?: Function, signer?: Function, git?: Function
  * }} options
  */
-export async function acquireBootstrapRelease({ source, target, repositoryRoot, scratchRoot = os.tmpdir(), run = defaultRun, signer, git } = {}) {
+export async function acquireBootstrapRelease({ source, target, repositoryRoot, scratchRoot = os.tmpdir(), run = defaultRun, signer, git, checkout = true } = {}) {
   const bound = deploymentTarget(target);
   assertAbsolute(repositoryRoot, 'repositoryRoot');
   assertAbsolute(scratchRoot, 'scratchRoot');
@@ -406,7 +406,9 @@ export async function acquireBootstrapRelease({ source, target, repositoryRoot, 
     }
 
     const gitRead = git ?? createGit(repositoryRoot);
-    assertCheckoutMatchesRelease({ repositoryRoot, manifest, git: gitRead });
+    // The candidate Release must match this checkout; a prior Release (the currently installed one) never does, and is used
+    // only as the signed identity evidence of the running Backend.
+    if (checkout) assertCheckoutMatchesRelease({ repositoryRoot, manifest, git: gitRead });
 
     const verifyRelease = async ({ archiveSha256 } = {}) => {
       if (archiveSha256 !== verified.archiveSha256) fail('RELEASE_DIGEST_MISMATCH', '検証対象の Release digest が取得済み manifest と一致しない');

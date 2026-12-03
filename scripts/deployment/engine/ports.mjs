@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { readArtifactFiles } from '../../ci/evidence/artifact-zip.mjs';
-import { ansibleCommand } from './phases.mjs';
+import { ansibleCommand, playbookCommand } from './phases.mjs';
 import { publishInitialFrontend } from '../bootstrap/publish-frontend.mjs';
 
 // Minimal canonical adapters that call the existing implementations (Ansible, lifecycle.mjs, the initial Worker
@@ -13,7 +13,15 @@ import { publishInitialFrontend } from '../bootstrap/publish-frontend.mjs';
 
 /** Closed-environment Ansible runner (a port: tests and the local Bootstrap can substitute the binary). */
 export function ansibleRunner({ binary = 'ansible-playbook', repositoryRoot, inventory, baseEnvironment }) {
+  const spawnPlaybook = (label, { program, args, env }, lock) => new Promise((resolve, reject) => {
+    const child = spawn(binary === 'ansible-playbook' ? program : binary, args, { cwd: repositoryRoot,
+      env: { ...baseEnvironment, ...env }, stdio: lock ? lock.stdio : ['ignore', 'pipe', 'pipe'] });
+    child.stdout.resume(); child.stderr.resume();
+    child.on('error', reject);
+    child.on('close', code => (code === 0 ? resolve() : reject(new Error(`Ansible ${label} failed`))));
+  });
   return {
+    playbook: (playbook, { target, extraVarsFile }, lock) => spawnPlaybook(playbook, playbookCommand({ inventory, playbook, target, extraVarsFile }), lock),
     run(stage, { target, extraVarsFile }, lock) {
       const { program, args, env } = ansibleCommand({ inventory, stage, target, extraVarsFile });
       return new Promise((resolve, reject) => {

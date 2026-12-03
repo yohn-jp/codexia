@@ -7,14 +7,16 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import nodeOs from 'node:os';
 import path from 'node:path';
+import { SITE_STAGES } from '../engine/phases.mjs';
 import { fileURLToPath } from 'node:url';
 import { assertStateCredentials } from '../engine/tofu.mjs';
 import { observeLifecycleHost } from '../engine/host-observation.mjs';
+import { hostLockHeldHere } from '../engine/lock.mjs';
 import { authSchemaFingerprint, CODEXIA_AUTH_SCHEMA } from '../../../packages/api/src/auth-schema.ts';
 
 export const SAFE_PATH = '/usr/local/bin:/usr/bin:/bin';
 export const REQUIRED_TOOLS = Object.freeze(['ansible-playbook', 'podman', 'git', 'flock']);
-export const ANSIBLE_STAGES = Object.freeze(['inspect', 'bootstrap', 'host', 'secrets', 'base', 'auth-runtime', 'deploy', 'restore-drill']);
+const ANSIBLE_STAGES = SITE_STAGES;
 const REPOSITORY_CONTRACT_FILES = Object.freeze(['deploy/ansible/site.yml', 'deploy/opentofu/cloudflare/versions.tf',
   'deploy/opentofu/cloudflare/import-contract.json', 'deploy/opentofu/supply/manifest.json', 'deploy/cloudflare/ui-routes.json']);
 const POSTGRES_SOCKET_NAME = '.s.PGSQL.5432';
@@ -178,8 +180,11 @@ export async function checkEnvironment({
   const byId = id => checks.find(check => check.id === id);
   const credentials = byId('state.credentials'); const socket = byId('postgres.socket'); const directory = byId('state.directory');
   const initialDirectory = directory && ((directory.status === 'MISSING' && directory.absent === true) || (directory.status === 'OK' && directory.initial === true));
-  if (credentials?.absent && socket?.absent && initialDirectory) {
-    for (const check of [credentials, socket, ...(directory.status === 'MISSING' ? [directory] : [])]) {
+  // The base stage starts PostgreSQL (socket) before it writes the State credentials, so an interruption in between leaves a
+  // socket without credentials. Evidence of an initial run is the State directory alone (absent or only host.lock): with the
+  // credentials missing it is resumable whether or not the socket exists yet.
+  if (credentials?.absent && initialDirectory && (socket?.absent || socket?.status === 'OK')) {
+    for (const check of [credentials, ...(socket?.status === 'MISSING' ? [socket] : []), ...(directory.status === 'MISSING' ? [directory] : [])]) {
       check.status = 'PENDING'; check.detail = `${check.detail} (初回配備: 配備段階で作成・再開されます)`;
     }
   }
@@ -319,6 +324,8 @@ export function localHostObserver({
   assert.ok(context?.repository && Number.isSafeInteger(context.repositoryId) && Number.isSafeInteger(context.ownerId), 'A target context is required');
   assert.ok(path.isAbsolute(inventory) && path.isAbsolute(scratchRoot) && typeof authSchemaQuery === 'string', 'Inventory, scratch root and auth query are required');
   return {
-    observe: () => observe({ context, inventory, targetHost, pin, scratchRoot, authSchemaQuery, recovery, adoption }),
+    // Under the engine's host lock the read-only observation verifies this process as the holder; it never re-locks.
+    observe: () => observe({ context, inventory, targetHost, pin, scratchRoot, authSchemaQuery, recovery, adoption,
+      lockHolderPid: hostLockHeldHere() ? process.pid : null }),
   };
 }
