@@ -1,0 +1,15 @@
+{
+  "format": "codexia-cf-approval/v2",
+  "releaseCandidate": {
+    "approved": true,
+    "version": "1.0.0-rc.7",
+    "approvedBy": "yohnark",
+    "reference": "https://github.com/yohn-jp/codexia/pull/1145#issuecomment-7376982729"
+  },
+  "oauthPlaintextStorage": {
+    "approved": true,
+    "scope": "tmpfs-only",
+    "approvedBy": "yohnark",
+    "reference": "https://github.com/yohn-jp/codexia/pull/1145#issuecomment-7376982729"
+  }
+}

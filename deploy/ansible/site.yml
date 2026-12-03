@@ -21,12 +21,15 @@
       XDG_STATE_HOME: "{{ home }}/.local/state"
       XDG_RUNTIME_DIR: "/run/user/{{ codexia_service_uid | default(ansible_facts.user_uid | default(0)) }}"
       DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ codexia_service_uid | default(ansible_facts.user_uid | default(0)) }}/bus"
+      # Set only when the common engine already holds the host lock; nested tasks verify that holder instead of taking a second lock.
+      CODEXIA_HOST_LOCK_HOLDER_PID: "{{ codexia_host_lock_holder_pid | default('') }}"
+      CODEXIA_HOST_LOCK_VERIFIER: "{{ repo_root }}/deploy/ansible/host-lock-held.py"
   environment: "{{ service_runtime_env if (codexia_stage | default('')) in ['secrets', 'base', 'deploy', 'deploy-lifecycle-fixture'] and ansible_facts.user_uid is defined else {} }}"
   tasks:
     - name: Reject unsupported or obsolete deployment operations
       ansible.builtin.assert:
         that:
-          - codexia_stage in ['inspect', 'bootstrap', 'host', 'secrets', 'base', 'auth-runtime', 'deploy', 'deploy-lifecycle-fixture', 'restore-drill']
+          - codexia_stage in ['inspect', 'bootstrap', 'connector', 'host', 'secrets', 'base', 'auth-runtime', 'deploy', 'deploy-lifecycle-fixture', 'restore-drill']
         fail_msg: Select a supported operation from the Ansible inventory example.
 
     - name: Require local execution for a restore drill
@@ -130,6 +133,10 @@
           become_user: "{{ codexia_service_user }}"
           environment: "{{ service_runtime_env }}"
       when: codexia_stage == 'bootstrap' and codexia_expected_absent_database is defined
+
+    - name: Install the management Tunnel connector from the approved IaC credential
+      ansible.builtin.include_tasks: connector.yml
+      when: codexia_stage == 'connector'
 
     - name: Converge canonical database, networks, volumes and the closed publication gate
       ansible.builtin.include_tasks:

@@ -1,0 +1,545 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { migrationSetFingerprint } from '../../../packages/persistence-postgres/src/migration-set.ts';
+import { frontendOAuthConfigIdentity } from '../../build/frontend/oauth-config.mjs';
+import { acquireHostLock, HostLockBusy, hostLockFree } from './lock.mjs';
+import { runDeployment } from './run.mjs';
+import { planFromObservations } from '../preflight/observe.mjs';
+
+// The canonical entry point exercised with no GitHub variables, a real git history and the real Admission,
+// Preflight, host-lock and phase code. Only the host/edge readers and the Ansible/lifecycle executables are
+// ports. Time really advances: every observation is stamped after the previous clock reading.
+const target = { repository: 'yohn-jp/codexia', repositoryId: 1450072993, ownerId: 405 };
+const h = char => char.repeat(64);
+const digest = char => `sha256:${char.repeat(64)}`;
+const ledger = [{ version: '0001-initial.sql', checksum: h('b') }];
+const settings = { VITE_CODEXIA_OAUTH_ISSUER: 'https://example.test/api/auth', VITE_CODEXIA_OAUTH_CLIENT_ID: 'fixture-public-config',
+  VITE_CODEXIA_API_AUDIENCE: 'https://example.test/api', VITE_CODEXIA_OAUTH_DESKTOP_REDIRECT_URI: 'https://example.test/desktop' };
+const schema = digest('c');
+const installedImage = `ghcr.io/yohn-jp/codexia-backend@${digest('a')}`;
+
+function repository() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-git-'));
+  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8',
+    env: { PATH: process.env.PATH, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
+  git('init', '-q', '-b', 'main');
+  const commit = (file, message) => {
+    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    fs.writeFileSync(path.join(dir, file), message + Math.random());
+    git('add', '-A'); git('commit', '-q', '-m', message);
+    return git('rev-parse', 'HEAD').trim();
+  };
+  const base = commit('docs/readme.md', 'base');
+  const frontendChange = commit('app/src/main.tsx', 'frontend');
+  const backendChange = commit('packages/api/src/server.ts', 'backend');
+  return { dir, git, base, frontendChange, backendChange, main: backendChange };
+}
+
+const identity = (sourceSha, extra = {}) => ({ format: 'codexia-backend-identity/v1', version: '0.1.2', sourceSha, profile: 'full',
+  platform: 'linux/amd64', migrationFingerprint: migrationSetFingerprint(ledger), persistenceFormat: 1, apiEpoch: 1, ...extra });
+
+/** A simulated world: the host and edge the observation ports read, and the executables that change it. */
+function build({ mode = 'update', sources, git, main, mutateCertificate }) {
+  const archive = Buffer.from('certified frontend archive');
+  const archiveSha256 = createHash('sha256').update(archive).digest('hex');
+  const certificate = { format: 'codexia-backend-deployment-certificate/v1', verifiedMainSha: sources.backend, verifiedMainTree: 'c'.repeat(40),
+    verifyRun: { event: 'push', branch: 'main', conclusion: 'success', ...target, headSha: sources.backend, id: 100, attempt: 1 },
+    producer: { event: 'workflow_run', sourceSha: sources.backend, sourceTree: 'c'.repeat(40), runId: 101, attempt: 1, artifactId: 102,
+      artifactDigest: digest('e'), receipt: { format: 'codexia-backend-build/v1', ...target, event: 'workflow_run', sourceSha: sources.backend,
+        sourceTree: 'c'.repeat(40), workflowRunId: 101, workflowRunNumber: 4, version: '0.1.2',
+        artifacts: { full: { id: 102, digest: digest('e'), producerAttempt: 1, archiveSha256: 'e'.repeat(64) } } } },
+    image: `ghcr.io/yohn-jp/codexia-backend@${digest('f')}`, identity: identity(sources.backend) };
+  mutateCertificate?.(certificate);
+  const frontendIdentity = { format: 'codexia-frontend-identity/v1', version: '0.1.2', sourceSha: sources.frontend, profile: 'full',
+    apiEpoch: 1, oauthConfigIdentity: frontendOAuthConfigIdentity(settings) };
+  const oldIdentity = identity('a'.repeat(40), { version: '0.1.1' });
+  const clockState = { value: Date.parse('2026-11-24T00:00:00.000Z') };
+  const clock = () => new Date(clockState.value += 1000);
+  const stamp = () => new Date(clockState.value += 400).toISOString();
+
+  const world = { host: null, edge: null, calls: [] };
+  const database = { state: 'initialized', clusterId: '123', ledger, authState: 'ready', authSchemaSha256: schema, ownerBindingSha256: digest('d') };
+  const frontendRunning = version => ({ deployment: { versionId: 'v1' }, frontendState: 'running', frontend: { ...frontendIdentity, version } });
+  const backendRunning = (image, ident) => ({ state: 'running', writer: { image, identity: ident, authMode: 'better-auth' } });
+  const publicBackend = ident => ({ name: 'codexia', version: ident.version, profile: 'full', apiEpoch: 1, standaloneOAuth: true });
+  const flags = {};
+  let intent = 'update'; let evidenceFlags = {}; let bootstrap = {};
+  if (mode === 'update') {
+    world.host = { H: 'ready', database, backend: backendRunning(installedImage, oldIdentity) };
+    world.edge = { ...frontendRunning('0.1.1'), backend: publicBackend(oldIdentity) };
+  } else if (mode === 'activation') {
+    intent = 'install'; evidenceFlags = { initialInstall: true, databaseUse: true };
+    world.host = { H: 'ready', database: { ...database, databaseOid: '456', settingsSha256: h('e'), setupImage: certificate.image,
+      bootstrapIntent: { clusterId: '123', databaseOid: '456', image: certificate.image } }, backend: { state: 'absent' },
+    topology: { secretHashes: { 'codexia-auth-secret': h('1') } } };
+    world.edge = { ...frontendRunning('0.1.2'), backend: null };
+  } else if (mode === 'r5') {
+    intent = 'install'; bootstrap = { bootstrapMode: 'publish-frontend' };
+    world.host = { H: 'ready', database: { ...database, authState: 'pending', setupImage: certificate.image }, backend: { state: 'setup' }, topology: {} };
+    world.edge = { deployment: null, frontendState: 'absent', frontend: null, backend: null };
+  } else if (mode === 'bootstrap') {
+    intent = 'install'; bootstrap = { initializeDatabase: true };
+    world.host = { H: 'absent', database: { state: 'absent', authState: 'absent' }, backend: { state: 'absent' }, topology: {} };
+    world.edge = { deployment: null, frontendState: 'absent', frontend: null, backend: null };
+  }
+  const observation = () => {
+    const at = stamp();
+    const host = structuredClone({ format: 'codexia-lifecycle-host/v1', hostId: h('a'), M: 'ready', observedAt: at, transaction: null, topology: {}, ...world.host });
+    if (world.hostUnknown) host.H = 'unknown';
+    return { host, edge: structuredClone({ observedAt: at, origin: 'https://example.test', ingressDigest: digest('e'), ...world.edge }), hostPinSha256: h('f'), authSchemaQuery: 'select 1' };
+  };
+  const priorBackend = mode === 'update' ? { image: installedImage, identity: oldIdentity, verifiedMainSha: 'a'.repeat(40) } : null;
+    const window = mode === 'activation' ? { id: 'r6', notBefore: new Date(clockState.value - 60_000).toISOString(), notAfter: new Date(clockState.value + 3_600_000).toISOString() } : null;
+  const preflightBase = { intent, authSchemas: [schema], priorBackend, flags: evidenceFlags, ...bootstrap, window };
+  const first = observation();
+  const planned = planFromObservations({ ...first, candidateBackend: certificate, candidateFrontend: { identity: frontendIdentity, artifactDigest: archiveSha256 },
+    authSchemas: [schema], priorBackend, intent, window, now: clock(), context: target });
+  const approved = { plan: planned.plan, planSha256: planned.planSha256, approval: { planSha256: planned.planSha256, grants: planned.plan.requiredApprovals } };
+  return { mode, certificate, archive, archiveSha256, frontendIdentity, world, observation, clock, clockState, approved, preflightBase, git, main, sources,
+    plan: planned.plan, installedIdentity: oldIdentity };
+}
+
+function request(s, stateDirectory, overrides = {}) {
+  const { mode: scenarioMode } = s;
+  const mode = scenarioMode === 'r5' ? 'bootstrap' : scenarioMode;
+  const phasesByMode = { update: { frontend: true, backend: true }, activation: { backend: true }, bootstrap: { hostConfig: true }, r5: { frontend: true } };
+  return {
+    admission: { mode, target, certificate: s.certificate,
+      ...(mode === 'update' ? { installed: { image: installedImage, identity: s.installedIdentity } } : {}),
+      expectedMainSha: s.certificate.verifiedMainSha, ...(mode === 'bootstrap' ? {} : { deployedUiEpoch: 1 }),
+      frontend: { archive: s.archive, certifiedArchiveSha256: s.archiveSha256, identity: s.frontendIdentity, certifiedSourceSha: s.frontendIdentity.sourceSha },
+      main: s.main, git: s.git,
+      ...(mode === 'bootstrap' ? { bootstrapRelease: { archiveSha256: h('b') },
+        verifyRelease: async () => ({ archiveSha256: h('b'), sourceSha: s.certificate.identity.sourceSha, ...target }) } : {}) },
+    preflight: { ...s.preflightBase, approved: s.approved },
+    changes: phasesByMode[scenarioMode], approvals: [], previousRelease: mode === 'update' ? installedImage : null, stateDirectory, ...overrides };
+}
+
+function ports(s, calls, hooks = {}) {
+  let observed = 0;
+  return {
+    observe: async () => { calls.push('observe'); observed += 1; hooks.onObserve?.(observed); return s.observation(); },
+    ansible: { run: async (stage, { extraVarsFile }, lock) => {
+      const vars = JSON.parse(fs.readFileSync(extraVarsFile, 'utf8'));
+      calls.push(`ansible:${stage}:${lock ? 'locked' : 'unlocked'}`);
+      hooks.vars?.(stage, vars, extraVarsFile);
+      await hooks[stage]?.(lock, vars);
+      if (stage === 'deploy') {
+        s.world.host.backend = { state: 'running', writer: { image: s.certificate.image, identity: s.certificate.identity, authMode: 'better-auth' } };
+        s.world.edge.backend = { name: 'codexia', version: s.certificate.identity.version, profile: 'full', apiEpoch: 1, standaloneOAuth: true };
+        if (s.mode === 'activation') s.world.host.database.authState = 'ready';
+      }
+      if (stage === 'bootstrap') {
+        s.world.host = { ...s.world.host, H: 'ready', topology: { ...s.world.host.topology, secrets: { 'codexia-postgres-admin-password': true, 'codexia-postgres-app-password': true } }, database: { ...s.world.host.database, state: 'initialized', clusterId: '123', ledger, authSchemaSha256: schema,
+          ownerBindingSha256: digest('d'), authState: 'pending' } };
+        s.world.edge = { ...s.world.edge, ...(s.world.edge.frontend ? {} : {}) };
+      }
+    } },
+    lifecycle: { journalPresent: async () => false, recover: async () => {}, observeRelease: async () => s.world.host.backend?.writer?.image ?? null },
+    publishFrontend: async ({ lock }) => {
+      calls.push(`frontend:${lock?.held() ? 'locked' : 'unlocked'}`); await hooks.frontend?.();
+      s.world.edge = { ...s.world.edge, ...{ deployment: { versionId: 'v2' }, frontendState: 'running', frontend: s.frontendIdentity } };
+    },
+  };
+}
+
+const withoutGitHubVariables = async body => {
+  const saved = Object.fromEntries(Object.entries(process.env).filter(([name]) => /^(GITHUB_|GH_|RUNNER_)/u.test(name)));
+  for (const name of Object.keys(saved)) delete process.env[name];
+  try { return await body(); } finally { Object.assign(process.env, saved); }
+};
+
+function setup(mode = 'update', choose = repo => ({ backend: repo.main, frontend: repo.main }), mutate) {
+  const repo = repository();
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-state-'));
+  const s = build({ mode, sources: choose(repo), git: (...a) => repo.git(...a), main: repo.main, mutateCertificate: mutate });
+  return { repo, state, s, cleanup: () => { fs.rmSync(repo.dir, { recursive: true, force: true }); fs.rmSync(state, { recursive: true, force: true }); } };
+}
+const run = (s, state, calls, hooks, overrides) => runDeployment({ request: request(s, state, overrides), ports: ports(s, calls, hooks), clock: s.clock });
+const effects = calls => calls.filter(call => !call.startsWith('observe'));
+
+test('an update admits, plans, locks, deploys and re-observes in order with real elapsed time and no GitHub variable', async () => {
+  const { s, state, cleanup } = setup();
+  try {
+    const calls = [];
+    const result = await withoutGitHubVariables(() => run(s, state, calls));
+    assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
+    assert.deepEqual(effects(calls), ['frontend:locked', 'ansible:deploy:unlocked']);
+    assert.equal(calls[0], 'observe', 'Preflight observation precedes every mutation');
+    assert.ok(hostLockFree(state));
+  } finally { cleanup(); }
+});
+
+test('a first activation is admitted with an honest absence of any installed Backend and runs with derived evidence', async () => {
+  const { s, state, cleanup } = setup('activation');
+  try {
+    const calls = []; let captured = null;
+    const result = await run(s, state, calls, { vars: (stage, vars, file) => { if (stage === 'deploy') captured = { vars, mode: fs.statSync(file).mode & 0o777 }; } });
+    assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
+    assert.deepEqual(effects(calls), ['ansible:deploy:unlocked']);
+    assert.equal(captured.vars.codexia_image, s.certificate.image);
+    assert.equal(captured.vars.codexia_verified_main_sha, s.certificate.verifiedMainSha);
+    assert.equal(captured.vars.codexia_initial_install_approved, true);
+    assert.equal(captured.vars.codexia_expected_first_activation.hostId, h('a'));
+    assert.equal(captured.mode, 0o600, 'the Ansible variables are a private file');
+    assert.equal(fs.existsSync(captured.vars.codexia_deployment_certificate_file), false, 'the certificate copy is removed afterwards');
+    // an installed Backend that is not absent is not a first activation
+    const other = setup('activation');
+    try {
+      other.s.world.host.backend = { state: 'running', writer: { image: installedImage, identity: other.s.installedIdentity, authMode: 'better-auth' } };
+      await assert.rejects(run(other.s, other.state, []), /Deployment|compatible|Backend/u);
+    } finally { other.cleanup(); }
+    // activation must use the certified setup image
+    const wrongSetup = setup('activation');
+    try {
+      wrongSetup.s.world.host.database.setupImage = installedImage;
+      const wrongCalls = [];
+      await assert.rejects(run(wrongSetup.s, wrongSetup.state, wrongCalls), /setup image|changed after approval/u);
+      assert.deepEqual(effects(wrongCalls), []);
+    } finally { wrongSetup.cleanup(); }
+  } finally { cleanup(); }
+});
+
+test('the bootstrap route needs neither a running Backend nor a deployed UI and runs only the admitted stages', async () => {
+  const { s, state, cleanup } = setup('bootstrap');
+  try {
+    const calls = []; let captured = null;
+    const result = await run(s, state, calls, { vars: (stage, vars) => { captured = { stage, vars }; } });
+    assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
+    assert.deepEqual(effects(calls), ['ansible:bootstrap:locked']);
+    assert.deepEqual(captured.vars.codexia_bootstrap_stages, ['host', 'secrets', 'base', 'auth-runtime']);
+    // the bootstrap route cannot activate the ordinary Backend, and an update cannot configure the host
+    await assert.rejects(run(s, state, [], undefined, { changes: { backend: true } }), /bootstrap route/u);
+    const upd = setup('update');
+    try { await assert.rejects(run(upd.s, upd.state, [], undefined, { changes: { hostConfig: true } }), /only admitted for the bootstrap route/u); } finally { upd.cleanup(); }
+  } finally { cleanup(); }
+});
+
+test('R4 never carries the R5 initial Frontend publication; R5 publishes only through its own plan and approval', async () => {
+  {
+    const { s, state, cleanup } = setup('bootstrap');
+    try {
+      const calls = [];
+      await assert.rejects(run(s, state, calls, undefined, { changes: { hostConfig: true, frontend: true } }), /own R5 plans and owner-enrollment approvals/u);
+      assert.deepEqual(calls, [], 'no observation, stage, publication or lock for an R4 approval that asks for R5');
+      assert.equal(fs.existsSync(path.join(state, 'host.lock')), false);
+    } finally { cleanup(); }
+  }
+  {
+    const { s, state, cleanup } = setup('r5');
+    try {
+      assert.equal(s.plan.candidateRoute, 'R5');
+      const calls = [];
+      const result = await run(s, state, calls);
+      assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
+      assert.deepEqual(effects(calls), ['frontend:locked']);
+      // the R5 route runs only the Frontend phase and never host configuration or the ordinary Backend
+      await assert.rejects(run(s, state, [], undefined, { changes: { frontend: true, hostConfig: true } }), /runs only its own phase/u);
+      await assert.rejects(run(s, state, [], undefined, { changes: { frontend: true, backend: true } }), /runs only its own phase|bootstrap route does not activate/u);
+    } finally { cleanup(); }
+  }
+  {
+    // an R4 plan cannot be replayed as the R5 admission
+    const { s, state, cleanup } = setup('bootstrap');
+    try {
+      const calls = [];
+      await assert.rejects(run(s, state, calls, undefined, { preflight: { ...s.preflightBase, approved: s.approved, bootstrapMode: 'publish-frontend' }, changes: { frontend: true } }),
+        /Observed deployment route does not admit|setup image|Owner setup/u);
+      assert.deepEqual(effects(calls), []);
+    } finally { cleanup(); }
+  }
+});
+
+test('the bootstrap route requires a Bootstrap Release signed for the certified source', async () => {
+  for (const [name, patch, pattern] of [
+    ['missing release', admission => { delete admission.bootstrapRelease; delete admission.verifyRelease; }, /requires a signed Bootstrap Release/u],
+    ['no verifier', admission => { delete admission.verifyRelease; }, /unavailable/u],
+    ['another source', admission => { admission.verifyRelease = async () => ({ archiveSha256: h('b'), sourceSha: 'e'.repeat(40), ...target }); }, /not signed for the certified source/u],
+    ['another archive', admission => { admission.verifyRelease = async () => ({ archiveSha256: h('c'), sourceSha: admission.certificate.identity.sourceSha, ...target }); }, /not signed for the certified source/u],
+  ]) {
+    const { s, state, cleanup } = setup('bootstrap');
+    try {
+      const calls = [];
+      const bad = request(s, state); patch(bad.admission);
+      await assert.rejects(runDeployment({ request: bad, ports: ports(s, calls), clock: s.clock }), pattern, name);
+      assert.deepEqual(calls, [], name);
+    } finally { cleanup(); }
+  }
+});
+
+test('phases of one run proceed only from the state this run verified: own changes are the baseline, external changes are refused', async () => {
+  {
+    // another operator changes the Backend between this run's Frontend publication and its Backend deployment
+    const { s, state, cleanup } = setup();
+    try {
+      const calls = []; let flipped = false;
+      const result = await run(s, state, calls, { frontend: async () => { flipped = false; },
+        onObserve: n => { if (n >= 5 && !flipped && calls.includes('frontend:locked')) { flipped = true; s.world.host.backend = { ...s.world.host.backend, writer: { ...s.world.host.backend.writer, authMode: 'legacy' } }; } } });
+      assert.equal(result.phases.frontend, 'VERIFIED');
+      assert.notEqual(result.phases.backend, 'VERIFIED', JSON.stringify(result));
+      assert.equal(calls.includes('ansible:deploy:unlocked'), false, 'no deployment on top of an externally changed state');
+    } finally { cleanup(); }
+  }
+});
+
+test('a rejected Admission has no side effect: no observation, no stage, no host lock file', async () => {
+  const cases = [
+    ['tampered frontend', s => { s.archive = Buffer.from('tampered'); }, /certified digest/u],
+    ['mutable Backend tag', s => { s.certificate.image = 'ghcr.io/yohn-jp/codexia-backend:latest'; }, /digest/u],
+    ['uncertified main', s => { s.certificate.verifiedMainSha = '9'.repeat(40); }, /main revision|bound to successful/u],
+  ];
+  for (const [name, mutate, pattern] of cases) {
+    const { s, state, cleanup } = setup();
+    try {
+      mutate(s);
+      const calls = [];
+      await assert.rejects(run(s, state, calls), pattern, name);
+      assert.deepEqual(calls, [], name);
+      assert.equal(fs.existsSync(path.join(state, 'host.lock')), false, name);
+    } finally { cleanup(); }
+  }
+});
+
+test('a first activation that names an installed Backend, or an update without one, is refused before any effect', async () => {
+  const { s, state, cleanup } = setup('activation');
+  try {
+    const calls = [];
+    const withInstalled = request(s, state);
+    withInstalled.admission.installed = { image: installedImage, identity: s.installedIdentity };
+    await assert.rejects(runDeployment({ request: withInstalled, ports: ports(s, calls), clock: s.clock }), /no installed Backend/u);
+    const update = setup('update');
+    try {
+      const noInstalled = request(update.s, update.state);
+      delete noInstalled.admission.installed;
+      await assert.rejects(runDeployment({ request: noInstalled, ports: ports(update.s, calls), clock: update.s.clock }), /installed Backend identity/u);
+    } finally { update.cleanup(); }
+    assert.deepEqual(calls, []);
+  } finally { cleanup(); }
+});
+
+test('a different Frontend archive and digest than the approved plan is refused before any effect', async () => {
+  const { s, state, cleanup } = setup();
+  try {
+    const swapped = Buffer.from('another certified archive');
+    s.archive = swapped; s.archiveSha256 = createHash('sha256').update(swapped).digest('hex');
+    const calls = [];
+    await assert.rejects(run(s, state, calls), /changed after approval|Deployment/u);
+    assert.deepEqual(effects(calls), []);
+    assert.equal(fs.existsSync(path.join(state, 'host.lock')), false);
+  } finally { cleanup(); }
+});
+
+test('Backend and Frontend certified at unrelated sources are refused, still-current distinct sources are admitted', async () => {
+  {
+    const { s, state, cleanup } = setup('update', repo => ({ backend: repo.main, frontend: repo.base }));
+    try {
+      const calls = [];
+      await assert.rejects(run(s, state, calls), /Frontend inputs/u);
+      assert.deepEqual(calls, []);
+    } finally { cleanup(); }
+  }
+  {
+    const { s, state, cleanup } = setup('update', repo => ({ backend: repo.main, frontend: repo.frontendChange }));
+    try { assert.equal((await run(s, state, [])).verdict, 'VERIFIED'); } finally { cleanup(); }
+  }
+  {
+    const { s, state, cleanup } = setup('update', repo => ({ backend: repo.frontendChange, frontend: repo.main }));
+    try { await assert.rejects(run(s, state, []), /Backend inputs|main revision|source/u); } finally { cleanup(); }
+  }
+});
+
+test('a plan that no longer matches the fresh observation stops before any lock or stage', async () => {
+  const { s, state, cleanup } = setup();
+  try {
+    s.world.host.backend = { state: 'running', writer: { image: `ghcr.io/yohn-jp/codexia-backend@${digest('9')}`, identity: { ...s.installedIdentity, version: '0.1.0' }, authMode: 'better-auth' } };
+    const calls = [];
+    await assert.rejects(run(s, state, calls), /changed after approval|Deployment/u);
+    assert.deepEqual(effects(calls), []);
+  } finally { cleanup(); }
+});
+
+test('an operation that finishes between the first check and the host lock invalidates the approval before any change', async () => {
+  const { s, state, cleanup } = setup();
+  try {
+    const calls = [];
+    // observation 1 = initial preflight, 2 = phase observe, 3 = preflight under the lock: another operator publishes then.
+    const result = await run(s, state, calls, { onObserve: n => { if (n === 3) s.world.edge = { ...s.world.edge, frontend: s.frontendIdentity }; } });
+    assert.equal(result.phases.frontend, 'FAILED');
+    assert.match(result.errors.frontend, /changed after approval/u);
+    assert.deepEqual(effects(calls), [], 'nothing was published or deployed on a stale approval');
+    assert.equal(result.phases.backend, 'NOT_RUN');
+    assert.ok(hostLockFree(state));
+  } finally { cleanup(); }
+});
+
+test('an observation that turns unknown before the lock or under it stops with UNKNOWN and no effect', async () => {
+  for (const [name, at] of [['before the phase', 2], ['under the lock', 3]]) {
+    const { s, state, cleanup } = setup();
+    try {
+      const calls = [];
+      const result = await run(s, state, calls, { onObserve: n => { if (n === at) s.world.edge = { ...s.world.edge, frontend: null, frontendState: 'unknown' }; } })
+        .catch(error => ({ error }));
+      const outcome = result.error ?? result;
+      assert.ok(outcome.error || outcome.verdict === 'UNKNOWN' || outcome.verdict === 'FAILED', `${name}: ${JSON.stringify(outcome)}`);
+      assert.deepEqual(effects(calls), [], name);
+      assert.ok(hostLockFree(state), name);
+    } finally { cleanup(); }
+  }
+});
+
+test('an approval window that expires between the first check and the lock stops before the change', async () => {
+  const { s, state, cleanup } = setup();
+  try {
+    const notAfter = new Date(s.clockState.value + 5_000).toISOString();
+    const window = { id: 'w1', notBefore: new Date(s.clockState.value - 60_000).toISOString(), notAfter };
+    const first = s.observation();
+    const planned = planFromObservations({ ...first, candidateBackend: s.certificate, candidateFrontend: { identity: s.frontendIdentity, artifactDigest: s.archiveSha256 },
+      authSchemas: [schema], priorBackend: s.preflightBase.priorBackend, intent: 'update', window, now: s.clock(), context: target });
+    s.approved = { plan: planned.plan, planSha256: planned.planSha256, approval: { planSha256: planned.planSha256, grants: planned.plan.requiredApprovals } };
+    s.preflightBase = { ...s.preflightBase, window };
+    const calls = [];
+    const result = await run(s, state, calls, { onObserve: n => { if (n === 2) s.clockState.value += 600_000; } });
+    assert.equal(result.verdict, 'FAILED');
+    assert.deepEqual(effects(calls), []);
+  } finally { cleanup(); }
+});
+
+test('a concurrent holder stops the transaction before any stage; the lock is held for the whole transaction', async () => {
+  {
+    const { s, state, cleanup } = setup();
+    const outsider = acquireHostLock(state);
+    try {
+      const calls = [];
+      const result = await run(s, state, calls);
+      assert.equal(result.phases.frontend, 'FAILED');
+      assert.equal(result.phases.backend, 'NOT_RUN');
+      assert.deepEqual(effects(calls), []);
+    } finally { outsider.release(); cleanup(); }
+  }
+  {
+    const { s, state, cleanup } = setup();
+    try {
+      const contenders = [];
+      const hooks = { frontend: async () => { try { acquireHostLock(state).release(); contenders.push('acquired'); } catch (error) { contenders.push(error instanceof HostLockBusy ? 'busy' : 'other'); }
+        contenders.push(hostLockFree(state) ? 'free' : 'held'); },
+      deploy: async () => { contenders.push(hostLockFree(state) ? 'free' : 'held'); } };
+      assert.equal((await run(s, state, [], hooks)).verdict, 'VERIFIED');
+      assert.deepEqual(contenders, ['busy', 'held', 'free']);
+    } finally { cleanup(); }
+  }
+});
+
+test('an ordinary update never reaches OpenTofu and Cloudflare changes need their own approval', async () => {
+  const { s, state, cleanup } = setup();
+  try {
+    const calls = [];
+    await run(s, state, calls, undefined, { changes: { backend: true } });
+    assert.equal(calls.some(call => /cloudflare|tofu/u.test(call)), false);
+    await assert.rejects(run(s, state, [], undefined, { changes: { cloudflare: true } }), /own approval/u);
+  } finally { cleanup(); }
+});
+
+test('a contender during the change and the post-change observation is refused; the checkpoint is final only inside the transaction', async () => {
+  const { s, state, cleanup } = setup();
+  try {
+    const during = []; const calls = [];
+    // observation 1 = first preflight, 2 = look, 3 = preflight under the lock, 4 = the verification after the change.
+    const result = await run(s, state, calls, { onObserve: n => {
+      if (n === 4) { try { acquireHostLock(state).release(); during.push('acquired'); } catch (error) { during.push(error instanceof HostLockBusy ? 'busy' : 'other'); } }
+    } });
+    assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
+    assert.deepEqual(during, ['busy'], 'the host lock is still held while the result is observed and the checkpoint is recorded');
+  } finally { cleanup(); }
+});
+
+test('a change that touches state the phase does not own, or does not converge, stops without a checkpoint', async () => {
+  {
+    const { s, state, cleanup } = setup();
+    try {
+      const calls = [];
+      // the Frontend publication also lets the Backend change underneath: not the Frontend phase's change to launder
+      const result = await run(s, state, calls, { frontend: async () => { s.world.host.backend = { ...s.world.host.backend, writer: { ...s.world.host.backend.writer, authMode: 'legacy' } }; } });
+      assert.equal(result.phases.frontend, 'FAILED');
+      assert.match(result.errors.frontend, /does not own/u);
+      assert.equal(result.phases.backend, 'NOT_RUN');
+      assert.equal(calls.includes('ansible:deploy:unlocked'), false);
+    } finally { cleanup(); }
+  }
+  {
+    const { s, state, cleanup } = setup();
+    try {
+      const calls = [];
+      const quiet = ports(s, calls);
+      quiet.publishFrontend = async () => { calls.push('frontend:locked'); };   // nothing changes
+      const result = await runDeployment({ request: request(s, state), ports: quiet, clock: s.clock });
+      assert.equal(result.phases.frontend, 'UNKNOWN');
+      assert.equal(result.phases.backend, 'NOT_RUN');
+    } finally { cleanup(); }
+  }
+});
+
+test('host configuration converges only when every admitted stage is observed done', async () => {
+  const { s, state, cleanup } = setup('bootstrap');
+  try {
+    const calls = [];
+    const stalled = ports(s, calls);
+    const original = stalled.ansible.run;
+    stalled.ansible.run = async (stage, details, lock) => {
+      await original(stage, details, lock);
+      s.world.host.topology = { ...s.world.host.topology, secrets: { 'codexia-postgres-admin-password': true, 'codexia-postgres-app-password': false } };
+    };
+    const result = await runDeployment({ request: request(s, state), ports: stalled, clock: s.clock });
+    assert.equal(result.phases['host-config'], 'UNKNOWN', 'a missing secret is not a success even though the host and database look ready');
+    assert.equal(result.verdict, 'UNKNOWN');
+  } finally { cleanup(); }
+});
+
+test('the deploy variables name the approved prior release so the native admission can bind to it', async () => {
+  for (const [mode, expected] of [['update', installedImage], ['activation', '']]) {
+    const { s, state, cleanup } = setup(mode);
+    try {
+      let seen = null;
+      assert.equal((await run(s, state, [], { vars: (stage, vars) => { if (stage === 'deploy') seen = vars; } })).verdict, 'VERIFIED');
+      assert.equal(seen.codexia_expected_prior_image, expected, mode);
+    } finally { cleanup(); }
+  }
+});
+
+test('R5 owner setup runs the existing owner-setup operation under the host lock, bound to the exact plan, and verifies the issued grant', async () => {
+  const { s, state, cleanup } = setup('r5');
+  try {
+    // The Frontend already serves the certified candidate; the grant has not been issued yet.
+    s.world.edge = { deployment: { versionId: 'v1' }, frontendState: 'running', frontend: { ...s.frontendIdentity }, backend: null, routesReady: true, publicProtocolEnabled: false };
+    s.world.host.topology = { secretHashes: { 'codexia-auth-secret': h('1') } };
+    s.world.host.database.ownerSetupCheckpoint = { setupMarkerPresent: true, grantBindingSha256: null, pendingHandoff: false, encryptedHandoffPresent: false };
+    const { planFromObservations } = await import('../preflight/observe.mjs');
+    const planned = planFromObservations({ ...s.observation(), candidateBackend: s.certificate, candidateFrontend: { identity: s.frontendIdentity, artifactDigest: s.archiveSha256 },
+      authSchemas: s.preflightBase.authSchemas, priorBackend: null, intent: 'install', window: null, now: s.clock(), context: target });
+    assert.equal(planned.plan.candidateRoute, 'R5', JSON.stringify(planned.plan.blockers));
+    const approved = { plan: planned.plan, planSha256: planned.planSha256, approval: { planSha256: planned.planSha256, grants: planned.plan.requiredApprovals } };
+    const seen = [];
+    const base = ports(s, []);
+    const port = { ...base, ansible: { ...base.ansible, playbook: async (name, { extraVarsFile }, lock) => {
+      const vars = JSON.parse(fs.readFileSync(extraVarsFile, 'utf8'));
+      seen.push({ name, vars, locked: Boolean(lock) });
+      s.world.host.database.ownerSetupCheckpoint = { setupMarkerPresent: true, grantBindingSha256: 'a'.repeat(64), pendingHandoff: false, encryptedHandoffPresent: true };
+    } } };
+    const result = await runDeployment({ request: { ...request(s, state, { changes: { ownerSetup: true }, ownerSetup: { ageRecipient: 'age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq' } }),
+      preflight: { ...s.preflightBase, bootstrapMode: 'owner-setup', approved } }, ports: port, clock: s.clock });
+    assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].name, 'prepare-owner-activation.yml');
+    assert.equal(seen[0].locked, true);
+    for (const key of ['codexia_owner_setup_approved', 'codexia_owner_setup_edge_approved']) assert.equal(seen[0].vars[key], true, key);
+    assert.equal(seen[0].vars.codexia_owner_setup_operation, 'owner-setup');
+    assert.equal(seen[0].vars.codexia_auth_bootstrap_image, s.certificate.image);
+    assert.match(seen[0].vars.codexia_owner_setup_age_recipient, /^age1/u);
+    assert.match(seen[0].vars.codexia_expected_owner_secret_set_sha256, /^[a-f0-9]{64}$/u);
+    assert.ok(Number.isInteger(seen[0].vars.codexia_host_lock_holder_pid));
+  } finally { cleanup(); }
+});

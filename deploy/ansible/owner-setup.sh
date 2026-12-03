@@ -41,7 +41,14 @@ elif [[ $# == 5 || "$operation" == --export-handoff ]]; then
 else
   exec 9>"$state_dir/host.lock"
 fi
-flock --exclusive --nonblock 9 || die 'Another Codexia operation holds the deployment host lock'
+if [[ -n "${CODEXIA_HOST_LOCK_HOLDER_PID:-}" ]]; then
+  # The common engine owns the lock through its own open file description; a second flock would always conflict with it.
+  [[ "${CODEXIA_HOST_LOCK_VERIFIER:-}" == /* ]] &&
+    python3 "$CODEXIA_HOST_LOCK_VERIFIER" "$state_dir/host.lock" "$CODEXIA_HOST_LOCK_HOLDER_PID" >/dev/null ||
+    die 'The common engine host lock is not held as declared'
+else
+  flock --exclusive --nonblock 9 || die 'Another Codexia operation holds the deployment host lock'
+fi
 if [[ -v CODEXIA_OWNER_SETUP_EXPECTED_SECRET_SET_SHA256 ]]; then
   "$HOME/.local/bin/codexia-preflight-observe" verify-secret-identities "$CODEXIA_OWNER_SETUP_EXPECTED_SECRET_SET_SHA256" 9>&9 ||
     die 'Podman credential identities changed after approval'

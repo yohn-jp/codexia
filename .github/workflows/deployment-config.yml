@@ -1,5 +1,6 @@
 name: Verify Deployment Configuration
 on:
+  workflow_dispatch:
   pull_request:
     branches: [main]
     paths:
@@ -10,6 +11,13 @@ on:
       - deploy/systemd/**
       - cmd/codexiactl/assets/codexia-cloudflared.service
       - deploy/postgres/**
+      - deploy/opentofu/**
+      - scripts/infrastructure/opentofu/**
+      - scripts/verification/infrastructure/state-backend-acceptance.mjs
+      - scripts/deployment/engine/**
+      - scripts/deployment/local/**
+      - scripts/verification/infrastructure/cf-runtime-acceptance.mjs
+      - cmd/codexiactl/assets/cf-runtime/**
       - .github/workflows/deployment-config.yml
   push:
     branches: [main]
@@ -21,6 +29,13 @@ on:
       - deploy/systemd/**
       - cmd/codexiactl/assets/codexia-cloudflared.service
       - deploy/postgres/**
+      - deploy/opentofu/**
+      - scripts/infrastructure/opentofu/**
+      - scripts/verification/infrastructure/state-backend-acceptance.mjs
+      - scripts/deployment/engine/**
+      - scripts/deployment/local/**
+      - scripts/verification/infrastructure/cf-runtime-acceptance.mjs
+      - cmd/codexiactl/assets/cf-runtime/**
       - .github/workflows/deployment-config.yml
 permissions:
   contents: read
@@ -67,4 +82,51 @@ jobs:
           ANSIBLE_PLAYBOOK="$RUNNER_TEMP/codexia-ansible/bin/ansible-playbook" bash deploy/ansible/test-base-secrets.sh
           ANSIBLE_PLAYBOOK="$RUNNER_TEMP/codexia-ansible/bin/ansible-playbook" bash deploy/ansible/test-inspect.sh
           python3 -m unittest discover -s deploy/ansible -p 'test_host_contract.py'
+          python3 -B -m unittest discover -s deploy/ansible -p 'test_state_backend_files.py'
           ANSIBLE_PLAYBOOK="$RUNNER_TEMP/codexia-ansible/bin/ansible-playbook" bash deploy/ansible/test-host-validation.sh
+  opentofu-iac:
+    name: Verify OpenTofu IaC foundation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '24.22.3'
+      - name: Verify supply, HCL and plan-guard contracts
+        run: node --test 'scripts/infrastructure/opentofu/*.test.mjs'
+      - name: Fetch and verify the pinned OpenTofu and Cloudflare Provider distributions
+        run: |
+          set -euo pipefail
+          node scripts/infrastructure/opentofu/supply.mjs fetch --out "$RUNNER_TEMP/opentofu-release"
+          cosign_url="$(node -p "require('./deploy/opentofu/supply/manifest.json').cosignTool.url")"
+          cosign_sha="$(node -p "require('./deploy/opentofu/supply/manifest.json').cosignTool.sha256")"
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/cosign" "$cosign_url"
+          echo "$cosign_sha  $RUNNER_TEMP/cosign" | sha256sum --check --strict
+          chmod 0755 "$RUNNER_TEMP/cosign"
+          # --require-full: any BLOCKED check fails the job; a partial verification is never a pass.
+          node scripts/infrastructure/opentofu/supply.mjs mirror --dir "$RUNNER_TEMP/opentofu-release" --out "$RUNNER_TEMP/opentofu-supply" --require-full --cosign "$RUNNER_TEMP/cosign" --report "$RUNNER_TEMP/supply-report.json" > /dev/null
+          node -e "for (const c of JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8'))) console.log(c.status.padEnd(9), c.id, '-', c.evidence)" "$RUNNER_TEMP/supply-report.json"
+      - name: Verify the pinned cf CLI supply chain (npm audit signatures, provenance, Sigstore/Rekor/TUF) and command surface
+        run: |
+          set -euo pipefail
+          # A tmpfs without swap stands in for the VM's XDG_RUNTIME_DIR; the credential store refuses anything else.
+          xdg="$RUNNER_TEMP/xdg-runtime"
+          mkdir -m 0700 "$xdg"
+          sudo mount -t tmpfs -o noswap,mode=0700,uid="$(id -u)",gid="$(id -g)" tmpfs "$xdg"
+          findmnt -no TARGET,FSTYPE,OPTIONS "$xdg"
+          XDG_RUNTIME_DIR="$xdg" node scripts/verification/infrastructure/cf-runtime-acceptance.mjs
+          sudo umount "$xdg"
+      - name: Accept the shipped State backend and Cloudflare HCL on PostgreSQL 17 over a Unix socket
+        env:
+          POSTGRES_MODE: podman
+        run: |
+          set -euo pipefail
+          export TOFU_BIN="$RUNNER_TEMP/opentofu-supply/bin/tofu" TF_CLI_CONFIG_FILE="$RUNNER_TEMP/opentofu-supply/cli.tfrc"
+          node scripts/verification/infrastructure/state-backend-acceptance.mjs > "$RUNNER_TEMP/state-backend-report.json"
+          node -e "const r = JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')); for (const c of r.results) console.log(c.status.padEnd(9), c.id); console.log(JSON.stringify(r.summary), JSON.stringify(r.versions))" "$RUNNER_TEMP/state-backend-report.json"

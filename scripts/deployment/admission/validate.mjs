@@ -1,4 +1,5 @@
-import { actionsRepository, assertBackendImageDigest } from '../../github/repository.mjs';
+import { assertBackendImageDigest } from '../../github/repository.mjs';
+import { deploymentTarget, targetFromEnvironment } from '../engine/target.mjs';
 import { validateBackendIdentity } from '../../release/backend/update-identity.mjs';
 import { assertDeploymentCompatibility } from '../policy/decisions.mjs';
 import { readFileSync } from 'node:fs';
@@ -12,7 +13,8 @@ const exactKeys = (value, expected) => value && typeof value === 'object' && !Ar
   Object.keys(value).sort().join(',') === [...expected].sort().join(',');
 
 /** Validate a deploy certificate and its complete authenticated release receipt. */
-export function validatePushDeploymentCertificate(certificate, expectedMainSha, context = actionsRepository()) {
+export function validatePushDeploymentCertificate(certificate, expectedMainSha, target) {
+  const context = deploymentTarget(target);
   if (!exactKeys(certificate, ['format', 'verifiedMainSha', 'verifiedMainTree', 'verifyRun', 'producer', 'image', 'identity']) ||
       certificate.format !== 'codexia-backend-deployment-certificate/v1') {
     throw new Error('Invalid push deployment certificate');
@@ -82,7 +84,7 @@ export function validatePushDeploymentCertificate(certificate, expectedMainSha, 
  * GitHub's artifact provenance, OCI signatures, SSH authorization, or runtime
  * health. Success is compatibility admission, not permission to activate.
  */
-export function assertPushDeploymentAdmission(certificate, installedValue, { expectedMainSha, deployedUiEpoch, context = actionsRepository() }) {
+export function assertPushDeploymentAdmission(certificate, installedValue, { expectedMainSha, deployedUiEpoch, context }) {
   const admitted = validatePushDeploymentCertificate(certificate, expectedMainSha, context);
   const { producer, identity: candidate, image: candidateImage, verifiedMainSha, verifyRun } = admitted;
   if (!exactKeys(installedValue, ['image', 'identity'])) {
@@ -110,6 +112,7 @@ function runCli() {
   const admitted = assertPushDeploymentAdmission(certificate, installed, {
     expectedMainSha,
     deployedUiEpoch: Number(uiEpochValue),
+    context: targetFromEnvironment(process.env),
   });
   console.log(`Admitted certified image ${admitted.image} for verified main ${admitted.verifiedMainSha}.`);
 }

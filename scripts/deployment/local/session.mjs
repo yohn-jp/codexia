@@ -1,0 +1,260 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { approvalDigest } from './approvals.mjs';
+import { digestEvidence } from '../preflight/evidence-digest.mjs';
+import { describeChanges } from '../engine/tofu.mjs';
+
+/** What an operator approves: the plan without its volatile timestamps, so a digest shown by `plan` still matches the later run. */
+export const stablePlanDigest = plan => digestEvidence({ ...plan, window: plan.window ? { ...plan.window, id: null, notBefore: null, notAfter: null } : null,
+  observation: { ...plan.observation, observedAt: null } });
+
+/**
+ * The guided Local Bootstrap session. It owns only the operator-facing control flow: environment check, verified
+ * Release, target identity, observation → plan → one approval → one stage, and the report. Every change goes through
+ * the common deployment engine (`runDeployment`) or, for Cloudflare convergence, the engine's own OpenTofu transaction
+ * functions under the engine's host lock. Nothing here talks to Cloudflare, Ansible or the host directly: those are the
+ * injected `deps`, wired to the real implementations in `bootstrap.mjs`.
+ */
+
+export const EXIT = Object.freeze({ OK: 0, FAILED: 1, NEEDS_ACTION: 2, UNKNOWN: 3, INTERRUPTED: 130 });
+
+/** Gate of the termination contract (lifecycle.mjs): after a stop request no new operation starts. */
+const running = deps => deps.lifecycle?.assertRunning();
+
+export class NeedsAction extends Error {
+  constructor(code, message, next) { super(message); this.code = code; this.next = next; }
+}
+
+/** Route → engine request shape. R4 never carries Frontend publication; R5 only the Frontend; R6 only the Backend. */
+const ROUTES = Object.freeze({
+  R4: { label: 'R4 基盤準備', mode: 'bootstrap', changes: { hostConfig: true } },
+  R5: { label: 'R5 初回Frontend公開・Owner登録', mode: 'bootstrap', bootstrapMode: 'publish-frontend', changes: { frontend: true } },
+  'R5-owner': { label: 'R5 Owner登録の開始（既存owner-setupでgrant発行、受取人宛に暗号化して引渡し）', mode: 'bootstrap', bootstrapMode: 'owner-setup', changes: { ownerSetup: true }, gate: 'r5-owner-setup' },
+  R6: { label: 'R6 Backend有効化', mode: 'activation', changes: { backend: true } },
+  R8: { label: 'R8 通常更新', mode: 'update', changes: { frontend: true, backend: true } },
+});
+
+
+/** The stage a plan leads to, or null when the plan is blocked (R0) or outside this entry point (recovery routes). */
+/** A plan whose only blocker is the pending approval is executable: its candidate route is the route. */
+export const routeOf = plan => (plan.blockers.every(code => code === 'approval-required') ? plan.candidateRoute : 'R0');
+/** R5 has two operations: publish the Frontend while it is absent, then (Frontend serving the certified candidate) start Owner setup. */
+export const shapeKey = plan => (routeOf(plan) === 'R5' && plan.observation.state.F === 'compatible' ? 'R5-owner' : routeOf(plan));
+export const stageOf = plan => ROUTES[shapeKey(plan)] ?? null;
+
+export function describePlan(plan, planSha256) {
+  const { state } = plan.observation;
+  const route = ROUTES[shapeKey(plan)];
+  return [
+    `経路: ${route ? route.label : `${routeOf(plan)}（実行不可）`}`,
+    `状態: ${Object.entries(state).map(([axis, value]) => `${axis}=${value}`).join(' ')}`,
+    `変更軸: ${plan.observation.changeAxes.join(', ') || 'なし'}`,
+    `必要な承認: ${plan.requiredApprovals.join(', ') || 'なし'}`,
+    ...(plan.blockers.filter(code => code !== 'approval-required').length ? [`阻害要因: ${plan.blockers.filter(code => code !== 'approval-required').join(', ')}`] : []),
+    `plan sha256: ${planSha256}`,
+  ];
+}
+
+/** Candidate evidence, observation and plan exactly as the engine will recompute them for the first transaction. */
+function currentPlan({ deps, release, observed, intent, window, createPlan }) {
+  return createPlan({
+    host: observed.host, edge: observed.edge, hostPinSha256: observed.hostPinSha256,
+    candidateBackend: release.admission.certificate,
+    candidateFrontend: { identity: release.admission.frontend.identity, artifactDigest: release.admission.frontend.certifiedArchiveSha256 },
+    authSchemas: deps.authSchemas, priorBackend: deps.priorBackend ?? null, intent, window,
+    now: deps.clock(), context: deps.target,
+  });
+}
+
+/** `install` until a Backend runs; an update afterwards. Recovery, adoption and restore are not routes of this entry point. */
+const intentOf = observed => (observed.host?.backend?.state === 'running' ? 'update' : 'install');
+
+const windowFor = (route, clock, minutes) => (route === 'R6'
+  ? { id: `local-${clock().toISOString().slice(0, 19).replace(/[:T-]/gu, '')}`, notBefore: new Date(clock().getTime() - 60_000).toISOString(),
+    notAfter: new Date(clock().getTime() + minutes * 60_000).toISOString() }
+  : null);
+
+function engineRequest({ route, plan, planSha256, release, observed, intent, window, deps, flags, ownerRecipient }) {
+  const shape = ROUTES[shapeKey(plan)];
+  const host = observed.host;
+  const admission = { ...release.admission, mode: shape.mode, target: deps.target,
+    ...(shape.mode === 'update' ? { installed: { image: host.backend.writer.image, identity: host.backend.writer.identity } } : {}),
+    ...(shape.mode === 'bootstrap' ? {} : { deployedUiEpoch: observed.edge.frontend?.apiEpoch }) };
+  return {
+    admission,
+    preflight: { intent, authSchemas: deps.authSchemas, priorBackend: deps.priorBackend ?? null, flags, window,
+      ...(shape.bootstrapMode ? { bootstrapMode: shape.bootstrapMode } : {}),
+      initializeDatabase: route === 'R4' && plan.requiredApprovals.includes('database-initialization'),
+      approved: { plan, planSha256, approval: { planSha256, grants: [...plan.requiredApprovals] } } },
+    changes: shape.changes, approvals: [],
+    ...(shape.bootstrapMode === 'owner-setup' ? { ownerSetup: { ageRecipient: ownerRecipient } } : {}),
+    previousRelease: shape.mode === 'update' ? host.backend.writer.image : null,
+    stateDirectory: deps.stateDirectory,
+  };
+}
+
+const activationFlags = route => (route === 'R6' ? { initialInstall: true, databaseUse: true } : {});
+
+/** Report the engine's verdict in the vocabulary of the contract: VERIFIED, FAILED, UNKNOWN, NOT_RUN. */
+function reportVerdict(ui, result) {
+  for (const [phase, state] of Object.entries(result.phases)) ui.notice(`  ${phase}: ${state}${result.errors[phase] ? ` — ${result.errors[phase]}` : ''}`);
+  ui.notice(`結果: ${result.verdict}`);
+  return result.verdict === 'VERIFIED' ? EXIT.OK : result.verdict === 'FAILED' ? EXIT.FAILED : EXIT.UNKNOWN;
+}
+
+/**
+ * Cloudflare convergence for the approved Account/Zone: observe real resources, adopt (import) what exists, create only
+ * what was observed absent and apply only the per-address changes the operator named. One engine transaction under the
+ * host lock (host lock → State lock). A plan that needs anything else stops with the violations and no side effect.
+ */
+export async function convergeCloudflare({ deps, target }) {
+  const { engine, infrastructure, ui } = deps;
+  running(deps);
+  await infrastructure.prepare();
+  const token = await deps.cloudflare.token('infrastructure');
+  const observer = infrastructure.observer(token);
+  const config = infrastructure.config(token);
+  const refuse = what => new NeedsAction('NOT_APPROVED', `${what}が承認されなかった。変更なし`, '表示されたdigestを確認し承認して再実行');
+  return engine.withHostLock(deps.stateDirectory, async lock => {
+    // 1. Adopt observed resources into the State: the approval is bound to exactly the pending (address, import id) list.
+    const imported = await engine.importObservedResources(lock, config, { variables: infrastructure.variables, approvedTarget: target,
+      observation: await observer.observe(target), imports: (seen, state) => observer.plannedImports({ observation: seen, state }),
+      confirm: ({ pending }) => ui.approve({ id: 'cloudflare-adopt', title: 'Cloudflare既存資源のState取込み（OpenTofu import）',
+        binding: { target, imports: pending.map(item => `${item.address}=${item.importId}`).sort() },
+        details: [`Account ${target.accountId} / Zone ${target.zoneId}`, ...pending.map(item => `取込み: ${item.address} (${item.importId})`)] }) });
+    if (imported.status === 'NOT_APPROVED') throw refuse('既存資源のState取込み');
+    // 2. Converge: the approval is bound to the digest of the exact saved Plan (target, observation, concrete diff),
+    // re-verified here under the lock. Absent-observed addresses may be created; update/rotate/delete need per-address grants.
+    const observation = await observer.observe(target);
+    const allow = { create: observation.absent, update: deps.allow.update, rotate: deps.allow.rotate, delete: deps.allow.delete };
+    const applied = await engine.changeInfrastructure(lock, config, { variables: infrastructure.variables, approvedTarget: target,
+      observe: () => observer.observe(target), contract: infrastructure.contract, allow,
+      confirm: ({ digest, summary, plan }) => ui.approve({ id: 'cloudflare-change', title: 'Cloudflare資源の宣言的収束（OpenTofu apply）',
+        binding: { target, planDigest: digest },
+        details: [`Account ${target.accountId} / Zone ${target.zoneId}`, `Plan digest: ${digest}`, ...describeSummary(summary), ...describeChanges(plan)] }) });
+    if (applied.status === 'NOT_APPROVED') throw refuse('Cloudflare変更Plan');
+    ui.notice(`Cloudflare: import=${imported.status} apply=${applied.status}`);
+    return applied.status;
+  });
+}
+
+/**
+ * Install the management connector after the approved IaC: the credential comes only from the approved State outputs
+ * (never the environment, argv or a prompt), is handed to Ansible through a private 0600 file that is removed
+ * afterwards, and the probe Service Token of the same IaC is kept in memory for the later edge observation.
+ */
+export async function installConnector({ deps, target }) {
+  const { engine, infrastructure, ui } = deps;
+  running(deps);
+  await infrastructure.prepare();
+  const observation = await infrastructure.observer(await deps.cloudflare.token('observation')).observe(target);
+  const tunnelId = observation.existing['cloudflare_zero_trust_tunnel_cloudflared.codexia'];
+  if (!tunnelId) throw new NeedsAction('CONNECTOR_TUNNEL_ABSENT', 'Tunnelが未作成。Cloudflare収束が先', 'R4をやり直す');
+  const approved = await ui.approve({ id: 'connector-install', title: 'Tunnel connectorの配置と起動（pinned cloudflared）',
+    binding: { target, tunnelId, connector: infrastructure.connectorPin },
+    details: [`Tunnel ${tunnelId}`, `cloudflared ${infrastructure.connectorPin.version} sha256 ${infrastructure.connectorPin.sha256}`,
+      `unit sha256 ${infrastructure.connectorPin.unitSha256}`, '資格はApproved Stateのoutputから渡し、画面・argv・環境変数に出さない'] });
+  if (!approved) throw new NeedsAction('NOT_APPROVED', 'connector配置が承認されなかった。変更なし', '承認して再実行');
+  running(deps);
+  const config = infrastructure.config(await deps.cloudflare.token('observation'));
+  return engine.withHostLock(deps.stateDirectory, async lock => {
+    const outputs = await engine.readSensitiveOutputs(lock, config, { names: ['tunnel_id', 'tunnel_token', 'service_token_credentials'] });
+    if (outputs.tunnel_id !== tunnelId) throw new NeedsAction('CONNECTOR_TUNNEL_MISMATCH', 'Stateのtunnelが承認時に観測したTunnelと異なる。変更なし', '観測をやり直す');
+    if (typeof outputs.tunnel_token !== 'string' || !outputs.tunnel_token) {
+      throw new NeedsAction('CONNECTOR_CREDENTIAL', 'Stateにconnector資格がない。無断で再発行しない', 'Cloudflare収束（承認）からやり直す');
+    }
+    await engine.withPrivateDirectory('codexia-connector-', async directory => {
+      const extraVarsFile = path.join(directory, 'vars.json');
+      fs.writeFileSync(extraVarsFile, JSON.stringify({ codexia_connector_approved: true, codexia_connector_token: outputs.tunnel_token }), { mode: 0o600, flag: 'wx' });
+      await deps.ports.ansible.run('connector', { target: deps.target, extraVarsFile }, lock);
+    });
+    const probe = outputs.service_token_credentials?.probe;
+    if (probe?.client_id && probe?.client_secret) deps.rememberProbe({ clientId: probe.client_id, clientSecret: probe.client_secret });
+    ui.notice('connector: 配置・起動・readiness確認済み');
+    return 'INSTALLED';
+  });
+}
+
+const describeSummary = summary => (summary && typeof summary === 'object'
+  ? Object.entries(summary).map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(', ') || 'なし' : JSON.stringify(value)}`)
+  : []);
+
+/**
+ * One guided session. `command`: doctor (read-only environment), plan (read-only plan), run (one approved stage).
+ * Returns the exit status; the reason and next action are always reported through `deps.ui`.
+ */
+export async function runLocalBootstrap({ command, deps }) {
+  const { ui } = deps;
+  let release = null;
+  try {
+    const checks = await deps.checkEnvironment();
+    for (const check of checks) ui.notice(`[${check.status}] ${check.id}: ${check.detail}${check.status === 'OK' || check.status === 'PENDING' ? '' : ` → ${check.remedy}`}`);
+    const missing = checks.filter(check => check.status !== 'OK' && check.status !== 'PENDING');
+    if (command === 'doctor') return missing.length ? EXIT.NEEDS_ACTION : EXIT.OK;
+    if (missing.length) { ui.notice('停止: 不足条件を解消してから再実行する'); return EXIT.NEEDS_ACTION; }
+
+    running(deps);
+    release = await deps.acquireRelease();
+    ui.notice(`認定Release検証済み: source ${release.summary.sourceSha.slice(0, 12)} / Backend ${release.summary.backendImage} / Frontend sha256 ${release.summary.frontendSha256.slice(0, 12)}`);
+    running(deps);
+    const target = await deps.cloudflare.select();
+    ui.notice(`対象: Account ${target.accountId} / Zone ${target.zoneId}（実観測で確認済み）`);
+
+    running(deps);
+    const observed = await deps.observeWorld();
+    const intent = intentOf(observed);
+    const first = currentPlan({ deps, release, observed, intent, window: null, createPlan: deps.createPlan });
+    const route = routeOf(first.plan);
+    const window = windowFor(route, deps.clock, deps.windowMinutes ?? 60);
+    const { plan, planSha256 } = window ? currentPlan({ deps, release, observed, intent, window, createPlan: deps.createPlan }) : first;
+    for (const line of describePlan(plan, planSha256)) ui.notice(line);
+    const planRoute = routeOf(plan);
+    if (!ROUTES[shapeKey(plan)]) {
+      ui.notice('停止: この状態はローカルBootstrapの通常経路（R4/R5/R6/R8）ではない。観測と阻害要因を確認する');
+      return EXIT.NEEDS_ACTION;
+    }
+    if (plan.noOp) { ui.notice('変更なし: 収束済み'); return EXIT.OK; }
+    if (command === 'plan') return EXIT.OK;
+
+    const shape = ROUTES[shapeKey(plan)];
+    const gate = shape.gate ?? planRoute.toLowerCase();
+    if (shape.bootstrapMode === 'owner-setup' && !/^age1[0-9a-z]+$/u.test(deps.ownerAgeRecipient ?? '')) {
+      throw new NeedsAction('OWNER_RECIPIENT', 'Ownerへのgrant引渡しに使う受取人（age公開鍵）が未指定', '--owner-age-recipient age1... を指定して再実行');
+    }
+    // The one confirmed recipient is both what the operator approves and what the engine is given.
+    const ownerRecipient = shape.bootstrapMode === 'owner-setup' ? deps.ownerAgeRecipient : null;
+    const binding = ownerRecipient ? { plan: stablePlanDigest(plan), ownerRecipient } : stablePlanDigest(plan);
+    const approved = await ui.approve({ id: gate, title: shape.label, binding,
+      details: [...describePlan(plan, planSha256), ...(ownerRecipient ? [`grant受取人（age公開鍵）: ${ownerRecipient}`] : []),
+        `承認digest: ${approvalDigest(gate, binding)}`] });
+    if (!approved) { ui.notice('停止: 承認されなかった。変更は行っていない'); return EXIT.NEEDS_ACTION; }
+    // An approval that returned is not a licence to start: the stop request may have arrived while it was pending.
+    running(deps);
+
+    const request = engineRequest({ route: planRoute, plan, planSha256, release, observed, intent, window, deps, flags: activationFlags(planRoute), ownerRecipient });
+    const result = await deps.engine.runDeployment({ request, ports: deps.ports, clock: deps.clock });
+    const status = reportVerdict(ui, result);
+    if (status !== EXIT.OK) return status;
+    if (planRoute === 'R4') {
+      // The deployment transaction above ran to its safe end; nothing further starts after a stop request.
+      running(deps);
+      ui.notice('R4のhost設定完了。続けて Cloudflare収束（別承認）→ connector配置（別承認）');
+      await convergeCloudflare({ deps, target });
+      await installConnector({ deps, target });
+    }
+    if (shape.bootstrapMode === 'owner-setup') {
+      ui.notice(`Owner登録を開始した。grantは受取人宛に暗号化されたファイルだけ（${path.join(deps.stateDirectory, 'owner-setup.age')}）。平文は端末にも出力していない。受取人の秘密鍵で復号して限定公開の登録に使う`);
+    }
+    ui.notice(`次の段階は新しい実観測と別承認で開始する（再実行: bootstrap run）`);
+    return EXIT.OK;
+  } catch (error) {
+    if (error?.code === 'INTERRUPTED') { ui.notice('中断: 新しい操作は開始していない。進行中の操作は安全な終了点まで完了し、後始末（失効・logout・資格削除）を行う。再開は新しい実観測と別承認から'); return EXIT.INTERRUPTED; }
+    if (error instanceof NeedsAction) { ui.notice(`停止[${error.code}]: ${error.message}${error.next ? ` → ${error.next}` : ''}`); return EXIT.NEEDS_ACTION; }
+    ui.notice(`失敗: ${error?.message ?? String(error)}`);
+    return EXIT.FAILED;
+  } finally {
+    const closed = await Promise.allSettled([deps.cloudflare?.close?.(), release?.cleanup?.()]);
+    const credentials = closed[0].status === 'fulfilled' ? closed[0].value : null;
+    if (credentials?.unknown?.length) ui.notice(`警告: 失効を確認できない一時Tokenがある (${credentials.unknown.length})。Cloudflare Account tokenで確認する`);
+  }
+}
