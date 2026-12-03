@@ -42,14 +42,15 @@
   check_mode: false
 - name: Converge the State database, role, schema and mutual CONNECT isolation
   ansible.builtin.command:
-    argv: "{{ base_runtime_admin_psql + ['-d', 'postgres'] }}"
+    argv: "{{ base_runtime_admin_psql + ['-qAt', '-d', 'postgres'] }}"
     stdin: "{{ lookup('ansible.builtin.file', repo_root + '/deploy/ansible/provision-state-database.sql', rstrip=false) }}"
   environment:
     PGPASSWORD: "{{ base_runtime_admin_password }}"
     PG_STATE_PASSWORD: "{{ state_backend_password.stdout }}"
   no_log: true
   register: state_backend_database
-  changed_when: true
+  changed_when: state_backend_database.stdout == 'STATE_BACKEND_CHANGED'
+  failed_when: state_backend_database.rc != 0 or state_backend_database.stdout not in ['STATE_BACKEND_CHANGED', 'STATE_BACKEND_UNCHANGED']
 - name: Verify the State role authenticates through the host Unix socket with the protected PGPASSFILE
   ansible.builtin.command:
     argv:

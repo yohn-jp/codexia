@@ -267,15 +267,15 @@ async function main() {
   const sqlFile = path.join(repoRoot, 'deploy/ansible/provision-state-database.sql');
   const provision = () => run(psqlBin, ['-X', '-qAtw', '-v', 'ON_ERROR_STOP=1', '-h', sockDir, '-U', adminUser, '-d', 'postgres', '-f', sqlFile], { env: { PGPASSWORD: secrets.admin, PG_STATE_PASSWORD: secrets.state } });
   const firstProvision = provision();
-  check('ansible.sql-converges', firstProvision.code === 0, flat(firstProvision.out).slice(-200) || 'the State database, role and schema were created');
+  check('ansible.sql-converges', firstProvision.code === 0 && /(?:^|\n)STATE_BACKEND_CHANGED(?:\n|$)/u.test(firstProvision.out), flat(firstProvision.out).slice(-200) || 'the State database, role and schema were created');
   const secondProvision = provision();
-  check('ansible.sql-idempotent', secondProvision.code === 0, flat(secondProvision.out).slice(-200) || 'a second run succeeds and changes nothing that matters');
+  check('ansible.sql-idempotent', secondProvision.code === 0 && /(?:^|\n)STATE_BACKEND_UNCHANGED(?:\n|$)/u.test(secondProvision.out), flat(secondProvision.out).slice(-200) || 'a second run succeeds and changes nothing that matters');
   // A stray explicit grant (not only the PUBLIC default) must not survive a re-run.
   admin('tofu_state', 'grant usage on schema tofu to intruder');
   admin('postgres', 'grant connect on database tofu_state to intruder, codexia_backup_api, codexia');
   check('pg.stray-explicit-grant-reaches-state-db-before-reconverge', psql('intruder', secrets.app, 'tofu_state', 'select 1').code === 0, 'an explicit CONNECT grant to another role opens the State database');
   const reconverged = provision();
-  check('ansible.sql-revokes-stray-explicit-grants', reconverged.code === 0 && ['intruder', 'codexia_backup_api_login', 'codexia'].every((role) => /permission denied for database/.test(psql(role, secrets.app, 'tofu_state', 'select 1').out)) && admin('tofu_state', "select count(*) from pg_namespace n cross join lateral aclexplode(n.nspacl) a where n.nspname in ('tofu','public') and a.grantee <> n.nspowner and a.grantee <> 0").out.trim() === '0', 'a re-run revokes explicit CONNECT and schema grants held by any role other than the owner');
+  check('ansible.sql-revokes-stray-explicit-grants', reconverged.code === 0 && /(?:^|\n)STATE_BACKEND_CHANGED(?:\n|$)/u.test(reconverged.out) && ['intruder', 'codexia_backup_api_login', 'codexia'].every((role) => /permission denied for database/.test(psql(role, secrets.app, 'tofu_state', 'select 1').out)) && admin('tofu_state', "select count(*) from pg_namespace n cross join lateral aclexplode(n.nspacl) a where n.nspname in ('tofu','public') and a.grantee <> n.nspowner and a.grantee <> 0").out.trim() === '0', 'a re-run revokes explicit CONNECT and schema grants held by any role other than the owner');
   const withoutPassword = run(psqlBin, ['-X', '-qAtw', '-v', 'ON_ERROR_STOP=1', '-h', sockDir, '-U', adminUser, '-d', 'postgres', '-f', sqlFile], { env: { PGPASSWORD: secrets.admin } });
   check('ansible.sql-requires-password-variable', withoutPassword.code !== 0 && /PG_STATE_PASSWORD is required/.test(withoutPassword.out), 'without PG_STATE_PASSWORD the SQL stops before changing anything');
   const attributes = admin('postgres', "select concat(rolcanlogin::int, rolsuper::int, rolcreatedb::int, rolcreaterole::int, rolreplication::int, rolbypassrls::int, rolinherit::int) from pg_roles where rolname='codexia_state'").out.trim();
