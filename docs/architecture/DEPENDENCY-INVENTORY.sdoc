@@ -123,10 +123,10 @@ STATEMENT: >>>
 | `react` | `^19.3.1`（Publishing peer `^19.1.0`） | app・Story・Semantic・Publishing | **連動**: React DOM・型と整合 |
 | `react-dom` | `^19.3.1`（Publishing peer `^19.1.0`） | app・Story・Semantic・Publishing | **連動**: Reactと整合 |
 | `react-resizable-panels` | `4.27.0` | app・パネル | **既存採用**: Desktop配置・ドラッグ・復元・popover下のseparatorをブラウザーで検証 |
-| `@codemirror/commands` | `^6.11.2` | app・編集コマンド | **要検証** |
-| `@codemirror/merge` | `6.13.0` | app・差分表示 | **要検証** |
+| `@codemirror/commands` | `6.11.1` | app・編集コマンド | **一時制約・連動**: `view`/`merge`と同一の旧検証版へ復元。再更新時はCore/Fullの原稿全文置換・末尾改行・保存/復帰を実ブラウザーで検証 |
+| `@codemirror/merge` | `6.12.3` | app・差分表示 | **一時制約・連動**: `commands`/`view`と組で検証する。単独更新せず差分画面・編集中の保存を確認 |
 | `@codemirror/state` | `^6.7.6` | app・編集状態 | **要検証** |
-| `@codemirror/view` | `^6.44.2` | app・編集画面 | **要検証** |
+| `@codemirror/view` | `6.43.15` | app・編集画面 | **一時制約**: 6.44系の導入で余分な末尾LFが再発。修復履歴 `c9f33ac`、再更新 `#1158`、失敗した `Verify 47134509311` を根拠とする。実E2Eで回帰解消が証明されるまで更新を保留 |
 | `@headless-tree/core` | `1.8.1` | app・アウトライン | **連動**: Reactアダプターと一緒に更新 |
 | `@headless-tree/react` | `1.8.1` | app・アウトライン | **連動**: coreと一緒に更新 |
 | `@xstate/react` | `6.1.0` | app・保存／復旧、Native ChangeSet review、本人認証管理のactorとReact 19の接続 | **連動**: React peerは19を含み、XState `^5.28.0`と互換。各機能の統合を併せて検証 |
