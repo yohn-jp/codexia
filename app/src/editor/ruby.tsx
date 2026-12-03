@@ -57,11 +57,16 @@ export function RubyText({
   let sourceOffset = 0;
   return (
     <div className={className}>
-      {text.split('\n').map((line, index) => {
+      {text.split('\n').map(line => {
         const lineOffset = sourceOffset;
         sourceOffset += line.length + 1;
         return (
-          <p className={`ruby-line ${styles.line}`} key={index} data-source-start={lineOffset} data-source-end={lineOffset + line.length}>
+          <p
+            className={`ruby-line ${styles.line}`}
+            key={lineOffset}
+            data-source-start={lineOffset}
+            data-source-end={lineOffset + line.length}
+          >
             {renderRubySegmentNodes(line, lineOffset, termSpans, onTermNavigate)}
           </p>
         );

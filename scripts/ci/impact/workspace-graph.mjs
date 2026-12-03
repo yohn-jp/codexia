@@ -12,23 +12,27 @@ export function createWorkspaceGraph(manifests, workspaces = WORKSPACES) {
   assert.equal(byId.size, workspaces.length, 'Duplicate workspace ID');
   for (const workspace of workspaces) {
     const manifest = manifests.get(workspace.id);
-    assert.ok(typeof manifest?.name === 'string' && manifest.name.length && !byName.has(manifest.name),
-      'Missing or duplicate workspace name: ' + workspace.path);
+    assert.ok(
+      typeof manifest?.name === 'string' && manifest.name.length && !byName.has(manifest.name),
+      'Missing or duplicate workspace name: ' + workspace.path,
+    );
     byName.set(manifest.name, workspace.id);
   }
-  const edges = new Map(workspaces.map(({ id }) => {
-    const dependencies = new Set();
-    for (const section of sections) {
-      for (const [name, version] of Object.entries(manifests.get(id)[section] ?? {})) {
-        const dependency = byName.get(name);
-        if (dependency) dependencies.add(dependency);
-        else if (typeof version === 'string' && version.startsWith('workspace:')) {
-          throw new Error('Unresolved workspace dependency: ' + name);
+  const edges = new Map(
+    workspaces.map(({ id }) => {
+      const dependencies = new Set();
+      for (const section of sections) {
+        for (const [name, version] of Object.entries(manifests.get(id)[section] ?? {})) {
+          const dependency = byName.get(name);
+          if (dependency) dependencies.add(dependency);
+          else if (typeof version === 'string' && version.startsWith('workspace:')) {
+            throw new Error('Unresolved workspace dependency: ' + name);
+          }
         }
       }
-    }
-    return [id, [...dependencies]];
-  }));
+      return [id, [...dependencies]];
+    }),
+  );
   function dependenciesOf(id) {
     assert.ok(edges.has(id), 'Unknown workspace: ' + id);
     return edges.get(id);
@@ -80,7 +84,10 @@ export function createWorkspaceGraph(manifests, workspaces = WORKSPACES) {
     if (task === 'test-types-app-e2e') return { roots: ['app', 'api'], buildRoots: ['api'] };
     const scope = task.startsWith('test-types-') ? task.slice(11) : null;
     if (scope && TEST_TYPECHECK_SCOPES.includes(scope)) {
-      return { roots: workspaces.filter(workspace => workspace.path.startsWith(scope + '/')).map(workspace => workspace.id), buildRoots: [] };
+      return {
+        roots: workspaces.filter(workspace => workspace.path.startsWith(scope + '/')).map(workspace => workspace.id),
+        buildRoots: [],
+      };
     }
     return null;
   }
@@ -99,7 +106,10 @@ export function createWorkspaceGraph(manifests, workspaces = WORKSPACES) {
     return tasks.filter(task => taskWorkspaceClosure(task)?.includes(id));
   }
   function affectedTypechecks(file) {
-    return affectedTasks(file, TYPECHECK_TARGETS.map(target => 'typecheck-' + target.id));
+    return affectedTasks(
+      file,
+      TYPECHECK_TARGETS.map(target => 'typecheck-' + target.id),
+    );
   }
   return { dependenciesOf, buildDependencies, closure, owner, taskWorkspaceClosure, taskPrerequisites, affectedTasks, affectedTypechecks };
 }

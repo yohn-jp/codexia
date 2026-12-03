@@ -1,4 +1,5 @@
 import { style } from '@vanilla-extract/css';
+import { themeVars } from '../theme.css';
 
 /** Editor header: the scene title, its eyebrow, and the save-state disclosure beside them. */
 export const heading = style({
@@ -9,12 +10,12 @@ export const heading = style({
   flexWrap: 'wrap',
   marginBlockEnd: '6px',
   paddingBlockEnd: '7px',
-  borderBlockEnd: '1px solid var(--folio-edge)',
+  borderBlockEnd: `1px solid ${themeVars.folioEdge}`,
 });
 
 export const headingTitle = style({
   margin: '0',
-  font: '500 clamp(1.35rem, 2cqi, 1.65rem)/1.25 var(--manuscript-serif, serif)',
+  font: `500 clamp(1.35rem, 2cqi, 1.65rem)/1.25 ${themeVars.manuscriptSerif}`,
   letterSpacing: '.015em',
   textWrap: 'balance',
   overflowWrap: 'anywhere',
@@ -22,7 +23,7 @@ export const headingTitle = style({
 
 export const headingEyebrow = style({
   margin: '0 0 2px',
-  color: 'var(--muted)',
+  color: themeVars.muted,
   fontSize: '10px',
   overflowWrap: 'anywhere',
 });
@@ -48,11 +49,11 @@ export const actionButton = style({
   paddingInline: '9px',
   border: '1px solid transparent',
   borderRadius: '3px',
-  color: 'var(--muted)',
+  color: themeVars.muted,
   background: 'transparent',
   fontSize: '11px',
   selectors: {
-    '&:hover:not(:disabled)': { color: 'var(--ink)', background: 'var(--surface-hover)' },
+    '&:hover:not(:disabled)': { color: themeVars.ink, background: themeVars.surfaceHover },
   },
 });
 
@@ -64,7 +65,7 @@ export const menuSummary = style({
   display: 'flex',
   alignItems: 'center',
   paddingInline: '8px',
-  color: 'var(--muted)',
+  color: themeVars.muted,
   fontSize: '11px',
   cursor: 'pointer',
 });
@@ -79,10 +80,10 @@ export const menuPanel = style({
       insetInlineStart: '0',
       minInlineSize: '15rem',
       padding: '8px',
-      border: '1px solid var(--folio-edge)',
+      border: `1px solid ${themeVars.folioEdge}`,
       borderRadius: '4px',
-      background: 'var(--paper)',
-      boxShadow: 'var(--shadow-popover)',
+      background: themeVars.paper,
+      boxShadow: themeVars.shadowPopover,
     },
   },
 });

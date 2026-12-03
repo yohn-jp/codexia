@@ -59,22 +59,22 @@ Deployments use the embedded Better Auth provider. Follow the [LINK: DOC-DEPLOYM
 
 Cloudflare Access applies the outer identity allowlist to the application hostname. The Tunnel origin also requires the Access application audience. Codexia enforces its API authorization boundary independently.
 
-The current UI uses relative `/api/...` URLs, so production has no `VITE_API_URL` or API-origin secret. UI and API share one origin and no CORS allowlist is configured by default. The OAuth transition supports optional cross-origin Web calls only when an operator configures exact HTTPS origins in `CODEXIA_CORS_ALLOWED_ORIGINS`; those calls are bearer-only, omit browser credentials, and cannot carry cookies. This setting does not change Cloudflare routes or enable a separate API hostname. External MCP/API clients must use their supported authorization flow and do not receive a CORS exception.
+Desktop Webは相対 `/api/...` URLと同一Origin Cookie Sessionを用いる。`VITE_API_URL`、Desktop OAuth client ID/callback、環境固有のFrontend秘密を要求しない。別OriginからのCookieを禁止し、明示的に許可されたHTTPS originのBearer CORSは登録済み非ブラウザー資格の契約を変更しない。Cloudflare routeを暗黙に変更しない。
 <<<
 
 [[SECTION]]
 MID: 6525273d9336949eb1eab7d7cc55265b
 UID: DOC-DEPLOYMENT-DEPLOYMENT-REFERENCE-oauth-public-web-client
-TITLE: OAuth公開Webクライアント
+TITLE: Desktop Cookie Sessionと下流OAuth
 
 [TEXT]
 MID: fd5abdb1d3ee1ea12c0457749a1fd264
 STATEMENT: >>>
-公開Web clientは組込みBetter Auth OAuth Providerを利用する。authorization-server issuerは公開originの `/api/auth` であり、`/.well-known/oauth-authorization-server/api/auth` でmetadataを確認する。Providerは `/api/auth/oauth2/authorize` と `/api/auth/oauth2/token` を公開する。ownerはPasskeyまたはownerに連携済みの任意OIDC providerでBetter Authへログインする。ブラウザーはBetter Auth発行のAPI access tokenを利用する。単一の公開Web clientへ正確なDesktop callbackを登録し、Authorization Code + PKCE S256、token endpoint認証方式 `none` を使用する。承認済みAPI resourceをclientへ紐付け、`openid codexia:api` scopeとともに `resource` を要求する。
+Desktop Webは組込みBetter AuthでPasskeyまたは紐付け済み任意OIDCにより本人認証し、同一OriginのHttpOnly Cookie Sessionで業務APIに入場する。Desktop用OAuth公開clientを登録しない。iOS/MCPのみ登録済み公開clientとAuthorization Code + PKCE S256、exact redirect、明示resource、許可scopeを使用する。issuerは公開originの `/api/auth`、metadataは `/.well-known/oauth-authorization-server/api/auth` とする。
 
-Frontendは同一originの相対パスを使用する環境非依存の認定済み不変成果物とする。公開origin、OAuth issuer、client ID、callbackとscopeは実行時の承認済み配備先identityと製品契約から検証する。成果物のsource認定と配備先設定identityの検証を分離し、信頼境界を緩和しない。Repository Variablesは将来Actions経路の入力に限り、初回ローカル配備のビルド前提とはしない。
+Frontendは同一originの相対パスを使用する環境非依存の認定済み不変成果物とする。公開origin、iOS/MCP OAuth issuer、client ID、callbackとscopeは実行時の承認済み配備先identityと製品契約から検証する。成果物のsource認定と配備先設定identityの検証を分離し、信頼境界を緩和しない。Repository Variablesは将来Actions経路の入力に限り、初回ローカル配備のビルド前提とはしない。
 
-ブラウザーは設定済みOAuth issuerのmetadataからauthorization/token endpointを発見し、issuer、公開client認証方式、code grant、PKCE S256、authorization応答のissuer対応を事前検査する。一回限りのOAuth stateとcallback issuerを検証し、PKCE verifierはredirect中のtab-scoped session storageに限り保持する。Codexia APIの `access_token` はJavaScript memoryにのみ保存し、データAPIに `Authorization: Bearer` で送信する。APIデータ呼出しではcookieなどブラウザー資格を送らない。refresh tokenは要求・保存せず、access tokenの失効またはページ再読み込み後は再ログインさせる。ログアウトはmemory内bearerを消去しBetter Auth browser sessionを終了するが、発行済みaccess JWTは自動失効しない。個別tokenの明示失効には認証済みRFC 7009 endpoint `/api/auth/oauth2/revoke` を使用する。失効はAPI入場検査とOAuth introspectionで確認し、兄弟tokenやログインsessionを失効させない。Better Authのログイン・consent操作とbearerによるデータAPI呼出しは分離する。
+DesktopにAT/RTを配布せず、Cookieの権威的検証とCSRF/Origin、再認証は [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, 認証認可正本] に従う。Desktop logoutは対象Session失効を確認する。iOS/MCPはOpaque ATを使用し、公式Introspection/Revocationを利用する。旧JWT・Desktop OAuth互換を残さず、配備のepoch/認定・既存環境の承認境界は変更しない。
 <<<
 
 [[/SECTION]]

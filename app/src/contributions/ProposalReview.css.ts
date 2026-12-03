@@ -1,5 +1,6 @@
 import { style } from '@vanilla-extract/css';
 import { recipe } from '@vanilla-extract/recipes';
+import { themeVars } from '../theme.css';
 
 export const review = style({
   container: 'module-review / inline-size',
@@ -7,9 +8,9 @@ export const review = style({
   margin: '1.35rem 0 1rem',
   padding: 'clamp(0.75rem, 2.2cqi, 1.4rem)',
   border: '0',
-  borderTop: '2px solid var(--accent)',
+  borderTop: `2px solid ${themeVars.accent}`,
   borderRadius: '0',
-  color: 'var(--ink)',
+  color: themeVars.ink,
   background: 'transparent',
   '@media': { print: { display: 'none !important' } },
 });
@@ -20,39 +21,39 @@ export const masthead = style({
   justifyContent: 'space-between',
   gap: '1rem',
   padding: '0.25rem 0 0.85rem',
-  borderBottom: '1px solid var(--line)',
+  borderBottom: `1px solid ${themeVars.line}`,
 });
-export const mastheadTitle = style({ margin: '0', color: 'var(--ink)', fontSize: '1.15rem', lineHeight: '1.35' });
+export const mastheadTitle = style({ margin: '0', color: themeVars.ink, fontSize: '1.15rem', lineHeight: '1.35' });
 export const mastheadNote = style({
   maxWidth: '46rem',
   margin: '0.35rem 0 0',
-  color: 'var(--muted)',
+  color: themeVars.muted,
   fontSize: '0.84rem',
   lineHeight: '1.55',
 });
 export const reviewCount = style({
   flex: '0 0 auto',
   margin: '0',
-  color: 'var(--muted)',
+  color: themeVars.muted,
   fontSize: '0.78rem',
   fontVariantNumeric: 'tabular-nums',
 });
 export const authorityNote = style({
   margin: '0.65rem 0',
   padding: '0.65rem 0.75rem',
-  border: '1px solid var(--line)',
+  border: `1px solid ${themeVars.line}`,
   borderRadius: '0.3rem',
-  color: 'var(--muted)',
-  background: 'var(--paper-dark)',
+  color: themeVars.muted,
+  background: themeVars.paperDark,
   fontSize: '0.86rem',
   lineHeight: '1.55',
 });
 
 export const notice = style({
   padding: '0.65rem 0.75rem',
-  border: '1px solid var(--error-border)',
+  border: `1px solid ${themeVars.errorBorder}`,
   borderRadius: '0.35rem',
-  background: 'var(--error-bg)',
+  background: themeVars.errorBg,
   lineHeight: '1.55',
 });
 export const warning = style({ margin: '0.65rem 0', fontSize: '0.82rem' });
@@ -63,10 +64,10 @@ export const card = style({
   minWidth: '0',
   margin: '0',
   padding: '0.8rem',
-  border: '1px solid var(--line)',
+  border: `1px solid ${themeVars.line}`,
   borderRadius: '0.35rem',
-  color: 'var(--ink)',
-  background: 'var(--paper)',
+  color: themeVars.ink,
+  background: themeVars.paper,
   '@container': { 'module-review (max-width: 34rem)': { padding: '0.75rem' } },
 });
 export const cardHeading = style({
@@ -77,11 +78,11 @@ export const cardHeading = style({
   '@container': { 'module-review (max-width: 34rem)': { display: 'grid' } },
 });
 export const cardTitle = style({ margin: '0', overflowWrap: 'anywhere', fontSize: '1rem', lineHeight: '1.45' });
-export const origin = style({ margin: '0.25rem 0 0', color: 'var(--muted)', fontSize: '0.7rem', fontWeight: '700' });
+export const origin = style({ margin: '0.25rem 0 0', color: themeVars.muted, fontSize: '0.7rem', fontWeight: '700' });
 export const cardTime = style({
   flex: '0 0 auto',
   maxWidth: '10rem',
-  color: 'var(--muted)',
+  color: themeVars.muted,
   fontSize: '0.72rem',
   fontVariantNumeric: 'tabular-nums',
   textAlign: 'right',
@@ -93,12 +94,12 @@ export const cardSummary = style({
   flexWrap: 'wrap',
   gap: '0.4rem 0.8rem',
   margin: '0.65rem 0',
-  color: 'var(--muted)',
+  color: themeVars.muted,
   fontSize: '0.76rem',
 });
 export const summaryItem = style({
   selectors: {
-    '&::before': { marginRight: '0.45rem', color: 'var(--line)', content: '"·"' },
+    '&::before': { marginRight: '0.45rem', color: themeVars.line, content: '"·"' },
   },
 });
 export const state = recipe({
@@ -106,7 +107,7 @@ export const state = recipe({
     display: 'inline-flex',
     alignItems: 'center',
     gap: '0.35rem',
-    color: 'var(--accent-strong)',
+    color: themeVars.accentStrong,
     fontWeight: '700',
     selectors: {
       '&::before': {
@@ -121,8 +122,8 @@ export const state = recipe({
   variants: {
     tone: {
       pending: {},
-      complete: { color: 'var(--success)' },
-      attention: { color: 'var(--error-text)' },
+      complete: { color: themeVars.success },
+      attention: { color: themeVars.errorText },
     },
   },
   defaultVariants: { tone: 'pending' },
@@ -134,7 +135,7 @@ export const operation = style({
   margin: '0',
   padding: '0.8rem 0',
   border: '0',
-  borderTop: '1px solid var(--line)',
+  borderTop: `1px solid ${themeVars.line}`,
   borderRadius: '0',
   background: 'transparent',
 });
@@ -148,16 +149,16 @@ export const operationHeading = style({
 export const operationNumber = style({
   margin: '0 0 0.35rem',
   paddingTop: '0.2rem',
-  color: 'var(--accent-strong)',
+  color: themeVars.accentStrong,
   fontSize: '0.7rem',
   fontWeight: '700',
   fontVariantNumeric: 'tabular-nums',
 });
 export const operationTitle = style({ margin: '0', overflowWrap: 'anywhere', fontSize: '0.9rem', lineHeight: '1.45' });
-export const operationMeta = style({ margin: '0.18rem 0 0', color: 'var(--muted)', fontSize: '0.76rem' });
+export const operationMeta = style({ margin: '0.18rem 0 0', color: themeVars.muted, fontSize: '0.76rem' });
 export const operationState = style({
   maxWidth: '12rem',
-  color: 'var(--muted)',
+  color: themeVars.muted,
   fontSize: '0.72rem',
   lineHeight: '1.4',
   textAlign: 'right',
@@ -168,25 +169,25 @@ export const changeList = style({ display: 'grid', gap: '0.45rem', margin: '0.65
 export const changeEntry = style({
   minWidth: '0',
   padding: '0.65rem',
-  border: '1px solid var(--line)',
+  border: `1px solid ${themeVars.line}`,
   borderRadius: '0.3rem',
-  background: 'var(--page-bg)',
+  background: themeVars.pageBg,
 });
 export const changeHeading = style({ display: 'flex', alignItems: 'flex-start', gap: '0.55rem', minWidth: '0' });
 export const changeKind = recipe({
   base: {
     flex: '0 0 auto',
     padding: '0.08rem 0.35rem',
-    border: '1px solid var(--surface-selected-border)',
+    border: `1px solid ${themeVars.surfaceSelectedBorder}`,
     borderRadius: '0.25rem',
-    color: 'var(--accent-strong)',
+    color: themeVars.accentStrong,
     fontSize: '0.68rem',
     fontWeight: '700',
   },
   variants: {
     kind: {
       write: {},
-      delete: { borderColor: 'var(--error-border)', color: 'var(--error-text)' },
+      delete: { borderColor: themeVars.errorBorder, color: themeVars.errorText },
     },
   },
   defaultVariants: { kind: 'write' },
@@ -194,46 +195,46 @@ export const changeKind = recipe({
 export const changePath = style({
   minWidth: '0',
   overflowWrap: 'anywhere',
-  color: 'var(--ink)',
+  color: themeVars.ink,
   fontSize: '0.78rem',
   lineHeight: '1.45',
 });
 export const changeBefore = style({
   marginTop: '0.45rem',
   padding: '0.5rem 0.55rem',
-  border: '1px solid var(--line)',
+  border: `1px solid ${themeVars.line}`,
   borderRadius: '0.25rem',
-  background: 'var(--surface-subtle)',
+  background: themeVars.surfaceSubtle,
 });
-export const changeBeforeLabel = style({ color: 'var(--muted)', fontSize: '0.69rem', fontWeight: '700' });
+export const changeBeforeLabel = style({ color: themeVars.muted, fontSize: '0.69rem', fontWeight: '700' });
 export const changeBeforeText = style({
   margin: '0.15rem 0 0',
   overflowWrap: 'anywhere',
-  color: 'var(--muted)',
+  color: themeVars.muted,
   fontSize: '0.76rem',
   lineHeight: '1.5',
 });
 export const changeDeleted = style({
   margin: '0.4rem 0 0',
   padding: '0.5rem 0.55rem',
-  border: '1px solid var(--error-border)',
+  border: `1px solid ${themeVars.errorBorder}`,
   borderRadius: '0.25rem',
-  color: 'var(--error-text)',
-  background: 'var(--error-bg)',
+  color: themeVars.errorText,
+  background: themeVars.errorBg,
   fontSize: '0.78rem',
 });
 export const changeAfter = style({
   marginTop: '0.45rem',
   padding: '0 0.55rem 0.5rem',
-  border: '1px solid var(--surface-selected-border)',
+  border: `1px solid ${themeVars.surfaceSelectedBorder}`,
   borderRadius: '0.25rem',
-  background: 'var(--surface-selected)',
+  background: themeVars.surfaceSelected,
 });
 
 export const disclosureSummary = style({
   minHeight: '2.45rem',
   padding: '0.6rem 0',
-  color: 'var(--accent-strong)',
+  color: themeVars.accentStrong,
   cursor: 'pointer',
   fontSize: '0.78rem',
   fontWeight: '650',
@@ -252,12 +253,12 @@ export const preview = recipe({
     overflow: 'auto',
     overflowWrap: 'anywhere',
     whiteSpace: 'pre-wrap',
-    color: 'var(--ink)',
+    color: themeVars.ink,
     fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
     fontSize: '0.73rem',
     lineHeight: '1.5',
     selectors: {
-      '&:focus-visible': { outline: '3px solid var(--focus-ring)', outlineOffset: '2px' },
+      '&:focus-visible': { outline: `3px solid ${themeVars.focusRing}`, outlineOffset: '2px' },
     },
   },
   variants: {
@@ -269,8 +270,8 @@ export const preview = recipe({
   defaultVariants: { placement: 'block' },
 });
 
-export const technical = style({ marginTop: '0.65rem', borderTop: '1px solid var(--line)' });
-export const sectionBorder = style({ borderTop: '1px solid var(--line)' });
+export const technical = style({ marginTop: '0.65rem', borderTop: `1px solid ${themeVars.line}` });
+export const sectionBorder = style({ borderTop: `1px solid ${themeVars.line}` });
 export const definitionList = style({ display: 'grid', gap: '0.4rem', margin: '0 0 0.6rem' });
 export const definitionRow = style({
   display: 'grid',
@@ -278,15 +279,15 @@ export const definitionRow = style({
   gap: '0.6rem',
   '@container': { 'module-review (max-width: 34rem)': { gridTemplateColumns: 'minmax(0, 1fr)', gap: '0.15rem' } },
 });
-export const definitionTerm = style({ color: 'var(--muted)', fontSize: '0.73rem' });
+export const definitionTerm = style({ color: themeVars.muted, fontSize: '0.73rem' });
 export const definitionValue = style({ minWidth: '0', margin: '0', overflowWrap: 'anywhere', fontSize: '0.75rem' });
 export const code = style({ overflowWrap: 'anywhere' });
 
-export const noEvidence = style({ margin: '0.65rem 0', color: 'var(--muted)', fontSize: '0.78rem' });
+export const noEvidence = style({ margin: '0.65rem 0', color: themeVars.muted, fontSize: '0.78rem' });
 
-export const actionNote = style({ marginTop: '0.7rem', padding: '0.7rem 0', borderTop: '1px solid var(--line)' });
+export const actionNote = style({ marginTop: '0.7rem', padding: '0.7rem 0', borderTop: `1px solid ${themeVars.line}` });
 export const actionNoteTitle = style({ fontSize: '0.8rem' });
-export const actionNoteText = style({ margin: '0.22rem 0 0', color: 'var(--muted)', fontSize: '0.76rem', lineHeight: '1.5' });
+export const actionNoteText = style({ margin: '0.22rem 0 0', color: themeVars.muted, fontSize: '0.76rem', lineHeight: '1.5' });
 export const actions = style({ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.55rem', margin: '0.3rem 0 0' });
 
 export const evidenceList = style({
@@ -296,7 +297,7 @@ export const evidenceList = style({
   padding: '0 0 0 1.1rem',
   listStyle: 'none',
 });
-export const evidenceItem = style({ padding: '0.65rem', border: '1px solid var(--line)', borderRadius: '0.3rem' });
+export const evidenceItem = style({ padding: '0.65rem', border: `1px solid ${themeVars.line}`, borderRadius: '0.3rem' });
 export const evidenceTitle = style({ margin: '0 0 0.35rem', fontSize: '0.78rem' });
 export const evidencePathList = style({ display: 'grid', gap: '0.25rem', margin: '0.4rem 0', paddingLeft: '1.1rem' });
 export const evidencePath = style({
@@ -304,6 +305,6 @@ export const evidencePath = style({
   alignItems: 'baseline',
   flexWrap: 'wrap',
   gap: '0.4rem',
-  color: 'var(--muted)',
+  color: themeVars.muted,
   fontSize: '0.73rem',
 });

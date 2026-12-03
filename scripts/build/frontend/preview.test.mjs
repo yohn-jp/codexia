@@ -9,7 +9,11 @@ test('UI preview defaults to isolated core UI with Desktop browser snapshots', (
 
 test('UI preview accepts deliberate profile, port and capture settings', () => {
   assert.deepEqual(parsePreviewArgs(['--profile', 'full', '--port', '4812', '--engine', 'podman', '--skip-build', '--no-capture']), {
-    profile: 'full', port: 4812, engine: 'podman', skipBuild: true, capture: false,
+    profile: 'full',
+    port: 4812,
+    engine: 'podman',
+    skipBuild: true,
+    capture: false,
   });
 });
 
@@ -22,8 +26,13 @@ test('UI preview rejects unknown flags and dangerous invalid options', () => {
 test('only a loopback-bound PostgreSQL port can be adopted', () => {
   assert.equal(parsePublishedPort('127.0.0.1:49153\n'), 49153);
   for (const output of [
-    '0.0.0.0:49153', '[::]:49153', '127.0.0.1:0', '127.0.0.1:49153\n127.0.0.1:49154',
-    '127.0.0.1:49153\n0.0.0.0:49154', '[::]:49154\r\n127.0.0.1:49153', '',
+    '0.0.0.0:49153',
+    '[::]:49153',
+    '127.0.0.1:0',
+    '127.0.0.1:49153\n127.0.0.1:49154',
+    '127.0.0.1:49153\n0.0.0.0:49154',
+    '[::]:49154\r\n127.0.0.1:49153',
+    '',
   ]) {
     assert.throws(() => parsePublishedPort(output));
   }
@@ -31,7 +40,14 @@ test('only a loopback-bound PostgreSQL port can be adopted', () => {
 
 test('scan accepts only local snapshot server origin', () => {
   assert.equal(checkedSnapshotUrl('http://127.0.0.1:49153'), 'http://127.0.0.1:49153');
-  for (const url of ['https://127.0.0.1:49153/', 'http://localhost:49153/', 'http://192.168.1.1:49153/', 'http://127.0.0.1:49153/api', 'http://u:p@127.0.0.1:49153/', 'http://127.0.0.1:49153/?x=1']) {
+  for (const url of [
+    'https://127.0.0.1:49153/',
+    'http://localhost:49153/',
+    'http://192.168.1.1:49153/',
+    'http://127.0.0.1:49153/api',
+    'http://u:p@127.0.0.1:49153/',
+    'http://127.0.0.1:49153/?x=1',
+  ]) {
     assert.throws(() => checkedSnapshotUrl(url));
   }
 });

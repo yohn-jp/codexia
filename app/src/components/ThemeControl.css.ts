@@ -1,5 +1,6 @@
 import { style } from '@vanilla-extract/css';
 import { type RecipeVariants, recipe } from '@vanilla-extract/recipes';
+import { themeVars } from '../theme.css';
 
 /**
  * Appearance selector. `inline` is the page default (public module view).
@@ -9,7 +10,7 @@ export const themeControl = recipe({
   base: {
     display: 'inline-flex',
     alignItems: 'center',
-    color: 'var(--muted)',
+    color: themeVars.muted,
     whiteSpace: 'nowrap',
     '@media': { '(max-width: 640px)': { marginLeft: 'auto' } },
   },
@@ -34,10 +35,10 @@ export const themeSelect = recipe({
     maxInlineSize: '100%',
     minWidth: '0',
     minHeight: '2.75rem',
-    borderColor: 'var(--input-border)',
+    borderColor: themeVars.inputBorder,
     borderRadius: '0.35rem',
-    color: 'var(--ink)',
-    background: 'var(--paper)',
+    color: themeVars.ink,
+    background: themeVars.paper,
     font: 'inherit',
   },
   variants: {
@@ -55,9 +56,9 @@ export const themeError = style({
   right: '1rem',
   zIndex: '4',
   padding: '0.35rem 0.55rem',
-  border: '1px solid var(--error-border)',
+  border: `1px solid ${themeVars.errorBorder}`,
   borderRadius: '0.35rem',
-  color: 'var(--error-text)',
-  background: 'var(--error-bg)',
+  color: themeVars.errorText,
+  background: themeVars.errorBg,
   fontSize: '0.75rem',
 });

@@ -1,4 +1,5 @@
 import { style, styleVariants } from '@vanilla-extract/css';
+import { themeVars } from '../theme.css';
 
 /** Workspace frame: transparent to layout while the session is usable, removed while the session is blocked. */
 export const workspaceFrame = styleVariants({
@@ -14,16 +15,16 @@ export const login = style({
   display: 'grid',
   gap: '0.8rem',
   padding: 'clamp(1.2rem, 4vw, 2rem)',
-  border: '1px solid var(--line)',
+  border: `1px solid ${themeVars.line}`,
   borderRadius: '0.8rem',
-  background: 'var(--paper)',
-  boxShadow: '0 1rem 3rem var(--focus-shadow)',
+  background: themeVars.paper,
+  boxShadow: `0 1rem 3rem ${themeVars.focusShadow}`,
 });
 export const loginTitle = style({ margin: '0' });
-export const loginLink = style({ color: 'var(--accent-strong)' });
+export const loginLink = style({ color: themeVars.accentStrong });
 
 /** Login card text: the card's paragraph spacing and muted colour. */
-export const loginText = style({ margin: '0.2rem 0', color: 'var(--muted)' });
+export const loginText = style({ margin: '0.2rem 0', color: themeVars.muted });
 /** Caption above a card title: the card text spacing and colour, with the caption size. */
 export const eyebrow = style([loginText, { fontSize: '0.84rem', overflowWrap: 'anywhere' }]);
 
@@ -38,11 +39,11 @@ export const navError = style({
   justifyContent: 'space-between',
   gap: '1rem',
   padding: '0.75rem 1rem',
-  border: '1px solid var(--error-border)',
+  border: `1px solid ${themeVars.errorBorder}`,
   borderRadius: '0.55rem',
-  color: 'var(--error-text)',
-  background: 'var(--error-bg)',
-  boxShadow: '0 0.5rem 1.5rem var(--focus-shadow)',
+  color: themeVars.errorText,
+  background: themeVars.errorBg,
+  boxShadow: `0 0.5rem 1.5rem ${themeVars.focusShadow}`,
   '@media': { '(max-width: 35rem)': { alignItems: 'stretch', flexDirection: 'column', insetInline: '0.75rem' } },
 });
 export const navErrorText = style({ minWidth: '0', margin: '0', lineHeight: '1.5', overflowWrap: 'anywhere' });

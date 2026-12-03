@@ -788,7 +788,7 @@
       "label": "OAuth client/grantを確認・revoke",
       "prerequisite": "OWNER-SESSION、owner＋client/scope対象",
       "success": "revoke receipt/状態再取得",
-      "recovery": "既存access JWTの有効性をlogoutだけで偽らない"
+      "recovery": "Desktop Sessionの失効とiOS/MCP OAuth grantの失効を区別し、未確認の失効を成功と表示しない"
     },
     {
       "id": "CON-00.B",

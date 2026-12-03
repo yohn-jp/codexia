@@ -1,14 +1,23 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { createRequire } from 'node:module';
 import { test } from 'node:test';
-import { CERTIFICATION_DEPENDENCIES, REQUIRED_VERIFICATION_JOBS, BROWSER_SHARDS, PROFILES, VERIFICATION_GROUPS, VERIFICATION_TASKS, requiresWorkspacePreparation } from './contract.mjs';
-import { browserRuntimeRequirements, PLAYWRIGHT_IMAGE_DIGESTS } from '../browser/image-digests.mjs';
+import { fileURLToPath } from 'node:url';
+import { browserRuntimeRequirements, CHROMIUM_SQUASHFS, PLAYWRIGHT_IMAGE_DIGESTS } from '../browser/image-digests.mjs';
+import {
+  BROWSER_SHARDS,
+  CERTIFICATION_DEPENDENCIES,
+  PROFILES,
+  REQUIRED_VERIFICATION_JOBS,
+  requiresWorkspacePreparation,
+  VERIFICATION_GROUPS,
+  VERIFICATION_TASKS,
+} from './contract.mjs';
 import { createVerificationPlan, matchesFullModelOciPath } from './plan.mjs';
+
 const require = createRequire(new URL('../../../packages/core/package.json', import.meta.url));
 const { parse } = require('yaml');
 const workflow = parse(readFileSync(new URL('../../../.github/workflows/verify.yml', import.meta.url), 'utf8'));
@@ -22,8 +31,7 @@ test('CI evidence consumers resolve the frozen dependency before invoking it', (
   const installsEvidence = (step, isolated) => {
     const lines = (step.run ?? '').split('\n');
     return lines.some(command => {
-      if (!/\bpnpm(?:@[^\s]+)?\b/u.test(command) || !/\binstall\b/u.test(command) ||
-          !/--frozen-lockfile\b/u.test(command)) return false;
+      if (!/\bpnpm(?:@[^\s]+)?\b/u.test(command) || !/\binstall\b/u.test(command) || !/--frozen-lockfile\b/u.test(command)) return false;
       const explicitlyFiltered = /--filter\s+['"]?@codexia\/ci-evidence\b/u.test(command);
       if (isolated) return explicitlyFiltered && /--ignore-scripts\b/u.test(command);
       return explicitlyFiltered || !/--filter\s+/u.test(command);
@@ -58,8 +66,9 @@ test('CI evidence consumers resolve the frozen dependency before invoking it', (
         const isolated = matches.some(entry => entry !== 'scripts/ci/execution/group.mjs');
         const prior = steps.slice(0, index);
         const checkout = prior.findIndex(candidate => candidate.uses?.startsWith('actions/checkout@'));
-        const setup = prior.findIndex((candidate, position) => position > checkout &&
-          installsEvidence(candidate, isolated) && candidate['continue-on-error'] !== true);
+        const setup = prior.findIndex(
+          (candidate, position) => position > checkout && installsEvidence(candidate, isolated) && candidate['continue-on-error'] !== true,
+        );
         assert.ok(checkout >= 0 && setup > checkout, file + ' ' + job + ' requires the frozen evidence dependency before execution');
         if (isolated) {
           assert.equal(prior[setup].env, undefined, file + ' ' + job);
@@ -92,17 +101,42 @@ test('the retired Go CLI has no verification task, workflow or Go toolchain left
   }
 });
 
-test('Biome selects shipped JS/TS changes and config, but not unrelated CI or native sources', () => {
+test('Biome selects shipped, E2E, active build/test/CI sources and policy inputs', () => {
   const sha = 'a'.repeat(40);
   const base = 'b'.repeat(40);
-  const check = (file, event = 'pull_request') => createVerificationPlan({files:[file], event, sha, base});
-  for (const file of ['app/src/entries/desktop.tsx', 'packages/api/src/server.ts', 'modules/story/src/index.ts', 'edge/frontend/test/static-smoke.mjs', 'biome.json']) {
+  const check = (file, event = 'pull_request') => createVerificationPlan({ files: [file], event, sha, base });
+  for (const file of [
+    'app/src/entries/desktop.tsx',
+    'packages/api/src/server.ts',
+    'modules/story/src/index.ts',
+    'edge/frontend/test/static-smoke.mjs',
+    'app/index.html',
+    'modules/assistant/tests/browser-workflow.html',
+    'tests/e2e/core64-lifecycle/host-fixture.html',
+    'tests/e2e/core.acceptance.spec.ts',
+    'scripts/build/root.mjs',
+    'scripts/dev/test-changed-units.test.mjs',
+    'scripts/verification/run.mjs',
+    'scripts/ci/evidence/task-inputs.test.mjs',
+    'scripts/ci/biome/check.mjs',
+    'scripts/ci/execution/workspace.mjs',
+    'scripts/ci/execution/parallel.test.mjs',
+    'scripts/ci/execution/group.mjs',
+    'scripts/ci/impact/plan.mjs',
+    'scripts/ci/impact/contract.mjs',
+    'scripts/ci/impact/contract.test.mjs',
+    'scripts/ci/impact/plan.test.mjs',
+    'scripts/ci/impact/workspace-graph.mjs',
+    'scripts/ci/impact/workspace-graph.test.mjs',
+    'scripts/ci/biome/plugins/no-render-ref-write.grit',
+    'biome.json',
+  ]) {
     const plan = check(file);
     assert.ok(plan.tasks.includes('biome-ci'), file);
     assert.ok(plan.groups.includes('biome'), file);
   }
   assert.ok(!check('ios/CodexiaEditor/Sources/CodexiaEditor/ManuscriptEditor.swift').tasks.includes('biome-ci'));
-  // Unclassified CI scripts intentionally fail closed to the full plan; the Biome CLI itself scopes to application trees.
+  // Unclassified CI scripts still fail closed to the full plan and are not added to the narrowed Biome include list.
   const unknown = check('scripts/ci/execution/group.mjs');
   assert.equal(unknown.mode, 'full');
   assert.ok(unknown.tasks.includes('biome-ci'));
@@ -111,7 +145,10 @@ test('Biome selects shipped JS/TS changes and config, but not unrelated CI or na
   assert.equal(biomeJob.permissions['security-events'], 'write');
   assert.equal(biomeJob.steps.find(step => step.name === 'Publish Biome Lint results to Code Scanning').with.category, 'biome-lint');
   assert.equal(biomeJob.steps.find(step => step.name === 'Publish Biome Lint results to Code Scanning').if, 'always()');
-  assert.equal(biomeJob.steps.find(step => step.name === 'Run exact-source Biome CI and emit Lint-only SARIF').run, 'node scripts/ci/execution/group.mjs biome');
+  assert.equal(
+    biomeJob.steps.find(step => step.name === 'Run exact-source Biome CI and emit Lint-only SARIF').run,
+    'node scripts/ci/execution/group.mjs biome',
+  );
 });
 
 test('certification and optional diagnostic uploads have separate roots', () => {
@@ -145,14 +182,21 @@ test('the certified graph covers every declared obligation and admits trace-owne
   assert.equal(requiresWorkspacePreparation(['mcp-conformance']), true);
   assert.equal(requiresWorkspacePreparation(['db-contract']), true);
   assert.ok(VERIFICATION_TASKS.includes('db-contract'));
-  assert.match(readFileSync(new URL('../execution/group.mjs', import.meta.url), 'utf8'), /CODEXIA_CI_REPORT_DIR: path\.join\(reportDirectory, task\)/u);
+  assert.match(
+    readFileSync(new URL('../execution/group.mjs', import.meta.url), 'utf8'),
+    /CODEXIA_CI_REPORT_DIR: path\.join\(reportDirectory, task\)/u,
+  );
   assert.ok(VERIFICATION_GROUPS['unit-architecture'].includes('swift-linux'));
   assert.equal(requiresWorkspacePreparation(VERIFICATION_GROUPS['unit-architecture']), false);
   assert.equal(requiresWorkspacePreparation(['unit-root']), true);
   const runner = readFileSync(new URL('../execution/group.mjs', import.meta.url), 'utf8');
   assert.match(runner, /CODEXIA_ARCHITECTURE_EVIDENCE_DIR: path\.join\(reportDirectory, 'architecture'\)/u);
   assert.deepEqual(REQUIRED_VERIFICATION_JOBS, ['plan', ...Object.keys(VERIFICATION_GROUPS), 'certification']);
-  for (const [family, axis] of [['unit', 'group'], ['types', 'group'], ['oci', 'profile']]) {
+  for (const [family, axis] of [
+    ['unit', 'group'],
+    ['types', 'group'],
+    ['oci', 'profile'],
+  ]) {
     assert.equal(workflow.jobs[family].strategy.matrix[axis], '${{ fromJSON(needs.plan.outputs.' + family + ') }}');
   }
   assert.equal(workflow.jobs.profile_core.uses, './.github/workflows/verify-profile.yml');
@@ -164,7 +208,10 @@ test('the certified graph covers every declared obligation and admits trace-owne
   for (const profile of ['core', 'full']) {
     const caller = workflow.jobs[`profile_${profile}`];
     assert.deepEqual(caller.needs, ['plan']);
-    assert.equal(caller.if, `needs.plan.result == 'success' && needs.plan.outputs.reuse != 'true' && contains(fromJSON(needs.plan.outputs.build), '${profile}')`);
+    assert.equal(
+      caller.if,
+      `needs.plan.result == 'success' && needs.plan.outputs.reuse != 'true' && contains(fromJSON(needs.plan.outputs.build), '${profile}')`,
+    );
   }
   assert.equal(profileWorkflow.jobs.browser.strategy.matrix.include, '${{ fromJSON(inputs.browser) }}');
   const modelJob = workflow.jobs.full_model_oci;
@@ -191,8 +238,13 @@ test('the certified graph covers every declared obligation and admits trace-owne
     [['docs/requirements/STRICTDOC-TRACEABILITY.sdoc'], true],
     [['scripts/strictdoc/verify.mjs'], true],
   ]) {
-    assert.equal(createVerificationPlan({ files, event: 'pull_request', sha: 'a'.repeat(40), base: 'b'.repeat(40) }).tasks.includes('requirements-trace'),
-      expected, `StrictDoc admission for ${files.join(', ')}`);
+    assert.equal(
+      createVerificationPlan({ files, event: 'pull_request', sha: 'a'.repeat(40), base: 'b'.repeat(40) }).tasks.includes(
+        'requirements-trace',
+      ),
+      expected,
+      `StrictDoc admission for ${files.join(', ')}`,
+    );
   }
   assert.match(strictdocSetup.run, /bash scripts\/shared\/python-env\.sh create python/u);
   assert.match(strictdocSetup.run, /requirements\.lock\.txt/u);
@@ -212,8 +264,7 @@ test('the certified graph covers every declared obligation and admits trace-owne
   assert.equal(Object.hasOwn(fullModelWorkflow.on, 'workflow_call'), true);
   assert.equal(Object.hasOwn(fullModelWorkflow.on, 'pull_request'), false);
   const apiUnitJob = workflow.jobs.unit;
-  assert.equal(apiUnitJob.env.CODEXIA_AUTH_TEST_DATABASE_URL,
-    'postgres://codexia:codexia@127.0.0.1:5432/codexia_auth_test');
+  assert.equal(apiUnitJob.env.CODEXIA_AUTH_TEST_DATABASE_URL, 'postgres://codexia:codexia@127.0.0.1:5432/codexia_auth_test');
   assert.equal(apiUnitJob.env.CODEXIA_AUTH_TEST_DISPOSABLE, '1');
   const dbImage = apiUnitJob.steps.find(step => step.name === 'Materialize pinned DB contract restore image');
   assert.equal(dbImage.if, "matrix.group == 'db' && contains(fromJSON(needs.plan.outputs.plan).tasks, 'db-contract')");
@@ -221,9 +272,14 @@ test('the certified graph covers every declared obligation and admits trace-owne
   const validations = apiUnitJob.steps.find(step => step.name === 'Run selected validations');
   assert.equal(validations.env.CODEXIA_CI_DB_CONTRACT_IMAGE, '${{ steps.db_contract_image.outcome }}');
   assert.match(groupRunner, /task === 'db-contract'.*CODEXIA_CI_DB_CONTRACT_IMAGE !== 'success'/u);
-  for (const [id, task] of [['conformance_python', 'http-conformance'], ['mcp_conformance_setup', 'mcp-conformance']]) {
-    assert.equal(apiUnitJob.steps.find(step => step.id === id).if,
-      `matrix.group == 'db' && contains(fromJSON(needs.plan.outputs.plan).tasks, '${task}')`);
+  for (const [id, task] of [
+    ['conformance_python', 'http-conformance'],
+    ['mcp_conformance_setup', 'mcp-conformance'],
+  ]) {
+    assert.equal(
+      apiUnitJob.steps.find(step => step.id === id).if,
+      `matrix.group == 'db' && contains(fromJSON(needs.plan.outputs.plan).tasks, '${task}')`,
+    );
   }
   assert.match(dbImage.run, /toolchain\.json/);
   assert.match(dbImage.run, /docker pull "\$image"/);
@@ -242,16 +298,24 @@ test('the certified graph covers every declared obligation and admits trace-owne
     const step = modelJobConfig.steps.find(item => item.name === stepName);
     assert.equal(step.env.CODEXIA_P13_MODEL_CACHE, '${{ runner.temp }}/codexia-p13-model-cache', stepName);
   }
-  assert.equal(modelJobConfig.steps.find(item => item.name === 'Download the real model files from their pinned revisions').env.HF_HOME,
-    '${{ runner.temp }}/huggingface-home');
+  assert.equal(
+    modelJobConfig.steps.find(item => item.name === 'Download the real model files from their pinned revisions').env.HF_HOME,
+    '${{ runner.temp }}/huggingface-home',
+  );
   const manifest = modelJobConfig.steps.find(item => item.id === 'model-manifest');
   assert.match(manifest.run, /sha256sum.*p13-model-files\.tsv/u);
   const restore = modelJobConfig.steps.find(item => item.id === 'model-cache');
   const save = modelJobConfig.steps.find(item => item.uses?.startsWith('actions/cache/save@'));
   assert.ok(restore.with.key.includes('steps.' + manifest.id + '.outputs.digest'), 'Model cache must bind the manifest digest');
   assert.equal(save.with.key, restore.with.key);
-  assert.match(modelJobConfig.steps.find(item => item.name === 'Fail on missing or altered model cache files').run, /sha256sum --check --strict/u);
-  assert.equal(modelJobConfig.steps.find(item => item.uses?.startsWith('actions/checkout@')).with.ref, '${{ github.event.pull_request.head.sha || github.sha }}');
+  assert.match(
+    modelJobConfig.steps.find(item => item.name === 'Fail on missing or altered model cache files').run,
+    /sha256sum --check --strict/u,
+  );
+  assert.equal(
+    modelJobConfig.steps.find(item => item.uses?.startsWith('actions/checkout@')).with.ref,
+    '${{ github.event.pull_request.head.sha || github.sha }}',
+  );
 });
 test('HTTP contract sources select the dedicated unit and typecheck tasks', () => {
   const plan = createVerificationPlan({
@@ -272,13 +336,32 @@ test('HTTP contract sources select the dedicated unit and typecheck tasks', () =
   assert.ok(matchesFullModelOciPath('packages/http-contract/openapi/codexia.openapi.yaml'));
 });
 test('generator inputs select source-to-consumer validation even when generated outputs are absent from the diff', () => {
-  for (const file of ['packages/http-contract/src/routes-auth.tsp', 'packages/http-contract/tspconfig.yaml',
-    'packages/http-contract/scripts/generate-openapi.mjs', 'packages/http-contract/scripts/generated-file.mjs']) {
+  for (const file of [
+    'packages/http-contract/src/routes-auth.tsp',
+    'packages/http-contract/tspconfig.yaml',
+    'packages/http-contract/scripts/generate-openapi.mjs',
+    'packages/http-contract/scripts/generated-file.mjs',
+  ]) {
     const plan = createVerificationPlan({ files: [file], event: 'pull_request', sha: 'a'.repeat(40), base: 'b'.repeat(40) });
     assert.equal(plan.mode, 'affected');
-    for (const task of ['unit-http-contract', 'unit-app', 'unit-api', 'unit-root', 'typecheck-app', 'typecheck-core-api',
-      'test-types-app-e2e', 'test-types-packages', 'http-conformance', 'requirements-trace', 'swift-linux',
-      'browser-core-core', 'browser-full-core', 'audit-core', 'oci-core', 'oci-full']) {
+    for (const task of [
+      'unit-http-contract',
+      'unit-app',
+      'unit-api',
+      'unit-root',
+      'typecheck-app',
+      'typecheck-core-api',
+      'test-types-app-e2e',
+      'test-types-packages',
+      'http-conformance',
+      'requirements-trace',
+      'swift-linux',
+      'browser-core-core',
+      'browser-full-core',
+      'audit-core',
+      'oci-core',
+      'oci-full',
+    ]) {
       assert.ok(plan.tasks.includes(task), file + ' selects ' + task);
     }
   }
@@ -289,7 +372,9 @@ test('profile callers start from plan and independent reusable profile graphs ca
   assert.equal(workflow.concurrency['cancel-in-progress'], "${{ github.event_name == 'pull_request' }}");
   assert.deepEqual(workflow.permissions, { contents: 'read' });
   assert.equal(workflow.jobs.plan.name, 'plan');
-  for (const [id, job] of Object.entries(workflow.jobs).filter(([id]) => !['plan', 'certification', 'full_model_oci', 'biome', 'profile_core', 'profile_full'].includes(id))) {
+  for (const [id, job] of Object.entries(workflow.jobs).filter(
+    ([id]) => !['plan', 'certification', 'full_model_oci', 'biome', 'profile_core', 'profile_full'].includes(id),
+  )) {
     assert.deepEqual(job.needs, ['plan'], id);
     assert.match(job.if, /needs\.plan\.result == 'success'/);
     assert.equal(job['continue-on-error'], undefined, id);
@@ -348,26 +433,60 @@ test('browser groups retain immutable runtime and restore the exact producer bef
   const { chromium: chromiumDigest } = PLAYWRIGHT_IMAGE_DIGESTS;
   assert.deepEqual(Object.keys(PLAYWRIGHT_IMAGE_DIGESTS), ['chromium']);
   assert.match(chromiumDigest, /^sha256:[0-9a-f]{64}$/u);
-  assert.equal(browser.container.image, 'ghcr.io/yohn-jp/codexia/playwright-ubuntu-chromium@' + chromiumDigest);
-  assert.equal(browser.container.options, '--init --ipc=host');
-  assert.deepEqual(browser.container.credentials, {
-    username: '${{ github.actor }}',
-    password: '${{ secrets.GITHUB_TOKEN }}',
-  });
+  const runtime = profileWorkflow.jobs.build;
+  assert.equal(browser.container, undefined);
+  assert.equal(runtime.permissions.packages, undefined);
   assert.equal(browser.permissions.packages, 'read');
+  assert.ok(!runtime.steps.some(step => /mksquashfs|chromium\.squashfs/u.test(step.run ?? '')));
+  assert.equal(runtime.outputs, undefined);
+  assert.equal(CHROMIUM_SQUASHFS.sourceImageDigest, chromiumDigest);
+  assert.match(CHROMIUM_SQUASHFS.sha256, /^[0-9a-f]{64}$/u);
+  const download = browser.steps.find(step => step.name === 'Pull pinned Chromium SquashFS OCI artifact');
+  const mount = browser.steps.find(step => step.name === 'Verify and mount read-only Chromium SquashFS');
+  assert.equal(download.env.BUNDLE_REFERENCE, CHROMIUM_SQUASHFS.reference);
+  assert.match(CHROMIUM_SQUASHFS.reference, /^ghcr\.io\/yohn-jp\/codexia\/chromium-squashfs@sha256:[0-9a-f]{64}$/u);
+  const oras = browser.steps.find(step => step.name === 'Install pinned ORAS');
+  assert.ok(browser.steps.indexOf(oras) < browser.steps.indexOf(download));
+  assert.match(oras.run, /install-oras\.sh/u);
+  assert.match(download.run, /timeout 60s .* pull/u);
+  const publication = parse(readFileSync(new URL('../../../.github/workflows/playwright-image-variants.yml', import.meta.url), 'utf8'));
+  const publish = publication.jobs.publish;
+  const bundleProducer = publish.steps.find(step => step.name === 'Publish Chromium SquashFS OCI artifact');
+  assert.equal(publish.permissions.packages, 'write');
+  assert.equal(bundleProducer.if, "github.repository == 'yohn-jp/codexia' && github.ref == 'refs/heads/main'");
+  assert.match(bundleProducer.run, /publish-squashfs\.sh/u);
+  assert.match(bundleProducer.run, /containerimage\.digest/u);
+  assert.ok(!publication.jobs['verify-ubuntu'].steps.some(step => step.run?.includes('publish-squashfs.sh')));
+  assert.equal(mount.env.EXPECTED_DIGEST, CHROMIUM_SQUASHFS.sha256);
+  assert.ok(browser.steps.indexOf(download) < browser.steps.indexOf(mount));
+  assert.ok(mount.run.indexOf('sha256sum --check') < mount.run.indexOf('sudo mount'));
+  assert.match(mount.run, /loop,ro,nodev,nosuid/u);
+  assert.deepEqual(browser.services.postgres.ports, ['127.0.0.1:5432:5432']);
+  const alias = browser.steps.find(step => step.name === 'Bind canonical PostgreSQL fixture name to loopback');
+  assert.match(alias.run, /getent ahosts postgres/u);
+  assert.match(alias.run, /127\.0\.0\.1 postgres/u);
+  assert.equal(browser.env.CODEXIA_E2E_DATABASE_URL, 'postgres://codexia:codexia@postgres:5432/codexia_test');
+  assert.ok(browser.steps.indexOf(alias) < browser.steps.indexOf(download));
   assert.equal(browser.env.CODEXIA_CI_BROWSER_GROUP, '${{ matrix.group }}');
   assert.equal(browser.env.CODEXIA_PLAYWRIGHT_IMAGE_DIGEST, chromiumDigest);
-  const diagnostics = browser.steps.find(step => step.uses?.startsWith('actions/upload-artifact@') && step.with.name.startsWith('playwright-failure-'));
+  const diagnostics = browser.steps.find(
+    step => step.uses?.startsWith('actions/upload-artifact@') && step.with.name.startsWith('playwright-failure-'),
+  );
   assert.ok(diagnostics);
   assert.equal(diagnostics.if, 'always()');
-  assert.match(diagnostics.with.name, /playwright-failure-\$\{\{ matrix\.group \}\}-\$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/);
+  assert.match(
+    diagnostics.with.name,
+    /playwright-failure-\$\{\{ matrix\.group \}\}-\$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/,
+  );
   assert.match(diagnostics.with.path, /tests\/e2e\/test-results\/\*\*\/trace\.zip/);
   assert.match(diagnostics.with.path, /tests\/e2e\/test-results\/\*\*\/error-context\.md/);
   assert.match(diagnostics.with.path, /tests\/e2e\/test-results\/\*\*\/journal-draft-\*-diagnostic\.json/);
   assert.equal(diagnostics.with['if-no-files-found'], 'ignore');
   const runnerIndex = browser.steps.findIndex(step => step.run?.includes('group.mjs'));
   const diagnosticsIndex = browser.steps.indexOf(diagnostics);
-  const reportIndex = browser.steps.findIndex(step => step.uses?.startsWith('actions/upload-artifact@') && step.with.name.startsWith('ci-evidence-browser-'));
+  const reportIndex = browser.steps.findIndex(
+    step => step.uses?.startsWith('actions/upload-artifact@') && step.with.name.startsWith('ci-evidence-browser-'),
+  );
   assert.ok(runnerIndex < diagnosticsIndex && diagnosticsIndex < reportIndex);
   const runner = readFileSync(new URL('../execution/group.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(runner, /(?:apt(?:-get)?\s|playwright install|--with-deps)/);
@@ -376,7 +495,7 @@ test('browser groups retain immutable runtime and restore the exact producer bef
   assert.ok(restore);
   assert.match(restore.run, /profile-artifact\.mjs restore/);
   assert.equal(browser.permissions['actions'], 'read');
-  assert.match(restore.run,/\$CODEXIA_CI_PROFILE_RECEIPT/);
+  assert.match(restore.run, /\$CODEXIA_CI_PROFILE_RECEIPT/);
   assert.ok(browser.steps.indexOf(restore) < runnerIndex);
   assert.equal(browser.steps[runnerIndex].env.CODEXIA_CI_PROFILE_RESTORE, '${{ steps.restore-profile.outcome }}');
   assert.equal(restore.env.CODEXIA_CI_PROFILE_RECEIPT, browser.steps[runnerIndex].env.CODEXIA_CI_PROFILE_RECEIPT);
@@ -384,7 +503,11 @@ test('browser groups retain immutable runtime and restore the exact producer bef
   assert.ok(browser.steps.indexOf(restore) < runnerIndex);
   const producer = profileWorkflow.jobs.build.steps.find(step => step.run?.includes('profile-artifact.mjs pack'));
   assert.ok(producer);
-  assert.ok(profileWorkflow.jobs.build.steps.some(step => step.uses?.startsWith('actions/upload-artifact@') && step.with.name === 'ci-profile-build-${{ inputs.profile }}'));
+  assert.ok(
+    profileWorkflow.jobs.build.steps.some(
+      step => step.uses?.startsWith('actions/upload-artifact@') && step.with.name === 'ci-profile-build-${{ inputs.profile }}',
+    ),
+  );
   assert.doesNotMatch(runner, /run\('pnpm', \['build'\], \{ CODEXIA_PROFILE: group/);
   assert.match(runner, /run-shard\.mjs.*--prebuilt/);
 });
@@ -453,7 +576,9 @@ test('all source checkouts bind exact PR head/main source without persisted cred
     const checkout = job.steps.find(step => step.uses?.startsWith('actions/checkout@'));
     assert.equal(checkout.with.ref, '${{ github.event.pull_request.head.sha || github.sha }}');
     assert.equal(checkout.with['persist-credentials'], false);
-    const execution = job.steps.find(step => /node scripts\/ci\/(?:impact\/plan|execution\/group|certification\/certify)\.mjs/.test(step.run ?? ''));
+    const execution = job.steps.find(step =>
+      /node scripts\/ci\/(?:impact\/plan|execution\/group|certification\/certify)\.mjs/.test(step.run ?? ''),
+    );
     assert.equal(execution.env.CODEXIA_CI_PLAN_PATH, '${{ runner.temp }}/ci-plan/ci-plan.json');
     for (const step of job.steps.filter(step => step.uses?.startsWith('actions/download-artifact@') && step.with.name === 'ci-plan')) {
       assert.equal(step.with.path, '${{ runner.temp }}/ci-plan');
@@ -463,19 +588,27 @@ test('all source checkouts bind exact PR head/main source without persisted cred
 
 test('every default browser spec is assigned exactly one Chromium shard', () => {
   const directory = fileURLToPath(new URL('../../../tests/e2e/', import.meta.url));
-  const discover = current => readdirSync(current, { withFileTypes: true }).flatMap(entry => {
-    const full = path.join(current, entry.name);
-    return entry.isDirectory() && entry.name !== 'test-results'
-      ? discover(full)
-      : entry.isFile() && /\.spec\.tsx?$/.test(entry.name) ? [path.relative(directory, full)] : [];
-  });
+  const discover = current =>
+    readdirSync(current, { withFileTypes: true }).flatMap(entry => {
+      const full = path.join(current, entry.name);
+      return entry.isDirectory() && entry.name !== 'test-results'
+        ? discover(full)
+        : entry.isFile() && /\.spec\.tsx?$/.test(entry.name)
+          ? [path.relative(directory, full)]
+          : [];
+    });
   // This host acceptance requires a separate external lifecycle environment.
   const hostOnly = 'core64-lifecycle.host.acceptance.spec.ts';
   const specs = discover(directory).filter(file => file !== hostOnly);
-  assert.deepEqual(specs.toSorted(), BROWSER_SHARDS.filter(shard => shard.project === 'chromium').map(shard => shard.file).toSorted());
+  assert.deepEqual(
+    specs.toSorted(),
+    BROWSER_SHARDS.filter(shard => shard.project === 'chromium')
+      .map(shard => shard.file)
+      .toSorted(),
+  );
   assert.deepEqual(new Set(BROWSER_SHARDS.map(shard => shard.project)), new Set(['chromium']));
   const config = readFileSync(new URL('../../../tests/e2e/playwright.config.ts', import.meta.url), 'utf8');
-  assert.match(config, /testIgnore: "\*\*\/core64-lifecycle\.host\.acceptance\.spec\.ts"/);
+  assert.match(config, /testIgnore: ['"]\*\*\/core64-lifecycle\.host\.acceptance\.spec\.ts['"]/);
   assert.match(config, /fullyParallel: false/);
   assert.match(config, /workers: 1/);
 });
@@ -483,35 +616,46 @@ test('every default browser spec is assigned exactly one Chromium shard', () => 
 test('browser lanes cover each profile and use compatible browser images', () => {
   for (const profile of PROFILES) {
     const prefix = `browser-${profile}-`;
-    const tasks = Object.entries(VERIFICATION_GROUPS).filter(([group]) => group.startsWith(prefix)).flatMap(([, tasks]) => tasks);
+    const tasks = Object.entries(VERIFICATION_GROUPS)
+      .filter(([group]) => group.startsWith(prefix))
+      .flatMap(([, tasks]) => tasks);
     assert.deepEqual(tasks.toSorted(), BROWSER_SHARDS.map(shard => prefix + shard.id).toSorted());
   }
 });
-
-
 
 test('compact main proof is resolved only on main push, skips all heavy families and independently certifies', async () => {
   const { REUSED_MAIN_SKIPPED_JOBS, REUSED_MAIN_CERT_STEP } = await import('../../release/components/policy.mjs');
   const plan = workflow.jobs.plan;
   const reuse = plan.steps.find(step => step.id === 'reuse');
-  assert.equal(reuse.if, "github.event_name == 'push' && github.ref == 'refs/heads/main' && fromJSON(steps.select.outputs.plan).configurationIdentity == null");
+  assert.equal(
+    reuse.if,
+    "github.event_name == 'push' && github.ref == 'refs/heads/main' && fromJSON(steps.select.outputs.plan).configurationIdentity == null",
+  );
   assert.match(reuse.if, /configurationIdentity == null/u, 'Production-configured main must never reuse fixture-certified PR proof');
   assert.equal(reuse.run, 'node scripts/ci/certification/reuse-merged-pr.mjs plan');
   assert.equal(plan.permissions.actions, 'read');
   assert.equal(plan.permissions['pull-requests'], 'read');
   const families = CERTIFICATION_DEPENDENCIES.filter(id => id !== 'plan');
   for (const name of families) assert.match(workflow.jobs[name].if, /needs\.plan\.outputs\.reuse != 'true'/);
-  assert.deepEqual(REUSED_MAIN_SKIPPED_JOBS, ['full_model_oci', ...families].map(name => workflow.jobs[name].name));
+  assert.deepEqual(
+    REUSED_MAIN_SKIPPED_JOBS,
+    ['full_model_oci', ...families].map(name => workflow.jobs[name].name),
+  );
   const gate = workflow.jobs.certification;
   assert.equal(gate.permissions['pull-requests'], 'read');
   const reused = gate.steps.find(step => step.name === REUSED_MAIN_CERT_STEP);
   assert.equal(reused.if, "needs.plan.outputs.reuse == 'true'");
   assert.equal(reused.run, 'node scripts/ci/certification/reuse-merged-pr.mjs certify');
   assert.equal(reused.env.CODEXIA_REUSE_RECEIPT, undefined);
-  assert.equal(gate.steps.find(step => step.name === 'Certify every required exact-source matrix element').if, "needs.plan.outputs.reuse != 'true'");
-  assert.equal(gate.steps.some(step => step.with?.name === 'ci-reuse-proof'), false);
+  assert.equal(
+    gate.steps.find(step => step.name === 'Certify every required exact-source matrix element').if,
+    "needs.plan.outputs.reuse != 'true'",
+  );
+  assert.equal(
+    gate.steps.some(step => step.with?.name === 'ci-reuse-proof'),
+    false,
+  );
 });
-
 
 test('independent main verification reuses exact PR proof without disabling PR or manual execution', async () => {
   const { DEDICATED_PROOFS } = await import('../certification/reuse-merged-pr.mjs');
@@ -527,7 +671,11 @@ test('independent main verification reuses exact PR proof without disabling PR o
     assert.equal(job.permissions.actions, 'read');
     assert.equal(job.permissions['pull-requests'], 'read');
     for (const step of job.steps.slice(job.steps.indexOf(gate) + 1)) assert.match(step.if, /steps\.reuse\.outputs\.eligible != 'true'/);
-    for (const name of proof.steps) assert.ok(job.steps.some(step => step.name === name), name);
+    for (const name of proof.steps)
+      assert.ok(
+        job.steps.some(step => step.name === name),
+        name,
+      );
     if (!filename.endsWith('full-model-oci-acceptance.yml')) assert.equal(job.name, proof.job);
   }
   assert.deepEqual(workflow.jobs.full_model_oci.permissions, { contents: 'read', actions: 'read', 'pull-requests': 'read' });
@@ -546,9 +694,10 @@ test('release workflow_run dispatch is main-only while PR artifact builds and ma
       "github.event.workflow_run.event == 'push'",
       "github.event.workflow_run.head_branch == 'main'",
       "github.event.workflow_run.conclusion == 'success'",
-      "github.event.workflow_run.repository.full_name == github.repository",
-      "github.event.workflow_run.head_repository.full_name == github.repository",
-    ]) assert.ok(admission.if.includes(required), `${filename} must retain source authorization: ${required}`);
+      'github.event.workflow_run.repository.full_name == github.repository',
+      'github.event.workflow_run.head_repository.full_name == github.repository',
+    ])
+      assert.ok(admission.if.includes(required), `${filename} must retain source authorization: ${required}`);
   }
 });
 
@@ -560,18 +709,39 @@ test('Passkey bootstrap remains in the canonical browser verification graph', ()
 test('active Python installers share the pinned environment recipe and retain their workflow admissions', () => {
   const helper = 'scripts/shared/python-env.sh';
   const readWorkflow = name => parse(readFileSync(new URL('../../../.github/workflows/' + name, import.meta.url), 'utf8'));
-  const active = ['verify.yml', 'repository-audit.yml', 'ansible-base-secrets.yml', 'ansible-host.yml',
-    'push-host.yml', 'push-app-lifecycle.yml', 'production-bootstrap.yml',
-    'production-preflight.yml', 'backend-deployment-handoff.yml', 'deployment-config.yml',
-    'full-model-oci-acceptance.yml', 'ios-api.yml', 'ios-editor.yml'];
+  const active = [
+    'verify.yml',
+    'repository-audit.yml',
+    'ansible-base-secrets.yml',
+    'ansible-host.yml',
+    'push-host.yml',
+    'push-app-lifecycle.yml',
+    'production-bootstrap.yml',
+    'production-preflight.yml',
+    'backend-deployment-handoff.yml',
+    'deployment-config.yml',
+    'full-model-oci-acceptance.yml',
+    'ios-api.yml',
+    'ios-editor.yml',
+  ];
   for (const name of active) {
     const definition = readWorkflow(name);
     const steps = Object.values(definition.jobs).flatMap(job => job.steps ?? []);
-    const runs = steps.flatMap(step => ['./.github/actions/generate-swift-api', '$/.github/actions/generate-swift-api'].includes(step.uses)
-      ? parse(readFileSync(new URL('../../../.github/actions/generate-swift-api/action.yml', import.meta.url), 'utf8')).runs.steps.map(item => item.run ?? '')
-      : [step.run ?? '']);
-    assert.ok(runs.some(run => run.includes(helper)), name);
-    assert.ok(runs.every(run => !/(?:-m pip|\/bin\/pip) install/u.test(run)), name);
+    const runs = steps.flatMap(step =>
+      ['./.github/actions/generate-swift-api', '$/.github/actions/generate-swift-api'].includes(step.uses)
+        ? parse(readFileSync(new URL('../../../.github/actions/generate-swift-api/action.yml', import.meta.url), 'utf8')).runs.steps.map(
+            item => item.run ?? '',
+          )
+        : [step.run ?? ''],
+    );
+    assert.ok(
+      runs.some(run => run.includes(helper)),
+      name,
+    );
+    assert.ok(
+      runs.every(run => !/(?:-m pip|\/bin\/pip) install/u.test(run)),
+      name,
+    );
     for (const event of ['pull_request', 'push']) {
       const paths = definition.on[event]?.paths;
       if (paths) assert.ok(paths.includes(helper), name + ' ' + event);

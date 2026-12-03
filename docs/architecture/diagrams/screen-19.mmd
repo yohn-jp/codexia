@@ -8,7 +8,7 @@ flowchart TD
     CEREMONY -->|中断| RETRY["同じsetup transactionの状態を照合"]
     CEREMONY -->|完了| COMMIT{"単一owner/Passkey/grant消費を原子的に確定"}
     COMMIT -->|競合・応答不明| RETRY
-    COMMIT -->|確定| CLIENTS["server側のWeb/iOS/introspection clientを照合"]
+    COMMIT -->|確定| CLIENTS["server側のiOS/introspection clientを照合"]
     CLIENTS -->|不足| WAIT["本番公開は停止 / 明示的な再照合"]
     CLIENTS -->|準備完了| READY["本番deploy承認待ち"]
     READY -->|配備・認証成功| LOGIN["通常のownerログインへ"]

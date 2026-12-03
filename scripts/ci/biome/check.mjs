@@ -16,10 +16,11 @@ const output = process.env.CODEXIA_CI_REPORT_DIR;
 assert.ok(path.isAbsolute(output ?? ''), 'Biome output directory must be absolute');
 mkdirSync(output, { recursive: true });
 const sarifPath = path.join(output, 'biome-lint.sarif');
-// Begin with shipped application code, not pre-existing unformatted build/CI scripts.
-const scope = ['--changed', `--since=${base}`, '--no-errors-on-unmatched', 'app', 'packages', 'modules', 'edge/frontend'];
+const biome = 'biome';
+// biome.json owns the source inventory; changed-file checks cannot drift from it.
+const scope = ['--changed', `--since=${base}`, '--no-errors-on-unmatched'];
 function execute(args) {
-  const result = spawnSync('biome', args, { stdio: 'inherit' });
+  const result = spawnSync(biome, args, { stdio: 'inherit' });
   if (result.error) throw result.error;
   if (result.signal) throw new Error(`Biome interrupted: ${result.signal}`);
   return result.status;
@@ -32,28 +33,42 @@ assert.ok(Array.isArray(sarif.runs) && sarif.runs.length > 0, 'Missing SARIF too
 for (const run of sarif.runs) {
   assert.equal(run.tool?.driver?.name, 'Biome');
   for (const result of run.results ?? []) {
-    assert.match(result.ruleId ?? '', /^lint\//u, 'Only lint diagnostics may enter Code Scanning');
+    assert.ok(
+      /^lint\//u.test(result.ruleId ?? '') || result.ruleId === 'plugin',
+      'Only lint or configured GritQL diagnostics may enter Code Scanning',
+    );
   }
 }
 const ciStatus = execute(['ci', ...scope, '--max-diagnostics=none']);
 assert.equal(ciStatus, 0, 'Biome CI detected a format, lint or import issue');
 assert.equal(lintStatus, 0, 'Biome lint failed even though the combined check passed');
 
-// A config-only PR otherwise has no changed application files to check.
-// Reuse Biome itself to verify every explicitly enforced root rule on its
-// entire existing source scope. The ordinary changed-file gate stays intact.
-if (execFileSync('git', ['diff', '--name-only', base, sha, '--', 'biome.json'], { encoding: 'utf8' }).trim()) {
-  const config = JSON.parse(readFileSync('biome.json', 'utf8'));
-  const required = Object.entries(config.linter.rules).flatMap(([group, rules]) =>
-    rules && typeof rules === 'object'
-      ? Object.entries(rules)
-        .filter(([, setting]) => setting === 'error' || setting?.level === 'error')
-        .map(([rule]) => group + '/' + rule)
-      : [],
-  );
-  if (required.length) {
-    console.log('Full-scope configured error rules: ' + required.join(', '));
-    const policyStatus = execute(['lint', ...scope.slice(3), ...required.map(rule => '--only=' + rule), '--error-on-warnings']);
-    assert.equal(policyStatus, 0, 'Full-scope Biome rule enforcement failed');
-  }
+// A policy-only PR can have no changed source files. Check configured errors
+// across their complete scopes, preserving each rule and plugin override.
+const policyInputs = execFileSync('git', ['diff', '--name-only', base, sha, '--', 'biome.json', 'scripts/ci/biome/plugins'], {
+  encoding: 'utf8',
+}).trim();
+if (policyInputs) {
+  console.log('Full-scope Biome lint for the complete configured source inventory');
+  const policyStatus = execute(['lint', '.', '--diagnostic-level=error', '--max-diagnostics=none']);
+  assert.equal(policyStatus, 0, 'Full-scope Biome configured error enforcement failed');
 }
+
+// The Biome Verify job is the authoritative environment for the pinned CLI.
+// Run GritQL allow/reject fixtures here so its passing state cannot be skipped.
+const gritFixtures = spawnSync(
+  process.execPath,
+  [
+    '--test',
+    'scripts/ci/biome/plugins/css-scope-rules.test.mjs',
+    'scripts/ci/biome/plugins/css-token-rules.test.mjs',
+    'scripts/ci/biome/plugins/no-render-ref-write.test.mjs',
+    'scripts/ci/biome/policy-scope.test.mjs',
+  ],
+  {
+    stdio: 'inherit',
+  },
+);
+if (gritFixtures.error) throw gritFixtures.error;
+if (gritFixtures.signal) throw new Error(`Biome GritQL fixtures interrupted: ${gritFixtures.signal}`);
+assert.equal(gritFixtures.status, 0, 'Biome GritQL allow/reject fixtures failed');

@@ -45,7 +45,7 @@ TITLE: 2. Single execution authority and intended graph
 [TEXT]
 MID: 32d0a3a6f8f119e4caa885e225c57b2a
 STATEMENT: >>>
-Use six Chromium-only lanes (Core/Full × writing/reference/ui-v1), retaining the existing runner budget and at most two independent validations per runner, one worker per spec. All lanes use the same digest-pinned Git-capable Chromium runtime. The UI-v1 lane pairs the UI suite with modular workspace, native review, outline headings and the job inbox. The reference lane runs the visual performance measurement after its other selected tasks complete. Repartition by measured cost and dependency/fixture affinity before proposing a runner increase.
+Use six Chromium-only lanes (Core/Full × writing/reference/ui-v1), retaining the existing runner budget and at most two independent validations per runner, one worker per spec. 全レーンは同一のdigest固定Chromium OCIイメージから事前生成され、GHCRのOCI ArtifactのManifest digestとSHA-256で固定されたSquashFSを直接取得・検証してマウントし、Ubuntu Nobleホストの固定Node/pnpm/Playwrightと組み合わせて使用する。PostgreSQLは同一digestのサービスをループバックで利用し、正規サービス名 `postgres` と既存の分離DB契約を維持する。CI/CDのブラウザ配布方針に従う。 The UI-v1 lane pairs the UI suite with modular workspace, native review, outline headings and the job inbox. The reference lane runs the visual performance measurement after its other selected tasks complete. Repartition by measured cost and dependency/fixture affinity before proposing a runner increase.
 
 ```mermaid
 flowchart TD

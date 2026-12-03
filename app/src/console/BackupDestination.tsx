@@ -135,7 +135,7 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
       <p className={styles.hint}>
         運用担当者が許可した保存先を指定します。バケットと S3 互換先は、現在の設定を表示するときに伏せられます。
       </p>
-      {reviewRequired && latest && (
+      {reviewRequired && latest != null && (
         <div className={styles.section}>
           <p role="status">最新の設定案はリビジョン {latest.revision} です。入力内容を保持しています。</p>
           <BackupDetails
@@ -397,7 +397,7 @@ export function BackupVerification({ href, onReauthenticate }: Props) {
         busy={read.state === 'loading' || mutation.busy}
         onReauthenticate={onReauthenticate}
       />
-      {data &&
+      {data != null &&
         (draft ? (
           <>
             <BackupDetails
@@ -479,7 +479,7 @@ export function BackupVerification({ href, onReauthenticate }: Props) {
                 </form>
               )}
             </div>
-            {current && (
+            {current != null && (
               <a className={`codexia-console__link ${consoleStyles.link}`} href={href('/console/backups')}>
                 保全状況へ戻る
               </a>

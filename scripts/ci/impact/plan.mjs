@@ -1,14 +1,32 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { deploymentConfigIdentity } from '../../deployment/bootstrap/public-env.mjs';
-import { actionsRepository } from '../../github/repository.mjs';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BROWSER_SHARDS, CONFORMANCE_TASKS, PROFILES, TYPECHECK_TARGETS, VERIFICATION_GROUPS, VERIFICATION_TASKS, WORKSPACES, isOpenApiGenerationInput, isFastifyGenerationInput } from './contract.mjs';
+import { deploymentConfigIdentity } from '../../deployment/bootstrap/public-env.mjs';
+import { actionsRepository } from '../../github/repository.mjs';
+import {
+  isDesignProjectionModel,
+  isNonExecutableDocumentation,
+  isRequirementsTraceInput,
+  ROOT_VERIFICATION_DOCUMENTS,
+  taskGroup,
+  taskWorkflowJob,
+  UX_PROJECTION_DOCUMENTS,
+} from '../evidence/task-inputs.mjs';
+import {
+  BROWSER_SHARDS,
+  CONFORMANCE_TASKS,
+  isFastifyGenerationInput,
+  isOpenApiGenerationInput,
+  PROFILES,
+  TYPECHECK_TARGETS,
+  VERIFICATION_GROUPS,
+  VERIFICATION_TASKS,
+  WORKSPACES,
+} from './contract.mjs';
 import { createWorkspaceGraph } from './workspace-graph.mjs';
-import { ROOT_VERIFICATION_DOCUMENTS, UX_PROJECTION_DOCUMENTS, isDesignProjectionModel, isNonExecutableDocumentation, isRequirementsTraceInput, taskGroup, taskWorkflowJob } from '../evidence/task-inputs.mjs';
 
 export const FULL_MODEL_OCI_PATHS = Object.freeze([
   'scripts/shared/python-env.sh',
@@ -247,17 +265,51 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'scripts/ios/verify-linux-swift.sh',
   'scripts/ios/swift-linux-toolchain.json',
 ]);
+
+const BIOME_SOURCE_PREFIXES = Object.freeze([
+  'app/',
+  'packages/',
+  'modules/',
+  'edge/frontend/',
+  'tests/e2e/',
+  'scripts/build/',
+  'scripts/ci/biome/',
+]);
+const BIOME_ACTIVE_ENTRYPOINTS = new Set([
+  'scripts/dev/test-changed-units.mjs',
+  'scripts/dev/test-changed-units.test.mjs',
+  'scripts/verification/run.mjs',
+  'scripts/ci/evidence/task-inputs.test.mjs',
+  'scripts/ci/execution/group.mjs',
+  'scripts/ci/execution/parallel.mjs',
+  'scripts/ci/execution/parallel.test.mjs',
+  'scripts/ci/execution/typecheck-tests.mjs',
+  'scripts/ci/execution/typecheck-tests.test.mjs',
+  'scripts/ci/execution/workspace.mjs',
+  'scripts/ci/execution/workspace.test.mjs',
+  'scripts/ci/impact/contract.mjs',
+  'scripts/ci/impact/contract.test.mjs',
+  'scripts/ci/impact/plan.mjs',
+  'scripts/ci/impact/plan.test.mjs',
+  'scripts/ci/impact/workspace-graph.mjs',
+  'scripts/ci/impact/workspace-graph.test.mjs',
+]);
+const BIOME_PLUGIN_PREFIX = 'scripts/ci/biome/plugins/';
+function isBiomeInput(file) {
+  return (
+    file === 'biome.json' ||
+    file.startsWith(BIOME_PLUGIN_PREFIX) ||
+    BIOME_ACTIVE_ENTRYPOINTS.has(file) ||
+    (BIOME_SOURCE_PREFIXES.some(prefix => file.startsWith(prefix)) && /\.(?:[cm]?js|jsx|[cm]?ts|tsx)$/u.test(file)) ||
+    /^app\/[^/]+\.html$/u.test(file) ||
+    /^modules\/[^/]+\/tests\/[^/]+\.html$/u.test(file) ||
+    /^tests\/e2e\/.+\.html$/u.test(file)
+  );
+}
 // Reviewed Native inputs keep Apple acceptance in the dedicated workflows.
 // SwiftPM inputs also select the Linux task below. Unknown inputs fail closed.
-export const NATIVE_IOS_WORKFLOW_INPUTS = Object.freeze([
-  '.github/workflows/ios-api.yml',
-  '.github/workflows/ios-editor.yml',
-]);
-const NATIVE_IOS_ROOTS = Object.freeze([
-  'ios/CodexiaTransport/',
-  'ios/CodexiaApp/',
-  'ios/CodexiaEditor/',
-]);
+export const NATIVE_IOS_WORKFLOW_INPUTS = Object.freeze(['.github/workflows/ios-api.yml', '.github/workflows/ios-editor.yml']);
+const NATIVE_IOS_ROOTS = Object.freeze(['ios/CodexiaTransport/', 'ios/CodexiaApp/', 'ios/CodexiaEditor/']);
 const NATIVE_IOS_GENERATOR_INPUTS = new Set([
   'ios/CodexiaTransport/check-operation-manifest.py',
   'ios/CodexiaTransport/generate.sh',
@@ -267,9 +319,11 @@ const NATIVE_IOS_GENERATOR_INPUTS = new Set([
 export function isNativeIosOwnedInput(file) {
   if (NATIVE_IOS_WORKFLOW_INPUTS.includes(file) || file === '.github/actions/generate-swift-api/action.yml') return true;
   if (!NATIVE_IOS_ROOTS.some(root => file.startsWith(root))) return false;
-  return /\.(?:swift|entitlements|pbxproj|xcscheme|plist|xcconfig)$/u.test(file) ||
+  return (
+    /\.(?:swift|entitlements|pbxproj|xcscheme|plist|xcconfig)$/u.test(file) ||
     /\/(?:Package\.swift|Package\.resolved|\.gitignore)$/u.test(file) ||
-    NATIVE_IOS_GENERATOR_INPUTS.has(file);
+    NATIVE_IOS_GENERATOR_INPUTS.has(file)
+  );
 }
 
 const SWIFT_LINUX_INPUTS = new Set([
@@ -287,18 +341,25 @@ const SWIFT_LINUX_INPUTS = new Set([
 ]);
 
 function isSwiftLinuxInput(file) {
-  return SWIFT_LINUX_INPUTS.has(file) || isOpenApiGenerationInput(file) ||
+  return (
+    SWIFT_LINUX_INPUTS.has(file) ||
+    isOpenApiGenerationInput(file) ||
     /^ios\/(?:CodexiaEditor|CodexiaTransport)\/(?:Sources\/|Tests\/|Package\.(?:swift|resolved)$)/u.test(file) ||
-    /^packages\/http-contract\/(?:src|scripts|openapi)\//u.test(file);
+    /^packages\/http-contract\/(?:src|scripts|openapi)\//u.test(file)
+  );
 }
 
 function isChangedPath(file) {
-  return typeof file === 'string' && Boolean(file) &&
-    !file.startsWith('/') && !file.split('/').includes('..') && !file.includes('\\');
+  return typeof file === 'string' && Boolean(file) && !file.startsWith('/') && !file.split('/').includes('..') && !file.includes('\\');
 }
 
 const operationalRootPaths = new Set(OPERATIONAL_ROOT_PATHS);
-export const OPERATIONAL_ROOT_PREFIXES = Object.freeze(['scripts/ci/dashboard/', 'scripts/pages-ui/', 'scripts/ux-simulator/', 'scripts/audit/']);
+export const OPERATIONAL_ROOT_PREFIXES = Object.freeze([
+  'scripts/ci/dashboard/',
+  'scripts/pages-ui/',
+  'scripts/ux-simulator/',
+  'scripts/audit/',
+]);
 const uxProjectionDocuments = new Set(UX_PROJECTION_DOCUMENTS);
 const DB_CONTRACT_SOURCE_PATHS = new Set([
   'docs/architecture/POSTGRES-CONTRACT-VERIFICATION.sdoc',
@@ -315,41 +376,64 @@ const DB_CONTRACT_SOURCE_PATHS = new Set([
 
 let workspaceGraph;
 function currentWorkspaceGraph() {
-  workspaceGraph ??= createWorkspaceGraph(new Map(WORKSPACES.map(workspace => [workspace.id,
-    JSON.parse(readFileSync(new URL('../../../' + workspace.path + '/package.json', import.meta.url), 'utf8'))])));
+  workspaceGraph ??= createWorkspaceGraph(
+    new Map(
+      WORKSPACES.map(workspace => [
+        workspace.id,
+        JSON.parse(readFileSync(new URL(`../../../${workspace.path}/package.json`, import.meta.url), 'utf8')),
+      ]),
+    ),
+  );
   return workspaceGraph;
 }
 
 export function createVerificationPlan({ files, event, sha, base = null, configurationIdentity }) {
-  if (configurationIdentity !== undefined &&
-      (!['workflow_dispatch', 'push'].includes(event) || !/^[a-f0-9]{64}$/u.test(configurationIdentity))) {
+  if (
+    configurationIdentity !== undefined &&
+    (!['workflow_dispatch', 'push'].includes(event) || !/^[a-f0-9]{64}$/u.test(configurationIdentity))
+  ) {
     throw new Error('Repository configuration recertification is restricted to verified manual main runs');
   }
-  if (!/^[a-f0-9]{40}$/.test(sha ?? '') || (base !== null && !/^[a-f0-9]{40}$/.test(base))) throw new Error('Invalid verification source identity');
+  if (!/^[a-f0-9]{40}$/.test(sha ?? '') || (base !== null && !/^[a-f0-9]{40}$/.test(base)))
+    throw new Error('Invalid verification source identity');
   const selected = new Set(['coverage']);
   let full = event !== 'pull_request' || !Array.isArray(files);
   // An unavailable/invalid PR diff cannot prove that the real-model acceptance is irrelevant.
-  let fullModelOci = event === 'pull_request' && (!Array.isArray(files) ||
-    files.some(file => !isChangedPath(file) || matchesFullModelOciPath(file)));
+  let fullModelOci =
+    event === 'pull_request' && (!Array.isArray(files) || files.some(file => !isChangedPath(file) || matchesFullModelOciPath(file)));
   const swiftLinux = !Array.isArray(files) || files.some(file => !isChangedPath(file) || isSwiftLinuxInput(file));
-  const add = (...tasks) => tasks.forEach(task => selected.add(task));
-  const browser = profiles => profiles.forEach(profile => BROWSER_SHARDS.forEach(({ id }) => add(`browser-${profile}-${id}`)));
+  const add = (...tasks) => {
+    for (const task of tasks) selected.add(task);
+  };
+  const browser = profiles => {
+    for (const profile of profiles) {
+      for (const { id } of BROWSER_SHARDS) add(`browser-${profile}-${id}`);
+    }
+  };
   let graph;
   if (event === 'pull_request' && Array.isArray(files)) {
-    try { graph = currentWorkspaceGraph(); }
-    catch { full = true; }
+    try {
+      graph = currentWorkspaceGraph();
+    } catch {
+      full = true;
+    }
   }
   for (const file of files ?? []) {
+    if (!isChangedPath(file)) {
+      full = true;
+      break;
+    }
     // Use declared transitive workspace consumers in addition to the existing
     // cross-boundary obligations; an unresolvable graph never narrows checks.
     if (graph && typeof file === 'string' && graph.owner(file) && !/\.(?:test|spec)\.tsx?$/u.test(file)) {
-      try { add(...graph.affectedTypechecks(file)); }
-      catch { full = true; }
+      try {
+        add(...graph.affectedTypechecks(file));
+      } catch {
+        full = true;
+      }
     }
     // Fail closed on changed JS/TS sources.
-    if (file === 'biome.json' ||
-        (/^(?:app|packages|modules|edge\/frontend)\//u.test(file) && /\.(?:[cm]?js|jsx|[cm]?ts|tsx)$/u.test(file))) add('biome-ci');
-    if (!isChangedPath(file)) { full = true; break; }
+    if (isBiomeInput(file)) add('biome-ci');
     // The official product site has its own static-only CI and no application inputs.
     if (file === '.github/workflows/product-site.yml' || file.startsWith('edge/product-site/')) continue;
     if (isRequirementsTraceInput(file) || HTTP_CONTRACT_ROUTE_SOURCE_PATHS.has(file)) add('requirements-trace');
@@ -359,8 +443,12 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
       continue;
     }
     if (file === 'docs/verification/SPECIFICATION-TOOLING-ACCEPTANCE.sdoc') add(...Object.keys(CONFORMANCE_TASKS));
-    if (file === 'docs/architecture/HTTP-PLATFORM-MIGRATION.sdoc' || HTTP_CONTRACT_ROUTE_SOURCE_PATHS.has(file) ||
-        file.startsWith('packages/http-contract/')) add('http-conformance');
+    if (
+      file === 'docs/architecture/HTTP-PLATFORM-MIGRATION.sdoc' ||
+      HTTP_CONTRACT_ROUTE_SOURCE_PATHS.has(file) ||
+      file.startsWith('packages/http-contract/')
+    )
+      add('http-conformance');
     if (file === 'docs/architecture/MCP-V2-MIGRATION.sdoc' || file.startsWith('modules/mcp/')) add('mcp-conformance');
     if (file.startsWith('scripts/ux-simulator/')) {
       add('unit-root');
@@ -377,11 +465,20 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
       add('requirements-trace');
       continue;
     }
-    if (file.startsWith('docs/architecture/') || file.startsWith('docs/deployment/') || file.startsWith('docs/security/') ||
-        file === 'docs/verification/ARCHITECTURE-ATLAS.sdoc' ||
-        file.startsWith('scripts/architecture/') || file === 'scripts/architecture-diagrams/pack.mjs' ||
-        file === 'scripts/architecture-diagrams/pack.test.mjs') add('architecture-g5');
-    if (operationalRootPaths.has(file) || OPERATIONAL_ROOT_PREFIXES.some(prefix => file.startsWith(prefix) && file.length > prefix.length)) {
+    if (
+      file.startsWith('docs/architecture/') ||
+      file.startsWith('docs/deployment/') ||
+      file.startsWith('docs/security/') ||
+      file === 'docs/verification/ARCHITECTURE-ATLAS.sdoc' ||
+      file.startsWith('scripts/architecture/') ||
+      file === 'scripts/architecture-diagrams/pack.mjs' ||
+      file === 'scripts/architecture-diagrams/pack.test.mjs'
+    )
+      add('architecture-g5');
+    if (
+      operationalRootPaths.has(file) ||
+      OPERATIONAL_ROOT_PREFIXES.some(prefix => file.startsWith(prefix) && file.length > prefix.length)
+    ) {
       add('unit-root');
       continue;
     }
@@ -409,8 +506,7 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
     if (HTTP_CONTRACT_ROUTE_SOURCE_PATHS.has(file)) add('unit-http-contract');
     // The canonical deployment route assertion reads the API transport and Orval manifest.
     if (file === 'app/src/api-transport.ts' || file === 'app/src/generated/http/client.operations.ts') add('unit-root');
-    if (file === 'packages/api/test/passkey-bootstrap.acceptance.test.ts' ||
-        file === 'packages/api/scripts/run-passkey-acceptance.mjs') {
+    if (file === 'packages/api/test/passkey-bootstrap.acceptance.test.ts' || file === 'packages/api/scripts/run-passkey-acceptance.mjs') {
       add('unit-api', 'typecheck-core-api', 'test-types-packages', 'build-core', 'browser-core-passkey-bootstrap');
       continue;
     }
@@ -434,25 +530,35 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
       }
       // The declared workspace root test/ and tests/ directories are outside
       // the runtime package source tree. Unknown owners remain fail-closed.
-      const knownWorkspaceFixture = WORKSPACES.some(item =>
-        file.startsWith(`${item.path}/test/`) || file.startsWith(`${item.path}/tests/`));
+      const knownWorkspaceFixture = WORKSPACES.some(
+        item => file.startsWith(`${item.path}/test/`) || file.startsWith(`${item.path}/tests/`),
+      );
       // The Swift native client is built by its independent iOS lifecycle, not model OCI.
       if (!owner && !knownWorkspaceFixture && event === 'pull_request') fullModelOci = true;
       full = true;
       continue;
     }
     const testOnly = /\.(?:test|spec)\.tsx?$/u.test(file);
-    add(`unit-${owner.id}`, `typecheck-${TYPECHECK_TARGETS.find(item => item.workspaces.includes(owner.id)).id}`,
-      owner.id === 'app' ? 'test-types-app-e2e' : 'test-types-modules');
+    add(
+      `unit-${owner.id}`,
+      `typecheck-${TYPECHECK_TARGETS.find(item => item.workspaces.includes(owner.id)).id}`,
+      owner.id === 'app' ? 'test-types-app-e2e' : 'test-types-modules',
+    );
     if (testOnly) continue;
     // The same declared input closure drives workspace preparation and proof
     // fingerprints. Only add actual transitive consumers here; cross-boundary
     // runtime, generator and browser obligations remain explicitly selected.
     if (graph) {
       try {
-        add(...graph.affectedTasks(file, VERIFICATION_TASKS.filter(task =>
-          (task.startsWith('unit-') && task !== 'unit-root') || task.startsWith('test-types-'))));
-      } catch { full = true; }
+        add(
+          ...graph.affectedTasks(
+            file,
+            VERIFICATION_TASKS.filter(task => (task.startsWith('unit-') && task !== 'unit-root') || task.startsWith('test-types-')),
+          ),
+        );
+      } catch {
+        full = true;
+      }
     }
     if (owner.id === 'app') {
       add('build-core', 'audit-core', 'build-full', 'safety');
@@ -467,21 +573,30 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
   }
   // A selected browser suite always consumes the same-profile build result.
   for (const profile of PROFILES) if ([...selected].some(task => task.startsWith(`browser-${profile}-`))) add(`build-${profile}`);
-  const tasks = VERIFICATION_TASKS.filter(task => task === 'swift-linux' ? swiftLinux : full || selected.has(task));
+  const tasks = VERIFICATION_TASKS.filter(task => (task === 'swift-linux' ? swiftLinux : full || selected.has(task)));
   return {
-    version: 3, sha, base, event, ...(configurationIdentity === undefined ? {} : { configurationIdentity }),
-    mode: full ? 'full' : 'affected', files: files ?? null,
+    version: 3,
+    sha,
+    base,
+    event,
+    ...(configurationIdentity === undefined ? {} : { configurationIdentity }),
+    mode: full ? 'full' : 'affected',
+    files: files ?? null,
     full_model_oci: fullModelOci,
     tasks,
     groups: Object.keys(VERIFICATION_GROUPS).filter(group => VERIFICATION_GROUPS[group].some(task => tasks.includes(task))),
-    excluded: VERIFICATION_TASKS.filter(task => !tasks.includes(task)).map(task => ({ task, reason: 'Outside the affected source/profile boundaries' })),
+    excluded: VERIFICATION_TASKS.filter(task => !tasks.includes(task)).map(task => ({
+      task,
+      reason: 'Outside the affected source/profile boundaries',
+    })),
   };
 }
 
 export function validateVerificationPlan(plan) {
   if (!plan || typeof plan !== 'object' || Array.isArray(plan)) throw new Error('Verification plan is invalid');
   const { coverageReuse, mergedTaskReuse, ...canonical } = plan;
-  if (JSON.stringify(canonical) !== JSON.stringify(createVerificationPlan(canonical))) throw new Error('Verification plan does not match canonical impact rules');
+  if (JSON.stringify(canonical) !== JSON.stringify(createVerificationPlan(canonical)))
+    throw new Error('Verification plan does not match canonical impact rules');
   if (coverageReuse !== undefined) assertCoverageReuse(plan, coverageReuse);
   if (mergedTaskReuse !== undefined) assertMergedTaskReusePlan(plan, mergedTaskReuse);
   return plan;
@@ -490,27 +605,46 @@ export function validateVerificationPlan(plan) {
 const INPUT_PROOF_DIMENSIONS = ['source', 'tests', 'dependencies', 'environment', 'toolchain', 'recipe', 'producers'];
 // Reuse is an execution optimization, not a reduction of the main obligation set.
 function assertMergedTaskReusePlan(plan, reuse) {
-  if (plan.event !== 'push' || plan.mode !== 'full' || !reuse || !Array.isArray(reuse.proofs) ||
-      reuse.proofs.length === 0 || reuse.receipt?.sourceSha !== plan.sha || reuse.receipt.baseSha !== plan.base ||
-      reuse.receipt.mode !== 'affected') throw new Error('Invalid merged task reuse boundary');
+  if (
+    plan.event !== 'push' ||
+    plan.mode !== 'full' ||
+    !reuse ||
+    !Array.isArray(reuse.proofs) ||
+    reuse.proofs.length === 0 ||
+    reuse.receipt?.sourceSha !== plan.sha ||
+    reuse.receipt.baseSha !== plan.base ||
+    reuse.receipt.mode !== 'affected'
+  )
+    throw new Error('Invalid merged task reuse boundary');
   const receipt = reuse.receipt;
-  if (![receipt.headSha, receipt.tree].every(value => /^[a-f0-9]{40}$/u.test(value ?? '')) ||
-      !/^[a-f0-9]{64}$/u.test(receipt.planDigest ?? '') ||
-      ![receipt.runId, receipt.attempt].every(value => Number.isSafeInteger(value) && value > 0)) {
+  if (
+    ![receipt.headSha, receipt.tree].every(value => /^[a-f0-9]{40}$/u.test(value ?? '')) ||
+    !/^[a-f0-9]{64}$/u.test(receipt.planDigest ?? '') ||
+    ![receipt.runId, receipt.attempt].every(value => Number.isSafeInteger(value) && value > 0)
+  ) {
     throw new Error('Invalid merged task reuse identity');
   }
   const seen = new Set();
   for (const proof of reuse.proofs) {
-    if (!proof || !plan.tasks.includes(proof.task) || seen.has(proof.task) ||
-        !(proof.task.startsWith('typecheck-') || proof.task === 'test-types-modules') ||
-        proof.format !== 'codexia-ci-task-input-proof/v2' || proof.mode !== 'task-execution' ||
-        proof.status !== 'passed' || proof.reusedFrom !== undefined ||
-        proof.sourceSha !== receipt.headSha || proof.planDigest !== receipt.planDigest ||
-        proof.workflowRunId !== receipt.runId || proof.workflowAttempt !== receipt.attempt ||
-        proof.workflowJob !== taskWorkflowJob(proof.task) ||
-        !proof.runtime || !proof.inputClosure ||
-        JSON.stringify(Object.keys(proof.inputClosure).sort()) !== JSON.stringify([...INPUT_PROOF_DIMENSIONS].sort()) ||
-        Object.values(proof.inputClosure).some(value => !/^[a-f0-9]{64}$/u.test(value))) {
+    if (
+      !proof ||
+      !plan.tasks.includes(proof.task) ||
+      seen.has(proof.task) ||
+      !(proof.task.startsWith('typecheck-') || proof.task === 'test-types-modules') ||
+      proof.format !== 'codexia-ci-task-input-proof/v2' ||
+      proof.mode !== 'task-execution' ||
+      proof.status !== 'passed' ||
+      proof.reusedFrom !== undefined ||
+      proof.sourceSha !== receipt.headSha ||
+      proof.planDigest !== receipt.planDigest ||
+      proof.workflowRunId !== receipt.runId ||
+      proof.workflowAttempt !== receipt.attempt ||
+      proof.workflowJob !== taskWorkflowJob(proof.task) ||
+      !proof.runtime ||
+      !proof.inputClosure ||
+      JSON.stringify(Object.keys(proof.inputClosure).sort()) !== JSON.stringify([...INPUT_PROOF_DIMENSIONS].sort()) ||
+      Object.values(proof.inputClosure).some(value => !/^[a-f0-9]{64}$/u.test(value))
+    ) {
       throw new Error('Invalid merged task reuse proof');
     }
     seen.add(proof.task);
@@ -518,47 +652,81 @@ function assertMergedTaskReusePlan(plan, reuse) {
 }
 
 function assertCoverageReuse(plan, receipt) {
-  const fields = ['task', 'sourceSha', 'proofSourceSha', 'planDigest', 'workflowRunId',
-    'workflowAttempt', 'workflowId', 'repositoryId', 'jobId', 'workflowJob', 'artifactId',
-    'artifactName', 'artifactDigest', 'inputClosure', 'runtime', 'certification'];
-  if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt) ||
-      JSON.stringify(Object.keys(receipt).sort()) !== JSON.stringify(fields.sort())) {
+  const fields = [
+    'task',
+    'sourceSha',
+    'proofSourceSha',
+    'planDigest',
+    'workflowRunId',
+    'workflowAttempt',
+    'workflowId',
+    'repositoryId',
+    'jobId',
+    'workflowJob',
+    'artifactId',
+    'artifactName',
+    'artifactDigest',
+    'inputClosure',
+    'runtime',
+    'certification',
+  ];
+  if (
+    !receipt ||
+    typeof receipt !== 'object' ||
+    Array.isArray(receipt) ||
+    JSON.stringify(Object.keys(receipt).sort()) !== JSON.stringify(fields.sort())
+  ) {
     throw new Error('Invalid coverage reuse receipt schema');
   }
-  if (plan.event !== 'pull_request' || !plan.tasks.includes('coverage')) throw new Error('Coverage proof reuse is only valid for a selected PR coverage task');
+  if (plan.event !== 'pull_request' || !plan.tasks.includes('coverage'))
+    throw new Error('Coverage proof reuse is only valid for a selected PR coverage task');
   const assertReceipt = (proof, task, { taskExecution = false } = {}) => {
     if (!proof || typeof proof !== 'object' || Array.isArray(proof) || proof.task !== task || proof.sourceSha !== plan.base) {
       throw new Error(`Invalid exact-base ${task} proof identity`);
     }
-    if (!/^[a-f0-9]{40}$/u.test(proof.sourceSha ?? '') || !/^[a-f0-9]{40}$/u.test(proof.proofSourceSha ?? '')) throw new Error('Invalid task proof source');
+    if (!/^[a-f0-9]{40}$/u.test(proof.sourceSha ?? '') || !/^[a-f0-9]{40}$/u.test(proof.proofSourceSha ?? ''))
+      throw new Error('Invalid task proof source');
     if (!/^[a-f0-9]{64}$/u.test(proof.planDigest ?? '')) throw new Error('Invalid task proof plan digest');
     for (const key of ['workflowRunId', 'workflowAttempt', 'workflowId', 'repositoryId', 'jobId', 'artifactId']) {
       if (!Number.isSafeInteger(proof[key]) || proof[key] < 1) throw new Error(`Invalid task proof ${key}`);
     }
     const group = taskExecution ? taskGroup(task) : 'types-tests';
     const workflowJob = taskExecution ? taskWorkflowJob(task) : 'types';
-    if (proof.workflowJob !== workflowJob || proof.artifactName !== `ci-evidence-${group}`) throw new Error('Invalid task proof producer identity');
+    if (proof.workflowJob !== workflowJob || proof.artifactName !== `ci-evidence-${group}`)
+      throw new Error('Invalid task proof producer identity');
     if (!/^sha256:[a-f0-9]{64}$/u.test(proof.artifactDigest ?? '')) throw new Error('Invalid task proof artifact digest');
-    if (!proof.inputClosure || typeof proof.inputClosure !== 'object' || Array.isArray(proof.inputClosure) ||
-        JSON.stringify(Object.keys(proof.inputClosure).sort()) !== JSON.stringify([...INPUT_PROOF_DIMENSIONS].sort()) ||
-        Object.values(proof.inputClosure).some(value => !/^[a-f0-9]{64}$/u.test(value))) throw new Error('Incomplete task proof input closure');
+    if (
+      !proof.inputClosure ||
+      typeof proof.inputClosure !== 'object' ||
+      Array.isArray(proof.inputClosure) ||
+      JSON.stringify(Object.keys(proof.inputClosure).sort()) !== JSON.stringify([...INPUT_PROOF_DIMENSIONS].sort()) ||
+      Object.values(proof.inputClosure).some(value => !/^[a-f0-9]{64}$/u.test(value))
+    )
+      throw new Error('Incomplete task proof input closure');
     const runtime = proof.runtime;
     if (!runtime || typeof runtime !== 'object' || Array.isArray(runtime)) throw new Error('Missing task proof runtime');
-    for (const key of ['platform', 'arch', 'nodeVersion', 'execPath', 'cwd']) if (typeof runtime[key] !== 'string' || !runtime[key]) throw new Error(`Invalid task proof runtime ${key}`);
-    if (!/^(?:\/|[A-Za-z]:\\)/u.test(runtime.execPath) || !/^(?:\/|[A-Za-z]:\\)/u.test(runtime.cwd)) throw new Error('Task proof runtime paths must be absolute');
-    for (const key of ['imageOS', 'imageVersion']) if (runtime[key] !== null && typeof runtime[key] !== 'string') throw new Error(`Invalid task proof runtime ${key}`);
+    for (const key of ['platform', 'arch', 'nodeVersion', 'execPath', 'cwd'])
+      if (typeof runtime[key] !== 'string' || !runtime[key]) throw new Error(`Invalid task proof runtime ${key}`);
+    if (!/^(?:\/|[A-Za-z]:\\)/u.test(runtime.execPath) || !/^(?:\/|[A-Za-z]:\\)/u.test(runtime.cwd))
+      throw new Error('Task proof runtime paths must be absolute');
+    for (const key of ['imageOS', 'imageVersion'])
+      if (runtime[key] !== null && typeof runtime[key] !== 'string') throw new Error(`Invalid task proof runtime ${key}`);
     const certification = proof.certification;
-    if (!certification || typeof certification !== 'object' || certification.sourceSha !== plan.base ||
-        !['Certify every required exact-source matrix element', 'Certify reused merged PR proof'].includes(certification.step)) {
+    if (
+      !certification ||
+      typeof certification !== 'object' ||
+      certification.sourceSha !== plan.base ||
+      !['Certify every required exact-source matrix element', 'Certify reused merged PR proof'].includes(certification.step)
+    ) {
       throw new Error('Invalid main task proof certification');
     }
     for (const key of ['workflowRunId', 'workflowAttempt', 'workflowId', 'repositoryId', 'jobId']) {
-      if (!Number.isSafeInteger(certification[key]) || certification[key] < 1) throw new Error(`Invalid main task proof certification ${key}`);
+      if (!Number.isSafeInteger(certification[key]) || certification[key] < 1)
+        throw new Error(`Invalid main task proof certification ${key}`);
     }
   };
   assertReceipt(receipt, 'coverage');
 }
-
 
 /** Read the immutable change boundary used by impact selection and certification. */
 export function readVerificationFiles({ event, base, sha }) {
@@ -566,8 +734,11 @@ export function readVerificationFiles({ event, base, sha }) {
   const range = event === 'pull_request' ? `${base}...${sha}` : `${base}..${sha}`;
   try {
     return execFileSync('git', ['diff', '--name-only', '--no-renames', '-z', range, '--'], {
-      encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
-    }).split('\0').filter(Boolean);
+      encoding: 'utf8',
+      maxBuffer: 16 * 1024 * 1024,
+    })
+      .split('\0')
+      .filter(Boolean);
   } catch {
     // Missing history must run full verification, never an empty selection.
     return null;
@@ -592,13 +763,17 @@ export function planDigest(plan) {
 
 export function verificationPlanOutputs(plan) {
   validateVerificationPlan(plan);
-  const browserMatrix = profile => JSON.stringify(['writing', 'reference', 'ui-v1']
-    .filter(id => plan.groups.includes(`browser-${profile}-${id}`)).map(id => {
-      const group = `${profile}-${id}`;
-      const visualTask = `browser-${profile}-redesign-visual`;
-      const captureUiReview = VERIFICATION_GROUPS[`browser-${group}`].includes(visualTask) && plan.tasks.includes(visualTask);
-      return { group, profile, captureUiReview };
-    }));
+  const browserMatrix = profile =>
+    JSON.stringify(
+      ['writing', 'reference', 'ui-v1']
+        .filter(id => plan.groups.includes(`browser-${profile}-${id}`))
+        .map(id => {
+          const group = `${profile}-${id}`;
+          const visualTask = `browser-${profile}-redesign-visual`;
+          const captureUiReview = VERIFICATION_GROUPS[`browser-${group}`].includes(visualTask) && plan.tasks.includes(visualTask);
+          return { group, profile, captureUiReview };
+        }),
+    );
   return {
     plan: JSON.stringify(plan),
     biome: String(plan.groups.includes('biome')),
@@ -616,16 +791,21 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const sha = process.env.CODEXIA_EXPECTED_SHA ?? execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   const event = process.env.GITHUB_EVENT_NAME ?? 'workflow_dispatch';
   const payload = process.env.GITHUB_EVENT_PATH ? JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')) : {};
-  const pushBase = event === 'push' && payload.after === sha && /^[a-f0-9]{40}$/u.test(payload.before ?? '') &&
-    !/^0{40}$/u.test(payload.before) ? payload.before : null;
+  const pushBase =
+    event === 'push' && payload.after === sha && /^[a-f0-9]{40}$/u.test(payload.before ?? '') && !/^0{40}$/u.test(payload.before)
+      ? payload.before
+      : null;
   const base = payload.pull_request?.base?.sha ?? pushBase;
   const files = readVerificationFiles({ event, base, sha });
   const supplied = payload.inputs?.configuration_identity;
   let configurationIdentity;
   if (event === 'workflow_dispatch' && supplied) {
     if (process.env.GITHUB_REF !== 'refs/heads/main') throw new Error('Only protected main may certify repository configuration');
-    const expected = deploymentConfigIdentity(actionsRepository(process.env),
-      process.env.CODEXIA_PUBLIC_ORIGIN, process.env.CODEXIA_MANAGEMENT_HOSTNAME);
+    const expected = deploymentConfigIdentity(
+      actionsRepository(process.env),
+      process.env.CODEXIA_PUBLIC_ORIGIN,
+      process.env.CODEXIA_MANAGEMENT_HOSTNAME,
+    );
     if (supplied !== expected) throw new Error('Manual Verify configuration input does not match the selected repository values');
     configurationIdentity = expected;
   }
@@ -641,11 +821,19 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   mkdirSync(path.dirname(planPath), { recursive: true });
   writeFileSync(planPath, `${JSON.stringify(plan, null, 2)}\n`);
   if (process.env.GITHUB_OUTPUT) {
-    appendFileSync(process.env.GITHUB_OUTPUT, Object.entries(verificationPlanOutputs(plan)).map(([key, value]) => `${key}=${value}\n`).join(''));
+    appendFileSync(
+      process.env.GITHUB_OUTPUT,
+      Object.entries(verificationPlanOutputs(plan))
+        .map(([key, value]) => `${key}=${value}\n`)
+        .join(''),
+    );
   }
-  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY,
-    `Verification plan: **${plan.mode}**, ${plan.tasks.length}/${VERIFICATION_TASKS.length} validations in ${plan.groups.length} execution groups at ${sha}.\n\n` +
-    `Full model OCI acceptance: **${plan.full_model_oci ? 'SELECTED' : 'NOT_SELECTED'}**.\n\n` +
-    plan.excluded.map(item => `- NOT_SELECTED: ${item.task}: ${item.reason}\n`).join(''));
+  if (process.env.GITHUB_STEP_SUMMARY)
+    appendFileSync(
+      process.env.GITHUB_STEP_SUMMARY,
+      `Verification plan: **${plan.mode}**, ${plan.tasks.length}/${VERIFICATION_TASKS.length} validations in ${plan.groups.length} execution groups at ${sha}.\n\n` +
+        `Full model OCI acceptance: **${plan.full_model_oci ? 'SELECTED' : 'NOT_SELECTED'}**.\n\n` +
+        plan.excluded.map(item => `- NOT_SELECTED: ${item.task}: ${item.reason}\n`).join(''),
+    );
   console.log(JSON.stringify(plan));
 }
