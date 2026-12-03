@@ -66,7 +66,15 @@ test('an existing Tunnel without a readable probe credential reports an UNKNOWN 
   const f = fixture(); const lines = [];
   f.seams.createCloudflareObserver = () => ({ observe: async target => ({ target,
     existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing' }, absent: [] }) });
-  f.seams.createDeploymentEdge = () => ({ observeDeployment: async () => null });
+  const original = f.seams.createCloudflareSession;
+  f.seams.createCloudflareSession = () => ({ ...original(), issue: async ({ role }) => {
+    assert.equal(role, 'observation', 'no write credential for a read-only plan');
+    return { role, token: `token-${role}` };
+  } });
+  f.seams.createDeploymentEdge = options => {
+    assert.equal(options.workerToken, undefined);
+    return { observeDeployment: async () => null };
+  };
   try {
     const status = await run(['plan', ...flags, '--service-home', f.home], f.seams, lines);
     const text = lines.join('');
@@ -142,5 +150,117 @@ test('the tmpfs credential store is removed when cf preparation fails', async ()
     const status = await run(['plan', ...flags, '--service-home', f.home], f.seams, lines);
     assert.notEqual(status, 0);
     assert.ok(f.calls.some(call => call[0] === 'credentialStore.remove'), 'residue removed on the failure path');
+  } finally { f.cleanup(); }
+});
+
+
+test('the canonical entry reports unknown rather than success when token revocation is unconfirmed', async () => {
+  const f = fixture(); const lines = [];
+  const original = f.seams.createCloudflareSession;
+  f.seams.createCloudflareSession = () => ({ ...original(), close: async () => ({ revoked: [], unknown: ['token-id'] }) });
+  try {
+    assert.equal(await run(['plan', ...flags, '--service-home', f.home], f.seams, lines), 3);
+    assert.match(lines.join(''), /後始末: UNKNOWN/u);
+  } finally { f.cleanup(); }
+});
+
+test('a cleanup rejection still attempts credential removal and cannot report success', async () => {
+  const f = fixture(); const lines = [];
+  const original = f.seams.createCloudflareSession;
+  f.seams.createCloudflareSession = () => ({ ...original(), close: async () => { throw new Error('private detail'); } });
+  f.seams.createCredentialStore = () => ({ directory: '/run/test', remove: () => { f.calls.push(['remove-attempt']); throw new Error('private detail'); } });
+  try {
+    assert.equal(await run(['plan', ...flags, '--service-home', f.home], f.seams, lines), 3);
+    assert.ok(f.calls.some(call => call[0] === 'remove-attempt'));
+    assert.match(lines.join(''), /後始末: UNKNOWN/u);
+    assert.doesNotMatch(lines.join(''), /private detail/u);
+  } finally { f.cleanup(); }
+});
+
+
+test('an existing probe supports read-only observation without requesting a publication credential', async () => {
+  const f = fixture();
+  const roles = [];
+  const original = f.seams.createCloudflareSession;
+  f.seams.createCloudflareSession = () => ({ ...original(), issue: async ({ role }) => {
+    roles.push(role);
+    assert.equal(role, 'observation');
+    return { role, token: 'token-observation' };
+  } });
+  f.seams.createCloudflareObserver = () => ({ observe: async target => ({ target,
+    existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing' }, absent: [] }) });
+  const observedEdge = { marker: 'observed' };
+  f.seams.createDeploymentEdge = options => {
+    assert.equal(options.workerToken, undefined);
+    assert.equal(options.readToken, 'token-observation');
+    assert.equal(options.accessEnv.CODEXIA_ACCESS_CLIENT_ID, 'probe-id');
+    return { observeLifecycle: async () => observedEdge };
+  };
+  try {
+    const deps = await buildDeps(parseCli(['plan', ...flags, '--service-home', f.home]), { ui: { notice() {} }, seams: f.seams });
+    try {
+      await deps.acquireRelease();
+      await deps.cloudflare.select();
+      deps.rememberProbe({ clientId: 'probe-id', clientSecret: 'probe-secret' });
+      assert.equal((await deps.observeWorld()).edge, observedEdge);
+      assert.deepEqual(roles, ['observation']);
+    } finally { await deps.dispose(); }
+  } finally { f.cleanup(); }
+});
+
+
+test('the publication port obtains its write credential only after read-only observation, and publishes the admitted archive', async () => {
+  const f = fixture();
+  const roles = [];
+  const published = [];
+  const original = f.seams.createCloudflareSession;
+  f.seams.createCloudflareSession = () => ({ ...original(), issue: async ({ role }) => {
+    roles.push(role);
+    return { role, token: `token-${role}` };
+  } });
+  f.seams.createCloudflareObserver = () => ({ observe: async target => ({ target,
+    existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing' }, absent: [] }) });
+  const observed = { backend: { state: 'running' }, deployment: { versionId: 'previous' } };
+  f.seams.createDeploymentEdge = options => ({
+    observeLifecycle: async () => observed,
+    stage: async input => {
+      assert.equal(options.workerToken, 'token-publication');
+      assert.equal(input.previousVersionId, 'previous');
+      assert.equal(input.assets.get('index.html').toString(), 'x');
+      published.push(input.artifactDigest);
+      return { versionId: 'candidate' };
+    },
+    deployNormalVersion: async ({ staged }) => {
+      assert.equal(options.workerToken, 'token-publication');
+      assert.equal(staged.versionId, 'candidate');
+      published.push('deployed');
+    },
+  });
+  try {
+    const deps = await buildDeps(parseCli(['run', ...flags, '--service-home', f.home]), { ui: { notice() {} }, seams: f.seams });
+    try {
+      const release = await deps.acquireRelease();
+      await deps.cloudflare.select();
+      deps.rememberProbe({ clientId: 'probe-id', clientSecret: 'probe-secret' });
+      await deps.observeWorld();
+      assert.deepEqual(roles, ['observation']);
+      const frontend = release.admission.frontend;
+      // Exercise the actual publication adapter, substituting only the external edge.
+      await deps.ports.publishFrontend({ admitted: { mode: 'normal', frontend: {
+        archive: frontend.archive, archiveSha256: frontend.certifiedArchiveSha256, identity: frontend.identity,
+      } } });
+      assert.deepEqual(roles, ['observation', 'publication']);
+      assert.deepEqual(published, ['sha256:' + frontend.certifiedArchiveSha256, 'deployed']);
+    } finally { await deps.dispose(); }
+  } finally { f.cleanup(); }
+});
+
+test('a failed final credential removal prevents a successful exit even if session close succeeds', async () => {
+  const f = fixture(); const lines = [];
+  f.seams.createCredentialStore = () => ({ directory: '/run/test', remove: () => { throw new Error('private detail'); } });
+  try {
+    assert.equal(await run(['plan', ...flags, '--service-home', f.home], f.seams, lines), 3);
+    assert.match(lines.join(''), /最終後始末: UNKNOWN/u);
+    assert.doesNotMatch(lines.join(''), /private detail/u);
   } finally { f.cleanup(); }
 });
