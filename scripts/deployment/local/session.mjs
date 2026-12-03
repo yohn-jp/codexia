@@ -186,75 +186,84 @@ const describeSummary = summary => (summary && typeof summary === 'object'
 export async function runLocalBootstrap({ command, deps }) {
   const { ui } = deps;
   let release = null;
-  try {
-    const checks = await deps.checkEnvironment();
-    for (const check of checks) ui.notice(`[${check.status}] ${check.id}: ${check.detail}${check.status === 'OK' || check.status === 'PENDING' ? '' : ` → ${check.remedy}`}`);
-    const missing = checks.filter(check => check.status !== 'OK' && check.status !== 'PENDING');
-    if (command === 'doctor') return missing.length ? EXIT.NEEDS_ACTION : EXIT.OK;
-    if (missing.length) { ui.notice('停止: 不足条件を解消してから再実行する'); return EXIT.NEEDS_ACTION; }
+  const execute = async () => {
+    try {
+      const checks = await deps.checkEnvironment();
+      for (const check of checks) ui.notice(`[${check.status}] ${check.id}: ${check.detail}${check.status === 'OK' || check.status === 'PENDING' ? '' : ` → ${check.remedy}`}`);
+      const missing = checks.filter(check => check.status !== 'OK' && check.status !== 'PENDING');
+      if (command === 'doctor') return missing.length ? EXIT.NEEDS_ACTION : EXIT.OK;
+      if (missing.length) { ui.notice('停止: 不足条件を解消してから再実行する'); return EXIT.NEEDS_ACTION; }
 
-    running(deps);
-    release = await deps.acquireRelease();
-    ui.notice(`認定Release検証済み: source ${release.summary.sourceSha.slice(0, 12)} / Backend ${release.summary.backendImage} / Frontend sha256 ${release.summary.frontendSha256.slice(0, 12)}`);
-    running(deps);
-    const target = await deps.cloudflare.select();
-    ui.notice(`対象: Account ${target.accountId} / Zone ${target.zoneId}（実観測で確認済み）`);
-
-    running(deps);
-    const observed = await deps.observeWorld();
-    const intent = intentOf(observed);
-    const first = currentPlan({ deps, release, observed, intent, window: null, createPlan: deps.createPlan });
-    const route = routeOf(first.plan);
-    const window = windowFor(route, deps.clock, deps.windowMinutes ?? 60);
-    const { plan, planSha256 } = window ? currentPlan({ deps, release, observed, intent, window, createPlan: deps.createPlan }) : first;
-    for (const line of describePlan(plan, planSha256)) ui.notice(line);
-    const planRoute = routeOf(plan);
-    if (!ROUTES[shapeKey(plan)]) {
-      ui.notice('停止: この状態はローカルBootstrapの通常経路（R4/R5/R6/R8）ではない。観測と阻害要因を確認する');
-      return EXIT.NEEDS_ACTION;
-    }
-    if (plan.noOp) { ui.notice('変更なし: 収束済み'); return EXIT.OK; }
-    if (command === 'plan') return EXIT.OK;
-
-    const shape = ROUTES[shapeKey(plan)];
-    const gate = shape.gate ?? planRoute.toLowerCase();
-    if (shape.bootstrapMode === 'owner-setup' && !/^age1[0-9a-z]+$/u.test(deps.ownerAgeRecipient ?? '')) {
-      throw new NeedsAction('OWNER_RECIPIENT', 'Ownerへのgrant引渡しに使う受取人（age公開鍵）が未指定', '--owner-age-recipient age1... を指定して再実行');
-    }
-    // The one confirmed recipient is both what the operator approves and what the engine is given.
-    const ownerRecipient = shape.bootstrapMode === 'owner-setup' ? deps.ownerAgeRecipient : null;
-    const binding = ownerRecipient ? { plan: stablePlanDigest(plan), ownerRecipient } : stablePlanDigest(plan);
-    const approved = await ui.approve({ id: gate, title: shape.label, binding,
-      details: [...describePlan(plan, planSha256), ...(ownerRecipient ? [`grant受取人（age公開鍵）: ${ownerRecipient}`] : []),
-        `承認digest: ${approvalDigest(gate, binding)}`] });
-    if (!approved) { ui.notice('停止: 承認されなかった。変更は行っていない'); return EXIT.NEEDS_ACTION; }
-    // An approval that returned is not a licence to start: the stop request may have arrived while it was pending.
-    running(deps);
-
-    const request = engineRequest({ route: planRoute, plan, planSha256, release, observed, intent, window, deps, flags: activationFlags(planRoute), ownerRecipient });
-    const result = await deps.engine.runDeployment({ request, ports: deps.ports, clock: deps.clock });
-    const status = reportVerdict(ui, result);
-    if (status !== EXIT.OK) return status;
-    if (planRoute === 'R4') {
-      // The deployment transaction above ran to its safe end; nothing further starts after a stop request.
       running(deps);
-      ui.notice('R4のhost設定完了。続けて Cloudflare収束（別承認）→ connector配置（別承認）');
-      await convergeCloudflare({ deps, target });
-      await installConnector({ deps, target });
+      release = await deps.acquireRelease();
+      ui.notice(`認定Release検証済み: source ${release.summary.sourceSha.slice(0, 12)} / Backend ${release.summary.backendImage} / Frontend sha256 ${release.summary.frontendSha256.slice(0, 12)}`);
+      running(deps);
+      const target = await deps.cloudflare.select();
+      ui.notice(`対象: Account ${target.accountId} / Zone ${target.zoneId}（実観測で確認済み）`);
+
+      running(deps);
+      const observed = await deps.observeWorld();
+      const intent = intentOf(observed);
+      const first = currentPlan({ deps, release, observed, intent, window: null, createPlan: deps.createPlan });
+      const route = routeOf(first.plan);
+      const window = windowFor(route, deps.clock, deps.windowMinutes ?? 60);
+      const { plan, planSha256 } = window ? currentPlan({ deps, release, observed, intent, window, createPlan: deps.createPlan }) : first;
+      for (const line of describePlan(plan, planSha256)) ui.notice(line);
+      const planRoute = routeOf(plan);
+      if (!ROUTES[shapeKey(plan)]) {
+        ui.notice('停止: この状態はローカルBootstrapの通常経路（R4/R5/R6/R8）ではない。観測と阻害要因を確認する');
+        return EXIT.NEEDS_ACTION;
+      }
+      if (plan.noOp) { ui.notice('変更なし: 収束済み'); return EXIT.OK; }
+      if (command === 'plan') return EXIT.OK;
+
+      const shape = ROUTES[shapeKey(plan)];
+      const gate = shape.gate ?? planRoute.toLowerCase();
+      if (shape.bootstrapMode === 'owner-setup' && !/^age1[0-9a-z]+$/u.test(deps.ownerAgeRecipient ?? '')) {
+        throw new NeedsAction('OWNER_RECIPIENT', 'Ownerへのgrant引渡しに使う受取人（age公開鍵）が未指定', '--owner-age-recipient age1... を指定して再実行');
+      }
+      // The one confirmed recipient is both what the operator approves and what the engine is given.
+      const ownerRecipient = shape.bootstrapMode === 'owner-setup' ? deps.ownerAgeRecipient : null;
+      const binding = ownerRecipient ? { plan: stablePlanDigest(plan), ownerRecipient } : stablePlanDigest(plan);
+      const approved = await ui.approve({ id: gate, title: shape.label, binding,
+        details: [...describePlan(plan, planSha256), ...(ownerRecipient ? [`grant受取人（age公開鍵）: ${ownerRecipient}`] : []),
+          `承認digest: ${approvalDigest(gate, binding)}`] });
+      if (!approved) { ui.notice('停止: 承認されなかった。変更は行っていない'); return EXIT.NEEDS_ACTION; }
+      // An approval that returned is not a licence to start: the stop request may have arrived while it was pending.
+      running(deps);
+
+      const request = engineRequest({ route: planRoute, plan, planSha256, release, observed, intent, window, deps, flags: activationFlags(planRoute), ownerRecipient });
+      const result = await deps.engine.runDeployment({ request, ports: deps.ports, clock: deps.clock });
+      const status = reportVerdict(ui, result);
+      if (status !== EXIT.OK) return status;
+      if (planRoute === 'R4') {
+        // The deployment transaction above ran to its safe end; nothing further starts after a stop request.
+        running(deps);
+        ui.notice('R4のhost設定完了。続けて Cloudflare収束（別承認）→ connector配置（別承認）');
+        await convergeCloudflare({ deps, target });
+        await installConnector({ deps, target });
+      }
+      if (shape.bootstrapMode === 'owner-setup') {
+        ui.notice(`Owner登録を開始した。grantは受取人宛に暗号化されたファイルだけ（${path.join(deps.stateDirectory, 'owner-setup.age')}）。平文は端末にも出力していない。受取人の秘密鍵で復号して限定公開の登録に使う`);
+      }
+      ui.notice(`次の段階は新しい実観測と別承認で開始する（再実行: bootstrap run）`);
+      return EXIT.OK;
+    } catch (error) {
+      if (error?.code === 'INTERRUPTED') { ui.notice('中断: 新しい操作は開始していない。進行中の操作は安全な終了点まで完了し、後始末（失効・logout・資格削除）を行う。再開は新しい実観測と別承認から'); return EXIT.INTERRUPTED; }
+      if (error instanceof NeedsAction) { ui.notice(`停止[${error.code}]: ${error.message}${error.next ? ` → ${error.next}` : ''}`); return EXIT.NEEDS_ACTION; }
+      ui.notice(`失敗: ${error?.message ?? String(error)}`);
+      return EXIT.FAILED;
     }
-    if (shape.bootstrapMode === 'owner-setup') {
-      ui.notice(`Owner登録を開始した。grantは受取人宛に暗号化されたファイルだけ（${path.join(deps.stateDirectory, 'owner-setup.age')}）。平文は端末にも出力していない。受取人の秘密鍵で復号して限定公開の登録に使う`);
-    }
-    ui.notice(`次の段階は新しい実観測と別承認で開始する（再実行: bootstrap run）`);
-    return EXIT.OK;
-  } catch (error) {
-    if (error?.code === 'INTERRUPTED') { ui.notice('中断: 新しい操作は開始していない。進行中の操作は安全な終了点まで完了し、後始末（失効・logout・資格削除）を行う。再開は新しい実観測と別承認から'); return EXIT.INTERRUPTED; }
-    if (error instanceof NeedsAction) { ui.notice(`停止[${error.code}]: ${error.message}${error.next ? ` → ${error.next}` : ''}`); return EXIT.NEEDS_ACTION; }
-    ui.notice(`失敗: ${error?.message ?? String(error)}`);
-    return EXIT.FAILED;
-  } finally {
-    const closed = await Promise.allSettled([deps.cloudflare?.close?.(), release?.cleanup?.()]);
-    const credentials = closed[0].status === 'fulfilled' ? closed[0].value : null;
-    if (credentials?.unknown?.length) ui.notice(`警告: 失効を確認できない一時Tokenがある (${credentials.unknown.length})。Cloudflare Account tokenで確認する`);
-  }
+  };
+  const status = await execute();
+  const closed = await Promise.allSettled([
+    Promise.resolve().then(() => deps.cloudflare?.close?.()),
+    Promise.resolve().then(() => release?.cleanup?.()),
+  ]);
+  const credentials = closed[0].status === 'fulfilled' ? closed[0].value : null;
+  const unknown = closed.some(result => result.status === 'rejected') || Boolean(credentials?.unknown?.length);
+  if (credentials?.unknown?.length) ui.notice(`警告: 失効を確認できない一時Tokenがある (${credentials.unknown.length})。Cloudflare Account tokenで確認する`);
+  if (unknown) ui.notice('後始末: UNKNOWN — 資格の失効・削除または作業領域の消去を確認できない。残存を確認してから再実行する');
+  else ui.notice('後始末: VERIFIED（ローカル資格の消去・発行Tokenの失効。OAuthサーバー側失効は未検証）');
+  return unknown && (status === EXIT.OK || status === EXIT.NEEDS_ACTION) ? EXIT.UNKNOWN : status;
 }
