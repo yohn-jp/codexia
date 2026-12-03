@@ -71,7 +71,7 @@ const windowFor = (route, clock, minutes) => (route === 'R6'
     notAfter: new Date(clock().getTime() + minutes * 60_000).toISOString() }
   : null);
 
-function engineRequest({ route, plan, planSha256, release, observed, intent, window, deps, flags }) {
+function engineRequest({ route, plan, planSha256, release, observed, intent, window, deps, flags, ownerRecipient }) {
   const shape = ROUTES[shapeKey(plan)];
   const host = observed.host;
   const admission = { ...release.admission, mode: shape.mode, target: deps.target,
@@ -84,7 +84,7 @@ function engineRequest({ route, plan, planSha256, release, observed, intent, win
       initializeDatabase: route === 'R4' && plan.requiredApprovals.includes('database-initialization'),
       approved: { plan, planSha256, approval: { planSha256, grants: [...plan.requiredApprovals] } } },
     changes: shape.changes, approvals: [],
-    ...(shape.bootstrapMode === 'owner-setup' ? { ownerSetup: { ageRecipient: deps.ownerAgeRecipient } } : {}),
+    ...(shape.bootstrapMode === 'owner-setup' ? { ownerSetup: { ageRecipient: ownerRecipient } } : {}),
     previousRelease: shape.mode === 'update' ? host.backend.writer.image : null,
     stateDirectory: deps.stateDirectory,
   };
@@ -212,11 +212,15 @@ export async function runLocalBootstrap({ command, deps }) {
     if (shape.bootstrapMode === 'owner-setup' && !/^age1[0-9a-z]+$/u.test(deps.ownerAgeRecipient ?? '')) {
       throw new NeedsAction('OWNER_RECIPIENT', 'Ownerへのgrant引渡しに使う受取人（age公開鍵）が未指定', '--owner-age-recipient age1... を指定して再実行');
     }
-    const approved = await ui.approve({ id: gate, title: shape.label, binding: stablePlanDigest(plan),
-      details: [...describePlan(plan, planSha256), `承認digest: ${approvalDigest(gate, stablePlanDigest(plan))}`] });
+    // The one confirmed recipient is both what the operator approves and what the engine is given.
+    const ownerRecipient = shape.bootstrapMode === 'owner-setup' ? deps.ownerAgeRecipient : null;
+    const binding = ownerRecipient ? { plan: stablePlanDigest(plan), ownerRecipient } : stablePlanDigest(plan);
+    const approved = await ui.approve({ id: gate, title: shape.label, binding,
+      details: [...describePlan(plan, planSha256), ...(ownerRecipient ? [`grant受取人（age公開鍵）: ${ownerRecipient}`] : []),
+        `承認digest: ${approvalDigest(gate, binding)}`] });
     if (!approved) { ui.notice('停止: 承認されなかった。変更は行っていない'); return EXIT.NEEDS_ACTION; }
 
-    const request = engineRequest({ route: planRoute, plan, planSha256, release, observed, intent, window, deps, flags: activationFlags(planRoute) });
+    const request = engineRequest({ route: planRoute, plan, planSha256, release, observed, intent, window, deps, flags: activationFlags(planRoute), ownerRecipient });
     const result = await deps.engine.runDeployment({ request, ports: deps.ports, clock: deps.clock });
     const status = reportVerdict(ui, result);
     if (status !== EXIT.OK) return status;
