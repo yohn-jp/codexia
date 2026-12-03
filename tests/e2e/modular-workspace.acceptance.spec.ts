@@ -847,6 +847,7 @@ test('editor remains unavailable until delayed browser recovery completes, then 
 test('failed IndexedDB open blocks editing and preserves the PostgreSQL manuscript and recovery record', async ({
   page,
   authorizeAuthor,
+  authorServer,
 }) => {
   const fixture = await openFixtureScene(page, authorizeAuthor);
 
@@ -867,7 +868,7 @@ test('failed IndexedDB open blocks editing and preserves the PostgreSQL manuscri
   expect(beforeFailure.some(entry => entry.documentId === fixture.scene.document.id && entry.markdown === draft)).toBe(true);
 
   await page.getByRole('button', { name: 'ログアウト' }).click();
-  await expect(page.getByRole('heading', { name: '作品を開く' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Codexiaへサインイン' })).toBeVisible();
   await page.addInitScript(() => {
     const nativeOpen = IDBFactory.prototype.open;
     type RecoveryWindow = Window & { __readNativeRecoveryJournal?: () => Promise<DraftRecord[]> };
@@ -898,7 +899,9 @@ test('failed IndexedDB open blocks editing and preserves the PostgreSQL manuscri
     });
   });
   await page.reload();
-  await expect(page.getByRole('heading', { name: '作品を開く' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Codexiaへサインイン' })).toBeVisible();
+  // Logout ended the server-side session, so the owner signs in again with a new one.
+  await authorServer.createFreshOwnerSession();
   const recoveredAuthor = await authorizeAuthor('desktop', page, { continueCurrentPage: true });
 
   await expect(page.getByRole('heading', { name: 'Database workspace' })).toBeVisible();
