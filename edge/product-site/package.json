@@ -8,5 +8,6 @@
   },
   "devDependencies": {
     "playwright-core": "1.65.1"
-  }
+  },
+  "packageManager": "pnpm@12.21.0"
 }
