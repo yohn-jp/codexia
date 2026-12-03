@@ -225,7 +225,7 @@ test('R4 never carries the R5 initial Frontend publication; R5 publishes only th
     const { s, state, cleanup } = setup('bootstrap');
     try {
       const calls = [];
-      await assert.rejects(run(s, state, calls, undefined, { changes: { hostConfig: true, frontend: true } }), /own R5 plan and owner-enrollment approval/u);
+      await assert.rejects(run(s, state, calls, undefined, { changes: { hostConfig: true, frontend: true } }), /own R5 plans and owner-enrollment approvals/u);
       assert.deepEqual(calls, [], 'no observation, stage, publication or lock for an R4 approval that asks for R5');
       assert.equal(fs.existsSync(path.join(state, 'host.lock')), false);
     } finally { cleanup(); }
@@ -239,8 +239,8 @@ test('R4 never carries the R5 initial Frontend publication; R5 publishes only th
       assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
       assert.deepEqual(effects(calls), ['frontend:locked']);
       // the R5 route runs only the Frontend phase and never host configuration or the ordinary Backend
-      await assert.rejects(run(s, state, [], undefined, { changes: { frontend: true, hostConfig: true } }), /only the Frontend phase/u);
-      await assert.rejects(run(s, state, [], undefined, { changes: { frontend: true, backend: true } }), /only the Frontend phase|bootstrap route does not activate/u);
+      await assert.rejects(run(s, state, [], undefined, { changes: { frontend: true, hostConfig: true } }), /runs only its own phase/u);
+      await assert.rejects(run(s, state, [], undefined, { changes: { frontend: true, backend: true } }), /runs only its own phase|bootstrap route does not activate/u);
     } finally { cleanup(); }
   }
   {
@@ -508,4 +508,38 @@ test('the deploy variables name the approved prior release so the native admissi
       assert.equal(seen.codexia_expected_prior_image, expected, mode);
     } finally { cleanup(); }
   }
+});
+
+test('R5 owner setup runs the existing owner-setup operation under the host lock, bound to the exact plan, and verifies the issued grant', async () => {
+  const { s, state, cleanup } = setup('r5');
+  try {
+    // The Frontend already serves the certified candidate; the grant has not been issued yet.
+    s.world.edge = { deployment: { versionId: 'v1' }, frontendState: 'running', frontend: { ...s.frontendIdentity }, backend: null, routesReady: true, publicProtocolEnabled: false };
+    s.world.host.topology = { secretHashes: { 'codexia-auth-secret': h('1') } };
+    s.world.host.database.ownerSetupCheckpoint = { setupMarkerPresent: true, grantBindingSha256: null, pendingHandoff: false, encryptedHandoffPresent: false };
+    const { planFromObservations } = await import('../preflight/observe.mjs');
+    const planned = planFromObservations({ ...s.observation(), candidateBackend: s.certificate, candidateFrontend: { identity: s.frontendIdentity, artifactDigest: s.archiveSha256 },
+      authSchemas: s.preflightBase.authSchemas, priorBackend: null, intent: 'install', window: null, now: s.clock(), context: target });
+    assert.equal(planned.plan.candidateRoute, 'R5', JSON.stringify(planned.plan.blockers));
+    const approved = { plan: planned.plan, planSha256: planned.planSha256, approval: { planSha256: planned.planSha256, grants: planned.plan.requiredApprovals } };
+    const seen = [];
+    const base = ports(s, []);
+    const port = { ...base, ansible: { ...base.ansible, playbook: async (name, { extraVarsFile }, lock) => {
+      const vars = JSON.parse(fs.readFileSync(extraVarsFile, 'utf8'));
+      seen.push({ name, vars, locked: Boolean(lock) });
+      s.world.host.database.ownerSetupCheckpoint = { setupMarkerPresent: true, grantBindingSha256: 'a'.repeat(64), pendingHandoff: false, encryptedHandoffPresent: true };
+    } } };
+    const result = await runDeployment({ request: { ...request(s, state, { changes: { ownerSetup: true }, ownerSetup: { ageRecipient: 'age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq' } }),
+      preflight: { ...s.preflightBase, bootstrapMode: 'owner-setup', approved } }, ports: port, clock: s.clock });
+    assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].name, 'prepare-owner-activation.yml');
+    assert.equal(seen[0].locked, true);
+    for (const key of ['codexia_owner_setup_approved', 'codexia_owner_setup_edge_approved']) assert.equal(seen[0].vars[key], true, key);
+    assert.equal(seen[0].vars.codexia_owner_setup_operation, 'owner-setup');
+    assert.equal(seen[0].vars.codexia_auth_bootstrap_image, s.certificate.image);
+    assert.match(seen[0].vars.codexia_owner_setup_age_recipient, /^age1/u);
+    assert.match(seen[0].vars.codexia_expected_owner_secret_set_sha256, /^[a-f0-9]{64}$/u);
+    assert.ok(Number.isInteger(seen[0].vars.codexia_host_lock_holder_pid));
+  } finally { cleanup(); }
 });

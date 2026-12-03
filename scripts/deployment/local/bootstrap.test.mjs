@@ -133,3 +133,36 @@ test('an existing Tunnel with an existing Frontend and no probe credential stops
     assert.match(lines.join(''), /probe Service Token/u);
   } finally { f.cleanup(); }
 });
+
+test('R8 prior Backend: the running image is backed by its own signed Release, acquired without the checkout match', async () => {
+  const f = fixture(); const acquired = [];
+  const base = f.seams.acquireBootstrapRelease;
+  const priorCertificate = { format: 'codexia-backend-deployment-certificate/v1', image: 'ghcr.io/yohn-jp/codexia-backend@sha256:' + 'e'.repeat(64) };
+  f.seams.acquireBootstrapRelease = async input => {
+    acquired.push(input);
+    const release = await base(input);
+    return input.checkout === false ? { ...release, admission: { ...release.admission, certificate: priorCertificate } } : release;
+  };
+  try {
+    const { buildDeps } = await import('./bootstrap.mjs');
+    const deps = await buildDeps({ command: 'plan', values: { repository: 'yohn-jp/codexia', 'repository-id': '1450072993', 'owner-id': '405',
+      'management-hostname': 'ssh.example.test', 'author-policy-id': '11111111-1111-4111-8111-111111111111', 'team-name': 'team',
+      'release-dir': '/unused', 'prior-release-dir': '/prior', 'service-home': f.home, 'non-interactive': true } },
+    { ui: { notice() {} }, seams: f.seams });
+    assert.equal(deps.priorBackend, null, 'nothing is trusted before the signed Release is acquired');
+    await deps.acquireRelease();
+    assert.deepEqual(deps.priorBackend, priorCertificate);
+    assert.deepEqual(acquired.map(input => [input.source.directory, input.checkout]), [['/unused', undefined], ['/prior', false]]);
+    await deps.dispose();
+  } finally { f.cleanup(); }
+});
+
+test('R5 selects Frontend publication while the Frontend is absent and Owner setup once it serves the certified candidate', async () => {
+  const { shapeKey, stageOf } = await import('./session.mjs');
+  const plan = F => ({ blockers: ['approval-required'], candidateRoute: 'R5', observation: { state: { F } } });
+  assert.equal(shapeKey(plan('absent')), 'R5');
+  assert.equal(stageOf(plan('absent')).bootstrapMode, 'publish-frontend');
+  assert.equal(shapeKey(plan('compatible')), 'R5-owner');
+  assert.equal(stageOf(plan('compatible')).bootstrapMode, 'owner-setup');
+  assert.deepEqual(stageOf(plan('compatible')).changes, { ownerSetup: true });
+});

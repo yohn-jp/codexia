@@ -30,6 +30,13 @@ export function hostLockFile(stateDirectory) {
  * open file description, which the engine keeps open and passes to every child as descriptor 9. A child that outlives
  * its parent (SIGKILL, orphaned provisioner) keeps the lock until it exits. Throws HostLockBusy without side effects.
  */
+const heldHere = new Set();
+const activeLocks = [];
+/** The innermost lock this process currently holds, or null: observation inside a transaction reuses it instead of re-locking. */
+export const currentHostLock = () => activeLocks.at(-1) ?? null;
+/** True while this process holds the host lock through a transaction (children verify this process as the holder instead of re-locking). */
+export const hostLockHeldHere = () => heldHere.size > 0;
+
 export function acquireHostLock(stateDirectory) {
   const file = hostLockFile(stateDirectory);
   const fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_NOFOLLOW);
@@ -41,13 +48,16 @@ export function acquireHostLock(stateDirectory) {
     throw new Error('Host lock could not be acquired');
   }
   let open = true;
-  return Object.freeze({
+  const token = Symbol('host-lock'); heldHere.add(token);
+  const lock = Object.freeze({
     file,
     /** stdio for a child that must keep the lock alive after the engine ends. */
     stdio: ['ignore', 'pipe', 'pipe', ...Array(6).fill('ignore'), fd],
     held: () => open,
-    release() { if (open) { open = false; fs.closeSync(fd); } },
+    release() { if (open) { open = false; heldHere.delete(token); activeLocks.splice(activeLocks.indexOf(lock), 1); fs.closeSync(fd); } },
   });
+  activeLocks.push(lock);
+  return lock;
 }
 
 /** Run one transaction while holding the host lock; the lock is released when it ends, however it ends. */
