@@ -50,14 +50,27 @@ esac
 if [[ "$operation" == verify-empty-auth-resume-held ]]; then
   [[ -e /proc/self/fd/9 && "$(readlink -- /proc/self/fd/9)" == "$lock_file" ]] ||
     die 'Empty-auth validation requires the caller-held deployment host lock'
-  flock --exclusive --nonblock 9 || die 'The caller no longer holds the deployment host lock'
+  if [[ -n "${CODEXIA_HOST_LOCK_HOLDER_PID:-}" ]]; then
+    [[ "${CODEXIA_HOST_LOCK_VERIFIER:-}" == /* ]] &&
+      python3 "$CODEXIA_HOST_LOCK_VERIFIER" "$lock_file" "$CODEXIA_HOST_LOCK_HOLDER_PID" >/dev/null ||
+      die 'The common engine host lock is not held as declared'
+  else
+    flock --exclusive --nonblock 9 || die 'The caller no longer holds the deployment host lock'
+  fi
 else
   if [[ "$operation" == inspect && ! -e "$lock_file" && ! -L "$lock_file" ]]; then
     exec 9>"$lock_file"
   else
     exec 9<>"$lock_file"
   fi
-  flock --exclusive --nonblock 9 || die 'Another Codexia deployment or backup holds the host lock'
+  if [[ -n "${CODEXIA_HOST_LOCK_HOLDER_PID:-}" ]]; then
+    # The common engine already holds the lock; verify that holder instead of deadlocking on a second flock.
+    [[ "${CODEXIA_HOST_LOCK_VERIFIER:-}" == /* ]] &&
+      python3 "$CODEXIA_HOST_LOCK_VERIFIER" "$lock_file" "$CODEXIA_HOST_LOCK_HOLDER_PID" >/dev/null ||
+      die 'The common engine host lock is not held as declared'
+  else
+    flock --exclusive --nonblock 9 || die 'Another Codexia deployment or backup holds the host lock'
+  fi
 fi
 
 read_auth_password(){

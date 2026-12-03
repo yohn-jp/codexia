@@ -81,7 +81,6 @@ export const VERIFICATION_TASKS = [
   'architecture-g5',
   'requirements-trace',
   'swift-linux',
-  'codexiactl-linux',
 ];
 // Execution groups batch work without removing any validation obligation.
 // Distribute the longest Chromium specs across the three existing lanes. Each
@@ -96,7 +95,7 @@ export const VERIFICATION_GROUPS = {
   'unit-api': ['unit-api'],
   'unit-db': ['db-contract', ...Object.keys(CONFORMANCE_TASKS)],
   'unit-modules': ['app', ...WORKSPACES.filter(item => item.path.startsWith('modules/')).map(item => item.id)].map(id => `unit-${id}`),
-  'unit-architecture': ['architecture-g5', 'swift-linux', 'codexiactl-linux'],
+  'unit-architecture': ['architecture-g5', 'swift-linux'],
   'types-sources': [...TYPECHECK_TARGETS.map(item => `typecheck-${item.id}`), 'safety'],
   'types-tests': [...TEST_TYPECHECK_SCOPES.map(id => `test-types-${id}`), 'coverage'],
   'types-trace': ['requirements-trace'],

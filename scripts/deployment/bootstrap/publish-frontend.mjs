@@ -14,13 +14,13 @@ export function initialFrontendRelease(candidate, context) {
 }
 
 /** Called only after the protected R5 controller has admitted the exact plan. */
-export async function publishInitialFrontend({ edge, observed, candidate, context, assertCurrentSource, recordRelease }) {
+export async function publishInitialFrontend({ edge, observed, candidate, context, assertCurrentSource, recordRelease, assets }) {
   const release = initialFrontendRelease(candidate, context);
   const needsPublication = initialFrontendNeedsPublication(observed, candidate.identity);
   await assertCurrentSource();
   if (needsPublication) {
     const artifactDigest = 'sha256:' + candidate.artifactDigest;
-    const staged = await edge.stage({ previousVersionId: observed.deployment?.versionId ?? null, artifactDigest });
+    const staged = await edge.stage({ previousVersionId: observed.deployment?.versionId ?? null, artifactDigest, ...(assets === undefined ? {} : { assets }) });
     await assertCurrentSource();
     await edge.deployForOwnerEnrollment({ observed, staged, artifactDigest });
   }

@@ -35,6 +35,8 @@
   vars:
     resume: "{{ codexia_expected_bootstrap_resume | default({}) }}"
   environment:
+    CODEXIA_HOST_LOCK_HOLDER_PID: "{{ codexia_host_lock_holder_pid | default('') | string }}"
+    CODEXIA_HOST_LOCK_VERIFIER: "{{ repo_root }}/deploy/ansible/host-lock-held.py"
     CODEXIA_OWNER_SETUP_EXPECTED_ORIGIN: "{{ codexia_owner_setup_expected_origin | default('') }}"
     CODEXIA_OWNER_SETUP_EXPECTED_IOS_CLIENT_ID: "{{ codexia_owner_setup_expected_ios_client_id | default('') }}"
   ansible.builtin.command:
@@ -48,6 +50,9 @@
 
 - name: Converge owner setup without passing the key to Ansible
   when: codexia_owner_setup_approved | default(false)
+  environment:
+    CODEXIA_HOST_LOCK_HOLDER_PID: "{{ codexia_host_lock_holder_pid | default('') | string }}"
+    CODEXIA_HOST_LOCK_VERIFIER: "{{ repo_root }}/deploy/ansible/host-lock-held.py"
   ansible.builtin.command:
     argv:
       - "{{ home }}/.local/bin/codexia-owner-setup"

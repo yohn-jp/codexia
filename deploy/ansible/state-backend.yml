@@ -1,0 +1,119 @@
+---
+# OpenTofu `pg` State backend: dedicated database, role and schema in the existing PostgreSQL 17 cluster, plus the
+# owner-only credential files (PGPASSFILE and the State/Plan encryption passphrase). Included by base-runtime.yml after
+# the administrator and application logins have been verified. No additional DB server, KMS, daemon or key provider.
+- name: Require the rootless service account and administrator facts before the State backend
+  ansible.builtin.assert:
+    that:
+      - codexia_service_user is string and codexia_service_user is match('^[a-z_][a-z0-9_-]{0,31}$')
+      - home == codexia_service_home
+      - base_runtime_admin_password is match('^[0-9a-fA-F]{64}$')
+      - base_runtime_admin_psql is sequence
+- name: Define the State credential directory
+  ansible.builtin.set_fact:
+    state_backend_directory: "{{ home }}/.config/codexia-opentofu"
+- name: Create the private helper directory
+  ansible.builtin.file:
+    path: "{{ home }}/.local/bin"
+    state: directory
+    mode: '0700'
+- name: Install the State credential helper
+  ansible.builtin.copy:
+    src: "{{ repo_root }}/deploy/ansible/state-backend-files.py"
+    dest: "{{ home }}/.local/bin/codexia-state-credentials"
+    mode: '0700'
+- name: Create the owner-only State credential directory
+  ansible.builtin.file:
+    path: "{{ state_backend_directory }}"
+    state: directory
+    mode: '0700'
+- name: Create the State passphrase and PGPASSFILE only when absent, then verify owner, type and mode
+  ansible.builtin.command:
+    argv: ["{{ home }}/.local/bin/codexia-state-credentials", ensure, "{{ state_backend_directory }}"]
+  register: state_backend_files
+  changed_when: state_backend_files.stdout.startswith('CREATED')
+  failed_when: state_backend_files.rc != 0 or not (state_backend_files.stdout.startswith('CREATED') or state_backend_files.stdout == 'UNCHANGED')
+- name: Read the State role password into protected task memory only
+  ansible.builtin.command:
+    argv: ["{{ home }}/.local/bin/codexia-state-credentials", password, "{{ state_backend_directory }}"]
+  register: state_backend_password
+  no_log: true
+  changed_when: false
+  check_mode: false
+- name: Converge the State database, role, schema and mutual CONNECT isolation
+  ansible.builtin.command:
+    argv: "{{ base_runtime_admin_psql + ['-qAt', '-d', 'postgres'] }}"
+    stdin: "{{ lookup('ansible.builtin.file', repo_root + '/deploy/ansible/provision-state-database.sql', rstrip=false) }}"
+  environment:
+    PGPASSWORD: "{{ base_runtime_admin_password }}"
+    PG_STATE_PASSWORD: "{{ state_backend_password.stdout }}"
+  no_log: true
+  register: state_backend_database
+  changed_when: state_backend_database.stdout == 'STATE_BACKEND_CHANGED'
+  failed_when: state_backend_database.rc != 0 or state_backend_database.stdout not in ['STATE_BACKEND_CHANGED', 'STATE_BACKEND_UNCHANGED']
+- name: Verify the State role authenticates through the host Unix socket with the protected PGPASSFILE
+  ansible.builtin.command:
+    argv:
+      - psql
+      - -X
+      - -qAtw
+      - -v
+      - ON_ERROR_STOP=1
+      - -h
+      - "{{ home }}/.local/share/codexia-backup-postgres/socket"
+      - -U
+      - codexia_state
+      - -d
+      - tofu_state
+      - -c
+      - SELECT current_user
+  environment:
+    PGPASSFILE: "{{ state_backend_directory }}/state.pgpass"
+  register: state_backend_login
+  changed_when: false
+  failed_when: state_backend_login.rc != 0 or state_backend_login.stdout != 'codexia_state'
+  check_mode: false
+- name: Verify the State role cannot reach the product database
+  ansible.builtin.command:
+    argv:
+      - psql
+      - -X
+      - -qAtw
+      - -h
+      - "{{ home }}/.local/share/codexia-backup-postgres/socket"
+      - -U
+      - codexia_state
+      - -d
+      - codexia
+      - -c
+      - SELECT 1
+  environment:
+    PGPASSFILE: "{{ state_backend_directory }}/state.pgpass"
+  register: state_backend_product_denial
+  changed_when: false
+  failed_when: state_backend_product_denial.rc == 0
+  check_mode: false
+- name: Verify the application role cannot reach the State database
+  no_log: true
+  ansible.builtin.command:
+    argv:
+      - psql
+      - -X
+      - -qAtw
+      - -h
+      - "{{ home }}/.local/share/codexia-backup-postgres/socket"
+      - -U
+      - codexia
+      - -d
+      - tofu_state
+      - -c
+      - SELECT 1
+  environment:
+    PGPASSWORD: "{{ base_runtime_app_password }}"
+  register: state_backend_application_denial
+  changed_when: false
+  failed_when: state_backend_application_denial.rc == 0
+  check_mode: false
+- name: Report State backend convergence without credential contents
+  ansible.builtin.debug:
+    msg: Converged the OpenTofu State database, role and schema with owner-only credential files; no credential was rotated.
