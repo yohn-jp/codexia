@@ -76,12 +76,26 @@ def secret_identities():
     return hashes
 
 
+def engine_holds_lock(lock_path):
+    # The common engine owns the host lock through its own open file description; a second flock from here would always
+    # conflict with it. Verify that declared holder (ancestor, descriptor on this inode, exclusive lock) instead.
+    holder = os.environ.get("CODEXIA_HOST_LOCK_HOLDER_PID", "")
+    if not holder:
+        return False
+    verifier = os.environ.get("CODEXIA_HOST_LOCK_VERIFIER", "")
+    require(verifier.startswith("/") and holder.isdigit())
+    require(subprocess.run([sys.executable, verifier, str(lock_path), holder], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, check=False).returncode == 0)
+    return True
+
+
 def verify_host_lock(state_dir, lock_fd):
     lock = state_dir / "host.lock"
     actual = os.fstat(lock_fd)
     require(stat.S_ISREG(actual.st_mode) and actual.st_uid == os.getuid() and
             os.path.samestat(actual, lock.stat(follow_symlinks=False)))
-    fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    if not engine_holds_lock(lock):
+        fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
 def verify_secret_identities(expected, lock_fd):
@@ -209,7 +223,8 @@ def read_owner_handoff(home, lock_fd, recipient, grant_binding):
         lock = os.fstat(lock_fd)
         require(stat.S_ISREG(lock.st_mode) and lock.st_uid == current_uid and lock.st_nlink == 1 and
                 os.path.samestat(lock, os.stat("host.lock", dir_fd=state_fd, follow_symlinks=False)))
-        fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if not engine_holds_lock(Path.home() / ".local/state/codexia-deploy/host.lock"):
+            fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         for marker in ("owner-setup.age.pending", "owner-setup.promoted", "deployed-release.json",
                        "deploy-transaction.json", "cutover-transaction.json"):
             try:
@@ -665,7 +680,8 @@ def observe():
         if lock_info is not None:
             require(stat.S_ISREG(lock_info.st_mode) and lock_info.st_uid == os.getuid())
             lock_handle = lock.open("rb")
-            fcntl.flock(lock_handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            if not engine_holds_lock(lock):
+                fcntl.flock(lock_handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
         transaction = observe_transaction(state_dir)
         residues = [units / "codexia-api.container", units / "default.target.wants/codexia-api.service",
                     state_dir / "deployed-release.json"]

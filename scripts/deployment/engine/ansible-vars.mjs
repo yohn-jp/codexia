@@ -8,14 +8,21 @@ import { ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
  */
 
 /** `site.yml` `codexia_stage=bootstrap` variables for the admitted R4 stages (same variables as the Actions path). */
-export function bootstrapAnsibleVariables({ admission, host, plan, candidateFrontend, edge }) {
+export function bootstrapAnsibleVariables({ admission, image, host, plan, candidateFrontend, edge }) {
   assert.ok(Array.isArray(admission.stages), 'The bootstrap admission has no stages');
+  assert.match(image ?? '', /^[^@\s]+@sha256:[a-f0-9]{64}$/u, 'The certified immutable Full image is required');
+  const databaseApproved = Array.isArray(plan.requiredApprovals) && plan.requiredApprovals.includes('database-initialization');
   const overrides = {
     codexia_bootstrap_stages: admission.stages,
     codexia_bootstrap_host_id: host.hostId,
     codexia_bootstrap_secret_hashes: host.topology?.secretHashes ?? {},
     codexia_owner_setup_install_intent: admission.installIntent,
     codexia_owner_setup_approved: false,
+    // The approved exact plan alone authorises database initialization (fresh) or Auth continuation (resume); the reviewed
+    // immutable Full image is the certified one the Admission verified. Same meaning as prepare-production-bootstrap.py.
+    codexia_database_initialization_approved: databaseApproved && !plan.observation.bootstrapResume,
+    ...(plan.observation.bootstrapResume ? { codexia_auth_continuation_approved: databaseApproved } : {}),
+    codexia_auth_bootstrap_image: image,
     // The connector needs the credential of the approved Cloudflare IaC, which needs the State database created by this run.
     codexia_connector_deferred: true,
     ...(admission.installIntent && plan.observation.state.D === 'absent' &&
