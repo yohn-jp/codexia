@@ -23,7 +23,6 @@ import { createCloudflareObserver, loadContract, plannedImports } from './cloudf
 import { bootstrapInventoryInputs, checkEnvironment, isEnvironmentReady, localHostObserver, localInventory, readAuthSchemaQuery, serviceIdentity } from './environment.mjs';
 import { EXIT, NeedsAction, runLocalBootstrap } from './session.mjs';
 import { prepareToolchain } from './toolchain.mjs';
-import { parsePublicFrontendConfigIdentity } from '../../build/frontend/oauth-config.mjs';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const supplyDirectory = path.join(repositoryRoot, 'deploy/opentofu/supply');
@@ -32,7 +31,7 @@ const hclDirectory = path.join(repositoryRoot, 'deploy/opentofu/cloudflare');
 const optionSpec = {
   'release-dir': { type: 'string' }, 'release-tag': { type: 'string' }, 'prior-release-dir': { type: 'string' }, 'prior-release-tag': { type: 'string' }, 'owner-age-recipient': { type: 'string' },
   repository: { type: 'string' }, 'repository-id': { type: 'string' }, 'owner-id': { type: 'string' },
-  'management-hostname': { type: 'string' }, 'author-policy-id': { type: 'string' }, 'team-name': { type: 'string' },
+  'public-origin': { type: 'string' }, 'management-hostname': { type: 'string' }, 'author-policy-id': { type: 'string' }, 'team-name': { type: 'string' },
   'account-id': { type: 'string' }, 'zone-id': { type: 'string' },
   approve: { type: 'string', multiple: true }, 'allow-update': { type: 'string', multiple: true },
   'allow-rotate': { type: 'string', multiple: true }, 'allow-delete': { type: 'string', multiple: true },
@@ -46,7 +45,7 @@ export const usage = `使い方: node scripts/deployment/local/bootstrap.mjs <do
   plan    認定Release検証・実観測・Plan提示まで（変更なし）
   run     Planを承認した単一段階（R4/R5/R6/R8のいずれか）を実行
 必須(plan/run): --release-dir <dir>（または --release-tag <tag>）--repository <owner/name> --repository-id <n> --owner-id <n>
-                --management-hostname <host> --author-policy-id <uuid> --team-name <name>
+                --public-origin <https-origin> --management-hostname <host> --author-policy-id <uuid> --team-name <name>
 R5のOwner登録開始: --owner-age-recipient <age公開鍵>（grantはこの受取人宛に暗号化される）
 R8（稼働中Backendを更新）: --prior-release-dir <dir>（または --prior-release-tag <tag>）で、稼働中imageの署名済みReleaseを渡す
 非対話: --non-interactive --approve <gate>@<digest>（plan/対話実行で表示されるdigestに拘束。包括承認なし）`;
@@ -176,8 +175,13 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
       cleanups.push(() => prior.cleanup());
       state.prior = prior.admission.certificate;
     }
-    const config = parsePublicFrontendConfigIdentity(state.release.admission.frontend.identity.oauthConfigIdentity);
-    state.origin = new URL(new URL(config.issuer).origin);
+    // The public origin is an operator-approved input (not carried by the certified Frontend); it is never auto-corrected.
+    const approvedOrigin = values['public-origin'];
+    assert.ok(typeof approvedOrigin === 'string', '--public-origin（HTTPSのcanonical origin）が必要');
+    const origin = URL.canParse(approvedOrigin) ? new URL(approvedOrigin) : null;
+    assert.ok(origin && origin.protocol === 'https:' && origin.origin === approvedOrigin && !origin.username && !origin.password,
+      '--public-origin はport・path・末尾スラッシュのないHTTPSのcanonical originでなければならない');
+    state.origin = origin;
     return state.release;
   };
 

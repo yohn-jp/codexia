@@ -4,21 +4,18 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { migrationSetFingerprint } from '../../../packages/persistence-postgres/src/migration-set.ts';
-import { frontendOAuthConfigIdentity } from '../../build/frontend/oauth-config.mjs';
 import { zipOf } from '../engine/zip-fixture.mjs';
 
 // The canonical entry (`main` → `buildDeps` → `runLocalBootstrap`) with only the external-process collaborators replaced.
 // Everything between them (lazy origin/variables, Account/Zone selection, observation wiring, plan, approvals) is real.
 export const h = c => c.repeat(64); const digest = c => `sha256:${c.repeat(64)}`;
 const main40 = 'a'.repeat(40);
-const settings = { VITE_CODEXIA_OAUTH_ISSUER: 'https://example.test/api/auth', VITE_CODEXIA_OAUTH_CLIENT_ID: 'fixture-public-config',
-  VITE_CODEXIA_API_AUDIENCE: 'https://example.test/api', VITE_CODEXIA_OAUTH_DESKTOP_REDIRECT_URI: 'https://example.test/desktop' };
-export const flags = ['--repository', 'yohn-jp/codexia', '--repository-id', '1450072993', '--owner-id', '405', '--management-hostname', 'ssh.example.test',
+export const flags = ['--repository', 'yohn-jp/codexia', '--repository-id', '1450072993', '--owner-id', '405', '--public-origin', 'https://example.test', '--management-hostname', 'ssh.example.test',
   '--author-policy-id', '11111111-1111-4111-8111-111111111111', '--team-name', 'team', '--release-dir', '/unused', '--non-interactive'];
 
 export function fixture() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'boot-main-'));
-  const identity = { format: 'codexia-frontend-identity/v1', version: '0.1.2', sourceSha: main40, profile: 'full', apiEpoch: 1, oauthConfigIdentity: frontendOAuthConfigIdentity(settings) };
+  const identity = { format: 'codexia-frontend-identity/v1', version: '0.1.2', sourceSha: main40, profile: 'full', apiEpoch: 1 };
   const archive = zipOf({ 'index.html': 'x', 'desktop/update-identity.json': JSON.stringify(identity) });
   const archiveSha = createHash('sha256').update(archive).digest('hex');
   const certificate = { format: 'codexia-backend-deployment-certificate/v1', verifiedMainSha: main40,

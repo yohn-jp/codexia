@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -16,8 +16,6 @@ import { createServer } from "../../packages/api/dist/server.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const moduleRequire = createRequire(resolve(root, "modules/mcp/package.json"));
-const apiRequire = createRequire(resolve(root, "packages/api/package.json"));
-const { SignJWT, exportJWK, generateKeyPair } = await import(apiRequire.resolve("jose"));
 const [{ Client, StreamableHTTPClientTransport }, { StdioClientTransport }] = await Promise.all([
   import(moduleRequire.resolve("@modelcontextprotocol/client")),
   import(moduleRequire.resolve("@modelcontextprotocol/client/stdio")),
@@ -40,35 +38,27 @@ const FIXTURE_SUBJECT = "owner";
 const WEB_CLIENT = "acceptance-web";
 const MCP_CLIENT = "acceptance-mcp";
 
-async function createSignedRequests() {
-  const { privateKey, publicKey } = await generateKeyPair("ES256");
-  const jwk = { ...await exportJWK(publicKey), kid: "acceptance-signing-key", alg: "ES256", use: "sig" };
-  const active = new Set();
+// Opaque access tokens answered by an RFC 7662 introspection seam. The API verifies every request through this seam without caching.
+function createOpaqueTokenAuthority() {
+  const records = new Map();
   const issue = async (clientId, scope, { expired = false } = {}) => {
-    const jwt = new SignJWT({ client_id: clientId, azp: clientId, scope })
-      .setProtectedHeader({ alg: "ES256", typ: "at+jwt", kid: jwk.kid })
-      .setIssuer(FIXTURE_ISSUER)
-      .setAudience(FIXTURE_RESOURCE)
-      .setSubject(FIXTURE_SUBJECT)
-      .setIssuedAt()
-      .setExpirationTime(expired ? Math.floor(Date.now() / 1000) - 30 : "5m")
-      .setJti(randomUUID());
-    const token = await jwt.sign(privateKey);
-    active.add(token);
+    const token = randomBytes(32).toString("base64url");
+    records.set(token, {
+      active: true, iss: FIXTURE_ISSUER, aud: FIXTURE_RESOURCE, sub: FIXTURE_SUBJECT, client_id: clientId, scope,
+      token_type: "Bearer", exp: Math.floor(Date.now() / 1000) + (expired ? -30 : 300),
+    });
     return token;
   };
   return {
-    publicJwks: { keys: [jwk] },
-    isActive: async token => active.has(token),
+    introspect: async token => records.get(token) ?? { active: false },
     issue,
-    revoke: token => active.delete(token),
+    revoke: token => records.delete(token),
   };
 }
 
-function clientAdmission(projectIds, publicJwks, isActive) {
+function clientAdmission(projectIds, introspectAccessToken) {
   const verifier = {
-    issuer: FIXTURE_ISSUER, audience: FIXTURE_RESOURCE, ownerSubject: FIXTURE_SUBJECT,
-    jwksUrl: FIXTURE_ISSUER + "/jwks", fetch: async () => Response.json(publicJwks), verifyActiveToken: isActive,
+    issuer: FIXTURE_ISSUER, audience: FIXTURE_RESOURCE, ownerSubject: FIXTURE_SUBJECT, introspectAccessToken,
   };
   return {
     betterAuth: { issuer: FIXTURE_ISSUER, audience: FIXTURE_RESOURCE },
@@ -116,8 +106,8 @@ async function startAdmissionHost({ cacheDirectory, usageDirectory, assignedProj
   for (let offset = 0; offset < assignedProjects.length; offset += 20) {
     await Promise.all(assignedProjects.slice(offset, offset + 20).map(project => persistence.transaction(tx => tx.createProject(project))));
   }
-  const signer = await createSignedRequests();
-  const admission = clientAdmission(assignedProjects.map(project => project.id), signer.publicJwks, signer.isActive);
+  const signer = createOpaqueTokenAuthority();
+  const admission = clientAdmission(assignedProjects.map(project => project.id), signer.introspect);
   const credentials = {
     owner: await signer.issue(WEB_CLIENT, "codexia:api"),
     mcp: await signer.issue(MCP_CLIENT, "mcp:read mcp:compute mcp:propose"),

@@ -110,7 +110,7 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
       if (route !== 'bootstrap') {
         // R5 owner enrollment: the certified setup image and the certified public OAuth contract must match the live edge.
         assert.equal(fresh.host.database?.setupImage, admitted.certificate.image, 'Owner setup must use the certified installation image');
-        ownerSetupFrontendBindings(candidateFrontend.identity.oauthConfigIdentity, fresh.edge.origin);
+        ownerSetupFrontendBindings(candidateFrontend.identity, fresh.edge.origin);
         // Owner setup opens enrollment only behind the certified canonical Frontend that the earlier R5 operation published.
         if (route === 'owner-setup') assertInitialFrontendReady(fresh.edge, candidateFrontend.identity);
       }
@@ -237,7 +237,7 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
           codexia_owner_setup_age_recipient: request.ownerSetup.ageRecipient, codexia_auth_bootstrap_image: admitted.certificate.image,
           codexia_expected_owner_secret_set_sha256: digestEvidence(fresh.host.topology.secretHashes),
           codexia_expected_owner_setup_checkpoint: { ...fresh.host.database.ownerSetupCheckpoint, settingsSha256: fresh.host.database.settingsSha256 ?? null },
-          ...ownerSetupFrontendBindings(candidateFrontend.identity.oauthConfigIdentity, fresh.edge.origin),
+          ...ownerSetupFrontendBindings(candidateFrontend.identity, fresh.edge.origin),
           codexia_host_lock_holder_pid: process.pid,
         }), { mode: 0o600, flag: 'wx' });
         await ports.ansible.playbook('prepare-owner-activation.yml', { target, extraVarsFile }, lock);
