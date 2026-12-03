@@ -153,7 +153,7 @@ jobs:
           printf '%s' "$GH_TOKEN" | docker --config "$auth" login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           timeout 60s "$RUNNER_TEMP/oras/oras" pull --registry-config "$auth/config.json" --output "$RUNNER_TEMP/chromium-input" "$BUNDLE_REFERENCE"
           finished="$(date +%s%N)"
-          awk -v start="$started" -v end="$finished" -v bytes="$(stat -c %s "$RUNNER_TEMP/chromium-input/chromium.squashfs")" 'BEGIN { printf "SQUASHFS_TRANSFER seconds=%.6f bytes=%s\\n", (end-start)/1e9, bytes }'
+          awk -v start="$started" -v end="$finished" -v bytes="$(stat -c %s "$RUNNER_TEMP/chromium-input/chromium.squashfs")" 'BEGIN { printf "SQUASHFS_TRANSFER seconds=%.6f bytes=%s\n", (end-start)/1e9, bytes }'
           echo "CODEXIA_CHROMIUM_SQUASHFS_REFERENCE=$BUNDLE_REFERENCE" >> "$GITHUB_ENV"
       - name: Verify and mount read-only Chromium SquashFS
         shell: bash
