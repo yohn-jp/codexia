@@ -8,7 +8,8 @@ import { admitBackendActivation, admitBackendAdoption, admitBackendRecovery } fr
 import { withHostLock } from './lock.mjs';
 import { StateUnknown, reconcileLifecycle, runPhases, selectPhases } from './phases.mjs';
 import { changeInfrastructure, withPrivateDirectory } from './tofu.mjs';
-import { admitBootstrap, ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
+import { admitBootstrap, assertInitialFrontendReady, ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
+import { digestEvidence } from '../preflight/evidence-digest.mjs';
 import { planFromObservations, publicFrontendEvidence } from '../preflight/observe.mjs';
 import { assertDeploymentPlanApproval, assertDeploymentPlanBinding } from '../preflight/plan.mjs';
 
@@ -25,6 +26,8 @@ export const PHASE_CHANGES = Object.freeze({
   'host-config': { state: ['M', 'H', 'D', 'A'], binding: ['databaseSha256', 'authSha256', 'infrastructureSha256'] },
   cloudflare: { state: [], binding: ['infrastructureSha256', 'ingressSha256'] },
   frontend: { state: ['F'], binding: ['frontendSha256'] },
+  // The existing owner-setup operation issues the first-owner grant and opens the setup-only Backend; nothing else may move.
+  'owner-setup': { state: ['A', 'B'], binding: ['authSha256', 'backendSha256', 'databaseSha256', 'transactionSha256'] },
   backend: { state: ['B', 'A', 'T'], binding: ['backendSha256', 'authSha256', 'transactionSha256', 'databaseSha256'] },
 });
 
@@ -68,9 +71,9 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
   const { preflight: input } = request;
   if (mode === 'bootstrap') {
     const route = input.bootstrapMode ?? 'bootstrap';
-    assert.ok(['bootstrap', 'publish-frontend'].includes(route), 'The engine runs only the R4 bootstrap and the R5 initial Frontend publication');
-    if (route === 'bootstrap') assert.ok(!phases.includes('frontend'), 'The initial Frontend publication needs its own R5 plan and owner-enrollment approval');
-    else assert.deepEqual(phases, ['frontend'], 'The R5 initial publication runs only the Frontend phase');
+    assert.ok(['bootstrap', 'publish-frontend', 'owner-setup'].includes(route), 'The engine runs only the R4 bootstrap and the R5 initial Frontend publication and owner setup');
+    if (route === 'bootstrap') assert.ok(!phases.includes('frontend') && !phases.includes('owner-setup'), 'The initial Frontend publication and owner setup need their own R5 plans and owner-enrollment approvals');
+    else assert.deepEqual(phases, [route === 'owner-setup' ? 'owner-setup' : 'frontend'], 'Each R5 operation runs only its own phase');
   }
   const target = admitted.target;
   const owned = request.stateDirectory;
@@ -108,6 +111,8 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
         // R5 owner enrollment: the certified setup image and the certified public OAuth contract must match the live edge.
         assert.equal(fresh.host.database?.setupImage, admitted.certificate.image, 'Owner setup must use the certified installation image');
         ownerSetupFrontendBindings(candidateFrontend.identity.oauthConfigIdentity, fresh.edge.origin);
+        // Owner setup opens enrollment only behind the certified canonical Frontend that the earlier R5 operation published.
+        if (route === 'owner-setup') assertInitialFrontendReady(fresh.edge, candidateFrontend.identity);
       }
       const admission = admitBootstrap({ mode: route, plan: approved.plan, planSha256: approved.planSha256,
         current: fresh.plan, topology: fresh.host.topology, initializeDatabase: input.initializeDatabase === true,
@@ -150,6 +155,14 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
       if (axisUnknown(state, ['F'])) return 'unknown';
       return state.F === 'compatible' && edge?.frontend && isDeepStrictEqual(publicFrontendEvidence(edge.frontend), publicFrontendEvidence(candidateFrontend.identity))
         ? 'converged' : 'pending';
+    }
+    if (phase === 'owner-setup') {
+      if (axisUnknown(state, ['A', 'B'])) return 'unknown';
+      // Converged once the first-owner grant exists, is held only as the encrypted handoff for the named recipient and the
+      // setup-only API is the one running (the host's own observation of the grant and handoff, never a log line).
+      const checkpoint = fresh.host.database?.ownerSetupCheckpoint;
+      const issued = checkpoint?.encryptedHandoffPresent === true && checkpoint.pendingHandoff === false && /^[a-f0-9]{64}$/u.test(checkpoint.grantBindingSha256 ?? '');
+      return state.A === 'pending' && state.B === 'setup' && issued ? 'converged' : 'pending';
     }
     if (phase === 'backend') {
       if (axisUnknown(state, ['B', 'T'])) return 'unknown';
@@ -199,7 +212,7 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
     'host-config': {
       observe: async kind => done('host-config')(kind, await look('host-config')),
       apply: transaction('host-config', ({ lock, fresh }) => runAnsible('bootstrap',
-        bootstrapAnsibleVariables({ admission: fresh.admission, host: fresh.host, plan: fresh.plan, candidateFrontend, edge: fresh.edge }), lock)),
+        bootstrapAnsibleVariables({ admission: fresh.admission, image: admitted.certificate.image, host: fresh.host, plan: fresh.plan, candidateFrontend, edge: fresh.edge }), lock)),
     },
     cloudflare: {
       observe: async kind => done('cloudflare')(kind, (await look('cloudflare')) === 'unknown' ? 'unknown' : 'pending'),
@@ -211,6 +224,24 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
     frontend: {
       observe: async kind => done('frontend')(kind, await look('frontend')),
       apply: transaction('frontend', ({ lock }) => ports.publishFrontend({ admitted, lock })),
+    },
+    'owner-setup': {
+      observe: async kind => done('owner-setup')(kind, await look('owner-setup')),
+      apply: transaction('owner-setup', ({ lock, fresh }) => withPrivateDirectory('codexia-owner-setup-', async directory => {
+        const extraVarsFile = path.join(directory, 'vars.json');
+        assert.match(request.ownerSetup?.ageRecipient ?? '', /^age1[0-9a-z]+$/u, 'The Owner handoff recipient (age public key) is required');
+        // Same inputs as the protected Actions `owner-setup` operation: exact-plan checkpoint, secret identities and the certified
+        // public OAuth contract. Only the encrypted handoff for the named recipient is produced; the grant never reaches Ansible.
+        fs.writeFileSync(extraVarsFile, JSON.stringify({
+          codexia_owner_setup_operation: 'owner-setup', codexia_owner_setup_approved: true, codexia_owner_setup_edge_approved: true,
+          codexia_owner_setup_age_recipient: request.ownerSetup.ageRecipient, codexia_auth_bootstrap_image: admitted.certificate.image,
+          codexia_expected_owner_secret_set_sha256: digestEvidence(fresh.host.topology.secretHashes),
+          codexia_expected_owner_setup_checkpoint: { ...fresh.host.database.ownerSetupCheckpoint, settingsSha256: fresh.host.database.settingsSha256 ?? null },
+          ...ownerSetupFrontendBindings(candidateFrontend.identity.oauthConfigIdentity, fresh.edge.origin),
+          codexia_host_lock_holder_pid: process.pid,
+        }), { mode: 0o600, flag: 'wx' });
+        await ports.ansible.playbook('prepare-owner-activation.yml', { target, extraVarsFile }, lock);
+      })),
     },
     backend: {
       observe: async kind => done('backend')(kind, await look('backend')),

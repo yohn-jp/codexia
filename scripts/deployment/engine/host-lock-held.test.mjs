@@ -109,3 +109,56 @@ test('a real ansible-playbook task started by the engine under its lock passes t
     assert.ok(fs.existsSync(path.join(dir, 'ran')), 'the nested task ran under the engine lock');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+const FULL_IMAGE = 'ghcr.io/o/codexia-backend@sha256:' + 'a'.repeat(64);
+const ownerSetupEnv = (home, extra = {}) => ({ HOME: home, CODEXIA_IMAGE_REPOSITORY: 'ghcr.io/o/codexia-backend', CODEXIA_TARGET_REPOSITORY: 'o/codexia',
+  CODEXIA_TARGET_REPOSITORY_ID: '1', CODEXIA_TARGET_OWNER_ID: '2', ...extra });
+
+test('the real owner-setup operation passes its lock step under the engine lock only by verifying the holder', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ownset-'));
+  const state = path.join(home, '.local/state/codexia-deploy');
+  try {
+    await withHostLock(state, async () => {
+      const script = path.join(ansible, 'owner-setup.sh');
+      const held = await run('bash', [script, '--initialize', FULL_IMAGE], { env: ownerSetupEnv(home, { CODEXIA_HOST_LOCK_HOLDER_PID: String(process.pid), CODEXIA_HOST_LOCK_VERIFIER: verifier }) });
+      assert.match(held.err, /Protected owner setup inputs are missing/u, 'it got past the lock to the next step: ' + held.err);
+      const nested = await run('bash', [script, '--initialize', FULL_IMAGE], { env: ownerSetupEnv(home) });
+      assert.match(nested.err, /Another Codexia operation holds the deployment host lock/u, 'without a declared holder the nested flock conflicts');
+      const forged = await run('bash', [script, '--initialize', FULL_IMAGE], { env: ownerSetupEnv(home, { CODEXIA_HOST_LOCK_HOLDER_PID: '1', CODEXIA_HOST_LOCK_VERIFIER: verifier }) });
+      assert.match(forged.err, /not held as declared/u, 'a holder that is not the engine is refused');
+    });
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('the real preflight observer verifies the engine as the lock holder instead of re-locking', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'pfobs-'));
+  const state = path.join(home, '.local/state/codexia-deploy');
+  try {
+    await withHostLock(state, async () => {
+      const probe = env => spawnSync('python3', ['-I', '-c', `
+import importlib.util, pathlib, sys
+spec = importlib.util.spec_from_file_location('po', ${JSON.stringify(path.join(ansible, 'preflight-observe.py'))})
+module = importlib.util.module_from_spec(spec); sys.modules['po'] = module; spec.loader.exec_module(module)
+print(module.engine_holds_lock(pathlib.Path(${JSON.stringify(path.join(state, 'host.lock'))})))`], { env: { PATH: process.env.PATH, ...env }, encoding: 'utf8' });
+      const ok = probe({ CODEXIA_HOST_LOCK_HOLDER_PID: String(process.pid), CODEXIA_HOST_LOCK_VERIFIER: verifier });
+      assert.equal(ok.stdout.trim(), 'True', ok.stderr);
+      assert.equal(probe({}).stdout.trim(), 'False');
+      assert.notEqual(probe({ CODEXIA_HOST_LOCK_HOLDER_PID: '1', CODEXIA_HOST_LOCK_VERIFIER: verifier }).status, 0);
+    });
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('inside a transaction the process reuses its own lock object; outside there is none', async () => {
+  const { currentHostLock, hostLockHeldHere } = await import('./lock.mjs');
+  const dir = state();
+  try {
+    assert.equal(currentHostLock(), null);
+    assert.equal(hostLockHeldHere(), false);
+    await withHostLock(dir, async lock => {
+      assert.equal(currentHostLock(), lock);
+      assert.equal(hostLockHeldHere(), true);
+    });
+    assert.equal(currentHostLock(), null);
+    assert.equal(hostLockHeldHere(), false);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
