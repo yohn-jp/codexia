@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 0d65e73cc7c014d75715339afeedbd78
 STATEMENT: >>>
-**採用済み・未導入の新依存方針:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] に従い、専用VM上のNode.js/TypeScript Bootstrap、公式Cloudflare `cf`、OpenTofuとCloudflare Providerを新たなターゲット依存として選定する。旧Go製`codexiactl`とそのGo直接依存・開発ツール・自動Releaseの欄はPhase Eで撤去済みであり、Go toolchain・`go.mod`・`go.sum`はリポジトリに存在しない。IaC基盤で固定した版と、未導入の候補版は末尾の「ローカルBootstrap・OpenTofu依存」に記録する。候補は未導入であり、Ubuntu 26.04実機での導入結果は実装PRで確定する。
+**採用済み・未導入の新依存方針:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] に従い、専用VM上のNode.js/TypeScript Bootstrap、公式Cloudflare `cf`、OpenTofuとCloudflare Providerを新たなターゲット依存として選定する。旧Go製CLIとそのGo直接依存・開発ツール・自動Releaseの欄はPhase Eで撤去済みであり、Go toolchain・`go.mod`・`go.sum`はリポジトリに存在しない。IaC基盤で固定した版と、未導入の候補版は末尾の「ローカルBootstrap・OpenTofu依存」に記録する。候補は未導入であり、Ubuntu 26.04実機での導入結果は実装PRで確定する。
 
 **種別: 維持管理する依存台帳。** [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 外部ライブラリ選定規約]の補助文書。実際のインストール版・integrityの機械的正本は各`package.json`、`pnpm-lock.yaml`、Nativeの`package-lock.json`、SwiftPM指定、Ansible要件、Actions参照およびOCI digestであり、本書は採用理由・例外・更新時の検証責務を管理する。設計の正本は[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム設計]と[LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 選定規約]。依存宣言が変更されるPRは本台帳も更新し、実装／設計のずれを放置しない。
 

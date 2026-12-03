@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: bc1438de6e58b13f98ec15288211fdb8
-TITLE: Bootstrap の UX・認証・中断復旧契約（旧 codexiactl 設計の移管）
+TITLE: Bootstrap の UX・認証・中断復旧契約（旧CLI設計の移管）
 UID: DOC-DEPLOYMENT-CODEXIACTL
 OPTIONS:
   ENABLE_MID: True
