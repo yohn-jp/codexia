@@ -51,7 +51,7 @@
   register: state_backend_database
   changed_when: state_backend_database.stdout == 'STATE_BACKEND_CHANGED'
   failed_when: state_backend_database.rc != 0 or state_backend_database.stdout not in ['STATE_BACKEND_CHANGED', 'STATE_BACKEND_UNCHANGED']
-- name: Verify the State role authenticates through the host Unix socket with the protected PGPASSFILE
+- name: Verify the State role authenticates through the host Unix socket and has no effective product CONNECT privilege
   ansible.builtin.command:
     argv:
       - psql
@@ -66,37 +66,12 @@
       - -d
       - tofu_state
       - -c
-      - SELECT current_user
+      - SELECT current_user || ':' || has_database_privilege(current_user, 'codexia', 'CONNECT')::text
   environment:
     PGPASSFILE: "{{ state_backend_directory }}/state.pgpass"
   register: state_backend_login
   changed_when: false
-  failed_when: state_backend_login.rc != 0 or state_backend_login.stdout != 'codexia_state'
-  check_mode: false
-- name: Verify the State role cannot reach the product database with its valid password
-  no_log: true
-  ansible.builtin.command:
-    argv:
-      - psql
-      - -X
-      - -qAtw
-      - -h
-      - "{{ home }}/.local/share/codexia-backup-postgres/socket"
-      - -U
-      - codexia_state
-      - -d
-      - codexia
-      - -c
-      - SELECT 1
-  environment:
-    # PGPASSFILE names tofu_state only; use the already verified password for this negative probe.
-    PGPASSWORD: "{{ state_backend_password.stdout }}"
-    LC_ALL: C
-  register: state_backend_product_denial
-  changed_when: false
-  failed_when: >-
-    state_backend_product_denial.rc == 0 or
-    'permission denied for database' not in state_backend_product_denial.stderr
+  failed_when: state_backend_login.rc != 0 or state_backend_login.stdout != 'codexia_state:false'
   check_mode: false
 - name: Verify the application role cannot reach the State database
   no_log: true
