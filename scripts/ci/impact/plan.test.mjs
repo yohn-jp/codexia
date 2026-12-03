@@ -125,7 +125,7 @@ test('PR paths and completed-Verify release impact retain component build inputs
     ['Desktop public asset', ['app/public/test/theme.test.css'], [true, false]],
     ['Base compiler settings', ['tsconfig.base.json'], [true, true]],
     ['Initial frontend Assets API uploader', ['scripts/release/frontend/initial-publication.mjs'], [true, false]],
-    ['Frontend upload dependencies', ['edge/frontend/package-lock.json'], [true, false]],
+    ['Frontend upload dependencies', ['edge/frontend/pnpm-lock.yaml'], [true, false]],
     ['Certified edge route contract', ['deploy/cloudflare/ui-routes.json'], [true, false]],
     ['Packaged Core dependency audit', ['scripts/verification/dependencies/audit-runtime.mjs'], [false, true]],
     ['Shared release evidence pagination', ['scripts/github/paginate-actions.mjs'], [true, true]],
