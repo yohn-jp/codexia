@@ -105,7 +105,10 @@ export const VERIFICATION_GROUPS = {
   'oci-full': ['oci-full'],
   ...Object.fromEntries(
     PROFILES.flatMap(profile => [
-      [`browser-${profile}-writing`, ['core', 'persistence-database', 'outline-headings', 'job-inbox'].map(id => `browser-${profile}-${id}`)],
+      [
+        `browser-${profile}-writing`,
+        ['core', 'persistence-database', 'outline-headings', 'job-inbox'].map(id => `browser-${profile}-${id}`),
+      ],
       [
         `browser-${profile}-reference`,
         [
@@ -119,10 +122,7 @@ export const VERIFICATION_GROUPS = {
           'redesign-visual',
         ].map(id => `browser-${profile}-${id}`),
       ],
-      [
-        `browser-${profile}-ui-v1`,
-        ['ui-v1', 'native-review'].map(id => `browser-${profile}-${id}`),
-      ],
+      [`browser-${profile}-ui-v1`, ['ui-v1', 'native-review'].map(id => `browser-${profile}-${id}`)],
     ]),
   ),
 };
