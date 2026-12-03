@@ -12,7 +12,7 @@ import { readArtifactFiles } from '../../ci/evidence/artifact-zip.mjs';
 import { runDeployment } from '../engine/run.mjs';
 import { withHostLock, hostLockFree } from '../engine/lock.mjs';
 import { changeInfrastructure, importObservedResources, withPrivateDirectory } from '../engine/tofu.mjs';
-import { ansibleRunner, lifecyclePort, normalFrontendPublisher } from '../engine/ports.mjs';
+import { ansibleRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from '../engine/ports.mjs';
 import { planFromObservations } from '../preflight/observe.mjs';
 import { createGrantApprover } from './approvals.mjs';
 import { EXIT, runLocalBootstrap } from './session.mjs';
@@ -34,11 +34,14 @@ const identity = (sourceSha, extra = {}) => ({ format: 'codexia-backend-identity
 const fakeAnsible = `#!/usr/bin/env node
 const fs = require('node:fs');
 const args = process.argv.slice(2);
-const stage = /codexia_stage=(\\w+)/.exec(args.join(' '))[1];
+const stage = (/codexia_stage=(\\w+)/.exec(args.join(' ')) ?? [])[1] ?? args.find(arg => arg.startsWith('deploy/ansible/')).split('/').pop();
 const vars = JSON.parse(fs.readFileSync(args[args.indexOf('--extra-vars') + 1].slice(1), 'utf8'));
 fs.appendFileSync(process.env.WORLD + '.calls', JSON.stringify({ stage, locked: fs.existsSync('/proc/self/fd/9'), vars }) + '\\n');
 const world = JSON.parse(fs.readFileSync(process.env.WORLD, 'utf8'));
 const ledger = ${JSON.stringify(ledger)};
+if (stage === 'prepare-owner-activation.yml' && !process.env.NO_HANDOFF) {
+  world.host.database = { ...world.host.database, ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: 'a'.repeat(64), pendingHandoff: false, encryptedHandoffPresent: true } };
+}
 if (stage === 'connector') world.host = { ...world.host, H: 'ready' };
 if (stage === 'bootstrap') {
   world.host = { ...world.host, H: 'partial', topology: { hostReadyExceptConnector: true, ...world.host.topology, secrets: { 'codexia-postgres-admin-password': true, 'codexia-postgres-app-password': true } },
@@ -79,6 +82,10 @@ function scenario(kind) {
   const worlds = {
     r8: { host: { H: 'ready', database, backend: { state: 'running', writer: { image: installedImage, identity: oldIdentity, authMode: 'better-auth' } } },
       edge: { deployment: { versionId: 'v1' }, frontendState: 'running', frontend: old, backend: { name: 'codexia', version: '0.1.1', profile: 'full', apiEpoch: 1, standaloneOAuth: true } } },
+    r5: { host: { H: 'ready', database: { ...database, authState: 'pending', setupImage: certificate.image,
+      ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: null, pendingHandoff: false, encryptedHandoffPresent: false } },
+    backend: { state: 'setup' }, topology: { secretHashes: { 'codexia-auth-secret': h('1') } } },
+      edge: { deployment: null, frontendState: 'absent', frontend: null, backend: null, routesReady: true, publicProtocolEnabled: false } },
     r4: { host: { H: 'absent', database: { state: 'absent', authState: 'absent' }, backend: { state: 'absent' }, topology: {} },
       edge: { deployment: null, frontendState: 'absent', frontend: null, backend: null } },
   };
@@ -88,7 +95,9 @@ function scenario(kind) {
   const calls = () => (fs.existsSync(world + '.calls') ? fs.readFileSync(world + '.calls', 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []);
   const uploads = [];
   const edge = { stage: async input => { uploads.push(input); return { versionId: 'v2', tag: 't' }; }, deployNormalVersion: async () => {
-    const value = readWorld(); value.edge = { ...value.edge, deployment: { versionId: 'v2' }, frontend: frontendIdentity }; fs.writeFileSync(world, JSON.stringify(value)); } };
+    const value = readWorld(); value.edge = { ...value.edge, deployment: { versionId: 'v2' }, frontend: frontendIdentity, ...(kind === 'r5' ? { frontendState: 'running', routesReady: true, publicProtocolEnabled: false } : {}) }; fs.writeFileSync(world, JSON.stringify(value)); } };
+  edge.deployForOwnerEnrollment = edge.deployNormalVersion;
+  edge.observeLifecycle = async () => (await observeWorld()).edge;
   const baseEnvironment = { PATH: process.env.PATH, WORLD: world, STATE: state };
   const observeWorld = async () => {
     const value = readWorld(); const at = new Date().toISOString();
@@ -98,7 +107,7 @@ function scenario(kind) {
   const notices = [];
   const ui = { notice: line => notices.push(line), approve: async () => false };
   const release = { summary: { sourceSha: main, backendImage: certificate.image, frontendSha256: archiveSha256 }, cleanup: async () => {},
-    admission: { certificate, expectedMainSha: main, main, git, frontend: { archive, certifiedArchiveSha256: archiveSha256, identity: frontendIdentity, certifiedSourceSha: main },
+    admission: { certificate, expectedMainSha: main, main, git, frontend: { archive, certifiedArchiveSha256: archiveSha256, identity: frontendIdentity, certifiedSourceSha: main, producer: { artifactDigest: archiveSha256, runId: 1, producerAttempt: 1, artifactId: 2 } },
       bootstrapRelease: { archiveSha256: h('b') }, verifyRelease: async () => ({ archiveSha256: h('b'), sourceSha: main, ...target }) } };
   const deps = { clock: () => new Date(), ui, target, stateDirectory: state, windowMinutes: 60, allow: { update: [], rotate: [], delete: [] },
     checkEnvironment: async () => [{ id: 'fixture', status: 'OK', detail: 'ok' }], acquireRelease: async () => release,
@@ -107,8 +116,10 @@ function scenario(kind) {
     createPlan: input => planFromObservations(input), engine: { runDeployment, withHostLock, changeInfrastructure, importObservedResources, withPrivateDirectory },
     ports: { observe: observeWorld, ansible: ansibleRunner({ binary, repositoryRoot: dir, inventory: path.join(dir, 'inventory.yml'), baseEnvironment }),
       lifecycle: lifecyclePort({ stateDirectory: state, quadletDirectory: path.join(dir, 'q'), lifecycleScript: path.join(dir, 'lifecycle.mjs'), target, baseEnvironment }),
-      publishFrontend: normalFrontendPublisher({ edge, observeEdge: async () => ({ backend: readWorld().edge.backend, deployment: readWorld().edge.deployment }) }) } };
-  return { dir, deps, notices, calls, uploads, readWorld, archiveFiles, archive, state, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
+      publishFrontend: ({ admitted, lock }) => (admitted.mode === 'bootstrap'
+        ? initialFrontendPublisher({ edge, observeEdge: async () => (await observeWorld()).edge, producer: admitted.frontend.producer, recordRelease: async () => {}, assertCurrentSource: async () => {} })
+        : normalFrontendPublisher({ edge, observeEdge: async () => ({ backend: readWorld().edge.backend, deployment: readWorld().edge.deployment }) }))({ admitted, lock }) } };
+  return { dir, deps, env: baseEnvironment, notices, calls, uploads, readWorld, archiveFiles, archive, state, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
 const approvePlan = (s, sink) => async request => { sink.push(request); return true; };
@@ -285,5 +296,71 @@ test('Cloudflare convergence creates only what was observed absent, only after i
     const log = fs.readFileSync(path.join(work, 'tofu.log'), 'utf8');
     assert.ok(log.indexOf('plan') < log.indexOf('apply'), 'the saved plan is reviewed before apply');
     assert.doesNotMatch(log, /t{40}/u, 'the token is never an argument');
+  } finally { s.cleanup(); }
+});
+
+const recipientA = `age1${'q'.repeat(58)}`; const recipientB = `age1${'p'.repeat(58)}`;
+const printedGrant = async (s, recipient) => {
+  let printed = null;
+  s.deps.ownerAgeRecipient = recipient;
+  s.deps.ui.approve = async request => { printed = `${request.id}@${approvalDigest(request.id, request.binding)}`; return false; };
+  await runLocalBootstrap({ command: 'run', deps: s.deps });
+  return printed;
+};
+
+test('R5 end to end: initial Frontend publication, re-observation, a separate recipient-bound approval, the existing owner-setup playbook, and handoff verification', async () => {
+  const s = scenario('r5');
+  try {
+    // Operation 1: the Frontend is absent. Only the Frontend is published; no playbook runs and no owner grant is issued.
+    const first = [];
+    s.deps.ui.approve = async request => { first.push(request.id); return true; };
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+    assert.deepEqual(first, ['r5']);
+    assert.equal(s.uploads.length, 1);
+    assert.equal(s.calls().length, 0, 'the Frontend publication runs no owner-setup');
+    assert.equal(s.readWorld().edge.frontendState, 'running');
+    assert.equal(s.readWorld().host.database.ownerSetupCheckpoint.encryptedHandoffPresent, false);
+
+    // Operation 2: re-observed as R5 owner registration. The approval names the recipient.
+    const grantA = await printedGrant(s, recipientA);
+    assert.match(grantA, /^r5-owner-setup@[a-f0-9]{64}$/u);
+    const details = [];
+    s.deps.ui.approve = async request => { details.push(...request.details); return false; };
+    await runLocalBootstrap({ command: 'run', deps: s.deps });
+    assert.ok(details.some(line => line.includes(recipientA)), 'the approval screen shows the recipient');
+
+    // A's approval cannot be replayed for recipient B: stopped before the playbook, no side effect.
+    s.deps.ownerAgeRecipient = recipientB;
+    s.deps.ui.approve = createGrantApprover([grantA], { notice: line => s.notices.push(line) });
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION);
+    assert.equal(s.calls().length, 0);
+    assert.equal(s.readWorld().host.database.ownerSetupCheckpoint.encryptedHandoffPresent, false);
+    assert.ok(hostLockFree(s.state));
+
+    // Refused approval and a missing recipient also change nothing.
+    s.deps.ui.approve = async () => false;
+    s.deps.ownerAgeRecipient = recipientA;
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION);
+    s.deps.ownerAgeRecipient = undefined; s.deps.ui.approve = async () => assert.fail('no recipient: must not reach approval');
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION);
+    assert.equal(s.calls().length, 0);
+
+    // The playbook runs but the host does not show the encrypted handoff: never reported as success.
+    s.deps.ownerAgeRecipient = recipientA; s.deps.ui.approve = createGrantApprover([grantA]);
+    s.env.NO_HANDOFF = '1';
+    assert.notEqual(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, 'no observed handoff must not be success');
+    assert.equal(s.calls().length, 1);
+    assert.ok(hostLockFree(s.state));
+    delete s.env.NO_HANDOFF; 
+
+    // A's own approval proceeds through the existing path: the playbook, under the engine host lock, for recipient A.
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+    const calls = s.calls();
+    assert.equal(calls.at(-1).stage, 'prepare-owner-activation.yml');
+    assert.equal(calls.at(-1).locked, true);
+    assert.equal(calls.at(-1).vars.codexia_owner_setup_age_recipient, recipientA);
+    assert.equal(calls.at(-1).vars.codexia_owner_setup_operation, 'owner-setup');
+    assert.equal(s.readWorld().host.database.ownerSetupCheckpoint.encryptedHandoffPresent, true);
+    assert.ok(hostLockFree(s.state));
   } finally { s.cleanup(); }
 });
