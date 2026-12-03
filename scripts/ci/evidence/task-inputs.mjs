@@ -229,7 +229,7 @@ function taskProducerRecipe(task, swiftToolchain) {
   if (task.startsWith('unit-') || task.startsWith('browser-') || Object.hasOwn(CONFORMANCE_TASKS, task)) external.push(POSTGRES_CI_IMAGE);
   if (task.startsWith('browser-')) external.push(browserRuntimeRequirements(group).imageDigest, `${CHROMIUM_SQUASHFS.reference}#sha256=${CHROMIUM_SQUASHFS.sha256}`);
   if (task === 'http-conformance') external.push('python:3.12', 'tests/conformance/http/requirements.lock.txt');
-  if (task === 'mcp-conformance') external.push('tests/conformance/mcp/package-lock.json');
+  if (task === 'mcp-conformance') external.push('tests/conformance/mcp/pnpm-lock.yaml');
   if (task === 'biome-ci') external.push('@biomejs/biome@2.6.8');
   if (task === 'db-contract') {
     const toolchain = DB_CONTRACT_TOOLCHAIN;
