@@ -13,6 +13,5 @@
   "allowScripts": {
     "esbuild@0.28.2": true,
     "workerd": false
-  },
-  "packageManager": "pnpm@12.21.0"
+  }
 }
