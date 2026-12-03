@@ -7,5 +7,6 @@
   "devDependencies": {
     "@scalar/api-reference": "1.83.0",
     "esbuild": "0.28.2"
-  }
+  },
+  "packageManager": "pnpm@12.21.0"
 }
