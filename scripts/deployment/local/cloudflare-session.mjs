@@ -46,7 +46,14 @@ const ROLE_PLANS = {
     account: ['Cloudflare Tunnel Write', 'Access: Apps and Policies Write', 'Access: Service Tokens Write', 'Workers Scripts Write'],
     zone: ['DNS Write', 'Workers Routes Write'],
   },
-  observation: { account: ['Workers Scripts Read'], zone: ['Workers Routes Read'] },
+  // Every GET of `cloudflare-observer.mjs` and the Worker deployment read needs one of these (read only, never Write):
+  // cfd_tunnel list, access/tags, access/policies + access/apps, access/service_tokens, workers/workers, then zone dns_records and workers/routes.
+  // Names are the exact groups of the real catalog observed by the operator (evidence/deployment/LOCAL-BOOTSTRAP-CLOUDFLARE.md);
+  // the official API pages could not be read in this environment, so the grant-to-endpoint match is a Phase F acceptance item.
+  observation: {
+    account: ['Cloudflare One Connector: cloudflared Read', 'Access Apps and Policies Read', 'Access Tags Read', 'Access Service Tokens Read', 'Workers Scripts Read'],
+    zone: ['DNS Read', 'Workers Routes Read'],
+  },
   publication: { account: ['Workers Editor'], zone: [] },
 };
 
