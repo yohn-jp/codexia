@@ -181,7 +181,13 @@ export function createCredentialStore({ env = process.env, fs: host = hostFs, no
   assertTmpfsDirectory(runtimeDirectory, { fs: host });
 
   const parent = path.join(runtimeDirectory, CREDENTIAL_PARENT);
-  if (!host.lstat(parent)) host.mkdir(parent, { mode: 0o700 });
+  // A concurrent first start can create the parent between a check and the mkdir: EEXIST is fine, and the existing
+  // directory is then inspected exactly like one we made (tmpfs, owner, 0700).
+  try {
+    host.mkdir(parent, { mode: 0o700 });
+  } catch (error) {
+    if (/** @type {any} */ (error)?.code !== 'EEXIST') throw error;
+  }
   const parentInfo = assertTmpfsDirectory(parent, { fs: host });
 
   // Residue of dead sessions (SIGKILL, power loss) is removed; a live concurrent session is never touched.
