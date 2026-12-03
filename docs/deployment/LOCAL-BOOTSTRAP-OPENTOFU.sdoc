@@ -370,14 +370,14 @@ flowchart TD
     P --> A["共通 Engine / host lock: Ansible host → secrets → base（pg State DB・role）"]
     A --> F["共通 Engine / host lock → State lock: 承認付き import / plan / apply"]
     F --> V["共通 Engine / host lock: Ansible connector・readiness・実観測"]
-    V --> W["再起動・再観測: R5 認定 Frontend 初回公開（別承認）"]
-    W --> G["再起動・再観測: R5 Owner 登録開始・暗号化 handoff（別承認）"]
+    V --> W["再実行・再観測: R5 認定 Frontend 初回公開（別承認）"]
+    W --> G["再実行・再観測: R5 Owner 登録開始・暗号化 handoff（別承認）"]
     G --> O["Owner 端末で復号・通常 HTTPS /console/setup: Passkey"]
-    O --> H["再起動・再観測: R6 Backend 有効化（別承認・承認ウィンドウ）"]
+    O --> H["再実行・再観測: R6 Backend 有効化（別承認・承認ウィンドウ）"]
     H --> X["ACTIVE: Backend + Console"]
     X --> B["Console 保全設定・独立復元受入"]
     B --> R["ACCEPTED"]
-    R --> N["再起動・再観測: ローカル R8 通常互換更新（別承認）"]
+    R --> N["再実行・再観測: ローカル R8 通常互換更新（別承認）"]
 ```
 <<<
 
@@ -643,7 +643,7 @@ R5 の既存 owner-setup grant と age 暗号化 handoff を利用し、Bootstra
 
 Owner の公開 age recipient を独立に確認して指定し、grant はその受信者宛に暗号化する。受信者は Plan 承認に拘束され、既存 owner-setup の暗号化 handoff と grant binding の実観測で完了を判定する。Bootstrap は暗号文のみを信頼済みの配送経路で Owner に渡す。Owner と運用者が同一の場合も VM 上での一時配送用秘密鍵生成、grant の復号・平文表示を許可しない。Owner は独立管理する受信者秘密鍵で自らの信頼済み端末上で復号し、通常 production origin のブラウザーで本人登録する。URL query、shell history、clipboard 自動転送、CI 出力への grant の混入は禁止する。
 
-受信者秘密鍵の喪失・grant 期限切れ・中断は、Owner 未登録を再確認して現行の承認済み reissue を使う。既存有効 grant の無断破棄・再発行を禁止する。独立 Owner recipient を利用すれば中断後も既存暗号文を復号できる。本人 Passkey 登録後の grant 無効化と clients の確定は既存認証・保護配備経路の責務であり、Bootstrap は待機・確認しない。WebAuthn RP ID は通常 production origin のままであり、localhost や SSH callback を登録 origin に使わない。
+受信者秘密鍵の喪失・grant 期限切れ・中断は、Owner 未登録を再確認して現行の承認済み reissue を使う。既存有効 grant の無断破棄・再発行を禁止する。独立 Owner recipient を利用すれば中断後も既存暗号文を復号できる。本人 Passkey 登録後の grant 無効化と clients の確定は既存認証・保護配備経路の責務であり、R5 の Bootstrap 実行は本人登録を待機しない。R6 の別実行では Owner 登録済みを実観測する。WebAuthn RP ID は通常 production origin のままであり、localhost や SSH callback を登録 origin に使わない。
 <<<
 
 [[/SECTION]]
@@ -715,7 +715,7 @@ TITLE: 完了条件・継続配備・資格の片付け
 [TEXT]
 MID: b157c358c2d2c6fa212d953f4c2de679
 STATEMENT: >>>
-Bootstrap の初回実行は、通常 Frontend、登録専用 API、業務 API の拒否、Owner Setup Grant の安全な引き渡しまでを確認して終了する（R6 は別の承認・別の起動）。ACTIVE とは報告しない。本人登録・ログインは通常端末のブラウザーで行い、以後の保護配備は Bootstrap に依存しない。
+Bootstrap の初回実行は、通常 Frontend、登録専用 API、業務 API の拒否、Owner Setup Grant の安全な引き渡しまでを確認して終了する（R6 は別の承認・別の起動）。ACTIVE とは報告しない。本人登録・ログインは通常端末のブラウザーで行う。R6 とローカル R8 は別実行の Bootstrap から共通 Engine を起動し、後続 Actions は Bootstrap に依存せず同じ配備処理を起動する。
 
 R6 後に初回用 gate を解除し、通常配備設定は安全側に保つ。通常 R8 に必要な保全・独立復元の受入を満たさない限り、初回終了後の通常 push は有効にしない。中断時は変更した gate と State の現在状態を再観測し、安全に停止させるか未解決として報告する。既存の正当に稼働中の production 設定を無断で無効化しない。常設 R8 は [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, Update flow] と [LINK: DOC-DEPLOYMENT-BACKUP, Backup] の受入を証拠で確認した後の別途明示承認で有効にする。再度 `run` した際に既存 Owner を再生成せず、実観測に基づく lifecycle 判定に従う。ACCEPTED 等の R8 条件が成立する場合はローカル Bootstrap が認定候補と署名済み prior Release を検証し、新しい Plan と別承認の下で共通 Engine の通常互換更新を起動する。保全・独立復元が未受入または観測不明の場合は安全停止する。後続 Actions は同じ共通処理を起動し、ローカル Bootstrap に依存しない。どちらの経路でも暗黙の更新は行わない。
 
