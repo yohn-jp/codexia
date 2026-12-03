@@ -73,7 +73,7 @@ STATEMENT: >>>
 
 [Mermaid 正本](https://github.com/yohn-jp/codexia/blob/main/docs/architecture/diagrams/admin-2.mmd) · [Architecture Atlas](https://yohn-jp.github.io/codexia/architecture/?diagram=admin-2)
 
-OAuth public Web / iOS / MCP clients は Better Auth の maintained OAuth Provider に登録する。ブラウザー・iOS の認証は Authorization Code + PKCE、MCP は対象 API resource と project assignment/scope の検証を要する。OAuth grant の取消し、セッションの revoke、既発行 access token の revoke は異なる操作であり、単にブラウザーから logout しても既発行 JWT の revoke にはならない。
+Desktop Webは同一OriginのBetter Auth Cookie Sessionで認証する。iOS/MCPは登録済み公開OAuth client、Authorization Code + PKCE S256、Opaque ATを使用する。MCPは対象API resource、project assignment/scopeを検証する。OAuth grant取消、Session revoke、個別AT revokeは異なる操作である。Desktop logoutは対象Sessionを無効化する。offline grantはSession終了だけでは失効せず、iOS/MCPの同意取消は対象Consent・未使用Code・AT/RTを一括失効する。結果未確認を成功と表示しない。
 
 **管理画面の安全契約:** 任意のアカウントによる自己登録、別ユーザーへの暗黙の ID 紐付け、client secret のブラウザー保存、権限確認なしの IdP 追加、OAuth client scope の無制限な拡張、未検証設定の「有効」表示は禁止する。owner の IdP を喪失した場合も、独立した承認済み recovery 手順で Passkey を復旧する。具体手順は [LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME, Ansible 認証初期化] が所有する。
 <<<

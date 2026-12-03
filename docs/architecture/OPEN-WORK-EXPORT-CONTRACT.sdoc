@@ -41,7 +41,7 @@ STATEMENT: >>>
 容量超過は `OPEN_WORK_EXPORT_LIMIT`、実行枠不足は `OPEN_WORK_EXPORT_BUSY`、生成期限超過は `OPEN_WORK_EXPORT_TIMEOUT` を返す。
 
 [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, 経路認可]では `OWNER-API` とし、既存の作者認証、オリジン制限および対象作品の認可を再利用する。
-許可する資格は、既存の API audience、登録済み owner client、owner subject および `codexia:api` を検証した Better Auth の OAuth bearer とする。
+許可する資格は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, ルート認可契約] のOWNER-APIとする。Desktopは同一Originの権威的Cookie Session、iOSは既存API audience、登録済みowner client、owner subject、`codexia:api` をIntrospectionで検証したOpaque Bearerとする。
 公開 reader、MCP 用の OAuth bearer および上流 IdP のトークンは拒否する。
 資源の割り当ては認可の後に行う。
 生成終了時にも応答を書き始める前に既存の認証および作品アクセスの判定を再利用し、失効や取り消しを検出した場合には ZIP を破棄する。

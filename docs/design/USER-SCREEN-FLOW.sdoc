@@ -35,7 +35,7 @@ STATEMENT: >>>
 
 `/console`以下の画面・遷移・初回登録の認可は[LINK: DOC-DESIGN-ADMIN-SCREEN-FLOW, 管理画面の遷移設計]が正本となる。Workersが静的ルートを配信し、VM上のBetter Authが認証・owner確認を担当する。通常の執筆用モード選択へ迂回させない。
 
-未認証と PostgreSQL 不可を同じ「作品なし」画面へ変換しない。サインイン時・サインアウト時・作者 scope 変更時には未保存の原稿と回復 journal を保護し、失敗しても別作者の作業領域を表示しない。ログインと認可は [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API 認証仕様] を正本とする。公開 reader は作者用エディターと独立し、書込操作へ進ませない。
+Desktop Webは同一OriginのBetter Auth Cookie Sessionで執筆を開始し、iOSはOS OAuth認証とOpaque ATで同じ業務認可を得る。未認証と PostgreSQL 不可を同じ「作品なし」画面へ変換しない。サインイン時・サインアウト時・作者 scope 変更時には未保存の原稿と回復 journal を保護し、失敗しても別作者の作業領域を表示しない。ログインと認可は [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API 認証仕様] を正本とする。公開 reader は作者用エディターと独立し、書込操作へ進ませない。
 <<<
 
 [[/SECTION]]
@@ -134,7 +134,7 @@ STATEMENT: >>>
 | optional module 不可 | 関連する panel のエラーに限定し、Core 原稿を利用可能に保つ |
 | 競合・回復保護に失敗 | 遷移を禁止し、原稿・journal・作業 context を残す |
 
-**受入証拠:** Desktop WebはWindows Chromiumを正式対象とし、Chromiumと実PostgreSQL、Windows固有の操作は実Windowsで、iOSはSimulatorに加えて物理iPhoneと実PostgreSQLで、OAuth/IME/保存追加入力/競合/応答喪失/アプリ復帰/作者切替/権限拒否を確認する。Mobile React向けviewport E2Eは受入対象としない。iOSの受入は現在停止中であり、延期は免除ではない。本書は画面操作の正本であり、上記がすべて実装・検証済みであるとの宣言ではない。
+**受入証拠:** Desktop WebはWindows Chromiumを正式対象とし、Chromiumと実PostgreSQL、Windows固有の操作は実Windowsで、iOSはSimulatorに加えて物理iPhoneと実PostgreSQLで、各認証方式/IME/保存追加入力/競合/応答喪失/アプリ復帰/作者切替/権限拒否を確認する。Mobile React向けviewport E2Eは受入対象としない。iOSの受入は現在停止中であり、延期は免除ではない。本書は画面操作の正本であり、上記がすべて実装・検証済みであるとの宣言ではない。
 <<<
 
 [[/SECTION]]

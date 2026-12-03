@@ -117,7 +117,7 @@ STATEMENT: >>>
 | `DLV-R5-01` | 正当なR5、認定済みFull pair、通常Frontend未配備 | 既存の通常Frontendとsetup-only APIだけを公開。別Worker/別setup経路を作らない | I＋H＋E | S,Y |
 | `DLV-R5-02` | R5中に業務API、通常OAuth/MCP、無権限・別Originでアクセス | setup専用範囲以外拒否。Access/TLS/RP IDと公開経路の制限を観測 | I＋E | S,U |
 | `DLV-R5-03` | 初回登録キー発行・暗号化配送・有効期間 | 承認された受取公開鍵だけに引渡し、平文をログ・URL・artifactに記録せず、一度のみ消費 | I＋E | S,V |
-| `DLV-R5-04` | Ownerが正規のHTTPS UIからPasskey登録しclient確定 | Ownerは一人、Passkey・Web/iOS/内省clientが永続化。登録キー失効 | I＋E | S,U,Y |
+| `DLV-R5-04` | Ownerが正規のHTTPS UIからPasskey登録しclient確定 | Ownerは一人、Passkey・iOS/内省clientが永続化。登録キー失効 | I＋E | S,U,Y |
 | `DLV-R5-05` | 登録の重送・並行・期限切れ・途中失敗・再発行 | 二重Owner/Grantを生成せず、再発行は新承認・同一受取先/証拠の契約に従う | I＋H | S,V |
 | `DLV-R5-06` | 既存OwnerのDBを新規登録/Owner setupとして指定 | Owner・Secret・schemaは不変、setup再入場を拒否 | I＋H | S,Y |
 | `DLV-R5-07` | 登録完了後のprepare-activation、途中中断・再試行 | Owner/client/設定を照合、setup-only入口と公開ゲートを閉じ、通常API clean slotに戻す。FrontendとOwnerを保持 | I＋H＋E | S,Y |
@@ -174,7 +174,7 @@ STATEMENT: >>>
 | `DLV-R8-10` | 副保存先だけ失敗し、規定された独立mountの保全は成功 | 正本の許容条件に限り更新可能。失敗した転送・保存先を成功と偽装しない | I＋H | X,B |
 | `DLV-R8-11` | 必要なoff-VM保全・fingerprint検証が失敗 | Candidate起動禁止、旧Writer/公開を復旧し、失敗・不明runの記録を保持 | I＋H | X,B,K |
 | `DLV-R8-12` | 正常更新後のDB・history・Volume・Writer・Release観測 | schema変更なし、DB内容・データ永続性と新Digestのreadinessを確認 | H | X,K |
-| `DLV-R8-13` | Better Authの互換更新と同一Digest再適用 | Owner Session、署名鍵、schema、設定・clientを維持し、発行済みSessionを有効に保つ | I＋H | Y,K |
+| `DLV-R8-13` | Better Authの互換更新と同一Digest再適用 | 互換更新ではOwner Session、schema、認証secret、設定・clientを維持し、発行済みSessionを有効に保つ。Opaque/Cookieへの非互換設計変更は通常互換更新として扱わない | I＋H | Y,K |
 | `DLV-R8-14` | 候補起動・readiness失敗、旧Writerは健全 | 旧Digest/Quadlet/release/Ownerを復旧し、Candidateを公開しない | H | X,Y,K |
 | `DLV-R8-15` | durable pending作成後のcontroller SIGKILL、再実行 | 同じ記録と実状態に基づき再開/切戻し。pending解消、Writer/DB保持、新規更新を混入させない | I＋H | X,R,K |
 | `DLV-R8-16` | 同一source・digest・対象・intentの重複通知/並行起動 | 同じ承認済み対象への副作用は高々1回。失敗後の正規再試行は許す | L＋I＋H | P,A |
