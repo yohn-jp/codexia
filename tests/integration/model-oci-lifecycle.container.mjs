@@ -283,7 +283,7 @@ async function assertOwnerAuthorization() {
   const anonymous = await fetch(API_ORIGIN + "/api/session", { redirect: "error" });
   assert.equal(anonymous.status, 401, "the protected API must deny anonymous requests");
   await anonymous.arrayBuffer();
-  assert.deepEqual(await api("/api/session"), { authenticated: true, authorScope: "owner" });
+  assert.deepEqual(await api("/api/session"), { authenticated: true, ownerId: OWNER_SUBJECT, authorScope: "owner" });
 }
 
 const projectPath = "/api/projects/" + encodeURIComponent(PROJECT_ID);
