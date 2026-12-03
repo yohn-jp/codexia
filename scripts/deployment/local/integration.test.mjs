@@ -11,7 +11,8 @@ import { zipOf } from '../engine/zip-fixture.mjs';
 import { readArtifactFiles } from '../../ci/evidence/artifact-zip.mjs';
 import { runDeployment } from '../engine/run.mjs';
 import { withHostLock, hostLockFree } from '../engine/lock.mjs';
-import { changeInfrastructure, importObservedResources, withPrivateDirectory } from '../engine/tofu.mjs';
+import { changeInfrastructure, importObservedResources, readSensitiveOutputs, withPrivateDirectory } from '../engine/tofu.mjs';
+import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
 import { ansibleRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from '../engine/ports.mjs';
 import { planFromObservations } from '../preflight/observe.mjs';
 import { createGrantApprover } from './approvals.mjs';
@@ -362,5 +363,109 @@ test('R5 end to end: initial Frontend publication, re-observation, a separate re
     assert.equal(calls.at(-1).vars.codexia_owner_setup_operation, 'owner-setup');
     assert.equal(s.readWorld().host.database.ownerSetupCheckpoint.encryptedHandoffPresent, true);
     assert.ok(hostLockFree(s.state));
+  } finally { s.cleanup(); }
+});
+
+// ---- Adopting an existing Cloudflare Tunnel (R4): base → settle → import → connector, with the real engine functions ----
+// Real: session, engine (Admission, Preflight, host lock, settle), Cloudflare observer, OpenTofu import/plan/output
+// transactions and the connector installation. Substituted at the process boundary: `ansible-playbook`, `tofu` (a stateful
+// stand-in keeping its State in the working directory) and the Cloudflare REST API (a fake `fetch`).
+const adoptRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../../');
+const adoptJson = name => JSON.parse(fs.readFileSync(path.join(adoptRoot, 'deploy/cloudflare', `${name}.json`), 'utf8'));
+const ADOPT = { account: 'a'.repeat(32), zone: 'b'.repeat(32), tunnel: '11111111-2222-4333-8444-555555555555', author: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+  product: 'codexia.example.test', management: 'ssh.example.test', repo: 1450072993 };
+
+function existingCloudflareWorld() {
+  const probes = adoptJson('identity-probes'); const publics = adoptJson('public-protocol-paths'); const ui = adoptJson('ui-routes');
+  const cname = { type: 'CNAME', content: `${ADOPT.tunnel}.cfargotunnel.com`, proxied: true };
+  const apps = [{ id: 'app-product', domain: ADOPT.product, type: 'self_hosted' }, { id: 'app-management', domain: ADOPT.management, type: 'self_hosted' },
+    ...Object.keys(probes).map(key => ({ id: `app-probe-${key}`, domain: `${ADOPT.product}${probes[key].path}`, type: 'self_hosted' })),
+    ...Object.keys(publics).map(key => ({ id: `app-public-${key}`, domain: `${ADOPT.product}${publics[key].path}`, type: 'self_hosted' }))];
+  const routes = [...ui.routes.map(item => ({ script: 'codexia-frontend', pattern: `${ADOPT.product}${item}` })),
+    ...ui.originRoutes.map(item => ({ script: null, pattern: `${ADOPT.product}${item}` }))].map((route, index) => ({ id: `route-${index}`, ...route }));
+  return { tunnels: [{ id: ADOPT.tunnel, name: 'codexia', config_src: 'cloudflare', deleted_at: null }], tags: [{ name: `codexia-${ADOPT.repo}` }],
+    policies: [{ id: 'pol-probe', name: `Codexia ${ADOPT.repo} identity-probe` }, { id: 'pol-ssh', name: `Codexia SSH (${ADOPT.repo})` },
+      { id: 'pol-public', name: `Codexia ${ADOPT.repo} public-protocol` }, { id: ADOPT.author, name: 'Shared author policy' }],
+    apps, workers: [{ id: 'worker-1', name: 'codexia-frontend', subdomain: { enabled: false, previews_enabled: false } }], routes,
+    tokens: [{ id: 'tok-probe', name: `codexia-${ADOPT.repo}-probe` }],
+    dns: { [ADOPT.product]: [{ id: 'dns-product', name: ADOPT.product, ...cname }], [ADOPT.management]: [{ id: 'dns-management', name: ADOPT.management, ...cname }] } };
+}
+
+const adoptFetch = data => async url => {
+  const u = new URL(url); const p = u.pathname.replace('/client/v4', '');
+  const body = items => new Response(JSON.stringify({ success: true, errors: [], messages: [], result: items, result_info: { page: 1, total_pages: 1 } }), { status: 200, headers: { 'content-type': 'application/json' } });
+  const map = { [`/accounts/${ADOPT.account}/cfd_tunnel`]: data.tunnels, [`/accounts/${ADOPT.account}/access/tags`]: data.tags, [`/accounts/${ADOPT.account}/access/policies`]: data.policies,
+    [`/accounts/${ADOPT.account}/access/apps`]: data.apps, [`/accounts/${ADOPT.account}/workers/workers`]: data.workers, [`/accounts/${ADOPT.account}/access/service_tokens`]: data.tokens,
+    [`/zones/${ADOPT.zone}/workers/routes`]: data.routes };
+  if (p in map) return body(map[p]);
+  if (p === `/zones/${ADOPT.zone}/dns_records`) return body(data.dns[u.searchParams.get('name')] ?? []);
+  return new Response('{}', { status: 404 });
+};
+
+const statefulTofu = `#!/usr/bin/env node
+const fs = require('node:fs');
+const cwd = process.cwd(); const args = process.argv.slice(2); const file = cwd + '/fake-state.json';
+const read = () => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { serial: 0, resources: [] });
+fs.appendFileSync(cwd + '/tofu.log', args.join(' ') + '\\n');
+if (args[0] === 'init') process.exit(0);
+if (args[0] === 'state' && args[1] === 'pull') { const state = read(); process.stdout.write(state.resources.length ? JSON.stringify({ ...state, serial: state.serial || 1 }) : ''); process.exit(0); }
+if (args[0] === 'import') {
+  const [address, id] = args.slice(-2); const match = /^([a-z0-9_]+)\\.([A-Za-z0-9_-]+)(?:\\["(.*)"\\])?$/.exec(address); const state = read();
+  state.resources.push({ mode: 'managed', type: match[1], name: match[2], instances: [{ ...(match[3] === undefined ? {} : { index_key: match[3] }), attributes: { id: id.split('/').at(-1) } }] });
+  fs.writeFileSync(file, JSON.stringify(state)); process.exit(0);
+}
+if (args[0] === 'plan') process.exit(0);
+if (args[0] === 'output') { process.stdout.write(fs.readFileSync(cwd + '/outputs.json', 'utf8')); process.exit(0); }
+process.exit(1);
+`;
+
+test('adopting an existing Tunnel: base → settle → approved import of the observed resources → connector from the State credential, through the real engine', async () => {
+  const s = scenario('r4');
+  try {
+    const home = path.join(s.dir, 'home'); const creds = path.join(home, '.config/codexia-opentofu');
+    fs.mkdirSync(creds, { recursive: true, mode: 0o700 });
+    for (const name of ['state.pgpass', 'state.passphrase']) fs.writeFileSync(path.join(creds, name), 'secret\n', { mode: 0o600 });
+    const work = path.join(s.dir, 'hcl'); fs.mkdirSync(work);
+    const tofuBinary = path.join(work, 'tofu'); fs.writeFileSync(tofuBinary, statefulTofu, { mode: 0o700 });
+    fs.writeFileSync(path.join(work, 'outputs.json'), JSON.stringify({ tunnel_id: { value: ADOPT.tunnel }, tunnel_token: { value: 'tunnel-secret-token' },
+      service_token_credentials: { value: { probe: { client_id: 'probe-id', client_secret: 'probe-secret' } } } }));
+    const world = existingCloudflareWorld();
+    const variables = { repository_id: ADOPT.repo, author_policy_id: ADOPT.author, product_hostname: ADOPT.product, management_hostname: ADOPT.management,
+      tunnel_name: 'codexia', worker_name: 'codexia-frontend', service_token_purposes: ['probe'] };
+    const contract = loadContract();
+    const config = { serviceHome: home, socketDirectory: '/run/pg', cliConfigFile: path.join(work, 'cli.tfrc'), tofuBinary, workingDirectory: work };
+    s.deps.cloudflare.select = async () => ({ accountId: ADOPT.account, zoneId: ADOPT.zone });
+    s.deps.infrastructure = { variables: {}, contract, prepare: async () => {}, config: token => ({ ...config, token }),
+      connectorPin: { version: '2026.11.0', sha256: h('1'), unitSha256: h('2') },
+      observer: token => ({ observe: createCloudflareObserver({ token, fetch: adoptFetch(world), contract, hcl: { directory: path.join(adoptRoot, 'deploy/opentofu/cloudflare') }, variables }).observe,
+        plannedImports: ({ observation, state }) => plannedImports({ observation, state, contract }) }) };
+    s.deps.rememberProbe = probe => { s.probe = probe; };
+    s.deps.engine = { ...s.deps.engine, readSensitiveOutputs };
+    const approvals = [];
+    s.deps.ui.approve = async request => { approvals.push(request); return true; };
+    const status = await runLocalBootstrap({ command: 'run', deps: s.deps });
+    assert.equal(status, EXIT.OK, s.notices.join('\n'));
+    // base then connector, in order; the connector runs under the host lock with the State's credential, delivered by file
+    assert.deepEqual(s.calls().map(call => call.stage), ['bootstrap', 'connector']);
+    assert.equal(s.calls()[1].locked, true);
+    assert.equal(s.calls()[1].vars.codexia_connector_token, 'tunnel-secret-token');
+    assert.deepEqual(s.probe, { clientId: 'probe-id', clientSecret: 'probe-secret' });
+    // the import is its own approval, bound to exactly the observed resources, and every one was imported through `tofu import`
+    assert.deepEqual(approvals.map(request => request.id), ['r4', 'cloudflare-adopt', 'connector-install']);
+    const adopt = approvals.find(request => request.id === 'cloudflare-adopt');
+    assert.ok(adopt.binding.imports.some(item => item.includes(ADOPT.tunnel)));
+    const log = fs.readFileSync(path.join(work, 'tofu.log'), 'utf8').split('\n').filter(Boolean);
+    const imported = log.filter(line => line.startsWith('import'));
+    assert.equal(imported.length, adopt.binding.imports.length);
+    assert.ok(imported.some(line => line.endsWith(`${ADOPT.account}/${ADOPT.tunnel}`)));
+    assert.ok(log.some(line => line.startsWith('plan')), 'the residual difference is planned (and found converged)');
+    assert.ok(!log.some(line => line.startsWith('apply')), 'adopting existing resources applies nothing');
+    assert.doesNotMatch(log.join('\n'), /tunnel-secret-token/u);
+    assert.ok(hostLockFree(s.state));
+    // a rerun converges: nothing is imported again
+    s.deps.ui.approve = async request => { approvals.push(request); return false; };
+    const before = log.filter(line => line.startsWith('import')).length;
+    await runLocalBootstrap({ command: 'run', deps: s.deps });
+    assert.equal(fs.readFileSync(path.join(work, 'tofu.log'), 'utf8').split('\n').filter(line => line.startsWith('import')).length, before);
   } finally { s.cleanup(); }
 });
