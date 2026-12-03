@@ -110,6 +110,8 @@ jobs:
           POSTGRES_DB: codexia_test
           POSTGRES_USER: codexia
           POSTGRES_PASSWORD: codexia
+        ports:
+          - '127.0.0.1:5432:5432'
         options: >-
           --health-cmd "pg_isready -U codexia -d codexia_test"
           --health-interval 5s
@@ -120,10 +122,54 @@ jobs:
       matrix:
         include: ${{ fromJSON(inputs.browser) }}
     steps:
+      - name: Bind canonical PostgreSQL fixture name to loopback
+        shell: bash
+        run: |
+          set -euo pipefail
+          if existing="$(getent ahosts postgres)"; then
+            test "$(printf '%s\n' "$existing" | awk '{print $1}' | sort -u)" = 127.0.0.1
+          else
+            printf '127.0.0.1 postgres\n' | sudo tee -a /etc/hosts >/dev/null
+          fi
+          test "$(getent ahosts postgres | awk '{print $1}' | sort -u)" = 127.0.0.1
       - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - name: Install pinned ORAS
+        shell: bash
+        run: bash scripts/ci/browser/install-oras.sh "$RUNNER_TEMP/oras"
+      - name: Pull pinned Chromium SquashFS OCI artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE_REFERENCE: ghcr.io/yohn-jp/codexia/chromium-squashfs@sha256:96805bbd96fedc1e60df0db2b9e08b02fafd3e828e633832ea93e11862a66219
+        run: |
+          set -euo pipefail
+          auth="$(mktemp -d)"
+          trap 'rm -rf "$auth"' EXIT
+          mkdir "$RUNNER_TEMP/chromium-input"
+          started="$(date +%s%N)"
+          printf '%s' "$GH_TOKEN" | docker --config "$auth" login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          timeout 60s "$RUNNER_TEMP/oras/oras" pull --registry-config "$auth/config.json" --output "$RUNNER_TEMP/chromium-input" "$BUNDLE_REFERENCE"
+          finished="$(date +%s%N)"
+          awk -v start="$started" -v end="$finished" -v bytes="$(stat -c %s "$RUNNER_TEMP/chromium-input/chromium.squashfs")" 'BEGIN { printf "SQUASHFS_TRANSFER seconds=%.6f bytes=%s\n", (end-start)/1e9, bytes }'
+          echo "CODEXIA_CHROMIUM_SQUASHFS_REFERENCE=$BUNDLE_REFERENCE" >> "$GITHUB_ENV"
+      - name: Verify and mount read-only Chromium SquashFS
+        shell: bash
+        env:
+          EXPECTED_DIGEST: 794ab85bfcd72b1154fa8d07f7a904ff37e2bb6f7c536ce13e7f43c761202d5f
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          image="$RUNNER_TEMP/chromium-input/chromium.squashfs"
+          test -f "$image" && test ! -L "$image"
+          printf '%s  %s\n' "$EXPECTED_DIGEST" "$image" | sha256sum --check --strict
+          mkdir "$RUNNER_TEMP/chromium-mounted"
+          sudo mount -t squashfs -o loop,ro,nodev,nosuid "$image" "$RUNNER_TEMP/chromium-mounted"
+          echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/chromium-mounted" >> "$GITHUB_ENV"
+          echo "CODEXIA_CHROMIUM_SQUASHFS_SHA256=$EXPECTED_DIGEST" >> "$GITHUB_ENV"
+          findmnt --mountpoint "$RUNNER_TEMP/chromium-mounted"
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: 24.22.3
@@ -242,14 +288,14 @@ jobs:
             !${{ runner.temp }}/ci-evidence/browser-${{ matrix.group }}/requirements-trace/strictdoc/json/**
           if-no-files-found: ignore
           retention-days: 7
-    # All browser lanes use the Git-capable immutable Chromium Ubuntu image.
-    container:
-      # Project-owned test toolchain, shared by all deployment repositories.
-      image: ghcr.io/yohn-jp/codexia/playwright-ubuntu-chromium@sha256:d11b4fa1128d937fcda9dd0106d138b65c3e72cbad07d4801547aa66fc1c4725
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
-      options: --init --ipc=host
+      - name: Unmount Chromium SquashFS
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if mountpoint -q "$RUNNER_TEMP/chromium-mounted"; then
+            sudo umount "$RUNNER_TEMP/chromium-mounted"
+          fi
     env:
       CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       CODEXIA_CI_BROWSER_GROUP: ${{ matrix.group }}

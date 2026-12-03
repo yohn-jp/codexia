@@ -4,11 +4,15 @@ on:
     paths:
       - .github/docker/playwright-ubuntu-minimal.Dockerfile
       - .github/workflows/playwright-image-variants.yml
+      - scripts/ci/browser/publish-squashfs.sh
+      - scripts/ci/browser/install-oras.sh
   push:
     branches: [main]
     paths:
       - .github/docker/playwright-ubuntu-minimal.Dockerfile
       - .github/workflows/playwright-image-variants.yml
+      - scripts/ci/browser/publish-squashfs.sh
+      - scripts/ci/browser/install-oras.sh
   workflow_dispatch:
 permissions:
   contents: read
@@ -85,3 +89,11 @@ jobs:
             echo "\`$image@$digest\`"
             echo 'Source Playwright: 1.65.1; platform linux/amd64'
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish Chromium SquashFS OCI artifact
+        if: github.repository == 'yohn-jp/codexia' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          digest="$(jq -r '."containerimage.digest" // empty' "$RUNNER_TEMP/chromium.json")"
+          bash scripts/ci/browser/publish-squashfs.sh "ghcr.io/yohn-jp/codexia/playwright-ubuntu-chromium@$digest"
