@@ -280,7 +280,7 @@ STATEMENT: >>>
 
 **サーバー側のOAuth失効は未検証。** `cf auth logout` と `auth whoami` の成功は、ローカル資格が消えたことしか示さない（logoutは失効要求を送るが応答を検査しない）。Account API Tokenの `verify` もOAuthグラントの失効を示さない。公式機能でサーバー側失効を証明できないため、これを成功とはみなさず、SIGKILL後の残骸削除時にも「サーバー側失効は未検証」と通知する。Account API Tokenの失効と `verify` による確認は従来どおり行う。実Cloudflareでの失効確認、実VM上のtmpfs・swap実測、cfの `auth login` 実行は**Phase Fの受入項目**であり、この工程では実測していない。
 
-**終了契約（中断・失敗・正常終了で共通）。** 実装は `lifecycle.mjs`・`session.mjs`・`cloudflare-session.mjs`・`bootstrap.mjs` の既存構成で保証する。(1) 中断要求（SIGINT/SIGTERM/SIGHUP）で、まず**新規操作の開始を止める**（session・Cloudflare収束・connector配置・承認直後・配備開始前の各門で停止。承認待ちから復帰した操作も開始しない）。(2) 副作用のない待機は即時に終える: 承認待ち、cf準備（npm子プロセスをkill）、Device Flow（子プロセスをkill）、発行前後の読取り・verify。(3) 既に変更を始めた操作は殺さず**安全な終了点まで完了**させる: ホストlock下の配備transaction、実行中のToken作成（作成後はIDを追跡し失効対象にする）。配備が使うTokenと資格は完了まで失効・削除しない。(4) すべての子プロセスが終了した後にだけ、発行Tokenの失効、`cf auth logout`、tmpfs資格と作業領域の削除を行う。2回目の中断要求は待機を打ち切って後始末へ進む（継続中の配備操作がありうるがhost lockが保護する）。**発行Tokenの追跡と失効証明。** Tokenは作成応答のIDが判明した時点から追跡し、受取証・verify・get・delete・失効確認のどれが失敗しても終了時に再試行する。失効は、対象ID自身の状態（`disabled`/`expired`）、または形式が正しい認証済み一覧での不存在・非有効状態でのみ確認済みとする。空・不正・別IDの応答、401/403のstderr分類だけでは失効を証明せず、UNKNOWNとして成功表示しない。作成応答を失ってIDが不明な場合は名前での無断削除をせず、残存確認の結果と有限期限を通知する。
+**終了契約（中断・失敗・正常終了で共通）。** 実装は `lifecycle.mjs`・`session.mjs`・`cloudflare-session.mjs`・`bootstrap.mjs` の既存構成で保証する。(1) 中断要求（SIGINT/SIGTERM/SIGHUP）で、まず**新規操作の開始を止める**（session・Cloudflare収束・connector配置・承認直後・配備開始前の各門で停止。承認待ちから復帰した操作も開始しない）。(2) 副作用のない待機は即時に終える: 承認待ち、cf準備（npm子プロセスをkill）、Device Flow（子プロセスをkill）、発行前後の読取り・verify。(3) 既に変更を始めた操作は殺さず**安全な終了点まで完了**させる: ホストlock下の配備transaction、実行中のToken作成（作成後はIDを追跡し失効対象にする）。配備が使うTokenと資格は完了まで失効・削除しない。(4) すべての子プロセスが終了した後にだけ、発行Tokenの失効、`cf auth logout`、tmpfs資格と作業領域の削除を行う。2回目の中断要求は待機を打ち切って後始末へ進む（継続中の配備操作がありうるがhost lockが保護する）。**発行Tokenの追跡と失効証明。** Tokenは作成応答のIDが判明した時点から追跡し、受取証・verify・get・delete・失効確認のどれが失敗しても終了時に再試行する。失効は、対象ID自身の状態（`disabled`/`expired`）、または形式が正しい認証済み一覧での不存在・非有効状態でのみ確認済みとする。空・不正・別IDの応答、401/403のstderr分類だけでは失効を証明せず、UNKNOWNとして成功表示しない。作成応答を失ってIDが不明な場合は名前での無断削除をせず、残存確認の結果と有限期限を通知する。配備結果と後始末結果を区別して報告し、失効確認不能・資格領域の削除不能を成功終了に集約しない。失敗・中断は保持し、正常な段階実行でも後始末を確認できなければ終了コード3（不明）とする。
 
 **観測用Tokenの権限。** 初回の実観測（`cloudflare-observer.mjs`）は、Tunnel一覧、Access tags・policies・applications・service tokens、Worker一覧、Zoneのworkers routesとDNS recordsをGETする。用途別の観測roleは、これらすべてに対応する**Read系グループだけ**（Account: `Cloudflare One Connector: cloudflared Read`・`Access Apps and Policies Read`・`Access Tags Read`・`Access Service Tokens Read`・`Workers Scripts Read`、Zone: `DNS Read`・`Workers Routes Read`）を持つ。Write系での代用はしない。グループ名は運用者が実測したcatalogの名称（`evidence/deployment/LOCAL-BOOTSTRAP-CLOUDFLARE.md`）で、この環境では公式API仕様ページを読めなかったため、各endpointの受理グループとの照合は**Phase Fの受入項目（未検証）**。テストは、実sessionが発行したTokenの権限に応じて模擬RESTが許可・403を返し、実session→実observer→初回R4判定が成立すること、endpoint群のどれか1つを欠くと計画前に停止することを示す。なお、infrastructure roleの `Cloudflare Tunnel Write` などは実測catalogの名称（例: `Cloudflare One Connector: cloudflared Write`）と一致せず、実環境では解決に失敗して止まる（fail closed）可能性がある。名称の確定はPhase Fの権限受入で行う。
 
@@ -614,7 +614,7 @@ STATEMENT: >>>
 
 | 対象 | 公式 API / 責務 |
 | --- | --- |
-| Account API Token | `GET /accounts/{account_id}/tokens/permission_groups`、`POST /accounts/{account_id}/tokens`。用途別（観測用 Read・インフラ変更用）に発行し、scope・有限期限・metadata・実アクセスを検証。終了時に発行した全 Token を失効し、確認できないものは未知として報告する |
+| Account API Token | `GET /accounts/{account_id}/tokens/permission_groups`、`POST /accounts/{account_id}/tokens`。用途別（観測用 Read・インフラ変更用・Worker 公開用）に発行し、scope・有限期限・metadata・実アクセスを検証。終了時に発行した全 Token を失効し、確認できないものは未知として報告する。Worker 公開用資格は承認済みの公開段階でだけ取得し、観測・計画では取得しない |
 | Access Service Token | OpenTofu が `service_token_purposes` に従い発行（初回は probe のみ）。資格は承認済み State の output だけから読み、画面・argv・環境変数・ファイルに出さない。State に output がない場合は無断で再発行せず停止し、承認付きのローテーションを案内する。既存有効 token の無断失効や広範な policy 付与は禁止 |
 | Tunnel connector | 承認済み State の output（`tunnel_token`）を 0600 の一時ファイル経由で Ansible の connector 段階へ渡す。既存 connector token を無断 rotation しない |
 
@@ -622,7 +622,7 @@ Codexia 固有の Cloudflare edge 資源（単一 remotely managed Tunnel と in
 
 `doctor` / `plan` は変更を一切行わない。`run` は認定 source と owner/repo ID、account/zone、正確な hostname/path、既存 resource ID/AUD を照合し、具体的な差分（秘密値は伏せる）を表示して本人の承認を得た後に OpenTofu を実行する。承認は対象と保存 Plan の digest に拘束し、lock 下の再計算で不一致なら何も適用しない。宣言された Codexia 専用 Access application と専用 policy は所望状態に一致させる。専用 policy は repository ID から導出した宣言名で識別し、既存 application に紐づく別 policy は専用 policy と誤認しない。対象 application の policy 関連付けは宣言内容に置換し、不要な関連付けだけを外す。宣言外の policy 本体と Service Token は変更・削除しない。対象の重複や所有先が特定できない場合は安全停止する。差分適用後は API 応答と独立した再読取り・実アクセスを確認する。既存 Tunnel/Access app/Worker の ID、AUD、既存 version と有効資格、他サービスの route を維持し、全面再作成しない。管理 DNS/ingress は専用 Access が有効な状態で接続し、製品の公開は独立 gate と既存 R5/R6/R8 admission に従う。OAuth/MCP Bypass は既存の exact-path のみ、runtime 受入後に限り有効化し、解除時は先に origin の Access JWT 検証を復帰する。Worker routes と scriptless exclusions は既存契約を維持する。
 
-旧 Terraform CLI の構成・provider lock・tfvars・初回 Worker version 用 module、cf による独自構成収束、Terraform を使う旧 release/CI/検証・運用経路は Phase E までに撤去した。通常のリリースは既存 Wrangler を維持する。未配備 Worker の初回 version は既存 protected Frontend release が公式 Worker Versions/Assets API 等で未配備のまま作成し、認定資産・`_headers`/`_redirects`・tag・version ID・未配備状態を照合してから既存 admission で昇格する。初回 upload のための `wrangler deploy` による即時公開は不可。固定 cf の schema、必要 grant、作成・更新・再実行の挙動、既存資源の ID/AUD 維持、拒否と中断後の再開、認定前に公開されない初回 version は Phase F で対象 owner が承認した既存環境で検証する。未検証事項を合格にせず、統合実サービス受入・CI 認定が成功するまで正式公開しない。
+旧 Terraform CLI の構成・provider lock・tfvars・初回 Worker version 用 module、cf による独自構成収束、Terraform を使う旧 release/CI/検証・運用経路は Phase E までに撤去した。ローカル R5・R8 の Frontend 公開は共通 Deployment Engine が認定 archive を公式 Worker Versions/Assets API へ直接渡す。後続 Actions の既存 Wrangler 経路は同じ公開・認定境界に従う。未配備 Worker の初回 version は共通 Engine の正規公開処理が未配備のまま作成し、認定資産・`_headers`/`_redirects`・tag・version ID・未配備状態を照合してから既存 admission で昇格する。初回 upload のための `wrangler deploy` による即時公開は不可。固定 cf の schema、必要 grant、作成・更新・再実行の挙動、既存資源の ID/AUD 維持、拒否と中断後の再開、認定前に公開されない初回 version は Phase F で対象 owner が承認した既存環境で検証する。未検証事項を合格にせず、統合実サービス受入・CI 認定が成功するまで正式公開しない。
 
 token 自動発行と policy 許可を両立するため、公式の `service_token_tag` selector による repository ID・用途を一つの tag value に結合した完全一致方式を用いる。個別 tag の複数 Include による OR 認可で scope を広げない。管理 app は bootstrap と production の各完全一致値に限定し、製品 probe は別の値と policy に限定する。tag を作成・付替え可能な主体がその認可を与え得ることを考慮し、任意 token、account 共通タグ、any-valid-token、作者 Allow、Bypass を管理アプリに許可しない。tag key は `codexia-scope` で、用途は `probe`・`ssh_bootstrap`・`ssh_production` である。複数 include による OR 拡大がないこと、別 repo/別用途 token の拒否、権限グループの必要十分性は Phase F の実受入で実証する。存在・一致・アクセスを実観測してから次へ進む。
 
@@ -810,7 +810,7 @@ STATEMENT: >>>
 - State欠損、暗号化鍵喪失、存在済み資源、新規資源、重複/同名/別owner候補、作成結果不明、戻り値Secret再取得不可の各ケースで、同一ID/AUDの採用または fail closed が成立。
 - R4〜R6をActions/GitHub App/Environmentなしで実証する。R8ローカルで同じ共通Preflight・Ansible・host lock・rollbackを実行し、後続Actionsも同一処理を起動できることをその復旧時に検証する。初期化/復旧、owner不変、公開gate、reboot/中断/再開、R5 Passkey、R6承認を実証する。
 - exact-sourceのFull成果物の取得・認定検証、環境非依存Frontendと配備時identityの検証を実証する。Actions復旧時はService Tokenの発行・import・rotation/replaceとEnvironment Secrets登録・疎通・旧資格失効を実証する。
-- 実環境の操作は対象ownerの承認に従い、本番tokenや資源をレビュー専用の確認で勝手に更新しない。全ゲート未成立なら設計正本と実装の不一致を報告し、正式運用・既存経路撤去は不可。
+- 実環境の操作は対象ownerの承認に従い、本番tokenや資源をレビュー専用の確認で勝手に更新しない。全ゲート未成立なら設計正本と実装の不一致を報告し、正式運用・正式リリースを保留する。旧 CLI は撤去済みであり、復活させない。
 <<<
 
 [[/SECTION]]
@@ -877,7 +877,7 @@ STATEMENT: >>>
 - C〜D（共通配備経路・ローカルBootstrap）：既存Ansible host → secrets → base、systemd/Quadlet、read-onlyルートのsecret mount、host lock → State lock、資格情報の寿命・消去を実装し、利用可能な隔離環境で検証する。cfの固定は承認記録（RC例外・tmpfs限定のOAuth一時平文保存）に基づくが、**承認は供給網検証の代替ではない**。npm registry署名・provenance署名と発行者identity・Sigstore/Rekor/TUF の検証が成立しない限りcfを起動しない（`npm audit signatures` を実行時に必須とし、失敗・未確立は fail closed）。ネットワーク到達可能なCIでの `npm audit signatures` 実行証跡をPRに残す。
 - F（総合受入）：Ubuntu 26.04 x86-64専用VM、Podman 5系、systemd/Quadlet、read-only secret mount、Ansible実適用、PostgreSQL 17の実Unix Socket・排他・復旧、別の有効Token＋一致Tag、複数includeのOR拡大がないこと、権限グループの必要十分性、Import後のno-op、Secret不復元時の個別rotation、実SSH/Tunnel接続、製品認証を実測する。実装工程で取得した同等の証拠は再利用する。
 
-技術成立性の確認は正式運用の承認ではない。後続工程の検証をAの着手・完了条件に逆流させない。旧経路の撤去は代替経路の適格性確認後に限り、未了の受入ゲートがある状態で正式運用へ移行しない。実施不能項目はBLOCKEDとして保持する。
+技術成立性の確認は正式運用の承認ではない。後続工程の検証をAの着手・完了条件に逆流させない。旧 CLI の撤去と代替経路の実サービス受入は区別する。未了の受入ゲートがある状態で正式運用・正式リリースへ移行せず、旧経路を復活させない。実施不能項目はBLOCKEDとして保持する。
 
 `cf` の固定は[LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 依存規約]の「`beta`・release candidateを標準採用しない」の例外にあたる。運用者がPR 1145の最終判断で `1.0.0-rc.7`（安定版は公開されていない。実測した最新安定版 `0.15.0` には `accounts tokens delete --force`・`auth login --use-keyring`・provenance がない）を承認した。阻害条件は安定版の不在とRCが依存する `miniflare` のbeta、解消条件は安定版が必要機能とprovenanceを備えた時点での置換とする。
 <<<
