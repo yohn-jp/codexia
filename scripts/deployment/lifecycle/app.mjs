@@ -139,13 +139,32 @@ function validateImageIdentity(identity, expectedSha) {
   check(Number.isSafeInteger(identity.persistenceFormat) && identity.persistenceFormat > 0, 'Backend persistence format is invalid');
   return identity;
 }
+/**
+ * A single GitHub Actions inventory read can exceed its 15s request timeout.
+ * Retry only the read's timeout (not 401/403, malformed inventory or failed producer)
+ * inside the existing exact-source wait; retain the overall deadline and evidence checks.
+ */
+export async function readBackendInventoryWithTimeoutRetry(read, { pause = delay, retries = 2 } = {}) {
+  let timeouts = 0;
+  for (;;) {
+    try { return await read(); }
+    catch (error) {
+      const timedOut = error?.name === 'TimeoutError' || error?.cause?.name === 'TimeoutError';
+      if (!timedOut || timeouts >= retries) throw error;
+      timeouts++;
+      await pause(2_000);
+    }
+  }
+}
+
 async function waitForExactSourceBackendRun() {
   const context = target();
   const { owner, repo } = context;
   const deadline = Date.now() + 45 * 60_000;
   while (Date.now() < deadline) {
-    const workflowRuns = await paginateActionsInventory(octokit(), octokit().rest.actions.listWorkflowRunsForRepo,
-      { owner, repo, head_sha: sourceSha }, 'workflow_runs');
+    const workflowRuns = await readBackendInventoryWithTimeoutRetry(() =>
+      paginateActionsInventory(octokit(), octokit().rest.actions.listWorkflowRunsForRepo,
+        { owner, repo, head_sha: sourceSha }, 'workflow_runs'));
     const acceptedEvents = env.GITHUB_EVENT_NAME === 'pull_request' ? ['pull_request'] : ['pull_request', 'workflow_run'];
     const matches = workflowRuns.filter(run => run?.path === '.github/workflows/backend-release.yml' &&
       acceptedEvents.includes(run.event) && run.head_sha === sourceSha && matchesRunRepository(run, context, { sameHead: run.event !== 'pull_request' }) &&
