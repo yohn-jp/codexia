@@ -37,6 +37,7 @@ export const hostFs = Object.freeze({
   readdir: (/** @type {string} */ directory) => fs.readdirSync(directory),
   mkdir: (/** @type {string} */ directory, /** @type {fs.MakeDirectoryOptions} */ options) => fs.mkdirSync(directory, options),
   writeFile: (/** @type {string} */ file, /** @type {string} */ data, /** @type {fs.WriteFileOptions} */ options) => fs.writeFileSync(file, data, options),
+  rename: (/** @type {string} */ from, /** @type {string} */ to) => fs.renameSync(from, to),
   rm: (/** @type {string} */ target) => fs.rmSync(target, { recursive: true, force: true }),
   uid: () => process.getuid?.(),
   pid: () => process.pid,
@@ -133,17 +134,36 @@ function assertTreePrivate(directory, host, device) {
 }
 
 /**
- * Reads `/proc/<pid>/stat` start time (field 22); null when the process does not exist.
+ * Observes a process through `/proc/<pid>/stat`. Only ENOENT is a confirmed death; any other read or parse
+ * failure is `unknown` and must never be treated as dead.
  * @param {number} pid @param {typeof hostFs} host
+ * @returns {{ status: 'dead' } | { status: 'unknown' } | { status: 'alive', start: string }}
  */
-export function processStartTime(pid, host = hostFs) {
+export function processState(pid, host = hostFs) {
+  let text;
   try {
-    const text = host.readFile(`/proc/${pid}/stat`);
-    const fields = text.slice(text.lastIndexOf(')') + 2).split(' ');
-    return fields[19] ?? null;
-  } catch {
-    return null;
+    text = host.readFile(`/proc/${pid}/stat`);
+  } catch (error) {
+    return /** @type {any} */ (error)?.code === 'ENOENT' ? { status: 'dead' } : { status: 'unknown' };
   }
+  const start = text.slice(text.lastIndexOf(')') + 2).split(' ')[19];
+  return start && /^\d+$/.test(start) ? { status: 'alive', start } : { status: 'unknown' };
+}
+
+/**
+ * Decides whether a session directory is residue that may be deleted. Conservative: only a confirmed-dead
+ * owner process or a confirmed PID reuse (complete owner record with another start time) is residue.
+ * A live process that has not written its owner record yet (mkdir → owner window) is an initializing session.
+ * @param {string} entryPid pid encoded in the directory name
+ * @param {string | null} ownerText owner file content, null when absent
+ * @param {{ status: 'dead' } | { status: 'unknown' } | { status: 'alive', start: string }} state
+ */
+export function isResidue(entryPid, ownerText, state) {
+  if (state.status === 'dead') return true;
+  if (state.status === 'unknown') return false;
+  const record = ownerText === null ? null : /^(\d+) (\d+)\n$/.exec(ownerText);
+  if (!record) return false;
+  return record[1] !== entryPid || record[2] !== state.start;
 }
 
 /**
@@ -173,10 +193,10 @@ export function createCredentialStore({ env = process.env, fs: host = hostFs, no
     const dir = path.join(parent, entry);
     const info = host.lstat(dir);
     if (!info?.isDirectory() || info.isSymbolicLink() || info.uid !== host.uid()) continue;
+    /** @type {string | null} */
     let owner = null;
-    try { owner = host.readFile(path.join(dir, OWNER_FILE)).trim(); } catch { /* an unfinished session directory is residue */ }
-    const live = owner !== null && owner === `${match[1]} ${processStartTime(Number(match[1]), host)}`;
-    if (live) continue;
+    try { owner = host.readFile(path.join(dir, OWNER_FILE)); } catch { /* absent while the session initializes */ }
+    if (!isResidue(match[1], owner, processState(Number(match[1]), host))) continue;
     host.rm(dir);
     stale.push(entry);
   }
@@ -187,7 +207,11 @@ export function createCredentialStore({ env = process.env, fs: host = hostFs, no
   const pid = host.pid();
   const directory = path.join(parent, `s-${pid}-${randomBytes(8).toString('hex')}`);
   host.mkdir(directory, { mode: 0o700 });
-  host.writeFile(path.join(directory, OWNER_FILE), `${pid} ${processStartTime(pid, host)}\n`, { mode: 0o600 });
+  // The owner record appears atomically (write then rename), so a concurrent sweep sees either nothing or a complete record.
+  const self = processState(pid, host);
+  if (self.status !== 'alive') throw new CredentialStoreError('CRED_UNVERIFIABLE', '自プロセスの開始時刻を確認できません（fail closed）');
+  host.writeFile(path.join(directory, `${OWNER_FILE}.tmp`), `${pid} ${self.start}\n`, { mode: 0o600 });
+  host.rename(path.join(directory, `${OWNER_FILE}.tmp`), path.join(directory, OWNER_FILE));
   const device = Number(host.lstat(directory)?.dev);
   let removed = false;
 
