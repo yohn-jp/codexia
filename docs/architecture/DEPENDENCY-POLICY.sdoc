@@ -80,7 +80,7 @@ STATEMENT: >>>
 - **実行時・本番依存は各ワークスペースの `dependencies`、型・ビルド・テスト専用依存は `devDependencies` が正本**とする。Catalog名とフィールドを必ず対応させる。実行時利用のあるライブラリをキャッシュやバンドルサイズだけを理由にdevへ移動しない。型定義は原則devに保ち、Core/Full OCIの実配布閉包を別途検査する。
 - **実行時にマニフェストの依存宣言文字列をバージョン識別として利用する実装は、正規のパッケージメタデータ参照へ移行するまでCatalog化しない。** Catalog参照文字列が製品のAPI出力やモデルIDに混入してはならない。
 - 互換範囲が異なるpeer依存は、Catalogへの一律統合で契約を広げたり狭めたりしない。共通の候補がなく単一ワークスペースでしか利用されない依存や、`workspace:`・`file:`等のローカル参照は、必要性が認められる限り宣言元に保持する。
-- Catalog・manifest・lockfileは同時更新し、`pnpm install --frozen-lockfile`、workspace型検査、Core/Full実ビルド、API認証とDesktop E2E、OCIの本番依存閉包で整合性を検証する。DependabotのCatalog更新検知を維持し、Catalog導入により検証義務やリリース証拠を省略しない。独立したpnpm workspace（Edge／MCP conformance／公開ドキュメント生成）はroot Catalogの対象外とし、各workspace内の固定pnpm lockfileを維持する。
+- Catalog・manifest・lockfileは同時更新し、`pnpm install --frozen-lockfile`、workspace型検査、Core/Full実ビルド、API認証とDesktop E2E、OCIの本番依存閉包で整合性を検証する。DependabotのCatalog更新検知を維持し、Catalog導入により検証義務やリリース証拠を省略しない。独立したpnpm workspace（Edge／MCP conformance／公開ドキュメント生成）はroot Catalogの対象外とし、各workspace内の固定pnpm lockfileを維持する。 **初回BootstrapのCloudflare CLI `cf` はこのPRの移行対象外**とする。現行の独立npm lockfileと`npm audit signatures`は、pnpmによる代替が署名・Sigstore provenance・発行者identity・透明性ログを同等に検証する実測受入を満たすまで維持し、検証義務を省略しない。
 <<<
 
 [[/SECTION]]
