@@ -16,7 +16,7 @@ import { scriptedHost } from './credential-store.fixture.mjs';
 const ACCOUNT = 'a'.repeat(32); const ZONE = 'b'.repeat(32);
 export const catalog = () => ['Cloudflare Tunnel Write', 'Access: Apps and Policies Write', 'Access: Service Tokens Write', 'Workers Scripts Write', 'DNS Write', 'Workers Routes Write',
   'Workers Scripts Read', 'Workers Routes Read', 'Workers Editor', 'Cloudflare One Connector: cloudflared Read', 'Access Apps and Policies Read', 'Access Tags Read', 'Access Service Tokens Read', 'DNS Read'].map((name, i) => ({ id: (i + 1).toString(16).padStart(32, '0'), name, is_selectable: true,
-  scopes: /^DNS|Routes/.test(name) ? ['com.cloudflare.api.account.zone'] : ['com.cloudflare.api.account'] }));
+  scopes: /^(?:DNS|.*Routes)/.test(name) ? ['com.cloudflare.api.account.zone'] : ['com.cloudflare.api.account'] }));
 
 const fakeCf = ctl => `#!/usr/bin/env node
 const fs = require('node:fs');
@@ -121,7 +121,8 @@ export function rig({ holds = [], command = 'plan', approver, seamOverrides = ()
     createTerminalApprover: () => async request => { approvals.push(request.id); return terminal(request); },
     // The deployment transaction's process boundary: a real child the test holds until it releases it.
     runDeployment: async () => {
-      const child = spawn(process.execPath, ['-e', `const fs=require('fs');fs.writeFileSync(${JSON.stringify(path.join(ctl, 'deploy-started'))},String(process.pid));const t=setInterval(()=>{if(fs.existsSync(${JSON.stringify(path.join(ctl, 'deploy-release'))})){clearInterval(t);process.exit(0)}},10)`], { stdio: 'ignore' });
+      const holder = "const fs=require('fs');const [started,release]=process.argv.slice(1);fs.writeFileSync(started,String(process.pid));const t=setInterval(()=>{if(fs.existsSync(release)){clearInterval(t);process.exit(0)}},10)";
+      const child = spawn(process.execPath, ['-e', holder, path.join(ctl, 'deploy-started'), path.join(ctl, 'deploy-release')], { stdio: 'ignore' });
       children.push(child);
       await new Promise(resolve => child.on('close', resolve));
       fs.appendFileSync(path.join(ctl, 'events.log'), 'deployment-finished\n');

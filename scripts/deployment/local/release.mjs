@@ -188,12 +188,18 @@ export function readReleaseDirectory(directory) {
   for (const name of fs.readdirSync(directory)) {
     if (!FILE_NAME.test(name)) fail('RELEASE_FILE_INVALID', 'Release に想定外の名前のファイルがある');
     const file = path.join(directory, name);
-    const entry = fs.lstatSync(file);
-    if (!entry.isFile()) fail('RELEASE_FILE_INVALID', 'Release に通常ファイル以外（symlink・ディレクトリ）が含まれる');
-    const limit = sizeLimit(name);
-    if (entry.size > limit) fail('RELEASE_FILE_INVALID', 'Release のファイルがサイズ上限を超える');
-    const bytes = fs.readFileSync(file);
-    if (bytes.length > limit) fail('RELEASE_FILE_INVALID', 'Release のファイルがサイズ上限を超える');
+    // One descriptor for the type, size and content checks; a symlink fails to open instead of being followed.
+    let descriptor;
+    try { descriptor = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW); } catch { fail('RELEASE_FILE_INVALID', 'Release に通常ファイル以外（symlink・ディレクトリ）が含まれる'); }
+    let bytes;
+    try {
+      const entry = fs.fstatSync(descriptor);
+      if (!entry.isFile()) fail('RELEASE_FILE_INVALID', 'Release に通常ファイル以外（symlink・ディレクトリ）が含まれる');
+      const limit = sizeLimit(name);
+      if (entry.size > limit) fail('RELEASE_FILE_INVALID', 'Release のファイルがサイズ上限を超える');
+      bytes = fs.readFileSync(descriptor);
+      if (bytes.length > limit) fail('RELEASE_FILE_INVALID', 'Release のファイルがサイズ上限を超える');
+    } finally { fs.closeSync(descriptor); }
     files.set(name, bytes);
   }
   if (!files.has(BOOTSTRAP_RELEASE_MANIFEST)) fail('RELEASE_FILE_INVALID', `${BOOTSTRAP_RELEASE_MANIFEST} が Release にない`);
