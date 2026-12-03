@@ -35,6 +35,11 @@ function defaultCatalog() {
     ['DNS Write', ['com.cloudflare.api.account.zone']],
     ['Workers Routes Write', ['com.cloudflare.api.account.zone']],
     ['Workers Scripts Read', ['com.cloudflare.api.account']],
+    ['Cloudflare One Connector: cloudflared Read', ['com.cloudflare.api.account']],
+    ['Access Apps and Policies Read', ['com.cloudflare.api.account']],
+    ['Access Tags Read', ['com.cloudflare.api.account']],
+    ['Access Service Tokens Read', ['com.cloudflare.api.account']],
+    ['DNS Read', ['com.cloudflare.api.account.zone']],
     ['Workers Routes Read', ['com.cloudflare.api.account.zone']],
     ['Workers Editor', ['com.cloudflare.api.account']],
   ].map(([name, scopes], i) => ({ id: hex32(i + 1), name: /** @type {string} */ (name), scopes: /** @type {string[]} */ (scopes), is_selectable: true }));
