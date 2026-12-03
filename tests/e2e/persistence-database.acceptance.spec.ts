@@ -62,7 +62,9 @@ preparedAuthorTest('preserves unsent Knowledge forms per node while switching A 
   const detail = page.getByRole('region', { name: 'Knowledge詳細' });
   const relationTarget = detail.locator('form.kci__form--relation select');
   const assertionStatement = detail.getByRole('textbox', { name: '命題', exact: true });
-  const assertionModality = detail.locator('section[aria-labelledby="kci-assertions-heading"] form select');
+  const assertionModality = detail
+    .getByRole('region', { name: '保存済み命題', exact: true })
+    .getByRole('combobox', { name: '種別', exact: true });
   const selectNode = async (name: string) => {
     const row = browse.locator('li').filter({ hasText: name });
     await expect(row).toHaveCount(1);
@@ -562,7 +564,7 @@ test('Knowledge browse searches literal aliases and pages the same project at wi
   await expect(targetSelect.locator(`option[value="${targetNodeId}"]`)).toContainText('選択中');
   await search.fill('');
   await expect(page.locator('.pg-knowledge-list li')).toHaveCount(50);
-  const textAnchorTarget = page.locator('#pg-knowledge-target');
+  const textAnchorTarget = page.getByLabel('Text AnchorのKnowledge先', { exact: true });
   await textAnchorTarget.selectOption(ids[2]!);
   await search.fill('Browse 0000');
   await expect(page.locator('.pg-knowledge-list li')).toHaveCount(1);
@@ -616,7 +618,7 @@ test('Knowledge browse searches literal aliases and pages the same project at wi
   const mutationTarget = page.locator('.pg-knowledge-list li').filter({ hasText: 'Browse 0200' });
   await expect(mutationTarget).toHaveCount(1);
   await mutationTarget.getByRole('button').first().click();
-  const anchorTarget = page.locator('#pg-knowledge-target');
+  const anchorTarget = page.getByLabel('Text AnchorのKnowledge先', { exact: true });
   const selectedId = await anchorTarget.inputValue();
   expect(selectedId).toBeTruthy();
   await mutationTarget.getByRole('button', { name: '内容を確認して確定' }).click();
