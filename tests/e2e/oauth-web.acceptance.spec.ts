@@ -83,7 +83,9 @@ test('Web OAuth preserves consent, owner persistence, and drafts during reauthen
     // Never mutate app/dist: other Playwright shards concurrently serve its
     // standard (non-OAuth) shells from the same checkout.
     for (const ui of ['launcher', 'desktop', 'oauth']) {
-      const build = spawnSync('pnpm', ['--filter', '@codexia/app', 'exec', 'vite', 'build'], {
+      // The fixture has its own tmpdir output, so concurrent browser shards never share build products.
+      // Vite 8.4's project-root lock would otherwise reject these independent builds.
+      const build = spawnSync('pnpm', ['--filter', '@codexia/app', 'exec', 'vite', 'build', '--bypass-lock'], {
         cwd: resolve('.'),
         encoding: 'utf8',
         env: { ...buildEnvironment, CODEXIA_UI: ui },
