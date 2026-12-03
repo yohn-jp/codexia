@@ -10,7 +10,7 @@ type Step = 'key' | 'profile' | 'passkey';
 
 import { SetupError } from './setup-client';
 
-export function ConsoleSetup({ consoleUrl }: { readonly consoleUrl: string }) {
+export function ConsoleSetup({ consoleUrl, headingId }: { readonly consoleUrl: string; readonly headingId: string }) {
   const uniqueElementId = useId();
   const [status, setStatus] = useState<Status | 'checking' | 'unavailable'>('checking');
   const [step, setStep] = useState<Step>('key');
@@ -173,8 +173,8 @@ export function ConsoleSetup({ consoleUrl }: { readonly consoleUrl: string }) {
         : '初回所有者登録';
 
   return (
-    <section className={styles.setup} aria-labelledby={`${uniqueElementId}-console-title`} aria-busy={busy}>
-      <h1 id={`${uniqueElementId}-console-title`} ref={heading} tabIndex={-1} className={styles.heading}>
+    <section className={styles.setup} aria-labelledby={headingId} aria-busy={busy}>
+      <h1 id={headingId} ref={heading} tabIndex={-1} className={styles.heading}>
         {headingText}
       </h1>
       {current === 'checking' && (

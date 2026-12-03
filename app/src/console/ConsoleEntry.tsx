@@ -161,7 +161,7 @@ export function ConsoleEntry() {
               執筆画面へ戻る
             </Button>
           </header>
-          <ConsoleSetup consoleUrl={consoleHref('/console')} />
+          <ConsoleSetup consoleUrl={consoleHref('/console')} headingId={`${uniqueElementId}-console-title`} />
         </div>
       </main>
     );
