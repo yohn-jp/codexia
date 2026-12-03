@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 0d65e73cc7c014d75715339afeedbd78
 STATEMENT: >>>
-**採用済み・未導入の新依存方針:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] に従い、専用VM上のNode.js/TypeScript Bootstrap、公式Cloudflare `cf`、OpenTofuとCloudflare Providerを新たなターゲット依存として選定する。旧Go製CLIとそのGo直接依存・開発ツール・自動Releaseの欄はPhase Eで撤去済みであり、Go toolchain・`go.mod`・`go.sum`はリポジトリに存在しない。IaC基盤で固定した版と、未導入の候補版は末尾の「ローカルBootstrap・OpenTofu依存」に記録する。候補は未導入であり、Ubuntu 26.04実機での導入結果は実装PRで確定する。
+**採用済みの正規配備依存:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] に従い、専用VM上のNode.js/TypeScript Bootstrap、公式Cloudflare `cf`、OpenTofuとCloudflare ProviderをPhase A〜Eで正規実装として採用した。旧Go製CLIとそのGo直接依存・開発ツール・自動Releaseの欄はPhase Eで撤去済みであり、Go toolchain・`go.mod`・`go.sum`はリポジトリに存在しない。ソースで固定した版と実行環境の整合条件は末尾の「ローカルBootstrap・OpenTofu依存」に記録する。これらの固定・モック検証と、Ubuntu 26.04/実Cloudflare上のPhase F受入は区別し、未受入を正式運用適格と扱わない。
 
 **種別: 維持管理する依存台帳。** [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 外部ライブラリ選定規約]の補助文書。実際のインストール版・integrityの機械的正本は各`package.json`、`pnpm-lock.yaml`、Nativeの`package-lock.json`、SwiftPM指定、Ansible要件、Actions参照およびOCI digestであり、本書は採用理由・例外・更新時の検証責務を管理する。設計の正本は[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム設計]と[LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 選定規約]。依存宣言が変更されるPRは本台帳も更新し、実装／設計のずれを放置しない。
 
@@ -266,12 +266,12 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 3c1a9f0d5e7b42a6b8d4f1e2a9c60b17
 UID: DOC-ARCHITECTURE-DEPENDENCY-INVENTORY-ローカルbootstrapopentofu実装候補
-TITLE: ローカルBootstrap・OpenTofu依存（IaC基盤で固定、Bootstrap未導入）
+TITLE: ローカルBootstrap・OpenTofu依存（Phase A〜E実装済み・実環境未受入）
 
 [TEXT]
 MID: 9e2b7d41a0c84f35b6d8c3a1e5f70924
 STATEMENT: >>>
-[LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] のIaC基盤（OpenTofu・Cloudflare Provider）は固定版を `deploy/opentofu/supply/manifest.json` とProvider lock（`deploy/opentofu/cloudflare/.terraform.lock.hcl`）で固定した。manifestが版・checksum・署名者・信頼根の正本であり、本表は同じ値を保持する。固定は導入（配布物の供給と検証手順の整備）であって、供給元検証の完了ではない。検証の状態は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-supply, 固定配布物の供給と検証] が `VERIFIED`・`BLOCKED`・`FAILED` で区別する。Node.js・`cf`・Ansible・Mitogenは候補のまま未導入である。
+[LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] のIaC基盤（OpenTofu・Cloudflare Provider）は固定版を `deploy/opentofu/supply/manifest.json` とProvider lock（`deploy/opentofu/cloudflare/.terraform.lock.hcl`）で固定した。manifestが版・checksum・署名者・信頼根の正本であり、本表は同じ値を保持する。固定は導入（配布物の供給と検証手順の整備）であって、供給元検証の完了ではない。検証の状態は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-supply, 固定配布物の供給と検証] が `VERIFIED`・`BLOCKED`・`FAILED` で区別する。Node.js・`cf`・Ansible・Mitogenは正規Bootstrapの実装経路に組み込み済みである。ただし対象VM・Cloudflareの実サービス操作と必要権限、保全・復旧のPhase F受入は未了である。
 
 | 対象 | 固定版・候補 | 判定・配布方式 |
 | --- | --- | --- |
