@@ -173,6 +173,27 @@ export function planDigest({ plan, observation, approvedTarget }) {
   return createHash('sha256').update(JSON.stringify(body)).digest('hex');
 }
 
+const shown = value => { const text = JSON.stringify(value); return text === undefined ? 'null' : text.length > 120 ? text.slice(0, 117) + '...' : text; };
+/**
+ * The concrete, secret-redacted before/after of every non-no-op resource change of the saved Plan, as reviewable lines.
+ * It is derived from the same redacted values the digest binds, so what the operator reads is what the approval authorises.
+ */
+export function describeChanges(plan) {
+  const lines = [];
+  for (const change of (plan.resource_changes ?? []).filter(item => !(item.change?.actions ?? []).every(action => action === 'no-op'))
+    .sort((a, b) => a.address < b.address ? -1 : 1)) {
+    const before = redactBySensitive(change.change.before, change.change.before_sensitive) ?? {};
+    const after = redactBySensitive(change.change.after, change.change.after_sensitive) ?? {};
+    const unknown = change.change.after_unknown && typeof change.change.after_unknown === 'object' ? change.change.after_unknown : {};
+    lines.push(`変更: ${change.address} [${change.change.actions.join('+')}]`);
+    for (const key of [...new Set([...Object.keys(before), ...Object.keys(after), ...Object.keys(unknown)])].sort()) {
+      const afterText = unknown[key] === true && !(key in after) ? '(適用後に決定)' : shown(after[key]);
+      if (shown(before[key]) !== afterText) lines.push(`  ${key}: ${shown(before[key])} -> ${afterText}`);
+    }
+  }
+  return lines;
+}
+
 export class PlanStopped extends Error {
   constructor(result) { super('OpenTofu plan was stopped by the ownership guard: ' + result.violations.map(v => v.code).join(', ')); this.result = result; }
 }

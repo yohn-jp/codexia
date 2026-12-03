@@ -1,7 +1,7 @@
 name: Codexia Bootstrap Release
 # Producer of the signed Bootstrap Release consumed by the local Bootstrap (scripts/deployment/local/release.mjs).
-# It signs only a manifest assembled from a verified Frontend artifact and a Backend deployment certificate of this
-# exact main commit. Manual and main-only; the Release it creates is final and carries no mutable reference.
+# It signs only a manifest assembled from a verified Frontend artifact and the Backend deployment certificate derived
+# by the existing certified verification path (scripts/deployment/handoff/verify-push.mjs) for this exact main commit. Manual and main-only; the Release it creates is final and carries no mutable reference.
 on:
   workflow_dispatch:
     inputs:
@@ -13,8 +13,8 @@ on:
         description: ID of the Frontend artifact built from this exact main commit
         required: true
         type: string
-      deployment_certificate_b64:
-        description: Base64 Backend deployment certificate of this exact main commit (full-certificate output)
+      backend_publisher_run_id:
+        description: Run ID of the successful Backend Release (backend-release.yml) publication for this exact main commit
         required: true
         type: string
 permissions:
@@ -24,13 +24,14 @@ concurrency:
   cancel-in-progress: false
 jobs:
   assemble:
-    if: github.repository == 'yohn-jp/codexia' && github.ref == 'refs/heads/main'
+    if: github.event.repository.name == 'codexia' && github.event.repository.default_branch == 'main' && github.ref == 'refs/heads/main'
     name: Assemble and sign the Bootstrap Release
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
       actions: read
+      packages: read
       id-token: write
       attestations: write
     outputs:
@@ -39,12 +40,27 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: '24.22.3'
+      - uses: docker/login-action@v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
       - name: Install frozen CI evidence dependencies
         run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+      - name: Derive the Backend certificate from the certified publication (Verify provenance, artifact digest, OCI identity)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISHER_RUN_ID: ${{ inputs.backend_publisher_run_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/inputs"
+          node scripts/release/bootstrap/resolve-certificate.mjs --publisher-run-id "$PUBLISHER_RUN_ID" \
+            --out "$RUNNER_TEMP/inputs/certificate.json" --main-sha "$GITHUB_SHA"
       - name: Resolve the Frontend artifact and its producer run
         id: frontend
         env:
@@ -73,12 +89,10 @@ jobs:
           EXPECTED_DIGEST: ${{ steps.frontend.outputs.digest }}
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/inputs"
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/inputs/frontend.zip"
           [[ "$(sha256sum "$RUNNER_TEMP/inputs/frontend.zip" | cut -d' ' -f1)" == "$EXPECTED_DIGEST" ]]
       - name: Assemble the release manifest
         env:
-          CERTIFICATE_B64: ${{ inputs.deployment_certificate_b64 }}
           REPOSITORY_ID: ${{ github.repository_id }}
           OWNER_ID: ${{ github.repository_owner_id }}
           RUN_ID: ${{ steps.frontend.outputs.run-id }}
@@ -86,7 +100,6 @@ jobs:
           ARTIFACT_ID: ${{ inputs.frontend_artifact_id }}
         run: |
           set -euo pipefail
-          (umask 077; printf '%s' "$CERTIFICATE_B64" | base64 --decode > "$RUNNER_TEMP/inputs/certificate.json")
           node scripts/release/bootstrap/assemble-release.mjs \
             --certificate "$RUNNER_TEMP/inputs/certificate.json" --archive "$RUNNER_TEMP/inputs/frontend.zip" \
             --out "$RUNNER_TEMP/release" --repository "$GITHUB_REPOSITORY" --repository-id "$REPOSITORY_ID" --owner-id "$OWNER_ID" \
