@@ -144,3 +144,27 @@ test('the tmpfs credential store is removed when cf preparation fails', async ()
     assert.ok(f.calls.some(call => call[0] === 'credentialStore.remove'), 'residue removed on the failure path');
   } finally { f.cleanup(); }
 });
+
+
+test('the canonical entry reports unknown rather than success when token revocation is unconfirmed', async () => {
+  const f = fixture(); const lines = [];
+  const original = f.seams.createCloudflareSession;
+  f.seams.createCloudflareSession = () => ({ ...original(), close: async () => ({ revoked: [], unknown: ['token-id'] }) });
+  try {
+    assert.equal(await run(['plan', ...flags, '--service-home', f.home], f.seams, lines), 3);
+    assert.match(lines.join(''), /後始末: UNKNOWN/u);
+  } finally { f.cleanup(); }
+});
+
+test('a cleanup rejection still attempts credential removal and cannot report success', async () => {
+  const f = fixture(); const lines = [];
+  const original = f.seams.createCloudflareSession;
+  f.seams.createCloudflareSession = () => ({ ...original(), close: async () => { throw new Error('private detail'); } });
+  f.seams.createCredentialStore = () => ({ directory: '/run/test', remove: () => { f.calls.push(['remove-attempt']); throw new Error('private detail'); } });
+  try {
+    assert.equal(await run(['plan', ...flags, '--service-home', f.home], f.seams, lines), 3);
+    assert.ok(f.calls.some(call => call[0] === 'remove-attempt'));
+    assert.match(lines.join(''), /後始末: UNKNOWN/u);
+    assert.doesNotMatch(lines.join(''), /private detail/u);
+  } finally { f.cleanup(); }
+});
