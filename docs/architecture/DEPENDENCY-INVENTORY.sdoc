@@ -270,7 +270,7 @@ TITLE: codexiactl の Go 直接依存
 [TEXT]
 MID: 0f01b17a8960e72cd3aceb9a685f7f6b
 STATEMENT: >>>
-`cmd/codexiactl/go.mod` と `go.sum` が Go モジュールの版と検証チェックサムを保持する。Cloudflare の実行時依存は公式 `cf 1.0.0-rc.6`、Node.js `24.22.3`、`cloudflared 2026.11.0` を実装候補とする。配布元と固定チェックサムを検証し、認証と API/SSH の実サービス適格性を確認した版を配備・公開に使う。
+`cmd/codexiactl/go.mod` と `go.sum` が Go モジュールの版と検証チェックサムを保持する。Cloudflare の実行時依存は公式 `cf 1.0.0-rc.7`、Node.js `24.22.3`、`cloudflared 2026.11.0` を実装候補とする。配布元と固定チェックサムを検証し、認証と API/SSH の実サービス適格性を確認した版を配備・公開に使う。
 
 | モジュール | バージョン | 用途と更新時の確認 |
 | --- | --- | --- |
@@ -334,7 +334,7 @@ STATEMENT: >>>
 | --- | --- | --- |
 | OpenTofu | `1.13.11`（MPL-2.0、静的Go実行ファイル。linux_amd64） | **固定（IaC基盤）**: 公式release tar.gzのsha256をmanifestで固定し、展開した `tofu` のsha256も固定する。署名はGPG（fingerprint `E3E6E43D84CB852EADB0051D0C0AF313E5FD9F80`）とSigstore（証明書identityはRelease workflowの `refs/heads/v1.13`）の二系統。GPGと、Fulcio・Rekor・TUFのcosign検証（固定版cosign `v3.1.6`、sha256 `318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6`）をネットワーク可能なRelease構築で `--require-full` により完了させる。Terraform CLIは使わない |
 | `cloudflare/cloudflare` Provider | `5.29.0`（Apache-2.0） | **固定（IaC基盤）**: 公式release zip（sha256 `800cf3c99cb3a40132eb73295cea67b99b8133162e464de58775332854b41a41`）をファイルシステムミラーから導入し、`.terraform.lock.hcl` の `h1:` で再現性を担保する。署名者のfingerprint `5251A4978B9A4CD40C865BC3C76001609EE3B136` の公開鍵は、Terraform RegistryとOpenTofu Registryの公式APIが返す同一の鍵をコミットし、配布物の署名と照合する。`.terraform.lock.hcl` の `h1:` はOpenTofuの `providers lock -fs-mirror` の再計算値と照合する |
-| Cloudflare CLI `cf` | npm `cf@1.0.0-rc.7`（MIT OR Apache-2.0、`cloudflare/cf`、provenance付き） | **要承認**: 安定版は未公開でrelease candidateであり、依存に `miniflare` のbetaを含む。[LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 依存規約] のrelease candidate例外承認が先に必要。承認後も実Cloudflareでの受入が閉じるまで本番経路に固定しない |
+| Cloudflare CLI `cf` | npm `cf@1.0.0-rc.7`（MIT OR Apache-2.0、`cloudflare/cf`、provenance付き） | release candidate例外は運用者がPR 1145の最終判断で承認済み（記録: `deploy/opentofu/supply/cf-approval.json`）。承認は供給網検証の代替ではなく、registry署名・provenance署名と発行者identity・Sigstore/Rekor/TUF の検証が成立しなければ起動しない。依存に `miniflare` のbetaを含む。固定値は `package.json`・lock・SRI（`sha512-UE+XKdKo6ka2G/Du+B/ei6RyCBB3Tiy8170My9f8+0/ql52p4G1TOKHDLRYYTDmb4i1fNbYFkPkC6rUikLfxZg==`）・SHA-256を `cf-runtime.mjs` と旧CTL（`cmd/codexiactl/cloudflare_runtime.go`、`assets/cf-runtime/`）で同一にし、旧CTLはPhase Eの撤去まで同一性を保つ。実Cloudflareでの認証・権限受入はPhase Fで閉じるまで本番経路に固定しない |
 | Node.js | `24.23.0`（MIT） | **連動**: 既存のNode 24系・`cf` の `engines` と整合。Node 26への移行は承認と実証後に別PRで行う。公式SHASUMSの署名で固定 |
 | TypeScript | `7.0.2` | **連動**: 既存のrepo固定と一致 |
 | ansible-core / Mitogen | `2.22.1`（Python 3.13以上）または既存`2.21.x` / `0.3.55` | **制約**: Python runtimeと現行CI（一部3.12）を整合してから更新する。`deploy/ansible/requirements.txt` にはhashがなく既存の他のPython lockより弱い。実host経路は未確認 |

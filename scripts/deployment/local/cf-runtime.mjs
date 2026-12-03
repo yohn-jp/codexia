@@ -14,13 +14,15 @@ import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from '
 import { dirname, join } from 'node:path';
 
 /** Pinned official cf release (cmd/codexiactl/cloudflare_runtime.go cfCLIVersion). */
-export const CF_PINNED_VERSION = '1.0.0-rc.6';
+export const CF_PINNED_VERSION = '1.0.0-rc.7';
 /** SHA-256 of the committed package.json and package-lock.json (same values as the Go pins). */
-export const CF_NPM_MANIFEST_SHA256 = 'd856977aca90a1171da81d82e1ade3b5c64408753aebdfe78bedfd4f04412419';
-export const CF_NPM_LOCK_SHA256 = '2cf88a4e7124b76d324401d68db1bb88c595f31beae1359a4e8c854cf52933ca';
+export const CF_NPM_MANIFEST_SHA256 = '63fa2d9f3811fe5eec653a6f63aa618d4129ab380d573bdd73b7484425c4ec70';
+export const CF_NPM_LOCK_SHA256 = 'd305516b2d2372841d1b047d8497f538059a40ff1a5f3891ac3cb5979e221631';
 /** Integrity of the `cf` package tarball itself. */
-export const CF_NPM_PACKAGE_SRI = 'sha512-w/L+DmEPrcOVJ9TrqtVJiZ2htnx+/fctGlDMrUZhuuEJSxayfc9QuEk2k3yaeXHPZIF5srovQLFxwB3YfVuwig==';
-export const CF_APPROVAL_FORMAT = 'codexia-cf-approval/v1';
+export const CF_NPM_PACKAGE_SRI = 'sha512-UE+XKdKo6ka2G/Du+B/ei6RyCBB3Tiy8170My9f8+0/ql52p4G1TOKHDLRYYTDmb4i1fNbYFkPkC6rUikLfxZg==';
+export const CF_APPROVAL_FORMAT = 'codexia-cf-approval/v2';
+/** The only approved OAuth credential storage: temporary plaintext on tmpfs (see credential-store.mjs). */
+export const CF_OAUTH_STORAGE_SCOPE = 'tmpfs-only';
 
 const NPM_REGISTRY = 'https://registry.npmjs.org/';
 const SHA512_PATTERN = /^sha512-[A-Za-z0-9+/]{86}==$/;
@@ -56,7 +58,7 @@ export class CfNotApproved extends CfRuntimeError {
  * @typedef {{
  *   format: string,
  *   releaseCandidate: { approved: boolean, version: string, approvedBy: string, reference: string },
- *   oauthPlaintextStorage: { approved: boolean, approvedBy: string, reference: string },
+ *   oauthPlaintextStorage: { approved: boolean, scope: string, approvedBy: string, reference: string },
  * }} CfApproval
  */
 
@@ -75,8 +77,8 @@ function approvalShapeProblem(value) {
     return 'releaseCandidate field types are invalid';
   }
   const oauth = value.oauthPlaintextStorage;
-  if (!isPlainObject(oauth) || !hasExactKeys(oauth, ['approved', 'approvedBy', 'reference'])) return 'oauthPlaintextStorage shape is invalid';
-  if (typeof oauth.approved !== 'boolean' || typeof oauth.approvedBy !== 'string' || typeof oauth.reference !== 'string') {
+  if (!isPlainObject(oauth) || !hasExactKeys(oauth, ['approved', 'scope', 'approvedBy', 'reference'])) return 'oauthPlaintextStorage shape is invalid';
+  if (typeof oauth.approved !== 'boolean' || typeof oauth.scope !== 'string' || typeof oauth.approvedBy !== 'string' || typeof oauth.reference !== 'string') {
     return 'oauthPlaintextStorage field types are invalid';
   }
   return null;
@@ -124,7 +126,8 @@ export function assertCfApproved(approval, pinnedVersion = CF_PINNED_VERSION) {
   if (record.releaseCandidate.approvedBy.trim() === '' || record.releaseCandidate.reference.trim() === '') {
     throw new CfNotApproved('release candidate の承認者または参照が空です');
   }
-  if (record.oauthPlaintextStorage.approved !== true) throw new CfNotApproved('OAuth 平文保存の承認が未記録です');
+  if (record.oauthPlaintextStorage.approved !== true) throw new CfNotApproved('OAuth 一時平文保存（tmpfs限定）の承認が未記録です');
+  if (record.oauthPlaintextStorage.scope !== CF_OAUTH_STORAGE_SCOPE) throw new CfNotApproved('OAuth 平文保存の承認範囲が tmpfs 限定ではありません');
   if (record.oauthPlaintextStorage.approvedBy.trim() === '' || record.oauthPlaintextStorage.reference.trim() === '') {
     throw new CfNotApproved('OAuth 平文保存の承認者または参照が空です');
   }
@@ -334,19 +337,20 @@ export function runChild({ spawn, command, args, cwd, env, timeoutMs, stdio = 'p
 /**
  * Builds the child environment allowlist. Only the per-call token and account
  * identifier are added, and never leak into other calls.
- * @param {{ root: string, nodeBin: string, inherit?: boolean, token?: string, accountId?: string }} options
+ * Credential-bearing paths (HOME, XDG_*, TMPDIR) live in `home`; for cf runs that is the tmpfs credential store.
+ * @param {{ root: string, home?: (name: string) => string, nodeBin: string, inherit?: boolean, token?: string, accountId?: string }} options
  * @returns {Record<string, string>}
  */
-function childEnvironment({ root, nodeBin, inherit = false, token, accountId }) {
+function childEnvironment({ root, home = name => join(root, name), nodeBin, inherit = false, token, accountId }) {
   /** @type {Record<string, string>} */
   const env = {
     PATH: `${nodeBin}:/usr/bin:/bin`,
-    HOME: join(root, 'home'),
-    XDG_CONFIG_HOME: join(root, 'config'),
-    XDG_CACHE_HOME: join(root, 'cache'),
-    XDG_DATA_HOME: join(root, 'data'),
-    XDG_STATE_HOME: join(root, 'state'),
-    TMPDIR: join(root, 'tmp'),
+    HOME: home('home'),
+    XDG_CONFIG_HOME: home('config'),
+    XDG_CACHE_HOME: home('cache'),
+    XDG_DATA_HOME: home('data'),
+    XDG_STATE_HOME: home('state'),
+    TMPDIR: home('tmp'),
     CF_SEND_TELEMETRY: '0',
     NO_COLOR: '1',
   };
@@ -365,6 +369,7 @@ function childEnvironment({ root, nodeBin, inherit = false, token, accountId }) 
  *
  * @param {object} options
  * @param {unknown} options.approval approval record (see loadCfApproval)
+ * @param {{ environment: (name: string) => string, assertSafe: () => void, remove: () => void }} options.credentialStore tmpfs-only store (credential-store.mjs); required, no fallback
  * @param {string} options.directory existing private parent directory for isolated state
  * @param {string} options.supplyDirectory directory containing `cf-runtime/package.json` and lock
  * @param {Function} [options.spawn] child spawner, defaults to node:child_process spawn
@@ -376,6 +381,7 @@ function childEnvironment({ root, nodeBin, inherit = false, token, accountId }) 
  */
 export async function prepareCfRuntime({
   approval,
+  credentialStore,
   directory,
   supplyDirectory,
   spawn = nodeSpawn,
@@ -385,6 +391,10 @@ export async function prepareCfRuntime({
   timeouts = {},
 }) {
   assertCfApproved(approval, pinnedVersion);
+  if (!credentialStore || typeof credentialStore.assertSafe !== 'function') {
+    throw new CfNotApproved('tmpfs 限定の資格情報ストアが渡されていません');
+  }
+  credentialStore.assertSafe();
   if (typeof directory !== 'string' || !directory.startsWith('/') || typeof supplyDirectory !== 'string' || !supplyDirectory.startsWith('/')) {
     throw new CfRuntimeError('CF_ARGUMENT_INVALID', 'cf の作業ディレクトリと供給ディレクトリは絶対パスで指定してください');
   }
@@ -403,9 +413,10 @@ export async function prepareCfRuntime({
     if (closed) return;
     closed = true;
     await rm(root, { recursive: true, force: true });
+    credentialStore.remove();
   };
   try {
-    for (const name of ['home', 'config', 'cache', 'data', 'state', 'work', 'npm-cache', 'tmp']) {
+    for (const name of ['home', 'config', 'cache', 'data', 'state', 'work', 'npm-cache', 'tmp']) {  // npm only; cf credential paths are in the tmpfs store
       await mkdir(join(root, name), { recursive: true, mode: 0o700 });
     }
     for (const name of ['npmrc', 'global-npmrc']) {
@@ -466,17 +477,27 @@ export async function prepareCfRuntime({
       if (!Array.isArray(args) || args.some((arg) => typeof arg !== 'string')) {
         throw new CfRuntimeError('CF_ARGUMENT_INVALID', 'cf の引数が不正です');
       }
+      // Fail closed immediately before every cf start: tmpfs, swap, owner and permissions must still hold.
+      credentialStore.assertSafe();
       // Secrets travel only through the token option (child environment), never argv.
       const inherit = options.stdio === 'inherit';
-      const result = await runChild({
+      // cf creates its config directories itself; a 077 umask (inherited at the synchronous spawn) keeps them owner-only.
+      const previousUmask = process.umask(0o077);
+      let pending;
+      try {
+        pending = runChild({
         spawn,
         command: nodeExecutable,
         cwd: workDir,
-        env: childEnvironment({ root, nodeBin, inherit, token: options.token, accountId: options.accountId }),
+        env: childEnvironment({ root, home: (name) => credentialStore.environment(name), nodeBin, inherit, token: options.token, accountId: options.accountId }),
         timeoutMs: options.timeoutMs ?? timeouts.callMs ?? CALL_TIMEOUT_MS,
         stdio: inherit ? 'inherit' : 'pipe',
         args: [cli, ...args],
-      });
+        });
+      } finally {
+        process.umask(previousUmask);
+      }
+      const result = await pending;
       if (result.overflow) throw new CfRuntimeError('CF_OUTPUT_LIMIT', 'cf の出力が上限を超えました');
       if (result.timedOut) throw new CfRuntimeError('CF_TIMEOUT', 'cf の呼出しが期限内に完了しませんでした');
       if (result.spawnFailed) throw new CfRuntimeError('CF_COMMAND_FAILED', 'cf を起動できませんでした');
