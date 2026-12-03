@@ -6,7 +6,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { migrationSetFingerprint } from '../../../packages/persistence-postgres/src/migration-set.ts';
-import { frontendOAuthConfigIdentity } from '../../build/frontend/oauth-config.mjs';
 import { acquireHostLock, HostLockBusy, hostLockFree } from './lock.mjs';
 import { runDeployment } from './run.mjs';
 import { planFromObservations } from '../preflight/observe.mjs';
@@ -18,8 +17,6 @@ const target = { repository: 'yohn-jp/codexia', repositoryId: 1450072993, ownerI
 const h = char => char.repeat(64);
 const digest = char => `sha256:${char.repeat(64)}`;
 const ledger = [{ version: '0001-initial.sql', checksum: h('b') }];
-const settings = { VITE_CODEXIA_OAUTH_ISSUER: 'https://example.test/api/auth', VITE_CODEXIA_OAUTH_CLIENT_ID: 'fixture-public-config',
-  VITE_CODEXIA_API_AUDIENCE: 'https://example.test/api', VITE_CODEXIA_OAUTH_DESKTOP_REDIRECT_URI: 'https://example.test/desktop' };
 const schema = digest('c');
 const installedImage = `ghcr.io/yohn-jp/codexia-backend@${digest('a')}`;
 
@@ -56,7 +53,7 @@ function build({ mode = 'update', sources, git, main, mutateCertificate }) {
     image: `ghcr.io/yohn-jp/codexia-backend@${digest('f')}`, identity: identity(sources.backend) };
   mutateCertificate?.(certificate);
   const frontendIdentity = { format: 'codexia-frontend-identity/v1', version: '0.1.2', sourceSha: sources.frontend, profile: 'full',
-    apiEpoch: 1, oauthConfigIdentity: frontendOAuthConfigIdentity(settings) };
+    apiEpoch: 1 };
   const oldIdentity = identity('a'.repeat(40), { version: '0.1.1' });
   const clockState = { value: Date.parse('2026-11-24T00:00:00.000Z') };
   const clock = () => new Date(clockState.value += 1000);
