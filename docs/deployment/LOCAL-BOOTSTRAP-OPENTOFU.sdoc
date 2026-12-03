@@ -80,7 +80,7 @@ STATEMENT: >>>
 
 `cf` の公開 CLI が固定版で token plaintext を機械可読・安全に返せない、permission groups が取れない、取得 grant で発行できない、Cloudflare Provider が渡した token を利用できない場合は**設計上の未実証ゲート**として停止する。推測した引数・非公開ファイルを fallback にしない。実処理が終われば発行元で失効を確認する。中断時の不明 token は inventory を再観測し、重複発行や既存の有効 token を無断失効しない。
 
-ローカル配備に必要なWorker公開・観測資格は用途別に取得し、最小権限・有限期限・対象を確認する。将来Actionsを復旧する時だけ、用途別Access Service Token・SSH鍵・Deployment Read・Worker publication・製品probe資格を構成する。OpenTofuで発行・更新したAccess Service Tokenの秘密値はBootstrapが対応するGitHub Environment Secretsへ公開鍵sealed-boxで直接登録し、手転記・第三の保管先を設けない。GitHub Appと保護Environmentは初回の必須条件ではない。
+ローカル配備に必要なWorker公開・観測資格は用途別に取得し、最小権限・有限期限・対象を確認する。ローカル初回IaCでは公開経路の実観測に必要なprobe専用Access Service Tokenを発行し、暗号化済みOpenTofu Stateを資格の正本とする。将来Actionsを復旧する時だけ、Actions専用Access Service Token・SSH鍵・Deployment Read・Worker publication資格およびActions用の製品probe資格の登録を構成する。Actions向けにOpenTofuで発行・更新したAccess Service Tokenの秘密値はBootstrapが対応するGitHub Environment Secretsへ公開鍵sealed-boxで直接登録し、手転記・第三の保管先を設けない。GitHub Appと保護Environmentは初回の必須条件ではない。
 <<<
 
 [[/SECTION]]
@@ -304,11 +304,11 @@ STATEMENT: >>>
 | 承認 | `approvals.mjs` | 承認は対象のdigestに拘束される。対話は表示したdigestの先頭8桁の入力、非対話は `--approve <gate>@<digest>` の完全一致だけで、包括承認はない |
 | 制御 | `session.mjs` | 環境確認 → Release検証 → 対象確認 → 実観測 → Plan提示 → 単一段階の承認 → エンジン実行 → 結果（`VERIFIED`・`FAILED`・`UNKNOWN`・`NOT_RUN`）と次の操作 |
 
-段階の承認は混用しない。R4の承認でR5を、R5の承認でR6を実行しない。各段階は新しい実観測から作った別のPlanとdigestで承認する。実行後に次の段階が観測されても自動で続行せず、運用者が再度起動する。R6は実際に観測したOwner登録済みの状態でのみ計画され、承認ウィンドウを伴う。**R4の実行順序（新規VMで成立する依存順）。** (1) host・secrets・base: Host設定、秘密、PostgreSQL 17、State用DB・role・暗号資格まで（公開connectorの検証だけを `codexia_connector_deferred` で後段へ送る。閉じた公開gateは従来どおりこの段で配置する）。(2) Cloudflare収束: State DBが存在する状態で、承認済みのCloudflare HCL（OpenTofu）。(3) connector: 承認済みStateのoutput（`tunnel_token`）だけを0600の一時ファイル経由でAnsible `connector` 段階へ渡し、固定版cloudflaredと正規unitを配置・起動し、readinessと公開経路を検証する。各段はhost lockの下で別取引とし、host lock → State lockの順を守る。host観測は (1) 完了時点で `topology.hostReadyExceptConnector` を示し、エンジンのR4は connector 以外が収束していればhost-config段を完了とみなす（R5以降はconnectorを含む `H=ready` を厳密に要求する）。中断後の再実行は実観測から始まり、収束済みの段（Ansible・Cloudflare）は再実行されない。
+段階の承認は混用しない。R4の承認でR5を、R5の承認でR6を実行しない。各段階は新しい実観測から作った別のPlanとdigestで承認する。実行後に次の段階が観測されても自動で続行せず、運用者が再度起動する。R6は実際に観測したOwner登録済みの状態でのみ計画され、承認ウィンドウを伴う。**R4の実行順序（新規VMで成立する依存順・2026-12-03運用者承認済み）。** (1) host・secrets・base: Host設定、秘密、PostgreSQL 17、State用DB・role・暗号資格まで（公開connectorの検証だけを `codexia_connector_deferred` で後段へ送る。閉じた公開gateは従来どおりこの段で配置する）。(2) Cloudflare収束: State DBが存在する状態で、承認済みのCloudflare HCL（OpenTofu）。(3) connector: 承認済みStateのoutput（`tunnel_token`）だけを0600の一時ファイル経由でAnsible `connector` 段階へ渡し、固定版cloudflaredと正規unitを配置・起動し、readinessと公開経路を検証する。各段はhost lockの下で別取引とし、host lock → State lockの順を守る。host観測は (1) 完了時点で `topology.hostReadyExceptConnector` を示し、エンジンのR4は connector 以外が収束していればhost-config段を完了とみなす（R5以降はconnectorを含む `H=ready` を厳密に要求する）。中断後の再実行は実観測から始まり、収束済みの段（Ansible・Cloudflare）は再実行されない。
 
 **Cloudflare承認の拘束。** `cloudflare-adopt`（既存資源のState取込み）の承認は対象Account/Zoneとholdした時点のState・観測から導出した取込みリスト（アドレスとimport ID）のdigestに、`cloudflare-change`（apply）の承認は対象・観測した実資源・具体的な差分（秘密値は伏せる）を含む保存Planのdigest（`planDigest`）に拘束する。digestはhost lockの下で同じ保存Planから再計算し、承認時と異なれば何も適用せず停止する。digestはlock下の保存Planからしか得られないため、この2つの承認はhost lockを保持したまま問い合わせる（拒否・不一致では何も変更せずlockを解放する）。
 
-**probe Service Token。** ローカル初回のIaCは `service_token_purposes=["probe"]` を指定し、公開経路の実観測に使うAccess probe資格を発行する。資格は承認済みStateのoutputだけから読み、画面・argv・環境変数・ファイルに出さずメモリ内で観測に渡す。Stateにoutputがない（State喪失後に既存Tokenだけが残る等）場合は無断で再発行せず停止し、承認付きのローテーションを案内する。通常更新（R8）はインフラ変更が不要ならOpenTofuを実行しない。
+**probe Service Token（2026-12-03運用者承認済み）。** ローカル初回のIaCは `service_token_purposes=["probe"]` を指定し、公開経路の実観測に使うAccess probe資格を発行する。資格は承認済みStateのoutputだけから読み、画面・argv・環境変数・ファイルに出さずメモリ内で観測に渡す。Stateにoutputがない（State喪失後に既存Tokenだけが残る等）場合は無断で再発行せず停止し、承認付きのローテーションを案内する。通常更新（R8）はインフラ変更が不要ならOpenTofuを実行しない。
 
 状態は永続台帳に持たない。中断後の再実行は常に実観測から始まり、収束済みの段階はスキップされる。cfのOAuthプロファイルと一時Tokenは処理ごとの隔離領域にあり、終了時に失効・消去される。
 <<<
