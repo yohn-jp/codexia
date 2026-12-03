@@ -43,7 +43,8 @@ function fixture() {
       calls.push(['observer', token, variables.product_hostname]);
       return { observe: async target => ({ target, existing: {}, absent: ['cloudflare_zero_trust_tunnel_cloudflared.codexia'] }) };
     },
-    localInventory: () => '/inventory.yml',
+    // The real localInventory runs; only the sandbox user identity (not the codexia account) is substituted.
+    serviceIdentity: () => ({ serviceUser: 'codexia', serviceGroup: 'codexia', serviceUid: 1001, serviceGid: 1001, serviceHome: '/home/codexia' }),
     readAuthSchemaQuery: async () => 'select 1',
     localHostObserver: () => ({ observe: async () => ({ host: { format: 'codexia-lifecycle-host/v1', hostId: h('a'), M: 'ready', observedAt: new Date().toISOString(),
       transaction: null, topology: {}, H: 'absent', database: { state: 'absent', authState: 'absent' }, backend: { state: 'absent' } }, hostPinSha256: h('f'), authSchemaQuery: 'select 1' }) }),
@@ -104,4 +105,31 @@ test('the connector unit and pinned release have one authority until the legacy 
   const play = fs.readFileSync(path.join(root, 'deploy/ansible/base-runtime.yml'), 'utf8');
   assert.match(fs.readFileSync(path.join(root, 'deploy/ansible/prepare-api-gate.yml'), 'utf8'), /codexia_connector_deferred/u);
   assert.ok(play.includes('prepare-api-gate.yml'));
+});
+
+test('an existing Tunnel without a readable probe credential reports an UNKNOWN edge and still plans the approved R4 (real observeWorld)', async () => {
+  const f = fixture(); const lines = [];
+  f.seams.createCloudflareObserver = () => ({ observe: async target => ({ target,
+    existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing' }, absent: [] }) });
+  f.seams.createDeploymentEdge = () => ({ observeDeployment: async () => null });
+  try {
+    const status = await run(['plan', ...flags, '--service-home', f.home], f.seams, lines);
+    const text = lines.join('');
+    assert.equal(status, 0, text);
+    assert.doesNotMatch(text, /PROBE_CREDENTIAL|公開経路の実観測に必要/u);
+    assert.match(text, /R4/u);
+    assert.ok(!f.calls.some(call => call[0] === 'toolchain'), 'plan never prepares or runs OpenTofu');
+  } finally { f.cleanup(); }
+});
+
+test('an existing Tunnel with an existing Frontend and no probe credential stops naming the credential, never guessing', async () => {
+  const f = fixture(); const lines = [];
+  f.seams.createCloudflareObserver = () => ({ observe: async target => ({ target,
+    existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing' }, absent: [] }) });
+  f.seams.createDeploymentEdge = () => ({ observeDeployment: async () => ({ id: 'd' }) });
+  try {
+    const status = await run(['plan', ...flags, '--service-home', f.home], f.seams, lines);
+    assert.notEqual(status, 0);
+    assert.match(lines.join(''), /probe Service Token/u);
+  } finally { f.cleanup(); }
 });

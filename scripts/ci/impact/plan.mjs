@@ -117,6 +117,7 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   '.github/workflows/publish-codexiactl.yml',
   '.github/workflows/bootstrap-release.yml',
   'scripts/release/bootstrap/assemble-release.mjs',
+  'scripts/release/bootstrap/resolve-certificate.mjs',
   '.github/workflows/push-backup.yml',
   '.github/workflows/push-host.yml',
   '.github/workflows/repository-audit.yml',

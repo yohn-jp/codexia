@@ -177,7 +177,9 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
 
   const runAnsible = (stage, vars, lock) => withPrivateDirectory('codexia-ansible-', async directory => {
     const extraVarsFile = path.join(directory, 'vars.json');
-    fs.writeFileSync(extraVarsFile, JSON.stringify(vars), { mode: 0o600, flag: 'wx' });
+    // The engine owns the host lock for this run: nested Ansible tasks verify this holder and never take a second lock.
+    const held = lock ? { codexia_host_lock_holder_pid: process.pid } : {};
+    fs.writeFileSync(extraVarsFile, JSON.stringify({ ...vars, ...held }), { mode: 0o600, flag: 'wx' });
     await ports.ansible.run(stage, { target, extraVarsFile }, lock);
   });
 
