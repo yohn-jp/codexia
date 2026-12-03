@@ -33,7 +33,7 @@ if [[ "${1:-}" == --wait-for-workspace ]]; then
 fi
 
 # Editor's locked dependency graph can resolve before generated API sources exist.
-# Keep each package's build plan, checkouts, and test binary in its own .build.
+# The two root packages now run sequentially with one private SwiftPM scratch tree.
 # Both packages depend on the same locked transport graph. Reuse SwiftPM's
 # scratch tree serially so the Editor test can reuse compiled transport modules.
 # The scratch tree is private to this run and is never a substitute for tests.
