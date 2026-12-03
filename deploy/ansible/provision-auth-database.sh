@@ -57,7 +57,14 @@ else
   else
     exec 9<>"$lock_file"
   fi
-  flock --exclusive --nonblock 9 || die 'Another Codexia deployment or backup holds the host lock'
+  if [[ -n "${CODEXIA_HOST_LOCK_HOLDER_PID:-}" ]]; then
+    # The common engine already holds the lock; verify that holder instead of deadlocking on a second flock.
+    [[ "${CODEXIA_HOST_LOCK_VERIFIER:-}" == /* ]] &&
+      python3 "$CODEXIA_HOST_LOCK_VERIFIER" "$lock_file" "$CODEXIA_HOST_LOCK_HOLDER_PID" >/dev/null ||
+      die 'The common engine host lock is not held as declared'
+  else
+    flock --exclusive --nonblock 9 || die 'Another Codexia deployment or backup holds the host lock'
+  fi
 fi
 
 read_auth_password(){

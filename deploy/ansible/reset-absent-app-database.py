@@ -165,6 +165,18 @@ def verify_residue_repository(state):
                 "Prior setup belongs to a different repository")
 
 
+def take_host_lock(handle, lock_path):
+    """Acquire the host lock, or verify the declared engine holder instead of deadlocking against it (never both skipped)."""
+    holder = os.environ.get("CODEXIA_HOST_LOCK_HOLDER_PID", "")
+    if holder:
+        verifier = os.environ.get("CODEXIA_HOST_LOCK_VERIFIER", "")
+        require(verifier.startswith("/") and subprocess.run([sys.executable, verifier, str(lock_path), holder],
+                                                            stdout=subprocess.DEVNULL).returncode == 0,
+                "The common engine host lock is not held as declared")
+    else:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
 def converge(expected, home):
     state = home / ".local/state/codexia-deploy"
     auth = home / ".config/codexia-auth"
@@ -177,7 +189,7 @@ def converge(expected, home):
     try:
         info = os.fstat(fd)
         require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid(), "Unexpected host lock")
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        take_host_lock(fd, lock)
         verify_absent(expected)
         require(not any(present(state / name) for name in PENDING),
                 "An existing deployment operation must be recovered before bootstrap")
