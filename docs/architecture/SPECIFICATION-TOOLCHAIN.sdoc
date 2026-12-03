@@ -124,7 +124,7 @@ MID: 2571dacdf98848ea82a60e87e652b5071
 STATEMENT: >>>
 **採用決定:** 日本語本文、UID、英数字を既存の開発ポータルから検索できるようにする。StrictDoc 0.32.1 と 0.32.2 の標準静的検索は英数字の索引を作るため、日本語本文の検索には **Pagefind 1.6.0 Extended** と公式検索 UI を採用する。Sphinx は別の文書生成を必要とし、代表試行では StrictDoc の標準 RST 出力から表や図を同等に表示できなかった。Pagefind は標準 HTML を直接索引化し、検索結果から元の StrictDoc 文書へ移動する。
 
-既存の Repository Audit Pages が、公開対象として検証した StrictDoc の文書ページだけを同じ source SHA で索引化する。公開用 HTML は標準設定で全ノードを展開し、目次以外の本文も索引に含める。全文書のローカル検証と公開範囲は別に管理する。Pagefind は Pages 生成時の専用依存とし、`scripts/audit/pagefind/package-lock.json` にバージョンと配布物を固定する。検索インデックスは同一 source から生成して Pages artifact に収録する。編集正本はネイティブ SDoc または承認済みの専門モデルが所有する。
+既存の Repository Audit Pages が、公開対象として検証した StrictDoc の文書ページだけを同じ source SHA で索引化する。公開用 HTML は標準設定で全ノードを展開し、目次以外の本文も索引に含める。全文書のローカル検証と公開範囲は別に管理する。Pagefind は Pages 生成時の専用依存とし、`scripts/audit/pagefind/pnpm-lock.yaml` にバージョンと配布物を固定する。検索インデックスは同一 source から生成して Pages artifact に収録する。編集正本はネイティブ SDoc または承認済みの専門モデルが所有する。
 
 版の変更時は、文字列検索、UID と元ページへの遷移、公開範囲、生成差分と所要時間を同じ代表文書で検証する。
 <<<
