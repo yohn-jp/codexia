@@ -208,7 +208,7 @@ export function OwnerIdentityPanel({ headingLevel = 3 }: { oidcConfigured?: bool
                       <p className={styles.meta}>{consent.clientId}</p>
                       <p className={styles.meta}>{consent.scopes.length ? consent.scopes.join('、') : 'スコープなし'}</p>
                       <p className={styles.meta}>更新: {formatDate(consent.updatedAt)}</p>
-                      {client?.disabled && <p className={styles.meta}>このアプリは現在無効です。</p>}
+                      {Boolean(client?.disabled) && <p className={styles.meta}>このアプリは現在無効です。</p>}
                     </div>
                     {confirming ? (
                       <div>
@@ -242,7 +242,7 @@ export function OwnerIdentityPanel({ headingLevel = 3 }: { oidcConfigured?: bool
           ) : (
             <p className={styles.empty}>保存したアプリ同意はありません。</p>
           ))}
-        {message && (
+        {Boolean(message) && (
           <p className={styles.intro} role="status">
             {message}
           </p>

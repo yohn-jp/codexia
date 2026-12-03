@@ -20,7 +20,7 @@ flowchart TD
     PASS -->|中断・期限切れ・競合| RETRY["状態再照合・必要なら明示再発行<br/>owner二重作成は拒否"]
     RETRY --> KEY
     PASS -->|APIで原子的に確定| OWNER["owner ID・Passkey・grant失効を確定"]
-    OWNER --> CLIENT["認証済みsetup APIでWeb/iOS/内省client照合"]
+    OWNER --> CLIENT["認証済みsetup APIでiOS/内省client照合"]
     CLIENT -->|不整合| STOP3["停止: 本番公開しない<br/>登録結果の再検証"]
     CLIENT -->|準備完了| PREP["保護されたactivation preparation<br/>setup-only停止・初回本番配備承認待ち"]
     RESTORED --> PREP

@@ -1,13 +1,14 @@
 import { style } from '@vanilla-extract/css';
+import { themeVars } from '../theme.css';
 
 /** Comparison of the latest version with a previous revision: the disclosure, its metadata and its hunks. */
-export const difference = style({ marginBlock: '12px', borderBlock: '1px solid var(--folio-edge)' });
+export const difference = style({ marginBlock: '12px', borderBlock: `1px solid ${themeVars.folioEdge}` });
 
 export const summary = style({
   minBlockSize: '40px',
   display: 'flex',
   alignItems: 'center',
-  color: 'var(--accent-strong)',
+  color: themeVars.accentStrong,
   cursor: 'pointer',
 });
 
@@ -24,17 +25,17 @@ export const grid = style({
 
 export const metadataValue = style({ margin: '0', overflowWrap: 'anywhere' });
 
-export const cell = style({ minWidth: '0', padding: '12px', background: 'var(--surface-selected)' });
+export const cell = style({ minWidth: '0', padding: '12px', background: themeVars.surfaceSelected });
 
 export const cellHeading = style({
   margin: '0 0 8px',
-  color: 'var(--muted)',
-  font: '600 11px/1.4 var(--manuscript-serif, serif)',
+  color: themeVars.muted,
+  font: `600 11px/1.4 ${themeVars.manuscriptSerif}`,
 });
 
 export const excerpt = style({
   margin: '0',
   overflowWrap: 'anywhere',
   whiteSpace: 'pre-wrap',
-  font: '14px/1.7 var(--manuscript-serif, serif)',
+  font: `14px/1.7 ${themeVars.manuscriptSerif}`,
 });

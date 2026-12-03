@@ -38,10 +38,13 @@ test('OAuth public settings require only the Desktop callback and a complete cli
 });
 
 test('an empty optional scope variable uses the documented default scopes', () => {
-  assert.deepEqual(readFrontendOAuthConfig({
-    ...settings,
-    VITE_CODEXIA_OAUTH_SCOPES: '',
-  }).scopes, ['openid', 'codexia:api']);
+  assert.deepEqual(
+    readFrontendOAuthConfig({
+      ...settings,
+      VITE_CODEXIA_OAUTH_SCOPES: '',
+    }).scopes,
+    ['openid', 'codexia:api'],
+  );
 });
 
 test('the release build stops before Vite when OAuth settings are partial', () => {
@@ -62,10 +65,14 @@ test('the release build stops before Vite when OAuth settings are partial', () =
 });
 
 test('OAuth public settings reject a callback registered on another origin', () => {
-  assert.throws(() => readFrontendOAuthConfig({
-    ...settings,
-    VITE_CODEXIA_OAUTH_DESKTOP_REDIRECT_URI: 'https://other.example.test/oauth/callback',
-  }), /redirect URI must use the OAuth issuer origin/u);
+  assert.throws(
+    () =>
+      readFrontendOAuthConfig({
+        ...settings,
+        VITE_CODEXIA_OAUTH_DESKTOP_REDIRECT_URI: 'https://other.example.test/oauth/callback',
+      }),
+    /redirect URI must use the OAuth issuer origin/u,
+  );
 });
 
 test('OAuth configuration identity changes whenever the public client settings change', () => {
@@ -91,18 +98,28 @@ test('frontend artifacts are admitted only when their OAuth configuration matche
     oauthConfigIdentity: JSON.stringify({ format: 'codexia-web-oauth-config/v2', settings: expectedConfig }),
   };
   assert.doesNotThrow(() => assertFrontendOAuthConfigIdentity(identity, settings));
-  assert.throws(() => assertFrontendOAuthConfigIdentity(identity, {
-    ...settings,
-    VITE_CODEXIA_OAUTH_CLIENT_ID: 'stale-client',
-  }), /OAuth configuration does not match the current public settings/u);
-  assert.throws(() => assertFrontendOAuthConfigIdentity({ ...identity, oauthConfigIdentity: undefined }, settings),
-    /OAuth configuration does not match the current public settings/u);
+  assert.throws(
+    () =>
+      assertFrontendOAuthConfigIdentity(identity, {
+        ...settings,
+        VITE_CODEXIA_OAUTH_CLIENT_ID: 'stale-client',
+      }),
+    /OAuth configuration does not match the current public settings/u,
+  );
+  assert.throws(
+    () => assertFrontendOAuthConfigIdentity({ ...identity, oauthConfigIdentity: undefined }, settings),
+    /OAuth configuration does not match the current public settings/u,
+  );
 });
 
 test('a retired Mobile setting has no effect on new frontend builds', () => {
-  assert.equal(frontendOAuthConfigIdentity({
-    ...settings, VITE_CODEXIA_OAUTH_MOBILE_REDIRECT_URI: 'invalid retired setting',
-  }), frontendOAuthConfigIdentity(settings));
+  assert.equal(
+    frontendOAuthConfigIdentity({
+      ...settings,
+      VITE_CODEXIA_OAUTH_MOBILE_REDIRECT_URI: 'invalid retired setting',
+    }),
+    frontendOAuthConfigIdentity(settings),
+  );
   assert.equal(readFrontendOAuthConfig({ VITE_CODEXIA_OAUTH_MOBILE_REDIRECT_URI: 'retired' }), null);
 });
 
@@ -113,10 +130,26 @@ test('historical artifact identities retain and strictly validate their recorded
   const identity = serialize({ ...config, scopes });
   assert.deepEqual(parsePublicFrontendConfigIdentity(identity), legacy);
   assert.throws(() => assertFrontendOAuthConfigIdentity({ oauthConfigIdentity: identity }, settings), /does not match/u);
-  assert.throws(() => parsePublicFrontendConfigIdentity(serialize({
-    ...config, mobileRedirectUri: 'https://other.example.test/mobile', scopes,
-  })), /Invalid public frontend configuration identity/u);
-  assert.throws(() => parsePublicFrontendConfigIdentity(serialize({
-    ...config, scopes, extra: true,
-  })), /Invalid public frontend configuration identity/u);
+  assert.throws(
+    () =>
+      parsePublicFrontendConfigIdentity(
+        serialize({
+          ...config,
+          mobileRedirectUri: 'https://other.example.test/mobile',
+          scopes,
+        }),
+      ),
+    /Invalid public frontend configuration identity/u,
+  );
+  assert.throws(
+    () =>
+      parsePublicFrontendConfigIdentity(
+        serialize({
+          ...config,
+          scopes,
+          extra: true,
+        }),
+      ),
+    /Invalid public frontend configuration identity/u,
+  );
 });

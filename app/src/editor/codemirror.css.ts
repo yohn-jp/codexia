@@ -1,4 +1,6 @@
-import { globalStyle, style } from '@vanilla-extract/css';
+import { fallbackVar, globalStyle, style } from '@vanilla-extract/css';
+import { editorTypographyVars, readerMaxWidth } from '../styles.css';
+import { themeVars } from '../theme.css';
 
 // Single owner of the manuscript editor's box and of the CodeMirror DOM it renders.
 // Declarations are the effective values measured in the desktop shell (the only shell mounted):
@@ -17,7 +19,7 @@ export const manuscriptInput = style({
   borderRadius: '0',
   background: 'transparent',
   selectors: {
-    '&:focus-within': { outline: '3px solid var(--focus-ring)', outlineOffset: '2px' },
+    '&:focus-within': { outline: `3px solid ${themeVars.focusRing}`, outlineOffset: '2px' },
   },
   '@media': {
     '(max-width: 1180px)': { minHeight: '48vh' },
@@ -27,37 +29,37 @@ export const manuscriptInput = style({
 
 globalStyle(`${manuscriptInput} .cm-editor`, {
   minHeight: '60vh',
-  color: 'var(--ink)',
+  color: themeVars.ink,
   background: 'transparent',
-  fontFamily: 'var(--editor-font-family, var(--manuscript-serif))',
-  fontSize: 'var(--editor-font-size, 16px)',
+  fontFamily: fallbackVar(editorTypographyVars.fontFamily, themeVars.manuscriptSerif),
+  fontSize: fallbackVar(editorTypographyVars.fontSize, '16px'),
 });
 // The focus ring belongs to the wrapper (:focus-within), so the inner editor outline stays off.
 globalStyle(`${manuscriptInput} .cm-editor.cm-focused`, { outline: 'none', outlineOffset: '2px' });
-globalStyle(`${manuscriptInput} .cm-activeLine`, { background: 'var(--surface-subtle)' });
+globalStyle(`${manuscriptInput} .cm-activeLine`, { background: themeVars.surfaceSubtle });
 
 globalStyle(`${manuscriptInput} .cm-scroller`, {
   minHeight: '60vh',
-  letterSpacing: 'var(--editor-letter-spacing, 0.02em)',
+  letterSpacing: fallbackVar(editorTypographyVars.letterSpacing, '0.02em'),
   '@media': { '(max-width: 1180px)': { minHeight: '48vh' } },
 });
 
 globalStyle(`${manuscriptInput} .cm-content`, {
   minHeight: '60vh',
   marginInline: 'auto',
-  maxInlineSize: 'min(100%, var(--reader-max-width, 960px))',
+  maxInlineSize: `min(100%, ${fallbackVar(readerMaxWidth, '960px')})`,
   paddingBlock: '1rem 5rem',
   paddingInline: '0.5rem',
-  fontFamily: 'var(--editor-font-family)',
-  fontSize: 'var(--editor-font-size, 16px)',
-  lineHeight: 'var(--editor-line-height, 1.85)',
-  letterSpacing: 'var(--editor-letter-spacing)',
+  fontFamily: editorTypographyVars.fontFamily,
+  fontSize: fallbackVar(editorTypographyVars.fontSize, '16px'),
+  lineHeight: fallbackVar(editorTypographyVars.lineHeight, '1.85'),
+  letterSpacing: editorTypographyVars.letterSpacing,
   textWrap: 'pretty',
   '@media': { '(max-width: 1180px)': { minHeight: '48vh' } },
 });
 
 // CodeMirror's default placeholder (#888) is below 4.5:1 on the paper surfaces; the semantic token meets WCAG 2.2 AA.
-globalStyle(`${manuscriptInput} .cm-placeholder`, { color: 'var(--placeholder)', fontStyle: 'italic' });
+globalStyle(`${manuscriptInput} .cm-placeholder`, { color: themeVars.placeholder, fontStyle: 'italic' });
 
 globalStyle(`${manuscriptInput} .cm-term-adornment`, {
   textDecorationLine: 'underline',
@@ -72,9 +74,9 @@ globalStyle(`${manuscriptInput} .cm-text-anchor-current`, {
 });
 globalStyle(`${manuscriptInput} .cm-text-anchor-current[role="link"]`, { cursor: 'pointer' });
 globalStyle(`${manuscriptInput} .cm-text-anchor-needs_review`, {
-  borderBottom: '1px dashed var(--attention)',
-  background: 'color-mix(in srgb, var(--attention-tint) 15%, transparent)',
-  textDecoration: 'underline wavy var(--attention)',
+  borderBottom: `1px dashed ${themeVars.attention}`,
+  background: `color-mix(in srgb, ${themeVars.attentionTint} 15%, transparent)`,
+  textDecoration: `underline wavy ${themeVars.attention}`,
   textUnderlineOffset: '0.2em',
 });
 globalStyle(`${manuscriptInput} .cm-text-anchor-proposed`, {

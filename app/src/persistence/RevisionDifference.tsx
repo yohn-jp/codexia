@@ -57,7 +57,7 @@ export function RevisionDifference({ previous, current }: { previous: DocumentRe
       onToggle={event => setOpen(event.currentTarget.open)}
     >
       <summary className={diffStyle.summary}>最新版との違い</summary>
-      {open && (
+      {Boolean(open) && (
         <section className="pg-revision-diff-preview" aria-label="原稿Revisionの比較">
           <dl className={`pg-revision-diff-metadata ${diffStyle.grid}`}>
             <div>

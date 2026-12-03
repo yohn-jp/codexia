@@ -173,7 +173,7 @@ TITLE: UI 契約・設計受入
 [TEXT]
 MID: b399ae0b46f526c7700157c5f148b9e1
 STATEMENT: >>>
-- [LINK: DOC-DESIGN-USER-SCREEN-FLOW, 利用画面の遷移図] は Desktop Web とネイティブiOSの起動、OAuth、作品、執筆、知識、レビュー、保存・復旧を定義する。React Mobile Webの画面/viewport検証は対象外。
+- [LINK: DOC-DESIGN-USER-SCREEN-FLOW, 利用画面の遷移図] は Desktop Web とネイティブiOSの起動、Cookie Session／Opaque OAuth、作品、執筆、知識、レビュー、保存・復旧を定義する。React Mobile Webの画面/viewport検証は対象外。
 - [LINK: DOC-DESIGN-ADMIN-SCREEN-FLOW, 管理画面の遷移図] は owner の Passkey・セッション、連携 OIDC の目標設計、および Web 管理画面とは別の運用プレーンを定義する。
 - [LINK: DOC-DESIGN-UX-CONTRACT, UX 契約] は原稿保護、IME、可用性、アクセシビリティの受入基準を定義する。
 

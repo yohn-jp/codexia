@@ -36,7 +36,7 @@ TITLE: First owner through the browser
 [TEXT]
 MID: a4c1ebf90318bab84b6e7acb5aea889f
 STATEMENT: >>>
-R4はVM内で承認・観測した配備先identityとexact-source製品契約からpublic origin、Web/iOS client ID、introspection ID、Desktop callbackを照合する。純新規構築ではVM内で内省用secretを生成する。R5の登録公開前に認定済みWeb callbackとブラウザーOriginを照合する。iOSのcallbackは `jp.yohn.codexia:/oauth2redirect` とする。
+R4はVM内で承認・観測した配備先identityとexact-source製品契約からpublic origin、iOS client ID、introspection IDを照合する。純新規構築ではVM内で内省用secretを生成する。R5の登録公開前にブラウザーOrigin/RP IDを照合する。iOSのcallbackは `jp.yohn.codexia:/oauth2redirect` とする。Desktop OAuth client/callbackおよびJWT署名・失効台帳の保守は採用目標から除外する。
 
 `codexia_owner_setup_edge_approved: true` を設定する前に、`/console/setup`、`/api/auth/codexia/setup/*`、Better Authの登録options/verification経路がAccessに保護されていることを確認する。ブラウザーとTunnelで同じ本番HTTPS OriginとRP IDを使用し、edge rate controlを検証する。APIのhost公開portは公開ゲート背後のloopbackに限定する。静的routeとAPI requestの双方が同じ登録者向けAccess審査を通ることを確認する。通常Full Frontendの `codexia-frontend` から `/console/setup` を提供し、専用setup Workerや別UI routeは作成しない。これらのAnsible変数の設定自体はCloudflare資源を変更しない。
 

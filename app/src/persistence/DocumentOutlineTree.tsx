@@ -268,7 +268,7 @@ export function DocumentOutlineTree({
               </button>
             )}
           </div>
-          {hasChildren && expanded && (
+          {Boolean(hasChildren && expanded) && (
             // biome-ignore lint/a11y/useSemanticElements: The WAI-ARIA tree pattern nests treeitems in a role="group" list; a fieldset would be a form grouping.
             <ul role="group" className={`pg-document-children ${outline.children}`}>
               {renderBranch(node.children.map(child => child.id))}
