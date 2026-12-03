@@ -319,7 +319,20 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
       get connectorPin() { return connectorPin(); },
     },
     rememberProbe: probe => { state.probe = probe; },
-    dispose: async () => { lifecycle.requestStop(); try { await preparing; } catch { /* a failed or aborted preparation cleans itself up */ } try { await cloudflare.close(); } catch { /* best effort */ } for (const clean of cleanups.reverse()) { try { await clean(); } catch { /* best effort */ } } },
+    dispose: async () => {
+      lifecycle.requestStop();
+      try { await preparing; } catch { /* preparation failure is reported by the session */ }
+      let complete = true;
+      try {
+        const result = await cloudflare.close();
+        if (result.unknown.length) complete = false;
+      } catch { complete = false; }
+      for (const clean of cleanups.reverse()) {
+        try { await clean(); } catch { complete = false; }
+      }
+      if (!complete) ui.notice('最終後始末: UNKNOWN — 資格・作業領域の残存を確認する');
+      return complete;
+    },
   };
 }
 
@@ -330,42 +343,45 @@ export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
   if (cli.values.help) { ui.notice(usage); return 0; }
   let deps;
   const signalHandlers = [];
-  try {
-    if (cli.command === 'doctor' && !cli.values.repository) {
-      const serviceHome = cli.values['service-home'] ?? os.homedir();
-      const checks = await checkEnvironment({ repositoryRoot, serviceHome, stateDirectory: cli.values['state-dir'] ?? path.join(serviceHome, '.local/state/codexia-deploy'),
-        socketDirectory: cli.values['socket-dir'] ?? path.join(serviceHome, '.local/share/codexia-backup-postgres/socket') });
-      checks.push((seams.checkCredentialStorage ?? defaultSeams.checkCredentialStorage)());
-      for (const check of checks) ui.notice(`[${check.status}] ${check.id}: ${check.detail}${check.status === 'OK' || check.status === 'PENDING' ? '' : ` → ${check.remedy}`}`);
-      return isEnvironmentReady(checks) ? 0 : 2;
+  const execute = async () => {
+    try {
+      if (cli.command === 'doctor' && !cli.values.repository) {
+        const serviceHome = cli.values['service-home'] ?? os.homedir();
+        const checks = await checkEnvironment({ repositoryRoot, serviceHome, stateDirectory: cli.values['state-dir'] ?? path.join(serviceHome, '.local/state/codexia-deploy'),
+          socketDirectory: cli.values['socket-dir'] ?? path.join(serviceHome, '.local/share/codexia-backup-postgres/socket') });
+        checks.push((seams.checkCredentialStorage ?? defaultSeams.checkCredentialStorage)());
+        for (const check of checks) ui.notice(`[${check.status}] ${check.id}: ${check.detail}${check.status === 'OK' || check.status === 'PENDING' ? '' : ` → ${check.remedy}`}`);
+        return isEnvironmentReady(checks) ? 0 : 2;
+      }
+      deps = await buildDeps(cli, { ui, stdin: io.stdin, seams });
+      // A stop request does not abort the run: it closes the gates (lifecycle.mjs), the run reaches its safe end, and the
+      // session's own `finally` revokes tokens, logs out and removes the credentials. A second signal stops waiting for a
+      // deployment operation that does not finish (the host lock still protects it) and goes straight to cleanup.
+      let signals = 0;
+      let force = () => {};
+      const forced = new Promise(resolve => { force = () => resolve('FORCED'); });
+      for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+        const handler = () => {
+          signals += 1;
+          if (signals === 1) { ui.notice(`${name} を受信。新しい操作を止め、進行中の操作の安全な終了点まで待ってから後始末する（もう一度で待機を打ち切る）`); deps.lifecycle.requestStop(); } else { ui.notice('再度の中断要求。待機を打ち切って後始末する（配備操作が継続している可能性。host lockが保護する）'); force(); }
+        };
+        process.on(name, handler);
+        signalHandlers.push([name, handler]);
+      }
+      const run = runLocalBootstrap({ command: cli.command, deps });
+      run.catch(() => {});
+      const outcome = await Promise.race([run, forced]);
+      if (outcome === 'FORCED') return EXIT.INTERRUPTED;
+      return deps.lifecycle.stopping ? EXIT.INTERRUPTED : outcome;
+    } catch (error) {
+      ui.notice(`失敗: ${error.message}`);
+      return 1;
     }
-    deps = await buildDeps(cli, { ui, stdin: io.stdin, seams });
-    // A stop request does not abort the run: it closes the gates (lifecycle.mjs), the run reaches its safe end, and the
-    // session's own `finally` revokes tokens, logs out and removes the credentials. A second signal stops waiting for a
-    // deployment operation that does not finish (the host lock still protects it) and goes straight to cleanup.
-    let signals = 0;
-    let force = () => {};
-    const forced = new Promise(resolve => { force = () => resolve('FORCED'); });
-    for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
-      const handler = () => {
-        signals += 1;
-        if (signals === 1) { ui.notice(`${name} を受信。新しい操作を止め、進行中の操作の安全な終了点まで待ってから後始末する（もう一度で待機を打ち切る）`); deps.lifecycle.requestStop(); } else { ui.notice('再度の中断要求。待機を打ち切って後始末する（配備操作が継続している可能性。host lockが保護する）'); force(); }
-      };
-      process.on(name, handler);
-      signalHandlers.push([name, handler]);
-    }
-    const run = runLocalBootstrap({ command: cli.command, deps });
-    run.catch(() => {});
-    const outcome = await Promise.race([run, forced]);
-    if (outcome === 'FORCED') return EXIT.INTERRUPTED;
-    return deps.lifecycle.stopping ? EXIT.INTERRUPTED : outcome;
-  } catch (error) {
-    ui.notice(`失敗: ${error.message}`);
-    return 1;
-  } finally {
-    for (const [name, handler] of signalHandlers) process.removeListener(name, handler);
-    await deps?.dispose?.();
-  }
+  };
+  const status = await execute();
+  for (const [name, handler] of signalHandlers) process.removeListener(name, handler);
+  const complete = await deps?.dispose?.();
+  return complete === false && (status === EXIT.OK || status === EXIT.NEEDS_ACTION) ? EXIT.UNKNOWN : status;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
