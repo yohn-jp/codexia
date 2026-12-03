@@ -34,6 +34,8 @@ function fixture() {
       admission: { certificate, expectedMainSha: main40, main: main40, git: {}, frontend: { archive, certifiedArchiveSha256: archiveSha, identity, certifiedSourceSha: main40 },
         bootstrapRelease: { archiveSha256: h('b') }, verifyRelease: async () => ({}) } }),
     loadCfApproval: async () => ({}),
+    createCredentialStore: () => ({ remove: () => { calls.push(['credentialStore.remove']); }, directory: '/run/test' }),
+    checkCredentialStorage: () => ({ id: 'credential.tmpfs', status: 'OK', detail: 'ok', remedy: '' }),
     prepareCfRuntime: async () => ({ cleanup: async () => {} }),
     createCloudflareSession: () => ({
       isAuthenticated: async () => true, login: async () => ({}), listAccounts: async () => [{ id: 'a'.repeat(32), name: 'acct' }],
@@ -165,4 +167,44 @@ test('R5 selects Frontend publication while the Frontend is absent and Owner set
   assert.equal(shapeKey(plan('compatible')), 'R5-owner');
   assert.equal(stageOf(plan('compatible')).bootstrapMode, 'owner-setup');
   assert.deepEqual(stageOf(plan('compatible')).changes, { ownerSetup: true });
+});
+
+test('a non-tmpfs credential location stops before cf is prepared or started', async () => {
+  const f = fixture(); const lines = [];
+  let prepared = false;
+  f.seams.createCredentialStore = () => { throw Object.assign(new Error('保存先が tmpfs ではありません（ext4）'), { code: 'CRED_NOT_TMPFS' }); };
+  f.seams.prepareCfRuntime = async () => { prepared = true; return { cleanup: async () => {} }; };
+  try {
+    const status = await run(['plan', ...flags, '--service-home', f.home], f.seams, lines);
+    assert.notEqual(status, 0);
+    assert.equal(prepared, false, 'cf must not be prepared without a verified tmpfs store');
+    assert.match(lines.join(''), /tmpfs/u);
+  } finally { f.cleanup(); }
+});
+
+test('the tmpfs credential store is removed when cf preparation fails', async () => {
+  const f = fixture(); const lines = [];
+  f.seams.prepareCfRuntime = async () => { throw new Error('署名を検証できません'); };
+  try {
+    const status = await run(['plan', ...flags, '--service-home', f.home], f.seams, lines);
+    assert.notEqual(status, 0);
+    assert.ok(f.calls.some(call => call[0] === 'credentialStore.remove'), 'residue removed on the failure path');
+  } finally { f.cleanup(); }
+});
+
+test('a catchable termination signal logs out, removes the tmpfs credentials and exits 130', async () => {
+  const f = fixture(); const lines = [];
+  let reachedSelection; const reached = new Promise(resolve => { reachedSelection = resolve; });
+  f.seams.createCloudflareSession = () => ({ isAuthenticated: async () => true, listAccounts: () => { reachedSelection(); return new Promise(() => {}); },
+    close: async () => { f.calls.push(['logout']); return { revoked: [], unknown: [] }; } });
+  try {
+    const pending = run(['plan', ...flags, '--service-home', f.home], f.seams, lines);
+    await reached;
+    process.emit('SIGTERM');
+    const status = await pending;
+    assert.equal(status, 130, lines.join(''));
+    assert.ok(f.calls.some(call => call[0] === 'logout'), 'cf logout (session close) ran');
+    assert.ok(f.calls.some(call => call[0] === 'credentialStore.remove'), 'credentials removed');
+    assert.equal(f.calls.filter(call => call[0] === 'credentialStore.remove').length >= 1, true);
+  } finally { f.cleanup(); }
 });

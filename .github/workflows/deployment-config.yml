@@ -15,6 +15,9 @@ on:
       - scripts/infrastructure/opentofu/**
       - scripts/verification/infrastructure/state-backend-acceptance.mjs
       - scripts/deployment/engine/**
+      - scripts/deployment/local/**
+      - scripts/verification/infrastructure/cf-runtime-acceptance.mjs
+      - cmd/codexiactl/assets/cf-runtime/**
       - .github/workflows/deployment-config.yml
   push:
     branches: [main]
@@ -30,6 +33,9 @@ on:
       - scripts/infrastructure/opentofu/**
       - scripts/verification/infrastructure/state-backend-acceptance.mjs
       - scripts/deployment/engine/**
+      - scripts/deployment/local/**
+      - scripts/verification/infrastructure/cf-runtime-acceptance.mjs
+      - cmd/codexiactl/assets/cf-runtime/**
       - .github/workflows/deployment-config.yml
 permissions:
   contents: read
@@ -106,6 +112,16 @@ jobs:
           # --require-full: any BLOCKED check fails the job; a partial verification is never a pass.
           node scripts/infrastructure/opentofu/supply.mjs mirror --dir "$RUNNER_TEMP/opentofu-release" --out "$RUNNER_TEMP/opentofu-supply" --require-full --cosign "$RUNNER_TEMP/cosign" --report "$RUNNER_TEMP/supply-report.json" > /dev/null
           node -e "for (const c of JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8'))) console.log(c.status.padEnd(9), c.id, '-', c.evidence)" "$RUNNER_TEMP/supply-report.json"
+      - name: Verify the pinned cf CLI supply chain (npm audit signatures, provenance, Sigstore/Rekor/TUF) and command surface
+        run: |
+          set -euo pipefail
+          # A tmpfs without swap stands in for the VM's XDG_RUNTIME_DIR; the credential store refuses anything else.
+          xdg="$RUNNER_TEMP/xdg-runtime"
+          mkdir -m 0700 "$xdg"
+          sudo mount -t tmpfs -o noswap,mode=0700,uid="$(id -u)",gid="$(id -g)" tmpfs "$xdg"
+          findmnt -no TARGET,FSTYPE,OPTIONS "$xdg"
+          XDG_RUNTIME_DIR="$xdg" node scripts/verification/infrastructure/cf-runtime-acceptance.mjs
+          sudo umount "$xdg"
       - name: Accept the shipped State backend and Cloudflare HCL on PostgreSQL 17 over a Unix socket
         env:
           POSTGRES_MODE: podman

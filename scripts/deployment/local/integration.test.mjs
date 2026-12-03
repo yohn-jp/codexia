@@ -43,10 +43,17 @@ const ledger = ${JSON.stringify(ledger)};
 if (stage === 'prepare-owner-activation.yml' && !process.env.NO_HANDOFF) {
   world.host.database = { ...world.host.database, ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: 'a'.repeat(64), pendingHandoff: false, encryptedHandoffPresent: true } };
 }
-if (stage === 'connector') world.host = { ...world.host, H: 'ready' };
+if (stage === 'connector') {
+  world.host = { ...world.host, H: 'ready' };
+  if (process.env.SETUP_IMAGE) { world.host.backend = { state: 'setup' }; world.host.topology = { ...world.host.topology, secretHashes: { 'codexia-auth-secret': 'a'.repeat(64) } };
+    world.edge = { ...world.edge, routesReady: true, publicProtocolEnabled: false }; }
+}
 if (stage === 'bootstrap') {
   world.host = { ...world.host, H: 'partial', topology: { hostReadyExceptConnector: true, ...world.host.topology, secrets: { 'codexia-postgres-admin-password': true, 'codexia-postgres-app-password': true } },
     database: { ...world.host.database, state: 'initialized', clusterId: '123', ledger, authSchemaSha256: ${JSON.stringify(schema)}, ownerBindingSha256: ${JSON.stringify(digest('d'))}, authState: 'pending' } };
+  // After first-time base the next operation is the Owner-setup route (R5), which needs the setup image and its checkpoint.
+  if (process.env.SETUP_IMAGE) world.host.database = { ...world.host.database, setupImage: process.env.SETUP_IMAGE,
+    ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: null, pendingHandoff: false, encryptedHandoffPresent: false } };
 }
 if (stage === 'deploy') {
   const certificate = JSON.parse(fs.readFileSync(vars.codexia_deployment_certificate_file, 'utf8'));
@@ -96,7 +103,7 @@ function scenario(kind) {
   const calls = () => (fs.existsSync(world + '.calls') ? fs.readFileSync(world + '.calls', 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []);
   const uploads = [];
   const edge = { stage: async input => { uploads.push(input); return { versionId: 'v2', tag: 't' }; }, deployNormalVersion: async () => {
-    const value = readWorld(); value.edge = { ...value.edge, deployment: { versionId: 'v2' }, frontend: frontendIdentity, ...(kind === 'r5' ? { frontendState: 'running', routesReady: true, publicProtocolEnabled: false } : {}) }; fs.writeFileSync(world, JSON.stringify(value)); } };
+    const value = readWorld(); value.edge = { ...value.edge, deployment: { versionId: 'v2' }, frontend: frontendIdentity, ...(kind === 'r5' || kind === 'r4' ? { frontendState: 'running', routesReady: true, publicProtocolEnabled: false } : {}) }; fs.writeFileSync(world, JSON.stringify(value)); } };
   edge.deployForOwnerEnrollment = edge.deployNormalVersion;
   edge.observeLifecycle = async () => (await observeWorld()).edge;
   const baseEnvironment = { PATH: process.env.PATH, WORLD: world, STATE: state };
@@ -421,6 +428,7 @@ process.exit(1);
 
 test('adopting an existing Tunnel: base → settle → approved import of the observed resources → connector from the State credential, through the real engine', async () => {
   const s = scenario('r4');
+  s.env.SETUP_IMAGE = `ghcr.io/yohn-jp/codexia-backend@sha256:${'f'.repeat(64)}`; // the converged base leaves the Owner-setup precondition for the next route
   try {
     const home = path.join(s.dir, 'home'); const creds = path.join(home, '.config/codexia-opentofu');
     fs.mkdirSync(creds, { recursive: true, mode: 0o700 });
@@ -462,10 +470,20 @@ test('adopting an existing Tunnel: base → settle → approved import of the ob
     assert.ok(!log.some(line => line.startsWith('apply')), 'adopting existing resources applies nothing');
     assert.doesNotMatch(log.join('\n'), /tunnel-secret-token/u);
     assert.ok(hostLockFree(s.state));
-    // a rerun converges: nothing is imported again
-    s.deps.ui.approve = async request => { approvals.push(request); return false; };
-    const before = log.filter(line => line.startsWith('import')).length;
-    await runLocalBootstrap({ command: 'run', deps: s.deps });
-    assert.equal(fs.readFileSync(path.join(work, 'tofu.log'), 'utf8').split('\n').filter(line => line.startsWith('import')).length, before);
+    // Re-observe and re-run through the real session and engine, approving everything that is asked (no denial involved).
+    // The adopted Cloudflare resources and the connector are already converged, so the next operation is the Owner route R5.
+    const tofuLogBefore = fs.readFileSync(path.join(work, 'tofu.log'), 'utf8');
+    const callsBefore = s.calls().length; const approvalsBefore = approvals.length; s.notices.length = 0;
+    s.deps.ui.approve = async request => { approvals.push(request); return true; };
+    const rerun = await runLocalBootstrap({ command: 'run', deps: s.deps });
+    const rerunText = s.notices.join('\n');
+    assert.equal(rerun, EXIT.OK, rerunText);
+    assert.match(rerunText, /経路: R5 /u, 'the converged host moves on to the next route instead of repeating R4');
+    assert.match(rerunText, /結果: VERIFIED/u);
+    assert.match(rerunText, /次の段階は新しい実観測と別承認で開始する/u, 'the following operation stays separately approved');
+    assert.deepEqual(approvals.slice(approvalsBefore).map(request => request.id), ['r5'], 'only the R5 stage approval is requested: no R4, cloudflare-adopt or connector-install');
+    assert.equal(s.calls().length, callsBefore, 'no Ansible stage (base, connector) is placed again');
+    assert.equal(fs.readFileSync(path.join(work, 'tofu.log'), 'utf8'), tofuLogBefore, 'no re-import, plan or apply runs against the converged State');
+    assert.ok(hostLockFree(s.state));
   } finally { s.cleanup(); }
 });
