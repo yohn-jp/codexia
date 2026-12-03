@@ -10,6 +10,15 @@
   SELECT 1/0;
 \endif
 
+-- Report semantic catalog changes without including credentials or relying on DDL command tags.
+SELECT jsonb_build_object(
+  'role_exists', EXISTS (SELECT FROM pg_roles WHERE rolname = 'codexia_state'),
+  'databases', (SELECT jsonb_agg(jsonb_build_object(
+    'name', datname, 'owner', datdba,
+    'acl', ARRAY(SELECT a::text FROM unnest(datacl) a ORDER BY a::text)
+  ) ORDER BY datname) FROM pg_database WHERE datname IN ('codexia', 'tofu_state'))
+)::text AS global_before \gset
+
 SELECT format('CREATE ROLE codexia_state LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD %L', :'state_password')
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'codexia_state') \gexec
 
@@ -57,6 +66,11 @@ END
 $$;
 
 \connect tofu_state
+SELECT coalesce(jsonb_agg(jsonb_build_object(
+  'name', nspname, 'owner', nspowner,
+  'acl', ARRAY(SELECT a::text FROM unnest(nspacl) a ORDER BY a::text)
+) ORDER BY nspname), '[]'::jsonb)::text AS schema_before FROM pg_namespace WHERE nspname IN ('tofu', 'public') \gset
+
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
 CREATE SCHEMA IF NOT EXISTS tofu AUTHORIZATION codexia_state;
 REVOKE ALL ON SCHEMA tofu FROM PUBLIC;
@@ -73,3 +87,19 @@ BEGIN
   END LOOP;
 END
 $$;
+
+SELECT jsonb_build_object(
+  'role_exists', EXISTS (SELECT FROM pg_roles WHERE rolname = 'codexia_state'),
+  'databases', (SELECT jsonb_agg(jsonb_build_object(
+    'name', datname, 'owner', datdba,
+    'acl', ARRAY(SELECT a::text FROM unnest(datacl) a ORDER BY a::text)
+  ) ORDER BY datname) FROM pg_database WHERE datname IN ('codexia', 'tofu_state'))
+)::text AS global_after \gset
+SELECT coalesce(jsonb_agg(jsonb_build_object(
+  'name', nspname, 'owner', nspowner,
+  'acl', ARRAY(SELECT a::text FROM unnest(nspacl) a ORDER BY a::text)
+) ORDER BY nspname), '[]'::jsonb)::text AS schema_after FROM pg_namespace WHERE nspname IN ('tofu', 'public') \gset
+
+SELECT CASE WHEN :'global_before'::jsonb IS DISTINCT FROM :'global_after'::jsonb
+                  OR :'schema_before'::jsonb IS DISTINCT FROM :'schema_after'::jsonb
+            THEN 'STATE_BACKEND_CHANGED' ELSE 'STATE_BACKEND_UNCHANGED' END;
