@@ -73,7 +73,8 @@
   changed_when: false
   failed_when: state_backend_login.rc != 0 or state_backend_login.stdout != 'codexia_state'
   check_mode: false
-- name: Verify the State role cannot reach the product database
+- name: Verify the State role cannot reach the product database with its valid password
+  no_log: true
   ansible.builtin.command:
     argv:
       - psql
@@ -88,10 +89,14 @@
       - -c
       - SELECT 1
   environment:
-    PGPASSFILE: "{{ state_backend_directory }}/state.pgpass"
+    # PGPASSFILE names tofu_state only; use the already verified password for this negative probe.
+    PGPASSWORD: "{{ state_backend_password.stdout }}"
+    LC_ALL: C
   register: state_backend_product_denial
   changed_when: false
-  failed_when: state_backend_product_denial.rc == 0
+  failed_when: >-
+    state_backend_product_denial.rc == 0 or
+    'permission denied for database' not in state_backend_product_denial.stderr
   check_mode: false
 - name: Verify the application role cannot reach the State database
   no_log: true
@@ -110,9 +115,12 @@
       - SELECT 1
   environment:
     PGPASSWORD: "{{ base_runtime_app_password }}"
+    LC_ALL: C
   register: state_backend_application_denial
   changed_when: false
-  failed_when: state_backend_application_denial.rc == 0
+  failed_when: >-
+    state_backend_application_denial.rc == 0 or
+    'permission denied for database' not in state_backend_application_denial.stderr
   check_mode: false
 - name: Report State backend convergence without credential contents
   ansible.builtin.debug:
