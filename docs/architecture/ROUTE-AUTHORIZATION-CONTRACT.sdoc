@@ -27,8 +27,8 @@ STATEMENT: >>>
 | --- | --- | --- | --- |
 | ANON | 未認証。browser/robot | 静的アセット、最小health/metadata、正規share reader入口 | 作品一覧、原稿、管理、MCP、write |
 | SETUP | **setup-only runtime**。新規DB・owner未登録・承認済み初期構築で発行した256-bit一回限りのgrantと短命setup transaction | 初回本人Passkey ceremonyとowner登録のみ | 通常owner login、原稿、IdP設定、MCP、VM管理 |
-| OWNER-SESSION | Better AuthのSame-origin安全なsession。危険操作はfresh reauthentication | Passkey、session、本人のIdP/同意設定、OAuth認可 | cookieを原稿API bearerとして流用しない |
-| OWNER-API | Better Auth発行のOAuth access token。issuer/audience/署名/expiry/jti/client/owner subject/`codexia:api`を検証 | PostgreSQL作品の参照・編集・レビュー承認/適用 | MCP登録clientや任意IdP subjectの昇格 |
+| OWNER-SESSION | Better Authの同一Origin・権威的Cookie Session。危険操作はFresh Passkey再認証 | DesktopのOWNER-API操作、Passkey、session、本人のIdP/同意設定、OAuth認可、専用console | CookieをBearerに変換しない。MCPには使用しない |
+| OWNER-API | DesktopのOWNER-SESSION、または登録iOS clientのOpaque AT（非cache Introspectionでissuer/audience/expiry/client/owner subject/`codexia:api`検証） | PostgreSQL作品の参照・編集・レビュー承認/適用 | MCP登録client、任意IdP subject、Cookie/Bearerの曖昧な併用 |
 | MCP-CLIENT | OAuth access token、登録client allowlist、server側project assignment、`mcp:read/compute/propose` | 指定作品の許可effect、提案まで | 直接Persistence、承認・適用、owner-wide通知・認証設定 |
 | SHARE-READER | 公開readerの非推測capabilityと公開版/失効の照合 | 明示された公開資源のGETのみ | 下書き・別作品・履歴・private Evidence・mutation |
 | EDGE-CI | Cloudflare Service Authによる明示されたread-only identity probe | exact pathだけのHTTP観測 | 作者API、認証同意、作品、運用SSH |
@@ -50,7 +50,7 @@ STATEMENT: >>>
 | URL | 利用主体と入口契約 | APIで必須の認可 | 目標／現状 |
 | --- | --- | --- | --- |
 | `/` | ANONのWeb入口。現行のstart画面はDesktopのみを選択し、`/desktop/`を開く。旧保存値のMobile選択はDesktopへ移行 | 画面入口は認証不要。APIの作者権限は別に検証 | Desktop起動を実装済み |
-| `/desktop/*` | Ownerの作品・原稿・Knowledge/レビューを表示。Access保護 | OWNER-API / project-object authorization | 実装済み |
+| `/desktop/*` | Ownerの作品・原稿・Knowledge/レビューを表示。Access保護 | OWNER-SESSIONによるOWNER-API / project-object authorization | 採用目標。Cookie化の受入は別 |
 | `/mobile/*` | 旧Ionic React Mobile authoringの撤去済みroute。現行製品の入口ではなく、互換維持なし | 有効な作者APIは引き続きOWNER-APIで認可。Native iOSは別アプリ入口・同じAPI認可 | 現行routeなし |
 | `/oauth/login` | 有効なsigned OAuth requestを持つ利用者の認証入口 | OWNER-SESSION、Passkeyかリンク済みOIDC | 実装済み |
 | `/oauth/consent` | 登録済みclient/scopeの許可または拒否 | OWNER-SESSION、same-origin、認可要求の検証 | 実装済み |
@@ -83,13 +83,13 @@ TITLE: HTTP APIの認可マトリクス
 MID: 4786b280aa820288b3bc56d55f1b5c8a
 STATEMENT: >>>
 [TypeSpecで定義するワイヤ契約](https://github.com/yohn-jp/codexia/blob/main/packages/http-contract/src/main.tsp) はmethod/pathと資格のHTTP上の表現を定める。
-同じbearer形式でも、許可するprincipalや作品はこの表と個別の規則で決まる。
+同じBearer形式でも許可principalと作品は個別規則で決まる。OWNER-SESSIONからOWNER-APIへの入場は作者用routeに限り、機密管理は引き続きCookie専用・fresh条件を適用する。`/mcp` はBearer専用であり、Cookieのみでは入場できない。
 静的APIリファレンスは契約を表示し、アクセスの許可はAPIの入場制御と業務処理が判断する。
 
 | HTTP path/method群 | 必須資格・境界 | 拒否すべき操作 |
 | --- | --- | --- |
 | `GET /health/*`、`GET /api/version`、`GET /api/browser/version` | ANONから最小readiness/identityのみ。EDGE-CIもexact probe限定 | DB URL、owner/秘密、原稿一覧の露出 |
-| `GET /.well-known/oauth-*`、OIDC/JWKS metadata | ANONへ公開プロトコルmetadataのみ | Dynamic Client Registration許可との混同 |
+| `GET /.well-known/oauth-*`、OAuth metadata | ANONへ公開プロトコルmetadataのみ | Dynamic Client Registration許可との混同 |
 | `/api/auth/oauth2/{authorize,token,revoke}` | Better Auth protocol、登録済みclient、PKCE、exact redirect、audience、grant/token状態 | 未登録client、他IdP token、静的API bearer |
 | `POST /api/auth/codexia/owner-session` | 通常APIのOWNER-SESSION、正確なsame-origin、空のJSON object | bearer、setup専用モード、owner以外、セッション情報の開示 |
 | `POST /api/auth/oauth2/consent-context`、同意決定 | OWNER-SESSION、same-origin、signed request、CSRF | cross-origin、scope逸脱、黙ったauto-consent |
@@ -99,7 +99,7 @@ STATEMENT: >>>
 | `GET /api/auth/codexia/setup/status` | ANONへ機密のない登録可否状態のみ | ownerの存在詳細、grant値の漏えい・cache |
 | `POST /api/auth/codexia/setup/authorize` | owner不在＋NEW_APPROVED、期限内grant、CSRF/Origin、rate limit。短命setup transactionのみ生成 | 普通のAPI bearerやowner session発行、キーreplay、復旧DBでの新規owner |
 | `GET /api/auth/passkey/generate-register-options`、`POST /api/auth/passkey/verify-registration`（setup時） | 短命setup transactionに拘束されたWebAuthn ceremony、RP/origin/UV/challenge、原子的なowner登録＋grant消費 | 部分owner作成、同時登録二重成功、既存ownerの上書き |
-| `GET /api/session`、`GET /api/v1/persistence/status` | OWNER-API。workspace認証とDBの独立観測 | 画面stateをowner資格とみなす |
+| `GET /api/session`、`GET /api/v1/persistence/status` | OWNER-API。workspace認証とDBの独立観測 | 画面stateをowner資格とみなす。`/api/session`は認証済みownerの安定識別子を返す |
 | `GET /api/v1/persistence/projects*` | OWNER-API、毎回project/object scopeを検証 | MCP直アクセス、project列挙 |
 | `POST/PATCH/PUT/DELETE /api/v1/persistence/*` | OWNER-API、対象・version/revision・冪等キー・transaction前提 | stale write、他作品、提案による承認迂回 |
 | `/api/v1/persistence/projects/:id/{changesets,review-feed}` | 読取はOWNER-API、`approve/reject/apply`は作者の別操作＋最新version | MCP/SETUP/SHAREの判断・適用 |
@@ -253,7 +253,7 @@ MID: 6884e506d392bd78504dc1803076739e
 STATEMENT: >>>
 [LINK: DOC-DESIGN-SCREEN-CONTROL-CATALOG, 画面・操作台帳] のcontrol IDは本書のprincipal・HTTP method・object guardを参照し、[LINK: DOC-DESIGN-SCREEN-STATE-ATLAS, 画面ごとの遷移図] と一致する。承認済み設計が画面から呼べても、APIで拒否されなければ未達である。
 
-最低限、ANON/SETUP/OWNER-SESSION/OWNER-API/MCP-CLIENT/SHARE-READER/EDGE-CIを交差実行し、正常・クロス作品・expired・revoked・stale・並列・不正Origin・同時setup・DB障害を実APIで確認する。**PRのCIと実Cloudflare/実VMの受入は別**。検証しない経路をPASSとみなさない。
+最低限、ANON/SETUP/OWNER-SESSION（Desktop Cookie）/OWNER-API（iOS Opaque）/MCP-CLIENT/SHARE-READER/EDGE-CIを交差実行し、正常・クロス作品・expired・revoked・stale・並列・不正Origin・同時setup・DB障害を実APIで確認する。**PRのCIと実Cloudflare/実VMの受入は別**。検証しない経路をPASSとみなさない。
 <<<
 
 [[SECTION]]

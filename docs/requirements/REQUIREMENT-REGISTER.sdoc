@@ -310,7 +310,7 @@ VERIFICATION_IDENTIFIERS: tests/e2e/oauth-web.acceptance.spec.ts
 TEST_IDS: TEST-AUTH-001-001
 EXACT_RUN_REFERENCE: NOT_RUN
 COMMENT: ACCEPTED／適合未認定; candidate file references remain MAPPED_UNVERIFIED and do not establish pass or full obligation coverage.
-STATEMENT: owner APIはCodexia発行OAuth bearerを署名・audience・scope・ownerとして検証する
+STATEMENT: owner APIはDesktopの権威的Cookie SessionまたはiOSのOpaque ATを非cache検証し、issuer/resource・client・scope・owner（Bearer経路）と業務認可を照合する
 RELATIONS:
 - TYPE: File
   PATH: docs/architecture/API-AUTHN-AUTHZ.sdoc
@@ -328,7 +328,7 @@ IMPLEMENTATION_IDENTIFIERS: packages/api/src/oauth-owner.ts
 TEST_IDS: TEST-AUTH-001-001
 EXACT_RUN_REFERENCE: NOT_RUN
 COMMENT: Candidate references only; obligation-level decomposition and exact-source certification remain unverified.
-STATEMENT: owner APIはCodexia発行OAuth bearerを署名・audience・scope・ownerとして検証する
+STATEMENT: owner APIはDesktopの権威的Cookie SessionまたはiOSのOpaque ATを非cache検証し、issuer/resource・client・scope・owner（Bearer経路）と業務認可を照合する
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-AUTH-001
@@ -2147,7 +2147,7 @@ UID: TEST-MCPV-004-002
 TITLE: TEST-MCPV-004-002
 EXECUTION_SCOPE: PRODUCT
 EXACT_RUN_REFERENCE: NOT_RUN
-STATEMENT: Exercise signed MCP bearer admission for exact client, scope, assigned-project, owner-rights, and effect boundaries. This server fixture uses manually constructed tokens; it does not establish OAuth PKCE issuance or external client interop.
+STATEMENT: MCPのOpaque Bearerを非cache Introspectionで検証し、client、scope、割当project、owner権限とeffect境界の許可・拒否を確認する。手製fixtureだけではOAuth PKCE発行・実client相互運用を認定しない。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-MCP-001
