@@ -34,19 +34,15 @@ fi
 
 # Editor's locked dependency graph can resolve before generated API sources exist.
 # Keep each package's build plan, checkouts, and test binary in its own .build.
-swift package --package-path ios/CodexiaEditor --force-resolved-versions resolve &
+# Both packages depend on the same locked transport graph. Reuse SwiftPM's
+# scratch tree serially so the Editor test can reuse compiled transport modules.
+# The scratch tree is private to this run and is never a substitute for tests.
+scratch="$work/swift-build"
+swift package --package-path ios/CodexiaEditor --scratch-path "$scratch" --force-resolved-versions resolve &
 editor_resolve_pid=$!
 wait "$yaml_pid"
 PATH="$work/yaml/bin:$PATH" ios/CodexiaTransport/generate.sh --check
 wait "$editor_resolve_pid"
-# Separate SwiftPM scratch trees; generated sources are now read-only.
-# Keep the aggregate compiler job budget at four and collect both exit codes.
-swift test --package-path ios/CodexiaTransport --force-resolved-versions --jobs 2 &
-transport_pid=$!
-editor_status=0
-swift test --package-path ios/CodexiaEditor --force-resolved-versions --jobs 2 || editor_status=$?
-transport_status=0
-wait "$transport_pid" || transport_status=$?
-printf 'Swift package tests: transport=%s editor=%s\n' "$transport_status" "$editor_status"
-(( transport_status == 0 && editor_status == 0 ))
+swift test --package-path ios/CodexiaTransport --scratch-path "$scratch" --force-resolved-versions --jobs 4
+swift test --package-path ios/CodexiaEditor --scratch-path "$scratch" --force-resolved-versions --jobs 4
 git diff --exit-code HEAD -- ios/CodexiaTransport/Package.resolved ios/CodexiaEditor/Package.resolved
