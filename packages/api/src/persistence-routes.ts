@@ -881,6 +881,32 @@ const handlers: Record<string, PersistenceHandler> = {
   },
 };
 
+// PostgreSQL text and JSONB cannot store NUL or unpaired surrogates; reject them as a client error before any write.
+function assertStorableText(value: unknown): void {
+  const check = (text: string): void => {
+    for (let index = 0; index < text.length; index += 1) {
+      const code = text.charCodeAt(index);
+      if (code === 0) failure(400, 'INVALID_BODY', 'Text must not contain NUL characters');
+      if (code >= 0xd800 && code <= 0xdbff) {
+        const next = text.charCodeAt(index + 1);
+        if (next >= 0xdc00 && next <= 0xdfff) index += 1;
+        else failure(400, 'INVALID_BODY', 'Text must not contain unpaired surrogates');
+      } else if (code >= 0xdc00 && code <= 0xdfff) failure(400, 'INVALID_BODY', 'Text must not contain unpaired surrogates');
+    }
+  };
+  const visit = (item: unknown): void => {
+    if (typeof item === 'string') check(item);
+    else if (Array.isArray(item)) for (const entry of item) visit(entry);
+    else if (item !== null && typeof item === 'object' && !ArrayBuffer.isView(item)) {
+      for (const [key, entry] of Object.entries(item)) {
+        check(key);
+        visit(entry);
+      }
+    }
+  };
+  visit(value);
+}
+
 export async function handlePersistenceOperation(operationId: string, input: PersistenceRouteInput): Promise<PersistenceRouteResponse> {
   const handler = handlers[operationId];
   if (!handler) throw new Error(`Unknown persistence operation ${operationId}`);
@@ -888,6 +914,7 @@ export async function handlePersistenceOperation(operationId: string, input: Per
     return { status: 503, body: { error: 'PostgreSQL persistence is not configured', code: 'PERSISTENCE_UNAVAILABLE' } };
   }
   try {
+    assertStorableText(input.body);
     return await handler(input, input.persistence!);
   } catch (error) {
     return errorResponse(error);
