@@ -38,8 +38,15 @@ swift package --package-path ios/CodexiaEditor --force-resolved-versions resolve
 editor_resolve_pid=$!
 wait "$yaml_pid"
 PATH="$work/yaml/bin:$PATH" ios/CodexiaTransport/generate.sh --check
-swift test --package-path ios/CodexiaTransport --force-resolved-versions --jobs 4
 wait "$editor_resolve_pid"
-# The Editor test target builds the package's sole library product.
-swift test --package-path ios/CodexiaEditor --force-resolved-versions --jobs 4
+# Separate SwiftPM scratch trees; generated sources are now read-only.
+# Keep the aggregate compiler job budget at four and collect both exit codes.
+swift test --package-path ios/CodexiaTransport --force-resolved-versions --jobs 2 &
+transport_pid=$!
+editor_status=0
+swift test --package-path ios/CodexiaEditor --force-resolved-versions --jobs 2 || editor_status=$?
+transport_status=0
+wait "$transport_pid" || transport_status=$?
+printf 'Swift package tests: transport=%s editor=%s\n' "$transport_status" "$editor_status"
+(( transport_status == 0 && editor_status == 0 ))
 git diff --exit-code HEAD -- ios/CodexiaTransport/Package.resolved ios/CodexiaEditor/Package.resolved
