@@ -249,8 +249,8 @@ jobs:
         uses: actions/cache/restore@v6.1.0
         with:
           path: ${{ runner.temp }}/codexia-swift-build
-          key: swiftpm-v1-${{ runner.os }}-${{ hashFiles('scripts/ios/swift-linux-toolchain.json', 'ios/CodexiaTransport/Package.resolved', 'ios/CodexiaEditor/Package.resolved') }}-${{ hashFiles('ios/CodexiaTransport/Sources/**/*.swift', 'ios/CodexiaEditor/Sources/**/*.swift', 'ios/CodexiaTransport/Tests/**/*.swift', 'ios/CodexiaEditor/Tests/**/*.swift', 'packages/http-contract/openapi/codexia.openapi.yaml') }}
-          restore-keys: swiftpm-v1-${{ runner.os }}-${{ hashFiles('scripts/ios/swift-linux-toolchain.json', 'ios/CodexiaTransport/Package.resolved', 'ios/CodexiaEditor/Package.resolved') }}-
+          # Exact-source key only: fallback to unrelated compiled outputs can accept stale SwiftPM objects.
+          key: swiftpm-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ios/swift-linux-toolchain.json', 'ios/CodexiaTransport/Package.swift', 'ios/CodexiaEditor/Package.swift', 'ios/CodexiaTransport/Package.resolved', 'ios/CodexiaEditor/Package.resolved') }}-${{ hashFiles('scripts/ios/verify-linux-swift.sh', 'ios/CodexiaTransport/generate.sh', 'ios/CodexiaTransport/check-operation-manifest.py', 'ios/CodexiaTransport/normalize-openapi.py', 'ios/CodexiaTransport/openapi-generator-config.yaml', 'ios/CodexiaTransport/Sources/**/*.swift', 'ios/CodexiaEditor/Sources/**/*.swift', 'ios/CodexiaTransport/Tests/**/*.swift', 'ios/CodexiaEditor/Tests/**/*.swift', 'packages/http-contract/openapi/codexia.openapi.yaml') }}
       - name: Materialize pinned DB contract restore image
         id: db_contract_image
         if: matrix.group == 'db' && contains(fromJSON(needs.plan.outputs.plan).tasks, 'db-contract')
