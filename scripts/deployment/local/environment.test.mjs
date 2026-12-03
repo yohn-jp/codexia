@@ -259,7 +259,7 @@ describe('service identity and bootstrap inventory', () => {
         ...serviceIdentity({ userInfo: () => info, readGroups: () => group }), stage: 'bootstrap', ...inputs, name: 'inventory-bootstrap-1.yml' });
       const text = fs.readFileSync(file, 'utf8');
       for (const expected of ['codexia_host_approved: true', 'codexia_public_origin: "https://example.test"', 'codexia_service_uid: 1001', 'codexia_stage: "bootstrap"']) {
-        assert.ok(text.includes(expected) || text.includes(expected.replace(': ', ': ')), expected);
+        assert.ok(text.includes(expected), expected);
       }
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
