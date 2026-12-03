@@ -227,26 +227,26 @@ async function prefetchExactSourceFullCandidate() {
   await mkdir(folder, { mode: 0o700 });
   let stage = 'producer-run';
   try {
-  const run = await waitForExactSourceBackendRun();
-  stage = 'producer-evidence';
-  const selected = await readExactBackendProducerArtifacts(run, { sourceSha, runId: run.id, currentAttempt: run.run_attempt,
-    event: run.event, workflowSha: sourceSha, headBranch: run.head_branch });
-  const full = selected.find(item => item.profile === 'full');
-  stage = 'full-archive-download';
-  // The full-profile OCI archive is roughly 300 MB. The former 60s deadline
-  // repeatedly aborted valid exact-source downloads on disposable runners.
-  // This only raises the bounded network deadline; all digest, size and
-  // producer-run attestation checks below remain mandatory.
-  const bytes = await downloadArtifact(full.artifact, target().repository, token, fetch, { maxArchive: 512 * 1024 * 1024, downloadTimeoutMs: 240_000 });
-  stage = 'full-archive-extract';
-  const files = await extractArtifactFiles(bytes, folder, { maxArchive: 512 * 1024 * 1024, maxUncompressed: 512 * 1024 * 1024 });
-  check(files.length === 1 && files[0] === fullArchiveName, 'PR Full artifact contents are unexpected');
-  stage = 'receipt-write';
-  const receipt = { ...repositoryBinding(), sourceSha, runId, runAttempt: attempt,
-    producer: { id: run.id, run_attempt: run.run_attempt, run_number: run.run_number, path: run.path,
-      event: run.event, conclusion: run.conclusion }, artifact: { id: full.artifact.id, digest: full.artifact.digest },
-    archiveSha256: await archiveSha256(path.join(folder, fullArchiveName)) };
-  await writeFile(path.join(folder, 'receipt.json'), JSON.stringify(receipt), { mode: 0o600, flag: 'wx' });
+    const run = await waitForExactSourceBackendRun();
+    stage = 'producer-evidence';
+    const selected = await readExactBackendProducerArtifacts(run, { sourceSha, runId: run.id, currentAttempt: run.run_attempt,
+      event: run.event, workflowSha: sourceSha, headBranch: run.head_branch });
+    const full = selected.find(item => item.profile === 'full');
+    stage = 'full-archive-download';
+    // The full-profile OCI archive is roughly 300 MB. The former 60s deadline
+    // can expire on slower disposable runners.
+    // This only raises the bounded network deadline; all digest, size and
+    // producer-run attestation checks below remain mandatory.
+    const bytes = await downloadArtifact(full.artifact, target().repository, token, fetch, { maxArchive: 512 * 1024 * 1024, downloadTimeoutMs: 240_000 });
+    stage = 'full-archive-extract';
+    const files = await extractArtifactFiles(bytes, folder, { maxArchive: 512 * 1024 * 1024, maxUncompressed: 512 * 1024 * 1024 });
+    check(files.length === 1 && files[0] === fullArchiveName, 'PR Full artifact contents are unexpected');
+    stage = 'receipt-write';
+    const receipt = { ...repositoryBinding(), sourceSha, runId, runAttempt: attempt,
+      producer: { id: run.id, run_attempt: run.run_attempt, run_number: run.run_number, path: run.path,
+        event: run.event, conclusion: run.conclusion }, artifact: { id: full.artifact.id, digest: full.artifact.digest },
+      archiveSha256: await archiveSha256(path.join(folder, fullArchiveName)) };
+    await writeFile(path.join(folder, 'receipt.json'), JSON.stringify(receipt), { mode: 0o600, flag: 'wx' });
   } catch (error) {
     // The private bounded log must identify which read failed without exposing
     // a token, signed storage URL, database value or archive contents.
