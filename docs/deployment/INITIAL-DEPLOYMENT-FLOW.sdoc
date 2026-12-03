@@ -55,7 +55,7 @@ STATEMENT: >>>
 | `base` | network/volume/PG/Tunnel の所望状態 | 固定 volume、Podman、PostgreSQL 17 の同一性 | 既存 DB・container drift を拒否 |
 | `auth-runtime` | 審査済み Full digest、DB・認証初期化承認 | 原稿 migration ledger、別 auth role/schema、秘密設定 | API は非公開のまま停止 |
 | 初回キー発行 | Ansibleの承認済み新規構築、空の正本DB、CSPRNG | 256-bit一回限りキーのハッシュ保存、期限と配送先の明示、setup-only入口の検証 | 既存owner・復旧中なら発行禁止。ログ/CI artifactに平文キーを出さない |
-| owner・client 登録 | Workersの`/console/setup`、有効な初期キー、本人のWebAuthn | Better Authの永続owner、Passkey、Web/iOS/内省client照合。キー即時失効 | 中断・再送・競合でもowner一人。未完成時は業務APIを有効化しない |
+| owner・client 登録 | Workersの`/console/setup`、有効な初期キー、本人のWebAuthn | Better Authの永続owner、Passkey、iOS/内省client照合。キー即時失効 | 中断・再送・競合でもowner一人。未完成時は業務APIを有効化しない |
 | `deploy` | VMローカルで承認した配備先identityと認定済みFull digest | migration・auth・origin・API ready | durable transaction record に従い復旧 |
 | 公開受入 | 実 VM、Cloudflare、実ブラウザー、独立復元ホスト | API・OAuth・reboot・バックアップの観測 | fixture 成功だけで受入扱いしない |
 
@@ -81,7 +81,7 @@ STATEMENT: >>>
 | 3A | 新規DBの場合: Ansible | ownerを**作成せず**、256-bit CSPRNG初期キーを一回だけ生成しハッシュを認証DBに記録。平文は保護された一回限りの配送経路で所有者本人に渡す | 本人に`/console/setup`、初期キー、有効期限。CIログやURLには載せない |
 | 3B | 既存DBの復旧の場合: 復旧担当 | DB/原稿履歴、owner ID、Passkey/OAuth client、PostgreSQL role、Podman secretを独立バックアップ・秘密管理から復旧・検証 | ownerへ既存資格情報によるログイン確認。**新しい登録キーは発行しない** |
 | 4 | 初回owner本人 | Workersで配信される`/console/setup`からキー検証・Passkey登録 | Better Auth上の唯一のownerと登録消費の確定結果 |
-| 5 | 構築担当/保護されたAPI | Web/iOS/内省クライアントの登録とresource/redirectをAPI側で照合。OIDCは任意で、認証後に`/console/identity`から設定 | 保護された初回deployの入力条件と確認状態 |
+| 5 | 構築担当/保護されたAPI | iOS/内省クライアントの登録とresource/redirectをAPI側で照合。OIDCは任意で、認証後に`/console/identity`から設定 | 保護された初回deployの入力条件と確認状態 |
 | 6 | VMローカル共通配備処理 | 配備承認、認定digest、DB schema/Auth、Cloudflare/Tunnel、health確認 | 通常owner login可能な `/console`。setup登録権限を閉じる |
 <<<
 
@@ -174,7 +174,7 @@ VMを作り直すだけで初回owner登録を再開してはならない。新�
 
 [Mermaid 正本](https://github.com/yohn-jp/codexia/blob/main/docs/architecture/diagrams/first-3.mmd) · [Architecture Atlas](https://yohn-jp.github.io/codexia/architecture/?diagram=first-3)
 
-**復旧の鍵:** PostgreSQL dumpと履歴だけでは完了しない。PostgreSQLのロール、Podman Secret、復号鍵、OIDC設定、OAuth client/署名鍵、ownerの同一性を元の環境から再現する。暗号化バックアップが同じVMにしかない状態を災害復旧可能とは呼ばない。既存owner IDが維持できない場合に、初回登録を代替復旧手段として利用することは禁止する。
+**復旧の鍵:** PostgreSQL dumpと履歴だけでは完了しない。PostgreSQLのロール、Podman Secret、復号鍵、OIDC設定、OAuth client・認証secret、ownerの同一性を元の環境から再現する。暗号化バックアップが同じVMにしかない状態を災害復旧可能とは呼ばない。既存owner IDが維持できない場合に、初回登録を代替復旧手段として利用することは禁止する。
 <<<
 
 [[/SECTION]]

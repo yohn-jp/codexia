@@ -42,7 +42,7 @@ TITLE: 配備先と資格の確認
 [TEXT]
 MID: b0f8e76da892707a613c9c7dc5f25e48
 STATEMENT: >>>
-初回は独立に確認されたVM host key、承認済み運用者とsudo、rootless runtime identityを使用する。Gitのexact-source製品契約からWeb/iOS/OAuth識別子を取得し、配備先のrepository/owner ID、公開origin、Cloudflare account/zone/tunnel、Access対象、管理hostnameおよびVM/DB identityを観測して照合する。配備先の設定はVM内で保護し、環境非依存成果物に埋め込まない。
+初回は独立に確認されたVM host key、承認済み運用者とsudo、rootless runtime identityを使用する。Gitのexact-source製品契約から公開Origin・iOS/OAuth識別子を取得し、配備先のrepository/owner ID、公開origin、Cloudflare account/zone/tunnel、Access対象、管理hostnameおよびVM/DB identityを観測して照合する。配備先の設定はVM内で保護し、環境非依存成果物に埋め込まない。
 
 R4の秘密はVM内で生成・保護する。既存DBがある場合は既存の識別子と資格を照合し、不足・不一致は停止する。State専用DB/Role、暗号鍵および製品DB/Roleの分離はローカルBootstrap正本に従う。R5のage公開鍵はowner本人に独立に確認する。
 
@@ -95,7 +95,7 @@ TITLE: 初回owner登録用の通常Frontend公開
 [TEXT]
 MID: 0ba5234eb6049eb1e890b8c75e440d6f
 STATEMENT: >>>
-認定済みの環境非依存Full Frontendを通常Workerの未配備versionとしてstageする。配備元source・archive digest・version identity・配備先origin/OAuth設定、Access/Tunnelの正規経路と互換性を照合してから公開する。専用setup UI、環境別再ビルド、旧Mobile Webを導入しない。
+認定済みの環境非依存Full Frontendを通常Workerの未配備versionとしてstageする。配備元source・archive digest・version identity・配備先origin・採用済みCookie/OAuth設定、Access/Tunnelの正規経路と互換性を照合してから公開する。専用setup UI、環境別再ビルド、旧Mobile Webを導入しない。
 
 R5はowner登録に必要な公開面のみを許可し、通常writerを開始しない。R6は同じ認定済みFrontendを使用し、再ビルド・再公開を前提としない。中断や差分は再観測し、同じhost lockと公開ゲートの契約に従う。
 <<<

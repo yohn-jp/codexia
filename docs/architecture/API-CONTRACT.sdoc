@@ -35,7 +35,7 @@ TITLE: 契約境界
 [TEXT]
 MID: 7640b71070e07bdf6b11318b709c10e0
 STATEMENT: >>>
-- **Web/iOS/Core API:** packages/api/src/server.ts がFastifyの共通admissionとCore API routeを所有。認証済みowner bearerはAPIからproject/objectまで検証する。
+- **Web/iOS/Core API:** packages/api/src/server.ts がFastifyの共通admissionとCore API routeを所有。DesktopのCookieまたはiOSのOpaque Bearerによる認証済みownerを、APIからproject/objectまで検証する。
 - **PostgreSQL persistence API:** packages/api/src/persistence-routes.ts が /api/v1/persistence/ 以下の明示的操作を所有する。MCP bearerの直接アクセスは拒否する。
 - **Better Auth:** /api/auth/ 以下のprotocol endpointはpackages/api/src/better-auth.ts と使用する公式ライブラリの契約に従う。ログインUIやMCPは独自のOAuth serverを作らない。
 - **MCP HTTP:** /mcp とproject下のstreamable入口は modules/mcp/src/http.ts のtransport契約であり、HTTP上のJSON-RPC toolは [LINK: DOC-ARCHITECTURE-EXTERNAL-INTERFACES, External interfaces] とMCPのtool Schemaを持つ。独立した原稿保存APIではない。
@@ -143,7 +143,7 @@ STATEMENT: >>>
 - POST `/api/auth/codexia/owner-session`。JSON bodyは空object `{}`、cookie credentialだけを受け付ける。要求には公開originと完全一致する`Origin`が必要。missing/mismatched `Origin`、`Authorization` header、cookieとbearerの併用を拒否する。
 - Better Authが署名・期限を検証したセッションのuser IDが、server設定のowner subjectと一致する場合だけHTTP 200、bodyは`{"authenticated":true}`。user/session ID、email、consent、credentialを返さない。
 - 有効sessionがない場合は401 `AUTHENTICATION_REQUIRED`。owner以外、bearer credential、cross-originは403。JSON bodyが空object以外または型が違う場合は400 `OWNER_SESSION_REQUEST_INVALID`。
-- `Cache-Control: no-store`はserver共通security headerで適用。cookieをOWNER-API bearerやAPI project/sessionに変換しない。実装は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, route authorization] のOWNER-SESSION境界とconsoleの入口で使う。
+- `Cache-Control: no-store`はserver共通security headerで適用。cookieをBearerへ変換しない。Desktopの業務APIは同じ権威的SessionでOWNER-API入場を検証する。`GET /api/session` は `authenticated`、`authorScope` とサーバー確定の安定owner識別子を返す。既存の確認adapterは機密情報を返さない。実装は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, route authorization] のOWNER-SESSION境界とconsoleの入口で使う。
 - SOURCE: `packages/api/src/server.ts` のexplicit route admission、`packages/api/src/better-auth.ts` の`checkOwnerSession`。
 - TEST: `packages/api/src/server.test.ts` と `packages/api/src/better-auth.persistence.test.ts`。
 <<<
@@ -331,7 +331,7 @@ TITLE: バックアップ管理API
 [TEXT]
 MID: 0d4b53e768e8a059f6cb3de469663955
 STATEMENT: >>>
-`/api/console/backups/*` は通常の `OWNER-API` bearer用作品APIでもMCPのtool/actionでもない。Cloudflare Workers配信 `/console/backups` から**OWNER-SESSION専用・CSRF/Origin保護**で呼ぶ。fresh proofが必要なmutationと、各method、status/error、version/idempotency、secretの非表示は [LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, Backup console contract] の `BKC-001`〜`BKC-010` が所有する。
+`/api/console/backups/*` は通常の `OWNER-API` 作品APIでもMCPのtool/actionでもない。Cloudflare Workers配信 `/console/backups` から**OWNER-SESSION専用・CSRF/Origin保護**で呼ぶ。fresh proofが必要なmutationと、各method、status/error、version/idempotency、secretの非表示は [LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, Backup console contract] の `BKC-001`〜`BKC-010` が所有する。
 
 - [Backup ConsoleのTypeSpec](https://github.com/yohn-jp/codexia/blob/main/packages/http-contract/src/routes-backup-console.tsp) の11操作は、Fastifyのバックアップ管理プラグインが登録する。公開スキーマの認証宣言とワイヤ定義には残差があり、各操作の状態を `incomplete` とする。バックアップ実行基盤の有効化手順は [LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, Backup Console provisioning] を参照する。
 - 秘密を含む入力は書き込み専用とし、公開契約の例やScalarへ秘密値を含めない。
