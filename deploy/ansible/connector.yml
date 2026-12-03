@@ -1,0 +1,147 @@
+---
+# Install the management Tunnel connector (stage `connector`). Runs once the approved Cloudflare IaC exists and its
+# connector credential was handed over through a private extra-vars file; it replaces the retired CTL installation.
+# Existing non-matching files stop the stage before replacement. The credential is never logged.
+- name: Require explicit approval and the pinned connector inputs
+  ansible.builtin.assert:
+    that:
+      - codexia_connector_approved | default(false) is sameas true
+      - codexia_connector_token is string and codexia_connector_token | length > 0 and codexia_connector_token | length <= 4096
+      - codexia_connector_token is match('^[\\x21-\\x7e]+$')
+      - not ansible_check_mode
+    fail_msg: Connector installation needs its own approval and the Tunnel credential from the approved IaC.
+  no_log: true
+
+- name: Inspect the protected connector parent directories without following links
+  become: true
+  become_user: root
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    follow: false
+  loop: [/usr/bin, /etc/systemd/system, /etc/codexia]
+  register: connector_parents
+  changed_when: false
+
+- name: Refuse unprotected connector parent directories
+  ansible.builtin.assert:
+    that:
+      - item.stat.exists
+      - item.stat.isdir
+      - item.stat.pw_name == 'root'
+      - item.stat.gr_name == 'root'
+      - not item.stat.woth | default(false)
+      - not item.stat.wgrp | default(false)
+    fail_msg: A connector parent directory is not a protected root-owned directory.
+  loop: "{{ connector_parents.results }}"
+
+- name: Create the private connector credential directory
+  become: true
+  become_user: root
+  ansible.builtin.file:
+    path: /etc/codexia/cloudflared
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+
+- name: Inspect existing connector files without following links
+  become: true
+  become_user: root
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    follow: false
+    checksum_algorithm: sha256
+    get_mime: false
+    get_attributes: false
+  loop: [/usr/bin/cloudflared, /etc/systemd/system/codexia-cloudflared.service, /etc/codexia/cloudflared/tunnel.token]
+  register: connector_existing
+  changed_when: false
+
+- name: Refuse special or drifted connector binary and unit
+  ansible.builtin.assert:
+    that:
+      - not item.stat.exists or (item.stat.isreg | default(false) and not (item.stat.islnk | default(false)) and item.stat.pw_name == 'root' and item.stat.gr_name == 'root')
+      - not item.stat.exists or item.item != '/usr/bin/cloudflared' or item.stat.checksum == codexia_connector_binary_sha256
+      - not item.stat.exists or item.item != '/etc/systemd/system/codexia-cloudflared.service' or item.stat.checksum == (lookup('ansible.builtin.file', repo_root + '/deploy/systemd/codexia-cloudflared.service', rstrip=false) | hash('sha256'))
+    fail_msg: An existing connector file differs from the pinned source; it was not replaced.
+  loop: "{{ connector_existing.results[:2] }}"
+
+- name: Create a private download directory
+  ansible.builtin.tempfile:
+    state: directory
+    prefix: codexia-cloudflared-
+  register: connector_workdir
+
+- name: Download the pinned official cloudflared release into a private directory
+  ansible.builtin.get_url:
+    url: "{{ codexia_connector_binary_url }}"
+    dest: "{{ connector_workdir.path }}/cloudflared"
+    checksum: "sha256:{{ codexia_connector_binary_sha256 }}"
+    mode: '0600'
+  when: not connector_existing.results[0].stat.exists
+
+- name: Install the verified connector binary without replacement
+  become: true
+  become_user: root
+  ansible.builtin.copy:
+    src: "{{ connector_workdir.path }}/cloudflared"
+    dest: /usr/bin/cloudflared
+    remote_src: true
+    owner: root
+    group: root
+    mode: '0755'
+    force: false
+  when: not connector_existing.results[0].stat.exists
+
+- name: Install the canonical connector unit without replacement
+  become: true
+  become_user: root
+  ansible.builtin.copy:
+    src: "{{ repo_root }}/deploy/systemd/codexia-cloudflared.service"
+    dest: /etc/systemd/system/codexia-cloudflared.service
+    owner: root
+    group: root
+    mode: '0644'
+    force: false
+
+- name: Store the Tunnel credential from the approved IaC
+  become: true
+  become_user: root
+  ansible.builtin.copy:
+    content: "{{ codexia_connector_token }}"
+    dest: /etc/codexia/cloudflared/tunnel.token
+    owner: root
+    group: root
+    mode: '0600'
+    force: false
+  no_log: true
+  register: connector_token_installed
+
+- name: Refuse an existing credential that is not the one issued by the approved IaC
+  become: true
+  become_user: root
+  ansible.builtin.command:
+    argv: [sha256sum, /etc/codexia/cloudflared/tunnel.token]
+  register: connector_token_digest
+  changed_when: false
+  no_log: true
+  failed_when: >-
+    connector_token_digest.rc != 0 or
+    connector_token_digest.stdout.split()[0] != (codexia_connector_token | hash('sha256'))
+
+- name: Reload systemd and start the connector
+  become: true
+  become_user: root
+  ansible.builtin.systemd_service:
+    name: codexia-cloudflared.service
+    daemon_reload: true
+    enabled: true
+    state: started
+
+- name: Verify the running connector and its readiness endpoint
+  ansible.builtin.include_tasks: verify-api-connector.yml
+
+- name: Remove the private download directory
+  ansible.builtin.file:
+    path: "{{ connector_workdir.path }}"
+    state: absent

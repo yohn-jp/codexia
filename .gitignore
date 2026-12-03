@@ -38,3 +38,14 @@ playwright-report/
 /packages/api/src/generated/.generate-*/
 /app/src/generated/.http-*/
 /app/src/generated/.auth-*/
+
+# OpenTofu working data is secret-bearing (State fallback, saved plans, provider cache) and is never committed.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+
+# Python bytecode is regenerated and never committed.
+__pycache__/
+*.pyc

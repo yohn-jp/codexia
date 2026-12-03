@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import { ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
+
+/**
+ * Ansible variables derived only from admitted evidence. No caller supplies a separate image, source, certificate,
+ * stage list or activation evidence: every value below comes from the Admission result, the reviewed plan or the
+ * mode-specific Preflight evidence, so an execution cannot diverge from what was approved.
+ */
+
+/** `site.yml` `codexia_stage=bootstrap` variables for the admitted R4 stages (same variables as the Actions path). */
+export function bootstrapAnsibleVariables({ admission, image, host, plan, candidateFrontend, edge }) {
+  assert.ok(Array.isArray(admission.stages), 'The bootstrap admission has no stages');
+  assert.match(image ?? '', /^[^@\s]+@sha256:[a-f0-9]{64}$/u, 'The certified immutable Full image is required');
+  const databaseApproved = Array.isArray(plan.requiredApprovals) && plan.requiredApprovals.includes('database-initialization');
+  const overrides = {
+    codexia_bootstrap_stages: admission.stages,
+    codexia_bootstrap_host_id: host.hostId,
+    codexia_bootstrap_secret_hashes: host.topology?.secretHashes ?? {},
+    codexia_owner_setup_install_intent: admission.installIntent,
+    codexia_owner_setup_approved: false,
+    // The approved exact plan alone authorises database initialization (fresh) or Auth continuation (resume); the reviewed
+    // immutable Full image is the certified one the Admission verified. Same meaning as prepare-production-bootstrap.py.
+    codexia_database_initialization_approved: databaseApproved && !plan.observation.bootstrapResume,
+    ...(plan.observation.bootstrapResume ? { codexia_auth_continuation_approved: databaseApproved } : {}),
+    codexia_auth_bootstrap_image: image,
+    // The connector needs the credential of the approved Cloudflare IaC, which needs the State database created by this run.
+    codexia_connector_deferred: true,
+    ...(admission.installIntent && plan.observation.state.D === 'absent' &&
+      (host.database.state === 'missing' || (host.database.state === 'absent' && host.topology?.storagePresent === true)) ? {
+      codexia_expected_absent_database: host.database.state === 'missing' ? host.database.clusterId : 'absent',
+    } : {}),
+    ...(plan.observation.bootstrapResume ? { codexia_expected_bootstrap_resume: plan.observation.bootstrapResume } : {}),
+  };
+  if (admission.installIntent || admission.route === 'R5') {
+    Object.assign(overrides, ownerSetupFrontendBindings(candidateFrontend.identity.oauthConfigIdentity, edge.origin));
+  }
+  return overrides;
+}
+
+/** `deploy` stage variables for the certified Full image, as the handoff workflow builds them. */
+export function deployAnsibleVariables({ admitted, certificateFile, flags = {}, evidence = null, deployedUiEpoch, priorImage }) {
+  assert.ok(typeof priorImage === 'string', 'The approved prior release (empty for none) is required');
+  const { mode, certificate } = admitted;
+  assert.ok(certificateFile?.startsWith('/'), 'The certificate file must be absolute');
+  const vars = {
+    codexia_image: certificate.image,
+    codexia_source_sha: certificate.producer.sourceSha,
+    codexia_profile: certificate.identity.profile,
+    codexia_verified_main_sha: certificate.verifiedMainSha,
+    codexia_deployed_ui_epoch: deployedUiEpoch,
+    codexia_deployment_certificate_file: certificateFile,
+    // The release the approved plan observed; deploy-transaction.yml refuses to start unless the running API is exactly it.
+    codexia_expected_prior_image: priorImage,
+    codexia_initial_install_approved: mode === 'activation' && flags.initialInstall === true,
+    codexia_database_initialization_approved: mode === 'activation' && flags.databaseUse === true,
+    codexia_database_adoption_approved: mode === 'adoption' && flags.databaseAdoption === true,
+  };
+  const key = { activation: 'codexia_expected_first_activation', adoption: 'codexia_expected_adopt_activation',
+    recovery: 'codexia_expected_recovery_activation' }[mode];
+  if (key) {
+    assert.ok(evidence && typeof evidence === 'object', 'The mode-specific admission evidence is required');
+    vars[key] = evidence;
+  } else assert.equal(mode, 'update', 'Only an update runs without activation evidence');
+  return vars;
+}
+

@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { componentReleaseAffected } from './impact.mjs';
+import { selectReleaseSource } from './source-selection.mjs';
 import { selectLatestPlanArtifact } from '../../ci/evidence/artifact-selection.mjs';
 import { downloadArtifact, extractJsonEntry } from '../../ci/evidence/download-artifacts.mjs';
 import { validateVerificationPlan } from '../../ci/impact/plan.mjs';
@@ -50,25 +50,7 @@ export function frontendPushConfigMatches(plan, env) {
   }
 }
 
-export function selectReleaseSource(component, source, main, git, before) {
-  assert.match(source, /^[a-f0-9]{40}$/u);
-  assert.match(main, /^[a-f0-9]{40}$/u);
-  const history = git('rev-list', '--first-parent', main).trim().split('\n');
-  assert.ok(history.includes(source), 'Verified source is outside the first-parent history of main');
-  const changed = (revision, base) => {
-    const output = base === undefined
-      ? git('diff-tree', '--root', '--diff-merges=first-parent', '--no-commit-id',
-        '--name-only', '--no-renames', '-r', '-z', revision, '--')
-      : git('diff', '--name-only', '--no-renames', '-z', base, revision, '--');
-    const files = output.split('\0').filter(Boolean);
-    return files.length > 0 && componentReleaseAffected(component, files);
-  };
-  // An unknown push boundary cannot prove that the component was unaffected.
-  if (before !== null && !changed(source, before)) return { affected: false };
-  // A change and revert in a later push can leave both component trees equivalent.
-  if (source !== main && changed(main, source)) return { affected: false, successor: main };
-  return { affected: true };
-}
+export { selectReleaseSource } from './source-selection.mjs';
 
 async function readVerifiedPlan(run, runId, repository, token) {
   assert.ok(token, 'Release requires Actions read permission');
