@@ -1,5 +1,6 @@
 import { createVar, fallbackVar, style } from '@vanilla-extract/css';
 import { recipe } from '@vanilla-extract/recipes';
+import { themeVars } from '../theme.css';
 import { statusMarginBlock } from '../ui/status.css';
 
 /** Section rhythm is a typed variable so the desktop dialog can tighten it without restyling sections from an ancestor. */
@@ -7,21 +8,21 @@ const sectionSpacing = createVar();
 const sectionPadding = createVar();
 
 const plainText = style({ margin: '0', lineHeight: '1.55' });
-const note = style([plainText, { color: 'var(--muted)', fontSize: '0.875rem' }]);
+const note = style([plainText, { color: themeVars.muted, fontSize: '0.875rem' }]);
 const formGrid = style({ display: 'grid', gap: '0.55rem', minWidth: '0' });
 const skeleton = style({
   display: 'block',
   width: 'min(100%, 30rem)',
   height: '0.8rem',
   borderRadius: '0.2rem',
-  background: 'var(--surface-subtle)',
+  background: themeVars.surfaceSubtle,
 });
 
-export const root = style({ minWidth: '0', color: 'var(--ink)' });
+export const root = style({ minWidth: '0', color: themeVars.ink });
 export const content = style({ minWidth: '0' });
 
 export const heading = recipe({
-  base: { margin: '0', color: 'var(--ink)', fontFamily: 'inherit', fontWeight: '650', lineHeight: '1.4' },
+  base: { margin: '0', color: themeVars.ink, fontFamily: 'inherit', fontWeight: '650', lineHeight: '1.4' },
   variants: {
     level: {
       h2: { fontSize: '1.125rem' },
@@ -38,7 +39,7 @@ export const section = style({
     '& + &': {
       marginBlockStart: fallbackVar(sectionSpacing, '1.45rem'),
       paddingBlockStart: fallbackVar(sectionPadding, '1.35rem'),
-      borderBlockStart: '1px solid var(--line)',
+      borderBlockStart: `1px solid ${themeVars.line}`,
     },
   },
 });
@@ -50,14 +51,14 @@ export const meta = style([note, { overflowWrap: 'anywhere' }]);
 export const userAgentText = style([meta, { maxWidth: '54ch' }]);
 export const currentLabel = style([note, { gridColumn: '1 / -1' }]);
 export const confirmText = style([plainText, { fontWeight: '600' }]);
-export const fieldLabel = style({ color: 'var(--ink)', fontSize: '0.875rem', fontWeight: '600' });
+export const fieldLabel = style({ color: themeVars.ink, fontSize: '0.875rem', fontWeight: '600' });
 
 export const addForm = style([
   formGrid,
   {
     marginBlock: '0.9rem 1rem',
     paddingBlockEnd: '1rem',
-    borderBlockEnd: '1px solid var(--line)',
+    borderBlockEnd: `1px solid ${themeVars.line}`,
   },
 ]);
 export const addFormFields = formGrid;
@@ -88,7 +89,7 @@ export const listItem = style({
   gap: '0.75rem 1rem',
   minWidth: '0',
   paddingBlock: '1rem',
-  borderBlockStart: '1px solid var(--line)',
+  borderBlockStart: `1px solid ${themeVars.line}`,
   '@media': {
     '(max-width: 640px)': { gridTemplateColumns: 'minmax(0, 1fr)' },
   },
@@ -115,24 +116,24 @@ export const inlineConfirm = style({
   display: 'grid',
   gap: '0.65rem',
   paddingBlockStart: '0.7rem',
-  borderBlockStart: '1px solid var(--line)',
+  borderBlockStart: `1px solid ${themeVars.line}`,
 });
 
 /** Status boxes: tone comes from StatusMessage; these classes only add the box and assign the spacing variable. */
 export const errorBox = style({
   vars: { [statusMarginBlock]: '0.65rem' },
   padding: '0.65rem 0.75rem',
-  border: '1px solid var(--error-border)',
+  border: `1px solid ${themeVars.errorBorder}`,
   borderRadius: '0.4rem',
-  background: 'var(--error-bg)',
+  background: themeVars.errorBg,
   overflowWrap: 'anywhere',
 });
 export const messageBox = style({
   vars: { [statusMarginBlock]: '0.65rem' },
   padding: '0.65rem 0.75rem',
-  border: '1px solid var(--line)',
+  border: `1px solid ${themeVars.line}`,
   borderRadius: '0.4rem',
-  background: 'var(--surface-subtle)',
+  background: themeVars.surfaceSubtle,
   overflowWrap: 'anywhere',
 });
 
@@ -145,16 +146,16 @@ export const unavailable = style([
   {
     marginBlockStart: '1rem',
     padding: '1rem',
-    border: '1px solid var(--line)',
+    border: `1px solid ${themeVars.line}`,
     borderRadius: '0.55rem',
-    background: 'var(--paper)',
+    background: themeVars.paper,
   },
 ]);
-export const unavailableText = style({ margin: '0', marginBlockStart: '0.5rem', color: 'var(--muted)', lineHeight: '1.55' });
+export const unavailableText = style({ margin: '0', marginBlockStart: '0.5rem', color: themeVars.muted, lineHeight: '1.55' });
 export const unavailableInline = style({
   margin: '0',
   maxWidth: '19rem',
-  color: 'var(--muted)',
+  color: themeVars.muted,
   fontSize: '0.875rem',
   lineHeight: '1.4',
 });
@@ -169,16 +170,16 @@ export const dialog = style({
   maxWidth: 'calc(100vw - 2rem)',
   maxHeight: 'min(88dvh, 54rem)',
   padding: '1.4rem clamp(1rem, 3vw, 1.8rem) 1.6rem',
-  border: '1px solid var(--line)',
+  border: `1px solid ${themeVars.line}`,
   borderRadius: '0.8rem',
-  color: 'var(--ink)',
-  background: 'var(--paper)',
-  boxShadow: '0 12px 38px var(--focus-shadow)',
+  color: themeVars.ink,
+  background: themeVars.paper,
+  boxShadow: `0 12px 38px ${themeVars.focusShadow}`,
   overscrollBehavior: 'contain',
   selectors: {
     '&::backdrop': {
       overflow: 'hidden',
-      background: 'var(--focus-shadow)',
+      background: themeVars.focusShadow,
       overscrollBehavior: 'contain',
     },
   },
@@ -199,7 +200,7 @@ export const dialogHeader = style({
   gap: '1rem',
   marginBlockEnd: '1rem',
   paddingBlockEnd: '0.9rem',
-  borderBlockEnd: '1px solid var(--line)',
+  borderBlockEnd: `1px solid ${themeVars.line}`,
   '@media': {
     '(max-width: 640px)': { alignItems: 'flex-start' },
   },

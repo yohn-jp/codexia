@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback } from 'react';
+import { type FormEvent, useCallback, useId } from 'react';
 import { Button } from '../ui/Button';
 import { CheckInput } from '../ui/Field';
 import {
@@ -25,6 +25,7 @@ import {
 import * as consoleStyles from './console.css';
 
 export function BackupOverview({ href, onReauthenticate }: { href: BackupHref; onReauthenticate: () => void }) {
+  const uniqueElementId = useId();
   const load = useCallback(async (signal: AbortSignal) => {
     const [status, config] = await Promise.all([backupConsoleClient.status(undefined, signal), backupConsoleClient.config(signal)]);
     const disable = readBackupAction('disable');
@@ -102,7 +103,7 @@ export function BackupOverview({ href, onReauthenticate }: { href: BackupHref; o
         error={read.state === 'error' ? read.error : (mutation.error ?? data?.manualResult?.error ?? data?.disableResult?.error)}
         onReauthenticate={onReauthenticate}
       />
-      {data && (
+      {data != null && (
         <>
           <BackupDetails
             items={[
@@ -147,9 +148,9 @@ export function BackupOverview({ href, onReauthenticate }: { href: BackupHref; o
             </a>
           )}
 
-          <section className={styles.section} aria-labelledby="manual-backup-heading">
-            <h3 id="manual-backup-heading">手動バックアップ</h3>
-            {recordedRun && (
+          <section className={styles.section} aria-labelledby={`${uniqueElementId}-manual-backup-heading`}>
+            <h3 id={`${uniqueElementId}-manual-backup-heading`}>手動バックアップ</h3>
+            {recordedRun != null && (
               <p>
                 <a
                   className={`codexia-console__link ${consoleStyles.link}`}
@@ -161,11 +162,11 @@ export function BackupOverview({ href, onReauthenticate }: { href: BackupHref; o
                 {backupStateLabel(recordedRun.status)}
               </p>
             )}
-            {unresolvedRun && <p role="status">前回の受付結果は未確認です。同じ要求 ID で照合を続けます。</p>}
+            {Boolean(unresolvedRun) && <p role="status">前回の受付結果は未確認です。同じ要求 ID で照合を続けます。</p>}
             {(active || unresolvedRun) && !runInProgress && (
               <form
                 className={styles.form}
-                aria-labelledby="manual-backup-heading"
+                aria-labelledby={`${uniqueElementId}-manual-backup-heading`}
                 action="/api/console/backups/runs"
                 method="post"
                 onSubmit={requestRun}
@@ -201,10 +202,10 @@ export function BackupOverview({ href, onReauthenticate }: { href: BackupHref; o
             {!active && !unresolvedRun && <p>手動バックアップには有効な保存先が必要です。</p>}
           </section>
 
-          {(active || data.disable) && (
-            <section className={styles.section} aria-labelledby="backup-disable-heading">
-              <h3 id="backup-disable-heading">保存先の無効化</h3>
-              {operation && (
+          {(active != null || data.disable) && (
+            <section className={styles.section} aria-labelledby={`${uniqueElementId}-backup-disable-heading`}>
+              <h3 id={`${uniqueElementId}-backup-disable-heading`}>保存先の無効化</h3>
+              {operation != null && (
                 <BackupDetails
                   items={[
                     ['操作 ID', backupValue(operation.operationId)],
@@ -219,7 +220,7 @@ export function BackupOverview({ href, onReauthenticate }: { href: BackupHref; o
               {(active || retryDisable) && !disableUnavailable && (
                 <form
                   className={styles.form}
-                  aria-labelledby="backup-disable-heading"
+                  aria-labelledby={`${uniqueElementId}-backup-disable-heading`}
                   action="/api/console/backups/config/disable"
                   method="post"
                   onSubmit={requestDisable}

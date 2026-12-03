@@ -26,11 +26,11 @@ export function ThemeControl({
         <option value="dark">ダーク</option>
         <option value="paper">紙</option>
       </select>
-      {error && (
+      {error ? (
         <span className={themeError} role="alert">
           {error}
         </span>
-      )}
+      ) : null}
     </label>
   );
 }

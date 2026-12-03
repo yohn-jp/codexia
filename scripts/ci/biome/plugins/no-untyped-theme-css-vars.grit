@@ -1,0 +1,12 @@
+language js
+
+// Semantic tokens and runtime CSS variables both use vanilla-extract's typed variable API.
+// A string literal var(--name) bypasses the type-safe contract, even when the name is runtime-scoped.
+JsStringLiteralExpression() as $value where {
+  $value <: r".*var\( *--.*",
+  register_diagnostic(
+    span = $value,
+    message = "Use a typed vanilla-extract variable reference; literal var(--...) CSS references are not allowed.",
+    severity = "error"
+  )
+}

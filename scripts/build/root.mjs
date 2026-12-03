@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 
+import { spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createBuildCommands } from './packaging/profile-package.mjs';
 
@@ -29,9 +29,7 @@ function run(command, args, env = process.env) {
 
 async function main() {
   const profileName = process.env.CODEXIA_PROFILE ?? 'core';
-  const profile = profileName === 'core'
-    ? JSON.parse(await readFile(path.join(root, 'profiles/core.json'), 'utf8'))
-    : undefined;
+  const profile = profileName === 'core' ? JSON.parse(await readFile(path.join(root, 'profiles/core.json'), 'utf8')) : undefined;
 
   for (const step of createRootBuildCommands(profileName, profile)) {
     run(step.command, step.args, step.env);
@@ -39,7 +37,7 @@ async function main() {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main().catch((error) => {
+  main().catch(error => {
     console.error(error instanceof Error ? error.message : 'Root build failed');
     process.exitCode = 1;
   });

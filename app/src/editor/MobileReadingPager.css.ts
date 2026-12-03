@@ -1,8 +1,12 @@
-import { style, styleVariants } from '@vanilla-extract/css';
+import { createVar, style, styleVariants } from '@vanilla-extract/css';
 import { recipe } from '@vanilla-extract/recipes';
+import { themeVars } from '../theme.css';
 
 /** Phone width where the paged reader applies; above it the text keeps its normal flow and the paging controls stay hidden. */
 const phone = '(max-width: 760px)';
+export const readingPageWidth = createVar('reading-page-width');
+export const pageOffset = createVar('reading-page-offset');
+export const pageTransition = createVar('reading-page-transition');
 
 export const pager = style({
   position: 'relative',
@@ -11,12 +15,17 @@ export const pager = style({
   '@media': { [phone]: { height: '60vh', minHeight: '22rem', overflow: 'hidden', touchAction: 'pan-y' } },
 });
 
-export const content = style({ minHeight: 'inherit' });
+export const content = style({
+  minHeight: 'inherit',
+  transform: `translateX(${pageOffset})`,
+  transition: pageTransition,
+  vars: { [pageOffset]: '0px', [pageTransition]: 'transform 180ms ease-out', [readingPageWidth]: '100%' },
+});
 
 /** Writing direction of the paged text: vertical columns run right to left, horizontal pages are CSS columns. */
 export const contentDirection = styleVariants({
   horizontal: {
-    '@media': { [phone]: { height: '100%', columnWidth: 'var(--reading-page-width, 100%)', columnGap: '0', columnFill: 'auto' } },
+    '@media': { [phone]: { height: '100%', columnWidth: readingPageWidth, columnGap: '0', columnFill: 'auto' } },
   },
   vertical: {
     writingMode: 'vertical-rl',
@@ -30,7 +39,7 @@ export const readingPage = styleVariants({
   horizontal: {
     '@media': {
       [phone]: {
-        width: 'var(--reading-page-width, 100%)',
+        width: readingPageWidth,
         height: '100%',
         maxWidth: 'none',
         boxSizing: 'border-box',
@@ -56,8 +65,8 @@ export const count = recipe({
         margin: '0',
         padding: '0.15rem 0.45rem',
         borderRadius: '999px',
-        color: 'var(--muted)',
-        background: 'var(--paper)',
+        color: themeVars.muted,
+        background: themeVars.paper,
         fontSize: '0.72rem',
       },
     },
@@ -77,10 +86,10 @@ export const control = recipe({
     minWidth: '2.75rem',
     minHeight: '2.75rem',
     padding: '0.3rem',
-    border: '1px solid var(--input-border)',
+    border: `1px solid ${themeVars.inputBorder}`,
     borderRadius: '999px',
-    color: 'var(--accent-strong)',
-    background: 'var(--paper)',
+    color: themeVars.accentStrong,
+    background: themeVars.paper,
     fontSize: '1.5rem',
     lineHeight: '1',
     opacity: '0.82',

@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useId } from 'react';
 import { BackupDestination, BackupVerification } from './BackupDestination';
 import { BackupOverview } from './BackupOverview';
 import { useBackupRead } from './backup-actions';
@@ -82,7 +82,7 @@ export function BackupHistory({ href, onReauthenticate }: { href: BackupHref; on
       {query.has('run') && !selected && <p role="alert">指定された実行 ID を確認できません。</p>}
       {read.state === 'ready' && (
         <>
-          {read.value.runDetail?.value && <RunResults run={read.value.runDetail.value} />}
+          {read.value.runDetail?.value != null && <RunResults run={read.value.runDetail.value} />}
           {read.value.runDetail?.error ? <BackupFeedback error={read.value.runDetail.error} onReauthenticate={onReauthenticate} /> : null}
           {read.value.page.runs.length ? (
             <ul className={styles.list}>
@@ -102,12 +102,12 @@ export function BackupHistory({ href, onReauthenticate }: { href: BackupHref; on
           ) : (
             <p>このページにバックアップの実行記録はありません。</p>
           )}
-          {cursor && (
+          {Boolean(cursor) && (
             <a className={`codexia-console__link ${consoleStyles.link}`} href={backupQuery(href, 'history', {})}>
               最新の履歴
             </a>
           )}
-          {read.value.page.nextCursor && (
+          {read.value.page.nextCursor != null && read.value.page.nextCursor.length > 0 && (
             <a
               className={`codexia-console__link ${consoleStyles.link}`}
               href={backupQuery(href, 'history', { cursor: read.value.page.nextCursor })}
@@ -127,9 +127,10 @@ export function BackupHistory({ href, onReauthenticate }: { href: BackupHref; on
 }
 
 function RunResults({ run }: { run: BackupRun }) {
+  const uniqueElementId = useId();
   return (
-    <section className={styles.section} aria-labelledby="backup-run-heading">
-      <h3 id="backup-run-heading">実行の詳細</h3>
+    <section className={styles.section} aria-labelledby={`${uniqueElementId}-backup-run-heading`}>
+      <h3 id={`${uniqueElementId}-backup-run-heading`}>実行の詳細</h3>
       <BackupDetails
         items={[
           ['実行 ID', backupValue(run.runId)],

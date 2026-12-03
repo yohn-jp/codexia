@@ -1,5 +1,5 @@
 import type { ChangeOperation, ProposalStatus } from '@codexia/contracts';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { api } from '../api';
 import { type BrowserJournal, type JournalEntry, type JournalProposal, proposalOperationEntry, stableJson } from '../storage/journal';
 import { Button } from '../ui/Button';
@@ -71,6 +71,7 @@ export function ProposalReview({
   onChange: () => void;
   onStatus: (message: string, kind?: 'normal' | 'error' | 'success') => void;
 }) {
+  const uniqueElementId = useId();
   const [busyId, setBusyId] = useState('');
   const [error, setError] = useState('');
 
@@ -185,10 +186,10 @@ export function ProposalReview({
 
   if (proposals.length === 0) return null;
   return (
-    <section className={`proposal-review ${styles.review}`} aria-labelledby="proposal-review-title">
+    <section className={`proposal-review ${styles.review}`} aria-labelledby={`${uniqueElementId}-proposal-review-title`}>
       <header className={styles.masthead}>
         <div>
-          <h2 id="proposal-review-title" className={styles.mastheadTitle}>
+          <h2 id={`${uniqueElementId}-proposal-review-title`} className={styles.mastheadTitle}>
             確認待ちの提案
           </h2>
           <p className={styles.mastheadNote}>提案元、変更対象、根拠、状態を確認してから処理します。承認操作は適用まで続けて行います。</p>
@@ -199,7 +200,7 @@ export function ProposalReview({
         作者承認後、既存のAPIが各操作をPostgreSQL
         Revisionへ適用します。この提案経路にはサーバー側の却下APIがありません。「このブラウザーの一覧から隠す」は却下ではなく、PostgreSQL上の提案を保持します。
       </p>
-      {error && (
+      {Boolean(error) && (
         <StatusMessage tone="error" className={styles.notice} data-kind="error" role="alert">
           {error}
         </StatusMessage>
@@ -248,7 +249,7 @@ export function ProposalReview({
                   <span className={styles.summaryItem}>{record.proposal.operations.length}件の操作</span>
                   <span className={styles.summaryItem}>適用先: PostgreSQL Revision</span>
                 </div>
-                {status?.stale && (
+                {Boolean(status?.stale) && (
                   <StatusMessage tone="error" className={`${styles.notice} ${styles.warning}`} data-kind="error" role="status">
                     提案の基準snapshotが現在の状態より古い可能性があります。適用前にPostgreSQLがread setとrevisionを再確認します。
                   </StatusMessage>

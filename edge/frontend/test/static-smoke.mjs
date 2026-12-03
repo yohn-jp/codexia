@@ -108,7 +108,13 @@ try {
           await page.route(`${origin}/api/auth/codexia/setup/status`, route => route.fulfill({ json: { state: 'setup-pending' } }));
         await page.goto(origin + path, { waitUntil: 'domcontentloaded' });
         await page.getByRole('heading', { name: heading, exact: true }).waitFor({ timeout: 20000 });
-        if (path === '/console/setup') await page.getByLabel('初期登録キー').waitFor({ timeout: 20000 });
+        if (path === '/console/setup') {
+          await page.getByLabel('初期登録キー').waitFor({ timeout: 20000 });
+          const main = page.getByRole('main');
+          const headingId = await main.getAttribute('aria-labelledby');
+          assert.ok(headingId, 'setup main must name its heading');
+          assert.equal(await main.locator('h1').getAttribute('id'), headingId, 'setup main must be labelled by its visible heading');
+        }
         if (path === '/desktop') {
           const width = await page.evaluate(async () => {
             const canvas = document.createElement('canvas');

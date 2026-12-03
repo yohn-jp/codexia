@@ -1,5 +1,10 @@
-import { type StyleRule, style } from '@vanilla-extract/css';
+import { createVar, type StyleRule, style } from '@vanilla-extract/css';
 import { recipe } from '@vanilla-extract/recipes';
+import { themeVars } from '../theme.css';
+
+const kciSpace2 = createVar('kci-space-2');
+const kciSpace3 = createVar('kci-space-3');
+const kciSpace4 = createVar('kci-space-4');
 
 /*
  * Knowledge inspector styles. Every class is owned by the element it is applied to; the
@@ -8,7 +13,7 @@ import { recipe } from '@vanilla-extract/recipes';
  */
 
 const metaText: StyleRule = {
-  color: 'var(--muted)',
+  color: themeVars.muted,
   fontSize: '0.76rem',
   lineHeight: '1.5',
   overflowWrap: 'anywhere',
@@ -16,7 +21,7 @@ const metaText: StyleRule = {
 
 const noteText: StyleRule = {
   margin: '0',
-  color: 'var(--muted)',
+  color: themeVars.muted,
   fontSize: '0.86rem',
   lineHeight: '1.6',
   overflowWrap: 'anywhere',
@@ -24,7 +29,7 @@ const noteText: StyleRule = {
 
 const listBase: StyleRule = {
   display: 'grid',
-  gap: 'var(--kci-space-2)',
+  gap: kciSpace2,
   minWidth: '0',
   margin: '0',
   padding: '0',
@@ -40,7 +45,7 @@ const factListBase: StyleRule = {
 
 const mergeTextBase: StyleRule = {
   margin: '0',
-  color: 'var(--muted)',
+  color: themeVars.muted,
   fontSize: '0.82rem',
   lineHeight: '1.5',
   overflowWrap: 'anywhere',
@@ -56,18 +61,18 @@ const headingTitleBase: StyleRule = {
 
 export const root = style({
   display: 'grid',
-  gap: 'var(--kci-space-3)',
+  gap: kciSpace3,
   minWidth: '0',
   padding: '0.25rem 0 1.5rem',
-  color: 'var(--ink)',
-  vars: { '--kci-space-2': '0.55rem', '--kci-space-3': '0.8rem', '--kci-space-4': '1rem' },
+  color: themeVars.ink,
+  vars: { [kciSpace2]: '0.55rem', [kciSpace3]: '0.8rem', [kciSpace4]: '1rem' },
 });
 
 export const header = style({
   display: 'grid',
-  gap: 'var(--kci-space-2)',
-  padding: '0.25rem 0 var(--kci-space-4)',
-  borderBottom: '1px solid var(--line)',
+  gap: kciSpace2,
+  padding: `0.25rem 0 ${kciSpace4}`,
+  borderBottom: `1px solid ${themeVars.line}`,
 });
 
 export const title = style({
@@ -80,7 +85,7 @@ export const title = style({
 
 export const kicker = style({
   margin: '0',
-  color: 'var(--muted)',
+  color: themeVars.muted,
   fontSize: '0.74rem',
   fontWeight: '650',
   lineHeight: '1.45',
@@ -95,21 +100,21 @@ export const statusNote = style({ ...noteText, fontSize: '0.77rem' });
 export const graphNote = style({ ...noteText, fontSize: '0.75rem' });
 export const graphIntroText = style({ ...noteText, maxWidth: '38rem' });
 
-export const body = style({ display: 'grid', gap: 'var(--kci-space-4)', minWidth: '0' });
+export const body = style({ display: 'grid', gap: kciSpace4, minWidth: '0' });
 
 export const section = style({
   display: 'grid',
-  gap: 'var(--kci-space-3)',
+  gap: kciSpace3,
   minWidth: '0',
-  paddingTop: 'var(--kci-space-4)',
-  borderTop: '1px solid var(--line)',
+  paddingTop: kciSpace4,
+  borderTop: `1px solid ${themeVars.line}`,
 });
 
 export const sectionHeading = style({
   display: 'flex',
   alignItems: 'end',
   justifyContent: 'space-between',
-  gap: 'var(--kci-space-2)',
+  gap: kciSpace2,
   minWidth: '0',
 });
 
@@ -117,7 +122,7 @@ export const neighborHeading = style({
   display: 'flex',
   alignItems: 'start',
   justifyContent: 'space-between',
-  gap: 'var(--kci-space-2)',
+  gap: kciSpace2,
   minWidth: '0',
 });
 
@@ -133,20 +138,20 @@ export const headingTitle = style({ ...headingTitleBase, order: '-1' });
 
 export const count = style({
   flex: '0 0 auto',
-  color: 'var(--muted)',
+  color: themeVars.muted,
   fontSize: '0.76rem',
   fontVariantNumeric: 'tabular-nums',
 });
 
 export const list = style(listBase);
-export const neighborAliases = style({ ...listBase, color: 'var(--muted)', fontSize: '0.75rem' });
+export const neighborAliases = style({ ...listBase, color: themeVars.muted, fontSize: '0.75rem' });
 
 export const item = style({
   display: 'grid',
-  gap: 'var(--kci-space-2)',
+  gap: kciSpace2,
   minWidth: '0',
   padding: '0.65rem 0',
-  borderBottom: '1px solid var(--line)',
+  borderBottom: `1px solid ${themeVars.line}`,
 });
 
 export const aliasCopy = style({ display: 'grid', gap: '0.16rem', minWidth: '0' });
@@ -168,12 +173,12 @@ export const mergePreviewButton = style({ justifySelf: 'start' });
 
 export const form = style({
   display: 'grid',
-  gap: 'var(--kci-space-2)',
+  gap: kciSpace2,
   minWidth: '0',
-  padding: 'var(--kci-space-3)',
-  border: '1px solid var(--line)',
+  padding: kciSpace3,
+  border: `1px solid ${themeVars.line}`,
   borderRadius: '0.35rem',
-  background: 'var(--surface-subtle)',
+  background: themeVars.surfaceSubtle,
 });
 
 export const formTitle = style({ margin: '0', fontSize: '0.86rem', fontWeight: '680' });
@@ -182,7 +187,7 @@ export const field = style({
   display: 'grid',
   gap: '0.3rem',
   minWidth: '0',
-  color: 'var(--ink)',
+  color: themeVars.ink,
   fontSize: '0.8rem',
   fontWeight: '620',
   lineHeight: '1.4',
@@ -191,7 +196,7 @@ export const field = style({
 export const formPair = style({
   display: 'grid',
   gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
-  gap: 'var(--kci-space-2)',
+  gap: kciSpace2,
   minWidth: '0',
   '@media': {
     '(max-width: 26rem)': { gridTemplateColumns: 'minmax(0, 1fr)' },
@@ -203,7 +208,7 @@ export const confirm = style({
   gridTemplateColumns: '1.4rem minmax(0, 1fr)',
   alignItems: 'start',
   gap: '0.55rem',
-  color: 'var(--ink)',
+  color: themeVars.ink,
   fontSize: '0.82rem',
   lineHeight: '1.5',
 });
@@ -214,7 +219,7 @@ export const graphIntro = style({
   display: 'flex',
   alignItems: 'start',
   justifyContent: 'space-between',
-  gap: 'var(--kci-space-2)',
+  gap: kciSpace2,
   minWidth: '0',
 });
 
@@ -223,7 +228,7 @@ export const graphRow = style({
   gap: '0.45rem',
   minWidth: '0',
   padding: '0.65rem 0',
-  borderBottom: '1px solid var(--line)',
+  borderBottom: `1px solid ${themeVars.line}`,
 });
 
 export const graphPair = style({
@@ -251,10 +256,10 @@ export const endpoint = recipe({
     width: '100%',
     minHeight: '3.1rem',
     padding: '0.45rem 0.55rem',
-    border: '1px solid var(--line)',
+    border: `1px solid ${themeVars.line}`,
     borderRadius: '0.35rem',
-    color: 'var(--ink)',
-    background: 'var(--paper)',
+    color: themeVars.ink,
+    background: themeVars.paper,
     textAlign: 'left',
     textDecoration: 'none',
     '@media': {
@@ -267,20 +272,20 @@ export const endpoint = recipe({
         cursor: 'pointer',
         selectors: {
           '&:hover:not(:disabled)': {
-            borderColor: 'var(--surface-selected-border)',
-            color: 'var(--accent-strong)',
-            background: 'var(--surface-hover)',
+            borderColor: themeVars.surfaceSelectedBorder,
+            color: themeVars.accentStrong,
+            background: themeVars.surfaceHover,
           },
         },
       },
       selected: {
-        borderColor: 'var(--surface-selected-border)',
-        background: 'var(--surface-selected)',
+        borderColor: themeVars.surfaceSelectedBorder,
+        background: themeVars.surfaceSelected,
       },
       missing: {
         borderStyle: 'dashed',
-        color: 'var(--muted)',
-        background: 'var(--surface-subtle)',
+        color: themeVars.muted,
+        background: themeVars.surfaceSubtle,
       },
     },
   },
@@ -297,7 +302,7 @@ export const endpointTitle = style({
 });
 
 export const endpointMeta = style({
-  color: 'var(--muted)',
+  color: themeVars.muted,
   fontSize: '0.68rem',
   fontWeight: '450',
   lineHeight: '1.35',
@@ -309,7 +314,7 @@ export const graphEdge = style({
   alignContent: 'center',
   gap: '0.2rem',
   minWidth: '0',
-  color: 'var(--muted)',
+  color: themeVars.muted,
   textAlign: 'center',
 });
 
@@ -328,7 +333,7 @@ export const graphLine = recipe({
     alignItems: 'center',
     justifyContent: 'end',
     height: '0.8rem',
-    borderTop: '1px solid var(--accent-strong)',
+    borderTop: `1px solid ${themeVars.accentStrong}`,
   },
   variants: {
     status: {
@@ -343,8 +348,8 @@ export const graphLine = recipe({
 export const graphArrow = style({
   marginTop: '-0.82rem',
   paddingLeft: '0.18rem',
-  color: 'var(--accent-strong)',
-  background: 'var(--paper)',
+  color: themeVars.accentStrong,
+  background: themeVars.paper,
   fontSize: '1rem',
   lineHeight: '1',
 });
@@ -359,12 +364,12 @@ export const relationMeta = style({
 
 export const neighbor = style({
   display: 'grid',
-  gap: 'var(--kci-space-2)',
+  gap: kciSpace2,
   minWidth: '0',
-  padding: 'var(--kci-space-3)',
-  border: '1px solid var(--line)',
+  padding: kciSpace3,
+  border: `1px solid ${themeVars.line}`,
   borderRadius: '0.35rem',
-  background: 'var(--surface-subtle)',
+  background: themeVars.surfaceSubtle,
 });
 
 export const facts = style({ ...metaText, ...factListBase });
@@ -374,17 +379,17 @@ export const factRow = style({
   gap: '0.5rem',
   minWidth: '0',
 });
-export const factTerm = style({ color: 'var(--muted)' });
+export const factTerm = style({ color: themeVars.muted });
 export const factValue = style({
   minWidth: '0',
   margin: '0',
-  color: 'var(--ink)',
+  color: themeVars.ink,
   overflowWrap: 'anywhere',
 });
 
 export const assertionSummary = style({
   margin: '0',
-  color: 'var(--ink)',
+  color: themeVars.ink,
   fontSize: '0.94rem',
   fontWeight: '620',
   lineHeight: '1.6',
@@ -400,16 +405,16 @@ export const assertionMeta = style({
 
 export const evidence = style({
   display: 'grid',
-  gap: 'var(--kci-space-2)',
+  gap: kciSpace2,
   minWidth: '0',
   padding: '0.75rem',
-  border: '1px solid var(--line)',
+  border: `1px solid ${themeVars.line}`,
   borderRadius: '0.35rem',
-  background: 'var(--paper)',
+  background: themeVars.paper,
   selectors: {
     '&[data-selected="true"]': {
-      borderColor: 'var(--surface-selected-border)',
-      background: 'var(--surface-selected)',
+      borderColor: themeVars.surfaceSelectedBorder,
+      background: themeVars.surfaceSelected,
     },
   },
 });
@@ -418,7 +423,7 @@ export const evidenceSource = style({
   display: 'flex',
   alignItems: 'start',
   justifyContent: 'space-between',
-  gap: 'var(--kci-space-2)',
+  gap: kciSpace2,
   minWidth: '0',
   '@media': {
     '(max-width: 26rem)': { display: 'grid' },
@@ -432,7 +437,7 @@ export const evidenceTitle = style({ fontSize: '0.85rem', lineHeight: '1.45', ov
 export const evidenceStatus = style({
   flex: '0 0 auto',
   maxWidth: '50%',
-  color: 'var(--muted)',
+  color: themeVars.muted,
   fontSize: '0.7rem',
   lineHeight: '1.4',
   textAlign: 'right',
@@ -445,11 +450,11 @@ export const evidenceStatus = style({
 export const quote = style({
   margin: '0',
   padding: '0.55rem 0.65rem',
-  border: '1px solid var(--line)',
+  border: `1px solid ${themeVars.line}`,
   borderRadius: '0.3rem',
-  color: 'var(--ink)',
-  background: 'var(--surface-subtle)',
-  fontFamily: 'var(--manuscript-sans)',
+  color: themeVars.ink,
+  background: themeVars.surfaceSubtle,
+  fontFamily: themeVars.manuscriptSans,
   fontSize: '0.87rem',
   lineHeight: '1.65',
   overflowWrap: 'anywhere',
@@ -458,14 +463,14 @@ export const quote = style({
 
 export const selectedNote = style({
   margin: '0',
-  color: 'var(--accent-strong)',
+  color: themeVars.accentStrong,
   fontSize: '0.75rem',
   lineHeight: '1.45',
 });
 
 export const technical = style({
   minWidth: '0',
-  color: 'var(--muted)',
+  color: themeVars.muted,
   fontSize: '0.76rem',
   lineHeight: '1.5',
 });
@@ -492,15 +497,15 @@ export const codeBlock = style({
   margin: '0.45rem 0 0',
   padding: '0.65rem',
   overflow: 'auto',
-  border: '1px solid var(--line)',
-  color: 'var(--ink)',
-  background: 'var(--surface-subtle)',
+  border: `1px solid ${themeVars.line}`,
+  color: themeVars.ink,
+  background: themeVars.surfaceSubtle,
   fontSize: '0.72rem',
   lineHeight: '1.5',
   whiteSpace: 'pre-wrap',
   overflowWrap: 'anywhere',
   selectors: {
-    '&:focus-visible': { outline: '3px solid var(--focus-ring)', outlineOffset: '2px' },
+    '&:focus-visible': { outline: `3px solid ${themeVars.focusRing}`, outlineOffset: '2px' },
   },
 });
 
@@ -508,17 +513,17 @@ export const inlineCode = style({ overflowWrap: 'anywhere' });
 
 export const technicalAssociation = style({
   display: 'grid',
-  gap: 'var(--kci-space-2)',
+  gap: kciSpace2,
   minWidth: '0',
-  paddingTop: 'var(--kci-space-4)',
-  borderTop: '1px solid var(--line)',
+  paddingTop: kciSpace4,
+  borderTop: `1px solid ${themeVars.line}`,
 });
 
 export const technicalAssociationSummary = style({
   minHeight: '2.75rem',
   padding: '0.65rem 0',
-  borderTop: '1px solid var(--line)',
-  color: 'var(--muted)',
+  borderTop: `1px solid ${themeVars.line}`,
+  color: themeVars.muted,
   cursor: 'pointer',
   fontSize: '0.8rem',
   lineHeight: '1.45',
@@ -526,13 +531,13 @@ export const technicalAssociationSummary = style({
 
 export const alert = style({
   display: 'grid',
-  gap: 'var(--kci-space-2)',
+  gap: kciSpace2,
   margin: '0',
   padding: '0.7rem 0.8rem',
-  border: '1px solid var(--error-border)',
+  border: `1px solid ${themeVars.errorBorder}`,
   borderRadius: '0.35rem',
-  color: 'var(--error-text)',
-  background: 'var(--error-bg)',
+  color: themeVars.errorText,
+  background: themeVars.errorBg,
   fontSize: '0.84rem',
   lineHeight: '1.5',
   overflowWrap: 'anywhere',
@@ -552,17 +557,17 @@ export const visuallyHidden = style({
 
 export const mergePreview = style({
   display: 'grid',
-  gap: 'var(--kci-space-2)',
+  gap: kciSpace2,
   minWidth: '0',
-  padding: 'var(--kci-space-3)',
-  border: '1px solid var(--surface-selected-border)',
-  background: 'var(--surface-subtle)',
+  padding: kciSpace3,
+  border: `1px solid ${themeVars.surfaceSelectedBorder}`,
+  background: themeVars.surfaceSubtle,
 });
 
 export const mergeText = style(mergeTextBase);
 export const mergeDirection = style({
   ...mergeTextBase,
-  color: 'var(--ink)',
+  color: themeVars.ink,
   fontSize: '1rem',
   fontWeight: '680',
 });
@@ -570,7 +575,7 @@ export const mergeDirection = style({
 export const conflicts = style({
   margin: '0',
   paddingLeft: '1.2rem',
-  color: 'var(--error-text)',
+  color: themeVars.errorText,
   fontSize: '0.8rem',
   lineHeight: '1.5',
   overflowWrap: 'anywhere',

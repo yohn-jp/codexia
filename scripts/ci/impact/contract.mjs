@@ -3,20 +3,32 @@
 const httpToolchainInputs = new Set(['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'packages/http-contract/package.json']);
 /** @param {string} file */
 export function isOpenApiGenerationInput(file) {
-  return httpToolchainInputs.has(file) || file === 'packages/http-contract/tspconfig.yaml' ||
+  return (
+    httpToolchainInputs.has(file) ||
+    file === 'packages/http-contract/tspconfig.yaml' ||
     (file.startsWith('packages/http-contract/src/') && file.endsWith('.tsp')) ||
-    /^packages\/http-contract\/scripts\/(?:generate-openapi|generated-file)\.mjs$/u.test(file);
+    /^packages\/http-contract\/scripts\/(?:generate-openapi|generated-file)\.mjs$/u.test(file)
+  );
 }
 /** @param {string} file */
 export function isFastifyGenerationInput(file) {
-  return isOpenApiGenerationInput(file) || file === 'packages/http-contract/src/fastify-schema.mjs' ||
-    file === 'packages/http-contract/scripts/generate-fastify.mjs';
+  return (
+    isOpenApiGenerationInput(file) ||
+    file === 'packages/http-contract/src/fastify-schema.mjs' ||
+    file === 'packages/http-contract/scripts/generate-fastify.mjs'
+  );
 }
 
 export const WORKSPACES = [
-  ...['contracts', 'persistence-contracts', 'persistence-postgres', 'module-runtime', 'core', 'api', 'http-contract'].map(id => ({ id, path: `packages/${id}` })),
+  ...['contracts', 'persistence-contracts', 'persistence-postgres', 'module-runtime', 'core', 'api', 'http-contract'].map(id => ({
+    id,
+    path: `packages/${id}`,
+  })),
   { id: 'app', path: 'app' },
-  ...['story', 'nlp', 'diagnostics', 'semantic', 'speaker', 'assistant', 'publishing', 'mcp', 'search'].map(id => ({ id, path: `modules/${id}` })),
+  ...['story', 'nlp', 'diagnostics', 'semantic', 'speaker', 'assistant', 'publishing', 'mcp', 'search'].map(id => ({
+    id,
+    path: `modules/${id}`,
+  })),
 ];
 export const UNIT_TARGETS = [...WORKSPACES, { id: 'root', path: '.' }];
 export const TYPECHECK_TARGETS = [
@@ -38,7 +50,18 @@ export const BROWSER_SHARDS = [
   { id: 'backup-console', project: 'chromium', file: 'backup-console.acceptance.spec.ts' },
   { id: 'oauth-web', project: 'chromium', file: 'oauth-web.acceptance.spec.ts' },
   { id: 'passkey-bootstrap', project: 'chromium', file: 'passkey-bootstrap.acceptance.spec.ts' },
-  ...['core', 'outline-headings', 'job-inbox', 'modular-workspace', 'native-review', 'persistence-database', 'recent-activity', 'redesign-visual', 'review-contributions', 'ui-v1'].map(id => ({ id, project: 'chromium', file: `${id}.acceptance.spec.ts` })),
+  ...[
+    'core',
+    'outline-headings',
+    'job-inbox',
+    'modular-workspace',
+    'native-review',
+    'persistence-database',
+    'recent-activity',
+    'redesign-visual',
+    'review-contributions',
+    'ui-v1',
+  ].map(id => ({ id, project: 'chromium', file: `${id}.acceptance.spec.ts` })),
 ];
 export const VERIFICATION_TASKS = [
   ...UNIT_TARGETS.map(({ id }) => `unit-${id}`),
@@ -46,16 +69,28 @@ export const VERIFICATION_TASKS = [
   ...Object.keys(CONFORMANCE_TASKS),
   ...TYPECHECK_TARGETS.map(({ id }) => `typecheck-${id}`),
   ...TEST_TYPECHECK_SCOPES.map(id => `test-types-${id}`),
-  'safety', 'build-core', 'build-full', 'audit-core', 'oci-core', 'oci-full',
+  'safety',
+  'build-core',
+  'build-full',
+  'audit-core',
+  'oci-core',
+  'oci-full',
   ...PROFILES.flatMap(profile => BROWSER_SHARDS.map(({ id }) => `browser-${profile}-${id}`)),
-  'coverage', 'biome-ci', 'architecture-g5', 'requirements-trace', 'swift-linux', 'codexiactl-linux',
+  'coverage',
+  'biome-ci',
+  'architecture-g5',
+  'requirements-trace',
+  'swift-linux',
+  'codexiactl-linux',
 ];
 // Execution groups batch work without removing any validation obligation.
 // Distribute the longest Chromium specs across the three existing lanes. Each
 // task owns a separate fixture; the visual measurement runs without any sibling.
 export const VERIFICATION_GROUPS = {
   biome: ['biome-ci'],
-  'unit-core': ['contracts', 'persistence-contracts', 'persistence-postgres', 'module-runtime', 'core', 'http-contract', 'root'].map(id => `unit-${id}`),
+  'unit-core': ['contracts', 'persistence-contracts', 'persistence-postgres', 'module-runtime', 'core', 'http-contract', 'root'].map(
+    id => `unit-${id}`,
+  ),
   // API unit tests and protocol proofs run on separate runners. The DB lane
   // shares their API build prerequisites and serializes its isolated fixtures.
   'unit-api': ['unit-api'],
@@ -69,11 +104,27 @@ export const VERIFICATION_GROUPS = {
   'build-full': ['build-full'],
   'oci-core': ['oci-core'],
   'oci-full': ['oci-full'],
-  ...Object.fromEntries(PROFILES.flatMap(profile => [
-    [`browser-${profile}-writing`, ['core', 'persistence-database'].map(id => `browser-${profile}-${id}`)],
-    [`browser-${profile}-reference`, ['recent-activity', 'oauth-web', 'auth-recovery', 'backup-console', 'passkey-bootstrap', 'review-contributions', 'redesign-visual'].map(id => `browser-${profile}-${id}`)],
-    [`browser-${profile}-ui-v1`, ['ui-v1', 'modular-workspace', 'native-review', 'outline-headings', 'job-inbox'].map(id => `browser-${profile}-${id}`)],
-  ])),
+  ...Object.fromEntries(
+    PROFILES.flatMap(profile => [
+      [`browser-${profile}-writing`, ['core', 'persistence-database'].map(id => `browser-${profile}-${id}`)],
+      [
+        `browser-${profile}-reference`,
+        [
+          'recent-activity',
+          'oauth-web',
+          'auth-recovery',
+          'backup-console',
+          'passkey-bootstrap',
+          'review-contributions',
+          'redesign-visual',
+        ].map(id => `browser-${profile}-${id}`),
+      ],
+      [
+        `browser-${profile}-ui-v1`,
+        ['ui-v1', 'modular-workspace', 'native-review', 'outline-headings', 'job-inbox'].map(id => `browser-${profile}-${id}`),
+      ],
+    ]),
+  ),
 };
 // A single dependency authority for profile artifact consumers and certification.
 /** @param {string} group */
@@ -87,6 +138,13 @@ export const CERTIFICATION_DEPENDENCIES = Object.freeze(['plan', 'biome', 'unit'
 
 /** @param {string[]} tasks */
 export function requiresWorkspacePreparation(tasks) {
-  return tasks.some(task => task.startsWith('unit-') || task.startsWith('typecheck-') ||
-    task.startsWith('test-types-') || task === 'safety' || task === 'db-contract' || Object.hasOwn(CONFORMANCE_TASKS, task));
+  return tasks.some(
+    task =>
+      task.startsWith('unit-') ||
+      task.startsWith('typecheck-') ||
+      task.startsWith('test-types-') ||
+      task === 'safety' ||
+      task === 'db-contract' ||
+      Object.hasOwn(CONFORMANCE_TASKS, task),
+  );
 }

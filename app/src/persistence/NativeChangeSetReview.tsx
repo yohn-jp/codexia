@@ -1,7 +1,7 @@
 import type { ChangeSet, ChangeSetOperation, SaveEvidenceAnchorCommand } from '@codexia/persistence-contracts';
 import { useActorRef, useSelector } from '@xstate/react';
 import type { ReactNode } from 'react';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type AuthorReviewFeedItem, api } from '../api';
 import { ApiError } from '../api-error';
 import { Button } from '../ui/Button';
@@ -18,6 +18,10 @@ function errorText(error: unknown): string {
 function sourceProjectVersion(changeSet: ChangeSet): string {
   const value = changeSet.provenance.details.projectVersion;
   return typeof value === 'number' && Number.isSafeInteger(value) ? String(value) : '記録なし';
+}
+
+function operationIdentity(operation: ChangeSetOperation): string {
+  return JSON.stringify([operation.type, operation.command]);
 }
 
 function statusLabel(status: ChangeSet['status']): string {
@@ -343,7 +347,7 @@ function DocumentBodyReview({ projectId, operation }: { projectId: string; opera
     return (
       <section className={styles.diffList} aria-label="検証済み原稿差分">
         {operation.command.changes.map((change, index) => (
-          <div className={styles.diffRow} key={index}>
+          <div className={styles.diffRow} key={JSON.stringify([change.fromUtf16, change.toUtf16, change.insert])}>
             <div className={styles.diffCell}>
               <h5 className={styles.diffRowLabel}>変更前</h5>
               <ReviewText label={`変更前の本文、変更箇所${index + 1}`} variant="diffRow">
@@ -416,6 +420,7 @@ export function NativeChangeSetReview({
   onApplied: (changeSet: ChangeSet) => void;
   onOpenSource?: (anchor: SaveEvidenceAnchorCommand, quote: string) => Promise<void>;
 }) {
+  const uniqueElementId = useId();
   const [message, setMessage] = useState('');
   const [sourceQuote, setSourceQuote] = useState<{ key: string; quote: string } | null>(null);
   const reviewMachine = useMemo(
@@ -560,10 +565,10 @@ export function NativeChangeSetReview({
   const current = detail?.changeSet;
   const firstOperation = current?.operations[0];
   return (
-    <section className={styles.root} aria-labelledby="native-review-title">
+    <section className={styles.root} aria-labelledby={`${uniqueElementId}-native-review-title`}>
       <header className={styles.masthead}>
         <div>
-          <h2 className={styles.mastheadTitle} id="native-review-title">
+          <h2 className={styles.mastheadTitle} id={`${uniqueElementId}-native-review-title`}>
             変更提案
           </h2>
           <p className={styles.intro}>提案内容と対象を確認します。承認しても正本には反映されず、適用は別の操作です。</p>
@@ -581,13 +586,13 @@ export function NativeChangeSetReview({
         >
           最新状態を再確認
         </Button>
-        {loading && (
+        {Boolean(loading) && (
           <span role="status" className={styles.toolbarStatus}>
             提案を読み込んでいます。
           </span>
         )}
       </div>
-      {feedback && (
+      {Boolean(feedback) && (
         <p className={`native-review-message ${styles.notice({ tone: 'error' })}`} role="alert">
           {feedback}
         </p>
@@ -620,7 +625,7 @@ export function NativeChangeSetReview({
                         PostgreSQL記録には承認済み操作だけがあります。元の提案内容は完全ではないため、回復記録との照合前に表示・承認できません。
                       </p>
                     )}
-                    {item.stale && (
+                    {Boolean(item.stale) && (
                       <p className={styles.coreNote} role="status">
                         基準snapshotより作品versionが進んでいます。適用時に前提条件を再確認します。
                       </p>
@@ -721,7 +726,7 @@ export function NativeChangeSetReview({
                       <span className={styles.metaLabel}>提案の詳細</span>
                     </div>
                     <h3 className={styles.detailTitle}>{firstOperation ? operationLabel(firstOperation) : '提案内容を確認できません'}</h3>
-                    {firstOperation && <p className={styles.target}>{operationTarget(firstOperation)}</p>}
+                    {firstOperation != null && <p className={styles.target}>{operationTarget(firstOperation)}</p>}
                   </div>
                   <div className={styles.created}>
                     <span className={styles.createdLabel}>作成</span>
@@ -744,9 +749,9 @@ export function NativeChangeSetReview({
                     <strong className={styles.factValue}>{current.operations.length}件</strong>
                   </p>
                 </div>
-                <section className={styles.changes} aria-labelledby="native-review-changes-title">
+                <section className={styles.changes} aria-labelledby={`${uniqueElementId}-native-review-changes-title`}>
                   <div className={styles.sectionHeading}>
-                    <h4 className={styles.sectionTitle} id="native-review-changes-title">
+                    <h4 className={styles.sectionTitle} id={`${uniqueElementId}-native-review-changes-title`}>
                       変更内容
                     </h4>
                     <span className={styles.sectionCount}>{current.operations.length}件の変更</span>
@@ -755,7 +760,7 @@ export function NativeChangeSetReview({
                     <p className={styles.notice({ tone: 'error' })}>提案に操作が含まれていないため、変更内容を確認できません。</p>
                   )}
                   {current.operations.map((operation, index) => (
-                    <section className={styles.operation} key={`${operation.type}:${index}`}>
+                    <section className={styles.operation} key={operationIdentity(operation)}>
                       <div className={styles.operationHeading}>
                         <span className={styles.operationNumber}>{index + 1}</span>
                         <div>
@@ -843,7 +848,7 @@ export function NativeChangeSetReview({
                               <p className={styles.quoteMeta}>
                                 Revision: <code>{operation.command.revisionId}</code> · {operation.command.status}
                               </p>
-                              {onOpenSource && (
+                              {onOpenSource != null && (
                                 <Button
                                   tone="outline"
                                   size="control"

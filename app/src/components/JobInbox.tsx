@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { ApiError, api, type InboxItem, type JobEvent, type PublicJob } from '../api';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -175,6 +175,9 @@ async function readJobEventStream(
 /** Owner-only job completion inbox and bounded host job history. */
 /** `sessionBlocked` is the Composition Root's single notice that the session is invalid; reads and the stream stop until it clears. */
 export function JobInbox({ canWrite = true, sessionBlocked = false }: { canWrite?: boolean; sessionBlocked?: boolean }) {
+  const dialogTitleId = useId();
+  const historyTitleId = useId();
+  const notificationsTitleId = useId();
   const [open, setOpen] = useState(false);
   const [jobs, setJobs] = useState<PublicJob[]>([]);
   const [items, setItems] = useState<InboxItem[]>([]);
@@ -385,9 +388,9 @@ export function JobInbox({ canWrite = true, sessionBlocked = false }: { canWrite
           </Badge>
         ) : null}
       </Button>
-      <dialog ref={dialogRef} aria-labelledby="job-inbox-title" onClose={() => setOpen(false)} className={dialog}>
+      <dialog ref={dialogRef} aria-labelledby={dialogTitleId} onClose={() => setOpen(false)} className={dialog}>
         <div className={header}>
-          <h2 className={title} id="job-inbox-title">
+          <h2 className={title} id={dialogTitleId}>
             受信箱とジョブ履歴
           </h2>
           <Button type="button" data-ux-control="JOB-01.A" tone="quiet" size="compact" onClick={() => void refresh()} disabled={loading}>
@@ -408,8 +411,8 @@ export function JobInbox({ canWrite = true, sessionBlocked = false }: { canWrite
           </StatusMessage>
         ) : null}
 
-        <section className={panel} aria-labelledby="job-history-title">
-          <h3 id="job-history-title">ジョブ履歴</h3>
+        <section className={panel} aria-labelledby={historyTitleId}>
+          <h3 id={historyTitleId}>ジョブ履歴</h3>
           {loading && jobs.length === 0 ? (
             <p className={`${loadingState} ${detail}`} role="status">
               読み込み中…
@@ -425,9 +428,9 @@ export function JobInbox({ canWrite = true, sessionBlocked = false }: { canWrite
           )}
         </section>
 
-        <section className={panel} aria-labelledby="job-notifications-title">
+        <section className={panel} aria-labelledby={notificationsTitleId}>
           <div className={notificationHeader}>
-            <h3 id="job-notifications-title">通知</h3>
+            <h3 id={notificationsTitleId}>通知</h3>
             <span className={`eyebrow ${eyebrowText}`}>未読 {unreadCount} 件</span>
           </div>
           {items.length === 0 ? (

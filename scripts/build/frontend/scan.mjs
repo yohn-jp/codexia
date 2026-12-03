@@ -11,7 +11,16 @@ const version = '4.10.0';
 
 export function checkedSnapshotUrl(url) {
   const parsed = new URL(url);
-  if (parsed.protocol !== 'http:' || parsed.hostname !== '127.0.0.1' || !parsed.port || parsed.pathname !== '/' || parsed.search || parsed.hash || parsed.username || parsed.password) {
+  if (
+    parsed.protocol !== 'http:' ||
+    parsed.hostname !== '127.0.0.1' ||
+    !parsed.port ||
+    parsed.pathname !== '/' ||
+    parsed.search ||
+    parsed.hash ||
+    parsed.username ||
+    parsed.password
+  ) {
     throw new Error('Snapshot server must use a loopback HTTP origin with no credentials or path');
   }
   return parsed.origin;
@@ -26,11 +35,15 @@ async function detector(args) {
       shell: win,
       stdio: ['ignore', 'pipe', 'inherit'],
     });
-    child.stdout.setEncoding('utf8').on('data', text => { stdout += text; });
+    child.stdout.setEncoding('utf8').on('data', text => {
+      stdout += text;
+    });
     child.once('error', reject);
-    child.once('close', code => code === 0 || code === 2
-      ? resolve({ findings: JSON.parse(stdout), exitCode: code })
-      : reject(new Error(`Impeccable could not scan target (exit ${code}). Do not treat empty output as a clean scan.`)));
+    child.once('close', code =>
+      code === 0 || code === 2
+        ? resolve({ findings: JSON.parse(stdout), exitCode: code })
+        : reject(new Error(`Impeccable could not scan target (exit ${code}). Do not treat empty output as a clean scan.`)),
+    );
   });
 }
 
@@ -64,5 +77,8 @@ async function main() {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main().catch(error => { console.error(`UI scan failed: ${error?.message ?? error}`); process.exitCode = 1; });
+  main().catch(error => {
+    console.error(`UI scan failed: ${error?.message ?? error}`);
+    process.exitCode = 1;
+  });
 }

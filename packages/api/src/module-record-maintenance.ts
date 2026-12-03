@@ -1,27 +1,34 @@
 import {
-  convertPublishingEpisodesYaml, convertPublishingShareGrantJsonl,
-  NLP_FEATURE_SETTINGS_KEY, NLP_LEGACY_FEATURE_SETTINGS_PATH, parseNlpFeatureSettings,
-  PRIVATE_PUBLISHING_PATHS, PUBLISHING_EPISODES_KEY, PUBLISHING_SHARE_GRANTS_KEY,
-} from "@codexia/contracts";
-import type { JsonObject, Persistence, PersistenceReader, ProjectId } from "@codexia/persistence-contracts";
+  convertPublishingEpisodesYaml,
+  convertPublishingShareGrantJsonl,
+  NLP_FEATURE_SETTINGS_KEY,
+  NLP_LEGACY_FEATURE_SETTINGS_PATH,
+  PRIVATE_PUBLISHING_PATHS,
+  PUBLISHING_EPISODES_KEY,
+  PUBLISHING_SHARE_GRANTS_KEY,
+  parseNlpFeatureSettings,
+} from '@codexia/contracts';
+import type { JsonObject, Persistence, PersistenceReader, ProjectId } from '@codexia/persistence-contracts';
 
-const legacyModule = "core.artifacts";
+const legacyModule = 'core.artifacts';
 const [legacyEpisodesPath, legacyShareGrantsPath] = PRIVATE_PUBLISHING_PATHS;
 const publishingRecords = [
   { path: legacyEpisodesPath, key: PUBLISHING_EPISODES_KEY, convert: convertPublishingEpisodesYaml },
   { path: legacyShareGrantsPath, key: PUBLISHING_SHARE_GRANTS_KEY, convert: convertPublishingShareGrantJsonl },
 ] as const;
-const nlpRecords = [{
-  path: NLP_LEGACY_FEATURE_SETTINGS_PATH,
-  key: NLP_FEATURE_SETTINGS_KEY,
-  convert(content: string) {
-    const saved = JSON.parse(content, (_key, value: unknown) => {
-      if (typeof value === "number" && !Number.isFinite(value)) throw new Error("Unrepresentable JSON number");
-      return value;
-    }) as JsonObject;
-    return parseNlpFeatureSettings(saved);
+const nlpRecords = [
+  {
+    path: NLP_LEGACY_FEATURE_SETTINGS_PATH,
+    key: NLP_FEATURE_SETTINGS_KEY,
+    convert(content: string) {
+      const saved = JSON.parse(content, (_key, value: unknown) => {
+        if (typeof value === 'number' && !Number.isFinite(value)) throw new Error('Unrepresentable JSON number');
+        return value;
+      }) as JsonObject;
+      return parseNlpFeatureSettings(saved);
+    },
   },
-}];
+];
 
 interface RecordFormat {
   path: string;
@@ -30,30 +37,40 @@ interface RecordFormat {
 }
 
 function artifactText(value: JsonObject): string {
-  const { content, encoding = "utf8" } = value;
-  if (typeof content !== "string") throw new Error("Artifact content must be text");
-  if (encoding === "utf8") return content;
-  if (encoding !== "base64") throw new Error("Invalid artifact encoding");
-  const encoded = content.replace(/\s/gu, "").replaceAll("-", "+").replaceAll("_", "/");
-  const bytes = Buffer.from(encoded, "base64");
-  const canonical = bytes.toString("base64");
-  if (encoded !== canonical && encoded !== canonical.replace(/=+$/u, "")) throw new Error("Invalid artifact base64");
-  return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  const { content, encoding = 'utf8' } = value;
+  if (typeof content !== 'string') throw new Error('Artifact content must be text');
+  if (encoding === 'utf8') return content;
+  if (encoding !== 'base64') throw new Error('Invalid artifact encoding');
+  const encoded = content.replace(/\s/gu, '').replaceAll('-', '+').replaceAll('_', '/');
+  const bytes = Buffer.from(encoded, 'base64');
+  const canonical = bytes.toString('base64');
+  if (encoded !== canonical && encoded !== canonical.replace(/=+$/u, '')) throw new Error('Invalid artifact base64');
+  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
 }
 
 function assertJsonbTextIsRepresentable(value: JsonObject): void {
   // PostgreSQL JSONB rejects NUL and unpaired surrogates in both keys and values.
-  const unsupportedText = /[\u0000\uD800-\uDFFF]/u;
+  const hasUnsupportedText = (text: string): boolean => {
+    for (const character of text) {
+      const code = character.codePointAt(0)!;
+      if (code === 0 || (code >= 0xd800 && code <= 0xdfff)) return true;
+    }
+    return false;
+  };
   JSON.stringify(value, (key, item: unknown) => {
-    if (unsupportedText.test(key) || (typeof item === "string" && unsupportedText.test(item))) {
-      throw new TypeError("Record contains text that PostgreSQL JSONB cannot represent");
+    if (hasUnsupportedText(key) || (typeof item === 'string' && hasUnsupportedText(item))) {
+      throw new TypeError('Record contains text that PostgreSQL JSONB cannot represent');
     }
     return item;
   });
 }
 
 async function plannedRecords(
-  reader: PersistenceReader, projectId: ProjectId, moduleId: string, label: string, recordFormats: readonly RecordFormat[],
+  reader: PersistenceReader,
+  projectId: ProjectId,
+  moduleId: string,
+  label: string,
+  recordFormats: readonly RecordFormat[],
 ) {
   const plan: Array<{ path: string; key: string; legacyVersion: number; value: JsonObject }> = [];
   for (const { path, key, convert } of recordFormats) {
@@ -66,20 +83,26 @@ async function plannedRecords(
     try {
       value = convert(artifactText(legacy.value));
       assertJsonbTextIsRepresentable(value);
-    } catch { throw new Error(`Project ${projectId} cannot convert its ${label} source record for ${key}`); }
+    } catch {
+      throw new Error(`Project ${projectId} cannot convert its ${label} source record for ${key}`);
+    }
     plan.push({ path, key, legacyVersion: legacy.version, value });
   }
   return plan;
 }
 
-type RecordMaintenanceMode = "check" | "apply";
+type RecordMaintenanceMode = 'check' | 'apply';
 
 /** Validate first, then replace the project’s current source rows in a single transaction. */
 async function maintainRecords(
-  persistence: Persistence, projectId: ProjectId, mode: RecordMaintenanceMode,
-  moduleId: string, label: string, recordFormats: readonly RecordFormat[],
+  persistence: Persistence,
+  projectId: ProjectId,
+  mode: RecordMaintenanceMode,
+  moduleId: string,
+  label: string,
+  recordFormats: readonly RecordFormat[],
 ): Promise<{ pending: number; migrated: number }> {
-  if (mode === "check") {
+  if (mode === 'check') {
     const plan = await persistence.read(reader => plannedRecords(reader, projectId, moduleId, label, recordFormats));
     return { pending: plan.length, migrated: 0 };
   }
@@ -95,9 +118,9 @@ async function maintainRecords(
 }
 
 export function maintainPublishingRecords(persistence: Persistence, projectId: ProjectId, mode: RecordMaintenanceMode) {
-  return maintainRecords(persistence, projectId, mode, "publishing", "Publishing", publishingRecords);
+  return maintainRecords(persistence, projectId, mode, 'publishing', 'Publishing', publishingRecords);
 }
 
 export function maintainNlpFeatureSettings(persistence: Persistence, projectId: ProjectId, mode: RecordMaintenanceMode) {
-  return maintainRecords(persistence, projectId, mode, "nlp", "NLP feature settings", nlpRecords);
+  return maintainRecords(persistence, projectId, mode, 'nlp', 'NLP feature settings', nlpRecords);
 }

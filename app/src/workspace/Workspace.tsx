@@ -66,6 +66,10 @@ function firstActivePanel(node: WorkspaceNode): string {
   return firstActivePanel(first);
 }
 
+function panelIdentity(node: WorkspaceNode): string {
+  return node.type === 'leaf' ? node.panelId : node.id;
+}
+
 function domId(prefix: string, panelId: string): string {
   return `${prefix}-${Array.from(panelId)
     .map(char => (/[A-Za-z0-9_-]/.test(char) ? char : `-${char.codePointAt(0)?.toString(16)}-`))
@@ -462,7 +466,13 @@ function WorkspaceTree({
         ...(index < node.children.length - 1
           ? [
               <Separator
-                key={`resize-${node.id}-${index}`}
+                key={JSON.stringify([
+                  node.id,
+                  child.type,
+                  panelIdentity(child),
+                  node.children[index + 1]?.type ?? null,
+                  node.children[index + 1] ? panelIdentity(node.children[index + 1]) : null,
+                ])}
                 className={`${styles.resizeHandle[node.direction]} st-workspace-resize-handle st-workspace-resize-${node.direction}`}
                 aria-label={
                   depth === 0 && index === 0
@@ -510,6 +520,7 @@ function FloatingFrame({ record, panel, onMove, onDock, onMaximize, maximized }:
       className={`${styles.floatFrame[maximized ? 'maximized' : 'plain']} st-workspace-float${maximized ? ' is-maximized' : ''}`}
       data-floating-panel={record.panelId}
       aria-label={panel?.title ?? record.panelId}
+      // biome-ignore lint/style/noInlineStyles: Floating panel geometry is measured at runtime and passed as typed CSS variables.
       style={
         {
           [styles.floatVarNames.left]: `${record.left}px`,

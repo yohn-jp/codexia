@@ -281,7 +281,7 @@ export function MountedContribution({
   return (
     <article className={`contribution-card ${styles.card}`} aria-label={item.title}>
       <h3 className={styles.cardTitle}>{item.title}</h3>
-      {error && (
+      {Boolean(error) && (
         <StatusMessage tone="error" data-kind="error" role="status">
           {error}
         </StatusMessage>

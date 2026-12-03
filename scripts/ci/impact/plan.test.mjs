@@ -4,12 +4,10 @@ import { createRequire } from 'node:module';
 import { matchesGlob } from 'node:path';
 import { test } from 'node:test';
 import { componentReleaseAffected } from '../../release/components/impact.mjs';
-import { PROFILES, VERIFICATION_TASKS } from './contract.mjs';
-import {
-  isTaskInputDocument,
-  UX_PROJECTION_DOCUMENTS,
-} from '../evidence/task-inputs.mjs';
 import { isTraceTestSource } from '../../strictdoc/test-source-path.mjs';
+import { isTaskInputDocument, UX_PROJECTION_DOCUMENTS } from '../evidence/task-inputs.mjs';
+import { PROFILES, VERIFICATION_TASKS } from './contract.mjs';
+
 const { parse } = createRequire(new URL('../../../packages/core/package.json', import.meta.url))('yaml');
 
 function matchesWorkflowPaths(patterns, files) {
@@ -33,20 +31,27 @@ test('browser cache has a single trusted main-push writer without changing test 
   assert.ok(restore.uses.startsWith('actions/cache/restore@'));
   assert.equal(saves.length, 1, 'Only one browser cache writer is permitted');
   const save = saves[0];
-  assert.equal(save.if, "success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.group == 'full-reference' && steps.dependencies.outputs.cache-hit != 'true'");
+  assert.equal(
+    save.if,
+    "success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.group == 'full-reference' && steps.dependencies.outputs.cache-hit != 'true'",
+  );
   assert.equal(save['continue-on-error'], true, 'Cache availability must not change verification results');
   assert.equal(save.with.path, restore.with.path);
   assert.equal(save.with.key, '${{ steps.dependencies.outputs.cache-primary-key }}');
-  assert.ok(steps.indexOf(save) > steps.findIndex(step => step.run?.startsWith('node scripts/ci/execution/group.mjs "browser-')),
-    'A failed validation must not produce a new cache');
+  assert.ok(
+    steps.indexOf(save) > steps.findIndex(step => step.run?.startsWith('node scripts/ci/execution/group.mjs "browser-')),
+    'A failed validation must not produce a new cache',
+  );
   assert.ok(steps.indexOf(save) < steps.findIndex(step => step.with?.name?.startsWith('ci-evidence-browser-')));
   assert.equal(browser.strategy.matrix.include, '${{ fromJSON(inputs.browser) }}');
   const { createVerificationPlan } = await import('./plan.mjs');
-  const main = createVerificationPlan({ files: ['docs/authoring.sdoc'], event: 'push',
-    sha: 'a'.repeat(40), base: 'b'.repeat(40) });
+  const main = createVerificationPlan({ files: ['docs/authoring.sdoc'], event: 'push', sha: 'a'.repeat(40), base: 'b'.repeat(40) });
   const { verificationPlanOutputs } = await import('./plan.mjs');
   const outputs = verificationPlanOutputs(main);
-  assert.ok(JSON.parse(outputs.browser_full).some(shard => shard.group === 'full-reference'), 'Full main verification always has the cache writer');
+  assert.ok(
+    JSON.parse(outputs.browser_full).some(shard => shard.group === 'full-reference'),
+    'Full main verification always has the cache writer',
+  );
 });
 
 test('host dependencies are restore-only in Verify and cache mutation is scoped to trusted events', () => {
@@ -70,12 +75,21 @@ test('host dependencies are restore-only in Verify and cache mutation is scoped 
   const cleanup = cache.jobs.cleanup;
   assert.equal(cleanup.if, "github.event_name == 'pull_request_target' && github.event.action == 'closed'");
   assert.deepEqual(cleanup.permissions, { actions: 'write' });
-  assert.ok(cleanup.steps.every(step => !step.uses), 'Privileged cleanup must not checkout or run PR-controlled code');
+  assert.ok(
+    cleanup.steps.every(step => !step.uses),
+    'Privileged cleanup must not checkout or run PR-controlled code',
+  );
   assert.match(cleanup.steps[0].run, /--ref "refs\/pull\/\$PR_NUMBER\/merge"/u);
   assert.equal(cleanup.steps[0].env.PR_NUMBER, '${{ github.event.pull_request.number }}');
-  assert.ok(workflow.jobs.unit.services.postgres.image.includes(
-    "matrix.group != 'architecture' && (matrix.group != 'db' || contains(fromJSON(needs.plan.outputs.plan).tasks, 'http-conformance') || contains(fromJSON(needs.plan.outputs.plan).tasks, 'mcp-conformance'))"));
-  assert.equal(workflow.jobs.unit.steps.find(step => step.id === 'dependencies').if, "matrix.group != 'architecture' && matrix.group != 'api' && matrix.group != 'db'");
+  assert.ok(
+    workflow.jobs.unit.services.postgres.image.includes(
+      "matrix.group != 'architecture' && (matrix.group != 'db' || contains(fromJSON(needs.plan.outputs.plan).tasks, 'http-conformance') || contains(fromJSON(needs.plan.outputs.plan).tasks, 'mcp-conformance'))",
+    ),
+  );
+  assert.equal(
+    workflow.jobs.unit.steps.find(step => step.id === 'dependencies').if,
+    "matrix.group != 'architecture' && matrix.group != 'api' && matrix.group != 'db'",
+  );
   assert.equal(profileWorkflow.jobs.build.steps.find(step => step.id === 'dependencies').if, "inputs.profile == 'full'");
   assert.equal(profileWorkflow.jobs.browser.steps.find(step => step.id === 'dependencies').if, "inputs.profile == 'full'");
   for (const name of ['plan', 'certification']) {
@@ -91,11 +105,11 @@ test('host dependencies are restore-only in Verify and cache mutation is scoped 
 });
 
 test('PR paths and completed-Verify release impact retain component build inputs', () => {
-  const releases = ['frontend', 'backend'].map(component => parse(
-    readFileSync(new URL(`../../../.github/workflows/${component}-release.yml`, import.meta.url), 'utf8')
-  ));
+  const releases = ['frontend', 'backend'].map(component =>
+    parse(readFileSync(new URL(`../../../.github/workflows/${component}-release.yml`, import.meta.url), 'utf8')),
+  );
   const releaseScope = JSON.parse(readFileSync(new URL('../../../deploy/release-impact-paths.json', import.meta.url), 'utf8'));
-  for (const [index, component] of ['frontend','backend'].entries()) {
+  for (const [index, component] of ['frontend', 'backend'].entries()) {
     const prOnly = component === 'backend' ? releaseScope.backendPullRequestOnly : [];
     assert.deepEqual(releases[index].on.pull_request.paths, [...releaseScope[component], ...prOnly], component + ' PR path drift');
   }
@@ -128,9 +142,11 @@ test('PR paths and completed-Verify release impact retain component build inputs
   }
   for (const event of ['pull_request', 'workflow_run']) {
     for (const [label, files, expected] of changes) {
-      const triggered = releases.map((release, i) => event === 'workflow_run'
-        ? componentReleaseAffected(['frontend', 'backend'][i], files)
-        : matchesWorkflowPaths(release.on.pull_request.paths, files));
+      const triggered = releases.map((release, i) =>
+        event === 'workflow_run'
+          ? componentReleaseAffected(['frontend', 'backend'][i], files)
+          : matchesWorkflowPaths(release.on.pull_request.paths, files),
+      );
       assert.deepEqual(triggered, expected, `${event}: ${label}`);
     }
   }
@@ -140,8 +156,11 @@ test('[TEST-QUAL-001-001] disposable app lifecycle admits only deployment-releva
   const workflow = parse(readFileSync(new URL('../../../.github/workflows/push-app-lifecycle.yml', import.meta.url), 'utf8'));
   const paths = workflow.on.pull_request.paths;
   assert.ok(Object.hasOwn(workflow.on, 'workflow_dispatch'));
-  assert.deepEqual(workflow.jobs.lifecycle.strategy.matrix.scenario, ['app', 'auth'],
-    'admitted PRs must preserve both independent state-transition lanes');
+  assert.deepEqual(
+    workflow.jobs.lifecycle.strategy.matrix.scenario,
+    ['app', 'auth'],
+    'admitted PRs must preserve both independent state-transition lanes',
+  );
   for (const file of [
     'packages/api/src/server.ts',
     'packages/api/src/better-auth.ts',
@@ -166,7 +185,8 @@ test('[TEST-QUAL-001-001] disposable app lifecycle admits only deployment-releva
     '.github/workflows/push-app-lifecycle.yml',
     'Dockerfile.backend',
     'pnpm-lock.yaml',
-  ]) assert.equal(matchesWorkflowPaths(paths, [file]), true, file);
+  ])
+    assert.equal(matchesWorkflowPaths(paths, [file]), true, file);
   for (const file of [
     'packages/persistence-postgres/tests/db-contract/runner.test.mjs',
     'packages/http-contract/test/fastify-persistence-registration.test.ts',
@@ -184,10 +204,13 @@ test('[TEST-QUAL-001-001] disposable app lifecycle admits only deployment-releva
     '.github/workflows/verify.yml',
     'scripts/ci/impact/plan.mjs',
     'scripts/ci/evidence/download-artifacts.test.mjs',
-  ]) assert.equal(matchesWorkflowPaths(paths, [file]), false, file);
-  assert.equal(matchesWorkflowPaths(paths, [
-    'modules/mcp/src/tools.ts', 'deploy/quadlet/codexia-db.container',
-  ]), true, 'runtime transaction changes cannot be hidden in a mixed PR');
+  ])
+    assert.equal(matchesWorkflowPaths(paths, [file]), false, file);
+  assert.equal(
+    matchesWorkflowPaths(paths, ['modules/mcp/src/tools.ts', 'deploy/quadlet/codexia-db.container']),
+    true,
+    'runtime transaction changes cannot be hidden in a mixed PR',
+  );
 });
 
 const plan = async (files, event = 'pull_request') => {
@@ -236,7 +259,8 @@ test('audit Pages PR previews are scoped to Pages-owned inputs; main still publi
     'docs/design/screen-catalog.json',
     'docs/architecture/diagrams/screen-1.mmd',
     'docs/requirements/codexia.sgra',
-  ]) assert.equal(matchesWorkflowPaths(paths, [file]), true, file);
+  ])
+    assert.equal(matchesWorkflowPaths(paths, [file]), true, file);
   for (const file of [
     'app/src/entries/desktop.tsx',
     'modules/mcp/src/tools.ts',
@@ -247,10 +271,13 @@ test('audit Pages PR previews are scoped to Pages-owned inputs; main still publi
     '.github/workflows/push-app-lifecycle.yml',
     'scripts/ci/impact/plan.mjs',
     'ios/CodexiaApp/Sources/Root.swift',
-  ]) assert.equal(matchesWorkflowPaths(paths, [file]), false, file);
-  assert.equal(matchesWorkflowPaths(paths, [
-    'packages/api/src/server.ts', 'scripts/pages-api/pack.mjs',
-  ]), true, 'mixed PR must retain Pages-owned admission');
+  ])
+    assert.equal(matchesWorkflowPaths(paths, [file]), false, file);
+  assert.equal(
+    matchesWorkflowPaths(paths, ['packages/api/src/server.ts', 'scripts/pages-api/pack.mjs']),
+    true,
+    'mixed PR must retain Pages-owned admission',
+  );
 });
 
 test('MCP v2 migration edits select exact-source Verify trace proof', async () => {
@@ -292,8 +319,13 @@ test('UX projection source and Pages inputs select scoped canonical proofs', asy
   assert.ok(OPERATIONAL_ROOT_PREFIXES.includes('scripts/pages-ui/'));
   assert.ok(OPERATIONAL_ROOT_PREFIXES.includes('scripts/ux-simulator/'));
   assert.ok(matchesWorkflowPaths(pagesWorkflow.on.pull_request.paths, ['scripts/ux-simulator/generate.mjs']));
-  for (const file of ['scripts/ux-simulator/generate.mjs', 'scripts/ux-simulator/compare/browser.mjs',
-    'scripts/pages-ui/navigation.mjs', 'scripts/audit/ux-artifact.mjs', 'scripts/verification/artifacts/pages-smoke.mjs']) {
+  for (const file of [
+    'scripts/ux-simulator/generate.mjs',
+    'scripts/ux-simulator/compare/browser.mjs',
+    'scripts/pages-ui/navigation.mjs',
+    'scripts/audit/ux-artifact.mjs',
+    'scripts/verification/artifacts/pages-smoke.mjs',
+  ]) {
     const selected = await plan([file]);
     assert.ok(selected.tasks.includes('unit-root'), file);
     assert.ok(selected.tasks.includes('coverage'), file);
@@ -308,9 +340,13 @@ test('UX projection source and Pages inputs select scoped canonical proofs', asy
     assert.equal(selected.full_model_oci, file === 'app/DESIGN.md', file);
     if (file.startsWith('docs/requirements/')) assert.ok(selected.tasks.includes('requirements-trace'), file);
   }
-  for (const file of ['scripts/audit/ux-artifact.mjs', 'scripts/audit/ux-artifact.test.mjs',
-    '.github/workflows/repository-audit.yml']) assert.ok(OPERATIONAL_ROOT_PATHS.includes(file), file);
-  assert.equal((await plan(['scripts/ci/evidence/task-inputs.mjs'])).mode, 'full', 'shared CI evidence authority preserves full verification');
+  for (const file of ['scripts/audit/ux-artifact.mjs', 'scripts/audit/ux-artifact.test.mjs', '.github/workflows/repository-audit.yml'])
+    assert.ok(OPERATIONAL_ROOT_PATHS.includes(file), file);
+  assert.equal(
+    (await plan(['scripts/ci/evidence/task-inputs.mjs'])).mode,
+    'full',
+    'shared CI evidence authority preserves full verification',
+  );
   const evidenceTest = await plan(['scripts/ci/evidence/task-inputs.test.mjs']);
   assert.equal(evidenceTest.mode, 'affected', 'root-only evidence contract test does not alter execution authority');
   assert.ok(evidenceTest.tasks.includes('unit-root'));
@@ -388,16 +424,32 @@ test('StrictDoc authority selects trace proof and the requirement register also 
     const uxAuthority = UX_PROJECTION_DOCUMENTS.includes(file);
     const architectureAuthority = file.startsWith('docs/architecture/');
     const toolingAcceptance = file === 'docs/verification/SPECIFICATION-TOOLING-ACCEPTANCE.sdoc';
-    assert.deepEqual(selected.tasks, requirementRegister
-      ? ['unit-root', 'db-contract', 'coverage', 'requirements-trace']
-      : uxAuthority ? ['unit-root', 'coverage', 'requirements-trace']
-        : architectureAuthority ? ['coverage', 'architecture-g5', 'requirements-trace']
-          : toolingAcceptance ? ['db-contract', 'http-conformance', 'mcp-conformance', 'coverage', 'requirements-trace'] : ['coverage', 'requirements-trace'], file);
-    assert.deepEqual(selected.groups, requirementRegister
-      ? ['unit-core', 'unit-db', 'types-tests', 'types-trace']
-      : uxAuthority ? ['unit-core', 'types-tests', 'types-trace']
-        : architectureAuthority ? ['unit-architecture', 'types-tests', 'types-trace']
-          : toolingAcceptance ? ['unit-db', 'types-tests', 'types-trace'] : ['types-tests', 'types-trace'], file);
+    assert.deepEqual(
+      selected.tasks,
+      requirementRegister
+        ? ['unit-root', 'db-contract', 'coverage', 'requirements-trace']
+        : uxAuthority
+          ? ['unit-root', 'coverage', 'requirements-trace']
+          : architectureAuthority
+            ? ['coverage', 'architecture-g5', 'requirements-trace']
+            : toolingAcceptance
+              ? ['db-contract', 'http-conformance', 'mcp-conformance', 'coverage', 'requirements-trace']
+              : ['coverage', 'requirements-trace'],
+      file,
+    );
+    assert.deepEqual(
+      selected.groups,
+      requirementRegister
+        ? ['unit-core', 'unit-db', 'types-tests', 'types-trace']
+        : uxAuthority
+          ? ['unit-core', 'types-tests', 'types-trace']
+          : architectureAuthority
+            ? ['unit-architecture', 'types-tests', 'types-trace']
+            : toolingAcceptance
+              ? ['unit-db', 'types-tests', 'types-trace']
+              : ['types-tests', 'types-trace'],
+      file,
+    );
   }
 });
 
@@ -452,7 +504,10 @@ test('Full-model OCI selection follows the standalone workflow and the Verify ca
   assert.equal(standalone.on.workflow_dispatch, null);
   assert.deepEqual(standalone.on.push.branches, ['main']);
   assert.equal(Object.hasOwn(standalone.on, 'pull_request'), false);
-  assert.deepEqual(pushPaths, FULL_MODEL_OCI_PATHS.filter(file => file !== '.github/workflows/verify.yml'));
+  assert.deepEqual(
+    pushPaths,
+    FULL_MODEL_OCI_PATHS.filter(file => file !== '.github/workflows/verify.yml'),
+  );
 
   // Verify the standalone GitHub glob selector against the independent PR selector.
   // A synthetic path containing glob metacharacters can be unclassified and thus
@@ -461,14 +516,20 @@ test('Full-model OCI selection follows the standalone workflow and the Verify ca
     const pattern = expression.startsWith('!') ? expression.slice(1) : expression;
     const changedPath = pattern.endsWith('/**') ? `${pattern.slice(0, -3)}/ci-impact-sentinel.mjs` : pattern;
     const standaloneSelected = matchesWorkflowPaths(pushPaths, [changedPath]);
-    assert.equal(matchesFullModelOciPath(changedPath), standaloneSelected,
-      `Main push and PR glob policy disagree: ${changedPath}`);
-    if (standaloneSelected) assert.equal((await plan([changedPath])).full_model_oci, true,
-      `An admitted standalone model input cannot be dropped by the PR plan: ${changedPath}`);
+    assert.equal(matchesFullModelOciPath(changedPath), standaloneSelected, `Main push and PR glob policy disagree: ${changedPath}`);
+    if (standaloneSelected)
+      assert.equal(
+        (await plan([changedPath])).full_model_oci,
+        true,
+        `An admitted standalone model input cannot be dropped by the PR plan: ${changedPath}`,
+      );
   }
   assert.equal((await plan(['.github/workflows/verify.yml'])).full_model_oci, true, 'Verify caller changes require its model proof');
-  assert.equal((await plan(['docs/deployment/IAC.sdoc'])).full_model_oci, false,
-    'Reviewed deployment documentation is not a real-model input');
+  assert.equal(
+    (await plan(['docs/deployment/IAC.sdoc'])).full_model_oci,
+    false,
+    'Reviewed deployment documentation is not a real-model input',
+  );
   // Valid but unclassified inputs have no complete exclusion proof: PR admission fails closed.
   // The standalone main push path selector remains explicitly owned and independently tested.
   for (const changedPath of [
@@ -476,8 +537,11 @@ test('Full-model OCI selection follows the standalone workflow and the Verify ca
     'profiles-old/full/config.json',
     'tests/integration/unrelated.acceptance.mjs',
   ]) {
-    assert.equal(matchesWorkflowPaths(pushPaths, [changedPath]), false,
-      `Unclassified input is not in the standalone main push closure: ${changedPath}`);
+    assert.equal(
+      matchesWorkflowPaths(pushPaths, [changedPath]),
+      false,
+      `Unclassified input is not in the standalone main push closure: ${changedPath}`,
+    );
     const selected = await plan([changedPath]);
     assert.equal(selected.mode, 'full', `Unclassified path requires full verification: ${changedPath}`);
     assert.equal(selected.full_model_oci, true, `Unclassified path requires conservative PR real-model proof: ${changedPath}`);
@@ -518,8 +582,11 @@ test('Full-model OCI selection follows the standalone workflow and the Verify ca
   assert.equal((await plan(null)).full_model_oci, true, 'Unknown PR diff must fail closed for the supplemental model proof');
   const unreviewedNativeCode = ['ios/CodexiaTransport/Sources/CodexiaAPI/unreviewed.mjs'];
   assert.equal(matchesWorkflowPaths(pushPaths, unreviewedNativeCode), false);
-  assert.equal((await plan(unreviewedNativeCode)).full_model_oci, true,
-    'Only the explicitly native Swift source extension can bypass supplemental model admission');
+  assert.equal(
+    (await plan(unreviewedNativeCode)).full_model_oci,
+    true,
+    'Only the explicitly native Swift source extension can bypass supplemental model admission',
+  );
   // An undeclared nested fixture is not a standalone main-push model input,
   // but an unclassified PR path cannot prove the real-model test is irrelevant.
   const unknownNestedFixture = ['app/unknown/test/new-fixture.mjs'];
@@ -574,16 +641,21 @@ const SWIFT_LINUX_RECIPES = ['scripts/ios/verify-linux-swift.sh', 'scripts/ios/s
 
 test('main, manual, shared contracts, lockfiles, manifests and unknown files fail closed to full verification', async () => {
   for (const [files, event] of [
-    [['modules/search/src/browser.ts'], 'push'], [[], 'workflow_dispatch'],
+    [['modules/search/src/browser.ts'], 'push'],
+    [[], 'workflow_dispatch'],
     [['packages/contracts/src/index.ts'], 'pull_request'],
     [['packages/persistence-contracts/src/index.ts'], 'pull_request'],
     [['packages/persistence-postgres/src/postgres-store.ts'], 'pull_request'],
     [['packages/persistence-postgres/migrations/0002-anchor-ranges.sql'], 'pull_request'],
     [['pnpm-lock.yaml'], 'pull_request'],
-    [['modules/search/package.json'], 'pull_request'], [['new-root-file'], 'pull_request'],
+    [['modules/search/package.json'], 'pull_request'],
+    [['new-root-file'], 'pull_request'],
     [null, 'pull_request'],
   ]) {
-    assert.deepEqual((await plan(files, event)).tasks, files === null || files.includes('pnpm-lock.yaml') ? VERIFICATION_TASKS : NON_SWIFT_TASKS);
+    assert.deepEqual(
+      (await plan(files, event)).tasks,
+      files === null || files.includes('pnpm-lock.yaml') ? VERIFICATION_TASKS : NON_SWIFT_TASKS,
+    );
   }
 });
 
@@ -699,8 +771,11 @@ test('certification rejects tampered PR base or changed-file inventory without h
   assert.doesNotThrow(() => assertExactPrImpact(full, input.base, null), 'Unknown diff already selects full verification');
   assert.throws(() => assertExactPrImpact(full, 'c'.repeat(40), null), /PR base/);
   const knownFull = createVerificationPlan({ ...input, files: ['pnpm-lock.yaml'] });
-  assert.throws(() => assertExactPrImpact(knownFull, input.base, ['pnpm-lock.yaml', 'ios/CodexiaEditor/Package.swift']),
-    /exact PR diff/, 'Full plans must not omit a changed Swift input');
+  assert.throws(
+    () => assertExactPrImpact(knownFull, input.base, ['pnpm-lock.yaml', 'ios/CodexiaEditor/Package.swift']),
+    /exact PR diff/,
+    'Full plans must not omit a changed Swift input',
+  );
 });
 
 test('OAuth browser acceptance is selected in both profile browser lanes', async () => {
@@ -721,13 +796,20 @@ test('UI review screenshot upload follows selected visual tasks in the browser m
   const upload = profileWorkflow.jobs.browser.steps.find(step => step.with?.name?.startsWith('ui-refinement-visual-'));
   const { verificationPlanOutputs } = await import('./plan.mjs');
 
-  for (const [file, captureUiReview] of [['recent-activity', false], ['redesign-visual', true]]) {
+  for (const [file, captureUiReview] of [
+    ['recent-activity', false],
+    ['redesign-visual', true],
+  ]) {
     const selected = await plan([`tests/e2e/${file}.acceptance.spec.ts`]);
     const outputs = verificationPlanOutputs(selected);
     for (const profile of ['core', 'full']) {
-      assert.deepEqual(JSON.parse(outputs[`browser_${profile}`]), [{
-        group: `${profile}-reference`, profile, captureUiReview,
-      }]);
+      assert.deepEqual(JSON.parse(outputs[`browser_${profile}`]), [
+        {
+          group: `${profile}-reference`,
+          profile,
+          captureUiReview,
+        },
+      ]);
     }
   }
   assert.equal(upload.if, 'always() && matrix.captureUiReview');
@@ -737,55 +819,100 @@ test('UI review screenshot upload follows selected visual tasks in the browser m
 test('every selected task has one execution group and every exclusion has a reason', async () => {
   const { VERIFICATION_GROUPS } = await import('./contract.mjs');
   const selected = await plan(['app/src/editor/SceneEditor.tsx']);
-  assert.deepEqual(selected.groups, Object.keys(VERIFICATION_GROUPS).filter(group => VERIFICATION_GROUPS[group].some(task => selected.tasks.includes(task))));
+  assert.deepEqual(
+    selected.groups,
+    Object.keys(VERIFICATION_GROUPS).filter(group => VERIFICATION_GROUPS[group].some(task => selected.tasks.includes(task))),
+  );
   assert.equal(selected.excluded.length + selected.tasks.length, VERIFICATION_TASKS.length);
   assert.ok(selected.excluded.every(item => item.reason && !selected.tasks.includes(item.task)));
 });
 
 test('known operational inputs retain root proof and trace evidence for registered test sources', async () => {
   const { OPERATIONAL_ROOT_PATHS } = await import('./plan.mjs');
+  const biomeSourceFiles = [
+    'scripts/ci/biome/check.mjs',
+    'scripts/ci/biome/policy-scope.test.mjs',
+    'scripts/ci/evidence/task-inputs.test.mjs',
+    'scripts/ci/impact/contract.mjs',
+    'scripts/ci/impact/contract.test.mjs',
+    'scripts/ci/impact/plan.mjs',
+    'scripts/ci/impact/plan.test.mjs',
+    'scripts/ci/impact/workspace-graph.mjs',
+    'scripts/ci/impact/workspace-graph.test.mjs',
+    'scripts/ci/execution/group.mjs',
+    'scripts/ci/execution/parallel.mjs',
+    'scripts/ci/execution/parallel.test.mjs',
+    'scripts/ci/execution/typecheck-tests.mjs',
+    'scripts/ci/execution/typecheck-tests.test.mjs',
+    'scripts/ci/execution/workspace.mjs',
+    'scripts/ci/execution/workspace.test.mjs',
+  ];
   for (const file of [
     'deploy/systemd/codexia-api.socket',
     'deploy/systemd/codexia-api-gate.service',
     'cmd/codexiactl/assets/codexia-cloudflared.service',
     'scripts/deployment/ssh/cloudflared-proxy.sh',
     'scripts/deployment/ssh/install-cloudflared.sh',
-  ]) assert.ok(OPERATIONAL_ROOT_PATHS.includes(file), file);
+  ])
+    assert.ok(OPERATIONAL_ROOT_PATHS.includes(file), file);
   assert.ok(OPERATIONAL_ROOT_PATHS.includes('deploy/ansible/prepare-api-gate.yml'));
   for (const file of OPERATIONAL_ROOT_PATHS) {
     const selected = await plan([file]);
-    const expected = file === 'deploy/backup/backup.sh'
-      ? ['unit-root', 'db-contract', 'coverage', 'requirements-trace']
-      : file.startsWith('cmd/codexiactl/')
-        ? ['unit-root', 'coverage', 'codexiactl-linux']
-      : file.startsWith('docs/deployment/')
-        ? ['unit-root', 'coverage', 'architecture-g5', 'requirements-trace']
-        : file.startsWith('edge/frontend/') && /\.[cm]?[jt]sx?$/u.test(file)
-          ? ['unit-root', 'coverage', 'biome-ci']
-          : ['unit-root','coverage'];
-    if (!expected.includes('requirements-trace') && [
-      '.github/workflows/backend-deployment-handoff.yml', '.github/workflows/push-backup.yml',
-      'deploy/ansible/deploy-transaction.yml', 'deploy/ansible/deploy.yml',
-      'deploy/ansible/restore-drill.yml', 'deploy/backup/s3_transfer.py',
-      'docs/deployment/BACKUP.sdoc', 'docs/deployment/DEPLOYMENT-REFERENCE.sdoc',
-    ].includes(file)) expected.push('requirements-trace');
-    if (file.startsWith('deploy/ansible/') && /\.ya?ml$/u.test(file) && !expected.includes('requirements-trace')) expected.push('requirements-trace');
+    const expected =
+      file === 'deploy/backup/backup.sh'
+        ? ['unit-root', 'db-contract', 'coverage', 'requirements-trace']
+        : file.startsWith('cmd/codexiactl/')
+          ? ['unit-root', 'coverage', 'codexiactl-linux']
+          : file.startsWith('docs/deployment/')
+            ? ['unit-root', 'coverage', 'architecture-g5', 'requirements-trace']
+            : file.startsWith('edge/frontend/') && /\.[cm]?[jt]sx?$/u.test(file)
+              ? ['unit-root', 'coverage', 'biome-ci']
+              : biomeSourceFiles.includes(file)
+                ? ['unit-root', 'coverage', 'biome-ci']
+                : ['unit-root', 'coverage'];
+    if (
+      !expected.includes('requirements-trace') &&
+      [
+        '.github/workflows/backend-deployment-handoff.yml',
+        '.github/workflows/push-backup.yml',
+        'deploy/ansible/deploy-transaction.yml',
+        'deploy/ansible/deploy.yml',
+        'deploy/ansible/restore-drill.yml',
+        'deploy/backup/s3_transfer.py',
+        'docs/deployment/BACKUP.sdoc',
+        'docs/deployment/DEPLOYMENT-REFERENCE.sdoc',
+      ].includes(file)
+    )
+      expected.push('requirements-trace');
+    if (file.startsWith('deploy/ansible/') && /\.ya?ml$/u.test(file) && !expected.includes('requirements-trace'))
+      expected.push('requirements-trace');
     if (file === 'deploy/ansible/lifecycle.mjs' && !expected.includes('requirements-trace')) expected.push('requirements-trace');
     if (file === 'scripts/ci/ansible/strategy_env.py' && !expected.includes('requirements-trace')) expected.push('requirements-trace');
-    if (file.startsWith('deploy/cloudflare/') && file.endsWith('.json') && !expected.includes('requirements-trace')) expected.push('requirements-trace');
+    if (file.startsWith('deploy/cloudflare/') && file.endsWith('.json') && !expected.includes('requirements-trace'))
+      expected.push('requirements-trace');
     if (isTraceTestSource(file) && !expected.includes('requirements-trace')) expected.push('requirements-trace');
     if (SWIFT_LINUX_RECIPES.includes(file)) expected.push('swift-linux');
-    if (file === 'deploy/product-contract.json' || ['.github/workflows/production-preflight.yml', '.github/workflows/publish-codexiactl.yml'].includes(file) || ['docs/deployment/ACCESS-POLICY-MIGRATION.sdoc', 'docs/deployment/ANSIBLE-PUSH-DEPLOYMENT.sdoc'].includes(file) ||
-        /^deploy\/cloudflare\/[^/]+\.json$/u.test(file)) expected.push('codexiactl-linux');
+    if (
+      file === 'deploy/product-contract.json' ||
+      ['.github/workflows/production-preflight.yml', '.github/workflows/publish-codexiactl.yml'].includes(file) ||
+      ['docs/deployment/ACCESS-POLICY-MIGRATION.sdoc', 'docs/deployment/ANSIBLE-PUSH-DEPLOYMENT.sdoc'].includes(file) ||
+      /^deploy\/cloudflare\/[^/]+\.json$/u.test(file)
+    )
+      expected.push('codexiactl-linux');
     assert.deepEqual(selected.tasks, expected, file);
     assert.equal(selected.full_model_oci, false, file);
   }
-  for (const file of ['deploy/ansible/new-stage.yml','deploy/backup/new-runtime.mjs','scripts/new-tool.mjs','.github/workflows/unknown.yml']) {
+  for (const file of [
+    'deploy/ansible/new-stage.yml',
+    'deploy/backup/new-runtime.mjs',
+    'scripts/new-tool.mjs',
+    '.github/workflows/unknown.yml',
+  ]) {
     assert.deepEqual((await plan([file])).tasks, NON_SWIFT_TASKS, file);
   }
-  const mixed = await plan(['deploy/ansible/host.yml','app/src/api.ts']);
+  const mixed = await plan(['deploy/ansible/host.yml', 'app/src/api.ts']);
   assert.ok(mixed.tasks.includes('unit-root') && mixed.tasks.includes('unit-app') && mixed.tasks.includes('browser-core-core'));
-  assert.deepEqual((await plan(['deploy/ansible/host.yml','pnpm-lock.yaml'])).tasks, VERIFICATION_TASKS);
+  assert.deepEqual((await plan(['deploy/ansible/host.yml', 'pnpm-lock.yaml'])).tasks, VERIFICATION_TASKS);
   assert.deepEqual((await plan(['deploy/ansible/host.yml'], 'push')).tasks, NON_SWIFT_TASKS);
   assert.deepEqual((await plan(null)).tasks, VERIFICATION_TASKS);
 });
@@ -805,31 +932,40 @@ test('deployment fixture and CLI publication changes narrow only their reviewed 
 
 test('operational proof remains owned by one exact-head root task and matching independent workflows', async () => {
   const { OPERATIONAL_ROOT_PATHS } = await import('./plan.mjs');
-  const readWorkflow = name => parse(readFileSync(new URL('../../../.github/workflows/'+name, import.meta.url), 'utf8'));
+  const readWorkflow = name => parse(readFileSync(new URL('../../../.github/workflows/' + name, import.meta.url), 'utf8'));
   const infra = readWorkflow('deployment-config.yml');
-  for (const event of ['pull_request','push']) {
+  for (const event of ['pull_request', 'push']) {
     assert.deepEqual(infra.on[event].branches, ['main'], event);
-    for (const path of ['deploy/ansible/**','deploy/backup/**','deploy/quadlet/**','deploy/systemd/**','deploy/postgres/**',
-      'cmd/codexiactl/assets/codexia-cloudflared.service']) {
+    for (const path of [
+      'deploy/ansible/**',
+      'deploy/backup/**',
+      'deploy/quadlet/**',
+      'deploy/systemd/**',
+      'deploy/postgres/**',
+      'cmd/codexiactl/assets/codexia-cloudflared.service',
+    ]) {
       assert.ok(infra.on[event].paths.includes(path), path);
     }
   }
-  assert.equal(infra.jobs.configuration.steps.find(s=>s.uses?.startsWith('actions/checkout')).with.ref, '${{ github.event.pull_request.head.sha || github.sha }}');
-  const root = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url),'utf8'));
-  for (const command of ['verify:deployment','typecheck:deployment','test:deployment']) {
-    assert.ok(root.scripts['test:scripts'].includes('pnpm run '+command));
-    assert.ok(!JSON.stringify(infra.jobs).includes('pnpm run '+command));
-    assert.ok(!JSON.stringify(readWorkflow('frontend-release.yml').jobs).includes('pnpm run '+command));
+  assert.equal(
+    infra.jobs.configuration.steps.find(s => s.uses?.startsWith('actions/checkout')).with.ref,
+    '${{ github.event.pull_request.head.sha || github.sha }}',
+  );
+  const root = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8'));
+  for (const command of ['verify:deployment', 'typecheck:deployment', 'test:deployment']) {
+    assert.ok(root.scripts['test:scripts'].includes('pnpm run ' + command));
+    assert.ok(!JSON.stringify(infra.jobs).includes('pnpm run ' + command));
+    assert.ok(!JSON.stringify(readWorkflow('frontend-release.yml').jobs).includes('pnpm run ' + command));
   }
   assert.ok(OPERATIONAL_ROOT_PATHS.includes('docs/deployment/DEPLOYMENT-REFERENCE.sdoc'));
   assert.ok(OPERATIONAL_ROOT_PATHS.includes('docs/deployment/BACKUP.sdoc'));
   const audit = readWorkflow('repository-audit.yml');
-  assert.ok(!Object.hasOwn(audit.on,'workflow_run'));
-  assert.ok(!Object.hasOwn(audit.on,'delete'));
-  assert.deepEqual(audit.on.push.branches,['main']);
-  assert.equal(Object.hasOwn(audit.on,'schedule'),false);
-  assert.ok(Object.hasOwn(audit.on,'workflow_dispatch'));
-  assert.ok(Object.hasOwn(audit.on,'pull_request'));
+  assert.ok(!Object.hasOwn(audit.on, 'workflow_run'));
+  assert.ok(!Object.hasOwn(audit.on, 'delete'));
+  assert.deepEqual(audit.on.push.branches, ['main']);
+  assert.equal(Object.hasOwn(audit.on, 'schedule'), false);
+  assert.ok(Object.hasOwn(audit.on, 'workflow_dispatch'));
+  assert.ok(Object.hasOwn(audit.on, 'pull_request'));
 });
 
 test('Mitogen launcher changes select the rootless contract on PR and main', async () => {
@@ -850,7 +986,12 @@ test('Mitogen launcher changes select the rootless contract on PR and main', asy
 });
 
 test('Orval manifest and transport changes verify the deployment API route assertion', async () => {
-  for (const file of ['app/src/api-transport.ts', 'app/orval.config.mjs', 'app/scripts/generate-http.mjs', 'app/scripts/orval-desktop-transformer.mjs']) {
+  for (const file of [
+    'app/src/api-transport.ts',
+    'app/orval.config.mjs',
+    'app/scripts/generate-http.mjs',
+    'app/scripts/orval-desktop-transformer.mjs',
+  ]) {
     const selected = await plan([file]);
     assert.ok(selected.tasks.includes('unit-root'), file);
     assert.ok(selected.tasks.includes('unit-app'), file);
@@ -868,18 +1009,27 @@ test('the native Swift app owns manual unsigned IPA packaging', () => {
 });
 
 test('CI contract-test changes select root, coverage, and trace for test sources, including the iOS freeze diff', async () => {
-  const paths = ['scripts/ci/impact/plan.test.mjs', 'scripts/ci/evidence/proof-reuse.test.mjs',
-    'scripts/ci/certification/reuse-merged-pr.test.mjs'];
+  const paths = [
+    'scripts/ci/impact/plan.test.mjs',
+    'scripts/ci/evidence/proof-reuse.test.mjs',
+    'scripts/ci/certification/reuse-merged-pr.test.mjs',
+  ];
   for (const file of paths) {
     const result = await plan([file]);
     assert.equal(result.mode, 'affected', file);
-    assert.deepEqual(result.tasks, isTraceTestSource(file)
-      ? ['unit-root', 'coverage', 'requirements-trace']
-      : ['unit-root', 'coverage'], file);
+    assert.deepEqual(
+      result.tasks,
+      file === 'scripts/ci/impact/plan.test.mjs'
+        ? ['unit-root', 'coverage', 'biome-ci', 'requirements-trace']
+        : isTraceTestSource(file)
+          ? ['unit-root', 'coverage', 'requirements-trace']
+          : ['unit-root', 'coverage'],
+      file,
+    );
     assert.equal(result.full_model_oci, false, file);
   }
   const freeze = await plan([...paths, '.github/workflows/ios-api.yml', '.github/workflows/ios-editor.yml']);
-  assert.deepEqual(freeze.tasks, ['unit-root', 'coverage', 'requirements-trace']);
+  assert.deepEqual(freeze.tasks, ['unit-root', 'coverage', 'biome-ci', 'requirements-trace']);
   for (const file of ['scripts/ci/impact/plan.mjs', 'scripts/ci/evidence/proof-reuse.mjs', 'scripts/ci/impact/unknown.test.mjs']) {
     const result = await plan([...paths, file]);
     assert.deepEqual(result.tasks, file === 'scripts/ci/impact/plan.mjs' ? VERIFICATION_TASKS : NON_SWIFT_TASKS, file);
@@ -888,12 +1038,15 @@ test('CI contract-test changes select root, coverage, and trace for test sources
 });
 
 test('root, native document, and coverage-only plans have a single owner for contract test execution', async () => {
-  const runner = readFileSync(new URL('../execution/group.mjs', import.meta.url),'utf8');
-  const root = JSON.parse(readFileSync(new URL('../../../package.json',import.meta.url),'utf8'));
+  const runner = readFileSync(new URL('../execution/group.mjs', import.meta.url), 'utf8');
+  const root = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8'));
   assert.match(root.scripts['test:scripts'], /node --test 'scripts\/\*\*\/\*\.test\.mjs'/u);
-  assert.match(runner, /if \(!plan\.tasks\.includes\('unit-root'\)\) await node\('--test', 'scripts\/ci\/impact\/contract\.test\.mjs'/u);
+  assert.match(
+    runner,
+    /if\s*\(!plan\.tasks\.includes\('unit-root'\)\)\s+await node\(\s*'--test',\s*'scripts\/ci\/impact\/contract\.test\.mjs'/u,
+  );
   assert.deepEqual((await plan(['docs/authoring.sdoc'])).tasks, ['coverage', 'requirements-trace']);
-  assert.deepEqual((await plan(['deploy/ansible/host.yml'])).tasks, ['unit-root','coverage','requirements-trace']);
+  assert.deepEqual((await plan(['deploy/ansible/host.yml'])).tasks, ['unit-root', 'coverage', 'requirements-trace']);
 });
 
 test('push backup changes and registered tests retain trace selection with independent exact-head verification', async () => {
@@ -908,10 +1061,16 @@ test('push backup changes and registered tests retain trace selection with indep
     '.github/workflows/push-backup.yml',
   ];
   for (const file of source) {
-    const expected = file === 'deploy/backup/backup.sh'
-      ? ['unit-root', 'db-contract', 'coverage', 'requirements-trace']
-      : ['unit-root', 'coverage'];
-    if (['deploy/ansible/deploy.yml', 'deploy/ansible/restore-drill.yml', '.github/workflows/push-backup.yml', 'deploy/ansible/lifecycle.mjs'].includes(file)) {
+    const expected =
+      file === 'deploy/backup/backup.sh' ? ['unit-root', 'db-contract', 'coverage', 'requirements-trace'] : ['unit-root', 'coverage'];
+    if (
+      [
+        'deploy/ansible/deploy.yml',
+        'deploy/ansible/restore-drill.yml',
+        '.github/workflows/push-backup.yml',
+        'deploy/ansible/lifecycle.mjs',
+      ].includes(file)
+    ) {
       expected.push('requirements-trace');
     }
     if (isTraceTestSource(file) && !expected.includes('requirements-trace')) expected.push('requirements-trace');
@@ -919,7 +1078,10 @@ test('push backup changes and registered tests retain trace selection with indep
     assert.equal((await plan([file])).full_model_oci, false, file);
     for (const event of ['pull_request', 'push']) {
       const paths = backup.on[event].paths;
-      assert.ok(paths.some(p => p === file || (p.endsWith('/**') && file.startsWith(p.slice(0, -2)))), file);
+      assert.ok(
+        paths.some(p => p === file || (p.endsWith('/**') && file.startsWith(p.slice(0, -2)))),
+        file,
+      );
     }
   }
   const steps = backup.jobs['backup-contract'].steps;
@@ -931,10 +1093,7 @@ test('push backup changes and registered tests retain trace selection with indep
 });
 
 test('CI dashboard changes remain root-scoped, mixed source remains fully covered', async () => {
-  for (const file of [
-    'scripts/ci/dashboard/analysis.mjs',
-    'scripts/ci/dashboard/site/dashboard.js',
-  ]) {
+  for (const file of ['scripts/ci/dashboard/analysis.mjs', 'scripts/ci/dashboard/site/dashboard.js']) {
     assert.deepEqual((await plan([file])).tasks, ['unit-root', 'coverage'], file);
     assert.equal((await plan([file])).full_model_oci, false);
   }
@@ -945,7 +1104,15 @@ test('CI dashboard changes remain root-scoped, mixed source remains fully covere
 });
 
 test('the Passkey browser acceptance source selects its owner proofs and trace evidence', async () => {
-  const baseExpected = ['unit-api', 'typecheck-core-api', 'test-types-packages', 'build-core', 'browser-core-passkey-bootstrap', 'coverage', 'biome-ci'];
+  const baseExpected = [
+    'unit-api',
+    'typecheck-core-api',
+    'test-types-packages',
+    'build-core',
+    'browser-core-passkey-bootstrap',
+    'coverage',
+    'biome-ci',
+  ];
   for (const [file, expectedModelOci] of [
     ['packages/api/test/passkey-bootstrap.acceptance.test.ts', false],
     ['packages/api/scripts/run-passkey-acceptance.mjs', true],
@@ -997,12 +1164,11 @@ test('native Swift-only PR inputs select owner contract without unrelated Deskto
   for (const file of owned) {
     const result = await plan([file]);
     assert.equal(result.mode, 'affected', file);
-    const expected = file.endsWith('.swift')
-      ? ['unit-root', 'coverage', 'requirements-trace']
-      : ['unit-root', 'coverage'];
-    if (!file.endsWith('/.gitignore') &&
-        (file.startsWith('ios/CodexiaEditor/') ||
-          (file.startsWith('ios/CodexiaTransport/') && !file.includes('/KeychainProbe/')))) {
+    const expected = file.endsWith('.swift') ? ['unit-root', 'coverage', 'requirements-trace'] : ['unit-root', 'coverage'];
+    if (
+      !file.endsWith('/.gitignore') &&
+      (file.startsWith('ios/CodexiaEditor/') || (file.startsWith('ios/CodexiaTransport/') && !file.includes('/KeychainProbe/')))
+    ) {
       expected.push('swift-linux');
     }
     assert.deepEqual(result.tasks, expected, file);
@@ -1067,7 +1233,6 @@ test('native ownership fails closed for unsupported or mixed inputs and main', a
   assert.deepEqual((await plan(null)).tasks, VERIFICATION_TASKS);
 });
 
-
 test('Impeccable retains its existing workflow triggers and guards only unneeded heavy steps', () => {
   const workflow = parse(readFileSync(new URL('../../../.github/workflows/impeccable.yml', import.meta.url), 'utf8'));
   const paths = workflow.on.pull_request.paths;
@@ -1076,7 +1241,8 @@ test('Impeccable retains its existing workflow triggers and guards only unneeded
     'modules/publishing/src/publishing.test.ts',
     'app/src/editor/ManuscriptEditor.tsx',
     '.github/workflows/impeccable.yml',
-  ]) assert.equal(matchesWorkflowPaths(paths, [file]), true, file);
+  ])
+    assert.equal(matchesWorkflowPaths(paths, [file]), true, file);
   const steps = workflow.jobs.scan.steps;
   const scopeIndex = steps.findIndex(step => step.name === 'Select exact-source design scope');
   assert.ok(scopeIndex > 0);
@@ -1090,8 +1256,7 @@ test('Impeccable retains its existing workflow triggers and guards only unneeded
 test('native-owned input admission requires the Xcode workflow while its Swift source tree exists', () => {
   const owners = [
     { dir: 'ios/CodexiaTransport/', workflow: 'ios-api.yml', paths: ['ios/CodexiaTransport/**'], job: 'api' },
-    { dir: 'ios/CodexiaEditor/', workflow: 'ios-editor.yml',
-      paths: ['ios/CodexiaEditor/**', 'ios/CodexiaApp/**'], job: 'editor' },
+    { dir: 'ios/CodexiaEditor/', workflow: 'ios-editor.yml', paths: ['ios/CodexiaEditor/**', 'ios/CodexiaApp/**'], job: 'editor' },
   ];
   for (const owner of owners) {
     const directory = new URL('../../../' + owner.dir, import.meta.url);
@@ -1101,14 +1266,25 @@ test('native-owned input admission requires the Xcode workflow while its Swift s
     const workflow = parse(readFileSync(workflowFile, 'utf8'));
     assert.deepEqual(Object.keys(workflow.on), ['workflow_dispatch'], owner.workflow);
     assert.equal(workflow.jobs[owner.job]['runs-on'], 'xcode-27', owner.workflow);
-    assert.ok(workflow.jobs[owner.job].steps.some(step => String(step.run ?? '').includes('swift test') ||
-      String(step.run ?? '').includes('xcodebuild')), owner.workflow + ' must execute a native build/test');
+    assert.ok(
+      workflow.jobs[owner.job].steps.some(
+        step => String(step.run ?? '').includes('swift test') || String(step.run ?? '').includes('xcodebuild'),
+      ),
+      owner.workflow + ' must execute a native build/test',
+    );
   }
 });
 
 test('official product-site inputs stay in independent static delivery and retain Verify coverage', async () => {
   const workflow = parse(readFileSync(new URL('../../../.github/workflows/product-site.yml', import.meta.url), 'utf8'));
-  const files = ['edge/product-site/src/index.html', 'edge/product-site/src/site.css', 'edge/product-site/src/site.js', 'edge/product-site/build.mjs', 'edge/product-site/wrangler.jsonc', '.github/workflows/product-site.yml'];
+  const files = [
+    'edge/product-site/src/index.html',
+    'edge/product-site/src/site.css',
+    'edge/product-site/src/site.js',
+    'edge/product-site/build.mjs',
+    'edge/product-site/wrangler.jsonc',
+    '.github/workflows/product-site.yml',
+  ];
   for (const file of files) {
     const selected = await plan([file]);
     assert.equal(selected.mode, 'affected', file);

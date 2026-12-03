@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { PublicModuleView, publicModuleIdForPath } from './contributions/PublicModuleView';
 import { applyThemeMode, loadThemeMode, persistThemeMode, type ThemeMode } from './theme';
@@ -51,6 +51,7 @@ function PublicReader({ initialTheme }: { initialTheme: ThemeMode }) {
 }
 
 function InterfaceChoice() {
+  const uniqueElementId = useId();
   const choose = () => {
     try {
       localStorage.setItem('scriptorium:ui-mode', 'desktop');
@@ -62,9 +63,9 @@ function InterfaceChoice() {
     window.location.assign(`/desktop${search.size ? `?${search}` : ''}${window.location.hash}`);
   };
   return (
-    <section className={`empty-state ${styles.emptyState}`} aria-labelledby="interface-title">
+    <section className={`empty-state ${styles.emptyState}`} aria-labelledby={`${uniqueElementId}-interface-title`}>
       <p className={styles.eyebrow}>Codexia</p>
-      <h1 className={styles.emptyTitle} id="interface-title">
+      <h1 className={styles.emptyTitle} id={`${uniqueElementId}-interface-title`}>
         執筆画面を選ぶ
       </h1>
       <p>作品はPostgreSQLへ保存されます。</p>
