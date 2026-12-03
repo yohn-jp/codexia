@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { EvidenceId, RevisionId } from '@codexia/persistence-contracts';
-import { api, setOAuthAccessToken } from './api.js';
+import { api } from './api.js';
 import {
   getJobEventsGetUrl,
   getPersistenceDocumentAnchorsGetUrl,
@@ -17,13 +17,10 @@ test('generated persistence status uses the authenticated transport and preserve
     assert.equal(url, '/api/v1/persistence/status');
     assert.equal(init.method, 'GET');
     assert.equal(init.signal, controller.signal);
-    assert.equal(init.credentials, 'omit');
-    assert.equal(new Headers(init.headers).get('Authorization'), 'Bearer short-lived-token');
+    assert.equal(init.credentials, 'same-origin');
+    assert.equal(new Headers(init.headers).has('Authorization'), false);
     return respond();
   });
-
-  setOAuthAccessToken('short-lived-token');
-  t.after(() => setOAuthAccessToken(null));
   assert.deepEqual(await api.persistenceStatus(controller.signal), {
     available: false,
     provider: null,
@@ -65,12 +62,10 @@ test('the generated document list URL preserves Desktop queries and the response
   t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     requestedUrls.push(String(input));
     assert.equal(init?.signal, controller.signal);
-    assert.equal(init?.credentials, 'omit');
-    assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer list-token');
+    assert.equal(init?.credentials, 'same-origin');
+    assert.equal(new Headers(init?.headers).has('Authorization'), false);
     return respond();
   });
-  setOAuthAccessToken('list-token');
-  t.after(() => setOAuthAccessToken(null));
 
   assert.deepEqual(await api.persistenceDocuments(projectId, undefined, controller.signal), list);
   assert.deepEqual(await api.persistenceDocuments(projectId, null, controller.signal), list);
@@ -119,15 +114,13 @@ test('generated Text Anchor creation preserves the authored request and response
     assert.equal(url, '/api/v1/persistence/projects/project%2Fwith%20space/documents/document%3Fwith%23markers/anchors');
     assert.equal(init.method, 'POST');
     assert.equal(init.signal, controller.signal);
-    assert.equal(init.credentials, 'omit');
+    assert.equal(init.credentials, 'same-origin');
     const headers = new Headers(init.headers);
-    assert.equal(headers.get('Authorization'), 'Bearer anchor-token');
+    assert.equal(headers.has('Authorization'), false);
     assert.equal(headers.get('Content-Type'), 'application/json');
     assert.deepEqual(JSON.parse(String(init.body)), input);
     return respond();
   });
-  setOAuthAccessToken('anchor-token');
-  t.after(() => setOAuthAccessToken(null));
   const create = () => api.createPersistenceAnchor(projectId, documentId, input, controller.signal);
 
   assert.deepEqual(await create(), result);
@@ -156,12 +149,10 @@ test('generated job events leave the response stream readable and retain admissi
     assert.equal(init.method, 'GET');
     assert.equal(init.signal, controller.signal);
     assert.equal(new Headers(init.headers).get('Accept'), 'text/event-stream');
-    assert.equal(new Headers(init.headers).get('Authorization'), 'Bearer stream-token');
-    assert.equal(init.credentials, 'omit');
+    assert.equal(new Headers(init.headers).has('Authorization'), false);
+    assert.equal(init.credentials, 'same-origin');
     return reply;
   });
-  setOAuthAccessToken('stream-token');
-  t.after(() => setOAuthAccessToken(null));
 
   const result = await api.jobEventStream(controller.signal);
   assert.equal(result.bodyUsed, false);
@@ -179,12 +170,10 @@ test('generated document anchor reads keep the maximum page independent of cance
     urls.push(url);
     signals.push(init.signal ?? null);
     assert.equal(init.method, 'GET');
-    assert.equal(init.credentials, 'omit');
-    assert.equal(new Headers(init.headers).get('Authorization'), 'Bearer anchor-read-token');
+    assert.equal(init.credentials, 'same-origin');
+    assert.equal(new Headers(init.headers).has('Authorization'), false);
     return Response.json({ revisionId: null, anchors: [] });
   });
-  setOAuthAccessToken('anchor-read-token');
-  t.after(() => setOAuthAccessToken(null));
 
   await api.persistenceDocumentAnchors('project-1', 'document-1');
   await api.persistenceDocumentAnchors('project-1', 'document-1', 'revision-1', controller.signal);
@@ -205,7 +194,7 @@ test('open work download uses generated bearer transport and rejects a truncated
   t.mock.method(globalThis, 'fetch', (url: string, init: RequestInit) => {
     assert.equal(url, '/api/v1/persistence/projects/fixture/open-export');
     const headers = new Headers(init.headers);
-    assert.equal(headers.get('Authorization'), 'Bearer export-token');
+    assert.equal(headers.has('Authorization'), false);
     assert.equal(headers.get('Accept'), 'application/zip');
     return Promise.resolve(
       new Response(new Uint8Array([80, 75, 3, 4]), {
@@ -213,8 +202,6 @@ test('open work download uses generated bearer transport and rejects a truncated
       }),
     );
   });
-  setOAuthAccessToken('export-token');
-  t.after(() => setOAuthAccessToken(null));
   assert.equal((await api.downloadOpenWorkExport('fixture')).size, 4);
   length = '5';
   await assert.rejects(api.downloadOpenWorkExport('fixture'), { code: 'OPEN_WORK_EXPORT_INCOMPLETE' });

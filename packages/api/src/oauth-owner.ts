@@ -1,4 +1,4 @@
-import { createOAuthAccessTokenVerifier, type OAuthAccessTokenVerifierOptions, OAuthAuthenticationError } from './oauth-token.js';
+import { createOAuthAccessTokenVerifier, type OAuthAccessTokenClaims, type OAuthAccessTokenVerifierOptions, OAuthAuthenticationError } from './oauth-token.js';
 
 export const CODEXIA_OWNER_SCOPE = 'codexia:api';
 
@@ -16,7 +16,7 @@ export interface OAuthPrincipal {
   readonly scopes: readonly string[];
 }
 
-export function createOAuthOwnerAuthenticator(options: OAuthOwnerOptions): (token: string) => Promise<OAuthPrincipal> {
+export function createOAuthOwnerAuthenticator(options: OAuthOwnerOptions) {
   if (
     !options.audience.trim() ||
     options.audience !== options.audience.trim() ||
@@ -26,9 +26,9 @@ export function createOAuthOwnerAuthenticator(options: OAuthOwnerOptions): (toke
   ) {
     throw new Error('OAuth audience, owner subject and required scopes must be configured');
   }
-  const verifyToken = createOAuthAccessTokenVerifier(
-    options,
-    claims => {
+  return {
+    verify: createOAuthAccessTokenVerifier(options, options.allowInsecureLoopbackForTests),
+    authorize(claims: OAuthAccessTokenClaims): OAuthPrincipal {
       if (!options.requiredScopes.every(scope => claims.scopes.includes(scope))) {
         throw new OAuthAuthenticationError(403, 'OAUTH_SCOPE_REQUIRED', 'Access token does not grant the required API scope');
       }
@@ -38,12 +38,7 @@ export function createOAuthOwnerAuthenticator(options: OAuthOwnerOptions): (toke
       if (options.allowedClientIds && !options.allowedClientIds.includes(claims.clientId)) {
         throw new OAuthAuthenticationError(403, 'OAUTH_CLIENT_NOT_ALLOWED', 'OAuth client is not configured for owner access');
       }
+      return { issuer: claims.issuer, subject: claims.subject, scopes: claims.scopes };
     },
-    options.allowInsecureLoopbackForTests,
-  );
-
-  return async (token: string) => {
-    const { issuer, subject, scopes } = await verifyToken(token);
-    return { issuer, subject, scopes };
   };
 }

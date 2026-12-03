@@ -16,12 +16,15 @@ test('audit browser API rejects malformed, empty and incorrectly shaped successf
     Response.json({}),
     new Response(null, { status: 204 }),
     Response.json({ authenticated: true, authorScope: 5 }),
+    Response.json({ authenticated: true, authorScope: 'owner', ownerId: '' }),
+    Response.json({ authenticated: true, authorScope: 'owner' }),
   ]) {
     globalThis.fetch = async () => response;
     await assert.rejects(api.session(), invalid);
   }
-  globalThis.fetch = async () => Response.json({ authenticated: true, authorScope: 'owner', futureField: true });
+  globalThis.fetch = async () => Response.json({ authenticated: true, authorScope: 'owner', ownerId: 'owner-opaque-1', futureField: true });
   assert.equal((await api.session()).authorScope, 'owner');
+  assert.equal((await api.session()).ownerId, 'owner-opaque-1');
 });
 
 test('audit browser API rejects an invalid runtime profile in the version response', async () => {

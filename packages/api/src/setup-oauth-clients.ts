@@ -1,7 +1,5 @@
 import type { AsyncLocalStorage } from "node:async_hooks";
-import { CODEXIA_OWNER_SCOPE, type createBetterAuthRuntime } from "./better-auth.js";
-
-const IOS_REDIRECT_URI = "jp.yohn.codexia:/oauth2redirect";
+import { CODEXIA_IOS_REDIRECT_URI, CODEXIA_OWNER_SCOPE, type createBetterAuthRuntime } from "./better-auth.js";
 
 interface RegisteredClient {
   readonly userId: string;
@@ -26,17 +24,16 @@ export async function provisionSetupOAuthClients(
   registrationId: AsyncLocalStorage<string>,
   headers: Headers,
   ownerSubject: string,
-  clientIds: { readonly web: string; readonly ios: string; readonly introspection: string },
-  webRedirectUris: readonly string[],
+  clientIds: { readonly ios: string; readonly introspection: string },
   disposableLoopback: boolean,
   verifyOnly = false,
 ): Promise<void> {
-  const { web: webClientId, ios: iosClientId, introspection: introspectionClientId } = clientIds;
+  const { ios: iosClientId, introspection: introspectionClientId } = clientIds;
   const context = await runtime.auth.$context;
   const audience = new URL(runtime.audience);
-  const ownerScopes = ["openid", CODEXIA_OWNER_SCOPE, "offline_access"];
+  const ownerScopes = [CODEXIA_OWNER_SCOPE, "offline_access"];
   async function ensureClient(id: string, name: string, redirectUris: readonly string[], applicationType: "web" | "native", confidential = false) {
-    const scopes = confidential ? ["openid"] : ownerScopes;
+    const scopes = confidential ? [CODEXIA_OWNER_SCOPE] : ownerScopes;
     const grantTypes = confidential ? ["authorization_code"] as const : ["authorization_code", "refresh_token"] as const;
     const tokenEndpointAuthMethod = confidential ? "client_secret_post" : "none";
     const current = await context.adapter.findOne<RegisteredClient>({
@@ -64,10 +61,9 @@ export async function provisionSetupOAuthClients(
   }
 
   // The existing disposable HTTP loopback fixture uses the provider's native loopback allowance.
-  const webType = disposableLoopback ? "native" : "web";
-  await ensureClient(webClientId, "Codexia Web", webRedirectUris, webType);
-  await ensureClient(iosClientId, "Codexia iOS", [IOS_REDIRECT_URI], "native");
-  await ensureClient(introspectionClientId, "Codexia API introspection", [audience.origin + "/oauth/introspection"], webType, true);
+  const introspectionType = disposableLoopback ? "native" : "web";
+  await ensureClient(iosClientId, "Codexia iOS", [CODEXIA_IOS_REDIRECT_URI], "native");
+  await ensureClient(introspectionClientId, "Codexia API introspection", [audience.origin + "/oauth/introspection"], introspectionType, true);
   await runtime.assertRegisteredClients(ownerSubject);
   // Verify the stored secret through Better Auth's own authenticated client boundary.
   await runtime.verifyIntrospectionCredentials();

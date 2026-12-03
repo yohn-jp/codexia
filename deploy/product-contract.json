@@ -1,9 +1,7 @@
 {
-  "desktopCallbackPath": "/desktop",
-  "webClientId": "codexia-web",
   "iosClientId": "codexia-ios",
   "introspectionClientId": "codexia-resource-server",
-  "scopes": "openid codexia:api",
+  "scopes": "codexia:api offline_access",
   "serviceUid": 1001,
   "serviceGid": 1001
 }

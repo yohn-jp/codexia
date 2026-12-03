@@ -1188,7 +1188,7 @@ test('unmounting a contribution aborts its in-flight action request', async ({ p
     const request = await seen;
     const failed = page.waitForEvent('requestfailed', candidate => candidate === request);
     await page.getByRole('button', { name: 'ログアウト' }).click();
-    await expect(page.getByRole('button', { name: 'OAuthでサインイン' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Passkeyでサインイン' })).toBeVisible();
     expect((await failed).failure()).not.toBeNull();
   } finally {
     release();
@@ -2027,7 +2027,7 @@ test('Issue 42: failed PostgreSQL availability preserves the author session and 
 }) => {
   const f = await fixture(page, authorizeAuthor);
   let unavailable = true;
-  let authorizationRequests = 0;
+  let browserAuthRequests = 0;
   await page.route('**/api/v1/persistence/status', route =>
     unavailable
       ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'PostgreSQL unavailable' }) })
@@ -2040,13 +2040,13 @@ test('Issue 42: failed PostgreSQL availability preserves the author session and 
   });
   expect((await author.fetch('/api/session')).status()).toBe(200);
   page.on('request', request => {
-    if (new URL(request.url()).pathname === '/api/auth/oauth2/authorize') authorizationRequests += 1;
+    if (new URL(request.url()).pathname.startsWith('/api/auth/oauth2/')) browserAuthRequests += 1;
   });
   unavailable = false;
   await page.getByRole('button', { name: '再試行' }).click();
   await expect(page).toHaveURL(new RegExp(`/desktop/projects/${f.projectId}/scenes/${f.one.document.id}`));
   await expectEditor(page, f.one.revision.markdown);
-  expect(authorizationRequests, 'PostgreSQL recovery reuses the signed-in OAuth session').toBe(0);
+  expect(browserAuthRequests, 'PostgreSQL recovery uses the existing cookie session').toBe(0);
 });
 
 preparedAuthorTest(

@@ -1,7 +1,7 @@
 import { MCP_OAUTH_SCOPES } from '@codexia/contracts';
 import { visit } from 'jsonc-parser';
 import { z } from 'zod';
-import { createOAuthAccessTokenVerifier, type OAuthAccessTokenVerifierOptions, OAuthAuthenticationError } from './oauth-token.js';
+import { createOAuthAccessTokenVerifier, type OAuthAccessTokenClaims, type OAuthAccessTokenVerifierOptions, OAuthAuthenticationError } from './oauth-token.js';
 
 export const OAUTH_MCP_SCOPES = MCP_OAUTH_SCOPES;
 export const OAUTH_MCP_SCOPE_BY_EFFECT = {
@@ -10,7 +10,6 @@ export const OAUTH_MCP_SCOPE_BY_EFFECT = {
   propose: 'mcp:propose',
 } as const;
 
-const MCP_IDENTITY_SCOPES = new Set(['openid', 'email', 'profile', 'offline_access']);
 
 export interface OAuthMcpOptions extends OAuthAccessTokenVerifierOptions {
   /** Explicit server-side classification of registered MCP public clients. Empty denies all MCP clients. */
@@ -119,7 +118,7 @@ export function parseOAuthMcpProjectAssignments(
   return assignments;
 }
 
-export function createOAuthMcpAuthenticator(options: OAuthMcpOptions): (token: string) => Promise<OAuthMcpPrincipal> {
+export function createOAuthMcpAuthenticator(options: OAuthMcpOptions) {
   const allowedClientIds = configuredClientIds(options.allowedClientIds, 'OAuth MCP client IDs');
   const ownerClientIds = configuredClientIds(options.ownerClientIds ?? [], 'OAuth owner client IDs');
   if (!options.projectIdsByClient || typeof options.projectIdsByClient !== 'object' || Array.isArray(options.projectIdsByClient)) {
@@ -145,32 +144,31 @@ export function createOAuthMcpAuthenticator(options: OAuthMcpOptions): (token: s
   if ([...allowedClientIds].some(clientId => ownerClientIds.has(clientId))) {
     throw new Error('OAuth owner and MCP client allowlists must be disjoint');
   }
-  const validScopes = new Set<string>([...OAUTH_MCP_SCOPES, ...MCP_IDENTITY_SCOPES]);
-  const verifyToken = createOAuthAccessTokenVerifier(options, claims => {
-    if (!allowedClientIds.has(claims.clientId)) {
-      throw new OAuthAuthenticationError(403, 'OAUTH_MCP_CLIENT_NOT_ALLOWED', 'OAuth client is not registered for MCP access');
-    }
-    if (claims.subject !== options.ownerSubject) {
-      throw new OAuthAuthenticationError(
-        403,
-        'OAUTH_MCP_SUBJECT_NOT_ALLOWED',
-        'Authenticated identity is not configured for MCP API access',
-      );
-    }
-    if (claims.scopes.some(scope => !validScopes.has(scope)) || !OAUTH_MCP_SCOPES.some(scope => claims.scopes.includes(scope))) {
-      throw new OAuthAuthenticationError(403, 'OAUTH_MCP_SCOPE_INVALID', 'Access token must grant only explicit MCP operation scopes');
-    }
-  });
-
-  return async (token: string): Promise<OAuthMcpPrincipal> => {
-    const claims = await verifyToken(token);
-    return {
-      kind: 'external-mcp',
-      issuer: claims.issuer,
-      userId: claims.subject,
-      clientId: claims.clientId,
-      projectIds: assignments.get(claims.clientId)!,
-      scopes: OAUTH_MCP_SCOPES.filter(scope => claims.scopes.includes(scope)),
-    };
+  const validScopes = new Set<string>([...OAUTH_MCP_SCOPES, 'offline_access']);
+  return {
+    verify: createOAuthAccessTokenVerifier(options),
+    authorize(claims: OAuthAccessTokenClaims): OAuthMcpPrincipal {
+      if (!allowedClientIds.has(claims.clientId)) {
+        throw new OAuthAuthenticationError(403, 'OAUTH_MCP_CLIENT_NOT_ALLOWED', 'OAuth client is not registered for MCP access');
+      }
+      if (claims.subject !== options.ownerSubject) {
+        throw new OAuthAuthenticationError(
+          403,
+          'OAUTH_MCP_SUBJECT_NOT_ALLOWED',
+          'Authenticated identity is not configured for MCP API access',
+        );
+      }
+      if (claims.scopes.some(scope => !validScopes.has(scope)) || !OAUTH_MCP_SCOPES.some(scope => claims.scopes.includes(scope))) {
+        throw new OAuthAuthenticationError(403, 'OAUTH_MCP_SCOPE_INVALID', 'Access token must grant only explicit MCP operation scopes');
+      }
+      return {
+        kind: 'external-mcp',
+        issuer: claims.issuer,
+        userId: claims.subject,
+        clientId: claims.clientId,
+        projectIds: assignments.get(claims.clientId)!,
+        scopes: OAUTH_MCP_SCOPES.filter(scope => claims.scopes.includes(scope)),
+      };
+    },
   };
 }

@@ -161,8 +161,6 @@ func contractTree(ctx context.Context, client *github.Client, owner, repo, sha s
 
 func validateProductContract(content []byte, settings *productionContract) error {
 	var profile struct {
-		DesktopCallbackPath   string `json:"desktopCallbackPath"`
-		WebClientID           string `json:"webClientId"`
 		IOSClientID           string `json:"iosClientId"`
 		IntrospectionClientID string `json:"introspectionClientId"`
 		Scopes                string `json:"scopes"`
@@ -173,10 +171,8 @@ func validateProductContract(content []byte, settings *productionContract) error
 		return refused("The canonical production settings are invalid")
 	}
 	if profile.ServiceUID <= 0 || profile.ServiceGID <= 0 ||
-		profile.DesktopCallbackPath != "/desktop" || !safeIdentifier.MatchString(profile.WebClientID) ||
 		!safeIdentifier.MatchString(profile.IOSClientID) || !safeIdentifier.MatchString(profile.IntrospectionClientID) ||
-		profile.Scopes != "openid codexia:api" || profile.WebClientID == profile.IOSClientID ||
-		profile.WebClientID == profile.IntrospectionClientID || profile.IOSClientID == profile.IntrospectionClientID {
+		profile.Scopes != "codexia:api offline_access" || profile.IOSClientID == profile.IntrospectionClientID {
 		return refused("The canonical production origin, identity, or protocol settings are invalid")
 	}
 	settings.ServiceUID = profile.ServiceUID

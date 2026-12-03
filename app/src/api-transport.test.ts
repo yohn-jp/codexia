@@ -6,7 +6,7 @@ import {
 } from './api-transport.js';
 import { jobEventsGet } from './generated/http/client.js';
 
-test('API transport preserves RequestInit and uses bearer auth without ambient cookies', async () => {
+test('API transport preserves RequestInit and uses same-origin cookies without bearer auth', async () => {
   const controller = new AbortController();
   let seen: RequestInit | undefined;
   const result = await requestApi(
@@ -28,6 +28,7 @@ test('API transport preserves RequestInit and uses bearer auth without ambient c
   const headers = new Headers(seen?.headers);
   assert.equal(headers.get('X-Test'), 'yes');
   assert.equal(headers.get('Content-Type'), 'application/json');
+  assert.equal(headers.has('Authorization'), false);
   assert.equal(seen?.credentials, 'same-origin');
 });
 
@@ -55,17 +56,20 @@ test('same-origin and anonymous routes never forward explicit authorization head
   }
 });
 
-test('Codexia auth adapter routes reject implicit API bearer policy', async () => {
-  await assert.rejects(
-    requestApi(
-      (value): value is unknown => true,
-      '/api/auth/codexia/owner-session',
-      {},
-      { auth: 'api' },
-      async () => Response.json({}),
-    ),
-    { code: 'AUTH_TRANSPORT_POLICY_REQUIRED' },
+test('author API policy strips bearer credentials and keeps same-origin cookies', async () => {
+  let seen: RequestInit | undefined;
+  await requestApi(
+    (value): value is unknown => true,
+    '/api/auth/codexia/owner-session',
+    { method: 'POST', headers: { Authorization: 'Bearer forbidden' } },
+    { auth: 'api' },
+    async (_input, init) => {
+      seen = init;
+      return Response.json({});
+    },
   );
+  assert.equal(new Headers(seen?.headers).has('Authorization'), false);
+  assert.equal(seen?.credentials, 'same-origin');
 });
 
 test('no-content transport accepts only 204 and preserves other response errors', async () => {

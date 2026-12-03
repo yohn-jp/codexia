@@ -3,26 +3,18 @@ import { getCurrentAdapter, runWithTransaction } from '@better-auth/core/context
 import {
   oauthProvider,
   oauthProviderAuthServerMetadata,
-  oauthProviderOpenIdConfigMetadata,
   verifyOAuthQueryParams,
 } from '@better-auth/oauth-provider';
-import { oauthProviderResourceClient } from '@better-auth/oauth-provider/resource-client';
 import { passkey } from '@better-auth/passkey';
 import { MCP_OAUTH_SCOPES } from '@codexia/contracts';
 import { betterAuth } from 'better-auth';
 import { APIError, createAuthEndpoint, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
-import { setSessionCookie } from 'better-auth/cookies';
+import { parseCookies, setSessionCookie } from 'better-auth/cookies';
 import { fromNodeHeaders } from 'better-auth/node';
-import { genericOAuth, jwt } from 'better-auth/plugins';
-import { decodeJwt, decodeProtectedHeader } from 'jose';
+import { genericOAuth } from 'better-auth/plugins';
+import { decodeJwt } from 'jose';
 import { Pool } from 'pg';
 import { CODEXIA_AUTH_SCHEMA } from './auth-schema.js';
-import {
-  CODEXIA_OAUTH_ACCESS_TOKEN_LIFETIME_SECONDS,
-  createJwtAccessTokenRevocationAdapter,
-  recordOwnerOAuthGrantRevocation,
-  type VerifiedJwtAccessToken,
-} from './jwt-access-token-revocation.js';
 import { CODEXIA_OWNER_SCOPE } from './oauth-owner.js';
 import { ownerSecurity } from './owner-security.js';
 import { consumeOwnerSetupGrant, ownerSetupSchema, ownerSetupTableExists, type SetupRegistration } from './owner-setup-store.js';
@@ -68,12 +60,13 @@ export interface OAuthConsentContext {
   readonly redirectUri: string;
 }
 
+const ACCESS_TOKEN_LIFETIME_SECONDS = 300;
 const BACKUP_OWNER_FRESH_AGE_MS = 5 * 60 * 1000;
 
-export type OwnerSessionCheck = { readonly status: 200 } | { readonly status: 401 | 403 };
+export type OwnerSessionCheck = { readonly status: 200; readonly ownerId: string } | { readonly status: 401 | 403 };
 
-const SUPPORTED_OAUTH_SCOPES = ['openid', 'email', 'profile', 'offline_access', CODEXIA_OWNER_SCOPE, ...CODEXIA_MCP_SCOPES] as const;
-const OWNER_PUBLIC_SCOPES = ['openid', 'email', 'profile', 'offline_access', CODEXIA_OWNER_SCOPE] as const;
+const SUPPORTED_OAUTH_SCOPES = ['offline_access', CODEXIA_OWNER_SCOPE, ...CODEXIA_MCP_SCOPES] as const;
+const OWNER_PUBLIC_SCOPES = ['offline_access', CODEXIA_OWNER_SCOPE] as const;
 const CONFIDENTIAL_TOKEN_AUTH_METHODS = ['client_secret_basic', 'client_secret_post', 'private_key_jwt'] as const;
 
 function codexiaAuthMethodsPlugin(oidcConfigured: boolean, ownerSetupEnabled: boolean) {
@@ -264,7 +257,7 @@ export async function assertBetterAuthClientRegistrations(
     if (!requiredScopes.every(scope => scopes.includes(scope))) {
       throw new Error(`Registered Better Auth ${kind} client is missing required scopes: ${clientId}`);
     }
-    const allowedScopes = kind === 'owner' ? OWNER_PUBLIC_SCOPES : ['openid', 'offline_access', ...CODEXIA_MCP_SCOPES];
+    const allowedScopes = kind === 'owner' ? OWNER_PUBLIC_SCOPES : ['offline_access', ...CODEXIA_MCP_SCOPES];
     if (scopes.some(scope => !(allowedScopes as readonly string[]).includes(scope))) {
       throw new Error(`Registered Better Auth ${kind} client has an unsupported scope: ${clientId}`);
     }
@@ -273,10 +266,10 @@ export async function assertBetterAuthClientRegistrations(
   };
 
   for (const clientId of ownerClientIds) {
-    await assertPublicClient(clientId, ['openid', CODEXIA_OWNER_SCOPE], 'owner');
+    await assertPublicClient(clientId, [CODEXIA_OWNER_SCOPE], 'owner');
   }
   for (const clientId of mcpClientIds) {
-    await assertPublicClient(clientId, ['openid'], 'MCP');
+    await assertPublicClient(clientId, [], 'MCP');
     const client = asRecord(await registry.getClient(clientId));
     const scopes = stringList(client?.scopes);
     if (!scopes.some(scope => (CODEXIA_MCP_SCOPES as readonly string[]).includes(scope))) {
@@ -301,34 +294,6 @@ export async function assertBetterAuthClientRegistrations(
   await assertLinkedToAudience(config.introspectionClientId);
 }
 
-/**
- * Better Auth 1.7.x only advertises public clients when dynamic registration or
- * client discovery is enabled. Codexia intentionally provisions clients through
- * the authenticated admin API instead, so keep public registration closed and
- * supplement the metadata with the public method the token endpoint accepts.
- */
-export async function advertisePublicClientTokenAuth(metadata: Response): Promise<Response> {
-  if (!metadata.ok) return metadata;
-  const body: unknown = await metadata.json();
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
-    throw new Error('Better Auth returned invalid authorization-server metadata');
-  }
-  const record = body as Record<string, unknown>;
-  const configured = Array.isArray(record.token_endpoint_auth_methods_supported)
-    ? record.token_endpoint_auth_methods_supported.filter((value): value is string => typeof value === 'string')
-    : [];
-  const headers = new Headers(metadata.headers);
-  headers.delete('content-length');
-  headers.set('content-type', 'application/json; charset=utf-8');
-  return new Response(
-    JSON.stringify({
-      ...record,
-      token_endpoint_auth_methods_supported: [...new Set(['none', ...configured])],
-    }),
-    { status: metadata.status, statusText: metadata.statusText, headers },
-  );
-}
-
 function assertHttpsUrl(value: string, name: string, allowInsecureLoopbackForTests = false): URL {
   let parsed: URL;
   try {
@@ -345,12 +310,6 @@ function assertHttpsUrl(value: string, name: string, allowInsecureLoopbackForTes
     throw new Error(`${name} must be an absolute HTTPS URL without credentials, query, or fragment`);
   }
   return parsed;
-}
-
-function sameSecret(actual: string, expected: string): boolean {
-  const actualBytes = Buffer.from(actual, 'utf8');
-  const expectedBytes = Buffer.from(expected, 'utf8');
-  return actualBytes.length === expectedBytes.length && timingSafeEqual(actualBytes, expectedBytes);
 }
 
 function signedQueryParam(params: URLSearchParams, name: string): string {
@@ -444,7 +403,18 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
           advanced: { cookiePrefix: 'codexia-setup', defaultCookieAttributes: { sameSite: 'strict' } },
           session: { expiresIn: 10 * 60, disableSessionRefresh: true },
         }
-      : {}),
+      : {
+          advanced: {
+            useSecureCookies: false,
+            defaultCookieAttributes: { secure: publicOrigin.protocol === 'https:' },
+            cookies: {
+              session_token: {
+                name: publicOrigin.protocol === 'https:' ? '__Host-codexia.session_token' : 'codexia.session_token',
+              },
+            },
+          },
+          session: { cookieCache: { enabled: false } },
+        }),
     hooks: {
       before: createAuthMiddleware(async ctx => {
         // The normal owner runtime uses the policy plugin for these maintained operations.
@@ -476,10 +446,8 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
             ownerSecurity({
               origin: publicOrigin.origin,
               ownerId: normalOwnerId,
-              oauthClientIds: config.ownerClientIds,
+              oauthClientIds: [...config.ownerClientIds, ...mcpClientIds],
               legacyOidcConfigured: Boolean(oidcIssuer),
-              revokeOAuthGrant: ({ clientId, subject, revokedAt }) =>
-                recordOwnerOAuthGrantRevocation(pool, { issuer, clientId, subject, revokedAt }),
             }),
           ]
         : []),
@@ -686,20 +654,24 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
             }),
           ]
         : []),
-      jwt({ disableSettingJwtHeader: true, jwks: { keyPairConfig: { alg: 'ES256' } } }),
       oauthProvider({
         loginPage: '/oauth/login',
         consentPage: '/oauth/consent',
-        accessTokenExpiresIn: CODEXIA_OAUTH_ACCESS_TOKEN_LIFETIME_SECONDS,
+        accessTokenExpiresIn: ACCESS_TOKEN_LIFETIME_SECONDS,
         refreshTokenExpiresIn: 30 * 24 * 60 * 60,
-        requireOpenidScope: true,
+        disableJwtPlugin: true,
+        storeTokens: 'hashed',
+        storeClientSecret: 'encrypted',
+        enforcePerClientResources: true,
+        refreshTokenReuseInterval: 0,
+        requireOpenId: false,
         allowPublicClientPrelogin: true,
         scopes: [...SUPPORTED_OAUTH_SCOPES],
         resources: [
           {
             identifier: audience,
             name: 'Codexia API',
-            accessTokenTtl: CODEXIA_OAUTH_ACCESS_TOKEN_LIFETIME_SECONDS,
+            accessTokenTtl: ACCESS_TOKEN_LIFETIME_SECONDS,
             allowedScopes: [CODEXIA_OWNER_SCOPE, ...CODEXIA_MCP_SCOPES, 'offline_access'],
           },
         ],
@@ -720,35 +692,6 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
       }),
     ],
   });
-  const resourceClient = oauthProviderResourceClient(auth).getActions();
-  const accessTokenRevocation = createJwtAccessTokenRevocationAdapter({
-    issuer,
-    audience,
-    pool,
-    async verifyToken(token): Promise<VerifiedJwtAccessToken> {
-      const payload = await resourceClient.verifyBearerToken(token, {
-        verifyOptions: {
-          issuer,
-          audience: [audience, `${issuer}/oauth2/userinfo`],
-          algorithms: ['ES256'],
-          requiredClaims: ['iss', 'sub', 'aud', 'exp', 'iat', 'jti', 'client_id'],
-        },
-        jwksUrl: `${issuer}/jwks`,
-      });
-      if (
-        typeof payload.iss !== 'string' ||
-        typeof payload.sub !== 'string' ||
-        typeof payload.exp !== 'number' ||
-        typeof payload.iat !== 'number' ||
-        typeof payload.jti !== 'string' ||
-        typeof payload.client_id !== 'string'
-      ) {
-        throw new Error('Verified OAuth access token is missing a required revocation claim');
-      }
-      return { ...payload, typ: decodeProtectedHeader(token).typ } as VerifiedJwtAccessToken;
-    },
-  });
-
   return {
     auth,
     pool,
@@ -920,22 +863,20 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     issuer,
     audience,
     toHeaders: fromNodeHeaders,
-    advertisePublicClientTokenAuth,
     async handler(request: Request): Promise<Response> {
       const pathname = new URL(request.url).pathname;
       if (pathname.endsWith('/passkey/delete-passkey')) {
         const session = await auth.api.getSession({ headers: request.headers });
         if (session)
-          return withAuthMutationLock(passkeyDeletionQueues, session.user.id, () => accessTokenRevocation.handle(request, auth.handler));
+          return withAuthMutationLock(passkeyDeletionQueues, session.user.id, () => auth.handler(request));
       }
       const relativePath = pathname.slice(new URL(issuer).pathname.length);
       if (normalOwnerId && oauthGrantMutationPaths.has(relativePath)) {
-        return withAuthMutationLock(oauthGrantQueues, issuer, () => accessTokenRevocation.handle(request, auth.handler));
+        return withAuthMutationLock(oauthGrantQueues, issuer, () => auth.handler(request));
       }
-      return accessTokenRevocation.handle(request, auth.handler);
+      return auth.handler(request);
     },
     authorizationServerMetadata: oauthProviderAuthServerMetadata(auth),
-    openIdConfigMetadata: oauthProviderOpenIdConfigMetadata(auth),
     async listOwnerOAuthConsents(headers: Headers) {
       if (headers.has('authorization') || !headers.has('cookie')) return { status: 401 } as const;
       const session = await auth.api.getSession({ headers });
@@ -954,7 +895,11 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
         consents: consents.map(({ id, clientId, scopes, createdAt, updatedAt }) => ({ id, clientId, scopes, createdAt, updatedAt })),
       } as const;
     },
-    /** Confirms only the configured owner session; never returns account or credential data. */
+    async hasSessionCookie(cookie: string): Promise<boolean> {
+      const context = await auth.$context;
+      return parseCookies(cookie).has(context.authCookies.sessionToken.name);
+    },
+    /** Confirms only the configured owner session. The caller decides which response fields to expose. */
     async checkOwnerSession(headers: Headers, policy?: { write: boolean; fresh: boolean }): Promise<OwnerSessionCheck> {
       const origin = headers.get('origin');
       const fetchSite = headers.get('sec-fetch-site');
@@ -968,7 +913,7 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
       if (!headers.has('cookie')) return { status: 401 };
       const session = await auth.api.getSession({
         headers,
-        ...(policy ? { query: { disableCookieCache: true } } : {}),
+        query: { disableCookieCache: true, disableRefresh: true },
       });
       if (!session) return { status: 401 };
       const age = Date.now() - new Date(session.session.createdAt).getTime();
@@ -978,7 +923,7 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
         (policy?.fresh && !(age >= 0 && age < BACKUP_OWNER_FRESH_AGE_MS))
       )
         return { status: 403 };
-      return { status: 200 };
+      return { status: 200, ownerId: session.user.id };
     },
     async getConsentContext(headers: Headers, oauthQuery: string): Promise<OAuthConsentContext> {
       const session = await auth.api.getSession({ headers });
@@ -1020,44 +965,15 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     isMcpClient(clientId: string): boolean {
       return mcpClientIds.includes(clientId);
     },
-    async verifyActiveAccessToken(token: string): Promise<boolean> {
-      try {
-        const payload = await resourceClient.verifyBearerToken(token, {
-          verifyOptions: {
-            issuer,
-            audience,
-            algorithms: ['ES256'],
-            typ: 'at+jwt',
-            requiredClaims: ['iss', 'sub', 'aud', 'exp', 'iat', 'jti', 'client_id'],
-          },
-          remoteVerify: {
-            force: true,
-            introspectUrl: `${issuer}/oauth2/introspect`,
-            clientId: config.oauthIntrospectionClientId,
-            clientSecret: config.oauthIntrospectionClientSecret,
-          },
-        });
-        if (typeof payload.iss !== 'string' || typeof payload.jti !== 'string') return false;
-        return !(await accessTokenRevocation.isRevoked({
-          issuer: payload.iss,
-          jti: payload.jti,
-          ...(typeof payload.client_id === 'string' ? { clientId: payload.client_id } : {}),
-          ...(typeof payload.sub === 'string' ? { subject: payload.sub } : {}),
-          ...(typeof payload.iat === 'number' ? { issuedAt: payload.iat } : {}),
-        }));
-      } catch (error) {
-        const statusCode =
-          typeof error === 'object' && error !== null && 'statusCode' in error
-            ? Number((error as { statusCode: unknown }).statusCode)
-            : undefined;
-        const status =
-          typeof error === 'object' && error !== null && 'status' in error ? String((error as { status: unknown }).status) : '';
-        if (statusCode === 401 || status === 'UNAUTHORIZED') return false;
-        throw error;
-      }
-    },
-    matchesIntrospectionClient(clientId: string, clientSecret: string): boolean {
-      return clientId === config.oauthIntrospectionClientId && sameSecret(clientSecret, config.oauthIntrospectionClientSecret);
+    async introspectAccessToken(token: string) {
+      return auth.api.oauth2Introspect({
+        body: {
+          token,
+          token_type_hint: 'access_token',
+          client_id: config.oauthIntrospectionClientId,
+          client_secret: config.oauthIntrospectionClientSecret,
+        },
+      });
     },
   };
 }

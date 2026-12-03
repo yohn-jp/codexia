@@ -11,9 +11,9 @@ async function main(): Promise<void> {
       operation === "--replace-explicitly-approved" && replacement && /^[a-f0-9-]{36}$/u.test(replacement))) {
     throw new Error("An explicit operator setup operation is required");
   }
-  const { config, redirects } = readOwnerSetupConfig();
+  const { config } = readOwnerSetupConfig();
   if (operation === "--prepare-activation") {
-    const app = createOwnerSetupApp(config, redirects);
+    const app = createOwnerSetupApp(config);
     try {
       await app.verifySchema();
       process.stdout.write(await app.prepareActivation() + "\n");

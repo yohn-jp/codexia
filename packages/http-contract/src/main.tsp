@@ -14,7 +14,7 @@ using TypeSpec.OpenAPI;
 @info(#{ version: "2.0.0" })
 @server("https://api.codexia.example", "Codexia API")
 @extension("x-codexia-contract-status", "incomplete")
-@extension("x-codexia-api-epoch", 4)
+@extension("x-codexia-api-epoch", 5)
 @extension("x-codexia-cors", #{
   originPolicy: "same-origin or exact configured HTTPS origin; wildcard origins are forbidden",
   credentials: false,
@@ -53,8 +53,8 @@ using TypeSpec.OpenAPI;
     ],
     setupOnlyOverlay: "packages/api/src/owner-setup.ts forwards these two requests to the official Better Auth passkey handler only after setup transaction, same-origin, secure transport, and pending-grant checks; their protocol schemas remain owned by Better Auth."
   },
-  betterAuthMetadataPaths: #["/.well-known/oauth-authorization-server/api/auth", "/.well-known/openid-configuration/api/auth"],
+  betterAuthMetadataPaths: #["/.well-known/oauth-authorization-server/api/auth"],
   reason: "Library-managed authentication operations and discovery metadata come from the official Better Auth generator; only Codexia-owned adapters are defined here."
 })
-@useAuth(BearerAuth)
+@useAuth(BearerAuth | OwnerSessionCookie)
 namespace Codexia.Http;

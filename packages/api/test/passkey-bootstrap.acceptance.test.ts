@@ -338,7 +338,7 @@ function cliEnv(
     CODEXIA_AUTH_SECRET: authSecret,
     CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID: 'passkey-fixture-introspector',
     CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET: 'passkey-fixture-introspection-secret-over-32-bytes',
-    CODEXIA_OAUTH_OWNER_CLIENT_IDS: 'passkey-fixture-web,passkey-fixture-ios',
+    CODEXIA_OAUTH_OWNER_CLIENT_IDS: 'passkey-fixture-ios',
     CODEXIA_AUTH_PASSKEY_BOOTSTRAP_OWNER_ID: owner.id,
     CODEXIA_AUTH_PASSKEY_BOOTSTRAP_OWNER_EMAIL: owner.email,
     CODEXIA_AUTH_PASSKEY_BOOTSTRAP_OWNER_NAME: owner.name,
@@ -480,7 +480,7 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
     authSecret,
     oauthIntrospectionClientId: 'passkey-fixture-introspector',
     oauthIntrospectionClientSecret: 'passkey-fixture-introspection-secret-over-32-bytes',
-    ownerClientIds: ['passkey-fixture-web', 'passkey-fixture-ios'],
+    ownerClientIds: ['passkey-fixture-ios'],
     passkeyBootstrap: { ownerId: owner.id, ownerEmail: owner.email, ownerName: owner.name },
     allowInsecureLoopbackForTests: true,
   };
@@ -672,31 +672,17 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
   const ownerCookie = sessionCookies.map(({ name, value }) => `${name}=${value}`).join('; ');
   assert.ok(ownerCookie, 'passkey registration must create an owner session usable for OAuth client setup');
   const ownerHeaders = new Headers({ cookie: ownerCookie, origin: apiOrigin });
-  const webClientId = bootstrapConfig.ownerClientIds[0]!;
-  const iosClientId = bootstrapConfig.ownerClientIds[1]!;
+  const iosClientId = bootstrapConfig.ownerClientIds[0]!;
   // The disposable auth listener runs on HTTP, but the registered public
   // redirect belongs to the reviewed production HTTPS origin. The OAuth
   // acceptance exercises the code flow without navigating to that callback.
-  const approvedWebRedirect = new URL('/desktop', migrationEnvironment.CODEXIA_PUBLIC_ORIGIN!).href;
+  const approvedIosRedirect = 'jp.yohn.codexia:/oauth2redirect';
   const oauthRuntime = bootstrapRuntime;
   const registerOAuthClient = async (
     clientId: string,
     body: NonNullable<Parameters<NonNullable<typeof oauthRuntime.auth.api.adminCreateOAuthClient>>[0]>['body'],
   ) => registrationId.run(clientId, () => oauthRuntime.auth.api.adminCreateOAuthClient({ headers: ownerHeaders, body }));
   const ownerScope = `openid ${CODEXIA_OWNER_SCOPE} offline_access`;
-  const webClient = await registerOAuthClient(webClientId, {
-    client_name: 'Codexia Acceptance Web',
-    redirect_uris: [approvedWebRedirect],
-    resources: [oauthRuntime.audience],
-    scope: ownerScope,
-    token_endpoint_auth_method: 'none',
-    grant_types: ['authorization_code', 'refresh_token'],
-    response_types: ['code'],
-    application_type: 'native',
-    require_pkce: true,
-    skip_consent: false,
-  });
-  assert.equal(webClient.client_id, webClientId);
   const iosClient = await registerOAuthClient(iosClientId, {
     client_name: 'Codexia Acceptance iOS',
     redirect_uris: ['jp.yohn.codexia:/oauth2redirect'],
@@ -733,8 +719,8 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
   const state = randomBytes(18).toString('base64url');
   const authorizationParams = new URLSearchParams({
     response_type: 'code',
-    client_id: webClientId,
-    redirect_uri: approvedWebRedirect,
+    client_id: iosClientId,
+    redirect_uri: approvedIosRedirect,
     scope: ownerScope,
     resource: oauthRuntime.audience,
     state,
@@ -759,7 +745,7 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
   assert.ok(oauthQuery.includes('sig='), 'the consent request must be signed by the OAuth provider');
   const consentContext = await oauthRuntime.getConsentContext(ownerHeaders, oauthQuery);
   assert.deepEqual(consentContext.requestedScopes, ['openid', CODEXIA_OWNER_SCOPE, 'offline_access']);
-  assert.equal(consentContext.redirectUri, approvedWebRedirect);
+  assert.equal(consentContext.redirectUri, approvedIosRedirect);
   const consent = await fetch(`${oauthRuntime.issuer}/oauth2/consent`, {
     method: 'POST',
     headers: new Headers({ cookie: ownerCookie, origin: apiOrigin, 'content-type': 'application/json' }),
@@ -778,9 +764,9 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       grant_type: 'authorization_code',
-      client_id: webClientId,
+      client_id: iosClientId,
       code,
-      redirect_uri: approvedWebRedirect,
+      redirect_uri: approvedIosRedirect,
       code_verifier: verifier,
       resource: oauthRuntime.audience,
     }),
@@ -826,8 +812,8 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
       jwksUrl: `${oauthRuntime.issuer}/jwks`,
       ownerSubject: owner.id,
       requiredScopes: [CODEXIA_OWNER_SCOPE],
-      allowedClientIds: [webClientId, iosClientId],
-      verifyActiveToken: oauthRuntime.verifyActiveAccessToken,
+      allowedClientIds: [iosClientId],
+      introspectAccessToken: oauthRuntime.introspectAccessToken,
       allowInsecureLoopbackForTests: true,
     },
   });
@@ -1000,7 +986,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
       authSecret: randomBytes(32).toString('base64url'),
       oauthIntrospectionClientId: 'setup-fixture-introspection',
       oauthIntrospectionClientSecret: randomBytes(32).toString('base64url'),
-      ownerClientIds: ['setup-fixture-web', 'setup-fixture-ios'],
+      ownerClientIds: ['setup-fixture-ios'],
       allowInsecureLoopbackForTests: true,
     } as const;
 

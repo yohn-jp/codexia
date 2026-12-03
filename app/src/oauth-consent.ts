@@ -37,15 +37,14 @@ export function parseOAuthConsentContext(value: unknown): OAuthConsentContext {
   return { clientName: clientName || null, requestedScopes: requestedScopes as string[], redirectUri: redirect.toString() };
 }
 
-const IDENTITY_SCOPES = new Set(["openid", "email", "profile", "offline_access"]);
 const MCP_SCOPES = new Set(["mcp:read", "mcp:compute", "mcp:propose"]);
 
 export function canApproveOAuthConsent(context: OAuthConsentContext): boolean {
-  if (!context.clientName || !context.requestedScopes.includes("openid")) return false;
+  if (!context.clientName || !context.requestedScopes.length) return false;
   const owner = context.requestedScopes.includes("codexia:api");
   const mcp = context.requestedScopes.some((scope) => MCP_SCOPES.has(scope));
   if (owner === mcp) return false;
-  return context.requestedScopes.every((scope) => IDENTITY_SCOPES.has(scope) ||
+  return context.requestedScopes.every((scope) => scope === "offline_access" ||
     (owner ? scope === "codexia:api" : MCP_SCOPES.has(scope)));
 }
 

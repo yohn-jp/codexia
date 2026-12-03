@@ -3,11 +3,10 @@ import type { Pool } from "pg";
 
 export const CODEXIA_AUTH_SCHEMA = "codexia_auth";
 
-// This is the catalog after the official Better Auth migrations and Codexia's
-// revocation migration on PostgreSQL 17. The database acceptance test rebuilds it.
-// Existing installations retain their current catalog, including on rollback.
-const EXPECTED_SETUP_AUTH_SCHEMA = "sha256:84216a5edc821188a4f1394d203835482d86f5cfe6ab61c1f486d78a5a62d612";
-const EXPECTED_AUTH_SCHEMA = "sha256:4f186ac756d8300d8b62e192fd8d8962ebcb5a6b4b277e24f48205b08607df95";
+// These catalogs come from fresh PostgreSQL 17 databases using the Better Auth
+// migrations, with the setup constraints applied for the initial-install schema.
+const EXPECTED_SETUP_AUTH_SCHEMA = "sha256:5de23785bae34cf318f5ce4c3631e4c6159f32f36265d0844c1011971e0bea16";
+const EXPECTED_AUTH_SCHEMA = "sha256:75b74adec26410f88bd83d96331b04a9fc78158aae8e7f91066e73ea465488db";
 
 export async function authSchemaFingerprint(pool: Pool): Promise<string> {
   // One catalog snapshot. Compare logical definitions, independent of creation

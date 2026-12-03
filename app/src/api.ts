@@ -7,7 +7,6 @@ export { ApiError } from './api-error';
 export type { AuthorReviewFeedItem, PersistenceAnchorView, PersistenceNodeRead } from './api-knowledge';
 export {
   DocumentDepartureError,
-  setOAuthAccessToken,
 } from './api-transport';
 export type { PersistenceStatusResponse as PersistenceStatus } from './generated/http/schemas/persistenceStatusResponse.zod';
 

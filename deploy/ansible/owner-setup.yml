@@ -10,13 +10,6 @@
     owner_setup_bridge_gateways.stdout_lines | length != 1 or
     owner_setup_bridge_gateways.stdout is not match('^[0-9]{1,3}([.][0-9]{1,3}){3}$')
 
-- name: Stage the private nonsecret setup-only OAuth configuration
-  ansible.builtin.copy:
-    content: "CODEXIA_OWNER_SETUP_WEB_REDIRECT_URIS={{ codexia_owner_setup_web_redirect_uris | join(',') }}\n"
-    dest: "{{ home }}/.config/codexia-auth/owner-setup.env"
-    mode: '0600'
-    force: false
-
 - name: Stage the exact immutable setup-only Quadlet for the protected API slot
   vars:
     owner_setup_publication_peers: "{{ owner_setup_bridge_gateways.results | map(attribute='stdout') | list | join(',') }}"
@@ -43,8 +36,7 @@
     resume: "{{ codexia_expected_bootstrap_resume | default({}) }}"
   environment:
     CODEXIA_OWNER_SETUP_EXPECTED_ORIGIN: "{{ codexia_owner_setup_expected_origin | default('') }}"
-    CODEXIA_OWNER_SETUP_EXPECTED_WEB_CLIENT_ID: "{{ codexia_owner_setup_expected_web_client_id | default('') }}"
-    CODEXIA_OWNER_SETUP_EXPECTED_WEB_REDIRECT_URIS: "{{ codexia_owner_setup_expected_web_redirect_uris | default([]) | join(',') }}"
+    CODEXIA_OWNER_SETUP_EXPECTED_IOS_CLIENT_ID: "{{ codexia_owner_setup_expected_ios_client_id | default('') }}"
   ansible.builtin.command:
     argv: >-
       {{ [home + '/.local/bin/codexia-owner-setup', '--initialize', codexia_auth_bootstrap_image]

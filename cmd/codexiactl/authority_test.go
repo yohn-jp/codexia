@@ -107,7 +107,7 @@ func TestDifferentCommitWithSameDeploymentContractAllowsFork(t *testing.T) {
 }
 
 func TestProductContractRejectsEnvironmentAuthority(t *testing.T) {
-	const product = `{"desktopCallbackPath":"/desktop","webClientId":"codexia-web","iosClientId":"codexia-ios","introspectionClientId":"codexia-resource-server","scopes":"openid codexia:api","serviceUid":1001,"serviceGid":1001}`
+	const product = `{"iosClientId":"codexia-ios","introspectionClientId":"codexia-resource-server","scopes":"codexia:api offline_access","serviceUid":1001,"serviceGid":1001}`
 	var settings productionContract
 	if err := validateProductContract([]byte(product), &settings); err != nil || settings.ServiceUID != 1001 {
 		t.Fatalf("product constants rejected: %v", err)

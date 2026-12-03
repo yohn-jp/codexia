@@ -35,7 +35,6 @@ class OwnerSetupTests(unittest.TestCase):
         self.state.chmod(0o700)
         self.runtime = self.config / "runtime.env"
         self.private_file(self.runtime, "CODEXIA_PUBLIC_ORIGIN=https://setup.example.test\n")
-        self.private_file(self.config / "owner-setup.env", "CODEXIA_OWNER_SETUP_WEB_REDIRECT_URIS=https://setup.example.test/desktop\n")
         self.private_file(self.config / "owner-setup.container", f"Image={IMAGE}\n")
         self.private_file(self.state / "owner-setup.installation", "123\n")
         self.private_file(self.state / "owner-setup.intent", f"yohn-jp/codexia:401:502:123:456:{IMAGE}\n")
@@ -436,23 +435,21 @@ esac
                         commands.index("--user stop codexia-api.service"))
         self.assertNotIn("sudo -n /usr/local/sbin/codexia-api-gate open", commands)
 
-    def test_staged_public_config_must_match_certified_frontend(self):
+    def test_staged_public_config_must_match_certified_ios_client(self):
         self.environment.update({
             "CODEXIA_OWNER_SETUP_EXPECTED_ORIGIN": "https://setup.example.test",
-            "CODEXIA_OWNER_SETUP_EXPECTED_WEB_CLIENT_ID": "fixture-web",
-            "CODEXIA_OWNER_SETUP_EXPECTED_WEB_REDIRECT_URIS": (
-                "https://setup.example.test/desktop,https://setup.example.test/mobile"
-            ),
+            "CODEXIA_OWNER_SETUP_EXPECTED_IOS_CLIENT_ID": "fixture-ios",
             "DESCRIPTION": json.dumps({"state": "SETUP_PENDING", "grantId": OWNER}),
         })
         self.private_file(self.runtime, self.runtime.read_text() + "CODEXIA_OAUTH_OWNER_CLIENT_IDS=fixture-web,fixture-ios\n")
         self.bound_handoff()
         result = self.run_setup("--converge", "OBSERVE_ONLY", "age1fixture")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("differs from the certified frontend", result.stderr)
+        self.assertIn("iOS client differs from the certified deployment", result.stderr)
         self.assertFalse(self.trace.exists())
-        self.private_file(self.config / "owner-setup.env",
-                          "CODEXIA_OWNER_SETUP_WEB_REDIRECT_URIS=https://setup.example.test/mobile,https://setup.example.test/desktop\n")
+        self.private_file(self.runtime, self.runtime.read_text().replace(
+            "CODEXIA_OAUTH_OWNER_CLIENT_IDS=fixture-web,fixture-ios\n",
+            "CODEXIA_OAUTH_OWNER_CLIENT_IDS=fixture-ios\n"))
         result = self.run_setup("--converge", "OBSERVE_ONLY", "age1fixture")
         self.assertEqual(result.returncode, 0, result.stderr)
 

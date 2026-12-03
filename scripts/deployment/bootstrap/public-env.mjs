@@ -1,4 +1,4 @@
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
 import { pathToFileURL } from 'node:url';
@@ -62,18 +62,12 @@ export async function readDeploymentConfiguration(env = process.env) {
 }
 
 export async function loadPublicEnvironment(env = process.env) {
-  const product = JSON.parse(readFileSync(new URL('../../../deploy/product-contract.json', import.meta.url)));
   const { publicOrigin: origin, managementHostname, identity, mode } = await readDeploymentConfiguration(env);
   return {
     CODEXIA_PUBLIC_ORIGIN: origin,
     CODEXIA_MANAGEMENT_HOSTNAME: managementHostname,
     CODEXIA_DEPLOYMENT_CONFIG_IDENTITY: identity,
     CODEXIA_DEPLOYMENT_CONFIG_MODE: mode,
-    VITE_CODEXIA_OAUTH_ISSUER: origin + '/api/auth',
-    VITE_CODEXIA_OAUTH_CLIENT_ID: product.webClientId,
-    VITE_CODEXIA_API_AUDIENCE: origin + '/api',
-    VITE_CODEXIA_OAUTH_DESKTOP_REDIRECT_URI: origin + product.desktopCallbackPath,
-    VITE_CODEXIA_OAUTH_SCOPES: product.scopes,
   };
 }
 

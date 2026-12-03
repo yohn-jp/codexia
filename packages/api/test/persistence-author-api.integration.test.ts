@@ -149,7 +149,7 @@ async function startAuthorApi(t: TestContext) {
   const ownerHeaders = { Authorization: `Bearer ${await fixture.issueOwnerAccessToken()}`, 'Content-Type': 'application/json' };
   const session = await fetch(`${base}/api/session`, { headers: ownerHeaders });
   assert.equal(session.status, 200);
-  assert.deepEqual(await session.json(), { authenticated: true, authorScope: 'owner' });
+  assert.deepEqual(await session.json(), { authenticated: true, ownerId: fixture.ownerSubject, authorScope: 'owner' });
   return { base, ownerHeaders, persistence, fixture };
 }
 

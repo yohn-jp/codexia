@@ -25,7 +25,7 @@ export function createAuthorSession(request: APIRequestContext, origin: string, 
       if (typeof path !== 'string') throw new Error('Author API requests require an explicit URL or path');
       const url = new URL(path, origin);
       if (url.origin !== origin || !url.pathname.startsWith('/api/') || url.pathname.startsWith('/api/auth/')) {
-        throw new Error('The test author bearer is scoped to data requests on the fixture origin');
+        throw new Error('The test iOS bearer is scoped to data requests on the fixture origin');
       }
       return request.fetch(url.href, {
         ...options,
@@ -83,7 +83,7 @@ export const test = base.extend<
         const view = navigation.expectedView ?? targetPage.getByRole('heading', { name: 'Database workspace' });
         if (previous && new URL(targetPage.url()).origin === origin && (await view.isVisible())) return previous;
         const session = sessionFor(
-          await base.step('CI phase: browser-auth', () => signInAuthorBrowser(targetPage, origin, shell, navigation)),
+          await base.step('CI phase: browser-cookie-session', () => signInAuthorBrowser(targetPage, authorServer, shell, navigation)),
         );
         sessions.set(targetPage, session);
         return session;

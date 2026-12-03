@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { api, type PersistenceStatus, setOAuthAccessToken } from '../api';
+import { api, type PersistenceStatus } from '../api';
 import { ApiError } from '../api-error';
 import { markApiSessionConfirmed } from '../api-transport';
 import { authClient } from '../auth-client';
+import { fetchAuthMethodAvailability, type AuthMethodAvailability } from '../oauth-login';
 import { CONSOLE_NAVIGATION_REQUEST } from '../console/console-navigation';
 import { createConsoleReturnLocation } from '../console/console-return';
-import { beginOAuthAuthorization, completeOAuthAuthorization, type OAuthWebConfig, webOAuthConfig } from '../oauth';
 import { Button } from '../ui/Button';
 import {
   createWorkspaceAuthoringCoordinator,
@@ -20,7 +20,8 @@ type EntryState = 'checking' | 'signed-out' | 'database' | 'failed';
 export function PersistenceEntry() {
   const uniqueElementId = useId();
   const [state, setState] = useState<EntryState>('checking');
-  const [oauthConfig, setOAuthConfig] = useState<OAuthWebConfig | null>(null);
+  const [authMethods, setAuthMethods] = useState<AuthMethodAvailability | null>(null);
+  const [authMethodsFailed, setAuthMethodsFailed] = useState(false);
   const [authorScope, setAuthorScope] = useState('owner');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -57,11 +58,11 @@ export function PersistenceEntry() {
       if (!persistence.available || persistence.provider !== 'postgres') {
         throw new Error('PostgreSQL保存基盤が利用できません。');
       }
-      if (!session.authorScope) {
+      if (!session.authorScope || !session.ownerId) {
         throw new Error('このアカウントには原稿編集権限がありません。');
       }
       if (sequence !== inspectSequenceRef.current) return;
-      const scope = session.authorScope;
+      const scope = session.ownerId;
       if (workspaceScopeRef.current !== null && workspaceScopeRef.current !== scope)
         throw new Error('認証された作者が変わりました。現在の下書きを保護してから再読み込みしてください。');
       workspaceScopeRef.current = scope;
@@ -92,28 +93,7 @@ export function PersistenceEntry() {
   }, [setSessionBlocked]);
 
   useEffect(() => {
-    let mounted = true;
-    void (async () => {
-      try {
-        const config = webOAuthConfig();
-        if (mounted) setOAuthConfig(config);
-        if (config) {
-          const authorization = await completeOAuthAuthorization(config);
-          if (authorization) {
-            setOAuthAccessToken(authorization.accessToken);
-            window.history.replaceState(window.history.state, '', authorization.returnPath);
-            window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
-          }
-        }
-      } catch (error) {
-        if (mounted) {
-          setMessage(error instanceof Error ? error.message : 'OAuth sign-in could not be completed.');
-          setState('signed-out');
-          return;
-        }
-      }
-      if (mounted) void inspect();
-    })();
+    void inspect();
     const hide = () => {
       pageWasHiddenRef.current = true;
     };
@@ -125,12 +105,24 @@ export function PersistenceEntry() {
     window.addEventListener('pagehide', hide);
     window.addEventListener('pageshow', resume);
     return () => {
-      mounted = false;
       inspectSequenceRef.current += 1;
       window.removeEventListener('pagehide', hide);
       window.removeEventListener('pageshow', resume);
     };
   }, [inspect]);
+
+  useEffect(() => {
+    if (state !== 'signed-out' && !sessionBlocked) return;
+    let active = true;
+    setAuthMethods(null);
+    setAuthMethodsFailed(false);
+    void fetchAuthMethodAvailability().then(methods => {
+      if (active) setAuthMethods(methods);
+    }).catch(() => {
+      if (active) setAuthMethodsFailed(true);
+    });
+    return () => { active = false; };
+  }, [state, sessionBlocked]);
 
   // Authentication loss observed by the typed API transport reaches the coordinator through this one receiver.
   useEffect(
@@ -175,23 +167,35 @@ export function PersistenceEntry() {
     return () => window.removeEventListener(CONSOLE_NAVIGATION_REQUEST, requestNavigation);
   }, [protectBeforeAuthTransition]);
 
-  async function startOAuthSignIn(): Promise<void> {
-    if (!oauthConfig || busy) return;
+  async function startSignIn(method: 'passkey' | 'oidc'): Promise<void> {
+    if (busy) return;
     setBusy(true);
     setMessage('');
     try {
-      if (!(await protectBeforeAuthTransition('OAuth認証への移動'))) {
+      if (!(await protectBeforeAuthTransition('サインイン'))) {
         setBusy(false);
         return;
       }
-      await beginOAuthAuthorization(oauthConfig);
+      if (method === 'passkey') {
+        const result = await authClient.signIn.passkey();
+        if (result && typeof result === 'object' && 'error' in result && result.error) {
+          throw new Error('Passkeyでサインインできませんでした。');
+        }
+        await inspect();
+      } else {
+        const callbackURL = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+        const result = await authClient.signIn.social({ provider: 'workspace-oidc', callbackURL });
+        if (result && typeof result === 'object' && 'error' in result && result.error) {
+          throw new Error('IDプロバイダーでのサインインを開始できませんでした。');
+        }
+      }
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'OAuth sign-in could not be started.');
+      setMessage(error instanceof Error ? error.message : 'サインインを開始できませんでした。');
       setBusy(false);
     }
   }
 
-  async function completeWebOAuthLogout(): Promise<void> {
+  async function signOutOwnerSession(): Promise<void> {
     if (busy) return;
     setBusy(true);
     setMessage('');
@@ -199,7 +203,6 @@ export function PersistenceEntry() {
       if (!(await protectBeforeAuthTransition('ログアウト'))) return;
       reconfirmingRef.current = true;
       setSessionBlocked(true);
-      setOAuthAccessToken(null);
       const result = await authClient.signOut();
       if (result.error) throw new Error('サーバー側セッションの終了を確認できませんでした。');
       workspaceScopeRef.current = null;
@@ -207,7 +210,7 @@ export function PersistenceEntry() {
       setState('signed-out');
     } catch (error) {
       setMessage(
-        `APIトークンはこの画面から削除しましたが、サーバー側セッションを終了できませんでした。${error instanceof Error ? ` ${error.message}` : ''}`,
+        `サーバー側セッションを終了できませんでした。${error instanceof Error ? ` ${error.message}` : ''}`,
       );
     } finally {
       reconfirmingRef.current = false;
@@ -224,9 +227,7 @@ export function PersistenceEntry() {
             authorScope={authorScope}
             sessionBlocked={sessionBlocked}
             registerCoordinator={registerCoordinator}
-            onSignOut={() => {
-              if (oauthConfig) void completeWebOAuthLogout();
-            }}
+            onSignOut={() => void signOutOwnerSession()}
           />
         </div>
         {Boolean(consoleNavigationError) && (
@@ -250,16 +251,15 @@ export function PersistenceEntry() {
               <button type="button" disabled={busy} onClick={() => void inspect()}>
                 再試行
               </button>
-              {Boolean(oauthConfig) && (
-                <button type="button" disabled={busy} onClick={() => void startOAuthSignIn()}>
-                  OAuthで再認証
-                </button>
-              )}
-              {Boolean(oauthConfig) && (
-                <button type="button" disabled={busy} onClick={() => void completeWebOAuthLogout()}>
-                  ログアウトを再試行
-                </button>
-              )}
+              <button type="button" disabled={busy} onClick={() => void startSignIn('passkey')}>
+                Passkeyで再認証
+              </button>
+              {authMethods?.upstreamOidc && <button type="button" disabled={busy} onClick={() => void startSignIn('oidc')}>
+                IDプロバイダーで再認証
+              </button>}
+              <button type="button" disabled={busy} onClick={() => void signOutOwnerSession()}>
+                ログアウトを再試行
+              </button>
               <button
                 type="button"
                 disabled={busy}
@@ -309,44 +309,30 @@ export function PersistenceEntry() {
         </section>
       </main>
     );
-  if (oauthConfig)
-    return (
-      <main className={entry}>
-        <section className={login} aria-labelledby={`${uniqueElementId}-pg-oauth-entry-title`}>
-          <p className={eyebrow}>Codexia</p>
-          <h1 className={loginTitle} id={`${uniqueElementId}-pg-oauth-entry-title`}>
-            作品を開く
-          </h1>
-          <p className={loginText}>
-            APIに接続するため、登録済みのOAuthクライアントでサインインしてください。APIアクセストークンはこの画面を閉じると破棄されます。
-          </p>
-          {Boolean(message) && (
-            <p className={loginText} role="alert">
-              {message}
-            </p>
-          )}
-          <button type="button" disabled={busy} onClick={() => void startOAuthSignIn()}>
-            {busy ? '認証を開始しています…' : 'OAuthでサインイン'}
-          </button>
-          <a className={loginLink} href="/">
-            画面選択へ戻る
-          </a>
-        </section>
-      </main>
-    );
   return (
     <main className={entry}>
-      <section className={login} aria-labelledby={`${uniqueElementId}-pg-auth-configuration-title`}>
-        <p className={eyebrow}>Codexia · Database</p>
-        <h1 className={loginTitle} id={`${uniqueElementId}-pg-auth-configuration-title`}>
-          サインインを利用できません
+      <section className={login} aria-labelledby={`${uniqueElementId}-pg-sign-in-title`}>
+        <p className={eyebrow}>Codexia</p>
+        <h1 className={loginTitle} id={`${uniqueElementId}-pg-sign-in-title`}>
+          Codexiaへサインイン
         </h1>
-        <p className={loginText}>管理者に Web OAuth クライアントの設定を確認してください。</p>
-        {Boolean(message) && (
+        <p className={loginText}>Passkeyまたは設定済みのIDプロバイダーでサインインします。</p>
+        {message && (
           <p className={loginText} role="alert">
             {message}
           </p>
         )}
+        {authMethodsFailed && <p className={loginText} role="alert">サインイン方法を読み込めません。接続を確認して再試行してください。</p>}
+        {authMethods ? (
+          <>
+            <button type="button" disabled={busy} onClick={() => void startSignIn('passkey')}>
+              {busy ? '認証を開始しています…' : 'Passkeyでサインイン'}
+            </button>
+            {authMethods.upstreamOidc && <button type="button" disabled={busy} onClick={() => void startSignIn('oidc')}>
+              IDプロバイダーでサインイン
+            </button>}
+          </>
+        ) : !authMethodsFailed && <p className={loginText} role="status">サインイン方法を確認しています。</p>}
         <a className={loginLink} href="/">
           画面選択へ戻る
         </a>

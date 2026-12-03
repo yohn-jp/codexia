@@ -5,21 +5,20 @@ import { canApproveOAuthConsent, parseOAuthConsentContext, sameOriginOAuthContin
 const redirectUri = "https://codexia.example.test/desktop";
 
 test("consent display accepts only unique server-verified scope values", () => {
-  const context = parseOAuthConsentContext({ client: { name: "Codexia Web" }, requestedScopes: ["openid", "codexia:api"], redirectUri });
-  assert.deepEqual(context, { clientName: "Codexia Web", requestedScopes: ["openid", "codexia:api"], redirectUri });
+  const context = parseOAuthConsentContext({ client: { name: "Codexia iOS" }, requestedScopes: ["codexia:api"], redirectUri });
+  assert.deepEqual(context, { clientName: "Codexia iOS", requestedScopes: ["codexia:api"], redirectUri });
   assert.equal(canApproveOAuthConsent(context), true);
   assert.equal(canApproveOAuthConsent(parseOAuthConsentContext({ client: null, requestedScopes: ["openid", "codexia:api"], redirectUri })), false);
-  assert.equal(canApproveOAuthConsent(parseOAuthConsentContext({ client: { name: "Other client" }, requestedScopes: ["openid", "unknown:scope"], redirectUri })), false);
-  assert.throws(() => parseOAuthConsentContext({ client: { name: "Codexia Web" }, requestedScopes: ["openid", "openid"], redirectUri }), /invalid/u);
+  assert.equal(canApproveOAuthConsent(parseOAuthConsentContext({ client: { name: "Other client" }, requestedScopes: ["unknown:scope"], redirectUri })), false);
+  assert.throws(() => parseOAuthConsentContext({ client: { name: "Codexia iOS" }, requestedScopes: ["codexia:api", "codexia:api"], redirectUri }), /invalid/u);
 });
 
 test("consent permits registered owner/native and limited MCP scopes without mixing their privileges", () => {
   const allowed = [
-    ["openid", "codexia:api"],
-    ["openid", "email", "profile", "codexia:api"],
-    ["openid", "codexia:api", "offline_access"],
-    ["openid", "mcp:read"],
-    ["openid", "mcp:read", "mcp:compute", "mcp:propose", "offline_access"],
+    ["codexia:api"],
+    ["codexia:api", "offline_access"],
+    ["mcp:read"],
+    ["mcp:read", "mcp:compute", "mcp:propose", "offline_access"],
   ];
   for (const requestedScopes of allowed) {
     assert.equal(canApproveOAuthConsent({ clientName: "Registered client", requestedScopes, redirectUri }), true, requestedScopes.join(" "));
@@ -27,17 +26,14 @@ test("consent permits registered owner/native and limited MCP scopes without mix
   const denied = [
     [],
     ["openid"],
-    ["openid", "email", "profile"],
-    ["codexia:api"],
-    ["mcp:read"],
-    ["openid", "codexia:api", "mcp:read"],
-    ["openid", "mcp:compute", "unknown:write"],
-    ["openid", "codexia:api", "unknown:write"],
+    ["codexia:api", "mcp:read"],
+    ["mcp:compute", "unknown:write"],
+    ["codexia:api", "unknown:write"],
   ];
   for (const requestedScopes of denied) {
     assert.equal(canApproveOAuthConsent({ clientName: "Registered client", requestedScopes, redirectUri }), false, requestedScopes.join(" "));
   }
-  assert.equal(canApproveOAuthConsent({ clientName: null, requestedScopes: ["openid", "mcp:read"], redirectUri }), false);
+  assert.equal(canApproveOAuthConsent({ clientName: null, requestedScopes: ["mcp:read"], redirectUri }), false);
 });
 
 test("consent continuation accepts only exact registered Web, native and MCP callbacks", () => {
@@ -70,6 +66,6 @@ test("consent continuation accepts only exact registered Web, native and MCP cal
 
 test("consent context rejects absent or malformed server-proven callback URIs", () => {
   for (const redirect of [undefined, "", "relative-path", "https://user:pass@example.test/cb", "https://reader.example.test/cb#fragment"]) {
-    assert.throws(() => parseOAuthConsentContext({ client: { name: "Client" }, requestedScopes: ["openid", "mcp:read"], redirectUri: redirect }), /callback/u);
+    assert.throws(() => parseOAuthConsentContext({ client: { name: "Client" }, requestedScopes: ["mcp:read"], redirectUri: redirect }), /callback/u);
   }
 });

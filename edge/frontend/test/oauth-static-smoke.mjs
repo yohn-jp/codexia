@@ -13,13 +13,6 @@ const fixtureOrigin = `http://127.0.0.1:${fixturePort}`;
 const clientId = 'codexia-static-smoke-public-client';
 const audience = `${fixtureOrigin}/api`;
 const issuer = `${fixtureOrigin}/api/auth`;
-const settings = {
-  VITE_CODEXIA_OAUTH_ISSUER: issuer,
-  VITE_CODEXIA_OAUTH_CLIENT_ID: clientId,
-  VITE_CODEXIA_API_AUDIENCE: audience,
-  VITE_CODEXIA_OAUTH_DESKTOP_REDIRECT_URI: `${fixtureOrigin}/desktop`,
-  VITE_CODEXIA_OAUTH_SCOPES: 'openid codexia:api',
-};
 const metadata = {
   issuer,
   authorization_endpoint: `${issuer}/oauth2/authorize`,
@@ -29,7 +22,7 @@ const metadata = {
   token_endpoint_auth_methods_supported: ['none'],
   code_challenge_methods_supported: ['S256'],
   authorization_response_iss_parameter_supported: true,
-  scopes_supported: ['openid', 'codexia:api'],
+  scopes_supported: ['codexia:api', 'offline_access'],
 };
 
 const scratch = await mkdtemp(join(tmpdir(), 'codexia-oauth-static-smoke-'));
@@ -39,7 +32,7 @@ try {
   const fixtureDist = join(scratch, 'dist');
   const build = spawnSync('pnpm', ['--filter', '@codexia/app', 'run', 'build'], {
     cwd: workspaceRoot,
-    env: { ...process.env, CODEXIA_PROFILE: 'full', CODEXIA_VITE_BUILD_OUTPUT_ROOT: fixtureDist, ...settings },
+    env: { ...process.env, CODEXIA_PROFILE: 'full', CODEXIA_VITE_BUILD_OUTPUT_ROOT: fixtureDist },
     stdio: 'inherit',
   });
   if (build.error) throw build.error;
@@ -223,7 +216,7 @@ try {
       await page.close();
     }
   }
-  console.log('Dedicated OAuth entries stay under their own asset prefix while Desktop OAuth remains functional');
+  console.log('Dedicated OAuth entries stay under their own asset prefix for native authorization and consent');
 } finally {
   if (browser) await browser.close();
   if (server && server.exitCode === null)
