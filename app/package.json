@@ -38,8 +38,8 @@
     "@vanilla-extract/recipes": "0.5.7",
     "@vanilla-extract/vite-plugin": "5.2.6",
     "@vitejs/plugin-react": "^6.3.0",
-    "orval": "8.49.0",
-    "vite": "^8.3.8",
+    "orval": "8.51.0",
+    "vite": "^8.4.0",
     "yaml": "catalog:production"
   }
 }
