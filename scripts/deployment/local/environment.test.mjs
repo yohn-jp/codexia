@@ -264,3 +264,59 @@ describe('service identity and bootstrap inventory', () => {
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
 });
+
+describe('Ansible stage contract', () => {
+  test('the shared stage list equals the one site.yml accepts, and the real inventory accepts the connector stage', async () => {
+    const { SITE_STAGES } = await import('../engine/phases.mjs');
+    const site = fs.readFileSync(path.join(repositoryRoot, 'deploy/ansible/site.yml'), 'utf8');
+    const accepted = /codexia_stage in \[([^\]]+)\]\n/u.exec(site.split('\n').filter(line => line.includes("'inspect', 'bootstrap'")).join('\n') + '\n')[1]
+      .split(',').map(item => item.trim().replaceAll("'", '')).filter(item => item !== 'deploy-lifecycle-fixture').sort();
+    assert.deepEqual([...SITE_STAGES].sort(), accepted);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cxst-')); fs.chmodSync(dir, 0o700);
+    try {
+      for (const stage of SITE_STAGES) {
+        const file = localInventory({ scratch: dir, target: { repository: 'o/r', repositoryId: 1, ownerId: 2 }, serviceUser: 'codexia', serviceGroup: 'codexia',
+          serviceUid: 1001, serviceGid: 1001, serviceHome: '/home/codexia', stage, name: `i-${stage}.yml` });
+        assert.match(fs.readFileSync(file, 'utf8'), new RegExp(`codexia_stage: "${stage}"`, 'u'));
+      }
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+describe('observation under the engine host lock', () => {
+  test('the host observer declares this process as the holder only while the lock is held', async () => {
+    const { withHostLock } = await import('../engine/lock.mjs');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cxobs-')); fs.chmodSync(dir, 0o700);
+    const seen = [];
+    try {
+      const observer = localHostObserver({ context: { repository: 'o/r', repositoryId: 1, ownerId: 2 }, inventory: path.join(dir, 'i.yml'), scratchRoot: dir,
+        authSchemaQuery: 'select 1', pin: 'p'.repeat(64), observeLifecycleHost: async input => { seen.push(input.lockHolderPid); return {}; } });
+      await observer.observe();
+      await withHostLock(path.join(dir, 'state'), async () => { await observer.observe(); });
+      await observer.observe();
+      assert.deepEqual(seen, [null, process.pid, null]);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+describe('interruption between PostgreSQL start and State credentials', () => {
+  test('a socket without credentials, with only host.lock in the State directory, is resumable; with State content it stops', async () => {
+    const options = (() => { const o = (() => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cxint-')); fs.chmodSync(dir, 0o700); return dir; })(); return o; })();
+    try {
+      const socketDirectory = path.join(options, 's'); fs.mkdirSync(socketDirectory, { mode: 0o700 });
+      const server = net.createServer(); await new Promise(resolve => server.listen(path.join(socketDirectory, '.s.PGSQL.5432'), resolve));
+      try {
+        const stateDirectory = path.join(options, 'state'); fs.mkdirSync(stateDirectory, { mode: 0o700 });
+        fs.writeFileSync(path.join(stateDirectory, 'host.lock'), '', { mode: 0o600 });
+        const home = path.join(options, 'home'); fs.mkdirSync(home, { mode: 0o700 });
+        const base = { repositoryRoot, serviceHome: home, stateDirectory, socketDirectory,
+          run: async () => ({ code: 0, stdout: 'x\n', stderr: '' }), os: { getuid: () => uid, arch: () => 'x64', nodeVersion: '24.1.0' } };
+        const resumable = await checkEnvironment(base);
+        assert.equal(byId(resumable, 'postgres.socket').status, 'OK');
+        assert.equal(byId(resumable, 'state.credentials').status, 'PENDING');
+        fs.writeFileSync(path.join(stateDirectory, 'deploy-transaction.json'), '{}', { mode: 0o600 });
+        assert.equal(byId(await checkEnvironment(base), 'state.credentials').status, 'MISSING');
+      } finally { server.close(); }
+    } finally { fs.rmSync(options, { recursive: true, force: true }); }
+  });
+});
