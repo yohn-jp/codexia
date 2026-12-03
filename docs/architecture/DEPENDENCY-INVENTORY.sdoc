@@ -249,6 +249,7 @@ STATEMENT: >>>
 | Ajv | Fastify 5.12.8の推移依存 `8.20.0`、`ajv-formats` `3.0.1` | **連動**: `pnpm-lock.yaml` に従い、FastifyのDraft-07検証とserializerを隔離routeで確認 |
 | pnpm | root `pnpm@12.21.0`、CIとBackend Dockerfileで一致 | **更新保留**: 最新安定12.23.0。root package-manager依存閉包と全workflow・Dockerfile・Corepackを同時更新し、lockfileとキャッシュの再現性を証明してから切り替える |
 | uv | `scripts/shared/python-env.sh`で公式Linux/macOSのx86-64/ARM64 release `0.13.10` と各配布SHA-256を固定 | **採用**: 全有効Python導入経路の共通標準。StrictDoc、Graphify、Ansible/Mitogen、S3 SDK、Hugging Face CLI、iOS PyYAMLの既存依存を維持し、実行環境別の受入と導入時間を確認する。旧StrictDoc OCI実験は凍結・廃止予定 |
+| ORAS | `scripts/ci/browser/install-oras.sh` の公式Linux amd64 `1.4.0` と配布SHA-256固定 | **採用**: CI専用SquashFSのOCI Artifact登録・取得。更新時は公式配布物のhash照合、固定manifest/layer digest、実Browser E2E・Certificationと取得時間を検証する。製品ランタイムには含めない |
 | Ansible Core | `deploy/ansible/requirements.txt`で`2.21.6` | **制約・連動更新**: 2.22系の管理ノードはPython 3.13以上が必要だが現行CIの一部はPython 3.12を使用。Mitogen 0.3.55と実ホストを含めPython runtimeを先に整合し、2.22へ更新する |
 | StrictDoc | `scripts/strictdoc/requirements.in`で`0.32.1`、推移依存は`requirements.lock.txt`でexact pin | 要求MarkdownからHTML/JSONを生成し、双方向trace verifierを実行 | **連動**: parser、JSON構造、HTML再現性を再検証してからツールとlockを一括更新 |
 | GitHub Actions | 各workflow内の`uses:`指定、例: `actions/setup-python@v7.1.0` | **連動**: 対象workflowの実行環境とアクションの固定版を同時検証する。GitHub Actions全体を一律更新せず、依存・ランナー互換性と実ジョブで確認 |

@@ -35,6 +35,8 @@ export function collectRunnerObservation(phase, { read = readFileSync, env = pro
     runAttempt: env.GITHUB_RUN_ATTEMPT ?? null,
     group: env.CODEXIA_CI_BROWSER_GROUP ?? null,
     imageDigest: env.CODEXIA_PLAYWRIGHT_IMAGE_DIGEST ?? null,
+    squashfsSha256: env.CODEXIA_CHROMIUM_SQUASHFS_SHA256 ?? null,
+    squashfsReference: env.CODEXIA_CHROMIUM_SQUASHFS_REFERENCE ?? null,
     imageOS: env.ImageOS ?? null,
     imageVersion: env.ImageVersion ?? null,
     runner: { platform: process.platform, arch: process.arch, kernel: release(),
@@ -42,7 +44,7 @@ export function collectRunnerObservation(phase, { read = readFileSync, env = pro
       availableParallelism: availableParallelism(), totalMemoryBytes: totalmem(), freeMemoryBytes: freemem(),
       loadAverage: loadavg() },
     cgroup: Object.fromEntries(Object.entries(paths).map(([name, file]) => [name, readMetric(read, file)])),
-    caveat: 'Container-visible metrics are not host utilization or a causal diagnosis. Provider/region is not supplied by the Actions environment; consult the job provisioner log.',
+    caveat: 'Runner-visible metrics are observations, not a causal diagnosis. Provider/region is not supplied by the Actions environment; consult the job provisioner log.',
   };
 }
 
