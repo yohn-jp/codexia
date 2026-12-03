@@ -105,7 +105,7 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
   const cleanups = [() => fs.rmSync(scratch, { recursive: true, force: true })];
   let cloudflareSession = null; let runtime = null;
   const issued = new Map();
-  const state = { prior: null, release: null, selection: null, observer: null, edge: null, toolchain: null, probe: null };
+  const state = { prior: null, release: null, selection: null, observer: null, edgeOptions: null, toolchain: null, probe: null };
   const ui2 = { notice: ui.notice, approve: request => lifecycle.guard(() => approve(request)) };
 
   // cf preparation is side-effect free until login: a stop request kills its child and removes everything it created.
@@ -204,6 +204,7 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
   };
 
   const observeWorld = async () => {
+    state.edgeOptions = null;
     const host = await hostObserver();
     const observer = observerFor(await cloudflare.token('observation'));
     const observation = await observer.observe(state.selection);
@@ -224,17 +225,17 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
         authorPolicyId: values['author-policy-id'], ciPolicyId: observation.existing['cloudflare_zero_trust_access_policy.probe'],
         sshHostname: values['management-hostname'], sshPolicyId: observation.existing['cloudflare_zero_trust_access_policy.ssh'],
         tunnelTeamName: values['team-name'], publicProtocolEnabled: false, readToken: await cloudflare.token('observation'),
-        workerToken: await cloudflare.token('publication'), accessEnv: { CODEXIA_PUBLIC_ORIGIN: state.origin.origin } });
+        accessEnv: { CODEXIA_PUBLIC_ORIGIN: state.origin.origin } });
       if ((await unprobed.observeDeployment({ allowAbsent: true })) === null) return { ...host, edge: absentEdge(state.origin.origin, observation, clock()) };
       throw new NeedsAction('PROBE_CREDENTIAL', '公開経路の実観測に必要なprobe Service Tokenの資格がStateにない。無断で再発行しない', 'State復旧後にCloudflare収束（承認）からやり直す');
     }
-    const edge = seam.createDeploymentEdge({ origin: state.origin.origin, ...state.selection, tunnelId: tunnel, repositoryId: target.repositoryId,
+    const edgeOptions = { origin: state.origin.origin, ...state.selection, tunnelId: tunnel, repositoryId: target.repositoryId,
       authorPolicyId: values['author-policy-id'], ciPolicyId: observation.existing['cloudflare_zero_trust_access_policy.probe'],
       sshHostname: values['management-hostname'], sshPolicyId: observation.existing['cloudflare_zero_trust_access_policy.ssh'],
       tunnelTeamName: values['team-name'], publicProtocolEnabled: false, readToken: await cloudflare.token('observation'),
-      workerToken: await cloudflare.token('publication'),
-      accessEnv: { CODEXIA_PUBLIC_ORIGIN: state.origin.origin, CODEXIA_ACCESS_CLIENT_ID: probe.clientId, CODEXIA_ACCESS_CLIENT_SECRET: probe.clientSecret } });
-    state.edge = edge;
+      accessEnv: { CODEXIA_PUBLIC_ORIGIN: state.origin.origin, CODEXIA_ACCESS_CLIENT_ID: probe.clientId, CODEXIA_ACCESS_CLIENT_SECRET: probe.clientSecret } };
+    const edge = seam.createDeploymentEdge(edgeOptions);
+    state.edgeOptions = edgeOptions;
     return { ...host, edge: await edge.observeLifecycle({ backendExpected: host.host.backend?.state === 'running', ownerSetup: host.host.backend?.state === 'setup' }) };
   };
 
@@ -264,8 +265,10 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
 
   const baseEnvironment = { PATH: '/usr/local/bin:/usr/bin:/bin', HOME: serviceHome, LANG: 'C.UTF-8' };
   const publisherFor = async ({ admitted, lock }) => {
-    const edge = state.edge;
-    if (!edge) throw new NeedsAction('EDGE_UNAVAILABLE', 'Frontend公開に必要なCloudflare経路が未構成', 'R4のCloudflare収束後に再実行');
+    const options = state.edgeOptions;
+    if (!options) throw new NeedsAction('EDGE_UNAVAILABLE', 'Frontend公開に必要なCloudflare経路が未構成', 'R4のCloudflare収束後に再実行');
+    // The engine calls this port only for the admitted publication phase, under its host lock.
+    const edge = seam.createDeploymentEdge({ ...options, workerToken: await cloudflare.token('publication') });
     const observeEdge = () => edge.observeLifecycle({ backendExpected: false, ownerSetup: true });
     const assertCurrentSource = async () => assertCheckoutMatchesRelease({ repositoryRoot, manifest: { mainSha: state.release.admission.main }, git: state.release.admission.git });
     const initial = admitted.mode === 'bootstrap';
