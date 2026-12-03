@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { getCurrentAdapter, runWithTransaction } from '@better-auth/core/context';
 import {
   oauthProvider,
@@ -10,6 +10,7 @@ import { MCP_OAUTH_SCOPES } from '@codexia/contracts';
 import { betterAuth } from 'better-auth';
 import { APIError, createAuthEndpoint, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
 import { parseCookies, setSessionCookie } from 'better-auth/cookies';
+import { symmetricDecrypt, symmetricEncrypt } from 'better-auth/crypto';
 import { fromNodeHeaders } from 'better-auth/node';
 import { genericOAuth } from 'better-auth/plugins';
 import { decodeJwt } from 'jose';
@@ -38,6 +39,8 @@ export interface BetterAuthRuntimeConfig {
   readonly oidcClientId?: string;
   readonly oidcClientSecret?: string;
   readonly authSecret: string;
+  /** Protected root for the OAuth client secret storage key; defaults to authSecret. Setup-only runtimes keep a scoped signing secret but must share this root. */
+  readonly clientSecretStorageRoot?: string;
   readonly oauthIntrospectionClientId: string;
   readonly oauthIntrospectionClientSecret: string;
   readonly ownerSubject?: string;
@@ -330,6 +333,8 @@ function passkeyOwnerRecoveryVerificationId(ownerId: string): string {
   return `codexia:owner-passkey-recovery:v1:${ownerId}`;
 }
 
+const CLIENT_SECRET_STORAGE_PURPOSE = 'codexia:oauth-client-secret:storage:v1';
+
 export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstrap?: BetterAuthBootstrapRegistration) {
   let databaseUrl: URL;
   try {
@@ -385,6 +390,9 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     throw new Error('Owner and limited MCP OAuth client allowlists must be disjoint');
   }
 
+  const clientSecretStorageKey = createHmac('sha256', config.clientSecretStorageRoot ?? config.authSecret)
+    .update(CLIENT_SECRET_STORAGE_PURPOSE)
+    .digest('hex');
   const pool = new Pool({
     connectionString: config.databaseUrl,
     options: `-c search_path=${CODEXIA_AUTH_SCHEMA}${config.readOnlyDatabase ? ' -c default_transaction_read_only=on' : ''}`,
@@ -661,7 +669,10 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
         refreshTokenExpiresIn: 30 * 24 * 60 * 60,
         disableJwtPlugin: true,
         storeTokens: 'hashed',
-        storeClientSecret: 'encrypted',
+        storeClientSecret: {
+          encrypt: data => symmetricEncrypt({ key: clientSecretStorageKey, data }),
+          decrypt: data => symmetricDecrypt({ key: clientSecretStorageKey, data }),
+        },
         enforcePerClientResources: true,
         refreshTokenReuseInterval: 0,
         requireOpenId: false,
