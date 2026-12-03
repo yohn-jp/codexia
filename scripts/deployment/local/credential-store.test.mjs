@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, it } from 'node:test';
-import { assertTmpfsDirectory, checkCredentialStorage, CREDENTIAL_PARENT, createCredentialStore, mountFor, swapDisabled } from './credential-store.mjs';
+import { assertTmpfsDirectory, checkCredentialStorage, CREDENTIAL_PARENT, createCredentialStore, isResidue, mountFor, swapDisabled } from './credential-store.mjs';
 import { scriptedHost } from './credential-store.fixture.mjs';
 
 const dirs = [];
@@ -97,34 +97,74 @@ describe('tmpfs-only credential store', () => {
     second.remove();
   });
 
-  it('removes only dead sessions: a live concurrent session and unrelated entries survive', () => {
+  const parentOf = runtime => path.join(runtime, CREDENTIAL_PARENT);
+  const session = (runtime, name, owner) => {
+    const dir = path.join(parentOf(runtime), name);
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    if (owner !== undefined) fs.writeFileSync(path.join(dir, 'owner'), owner, { mode: 0o600 });
+    return dir;
+  };
+  const sweep = (runtime, pid, alive, notice = () => {}) => createCredentialStore({ env: { XDG_RUNTIME_DIR: runtime }, fs: scriptedHost(runtime, { pid, alive }), notice });
+
+  it('removes only confirmed residue: a dead owner and a confirmed PID reuse; live, initializing, partial and unobservable sessions survive', () => {
     const runtime = runtimeDirectory();
-    const alive = pid => (pid === 111 ? '5000' : null);
-    const first = createCredentialStore({ env: { XDG_RUNTIME_DIR: runtime }, fs: scriptedHost(runtime, { pid: 111, alive }) });
-    const parent = path.join(runtime, CREDENTIAL_PARENT);
-    const deadSession = path.join(parent, 's-222-0123456789abcdef');
-    fs.mkdirSync(path.join(deadSession, 'config'), { recursive: true, mode: 0o700 });
-    fs.writeFileSync(path.join(deadSession, 'owner'), '222 9999\n', { mode: 0o600 });
-    fs.writeFileSync(path.join(deadSession, 'config', 'credentials.json'), '{"oauth_token":"residue"}', { mode: 0o600 });
-    const reusedPid = path.join(parent, 's-111-fedcba9876543210'); // same pid but a different start time (pid reuse)
-    fs.mkdirSync(reusedPid, { mode: 0o700 });
-    fs.writeFileSync(path.join(reusedPid, 'owner'), '111 1\n', { mode: 0o600 });
-    const unfinished = path.join(parent, 's-333-aaaaaaaaaaaaaaaa');
-    fs.mkdirSync(unfinished, { mode: 0o700 });
-    const unrelated = path.join(parent, 'keep-me');
-    fs.mkdirSync(unrelated, { mode: 0o700 });
+    fs.mkdirSync(parentOf(runtime), { mode: 0o700 });
+    const live = session(runtime, 's-111-0000000000000001', '111 5000\n');
+    const initializing = session(runtime, 's-111-0000000000000002'); // alive pid, owner not written yet
+    const partial = session(runtime, 's-111-0000000000000003', '111 50'); // torn owner record of a live pid
+    const unobservable = session(runtime, 's-444-0000000000000004', '444 1\n'); // /proc unreadable: not proven dead
+    const unobservableNoOwner = session(runtime, 's-444-0000000000000005');
+    const unrelated = session(runtime, 'keep-me', '1 1\n');
+    const dead = session(runtime, 's-222-0123456789abcdef', '222 9999\n');
+    fs.mkdirSync(path.join(dead, 'config'), { mode: 0o700 });
+    fs.writeFileSync(path.join(dead, 'config', 'credentials.json'), '{"oauth_token":"residue"}', { mode: 0o600 });
+    const deadNoOwner = session(runtime, 's-333-aaaaaaaaaaaaaaaa'); // owner never written and the process is gone
+    const reused = session(runtime, 's-555-fedcba9876543210', '555 1\n'); // pid 555 now runs with another start time
     const notices = [];
-    const second = createCredentialStore({ env: { XDG_RUNTIME_DIR: runtime }, fs: scriptedHost(runtime, { pid: 222, alive: pid => (pid === 111 ? '5000' : pid === 222 ? '7000' : null) }), notice: line => notices.push(line) });
-    assert.equal(fs.existsSync(first.directory), true, 'live session untouched');
-    assert.equal(fs.existsSync(deadSession), false);
-    assert.equal(fs.existsSync(reusedPid), false);
-    assert.equal(fs.existsSync(unfinished), false);
-    assert.equal(fs.existsSync(unrelated), true);
-    assert.equal(second.stale.length, 3);
+    const store = sweep(runtime, 999, pid => ({ 111: '5000', 999: '9000', 555: '777', 444: 'unknown' })[pid] ?? null, line => notices.push(line));
+    for (const kept of [live, initializing, partial, unobservable, unobservableNoOwner, unrelated]) assert.equal(fs.existsSync(kept), true, kept);
+    for (const gone of [dead, deadNoOwner, reused]) assert.equal(fs.existsSync(gone), false, gone);
+    assert.equal(store.stale.length, 3);
     assert.match(notices.join('\n'), /サーバー側のOAuth失効は未検証/);
     assert.ok(!notices.join('\n').includes('residue'));
+    store.remove();
+  });
+
+  it('a sweep running between another session\'s mkdir and its owner write leaves that session intact', () => {
+    const runtime = runtimeDirectory();
+    const alive = pid => ({ 111: '5000', 222: '7000' })[pid] ?? null;
+    let second = null;
+    const hostA = scriptedHost(runtime, { pid: 111, alive });
+    const hostWithRace = { ...hostA, writeFile: (file, data, options) => {
+      // session A has created its directory but not its owner record; session B starts its residue sweep right now
+      if (file.endsWith('owner.tmp') && !second) second = sweep(runtime, 222, alive);
+      return hostA.writeFile(file, data, options);
+    } };
+    const first = createCredentialStore({ env: { XDG_RUNTIME_DIR: runtime }, fs: hostWithRace });
+    assert.ok(second, 'the competing sweep ran inside the window');
+    assert.deepEqual(second.stale, []);
+    assert.equal(fs.existsSync(path.join(first.directory, 'owner')), true, 'A completed its owner record');
+    first.assertSafe();
+    second.assertSafe();
     first.remove();
     second.remove();
+  });
+
+  it('fails closed when it cannot observe its own process', () => {
+    const runtime = runtimeDirectory();
+    assert.equal(codeOf(() => sweep(runtime, 111, () => 'unknown')), 'CRED_UNVERIFIABLE');
+  });
+
+  it('classifies residue conservatively', () => {
+    assert.equal(isResidue('1', '1 5\n', { status: 'dead' }), true);
+    assert.equal(isResidue('1', null, { status: 'dead' }), true);
+    assert.equal(isResidue('1', '1 5\n', { status: 'unknown' }), false);
+    assert.equal(isResidue('1', null, { status: 'unknown' }), false);
+    assert.equal(isResidue('1', null, { status: 'alive', start: '5' }), false);
+    assert.equal(isResidue('1', '1 5', { status: 'alive', start: '5' }), false);
+    assert.equal(isResidue('1', '1 5\n', { status: 'alive', start: '5' }), false);
+    assert.equal(isResidue('1', '1 4\n', { status: 'alive', start: '5' }), true);
+    assert.equal(isResidue('1', '9 5\n', { status: 'alive', start: '5' }), true);
   });
 
   it('doctor check reports OK / MISSING / UNKNOWN with a remedy and no persistent fallback', () => {
