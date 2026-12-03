@@ -36,18 +36,23 @@ export async function buildViews({ viteConfig, prepared = false } = {}) {
   // Desktop and OAuth outputs. The latter have disjoint output directories.
   if (isolatedRoot && process.env.CODEXIA_E2E_PARALLEL_VITE === '1') {
     buildOne('launcher');
-    await Promise.all(['desktop', 'oauth'].map(ui => new Promise((resolve, reject) => {
-      const child = spawn(process.execPath, argumentsFor(), {
-        cwd: appRoot,
-        env: { ...process.env, CODEXIA_UI: ui },
-        stdio: 'inherit',
-      });
-      child.once('error', reject);
-      child.once('close', (code, signal) => {
-        if (signal || code !== 0) reject(new Error(`Vite ${ui} build failed (${signal ?? code})`));
-        else resolve();
-      });
-    })));
+    await Promise.all(
+      ['desktop', 'oauth'].map(
+        ui =>
+          new Promise((resolve, reject) => {
+            const child = spawn(process.execPath, argumentsFor(), {
+              cwd: appRoot,
+              env: { ...process.env, CODEXIA_UI: ui },
+              stdio: 'inherit',
+            });
+            child.once('error', reject);
+            child.once('close', (code, signal) => {
+              if (signal || code !== 0) reject(new Error(`Vite ${ui} build failed (${signal ?? code})`));
+              else resolve();
+            });
+          }),
+      ),
+    );
   } else {
     for (const ui of ['launcher', 'desktop', 'oauth']) buildOne(ui);
   }
