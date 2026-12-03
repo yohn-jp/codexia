@@ -12,10 +12,10 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 92e23ba2774a991cec143770b73a8738
 STATEMENT: >>>
-**採用済み変更と情報保全:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrapとOpenTofu・PostgreSQL IaC] は新しいNode.js/TypeScript Bootstrap・公式cf→短寿命API Token→OpenTofu、専用VMローカルAnsibleとPostgreSQL pg Stateの統合正本である。本書に残る Goバイナリの配布・発行、cfによるCloudflare資源CRUD、Terraform禁止、Runner限定の初回Ansible、旧CLI固有API/コマンドの説明は**移行前仕様であり新実装を拘束しない**。それ以外の本人性・repo/account同定・必要権限・TUI/JSON診断・失敗/中断・承認・秘密保護・既存リソースの同一性・単一Owner・本番公開ゲート・実サービス受入条件は情報を失わず新設計に引き継ぐ。元の節とUIDを残して移管漏れを監査する。Phase Eで旧Go製CLIの実装・配布・CI・複製資産を撤去し、正規の入口は `scripts/deployment/local/bootstrap.mjs` の一つだけである（本書の `Go` 実装・旧CLIリリースに関する節と受入ID `GO-xx` は削除した）。実装未完了を本番適合とみなさない。
+**採用済み変更と情報保全:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrapとOpenTofu・PostgreSQL IaC] は Node.js/TypeScript Bootstrap・公式cf→短寿命Account API Token→OpenTofu、専用VMローカルAnsible、PostgreSQL pg State の統合正本であり、入口は `scripts/deployment/local/bootstrap.mjs` の一つだけである。Phase E で旧Go製CLIの実装・配布・CI・複製資産を撤去した。本書は旧CLI設計から**技術非依存の不変条件**（本人性・対象同定・必要権限・診断・失敗/中断・承認・秘密保護・既存リソースの同一性・単一Owner・本番公開ゲート・実サービス受入条件）を引き継ぐ移管先であり、Goバイナリ、cfによるCloudflare資源CRUD、Terraform CLI、GitHub App による対象発見、GitHub Actions を初回経路に含める手順、旧CLI固有のコマンド・API は**現行の入口を拘束しない**。これらは削除済みか、後続のActions経路（R8、Phase F以降）の入力としてのみ保持する。元の節とUIDを残して移管漏れを監査する。現行Bootstrapに実装されていない機能（機械可読診断出力、`status`・`version`相当、進捗パネル等）は未実装として記録し、Phase E では追加しない。実装未完了を本番適合とみなさない。
 
 
-**種別: 正本・規範的設計（normative）。** CLI の責務、操作契約、外部サービス認証、SSH 接続下の操作、配備制御面の登録、初回配備の実行・中断再開および受入条件を定める。実装済み・稼働済みとはみなさない。[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, Deployment lifecycle] が R0–R8 の経路選択と排他を所有し、[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, Initial deployment]、[LINK: DOC-DEPLOYMENT-IAC, IaC]、[LINK: DOC-DEPLOYMENT-PRODUCTION-BOOTSTRAP, Production Bootstrap]、[LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Push deployment]、[LINK: DOC-VERIFICATION-CI-CD, CI/CD] が配備・認定を所有する。本書はそれらの実装を CLI に移すものではない。
+**種別: 正本・規範的設計（normative）。** Bootstrap の責務、操作契約、外部サービス認証、初回配備の実行・中断再開および受入条件を定める。実装済み・稼働済みとはみなさない。[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, Deployment lifecycle] が R0–R8 の経路選択と排他を所有し、[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, Initial deployment]、[LINK: DOC-DEPLOYMENT-IAC, IaC]、[LINK: DOC-DEPLOYMENT-PRODUCTION-BOOTSTRAP, Production Bootstrap]、[LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Push deployment]、[LINK: DOC-VERIFICATION-CI-CD, CI/CD] が配備・認定を所有する。本書はそれらの実装を Bootstrap に移すものではない。
 <<<
 
 [[SECTION]]
@@ -26,39 +26,40 @@ TITLE: 1. 採用決定と完了目標
 [TEXT]
 MID: 19176d70877c472e5dafc3416df97daa
 STATEMENT: >>>
-新しい一時的な Node.js/TypeScript Bootstrap を対象 VM の SSH セッションから起動する（旧 Go 製 CLI の操作・UX条件は本書へ移管済みで、実装は撤去済みである）。VM の観測、認証の誘導、必要な外部資源の特定、制御面の入力整備、既存保護 Workflow の起動・監視、本人登録の案内を一連の対話として実行する。人間が入力名・ID・Run ID・公開鍵・Token を複数の管理画面の間で転記する運用を通常経路にしない。人間に残す操作は、外部アカウントの認証・委任、権限や対象の選択、明示的な変更承認、Owner の本人 Passkey 登録、必要な独立復旧受入に限定する。外部 API が値の取得を許さない場合の限定的な初期資格情報入力は許容する。
+Node.js/TypeScript Bootstrap を対象 VM の SSH セッションから一時プロセスとして起動する。環境の観測、認定 Release の検証、運用者が承認した対象の確認、Cloudflare の実観測、Plan の提示、単一段階の承認、共通 Deployment Engine による実行、本人登録の案内を一連の対話として行う。人間が入力名・ID・Run ID・公開鍵・Token を複数の管理画面の間で転記する運用を通常経路にしない。人間に残す操作は、外部アカウントの認証・委任、権限や対象の選択、明示的な変更承認、Owner の本人 Passkey 登録、必要な独立復旧受入に限定する。外部 API が値の取得を許さない場合の限定的な初期資格情報入力は許容する。
 
-CLI の実行主体は対象 VM に対し独立に認証済みの配備運用者である。CLI は root として常時動作しない。初回管理接続を可能にするための公式 cloudflared の導入・単一 Tunnel connector の基盤起動・必要な公開鍵登録だけが対象 VM 上の許可された初期準備であり、必要時に限定して sudo を使う。管理接続は DB/API の起動や製品公開に依存しない。Codexia の初回 host/base/secrets/auth-runtime、DB の初期化、Quadlet、API/Tunnel の構成は専用VM上で既存Ansibleをローカル実行して収束する。通常本番R6/R8は従来どおり保護されたRunner上の同じAnsibleに委譲する。Cloudflare 固有資源は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrapとOpenTofu・PostgreSQL IaC] に従い、公式cfで認証・短寿命Tokenを発行してOpenTofuが構築・収束させる。移行後の通常配備は GitHub Actions → Cloudflare Access Service Auth → Cloudflare Tunnel → pinned OpenSSH → Ansible → rootless Podman Quadlet の一経路であり、CLI を必要としない。採用済み目標と移行の停止条件は [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, Deployment lifecycle] に従う。
+Bootstrap の実行主体は対象 VM に対し独立に認証済みの配備運用者である。Bootstrap は root として常時動作せず、常駐しない。Codexia の初回 host/base/secrets/auth-runtime、DB の初期化、Quadlet、connector の構成は専用VM上で既存Ansibleをローカル実行して収束し、Cloudflare 固有資源は公式cfで認証・短寿命Tokenを発行してOpenTofuが構築・収束させる。初回の R4〜R6 は VM ローカルのみで実行し、GitHub Actions・GitHub App・Environment Secrets・Actions用SSHを前提としない。R8 もローカルを優先し、後続の Actions は同じ配備処理を起動する。通常配備の Actions 経路（GitHub Actions → Cloudflare Access Service Auth → Cloudflare Tunnel → pinned OpenSSH → Ansible → rootless Podman Quadlet）は Bootstrap を必要としない。採用済み目標と移行の停止条件は [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, Deployment lifecycle] に従う。
 
-CLI を常駐 agent、self-hosted runner、独自 scheduler、pull updater、Ansible/SSH や汎用 IaC エンジンの代替実装、バックアップ・復元エンジンにしてはならない。第二の API/DB/運用台帳、第二の Bootstrap Workflow、設定同期用 Workflow、独自の認定機構は作らない。CLI による外部入力の登録は既存配備制御面に対する一時的な操作である。通常の Web Console と MCP にこれらの権限を付与しない。
+Bootstrap を常駐 agent、self-hosted runner、独自 scheduler、pull updater、Ansible/SSH や汎用 IaC エンジンの代替実装、バックアップ・復元エンジンにしてはならない。第二の API/DB/運用台帳、設定同期用 Workflow、独自の認定機構は作らない。外部入力の登録は既存配備制御面に対する一時的な操作である。通常の Web Console と MCP にこれらの権限を付与しない。
 
 | 実行面 | 所有する責務 |
 | --- | --- |
 | オペレーター端末 | 最初の SSH 接続と host identity の確認、外部サービスのブラウザー認証・承認、Owner 本人の登録 |
-| 対象 VM の CLI | 観測、初期管理接続準備、各サービスの認証・設定、dispatch、結果の照合、再開 |
-| GitHub Actions | exact-source 認定、Environment 承認、release/配備制御、R4/R5/R6/R8 |
-| Ansible / systemd / Quadlet | VM 構成、秘密生成、DB/Auth、サービス、host lock、トランザクション |
-| Bootstrap（公式 cf・OpenTofu） | Codexia 固有の DNS、単一 Tunnel ingress、Access、空 Worker/route の所望状態。共有資源と既存 release を管理しない |
+| 対象 VM の Bootstrap | 環境確認、認定 Release の検証、実観測、Plan 提示、段階別の承認、共通 Deployment Engine の起動、結果の照合、再開 |
+| 共通 Deployment Engine | 判定・排他（host lock → State lock）・段階遷移・承認の再検証・checkpoint |
+| Ansible / systemd / Quadlet | VM 構成、秘密生成、DB/Auth、サービス、connector、host lock、トランザクション |
+| OpenTofu（公式 cf の短寿命 Token） | Codexia 固有の DNS、単一 Tunnel ingress、Access、空 Worker/route の所望状態。共有資源と既存 release を管理しない |
+| GitHub Actions（後続 R8） | exact-source 認定、release/配備制御。初回 R4〜R6 の前提ではない |
 | PostgreSQL / Better Auth / Web Console | アプリケーション状態、本人登録・認証、稼働後の操作 |
 | 独立復旧担当 | 復旧秘密、バックアップ保全と独立復元、既存データ復旧判断 |
 
 ```mermaid
 flowchart TD
     U["運用者端末: SSH + ブラウザー"] --> C["対象 VM: bootstrap run"]
-    C --> G["公式 GitHub App: 認証・対象 codexia 発見・Environment 設定"]
-    C --> T["Cloudflare: 公式 cf Device Flow / 単一 Tunnel"]
-    C --> F["Cloudflare: 既存 edge と資格情報"]
-    F --> I["公式 cf: 既存資源を照合・必要差分のみ承認後に適用"]
-    C --> P["GitHub Actions: preflight / protected dispatch"]
-    P --> A["Runner → Access Service Auth → Tunnel → pinned SSH → Ansible"]
+    C --> D["環境確認・認定 Release 検証・対象確認"]
+    C --> T["Cloudflare: 公式 cf Device Flow → 短寿命 Account API Token"]
+    T --> F["実観測 → 承認付き import/plan/apply（OpenTofu・pg State）"]
+    D --> E["共通 Deployment Engine: host lock → State lock"]
+    F --> E
+    E --> A["既存 Ansible: host/secrets/base → connector"]
     A --> V["対象 VM: DB / Auth / Quadlet"]
-    P --> W["通常 Frontend Worker"]
+    E --> W["R5: 認定 Frontend 初回公開（別承認）"]
     U --> O["通常 HTTPS /console/setup: Passkey"]
-    O --> H["CLI 外: 既存保護配備経路"]
-    H --> X
-    X["ACTIVE: Backend + Console"]
+    W --> G["R5: Owner 登録開始と暗号化 handoff（別承認）"]
+    O --> H["R6: Backend 有効化（別承認・承認ウィンドウ）"]
+    H --> X["ACTIVE: Backend + Console"]
     X --> B["Console 保全設定・独立復元受入"]
-    B --> R["ACCEPTED: 通常互換自動配備 R8"]
+    B --> R["ACCEPTED: 通常互換更新 R8"]
 ```
 <<<
 
@@ -72,11 +73,18 @@ TITLE: 2. 配布・起動・コマンドの契約
 [TEXT]
 MID: 1b4446130e628b5a5d50f366d31f1985
 STATEMENT: >>>
-対象は現行 IaC のサポート OS/CPU（Ubuntu 26.04 x86-64）である。Go 製バイナリの配布・自動タグ・Release 公開・`codexiactl` の各コマンドは Phase E で撤去済みであり、互換 CLI・wrapper・fallback は存在しない。正規の入口は `scripts/deployment/local/bootstrap.mjs`（`doctor`・`plan`・`run`）の一つだけで、環境確認、認定 Release の検証、実観測、Plan 提示、単一段階の承認、共通 Deployment Engine の実行は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-entry, ローカルBootstrap入口の実装契約] が所有する。
+対象は現行 IaC のサポート OS/CPU（Ubuntu 26.04 x86-64）である。Go 製バイナリの配布・自動タグ・Release 公開・旧CLIの各コマンドは Phase E で撤去済みであり、互換 CLI・wrapper・fallback は存在しない。正規の入口は `scripts/deployment/local/bootstrap.mjs`（`doctor`・`plan`・`run`）の一つだけで、環境確認、認定 Release の検証、実観測、Plan 提示、単一段階の承認、共通 Deployment Engine の実行は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-entry, ローカルBootstrap入口の実装契約] が所有する。
 
-運用者が信頼済みの手段で対象 VM へ SSH し、通常ユーザーとして起動する。配備対象は運用者が承認し認定 source と照合した repository ID・owner ID・Account/Zone・管理 hostname から決まり、GitHub App による対象発見（§4.1）は初回の前提としない。初回対話を無条件に自動承認する `--yes`・`--force`、任意 command 実行、秘密の command-line 引数、隠れた非対話モードは提供しない。非対話の承認は表示した digest に拘束した `--approve <gate>@<digest>` の完全一致だけである。ACTIVE と ACCEPTED は結果に区別して表示する。
+運用者が信頼済みの手段で対象 VM へ SSH し、通常ユーザーとして起動する。配備対象は運用者が承認し認定 source と照合した repository ID・owner ID・Account/Zone・管理 hostname から決まり、GitHub App による対象発見は初回の前提としない。対話を無条件に自動承認する `--yes`・`--force`、任意 command 実行、秘密の command-line 引数、隠れた非対話モードは提供しない。非対話の承認は表示した digest に拘束した `--approve <gate>@<digest>` の完全一致だけである。
 
-旧 CLI の `status`・`version`・`--json`・個別の終了コード体系は旧 CLI 固有であり、新実装を拘束しない。実装されていない機能を本節で要求せず、必要になった場合は新しい要件として別に定める。
+| 旧コマンドの意味 | 現行の対応 |
+| --- | --- |
+| `init`（観測→整備→初回導入。再実行が再開を兼ねる） | `run`: 承認した単一段階を実行。再実行は常に実観測から始まる |
+| `init --plan` | `plan`: 認定 Release 検証・実観測・Plan 提示まで。構成変更なし |
+| `doctor` | `doctor`: 読取りのみ。不足条件と次の操作を表示 |
+| `status`・`version`・`--json` | **未実装**。Phase E では追加せず、必要なら新しい要件として別に定める |
+
+**診断の意味契約（旧コマンド構文の撤去とは独立に維持する）:** 診断は読取りのみで、秘密・grant・OAuth code・認証用 URL の query・トークンレスポンスを含めない。結果は VERIFIED・FAILED・UNKNOWN・NOT_RUN を区別し、未観測・不明・到達不能を成功としない。不足条件には理由と次の具体的操作を示し、ACTIVE と ACCEPTED は区別する。終了コードは 0（要求した段階の成立）、1（失敗）、2（不足・承認待ちで安全停止）、3（不明）、130（中断）である。安定した reason code の型付き出力と機械可読の JSON は未実装であり、人が読む日本語の理由と次の操作で代替している。
 <<<
 
 [[/SECTION]]
@@ -89,15 +97,15 @@ TITLE: 2.2 ターミナル UX と対話の責務（正本）
 [TEXT]
 MID: 2561028f16661bab6003d3e7a5264e49
 STATEMENT: >>>
-Bootstrap は SSH の通常端末上で完結する、フォーム駆動のステップ型 TUI とする。対話フォームに [Huh v2](https://github.com/charmbracelet/huh)、表示・レイアウトに [Lip Gloss v2](https://github.com/charmbracelet/lipgloss) を採用する。採用版と依存管理は [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 依存選定規約] に従う。Bubble Tea は Huh の描画・入力基盤として利用する。各入力画面は Huh が所有し、工程全体は Lip Gloss による実行コマンド別の工程パネルで可視化する。別の常駐 TUI イベントループや配備状態機械を作らず、SSH scrollback を保持する。現行の少数のコマンド・フラグには既存 parser を維持し、汎用 CLI framework を導入しない。
+Bootstrap は SSH の通常端末上で完結する、ステップ型の対話とする。特定の TUI ライブラリを要求しない（旧Go実装が採用したフォーム・描画ライブラリの指定は廃止した）。工程全体は実行コマンド別の工程表示で可視化し、別の常駐イベントループや配備状態機械を作らず、SSH scrollback を保持する。現行の少数のコマンド・フラグには標準の引数解析を使い、汎用 CLI framework を導入しない。本節は技術非依存の UX 契約であり、各項目の充足は検証で判定する。実装されていない項目は未実装として記録し、Phase E では追加しない。
 
-対話・表示を一つの operator/presentation 境界に集約する。Huh は観測済みの非秘密候補の選択（§4.1 の複数 repo 等）、通常入力、非保護の確認フォームを所有し、Lip Gloss は工程見出し、選択対象、状態、差分、診断、完了表示を所有する。provider SDK、Workflow 制御、R0–R8 の判定、認可、排他、証跡・入力検証は既存制御面に留め、描画ライブラリの状態を成功・承認・配備結果の根拠にしない。入力の意味検証とエラー処理を表示に移さない。全フォームの正常・異常結果を既存の operator 契約に戻し、独自 UI を各 provider に散在させない。
+対話・承認・表示を一つの operator/presentation 境界に集約する。この境界は観測済みの非秘密候補の選択、通常入力、非保護の確認、工程見出し・状態・差分・診断・完了表示を所有する。Cloudflare との通信、段階遷移、認可、排他、証跡・入力検証は共通 Deployment Engine と OpenTofu に留め、描画や入力部品の状態を成功・承認・配備結果の根拠にしない。入力の意味検証とエラー処理を表示に移さない。全入力の正常・異常結果を既存の operator 契約に戻し、独自 UI を各 provider に散在させない。
 
-**対話入力の必須設計契約:** 人間に要求する情報は、外部から安全に観測・選択できないものに限る。インストーラーの本体・配備フロー・配布物・汎用テストへ特定利用者のGitHub owner、repository ID、Cloudflare account/zone、実ドメイン、個人メールを固定値として埋め込まない。対象値は認証済みproviderと承認済みRepository Variablesから取得し、テストには合成のexampleドメインと合成IDだけを使用する。ユーザーにはホスト名・公開鍵等の意味のある最小単位を入力させ、定数・既定プロトコル・固定スキームは制御面で導出する。選択可能な候補は観測値に基づく Huh Select を使う。各自由入力は Huh の Title/Description/Placeholder で入力するもの、形式、具体例、補完される値を明示し、Placeholder を値または同意とみなさない。Suggestions/DescriptionFunc 等は根拠ある候補・依存関係があるときのみ採用し、追加フレームワークや重複した入力状態管理は作らない。既存値は読取り専用で提示し、欠落した値だけ入力する。固定値を補った正規化後の設定と変更対象は書込み承認前に明示する。
+**対話入力の必須設計契約:** 人間に要求する情報は、外部から安全に観測・選択できないものに限る。インストーラーの本体・配備フロー・配布物・汎用テストへ特定利用者の GitHub owner、repository ID、Cloudflare account/zone、実ドメイン、個人メールを固定値として埋め込まない。対象値は運用者が承認し認定 source と照合した入力と、認証済み provider の実観測から取得し、テストには合成の example ドメインと合成 ID だけを使用する。ユーザーにはホスト名・公開鍵等の意味のある最小単位を入力させ、定数・既定プロトコル・固定スキームは制御面で導出する。選択可能な候補は観測値に基づく選択とする。各自由入力は入力するもの、形式、具体例、補完される値を明示し、プレースホルダを値または同意とみなさない。既存値は読取り専用で提示し、欠落した値だけ入力する。固定値を補った正規化後の設定と変更対象は書込み承認前に明示する。
 
-**入力種別と形式:** Repository Variable `CODEXIA_PUBLIC_ORIGIN` はフォーム上では公開DNSホスト名（例: `codexia.example.org`）を入力し、Bootstrapが固定の `https://` を加えて既存のcanonical HTTPS origin検証を行う。`https://`付きの完全なorigin入力も受理するが、`http://`、port、path、trailing slash等の不正な変更を自動修正しない。`CODEXIA_MANAGEMENT_HOSTNAME` はHTTPSスキームなしの独立したDNSホスト名（例: `ssh.example.org`）を入力する。Owner Setup Grantのage recipientはOwnerが独立に確認した `age1…` 形式の公開受信者鍵を正確に貼り付ける。鍵を推測・補完・変形しない。repo候補・SSH host key・Cloudflare policy・handoff方式は観測した候補を選択し、候補外や無選択を成功にしない。保護変更・秘密の表示は専用の既定拒否の明示承認、秘密入力は既存のecho無効TTY経路を使い、入力値・秘密をログに残さない。
+**入力種別と形式:** 公開 origin は HTTPS の canonical origin、管理 hostname は HTTPS スキームなしの独立した DNS ホスト名（例: `ssh.example.org`）とし、`http://`、port、path、trailing slash 等の不正な変更を自動修正しない。Owner Setup Grant の age recipient は Owner が独立に確認した `age1…` 形式の公開受信者鍵を正確に貼り付ける。鍵を推測・補完・変形しない。Account/Zone・SSH host key・Cloudflare policy・handoff 方式は観測した候補を選択し、候補外や無選択を成功にしない。保護変更・秘密の表示は専用の既定拒否の明示承認、秘密入力は echo 無効の TTY 経路を使い、入力値・秘密をログに残さない。
 
-**検証と退避:** Huh の各自由入力に既存のcanonical validatorを用いたフィールド検証を設定し、不正値はフォーム内で理由を示して再入力させる。フォームを完了した後も制御面で同じ意味検証と対象の再照合を維持し、UI検証だけを認可・保存の根拠にしない。`TERM=dumb` や小さいTTYのline modeでも期待形式と例を提示し、空欄・不正値の再入力または安全な中断を可能にする。Ctrl+C、端末切断、拒否では部分承認・部分設定を行わない。通常入力、貼付け、既存値、異常入力、キャンセル、TTY復元を既存PTY検証で確認する。
+**検証と退避:** 各自由入力に canonical validator によるフィールド検証を設定し、不正値は理由を示して再入力させる。入力完了後も制御面で同じ意味検証と対象の再照合を維持し、UI検証だけを認可・保存の根拠にしない。`TERM=dumb` や小さい TTY の行入力でも期待形式と例を提示し、空欄・不正値の再入力または安全な中断を可能にする。Ctrl+C、端末切断、拒否では部分承認・部分設定を行わない。通常入力、貼付け、既存値、異常入力、キャンセル、TTY 復元を検証で確認する。
 <<<
 
 [[SECTION]]
@@ -108,10 +116,12 @@ TITLE: 表示とガイド
 [TEXT]
 MID: c5ff9234b7069c25ed8a1dd8677f4985
 STATEMENT: >>>
-- §3 の操作と観測結果を唯一の進捗源とする。コマンド別に適用される工程を表示し、対象外は理由付き SKIPPED、未到達は NOT RUN とする。固定分母や番号飛びによって別の操作が同じ見出しに隠れないようにする。成功・阻害の表示には明示的な結果ラベルと semantic style を使用し、通常の読み取り・対象確認は既定 Cancel の Huh 選択を使用する。保護書込みの確認も Huh Confirm に統一し、既定 Cancel の明示肯定だけを承認とする。TERM=dumb 等の line mode では従来の既定 No の行入力に退避する。秘密入力は echo 無効の既存 TTY 経路を維持する。工程番号・名称、現在の作業、完了・待機・不足・失敗・未実行を明記する。成功の観測がない段階を完了色にしない。待機中は対象 run と承認先・待機理由を表示し、計測していない進捗率や完了時刻を表示しない。
-- 最初の認証・対象確定後は repository、branch、確認済み VM・origin を表示する。複数候補は Huh の選択メニューで完全修飾 repo 名と識別情報を表示し、選択後も §4.1 の対象確認を省略しない。変更前には対象、意図、差分、影響、必要な権限、任意の Environment 承認設定の有無を示す。
-- 診断・失敗は工程と観測した原因、影響、次に必要な具体的操作（設定箇所・公式 URL・不足権限・再実行コマンド・確認済み run link のうち該当するもの）を一緒に示す。既存値や事実が不明なら不明と表示する。一般的な失敗メッセージだけにしない。doctor/status の機械出力互換性と ACTIVE/ACCEPTED の区別を保持し、必要な追加フィールドは明示的に版管理する。
-- CLI 固有の共有 semantic style を定義する。Codexia の落ち着いた配色と明晰な階層を反映し、端末の明暗・色対応に応じて読みやすいアクセント、本文、補助、警告、エラーを使い分ける。Desktop Web の CSS・テーマ実装の共有は要求しない。状態と選択・フォーカスは色だけに依存させず、文字・記号・明示ラベルでも識別可能にする。狭幅・Unicode 幅・ASCII 端末でも情報を欠落させず折り返す。画面消去や別画面への常時切替を通常表示にせず、SSH の scrollback に非秘密の工程結果・修復案内を残す。
+- §3 の操作と観測結果を唯一の進捗源とする。コマンド別に適用される工程を表示し、対象外は理由付き SKIPPED、未到達は NOT RUN とする。固定分母や番号飛びによって別の操作が同じ見出しに隠れないようにする。成功・阻害の表示には明示的な結果ラベルを使用し、通常の読み取り・対象確認は既定 Cancel の選択を使用する。保護書込みの確認は既定 Cancel の明示肯定だけを承認とする。TERM=dumb 等では既定 No の行入力に退避する。秘密入力は echo 無効の TTY 経路を維持する。工程番号・名称、現在の作業、完了・待機・不足・失敗・未実行を明記する。成功の観測がない段階を完了表示にしない。待機中は対象と承認先・待機理由を表示し、計測していない進捗率や完了時刻を表示しない。
+- 最初の認証・対象確定後は repository、確認済み VM・origin を表示する。複数候補は完全修飾名と識別情報を表示して選択させ、選択後も §4.1 の対象確認を省略しない。変更前には対象、意図、差分、影響、必要な権限を示す。
+- 診断・失敗は工程と観測した原因、影響、次に必要な具体的操作（設定箇所・公式 URL・不足権限・再実行コマンドのうち該当するもの）を一緒に示す。既存値や事実が不明なら不明と表示する。一般的な失敗メッセージだけにしない。ACTIVE と ACCEPTED の区別を保持する。機械可読の診断出力は未実装であり、追加する場合は明示的に版管理する。
+- 状態と選択・フォーカスは色だけに依存させず、文字・記号・明示ラベルでも識別可能にする。狭幅・Unicode 幅・ASCII 端末でも情報を欠落させず折り返す。画面消去や別画面への常時切替を通常表示にせず、SSH の scrollback に非秘密の工程結果・修復案内を残す。Desktop Web の CSS・テーマ実装の共有は要求しない。
+
+進捗表示は実際の待機・観測処理に従属させる。表示側が副作用を実行する第二の worker や同一処理の並列 retry を作らず、待機終了・中断・エラー時は停止する。秘密入力・承認中に別描画処理が同じ TTY を読み書きしない。
 <<<
 
 [[/SECTION]]
@@ -124,21 +134,19 @@ TITLE: 端末とセキュリティ境界
 [TEXT]
 MID: fc83b051774c9d8ee5a6d4e7004d83a5
 STATEMENT: >>>
-SSH 上で独立に開いた controlling TTY (`/dev/tty`) を対話の入出力とする。Huh の input/output はその TTY に明示的に接続し、stdin や stdout の既定値に依存しない。`--json` の stdout は ANSI 制御列・対話・進捗表示・秘密を含まない機械可読出力だけとし、診断は既存 stderr 契約に従う。パイプ・リダイレクトは承認の代わりにならない。TTY が無ければ対話を要求する command は安全停止し、help/version は外部認証なしで実行できる。
+SSH 上の対話端末（controlling TTY）を対話の入出力とする。TTY が無ければ対話を要求するコマンドは安全停止し、パイプ・リダイレクトは承認の代わりにならない。機械可読出力を提供する場合、その stdout は ANSI 制御列・対話・進捗表示・秘密を含まず、診断は stderr に分離する（機械可読出力は現状未実装）。
 
-秘密入力、Owner Setup Grant の一度限りの表示、provider の認証 code の TTY 限定表示、保護操作の明示承認は安全な operator/TTY 経路を維持する。承認は対応 TTY では Huh Confirm、非対応端末では従来の既定 No の行入力を使用する。秘密を Huh の string 値・フォーム履歴・表示 model・clipboard・診断・JSON に渡さない。秘密入力は echo の完全無効化、入力長制限、byte slice の消去、端末設定復元を維持する。外部由来文字列は表示前に端末制御文字・escape sequence の注入を防止する。信頼済みの固定 style が生成する制御列と、外部入力を区別する。
+秘密入力、Owner Setup Grant の一度限りの表示、provider の認証 code の TTY 限定表示、保護操作の明示承認は安全な operator/TTY 経路を維持する。承認は既定 No の明示肯定とする。秘密を表示用の状態・履歴・clipboard・診断・機械出力に渡さない。秘密入力は echo の完全無効化、入力長制限、メモリ上の消去、端末設定復元を維持する。外部由来文字列は表示前に端末制御文字・escape sequence の注入を防止する。信頼済みの固定表示が生成する制御列と、外部入力を区別する。
 
-**共通表示契約:** provider・workflow 固有の平文出力を operator/presentation 境界で共通化する。Device Flow は provider 名・認証の目的・公式 verification URL（独立行、表示可能なら OSC 8、非対応ならそのままコピー可能な平文）・短い user code（独立した強調領域）・有効期限または実際に取得できた残時間・待機/取消状態を分離する。URL、hostname、code の途中に改行・空白・句読点を挿入しない。狭幅では自然な端末折返しまたは別のコピー可能な行とし、省略した URL をコピー対象にしない。公式 URL を検証し、端末制御文字を除去してから描画する。code は対話 TTY にだけ表示し、ログ/JSON/証跡には出さない。期限不明なら明記し、推測しない。UTC の証跡は維持し、表示は端末の時刻帯を明示する。
+**共通表示契約:** provider 固有の平文出力を operator/presentation 境界で共通化する。Device Flow は provider 名・認証の目的・公式 verification URL（独立行、非対応ならそのままコピー可能な平文）・短い user code（独立した強調領域）・有効期限または実際に取得できた残時間・待機/取消状態を分離する。URL、hostname、code の途中に改行・空白・句読点を挿入しない。狭幅では自然な端末折返しまたは別のコピー可能な行とし、省略した URL をコピー対象にしない。公式 URL を検証し、端末制御文字を除去してから描画する。code は対話 TTY にだけ表示し、ログ/証跡には出さない。期限不明なら明記し、推測しない。UTC の証跡は維持し、表示は端末の時刻帯を明示する。
 
-Huh のフォームに必須/任意、取得元、既存値、入力エラー、取消を表示する。Lip Gloss の共通部品は対象、ステップ、認証、差分、承認、進捗、障害、完了要約を所有する。枠や余白を統一し、色だけで意味を伝えない。内部 ID/SHA は通常画面では一意な短縮表記、詳細/JSON で完全値。承認対象、host fingerprint、曖昧な ID の照合には完全値を提示する。ユーザーの操作が必要な情報を先頭、内部の scope catalogue・Workflow path・排他実装名等を詳細へ置く。承認では対象・操作・影響・排他の必要性と期限/解放条件を先に表示する。既存排他制御を弱めない。
+承認フォームには必須/任意、取得元、既存値、入力エラー、取消を表示する。枠や余白を統一し、色だけで意味を伝えない。内部 ID/SHA は通常画面では一意な短縮表記、詳細では完全値。承認対象、host fingerprint、曖昧な ID の照合には完全値を提示する。ユーザーの操作が必要な情報を先頭、内部の scope catalogue・排他実装名等を詳細へ置く。承認では対象・操作・影響・排他の必要性と期限/解放条件を先に表示する。既存排他制御を弱めない。
 
-状態は VERIFIED（実証済み）、NOT CONFIGURED（存在しないことを確認）、CHANGE REQUIRED（差分あり）、PLANNED（未適用の具体的変更）、WAITING（承認/外部処理待ち）、BLOCKED（安全・技術上の継続不能）、FAILED（実行失敗）、UNKNOWN（観測不能）、SKIPPED（対象外）、NOT RUN（未実行）を区別する。計画と観測を混同しない。診断項目は対象・工程・安定した reason code・観測可能な expected/observed・影響・次の具体的操作・再開条件を同じ型付き結果から TUI/JSON に出す。Secret や token response を含めず、非公開値は存在/不一致のみ示す。独立した診断を前段失敗で打ち切らず、依存して観測不能な項目はその理由を表示する。末尾は現在の状態、変更済み/未変更/不明、次の操作を簡潔に示し、詳細に実 run link を付ける。
+状態は VERIFIED（実証済み）、FAILED（実行失敗）、UNKNOWN（観測不能）、NOT RUN（未実行）を最低限区別し、現行契約はこの 4 値である。さらに NOT CONFIGURED（存在しないことを確認）、CHANGE REQUIRED（差分あり）、PLANNED（未適用の具体的変更）、WAITING（承認/外部処理待ち）、BLOCKED（安全・技術上の継続不能）、SKIPPED（対象外）を区別する表示契約は旧設計から引き継ぐが、現行では一部のみ実装されている。計画と観測を混同しない。診断項目は対象・工程・理由・観測可能な expected/observed・影響・次の具体的操作・再開条件を示す（安定した reason code の型付き出力は未実装）。Secret や token response を含めず、非公開値は存在/不一致のみ示す。独立した診断を前段失敗で打ち切らず、依存して観測不能な項目はその理由を表示する。末尾は現在の状態、変更済み/未変更/不明、次の操作を簡潔に示す。
 
-保護操作は確認対象と差分を表示し、既存の明示肯定（既定 No）を取得した時だけ実行する。未選択・空入力・曖昧な入力・EOF・中断・タイムアウト・入力障害を承認に変換しない。GitHub Environment の Required reviewers と Prevent self-review は必須にしない。任意で設定されている場合はその承認を尊重し、端末フォームで代替しない。Huh の選択も正常に明示 submit された観測済み候補だけ受理し、終了時の既定値・未確定値では進めない。中断後に line mode へ切り替えて承認を再取得する等の暗黙の再試行を行わない。
+保護操作は確認対象と差分を表示し、既定 No の明示肯定を取得した時だけ実行する。未選択・空入力・曖昧な入力・EOF・中断・タイムアウト・入力障害を承認に変換しない。承認は対象の digest に拘束され、包括承認はない。選択も正常に明示 submit された観測済み候補だけ受理し、終了時の既定値・未確定値では進めない。中断後に入力方式を切り替えて承認を再取得する等の暗黙の再試行を行わない。
 
-通常の Huh フォームは `RunWithContext` を利用して既存 command の cancellation と結合する。Huh の組込み accessible mode は `Field.RunAccessible` のエラーを破棄する実装で、通常の context-aware 実行経路とも異なるため、配備 CLI では採用しない。`TERM=dumb`、描画非対応端末等では開始前に既存の context-aware な line mode を選択する。これは同じ意味契約の表示・入力方式であり、第二の配備経路ではない。`NO_COLOR` が設定された環境では色を出さず、非対話出力に cursor 操作を出さない。全 mode で正常終了、拒否、Ctrl+C、SIGTERM、SIGHUP、SSH 切断、エラーの terminal mode・cursor 復元と §2 の終了コードを維持する。端末復元のために provider operation や workflow dispatch を再実行しない。
-
-進捗表示は既存 context と実際の待機・観測処理に従属させる。spinner 等を利用しても、表示側が副作用を実行する第二の worker や同一処理の並列 retry を作らず、待機終了・中断・エラー時は停止する。秘密入力・承認中に別描画処理が同じ TTY を読み書きしない。
+入力は context（取消）と結合する。`TERM=dumb`、描画非対応端末等では開始前に行入力を選択する。これは同じ意味契約の表示・入力方式であり、第二の配備経路ではない。`NO_COLOR` が設定された環境では色を出さず、非対話出力に cursor 操作を出さない。全 mode で正常終了、拒否、Ctrl+C、SIGTERM、SIGHUP、SSH 切断、エラーの terminal mode・cursor 復元と §2 の終了コードを維持する。端末復元のために provider operation を再実行しない。
 <<<
 
 [[/SECTION]]
@@ -148,33 +156,32 @@ Huh のフォームに必須/任意、取得元、既存値、入力エラー、
 [[SECTION]]
 MID: da130cf87d0171abae20c131afa83be3
 UID: DOC-DEPLOYMENT-CODEXIACTL-3-init-の順序と状態遷移
-TITLE: 3. init の順序と状態遷移
+TITLE: 3. 初回配備の順序と状態遷移
 
 [TEXT]
 MID: ca309a68012bf3a351ef72b4f3a2229e
 STATEMENT: >>>
-操作の前に read-only で対象を確定し、外部変更の直前に意図・対象・差分を提示する。安全に並列できる読取り以外は次の順序を守る。step の成功をログの文字列や Workflow 全体の緑色から推定しない。CLI 内の step は配備 R 経路の第二定義ではなく、その入力準備と既存 operation の呼出しである。
+操作の前に read-only で対象を確定し、外部変更の直前に意図・対象・差分を提示する。安全に並列できる読取り以外は次の順序を守る。step の成功をログの文字列や Workflow 全体の緑色から推定しない。Bootstrap 内の step は配備 R 経路の第二定義ではなく、その入力準備と共通 Deployment Engine の呼出しである。各段階は新しい実観測から作った別の Plan と digest で承認し、R4 の承認で R5 を、R5 の承認で R6 を実行しない。実行後に次の段階が観測されても自動で続行せず、運用者が再度起動する。
 
 | 順番 | 操作と入力 | 成功・次への条件 |
 | --- | --- | --- |
-| 01 VM | 現在の SSH ユーザー、OS、CPU、時刻、sudo、既存 sshd の有効設定・公開 host key、既存 connector・公開ゲートの状態、既存 Codexia 資源の非破壊観測 | 対象 VM の同一性が確認でき、独立に認証した管理経路が残る。root・service account を bootstrap 管理者にしない |
-| 02 GitHub | §4.1 の Device Flow、公式 App installation とユーザーの権限の共通部分から `codexia` を発見し確認、owner/repo ID、main SHA、既存 Environment/protection、Variables/Secrets の名前、workflow と正本を取得 | 一意に承認された対象に固定。必要な権限・保護・現行 CLI 対応契約が成立。他の repo の入力・証跡を利用しない |
-| 03 配備設定・観測 | Repository Variables を取得し、未設定はフォームで入力（読取りコマンドは不足表示のみ）。§4.3 の公式 cf Device Flow で account/zone、Tunnel、Access、Worker/routes、既存資格と不足を観測 | 設定の候補・取得元・実観測を確定。まだ書込まない |
-| 04 変更計画・権限・安全確認 | create/update/reuse/no-op/blocked/unknown の具体的差分、取得済み scope と権限、独立 SSH host pin、既存公開と旧 writer を確認。必要な設定書込みと外部操作を承認する | 変更直前に対象、設定 identity、権限、公開遮断を再照合。plan はここで終了し一切の構成変更を行わない |
-| 05 管理接続・制御面登録 | 承認済み Repository Variables を登録・再読取りし、§4.2/4.3 の安全順序で専用 edge 資源、cloudflared、用途別資格を収束。§5 の GitHub 登録と bootstrap/runtime の鍵分離を実施 | DB/API 不在でも管理接続基盤が成立。公開は閉鎖。登録結果・実資源・鍵・保護を再照合。Secrets の存在は実接続の代用にしない |
-| 06 管理接続 / 候補認定 | Protected production bootstrap の `mode=preflight` を dispatch。main の認定済み Full Backend と互換 Frontend を既存証拠から選択可能であることを確認 | 管理 SSH / sudo / host pin の実証、認定 source・artifact が確定。欠落時は正規 CI を待つか認定を起動し、公開・証明を自作しない |
-| 07 R4 | fresh lifecycle Preflight（install, bootstrap）。対象と DB 意図を承認し、必要な場合のみ独立した DB 初期化承認を取得。既存 Bootstrap に Plan ID を渡す | R4 の実ジョブ成功、runtime SSH、DB/Auth の同一性を再観測 |
-| 08 R5 Frontend | fresh lifecycle Preflight（install, runtime）。既存 Frontend の初回公開を dispatch | 通常 Worker で認定 Frontend identity を確認 |
-| 09 R5 owner-setup | §4.4 の配送用公開鍵を確定。fresh lifecycle Preflight（install, bootstrap）。setup-only 起動と一回限り grant 発行を dispatch | 同一 origin、登録時の edge 保護、業務 API 拒否、暗号化 handoff を確認 |
-| 10 引き渡し・終了 | 通常端末のブラウザーで /console/setup を開く案内を表示し、一時認証を片付ける | 登録可能な状態を確認して終了。本人登録を待機しない |
+| 01 環境・VM | `doctor`: 現在の SSH ユーザー、OS、非 root、Node.js、Ansible、Podman、flock、State 資格・Unix Socket・状態ディレクトリ、既存の connector・公開ゲート・Codexia 資源の非破壊観測 | 対象 VM の同一性が確認でき、独立に認証した管理経路が残る。root・service account を bootstrap 管理者にしない |
+| 02 認定 Release・対象 | 署名付き Bootstrap Release の署名・sha256・repository/owner identity・Backend OCI digest・Frontend archive を検証し、作業ツリーが署名済み main と一致することを確認。運用者が承認した repository ID・owner ID・管理 hostname・Account/Zone を認定 source と照合 | 一意に承認された対象に固定。他の repo の入力・証跡を利用しない。不一致・欠損・未認定は副作用より前に拒否 |
+| 03 実観測 | 公式 cf の Device Flow で認証し、Account/Zone、Tunnel、Access、Worker/routes、既存資格と不足を読取り専用の Token で観測 | 既存資源の同定が複数・不明・別 ownership なら停止。不在と観測失敗を区別。まだ書込まない |
+| 04 Plan・承認 | create/update/reuse/no-op/blocked/unknown の具体的差分を提示。Cloudflare の採用・変更は対象と保存 Plan digest に拘束して承認 | `plan` はここで終了し一切の構成変更を行わない。変更直前に対象・権限・公開遮断を再照合 |
+| 05 R4 | (1) host・secrets・base（State用 DB・role まで）→ (2) Cloudflare 収束（OpenTofu の承認付き import/plan/apply）→ (3) connector 配置・readiness・公開経路の検証。各段は host lock の下で別取引 | DB/API 不在でも管理接続基盤が成立。公開は閉鎖。実資源・鍵・保護を再観測 |
+| 06 R5 Frontend | 認定 Frontend archive の初回公開（別承認） | 通常 Worker で認定 Frontend identity を確認 |
+| 07 R5 Owner 登録開始 | Owner の age 公開受信者鍵を確認し、Owner 登録を開始。grant を受信者宛の暗号化 handoff で引き渡す（別承認、受信者は Plan 承認に拘束） | 同一 origin、登録時の edge 保護、業務 API 拒否、暗号化 handoff を実観測で確認 |
+| 08 引き渡し | 通常端末のブラウザーで /console/setup を開く案内を表示し、一時認証を失効・消去する | 登録可能な状態を確認して終了。本人登録を待機しない |
+| 09 R6 | 実際に観測した Owner 登録済みの状態でのみ計画。承認ウィンドウを伴う Backend 有効化（別承認） | ACTIVE。ACCEPTED とは区別 |
 
-**計画契約:** `init` と `init --plan` は同じ観測・差分算出・安全判定を使う。plan は作成/変更/再利用/変更なし/停止/不明をリソース単位に提示し、未確認のものを確定計画にしない。read-only scope で得られない差分は理由と init での一括認証を示す。`doctor` は原因と修復先、`status` は現在の対象の状態を中心にし、過去の run の成功・失敗を現在の配備の成立/矛盾と推定しない。CLI は設定のためだけに source file の編集や PR を要求しない。
+**計画契約:** `plan` と `run` は同じ観測・差分算出・安全判定を使う。plan は作成/変更/再利用/変更なし/停止/不明をリソース単位に提示し、未確認のものを確定計画にしない。read-only scope で得られない差分は理由と run での認証を示す。`doctor` は原因と次の操作を示し、過去の run の成功・失敗を現在の配備の成立/矛盾と推定しない。Bootstrap は設定のためだけに source file の編集や PR を要求しない。
 
-**空の VM と復旧:** 新規 VM では Codexia 固有の helper/unit/connector/DB/API が存在しないのが正常。独立管理接続上で公開 listener・unit・旧 writer が存在しないことを観測し、製品到達が遮断されることを確認して管理基盤だけを準備できる。Ansible が後続の canonical gate を配備し、API 起動前にその永続閉鎖を証明する。未導入の gate helper を新規導入の前提にしない。既存・旧構成に gate がない場合は不在を閉鎖とみなさない。独立管理経路と既存の承認済み保全・遮断/復旧手順で旧公開を安全に止め、確認できない場合は具体的な復旧経路を提示して停止する。別 VM の connector が残る場合も同一 writer と製品到達を確認し、無断停止・削除・再初期化しない。初回の独立 SSH を runner の pinned SSH と Ansible 実疎通が成功するまで維持する。
+**空の VM と復旧:** 新規 VM では Codexia 固有の helper/unit/connector/DB/API が存在しないのが正常。独立管理接続上で公開 listener・unit・旧 writer が存在しないことを観測し、製品到達が遮断されることを確認して管理基盤だけを準備できる。Ansible が後続の canonical gate を配備し、API 起動前にその永続閉鎖を証明する。未導入の gate helper を新規導入の前提にしない。既存・旧構成に gate がない場合は不在を閉鎖とみなさない。独立管理経路と既存の承認済み保全・遮断/復旧手順で旧公開を安全に止め、確認できない場合は具体的な復旧経路を提示して停止する。別 VM の connector が残る場合も同一 writer と製品到達を確認し、無断停止・削除・再初期化しない。初回の独立 SSH を、実疎通が成功するまで維持する。
 
-以降の Owner 登録、R5 prepare-activation、R6 は CLI の実行範囲外であり、既存の保護配備経路が所有する。Owner 未登録のまま通常 Backend を起動してはならない。
+Owner 未登録のまま通常 Backend を起動してはならない。R6 は Owner 登録済みの観測を前提とする。
 
-R0（不明・不一致）、R1/R3（中断・復旧）、R2（restore）、R8（互換更新）は lifecycle の判定を尊重する。CLI は既存 DB の採用/削除や復元を新規 install と推定しない。既存データ・不明な host/DB/owner/transaction があれば該当保護経路への案内と証拠提示で停止する。新 VM への交換でも独立復旧受入の代わりに新規 Owner を発行しない。バックアップの実装変更を CLI の初回稼働条件にしない。
+R0（不明・不一致）、R1/R3（中断・復旧）、R2（restore）、R8（互換更新）は lifecycle の判定を尊重する。Bootstrap は既存 DB の採用/削除や復元を新規 install と推定しない。既存データ・不明な host/DB/owner/transaction・State 喪失があれば該当保護経路への案内と証拠提示で安全停止する。新 VM への交換でも独立復旧受入の代わりに新規 Owner を発行しない。バックアップの実装変更を初回稼働条件にしない。
 <<<
 
 [[/SECTION]]
@@ -192,9 +199,9 @@ TITLE: 4.0 共通契約
 [TEXT]
 MID: 233b1ee57450a9b1ba4d2e4a9abd625f
 STATEMENT: >>>
-Device Authorization Grant では CLI が VM から HTTPS で code を要求し、運用者が手元端末のブラウザーで provider の verification URL と短い user code を使って本人認証する。CLI は interval/slow_down/expiry/denial を守って token endpoint を poll する。**Device Flow には SSH ポート転送も VM 上のブラウザーも不要である。** ブラウザーを開けない VM で xdg-open 等の成功を要求しない。認証先の公式ドメイン、対象アカウント、意図する権限、期限を表示し、利用者の明示的な確認後に開始する。device_code、access/refresh token を表示・保存しない。短い user code の表示は当該 TTY のみに限定し、構造化ログには残さない。
+Device Authorization Grant では Bootstrap が VM から HTTPS で code を要求し、運用者が手元端末のブラウザーで provider の verification URL と短い user code を使って本人認証する。Bootstrap は interval/slow_down/expiry/denial を守る。**Device Flow には SSH ポート転送も VM 上のブラウザーも不要である。** ブラウザーを開けない VM で xdg-open 等の成功を要求しない。認証先の公式ドメイン、対象アカウント、意図する権限、期限を表示し、利用者の明示的な確認後に開始する。device_code、access/refresh token を表示・保存しない。短い user code の表示は当該 TTY のみに限定し、構造化ログには残さない。
 
-**必須:** 運用者の外部認証操作は手元端末のブラウザーでの本人認証・同意・必要な device code 入力だけとする。SSH ポートフォワーディング、別 SSH セッション、VM 側 OAuth callback listener、callback URL の転記、独自の認証ブローカー、公開 callback Worker/Tunnel、API Token の手動作成・貼付けは通常経路にも fallback にも採用しない。GitHub は既存公式 App の Device Flow、Cloudflare は Cloudflare 自身の公式 cf の Device Flow に限定する。拒否・期限切れ・必要権限不足・非対応は阻害条件を提示し無変更または既存の記録済み状態で安全停止する。Owner 登録は別途通常 production origin のブラウザーで行う。
+**必須:** 運用者の外部認証操作は手元端末のブラウザーでの本人認証・同意・必要な device code 入力だけとする。SSH ポートフォワーディング、別 SSH セッション、VM 側 OAuth callback listener、callback URL の転記、独自の認証ブローカー、公開 callback Worker/Tunnel、API Token の手動作成・貼付け、OAuth 内部資格の読取りは通常経路にも fallback にも採用しない。Cloudflare は公式 cf の Device Flow に限定する。GitHub による本人認証・対象発見は初回経路に含めない（§4.1）。拒否・期限切れ・必要権限不足・非対応は阻害条件を提示し無変更または既存の記録済み状態で安全停止する。Owner 登録は別途通常 production origin のブラウザーで行う。
 <<<
 
 [[/SECTION]]
@@ -202,12 +209,12 @@ Device Authorization Grant では CLI が VM から HTTPS で code を要求し�
 [[SECTION]]
 MID: 178ca7e823eba2990dd9ae77f9172ded
 UID: DOC-DEPLOYMENT-CODEXIACTL-41-github公式-app-による認証配備対象の発見
-TITLE: 4.1 GitHub（公式 App による認証・配備対象の発見）
+TITLE: 4.1 GitHub 非依存の対象発見（旧公式 App 前提の廃止）
 
 [TEXT]
 MID: d14699be1881ad0b09310d703be172e5
 STATEMENT: >>>
-配布元が事前登録した **一つの公開 Codexia GitHub App** を公式の利用者認証入口とする。第三者の個人アカウント・Organization にインストールできる Public App とし、Device Flow と有効期限付き user access token を有効にする。利用者は GitHub の公式 App インストール画面で `Only select repositories` を選び、自身の `codexia`（公式リポジトリまたは Fork 等）に委任する。App の公開 Client ID は秘密ではない。App private key/client secret、installation access token、PAT を CLI・Git・GitHub Actions の Secret に配布しない。公式 CLI は Device Flow の user access token を当該対話セッション内だけで使う。App が未準備、Client ID が未設定、認証が拒否・失効した場合は設定者・公式画面・不足条件を示して安全停止する。この対象発見契約では旧 fine-grained PAT 経路を廃止し、PAT・任意の OAuth App・手入力した repository で App の委任を迂回しない。公式 App の登録と権限付与は公式配布元の管理者が行い、利用者ごとに App を作成させない。
+初回配備（R4〜R6）の対象発見・設定・資格登録に GitHub App、GitHub の Repository Variables、Environment、Environment Secrets、Actions の dispatch を使わない。旧設計の「公式 GitHub App による対象発見」「Variables の書込み」「Environment への sealed secret 登録」は初回経路から除外された。GitHub の Repository Variables は後続の Actions（R8）の入力に限り、旧 `deploy/production.json` や独自の永続台帳を復活させない。対象の確定は §4.1 の下位節（対象の確定、権限・配備契約と認定の分離）に従う。GitHub App SDK を後続のActions経路に採用する場合は、独立した承認と実証を要する（Phase F 以降）。PAT・任意の OAuth App・手入力した repository で対象確認を迂回しない。
 <<<
 
 [[SECTION]]
@@ -218,16 +225,16 @@ TITLE: 対象発見と確認
 [TEXT]
 MID: 77f2aa47478cdcb4ffd64471279b09ac
 STATEMENT: >>>
-ローカルの VM 観測後、同じ公式 Device Flow で `init`、`init --plan`、`doctor`、`status` の対象を発見する。GitHub の認証済みユーザーと公式 App の user token を確認し、`GET /user/installations` と `GET /user/installations/{installation_id}/repositories` の全ページを取得する。App がアクセスできる全 repo ではなく、認証済みユーザーと App の両方がアクセスできる repo だけが対象である。停止中の installation、対象の委任・権限を実証できない repo、archived/disabled repo、名前が `codexia` でない repo は配備対象にしない。App のインストールは対象 repo に限定する方針を維持し、all-repositories の一括委任は対象選択の代わりとしない。候補の判定に公式 owner 名・既知の repository ID・`fork` フラグ・親 repo の固定値は使わない。リポジトリ名は候補のフィルターであって、配備の認可・契約適合を証明するものではない。
+対象は、運用者が指定し認定 source と照合した repository（owner/name）・repository ID・owner ID・管理 hostname・author policy ID・team 名と、認証済み Cloudflare の実観測から選択した Account/Zone の組として確定する。署名付き Bootstrap Release の repository/owner identity と一致しない対象は拒否する。候補の判定に公式 owner 名・既知の repository ID・`fork` フラグ・親 repo の固定値は使わない。リポジトリ名は候補のフィルターであって、配備の認可・契約適合を証明するものではない。
 
 | 候補 | 対話と次への条件 |
 | --- | --- |
-| 0 件 | 公式 App を対象 `codexia` にインストールし、認証したユーザーへ必要な権限を付与する手順・URLを示す。再観測するまで配備を開始しない。公式 repo に暗黙でフォールバックしない |
-| 1 件 | `owner/codexia`、owner/repository の数値 ID、installation、ユーザー、`main`、公開 origin、対象 VM を確認できる順に表示し、対象を明示確認する。無条件で書き込まない |
-| 複数件 | 重複を repository ID で排除し、完全修飾名と ID による一覧から対象を選択させる。入力は観測済み候補の選択に限定する。選択取消・一覧不完全・不明確な ID は安全停止 |
-| 再実行 | 同じ VM の既存 checkpoint の repository ID を再観測した候補と照合する。対象が消失、権限剥奪、所有者移転、改名、別 ID、候補の曖昧さがある場合は安全停止。既存 DB/設定/秘密/未解決 run を別 repo に自動移管しない |
+| Account/Zone が 0 件 | 必要な権限を持つ Cloudflare アカウント・Zone を用意する手順を示す。再観測するまで配備を開始しない |
+| 1 件 | 対象の owner/repository ID・Account/Zone・管理 hostname・公開 origin・対象 VM を確認できる順に表示し、明示確認する。無条件で書き込まない |
+| 複数件 | 重複を ID で排除し、完全修飾名と ID による一覧から対象を選択させる。入力は観測済み候補の選択に限定する。選択取消・一覧不完全・不明確な ID は安全停止 |
+| 再実行 | 既存の実観測（既存 Tunnel・State・Frontend・Owner）と照合する。対象が消失、権限剥奪、所有者移転、改名、別 ID、候補の曖昧さ、State 喪失がある場合は安全停止。既存 DB/設定/秘密/State を別対象へ自動移管しない |
 
-選択された一つの配備対象を、GitHub API が返す canonical owner/name、owner ID、repository ID、installation ID と保護された default branch `main` の組として扱う。認証・対象確認後に一つの不変の対象コンテキストとして CLI の全制御面に渡す。公式配布元自身を選んだ場合も例外分岐を設けない。名前だけで同一性を判定せず、変更直前の再観測で repo/owner/installation・権限・main SHA・protection を照合する。再開には既存の非秘密 checkpoint を利用し、read-only command はその保存・変更を行わない。別 repo の URL、Environment、run、artifact、secret、OIDC credential を同じ名前であることを理由に採用しない。
+選択された一つの配備対象は、認定 source と照合した canonical な owner/name、owner ID、repository ID と Account/Zone の組として扱い、認証・対象確認後に一つの不変の対象コンテキストとして共通 Deployment Engine へ渡す。公式配布元自身を選んだ場合も例外分岐を設けない。名前だけで同一性を判定せず、変更直前の再観測で対象・権限・認定 source を照合する。別 repo の URL、run、artifact、secret、OIDC credential を同じ名前であることを理由に採用しない。
 <<<
 
 [[/SECTION]]
@@ -240,21 +247,17 @@ TITLE: 権限・配備契約と認定の分離
 [TEXT]
 MID: 83a9cfa79deba6e46fe7f3c06a2acbff
 STATEMENT: >>>
-必要権限は repository の Metadata/Contents read、Variables read/write（Repository Variables。読取り操作は read のみ使用）、Actions read/write（dispatch・run 照合）、Environments read/write（環境 Variables/Secrets）、必要な場合のみ Administration write（Environment の新規作成・保護設定）。公開候補の証拠の読取りに必要な追加 read 権限は公式 endpoint 要件に従って明示する。user の権限と App の権限の積を実 API で検査し、対象 repo の必要操作が認可されなければ安全停止する。Environment の保護ルールを書き換えて承認を迂回しない。既存同等の保護設定が不足する場合は別の明示承認が必要であり、設定不能な plan では停止する。
+Cloudflare の必要権限は用途別の最小権限・有限期限の Account API Token（観測用の Read 系グループだけの role と、インフラ変更用の role）として [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-entry, ローカルBootstrap入口の実装契約] が定める。権限不足は広範な Token で回避せず、既存の権限を書き換えて承認を迂回しない。権限グループの必要十分性は Phase F の実受入項目（未検証）である。
 
-公式 CLI の release source と配備対象の main source は別の識別子である。公式バイナリは公式配布元の immutable Release と attestation により検証する。配備対象については、選択した repo の保護 main の exact SHA で、CLI が呼ぶ既存 Workflow・dispatch inputs・保護条件・証跡/構成 schema・route/identity/protocol の契約が公式 CLI Release の対応契約と一致することを検証する。従来の source/契約照合を維持し、配備固有の値は source の完全一致契約とは別の設定 identity として扱う。公式 repo と Fork の main SHA が同一である必要はない。Fork が自ら出す Verify 成功だけで未知・非互換の CLI 制御契約を受理しない。契約比較不能・不適合の場合は対応する公式 CLI Release または対応契約へ更新するよう案内し、書込み前に停止する。
+署名付き Bootstrap Release の発行元と配備対象の main source は別の識別子である。配備対象については、認定 source の exact SHA で、Bootstrap が呼ぶ既存の配備処理・保護条件・証跡/構成 schema・route/identity/protocol の契約が署名済み Release の対応契約と一致することを検証する。配備固有の値は source の完全一致契約とは別の設定 identity として扱う。公式 repo と Fork の main SHA が同一である必要はない。Fork が自ら出す Verify 成功だけで未知・非互換の制御契約を受理しない。契約比較不能・不適合の場合は対応する Release へ更新するよう案内し、書込み前に停止する。
 
-**配備設定の唯一の正本:** 選択 repo の GitHub Actions Repository Variables に `CODEXIA_PUBLIC_ORIGIN`（https の origin、path/query/fragment/port/userinfo なし）と `CODEXIA_MANAGEMENT_HOSTNAME`（別個の正規 DNS hostname）を置く。製品の callback、OAuth client IDs、scope、サービス UID/GID は環境入力ではなく exact-source の製品定数として管理する。既存 production.json は環境設定の正本として廃止し、製品定数は既存の責務に属する単一の versioned contract に移す。公式 repo のドメインを Fork や新規 repo の既定値にしない。Organization/Environment の同名設定による上書き・暗黙の fallback を認めない。Environment Variables は既存の対象識別・host pin・gate を保持し、Secrets は既存の用途別保護境界に限定する。導出する inventory/target JSON/証跡は入力の写しと binding であり第二正本ではない。
+**設定 identity と認定:** 設定の schema version、canonical 公開 origin・管理 hostname、repository/owner ID を正規化した決定的な digest に結合し、exact-source SHA とは別の必須入力とする。実行の開始時に運用者が承認した値を一度確定し、認定、Frontend artifact identity、Preflight、release/handoff、Ansible inventory、probe、Owner/RP ID と checkpoint に同じ設定 identity を伝播する。source SHA だけで現在の設定に適合するとは判定しない。昇格・公開・再開の直前に現在の値と証跡の digest を再照合し、変更・欠損・部分書込み・別 repo・同名変数の混入を拒否する。設定変更だけでも設定依存の build/認定を既存経路で再実行し、影響判定/キャッシュ/証跡再利用は設定 identity を入力閉包に含める。一般 PR の Verify は非本番の明示 fixture で実行できるが、その fixture の認定を本番配備証拠に転用しない。新しい常設 Workflow、別設定 DB、永続同期を作らない。
 
-init は repo 選択直後に Repository Variables の実値・存在・取得権限を確認する。既存値をフォームに表示し、欠落だけを入力させる。空欄/不正/403/観測不能/他階層から継承された値を区別する。未設定時の status/doctor/plan は読み取り専用の不足・予定を報告し、勝手に値を設定しない。初回の管理 hostname は利用者が確認できる提案値を提示してもよいが、明示承認前の既定確定は禁止する。候補は canonical validation と Cloudflare account/zone 所有・DNS衝突検査を通す。登録は公式 GitHub App user token の Variables write と利用者権限、既存設定排他、操作別承認を要し、書込み前再読取り・変更後再読取り・一致を確認する。複数 Variable の書込みは原子的でないため、部分失敗時は実状態を再観測し、設定集合が確定するまで配備を停止する。既存稼働/復旧対象の origin/hostname の変更は初回入力と区別し、Passkey RP ID、OAuth redirect/audience、DNS/Access、既存 owner、稼働中の release に影響するため、既存の保護保守・復旧契約で扱えることを証明できるまで拒否する。通常の設定確認・欠落補完は init/doctor の既存入口を使い、汎用 config editor や別 controller を追加しない。
+公開 origin・管理 hostname の変更は初回入力と区別する。既存稼働/復旧対象の origin/hostname の変更は、Passkey RP ID、OAuth redirect/audience、DNS/Access、既存 owner、稼働中の release に影響するため、既存の保護保守・復旧契約で扱えることを証明できるまで拒否する。GitHub の Repository Variables（`CODEXIA_PUBLIC_ORIGIN`・`CODEXIA_MANAGEMENT_HOSTNAME`）は後続の Actions の入力としてのみ位置づけ、Organization/Environment の同名設定による上書きや暗黙の fallback を認めない。製品の callback、OAuth client IDs、scope、サービス UID/GID は環境入力ではなく exact-source の製品定数として管理する。
 
-**設定 identity と認定:** 設定の schema version、canonical origin/management hostname、repository/owner ID を正規化した決定的な digest に結合し、exact-source SHA とは別の必須入力とする。保護された実行の開始時に選択 repo の明示された値を一度確定し、既存の認定、Frontend artifact identity、Preflight、release/handoff、protected target、Ansible inventory、probe、Owner/RP ID と checkpoint に同じ設定 identity を伝播する。source SHA だけで現在の設定に適合するとは判定しない。昇格・dispatch・公開・再開の直前に現在の authoritative values と証跡の digest を再照合し、変更・欠損・部分書込み・別 repo・同名変数の混入を拒否する。設定変更だけでも設定依存の build/認定を既存経路で再実行する。影響判定/キャッシュ/証跡再利用は設定 identity を入力閉包に含め、設定変更で古い proof を流用しない。一般 PR の Verify は実環境設定がなくても非本番の明示 fixture で実行できるが、その fixture の認定を本番配備証拠に転用しない。Workflow の vars を暗黙の precedence に委ねず、正しい repo scope の値と一致を検証し、同じ run 内で再解決しない。新しい常設 Workflow、別設定 DB、永続同期を作らない。
+**移行:** 既存環境では旧 source 値と現行の認定成果物/edge/host を運用者が確認し、同値を Bootstrap の承認付き入力で移す。既存設定が異なる場合は推測で上書きしない。移行時の読取りは移行証拠のためだけで、通常経路の fallback にしない。実環境の設定変更や資格登録は本設計の採用自体では承認されない。
 
-**移行:** 既存環境では旧 source 値と現行の認定成果物/edge/host を運用者が確認し、同値を Bootstrap の承認付き登録で移す。既存設定が異なる場合は推測で上書きしない。移行時の読取りは移行証拠のためだけで、通常経路の JSON fallback にしない。統合時に production.json の環境値、参照する全 build/CI/Workflow/Ansible/Bootstrap/検証・fixture と関連モデルを切り替え、旧 reader・互換分岐を削除する。実環境の設定変更や資格登録は本設計の採用自体では承認されない。
-
-対象の repo/owner ID と exact SHA は既存の認定・公開・配備全体の共通境界とする。Workflow の同一 repo/main 判定、API URL、run/job/attempt/artifact/attestation、GHCR namespace/digest、release、certificate、Ansible に渡す証拠、復旧・再開の binding には、選択 repo または実行時に検証した同じ GitHub repository context を使用する。公式リポジトリの固定 owner/ID、公式の product image、公式 origin、他 repo の成功 run を Fork の認定・配備対象に代用しない。公式の CLI 配布・開発者向け公開物など本来 upstream が所有する入口は配備入口と分離する。既存の exact-source certification、Environment/main 保護、GitHub の認定用 OIDC identity・SSH host pin、操作ごとの明示承認、host lock、R0–R8 の経路判定を弱めず、公式と Fork の二重実装、別 Workflow、別配備 controller、認定機構の追加を行わない。
-
-GitHub REST API から選択 repo の identity、default/main、Environment と保護、branch restriction、Variables、Secret の名前と更新時刻を列挙する。Secret の値は取得できない。GitHub の Environment public key で Libsodium 互換 sealed box を使い値を暗号化して登録する。GitHub token の権限不足や App 未承認を private credential のログ出力で解決しない。GitHub の管理 token は VM サービスや Actions の Secret に格納しない。Workflow は公式 dispatch API の run ID 応答を利用し、その ID の job/attempt/artifact を選択 repo に結びつけて照合する。既存版 API が ID を返さない場合は同じ操作の run を一意に同定できるまで読取りのみとし、時刻の近い別 run を採用しない。
+対象の repo/owner ID と exact SHA は既存の認定・公開・配備全体の共通境界とする。Workflow の同一 repo/main 判定、API URL、run/job/attempt/artifact/attestation、GHCR namespace/digest、release、certificate、Ansible に渡す証拠、復旧・再開の binding には、選択 repo または実行時に検証した同じ repository context を使用する。公式リポジトリの固定 owner/ID、公式の product image、公式 origin、他 repo の成功 run を Fork の認定・配備対象に代用しない。既存の exact-source certification、main 保護、認定用 OIDC identity・SSH host pin、操作ごとの明示承認、host lock、R0–R8 の経路判定を弱めず、公式と Fork の二重実装、別 Workflow、別配備 controller、認定機構の追加を行わない。
 <<<
 
 [[/SECTION]]
@@ -269,9 +272,9 @@ TITLE: 4.2 単一 Cloudflare Tunnel による管理接続
 [TEXT]
 MID: e3b2dd177ad6167aac6aaaf537c3d187
 STATEMENT: >>>
-移行後は [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, Deployment lifecycle] の単一 Tunnel 管理・公開分離契約を用いる。CLI は対象 VM の既存信頼済み SSH 接続を維持したまま、Cloudflare の account/zone/Tunnel ID、対象 repository identity、SSH 専用 hostname と Access app、公開済み ingress、host key を照合する。管理 hostname は認定 source の配備固有公開設定から取得し、DNS/TLS 証明書の適用範囲も検証する。任意 URL、他 repo の token、ssh-keyscan 単独、ホスト鍵検証無効化は不可。
+[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, Deployment lifecycle] の単一 Tunnel 管理・公開分離契約を用いる。Bootstrap は対象 VM の既存信頼済み SSH 接続を維持したまま、Cloudflare の account/zone/Tunnel ID、対象 repository identity、SSH 専用 hostname と Access app、公開済み ingress、host key を照合する。管理 hostname は運用者が承認し認定 source と照合した値から取得し、DNS/TLS 証明書の適用範囲も検証する。任意 URL、他 repo の token、ssh-keyscan 単独、ホスト鍵検証無効化は不可。
 
-管理用 hostname にだけ適用される専用 Service Auth を使う。bootstrap と production の Environment に別々の有効期限付き SSH 専用 Service Token と既存の別々の SSH Ed25519 key を登録する。製品用 identity probe の Service Token、Worker publication token、Tunnel connector token は SSH 認可に流用しない。Cloudflare Access は到達認可、OpenSSH は独立した host pin と利用者認証、既存 Environment 保護は実行主体の認可を所有する。同一 VM の管理 hostname と Access app は両 Environment の専用 Service Token を許可するため、Access だけで bootstrap と runtime の OS 利用者を分離できるとは扱わない。各 Environment の資格情報登録・使用を分離し、sshd の公開鍵と既存 sudo/rootless 制限が利用者権限を分離する。WIF と同等の secretless 認証を提供するとは扱わない。Runner の固定版 cloudflared の service token は子プロセスの環境変数で供給し、引数・ログに出さず、OpenSSH ProxyCommand を利用する。Ansible の実行主体・sudo/rootless 境界は従来どおり。WebSocket の切断に対する受入は §8 の実測で判定する。
+管理用 hostname にだけ適用される専用 Service Auth を使う。bootstrap と production は別々の有効期限付き SSH 専用 Service Token（OpenTofu の `service_token_purposes` の `ssh_bootstrap`・`ssh_production`）と既存の別々の SSH Ed25519 key を使う。製品用 identity probe の Service Token、Worker publication token、Tunnel connector token は SSH 認可に流用しない。Cloudflare Access は到達認可、OpenSSH は独立した host pin と利用者認証を所有する。同一 VM の管理 hostname と Access app は両用途の専用 Service Token を許可するため、Access だけで bootstrap と runtime の OS 利用者を分離できるとは扱わない。各用途の資格情報の登録・使用を分離し、sshd の公開鍵と既存 sudo/rootless 制限が利用者権限を分離する。後続の Actions 経路で Runner が使う Service Token の発行・import・rotation と Environment Secrets への登録・疎通・旧資格失効は R8 復旧時に実証する項目であり、初回 R4〜R6 の前提ではない。Runner の固定版 cloudflared の service token は子プロセスの環境変数で供給し、引数・ログに出さず、OpenSSH ProxyCommand を利用する。WebSocket の切断に対する受入は §8 の実測で判定する。
 
 Tailscale の導入、node、Tailnet 管理認証、WIF、ACL、TS_OAUTH_CLIENT_ID、旧接続 fallback は撤去対象。既存 VM の移行では、既に信頼された管理経路を新経路の実疎通確認まで維持し、対象専用の旧資格と設定を承認後に撤去する。他サービスの Tailnet や既存管理者接続を無断で変更しない。
 <<<
@@ -286,28 +289,25 @@ TITLE: 4.3 Cloudflare（管理認証、配備用資格、製品 Access を分離
 [TEXT]
 MID: 131559357b98e22b0012a2a668b39a11
 STATEMENT: >>>
-**採用決定:** Cloudflare 認証・API 操作は Cloudflare 公式 `cf` を一時アダプターとして利用し、`cf auth login --device --no-browser` による本人同意から必要な資格情報の自動発行・検証・GitHub 登録までを一貫して完了させる。自作 OAuth Client、Client ID の publisher variable、PKCE callback server、SSH local forwarding、手動 API Token template/input fallback を廃止する。第三者の Device Authorization Grant は公式非対応であり、公式 cf の対応 flow と混同しない。`cf` 1.0 RC は候補であり、未実測の API/flag/version を確定値にしない。固定された公式配布物の help、scope catalogue、実 grant、JSON schema を実サービス適格性試験で照合する。製品実装は試験と並行して進められる。
+**採用決定:** Cloudflare 認証・API 資格の発行は Cloudflare 公式 `cf`（固定版）を一時アダプターとして利用し、`cf auth login --device` による本人同意から、用途別・最小権限・有限期限の Account API Token の発行・検証・失効までを一貫して行う。Cloudflare 資源の作成・変更は OpenTofu と固定版 Provider が担い、Bootstrap は Cloudflare の独自 CRUD・State 管理・ロック・retry を持たない。自作 OAuth Client、PKCE callback server、SSH local forwarding、手動 API Token template/input fallback、OAuth 内部資格の読取りを採用しない。第三者の Device Authorization Grant は公式非対応であり、公式 cf の対応 flow と混同しない。`cf` は release candidate の例外採用であり、供給網検証が成立しなければ起動しない。固定された公式配布物の help、scope catalogue、実 grant、JSON schema を Phase F の実サービス適格性試験で照合する。
 
-`doctor` / `init --plan` / `status` は公式の read-only scopes のみで対象を観測する。`init` は GitHub と Cloudflare それぞれ正常系で一度だけ Device Flow を実行する。Cloudflare は対象の実差分が認証前には不明なため、初回配備の許可済み収束操作に必要な read/write scope の閉包を最初に提示・承認し、一括取得する。観測・資格情報発行・差分適用で同じ検証済み grant を再利用し、追加 Device Flow は行わない。取得した grant は変更承認を代替せず、用途別の限定資格、対象の照合と既存の操作承認・書込み guard を維持する。grant 不足は安全停止する。コマンドをまたぐ token cache や ambient credentials を作らない。新規 init の前に doctor/plan を要求しない。Account API Token の発行に公式の `account_api_tokens:create` と対象 account の API Token Provisioning 等の権限、発行する全 permission group を包含する grant が必要である。scope の具体的な名前は公式 cf の固定版が受理するものと実際の grant を照合して確定する。変更前に account、user authorization、token issuance interface、permission-group catalogue の名前/ID/scope/selectable、発行先 resource と grant を検証する。catalogue 未取得、権限不足、permission 名/スコープの不一致・複数候補、SDK/公式 cf schema 不適合、入力不正、ポリシー生成失敗を異なる reason code で報告する。読取りで証明できない発行権限は未検証として明示し、承認前の試験 token 発行で代用しない。承認後の実発行・用途別実アクセスで成立を証明する。権限不足を広範な token で回避しない。CLI 内部の OAuth token を抽出せず、公式 cf の公開コマンドの構造化出力だけを使用する。認証プロファイル・HOME・XDG・keyring の影響を隔離し、既存利用者の資格情報を読まず、既存環境変数由来の API token を継承しない。実行結果の秘密を TTY、引数、CI 出力、永続的な設定ファイルに出さない。公式 logout/revoke と一時領域の消去を正常・失敗・中断で確認する。
+`doctor` / `plan` は読取りのみの観測を行う。`run` は正常系で Device Flow を実行し、Account API Token の発行に公式の `account_api_tokens:create` と対象 account の権限、発行する全 permission group を包含する grant を要する。scope の具体的な名前は公式 cf の固定版が受理するものと実際の grant を照合して確定する。変更前に account、user authorization、token issuance interface、permission-group catalogue の名前/ID/scope/selectable、発行先 resource と grant を検証する。catalogue 未取得、権限不足、permission 名/スコープの不一致・複数候補、公式 cf schema 不適合、入力不正、ポリシー生成失敗を異なる理由で報告する。読取りで証明できない発行権限は未検証として明示し、承認前の試験 token 発行で代用しない。権限不足を広範な token で回避しない。認証プロファイル・HOME・XDG・keyring の影響を隔離し、既存利用者の資格情報を読まず、既存環境変数由来の API token を継承しない。OAuth 資格は tmpfs 限定の隔離領域だけに置く。実行結果の秘密を TTY、引数、CI 出力、永続的な設定ファイルに出さない。
 
 | 対象 | 公式 API / 責務 |
 | --- | --- |
-| Account API Token | `GET /accounts/{account_id}/tokens/permission_groups`、`POST /accounts/{account_id}/tokens`。既存の deployment-read と Worker publication を別々に自動発行し、scope・有限期限・metadata・実アクセスを検証。Read と一時観測は公式 cf の `workers-scripts.read` に対応する Workers Scripts Read を使用する（Cloudflare 公式仕様上の Workers Content Read-Only と同等の account-level 読取り権限）。Tunnel/Access/DNS/Routes read、publication は Workers Editor を維持。selectable の検証は省略しない |
-| Access Service Token | `POST /accounts/{account_id}/access/service_tokens`。製品 probe と bootstrap/production SSH 専用の有限期限付き token を用途別に発行し、作成時の Client ID/Secret を直接封印・登録。既存有効 token の無断失効や広範な policy 付与は禁止 |
-| Tunnel connector | `GET /accounts/{account_id}/cfd_tunnel/{tunnel_id}/token`。対象 account/zone/単一 Tunnel の一致を検証して取得。既存 connector token を無断 rotation しない |
-| GitHub | 既存 App で選択 repo の Environment public key を取得し、sealed box で該当 Secret を登録。read-back 不可の値は実アクセスで照合 |
+| Account API Token | `GET /accounts/{account_id}/tokens/permission_groups`、`POST /accounts/{account_id}/tokens`。用途別（観測用 Read・インフラ変更用）に発行し、scope・有限期限・metadata・実アクセスを検証。終了時に発行した全 Token を失効し、確認できないものは未知として報告する |
+| Access Service Token | OpenTofu が `service_token_purposes` に従い発行（初回は probe のみ）。資格は承認済み State の output だけから読み、画面・argv・環境変数・ファイルに出さない。State に output がない場合は無断で再発行せず停止し、承認付きのローテーションを案内する。既存有効 token の無断失効や広範な policy 付与は禁止 |
+| Tunnel connector | 承認済み State の output（`tunnel_token`）を 0600 の一時ファイル経由で Ansible の connector 段階へ渡す。既存 connector token を無断 rotation しない |
 
-Codexia 固有の Cloudflare edge 資源（単一 remotely managed Tunnel と ingress、製品・管理 hostname の DNS、Access application と専用 policy、空の通常 frontend Worker と routes）の唯一の構築・変更入口は Bootstrap の承認済み `run` とする。§4.1 の Repository Variables の設定 identity、認定 source の `deploy/cloudflare/ui-routes.json`、`identity-probes.json`、`public-protocol-paths.json` および本正本を所望状態とし、同じ契約から計画・適用・再観測を行う。Cloudflare の実状態が資源 ID の正本であり、独立 state backend や管理台帳は持たない。アカウント共通 IdP、共有 reusable Allow/Service Auth policy の規則、zone/WAF、他 repo/hostname の資源は account owner の所有のまま読み取り・照合のみを行う。共有 policy への attachment と専用 policy は区別する。通常 Worker の asset/version/deployment は既存 protected Frontend release の責務で、Bootstrap に移さない。
+Codexia 固有の Cloudflare edge 資源（単一 remotely managed Tunnel と ingress、製品・管理 hostname の DNS、Access application と専用 policy、空の通常 frontend Worker と routes）の唯一の構築・変更入口は、審査済み HCL による OpenTofu を承認付きで実行する Bootstrap の `run` とする。認定 source の `deploy/cloudflare/ui-routes.json`、`identity-probes.json`、`public-protocol-paths.json` を所望状態とし、同じ契約から実観測・計画・適用・再観測を行う。資源 ID の正本は Cloudflare の実状態であり、既存資源は実観測の後に承認付きの import で State に採用する。State は専用 PostgreSQL の pg Backend に暗号化して保持し（独立 State 台帳は持たない）、State 喪失・暗号化鍵喪失・同名/別 owner 候補・作成結果不明は同一 ID/AUD の採用または安全停止で扱う。アカウント共通 IdP、共有 reusable Allow/Service Auth policy の規則、zone/WAF、他 repo/hostname の資源は account owner の所有のまま読み取り・照合のみを行う。共有 policy への attachment と専用 policy は区別する。通常 Worker の asset/version/deployment は既存 protected Frontend release の責務で、Bootstrap に移さない。
 
-`doctor` / `init --plan` は変更を一切行わない。`init` は認定 source と owner/repo ID、account/zone、正確な hostname/path、既存 resource ID/AUD を照合し、必要な追加権限と具体的な差分を表示して本人の承認を得た後に公式 `cf` の公開コマンドを利用する。宣言された Codexia 専用 Access application と専用 policy は、既存内容に関わらず所望状態に一致させる。専用 policy は repository ID から導出した宣言名で識別して更新または作成し、既存 application に紐づく別 policy は専用 policy と誤認しない。対象 application の policy 関連付けは宣言内容に置換し、不要な関連付けだけを外す。宣言外の policy 本体と Service Token は変更・削除しない。対象の重複や所有先が特定できない場合は安全停止する。差分適用後は API 応答と独立した再読取り・実アクセスを確認する。Terraform state は非破壊の移管用証跡として秘密扱いで保全し、apply/destroy/import を新経路の前提または fallback にしない。既存 Tunnel/Access app/Worker の ID、AUD、既存 version と有効資格、他サービスの route を維持し、全面再作成しない。複数資源の変更は fail-closed の順序を守る。管理 DNS/ingress は専用 Access が有効な状態で接続し、製品の公開は独立 gate と既存 R5/R6/R8 admission に従う。OAuth/MCP Bypass は既存の exact-path のみ、runtime 受入後に限り有効化し、解除時は先に origin の Access JWT 検証を復帰する。Worker routes と scriptless exclusions は既存契約を維持する。
+`doctor` / `plan` は変更を一切行わない。`run` は認定 source と owner/repo ID、account/zone、正確な hostname/path、既存 resource ID/AUD を照合し、具体的な差分（秘密値は伏せる）を表示して本人の承認を得た後に OpenTofu を実行する。承認は対象と保存 Plan の digest に拘束し、lock 下の再計算で不一致なら何も適用しない。宣言された Codexia 専用 Access application と専用 policy は所望状態に一致させる。専用 policy は repository ID から導出した宣言名で識別し、既存 application に紐づく別 policy は専用 policy と誤認しない。対象 application の policy 関連付けは宣言内容に置換し、不要な関連付けだけを外す。宣言外の policy 本体と Service Token は変更・削除しない。対象の重複や所有先が特定できない場合は安全停止する。差分適用後は API 応答と独立した再読取り・実アクセスを確認する。既存 Tunnel/Access app/Worker の ID、AUD、既存 version と有効資格、他サービスの route を維持し、全面再作成しない。管理 DNS/ingress は専用 Access が有効な状態で接続し、製品の公開は独立 gate と既存 R5/R6/R8 admission に従う。OAuth/MCP Bypass は既存の exact-path のみ、runtime 受入後に限り有効化し、解除時は先に origin の Access JWT 検証を復帰する。Worker routes と scriptless exclusions は既存契約を維持する。
 
-統合移行では Terraform 管理資源の等価な実装と実サービス受入を行い、従来の Terraform 構成、provider lock、tfvars、初回 Worker version 用 module、Terraform を使う release/CI/検証・運用経路を撤去する。通常のリリースは既存 Wrangler を維持する。未配備 Worker の初回 version は既存 protected Frontend release が公式 Worker Versions/Assets API 等で未配備のまま作成し、認定資産・`_headers`/`_redirects`・tag・version ID・未配備状態を照合してから既存 admission で昇格する。初回 upload のための `wrangler deploy` による即時公開は不可。移行中の旧実装は未移行記録であり、第二の正規経路とはしない。固定 cf の schema、必要 grant、作成・更新・再実行の挙動、既存資源の ID/AUD 維持、拒否と中断後の再開、認定前に公開されない初回 version を対象 owner が承認した既存環境で検証する。別の検証用 account/zone/VM/repo は必須とせず、コード実装と実検証を反復してよい。未検証事項を合格にせず、統合実サービス受入・CI 認定が成功するまで正式公開しない。
+旧 Terraform CLI の構成・provider lock・tfvars・初回 Worker version 用 module、cf による独自構成収束、Terraform を使う旧 release/CI/検証・運用経路は Phase E までに撤去した。通常のリリースは既存 Wrangler を維持する。未配備 Worker の初回 version は既存 protected Frontend release が公式 Worker Versions/Assets API 等で未配備のまま作成し、認定資産・`_headers`/`_redirects`・tag・version ID・未配備状態を照合してから既存 admission で昇格する。初回 upload のための `wrangler deploy` による即時公開は不可。固定 cf の schema、必要 grant、作成・更新・再実行の挙動、既存資源の ID/AUD 維持、拒否と中断後の再開、認定前に公開されない初回 version は Phase F で対象 owner が承認した既存環境で検証する。未検証事項を合格にせず、統合実サービス受入・CI 認定が成功するまで正式公開しない。
 
-token 自動発行と policy 許可を両立するため、公式の `service_token_tag` selector による repository ID・用途・Environment を一つの tag value に結合した完全一致方式を先行適格性試験の候補とする。個別 tag の複数 Include による OR 認可で scope を広げない。管理 app は bootstrap と production の各完全一致値に限定し、製品 probe は別の値と policy に限定する。公式 cf 固定版の schema・scope と権限境界、別 repo/別用途 token の拒否を実証してから確定する。tag を作成・付替え可能な主体がその認可を与え得ることを考慮し、任意 token、account 共通タグ、any-valid-token、作者 Allow、Bypass を管理アプリに許可しない。本統合候補は用途別 tag の完全一致に統一し、明示 ID の併用・自動 fallback は設けない。別方式への変更は独立した承認と既存 release/preflight 検証との整合を要する。存在・一致・アクセスを実観測してから次へ進む。
+token 自動発行と policy 許可を両立するため、公式の `service_token_tag` selector による repository ID・用途を一つの tag value に結合した完全一致方式を用いる。個別 tag の複数 Include による OR 認可で scope を広げない。管理 app は bootstrap と production の各完全一致値に限定し、製品 probe は別の値と policy に限定する。tag を作成・付替え可能な主体がその認可を与え得ることを考慮し、任意 token、account 共通タグ、any-valid-token、作者 Allow、Bypass を管理アプリに許可しない。tag key は `codexia-scope` で、用途は `probe`・`ssh_bootstrap`・`ssh_production` である。複数 include による OR 拡大がないこと、別 repo/別用途 token の拒否、権限グループの必要十分性は Phase F の実受入で実証する。存在・一致・アクセスを実観測してから次へ進む。
 
-実装候補で使う tag key は `codexia-scope`。管理 policy は `repo-<repository-id>-ssh-codexia-bootstrap` と `repo-<repository-id>-ssh-codexia-production` の二つの完全一致値を受理する。製品 probe policy は `repo-<repository-id>-probe-codexia-production` のみを受理し、同じ製品 probe 資格を両保護 Environment に登録できる。管理 hostname は Repository Variable `CODEXIA_MANAGEMENT_HOSTNAME`、観測後の名前と policy ID は保護対象記録の `sshHostname` と `sshPolicyId` を用いる。
-
-既存 Secret が使用可能な場合は継続使用する。Secret 本体を再取得できない Service Token については、欠落した用途だけ新規 token を承認の下で発行・限定許可・実接続を確認して登録し、同じ目的の旧 token の廃止は新 token の動作確認後に限定する。失敗や応答喪失は既存の inventory と receipt を再観測して安全停止し、重複発行・手動 token 貼付けで成功扱いにしない。長命の広範な管理 token を GitHub や VM に残さない。Owner の本人認証は別の責務である。
+既存 Secret が使用可能な場合は継続使用する。Secret 本体を再取得できない Service Token については、欠落した用途だけ新規 token を承認の下で個別 rotation し、同じ目的の旧 token の廃止は新 token の動作確認後に限定する。失敗や応答喪失は既存の観測と State を再観測して安全停止し、重複発行・手動 token 貼付けで成功扱いにしない。長命の広範な管理 token を VM に残さない。Owner の本人認証は別の責務である。
 <<<
 
 [[/SECTION]]
@@ -320,11 +320,11 @@ TITLE: 4.4 Owner Passkey と暗号化 handoff
 [TEXT]
 MID: 9c4afc4a07cdc65b3bdd424e45af7b88
 STATEMENT: >>>
-R5 の既存 owner-setup grant と age 暗号化 handoff を利用し、CLI は grant を生成する第二経路を作らない。Owner の本人登録を代行しない。既存 Owner がいないことを lifecycle の観測で確認する。
+R5 の既存 owner-setup grant と age 暗号化 handoff を利用し、Bootstrap は grant を生成する第二経路を作らない。Owner の本人登録を代行しない。既存 Owner がいないことを実観測で確認する。
 
-原則として Owner の公開 age recipient を独立に確認して登録し、暗号化 handoff を信頼済み SSH セッションで Owner に配送する。Owner と配備運用者が同一で対象 VM を信頼することを明示確認した場合に限り、CLI は Go の age ライブラリで一時配送用鍵を当該プロセスに生成し、公開 recipient のみを GitHub に登録できる。秘密鍵はプロセス外・GitHub・ログ・artifact・恒久ファイルに出さない。R5 が成功した後、現行の service-owned `~/.local/state/codexia-deploy/owner-setup.age` を最小限の権限で読取り、既存の envelope の recipient と origin を検証して復号する。Owner が信頼済みのブラウザーに貼り付ける一度の TTY 表示以外に grant を出さない。URL query、shell history、clipboard 自動転送、CI 出力は禁止する。Owner が別人の場合は Owner の端末で復号し、CLI は暗号文のみを安全な既存配送経路で渡す。
+Owner の公開 age recipient を独立に確認して指定し、grant はその受信者宛に暗号化する。受信者は Plan 承認に拘束され、暗号化 handoff の実観測で完了を判定する。暗号化 handoff を信頼済みの SSH セッションで Owner に配送する。Owner と配備運用者が同一で対象 VM を信頼することを明示確認した場合に限り、一時配送用鍵を当該プロセスに生成してよいが、秘密鍵はプロセス外・ログ・artifact・恒久ファイルに出さない。R5 が成功した後、service-owned の `~/.local/state/codexia-deploy/owner-setup.age` を最小限の権限で読取り、既存の envelope の recipient と origin を検証して復号する。Owner が信頼済みのブラウザーに貼り付ける一度の TTY 表示以外に grant を出さない。URL query、shell history、clipboard 自動転送、CI 出力は禁止する。Owner が別人の場合は Owner の端末で復号し、Bootstrap は暗号文のみを安全な既存配送経路で渡す。
 
-一時鍵の喪失・grant 期限切れ・中断は、Owner 未登録を再確認して現行の承認済み reissue を使う。既存有効 grant の無断破棄・再発行を禁止する。独立 Owner recipient を利用すれば中断後も既存暗号文を復号できる。本人 Passkey 登録後の grant 無効化と clients の確定は既存認証・保護配備経路の責務であり、CLI は待機・確認しない。WebAuthn RP ID は通常 production origin のままであり、localhost や SSH callback を登録 origin に使わない。
+一時鍵の喪失・grant 期限切れ・中断は、Owner 未登録を再確認して現行の承認済み reissue を使う。既存有効 grant の無断破棄・再発行を禁止する。独立 Owner recipient を利用すれば中断後も既存暗号文を復号できる。本人 Passkey 登録後の grant 無効化と clients の確定は既存認証・保護配備経路の責務であり、Bootstrap は待機・確認しない。WebAuthn RP ID は通常 production origin のままであり、localhost や SSH callback を登録 origin に使わない。
 <<<
 
 [[/SECTION]]
@@ -334,32 +334,28 @@ R5 の既存 owner-setup grant と age 暗号化 handoff を利用し、CLI は 
 [[SECTION]]
 MID: 846904487c9a10e872a48cb6dbf8c21d
 UID: DOC-DEPLOYMENT-CODEXIACTL-5-入力の整備と-github-environment
-TITLE: 5. 入力の整備と GitHub Environment
+TITLE: 5. 入力の整備（VM ローカルと後続 Actions の区別）
 
 [TEXT]
 MID: 06e5285042c26b8c2de184b1b2810a38
 STATEMENT: >>>
-選択した repo の既存 `codexia-bootstrap` と `codexia-production` を使う。他 repo の Environment は参照・変更しない。以下は移行後の登録契約である。既存の意味・保護 Environment 名を維持し、不要な旧入力は実装とともに撤去する。共通値は同一の検証済み source から CLI が必要な保護 Environment に投影し、利用者による重複転記を廃止する。登録済み値を一律上書きしない。Secrets を repo-wide に昇格して権限を広げない。将来 Workflow が共通入力を一つの保護面で消費できるように変更するなら、不要になった入力は同じ変更で撤去する。設定同期スクリプトを新設しない。
+初回配備（R4〜R6）の入力は VM ローカルで完結し、GitHub Environment（`codexia-bootstrap`・`codexia-production`）の Variables/Secrets、Actions の Repository Variables、GitHub App は前提にしない。Bootstrap が GitHub Environment へ登録・投影する旧契約は廃止した。後続の R8 Actions が使う入力（Environment Secrets・SSH 専用 Service Token・known_hosts pin 等）の登録は R8 復旧時の別承認であり、初回の完了条件に含めない（Phase F）。
 
-| 正本・取得方法 | 既存 Variable / Secret 名 | 登録先・注意 |
+| 入力 | 正本・取得方法 | 備考 |
 | --- | --- | --- |
-| 確認済み SSH 専用 hostname、OpenSSH host key pin | V: CODEXIA_BOOTSTRAP_HOST / CODEXIA_DEPLOY_HOST、CODEXIA_BOOTSTRAP_SSH_KNOWN_HOSTS / CODEXIA_DEPLOY_SSH_KNOWN_HOSTS | bootstrap / production の各対応名。同一 VM を指す。同じ公開 pin を検証して投影 |
-| 独立した sudo 管理者 | V: CODEXIA_BOOTSTRAP_SSH_USER | bootstrap のみ。対象 UID、sudo -n、既存 SSH 接続を検証 |
-| bootstrap SSH Ed25519 identity | S: CODEXIA_BOOTSTRAP_SSH_PRIVATE_KEY | bootstrap のみ |
-| runtime SSH Ed25519 identity | S: CODEXIA_DEPLOY_SSH_PRIVATE_KEY | production のみ。R4 の既存 runtime identity stage が公開鍵を対象 service account に登録 |
-| 管理 SSH 専用 Access Service Token | S: CODEXIA_SSH_ACCESS_CLIENT_ID / CODEXIA_SSH_ACCESS_CLIENT_SECRET | bootstrap / production の各 Environment に用途を分離した token を自動発行・登録。製品 probe credential と共用しない |
-| Cloudflare account/zone/tunnel/policy IDs、teamName、public protocol 状態 | V: CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET | 両保護 Environment。公式観測から生成。Repository Variables の設定 identity と照合 |
-| 限定 Cloudflare read credential | S: CODEXIA_DEPLOYMENT_CLOUDFLARE_READ_TOKEN | 両保護 Environment |
-| CI Access probe identity | S: CODEXIA_ACCESS_CLIENT_ID / CODEXIA_ACCESS_CLIENT_SECRET | 両保護 Environment。author 権限を与えない |
-| 該当 remote-managed Tunnel | connector token を §4.3 の公式 API で自動取得 | 初回 Bootstrap が VM の基盤サービス専用の保護された credential として設置する。CI に connector の管理権限を配布せず、旧 `CODEXIA_TUNNEL_TOKEN` Environment input と Podman secret は同一移行で撤去 |
-| Worker publication の限定資格 | S: CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID（現行入力名） | production のみ。read token と分離 |
-| Owner 確認済み公開 recipient | V: CODEXIA_OWNER_SETUP_AGE_RECIPIENT | bootstrap のみ。R5 配送時に設定 |
-| 初回 operation 承認 | V: CODEXIA_BOOTSTRAP_ENABLED、CODEXIA_DATABASE_INITIALIZATION_APPROVED | bootstrap のみ。§6 の承認と範囲・時点を照合して設定 |
-| CLI 外の R6 operation 承認 | V: CODEXIA_INITIAL_INSTALL_APPROVED、CODEXIA_DATABASE_INITIALIZATION_APPROVED、CODEXIA_PUSH_DEPLOYMENT_ENABLED | production のみ。CLI は設定せず、既存保護配備経路が管理する |
+| 公開 origin・管理 hostname・対象 repository/owner ID | 運用者が承認し認定 source と照合した値（§4.1） | 設定 identity として全段へ伝播。稼働中の変更は拒否 |
+| Account/Zone・Tunnel・Access・Worker/routes | 公式 cf の Device Flow で認証した読取り観測（§4.3） | 観測できない値を推測・入力で補わない |
+| Cloudflare 資格 | 用途別・最小権限・有限期限の Account API Token（隔離領域・tmpfs、終了時失効） | 手動貼付・OAuth 内部資格の読取りは不可 |
+| State | PostgreSQL pg Backend（専用 DB/Role、暗号化、Unix Socket） | 独立した State 台帳を持たない |
+| Tunnel connector token | 承認済み State の output（`tunnel_token`）を 0600 の一時ファイル経由で Ansible connector 段階へ | 旧 `CODEXIA_TUNNEL_TOKEN` Environment input と Podman secret は撤去対象 |
+| probe Service Token | OpenTofu が発行し State output のみから読む | 画面・argv・環境変数・ファイルに出さない |
+| SSH host pin | 独立認証済みの SSH 接続または provider console の証拠と、VM 上の sshd 実効 host public key を照合 | ssh-keyscan 単独で信頼を確立しない |
+| Owner 公開 recipient | Owner が独立確認した `age1…` 公開受信者鍵（§4.4） | Plan 承認に拘束 |
+| DB/Auth/Better Auth/introspection secret | 既存 R4 の VM 上の生成・保管 | Bootstrap は値を持たない |
 
-V=Variable、S=Secret。現行 `CODEXIA_DEPLOYMENT_PRESERVATION` は既存データの保全/復旧経路で必要となる個別保護入力であり、純新規 install の必須入力ではない。DB admin/app/auth passwords、Better Auth secret、introspection secret 等は既存 R4 の VM 上の生成・保管に委譲する。S3/復号鍵・バックアップ executor 資格は CLI の登録入力に含めない。
+後続の R8 Actions のための Environment 入力（`CODEXIA_BOOTSTRAP_HOST`・`CODEXIA_DEPLOY_HOST`・`CODEXIA_*_SSH_KNOWN_HOSTS`・`CODEXIA_*_SSH_PRIVATE_KEY`・`CODEXIA_SSH_ACCESS_CLIENT_ID/SECRET`・`CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET`・`CODEXIA_DEPLOYMENT_CLOUDFLARE_READ_TOKEN`・`CODEXIA_ACCESS_CLIENT_ID/SECRET`・`CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_ACCOUNT_ID`・`CODEXIA_OWNER_SETUP_AGE_RECIPIENT` 等）は既存の保護 Workflow が読む名前であり、現行の Bootstrap は書込まない。これらの供給方法は R8/Phase F の課題として未解決である。現行 `CODEXIA_DEPLOYMENT_PRESERVATION` は既存データの保全/復旧経路の個別保護入力で、純新規 install の必須入力ではない。S3/復号鍵・バックアップ executor 資格は Bootstrap の入力に含めない。
 
-SSH host pin は既に独立認証された SSH 接続または provider console の証拠と、VM 上で取得する sshd の実効 host public key を照合する。ssh-keyscan だけで信頼を確立しない。CLI は bootstrap 管理者専用鍵と runtime 鍵を別々に扱う。既存 Secret がある場合は実接続を試し、有効なら継続利用する。新規鍵が必要なときだけ CSPRNG で生成し、適切な key type/format を既存 Workflow と照合する。bootstrap 管理者の authorized_keys には対象公開鍵のみを冪等に追加し、既存内容・permissions を保存する。runtime 公開鍵の配置は R4 に委譲する。private key は GitHub の対象 Environment public key で暗号化して送信し、ローカルの平文一時ファイルを原則として作らない。SSH 鍵を GitHub ユーザーアカウントのログイン鍵や repository deploy key として登録しない。
+SSH 鍵は bootstrap 管理者専用と runtime で別々に扱う。既存の鍵が実接続で有効なら継続利用し、新規鍵が必要な場合だけ CSPRNG で生成する。管理者の authorized_keys には対象公開鍵のみを冪等に追加し、既存内容・permissions を保存する。runtime 公開鍵の配置は R4 の既存 runtime identity stage に委譲する。private key を平文の一時ファイルに残さず、SSH 鍵を GitHub のログイン鍵や repository deploy key として登録しない。設定同期スクリプトを新設しない。
 <<<
 
 [[/SECTION]]
@@ -367,26 +363,27 @@ SSH host pin は既に独立認証された SSH 接続または provider console
 [[SECTION]]
 MID: 48fba77b3abdc1da3d295ee7ca44ef13
 UID: DOC-DEPLOYMENT-CODEXIACTL-6-workflow-dispatch承認再開契約
-TITLE: 6. Workflow dispatch・承認・再開契約
+TITLE: 6. 段階承認・再開契約（旧 Workflow dispatch の移管）
 
 [TEXT]
 MID: 7847f906eac1365fcd3af427adce9266
 STATEMENT: >>>
-初回はすべて選択 repo の `ref=main`。起動前に選択済み repository identity・App/user 権限・現行 main と承認対象 SHA が一致することを検査し、返った run の repository/head repository ID、head_sha、event、workflow path、attempt、必要な job/receipt/certified pair を同じ対象に照合する。動的な Run ID は CLI が扱い、ユーザーにはレビュー用のリンクと要約を表示する。新たな状態変更または main の変化・rerun の後は新しい lifecycle preflight を生成し、古い証拠を流用しない。
+初回配備の段階実行は、Bootstrap が共通 Deployment Engine を VM 内で直接起動する。旧設計の GitHub Workflow dispatch（`production-bootstrap.yml`・`production-preflight.yml`・`frontend-release.yml` への mode/approval_phrase 入力、run/attempt/job/receipt の照合、Environment の Required reviewers 待機）は初回経路から除外された。既存 Workflow は独立診断・復旧・後続 R8 のために維持され、初回の正常導入で運用者に別々の手動 dispatch を要求しない。
 
-| operation | dispatch workflow file | inputs（固定名） |
+| operation | 現行の起動 | 承認 |
 | --- | --- | --- |
-| 管理接続確認 | production-bootstrap.yml | mode=preflight |
-| 状態・候補観測 | production-preflight.yml | mode=lifecycle, intent=install, management=bootstrap または runtime。R6 は window_start/window_end（UTC ISO 8601） |
-| R4 | production-bootstrap.yml | mode=bootstrap, preflight_run_id, approval_phrase=BOOTSTRAP_CODEXIA, initialize_database=承認済みの真の DB 不在の場合のみ true |
-| R5 Frontend | frontend-release.yml | preflight_run_id, approval_phrase=PUBLISH_INITIAL_FRONTEND |
-| R5 grant | production-bootstrap.yml | mode=owner-setup, preflight_run_id, approval_phrase=OWNER_SETUP_CODEXIA |
+| 環境・状態の観測 | `doctor` / `plan`（変更なし） | 不要。`plan` は具体的差分の提示まで |
+| Cloudflare の採用・変更 | `run` の OpenTofu（`cloudflare-adopt`・`cloudflare-change`） | gate@digest（対象と保存 Plan の digest に拘束） |
+| R4 | `run`（host・secrets・base → Cloudflare 収束 → connector） | 別の gate@digest |
+| R5 Frontend | `run`（認定 Frontend archive の初回公開） | 別の gate@digest |
+| R5 Owner 登録開始 | `run`（grant の暗号化 handoff） | 別の gate@digest |
+| R6 | Owner 登録済みの観測後に `run` | 別の gate@digest・承認ウィンドウ |
 
-各 protected operation の内容・状態・計画の run link・candidate・対象・承認範囲を提示し、運用者の承認なしに approval phrase や gate を送らない。人間に固定文字列を転記させる必要はない。CLI が正規の承認 phrase を送る条件はその operation の明示承認である。Environment の Required reviewers と Prevent self-review は任意とし、単独運用を許可する。任意の reviewer が設定されている場合だけ GitHub の既存画面に案内して待機し、CLI は pending approval の自動承認 API を呼ばない。preflight のみでは書込み承認にならない。DB 初期化の承認を既存データの破棄承認と混同しない。時刻枠は運用者が選択・承認した UTC start/end として明示し、CLI は無期限の window を設定しない。
+承認は対話では表示した digest の先頭 8 桁の入力、非対話では `--approve <gate>@<digest>` の完全一致だけで、包括承認はない。人間に approval phrase の転記を要求せず、preflight のみでは書込み承認にならない。DB 初期化の承認を既存データの破棄承認と混同しない。時刻枠は運用者が選択・承認した UTC start/end として明示し、無期限の window を設定しない。
 
-HTTP 200/202、dispatch 成功、Workflow conclusion=success だけを配備成功としない。期待する実ジョブが skipped の場合は未実行と表示し、ライフサイクル状態と証拠を照合する。workflow/run/attempt の不一致、gate の期限切れ、取消し、失敗、候補変更時は停止して原因・リンクを提示する。read-only API poll は timeout・rate limit・retry-after・backoff を守る。作成・dispatch の応答喪失は当該 operation の照合を先に行い、自動再送しない。秘密の作成結果を失った場合も他 token を無制限に作らない。
+dispatch 成功・単一コマンドの終了コードや Workflow conclusion=success だけを配備成功としない。結果は `VERIFIED` / `FAILED` / `UNKNOWN` / `NOT_RUN` と実観測で報告し、終了コードは 0（成功）、1（失敗）、2（要対応）、3（不明）、130（中断）とする。期待する実ジョブが実行されなかった場合は未実行と表示する。gate の期限切れ・取消し・失敗・候補変更・承認と実状態の不一致時は停止して原因を提示する。応答喪失は当該 operation の実観測を先に行い、自動で再送しない。秘密の作成結果を失った場合も他 token を無制限に作らない。
 
-同時に複数の init が同一 VM を操作しないよう、ユーザー/対象単位のローカル排他を使い、実配備の排他は既存 Workflow queue と host lock に委譲する。再実行は外部実状態を正本として再観測する。VM 上に任意の非秘密 checkpoint（mode 0600、親 0700、atomic replace）を持てるが、それは repo ID、target fingerprint、main SHA、operation/run ID、作成済み resource ID、変更した gate の元値等の照合用に限定する。独立した DB や永続デーモンを設けない。checkpoint が無い・壊れた場合は再観測し、未知状態を fresh install と判断しない。異なる VM や repo の checkpoint を受理しない。
+同時実行は host lock → State lock の共通排他で防ぐ。再実行は外部実状態を正本として再観測し、収束済みの段階をスキップする。状態は永続台帳に持たない。旧設計の「VM 上の非秘密 checkpoint ファイル（0600）」は契約として維持しない。再開の根拠は実観測と共通エンジンの記録であり、独立した DB・永続デーモン・Bootstrap 専用の再開台帳を設けない。State 喪失・不明・別 VM/repo の状態は fresh install と推定せず、安全停止する。
 <<<
 
 [[/SECTION]]
@@ -399,11 +396,11 @@ TITLE: 7. 完了条件・継続配備・資格の片付け
 [TEXT]
 MID: b157c358c2d2c6fa212d953f4c2de679
 STATEMENT: >>>
-CLI の初回実行は通常 Frontend、登録専用 API、業務 API の拒否、Owner Setup Grant の安全な引き渡しを確認して終了する。ACTIVE とは報告しない。本人登録・ログインは通常端末のブラウザーで行い、以後の保護配備は CLI に依存しない。
+Bootstrap の初回実行は、通常 Frontend、登録専用 API、業務 API の拒否、Owner Setup Grant の安全な引き渡しまでを確認して終了する（R6 は別の承認・別の起動）。ACTIVE とは報告しない。本人登録・ログインは通常端末のブラウザーで行い、以後の保護配備は Bootstrap に依存しない。
 
-CLI 外の既存保護配備経路は R6 後、初回用 gate を解除し、必要なら GitHub の既存通常配備設定を安全側に戻す。R6 中だけ必要となる CODEXIA_PUSH_DEPLOYMENT_ENABLED は明示承認の作業枠内で扱う。通常 R8 に必要な保全・独立復元の受入を満たさない限り、初回終了後の通常 push は有効にしない。中断時は変更した gate と run の現在状態を再観測し、安全に停止させるか未解決として報告する。既存の正当に稼働中の production 設定を無断で無効化しない。常設 R8 は [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, Update flow] と [LINK: DOC-DEPLOYMENT-BACKUP, Backup] の受入を証拠で確認した後の別途明示承認で有効にする。再度 init を起動した場合、既存 Owner や ACTIVE/ACCEPTED を観測したら変更せず既存運用経路を案内する。CLI は R8 の自動実行に関与しない。
+R6 後に初回用 gate を解除し、通常配備設定は安全側に保つ。通常 R8 に必要な保全・独立復元の受入を満たさない限り、初回終了後の通常 push は有効にしない。中断時は変更した gate と State の現在状態を再観測し、安全に停止させるか未解決として報告する。既存の正当に稼働中の production 設定を無断で無効化しない。常設 R8 は [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, Update flow] と [LINK: DOC-DEPLOYMENT-BACKUP, Backup] の受入を証拠で確認した後の別途明示承認で有効にする。再度 `run` した際に既存 Owner や ACTIVE/ACCEPTED を観測したら変更せず既存運用経路を案内する。Bootstrap は R8 の自動実行に関与しない。
 
-provider 管理 token、device code、refresh token、age 一時鍵、生成中の private key は一時認証のためだけに使う。CLI 内の保持を最短化し、永続ファイルや command line、stdout/stderr の診断、JSON、shell history、CI artifacts、git に流さない。必要な公式 CLI の一時認証ディレクトリを隔離して権限を制限し、終了/中断時に CLI が生成したものを消去する。管理認証は可能な場合に失効またはログアウトし、既存利用者の認証・通常配備用資格・VM 内部秘密を削除しない。初回の独立管理者 SSH key は一時 bootstrap 権限として扱い、R6 成功後に bootstrap 無効化と、当該 CLI が作成した鍵の安全な撤去/再利用方針を運用者に提示する。復旧時に必要な独立管理経路を失わない。初回専用 Secret の廃止は明示承認と実接続確認後に限る。
+provider の認証 code、OAuth 資格、Account API Token、age 一時鍵、生成中の private key は一時認証のためだけに使い、保持を最短化する。永続ファイル、command line、stdout/stderr の診断、shell history、CI artifacts、git に流さない。cf の一時認証ディレクトリは隔離して権限を制限し、終了・中断時に生成物を消去、発行した Token は失効する。既存利用者の認証・通常配備用資格・VM 内部秘密を削除しない。初回の独立管理者 SSH key は一時 bootstrap 権限として扱い、R6 成功後に bootstrap 無効化と当該鍵の安全な撤去/再利用方針を運用者に提示する。復旧時に必要な独立管理経路を失わない。初回専用資格の廃止は明示承認と実接続確認後に限る。
 <<<
 
 [[/SECTION]]
@@ -416,30 +413,32 @@ TITLE: 8. 実装境界と受入
 [TEXT]
 MID: 096b117f38ddd66ec37f42d7b27020b5
 STATEMENT: >>>
-Node.js の標準 crypto/https、維持されている GitHub の公式または成熟 SDK と Cloudflare 公式 cf、Libsodium 互換 sealed box、age の既存実装を使う。CLI parser 等も [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 依存選定方針] に従う。protocol、暗号、SSH、IaC、DB/Backup を再実装しない。依存の採用・固定バージョンは実装 PR で公式機能と検証を示し register を更新する。CLI に必要な既存公式 GitHub App と cf/cloudflared の認証・配布・認定を実装受入に含める。独自 Cloudflare App は廃止する。新規の helper script、常駐 service、別 Workflow を追加して既存の手動運用を温存することを完成としない。既存 Workflow の個別操作を独立復旧/診断のために維持し、正常初回導入で要求していた管理画面転記や別々の手動 dispatch を CLI 経由に置き換える。
+Node.js の標準 crypto/https、Cloudflare 公式 `cf`（固定版）、OpenTofu と固定版 Provider、age、既存 Ansible を使う。依存は [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 依存選定方針] に従い、protocol・暗号・SSH・IaC・DB/Backup を再実装しない。依存の採用・固定バージョンは実装 PR で公式機能と検証を示し register を更新する。新規の helper script、常駐 service、別 Workflow を追加して既存の手動運用を温存することを完成としない。旧 Go 製 CLI のバイナリ配布、自動タグ付け、公開 Workflow、Go 依存は Phase E で撤去済みで、互換 CLI・wrapper・fallback を持たない。
 
-**実サービス適格性ゲート（統合受入の条件）:** 既存正本を修正しただけでは旧 v0.1.6 を受入済みにしない。公式 cf の固定候補版・runtime、実 Device Flow（追加ターミナル・SSH 転送なし）、必要 scope の実 grant、Account API Token 発行と権限/metadata/実アクセス、Access Service Token の自動発行・限定許可、Tunnel token 取得、保護された GitHub Environment への実 sealed secret 登録・利用・失効を、対象 owner が明示承認した Cloudflare account/zone、対象 repo/Environment、対応 VM で実証する。製品認証実装はこの試験に先行できる。既存の本番予定環境を適格性試験の対象にできる。試験資格と既存資格を識別し、既存の有効資格・承認・保護を維持したまま、試験で発行・登録した資格の失効を確認する。管理経路の適格性は Deployment lifecycle の独立ゲートとして並行検証できる。公開仕様の確認、SDK の存在、mock、fixture、ローカルプロキシ試行は実サービス合格を意味しない。実証できないときは適格性を未成立と記録し、統合受入・正式公開を保留する。
+**実サービス適格性ゲート（統合受入の条件）:** 本書と実装コードの存在は受入済みを意味しない。公式 cf の固定候補版・runtime、実 Device Flow（追加ターミナル・SSH 転送なし）、必要 scope の実 grant、Account API Token 発行と権限/metadata/実アクセス、Access Service Token の自動発行・限定許可、Tunnel token の State output 取得を、対象 owner が明示承認した Cloudflare account/zone と対応 VM で実証する。試験資格と既存資格を識別し、既存の有効資格・承認・保護を維持したまま、試験で発行した資格の失効を確認する。公開仕様の確認、SDK の存在、mock、fixture、ローカルプロキシ試行は実サービス合格を意味しない。実証できないときは適格性を未成立と記録し、統合受入・正式公開を保留する。これらは Phase F の未検証項目であり、Phase E の完了で合格にしない。
 
-**統合受入・リリース:** 以下を対象 owner が明示承認した実環境で実証する。適格性を実証した既存環境を統合受入にも使用できる。各系統の実サービス適格性と、実装を統合した候補の受入証拠をそれぞれ記録し、統合受入の成功後に正式運用へ移行する。対象バージョン・source SHA・実行主体・scope・対象を結合した秘匿済み実行証拠を既存 PR/認定 artifact に残す。新しい常設 Workflow、受入台帳、管理サービスを作らない。旧 Go 製 CLI の自動タグ付けと公開 Workflow は撤去済みであり、現在の exact-source Verify、認定、署名・照合ゲートを維持する。Release 発行やCI成功を実サービス適格性、統合受入、配備完了の証拠として扱わない。設計PR自体は文書・関連モデル・既存検証の合格をもって統合可能とし、製品の実サービス適格性・統合受入とは区別する。未受入の変更に対する本番適用と新しい権限付与は従来の保護と操作承認に従い、独立した release controller や手動採番経路を追加しない。
+**統合受入・リリース:** 上記を対象 owner が明示承認した実環境で実証し、各系統の実サービス適格性と統合した候補の受入証拠をそれぞれ記録して、成功後に正式運用へ移行する。対象バージョン・source SHA・実行主体・scope・対象を結合した秘匿済み実行証拠を既存 PR/認定 artifact に残す。新しい常設 Workflow、受入台帳、管理サービスを作らない。Release 発行や CI 成功を実サービス適格性、統合受入、配備完了の証拠として扱わない。
 
-| ID | 必須証明 |
-| --- | --- |
-| CLI-01 | 認定バイナリを SSH のみの新規 VM で取得・実行。Go/Node/Ansible/Terraform の事前導入や利用者の追加コマンドを要求せず、公式 cf runtime の一時準備・清掃を実証し、既存 SSH を失わない |
-| CLI-02 | GitHub App と公式 cf Device Flow の実ブラウザー認証（正常系では各1回）、必要 scope の一括取得と API Token/Access Service Token の実自動発行・検証・GitHub 登録、SSH 転送・callback listener・手動 token 入力の不在を証明。拒否・期限・権限不足・誤 account・中断時は安全停止し資格を残さない |
-| CLI-03 | 既存 production の値を維持し、不足 bootstrap 入力を整備。Secrets 読み出し不可、鍵分離、pin、既存 Token の保持、保護 Environment、provider token の分離、実 runner SSH/probe を確認 |
-| CLI-04 | 新規 install で 06–09 の既存 Workflow を順番に起動し、毎回 fresh preflight と同じ source/実ジョブを照合。Grant 引き渡しで終了し、Owner 登録を待たず、R6 を起動しない。skipped / stale main / denied approvals を成功にしない |
-| CLI-05 | R4/R5 の各境界で切断/中断/応答喪失から再開。既存 owner/DB/有効鍵/資格を再生成しない。二重 dispatch、別 VM、未知 DB、既存 writer、失われた age handoff を安全に処理 |
-| CLI-06 | CLI 終了後に管理 token/一時鍵が残らず、通常配備が CLI 非依存。保全未受入で R8 が停止し、独立受入後は既存の compatible update が実際に成功 |
-| CLI-07 | plan/status/doctor は構成を変更せず、JSON/log に秘密がない。失敗した実ステップ・不足する権限・対象 run を表示し、不明状態を成功としない |
-| CLI-08 | リポジトリと運用入口を照合し、CLI と重複する設定同期・手作業だけの通常経路を除去。Bootstrap/cf、Ansible/Actions/認定/復旧の正本が二重化されず、旧 Terraform 実装と依存が撤去されている |
-| CLI-09 | 同じ公式バイナリと公式 App で公式 repo および他の個人/Organization の `codexia` を検出し、対象を選択して初回導入を完走する。0/1/複数候補、全ページ取得、取消・停止中 installation・非対象名・権限不足・未設定 App・別 repo checkpoint・別 repo からの証跡を検証。PAT や任意 URL での迂回は不可 |
-| CLI-10 | 配備対象ごとに owner/repo ID、Environment、公開 origin、管理 hostname、Access app・credential、host pin、証跡と product image を一貫して分離。不適合契約・別 repo/用途の token・誤った Environment への資格登録/使用・古い証拠・改名/移転・別 repo への書込みを拒否する。管理 Access app が同一 VM の両 Environment token を受理することと、OS 利用者の鍵・権限の分離を独立に検証する。公式 CLI の配布主体と対象 repo の product publication を分離し、Fork で公式 CLI の自動発行を行わない。実 GitHub App/Fork/VM での受入と既存公式 repo の回帰確認は模擬 API/CI と区別する |
-| CLI-12 | 公式 repo と未設定 Fork の Repository Variables、片側欠落・不正・権限不足・競合/部分書込・同名上書き・稼働中変更拒否を確認。設定変更後の古い artifact/Preflight/証跡/キャッシュを拒否し、同一 SHA の新設定で既存経路による再認定が成立。旧 production.json の環境値・reader が残らない |
-| CLI-13 | 空 VM + 空 edge、空 VM + 既存 edge、旧構成、正常稼働、各中断/応答喪失を区別し、実観測に基づく plan と init が一致。ゲート循環なし、旧 writer/未知状態の無断公開・破壊なし。init 単独で R5 grant handoff まで実サービス受入、別途既存 R6/ACCEPTED を実証 |
-| CLI-14 | GitHub/Cloudflare の正常認証回数と再認証理由、URL/code/期限の独立表示・コピー、80/120/160 桁と既存狭幅、plan の具体的差分、独立診断継続、権限 catalogue 不一致の具体的理由、対象別 workflow 状態と過去履歴の分離を PTY/実 API fixture と実サービスで確認 |
-| CLI-11 | §2.2 の対話・表示契約を Huh/Lip Gloss の実ビルドと隔離した PTY/SSH で実証する。40/80 桁等の狭幅と resize、明暗・NO_COLOR・TERM=dumb/line mode、候補選択/取消/EOF/不正入力、既定 No、Ctrl+C/SIGTERM/SIGHUP/SSH 切断、terminal mode/cursor の復元、stdin/stdout redirect・JSON 分離、制御文字注入、秘密・grant・code の秘匿と明示承認前の無変更を確認する。既存 CLI の受入と同じ control/exit semantics を保ち、描画 snapshot や模擬 HTTP だけで実端末を合格としない |
+旧 CLI の受入 ID（CLI-xx）は、意味を保存するため現行の検証への対応とともに維持する。「検証」欄が「Phase F」のものは実環境で未検証である。
 
-本書は規範的な設計・受入契約であり、CLI の実装、公式 App の設定、配備が完了したことを示すものではない。実装の受入は上記証拠をもって判定する。
+| ID | 必須証明（現行契約での読み替え） | 現行の検証 |
+| --- | --- | --- |
+| CLI-01 | 署名付き Release を SSH のみの新規 VM で取得・実行できる。Node/Ansible/OpenTofu 等の事前導入を前提とせず（固定配布物は供給検証して一時準備・清掃）、既存 SSH を失わない | `bootstrap.test.mjs`・`toolchain`/`cf-runtime` の供給検証（単体）。新規 VM は Phase F |
+| CLI-02 | 公式 cf Device Flow の実ブラウザー認証（正常系で 1 回）、必要 scope の取得と Account API Token の実発行・検証・失効、SSH 転送・callback listener・手動 token 入力の不在。拒否・期限・権限不足・誤 account・中断時は安全停止し資格を残さない | `cloudflare-session` の単体。実 Cloudflare は Phase F |
+| CLI-03 | 既存 production の値を維持し、不足入力を整備。Secrets 読み出し不可、鍵分離、host pin、既存 Token の保持、provider token の分離、実 SSH/probe | 初回は GitHub Environment 登録を前提にしない（§5）。R8 の Environment 供給は Phase F |
+| CLI-04 | 新規 install で R4→R5→R5 Owner 登録開始の段階を順に実行し、毎回新しい観測と digest の承認を使う。Grant 引き渡しで終了し、Owner 登録を待たず R6 を起動しない。未実行・古い観測・拒否された承認を成功にしない | `approvals`/`session` の単体、段階承認の回帰。実 VM は Phase F |
+| CLI-05 | R4/R5 の各境界で切断/中断/応答喪失から再開。既存 owner/DB/有効鍵/資格を再生成しない。二重実行、別 VM、未知 DB、既存 writer、失われた age handoff を安全に処理 | host lock/State lock と再観測の単体。実中断は Phase F |
+| CLI-06 | 終了後に管理 token/一時鍵が残らず、通常配備が Bootstrap 非依存。保全未受入で R8 が停止し、独立受入後は既存の compatible update が成功 | 単体（残存検査）。R8 の実受入は Phase F |
+| CLI-07 | `plan`/`doctor` は構成を変更せず、ログに秘密がない。失敗した実ステップ・不足する権限を表示し、不明状態を成功としない。機械可読 JSON・`status`・`version` は旧 CLI 固有で未実装 | `bootstrap.test.mjs` の doctor/plan |
+| CLI-08 | 運用入口を照合し、Bootstrap と重複する設定同期・手作業だけの通常経路を除去。Bootstrap/OpenTofu、Ansible、認定、復旧の正本が二重化されず、旧 Terraform・旧 Go CLI の実装と依存が撤去されている | Phase E の残存参照スキャンと impact/contract テスト |
+| CLI-09 | 公式 repo および他の個人/Organization の `codexia` を対象として検出・選択し初回導入を完走する。0/1/複数候補、取消・非対象名・権限不足・別 repo の状態・別 repo からの証跡を検証。PAT や任意 URL での迂回は不可。GitHub App 前提は廃止（§4.1）で、対象は Cloudflare 実観測と運用者承認の組で確定する | 対象確定の単体。実 Fork/VM は Phase F |
+| CLI-10 | 配備対象ごとに owner/repo ID、公開 origin、管理 hostname、Access app・credential、host pin、証跡と product image を一貫して分離。不適合契約・別 repo/用途の token・古い証拠・改名/移転・別 repo への書込みを拒否。管理 Access app が両用途 token を受理することと OS 利用者の鍵・権限の分離を独立に検証 | 単体・契約検査。実環境は Phase F |
+| CLI-12 | 設定 identity（公開 origin・管理 hostname・repo/owner ID）の片側欠落・不正・競合・稼働中変更拒否を確認。設定変更後の古い artifact/Preflight/証跡/キャッシュを拒否し、同一 SHA の新設定で既存経路による再認定が成立。旧 production.json の環境値・reader が残らない。Actions が読む `CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET` 等の供給は未解決 | 単体・`deployment-config`。Actions 入力は Phase F/R8 |
+| CLI-13 | 空 VM + 空 edge、空 VM + 既存 edge、旧構成、正常稼働、各中断/応答喪失を区別し、実観測に基づく plan と run が一致。ゲート循環なし、旧 writer/未知状態の無断公開・破壊なし。run 単独で R5 grant handoff まで実サービス受入、別途 R6/ACCEPTED を実証 | 単体。実受入は Phase F |
+| CLI-14 | Cloudflare の正常認証回数と再認証理由、URL/code/期限の独立表示・コピー、80/120/160 桁と既存狭幅、plan の具体的差分、独立診断継続、権限 catalogue 不一致の具体的理由を PTY/実 API fixture と実サービスで確認 | 表示の単体。実 PTY/実 API は Phase F |
+| CLI-11 | §2.2 の対話・表示契約（技術非依存）を隔離した PTY/SSH で実証する。40/80 桁等の狭幅と resize、明暗・NO_COLOR・TERM=dumb/line mode、候補選択/取消/EOF/不正入力、既定 No、Ctrl+C/SIGTERM/SIGHUP/SSH 切断、terminal mode/cursor の復元、リダイレクト、制御文字注入、秘密・grant・code の秘匿と明示承認前の無変更を確認する。特定描画ライブラリの実ビルドは要求しない。描画 snapshot や模擬 HTTP だけで実端末を合格としない | 単体（一部）。実 PTY/SSH は Phase F。未実装項目は未実装と記録する |
+
+本書は規範的な設計・受入契約であり、実装、実環境の設定、配備が完了したことを示すものではない。実装の受入は上記証拠をもって判定する。
 <<<
 
 [[/SECTION]]
@@ -452,10 +451,9 @@ TITLE: 公式仕様（設計根拠）
 [TEXT]
 MID: e1ea748b00c71027f63c0b8d031e573c
 STATEMENT: >>>
-- Terminal UX: [Huh v2 forms and terminal I/O](https://github.com/charmbracelet/huh), [Huh form implementation](https://github.com/charmbracelet/huh/blob/v2.0.3/form.go), [Lip Gloss v2](https://github.com/charmbracelet/lipgloss), [Bubble Tea v2](https://github.com/charmbracelet/bubbletea).
-
-- GitHub: [CLI with a GitHub App / device flow](https://docs.github.com/en/apps/creating-github-apps/writing-code-for-a-github-app/building-a-cli-with-a-github-app), [user access token](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app), [App installations and accessible repositories](https://docs.github.com/en/rest/apps/installations), [OIDC immutable subject claims](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims), [Environments](https://docs.github.com/en/rest/deployments/environments), [Variables](https://docs.github.com/en/rest/actions/variables), [Secrets](https://docs.github.com/en/rest/actions/secrets), [Workflow dispatch](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event).
+- Terminal UX: 特定のフォーム/描画ライブラリを要求しない。表示・入力は §2.2 の技術非依存契約に従う。
 - Cloudflare: [公式 cf の SSH 端末からの認証](https://developers.cloudflare.com/cf/get-started/), [第三者 client の非対応 flow](https://developers.cloudflare.com/fundamentals/oauth/create-an-oauth-client/), [Account API Token OAuth provisioning](https://developers.cloudflare.com/changelog/post/2026-10-01-account-api-token-provisioning/), [Service tokens と tag selector](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/), [Service token creation](https://developers.cloudflare.com/api/resources/zero_trust/subresources/access/subresources/service_tokens/methods/create/), [SSH via Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/use-cases/ssh/).
+- GitHub（後続の R8 Actions に限る。初回経路は依存しない）: [OIDC immutable subject claims](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims), [Environments](https://docs.github.com/en/rest/deployments/environments), [Workflow dispatch](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event).
 <<<
 
 [[/SECTION]]
