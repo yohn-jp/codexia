@@ -1,8 +1,0 @@
-{
-  "name": "cf-cli-qualification",
-  "version": "1.0.0",
-  "private": true,
-  "dependencies": {
-    "cf": "1.0.0-rc.7"
-  }
-}

@@ -105,7 +105,7 @@ async function cloudflareContractSurfaces(root, directory) {
       }
       for (const value of paths) surfaces.push({
         kind: 'iacResource', id: `${group}:${value}`, source: { path: file },
-        provenance: 'Source declaration in the certified Cloudflare edge contract consumed by CodexiaCTL.',
+        provenance: 'Source declaration in the certified Cloudflare edge contract consumed by the local Bootstrap and OpenTofu.',
       });
     }
   }
