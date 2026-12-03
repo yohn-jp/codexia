@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, matchesGlob } from 'node:path';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
-import { publicError, readExactBackendProducerArtifacts, selectPriorPublication, selectLifecycleTransition } from './app.mjs';
+import { publicError, readBackendInventoryWithTimeoutRetry, readExactBackendProducerArtifacts, selectPriorPublication, selectLifecycleTransition } from './app.mjs';
 
 const require = createRequire(new URL('../../../packages/core/package.json', import.meta.url));
 const { parse } = require('yaml');
@@ -55,6 +55,37 @@ function completedBackendProducer() {
   }));
   return { run, expected, jobs, artifacts };
 }
+
+test('a transient GitHub inventory timeout retries the same read without weakening exact-source evidence', async () => {
+  let calls = 0;
+  const pauses = [];
+  const result = await readBackendInventoryWithTimeoutRetry(async () => {
+    calls++;
+    if (calls < 3) throw Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
+    return [{ head_sha: 'a'.repeat(40) }];
+  }, { pause: async ms => { pauses.push(ms); } });
+  assert.equal(calls, 3);
+  assert.deepEqual(pauses, [2000, 2000]);
+  assert.equal(result[0].head_sha, 'a'.repeat(40));
+});
+
+test('GitHub inventory failures other than a timeout fail closed without retry', async () => {
+  let calls = 0;
+  await assert.rejects(readBackendInventoryWithTimeoutRetry(async () => {
+    calls++;
+    throw Object.assign(new Error('Access denied'), { status: 403 });
+  }, { pause: async () => { throw new Error('unexpected retry'); } }), /Access denied/);
+  assert.equal(calls, 1);
+});
+
+test('persistent GitHub inventory timeouts fail closed after a bounded number of reads', async () => {
+  let calls = 0;
+  await assert.rejects(readBackendInventoryWithTimeoutRetry(async () => {
+    calls++;
+    throw Object.assign(new Error('Timed out'), { name: 'TimeoutError' });
+  }, { pause: async () => {} }), /Timed out/);
+  assert.equal(calls, 3);
+});
 
 test('a completed backend run waits for its own producer job window to become available', async () => {
   const { run, expected, jobs, artifacts } = completedBackendProducer();

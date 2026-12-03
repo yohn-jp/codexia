@@ -423,9 +423,14 @@ export async function prepareCfRuntime({
   let closed = false;
   const cleanup = async () => {
     if (closed) return;
+    // Always attempt the credential removal, even if disk scratch cleanup fails.
+    // Mark completion only after both operations succeed so a caller can retry.
+    try {
+      await rm(root, { recursive: true, force: true });
+    } finally {
+      credentialStore.remove();
+    }
     closed = true;
-    await rm(root, { recursive: true, force: true });
-    credentialStore.remove();
   };
   try {
     for (const name of ['home', 'config', 'cache', 'data', 'state', 'work', 'npm-cache', 'tmp']) {  // npm only; cf credential paths are in the tmpfs store

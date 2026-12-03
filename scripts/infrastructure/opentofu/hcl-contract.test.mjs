@@ -67,5 +67,8 @@ test('the Ansible State backend never places a secret in argv, a fact or a log',
     assert.match(tasks.slice(at, tasks.indexOf('\n- name:', at + 1) === -1 ? undefined : tasks.indexOf('\n- name:', at + 1)), /no_log: true/, needle);
   }
   assert.doesNotMatch(tasks, /PGPASSWORD:\s*"\{\{\s*state_backend/);
+  assert.match(tasks, /has_database_privilege\(current_user, 'codexia', 'CONNECT'\)/u);
+  assert.match(tasks, /state_backend_login\.stdout != 'codexia_state:false'/u);
+  assert.match(tasks, /'permission denied for database' not in state_backend_application_denial\.stderr/u);
   assert.match(readFileSync('deploy/ansible/base-runtime.yml', 'utf8'), /include_tasks: state-backend\.yml/);
 });
