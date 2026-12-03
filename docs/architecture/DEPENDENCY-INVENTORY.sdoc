@@ -61,7 +61,7 @@ STATEMENT: >>>
 | `@playwright/test` | `1.65.1` | root・ブラウザーE2E | **連動**: CIのブラウザーイメージとPlaywrightバージョン、ブラウザー実体を一致させる |
 | `playwright-core` | `1.65.1` | edge/product-site・公開静的サイトのブラウザー検証専用 | **連動**: rootのPlaywrightと一致させる。独立npm lockfileで固定し、公開資産に含めない |
 | `@types/node` | `^24.19.2` | root・Node型 | **連動**: 現行実行Node 24系。26系への変更で型検査に失敗したため独立更新しない |
-| `@types/react` | `^19.3.2` | root/app・React型 | **連動**: React 19の型とランタイムを一緒に検証 |
+| `@types/react` | `^19.3.3` | root/app・React型 | **連動**: React 19の型とランタイムを一緒に検証 |
 | `@types/react-dom` | `^19.3.0` | root/app・React DOM型 | **連動**: React DOM 19と合わせる |
 | `typescript` | `7.0.2` | root・native型検査、宣言emit、HTTPルートのAST検査 | ambient型の自動取り込みに依存せず、共通tsconfigで`types: ["node"]`を明示する。HTTPルート検査が使うnative AST APIはunstableのため、compilerを厳密指定し、更新時はルート契約テストも検証する |
 | `@babel/parser` | `8.1.3` | root devDependency・StrictDocのJS/TSテスト登録のAST解析 | **検証専用**: traverseと同じ版を固定。更新時はTEST-IDと登録位置の解決、コメント・重複の拒否を検証 |
@@ -69,7 +69,7 @@ STATEMENT: >>>
 | `tsx` | `^4.23.15` | root・TS実行 | **要検証**: 旧版維持の制約根拠未確認 |
 | `parse5` | `8.1.1` | root・HTML解析 | **要検証**: 旧版維持の制約根拠未確認 |
 | `@redocly/cli` | `2.83.0` | `packages/http-contract`・OpenAPI lint | **既存採用**: CLI 2のcustom rulesで生成OpenAPI 3.1を検査。実API適合は別途検証 |
-| `orval` | `8.49.0` | app・OpenAPI 3.1からDesktop Web用fetch clientとZod DTOを生成 | **開発専用**: pnpmの公開経過時間ポリシーを満たす版を固定。更新時は選択したoperationのmethod/path照合、再生成差分、Zod検証、appの型検査とテストを確認 |
+| `orval` | `8.51.0` | app・OpenAPI 3.1からDesktop Web用fetch clientとZod DTOを生成 | **開発専用**: pnpmの公開経過時間ポリシーを満たす版を固定。更新時は選択したoperationのmethod/path照合、再生成差分、Zod検証、appの型検査とテストを確認 |
 | `@typespec/compiler` | `1.18.0` | `packages/http-contract`・wire契約compile | **連動**: HTTP/OpenAPI TypeSpecライブラリと同一releaseで更新 |
 | `@typespec/http` | `1.18.0` | `packages/http-contract`・HTTP method/path/parameter binding | **連動**: compilerとOpenAPI3 emitterに同期 |
 | `@typespec/openapi` | `1.18.0` | `packages/http-contract`・OpenAPI metadata decorators | **連動**: compiler/http/emitterと同期 |
@@ -122,17 +122,17 @@ STATEMENT: >>>
 | --- | --- | --- | --- |
 | `react` | `^19.3.1`（Publishing peer `^19.1.0`） | app・Story・Semantic・Publishing | **連動**: React DOM・型と整合 |
 | `react-dom` | `^19.3.1`（Publishing peer `^19.1.0`） | app・Story・Semantic・Publishing | **連動**: Reactと整合 |
-| `react-resizable-panels` | `4.24.2` | app・パネル | **既存採用**: Desktop配置・ドラッグ・復元・popover下のseparatorをブラウザーで検証 |
+| `react-resizable-panels` | `4.27.0` | app・パネル | **既存採用**: Desktop配置・ドラッグ・復元・popover下のseparatorをブラウザーで検証 |
 | `@codemirror/commands` | `^6.11.2` | app・編集コマンド | **要検証** |
 | `@codemirror/merge` | `6.13.0` | app・差分表示 | **要検証** |
 | `@codemirror/state` | `^6.7.6` | app・編集状態 | **要検証** |
-| `@codemirror/view` | `^6.44.0` | app・編集画面 | **要検証** |
+| `@codemirror/view` | `^6.44.2` | app・編集画面 | **要検証** |
 | `@headless-tree/core` | `1.8.1` | app・アウトライン | **連動**: Reactアダプターと一緒に更新 |
 | `@headless-tree/react` | `1.8.1` | app・アウトライン | **連動**: coreと一緒に更新 |
 | `@xstate/react` | `6.1.0` | app・保存／復旧、Native ChangeSet review、本人認証管理のactorとReact 19の接続 | **連動**: React peerは19を含み、XState `^5.28.0`と互換。各機能の統合を併せて検証 |
 | `xstate` | `5.33.4` | app・保存／復旧、Native ChangeSet review、本人認証管理の状態機械とasync actor | **連動**: v5 stable。公式React adapter 6.1.0とReact 19のpeer整合を検証 |
 | `@vitejs/plugin-react` | `^6.3.0` | app・フロントビルド | **要検証**: Vite・Reactビルドとの互換性を一緒に確認 |
-| `vite` | 現行 `^8.3.8` → **Vite 8継続採用** | app・フロントビルド | **採用確定**: 最新8系への追従、Reactプラグイン・CSS生成・Workers配信・OAuth分離を検証。バンドラー変更は本契約の対象外 |
+| `vite` | 現行 `^8.4.0` → **Vite 8継続採用** | app・フロントビルド | **採用確定**: 最新8系への追従、Reactプラグイン・CSS生成・Workers配信・OAuth分離を検証。バンドラー変更は本契約の対象外 |
 <<<
 
 [[/SECTION]]
@@ -207,7 +207,7 @@ MID: 38465bb9736d5bb035cdfab43050cfd6
 STATEMENT: >>>
 | パッケージ | 直接依存宣言 | 所有・用途 | 判定／理由 |
 | --- | --- | --- | --- |
-| `@zip.js/zip.js` | `2.25.0` | `scripts/ci/evidence` の CI artifact ZIP 読取、`packages/api` の離脱用 ZIP のストリーム生成 | **CI と API**: BSD-3-Clause。Node 24に対応し、peer依存なし。更新時は厳格な形式検査、CRC、重複・重なり、パス・ファイル種別、実展開量の拒否条件と、認定・promotionの証拠検証を確認 |
+| `@zip.js/zip.js` | `2.25.1` | `scripts/ci/evidence` の CI artifact ZIP 読取、`packages/api` の離脱用 ZIP のストリーム生成 | **CI と API**: BSD-3-Clause。Node 24に対応し、peer依存なし。更新時は厳格な形式検査、CRC、重複・重なり、パス・ファイル種別、実展開量の拒否条件と、認定・promotionの証拠検証を確認 |
 | `@octokit/rest` | `22.0.1` | `scripts/ci/evidence`の実行時依存。`scripts/github/octokit.mjs`がCI、release、deployment、artifact provenance用のOctokit instanceを設定し、`scripts/github/paginate-actions.mjs`がOctokitの標準Link paginatorで取得した証拠inventoryの完全性を検証 | **CI専用**: Octokit REST typed endpointsとLink paginationを使用し、retryを無効化する。API originと`yohn-jp/codexia` repository pathを制限し、既定・呼び出し単位のtimeoutとredirect拒否を維持する。Actionsのtotal_count・全page・run/attempt/SHA・artifact identityをCodexia側で検証する。artifact ZIPの署名URL取得はAPI tokenから分離し、ブラウザーでの公開API参照は別経路に保つ |
 <<<
 
@@ -223,7 +223,7 @@ MID: 6770277bef8aa1c9ac5153050b913c1a
 STATEMENT: >>>
 | パッケージ | 直接依存宣言 | 所有・用途 | 判定／理由 |
 | --- | --- | --- | --- |
-| `wrangler` | `4.168.0` | edge/frontend・Workers | **更新保留**: 最新4.169.0。独立npm lockfileの再生成、Workers build/previewと公開設定の契約確認が必要 |
+| `wrangler` | `4.169.1` | edge/frontend・Workers | **要検証**: 独立npm lockfileとWorkers build/preview、公開設定の契約を更新時に検証 |
 <<<
 
 [[/SECTION]]
