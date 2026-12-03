@@ -435,7 +435,7 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
       }),
     });
     assert.equal(tokenIntrospection.status, 200);
-    assert.equal((await tokenIntrospection.json() as { active?: boolean }).active, true);
+    assert.equal(((await tokenIntrospection.json()) as { active?: boolean }).active, true);
 
     const apiSession = await apiRequest(`${origin}/api/session`, { headers: { authorization: `Bearer ${accessToken}` } });
     const apiSessionBody = await apiSession.json();

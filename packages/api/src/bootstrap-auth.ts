@@ -1,51 +1,51 @@
-import { AsyncLocalStorage } from "node:async_hooks";
-import { createHmac, randomBytes } from "node:crypto";
-import { readFileSync, realpathSync } from "node:fs";
-import type { RequestListener } from "node:http";
-import { createServer } from "node:https";
-import { fileURLToPath } from "node:url";
-import { createBetterAuthRuntime, OIDC_PROVIDER_ID, type BetterAuthRuntimeConfig } from "./better-auth.js";
-import { migrateBetterAuth, readBetterAuthMigrationConfig } from "./migrate-auth.js";
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { createHmac, randomBytes } from 'node:crypto';
+import { readFileSync, realpathSync } from 'node:fs';
+import type { RequestListener } from 'node:http';
+import { createServer } from 'node:https';
+import { fileURLToPath } from 'node:url';
+import { type BetterAuthRuntimeConfig, createBetterAuthRuntime, OIDC_PROVIDER_ID } from './better-auth.js';
+import { migrateBetterAuth, readBetterAuthMigrationConfig } from './migrate-auth.js';
 
-import { provisionSetupOAuthClients } from "./setup-oauth-clients.js";
+import { provisionSetupOAuthClients } from './setup-oauth-clients.js';
 
 interface BootstrapOptions {
   readonly ownerOidcSubject?: string;
   readonly passkeyRecoveryOwnerId?: string;
 }
 
-export function resolvePasskeyBootstrapRpId(
-  productionOrigin: string,
-  setupOrigin: string,
-  allowLoopbackForTests = false,
-): string {
+export function resolvePasskeyBootstrapRpId(productionOrigin: string, setupOrigin: string, allowLoopbackForTests = false): string {
   const production = new URL(productionOrigin);
   const setup = new URL(setupOrigin);
-  if ([production, setup].some((url) => url.username || url.password || url.pathname !== "/" || url.search || url.hash)) {
-    throw new Error("Passkey setup requires exact production and setup origins");
+  if ([production, setup].some(url => url.username || url.password || url.pathname !== '/' || url.search || url.hash)) {
+    throw new Error('Passkey setup requires exact production and setup origins');
   }
-  const loopbackTest = allowLoopbackForTests && process.env.NODE_ENV === "test" &&
-    production.protocol === "http:" && setup.protocol === "http:" &&
-    production.hostname === "127.0.0.1" && setup.hostname === "127.0.0.1";
-  if (production.protocol !== "https:" && !loopbackTest || setup.protocol !== "https:" && !loopbackTest) {
-    throw new Error("Passkey setup requires HTTPS origins");
+  const loopbackTest =
+    allowLoopbackForTests &&
+    process.env.NODE_ENV === 'test' &&
+    production.protocol === 'http:' &&
+    setup.protocol === 'http:' &&
+    production.hostname === '127.0.0.1' &&
+    setup.hostname === '127.0.0.1';
+  if ((production.protocol !== 'https:' && !loopbackTest) || (setup.protocol !== 'https:' && !loopbackTest)) {
+    throw new Error('Passkey setup requires HTTPS origins');
   }
   if (loopbackTest) return production.hostname;
   if (production.hostname === setup.hostname || !setup.hostname.endsWith(`.${production.hostname}`)) {
-    throw new Error("Passkey setup host must be a strict subdomain of the production auth hostname");
+    throw new Error('Passkey setup host must be a strict subdomain of the production auth hostname');
   }
   return production.hostname;
 }
 
 /** Refuse an ambiguous or unapproved first-owner enrollment path. */
 export function assertInitialAuthBootstrapMode(
-  config: Pick<BetterAuthRuntimeConfig, "passkeyBootstrap" | "oidcIssuer">,
+  config: Pick<BetterAuthRuntimeConfig, 'passkeyBootstrap' | 'oidcIssuer'>,
   approvedOidcOwnerSubject: string | undefined,
 ): void {
   const passkey = Boolean(config.passkeyBootstrap);
   const oidc = Boolean(config.oidcIssuer);
   if (passkey === oidc || oidc !== Boolean(approvedOidcOwnerSubject)) {
-    throw new Error("First-owner bootstrap requires exactly one approved Passkey or OIDC identity");
+    throw new Error('First-owner bootstrap requires exactly one approved Passkey or OIDC identity');
   }
 }
 
@@ -54,58 +54,75 @@ export function createBetterAuthBootstrap(config: BetterAuthRuntimeConfig, optio
   const audience = new URL(config.apiAudience!);
   const [iosClientId] = config.ownerClientIds;
   const introspectionClientId = config.oauthIntrospectionClientId;
-  const disposableLoopback = config.allowInsecureLoopbackForTests === true && process.env.NODE_ENV === "test" && audience.protocol === "http:";
-  if (origin.origin === audience.origin || (!disposableLoopback && origin.hostname === audience.hostname) ||
-      config.ownerClientIds.length !== 1 ||
-      new Set([iosClientId, introspectionClientId]).size !== 2 ||
-      (config.oidcIssuer && !options.ownerOidcSubject && !options.passkeyRecoveryOwnerId) ||
-      (options.passkeyRecoveryOwnerId && (config.passkeyBootstrap || options.passkeyRecoveryOwnerId !== config.ownerSubject)) ||
-      (options.ownerOidcSubject !== undefined && !/^[!-~]+$/u.test(options.ownerOidcSubject)) ||
-      config.oauthIntrospectionClientSecret.length < 32) {
-    throw new Error("Bootstrap requires an isolated origin, exact owner identity, and distinct iOS and introspection client IDs");
+  const disposableLoopback =
+    config.allowInsecureLoopbackForTests === true && process.env.NODE_ENV === 'test' && audience.protocol === 'http:';
+  if (
+    origin.origin === audience.origin ||
+    (!disposableLoopback && origin.hostname === audience.hostname) ||
+    config.ownerClientIds.length !== 1 ||
+    new Set([iosClientId, introspectionClientId]).size !== 2 ||
+    (config.oidcIssuer && !options.ownerOidcSubject && !options.passkeyRecoveryOwnerId) ||
+    (options.passkeyRecoveryOwnerId && (config.passkeyBootstrap || options.passkeyRecoveryOwnerId !== config.ownerSubject)) ||
+    (options.ownerOidcSubject !== undefined && !/^[!-~]+$/u.test(options.ownerOidcSubject)) ||
+    config.oauthIntrospectionClientSecret.length < 32
+  ) {
+    throw new Error('Bootstrap requires an isolated origin, exact owner identity, and distinct iOS and introspection client IDs');
   }
   if ((config.passkeyBootstrap || options.passkeyRecoveryOwnerId) && !config.passkeyRpId) {
-    throw new Error("Passkey setup requires an RP ID derived from the production auth hostname");
+    throw new Error('Passkey setup requires an RP ID derived from the production auth hostname');
   }
 
   const registrationId = new AsyncLocalStorage<string>();
-  const runtime = createBetterAuthRuntime({
-    ...config,
-    clientSecretStorageRoot: config.authSecret,
-    authSecret: createHmac("sha256", config.authSecret).update("codexia-auth-bootstrap:" + origin.origin).digest("hex"),
-  }, {
-    ...(options.ownerOidcSubject ? { ownerOidcSubject: options.ownerOidcSubject } : {}),
-    ...(options.passkeyRecoveryOwnerId ? { passkeyRecoveryOwnerId: options.passkeyRecoveryOwnerId } : {}),
-    nextClientId() {
-      const id = registrationId.getStore();
-      if (!id) throw new Error("Bootstrap registration must select an approved client");
-      return id;
+  const runtime = createBetterAuthRuntime(
+    {
+      ...config,
+      clientSecretStorageRoot: config.authSecret,
+      authSecret: createHmac('sha256', config.authSecret)
+        .update('codexia-auth-bootstrap:' + origin.origin)
+        .digest('hex'),
     },
-  });
+    {
+      ...(options.ownerOidcSubject ? { ownerOidcSubject: options.ownerOidcSubject } : {}),
+      ...(options.passkeyRecoveryOwnerId ? { passkeyRecoveryOwnerId: options.passkeyRecoveryOwnerId } : {}),
+      nextClientId() {
+        const id = registrationId.getStore();
+        if (!id) throw new Error('Bootstrap registration must select an approved client');
+        return id;
+      },
+    },
+  );
 
   let registering = false;
   async function register(headers: Headers): Promise<Response> {
-    if (options.passkeyRecoveryOwnerId) return new Response("OAuth client registration is unavailable during Passkey recovery", { status: 403 });
+    if (options.passkeyRecoveryOwnerId)
+      return new Response('OAuth client registration is unavailable during Passkey recovery', { status: 403 });
     const session = await runtime.auth.api.getSession({ headers });
-    if (!session) return new Response("An IdP session is required", { status: 401 });
+    if (!session) return new Response('An IdP session is required', { status: 401 });
     const context = await runtime.auth.$context;
     const oidcOwner = options.ownerOidcSubject
       ? await context.internalAdapter.findAccountByKey({ providerId: OIDC_PROVIDER_ID, accountId: options.ownerOidcSubject })
       : null;
-    const passkeys = config.passkeyBootstrap && session.user.id === config.passkeyBootstrap.ownerId
-      ? await context.adapter.findMany({ model: "passkey", where: [{ field: "userId", value: session.user.id }] })
-      : [];
+    const passkeys =
+      config.passkeyBootstrap && session.user.id === config.passkeyBootstrap.ownerId
+        ? await context.adapter.findMany({ model: 'passkey', where: [{ field: 'userId', value: session.user.id }] })
+        : [];
     const approvedPasskeyOwner = passkeys.length > 0;
     if (oidcOwner?.userId !== session.user.id && !approvedPasskeyOwner) {
-      return new Response("The session does not identify the approved OIDC or Passkey owner", { status: 403 });
+      return new Response('The session does not identify the approved OIDC or Passkey owner', { status: 403 });
     }
     const ownerSubject = session.user.id;
-    if (registering) return new Response("Registration is already in progress", { status: 409 });
+    if (registering) return new Response('Registration is already in progress', { status: 409 });
 
     registering = true;
     try {
-      await provisionSetupOAuthClients(runtime, registrationId, headers, ownerSubject,
-        { ios: iosClientId!, introspection: introspectionClientId }, disposableLoopback);
+      await provisionSetupOAuthClients(
+        runtime,
+        registrationId,
+        headers,
+        ownerSubject,
+        { ios: iosClientId!, introspection: introspectionClientId },
+        disposableLoopback,
+      );
       return Response.json({ ownerSubject, iosClientId, introspectionClientId });
     } finally {
       registering = false;
@@ -113,19 +130,21 @@ export function createBetterAuthBootstrap(config: BetterAuthRuntimeConfig, optio
   }
 
   async function handle(method: string, url: URL, headers: Headers, body?: Buffer): Promise<Response> {
-    if (method === "GET" && url.pathname === "/passkey" && (config.passkeyBootstrap || options.passkeyRecoveryOwnerId)) {
+    if (method === 'GET' && url.pathname === '/passkey' && (config.passkeyBootstrap || options.passkeyRecoveryOwnerId)) {
       const isRecovery = Boolean(options.passkeyRecoveryOwnerId);
-      const title = isRecovery ? "Add a replacement owner Passkey" : "Register the first owner Passkey";
+      const title = isRecovery ? 'Add a replacement owner Passkey' : 'Register the first owner Passkey';
       const instructions = isRecovery
-        ? "Enter the one-time operator recovery grant. Existing owner identity and project data are preserved. The grant expires after ten minutes and is not saved in this browser."
-        : "Enter the one-time operator grant. It expires after ten minutes and is not saved in this browser.";
+        ? 'Enter the one-time operator recovery grant. Existing owner identity and project data are preserved. The grant expires after ten minutes and is not saved in this browser.'
+        : 'Enter the one-time operator grant. It expires after ten minutes and is not saved in this browser.';
       const success = isRecovery
-        ? "Replacement Passkey registered. Close this setup page and sign in again at the Codexia login page."
-        : "Passkey registered. Continue to register OAuth clients.";
-      const recoveryHeader = isRecovery ? "x-codexia-owner-recovery" : "x-codexia-owner-enrollment";
-      const ceremonyContext = isRecovery ? "codexia-owner-recovery-v1" : "codexia-first-owner-v1";
-      const registrationForm = isRecovery ? "" : '<form method="post" action="/register"><button type="submit">Register OAuth clients</button></form>';
-      const nonce = randomBytes(18).toString("base64");
+        ? 'Replacement Passkey registered. Close this setup page and sign in again at the Codexia login page.'
+        : 'Passkey registered. Continue to register OAuth clients.';
+      const recoveryHeader = isRecovery ? 'x-codexia-owner-recovery' : 'x-codexia-owner-enrollment';
+      const ceremonyContext = isRecovery ? 'codexia-owner-recovery-v1' : 'codexia-first-owner-v1';
+      const registrationForm = isRecovery
+        ? ''
+        : '<form method="post" action="/register"><button type="submit">Register OAuth clients</button></form>';
+      const nonce = randomBytes(18).toString('base64');
       const page = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Codexia Passkey owner setup</title><main><h1>${title}</h1>
 <p>${instructions}</p>
@@ -158,55 +177,78 @@ try{
   out.textContent=error instanceof Error?error.message:"Passkey verification could not be confirmed. Check again before retrying.";button.disabled=false;
 }
 });</script></html>`;
-      return new Response(page, { headers: {
-        "content-type": "text/html; charset=utf-8",
-        "content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`,
-        "referrer-policy": "no-referrer",
-      } });
+      return new Response(page, {
+        headers: {
+          'content-type': 'text/html; charset=utf-8',
+          'content-security-policy': `default-src 'none'; script-src 'nonce-${nonce}'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`,
+          'referrer-policy': 'no-referrer',
+        },
+      });
     }
-    if (method === "GET" && url.pathname === "/") {
-      const passkey = config.passkeyBootstrap || options.passkeyRecoveryOwnerId
-        ? '<p><a href="/passkey">' + (options.passkeyRecoveryOwnerId ? 'Add a replacement owner Passkey' : 'Register the first owner Passkey') + '</a></p>' : "";
-      const oidcLogin = config.oidcIssuer && !options.passkeyRecoveryOwnerId
-        ? '<form method="post" action="/login"><button>Sign in to the identity provider</button></form>' : "";
-      const page = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Codexia authentication setup</title>' +
-        '<main><h1>Codexia authentication setup</h1>' + passkey + oidcLogin +
+    if (method === 'GET' && url.pathname === '/') {
+      const passkey =
+        config.passkeyBootstrap || options.passkeyRecoveryOwnerId
+          ? '<p><a href="/passkey">' +
+            (options.passkeyRecoveryOwnerId ? 'Add a replacement owner Passkey' : 'Register the first owner Passkey') +
+            '</a></p>'
+          : '';
+      const oidcLogin =
+        config.oidcIssuer && !options.passkeyRecoveryOwnerId
+          ? '<form method="post" action="/login"><button>Sign in to the identity provider</button></form>'
+          : '';
+      const page =
+        '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Codexia authentication setup</title>' +
+        '<main><h1>Codexia authentication setup</h1>' +
+        passkey +
+        oidcLogin +
         '<form method="post" action="/register"><button type="submit">Register the approved OAuth clients</button></form></main></html>';
-      return new Response(page, { headers: { "content-type": "text/html; charset=utf-8" } });
+      return new Response(page, { headers: { 'content-type': 'text/html; charset=utf-8' } });
     }
-    if (method === "GET" && !options.passkeyRecoveryOwnerId && config.oidcIssuer && url.pathname === "/api/auth/callback/" + OIDC_PROVIDER_ID) {
+    if (
+      method === 'GET' &&
+      !options.passkeyRecoveryOwnerId &&
+      config.oidcIssuer &&
+      url.pathname === '/api/auth/callback/' + OIDC_PROVIDER_ID
+    ) {
       return runtime.handler(new Request(url, { headers }));
     }
-    if ((method === "GET" || method === "POST") && url.pathname.startsWith("/api/auth/passkey/")) {
+    if ((method === 'GET' || method === 'POST') && url.pathname.startsWith('/api/auth/passkey/')) {
       if (!config.passkeyBootstrap && !options.passkeyRecoveryOwnerId) {
-        return new Response("Passkey endpoints are unavailable during OIDC client setup", { status: 404 });
+        return new Response('Passkey endpoints are unavailable during OIDC client setup', { status: 404 });
       }
       return runtime.handler(new Request(url, { method, headers, ...(body ? { body: new Uint8Array(body) } : {}) }));
     }
-    if (method === "POST" && (url.pathname === "/login" || url.pathname === "/register")) {
-      if (headers.get("origin") !== origin.origin) return new Response("Origin is not authorized", { status: 403 });
-      if (url.pathname === "/register") return register(headers);
-      if (options.passkeyRecoveryOwnerId) return new Response("Identity-provider sign-in is unavailable during Passkey recovery", { status: 403 });
-      if (!config.oidcIssuer || !config.oidcClientId || !config.oidcClientSecret) return new Response("OIDC is not configured", { status: 404 });
+    if (method === 'POST' && (url.pathname === '/login' || url.pathname === '/register')) {
+      if (headers.get('origin') !== origin.origin) return new Response('Origin is not authorized', { status: 403 });
+      if (url.pathname === '/register') return register(headers);
+      if (options.passkeyRecoveryOwnerId)
+        return new Response('Identity-provider sign-in is unavailable during Passkey recovery', { status: 403 });
+      if (!config.oidcIssuer || !config.oidcClientId || !config.oidcClientSecret)
+        return new Response('OIDC is not configured', { status: 404 });
       const result = await runtime.auth.api.signInSocial({
-        headers, asResponse: true,
-        body: { provider: OIDC_PROVIDER_ID, callbackURL: origin.origin + "/", requestSignUp: true },
+        headers,
+        asResponse: true,
+        body: { provider: OIDC_PROVIDER_ID, callbackURL: origin.origin + '/', requestSignUp: true },
       });
-      const { url: authorizationUrl } = await result.json() as { url?: string };
-      if (!result.ok || !authorizationUrl) throw new Error("OIDC sign-in could not be started");
+      const { url: authorizationUrl } = (await result.json()) as { url?: string };
+      if (!result.ok || !authorizationUrl) throw new Error('OIDC sign-in could not be started');
       const authorization = new URL(authorizationUrl);
-      if (authorization.protocol !== "https:" &&
-          !(disposableLoopback && authorization.origin === new URL(config.oidcIssuer).origin)) {
-        throw new Error("The identity provider must authorize via HTTPS");
+      if (authorization.protocol !== 'https:' && !(disposableLoopback && authorization.origin === new URL(config.oidcIssuer).origin)) {
+        throw new Error('The identity provider must authorize via HTTPS');
       }
-      const link = authorization.href.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-      const responseHeaders = new Headers({ "content-type": "text/html; charset=utf-8" });
-      for (const cookie of result.headers.getSetCookie()) responseHeaders.append("set-cookie", cookie);
+      const link = authorization.href.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+      const responseHeaders = new Headers({ 'content-type': 'text/html; charset=utf-8' });
+      for (const cookie of result.headers.getSetCookie()) responseHeaders.append('set-cookie', cookie);
       // Keep the form submission at this origin. A link can then navigate to the IdP.
-      return new Response('<!doctype html><html lang="en"><meta charset="utf-8"><title>Continue sign-in</title>' +
-        '<a rel="noreferrer" href="' + link + '">Continue to the identity provider</a></html>', { headers: responseHeaders });
+      return new Response(
+        '<!doctype html><html lang="en"><meta charset="utf-8"><title>Continue sign-in</title>' +
+          '<a rel="noreferrer" href="' +
+          link +
+          '">Continue to the identity provider</a></html>',
+        { headers: responseHeaders },
+      );
     }
-    return new Response("Not found", { status: 404 });
+    return new Response('Not found', { status: 404 });
   }
 
   const listener: RequestListener = (request, response) => {
@@ -217,30 +259,33 @@ try{
         const part = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
         size += part.byteLength;
         if (size > 1024 * 1024) {
-          response.writeHead(413, { "cache-control": "no-store" });
-          response.end("Request body is too large");
+          response.writeHead(413, { 'cache-control': 'no-store' });
+          response.end('Request body is too large');
           return;
         }
         chunks.push(part);
       }
-      const url = new URL(request.url ?? "/", origin);
-      const result = request.headers.host === origin.host && url.origin === origin.origin
-        ? await handle(request.method ?? "", url, runtime.toHeaders(request.headers), chunks.length ? Buffer.concat(chunks) : undefined)
-        : new Response("Host is not authorized", { status: 403 });
+      const url = new URL(request.url ?? '/', origin);
+      const result =
+        request.headers.host === origin.host && url.origin === origin.origin
+          ? await handle(request.method ?? '', url, runtime.toHeaders(request.headers), chunks.length ? Buffer.concat(chunks) : undefined)
+          : new Response('Host is not authorized', { status: 403 });
       const headers: Record<string, string | string[]> = Object.fromEntries(result.headers);
       const cookies = result.headers.getSetCookie();
-      if (cookies.length) headers["set-cookie"] = cookies;
+      if (cookies.length) headers['set-cookie'] = cookies;
       response.writeHead(result.status, {
         ...headers,
-        "cache-control": "no-store",
-        "content-security-policy": result.headers.get("content-security-policy") ?? "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
-        "referrer-policy": result.headers.get("referrer-policy") ?? "same-origin",
-        "x-content-type-options": "nosniff",
+        'cache-control': 'no-store',
+        'content-security-policy':
+          result.headers.get('content-security-policy') ??
+          "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+        'referrer-policy': result.headers.get('referrer-policy') ?? 'same-origin',
+        'x-content-type-options': 'nosniff',
       });
       response.end(Buffer.from(await result.arrayBuffer()));
     })().catch(() => {
-      if (!response.headersSent) response.writeHead(500, { "cache-control": "no-store" });
-      response.end("OAuth registration failed");
+      if (!response.headersSent) response.writeHead(500, { 'cache-control': 'no-store' });
+      response.end('OAuth registration failed');
     });
   };
   return { listener, close: () => runtime.pool.end() };
@@ -248,12 +293,12 @@ try{
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
-  const recoveryMode = args.length === 2 && args[0] === "--recover" && args[1] === "--apply";
-  const enrollmentMode = args.length === 1 && args[0] === "--apply";
-  if (!recoveryMode && !enrollmentMode) throw new Error("Explicit --apply is required");
+  const recoveryMode = args.length === 2 && args[0] === '--recover' && args[1] === '--apply';
+  const enrollmentMode = args.length === 1 && args[0] === '--apply';
+  if (!recoveryMode && !enrollmentMode) throw new Error('Explicit --apply is required');
   const staged = readBetterAuthMigrationConfig(recoveryMode);
   if (recoveryMode && (!staged.ownerSubject || staged.passkeyBootstrap)) {
-    throw new Error("Passkey recovery requires the configured existing owner");
+    throw new Error('Passkey recovery requires the configured existing owner');
   }
   if (enrollmentMode) {
     assertInitialAuthBootstrapMode(staged, process.env.CODEXIA_AUTH_BOOTSTRAP_OWNER_OIDC_SUBJECT);
@@ -263,12 +308,20 @@ async function main(): Promise<void> {
   const config = {
     ...staged,
     publicOrigin: origin,
-    ...(passkeySetup ? { passkeyRpId: resolvePasskeyBootstrapRpId(staged.publicOrigin, origin, staged.allowInsecureLoopbackForTests) } : {}),
-    apiAudience: staged.apiAudience ?? new URL("/api", staged.publicOrigin).href,
+    ...(passkeySetup
+      ? { passkeyRpId: resolvePasskeyBootstrapRpId(staged.publicOrigin, origin, staged.allowInsecureLoopbackForTests) }
+      : {}),
+    apiAudience: staged.apiAudience ?? new URL('/api', staged.publicOrigin).href,
   };
-  const tls = { cert: readFileSync("/run/codexia-bootstrap/tls.crt"), key: readFileSync("/run/codexia-bootstrap/tls.key"), minVersion: "TLSv1.2" as const };
+  const tls = {
+    cert: readFileSync('/run/codexia-bootstrap/tls.crt'),
+    key: readFileSync('/run/codexia-bootstrap/tls.key'),
+    minVersion: 'TLSv1.2' as const,
+  };
   const bootstrap = createBetterAuthBootstrap(config, {
-    ...(process.env.CODEXIA_AUTH_BOOTSTRAP_OWNER_OIDC_SUBJECT ? { ownerOidcSubject: process.env.CODEXIA_AUTH_BOOTSTRAP_OWNER_OIDC_SUBJECT } : {}),
+    ...(process.env.CODEXIA_AUTH_BOOTSTRAP_OWNER_OIDC_SUBJECT
+      ? { ownerOidcSubject: process.env.CODEXIA_AUTH_BOOTSTRAP_OWNER_OIDC_SUBJECT }
+      : {}),
     ...(recoveryMode && staged.ownerSubject ? { passkeyRecoveryOwnerId: staged.ownerSubject } : {}),
   });
   const server = createServer(tls, bootstrap.listener);
@@ -281,21 +334,21 @@ async function main(): Promise<void> {
     }
   }
   await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(8443, "0.0.0.0", resolve);
-  }).catch(async (error) => {
+    server.once('error', reject);
+    server.listen(8443, '0.0.0.0', resolve);
+  }).catch(async error => {
     await bootstrap.close();
     throw error;
   });
-  process.stdout.write("Better Auth bootstrap is ready.\n");
-  for (const signal of ["SIGTERM", "SIGINT"] as const) {
+  process.stdout.write('Better Auth bootstrap is ready.\n');
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     process.once(signal, () => server.close(() => void bootstrap.close()));
   }
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {
   main().catch(() => {
-    process.stderr.write("Better Auth bootstrap could not start.\n");
+    process.stderr.write('Better Auth bootstrap could not start.\n');
     process.exitCode = 1;
   });
 }
