@@ -18,7 +18,7 @@ STATEMENT: >>>
 
 **採用済み配備経路:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカル配備契約] に従いR4〜R6を専用VM内のみで完結させ、R8もローカルを先行する。R5で通常の認定Full FrontendをWorkerへ配備し、R6では互換Backendだけを起動する。将来GitHub Actionsを復旧する場合も共通配備入口を使用する。
 
-本ディレクトリは[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム設計] と [LINK: DOC-DEPLOYMENT-IAC, IaC設計] の配備境界を実現する。React/ViteはCloudflare Workers Static Assetsとして公開し、APIは独立したrootless Podmanサービスとして動かす。APIの公開originにはCloudflare Tunnelだけを使用する。初回の操作者認証、資源の採用・構築、秘密の引渡し・中断復旧はVM上の一時Node.js Bootstrap/公式cf/OpenTofuと共通Ansibleを使用し、旧codexiactl・GitHub App・保護Environment・Actions経由の初回配備を前提としない。フォーク自動更新と独立配備エンジンは今回の対象外とする。
+本ディレクトリは[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム設計] と [LINK: DOC-DEPLOYMENT-IAC, IaC設計] の配備境界を実現する。React/ViteはCloudflare Workers Static Assetsとして公開し、APIは独立したrootless Podmanサービスとして動かす。APIの公開originにはCloudflare Tunnelだけを使用する。初回の操作者認証、資源の採用・構築、秘密の引渡し・中断復旧はVM上の一時Node.js Bootstrap/公式cf/OpenTofuと共通Ansibleを使用し、旧Go製CLI（撤去済み）・GitHub App・保護Environment・Actions経由の初回配備を前提としない。フォーク自動更新と独立配備エンジンは今回の対象外とする。
 <<<
 
 [[SECTION]]

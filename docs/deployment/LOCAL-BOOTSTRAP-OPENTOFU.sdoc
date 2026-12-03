@@ -59,7 +59,7 @@ TITLE: Node.js Bootstrap の配置・配布・UX
 [TEXT]
 MID: ad0f2026112900000000000000000007
 STATEMENT: >>>
-Bootstrap は対象の専用 VM 上で、権限を持つ運用者が独立認証済み SSH セッションから起動する一時プロセスとする。初回インストールのために GitHub Actions → Tunnel → SSH 接続の成立を要求してはならない。Terraform/OpenTofu・Ansible・Node.js をユーザーに手動導入させず、固定版と checksum/provenance を検証した配布物から準備する。Node の常駐 daemon、Go 製 `codexiactl` の正規併存、任意 shell executor、root 常時実行、非公開 OAuth client/認証 API、SSH forwarding、未固定 `npx` を禁止する。
+Bootstrap は対象の専用 VM 上で、権限を持つ運用者が独立認証済み SSH セッションから起動する一時プロセスとする。初回インストールのために GitHub Actions → Tunnel → SSH 接続の成立を要求してはならない。Terraform/OpenTofu・Ansible・Node.js をユーザーに手動導入させず、固定版と checksum/provenance を検証した配布物から準備する。Node の常駐 daemon、旧Go製CLIの併存、任意 shell executor、root 常時実行、非公開 OAuth client/認証 API、SSH forwarding、未固定 `npx` を禁止する。
 
 TUI は入力・選択・承認・進捗・差分・理由コードを提供する。認定成果物の発行元repo ID/owner ID・source SHAと配備先Account/Zone/hostnameを独立に照合する。GitHub Appは初回の前提とせず、将来のActions設定時にのみ利用する。秘密、コード、token応答、登録キーを端末・ログ・URL・コマンド引数・CI artifactに出さない。結果は済・未実施・未知を区別する。
 
@@ -286,7 +286,7 @@ STATEMENT: >>>
 
 **失敗判定と再開。** 各段階は観測から始め、収束済みならスキップし、実行後に再観測する。結果は `VERIFIED`・`FAILED`・`UNKNOWN`・`NOT_RUN` を区別し、失敗・未知で後続段階へ進まず、無条件に再試行・再作成しない。Lifecycle journalが残る場合は既存のnative recoveryをhost lock下で先に実行し、その後に観測した配備実体が直前または目標のreleaseのどちらかでなければ停止する。
 
-**本契約の対象外。** ローカルBootstrapのUI・Device Flow・Bootstrap Release署名検証器、旧CTLの撤去、実Cloudflare・実VM・製品認証・Podman/systemd/Quadletの実受入は別の所有範囲であり、本契約の成立をこれらの完了とみなさない。
+**本契約の対象外。** ローカルBootstrapのUI・Device Flow・Bootstrap Release署名検証器、実Cloudflare・実VM・製品認証・Podman/systemd/Quadletの実受入は別の所有範囲であり、本契約の成立をこれらの完了とみなさない。
 <<<
 
 [[/SECTION]]
@@ -333,7 +333,7 @@ MID: ad0f2026112900000000000000000015
 STATEMENT: >>>
 Node.js/TypeScript・Cloudflare `cf`・OpenTofu・Cloudflare Provider・libpq接続・Ansible・Mitogen・GitHub App SDK は公式・保守済みの実装とし、選定時最新安定版、互換性、ライセンス、チェックサムと脆弱性を比較して実装 PR で固定する。OpenTofu（OSS）を採用し、Terraform CLI/Binを正規実行路としては利用しない。HCL と `.terraform.lock.hcl` 等のProvider lockをsource管理し、Provider checksum・版を検証する。OpenTofu は再利用可能なProviderであり、NodeによるCloudflare独自 CRUD/State/retry を書かない。
 
-実装が成立した時点で Go 製 `cmd/codexiactl`、自動タグ/Go release/CLI固有Node内部バンドル、cf経由の独自構成収束、Terraform撤去専用の旧検査/二重経路を削除する。ただし初回UIの対象発見、既存資源同定、変更承認、reason codes、run link、中断再開、本人登録、秘密保護、資格更新、復旧の契約はNode実装へ移す。旧コード削除を理由に要求やテストの意味を破棄しない。デザイン変更の正本化は導入完了の証拠ではなく、元の正本のうち実装完了と記された対象の実態は別途検証する。
+Phase Eで、Go 製の旧CLI本体、自動タグ/Go release/CLI固有Node内部バンドル、Go用CI・依存関係・複製資産（connector unit・cf runtime）と同一性検証、cf経由の独自構成収束、Terraform撤去専用の旧検査/二重経路を削除した。connector unit は `deploy/systemd/codexia-cloudflared.service`、cf runtime は `deploy/opentofu/supply/cf-runtime/` と `cf-runtime.mjs`、固定版connectorは `deploy/ansible/repository-vars.yml` を唯一の正本とする。旧経路の撤去は旧経路への復帰・fallback・互換CLIを意味せず、実環境受入（Phase F）が未了である間は正式運用・正式リリースへ移行しない。ただし初回UIの対象発見、既存資源同定、変更承認、reason codes、run link、中断再開、本人登録、秘密保護、資格更新、復旧の契約はNode実装へ移す。旧コード削除を理由に要求やテストの意味を破棄しない。デザイン変更の正本化は導入完了の証拠ではなく、元の正本のうち実装完了と記された対象の実態は別途検証する。
 <<<
 
 [[/SECTION]]

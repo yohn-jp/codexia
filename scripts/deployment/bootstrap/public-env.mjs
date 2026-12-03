@@ -19,8 +19,7 @@ export function deploymentConfigIdentity({ repositoryId, ownerId }, publicOrigin
   })).digest('hex');
 }
 
-// Protected target identity is written by CTL only after official GitHub App
-// repository-variable observation and Cloudflare target validation. Unlike the
+// Protected target identity is an operator-managed record. Unlike the
 // unqualified vars context it binds the selected repo, owner and both hosts.
 function assertProtectedTarget(target, { repository, repositoryId, ownerId }, origin, hostname, identity) {
   let record;

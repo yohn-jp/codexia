@@ -103,9 +103,6 @@ async function executeTaskInContext(task, index, scope) {
   if (task === 'db-contract' && process.env.GITHUB_ACTIONS === 'true' && process.env.CODEXIA_CI_DB_CONTRACT_IMAGE !== 'success') {
     error ??= 'Pinned DB contract restore image did not materialize';
   }
-  if (task === 'codexiactl-linux' && process.env.GITHUB_ACTIONS === 'true' && process.env.CODEXIA_CI_CODEXIACTL_SETUP !== 'success') {
-    error ??= 'Pinned Go toolchain setup did not complete';
-  }
   let blocked = Boolean(error || (task === 'audit-core' && completed.get('build-core')?.status !== 'passed' && tasks.includes('build-core')));
   if (blocked && !error) error = 'Core build prerequisite failed';
   let inputProof;
@@ -131,9 +128,9 @@ async function executeTaskInContext(task, index, scope) {
   if (!blocked && !inputProof) {
     try {
       if (task === 'biome-ci') await run(process.execPath, ['scripts/ci/biome/check.mjs'], { CODEXIA_CI_REPORT_DIR: path.join(reportDirectory, task) });
-      else if (task === 'swift-linux' || task === 'codexiactl-linux') {
+      else if (task === 'swift-linux') {
         const { executable, arguments: args } = taskInvocation(task);
-        const ready = task === 'swift-linux' ? (swiftWorkspace?.promise ?? Promise.resolve()) : undefined;
+        const ready = swiftWorkspace?.promise ?? Promise.resolve();
         await run(executable, args, {}, ready);
       }
       else if (Object.hasOwn(CONFORMANCE_TASKS, task)) {
