@@ -1,88 +1,99 @@
-import assert from "node:assert/strict";
-import { expect, test } from "@playwright/test";
-import { signInAuthorBrowser, startAuthorBrowserFixture } from "./author-oauth-server";
-import type { BetterAuthFixture } from "../../packages/api/test/fixtures/better-auth-server.js";
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import type { BetterAuthFixture } from '../../packages/api/test/fixtures/better-auth-server.js';
+import { signInAuthorBrowser, startAuthorBrowserFixture } from './author-oauth-server';
 
 const fixtureDatabaseUrl = process.env.CODEXIA_WEB_OAUTH_TEST_DATABASE_URL ?? process.env.CODEXIA_E2E_DATABASE_URL;
 
 async function disposableDatabase(): Promise<string> {
-  assert.ok(fixtureDatabaseUrl, "Cookie Session acceptance requires a disposable PostgreSQL database");
+  assert.ok(fixtureDatabaseUrl, 'Cookie Session acceptance requires a disposable PostgreSQL database');
   const database = new URL(fixtureDatabaseUrl);
   const databaseName = decodeURIComponent(database.pathname.slice(1));
-  const ciFixtureDatabase = process.env.CI === "true" && database.hostname === "postgres" && /^codexia_ci_[a-f0-9]{32}$/u.test(databaseName);
-  const optedLocalFixtureDatabase = process.env.CODEXIA_AUTH_TEST_DISPOSABLE === "1" &&
-    ["127.0.0.1", "localhost", "[::1]"].includes(database.hostname) && databaseName === "codexia_web_oauth_test";
-  assert.ok(optedLocalFixtureDatabase || ciFixtureDatabase, "Auth fixture database must be explicitly opted-in or uniquely disposable in CI");
-  assert.ok(!database.search && !database.hash, "Auth fixture URL must not include query parameters or fragments");
+  const ciFixtureDatabase =
+    process.env.CI === 'true' && database.hostname === 'postgres' && /^codexia_ci_[a-f0-9]{32}$/u.test(databaseName);
+  const optedLocalFixtureDatabase =
+    process.env.CODEXIA_AUTH_TEST_DISPOSABLE === '1' &&
+    ['127.0.0.1', 'localhost', '[::1]'].includes(database.hostname) &&
+    databaseName === 'codexia_web_oauth_test';
+  assert.ok(
+    optedLocalFixtureDatabase || ciFixtureDatabase,
+    'Auth fixture database must be explicitly opted-in or uniquely disposable in CI',
+  );
+  assert.ok(!database.search && !database.hash, 'Auth fixture URL must not include query parameters or fragments');
   return fixtureDatabaseUrl;
 }
 
-test("Desktop Cookie Session admits an owner without browser OAuth credentials", async ({ page }) => {
+test('Desktop Cookie Session admits an owner without browser OAuth credentials', async ({ page }) => {
   const server = await startAuthorBrowserFixture({
-    databaseUrl: await disposableDatabase(), profile: process.env.CODEXIA_PROFILE ?? "core", apiHostname: "localhost",
+    databaseUrl: await disposableDatabase(),
+    profile: process.env.CODEXIA_PROFILE ?? 'core',
+    apiHostname: 'localhost',
   });
   try {
     const response = await page.goto(`${server.apiOrigin}/desktop/`);
     expect(response?.status()).toBe(200);
     const authorizationHeaders: string[] = [];
-    page.on("request", request => {
-      if (new URL(request.url()).pathname.startsWith("/api/") && request.headers().authorization) authorizationHeaders.push(request.url());
+    page.on('request', request => {
+      if (new URL(request.url()).pathname.startsWith('/api/') && request.headers().authorization) authorizationHeaders.push(request.url());
     });
-    await signInAuthorBrowser(page, server, "desktop");
+    await signInAuthorBrowser(page, server, 'desktop');
     const session = await page.evaluate(async () => {
-      const response = await fetch("/api/session", { credentials: "same-origin", cache: "no-store" });
-      return { status: response.status, body: await response.json() as { ownerId?: unknown } };
+      const response = await fetch('/api/session', { credentials: 'same-origin', cache: 'no-store' });
+      return { status: response.status, body: (await response.json()) as { ownerId?: unknown } };
     });
     expect(session.status).toBe(200);
-    expect(typeof session.body.ownerId).toBe("string");
-    expect(session.body.ownerId).not.toBe("");
+    expect(typeof session.body.ownerId).toBe('string');
+    expect(session.body.ownerId).not.toBe('');
     expect(authorizationHeaders).toEqual([]);
     const cookies = await page.context().cookies(server.apiOrigin);
-    const ownerCookie = cookies.find(cookie => cookie.name.includes("session"));
+    const ownerCookie = cookies.find(cookie => cookie.name.includes('session'));
     expect(ownerCookie?.httpOnly).toBe(true);
   } finally {
     await server.close();
   }
 });
 
-test("Native iOS OAuth grant consent remains available with effect-only scopes", async ({ page }) => {
-  const server = await startAuthorBrowserFixture({ databaseUrl: await disposableDatabase(), profile: process.env.CODEXIA_PROFILE ?? "core", apiHostname: "localhost" });
+test('Native iOS OAuth grant consent remains available with effect-only scopes', async ({ page }) => {
+  const server = await startAuthorBrowserFixture({
+    databaseUrl: await disposableDatabase(),
+    profile: process.env.CODEXIA_PROFILE ?? 'core',
+    apiHostname: 'localhost',
+  });
   try {
     const state = crypto.randomUUID();
-    const verifier = Buffer.from(crypto.randomUUID() + crypto.randomUUID()).toString("base64url");
-    const challenge = await page.evaluate(async value => {
-      const bytes = new TextEncoder().encode(value);
-      const digest = await crypto.subtle.digest("SHA-256", bytes);
-      return btoa(String.fromCharCode(...new Uint8Array(digest))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
-    }, verifier);
-    const authorize = new URL("/oauth2/authorize", server.issuer);
+    const verifier = Buffer.from(crypto.randomUUID() + crypto.randomUUID()).toString('base64url');
+    const challenge = createHash('sha256').update(verifier).digest('base64url');
+    const authorize = new URL(`${server.issuer}/oauth2/authorize`);
     authorize.search = new URLSearchParams({
       client_id: server.iosClientId,
-      redirect_uri: "jp.yohn.codexia:/oauth2redirect",
-      response_type: "code",
-      scope: "codexia:api offline_access",
+      redirect_uri: 'jp.yohn.codexia:/oauth2redirect',
+      response_type: 'code',
+      scope: 'codexia:api offline_access',
       state,
       code_challenge: challenge,
-      code_challenge_method: "S256",
+      code_challenge_method: 'S256',
       resource: server.audience,
     }).toString();
     await page.goto(authorize.href);
     await expect(page).toHaveURL(/\/oauth\/login/u);
-    await page.getByRole("button", { name: "IDプロバイダーでサインイン" }).click();
+    await page.getByRole('button', { name: 'IDプロバイダーでサインイン' }).click();
     await expect(page).toHaveURL(/\/oauth\/consent/u);
-    await expect(page.getByText("Codexia iOS", { exact: true })).toBeVisible();
-    await expect(page.getByText("codexia:api", { exact: true })).toBeVisible();
-    await expect(page.getByText("offline_access", { exact: true })).toBeVisible();
-    await expect(page.getByText("openid", { exact: true })).toHaveCount(0);
-    const consentResponse = page.waitForResponse(response => new URL(response.url()).pathname === "/api/auth/oauth2/consent" && response.ok());
-    await page.getByRole("button", { name: "許可して続ける" }).click();
+    await expect(page.getByText('Codexia iOS', { exact: true })).toBeVisible();
+    await expect(page.getByRole('listitem').filter({ hasText: /^codexia:api — / })).toBeVisible();
+    await expect(page.getByRole('listitem').filter({ hasText: /^offline_access — / })).toBeVisible();
+    await expect(page.getByRole('listitem').filter({ hasText: /^openid — / })).toHaveCount(0);
+    const consentResponse = page.waitForResponse(
+      response => new URL(response.url()).pathname === '/api/auth/oauth2/consent' && response.ok(),
+    );
+    await page.getByRole('button', { name: '許可して続ける' }).click();
     const granted = await consentResponse;
-    const continuation = await granted.json() as { url?: unknown };
-    expect(typeof continuation.url).toBe("string");
+    const continuation = (await granted.json()) as { url?: unknown };
+    expect(typeof continuation.url).toBe('string');
     const callback = new URL(String(continuation.url));
-    expect(callback.protocol).toBe("jp.yohn.codexia:");
-    expect(callback.searchParams.get("state")).toBe(state);
-    expect(callback.searchParams.get("code")).toBeTruthy();
+    expect(callback.protocol).toBe('jp.yohn.codexia:');
+    expect(callback.searchParams.get('state')).toBe(state);
+    expect(callback.searchParams.get('code')).toBeTruthy();
   } finally {
     await server.close();
   }
@@ -90,143 +101,170 @@ test("Native iOS OAuth grant consent remains available with effect-only scopes",
 
 const ownerConsoleTest = test.extend<{ authorServer: BetterAuthFixture }>({
   authorServer: async ({ context }, use) => {
-    assert.ok(fixtureDatabaseUrl, "Owner Console acceptance requires a disposable PostgreSQL database");
+    assert.ok(fixtureDatabaseUrl, 'Owner Console acceptance requires a disposable PostgreSQL database');
     const server = await startAuthorBrowserFixture({
-      databaseUrl: fixtureDatabaseUrl, profile: process.env.CODEXIA_PROFILE ?? "core", apiHostname: "localhost",
+      databaseUrl: fixtureDatabaseUrl,
+      profile: process.env.CODEXIA_PROFILE ?? 'core',
+      apiHostname: 'localhost',
     });
-    try { await use(server); }
-    finally {
+    try {
+      await use(server);
+    } finally {
       // This test owns browser routes and background authentication requests.
       // Playwright otherwise tears down authorServer before its page/context.
       // Dispose the client first, even when a test assertion fails.
-      try { await context.close(); }
-      finally { await server.close(); }
+      try {
+        await context.close();
+      } finally {
+        await server.close();
+      }
     }
   },
 });
 
-ownerConsoleTest("Owner Console manages Passkeys and sessions and revokes an OAuth grant after Passkey authentication", async ({ page, authorServer }) => {
-  // The first fixture runtime registers clients. The restart starts the ordinary
-  // runtime with the confirmed owner and registered clients already configured.
-  await authorServer.restartApi();
-  const origin = authorServer.apiOrigin;
-  // Mirror the exact Cloudflare Pages entry rewrites while Fastify serves the
-  // fixture's own same-origin scripts and authentication requests.
-  await page.route((url) => url.origin === origin && ["/console/security", "/console/identity"].includes(url.pathname), async (route) => {
-    const entry = await route.fetch({ url: `${origin}/desktop/` });
-    await route.fulfill({ response: entry });
-  });
-  await page.goto(`${origin}/console/security`);
-  await expect(page.getByRole("heading", { name: "所有者としてサインイン" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "パスキー", exact: true })).toHaveCount(0);
-
-  await signInAuthorBrowser(page, authorServer, "desktop");
-  await page.goto(`${origin}/console/security`);
-  await expect(page.getByRole("heading", { name: "セキュリティ", exact: true })).toBeVisible();
-  const sessions = page.getByRole("list", { name: "有効なセッション" });
-  const current = sessions.getByRole("listitem").filter({ hasText: "現在の端末" });
-  await expect(current).toBeVisible();
-  await expect(current.getByRole("button", { name: /セッションを終了/u })).toHaveCount(0);
-
-  const authenticator = await page.context().newCDPSession(page);
-  await authenticator.send("WebAuthn.enable");
-  const newAuthenticator = () => authenticator.send("WebAuthn.addVirtualAuthenticator", {
-    options: {
-      protocol: "ctap2", transport: "internal", hasResidentKey: true,
-      hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true,
-    },
-  });
-  try {
-    const passkeys = page.getByRole("list", { name: "登録済みのパスキー" });
-    const addPasskey = async (name: string) => {
-      await page.getByLabel("名前（任意）").fill(name);
-      await page.getByRole("button", { name: "パスキーを追加", exact: true }).click();
-      await expect(passkeys.getByRole("heading", { name, exact: true })).toBeVisible();
-    };
-    const cancelNextWebAuthn = async () => page.evaluate(() => {
-      const credentials = navigator.credentials;
-      const original = credentials.get.bind(credentials);
-      Object.defineProperty(credentials, "get", {
-        configurable: true,
-        value: async () => { throw new DOMException("user cancelled", "NotAllowedError"); },
-      });
-      (window as Window & { __restoreCredentialGet?: () => void }).__restoreCredentialGet = () => {
-        Object.defineProperty(credentials, "get", { configurable: true, value: original });
-      };
-    });
-    const restoreWebAuthn = async () => page.evaluate(() => (window as Window & { __restoreCredentialGet?: () => void }).__restoreCredentialGet?.());
-    const firstAuthenticator = await newAuthenticator();
-    await addPasskey("Console first key");
-    await expect(page.getByRole("button", { name: "Console first keyを削除" })).toBeDisabled();
-    await cancelNextWebAuthn();
-    const sessionCheckAfterCancelledReauth = page.waitForResponse(response =>
-      new URL(response.url()).pathname === "/api/auth/codexia/owner-session",
+ownerConsoleTest(
+  'Owner Console manages Passkeys and sessions and revokes an OAuth grant after Passkey authentication',
+  async ({ page, authorServer }) => {
+    // The first fixture runtime registers clients. The restart starts the ordinary
+    // runtime with the confirmed owner and registered clients already configured.
+    await authorServer.restartApi();
+    const origin = authorServer.apiOrigin;
+    // Mirror the exact Cloudflare Pages entry rewrites while Fastify serves the
+    // fixture's own same-origin scripts and authentication requests.
+    await page.route(
+      url => url.origin === origin && ['/console/security', '/console/identity'].includes(url.pathname),
+      async route => {
+        const entry = await route.fetch({ url: `${origin}/desktop/` });
+        await route.fulfill({ response: entry });
+      },
     );
-    await page.getByRole("button", { name: "パスキーで再認証", exact: true }).click();
-    await expect(page.getByRole("alert")).toContainText("パスキー認証の完了を確認できませんでした。認証状態を再確認してください。");
-    expect((await sessionCheckAfterCancelledReauth).status()).toBe(200);
+    await page.goto(`${origin}/console/security`);
+    await expect(page.getByRole('heading', { name: '所有者としてサインイン' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'パスキー', exact: true })).toHaveCount(0);
+
+    await signInAuthorBrowser(page, authorServer, 'desktop');
+    await page.goto(`${origin}/console/security`);
+    await expect(page.getByRole('heading', { name: 'セキュリティ', exact: true })).toBeVisible();
+    const sessions = page.getByRole('list', { name: '有効なセッション' });
+    const current = sessions.getByRole('listitem').filter({ hasText: '現在の端末' });
     await expect(current).toBeVisible();
-    await restoreWebAuthn();
-    const lastPasskeyDenied = await page.evaluate(async () => {
-      const list = await fetch("/api/auth/passkey/list-user-passkeys");
-      if (!list.ok) throw new Error("Owner Passkeys could not be listed");
-      const [key] = await list.json() as Array<{ id: string }>;
-      if (!key) throw new Error("The first Passkey was not registered");
-      const response = await fetch("/api/auth/passkey/delete-passkey", {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: key.id }),
+    await expect(current.getByRole('button', { name: /セッションを終了/u })).toHaveCount(0);
+
+    const authenticator = await page.context().newCDPSession(page);
+    await authenticator.send('WebAuthn.enable');
+    const newAuthenticator = () =>
+      authenticator.send('WebAuthn.addVirtualAuthenticator', {
+        options: {
+          protocol: 'ctap2',
+          transport: 'internal',
+          hasResidentKey: true,
+          hasUserVerification: true,
+          isUserVerified: true,
+          automaticPresenceSimulation: true,
+        },
       });
-      return { status: response.status, code: (await response.json()).code };
-    });
-    expect(lastPasskeyDenied).toEqual({ status: 403, code: "OWNER_SECURITY_LAST_PASSKEY" });
+    try {
+      const passkeys = page.getByRole('list', { name: '登録済みのパスキー' });
+      const addPasskey = async (name: string) => {
+        await page.getByLabel('名前（任意）').fill(name);
+        await page.getByRole('button', { name: 'パスキーを追加', exact: true }).click();
+        await expect(passkeys.getByRole('heading', { name, exact: true })).toBeVisible();
+      };
+      const cancelNextWebAuthn = async () =>
+        page.evaluate(() => {
+          const credentials = navigator.credentials;
+          const original = credentials.get.bind(credentials);
+          Object.defineProperty(credentials, 'get', {
+            configurable: true,
+            value: async () => {
+              throw new DOMException('user cancelled', 'NotAllowedError');
+            },
+          });
+          (window as Window & { __restoreCredentialGet?: () => void }).__restoreCredentialGet = () => {
+            Object.defineProperty(credentials, 'get', { configurable: true, value: original });
+          };
+        });
+      const restoreWebAuthn = async () =>
+        page.evaluate(() => (window as Window & { __restoreCredentialGet?: () => void }).__restoreCredentialGet?.());
+      const firstAuthenticator = await newAuthenticator();
+      await addPasskey('Console first key');
+      await expect(page.getByRole('button', { name: 'Console first keyを削除' })).toBeDisabled();
+      await cancelNextWebAuthn();
+      const sessionCheckAfterCancelledReauth = page.waitForResponse(
+        response => new URL(response.url()).pathname === '/api/auth/codexia/owner-session',
+      );
+      await page.getByRole('button', { name: 'パスキーで再認証', exact: true }).click();
+      await expect(page.getByRole('alert')).toContainText('パスキー認証の完了を確認できませんでした。認証状態を再確認してください。');
+      expect((await sessionCheckAfterCancelledReauth).status()).toBe(200);
+      await expect(current).toBeVisible();
+      await restoreWebAuthn();
+      const lastPasskeyDenied = await page.evaluate(async () => {
+        const list = await fetch('/api/auth/passkey/list-user-passkeys');
+        if (!list.ok) throw new Error('Owner Passkeys could not be listed');
+        const [key] = (await list.json()) as Array<{ id: string }>;
+        if (!key) throw new Error('The first Passkey was not registered');
+        const response = await fetch('/api/auth/passkey/delete-passkey', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ id: key.id }),
+        });
+        return { status: response.status, code: (await response.json()).code };
+      });
+      expect(lastPasskeyDenied).toEqual({ status: 403, code: 'OWNER_SECURITY_LAST_PASSKEY' });
 
-    await authenticator.send("WebAuthn.removeVirtualAuthenticator", firstAuthenticator);
-    await newAuthenticator();
-    await addPasskey("Console second key");
-    await page.getByRole("button", { name: "Console first keyの名前を変更" }).click();
-    await page.getByLabel("新しい名前").fill("Console renamed key");
-    await page.route(`${origin}/api/auth/passkey/update-passkey`, async (route) => {
-      // Commit the real mutation server-side, then simulate losing its response.
-      expect((await route.fetch()).status()).toBe(200);
-      await route.abort("failed");
-    }, { times: 1 });
-    await page.getByRole("button", { name: "保存", exact: true }).click();
-    await expect(passkeys.getByRole("heading", { name: "Console renamed key" })).toBeVisible();
-    await expect(page.getByRole("alert")).toContainText("操作の応答を確認できませんでした。再取得した一覧で状態を確認してください。");
-    await page.getByRole("button", { name: "Console renamed keyを削除" }).click();
-    await page.getByRole("button", { name: "削除する", exact: true }).click({ timeout: 8_000 });
-    await expect(passkeys.getByRole("listitem")).toHaveCount(1);
-    await expect(page.getByRole("button", { name: "Console second keyを削除" })).toBeDisabled();
+      await authenticator.send('WebAuthn.removeVirtualAuthenticator', firstAuthenticator);
+      await newAuthenticator();
+      await addPasskey('Console second key');
+      await page.getByRole('button', { name: 'Console first keyの名前を変更' }).click();
+      await page.getByLabel('新しい名前').fill('Console renamed key');
+      await page.route(
+        `${origin}/api/auth/passkey/update-passkey`,
+        async route => {
+          // Commit the real mutation server-side, then simulate losing its response.
+          expect((await route.fetch()).status()).toBe(200);
+          await route.abort('failed');
+        },
+        { times: 1 },
+      );
+      await page.getByRole('button', { name: '保存', exact: true }).click();
+      await expect(passkeys.getByRole('heading', { name: 'Console renamed key' })).toBeVisible();
+      await expect(page.getByRole('alert')).toContainText('操作の応答を確認できませんでした。再取得した一覧で状態を確認してください。');
+      await page.getByRole('button', { name: 'Console renamed keyを削除' }).click();
+      await page.getByRole('button', { name: '削除する', exact: true }).click({ timeout: 8_000 });
+      await expect(passkeys.getByRole('listitem')).toHaveCount(1);
+      await expect(page.getByRole('button', { name: 'Console second keyを削除' })).toBeDisabled();
 
-    await page.getByRole("button", { name: "他のすべてのセッションを終了", exact: true }).click();
-    await page.getByRole("button", { name: "他のセッションを終了する", exact: true }).click();
-    await expect(sessions.getByRole("listitem")).toHaveCount(1);
-    await expect(current).toBeVisible();
+      await page.getByRole('button', { name: '他のすべてのセッションを終了', exact: true }).click();
+      await page.getByRole('button', { name: '他のセッションを終了する', exact: true }).click();
+      await expect(sessions.getByRole('listitem')).toHaveCount(1);
+      await expect(current).toBeVisible();
 
-    await page.getByRole("link", { name: "連携ID", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "外部IDプロバイダー", exact: true })).toBeVisible();
-    await expect(page.getByText("運用者による設定があります。所有者との連携はこの画面では未確認です。", { exact: true })).toBeVisible();
-    const consents = page.getByRole("list", { name: "保存したアプリ同意" });
-    await expect(consents.getByText(authorServer.iosClientId, { exact: true })).toBeVisible();
-    const revoke = consents.getByRole("button", { name: "同意を取り消す", exact: true });
-    await expect(revoke).toBeVisible();
-    let revokeRequests = 0;
-    const observeRevoke = (request: import("@playwright/test").Request) => {
-      if (new URL(request.url()).pathname === "/api/auth/codexia/owner-security/revoke-consent") revokeRequests += 1;
-    };
-    page.on("request", observeRevoke);
-    await cancelNextWebAuthn();
-    await revoke.click();
-    await page.getByRole("button", { name: "パスキーで認証して取り消す", exact: true }).click();
-    await expect(page.getByText("パスキー認証はキャンセルされました。同意は取り消していません。", { exact: true })).toBeVisible();
-    await expect(consents.getByText(authorServer.iosClientId, { exact: true })).toBeVisible();
-    expect(revokeRequests).toBe(0);
-    await restoreWebAuthn();
-    page.off("request", observeRevoke);
-    await revoke.click();
-    await page.getByRole("button", { name: "パスキーで認証して取り消す", exact: true }).click();
-    await expect(consents.getByText(authorServer.iosClientId, { exact: true })).toHaveCount(0);
-    await expect(page.getByText("同意と発行済みOAuth grantを取り消しました。", { exact: true })).toBeVisible();
-  } finally {
-    await authenticator.detach();
-  }
-});
+      await page.getByRole('link', { name: '連携ID', exact: true }).click();
+      await expect(page.getByRole('heading', { name: '外部IDプロバイダー', exact: true })).toBeVisible();
+      await expect(page.getByText('運用者による設定があります。所有者との連携はこの画面では未確認です。', { exact: true })).toBeVisible();
+      const consents = page.getByRole('list', { name: '保存したアプリ同意' });
+      await expect(consents.getByText(authorServer.iosClientId, { exact: true })).toBeVisible();
+      const revoke = consents.getByRole('button', { name: '同意を取り消す', exact: true });
+      await expect(revoke).toBeVisible();
+      let revokeRequests = 0;
+      const observeRevoke = (request: import('@playwright/test').Request) => {
+        if (new URL(request.url()).pathname === '/api/auth/codexia/owner-security/revoke-consent') revokeRequests += 1;
+      };
+      page.on('request', observeRevoke);
+      await cancelNextWebAuthn();
+      await revoke.click();
+      await page.getByRole('button', { name: 'パスキーで認証して取り消す', exact: true }).click();
+      await expect(page.getByText('パスキー認証はキャンセルされました。同意は取り消していません。', { exact: true })).toBeVisible();
+      await expect(consents.getByText(authorServer.iosClientId, { exact: true })).toBeVisible();
+      expect(revokeRequests).toBe(0);
+      await restoreWebAuthn();
+      page.off('request', observeRevoke);
+      await revoke.click();
+      await page.getByRole('button', { name: 'パスキーで認証して取り消す', exact: true }).click();
+      await expect(consents.getByText(authorServer.iosClientId, { exact: true })).toHaveCount(0);
+      await expect(page.getByText('同意と発行済みOAuth grantを取り消しました。', { exact: true })).toBeVisible();
+    } finally {
+      await authenticator.detach();
+    }
+  },
+);
