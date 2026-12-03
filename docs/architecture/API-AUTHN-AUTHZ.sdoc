@@ -136,7 +136,7 @@ MID: e205954632acc78590b83d03a9d33c55
 STATEMENT: >>>
 Fastify admission in `packages/api` owns the request lifecycle, failure semantics, and restricted MCP bearer path. Reuse project authorization, persistence preconditions and the proposal boundary.
 
-Better Authと採用済みの公式Passkey/OIDC/OAuth Providerを用いる。Fastifyは同一プロセスの公式 `auth.api.oauth2Introspect()` を機密clientとして呼び出し、公開HTTPへの自己呼出しを不要にする。独自発行・署名検証・第二auth routerを作らない。`storeClientSecret: "encrypted"` の復号鍵は保護されたruntime secretとし、DBと秘密の同時侵害に対する残余リスクを認識する。
+Better Authと採用済みの公式Passkey/OIDC/OAuth Providerを用いる。Fastifyは同一プロセスの公式 `auth.api.oauth2Introspect()` を機密clientとして呼び出し、公開HTTPへの自己呼出しを不要にする。独自発行・署名検証・第二auth routerを作らない。OAuth Client Secretは公式 `storeClientSecret: { encrypt, decrypt }` で保存し、採用版の公式 `better-auth/crypto` の暗号化・復号を再利用する。保存鍵は保護された `CODEXIA_AUTH_SECRET` を根に固定用途識別子 `codexia:oauth-client-secret:storage:v1` でHMAC-SHA256導出し、setup-only と通常APIが同じ保存鍵を使う。setup Session署名鍵とsetup transaction署名鍵の用途分離は維持する。鍵用途分離はプロセス侵害境界の分離ではなく、setup-onlyが根Secretを保持するため、根の侵害およびDBとの同時侵害は残余リスクとする。独立Secret、平文保存、独自暗号、復号試行fallback、旧形式互換、JWT Pluginの復活を設けない。
 
 Better Auth admits the enrolled owner through registered author clients and admits MCP clients through their explicit project assignments and limited scopes. Verification and introspection outages fail closed.
 OWNER-APIのBearer経路とMCP-CLIENTは同じ非cache Introspection verifierを利用する。`token_type_hint: "access_token"` を必須とし、Refresh Tokenへのfallbackを許さない。`active === true`、信頼済みissuer、正確な設定済みaudience、期限、非空subject/client_id、Bearer種別、space-delimited scopeを検証し、各principalのallowlist・owner subject・scope・project assignmentを適用する。欠落・不正な資格は401、認可不足は403、DB/認証authority停止は503としてfail closed。公開Introspectionは機密client認証とrate制御を維持し、内部照合を公開HTTPのrate limitへ依存させない。
