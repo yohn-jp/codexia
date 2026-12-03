@@ -340,7 +340,7 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
         title: 'Cloudflare cf の Device Flow で運用者を認証',
         details: [
           `要求 scope: ${sorted.join(' ')}`,
-          '保存先: 隔離 HOME（OAuth 資格を平文保存、承認記録 oauthPlaintextStorage）',
+          '保存先: tmpfs 上の隔離 HOME（OAuth 資格を一時的に平文保存。承認範囲 tmpfs-only。終了時に logout と削除）',
           'ユーザーコードは端末へ直接表示され、ログには残りません',
         ],
         binding: { scopes: sorted, host },
