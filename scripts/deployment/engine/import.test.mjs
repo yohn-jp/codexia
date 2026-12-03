@@ -107,3 +107,21 @@ test('a refused import approval imports nothing and the approval sees exactly th
     assert.ok(!fs.existsSync(path.join(w.work, 'calls.log')), 'nothing reached OpenTofu import');
   } finally { w.cleanup(); }
 });
+
+import { describeChanges as describePlanChanges } from './tofu.mjs';
+import assert2 from 'node:assert/strict';
+import { test as test2 } from 'node:test';
+
+test2('the approval shows the concrete redacted before/after of each change, never a secret', () => {
+  const lines = describePlanChanges({ resource_changes: [
+    { address: 'a.noop', change: { actions: ['no-op'], before: { x: 1 }, after: { x: 1 } } },
+    { address: 'cloudflare_zero_trust_tunnel_cloudflared.codexia', change: { actions: ['update'],
+      before: { name: 'old', secret: 'S3CRET', ttl: 1 }, after: { name: 'new', secret: 'N3WSECRET', ttl: 1 },
+      before_sensitive: { secret: true }, after_sensitive: { secret: true }, after_unknown: { id: true } } },
+  ] });
+  const text = lines.join('\n');
+  assert2.match(text, /変更: cloudflare_zero_trust_tunnel_cloudflared\.codexia \[update\]/u);
+  assert2.match(text, /name: "old" -> "new"/u);
+  assert2.match(text, /id: null -> \(適用後に決定\)/u);
+  assert2.doesNotMatch(text, /S3CRET|N3WSECRET|a\.noop|ttl/u);
+});

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { approvalDigest } from './approvals.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
+import { describeChanges } from '../engine/tofu.mjs';
 
 /** What an operator approves: the plan without its volatile timestamps, so a digest shown by `plan` still matches the later run. */
 export const stablePlanDigest = plan => digestEvidence({ ...plan, window: plan.window ? { ...plan.window, id: null, notBefore: null, notAfter: null } : null,
@@ -120,9 +121,9 @@ export async function convergeCloudflare({ deps, target }) {
     const allow = { create: observation.absent, update: deps.allow.update, rotate: deps.allow.rotate, delete: deps.allow.delete };
     const applied = await engine.changeInfrastructure(lock, config, { variables: infrastructure.variables, approvedTarget: target,
       observe: () => observer.observe(target), contract: infrastructure.contract, allow,
-      confirm: ({ digest, summary }) => ui.approve({ id: 'cloudflare-change', title: 'Cloudflare資源の宣言的収束（OpenTofu apply）',
+      confirm: ({ digest, summary, plan }) => ui.approve({ id: 'cloudflare-change', title: 'Cloudflare資源の宣言的収束（OpenTofu apply）',
         binding: { target, planDigest: digest },
-        details: [`Account ${target.accountId} / Zone ${target.zoneId}`, `Plan digest: ${digest}`, ...describeSummary(summary)] }) });
+        details: [`Account ${target.accountId} / Zone ${target.zoneId}`, `Plan digest: ${digest}`, ...describeSummary(summary), ...describeChanges(plan)] }) });
     if (applied.status === 'NOT_APPROVED') throw refuse('Cloudflare変更Plan');
     ui.notice(`Cloudflare: import=${imported.status} apply=${applied.status}`);
     return applied.status;

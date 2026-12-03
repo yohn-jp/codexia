@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { resolveCertifiedCertificate } from './resolve-certificate.mjs';
+
+const main = 'a'.repeat(40);
+const certificate = { format: 'codexia-backend-deployment-certificate/v1', verifiedMainSha: main, image: 'ghcr.io/o/b@sha256:' + 'f'.repeat(64) };
+const outputs = { fullImage: certificate.image, verifiedMainSha: main, fullCertificate: Buffer.from(JSON.stringify(certificate)).toString('base64') };
+
+test('the certificate comes only from the verified publication and is written exactly as verified', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cxrc-'));
+  try {
+    const seen = [];
+    const out = path.join(dir, 'certificate.json');
+    const result = await resolveCertifiedCertificate({ publisherRunId: 42, outputFile: out, mainSha: main,
+      verify: async id => { seen.push(id); return {}; }, createOutputs: () => outputs });
+    assert.deepEqual(seen, [42]);
+    assert.equal(result.image, certificate.image);
+    assert.deepEqual(JSON.parse(fs.readFileSync(out, 'utf8')), certificate);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a publication certified for another main commit, or a failed verification, produces no certificate', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cxrc-'));
+  try {
+    const out = path.join(dir, 'certificate.json');
+    await assert.rejects(resolveCertifiedCertificate({ publisherRunId: 1, outputFile: out, mainSha: 'b'.repeat(40), verify: async () => ({}), createOutputs: () => outputs }), /release main/u);
+    await assert.rejects(resolveCertifiedCertificate({ publisherRunId: 1, outputFile: out, mainSha: main, verify: async () => { throw new Error('unverified'); }, createOutputs: () => outputs }), /unverified/u);
+    assert.ok(!fs.existsSync(out));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

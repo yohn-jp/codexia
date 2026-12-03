@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Verify that the deployment host lock is already held by the calling common engine (no second lock is taken).
+
+Usage: host-lock-held.py <host.lock> <engine-pid>
+
+The common engine takes `host.lock` with flock(2) on an open file description it keeps (descriptor 9) while it runs
+Ansible. A nested `flock --nonblock` on the same file opens a different description and can never succeed, so nested
+tasks verify the declared holder instead of acquiring again. Exit 0 only when ALL of these hold:
+  - the lock is an owner-only regular file (not a symlink);
+  - the engine process is an ancestor of this process (it really is the caller);
+  - the engine holds a descriptor on exactly this file;
+  - the kernel reports an exclusive FLOCK on this inode.
+Anything else exits 1; this never relaxes the lock, it only refuses to deadlock against its own caller.
+"""
+import os
+import stat
+import sys
+
+
+def fail(message):
+    print(message, file=sys.stderr)
+    sys.exit(1)
+
+
+def parent(pid):
+    with open(f"/proc/{pid}/stat", "rb") as handle:
+        return int(handle.read().rsplit(b")", 1)[1].split()[1])
+
+
+def main(argv):
+    if len(argv) != 3 or not argv[2].isdigit():
+        fail("usage: host-lock-held.py <host.lock> <engine-pid>")
+    lock, holder = argv[1], int(argv[2])
+    try:
+        info = os.lstat(lock)
+    except OSError:
+        fail("The host lock is missing")
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o600:
+        fail("The host lock is not an owner-only regular file")
+    pid, ancestor = os.getpid(), False
+    for _ in range(64):
+        try:
+            pid = parent(pid)
+        except (OSError, ValueError, IndexError):
+            break
+        if pid == holder:
+            ancestor = True
+            break
+        if pid <= 1:
+            break
+    if not ancestor:
+        fail("The declared lock holder is not an ancestor of this process")
+    # The engine keeps the lock's open file description under an arbitrary number (children receive it as 9).
+    found = False
+    try:
+        for name in os.listdir(f"/proc/{holder}/fd"):
+            try:
+                held = os.stat(f"/proc/{holder}/fd/{name}")
+            except OSError:
+                continue
+            if (held.st_dev, held.st_ino) == (info.st_dev, info.st_ino):
+                found = True
+                break
+    except OSError:
+        fail("The declared lock holder cannot be inspected")
+    if not found:
+        fail("The declared holder does not hold the host lock descriptor")
+    needle = f"{os.major(info.st_dev):02x}:{os.minor(info.st_dev):02x}:{info.st_ino}"
+    with open("/proc/locks", encoding="utf-8") as locks:
+        if not any("FLOCK" in line and "WRITE" in line and needle in line for line in locks):
+            fail("The host lock is not held")
+    print("host lock held by the common engine")
+
+
+if __name__ == "__main__":
+    main(sys.argv)
