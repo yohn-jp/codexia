@@ -139,13 +139,32 @@ function validateImageIdentity(identity, expectedSha) {
   check(Number.isSafeInteger(identity.persistenceFormat) && identity.persistenceFormat > 0, 'Backend persistence format is invalid');
   return identity;
 }
+/**
+ * A single GitHub Actions inventory read can exceed its 15s request timeout.
+ * Retry only the read's timeout (not 401/403, malformed inventory or failed producer)
+ * inside the existing exact-source wait; retain the overall deadline and evidence checks.
+ */
+export async function readBackendInventoryWithTimeoutRetry(read, { pause = delay, retries = 2 } = {}) {
+  let timeouts = 0;
+  for (;;) {
+    try { return await read(); }
+    catch (error) {
+      const timedOut = error?.name === 'TimeoutError' || error?.cause?.name === 'TimeoutError';
+      if (!timedOut || timeouts >= retries) throw error;
+      timeouts++;
+      await pause(2_000);
+    }
+  }
+}
+
 async function waitForExactSourceBackendRun() {
   const context = target();
   const { owner, repo } = context;
   const deadline = Date.now() + 45 * 60_000;
   while (Date.now() < deadline) {
-    const workflowRuns = await paginateActionsInventory(octokit(), octokit().rest.actions.listWorkflowRunsForRepo,
-      { owner, repo, head_sha: sourceSha }, 'workflow_runs');
+    const workflowRuns = await readBackendInventoryWithTimeoutRetry(() =>
+      paginateActionsInventory(octokit(), octokit().rest.actions.listWorkflowRunsForRepo,
+        { owner, repo, head_sha: sourceSha }, 'workflow_runs'));
     const acceptedEvents = env.GITHUB_EVENT_NAME === 'pull_request' ? ['pull_request'] : ['pull_request', 'workflow_run'];
     const matches = workflowRuns.filter(run => run?.path === '.github/workflows/backend-release.yml' &&
       acceptedEvents.includes(run.event) && run.head_sha === sourceSha && matchesRunRepository(run, context, { sameHead: run.event !== 'pull_request' }) &&
@@ -206,18 +225,34 @@ async function prefetchExactSourceFullCandidate() {
     'Lifecycle prefetch requires exact repository Actions source and run');
   const folder = prefetchDirectory();
   await mkdir(folder, { mode: 0o700 });
-  const run = await waitForExactSourceBackendRun();
-  const selected = await readExactBackendProducerArtifacts(run, { sourceSha, runId: run.id, currentAttempt: run.run_attempt,
-    event: run.event, workflowSha: sourceSha, headBranch: run.head_branch });
-  const full = selected.find(item => item.profile === 'full');
-  const bytes = await downloadArtifact(full.artifact, target().repository, token, fetch, { maxArchive: 512 * 1024 * 1024, downloadTimeoutMs: 60_000 });
-  const files = await extractArtifactFiles(bytes, folder, { maxArchive: 512 * 1024 * 1024, maxUncompressed: 512 * 1024 * 1024 });
-  check(files.length === 1 && files[0] === fullArchiveName, 'PR Full artifact contents are unexpected');
-  const receipt = { ...repositoryBinding(), sourceSha, runId, runAttempt: attempt,
-    producer: { id: run.id, run_attempt: run.run_attempt, run_number: run.run_number, path: run.path,
-      event: run.event, conclusion: run.conclusion }, artifact: { id: full.artifact.id, digest: full.artifact.digest },
-    archiveSha256: await archiveSha256(path.join(folder, fullArchiveName)) };
-  await writeFile(path.join(folder, 'receipt.json'), JSON.stringify(receipt), { mode: 0o600, flag: 'wx' });
+  let stage = 'producer-run';
+  try {
+    const run = await waitForExactSourceBackendRun();
+    stage = 'producer-evidence';
+    const selected = await readExactBackendProducerArtifacts(run, { sourceSha, runId: run.id, currentAttempt: run.run_attempt,
+      event: run.event, workflowSha: sourceSha, headBranch: run.head_branch });
+    const full = selected.find(item => item.profile === 'full');
+    stage = 'full-archive-download';
+    // The full-profile OCI archive is roughly 300 MB. The former 60s deadline
+    // can expire on slower disposable runners.
+    // This only raises the bounded network deadline; all digest, size and
+    // producer-run attestation checks below remain mandatory.
+    const bytes = await downloadArtifact(full.artifact, target().repository, token, fetch, { maxArchive: 512 * 1024 * 1024, downloadTimeoutMs: 240_000 });
+    stage = 'full-archive-extract';
+    const files = await extractArtifactFiles(bytes, folder, { maxArchive: 512 * 1024 * 1024, maxUncompressed: 512 * 1024 * 1024 });
+    check(files.length === 1 && files[0] === fullArchiveName, 'PR Full artifact contents are unexpected');
+    stage = 'receipt-write';
+    const receipt = { ...repositoryBinding(), sourceSha, runId, runAttempt: attempt,
+      producer: { id: run.id, run_attempt: run.run_attempt, run_number: run.run_number, path: run.path,
+        event: run.event, conclusion: run.conclusion }, artifact: { id: full.artifact.id, digest: full.artifact.digest },
+      archiveSha256: await archiveSha256(path.join(folder, fullArchiveName)) };
+    await writeFile(path.join(folder, 'receipt.json'), JSON.stringify(receipt), { mode: 0o600, flag: 'wx' });
+  } catch (error) {
+    // The private bounded log must identify which read failed without exposing
+    // a token, signed storage URL, database value or archive contents.
+    process.stderr.write(`Backend prefetch failed at ${stage}\n`);
+    throw error;
+  }
 }
 async function loadExactSourceFullCandidate() {
   const folder = prefetchDirectory();
