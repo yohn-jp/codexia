@@ -221,9 +221,7 @@
 - name: Close or recover an API-less publication gate under the lifecycle host lock
   ansible.builtin.command:
     argv:
-      - /usr/bin/flock
-      - --exclusive
-      - --nonblock
+      - "{{ repo_root }}/deploy/ansible/with-host-lock.sh"
       - "{{ home }}/.local/state/codexia-deploy/host.lock"
       - /bin/bash
       - -eu

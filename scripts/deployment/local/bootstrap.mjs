@@ -18,7 +18,7 @@ import { acquireBootstrapRelease, assertCheckoutMatchesRelease } from './release
 import { CF_READ_SCOPES, CF_WRITE_SCOPES, createCloudflareSession } from './cloudflare-session.mjs';
 import { loadCfApproval, prepareCfRuntime } from './cf-runtime.mjs';
 import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
-import { checkEnvironment, isEnvironmentReady, localHostObserver, localInventory, readAuthSchemaQuery } from './environment.mjs';
+import { bootstrapInventoryInputs, checkEnvironment, isEnvironmentReady, localHostObserver, localInventory, readAuthSchemaQuery, serviceIdentity } from './environment.mjs';
 import { NeedsAction, runLocalBootstrap } from './session.mjs';
 import { prepareToolchain } from './toolchain.mjs';
 import { parsePublicFrontendConfigIdentity } from '../../build/frontend/oauth-config.mjs';
@@ -86,7 +86,7 @@ const absentEdge = (origin, observation, now) => ({ observedAt: now.toISOString(
 /** Real wiring of every port to the canonical implementation. Nothing here reimplements Cloudflare, State or locking. */
 /** The process-boundary collaborators (external tools and networks); tests substitute only these, never the wiring. */
 export const defaultSeams = Object.freeze({ acquireBootstrapRelease, loadCfApproval, prepareCfRuntime, createCloudflareSession, createCloudflareObserver,
-  localHostObserver, localInventory, readAuthSchemaQuery, prepareToolchain, checkEnvironment, createDeploymentEdge });
+  localHostObserver, localInventory, readAuthSchemaQuery, serviceIdentity, bootstrapInventoryInputs, prepareToolchain, checkEnvironment, createDeploymentEdge });
 
 export async function buildDeps({ command, values }, { ui, stdin = process.stdin, clock = () => new Date(), seams = {} }) {
   const seam = { ...defaultSeams, ...seams };
@@ -158,8 +158,9 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
   };
 
   let inventory = null;
+  let stageRuns = 0;
   const hostObserver = async () => {
-    inventory ??= seam.localInventory({ scratch, target, serviceUser: os.userInfo().username, serviceHome });
+    inventory ??= seam.localInventory({ scratch, target, ...seam.serviceIdentity({ userInfo: () => os.userInfo() }) });
     return seam.localHostObserver({ context: target, inventory, scratchRoot: scratch, authSchemaQuery: await seam.readAuthSchemaQuery() }).observe();
   };
 
@@ -181,8 +182,22 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
     const observation = await observer.observe(state.selection);
     const tunnel = observation.existing['cloudflare_zero_trust_tunnel_cloudflared.codexia'];
     if (!tunnel) return { ...host, edge: absentEdge(state.origin.origin, observation, clock()) };
-    const probe = state.probe ?? await readProbe();
-    if (!probe) throw new NeedsAction('PROBE_CREDENTIAL', '公開経路の実観測に必要なprobe Service Tokenの資格がStateにない。無断で再発行しない', 'State復旧後にCloudflare収束（承認）からやり直す');
+    // The Tunnel exists but the probe credential cannot be read (State not yet established, or no stored probe). The Worker
+    // deployment is observable with the read token alone: if the Frontend is positively absent the world is the ordinary
+    // absent-Frontend one, so the approved R4 prepares the host and adopts/configures the existing Cloudflare resources first
+    // (an existing Service Token is never re-issued without approval). A Frontend that exists cannot be identified without the
+    // probe, so that stays a stop that names the missing credential; it is never guessed.
+    const stateReachable = fs.lstatSync(path.join(socketDirectory, '.s.PGSQL.5432'), { throwIfNoEntry: false })?.isSocket() === true;
+    const probe = state.probe ?? (stateReachable ? await readProbe() : null);
+    if (!probe) {
+      const unprobed = seam.createDeploymentEdge({ origin: state.origin.origin, ...state.selection, tunnelId: tunnel, repositoryId: target.repositoryId,
+        authorPolicyId: values['author-policy-id'], ciPolicyId: observation.existing['cloudflare_zero_trust_access_policy.probe'],
+        sshHostname: values['management-hostname'], sshPolicyId: observation.existing['cloudflare_zero_trust_access_policy.ssh'],
+        tunnelTeamName: values['team-name'], publicProtocolEnabled: false, readToken: await cloudflare.token('observation'),
+        workerToken: await cloudflare.token('publication'), accessEnv: { CODEXIA_PUBLIC_ORIGIN: state.origin.origin } });
+      if ((await unprobed.observeDeployment({ allowAbsent: true })) === null) return { ...host, edge: absentEdge(state.origin.origin, observation, clock()) };
+      throw new NeedsAction('PROBE_CREDENTIAL', '公開経路の実観測に必要なprobe Service Tokenの資格がStateにない。無断で再発行しない', 'State復旧後にCloudflare収束（承認）からやり直す');
+    }
     const edge = seam.createDeploymentEdge({ origin: state.origin.origin, ...state.selection, tunnelId: tunnel, repositoryId: target.repositoryId,
       authorPolicyId: values['author-policy-id'], ciPolicyId: observation.existing['cloudflare_zero_trust_access_policy.probe'],
       sshHostname: values['management-hostname'], sshPolicyId: observation.existing['cloudflare_zero_trust_access_policy.ssh'],
@@ -227,8 +242,15 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
 
   const ports = {
     observe: observeWorld,
-    ansible: { run: (...args) => ansibleRunner({ repositoryRoot, baseEnvironment,
-      inventory: inventory ??= seam.localInventory({ scratch, target, serviceUser: os.userInfo().username, serviceHome }) }).run(...args) },
+    // The approvals and public identity exist only in the inventory written for the stage run the operator approved.
+    ansible: { run: (stage, ...rest) => {
+      assert.ok(state.origin, 'The signed Frontend origin is required before an Ansible stage runs');
+      const inputs = seam.bootstrapInventoryInputs({ origin: state.origin.origin });
+      stageRuns += 1;
+      const file = seam.localInventory({ scratch, target, ...seam.serviceIdentity({ userInfo: () => os.userInfo() }), stage,
+        approvals: inputs.approvals, variables: inputs.variables, name: `inventory-${stage}-${stageRuns}.yml` });
+      return ansibleRunner({ repositoryRoot, baseEnvironment, inventory: file }).run(stage, ...rest);
+    } },
     lifecycle: lifecyclePort({ stateDirectory, quadletDirectory: path.join(serviceHome, '.config/containers/systemd'),
       lifecycleScript: path.join(repositoryRoot, 'deploy/ansible/lifecycle.mjs'), target, baseEnvironment }),
     publishFrontend: publisherFor,

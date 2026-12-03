@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import nodeOs from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { assertStateCredentials } from '../engine/tofu.mjs';
 import { observeLifecycleHost } from '../engine/host-observation.mjs';
 import { authSchemaFingerprint, CODEXIA_AUTH_SCHEMA } from '../../../packages/api/src/auth-schema.ts';
@@ -39,11 +40,13 @@ export function runCommand(file, args, { env = { PATH: SAFE_PATH }, cwd, timeout
 const defaultOs = () => ({
   getuid: () => process.getuid?.(),
   arch: () => nodeOs.arch(),
+  userInfo: () => nodeOs.userInfo(),
   nodeVersion: process.versions.node,
 });
 
 const defaultFs = () => ({
   lstat: file => fs.lstatSync(file, { throwIfNoEntry: false }),
+  readdir: directory => fs.readdirSync(directory),
   readFile: file => fs.readFileSync(file, 'utf8'),
 });
 
@@ -96,6 +99,14 @@ export async function checkEnvironment({
       ok ? 'Ubuntu 26.04 x86-64 です。' : `対象外の環境です（${release.ID ?? '不明'} ${release.VERSION_ID ?? '不明'} / ${arch}）。`,
       ok ? '' : 'Ubuntu 26.04 x86-64 の専用VMでのみ実行してください。');
   } catch (error) { unknownError('platform.ubuntu-2604-x64', error, '/etc/os-release を確認してください。'); }
+
+  // 3b. The process runs as the rootless service account (owner of State, host lock and credentials).
+  try {
+    serviceIdentity({ userInfo: host.userInfo });
+    add('runtime.service-identity', 'OK', 'サービスアカウント codexia（uid/gid は製品契約と一致）で実行しています。');
+  } catch (error) {
+    add('runtime.service-identity', 'MISSING', error.message, 'product-contract.json の uid/gid を持つサービスアカウント codexia で実行してください（新規VMでは管理者が先に作成する）。');
+  }
 
   // 4. Required tools: present (exit 0 on --version), missing (ENOENT) or present but not answering (UNKNOWN).
   for (const tool of REQUIRED_TOOLS) {
@@ -152,19 +163,27 @@ export async function checkEnvironment({
     else if (!ownedBy(dir, uid) || modeOf(dir) !== 0o700) add('state.directory', 'MISSING', '配備状態ディレクトリが所有者限定（0700）ではありません。', '所有者と mode を修正してから再確認してください。');
     else {
       const lock = files.lstat(path.join(stateDirectory, 'host.lock'));
-      if (!lock) add('state.directory', 'OK', '配備状態ディレクトリは所有者限定です（host.lock は初回取引で作成されます）。');
-      else if (lock.isFile() && ownedBy(lock, uid) && modeOf(lock) === 0o600) add('state.directory', 'OK', '配備状態ディレクトリと host.lock は所有者限定です。');
+      // Evidence of an interrupted initial run: nothing but the engine's own host.lock was ever written here.
+      const onlyLock = files.readdir(stateDirectory).every(entry => entry === 'host.lock');
+      if (!lock) { add('state.directory', 'OK', '配備状態ディレクトリは所有者限定です（host.lock は初回取引で作成されます）。'); checks.at(-1).initial = onlyLock; }
+      else if (lock.isFile() && ownedBy(lock, uid) && modeOf(lock) === 0o600) { add('state.directory', 'OK', '配備状態ディレクトリと host.lock は所有者限定です。'); checks.at(-1).initial = onlyLock; }
       else add('state.directory', 'MISSING', 'host.lock が所有者限定の通常ファイルではありません。', 'host.lock を調査し、無断で削除しないでください。');
     }
   } catch (error) { unknownError('state.directory', error, '配備状態ディレクトリの権限を確認してください。'); }
 
-  // A brand-new VM has none of the three State artifacts yet: the host/secrets/base stages create them under approval.
-  // That is PENDING (not a blocker). A partial or anomalous set stays MISSING/UNKNOWN (fail closed on lost State).
-  const stateIds = ['state.credentials', 'postgres.socket', 'state.directory'];
-  const stateChecks = checks.filter(check => stateIds.includes(check.id));
-  const absentEverywhere = stateChecks.length === stateIds.length && stateChecks.every(check => check.status === 'MISSING' && check.absent === true);
-  if (absentEverywhere) for (const check of stateChecks) { check.status = 'PENDING'; check.detail = `${check.detail} (新規VM: 配備段階で作成されます)`; }
-  for (const check of checks) delete check.absent;
+  // A brand-new VM, or one whose first R4 run was interrupted before the base stage, has no State credentials and no PostgreSQL
+  // socket, and a State directory that is absent or holds only the engine's own host.lock. That is PENDING (resumable; the
+  // approved host/secrets/base stages create the rest). Any other State content (a transaction journal, release records) with
+  // the credentials or socket gone is lost or anomalous State and stays MISSING/UNKNOWN: nothing is recreated silently.
+  const byId = id => checks.find(check => check.id === id);
+  const credentials = byId('state.credentials'); const socket = byId('postgres.socket'); const directory = byId('state.directory');
+  const initialDirectory = directory && ((directory.status === 'MISSING' && directory.absent === true) || (directory.status === 'OK' && directory.initial === true));
+  if (credentials?.absent && socket?.absent && initialDirectory) {
+    for (const check of [credentials, socket, ...(directory.status === 'MISSING' ? [directory] : [])]) {
+      check.status = 'PENDING'; check.detail = `${check.detail} (初回配備: 配備段階で作成・再開されます)`;
+    }
+  }
+  for (const check of checks) { delete check.absent; delete check.initial; }
   return checks;
 }
 
@@ -186,7 +205,7 @@ const quote = value => JSON.stringify(value);
  */
 export function localInventory({
   scratch, target, serviceUser, serviceGroup, serviceUid, serviceGid, serviceHome,
-  stage = 'inspect', approvals = {}, uid = process.getuid?.(),
+  stage = 'inspect', approvals = {}, variables = {}, name = 'inventory.yml', uid = process.getuid?.(),
 }) {
   assertPrivateDirectory(scratch, uid);
   assert.ok(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u.test(target?.repository ?? ''), 'target.repository must be owner/name');
@@ -199,6 +218,11 @@ export function localInventory({
   for (const [name, value] of Object.entries(approvals)) {
     assert.ok(/^codexia_[a-z0-9_]+_approved$/u.test(name) && typeof value === 'boolean', `Only boolean approval flags are allowed: ${name}`);
   }
+  for (const [key, value] of Object.entries(variables)) {
+    assert.ok(/^codexia_[a-z0-9_]+$/u.test(key) && !/_(file|path)$/u.test(key), `Invalid inventory variable: ${key}`);
+    assert.ok(typeof value === 'boolean' || typeof value === 'string' || (Array.isArray(value) && value.every(item => typeof item === 'string')),
+      `Inventory variable ${key} must be a boolean, string or string list`);
+  }
   const vars = {
     codexia_target_repository: target.repository,
     codexia_target_repository_id: target.repositoryId,
@@ -209,13 +233,55 @@ export function localInventory({
     codexia_service_uid: serviceUid,
     codexia_service_gid: serviceGid,
     codexia_service_home: serviceHome,
+    ...variables,
     ...approvals,
   };
   const lines = ['all:', '  children:', '    codexia:', '      hosts:', '        node:', '          ansible_connection: local', '      vars:'];
   for (const [name, value] of Object.entries(vars)) lines.push(`        ${name}: ${quote(value)}`);
-  const file = path.join(scratch, 'inventory.yml');
+  assert.ok(/^[a-z0-9-]+\.yml$/u.test(name), 'Invalid inventory file name');
+  const file = path.join(scratch, name);
   fs.writeFileSync(file, `${lines.join('\n')}\n`, { mode: 0o600, flag: 'wx' });
   return file;
+}
+
+/**
+ * The identity of the account this process runs as, which is the rootless service account of the deployment: it owns the
+ * State directory, host lock and OpenTofu credentials, and Ansible's `deploy` stage requires the name `codexia`. The ids must
+ * equal the product contract; anything else cannot be a valid service account and is reported, never guessed.
+ */
+export function serviceIdentity({
+  userInfo = () => nodeOs.userInfo(), readGroups = () => fs.readFileSync('/etc/group', 'utf8'),
+  contractFile = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../deploy/product-contract.json'),
+} = {}) {
+  const info = userInfo();
+  const contract = JSON.parse(fs.readFileSync(contractFile, 'utf8'));
+  const group = readGroups().split('\n').map(line => line.split(':')).find(parts => Number(parts[2]) === info.gid)?.[0];
+  assert.ok(info.username === 'codexia', `実行ユーザーはサービスアカウント codexia である必要がある（現在 ${info.username}）`);
+  assert.ok(info.uid === contract.serviceUid && info.gid === contract.serviceGid, 'uid/gid が deploy/product-contract.json のサービスアカウントと一致しない');
+  assert.ok(typeof group === 'string' && /^[a-z_][a-z0-9_-]{0,31}$/u.test(group), 'サービスアカウントの主グループ名を特定できない');
+  assert.equal(info.homedir, `/home/${info.username}`, 'サービスアカウントのホームが /home/codexia ではない');
+  return { serviceUser: info.username, serviceGroup: group, serviceUid: info.uid, serviceGid: info.gid, serviceHome: info.homedir };
+}
+
+/**
+ * The approved R4 run's Ansible inputs, the local counterpart of the protected Actions inputs
+ * (`prepare-production-bootstrap.py`): run-scoped approvals plus public identity taken from the signed Frontend origin and
+ * the product contract. The approvals exist only in the inventory written for the run the operator already approved.
+ */
+export function bootstrapInventoryInputs({ origin, contractFile = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../deploy/product-contract.json') }) {
+  assert.ok(/^https:\/\/[a-z0-9.-]+$/u.test(origin ?? ''), 'The public origin must be an https origin');
+  const contract = JSON.parse(fs.readFileSync(contractFile, 'utf8'));
+  return {
+    approvals: { codexia_host_approved: true, codexia_secrets_approved: true, codexia_base_approved: true, codexia_auth_runtime_approved: true },
+    variables: {
+      codexia_managed_bootstrap_secrets: true,
+      codexia_public_origin: origin,
+      codexia_api_audience: `${origin}/api`,
+      codexia_oauth_introspection_client_id: contract.introspectionClientId,
+      codexia_oauth_owner_client_ids: `${contract.webClientId},${contract.iosClientId}`,
+      codexia_owner_setup_web_redirect_uris: [`${origin}${contract.desktopCallbackPath}`],
+    },
+  };
 }
 
 /** Stable, non-secret identity of this VM: SHA-256 of /etc/machine-id (the same digest lifecycle.mjs compares). */
