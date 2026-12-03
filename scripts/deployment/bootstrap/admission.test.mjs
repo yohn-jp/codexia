@@ -93,7 +93,7 @@ test('owner setup binds only the observed public origin', () => {
     codexia_owner_setup_expected_origin: origin,
     codexia_owner_setup_expected_ios_client_id: 'codexia-ios',
   });
-  assert.throws(() => ownerSetupFrontendBindings(undefined, origin), /Frontend identity/);
+  assert.throws(() => ownerSetupFrontendBindings(undefined, origin), /Certified frontend identity is required/);
 });
 
 const schema = 'sha256:' + 'b'.repeat(64);

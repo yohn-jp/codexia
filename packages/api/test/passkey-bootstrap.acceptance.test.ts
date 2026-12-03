@@ -809,7 +809,6 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
     oauthOwner: {
       issuer: oauthRuntime.issuer,
       audience: oauthRuntime.audience,
-      jwksUrl: `${oauthRuntime.issuer}/jwks`,
       ownerSubject: owner.id,
       requiredScopes: [CODEXIA_OWNER_SCOPE],
       allowedClientIds: [iosClientId],

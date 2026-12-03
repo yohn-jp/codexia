@@ -112,6 +112,7 @@ private extension Optional where Wrapped == HTTPBody {
     let sessionBody = try response.ok.body.json
     #expect(sessionBody.authenticated == true)
     #expect(sessionBody.authorScope == "owner")
+    #expect(sessionBody.ownerId == "fixture-owner")
 }
 
 private final class SessionFixture: URLProtocol {
@@ -128,7 +129,7 @@ private final class SessionFixture: URLProtocol {
         let response = HTTPURLResponse(url: request.url!, statusCode: accepted ? 200 : 403, httpVersion: "HTTP/1.1",
                                        headerFields: ["Content-Type": "application/json"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(#"{"authenticated":true,"authorScope":"owner"}"#.utf8))
+        client?.urlProtocol(self, didLoad: Data(#"{"authenticated":true,"authorScope":"owner","ownerId":"fixture-owner"}"#.utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
 
