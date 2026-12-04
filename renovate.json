@@ -1,0 +1,202 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended"
+  ],
+  "dependencyDashboard": true,
+  "branchPrefix": "renovate-codexia/",
+  "automerge": false,
+  "platformAutomerge": false,
+  "automergeType": "pr",
+  "prConcurrentLimit": 3,
+  "branchConcurrentLimit": 3,
+  "minimumReleaseAge": "3 days",
+  "labels": [
+    "dependencies"
+  ],
+  "packageRules": [
+    {
+      "description": "同一releaseで連動: Better Authと公式プラグイン",
+      "matchPackageNames": [
+        "better-auth",
+        "@better-auth/**"
+      ],
+      "groupName": "better-auth",
+      "automerge": false
+    },
+    {
+      "description": "同一releaseで連動: TypeSpec compiler / emitters",
+      "matchPackageNames": [
+        "@typespec/**"
+      ],
+      "groupName": "typespec",
+      "automerge": false
+    },
+    {
+      "description": "連動: Babel AST検証パッケージ",
+      "matchPackageNames": [
+        "@babel/parser",
+        "@babel/traverse"
+      ],
+      "groupName": "babel-ast",
+      "automerge": false
+    },
+    {
+      "description": "連動: React runtimeと型定義",
+      "matchPackageNames": [
+        "react",
+        "react-dom",
+        "@types/react",
+        "@types/react-dom"
+      ],
+      "groupName": "react-runtime",
+      "automerge": false
+    },
+    {
+      "description": "連動: headless tree coreとadapter",
+      "matchPackageNames": [
+        "@headless-tree/core",
+        "@headless-tree/react"
+      ],
+      "groupName": "headless-tree",
+      "automerge": false
+    },
+    {
+      "description": "連動: MCP SDKのclientとserver",
+      "matchPackageNames": [
+        "@modelcontextprotocol/client",
+        "@modelcontextprotocol/server"
+      ],
+      "groupName": "mcp-sdk",
+      "automerge": false
+    },
+    {
+      "description": "連動: Mermaid CLIとPuppeteerのCI renderer",
+      "matchPackageNames": [
+        "@mermaid-js/mermaid-cli",
+        "puppeteer"
+      ],
+      "groupName": "diagram-renderer",
+      "automerge": false
+    },
+    {
+      "description": "一時制約: CodeMirror 6.44系の原稿末尾LF回帰 #1158、実ブラウザE2E受入まで組更新を停止",
+      "matchPackageNames": [
+        "@codemirror/commands",
+        "@codemirror/merge",
+        "@codemirror/view"
+      ],
+      "dependencyDashboardApproval": true,
+      "groupName": "codemirror-browser-acceptance"
+    },
+    {
+      "description": "整理対象+制約: SimpleWebAuthn 14.1のTS2742。直接依存の削除可否を先に検証",
+      "matchPackageNames": [
+        "@simplewebauthn/server"
+      ],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "連動制約: Node24の@types。Node26ランタイム移行前のMajorを禁止",
+      "matchPackageNames": [
+        "@types/node"
+      ],
+      "allowedVersions": "<25"
+    },
+    {
+      "description": "連動制約: PlaywrightとブラウザOCI/SquashFSが同時受入されるまで単独PRを禁止",
+      "matchPackageNames": [
+        "@playwright/test",
+        "playwright-core"
+      ],
+      "dependencyDashboardApproval": true,
+      "groupName": "playwright-browser-runtime"
+    },
+    {
+      "description": "受入制約: MCP conformance alpha CLIのrequirements 2026-07-28適合確認まで更新を抑止",
+      "matchPackageNames": [
+        "@modelcontextprotocol/conformance"
+      ],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "供給網制約: cf rc.7は承認記録・provenanceとSRIの同時検証が必要",
+      "matchPackageNames": [
+        "cf"
+      ],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "供給網制約: OpenTofu providerをsupply manifest・署名・SHAなしに単独更新しない",
+      "matchManagers": [
+        "terraform"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Actions lockと実workflowは既存actions-lockの正規再生成・検証まで単独更新しない",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "OCI digest・ブラウザー配布物の一致確認なしにDockerfileを更新しない",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "連動制約: pnpmはCorepack、CI、OCI、独立lockfileを同時受入するまで単独更新禁止",
+      "matchPackageNames": [
+        "pnpm"
+      ],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "脆弱性対応: transformers経由のsharp overrideは修正版固定を証明するまで解除しない",
+      "matchPackageNames": [
+        "sharp"
+      ],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Pythonのuv生成hash-lockと実行時受入を再生成できるまではrequirements.inの単独PRを禁止",
+      "matchManagers": [
+        "pip_requirements"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "凍結中SwiftUIのPackage.resolvedとSimulator受入を再開するまで更新を禁止",
+      "matchFileNames": [
+        "ios/**"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "認定済み低リスク開発依存: HTML解析・Node型のPatchのみ、必須Certification/安全検査と最新main追従後に自動マージ",
+      "matchPackageNames": [
+        "parse5",
+        "@types/node"
+      ],
+      "matchDepTypes": [
+        "devDependencies"
+      ],
+      "matchUpdateTypes": [
+        "patch"
+      ],
+      "automerge": true
+    }
+  ],
+  "ignorePaths": [
+    "**/node_modules/**",
+    "**/.terraform/**"
+  ],
+  "major": {
+    "dependencyDashboardApproval": true
+  },
+  "automergeStrategy": "merge-commit",
+  "rebaseWhen": "behind-base-branch"
+}
