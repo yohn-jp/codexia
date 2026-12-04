@@ -15,7 +15,11 @@ const REQUIRED_SOURCES = [
   "deploy/opentofu/cloudflare/.terraform.lock.hcl",
   "scripts/strictdoc/requirements.in",
   "Dockerfile",
-  "Dockerfile.backend"
+  "Dockerfile.backend",
+  "scripts/shared/python-env.sh",
+  "scripts/ci/browser/install-oras.sh",
+  "scripts/ci/browser/image-digests.mjs",
+  "packages/persistence-postgres/tests/db-contract/toolchain.json"
 ];
 
 const load = (path) => readFileSync(join(ROOT, path), "utf8");
@@ -71,6 +75,58 @@ function matchesRule(rule, name) {
     pattern === name || (pattern.endsWith("/**") && name.startsWith(pattern.slice(0, -2))));
 }
 
+
+function namedVersion(source, pattern, label) {
+  const match = load(source).match(pattern);
+  if (!match?.[1]) throw new Error("Missing " + label + " version in " + source);
+  return match[1];
+}
+
+function supplyChainPins() {
+  const python = "scripts/shared/python-env.sh";
+  const oras = "scripts/ci/browser/install-oras.sh";
+  const toolchainPath = "packages/persistence-postgres/tests/db-contract/toolchain.json";
+  const browser = "scripts/ci/browser/image-digests.mjs";
+  const pins = [];
+  const add = (source, name, version, family, integrity) => {
+    if (typeof version !== "string" && typeof version !== "number") {
+      throw new Error("Missing " + name + " version in " + source);
+    }
+    const row = { source, name, version: String(version), family };
+    if (integrity) row.integrity = integrity;
+    pins.push(row);
+  };
+  const uv = namedVersion(python, /^version=(\d+\.\d+\.\d+)$/m, "uv");
+  const uvHashes = [...load(python).matchAll(/^\s+sha=([0-9a-f]{64})\s*;;/gm)].map(m => m[1]);
+  if (uvHashes.length !== 4) throw new Error("All four uv release SHA-256 pins are required");
+  add(python, "uv", uv, "toolchain", uvHashes);
+  const orasVersion = namedVersion(oras, /oras-project\/oras\/releases\/download\/v(\d+\.\d+\.\d+)/, "ORAS");
+  const orasChecksum = namedVersion(oras, /'([0-9a-f]{64})'\s+"\$archive"\s*\|\s*sha256sum/, "ORAS checksum");
+  add(oras, "ORAS", orasVersion, "toolchain", [orasChecksum]);
+  const tools = JSON.parse(load(toolchainPath));
+  if (!/^.+@sha256:[0-9a-f]{64}$/u.test(tools.postgresImage ?? "")) {
+    throw new Error("PostgreSQL contract OCI image must have a pinned digest");
+  }
+  add(toolchainPath, "postgresImage", tools.postgresImage, "oci");
+  for (const [name, entry, family] of [
+    ["pgTAP", tools.pgtap, "verification"],
+    ["tbls", tools.tbls, "verification"],
+    ["age", tools.restoreDrill?.age, "verification"]
+  ]) {
+    if (!entry?.version) throw new Error("Missing " + name + " toolchain version");
+    add(toolchainPath, name, entry.version, family, Object.values(entry.archives ?? {})
+      .map(value => value.sha256).concat(entry.archiveSha256 ? [entry.archiveSha256] : []));
+  }
+  const chromiumDigest = namedVersion(browser, /chromium:\s*'(sha256:[0-9a-f]{64})'/, "Chromium");
+  const squashfs = namedVersion(browser, /reference:\s*'(ghcr\.io\/[^']+@sha256:[0-9a-f]{64})'/, "SquashFS");
+  add(browser, "chromium", chromiumDigest, "oci");
+  add(browser, "chromium-squashfs", squashfs, "oci");
+  const workspace = load("pnpm-workspace.yaml");
+  add("pnpm-workspace.yaml", "sharp-override",
+    namedVersion("pnpm-workspace.yaml", /["']?@huggingface\/transformers>sharp["']?:\s*(\d+\.\d+\.\d+)/, "sharp override"), "supply");
+  return pins;
+}
+
 function nonJavaScriptPins(paths) {
   const pins = [];
   const add = (source, name, version, family) => pins.push({ source, name, version, family });
@@ -105,7 +161,7 @@ function nonJavaScriptPins(paths) {
   const root = JSON.parse(load("package.json"));
   add("package.json", "pnpm", root.packageManager, "toolchain");
   add("package.json", "node", root.engines?.node ?? "unknown", "toolchain");
-  return pins.sort((a, b) => a.family.localeCompare(b.family) || a.name.localeCompare(b.name));
+  return [...pins, ...supplyChainPins()].sort((a, b) => a.family.localeCompare(b.family) || a.name.localeCompare(b.name));
 }
 
 export function dependencyInventory() {
@@ -147,6 +203,7 @@ export function dependencyInventory() {
   }
   entries.sort((a, b) => a.package.localeCompare(b.package) || a.manifest.localeCompare(b.manifest));
   const managedSources = paths.filter((path) =>
+    REQUIRED_SOURCES.includes(path) ||
     /(?:^|\/)(?:requirements\.(?:in|txt|lock)|requirements\.lock\.txt|Package\.(?:swift|resolved)|Dockerfile(?:\.[^/]*)?|actions\.lock|\.terraform\.lock\.hcl|manifest\.json)$/.test(path));
   return {
     manifestCount: manifests.length,
