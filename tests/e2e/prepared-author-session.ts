@@ -32,8 +32,9 @@ async function openPreparedAuthor(
   try {
     const sessionResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/session' && response.ok());
     await page.goto(destination.href, { waitUntil: 'domcontentloaded' });
-    const session = await sessionResponse;
-    const value = await session.json() as { ownerId?: unknown };
+    await sessionResponse;
+    // The navigation may already have released that response body; the same cookie session answers an identical request.
+    const value = await (await page.context().request.get(new URL('/api/session', origin).href)).json() as { ownerId?: unknown };
     expect(typeof value.ownerId === 'string' && value.ownerId.length > 0, 'Desktop requires stable owner identity from the cookie session').toBe(true);
     await expect(expectedView).toBeVisible();
     expect(browserOAuthRequests, 'Desktop Cookie Session must not execute browser OAuth').toBe(0);

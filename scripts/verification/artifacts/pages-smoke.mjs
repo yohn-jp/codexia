@@ -328,7 +328,8 @@ try {
         await selectScalarOperation(page, '/api/auth/oauth2/consent-context', 'POST');
         body = await page.locator('body').innerText();
         assert.match(body, /Declared principal:[\s\S]*OWNER-SESSION; same-origin request/u);
-        assert.match(body, /Security deviation:[\s\S]*owner-session cookie/u);
+        // The declared owner-session cookie is the actual scheme now; no security deviation may remain on this operation.
+        assert.doesNotMatch(body, /Security deviation:/u);
         assert.match(body, /401[\s\S]*unauthorized|unauthorized[\s\S]*401/iu);
         assert.match(body, /403[\s\S]*forbidden|forbidden[\s\S]*403/iu);
         await selectScalarOperation(page, '/api/public/projects/{projectId}/modules/publishing/share/{token}/scenes/{sceneId}', 'GET');
