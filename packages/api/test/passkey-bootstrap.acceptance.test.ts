@@ -682,7 +682,7 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
     clientId: string,
     body: NonNullable<Parameters<NonNullable<typeof oauthRuntime.auth.api.adminCreateOAuthClient>>[0]>['body'],
   ) => registrationId.run(clientId, () => oauthRuntime.auth.api.adminCreateOAuthClient({ headers: ownerHeaders, body }));
-  const ownerScope = `openid ${CODEXIA_OWNER_SCOPE} offline_access`;
+  const ownerScope = `${CODEXIA_OWNER_SCOPE} offline_access`;
   const iosClient = await registerOAuthClient(iosClientId, {
     client_name: 'Codexia Acceptance iOS',
     redirect_uris: ['jp.yohn.codexia:/oauth2redirect'],
@@ -700,7 +700,7 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
     client_name: 'Codexia Acceptance API introspection',
     redirect_uris: [`${new URL(oauthRuntime.audience).origin}/oauth/introspection`],
     resources: [oauthRuntime.audience],
-    scope: 'openid',
+    scope: CODEXIA_OWNER_SCOPE,
     token_endpoint_auth_method: 'client_secret_post',
     grant_types: ['authorization_code'],
     response_types: ['code'],
@@ -744,7 +744,7 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
   const oauthQuery = consentLocation.search.slice(1);
   assert.ok(oauthQuery.includes('sig='), 'the consent request must be signed by the OAuth provider');
   const consentContext = await oauthRuntime.getConsentContext(ownerHeaders, oauthQuery);
-  assert.deepEqual(consentContext.requestedScopes, ['openid', CODEXIA_OWNER_SCOPE, 'offline_access']);
+  assert.deepEqual(consentContext.requestedScopes, [CODEXIA_OWNER_SCOPE, 'offline_access']);
   assert.equal(consentContext.redirectUri, approvedIosRedirect);
   const consent = await fetch(`${oauthRuntime.issuer}/oauth2/consent`, {
     method: 'POST',
