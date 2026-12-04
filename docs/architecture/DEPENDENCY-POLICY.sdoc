@@ -290,3 +290,175 @@ STATEMENT: >>>
 <<<
 
 [[/SECTION]]
+
+[[SECTION]]
+MID: 65c4a44e30834afda8ebf6e4897c8ab1
+UID: DOC-ARCHITECTURE-DEPENDENCY-POLICY-6-renovate-governance
+TITLE: 6. Renovate更新制御（機械読込の正本）
+
+[TEXT]
+MID: 349ea84c87de4f63a637729d4b918f2a
+STATEMENT: >>>
+Renovateは最新版の検出と変更PR作成を担当し、採用判断・実行時受入・マージ認定を代行しない。下記は`renovate.json`の唯一の入力であり、`scripts/verification/dependencies/renovate-policy.mjs --check` が一致を確認する。すべての直接依存に既定の「サポートされる最新安定版を検証後に採用」を適用し、理由がある例外と連動更新だけを個別に列挙する。実際の版・digestはマニフェスト、lockfile、供給manifestに従い、固定値を本欄に複製しない。
+
+安全な自動マージにはGitHub rulesetで必須Certificationの強制、対象テストの網羅、bot認証・実PRのCI受入が必要である。未充足の間は`automerge:false`でfail-closedとする。GitHub Actions lock、OCI digest、OpenTofuの署名済み供給manifest等は、単なるバージョン置換で正本を更新できないため自動PRを抑止する。これらの最新版検出・固定の理由は機械生成レポートと本台帳で継続管理する。認証に使用するGitHub Appのinstallation tokenは短寿命とし、GitHub Actions内で都度発行する。
+
+codexia-renovate-config-v1
+```json
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended"
+  ],
+  "dependencyDashboard": true,
+  "branchPrefix": "renovate-codexia/",
+  "automerge": false,
+  "platformAutomerge": false,
+  "automergeType": "pr",
+  "prConcurrentLimit": 3,
+  "branchConcurrentLimit": 3,
+  "minimumReleaseAge": "3 days",
+  "labels": [
+    "dependencies"
+  ],
+  "packageRules": [
+    {
+      "description": "同一releaseで連動: Better Authと公式プラグイン",
+      "matchPackageNames": [
+        "better-auth",
+        "@better-auth/**"
+      ],
+      "groupName": "better-auth",
+      "automerge": false
+    },
+    {
+      "description": "同一releaseで連動: TypeSpec compiler / emitters",
+      "matchPackageNames": [
+        "@typespec/**"
+      ],
+      "groupName": "typespec",
+      "automerge": false
+    },
+    {
+      "description": "連動: Babel AST検証パッケージ",
+      "matchPackageNames": [
+        "@babel/parser",
+        "@babel/traverse"
+      ],
+      "groupName": "babel-ast",
+      "automerge": false
+    },
+    {
+      "description": "連動: React runtimeと型定義",
+      "matchPackageNames": [
+        "react",
+        "react-dom",
+        "@types/react",
+        "@types/react-dom"
+      ],
+      "groupName": "react-runtime",
+      "automerge": false
+    },
+    {
+      "description": "連動: headless tree coreとadapter",
+      "matchPackageNames": [
+        "@headless-tree/core",
+        "@headless-tree/react"
+      ],
+      "groupName": "headless-tree",
+      "automerge": false
+    },
+    {
+      "description": "連動: MCP SDKのclientとserver",
+      "matchPackageNames": [
+        "@modelcontextprotocol/client",
+        "@modelcontextprotocol/server"
+      ],
+      "groupName": "mcp-sdk",
+      "automerge": false
+    },
+    {
+      "description": "連動: Mermaid CLIとPuppeteerのCI renderer",
+      "matchPackageNames": [
+        "@mermaid-js/mermaid-cli",
+        "puppeteer"
+      ],
+      "groupName": "diagram-renderer",
+      "automerge": false
+    },
+    {
+      "description": "一時制約: CodeMirror 6.44系の原稿末尾LF回帰 #1158、実ブラウザE2E受入まで組更新を停止",
+      "matchPackageNames": [
+        "@codemirror/commands",
+        "@codemirror/merge",
+        "@codemirror/view"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "整理対象+制約: SimpleWebAuthn 14.1のTS2742。直接依存の削除可否を先に検証",
+      "matchPackageNames": [
+        "@simplewebauthn/server"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "連動制約: Node24の@types。Node26ランタイム移行前のMajorを禁止",
+      "matchPackageNames": [
+        "@types/node"
+      ],
+      "allowedVersions": "<25"
+    },
+    {
+      "description": "連動制約: PlaywrightとブラウザOCI/SquashFSが同時受入されるまで単独PRを禁止",
+      "matchPackageNames": [
+        "@playwright/test",
+        "playwright-core"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "受入制約: MCP conformance alpha CLIのrequirements 2026-07-28適合確認まで更新を抑止",
+      "matchPackageNames": [
+        "@modelcontextprotocol/conformance"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "供給網制約: cf rc.7は承認記録・provenanceとSRIの同時検証が必要",
+      "matchPackageNames": [
+        "cf"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "供給網制約: OpenTofu providerをsupply manifest・署名・SHAなしに単独更新しない",
+      "matchManagers": [
+        "terraform"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Actions lockと実workflowは既存actions-lockの正規再生成・検証まで単独更新しない",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "OCI digest・ブラウザー配布物の一致確認なしにDockerfileを更新しない",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "enabled": false
+    }
+  ],
+  "ignorePaths": [
+    "**/node_modules/**",
+    "**/.terraform/**"
+  ]
+}
+```
+<<<
+
+[[/SECTION]]
