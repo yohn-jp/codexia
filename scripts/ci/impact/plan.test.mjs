@@ -69,7 +69,20 @@ test('host dependencies are restore-only in Verify and cache mutation is scoped 
     assert.ok(restore.uses.startsWith('actions/cache/restore@'), job);
     assert.equal(restore.with.key, warmRestore.with.key, job);
     assert.equal(restore.with.path, warmRestore.with.path, job);
-    assert.ok(!steps.some(step => /^actions\/cache(?:\/save)?@/u.test(step.uses ?? '')), job);
+    const writes = steps.filter(step => /^actions\/cache(?:\/save)?@/u.test(step.uses ?? ''));
+    if (job === 'unit') {
+      // Swift compiler products are not host dependencies. Their only writer is
+      // the already-running trusted main unit-architecture job, never a PR.
+      assert.equal(writes.length, 1, 'Only the trusted SwiftPM cache writer is allowed');
+      const swiftSave = writes[0];
+      assert.equal(swiftSave.with.path, '${{ runner.temp }}/codexia-swift-build');
+      assert.match(swiftSave.if, /github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/u);
+      assert.match(swiftSave.if, /matrix\.group == 'architecture'/u);
+      assert.match(swiftSave.if, /steps\.swiftpm_cache\.outputs\.cache-hit != 'true'/u);
+      assert.match(swiftSave.if, /success\(\)/u);
+    } else {
+      assert.deepEqual(writes, [], job);
+    }
   }
   assert.deepEqual(cache.on.pull_request_target.types, ['closed']);
   const cleanup = cache.jobs.cleanup;
@@ -125,7 +138,7 @@ test('PR paths and completed-Verify release impact retain component build inputs
     ['Desktop public asset', ['app/public/test/theme.test.css'], [true, false]],
     ['Base compiler settings', ['tsconfig.base.json'], [true, true]],
     ['Initial frontend Assets API uploader', ['scripts/release/frontend/initial-publication.mjs'], [true, false]],
-    ['Frontend upload dependencies', ['edge/frontend/package-lock.json'], [true, false]],
+    ['Frontend upload dependencies', ['edge/frontend/pnpm-lock.yaml'], [true, false]],
     ['Certified edge route contract', ['deploy/cloudflare/ui-routes.json'], [true, false]],
     ['Packaged Core dependency audit', ['scripts/verification/dependencies/audit-runtime.mjs'], [false, true]],
     ['Shared release evidence pagination', ['scripts/github/paginate-actions.mjs'], [true, true]],
@@ -853,12 +866,12 @@ test('known operational inputs retain root proof and trace evidence for register
       file === 'deploy/backup/backup.sh'
         ? ['unit-root', 'db-contract', 'coverage', 'requirements-trace']
         : file.startsWith('docs/deployment/')
-            ? ['unit-root', 'coverage', 'architecture-g5', 'requirements-trace']
-            : file.startsWith('edge/frontend/') && /\.[cm]?[jt]sx?$/u.test(file)
+          ? ['unit-root', 'coverage', 'architecture-g5', 'requirements-trace']
+          : file.startsWith('edge/frontend/') && /\.[cm]?[jt]sx?$/u.test(file)
+            ? ['unit-root', 'coverage', 'biome-ci']
+            : biomeSourceFiles.includes(file)
               ? ['unit-root', 'coverage', 'biome-ci']
-              : biomeSourceFiles.includes(file)
-                ? ['unit-root', 'coverage', 'biome-ci']
-                : ['unit-root', 'coverage'];
+              : ['unit-root', 'coverage'];
     if (
       !expected.includes('requirements-trace') &&
       [

@@ -1,9 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { createServer as createHttpServer } from 'node:http';
 import { once } from 'node:events';
+import { createRequire } from 'node:module';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { serveStdio } from '@modelcontextprotocol/server/stdio';
+// MCP server is owned by the product module; isolated pnpm tools cannot depend on a flat npm hoist.
+const { serveStdio } = await import(
+  createRequire(new URL('../../../modules/mcp/package.json', import.meta.url)).resolve('@modelcontextprotocol/server/stdio')
+);
 import { createMcpHttpContribution } from '../../../modules/mcp/dist/http.js';
 import { createCodexiaMcpServer } from '../../../modules/mcp/dist/tools.js';
 

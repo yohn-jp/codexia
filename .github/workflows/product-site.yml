@@ -4,14 +4,16 @@ on:
     paths:
       - 'edge/product-site/**'
       - 'edge/frontend/package.json'
-      - 'edge/frontend/package-lock.json'
+      - 'edge/frontend/pnpm-lock.yaml'
+      - 'edge/frontend/pnpm-workspace.yaml'
       - '.github/workflows/product-site.yml'
   push:
     branches: [main]
     paths:
       - 'edge/product-site/**'
       - 'edge/frontend/package.json'
-      - 'edge/frontend/package-lock.json'
+      - 'edge/frontend/pnpm-lock.yaml'
+      - 'edge/frontend/pnpm-workspace.yaml'
       - '.github/workflows/product-site.yml'
   workflow_dispatch:
 
@@ -59,11 +61,11 @@ jobs:
           node edge/product-site/build.mjs "$SOURCE_SHA"
           node edge/product-site/verify.mjs "$SOURCE_SHA"
       - name: Install the existing locked Wrangler toolchain
-        run: npm ci --prefix edge/frontend
+        run: corepack pnpm@12.21.0 --dir edge/frontend install --frozen-lockfile --ignore-scripts
       - name: Validate Worker configuration without publishing
         run: edge/frontend/node_modules/.bin/wrangler deploy --config edge/product-site/wrangler.jsonc --dry-run --outdir "$RUNNER_TEMP/product-site-dry-run"
       - name: Install locked isolated browser toolchain
-        run: npm ci --prefix edge/product-site --ignore-scripts
+        run: corepack pnpm@12.21.0 --dir edge/product-site install --frozen-lockfile --ignore-scripts
       - name: Verify browser interactions and Worker static delivery
         env:
           SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -112,13 +114,13 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           node edge/product-site/verify.mjs "$GITHUB_SHA"
-          npm ci --prefix edge/frontend
+          corepack pnpm@12.21.0 --dir edge/frontend install --frozen-lockfile --ignore-scripts
       - name: Require current product-site inputs and public DNS
         run: |
           set -euo pipefail
           git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
           git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
-          git diff --exit-code "$GITHUB_SHA" refs/remotes/origin/main -- edge/product-site edge/frontend/package.json edge/frontend/package-lock.json .github/workflows/product-site.yml
+          git diff --exit-code "$GITHUB_SHA" refs/remotes/origin/main -- edge/product-site edge/frontend/package.json edge/frontend/pnpm-lock.yaml edge/frontend/pnpm-workspace.yaml .github/workflows/product-site.yml
           getent ahosts products.yohn.jp >/dev/null || { echo "::error::Provision the shared proxied products.yohn.jp DNS record before publishing."; exit 1; }
       - name: Deploy only the independent product Worker
         env:
