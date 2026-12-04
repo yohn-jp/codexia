@@ -89,7 +89,7 @@ all:
         codexia_oidc_client_id: codexia-web
         codexia_oauth_introspection_client_id: codexia-resource-server
         codexia_auth_registration_pending: true
-        codexia_oauth_owner_client_ids: codexia-web,codexia-ios
+        codexia_oauth_owner_client_ids: codexia-ios
         codexia_api_audience: https://codexia.example.invalid/api
 YAML
 

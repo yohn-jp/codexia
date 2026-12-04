@@ -86,6 +86,15 @@ function fastifyRegistrations(source, filename) {
   const readStaticString = node => {
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
     if (ts.isIdentifier(node)) return constants.get(node.text);
+    if (ts.isTemplateExpression(node)) {
+      let value = node.head.text;
+      for (const span of node.templateSpans) {
+        const expression = readStaticString(span.expression);
+        if (expression === undefined) return undefined;
+        value += `${expression}${span.literal.text}`;
+      }
+      return value;
+    }
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
       const left = readStaticString(node.left);
       const right = readStaticString(node.right);
@@ -326,8 +335,13 @@ test('generated owner-session request, response, header, error and security sema
   assert.equal(route.responseHeaders['200']['cache-control'].schema.enum[0], 'no-store');
   const consentContext = contract.paths['/api/auth/oauth2/consent-context'].post;
   const consents = contract.paths['/api/auth/oauth2/get-consents'].get;
-  assert.match(consentContext['x-codexia-security-deviation'], /approved baseline encodes BearerAuth/u);
-  assert.match(consents['x-codexia-security-deviation'], /approved baseline encodes BearerAuth/u);
+  assert.deepEqual(consentContext.security, [{ ApiKeyAuth: [] }]);
+  assert.deepEqual(consents.security, [{ ApiKeyAuth: [] }]);
+  assert.equal(contract.components.securitySchemes.ApiKeyAuth.name, '__Host-codexia.session_token');
+  const sessionOperation = contract.paths['/api/session'].get;
+  assert.deepEqual(sessionOperation.security ?? contract.security, [{ BearerAuth: [] }, { ApiKeyAuth: [] }]);
+  assert.ok(contract.components.schemas.ApiSessionBody.required.includes('ownerId'));
+  assert.deepEqual(contract.paths['/mcp'].post.security, [{ BearerAuth: [] }]);
   assert.match(consents['x-codexia-runtime-response-deviation'], /top-level array/u);
   assert.equal(consents.responses['200'].content['application/json'].schema.type, 'object');
   assert.equal(consents['x-codexia-desktop-response-schema'], '#/components/schemas/OAuthConsentRowList');
@@ -341,4 +355,10 @@ test('generated owner-session request, response, header, error and security sema
     contract.paths['/api/auth/codexia/setup/status'].get.responses['200'].content['application/json'].schema.$ref,
     '#/components/schemas/OwnerSetupStatusResponse',
   );
+});
+
+test('persistence document creation declares not-found for a missing parent document', () => {
+  const operation = contract.paths['/api/v1/persistence/projects/{projectId}/documents'].post;
+  assert.ok(operation.responses['404'], 'POST documents must declare the missing-parent response emitted by the live handler');
+  assert.equal(operation.responses['404'].content['application/json'].schema.$ref, '#/components/schemas/ApiError');
 });

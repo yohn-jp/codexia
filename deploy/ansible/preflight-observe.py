@@ -595,8 +595,7 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, auth_quer
           AND NOT EXISTS (SELECT FROM codexia_auth."passkey")
           AND NOT EXISTS (SELECT FROM codexia_auth."session")
           AND NOT EXISTS (SELECT FROM codexia_auth."verification")
-          AND NOT EXISTS (SELECT FROM codexia_auth."oauthClient")
-          AND NOT EXISTS (SELECT FROM codexia_auth."jwks"),
+          AND NOT EXISTS (SELECT FROM codexia_auth."oauthClient"),
         'ownerCount', (SELECT count(*) FROM codexia_auth."user"),
         'ownerBinding', CASE WHEN EXISTS (SELECT FROM codexia_auth."user" u
           JOIN codexia_auth."passkey" p ON p."userId"=u.id WHERE u.id=owner_id)

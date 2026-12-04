@@ -271,30 +271,31 @@ export async function register({ appOrigin = apiOrigin, setupOrigin = registrati
   const finished = expectStatus(await request(callback), 302, "Registration OIDC callback");
   assertUrl(finished.headers.location, setupOrigin, "/", "Registration OIDC callback");
 
-  const { ownerSubject, webClientId, iosClientId, introspectionClientId } =
+  const { ownerSubject, iosClientId, introspectionClientId } =
     jsonResponse(await post("/register"), "Protected OAuth registration");
-  const registration = { ownerSubject, webClientId, iosClientId, introspectionClientId };
+  const registration = { ownerSubject, iosClientId, introspectionClientId };
   requireCondition(Object.values(registration).every((value) => typeof value === "string" && value.length > 0),
     "Protected OAuth registration did not return all four identifiers");
   return registration;
 }
 
 async function discover() {
-  const url = apiOrigin + "/.well-known/openid-configuration/api/auth";
-  const discovery = jsonResponse(await httpsRequest(url), "API OIDC discovery");
+  const url = apiOrigin + "/.well-known/oauth-authorization-server/api/auth";
+  const discovery = jsonResponse(await httpsRequest(url), "API authorization-server metadata");
   requireCondition(discovery.issuer === apiIssuer &&
     discovery.authorization_endpoint === apiIssuer + "/oauth2/authorize" &&
     discovery.token_endpoint === apiIssuer + "/oauth2/token" &&
-    discovery.jwks_uri === apiIssuer + "/jwks" &&
-    discovery.code_challenge_methods_supported?.includes("S256"), "API OIDC discovery did not match the fixture contract");
+    discovery.code_challenge_methods_supported?.includes("S256"), "API authorization-server metadata did not match the fixture contract");
   return discovery;
 }
 
-async function assertOwnerSession(accessToken) {
+async function assertOwnerSession(accessToken, expectedOwnerId) {
   const session = jsonResponse(await httpsRequest(apiOrigin + "/api/session", {
     headers: { authorization: "Bearer " + accessToken },
   }), "Protected API session");
-  requireCondition(session.authenticated === true && session.authorScope === "owner", "Protected API session did not identify the owner");
+  requireCondition(session.authenticated === true && session.authorScope === "owner" &&
+    (expectedOwnerId === undefined || session.ownerId === expectedOwnerId),
+  "Protected API session did not identify the registered owner");
 }
 
 function signedOAuthQuery(url) {
@@ -304,18 +305,18 @@ function signedOAuthQuery(url) {
   return new URLSearchParams([...url.searchParams].filter(([name]) => signedNames.has(name))).toString();
 }
 
-async function authorize(webClientId, ownerSubject) {
-  requireCondition(typeof webClientId === "string" && webClientId.length > 0, "The registered web client ID is required");
+async function authorize(iosClientId, ownerSubject) {
+  requireCondition(typeof iosClientId === "string" && iosClientId.length > 0, "The registered iOS client ID is required");
   const discovery = await discover();
   const request = sessionClient(apiOrigin);
-  const redirectUri = apiOrigin + "/desktop";
-  const scopes = "openid codexia:api offline_access";
+  const redirectUri = "jp.yohn.codexia:/oauth2redirect";
+  const scopes = "codexia:api offline_access";
   const verifier = randomValue();
   const state = randomValue();
   const authorizeUrl = new URL(discovery.authorization_endpoint);
   authorizeUrl.search = new URLSearchParams({
     response_type: "code",
-    client_id: webClientId,
+    client_id: iosClientId,
     redirect_uri: redirectUri,
     scope: scopes,
     state,
@@ -344,49 +345,41 @@ async function authorize(webClientId, ownerSubject) {
   requireCondition(resumed.search === login.search, "API OIDC callback changed the signed authorization query");
 
   const context = await postJson("/api/auth/oauth2/consent-context", {}, "Owner consent context");
-  requireCondition(context.client?.name === "Codexia Web" && context.redirectUri === redirectUri &&
+  requireCondition(context.client?.name === "Codexia iOS" && context.redirectUri === redirectUri &&
     context.requestedScopes?.join(" ") === scopes, "Owner consent context did not match the registered request");
   const consent = await postJson("/api/auth/oauth2/consent", { accept: true }, "Owner consent");
-  const redirect = assertUrl(consent.url, apiOrigin, "/desktop", "Owner consent");
+  const redirect = new URL(consent.url);
+  requireCondition(redirect.href.startsWith(redirectUri + "?"), "Owner consent did not return the registered iOS callback");
   const code = redirect.searchParams.get("code");
   requireCondition(code && redirect.searchParams.get("state") === state && redirect.searchParams.get("iss") === apiIssuer,
     "Owner consent did not return an authorization code bound to the request and issuer");
 
-  const grant = await exchangeOwnerGrant(discovery.token_endpoint, webClientId, ownerSubject, {
+  const grant = await exchangeOwnerGrant(discovery.token_endpoint, iosClientId, ownerSubject, {
     grant_type: "authorization_code", code, redirect_uri: redirectUri, code_verifier: verifier,
   });
   return { ...grant, sessionRequest: request };
 }
 
-async function exchangeOwnerGrant(endpoint, webClientId, ownerSubject, grant) {
+async function exchangeOwnerGrant(endpoint, iosClientId, ownerSubject, grant) {
   const token = jsonResponse(await httpsRequest(endpoint, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ ...grant, client_id: webClientId, resource: apiAudience }).toString(),
+    body: new URLSearchParams({ ...grant, client_id: iosClientId, resource: apiAudience }).toString(),
   }), "Owner OAuth grant exchange");
   requireCondition(token.token_type === "Bearer" && typeof token.access_token === "string" &&
     typeof token.refresh_token === "string" && token.refresh_token.length > 0,
     "Owner OAuth grant did not return access and refresh tokens");
 
   const accessToken = token.access_token;
-  const [encodedHeader, encodedClaims] = accessToken.split(".");
-  let header, claims;
-  try {
-    header = JSON.parse(Buffer.from(encodedHeader, "base64url").toString("utf8"));
-    claims = JSON.parse(Buffer.from(encodedClaims, "base64url").toString("utf8"));
-  } catch {
-    throw new Error("Owner access token did not contain a JWT header and claims");
-  }
-  requireCondition(header.typ === "at+jwt" && header.alg === "ES256" && typeof header.kid === "string" &&
-    claims.iss === apiIssuer && [claims.aud].flat().includes(apiAudience) && claims.client_id === webClientId &&
-    (ownerSubject === undefined || claims.sub === ownerSubject), "Owner access token did not match the registration");
-  await assertOwnerSession(accessToken);
-  return { accessToken, refreshToken: token.refresh_token, kid: header.kid };
+  requireCondition(!accessToken.includes(".") && accessToken.length >= 32,
+    "Owner access token was not an opaque credential");
+  await assertOwnerSession(accessToken, ownerSubject);
+  return { accessToken, refreshToken: token.refresh_token, expiresIn: token.expires_in };
 }
 
-async function backendSmoke(webClientId, ownerSubject) {
+async function backendSmoke(iosClientId, ownerSubject) {
   requireCondition(typeof ownerSubject === "string" && ownerSubject.length > 0, "The registered owner ID is required");
-  const { accessToken, sessionRequest } = await authorize(webClientId, ownerSubject);
+  const { accessToken, sessionRequest } = await authorize(iosClientId, ownerSubject);
   const authorization = "Bearer " + accessToken;
   const createProject = async title => {
     const project = jsonResponse(await httpsRequest(apiOrigin + "/api/projects", {
@@ -416,12 +409,8 @@ async function backendSmoke(webClientId, ownerSubject) {
 async function probe(accessToken) {
   requireCondition(typeof accessToken === "string" && accessToken.length > 0, "A live bearer token is required");
   const discovery = await discover();
-  const jwks = jsonResponse(await httpsRequest(discovery.jwks_uri), "API JWKS");
-  const keyIds = jwks.keys?.map((key) => key.kid);
-  requireCondition(keyIds?.length > 0 && keyIds.every((kid) => typeof kid === "string" && kid.length > 0),
-    "API JWKS did not advertise signing keys");
   await assertOwnerSession(accessToken);
-  return { keyIds: keyIds.sort() };
+  return { opaqueAccessTokenVerified: true };
 }
 
 async function main() {
@@ -430,8 +419,8 @@ async function main() {
   let result;
   if (command === "register") result = await register();
   else if (command === "authorize") {
-    const { accessToken, refreshToken, kid } = await authorize(argument, ownerSubject);
-    result = { accessToken, refreshToken, kid };
+    const { accessToken, refreshToken, expiresIn } = await authorize(argument, ownerSubject);
+    result = { accessToken, refreshToken, expiresIn };
   } else if (command === "refresh") {
     const { refreshToken } = JSON.parse((await readBody(process.stdin)).toString("utf8"));
     requireCondition(typeof refreshToken === "string" && refreshToken.length > 0, "Original owner refresh token is required");

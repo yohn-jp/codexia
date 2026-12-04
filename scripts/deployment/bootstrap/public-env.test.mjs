@@ -33,7 +33,10 @@ test('protected deployment identity is byte-for-byte compatible with the CLI can
     ...context, CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: JSON.stringify(protectedTarget),
   });
   assert.equal(values.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY, expected);
-  assert.equal(values.VITE_CODEXIA_OAUTH_ISSUER, origin + '/api/auth');
+  assert.deepEqual(Object.keys(values).sort(), [
+    'CODEXIA_DEPLOYMENT_CONFIG_IDENTITY', 'CODEXIA_DEPLOYMENT_CONFIG_MODE',
+    'CODEXIA_MANAGEMENT_HOSTNAME', 'CODEXIA_PUBLIC_ORIGIN',
+  ]);
 });
 
 test('protected deployment rejects absent, foreign and stale target identities', async () => {

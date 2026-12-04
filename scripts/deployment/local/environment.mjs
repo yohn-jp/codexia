@@ -283,8 +283,7 @@ export function bootstrapInventoryInputs({ origin, contractFile = path.join(path
       codexia_public_origin: origin,
       codexia_api_audience: `${origin}/api`,
       codexia_oauth_introspection_client_id: contract.introspectionClientId,
-      codexia_oauth_owner_client_ids: `${contract.webClientId},${contract.iosClientId}`,
-      codexia_owner_setup_web_redirect_uris: [`${origin}${contract.desktopCallbackPath}`],
+      codexia_oauth_owner_client_ids: contract.iosClientId,
     },
   };
 }

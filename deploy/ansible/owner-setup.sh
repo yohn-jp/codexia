@@ -30,7 +30,6 @@ intent="$state_dir/owner-setup.intent"
 pending_handoff="$state_dir/owner-setup.age.pending"
 promoted="$state_dir/owner-setup.promoted"
 runtime="$config_dir/runtime.env"
-setup_env="$config_dir/owner-setup.env"
 
 if [[ -e "$state_dir/host.lock" || -L "$state_dir/host.lock" ]]; then
   [[ -f "$state_dir/host.lock" && ! -L "$state_dir/host.lock" && -O "$state_dir/host.lock" ]] ||
@@ -58,23 +57,19 @@ private_file() { [[ -f "$1" && ! -L "$1" && -O "$1" && "$(stat -c %a -- "$1")" =
 for journal in {deployed-release,deploy-transaction,cutover-transaction}.json; do
   if present "$state_dir/$journal"; then die 'Owner setup requires a pre-activation deployment'; fi
 done
-private_file "$runtime" && private_file "$setup_env" && private_file "$setup_unit" ||
+private_file "$runtime" && private_file "$setup_unit" ||
   die 'Protected owner setup inputs are missing'
 grep -Fxq "Image=$image" "$setup_unit" || die 'The reviewed Full image does not match the staged setup'
 
 # The protected controller supplies these from the verified frontend proof.
 expected_origin="${CODEXIA_OWNER_SETUP_EXPECTED_ORIGIN:-}"
-expected_web_client="${CODEXIA_OWNER_SETUP_EXPECTED_WEB_CLIENT_ID:-}"
-expected_redirects="${CODEXIA_OWNER_SETUP_EXPECTED_WEB_REDIRECT_URIS:-}"
-if [[ -n "$expected_origin$expected_web_client$expected_redirects" ]]; then
+expected_ios_client="${CODEXIA_OWNER_SETUP_EXPECTED_IOS_CLIENT_ID:-}"
+if [[ -n "$expected_origin$expected_ios_client" ]]; then
   origin="$(sed -n 's/^CODEXIA_PUBLIC_ORIGIN=//p' "$runtime")"
   clients="$(sed -n 's/^CODEXIA_OAUTH_OWNER_CLIENT_IDS=//p' "$runtime")"
-  redirects="$(sed -n 's/^CODEXIA_OWNER_SETUP_WEB_REDIRECT_URIS=//p' "$setup_env")"
   [[ -n "$expected_origin" && "$origin" == "$expected_origin" &&
-     -n "$expected_web_client" && ! "$clients" =~ [[:cntrl:]] && "${clients%%,*}" == "$expected_web_client" &&
-     -n "$expected_redirects" && ! "$redirects" =~ [[:cntrl:]] &&
-     "$(tr ',' '\n' <<<"$redirects" | LC_ALL=C sort -u)" == "$(tr ',' '\n' <<<"$expected_redirects" | LC_ALL=C sort -u)" ]] ||
-    die 'Staged owner setup origin, client or redirect configuration differs from the certified frontend'
+     -n "$expected_ios_client" && ! "$clients" =~ [[:cntrl:]] && "$clients" == "$expected_ios_client" ]] ||
+    die 'Staged owner setup origin or iOS client differs from the certified deployment'
 fi
 
 run_image() {
@@ -82,7 +77,7 @@ run_image() {
     --secret=codexia-auth-database-url,type=env,target=CODEXIA_AUTH_DATABASE_URL \
     --secret=codexia-auth-secret,type=env,target=CODEXIA_AUTH_SECRET \
     --secret=codexia-oauth-introspection-client-secret,type=env,target=CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET \
-    --env-file "$runtime" --env-file "$setup_env" --env CODEXIA_AUTH_MODE=setup-only \
+    --env-file "$runtime" --env CODEXIA_AUTH_MODE=setup-only \
     --entrypoint=node "$image" "$@"
 }
 

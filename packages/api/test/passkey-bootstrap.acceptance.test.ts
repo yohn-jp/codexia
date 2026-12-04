@@ -166,8 +166,8 @@ async function registerPasskey(
   return page.evaluate(
     async ({ token, createSession, setup, hold, tamper, rpId, context }) => {
       const header = setup ? 'x-codexia-setup-transaction' : 'x-codexia-owner-enrollment';
-      const query = setup ? '' : '?context=' + encodeURIComponent(context);
-      const optionsResponse = await fetch('/api/auth/passkey/generate-register-options' + query, {
+      const query = setup ? '' : `?context=${encodeURIComponent(context)}`;
+      const optionsResponse = await fetch(`/api/auth/passkey/generate-register-options${query}`, {
         method: 'GET',
         headers: { [header]: token },
         credentials: 'same-origin',
@@ -338,7 +338,7 @@ function cliEnv(
     CODEXIA_AUTH_SECRET: authSecret,
     CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID: 'passkey-fixture-introspector',
     CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET: 'passkey-fixture-introspection-secret-over-32-bytes',
-    CODEXIA_OAUTH_OWNER_CLIENT_IDS: 'passkey-fixture-web,passkey-fixture-ios',
+    CODEXIA_OAUTH_OWNER_CLIENT_IDS: 'passkey-fixture-ios',
     CODEXIA_AUTH_PASSKEY_BOOTSTRAP_OWNER_ID: owner.id,
     CODEXIA_AUTH_PASSKEY_BOOTSTRAP_OWNER_EMAIL: owner.email,
     CODEXIA_AUTH_PASSKEY_BOOTSTRAP_OWNER_NAME: owner.name,
@@ -480,7 +480,7 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
     authSecret,
     oauthIntrospectionClientId: 'passkey-fixture-introspector',
     oauthIntrospectionClientSecret: 'passkey-fixture-introspection-secret-over-32-bytes',
-    ownerClientIds: ['passkey-fixture-web', 'passkey-fixture-ios'],
+    ownerClientIds: ['passkey-fixture-ios'],
     passkeyBootstrap: { ownerId: owner.id, ownerEmail: owner.email, ownerName: owner.name },
     allowInsecureLoopbackForTests: true,
   };
@@ -672,31 +672,17 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
   const ownerCookie = sessionCookies.map(({ name, value }) => `${name}=${value}`).join('; ');
   assert.ok(ownerCookie, 'passkey registration must create an owner session usable for OAuth client setup');
   const ownerHeaders = new Headers({ cookie: ownerCookie, origin: apiOrigin });
-  const webClientId = bootstrapConfig.ownerClientIds[0]!;
-  const iosClientId = bootstrapConfig.ownerClientIds[1]!;
+  const iosClientId = bootstrapConfig.ownerClientIds[0]!;
   // The disposable auth listener runs on HTTP, but the registered public
   // redirect belongs to the reviewed production HTTPS origin. The OAuth
   // acceptance exercises the code flow without navigating to that callback.
-  const approvedWebRedirect = new URL('/desktop', migrationEnvironment.CODEXIA_PUBLIC_ORIGIN!).href;
+  const approvedIosRedirect = 'jp.yohn.codexia:/oauth2redirect';
   const oauthRuntime = bootstrapRuntime;
   const registerOAuthClient = async (
     clientId: string,
     body: NonNullable<Parameters<NonNullable<typeof oauthRuntime.auth.api.adminCreateOAuthClient>>[0]>['body'],
   ) => registrationId.run(clientId, () => oauthRuntime.auth.api.adminCreateOAuthClient({ headers: ownerHeaders, body }));
-  const ownerScope = `openid ${CODEXIA_OWNER_SCOPE} offline_access`;
-  const webClient = await registerOAuthClient(webClientId, {
-    client_name: 'Codexia Acceptance Web',
-    redirect_uris: [approvedWebRedirect],
-    resources: [oauthRuntime.audience],
-    scope: ownerScope,
-    token_endpoint_auth_method: 'none',
-    grant_types: ['authorization_code', 'refresh_token'],
-    response_types: ['code'],
-    application_type: 'native',
-    require_pkce: true,
-    skip_consent: false,
-  });
-  assert.equal(webClient.client_id, webClientId);
+  const ownerScope = `${CODEXIA_OWNER_SCOPE} offline_access`;
   const iosClient = await registerOAuthClient(iosClientId, {
     client_name: 'Codexia Acceptance iOS',
     redirect_uris: ['jp.yohn.codexia:/oauth2redirect'],
@@ -714,7 +700,7 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
     client_name: 'Codexia Acceptance API introspection',
     redirect_uris: [`${new URL(oauthRuntime.audience).origin}/oauth/introspection`],
     resources: [oauthRuntime.audience],
-    scope: 'openid',
+    scope: CODEXIA_OWNER_SCOPE,
     token_endpoint_auth_method: 'client_secret_post',
     grant_types: ['authorization_code'],
     response_types: ['code'],
@@ -733,8 +719,8 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
   const state = randomBytes(18).toString('base64url');
   const authorizationParams = new URLSearchParams({
     response_type: 'code',
-    client_id: webClientId,
-    redirect_uri: approvedWebRedirect,
+    client_id: iosClientId,
+    redirect_uri: approvedIosRedirect,
     scope: ownerScope,
     resource: oauthRuntime.audience,
     state,
@@ -758,8 +744,8 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
   const oauthQuery = consentLocation.search.slice(1);
   assert.ok(oauthQuery.includes('sig='), 'the consent request must be signed by the OAuth provider');
   const consentContext = await oauthRuntime.getConsentContext(ownerHeaders, oauthQuery);
-  assert.deepEqual(consentContext.requestedScopes, ['openid', CODEXIA_OWNER_SCOPE, 'offline_access']);
-  assert.equal(consentContext.redirectUri, approvedWebRedirect);
+  assert.deepEqual(consentContext.requestedScopes, [CODEXIA_OWNER_SCOPE, 'offline_access']);
+  assert.equal(consentContext.redirectUri, approvedIosRedirect);
   const consent = await fetch(`${oauthRuntime.issuer}/oauth2/consent`, {
     method: 'POST',
     headers: new Headers({ cookie: ownerCookie, origin: apiOrigin, 'content-type': 'application/json' }),
@@ -778,9 +764,9 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       grant_type: 'authorization_code',
-      client_id: webClientId,
+      client_id: iosClientId,
       code,
-      redirect_uri: approvedWebRedirect,
+      redirect_uri: approvedIosRedirect,
       code_verifier: verifier,
       resource: oauthRuntime.audience,
     }),
@@ -823,11 +809,10 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
     oauthOwner: {
       issuer: oauthRuntime.issuer,
       audience: oauthRuntime.audience,
-      jwksUrl: `${oauthRuntime.issuer}/jwks`,
       ownerSubject: owner.id,
       requiredScopes: [CODEXIA_OWNER_SCOPE],
-      allowedClientIds: [webClientId, iosClientId],
-      verifyActiveToken: oauthRuntime.verifyActiveAccessToken,
+      allowedClientIds: [iosClientId],
+      introspectAccessToken: oauthRuntime.introspectAccessToken,
       allowInsecureLoopbackForTests: true,
     },
   });
@@ -1000,13 +985,13 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
       authSecret: randomBytes(32).toString('base64url'),
       oauthIntrospectionClientId: 'setup-fixture-introspection',
       oauthIntrospectionClientSecret: randomBytes(32).toString('base64url'),
-      ownerClientIds: ['setup-fixture-web', 'setup-fixture-ios'],
+      ownerClientIds: ['setup-fixture-ios'],
       allowInsecureLoopbackForTests: true,
     } as const;
 
     await migrateBetterAuth({ ...config, installOwnerSetupSchema: true });
     authPool = new Pool({ connectionString: runtimeDatabase.href, options: '-c search_path=codexia_auth' });
-    const rateLimitApp = createOwnerSetupApp(config, [config.publicOrigin + '/desktop/']);
+    const rateLimitApp = createOwnerSetupApp(config, [`${config.publicOrigin}/desktop/`]);
     try {
       const readiness = { method: 'GET', url: '/health/ready' } as const;
       const networkReadiness = {
@@ -1052,7 +1037,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
     } finally {
       await rateLimitApp.close();
     }
-    app = createOwnerSetupApp(config, [config.publicOrigin + '/desktop/']);
+    app = createOwnerSetupApp(config, [`${config.publicOrigin}/desktop/`]);
     const dist = process.env.CODEXIA_PASSKEY_SETUP_UI_DIST;
     if (dist) {
       // Serve the canonical desktop shell and assets at the normal setup route. API requests still
@@ -1076,7 +1061,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
     await app.verifySchema();
     if (dist) {
       for (const asset of ['unknown.js', '%2e%2e%2findex.html', 'subdirectory%2fasset.js']) {
-        const source: LightMyRequestResponse = await app.inject({ method: 'GET', url: '/desktop/assets/' + asset });
+        const source: LightMyRequestResponse = await app.inject({ method: 'GET', url: `/desktop/assets/${asset}` });
         assert.equal(source.statusCode, 404, asset);
         assert.equal(source.body, '');
       }
@@ -1084,13 +1069,13 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
     await app.listen({ host: 'localhost', port });
     const setupPath = '/api/auth/codexia/setup';
     const originHeaders = { origin: config.publicOrigin, 'content-type': 'application/json', host: new URL(config.publicOrigin).host };
-    const status = async () => (await app!.inject({ method: 'GET', url: setupPath + '/status' })).json();
+    const status = async () => (await app!.inject({ method: 'GET', url: `${setupPath}/status` })).json();
     assert.deepEqual(await status(), { state: 'blocked' });
     assert.equal(
       (
         await app.inject({
           method: 'POST',
-          url: setupPath + '/authorize',
+          url: `${setupPath}/authorize`,
           headers: originHeaders,
           payload: { key: 'X'.repeat(43) },
         })
@@ -1125,7 +1110,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
       (
         await app.inject({
           method: 'POST',
-          url: setupPath + '/authorize',
+          url: `${setupPath}/authorize`,
           headers: originHeaders,
           payload: { key: original.key },
         })
@@ -1153,7 +1138,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
     async function setupPage() {
       const browserContext = await browser!.newContext();
       const page = await browserContext.newPage();
-      await page.route(config.publicOrigin + '/', route =>
+      await page.route(`${config.publicOrigin}/`, route =>
         route.fulfill({
           contentType: 'text/html',
           body: '<!doctype html><title>Owner setup acceptance fixture</title><h1>Owner setup</h1>',
@@ -1169,17 +1154,17 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
       page.evaluate(
         async ({ setupPath, key, name }) => {
           const headers = { 'content-type': 'application/json' };
-          const grant = await fetch(setupPath + '/authorize', {
+          const grant = await fetch(`${setupPath}/authorize`, {
             method: 'POST',
             headers,
             body: JSON.stringify({ key }),
           });
           if (!grant.ok) throw new Error('Expected local fixture key admission');
           const { transaction } = await grant.json();
-          const profile = await fetch(setupPath + '/profile', {
+          const profile = await fetch(`${setupPath}/profile`, {
             method: 'POST',
             headers: { ...headers, 'x-codexia-setup-transaction': transaction },
-            body: JSON.stringify({ name, email: name + '@example.test' }),
+            body: JSON.stringify({ name, email: `${name}@example.test` }),
           });
           return (await profile.json()).transaction as string;
         },
@@ -1198,7 +1183,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
 
     if (dist) {
       const wizard = await setupPage();
-      await wizard.goto(config.publicOrigin + '/console/setup');
+      await wizard.goto(`${config.publicOrigin}/console/setup`);
       const setupKey = wizard.getByLabel('初期登録キー');
       await setupKey.fill(key);
       await wizard.getByRole('button', { name: 'キーを確認' }).click();
@@ -1214,7 +1199,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
       }));
       assert.ok(Object.values(noCredential).every(value => !value.includes(key)));
       const prompt = wizard.getByRole('button', { name: 'Passkeyを作成' });
-      const verificationPath = config.publicOrigin + '/api/auth/passkey/verify-registration';
+      const verificationPath = `${config.publicOrigin}/api/auth/passkey/verify-registration`;
       // Hold the ceremony at the browser boundary so the independent race below
       // can exercise two verified registrations with an unconsumed setup grant.
       await wizard.route(
@@ -1284,7 +1269,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
       (
         await app.inject({
           method: 'POST',
-          url: setupPath + '/complete',
+          url: `${setupPath}/complete`,
           headers: { ...originHeaders, 'x-codexia-setup-transaction': losingToken },
           payload: {},
         })
@@ -1293,14 +1278,14 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
     );
     const resumed = await app.inject({
       method: 'POST',
-      url: setupPath + '/complete',
+      url: `${setupPath}/complete`,
       headers: { ...originHeaders, 'x-codexia-setup-transaction': winnerToken },
       payload: {},
     });
     assert.deepEqual(resumed.json(), { state: 'owner-enrolled', clientsReady: true, sessionConfirmed: false });
     const completed = await winningPage.evaluate(
       async ({ setupPath, winnerToken }) => {
-        const response = await fetch(setupPath + '/complete', {
+        const response = await fetch(`${setupPath}/complete`, {
           method: 'POST',
           headers: { 'content-type': 'application/json', 'x-codexia-setup-transaction': winnerToken },
           body: '{}',
@@ -1311,12 +1296,18 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
     );
     assert.deepEqual(completed, { status: 200, body: { state: 'owner-enrolled', clientsReady: true, sessionConfirmed: true } });
     assert.equal(await app.prepareActivation(), enrolledId);
-    assert.equal((await authPool.query('SELECT 1 FROM "oauthClient"')).rowCount, 3);
+    // Exactly the iOS owner client and the Introspection client are registered; no Desktop OAuth client exists.
+    assert.deepEqual(
+      (await authPool.query<{ clientId: string }>('SELECT "clientId" FROM "oauthClient" ORDER BY "clientId"')).rows.map(
+        row => row.clientId,
+      ),
+      [config.oauthIntrospectionClientId, ...config.ownerClientIds].sort(),
+    );
     assert.equal(
       (
         await app.inject({
           method: 'POST',
-          url: setupPath + '/authorize',
+          url: `${setupPath}/authorize`,
           headers: originHeaders,
           payload: { key },
         })
@@ -1332,7 +1323,6 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
       CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID: config.oauthIntrospectionClientId,
       CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET: config.oauthIntrospectionClientSecret,
       CODEXIA_OAUTH_OWNER_CLIENT_IDS: config.ownerClientIds.join(','),
-      CODEXIA_OWNER_SETUP_WEB_REDIRECT_URIS: 'https://codexia.example.test/desktop/',
     });
     assert.notEqual(rejectedIssuance.status, 0, 'a protected first-issue request fails when no grant can be issued');
     assert.equal(rejectedIssuance.stdout, '', 'a failed issuance has no handoff document');
@@ -1346,7 +1336,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
     active = await startRuntimeHttpFixture({ ...config, ownerSubject: enrolledId });
     const sessionHeaders = async () => {
       const browserCookies = await winningPage.context().cookies();
-      const cookie = browserCookies.map(({ name, value }) => name + '=' + value).join('; ');
+      const cookie = browserCookies.map(({ name, value }) => `${name}=${value}`).join('; ');
       return new Headers({ cookie, origin: config.publicOrigin });
     };
     assert.equal(await active.runtime.auth.api.getSession({ headers: await sessionHeaders() }), null);
@@ -1356,7 +1346,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
     const signedIn = await authenticatePasskey(winningPage, credential.rows[0]!.credentialID);
     assert.equal(signedIn.verifyStatus, 200, signedIn.verifyCode);
     assert.equal(signedIn.credentialId, credential.rows[0]?.credentialID);
-    assert.deepEqual(await active.runtime.checkOwnerSession(await sessionHeaders()), { status: 200 });
+    assert.deepEqual(await active.runtime.checkOwnerSession(await sessionHeaders()), { status: 200, ownerId: enrolledId });
     assert.equal((await database.query<{ identity: string }>(databaseIdentitySql)).rows[0]?.identity, databaseIdentity);
     assert.deepEqual(await inspectFreshPostgresSchema(databaseUrl), applicationCheckpoint);
   });

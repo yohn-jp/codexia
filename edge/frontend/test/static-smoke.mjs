@@ -1,13 +1,9 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from '@playwright/test';
-import { assertFrontendOAuthConfigIdentity, readFrontendOAuthConfig } from '../../../scripts/build/frontend/oauth-config.mjs';
 import { inspectHtml } from '../../../scripts/shared/html-document.mjs';
 
-const identity = JSON.parse(await readFile('app/dist/desktop/update-identity.json', 'utf8'));
-assertFrontendOAuthConfigIdentity(identity, process.env);
 const port = 18765;
 const base = `http://127.0.0.1:${port}`;
 const child = spawn(
@@ -28,7 +24,7 @@ try {
     await delay(500);
   }
   assert.ok(ready, 'Wrangler static asset server did not become ready');
-  const basePolicy = (await fetch(base + '/')).headers.get('content-security-policy');
+  const basePolicy = (await fetch(`${base}/`)).headers.get('content-security-policy');
   for (const [path, prefix] of [
     ['/?utm_source=smoke', '/assets/'],
     ['/desktop', '/desktop/assets/'],
@@ -79,11 +75,10 @@ try {
   // A production-configured bundle validates the browser's origin before
   // probing the API. Serve this origin entirely from the local Wrangler
   // process so the real signed-out/offline path runs without production I/O.
-  const oauth = readFrontendOAuthConfig();
-  const origin = oauth ? new URL(oauth.desktopRedirectUri).origin : base;
+  const origin = base;
   const context = await browser.newContext({ serviceWorkers: 'block' });
   if (origin !== base) {
-    await context.route(origin + '/**', async route => {
+    await context.route(`${origin}/**`, async route => {
       const request = new URL(route.request().url());
       const local = new URL(base);
       local.pathname = request.pathname;

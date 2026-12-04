@@ -10,28 +10,6 @@ import { chromium } from '@playwright/test';
 const workspaceRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const fixturePort = 18766;
 const fixtureOrigin = `http://127.0.0.1:${fixturePort}`;
-const clientId = 'codexia-static-smoke-public-client';
-const audience = `${fixtureOrigin}/api`;
-const issuer = `${fixtureOrigin}/api/auth`;
-const settings = {
-  VITE_CODEXIA_OAUTH_ISSUER: issuer,
-  VITE_CODEXIA_OAUTH_CLIENT_ID: clientId,
-  VITE_CODEXIA_API_AUDIENCE: audience,
-  VITE_CODEXIA_OAUTH_DESKTOP_REDIRECT_URI: `${fixtureOrigin}/desktop`,
-  VITE_CODEXIA_OAUTH_SCOPES: 'openid codexia:api',
-};
-const metadata = {
-  issuer,
-  authorization_endpoint: `${issuer}/oauth2/authorize`,
-  token_endpoint: `${issuer}/oauth2/token`,
-  response_types_supported: ['code'],
-  grant_types_supported: ['authorization_code'],
-  token_endpoint_auth_methods_supported: ['none'],
-  code_challenge_methods_supported: ['S256'],
-  authorization_response_iss_parameter_supported: true,
-  scopes_supported: ['openid', 'codexia:api'],
-};
-
 const scratch = await mkdtemp(join(tmpdir(), 'codexia-oauth-static-smoke-'));
 let server;
 let browser;
@@ -39,7 +17,7 @@ try {
   const fixtureDist = join(scratch, 'dist');
   const build = spawnSync('pnpm', ['--filter', '@codexia/app', 'run', 'build'], {
     cwd: workspaceRoot,
-    env: { ...process.env, CODEXIA_PROFILE: 'full', CODEXIA_VITE_BUILD_OUTPUT_ROOT: fixtureDist, ...settings },
+    env: { ...process.env, CODEXIA_PROFILE: 'full', CODEXIA_VITE_BUILD_OUTPUT_ROOT: fixtureDist },
     stdio: 'inherit',
   });
   if (build.error) throw build.error;
@@ -118,65 +96,46 @@ try {
     headless: true,
     ...(systemChromium ? { executablePath: systemChromium, args: ['--no-sandbox'] } : {}),
   });
-  for (const shell of ['desktop']) {
-    const expectedRedirect = `${fixtureOrigin}/${shell}`;
-    const page = await browser.newPage();
-    const errors = [];
-    const authorizationRequests = [];
-    page.on('pageerror', error => errors.push(error.message));
-    await page.route('**/api/browser/version', route =>
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          name: 'codexia',
-          version: '0.1.0',
-          contractVersion: 1,
-          profile: 'full',
-          auth: [],
-          runtime: {},
-          modules: [],
-        }),
-      }),
-    );
-    await page.route('**/api/session', route =>
-      route.fulfill({
-        status: 401,
-        contentType: 'application/json',
-        body: JSON.stringify({ error: 'Sign in required', code: 'UNAUTHORIZED' }),
-      }),
-    );
-    await page.route('**/.well-known/oauth-authorization-server/api/auth', route =>
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify(metadata),
-      }),
-    );
-    await page.route('**/api/auth/oauth2/authorize**', async route => {
-      authorizationRequests.push(new URL(route.request().url()));
-      await route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Fake IdP accepted request</title>' });
-    });
-    try {
-      await page.goto(`${fixtureOrigin}/${shell}`, { waitUntil: 'domcontentloaded' });
-      await page.getByRole('heading', { name: '作品を開く', exact: true }).waitFor({ timeout: 20000 });
-      await page.getByRole('button', { name: 'OAuthでサインイン', exact: true }).click();
-      await page.waitForURL(url => url.pathname === '/api/auth/oauth2/authorize', { timeout: 10000 });
-      assert.equal(authorizationRequests.length, 1, `${shell} must send one authorization request to the fake IdP`);
-      const authorization = authorizationRequests[0];
-      assert.equal(authorization.searchParams.get('client_id'), clientId, shell);
-      assert.equal(authorization.searchParams.get('resource'), audience, shell);
-      assert.equal(authorization.searchParams.get('redirect_uri'), expectedRedirect, shell);
-      assert.equal(authorization.searchParams.get('response_type'), 'code', shell);
-      assert.equal(authorization.searchParams.get('scope'), 'openid codexia:api', shell);
-      assert.equal(authorization.searchParams.get('code_challenge_method'), 'S256', shell);
-      assert.match(authorization.searchParams.get('state') ?? '', /^[A-Za-z0-9_-]{43}$/u, shell);
-      assert.match(authorization.searchParams.get('code_challenge') ?? '', /^[A-Za-z0-9_-]{43}$/u, shell);
-      assert.equal(authorization.searchParams.has('client_secret'), false, shell);
-      assert.deepEqual(errors, [], `${shell} browser exceptions`);
-    } finally {
-      await page.close();
+  const desktopPage = await browser.newPage();
+  const desktopErrors = [];
+  const downstreamRequests = [];
+  desktopPage.on('pageerror', error => desktopErrors.push(error.message));
+  desktopPage.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith('/api/auth/oauth2/') || path.startsWith('/.well-known/oauth-authorization-server')) {
+      downstreamRequests.push(path);
     }
+  });
+  await desktopPage.route('**/api/browser/version', route =>
+    route.fulfill({
+      json: { name: 'codexia', version: '0.1.0', contractVersion: 1, profile: 'full', auth: [], runtime: {}, modules: [] },
+    }),
+  );
+  await desktopPage.route('**/api/session', route =>
+    route.fulfill({ status: 401, json: { error: 'Sign in required', code: 'UNAUTHORIZED' } }),
+  );
+  await desktopPage.route('**/api/auth/codexia/auth-methods', route => route.fulfill({ json: { passkey: true, upstreamOidc: false } }));
+  await desktopPage.route('**/api/auth/passkey/generate-authenticate-options**', route =>
+    route.fulfill({ status: 400, json: { message: 'Static smoke fixture does not authenticate' } }),
+  );
+  try {
+    await desktopPage.goto(`${fixtureOrigin}/desktop`, { waitUntil: 'domcontentloaded' });
+    await desktopPage.getByRole('heading', { name: 'Codexiaへサインイン', exact: true }).waitFor({ timeout: 20000 });
+    const passkey = desktopPage.getByRole('button', { name: 'Passkeyでサインイン', exact: true });
+    await passkey.waitFor();
+    assert.equal(await desktopPage.getByRole('button', { name: 'OAuthでサインイン', exact: true }).count(), 0);
+    assert.equal(await desktopPage.getByRole('button', { name: 'IDプロバイダーでサインイン', exact: true }).count(), 0);
+    const request = desktopPage.waitForRequest(
+      request => new URL(request.url()).pathname === '/api/auth/passkey/generate-authenticate-options',
+    );
+    await passkey.click();
+    const optionsRequest = await request;
+    assert.equal(new URL(optionsRequest.url()).origin, fixtureOrigin);
+    assert.equal(optionsRequest.headers().authorization, undefined);
+    assert.deepEqual(downstreamRequests, [], 'Desktop must not start a downstream OAuth grant');
+    assert.deepEqual(desktopErrors, [], 'Desktop browser exceptions');
+  } finally {
+    await desktopPage.close();
   }
   for (const oauthPage of [
     {
@@ -223,7 +182,7 @@ try {
       await page.close();
     }
   }
-  console.log('Dedicated OAuth entries stay under their own asset prefix while Desktop OAuth remains functional');
+  console.log('Dedicated OAuth entries stay under their own asset prefix for native authorization and consent');
 } finally {
   if (browser) await browser.close();
   if (server && server.exitCode === null)

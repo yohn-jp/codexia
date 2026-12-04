@@ -3,7 +3,6 @@ import test from 'node:test';
 import { migrationSetFingerprint } from '../../../packages/persistence-postgres/src/migration-set.ts';
 import { createDeploymentPlan } from '../preflight/plan.mjs';
 import { planFromObservations as observeWithContext } from '../preflight/observe.mjs';
-import { frontendOAuthConfigIdentity } from '../../build/frontend/oauth-config.mjs';
 import { admitBootstrap, ownerSetupFrontendBindings, initialFrontendNeedsPublication, assertInitialFrontendReady } from './admission.mjs';
 
 const context = { repository: 'yohn-jp/codexia', owner: 'yohn-jp', repo: 'codexia', repositoryId: 1450072993, ownerId: 405 };
@@ -87,42 +86,14 @@ test('[TEST-OPS-001-001] R5 separates enrollment start from preparation, and rej
   }), /route/);
 });
 
-test('owner setup resumes a legacy artifact with its exact client and registered callbacks', () => {
+test('owner setup binds only the observed public origin', () => {
   const origin = 'https://example.invalid';
-  const current = JSON.parse(frontendOAuthConfigIdentity({
-    VITE_CODEXIA_OAUTH_ISSUER: origin + '/api/auth',
-    VITE_CODEXIA_OAUTH_CLIENT_ID: 'codexia-web',
-    VITE_CODEXIA_API_AUDIENCE: origin + '/api',
-    VITE_CODEXIA_OAUTH_DESKTOP_REDIRECT_URI: origin + '/desktop/',
-  }));
-  const { scopes, ...desktopSettings } = current.settings;
-  const legacyIdentity = JSON.stringify({
-    format: 'codexia-web-oauth-config/v1',
-    settings: { ...desktopSettings, mobileRedirectUri: origin + '/mobile/', scopes },
-  });
-
-  assert.deepEqual(ownerSetupFrontendBindings(legacyIdentity, origin), {
-    codexia_owner_setup_expected_origin: origin,
-    codexia_owner_setup_expected_web_client_id: 'codexia-web',
-    codexia_owner_setup_expected_web_redirect_uris: [origin + '/desktop/', origin + '/mobile/'],
-  });
-});
-
-test('owner setup uses the exact certified browser origin, client and return URIs', () => {
-  const origin = 'https://example.invalid';
-  const identity = frontendOAuthConfigIdentity({
-    VITE_CODEXIA_OAUTH_ISSUER: origin + '/api/auth',
-    VITE_CODEXIA_OAUTH_CLIENT_ID: 'codexia-web',
-    VITE_CODEXIA_API_AUDIENCE: origin + '/api',
-    VITE_CODEXIA_OAUTH_DESKTOP_REDIRECT_URI: origin + '/desktop/',
-  });
+  const identity = { format: 'codexia-frontend-identity/v1' };
   assert.deepEqual(ownerSetupFrontendBindings(identity, origin), {
     codexia_owner_setup_expected_origin: origin,
-    codexia_owner_setup_expected_web_client_id: 'codexia-web',
-    codexia_owner_setup_expected_web_redirect_uris: [origin + '/desktop/'],
+    codexia_owner_setup_expected_ios_client_id: 'codexia-ios',
   });
-  assert.throws(() => ownerSetupFrontendBindings(identity, 'https://another.invalid'), /origin and audience/);
-  assert.throws(() => ownerSetupFrontendBindings(undefined, origin), /origin and audience/);
+  assert.throws(() => ownerSetupFrontendBindings(undefined, origin), /Certified frontend identity is required/);
 });
 
 const schema = 'sha256:' + 'b'.repeat(64);
@@ -132,12 +103,6 @@ const installation = { clusterId: '123', databaseOid: '456', image: backendImage
 
 function observedSetup(database, backend = { state: 'absent' }, intent = 'install', frontendReady = false) {
   const origin = 'https://example.invalid';
-  const publicConfig = frontendOAuthConfigIdentity({
-    VITE_CODEXIA_OAUTH_ISSUER: origin + '/api/auth',
-    VITE_CODEXIA_OAUTH_CLIENT_ID: 'codexia-web',
-    VITE_CODEXIA_API_AUDIENCE: origin + '/api',
-    VITE_CODEXIA_OAUTH_DESKTOP_REDIRECT_URI: origin + '/desktop/',
-  });
   const topology = {
     hostReady: true,
     secrets: {
@@ -156,7 +121,7 @@ function observedSetup(database, backend = { state: 'absent' }, intent = 'instal
     edge: { observedAt: at, origin, ingressDigest: 'sha256:' + hash,
       deployment: frontendReady ? { versionId: 'version' } : null, frontendState: frontendReady ? 'running' : 'absent',
       frontend: frontendReady ? { format: 'codexia-frontend-identity/v1', version: '1.0.0', sourceSha: 'b'.repeat(40),
-        profile: 'full', apiEpoch: 2, oauthConfigIdentity: publicConfig } : null, backend: null },
+        profile: 'full', apiEpoch: 2 } : null, backend: null },
     candidateBackend: { image: backendImage, verifiedMainSha: 'a'.repeat(40), identity: {
       format: 'codexia-backend-identity/v1', version: '1.0.0', sourceSha: 'a'.repeat(40),
       profile: 'full', platform: 'linux/amd64', migrationFingerprint: migrationSetFingerprint(ledger),
@@ -164,7 +129,7 @@ function observedSetup(database, backend = { state: 'absent' }, intent = 'instal
     } },
     candidateFrontend: { runId: 1, verifyRunId: 2, artifactId: 3, artifactDigest: hash, identity: {
       format: 'codexia-frontend-identity/v1', version: '1.0.0', sourceSha: 'b'.repeat(40),
-      profile: 'full', apiEpoch: 2, oauthConfigIdentity: publicConfig,
+      profile: 'full', apiEpoch: 2,
     } },
     authSchemas: [schema],
   });

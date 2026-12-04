@@ -15,7 +15,7 @@ public enum OAuthError: Error, Equatable, Sendable {
 
 public struct OAuthConfiguration: Sendable {
     public static let redirectURI = "jp.yohn.codexia:/oauth2redirect"
-    static let scopes: Set<String> = ["openid", "codexia:api", "offline_access"]
+    static let scopes: Set<String> = ["codexia:api", "offline_access"]
 
     public let origin: URL
     public let clientID: String
@@ -24,7 +24,6 @@ public struct OAuthConfiguration: Sendable {
     let authorizationEndpoint: URL
     let tokenEndpoint: URL
     let revocationEndpoint: URL
-    let jwksEndpoint: URL
     let metadataEndpoint: URL
 
     public init(origin: URL, clientID: String, resource: URL? = nil) throws {
@@ -45,11 +44,10 @@ public struct OAuthConfiguration: Sendable {
         authorizationEndpoint = issuer.appending(path: "oauth2/authorize")
         tokenEndpoint = issuer.appending(path: "oauth2/token")
         revocationEndpoint = issuer.appending(path: "oauth2/revoke")
-        jwksEndpoint = issuer.appending(path: "jwks")
         metadataEndpoint = self.origin.appending(path: ".well-known/oauth-authorization-server/api/auth")
     }
 
-    func authorizationURL(state: String, nonce: String, challenge: String) throws -> URL {
+    func authorizationURL(state: String, challenge: String) throws -> URL {
         guard var parts = URLComponents(url: authorizationEndpoint, resolvingAgainstBaseURL: false) else {
             throw OAuthError.invalidConfiguration
         }
@@ -60,7 +58,6 @@ public struct OAuthConfiguration: Sendable {
             .init(name: "scope", value: Self.scopes.sorted().joined(separator: " ")),
             .init(name: "resource", value: resource.absoluteString),
             .init(name: "state", value: state),
-            .init(name: "nonce", value: nonce),
             .init(name: "code_challenge", value: challenge),
             .init(name: "code_challenge_method", value: "S256"),
         ]
@@ -95,7 +92,6 @@ struct OAuthMetadata: Decodable {
     let authorization_endpoint: URL
     let token_endpoint: URL
     let revocation_endpoint: URL?
-    let jwks_uri: URL
     let response_types_supported: [String]
     let grant_types_supported: [String]
     let code_challenge_methods_supported: [String]
@@ -104,7 +100,7 @@ struct OAuthMetadata: Decodable {
 
     func validate(for config: OAuthConfiguration) throws {
         guard issuer == config.issuer, authorization_endpoint == config.authorizationEndpoint,
-              token_endpoint == config.tokenEndpoint, jwks_uri == config.jwksEndpoint,
+              token_endpoint == config.tokenEndpoint,
               revocation_endpoint == nil || revocation_endpoint == config.revocationEndpoint,
               response_types_supported.contains("code"),
               Set(grant_types_supported).isSuperset(of: ["authorization_code", "refresh_token"]),

@@ -1,5 +1,4 @@
-import { generateKeyPairSync, randomUUID } from 'node:crypto';
-import { createRequire } from 'node:module';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -10,8 +9,6 @@ import { createServer } from '../../../packages/api/dist/server.js';
 import { assertDisposableAuthFixtureDatabaseUrl } from '../../../packages/api/test/fixtures/better-auth-server.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-const apiRequire = createRequire(resolve(root, 'packages/api/package.json'));
-const { SignJWT } = await import(apiRequire.resolve('jose'));
 
 export async function startLiveHost(databaseUrl, tempRoot) {
   if (!databaseUrl) throw new Error('CODEXIA_MCP_CONFORMANCE_DATABASE_URL must name a dedicated disposable PostgreSQL database');
@@ -40,32 +37,38 @@ export async function startLiveHost(databaseUrl, tempRoot) {
     await persistence.transaction(async tx => { await tx.createProject(project); await tx.createProject(unassignedProject); });
 
     const issuer = 'https://mcp-conformance.codexia.test/api/auth';
-  const resource = 'https://mcp-conformance.codexia.test/api';
-  const mcpClientId = 'mcp-conformance-client';
-  const webClientId = 'mcp-conformance-owner';
-  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-  const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'mcp-conformance-key', alg: 'RS256', use: 'sig' };
-  const active = new Set();
-  const issue = async (clientId, scope, { expired = false } = {}) => {
-    const token = await new SignJWT({ client_id: clientId, azp: clientId, scope })
-      .setProtectedHeader({ alg: 'RS256', typ: 'at+jwt', kid: jwk.kid })
-      .setIssuer(issuer).setAudience(resource).setSubject('owner').setIssuedAt()
-      .setExpirationTime(expired ? Math.floor(Date.now() / 1000) - 30 : '5m').setJti(randomUUID()).sign(privateKey);
-    active.add(token);
-    return token;
-  };
-  const publicJwks = { keys: [jwk] };
-  const verifier = {
-    issuer, audience: resource, ownerSubject: 'owner', jwksUrl: `${issuer}/jwks`,
-    fetch: async () => Response.json(publicJwks), verifyActiveToken: async token => active.has(token),
-  };
-  const options = {
-    store, persistence, runtime, staticDir: resolve(root, 'app/dist'), usageDirectory,
-    profile: 'mcp-conformance-isolated',
-    betterAuth: { issuer, audience: resource },
-    oauthOwner: { ...verifier, requiredScopes: ['codexia:api'], allowedClientIds: [webClientId] },
-    oauthMcp: { ...verifier, allowedClientIds: [mcpClientId], ownerClientIds: [webClientId], projectIdsByClient: { [mcpClientId]: [project.id] } },
-  };
+    const resource = 'https://mcp-conformance.codexia.test/api';
+    const mcpClientId = 'mcp-conformance-client';
+    const iosClientId = 'mcp-conformance-ios';
+    const tokenStates = new Map();
+    const issue = async (clientId, scope, { expired = false } = {}) => {
+      const token = randomBytes(32).toString('base64url');
+      tokenStates.set(token, {
+        active: true,
+        iss: issuer,
+        aud: resource,
+        sub: 'owner',
+        client_id: clientId,
+        token_type: 'Bearer',
+        scope,
+        exp: expired ? Math.floor(Date.now() / 1000) - 30 : Math.floor(Date.now() / 1000) + 300,
+      });
+      return token;
+    };
+    const introspectAccessToken = async token => tokenStates.get(token) ?? { active: false };
+    const verifier = { issuer, audience: resource, ownerSubject: 'owner', introspectAccessToken };
+    const options = {
+      store, persistence, runtime, staticDir: resolve(root, 'app/dist'), usageDirectory,
+      profile: 'mcp-conformance-isolated',
+      betterAuth: { issuer, audience: resource },
+      oauthOwner: { ...verifier, requiredScopes: ['codexia:api'], allowedClientIds: [iosClientId] },
+      oauthMcp: {
+        ...verifier,
+        allowedClientIds: [mcpClientId],
+        ownerClientIds: [iosClientId],
+        projectIdsByClient: { [mcpClientId]: [project.id] },
+      },
+    };
     server = createServer(options);
     await new Promise((resolveListen, reject) => {
       server.once('error', reject);
@@ -82,7 +85,7 @@ export async function startLiveHost(databaseUrl, tempRoot) {
     const tokens = {
     full: await issue(mcpClientId, 'mcp:read mcp:compute mcp:propose'),
     read: await issue(mcpClientId, 'mcp:read'),
-    owner: await issue(webClientId, 'codexia:api'),
+    owner: await issue(iosClientId, 'codexia:api'),
     expired: await issue(mcpClientId, 'mcp:read', { expired: true }),
     wrongScope: await issue(mcpClientId, 'codexia:api'),
   };

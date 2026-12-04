@@ -68,6 +68,7 @@ try {
     candidatePath,
     '--format',
     'json',
+    '--flatten-allof',
     '--allow-external-refs=false',
     '--fail-on',
     'ERR',

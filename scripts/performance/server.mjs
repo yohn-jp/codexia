@@ -69,12 +69,12 @@ try {
     observeApiServer: observeRequests,
   });
   const buildStart = performance.now();
-  buildAuthorBrowserAssets(author, 'core', assets);
+  buildAuthorBrowserAssets('core', assets);
   const browserAssetBuildMs = performance.now() - buildStart;
   const { files, sha256 } = await hashTree(assets);
   const sceneSummaries = fixture.sceneRecords.map(row => ({ id: row.document.id, title: row.title,
     revisionId: row.revision.id, bytes: Buffer.byteLength(row.revision.markdown) }));
-  process.send({ ready: true, origin: author.apiOrigin, startupMs: buildStart - serverStart,
+  process.send({ ready: true, origin: author.apiOrigin, ownerSessionCookie: author.ownerSessionCookie(), startupMs: buildStart - serverStart,
     authFixtureSetupMs: serverStart - authStart, browserAssetBuildMs, browserAssets: { files, sha256 },
     fixtureSetupMs: fixture.setupMs, profile: dataset.datasetId,
     fixture: { project: { id: fixture.project.id, title: fixture.project.title }, scenes: sceneSummaries,
