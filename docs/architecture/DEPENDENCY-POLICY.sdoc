@@ -451,6 +451,34 @@ codexia-renovate-config-v1
         "dockerfile"
       ],
       "enabled": false
+    },
+    {
+      "description": "連動制約: pnpmはCorepack、CI、OCI、独立lockfileを同時受入するまで単独更新禁止",
+      "matchPackageNames": [
+        "pnpm"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "脆弱性対応: transformers経由のsharp overrideは修正版固定を証明するまで解除しない",
+      "matchPackageNames": [
+        "sharp"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Pythonのuv生成hash-lockと実行時受入を再生成できるまではrequirements.inの単独PRを禁止",
+      "matchManagers": [
+        "pip_requirements"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "凍結中SwiftUIのPackage.resolvedとSimulator受入を再開するまで更新を禁止",
+      "matchFileNames": [
+        "ios/**"
+      ],
+      "enabled": false
     }
   ],
   "ignorePaths": [

@@ -34,7 +34,7 @@ export function canonicalRenovateConfig() {
     throw new Error("Automerge must stay disabled until enforced GitHub checks are accepted");
   }
   for (const rule of parsed.packageRules ?? []) {
-    if (!rule.description || !(rule.matchPackageNames || rule.matchManagers)) {
+    if (!rule.description || !(rule.matchPackageNames || rule.matchManagers || rule.matchFileNames)) {
       throw new Error("Every Renovate packageRule needs a reason and a selector");
     }
   }
