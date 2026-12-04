@@ -13,6 +13,24 @@ For third-party dependencies, follow the [normative library selection policy](do
 
 Run `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test`, `pnpm build` and `pnpm audit:core`. Run test-source/safety type checks and the browser, integration or image checks appropriate to the changed paths; see [verification](docs/verification/VERIFICATION-REFERENCE.sdoc). Verification does not publish or deploy. Publication uses the [gated release workflow](docs/verification/OCI-RELEASE.sdoc).
 
+## 共通クラウド開発環境
+
+Claude Code Cloud / Codex Cloud の Environment setup script は、チェックアウト済みリポジトリのルートから次を実行する。
+
+```bash
+bash scripts/dev/setup.sh
+```
+
+Linux x64/arm64を対象とする。Verifyの固定Node版とpackage.jsonのpackageManagerを参照し、必要なNodeをユーザー領域へ取得して配布元のSHA256と照合し、Corepack経由で固定pnpmとfrozen lockfileの依存を準備する。OS全体や本番環境は変更しない。新しいシェルでPATHが引き継がれない場合は、検証コマンドの前に次を実行する。
+
+```bash
+source "$HOME/.local/share/codexia-dev/env.sh"
+node --version
+pnpm --version
+```
+
+Cloud側のシェル初期化設定でこのenv.shを読み込める場合は自動化する。キャッシュ復元後やbranch変更後はsetupを再実行し、固定版・lockfileを再照合する。セットアップに必要なHTTPS通信先はNode公式配布元とlockfileの依存配布元。DB検証が必要な場合のみ既存の `scripts/dev/cloud-db.sh` を使用し、ブラウザー検証が必要な場合のみ `pnpm exec playwright install chromium` を実行する。DockerやブラウザーのOS依存が利用できない場合は未検証と記録する。
+
 ## Pull requests and commits
 
 Use the [pull request template](.github/PULL_REQUEST_TEMPLATE.md) for every PR. Keep its four headings in order and replace its guidance comments with concise, factual content. The body describes the **actual proposed changes and current evidence**, not just the original plan; update it as the diff or validation state changes.
