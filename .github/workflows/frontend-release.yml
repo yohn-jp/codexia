@@ -76,8 +76,6 @@ on:
       - scripts/verification/artifacts/frontend*.mjs
       - scripts/release/frontend/promotion-contract.test.mjs
       - scripts/release/frontend/promotion-handoff.test.mjs
-      - scripts/build/frontend/oauth-config.mjs
-      - scripts/build/frontend/oauth-config.test.mjs
       - scripts/release/components/record-model*.mjs
       - scripts/ci/certification/reuse-merged-pr*.mjs
       - scripts/release/frontend/verify-compatibility*.mjs

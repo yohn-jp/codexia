@@ -30,6 +30,35 @@ with open(sys.argv[1], encoding="utf-8") as source:
 if document["openapi"] != "3.1.0":
     raise ValueError("Expected the TypeSpec OpenAPI 3.1 contract")
 
+# The recursive NUL-free input constraint belongs to the server OpenAPI/Ajv
+# authority; Swift's native codegen cannot represent this validation-only
+# self-referential JSON union as a Codable value. Project it out only here,
+# leaving the published OpenAPI, runtime validation and operation inventory intact.
+NUL_FREE_MARKER = "x-codexia-postgres-nul-free-input"
+NUL_FREE_COMPONENT = "CodexiaPostgresNulFreeJson"
+NUL_FREE_REF = "#/components/schemas/" + NUL_FREE_COMPONENT
+projected = 0
+for route, path_item in document["paths"].items():
+    for method, operation in path_item.items():
+        if not isinstance(operation, dict) or operation.get(NUL_FREE_MARKER) is not True:
+            continue
+        if not route.startswith("/api/v1/persistence/") or method not in ("post", "put", "patch", "delete"):
+            raise ValueError(f"Unexpected persistence validation projection: {method} {route}")
+        media = operation.get("requestBody", {}).get("content", {}).get("application/json", {})
+        schema = media.get("schema", {})
+        variants = schema.get("allOf")
+        if not isinstance(variants, list) or len(variants) != 2 or variants[1] != {"$ref": NUL_FREE_REF}:
+            raise ValueError(f"Malformed persistence validation projection: {method} {route}")
+        media["schema"] = variants[0]
+        projected += 1
+components = document["components"]["schemas"]
+if projected:
+    if NUL_FREE_COMPONENT not in components:
+        raise ValueError("Missing published NUL-free JSON component")
+    del components[NUL_FREE_COMPONENT]
+elif NUL_FREE_COMPONENT in components:
+    raise ValueError("Orphaned NUL-free JSON component without TypeSpec declarations")
+
 
 def normalize(value):
     if isinstance(value, list):

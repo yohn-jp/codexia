@@ -1,64 +1,53 @@
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, randomUUID, sign as signJwt } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { createOAuthMcpAuthenticator, parseOAuthMcpProjectAssignments } from './oauth-mcp.js';
 
 const issuer = 'https://api.codexia.example/api/auth';
 const audience = 'https://api.codexia.example/api';
-const signingKey = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-const jwk = { ...signingKey.publicKey.export({ format: 'jwk' }), kid: 'mcp-access-key', alg: 'ES256', use: 'sig' };
 const now = Math.floor(Date.now() / 1000);
+const replies = new Map<string, Record<string, unknown>>();
 
-function token(overrides: Record<string, unknown> = {}, typ = 'at+jwt'): string {
-  const encode = (value: unknown) => Buffer.from(JSON.stringify(value), 'utf8').toString('base64url');
-  const unsigned =
-    encode({ alg: 'ES256', typ, kid: jwk.kid }) +
-    '.' +
-    encode({
-      iss: issuer,
-      sub: 'internal-user-17',
-      aud: audience,
-      client_id: 'codexia-mcp-client',
-      azp: 'codexia-mcp-client',
-      scope: 'openid email mcp:read mcp:compute mcp:propose',
-      iat: now,
-      exp: now + 300,
-      jti: randomUUID(),
-      ...overrides,
-    });
-  const signature = signJwt('sha256', Buffer.from(unsigned, 'ascii'), {
-    key: signingKey.privateKey,
-    dsaEncoding: 'ieee-p1363',
+function token(overrides: Record<string, unknown> = {}, tokenType = 'Bearer'): string {
+  const opaque = `synthetic-mcp-${randomUUID()}`;
+  replies.set(opaque, {
+    active: true,
+    iss: issuer,
+    sub: 'internal-user-17',
+    aud: audience,
+    client_id: 'codexia-mcp-client',
+    azp: 'codexia-mcp-client',
+    scope: 'offline_access mcp:read mcp:compute mcp:propose',
+    exp: now + 300,
+    token_type: tokenType,
+    ...overrides,
   });
-  return `${unsigned}.${signature.toString('base64url')}`;
+  return opaque;
 }
 
 function authenticator(options: { active?: boolean; allowedClientIds?: readonly string[]; online?: () => Promise<boolean> } = {}) {
   let activeChecks = 0;
   const allowedClientIds = options.allowedClientIds ?? ['codexia-mcp-client'];
-  const verify = createOAuthMcpAuthenticator({
+  const admission = createOAuthMcpAuthenticator({
     issuer,
     audience,
-    jwksUrl: 'https://api.codexia.example/api/auth/jwks',
     allowedClientIds,
-    ownerClientIds: ['codexia-web', 'codexia-ios'],
+    ownerClientIds: ['codexia-ios'],
     projectIdsByClient: Object.fromEntries(allowedClientIds.map(clientId => [clientId, ['project-1']])),
     ownerSubject: 'internal-user-17',
-    verifyActiveToken: async () => {
+    introspectAccessToken: async token => {
       activeChecks += 1;
-      return options.online ? options.online() : (options.active ?? true);
-    },
-    fetch: async input => {
-      assert.equal(String(input), 'https://api.codexia.example/api/auth/jwks');
-      return Response.json({ keys: [jwk] });
+      if (options.online) await options.online();
+      if (options.active === false) return { active: false };
+      return replies.get(token) ?? { active: false };
     },
   });
-  return { verify, activeChecks: () => activeChecks };
+  return { verify: async (value: string) => admission.authorize(await admission.verify(value)), activeChecks: () => activeChecks };
 }
 
 test('verified MCP principal receives only the operation scopes granted by its token', async () => {
   const instance = authenticator();
-  const principal = await instance.verify(token({ scope: 'openid email mcp:read' }));
+  const principal = await instance.verify(token({ scope: 'offline_access mcp:read' }));
   assert.deepEqual(principal, {
     kind: 'external-mcp',
     issuer,
@@ -78,7 +67,7 @@ test('MCP admission requires a configured MCP client and rejects owner clients',
     assert.equal((error as { code?: unknown }).code, 'OAUTH_MCP_CLIENT_NOT_ALLOWED');
     return true;
   });
-  assert.throws(() => authenticator({ allowedClientIds: ['codexia-web'] }), /allowlists must be disjoint/u);
+  assert.throws(() => authenticator({ allowedClientIds: ['codexia-ios'] }), /allowlists must be disjoint/u);
 });
 
 test('[TEST-AUTH-003-001] MCP project assignments are required, exact, and reject malformed or duplicate mappings', () => {
@@ -100,12 +89,11 @@ test('[TEST-AUTH-003-001] MCP project assignments are required, exact, and rejec
       createOAuthMcpAuthenticator({
         issuer,
         audience,
-        jwksUrl: 'https://api.codexia.example/api/auth/jwks',
         allowedClientIds: ['codexia-mcp-client'],
-        ownerClientIds: ['codexia-web'],
+        ownerClientIds: ['codexia-ios'],
         projectIdsByClient: {},
         ownerSubject: 'internal-user-17',
-        verifyActiveToken: async () => true,
+        introspectAccessToken: async () => ({ active: true }),
       }),
     /Every allowed OAuth MCP client/u,
   );
@@ -118,28 +106,28 @@ test('MCP principal stays bound to the explicitly configured internal user', asy
     assert.equal((error as { code?: unknown }).code, 'OAUTH_MCP_SUBJECT_NOT_ALLOWED');
     return true;
   });
-  assert.equal(instance.activeChecks(), 0);
+  assert.equal(instance.activeChecks(), 1);
 });
 
 test('MCP tokens cannot carry owner or unrecognized operational scopes', async () => {
   const instance = authenticator();
-  await assert.rejects(instance.verify(token({ scope: 'openid mcp:read codexia:api' })), (error: unknown) => {
+  await assert.rejects(instance.verify(token({ scope: 'mcp:read codexia:api' })), (error: unknown) => {
     assert.equal((error as { status?: unknown }).status, 403);
     assert.equal((error as { code?: unknown }).code, 'OAUTH_MCP_SCOPE_INVALID');
     return true;
   });
-  await assert.rejects(instance.verify(token({ scope: 'openid mcp:approve mcp:apply' })), (error: unknown) => {
+  await assert.rejects(instance.verify(token({ scope: 'mcp:approve mcp:apply' })), (error: unknown) => {
     assert.equal((error as { status?: unknown }).status, 403);
     assert.equal((error as { code?: unknown }).code, 'OAUTH_MCP_SCOPE_INVALID');
     return true;
   });
-  await assert.rejects(instance.verify(token({ scope: 'openid email' })), (error: unknown) => {
+  await assert.rejects(instance.verify(token({ scope: 'offline_access' })), (error: unknown) => {
     assert.equal((error as { status?: unknown }).status, 403);
     assert.equal((error as { code?: unknown }).code, 'OAUTH_MCP_SCOPE_INVALID');
     return true;
   });
   await assert.rejects(instance.verify(token({ scope: undefined, scp: 'mcp:read' })), (error: unknown) => {
-    assert.equal((error as { code?: unknown }).code, 'OAUTH_MCP_SCOPE_INVALID');
+    assert.equal((error as { code?: unknown }).code, 'OAUTH_TOKEN_INVALID');
     return true;
   });
 });
@@ -167,7 +155,6 @@ test('MCP admission requires the strict access-token type, authorization party, 
   const instance = authenticator();
   for (const invalid of [
     token({}, 'JWT'),
-    token({ azp: 'different-client' }),
     token({ aud: 'https://other.example/api' }),
     token({ iss: 'https://other.example/api/auth' }),
     token({ exp: now - 20 }),

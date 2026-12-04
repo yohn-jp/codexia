@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, type Locator, type Page } from '@playwright/test';
+import { type BrowserContext, expect, type Locator, type Page } from '@playwright/test';
 import { type BetterAuthFixture, startBetterAuthFixture } from '../../packages/api/test/fixtures/better-auth-server.js';
 import { browserServerProfile, hasRestoredBrowserProfile } from './browser-server-profile';
 
@@ -36,7 +36,7 @@ function observePhase(stage: string, started: number, profile: string): void {
 }
 
 // Comparison only: both trees remain unchanged and every fixture still uses
-// its actual OAuth-configured build. Never substitute a producer asset based
+// the normal same-origin Cookie Session build. Never substitute a producer asset based
 // on one successful observation; each independently required entry must
 // prove configuration and byte equivalence before any reuse is admitted.
 function compareAuthorAssets(producer: string, fixture: string, profile: string): void {
@@ -81,19 +81,10 @@ function compareAuthorAssets(producer: string, fixture: string, profile: string)
   );
 }
 
-export function buildAuthorBrowserAssets(
-  server: Pick<BetterAuthFixture, 'apiOrigin' | 'issuer' | 'webClientId' | 'audience'>,
-  profile: string,
-  assets: string,
-  frontendSource?: string,
-  preparedAuthorEntries = false,
-): void {
+export function buildAuthorBrowserAssets(profile: string, assets: string, frontendSource?: string): void {
   const command = frontendSource ? 'pnpm' : process.execPath;
-  const args = frontendSource
-    ? ['build:frontend']
-    : [preparedAuthorEntries ? 'tests/e2e/build-prepared-author-views.mjs' : 'app/scripts/build-views.mjs'];
-  // The CI browser group has already validated the producer receipt and restored
-  // the generated clients. OAuth settings still require a new isolated Vite build.
+  const args = frontendSource ? ['build:frontend'] : ['app/scripts/build-views.mjs'];
+  // The CI browser group has already validated the producer receipt and restored the generated clients.
   if (!frontendSource && hasRestoredBrowserProfile(profile)) {
     args.push('--prepared');
   }
@@ -111,12 +102,6 @@ export function buildAuthorBrowserAssets(
       CODEXIA_VITE_BUILD_OUTPUT_ROOT: assets,
       // Only disposable CI fixture outputs may overlap; release builds stay serialized.
       ...(!frontendSource && process.env.CI === 'true' ? { CODEXIA_E2E_PARALLEL_VITE: '1' } : {}),
-      VITE_CODEXIA_API_ORIGIN: server.apiOrigin,
-      VITE_CODEXIA_OAUTH_ISSUER: server.issuer,
-      VITE_CODEXIA_OAUTH_CLIENT_ID: server.webClientId,
-      VITE_CODEXIA_API_AUDIENCE: server.audience,
-      VITE_CODEXIA_OAUTH_DESKTOP_REDIRECT_URI: `${server.apiOrigin}/desktop`,
-      VITE_CODEXIA_OAUTH_SCOPES: 'openid codexia:api',
     },
   });
   if (build.error) throw build.error;
@@ -172,14 +157,7 @@ export async function startAuthorBrowserFixture({
     });
     observePhase('api-db-auth-bootstrap', started, profile);
     const usePreparedEntries = preparedAuthorEntries && !frontendSource;
-    buildAuthorBrowserAssets(server, profile, assets, frontendSource, usePreparedEntries);
-    if (usePreparedEntries) {
-      const directory = join(assets, 'desktop', 'assets');
-      const hasHandoff = readdirSync(directory).some(
-        name => name.endsWith('.js') && readFileSync(join(directory, name), 'utf8').includes('__codexiaClaimPreparedAuthor'),
-      );
-      if (!hasHandoff) throw new Error('Isolated prepared author entry was not built');
-    }
+    buildAuthorBrowserAssets(profile, assets, frontendSource);
     return { ...server, close, preparedAuthorEntries: usePreparedEntries, startupMs: Math.round(performance.now() - fixtureStarted) };
   } catch (error) {
     await close();
@@ -187,15 +165,72 @@ export async function startAuthorBrowserFixture({
   }
 }
 
+function sessionCookies(
+  origin: string,
+  header: string,
+): Array<{ name: string; value: string; url: string; httpOnly: true; sameSite: 'Lax' }> {
+  // The fixture provides the browser cookie jar header: every pair (state and session token) is part of the owner session.
+  const cookies = header
+    .split(';')
+    .map(pair => pair.trim())
+    .filter(Boolean)
+    .map(pair => {
+      const separator = pair.indexOf('=');
+      if (separator < 1) throw new Error('The fixture provided an invalid owner session cookie');
+      return {
+        name: pair.slice(0, separator),
+        value: pair.slice(separator + 1),
+        url: origin,
+        httpOnly: true as const,
+        sameSite: 'Lax' as const,
+      };
+    });
+  if (!cookies.some(cookie => cookie.name.endsWith('session_token')))
+    throw new Error('The fixture did not provide an owner session cookie');
+  return cookies;
+}
+
+/** Minimal owner-session fixture for a server running in another process: only its origin and cookie jar are known. */
+export function ownerSessionFixture(apiOrigin: string, cookie: string): BetterAuthFixture {
+  const unavailable = async (): Promise<never> => {
+    throw new Error('The owner session of a remote benchmark fixture cannot be renewed');
+  };
+  return {
+    apiOrigin,
+    ownerSessionCookie: () => cookie,
+    createFreshOwnerSession: unavailable,
+  } as unknown as BetterAuthFixture;
+}
+
+/** The fixture owner's cookie jar, renewed when an earlier test ended its server-side session (for example by logging out). */
+export async function liveOwnerSessionCookie(server: BetterAuthFixture): Promise<string> {
+  const probe = await fetch(new URL('/api/session', server.apiOrigin), { headers: { cookie: server.ownerSessionCookie() } });
+  await probe.arrayBuffer();
+  if (probe.status === 200) return server.ownerSessionCookie();
+  if (probe.status !== 401) throw new Error(`Unexpected owner session probe status ${probe.status}`);
+  return server.createFreshOwnerSession();
+}
+
+export async function seedOwnerSessionCookie(context: BrowserContext, origin: string, header: string): Promise<void> {
+  await context.addCookies(sessionCookies(origin, header));
+}
+
 // Classify observed requests without retaining query strings, codes, tokens, headers or project IDs.
 const observedAuthContexts = new WeakSet<ReturnType<Page['context']>>();
 
-export async function signInAuthorBrowser(page: Page, origin: string, shell: Shell, navigation: AuthorNavigation = {}): Promise<string> {
+export async function signInAuthorBrowser(
+  page: Page,
+  server: BetterAuthFixture,
+  shell: Shell,
+  navigation: AuthorNavigation = {},
+): Promise<void> {
+  const origin = server.apiOrigin;
   const destination = new URL(navigation.continueCurrentPage ? page.url() : (navigation.path ?? `/${shell}/`), origin);
   if (destination.origin !== origin || (destination.pathname !== `/${shell}` && !destination.pathname.startsWith(`/${shell}/`))) {
     throw new Error(`Author sign-in requires a ${shell} route on the fixture origin`);
   }
   const context = page.context();
+  await seedOwnerSessionCookie(context, origin, await liveOwnerSessionCookie(server));
   const firstContextAuth = !observedAuthContexts.has(context);
   observedAuthContexts.add(context);
   const started = performance.now();
@@ -213,19 +248,21 @@ export async function signInAuthorBrowser(page: Page, origin: string, shell: She
           ? 'discovery'
           : url.pathname === '/api/auth/oauth2/token'
             ? 'token-exchange'
-            : url.pathname.startsWith('/api/auth/')
-              ? 'auth-api'
-              : url.pathname === '/api/version'
-                ? 'version'
-                : url.pathname === '/api/session'
-                  ? 'session'
-                  : url.pathname.startsWith('/api/')
-                    ? 'data-api'
-                    : type === 'document'
-                      ? 'document'
-                      : type === 'script'
-                        ? 'script'
-                        : 'other';
+            : url.pathname.startsWith('/api/auth/oauth2/') || url.pathname === '/api/auth/sign-in/social'
+              ? 'oauth-api'
+              : url.pathname.startsWith('/api/auth/')
+                ? 'auth-api'
+                : url.pathname === '/api/version'
+                  ? 'version'
+                  : url.pathname === '/api/session'
+                    ? 'session'
+                    : url.pathname.startsWith('/api/')
+                      ? 'data-api'
+                      : type === 'document'
+                        ? 'document'
+                        : type === 'script'
+                          ? 'script'
+                          : 'other';
     let row = requests[key];
     if (!row) {
       row = { count: 0, durationMs: 0 };
@@ -236,45 +273,21 @@ export async function signInAuthorBrowser(page: Page, origin: string, shell: She
   };
   page.on('requestfinished', observe);
   try {
-    if (!navigation.continueCurrentPage) await page.goto(destination.href);
     phases.navigation = now();
-    const provider = page.getByRole('button', { name: 'IDプロバイダーでサインイン' });
-    const consent = page.getByRole('button', { name: '許可して続ける' });
     const expectedView = navigation.expectedView ?? page.getByRole('heading', { name: 'Database workspace' });
-    const signIn = page.getByRole('button', { name: /^(?:OAuthでサインイン|OAuthで再認証)$/u });
-    await signIn.waitFor({ state: 'visible' });
-    phases.loginReady = now();
-    const [issued] = await Promise.all([
-      page
-        .waitForResponse(response => response.url() === `${origin}/api/auth/oauth2/token` && response.ok())
-        .then(response => {
-          phases.tokenResponse = now();
-          return response;
-        }),
-      (async () => {
-        await signIn.click();
-        phases.signInClicked = now();
-        await provider.or(consent).or(expectedView).first().waitFor();
-        phases.firstPrompt = now();
-        if (await provider.isVisible()) {
-          phases.providerStart = now();
-          await provider.click();
-          await consent.or(expectedView).first().waitFor();
-          phases.providerEnd = now();
-        }
-        if (await consent.isVisible()) {
-          phases.consentStart = now();
-          await consent.click();
-          phases.consentClicked = now();
-        }
-        await expect(expectedView).toBeVisible();
-        phases.workspaceReady = now();
-      })(),
-    ]);
-    const body = (await issued.json()) as { access_token?: unknown };
-    if (typeof body.access_token !== 'string') throw new Error('Better Auth did not issue an API access token for the test author');
+    const sessionResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/session' && response.ok());
+    if (navigation.continueCurrentPage) await page.reload();
+    else await page.goto(destination.href);
+    await sessionResponse;
+    // The navigation may already have released the response body; the same cookie session answers an identical request.
+    const body = (await (await context.request.get(new URL('/api/session', origin).href)).json()) as { ownerId?: unknown };
+    if (typeof body.ownerId !== 'string' || !body.ownerId) throw new Error('The Cookie Session did not return a stable owner identity');
+    phases.workspaceReady = now();
+    await expect(expectedView).toBeVisible();
+    if (requests['token-exchange']?.count) throw new Error('Desktop Cookie Session unexpectedly exchanged a browser OAuth token');
+    if (requests.discovery?.count) throw new Error('Desktop Cookie Session unexpectedly used OAuth discovery');
+    if (requests['oauth-api']?.count) throw new Error('Desktop Cookie Session unexpectedly called a browser OAuth API');
     outcome = 'passed';
-    return body.access_token;
   } finally {
     page.off('requestfinished', observe);
     if (process.env.CI === 'true')

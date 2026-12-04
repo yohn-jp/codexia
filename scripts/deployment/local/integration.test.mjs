@@ -6,7 +6,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { migrationSetFingerprint } from '../../../packages/persistence-postgres/src/migration-set.ts';
-import { frontendOAuthConfigIdentity } from '../../build/frontend/oauth-config.mjs';
 import { zipOf } from '../engine/zip-fixture.mjs';
 import { readArtifactFiles } from '../../ci/evidence/artifact-zip.mjs';
 import { runDeployment } from '../engine/run.mjs';
@@ -25,8 +24,6 @@ import { approvalDigest } from './approvals.mjs';
 const target = { repository: 'yohn-jp/codexia', repositoryId: 1450072993, ownerId: 405 };
 const h = c => c.repeat(64); const digest = c => `sha256:${c.repeat(64)}`;
 const ledger = [{ version: '0001-initial.sql', checksum: h('b') }];
-const settings = { VITE_CODEXIA_OAUTH_ISSUER: 'https://example.test/api/auth', VITE_CODEXIA_OAUTH_CLIENT_ID: 'fixture-public-config',
-  VITE_CODEXIA_API_AUDIENCE: 'https://example.test/api', VITE_CODEXIA_OAUTH_DESKTOP_REDIRECT_URI: 'https://example.test/desktop' };
 const schema = digest('c');
 const installedImage = `ghcr.io/yohn-jp/codexia-backend@${digest('a')}`;
 const identity = (sourceSha, extra = {}) => ({ format: 'codexia-backend-identity/v1', version: '0.1.2', sourceSha, profile: 'full',
@@ -75,7 +72,7 @@ function scenario(kind) {
   const world = path.join(dir, 'world.json');
   const binary = path.join(dir, 'ansible-playbook'); fs.writeFileSync(binary, fakeAnsible, { mode: 0o700 });
   const archiveFiles = { 'index.html': '<html>certified</html>', '_headers': '/*\n  X-Test: 1\n', '_redirects': '/ /index.html 200\n' };
-  const frontendIdentity = { format: 'codexia-frontend-identity/v1', version: '0.1.2', sourceSha: main, profile: 'full', apiEpoch: 1, oauthConfigIdentity: frontendOAuthConfigIdentity(settings) };
+  const frontendIdentity = { format: 'codexia-frontend-identity/v1', version: '0.1.2', sourceSha: main, profile: 'full', apiEpoch: 1 };
   const archive = zipOf({ ...archiveFiles, 'desktop/update-identity.json': JSON.stringify(frontendIdentity) });
   const archiveSha256 = createHash('sha256').update(archive).digest('hex');
   const certificate = { format: 'codexia-backend-deployment-certificate/v1', verifiedMainSha: main, verifiedMainTree: 'c'.repeat(40),

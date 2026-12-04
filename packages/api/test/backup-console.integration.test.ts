@@ -95,7 +95,7 @@ test('[TEST-OPS-004-001] [TEST-OPS-005-001] backup console requires owner proof,
     async run(runId) {
       await admin.query(
         "UPDATE codexia_backup.runs SET state = 'REMOTE_VERIFIED', phase = 'complete', source_sha = $2, image_digest = $3, manifest_sha256 = $4, evidence = $5, observed_at = clock_timestamp() WHERE id = $1",
-        [runId, 'a'.repeat(40), 'sha256:' + 'b'.repeat(64), 'c'.repeat(64), { offVmMethod: 's3', markerSha256: 'd'.repeat(64) }],
+        [runId, 'a'.repeat(40), `sha256:${'b'.repeat(64)}`, 'c'.repeat(64), { offVmMethod: 's3', markerSha256: 'd'.repeat(64) }],
       );
     },
     async probe(revision, credential) {
@@ -120,9 +120,9 @@ test('[TEST-OPS-004-001] [TEST-OPS-005-001] backup console requires owner proof,
     backupScript: '/unused',
   });
   const sourceSha = 'a'.repeat(40);
-  const sourceDigest = 'sha256:' + 'b'.repeat(64);
+  const sourceDigest = `sha256:${'b'.repeat(64)}`;
   const candidateSha = 'c'.repeat(40);
-  const candidateDigest = 'sha256:' + 'd'.repeat(64);
+  const candidateDigest = `sha256:${'d'.repeat(64)}`;
   await assert.rejects(
     control.deployStart(randomUUID(), sourceSha, sourceDigest, candidateSha, candidateDigest),
     /Active off-VM backup destination is unavailable/u,
@@ -162,17 +162,17 @@ test('[TEST-OPS-004-001] [TEST-OPS-005-001] backup console requires owner proof,
     createApiServer: options => createServer({ ...options, backupConsole: { store: api, policy, publicKeyPem: publishedKey } }),
   });
   t.after(() => fixture.close());
-  const base = fixture.apiOrigin + '/api/console/backups';
+  const base = `${fixture.apiOrigin}/api/console/backups`;
   const cookie = fixture.ownerSessionCookie();
   const writeHeaders = { cookie, origin: fixture.apiOrigin, 'x-codexia-csrf': '1', 'content-type': 'application/json' };
   const put = (body: unknown, etag = '"0"', headers = writeHeaders) =>
-    fetch(base + '/config/draft', {
+    fetch(`${base}/config/draft`, {
       method: 'PUT',
       headers: { ...headers, 'if-match': etag },
       body: JSON.stringify(body),
     });
   const post = (kind: string, body: unknown, id = randomUUID()) =>
-    fetch(base + '/config/' + kind, {
+    fetch(`${base}/config/${kind}`, {
       method: 'POST',
       headers: { ...writeHeaders, 'idempotency-key': id },
       body: JSON.stringify(body),
@@ -181,8 +181,8 @@ test('[TEST-OPS-004-001] [TEST-OPS-005-001] backup console requires owner proof,
 
   const principals: Record<string, string>[] = [
     {},
-    { authorization: 'Bearer ' + (await fixture.issueOwnerAccessToken()) },
-    { authorization: 'Bearer ' + (await fixture.issueMcpAccessToken()).accessToken },
+    { authorization: `Bearer ${await fixture.issueOwnerAccessToken()}` },
+    { authorization: `Bearer ${(await fixture.issueMcpAccessToken()).accessToken}` },
     { 'x-codexia-setup-key': 'fixture-setup', cookie: 'codexia_setup=fixture' },
     { 'x-codexia-share-token': 'fixture-share' },
     { 'cf-access-jwt-assertion': 'fixture-edge-ci' },
@@ -192,7 +192,7 @@ test('[TEST-OPS-004-001] [TEST-OPS-005-001] backup console requires owner proof,
     ['GET', '/config'],
     ['PUT', '/config/draft'],
     ['POST', '/config/probes'],
-    ['GET', '/config/probes/' + randomUUID()],
+    ['GET', `/config/probes/${randomUUID()}`],
     ['POST', '/config/activate'],
     ['POST', '/config/disable'],
     ['POST', '/runs'],
@@ -203,7 +203,7 @@ test('[TEST-OPS-004-001] [TEST-OPS-005-001] backup console requires owner proof,
   for (const [method, path] of routes) {
     for (const principal of principals) {
       const response = await fetch(base + path, { method, headers: { ...principal, origin: fixture.apiOrigin } });
-      assert.ok([401, 403].includes(response.status), method + ' ' + path + ' ' + response.status);
+      assert.ok([401, 403].includes(response.status), `${method} ${path} ${response.status}`);
       await response.text();
     }
   }
@@ -238,7 +238,7 @@ test('[TEST-OPS-004-001] [TEST-OPS-005-001] backup console requires owner proof,
   const { probeId } = (await queued.json()) as { probeId: string };
   assert.equal((await post('activate', { revision: 1, probeId, confirmed: true })).status, 409);
   assert.equal(await worker.processNext(), true);
-  assert.equal((await (await get('/config/probes/' + probeId)).json()).status, 'PASSED');
+  assert.equal((await (await get(`/config/probes/${probeId}`)).json()).status, 'PASSED');
   assert.equal((await (await get('/status')).json()).activeRevision, null);
 
   const { accessKeyId: _access, secretAccessKey: _secret, ...nonSecret } = draft;
@@ -251,7 +251,7 @@ test('[TEST-OPS-004-001] [TEST-OPS-005-001] backup console requires owner proof,
   await worker.processNext();
   const activationRequest = randomUUID();
   const activation = { revision: 2, probeId: currentProbe, confirmed: true };
-  const statusQuery = '/status?' + new URLSearchParams({ requestId: activationRequest });
+  const statusQuery = `/status?${new URLSearchParams({ requestId: activationRequest })}`;
   const accepted = await post('activate', activation, activationRequest);
   assert.equal(accepted.status, 202);
   // The server accepted the POST, but the caller loses the receipt before reading it.
@@ -336,8 +336,8 @@ test('[TEST-OPS-004-001] [TEST-OPS-005-001] backup console requires owner proof,
   const missing = await get('/status?requestId=unrecognized-request-id');
   assert.equal(missing.status, 404);
   assert.deepEqual(await missing.json(), { error: 'BACKUP_OPERATION_NOT_FOUND', code: 'BACKUP_OPERATION_NOT_FOUND' });
-  for (const query of ['requestId=', 'requestId=invalid-request-id%21', 'requestId=' + 'x'.repeat(129)]) {
-    const invalid = await get('/status?' + query);
+  for (const query of ['requestId=', 'requestId=invalid-request-id%21', `requestId=${'x'.repeat(129)}`]) {
+    const invalid = await get(`/status?${query}`);
     assert.equal(invalid.status, 422);
     assert.deepEqual(await invalid.json(), { error: 'BACKUP_INPUT_INVALID', code: 'BACKUP_INPUT_INVALID' });
   }
@@ -346,7 +346,7 @@ test('[TEST-OPS-004-001] [TEST-OPS-005-001] backup console requires owner proof,
   assert.equal(retentionProbe.status, 202);
   const { probeId: retentionProbeId } = (await retentionProbe.json()) as { probeId: string };
   await worker.processNext();
-  assert.equal((await (await get('/config/probes/' + retentionProbeId)).json()).status, 'PASSED');
+  assert.equal((await (await get(`/config/probes/${retentionProbeId}`)).json()).status, 'PASSED');
   const rejectedActivation = await post('activate', { revision: 4, probeId: retentionProbeId, confirmed: true });
   assert.equal(rejectedActivation.status, 409);
   assert.equal((await rejectedActivation.json()).code, 'BACKUP_RETENTION_UNVERIFIED');
@@ -413,9 +413,9 @@ raise SystemExit(75)
   await admin.query('DELETE FROM codexia_backup.runs WHERE id = $1', [oldScheduledId]);
 
   const runRequestId = randomUUID();
-  const runStatusQuery = '/status?' + new URLSearchParams({ requestId: runRequestId });
+  const runStatusQuery = `/status?${new URLSearchParams({ requestId: runRequestId })}`;
   const runBody = { maintenanceWindowId: 'fixture-window', confirmed: true };
-  const runResponse = await fetch(base + '/runs', {
+  const runResponse = await fetch(`${base}/runs`, {
     method: 'POST',
     headers: { ...writeHeaders, 'idempotency-key': runRequestId },
     body: JSON.stringify(runBody),
@@ -429,7 +429,7 @@ raise SystemExit(75)
   assert.equal(queuedRun.operation, undefined);
   assert.equal(queuedRun.run.requestId, runRequestId);
   assert.equal(queuedRun.run.status, 'QUEUED');
-  const runReplay = await fetch(base + '/runs', {
+  const runReplay = await fetch(`${base}/runs`, {
     method: 'POST',
     headers: { ...writeHeaders, 'idempotency-key': runRequestId },
     body: JSON.stringify(runBody),
@@ -438,7 +438,7 @@ raise SystemExit(75)
   const runReceipt = (await runReplay.json()) as { runId: string; state: string };
   assert.equal(runReceipt.runId, queuedRun.run.runId);
   assert.equal(runReceipt.state, 'queued');
-  const queuedRunDetail = await get('/runs/' + runReceipt.runId);
+  const queuedRunDetail = await get(`/runs/${runReceipt.runId}`);
   assert.equal(queuedRunDetail.status, 200);
   assert.deepEqual(queuedRun.run, await queuedRunDetail.json());
   const runHistory = (await (await get('/runs')).json()) as { runs: Array<{ runId: string; status: string }> };
@@ -447,7 +447,7 @@ raise SystemExit(75)
   const finalRunLookup = await get(runStatusQuery);
   assert.equal(finalRunLookup.status, 200);
   const finalRun = (await finalRunLookup.json()).run;
-  const finalRunDetail = await get('/runs/' + runReceipt.runId);
+  const finalRunDetail = await get(`/runs/${runReceipt.runId}`);
   assert.equal(finalRunDetail.status, 200);
   assert.equal(finalRun.status, 'REMOTE_VERIFIED');
   assert.deepEqual(finalRun, await finalRunDetail.json());
@@ -497,12 +497,12 @@ raise SystemExit(75)
   const readinessReceipt = {
     format: 'codexia-restore-receipt/v1',
     checksumManifestSha256: 'c'.repeat(64),
-    readyImageDigest: 'sha256:' + 'e'.repeat(64),
-    verifiedLedger: 'sha256:' + 'd'.repeat(64),
+    readyImageDigest: `sha256:${'e'.repeat(64)}`,
+    verifiedLedger: `sha256:${'d'.repeat(64)}`,
   };
   await writeFile(restoreReceipt, JSON.stringify(readinessReceipt));
   await assert.rejects(control.recordRestore(runReceipt.runId, restoreReceipt), /different backup source image/u);
-  await writeFile(restoreReceipt, JSON.stringify({ ...readinessReceipt, readyImageDigest: 'sha256:' + 'b'.repeat(64) }));
+  await writeFile(restoreReceipt, JSON.stringify({ ...readinessReceipt, readyImageDigest: `sha256:${'b'.repeat(64)}` }));
   await control.recordRestore(runReceipt.runId, restoreReceipt);
   assert.equal((await (await get('/recovery')).json()).status, 'DRILL_PASSED');
 
@@ -513,7 +513,7 @@ raise SystemExit(75)
   assert.equal((await post('activate', activation, activationRequest)).status, 403);
   assert.equal(
     (
-      await fetch(base + '/runs', {
+      await fetch(`${base}/runs`, {
         method: 'POST',
         headers: { ...writeHeaders, 'idempotency-key': randomUUID() },
         body: JSON.stringify(runBody),
@@ -611,7 +611,7 @@ test('a manual backup that misses its window is blocked while an admitted interr
   ]);
   await admin.query("UPDATE codexia_backup.state SET active_revision = 1, active_health = 'ready'");
   const ownerAuth: Parameters<typeof registerBackupConsole>[1] = {
-    checkOwnerSession: async () => ({ status: 200 }),
+    checkOwnerSession: async () => ({ status: 200, ownerId: 'fixture-owner' }),
     toHeaders: () => new Headers(),
   };
   registerBackupConsole(server, ownerAuth, { store: new BackupConsoleStore(api), policy }, () => false);
@@ -630,7 +630,7 @@ test('a manual backup that misses its window is blocked while an admitted interr
     privateKeys: new Map(),
     operatorCredential: { origin: scope.endpoint, credential: { accessKeyId: 'fixture', secretAccessKey: 'fixture' } },
     async run(runId) {
-      await control.manualStart(runId, 'a'.repeat(40), 'sha256:' + 'b'.repeat(64));
+      await control.manualStart(runId, 'a'.repeat(40), `sha256:${'b'.repeat(64)}`);
       throw new Error('Fixture lost the runner after admission');
     },
     probe: async () => {
@@ -644,14 +644,14 @@ test('a manual backup that misses its window is blocked while an admitted interr
     const requestId = randomUUID();
     const submitted = await server.inject({
       method: 'POST',
-      url: path + '/runs',
+      url: `${path}/runs`,
       headers: { 'content-type': 'application/json', 'x-codexia-csrf': '1', 'idempotency-key': requestId },
       payload: { maintenanceWindowId: 'brief-window', confirmed: true },
     });
     assert.equal(submitted.statusCode, 202, submitted.body);
     if (windowClosed) t.mock.timers.tick(1_000);
     assert.equal(await executor.processNext(), true);
-    const status = await server.inject(path + '/status?' + new URLSearchParams({ requestId }));
+    const status = await server.inject(`${path}/status?${new URLSearchParams({ requestId })}`);
     assert.equal(status.statusCode, 200);
     const { run } = status.json();
     assert.equal(run.runId, submitted.json().runId);

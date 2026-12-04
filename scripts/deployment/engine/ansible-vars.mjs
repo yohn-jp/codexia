@@ -32,7 +32,7 @@ export function bootstrapAnsibleVariables({ admission, image, host, plan, candid
     ...(plan.observation.bootstrapResume ? { codexia_expected_bootstrap_resume: plan.observation.bootstrapResume } : {}),
   };
   if (admission.installIntent || admission.route === 'R5') {
-    Object.assign(overrides, ownerSetupFrontendBindings(candidateFrontend.identity.oauthConfigIdentity, edge.origin));
+    Object.assign(overrides, ownerSetupFrontendBindings(candidateFrontend.identity, edge.origin));
   }
   return overrides;
 }

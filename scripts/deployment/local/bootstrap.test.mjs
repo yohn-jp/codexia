@@ -5,7 +5,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { migrationSetFingerprint } from '../../../packages/persistence-postgres/src/migration-set.ts';
-import { frontendOAuthConfigIdentity } from '../../build/frontend/oauth-config.mjs';
 import { zipOf } from '../engine/zip-fixture.mjs';
 import { buildDeps, main, parseCli } from './bootstrap.mjs';
 import { fixture, flags } from './bootstrap.fixture.mjs';
@@ -109,7 +108,7 @@ test('R8 prior Backend: the running image is backed by its own signed Release, a
   try {
     const { buildDeps } = await import('./bootstrap.mjs');
     const deps = await buildDeps({ command: 'plan', values: { repository: 'yohn-jp/codexia', 'repository-id': '1450072993', 'owner-id': '405',
-      'management-hostname': 'ssh.example.test', 'author-policy-id': '11111111-1111-4111-8111-111111111111', 'team-name': 'team',
+      'public-origin': 'https://example.test', 'management-hostname': 'ssh.example.test', 'author-policy-id': '11111111-1111-4111-8111-111111111111', 'team-name': 'team',
       'release-dir': '/unused', 'prior-release-dir': '/prior', 'service-home': f.home, 'non-interactive': true } },
     { ui: { notice() {} }, seams: f.seams });
     assert.equal(deps.priorBackend, null, 'nothing is trusted before the signed Release is acquired');

@@ -4,17 +4,16 @@ import test, { type TestContext } from 'node:test';
 import { oauthProvider } from '@better-auth/oauth-provider';
 import { passkey } from '@better-auth/passkey';
 import { betterAuth } from 'better-auth';
-import { jwt, testUtils } from 'better-auth/plugins';
+import { testUtils } from 'better-auth/plugins';
 import { Pool } from 'pg';
 import { ownerSecurity } from './owner-security.js';
 
 const origin = 'https://codexia.example.test';
 const ownerId = 'established-owner';
-const webClientId = 'codexia-web';
+const mcpClientId = 'codexia-mcp';
 const iosClientId = 'codexia-ios';
 
 async function fixture(database?: Pool) {
-  const grantRevocations: Array<{ clientId: string; subject: string; revokedAt: Date }> = [];
   const auth = betterAuth({
     ...(database ? { database } : {}),
     baseURL: `${origin}/api/auth`,
@@ -23,20 +22,17 @@ async function fixture(database?: Pool) {
     plugins: [
       testUtils(),
       passkey({ rpID: 'codexia.example.test', origin }),
-      jwt(),
       oauthProvider({
         loginPage: '/oauth/login',
         consentPage: '/oauth/consent',
-        scopes: ['openid', 'offline_access', 'author'],
+        disableJwtPlugin: true,
+        scopes: ['codexia:api', 'mcp:read', 'offline_access'],
       }),
       ownerSecurity({
         origin,
         ownerId,
-        oauthClientIds: [webClientId, iosClientId],
+        oauthClientIds: [iosClientId, mcpClientId],
         legacyOidcConfigured: true,
-        async revokeOAuthGrant(input) {
-          grantRevocations.push(input);
-        },
       }),
     ],
   });
@@ -75,7 +71,7 @@ async function fixture(database?: Pool) {
     assert.ok(row);
     return { id: row.id, clientId: row.clientId, scopes: row.scopes, revision: row.revision };
   }
-  return { context, current, other, foreign, request, consentSelection, grantRevocations };
+  return { context, current, other, foreign, request, consentSelection };
 }
 
 test('owner management rejects cross-origin, missing-origin writes, bearer and foreign sessions', async () => {
@@ -136,15 +132,15 @@ test('[TEST-AUTH-005-001] passkey management requires the fresh owner and reject
   assert.ok(await context.adapter.findOne({ model: 'passkey', where: [{ field: 'id', value: passkey.id }] }));
 });
 
-test('identity reads only allowlisted clients and owner grants, with an unverified provider and no secrets', async () => {
+test('identity reads allowlisted clients and owner grants without exposing client secrets', async () => {
   const { request, context, foreign } = await fixture();
-  for (const clientId of [webClientId, 'internal-introspection']) {
+  for (const clientId of [iosClientId, mcpClientId, 'internal-introspection']) {
     await context.adapter.create({
       model: 'oauthClient',
       data: {
         clientId,
         name: clientId,
-        scopes: ['openid'],
+        scopes: ['codexia:api'],
         clientSecret: 'sensitive-fixture-client-secret',
         redirectUris: [`${origin}/callback`],
       },
@@ -154,7 +150,7 @@ test('identity reads only allowlisted clients and owner grants, with an unverifi
       data: {
         userId: ownerId,
         clientId,
-        scopes: ['openid'],
+        scopes: ['codexia:api'],
         createdAt: new Date(),
         updatedAt: new Date(),
       },
@@ -164,8 +160,8 @@ test('identity reads only allowlisted clients and owner grants, with an unverifi
     model: 'oauthConsent',
     data: {
       userId: foreign.user.id,
-      clientId: webClientId,
-      scopes: ['openid'],
+      clientId: mcpClientId,
+      scopes: ['codexia:api'],
       createdAt: new Date(),
       updatedAt: new Date(),
     },
@@ -177,11 +173,11 @@ test('identity reads only allowlisted clients and owner grants, with an unverifi
   assert.deepEqual(result.provider, { status: 'operator-configured-unverified' });
   assert.deepEqual(
     result.clients.map((row: { clientId: string }) => row.clientId),
-    [webClientId],
+    [iosClientId, mcpClientId],
   );
   assert.deepEqual(
     result.consents.map((row: { clientId: string }) => row.clientId),
-    [webClientId],
+    [iosClientId, mcpClientId],
   );
   assert.doesNotMatch(JSON.stringify(result), /sensitive-fixture-client-secret|clientSecret|not-the-owner/u);
 });
@@ -212,28 +208,28 @@ async function createIsolatedAuthSchema(t: TestContext): Promise<Pool> {
   return scoped;
 }
 
-test('withdrawing stored consent compares the owner, client, scopes and exact version before revoking the grant', {
+test('withdrawing stored consent compares the owner, iOS client, scopes and exact version before revoking the grant', {
   skip: authTestDatabase && process.env.CODEXIA_AUTH_TEST_DISPOSABLE === '1' ? false : 'requires a disposable auth database',
 }, async t => {
   const database = await createIsolatedAuthSchema(t);
-  const { request, current, foreign, context, consentSelection, grantRevocations } = await fixture(database);
-  await context.adapter.create({ model: 'oauthClient', data: { clientId: webClientId, redirectUris: [`${origin}/callback`] } });
+  const { request, current, foreign, context, consentSelection } = await fixture(database);
   await context.adapter.create({ model: 'oauthClient', data: { clientId: iosClientId, redirectUris: [`${origin}/ios-callback`] } });
   const updatedAt = new Date();
   const create = (userId: string, clientId: string) =>
     context.adapter.create({
       model: 'oauthConsent',
-      data: { userId, clientId, scopes: ['openid', 'offline_access'], createdAt: updatedAt, updatedAt },
+      data: { userId, clientId, scopes: ['codexia:api', 'offline_access'], createdAt: updatedAt, updatedAt },
     });
-  const consent = await create(ownerId, webClientId);
-  const foreignConsent = await create(foreign.user.id, webClientId);
-  const otherConsent = await create(ownerId, iosClientId);
+  const consent = await create(ownerId, iosClientId);
+  const foreignConsent = await create(foreign.user.id, iosClientId);
+  await context.adapter.create({ model: 'oauthClient', data: { clientId: mcpClientId, redirectUris: [`${origin}/mcp-callback`] } });
+  const otherConsent = await create(ownerId, mcpClientId);
   const path = '/codexia/owner-security/revoke-consent';
   const body = await consentSelection(consent.id);
   assert.equal((await request(path, { body, headers: foreign.headers })).status, 403);
   assert.equal((await request(path, { body: { ...body, id: foreignConsent.id } })).status, 404);
-  assert.equal((await request(path, { body: { ...body, clientId: iosClientId } })).status, 404);
-  assert.equal((await request(path, { body: { ...body, scopes: ['openid'] } })).status, 409);
+  assert.equal((await request(path, { body: { ...body, clientId: mcpClientId } })).status, 404);
+  assert.equal((await request(path, { body: { ...body, scopes: ['codexia:api'] } })).status, 409);
   await context.adapter.update({
     model: 'oauthConsent',
     where: [{ field: 'id', value: consent.id }],
@@ -243,15 +239,34 @@ test('withdrawing stored consent compares the owner, client, scopes and exact ve
   const currentSelection = await consentSelection(consent.id);
   await context.internalAdapter.updateSession(current.token, { createdAt: new Date(Date.now() - 6 * 60_000) });
   assert.equal((await request(path, { body: currentSelection })).status, 403);
-  assert.equal(grantRevocations.length, 0);
   await context.internalAdapter.updateSession(current.token, { createdAt: new Date() });
   const receipt = await request(path, { body: currentSelection });
   assert.equal(receipt.status, 200);
   assert.deepEqual(await receipt.json(), { consentRemoved: true, grantRevoked: true });
-  assert.equal(grantRevocations.length, 1);
-  assert.equal(grantRevocations[0]?.clientId, webClientId);
-  assert.equal(grantRevocations[0]?.subject, ownerId);
-  assert.ok(grantRevocations[0]?.revokedAt instanceof Date);
+  assert.equal(
+    (
+      await context.adapter.findMany({
+        model: 'oauthAccessToken',
+        where: [
+          { field: 'clientId', value: iosClientId },
+          { field: 'userId', value: ownerId },
+        ],
+      })
+    ).length,
+    0,
+  );
+  assert.equal(
+    (
+      await context.adapter.findMany({
+        model: 'oauthRefreshToken',
+        where: [
+          { field: 'clientId', value: iosClientId },
+          { field: 'userId', value: ownerId },
+        ],
+      })
+    ).length,
+    0,
+  );
   assert.equal((await request(path, { body })).status, 404);
   const left = await context.adapter.findMany<{ id: string }>({ model: 'oauthConsent' });
   assert.deepEqual(left.map(({ id }) => id).sort(), [foreignConsent.id, otherConsent.id].sort());
@@ -261,15 +276,15 @@ test('PostgreSQL preserves a concurrently updated consent with the same timestam
   skip: authTestDatabase && process.env.CODEXIA_AUTH_TEST_DISPOSABLE === '1' ? false : 'requires a disposable auth database',
 }, async t => {
   const scoped = await createIsolatedAuthSchema(t);
-  const { request, context, consentSelection, grantRevocations } = await fixture(scoped);
-  await context.adapter.create({ model: 'oauthClient', data: { clientId: webClientId, redirectUris: [`${origin}/callback`] } });
+  const { request, context, consentSelection } = await fixture(scoped);
+  await context.adapter.create({ model: 'oauthClient', data: { clientId: iosClientId, redirectUris: [`${origin}/ios-callback`] } });
   const updatedAt = new Date(Math.floor(Date.now() / 1_000) * 1_000);
   const consent = await context.adapter.create({
     model: 'oauthConsent',
     data: {
       userId: ownerId,
-      clientId: webClientId,
-      scopes: ['openid'],
+      clientId: iosClientId,
+      scopes: ['codexia:api'],
       resources: [`${origin}/api`],
       createdAt: updatedAt,
       updatedAt,
@@ -279,7 +294,7 @@ test('PostgreSQL preserves a concurrently updated consent with the same timestam
   const originalTransaction = context.adapter.transaction;
   const path = '/codexia/owner-security/revoke-consent';
   for (const update of [
-    { scopes: ['openid', 'offline_access'] },
+    { scopes: ['codexia:api', 'offline_access'] },
     { resources: [`${origin}/different-resource`] },
     { requestedUserInfoClaims: ['name'] },
   ]) {
@@ -295,7 +310,7 @@ test('PostgreSQL preserves a concurrently updated consent with the same timestam
         return cb(tx);
       });
     assert.equal((await request(path, { body: await consentSelection(consent.id) })).status, 409);
-    assert.equal(grantRevocations.length, 0, 'stale selection must not revoke JWTs');
+    assert.ok(await context.adapter.findOne({ model: 'oauthConsent', where }));
     const persisted = await context.adapter.findOne<{ scopes: string[]; resources?: string[]; requestedUserInfoClaims?: string[] }>({
       model: 'oauthConsent',
       where,
