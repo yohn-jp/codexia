@@ -158,6 +158,40 @@ describe('service account: created only when absent and approved, never adopted 
   });
 });
 
+test('private operator checkout is handed off through a certified bundle, without service traversal of operator home', () => {
+  const operator = path.join(scratch, 'operator private');
+  const repository = path.join(operator, 'repo');
+  const serviceHome = path.join(scratch, 'service home');
+  const target = path.join(serviceHome, 'codexia');
+  fs.mkdirSync(repository, { recursive: true });
+  fs.mkdirSync(serviceHome, { recursive: true });
+  fs.chmodSync(operator, 0o700);
+  const gitEnv = { ...process.env, GIT_AUTHOR_NAME: 'fixture', GIT_AUTHOR_EMAIL: 'fixture@example.test',
+    GIT_COMMITTER_NAME: 'fixture', GIT_COMMITTER_EMAIL: 'fixture@example.test' };
+  const git = (...args) => spawnSync('git', args, { cwd: repository, env: gitEnv, encoding: 'utf8' });
+  assert.equal(git('init', '-q').status, 0);
+  fs.writeFileSync(path.join(repository, 'source.txt'), 'certified source');
+  assert.equal(git('add', 'source.txt').status, 0);
+  assert.equal(git('commit', '-q', '-m', 'certified').status, 0);
+  const head = git('rev-parse', 'HEAD').stdout.trim();
+  assert.match(head, /^[a-f0-9]{40}$/u);
+  const result = bash(`
+    repo_root=${JSON.stringify(repository)}
+    chown() { :; }
+    sudo() {
+      [[ "$1" == -u && "$2" == codexia && "$3" == -H ]] || return 1
+      shift 3
+      case " $* " in *"${JSON.stringify(repository).slice(1,-1)}"*) echo 'service accessed operator checkout' >&2; return 91;; esac
+      command "$@"
+    }
+    clone_from_certified_bundle ${JSON.stringify(head)} ${JSON.stringify(target)}
+  `);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.readFileSync(path.join(target, 'source.txt'), 'utf8'), 'certified source');
+  assert.equal(spawnSync('git', ['-C', target, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim(), head);
+  assert.deepEqual(fs.readdirSync(serviceHome), ['codexia'], 'temporary source bundle is removed');
+});
+
 describe('privileges', () => {
   test('the script refuses to run unless started through sudo by a separate operator account', () => {
     const result = spawnSync('bash', [script], { encoding: 'utf8', env: { PATH: process.env.PATH } });
