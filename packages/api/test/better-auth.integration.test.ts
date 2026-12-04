@@ -564,13 +564,9 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
     const unknownRevoke = await apiRequest(`${baseAuth}/oauth2/revoke`, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ client_id: fixture.iosClientId, token: `unknown-${randomUUID()}` }),
+      body: new URLSearchParams({ client_id: fixture.iosClientId, token: `unknown-${randomUUID()}`, token_type_hint: 'access_token' }),
     });
-    const unknownRevokeBody = (await unknownRevoke.json()) as { error?: string };
-    // @better-auth/oauth-provider 1.7.29 compares APIError.name with "BAD_REQUEST" and rejects an unknown token with 400 invalid_request
-    // instead of the RFC 7009 success response. The official endpoint is not wrapped; the request must fail closed without side effects.
-    assert.equal(unknownRevoke.status, 400, 'an unknown token is rejected by the pinned official endpoint');
-    assert.equal(unknownRevokeBody.error, 'invalid_request');
+    assert.equal(unknownRevoke.status, 200, 'an unknown token receives the RFC 7009 success response');
 
     t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 301_000 });
     try {
