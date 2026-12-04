@@ -69,7 +69,7 @@ test('cold Node 22 setup, warm cache, lock refresh and new-shell environment', {
     cwd: f.repo, env: { ...f.env, ...options }, encoding: 'utf8',
   });
   successful(verified);
-  assert.equal(verified.stdout, '12.1.2\\n');
+  assert.equal(verified.stdout, '12.1.2\n');
   const first = readFileSync(f.trace, 'utf8');
   assert.equal(first.match(/^download /gm)?.length, 4);
   assert.match(first, /download rtk-oss-/);
