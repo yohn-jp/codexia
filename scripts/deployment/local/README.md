@@ -1,11 +1,17 @@
 # ローカルBootstrap運用手順
 
-専用Ubuntu 26.04 x86-64 VMでの初回導入（R4〜R6）の起動手順。契約の正本は [ローカルBootstrap/OpenTofu設計](../../../docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc) であり、ここは実装済みの入口だけを示す。実環境の受入結果ではない。
+専用Ubuntu 26.04 x86-64 VMでの初回導入（R4〜R6）の起動手順。契約の正本は [ローカルBootstrap/OpenTofu設計](../../../docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc) であり、ここは実装済みの入口と運用順序を示す。実環境の受入結果ではない。
 
 ## 前提
 
 - 提供者コンソール等で独立に確認したhost keyでSSH接続できる運用者アカウント（root・`codexia` ではない）とsudo。このSSHセッションは導入完了まで維持する。
 - 認定Release（署名済みのBootstrap Release）の tag と、その `mainSha`（認定commit）。`mainSha` は署名済みReleaseの記録から独立に確認する。
+
+## 0. 認定Releaseの発行
+
+[Codexia Bootstrap Release](https://github.com/yohn-jp/codexia/actions/workflows/bootstrap-release.yml) を main で手動実行する。release_tag に未使用の bootstrap-vX.Y.Z を指定し、frontend_artifact_id と backend_publisher_run_id は通常空欄とする。両job成功と bootstrap-release.json、bootstrap-release.json.sigstore.jsonl、backend-certificate.json、frontend.zip の存在を確認する。発行runのhead SHAと署名済みmanifestのmainShaを照合する。VM上のCLIが署名と成果物を再検証する。
+
+Backend/Frontendは各入力を最後に変更したmain first-parent上のsourceを自動選択する。PRODUCER_NOT_FOUNDの場合はログが指定するmain push Verify runを再実行し、producer完了後に再試行する。未認定成果物で代替しない。Release発行はVM配備とは別操作である。
 
 ## 1. 事前準備（一度だけ）
 
@@ -48,7 +54,7 @@ sudo -u codexia -H env XDG_RUNTIME_DIR=/run/user/1001 DBUS_SESSION_BUS_ADDRESS=u
   --repository-id <id> --owner-id <id> --public-origin https://<host> --management-hostname <host> --author-policy-id <uuid> --team-name <name>
 ```
 
-`run` は実観測が決めた1段階（R4、R5のFrontend公開、R5のOwner登録開始、R6）だけを承認のうえ実行する。次の段階は新しい観測と別承認で開始する。必須オプションの全体は、引数なしで `bootstrap.mjs` を実行すると表示される使い方に従う。
+`run` は実観測が決めた1段階（R4、R5のFrontend公開、R5のOwner登録開始、R5のactivation準備、R6）だけを承認のうえ実行する。次の段階は新しい観測と別承認で開始する。必須オプションの全体は、引数なしで `bootstrap.mjs` を実行すると表示される使い方に従う。
 
 ## 3. R4の後
 
@@ -62,3 +68,109 @@ sudo bash codexia/scripts/deployment/local/prepare-host.sh --revoke-bootstrap-su
 
 - `doctor` の `MISSING` は理由と次の操作を表示する。`PENDING` は後続の承認済み段階が作る資源であり、阻害要因ではない。
 - 既存のuser・unit・データ・State・資格は上書きも削除もされない。確認できない状態は無変更で停止する。
+
+## 4. 段階別の操作と受入
+
+以下のBash関数は既存CLIへの引数保持だけを行う。各runの前にplanを実行し、対象、段階、digestを確認する。想定外の段階を承認しない。
+
+~~~bash
+bootstrap() {
+  sudo -u codexia -H env XDG_RUNTIME_DIR=/run/user/1001 \
+    DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1001/bus \
+    PATH=/usr/local/bin:/usr/bin:/bin \
+    node /home/codexia/codexia/scripts/deployment/local/bootstrap.mjs "$@"
+}
+read -r -p 'Release tag: ' TAG
+read -r -p '公開HTTPS origin: ' ORIGIN
+read -r -p '管理hostname: ' MANAGEMENT_HOST
+read -r -p '登録者Access policy ID: ' POLICY_ID
+read -r -p 'Cloudflare team name: ' TEAM
+args=(--release-tag "$TAG" --repository yohn-jp/codexia
+  --repository-id 1450072993 --owner-id 299811358
+  --public-origin "$ORIGIN" --management-hostname "$MANAGEMENT_HOST"
+  --author-policy-id "$POLICY_ID" --team-name "$TEAM")
+bootstrap plan "${args[@]}"
+~~~
+
+IDはyohn-jp/codexia専用。forkでは独立確認したIDに置換する。CLIが公式cf Device Flowを開始した場合、表示URLとコードを本人のブラウザーで使用し、対象と要求権限を確認する。Account/Zoneが一意でなければ独立確認したIDを --account-id / --zone-id で追加する。planは配備資源を変更しないが一時資格処理は発生する。手動tokenや広域権限で代替しない。
+
+### R4 基盤構築
+
+~~~bash
+bootstrap run "${args[@]}"
+bootstrap plan "${args[@]}"
+~~~
+
+host設定、Cloudflare収束、connector配置は別承認。VERIFIED、import/apply結果、connector readiness、後始末VERIFIEDを確認する。次のplanがR5を選ぶことを確認してから前節の一時sudo撤去を行う。
+
+### R5 Frontend公開
+
+~~~bash
+bootstrap plan "${args[@]}"
+bootstrap run "${args[@]}"
+~~~
+
+R5 Frontend公開が選択された場合だけ承認する。認定Frontend公開後、次のplanがOwner登録開始を選ぶことを確認する。
+
+### R5 Owner登録
+
+~~~bash
+read -r -p '本人確認済みage公開鍵: ' OWNER_RECIPIENT
+bootstrap plan "${args[@]}" --owner-age-recipient "$OWNER_RECIPIENT"
+bootstrap run "${args[@]}" --owner-age-recipient "$OWNER_RECIPIENT"
+~~~
+
+r5-owner-setupの対象と受取人を確認する。暗号化grantの表示位置（既定 /home/codexia/.local/state/codexia-deploy/owner-setup.age）から保護経路で本人へ配送する。配送前に業務API/OAuth拒否を確認する。本人だけが秘密セッションでage復号し、公開originの /console/setup で一回限りのキーを入力しPasskey登録する。キーは24時間有効。秘密鍵をVMに登録せず、平文キーをログ・URL・Issueに載せない。喪失・失効時は [認証運用正本](../../../docs/deployment/ANSIBLE-AUTH-RUNTIME.sdoc) の正確な旧grant IDに対する個別承認済み置換に従う。
+
+### R5 activation準備
+
+~~~bash
+bootstrap plan "${args[@]}"
+bootstrap run "${args[@]}"
+~~~
+
+登録後の観測がR5-prepareを選ぶ場合だけ承認する。登録済みOwnerとOAuth client検証、setup-only writer閉鎖、Owner有効化の準備完了を確認する。grantは再発行しない。
+
+### R6 通常稼働
+
+~~~bash
+bootstrap plan "${args[@]}"
+bootstrap run "${args[@]}"
+bootstrap plan "${args[@]}"
+~~~
+
+R6は別承認。認定Full Backend、Frontend互換性、migration、認証、公開gate、readinessを確認する。VERIFIEDと後始末VERIFIED、再観測で収束済みを確認する。通常Owner login、初回登録閉鎖、未認証業務APIと直接origin拒否を実環境で確認する。ACTIVEと本番ACCEPTEDは区別する。
+
+### 外部MCP/OAuth公開（必要時のみ）
+
+~~~bash
+bootstrap plan "${args[@]}" --enable-public-protocol
+bootstrap run "${args[@]}" --enable-public-protocol
+~~~
+
+R6完了後の別承認。public-protocol承認は [限定path正本](../../../deploy/cloudflare/public-protocol-paths.json) のみ対象とする。Owner/管理経路のAccessとアプリ認可は維持する。公開プロトコル有効化・再観測済みを確認する。実MCP clientのOAuth/project/scope制限は別途確認する。
+
+## 5. 実利用・運用受入
+
+[#168](https://github.com/yohn-jp/codexia/issues/168) に認定SHA、Release tag、日時、非秘密の証拠と結果を記録する。
+
+- Windows Chrome/EdgeでDesktopにPasskeyログインし、新規作品・原稿を作成保存する。再読込、保存receipt、独立DB観測を照合する。
+- 登録キー再利用、別Owner登録、未認証業務API、直接originの拒否を確認する。
+- 独立SSH/提供者コンソールを確保してVMを再起動し、PostgreSQL、Quadlet、Tunnel、公開gate、Desktopと保存済み原稿の復帰を確認する。
+- [バックアップ正本](../../../docs/deployment/BACKUP.sdoc) に従いAWS S3および互換S3、暗号化バックアップ、独立復元、DB/role/schema/鍵/履歴、RPO/RTOを確認する。未受入の定期実行を有効化しない。
+
+実機証拠が揃うまで本番ACCEPTEDとしない。iOS/R8は別管理する。
+
+## 6. 診断と再開
+
+| 終了値 | 対応 |
+| --- | --- |
+| 0 | 当該操作の結果を確認。全工程完了ではない |
+| 1 | 失敗原因を解消 |
+| 2 | 不足条件・対象選択・承認を解消 |
+| 3 | UNKNOWN。残存資格・資源・進行中操作を独立確認 |
+| 130 | 中断。後始末とhost lockを確認 |
+
+--diagnostics-file にサービスアカウントが書ける非公開の新規pathを指定できる。既存fileは上書きしない。Ctrl-C初回は安全な終了点まで待機する。二度目は操作継続の可能性があるため強制解除や並列runを行わない。後始末UNKNOWNならCloudflare Account tokenの残存と失効を確認する。ローカル後始末VERIFIEDはOAuthサーバー側失効の実証ではない。
+
+同じ認定Releaseと対象でdoctor/planから再開し、DB、State、秘密、登録済みOwnerを初期化しない。
