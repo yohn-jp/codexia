@@ -7,7 +7,6 @@ import { fileURLToPath } from 'node:url';
 import { deploymentConfigIdentity } from '../../deployment/bootstrap/public-env.mjs';
 import { actionsRepository } from '../../github/repository.mjs';
 import {
-  CODEXIACTL_SPECIFICATIONS,
   isDesignProjectionModel,
   isNonExecutableDocumentation,
   isRequirementsTraceInput,
@@ -114,14 +113,18 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   '.github/workflows/ansible-host.yml',
   '.github/workflows/backend-deployment-handoff.yml',
   '.github/workflows/deployment-config.yml',
-  '.github/workflows/publish-codexiactl.yml',
+  '.github/workflows/bootstrap-release.yml',
+  'scripts/release/bootstrap/assemble-release.mjs',
+  'scripts/release/bootstrap/resolve-certificate.mjs',
   '.github/workflows/push-backup.yml',
   '.github/workflows/push-host.yml',
   '.github/workflows/repository-audit.yml',
-  'cmd/codexiactl/assets/codexia-cloudflared.service',
   'deploy/ansible/codexia-api-gate',
   'deploy/ansible/codexia-api-gate.sudoers.j2',
   'deploy/ansible/prepare-api-gate.yml',
+  'deploy/ansible/verify-api-connector.yml',
+  'deploy/ansible/connector.yml',
+  'deploy/systemd/codexia-cloudflared.service',
   'deploy/ansible/base-runtime.yml',
   'deploy/ansible/base-secrets.yml',
   'deploy/ansible/backup-release.yml',
@@ -221,6 +224,9 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'deploy/ansible/preflight-observe.yml',
   'deploy/ansible/test_preflight_observe.py',
   'deploy/ansible/prepare-api-gate.yml',
+  'deploy/ansible/verify-api-connector.yml',
+  'deploy/ansible/connector.yml',
+  'deploy/systemd/codexia-cloudflared.service',
   'deploy/ansible/prepare-deploy-ssh.sh',
   'scripts/deployment/preflight/observe.mjs',
   'scripts/deployment/preflight/run.mjs',
@@ -236,10 +242,13 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'scripts/deployment/ssh/cloudflared-proxy.sh',
   'scripts/deployment/ssh/install-cloudflared.sh',
   'scripts/deployment/bootstrap/activate-backend.mjs',
+  'scripts/deployment/engine/backend-admission.mjs',
+  'scripts/deployment/engine/host-observation.mjs',
   'scripts/deployment/bootstrap/activate-backend.test.mjs',
   'scripts/deployment/handoff/backend-contract.test.mjs',
   'scripts/deployment/admission/create-certificates.mjs',
   'scripts/deployment/admission/validate.mjs',
+  'scripts/deployment/engine/target.mjs',
   'scripts/deployment/admission/validate.test.mjs',
   'scripts/deployment/recovery/backup.test.mjs',
   'scripts/deployment/admission/certificate.mjs',
@@ -352,7 +361,6 @@ export const OPERATIONAL_ROOT_PREFIXES = Object.freeze([
   'scripts/audit/',
 ]);
 const uxProjectionDocuments = new Set(UX_PROJECTION_DOCUMENTS);
-const codexiactlSpecifications = new Set(CODEXIACTL_SPECIFICATIONS);
 const DB_CONTRACT_SOURCE_PATHS = new Set([
   'docs/architecture/POSTGRES-CONTRACT-VERIFICATION.sdoc',
   'docs/architecture/DATABASE-DETAIL-CONTRACT.sdoc',
@@ -428,20 +436,6 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
     if (isBiomeInput(file)) add('biome-ci');
     // The official product site has its own static-only CI and no application inputs.
     if (file === '.github/workflows/product-site.yml' || file.startsWith('edge/product-site/')) continue;
-    if (file.startsWith('cmd/codexiactl/') || file === 'scripts/ci/execution/verify-codexiactl.sh') {
-      add('codexiactl-linux');
-      if (isRequirementsTraceInput(file)) add('requirements-trace');
-      if (file === 'cmd/codexiactl/release-contract.json' || operationalRootPaths.has(file)) add('unit-root');
-      continue;
-    }
-    if (
-      codexiactlSpecifications.has(file) ||
-      file === 'deploy/product-contract.json' ||
-      /^deploy\/cloudflare\/[^/]+\.json$/u.test(file) ||
-      /^\.github\/workflows\/(?:production-bootstrap|production-preflight|frontend-release|publish-codexiactl)\.yml$/u.test(file)
-    ) {
-      add('codexiactl-linux');
-    }
     if (isRequirementsTraceInput(file) || HTTP_CONTRACT_ROUTE_SOURCE_PATHS.has(file)) add('requirements-trace');
     const conformanceTask = Object.entries(CONFORMANCE_TASKS).find(([, entry]) => file.startsWith(`${path.dirname(entry)}/`));
     if (conformanceTask) {

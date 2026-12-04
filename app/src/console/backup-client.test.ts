@@ -8,7 +8,7 @@ const requestId = '0b000000-0000-4000-8000-000000000000';
 
 test('the generated status route serializes the request ID only when it is supplied', () => {
   assert.equal(getBackupConsoleStatusGetUrl(), '/api/console/backups/status');
-  assert.equal(getBackupConsoleStatusGetUrl({ requestId }), '/api/console/backups/status?requestId=' + requestId);
+  assert.equal(getBackupConsoleStatusGetUrl({ requestId }), `/api/console/backups/status?requestId=${requestId}`);
 });
 
 test('owner Console reconciles the exact request with same-origin cookie and no bearer', async () => {
@@ -36,7 +36,7 @@ test('owner Console reconciles the exact request with same-origin cookie and no 
     });
   });
   assert.equal((await client.status(requestId)).operation?.operationId, runId);
-  assert.equal(requests[0]?.url, '/api/console/backups/status?requestId=' + requestId);
+  assert.equal(requests[0]?.url, `/api/console/backups/status?requestId=${requestId}`);
   assert.equal(requests[0]?.init?.credentials, 'same-origin');
   assert.equal(requests[0]?.init?.redirect, 'error');
   assert.equal(new Headers(requests[0]?.init?.headers).has('authorization'), false);
@@ -69,7 +69,7 @@ test('a run without the independent receipt is not displayed as remotely verifie
       phase: 'complete',
       reasonCode: null,
       sourceSha: 'a'.repeat(40),
-      imageDigest: 'sha256:' + 'b'.repeat(64),
+      imageDigest: `sha256:${'b'.repeat(64)}`,
       candidateSourceSha: null,
       candidateImageDigest: null,
       manifestSha256: 'c'.repeat(64),

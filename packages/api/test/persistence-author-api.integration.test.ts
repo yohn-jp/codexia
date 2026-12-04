@@ -125,7 +125,7 @@ async function exercisePublicApiAdapter(base: string, token: string) {
       const manifest = files.find(file => file.filename === 'manifest.json');
       assert.ok(manifest && !manifest.directory);
       assert.equal(JSON.parse(await manifest.getData(new TextWriter(), { checkCrc32: true })).projectId, project.id);
-      const original = files.find(file => file.filename.endsWith(created.revision.id + '.md'));
+      const original = files.find(file => file.filename.endsWith(`${created.revision.id}.md`));
       assert.ok(original && !original.directory);
       assert.equal(await original.getData(new TextWriter(), { checkCrc32: true }), initialMarkdown);
     } finally {
@@ -170,7 +170,7 @@ test('[TEST-DATA-006-003] authenticated PostgreSQL API saves, replays, follows E
   assert.equal(((await bearerWrite.json()) as { code: string }).code, 'OAUTH_CLIENT_NOT_ALLOWED');
   assert.ok(!(await persistence.read(reader => reader.listProjectPage!(200))).some(project => project.title === forbiddenTitle));
 
-  const mixedCaseId = 'aBCd' + randomUUID().slice(4);
+  const mixedCaseId = `aBCd${randomUUID().slice(4)}`;
   const projectResponse = await fetch(`${base}/api/v1/persistence/projects`, {
     method: 'POST',
     headers: ownerHeaders,

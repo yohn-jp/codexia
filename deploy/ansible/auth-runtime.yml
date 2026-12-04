@@ -263,7 +263,7 @@
 
 - name: Verify a clean target before staging initial owner registration
   ansible.builtin.command:
-    argv: [flock, --exclusive, --nonblock, "{{ home }}/.local/state/codexia-deploy/host.lock", "{{ home }}/.local/bin/codexia-require-clean-api-target"]
+    argv: ["{{ repo_root }}/deploy/ansible/with-host-lock.sh", "{{ home }}/.local/state/codexia-deploy/host.lock", "{{ home }}/.local/bin/codexia-require-clean-api-target"]
   changed_when: false
   when: codexia_auth_registration_pending | default(false)
 

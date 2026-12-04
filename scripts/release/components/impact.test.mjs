@@ -69,7 +69,7 @@ test('lifecycle-only changes do not request a backend production release', () =>
     'deploy/postgres/010-create-app-role.sh',
     'deploy/quadlet/codexia-api.container',
     'deploy/systemd/codexia-api.socket',
-    'cmd/codexiactl/assets/codexia-cloudflared.service',
+    'deploy/systemd/codexia-cloudflared.service',
     'scripts/deployment/ssh/install-cloudflared.sh',
     'docs/deployment/PUSH-DEPLOYMENT.sdoc',
     'docs/deployment/IAC.sdoc',

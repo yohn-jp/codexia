@@ -11,16 +11,16 @@ const replies = new Map<string, Record<string, unknown>>();
 function token(overrides: Record<string, unknown> = {}, tokenType = 'Bearer'): string {
   const opaque = `synthetic-mcp-${randomUUID()}`;
   replies.set(opaque, {
-      active: true,
-      iss: issuer,
-      sub: 'internal-user-17',
-      aud: audience,
-      client_id: 'codexia-mcp-client',
-      azp: 'codexia-mcp-client',
-      scope: 'offline_access mcp:read mcp:compute mcp:propose',
-      exp: now + 300,
-      token_type: tokenType,
-      ...overrides,
+    active: true,
+    iss: issuer,
+    sub: 'internal-user-17',
+    aud: audience,
+    client_id: 'codexia-mcp-client',
+    azp: 'codexia-mcp-client',
+    scope: 'offline_access mcp:read mcp:compute mcp:propose',
+    exp: now + 300,
+    token_type: tokenType,
+    ...overrides,
   });
   return opaque;
 }

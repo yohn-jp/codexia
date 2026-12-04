@@ -10,6 +10,12 @@ updates:
     open-pull-requests-limit: 5
     groups:
       production-dependencies:
+        patterns: ["*"]
+        exclude-patterns: ["@codemirror/*"]
+        dependency-type: production
+        update-types: [minor, patch]
+      codemirror-dependencies:
+        patterns: ["@codemirror/*"]
         dependency-type: production
         update-types: [minor, patch]
       development-dependencies:
@@ -30,15 +36,6 @@ updates:
       edge-development-dependencies:
         dependency-type: development
         update-types: [minor, patch]
-
-  - package-ecosystem: gomod
-    directory: /cmd/codexiactl
-    schedule:
-      interval: weekly
-      day: monday
-      time: "09:00"
-      timezone: Asia/Tokyo
-    open-pull-requests-limit: 3
 
   - package-ecosystem: github-actions
     directory: /
