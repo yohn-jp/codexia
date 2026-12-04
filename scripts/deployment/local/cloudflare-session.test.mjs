@@ -10,7 +10,10 @@ import { describe, it, afterEach } from 'node:test';
 import { CF_PINNED_VERSION, prepareCfRuntime } from './cf-runtime.mjs';
 import { createCredentialStore } from './credential-store.mjs';
 import { scriptedHost } from './credential-store.fixture.mjs';
-import { CF_READ_SCOPES, CF_WRITE_SCOPES, createCloudflareSession } from './cloudflare-session.mjs';
+import { CF_READ_SCOPES, CF_WRITE_SCOPES, ROLE_PLANS, createCloudflareSession } from './cloudflare-session.mjs';
+import { catalogWithDecoys, measuredCatalog } from './cf-catalog.fixture.mjs';
+
+const defaultCatalog = catalogWithDecoys;
 
 const SUPPLY = fileURLToPath(new URL('../../../deploy/opentofu/supply', import.meta.url));
 const ACCOUNT = '0123456789abcdef0123456789abcdef';
@@ -23,28 +26,6 @@ const PROD_HOST = 'codexia.example.test';
 
 /** @param {number} i */
 const hex32 = (i) => i.toString(16).padStart(32, '0');
-
-/** Permission catalog covering every name the roles need, with noise that must not match. */
-function defaultCatalog() {
-  /** @type {Array<{ id: string, name: string, scopes: string[], is_selectable?: boolean }>} */
-  const items = [
-    ['Cloudflare Tunnel Write', ['com.cloudflare.api.account']],
-    ['Access: Apps and Policies Write', ['com.cloudflare.api.account']],
-    ['Access: Service Tokens Write', ['com.cloudflare.api.account']],
-    ['Workers Scripts Write', ['com.cloudflare.api.account']],
-    ['DNS Write', ['com.cloudflare.api.account.zone']],
-    ['Workers Routes Write', ['com.cloudflare.api.account.zone']],
-    ['Workers Scripts Read', ['com.cloudflare.api.account']],
-    ['Cloudflare One Connector: cloudflared Read', ['com.cloudflare.api.account']],
-    ['Access Apps and Policies Read', ['com.cloudflare.api.account']],
-    ['Access Tags Read', ['com.cloudflare.api.account']],
-    ['Access Service Tokens Read', ['com.cloudflare.api.account']],
-    ['DNS Read', ['com.cloudflare.api.account.zone']],
-    ['Workers Routes Read', ['com.cloudflare.api.account.zone']],
-    ['Workers Editor', ['com.cloudflare.api.account']],
-  ].map(([name, scopes], i) => ({ id: hex32(i + 1), name: /** @type {string} */ (name), scopes: /** @type {string[]} */ (scopes), is_selectable: true }));
-  return items;
-}
 
 /**
  * Fake official cf. State lives in a JSON file so tests can observe every call.
@@ -371,14 +352,14 @@ describe('issue, verify and revoke', () => {
   });
 
   it('stops when a permission group name is ambiguous', async () => {
-    const catalog = [...defaultCatalog(), { id: hex32(99), name: 'Workers Editor', scopes: ['com.cloudflare.api.account'], is_selectable: true }];
+    const catalog = [...defaultCatalog(), { id: hex32(99), name: 'Workers Scripts Write', scopes: ['com.cloudflare.api.account'], is_selectable: true }];
     const h = await harness({}, { catalog });
     await targeted(h);
     await assert.rejects(h.session.issue({ role: 'publication', accountId: ACCOUNT, zoneId: ZONE }), (/** @type {any} */ e) => e.code === 'PERMISSION_UNRESOLVED');
   });
 
   it('stops when a matching permission group is not selectable', async () => {
-    const catalog = defaultCatalog().map((g) => (g.name === 'Workers Editor' ? { ...g, is_selectable: false } : g));
+    const catalog = defaultCatalog().map((g) => (g.name === 'Workers Scripts Write' ? { ...g, is_selectable: false } : g));
     const h = await harness({}, { catalog });
     await targeted(h);
     await assert.rejects(h.session.issue({ role: 'publication', accountId: ACCOUNT, zoneId: ZONE }), (/** @type {any} */ e) => e.code === 'PERMISSION_UNRESOLVED');
@@ -568,6 +549,76 @@ describe('listing', () => {
   it('fails closed before login', async () => {
     const h = await harness();
     await assert.rejects(h.session.listAccounts(), (/** @type {any} */ e) => e.code === 'NOT_AUTHENTICATED');
+  });
+});
+
+describe('role permission plans against the measured catalog', () => {
+  const measured = measuredCatalog();
+  const byName = new Map(measured.map((g) => [`${g.scopes[0]}:${g.name}`, g]));
+  const ACCOUNT_SCOPE = 'com.cloudflare.api.account';
+  const ZONE_SCOPE = 'com.cloudflare.api.account.zone';
+
+  it('names only groups of the measured catalog, with the scope the measurement used (no Write for a Read need)', () => {
+    for (const [role, plan] of Object.entries(ROLE_PLANS)) {
+      for (const [scope, names] of [[ACCOUNT_SCOPE, plan.account], [ZONE_SCOPE, plan.zone]]) {
+        for (const name of names) assert.ok(byName.has(`${scope}:${name}`), `${role}: "${name}" is not a measured ${scope} group`);
+        assert.equal(new Set(names).size, names.length, `${role}: duplicate group`);
+      }
+    }
+    assert.ok([...ROLE_PLANS.observation.account, ...ROLE_PLANS.observation.zone].every((name) => name.endsWith(' Read')), 'observation is Read only');
+    assert.ok(!JSON.stringify(ROLE_PLANS).includes('Workers Editor'), 'Workers Editor is not a measured group');
+  });
+
+  it('gives the infrastructure role Read and Write for every resource family OpenTofu manages and the observer re-reads', () => {
+    const families = [
+      ['Cloudflare One Connector: cloudflared', 'account'], ['Access Apps and Policies', 'account'], ['Access Tags', 'account'],
+      ['Access Service Tokens', 'account'], ['Workers Scripts', 'account'], ['DNS', 'zone'], ['Workers Routes', 'zone'],
+    ];
+    for (const [family, kind] of families) {
+      const names = ROLE_PLANS.infrastructure[/** @type {'account' | 'zone'} */ (kind)];
+      assert.ok(names.includes(`${family} Read`) && names.includes(`${family} Write`), `${family} needs Read and Write`);
+    }
+    assert.equal(ROLE_PLANS.infrastructure.account.length + ROLE_PLANS.infrastructure.zone.length, families.length * 2, 'no group beyond the resource families');
+  });
+
+  for (const role of /** @type {const} */ (['observation', 'infrastructure', 'publication'])) {
+    it(`issues the ${role} role as exactly its planned groups, split by Account and Zone resource`, async () => {
+      const h = await harness({}, { catalog: defaultCatalog() });
+      await targeted(h);
+      const handle = await h.session.issue({ role, accountId: ACCOUNT, zoneId: ZONE });
+      const token = (await h.state()).tokens.find((/** @type {any} */ t) => t.id === handle.id);
+      const ids = (/** @type {string} */ scope, /** @type {readonly string[]} */ names) => names.map((n) => byName.get(`${scope}:${n}`)?.id).sort();
+      const observed = Object.fromEntries(token.policies.map((/** @type {any} */ p) => [Object.keys(p.resources)[0], p.permission_groups.map((/** @type {any} */ g) => g.id).sort()]));
+      const plan = ROLE_PLANS[role];
+      /** @type {Record<string, unknown>} */
+      const want = {};
+      if (plan.account.length) want[`${ACCOUNT_SCOPE}.${ACCOUNT}`] = ids(ACCOUNT_SCOPE, plan.account);
+      if (plan.zone.length) want[`${ZONE_SCOPE}.${ZONE}`] = ids(ZONE_SCOPE, plan.zone);
+      assert.deepEqual(observed, want);
+    });
+  }
+
+  it('does not fall back to a decoy of the earlier plan when a measured group is missing', async () => {
+    const catalog = defaultCatalog().filter((g) => g.name !== 'Cloudflare One Connector: cloudflared Write');
+    const h = await harness({}, { catalog });
+    await targeted(h);
+    await assert.rejects(h.session.issue({ role: 'infrastructure', accountId: ACCOUNT, zoneId: ZONE }), (/** @type {any} */ e) => e.code === 'PERMISSION_UNRESOLVED' && /cloudflared Write/u.test(e.message));
+    assert.equal((await h.calls('accounts tokens create')).length, 0);
+  });
+
+  it('stops when a group exists only for the other scope', async () => {
+    const catalog = defaultCatalog().map((g) => (g.name === 'DNS Write' ? { ...g, scopes: [ACCOUNT_SCOPE] } : g));
+    const h = await harness({}, { catalog });
+    await targeted(h);
+    await assert.rejects(h.session.issue({ role: 'infrastructure', accountId: ACCOUNT, zoneId: ZONE }), (/** @type {any} */ e) => e.code === 'PERMISSION_UNRESOLVED');
+    assert.equal((await h.calls('accounts tokens create')).length, 0);
+  });
+
+  it('rejects an issued token whose policy grants something other than the plan (over-broad grant) and revokes it', async () => {
+    const h = await harness({ tamperCreate: true });
+    await targeted(h);
+    await assert.rejects(h.session.issue({ role: 'infrastructure', accountId: ACCOUNT, zoneId: ZONE }), (/** @type {any} */ e) => typeof e.code === 'string');
+    assert.equal((await h.calls('accounts tokens delete')).length, 1);
   });
 });
 
