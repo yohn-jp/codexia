@@ -76,6 +76,7 @@ test('epoch 4 to 5 is tied to reviewed contract identity, not to a growing SHA l
   assert.deepEqual(approvedEpochTransition(anchor, 4, 5), { from: 4, to: 5 });
   assert.equal(assertComparisonManifestEpoch({ ...comparison(4, 5), baseSha: anchor }), 5);
   assert.throws(() => assertComparisonManifestEpoch({ ...comparison(4, 5), baseSha: updated }), /API epoch changed/u);
+  assert.equal(approvedEpochTransition(updated, 4, 5, { reviewedBase: {} }), undefined);
   assert.equal(assertComparisonManifestEpoch({ ...comparison(4, 5), baseSha: updated, reviewedBase }), 5);
   assert.equal(assertComparisonManifestEpoch({ ...comparison(4, 5), baseSha: 'f'.repeat(40), reviewedBase }), 5);
   assert.throws(
