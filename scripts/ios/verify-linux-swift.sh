@@ -7,7 +7,11 @@ toolchain=scripts/ios/swift-linux-toolchain.json
 version=$(jq -er .version "$toolchain")
 url=$(jq -er .url "$toolchain")
 sha256=$(jq -er .sha256 "$toolchain")
-work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/codexia-swift.XXXXXXXX")
+# A stable toolchain and scratch location is required for SwiftPM build cache reuse.
+# The runner is disposable; refuse pre-existing toolchain paths instead of reusing unverified binaries.
+work="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/codexia-swift-runtime"
+[[ ! -e "$work" ]]
+mkdir -m 700 "$work"
 trap 'wait; rm -rf -- "$work"' EXIT
 
 # The Python generator environment and Swift archive are independent.
@@ -33,13 +37,16 @@ if [[ "${1:-}" == --wait-for-workspace ]]; then
 fi
 
 # Editor's locked dependency graph can resolve before generated API sources exist.
-# Keep each package's build plan, checkouts, and test binary in its own .build.
-swift package --package-path ios/CodexiaEditor --force-resolved-versions resolve &
+# The two root packages now run sequentially with one private SwiftPM scratch tree.
+# Both packages depend on the same locked transport graph. Reuse SwiftPM's
+# scratch tree serially so the Editor test can reuse compiled transport modules.
+# The scratch tree belongs only to this isolated runner and is revalidated by\n# SwiftPM against source and resolved dependencies before any test runs.
+scratch="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/codexia-swift-build"
+swift package --package-path ios/CodexiaEditor --scratch-path "$scratch" --force-resolved-versions resolve &
 editor_resolve_pid=$!
 wait "$yaml_pid"
 PATH="$work/yaml/bin:$PATH" ios/CodexiaTransport/generate.sh --check
-swift test --package-path ios/CodexiaTransport --force-resolved-versions --jobs 4
 wait "$editor_resolve_pid"
-# The Editor test target builds the package's sole library product.
-swift test --package-path ios/CodexiaEditor --force-resolved-versions --jobs 4
+swift test --package-path ios/CodexiaTransport --scratch-path "$scratch" --force-resolved-versions --jobs 4
+swift test --package-path ios/CodexiaEditor --scratch-path "$scratch" --force-resolved-versions --jobs 4
 git diff --exit-code HEAD -- ios/CodexiaTransport/Package.resolved ios/CodexiaEditor/Package.resolved
