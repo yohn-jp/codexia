@@ -970,7 +970,10 @@ preparedAuthorTest(
         await expect(page.getByRole('button', { name: /^(前|次)のページ$/ })).toHaveCount(0);
         await expect(page.locator('.reading-pager, .reading-pager-content')).toHaveCount(0);
         await expect(reader).toHaveCSS('writing-mode', 'horizontal-tb');
-        await expect(reader.locator('.ruby-line').first()).toHaveCSS('writing-mode', direction === 'vertical' ? 'vertical-rl' : 'horizontal-tb');
+        await expect(reader.locator('.ruby-line').first()).toHaveCSS(
+          'writing-mode',
+          direction === 'vertical' ? 'vertical-rl' : 'horizontal-tb',
+        );
         const lines = reader.locator('.ruby-line');
         await expect(lines).toHaveCount(130);
         await lines.first().scrollIntoViewIfNeeded();
