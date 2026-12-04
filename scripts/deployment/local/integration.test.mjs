@@ -16,6 +16,7 @@ import { ansibleRunner, initialFrontendPublisher, lifecyclePort, normalFrontendP
 import { planFromObservations } from '../preflight/observe.mjs';
 import { createGrantApprover } from './approvals.mjs';
 import { EXIT, runLocalBootstrap } from './session.mjs';
+import { createDiagnostics } from './diagnostics.mjs';
 import { approvalDigest } from './approvals.mjs';
 
 // The guided session driven end to end: the real Local Bootstrap session, the real engine (Admission, Preflight,
@@ -199,7 +200,16 @@ test('an interrupted R4 (connector refused) resumes: the rerun converges the rem
   try {
     r4Infrastructure(s, { outputs: outputsOf });
     s.deps.ui.approve = async request => request.id !== 'connector-install';
+    const diagnostics = createDiagnostics({ command: 'run' });
+    s.deps.diagnostics = diagnostics;
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION, s.notices.join('\n'));
+    const records = diagnostics.records();
+    assert.ok(records.some(entry => entry.id === 'phase.cloudflare' && entry.status === 'VERIFIED'));
+    const stopped = records.find(entry => entry.id === 'session');
+    assert.equal(stopped.reason, 'NOT_APPROVED');
+    assert.match(stopped.impact, /host-config, cloudflare/u);
+    assert.doesNotMatch(stopped.impact, /変更は行っていない/u);
+    assert.ok(s.notices.some(line => /部分完了: .*host-config, cloudflare/u.test(line)));
     assert.deepEqual(s.calls().map(call => call.stage), ['bootstrap']);
     assert.equal(s.readWorld().host.H, 'partial');
     assert.ok(hostLockFree(s.state));

@@ -133,6 +133,25 @@ install_ansible() {
   [[ "${reported%%$'\n'*}" == "ansible-playbook [core 2.21.6]" ]] || die "Ansibleのversionが固定値と一致しない"
 }
 
+# Hand off the exact commit through a private bundle in the service account's home.
+# Never ask the service account to traverse the operator's potentially 0700 home.
+clone_from_certified_bundle() (
+  set -euo pipefail
+  local head="$1" target="$2" staging bundle
+  staging="$(mktemp -d "$(dirname "$target")/.codexia-source.XXXXXX")"
+  trap 'rm -rf -- "$staging"' EXIT
+  bundle="$staging/source.bundle"
+  git -C "$repo_root" bundle create "$bundle" HEAD
+  git -C "$repo_root" bundle verify "$bundle" >/dev/null
+  [[ "$(git -C "$repo_root" rev-parse --verify HEAD)" == "$head" ]] || die "認定sourceが引渡し中に変化した"
+  chmod 0600 "$bundle"
+  chown -R "$SERVICE_USER:$SERVICE_USER" "$staging"
+  sudo -u "$SERVICE_USER" -H git clone --quiet --no-hardlinks --no-checkout "$bundle" "$target"
+  sudo -u "$SERVICE_USER" -H git -C "$target" checkout --quiet --detach "$head"
+  [[ "$(sudo -u "$SERVICE_USER" -H git -C "$target" rev-parse --verify HEAD)" == "$head" ]] ||
+    die "引渡したcheckoutが認定commitと異なる"
+)
+
 # The checkout the service account runs: an exact local clone of this certified commit (clean, owned by the account).
 install_checkout() {
   local head target="$SERVICE_HOME/codexia" filter
@@ -141,8 +160,7 @@ install_checkout() {
   if [[ -e "$target" ]]; then
     [[ "$(sudo -u "$SERVICE_USER" -H git -C "$target" rev-parse --verify HEAD 2>/dev/null)" == "$head" ]] || die "$target が既にあり認定commitと異なる。上書きしない"
   else
-    sudo -u "$SERVICE_USER" -H git clone --quiet --no-hardlinks --no-checkout "$repo_root" "$target"
-    sudo -u "$SERVICE_USER" -H git -C "$target" checkout --quiet --detach "$head"
+    clone_from_certified_bundle "$head" "$target"
   fi
   filter="$(pin frozenInstallFilter)"
   # Same frozen, script-less install the CI release jobs use for the evidence package (@zip.js/zip.js) the entry imports.

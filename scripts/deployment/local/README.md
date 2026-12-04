@@ -23,7 +23,7 @@ git -C codexia checkout --detach <mainSha>
 git -C codexia rev-parse HEAD
 ```
 
-固定版の実行環境を準備する。`--create-service-account` はサービスアカウント `codexia`（uid/gid 1001、`/home/codexia`）が無い場合の作成の明示承認であり、同じuid/gid・名前を他の主体が使っていれば何も変更せず停止する。
+固定版の実行環境を準備する。運用者ホームが `0700` でも、準備処理は認定commitからサービスアカウントの非公開一時領域へGit bundleを渡すため、運用者ホームの権限変更は不要。引渡し後は一時bundleを消去し、認定SHAの一致を再確認する。`--create-service-account` はサービスアカウント `codexia`（uid/gid 1001、`/home/codexia`）が無い場合の作成の明示承認であり、同じuid/gid・名前を他の主体が使っていれば何も変更せず停止する。
 
 ```bash
 sudo bash codexia/scripts/deployment/local/prepare-host.sh --create-service-account
