@@ -170,3 +170,41 @@ describe('privileges', () => {
     assert.match(result.stderr, /未知の引数/u);
   });
 });
+
+
+describe('R4 supervisor source binding', () => {
+  const check = ({ operatorHead = 'a'.repeat(40), serviceHead = 'a'.repeat(40), operatorDirty = '', serviceDirty = '',
+    operatorStatusFails = false, serviceStatusFails = false } = {}) =>
+    bash(`
+      git() {
+        case " \$* " in
+          *" status "*) ${operatorStatusFails ? 'return 128' : `printf '%s' ${JSON.stringify(operatorDirty)}`} ;;
+          *" rev-parse "*) printf '%s\\n' ${JSON.stringify(operatorHead)} ;;
+        esac
+      }
+      sudo() {
+        case " \$* " in
+          *" status "*) ${serviceStatusFails ? 'return 128' : `printf '%s' ${JSON.stringify(serviceDirty)}`} ;;
+          *" rev-parse "*) printf '%s\\n' ${JSON.stringify(serviceHead)} ;;
+        esac
+      }
+      verify_run_sources
+    `);
+  test('clean operator and service checkout with identical SHA allows starting the supervisor', () => {
+    const result = check();
+    assert.equal(result.status, 0, result.stderr);
+  });
+  test('a different service commit or a dirty checkout stops before starting root supervisor code', () => {
+    for (const case_ of [
+      { serviceHead: 'b'.repeat(40) },
+      { operatorDirty: ' M scripts/deployment/local/privilege-supervisor.py' },
+      { serviceDirty: ' M scripts/deployment/local/bootstrap.mjs' },
+      { operatorStatusFails: true },
+      { serviceStatusFails: true },
+    ]) {
+      const result = check(case_);
+      assert.equal(result.status, 2, JSON.stringify(case_));
+      assert.match(result.stderr, /チェックアウト|commit|Git status/u);
+    }
+  });
+});
