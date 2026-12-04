@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+/** flock(1) exit status for "another holder" (lifecycle.mjs uses the same value). */
+export const HOST_LOCK_BUSY = 75;
+
+export class HostLockBusy extends Error {
+  constructor() { super('Another Codexia deployment, recovery or infrastructure change holds the host lock'); }
+}
+
+const regularPrivate = stat => stat?.isFile() && stat.uid === process.getuid() && (stat.mode & 0o777) === 0o600;
+
+/**
+ * The existing host lock file (`<state>/host.lock`, owner-only regular file, never followed through a symlink).
+ * lifecycle.mjs on the VM creates it identically; it is not a second lock.
+ */
+export function hostLockFile(stateDirectory) {
+  assert.ok(path.isAbsolute(stateDirectory) && !stateDirectory.includes('\n'), 'Invalid deployment state directory');
+  fs.mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
+  const file = path.join(stateDirectory, 'host.lock');
+  fs.closeSync(fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_NOFOLLOW, 0o600));
+  assert.ok(regularPrivate(fs.lstatSync(file)), 'Host lock is not an owner-only regular file');
+  return file;
+}
+
+/**
+ * Acquire the host lock for a whole transaction with the same technique as lifecycle.mjs: flock(2) attaches to the
+ * open file description, which the engine keeps open and passes to every child as descriptor 9. A child that outlives
+ * its parent (SIGKILL, orphaned provisioner) keeps the lock until it exits. Throws HostLockBusy without side effects.
+ */
+const heldHere = new Set();
+const activeLocks = [];
+/** The innermost lock this process currently holds, or null: observation inside a transaction reuses it instead of re-locking. */
+export const currentHostLock = () => activeLocks.at(-1) ?? null;
+/** True while this process holds the host lock through a transaction (children verify this process as the holder instead of re-locking). */
+export const hostLockHeldHere = () => heldHere.size > 0;
+
+export function acquireHostLock(stateDirectory) {
+  const file = hostLockFile(stateDirectory);
+  const fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_NOFOLLOW);
+  const acquired = spawnSync('flock', ['--exclusive', '--nonblock', '-E', String(HOST_LOCK_BUSY), '9'],
+    { stdio: ['ignore', 'ignore', 'pipe', ...Array(6).fill('ignore'), fd] });
+  if (acquired.status !== 0) {
+    fs.closeSync(fd);
+    if (acquired.status === HOST_LOCK_BUSY) throw new HostLockBusy();
+    throw new Error('Host lock could not be acquired');
+  }
+  let open = true;
+  const token = Symbol('host-lock'); heldHere.add(token);
+  const lock = Object.freeze({
+    file,
+    /** stdio for a child that must keep the lock alive after the engine ends. */
+    stdio: ['ignore', 'pipe', 'pipe', ...Array(6).fill('ignore'), fd],
+    held: () => open,
+    release() { if (open) { open = false; heldHere.delete(token); activeLocks.splice(activeLocks.indexOf(lock), 1); fs.closeSync(fd); } },
+  });
+  activeLocks.push(lock);
+  return lock;
+}
+
+/** Run one transaction while holding the host lock; the lock is released when it ends, however it ends. */
+export async function withHostLock(stateDirectory, transaction) {
+  const lock = acquireHostLock(stateDirectory);
+  try { return await transaction(lock); } finally { lock.release(); }
+}
+
+/** Observation (not a delay): true when nobody holds the host lock right now. */
+export function hostLockFree(stateDirectory) {
+  return spawnSync('flock', ['-xn', '-E', String(HOST_LOCK_BUSY), hostLockFile(stateDirectory), 'true']).status === 0;
+}
+
+/** Poll an observed condition (host lock released) up to an upper bound. */
+export async function waitForHostLockRelease(stateDirectory, { timeoutMs = 30_000, intervalMs = 50 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  while (!hostLockFree(stateDirectory)) {
+    if (Date.now() >= deadline) return false;
+    await new Promise(resolve => setTimeout(resolve, intervalMs));
+  }
+  return true;
+}

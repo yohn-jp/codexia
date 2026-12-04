@@ -1,7 +1,12 @@
 import { MCP_OAUTH_SCOPES } from '@codexia/contracts';
 import { visit } from 'jsonc-parser';
 import { z } from 'zod';
-import { createOAuthAccessTokenVerifier, type OAuthAccessTokenClaims, type OAuthAccessTokenVerifierOptions, OAuthAuthenticationError } from './oauth-token.js';
+import {
+  createOAuthAccessTokenVerifier,
+  type OAuthAccessTokenClaims,
+  type OAuthAccessTokenVerifierOptions,
+  OAuthAuthenticationError,
+} from './oauth-token.js';
 
 export const OAUTH_MCP_SCOPES = MCP_OAUTH_SCOPES;
 export const OAUTH_MCP_SCOPE_BY_EFFECT = {
@@ -9,7 +14,6 @@ export const OAUTH_MCP_SCOPE_BY_EFFECT = {
   compute: 'mcp:compute',
   propose: 'mcp:propose',
 } as const;
-
 
 export interface OAuthMcpOptions extends OAuthAccessTokenVerifierOptions {
   /** Explicit server-side classification of registered MCP public clients. Empty denies all MCP clients. */

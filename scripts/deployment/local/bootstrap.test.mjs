@@ -1,0 +1,265 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { migrationSetFingerprint } from '../../../packages/persistence-postgres/src/migration-set.ts';
+import { zipOf } from '../engine/zip-fixture.mjs';
+import { buildDeps, main, parseCli } from './bootstrap.mjs';
+import { fixture, flags } from './bootstrap.fixture.mjs';
+
+const run = async (argv, seams, lines) => main(argv, { stdout: { write: line => lines.push(line) } }, seams);
+
+test('plan through the canonical entry reaches the plan with a lazily-derived origin, real selection and observation', async () => {
+  const f = fixture(); const lines = [];
+  try {
+    const status = await run(['plan', ...flags, '--service-home', f.home], f.seams, lines);
+    assert.equal(status, 0, lines.join(''));
+    const text = lines.join('');
+    assert.match(text, /認定Release検証済み/u);
+    assert.match(text, /対象: Account a{32} \/ Zone b{32}/u);
+    assert.match(text, /経路: .*R4|ホスト/u);
+    assert.deepEqual(f.calls.find(call => call[0] === 'observer').slice(1), ['token-observation', 'example.test'], 'the observer is wired lazily with the origin from the signed Frontend');
+    assert.ok(!f.calls.some(call => call[0] === 'toolchain'), 'plan never prepares or runs OpenTofu');
+  } finally { f.cleanup(); }
+});
+
+test('run without a grant stops at the approval with the exact grant to pass, and changes nothing', async () => {
+  const f = fixture(); const lines = [];
+  try {
+    const status = await run(['run', ...flags, '--service-home', f.home], f.seams, lines);
+    assert.equal(status, 2, lines.join(''));
+    assert.match(lines.join(''), /--approve r4@[a-f0-9]{64}/u);
+    assert.ok(!f.calls.some(call => call[0] === 'toolchain'));
+  } finally { f.cleanup(); }
+});
+
+test('OpenTofu configuration is unavailable until the toolchain is prepared, then carries the real binary and CLI config', async () => {
+  const f = fixture();
+  try {
+    const cli = parseCli(['plan', ...flags, '--service-home', f.home]);
+    const deps = await buildDeps(cli, { ui: { notice: () => {} }, seams: f.seams });
+    try {
+      assert.throws(() => deps.infrastructure.config('token'), /ツールチェーンが未準備/u);
+      await deps.infrastructure.prepare();
+      const config = deps.infrastructure.config('token');
+      assert.equal(config.tofuBinary, '/tofu');
+      assert.equal(config.cliConfigFile, '/cli.tfrc');
+      assert.throws(() => deps.infrastructure.variables, /origin|undefined|null/u, 'variables need the signed origin and are not evaluated eagerly');
+    } finally { await deps.dispose(); }
+  } finally { f.cleanup(); }
+});
+
+test('the connector unit and pinned release have one canonical authority', () => {
+  const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../..');
+  assert.ok(fs.existsSync(path.join(root, 'deploy/systemd/codexia-cloudflared.service')));
+  const vars = fs.readFileSync(path.join(root, 'deploy/ansible/repository-vars.yml'), 'utf8');
+  assert.match(vars, /^codexia_connector_binary_sha256: [a-f0-9]{64}$/mu);
+  const play = fs.readFileSync(path.join(root, 'deploy/ansible/base-runtime.yml'), 'utf8');
+  assert.match(fs.readFileSync(path.join(root, 'deploy/ansible/prepare-api-gate.yml'), 'utf8'), /codexia_connector_deferred/u);
+  assert.ok(play.includes('prepare-api-gate.yml'));
+});
+
+test('an existing Tunnel without a readable probe credential reports an UNKNOWN edge and still plans the approved R4 (real observeWorld)', async () => {
+  const f = fixture(); const lines = [];
+  f.seams.createCloudflareObserver = () => ({ observe: async target => ({ target,
+    existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing' }, absent: [] }) });
+  const original = f.seams.createCloudflareSession;
+  f.seams.createCloudflareSession = () => ({ ...original(), issue: async ({ role }) => {
+    assert.equal(role, 'observation', 'no write credential for a read-only plan');
+    return { role, token: `token-${role}` };
+  } });
+  f.seams.createDeploymentEdge = options => {
+    assert.equal(options.workerToken, undefined);
+    return { observeDeployment: async () => null };
+  };
+  try {
+    const status = await run(['plan', ...flags, '--service-home', f.home], f.seams, lines);
+    const text = lines.join('');
+    assert.equal(status, 0, text);
+    assert.doesNotMatch(text, /PROBE_CREDENTIAL|公開経路の実観測に必要/u);
+    assert.match(text, /R4/u);
+    assert.ok(!f.calls.some(call => call[0] === 'toolchain'), 'plan never prepares or runs OpenTofu');
+  } finally { f.cleanup(); }
+});
+
+test('an existing Tunnel with an existing Frontend and no probe credential stops naming the credential, never guessing', async () => {
+  const f = fixture(); const lines = [];
+  f.seams.createCloudflareObserver = () => ({ observe: async target => ({ target,
+    existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing' }, absent: [] }) });
+  f.seams.createDeploymentEdge = () => ({ observeDeployment: async () => ({ id: 'd' }) });
+  try {
+    const status = await run(['plan', ...flags, '--service-home', f.home], f.seams, lines);
+    assert.notEqual(status, 0);
+    assert.match(lines.join(''), /probe Service Token/u);
+  } finally { f.cleanup(); }
+});
+
+test('R8 prior Backend: the running image is backed by its own signed Release, acquired without the checkout match', async () => {
+  const f = fixture(); const acquired = [];
+  const base = f.seams.acquireBootstrapRelease;
+  const priorCertificate = { format: 'codexia-backend-deployment-certificate/v1', image: 'ghcr.io/yohn-jp/codexia-backend@sha256:' + 'e'.repeat(64) };
+  f.seams.acquireBootstrapRelease = async input => {
+    acquired.push(input);
+    const release = await base(input);
+    return input.checkout === false ? { ...release, admission: { ...release.admission, certificate: priorCertificate } } : release;
+  };
+  try {
+    const { buildDeps } = await import('./bootstrap.mjs');
+    const deps = await buildDeps({ command: 'plan', values: { repository: 'yohn-jp/codexia', 'repository-id': '1450072993', 'owner-id': '405',
+      'product-hostname': 'example.test', 'management-hostname': 'ssh.example.test', 'author-policy-id': '11111111-1111-4111-8111-111111111111', 'team-name': 'team',
+      'release-dir': '/unused', 'prior-release-dir': '/prior', 'service-home': f.home, 'non-interactive': true } },
+    { ui: { notice() {} }, seams: f.seams });
+    assert.equal(deps.priorBackend, null, 'nothing is trusted before the signed Release is acquired');
+    await deps.acquireRelease();
+    assert.deepEqual(deps.priorBackend, priorCertificate);
+    assert.deepEqual(acquired.map(input => [input.source.directory, input.checkout]), [['/unused', undefined], ['/prior', false]]);
+    await deps.dispose();
+  } finally { f.cleanup(); }
+});
+
+test('R5 selects Frontend publication while the Frontend is absent and Owner setup once it serves the certified candidate', async () => {
+  const { shapeKey, stageOf } = await import('./session.mjs');
+  const plan = F => ({ blockers: ['approval-required'], candidateRoute: 'R5', observation: { state: { F } } });
+  assert.equal(shapeKey(plan('absent')), 'R5');
+  assert.equal(stageOf(plan('absent')).bootstrapMode, 'publish-frontend');
+  assert.equal(shapeKey(plan('compatible')), 'R5-owner');
+  assert.equal(stageOf(plan('compatible')).bootstrapMode, 'owner-setup');
+  assert.deepEqual(stageOf(plan('compatible')).changes, { ownerSetup: true });
+});
+
+test('a non-tmpfs credential location stops before cf is prepared or started', async () => {
+  const f = fixture(); const lines = [];
+  let prepared = false;
+  f.seams.createCredentialStore = () => { throw Object.assign(new Error('保存先が tmpfs ではありません（ext4）'), { code: 'CRED_NOT_TMPFS' }); };
+  f.seams.prepareCfRuntime = async () => { prepared = true; return { cleanup: async () => {} }; };
+  try {
+    const status = await run(['plan', ...flags, '--service-home', f.home], f.seams, lines);
+    assert.notEqual(status, 0);
+    assert.equal(prepared, false, 'cf must not be prepared without a verified tmpfs store');
+    assert.match(lines.join(''), /tmpfs/u);
+  } finally { f.cleanup(); }
+});
+
+test('the tmpfs credential store is removed when cf preparation fails', async () => {
+  const f = fixture(); const lines = [];
+  f.seams.prepareCfRuntime = async () => { throw new Error('署名を検証できません'); };
+  try {
+    const status = await run(['plan', ...flags, '--service-home', f.home], f.seams, lines);
+    assert.notEqual(status, 0);
+    assert.ok(f.calls.some(call => call[0] === 'credentialStore.remove'), 'residue removed on the failure path');
+  } finally { f.cleanup(); }
+});
+
+
+test('the canonical entry reports unknown rather than success when token revocation is unconfirmed', async () => {
+  const f = fixture(); const lines = [];
+  const original = f.seams.createCloudflareSession;
+  f.seams.createCloudflareSession = () => ({ ...original(), close: async () => ({ revoked: [], unknown: ['token-id'] }) });
+  try {
+    assert.equal(await run(['plan', ...flags, '--service-home', f.home], f.seams, lines), 3);
+    assert.match(lines.join(''), /後始末: UNKNOWN/u);
+  } finally { f.cleanup(); }
+});
+
+test('a cleanup rejection still attempts credential removal and cannot report success', async () => {
+  const f = fixture(); const lines = [];
+  const original = f.seams.createCloudflareSession;
+  f.seams.createCloudflareSession = () => ({ ...original(), close: async () => { throw new Error('private detail'); } });
+  f.seams.createCredentialStore = () => ({ directory: '/run/test', remove: () => { f.calls.push(['remove-attempt']); throw new Error('private detail'); } });
+  try {
+    assert.equal(await run(['plan', ...flags, '--service-home', f.home], f.seams, lines), 3);
+    assert.ok(f.calls.some(call => call[0] === 'remove-attempt'));
+    assert.match(lines.join(''), /後始末: UNKNOWN/u);
+    assert.doesNotMatch(lines.join(''), /private detail/u);
+  } finally { f.cleanup(); }
+});
+
+
+test('an existing probe supports read-only observation without requesting a publication credential', async () => {
+  const f = fixture();
+  const roles = [];
+  const original = f.seams.createCloudflareSession;
+  f.seams.createCloudflareSession = () => ({ ...original(), issue: async ({ role }) => {
+    roles.push(role);
+    assert.equal(role, 'observation');
+    return { role, token: 'token-observation' };
+  } });
+  f.seams.createCloudflareObserver = () => ({ observe: async target => ({ target,
+    existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing' }, absent: [] }) });
+  const observedEdge = { marker: 'observed' };
+  f.seams.createDeploymentEdge = options => {
+    assert.equal(options.workerToken, undefined);
+    assert.equal(options.readToken, 'token-observation');
+    assert.equal(options.accessEnv.CODEXIA_ACCESS_CLIENT_ID, 'probe-id');
+    return { observeLifecycle: async () => observedEdge };
+  };
+  try {
+    const deps = await buildDeps(parseCli(['plan', ...flags, '--service-home', f.home]), { ui: { notice() {} }, seams: f.seams });
+    try {
+      await deps.acquireRelease();
+      await deps.cloudflare.select();
+      deps.rememberProbe({ clientId: 'probe-id', clientSecret: 'probe-secret' });
+      assert.equal((await deps.observeWorld()).edge, observedEdge);
+      assert.deepEqual(roles, ['observation']);
+    } finally { await deps.dispose(); }
+  } finally { f.cleanup(); }
+});
+
+
+test('the publication port obtains its write credential only after read-only observation, and publishes the admitted archive', async () => {
+  const f = fixture();
+  const roles = [];
+  const published = [];
+  const original = f.seams.createCloudflareSession;
+  f.seams.createCloudflareSession = () => ({ ...original(), issue: async ({ role }) => {
+    roles.push(role);
+    return { role, token: `token-${role}` };
+  } });
+  f.seams.createCloudflareObserver = () => ({ observe: async target => ({ target,
+    existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing' }, absent: [] }) });
+  const observed = { backend: { state: 'running' }, deployment: { versionId: 'previous' } };
+  f.seams.createDeploymentEdge = options => ({
+    observeLifecycle: async () => observed,
+    stage: async input => {
+      assert.equal(options.workerToken, 'token-publication');
+      assert.equal(input.previousVersionId, 'previous');
+      assert.equal(input.assets.get('index.html').toString(), 'x');
+      published.push(input.artifactDigest);
+      return { versionId: 'candidate' };
+    },
+    deployNormalVersion: async ({ staged }) => {
+      assert.equal(options.workerToken, 'token-publication');
+      assert.equal(staged.versionId, 'candidate');
+      published.push('deployed');
+    },
+  });
+  try {
+    const deps = await buildDeps(parseCli(['run', ...flags, '--service-home', f.home]), { ui: { notice() {} }, seams: f.seams });
+    try {
+      const release = await deps.acquireRelease();
+      await deps.cloudflare.select();
+      deps.rememberProbe({ clientId: 'probe-id', clientSecret: 'probe-secret' });
+      await deps.observeWorld();
+      assert.deepEqual(roles, ['observation']);
+      const frontend = release.admission.frontend;
+      // Exercise the actual publication adapter, substituting only the external edge.
+      await deps.ports.publishFrontend({ admitted: { mode: 'normal', frontend: {
+        archive: frontend.archive, archiveSha256: frontend.certifiedArchiveSha256, identity: frontend.identity,
+      } } });
+      assert.deepEqual(roles, ['observation', 'publication']);
+      assert.deepEqual(published, ['sha256:' + frontend.certifiedArchiveSha256, 'deployed']);
+    } finally { await deps.dispose(); }
+  } finally { f.cleanup(); }
+});
+
+test('a failed final credential removal prevents a successful exit even if session close succeeds', async () => {
+  const f = fixture(); const lines = [];
+  f.seams.createCredentialStore = () => ({ directory: '/run/test', remove: () => { throw new Error('private detail'); } });
+  try {
+    assert.equal(await run(['plan', ...flags, '--service-home', f.home], f.seams, lines), 3);
+    assert.match(lines.join(''), /最終後始末: UNKNOWN/u);
+    assert.doesNotMatch(lines.join(''), /private detail/u);
+  } finally { f.cleanup(); }
+});

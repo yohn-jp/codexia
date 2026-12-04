@@ -243,8 +243,30 @@ test('withdrawing stored consent compares the owner, iOS client, scopes and exac
   const receipt = await request(path, { body: currentSelection });
   assert.equal(receipt.status, 200);
   assert.deepEqual(await receipt.json(), { consentRemoved: true, grantRevoked: true });
-  assert.equal((await context.adapter.findMany({ model: 'oauthAccessToken', where: [{ field: 'clientId', value: iosClientId }, { field: 'userId', value: ownerId }] })).length, 0);
-  assert.equal((await context.adapter.findMany({ model: 'oauthRefreshToken', where: [{ field: 'clientId', value: iosClientId }, { field: 'userId', value: ownerId }] })).length, 0);
+  assert.equal(
+    (
+      await context.adapter.findMany({
+        model: 'oauthAccessToken',
+        where: [
+          { field: 'clientId', value: iosClientId },
+          { field: 'userId', value: ownerId },
+        ],
+      })
+    ).length,
+    0,
+  );
+  assert.equal(
+    (
+      await context.adapter.findMany({
+        model: 'oauthRefreshToken',
+        where: [
+          { field: 'clientId', value: iosClientId },
+          { field: 'userId', value: ownerId },
+        ],
+      })
+    ).length,
+    0,
+  );
   assert.equal((await request(path, { body })).status, 404);
   const left = await context.adapter.findMany<{ id: string }>({ model: 'oauthConsent' });
   assert.deepEqual(left.map(({ id }) => id).sort(), [foreignConsent.id, otherConsent.id].sort());

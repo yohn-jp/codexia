@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { type BrowserContext, expect, type Locator, type Page } from '@playwright/test';
 import { type BetterAuthFixture, startBetterAuthFixture } from '../../packages/api/test/fixtures/better-auth-server.js';
 import { browserServerProfile, hasRestoredBrowserProfile } from './browser-server-profile';
 
@@ -81,15 +81,9 @@ function compareAuthorAssets(producer: string, fixture: string, profile: string)
   );
 }
 
-export function buildAuthorBrowserAssets(
-  profile: string,
-  assets: string,
-  frontendSource?: string,
-): void {
+export function buildAuthorBrowserAssets(profile: string, assets: string, frontendSource?: string): void {
   const command = frontendSource ? 'pnpm' : process.execPath;
-  const args = frontendSource
-    ? ['build:frontend']
-    : ['app/scripts/build-views.mjs'];
+  const args = frontendSource ? ['build:frontend'] : ['app/scripts/build-views.mjs'];
   // The CI browser group has already validated the producer receipt and restored the generated clients.
   if (!frontendSource && hasRestoredBrowserProfile(profile)) {
     args.push('--prepared');
@@ -183,7 +177,12 @@ export async function seedOwnerSessionCookie(context: BrowserContext, origin: st
 // Classify observed requests without retaining query strings, codes, tokens, headers or project IDs.
 const observedAuthContexts = new WeakSet<ReturnType<Page['context']>>();
 
-export async function signInAuthorBrowser(page: Page, server: BetterAuthFixture, shell: Shell, navigation: AuthorNavigation = {}): Promise<string> {
+export async function signInAuthorBrowser(
+  page: Page,
+  server: BetterAuthFixture,
+  shell: Shell,
+  navigation: AuthorNavigation = {},
+): Promise<void> {
   const origin = server.apiOrigin;
   const destination = new URL(navigation.continueCurrentPage ? page.url() : (navigation.path ?? `/${shell}/`), origin);
   if (destination.origin !== origin || (destination.pathname !== `/${shell}` && !destination.pathname.startsWith(`/${shell}/`))) {
@@ -209,20 +208,20 @@ export async function signInAuthorBrowser(page: Page, server: BetterAuthFixture,
           : url.pathname === '/api/auth/oauth2/token'
             ? 'token-exchange'
             : url.pathname.startsWith('/api/auth/oauth2/') || url.pathname === '/api/auth/sign-in/social'
-            ? 'oauth-api'
-            : url.pathname.startsWith('/api/auth/')
-              ? 'auth-api'
-              : url.pathname === '/api/version'
-                ? 'version'
-                : url.pathname === '/api/session'
-                  ? 'session'
-                  : url.pathname.startsWith('/api/')
-                    ? 'data-api'
-                    : type === 'document'
-                      ? 'document'
-                      : type === 'script'
-                        ? 'script'
-                        : 'other';
+              ? 'oauth-api'
+              : url.pathname.startsWith('/api/auth/')
+                ? 'auth-api'
+                : url.pathname === '/api/version'
+                  ? 'version'
+                  : url.pathname === '/api/session'
+                    ? 'session'
+                    : url.pathname.startsWith('/api/')
+                      ? 'data-api'
+                      : type === 'document'
+                        ? 'document'
+                        : type === 'script'
+                          ? 'script'
+                          : 'other';
     let row = requests[key];
     if (!row) {
       row = { count: 0, durationMs: 0 };
@@ -246,9 +245,7 @@ export async function signInAuthorBrowser(page: Page, server: BetterAuthFixture,
     if (requests['token-exchange']?.count) throw new Error('Desktop Cookie Session unexpectedly exchanged a browser OAuth token');
     if (requests.discovery?.count) throw new Error('Desktop Cookie Session unexpectedly used OAuth discovery');
     if (requests['oauth-api']?.count) throw new Error('Desktop Cookie Session unexpectedly called a browser OAuth API');
-    const accessToken = await server.issueOwnerAccessToken();
     outcome = 'passed';
-    return accessToken;
   } finally {
     page.off('requestfinished', observe);
     if (process.env.CI === 'true')

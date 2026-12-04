@@ -1,10 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { getCurrentAdapter, runWithTransaction } from '@better-auth/core/context';
-import {
-  oauthProvider,
-  oauthProviderAuthServerMetadata,
-  verifyOAuthQueryParams,
-} from '@better-auth/oauth-provider';
+import { oauthProvider, oauthProviderAuthServerMetadata, verifyOAuthQueryParams } from '@better-auth/oauth-provider';
 import { passkey } from '@better-auth/passkey';
 import { MCP_OAUTH_SCOPES } from '@codexia/contracts';
 import { betterAuth } from 'better-auth';
@@ -867,8 +863,7 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
       const pathname = new URL(request.url).pathname;
       if (pathname.endsWith('/passkey/delete-passkey')) {
         const session = await auth.api.getSession({ headers: request.headers });
-        if (session)
-          return withAuthMutationLock(passkeyDeletionQueues, session.user.id, () => auth.handler(request));
+        if (session) return withAuthMutationLock(passkeyDeletionQueues, session.user.id, () => auth.handler(request));
       }
       const relativePath = pathname.slice(new URL(issuer).pathname.length);
       if (normalOwnerId && oauthGrantMutationPaths.has(relativePath)) {

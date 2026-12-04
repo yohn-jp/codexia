@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -83,80 +83,22 @@ test('CI evidence consumers resolve the frozen dependency before invoking it', (
   for (const entry of consumers) assert.ok(discovered.has(entry), 'No workflow consumes ' + entry);
 });
 
-test('the CodexiaCTL binary is validated by Verify and independently released at a verified tag', () => {
-  const sha = 'a'.repeat(40);
-  const base = 'b'.repeat(40);
-  for (const event of ['pull_request', 'push']) {
-    const plan = createVerificationPlan({ files: ['cmd/codexiactl/main.go'], event, sha, base });
-    assert.ok(plan.tasks.includes('codexiactl-linux'));
-    assert.ok(plan.groups.includes('unit-architecture'));
+test('the retired Go CLI has no verification task, workflow or Go toolchain left', () => {
+  const retired = 'codexia' + 'ctl';
+  assert.ok(!VERIFICATION_TASKS.includes(retired + '-linux'));
+  assert.ok(!VERIFICATION_GROUPS['unit-architecture'].includes(retired + '-linux'));
+  for (const file of [`cmd/${retired}`, `.github/workflows/publish-${retired}.yml`, `.github/workflows/${retired}-auto-release.yml`]) {
+    assert.ok(!existsSync(new URL('../../../' + file, import.meta.url)), file);
   }
-  assert.ok(
-    !createVerificationPlan({ files: ['docs/architecture/SYSTEM-DESIGN.sdoc'], event: 'pull_request', sha, base }).tasks.includes(
-      'codexiactl-linux',
-    ),
-  );
-  const verify = workflow.jobs.unit.steps.find(step => step.uses?.startsWith('actions/setup-go@'));
-  assert.equal(verify.with['go-version-file'], 'cmd/codexiactl/go.mod');
-  assert.match(verify.if, /codexiactl-linux/u);
-
+  assert.ok(!workflow.jobs.unit.steps.some(step => step.uses?.startsWith('actions/setup-go@')));
+  assert.ok(!readFileSync(new URL('../../../.github/dependabot.yml', import.meta.url), 'utf8').includes('gomod'));
   const oci = parse(readFileSync(new URL('../../../.github/workflows/publish-oci.yml', import.meta.url), 'utf8'));
   assert.deepEqual(oci.on, { push: { tags: ['v*', '!v0.1.*'] } });
-  assert.ok(oci.jobs.publish && !oci.jobs.codexiactl && !oci.jobs.release);
-  const publication = parse(readFileSync(new URL('../../../.github/workflows/publish-codexiactl.yml', import.meta.url), 'utf8'));
-  assert.deepEqual(publication.on, { workflow_dispatch: null });
-  assert.equal(publication.jobs.codexiactl.needs, 'verify-source');
-  assert.equal(publication.jobs.codexiactl.permissions.contents, 'read');
-  assert.ok(publication.jobs.release.needs.includes('codexiactl'));
-  assert.ok(publication.jobs.codexiactl.steps.some(step => step.id === 'upload' && step.uses?.startsWith('actions/upload-artifact@')));
-  assert.equal(publication.jobs.codexiactl.outputs['artifact-id'], '${{ steps.upload.outputs.artifact-id }}');
-  const download = publication.jobs.release.steps.findIndex(step => step.uses?.startsWith('actions/download-artifact@'));
-  const checkArtifact = publication.jobs.release.steps.findIndex(
-    step => step.env?.CODEXIACTL_ARTIFACT_ID === '${{ needs.codexiactl.outputs.artifact-id }}',
-  );
-  assert.ok(checkArtifact >= 0 && checkArtifact < download);
-  assert.equal(publication.jobs.release.steps[download].with['artifact-ids'], '${{ needs.codexiactl.outputs.artifact-id }}');
-  assert.equal(publication.jobs.release.steps[download].with.name, undefined);
-  assert.equal(publication.jobs.release.steps[download].with['digest-mismatch'], 'error');
-  assert.ok(publication.jobs['verify-source'].steps.some(step => step.run === 'node scripts/release/components/verify-source.mjs'));
-  assert.ok(publication.jobs.release.steps.some(step => step.run === 'node scripts/release/components/codexiactl-release.mjs reconcile'));
-  assert.ok(!JSON.stringify(publication).includes('CODEXIA_RELEASE_IMMUTABILITY_READ_TOKEN'));
-  assert.ok(!JSON.stringify(publication).includes('CODEXIA_RELEASE_TAG_TOKEN'));
-
-  const auto = parse(readFileSync(new URL('../../../.github/workflows/codexiactl-auto-release.yml', import.meta.url), 'utf8'));
-  assert.deepEqual(auto.on.workflow_run.workflows, ['Verify Codexia']);
-  assert.equal(auto.jobs.tag.permissions.contents, 'write');
-  assert.equal(auto.jobs.tag.permissions.actions, 'write');
-  assert.match(auto.jobs.tag.if, /conclusion == 'success'/u);
-  assert.match(auto.jobs.tag.steps.find(step => step.uses?.startsWith('actions/github-script@')).with.script, /releaseVerifiedCodexiactl/u);
-  const dispatcher = readFileSync(new URL('../../release/components/codexiactl-automation.mjs', import.meta.url), 'utf8');
-  assert.match(dispatcher, /createWorkflowDispatch/u);
-});
-
-test('Go quality inputs select the existing task and bind its existing Go cache', () => {
-  const sha = 'a'.repeat(40);
-  const base = 'b'.repeat(40);
-  for (const file of [
-    'cmd/codexiactl/.golangci.yml',
-    'cmd/codexiactl/quality-toolchain.json',
-    'scripts/ci/execution/verify-codexiactl.sh',
-  ]) {
-    const plan = createVerificationPlan({ files: [file], event: 'pull_request', sha, base });
-    assert.deepEqual(plan.tasks, ['coverage', 'codexiactl-linux'], file);
-    assert.equal(plan.full_model_oci, false, file);
+  assert.ok(oci.jobs.publish && !oci.jobs.release);
+  for (const event of ['pull_request', 'push']) {
+    const plan = createVerificationPlan({ files: ['deploy/systemd/codexia-cloudflared.service'], event, sha: 'a'.repeat(40), base: 'b'.repeat(40) });
+    assert.ok(plan.tasks.includes('unit-root'), event);
   }
-  for (const file of [
-    'docs/architecture/DEPENDENCY-INVENTORY.sdoc',
-    'docs/architecture/DEPENDENCY-POLICY.sdoc',
-    'docs/verification/TEST-ARCHITECTURE-OPTIMIZATION.sdoc',
-    'docs/verification/CI-CD.sdoc',
-  ]) {
-    assert.ok(createVerificationPlan({ files: [file], event: 'pull_request', sha, base }).tasks.includes('codexiactl-linux'), file);
-  }
-  const setup = workflow.jobs.unit.steps.find(step => step.uses?.startsWith('actions/setup-go@'));
-  assert.match(setup.with['cache-dependency-path'], /cmd\/codexiactl\/\.golangci\.yml/u);
-  assert.match(setup.with['cache-dependency-path'], /cmd\/codexiactl\/quality-toolchain\.json/u);
-  assert.match(setup.with['cache-dependency-path'], /cmd\/codexiactl\/go\.sum/u);
 });
 
 test('Biome selects shipped, E2E, active build/test/CI sources and policy inputs', () => {
@@ -244,7 +186,7 @@ test('the certified graph covers every declared obligation and admits trace-owne
     readFileSync(new URL('../execution/group.mjs', import.meta.url), 'utf8'),
     /CODEXIA_CI_REPORT_DIR: path\.join\(reportDirectory, task\)/u,
   );
-  assert.ok(VERIFICATION_GROUPS['unit-architecture'].includes('codexiactl-linux'));
+  assert.ok(VERIFICATION_GROUPS['unit-architecture'].includes('swift-linux'));
   assert.equal(requiresWorkspacePreparation(VERIFICATION_GROUPS['unit-architecture']), false);
   assert.equal(requiresWorkspacePreparation(['unit-root']), true);
   const runner = readFileSync(new URL('../execution/group.mjs', import.meta.url), 'utf8');

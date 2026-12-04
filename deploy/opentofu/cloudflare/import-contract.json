@@ -1,0 +1,97 @@
+{
+  "format": "codexia-opentofu-import-contract/v1",
+  "authority": "docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc",
+  "rules": {
+    "observeBeforeWrite": "State欠損・鍵喪失・DB交換・VM全損でも、書込み前にCloudflare実資源を観測し、identityが一意に同定できた資源だけをimportする。同定が複数・不明・別ownershipなら安全停止する。",
+    "noDuplicateCreate": "Stateが空であることは資源が存在しない証明ではない。createは実資源の不在を観測したアドレスだけ plan-guard の --allow-create に渡す。",
+    "importThenPlan": "import後のplanはcreate/delete/replaceが0であることに加え、更新差分を審査する。差分を無条件にapplyしない。",
+    "secretsAreNotRestored": "Service Tokenのclient_secretはimportで復元されない。再配置が必要な場合だけ承認の下で対象Tokenを個別にrotationする。自動rotationはしない。"
+  },
+  "resources": {
+    "cloudflare_zero_trust_tunnel_cloudflared.codexia": {
+      "importId": "<account_id>/<tunnel_id>",
+      "identity": { "match": "name", "value": "var.tunnel_name", "require": { "config_src": "cloudflare", "deleted": false, "account": "var.account_id" } },
+      "preserve": ["id"]
+    },
+    "cloudflare_zero_trust_tunnel_cloudflared_config.codexia": {
+      "importId": "<account_id>/<tunnel_id>",
+      "identity": { "match": "tunnel_id", "value": "cloudflare_zero_trust_tunnel_cloudflared.codexia.id" },
+      "preserve": []
+    },
+    "cloudflare_dns_record.product": {
+      "importId": "<zone_id>/<dns_record_id>",
+      "identity": { "match": "name", "value": "var.product_hostname", "require": { "type": "CNAME", "content": "<tunnel_id>.cfargotunnel.com", "proxied": true } },
+      "preserve": ["id"]
+    },
+    "cloudflare_dns_record.management": {
+      "importId": "<zone_id>/<dns_record_id>",
+      "identity": { "match": "name", "value": "var.management_hostname", "require": { "type": "CNAME", "content": "<tunnel_id>.cfargotunnel.com", "proxied": true } },
+      "preserve": ["id"]
+    },
+    "cloudflare_zero_trust_access_tag.codexia": {
+      "importId": "<account_id>/<tag_name>",
+      "identity": { "match": "name", "value": "local.access_tag_name" },
+      "preserve": ["name"]
+    },
+    "cloudflare_zero_trust_access_policy.probe": {
+      "importId": "<account_id>/<policy_id>",
+      "identity": { "match": "name", "value": "local.policy_names.probe", "require": { "notEqual": "var.author_policy_id" } },
+      "preserve": ["id"]
+    },
+    "cloudflare_zero_trust_access_policy.ssh": {
+      "importId": "<account_id>/<policy_id>",
+      "identity": { "match": "name", "value": "local.policy_names.ssh", "require": { "notEqual": "var.author_policy_id" } },
+      "preserve": ["id"]
+    },
+    "cloudflare_zero_trust_access_policy.public_protocol": {
+      "importId": "<account_id>/<policy_id>",
+      "identity": { "match": "name", "value": "local.policy_names.public", "require": { "notEqual": "var.author_policy_id" } },
+      "preserve": ["id"],
+      "optional": "var.public_protocol_enabled",
+      "transitionDelete": "public_protocol_enabled=true→false の承認済み遷移でのみ、専用Bypass資源の削除を --allow-delete で許可する"
+    },
+    "cloudflare_zero_trust_access_application.product": {
+      "importId": "accounts/<account_id>/<app_id>",
+      "identity": { "match": "domain", "value": "var.product_hostname", "require": { "type": "self_hosted" } },
+      "preserve": ["id", "aud"]
+    },
+    "cloudflare_zero_trust_access_application.probe": {
+      "importId": "accounts/<account_id>/<app_id>",
+      "identity": { "match": "domain", "value": "var.product_hostname + identity-probes[*].path", "require": { "type": "self_hosted" } },
+      "preserve": ["id", "aud"],
+      "instances": "for_each over deploy/cloudflare/identity-probes.json"
+    },
+    "cloudflare_zero_trust_access_application.management": {
+      "importId": "accounts/<account_id>/<app_id>",
+      "identity": { "match": "domain", "value": "var.management_hostname", "require": { "type": "self_hosted" } },
+      "preserve": ["id", "aud"]
+    },
+    "cloudflare_zero_trust_access_application.public_protocol": {
+      "importId": "accounts/<account_id>/<app_id>",
+      "identity": { "match": "domain", "value": "var.product_hostname + public-protocol-paths[*].path", "require": { "type": "self_hosted" } },
+      "preserve": ["id", "aud"],
+      "instances": "for_each over deploy/cloudflare/public-protocol-paths.json",
+      "optional": "var.public_protocol_enabled",
+      "transitionDelete": "public_protocol_enabled=true→false の承認済み遷移でのみ、専用Bypass資源の削除を --allow-delete で許可する"
+    },
+    "cloudflare_zero_trust_access_service_token.purpose": {
+      "importId": "accounts/<account_id>/<service_token_id>",
+      "identity": { "match": "name", "value": "codexia-<repository_id>-<purpose>" },
+      "preserve": ["id", "client_id"],
+      "secretNotRestored": ["client_secret"],
+      "optional": "var.service_token_purposes"
+    },
+    "cloudflare_worker.frontend": {
+      "importId": "<account_id>/<worker_id>",
+      "identity": { "match": "name", "value": "var.worker_name", "require": { "subdomain.enabled": false, "subdomain.previews_enabled": false } },
+      "preserve": ["id"]
+    },
+    "cloudflare_workers_route.codexia": {
+      "importId": "<zone_id>/<route_id>",
+      "identity": { "match": "pattern", "value": "var.product_hostname + ui-routes.json routes/originRoutes" },
+      "preserve": ["id"],
+      "instances": "for_each over pattern"
+    }
+  },
+  "unmanaged": ["共有IdP", "共有reusable policy本体", "Zone/WAF・利用者固有のセキュリティルール", "別repo/hostnameの資源", "通常Worker Version/Assets/Deployment", "workers.dev 公開"]
+}

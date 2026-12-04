@@ -33,8 +33,11 @@ async function openPreparedAuthor(
     const sessionResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/session' && response.ok());
     await page.goto(destination.href, { waitUntil: 'domcontentloaded' });
     const session = await sessionResponse;
-    const value = await session.json() as { ownerId?: unknown };
-    expect(typeof value.ownerId === 'string' && value.ownerId.length > 0, 'Desktop requires stable owner identity from the cookie session').toBe(true);
+    const value = (await session.json()) as { ownerId?: unknown };
+    expect(
+      typeof value.ownerId === 'string' && value.ownerId.length > 0,
+      'Desktop requires stable owner identity from the cookie session',
+    ).toBe(true);
     await expect(expectedView).toBeVisible();
     expect(browserOAuthRequests, 'Desktop Cookie Session must not execute browser OAuth').toBe(0);
   } finally {
@@ -47,12 +50,13 @@ export const preparedAuthorTest = authorTest.extend({
   authorizeAuthor: async ({ authorizeAuthor, page, playwright, authorServer }, use) => {
     const request = await playwright.request.newContext();
     let token: Promise<string> | undefined;
-    const iosAccessToken = () => token ??= authorTest.step('CI phase: prepare-test-ios-token', async () => {
-      const started = performance.now();
-      const value = await authorServer.issueOwnerAccessToken();
-      console.log(JSON.stringify({ phase: 'prepared-ios-token', durationMs: Math.round(performance.now() - started) }));
-      return value;
-    });
+    const iosAccessToken = () =>
+      (token ??= authorTest.step('CI phase: prepare-test-ios-token', async () => {
+        const started = performance.now();
+        const value = await authorServer.issueOwnerAccessToken();
+        console.log(JSON.stringify({ phase: 'prepared-ios-token', durationMs: Math.round(performance.now() - started) }));
+        return value;
+      }));
     try {
       await use(async (shell, targetPage = page, navigation = {}) => {
         if (navigation.continueCurrentPage || process.env.CODEXIA_E2E_COMPAT_FRONTEND_SOURCE) {
@@ -64,15 +68,24 @@ export const preparedAuthorTest = authorTest.extend({
           return createAuthorSession(request, authorServer.apiOrigin, await iosAccessToken());
         }
         const started = performance.now();
-        await authorTest.step('CI phase: prepared-browser-cookie-session', () => openPreparedAuthor(
-          targetPage,
-          authorServer.apiOrigin,
-          authorServer.ownerSessionCookie(),
-          shell,
-          new URL(navigation.path ?? `/${shell}/`, authorServer.apiOrigin),
-          navigation.expectedView,
-        ));
-        console.log(JSON.stringify({ phase: 'prepared-author-runtime', shell, durationMs: Math.round(performance.now() - started), browserOAuthRequests: 0 }));
+        await authorTest.step('CI phase: prepared-browser-cookie-session', () =>
+          openPreparedAuthor(
+            targetPage,
+            authorServer.apiOrigin,
+            authorServer.ownerSessionCookie(),
+            shell,
+            new URL(navigation.path ?? `/${shell}/`, authorServer.apiOrigin),
+            navigation.expectedView,
+          ),
+        );
+        console.log(
+          JSON.stringify({
+            phase: 'prepared-author-runtime',
+            shell,
+            durationMs: Math.round(performance.now() - started),
+            browserOAuthRequests: 0,
+          }),
+        );
         return createAuthorSession(request, authorServer.apiOrigin, await iosAccessToken());
       });
     } finally {

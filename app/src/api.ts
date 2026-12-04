@@ -5,9 +5,7 @@ import { knowledgeApi } from './api-knowledge';
 export type { EditorSnapshotRead, InboxItem, JobEvent, PublicJob } from './api-core';
 export { ApiError } from './api-error';
 export type { AuthorReviewFeedItem, PersistenceAnchorView, PersistenceNodeRead } from './api-knowledge';
-export {
-  DocumentDepartureError,
-} from './api-transport';
+export { DocumentDepartureError } from './api-transport';
 export type { PersistenceStatusResponse as PersistenceStatus } from './generated/http/schemas/persistenceStatusResponse.zod';
 
 /** Outline view model assembled from persisted documents. */
