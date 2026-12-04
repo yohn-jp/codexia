@@ -25,7 +25,7 @@ TITLE: 初回導入
 [TEXT]
 MID: 70dea02104b62424998e7344b56480c5
 STATEMENT: >>>
-専用Ubuntu VMに、提供者コンソール等で独立に確認したhost keyを用いてSSH接続する。認定済みの不変Bootstrap成果物のsource・digest・署名証跡を検証し、VM内で一時Node.js Bootstrapを起動する。具体的な配布・起動コマンドは実装と認定時に確定し、未実装のコマンドを手順として扱わない。
+専用Ubuntu VMに、提供者コンソール等で独立に確認したhost keyを用いてSSH接続する。運用者は認定commitを独立に確認したうえでそのチェックアウトを取得し、`sudo bash scripts/deployment/local/prepare-host.sh --create-service-account`（R4にsudoが必要な間だけ `--grant-bootstrap-sudo`、R4後に `--revoke-bootstrap-sudo`）で固定版の実行環境を一度だけ準備する。続けてサービスアカウントで `node /home/codexia/codexia/scripts/deployment/local/bootstrap.mjs doctor`、`plan`、`run` を実行し、入口が認定済みの不変Bootstrap成果物のsource・digest・署名証跡とチェックアウトの一致を検証する。準備の範囲・手順・起動コマンドは [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] と `scripts/deployment/local/README.md` が所有する。
 
 公式cf Device FlowでCloudflareの対象・権限を確認し、短期Account API Tokenを発行する。共通Ansibleのhost/secrets/baseでPostgreSQL 17と独立State DB/Roleを準備し、OpenTofuが承認されたHCLにより対象資源をplanし、必要な既存資源をimportしたうえでapplyする。別source・不明な資源・過剰権限・未承認差分は停止する。独立SSH経路は維持する。
 
