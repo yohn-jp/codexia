@@ -173,17 +173,18 @@ describe('privileges', () => {
 
 
 describe('R4 supervisor source binding', () => {
-  const check = ({ operatorHead = 'a'.repeat(40), serviceHead = 'a'.repeat(40), operatorDirty = '', serviceDirty = '' } = {}) =>
+  const check = ({ operatorHead = 'a'.repeat(40), serviceHead = 'a'.repeat(40), operatorDirty = '', serviceDirty = '',
+    operatorStatusFails = false, serviceStatusFails = false } = {}) =>
     bash(`
       git() {
         case " \$* " in
-          *" status "*) printf '%s' ${JSON.stringify(operatorDirty)} ;;
+          *" status "*) ${operatorStatusFails ? 'return 128' : `printf '%s' ${JSON.stringify(operatorDirty)}`} ;;
           *" rev-parse "*) printf '%s\\n' ${JSON.stringify(operatorHead)} ;;
         esac
       }
       sudo() {
         case " \$* " in
-          *" status "*) printf '%s' ${JSON.stringify(serviceDirty)} ;;
+          *" status "*) ${serviceStatusFails ? 'return 128' : `printf '%s' ${JSON.stringify(serviceDirty)}`} ;;
           *" rev-parse "*) printf '%s\\n' ${JSON.stringify(serviceHead)} ;;
         esac
       }
@@ -198,6 +199,8 @@ describe('R4 supervisor source binding', () => {
       { serviceHead: 'b'.repeat(40) },
       { operatorDirty: ' M scripts/deployment/local/privilege-supervisor.py' },
       { serviceDirty: ' M scripts/deployment/local/bootstrap.mjs' },
+      { operatorStatusFails: true },
+      { serviceStatusFails: true },
     ]) {
       const result = check(case_);
       assert.equal(result.status, 2, JSON.stringify(case_));
