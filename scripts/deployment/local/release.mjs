@@ -135,7 +135,11 @@ export function parseBootstrapManifest(bytes) {
     fail('RELEASE_MANIFEST_INVALID', 'sourceSha と mainSha は 40 桁の SHA である必要がある');
   }
 
-  exactKeys(manifest.backend, ['certificate', 'image'], 'RELEASE_MANIFEST_INVALID', 'manifest.backend');
+  exactKeys(manifest.backend, ['certificate', 'image', 'sourceSha'], 'RELEASE_MANIFEST_INVALID', 'manifest.backend');
+  // The signing workflow runs on the protected main that is released; the Backend (like the Frontend) is certified at its own
+  // component source, which may be an earlier first-parent commit of that main (admission proves its inputs are unchanged).
+  if (manifest.sourceSha !== manifest.mainSha) fail('RELEASE_MANIFEST_INVALID', 'sourceSha（署名 workflow の source）は mainSha と一致する必要がある');
+  if (!SHA1.test(manifest.backend.sourceSha ?? '')) fail('RELEASE_MANIFEST_INVALID', 'Backend sourceSha は 40 桁の SHA である必要がある');
   exactKeys(manifest.backend.certificate, ['name', 'sha256'], 'RELEASE_MANIFEST_INVALID', 'manifest.backend.certificate');
   exactKeys(manifest.frontend, ['archive', 'producer', 'sourceSha'], 'RELEASE_MANIFEST_INVALID', 'manifest.frontend');
   exactKeys(manifest.frontend.producer, ['artifactDigest', 'artifactId', 'attempt', 'runId'], 'RELEASE_MANIFEST_INVALID', 'manifest.frontend.producer');
@@ -391,9 +395,9 @@ export async function acquireBootstrapRelease({ source, target, repositoryRoot, 
       fail('RELEASE_MANIFEST_INVALID', '証明書 JSON が解釈できない');
     }
     if (!isRecord(certificate) || certificate.image !== manifest.backend.image ||
-        certificate.verifiedMainSha !== manifest.mainSha || !isRecord(certificate.identity) ||
-        certificate.identity.sourceSha !== manifest.sourceSha) {
-      fail('RELEASE_IDENTITY_MISMATCH', '証明書の image・main・source が manifest と一致しない');
+        certificate.verifiedMainSha !== manifest.backend.sourceSha || !isRecord(certificate.identity) ||
+        certificate.identity.sourceSha !== manifest.backend.sourceSha) {
+      fail('RELEASE_IDENTITY_MISMATCH', '証明書の image・Backend source が manifest と一致しない');
     }
 
     let frontendIdentity;
@@ -423,7 +427,7 @@ export async function acquireBootstrapRelease({ source, target, repositoryRoot, 
     return Object.freeze({
       admission: Object.freeze({
         certificate,
-        expectedMainSha: manifest.mainSha,
+        expectedMainSha: manifest.backend.sourceSha,
         main: manifest.mainSha,
         git: gitRead,
         frontend: Object.freeze({
@@ -434,7 +438,7 @@ export async function acquireBootstrapRelease({ source, target, repositoryRoot, 
           producer: Object.freeze({ runId: manifest.frontend.producer.runId, producerAttempt: manifest.frontend.producer.attempt,
             artifactId: manifest.frontend.producer.artifactId, artifactDigest: manifest.frontend.producer.artifactDigest }),
         }),
-        bootstrapRelease: Object.freeze({ archiveSha256: manifestSha256 }),
+        bootstrapRelease: Object.freeze({ archiveSha256: manifestSha256, sourceSha: manifest.sourceSha }),
         verifyRelease,
       }),
       summary: Object.freeze({
@@ -442,6 +446,7 @@ export async function acquireBootstrapRelease({ source, target, repositoryRoot, 
         sourceSha: manifest.sourceSha,
         mainSha: manifest.mainSha,
         backendImage: manifest.backend.image,
+        backendSourceSha: manifest.backend.sourceSha,
         frontendSha256: manifest.frontend.archive.sha256,
         frontendVersion: frontendIdentity.version,
         certificateSha256: manifest.backend.certificate.sha256,
