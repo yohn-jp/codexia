@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repositoryRoot = path.resolve(here, '../../..');
+const script = path.join(here, 'prepare-host.sh');
+const pins = JSON.parse(fs.readFileSync(path.join(here, 'prestart-pins.json'), 'utf8'));
+const rootPackage = JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'package.json'), 'utf8'));
+const source = fs.readFileSync(script, 'utf8');
+
+let scratch;
+before(() => { scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'cxprep-')); });
+after(() => { fs.rmSync(scratch, { recursive: true, force: true }); });
+
+/** Runs bash with the script's functions sourced (main is not invoked) and returns the exit status and output. */
+const bash = body => spawnSync('bash', ['-c', `set -euo pipefail\nsource ${JSON.stringify(script)}\n${body}`], { encoding: 'utf8' });
+
+describe('pinned pre-start inputs agree with the repository contracts', () => {
+  test('Node is the engines.node major, from the official dist URL of the same version, with a SHA-256 pin', () => {
+    const major = Number(/^>=(\d+)/u.exec(rootPackage.engines.node)[1]);
+    assert.equal(Number(pins.node.version.split('.')[0]), major);
+    assert.equal(pins.node.url, `https://nodejs.org/dist/v${pins.node.version}/node-v${pins.node.version}-linux-x64.tar.xz`);
+    assert.match(pins.node.sha256, /^[0-9a-f]{64}$/u);
+  });
+  test('gh is a pinned GitHub release asset (attestation verification needs it) with a SHA-256 pin', () => {
+    assert.equal(pins.gh.url, `https://github.com/cli/cli/releases/download/v${pins.gh.version}/gh_${pins.gh.version}_linux_amd64.tar.gz`);
+    assert.match(pins.gh.sha256, /^[0-9a-f]{64}$/u);
+  });
+  test('pnpm comes from corepack at the exact packageManager version, filtered to the package the entry imports', () => {
+    assert.equal(`pnpm@${pins.pnpm.version}`, rootPackage.packageManager);
+    assert.match(source, /corepack "pnpm@\$2" --filter "\$3" --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts/u);
+    const evidence = JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'scripts/ci/evidence/package.json'), 'utf8'));
+    assert.equal(pins.frozenInstallFilter, evidence.name);
+    assert.ok(evidence.dependencies['@zip.js/zip.js'], 'artifact-zip.mjs imports @zip.js/zip.js from this package');
+  });
+  test('Ansible is created by the shared checksum-pinned environment script from the same requirements file as CI', () => {
+    assert.match(source, /scripts\/shared\/python-env\.sh" create python3 "\$ANSIBLE_ENV" -r "\$repo_root\/deploy\/ansible\/requirements\.txt"/u);
+    const core = /^ansible-core==(\S+)$/mu.exec(fs.readFileSync(path.join(repositoryRoot, 'deploy/ansible/requirements.txt'), 'utf8'))[1];
+    assert.match(source, new RegExp(`ansible-playbook \\[core ${core.replaceAll('.', '\\.')}\\]`, 'u'));
+  });
+  test('the service account constants equal the product contract', () => {
+    const contract = JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'deploy/product-contract.json'), 'utf8'));
+    assert.equal(contract.serviceUid, 1001);
+    assert.equal(contract.serviceGid, 1001);
+    assert.match(source, /readonly SERVICE_USER=codexia SERVICE_ID=1001 SERVICE_HOME=\/home\/codexia/u);
+  });
+  test('the script is syntactically valid, executable and never touches SSH, firewall or existing units', () => {
+    assert.equal(spawnSync('bash', ['-n', script]).status, 0);
+    assert.ok((fs.statSync(script).mode & 0o111) !== 0);
+    assert.doesNotMatch(source.replace(/^#.*$/gmu, ''), /sshd|authorized_keys|ufw|iptables|nft |systemctl (stop|disable|mask)|rm -rf \/(?!tmp)/u);
+  });
+});
+
+describe('supply-chain verification before unpacking', () => {
+  const archive = () => {
+    const work = fs.mkdtempSync(path.join(scratch, 'a-'));
+    fs.mkdirSync(path.join(work, 'tree/inner/bin'), { recursive: true });
+    fs.writeFileSync(path.join(work, 'tree/inner/bin/tool'), '#!/bin/sh\n', { mode: 0o755 });
+    const tarball = path.join(work, 'tool.tar.gz');
+    assert.equal(spawnSync('tar', ['-czf', tarball, '-C', path.join(work, 'tree'), 'inner']).status, 0);
+    return { work, tarball, sha: createHash('sha256').update(fs.readFileSync(tarball)).digest('hex') };
+  };
+
+  test('an archive with the pinned SHA-256 is unpacked into a fresh directory with the top directory stripped', () => {
+    const { work, tarball, sha } = archive();
+    const destination = path.join(work, 'out/tool-1');
+    const result = bash(`install_pinned_archive tool ${JSON.stringify('file://' + tarball)} ${sha} ${JSON.stringify(destination)} 1`);
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(fs.statSync(path.join(destination, 'bin/tool')).isFile());
+    assert.equal(fs.existsSync(`${destination}.partial`), false);
+  });
+
+  test('a tampered or mismatched archive stops (exit 2) before anything is unpacked', () => {
+    const { work, tarball } = archive();
+    const destination = path.join(work, 'out/tool-1');
+    const result = bash(`install_pinned_archive tool ${JSON.stringify('file://' + tarball)} ${'0'.repeat(64)} ${JSON.stringify(destination)} 1`);
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /SHA-256が固定値と一致しない/u);
+    assert.equal(fs.existsSync(destination), false);
+    assert.equal(fs.existsSync(`${destination}.partial`), false);
+  });
+
+  test('an unavailable download is a failure, never a partial install', () => {
+    const destination = path.join(scratch, 'never/tool-1');
+    const result = bash(`install_pinned_archive tool file:///nonexistent/archive.tar.gz ${'1'.repeat(64)} ${JSON.stringify(destination)} 1`);
+    assert.notEqual(result.status, 0);
+    assert.equal(fs.existsSync(destination), false);
+  });
+
+  test('an already installed versioned directory is left untouched (no re-download, no overwrite)', () => {
+    const destination = fs.mkdtempSync(path.join(scratch, 'present-'));
+    fs.writeFileSync(path.join(destination, 'marker'), 'x');
+    const result = bash(`install_pinned_archive tool file:///nonexistent ${'1'.repeat(64)} ${JSON.stringify(destination)} 1`);
+    assert.equal(result.status, 0);
+    assert.equal(fs.readFileSync(path.join(destination, 'marker'), 'utf8'), 'x');
+  });
+});
+
+describe('service account: created only when absent and approved, never adopted on a collision', () => {
+  // Shell functions shadow the real account tools: the oracle is which mutating commands run, with which arguments.
+  const account = ({ passwd = {}, group = {}, approve }) => {
+    const entries = { 'passwd:1001': passwd.uid, 'passwd:codexia': passwd.name, 'group:1001': group.gid, 'group:codexia': group.name };
+    const cases = Object.entries(entries).map(([key, value]) => `${key}) ${value ? `printf '%s\\n' ${JSON.stringify(value)}; return 0` : 'return 2'} ;;`).join('\n');
+    return bash(`
+      getent() { case "$1:$2" in
+        ${cases}
+      esac; }
+      groupadd() { echo "groupadd $*"; }
+      useradd() { echo "useradd $*"; }
+      passwd() { echo "passwd $*" >&2; }
+      chmod() { echo "chmod $*"; }
+      ensure_service_account ${approve}
+    `);
+  };
+
+  test('absent and not approved: stops and asks for the explicit flag, nothing created', () => {
+    const result = account({ approve: 'false' });
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /--create-service-account/u);
+    assert.doesNotMatch(result.stdout, /groupadd|useradd/u);
+  });
+
+  test('absent and approved: creates the contract group and account (uid/gid 1001, /home/codexia, locked) in that order', () => {
+    const result = account({ approve: 'true' });
+    // /home/codexia does not exist on the test machine; if it does, the script refuses to overwrite it (checked below).
+    if (fs.existsSync('/home/codexia')) { assert.equal(result.status, 2); return; }
+    assert.equal(result.status, 0, result.stderr);
+    const lines = result.stdout.split('\n').filter(Boolean);
+    assert.deepEqual(lines.slice(0, 2), ['groupadd --gid 1001 codexia',
+      'useradd --uid 1001 --gid 1001 --home-dir /home/codexia --create-home --shell /bin/bash codexia']);
+    assert.match(result.stderr, /passwd --lock codexia/u);
+  });
+
+  test('uid 1001, the gid or the names held by another principal: stops without any change (also when approved)', () => {
+    for (const held of [
+      { passwd: { uid: 'other:x:1001:1001::/home/other:/bin/sh' } },
+      { group: { gid: 'othergrp:x:1001:' } },
+      { group: { name: 'codexia:x:2000:' } },
+      { passwd: { name: 'codexia:x:2000:2000::/home/codexia:/bin/bash' } },
+      { passwd: { name: 'codexia:x:1001:1001::/srv/elsewhere:/bin/bash' } },
+    ]) {
+      const result = account({ ...held, approve: 'true' });
+      assert.equal(result.status, 2, JSON.stringify(held));
+      assert.doesNotMatch(result.stdout, /groupadd|useradd|passwd --lock/u, JSON.stringify(held));
+    }
+  });
+
+  test('an existing account that matches the contract is kept unchanged', () => {
+    const result = account({ passwd: { name: 'codexia:x:1001:1001:Codexia:/home/codexia:/bin/bash' }, approve: 'false' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.doesNotMatch(result.stdout, /groupadd|useradd/u);
+  });
+});
+
+describe('privileges', () => {
+  test('the script refuses to run unless started through sudo by a separate operator account', () => {
+    const result = spawnSync('bash', [script], { encoding: 'utf8', env: { PATH: process.env.PATH } });
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /sudo|Ubuntu 26\.04|運用者/u);
+  });
+  test('an unknown argument is refused with the usage', () => {
+    const result = spawnSync('bash', [script, '--force'], { encoding: 'utf8' });
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /未知の引数/u);
+  });
+});
