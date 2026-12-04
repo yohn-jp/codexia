@@ -53,7 +53,7 @@ MID: d04abb474f98e93e2c7d5536fb659049
 STATEMENT: >>>
 1. 実装前に、保護された運用記録または既存 Preflight の読取証拠から、対象が初回本番導入前であることを確認する。本番導入済みまたは確認不能なら epoch を変更しない。OCI 成果物の発行や Access の疎通確認は本番の初回 Backend activation を証明しない。
 2. 認定済みの最新 `main` から、epoch 4 の基準 SHA を完全な値で固定する。基準と候補の TypeSpec、依存ロックおよび生成手順から OpenAPI を生成する。OpenAPI、Frontend、Backend の互換マニフェストで、基準は 4、候補は 5 に一致させる。
-3. 固定版 oasdiff の `breaking --format json --allow-external-refs=false --fail-on ERR` を実行する。基準と候補の SHA、完全な JSON、終了コード、生成 OpenAPI の差分を実装 PR に残す。承認済みの全対象（7操作の成功応答を含む）から差分を再生成し、正確なERR集合を確定する。旧暫定34件は固定条件ではない。
+3. 固定版 `--flatten-allof` を使用して `allOf` 合成後のschemaを比較する。oasdiff の `breaking --format json --allow-external-refs=false --fail-on ERR` を実行する。基準と候補の SHA、完全な JSON、終了コード、生成 OpenAPI の差分を実装 PR に残す。承認済みの全対象（7操作の成功応答を含む）から差分を再生成し、正確なERR集合を確定する。旧暫定34件は固定条件ではない。
 4. `ERR` は、基準と候補の `operationId`、HTTP method、path、oasdiff の検出 ID と fingerprint が対象に完全一致することを照合する。件数が合っていても、対象外、欠落、重複、内容の相違または終了コードの不一致があれば失敗とする。oasdiff が `ERR` に分類しない差分を含め、生成 OpenAPI 全体を確認する。
 5. 実装の許容は、採用対象を照合して固定した基準 SHA での 4 → 5 に限る。PR イベントの `pull_request.base.sha` または main push の `before` がその基準 SHA に一致する必要がある。基準 SHA が進んだ場合は再生成と再比較を行い、この承認範囲との一致を確認する。同一 epoch の `ERR` と承認外の遷移は引き続き拒否する。
 <<<

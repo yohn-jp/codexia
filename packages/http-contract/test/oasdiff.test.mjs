@@ -173,7 +173,7 @@ test('oasdiff rejects a newly required property within the same API epoch', asyn
   deleteRequestSchema.required = [...existingRequired, 'additionalVersion'];
   writeFileSync(candidatePath, stringify(candidate));
 
-  const result = spawnSync(binary, ['breaking', basePath, candidatePath, '--allow-external-refs=false', '--fail-on', 'ERR'], {
+  const result = spawnSync(binary, ['breaking', basePath, candidatePath, '--flatten-allof', '--allow-external-refs=false', '--fail-on', 'ERR'], {
     encoding: 'utf8',
   });
   assert.notEqual(result.status, 0, `${result.stdout}\n${result.stderr}`);
