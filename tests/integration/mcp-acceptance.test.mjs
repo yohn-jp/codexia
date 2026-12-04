@@ -16,8 +16,6 @@ import { createServer } from "../../packages/api/dist/server.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const moduleRequire = createRequire(resolve(root, "modules/mcp/package.json"));
-const apiRequire = createRequire(resolve(root, "packages/api/package.json"));
-const { SignJWT, exportJWK, generateKeyPair } = await import(apiRequire.resolve("jose"));
 const [{ Client, StreamableHTTPClientTransport }, { StdioClientTransport }] = await Promise.all([
   import(moduleRequire.resolve("@modelcontextprotocol/client")),
   import(moduleRequire.resolve("@modelcontextprotocol/client/stdio")),
@@ -37,43 +35,40 @@ if (!DATABASE_URL) throw new Error("CODEXIA_TEST_DATABASE_URL must name a dispos
 const FIXTURE_ISSUER = "https://mcp-acceptance.codexia.test/api/auth";
 const FIXTURE_RESOURCE = "https://mcp-acceptance.codexia.test/api";
 const FIXTURE_SUBJECT = "owner";
-const WEB_CLIENT = "acceptance-web";
+const IOS_CLIENT = "acceptance-ios";
 const MCP_CLIENT = "acceptance-mcp";
 
-async function createSignedRequests() {
-  const { privateKey, publicKey } = await generateKeyPair("ES256");
-  const jwk = { ...await exportJWK(publicKey), kid: "acceptance-signing-key", alg: "ES256", use: "sig" };
-  const active = new Set();
-  const issue = async (clientId, scope, { expired = false } = {}) => {
-    const jwt = new SignJWT({ client_id: clientId, azp: clientId, scope })
-      .setProtectedHeader({ alg: "ES256", typ: "at+jwt", kid: jwk.kid })
-      .setIssuer(FIXTURE_ISSUER)
-      .setAudience(FIXTURE_RESOURCE)
-      .setSubject(FIXTURE_SUBJECT)
-      .setIssuedAt()
-      .setExpirationTime(expired ? Math.floor(Date.now() / 1000) - 30 : "5m")
-      .setJti(randomUUID());
-    const token = await jwt.sign(privateKey);
-    active.add(token);
-    return token;
-  };
+function createOpaqueRequests() {
+  const claims = new Map();
   return {
-    publicJwks: { keys: [jwk] },
-    isActive: async token => active.has(token),
-    issue,
-    revoke: token => active.delete(token),
+    issue(clientId, scope, { expired = false } = {}) {
+      const token = randomUUID();
+      claims.set(token, {
+        active: true,
+        iss: FIXTURE_ISSUER,
+        aud: FIXTURE_RESOURCE,
+        sub: FIXTURE_SUBJECT,
+        client_id: clientId,
+        exp: Math.floor(Date.now() / 1000) + (expired ? -30 : 300),
+        scope,
+        token_type: "Bearer",
+      });
+      return token;
+    },
+    introspect: async token => claims.get(token) ?? { active: false },
+    revoke: token => claims.delete(token),
   };
 }
 
-function clientAdmission(projectIds, publicJwks, isActive) {
+function clientAdmission(projectIds, introspectAccessToken) {
   const verifier = {
     issuer: FIXTURE_ISSUER, audience: FIXTURE_RESOURCE, ownerSubject: FIXTURE_SUBJECT,
-    jwksUrl: FIXTURE_ISSUER + "/jwks", fetch: async () => Response.json(publicJwks), verifyActiveToken: isActive,
+    introspectAccessToken,
   };
   return {
     betterAuth: { issuer: FIXTURE_ISSUER, audience: FIXTURE_RESOURCE },
-    oauthOwner: { ...verifier, requiredScopes: ["codexia:api"], allowedClientIds: [WEB_CLIENT] },
-    oauthMcp: { ...verifier, allowedClientIds: [MCP_CLIENT], ownerClientIds: [WEB_CLIENT], projectIdsByClient: { [MCP_CLIENT]: projectIds } },
+    oauthOwner: { ...verifier, requiredScopes: ["codexia:api"], allowedClientIds: [IOS_CLIENT] },
+    oauthMcp: { ...verifier, allowedClientIds: [MCP_CLIENT], ownerClientIds: [IOS_CLIENT], projectIdsByClient: { [MCP_CLIENT]: projectIds } },
   };
 }
 
@@ -116,14 +111,14 @@ async function startAdmissionHost({ cacheDirectory, usageDirectory, assignedProj
   for (let offset = 0; offset < assignedProjects.length; offset += 20) {
     await Promise.all(assignedProjects.slice(offset, offset + 20).map(project => persistence.transaction(tx => tx.createProject(project))));
   }
-  const signer = await createSignedRequests();
-  const admission = clientAdmission(assignedProjects.map(project => project.id), signer.publicJwks, signer.isActive);
+  const tokens = createOpaqueRequests();
+  const admission = clientAdmission(assignedProjects.map(project => project.id), tokens.introspect);
   const credentials = {
-    owner: await signer.issue(WEB_CLIENT, "codexia:api"),
-    mcp: await signer.issue(MCP_CLIENT, "mcp:read mcp:compute mcp:propose"),
-    reader: await signer.issue(MCP_CLIENT, "mcp:read"),
-    expired: await signer.issue(MCP_CLIENT, "mcp:read", { expired: true }),
-    revocable: await signer.issue(MCP_CLIENT, "mcp:read"),
+    owner: tokens.issue(IOS_CLIENT, "codexia:api"),
+    mcp: tokens.issue(MCP_CLIENT, "mcp:read mcp:compute mcp:propose"),
+    reader: tokens.issue(MCP_CLIENT, "mcp:read"),
+    expired: tokens.issue(MCP_CLIENT, "mcp:read", { expired: true }),
+    revocable: tokens.issue(MCP_CLIENT, "mcp:read"),
   };
   const server = createServer({
     store, persistence, ...admission,
@@ -139,7 +134,7 @@ async function startAdmissionHost({ cacheDirectory, usageDirectory, assignedProj
   let closePromise;
   return {
     base: `http://127.0.0.1:${address.port}`, runtime, store, credentials,
-    revokeToken: signer.revoke,
+    revokeToken: tokens.revoke,
     close() {
       closePromise ??= new Promise((resolveClose, rejectClose) => {
         server.close(async (error) => {
