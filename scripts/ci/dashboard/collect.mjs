@@ -22,6 +22,8 @@ async function main() {
   await cp(fileURLToPath(new URL('../../../.github/workflows/verify.yml', import.meta.url)), join(dest, 'verify.yml'));
   await cp(fileURLToPath(new URL('../../../.github/workflows/verify-profile.yml', import.meta.url)), join(dest, 'verify-profile.yml'));
   await cp(fileURLToPath(new URL('./analysis.mjs', import.meta.url)), join(dashboardModules, 'analysis.mjs'));
+  await cp(fileURLToPath(new URL('./pr-cost.mjs', import.meta.url)), join(dashboardModules, 'pr-cost.mjs'));
+  await cp(fileURLToPath(new URL('./performance-regression.mjs', import.meta.url)), join(dashboardModules, 'performance-regression.mjs'));
   await cp(fileURLToPath(new URL('./diagnostics.mjs', import.meta.url)), join(dashboardModules, 'diagnostics.mjs'));
   await cp(fileURLToPath(new URL('./timing.mjs', import.meta.url)), join(dashboardModules, 'timing.mjs'));
   const impact = join(dest, 'impact');
