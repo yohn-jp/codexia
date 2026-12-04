@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
-import { parse } from 'yaml';
+import { parse, stringify } from 'yaml';
+import { applyPersistedJsonInputContract } from '../scripts/persisted-json-input.mjs';
 import { assertOpenApiContract, toFastifyRoutes } from '../src/fastify-schema.mjs';
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -88,7 +89,11 @@ function compile(outputDirectory) {
     ],
     { cwd: packageRoot, stdio: 'pipe' },
   );
-  return path.join(outputDirectory, 'openapi', 'codexia.openapi.yaml');
+  const result = path.join(outputDirectory, 'openapi', 'codexia.openapi.yaml');
+  const emitted = parse(readFileSync(result, 'utf8'));
+  applyPersistedJsonInputContract(emitted);
+  writeFileSync(result, stringify(emitted));
+  return result;
 }
 
 test('TypeSpec emits deterministic OpenAPI 3.1 and explicit operation IDs', t => {
