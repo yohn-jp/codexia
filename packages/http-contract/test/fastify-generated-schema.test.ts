@@ -323,9 +323,7 @@ test('generated persistence requests reject NUL in nested JSON keys and values w
   t.after(() => app.close());
   for (const schema of schemas) app.addSchema(schema);
 
-  const route = routes.find(
-    ({ method, url }) => method === 'PUT' && url === '/api/v1/persistence/projects/:projectId/nodes/:nodeId',
-  );
+  const route = routes.find(({ method, url }) => method === 'PUT' && url === '/api/v1/persistence/projects/:projectId/nodes/:nodeId');
   assert.ok(route);
   let handlerCalls = 0;
   app.route({
