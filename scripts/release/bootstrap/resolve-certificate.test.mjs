@@ -14,7 +14,7 @@ test('the certificate comes only from the verified publication and is written ex
   try {
     const seen = [];
     const out = path.join(dir, 'certificate.json');
-    const result = await resolveCertifiedCertificate({ publisherRunId: 42, outputFile: out, mainSha: main,
+    const result = await resolveCertifiedCertificate({ publisherRunId: 42, outputFile: out, backendSource: main,
       verify: async id => { seen.push(id); return {}; }, createOutputs: () => outputs });
     assert.deepEqual(seen, [42]);
     assert.equal(result.image, certificate.image);
@@ -26,8 +26,8 @@ test('a publication certified for another main commit, or a failed verification,
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cxrc-'));
   try {
     const out = path.join(dir, 'certificate.json');
-    await assert.rejects(resolveCertifiedCertificate({ publisherRunId: 1, outputFile: out, mainSha: 'b'.repeat(40), verify: async () => ({}), createOutputs: () => outputs }), /release main/u);
-    await assert.rejects(resolveCertifiedCertificate({ publisherRunId: 1, outputFile: out, mainSha: main, verify: async () => { throw new Error('unverified'); }, createOutputs: () => outputs }), /unverified/u);
+    await assert.rejects(resolveCertifiedCertificate({ publisherRunId: 1, outputFile: out, backendSource: 'b'.repeat(40), verify: async () => ({}), createOutputs: () => outputs }), /selected Backend source/u);
+    await assert.rejects(resolveCertifiedCertificate({ publisherRunId: 1, outputFile: out, backendSource: main, verify: async () => { throw new Error('unverified'); }, createOutputs: () => outputs }), /unverified/u);
     assert.ok(!fs.existsSync(out));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
