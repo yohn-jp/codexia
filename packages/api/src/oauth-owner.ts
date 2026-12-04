@@ -1,4 +1,9 @@
-import { createOAuthAccessTokenVerifier, type OAuthAccessTokenClaims, type OAuthAccessTokenVerifierOptions, OAuthAuthenticationError } from './oauth-token.js';
+import {
+  createOAuthAccessTokenVerifier,
+  type OAuthAccessTokenClaims,
+  type OAuthAccessTokenVerifierOptions,
+  OAuthAuthenticationError,
+} from './oauth-token.js';
 
 export const CODEXIA_OWNER_SCOPE = 'codexia:api';
 

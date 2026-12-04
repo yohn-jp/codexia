@@ -515,8 +515,8 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
         ...runtimeConfig,
         publicOrigin: bootstrapOrigin,
         apiAudience: audience,
-        ownerClientIds: ['fixture-ios-' + randomUUID()],
-        oauthIntrospectionClientId: 'fixture-introspection-' + randomUUID(),
+        ownerClientIds: [`fixture-ios-${randomUUID()}`],
+        oauthIntrospectionClientId: `fixture-introspection-${randomUUID()}`,
       },
       { ownerOidcSubject: subject },
     );
@@ -546,7 +546,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
       const callbackResponse = await fetch(callback, { redirect: 'manual', headers: { cookie: cookie.header() } });
       cookie.remember(callbackResponse);
     }
-    upstreamSubject = subject + '-unauthorized';
+    upstreamSubject = `${subject}-unauthorized`;
     await signIntoBootstrap();
     if ((await postBootstrap('/register')).status !== 401)
       throw new Error('Bootstrap established an owner session for a different IdP subject');
@@ -556,7 +556,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
       : await (async () => {
           await signIntoBootstrap();
           const registration = await postBootstrap('/register');
-          if (registration.status !== 200) throw new Error('Protected bootstrap registration failed: ' + (await registration.text()));
+          if (registration.status !== 200) throw new Error(`Protected bootstrap registration failed: ${await registration.text()}`);
           const result = (await registration.json()) as BootstrapRegistration;
           const retry = await postBootstrap('/register');
           if (JSON.stringify(await retry.json()) !== JSON.stringify(result))

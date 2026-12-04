@@ -166,8 +166,8 @@ async function registerPasskey(
   return page.evaluate(
     async ({ token, createSession, setup, hold, tamper, rpId, context }) => {
       const header = setup ? 'x-codexia-setup-transaction' : 'x-codexia-owner-enrollment';
-      const query = setup ? '' : '?context=' + encodeURIComponent(context);
-      const optionsResponse = await fetch('/api/auth/passkey/generate-register-options' + query, {
+      const query = setup ? '' : `?context=${encodeURIComponent(context)}`;
+      const optionsResponse = await fetch(`/api/auth/passkey/generate-register-options${query}`, {
         method: 'GET',
         headers: { [header]: token },
         credentials: 'same-origin',
@@ -991,7 +991,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
 
     await migrateBetterAuth({ ...config, installOwnerSetupSchema: true });
     authPool = new Pool({ connectionString: runtimeDatabase.href, options: '-c search_path=codexia_auth' });
-    const rateLimitApp = createOwnerSetupApp(config, [config.publicOrigin + '/desktop/']);
+    const rateLimitApp = createOwnerSetupApp(config, [`${config.publicOrigin}/desktop/`]);
     try {
       const readiness = { method: 'GET', url: '/health/ready' } as const;
       const networkReadiness = {
@@ -1037,7 +1037,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
     } finally {
       await rateLimitApp.close();
     }
-    app = createOwnerSetupApp(config, [config.publicOrigin + '/desktop/']);
+    app = createOwnerSetupApp(config, [`${config.publicOrigin}/desktop/`]);
     const dist = process.env.CODEXIA_PASSKEY_SETUP_UI_DIST;
     if (dist) {
       // Serve the canonical desktop shell and assets at the normal setup route. API requests still
@@ -1061,7 +1061,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
     await app.verifySchema();
     if (dist) {
       for (const asset of ['unknown.js', '%2e%2e%2findex.html', 'subdirectory%2fasset.js']) {
-        const source: LightMyRequestResponse = await app.inject({ method: 'GET', url: '/desktop/assets/' + asset });
+        const source: LightMyRequestResponse = await app.inject({ method: 'GET', url: `/desktop/assets/${asset}` });
         assert.equal(source.statusCode, 404, asset);
         assert.equal(source.body, '');
       }
@@ -1069,13 +1069,13 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
     await app.listen({ host: 'localhost', port });
     const setupPath = '/api/auth/codexia/setup';
     const originHeaders = { origin: config.publicOrigin, 'content-type': 'application/json', host: new URL(config.publicOrigin).host };
-    const status = async () => (await app!.inject({ method: 'GET', url: setupPath + '/status' })).json();
+    const status = async () => (await app!.inject({ method: 'GET', url: `${setupPath}/status` })).json();
     assert.deepEqual(await status(), { state: 'blocked' });
     assert.equal(
       (
         await app.inject({
           method: 'POST',
-          url: setupPath + '/authorize',
+          url: `${setupPath}/authorize`,
           headers: originHeaders,
           payload: { key: 'X'.repeat(43) },
         })
@@ -1110,7 +1110,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
       (
         await app.inject({
           method: 'POST',
-          url: setupPath + '/authorize',
+          url: `${setupPath}/authorize`,
           headers: originHeaders,
           payload: { key: original.key },
         })
@@ -1138,7 +1138,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
     async function setupPage() {
       const browserContext = await browser!.newContext();
       const page = await browserContext.newPage();
-      await page.route(config.publicOrigin + '/', route =>
+      await page.route(`${config.publicOrigin}/`, route =>
         route.fulfill({
           contentType: 'text/html',
           body: '<!doctype html><title>Owner setup acceptance fixture</title><h1>Owner setup</h1>',
@@ -1154,17 +1154,17 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
       page.evaluate(
         async ({ setupPath, key, name }) => {
           const headers = { 'content-type': 'application/json' };
-          const grant = await fetch(setupPath + '/authorize', {
+          const grant = await fetch(`${setupPath}/authorize`, {
             method: 'POST',
             headers,
             body: JSON.stringify({ key }),
           });
           if (!grant.ok) throw new Error('Expected local fixture key admission');
           const { transaction } = await grant.json();
-          const profile = await fetch(setupPath + '/profile', {
+          const profile = await fetch(`${setupPath}/profile`, {
             method: 'POST',
             headers: { ...headers, 'x-codexia-setup-transaction': transaction },
-            body: JSON.stringify({ name, email: name + '@example.test' }),
+            body: JSON.stringify({ name, email: `${name}@example.test` }),
           });
           return (await profile.json()).transaction as string;
         },
@@ -1183,7 +1183,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
 
     if (dist) {
       const wizard = await setupPage();
-      await wizard.goto(config.publicOrigin + '/console/setup');
+      await wizard.goto(`${config.publicOrigin}/console/setup`);
       const setupKey = wizard.getByLabel('初期登録キー');
       await setupKey.fill(key);
       await wizard.getByRole('button', { name: 'キーを確認' }).click();
@@ -1199,7 +1199,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
       }));
       assert.ok(Object.values(noCredential).every(value => !value.includes(key)));
       const prompt = wizard.getByRole('button', { name: 'Passkeyを作成' });
-      const verificationPath = config.publicOrigin + '/api/auth/passkey/verify-registration';
+      const verificationPath = `${config.publicOrigin}/api/auth/passkey/verify-registration`;
       // Hold the ceremony at the browser boundary so the independent race below
       // can exercise two verified registrations with an unconsumed setup grant.
       await wizard.route(
@@ -1269,7 +1269,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
       (
         await app.inject({
           method: 'POST',
-          url: setupPath + '/complete',
+          url: `${setupPath}/complete`,
           headers: { ...originHeaders, 'x-codexia-setup-transaction': losingToken },
           payload: {},
         })
@@ -1278,14 +1278,14 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
     );
     const resumed = await app.inject({
       method: 'POST',
-      url: setupPath + '/complete',
+      url: `${setupPath}/complete`,
       headers: { ...originHeaders, 'x-codexia-setup-transaction': winnerToken },
       payload: {},
     });
     assert.deepEqual(resumed.json(), { state: 'owner-enrolled', clientsReady: true, sessionConfirmed: false });
     const completed = await winningPage.evaluate(
       async ({ setupPath, winnerToken }) => {
-        const response = await fetch(setupPath + '/complete', {
+        const response = await fetch(`${setupPath}/complete`, {
           method: 'POST',
           headers: { 'content-type': 'application/json', 'x-codexia-setup-transaction': winnerToken },
           body: '{}',
@@ -1307,7 +1307,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
       (
         await app.inject({
           method: 'POST',
-          url: setupPath + '/authorize',
+          url: `${setupPath}/authorize`,
           headers: originHeaders,
           payload: { key },
         })
@@ -1336,7 +1336,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
     active = await startRuntimeHttpFixture({ ...config, ownerSubject: enrolledId });
     const sessionHeaders = async () => {
       const browserCookies = await winningPage.context().cookies();
-      const cookie = browserCookies.map(({ name, value }) => name + '=' + value).join('; ');
+      const cookie = browserCookies.map(({ name, value }) => `${name}=${value}`).join('; ');
       return new Headers({ cookie, origin: config.publicOrigin });
     };
     assert.equal(await active.runtime.auth.api.getSession({ headers: await sessionHeaders() }), null);

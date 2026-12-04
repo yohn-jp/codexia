@@ -43,10 +43,7 @@ function assertHttpsEndpoint(value: string, label: string, allowInsecureLoopback
 
 const SPACE_DELIMITED_SCOPES = /^[\x21\x23-\x5b\x5d-\x7e]+(?: [\x21\x23-\x5b\x5d-\x7e]+)*$/u;
 
-export function createOAuthAccessTokenVerifier(
-  options: OAuthAccessTokenVerifierOptions,
-  allowInsecureLoopbackForTests = false,
-) {
+export function createOAuthAccessTokenVerifier(options: OAuthAccessTokenVerifierOptions, allowInsecureLoopbackForTests = false) {
   assertHttpsEndpoint(options.issuer, 'OAuth issuer', allowInsecureLoopbackForTests);
   assertHttpsEndpoint(options.audience, 'OAuth audience', allowInsecureLoopbackForTests);
   if (typeof options.introspectAccessToken !== 'function') throw new TypeError('OAuth access-token introspection is required');
@@ -72,14 +69,19 @@ export function createOAuthAccessTokenVerifier(
       payload.active !== true ||
       payload.iss !== options.issuer ||
       payload.aud !== options.audience ||
-      typeof payload.exp !== 'number' || !Number.isFinite(payload.exp) ||
+      typeof payload.exp !== 'number' ||
+      !Number.isFinite(payload.exp) ||
       payload.exp <= Math.floor(Date.now() / 1000) ||
-      typeof payload.sub !== 'string' || !payload.sub.trim() ||
-      typeof payload.client_id !== 'string' || !payload.client_id.trim() ||
+      typeof payload.sub !== 'string' ||
+      !payload.sub.trim() ||
+      typeof payload.client_id !== 'string' ||
+      !payload.client_id.trim() ||
       (payload.azp !== undefined && payload.azp !== payload.client_id) ||
       payload.cnf !== undefined ||
-      typeof payload.token_type !== 'string' || payload.token_type.toLowerCase() !== 'bearer' ||
-      typeof payload.scope !== 'string' || !SPACE_DELIMITED_SCOPES.test(payload.scope)
+      typeof payload.token_type !== 'string' ||
+      payload.token_type.toLowerCase() !== 'bearer' ||
+      typeof payload.scope !== 'string' ||
+      !SPACE_DELIMITED_SCOPES.test(payload.scope)
     ) {
       throw new OAuthAuthenticationError(401, 'OAUTH_TOKEN_INVALID', 'OAuth access token is invalid or unverifiable');
     }

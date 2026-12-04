@@ -3,9 +3,9 @@ import { api, type PersistenceStatus } from '../api';
 import { ApiError } from '../api-error';
 import { markApiSessionConfirmed } from '../api-transport';
 import { authClient } from '../auth-client';
-import { fetchAuthMethodAvailability, type AuthMethodAvailability } from '../oauth-login';
 import { CONSOLE_NAVIGATION_REQUEST } from '../console/console-navigation';
 import { createConsoleReturnLocation } from '../console/console-return';
+import { type AuthMethodAvailability, fetchAuthMethodAvailability } from '../oauth-login';
 import { Button } from '../ui/Button';
 import {
   createWorkspaceAuthoringCoordinator,
@@ -116,12 +116,16 @@ export function PersistenceEntry() {
     let active = true;
     setAuthMethods(null);
     setAuthMethodsFailed(false);
-    void fetchAuthMethodAvailability().then(methods => {
-      if (active) setAuthMethods(methods);
-    }).catch(() => {
-      if (active) setAuthMethodsFailed(true);
-    });
-    return () => { active = false; };
+    void fetchAuthMethodAvailability()
+      .then(methods => {
+        if (active) setAuthMethods(methods);
+      })
+      .catch(() => {
+        if (active) setAuthMethodsFailed(true);
+      });
+    return () => {
+      active = false;
+    };
   }, [state, sessionBlocked]);
 
   // Authentication loss observed by the typed API transport reaches the coordinator through this one receiver.
@@ -209,9 +213,7 @@ export function PersistenceEntry() {
       setSessionBlocked(false);
       setState('signed-out');
     } catch (error) {
-      setMessage(
-        `サーバー側セッションを終了できませんでした。${error instanceof Error ? ` ${error.message}` : ''}`,
-      );
+      setMessage(`サーバー側セッションを終了できませんでした。${error instanceof Error ? ` ${error.message}` : ''}`);
     } finally {
       reconfirmingRef.current = false;
       setBusy(false);
@@ -254,9 +256,11 @@ export function PersistenceEntry() {
               <button type="button" disabled={busy} onClick={() => void startSignIn('passkey')}>
                 Passkeyで再認証
               </button>
-              {authMethods?.upstreamOidc && <button type="button" disabled={busy} onClick={() => void startSignIn('oidc')}>
-                IDプロバイダーで再認証
-              </button>}
+              {Boolean(authMethods?.upstreamOidc) && (
+                <button type="button" disabled={busy} onClick={() => void startSignIn('oidc')}>
+                  IDプロバイダーで再認証
+                </button>
+              )}
               <button type="button" disabled={busy} onClick={() => void signOutOwnerSession()}>
                 ログアウトを再試行
               </button>
@@ -317,22 +321,34 @@ export function PersistenceEntry() {
           Codexiaへサインイン
         </h1>
         <p className={loginText}>Passkeyまたは設定済みのIDプロバイダーでサインインします。</p>
-        {message && (
+        {Boolean(message) && (
           <p className={loginText} role="alert">
             {message}
           </p>
         )}
-        {authMethodsFailed && <p className={loginText} role="alert">サインイン方法を読み込めません。接続を確認して再試行してください。</p>}
+        {Boolean(authMethodsFailed) && (
+          <p className={loginText} role="alert">
+            サインイン方法を読み込めません。接続を確認して再試行してください。
+          </p>
+        )}
         {authMethods ? (
           <>
             <button type="button" disabled={busy} onClick={() => void startSignIn('passkey')}>
               {busy ? '認証を開始しています…' : 'Passkeyでサインイン'}
             </button>
-            {authMethods.upstreamOidc && <button type="button" disabled={busy} onClick={() => void startSignIn('oidc')}>
-              IDプロバイダーでサインイン
-            </button>}
+            {Boolean(authMethods.upstreamOidc) && (
+              <button type="button" disabled={busy} onClick={() => void startSignIn('oidc')}>
+                IDプロバイダーでサインイン
+              </button>
+            )}
           </>
-        ) : !authMethodsFailed && <p className={loginText} role="status">サインイン方法を確認しています。</p>}
+        ) : (
+          !authMethodsFailed && (
+            <p className={loginText} role="status">
+              サインイン方法を確認しています。
+            </p>
+          )
+        )}
         <a className={loginLink} href="/">
           画面選択へ戻る
         </a>

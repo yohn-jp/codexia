@@ -289,9 +289,7 @@ export async function signInAuthorBrowser(
     if (requests['token-exchange']?.count) throw new Error('Desktop Cookie Session unexpectedly exchanged a browser OAuth token');
     if (requests.discovery?.count) throw new Error('Desktop Cookie Session unexpectedly used OAuth discovery');
     if (requests['oauth-api']?.count) throw new Error('Desktop Cookie Session unexpectedly called a browser OAuth API');
-    const accessToken = await server.issueOwnerAccessToken();
     outcome = 'passed';
-    return accessToken;
   } finally {
     page.off('requestfinished', observe);
     if (process.env.CI === 'true')

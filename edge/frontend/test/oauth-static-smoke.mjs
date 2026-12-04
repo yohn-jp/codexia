@@ -114,9 +114,7 @@ try {
   await desktopPage.route('**/api/session', route =>
     route.fulfill({ status: 401, json: { error: 'Sign in required', code: 'UNAUTHORIZED' } }),
   );
-  await desktopPage.route('**/api/auth/codexia/auth-methods', route =>
-    route.fulfill({ json: { passkey: true, upstreamOidc: false } }),
-  );
+  await desktopPage.route('**/api/auth/codexia/auth-methods', route => route.fulfill({ json: { passkey: true, upstreamOidc: false } }));
   await desktopPage.route('**/api/auth/passkey/generate-authenticate-options**', route =>
     route.fulfill({ status: 400, json: { message: 'Static smoke fixture does not authenticate' } }),
   );
@@ -127,8 +125,8 @@ try {
     await passkey.waitFor();
     assert.equal(await desktopPage.getByRole('button', { name: 'OAuthでサインイン', exact: true }).count(), 0);
     assert.equal(await desktopPage.getByRole('button', { name: 'IDプロバイダーでサインイン', exact: true }).count(), 0);
-    const request = desktopPage.waitForRequest(request =>
-      new URL(request.url()).pathname === '/api/auth/passkey/generate-authenticate-options',
+    const request = desktopPage.waitForRequest(
+      request => new URL(request.url()).pathname === '/api/auth/passkey/generate-authenticate-options',
     );
     await passkey.click();
     const optionsRequest = await request;

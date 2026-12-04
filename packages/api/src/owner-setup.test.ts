@@ -92,7 +92,7 @@ test('setup endpoints require TLS through the configured origin and reject query
   }
   const query = await app.inject({
     method: 'POST',
-    url: url + '?key=fixture',
+    url: `${url}?key=fixture`,
     remoteAddress: '10.89.0.1',
     headers: { ...headers, 'x-forwarded-proto': 'https' },
     payload,
