@@ -24,6 +24,7 @@ import { createCloudflareObserver, loadContract, plannedImports } from './cloudf
 import { bootstrapInventoryInputs, checkEnvironment, isEnvironmentReady, localHostObserver, localInventory, readAuthSchemaQuery, serviceIdentity } from './environment.mjs';
 import { EXIT, NeedsAction, runLocalBootstrap } from './session.mjs';
 import { prepareToolchain } from './toolchain.mjs';
+import { withStagePrivilege } from './privilege.mjs';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const supplyDirectory = path.join(repositoryRoot, 'deploy/opentofu/supply');
@@ -314,7 +315,8 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
       stageRuns += 1;
       const file = seam.localInventory({ scratch, target, ...seam.serviceIdentity({ userInfo: () => os.userInfo() }), stage,
         approvals: inputs.approvals, variables: inputs.variables, name: `inventory-${stage}-${stageRuns}.yml` });
-      return ansibleRunner({ repositoryRoot, baseEnvironment, inventory: file }).run(stage, ...rest);
+      return withStagePrivilege(stage, () => ansibleRunner({ repositoryRoot, baseEnvironment, inventory: file }).run(stage, ...rest),
+        { assertRunning: () => lifecycle.assertRunning() });
     },
     // Protected operator playbooks (owner-setup) run against an inventory carrying only the service account identity; their
     // approvals come from the approved exact plan through extra-vars.

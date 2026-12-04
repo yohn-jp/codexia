@@ -112,7 +112,7 @@ describe('fresh VM state', () => {
 describe('checkEnvironment', () => {
   test('reports every required condition with a Japanese detail and remedy, and the tools run through real spawn', async () => {
     const checks = await check();
-    for (const id of ['tool.ansible-playbook', 'tool.podman', 'tool.git', 'tool.flock', 'tool.gh', 'privilege.become']) {
+    for (const id of ['tool.ansible-playbook', 'tool.podman', 'tool.git', 'tool.flock', 'tool.gh']) {
       assert.equal(byId(checks, id).status, 'OK', id);
     }
     assert.equal(byId(checks, 'state.credentials').status, 'OK');
@@ -154,13 +154,14 @@ describe('checkEnvironment', () => {
     assert.equal(byId(await check({ run: broken }), 'tool.podman').status, 'UNKNOWN');
   });
 
-  test('the R4 host stage needs non-interactive sudo only while the host is not yet installed', async () => {
+  test('privilege is absent during planning regardless of Podman, and residual broad sudo blocks execution', async () => {
     const noSudo = absentPodman => (file, args) => (file === 'sudo' ? Promise.resolve({ code: 1, stdout: '', stderr: 'a password is required' })
       : file === 'podman' && absentPodman ? Promise.reject(enoent('podman')) : fakeRun(file, args));
-    const empty = byId(await check({ run: noSudo(true) }), 'privilege.become');
-    assert.equal(empty.status, 'MISSING');
-    assert.match(empty.remedy, /--grant-bootstrap-sudo/u);
-    assert.equal(byId(await check({ run: noSudo(false) }), 'privilege.become').status, 'PENDING');
+    for (const absent of [true, false]) {
+      assert.equal(byId(await check({ run: noSudo(absent) }), 'privilege.become').status, 'OK');
+    }
+    const broad = (file, args) => file === 'sudo' ? Promise.resolve({ code: 0, stdout: '', stderr: '' }) : fakeRun(file, args);
+    assert.equal(byId(await check({ run: broad }), 'privilege.become').status, 'MISSING');
   });
 
   test('the Node minimum is the major of package.json engines.node, not a second constant', async () => {

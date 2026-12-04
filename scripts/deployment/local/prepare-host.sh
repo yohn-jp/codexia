@@ -8,7 +8,7 @@
 #   sudo bash scripts/deployment/local/prepare-host.sh --create-service-account
 #
 # Run it from a checkout of the exact certified main commit that you confirmed independently (see the README of this
-# directory), over the independently verified SSH session. It never touches sshd, authorized_keys, sudoers, the firewall,
+# directory), over the independently verified SSH session. Preparation never touches sshd, authorized_keys, sudoers, the firewall,
 # existing users/units/data, and it stops on any UID/GID/name collision instead of adopting or modifying it.
 #
 # Supply chain: every downloaded archive is checked against the SHA-256 pinned in prestart-pins.json BEFORE it is
@@ -71,19 +71,6 @@ ensure_service_account() {
   chmod 0700 "$SERVICE_HOME"
   note "サービスアカウント $SERVICE_USER（uid/gid $SERVICE_ID）を作成した"
 }
-
-# R4's host stage escalates to root through Ansible `become` while this account runs the Bootstrap. The grant is an explicit,
-# operator-approved, validated drop-in that exists only for the R4 run and is removed by --revoke-bootstrap-sudo.
-readonly SUDOERS_DROPIN=/etc/sudoers.d/codexia-bootstrap
-grant_bootstrap_sudo() {
-  local work; work="$(mktemp)"; trap 'rm -f -- "$work"' RETURN
-  [[ ! -e "$SUDOERS_DROPIN" ]] || { note "bootstrap用sudo許可は付与済み"; return; }
-  printf '# Temporary: Codexia R4 host stage (remove with prepare-host.sh --revoke-bootstrap-sudo)\n%s ALL=(root) NOPASSWD: ALL\n' "$SERVICE_USER" >"$work"
-  visudo -cf "$work" >/dev/null || die "sudoers断片の検証に失敗した。変更しない"
-  install -m 0440 -o root -g root "$work" "$SUDOERS_DROPIN"
-  note "R4用の一時sudo許可を付与した。R4完了後に --revoke-bootstrap-sudo で必ず撤去する"
-}
-revoke_bootstrap_sudo() { rm -f -- "$SUDOERS_DROPIN"; note "R4用の一時sudo許可を撤去した"; }
 
 install_distribution_packages() {
   local -a want missing=()
@@ -154,13 +141,16 @@ install_checkout() {
 }
 
 main() {
-  local approve=false grant=false
+  if [[ "${1:-}" == --run-bootstrap ]]; then
+    shift
+    check_platform
+    exec /usr/bin/python3 -I "$script_dir/privilege-supervisor.py" "$@"
+  fi
+  local approve=false
   for argument in "$@"; do
     case "$argument" in
       --create-service-account) approve=true ;;
-      --grant-bootstrap-sudo) grant=true ;;
-      --revoke-bootstrap-sudo) check_platform; revoke_bootstrap_sudo; return ;;
-      *) die "未知の引数: $argument（使い方: sudo bash $0 [--create-service-account] [--grant-bootstrap-sudo] | --revoke-bootstrap-sudo）" ;;
+      *) die "未知の引数: $argument（使い方: sudo bash $0 [--create-service-account] | --run-bootstrap [Bootstrap run の引数]）" ;;
     esac
   done
   check_platform
@@ -169,7 +159,6 @@ main() {
   install_toolchain
   install_ansible
   install_checkout
-  [[ "$grant" == true ]] && grant_bootstrap_sudo
   cat <<EOF
 準備完了。次は運用者のSSHセッションから、サービスアカウントでBootstrapを起動する（read-only確認）:
   sudo -u $SERVICE_USER -H env XDG_RUNTIME_DIR=/run/user/$SERVICE_ID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$SERVICE_ID/bus PATH=/usr/local/bin:/usr/bin:/bin \\
