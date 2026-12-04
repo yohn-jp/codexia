@@ -36,8 +36,11 @@ test('the report is versioned, distinguishes ACTIVE from ACCEPTED, and maps ever
   try {
     const file = path.join(dir, 'report.json');
     writeReport(file, report);
-    assert.equal(fs.statSync(file).mode & 0o777, 0o600);
-    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).format, DIAGNOSTICS_SCHEMA);
+    const descriptor = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    try {
+      assert.equal(fs.fstatSync(descriptor).mode & 0o777, 0o600);
+      assert.equal(JSON.parse(fs.readFileSync(descriptor, 'utf8')).format, DIAGNOSTICS_SCHEMA);
+    } finally { fs.closeSync(descriptor); }
     assert.throws(() => writeReport(file, report), /EEXIST/u);
     fs.symlinkSync(file, path.join(dir, 'link.json'));
     assert.throws(() => writeReport(path.join(dir, 'link.json'), report), /EEXIST|ELOOP/u);
