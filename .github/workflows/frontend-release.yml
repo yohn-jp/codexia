@@ -275,7 +275,7 @@ jobs:
       # Shared route/Worker checks are owned by Verify's unit-root task.
       # The exact main-source certification gate requires that proof before deploy.
       - name: Install pinned Wrangler
-        run: npm ci --prefix edge/frontend
+        run: corepack pnpm@12.21.0 --dir edge/frontend install --frozen-lockfile --ignore-scripts
       - name: Validate Wrangler assets-only bundle
         run: edge/frontend/node_modules/.bin/wrangler deploy --dry-run --config edge/frontend/wrangler.jsonc --outdir "$RUNNER_TEMP/codexia-frontend-worker"
       - name: Confirm preinstalled Chromium runtime
@@ -372,7 +372,7 @@ jobs:
         run: node scripts/release/components/source-gate.mjs frontend
       - name: Install pinned Wrangler
         if: steps.freshness.outputs.affected == 'true'
-        run: npm ci --prefix edge/frontend
+        run: corepack pnpm@12.21.0 --dir edge/frontend install --frozen-lockfile --ignore-scripts
       - name: Verify exact frontend artifact provenance
         if: steps.freshness.outputs.affected == 'true'
         env:
@@ -483,7 +483,7 @@ jobs:
       - name: Install frozen evidence-reader dependencies
         run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Install pinned Wrangler
-        run: npm ci --prefix edge/frontend
+        run: corepack pnpm@12.21.0 --dir edge/frontend install --frozen-lockfile --ignore-scripts
       - uses: docker/login-action@v4.8.0
         with:
           registry: ghcr.io

@@ -30,7 +30,7 @@ function validateManifestEpoch(spec, update, frontend, label) {
 // Every later same-epoch comparison still requires zero breaking issues.
 export function approvedEpochTransition(baseSha, baseEpoch, candidateEpoch) {
   if (baseSha === 'ed11a58d1c92f749d67e2d0db2c3d251c0bc5c87' && baseEpoch === 3 && candidateEpoch === 4) return { from: 3, to: 4 };
-  if (baseSha === '836bf604e1603c7216314c575da78edb9e8690d8' && baseEpoch === 4 && candidateEpoch === 5) return { from: 4, to: 5 };
+  if (baseSha === '1cefc6f6f598c264c94cb9cd0c6c403d7e24ea7b' && baseEpoch === 4 && candidateEpoch === 5) return { from: 4, to: 5 };
   return undefined;
 }
 

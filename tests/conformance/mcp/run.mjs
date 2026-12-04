@@ -18,8 +18,8 @@ const databaseUrl = process.env.CODEXIA_MCP_CONFORMANCE_DATABASE_URL;
 const disposableOptIn = process.env.CODEXIA_AUTH_TEST_DISPOSABLE === '1';
 const conformanceBin = resolve(toolRoot, 'node_modules/.bin/conformance');
 const inspectorBin = resolve(toolRoot, 'node_modules/.bin/mcp-inspector');
-const conformanceRequire = createRequire(resolve(toolRoot, 'node_modules/@modelcontextprotocol/conformance/package.json'));
-const { parse: parseYaml } = conformanceRequire('yaml');
+// The HTTP contract owns the pinned YAML parser. Do not rely on npm-style flat transitive hoisting.
+const { parse: parseYaml } = createRequire(resolve(root, 'packages/http-contract/package.json'))('yaml');
 const requirements = parseYaml(await readFile(resolve(toolRoot, 'node_modules/@modelcontextprotocol/conformance/requirements/2026-07-28.yaml'), 'utf8'));
 // Exercise the entire pinned requirement manifest against isolated loopback targets.
 const excludedScenarios = [];
