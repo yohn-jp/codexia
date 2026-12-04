@@ -188,6 +188,15 @@ function sessionCookies(
   return cookies;
 }
 
+/** The fixture owner's cookie jar, renewed when an earlier test ended its server-side session (for example by logging out). */
+export async function liveOwnerSessionCookie(server: BetterAuthFixture): Promise<string> {
+  const probe = await fetch(new URL('/api/session', server.apiOrigin), { headers: { cookie: server.ownerSessionCookie() } });
+  await probe.arrayBuffer();
+  if (probe.status === 200) return server.ownerSessionCookie();
+  if (probe.status !== 401) throw new Error(`Unexpected owner session probe status ${probe.status}`);
+  return server.createFreshOwnerSession();
+}
+
 export async function seedOwnerSessionCookie(context: BrowserContext, origin: string, header: string): Promise<void> {
   await context.addCookies(sessionCookies(origin, header));
 }
@@ -207,7 +216,7 @@ export async function signInAuthorBrowser(
     throw new Error(`Author sign-in requires a ${shell} route on the fixture origin`);
   }
   const context = page.context();
-  await seedOwnerSessionCookie(context, origin, server.ownerSessionCookie());
+  await seedOwnerSessionCookie(context, origin, await liveOwnerSessionCookie(server));
   const firstContextAuth = !observedAuthContexts.has(context);
   observedAuthContexts.add(context);
   const started = performance.now();
