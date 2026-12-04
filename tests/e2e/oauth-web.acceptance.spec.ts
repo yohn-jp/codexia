@@ -127,8 +127,10 @@ ownerConsoleTest(
   async ({ page, authorServer }) => {
     // The first fixture runtime registers clients. The restart starts the ordinary
     // runtime with the confirmed owner and registered clients already configured.
+    const iosGrant = await authorServer.issueIosOAuthTokens();
     await authorServer.restartApi();
     const origin = authorServer.apiOrigin;
+    expect((await fetch(`${origin}/api/session`, { headers: { authorization: `Bearer ${iosGrant.accessToken}` } })).status).toBe(200);
     // Mirror the exact Cloudflare Pages entry rewrites while Fastify serves the
     // fixture's own same-origin scripts and authentication requests.
     await page.route(
@@ -263,6 +265,7 @@ ownerConsoleTest(
       await page.getByRole('button', { name: 'パスキーで認証して取り消す', exact: true }).click();
       await expect(consents.getByText(authorServer.iosClientId, { exact: true })).toHaveCount(0);
       await expect(page.getByText('同意と発行済みOAuth grantを取り消しました。', { exact: true })).toBeVisible();
+      expect((await fetch(`${origin}/api/session`, { headers: { authorization: `Bearer ${iosGrant.accessToken}` } })).status).toBe(401);
     } finally {
       await authenticator.detach();
     }
