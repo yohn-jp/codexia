@@ -1,20 +1,20 @@
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import type { DBTransactionAdapter } from "@better-auth/core/db/adapter";
-import type { Pool } from "pg";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import type { DBTransactionAdapter } from '@better-auth/core/db/adapter';
+import type { Pool } from 'pg';
 
-const SETUP_ID = "first-owner";
-const MODEL = "ownerSetup";
+const SETUP_ID = 'first-owner';
+const MODEL = 'ownerSetup';
 
 export const ownerSetupSchema = {
-  modelName: "owner_setup",
+  modelName: 'owner_setup',
   fields: {
-    grantId: { type: "string", required: false, fieldName: "grant_id" },
-    grantDigest: { type: "string", required: false, fieldName: "grant_digest" },
-    issuedAt: { type: "date", required: false, fieldName: "issued_at" },
-    expiresAt: { type: "date", required: false, fieldName: "expires_at" },
-    revokedAt: { type: "date", required: false, fieldName: "revoked_at" },
-    consumedAt: { type: "date", required: false, fieldName: "consumed_at" },
-    ownerId: { type: "string", required: false, fieldName: "owner_id" },
+    grantId: { type: 'string', required: false, fieldName: 'grant_id' },
+    grantDigest: { type: 'string', required: false, fieldName: 'grant_digest' },
+    issuedAt: { type: 'date', required: false, fieldName: 'issued_at' },
+    expiresAt: { type: 'date', required: false, fieldName: 'expires_at' },
+    revokedAt: { type: 'date', required: false, fieldName: 'revoked_at' },
+    consumedAt: { type: 'date', required: false, fieldName: 'consumed_at' },
+    ownerId: { type: 'string', required: false, fieldName: 'owner_id' },
   },
 } as const;
 
@@ -60,29 +60,46 @@ export async function migrateOwnerSetupConstraints(pool: Pool): Promise<void> {
 }
 
 export async function readOwnerSetup(pool: Pool): Promise<SetupRow | undefined> {
-  const { rows } = await pool.query<SetupRow>(`
+  const { rows } = await pool.query<SetupRow>(
+    `
     SELECT setup.grant_id, setup.grant_digest, setup.expires_at, setup.consumed_at, setup.owner_id,
       (SELECT count(*)::int FROM "user") AS owner_count,
       EXISTS (SELECT 1 FROM "passkey" WHERE "userId" = setup.owner_id)
         AND EXISTS (SELECT 1 FROM "user" WHERE id = setup.owner_id) AS has_owner_passkey
     FROM owner_setup setup WHERE setup.id = $1
-  `, [SETUP_ID]);
+  `,
+    [SETUP_ID],
+  );
   return rows[0];
 }
 
 function digest(key: string): string {
-  return createHash("sha256").update(key).digest("hex");
+  return createHash('sha256').update(key).digest('hex');
 }
 
 export function grantMatches(row: SetupRow | undefined, key: string): row is SetupRow & { grant_id: string; expires_at: Date } {
-  if (!row?.grant_id || !row.grant_digest || !row.expires_at || row.expires_at.getTime() <= Date.now() ||
-      row.consumed_at || row.owner_id || row.owner_count !== 0) return false;
-  return timingSafeEqual(Buffer.from(row.grant_digest, "hex"), Buffer.from(digest(key), "hex"));
+  if (
+    !row?.grant_id ||
+    !row.grant_digest ||
+    !row.expires_at ||
+    row.expires_at.getTime() <= Date.now() ||
+    row.consumed_at ||
+    row.owner_id ||
+    row.owner_count !== 0
+  )
+    return false;
+  return timingSafeEqual(Buffer.from(row.grant_digest, 'hex'), Buffer.from(digest(key), 'hex'));
 }
 
 export function grantIsPending(row: SetupRow | undefined, grantId: string): boolean {
-  return Boolean(row?.grant_id === grantId && row.expires_at && row.expires_at.getTime() > Date.now() &&
-    !row.consumed_at && row.owner_count === 0 && !row.owner_id);
+  return Boolean(
+    row?.grant_id === grantId &&
+      row.expires_at &&
+      row.expires_at.getTime() > Date.now() &&
+      !row.consumed_at &&
+      row.owner_count === 0 &&
+      !row.owner_id,
+  );
 }
 
 export async function consumeOwnerSetupGrant(adapter: DBTransactionAdapter, registration: SetupRegistration): Promise<void> {
@@ -90,23 +107,31 @@ export async function consumeOwnerSetupGrant(adapter: DBTransactionAdapter, regi
   const updated = await adapter.updateMany({
     model: MODEL,
     where: [
-      { field: "id", value: SETUP_ID },
-      { field: "grantId", value: registration.grantId },
-      { field: "expiresAt", operator: "gt", value: now },
-      { field: "consumedAt", value: null },
-      { field: "ownerId", value: null },
+      { field: 'id', value: SETUP_ID },
+      { field: 'grantId', value: registration.grantId },
+      { field: 'expiresAt', operator: 'gt', value: now },
+      { field: 'consumedAt', value: null },
+      { field: 'ownerId', value: null },
     ],
     update: { consumedAt: now, ownerId: registration.ownerId },
   });
-  const claimed = updated === 1 ? await adapter.findOne<{ expiresAt: Date }>({
-    model: MODEL, where: [{ field: "id", value: SETUP_ID }],
-  }) : null;
+  const claimed =
+    updated === 1
+      ? await adapter.findOne<{ expiresAt: Date }>({
+          model: MODEL,
+          where: [{ field: 'id', value: SETUP_ID }],
+        })
+      : null;
   // A predicate evaluated before a concurrent transaction releases the row lock
   // must not permit a grant that has expired by the time it is claimed.
-  if (!claimed || claimed.expiresAt.getTime() <= Date.now() ||
-      await adapter.count({ model: "user" }) !== 0 || await adapter.count({ model: "passkey" }) !== 0 ||
-      await adapter.count({ model: "account" }) !== 0) {
-    throw new Error("Setup was closed, expired, or no longer has an empty identity database");
+  if (
+    !claimed ||
+    claimed.expiresAt.getTime() <= Date.now() ||
+    (await adapter.count({ model: 'user' })) !== 0 ||
+    (await adapter.count({ model: 'passkey' })) !== 0 ||
+    (await adapter.count({ model: 'account' })) !== 0
+  ) {
+    throw new Error('Setup was closed, expired, or no longer has an empty identity database');
   }
 }
 
@@ -124,25 +149,28 @@ export async function issueOwnerSetupGrant(
 ): Promise<boolean> {
   const client = await pool.connect();
   try {
-    await client.query("BEGIN");
+    await client.query('BEGIN');
     // The grant row serializes issuance with the Better Auth enrollment transaction.
     // Identity writes from old operator registration are excluded by its host lock,
     // with the empty-user check in the ceremony retained as an independent guard.
-    if ("freshInstall" in operation) {
-      await client.query(`
+    if ('freshInstall' in operation) {
+      await client.query(
+        `
         INSERT INTO owner_setup (id)
         SELECT $1
         WHERE NOT EXISTS (SELECT 1 FROM "user") AND NOT EXISTS (SELECT 1 FROM "account")
           AND NOT EXISTS (SELECT 1 FROM "passkey") AND NOT EXISTS (SELECT 1 FROM "session")
           AND NOT EXISTS (SELECT 1 FROM "verification") AND NOT EXISTS (SELECT 1 FROM "oauthClient")
-          AND NOT EXISTS (SELECT 1 FROM "jwks")
         ON CONFLICT (id) DO NOTHING
-      `, [SETUP_ID]);
+      `,
+        [SETUP_ID],
+      );
     }
-    const key = randomBytes(32).toString("base64url");
+    const key = randomBytes(32).toString('base64url');
     const grantId = randomUUID();
-    const previousGrantId = "replaceGrantId" in operation ? operation.replaceGrantId : null;
-    const { rows } = await client.query<{ expires_at: Date }>(`
+    const previousGrantId = 'replaceGrantId' in operation ? operation.replaceGrantId : null;
+    const { rows } = await client.query<{ expires_at: Date }>(
+      `
       UPDATE owner_setup
       SET grant_id = $2, grant_digest = $3, issued_at = statement_timestamp(),
           expires_at = statement_timestamp() + interval '24 hours',
@@ -151,13 +179,15 @@ export async function issueOwnerSetupGrant(
         AND NOT EXISTS (SELECT 1 FROM "user") AND NOT EXISTS (SELECT 1 FROM "passkey")
         AND NOT EXISTS (SELECT 1 FROM "account") AND NOT EXISTS (SELECT 1 FROM "oauthClient")
       RETURNING expires_at
-    `, [SETUP_ID, grantId, digest(key), previousGrantId]);
+    `,
+      [SETUP_ID, grantId, digest(key), previousGrantId],
+    );
     const issued = rows[0];
     if (issued) await handoff({ grantId, key, expiresAt: issued.expires_at });
-    await client.query("COMMIT");
+    await client.query('COMMIT');
     return Boolean(issued);
   } catch (error) {
-    await client.query("ROLLBACK").catch(() => undefined);
+    await client.query('ROLLBACK').catch(() => undefined);
     throw error;
   } finally {
     client.release();
@@ -173,12 +203,17 @@ export async function installedSetupOwner(pool: Pool, configured: string | undef
   const hasSetupTable = await ownerSetupTableExists(pool);
   if (hasSetupTable) {
     const setup = await readOwnerSetup(pool);
-    if (!setup?.owner_id || !setup.consumed_at || !setup.has_owner_passkey || setup.owner_count !== 1 ||
-        (configured && configured !== setup.owner_id)) {
-      throw new Error("First-owner setup has not enrolled the single approved owner");
+    if (
+      !setup?.owner_id ||
+      !setup.consumed_at ||
+      !setup.has_owner_passkey ||
+      setup.owner_count !== 1 ||
+      (configured && configured !== setup.owner_id)
+    ) {
+      throw new Error('First-owner setup has not enrolled the single approved owner');
     }
     return setup.owner_id;
   }
-  if (!configured) throw new Error("CODEXIA_OAUTH_OWNER_SUBJECT is required for an existing installation");
+  if (!configured) throw new Error('CODEXIA_OAUTH_OWNER_SUBJECT is required for an existing installation');
   return configured;
 }

@@ -10,7 +10,6 @@ import { fileURLToPath } from 'node:url';
 import { compareComponentVersions, readComponentVersion } from '../../release/components/version.mjs';
 import { selectLatestJobArtifact, selectLatestPlanArtifact } from '../../ci/evidence/artifact-selection.mjs';
 import { downloadArtifact, extractArtifactFiles, extractJsonEntry, readArtifactFiles, MAX_ASSET_ARCHIVE, MAX_ASSET_BYTES } from '../../ci/evidence/download-artifacts.mjs';
-import { assertFrontendOAuthConfigIdentity, readFrontendOAuthConfig } from '../../build/frontend/oauth-config.mjs';
 import { assertVerificationRunJobs, verifiedSourceRun } from '../../release/components/policy.mjs';
 import { assertFrontendIdentity } from '../../release/frontend/verify-compatibility.mjs';
 import { verifyReusableMainProof } from '../../ci/certification/reuse-merged-pr.mjs';
@@ -353,7 +352,6 @@ export async function resolveFrontendPromotion({env=process.env,fetchImpl=fetch}
     for(const required of ['index.html','desktop/index.html','desktop/update-identity.json']) assert.ok(files.includes(required),'Promoted frontend artifact is missing '+required);
     assert.ok(!files.some(file=>file.startsWith('mobile/')),'Retired Mobile Web output in promoted frontend artifact');
     const identity=assertFrontendIdentity(JSON.parse(await readFile(path.join(scratch,'desktop/update-identity.json'),'utf8')));
-    assertFrontendOAuthConfigIdentity(identity,env);
     const apiEpoch=JSON.parse(readFileSync(new URL('../../../deploy/frontend-compatibility.json',import.meta.url),'utf8')).apiEpoch;
     assert.equal(identity.sourceSha,proof.headSha,'Promoted frontend artifact source mismatch');
     assert.equal(identity.version,readComponentVersion('frontend',String(producerRun.run_number)),'Promoted frontend artifact version mismatch');
@@ -435,7 +433,6 @@ export async function verifyLifecycleFrontendArtifact(input, { env = process.env
   assert.ok(Number.isSafeInteger(expectedEpoch) && expectedEpoch > 0, 'Expected frontend API epoch is invalid');
   const context=actionsRepository(env);
   assert.equal(env.GITHUB_REF, 'refs/heads/main', 'Lifecycle frontend verification requires main');
-  assert.ok(readFrontendOAuthConfig(env), 'Lifecycle requires the approved public frontend OAuth configuration');
   const id = positiveInteger(input.artifactId, 'Frontend artifact ID');
   const runId = positiveInteger(input.runId, 'Frontend producer run ID');
   const verifyRunId = positiveInteger(input.verifyRunId, 'Frontend Verify run ID');
@@ -501,7 +498,6 @@ export async function verifyLifecycleFrontendArtifact(input, { env = process.env
   assert.ok(files.includes(identityPath), 'Lifecycle frontend archive is missing its identity');
   const identityBytes = assets ? assets.get(identityPath) : readFileSync(path.join(destination, identityPath));
   const identity = assertFrontendIdentity(JSON.parse(identityBytes.toString('utf8')));
-  assertFrontendOAuthConfigIdentity(identity, env);
   assert.equal(identity.version, readComponentVersion('frontend', String(run.run_number)), 'Frontend version differs from the producer');
   assert.equal(identity.sourceSha, sourceSha, 'Frontend archive source differs from the producer');
   assert.equal(identity.profile, 'full', 'Lifecycle requires a Full frontend');
@@ -576,7 +572,6 @@ export async function verifyFrontendArtifact({ env = process.env, fetchImpl = fe
   });
 
   const identity = assertFrontendIdentity(JSON.parse(readFileSync(new URL('../../../app/dist/desktop/update-identity.json', import.meta.url), 'utf8')));
-  assertFrontendOAuthConfigIdentity(identity,env);
   const apiEpoch = JSON.parse(readFileSync(new URL('../../../deploy/frontend-compatibility.json', import.meta.url), 'utf8')).apiEpoch;
   assert.equal(identity.version, expected.version, 'Frontend artifact version does not match its producer receipt');
   assert.equal(identity.sourceSha, expected.sourceSha, 'Frontend artifact source SHA mismatch');

@@ -236,10 +236,12 @@ CANDIDATE
   done
   sudo install -o codexia -g codexia -m 0600 "$tmp/age-identity" "$drill/identity"
   sudo install -o codexia -g codexia -m 0600 "$tmp/auth-introspection-secret" "$drill/introspection-secret"
+  sudo install -o codexia -g codexia -m 0600 "$tmp/auth-secret" "$drill/auth-secret"
   if ! rootless env CODEXIA_PUSH_STATE_DIR="$drill" "$fixture_home/.local/bin/codexia-backup" drill \
     "$drill/backup" "$drill/identity" --approved --candidate-full-image "$image" --candidate-ledger "$ledger" \
     --candidate-api-ready --candidate-runtime-settings "$runtime_settings" \
-    --candidate-introspection-secret-file "$drill/introspection-secret" >"$tmp/s3-lifecycle-drill.log" 2>&1; then
+    --candidate-introspection-secret-file "$drill/introspection-secret" \
+    --candidate-auth-secret-file "$drill/auth-secret" >"$tmp/s3-lifecycle-drill.log" 2>&1; then
     redact_log "$tmp/s3-lifecycle-drill.log" "$RUNNER_TEMP/codexia-push-app-lifecycle/s3-lifecycle-drill-bounded.log"
     echo 'S3 lifecycle candidate restore failed' >&2
     tail -30 "$RUNNER_TEMP/codexia-push-app-lifecycle/s3-lifecycle-drill-bounded.log" >&2

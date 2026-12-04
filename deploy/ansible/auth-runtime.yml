@@ -59,7 +59,7 @@
       - codexia_auth_passkey_bootstrap_owner_id is not defined or codexia_auth_passkey_bootstrap_owner_id is match('^[a-zA-Z0-9._@:/|+-]+$')
       - codexia_auth_passkey_bootstrap_owner_email is not defined or codexia_auth_passkey_bootstrap_owner_email is match('^[!-~]+$')
       - codexia_auth_passkey_bootstrap_owner_name is not defined or codexia_auth_passkey_bootstrap_owner_name is match('^[!-~]+$')
-      - not (codexia_auth_registration_pending | default(false)) or codexia_oauth_owner_client_ids.split(',') | length == 2
+      - not (codexia_auth_registration_pending | default(false)) or codexia_oauth_owner_client_ids.split(',') | length == 1
       - codexia_oauth_owner_client_ids is string and codexia_oauth_owner_client_ids is match('^[a-zA-Z0-9._:/|+-]+(,[a-zA-Z0-9._:/|+-]+)*$')
       - codexia_api_audience is not defined or codexia_api_audience == codexia_public_origin + '/api'
     fail_msg: Better Auth provisioning requires explicit approval, the rootless Codexia account, protected secret files and validated public configuration.
@@ -78,13 +78,10 @@
       - codexia_oauth_owner_subject is not defined
       - codexia_oidc_issuer is not defined
       - codexia_oauth_mcp_client_ids is not defined
-      - codexia_oauth_owner_client_ids.split(',') | length == 2
+      - codexia_oauth_owner_client_ids.split(',') | length == 1
       - codexia_auth_bootstrap_image is match(codexia_image_pattern)
       - not (codexia_owner_setup_approved | default(false)) or codexia_owner_setup_age_recipient is match('^age1[0-9a-z]+$')
-      - codexia_owner_setup_web_redirect_uris is sequence and codexia_owner_setup_web_redirect_uris is not string
-      - codexia_owner_setup_web_redirect_uris | length > 0
-      - codexia_owner_setup_web_redirect_uris | reject('match', '^' + (codexia_public_origin | regex_escape) + '/[a-zA-Z0-9._/-]*$') | list | length == 0
-    fail_msg: Staging owner setup requires approved database initialization or verified Auth continuation, a reviewed immutable Full image and exact Web redirects. Issuing the grant and opening browser setup also require a protected recipient and independent Cloudflare path approval.
+    fail_msg: Staging owner setup requires approved database initialization or verified Auth continuation, a reviewed immutable Full image and the sole registered iOS client. Issuing the grant and opening setup also require a protected recipient and independent Cloudflare path approval.
 
 - name: Observe completed browser setup before rewriting the protected runtime settings
   when: owner_setup_requested

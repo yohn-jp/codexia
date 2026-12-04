@@ -5,7 +5,7 @@ run_better_auth_lifecycle() {
   local proxy_context="$build_context/auth-proxy"
   local auth_dir="$fixture_home/.config/codexia-auth"
   local origin=https://codexia-lifecycle-proxy:4443
-  local web=codexia-fixture-web ios=codexia-fixture-ios introspection=codexia-fixture-introspection
+  local ios=codexia-fixture-ios introspection=codexia-fixture-introspection
   local base_image primary_image update_image failed_image launcher_pid owner token proof prior database_before enrollment_file
 
   auth_fixture() {
@@ -53,12 +53,12 @@ run_better_auth_lifecycle() {
     public_proof=$(node - "$checkpoint" "$candidate" "$observation" <<'NODE'
 const assert = require('node:assert/strict');
 const [checkpoint, image, observation] = process.argv.slice(2);
-const [settingsSha256, jwks, schemaIdentity] = observation.trim().split('\n');
-const {keyIds} = JSON.parse(jwks);
+const [settingsSha256, tokenProof, schemaIdentity] = observation.trim().split('\n');
+const proof = JSON.parse(tokenProof);
 assert.match(settingsSha256, /^[a-f0-9]{64}$/);
-assert.ok(Array.isArray(keyIds) && keyIds.length > 0 && keyIds.every(key => typeof key === 'string'));
+assert.equal(proof.opaqueAccessTokenVerified, true);
 assert.match(schemaIdentity, /^[0-9]+:codexia_auth_runtime$/);
-console.log(JSON.stringify({ checkpoint, image, settingsSha256, keyIds, schemaIdentity, ownerSessionVerified: true }));
+console.log(JSON.stringify({ checkpoint, image, settingsSha256, opaqueAccessTokenVerified: true, schemaIdentity, ownerSessionVerified: true }));
 NODE
 )
     append_observation betterAuth "$public_proof"
@@ -150,7 +150,6 @@ DOCKERFILE
   cat >"$tmp/enrollment/bootstrap.env" <<ENV
 CODEXIA_AUTH_BOOTSTRAP_ORIGIN=https://codexia-auth-registration:8443
 CODEXIA_AUTH_BOOTSTRAP_OWNER_OIDC_SUBJECT=codexia-fixture-owner
-CODEXIA_AUTH_BOOTSTRAP_WEB_REDIRECT_URIS=$origin/desktop
 ENV
   chmod 0600 "$tmp/enrollment/bootstrap.env"
   cat > "$tmp/auth-stage.yml" <<YAML
@@ -172,7 +171,7 @@ codexia_public_origin: "$origin"
 codexia_oidc_issuer: "$origin/idp"
 codexia_oidc_client_id: codexia-fixture-client
 codexia_oauth_introspection_client_id: "$introspection"
-codexia_oauth_owner_client_ids: "$web,$ios"
+codexia_oauth_owner_client_ids: "$ios"
 YAML
   sed -e 's/codexia_database_initialization_approved: true/codexia_database_initialization_approved: false/' -e 's/codexia_stage: bootstrap/codexia_stage: auth-runtime/' \
     "$tmp/auth-stage.yml" > "$tmp/auth-stage-unapproved.yml"
@@ -198,12 +197,12 @@ YAML
   fi
   kill -0 "$launcher_pid" || { wait "$launcher_pid"; return 1; }
   auth_fixture register >"$tmp/auth-registration.json"
-  owner=$(node - "$tmp/auth-registration.json" "$web" "$ios" "$introspection" <<'NODE'
+  owner=$(node - "$tmp/auth-registration.json" "$ios" "$introspection" <<'NODE'
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const [file, web, ios, introspection] = process.argv.slice(2);
+const [file, ios, introspection] = process.argv.slice(2);
 const record = JSON.parse(fs.readFileSync(file, 'utf8'));
-assert.deepEqual([record.webClientId, record.iosClientId, record.introspectionClientId], [web, ios, introspection]);
+assert.deepEqual([record.iosClientId, record.introspectionClientId], [ios, introspection]);
 assert.match(record.ownerSubject, /^[a-zA-Z0-9._@:/|+-]+$/);
 process.stdout.write(record.ownerSubject);
 NODE
@@ -223,7 +222,6 @@ NODE
       "$tmp/auth-final.yml" >"$tmp/auth-existing-owner-setup.yml"
     cat >>"$tmp/auth-existing-owner-setup.yml" <<YAML
 codexia_owner_setup_install_intent: true
-codexia_owner_setup_web_redirect_uris: ["$origin/desktop"]
 YAML
     local existing_owner_database existing_owner_runtime
     existing_owner_database=$(observe_auth_database)
@@ -280,13 +278,13 @@ YAML
   # rollback and interruption transitions are proven by the app lane.
   run_deploy auth-primary true '' auth-verified-activation
   seed_database_sentinel
-  auth_fixture authorize "$web" "$owner" >"$tmp/auth-session.json"
+  auth_fixture authorize "$ios" "$owner" >"$tmp/auth-session.json"
   token=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).accessToken' "$tmp/auth-session.json")
   proof=$(observe_auth "$primary_image")
   grep -Eq '^[0-9]+:codexia_auth_runtime$' <<<"$proof"
   observe_runtime better-auth-activation auth-primary
   record_auth better-auth-activation "$primary_image" "$proof"
-  set_state better_auth_activation PASS 'isolated HTTPS registration, discovery and protected owner session verified'
+  set_state better_auth_activation PASS 'isolated HTTPS OIDC sign-in, opaque OAuth grant and protected owner session verified'
 
   prior=$(release_checksums)
   local running_before secrets_before
@@ -309,20 +307,20 @@ YAML
   [[ "$(release_checksums)" == "$prior" && "$(observe_auth "$primary_image")" == "$proof" ]]
   observe_runtime better-auth-same-digest auth-primary
   record_auth better-auth-same-digest "$primary_image" "$proof"
-  set_state better_auth_same_digest PASS 'same release, settings, signing keys, auth schema and owner session'
+  set_state better_auth_same_digest PASS 'same release, settings, auth schema and owner session'
 
   verify_private_backup_socket
   observe_runtime private-backup-socket-restart auth-primary
   activate_fixture_backup_destination
   # Provisioning can outlive a bearer. Refresh the original grant once, then
   # present that exact bearer before the update, after it, and after rollback.
-  token=$(auth_fixture refresh "$web" "$owner" <"$tmp/auth-session.json" | jq -er '.accessToken')
+  token=$(auth_fixture refresh "$ios" "$owner" <"$tmp/auth-session.json" | jq -er '.accessToken')
   [[ "$(observe_auth "$primary_image")" == "$proof" ]]
   run_deploy auth-update false '' auth-compatible-update
   [[ "$(observe_auth "$update_image")" == "$proof" ]]
   observe_runtime better-auth-compatible-update auth-update
   record_auth better-auth-compatible-update "$update_image" "$proof"
-  set_state better_auth_compatible_update PASS 'alternate OCI digest with original signing keys, schema and owner session'
+  set_state better_auth_compatible_update PASS 'alternate OCI digest with the same auth schema and owner session'
 
   prior=$(release_checksums)
   if run_deploy auth-failed false '' auth-failed-candidate; then

@@ -318,7 +318,7 @@ try {
         assert.match(body, /this static reference is not a runtime inventory, CI result, or production API acceptance report/u);
         assert.match(body, /Authentication scheme definitions/u);
         assert.match(body, /BearerAuth[\s\S]*HTTP Bearer/u);
-        assert.match(body, /ApiKeyAuth[\s\S]*__Secure-better-auth\.session_token/u);
+        assert.match(body, /ApiKeyAuth[\s\S]*__Host-codexia\.session_token/u);
         assert.equal(await page.getByRole('button', { name: /Ask AI/u }).count(), 0,
           'Scalar assistant controls must stay disabled for the public contract');
         assert.equal(await page.locator('input[type="password"], input[autocomplete*="password"], input[placeholder*="token" i], input[aria-label*="token" i]').count(), 0,
@@ -328,7 +328,8 @@ try {
         await selectScalarOperation(page, '/api/auth/oauth2/consent-context', 'POST');
         body = await page.locator('body').innerText();
         assert.match(body, /Declared principal:[\s\S]*OWNER-SESSION; same-origin request/u);
-        assert.match(body, /Security deviation:[\s\S]*owner-session cookie/u);
+        // The declared owner-session cookie is the actual scheme now; no security deviation may remain on this operation.
+        assert.doesNotMatch(body, /Security deviation:/u);
         assert.match(body, /401[\s\S]*unauthorized|unauthorized[\s\S]*401/iu);
         assert.match(body, /403[\s\S]*forbidden|forbidden[\s\S]*403/iu);
         await selectScalarOperation(page, '/api/public/projects/{projectId}/modules/publishing/share/{token}/scenes/{sceneId}', 'GET');

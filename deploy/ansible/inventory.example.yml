@@ -40,7 +40,6 @@ all:
         # codexia_owner_setup_approved: true
         # codexia_owner_setup_edge_approved: true
         # codexia_owner_setup_age_recipient: age1<reviewed-owner-public-recipient>
-        # codexia_owner_setup_web_redirect_uris:
         #   - https://codexia.example.invalid/desktop/
         # For legacy first enrollment, stage these three private files on the controller:
         # bootstrap.env, tls.crt and tls.key. Keep the directory configured on
@@ -49,7 +48,7 @@ all:
         codexia_auth_registration_pending: true
         # After enrollment, set pending to false and use the returned internal ID.
         # codexia_oauth_owner_subject: enrolled-owner-id
-        codexia_oauth_owner_client_ids: codexia-web,codexia-ios
+        codexia_oauth_owner_client_ids: codexia-ios
         # Optional after owner enrollment, for separately registered MCP clients.
         # codexia_oauth_mcp_client_ids: approved-mcp-client
         # codexia_oauth_mcp_project_assignments:

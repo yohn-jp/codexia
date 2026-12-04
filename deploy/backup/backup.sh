@@ -252,14 +252,13 @@ SQL
 }
 verify_drill_candidate_api(){
   local candidate="$1" database="$2" history_volume="$3" api_name="$4"
-  local auth_password app_password auth_secret oidc_secret=''
+  local auth_password app_password oidc_secret=''
   local env_file ready=false actual_image database_id network_mode
   [[ "$candidate_api_ready" == true ]] || return 0
   [[ "$(podman inspect --format '{{.HostConfig.NetworkMode}}' "$database")" == none ]] ||
     die 'Restored database must be isolated from all networks before candidate API readiness'
   auth_password="$(cat /proc/sys/kernel/random/uuid | tr -d '-')$(cat /proc/sys/kernel/random/uuid | tr -d '-')"
   app_password="$(cat /proc/sys/kernel/random/uuid | tr -d '-')$(cat /proc/sys/kernel/random/uuid | tr -d '-')"
-  auth_secret="$(cat /proc/sys/kernel/random/uuid | tr -d '-')$(cat /proc/sys/kernel/random/uuid | tr -d '-')"
   if [[ -v runtime_settings[CODEXIA_OIDC_ISSUER] ]]; then
     oidc_secret="$(cat /proc/sys/kernel/random/uuid | tr -d '-')$(cat /proc/sys/kernel/random/uuid | tr -d '-')"
   fi
@@ -270,7 +269,7 @@ verify_drill_candidate_api(){
   printf '%s\n' \
     'CODEXIA_AUTH_MODE=better-auth' \
     "CODEXIA_AUTH_DATABASE_URL=postgres://codexia_auth_runtime:$auth_password@127.0.0.1:5432/codexia" \
-    "CODEXIA_AUTH_SECRET=$auth_secret" \
+    "CODEXIA_AUTH_SECRET=$candidate_auth_secret" \
     "CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET=$candidate_introspection_secret" \
     'CODEXIA_DATABASE_PASSWORD_FILE=/run/secrets/app-password' \
     'CODEXIA_DATABASE_USER=codexia' \
@@ -363,8 +362,8 @@ case "${1:-}" in
     backup_artifact "$2" "$3" "${10:-}"
     ;;
   drill)
-    [[ ( $# == 4 || $# == 8 || $# == 13 ) && "$4" == --approved && "$2" == /* && -d "$2" && ! -L "$2" && "$3" == /* && -f "$3" && ! -L "$3" && -r "$3" ]] ||
-      die 'Usage: drill /absolute/backup/directory /absolute/private/age-identity --approved [--candidate-full-image IMAGE@sha256:DIGEST --candidate-ledger sha256:DIGEST [--candidate-api-ready --candidate-runtime-settings /absolute/private/runtime.env --candidate-introspection-secret-file /absolute/private/secret]]'
+    [[ ( $# == 4 || $# == 8 || $# == 15 ) && "$4" == --approved && "$2" == /* && -d "$2" && ! -L "$2" && "$3" == /* && -f "$3" && ! -L "$3" && -r "$3" ]] ||
+      die 'Usage: drill /absolute/backup/directory /absolute/private/age-identity --approved [--candidate-full-image IMAGE@sha256:DIGEST --candidate-ledger sha256:DIGEST [--candidate-api-ready --candidate-runtime-settings /absolute/private/runtime.env --candidate-introspection-secret-file /absolute/private/secret --candidate-auth-secret-file /absolute/private/auth-secret]]'
     candidate=; ledger=; candidate_api_ready=false; candidate_runtime_settings=
     if [[ $# -ge 8 ]]; then
       [[ "$5" == --candidate-full-image && "${CODEXIA_IMAGE_REPOSITORY:-}" =~ ^ghcr\.io/[a-z0-9][a-z0-9-]*/codexia-backend$ &&
@@ -374,10 +373,11 @@ case "${1:-}" in
       [[ "$7" == --candidate-ledger && "$8" =~ ^sha256:[a-f0-9]{64}$ ]] || die 'Use a digest-pinned candidate migration ledger'
       ledger="$8"
     fi
-    if [[ $# == 13 ]]; then
+    if [[ $# == 15 ]]; then
       [[ "$9" == --candidate-api-ready && "${10}" == --candidate-runtime-settings &&
-         "${11}" == /* && "${12}" == --candidate-introspection-secret-file && "${13}" == /* ]] ||
-        die 'Candidate API readiness requires private immutable runtime settings and introspection secret files'
+         "${11}" == /* && "${12}" == --candidate-introspection-secret-file && "${13}" == /* &&
+         "${14}" == --candidate-auth-secret-file && "${15}" == /* ]] ||
+        die 'Candidate API readiness requires private immutable runtime settings, introspection secret and protected root auth secret files'
       candidate_api_ready=true
       candidate_runtime_settings="${11}"
       [[ -f "$candidate_runtime_settings" && ! -L "$candidate_runtime_settings" && -r "$candidate_runtime_settings" ]] ||
@@ -424,6 +424,18 @@ case "${1:-}" in
       candidate_introspection_secret="$(cat -- "$candidate_introspection_secret_file")"
       [[ "$candidate_introspection_secret" =~ ^[A-Za-z0-9._~+-]{32,512}$ ]] ||
         die 'Candidate introspection secret has an invalid format'
+      # The restored client secrets are encrypted under a key derived from the protected root
+      # auth secret. The drill must use that same value; it never rotates or re-seals it.
+      candidate_auth_secret_file="${15}"
+      [[ -f "$candidate_auth_secret_file" && ! -L "$candidate_auth_secret_file" && -r "$candidate_auth_secret_file" ]] ||
+        die 'Candidate root auth secret must be a readable private regular file'
+      auth_secret_mode="$(stat -Lc '%a' -- "$candidate_auth_secret_file")"
+      auth_secret_owner="$(stat -Lc '%u' -- "$candidate_auth_secret_file")"
+      [[ ( "$auth_secret_mode" == 400 || "$auth_secret_mode" == 600 ) && "$auth_secret_owner" == "$(id -u)" ]] ||
+        die 'Candidate root auth secret must be owned by the recovery user and mode 0400 or 0600'
+      candidate_auth_secret="$(cat -- "$candidate_auth_secret_file")"
+      [[ "$candidate_auth_secret" =~ ^[!-~]{32,512}$ ]] ||
+        die 'Candidate root auth secret has an invalid format'
     fi
     backup_directory "$2" read
     identity_mode="$(stat -Lc '%a' -- "$3")"

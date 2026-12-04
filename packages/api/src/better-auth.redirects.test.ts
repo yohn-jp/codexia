@@ -27,7 +27,7 @@ test('deployed Better Auth client verification rejects changed or extra OAuth ca
     grantTypes: ['authorization_code', 'refresh_token'],
     responseTypes: ['code'],
     requirePKCE: true,
-    scopes: ['openid', 'codexia:api'],
+    scopes: ['codexia:api'],
     redirectUris,
   });
   const clients: Record<string, Record<string, unknown>> = {

@@ -93,20 +93,20 @@ test('frontend deploy rechecks producer artifact, exact main source and deployed
   assert.equal(verifyArtifact.env.CODEXIA_FRONTEND_CERTIFIED_VERIFY_RUN_ID,'${{ needs.source.outputs.verify-run-id }}');
 });
 
-test('the same public Web OAuth settings govern promotion, fallback builds, and deployed artifact checks',()=>{
+test('the same protected deployment identity governs frontend publication and deployed artifact checks',()=>{
   for (const name of ['preflight', 'build', 'deploy', 'initial-frontend']) {
     const { steps } = workflow.jobs[name];
     const profile = steps.findIndex(step => step.run === 'node scripts/deployment/bootstrap/public-env.mjs');
     assert.ok(profile > steps.findIndex(step => step.uses?.startsWith('actions/checkout@')));
     const consumer = steps.findIndex(step => /select-promotion|pnpm run build:frontend|scripts\/verification\/artifacts\/frontend.mjs|preflight\/run.mjs candidate/u.test(step.run));
     assert.ok(consumer > profile, name);
-    assert.doesNotMatch(JSON.stringify(steps), /vars\.VITE_CODEXIA_/u);
+    assert.doesNotMatch(JSON.stringify(steps), /VITE_CODEXIA_OAUTH/u);
   }
   const staticAcceptance = workflow.jobs.build.steps.find(step => step.run?.includes('oauth-static-smoke.mjs'));
   assert.ok(staticAcceptance);
   assert.equal(staticAcceptance.if, undefined);
   for (const path of ['deploy/product-contract.json', 'scripts/deployment/bootstrap/public-env.mjs',
-    'scripts/build/frontend/oauth-config.mjs', 'scripts/build/frontend/oauth-config.test.mjs']) {
+    'scripts/build/frontend/build.mjs']) {
     assert.ok(workflow.on.pull_request.paths.includes(path), path);
   }
 });
