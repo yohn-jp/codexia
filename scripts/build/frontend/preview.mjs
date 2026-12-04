@@ -204,7 +204,8 @@ async function captureScreenshots(fixture, { project, scene }, signInAuthorBrows
       try {
         const page = await context.newPage();
         const route = `/${mode}/projects/${project.id}/scenes/${scene.id}`;
-        const accessToken = await signInAuthorBrowser(page, fixture, mode, { path: route });
+        await signInAuthorBrowser(page, fixture, mode, { path: route });
+        const accessToken = await fixture.issueOwnerAccessToken();
         await page.getByRole('textbox', { name: '本文', exact: true }).waitFor({ timeout: 20_000 });
         await page.getByRole('heading', { name: scene.title, exact: true }).waitFor({ timeout: 20_000 });
         await page.evaluate(() => document.fonts.ready);
