@@ -114,6 +114,7 @@ STATEMENT: >>>
 
 | 用途 | 選定済みパッケージ／初期基準版 | 適用対象／責務 | バージョン・互換性制約 |
 | --- | --- | --- | --- |
+| 開発エージェントのCLI出力削減 | [RTK OSS](https://github.com/rtk-ai/rtk) `1.3.0` | クラウド共通開発setup専用・Apache-2.0 | 公式安定版と配布checksumを固定し、原文取得・通常コマンドを維持する。更新時はcold/warm・別shell・失敗時の継続を検証する |
 | 信頼境界を越えるZIP読取 | [`@zip.js/zip.js`](https://gildas-lormeau.github.io/zip.js/) `2.25.1` | `scripts/ci/evidence/download-artifacts.mjs`の独自ZIP構文解析を置換する対象 | CIはNode.js 24系。厳格モード、ストリーミング出力・容量上限、パス／リンク検査が必須 |
 | API・MCP・外部データの実行時検証 | [`zod`](https://zod.dev/) `4.6.7` | API、MCP、Assistant等の境界検証の正本。手動検査の統一対象 | Zod 4はTypeScript 5.5以上で検証されている。`strict`設定・Core-only依存閉包を維持 |
 | Desktop WebのHTTP契約生成 | [`orval`](https://orval.dev/) `8.51.0` | TypeSpec由来のOpenAPI 3.1からfetch clientとZod DTOを生成するappの開発依存 | 生成器をlockfileで固定し、更新時にOpenAPI照合、決定的な再生成、アプリの型検査と応答検証を確認 |
