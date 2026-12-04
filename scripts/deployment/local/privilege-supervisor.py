@@ -105,10 +105,13 @@ class Lease:
         finally:
             os.unlink(name)
 
+    def expired(self):
+        return self.monotonic() >= self.deadline or self.clock() >= self.expires
+
     def release(self):
         if self.identity is None:
             raise RuntimeError("未付与の sudo lease")
-        within = self.monotonic() < self.deadline and self.clock() < self.expires
+        within = not self.expired()
         if self._identity() != self.identity:
             raise RuntimeError("sudoers の identity が変化。無断撤去しない")
         self.policy.unlink()
@@ -153,7 +156,12 @@ def supervise(args, lease, *, launch=subprocess.Popen, confirm=approve):
         os.close(res_r)
         res_r = None
         used = set()
+        timed_out = False
         while child.poll() is None:
+            if lease.identity is not None and lease.expired():
+                lease.release()
+                timed_out = True
+                print("sudo lease: 期限超過・撤去確認済み（後続処理禁止）", file=sys.stderr, flush=True)
             if not select.select([req_r], [], [], 0.25)[0]:
                 continue
             request = os.read(req_r, 1)
@@ -161,7 +169,7 @@ def supervise(args, lease, *, launch=subprocess.Popen, confirm=approve):
                 # A clean child closes its pipe just before waitpid observes exit.
                 child.wait(timeout=2)
                 break
-            if request in STAGES and request not in used and lease.identity is None and not stopped:
+            if request in STAGES and request not in used and lease.identity is None and not stopped and not timed_out:
                 used.add(request)
                 if confirm(STAGES[request], child, lambda: stopped) and child.poll() is None and not stopped:
                     lease.acquire()
@@ -169,10 +177,13 @@ def supervise(args, lease, *, launch=subprocess.Popen, confirm=approve):
                     os.write(res_w, b"Y")
                 else:
                     os.write(res_w, b"N")
+            elif request == b"R" and timed_out:
+                os.write(res_w, b"N")
             elif request == b"R" and lease.identity is not None:
                 elapsed = TTL_SECONDS - (lease.deadline - lease.monotonic())
                 within = lease.release()
                 print(f"sudo lease: 撤去確認済み（{elapsed:.1f}秒、期限内={within}）", file=sys.stderr, flush=True)
+                timed_out = not within
                 os.write(res_w, b"Y" if within else b"N")
             else:
                 raise RuntimeError("不正な sudo lease 要求")
@@ -181,6 +192,9 @@ def supervise(args, lease, *, launch=subprocess.Popen, confirm=approve):
             child.send_signal(signal.SIGTERM)
             raise RuntimeError("sudo lease 経路が切断")
         status = child.returncode if child.returncode >= 0 else 128 - child.returncode
+        if status == 0 and (timed_out or lease.identity is not None):
+            print("sudo lease: 完了未確認", file=sys.stderr)
+            status = 3
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
         print(f"sudo lease: UNKNOWN — {error}", file=sys.stderr)
         if child is not None and child.poll() is None:

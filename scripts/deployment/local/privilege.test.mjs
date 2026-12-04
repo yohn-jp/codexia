@@ -100,11 +100,13 @@ for stage in (b"B", b"C"):
     assert policy.exists()
     if sys.argv[2] == "crash":
         os._exit(7)
+    if sys.argv[2] == "unacknowledged":
+        os._exit(0)
     os.write(req, b"R")
     assert os.read(res, 1) == b"Y"
     assert not policy.exists()
 """
-    for kind, expected in (("normal", 0), ("crash", 7)):
+    for kind, expected in (("normal", 0), ("crash", 7), ("unacknowledged", 3)):
         def launch(_args, **kwargs):
             return subprocess.Popen([sys.executable, "-I", "-c", code, str(policy), kind],
                                     env=kwargs["env"], pass_fds=kwargs["pass_fds"])
@@ -117,5 +119,32 @@ for stage in (b"B", b"C"):
         assert not policy.exists()
         assert confirmed == (["bootstrap", "connector"] if kind == "normal" else ["bootstrap"])
 `, file], { encoding: 'utf8', timeout: 15_000 });
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('the real Node client completes both stage leases through the supervisor pipes', () => {
+  const file = fileURLToPath(new URL('./privilege-supervisor.py', import.meta.url));
+  const client = fileURLToPath(new URL('./privilege.mjs', import.meta.url));
+  const result = spawnSync('python3', ['-I', '-c', `
+import json, os, pathlib, runpy, subprocess, sys, tempfile
+m = runpy.run_path(sys.argv[1])
+with tempfile.TemporaryDirectory() as root:
+    policy = pathlib.Path(root) / "policy"
+    lease = m["Lease"](policy, check=policy.exists, verify=lambda path: None, owner=os.getuid())
+    code = "import { withStagePrivilege } from " + json.dumps(pathlib.Path(sys.argv[2]).as_uri()) + ";"
+    code += "import assert from 'node:assert/strict'; import fs from 'node:fs'; const policy = " + json.dumps(str(policy)) + ";"
+    code += """
+for (const stage of ['bootstrap','connector']) {
+  assert.equal(fs.existsSync(policy), false);
+  await withStagePrivilege(stage, async () => assert.equal(fs.existsSync(policy), true));
+  assert.equal(fs.existsSync(policy), false);
+}
+"""
+    def launch(_args, **kwargs):
+        return subprocess.Popen([sys.argv[3], "--input-type=module", "-e", code],
+                                env=kwargs["env"], pass_fds=kwargs["pass_fds"])
+    assert m["supervise"]([], lease, launch=launch, confirm=lambda *_: True) == 0
+    assert not policy.exists()
+`, file, client, process.execPath], { encoding: 'utf8', timeout: 15_000 });
   assert.equal(result.status, 0, result.stderr);
 });
