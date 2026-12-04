@@ -35,6 +35,8 @@ Follow the [PR and commit conventions](CONTRIBUTING.md#pull-requests-and-commits
 
 ## Validation
 
+For Codex/Claude managed cloud checks, run commands through `bash scripts/dev/exec.sh <command> [args...]` so the exact Verify Node and packageManager pnpm are used even when the tool shell inherits an obsolete PATH. Do not claim environment readiness from setup output alone; a missing or mismatched toolchain stops verification.
+
 In the prepared cloud development environment, prefer the optional RTK OSS for verbose exploratory commands (e.g. `rtk git status`, `rtk pnpm list`, `rtk test pnpm test`); if unavailable, run the original commands. Read canonical specifications, review diffs, machine-readable output, failure details and formal verification evidence unfiltered. Do not rerun side-effecting commands solely to recover raw output. Use `rtk gain` to inspect estimated output savings. See [cloud development](docs/verification/CLOUD-DEVELOPMENT.sdoc).
 
 Use `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test`, `pnpm build`, and `pnpm audit:core` as applicable. Follow [verification](docs/verification/VERIFICATION-REFERENCE.sdoc) for test-source/safety, browser, integration, and OCI checks when affected. Report checks actually executed; never treat pending or unavailable checks as passed. Verification does not publish or deploy; only the gated release workflow publishes. Follow [documentation rules](CONTRIBUTING.md#documentation).

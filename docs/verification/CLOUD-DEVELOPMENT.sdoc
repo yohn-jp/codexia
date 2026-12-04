@@ -81,7 +81,7 @@ TITLE: 開発時の検証と追加サービス
 [TEXT]
 MID: 9e92afa98b22fc2256a3eddf87b032d0
 STATEMENT: >>>
-通常のセッションは準備済みのNode/pnpmでAGENTS.mdの検証コマンドを実行する。新規シェルで環境が引き継がれない場合は `source "$HOME/.local/share/codexia-dev/env.sh"` を使用する。branch切替やlockfile変更後は `bash scripts/dev/setup.sh` で再照合する。エージェントが独自にNodeの版を選択したりlockfileを更新したりしない。
+通常のセッションは準備済みのNode/pnpmでAGENTS.mdの検証コマンドを実行する。Cloudのコマンド実行プロセスでPATHが引き継がれる保証はないため、検証・監査コマンドは `bash scripts/dev/exec.sh pnpm test` のように共通入口から実行する。この入口は既存 `env.sh` を読み込み、Verifyの固定NodeとpackageManagerのpnpmを照合してから同じ引数でコマンドを実行する。未準備・不一致の場合はテストを開始せず理由付きで停止する。新規シェルで環境が引き継がれない場合は `source "$HOME/.local/share/codexia-dev/env.sh"` を使用する。branch切替やlockfile変更後は `bash scripts/dev/setup.sh` で再照合する。エージェントが独自にNodeの版を選択したりlockfileを更新したりしない。
 
 RTKが利用できる場合は `rtk git status`、`rtk pnpm list`、`rtk test pnpm test` 等を探索・日常検証の出力削減に使う。仕様、レビュー対象diff、機械可読出力、失敗原因、正式な検証証拠は原文を用いる。失敗した副作用のある処理を圧縮の解除だけを目的に再実行しない。`rtk gain` は推定出力削減量の観測に使用し、総消費トークンの実測とは区別する。RTKのHook登録、API Proxy、MCP、独自フィルターは導入しない。`RTK_TELEMETRY=off` を設定する。
 
@@ -98,7 +98,7 @@ DB、Auth、Browser、Web OAuth用URLは分離される。ブラウザーDBは�
 
 ブラウザー検証が必要な場合は `pnpm exec playwright install chromium` を使用し、OS依存の不足は利用可能な権限と既存検証手順で解消する。対話的Core previewは `pnpm ui:preview --profile core --port 3000 --no-capture` を使用する。既存previewが同じtaskのものか、health、正規認証を確認する。再起動前に停止し、preview DBは使い捨てとする。認証を無効化せず、本番DBを使用しない。
 
-受入: Node 22相当または未導入の開発ホストから固定Node/pnpmへ収束すること、再実行、別shell、branch/lockfile変更、checksum異常・導入失敗の非0、tracked lockfile不変を確認する。実パッケージ導入とキャッシュのcold/warm計測はそれぞれのホストで行う。Docker/Compose、必要なDB接続、実ブラウザーと正規ログインは該当する検証を行う場合に確認する。RTKはcold/warm、別shellへのPATH反映、checksum異常時の非導入と通常setup継続、`rtk git status`・`rtk gain` の動作を確認する。fixture成功だけでClaude/Codex実環境の合格を主張しない。
+受入: Node 22相当または未導入の開発ホストから固定Node/pnpmへ収束すること、再実行、別shell、branch/lockfile変更、checksum異常・導入失敗の非0、tracked lockfile不変を確認する。実パッケージ導入とキャッシュのcold/warm計測はそれぞれのホストで行う。Docker/Compose、必要なDB接続、実ブラウザーと正規ログインは該当する検証を行う場合に確認する。RTKはcold/warm、別shellへのPATH反映、checksum異常時の非導入と通常setup継続、`rtk git status`・`rtk gain` の動作を確認する。Cloudの新規独立シェルが旧版Node/pnpmを持つ場合も `exec.sh` を通したコマンドが正規固定版を使用することを検証する。ロックの排他検証ではLinux PID名前空間によって `/proc/locks` が空の場合にも保持プロセス自身の `/proc/<pid>/fdinfo` の同一記述子から排他FLOCKを確認する。fixture成功だけでClaude/Codex実環境の合格を主張しない。
 <<<
 
 [[/SECTION]]

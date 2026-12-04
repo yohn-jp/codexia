@@ -52,23 +52,34 @@ def main(argv):
         fail("The declared lock holder is not an ancestor of this process")
     # The engine keeps the lock's open file description under an arbitrary number (children receive it as 9).
     found = False
+    held_via_fdinfo = False
+    needle = f"{os.major(info.st_dev):02x}:{os.minor(info.st_dev):02x}:{info.st_ino}"
     try:
         for name in os.listdir(f"/proc/{holder}/fd"):
             try:
                 held = os.stat(f"/proc/{holder}/fd/{name}")
             except OSError:
                 continue
-            if (held.st_dev, held.st_ino) == (info.st_dev, info.st_ino):
-                found = True
-                break
+            if (held.st_dev, held.st_ino) != (info.st_dev, info.st_ino):
+                continue
+            found = True
+            # /proc/locks can be namespace-filtered. fdinfo describes the exact open
+            # file description retained by this verified ancestor, not a global guess.
+            try:
+                with open(f"/proc/{holder}/fdinfo/{name}", encoding="utf-8") as fdinfo:
+                    if any(line.startswith("lock:") and "FLOCK" in line and "WRITE" in line and needle in line
+                           for line in fdinfo):
+                        held_via_fdinfo = True
+            except OSError:
+                pass
     except OSError:
         fail("The declared lock holder cannot be inspected")
     if not found:
         fail("The declared holder does not hold the host lock descriptor")
-    needle = f"{os.major(info.st_dev):02x}:{os.minor(info.st_dev):02x}:{info.st_ino}"
     with open("/proc/locks", encoding="utf-8") as locks:
-        if not any("FLOCK" in line and "WRITE" in line and needle in line for line in locks):
-            fail("The host lock is not held")
+        visible_in_proc_locks = any("FLOCK" in line and "WRITE" in line and needle in line for line in locks)
+    if not (held_via_fdinfo or visible_in_proc_locks):
+        fail("The host lock is not held")
     print("host lock held by the common engine")
 
 
