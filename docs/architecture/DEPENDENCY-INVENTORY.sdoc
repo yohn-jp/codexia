@@ -14,11 +14,11 @@ MID: 0d65e73cc7c014d75715339afeedbd78
 STATEMENT: >>>
 **採用済みの正規配備依存:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] に従い、専用VM上のNode.js/TypeScript Bootstrap、公式Cloudflare `cf`、OpenTofuとCloudflare ProviderをPhase A〜Eで正規実装として採用した。旧Go製CLIとそのGo直接依存・開発ツール・自動Releaseの欄はPhase Eで撤去済みであり、Go toolchain・`go.mod`・`go.sum`はリポジトリに存在しない。ソースで固定した版と実行環境の整合条件は末尾の「ローカルBootstrap・OpenTofu依存」に記録する。これらの固定・モック検証と、Ubuntu 26.04/実Cloudflare上のPhase F受入は区別し、未受入を正式運用適格と扱わない。
 
-**種別: 維持管理する依存台帳。** [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 外部ライブラリ選定規約]の補助文書。実際のインストール版・integrityの機械的正本は各`package.json`、`pnpm-lock.yaml`、Nativeの`package-lock.json`、SwiftPM指定、Ansible要件、Actions参照およびOCI digestであり、本書は採用理由・例外・更新時の検証責務を管理する。設計の正本は[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム設計]と[LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 選定規約]。依存宣言が変更されるPRは本台帳も更新し、実装／設計のずれを放置しない。
+**種別: 維持管理する依存台帳。** [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 外部ライブラリ選定規約]の補助文書。実際のインストール版・integrityの機械的正本は各`package.json`、`pnpm-lock.yaml`、独立ツール用の`pnpm-lock.yaml`、SwiftPM指定、Ansible要件、Actions参照およびOCI digestであり、本書は採用理由・例外・更新時の検証責務を管理する。設計の正本は[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム設計]と[LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 選定規約]。依存宣言が変更されるPRは本台帳も更新し、実装／設計のずれを放置しない。
 
-以下の値は**直接依存のマニフェスト指定**であり、npmレジストリの最新安定版とは限らない。`^`と`~`はSemVer範囲指定、数値のみはマニフェストの厳密指定である。いずれもlockfileは実際の依存ツリーを固定する。`workspace:*`、`file:`、推移依存は下表の外で管理する。検査対象には`edge/frontend`の独立したnpm lockfile、SwiftPM、Python、GitHub Actions、OCIも含める。
+以下の値は**直接依存のマニフェスト指定**であり、npmレジストリの最新安定版とは限らない。`^`と`~`はSemVer範囲指定、数値のみはマニフェストの厳密指定である。いずれもlockfileは実際の依存ツリーを固定する。`workspace:*`、`file:`、推移依存は下表の外で管理する。検査対象には`edge/frontend`の独立したpnpm lockfile、SwiftPM、Python、GitHub Actions、OCIも含める。
 
-pnpmワークスペースで共有する直接依存は、各manifestの`catalog:production`／`catalog:development`が`pnpm-workspace.yaml`の`catalogs`に指定した版を参照する。下表の版・範囲はCatalog参照時もその解決前の宣言値を示す。**実行時／開発時の実際の依存分類は各package.jsonの`dependencies`／`devDependencies`で決まり、Catalog名だけでは本番配布から除外されない。** 独立したnpmまたはpnpm workspaceのlockfileは別途管理する。
+pnpmワークスペースで共有する直接依存は、各manifestの`catalog:production`／`catalog:development`が`pnpm-workspace.yaml`の`catalogs`に指定した版を参照する。下表の版・範囲はCatalog参照時もその解決前の宣言値を示す。**実行時／開発時の実際の依存分類は各package.jsonの`dependencies`／`devDependencies`で決まり、Catalog名だけでは本番配布から除外されない。** 独立pnpm workspaceのlockfileは別途管理する。
 <<<
 
 [[SECTION]]
@@ -59,7 +59,7 @@ STATEMENT: >>>
 | パッケージ | 直接依存宣言 | 所有・用途 | 判定／理由 |
 | --- | --- | --- | --- |
 | `@playwright/test` | `1.65.1` | root・ブラウザーE2E | **連動**: CIのブラウザーイメージとPlaywrightバージョン、ブラウザー実体を一致させる |
-| `playwright-core` | `1.65.1` | edge/product-site・公開静的サイトのブラウザー検証専用 | **連動**: rootのPlaywrightと一致させる。独立npm lockfileで固定し、公開資産に含めない |
+| `playwright-core` | `1.65.1` | edge/product-site・公開静的サイトのブラウザー検証専用 | **連動**: rootのPlaywrightと一致させる。独立ppnpm lockfileで固定し、公開資産に含めない |
 | `@types/node` | `^24.19.2` | root・Node型 | **連動**: 現行実行Node 24系。26系への変更で型検査に失敗したため独立更新しない |
 | `@types/react` | `^19.3.3` | root/app・React型 | **連動**: React 19の型とランタイムを一緒に検証 |
 | `@types/react-dom` | `^19.3.0` | root/app・React DOM型 | **連動**: React DOM 19と合わせる |
@@ -74,8 +74,8 @@ STATEMENT: >>>
 | `@typespec/http` | `1.18.0` | `packages/http-contract`・HTTP method/path/parameter binding | **連動**: compilerとOpenAPI3 emitterに同期 |
 | `@typespec/openapi` | `1.18.0` | `packages/http-contract`・OpenAPI metadata decorators | **連動**: compiler/http/emitterと同期 |
 | `@typespec/openapi3` | `1.18.0` | `packages/http-contract`・OpenAPI 3.1.0 emitter | **連動**: compiler/http/openapi librariesと同一releaseで更新 |
-| `@modelcontextprotocol/conformance` | `0.2.0-alpha.12` | `tests/conformance/mcp`・公式MCP適合性CLI | **契約検証用**: `--requirements 2026-07-28` を提供する公式版をnpm lockfileで固定し、更新時に必須シナリオの選択と失敗判定を検証する |
-| `@modelcontextprotocol/inspector` | `2.16.0` | `tests/conformance/mcp`・公式MCP Inspector CLI | **更新保留**: 最新2.17.0。独立npm lockfileとHTTP/stdioのツール一覧・呼び出し・エラー応答を同時検証する |
+| `@modelcontextprotocol/conformance` | `0.2.0-alpha.12` | `tests/conformance/mcp`・公式MCP適合性CLI | **契約検証用**: `--requirements 2026-07-28` を提供する公式版をpnpm lockfileで固定し、更新時に必須シナリオの選択と失敗判定を検証する |
+| `@modelcontextprotocol/inspector` | `2.16.0` | `tests/conformance/mcp`・公式MCP Inspector CLI | **更新保留**: 最新2.17.0。独立pnpm lockfileとHTTP/stdioのツール一覧・呼び出し・エラー応答を同時検証する |
 <<<
 
 [[/SECTION]]
@@ -146,12 +146,12 @@ TITLE: Pages用の設計ビューと静的APIドキュメント
 MID: 5a9a129ca6f0141d4a4db522bb4b80fa
 STATEMENT: >>>
 以下はRepository Audit Pagesの生成時だけ使う隔離npmパッケージである。
-製品のDesktop WebやAPI runtimeから分離し、各生成器のnpm lockfileで推移依存まで固定する。
+製品のDesktop WebやAPI runtimeから分離し、各生成器のpnpm lockfileで推移依存まで固定する。
 
 | パッケージ | 直接依存宣言 | 所有・用途 | 判定／理由 |
 | --- | --- | --- | --- |
 | `likec4` | `1.61.0` | `scripts/architecture`・構造モデル検証と Web Component 生成 | **更新保留**: 最新1.61.1。独立pnpm lockfile再生成とAtlas構造ビューの検証が必要。MIT・自己ホストを維持 |
-| `@scalar/api-reference` | `1.83.0` | `scripts/pages-api`・TypeSpec由来OpenAPI 3.1の静的表示 | **更新保留**: 最新1.85.0。独立npm lockfileと生成ページを同時更新し、Try It／認証入力／外部fetch禁止をChromiumで再確認。MIT・API serverなしを維持 |
+| `@scalar/api-reference` | `1.83.0` | `scripts/pages-api`・TypeSpec由来OpenAPI 3.1の静的表示 | **更新保留**: 最新1.85.0。独立pnpm lockfileと生成ページを同時更新し、Try It／認証入力／外部fetch禁止をChromiumで再確認。MIT・API serverなしを維持 |
 | `esbuild` | `0.28.2` | `scripts/pages-api`・ScalarのローカルJS/CSS bundle | **連動**: Pages生成だけで使用し、Scalarと一緒にlockを固定 |
 <<<
 
@@ -223,7 +223,7 @@ MID: 6770277bef8aa1c9ac5153050b913c1a
 STATEMENT: >>>
 | パッケージ | 直接依存宣言 | 所有・用途 | 判定／理由 |
 | --- | --- | --- | --- |
-| `wrangler` | `4.169.1` | edge/frontend・Workers | **要検証**: 独立npm lockfileとWorkers build/preview、公開設定の契約を更新時に検証 |
+| `wrangler` | `4.169.1` | edge/frontend・Workers | **要検証**: 独立pnpm lockfileとWorkers build/preview、公開設定の契約を更新時に検証 |
 <<<
 
 [[/SECTION]]

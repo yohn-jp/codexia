@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { closeSync, constants as fsConstants, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import { readApprovedOpenapi } from '../../packages/http-contract/scripts/approved-openapi.mjs';
 import { containsCredentialPattern } from './publication-policy.mjs';
 import { verifyDocsMarkdown } from './export.mjs';
@@ -15,6 +16,7 @@ import { LIKEC4_PUBLIC_BUNDLE, LIKEC4_PUBLIC_LICENSE } from '../architecture/web
 import { inspectUxArtifact } from './ux-artifact.mjs';
 
 const self = fileURLToPath(import.meta.url);
+const YAML = createRequire(new URL('../../packages/http-contract/package.json', import.meta.url))('yaml');
 const CANONICAL_ORIGIN = 'https://yohn-jp.github.io/codexia';
 const MAX_SITE_BYTES = 900 * 1024 * 1024;
 const SHA = /^[a-f0-9]{40}$/u;
@@ -537,7 +539,7 @@ function verifyScalar(site,sourceSha) {
   const routes=execFileSync('git',['show',`${sourceSha}:packages/http-contract/test/fixtures/admitted-routes.json`]);
   const contractPackageBytes=execFileSync('git',['show',`${sourceSha}:packages/http-contract/package.json`]);
   const pnpmLock=execFileSync('git',['show',`${sourceSha}:pnpm-lock.yaml`]);
-  const lock=execFileSync('git',['show',`${sourceSha}:scripts/pages-api/package-lock.json`]);
+  const lock=execFileSync('git',['show',`${sourceSha}:scripts/pages-api/pnpm-lock.yaml`]);
   const admitted=JSON.parse(routes.toString('utf8'));
   const routeStates=Object.fromEntries([
     ...admitted.current.map(value=>[value.slice(0,value.indexOf(' ')).toLowerCase()+' '+value.slice(value.indexOf(' ')+1), 'current']),
@@ -556,16 +558,17 @@ function verifyScalar(site,sourceSha) {
   const expectedTypeSpecVersions=Object.fromEntries(['@typespec/compiler','@typespec/http','@typespec/openapi','@typespec/openapi3'].map(name=>[name,contractPackage.devDependencies?.[name]]));
   assert.deepEqual(manifest.typeSpec?.versions,expectedTypeSpecVersions,'Scalar TypeSpec versions differ from the source package');
   for (const [name,version] of Object.entries(expectedTypeSpecVersions)) assert.ok(pnpmLock.toString('utf8').includes(`'${name}@${version}'`),`TypeSpec lock is missing ${name}@${version}`);
-  const lockData=JSON.parse(lock.toString('utf8'));
-  const scalarPackage=lockData.packages?.['node_modules/@scalar/api-reference'];
-  assert.equal(scalarPackage?.version,'1.83.0','Scalar lock version mismatch');
+  const lockData=YAML.parse(lock.toString('utf8'));
+  const scalarPackage=lockData.packages?.['@scalar/api-reference@1.83.0'];
+  assert.equal(lockData.importers?.['.']?.devDependencies?.['@scalar/api-reference']?.specifier,'1.83.0','Scalar pnpm importer version mismatch');
+  assert.ok(scalarPackage?.resolution?.integrity,'Scalar pnpm package is not integrity pinned');
   assert.equal(manifest.generator?.name,'@scalar/api-reference','Scalar generator identity mismatch');
   assert.equal(manifest.generator?.version,'1.83.0','Scalar generator version mismatch');
-  assert.equal(manifest.generator?.npmIntegrity,scalarPackage.integrity,'Scalar package integrity mismatch');
-  assert.equal(manifest.generator?.lockPath,'scripts/pages-api/package-lock.json','Scalar lock path mismatch');
+  assert.equal(manifest.generator?.integrity,scalarPackage.resolution.integrity,'Scalar package integrity mismatch');
+  assert.equal(manifest.generator?.lockPath,'scripts/pages-api/pnpm-lock.yaml','Scalar lock path mismatch');
   assert.equal(manifest.generator?.lockSha256,sha256(lock),'Scalar lock digest mismatch');
   assert.equal(manifest.input?.sha256,sha256(source),'Scalar source contract digest mismatch');
-  assert.ok(manifest.buildTool?.name==='esbuild' && manifest.buildTool?.version===lockData.packages?.['node_modules/esbuild']?.version,'Scalar bundler does not match lockfile');
+  assert.ok(manifest.buildTool?.name==='esbuild' && manifest.buildTool?.version===(lockData.importers?.['.']?.devDependencies?.esbuild?.version === '0.28.2' && lockData.packages?.['esbuild@0.28.2'] ? '0.28.2' : undefined),'Scalar bundler does not match lockfile');
   assert.ok(!Number.isNaN(Date.parse(manifest.generatedAt)),'Scalar generation timestamp is invalid');
   assert.deepEqual(readdirSync(directory).sort(),['THIRD_PARTY_NOTICES.txt','codexia.openapi.yaml','index.html','manifest.json','scalar-reference.css','scalar-reference.js'],'Unexpected Scalar artifact output');
   const names=verifyOutputs(directory,manifest.outputs,name=>['THIRD_PARTY_NOTICES.txt','codexia.openapi.yaml','index.html','scalar-reference.css','scalar-reference.js'].includes(name));

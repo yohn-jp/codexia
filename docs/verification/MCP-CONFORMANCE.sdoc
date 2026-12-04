@@ -29,7 +29,7 @@ MID: 81263cd25da60303188835a9e800cef6
 STATEMENT: >>>
 ```sh
 pnpm --filter @codexia/api... build
-npm ci --prefix tests/conformance/mcp --ignore-scripts --no-audit --no-fund
+corepack pnpm@12.21.0 --dir tests/conformance/mcp install --frozen-lockfile --ignore-scripts
 ```
 
 Create a dedicated disposable database named `codexia_perf_mcp_conformance` on a loopback PostgreSQL server, then run:
