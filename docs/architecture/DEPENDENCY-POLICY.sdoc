@@ -299,7 +299,7 @@ TITLE: 6. Renovate更新制御（機械読込の正本）
 [TEXT]
 MID: 349ea84c87de4f63a637729d4b918f2a
 STATEMENT: >>>
-Renovateは最新版の検出と変更PR作成を担当し、採用判断・実行時受入・マージ認定を代行しない。下記は`renovate.json`の唯一の入力であり、`scripts/verification/dependencies/renovate-policy.mjs --check` が一致を確認する。すべての直接依存に既定の「サポートされる最新安定版を検証後に採用」を適用し、理由がある例外と連動更新だけを個別に列挙する。実際の版・digestはマニフェスト、lockfile、供給manifestに従い、固定値を本欄に複製しない。
+Renovateは最新版の検出と変更PR作成を担当し、採用判断・実行時受入・マージ認定を代行しない。下記は`renovate.json`の唯一の入力であり、`scripts/verification/dependencies/renovate-policy.mjs --check` が一致を確認する。すべての直接依存に既定の「サポートされる最新安定版を検証後に採用」を適用し、理由がある例外と連動更新だけを個別に列挙する。 互換性阻害が既知のJS依存は`dependencyDashboardApproval`で更新候補を表示したままPR生成を停止し、明示承認された場合のみ連動グループ単位で受入する。実際の版・digestはマニフェスト、lockfile、供給manifestに従い、固定値を本欄に複製しない。
 
 安全な自動マージにはGitHub rulesetで必須Certificationの強制、対象テストの網羅、bot認証・実PRのCI受入が必要である。未充足の間は`automerge:false`でfail-closedとする。GitHub Actions lock、OCI digest、OpenTofuの署名済み供給manifest等は、単なるバージョン置換で正本を更新できないため自動PRを抑止する。これらの最新版検出・固定の理由は機械生成レポートと本台帳で継続管理する。認証に使用するGitHub Appのinstallation tokenは短寿命とし、GitHub Actions内で都度発行する。 Workflowは毎週月曜12:17 JSTと手動で実行する。Secrets `RENOVATE_APP_ID`・`RENOVATE_APP_PRIVATE_KEY`（推奨）でinstallation tokenを発行するか、専用bot PATを`RENOVATE_TOKEN`として用意する。通常の`GITHUB_TOKEN`はPR作成後のCI起動を保証しないため採用しない。資格情報がない場合はfail-closed。Dependabotの停止はRenovateの実PR生成・必要CIの正常起動・重複防止を受け入れた後とする。main rulesetでCertificationを強制する前にautomergeを有効化してはならない。
 
@@ -393,7 +393,8 @@ codexia-renovate-config-v1
         "@codemirror/merge",
         "@codemirror/view"
       ],
-      "dependencyDashboardApproval": true
+      "dependencyDashboardApproval": true,
+      "groupName": "codemirror-browser-acceptance"
     },
     {
       "description": "整理対象+制約: SimpleWebAuthn 14.1のTS2742。直接依存の削除可否を先に検証",
@@ -415,7 +416,8 @@ codexia-renovate-config-v1
         "@playwright/test",
         "playwright-core"
       ],
-      "dependencyDashboardApproval": true
+      "dependencyDashboardApproval": true,
+      "groupName": "playwright-browser-runtime"
     },
     {
       "description": "受入制約: MCP conformance alpha CLIのrequirements 2026-07-28適合確認まで更新を抑止",

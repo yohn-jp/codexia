@@ -86,7 +86,8 @@
         "@codemirror/merge",
         "@codemirror/view"
       ],
-      "dependencyDashboardApproval": true
+      "dependencyDashboardApproval": true,
+      "groupName": "codemirror-browser-acceptance"
     },
     {
       "description": "整理対象+制約: SimpleWebAuthn 14.1のTS2742。直接依存の削除可否を先に検証",
@@ -108,7 +109,8 @@
         "@playwright/test",
         "playwright-core"
       ],
-      "dependencyDashboardApproval": true
+      "dependencyDashboardApproval": true,
+      "groupName": "playwright-browser-runtime"
     },
     {
       "description": "受入制約: MCP conformance alpha CLIのrequirements 2026-07-28適合確認まで更新を抑止",
