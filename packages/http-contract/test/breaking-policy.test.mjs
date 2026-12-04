@@ -5,6 +5,8 @@ import {
   assertBreakingComparison,
   assertCandidateManifestEpoch,
   assertComparisonManifestEpoch,
+  REVIEWED_AUTH_TRANSITION_ERR,
+  REVIEWED_EPOCH_FOUR_BASE_SHA,
 } from '../scripts/breaking-policy.mjs';
 
 const spec = apiEpoch => ({ 'x-codexia-api-epoch': apiEpoch });
@@ -67,12 +69,71 @@ test('only the reviewed initial-install epoch transition permits scoped breaking
   assert.throws(() => assertBreakingComparison({ stdout: JSON.stringify([issue]), status: 1 }), /breaking changes/u);
 });
 
-test('the reviewed auth transition is bound to the current epoch-four base', () => {
-  const baseSha = 'fa0d605efa697da560d1f1e234768134ef3df2fb';
-  assert.deepEqual(approvedEpochTransition(baseSha, 4, 5), { from: 4, to: 5 });
-  assert.equal(assertComparisonManifestEpoch({ ...comparison(4, 5), baseSha }), 5);
-  const followingBaseSha = '56855a1716ad0ce149cdcd86c47053918173dca4';
-  assert.deepEqual(approvedEpochTransition(followingBaseSha, 4, 5), { from: 4, to: 5 });
-  assert.equal(approvedEpochTransition(followingBaseSha, 5, 6), undefined);
-  assert.throws(() => assertComparisonManifestEpoch({ ...comparison(4, 5), baseSha: 'f'.repeat(40) }), /API epoch changed/u);
+test('epoch 4 to 5 is tied to reviewed contract identity, not to a growing SHA list', () => {
+  const reviewedBase = { spec: spec(4), update: manifest(4), frontend: manifest(4) };
+  const anchor = REVIEWED_EPOCH_FOUR_BASE_SHA;
+  const updated = '56855a1716ad0ce149cdcd86c47053918173dca4';
+  assert.deepEqual(approvedEpochTransition(anchor, 4, 5), { from: 4, to: 5 });
+  assert.equal(assertComparisonManifestEpoch({ ...comparison(4, 5), baseSha: anchor }), 5);
+  assert.throws(() => assertComparisonManifestEpoch({ ...comparison(4, 5), baseSha: updated }), /API epoch changed/u);
+  assert.equal(approvedEpochTransition(updated, 4, 5, { reviewedBase: {} }), undefined);
+  assert.equal(assertComparisonManifestEpoch({ ...comparison(4, 5), baseSha: updated, reviewedBase }), 5);
+  assert.equal(assertComparisonManifestEpoch({ ...comparison(4, 5), baseSha: 'f'.repeat(40), reviewedBase }), 5);
+  assert.throws(
+    () =>
+      assertComparisonManifestEpoch({
+        ...comparison(4, 5),
+        baseSha: updated,
+        baseSpec: { ...spec(4), paths: { '/unexpected': {} } },
+        reviewedBase,
+      }),
+    /API epoch changed/u,
+  );
+  assert.throws(
+    () =>
+      assertComparisonManifestEpoch({
+        ...comparison(4, 5),
+        baseSha: updated,
+        baseUpdate: { ...manifest(4), persistenceFormat: 3 },
+        reviewedBase,
+      }),
+    /API epoch changed/u,
+  );
+  assert.throws(
+    () =>
+      assertComparisonManifestEpoch({
+        ...comparison(4, 5),
+        baseSha: updated,
+        reviewedBase: { ...reviewedBase, frontend: manifest(5) },
+      }),
+    /API epoch changed/u,
+  );
+  assert.equal(approvedEpochTransition(anchor, 5, 6), undefined);
+  assert.throws(() => assertComparisonManifestEpoch({ ...comparison(5, 6), baseSha: anchor }), /API epoch changed/u);
+});
+
+test('epoch 4 to 5 ERR evidence must exactly match every reviewed operation and fingerprint', () => {
+  const transition = { from: 4, to: 5 };
+  const all = REVIEWED_AUTH_TRANSITION_ERR.map(([fingerprint, id, operation, operationId, path]) => ({
+    level: 3,
+    fingerprint,
+    id,
+    ...(operation === null ? {} : { operation }),
+    ...(operationId === null ? {} : { operationId }),
+    ...(path === null ? {} : { path }),
+  }));
+  const check = (issues, status = 1) => assertBreakingComparison({ stdout: JSON.stringify(issues), status, transition });
+  assert.doesNotThrow(() => check(all));
+  assert.doesNotThrow(() => check([...all].reverse()));
+  assert.throws(() => check(all.slice(1)), /complete reviewed auth transition/u);
+  assert.throws(() => check([...all, all[0]]), /complete reviewed auth transition/u);
+  assert.throws(
+    () => check(all.map((issue, index) => (index === 0 ? { ...issue, fingerprint: 'unexpected' } : issue))),
+    /complete reviewed auth transition/u,
+  );
+  assert.throws(
+    () => check(all.map((issue, index) => (index === 1 ? { ...issue, operationId: 'different_operation' } : issue))),
+    /complete reviewed auth transition/u,
+  );
+  assert.throws(() => check(all, 0), /exit does not match/u);
 });
