@@ -87,7 +87,6 @@ export async function checkEnvironment({
   assert.ok(path.isAbsolute(repositoryRoot ?? ''), 'repositoryRoot must be absolute');
   const checks = [];
   const add = (id, status, detail, remedy = '') => checks.push({ id, status, detail, remedy });
-  const byIdEarly = id => checks.find(check => check.id === id);
   const unknownError = (id, error, remedy) => add(id, 'UNKNOWN', `確認できませんでした: ${error.message}`, remedy);
 
   // 1. Not root: the Codexia runtime never runs as root permanently.
@@ -161,17 +160,13 @@ export async function checkEnvironment({
     }
   }
 
-  // 4b. The R4 host stage escalates to root through Ansible `become` (host.yml). That needs non-interactive sudo for this
-  //     account until R4 has installed the host; afterwards it is no longer needed and may be revoked.
+  // The R4 privilege lease is granted only at the admitted Ansible port, never during diagnosis or planning.
   try {
-    const r4Pending = byIdEarly('tool.podman')?.status === 'PENDING';
-    let sudoOk = false;
-    try { sudoOk = (await run('sudo', ['-n', 'true'])).code === 0; } catch { sudoOk = false; }
-    if (sudoOk) add('privilege.become', 'OK', 'Ansible become に必要な非対話 sudo が利用できます。');
-    else if (r4Pending) add('privilege.become', 'MISSING', 'R4 の host 段階が root 権限を必要とするが、非対話 sudo がありません。',
-      '運用者が sudo bash scripts/deployment/local/prepare-host.sh --grant-bootstrap-sudo を明示承認して実行する（R4後は --revoke-bootstrap-sudo）');
-    else add('privilege.become', 'PENDING', '非対話 sudo は無い（host 段階は収束済みで、新たに root を必要とする段階はまだない）。');
-  } catch (error) { unknownError('privilege.become', error, 'sudo の状態を確認してください。'); }
+    const result = await run('sudo', ['-n', '-k', '-u', 'root', '--', '/usr/bin/true']);
+    if (result.code === 0) add('privilege.become', 'MISSING', '包括 sudo 権限が残存しています。', '運用者が sudoers を独立確認し、不要な包括権限を撤去する');
+    else if (result.code === 1) add('privilege.become', 'OK', '包括 sudo 権限なし。R4 の特権処理の直前だけ運用者が承認する。');
+    else add('privilege.become', 'UNKNOWN', 'sudo の状態を確認できません。', PREPARE_HOST_REMEDY);
+  } catch (error) { unknownError('privilege.become', error, PREPARE_HOST_REMEDY); }
 
   // 5. The certified repository contract files are present.
   try {
