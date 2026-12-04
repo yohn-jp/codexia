@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: 17c597b2377233150c96b4259acea05a
-TITLE: Codex Cloud development
+TITLE: クラウド開発環境
 UID: DOC-VERIFICATION-CLOUD-DEVELOPMENT
 OPTIONS:
   ENABLE_MID: True
@@ -12,22 +12,21 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: ce82aa0286645b1c1a7c712c6f3aa90b
 STATEMENT: >>>
-This is the repository-owned development procedure for isolated Codex Cloud tasks, not a deployment or product-support contract. The Cloud environment provides Node.js, Corepack, Docker with the Compose plugin, OpenSSL and access to the required package/image registries. The root [package.json](https://github.com/yohn-jp/codexia/blob/main/package.json) owns the Node.js requirement and pnpm version; do not duplicate the version in Cloud settings.
+Claude Code Cloud / Codex Cloud の隔離された開発環境は、リポジトリ共通の `scripts/dev/setup.sh` を使用する。これは開発手順であり、本番Bootstrapや製品受入契約ではない。Nodeの厳密版はVerifyの固定値、pnpmはpackage.jsonのpackageManager、依存関係はpnpm-lock.yamlを参照する。Cloud側に版を重複定義しない。
 <<<
 
 [[SECTION]]
 MID: fb12af5b2b5d3f7cbf8c64fa72555204
 UID: DOC-VERIFICATION-CLOUD-DEVELOPMENT-boundaries
-TITLE: Boundaries
+TITLE: 境界と初期化
 
 [TEXT]
 MID: 03c786b329af33008440085954b70617
 STATEMENT: >>>
-- Run Node/pnpm and the application in the task host. Only the PostgreSQL services run in Docker.
-- Use the existing [LINK: DOC-VERIFICATION-UI-PREVIEW, UI preview] for interactive Core authoring. It provides the real local Better Auth/OAuth fixture, an isolated temporary PostgreSQL database, migrations, OAuth-configured frontend assets, health checks and an authenticated seeded project. Do not add a second application launcher, token login, smoke harness, or authentication implementation.
-- Use [cloud-db.sh](https://github.com/yohn-jp/codexia/blob/main/scripts/dev/cloud-db.sh) for the separate test PostgreSQL service. Compose owns service startup, health-based waiting and the named volume. The official PostgreSQL entrypoint creates the test databases. The named volume can be reused within the task's Docker environment; its contents are disposable and are not author data or a cross-task persistence promise.
-- Keep the generated runtime.env, cache, and state outside the checkout. No production URL, credential, deployment operation, or persistent author database belongs in this fixture. The existing preview intentionally discards its database at shutdown; its randomly enrolled owner/clients do not provide durable developer identity. A persistent author installation requires the normal Better Auth provisioning procedure, not a new fixture mode.
-- Ordinary, auth, browser and Web OAuth tests have separate database URLs. The browser URL uses an existing permitted disposable name family (codexia_e2e_compat_*) rather than weakening the Better Auth test guard. Do not run independent destructive suites concurrently against the same database. Use the existing CI isolated-shard mechanism for CI-level parallel verification.
+- Linux x86-64/arm64、Bash、curl、flock、tar/xz、sha256sum等が使用できる開発ホストを対象とする。OS全体のNodeを変更しない。必要なNodeは公式配布元から取得し、同配布元のSHA256と照合してユーザー領域へ配置する。これは別経路の署名検証ではない。
+- 固定Nodeに対応するCorepackで固定pnpmを用意し、全開発依存をfrozen lockfileから導入する。キャッシュが存在してもpnpm自身の整合判定を通し、lockfile変更・checkout差分を見落とさない。導入失敗は非0で終了し、CODEXIA_DEV_READYを出さない。詳細ログはcheckout外に保持する。
+- 本番資格、DB、Cloudflare、VM、原稿データにはアクセスしない。通常setupでDB起動、ブラウザーダウンロード、製品build、全テストを実行しない。必要な検証に応じて既存の手順を利用する。
+- Node/pnpmとアプリは開発ホスト上で実行する。DB検証用のPostgreSQLは既存のcloud-db.shとComposeが所有し、previewは [LINK: DOC-VERIFICATION-UI-PREVIEW, UI preview] が所有する。第二の起動・認証実装を追加しない。
 <<<
 
 [[/SECTION]]
@@ -35,34 +34,40 @@ STATEMENT: >>>
 [[SECTION]]
 MID: aa8cc1c23f0d3ca7197695804493efd0
 UID: DOC-VERIFICATION-CLOUD-DEVELOPMENT-codex-cloud-installer
-TITLE: Codex Cloud installer
+TITLE: Claude Code Cloud / Codex Cloudの環境設定
 
 [TEXT]
 MID: b201a25b1e5e07cffaef0c0067c0c940
 STATEMENT: >>>
-Configure the repository as yohn-jp/codexia. Use the task's existing checkout; the paths below are the Cloud-specific adapter, not repository runtime configuration. Keep the package-manager domains enabled and allow only required additional domains. Do not expand access to all public internet.
+**Codex Cloud:** 対象リポジトリをyohn-jp/codexiaに設定し、Setup scriptとMaintenance scriptの両方に、checkoutルートから同じコマンドを設定する。
 
 ```bash
-#!/usr/bin/env bash
-set -euo pipefail
-umask 077
-cd /workspace/codexia
-
-setup=/workspace/scratch/codexia
-mkdir -p "$setup/bin" "$setup/cache" "$setup/state"
-export PATH="$setup/bin:$PATH"
-export COREPACK_HOME="$setup/corepack"
-export XDG_CACHE_HOME="$setup/cache"
-export XDG_STATE_HOME="$setup/state"
-export NODE_USE_ENV_PROXY=1
-export CODEXIA_CLOUD_STATE_DIR="$setup/state/test-postgres"
-
-corepack enable --install-directory "$setup/bin" pnpm
-pnpm install --frozen-lockfile --prefer-offline
-bash scripts/dev/cloud-db.sh
+bash scripts/dev/setup.sh --persist-shell
 ```
 
-The installer prepares the dependency cache and test PostgreSQL service. Do not build the product or run a full test suite on every environment installation. Build the required profile and install Playwright browsers only for tasks that need them. Docker/Compose and Node/Corepack availability must be checked on the actual Cloud host; a failed install is not acceptance.
+Maintenanceはキャッシュ復元後の実checkoutを再照合する。`--persist-shell` は隔離クラウドでのみ用い、Bashの起動ファイルにユーザー領域のenv.sh読込みを冪等に設定する。
+
+**Claude Code Cloud:** 対象リポジトリ専用EnvironmentのSetup scriptに次を設定する。既にcheckoutがあればそのsourceを使い、まだなければ公開mainの一時checkoutから共通setupでtoolchainとpackage cacheを準備する。一時checkoutは終了時に削除する。キャッシュされたmainを実作業branchのauthorityにはしない。
+
+```bash
+set -euo pipefail
+if [[ -f scripts/dev/setup.sh ]]; then
+  bash scripts/dev/setup.sh --persist-shell
+else
+  tmp="$(mktemp -d)"
+  trap 'rm -rf -- "$tmp"' EXIT
+  git clone --depth 1 --single-branch --branch main https://github.com/yohn-jp/codexia.git "$tmp/repo"
+  bash "$tmp/repo/scripts/dev/setup.sh" --persist-shell
+fi
+```
+
+リポジトリの.claude/settings.jsonにあるcloud限定SessionStart hookは、startup/resumeで実checkoutの同じsetupを実行し、CLAUDE_ENV_FILEへ環境読込みを登録する。Cloud Environmentのキャッシュが古い場合でも現在branchのpinとlockfileを再照合する。ローカルClaudeには自動導入しない。hook未適用のsurfaceでは環境設定と実checkoutの手動setupで確認する。
+
+必要なHTTPS通信先はNode公式配布元、npmレジストリ、lockfileの依存配布元、Claudeの一時checkoutに必要なGitHubに限定する。任意インターネット許可、TLS検証無効化、秘密の環境変数登録は不要。Claudeのsetupは約5分以内の完了をキャッシュの目安とし、常駐プロセスが復元されると仮定しない。Codexのキャッシュも維持期間・復元後のmaintenanceを前提にする。
+
+成功時のCODEXIA_DEV_READYでNode/pnpmの実版とsetup経過秒を確認する。初回・キャッシュ復元・異なるbranchでの実行時間を区別し、開発環境の設定変更時は必要に応じてcacheを更新する。
+
+公式の環境仕様: [Claude](https://code.claude.com/docs/en/cloud-environments)、[Codex](https://developers.openai.com/codex/cloud/environments/)。
 <<<
 
 [[/SECTION]]
@@ -70,53 +75,27 @@ The installer prepares the dependency cache and test PostgreSQL service. Do not 
 [[SECTION]]
 MID: 21f5718b70437f550764f5c928ee475e
 UID: DOC-VERIFICATION-CLOUD-DEVELOPMENT-codex-cloud-startup-skill
-TITLE: Codex Cloud startup skill
+TITLE: 開発時の検証と追加サービス
 
 [TEXT]
 MID: 9e92afa98b22fc2256a3eddf87b032d0
 STATEMENT: >>>
-Use this instruction in the environment's startup skill field:
+通常のセッションは準備済みのNode/pnpmでAGENTS.mdの検証コマンドを実行する。新規シェルで環境が引き継がれない場合は `source "$HOME/.local/share/codexia-dev/env.sh"` を使用する。branch切替やlockfile変更後は `bash scripts/dev/setup.sh` で再照合する。エージェントが独自にNodeの版を選択したりlockfileを更新したりしない。
 
-```markdown
-# Codexia Core development
+DB検証が必要な場合のみ既存の使い捨てサービスを起動する。
 
-Use /workspace/codexia and follow AGENTS.md. For commits use the account's GitHub-provided noreply author and committer address. Do not change main directly.
-
-For repository commands:
-    export PATH="/workspace/scratch/codexia/bin:$PATH"
-    export COREPACK_HOME=/workspace/scratch/codexia/corepack
-    export XDG_CACHE_HOME=/workspace/scratch/codexia/cache
-    export XDG_STATE_HOME=/workspace/scratch/codexia/state
-    export NODE_USE_ENV_PROXY=1
-    export CODEXIA_CLOUD_STATE_DIR=/workspace/scratch/codexia/state/test-postgres
-    cd /workspace/codexia
-
-For database-backed checks, start/reuse the disposable test PostgreSQL service:
-    bash scripts/dev/cloud-db.sh
-    set -a
-    source "$CODEXIA_CLOUD_STATE_DIR/runtime.env"
-    set +a
-
-Use the repository's applicable checks (pnpm typecheck, pnpm test,
-CODEXIA_PROFILE=core pnpm build, pnpm audit:core). Refresh dependencies with
-pnpm install --frozen-lockfile --prefer-offline if the lockfile changes.
-Install Chromium only when needed for author browser checks; follow the
-existing verification contract for any remaining legacy or public/auth check.
-
-For interactive Core UI/API work run:
-    pnpm ui:preview --profile core --port 3000 --no-capture
-
-Use the existing local OAuth sign-in at http://127.0.0.1:3000/desktop/.
-Reuse the existing preview only if it belongs to this task and is healthy.
-Stop it before rebuilding/restarting. The preview database is disposable.
-Never use the test database for author data, disable authentication or
-point tests at a production database. Keep generated credentials private.
-Code Scanning and private VM access are independent, task-specific checks.
+```bash
+bash scripts/dev/cloud-db.sh
+set -a
+source "$CODEXIA_CLOUD_STATE_DIR/runtime.env"
+set +a
 ```
 
-For a stopped service, run cloud-db.sh again. The generated credential and Docker volume must be kept together; a credential mismatch or port collision must fail rather than deleting an existing volume or adopting another container. If a task explicitly needs a fresh test database, use the standard Compose down command with --volumes **only for this disposable project**, then rerun cloud-db.sh. Do not delete the old unrelated development container/volume as part of migration.
+DB、Auth、Browser、Web OAuth用URLは分離される。ブラウザーDBは既存の許可済みcodexia_e2e_compat_*系を用いる。独立した破壊的testを同じDBに並列実行しない。Composeのnamed volumeと生成資格は対で維持し、不一致・port競合時に既存volumeを削除しない。明示的に新規test DBが必要な場合だけ対象の使い捨てprojectに限定してCompose down --volumesを実行し、cloud-db.shを再実行する。checkout外のruntime.env、cache、stateには本番データを置かない。
 
-Acceptance on Cloud: verify Docker/Compose and Corepack availability, run the installer twice, confirm all four test databases accept connections using their generated URLs, run an applicable PostgreSQL-backed test, then start the existing Core preview and sign in through OAuth. Check the actual API/browser behavior. No claim of Cloud acceptance is made from source review alone.
+ブラウザー検証が必要な場合は `pnpm exec playwright install chromium` を使用し、OS依存の不足は利用可能な権限と既存検証手順で解消する。対話的Core previewは `pnpm ui:preview --profile core --port 3000 --no-capture` を使用する。既存previewが同じtaskのものか、health、正規認証を確認する。再起動前に停止し、preview DBは使い捨てとする。認証を無効化せず、本番DBを使用しない。
+
+受入: Node 22相当または未導入の開発ホストから固定Node/pnpmへ収束すること、再実行、別shell、branch/lockfile変更、checksum異常・導入失敗の非0、tracked lockfile不変を確認する。実パッケージ導入とキャッシュのcold/warm計測はそれぞれのホストで行う。Docker/Compose、必要なDB接続、実ブラウザーと正規ログインは該当する検証を行う場合に確認する。fixture成功だけでClaude/Codex実環境の合格を主張しない。
 <<<
 
 [[/SECTION]]
