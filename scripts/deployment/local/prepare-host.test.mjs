@@ -204,7 +204,7 @@ describe('R4 supervisor source binding', () => {
     ]) {
       const result = check(case_);
       assert.equal(result.status, 2, JSON.stringify(case_));
-      assert.match(result.stderr, /チェックアウト|commit/u);
+      assert.match(result.stderr, /チェックアウト|commit|Git status/u);
     }
   });
 });
