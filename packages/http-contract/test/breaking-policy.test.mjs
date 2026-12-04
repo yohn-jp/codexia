@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   approvedEpochTransition,
-  REVIEWED_AUTH_TRANSITION_ERR,
-  REVIEWED_EPOCH_FOUR_BASE_SHA,
   assertBreakingComparison,
   assertCandidateManifestEpoch,
   assertComparisonManifestEpoch,
+  REVIEWED_AUTH_TRANSITION_ERR,
+  REVIEWED_EPOCH_FOUR_BASE_SHA,
 } from '../scripts/breaking-policy.mjs';
 
 const spec = apiEpoch => ({ 'x-codexia-api-epoch': apiEpoch });
@@ -126,7 +126,13 @@ test('epoch 4 to 5 ERR evidence must exactly match every reviewed operation and 
   assert.doesNotThrow(() => check([...all].reverse()));
   assert.throws(() => check(all.slice(1)), /complete reviewed auth transition/u);
   assert.throws(() => check([...all, all[0]]), /complete reviewed auth transition/u);
-  assert.throws(() => check(all.map((issue, index) => (index === 0 ? { ...issue, fingerprint: 'unexpected' } : issue))), /complete reviewed auth transition/u);
-  assert.throws(() => check(all.map((issue, index) => (index === 1 ? { ...issue, operationId: 'different_operation' } : issue))), /complete reviewed auth transition/u);
+  assert.throws(
+    () => check(all.map((issue, index) => (index === 0 ? { ...issue, fingerprint: 'unexpected' } : issue))),
+    /complete reviewed auth transition/u,
+  );
+  assert.throws(
+    () => check(all.map((issue, index) => (index === 1 ? { ...issue, operationId: 'different_operation' } : issue))),
+    /complete reviewed auth transition/u,
+  );
   assert.throws(() => check(all, 0), /exit does not match/u);
 });
