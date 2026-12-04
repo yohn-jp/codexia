@@ -221,7 +221,7 @@ for (const kind of ['writing', 'reading', 'superseded reading'] as const) {
       await candidate.getByRole('button', { name: kind === 'writing' ? '続きを書く' : '読書位置を開く' }).click();
       await loadStarted;
       await expect(manuscriptEditor(page)).toHaveCount(0);
-      await expect(page.locator('.reading-pager')).toHaveCount(0);
+      await expect(page.locator('.scene-reading')).toHaveCount(0);
       await expect(previousScene).toHaveAttribute('aria-current', 'page');
       await expect(page).toHaveURL(originalUrl);
       if (kind === 'superseded reading') {
@@ -234,12 +234,12 @@ for (const kind of ['writing', 'reading', 'superseded reading'] as const) {
     if (kind === 'superseded reading') {
       await expect(page).toHaveURL(new RegExp(`/scenes/${scene.id}(?:\\?|$)`));
       await expect(manuscriptEditor(page)).toContainText('最初の本文。');
-      await expect(page.locator('.reading-pager')).toHaveCount(0);
+      await expect(page.locator('.scene-reading')).toHaveCount(0);
       return;
     }
     await expect(page.getByRole('heading', { name: second.title, exact: true })).toBeVisible();
     if (kind === 'reading') {
-      await expect(page.locator('.reading-pager')).toHaveAttribute('data-page-index', '2');
+      await expect(page.getByRole('region', { name: '原稿の閲覧' })).toBeVisible();
     } else {
       await expect
         .poll(() =>
@@ -425,7 +425,7 @@ test('recent activity ignores a refresh response invalidated by natural hide', a
   }
 });
 
-test("Desktop keeps its device identity across resize without inheriting another scene's reading page", async ({
+test("Desktop keeps its device identity across resize without writing a reading page", async ({
   page,
   authorizeAuthor,
 }) => {
@@ -435,22 +435,13 @@ test("Desktop keeps its device identity across resize without inheriting another
   const phonePosition = (await activity(f.author, f.project.id)).items.find(candidate => candidate.deviceType === 'mobile');
   expect(phonePosition).toMatchObject({ sceneId: f.scene.id, pageIndex: 2 });
   await page.getByRole('button', { name: '読む', exact: true }).click();
-  const pager = page.locator('.reading-pager');
-  await expect(pager).toBeVisible();
-  await expect.poll(async () => Number(await pager.getAttribute('data-page-count'))).toBeGreaterThanOrEqual(8);
-
-  for (let pageIndex = 1; pageIndex <= 7; pageIndex += 1) {
-    await pager.getByRole('button', { name: '次のページ' }).click();
-    await expect(pager).toHaveAttribute('data-page-index', String(pageIndex));
-  }
-  await expect
-    .poll(async () => {
-      const item = (await activity(f.author, f.project.id)).items.find(
-        candidate => candidate.deviceType === 'desktop' && candidate.sceneId === f.scene.id,
-      );
-      return item?.pageIndex;
-    })
-    .toBe(7);
+  await expect(page.getByRole('region', { name: '原稿の閲覧' })).toBeVisible();
+  // Mobile Web paging is retired: the reader has no page controls and writes no Desktop page position.
+  await expect(page.getByRole('button', { name: '次のページ' })).toHaveCount(0);
+  expect(
+    (await activity(f.author, f.project.id)).items.find(candidate => candidate.deviceType === 'desktop' && candidate.sceneId === f.scene.id)
+      ?.pageIndex ?? null,
+  ).toBeNull();
 
   await page.setViewportSize({ width: 1280, height: 900 });
   const secondDocument = page.locator(
