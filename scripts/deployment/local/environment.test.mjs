@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  checkEnvironment, isEnvironmentReady, localHostObserver, localHostPin, localInventory, readAuthSchemaQuery, runCommand, serviceIdentity, bootstrapInventoryInputs,
+  checkEnvironment, isEnvironmentReady, nodeMinimumMajor, localHostObserver, localHostPin, localInventory, readAuthSchemaQuery, runCommand, serviceIdentity, bootstrapInventoryInputs,
 } from './environment.mjs';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../');
@@ -20,13 +20,18 @@ before(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'cxenv-'));
   fakeBin = path.join(root, 'bin');
   fs.mkdirSync(fakeBin, { mode: 0o700 });
-  for (const tool of ['ansible-playbook', 'podman', 'git', 'flock']) {
+  for (const tool of ['ansible-playbook', 'podman', 'git', 'flock', 'gh', 'sudo']) {
     fs.writeFileSync(path.join(fakeBin, tool), `#!/bin/sh\necho "${tool} 1.0 (fake)"\nexit 0\n`, { mode: 0o700 });
   }
 });
 
 after(() => { fs.rmSync(root, { recursive: true, force: true }); });
 
+const defaultFs = {
+  lstat: file => fs.lstatSync(file, { throwIfNoEntry: false }),
+  readdir: directory => fs.readdirSync(directory),
+  readFile: file => fs.readFileSync(file, 'utf8'),
+};
 const byId = (checks, id) => checks.find(check => check.id === id);
 
 /** A private, complete fixture of the host paths the checks inspect. */
@@ -107,7 +112,7 @@ describe('fresh VM state', () => {
 describe('checkEnvironment', () => {
   test('reports every required condition with a Japanese detail and remedy, and the tools run through real spawn', async () => {
     const checks = await check();
-    for (const id of ['tool.ansible-playbook', 'tool.podman', 'tool.git', 'tool.flock']) {
+    for (const id of ['tool.ansible-playbook', 'tool.podman', 'tool.git', 'tool.flock', 'tool.gh', 'privilege.become']) {
       assert.equal(byId(checks, id).status, 'OK', id);
     }
     assert.equal(byId(checks, 'state.credentials').status, 'OK');
@@ -131,17 +136,64 @@ describe('checkEnvironment', () => {
     assert.match(check0.remedy, /非root/u);
   });
 
-  test('a missing tool is MISSING with a remedy, and a tool that does not answer is UNKNOWN', async () => {
-    const run = (file, args) => (file === 'podman' ? Promise.reject(Object.assign(new Error('spawn podman ENOENT'), { code: 'ENOENT' }))
+  const enoent = tool => Object.assign(new Error(`spawn ${tool} ENOENT`), { code: 'ENOENT' });
+
+  test('a missing pre-start tool is MISSING with the prepare-host remedy, and a tool that does not answer is UNKNOWN', async () => {
+    const run = (file, args) => (file === 'gh' ? Promise.reject(enoent('gh'))
       : file === 'git' ? Promise.resolve({ code: 3, stdout: '', stderr: 'broken' }) : fakeRun(file, args));
     const checks = await check({ run });
-    assert.equal(byId(checks, 'tool.podman').status, 'MISSING');
-    assert.match(byId(checks, 'tool.podman').remedy, /podman/u);
+    assert.equal(byId(checks, 'tool.gh').status, 'MISSING');
+    assert.match(byId(checks, 'tool.gh').remedy, /prepare-host\.sh/u);
     assert.equal(byId(checks, 'tool.git').status, 'UNKNOWN');
   });
 
-  test('a Node.js older than 22 is MISSING', async () => {
+  test('Podman is created by R4: absent on an empty VM it is PENDING (not a blocker), but a broken one is UNKNOWN', async () => {
+    const absent = (file, args) => (file === 'podman' ? Promise.reject(enoent('podman')) : fakeRun(file, args));
+    assert.equal(byId(await check({ run: absent }), 'tool.podman').status, 'PENDING');
+    const broken = (file, args) => (file === 'podman' ? Promise.resolve({ code: 1, stdout: '', stderr: '' }) : fakeRun(file, args));
+    assert.equal(byId(await check({ run: broken }), 'tool.podman').status, 'UNKNOWN');
+  });
+
+  test('the R4 host stage needs non-interactive sudo only while the host is not yet installed', async () => {
+    const noSudo = absentPodman => (file, args) => (file === 'sudo' ? Promise.resolve({ code: 1, stdout: '', stderr: 'a password is required' })
+      : file === 'podman' && absentPodman ? Promise.reject(enoent('podman')) : fakeRun(file, args));
+    const empty = byId(await check({ run: noSudo(true) }), 'privilege.become');
+    assert.equal(empty.status, 'MISSING');
+    assert.match(empty.remedy, /--grant-bootstrap-sudo/u);
+    assert.equal(byId(await check({ run: noSudo(false) }), 'privilege.become').status, 'PENDING');
+  });
+
+  test('the Node minimum is the major of package.json engines.node, not a second constant', async () => {
+    assert.equal(nodeMinimumMajor('{"engines":{"node":">=24.0.0"}}'), 24);
+    assert.throws(() => nodeMinimumMajor('{"engines":{"node":"^24"}}'), /engines\.node/u);
+    const { engines } = JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'package.json'), 'utf8'));
+    assert.equal(engines.node, '>=24.0.0');
     assert.equal(byId(await check({ os: { nodeVersion: '22.23.5' } }), 'runtime.node').status, 'MISSING');
+    assert.equal(byId(await check({ os: { nodeVersion: '24.23.0' } }), 'runtime.node').status, 'OK');
+  });
+
+  test('npm must come from the same Node distribution (cf-runtime resolves npm-cli.js next to process.execPath)', async () => {
+    const layout = fs.mkdtempSync(path.join(root, 'node-'));
+    fs.mkdirSync(path.join(layout, 'bin'));
+    const withoutNpm = await check({ os: { nodeExecutable: path.join(layout, 'bin/node') } });
+    assert.equal(byId(withoutNpm, 'runtime.npm').status, 'MISSING');
+    assert.match(byId(withoutNpm, 'runtime.npm').remedy, /prepare-host\.sh/u);
+    fs.mkdirSync(path.join(layout, 'lib/node_modules/npm/bin'), { recursive: true });
+    fs.writeFileSync(path.join(layout, 'lib/node_modules/npm/bin/npm-cli.js'), '');
+    assert.equal(byId(await check({ os: { nodeExecutable: path.join(layout, 'bin/node') } }), 'runtime.npm').status, 'OK');
+  });
+
+  test('the frozen pnpm install of the evidence package (@zip.js/zip.js) is a checked precondition of the entry', async () => {
+    const checkout = fs.mkdtempSync(path.join(root, 'checkout-'));
+    const options = () => ({ repositoryRoot: checkout, serviceHome: path.join(checkout, 'h'), stateDirectory: path.join(checkout, 's'),
+      socketDirectory: path.join(checkout, 'k'), run: fakeRun,
+      fs: { ...defaultFs, readFile: file => (file === path.join(checkout, 'package.json') ? '{"engines":{"node":">=24.0.0"}}' : fs.readFileSync(file, 'utf8')) },
+      os: { getuid: () => uid, arch: () => 'x64', nodeVersion: '24.1.0', nodeExecutable: process.execPath } });
+    const missing = await checkEnvironment(options());
+    assert.equal(byId(missing, 'repository.dependencies').status, 'MISSING');
+    fs.mkdirSync(path.join(checkout, 'scripts/ci/evidence/node_modules/@zip.js/zip.js'), { recursive: true });
+    fs.writeFileSync(path.join(checkout, 'scripts/ci/evidence/node_modules/@zip.js/zip.js/package.json'), '{}');
+    assert.equal(byId(await checkEnvironment(options()), 'repository.dependencies').status, 'OK');
   });
 
   test('a non-Ubuntu 26.04 platform is an explicit MISSING, and an unreadable os-release is UNKNOWN', async () => {
