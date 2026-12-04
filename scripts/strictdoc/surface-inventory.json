@@ -175,11 +175,6 @@
     },
     {
       "kind": "iacResource",
-      "id": "cloudflareAccess.protocol:/.well-known/openid-configuration/api/auth",
-      "classification": "REQ-EXT-001 / REQ-OPS-002 candidate; applied Cloudflare state and operator acceptance remain unverified"
-    },
-    {
-      "kind": "iacResource",
       "id": "cloudflareAccess.protocol:/api/auth/callback/workspace-oidc",
       "classification": "REQ-EXT-001 / REQ-OPS-002 candidate; applied Cloudflare state and operator acceptance remain unverified"
     },
@@ -191,11 +186,6 @@
     {
       "kind": "iacResource",
       "id": "cloudflareAccess.protocol:/api/auth/get-session",
-      "classification": "REQ-EXT-001 / REQ-OPS-002 candidate; applied Cloudflare state and operator acceptance remain unverified"
-    },
-    {
-      "kind": "iacResource",
-      "id": "cloudflareAccess.protocol:/api/auth/jwks",
       "classification": "REQ-EXT-001 / REQ-OPS-002 candidate; applied Cloudflare state and operator acceptance remain unverified"
     },
     {
@@ -226,11 +216,6 @@
     {
       "kind": "iacResource",
       "id": "cloudflareAccess.protocol:/api/auth/oauth2/token",
-      "classification": "REQ-EXT-001 / REQ-OPS-002 candidate; applied Cloudflare state and operator acceptance remain unverified"
-    },
-    {
-      "kind": "iacResource",
-      "id": "cloudflareAccess.protocol:/api/auth/oauth2/userinfo",
       "classification": "REQ-EXT-001 / REQ-OPS-002 candidate; applied Cloudflare state and operator acceptance remain unverified"
     },
     {

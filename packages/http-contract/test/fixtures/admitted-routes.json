@@ -146,8 +146,7 @@
   "betterAuthExternal": {
     "pathPrefix": "/api/auth/",
     "metadataPaths": [
-      "/.well-known/oauth-authorization-server/api/auth",
-      "/.well-known/openid-configuration/api/auth"
+      "/.well-known/oauth-authorization-server/api/auth"
     ],
     "excludedLibraryOperations": [
       "POST /api/auth/sign-in/email",

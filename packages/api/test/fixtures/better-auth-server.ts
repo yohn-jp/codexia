@@ -21,7 +21,6 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Pool } from 'pg';
 import { CODEXIA_OWNER_SCOPE, createBetterAuthRuntime } from '../../src/better-auth.js';
 import { createBetterAuthBootstrap } from '../../src/bootstrap-auth.js';
-import { migrateJwtAccessTokenRevocationSchema, pruneExpiredJwtAccessTokenRevocations } from '../../src/jwt-access-token-revocation.js';
 import type { ApiServerOptions } from '../../src/server.js';
 import { createServer } from '../../src/server.js';
 
@@ -44,7 +43,6 @@ export interface BetterAuthFixtureOptions {
 
 export interface BootstrapRegistration {
   readonly ownerSubject: string;
-  readonly webClientId: string;
   readonly mcpClientId?: string;
   readonly mcpProjectId?: string;
   readonly unassignedMcpProjectId?: string;
@@ -58,7 +56,6 @@ export interface BetterAuthFixture {
   readonly issuer: string;
   readonly audience: string;
   readonly idpIssuer: string;
-  readonly webClientId: string;
   readonly iosClientId: string;
   readonly mcpClientId?: string;
   readonly mcpProjectId?: string;
@@ -78,18 +75,7 @@ export interface BetterAuthFixture {
   issueForeignClientAccessToken(): Promise<string>;
   issueMcpAccessToken(): Promise<{ accessToken: string; refreshToken: string }>;
   refreshMcpAccessToken(refreshToken: string): Promise<{ accessToken: string; refreshToken: string }>;
-  readRevocationRecord(jti: string): Promise<{
-    issuer: string;
-    jti: string;
-    client_id: string;
-    subject: string;
-    session_id: string | null;
-    expires_at: Date;
-  } | null>;
-  readSigningKeyIds(): Promise<string[]>;
   restartApi(): Promise<void>;
-  seedExpiredRevocationRecord(jti: string): Promise<void>;
-  pruneExpiredRevocations(): Promise<number>;
   close(): Promise<void>;
 }
 
@@ -464,7 +450,6 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
     usageDirectory = await mkdtemp(join(tmpdir(), 'codexia-auth-fixture-history-'));
     runtime = createBetterAuthRuntime(runtimeConfig);
     await (await runtime.auth.$context).runMigrations();
-    await migrateJwtAccessTokenRevocationSchema(runtime.pool);
 
     if (options.usePostgresPersistence) {
       await migratePostgresDatabase(options.databaseUrl);
@@ -493,11 +478,10 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
         oauthOwner: {
           issuer,
           audience,
-          jwksUrl: `${issuer}/jwks`,
           ownerSubject,
           requiredScopes: [CODEXIA_OWNER_SCOPE],
           allowedClientIds: ownerClientIds,
-          verifyActiveToken: runtime!.verifyActiveAccessToken,
+          introspectAccessToken: runtime!.introspectAccessToken,
           allowInsecureLoopbackForTests: true,
         },
         ...(mcpClientIds.length > 0 && mcpProjectId
@@ -505,12 +489,11 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
               oauthMcp: {
                 issuer,
                 audience,
-                jwksUrl: `${issuer}/jwks`,
                 ownerSubject,
                 allowedClientIds: mcpClientIds,
                 ownerClientIds,
                 projectIdsByClient: { [mcpClientIds[0]!]: [mcpProjectId] },
-                verifyActiveToken: runtime!.verifyActiveAccessToken,
+                introspectAccessToken: runtime!.introspectAccessToken,
               },
             }
           : {}),
@@ -532,13 +515,10 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
         ...runtimeConfig,
         publicOrigin: bootstrapOrigin,
         apiAudience: audience,
-        ownerClientIds: ['fixture-web-' + randomUUID(), 'fixture-ios-' + randomUUID()],
-        oauthIntrospectionClientId: 'fixture-introspection-' + randomUUID(),
+        ownerClientIds: [`fixture-ios-${randomUUID()}`],
+        oauthIntrospectionClientId: `fixture-introspection-${randomUUID()}`,
       },
-      {
-        ownerOidcSubject: subject,
-        webRedirectUris: [apiOrigin + '/desktop'],
-      },
+      { ownerOidcSubject: subject },
     );
     bootstrapServer = createHttpServer(bootstrap.listener);
     await listenOnLoopbackAlias(bootstrapServer, Number(new URL(bootstrapOrigin).port), '127.0.0.1');
@@ -566,7 +546,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
       const callbackResponse = await fetch(callback, { redirect: 'manual', headers: { cookie: cookie.header() } });
       cookie.remember(callbackResponse);
     }
-    upstreamSubject = subject + '-unauthorized';
+    upstreamSubject = `${subject}-unauthorized`;
     await signIntoBootstrap();
     if ((await postBootstrap('/register')).status !== 401)
       throw new Error('Bootstrap established an owner session for a different IdP subject');
@@ -576,7 +556,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
       : await (async () => {
           await signIntoBootstrap();
           const registration = await postBootstrap('/register');
-          if (registration.status !== 200) throw new Error('Protected bootstrap registration failed: ' + (await registration.text()));
+          if (registration.status !== 200) throw new Error(`Protected bootstrap registration failed: ${await registration.text()}`);
           const result = (await registration.json()) as BootstrapRegistration;
           const retry = await postBootstrap('/register');
           if (JSON.stringify(await retry.json()) !== JSON.stringify(result))
@@ -587,7 +567,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
         })();
     ownerSubject = registered.ownerSubject;
     runtimeConfig.ownerSubject = ownerSubject;
-    ownerClientIds.splice(0, ownerClientIds.length, registered.webClientId, registered.iosClientId);
+    ownerClientIds.splice(0, ownerClientIds.length, registered.iosClientId);
     runtimeConfig.oauthIntrospectionClientId = registered.introspectionClientId;
 
     // Construct the serving runtime with its final owner subject, as production does.
@@ -625,7 +605,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
         redirect_uris: [`${apiOrigin}/foreign-client`],
         client_name: 'Codexia Fixture Foreign Public Client',
         resources: [audience],
-        scope: `openid ${CODEXIA_OWNER_SCOPE} offline_access`,
+        scope: `${CODEXIA_OWNER_SCOPE} offline_access`,
         token_endpoint_auth_method: 'none',
         grant_types: ['authorization_code', 'refresh_token'],
         response_types: ['code'],
@@ -643,7 +623,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
           redirect_uris: [`${apiOrigin}/mcp-client`],
           client_name: 'Codexia Fixture MCP Public Client',
           resources: [audience],
-          scope: 'openid mcp:read mcp:compute mcp:propose offline_access',
+          scope: 'mcp:read mcp:compute mcp:propose offline_access',
           token_endpoint_auth_method: 'none',
           grant_types: ['authorization_code', 'refresh_token'],
           response_types: ['code'],
@@ -666,7 +646,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
     apiServer = makeApi();
     apiBackendPort = await listen(apiServer);
 
-    async function prepareAuthorizationCode(clientId: string, path: string, scopes = `openid ${CODEXIA_OWNER_SCOPE} offline_access`) {
+    async function prepareAuthorizationCode(clientId: string, path: string, scopes = `${CODEXIA_OWNER_SCOPE} offline_access`) {
       // Browser tests can revoke the fixture's previous owner session along with other devices.
       if ((await fixtureOwnerSession(productionCookie))?.user.id !== ownerSubject) {
         productionCookie = await signInFixtureOwner();
@@ -745,7 +725,6 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
       issuer,
       audience,
       idpIssuer,
-      webClientId: registered.webClientId,
       iosClientId: registered.iosClientId,
       ...(mcpClient ? { mcpClientId: mcpClient.client_id } : {}),
       ...(mcpProjectId ? { mcpProjectId } : {}),
@@ -764,9 +743,9 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
           update: { createdAt: new Date(Date.now() - 10 * 60 * 1000) },
         });
       },
-      issueOwnerAccessToken: async () => (await issueAccessToken(registered.webClientId, '/desktop')).accessToken,
-      issueOwnerOAuthTokens: async () => issueAccessToken(registered.webClientId, '/desktop'),
-      prepareOwnerAuthorizationCode: async () => prepareAuthorizationCode(registered.webClientId, '/desktop'),
+      issueOwnerAccessToken: async () => (await issueAccessToken(registered.iosClientId, 'jp.yohn.codexia:/oauth2redirect')).accessToken,
+      issueOwnerOAuthTokens: async () => issueAccessToken(registered.iosClientId, 'jp.yohn.codexia:/oauth2redirect'),
+      prepareOwnerAuthorizationCode: async () => prepareAuthorizationCode(registered.iosClientId, 'jp.yohn.codexia:/oauth2redirect'),
       issueIosOAuthTokens: async () => issueAccessToken(registered.iosClientId, 'jp.yohn.codexia:/oauth2redirect'),
       async createFreshOwnerSession() {
         productionCookie = await signInFixtureOwner();
@@ -782,7 +761,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
       issueForeignClientAccessToken: async () => (await issueAccessToken(foreignClient.client_id, '/foreign-client')).accessToken,
       async issueMcpAccessToken() {
         if (!mcpClient) throw new Error('MCP OAuth client was not registered in this fixture');
-        return issueAccessToken(mcpClient.client_id, '/mcp-client', 'openid mcp:read mcp:compute mcp:propose offline_access');
+        return issueAccessToken(mcpClient.client_id, '/mcp-client', 'mcp:read mcp:compute mcp:propose offline_access');
       },
       async refreshMcpAccessToken(refreshToken: string) {
         if (!mcpClient || !refreshToken) throw new Error('MCP refresh requires a registered client and token');
@@ -801,11 +780,6 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
         if (!token.access_token || token.token_type !== 'Bearer') throw new Error('MCP refresh did not issue an API bearer token');
         return { accessToken: token.access_token, refreshToken: token.refresh_token ?? refreshToken };
       },
-      async readSigningKeyIds() {
-        const context = await runtime!.auth.$context;
-        const rows = await context.adapter.findMany({ model: 'jwks' });
-        return rows.flatMap(row => (typeof row === 'object' && row !== null && 'id' in row && typeof row.id === 'string' ? [row.id] : []));
-      },
       async restartApi() {
         if (apiServer) await close(apiServer);
         apiServer = undefined;
@@ -821,32 +795,6 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
         await runtime.assertRegisteredClients();
         apiServer = makeApi();
         apiBackendPort = await listen(apiServer, apiBackendPort ?? 0);
-      },
-      async readRevocationRecord(jti) {
-        const result = await runtime!.pool.query<{
-          issuer: string;
-          jti: string;
-          client_id: string;
-          subject: string;
-          session_id: string | null;
-          expires_at: Date;
-        }>(
-          'SELECT issuer, jti, client_id, subject, session_id, expires_at FROM codexia_auth.oauth_jwt_access_token_revocation WHERE jti = $1',
-          [jti],
-        );
-        return result.rows[0] ?? null;
-      },
-      async seedExpiredRevocationRecord(jti) {
-        await runtime!.pool.query(
-          `INSERT INTO codexia_auth.oauth_jwt_access_token_revocation
-             (issuer, jti, client_id, subject, issued_at, expires_at, revoked_at)
-           VALUES ($1, $2, 'fixture-client', 'fixture-subject', CURRENT_TIMESTAMP - INTERVAL '2 days',
-                   CURRENT_TIMESTAMP - INTERVAL '1 day', CURRENT_TIMESTAMP - INTERVAL '1 day')`,
-          [issuer, jti],
-        );
-      },
-      async pruneExpiredRevocations() {
-        return pruneExpiredJwtAccessTokenRevocations(runtime!.pool);
       },
       async close() {
         try {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { assertFrontendReleaseAdmission } from '../../release/frontend/verify-compatibility.mjs';
-import { parsePublicFrontendConfigIdentity } from '../../build/frontend/oauth-config.mjs';
 import { assertDeploymentPlanApproval, assertFreshObservationTime } from '../preflight/plan.mjs';
 import { bootstrapDecision, assertOwnerSetupState } from '../policy/decisions.mjs';
 
@@ -34,17 +34,11 @@ export function admitBootstrap({ mode, plan, planSha256, current, topology,
 }
 
 export function ownerSetupFrontendBindings(identity, origin) {
-  const settings = parsePublicFrontendConfigIdentity(identity);
-  assert.ok(settings && settings.issuer === origin + '/api/auth' && settings.apiAudience === origin + '/api',
-    'Certified frontend OAuth issuer must match the observed origin and audience');
-  const redirects = [settings.desktopRedirectUri];
-  if (settings.mobileRedirectUri && settings.mobileRedirectUri !== settings.desktopRedirectUri) {
-    redirects.push(settings.mobileRedirectUri);
-  }
+  assert.ok(identity && identity.format === 'codexia-frontend-identity/v1', 'Certified frontend identity is required');
+  const { iosClientId } = JSON.parse(readFileSync(new URL('../../../deploy/product-contract.json', import.meta.url), 'utf8'));
   return {
     codexia_owner_setup_expected_origin: origin,
-    codexia_owner_setup_expected_web_client_id: settings.clientId,
-    codexia_owner_setup_expected_web_redirect_uris: redirects,
+    codexia_owner_setup_expected_ios_client_id: iosClientId,
   };
 }
 

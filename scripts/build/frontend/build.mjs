@@ -7,7 +7,6 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { readComponentVersion } from '../../release/components/version.mjs';
 import { createBuildCommands } from '../packaging/profile-package.mjs';
-import { frontendOAuthConfigIdentity, readFrontendOAuthConfig } from './oauth-config.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 
@@ -18,8 +17,6 @@ function run(command, args, env = process.env) {
 }
 
 async function main() {
-  const oauthConfig = readFrontendOAuthConfig();
-  const oauthConfigIdentity = frontendOAuthConfigIdentity();
   const deploymentConfigIdentity = process.env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY;
   const deploymentConfigMode = process.env.CODEXIA_DEPLOYMENT_CONFIG_MODE;
   if (
@@ -28,7 +25,6 @@ async function main() {
   ) {
     throw new Error('Invalid deployment configuration identity');
   }
-  if (oauthConfig) process.env.VITE_CODEXIA_OAUTH_SCOPES = oauthConfig.scopes.join(' ');
   const profileName = process.env.CODEXIA_PROFILE ?? 'core';
   const profile = JSON.parse(await readFile(path.join(root, 'profiles', `${profileName}.json`), 'utf8'));
   const sourceSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
@@ -46,15 +42,14 @@ async function main() {
   }
   await writeFile(
     path.join(root, 'app/dist/desktop/update-identity.json'),
-    JSON.stringify({
+    `${JSON.stringify({
       format: 'codexia-frontend-identity/v1',
       version,
       sourceSha,
       profile: profileName,
       apiEpoch,
-      oauthConfigIdentity,
       ...(deploymentConfigIdentity === undefined ? {} : { deploymentConfigIdentity, deploymentConfigMode }),
-    }) + '\n',
+    })}\n`,
   );
 }
 

@@ -104,14 +104,9 @@ const BETTER_AUTH_HTTP_ROUTES = [
   ['POST', '/api/auth/oauth2/token'],
   ['POST', '/api/auth/oauth2/revoke'],
   ['POST', '/api/auth/oauth2/introspect'],
-  ['GET', '/api/auth/oauth2/userinfo'],
-  ['POST', '/api/auth/oauth2/userinfo'],
   ['POST', '/api/auth/oauth2/consent'],
   ['POST', '/api/auth/oauth2/continue'],
-  ['GET', '/api/auth/oauth2/end-session'],
-  ['POST', '/api/auth/oauth2/end-session'],
   ['POST', '/api/auth/oauth2/register'],
-  ['GET', '/api/auth/jwks'],
   ['GET', '/api/auth/get-session'],
   ['GET', '/api/auth/list-sessions'],
   ['POST', '/api/auth/revoke-session'],
@@ -628,6 +623,15 @@ function resolveDataPath(child: string): string {
 export function createServer(options: ApiServerOptions, profileStartup = false): Server {
   if (!options.persistence) throw new Error('PostgreSQL persistence is required for Codexia authoring');
   if (!options.betterAuth) throw new Error('Standalone authentication requires Better Auth');
+  if (
+    options.oauthOwner &&
+    options.oauthMcp &&
+    (options.oauthOwner.issuer !== options.oauthMcp.issuer ||
+      options.oauthOwner.audience !== options.oauthMcp.audience ||
+      options.oauthOwner.introspectAccessToken !== options.oauthMcp.introspectAccessToken)
+  ) {
+    throw new Error('Owner and MCP OAuth must use the same introspection authority');
+  }
   const authenticateOAuthOwner = options.oauthOwner ? createOAuthOwnerAuthenticator(options.oauthOwner) : undefined;
   const authenticateOAuthMcp = options.oauthMcp ? createOAuthMcpAuthenticator(options.oauthMcp) : undefined;
   const publicBetterAuth =
@@ -1721,7 +1725,7 @@ export function createServer(options: ApiServerOptions, profileStartup = false):
     }
     markdownLines.push('---', '', ...(text.trimEnd() ? [text.trimEnd(), ''] : []));
     for (const attachment of attachments) {
-      const label = attachment.filename.replace(/\p{Cc}/gu, ' ').replace(/[\\\[\]*_`~<>|&]/gu, '\\$&');
+      const label = attachment.filename.replace(/\p{Cc}/gu, ' ').replace(/[\\[\]*_`~<>|&]/gu, '\\$&');
       const destination = attachment.path.replaceAll('(', '%28').replaceAll(')', '%29');
       markdownLines.push(`${attachment.mimeType.startsWith('image/') ? '!' : ''}[${label}](${destination})`, '');
     }
@@ -1847,7 +1851,7 @@ export function createServer(options: ApiServerOptions, profileStartup = false):
   ) => {
     const standaloneMcpRoute = policy === 'mcp';
     const mcpStreamableRoute = standaloneMcpRoute || policy === 'mcp-module';
-    const needsBearer = policy !== 'public';
+    const needsAuth = policy !== 'public';
     const isRead = request.method === 'GET' || request.method === 'HEAD';
     let resolvedProjectId = params.projectId ?? '';
     const authHeader = request.headers.authorization;
@@ -1856,7 +1860,7 @@ export function createServer(options: ApiServerOptions, profileStartup = false):
       const header =
         mcpStreamableRoute && oauthMcpMetadataUrl
           ? mcpChallenge(oauthMcpMetadataUrl)
-          : 'Bearer realm="codexia"' + (invalidToken ? ', error="invalid_token"' : '');
+          : `Bearer realm="codexia"${invalidToken ? ', error="invalid_token"' : ''}`;
       response.setHeader('WWW-Authenticate', header);
     };
     const rejectOAuth = (error: unknown): never => {
@@ -1867,8 +1871,29 @@ export function createServer(options: ApiServerOptions, profileStartup = false):
       if (failure.status === 401) challenge(true);
       throw httpFailure(failure.status, failure.code, failure.message);
     };
-    let oauthPrincipal: Awaited<ReturnType<NonNullable<typeof authenticateOAuthOwner>>> | undefined;
-    // Admission returns public identity and policy fields after signature and liveness checks.
+    let oauthPrincipal: ReturnType<NonNullable<typeof authenticateOAuthOwner>['authorize']> | undefined;
+    let sessionOwnerId: string | undefined;
+    // Cookie credentials can only establish an author principal on author API routes.
+    const auth = options.betterAuth;
+    if (needsAuth && auth && request.headers.cookie && (await auth.hasSessionCookie(request.headers.cookie))) {
+      if (authHeader !== undefined) {
+        throw httpFailure(403, 'AMBIGUOUS_CREDENTIALS', 'Send only one authentication credential');
+      }
+      if (policy === 'api' || policy === 'persistence') {
+        let session: Awaited<ReturnType<typeof auth.checkOwnerSession>>;
+        try {
+          session = await auth.checkOwnerSession(auth.toHeaders(request.headers), { write: !isRead, fresh: false });
+        } catch {
+          throw httpFailure(503, 'OWNER_SESSION_UNAVAILABLE', 'Owner session verification is unavailable');
+        }
+        if (session.status !== 200) {
+          if (session.status === 403) throw httpFailure(403, 'OWNER_SESSION_DENIED', 'Owner session admission was denied');
+          throw httpFailure(401, 'UNAUTHORIZED', 'A valid owner session is required');
+        }
+        sessionOwnerId = session.ownerId;
+      }
+    }
+    // OAuth admission returns the verified identity and policy fields.
     let admittedMcpClient: OAuthMcpPrincipal | undefined;
     if (standaloneMcpRoute) {
       if (!oauthMcpMetadataUrl) throw httpFailure(503, 'MCP_OAUTH_UNAVAILABLE', 'Standalone MCP OAuth is not configured');
@@ -1877,24 +1902,20 @@ export function createServer(options: ApiServerOptions, profileStartup = false):
         throw httpFailure(401, 'UNAUTHORIZED', 'MCP OAuth authentication required');
       }
     }
-    if (needsBearer && !standaloneMcpRoute && bearer && authenticateOAuthOwner) {
+    const bearerAuthenticator = standaloneMcpRoute ? authenticateOAuthMcp : (authenticateOAuthOwner ?? authenticateOAuthMcp);
+    if (needsAuth && bearer && bearerAuthenticator) {
       try {
-        oauthPrincipal = await authenticateOAuthOwner(bearer);
-      } catch (error) {
-        if (authenticateOAuthMcp && error instanceof OAuthAuthenticationError && error.code === 'OAUTH_SCOPE_REQUIRED') {
-          try {
-            admittedMcpClient = await authenticateOAuthMcp(bearer);
-          } catch (mcpError) {
-            rejectOAuth(mcpError);
-          }
+        const claims = await bearerAuthenticator.verify(bearer);
+        if (standaloneMcpRoute || !authenticateOAuthOwner) {
+          admittedMcpClient = authenticateOAuthMcp?.authorize(claims);
         } else {
-          rejectOAuth(error);
+          try {
+            oauthPrincipal = authenticateOAuthOwner.authorize(claims);
+          } catch (error) {
+            if (!authenticateOAuthMcp || !(error instanceof OAuthAuthenticationError) || error.code !== 'OAUTH_SCOPE_REQUIRED') throw error;
+            admittedMcpClient = authenticateOAuthMcp.authorize(claims);
+          }
         }
-      }
-    }
-    if (needsBearer && bearer && authenticateOAuthMcp && (standaloneMcpRoute || !authenticateOAuthOwner)) {
-      try {
-        admittedMcpClient = await authenticateOAuthMcp(bearer);
       } catch (error) {
         rejectOAuth(error);
       }
@@ -1915,7 +1936,8 @@ export function createServer(options: ApiServerOptions, profileStartup = false):
       throw httpFailure(403, 'OAUTH_MCP_PERSISTENCE_DENIED', 'Standalone MCP clients cannot use the direct persistence API');
     }
     deadline?.throwIfAborted();
-    const isAuthor = Boolean(oauthPrincipal);
+    const ownerId = sessionOwnerId ?? oauthPrincipal?.subject;
+    const isAuthor = ownerId !== undefined;
     const isBearer = Boolean(admittedMcpClient);
     const canReviewPrivateChangeSets = isAuthor;
     const hasAuth = isAuthor || isBearer;
@@ -1932,7 +1954,7 @@ export function createServer(options: ApiServerOptions, profileStartup = false):
     if (admittedMcpClient && isRead && !mcpStreamableRoute) {
       requireMcpEffect('read');
     }
-    if (!hasAuth && needsBearer) {
+    if (!hasAuth && needsAuth) {
       challenge();
       throw httpFailure(401, 'UNAUTHORIZED', 'Authentication required');
     }
@@ -1952,7 +1974,7 @@ export function createServer(options: ApiServerOptions, profileStartup = false):
           return admittedMcpClient?.userId ?? 'owner';
         }
       : undefined;
-    if (needsBearer && shuttingDown && !isRead) {
+    if (needsAuth && shuttingDown && !isRead) {
       throw httpFailure(503, 'SHUTTING_DOWN', 'The server is draining and is not accepting new mutations');
     }
     if (admittedMcpClient && resolvedProjectId && !(await findAuthorizedProject(resolvedProjectId, admittedMcpClient.projectIds))) {
@@ -1961,6 +1983,7 @@ export function createServer(options: ApiServerOptions, profileStartup = false):
     return {
       projectId: resolvedProjectId,
       isAuthor,
+      ownerId,
       isBearer,
       canReviewPrivateChangeSets,
       admittedMcpClient,
@@ -2049,10 +2072,12 @@ export function createServer(options: ApiServerOptions, profileStartup = false):
       });
       return;
     },
-    api_session_get: async ({ requireAuthorSession, json }) => {
+    api_session_get: async ({ requireAuthorSession, ownerId, response, json }) => {
       const authorScope = await requireAuthorSession();
+      response.setHeader('Cache-Control', 'no-store');
       json(200, {
         authenticated: true,
+        ownerId,
         authorScope,
       });
       return;
@@ -2681,21 +2706,7 @@ export function createServer(options: ApiServerOptions, profileStartup = false):
         `${requestProtocol(request, trustProxy)}//${request.headers.host ?? 'localhost'}${request.url ?? '/'}`,
         { headers: options.betterAuth!.toHeaders(request.headers) },
       );
-      const metadata = await options.betterAuth!.advertisePublicClientTokenAuth(
-        await options.betterAuth!.authorizationServerMetadata(metadataRequest),
-      );
-      await sendWebResponse(reply, metadata);
-      return;
-    },
-    openIdConfigMetadata: async ({ request, reply }) => {
-      const metadataRequest = new Request(
-        `${requestProtocol(request, trustProxy)}//${request.headers.host ?? 'localhost'}${request.url ?? '/'}`,
-        { headers: options.betterAuth!.toHeaders(request.headers) },
-      );
-      const metadata = await options.betterAuth!.advertisePublicClientTokenAuth(
-        await options.betterAuth!.openIdConfigMetadata(metadataRequest),
-      );
-      await sendWebResponse(reply, metadata);
+      await sendWebResponse(reply, await options.betterAuth!.authorizationServerMetadata(metadataRequest));
       return;
     },
     protectedResourceMetadata: async ({ reply }) => {
@@ -2958,7 +2969,7 @@ export function createServer(options: ApiServerOptions, profileStartup = false):
       generateSignal.throwIfAborted();
       context.response.statusCode = 200;
       context.response.setHeader('Content-Type', 'application/zip');
-      context.response.setHeader('Content-Disposition', 'attachment; filename="codexia-work-' + projectId + '.zip"');
+      context.response.setHeader('Content-Disposition', `attachment; filename="codexia-work-${projectId}.zip"`);
       context.response.setHeader('Content-Length', archive.bytes);
       context.response.setHeader('Cache-Control', 'private, no-store, no-transform');
       const sendSignal = AbortSignal.any([context.signal, AbortSignal.timeout(OPEN_WORK_EXPORT_SEND_MS)]);
@@ -3024,7 +3035,6 @@ export function createServer(options: ApiServerOptions, profileStartup = false):
       }
     }
     register(auth, 'GET', '/.well-known/oauth-authorization-server/api/auth', handlers.authorizationServerMetadata!);
-    register(auth, 'GET', '/.well-known/openid-configuration/api/auth', handlers.openIdConfigMetadata!);
     for (const [method, url] of BETTER_AUTH_HTTP_ROUTES) register(auth, method, url, handlers.betterAuthWeb!);
   });
   if (oauthMcpMetadataUrl && oauthMcpMetadata) {
@@ -3212,9 +3222,9 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
   const configuredAuthMode = readCodexiaEnvironment('AUTH_MODE');
   if (configuredAuthMode === 'setup-only') {
     const { createOwnerSetupApp, readOwnerSetupConfig } = await import('./owner-setup.js');
-    const { config, redirects, publicationPeers } = readOwnerSetupConfig();
+    const { config, publicationPeers } = readOwnerSetupConfig();
     if (publicationPeers.length !== 2) throw new Error('Setup publication requires both reviewed rootless network gateway addresses');
-    const app = createOwnerSetupApp(config, redirects, publicationPeers);
+    const app = createOwnerSetupApp(config, publicationPeers);
     try {
       await app.verifySchema();
       await app.listen({ host: process.env.HOST ?? '127.0.0.1', port: parsePositivePort(process.env.PORT) });
@@ -3276,7 +3286,8 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
     .ownerClientIds!.split(',')
     .map(value => value.trim())
     .filter(Boolean);
-  const { createBetterAuthRuntime } = await import('./better-auth.js');
+  const { CODEXIA_IOS_REDIRECT_URI, createBetterAuthRuntime } = await import('./better-auth.js');
+  if (ownerClientIds.length !== 1) throw new Error('Exactly one iOS OAuth owner client is required');
   const betterAuth = createBetterAuthRuntime({
     databaseUrl: betterAuthValues.databaseUrl!,
     publicOrigin: betterAuthValues.publicOrigin!,
@@ -3297,25 +3308,23 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
     startupMark('auth_schema_verified');
     const { installedSetupOwner } = await import('./owner-setup-store.js');
     await installedSetupOwner(betterAuth.pool, betterAuthValues.ownerSubject);
-    await betterAuth.assertRegisteredClients();
+    await betterAuth.assertRegisteredClients(undefined, { [ownerClientIds[0]!]: [CODEXIA_IOS_REDIRECT_URI] });
     await betterAuth.verifyIntrospectionCredentials();
     startupMark('auth_verified');
     const oauthOwner: OAuthOwnerOptions = {
       issuer: betterAuth.issuer,
       audience: betterAuth.audience,
-      jwksUrl: `${betterAuth.issuer}/jwks`,
       ownerSubject: betterAuthValues.ownerSubject!,
-      requiredScopes: (readCodexiaEnvironment('OAUTH_REQUIRED_SCOPES') ?? CODEXIA_OWNER_SCOPE).split(/\s+/u).filter(Boolean),
+      requiredScopes: [CODEXIA_OWNER_SCOPE],
       allowedClientIds: ownerClientIds,
-      verifyActiveToken: betterAuth.verifyActiveAccessToken,
+      introspectAccessToken: betterAuth.introspectAccessToken,
     };
     const oauthMcp: OAuthMcpOptions | undefined =
       betterAuth.mcpClientIds.length > 0
         ? {
             issuer: betterAuth.issuer,
             audience: betterAuth.audience,
-            jwksUrl: `${betterAuth.issuer}/jwks`,
-            verifyActiveToken: betterAuth.verifyActiveAccessToken,
+            introspectAccessToken: betterAuth.introspectAccessToken,
             allowedClientIds: betterAuth.mcpClientIds,
             projectIdsByClient: mcpProjectAssignments,
             ownerClientIds,

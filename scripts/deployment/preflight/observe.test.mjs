@@ -8,7 +8,6 @@ import { migrationSetFingerprint } from '../../../packages/persistence-postgres/
 import { planFromObservations as observeWithContext } from './observe.mjs';
 import { baseQuadletNames, parsePreflightRequest, frontendCandidateSourceEligible } from './run.mjs';
 import { selectReleaseSource } from '../../release/components/source-gate.mjs';
-import { frontendOAuthConfigIdentity } from '../../build/frontend/oauth-config.mjs';
 
 const context = { repository: 'yohn-jp/codexia', owner: 'yohn-jp', repo: 'codexia', repositoryId: 1450072993, ownerId: 405 };
 const planFromObservations = evidence => observeWithContext({ ...evidence, context });
@@ -48,19 +47,12 @@ const window = { id: 'maintenance', notBefore: '2026-11-23T23:55:00.000Z', notAf
 const ledger = [{ version: '0001-initial.sql', checksum: h('b') }];
 const schema = 'sha256:' + h('c');
 const image = c => 'ghcr.io/yohn-jp/codexia-backend@sha256:' + h(c);
-const publicSettings = {
-  VITE_CODEXIA_OAUTH_ISSUER: 'https://example.test/api/auth',
-  VITE_CODEXIA_OAUTH_CLIENT_ID: 'fixture-public-config',
-  VITE_CODEXIA_API_AUDIENCE: 'https://example.test/api',
-  VITE_CODEXIA_OAUTH_DESKTOP_REDIRECT_URI: 'https://example.test/desktop',
-};
-
 function fixture() {
   const identity = { format: 'codexia-backend-identity/v1', version: '1.0.0', sourceSha: 'a'.repeat(40),
     profile: 'full', platform: 'linux/amd64', migrationFingerprint: migrationSetFingerprint(ledger),
     apiEpoch: 2, persistenceFormat: 2 };
   const frontend = { format: 'codexia-frontend-identity/v1', version: '1.0.0', sourceSha: 'f'.repeat(40),
-    profile: 'full', apiEpoch: 2, oauthConfigIdentity: frontendOAuthConfigIdentity(publicSettings) };
+    profile: 'full', apiEpoch: 2 };
   const candidateBackend = { image: image('d'), identity, verifiedMainSha: 'a'.repeat(40) };
   return {
     host: { format: 'codexia-lifecycle-host/v1', hostId: h('a'), M: 'ready', H: 'ready',
@@ -287,41 +279,15 @@ test('each present observation must have its own fresh canonical timestamp', () 
 });
 
 
-test('frontend evidence binds immutable deployment and archive while validating public settings', () => {
+test('frontend evidence binds immutable deployment and archive identity', () => {
   const baseline = fixture();
   const before = planFromObservations(baseline);
   const changed = fixture();
   changed.edge.deployment = { versionId: 'version-older' };
-  changed.edge.frontend = { ...changed.edge.frontend, version: '0.9.0',
-    oauthConfigIdentity: frontendOAuthConfigIdentity({ ...publicSettings, VITE_CODEXIA_OAUTH_CLIENT_ID: 'other-public-client' }) };
+  changed.edge.frontend = { ...changed.edge.frontend, version: '0.9.0' };
   const after = planFromObservations(changed);
-  assert.ok(after.plan.observation.changeAxes.includes('oauth-contract'));
+  assert.ok(after.plan.observation.changeAxes.includes('frontend'));
   assert.notEqual(after.plan.observation.binding.frontendSha256, before.plan.observation.binding.frontendSha256);
-  assert.ok(!JSON.stringify(after).includes('other-public-client'));
-  for (const invalid of ['arbitrary-untrusted-value',
-    JSON.stringify({ format: 'codexia-web-oauth-config/v1', settings: { clientSecret: 'not-public' } })]) {
-    const f = fixture();
-    f.edge.frontend = { ...f.edge.frontend, oauthConfigIdentity: invalid };
-    assert.throws(() => planFromObservations(f), /Invalid public frontend configuration identity/u);
-  }
-  const absent = fixture();
-  absent.candidateFrontend.identity = { ...absent.candidateFrontend.identity,
-    oauthConfigIdentity: frontendOAuthConfigIdentity({}) };
-  assert.throws(() => planFromObservations(absent), /no certified OAuth contract/u);
-});
-
-test('an installed legacy identity admits a newer frontend with the same Desktop OAuth contract', () => {
-  const f = fixture();
-  const { scopes, ...settings } = JSON.parse(f.edge.frontend.oauthConfigIdentity).settings;
-  f.edge.frontend = { ...f.edge.frontend, oauthConfigIdentity: JSON.stringify({
-    format: 'codexia-web-oauth-config/v1',
-    settings: { ...settings, mobileRedirectUri: 'https://example.test/mobile', scopes },
-  }) };
-  f.candidateFrontend.identity = { ...f.candidateFrontend.identity, version: '1.0.1' };
-  const { plan } = planFromObservations(f);
-  assert.equal(plan.route, 'R8');
-  assert.deepEqual(plan.observation.changeAxes, ['frontend']);
-  assert.equal(plan.observation.frontendAdmission, 'allowed');
 });
 
 test('protected lifecycle refuses stale, missing or fixture-only frontend configuration proof', () => {

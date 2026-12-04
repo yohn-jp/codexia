@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
 import { digestEvidence } from './evidence-digest.mjs';
-import { parsePublicFrontendConfigIdentity } from '../../build/frontend/oauth-config.mjs';
 import { validateBackendIdentity } from '../../release/backend/update-identity.mjs';
 import { assertFrontendIdentity, assertFrontendReleaseAdmission } from '../../release/frontend/verify-compatibility.mjs';
 import { compareComponentVersions } from '../../release/components/version.mjs';
@@ -13,7 +12,7 @@ const taggedHash = /^sha256:[a-f0-9]{64}$/u;
 import { actionsRepository, assertBackendImageDigest } from '../../github/repository.mjs';
 const unknown = { M: 'unknown', H: 'unknown', D: 'unknown', A: 'unknown', B: 'unknown', F: 'unknown', T: 'unknown' };
 const hash = value => value == null ? null : digestEvidence(value);
-const fields = ['format', 'sourceSha', 'version', 'profile', 'apiEpoch', 'oauthConfigIdentity', 'deploymentConfigIdentity', 'deploymentConfigMode'];
+const fields = ['format', 'sourceSha', 'version', 'profile', 'apiEpoch', 'deploymentConfigIdentity', 'deploymentConfigMode'];
 
 function frontendIdentity(value) {
   assertFrontendIdentity(value);
@@ -27,7 +26,6 @@ function candidateIdentity(backend, frontend, authSchemas, context) {
   assert.equal(identity.profile, 'full');
   assertBackendImageDigest(backend.image, context.repository);
   assert.equal(identity.apiEpoch, ui.apiEpoch, 'Candidate artifacts do not form a compatible Full pair');
-  assert.ok(parsePublicFrontendConfigIdentity(ui.oauthConfigIdentity), 'Candidate frontend has no certified OAuth contract');
   if (context.configIdentity !== undefined &&
       (ui.deploymentConfigIdentity !== context.configIdentity ||
         !['repository', 'candidate'].includes(ui.deploymentConfigMode))) {
@@ -41,25 +39,13 @@ function candidateIdentity(backend, frontend, authSchemas, context) {
 
 export function publicFrontendEvidence(value) {
   if (!value) return null;
-  const { format, sourceSha, version, profile, apiEpoch, oauthConfigIdentity,
+  const { format, sourceSha, version, profile, apiEpoch,
     deploymentConfigIdentity, deploymentConfigMode } = assertFrontendIdentity(value);
   assert.equal(profile, 'full');
-  parsePublicFrontendConfigIdentity(oauthConfigIdentity);
   // The exact archive digest or immutable Worker deployment binds these
   // public settings. Keep only release identity fields in the plan evidence.
   return { format, sourceSha, version, profile, apiEpoch,
     ...(deploymentConfigIdentity === undefined ? {} : { deploymentConfigIdentity, deploymentConfigMode }) };
-}
-
-function hasSameFrontendOAuthContract(deployed, desired) {
-  const prior = parsePublicFrontendConfigIdentity(deployed);
-  const next = parsePublicFrontendConfigIdentity(desired);
-  if (deployed === desired) return true;
-  // A newer Desktop-only artifact may drop the retired callback from the
-  // public record without changing the Desktop client's OAuth contract.
-  if (!prior?.mobileRedirectUri || !next || next.mobileRedirectUri) return false;
-  const { mobileRedirectUri, ...desktopConfig } = prior;
-  return isDeepStrictEqual(desktopConfig, next);
 }
 
 function stateDatabase(database, target, intent) {
@@ -160,16 +146,11 @@ export function planFromObservations({ host, edge, hostPinSha256, candidateBacke
       const deployed = frontendIdentity(edge.frontend);
       const desired = targetIdentity.frontend;
       if (!isDeepStrictEqual(deployed, desired)) changeAxes.push('frontend');
-      const compatibleOAuth = hasSameFrontendOAuthContract(deployed.oauthConfigIdentity, desired.oauthConfigIdentity);
-      if (!compatibleOAuth && !changeAxes.includes('oauth-contract')) {
-        changeAxes.push('oauth-contract');
-      }
-      state.F = deployed.apiEpoch === desired.apiEpoch && compatibleOAuth
+      state.F = deployed.apiEpoch === desired.apiEpoch
         ? 'compatible' : 'incompatible';
       try {
         assertFrontendReleaseAdmission(deployed, desired);
-        frontendAdmission = state.B === 'compatible' && compatibleOAuth
-          ? 'allowed' : 'denied';
+        frontendAdmission = state.B === 'compatible' ? 'allowed' : 'denied';
       } catch {
         blockers.push('stale-or-conflicting-frontend-candidate');
         frontendAdmission = 'denied';

@@ -38,14 +38,12 @@ const credentialBody = z
   .strict();
 
 export function readOwnerSetupConfig() {
-  const redirects = readCodexiaEnvironment('OWNER_SETUP_WEB_REDIRECT_URIS');
   const publicationPeers = readCodexiaEnvironment('OWNER_SETUP_PUBLICATION_PEERS')?.split(',') ?? [];
   if (publicationPeers.some(address => !isIPv4(address)) || new Set(publicationPeers).size !== publicationPeers.length) {
     throw new Error('Setup requires distinct IPv4 publication proxy peers');
   }
   return {
     config: readBetterAuthMigrationConfig(false),
-    redirects: redirects?.split(',').map(value => value.trim()) ?? [],
     publicationPeers,
   };
 }
@@ -70,35 +68,24 @@ function createSetupRateLimiter() {
   };
 }
 
-export function createOwnerSetupApp(
-  config: BetterAuthRuntimeConfig,
-  webRedirectUris: readonly string[],
-  trustedPublicationPeers: readonly string[] = [],
-) {
+export function createOwnerSetupApp(config: BetterAuthRuntimeConfig, trustedPublicationPeers: readonly string[] = []) {
   const origin = new URL(config.publicOrigin);
-  const [web, ios] = config.ownerClientIds;
+  const [ios] = config.ownerClientIds;
   const introspection = config.oauthIntrospectionClientId;
   const httpFixture = config.allowInsecureLoopbackForTests === true && process.env.NODE_ENV === 'test' && origin.protocol === 'http:';
   if (
-    !web ||
     !ios ||
-    config.ownerClientIds.length !== 2 ||
-    new Set([web, ios, introspection]).size !== 3 ||
+    config.ownerClientIds.length !== 1 ||
+    new Set([ios, introspection]).size !== 2 ||
     config.oauthIntrospectionClientSecret.length < 32 ||
     config.ownerSubject ||
     config.passkeyBootstrap ||
     config.oidcIssuer ||
     config.mcpClientIds?.length ||
-    (config.apiAudience && config.apiAudience !== origin.origin + '/api') ||
-    (config.passkeyRpId && config.passkeyRpId !== origin.hostname) ||
-    !webRedirectUris.length ||
-    webRedirectUris.some(uri => {
-      const redirect = new URL(uri);
-      return redirect.origin !== origin.origin || redirect.username || redirect.password || redirect.search || redirect.hash;
-    }) ||
-    new Set(webRedirectUris).size !== webRedirectUris.length
+    (config.apiAudience && config.apiAudience !== `${origin.origin}/api`) ||
+    (config.passkeyRpId && config.passkeyRpId !== origin.hostname)
   ) {
-    throw new Error('Setup requires the production origin, no existing owner, and three distinct preapproved OAuth clients');
+    throw new Error('Setup requires the production origin, no existing owner, and distinct preapproved iOS and introspection clients');
   }
 
   const app = Fastify({ bodyLimit: 128 * 1024, logger: false, exposeHeadRoutes: false, schemaController: httpContractSchemaController });
@@ -120,6 +107,7 @@ export function createOwnerSetupApp(
   const auth = createBetterAuthRuntime(
     {
       ...config,
+      clientSecretStorageRoot: config.authSecret,
       authSecret: scopedKey(config.authSecret, 'codexia:setup-only:better-auth:v1').toString('hex'),
     },
     {
@@ -167,16 +155,7 @@ export function createOwnerSetupApp(
 
   async function clientsReady(ownerId: string) {
     try {
-      await provisionSetupOAuthClients(
-        auth,
-        clientId,
-        new Headers(),
-        ownerId,
-        { web: web!, ios: ios!, introspection },
-        webRedirectUris,
-        httpFixture,
-        true,
-      );
+      await provisionSetupOAuthClients(auth, clientId, new Headers(), ownerId, { ios: ios!, introspection }, httpFixture, true);
       return true;
     } catch {
       return false;
@@ -192,7 +171,7 @@ export function createOwnerSetupApp(
       if (!claim.rows[0]?.acquired) throw new Error('Client provisioning is already in progress');
       if ((await installedSetupOwner(auth.pool, undefined)) !== ownerId) throw new Error('Setup owner changed');
       // Use Better Auth's server-only registration operation. The temporary session
-      // stays on the server and is removed even if one of the three clients fails.
+      // stays on the server and is removed even if one of the clients fails.
       const session = await provisioningOwner.run(ownerId, () =>
         auth.auth.api.setupProvisioningSession({
           returnHeaders: true,
@@ -208,8 +187,7 @@ export function createOwnerSetupApp(
           clientId,
           new Headers({ cookie, origin: origin.origin }),
           ownerId,
-          { web: web!, ios: ios!, introspection },
-          webRedirectUris,
+          { ios: ios!, introspection },
           httpFixture,
         );
       } finally {
@@ -237,9 +215,9 @@ export function createOwnerSetupApp(
       return;
     }
     const validationCode =
-      request.url === OWNER_SETUP_PATH + '/authorize'
+      request.url === `${OWNER_SETUP_PATH}/authorize`
         ? 'SETUP_KEY_INVALID'
-        : request.url === OWNER_SETUP_PATH + '/profile'
+        : request.url === `${OWNER_SETUP_PATH}/profile`
           ? 'SETUP_PROFILE_INVALID'
           : 'SETUP_REQUEST_INVALID';
     void reply.code(status).send({ code: status === 503 ? 'SETUP_UNAVAILABLE' : validationCode });
@@ -277,8 +255,8 @@ export function createOwnerSetupApp(
   });
 
   app.get(
-    OWNER_SETUP_PATH + '/status',
-    { exposeHeadRoute: false, schema: setupRouteSchema('GET', OWNER_SETUP_PATH + '/status') },
+    `${OWNER_SETUP_PATH}/status`,
+    { exposeHeadRoute: false, schema: setupRouteSchema('GET', `${OWNER_SETUP_PATH}/status`) },
     async (request, reply) => {
       if (request.headers.authorization || (request.headers.origin && request.headers.origin !== origin.origin)) {
         return reply.code(403).send({ code: 'SETUP_SAME_ORIGIN_REQUIRED' });
@@ -323,9 +301,9 @@ export function createOwnerSetupApp(
     });
 
     setup.post(
-      OWNER_SETUP_PATH + '/authorize',
+      `${OWNER_SETUP_PATH}/authorize`,
       {
-        schema: setupRouteSchema('POST', OWNER_SETUP_PATH + '/authorize'),
+        schema: setupRouteSchema('POST', `${OWNER_SETUP_PATH}/authorize`),
         async onRequest(_request, reply) {
           if (!withinAdmissionWindow()) {
             return reply.header('Retry-After', String(RATE_LIMIT_SECONDS)).code(429).send({ code: 'SETUP_RATE_LIMIT' });
@@ -342,8 +320,8 @@ export function createOwnerSetupApp(
     );
 
     setup.post(
-      OWNER_SETUP_PATH + '/profile',
-      { schema: setupRouteSchema('POST', OWNER_SETUP_PATH + '/profile') },
+      `${OWNER_SETUP_PATH}/profile`,
+      { schema: setupRouteSchema('POST', `${OWNER_SETUP_PATH}/profile`) },
       async (request, reply) => {
         const tx = await readTransaction(request.headers[CONTEXT_HEADER]);
         if (!tx || tx.profile) return reply.code(403).send({ code: 'SETUP_TRANSACTION_INVALID' });
@@ -406,8 +384,8 @@ export function createOwnerSetupApp(
     });
 
     setup.post(
-      OWNER_SETUP_PATH + '/complete',
-      { schema: setupRouteSchema('POST', OWNER_SETUP_PATH + '/complete') },
+      `${OWNER_SETUP_PATH}/complete`,
+      { schema: setupRouteSchema('POST', `${OWNER_SETUP_PATH}/complete`) },
       async (request, reply) => {
         const tx = await readTransaction(request.headers[CONTEXT_HEADER]);
         const state = await readOwnerSetup(auth.pool);

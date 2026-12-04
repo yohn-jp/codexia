@@ -66,7 +66,7 @@ test('an unavailable initial version cannot incorrectly offer the standalone tok
   await expect(page.getByLabel('アクセス・トークン')).toHaveCount(0);
 });
 
-test('an unauthenticated standalone browser without Web OAuth configuration cannot submit a static token', async ({ page }) => {
+test('an unauthenticated standalone browser offers Cookie Session sign-in without a static token', async ({ page }) => {
   await page.route('**/api/browser/version', route =>
     route.fulfill({
       json: {
@@ -86,9 +86,10 @@ test('an unauthenticated standalone browser without Web OAuth configuration cann
       json: { error: 'Authentication required', code: 'UNAUTHORIZED' },
     }),
   );
+  await page.route('**/api/auth/codexia/auth-methods', route => route.fulfill({ json: { passkey: true, upstreamOidc: false } }));
   await page.goto('/desktop/');
-  await expect(page.getByRole('heading', { name: 'サインインを利用できません' })).toBeVisible();
-  await expect(page.getByText('管理者に Web OAuth クライアントの設定を確認してください。')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Codexiaへサインイン' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Passkeyでサインイン' })).toBeVisible();
   await expect(page.getByLabel('アクセス・トークン')).toHaveCount(0);
 });
 
@@ -296,7 +297,7 @@ test('Desktop console requires the Better Auth owner cookie and returns to a pro
   await virtualAuthenticator?.detach();
 });
 
-test('a failed OAuth logout keeps the editor protected and lets the author retry', async ({ page, authorizeAuthor }) => {
+test('a failed Cookie Session logout keeps the editor protected and lets the author retry', async ({ page, authorizeAuthor }) => {
   await createOAuthWritingFixture(authorizeAuthor, page);
   let logoutRequests = 0;
   await page.route('**/api/auth/sign-out', async route => {
@@ -314,7 +315,7 @@ test('a failed OAuth logout keeps the editor protected and lets the author retry
   await expect(page.locator('body > .pg-print-document')).toHaveCount(0);
   await expect(page.getByLabel('アクセス・トークン')).toHaveCount(0);
   await page.getByRole('button', { name: 'ログアウトを再試行' }).click();
-  await expect(page.getByRole('button', { name: 'OAuthでサインイン' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Passkeyでサインイン' })).toBeVisible();
   expect(logoutRequests).toBe(2);
   const session = await page.request.get(new URL('/api/auth/get-session', page.url()).href);
   expect(session.ok()).toBe(true);
@@ -417,7 +418,7 @@ test('recovery-session failure cannot discard an unjournaled manuscript through 
     (window as Window & { __recoveryJournalWritesDenied?: boolean }).__recoveryJournalWritesDenied = false;
   });
   await page.getByRole('button', { name: 'ログアウトを再試行' }).click();
-  await expect(page.getByRole('button', { name: 'OAuthでサインイン' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Passkeyでサインイン' })).toBeVisible();
   expect(logoutRequests, 'only the protected retry is allowed to send logout').toBe(1);
   expect((await readPersistenceDrafts(page)).some(draft => draft.documentId === scene.id && draft.markdown === currentInput)).toBe(true);
 });

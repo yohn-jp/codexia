@@ -112,29 +112,6 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
   };
   const cookieHeader = () => [...cookieValues].map(([key, value]) => `${key}=${value}`).join('; ');
 
-  let discoveryResponse: Response;
-  try {
-    discoveryResponse = await apiRequest(`${origin}/.well-known/openid-configuration/api/auth`, {
-      headers: { accept: 'application/json' },
-    });
-  } catch (error) {
-    throw new Error('Fastify discovery request failed', { cause: error });
-  }
-  assert.equal(discoveryResponse.status, 200);
-  const discovery = (await discoveryResponse.json()) as {
-    issuer: string;
-    authorization_endpoint: string;
-    token_endpoint: string;
-    jwks_uri: string;
-    token_endpoint_auth_methods_supported: string[];
-    code_challenge_methods_supported: string[];
-  };
-  assert.equal(discovery.issuer, fixture.issuer);
-  assert.equal(discovery.authorization_endpoint, `${baseAuth}/oauth2/authorize`);
-  assert.equal(discovery.token_endpoint, `${baseAuth}/oauth2/token`);
-  assert.equal(discovery.jwks_uri, `${baseAuth}/jwks`);
-  assert.ok(discovery.token_endpoint_auth_methods_supported.includes('none'));
-  assert.deepEqual(discovery.code_challenge_methods_supported, ['S256']);
   const authorizationServerMetadataResponse = await apiRequest(`${origin}/.well-known/oauth-authorization-server/api/auth`, {
     headers: { accept: 'application/json' },
   });
@@ -300,9 +277,9 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
   const pendingResponse = await apiRequest(
     `${baseAuth}/oauth2/authorize?${new URLSearchParams({
       response_type: 'code',
-      client_id: fixture.webClientId,
-      redirect_uri: `${origin}/desktop`,
-      scope: 'openid codexia:api offline_access',
+      client_id: fixture.iosClientId,
+      redirect_uri: 'jp.yohn.codexia:/oauth2redirect',
+      scope: 'codexia:api offline_access',
       state: randomUUID(),
       code_challenge: challenge,
       code_challenge_method: 'S256',
@@ -364,8 +341,8 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
       error?: unknown;
     };
     assert.ok(context.data, `Fastify consent context failed: ${JSON.stringify(context.error)}`);
-    assert.deepEqual(context.data.requestedScopes, ['openid', 'codexia:api', 'offline_access']);
-    assert.equal(context.data.client.name, 'Codexia Web');
+    assert.deepEqual(context.data.requestedScopes, ['codexia:api', 'offline_access']);
+    assert.equal(context.data.client.name, 'Codexia iOS');
     assert.equal(
       context.data.redirectUri,
       new URLSearchParams(resumedUrl.search).get('redirect_uri'),
@@ -388,9 +365,9 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
       headers: { 'content-type': 'application/x-www-form-urlencoded', connection: 'close' },
       body: new URLSearchParams({
         grant_type: 'authorization_code',
-        client_id: fixture.webClientId,
+        client_id: fixture.iosClientId,
         code,
-        redirect_uri: `${origin}/desktop`,
+        redirect_uri: 'jp.yohn.codexia:/oauth2redirect',
         code_verifier: verifier,
         resource: fixture.audience,
       }),
@@ -403,6 +380,19 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
     assert.equal(typeof token.access_token, 'string');
 
     const accessToken = token.access_token as string;
+    assert.equal(
+      (await apiRequest(`${origin}/api/session`, { headers: { authorization: `Bearer ${String(token.refresh_token)}` } })).status,
+      401,
+      'the owner API rejects a refresh token as an access token',
+    );
+    const cookieSession = await apiRequest(`${origin}/api/session`, { headers: { cookie: cookieHeader() } });
+    assert.equal(cookieSession.status, 200);
+    assert.equal((await cookieSession.json()).ownerId, fixture.ownerSubject);
+    assert.equal(
+      (await apiRequest(`${origin}/api/session`, { headers: { cookie: cookieHeader(), authorization: `Bearer ${accessToken}` } })).status,
+      403,
+      'owner API admission rejects simultaneous session and bearer credentials',
+    );
     const consentListUrl = `${baseAuth}/oauth2/get-consents`;
     assert.equal((await apiRequest(consentListUrl)).status, 401);
     assert.equal((await apiRequest(consentListUrl, { headers: { authorization: `Bearer ${accessToken}` } })).status, 401);
@@ -420,10 +410,10 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
       createdAt: string;
       updatedAt: string;
     }>;
-    const listedGrant = listedGrants.find(grant => grant.clientId === fixture.webClientId);
+    const listedGrant = listedGrants.find(grant => grant.clientId === fixture.iosClientId);
     assert.ok(listedGrant?.id);
     assert.deepEqual(Object.keys(listedGrant).sort(), ['clientId', 'createdAt', 'id', 'scopes', 'updatedAt']);
-    assert.deepEqual(listedGrant.scopes, ['openid', 'codexia:api', 'offline_access']);
+    assert.deepEqual(listedGrant.scopes, ['codexia:api', 'offline_access']);
     for (const endpoint of ['update-consent', 'delete-consent']) {
       const mutation = await apiRequest(`${baseAuth}/oauth2/${endpoint}`, {
         method: 'POST',
@@ -432,44 +422,30 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
       });
       assert.equal(mutation.status, 404);
     }
-    const header = JSON.parse(Buffer.from(accessToken.split('.')[0]!, 'base64url').toString('utf8')) as { typ: string; alg: string };
-    const claims = JSON.parse(Buffer.from(accessToken.split('.')[1]!, 'base64url').toString('utf8')) as Record<string, unknown>;
-    assert.equal(header.typ, 'at+jwt');
-    assert.equal(header.alg, 'ES256');
-    assert.equal(claims.iss, fixture.issuer);
-    assert.ok((Array.isArray(claims.aud) ? claims.aud : [claims.aud]).includes(fixture.audience));
-    assert.equal(claims.sub, fixture.ownerSubject);
-    assert.equal(claims.client_id, fixture.webClientId);
-    assert.equal(claims.azp, fixture.webClientId);
-    assert.equal(typeof claims.jti, 'string');
-    assert.equal(typeof claims.iat, 'number');
-    assert.equal(typeof claims.exp, 'number');
+    assert.ok(accessToken.length > 20, 'Better Auth issues an opaque access token');
+    assert.equal(accessToken.includes('.'), false, 'downstream access tokens are not JWTs');
+    const tokenIntrospection = await apiRequest(`${baseAuth}/oauth2/introspect`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: fixture.introspectionClientId,
+        client_secret: fixture.introspectionClientSecret,
+        token: accessToken,
+        token_type_hint: 'access_token',
+      }),
+    });
+    assert.equal(tokenIntrospection.status, 200);
+    assert.equal(((await tokenIntrospection.json()) as { active?: boolean }).active, true);
 
     const apiSession = await apiRequest(`${origin}/api/session`, { headers: { authorization: `Bearer ${accessToken}` } });
     const apiSessionBody = await apiSession.json();
     assert.equal(apiSession.status, 200, JSON.stringify(apiSessionBody));
-    assert.deepEqual(apiSessionBody, { authenticated: true, authorScope: 'owner' });
+    assert.deepEqual(apiSessionBody, { authenticated: true, ownerId: fixture.ownerSubject, authorScope: 'owner' });
 
-    const signingKeysBeforeRestart = await fixture.readSigningKeyIds();
-    assert.ok(signingKeysBeforeRestart.length > 0, 'Better Auth must persist its signing key before the API restart');
-    await fixture.restartApi();
-    assert.deepEqual(
-      (await fixture.readSigningKeyIds()).sort(),
-      [...signingKeysBeforeRestart].sort(),
-      'a new API runtime must reuse persisted Better Auth signing keys',
-    );
-    const restartedDiscovery = await apiRequest(`${origin}/.well-known/openid-configuration/api/auth`, {
+    const restartedMetadata = await apiRequest(`${origin}/.well-known/oauth-authorization-server/api/auth`, {
       headers: { accept: 'application/json' },
     });
-    assert.equal(restartedDiscovery.status, 200, 'OAuth discovery remains available after API restart');
-    const restartedKeys = await apiRequest(`${baseAuth}/jwks`, { headers: { accept: 'application/json' } });
-    const jwks = (await restartedKeys.json()) as { keys?: Array<{ kid?: string }> };
-    assert.equal(restartedKeys.status, 200);
-    assert.deepEqual(
-      (jwks.keys ?? []).map(key => key.kid).sort(),
-      signingKeysBeforeRestart.sort(),
-      'the published JWKS still names the persisted signing keys',
-    );
+    assert.equal(restartedMetadata.status, 200, 'OAuth metadata remains available after API restart');
     const restartedSession = await apiRequest(`${origin}/api/session`, { headers: { authorization: `Bearer ${accessToken}` } });
     assert.equal(restartedSession.status, 200, 'an already issued API token remains connected after the API runtime restart');
     const restartedLoginSession = await apiRequest(`${baseAuth}/get-session`, { headers: { cookie: cookieHeader() } });
@@ -537,8 +513,8 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
       consents: Array<{ id: string; clientId: string; scopes: string[]; revision: string }>;
     };
     assert.equal(ownerIdentity.provider.status, 'operator-configured-unverified');
-    assert.ok(ownerIdentity.clients.some(client => client.clientId === fixture.webClientId));
-    assert.ok(ownerIdentity.consents.some(consent => consent.clientId === fixture.webClientId));
+    assert.ok(ownerIdentity.clients.some(client => client.clientId === fixture.iosClientId));
+    assert.ok(ownerIdentity.consents.some(consent => consent.clientId === fixture.iosClientId));
     assert.doesNotMatch(JSON.stringify(ownerIdentity), /clientSecret|sensitive|fixture-introspector-secret/u);
     assert.equal(
       (
@@ -554,7 +530,7 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
       headers: { 'content-type': 'application/x-www-form-urlencoded', connection: 'close' },
       body: new URLSearchParams({
         grant_type: 'refresh_token',
-        client_id: fixture.webClientId,
+        client_id: fixture.iosClientId,
         refresh_token: String(token.refresh_token),
         resource: fixture.audience,
       }),
@@ -573,12 +549,7 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
     assert.equal(
       (await apiRequest(`${origin}/api/session`, { headers: { authorization: `Bearer ${accessToken}` } })).status,
       200,
-      "a foreign client cannot revoke the token owner's jti",
-    );
-    assert.equal(
-      await fixture.readRevocationRecord(claims.jti as string),
-      null,
-      'a foreign client cannot create a durable revocation record',
+      'a different registered client cannot revoke an active opaque token',
     );
 
     const unregisteredClientRevoke = await apiRequest(`${baseAuth}/oauth2/revoke`, {
@@ -587,36 +558,31 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
       body: new URLSearchParams({ client_id: `unregistered-${randomUUID()}`, token: accessToken, token_type_hint: 'access_token' }),
     });
     const unregisteredClientError = (await unregisteredClientRevoke.json()) as { error?: string };
-    assert.ok(
-      unregisteredClientRevoke.status >= 400 && unregisteredClientRevoke.status < 500,
-      'unregistered clients must still be rejected before revocation',
-    );
+    assert.ok(unregisteredClientRevoke.status >= 400 && unregisteredClientRevoke.status < 500);
     assert.equal(unregisteredClientError.error, 'invalid_client');
 
     const unknownRevoke = await apiRequest(`${baseAuth}/oauth2/revoke`, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ client_id: fixture.webClientId, token: `unknown-${randomUUID()}`, token_type_hint: 'access_token' }),
+      body: new URLSearchParams({ client_id: fixture.iosClientId, token: `unknown-${randomUUID()}`, token_type_hint: 'access_token' }),
     });
-    assert.equal(unknownRevoke.status, 200, 'an unknown token receives the RFC 7009 success response');
+    // Approved RFC 7009 deviation (API-AUTHN-AUTHZ): 1.7.29 rejects an unknown token with 400 invalid_request, with or without a hint.
+    // The official endpoint is not wrapped; the request fails closed and changes no state.
+    assert.equal(unknownRevoke.status, 400, 'an unknown token is rejected by the pinned official endpoint');
+    assert.equal(((await unknownRevoke.json()) as { error?: string }).error, 'invalid_request');
+    const unhintedRevoke = await apiRequest(`${baseAuth}/oauth2/revoke`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id: fixture.iosClientId, token: `unknown-${randomUUID()}` }),
+    });
+    assert.equal(unhintedRevoke.status, 400);
 
-    t.mock.timers.enable({ apis: ['Date'], now: ((claims.exp as number) + 1) * 1_000 });
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 301_000 });
     try {
       assert.equal(
         (await apiRequest(`${origin}/api/session`, { headers: { authorization: `Bearer ${accessToken}` } })).status,
         401,
-        'an expired access token is denied by API admission',
-      );
-      const expiredRevoke = await apiRequest(`${baseAuth}/oauth2/revoke`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ client_id: fixture.webClientId, token: accessToken, token_type_hint: 'access_token' }),
-      });
-      assert.equal(expiredRevoke.status, 200, 'an expired token receives the RFC 7009 success response');
-      assert.equal(
-        await fixture.readRevocationRecord(claims.jti as string),
-        null,
-        'expired tokens must not create durable revocation records',
+        'an expired opaque access token is denied by API admission',
       );
     } finally {
       t.mock.timers.reset();
@@ -624,29 +590,17 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
     assert.equal(
       (await apiRequest(`${origin}/api/session`, { headers: { authorization: `Bearer ${accessToken}` } })).status,
       200,
-      'an expired token is not accidentally persisted as a revocation after the clock returns',
+      'advancing the test clock does not revoke the token',
     );
 
     const accessRevoke = await apiRequest(`${baseAuth}/oauth2/revoke`, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ client_id: fixture.webClientId, token: accessToken, token_type_hint: 'access_token' }),
+      body: new URLSearchParams({ client_id: fixture.iosClientId, token: accessToken, token_type_hint: 'access_token' }),
     });
-    assert.equal(accessRevoke.status, 200, 'the registered owning client can revoke an individual JWT access token');
-    assert.deepEqual(
-      await fixture.readRevocationRecord(claims.jti as string),
-      {
-        issuer: fixture.issuer,
-        jti: claims.jti,
-        client_id: fixture.webClientId,
-        subject: fixture.ownerSubject,
-        session_id: typeof claims.sid === 'string' ? claims.sid : null,
-        expires_at: new Date((claims.exp as number) * 1_000),
-      },
-      'revocation is durably bound to the exact issuer, jti, client, subject and session',
-    );
+    assert.equal(accessRevoke.status, 200, 'the registered owning client can revoke its opaque access token');
     const revokedAuthorSession = await apiRequest(`${origin}/api/session`, { headers: { authorization: `Bearer ${accessToken}` } });
-    assert.equal(revokedAuthorSession.status, 401, 'the exact revoked jti is denied by API admission');
+    assert.equal(revokedAuthorSession.status, 401, 'the revoked opaque token is denied by API admission');
     assert.equal(revokedAuthorSession.headers.get('www-authenticate'), 'Bearer realm="codexia", error="invalid_token"');
     const revokedIntrospection = await apiRequest(`${baseAuth}/oauth2/introspect`, {
       method: 'POST',
@@ -659,32 +613,18 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
       }),
     });
     assert.equal(revokedIntrospection.status, 200);
-    assert.deepEqual(
-      await revokedIntrospection.json(),
-      { active: false },
-      'OAuth introspection must report an individually revoked JWT as inactive',
-    );
-    const expiredRecordJti = `expired-${randomUUID()}`;
-    await fixture.seedExpiredRevocationRecord(expiredRecordJti);
-    assert.equal(await fixture.pruneExpiredRevocations(), 1, 'the maintenance prune removes only the expired record');
-    assert.equal(await fixture.readRevocationRecord(expiredRecordJti), null, 'the expired revocation record is removed from PostgreSQL');
-    assert.ok(await fixture.readRevocationRecord(claims.jti as string), 'the active revocation record remains in PostgreSQL');
-    assert.equal(
-      (await apiRequest(`${origin}/api/session`, { headers: { authorization: `Bearer ${accessToken}` } })).status,
-      401,
-      'the live revocation remains effective after expired-record pruning',
-    );
+    assert.deepEqual(await revokedIntrospection.json(), { active: false });
     assert.equal(
       (await apiRequest(`${origin}/api/session`, { headers: { authorization: `Bearer ${String(refreshed.access_token)}` } })).status,
       200,
-      'revoking one access token does not revoke a sibling token from the same session',
+      'revoking one opaque access token leaves a sibling token active',
     );
 
     const refreshRevoke = await apiRequest(`${baseAuth}/oauth2/revoke`, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
-        client_id: fixture.webClientId,
+        client_id: fixture.iosClientId,
         token: String(refreshed.refresh_token),
         token_type_hint: 'refresh_token',
       }),
@@ -695,7 +635,7 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         grant_type: 'refresh_token',
-        client_id: fixture.webClientId,
+        client_id: fixture.iosClientId,
         refresh_token: String(refreshed.refresh_token),
         resource: fixture.audience,
       }),
@@ -709,13 +649,13 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
     });
     assert.equal(revokedSession.status, 401);
 
-    const ownerGrant = await fixture.issueOwnerOAuthTokens();
-    const iosGrant = await fixture.issueIosOAuthTokens();
+    const ownerGrant = await fixture.issueIosOAuthTokens();
+    const separateMcpGrant = await fixture.issueMcpAccessToken();
     const exchangePendingCode = await fixture.prepareOwnerAuthorizationCode();
     const ownerGrantHeaders = { authorization: `Bearer ${ownerGrant.accessToken}` };
-    const iosGrantHeaders = { authorization: `Bearer ${iosGrant.accessToken}` };
+    const separateMcpGrantHeaders = { authorization: `Bearer ${separateMcpGrant.accessToken}` };
     assert.equal((await apiRequest(`${origin}/api/session`, { headers: ownerGrantHeaders })).status, 200);
-    assert.equal((await apiRequest(`${origin}/api/session`, { headers: iosGrantHeaders })).status, 200);
+    assert.equal((await apiRequest(`${origin}/api/projects`, { headers: separateMcpGrantHeaders })).status, 200);
 
     const freshOwnerCookie = await fixture.createFreshOwnerSession();
     const ownerManagementHeaders = { cookie: freshOwnerCookie, origin };
@@ -728,8 +668,8 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
     };
     const grantSelection = async () => {
       const identity = await readOwnerIdentity();
-      const grant = identity.consents.find(row => row.clientId === fixture.webClientId);
-      assert.ok(grant, 'the owner can read their web OAuth grant');
+      const grant = identity.consents.find(row => row.clientId === fixture.iosClientId);
+      assert.ok(grant, 'the owner can read their iOS OAuth grant');
       return { id: grant.id, clientId: grant.clientId, scopes: grant.scopes, revision: grant.revision };
     };
     const consentToWithdraw = await grantSelection();
@@ -770,7 +710,7 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
       const response = await apiRequest(`${baseAuth}/codexia/owner-security/identity`, { headers: reauthenticatedHeaders });
       assert.equal(response.status, 200);
       const identity = (await response.json()) as { consents: Array<{ id: string; clientId: string; scopes: string[]; revision: string }> };
-      const row = identity.consents.find(grant => grant.clientId === fixture.webClientId);
+      const row = identity.consents.find(grant => grant.clientId === fixture.iosClientId);
       assert.ok(row);
       return { id: row.id, clientId: row.clientId, scopes: row.scopes, revision: row.revision };
     })();
@@ -785,13 +725,13 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
     assert.equal(postWithdrawalIdentity.status, 200);
     const postWithdrawal = (await postWithdrawalIdentity.json()) as { consents: Array<{ clientId: string }> };
     assert.equal(
-      postWithdrawal.consents.some(grant => grant.clientId === fixture.webClientId),
+      postWithdrawal.consents.some(grant => grant.clientId === fixture.iosClientId),
       false,
     );
     assert.equal(
       (await apiRequest(`${origin}/api/session`, { headers: ownerGrantHeaders })).status,
       401,
-      'an already issued web JWT is denied at API admission after its owner withdraws consent',
+      'an already issued opaque iOS token is denied after its owner withdraws consent',
     );
     const inactiveGrantIntrospection = await apiRequest(`${baseAuth}/oauth2/introspect`, {
       method: 'POST',
@@ -814,7 +754,7 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         grant_type: 'refresh_token',
-        client_id: fixture.webClientId,
+        client_id: fixture.iosClientId,
         refresh_token: ownerGrant.refreshToken,
         resource: fixture.audience,
       }),
@@ -824,21 +764,12 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
     assert.equal(withdrawnCode.status, 400, 'a code issued before withdrawal cannot mint a new grant');
     assert.equal((await withdrawnCode.json()).error, 'invalid_grant');
     assert.equal(
-      (await apiRequest(`${origin}/api/session`, { headers: iosGrantHeaders })).status,
+      (await apiRequest(`${origin}/api/projects`, { headers: separateMcpGrantHeaders })).status,
       200,
-      'withdrawing the web grant leaves the owner’s separate iOS client grant active',
+      'withdrawing the iOS grant leaves the separate MCP client grant active',
     );
-    const iosRefresh = await apiRequest(`${baseAuth}/oauth2/token`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        grant_type: 'refresh_token',
-        client_id: fixture.iosClientId,
-        refresh_token: iosGrant.refreshToken,
-        resource: fixture.audience,
-      }),
-    });
-    assert.equal(iosRefresh.status, 200, 'withdrawing the web grant leaves the iOS refresh-token family usable');
+    const mcpRefresh = await fixture.refreshMcpAccessToken(separateMcpGrant.refreshToken);
+    assert.ok(mcpRefresh.accessToken, 'withdrawing the iOS grant leaves the MCP refresh-token family usable');
   } finally {
     if (previousWindow === undefined) delete (globalThis as unknown as { window?: unknown }).window;
     else (globalThis as unknown as { window: unknown }).window = previousWindow;

@@ -1,8 +1,3 @@
-import { createRemoteJWKSet, customFetch, errors, type JWTPayload, jwtVerify } from 'jose';
-
-const ALLOWED_ALGORITHMS = ['ES256', 'RS256'] as const;
-const JWKS_TIMEOUT_MS = 3_000;
-
 export interface OAuthAccessTokenClaims {
   readonly issuer: string;
   readonly subject: string;
@@ -13,10 +8,8 @@ export interface OAuthAccessTokenClaims {
 export interface OAuthAccessTokenVerifierOptions {
   readonly issuer: string;
   readonly audience: string;
-  readonly jwksUrl: string;
-  /** Called after strict local JWT verification and policy checks. Must perform online active-token validation. */
-  readonly verifyActiveToken: (token: string) => Promise<boolean>;
-  readonly fetch?: typeof fetch;
+  /** Calls the authoritative access-token-only introspection endpoint without caching. */
+  readonly introspectAccessToken: (token: string) => Promise<unknown>;
 }
 
 export class OAuthAuthenticationError extends Error {
@@ -48,88 +41,55 @@ function assertHttpsEndpoint(value: string, label: string, allowInsecureLoopback
   return url;
 }
 
-function tokenScopes(payload: JWTPayload): string[] {
-  // RFC 9068 defines `scope` as a space-delimited string. Do not accept
-  // provider-specific aliases that can blur the API capability contract.
-  const raw = payload.scope;
-  if (typeof raw !== 'string') return [];
-  return [...new Set(raw.split(/\s+/u).filter(Boolean))];
-}
+const SPACE_DELIMITED_SCOPES = /^[\x21\x23-\x5b\x5d-\x7e]+(?: [\x21\x23-\x5b\x5d-\x7e]+)*$/u;
 
-function isInvalidJwt(error: unknown): boolean {
-  return (
-    error instanceof errors.JWKSNoMatchingKey ||
-    error instanceof errors.JWTClaimValidationFailed ||
-    error instanceof errors.JWTExpired ||
-    error instanceof errors.JWTInvalid ||
-    error instanceof errors.JWSInvalid ||
-    error instanceof errors.JWSSignatureVerificationFailed ||
-    error instanceof errors.JOSEAlgNotAllowed
-  );
-}
-
-/** Verify the strict local JWT profile before consulting the online active-token authority. */
-export function createOAuthAccessTokenVerifier(
-  options: OAuthAccessTokenVerifierOptions,
-  validateClaims: (claims: OAuthAccessTokenClaims) => void,
-  allowInsecureLoopbackForTests = false,
-) {
+export function createOAuthAccessTokenVerifier(options: OAuthAccessTokenVerifierOptions, allowInsecureLoopbackForTests = false) {
   assertHttpsEndpoint(options.issuer, 'OAuth issuer', allowInsecureLoopbackForTests);
   assertHttpsEndpoint(options.audience, 'OAuth audience', allowInsecureLoopbackForTests);
-  const jwksUrl = assertHttpsEndpoint(options.jwksUrl, 'OAuth JWKS URL', allowInsecureLoopbackForTests);
-  if (typeof options.verifyActiveToken !== 'function') throw new TypeError('OAuth access-token status verification is required');
-  const resolveKey = createRemoteJWKSet(jwksUrl, {
-    timeoutDuration: JWKS_TIMEOUT_MS,
-    cooldownDuration: 30_000,
-    cacheMaxAge: 300_000,
-    ...(options.fetch ? { [customFetch]: options.fetch } : {}),
-  });
+  if (typeof options.introspectAccessToken !== 'function') throw new TypeError('OAuth access-token introspection is required');
 
   return async (token: string): Promise<OAuthAccessTokenClaims> => {
-    let claims: OAuthAccessTokenClaims;
-    try {
-      const { payload, protectedHeader } = await jwtVerify(token, resolveKey, {
-        issuer: options.issuer,
-        audience: options.audience,
-        algorithms: [...ALLOWED_ALGORITHMS],
-        typ: 'at+jwt',
-        clockTolerance: 5,
-        requiredClaims: ['iss', 'sub', 'aud', 'exp', 'iat', 'jti', 'client_id', 'azp'],
-      });
-      if (
-        protectedHeader.typ !== 'at+jwt' ||
-        typeof payload.sub !== 'string' ||
-        !payload.sub ||
-        typeof payload.iat !== 'number' ||
-        payload.iat > Math.floor(Date.now() / 1000) + 5 ||
-        typeof payload.client_id !== 'string' ||
-        !payload.client_id ||
-        payload.azp !== payload.client_id ||
-        typeof payload.jti !== 'string' ||
-        !payload.jti
-      ) {
-        throw new OAuthAuthenticationError(401, 'OAUTH_TOKEN_INVALID', 'OAuth access token is invalid or unverifiable');
-      }
-      claims = { issuer: options.issuer, subject: payload.sub, clientId: payload.client_id, scopes: tokenScopes(payload) };
-    } catch (error) {
-      if (error instanceof OAuthAuthenticationError) throw error;
-      if (isInvalidJwt(error))
-        throw new OAuthAuthenticationError(401, 'OAUTH_TOKEN_INVALID', 'OAuth access token is invalid or unverifiable');
-      throw new OAuthAuthenticationError(503, 'OAUTH_JWKS_UNAVAILABLE', 'OAuth signing keys are unavailable');
+    if (!/^[A-Za-z0-9._~+/-]+=*$/u.test(token)) {
+      throw new OAuthAuthenticationError(401, 'OAUTH_TOKEN_INVALID', 'OAuth access token is invalid');
     }
-
-    // Client/scope admission must happen before the remote call. The remote
-    // provider verifies token liveness and session revocation, while local
-    // verification above preserves the strict typ/issuer/audience profile.
-    validateClaims(claims);
-    let active: boolean;
+    let result: unknown;
     try {
-      active = await options.verifyActiveToken(token);
+      result = await options.introspectAccessToken(token);
     } catch {
       throw new OAuthAuthenticationError(503, 'OAUTH_TOKEN_STATUS_UNAVAILABLE', 'OAuth access-token status is unavailable');
     }
-    if (!active)
-      throw new OAuthAuthenticationError(401, 'OAUTH_TOKEN_INACTIVE', 'OAuth access token is inactive or its login session was revoked');
-    return claims;
+    if (result === null || typeof result !== 'object') {
+      throw new OAuthAuthenticationError(503, 'OAUTH_TOKEN_STATUS_UNAVAILABLE', 'OAuth access-token status is unavailable');
+    }
+    const payload = result as Record<string, unknown>;
+    if (payload.active === false) {
+      throw new OAuthAuthenticationError(401, 'OAUTH_TOKEN_INACTIVE', 'OAuth access token is inactive');
+    }
+    if (
+      payload.active !== true ||
+      payload.iss !== options.issuer ||
+      payload.aud !== options.audience ||
+      typeof payload.exp !== 'number' ||
+      !Number.isFinite(payload.exp) ||
+      payload.exp <= Math.floor(Date.now() / 1000) ||
+      typeof payload.sub !== 'string' ||
+      !payload.sub.trim() ||
+      typeof payload.client_id !== 'string' ||
+      !payload.client_id.trim() ||
+      (payload.azp !== undefined && payload.azp !== payload.client_id) ||
+      payload.cnf !== undefined ||
+      typeof payload.token_type !== 'string' ||
+      payload.token_type.toLowerCase() !== 'bearer' ||
+      typeof payload.scope !== 'string' ||
+      !SPACE_DELIMITED_SCOPES.test(payload.scope)
+    ) {
+      throw new OAuthAuthenticationError(401, 'OAUTH_TOKEN_INVALID', 'OAuth access token is invalid or unverifiable');
+    }
+    return {
+      issuer: options.issuer,
+      subject: payload.sub,
+      clientId: payload.client_id,
+      scopes: [...new Set(payload.scope.split(' '))],
+    };
   };
 }

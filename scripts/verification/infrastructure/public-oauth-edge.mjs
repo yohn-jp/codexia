@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url';
 const MCP_SCOPES = Object.freeze(['mcp:read', 'mcp:compute', 'mcp:propose']);
 const PROTECTED_RESOURCE_PATH = '/.well-known/oauth-protected-resource/api';
 const AS_METADATA_PATH = '/.well-known/oauth-authorization-server/api/auth';
-const OIDC_METADATA_PATH = '/.well-known/openid-configuration/api/auth';
 const MCP_PATH = '/mcp';
 const PROTECTED_API_PATH = '/api/projects';
 const PROTECTED_UI_PATH = '/desktop';
@@ -133,26 +132,13 @@ export async function probePublicOAuthEdge({ origin: inputOrigin, fetchImpl = fe
   }
 
   const authorizationServer = await readPublicJson(AS_METADATA_PATH);
-  const openIdConfiguration = await readPublicJson(OIDC_METADATA_PATH);
-  for (const [name, metadata] of [['authorization server', authorizationServer], ['OpenID configuration', openIdConfiguration]]) {
-    if (metadata?.issuer !== expectedIssuer ||
-        metadata.authorization_endpoint !== new URL('/api/auth/oauth2/authorize', origin).toString() ||
-        metadata.token_endpoint !== new URL('/api/auth/oauth2/token', origin).toString() ||
-        metadata.jwks_uri !== new URL('/api/auth/jwks', origin).toString()) {
-      throw new Error(`${name} metadata advertises an unexpected issuer or OAuth endpoint.`);
-    }
+  if (authorizationServer?.issuer !== expectedIssuer ||
+      authorizationServer.authorization_endpoint !== new URL('/api/auth/oauth2/authorize', origin).toString() ||
+      authorizationServer.token_endpoint !== new URL('/api/auth/oauth2/token', origin).toString() ||
+      !Array.isArray(authorizationServer.code_challenge_methods_supported) ||
+      !authorizationServer.code_challenge_methods_supported.includes('S256')) {
+    throw new Error('Authorization server metadata advertises an unexpected issuer, OAuth endpoint or PKCE method.');
   }
-  if (!Array.isArray(openIdConfiguration.code_challenge_methods_supported) ||
-      !openIdConfiguration.code_challenge_methods_supported.includes('S256')) {
-    throw new Error('OpenID configuration does not advertise PKCE S256.');
-  }
-
-  const jwksUrl = new URL(authorizationServer.jwks_uri);
-  if (jwksUrl.origin !== origin.origin || jwksUrl.pathname !== '/api/auth/jwks' || jwksUrl.search || jwksUrl.hash) {
-    throw new Error('OAuth signing keys must be hosted at the configured origin and fixed JWKS path.');
-  }
-  const jwks = await readPublicJson(jwksUrl.pathname);
-  if (!Array.isArray(jwks.keys) || jwks.keys.length === 0) throw new Error('The public JWKS document contains no signing keys.');
 
   await readPublicJson(AUTH_METHODS_PATH);
   await readPublicJson(AUTH_SESSION_PATH);
@@ -206,7 +192,7 @@ async function main() {
   const origin = process.env.CODEXIA_PUBLIC_ORIGIN;
   if (!origin) throw new Error('Set CODEXIA_PUBLIC_ORIGIN to the HTTPS production origin. No credentials are needed.');
   await probePublicOAuthEdge({ origin });
-  console.log('Verified public OAuth metadata/JWKS, dedicated login/consent HTML and assets, MCP challenge, protected API denial, and UI Access boundary.');
+  console.log('Verified public OAuth metadata, dedicated login/consent HTML and assets, MCP challenge, protected API denial, and UI Access boundary.');
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

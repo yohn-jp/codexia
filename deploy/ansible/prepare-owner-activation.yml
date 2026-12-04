@@ -22,9 +22,7 @@
           - codexia_owner_setup_operation in owner_setup_operations
           - codexia_auth_bootstrap_image is match(codexia_image_pattern)
           - codexia_owner_setup_expected_origin is match('^https://[^/]+$')
-          - codexia_owner_setup_expected_web_client_id is match('^[a-zA-Z0-9._:/|+-]+$')
-          - codexia_owner_setup_expected_web_redirect_uris is sequence and codexia_owner_setup_expected_web_redirect_uris is not string
-          - codexia_owner_setup_expected_web_redirect_uris | length > 0
+          - codexia_owner_setup_expected_ios_client_id is match('^[a-zA-Z0-9._:/|+-]+$')
           - codexia_expected_owner_setup_checkpoint is mapping
           - codexia_expected_owner_secret_set_sha256 is match('^[a-f0-9]{64}$')
           - codexia_owner_setup_operation != 'owner-setup' or codexia_owner_setup_edge_approved | default(false) is sameas true
@@ -63,8 +61,7 @@
         XDG_RUNTIME_DIR: "/run/user/{{ codexia_service_uid }}"
         DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ codexia_service_uid }}/bus"
         CODEXIA_OWNER_SETUP_EXPECTED_ORIGIN: "{{ codexia_owner_setup_expected_origin }}"
-        CODEXIA_OWNER_SETUP_EXPECTED_WEB_CLIENT_ID: "{{ codexia_owner_setup_expected_web_client_id }}"
-        CODEXIA_OWNER_SETUP_EXPECTED_WEB_REDIRECT_URIS: "{{ codexia_owner_setup_expected_web_redirect_uris | join(',') }}"
+        CODEXIA_OWNER_SETUP_EXPECTED_IOS_CLIENT_ID: "{{ codexia_owner_setup_expected_ios_client_id }}"
         CODEXIA_OWNER_SETUP_EXPECTED_SECRET_SET_SHA256: "{{ codexia_expected_owner_secret_set_sha256 }}"
         CODEXIA_OWNER_SETUP_EXPECTED_CHECKPOINT: "{{ codexia_expected_owner_setup_checkpoint | to_json }}"
       ansible.builtin.command:

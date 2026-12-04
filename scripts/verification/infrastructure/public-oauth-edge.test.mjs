@@ -10,14 +10,12 @@ const resourceMetadata = {
   scopes_supported: ['mcp:read', 'mcp:compute', 'mcp:propose'],
   bearer_methods_supported: ['header'],
 };
-const openIdConfiguration = {
+const authorizationServer = {
   issuer: `${origin}/api/auth`,
   authorization_endpoint: `${origin}/api/auth/oauth2/authorize`,
   token_endpoint: `${origin}/api/auth/oauth2/token`,
-  jwks_uri: `${origin}/api/auth/jwks`,
   code_challenge_methods_supported: ['S256'],
 };
-const authorizationServer = { ...openIdConfiguration };
 const response = (body, status = 200, headers = {}) => new Response(body === null ? null : JSON.stringify(body), {
   status,
   headers: { 'content-type': 'application/json', ...headers },
@@ -43,8 +41,6 @@ function fixtureFetch(overrides = {}) {
     switch (url.pathname) {
       case '/.well-known/oauth-protected-resource/api': return response(resourceMetadata);
       case '/.well-known/oauth-authorization-server/api/auth': return response(authorizationServer);
-      case '/.well-known/openid-configuration/api/auth': return response(openIdConfiguration);
-      case '/api/auth/jwks': return response({ keys: [{ kid: 'public-key' }] });
       case '/api/auth/codexia/auth-methods': return response({ passkey: true, oidc: false });
       case '/api/auth/get-session': return new Response('null', { headers: { 'content-type': 'application/json' } });
       case '/oauth/login': return htmlResponse('/oauth/assets/login.js');
@@ -80,8 +76,6 @@ test('[TEST-EXT-001-001] public OAuth edge probe checks protocol metadata, MCP c
   assert.deepEqual(new Set(calls.map(({ url }) => url.href)), new Set([
     '/.well-known/oauth-protected-resource/api',
     '/.well-known/oauth-authorization-server/api/auth',
-    '/.well-known/openid-configuration/api/auth',
-    '/api/auth/jwks',
     '/api/auth/codexia/auth-methods',
     '/api/auth/get-session',
     '/oauth/login',

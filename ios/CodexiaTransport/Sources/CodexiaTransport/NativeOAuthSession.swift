@@ -49,9 +49,8 @@ public actor NativeOAuthSession {
         try await validateMetadata()
         let verifier = try randomValue()
         let state = try randomValue()
-        let nonce = try randomValue()
         let challenge = base64URL(Data(SHA256.hash(data: Data(verifier.utf8))))
-        let url = try configuration.authorizationURL(state: state, nonce: nonce, challenge: challenge)
+        let url = try configuration.authorizationURL(state: state, challenge: challenge)
         let callback = try await authorize(url)
         try Task.checkCancellation()
         let code = try configuration.code(from: callback, expectedState: state)
@@ -61,7 +60,10 @@ public actor NativeOAuthSession {
             ("redirect_uri", OAuthConfiguration.redirectURI),
             ("code_verifier", verifier),
         ])
-        let verified = try await verify(response, nonce: nonce)
+        var verified = try makeGrant(response)
+        let identity = try await resolveSession(accessToken: verified.accessToken)
+        verified.subject = identity.ownerId
+        verified.authorScope = identity.authorScope
         guard let refresh = response.refresh_token, validBearer(refresh) else { throw OAuthError.invalidToken }
         try Task.checkCancellation()
         try keychain.write(refresh)
@@ -127,7 +129,10 @@ public actor NativeOAuthSession {
             try keychain.delete()
             throw OAuthError.signInRequired
         }
-        let verified = try await verify(response, nonce: nil)
+        var verified = try makeGrant(response)
+        let identity = try await resolveSession(accessToken: verified.accessToken)
+        verified.subject = identity.ownerId
+        verified.authorScope = identity.authorScope
         if let grant, grant.subject != verified.subject { throw OAuthError.invalidToken }
         if let rotated = response.refresh_token {
             guard validBearer(rotated) else { throw OAuthError.invalidToken }
@@ -142,9 +147,20 @@ public actor NativeOAuthSession {
         try metadata.validate(for: configuration)
     }
 
-    private func verify(_ response: OAuthTokenResponse, nonce: String?) async throws -> OAuthGrant {
-        let keys: OAuthSigningKeys = try await get(configuration.jwksEndpoint)
-        return try OAuthGrant(response: response, keys: keys, config: configuration, nonce: nonce)
+    private func makeGrant(_ response: OAuthTokenResponse) throws -> OAuthGrant {
+        try OAuthGrant(response: response, config: configuration)
+    }
+
+    private struct SessionIdentity: Decodable { let authenticated: Bool; let ownerId: String; let authorScope: String }
+
+    private func resolveSession(accessToken: String) async throws -> SessionIdentity {
+        var request = URLRequest(url: configuration.origin.appending(path: "api/session"))
+        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, status) = try await requestData(request)
+        guard status == 200, let value = try? JSONDecoder().decode(SessionIdentity.self, from: data),
+              value.authenticated, !value.ownerId.isEmpty, !value.authorScope.isEmpty else { throw OAuthError.invalidToken }
+        return value
     }
 
     private func get<T: Decodable>(_ url: URL) async throws -> T {

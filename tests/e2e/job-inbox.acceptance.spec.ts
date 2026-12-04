@@ -18,11 +18,10 @@ function fixtureJob(overrides: Record<string, unknown>) {
   };
 }
 
-async function assertOwnerBearer(route: Route, browserAccessToken: Promise<string> | undefined): Promise<void> {
-  expect(browserAccessToken, 'jobs and inbox require a successful author sign-in').toBeDefined();
+async function assertOwnerCookieSession(route: Route): Promise<void> {
   const headers = await route.request().allHeaders();
-  expect(headers.authorization === `Bearer ${await browserAccessToken}`, 'requests use the access token issued to this browser').toBe(true);
-  expect(headers.cookie).toBeUndefined();
+  expect(headers.authorization, 'Desktop requests never send bearer credentials').toBeUndefined();
+  expect(headers.cookie, 'Desktop requests carry the owner session cookie').toMatch(/session/iu);
 }
 
 async function emitJobEvent(page: Page, event: Record<string, unknown>): Promise<void> {
@@ -86,7 +85,7 @@ test('the authenticated inbox UI retains terminal jobs and marks notifications r
     },
   ];
   const apiRequestsBeforeLogin: string[] = [];
-  let browserAccessToken: Promise<string> | undefined;
+  let ownerSessionReady = false;
   const readRequests: string[] = [];
   let gateNextJobsRead = false;
   let terminalEventSent = false;
@@ -179,7 +178,7 @@ test('the authenticated inbox UI retains terminal jobs and marks notifications r
 
   page.on('request', request => {
     const path = new URL(request.url()).pathname;
-    if (!browserAccessToken && (path === '/api/jobs' || path === '/api/jobs/events' || path.startsWith('/api/inbox'))) {
+    if (!ownerSessionReady && (path === '/api/jobs' || path === '/api/jobs/events' || path.startsWith('/api/inbox'))) {
       apiRequestsBeforeLogin.push(path);
     }
   });
@@ -190,7 +189,7 @@ test('the authenticated inbox UI retains terminal jobs and marks notifications r
       return path === '/api/jobs' || path === '/api/jobs/events' || path.startsWith('/api/jobs/');
     },
     async route => {
-      await assertOwnerBearer(route, browserAccessToken);
+      await assertOwnerCookieSession(route);
       const path = new URL(route.request().url()).pathname;
       if (path === '/api/jobs/events') {
         await route.fulfill({ status: 200, contentType: 'text/event-stream', body: '' });
@@ -214,7 +213,7 @@ test('the authenticated inbox UI retains terminal jobs and marks notifications r
   );
 
   await page.route('**/api/inbox**', async route => {
-    await assertOwnerBearer(route, browserAccessToken);
+    await assertOwnerCookieSession(route);
     const path = new URL(route.request().url()).pathname;
     if (route.request().method() === 'GET') {
       const unreadOnly = new URL(route.request().url()).searchParams.get('unread') === '1';
@@ -241,16 +240,10 @@ test('the authenticated inbox UI retains terminal jobs and marks notifications r
   });
 
   await page.goto(new URL('/desktop/', authorServer.apiOrigin).href);
-  await expect(page.getByRole('button', { name: 'OAuthでサインイン' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Passkeyでサインイン' })).toBeVisible();
   expect(apiRequestsBeforeLogin).toEqual([]);
-  browserAccessToken = page
-    .waitForResponse(response => response.url() === `${authorServer.apiOrigin}/api/auth/oauth2/token` && response.ok())
-    .then(async response => {
-      const body = (await response.json()) as { access_token?: string };
-      if (!body.access_token) throw new Error('Better Auth issued no browser access token');
-      return body.access_token;
-    });
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
+  ownerSessionReady = true;
 
   const inboxButton = page.getByRole('button', { name: /受信箱/u });
   await expect(inboxButton).toContainText('2');
