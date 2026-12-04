@@ -490,7 +490,8 @@ codexia-renovate-config-v1
   "major": {
     "dependencyDashboardApproval": true
   },
-  "automergeStrategy": "merge-commit"
+  "automergeStrategy": "merge-commit",
+  "rebaseWhen": "behind-base-branch"
 }
 ```
 <<<

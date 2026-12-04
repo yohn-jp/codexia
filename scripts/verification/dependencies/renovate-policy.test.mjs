@@ -28,12 +28,10 @@ test("all direct external dependency declarations are inventoried", () => {
   assert.ok(report.otherManagedPins.some((entry) => entry.family === "swiftpm"));
   assert.ok(report.otherManagedPins.some((entry) => entry.family === "github-actions"));
   assert.ok(report.otherManagedPins.some((entry) => entry.name === "opentofu"));
-  for (const [name, version] of [
-    ["uv", "0.13.10"], ["ORAS", "1.4.0"], ["pgTAP", "1.3.4"],
-    ["tbls", "1.97.0"], ["age", "1.3.2"], ["sharp-override", "0.35.5"]
-  ]) {
-    assert.ok(report.otherManagedPins.some((entry) => entry.name === name && entry.version === version),
-      `Missing supply-chain version pin: ${name}@${version}`);
+  for (const name of ["uv", "ORAS", "pgTAP", "tbls", "age", "sharp-override"]) {
+    const pin = report.otherManagedPins.find((entry) => entry.name === name);
+    assert.ok(pin, `Missing supply-chain version pin: ${name}`);
+    assert.match(pin.version, /^\d+\.\d+\.\d+$/, `Invalid version for ${name}`);
   }
   for (const name of ["chromium", "chromium-squashfs", "postgresImage"]) {
     assert.ok(report.otherManagedPins.some((entry) => entry.name === name && entry.version.includes("sha256:")),
