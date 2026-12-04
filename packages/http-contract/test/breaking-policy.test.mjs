@@ -66,3 +66,10 @@ test('only the reviewed initial-install epoch transition permits scoped breaking
   assert.throws(() => check(issue, 2), /exit does not match/u);
   assert.throws(() => assertBreakingComparison({ stdout: JSON.stringify([issue]), status: 1 }), /breaking changes/u);
 });
+
+test('the reviewed auth transition is bound to the current epoch-four base', () => {
+  const baseSha = 'fa0d605efa697da560d1f1e234768134ef3df2fb';
+  assert.deepEqual(approvedEpochTransition(baseSha, 4, 5), { from: 4, to: 5 });
+  assert.equal(assertComparisonManifestEpoch({ ...comparison(4, 5), baseSha }), 5);
+  assert.throws(() => assertComparisonManifestEpoch({ ...comparison(4, 5), baseSha: 'f'.repeat(40) }), /API epoch changed/u);
+});
