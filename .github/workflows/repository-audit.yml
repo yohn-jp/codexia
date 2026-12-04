@@ -267,7 +267,7 @@ jobs:
           node scripts/audit/specifications.mjs "$RUNNER_TEMP/site" "$RUNNER_TEMP/strictdoc-output" "$(git rev-parse HEAD)" "$RUNNER_TEMP/verify-receipt.json"
       - name: Build Japanese search for the staged public specifications
         run: |
-          npm ci --prefix scripts/audit/pagefind --ignore-scripts --no-audit --no-fund
+          corepack pnpm@12.21.0 --dir scripts/audit/pagefind install --frozen-lockfile --ignore-scripts
           scripts/audit/pagefind/node_modules/.bin/pagefind \
             --site "$RUNNER_TEMP/site/requirements/html" \
             --output-path "$RUNNER_TEMP/site/design-search" \
@@ -314,7 +314,7 @@ jobs:
           corepack pnpm@12.21.0 --version
           pnpm install --frozen-lockfile
       - name: Install locked Scalar static reference builder
-        run: npm ci --prefix scripts/pages-api --ignore-scripts --no-audit --no-fund
+        run: corepack pnpm@12.21.0 --dir scripts/pages-api install --frozen-lockfile --ignore-scripts
       - name: Test Scalar publication policy
         run: node --test scripts/pages-api/*.test.mjs
       - name: Generate and verify deterministic HTTP contract artifacts

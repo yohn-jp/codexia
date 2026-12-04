@@ -46,7 +46,7 @@ STATEMENT: >>>
 **既存の直接依存・現在の宣言値・固定根拠・最新版追従の分類は、[LINK: DOC-ARCHITECTURE-DEPENDENCY-INVENTORY, 既存依存ライブラリ台帳]で管理する。** 新しいパッケージを追加する場合は選定台帳と既存依存台帳の両方に、用途・依存境界・更新責務を明記する。実際のインストール版はマニフェストとlockfileで確認する。
 
 - **新規導入・更新はnpm等の`latest` dist-tagが指す最新の安定版を原則とする。** `next`、`beta`、canary、nightlyは標準採用しない。古いメジャーを習慣的に保持しない。パッケージ選定時と実装PR作成時に再確認する。
-- **マニフェストの指定範囲とlockfileの実版を区別する。** `1.2.3`は直接依存の厳密指定、`^1.2.3`・`~1.2.3`はSemVer範囲であり「最新版」の宣言ではない。`pnpm-lock.yaml`・独立npm lockfileで解決版とintegrityを固定する。新しい直接依存は原則**exact**で採用し、範囲指定を使う場合は理由・更新責務を台帳に記録する。`latest`や`*`を実行時に動的解決せず、更新はマニフェスト・lockfile・設計台帳を同じPRで改訂する。
+- **マニフェストの指定範囲とlockfileの実版を区別する。** `1.2.3`は直接依存の厳密指定、`^1.2.3`・`~1.2.3`はSemVer範囲であり「最新版」の宣言ではない。`pnpm-lock.yaml`（rootおよび独立ツール用）で解決版とintegrityを固定する。新しい直接依存は原則**exact**で採用し、範囲指定を使う場合は理由・更新責務を台帳に記録する。`latest`や`*`を実行時に動的解決せず、更新はマニフェスト・lockfile・設計台帳を同じPRで改訂する。
 - 最新安定版が現在のNode.js、ブラウザー、TypeScript、peer依存または既存の設計契約に対応しない場合、**古い版を黙って採用しない**。まず保守された代替製品・標準APIを選ぶ。古い版しか使えない例外は、阻害条件、保持する版・範囲、リスク、解消条件と更新時の検証を設計変更として承認する。
 - バージョン範囲の上限や固定メジャーを、検証済みという理由だけで永続的な互換性例外にしない。破壊的更新は動作変更を評価して別PRで対応する。Dependabotは検知・更新PRの入口であり、CIの省略や無検証マージを許可しない。**自動PRが作られても、それが最新版・互換性保証・採用承認を意味しない。** レジストリの`latest`・変更履歴・PR baseからの差分・現行mainへの追従・最終CIをそれぞれ確認する。
 - 公開元、ライセンス、メンテナンス・セキュリティポリシー、依存関係、インストール時実行、アーカイブ・通信・秘密情報の取扱いを確認する。`pnpm audit`等とCodeQLは相補的であり、依存パッケージのスキャンで実装上の安全性を保証したとみなさない。
@@ -80,7 +80,7 @@ STATEMENT: >>>
 - **実行時・本番依存は各ワークスペースの `dependencies`、型・ビルド・テスト専用依存は `devDependencies` が正本**とする。Catalog名とフィールドを必ず対応させる。実行時利用のあるライブラリをキャッシュやバンドルサイズだけを理由にdevへ移動しない。型定義は原則devに保ち、Core/Full OCIの実配布閉包を別途検査する。
 - **実行時にマニフェストの依存宣言文字列をバージョン識別として利用する実装は、正規のパッケージメタデータ参照へ移行するまでCatalog化しない。** Catalog参照文字列が製品のAPI出力やモデルIDに混入してはならない。
 - 互換範囲が異なるpeer依存は、Catalogへの一律統合で契約を広げたり狭めたりしない。共通の候補がなく単一ワークスペースでしか利用されない依存や、`workspace:`・`file:`等のローカル参照は、必要性が認められる限り宣言元に保持する。
-- Catalog・manifest・lockfileは同時更新し、`pnpm install --frozen-lockfile`、workspace型検査、Core/Full実ビルド、API認証とDesktop E2E、OCIの本番依存閉包で整合性を検証する。DependabotのCatalog更新検知を維持し、Catalog導入により検証義務やリリース証拠を省略しない。独立したnpm lockfile（Edge／移行完了までの既存Native）はこのpnpm Catalogの対象外とする。
+- Catalog・manifest・lockfileは同時更新し、`pnpm install --frozen-lockfile`、workspace型検査、Core/Full実ビルド、API認証とDesktop E2E、OCIの本番依存閉包で整合性を検証する。DependabotのCatalog更新検知を維持し、Catalog導入により検証義務やリリース証拠を省略しない。独立したpnpm workspace（Edge／MCP conformance／公開ドキュメント生成）はroot Catalogの対象外とし、各workspace内の固定pnpm lockfileを維持する。 **初回BootstrapのCloudflare CLI `cf` はこのPRの移行対象外**とする。現行の独立npm lockfileと`npm audit signatures`は、pnpmによる代替が署名・Sigstore provenance・発行者identity・透明性ログを同等に検証する実測受入を満たすまで維持し、検証義務を省略しない。
 <<<
 
 [[/SECTION]]
