@@ -96,6 +96,7 @@ export async function admitCertifiedDeployment({ mode = 'update', target, certif
   assert.ok(mode !== 'bootstrap' || bootstrapRelease !== undefined, 'The bootstrap route requires a signed Bootstrap Release');
   const release = bootstrapRelease === undefined ? null
     : await assertBootstrapRelease({ release: bootstrapRelease, target: context,
-      certifiedSourceSha: backend.identity.sourceSha, verifyRelease });
+      // The Release is signed at the main it releases; that may be later than the component sources it certifies.
+      certifiedSourceSha: bootstrapRelease.sourceSha ?? backend.identity.sourceSha, verifyRelease });
   return Object.freeze({ mode, target: context, backend, certificate, frontend: certifiedFrontend, deployedUiEpoch, bootstrapRelease: release });
 }
