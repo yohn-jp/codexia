@@ -393,14 +393,14 @@ codexia-renovate-config-v1
         "@codemirror/merge",
         "@codemirror/view"
       ],
-      "enabled": false
+      "dependencyDashboardApproval": true
     },
     {
       "description": "整理対象+制約: SimpleWebAuthn 14.1のTS2742。直接依存の削除可否を先に検証",
       "matchPackageNames": [
         "@simplewebauthn/server"
       ],
-      "enabled": false
+      "dependencyDashboardApproval": true
     },
     {
       "description": "連動制約: Node24の@types。Node26ランタイム移行前のMajorを禁止",
@@ -415,21 +415,21 @@ codexia-renovate-config-v1
         "@playwright/test",
         "playwright-core"
       ],
-      "enabled": false
+      "dependencyDashboardApproval": true
     },
     {
       "description": "受入制約: MCP conformance alpha CLIのrequirements 2026-07-28適合確認まで更新を抑止",
       "matchPackageNames": [
         "@modelcontextprotocol/conformance"
       ],
-      "enabled": false
+      "dependencyDashboardApproval": true
     },
     {
       "description": "供給網制約: cf rc.7は承認記録・provenanceとSRIの同時検証が必要",
       "matchPackageNames": [
         "cf"
       ],
-      "enabled": false
+      "dependencyDashboardApproval": true
     },
     {
       "description": "供給網制約: OpenTofu providerをsupply manifest・署名・SHAなしに単独更新しない",
@@ -457,14 +457,14 @@ codexia-renovate-config-v1
       "matchPackageNames": [
         "pnpm"
       ],
-      "enabled": false
+      "dependencyDashboardApproval": true
     },
     {
       "description": "脆弱性対応: transformers経由のsharp overrideは修正版固定を証明するまで解除しない",
       "matchPackageNames": [
         "sharp"
       ],
-      "enabled": false
+      "dependencyDashboardApproval": true
     },
     {
       "description": "Pythonのuv生成hash-lockと実行時受入を再生成できるまではrequirements.inの単独PRを禁止",
@@ -484,7 +484,10 @@ codexia-renovate-config-v1
   "ignorePaths": [
     "**/node_modules/**",
     "**/.terraform/**"
-  ]
+  ],
+  "major": {
+    "dependencyDashboardApproval": true
+  }
 }
 ```
 <<<
