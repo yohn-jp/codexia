@@ -13,6 +13,12 @@ test("renovate.json is generated from StrictDoc with fail-closed automerge", () 
   assert.equal(config.platformAutomerge, false);
   assert.equal(config.automergeType, "pr");
   assert.equal(config.automergeStrategy, "merge-commit");
+  const automated = config.packageRules.filter(rule => rule.automerge === true);
+  assert.equal(automated.length, 1);
+  assert.deepEqual(automated[0].matchPackageNames.toSorted(), ["@types/node", "parse5"]);
+  assert.deepEqual(automated[0].matchUpdateTypes, ["patch"]);
+  assert.deepEqual(automated[0].matchDepTypes, ["devDependencies"]);
+  assert.equal(config.rebaseWhen, "behind-base-branch");
   assert.ok(renderedRenovateConfig().endsWith("\n"));
   assert.ok(verifyRenovatePolicy().manifestCount >= 25);
 });
