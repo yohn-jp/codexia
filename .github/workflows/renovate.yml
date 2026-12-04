@@ -1,0 +1,36 @@
+name: Renovate dependency discovery
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: renovate-dependency-discovery
+  cancel-in-progress: false
+jobs:
+  renovate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    if: github.repository == 'yohn-jp/codexia'
+    steps:
+      - name: Verify bot credential is configured
+        env:
+          RENOVATE_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
+        run: |
+          if [ -z "$RENOVATE_TOKEN" ]; then
+            echo "::error::RENOVATE_TOKEN is required. Use a GitHub App installation token or a dedicated bot token."
+            exit 1
+          fi
+      - name: Run self-hosted Renovate
+        uses: renovatebot/github-action@v48.0.1
+        with:
+          token: ${{ secrets.RENOVATE_TOKEN }}
+          renovate-version: "45"
+        env:
+          RENOVATE_PLATFORM: github
+          RENOVATE_REPOSITORIES: yohn-jp/codexia
+          RENOVATE_ONBOARDING: "false"
+          RENOVATE_REQUIRE_CONFIG: required
+          RENOVATE_AUTODISCOVER: "false"
+          LOG_LEVEL: info
