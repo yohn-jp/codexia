@@ -9,7 +9,15 @@ test('Desktop codegen projects validation-only NUL constraints without modifying
       '/api/v1/persistence/projects': {
         post: {
           'x-codexia-postgres-nul-free-input': true,
-          requestBody: { content: { 'application/json': { schema: { allOf: [originalBody, { $ref: '#/components/schemas/CodexiaPostgresNulFreeJson' }] } } } },
+          requestBody: {
+            content: {
+              'application/json': {
+                schema: {
+                  allOf: [originalBody, { $ref: '#/components/schemas/CodexiaPostgresNulFreeJson' }],
+                },
+              },
+            },
+          },
         },
       },
     },
@@ -20,6 +28,15 @@ test('Desktop codegen projects validation-only NUL constraints without modifying
 });
 
 test('Desktop projection rejects a missing or malformed generated NUL constraint', () => {
-  const spec = { paths: { '/api/v1/persistence/projects': { post: { 'x-codexia-postgres-nul-free-input': true, requestBody: { content: { 'application/json': { schema: { $ref: '#/components/schemas/Request' } } } } } } } } };
+  const spec = {
+    paths: {
+      '/api/v1/persistence/projects': {
+        post: {
+          'x-codexia-postgres-nul-free-input': true,
+          requestBody: { content: { 'application/json': { schema: { $ref: '#/components/schemas/Request' } } } },
+        },
+      },
+    },
+  };
   assert.throws(() => transformDesktopResponses(spec), /missing the generated runtime constraint/u);
 });

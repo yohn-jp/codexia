@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse, stringify } from 'yaml';
-import { applyPersistedJsonInputContract } from './persisted-json-input.mjs';
 import { writeGeneratedFile } from './generated-file.mjs';
+import { applyPersistedJsonInputContract } from './persisted-json-input.mjs';
 
 const packageRoot = fileURLToPath(new URL('../', import.meta.url));
 const compilerRoot = path.join(packageRoot, 'node_modules/@typespec/compiler');
