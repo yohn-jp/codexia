@@ -35,8 +35,8 @@ jobs:
           bash -n scripts/dev/setup.sh
           node --test scripts/dev/setup.test.mjs
           time bash scripts/dev/setup.sh
-          bash -c 'source "$CLAUDE_ENV_FILE"; node --version; pnpm --version; pnpm exec tsc --version'
+          bash -c 'source "$CLAUDE_ENV_FILE"; node --version; pnpm --version; pnpm exec tsc --version; rtk --version; rtk git status; rtk gain'
           unset CLAUDE_ENV_FILE
           time bash scripts/dev/setup.sh --persist-shell
-          bash -c 'source "$HOME/.bashrc"; node --version; pnpm --version; pnpm exec tsc --version'
+          bash -c 'source "$HOME/.bashrc"; node --version; pnpm --version; pnpm exec tsc --version; rtk --version; rtk git status; rtk gain'
           git diff --exit-code -- package.json pnpm-lock.yaml pnpm-workspace.yaml
