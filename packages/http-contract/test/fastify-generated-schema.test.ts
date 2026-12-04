@@ -317,3 +317,41 @@ test('generated readiness 503 schema accepts both runtime modes and rejects unre
   const unrelatedSetupCode = await app.inject({ method: 'GET', url: route.url });
   assert.equal(unrelatedSetupCode.statusCode, 500, unrelatedSetupCode.payload);
 });
+
+test('generated persistence requests reject NUL in nested JSON keys and values without touching the handler', async t => {
+  const app = Fastify();
+  t.after(() => app.close());
+  for (const schema of schemas) app.addSchema(schema);
+
+  const route = routes.find(
+    ({ method, url }) => method === 'PUT' && url === '/api/v1/persistence/projects/:projectId/nodes/:nodeId',
+  );
+  assert.ok(route);
+  let handlerCalls = 0;
+  app.route({
+    method: route.method,
+    url: route.url,
+    schema: route.schema as FastifySchema,
+    handler: async (_request, reply) => {
+      handlerCalls++;
+      return reply.code(204).send();
+    },
+  });
+
+  const url = '/api/v1/persistence/projects/00000000-0000-4000-8000-000000000001/nodes/00000000-0000-4000-8000-000000000002';
+  const valid = { type: 'character', name: '日本語🎉', attributes: { nested: [{ key: '改行\nタブ\t' }] }, status: 'proposed' };
+  const invalid = [
+    { ...valid, type: 'character\0' },
+    { ...valid, name: 'name\0' },
+    { ...valid, attributes: { nested: [{ key: 'value\0' }] } },
+    { ...valid, attributes: { nested: [{ 'key\0': 'value' }] } },
+  ];
+  for (const payload of invalid) {
+    const response = await app.inject({ method: 'PUT', url, payload });
+    assert.equal(response.statusCode, 400, response.payload);
+    assert.equal(handlerCalls, 0, 'invalid JSON must be rejected by generated AJV before persistence');
+  }
+  const response = await app.inject({ method: 'PUT', url, payload: valid });
+  assert.equal(response.statusCode, 204, response.payload);
+  assert.equal(handlerCalls, 1);
+});
