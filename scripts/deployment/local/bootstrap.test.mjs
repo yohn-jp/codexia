@@ -297,3 +297,31 @@ test('doctor, plan and run judge the same preconditions, including credential st
     assert.match(lines.join(''), /診断レポートを書けない/u);
   } finally { f.cleanup(); }
 });
+
+
+test('supervisor internal signal requests graceful stop without consuming the force-stop counter', async () => {
+  const f = fixture(); const output = [];
+  const original = f.seams.acquireBootstrapRelease;
+  const priorRequest = process.env.CODEXIA_LEASE_REQUEST_FD;
+  const priorResponse = process.env.CODEXIA_LEASE_RESPONSE_FD;
+  process.env.CODEXIA_LEASE_REQUEST_FD = '39';
+  process.env.CODEXIA_LEASE_RESPONSE_FD = '40';
+  f.seams.acquireBootstrapRelease = async args => {
+    const release = await original(args);
+    process.emit('SIGUSR2');
+    process.emit('SIGUSR2');
+    return release;
+  };
+  try {
+    const status = await main(['plan', ...flags, '--service-home', f.home], { stdout: { write: value => output.push(value) } }, f.seams);
+    assert.equal(status, 130, output.join(''));
+    assert.doesNotMatch(output.join(''), /再度の中断要求/u);
+    assert.equal(process.listenerCount('SIGUSR2'), 0, 'internal signal listener must be removed on exit');
+  } finally {
+    if (priorRequest === undefined) delete process.env.CODEXIA_LEASE_REQUEST_FD;
+    else process.env.CODEXIA_LEASE_REQUEST_FD = priorRequest;
+    if (priorResponse === undefined) delete process.env.CODEXIA_LEASE_RESPONSE_FD;
+    else process.env.CODEXIA_LEASE_RESPONSE_FD = priorResponse;
+    f.cleanup();
+  }
+});

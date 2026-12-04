@@ -403,6 +403,13 @@ export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
       let signals = 0;
       let force = () => {};
       const forced = new Promise(resolve => { force = () => resolve('FORCED'); });
+      if (process.env.CODEXIA_LEASE_REQUEST_FD !== undefined && process.env.CODEXIA_LEASE_RESPONSE_FD !== undefined) {
+        // The root supervisor translates a signal to an idempotent stop request, never a second forced stop.
+        // Ordinary terminal signals retain the existing first/second signal semantics below.
+        const supervisorStop = () => deps.lifecycle.requestStop();
+        process.on('SIGUSR2', supervisorStop);
+        signalHandlers.push(['SIGUSR2', supervisorStop]);
+      }
       for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
         const handler = () => {
           signals += 1;

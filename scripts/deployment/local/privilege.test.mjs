@@ -148,3 +148,34 @@ for (const stage of ['bootstrap','connector']) {
 `, file, client, process.execPath], { encoding: 'utf8', timeout: 15_000 });
   assert.equal(result.status, 0, result.stderr);
 });
+
+
+test('operator-parent signal is translated to internal graceful stop, not a duplicate termination signal', () => {
+  const file = fileURLToPath(new URL('./privilege-supervisor.py', import.meta.url));
+  const result = spawnSync('python3', ['-I', '-c', `
+import os, pathlib, runpy, signal, subprocess, sys, tempfile
+m = runpy.run_path(sys.argv[1])
+with tempfile.TemporaryDirectory() as root:
+    policy = pathlib.Path(root) / "policy"
+    lease = m["Lease"](policy, check=policy.exists, verify=lambda path: None, owner=os.getuid())
+    code = """
+import os, signal, sys
+req = int(os.environ["CODEXIA_LEASE_REQUEST_FD"])
+res = int(os.environ["CODEXIA_LEASE_RESPONSE_FD"])
+signal.signal(signal.SIGUSR2, lambda _sig, _frame: os._exit(130))
+signal.signal(signal.SIGTERM, lambda _sig, _frame: os._exit(99))
+os.write(req, b"B")
+assert os.read(res, 1) == b"N"
+sys.exit(0)
+"""
+    def launch(_args, **kwargs):
+        return subprocess.Popen([sys.executable, "-I", "-c", code],
+                                env=kwargs["env"], pass_fds=kwargs["pass_fds"])
+    def confirm(_stage, _child, _stopping):
+        os.kill(os.getpid(), signal.SIGTERM)
+        return True
+    assert m["supervise"]([], lease, launch=launch, confirm=confirm) == 130
+    assert not policy.exists()
+`, file], { encoding: 'utf8', timeout: 15_000 });
+  assert.equal(result.status, 0, result.stderr);
+});

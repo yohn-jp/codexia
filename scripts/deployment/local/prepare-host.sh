@@ -140,10 +140,23 @@ install_checkout() {
   loginctl enable-linger "$SERVICE_USER"
 }
 
+# Both roots must be the exact same clean checkout before any R4 supervisor code is executed as root.
+# The Node entry still independently verifies the signed Release and the admitted source before mutation.
+verify_run_sources() {
+  local operator_head service_head
+  operator_head="$(git -C "$repo_root" rev-parse --verify HEAD)" || die "運用者側の認定sourceを確認できない"
+  [[ "$operator_head" =~ ^[0-9a-f]{40}$ ]] || die "運用者側のcommit SHAが不正"
+  [[ -z "$(git -C "$repo_root" status --porcelain --untracked-files=all)" ]] || die "運用者側のチェックアウトが汚れている。rootで実行しない"
+  service_head="$(sudo -u "$SERVICE_USER" -H git -C "$SERVICE_HOME/codexia" rev-parse --verify HEAD)" || die "codexia側の認定sourceを確認できない"
+  [[ "$operator_head" == "$service_head" ]] || die "運用者側とcodexia側のcommitが異なる。rootで実行しない"
+  [[ -z "$(sudo -u "$SERVICE_USER" -H git -C "$SERVICE_HOME/codexia" status --porcelain --untracked-files=all)" ]] || die "codexia側のチェックアウトが汚れている。rootで実行しない"
+}
+
 main() {
   if [[ "${1:-}" == --run-bootstrap ]]; then
     shift
     check_platform
+    verify_run_sources
     exec /usr/bin/python3 -I "$script_dir/privilege-supervisor.py" "$@"
   fi
   local approve=false
