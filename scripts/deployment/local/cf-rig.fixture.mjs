@@ -7,6 +7,7 @@ import { main } from './bootstrap.mjs';
 import { fixture, flags } from './bootstrap.fixture.mjs';
 import { CF_PINNED_VERSION, loadCfApproval, prepareCfRuntime } from './cf-runtime.mjs';
 import { createCloudflareSession } from './cloudflare-session.mjs';
+import { catalogWithDecoys } from './cf-catalog.fixture.mjs';
 import { CREDENTIAL_PARENT, createCredentialStore } from './credential-store.mjs';
 import { scriptedHost } from './credential-store.fixture.mjs';
 
@@ -14,9 +15,7 @@ import { scriptedHost } from './credential-store.fixture.mjs';
 // replaced: the cf and npm executables (scripted, gate files let the test hold a command at a chosen point), the terminal
 // approver, and the deployment transaction's process (a real child process held by the test).
 const ACCOUNT = 'a'.repeat(32); const ZONE = 'b'.repeat(32);
-export const catalog = () => ['Cloudflare Tunnel Write', 'Access: Apps and Policies Write', 'Access: Service Tokens Write', 'Workers Scripts Write', 'DNS Write', 'Workers Routes Write',
-  'Workers Scripts Read', 'Workers Routes Read', 'Workers Editor', 'Cloudflare One Connector: cloudflared Read', 'Access Apps and Policies Read', 'Access Tags Read', 'Access Service Tokens Read', 'DNS Read'].map((name, i) => ({ id: (i + 1).toString(16).padStart(32, '0'), name, is_selectable: true,
-  scopes: /^(?:DNS|.*Routes)/.test(name) ? ['com.cloudflare.api.account.zone'] : ['com.cloudflare.api.account'] }));
+export const catalog = catalogWithDecoys;
 
 const fakeCf = ctl => `#!/usr/bin/env node
 const fs = require('node:fs');

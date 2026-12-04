@@ -36,26 +36,43 @@ const LOGIN_TIMEOUT_MS = 20 * 60 * 1000;
 const HOST = 'api.cloudflare.com';
 
 /**
- * Permission plans per role. Names are resolved strictly against the live
- * catalog. Write-permission names for infrastructure are not yet verified
- * against a real account; a missing name fails closed.
- * @type {Record<string, { account: string[], zone: string[] }>}
+ * Permission plans per role. Names are the exact groups of the real catalog measured by the operator
+ * (evidence/deployment/LOCAL-BOOTSTRAP-CLOUDFLARE.md, "発行ポリシーで使用した権限グループ") and are resolved strictly
+ * against the live catalog by name and scope; a missing, duplicated or non-selectable name fails closed. A Read need is
+ * never satisfied by a Write group, so a role that GETs a resource lists its Read group beside the Write group.
+ * Whether the real API accepts each group for each endpoint is a real-service item (#168 A2), not proven here.
+ *
+ * infrastructure (OpenTofu apply/refresh and the observer's re-observation under the same token):
+ *   Tunnel, Tunnel config, tunnel token data source ... Cloudflare One Connector: cloudflared Read/Write
+ *   Access tag ......................................... Access Tags Read/Write
+ *   Access policies and applications ................... Access Apps and Policies Read/Write
+ *   Access service tokens .............................. Access Service Tokens Read/Write
+ *   Worker (cloudflare_worker) ......................... Workers Scripts Read/Write
+ *   DNS records (Zone) ................................. DNS Read/Write
+ *   Worker routes (Zone) ............................... Workers Routes Read/Write
+ * publication (assets-upload-session and Worker version upload; its verification reads use the observation token):
+ *   Workers Scripts Write. `Workers Editor` is not in the measured catalog and is not used.
+ * @type {Readonly<Record<string, Readonly<{ account: readonly string[], zone: readonly string[] }>>>}
  */
-const ROLE_PLANS = {
+export const ROLE_PLANS = Object.freeze({
   infrastructure: {
-    account: ['Cloudflare Tunnel Write', 'Access: Apps and Policies Write', 'Access: Service Tokens Write', 'Workers Scripts Write'],
-    zone: ['DNS Write', 'Workers Routes Write'],
+    account: [
+      'Cloudflare One Connector: cloudflared Read', 'Cloudflare One Connector: cloudflared Write',
+      'Access Apps and Policies Read', 'Access Apps and Policies Write',
+      'Access Tags Read', 'Access Tags Write',
+      'Access Service Tokens Read', 'Access Service Tokens Write',
+      'Workers Scripts Read', 'Workers Scripts Write',
+    ],
+    zone: ['DNS Read', 'DNS Write', 'Workers Routes Read', 'Workers Routes Write'],
   },
-  // Every GET of `cloudflare-observer.mjs` and the Worker deployment read needs one of these (read only, never Write):
-  // cfd_tunnel list, access/tags, access/policies + access/apps, access/service_tokens, workers/workers, then zone dns_records and workers/routes.
-  // Names are the exact groups of the real catalog observed by the operator (evidence/deployment/LOCAL-BOOTSTRAP-CLOUDFLARE.md);
-  // the official API pages could not be read in this environment, so the grant-to-endpoint match is a Phase F acceptance item.
+  // Every GET of `cloudflare-observer.mjs` and the Worker deployment read: cfd_tunnel list, access/tags, access/policies and access/apps,
+  // access/service_tokens, workers/workers, then zone dns_records and workers/routes. Read groups only.
   observation: {
     account: ['Cloudflare One Connector: cloudflared Read', 'Access Apps and Policies Read', 'Access Tags Read', 'Access Service Tokens Read', 'Workers Scripts Read'],
     zone: ['DNS Read', 'Workers Routes Read'],
   },
-  publication: { account: ['Workers Editor'], zone: [] },
-};
+  publication: { account: ['Workers Scripts Write'], zone: [] },
+});
 
 /**
  * @param {unknown} value
@@ -140,7 +157,7 @@ function policiesMatch(policies, expected) {
 /**
  * Resolves the role plan against the official permission-group catalog.
  * @param {unknown} groups
- * @param {{ account: string[], zone: string[] }} plan
+ * @param {{ account: readonly string[], zone: readonly string[] }} plan
  * @param {string} accountId
  * @param {string} zoneId
  */

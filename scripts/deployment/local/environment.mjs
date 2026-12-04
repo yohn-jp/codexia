@@ -15,7 +15,11 @@ import { hostLockHeldHere } from '../engine/lock.mjs';
 import { authSchemaFingerprint, CODEXIA_AUTH_SCHEMA } from '../../../packages/api/src/auth-schema.ts';
 
 export const SAFE_PATH = '/usr/local/bin:/usr/bin:/bin';
-export const REQUIRED_TOOLS = Object.freeze(['ansible-playbook', 'podman', 'git', 'flock']);
+// Pre-start preconditions the Node entry cannot create itself (prepare-host.sh provides them). Podman is not one of them:
+// the R4 host stage installs and verifies it, so its absence on an empty VM is PENDING, never a blocker for R4.
+export const REQUIRED_TOOLS = Object.freeze(['ansible-playbook', 'git', 'flock', 'gh']);
+export const R4_PROVIDED_TOOLS = Object.freeze(['podman']);
+export const PREPARE_HOST_REMEDY = 'scripts/deployment/local/prepare-host.sh を sudo で実行する（固定版の事前準備）';
 const ANSIBLE_STAGES = SITE_STAGES;
 const REPOSITORY_CONTRACT_FILES = Object.freeze(['deploy/ansible/site.yml', 'deploy/opentofu/cloudflare/versions.tf',
   'deploy/opentofu/cloudflare/import-contract.json', 'deploy/opentofu/supply/manifest.json', 'deploy/cloudflare/ui-routes.json']);
@@ -39,7 +43,16 @@ export function runCommand(file, args, { env = { PATH: SAFE_PATH }, cwd, timeout
   });
 }
 
+/** The single Node minimum: the major of package.json `engines.node` (">=24.0.0"). */
+export function nodeMinimumMajor(packageJsonText) {
+  const range = JSON.parse(packageJsonText).engines?.node ?? '';
+  const match = /^>=\s*(\d+)(?:\.\d+){0,2}$/u.exec(range);
+  assert.ok(match, 'package.json engines.node must be a ">=<major>" range');
+  return Number(match[1]);
+}
+
 const defaultOs = () => ({
+  nodeExecutable: process.execPath,
   getuid: () => process.getuid?.(),
   arch: () => nodeOs.arch(),
   userInfo: () => nodeOs.userInfo(),
@@ -74,6 +87,7 @@ export async function checkEnvironment({
   assert.ok(path.isAbsolute(repositoryRoot ?? ''), 'repositoryRoot must be absolute');
   const checks = [];
   const add = (id, status, detail, remedy = '') => checks.push({ id, status, detail, remedy });
+  const byIdEarly = id => checks.find(check => check.id === id);
   const unknownError = (id, error, remedy) => add(id, 'UNKNOWN', `確認できませんでした: ${error.message}`, remedy);
 
   // 1. Not root: the Codexia runtime never runs as root permanently.
@@ -85,12 +99,25 @@ export async function checkEnvironment({
     else add('runtime.user', 'OK', `非root（uid ${uid}）で実行されています。`);
   } catch (error) { unknownError('runtime.user', error, '非root運用者アカウントで実行してください。'); }
 
-  // 2. Node.js 24 or newer.
+  // 2. Node.js at the repository's own minimum (package.json `engines.node`, the single contract) and the npm shipped with it
+  //    (cf-runtime pins the cf CLI through that npm-cli.js).
   try {
+    const minimum = nodeMinimumMajor(files.readFile(path.join(repositoryRoot, 'package.json')));
     const major = Number(String(host.nodeVersion).split('.')[0]);
-    if (major >= 24) add('runtime.node', 'OK', `Node.js ${host.nodeVersion}`);
-    else add('runtime.node', 'MISSING', `Node.js ${host.nodeVersion} は 24 未満です。`, 'Node.js 24 以上を導入してください。');
-  } catch (error) { unknownError('runtime.node', error, 'Node.js 24 以上を導入してください。'); }
+    if (major >= minimum) add('runtime.node', 'OK', `Node.js ${host.nodeVersion}`);
+    else add('runtime.node', 'MISSING', `Node.js ${host.nodeVersion} は ${minimum} 未満です。`, PREPARE_HOST_REMEDY);
+  } catch (error) { unknownError('runtime.node', error, PREPARE_HOST_REMEDY); }
+  try {
+    const npmCli = path.join(path.dirname(path.dirname(host.nodeExecutable)), 'lib/node_modules/npm/bin/npm-cli.js');
+    if (files.lstat(npmCli)) add('runtime.npm', 'OK', 'Node に同梱の npm があります。');
+    else add('runtime.npm', 'MISSING', 'Node と同じ配布物の npm-cli.js がありません（cf の固定導入に必要）。', PREPARE_HOST_REMEDY);
+  } catch (error) { unknownError('runtime.npm', error, PREPARE_HOST_REMEDY); }
+  // The frozen, script-less pnpm install of the evidence package the entry imports (@zip.js/zip.js).
+  try {
+    const installed = files.lstat(path.join(repositoryRoot, 'scripts/ci/evidence/node_modules/@zip.js/zip.js/package.json'));
+    add('repository.dependencies', installed ? 'OK' : 'MISSING', installed ? 'frozen lockfile の依存（@zip.js/zip.js）が導入済みです。' : 'frozen lockfile の依存が未導入です。',
+      installed ? '' : PREPARE_HOST_REMEDY);
+  } catch (error) { unknownError('repository.dependencies', error, PREPARE_HOST_REMEDY); }
 
   // 3. Ubuntu 26.04 on x86-64. A mismatch is reported explicitly as MISSING, never as a silent warning.
   try {
@@ -107,7 +134,7 @@ export async function checkEnvironment({
     serviceIdentity({ userInfo: host.userInfo });
     add('runtime.service-identity', 'OK', 'サービスアカウント codexia（uid/gid は製品契約と一致）で実行しています。');
   } catch (error) {
-    add('runtime.service-identity', 'MISSING', error.message, 'product-contract.json の uid/gid を持つサービスアカウント codexia で実行してください（新規VMでは管理者が先に作成する）。');
+    add('runtime.service-identity', 'MISSING', error.message, `product-contract.json の uid/gid（1001）を持つサービスアカウント codexia で実行してください（新規VMでは ${PREPARE_HOST_REMEDY}）。`);
   }
 
   // 4. Required tools: present (exit 0 on --version), missing (ENOENT) or present but not answering (UNKNOWN).
@@ -118,10 +145,33 @@ export async function checkEnvironment({
       if (result.code === 0) add(id, 'OK', result.stdout.split('\n')[0].trim() || `${tool} が利用できます。`);
       else add(id, 'UNKNOWN', `${tool} --version が終了コード ${result.code} を返しました。`, `${tool} の導入状態を確認してください。`);
     } catch (error) {
-      if (error?.code === 'ENOENT') add(id, 'MISSING', `${tool} が見つかりません。`, `${tool} を導入してください（OS標準パッケージまたは固定版の手順）。`);
+      if (error?.code === 'ENOENT') add(id, 'MISSING', `${tool} が見つかりません。`, PREPARE_HOST_REMEDY);
       else unknownError(id, error, `${tool} の導入状態を確認してください。`);
     }
   }
+  for (const tool of R4_PROVIDED_TOOLS) {
+    const id = `tool.${tool}`;
+    try {
+      const result = await run(tool, ['--version']);
+      if (result.code === 0) add(id, 'OK', result.stdout.split('\n')[0].trim() || `${tool} が利用できます。`);
+      else add(id, 'UNKNOWN', `${tool} --version が終了コード ${result.code} を返しました。`, `${tool} の導入状態を確認してください。`);
+    } catch (error) {
+      if (error?.code === 'ENOENT') add(id, 'PENDING', `${tool} は未導入です（R4 の host 段階が導入・検証します）。`);
+      else unknownError(id, error, `${tool} の導入状態を確認してください。`);
+    }
+  }
+
+  // 4b. The R4 host stage escalates to root through Ansible `become` (host.yml). That needs non-interactive sudo for this
+  //     account until R4 has installed the host; afterwards it is no longer needed and may be revoked.
+  try {
+    const r4Pending = byIdEarly('tool.podman')?.status === 'PENDING';
+    let sudoOk = false;
+    try { sudoOk = (await run('sudo', ['-n', 'true'])).code === 0; } catch { sudoOk = false; }
+    if (sudoOk) add('privilege.become', 'OK', 'Ansible become に必要な非対話 sudo が利用できます。');
+    else if (r4Pending) add('privilege.become', 'MISSING', 'R4 の host 段階が root 権限を必要とするが、非対話 sudo がありません。',
+      '運用者が sudo bash scripts/deployment/local/prepare-host.sh --grant-bootstrap-sudo を明示承認して実行する（R4後は --revoke-bootstrap-sudo）');
+    else add('privilege.become', 'PENDING', '非対話 sudo は無い（host 段階は収束済みで、新たに root を必要とする段階はまだない）。');
+  } catch (error) { unknownError('privilege.become', error, 'sudo の状態を確認してください。'); }
 
   // 5. The certified repository contract files are present.
   try {

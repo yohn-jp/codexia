@@ -21,9 +21,9 @@ pnpm install --frozen-lockfile
 pnpm ui:preview --no-capture
 ```
 
-Open `http://127.0.0.1:4173/desktop/` and choose OAuth sign-in with the local preview identity provider. Stopping the preview removes its database.
+Open `http://127.0.0.1:4173/desktop/` and choose OAuth sign-in with the local preview identity provider. The identity provider is a disposable development fixture, not the production sign-in: an installed deployment signs in to Desktop with a Passkey and a same-origin cookie session. Stopping the preview removes its database.
 
-For a persistent standalone installation, follow [Better Auth provisioning and owner enrollment](docs/deployment/ANSIBLE-AUTH-RUNTIME.sdoc) and [protected first activation](https://yohn-jp.github.io/codexia/requirements/html/docs/deployment/PUSH-DEPLOYMENT.sdoc.html#DOC-DEPLOYMENT-PUSH-DEPLOYMENT-first-application-activation). The API requires migrated PostgreSQL storage and an enrolled owner with registered OAuth clients. [.env.example](.env.example) lists runtime settings. The process reads its environment directly.
+For a persistent standalone installation on a dedicated VM, follow the [local bootstrap runbook](scripts/deployment/local/README.md) (the contract is [Local Bootstrap/OpenTofu](docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc)); owner enrollment is described in [Better Auth provisioning and owner enrollment](docs/deployment/ANSIBLE-AUTH-RUNTIME.sdoc). The API requires migrated PostgreSQL storage and an enrolled owner with registered OAuth clients. [.env.example](.env.example) lists runtime settings. The process reads its environment directly.
 
 Use the work panel to export a portable `codexia-work/v1` JSON snapshot or import one as a new project. This preserves current manuscripts, hierarchy, Knowledge and supported Evidence without turning legacy source conversion into an application feature. Historical revisions and browser drafts are not part of the JSON; see [portable works](docs/authoring-portable.sdoc).
 
@@ -43,7 +43,7 @@ For local stdio, run `codexia-mcp` with an OAuth access token already issued to 
 
 ## Single OCI image
 
-The API requires a PostgreSQL database URL. The [OCI verification script](docs/verification/OCI.sdoc) starts isolated PostgreSQL and Better Auth fixtures. For a persistent deployment, provision the auth database role, enroll the owner, register clients and [activate the reviewed image](https://yohn-jp.github.io/codexia/requirements/html/docs/deployment/PUSH-DEPLOYMENT.sdoc.html#DOC-DEPLOYMENT-PUSH-DEPLOYMENT-first-application-activation).
+The API requires a PostgreSQL database URL. The [OCI verification script](docs/verification/OCI.sdoc) starts isolated PostgreSQL and Better Auth fixtures. A persistent deployment is installed only through the [local bootstrap runbook](scripts/deployment/local/README.md), which provisions the auth database role, enrolls the owner, registers clients and activates the certified image.
 
 ```sh
 podman build --format oci --build-arg PROFILE=core -t codexia:local .
