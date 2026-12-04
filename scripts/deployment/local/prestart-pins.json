@@ -1,0 +1,20 @@
+{
+  "format": "codexia-local-prestart-pins/v1",
+  "platform": "linux_amd64",
+  "node": {
+    "version": "24.23.0",
+    "url": "https://nodejs.org/dist/v24.23.0/node-v24.23.0-linux-x64.tar.xz",
+    "sha256": "2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369"
+  },
+  "gh": {
+    "version": "2.89.0",
+    "url": "https://github.com/cli/cli/releases/download/v2.89.0/gh_2.89.0_linux_amd64.tar.gz",
+    "sha256": "d0422caade520530e76c1c558da47daebaa8e1203d6b7ff10ad7d6faba3490d8"
+  },
+  "pnpm": {
+    "version": "12.21.0",
+    "integrity": "sha512-Zv2CeO4ok1zpUXktNDZ/869cQyonVkRYIwKVM4NbjaUpu+C+UTCv1W7QcT+4eJ5Hutgtk71a4v5UsVVi1idu8A=="
+  },
+  "frozenInstallFilter": "@codexia/ci-evidence",
+  "distributionPackages": ["git", "python3", "python3-venv", "curl", "ca-certificates", "xz-utils", "util-linux", "uidmap"]
+}

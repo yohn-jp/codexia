@@ -52,6 +52,8 @@ function makeRepo(dir) {
   return { dir, git, commit, base, frontend, backend };
 }
 
+/** The released main: the Backend source itself, or a later docs-only commit when `repo.main` is set. */
+const mainOf = repo => repo.main ?? repo.backend;
 const identity = sourceSha => ({ format: 'codexia-backend-identity/v1', version: '0.1.2', sourceSha, profile: 'full',
   platform: 'linux/amd64', migrationFingerprint: digestOf('d'), persistenceFormat: 1, apiEpoch: 1 });
 
@@ -75,8 +77,8 @@ function buildRelease(repo, { mutateManifest, mutateCertificate } = {}) {
   const frontendIdentity = { format: 'codexia-frontend-identity/v1', version: '0.1.2', sourceSha: repo.frontend, profile: 'full', apiEpoch: 1 };
   const archive = zipOf({ 'desktop/update-identity.json': JSON.stringify(frontendIdentity), 'index.html': '<!doctype html>' });
   const manifest = { format: BOOTSTRAP_RELEASE_FORMAT, repository: target.repository, repositoryId: target.repositoryId,
-    ownerId: target.ownerId, sourceSha: repo.backend, mainSha: repo.backend,
-    backend: { certificate: { name: 'backend-certificate.json', sha256: sha256(certBytes) }, image: certificate.image },
+    ownerId: target.ownerId, sourceSha: mainOf(repo), mainSha: mainOf(repo),
+    backend: { certificate: { name: 'backend-certificate.json', sha256: sha256(certBytes) }, image: certificate.image, sourceSha: repo.backend },
     frontend: { archive: { name: 'frontend.zip', sha256: sha256(archive) }, sourceSha: repo.frontend,
       producer: { runId: 201, attempt: 1, artifactId: 202, artifactDigest: sha256(archive) } } };
   const signedManifestBytes = Buffer.from(JSON.stringify(manifest, null, 2));
@@ -123,6 +125,7 @@ esac
 function world(options = {}) {
   const base = tempDir('bootstrap-release-');
   const repo = makeRepo(path.join(base, 'repo'));
+  if (options.docsOnlyAfter) repo.main = repo.commit('docs/later.md', 'docs only after the certified sources');
   const scratch = path.join(base, 'scratch');
   fs.mkdirSync(scratch, { mode: 0o700 });
   const fixture = path.join(base, 'fixture');
@@ -135,7 +138,7 @@ function world(options = {}) {
     fs.writeFileSync(path.join(releaseDir, name), bytes);
     fs.writeFileSync(path.join(fixture, 'release', name), bytes);
   }
-  fs.writeFileSync(path.join(fixture, 'attest.json'), options.attest ?? attestation({ archiveSha256: release.signedManifestSha, sourceSha: repo.backend }));
+  fs.writeFileSync(path.join(fixture, 'attest.json'), options.attest ?? attestation({ archiveSha256: release.signedManifestSha, sourceSha: mainOf(repo) }));
   fs.writeFileSync(path.join(fixture, 'view.json'), JSON.stringify(options.view ?? { tagName: TAG, isDraft: false, isImmutable: true, isPrerelease: false }));
   writeFakeGh(path.join(fixture, 'bin', 'gh'), fixture);
   return { base, repo, scratch, fixture, bin: path.join(fixture, 'bin'), releaseDir, release, log: path.join(fixture, 'gh.log') };
@@ -175,6 +178,26 @@ test('a signed Bootstrap Release is acquired, verified by the real gh path and a
 
   result.cleanup();
   assert.deepEqual(scratchEntries(w), []);
+});
+
+test('a docs-only main after the certified component sources is signed at that main and still admitted', async () => {
+  const w = world({ docsOnlyAfter: true });
+  assert.notEqual(w.repo.main, w.repo.backend);
+  const result = await withPath(w.bin, () => acquire(w));
+  assert.equal(result.summary.sourceSha, w.repo.main, 'the signature binds the released main');
+  assert.equal(result.summary.mainSha, w.repo.main);
+  assert.equal(result.summary.backendSourceSha, w.repo.backend);
+  const admitted = await admitCertifiedDeployment({ mode: 'bootstrap', target, ...result.admission });
+  assert.equal(admitted.backend.verifiedMainSha, w.repo.backend);
+  assert.equal(admitted.bootstrapRelease.sourceSha, w.repo.main);
+  result.cleanup();
+
+  // The same signed Release is refused once a later commit supersedes the Backend inputs it certifies.
+  const superseded = world({ docsOnlyAfter: true });
+  superseded.repo.main = superseded.repo.commit('packages/api/src/later.ts', 'newer backend inputs');
+  const stale = await withPath(superseded.bin, () => acquire(superseded, { checkout: false }));
+  await assert.rejects(admitCertifiedDeployment({ mode: 'bootstrap', target, ...stale.admission, main: superseded.repo.main }), /superseded by newer Backend inputs/u);
+  stale.cleanup();
 });
 
 test('without an injected verifier the default gh attestation verifier always runs', async () => {
@@ -217,7 +240,7 @@ test('a manifest changed after signing is refused by the signature', async () =>
   const w = world();
   const manifest = JSON.parse(fs.readFileSync(path.join(w.releaseDir, BOOTSTRAP_RELEASE_MANIFEST), 'utf8'));
   manifest.frontend.sourceSha = w.repo.frontend;
-  manifest.mainSha = w.repo.base;
+  manifest.backend.sourceSha = w.repo.base;
   fs.writeFileSync(path.join(w.releaseDir, BOOTSTRAP_RELEASE_MANIFEST), JSON.stringify(manifest, null, 2));
   await assertCode(withPath(w.bin, () => acquire(w)), 'RELEASE_SIGNATURE_INVALID');
   assert.deepEqual(scratchEntries(w), []);

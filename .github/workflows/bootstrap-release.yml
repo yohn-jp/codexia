@@ -1,7 +1,10 @@
 name: Codexia Bootstrap Release
 # Producer of the signed Bootstrap Release consumed by the local Bootstrap (scripts/deployment/local/release.mjs).
 # It signs only a manifest assembled from a verified Frontend artifact and the Backend deployment certificate derived
-# by the existing certified verification path (scripts/deployment/handoff/verify-push.mjs) for this exact main commit. Manual and main-only; the Release it creates is final and carries no mutable reference.
+# by the existing certified verification path (scripts/deployment/handoff/verify-push.mjs). Each component is certified at
+# the newest first-parent commit of this main that changed its inputs (a docs/CI-only main has no newer certification), found
+# by scripts/release/bootstrap/resolve-sources.mjs; nothing is built here and no production Access, Environment, SSH or running
+# Backend is used. Manual and main-only; the Release it creates is final and carries no mutable reference.
 on:
   workflow_dispatch:
     inputs:
@@ -10,13 +13,15 @@ on:
         required: true
         type: string
       frontend_artifact_id:
-        description: ID of the Frontend artifact built from this exact main commit
-        required: true
+        description: Optional. Frontend artifact ID; it must be a certified artifact of the selected Frontend source (default - found automatically)
+        required: false
         type: string
+        default: ''
       backend_publisher_run_id:
-        description: Run ID of the successful Backend Release (backend-release.yml) publication for this exact main commit
-        required: true
+        description: Optional. Backend Release (backend-release.yml) publisher run ID; it must be a successful publication of the selected Backend source (default - found automatically)
+        required: false
         type: string
+        default: ''
 permissions:
   contents: read
 concurrency:
@@ -52,58 +57,49 @@ jobs:
           password: ${{ github.token }}
       - name: Install frozen CI evidence dependencies
         run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+      - name: Select the certified component sources of this main and find their certified producers
+        id: sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BACKEND_PUBLISHER_RUN_ID: ${{ inputs.backend_publisher_run_id }}
+          FRONTEND_ARTIFACT_ID: ${{ inputs.frontend_artifact_id }}
+        run: |
+          set -euo pipefail
+          node scripts/release/bootstrap/resolve-sources.mjs --main-sha "$GITHUB_SHA" \
+            --backend-publisher-run-id "$BACKEND_PUBLISHER_RUN_ID" --frontend-artifact-id "$FRONTEND_ARTIFACT_ID"
       - name: Derive the Backend certificate from the certified publication (Verify provenance, artifact digest, OCI identity)
         env:
           GH_TOKEN: ${{ github.token }}
-          PUBLISHER_RUN_ID: ${{ inputs.backend_publisher_run_id }}
+          PUBLISHER_RUN_ID: ${{ steps.sources.outputs.backend-publisher-run-id }}
+          BACKEND_SOURCE: ${{ steps.sources.outputs.backend-source }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/inputs"
           node scripts/release/bootstrap/resolve-certificate.mjs --publisher-run-id "$PUBLISHER_RUN_ID" \
-            --out "$RUNNER_TEMP/inputs/certificate.json" --main-sha "$GITHUB_SHA"
-      - name: Resolve the Frontend artifact and its producer run
-        id: frontend
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ARTIFACT_ID: ${{ inputs.frontend_artifact_id }}
-        run: |
-          set -euo pipefail
-          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]{0,15}$ ]]
-          artifact="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID")"
-          [[ "$(jq -r .expired <<<"$artifact")" == "false" ]]
-          [[ "$(jq -r .workflow_run.head_sha <<<"$artifact")" == "$GITHUB_SHA" ]]
-          run_id="$(jq -r .workflow_run.id <<<"$artifact")"
-          run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id")"
-          [[ "$(jq -r .path <<<"$run")" == ".github/workflows/frontend-release.yml" ]]
-          [[ "$(jq -r .head_sha <<<"$run")" == "$GITHUB_SHA" ]]
-          [[ "$(jq -r .conclusion <<<"$run")" == "success" ]]
-          digest="$(jq -r .digest <<<"$artifact")"
-          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
-          echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
-          echo "attempt=$(jq -r .run_attempt <<<"$run")" >> "$GITHUB_OUTPUT"
-          echo "digest=${digest#sha256:}" >> "$GITHUB_OUTPUT"
+            --out "$RUNNER_TEMP/inputs/certificate.json" --backend-source "$BACKEND_SOURCE"
       - name: Download the exact Frontend artifact archive bytes
         env:
           GH_TOKEN: ${{ github.token }}
-          ARTIFACT_ID: ${{ inputs.frontend_artifact_id }}
-          EXPECTED_DIGEST: ${{ steps.frontend.outputs.digest }}
+          ARTIFACT_ID: ${{ steps.sources.outputs.frontend-artifact-id }}
+          EXPECTED_DIGEST: ${{ steps.sources.outputs.frontend-digest }}
         run: |
           set -euo pipefail
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]{0,15}$ && "$EXPECTED_DIGEST" =~ ^[a-f0-9]{64}$ ]]
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/inputs/frontend.zip"
           [[ "$(sha256sum "$RUNNER_TEMP/inputs/frontend.zip" | cut -d' ' -f1)" == "$EXPECTED_DIGEST" ]]
       - name: Assemble the release manifest
         env:
           REPOSITORY_ID: ${{ github.repository_id }}
           OWNER_ID: ${{ github.repository_owner_id }}
-          RUN_ID: ${{ steps.frontend.outputs.run-id }}
-          ATTEMPT: ${{ steps.frontend.outputs.attempt }}
-          ARTIFACT_ID: ${{ inputs.frontend_artifact_id }}
+          RUN_ID: ${{ steps.sources.outputs.frontend-run-id }}
+          ATTEMPT: ${{ steps.sources.outputs.frontend-attempt }}
+          ARTIFACT_ID: ${{ steps.sources.outputs.frontend-artifact-id }}
         run: |
           set -euo pipefail
           node scripts/release/bootstrap/assemble-release.mjs \
             --certificate "$RUNNER_TEMP/inputs/certificate.json" --archive "$RUNNER_TEMP/inputs/frontend.zip" \
             --out "$RUNNER_TEMP/release" --repository "$GITHUB_REPOSITORY" --repository-id "$REPOSITORY_ID" --owner-id "$OWNER_ID" \
-            --source-sha "$GITHUB_SHA" --main-sha "$GITHUB_SHA" \
+            --main-sha "$GITHUB_SHA" \
             --producer-run-id "$RUN_ID" --producer-attempt "$ATTEMPT" --producer-artifact-id "$ARTIFACT_ID"
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:

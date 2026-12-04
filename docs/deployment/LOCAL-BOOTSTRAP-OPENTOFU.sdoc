@@ -66,6 +66,14 @@ TUI は入力・選択・承認・進捗・差分・理由コードを提供す�
 初回 `doctor` / `plan` 相当は読取りのみであり、別の予備操作を新規 `init` の必須前提にしない。認証と独立な観測は並行できるが、依存関係と承認の前後関係は固定する。定数 sleep、無意味な再ログイン、Cloudflare API の subprocess 一呼出しごとの Node 起動、無制限 retry を避ける。
 <<<
 
+[TEXT]
+MID: b5560b429c6b886a8ddae3b92675192e
+STATEMENT: >>>
+**起動前の準備（CLI-01）。** 新規VMには入口のNode.jsすら無いため、入口の前に最小の事前準備を一回だけ行う。`scripts/deployment/local/prepare-host.sh` は第二のCLIでも常駐wrapperでもなく、独立に確認したhost keyのSSHで接続した運用者が、同じ認定commitのチェックアウトから `sudo` で実行する。次だけを行う。(1) Ubuntu 26.04 x86-64と運用者の確認（rootログイン・サービスアカウントを運用者にしない）。(2) 配布パッケージ（git・python3・python3-venv・curl・ca-certificates・xz-utils・util-linux・uidmap）のうち未導入のものだけを導入し、導入済みの更新・削除をしない。(3) サービスアカウント `codexia`（uid/gid 1001、`/home/codexia`、パスワードロック）を、不在かつ `--create-service-account` の明示承認がある場合に限り作成する。uid/gid・名前・homeが契約と異なる既存の主体は採用も変更もせず停止する。(4) `prestart-pins.json` に固定したNode.jsとghをSHA-256照合後にのみ展開し、`/opt/codexia` の版付きディレクトリへ置く。npmとcorepackはNode配布物の内側に残し、`cf-runtime.mjs` は `process.execPath` 隣のnpm-cli.jsを使う。(5) Ansibleは既存の `scripts/shared/python-env.sh`（SHA-256固定のuv）で `deploy/ansible/requirements.txt` から作る。(6) 認定commitの局所cloneをサービスアカウント所有で作り、CI release jobと同じ `corepack pnpm@<packageManager> --filter @codexia/ci-evidence install --prod --frozen-lockfile --ignore-scripts` で入口がimportする依存だけを導入する。(7) 利用者systemd managerの `/run/user/<uid>`（tmpfs）のためlingerを有効にする。
+
+Podman、subuid/subgid検証、利用者unit、State、PostgreSQL、Quadlet、connectorはR4のAnsible段階の所有であり、事前準備は作らない。R4のhost段階はAnsible `become` でrootを必要とし、入口はサービスアカウントで動くため、非対話sudoが無い場合 `doctor` は理由と次の操作を示して停止する。運用者が `--grant-bootstrap-sudo` を明示承認した場合に限り、検証済み（`visudo -cf`）の一時sudoers断片を置き、R4完了後は `--revoke-bootstrap-sudo` で撤去する。sshd・authorized_keys・firewall・既存unit・データには触れない。事前準備は認定成果物の署名検証を代替せず、入口が署名済みReleaseとcheckoutの一致を別に検証する。
+<<<
+
 [[/SECTION]]
 
 [[SECTION]]
@@ -282,7 +290,7 @@ STATEMENT: >>>
 
 **終了契約（中断・失敗・正常終了で共通）。** 実装は `lifecycle.mjs`・`session.mjs`・`cloudflare-session.mjs`・`bootstrap.mjs` の既存構成で保証する。(1) 中断要求（SIGINT/SIGTERM/SIGHUP）で、まず**新規操作の開始を止める**（session・Cloudflare収束・connector配置・承認直後・配備開始前の各門で停止。承認待ちから復帰した操作も開始しない）。(2) 副作用のない待機は即時に終える: 承認待ち、cf準備（npm子プロセスをkill）、Device Flow（子プロセスをkill）、発行前後の読取り・verify。(3) 既に変更を始めた操作は殺さず**安全な終了点まで完了**させる: ホストlock下の配備transaction、実行中のToken作成（作成後はIDを追跡し失効対象にする）。配備が使うTokenと資格は完了まで失効・削除しない。(4) すべての子プロセスが終了した後にだけ、発行Tokenの失効、`cf auth logout`、tmpfs資格と作業領域の削除を行う。2回目の中断要求は待機を打ち切って後始末へ進む（継続中の配備操作がありうるがhost lockが保護する）。**発行Tokenの追跡と失効証明。** Tokenは作成応答のIDが判明した時点から追跡し、受取証・verify・get・delete・失効確認のどれが失敗しても終了時に再試行する。失効は、対象ID自身の状態（`disabled`/`expired`）、または形式が正しい認証済み一覧での不存在・非有効状態でのみ確認済みとする。空・不正・別IDの応答、401/403のstderr分類だけでは失効を証明せず、UNKNOWNとして成功表示しない。作成応答を失ってIDが不明な場合は名前での無断削除をせず、残存確認の結果と有限期限を通知する。配備結果と後始末結果を区別して報告し、失効確認不能・資格領域の削除不能を成功終了に集約しない。失敗・中断は保持し、正常な段階実行でも後始末を確認できなければ終了コード3（不明）とする。
 
-**観測用Tokenの権限。** 初回の実観測（`cloudflare-observer.mjs`）は、Tunnel一覧、Access tags・policies・applications・service tokens、Worker一覧、Zoneのworkers routesとDNS recordsをGETする。用途別の観測roleは、これらすべてに対応する**Read系グループだけ**（Account: `Cloudflare One Connector: cloudflared Read`・`Access Apps and Policies Read`・`Access Tags Read`・`Access Service Tokens Read`・`Workers Scripts Read`、Zone: `DNS Read`・`Workers Routes Read`）を持つ。Write系での代用はしない。グループ名は運用者が実測したcatalogの名称（`evidence/deployment/LOCAL-BOOTSTRAP-CLOUDFLARE.md`）で、この環境では公式API仕様ページを読めなかったため、各endpointの受理グループとの照合は**Phase Fの受入項目（未検証）**。テストは、実sessionが発行したTokenの権限に応じて模擬RESTが許可・403を返し、実session→実observer→初回R4判定が成立すること、endpoint群のどれか1つを欠くと計画前に停止することを示す。なお、infrastructure roleの `Cloudflare Tunnel Write` などは実測catalogの名称（例: `Cloudflare One Connector: cloudflared Write`）と一致せず、実環境では解決に失敗して止まる（fail closed）可能性がある。名称の確定はPhase Fの権限受入で行う。
+**観測用Tokenの権限。** 初回の実観測（`cloudflare-observer.mjs`）は、Tunnel一覧、Access tags・policies・applications・service tokens、Worker一覧、Zoneのworkers routesとDNS recordsをGETする。用途別の観測roleは、これらすべてに対応する**Read系グループだけ**（Account: `Cloudflare One Connector: cloudflared Read`・`Access Apps and Policies Read`・`Access Tags Read`・`Access Service Tokens Read`・`Workers Scripts Read`、Zone: `DNS Read`・`Workers Routes Read`）を持つ。Write系での代用はしない。グループ名は運用者が実測したcatalogの名称（`evidence/deployment/LOCAL-BOOTSTRAP-CLOUDFLARE.md`）で、この環境では公式API仕様ページを読めなかったため、各endpointの受理グループとの照合は**Phase Fの受入項目（未検証）**。テストは、実sessionが発行したTokenの権限に応じて模擬RESTが許可・403を返し、実session→実observer→初回R4判定が成立すること、endpoint群のどれか1つを欠くと計画前に停止することを示す。infrastructure roleは実測catalogの名称だけで構成し、OpenTofuが管理する資源族（Tunnel・Tunnel config・Tunnel token: `Cloudflare One Connector: cloudflared`、Access tag: `Access Tags`、policy・application: `Access Apps and Policies`、service token: `Access Service Tokens`、Worker: `Workers Scripts`、Zone: `DNS`・`Workers Routes`）ごとにReadとWriteの両グループを持つ（同じTokenでrefresh・再観測のGETも行うため、ReadをWriteで代用しない）。publication roleは `Workers Scripts Write` のみで、実測catalogにない `Workers Editor` は使わない。解決は名称とscope（Account/Zone）の完全一致・一意・selectableを要求し、不一致・欠落・重複は発行前に `PERMISSION_UNRESOLVED` で止まる。実測表と独立に照合するテストが名称・scope・発行policyを固定する。各endpointが各グループを実際に受理するか、および `is_selectable: false` の扱いの実サービス結果はPhase Fの権限受入（#168 A2、未検証）で確認する。
 
 **失敗判定と再開。** 各段階は観測から始め、収束済みならスキップし、実行後に再観測する。結果は `VERIFIED`・`FAILED`・`UNKNOWN`・`NOT_RUN` を区別し、失敗・未知で後続段階へ進まず、無条件に再試行・再作成しない。Lifecycle journalが残る場合は既存のnative recoveryをhost lock下で先に実行し、その後に観測した配備実体が直前または目標のreleaseのどちらかでなければ停止する。
 
@@ -303,8 +311,8 @@ STATEMENT: >>>
 
 | 責務 | 配置 | 契約 |
 | --- | --- | --- |
-| 環境確認 | `environment.mjs` | 読取りのみ。非root、Node.js 24以上（`package.json` の `engines` と同一）、Ansible、Podman、flock、State資格、Unix Socket、状態ディレクトリを確認し、不足は理由と次の操作を日本語で示す。新規VMでState資格・Unix Socket・状態ディレクトリがすべて未作成の場合だけ `PENDING`（後続の承認済みhost/base段階が作る。阻害要因ではない）とし、一部だけ存在する・所有者やmodeが不正・確認できないものは停止する（既存State喪失・異常でfail closed） |
-| 認定Release | `release.mjs` | 署名付きManifest（`codexia-bootstrap-release/v1`。生成workflow（`bootstrap-release.yml`）は、Backend証明書を手入力で受け取らず、既存の認定検証（`scripts/deployment/handoff/verify-push.mjs` の `verifyLifecycleBackendPublication`：Backend公開run・Verify由来・証明書artifact digest・OCI同一性）で選んだ公開runから導出し、署名者は対象リポジトリのmainに限る。Frontendの生成元 `producer`＝workflow run・attempt・artifact IDを含み、その `artifactDigest` はarchiveのsha256と一致しなければならない。Backend生成元からの代用はしない）の署名・sha256・repository/owner identity・Backend OCI digest・Frontend archiveを検証し、作業ツリーが署名済みmainと一致しない場合は停止する。検証器の省略はできず、取得したFrontend archiveのバイト列をそのままエンジンへ渡す |
+| 認定Release | `release.mjs` | 署名付きManifest（`codexia-bootstrap-release/v1`。生成workflow（`bootstrap-release.yml`）は、Backend証明書を手入力で受け取らず、既存の認定検証（`scripts/deployment/handoff/verify-push.mjs` の `verifyLifecycleBackendPublication`：Backend公開run・Verify由来・証明書artifact digest・OCI同一性）で選んだ公開runから導出し、署名者は対象リポジトリのmainに限る。各成分の認定sourceは、保護mainの第一親履歴上でその成分の入力（`deploy/release-impact-paths.json`）を最後に変更したcommitであり（`scripts/release/bootstrap/resolve-sources.mjs`）、docs/CIのみ進んだmainでも新しい成分認定を要求しない。その認定sourceの既存publisher run・Frontend artifactを自動で見つけ、手入力のrun/artifact IDは選択sourceの有効な候補に限る。Manifestの `sourceSha` は署名workflowのsource（`mainSha`と同一）、Backendの認定sourceは `backend.sourceSha`、Frontendは `frontend.sourceSha` であり、作成側（`assemble-release.mjs`）と消費側が同じAdmission規則（`assertCertifiedSources`）で各成分が後続のmainで置換されていないことを検証する。認定成果物が存在しない（期限切れ・未生成）場合は、そのsourceのVerify runを再実行して既存のrelease workflowに再生成させ、新しい認定機構・手動build・未認定成果物を使わない。初回発行は、マージ後に明示承認を得た運用者が `gh workflow run bootstrap-release.yml --ref main -f release_tag=bootstrap-vX.Y.Z` で行う（本番Access・Environment・SSH・稼働中Backendに依存しない）。Frontendの生成元 `producer`＝workflow run・attempt・artifact IDを含み、その `artifactDigest` はarchiveのsha256と一致しなければならない。Backend生成元からの代用はしない）の署名・sha256・repository/owner identity・Backend OCI digest・Frontend archiveを検証し、作業ツリーが署名済みmainと一致しない場合は停止する。検証器の省略はできず、取得したFrontend archiveのバイト列をそのままエンジンへ渡す |
+| 環境確認 | `environment.mjs` | 読取りのみ。非root、サービスアカウント、Node.js（`package.json` の `engines` の下限が唯一の正本）と同梱npm、frozen lockfileの依存、Ansible、gh、git、flock、R4のhost段階が必要とする非対話sudo、State資格、Unix Socket、状態ディレクトリを確認し、不足は理由と次の操作を日本語で示す。Podman・State資格・Unix Socket・状態ディレクトリはR4が作る資源であり、新規VMでの不在は `PENDING` とする（事前準備の対象ではない）。新規VMでState資格・Unix Socket・状態ディレクトリがすべて未作成の場合だけ `PENDING`（後続の承認済みhost/base段階が作る。阻害要因ではない）とし、一部だけ存在する・所有者やmodeが不正・確認できないものは停止する（既存State喪失・異常でfail closed） |
 | cf実行環境 | `cf-runtime.mjs`、`credential-store.mjs` | 固定版cfの供給元・署名検証、隔離プロファイル、承認記録（`deploy/opentofu/supply/cf-approval.json`、形式 `codexia-cf-approval/v2`）。記録は運用者決定（PR 1145の最終判断コメント）に紐づく release candidate 例外（`1.0.0-rc.7`）と、**tmpfs限定**のOAuth一時平文保存（`scope: tmpfs-only`）だけを表す。汎用の平文保存承認ではなく、範囲が `tmpfs-only` でない記録・版が固定版と異なる記録ではcfを起動しない |
 | 認証・資格 | `cloudflare-session.mjs` | `cf auth login --device`、Account/Zone実観測、用途別の最小権限・有限期限Account API Token、検証、失効。OAuth内部資格の読取りと手動Token貼付は存在しない。終了時に発行した全Tokenを失効し、確認できないものは未知として報告する |
 | 実資源観測・import | `cloudflare-observer.mjs` | 読取専用のCloudflare観測。同定が複数・不明・別ownershipなら停止する。不在と観測失敗を区別する |
@@ -373,7 +381,8 @@ flowchart TD
     V --> W["再実行・再観測: R5 認定 Frontend 初回公開（別承認）"]
     W --> G["再実行・再観測: R5 Owner 登録開始・暗号化 handoff（別承認）"]
     G --> O["Owner 端末で復号・通常 HTTPS /console/setup: Passkey"]
-    O --> H["再実行・再観測: R6 Backend 有効化（別承認・承認ウィンドウ）"]
+    O --> P["再実行・再観測: R5 Owner 有効化の準備（A=unprepared。別承認）"]
+    P --> H["再実行・再観測: R6 Backend 有効化（別承認・承認ウィンドウ）"]
     H --> X["ACTIVE: Backend + Console"]
     X --> B["Console 保全設定・独立復元受入"]
     B --> R["ACCEPTED"]
@@ -403,7 +412,7 @@ STATEMENT: >>>
 
 旧 CLI の `status`・`version`・`--json` という個別構文は継承しない。機械可読の診断要求は下記の意味契約として保持する。
 
-**診断の意味契約:** 診断は読取りのみで、秘密・grant・OAuth code・認証用 URL の query・トークンレスポンスを含めない。結果は VERIFIED・FAILED・UNKNOWN・NOT_RUN を区別し、未観測・不明・到達不能を成功としない。不足条件には理由と次の具体的操作を示し、ACTIVE と ACCEPTED は区別する。終了コードは 0（要求した段階の成立）、1（失敗）、2（不足・承認待ちで安全停止）、3（不明）、130（中断）である。機械可読の診断出力は版管理した schema、対象 identity、観測時刻、状態、安定した reason code、阻害要因、該当する証跡参照を含める。利用者向け表示と同じ型付き観測結果から導出し、秘密を含めない。現行実装の人向け診断は部分的証拠であり、機械可読出力と安定した reason code は未実装・未受入とする。Phase E では追加実装しない。
+**診断の意味契約:** 診断は読取りのみで、秘密・grant・OAuth code・認証用 URL の query・トークンレスポンスを含めない。結果は VERIFIED・FAILED・UNKNOWN・NOT_RUN を区別し、未観測・不明・到達不能を成功としない。不足条件には理由と次の具体的操作を示し、ACTIVE と ACCEPTED は区別する。終了コードは 0（要求した段階の成立）、1（失敗）、2（不足・承認待ちで安全停止）、3（不明）、130（中断）である。機械可読の診断出力は版管理した schema（`codexia-bootstrap-diagnostics/v1`）、対象 identity、観測時刻、状態、安定した reason code、期待値と観測値、影響、次の操作、阻害要因、該当する証跡参照を含める。利用者向け表示と同じ型付き観測結果から導出し、秘密を含めない。`--diagnostics-file <新規path>` が所有者のみ読める新規ファイルへ書き出し、既存ファイルや symbolic link は上書きしない。レポートは ACTIVE（通常 Backend が認定 release で稼働）と ACCEPTED（実環境受入。ローカル実行は常に NOT_CHECKED）を区別する。Ansible の失敗は失敗した task と秘匿済みの message を保持し、一般的な段階失敗へ潰さない。`doctor`・`plan`・`run` は credential storage を含む同一の前提を判定する。人向けの PTY 表示と実端末の受入は別に要求する。
 <<<
 
 [[/SECTION]]
@@ -492,6 +501,7 @@ STATEMENT: >>>
 | 06 R5 Frontend | 認定 Frontend archive の初回公開（別承認） | 通常 Worker で認定 Frontend identity を確認 |
 | 07 R5 Owner 登録開始 | Owner の age 公開受信者鍵を確認し、Owner 登録を開始。grant を受信者宛の暗号化 handoff で引き渡す（別承認、受信者は Plan 承認に拘束） | 同一 origin、登録時の edge 保護、業務 API 拒否、暗号化 handoff を実観測で確認 |
 | 08 引き渡し | 通常端末のブラウザーで /console/setup を開く案内を表示し、一時認証を失効・消去する | 登録可能な状態を確認して終了。本人登録を待機しない |
+| 08b R5 Owner 有効化の準備 | 本人登録後の再実行が、実観測 A=unprepared を既存 prepare-activation として別承認で実行する。grant は再発行せず、登録済み Owner と承認済み OAuth client を検証し、setup-only writer と公開 gate を閉じて Owner subject を確定する | A=ready・B=absent の clean slot を再観測 |
 | 09 R6 | 実際に観測した Owner 登録済みの状態でのみ計画。承認ウィンドウを伴う Backend 有効化（別承認） | ACTIVE。ACCEPTED とは区別 |
 
 **計画契約:** `plan` と `run` は同じ観測・差分算出・安全判定を使う。plan は作成/変更/再利用/変更なし/停止/不明をリソース単位に提示し、未確認のものを確定計画にしない。read-only scope で得られない差分は理由と run での認証を示す。`doctor` は原因と次の操作を示し、過去の run の成功・失敗を現在の配備の成立/矛盾と推定しない。Bootstrap は設定のためだけに source file の編集や PR を要求しない。
@@ -696,7 +706,9 @@ STATEMENT: >>>
 | R4 | `run`（host・secrets・base → Cloudflare 収束 → connector） | 別の gate@digest |
 | R5 Frontend | `run`（認定 Frontend archive の初回公開） | 別の gate@digest |
 | R5 Owner 登録開始 | `run`（grant の暗号化 handoff） | 別の gate@digest |
-| R6 | Owner 登録済みの観測後に `run` | 別の gate@digest・承認ウィンドウ |
+| R5 Owner 有効化の準備 | 本人登録後の `run`（既存 prepare-activation。grant の再発行なし） | 別の gate@digest |
+| R6 | Owner 有効化の準備後（A=ready・B=absent の観測後）に `run` | 別の gate@digest・承認ウィンドウ |
+| 公開プロトコルの有効化 | R6 収束後の `run --enable-public-protocol`（`public_protocol_enabled=true` の OpenTofu 遷移。R5 以前は拒否） | 別の gate@digest（`public-protocol`） |
 
 承認は対話では表示した digest の先頭 8 桁の入力、非対話では `--approve <gate>@<digest>` の完全一致だけで、包括承認はない。人間に approval phrase の転記を要求せず、preflight のみでは書込み承認にならない。DB 初期化の承認を既存データの破棄承認と混同しない。時刻枠は運用者が選択・承認した UTC start/end として明示し、無期限の window を設定しない。
 
@@ -742,7 +754,7 @@ Node.js の標準 crypto/https、Cloudflare 公式 `cf`（固定版）、OpenTof
 
 | ID | 必須証明（現行契約での読み替え） | 現行の検証 |
 | --- | --- | --- |
-| CLI-01 | 署名付き Release を SSH のみの新規 VM で取得・実行できる。Node/Ansible/OpenTofu 等の事前導入を前提とせず（固定配布物は供給検証して一時準備・清掃）、既存 SSH を失わない | `bootstrap.test.mjs`・`toolchain`/`cf-runtime` の供給検証（単体）。新規 VM は Phase F |
+| CLI-01 | 署名付き Release を SSH のみの新規 VM で取得・実行できる。Node/Ansible/OpenTofu 等の事前導入を前提とせず（固定配布物は供給検証して一時準備・清掃）、既存 SSH を失わない | `prepare-host.test.mjs`（固定SHA-256・衝突停止・明示承認）、`environment.test.mjs`（R4が作る資源とPENDINGの分離）、`bootstrap.test.mjs`・`toolchain`/`cf-runtime` の供給検証（単体）。空のUbuntu 26.04 VMでの実走は Phase F |
 | CLI-02 | 公式 cf Device Flow の実ブラウザー認証（正常系で 1 回）、必要 scope の取得と Account API Token の実発行・検証・失効、SSH 転送・callback listener・手動 token 入力の不在。拒否・期限・権限不足・誤 account・中断時は安全停止し資格を残さない | `cloudflare-session` の単体。実 Cloudflare は Phase F |
 | CLI-03 | 既存 production の値を維持し、不足入力を整備。Secrets 読み出し不可、鍵分離、host pin、既存 Token の保持、provider token の分離、実 SSH/probe | 初回は GitHub Environment 登録を前提にしない（「入力の整備」節）。R8 の Environment 供給は Phase F |
 | CLI-04 | 新規 install で R4→R5→R5 Owner 登録開始の段階を順に実行し、毎回新しい観測と digest の承認を使う。Grant 引き渡しで終了し、Owner 登録を待たず R6 を起動しない。未実行・古い観測・拒否された承認を成功にしない | `approvals`/`session` の単体、段階承認の回帰。実 VM は Phase F |
