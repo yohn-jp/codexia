@@ -14,9 +14,9 @@ MID: 0d65e73cc7c014d75715339afeedbd78
 STATEMENT: >>>
 **採用済みの正規配備依存:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] に従い、専用VM上のNode.js/TypeScript Bootstrap、公式Cloudflare `cf`、OpenTofuとCloudflare ProviderをPhase A〜Eで正規実装として採用した。旧Go製CLIとそのGo直接依存・開発ツール・自動Releaseの欄はPhase Eで撤去済みであり、Go toolchain・`go.mod`・`go.sum`はリポジトリに存在しない。ソースで固定した版と実行環境の整合条件は末尾の「ローカルBootstrap・OpenTofu依存」に記録する。これらの固定・モック検証と、Ubuntu 26.04/実Cloudflare上のPhase F受入は区別し、未受入を正式運用適格と扱わない。
 
-**種別: 維持管理する依存台帳。** [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 外部ライブラリ選定規約]の補助文書。実際のインストール版・integrityの機械的正本は各`package.json`、`pnpm-lock.yaml`、独立ツール用の`pnpm-lock.yaml`、SwiftPM指定、Ansible要件、Actions参照およびOCI digestであり、本書は採用理由・例外・更新時の検証責務を管理する。設計の正本は[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム設計]と[LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 選定規約]。依存宣言が変更されるPRは本台帳も更新し、実装／設計のずれを放置しない。
+**種別: 維持管理する依存台帳。** [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 外部ライブラリ選定規約]の補助文書。実際のインストール版・integrityの機械的正本は各`package.json`、`pnpm-lock.yaml`、独立ツール用の`pnpm-lock.yaml`、SwiftPM指定、Ansible要件、Actions参照およびOCI digestであり、本書は採用理由・例外・更新時の検証責務を管理する。設計の正本は[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム設計]と[LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 選定規約]。依存パッケージの採用判断・固定理由・解除条件を変更するPRは本台帳を更新する。通常のバージョン更新ではマニフェストとlockfileを更新し、実際の版と依存範囲は機械生成レポートで確認する。歴史的な宣言値の手動転記を更新PRの義務とせず、正本間のずれを放置しない。
 
-以下の値は**直接依存のマニフェスト指定**であり、npmレジストリの最新安定版とは限らない。`^`と`~`はSemVer範囲指定、数値のみはマニフェストの厳密指定である。いずれもlockfileは実際の依存ツリーを固定する。`workspace:*`、`file:`、推移依存は下表の外で管理する。検査対象には`edge/frontend`の独立したpnpm lockfile、SwiftPM、Python、GitHub Actions、OCIも含める。
+以下の値は**台帳記載時点の直接依存マニフェスト指定のスナップショット**であり、現在版・npmレジストリの最新安定版とは限らない。最新の実宣言と採用分類の一覧は `node scripts/verification/dependencies/renovate-policy.mjs --report` から生成する。未列挙の直接依存にも [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY-6-renovate-governance, Renovate更新制御] の既定の最新安定版採用原則を適用し、例外は根拠と解除条件を台帳へ必ず記録する。`^`と`~`はSemVer範囲指定、数値のみはマニフェストの厳密指定である。いずれもlockfileは実際の依存ツリーを固定する。`workspace:*`、`file:`、推移依存は下表の外で管理する。検査対象には`edge/frontend`の独立したpnpm lockfile、SwiftPM、Python、GitHub Actions、OCIも含める。
 
 pnpmワークスペースで共有する直接依存は、各manifestの`catalog:production`／`catalog:development`が`pnpm-workspace.yaml`の`catalogs`に指定した版を参照する。下表の版・範囲はCatalog参照時もその解決前の宣言値を示す。**実行時／開発時の実際の依存分類は各package.jsonの`dependencies`／`devDependencies`で決まり、Catalog名だけでは本番配布から除外されない。** 独立pnpm workspaceのlockfileは別途管理する。
 <<<
