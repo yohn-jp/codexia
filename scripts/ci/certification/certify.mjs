@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { appendFile, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
-import { CERTIFICATION_DEPENDENCIES } from '../impact/contract.mjs';
+import { CERTIFICATION_DEPENDENCIES, assertFullModelOutcome } from '../impact/contract.mjs';
 import { validateVerificationPlan, assertExactPrImpact, readVerificationFiles } from '../impact/plan.mjs';
 import { assertPlanEvidence } from '../evidence/validation.mjs';
 import { assertProfileArtifactEvidence } from '../evidence/profile-artifact.mjs';
@@ -31,6 +31,7 @@ assert.equal(outcomes.plan?.result, 'success', 'Impact planning did not succeed'
 assert.ok(Object.values(outcomes).every(value => ['success', 'skipped'].includes(value.result)), 'A required DAG group failed, was cancelled or unexecuted');
 const plan = validateVerificationPlan(JSON.parse(await readFile(process.env.CODEXIA_CI_PLAN_PATH ?? 'ci-plan.json', 'utf8')));
 assert.equal(plan.sha, CODEXIA_EXPECTED_SHA);
+assertFullModelOutcome(plan, outcomes);
 const context = actionsRepository();
 const github = createGitHubOctokit({ token: GH_TOKEN });
 const { owner, repo } = context;

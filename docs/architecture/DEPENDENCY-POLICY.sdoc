@@ -48,7 +48,7 @@ STATEMENT: >>>
 - **新規導入・更新はnpm等の`latest` dist-tagが指す最新の安定版を原則とする。** `next`、`beta`、canary、nightlyは標準採用しない。古いメジャーを習慣的に保持しない。パッケージ選定時と実装PR作成時に再確認する。
 - **マニフェストの指定範囲とlockfileの実版を区別する。** `1.2.3`は直接依存の厳密指定、`^1.2.3`・`~1.2.3`はSemVer範囲であり「最新版」の宣言ではない。`pnpm-lock.yaml`（rootおよび独立ツール用）で解決版とintegrityを固定する。新しい直接依存は原則**exact**で採用し、範囲指定を使う場合は理由・更新責務を台帳に記録する。`latest`や`*`を実行時に動的解決せず、更新はマニフェスト・lockfile・設計台帳を同じPRで改訂する。
 - 最新安定版が現在のNode.js、ブラウザー、TypeScript、peer依存または既存の設計契約に対応しない場合、**古い版を黙って採用しない**。まず保守された代替製品・標準APIを選ぶ。古い版しか使えない例外は、阻害条件、保持する版・範囲、リスク、解消条件と更新時の検証を設計変更として承認する。
-- バージョン範囲の上限や固定メジャーを、検証済みという理由だけで永続的な互換性例外にしない。破壊的更新は動作変更を評価して別PRで対応する。Dependabotは検知・更新PRの入口であり、CIの省略や無検証マージを許可しない。**自動PRが作られても、それが最新版・互換性保証・採用承認を意味しない。** レジストリの`latest`・変更履歴・PR baseからの差分・現行mainへの追従・最終CIをそれぞれ確認する。
+- バージョン範囲の上限や固定メジャーを、検証済みという理由だけで永続的な互換性例外にしない。破壊的更新は動作変更を評価して別PRで対応する。DependabotはRenovate移行の受入まで検知・更新PRの入口として維持し、移行後はRenovateを正規経路とする。CIの省略や無検証マージを許可しない。**自動PRが作られても、それが最新版・互換性保証・採用承認を意味しない。** レジストリの`latest`・変更履歴・PR baseからの差分・現行mainへの追従・最終CIをそれぞれ確認する。
 - 公開元、ライセンス、メンテナンス・セキュリティポリシー、依存関係、インストール時実行、アーカイブ・通信・秘密情報の取扱いを確認する。`pnpm audit`等とCodeQLは相補的であり、依存パッケージのスキャンで実装上の安全性を保証したとみなさない。
 - この文書の具体的な採用基準版は**選定時点の最新安定版を示す初期ベースライン**である。実装時にさらに新しい安定版があればそちらを使用し、選定表を更新する。古い版に戻すための固定上限ではない。
 - **更新の可否は「連動更新」「再現された阻害による一時保留」「更新待ち」「削除・再評価」「制約根拠未確認」に区別する。** 依存している実行環境・peer API・型・生成物を切り離して更新しない。古い版が必要な場合は、再現できる阻害・保持範囲・解除条件を当該PRへ、継続的な採用条件を[LINK: DOC-ARCHITECTURE-DEPENDENCY-INVENTORY, 台帳]へ記録する。
@@ -80,7 +80,7 @@ STATEMENT: >>>
 - **実行時・本番依存は各ワークスペースの `dependencies`、型・ビルド・テスト専用依存は `devDependencies` が正本**とする。Catalog名とフィールドを必ず対応させる。実行時利用のあるライブラリをキャッシュやバンドルサイズだけを理由にdevへ移動しない。型定義は原則devに保ち、Core/Full OCIの実配布閉包を別途検査する。
 - **実行時にマニフェストの依存宣言文字列をバージョン識別として利用する実装は、正規のパッケージメタデータ参照へ移行するまでCatalog化しない。** Catalog参照文字列が製品のAPI出力やモデルIDに混入してはならない。
 - 互換範囲が異なるpeer依存は、Catalogへの一律統合で契約を広げたり狭めたりしない。共通の候補がなく単一ワークスペースでしか利用されない依存や、`workspace:`・`file:`等のローカル参照は、必要性が認められる限り宣言元に保持する。
-- Catalog・manifest・lockfileは同時更新し、`pnpm install --frozen-lockfile`、workspace型検査、Core/Full実ビルド、API認証とDesktop E2E、OCIの本番依存閉包で整合性を検証する。DependabotのCatalog更新検知を維持し、Catalog導入により検証義務やリリース証拠を省略しない。独立したpnpm workspace（Edge／MCP conformance／公開ドキュメント生成）はroot Catalogの対象外とし、各workspace内の固定pnpm lockfileを維持する。 **初回BootstrapのCloudflare CLI `cf` はこのPRの移行対象外**とする。現行の独立npm lockfileと`npm audit signatures`は、pnpmによる代替が署名・Sigstore provenance・発行者identity・透明性ログを同等に検証する実測受入を満たすまで維持し、検証義務を省略しない。
+- Catalog・manifest・lockfileは同時更新し、`pnpm install --frozen-lockfile`、workspace型検査、Core/Full実ビルド、API認証とDesktop E2E、OCIの本番依存閉包で整合性を検証する。移行受入までDependabotのCatalog更新検知を維持し、以後はRenovateが同等以上の検知を担当する。Catalog導入により検証義務やリリース証拠を省略しない。独立したpnpm workspace（Edge／MCP conformance／公開ドキュメント生成）はroot Catalogの対象外とし、各workspace内の固定pnpm lockfileを維持する。 **初回BootstrapのCloudflare CLI `cf` はこのPRの移行対象外**とする。現行の独立npm lockfileと`npm audit signatures`は、pnpmによる代替が署名・Sigstore provenance・発行者identity・透明性ログを同等に検証する実測受入を満たすまで維持し、検証義務を省略しない。
 <<<
 
 [[/SECTION]]
@@ -287,6 +287,227 @@ STATEMENT: >>>
 - Schema: [Zod requirements](https://zod.dev/)、[jsonc-parser visitor/parse options](https://github.com/microsoft/node-jsonc-parser)
 - GitHub: [Octokit REST](https://github.com/octokit/rest.js)、[SARIF upload](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/integrate-with-existing-tools/upload-sarif-file)
 - Quality: [Biome CI](https://biomejs.dev/recipes/continuous-integration/)、[Biome SARIF reporter](https://biomejs.dev/reference/reporters/)
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: 65c4a44e30834afda8ebf6e4897c8ab1
+UID: DOC-ARCHITECTURE-DEPENDENCY-POLICY-6-renovate-governance
+TITLE: 6. Renovate更新制御（機械読込の正本）
+
+[TEXT]
+MID: 349ea84c87de4f63a637729d4b918f2a
+STATEMENT: >>>
+Renovateは最新版の検出と変更PR作成を担当し、採用判断・実行時受入・マージ認定を代行しない。下記は`renovate.json`の唯一の入力であり、`scripts/verification/dependencies/renovate-policy.mjs --check` が一致を確認する。すべての直接依存に既定の「サポートされる最新安定版を検証後に採用」を適用し、理由がある例外と連動更新だけを個別に列挙する。 互換性阻害が既知のJS依存は`dependencyDashboardApproval`で更新候補を表示したままPR生成を停止し、明示承認された場合のみ連動グループ単位で受入する。実際の版・digestはマニフェスト、lockfile、供給manifestに従い、固定値を本欄に複製しない。
+
+安全な自動マージにはGitHub rulesetで必須Certificationの強制、対象テストの網羅、bot認証・実PRのCI受入が必要である。未充足の間は`automerge:false`でfail-closedとする。GitHub Actions lock、OCI digest、OpenTofuの署名済み供給manifest等は、単なるバージョン置換で正本を更新できないため自動PRを抑止する。これらの最新版検出・固定の理由は機械生成レポートと本台帳で継続管理する。認証に使用するGitHub Appのinstallation tokenは短寿命とし、GitHub Actions内で都度発行する。 Workflowは毎週月曜12:17 JSTと手動で実行する。Secrets `RENOVATE_APP_ID`・`RENOVATE_APP_PRIVATE_KEY`（推奨）でinstallation tokenを発行するか、専用bot PATを`RENOVATE_TOKEN`として用意する。通常の`GITHUB_TOKEN`はPR作成後のCI起動を保証しないため採用しない。資格情報がない場合はfail-closed。Dependabotの停止はRenovateの実PR生成・必要CIの正常起動・重複防止を受け入れた後とする。main rulesetでCertificationを強制する前にautomergeを有効化してはならない。mainの必須4チェックとstrict（最新mainへの追従）が有効な場合に限り、`parse5`と`@types/node`のdevDependency Patchを限定的に自動マージする。他の更新は個別受入とし、認定証拠を省略しない。
+
+codexia-renovate-config-v1
+```json
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended"
+  ],
+  "dependencyDashboard": true,
+  "branchPrefix": "renovate-codexia/",
+  "automerge": false,
+  "platformAutomerge": false,
+  "automergeType": "pr",
+  "prConcurrentLimit": 3,
+  "branchConcurrentLimit": 3,
+  "minimumReleaseAge": "3 days",
+  "labels": [
+    "dependencies"
+  ],
+  "packageRules": [
+    {
+      "description": "同一releaseで連動: Better Authと公式プラグイン",
+      "matchPackageNames": [
+        "better-auth",
+        "@better-auth/**"
+      ],
+      "groupName": "better-auth",
+      "automerge": false
+    },
+    {
+      "description": "同一releaseで連動: TypeSpec compiler / emitters",
+      "matchPackageNames": [
+        "@typespec/**"
+      ],
+      "groupName": "typespec",
+      "automerge": false
+    },
+    {
+      "description": "連動: Babel AST検証パッケージ",
+      "matchPackageNames": [
+        "@babel/parser",
+        "@babel/traverse"
+      ],
+      "groupName": "babel-ast",
+      "automerge": false
+    },
+    {
+      "description": "連動: React runtimeと型定義",
+      "matchPackageNames": [
+        "react",
+        "react-dom",
+        "@types/react",
+        "@types/react-dom"
+      ],
+      "groupName": "react-runtime",
+      "automerge": false
+    },
+    {
+      "description": "連動: headless tree coreとadapter",
+      "matchPackageNames": [
+        "@headless-tree/core",
+        "@headless-tree/react"
+      ],
+      "groupName": "headless-tree",
+      "automerge": false
+    },
+    {
+      "description": "連動: MCP SDKのclientとserver",
+      "matchPackageNames": [
+        "@modelcontextprotocol/client",
+        "@modelcontextprotocol/server"
+      ],
+      "groupName": "mcp-sdk",
+      "automerge": false
+    },
+    {
+      "description": "連動: Mermaid CLIとPuppeteerのCI renderer",
+      "matchPackageNames": [
+        "@mermaid-js/mermaid-cli",
+        "puppeteer"
+      ],
+      "groupName": "diagram-renderer",
+      "automerge": false
+    },
+    {
+      "description": "一時制約: CodeMirror 6.44系の原稿末尾LF回帰 #1158、実ブラウザE2E受入まで組更新を停止",
+      "matchPackageNames": [
+        "@codemirror/commands",
+        "@codemirror/merge",
+        "@codemirror/view"
+      ],
+      "dependencyDashboardApproval": true,
+      "groupName": "codemirror-browser-acceptance"
+    },
+    {
+      "description": "整理対象+制約: SimpleWebAuthn 14.1のTS2742。直接依存の削除可否を先に検証",
+      "matchPackageNames": [
+        "@simplewebauthn/server"
+      ],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "連動制約: Node24の@types。Node26ランタイム移行前のMajorを禁止",
+      "matchPackageNames": [
+        "@types/node"
+      ],
+      "allowedVersions": "<25"
+    },
+    {
+      "description": "連動制約: PlaywrightとブラウザOCI/SquashFSが同時受入されるまで単独PRを禁止",
+      "matchPackageNames": [
+        "@playwright/test",
+        "playwright-core"
+      ],
+      "dependencyDashboardApproval": true,
+      "groupName": "playwright-browser-runtime"
+    },
+    {
+      "description": "受入制約: MCP conformance alpha CLIのrequirements 2026-07-28適合確認まで更新を抑止",
+      "matchPackageNames": [
+        "@modelcontextprotocol/conformance"
+      ],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "供給網制約: cf rc.7は承認記録・provenanceとSRIの同時検証が必要",
+      "matchPackageNames": [
+        "cf"
+      ],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "供給網制約: OpenTofu providerをsupply manifest・署名・SHAなしに単独更新しない",
+      "matchManagers": [
+        "terraform"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Actions lockと実workflowは既存actions-lockの正規再生成・検証まで単独更新しない",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "OCI digest・ブラウザー配布物の一致確認なしにDockerfileを更新しない",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "連動制約: pnpmはCorepack、CI、OCI、独立lockfileを同時受入するまで単独更新禁止",
+      "matchPackageNames": [
+        "pnpm"
+      ],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "脆弱性対応: transformers経由のsharp overrideは修正版固定を証明するまで解除しない",
+      "matchPackageNames": [
+        "sharp"
+      ],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Pythonのuv生成hash-lockと実行時受入を再生成できるまではrequirements.inの単独PRを禁止",
+      "matchManagers": [
+        "pip_requirements"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "凍結中SwiftUIのPackage.resolvedとSimulator受入を再開するまで更新を禁止",
+      "matchFileNames": [
+        "ios/**"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "認定済み低リスク開発依存: HTML解析・Node型のPatchのみ、必須Certification/安全検査と最新main追従後に自動マージ",
+      "matchPackageNames": [
+        "parse5",
+        "@types/node"
+      ],
+      "matchDepTypes": [
+        "devDependencies"
+      ],
+      "matchUpdateTypes": [
+        "patch"
+      ],
+      "automerge": true
+    }
+  ],
+  "ignorePaths": [
+    "**/node_modules/**",
+    "**/.terraform/**"
+  ],
+  "major": {
+    "dependencyDashboardApproval": true
+  },
+  "automergeStrategy": "merge-commit",
+  "rebaseWhen": "behind-base-branch"
+}
+```
 <<<
 
 [[/SECTION]]
