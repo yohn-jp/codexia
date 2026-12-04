@@ -317,7 +317,7 @@ jobs:
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: |
-          npm ci --prefix tests/conformance/mcp --ignore-scripts --no-audit --no-fund
+          corepack pnpm@12.21.0 --dir tests/conformance/mcp install --frozen-lockfile --ignore-scripts
           docker exec "$POSTGRES_CONTAINER" createdb -U codexia codexia_perf_mcp_conformance
           echo 'CODEXIA_MCP_CONFORMANCE_DATABASE_URL=postgres://codexia:codexia@127.0.0.1:5432/codexia_perf_mcp_conformance' >> "$GITHUB_ENV"
       - name: Run selected validations
