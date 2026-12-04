@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'scripts/dev/setup.sh'
+      - 'scripts/dev/exec.sh'
       - 'scripts/dev/setup.test.mjs'
       - '.claude/settings.json'
       - '.github/workflows/cloud-development.yml'
@@ -33,8 +34,12 @@ jobs:
           mkdir -p "$HOME"
           export CLAUDE_ENV_FILE="$RUNNER_TEMP/claude-env"
           bash -n scripts/dev/setup.sh
+          bash -n scripts/dev/exec.sh
           node --test scripts/dev/setup.test.mjs
           time bash scripts/dev/setup.sh
+          bash scripts/dev/exec.sh node --version
+          bash scripts/dev/exec.sh pnpm --version
+          bash scripts/dev/exec.sh pnpm exec tsc --version
           bash -c 'source "$CLAUDE_ENV_FILE"; node --version; pnpm --version; pnpm exec tsc --version; rtk --version; rtk git status; rtk gain'
           unset CLAUDE_ENV_FILE
           time bash scripts/dev/setup.sh --persist-shell
