@@ -39,7 +39,7 @@ jobs:
           permission-issues: write
           permission-checks: read
           permission-statuses: write
-          permission-dependabot-alerts: read
+          permission-vulnerability-alerts: read
       - name: Require bot credential
         env:
           EFFECTIVE_TOKEN: ${{ steps.app-token.outputs.token || secrets.RENOVATE_TOKEN }}
