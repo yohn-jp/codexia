@@ -248,6 +248,7 @@ const describeSummary = summary => (summary && typeof summary === 'object'
 export async function runLocalBootstrap({ command, deps }) {
   const { ui, diagnostics } = deps;
   let release = null;
+  const completedStages = [];
   const execute = async () => {
     try {
       const checks = await deps.checkEnvironment();
@@ -321,8 +322,15 @@ export async function runLocalBootstrap({ command, deps }) {
         // The deployment transaction above ran to its safe end; nothing further starts after a stop request.
         running(deps);
         ui.notice('R4のhost設定完了。続けて Cloudflare収束（別承認）→ connector配置（別承認）');
-        await convergeCloudflare({ deps, target });
+        completedStages.push('host-config');
+        const cloudflareResult = await convergeCloudflare({ deps, target });
+        completedStages.push('cloudflare');
+        diagnostics?.record({ id: 'phase.cloudflare', stage: 'cloudflare', status: 'VERIFIED', reason: 'PHASE_VERIFIED',
+          detail: `Cloudflare収束: ${cloudflareResult}` });
         await installConnector({ deps, target });
+        completedStages.push('connector');
+        diagnostics?.record({ id: 'phase.connector', stage: 'connector', status: 'VERIFIED', reason: 'PHASE_VERIFIED',
+          detail: 'connector配置とreadinessを確認済み' });
       }
       if (shape.bootstrapMode === 'owner-setup') {
         ui.notice(`Owner登録を開始した。grantは受取人宛に暗号化されたファイルだけ（${path.join(deps.stateDirectory, 'owner-setup.age')}）。平文は端末にも出力していない。受取人の秘密鍵で復号して限定公開の登録に使う。本人登録後に再実行すると、実観測（A=unprepared）がOwner有効化の準備（別承認）へ進む`);
@@ -336,8 +344,12 @@ export async function runLocalBootstrap({ command, deps }) {
       if (error?.code === 'INTERRUPTED') { diagnostics?.record({ id: 'session', stage: 'session', status: 'NOT_RUN', reason: 'INTERRUPTED', detail: '中断要求', next: '新しい実観測と別承認から再開する' }); ui.notice('中断: 新しい操作は開始していない。進行中の操作は安全な終了点まで完了し、後始末（失効・logout・資格削除）を行う。再開は新しい実観測と別承認から'); return EXIT.INTERRUPTED; }
       if (error instanceof NeedsAction) {
         ui.notice(`停止[${error.code}]: ${error.message}${error.next ? ` → ${error.next}` : ''}`);
+        const impact = completedStages.length
+          ? `この実行で完了した工程: ${completedStages.join(', ')}。停止した後続操作は未実行。収束済み状態を保持して再観測する`
+          : 'この停止までの変更有無は未確認。実観測から再開する';
+        if (completedStages.length) ui.notice(`部分完了: ${impact}`);
         diagnostics?.record({ id: 'session', stage: 'session', status: 'NOT_RUN', reason: reasonOf(error, 'NEEDS_ACTION'), detail: error.message, next: error.next ?? null,
-          impact: '変更は行っていない（安全停止）' });
+          observed: completedStages.join(', ') || null, impact });
         return EXIT.NEEDS_ACTION;
       }
       ui.notice(`失敗: ${redactText(error?.message ?? String(error), 600)}`);

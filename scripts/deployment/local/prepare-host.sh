@@ -8,7 +8,7 @@
 #   sudo bash scripts/deployment/local/prepare-host.sh --create-service-account
 #
 # Run it from a checkout of the exact certified main commit that you confirmed independently (see the README of this
-# directory), over the independently verified SSH session. It never touches sshd, authorized_keys, sudoers, the firewall,
+# directory), over the independently verified SSH session. Preparation never touches sshd, authorized_keys, sudoers, the firewall,
 # existing users/units/data, and it stops on any UID/GID/name collision instead of adopting or modifying it.
 #
 # Supply chain: every downloaded archive is checked against the SHA-256 pinned in prestart-pins.json BEFORE it is
@@ -72,19 +72,6 @@ ensure_service_account() {
   note "サービスアカウント $SERVICE_USER（uid/gid $SERVICE_ID）を作成した"
 }
 
-# R4's host stage escalates to root through Ansible `become` while this account runs the Bootstrap. The grant is an explicit,
-# operator-approved, validated drop-in that exists only for the R4 run and is removed by --revoke-bootstrap-sudo.
-readonly SUDOERS_DROPIN=/etc/sudoers.d/codexia-bootstrap
-grant_bootstrap_sudo() {
-  local work; work="$(mktemp)"; trap 'rm -f -- "$work"' RETURN
-  [[ ! -e "$SUDOERS_DROPIN" ]] || { note "bootstrap用sudo許可は付与済み"; return; }
-  printf '# Temporary: Codexia R4 host stage (remove with prepare-host.sh --revoke-bootstrap-sudo)\n%s ALL=(root) NOPASSWD: ALL\n' "$SERVICE_USER" >"$work"
-  visudo -cf "$work" >/dev/null || die "sudoers断片の検証に失敗した。変更しない"
-  install -m 0440 -o root -g root "$work" "$SUDOERS_DROPIN"
-  note "R4用の一時sudo許可を付与した。R4完了後に --revoke-bootstrap-sudo で必ず撤去する"
-}
-revoke_bootstrap_sudo() { rm -f -- "$SUDOERS_DROPIN"; note "R4用の一時sudo許可を撤去した"; }
-
 install_distribution_packages() {
   local -a want missing=()
   read -r -a want <<<"$(pin distributionPackages)"
@@ -133,6 +120,25 @@ install_ansible() {
   [[ "${reported%%$'\n'*}" == "ansible-playbook [core 2.21.6]" ]] || die "Ansibleのversionが固定値と一致しない"
 }
 
+# Hand off the exact commit through a private bundle in the service account's home.
+# Never ask the service account to traverse the operator's potentially 0700 home.
+clone_from_certified_bundle() (
+  set -euo pipefail
+  local head="$1" target="$2" staging bundle
+  staging="$(mktemp -d "$(dirname "$target")/.codexia-source.XXXXXX")"
+  trap 'rm -rf -- "$staging"' EXIT
+  bundle="$staging/source.bundle"
+  git -C "$repo_root" bundle create "$bundle" HEAD
+  git -C "$repo_root" bundle verify "$bundle" >/dev/null
+  [[ "$(git -C "$repo_root" rev-parse --verify HEAD)" == "$head" ]] || die "認定sourceが引渡し中に変化した"
+  chmod 0600 "$bundle"
+  chown -R "$SERVICE_USER:$SERVICE_USER" "$staging"
+  sudo -u "$SERVICE_USER" -H git clone --quiet --no-hardlinks --no-checkout "$bundle" "$target"
+  sudo -u "$SERVICE_USER" -H git -C "$target" checkout --quiet --detach "$head"
+  [[ "$(sudo -u "$SERVICE_USER" -H git -C "$target" rev-parse --verify HEAD)" == "$head" ]] ||
+    die "引渡したcheckoutが認定commitと異なる"
+)
+
 # The checkout the service account runs: an exact local clone of this certified commit (clean, owned by the account).
 install_checkout() {
   local head target="$SERVICE_HOME/codexia" filter
@@ -141,8 +147,7 @@ install_checkout() {
   if [[ -e "$target" ]]; then
     [[ "$(sudo -u "$SERVICE_USER" -H git -C "$target" rev-parse --verify HEAD 2>/dev/null)" == "$head" ]] || die "$target が既にあり認定commitと異なる。上書きしない"
   else
-    sudo -u "$SERVICE_USER" -H git clone --quiet --no-hardlinks --no-checkout "$repo_root" "$target"
-    sudo -u "$SERVICE_USER" -H git -C "$target" checkout --quiet --detach "$head"
+    clone_from_certified_bundle "$head" "$target"
   fi
   filter="$(pin frozenInstallFilter)"
   # Same frozen, script-less install the CI release jobs use for the evidence package (@zip.js/zip.js) the entry imports.
@@ -153,14 +158,32 @@ install_checkout() {
   loginctl enable-linger "$SERVICE_USER"
 }
 
+# Both roots must be the exact same clean checkout before any R4 supervisor code is executed as root.
+# The Node entry still independently verifies the signed Release and the admitted source before mutation.
+verify_run_sources() {
+  local operator_head service_head operator_status service_status
+  operator_head="$(git -C "$repo_root" rev-parse --verify HEAD)" || die "運用者側の認定sourceを確認できない"
+  [[ "$operator_head" =~ ^[0-9a-f]{40}$ ]] || die "運用者側のcommit SHAが不正"
+  operator_status="$(git -C "$repo_root" status --porcelain --untracked-files=all)" || die "運用者側のGit statusを確認できない。rootで実行しない"
+  [[ -z "$operator_status" ]] || die "運用者側のチェックアウトが汚れている。rootで実行しない"
+  service_head="$(sudo -u "$SERVICE_USER" -H git -C "$SERVICE_HOME/codexia" rev-parse --verify HEAD)" || die "codexia側の認定sourceを確認できない"
+  [[ "$operator_head" == "$service_head" ]] || die "運用者側とcodexia側のcommitが異なる。rootで実行しない"
+  service_status="$(sudo -u "$SERVICE_USER" -H git -C "$SERVICE_HOME/codexia" status --porcelain --untracked-files=all)" || die "codexia側のGit statusを確認できない。rootで実行しない"
+  [[ -z "$service_status" ]] || die "codexia側のチェックアウトが汚れている。rootで実行しない"
+}
+
 main() {
-  local approve=false grant=false
+  if [[ "${1:-}" == --run-bootstrap ]]; then
+    shift
+    check_platform
+    verify_run_sources
+    exec /usr/bin/python3 -I "$script_dir/privilege-supervisor.py" "$@"
+  fi
+  local approve=false
   for argument in "$@"; do
     case "$argument" in
       --create-service-account) approve=true ;;
-      --grant-bootstrap-sudo) grant=true ;;
-      --revoke-bootstrap-sudo) check_platform; revoke_bootstrap_sudo; return ;;
-      *) die "未知の引数: $argument（使い方: sudo bash $0 [--create-service-account] [--grant-bootstrap-sudo] | --revoke-bootstrap-sudo）" ;;
+      *) die "未知の引数: $argument（使い方: sudo bash $0 [--create-service-account] | --run-bootstrap [Bootstrap run の引数]）" ;;
     esac
   done
   check_platform
@@ -169,7 +192,6 @@ main() {
   install_toolchain
   install_ansible
   install_checkout
-  [[ "$grant" == true ]] && grant_bootstrap_sudo
   cat <<EOF
 準備完了。次は運用者のSSHセッションから、サービスアカウントでBootstrapを起動する（read-only確認）:
   sudo -u $SERVICE_USER -H env XDG_RUNTIME_DIR=/run/user/$SERVICE_ID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$SERVICE_ID/bus PATH=/usr/local/bin:/usr/bin:/bin \\

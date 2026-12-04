@@ -23,17 +23,13 @@ git -C codexia checkout --detach <mainSha>
 git -C codexia rev-parse HEAD
 ```
 
-固定版の実行環境を準備する。`--create-service-account` はサービスアカウント `codexia`（uid/gid 1001、`/home/codexia`）が無い場合の作成の明示承認であり、同じuid/gid・名前を他の主体が使っていれば何も変更せず停止する。
+固定版の実行環境を準備する。運用者ホームが `0700` でも、準備処理は認定commitからサービスアカウントの非公開一時領域へGit bundleを渡すため、運用者ホームの権限変更は不要。引渡し後は一時bundleを消去し、認定SHAの一致を再確認する。`--create-service-account` はサービスアカウント `codexia`（uid/gid 1001、`/home/codexia`）が無い場合の作成の明示承認であり、同じuid/gid・名前を他の主体が使っていれば何も変更せず停止する。
 
 ```bash
 sudo bash codexia/scripts/deployment/local/prepare-host.sh --create-service-account
 ```
 
-R4のhost段階はAnsible `become` でrootを必要とする。非対話sudoが無い間だけ、一時sudoers断片の付与を明示承認する（R4の完了後に撤去する）。
-
-```bash
-sudo bash codexia/scripts/deployment/local/prepare-host.sh --grant-bootstrap-sudo
-```
+R4の特権Ansibleは `--run-bootstrap` で起動する。運用者側とサービスアカウント側のチェックアウトは同一の認定commitかつ双方cleanでなければ停止する。個々の承認済み特権段階の直前に運用者が承認し、最大10分の一時sudoersを付与する。終了直後に自動撤去する。Cloudflare認証、OpenTofu、Plan待ちでは付与しない。
 
 準備が行うこと・行わないことは設計の「起動前の準備」を参照する。Podman、State、PostgreSQL、Quadlet、connectorはR4が作る。
 
@@ -46,7 +42,7 @@ sudo -u codexia -H env XDG_RUNTIME_DIR=/run/user/1001 DBUS_SESSION_BUS_ADDRESS=u
   node /home/codexia/codexia/scripts/deployment/local/bootstrap.mjs doctor
 ```
 
-`doctor`（環境の読取り確認）→ `plan`（認定Release検証・実観測・Plan提示、変更なし）→ `run`（承認した単一段階）の順に、同じコマンド行の末尾だけを替えて実行する。`plan`・`run` には対象と認定Releaseを渡す。
+`doctor`（環境の読取り確認）→ `plan`（認定Release検証・実観測・Plan提示、変更なし）→ `run`（承認した単一段階）の順に、実行する。`run` は次節の運用者起動経路を使用する。`plan`・`run` には対象と認定Releaseを渡す。
 
 ```bash
 sudo -u codexia -H env XDG_RUNTIME_DIR=/run/user/1001 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1001/bus PATH=/usr/local/bin:/usr/bin:/bin \
@@ -56,13 +52,16 @@ sudo -u codexia -H env XDG_RUNTIME_DIR=/run/user/1001 DBUS_SESSION_BUS_ADDRESS=u
 
 `run` は実観測が決めた1段階（R4、R5のFrontend公開、R5のOwner登録開始、R5のactivation準備、R6）だけを承認のうえ実行する。次の段階は新しい観測と別承認で開始する。必須オプションの全体は、引数なしで `bootstrap.mjs` を実行すると表示される使い方に従う。
 
-## 3. R4の後
+## 3. 変更の実行
 
-R4の完了後、一時sudo許可を撤去する。
+`run` は運用者のSSHセッションから、独立に確認した認定commitの運用者側チェックアウトを使って起動する（Node.js自体はサービスアカウントで動作）。
 
 ```bash
-sudo bash codexia/scripts/deployment/local/prepare-host.sh --revoke-bootstrap-sudo
+sudo bash codexia/scripts/deployment/local/prepare-host.sh --run-bootstrap --release-tag <tag> --repository <owner>/<repository> \
+  --repository-id <id> --owner-id <id> --public-origin https://<host> --management-hostname <host> --author-policy-id <uuid> --team-name <name>
 ```
+
+包括sudoはR4のAnsible実行の前後だけで管理される。期限超過では後続へ進まず、新しい観測と承認から再開する。強制終了で残った正規の期限切れルールは次回起動時にだけ撤去する。未知・有効なルールが残っていれば停止し、運用者が独立確認する。通常稼働用の限定sudoers（公開gate）は撤去しない。
 
 ## 停止したとき
 
@@ -75,6 +74,11 @@ sudo bash codexia/scripts/deployment/local/prepare-host.sh --revoke-bootstrap-su
 
 ~~~bash
 bootstrap() {
+  if [[ "$1" == run ]]; then
+    shift
+    sudo bash codexia/scripts/deployment/local/prepare-host.sh --run-bootstrap "$@"
+    return
+  fi
   sudo -u codexia -H env XDG_RUNTIME_DIR=/run/user/1001 \
     DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1001/bus \
     PATH=/usr/local/bin:/usr/bin:/bin \
@@ -101,7 +105,7 @@ bootstrap run "${args[@]}"
 bootstrap plan "${args[@]}"
 ~~~
 
-host設定、Cloudflare収束、connector配置は別承認。VERIFIED、import/apply結果、connector readiness、後始末VERIFIEDを確認する。次のplanがR5を選ぶことを確認してから前節の一時sudo撤去を行う。
+host設定、Cloudflare収束、connector配置は別承認。VERIFIED、import/apply結果、connector readiness、後始末VERIFIEDを確認する。次のplanがR5を選ぶことと包括sudo権限が残っていないことを確認する。
 
 ### R5 Frontend公開
 

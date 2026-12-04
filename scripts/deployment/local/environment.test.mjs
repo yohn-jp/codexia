@@ -21,7 +21,7 @@ before(() => {
   fakeBin = path.join(root, 'bin');
   fs.mkdirSync(fakeBin, { mode: 0o700 });
   for (const tool of ['ansible-playbook', 'podman', 'git', 'flock', 'gh', 'sudo']) {
-    fs.writeFileSync(path.join(fakeBin, tool), `#!/bin/sh\necho "${tool} 1.0 (fake)"\nexit 0\n`, { mode: 0o700 });
+    fs.writeFileSync(path.join(fakeBin, tool), `#!/bin/sh\necho "${tool} 1.0 (fake)"\nexit ${tool === 'sudo' ? 1 : 0}\n`, { mode: 0o700 });
   }
 });
 
@@ -154,13 +154,14 @@ describe('checkEnvironment', () => {
     assert.equal(byId(await check({ run: broken }), 'tool.podman').status, 'UNKNOWN');
   });
 
-  test('the R4 host stage needs non-interactive sudo only while the host is not yet installed', async () => {
+  test('privilege is absent during planning regardless of Podman, and residual broad sudo blocks execution', async () => {
     const noSudo = absentPodman => (file, args) => (file === 'sudo' ? Promise.resolve({ code: 1, stdout: '', stderr: 'a password is required' })
       : file === 'podman' && absentPodman ? Promise.reject(enoent('podman')) : fakeRun(file, args));
-    const empty = byId(await check({ run: noSudo(true) }), 'privilege.become');
-    assert.equal(empty.status, 'MISSING');
-    assert.match(empty.remedy, /--grant-bootstrap-sudo/u);
-    assert.equal(byId(await check({ run: noSudo(false) }), 'privilege.become').status, 'PENDING');
+    for (const absent of [true, false]) {
+      assert.equal(byId(await check({ run: noSudo(absent) }), 'privilege.become').status, 'OK');
+    }
+    const broad = (file, args) => file === 'sudo' ? Promise.resolve({ code: 0, stdout: '', stderr: '' }) : fakeRun(file, args);
+    assert.equal(byId(await check({ run: broad }), 'privilege.become').status, 'MISSING');
   });
 
   test('the Node minimum is the major of package.json engines.node, not a second constant', async () => {
