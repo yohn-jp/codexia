@@ -20,10 +20,12 @@ const contractPackageRelative = 'packages/http-contract/package.json';
 const lockRelative = 'pnpm-lock.yaml';
 const scalarVersion = '1.83.0';
 const scalarPackagePath = join(root, 'scripts/pages-api/node_modules/@scalar/api-reference/package.json');
-const lockPath = join(root, 'scripts/pages-api/package-lock.json');
+const lockPath = join(root, 'scripts/pages-api/pnpm-lock.yaml');
 const lock = readFileSync(lockPath);
-const lockData = JSON.parse(lock.toString('utf8'));
-const scalarLock = lockData.packages?.['node_modules/@scalar/api-reference'];
+const lockData = YAML.parse(lock.toString('utf8'));
+const scalarLock = lockData.packages?.['@scalar/api-reference@1.83.0'];
+const scalarImport = lockData.importers?.['.']?.devDependencies?.['@scalar/api-reference'];
+const esbuildImport = lockData.importers?.['.']?.devDependencies?.esbuild;
 const sha256 = (value) => createHash('sha256').update(value).digest('hex');
 const json = (value) => JSON.stringify(value, null, 2) + '\n';
 const esc = (value) => String(value).replace(/[&<>"']/gu, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c]);
@@ -202,7 +204,11 @@ export async function pack(sitePath, sourceSha) {
   assert.equal(packageInfo.version, scalarVersion, 'Unexpected Scalar version');
   assert.equal(packageInfo.name, '@scalar/api-reference', 'Unexpected Scalar package identity');
   const source = readApprovedOpenapi(root, sourceSha);
-  assert.deepEqual(lock, committedFile(sourceSha, 'scripts/pages-api/package-lock.json'), 'Scalar npm lock bytes do not match the exact source SHA');
+  assert.deepEqual(lock, committedFile(sourceSha, 'scripts/pages-api/pnpm-lock.yaml'), 'Scalar pnpm lock bytes do not match the exact source SHA');
+  assert.equal(scalarImport?.specifier, scalarVersion, 'Scalar pnpm importer is not pinned to the declared version');
+  assert.ok(scalarImport?.version === scalarVersion || scalarImport?.version?.startsWith(`${scalarVersion}(`), 'Scalar pnpm importer resolution differs');
+  assert.equal(esbuildImport?.specifier, '0.28.2', 'Scalar esbuild pnpm importer is not pinned');
+  assert.equal(esbuildImport?.version, '0.28.2', 'Scalar esbuild pnpm resolution differs');
   const admittedBytes = committedFile(sourceSha, routesRelative);
   const typespecPackageBytes = committedFile(sourceSha, contractPackageRelative);
   const pnpmLockBytes = committedFile(sourceSha, lockRelative);
@@ -266,8 +272,8 @@ export async function pack(sitePath, sourceSha) {
   writeFileSync(join(directory, 'index.html'), decoratedIndex);
   const scalarNotice = `@scalar/api-reference ${packageInfo.version}\nCopyright Scalar\nLicense: MIT\n\nMIT License\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n`;
   writeFileSync(join(directory, 'THIRD_PARTY_NOTICES.txt'), scalarNotice);
-  const scalarIntegrity = scalarLock?.integrity;
-  assert.match(scalarIntegrity ?? '', /^sha512-[A-Za-z0-9+/]+=*$/u, 'Scalar npm integrity is missing from its package metadata');
+  const scalarIntegrity = scalarLock?.resolution?.integrity;
+  assert.match(scalarIntegrity ?? '', /^sha512-[A-Za-z0-9+/]+=*$/u, 'Scalar pnpm integrity is missing from its package metadata');
   const typespecPackage = JSON.parse(typespecPackageBytes.toString('utf8'));
   const typespecDependencies = ['@typespec/compiler','@typespec/http','@typespec/openapi','@typespec/openapi3'];
   const versions = Object.fromEntries(typespecDependencies.map(name => {
@@ -286,7 +292,7 @@ export async function pack(sitePath, sourceSha) {
     input: { path: contractRelative, sha256: sha256(source), outputSha256: sha256(sanitizedContract) },
     routeInventory: { path: routesRelative, sha256: sha256(admittedBytes), currentCount: admitted.current.length, targetCount: admitted.target.length, operationStates: states },
     typeSpec: { packagePath: contractPackageRelative, packageSha256: sha256(typespecPackageBytes), lockPath: lockRelative, lockSha256: sha256(pnpmLockBytes), versions },
-    generator: { name: '@scalar/api-reference', version: packageInfo.version, npmIntegrity: scalarIntegrity, lockPath: 'scripts/pages-api/package-lock.json', lockSha256: sha256(lock) },
+    generator: { name: '@scalar/api-reference', version: packageInfo.version, integrity: scalarIntegrity, lockPath: 'scripts/pages-api/pnpm-lock.yaml', lockSha256: sha256(lock) },
     buildTool: { name: 'esbuild', version: JSON.parse(readFileSync(join(root, 'scripts/pages-api/node_modules/esbuild/package.json'), 'utf8')).version },
     vendorAssetPolicy: { externalFontFacesRemoved: fontSanitization.removedFaces, runtimeExternalFetch: 'CSP connect-src self; no external assets' },
     outputs: outputFiles(directory),

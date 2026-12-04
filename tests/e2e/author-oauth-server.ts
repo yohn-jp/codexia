@@ -109,6 +109,8 @@ export function buildAuthorBrowserAssets(
       NODE_ENV: 'production',
       CODEXIA_PROFILE: profile,
       CODEXIA_VITE_BUILD_OUTPUT_ROOT: assets,
+      // Only disposable CI fixture outputs may overlap; release builds stay serialized.
+      ...(!frontendSource && process.env.CI === 'true' ? { CODEXIA_E2E_PARALLEL_VITE: '1' } : {}),
       VITE_CODEXIA_API_ORIGIN: server.apiOrigin,
       VITE_CODEXIA_OAUTH_ISSUER: server.issuer,
       VITE_CODEXIA_OAUTH_CLIENT_ID: server.webClientId,
