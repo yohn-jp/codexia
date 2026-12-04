@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { browserRuntimeRequirements, CHROMIUM_SQUASHFS, PLAYWRIGHT_IMAGE_DIGESTS } from '../browser/image-digests.mjs';
 import {
+  assertFullModelOutcome,
   BROWSER_SHARDS,
   CERTIFICATION_DEPENDENCIES,
   PROFILES,
@@ -174,6 +175,24 @@ test('certification and optional diagnostic uploads have separate roots', () => 
   }
 });
 
+test('selected Full-model OCI result is required by the final certification check', () => {
+  assert.doesNotThrow(() => assertFullModelOutcome({ full_model_oci: true }, { full_model_oci: { result: 'success' } }));
+  assert.doesNotThrow(() => assertFullModelOutcome({ full_model_oci: false }, { full_model_oci: { result: 'skipped' } }));
+  assert.throws(
+    () => assertFullModelOutcome({ full_model_oci: true }, { full_model_oci: { result: 'failure' } }),
+    /Full-model OCI selected/,
+  );
+  assert.throws(
+    () => assertFullModelOutcome({ full_model_oci: true }, { full_model_oci: { result: 'skipped' } }),
+    /Full-model OCI selected/,
+  );
+  assert.throws(
+    () => assertFullModelOutcome({ full_model_oci: false }, { full_model_oci: { result: 'success' } }),
+    /Full-model OCI not-selected/,
+  );
+  assert.throws(() => assertFullModelOutcome({ full_model_oci: false }, {}), /Full-model OCI not-selected/);
+});
+
 test('the certified graph covers every declared obligation and admits trace-owned tests within the twenty-two-job cap', () => {
   assert.ok(REQUIRED_VERIFICATION_JOBS.length + 1 <= 22, 'CI-CD.md caps certification at twenty-two jobs');
   assert.ok(CERTIFICATION_DEPENDENCIES.every(id => Object.hasOwn(workflow.jobs, id)));
@@ -226,7 +245,7 @@ test('the certified graph covers every declared obligation and admits trace-owne
   assert.equal(modelJob.if, "needs.plan.result == 'success' && needs.plan.outputs.full_model_oci == 'true'");
   assert.equal(modelJob['continue-on-error'], undefined);
   assert.equal(REQUIRED_VERIFICATION_JOBS.includes(modelJob.name), false);
-  assert.equal(workflow.jobs.certification.needs.includes('full_model_oci'), false);
+  assert.equal(workflow.jobs.certification.needs.includes('full_model_oci'), true);
   assert.ok(!VERIFICATION_GROUPS['types-tests'].includes('requirements-trace'));
   assert.deepEqual(VERIFICATION_GROUPS['types-trace'], ['requirements-trace']);
   assert.equal(VERIFICATION_TASKS.filter(task => task === 'requirements-trace').length, 1);
@@ -640,7 +659,7 @@ test('compact main proof is resolved only on main push, skips all heavy families
   assert.equal(reuse.run, 'node scripts/ci/certification/reuse-merged-pr.mjs plan');
   assert.equal(plan.permissions.actions, 'read');
   assert.equal(plan.permissions['pull-requests'], 'read');
-  const families = CERTIFICATION_DEPENDENCIES.filter(id => id !== 'plan');
+  const families = CERTIFICATION_DEPENDENCIES.filter(id => id !== 'plan' && id !== 'full_model_oci');
   for (const name of families) assert.match(workflow.jobs[name].if, /needs\.plan\.outputs\.reuse != 'true'/);
   assert.deepEqual(
     REUSED_MAIN_SKIPPED_JOBS,
