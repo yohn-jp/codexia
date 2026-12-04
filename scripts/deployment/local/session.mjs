@@ -117,7 +117,7 @@ function reportVerdict(ui, result) {
  * what was observed absent and apply only the per-address changes the operator named. One engine transaction under the
  * host lock (host lock → State lock). A plan that needs anything else stops with the violations and no side effect.
  */
-export async function convergeCloudflare({ deps, target }) {
+export async function convergeCloudflare({ deps, target, allowUpdate = [] }) {
   const { engine, infrastructure, ui } = deps;
   running(deps);
   await infrastructure.prepare();
@@ -136,7 +136,7 @@ export async function convergeCloudflare({ deps, target }) {
     // 2. Converge: the approval is bound to the digest of the exact saved Plan (target, observation, concrete diff),
     // re-verified here under the lock. Absent-observed addresses may be created; update/rotate/delete need per-address grants.
     const observation = await observer.observe(target);
-    const allow = { create: observation.absent, update: deps.allow.update, rotate: deps.allow.rotate, delete: deps.allow.delete };
+    const allow = { create: observation.absent, update: [...deps.allow.update, ...allowUpdate], rotate: deps.allow.rotate, delete: deps.allow.delete };
     const applied = await engine.changeInfrastructure(lock, config, { variables: infrastructure.variables, approvedTarget: target,
       observe: () => observer.observe(target), contract: infrastructure.contract, allow,
       confirm: ({ digest, summary, plan }) => ui.approve({ id: 'cloudflare-change', title: 'Cloudflare資源の宣言的収束（OpenTofu apply）',
@@ -185,6 +185,44 @@ export async function installConnector({ deps, target }) {
   });
 }
 
+/** The only per-address update the public-protocol transition needs: the Tunnel ingress gains the canonical protocol paths. */
+export const PROTOCOL_UPDATES = Object.freeze(['cloudflare_zero_trust_tunnel_cloudflared_config.codexia']);
+
+/**
+ * The approved transition `public_protocol_enabled=false→true` of the ordinary runtime: the canonical limited MCP/OAuth
+ * protocol paths (public-protocol-paths.json, the only path authority) become reachable by external clients; every other
+ * path keeps its Access/application authorisation. It is admitted only for a converged runtime (Backend serving the certified
+ * release and the matching Frontend, no pending change), never for R5 or earlier, and goes through the same OpenTofu/State/
+ * plan-guard transaction and host lock as every Cloudflare change, then the edge is re-observed with the new desired value.
+ */
+export async function enablePublicProtocol({ deps, target, plan }) {
+  const { ui } = deps;
+  const { state } = plan.observation;
+  const converged = plan.candidateRoute === 'R8' && plan.noOp && state.A === 'ready' && state.B === 'compatible' &&
+    state.F === 'compatible' && state.H === 'ready' && state.T === 'none';
+  if (!converged) {
+    throw new NeedsAction('PROTOCOL_NOT_ADMITTED', '公開プロトコルは、通常Backend（R6）が認定releaseで稼働し収束した後にだけ有効化できる（R5以前のBypass禁止）',
+      'R6完了後に --enable-public-protocol を付けて再実行');
+  }
+  if (deps.protocol.enabled()) { ui.notice('変更なし: 公開プロトコルは有効（実観測）'); return 'ENABLED'; }
+  running(deps);
+  const approved = await ui.approve({ id: 'public-protocol', title: '公開プロトコル経路の有効化（public_protocol_enabled=true、OpenTofu）',
+    binding: { target, plan: stablePlanDigest(plan), transition: 'public_protocol_enabled=true' },
+    details: [`Account ${target.accountId} / Zone ${target.zoneId}`, '公開するのは public-protocol-paths.json の限定pathだけ。owner/管理/identity経路は現行Accessとアプリ認可のまま',
+      ...deps.protocol.paths().map(item => `公開path: ${item}`), 'ワイルドカードBypassと製品全体のAccess解除は行わない'] });
+  if (!approved) throw new NeedsAction('NOT_APPROVED', '公開プロトコルの有効化が承認されなかった。変更なし', '承認して再実行');
+  running(deps);
+  deps.protocol.request();
+  await convergeCloudflare({ deps, target, allowUpdate: PROTOCOL_UPDATES });
+  // The edge is re-observed with the same desired value: ingress, Access applications and the Worker/Backend boundary must agree.
+  const after = await deps.observeWorld();
+  if (after.edge.publicProtocolEnabled !== true || !deps.protocol.enabled()) {
+    throw new NeedsAction('PROTOCOL_UNVERIFIED', '再観測で公開プロトコルの有効状態を確認できない。UNKNOWNとして扱う', 'Cloudflareの実状態を確認し、観測から再実行');
+  }
+  ui.notice('公開プロトコル: 有効化・再観測済み（実外部MCPクライアントの到達は実機受入 #168 C2で確認）');
+  return 'ENABLED';
+}
+
 const describeSummary = summary => (summary && typeof summary === 'object'
   ? Object.entries(summary).map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(', ') || 'なし' : JSON.stringify(value)}`)
   : []);
@@ -225,6 +263,11 @@ export async function runLocalBootstrap({ command, deps }) {
       if (!ROUTES[shapeKey(plan)]) {
         ui.notice('停止: この状態はローカルBootstrapの通常経路（R4/R5/R6/R8）ではない。観測と阻害要因を確認する');
         return EXIT.NEEDS_ACTION;
+      }
+      if (deps.enablePublicProtocol) {
+        if (command === 'plan') { ui.notice('公開プロトコルの有効化は run で別承認（public-protocol）として実行する'); return EXIT.OK; }
+        await enablePublicProtocol({ deps, target, plan });
+        return EXIT.OK;
       }
       if (plan.noOp) { ui.notice('変更なし: 収束済み'); return EXIT.OK; }
       if (command === 'plan') return EXIT.OK;

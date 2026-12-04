@@ -544,3 +544,56 @@ test('after the owner registers (A=unprepared) the same entry prepares activatio
     assert.ok(hostLockFree(s.state));
   } finally { s.cleanup(); }
 });
+
+test('public protocol: only a converged runtime may take the approved transition; R5 and earlier never; the same OpenTofu transaction applies it and the edge is re-observed', async () => {
+  const protocol = { enabled: false, requested: false };
+  const deploy = s => {
+    s.deps.infrastructure = { variables: {}, contract: { resources: {} }, config: () => ({}), prepare: async () => {},
+      observer: () => ({ observe: async t => ({ target: t, existing: {}, absent: [] }), plannedImports: () => [] }) };
+    s.deps.protocol = { enabled: () => protocol.enabled, request: () => { protocol.requested = true; }, paths: () => ['/mcp'] };
+    const converge = [];
+    s.deps.engine = { ...s.deps.engine, importObservedResources: async () => ({ status: 'NOOP' }),
+      changeInfrastructure: async (lock, config, input) => {
+        assert.ok(lock.held(), 'the transition runs under the engine host lock');
+        converge.push({ update: [...input.allow.update] });
+        assert.equal(protocol.requested, true, 'the desired value is requested before the plan');
+        const world = s.readWorld(); world.edge = { ...world.edge, publicProtocolEnabled: true }; fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(world));
+        protocol.enabled = true;
+        return { status: 'APPLIED' };
+      } };
+    return converge;
+  };
+
+  // R5 (Owner registration pending): the transition is refused with no side effect and no approval.
+  const early = scenario('r5');
+  try {
+    const converge = deploy(early); early.deps.enablePublicProtocol = true;
+    early.deps.ui.approve = async () => assert.fail('R5 must not reach the public-protocol approval');
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: early.deps }), EXIT.NEEDS_ACTION);
+    assert.ok(early.notices.some(line => /PROTOCOL_NOT_ADMITTED/u.test(line)));
+    assert.equal(converge.length, 0); assert.equal(protocol.requested, false);
+  } finally { early.cleanup(); }
+
+  // A converged runtime: refused approval changes nothing; the approval then applies exactly the ingress update.
+  const s = scenario('r8');
+  try {
+    // converge the runtime first so that the plan is a no-op
+    s.deps.ui.approve = async () => true;
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+    const converge = deploy(s); s.deps.enablePublicProtocol = true;
+    const asked = [];
+    s.deps.ui.approve = async request => { asked.push(request); return false; };
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION, s.notices.join('\n'));
+    assert.deepEqual(asked.map(request => request.id), ['public-protocol']);
+    assert.equal(converge.length, 0, 'a refused approval applies nothing');
+    s.deps.ui.approve = async () => true;
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+    assert.deepEqual(converge, [{ update: ['cloudflare_zero_trust_tunnel_cloudflared_config.codexia'] }]);
+    assert.equal(s.readWorld().edge.publicProtocolEnabled, true);
+    // already enabled by observation: nothing is asked or applied again
+    s.deps.ui.approve = async () => assert.fail('an enabled protocol is not re-approved');
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK);
+    assert.equal(converge.length, 1);
+    assert.ok(hostLockFree(s.state));
+  } finally { s.cleanup(); }
+});
