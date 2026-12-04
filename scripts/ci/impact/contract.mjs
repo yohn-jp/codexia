@@ -145,7 +145,10 @@ export const CERTIFICATION_DEPENDENCIES = Object.freeze([
 ]);
 
 /** The optional Full-model workload is not an evidence producer in the certified 22-job inventory.
- * Its selected result must still gate the single required certification check. */
+ * Its selected result must still gate the single required certification check.
+ * @param {{ full_model_oci: boolean }} plan
+ * @param {{ full_model_oci?: { result?: string } }} needs
+ */
 export function assertFullModelOutcome(plan, needs) {
   const expected = plan.full_model_oci ? 'success' : 'skipped';
   if (needs?.full_model_oci?.result !== expected) {
