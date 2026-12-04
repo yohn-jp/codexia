@@ -133,7 +133,16 @@ export function requiredBuildProfile(group) {
 }
 export const VERIFICATION_LEAF_JOBS = ['plan', ...Object.keys(VERIFICATION_GROUPS)];
 export const REQUIRED_VERIFICATION_JOBS = [...VERIFICATION_LEAF_JOBS, 'certification'];
-export const CERTIFICATION_DEPENDENCIES = Object.freeze(['plan', 'biome', 'unit', 'types', 'profile_core', 'profile_full', 'oci']);
+export const CERTIFICATION_DEPENDENCIES = Object.freeze(['plan', 'full_model_oci', 'biome', 'unit', 'types', 'profile_core', 'profile_full', 'oci']);
+
+/** The optional Full-model workload is not an evidence producer in the certified 22-job inventory.
+ * Its selected result must still gate the single required certification check. */
+export function assertFullModelOutcome(plan, needs) {
+  const expected = plan.full_model_oci ? 'success' : 'skipped';
+  if (needs?.full_model_oci?.result !== expected) {
+    throw new Error(`Full-model OCI ${plan.full_model_oci ? 'selected' : 'not-selected'} result must be ${expected}, got ${needs?.full_model_oci?.result ?? 'missing'}`);
+  }
+}
 
 /** @param {string[]} tasks */
 export function requiresWorkspacePreparation(tasks) {
