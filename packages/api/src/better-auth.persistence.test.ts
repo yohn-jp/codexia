@@ -456,26 +456,6 @@ test('Better Auth PostgreSQL restart preserves opaque grants, session and refres
     assert.equal(restoredIntrospection.active, true, 'persisted opaque access token must remain introspectable after restart');
     assert.equal(restoredIntrospection.sub, firstSessionBody.user?.id, 'introspection must resolve the OIDC owner user');
 
-    // Concurrent rotation: two simultaneous exchanges of one refresh token never both succeed.
-    const racedToken = String(refreshed.refresh_token);
-    const restarted = secondRuntime;
-    const raced = await Promise.all(
-      [0, 1].map(() =>
-        requestToken(restarted, {
-          grant_type: 'refresh_token',
-          client_id: registered.client_id,
-          refresh_token: racedToken,
-          resource: apiAudience,
-        }),
-      ),
-    );
-    assert.ok(raced.filter(response => response.status === 200).length <= 1, 'one refresh token must not mint two rotated successors');
-    const live = await secondRuntime.pool.query<{ live: number }>(
-      'SELECT count(*)::int AS live FROM codexia_auth."oauthRefreshToken" WHERE "clientId" = $1 AND revoked IS NULL',
-      [registered.client_id],
-    );
-    assert.ok((live.rows[0]?.live ?? 0) <= 1, 'at most one unrevoked refresh token may remain after the race');
-
     // Rejection evidence on the same database: the stored Client Secret never authenticates with a wrong root, wrong secret or altered ciphertext.
     const admitted = async (runtime: ReturnType<typeof createBetterAuthRuntime>) => {
       try {
@@ -531,6 +511,26 @@ test('Better Auth PostgreSQL restart preserves opaque grants, session and refres
       ]);
     }
     assert.equal(await admitted(secondRuntime), true, 'the original ciphertext and root admit again after restoration');
+
+    // Concurrent rotation: two simultaneous exchanges of one refresh token never both succeed.
+    const racedToken = String(refreshed.refresh_token);
+    const restarted = secondRuntime;
+    const raced = await Promise.all(
+      [0, 1].map(() =>
+        requestToken(restarted, {
+          grant_type: 'refresh_token',
+          client_id: registered.client_id,
+          refresh_token: racedToken,
+          resource: apiAudience,
+        }),
+      ),
+    );
+    assert.ok(raced.filter(response => response.status === 200).length <= 1, 'one refresh token must not mint two rotated successors');
+    const live = await secondRuntime.pool.query<{ live: number }>(
+      'SELECT count(*)::int AS live FROM codexia_auth."oauthRefreshToken" WHERE "clientId" = $1 AND revoked IS NULL',
+      [registered.client_id],
+    );
+    assert.ok((live.rows[0]?.live ?? 0) <= 1, 'at most one unrevoked refresh token may remain after the race');
   } finally {
     if (firstRuntime) await firstRuntime.pool.end();
     if (secondRuntime) await secondRuntime.pool.end();
