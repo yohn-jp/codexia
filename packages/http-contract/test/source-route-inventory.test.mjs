@@ -89,9 +89,9 @@ function fastifyRegistrations(source, filename) {
     if (ts.isTemplateExpression(node)) {
       let value = node.head.text;
       for (const span of node.templateSpans) {
-        const part = readStaticString(span.expression);
-        if (part === undefined) return undefined;
-        value += part + span.literal.text;
+        const expression = readStaticString(span.expression);
+        if (expression === undefined) return undefined;
+        value += `${expression}${span.literal.text}`;
       }
       return value;
     }
