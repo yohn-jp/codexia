@@ -71,5 +71,8 @@ test('the reviewed auth transition is bound to the current epoch-four base', () 
   const baseSha = 'fa0d605efa697da560d1f1e234768134ef3df2fb';
   assert.deepEqual(approvedEpochTransition(baseSha, 4, 5), { from: 4, to: 5 });
   assert.equal(assertComparisonManifestEpoch({ ...comparison(4, 5), baseSha }), 5);
+  const followingBaseSha = '56855a1716ad0ce149cdcd86c47053918173dca4';
+  assert.deepEqual(approvedEpochTransition(followingBaseSha, 4, 5), { from: 4, to: 5 });
+  assert.equal(approvedEpochTransition(followingBaseSha, 5, 6), undefined);
   assert.throws(() => assertComparisonManifestEpoch({ ...comparison(4, 5), baseSha: 'f'.repeat(40) }), /API epoch changed/u);
 });
