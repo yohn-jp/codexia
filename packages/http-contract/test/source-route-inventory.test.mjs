@@ -356,3 +356,9 @@ test('generated owner-session request, response, header, error and security sema
     '#/components/schemas/OwnerSetupStatusResponse',
   );
 });
+
+test('persistence document creation declares not-found for a missing parent document', () => {
+  const operation = contract.paths['/api/v1/persistence/projects/{projectId}/documents'].post;
+  assert.ok(operation.responses['404'], 'POST documents must declare the missing-parent response emitted by the live handler');
+  assert.equal(operation.responses['404'].content['application/json'].schema.$ref, '#/components/schemas/ApiError');
+});

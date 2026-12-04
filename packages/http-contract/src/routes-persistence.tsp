@@ -59,7 +59,7 @@ op listPersistenceDocuments(
 
 @tag("persistence") @extension("x-codexia-principal", "OWNER-API") @extension("x-codexia-postgres-nul-free-input", true)
 @route("/api/v1/persistence/projects/{projectId}/documents") @post @operationId("persistence_documents_post")
-op createPersistenceDocument(@path projectId: PersistenceId, @body body: PersistenceDocumentCreateRequest, @header("Idempotency-Key") idempotencyKey: PersistenceIdempotencyKey): { @statusCode _: 201; @body body: SaveDocumentResponse; } | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 409; @body body: ApiError; } | { @statusCode _: 415; @body body: ApiError; } | PersistenceUnauthorized;
+op createPersistenceDocument(@path projectId: PersistenceId, @body body: PersistenceDocumentCreateRequest, @header("Idempotency-Key") idempotencyKey: PersistenceIdempotencyKey): { @statusCode _: 201; @body body: SaveDocumentResponse; } | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; } | { @statusCode _: 409; @body body: ApiError; } | { @statusCode _: 415; @body body: ApiError; } | PersistenceUnauthorized;
 
 @tag("persistence") @extension("x-codexia-principal", "OWNER-API")
 @route("/api/v1/persistence/projects/{projectId}/documents/{documentId}") @get @operationId("persistence_document_get")
