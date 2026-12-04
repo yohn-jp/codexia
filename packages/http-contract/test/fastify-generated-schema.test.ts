@@ -319,7 +319,11 @@ test('generated readiness 503 schema accepts both runtime modes and rejects unre
 });
 
 test('generated persistence requests reject NUL in nested JSON keys and values without touching the handler', async t => {
-  const app = Fastify();
+  // The deployed precompiled body validator disables coercion; Fastify's default
+  // scalar-to-array coercion would recursively wrap invalid JSON strings.
+  const app = Fastify({
+    ajv: { customOptions: { coerceTypes: false, removeAdditional: false, useDefaults: false } },
+  });
   t.after(() => app.close());
   for (const schema of schemas) app.addSchema(schema);
 

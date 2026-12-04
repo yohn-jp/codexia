@@ -162,7 +162,10 @@ test('oasdiff rejects a newly required property within the same API epoch', asyn
   const candidate = parse(readFileSync(basePath, 'utf8'));
   const deleteOperation = candidate.paths['/api/v1/persistence/projects/{projectId}/documents/{documentId}'].delete;
   const requestSchema = deleteOperation.requestBody.content['application/json'].schema;
-  assert.equal(requestSchema.$ref, '#/components/schemas/PersistenceDocumentDeleteRequest');
+  assert.deepEqual(requestSchema.allOf, [
+    { $ref: '#/components/schemas/PersistenceDocumentDeleteRequest' },
+    { $ref: '#/components/schemas/CodexiaPostgresNulFreeJson' },
+  ]);
   const deleteRequestSchema = candidate.components.schemas.PersistenceDocumentDeleteRequest;
   const existingRequired = deleteRequestSchema.required ?? [];
   assert.ok(existingRequired.includes('expectedVersion'), 'the repaired OpenAPI requires the runtime version');
