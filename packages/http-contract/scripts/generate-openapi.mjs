@@ -3,6 +3,8 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parse, stringify } from 'yaml';
+import { applyPersistedJsonInputContract } from './persisted-json-input.mjs';
 import { writeGeneratedFile } from './generated-file.mjs';
 
 const packageRoot = fileURLToPath(new URL('../', import.meta.url));
@@ -26,7 +28,9 @@ export function generateOpenApi({ check = false } = {}) {
       ],
       { cwd: packageRoot, stdio: 'inherit' },
     );
-    const generated = readFileSync(path.join(emitterOutput, 'codexia.openapi.yaml'));
+    const emitted = parse(readFileSync(path.join(emitterOutput, 'codexia.openapi.yaml'), 'utf8'));
+    applyPersistedJsonInputContract(emitted);
+    const generated = Buffer.from(stringify(emitted));
     writeGeneratedFile(path.join(packageRoot, 'openapi/codexia.openapi.yaml'), generated, check);
     return generated;
   } finally {
