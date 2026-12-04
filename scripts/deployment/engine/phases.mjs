@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 /** Fixed execution order (sequence: host config → Cloudflare IaC → Frontend Version → Backend activation). */
-export const PHASES = Object.freeze(['host-config', 'cloudflare', 'frontend', 'owner-setup', 'backend']);
+export const PHASES = Object.freeze(['host-config', 'cloudflare', 'frontend', 'owner-setup', 'prepare-activation', 'backend']);
 export const ANSIBLE_STAGES = Object.freeze(['host', 'secrets', 'base']);
 /** Every `codexia_stage` the one `site.yml` accepts (its first assertion); the local inventory and the command builder share this list. */
 export const SITE_STAGES = Object.freeze(['inspect', 'bootstrap', 'connector', 'host', 'secrets', 'base', 'auth-runtime', 'deploy', 'restore-drill']);
@@ -12,7 +12,8 @@ export const SITE_STAGES = Object.freeze(['inspect', 'bootstrap', 'connector', '
  */
 export function selectPhases({ changes, approvals = [] }) {
   const wanted = { 'host-config': changes.hostConfig === true, cloudflare: changes.cloudflare === true,
-    frontend: changes.frontend === true, 'owner-setup': changes.ownerSetup === true, backend: changes.backend === true };
+    frontend: changes.frontend === true, 'owner-setup': changes.ownerSetup === true,
+    'prepare-activation': changes.prepareActivation === true, backend: changes.backend === true };
   if (wanted.cloudflare) assert.ok(approvals.includes('cloudflare-change'), 'Cloudflare IaC change needs its own approval');
   const phases = PHASES.filter(phase => wanted[phase]);
   assert.ok(phases.length > 0, 'No deployment change requested');

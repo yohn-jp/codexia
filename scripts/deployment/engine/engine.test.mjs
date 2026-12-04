@@ -98,7 +98,7 @@ test('an ordinary update never selects OpenTofu; Cloudflare changes need their o
   assert.deepEqual(selectPhases({ changes: { hostConfig: true, cloudflare: true, backend: true }, approvals: ['cloudflare-change'] }),
     ['host-config', 'cloudflare', 'backend']);
   assert.throws(() => selectPhases({ changes: {} }), /No deployment change/u);
-  assert.deepEqual([...PHASES], ['host-config', 'cloudflare', 'frontend', 'owner-setup', 'backend']);
+  assert.deepEqual([...PHASES], ['host-config', 'cloudflare', 'frontend', 'owner-setup', 'prepare-activation', 'backend']);
 });
 
 test('Ansible keeps host → secrets → base and receives the target without GitHub variables', () => {
@@ -118,7 +118,7 @@ test('phases observe first, skip converged work, stop on unknown and never retry
   });
   const done = await runPhases(['host-config', 'backend'], {
     'host-config': handler('host-config', ['converged']), backend: handler('backend', ['pending', 'converged']) });
-  assert.deepEqual(done, { 'host-config': 'VERIFIED', cloudflare: 'NOT_RUN', frontend: 'NOT_RUN', 'owner-setup': 'NOT_RUN', backend: 'VERIFIED' });
+  assert.deepEqual(done, { 'host-config': 'VERIFIED', cloudflare: 'NOT_RUN', frontend: 'NOT_RUN', 'owner-setup': 'NOT_RUN', 'prepare-activation': 'NOT_RUN', backend: 'VERIFIED' });
   assert.deepEqual(calls, ['observe:host-config', 'observe:backend', 'apply:backend', 'observe:backend']);
   calls.length = 0;
   const failed = await runPhases(['frontend', 'backend'], {

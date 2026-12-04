@@ -37,8 +37,13 @@ const vars = JSON.parse(fs.readFileSync(args[args.indexOf('--extra-vars') + 1].s
 fs.appendFileSync(process.env.WORLD + '.calls', JSON.stringify({ stage, locked: fs.existsSync('/proc/self/fd/9'), vars }) + '\\n');
 const world = JSON.parse(fs.readFileSync(process.env.WORLD, 'utf8'));
 const ledger = ${JSON.stringify(ledger)};
-if (stage === 'prepare-owner-activation.yml' && !process.env.NO_HANDOFF) {
+if (stage === 'prepare-owner-activation.yml' && vars.codexia_owner_setup_operation === 'owner-setup' && !process.env.NO_HANDOFF) {
   world.host.database = { ...world.host.database, ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: 'a'.repeat(64), pendingHandoff: false, encryptedHandoffPresent: true } };
+}
+if (stage === 'prepare-owner-activation.yml' && vars.codexia_owner_setup_operation === 'prepare-activation') {
+  // The canonical operation closes the setup-only writer and fixes the owner subject; it never issues a grant.
+  if (world.host.database.authState !== 'unprepared') process.exit(7);
+  world.host.database = { ...world.host.database, authState: 'ready', settingsSha256: 'd'.repeat(64) }; world.host.backend = { state: 'absent' };
 }
 if (stage === 'connector') {
   world.host = { ...world.host, H: 'ready' };
@@ -87,7 +92,8 @@ function scenario(kind) {
   const worlds = {
     r8: { host: { H: 'ready', database, backend: { state: 'running', writer: { image: installedImage, identity: oldIdentity, authMode: 'better-auth' } } },
       edge: { deployment: { versionId: 'v1' }, frontendState: 'running', frontend: old, backend: { name: 'codexia', version: '0.1.1', profile: 'full', apiEpoch: 1, standaloneOAuth: true } } },
-    r5: { host: { H: 'ready', database: { ...database, authState: 'pending', setupImage: certificate.image,
+    r5: { host: { H: 'ready', database: { ...database, authState: 'pending', setupImage: certificate.image, databaseOid: '456',
+      bootstrapIntent: { clusterId: '123', databaseOid: '456', image: certificate.image },
       ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: null, pendingHandoff: false, encryptedHandoffPresent: false } },
     backend: { state: 'setup' }, topology: { secretHashes: { 'codexia-auth-secret': h('1') } } },
       edge: { deployment: null, frontendState: 'absent', frontend: null, backend: null, routesReady: true, publicProtocolEnabled: false } },
@@ -481,6 +487,60 @@ test('adopting an existing Tunnel: base → settle → approved import of the ob
     assert.deepEqual(approvals.slice(approvalsBefore).map(request => request.id), ['r5'], 'only the R5 stage approval is requested: no R4, cloudflare-adopt or connector-install');
     assert.equal(s.calls().length, callsBefore, 'no Ansible stage (base, connector) is placed again');
     assert.equal(fs.readFileSync(path.join(work, 'tofu.log'), 'utf8'), tofuLogBefore, 'no re-import, plan or apply runs against the converged State');
+    assert.ok(hostLockFree(s.state));
+  } finally { s.cleanup(); }
+});
+
+test('after the owner registers (A=unprepared) the same entry prepares activation under its own approval, never re-issues a grant, then reaches R6', async () => {
+  const s = scenario('r5');
+  try {
+    s.deps.ui.approve = async () => true; s.deps.ownerAgeRecipient = recipientA;
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n')); // Frontend publication
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n')); // owner-setup (grant handoff)
+    assert.deepEqual(s.calls().map(call => call.vars.codexia_owner_setup_operation), ['owner-setup']);
+
+    // The Owner registers over the setup-only HTTPS route: the host now observes a consumed grant with exactly one owner (A=unprepared).
+    const registered = s.readWorld(); registered.host.database.authState = 'unprepared'; fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(registered));
+    const ids = []; let planned = null;
+    s.deps.ui.approve = async request => { ids.push(request.id); planned ??= request; return false; };
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION);
+    assert.deepEqual(ids, ['r5-prepare-activation'], 'a registered owner gets the preparation gate, not the grant issuing gate');
+    assert.equal(s.calls().length, 1, 'declining runs nothing');
+    assert.ok(!s.notices.some(line => /--owner-age-recipient/u.test(line) && /停止\[OWNER_RECIPIENT\]/u.test(line)), 'no recipient is asked for');
+
+    // An approval of the owner-setup gate cannot be replayed for the preparation.
+    s.deps.ui.approve = createGrantApprover([`r5-owner-setup@${approvalDigest('r5-owner-setup', planned.binding)}`], { notice: () => {} });
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION);
+    assert.equal(s.calls().length, 1);
+
+    s.deps.ui.approve = async () => true;
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+    const calls = s.calls();
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1].vars.codexia_owner_setup_operation, 'prepare-activation');
+    assert.equal(calls[1].vars.codexia_owner_setup_edge_approved, false);
+    assert.equal(calls[1].vars.codexia_owner_setup_age_recipient, undefined, 'no grant recipient: nothing is issued');
+    assert.equal(calls[1].locked, true);
+    assert.equal(s.readWorld().host.database.authState, 'ready');
+    assert.equal(s.readWorld().host.backend.state, 'absent');
+    assert.ok(hostLockFree(s.state));
+
+    // Re-run on the prepared host: observed A=ready/B=absent is R6, never R5 again, and a second prepare never runs.
+    const ids2 = [];
+    s.deps.ui.approve = async request => { ids2.push(request.id); return false; };
+    s.notices.length = 0;
+    await runLocalBootstrap({ command: 'run', deps: s.deps });
+    assert.deepEqual(ids2, ['r6'], s.notices.join('\n'));
+    assert.equal(s.calls().length, 2);
+
+    // R6 under its own approval activates the certified Backend once; a re-run neither prepares, issues nor deploys again.
+    s.deps.ui.approve = async () => true;
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+    assert.deepEqual(s.calls().map(call => call.stage), ['prepare-owner-activation.yml', 'prepare-owner-activation.yml', 'deploy']);
+    assert.equal(s.readWorld().host.backend.state, 'running');
+    s.notices.length = 0;
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+    assert.equal(s.calls().length, 3, 'the activated installation never returns to registration or activation');
     assert.ok(hostLockFree(s.state));
   } finally { s.cleanup(); }
 });

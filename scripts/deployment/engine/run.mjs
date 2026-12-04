@@ -28,6 +28,8 @@ export const PHASE_CHANGES = Object.freeze({
   frontend: { state: ['F'], binding: ['frontendSha256'] },
   // The existing owner-setup operation issues the first-owner grant and opens the setup-only Backend; nothing else may move.
   'owner-setup': { state: ['A', 'B'], binding: ['authSha256', 'backendSha256', 'databaseSha256', 'transactionSha256'] },
+  // Owner activation preparation closes the setup-only writer and fixes the owner subject: A unprepared → ready, B setup → absent.
+  'prepare-activation': { state: ['A', 'B'], binding: ['authSha256', 'backendSha256', 'databaseSha256', 'transactionSha256'] },
   backend: { state: ['B', 'A', 'T'], binding: ['backendSha256', 'authSha256', 'transactionSha256', 'databaseSha256'] },
 });
 
@@ -71,9 +73,10 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
   const { preflight: input } = request;
   if (mode === 'bootstrap') {
     const route = input.bootstrapMode ?? 'bootstrap';
-    assert.ok(['bootstrap', 'publish-frontend', 'owner-setup'].includes(route), 'The engine runs only the R4 bootstrap and the R5 initial Frontend publication and owner setup');
-    if (route === 'bootstrap') assert.ok(!phases.includes('frontend') && !phases.includes('owner-setup'), 'The initial Frontend publication and owner setup need their own R5 plans and owner-enrollment approvals');
-    else assert.deepEqual(phases, [route === 'owner-setup' ? 'owner-setup' : 'frontend'], 'Each R5 operation runs only its own phase');
+    const r5Phase = { 'publish-frontend': 'frontend', 'owner-setup': 'owner-setup', 'prepare-activation': 'prepare-activation' };
+    assert.ok(route === 'bootstrap' || Object.hasOwn(r5Phase, route), 'The engine runs only the R4 bootstrap and the R5 initial Frontend publication, owner setup and activation preparation');
+    if (route === 'bootstrap') assert.ok(!phases.includes('frontend') && !phases.includes('owner-setup') && !phases.includes('prepare-activation'), 'The initial Frontend publication, owner setup and activation preparation need their own R5 plans and owner-enrollment approvals');
+    else assert.deepEqual(phases, [r5Phase[route]], 'Each R5 operation runs only its own phase');
   }
   const target = admitted.target;
   const owned = request.stateDirectory;
@@ -112,7 +115,7 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
         assert.equal(fresh.host.database?.setupImage, admitted.certificate.image, 'Owner setup must use the certified installation image');
         ownerSetupFrontendBindings(candidateFrontend.identity, fresh.edge.origin);
         // Owner setup opens enrollment only behind the certified canonical Frontend that the earlier R5 operation published.
-        if (route === 'owner-setup') assertInitialFrontendReady(fresh.edge, candidateFrontend.identity);
+        if (route !== 'publish-frontend') assertInitialFrontendReady(fresh.edge, candidateFrontend.identity);
       }
       const admission = admitBootstrap({ mode: route, plan: approved.plan, planSha256: approved.planSha256,
         current: fresh.plan, topology: fresh.host.topology, initializeDatabase: input.initializeDatabase === true,
@@ -163,6 +166,11 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
       const checkpoint = fresh.host.database?.ownerSetupCheckpoint;
       const issued = checkpoint?.encryptedHandoffPresent === true && checkpoint.pendingHandoff === false && /^[a-f0-9]{64}$/u.test(checkpoint.grantBindingSha256 ?? '');
       return state.A === 'pending' && state.B === 'setup' && issued ? 'converged' : 'pending';
+    }
+    if (phase === 'prepare-activation') {
+      if (axisUnknown(state, ['A', 'B'])) return 'unknown';
+      // Converged once the host itself observes the activation-ready owner marker with the setup-only writer closed.
+      return state.A === 'ready' && state.B === 'absent' ? 'converged' : 'pending';
     }
     if (phase === 'backend') {
       if (axisUnknown(state, ['B', 'T'])) return 'unknown';
@@ -235,6 +243,24 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
         fs.writeFileSync(extraVarsFile, JSON.stringify({
           codexia_owner_setup_operation: 'owner-setup', codexia_owner_setup_approved: true, codexia_owner_setup_edge_approved: true,
           codexia_owner_setup_age_recipient: request.ownerSetup.ageRecipient, codexia_auth_bootstrap_image: admitted.certificate.image,
+          codexia_expected_owner_secret_set_sha256: digestEvidence(fresh.host.topology.secretHashes),
+          codexia_expected_owner_setup_checkpoint: { ...fresh.host.database.ownerSetupCheckpoint, settingsSha256: fresh.host.database.settingsSha256 ?? null },
+          ...ownerSetupFrontendBindings(candidateFrontend.identity, fresh.edge.origin),
+          codexia_host_lock_holder_pid: process.pid,
+        }), { mode: 0o600, flag: 'wx' });
+        await ports.ansible.playbook('prepare-owner-activation.yml', { target, extraVarsFile }, lock);
+      })),
+    },
+    'prepare-activation': {
+      observe: async kind => done('prepare-activation')(kind, await look('prepare-activation')),
+      // The existing canonical `--prepare-activation` operation (the same playbook the protected Actions mode runs). It never
+      // issues a grant: the enrolled owner and the approved OAuth clients are verified, the setup-only writer is closed and the
+      // owner subject is fixed. The exact-plan checkpoint and secret identities bind it to the state the operator reviewed.
+      apply: transaction('prepare-activation', ({ lock, fresh }) => withPrivateDirectory('codexia-prepare-activation-', async directory => {
+        const extraVarsFile = path.join(directory, 'vars.json');
+        fs.writeFileSync(extraVarsFile, JSON.stringify({
+          codexia_owner_setup_operation: 'prepare-activation', codexia_owner_setup_approved: true, codexia_owner_setup_edge_approved: false,
+          codexia_auth_bootstrap_image: admitted.certificate.image,
           codexia_expected_owner_secret_set_sha256: digestEvidence(fresh.host.topology.secretHashes),
           codexia_expected_owner_setup_checkpoint: { ...fresh.host.database.ownerSetupCheckpoint, settingsSha256: fresh.host.database.settingsSha256 ?? null },
           ...ownerSetupFrontendBindings(candidateFrontend.identity, fresh.edge.origin),
