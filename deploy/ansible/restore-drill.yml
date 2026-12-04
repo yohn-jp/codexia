@@ -54,9 +54,12 @@
       - codexia_restore_candidate_settings is match('^/[^\r\n]+$')
       - codexia_restore_candidate_introspection_secret_file is string
       - codexia_restore_candidate_introspection_secret_file is match('^/[^\r\n]+$')
+      - codexia_restore_candidate_auth_secret_file is string
+      - codexia_restore_candidate_auth_secret_file is match('^/[^\r\n]+$')
   when: >-
     codexia_restore_candidate_image is defined or codexia_restore_candidate_ledger is defined or
-    codexia_restore_candidate_settings is defined or codexia_restore_candidate_introspection_secret_file is defined
+    codexia_restore_candidate_settings is defined or codexia_restore_candidate_introspection_secret_file is defined or
+    codexia_restore_candidate_auth_secret_file is defined
   delegate_to: localhost
   become: false
   no_log: true
@@ -66,7 +69,8 @@
       {{ ['bash', repo_root + '/deploy/backup/backup.sh', 'drill', codexia_backup_directory, codexia_recovery_identity_file, '--approved']
          + (['--candidate-full-image', codexia_restore_candidate_image, '--candidate-ledger', codexia_restore_candidate_ledger,
              '--candidate-api-ready', '--candidate-runtime-settings', codexia_restore_candidate_settings,
-             '--candidate-introspection-secret-file', codexia_restore_candidate_introspection_secret_file]
+             '--candidate-introspection-secret-file', codexia_restore_candidate_introspection_secret_file,
+             '--candidate-auth-secret-file', codexia_restore_candidate_auth_secret_file]
              if codexia_restore_candidate_image is defined else []) }}
   environment:
     CODEXIA_IMAGE_REPOSITORY: "{{ codexia_image_repository }}"

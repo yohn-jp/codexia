@@ -705,6 +705,7 @@ test('[TEST-OPS-003-001] restore drill verifies fingerprints before success evid
     const scratch = path.join(fixture.directory, 'resources.json');
     const runtimeSettings = path.join(fixture.directory, 'runtime.env');
     const introspectionSecret = path.join(fixture.directory, 'introspection-secret');
+    const authSecret = path.join(fixture.directory, 'auth-secret');
     const digest = contents => createHash('sha256').update(contents).digest('hex');
     const originalContents = [
       ['database.dump.age', 'database dump'], ['history.tar.age', 'history archive'],
@@ -720,6 +721,8 @@ const statePath = process.env.DRILL_FIXTURE_RESOURCES;
 const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
 state.images ||= {};
 fs.appendFileSync(process.env.DRILL_FIXTURE_COMMANDS, JSON.stringify(args) + '\\n');
+const envFile = args.find(value => value.startsWith('--env-file='))?.slice('--env-file='.length) ?? (args.includes('--env-file') ? args[args.indexOf('--env-file') + 1] : undefined);
+if (envFile) fs.appendFileSync(process.env.DRILL_FIXTURE_COMMANDS + '.env', fs.readFileSync(envFile, 'utf8'));
 const input = args.includes('-i') || verb === 'volume' && action === 'import' ? fs.readFileSync(0, 'utf8') : '';
 if (args.some(value => value.startsWith('auth_password=')) && !input.startsWith('DO $$ BEGIN\\n')) process.exit(2);
 const save = () => fs.writeFileSync(statePath, JSON.stringify(state));
@@ -822,9 +825,11 @@ save();
       '',
     ].join('\n'), { mode: 0o600 });
     await writeFile(introspectionSecret, 'fixture-introspection-secret-with-enough-length', { mode: 0o600 });
+    await writeFile(authSecret, 'fixture-protected-root-auth-secret-with-enough-length', { mode: 0o600 });
     const apiReadyArgs = [
       ...readOnlyArgs, '--candidate-api-ready', '--candidate-runtime-settings', runtimeSettings,
       '--candidate-introspection-secret-file', introspectionSecret,
+      '--candidate-auth-secret-file', authSecret,
     ];
     const apiReady = await run(apiReadyArgs);
     assert.equal(apiReady.status, 0, apiReady.stderr);
@@ -836,6 +841,16 @@ save();
     assert.equal(apiStart[apiStart.indexOf('--network') + 1], `container:${apiDatabaseName}`);
     assert.ok(apiStart.includes('--read-only') && apiStart.includes('--pull=never'));
     assert.ok(apiStart.some(argument => argument.startsWith('--env-file')));
+    // The candidate must use the protected root secret, never a drill-generated value.
+    const candidateEnv = await readFile(`${commands}.env`, 'utf8');
+    assert.ok(candidateEnv.includes('CODEXIA_AUTH_SECRET=fixture-protected-root-auth-secret-with-enough-length\n'));
+    assert.equal(candidateEnv.match(/^CODEXIA_AUTH_SECRET=/gmu)?.length, 1);
+    assert.doesNotMatch(apiReady.stdout + apiReady.stderr, /fixture-protected-root-auth-secret/u);
+    await chmod(authSecret, 0o644);
+    const exposedAuthSecret = await run(apiReadyArgs);
+    assert.equal(exposedAuthSecret.status, 1);
+    assert.deepEqual(exposedAuthSecret.calls, []);
+    await chmod(authSecret, 0o600);
     assert.ok(apiReady.calls.filter(call => call[0] === 'exec').length >= 2);
     await writeFile(runtimeSettings, [
       'CODEXIA_PUBLIC_ORIGIN=https://fixture.example.test',
