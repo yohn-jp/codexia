@@ -182,5 +182,6 @@
   ],
   "major": {
     "dependencyDashboardApproval": true
-  }
+  },
+  "automergeStrategy": "merge-commit"
 }
