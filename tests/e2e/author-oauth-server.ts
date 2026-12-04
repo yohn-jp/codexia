@@ -192,10 +192,10 @@ function sessionCookies(
 
 /** Minimal owner-session fixture for a server running in another process: only its origin and cookie jar are known. */
 export function ownerSessionFixture(apiOrigin: string, cookie: string): BetterAuthFixture {
+  // Desktop uses the Cookie Session only; no iOS/MCP access token is issued for a remote benchmark fixture.
   const unavailable = async (): Promise<never> => {
     throw new Error('The owner session of a remote benchmark fixture cannot be renewed');
   };
-  // Desktop uses the Cookie Session only; the browser flow never needs the iOS/MCP access token, so none is issued.
   return {
     apiOrigin,
     ownerSessionCookie: () => cookie,
@@ -289,7 +289,9 @@ export async function signInAuthorBrowser(
     if (requests['token-exchange']?.count) throw new Error('Desktop Cookie Session unexpectedly exchanged a browser OAuth token');
     if (requests.discovery?.count) throw new Error('Desktop Cookie Session unexpectedly used OAuth discovery');
     if (requests['oauth-api']?.count) throw new Error('Desktop Cookie Session unexpectedly called a browser OAuth API');
+    const accessToken = await server.issueOwnerAccessToken();
     outcome = 'passed';
+    return accessToken;
   } finally {
     page.off('requestfinished', observe);
     if (process.env.CI === 'true')
