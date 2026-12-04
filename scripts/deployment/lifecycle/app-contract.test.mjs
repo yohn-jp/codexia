@@ -188,7 +188,7 @@ test('app lifecycle CI is isolated, path limited, manually runnable, and has no 
   const fixtureSource = readFileSync(new URL('../../../deploy/ansible/test-push-app-lifecycle.sh', import.meta.url), 'utf8');
   for (const scenario of scenarios) {
     assert.match(scenario, /^[a-z][a-z0-9-]*$/u);
-    assert.match(fixtureSource, new RegExp('^  ' + scenario + String.raw`\\)`, 'mu'),
+    assert.ok(fixtureSource.split('\n').some(line => line.trim() === scenario + ')'),
       'Every selected scenario must have a real executable lifecycle branch: ' + scenario);
   }
   assert.match(fixtureSource, /Unknown lifecycle scenario/u, 'Unknown scenarios must fail closed');
