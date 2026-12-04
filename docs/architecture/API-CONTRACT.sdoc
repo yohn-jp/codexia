@@ -316,7 +316,7 @@ STATEMENT: >>>
 4. 廃止予定を告知する場合はTypeSpecに廃止予定を記載する。互換性を壊す削除や変更は、利用者の移行とAPI epochの切替を規定する互換手順で扱う。
 5. 初回本番導入の契約是正に限り、基準コミット `ed11a58d1c92f749d67e2d0db2c3d251c0bc5c87` からの epoch 3 → 4 を認める。oasdiff の実行・結果保存は必須で、許容対象は persistence 入力制約・アーカイブ形状と MCP POST の 400 応答の是正に限定する。この基準に対する許容範囲は当時の是正に限る。
 
-6. 初回本番導入前であることを確認できた場合に限り、Backup Console の owner cookie 宣言と必須リクエスト、および MCP の 405 応答型を、一度の API epoch 4 → 5 で是正する。対象、基準 SHA、oasdiff の差分の完全照合と検証義務は [LINK: DOC-ARCHITECTURE-API-COMPATIBILITY-TRANSITION-PROPOSAL, API epoch 5 契約是正] に従う。同一 epoch の破壊的変更、承認外の基準や epoch、既存稼働環境への非互換自動更新は拒否する。
+6. 初回本番導入前であることを確認できた場合に限り、Backup Console の owner cookie 宣言と必須リクエスト、および MCP の 405 応答型を、一度の API epoch 4 → 5 で是正する。対象、基準 SHA、oasdiff の差分の完全照合と検証義務は [LINK: DOC-ARCHITECTURE-API-COMPATIBILITY-TRANSITION-PROPOSAL, API epoch 5 契約是正] に従う。 同じ初回導入前の是正として、PostgreSQL永続化入力におけるU+0000禁止と、Document作成時の不足していた404応答を追加した。実装・生成・Schemathesisでの無損失検証を要し、承認外の一般的な入力制約緩和やoasdiff例外拡張は認めない。同一 epoch の破壊的変更、承認外の基準や epoch、既存稼働環境への非互換自動更新は拒否する。
 <<<
 
 [[/SECTION]]
