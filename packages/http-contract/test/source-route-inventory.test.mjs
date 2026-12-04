@@ -86,6 +86,15 @@ function fastifyRegistrations(source, filename) {
   const readStaticString = node => {
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
     if (ts.isIdentifier(node)) return constants.get(node.text);
+    if (ts.isTemplateExpression(node)) {
+      let value = node.head.text;
+      for (const span of node.templateSpans) {
+        const expression = readStaticString(span.expression);
+        if (expression === undefined) return undefined;
+        value += `${expression}${span.literal.text}`;
+      }
+      return value;
+    }
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
       const left = readStaticString(node.left);
       const right = readStaticString(node.right);
