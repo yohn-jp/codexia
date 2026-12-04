@@ -183,7 +183,8 @@ async function seedPreviewProject(fixture) {
   return { project, scene };
 }
 
-async function captureScreenshots(baseURL, { project, scene }, signInAuthorBrowser) {
+async function captureScreenshots(fixture, { project, scene }, signInAuthorBrowser) {
+  const baseURL = fixture.apiOrigin;
   const { chromium } = await import('@playwright/test');
   let browser;
   try {
@@ -203,7 +204,7 @@ async function captureScreenshots(baseURL, { project, scene }, signInAuthorBrows
       try {
         const page = await context.newPage();
         const route = `/${mode}/projects/${project.id}/scenes/${scene.id}`;
-        const accessToken = await signInAuthorBrowser(page, baseURL, mode, { path: route });
+        const accessToken = await signInAuthorBrowser(page, fixture, mode, { path: route });
         await page.getByRole('textbox', { name: '本文', exact: true }).waitFor({ timeout: 20_000 });
         await page.getByRole('heading', { name: scene.title, exact: true }).waitFor({ timeout: 20_000 });
         await page.evaluate(() => document.fonts.ready);
@@ -349,9 +350,9 @@ async function main() {
     await checkPreviewReady(baseURL);
     const writing = await seedPreviewProject(fixture);
     console.log(`\nCodexia preview: ${baseURL}/desktop/`);
-    console.log('Use OAuthでサインイン with the local preview identity provider.');
+    console.log('Screenshot capture signs in with the fixture owner Cookie Session.');
     if (options.capture) {
-      const htmlByMode = await captureScreenshots(baseURL, writing, signInAuthorBrowser);
+      const htmlByMode = await captureScreenshots(fixture, writing, signInAuthorBrowser);
       ({ server: snapshotServer, port: options.snapshotPort } = await serveSnapshots(htmlByMode, baseURL, id));
       await mkdir(artifactDir, { recursive: true });
       await writeFile(sessionFile, JSON.stringify({ id, snapshotBaseURL: `http://127.0.0.1:${options.snapshotPort}` }, null, 2));
