@@ -3,6 +3,7 @@ import path from 'node:path';
 import { approvalDigest } from './approvals.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
 import { describeChanges } from '../engine/tofu.mjs';
+import { redactText, renderRecord } from './diagnostics.mjs';
 
 /** What an operator approves: the plan without its volatile timestamps, so a digest shown by `plan` still matches the later run. */
 export const stablePlanDigest = plan => digestEvidence({ ...plan, window: plan.window ? { ...plan.window, id: null, notBefore: null, notAfter: null } : null,
@@ -105,9 +106,22 @@ function engineRequest({ route, plan, planSha256, release, observed, intent, win
 
 const activationFlags = route => (route === 'R6' ? { initialInstall: true, databaseUse: true } : {});
 
+const reasonOf = (error, fallback) => (/^[A-Z][A-Z0-9_]{2,63}$/u.test(error?.code ?? '') ? error.code : fallback);
+const idOf = value => String(value).toUpperCase().replace(/[^A-Z0-9]+/gu, '_').replace(/^_+|_+$/gu, '');
+const checkStatus = { OK: 'VERIFIED', PENDING: 'NOT_RUN', MISSING: 'FAILED', UNKNOWN: 'UNKNOWN' };
+
 /** Report the engine's verdict in the vocabulary of the contract: VERIFIED, FAILED, UNKNOWN, NOT_RUN. */
-function reportVerdict(ui, result) {
-  for (const [phase, state] of Object.entries(result.phases)) ui.notice(`  ${phase}: ${state}${result.errors[phase] ? ` — ${result.errors[phase]}` : ''}`);
+function reportVerdict(ui, result, diagnostics) {
+  for (const [phase, state] of Object.entries(result.phases)) {
+    ui.notice(`  ${phase}: ${state}${result.errors[phase] ? ` — ${redactText(result.errors[phase])}` : ''}`);
+    const failure = result.failures?.[phase];
+    diagnostics?.record({ id: `phase.${phase}`, stage: phase, status: state, reason: state === 'VERIFIED' ? 'PHASE_VERIFIED' : state === 'NOT_RUN' ? 'PHASE_NOT_RUN'
+      : reasonOf(failure, state === 'UNKNOWN' ? 'PHASE_STATE_UNKNOWN' : 'PHASE_FAILED'), detail: result.errors[phase] ?? '',
+      expected: 'フェーズ固有の収束条件', observed: state,
+      impact: state === 'VERIFIED' ? null : '以降の段階は開始しない。収束済みの段は保持される',
+      next: state === 'VERIFIED' || state === 'NOT_RUN' ? null : '失敗箇所の詳細を確認し、実観測から再実行する（無条件の再試行はしない）',
+      evidence: failure?.task ? { failedTask: failure.task } : {} });
+  }
   ui.notice(`結果: ${result.verdict}`);
   return result.verdict === 'VERIFIED' ? EXIT.OK : result.verdict === 'FAILED' ? EXIT.FAILED : EXIT.UNKNOWN;
 }
@@ -232,12 +246,16 @@ const describeSummary = summary => (summary && typeof summary === 'object'
  * Returns the exit status; the reason and next action are always reported through `deps.ui`.
  */
 export async function runLocalBootstrap({ command, deps }) {
-  const { ui } = deps;
+  const { ui, diagnostics } = deps;
   let release = null;
   const execute = async () => {
     try {
       const checks = await deps.checkEnvironment();
-      for (const check of checks) ui.notice(`[${check.status}] ${check.id}: ${check.detail}${check.status === 'OK' || check.status === 'PENDING' ? '' : ` → ${check.remedy}`}`);
+      for (const check of checks) {
+        ui.notice(`[${check.status}] ${check.id}: ${check.detail}${check.status === 'OK' || check.status === 'PENDING' ? '' : ` → ${check.remedy}`}`);
+        diagnostics?.record({ id: `environment.${check.id}`, stage: 'environment', status: checkStatus[check.status] ?? 'UNKNOWN', reason: `ENV_${idOf(check.id)}`,
+          detail: check.detail, expected: '前提条件を満たす', observed: check.status, next: check.status === 'OK' || check.status === 'PENDING' ? null : check.remedy });
+      }
       const missing = checks.filter(check => check.status !== 'OK' && check.status !== 'PENDING');
       if (command === 'doctor') return missing.length ? EXIT.NEEDS_ACTION : EXIT.OK;
       if (missing.length) { ui.notice('停止: 不足条件を解消してから再実行する'); return EXIT.NEEDS_ACTION; }
@@ -260,6 +278,14 @@ export async function runLocalBootstrap({ command, deps }) {
       const { plan, planSha256 } = window ? currentPlan({ deps, release, observed, intent, window, createPlan: deps.createPlan }) : first;
       for (const line of describePlan(plan, planSha256)) ui.notice(line);
       const planRoute = routeOf(plan);
+      const blockers = plan.blockers.filter(code => code !== 'approval-required');
+      diagnostics?.setActivation(plan.observation.state.A === 'ready' && plan.observation.state.B === 'compatible' ? 'ACTIVE' : 'NOT_ACTIVE');
+      diagnostics?.record({ id: 'plan', stage: 'plan', status: ROUTES[shapeKey(plan)] ? 'VERIFIED' : 'NOT_RUN',
+        reason: ROUTES[shapeKey(plan)] ? `PLAN_${idOf(shapeKey(plan))}` : 'PLAN_NOT_ADMITTED',
+        expected: '実観測が承認可能な単一段階を示す', observed: Object.entries(plan.observation.state).map(([axis, value]) => `${axis}=${value}`).join(' '),
+        impact: blockers.length ? `阻害要因: ${blockers.join(', ')}` : null,
+        next: ROUTES[shapeKey(plan)] ? null : '観測と阻害要因を確認する（状態は変更していない）',
+        evidence: { planSha256 } });
       if (!ROUTES[shapeKey(plan)]) {
         ui.notice('停止: この状態はローカルBootstrapの通常経路（R4/R5/R6/R8）ではない。観測と阻害要因を確認する');
         return EXIT.NEEDS_ACTION;
@@ -289,7 +315,7 @@ export async function runLocalBootstrap({ command, deps }) {
 
       const request = engineRequest({ route: planRoute, plan, planSha256, release, observed, intent, window, deps, flags: activationFlags(planRoute), ownerRecipient });
       const result = await deps.engine.runDeployment({ request, ports: deps.ports, clock: deps.clock });
-      const status = reportVerdict(ui, result);
+      const status = reportVerdict(ui, result, diagnostics);
       if (status !== EXIT.OK) return status;
       if (planRoute === 'R4') {
         // The deployment transaction above ran to its safe end; nothing further starts after a stop request.
@@ -307,9 +333,17 @@ export async function runLocalBootstrap({ command, deps }) {
       ui.notice(`次の段階は新しい実観測と別承認で開始する（再実行: bootstrap run）`);
       return EXIT.OK;
     } catch (error) {
-      if (error?.code === 'INTERRUPTED') { ui.notice('中断: 新しい操作は開始していない。進行中の操作は安全な終了点まで完了し、後始末（失効・logout・資格削除）を行う。再開は新しい実観測と別承認から'); return EXIT.INTERRUPTED; }
-      if (error instanceof NeedsAction) { ui.notice(`停止[${error.code}]: ${error.message}${error.next ? ` → ${error.next}` : ''}`); return EXIT.NEEDS_ACTION; }
-      ui.notice(`失敗: ${error?.message ?? String(error)}`);
+      if (error?.code === 'INTERRUPTED') { diagnostics?.record({ id: 'session', stage: 'session', status: 'NOT_RUN', reason: 'INTERRUPTED', detail: '中断要求', next: '新しい実観測と別承認から再開する' }); ui.notice('中断: 新しい操作は開始していない。進行中の操作は安全な終了点まで完了し、後始末（失効・logout・資格削除）を行う。再開は新しい実観測と別承認から'); return EXIT.INTERRUPTED; }
+      if (error instanceof NeedsAction) {
+        ui.notice(`停止[${error.code}]: ${error.message}${error.next ? ` → ${error.next}` : ''}`);
+        diagnostics?.record({ id: 'session', stage: 'session', status: 'NOT_RUN', reason: reasonOf(error, 'NEEDS_ACTION'), detail: error.message, next: error.next ?? null,
+          impact: '変更は行っていない（安全停止）' });
+        return EXIT.NEEDS_ACTION;
+      }
+      ui.notice(`失敗: ${redactText(error?.message ?? String(error), 600)}`);
+      diagnostics?.record({ id: 'session', stage: 'session', status: 'FAILED', reason: reasonOf(error, 'STAGE_FAILED'), detail: error?.message ?? String(error),
+        impact: '実行中の段階は検証済みの終了点で止まった。ここまでの収束済みの段は保持される', next: '詳細（失敗したtask・理由）を確認し、実観測から再実行する',
+        evidence: error?.task ? { failedTask: error.task } : {} });
       return EXIT.FAILED;
     }
   };
@@ -321,6 +355,9 @@ export async function runLocalBootstrap({ command, deps }) {
   const credentials = closed[0].status === 'fulfilled' ? closed[0].value : null;
   const unknown = closed.some(result => result.status === 'rejected') || Boolean(credentials?.unknown?.length);
   if (credentials?.unknown?.length) ui.notice(`警告: 失効を確認できない一時Tokenがある (${credentials.unknown.length})。Cloudflare Account tokenで確認する`);
+  diagnostics?.record({ id: 'cleanup', stage: 'cleanup', status: unknown ? 'UNKNOWN' : 'VERIFIED', reason: unknown ? 'CLEANUP_UNKNOWN' : 'CLEANUP_VERIFIED',
+    detail: unknown ? '資格の失効・削除または作業領域の消去を確認できない' : 'ローカル資格の消去・発行Tokenの失効（OAuthサーバー側失効は未検証）',
+    next: unknown ? 'Cloudflare Account tokenと作業領域の残存を確認してから再実行する' : null });
   if (unknown) ui.notice('後始末: UNKNOWN — 資格の失効・削除または作業領域の消去を確認できない。残存を確認してから再実行する');
   else ui.notice('後始末: VERIFIED（ローカル資格の消去・発行Tokenの失効。OAuthサーバー側失効は未検証）');
   return unknown && (status === EXIT.OK || status === EXIT.NEEDS_ACTION) ? EXIT.UNKNOWN : status;
