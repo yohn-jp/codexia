@@ -274,3 +274,26 @@ test('the public protocol is observed enabled only when the dedicated policy and
   assert.equal(protocolObserved({ existing: { ...apps } }), false);
   assert.equal(protocolObserved({ existing: { ...policy, ...Object.fromEntries(Object.entries(apps).slice(1)) } }), false);
 });
+
+test('doctor, plan and run judge the same preconditions, including credential storage, and write one machine-readable report', async () => {
+  const f = fixture(); const lines = [];
+  try {
+    const seams = { ...f.seams, checkCredentialStorage: () => ({ id: 'credential.tmpfs', status: 'MISSING', detail: 'XDG_RUNTIME_DIR 未設定', remedy: 'ログインし直す' }) };
+    for (const command of ['doctor', 'plan', 'run']) {
+      const out = []; const file = path.join(f.home, `diag-${command}.json`);
+      const status = await run([command, ...flags, '--service-home', f.home, '--diagnostics-file', file], seams, out);
+      assert.equal(status, 2, `${command}: ${out.join('')}`);
+      assert.match(out.join(''), /\[MISSING\] credential\.tmpfs/u, `${command} reports the credential storage`);
+      const report = JSON.parse(fs.readFileSync(file, 'utf8'));
+      assert.equal(report.format, 'codexia-bootstrap-diagnostics/v1');
+      assert.equal(report.state, 'NOT_RUN');
+      assert.equal(report.accepted, 'NOT_CHECKED');
+      const record = report.records.find(entry => entry.id === 'environment.credential.tmpfs');
+      assert.deepEqual([record.status, record.reason, record.next], ['FAILED', 'ENV_CREDENTIAL_TMPFS', 'ログインし直す']);
+    }
+    // a report is never written over an existing file
+    const file = path.join(f.home, 'diag-plan.json');
+    assert.equal(await run(['plan', ...flags, '--service-home', f.home, '--diagnostics-file', file], seams, lines), 2);
+    assert.match(lines.join(''), /診断レポートを書けない/u);
+  } finally { f.cleanup(); }
+});

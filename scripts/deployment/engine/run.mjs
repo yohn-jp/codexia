@@ -215,6 +215,7 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
   });
 
   const errors = {};
+  const failures = {};
   const done = phase => (kind, verdict) => (kind === 'after' ? (completed.has(phase) ? 'converged' : 'unknown') : verdict);
   const results = await runPhases(phases, {
     'host-config': {
@@ -290,7 +291,11 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
         await settle('backend', fresh);
       },
     },
-  }, (phase, error) => { errors[phase] = error?.message ?? String(error); });
+  }, (phase, error) => {
+    errors[phase] = error?.message ?? String(error);
+    // Only stable, non-secret failure facts leave the engine: the reason code and the failing Ansible task.
+    failures[phase] = { code: typeof error?.code === 'string' ? error.code : null, task: typeof error?.task === 'string' ? error.task : null };
+  });
   const verified = phases.every(phase => results[phase] === 'VERIFIED');
-  return { verdict: verified ? 'VERIFIED' : phases.some(phase => results[phase] === 'FAILED') ? 'FAILED' : 'UNKNOWN', phases: results, errors };
+  return { verdict: verified ? 'VERIFIED' : phases.some(phase => results[phase] === 'FAILED') ? 'FAILED' : 'UNKNOWN', phases: results, errors, failures };
 }

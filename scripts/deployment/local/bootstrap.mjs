@@ -19,6 +19,7 @@ import { CF_READ_SCOPES, CF_WRITE_SCOPES, createCloudflareSession } from './clou
 import { loadCfApproval, prepareCfRuntime } from './cf-runtime.mjs';
 import { checkCredentialStorage, createCredentialStore } from './credential-store.mjs';
 import { createLifecycle } from './lifecycle.mjs';
+import { createDiagnostics, writeReport } from './diagnostics.mjs';
 import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
 import { bootstrapInventoryInputs, checkEnvironment, isEnvironmentReady, localHostObserver, localInventory, readAuthSchemaQuery, serviceIdentity } from './environment.mjs';
 import { EXIT, NeedsAction, runLocalBootstrap } from './session.mjs';
@@ -35,7 +36,7 @@ const optionSpec = {
   'account-id': { type: 'string' }, 'zone-id': { type: 'string' },
   approve: { type: 'string', multiple: true }, 'allow-update': { type: 'string', multiple: true },
   'allow-rotate': { type: 'string', multiple: true }, 'allow-delete': { type: 'string', multiple: true },
-  'non-interactive': { type: 'boolean' }, 'enable-public-protocol': { type: 'boolean' }, 'window-minutes': { type: 'string' },
+  'non-interactive': { type: 'boolean' }, 'enable-public-protocol': { type: 'boolean' }, 'diagnostics-file': { type: 'string' }, 'window-minutes': { type: 'string' },
   'service-home': { type: 'string' }, 'state-dir': { type: 'string' }, 'socket-dir': { type: 'string' },
   help: { type: 'boolean', short: 'h' },
 };
@@ -49,6 +50,7 @@ export const usage = `使い方: node scripts/deployment/local/bootstrap.mjs <do
 R5のOwner登録開始: --owner-age-recipient <age公開鍵>（grantはこの受取人宛に暗号化される）
 R8（稼働中Backendを更新）: --prior-release-dir <dir>（または --prior-release-tag <tag>）で、稼働中imageの署名済みReleaseを渡す
 通常Backend稼働後（R6収束後）の外部MCP/OAuth公開: --enable-public-protocol（public-protocol-paths.jsonの限定pathだけ。別承認 public-protocol）
+機械可読の診断: --diagnostics-file <新規path>（版管理JSON。秘密を含まない。既存fileは上書きしない）
 非対話: --non-interactive --approve <gate>@<digest>（plan/対話実行で表示されるdigestに拘束。包括承認なし）`;
 
 const positive = (value, name) => {
@@ -104,6 +106,11 @@ const absentEdge = (origin, observation, now) => ({ observedAt: now.toISOString(
 export const defaultSeams = Object.freeze({ acquireBootstrapRelease, loadCfApproval, prepareCfRuntime, createCredentialStore, checkCredentialStorage, createTerminalApprover, runDeployment, createCloudflareSession, createCloudflareObserver,
   localHostObserver, localInventory, readAuthSchemaQuery, serviceIdentity, bootstrapInventoryInputs, prepareToolchain, checkEnvironment, createDeploymentEdge });
 
+/** One list of preconditions for doctor, plan and run (the credential storage is part of the environment, never a doctor-only check). */
+export async function environmentChecks(seam, options) {
+  return [...await seam.checkEnvironment(options), seam.checkCredentialStorage()];
+}
+
 export async function buildDeps({ command, values }, { ui, stdin = process.stdin, clock = () => new Date(), seams = {} }) {
   const seam = { ...defaultSeams, ...seams };
   const target = { repository: values.repository, repositoryId: positive(values['repository-id'], 'repository-id'), ownerId: positive(values['owner-id'], 'owner-id') };
@@ -113,6 +120,7 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
   const nonInteractive = values['non-interactive'] === true;
   const approve = nonInteractive ? createGrantApprover(parseGrants(values.approve), { notice: ui.notice }) : seam.createTerminalApprover({ input: stdin });
   const lifecycle = createLifecycle();
+  const diagnostics = createDiagnostics({ clock, command, target });
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'codexia-local-'));
   const cleanups = [() => fs.rmSync(scratch, { recursive: true, force: true })];
   let cloudflareSession = null; let runtime = null;
@@ -323,7 +331,9 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
   return {
     clock, ui: ui2, target, stateDirectory, windowMinutes: Number(values['window-minutes'] ?? 60),
     allow: { update: values['allow-update'] ?? [], rotate: values['allow-rotate'] ?? [], delete: values['allow-delete'] ?? [] },
-    checkEnvironment: () => seam.checkEnvironment({ repositoryRoot, serviceHome, stateDirectory, socketDirectory }),
+    // doctor, plan and run judge the same preconditions: the environment and the tmpfs-only credential storage.
+    checkEnvironment: () => environmentChecks(seam, { repositoryRoot, serviceHome, stateDirectory, socketDirectory }),
+    diagnostics,
     acquireRelease: async () => { const release = await acquireRelease(); cleanups.push(() => release.cleanup()); return release; },
     cloudflare, observeWorld, ports, lifecycle,
     get authSchemas() { return certifiedAuthSchemas(); },
@@ -367,15 +377,21 @@ export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
   try { cli = parseCli(argv); } catch (error) { ui.notice(`${error.message}\n${usage}`); return 2; }
   if (cli.values.help) { ui.notice(usage); return 0; }
   let deps;
+  // `doctor` without a target has no session: its own checks are recorded here, from the same typed results.
+  const standalone = createDiagnostics({ command: cli.command });
   const signalHandlers = [];
   const execute = async () => {
     try {
       if (cli.command === 'doctor' && !cli.values.repository) {
         const serviceHome = cli.values['service-home'] ?? os.homedir();
-        const checks = await checkEnvironment({ repositoryRoot, serviceHome, stateDirectory: cli.values['state-dir'] ?? path.join(serviceHome, '.local/state/codexia-deploy'),
+        const checks = await environmentChecks({ ...defaultSeams, ...seams }, { repositoryRoot, serviceHome, stateDirectory: cli.values['state-dir'] ?? path.join(serviceHome, '.local/state/codexia-deploy'),
           socketDirectory: cli.values['socket-dir'] ?? path.join(serviceHome, '.local/share/codexia-backup-postgres/socket') });
-        checks.push((seams.checkCredentialStorage ?? defaultSeams.checkCredentialStorage)());
-        for (const check of checks) ui.notice(`[${check.status}] ${check.id}: ${check.detail}${check.status === 'OK' || check.status === 'PENDING' ? '' : ` → ${check.remedy}`}`);
+        for (const check of checks) {
+          ui.notice(`[${check.status}] ${check.id}: ${check.detail}${check.status === 'OK' || check.status === 'PENDING' ? '' : ` → ${check.remedy}`}`);
+          standalone.record({ id: `environment.${check.id}`, stage: 'environment', status: { OK: 'VERIFIED', PENDING: 'NOT_RUN', MISSING: 'FAILED' }[check.status] ?? 'UNKNOWN',
+            reason: `ENV_${check.id.toUpperCase().replace(/[^A-Z0-9]+/gu, '_').replace(/^_+|_+$/gu, '')}`, detail: check.detail, expected: '前提条件を満たす', observed: check.status,
+            next: check.status === 'OK' || check.status === 'PENDING' ? null : check.remedy });
+        }
         return isEnvironmentReady(checks) ? 0 : 2;
       }
       deps = await buildDeps(cli, { ui, stdin: io.stdin, seams });
@@ -406,7 +422,18 @@ export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
   const status = await execute();
   for (const [name, handler] of signalHandlers) process.removeListener(name, handler);
   const complete = await deps?.dispose?.();
-  return complete === false && (status === EXIT.OK || status === EXIT.NEEDS_ACTION) ? EXIT.UNKNOWN : status;
+  const exit = complete === false && (status === EXIT.OK || status === EXIT.NEEDS_ACTION) ? EXIT.UNKNOWN : status;
+  const file = cli.values['diagnostics-file'];
+  if (file) {
+    try {
+      writeReport(file, (deps?.diagnostics ?? standalone).report({ exit, cleanup: complete === false ? 'UNKNOWN' : deps ? 'VERIFIED' : 'NOT_RUN' }));
+      ui.notice(`診断レポート: ${file}`);
+    } catch (error) {
+      ui.notice(`診断レポートを書けない（既存fileは上書きしない）: ${error.code ?? error.message}`);
+      return exit === EXIT.OK ? EXIT.FAILED : exit;
+    }
+  }
+  return exit;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
