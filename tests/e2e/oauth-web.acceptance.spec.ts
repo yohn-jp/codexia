@@ -96,8 +96,8 @@ test('Native iOS OAuth grant consent remains available with effect-only scopes',
       },
     );
     await page.getByRole('button', { name: '許可して続ける' }).click();
+    await expect.poll(() => continuation, { message: 'consent POST must resolve before native navigation', timeout: 15_000 }).not.toBeNull();
     const result = continuation as { url?: unknown } | null;
-    expect(result, 'consent POST must resolve before native navigation').not.toBeNull();
     if (!result) throw new Error('Consent POST did not complete');
     expect(typeof result.url).toBe('string');
     const callback = new URL(String(result.url));
