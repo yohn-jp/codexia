@@ -183,5 +183,6 @@
   "major": {
     "dependencyDashboardApproval": true
   },
-  "automergeStrategy": "merge-commit"
+  "automergeStrategy": "merge-commit",
+  "rebaseWhen": "behind-base-branch"
 }
