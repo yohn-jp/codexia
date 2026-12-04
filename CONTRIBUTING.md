@@ -13,6 +13,10 @@ For third-party dependencies, follow the [normative library selection policy](do
 
 Run `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test`, `pnpm build` and `pnpm audit:core`. Run test-source/safety type checks and the browser, integration or image checks appropriate to the changed paths; see [verification](docs/verification/VERIFICATION-REFERENCE.sdoc). Verification does not publish or deploy. Publication uses the [gated release workflow](docs/verification/OCI-RELEASE.sdoc).
 
+## 共通クラウド開発環境
+
+Claude Code CloudとCodex Cloudは、同一の `scripts/dev/setup.sh` を使用する。環境設定、キャッシュ復元、DB・ブラウザーの追加準備は [クラウド開発手順](docs/verification/CLOUD-DEVELOPMENT.sdoc) を参照する。
+
 ## Pull requests and commits
 
 Use the [pull request template](.github/PULL_REQUEST_TEMPLATE.md) for every PR. Keep its four headings in order and replace its guidance comments with concise, factual content. The body describes the **actual proposed changes and current evidence**, not just the original plan; update it as the diff or validation state changes.

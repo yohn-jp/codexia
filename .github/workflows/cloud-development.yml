@@ -1,0 +1,42 @@
+name: Cloud development setup
+on:
+  pull_request:
+    paths:
+      - 'scripts/dev/setup.sh'
+      - 'scripts/dev/setup.test.mjs'
+      - '.claude/settings.json'
+      - '.github/workflows/cloud-development.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cloud-development-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  setup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # Deliberately exercise the upgrade from an old Cloud image, not a new runtime pin.
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '22'
+      - name: Verify cold and warm real installation, shell propagation and frozen inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(node --version)" == v22.* ]]
+          export HOME="$RUNNER_TEMP/codexia-dev-home"
+          mkdir -p "$HOME"
+          export CLAUDE_ENV_FILE="$RUNNER_TEMP/claude-env"
+          bash -n scripts/dev/setup.sh
+          node --test scripts/dev/setup.test.mjs
+          time bash scripts/dev/setup.sh
+          bash -c 'source "$CLAUDE_ENV_FILE"; node --version; pnpm --version; pnpm exec tsc --version'
+          unset CLAUDE_ENV_FILE
+          time bash scripts/dev/setup.sh --persist-shell
+          bash -c 'source "$HOME/.bashrc"; node --version; pnpm --version; pnpm exec tsc --version'
+          git diff --exit-code -- package.json pnpm-lock.yaml pnpm-workspace.yaml
