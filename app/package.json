@@ -8,7 +8,7 @@
     "generate:http": "node scripts/generate-http.mjs",
     "check-generated:http": "pnpm run generate:http && node scripts/generate-http.mjs --check",
     "typecheck": "pnpm run generate:http && tsc -p tsconfig.json --noEmit",
-    "test": "pnpm run check-generated:http && node --import tsx --test 'src/**/*.test.{ts,tsx}'"
+    "test": "pnpm run check-generated:http && node --test scripts/orval-desktop-transformer.test.mjs && node --import tsx --test 'src/**/*.test.{ts,tsx}'"
   },
   "dependencies": {
     "@better-auth/oauth-provider": "catalog:production",
