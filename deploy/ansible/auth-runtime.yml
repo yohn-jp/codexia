@@ -59,7 +59,7 @@
       - codexia_auth_passkey_bootstrap_owner_id is not defined or codexia_auth_passkey_bootstrap_owner_id is match('^[a-zA-Z0-9._@:/|+-]+$')
       - codexia_auth_passkey_bootstrap_owner_email is not defined or codexia_auth_passkey_bootstrap_owner_email is match('^[!-~]+$')
       - codexia_auth_passkey_bootstrap_owner_name is not defined or codexia_auth_passkey_bootstrap_owner_name is match('^[!-~]+$')
-      - not (codexia_auth_registration_pending | default(false)) or codexia_oauth_owner_client_ids.split(',') | length == 2
+      - not (codexia_auth_registration_pending | default(false)) or codexia_oauth_owner_client_ids.split(',') | length == 1
       - codexia_oauth_owner_client_ids is string and codexia_oauth_owner_client_ids is match('^[a-zA-Z0-9._:/|+-]+(,[a-zA-Z0-9._:/|+-]+)*$')
       - codexia_api_audience is not defined or codexia_api_audience == codexia_public_origin + '/api'
     fail_msg: Better Auth provisioning requires explicit approval, the rootless Codexia account, protected secret files and validated public configuration.

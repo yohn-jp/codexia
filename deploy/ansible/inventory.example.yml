@@ -48,7 +48,7 @@ all:
         codexia_auth_registration_pending: true
         # After enrollment, set pending to false and use the returned internal ID.
         # codexia_oauth_owner_subject: enrolled-owner-id
-        codexia_oauth_owner_client_ids: codexia-web,codexia-ios
+        codexia_oauth_owner_client_ids: codexia-ios
         # Optional after owner enrollment, for separately registered MCP clients.
         # codexia_oauth_mcp_client_ids: approved-mcp-client
         # codexia_oauth_mcp_project_assignments:
