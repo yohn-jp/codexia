@@ -108,7 +108,7 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
     if (mode === 'bootstrap') {
       const route = input.bootstrapMode ?? 'bootstrap';
       if (route !== 'bootstrap') {
-        // R5 owner enrollment: the certified setup image and the certified public OAuth contract must match the live edge.
+        // R5 owner enrollment: the certified setup image and the certified product contract must match the live edge.
         assert.equal(fresh.host.database?.setupImage, admitted.certificate.image, 'Owner setup must use the certified installation image');
         ownerSetupFrontendBindings(candidateFrontend.identity, fresh.edge.origin);
         // Owner setup opens enrollment only behind the certified canonical Frontend that the earlier R5 operation published.
@@ -231,7 +231,7 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
         const extraVarsFile = path.join(directory, 'vars.json');
         assert.match(request.ownerSetup?.ageRecipient ?? '', /^age1[0-9a-z]+$/u, 'The Owner handoff recipient (age public key) is required');
         // Same inputs as the protected Actions `owner-setup` operation: exact-plan checkpoint, secret identities and the certified
-        // public OAuth contract. Only the encrypted handoff for the named recipient is produced; the grant never reaches Ansible.
+        // iOS owner client contract. Only the encrypted handoff for the named recipient is produced; the grant never reaches Ansible.
         fs.writeFileSync(extraVarsFile, JSON.stringify({
           codexia_owner_setup_operation: 'owner-setup', codexia_owner_setup_approved: true, codexia_owner_setup_edge_approved: true,
           codexia_owner_setup_age_recipient: request.ownerSetup.ageRecipient, codexia_auth_bootstrap_image: admitted.certificate.image,

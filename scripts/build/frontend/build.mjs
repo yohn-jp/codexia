@@ -42,14 +42,14 @@ async function main() {
   }
   await writeFile(
     path.join(root, 'app/dist/desktop/update-identity.json'),
-    JSON.stringify({
+    `${JSON.stringify({
       format: 'codexia-frontend-identity/v1',
       version,
       sourceSha,
       profile: profileName,
       apiEpoch,
       ...(deploymentConfigIdentity === undefined ? {} : { deploymentConfigIdentity, deploymentConfigMode }),
-    }) + '\n',
+    })}\n`,
   );
 }
 

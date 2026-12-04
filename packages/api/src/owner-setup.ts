@@ -82,7 +82,7 @@ export function createOwnerSetupApp(config: BetterAuthRuntimeConfig, trustedPubl
     config.passkeyBootstrap ||
     config.oidcIssuer ||
     config.mcpClientIds?.length ||
-    (config.apiAudience && config.apiAudience !== origin.origin + '/api') ||
+    (config.apiAudience && config.apiAudience !== `${origin.origin}/api`) ||
     (config.passkeyRpId && config.passkeyRpId !== origin.hostname)
   ) {
     throw new Error('Setup requires the production origin, no existing owner, and distinct preapproved iOS and introspection clients');
@@ -215,9 +215,9 @@ export function createOwnerSetupApp(config: BetterAuthRuntimeConfig, trustedPubl
       return;
     }
     const validationCode =
-      request.url === OWNER_SETUP_PATH + '/authorize'
+      request.url === `${OWNER_SETUP_PATH}/authorize`
         ? 'SETUP_KEY_INVALID'
-        : request.url === OWNER_SETUP_PATH + '/profile'
+        : request.url === `${OWNER_SETUP_PATH}/profile`
           ? 'SETUP_PROFILE_INVALID'
           : 'SETUP_REQUEST_INVALID';
     void reply.code(status).send({ code: status === 503 ? 'SETUP_UNAVAILABLE' : validationCode });
@@ -255,8 +255,8 @@ export function createOwnerSetupApp(config: BetterAuthRuntimeConfig, trustedPubl
   });
 
   app.get(
-    OWNER_SETUP_PATH + '/status',
-    { exposeHeadRoute: false, schema: setupRouteSchema('GET', OWNER_SETUP_PATH + '/status') },
+    `${OWNER_SETUP_PATH}/status`,
+    { exposeHeadRoute: false, schema: setupRouteSchema('GET', `${OWNER_SETUP_PATH}/status`) },
     async (request, reply) => {
       if (request.headers.authorization || (request.headers.origin && request.headers.origin !== origin.origin)) {
         return reply.code(403).send({ code: 'SETUP_SAME_ORIGIN_REQUIRED' });
@@ -301,9 +301,9 @@ export function createOwnerSetupApp(config: BetterAuthRuntimeConfig, trustedPubl
     });
 
     setup.post(
-      OWNER_SETUP_PATH + '/authorize',
+      `${OWNER_SETUP_PATH}/authorize`,
       {
-        schema: setupRouteSchema('POST', OWNER_SETUP_PATH + '/authorize'),
+        schema: setupRouteSchema('POST', `${OWNER_SETUP_PATH}/authorize`),
         async onRequest(_request, reply) {
           if (!withinAdmissionWindow()) {
             return reply.header('Retry-After', String(RATE_LIMIT_SECONDS)).code(429).send({ code: 'SETUP_RATE_LIMIT' });
@@ -320,8 +320,8 @@ export function createOwnerSetupApp(config: BetterAuthRuntimeConfig, trustedPubl
     );
 
     setup.post(
-      OWNER_SETUP_PATH + '/profile',
-      { schema: setupRouteSchema('POST', OWNER_SETUP_PATH + '/profile') },
+      `${OWNER_SETUP_PATH}/profile`,
+      { schema: setupRouteSchema('POST', `${OWNER_SETUP_PATH}/profile`) },
       async (request, reply) => {
         const tx = await readTransaction(request.headers[CONTEXT_HEADER]);
         if (!tx || tx.profile) return reply.code(403).send({ code: 'SETUP_TRANSACTION_INVALID' });
@@ -384,8 +384,8 @@ export function createOwnerSetupApp(config: BetterAuthRuntimeConfig, trustedPubl
     });
 
     setup.post(
-      OWNER_SETUP_PATH + '/complete',
-      { schema: setupRouteSchema('POST', OWNER_SETUP_PATH + '/complete') },
+      `${OWNER_SETUP_PATH}/complete`,
+      { schema: setupRouteSchema('POST', `${OWNER_SETUP_PATH}/complete`) },
       async (request, reply) => {
         const tx = await readTransaction(request.headers[CONTEXT_HEADER]);
         const state = await readOwnerSetup(auth.pool);

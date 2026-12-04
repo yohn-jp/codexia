@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import {
-  requestApi,
-  requestApiNoContent,
-} from './api-transport.js';
+import { requestApi, requestApiNoContent } from './api-transport.js';
 import { jobEventsGet } from './generated/http/client.js';
 
 test('API transport preserves RequestInit and uses same-origin cookies without bearer auth', async () => {

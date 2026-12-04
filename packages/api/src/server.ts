@@ -624,7 +624,8 @@ export function createServer(options: ApiServerOptions, profileStartup = false):
   if (!options.persistence) throw new Error('PostgreSQL persistence is required for Codexia authoring');
   if (!options.betterAuth) throw new Error('Standalone authentication requires Better Auth');
   if (
-    options.oauthOwner && options.oauthMcp &&
+    options.oauthOwner &&
+    options.oauthMcp &&
     (options.oauthOwner.issuer !== options.oauthMcp.issuer ||
       options.oauthOwner.audience !== options.oauthMcp.audience ||
       options.oauthOwner.introspectAccessToken !== options.oauthMcp.introspectAccessToken)
@@ -1724,7 +1725,7 @@ export function createServer(options: ApiServerOptions, profileStartup = false):
     }
     markdownLines.push('---', '', ...(text.trimEnd() ? [text.trimEnd(), ''] : []));
     for (const attachment of attachments) {
-      const label = attachment.filename.replace(/\p{Cc}/gu, ' ').replace(/[\\\[\]*_`~<>|&]/gu, '\\$&');
+      const label = attachment.filename.replace(/\p{Cc}/gu, ' ').replace(/[\\[\]*_`~<>|&]/gu, '\\$&');
       const destination = attachment.path.replaceAll('(', '%28').replaceAll(')', '%29');
       markdownLines.push(`${attachment.mimeType.startsWith('image/') ? '!' : ''}[${label}](${destination})`, '');
     }
@@ -1859,7 +1860,7 @@ export function createServer(options: ApiServerOptions, profileStartup = false):
       const header =
         mcpStreamableRoute && oauthMcpMetadataUrl
           ? mcpChallenge(oauthMcpMetadataUrl)
-          : 'Bearer realm="codexia"' + (invalidToken ? ', error="invalid_token"' : '');
+          : `Bearer realm="codexia"${invalidToken ? ', error="invalid_token"' : ''}`;
       response.setHeader('WWW-Authenticate', header);
     };
     const rejectOAuth = (error: unknown): never => {
@@ -1874,12 +1875,12 @@ export function createServer(options: ApiServerOptions, profileStartup = false):
     let sessionOwnerId: string | undefined;
     // Cookie credentials can only establish an author principal on author API routes.
     const auth = options.betterAuth;
-    if (needsAuth && auth && request.headers.cookie && await auth.hasSessionCookie(request.headers.cookie)) {
+    if (needsAuth && auth && request.headers.cookie && (await auth.hasSessionCookie(request.headers.cookie))) {
       if (authHeader !== undefined) {
         throw httpFailure(403, 'AMBIGUOUS_CREDENTIALS', 'Send only one authentication credential');
       }
       if (policy === 'api' || policy === 'persistence') {
-        let session;
+        let session: Awaited<ReturnType<typeof auth.checkOwnerSession>>;
         try {
           session = await auth.checkOwnerSession(auth.toHeaders(request.headers), { write: !isRead, fresh: false });
         } catch {
@@ -2968,7 +2969,7 @@ export function createServer(options: ApiServerOptions, profileStartup = false):
       generateSignal.throwIfAborted();
       context.response.statusCode = 200;
       context.response.setHeader('Content-Type', 'application/zip');
-      context.response.setHeader('Content-Disposition', 'attachment; filename="codexia-work-' + projectId + '.zip"');
+      context.response.setHeader('Content-Disposition', `attachment; filename="codexia-work-${projectId}.zip"`);
       context.response.setHeader('Content-Length', archive.bytes);
       context.response.setHeader('Cache-Control', 'private, no-store, no-transform');
       const sendSignal = AbortSignal.any([context.signal, AbortSignal.timeout(OPEN_WORK_EXPORT_SEND_MS)]);

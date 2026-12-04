@@ -66,7 +66,7 @@ export function parseCli(argv, env = {}) {
 /** Fixed catalog identities of the certified source (the checkout equals the signed main, verified clean). */
 const certifiedAuthSchemas = () => {
   const text = fs.readFileSync(path.join(repositoryRoot, 'packages/api/src/auth-schema.ts'), 'utf8');
-  const values = [...text.matchAll(/^const EXPECTED_(?:SETUP_)?AUTH_SCHEMA = "(sha256:[a-f0-9]{64})";$/gmu)].map(match => match[1]);
+  const values = [...text.matchAll(/^const EXPECTED_(?:SETUP_)?AUTH_SCHEMA = (['"])(sha256:[a-f0-9]{64})\1;$/gmu)].map(match => match[2]);
   assert.ok(values.length > 0 && new Set(values).size === values.length, 'Certified auth schema identity not found');
   return values;
 };

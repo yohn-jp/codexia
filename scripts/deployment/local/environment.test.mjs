@@ -255,6 +255,12 @@ describe('service identity and bootstrap inventory', () => {
     fs.chmodSync(dir, 0o700);
     try {
       const inputs = bootstrapInventoryInputs({ origin: 'https://example.test' });
+      assert.deepEqual(inputs.variables, {
+        codexia_public_origin: 'https://example.test',
+        codexia_api_audience: 'https://example.test/api',
+        codexia_oauth_introspection_client_id: 'codexia-resource-server',
+        codexia_oauth_owner_client_ids: 'codexia-ios',
+      });
       const file = localInventory({ scratch: dir, target: { repository: 'o/r', repositoryId: 1, ownerId: 2 },
         ...serviceIdentity({ userInfo: () => info, readGroups: () => group }), stage: 'bootstrap', ...inputs, name: 'inventory-bootstrap-1.yml' });
       const text = fs.readFileSync(file, 'utf8');

@@ -100,8 +100,8 @@ async function certifiedAuthSchemas(sourceSha) {
   const { stdout: contract } = await run('git', ['show', sourceSha + ':packages/api/src/auth-schema.ts'], { timeout: 60_000 });
   // Extract fixed catalog identities from certified source. Never execute older
   // source code on the credentialed runner.
-  const values = [...contract.matchAll(/^const EXPECTED_(?:SETUP_)?AUTH_SCHEMA = "(sha256:[a-f0-9]{64})";$/gm)]
-    .map(match => match[1]);
+  const values = [...contract.matchAll(/^const EXPECTED_(?:SETUP_)?AUTH_SCHEMA = (['"])(sha256:[a-f0-9]{64})\1;$/gmu)]
+    .map(match => match[2]);
   assert.ok(values.length > 0 && new Set(values).size === values.length, 'Certified auth schema identity not found');
   return values;
 }
