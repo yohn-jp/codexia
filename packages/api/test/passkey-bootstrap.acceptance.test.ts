@@ -1296,7 +1296,11 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
     );
     assert.deepEqual(completed, { status: 200, body: { state: 'owner-enrolled', clientsReady: true, sessionConfirmed: true } });
     assert.equal(await app.prepareActivation(), enrolledId);
-    assert.equal((await authPool.query('SELECT 1 FROM "oauthClient"')).rowCount, 3);
+    // Exactly the iOS owner client and the Introspection client are registered; no Desktop OAuth client exists.
+    assert.deepEqual(
+      (await authPool.query<{ clientId: string }>('SELECT "clientId" FROM "oauthClient" ORDER BY "clientId"')).rows.map(row => row.clientId),
+      [config.oauthIntrospectionClientId, ...config.ownerClientIds].sort(),
+    );
     assert.equal(
       (
         await app.inject({
@@ -1317,7 +1321,6 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
       CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID: config.oauthIntrospectionClientId,
       CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET: config.oauthIntrospectionClientSecret,
       CODEXIA_OAUTH_OWNER_CLIENT_IDS: config.ownerClientIds.join(','),
-      CODEXIA_OWNER_SETUP_WEB_REDIRECT_URIS: 'https://codexia.example.test/desktop/',
     });
     assert.notEqual(rejectedIssuance.status, 0, 'a protected first-issue request fails when no grant can be issued');
     assert.equal(rejectedIssuance.stdout, '', 'a failed issuance has no handoff document');
@@ -1341,7 +1344,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
     const signedIn = await authenticatePasskey(winningPage, credential.rows[0]!.credentialID);
     assert.equal(signedIn.verifyStatus, 200, signedIn.verifyCode);
     assert.equal(signedIn.credentialId, credential.rows[0]?.credentialID);
-    assert.deepEqual(await active.runtime.checkOwnerSession(await sessionHeaders()), { status: 200 });
+    assert.deepEqual(await active.runtime.checkOwnerSession(await sessionHeaders()), { status: 200, ownerId: enrolledId });
     assert.equal((await database.query<{ identity: string }>(databaseIdentitySql)).rows[0]?.identity, databaseIdentity);
     assert.deepEqual(await inspectFreshPostgresSchema(databaseUrl), applicationCheckpoint);
   });
