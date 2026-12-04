@@ -302,6 +302,8 @@ test('bundled dashboard renders measured telemetry and copies source-bound diagn
     'analysis.mjs': 'text/javascript',
     'collection.mjs': 'text/javascript',
     'diagnostics.mjs': 'text/javascript',
+    'pr-cost.mjs': 'text/javascript',
+    'performance-regression.mjs': 'text/javascript',
     'timing.mjs': 'text/javascript',
     'contract.mjs': 'text/javascript',
     'job-name.mjs': 'text/javascript',
@@ -392,6 +394,9 @@ test('bundled dashboard renders measured telemetry and copies source-bound diagn
   const timeline = page.getByRole('region', { name: 'Job timeline' });
   await timeline.getByText('browser-core-ui-v1', { exact: false }).first().waitFor();
   assert.equal(await page.locator('#selection-result').textContent(), 'success');
+  assert.match(await page.locator('#pr-cost-summary').textContent(), /1 HEAD \/ 1 Workflow/u);
+  assert.match(await page.locator('#pr-cost-runner').textContent(), /Runner時間の下限/u);
+  assert.match(await page.locator('#performance-comparison').textContent(), /比較条件を確認できません|過去の観測が不足/u);
   assert.match(await page.locator('#selection-bottleneck').textContent(), /browser-core-ui-v1/u);
   assert.equal(await page.getByRole('link', { name: '最新Verifyを開く' }).count(), 1);
   const stepsRegion = page.locator('.table-scroll');

@@ -49,6 +49,10 @@ Collector: [collect.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci
 4. Historical comparison and diagnostic JSON use only revisions whose job/step metadata has actually been fetched. A revision without an observed Verify remains selectable, but is not a successful Verify comparison sample. Unloaded revisions have unknown timing, not zero.
 5. The browser fetches only public run/job/step metadata. No downloaded logs, tokens, artifacts or executable PR code. An API rate-limit or pagination failure retains already enumerated revisions but must not certify a complete history. The UI's full-history control means **attempt to enumerate all GitHub API-accessible history**, not a guarantee that every historical PR commit or expired run exists in the API.
 
+**複数HEADのPR負荷:** 選択中PRの各HEADに属する公開Workflow実行は、inventory上で重複するrun IDを排除して数える。HEAD数、Workflow数、success/failure/cancelled/in_progressを集約する。Runner秒は実際に取得したjob/step記録だけを加算し、未取得のrunは明示的に未観測とする。キャンセル数からRunnerコストを外挿しない。選択中のHEADだけのwall-clockと、PR全HEADの累積負荷を混同しない。集計は読み取り専用で、既存のPR選択・実行証拠の認定を変更しない。
+
+**性能比較:** 既存の診断JSONで行うJob名集合一致は候補比較に過ぎない。異なるsourceに対するselected task、runner class、cache state、toolchainが確認できない場合は厳密な性能回帰判定を出さず、比較不能な理由を表示する。同一条件3件以上が確認できる場合に限り中央値・ばらつきと実測増減を観測上の警告として示し、GitHub Hosted Runnerの単回測定では必須CIを落とさない。認定済みの不変条件違反だけを既存の決定論的契約テストで拒否する。
+
 The selected revision can be shared through `?pr=<number>&sha=<executed-sha>` while GitHub still exposes its run. A direct link scans subsequent inventory pages until that revision is found or the available API history is exhausted. Each workflow links to its recorded run. Expanding a job shows its recorded steps, including steps with unavailable timing.
 <<<
 
