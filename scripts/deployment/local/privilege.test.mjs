@@ -171,8 +171,9 @@ sys.exit(0)
     def launch(_args, **kwargs):
         return subprocess.Popen([sys.executable, "-I", "-c", code],
                                 env=kwargs["env"], pass_fds=kwargs["pass_fds"])
-    def confirm(_stage, _child, _stopping):
+    def confirm(_stage, child, _stopping):
         os.kill(os.getpid(), signal.SIGTERM)
+        child.wait(timeout=2)  # The pipe is already closed when the refusal is sent.
         return True
     assert m["supervise"]([], lease, launch=launch, confirm=confirm) == 130
     assert not policy.exists()
