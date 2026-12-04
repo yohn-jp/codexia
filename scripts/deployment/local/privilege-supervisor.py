@@ -160,6 +160,17 @@ def supervise(args, lease, *, launch=subprocess.Popen, confirm=approve):
         res_r = None
         used = set()
         timed_out = False
+        denied = False
+
+        def respond(value):
+            # A child that exits after receiving the graceful-stop signal may close the response
+            # pipe before the parent can return its refusal. That is not a lease cleanup failure.
+            try:
+                os.write(res_w, value)
+            except BrokenPipeError:
+                if value != b"N" or child.poll() is None:
+                    raise
+
         while child.poll() is None:
             if lease.identity is not None and lease.expired():
                 lease.release()
@@ -177,17 +188,21 @@ def supervise(args, lease, *, launch=subprocess.Popen, confirm=approve):
                 if confirm(STAGES[request], child, lambda: stopped) and child.poll() is None and not stopped:
                     lease.acquire()
                     print(f"sudo lease: {STAGES[request]} 有効期限 {datetime.datetime.fromtimestamp(lease.expires, datetime.timezone.utc).isoformat()}", file=sys.stderr, flush=True)
-                    os.write(res_w, b"Y")
+                    respond(b"Y")
                 else:
-                    os.write(res_w, b"N")
+                    denied = True
+                    respond(b"N")
             elif request == b"R" and timed_out:
-                os.write(res_w, b"N")
+                denied = True
+                respond(b"N")
             elif request == b"R" and lease.identity is not None:
                 elapsed = TTL_SECONDS - (lease.deadline - lease.monotonic())
                 within = lease.release()
                 print(f"sudo lease: 撤去確認済み（{elapsed:.1f}秒、期限内={within}）", file=sys.stderr, flush=True)
                 timed_out = not within
-                os.write(res_w, b"Y" if within else b"N")
+                if not within:
+                    denied = True
+                respond(b"Y" if within else b"N")
             else:
                 raise RuntimeError("不正な sudo lease 要求")
         if child.poll() is None:
@@ -195,7 +210,7 @@ def supervise(args, lease, *, launch=subprocess.Popen, confirm=approve):
             child.send_signal(signal.SIGTERM)
             raise RuntimeError("sudo lease 経路が切断")
         status = child.returncode if child.returncode >= 0 else 128 - child.returncode
-        if status == 0 and (timed_out or lease.identity is not None):
+        if status == 0 and (timed_out or denied or lease.identity is not None):
             print("sudo lease: 完了未確認", file=sys.stderr)
             status = 3
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
