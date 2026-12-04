@@ -131,6 +131,7 @@ export function dependencyInventory() {
         }
         const decisions = rules.filter((rule) => matchesRule(rule, name));
         const blocked = decisions.some((rule) => rule.enabled === false);
+        const approvalRequired = decisions.some((rule) => rule.dependencyDashboardApproval === true);
         const constrained = decisions.some((rule) => rule.allowedVersions);
         entries.push({
           package: name,
@@ -138,8 +139,8 @@ export function dependencyInventory() {
           kind,
           declaration: declared,
           version,
-          adoption: blocked ? "restricted" : constrained ? "version-constrained" : "latest-supported-stable-after-acceptance",
-          reason: blocked || constrained ? decisions.map((rule) => rule.description).join("; ") : "DOC-ARCHITECTURE-DEPENDENCY-POLICY"
+          adoption: blocked ? "restricted" : approvalRequired ? "approval-required" : constrained ? "version-constrained" : "latest-supported-stable-after-acceptance",
+          reason: blocked || approvalRequired || constrained ? decisions.map((rule) => rule.description).join("; ") : "DOC-ARCHITECTURE-DEPENDENCY-POLICY"
         });
       }
     }
