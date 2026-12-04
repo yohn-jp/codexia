@@ -67,6 +67,41 @@ if ! CI=true pnpm install --frozen-lockfile --prefer-offline --prod=false --repo
   tail -n 25 "$log" >&2
   exit 1
 fi
+# RTK OSS is an optional developer tool, never a prerequisite for a frozen install.
+# Pin the upstream release checksum manifest itself (GitHub release asset SHA-256).
+rtk_version=1.3.0
+rtk_checksums_sha256=d64c824f3afc7d0bcf357dab5dfb55703ec6a53b4b556358d96cea0044504e8d
+case "$arch" in
+  x64) rtk_target=x86_64-unknown-linux-musl ;;
+  arm64) rtk_target=aarch64-unknown-linux-gnu ;;
+esac
+rtk_dir="$base/rtk-oss-$rtk_version-$rtk_target"
+export RTK_TELEMETRY=off
+install_rtk() (
+  # Explicit error propagation: this subshell is called in a conditional.
+  local tmp archive url
+  if [[ -x "$rtk_dir/rtk" && "$("$rtk_dir/rtk" --version 2>/dev/null)" == "rtk $rtk_version" ]]; then
+    return 0
+  fi
+  tmp="$(mktemp -d "$base/.rtk.XXXXXX")" || return 1
+  trap 'rm -rf -- "$tmp"' EXIT
+  archive="rtk-oss-$rtk_target.tar.gz"
+  url="https://github.com/rtk-ai/rtk/releases/download/v$rtk_version"
+  curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 20 "$url/checksums.txt" -o "$tmp/checksums.txt" || return 1
+  (cd "$tmp"; printf '%s  checksums.txt\n' "$rtk_checksums_sha256" | sha256sum --check --status) || return 1
+  curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 30 "$url/$archive" -o "$tmp/$archive" || return 1
+  (cd "$tmp"; awk -v name="$archive" '$2 == name && length($1) == 64 && $1 !~ /[^a-f0-9]/ { print; count++ } END { if (count != 1) exit 1 }' checksums.txt > checksum && sha256sum --check --status checksum && tar -xOzf "$archive" rtk > rtk) || return 1
+  chmod 700 "$tmp/rtk" || return 1
+  [[ "$("$tmp/rtk" --version)" == "rtk $rtk_version" ]] || return 1
+  mkdir -p "$rtk_dir" && mv -T "$tmp/rtk" "$rtk_dir/rtk" || return 1
+)
+rtk_status=unavailable
+if install_rtk; then
+  export PATH="$rtk_dir:$PATH"
+  rtk_status="$rtk_version"
+else
+  echo 'SETUP_RTK_UNAVAILABLE: optional RTK OSS could not be verified or installed; use raw commands' >&2
+fi
 # Publish only after the checked-out workspace was installed successfully.
 envfile="$base/env.sh"
 tmp="$(mktemp "$base/.env.XXXXXX")"
@@ -76,6 +111,10 @@ trap 'rm -f -- "$tmp"' EXIT
   printf 'export COREPACK_HOME=%q\n' "$COREPACK_HOME"
   printf 'export NODE_USE_ENV_PROXY=1\n'
   printf 'export CODEXIA_CLOUD_STATE_DIR=%q\n' "$CODEXIA_CLOUD_STATE_DIR"
+  printf 'export RTK_TELEMETRY=off\n'
+  if [[ "$rtk_status" != unavailable ]]; then
+    printf 'case ":$PATH:" in *:%q:*) ;; *) export PATH=%q:"$PATH" ;; esac\n' "$rtk_dir" "$rtk_dir"
+  fi
 } >"$tmp"
 mv -T "$tmp" "$envfile"
 trap - EXIT
@@ -101,4 +140,4 @@ if [[ -n "${CLAUDE_ENV_FILE:-}" ]]; then
   line='source "$HOME/.local/share/codexia-dev/env.sh"'
   grep -Fxq "$line" "$CLAUDE_ENV_FILE" 2>/dev/null || printf '%s\n' "$line" >>"$CLAUDE_ENV_FILE"
 fi
-printf 'CODEXIA_DEV_READY Node=%s pnpm=%s elapsed=%ss\n' "$(node --version)" "$(pnpm --version)" "$((SECONDS-started))"
+printf 'CODEXIA_DEV_READY Node=%s pnpm=%s RTK=%s elapsed=%ss\n' "$(node --version)" "$(pnpm --version)" "$rtk_status" "$((SECONDS-started))"
