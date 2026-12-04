@@ -21,6 +21,7 @@ function fixture(t) {
   write(join(repo, 'pnpm-lock.yaml'), 'lockfile fixture\n');
   const script = join(repo, 'scripts/dev/setup.sh');
   copyFileSync(new URL('setup.sh', import.meta.url), script);
+  copyFileSync(new URL('exec.sh', import.meta.url), join(repo, 'scripts/dev/exec.sh'));
   const trace = join(root, 'trace');
   const env = { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, FIXTURE_DIST: dist, FIXTURE_TRACE: trace, FIXTURE_NODE: process.execPath };
   delete env.CLAUDE_ENV_FILE;
@@ -63,6 +64,12 @@ test('cold Node 22 setup, warm cache, lock refresh and new-shell environment', {
   f.write(rc, 'return 0\n');
   const options = { CLAUDE_ENV_FILE: hook };
   successful(f.run(options, ['--persist-shell']));
+  // A fresh cloud tool subprocess may inherit a stale Node/pnpm PATH; the entry explicitly activates the pin.
+  const verified = spawnSync('bash', [join(f.repo, 'scripts/dev/exec.sh'), 'pnpm', '--version'], {
+    cwd: f.repo, env: { ...f.env, ...options }, encoding: 'utf8',
+  });
+  successful(verified);
+  assert.equal(verified.stdout, '12.1.2\n');
   const first = readFileSync(f.trace, 'utf8');
   assert.equal(first.match(/^download /gm)?.length, 4);
   assert.match(first, /download rtk-oss-/);
@@ -123,4 +130,13 @@ test('unavailable or corrupt RTK does not block the core setup or publish RTK on
   result = f.run();
   successful(result);
   assert.match(result.stdout, /RTK=1\.3\.0/);
+});
+
+test('cloud command entry rejects a missing prepared environment rather than falling back to host pnpm', { skip: process.platform !== 'linux' }, (t) => {
+  const f = fixture(t);
+  const result = spawnSync('bash', [join(f.repo, 'scripts/dev/exec.sh'), 'pnpm', '--version'], {
+    cwd: f.repo, env: f.env, encoding: 'utf8',
+  });
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /CODEXIA_DEV_NOT_READY/u);
 });
