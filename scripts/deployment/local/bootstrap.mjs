@@ -35,7 +35,7 @@ const optionSpec = {
   'account-id': { type: 'string' }, 'zone-id': { type: 'string' },
   approve: { type: 'string', multiple: true }, 'allow-update': { type: 'string', multiple: true },
   'allow-rotate': { type: 'string', multiple: true }, 'allow-delete': { type: 'string', multiple: true },
-  'non-interactive': { type: 'boolean' }, 'window-minutes': { type: 'string' },
+  'non-interactive': { type: 'boolean' }, 'enable-public-protocol': { type: 'boolean' }, 'window-minutes': { type: 'string' },
   'service-home': { type: 'string' }, 'state-dir': { type: 'string' }, 'socket-dir': { type: 'string' },
   help: { type: 'boolean', short: 'h' },
 };
@@ -48,6 +48,7 @@ export const usage = `使い方: node scripts/deployment/local/bootstrap.mjs <do
                 --public-origin <https-origin> --management-hostname <host> --author-policy-id <uuid> --team-name <name>
 R5のOwner登録開始: --owner-age-recipient <age公開鍵>（grantはこの受取人宛に暗号化される）
 R8（稼働中Backendを更新）: --prior-release-dir <dir>（または --prior-release-tag <tag>）で、稼働中imageの署名済みReleaseを渡す
+通常Backend稼働後（R6収束後）の外部MCP/OAuth公開: --enable-public-protocol（public-protocol-paths.jsonの限定pathだけ。別承認 public-protocol）
 非対話: --non-interactive --approve <gate>@<digest>（plan/対話実行で表示されるdigestに拘束。包括承認なし）`;
 
 const positive = (value, name) => {
@@ -80,6 +81,18 @@ const connectorPin = () => {
   return { version, sha256: binarySha, unitSha256: sha(fs.readFileSync(path.join(repositoryRoot, 'deploy/systemd/codexia-cloudflared.service'))) };
 };
 const PROBE_PURPOSES = ['probe'];
+const PROTOCOL_POLICY = 'cloudflare_zero_trust_access_policy.public_protocol';
+const protocolPaths = () => Object.values(JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'deploy/cloudflare/public-protocol-paths.json'), 'utf8'))).map(item => item.path).sort();
+/**
+ * Whether the approved public-protocol transition has happened, from the real resources: the dedicated Bypass policy and
+ * every protocol Application exist. A partial set is never read as either state; it is stopped unless the transition is requested.
+ */
+export function protocolObserved(observation) {
+  const declared = 1 + Object.keys(JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'deploy/cloudflare/public-protocol-paths.json'), 'utf8'))).length;
+  const found = Object.keys(observation.existing).filter(address => address === PROTOCOL_POLICY ||
+    address.startsWith('cloudflare_zero_trust_access_application.public_protocol[')).length;
+  return found === declared;
+}
 const sha = value => createHash('sha256').update(value).digest('hex');
 
 /** Absent-edge evidence: nothing is deployed in Cloudflare yet, so only the observed inventory binds the plan. */
@@ -104,7 +117,7 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
   const cleanups = [() => fs.rmSync(scratch, { recursive: true, force: true })];
   let cloudflareSession = null; let runtime = null;
   const issued = new Map();
-  const state = { prior: null, release: null, selection: null, observer: null, edgeOptions: null, toolchain: null, probe: null };
+  const state = { prior: null, release: null, selection: null, observer: null, edgeOptions: null, toolchain: null, probe: null, protocolEnabled: false, protocolRequested: false };
   const ui2 = { notice: ui.notice, approve: request => lifecycle.guard(() => approve(request)) };
 
   // cf preparation is side-effect free until login: a stop request kills its child and removes everything it created.
@@ -157,7 +170,9 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
   const variables = () => ({ repository_id: String(target.repositoryId), team_name: values['team-name'], product_hostname: state.origin.hostname,
     management_hostname: values['management-hostname'], author_policy_id: values['author-policy-id'],
     // The local first run issues the probe Service Token so the public path can be observed without any manual credential.
-    service_token_purposes: JSON.stringify(PROBE_PURPOSES) });
+    service_token_purposes: JSON.stringify(PROBE_PURPOSES),
+    // The desired value follows the approved transition: requested for it, otherwise what the real resources show (never silently reverted).
+    public_protocol_enabled: String(state.protocolEnabled || state.protocolRequested) });
   const observerFor = token => seam.createCloudflareObserver({ token, contract: loadContract(), hcl: { directory: hclDirectory },
     variables: { repository_id: target.repositoryId, author_policy_id: values['author-policy-id'], product_hostname: state.origin.hostname,
       management_hostname: values['management-hostname'], tunnel_name: 'codexia', worker_name: 'codexia-frontend', service_token_purposes: PROBE_PURPOSES } });
@@ -212,6 +227,7 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
     const host = await hostObserver();
     const observer = observerFor(await cloudflare.token('observation'));
     const observation = await observer.observe(state.selection);
+    state.protocolEnabled = protocolObserved(observation);
     const tunnel = observation.existing['cloudflare_zero_trust_tunnel_cloudflared.codexia'];
     if (!tunnel) return { ...host, edge: absentEdge(state.origin.origin, observation, clock()) };
     // The Tunnel exists but the probe credential cannot be read (State not yet established, or no stored probe). The Worker
@@ -228,7 +244,7 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
       const unprobed = seam.createDeploymentEdge({ origin: state.origin.origin, ...state.selection, tunnelId: tunnel, repositoryId: target.repositoryId,
         authorPolicyId: values['author-policy-id'], ciPolicyId: observation.existing['cloudflare_zero_trust_access_policy.probe'],
         sshHostname: values['management-hostname'], sshPolicyId: observation.existing['cloudflare_zero_trust_access_policy.ssh'],
-        tunnelTeamName: values['team-name'], publicProtocolEnabled: false, readToken: await cloudflare.token('observation'),
+        tunnelTeamName: values['team-name'], publicProtocolEnabled: state.protocolEnabled, readToken: await cloudflare.token('observation'),
         accessEnv: { CODEXIA_PUBLIC_ORIGIN: state.origin.origin } });
       if ((await unprobed.observeDeployment({ allowAbsent: true })) === null) return { ...host, edge: absentEdge(state.origin.origin, observation, clock()) };
       throw new NeedsAction('PROBE_CREDENTIAL', '公開経路の実観測に必要なprobe Service Tokenの資格がStateにない。無断で再発行しない', 'State復旧後にCloudflare収束（承認）からやり直す');
@@ -236,7 +252,7 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
     const edgeOptions = { origin: state.origin.origin, ...state.selection, tunnelId: tunnel, repositoryId: target.repositoryId,
       authorPolicyId: values['author-policy-id'], ciPolicyId: observation.existing['cloudflare_zero_trust_access_policy.probe'],
       sshHostname: values['management-hostname'], sshPolicyId: observation.existing['cloudflare_zero_trust_access_policy.ssh'],
-      tunnelTeamName: values['team-name'], publicProtocolEnabled: false, readToken: await cloudflare.token('observation'),
+      tunnelTeamName: values['team-name'], publicProtocolEnabled: state.protocolEnabled, readToken: await cloudflare.token('observation'),
       accessEnv: { CODEXIA_PUBLIC_ORIGIN: state.origin.origin, CODEXIA_ACCESS_CLIENT_ID: probe.clientId, CODEXIA_ACCESS_CLIENT_SECRET: probe.clientSecret } };
     const edge = seam.createDeploymentEdge(edgeOptions);
     state.edgeOptions = edgeOptions;
@@ -313,6 +329,8 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
     get authSchemas() { return certifiedAuthSchemas(); },
     get priorBackend() { return state.prior; },
     ownerAgeRecipient: values['owner-age-recipient'],
+    enablePublicProtocol: values['enable-public-protocol'] === true,
+    protocol: { enabled: () => state.protocolEnabled, request: () => { state.protocolRequested = true; }, paths: protocolPaths },
     createPlan: input => planFromObservations(input),
     engine: { runDeployment: input => seam.runDeployment(input), withHostLock, changeInfrastructure, importObservedResources, readSensitiveOutputs, withPrivateDirectory },
     infrastructure: {

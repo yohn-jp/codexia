@@ -263,3 +263,14 @@ test('a failed final credential removal prevents a successful exit even if sessi
     assert.doesNotMatch(lines.join(''), /private detail/u);
   } finally { f.cleanup(); }
 });
+
+test('the public protocol is observed enabled only when the dedicated policy and every declared Application exist; a partial set is not enabled', async () => {
+  const { protocolObserved } = await import('./bootstrap.mjs');
+  const paths = Object.keys(JSON.parse(fs.readFileSync(new URL('../../../deploy/cloudflare/public-protocol-paths.json', import.meta.url), 'utf8')));
+  const apps = Object.fromEntries(paths.map(key => [`cloudflare_zero_trust_access_application.public_protocol["${key}"]`, key]));
+  const policy = { 'cloudflare_zero_trust_access_policy.public_protocol': 'p' };
+  assert.equal(protocolObserved({ existing: {} }), false);
+  assert.equal(protocolObserved({ existing: { ...policy, ...apps } }), true);
+  assert.equal(protocolObserved({ existing: { ...apps } }), false);
+  assert.equal(protocolObserved({ existing: { ...policy, ...Object.fromEntries(Object.entries(apps).slice(1)) } }), false);
+});
