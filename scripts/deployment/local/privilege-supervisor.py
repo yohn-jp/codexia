@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""R4-only privilege lease. The non-root Bootstrap owns all deployment decisions."""
+import datetime
+import fcntl
+import os
+from pathlib import Path
+import re
+import select
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+
+TTL_SECONDS = 600
+POLICY = Path("/etc/sudoers.d/codexia-bootstrap")
+LOCK = "/run/codexia-bootstrap-sudo.lock"
+HOME = "/home/codexia"
+DROP = ["/usr/bin/setpriv", "--reuid=1001", "--regid=1001", "--init-groups"]
+ENV = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": HOME, "USER": "codexia",
+       "LOGNAME": "codexia", "LANG": "C.UTF-8", "XDG_RUNTIME_DIR": "/run/user/1001",
+       "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1001/bus"}
+STAGES = {b"B": "bootstrap", b"C": "connector"}
+RULE = "codexia ALL=(root) NOTAFTER={} NOPASSWD: ALL\n"
+STAMP = "%Y%m%d%H%M%SZ"
+
+
+def probe():
+    result = subprocess.run(DROP + ["/usr/bin/sudo", "-n", "-k", "-u", "root", "--", "/usr/bin/true"],
+                            env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15, check=False)
+    if result.returncode not in (0, 1):
+        raise RuntimeError("sudo の検証結果が不明")
+    return result.returncode == 0
+
+
+def validate(path):
+    subprocess.run(["/usr/sbin/visudo", "-cf", str(path)], check=True, stdout=subprocess.DEVNULL)
+
+
+class Lease:
+    def __init__(self, policy=POLICY, *, clock=time.time, monotonic=time.monotonic, check=probe,
+                 verify=validate, owner=0):
+        self.policy, self.clock, self.monotonic = policy, clock, monotonic
+        self.check, self.verify, self.owner = check, verify, owner
+        self.identity = None
+        self.deadline = None
+
+    def _identity(self):
+        info = self.policy.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != self.owner or stat.S_IMODE(info.st_mode) != 0o440:
+            raise RuntimeError("未知の sudoers ファイル。変更しない")
+        return info.st_dev, info.st_ino
+
+    def _absent(self):
+        if self.check():
+            raise RuntimeError("包括 sudo 権限が残存。独立確認が必要")
+
+    def prepare(self):
+        # The supervisor lock excludes other supervisors. Never remove unknown or still-active policy.
+        try:
+            self._identity()
+        except FileNotFoundError:
+            self._absent()
+            return
+        match = re.fullmatch(re.escape(RULE).replace(r"\{\}", r"([0-9]{14}Z)"), self.policy.read_text())
+        if not match:
+            raise RuntimeError("未知の sudoers 設定。変更しない")
+        expires = datetime.datetime.strptime(match[1], STAMP).replace(tzinfo=datetime.timezone.utc).timestamp()
+        if expires > self.clock():
+            raise RuntimeError("有効な一時 sudoers が残存。変更しない")
+        self.policy.unlink()
+        self._absent()
+
+    def acquire(self):
+        if self.identity is not None:
+            raise RuntimeError("一時 sudo の重複付与は禁止")
+        self._absent()
+        expires = datetime.datetime.fromtimestamp(self.clock() + TTL_SECONDS, datetime.timezone.utc).strftime(STAMP)
+        self.deadline = self.monotonic() + TTL_SECONDS
+        fd, name = tempfile.mkstemp(prefix=".codexia-bootstrap-", dir=self.policy.parent)
+        try:
+            with os.fdopen(fd, "w") as stream:
+                stream.write(RULE.format(expires))
+                stream.flush()
+                os.fchmod(stream.fileno(), 0o440)
+                os.fsync(stream.fileno())
+            self.verify(name)
+            # Publish only a validated regular file, without overwriting any existing rule.
+            os.link(name, self.policy)
+            self.identity = self._identity()
+            if not self.check():
+                raise RuntimeError("一時 sudo の付与を検証できない")
+        finally:
+            os.unlink(name)
+
+    def release(self):
+        if self.identity is None:
+            raise RuntimeError("未付与の sudo lease")
+        within = self.monotonic() < self.deadline
+        if self._identity() != self.identity:
+            raise RuntimeError("sudoers の identity が変化。無断撤去しない")
+        self.policy.unlink()
+        self.identity = None
+        self._absent()
+        return within
+
+
+def approve(stage, child, stopping):
+    # The child is blocked waiting for the response; only the already authenticated operator can approve.
+    print(f"\n{stage}: root への包括 sudo を最大10分間許可する場合は {stage} と入力: ", end="", file=sys.stderr, flush=True)
+    with open("/dev/tty", "rb", buffering=0) as tty:
+        while child.poll() is None and not stopping():
+            if select.select([tty], [], [], 0.25)[0]:
+                return os.read(tty.fileno(), 128).strip() == stage.encode() and not stopping()
+    return False
+
+
+def supervise(args, lease):
+    req_r, req_w = os.pipe()
+    res_r, res_w = os.pipe()
+    child = None
+    stopped = False
+    status = 3
+
+    def stop(sig, _frame):
+        nonlocal stopped
+        stopped = True
+        # Terminal SIGINT already reaches the child in the same foreground group.
+        if sig != signal.SIGINT and child is not None and child.poll() is None:
+            child.send_signal(sig)
+
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, stop)
+    try:
+        child = subprocess.Popen(
+            DROP + ["/usr/local/bin/node", f"{HOME}/codexia/scripts/deployment/local/bootstrap.mjs", "run", *args],
+            cwd=f"{HOME}/codexia", env={**ENV, "CODEXIA_LEASE_REQUEST_FD": str(req_w), "CODEXIA_LEASE_RESPONSE_FD": str(res_r)},
+            pass_fds=(req_w, res_r))
+        os.close(req_w)
+        req_w = None
+        os.close(res_r)
+        res_r = None
+        used = set()
+        while child.poll() is None:
+            if not select.select([req_r], [], [], 0.25)[0]:
+                continue
+            request = os.read(req_r, 1)
+            if not request:
+                break
+            if request in STAGES and request not in used and lease.identity is None and not stopped:
+                used.add(request)
+                if approve(STAGES[request], child, lambda: stopped) and child.poll() is None and not stopped:
+                    lease.acquire()
+                    os.write(res_w, b"Y")
+                else:
+                    os.write(res_w, b"N")
+            elif request == b"R" and lease.identity is not None:
+                os.write(res_w, b"Y" if lease.release() else b"N")
+            else:
+                raise RuntimeError("不正な sudo lease 要求")
+        if child.poll() is None:
+            # Unexpected channel loss: stop new operations and let the existing host lock protect any ongoing operation.
+            child.send_signal(signal.SIGTERM)
+            raise RuntimeError("sudo lease 経路が切断")
+        status = child.returncode if child.returncode >= 0 else 128 - child.returncode
+    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+        print(f"sudo lease: UNKNOWN — {error}", file=sys.stderr)
+        if child is not None and child.poll() is None:
+            child.send_signal(signal.SIGTERM)
+    finally:
+        try:
+            if lease.identity is not None:
+                lease.release()
+            lease._absent()
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            print(f"sudo lease 後始末: UNKNOWN — {error}", file=sys.stderr)
+            status = 3
+        for fd in (req_r, req_w, res_r, res_w):
+            if fd is not None:
+                os.close(fd)
+    return status
+
+
+def main():
+    if os.getuid() != 0 or os.environ.get("SUDO_USER") in (None, "", "root", "codexia"):
+        raise RuntimeError("独立した運用者から sudo で起動する")
+    fd = os.open(LOCK, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or stat.S_IMODE(info.st_mode) != 0o600:
+            raise RuntimeError("sudo lease lock が不正")
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        lease = Lease()
+        lease.prepare()
+        return supervise(sys.argv[1:], lease)
+    finally:
+        os.close(fd)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as error:
+        print(f"sudo lease: UNKNOWN — {error}", file=sys.stderr)
+        sys.exit(3)
