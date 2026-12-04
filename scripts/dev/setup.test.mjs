@@ -38,9 +38,20 @@ function fixture(t) {
     write(join(dist, 'SHASUMS256.txt'), execFileSync('sha256sum', [`${name}.tar.xz`], { cwd: dist }));
   }
   distribution('24.1.2');
+  // Simulate the upstream OSS artifact; replace only the pinned manifest digest in the fixture copy.
+  const target = { x64: 'x86_64-unknown-linux-musl', arm64: 'aarch64-unknown-linux-gnu' }[process.arch];
+  assert.ok(target);
+  const archive = `rtk-oss-${target}.tar.gz`;
+  write(join(dist, 'rtk'), '#!/bin/bash\nif [[ $1 == --version ]]; then echo "rtk 1.3.0"; else echo "$RTK_TELEMETRY"; fi\n', 0o755);
+  execFileSync('tar', ['-czf', archive, 'rtk'], { cwd: dist });
+  write(join(dist, 'checksums.txt'), execFileSync('sha256sum', [archive], { cwd: dist }));
+  const digest = execFileSync('sha256sum', ['checksums.txt'], { cwd: dist, encoding: 'utf8' }).split(' ')[0];
+  const source = readFileSync(script, 'utf8');
+  assert.match(source, /^rtk_checksums_sha256=[a-f0-9]{64}$/m);
+  write(script, source.replace(/^rtk_checksums_sha256=[a-f0-9]{64}$/m, `rtk_checksums_sha256=${digest}`));
   const run = (extra = {}, args = []) => spawnSync('bash', [script, ...args], { cwd: root, env: { ...env, ...extra }, encoding: 'utf8' });
   const base = join(home, '.local/share/codexia-dev');
-  return { repo, home, base, env, run, pin, distribution, dist, trace, write };
+  return { repo, home, base, env, run, pin, distribution, dist, trace, write, archive };
 }
 
 const successful = (result) => assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
@@ -53,14 +64,15 @@ test('cold Node 22 setup, warm cache, lock refresh and new-shell environment', {
   const options = { CLAUDE_ENV_FILE: hook };
   successful(f.run(options, ['--persist-shell']));
   const first = readFileSync(f.trace, 'utf8');
-  assert.equal(first.match(/^download /gm)?.length, 2);
+  assert.equal(first.match(/^download /gm)?.length, 4);
+  assert.match(first, /download rtk-oss-/);
   assert.match(first, /install --frozen-lockfile --prefer-offline --prod=false/);
   assert.equal(readFileSync(join(f.repo, 'pnpm-lock.yaml'), 'utf8'), 'lockfile fixture\n');
-  const shell = spawnSync('bash', ['-c', 'source "$HOME/.bashrc"; source "$CLAUDE_ENV_FILE"; node --version; pnpm --version'], { cwd: f.repo, env: { ...f.env, ...options }, encoding: 'utf8' });
+  const shell = spawnSync('bash', ['-c', 'source "$HOME/.bashrc"; source "$CLAUDE_ENV_FILE"; node --version; pnpm --version; rtk --version; rtk gain'], { cwd: f.repo, env: { ...f.env, ...options }, encoding: 'utf8' });
   successful(shell);
-  assert.equal(shell.stdout, 'v24.1.2\n12.1.2\n');
+  assert.equal(shell.stdout, 'v24.1.2\n12.1.2\nrtk 1.3.0\noff\n');
   successful(f.run(options, ['--persist-shell']));
-  assert.equal(readFileSync(f.trace, 'utf8').match(/^download /gm)?.length, 2);
+  assert.equal(readFileSync(f.trace, 'utf8').match(/^download /gm)?.length, 4);
   assert.equal(readFileSync(rc, 'utf8').match(/# Codexia cloud development environment/g)?.length, 1);
   assert.equal(readFileSync(hook, 'utf8').trim().split('\n').length, 1);
   f.write(join(f.repo, 'pnpm-lock.yaml'), 'new lockfile\n');
@@ -87,4 +99,28 @@ test('bad checksum and failed dependency install never publish a ready environme
   assert.equal(existsSync(join(f.base, 'env.sh')), false);
   assert.doesNotMatch(failure.stdout, /CODEXIA_DEV_READY/);
   successful(f.run());
+});
+
+test('unavailable or corrupt RTK does not block the core setup or publish RTK on PATH', { skip: process.platform !== 'linux' }, (t) => {
+  const f = fixture(t);
+  const checksums = join(f.dist, 'checksums.txt');
+  const good = readFileSync(checksums);
+  f.write(checksums, 'invalid manifest\n');
+  let result = f.run();
+  successful(result);
+  assert.match(result.stderr, /SETUP_RTK_UNAVAILABLE/);
+  assert.match(result.stdout, /RTK=unavailable/);
+  assert.doesNotMatch(readFileSync(join(f.base, 'env.sh'), 'utf8'), /rtk-oss-/);
+  f.write(checksums, good);
+  const archive = join(f.dist, f.archive);
+  const goodArchive = readFileSync(archive);
+  f.write(archive, 'invalid archive');
+  result = f.run();
+  successful(result);
+  assert.match(result.stdout, /RTK=unavailable/);
+  assert.doesNotMatch(readFileSync(join(f.base, 'env.sh'), 'utf8'), /rtk-oss-/);
+  f.write(archive, goodArchive);
+  result = f.run();
+  successful(result);
+  assert.match(result.stdout, /RTK=1\.3\.0/);
 });

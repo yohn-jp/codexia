@@ -25,6 +25,7 @@ MID: 03c786b329af33008440085954b70617
 STATEMENT: >>>
 - Linux x86-64/arm64、Bash、curl、flock、tar/xz、sha256sum等が使用できる開発ホストを対象とする。OS全体のNodeを変更しない。必要なNodeは公式配布元から取得し、同配布元のSHA256と照合してユーザー領域へ配置する。これは別経路の署名検証ではない。
 - 固定Nodeに対応するCorepackで固定pnpmを用意し、全開発依存をfrozen lockfileから導入する。キャッシュが存在してもpnpm自身の整合判定を通し、lockfile変更・checkout差分を見落とさない。導入失敗は非0で終了し、CODEXIA_DEV_READYを出さない。詳細ログはcheckout外に保持する。
+- トークン節約用の任意ツールとして [RTK OSS](https://github.com/rtk-ai/rtk)（Apache-2.0）を共通setupで導入する。公式安定版とchecksum manifestのSHA-256をsetup内で固定し、Linux x86-64/arm64向けOSS配布物のSHA-256を照合してユーザー領域に配置する。キャッシュを再利用し、取得・検証・起動に失敗した場合は警告して通常コマンドを使える状態を維持する。本番・CIの検証コマンドの依存にはしない。
 - 本番資格、DB、Cloudflare、VM、原稿データにはアクセスしない。通常setupでDB起動、ブラウザーダウンロード、製品build、全テストを実行しない。必要な検証に応じて既存の手順を利用する。
 - Node/pnpmとアプリは開発ホスト上で実行する。DB検証用のPostgreSQLは既存のcloud-db.shとComposeが所有し、previewは [LINK: DOC-VERIFICATION-UI-PREVIEW, UI preview] が所有する。第二の起動・認証実装を追加しない。
 <<<
@@ -63,9 +64,9 @@ fi
 
 リポジトリの.claude/settings.jsonにあるcloud限定SessionStart hookは、startup/resumeで実checkoutの同じsetupを実行し、CLAUDE_ENV_FILEへ環境読込みを登録する。Cloud Environmentのキャッシュが古い場合でも現在branchのpinとlockfileを再照合する。ローカルClaudeには自動導入しない。hook未適用のsurfaceでは環境設定と実checkoutの手動setupで確認する。
 
-必要なHTTPS通信先はNode公式配布元、npmレジストリ、lockfileの依存配布元、Claudeの一時checkoutに必要なGitHubに限定する。任意インターネット許可、TLS検証無効化、秘密の環境変数登録は不要。Claudeのsetupは約5分以内の完了をキャッシュの目安とし、常駐プロセスが復元されると仮定しない。Codexのキャッシュも維持期間・復元後のmaintenanceを前提にする。
+必要なHTTPS通信先はNode公式配布元、npmレジストリ、lockfileの依存配布元、Claudeの一時checkoutおよびRTKの公式release取得に必要なGitHub（release assetのHTTPSリダイレクト先を含む）に限定する。任意インターネット許可、TLS検証無効化、秘密の環境変数登録は不要。Claudeのsetupは約5分以内の完了をキャッシュの目安とし、常駐プロセスが復元されると仮定しない。Codexのキャッシュも維持期間・復元後のmaintenanceを前提にする。
 
-成功時のCODEXIA_DEV_READYでNode/pnpmの実版とsetup経過秒を確認する。初回・キャッシュ復元・異なるbranchでの実行時間を区別し、開発環境の設定変更時は必要に応じてcacheを更新する。
+成功時のCODEXIA_DEV_READYでNode/pnpmの実版、RTKの版または `unavailable`、setup経過秒を確認する。初回・キャッシュ復元・異なるbranchでの実行時間を区別し、開発環境の設定変更時は必要に応じてcacheを更新する。
 
 公式の環境仕様: [Claude](https://code.claude.com/docs/en/cloud-environments)、[Codex](https://developers.openai.com/codex/cloud/environments/)。
 <<<
@@ -82,6 +83,8 @@ MID: 9e92afa98b22fc2256a3eddf87b032d0
 STATEMENT: >>>
 通常のセッションは準備済みのNode/pnpmでAGENTS.mdの検証コマンドを実行する。新規シェルで環境が引き継がれない場合は `source "$HOME/.local/share/codexia-dev/env.sh"` を使用する。branch切替やlockfile変更後は `bash scripts/dev/setup.sh` で再照合する。エージェントが独自にNodeの版を選択したりlockfileを更新したりしない。
 
+RTKが利用できる場合は `rtk git status`、`rtk pnpm list`、`rtk test pnpm test` 等を探索・日常検証の出力削減に使う。仕様、レビュー対象diff、機械可読出力、失敗原因、正式な検証証拠は原文を用いる。失敗した副作用のある処理を圧縮の解除だけを目的に再実行しない。`rtk gain` は推定出力削減量の観測に使用し、総消費トークンの実測とは区別する。RTKのHook登録、API Proxy、MCP、独自フィルターは導入しない。`RTK_TELEMETRY=off` を設定する。
+
 DB検証が必要な場合のみ既存の使い捨てサービスを起動する。
 
 ```bash
@@ -95,7 +98,7 @@ DB、Auth、Browser、Web OAuth用URLは分離される。ブラウザーDBは�
 
 ブラウザー検証が必要な場合は `pnpm exec playwright install chromium` を使用し、OS依存の不足は利用可能な権限と既存検証手順で解消する。対話的Core previewは `pnpm ui:preview --profile core --port 3000 --no-capture` を使用する。既存previewが同じtaskのものか、health、正規認証を確認する。再起動前に停止し、preview DBは使い捨てとする。認証を無効化せず、本番DBを使用しない。
 
-受入: Node 22相当または未導入の開発ホストから固定Node/pnpmへ収束すること、再実行、別shell、branch/lockfile変更、checksum異常・導入失敗の非0、tracked lockfile不変を確認する。実パッケージ導入とキャッシュのcold/warm計測はそれぞれのホストで行う。Docker/Compose、必要なDB接続、実ブラウザーと正規ログインは該当する検証を行う場合に確認する。fixture成功だけでClaude/Codex実環境の合格を主張しない。
+受入: Node 22相当または未導入の開発ホストから固定Node/pnpmへ収束すること、再実行、別shell、branch/lockfile変更、checksum異常・導入失敗の非0、tracked lockfile不変を確認する。実パッケージ導入とキャッシュのcold/warm計測はそれぞれのホストで行う。Docker/Compose、必要なDB接続、実ブラウザーと正規ログインは該当する検証を行う場合に確認する。RTKはcold/warm、別shellへのPATH反映、checksum異常時の非導入と通常setup継続、`rtk git status`・`rtk gain` の動作を確認する。fixture成功だけでClaude/Codex実環境の合格を主張しない。
 <<<
 
 [[/SECTION]]
