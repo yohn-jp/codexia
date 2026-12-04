@@ -24,7 +24,7 @@ Codexiaが所有するHTTPのmethodとpath、DTO、header、ステータス、�
 MCP の HTTP 入口は TypeSpec で定義し、JSON-RPC のペイロードは [LINK: DOC-ARCHITECTURE-MCP-V2-MIGRATION, MCP プロトコル契約] に従う。
 `POST /mcp` と作品別の POST 入口を公式 SDK に委譲する。
 同じ二つの URL に対する GET と DELETE は、認可されたリクエストにも 405 を返す。
-API epoch 4 で承認した契約是正では persistence の UUID、版番号、必須項目、長さ・範囲制約およびポータブルアーカイブの形状を TypeSpec 正本に記述する。MCP POST の 400 応答は、認可等の ApiError と JSON-RPC parse error の両方を明示する。Persistence の JSON body を要求する操作は未対応メディア型に415を返す。opaque cursorはAPIから返された値を使用する。保存はX-Client-Idまたは本文clientIdを必須とし、ChangeSetは7種のnative operationの形状、pathとcommandのproject一致およびwrite identity一意性を要求する。アーカイブの参照整合性、自己merge禁止等の業務制約は静的スキーマとは別に実行時に検証する。
+API epoch 4 で承認した契約是正では persistence の UUID、版番号、必須項目、長さ・範囲制約およびポータブルアーカイブの形状を TypeSpec 正本に記述する。MCP POST の 400 応答は、認可等の ApiError と JSON-RPC parse error の両方を明示する。Persistence の JSON body を要求する操作は未対応メディア型に415を返す。 PostgreSQLに永続化するpersistenceのJSON入力ではU+0000を含む文字列・object keyを任意深度で禁止する。TypeSpecで明示した書込操作の `x-codexia-postgres-nul-free-input` 宣言を生成時に再帰JSON Schemaへ反映し、公開OpenAPIとFastify/Ajvの入力検証を同一とする。NULを黙示的に削除・置換・符号化せず、正常な改行・タブ・日本語・絵文字は保持する。非永続化の応答・認証JSONへは適用しない。opaque cursorはAPIから返された値を使用する。保存はX-Client-Idまたは本文clientIdを必須とし、ChangeSetは7種のnative operationの形状、pathとcommandのproject一致およびwrite identity一意性を要求する。アーカイブの参照整合性、自己merge禁止等の業務制約は静的スキーマとは別に実行時に検証する。
 <<<
 
 [[SECTION]]
