@@ -29,7 +29,7 @@ git -C codexia rev-parse HEAD
 sudo bash codexia/scripts/deployment/local/prepare-host.sh --create-service-account
 ```
 
-R4の特権Ansibleは `--run-bootstrap` で起動する。個々の承認済み特権段階の直前に運用者が承認し、最大10分の一時sudoersを付与する。終了直後に自動撤去する。Cloudflare認証、OpenTofu、Plan待ちでは付与しない。
+R4の特権Ansibleは `--run-bootstrap` で起動する。運用者側とサービスアカウント側のチェックアウトは同一の認定commitかつ双方cleanでなければ停止する。個々の承認済み特権段階の直前に運用者が承認し、最大10分の一時sudoersを付与する。終了直後に自動撤去する。Cloudflare認証、OpenTofu、Plan待ちでは付与しない。
 
 準備が行うこと・行わないことは設計の「起動前の準備」を参照する。Podman、State、PostgreSQL、Quadlet、connectorはR4が作る。
 

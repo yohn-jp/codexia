@@ -140,9 +140,12 @@ def supervise(args, lease, *, launch=subprocess.Popen, confirm=approve):
     def stop(sig, _frame):
         nonlocal stopped
         stopped = True
-        # Terminal SIGINT already reaches the child in the same foreground group.
-        if sig != signal.SIGINT and child is not None and child.poll() is None:
-            child.send_signal(sig)
+        # The original signal may also reach the child via sudo / the terminal process group.
+        # Forward only the internal, idempotent graceful-stop signal. Re-sending SIGINT/TERM/HUP
+        # would count as a second interruption in the canonical Node lifecycle and force cleanup
+        # while an Ansible transaction still owns the host lock.
+        if child is not None and child.poll() is None:
+            child.send_signal(signal.SIGUSR2)
 
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, stop)
