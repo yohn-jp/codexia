@@ -2611,6 +2611,7 @@ export function createServer(options: ApiServerOptions, profileStartup = false):
         reject(403, 'AUTHOR_SESSION_REQUIRED', 'Recent activity requires an owner identity');
         return;
       }
+      if (!(await findAuthorizedProject(projectId))) throw httpFailure(404, 'PROJECT_NOT_FOUND', 'Project was not found');
       const activityAuthorScope = 'owner';
 
       try {
@@ -2626,6 +2627,7 @@ export function createServer(options: ApiServerOptions, profileStartup = false):
         reject(403, 'AUTHOR_SESSION_REQUIRED', 'Recent activity requires an owner identity');
         return;
       }
+      if (!(await findAuthorizedProject(projectId))) throw httpFailure(404, 'PROJECT_NOT_FOUND', 'Project was not found');
       const activityAuthorScope = 'owner';
 
       try {
