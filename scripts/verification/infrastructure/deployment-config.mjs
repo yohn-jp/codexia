@@ -3,14 +3,16 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { operations } from '../../../app/src/generated/http/client.operations.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const YAML = createRequire(path.join(root, 'packages/http-contract/package.json'))('yaml');
 const read = (relative) => readFile(path.join(root, relative), 'utf8');
 const workerConfig = JSON.parse(await read('edge/frontend/wrangler.jsonc'));
 const edgePackage = JSON.parse(await read('edge/frontend/package.json'));
-const edgeLock = JSON.parse(await read('edge/frontend/package-lock.json'));
+const edgeLock = YAML.parse(await read('edge/frontend/pnpm-lock.yaml'));
 const uiRoutes = JSON.parse(await read('deploy/cloudflare/ui-routes.json'));
 const publicProtocolPaths = JSON.parse(await read('deploy/cloudflare/public-protocol-paths.json'));
 const [staticHeaders, staticRedirects, apiSource, apiClient, apiQuadlet, databaseQuadlet, databaseNetwork, databaseVolume, connectorUnit, gateSocket, gateService, backendDockerfile] = await Promise.all([
@@ -29,7 +31,9 @@ const [staticHeaders, staticRedirects, apiSource, apiClient, apiQuadlet, databas
 ]);
 assert.equal(workerConfig.name, 'codexia-frontend');
 assert.match(edgePackage.devDependencies.wrangler, /^\d+\.\d+\.\d+$/u, 'Wrangler must have an exact version pin');
-assert.equal(edgeLock.packages['node_modules/wrangler'].version, edgePackage.devDependencies.wrangler);
+assert.equal(edgeLock.importers?.['.']?.devDependencies?.wrangler?.specifier, edgePackage.devDependencies.wrangler);
+assert.match(edgeLock.importers?.['.']?.devDependencies?.wrangler?.version ?? '', /^4\.169\.1(?:\(|$)/u);
+assert.match(edgeLock.packages?.[`wrangler@${edgePackage.devDependencies.wrangler}`]?.resolution?.integrity ?? '', /^sha512-[A-Za-z0-9+/]+=*$/u);
 assert.equal(workerConfig.$schema, './node_modules/wrangler/config-schema.json');
 assert.equal(workerConfig.workers_dev, false, 'workers.dev must stay disabled');
 assert.equal(workerConfig.preview_urls, false, 'Worker preview URLs must stay disabled');
