@@ -15,21 +15,7 @@ Run `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test`, `pnpm build
 
 ## 共通クラウド開発環境
 
-Claude Code Cloud / Codex Cloud の Environment setup script は、チェックアウト済みリポジトリのルートから次を実行する。
-
-```bash
-bash scripts/dev/setup.sh
-```
-
-Linux x64/arm64を対象とする。Verifyの固定Node版とpackage.jsonのpackageManagerを参照し、必要なNodeをユーザー領域へ取得して配布元のSHA256と照合し、Corepack経由で固定pnpmとfrozen lockfileの依存を準備する。OS全体や本番環境は変更しない。新しいシェルでPATHが引き継がれない場合は、検証コマンドの前に次を実行する。
-
-```bash
-source "$HOME/.local/share/codexia-dev/env.sh"
-node --version
-pnpm --version
-```
-
-Cloud側のシェル初期化設定でこのenv.shを読み込める場合は自動化する。キャッシュ復元後やbranch変更後はsetupを再実行し、固定版・lockfileを再照合する。セットアップに必要なHTTPS通信先はNode公式配布元とlockfileの依存配布元。DB検証が必要な場合のみ既存の `scripts/dev/cloud-db.sh` を使用し、ブラウザー検証が必要な場合のみ `pnpm exec playwright install chromium` を実行する。DockerやブラウザーのOS依存が利用できない場合は未検証と記録する。
+Claude Code CloudとCodex Cloudは、同一の `scripts/dev/setup.sh` を使用する。環境設定、キャッシュ復元、DB・ブラウザーの追加準備は [クラウド開発手順](docs/verification/CLOUD-DEVELOPMENT.sdoc) を参照する。
 
 ## Pull requests and commits
 
