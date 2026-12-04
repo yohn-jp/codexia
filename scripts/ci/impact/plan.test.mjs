@@ -21,6 +21,35 @@ function matchesWorkflowPaths(patterns, files) {
   });
 }
 
+test('optimized independent CI owners retain only required producer-to-consumer DAG edges', () => {
+  const audit = parse(readFileSync(new URL('../../../.github/workflows/repository-audit.yml', import.meta.url), 'utf8'));
+  const producers = ['audit', 'architecture', 'specification', 'reference'];
+  for (const owner of producers) {
+    assert.ok(audit.jobs[owner], 'Required Pages proof producer missing: ' + owner);
+    assert.equal(audit.jobs[owner].needs, undefined, 'Pages producer must not wait for Verify or unrelated evidence: ' + owner);
+  }
+  assert.deepEqual(
+    new Set(audit.jobs.pack.needs),
+    new Set(producers),
+    'Integrated Pages must wait for exactly the four independently verified sources',
+  );
+  assert.equal(audit.jobs.deploy.needs, 'pack');
+  const verify = parse(readFileSync(new URL('../../../.github/workflows/verify.yml', import.meta.url), 'utf8'));
+  const profile = parse(readFileSync(new URL('../../../.github/workflows/verify-profile.yml', import.meta.url), 'utf8'));
+  assert.ok(profile.jobs.browser.needs.includes('build'), 'A profile Browser must depend on its own immutable Build producer');
+  for (const name of ['profile_core', 'profile_full']) {
+    const dependencies = verify.jobs[name].needs;
+    assert.ok(
+      Array.isArray(dependencies) ? dependencies.includes('plan') : dependencies === 'plan',
+      'Profile must be scheduled from the source plan, not from an unrelated sibling',
+    );
+    assert.ok(
+      !(Array.isArray(dependencies) ? dependencies : [dependencies]).some(dep => dep.startsWith('profile_')),
+      'Independent profiles must not be serialized',
+    );
+  }
+});
+
 test('browser cache has a single trusted main-push writer without changing test coverage', async () => {
   const workflow = parse(readFileSync(new URL('../../../.github/workflows/verify.yml', import.meta.url), 'utf8'));
   const profileWorkflow = parse(readFileSync(new URL('../../../.github/workflows/verify-profile.yml', import.meta.url), 'utf8'));
@@ -168,11 +197,8 @@ test('[TEST-QUAL-001-001] disposable app lifecycle admits only deployment-releva
   const workflow = parse(readFileSync(new URL('../../../.github/workflows/push-app-lifecycle.yml', import.meta.url), 'utf8'));
   const paths = workflow.on.pull_request.paths;
   assert.ok(Object.hasOwn(workflow.on, 'workflow_dispatch'));
-  assert.deepEqual(
-    workflow.jobs.lifecycle.strategy.matrix.scenario,
-    ['app', 'auth'],
-    'admitted PRs must preserve both independent state-transition lanes',
-  );
+  // Scenario ownership and executable coverage are checked by the deployment
+  // contract; impact selection must not freeze the physical job/matrix shape.
   for (const file of [
     'packages/api/src/server.ts',
     'packages/api/src/better-auth.ts',

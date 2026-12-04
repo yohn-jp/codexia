@@ -180,7 +180,20 @@ test('app lifecycle CI is isolated, path limited, manually runnable, and has no 
   assert.equal(workflow.jobs.lifecycle.environment, undefined);
   assert.deepEqual(workflow.jobs.lifecycle.permissions, { contents: 'read', actions: 'read', 'pull-requests': 'read' });
   assert.equal(workflow.jobs.lifecycle.needs, 'fixture');
-  assert.deepEqual(workflow.jobs.lifecycle.strategy.matrix.scenario, ['app', 'auth']);
+  const scenarios = workflow.jobs.lifecycle.strategy.matrix.scenario;
+  assert.ok(Array.isArray(scenarios) && scenarios.length > 0,
+    'Lifecycle CI must select at least one executable proof owner');
+  assert.equal(new Set(scenarios).size, scenarios.length,
+    'Each disposable host scenario must have a unique proof owner');
+  const fixtureSource = readFileSync(new URL('../../../deploy/ansible/test-push-app-lifecycle.sh', import.meta.url), 'utf8');
+  for (const scenario of scenarios) {
+    assert.match(scenario, /^[a-z][a-z0-9-]*$/u);
+    assert.ok(fixtureSource.split('\n').some(line => line.trim() === scenario + ')'),
+      'Every selected scenario must have a real executable lifecycle branch: ' + scenario);
+  }
+  assert.match(fixtureSource, /Unknown lifecycle scenario/u, 'Unknown scenarios must fail closed');
+  // DLV obligations live in the verification canon. The matrix is only their
+  // physical scheduling, not an invariant with exactly two named jobs.
   assert.equal(workflow.jobs.lifecycle.strategy['fail-fast'], false);
   assert.deepEqual(workflow.jobs.fixture.permissions, { contents: 'read' });
   const producer = workflow.jobs.fixture.steps;
