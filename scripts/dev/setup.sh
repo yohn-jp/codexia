@@ -6,6 +6,9 @@ root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$root"
 [[ $# == 0 || ( $# == 1 && $1 == --persist-shell ) ]] || { echo 'Usage: bash scripts/dev/setup.sh [--persist-shell]' >&2; exit 2; }
 persist="${1:-}"
+for tool in flock curl sha256sum tar realpath; do
+  command -v "$tool" >/dev/null || { echo "SETUP_TOOL_MISSING: $tool" >&2; exit 1; }
+done
 base="$HOME/.local/share/codexia-dev"
 mkdir -p "$base"
 # Serialize provisioning and publication of the shell environment in this home.
@@ -59,7 +62,7 @@ export PATH="$shim:$PATH"
 # pnpm owns the lockfile/workspace/cache decision. Never skip solely on a stamp or node_modules existence.
 # Keep successful install output out of the model context; retain the private log for a failure diagnosis.
 log="$base/install.log"
-if ! pnpm install --frozen-lockfile --prefer-offline --prod=false --reporter=append-only >"$log" 2>&1; then
+if ! CI=true pnpm install --frozen-lockfile --prefer-offline --prod=false --reporter=append-only >"$log" 2>&1; then
   echo "SETUP_DEPENDENCIES: frozen installation failed; see $log" >&2
   tail -n 25 "$log" >&2
   exit 1
