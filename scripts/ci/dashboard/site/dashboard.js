@@ -1,6 +1,8 @@
 import { collectInventoryPage, collectRevision, selectRuns, identity } from './dashboard/collection.mjs';
 import { comparableHistory } from './dashboard/analysis.mjs';
 import { buildDiagnosticExport } from './dashboard/diagnostics.mjs';
+import { summarizePrCost } from './dashboard/pr-cost.mjs';
+import { compareObservedPerformance } from './dashboard/performance-regression.mjs';
 
 const REPOSITORY = 'yohn-jp/codexia';
 const API = 'https://api.github.com/repos/' + REPOSITORY + '/';
@@ -39,6 +41,9 @@ function resetPanels(message = 'この観測範囲にデータがありません
   }
   el('timeline-foot').textContent = '未計測';
   el('history-stat').textContent = '比較可能な観測がありません。';
+  el('pr-cost-summary').textContent = '未計測';
+  el('pr-cost-runner').textContent = 'Runner使用時間は未観測';
+  el('performance-comparison').textContent = '比較可能な観測がありません。';
   el('chain').replaceChildren(node('li', '', '依存チェーン未計測'));
   el('chain-note').textContent = message;
   clear(el('context'));
@@ -281,11 +286,37 @@ function requestedSelection(items) {
   const index = items.findIndex(item => item.number === pr && item.sha === sha);
   return index;
 }
+function renderOptimization(pr) {
+  const cost = summarizePrCost(pr.number, inventoryRuns, all);
+  el('pr-cost-summary').textContent =
+    '取得済み ' + cost.headCount + ' HEAD / ' + cost.workflowCount + ' Workflow · 成功 ' +
+    cost.results.success + ' · 失敗 ' + cost.results.failure + ' · 取消 ' +
+    cost.results.cancelled + ' · 実行中 ' + cost.results.inProgress;
+  el('pr-cost-runner').textContent = cost.runnerSecondsObservedLowerBound === null
+    ? 'Runner秒は未観測。選択済みのHEADだけが詳細取得対象です。'
+    : '観測済みRunner時間の下限: ' + duration(cost.runnerSecondsObservedLowerBound) +
+      '（うち取消済み: ' + duration(cost.cancelledRunnerSecondsObservedLowerBound) +
+      '）。未取得 ' + cost.unobservedWorkflowCount + ' Workflowは含みません。';
+  const comparison = compareObservedPerformance(pr, all);
+  el('performance-comparison').textContent = comparison.status === 'SLOWDOWN_CANDIDATE'
+    ? '要調査の観測差: 以前の候補 ' + comparison.candidateCount +
+      '件の中央値 ' + duration(comparison.benchmarkSeconds) + ' → 今回 ' +
+      duration(comparison.selectedSeconds) + '（+' + comparison.changePercent +
+      '%）。計画・ツールチェーンの同等性は未証明で、CI失敗判定には使用しません。'
+    : comparison.status === 'NO_STRONG_SLOWDOWN'
+      ? '同じJob/Runnerラベルの観測 ' + comparison.candidateCount +
+        '件に対して顕著な遅延は未検出。ただし入力条件の同一性は未証明です。'
+      : comparison.status === 'INSUFFICIENT_HISTORY'
+        ? '比較できる過去の観測が不足（' + comparison.candidateCount +
+          '件 / 最低3件）。別HEADを選択してジョブ詳細を取得するとサンプルを追加できます。'
+        : '比較条件を確認できません。成功した初回Verify・Runner情報・既知のキャッシュ状態が必要です。';
+}
+
 function renderHistory(pr) {
   const target = el('history'); clear(target);
   const measured = all.filter(item => item.runs.length > 0);
   const sample = comparableHistory(measured);
-  el('history-stat').textContent = '比較可能な初回完了 ' + sample.length + '件 / p50 ' +
+  el('history-stat').textContent = '条件未正規化の初回完了 ' + sample.length + '件 / p50 ' +
     duration(quantile(sample.map(item => item.elapsedSeconds), .5)) +
     ' / p90 ' + duration(quantile(sample.map(item => item.elapsedSeconds), .9));
   const values = measured.map(item => item.elapsedSeconds).filter(x => x !== null);
@@ -330,6 +361,7 @@ function render() {
   renderSteps(pr);
   renderContext(pr);
   renderHistory(pr);
+  renderOptimization(pr);
 }
 async function copyDiagnostics() {
   const target = selected;
@@ -413,6 +445,7 @@ function refreshInventory() {
     } else {
       el('copy-diagnostics').disabled = true;
       resetPanels('選択したPRのジョブ詳細はまだ取得していません。');
+      renderOptimization(selected);
     }
   } else resetPanels('取得した範囲に対応付けられたPRがありません。');
   inventoryStatus();
