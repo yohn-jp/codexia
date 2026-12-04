@@ -481,6 +481,11 @@ raise SystemExit(75)
       historyPagePath = `/runs?limit=1&cursor=${encodeURIComponent(page.nextCursor)}`;
     }
   }
+  // A syntactically valid but absent cursor must not silently terminate the history.
+  // The first page above proved that runs exist, so an empty 200 would lose history.
+  const absentCursor = await get('/runs?limit=1&cursor=00000000-0000-4000-8000-ffffffffffff');
+  assert.equal(absentCursor.status, 422);
+  assert.equal((await absentCursor.json()).code, 'BACKUP_CURSOR_INVALID');
   assert.equal(typeof (await (await get('/status')).json()).lastVerifiedOffVmBackup.manifestSha256, 'string');
   assert.deepEqual((await get('/recovery').then(response => response.json())).missingConditions, [
     'independent_restore_drill_for_latest_backup',
