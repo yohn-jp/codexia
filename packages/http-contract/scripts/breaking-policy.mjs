@@ -30,7 +30,8 @@ function validateManifestEpoch(spec, update, frontend, label) {
 // Every later same-epoch comparison still requires zero breaking issues.
 export function approvedEpochTransition(baseSha, baseEpoch, candidateEpoch) {
   if (baseSha === 'ed11a58d1c92f749d67e2d0db2c3d251c0bc5c87' && baseEpoch === 3 && candidateEpoch === 4) return { from: 3, to: 4 };
-  if (baseSha === '1cefc6f6f598c264c94cb9cd0c6c403d7e24ea7b' && baseEpoch === 4 && candidateEpoch === 5) return { from: 4, to: 5 };
+  // The subsequent main update changes only jose and its lockfile, not the approved API contract.
+  if (baseSha === 'fa0d605efa697da560d1f1e234768134ef3df2fb' && baseEpoch === 4 && candidateEpoch === 5) return { from: 4, to: 5 };
   return undefined;
 }
 
