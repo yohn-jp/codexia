@@ -458,9 +458,10 @@ test('Better Auth PostgreSQL restart preserves opaque grants, session and refres
 
     // Concurrent rotation: two simultaneous exchanges of one refresh token never both succeed.
     const racedToken = String(refreshed.refresh_token);
+    const restarted = secondRuntime;
     const raced = await Promise.all(
       [0, 1].map(() =>
-        requestToken(secondRuntime, {
+        requestToken(restarted, {
           grant_type: 'refresh_token',
           client_id: registered.client_id,
           refresh_token: racedToken,
