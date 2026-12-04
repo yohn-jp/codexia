@@ -8,9 +8,9 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { browserRuntimeRequirements, CHROMIUM_SQUASHFS, PLAYWRIGHT_IMAGE_DIGESTS } from '../browser/image-digests.mjs';
 import {
+  assertFullModelOutcome,
   BROWSER_SHARDS,
   CERTIFICATION_DEPENDENCIES,
-  assertFullModelOutcome,
   PROFILES,
   REQUIRED_VERIFICATION_JOBS,
   requiresWorkspacePreparation,
@@ -97,7 +97,12 @@ test('the retired Go CLI has no verification task, workflow or Go toolchain left
   assert.deepEqual(oci.on, { push: { tags: ['v*', '!v0.1.*'] } });
   assert.ok(oci.jobs.publish && !oci.jobs.release);
   for (const event of ['pull_request', 'push']) {
-    const plan = createVerificationPlan({ files: ['deploy/systemd/codexia-cloudflared.service'], event, sha: 'a'.repeat(40), base: 'b'.repeat(40) });
+    const plan = createVerificationPlan({
+      files: ['deploy/systemd/codexia-cloudflared.service'],
+      event,
+      sha: 'a'.repeat(40),
+      base: 'b'.repeat(40),
+    });
     assert.ok(plan.tasks.includes('unit-root'), event);
   }
 });
@@ -173,9 +178,18 @@ test('certification and optional diagnostic uploads have separate roots', () => 
 test('selected Full-model OCI result is required by the final certification check', () => {
   assert.doesNotThrow(() => assertFullModelOutcome({ full_model_oci: true }, { full_model_oci: { result: 'success' } }));
   assert.doesNotThrow(() => assertFullModelOutcome({ full_model_oci: false }, { full_model_oci: { result: 'skipped' } }));
-  assert.throws(() => assertFullModelOutcome({ full_model_oci: true }, { full_model_oci: { result: 'failure' } }), /Full-model OCI selected/);
-  assert.throws(() => assertFullModelOutcome({ full_model_oci: true }, { full_model_oci: { result: 'skipped' } }), /Full-model OCI selected/);
-  assert.throws(() => assertFullModelOutcome({ full_model_oci: false }, { full_model_oci: { result: 'success' } }), /Full-model OCI not-selected/);
+  assert.throws(
+    () => assertFullModelOutcome({ full_model_oci: true }, { full_model_oci: { result: 'failure' } }),
+    /Full-model OCI selected/,
+  );
+  assert.throws(
+    () => assertFullModelOutcome({ full_model_oci: true }, { full_model_oci: { result: 'skipped' } }),
+    /Full-model OCI selected/,
+  );
+  assert.throws(
+    () => assertFullModelOutcome({ full_model_oci: false }, { full_model_oci: { result: 'success' } }),
+    /Full-model OCI not-selected/,
+  );
   assert.throws(() => assertFullModelOutcome({ full_model_oci: false }, {}), /Full-model OCI not-selected/);
 });
 
