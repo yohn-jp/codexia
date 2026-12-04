@@ -48,6 +48,20 @@ jobs:
             echo "::error::Configure RENOVATE_APP_ID + RENOVATE_APP_PRIVATE_KEY (preferred), or a dedicated RENOVATE_TOKEN PAT."
             exit 1
           fi
+      - name: Enforce strict protected main before Renovate automerge
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.RENOVATE_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh api repos/yohn-jp/codexia/rulesets/26801269 \
+            | jq -e '
+                .enforcement == "active" and
+                any(.rules[];
+                  .type == "required_status_checks" and
+                  .parameters.strict_required_status_checks_policy == true and
+                  ([.parameters.required_status_checks[].context] |
+                    contains(["certification", "Analyze (javascript-typescript)", "Trivy (dependencies and IaC)", "Gitleaks (Git history)"])))
+              ' > /dev/null
       - name: Run self-hosted Renovate
         uses: renovatebot/github-action@v48.0.1
         with:

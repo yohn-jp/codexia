@@ -41,6 +41,13 @@ export function canonicalRenovateConfig() {
     if (!rule.description || !(rule.matchPackageNames || rule.matchManagers || rule.matchFileNames)) {
       throw new Error("Every Renovate packageRule needs a reason and a selector");
     }
+    if (rule.automerge === true) {
+      if (JSON.stringify([...rule.matchPackageNames ?? []].sort()) !== JSON.stringify(["@types/node", "parse5"]) ||
+          JSON.stringify(rule.matchDepTypes) !== JSON.stringify(["devDependencies"]) ||
+          JSON.stringify(rule.matchUpdateTypes) !== JSON.stringify(["patch"])) {
+        throw new Error("Only approved low-risk development dependency patches may automerge");
+      }
+    }
   }
   return parsed;
 }
