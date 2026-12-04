@@ -991,8 +991,7 @@
       "includes": [
         "app/src/**/*.{ts,tsx}",
         "!app/src/**/*.test.{ts,tsx}",
-        "!app/src/**/*.css.ts",
-        "!app/src/editor/MobileReadingPager.tsx"
+        "!app/src/**/*.css.ts"
       ],
       "plugins": ["./scripts/ci/biome/plugins/no-render-ref-write.grit"]
     }
