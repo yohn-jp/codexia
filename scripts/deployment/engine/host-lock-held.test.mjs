@@ -34,6 +34,15 @@ test('the verifier accepts only the real engine holder that is an ancestor, on e
     assert.equal((await run('python3', ['-I', verifier, lock, String(process.pid)])).code, 1);
     await withHostLock(dir, async () => {
       assert.equal((await run('python3', ['-I', verifier, lock, String(process.pid)])).code, 0, 'the engine holds the lock and is the parent');
+      // Containers may expose an empty namespace-filtered /proc/locks; the same holder
+      // must still show the exclusive flock on its matching file description in fdinfo.
+      const heldDescriptor = fs.readdirSync(`/proc/${process.pid}/fd`).find(name => {
+        try { return fs.statSync(`/proc/${process.pid}/fd/${name}`).ino === fs.statSync(lock).ino; }
+        catch { return false; }
+      });
+      assert.ok(heldDescriptor);
+      const fdInfo = fs.readFileSync(`/proc/${process.pid}/fdinfo/${heldDescriptor}`, 'utf8');
+      assert.match(fdInfo, /lock:\\s+\\d+: FLOCK\\s+ADVISORY\\s+WRITE/u);
       // a pid that is not an ancestor (init) is refused even though the lock is held
       assert.equal((await run('python3', ['-I', verifier, lock, '1'])).code, 1);
       // another file is not the held lock
