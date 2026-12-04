@@ -30,7 +30,7 @@ export function canonicalRenovateConfig() {
   const match = text.match(/^\s*```json\r?\n([\s\S]*?)\r?\n```/);
   if (!match) throw new Error("Missing JSON fenced configuration after policy marker");
   const parsed = JSON.parse(match[1]);
-  if (parsed.automerge !== false || parsed.platformAutomerge !== false || parsed.automergeType !== "pr") {
+  if (parsed.automerge !== false || parsed.platformAutomerge !== false || (parsed.automergeType !== "pr" || parsed.automergeStrategy !== "merge-commit")) {
     throw new Error("Automerge must stay disabled until enforced GitHub checks are accepted");
   }
   for (const rule of parsed.packageRules ?? []) {

@@ -12,6 +12,7 @@ test("renovate.json is generated from StrictDoc with fail-closed automerge", () 
   assert.equal(config.automerge, false);
   assert.equal(config.platformAutomerge, false);
   assert.equal(config.automergeType, "pr");
+  assert.equal(config.automergeStrategy, "merge-commit");
   assert.ok(renderedRenovateConfig().endsWith("\n"));
   assert.ok(verifyRenovatePolicy().manifestCount >= 25);
 });
