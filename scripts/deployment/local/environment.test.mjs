@@ -21,7 +21,7 @@ before(() => {
   fakeBin = path.join(root, 'bin');
   fs.mkdirSync(fakeBin, { mode: 0o700 });
   for (const tool of ['ansible-playbook', 'podman', 'git', 'flock', 'gh', 'sudo']) {
-    fs.writeFileSync(path.join(fakeBin, tool), `#!/bin/sh\necho "${tool} 1.0 (fake)"\nexit 0\n`, { mode: 0o700 });
+    fs.writeFileSync(path.join(fakeBin, tool), `#!/bin/sh\necho "${tool} 1.0 (fake)"\nexit ${tool === 'sudo' ? 1 : 0}\n`, { mode: 0o700 });
   }
 });
 
@@ -112,7 +112,7 @@ describe('fresh VM state', () => {
 describe('checkEnvironment', () => {
   test('reports every required condition with a Japanese detail and remedy, and the tools run through real spawn', async () => {
     const checks = await check();
-    for (const id of ['tool.ansible-playbook', 'tool.podman', 'tool.git', 'tool.flock', 'tool.gh']) {
+    for (const id of ['tool.ansible-playbook', 'tool.podman', 'tool.git', 'tool.flock', 'tool.gh', 'privilege.become']) {
       assert.equal(byId(checks, id).status, 'OK', id);
     }
     assert.equal(byId(checks, 'state.credentials').status, 'OK');
