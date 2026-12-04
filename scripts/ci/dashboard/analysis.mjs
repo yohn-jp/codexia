@@ -209,6 +209,10 @@ export function observeRun(run, jobs, verifySource) {
       ? relevant.map(job => job.completed_at).filter(Boolean).sort().at(-1) ?? run.updated_at : null,
     timing: {
       wallClockSeconds: timing.wallClockSeconds, runnerSeconds: timing.runnerSeconds,
+      observedRunnerSeconds: timing.observedRunnerSeconds,
+      executedJobCount: timing.executedJobCount,
+      cancelledBeforeRunnerJobCount: timing.cancelledBeforeRunnerJobCount,
+      cancelledAfterRunnerJobCount: timing.cancelledAfterRunnerJobCount,
       queueSeconds: timing.queueSeconds, certificationSeconds: timing.certificationElapsedSeconds,
       carriedJobCount: timing.carriedJobCount, skippedJobCount: timing.skippedJobCount,
       comparable: run.status === 'completed' && run.run_attempt === 1 && timing.carriedJobCount === 0,
