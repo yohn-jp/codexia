@@ -190,6 +190,20 @@ function sessionCookies(
   return cookies;
 }
 
+/** Minimal owner-session fixture for a server running in another process: only its origin and cookie jar are known. */
+export function ownerSessionFixture(apiOrigin: string, cookie: string): BetterAuthFixture {
+  const unavailable = async (): Promise<never> => {
+    throw new Error('The owner session of a remote benchmark fixture cannot be renewed');
+  };
+  // Desktop uses the Cookie Session only; the browser flow never needs the iOS/MCP access token, so none is issued.
+  return {
+    apiOrigin,
+    ownerSessionCookie: () => cookie,
+    createFreshOwnerSession: unavailable,
+    issueOwnerAccessToken: async () => '',
+  } as unknown as BetterAuthFixture;
+}
+
 /** The fixture owner's cookie jar, renewed when an earlier test ended its server-side session (for example by logging out). */
 export async function liveOwnerSessionCookie(server: BetterAuthFixture): Promise<string> {
   const probe = await fetch(new URL('/api/session', server.apiOrigin), { headers: { cookie: server.ownerSessionCookie() } });

@@ -291,8 +291,9 @@ test('PostgreSQL browser benchmark exercises the current UI and save/receipt pat
     assert.equal(result.samples.filter(row => row.name === 'browser.navigation.repeat').length, 1);
     assert.equal(result.samples.filter(row => row.name === 'browser.authoring.save-and-receipt').length, 3);
     assert.match(result.harness.browserAssets.sha256, /^[a-f0-9]{64}$/u);
-    assert.ok(result.server.requests.some(row => row.method === 'POST' &&
-      row.path === '/api/auth/oauth2/token' && row.status === 200));
+    // Desktop authenticates with its Cookie Session: no browser OAuth token exchange occurs.
+    assert.ok(!result.server.requests.some(row => row.path === '/api/auth/oauth2/token'));
+    assert.ok(result.server.requests.some(row => row.path === '/api/session' && row.status === 200));
     assert.equal(result.server.counts.gitProcesses, 0);
     assert.equal(result.network.failed, 0);
   } finally { await rm(root, { recursive: true, force: true }); }

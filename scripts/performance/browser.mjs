@@ -154,7 +154,8 @@ try {
       recentCategories=${JSON.stringify(recent)})`);
   }
   const base = ready.origin;
-  const { signInAuthorBrowser } = await tsImport('../../tests/e2e/author-oauth-server.ts', import.meta.url);
+  const { signInAuthorBrowser, ownerSessionFixture } = await tsImport('../../tests/e2e/author-oauth-server.ts', import.meta.url);
+  const ownerFixture = ownerSessionFixture(base, ready.ownerSessionCookie);
   cdp = await context.newCDPSession(page);
   await cdp.send('Network.enable');
   report.network = { encodedTransferBytes: 0, completed: 0, failed: 0, cancelled: 0 };
@@ -171,10 +172,10 @@ try {
   startupSample = 'cold';
   await phase('browser.startup.login-ready', async () => {
     await page.goto(`${base}/desktop/`);
-    await page.getByRole('button', { name: 'OAuthでサインイン', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Codexiaへサインイン' }).waitFor();
   });
   await phase('browser.author.login', async () => {
-    await signInAuthorBrowser(page, base, 'desktop', { continueCurrentPage: true });
+    await signInAuthorBrowser(page, ownerFixture, 'desktop', { continueCurrentPage: true });
   });
   startupSample = null;
   const project = ready.fixture.project;
@@ -231,11 +232,13 @@ try {
   report.browserMetrics = await page.evaluate(() => structuredClone(window.__wave0));
   startupSample = 'warm';
   await phase('browser.startup.warm-login-ready', async () => {
+    // The first login left the owner Cookie Session in this context; a signed-out start needs it removed.
+    await context.clearCookies();
     await page.goto(`${base}/desktop/`);
-    await page.getByRole('button', { name: 'OAuthでサインイン', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Codexiaへサインイン' }).waitFor();
   });
   await phase('browser.author.warm-login', async () => {
-    await signInAuthorBrowser(page, base, 'desktop', { continueCurrentPage: true });
+    await signInAuthorBrowser(page, ownerFixture, 'desktop', { continueCurrentPage: true });
   });
   startupSample = null;
   await settleFiniteRequests();
