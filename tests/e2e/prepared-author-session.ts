@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { test as authorTest, createAuthorSession, expect } from './author-oauth-fixture';
-import { seedOwnerSessionCookie } from './author-oauth-server';
+import { liveOwnerSessionCookie, seedOwnerSessionCookie } from './author-oauth-server';
 
 /** Restore the fixture owner's HttpOnly Cookie Session without passing credentials through app JavaScript. */
 async function openPreparedAuthor(
@@ -32,8 +32,9 @@ async function openPreparedAuthor(
   try {
     const sessionResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/session' && response.ok());
     await page.goto(destination.href, { waitUntil: 'domcontentloaded' });
-    const session = await sessionResponse;
-    const value = (await session.json()) as { ownerId?: unknown };
+    await sessionResponse;
+    // The navigation may already have released that response body; the same cookie session answers an identical request.
+    const value = (await (await page.context().request.get(new URL('/api/session', origin).href)).json()) as { ownerId?: unknown };
     expect(
       typeof value.ownerId === 'string' && value.ownerId.length > 0,
       'Desktop requires stable owner identity from the cookie session',
@@ -68,11 +69,11 @@ export const preparedAuthorTest = authorTest.extend({
           return createAuthorSession(request, authorServer.apiOrigin, await iosAccessToken());
         }
         const started = performance.now();
-        await authorTest.step('CI phase: prepared-browser-cookie-session', () =>
+        await authorTest.step('CI phase: prepared-browser-cookie-session', async () =>
           openPreparedAuthor(
             targetPage,
             authorServer.apiOrigin,
-            authorServer.ownerSessionCookie(),
+            await liveOwnerSessionCookie(authorServer),
             shell,
             new URL(navigation.path ?? `/${shell}/`, authorServer.apiOrigin),
             navigation.expectedView,

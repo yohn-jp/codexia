@@ -10,7 +10,7 @@ import { zipOf } from '../engine/zip-fixture.mjs';
 // Everything between them (lazy origin/variables, Account/Zone selection, observation wiring, plan, approvals) is real.
 export const h = c => c.repeat(64); const digest = c => `sha256:${c.repeat(64)}`;
 const main40 = 'a'.repeat(40);
-export const flags = ['--repository', 'yohn-jp/codexia', '--repository-id', '1450072993', '--owner-id', '405', '--product-hostname', 'example.test', '--management-hostname', 'ssh.example.test',
+export const flags = ['--repository', 'yohn-jp/codexia', '--repository-id', '1450072993', '--owner-id', '405', '--public-origin', 'https://example.test', '--management-hostname', 'ssh.example.test',
   '--author-policy-id', '11111111-1111-4111-8111-111111111111', '--team-name', 'team', '--release-dir', '/unused', '--non-interactive'];
 
 export function fixture() {

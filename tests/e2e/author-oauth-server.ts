@@ -100,6 +100,8 @@ export function buildAuthorBrowserAssets(profile: string, assets: string, fronte
       NODE_ENV: 'production',
       CODEXIA_PROFILE: profile,
       CODEXIA_VITE_BUILD_OUTPUT_ROOT: assets,
+      // Only disposable CI fixture outputs may overlap; release builds stay serialized.
+      ...(!frontendSource && process.env.CI === 'true' ? { CODEXIA_E2E_PARALLEL_VITE: '1' } : {}),
     },
   });
   if (build.error) throw build.error;
@@ -163,15 +165,54 @@ export async function startAuthorBrowserFixture({
   }
 }
 
-function sessionCookie(origin: string, header: string): { name: string; value: string; url: string; httpOnly: true; sameSite: 'Lax' } {
-  const pair = header.split(';', 1)[0] ?? '';
-  const separator = pair.indexOf('=');
-  if (separator < 1) throw new Error('The fixture did not provide an owner session cookie');
-  return { name: pair.slice(0, separator), value: pair.slice(separator + 1), url: origin, httpOnly: true, sameSite: 'Lax' };
+function sessionCookies(
+  origin: string,
+  header: string,
+): Array<{ name: string; value: string; url: string; httpOnly: true; sameSite: 'Lax' }> {
+  // The fixture provides the browser cookie jar header: every pair (state and session token) is part of the owner session.
+  const cookies = header
+    .split(';')
+    .map(pair => pair.trim())
+    .filter(Boolean)
+    .map(pair => {
+      const separator = pair.indexOf('=');
+      if (separator < 1) throw new Error('The fixture provided an invalid owner session cookie');
+      return {
+        name: pair.slice(0, separator),
+        value: pair.slice(separator + 1),
+        url: origin,
+        httpOnly: true as const,
+        sameSite: 'Lax' as const,
+      };
+    });
+  if (!cookies.some(cookie => cookie.name.endsWith('session_token')))
+    throw new Error('The fixture did not provide an owner session cookie');
+  return cookies;
+}
+
+/** Minimal owner-session fixture for a server running in another process: only its origin and cookie jar are known. */
+export function ownerSessionFixture(apiOrigin: string, cookie: string): BetterAuthFixture {
+  const unavailable = async (): Promise<never> => {
+    throw new Error('The owner session of a remote benchmark fixture cannot be renewed');
+  };
+  return {
+    apiOrigin,
+    ownerSessionCookie: () => cookie,
+    createFreshOwnerSession: unavailable,
+  } as unknown as BetterAuthFixture;
+}
+
+/** The fixture owner's cookie jar, renewed when an earlier test ended its server-side session (for example by logging out). */
+export async function liveOwnerSessionCookie(server: BetterAuthFixture): Promise<string> {
+  const probe = await fetch(new URL('/api/session', server.apiOrigin), { headers: { cookie: server.ownerSessionCookie() } });
+  await probe.arrayBuffer();
+  if (probe.status === 200) return server.ownerSessionCookie();
+  if (probe.status !== 401) throw new Error(`Unexpected owner session probe status ${probe.status}`);
+  return server.createFreshOwnerSession();
 }
 
 export async function seedOwnerSessionCookie(context: BrowserContext, origin: string, header: string): Promise<void> {
-  await context.addCookies([sessionCookie(origin, header)]);
+  await context.addCookies(sessionCookies(origin, header));
 }
 
 // Classify observed requests without retaining query strings, codes, tokens, headers or project IDs.
@@ -189,7 +230,7 @@ export async function signInAuthorBrowser(
     throw new Error(`Author sign-in requires a ${shell} route on the fixture origin`);
   }
   const context = page.context();
-  await seedOwnerSessionCookie(context, origin, server.ownerSessionCookie());
+  await seedOwnerSessionCookie(context, origin, await liveOwnerSessionCookie(server));
   const firstContextAuth = !observedAuthContexts.has(context);
   observedAuthContexts.add(context);
   const started = performance.now();
@@ -237,8 +278,9 @@ export async function signInAuthorBrowser(
     const sessionResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/session' && response.ok());
     if (navigation.continueCurrentPage) await page.reload();
     else await page.goto(destination.href);
-    const session = await sessionResponse;
-    const body = (await session.json()) as { ownerId?: unknown };
+    await sessionResponse;
+    // The navigation may already have released the response body; the same cookie session answers an identical request.
+    const body = (await (await context.request.get(new URL('/api/session', origin).href)).json()) as { ownerId?: unknown };
     if (typeof body.ownerId !== 'string' || !body.ownerId) throw new Error('The Cookie Session did not return a stable owner identity');
     phases.workspaceReady = now();
     await expect(expectedView).toBeVisible();

@@ -107,6 +107,7 @@ export function createOwnerSetupApp(config: BetterAuthRuntimeConfig, trustedPubl
   const auth = createBetterAuthRuntime(
     {
       ...config,
+      clientSecretStorageRoot: config.authSecret,
       authSecret: scopedKey(config.authSecret, 'codexia:setup-only:better-auth:v1').toString('hex'),
     },
     {

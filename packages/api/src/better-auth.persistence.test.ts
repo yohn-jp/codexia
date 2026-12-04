@@ -455,6 +455,82 @@ test('Better Auth PostgreSQL restart preserves opaque grants, session and refres
     };
     assert.equal(restoredIntrospection.active, true, 'persisted opaque access token must remain introspectable after restart');
     assert.equal(restoredIntrospection.sub, firstSessionBody.user?.id, 'introspection must resolve the OIDC owner user');
+
+    // Rejection evidence on the same database: the stored Client Secret never authenticates with a wrong root, wrong secret or altered ciphertext.
+    const admitted = async (runtime: ReturnType<typeof createBetterAuthRuntime>) => {
+      try {
+        return ((await runtime.introspectAccessToken(originalAccessToken)) as { active?: boolean }).active === true;
+      } catch {
+        return false;
+      }
+    };
+    const wrongSecretResponse = await requestHandler(secondRuntime, `${secondRuntime.issuer}/oauth2/introspect`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: introspection.client_id,
+        client_secret: `${introspection.client_secret}x`,
+        token: originalAccessToken,
+      }),
+    });
+    const wrongSecretBody = (await wrongSecretResponse.json()) as { active?: boolean; error?: string };
+    assert.ok(
+      wrongSecretResponse.status >= 400 && wrongSecretResponse.status < 500,
+      `a wrong Client Secret must be rejected (${wrongSecretResponse.status})`,
+    );
+    assert.notEqual(wrongSecretBody.active, true);
+    assert.ok(wrongSecretBody.error, 'the rejection must carry an OAuth error');
+    const wrongRootRuntime = createBetterAuthRuntime({
+      ...config,
+      authSecret: 'codexia-auth-persistence-WRONG-root-secret-32-bytes-minimum',
+      oauthIntrospectionClientId: introspection.client_id,
+      oauthIntrospectionClientSecret: introspection.client_secret,
+    });
+    try {
+      assert.equal(await admitted(wrongRootRuntime), false, 'a different protected root must not decrypt the stored Client Secret');
+    } finally {
+      await wrongRootRuntime.pool.end();
+    }
+    const stored = await secondRuntime.pool.query<{ clientSecret: string }>(
+      'SELECT "clientSecret" FROM codexia_auth."oauthClient" WHERE "clientId" = $1',
+      [introspection.client_id],
+    );
+    const ciphertext = stored.rows[0]?.clientSecret;
+    assert.ok(ciphertext && ciphertext !== introspection.client_secret, 'the Client Secret must not be stored in plaintext');
+    const tampered = `${ciphertext.slice(0, -2)}${ciphertext.endsWith('00') ? '11' : '00'}`;
+    await secondRuntime.pool.query('UPDATE codexia_auth."oauthClient" SET "clientSecret" = $2 WHERE "clientId" = $1', [
+      introspection.client_id,
+      tampered,
+    ]);
+    try {
+      assert.equal(await admitted(secondRuntime), false, 'an altered ciphertext must fail closed');
+    } finally {
+      await secondRuntime.pool.query('UPDATE codexia_auth."oauthClient" SET "clientSecret" = $2 WHERE "clientId" = $1', [
+        introspection.client_id,
+        ciphertext,
+      ]);
+    }
+    assert.equal(await admitted(secondRuntime), true, 'the original ciphertext and root admit again after restoration');
+
+    // Concurrent rotation: two simultaneous exchanges of one refresh token never both succeed.
+    const racedToken = String(refreshed.refresh_token);
+    const restarted = secondRuntime;
+    const raced = await Promise.all(
+      [0, 1].map(() =>
+        requestToken(restarted, {
+          grant_type: 'refresh_token',
+          client_id: registered.client_id,
+          refresh_token: racedToken,
+          resource: apiAudience,
+        }),
+      ),
+    );
+    assert.ok(raced.filter(response => response.status === 200).length <= 1, 'one refresh token must not mint two rotated successors');
+    const live = await secondRuntime.pool.query<{ live: number }>(
+      'SELECT count(*)::int AS live FROM codexia_auth."oauthRefreshToken" WHERE "clientId" = $1 AND revoked IS NULL',
+      [registered.client_id],
+    );
+    assert.ok((live.rows[0]?.live ?? 0) <= 1, 'at most one unrevoked refresh token may remain after the race');
   } finally {
     if (firstRuntime) await firstRuntime.pool.end();
     if (secondRuntime) await secondRuntime.pool.end();

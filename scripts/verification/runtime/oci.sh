@@ -117,7 +117,7 @@ fi
 node scripts/verification/runtime/oci-http.mjs "http://127.0.0.1:${port}" "$profile"
 session_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:${port}/api/session")"
 [[ "$session_status" == 401 ]] || { echo "Unauthenticated API session returned HTTP $session_status." >&2; exit 1; }
-"$engine" exec "$oidc_container" node /fixture/fixture.mjs authorize "$OCI_AUTH_WEB_CLIENT" "$oci_owner_subject" >/dev/null
+"$engine" exec "$oidc_container" node /fixture/fixture.mjs authorize "$OCI_AUTH_IOS_CLIENT" "$oci_owner_subject" >/dev/null
 uid="$("$engine" exec "$container" node -p 'process.getuid()')"
 [[ "$uid" == 1000 ]] || {
   echo "Expected the application to run as UID 1000; got $uid." >&2

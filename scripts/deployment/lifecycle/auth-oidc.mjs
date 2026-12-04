@@ -357,7 +357,7 @@ async function authorize(iosClientId, ownerSubject) {
   const grant = await exchangeOwnerGrant(discovery.token_endpoint, iosClientId, ownerSubject, {
     grant_type: "authorization_code", code, redirect_uri: redirectUri, code_verifier: verifier,
   });
-  return { ...grant, expiresIn: token.expires_in, sessionRequest: request };
+  return { ...grant, sessionRequest: request };
 }
 
 async function exchangeOwnerGrant(endpoint, iosClientId, ownerSubject, grant) {
@@ -374,7 +374,7 @@ async function exchangeOwnerGrant(endpoint, iosClientId, ownerSubject, grant) {
   requireCondition(!accessToken.includes(".") && accessToken.length >= 32,
     "Owner access token was not an opaque credential");
   await assertOwnerSession(accessToken, ownerSubject);
-  return { accessToken, refreshToken: token.refresh_token };
+  return { accessToken, refreshToken: token.refresh_token, expiresIn: token.expires_in };
 }
 
 async function backendSmoke(iosClientId, ownerSubject) {
