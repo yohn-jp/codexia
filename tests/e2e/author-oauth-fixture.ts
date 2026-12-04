@@ -82,9 +82,8 @@ export const test = base.extend<
         const previous = navigation.continueCurrentPage && sessions.get(targetPage);
         const view = navigation.expectedView ?? targetPage.getByRole('heading', { name: 'Database workspace' });
         if (previous && new URL(targetPage.url()).origin === origin && (await view.isVisible())) return previous;
-        const session = sessionFor(
-          await base.step('CI phase: browser-cookie-session', () => signInAuthorBrowser(targetPage, authorServer, shell, navigation)),
-        );
+        await base.step('CI phase: browser-cookie-session', () => signInAuthorBrowser(targetPage, authorServer, shell, navigation));
+        const session = sessionFor(await base.step('CI phase: api-auth', () => authorServer.issueOwnerAccessToken()));
         sessions.set(targetPage, session);
         return session;
       });
