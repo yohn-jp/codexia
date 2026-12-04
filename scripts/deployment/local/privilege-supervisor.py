@@ -4,6 +4,7 @@ import datetime
 import fcntl
 import os
 from pathlib import Path
+import pwd
 import re
 import select
 import signal
@@ -27,9 +28,13 @@ STAMP = "%Y%m%d%H%M%SZ"
 
 
 def probe():
+    # Verify policy parsing separately from an authorization denial.
+    subprocess.run(["/usr/sbin/visudo", "-c", "-q"], check=True, timeout=15)
+    listing = subprocess.run(["/usr/bin/sudo", "-n", "-l", "-U", "codexia", "-u", "root", "--", "/usr/bin/true"],
+                             env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15, check=False)
     result = subprocess.run(DROP + ["/usr/bin/sudo", "-n", "-k", "-u", "root", "--", "/usr/bin/true"],
                             env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15, check=False)
-    if result.returncode not in (0, 1):
+    if result.returncode not in (0, 1) or listing.returncode != result.returncode:
         raise RuntimeError("sudo の検証結果が不明")
     return result.returncode == 0
 
@@ -45,6 +50,7 @@ class Lease:
         self.check, self.verify, self.owner = check, verify, owner
         self.identity = None
         self.deadline = None
+        self.expires = None
 
     def _identity(self):
         info = self.policy.lstat()
@@ -77,6 +83,7 @@ class Lease:
             raise RuntimeError("一時 sudo の重複付与は禁止")
         self._absent()
         expires = datetime.datetime.fromtimestamp(self.clock() + TTL_SECONDS, datetime.timezone.utc).strftime(STAMP)
+        self.expires = datetime.datetime.strptime(expires, STAMP).replace(tzinfo=datetime.timezone.utc).timestamp()
         self.deadline = self.monotonic() + TTL_SECONDS
         fd, name = tempfile.mkstemp(prefix=".codexia-bootstrap-", dir=self.policy.parent)
         try:
@@ -85,11 +92,15 @@ class Lease:
                 stream.flush()
                 os.fchmod(stream.fileno(), 0o440)
                 os.fsync(stream.fileno())
+                info = os.fstat(stream.fileno())
+                if info.st_uid != self.owner:
+                    raise RuntimeError("sudoers の所有者が不正")
+                identity = (info.st_dev, info.st_ino)
             self.verify(name)
             # Publish only a validated regular file, without overwriting any existing rule.
             os.link(name, self.policy)
-            self.identity = self._identity()
-            if not self.check():
+            self.identity = identity
+            if self._identity() != self.identity or not self.check():
                 raise RuntimeError("一時 sudo の付与を検証できない")
         finally:
             os.unlink(name)
@@ -97,7 +108,7 @@ class Lease:
     def release(self):
         if self.identity is None:
             raise RuntimeError("未付与の sudo lease")
-        within = self.monotonic() < self.deadline
+        within = self.monotonic() < self.deadline and self.clock() < self.expires
         if self._identity() != self.identity:
             raise RuntimeError("sudoers の identity が変化。無断撤去しない")
         self.policy.unlink()
@@ -116,7 +127,7 @@ def approve(stage, child, stopping):
     return False
 
 
-def supervise(args, lease):
+def supervise(args, lease, *, launch=subprocess.Popen, confirm=approve):
     req_r, req_w = os.pipe()
     res_r, res_w = os.pipe()
     child = None
@@ -133,7 +144,7 @@ def supervise(args, lease):
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, stop)
     try:
-        child = subprocess.Popen(
+        child = launch(
             DROP + ["/usr/local/bin/node", f"{HOME}/codexia/scripts/deployment/local/bootstrap.mjs", "run", *args],
             cwd=f"{HOME}/codexia", env={**ENV, "CODEXIA_LEASE_REQUEST_FD": str(req_w), "CODEXIA_LEASE_RESPONSE_FD": str(res_r)},
             pass_fds=(req_w, res_r))
@@ -147,16 +158,22 @@ def supervise(args, lease):
                 continue
             request = os.read(req_r, 1)
             if not request:
+                # A clean child closes its pipe just before waitpid observes exit.
+                child.wait(timeout=2)
                 break
             if request in STAGES and request not in used and lease.identity is None and not stopped:
                 used.add(request)
-                if approve(STAGES[request], child, lambda: stopped) and child.poll() is None and not stopped:
+                if confirm(STAGES[request], child, lambda: stopped) and child.poll() is None and not stopped:
                     lease.acquire()
+                    print(f"sudo lease: {STAGES[request]} 有効期限 {datetime.datetime.fromtimestamp(lease.expires, datetime.timezone.utc).isoformat()}", file=sys.stderr, flush=True)
                     os.write(res_w, b"Y")
                 else:
                     os.write(res_w, b"N")
             elif request == b"R" and lease.identity is not None:
-                os.write(res_w, b"Y" if lease.release() else b"N")
+                elapsed = TTL_SECONDS - (lease.deadline - lease.monotonic())
+                within = lease.release()
+                print(f"sudo lease: 撤去確認済み（{elapsed:.1f}秒、期限内={within}）", file=sys.stderr, flush=True)
+                os.write(res_w, b"Y" if within else b"N")
             else:
                 raise RuntimeError("不正な sudo lease 要求")
         if child.poll() is None:
@@ -185,6 +202,9 @@ def supervise(args, lease):
 def main():
     if os.getuid() != 0 or os.environ.get("SUDO_USER") in (None, "", "root", "codexia"):
         raise RuntimeError("独立した運用者から sudo で起動する")
+    account = pwd.getpwnam("codexia")
+    if (account.pw_uid, account.pw_gid, account.pw_dir) != (1001, 1001, HOME):
+        raise RuntimeError("サービスアカウントの identity が契約と異なる")
     fd = os.open(LOCK, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
     try:
         info = os.fstat(fd)
@@ -201,6 +221,6 @@ def main():
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as error:
+    except (OSError, RuntimeError, subprocess.SubprocessError, ValueError, KeyError) as error:
         print(f"sudo lease: UNKNOWN — {error}", file=sys.stderr)
         sys.exit(3)

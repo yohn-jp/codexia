@@ -54,7 +54,7 @@ sudo -u codexia -H env XDG_RUNTIME_DIR=/run/user/1001 DBUS_SESSION_BUS_ADDRESS=u
 
 ## 3. 変更の実行
 
-`run` は運用者のSSHセッションから起動する（Node.js自体はサービスアカウントで動作）。
+`run` は運用者のSSHセッションから、独立に確認した認定commitの運用者側チェックアウトを使って起動する（Node.js自体はサービスアカウントで動作）。
 
 ```bash
 sudo bash codexia/scripts/deployment/local/prepare-host.sh --run-bootstrap --release-tag <tag> --repository <owner>/<repository> \

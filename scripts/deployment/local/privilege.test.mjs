@@ -79,3 +79,43 @@ with tempfile.TemporaryDirectory() as root:
 `, file], { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
 });
+
+test('supervisor uses the actual pipe protocol and releases before the next stage and on child exit', () => {
+  const file = fileURLToPath(new URL('./privilege-supervisor.py', import.meta.url));
+  const result = spawnSync('python3', ['-I', '-c', `
+import os, pathlib, runpy, subprocess, sys, tempfile
+m = runpy.run_path(sys.argv[1])
+with tempfile.TemporaryDirectory() as root:
+    policy = pathlib.Path(root) / "policy"
+    lease = m["Lease"](policy, check=policy.exists, verify=lambda path: None, owner=os.getuid())
+    code = """
+import os, pathlib, sys
+req = int(os.environ["CODEXIA_LEASE_REQUEST_FD"])
+res = int(os.environ["CODEXIA_LEASE_RESPONSE_FD"])
+policy = pathlib.Path(sys.argv[1])
+for stage in (b"B", b"C"):
+    assert not policy.exists()
+    os.write(req, stage)
+    assert os.read(res, 1) == b"Y"
+    assert policy.exists()
+    if sys.argv[2] == "crash":
+        os._exit(7)
+    os.write(req, b"R")
+    assert os.read(res, 1) == b"Y"
+    assert not policy.exists()
+"""
+    for kind, expected in (("normal", 0), ("crash", 7)):
+        def launch(_args, **kwargs):
+            return subprocess.Popen([sys.executable, "-I", "-c", code, str(policy), kind],
+                                    env=kwargs["env"], pass_fds=kwargs["pass_fds"])
+        confirmed = []
+        def confirm(stage, child, stopping):
+            assert not policy.exists()
+            confirmed.append(stage)
+            return True
+        assert m["supervise"]([], lease, launch=launch, confirm=confirm) == expected
+        assert not policy.exists()
+        assert confirmed == (["bootstrap", "connector"] if kind == "normal" else ["bootstrap"])
+`, file], { encoding: 'utf8', timeout: 15_000 });
+  assert.equal(result.status, 0, result.stderr);
+});
