@@ -121,7 +121,6 @@ function supplyChainPins() {
   const squashfs = namedVersion(browser, /reference:\s*'(ghcr\.io\/[^']+@sha256:[0-9a-f]{64})'/, "SquashFS");
   add(browser, "chromium", chromiumDigest, "oci");
   add(browser, "chromium-squashfs", squashfs, "oci");
-  const workspace = load("pnpm-workspace.yaml");
   add("pnpm-workspace.yaml", "sharp-override",
     namedVersion("pnpm-workspace.yaml", /["']?@huggingface\/transformers>sharp["']?:\s*(\d+\.\d+\.\d+)/, "sharp override"), "supply");
   return pins;
