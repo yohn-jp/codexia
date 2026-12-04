@@ -42,7 +42,7 @@ test('the verifier accepts only the real engine holder that is an ancestor, on e
       });
       assert.ok(heldDescriptor);
       const fdInfo = fs.readFileSync(`/proc/${process.pid}/fdinfo/${heldDescriptor}`, 'utf8');
-      assert.match(fdInfo, /lock:\\s+\\d+: FLOCK\\s+ADVISORY\\s+WRITE/u);
+      assert.match(fdInfo, /lock:\s+\d+: FLOCK\s+ADVISORY\s+WRITE/u);
       // a pid that is not an ancestor (init) is refused even though the lock is held
       assert.equal((await run('python3', ['-I', verifier, lock, '1'])).code, 1);
       // another file is not the held lock
