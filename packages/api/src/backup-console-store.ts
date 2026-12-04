@@ -324,6 +324,10 @@ export class BackupConsoleStore {
   }
 
   async listRuns(cursor?: string, limit = 50) {
+    if (cursor) {
+      const { rowCount } = await this.pool.query('SELECT 1 FROM codexia_backup.runs WHERE id = $1', [cursor]);
+      if (!rowCount) throw new BackupConsoleError(422, 'BACKUP_CURSOR_INVALID');
+    }
     const { rows } = await this.pool.query<BackupRun>(
       `SELECT run.* FROM codexia_backup.runs run
        WHERE $1::uuid IS NULL OR (run.created_at, run.id) < (
