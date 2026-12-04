@@ -12,7 +12,9 @@ export default function transformDesktopResponses(document) {
         const request = operation.requestBody?.content?.['application/json'];
         const schemas = request?.schema?.allOf;
         if (!Array.isArray(schemas) || schemas.length !== 2 || schemas[1]?.$ref !== NUL_FREE_SCHEMA) {
-          throw new TypeError(`${NUL_FREE_INPUT_EXTENSION} on ${method.toUpperCase()} ${route} is missing the generated runtime constraint`);
+          throw new TypeError(
+            `${NUL_FREE_INPUT_EXTENSION} on ${method.toUpperCase()} ${route} is missing the generated runtime constraint`,
+          );
         }
         // TypeScript/Zod types cannot encode NUL exclusion; server OpenAPI + AJV retain it.
         // Reuse the canonical body type for Desktop codegen without introducing an impossible intersection.
