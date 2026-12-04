@@ -69,7 +69,7 @@ try {
     observeApiServer: observeRequests,
   });
   const buildStart = performance.now();
-  buildAuthorBrowserAssets(author, 'core', assets);
+  buildAuthorBrowserAssets('core', assets);
   const browserAssetBuildMs = performance.now() - buildStart;
   const { files, sha256 } = await hashTree(assets);
   const sceneSummaries = fixture.sceneRecords.map(row => ({ id: row.document.id, title: row.title,

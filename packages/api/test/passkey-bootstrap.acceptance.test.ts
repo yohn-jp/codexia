@@ -1298,7 +1298,9 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
     assert.equal(await app.prepareActivation(), enrolledId);
     // Exactly the iOS owner client and the Introspection client are registered; no Desktop OAuth client exists.
     assert.deepEqual(
-      (await authPool.query<{ clientId: string }>('SELECT "clientId" FROM "oauthClient" ORDER BY "clientId"')).rows.map(row => row.clientId),
+      (await authPool.query<{ clientId: string }>('SELECT "clientId" FROM "oauthClient" ORDER BY "clientId"')).rows.map(
+        row => row.clientId,
+      ),
       [config.oauthIntrospectionClientId, ...config.ownerClientIds].sort(),
     );
     assert.equal(
