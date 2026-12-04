@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { isDeepStrictEqual } from 'node:util';
 
 function positiveEpoch(value, label) {
   assert.ok(Number.isSafeInteger(value) && value > 0, `${label} is missing a positive API epoch`);
@@ -26,14 +27,43 @@ function validateManifestEpoch(spec, update, frontend, label) {
   return epoch;
 }
 
-// The approved initial-install correction is bound to the reviewed base.
-// Every later same-epoch comparison still requires zero breaking issues.
-export function approvedEpochTransition(baseSha, baseEpoch, candidateEpoch) {
+// The reviewed anchor is immutable; an updated event SHA is admitted only
+// if its full generated OpenAPI and compatibility manifests remain identical.
+export const REVIEWED_EPOCH_FOUR_BASE_SHA = 'fa0d605efa697da560d1f1e234768134ef3df2fb';
+
+export const REVIEWED_AUTH_TRANSITION_ERR = Object.freeze([
+  ['5ac534f90bb8', 'api-security-component-api-key-name-changed', null, null, null],
+  ['d4ac313fa22d', 'api-security-removed', 'POST', 'auth_consent_context_post', '/api/auth/oauth2/consent-context'],
+  ['b8888d600ceb', 'api-security-removed', 'GET', 'auth_list_consents_get', '/api/auth/oauth2/get-consents'],
+  ['5edc225a60bd', 'api-security-removed', 'GET', 'backup_console_config_get', '/api/console/backups/config'],
+  ['777a7d416cc7', 'api-security-removed', 'POST', 'backup_console_config_activate_post', '/api/console/backups/config/activate'],
+  ['0729b4686ecc', 'api-security-removed', 'POST', 'backup_console_config_disable_post', '/api/console/backups/config/disable'],
+  ['42450c7fbfdc', 'api-security-removed', 'PUT', 'backup_console_config_draft_put', '/api/console/backups/config/draft'],
+  ['c5b5c437364b', 'api-security-removed', 'POST', 'backup_console_config_probes_post', '/api/console/backups/config/probes'],
+  ['462226c9d43b', 'api-security-removed', 'GET', 'backup_console_config_probe_get', '/api/console/backups/config/probes/{probeId}'],
+  ['0bccb6b6f32a', 'api-security-removed', 'GET', 'backup_console_recovery_get', '/api/console/backups/recovery'],
+  ['b49d47d0e2e8', 'api-security-removed', 'GET', 'backup_console_runs_get', '/api/console/backups/runs'],
+  ['ba4cb05bcde8', 'api-security-removed', 'POST', 'backup_console_runs_post', '/api/console/backups/runs'],
+  ['47df5bbd9d56', 'api-security-removed', 'GET', 'backup_console_run_get', '/api/console/backups/runs/{runId}'],
+  ['2916a4995270', 'api-security-removed', 'GET', 'backup_console_status_get', '/api/console/backups/status'],
+]);
+
+export function approvedEpochTransition(baseSha, baseEpoch, candidateEpoch, { baseSpec, baseUpdate, baseFrontend, reviewedBase } = {}) {
   if (baseSha === 'ed11a58d1c92f749d67e2d0db2c3d251c0bc5c87' && baseEpoch === 3 && candidateEpoch === 4) return { from: 3, to: 4 };
-  // The subsequent main update changes only jose and its lockfile, not the approved API contract.
-  if (baseSha === 'fa0d605efa697da560d1f1e234768134ef3df2fb' && baseEpoch === 4 && candidateEpoch === 5) return { from: 4, to: 5 };
-  // The following main update changes only dependency policy, Renovate and CI certification wiring, not the API contract.
-  if (baseSha === '56855a1716ad0ce149cdcd86c47053918173dca4' && baseEpoch === 4 && candidateEpoch === 5) return { from: 4, to: 5 };
+  if (baseEpoch !== 4 || candidateEpoch !== 5) return undefined;
+  if (baseSha === REVIEWED_EPOCH_FOUR_BASE_SHA) return { from: 4, to: 5 };
+  if (
+    baseSpec &&
+    baseUpdate &&
+    baseFrontend &&
+    reviewedBase?.spec &&
+    reviewedBase.update &&
+    reviewedBase.frontend &&
+    isDeepStrictEqual(baseSpec, reviewedBase.spec) &&
+    isDeepStrictEqual(baseUpdate, reviewedBase.update) &&
+    isDeepStrictEqual(baseFrontend, reviewedBase.frontend)
+  )
+    return { from: 4, to: 5 };
   return undefined;
 }
 
@@ -45,13 +75,14 @@ export function assertComparisonManifestEpoch({
   candidateUpdate,
   candidateFrontend,
   baseSha,
+  reviewedBase,
 }) {
   const baseEpoch = validateManifestEpoch(baseSpec, baseUpdate, baseFrontend, 'Approved base');
   const candidateEpoch = validateManifestEpoch(candidateSpec, candidateUpdate, candidateFrontend, 'Candidate');
 
   if (candidateEpoch !== baseEpoch) {
     assert.ok(
-      approvedEpochTransition(baseSha, baseEpoch, candidateEpoch),
+      approvedEpochTransition(baseSha, baseEpoch, candidateEpoch, { baseSpec, baseUpdate, baseFrontend, reviewedBase }),
       'API epoch changed without an approved OpenAPI compatibility policy',
     );
   }
@@ -69,26 +100,12 @@ export function assertBreakingComparison({ stdout, status, transition }) {
   const errors = issues.filter(issue => issue?.level === 3 || issue?.level === 'ERR');
 
   if (transition?.from === 4 && transition.to === 5) {
-    // PR #1151 admits a new cookie name and corrects the consent/backup
-    // operations that already require that cookie at runtime.
-    const reviewed = new Set([
-      '5ac534f90bb8',
-      'd4ac313fa22d',
-      'b8888d600ceb',
-      '5edc225a60bd',
-      '777a7d416cc7',
-      '0729b4686ecc',
-      '42450c7fbfdc',
-      'c5b5c437364b',
-      '462226c9d43b',
-      '0bccb6b6f32a',
-      'b49d47d0e2e8',
-      'ba4cb05bcde8',
-      '47df5bbd9d56',
-      '2916a4995270',
-    ]);
-    const outside = errors.filter(issue => !reviewed.has(issue.fingerprint));
-    assert.equal(outside.length, 0, `oasdiff reported breaking changes outside auth transition: ${JSON.stringify(outside)}`);
+    // Source: exact reviewed oasdiff --flatten-allof ERR evidence from PR #1152.
+    // Compare the full multiset, not merely an allowlist of fingerprints.
+    const signature = issue => [issue.fingerprint, issue.id, issue.operation ?? null, issue.operationId ?? null, issue.path ?? null];
+    const actual = errors.map(signature).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    const expected = [...REVIEWED_AUTH_TRANSITION_ERR].sort((a, b) => a[0].localeCompare(b[0]));
+    assert.deepEqual(actual, expected, 'oasdiff ERR issues differ from the complete reviewed auth transition');
     assert.equal(status, errors.length ? 1 : 0, 'oasdiff exit does not match reported ERR issues');
     return;
   }
