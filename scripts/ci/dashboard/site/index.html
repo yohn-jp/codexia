@@ -52,6 +52,18 @@
       <div class="metric"><span class="metric-label">ジョブ待機</span><strong id="queue">—</strong><small>GitHub API上のジョブ待機時間合計</small></div>
     </section>
 
+    <section class="panel" aria-labelledby="optimization-title">
+      <div class="panel-head"><div><h2 id="optimization-title">最適化の維持・PR累積コスト</h2>
+        <p class="panel-subtitle">既存Actions履歴に基づく、証明とは独立した読み取り専用の観測</p></div></div>
+      <p id="pr-cost-summary" class="panel-note">未計測</p>
+      <p id="pr-cost-runner" class="panel-note">Runner使用時間は未観測</p>
+      <h3 class="context-title">性能の履歴比較</h3>
+      <p id="performance-comparison" class="panel-note">比較可能な観測がありません。</p>
+      <p class="panel-note">PR全HEADの実行数と、詳細を取得済みのRunner秒を区別します。
+        GitHub APIの履歴保持・取得制限、異なるPlan・Runner・キャッシュ状態に注意してください。
+        観測結果は機能CI・認定・マージ条件を変更しません。</p>
+    </section>
+
     <section class="scope-note" aria-label="観測範囲">
       <span class="scope-indicator" aria-hidden="true"></span>
       <p>公開GitHub Actionsメタデータの読み取り専用観測です。表示対象のWorkflowに限られ、Required Checks全体の成功を保証するものではありません。</p>
