@@ -540,6 +540,7 @@ jobs:
     if: ${{ always() && !cancelled() }}
     needs:
       - plan
+      - full_model_oci
       - biome
       - unit
       - types
