@@ -71,6 +71,43 @@ function matchesRule(rule, name) {
     pattern === name || (pattern.endsWith("/**") && name.startsWith(pattern.slice(0, -2))));
 }
 
+function nonJavaScriptPins(paths) {
+  const pins = [];
+  const add = (source, name, version, family) => pins.push({ source, name, version, family });
+  for (const path of paths) {
+    if (/(?:^|\/)requirements\.(?:in|txt)$/.test(path)) {
+      for (const line of load(path).split(/\r?\n/)) {
+        const match = line.match(/^\s*([A-Za-z0-9_.-]+)\s*==\s*([^\s;#]+)/);
+        if (match) add(path, match[1], match[2], "python");
+      }
+    }
+    if (path.endsWith("/Package.resolved")) {
+      const resolved = JSON.parse(load(path));
+      for (const pin of resolved.pins ?? []) {
+        if (pin.state?.version) add(path, pin.identity ?? pin.package, pin.state.version, "swiftpm");
+      }
+    }
+    if (/(?:^|\/)Dockerfile(?:\.[^/]*)?$/.test(path)) {
+      for (const match of load(path).matchAll(/^\s*ARG\s+([A-Z_]*(?:VERSION|IMAGE|DIGEST))=(\S+)/gm)) {
+        add(path, match[1], match[2], "oci");
+      }
+    }
+  }
+  const actions = load(".github/workflows/actions.lock");
+  const dependencySection = actions.slice(actions.indexOf("\ndependencies:\n") + "\ndependencies:\n".length);
+  for (const match of dependencySection.matchAll(/^    '([^']+)':\r?\n        ref: '([^']+)'/gm)) {
+    add(".github/workflows/actions.lock", match[1], match[2], "github-actions");
+  }
+  const supply = JSON.parse(load("deploy/opentofu/supply/manifest.json"));
+  for (const field of ["opentofu", "cloudflareProvider", "cosignTool"]) {
+    if (supply[field]?.version) add("deploy/opentofu/supply/manifest.json", field, supply[field].version, "supply");
+  }
+  const root = JSON.parse(load("package.json"));
+  add("package.json", "pnpm", root.packageManager, "toolchain");
+  add("package.json", "node", root.engines?.node ?? "unknown", "toolchain");
+  return pins.sort((a, b) => a.family.localeCompare(b.family) || a.name.localeCompare(b.name));
+}
+
 export function dependencyInventory() {
   const paths = trackedFiles();
   const existing = new Set(paths);
@@ -115,6 +152,7 @@ export function dependencyInventory() {
     directDeclarationCount: entries.length,
     uniqueExternalPackages: new Set(entries.map((row) => row.package)).size,
     managedSources,
+    otherManagedPins: nonJavaScriptPins(paths),
     dependencies: entries
   };
 }
