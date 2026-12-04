@@ -425,10 +425,7 @@ test('recent activity ignores a refresh response invalidated by natural hide', a
   }
 });
 
-test("Desktop keeps its device identity across resize without writing a reading page", async ({
-  page,
-  authorizeAuthor,
-}) => {
+test('Desktop keeps its device identity across resize without writing a reading page', async ({ page, authorizeAuthor }) => {
   await page.setViewportSize({ width: 390, height: 900 });
   const f = await longFixture(authorizeAuthor, page);
   await remotePosition(f.author, f.project.id, f.scene.id);
