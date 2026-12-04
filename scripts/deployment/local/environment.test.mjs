@@ -256,6 +256,7 @@ describe('service identity and bootstrap inventory', () => {
     try {
       const inputs = bootstrapInventoryInputs({ origin: 'https://example.test' });
       assert.deepEqual(inputs.variables, {
+        codexia_managed_bootstrap_secrets: true,
         codexia_public_origin: 'https://example.test',
         codexia_api_audience: 'https://example.test/api',
         codexia_oauth_introspection_client_id: 'codexia-resource-server',
