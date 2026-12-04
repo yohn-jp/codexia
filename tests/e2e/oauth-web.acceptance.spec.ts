@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import type { BetterAuthFixture } from '../../packages/api/test/fixtures/better-auth-server.js';
 import { signInAuthorBrowser, startAuthorBrowserFixture } from './author-oauth-server';
@@ -62,15 +63,8 @@ test('Native iOS OAuth grant consent remains available with effect-only scopes',
   try {
     const state = crypto.randomUUID();
     const verifier = Buffer.from(crypto.randomUUID() + crypto.randomUUID()).toString('base64url');
-    const challenge = await page.evaluate(async value => {
-      const bytes = new TextEncoder().encode(value);
-      const digest = await crypto.subtle.digest('SHA-256', bytes);
-      return btoa(String.fromCharCode(...new Uint8Array(digest)))
-        .replaceAll('+', '-')
-        .replaceAll('/', '_')
-        .replaceAll('=', '');
-    }, verifier);
-    const authorize = new URL('/oauth2/authorize', server.issuer);
+    const challenge = createHash('sha256').update(verifier).digest('base64url');
+    const authorize = new URL(`${server.issuer}/oauth2/authorize`);
     authorize.search = new URLSearchParams({
       client_id: server.iosClientId,
       redirect_uri: 'jp.yohn.codexia:/oauth2redirect',
@@ -86,9 +80,9 @@ test('Native iOS OAuth grant consent remains available with effect-only scopes',
     await page.getByRole('button', { name: 'IDプロバイダーでサインイン' }).click();
     await expect(page).toHaveURL(/\/oauth\/consent/u);
     await expect(page.getByText('Codexia iOS', { exact: true })).toBeVisible();
-    await expect(page.getByText('codexia:api', { exact: true })).toBeVisible();
-    await expect(page.getByText('offline_access', { exact: true })).toBeVisible();
-    await expect(page.getByText('openid', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('listitem').filter({ hasText: /^codexia:api — / })).toBeVisible();
+    await expect(page.getByRole('listitem').filter({ hasText: /^offline_access — / })).toBeVisible();
+    await expect(page.getByRole('listitem').filter({ hasText: /^openid — / })).toHaveCount(0);
     const consentResponse = page.waitForResponse(
       response => new URL(response.url()).pathname === '/api/auth/oauth2/consent' && response.ok(),
     );

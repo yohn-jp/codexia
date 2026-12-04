@@ -38,30 +38,35 @@ interface PublicApiAdapter {
   downloadOpenWorkExport(projectId: string): Promise<Blob>;
 }
 
-async function exercisePublicApiAdapter(base: string, token: string) {
+async function exercisePublicApiAdapter(base: string, ownerCookie: string) {
   const publicApi = (await import(new URL('../../../app/src/api.ts', import.meta.url).href)) as unknown as {
     api: PublicApiAdapter;
-    setOAuthAccessToken(token: string | null): void;
   };
-  const { api, setOAuthAccessToken } = publicApi;
+  const { api } = publicApi;
+  // Desktop authenticates with the same-origin Better Auth Cookie Session; the node fetch stand-in carries it as the browser would.
+  let cookie: string | null = null;
   const originalFetch = globalThis.fetch;
   globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
     const target = input instanceof Request ? input.url : input instanceof URL ? input.href : input;
     if (typeof target === 'string' && target.startsWith('/api/')) {
-      return originalFetch(new URL(target, base), init);
+      const headers = new Headers(init?.headers);
+      if (cookie) {
+        headers.set('cookie', cookie);
+        headers.set('origin', new URL(base).origin);
+      }
+      return originalFetch(new URL(target, base), { ...init, headers });
     }
     return originalFetch(input, init);
   }) as typeof fetch;
 
   try {
-    setOAuthAccessToken(null);
     await assert.rejects(
       api.persistenceProjectPage(20),
       (error: unknown) =>
         error instanceof Error && 'status' in error && error.status === 401 && 'code' in error && error.code === 'UNAUTHORIZED',
     );
 
-    setOAuthAccessToken(token);
+    cookie = ownerCookie;
     const title = `orval-public-api-${randomUUID()}`;
     const { project } = await api.createPersistenceProject({ title, settings: { language: 'ja' } });
     const initialMarkdown = '前😀 東京\n';
@@ -133,7 +138,7 @@ async function exercisePublicApiAdapter(base: string, token: string) {
     }
     await assert.rejects(api.downloadOpenWorkExport(randomUUID()), { status: 404 });
   } finally {
-    setOAuthAccessToken(null);
+    cookie = null;
     globalThis.fetch = originalFetch;
   }
 }
@@ -155,7 +160,7 @@ async function startAuthorApi(t: TestContext) {
 
 test('[TEST-DATA-006-003] authenticated PostgreSQL API saves, replays, follows Evidence, conflicts and restores', async t => {
   const { base, ownerHeaders, persistence, fixture } = await startAuthorApi(t);
-  await exercisePublicApiAdapter(base, await fixture.issueOwnerAccessToken());
+  await exercisePublicApiAdapter(base, fixture.ownerSessionCookie());
   const unauthorized = await fetch(`${base}/api/v1/persistence/projects`);
   assert.equal(unauthorized.status, 401);
   const unauthorizedExport = await fetch(`${base}/api/v1/persistence/projects/${randomUUID()}/open-export`);

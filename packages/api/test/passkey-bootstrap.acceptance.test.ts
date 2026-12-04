@@ -682,7 +682,7 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
     clientId: string,
     body: NonNullable<Parameters<NonNullable<typeof oauthRuntime.auth.api.adminCreateOAuthClient>>[0]>['body'],
   ) => registrationId.run(clientId, () => oauthRuntime.auth.api.adminCreateOAuthClient({ headers: ownerHeaders, body }));
-  const ownerScope = `openid ${CODEXIA_OWNER_SCOPE} offline_access`;
+  const ownerScope = `${CODEXIA_OWNER_SCOPE} offline_access`;
   const iosClient = await registerOAuthClient(iosClientId, {
     client_name: 'Codexia Acceptance iOS',
     redirect_uris: ['jp.yohn.codexia:/oauth2redirect'],
@@ -700,7 +700,7 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
     client_name: 'Codexia Acceptance API introspection',
     redirect_uris: [`${new URL(oauthRuntime.audience).origin}/oauth/introspection`],
     resources: [oauthRuntime.audience],
-    scope: 'openid',
+    scope: CODEXIA_OWNER_SCOPE,
     token_endpoint_auth_method: 'client_secret_post',
     grant_types: ['authorization_code'],
     response_types: ['code'],
@@ -744,7 +744,7 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
   const oauthQuery = consentLocation.search.slice(1);
   assert.ok(oauthQuery.includes('sig='), 'the consent request must be signed by the OAuth provider');
   const consentContext = await oauthRuntime.getConsentContext(ownerHeaders, oauthQuery);
-  assert.deepEqual(consentContext.requestedScopes, ['openid', CODEXIA_OWNER_SCOPE, 'offline_access']);
+  assert.deepEqual(consentContext.requestedScopes, [CODEXIA_OWNER_SCOPE, 'offline_access']);
   assert.equal(consentContext.redirectUri, approvedIosRedirect);
   const consent = await fetch(`${oauthRuntime.issuer}/oauth2/consent`, {
     method: 'POST',
@@ -1296,7 +1296,13 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
     );
     assert.deepEqual(completed, { status: 200, body: { state: 'owner-enrolled', clientsReady: true, sessionConfirmed: true } });
     assert.equal(await app.prepareActivation(), enrolledId);
-    assert.equal((await authPool.query('SELECT 1 FROM "oauthClient"')).rowCount, 3);
+    // Exactly the iOS owner client and the Introspection client are registered; no Desktop OAuth client exists.
+    assert.deepEqual(
+      (await authPool.query<{ clientId: string }>('SELECT "clientId" FROM "oauthClient" ORDER BY "clientId"')).rows.map(
+        row => row.clientId,
+      ),
+      [config.oauthIntrospectionClientId, ...config.ownerClientIds].sort(),
+    );
     assert.equal(
       (
         await app.inject({
@@ -1317,7 +1323,6 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
       CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID: config.oauthIntrospectionClientId,
       CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET: config.oauthIntrospectionClientSecret,
       CODEXIA_OAUTH_OWNER_CLIENT_IDS: config.ownerClientIds.join(','),
-      CODEXIA_OWNER_SETUP_WEB_REDIRECT_URIS: 'https://codexia.example.test/desktop/',
     });
     assert.notEqual(rejectedIssuance.status, 0, 'a protected first-issue request fails when no grant can be issued');
     assert.equal(rejectedIssuance.stdout, '', 'a failed issuance has no handoff document');
@@ -1341,7 +1346,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
     const signedIn = await authenticatePasskey(winningPage, credential.rows[0]!.credentialID);
     assert.equal(signedIn.verifyStatus, 200, signedIn.verifyCode);
     assert.equal(signedIn.credentialId, credential.rows[0]?.credentialID);
-    assert.deepEqual(await active.runtime.checkOwnerSession(await sessionHeaders()), { status: 200 });
+    assert.deepEqual(await active.runtime.checkOwnerSession(await sessionHeaders()), { status: 200, ownerId: enrolledId });
     assert.equal((await database.query<{ identity: string }>(databaseIdentitySql)).rows[0]?.identity, databaseIdentity);
     assert.deepEqual(await inspectFreshPostgresSchema(databaseUrl), applicationCheckpoint);
   });

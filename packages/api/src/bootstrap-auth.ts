@@ -76,7 +76,10 @@ export function createBetterAuthBootstrap(config: BetterAuthRuntimeConfig, optio
   const runtime = createBetterAuthRuntime(
     {
       ...config,
-      authSecret: createHmac('sha256', config.authSecret).update(`codexia-auth-bootstrap:${origin.origin}`).digest('hex'),
+      clientSecretStorageRoot: config.authSecret,
+      authSecret: createHmac('sha256', config.authSecret)
+        .update('codexia-auth-bootstrap:' + origin.origin)
+        .digest('hex'),
     },
     {
       ...(options.ownerOidcSubject ? { ownerOidcSubject: options.ownerOidcSubject } : {}),
@@ -205,7 +208,7 @@ try{
       method === 'GET' &&
       !options.passkeyRecoveryOwnerId &&
       config.oidcIssuer &&
-      url.pathname === `/api/auth/callback/${OIDC_PROVIDER_ID}`
+      url.pathname === '/api/auth/callback/' + OIDC_PROVIDER_ID
     ) {
       return runtime.handler(new Request(url, { headers }));
     }
@@ -225,7 +228,7 @@ try{
       const result = await runtime.auth.api.signInSocial({
         headers,
         asResponse: true,
-        body: { provider: OIDC_PROVIDER_ID, callbackURL: `${origin.origin}/`, requestSignUp: true },
+        body: { provider: OIDC_PROVIDER_ID, callbackURL: origin.origin + '/', requestSignUp: true },
       });
       const { url: authorizationUrl } = (await result.json()) as { url?: string };
       if (!result.ok || !authorizationUrl) throw new Error('OIDC sign-in could not be started');

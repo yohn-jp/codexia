@@ -96,7 +96,12 @@ test('the retired Go CLI has no verification task, workflow or Go toolchain left
   assert.deepEqual(oci.on, { push: { tags: ['v*', '!v0.1.*'] } });
   assert.ok(oci.jobs.publish && !oci.jobs.release);
   for (const event of ['pull_request', 'push']) {
-    const plan = createVerificationPlan({ files: ['deploy/systemd/codexia-cloudflared.service'], event, sha: 'a'.repeat(40), base: 'b'.repeat(40) });
+    const plan = createVerificationPlan({
+      files: ['deploy/systemd/codexia-cloudflared.service'],
+      event,
+      sha: 'a'.repeat(40),
+      base: 'b'.repeat(40),
+    });
     assert.ok(plan.tasks.includes('unit-root'), event);
   }
 });

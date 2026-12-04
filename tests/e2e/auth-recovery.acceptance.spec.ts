@@ -86,6 +86,7 @@ test('an unauthenticated standalone browser offers Cookie Session sign-in withou
       json: { error: 'Authentication required', code: 'UNAUTHORIZED' },
     }),
   );
+  await page.route('**/api/auth/codexia/auth-methods', route => route.fulfill({ json: { passkey: true, upstreamOidc: false } }));
   await page.goto('/desktop/');
   await expect(page.getByRole('heading', { name: 'Codexiaへサインイン' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Passkeyでサインイン' })).toBeVisible();

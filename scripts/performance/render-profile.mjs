@@ -75,7 +75,7 @@ try {
   browser = await chromium.launch({ headless: true,
     ...(process.env.CODEXIA_E2E_CHROMIUM ? { executablePath: process.env.CODEXIA_E2E_CHROMIUM } : {}) });
   report.browser = browser.version();
-  const { signInAuthorBrowser } = await tsImport('../../tests/e2e/author-oauth-server.ts', import.meta.url);
+  const { signInAuthorBrowser, ownerSessionFixture } = await tsImport('../../tests/e2e/author-oauth-server.ts', import.meta.url);
   const scenes = ready.fixture.scenes, project = ready.fixture.project;
   const scene = scenes[scenarioScene], other = scenes[(scenarioScene + 1) % 3];
 
@@ -94,8 +94,8 @@ try {
       if (u.pathname.startsWith('/api/') && !r.url().endsWith('/events')) requests.push(`${r.method()} ${u.pathname.replace(/[0-9a-f-]{36}/gu, ':id')}`);
     });
     await page.goto(`${ready.origin}/desktop/`);
-    await page.getByRole('button', { name: 'OAuthでサインイン', exact: true }).waitFor();
-    await signInAuthorBrowser(page, ready.origin, 'desktop', { continueCurrentPage: true });
+    await page.getByRole('heading', { name: 'Codexiaへサインイン' }).waitFor();
+    await signInAuthorBrowser(page, ownerSessionFixture(ready.origin, ready.ownerSessionCookie), 'desktop', { continueCurrentPage: true });
     await selectManuscriptProject(page, project.id);
     await openManuscriptScene(page, scene);
     const editor = manuscriptEditor(page);
