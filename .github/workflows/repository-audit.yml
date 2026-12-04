@@ -79,15 +79,12 @@ jobs:
           corepack enable
           corepack pnpm@12.21.0 --version
           pnpm install --frozen-lockfile
-      - name: Install the isolated audit tool
+      - name: Install frozen audit and OCR tools
         run: |
-          npm install --prefix "$RUNNER_TEMP/audit-tool" --ignore-scripts --no-audit --no-fund repomix@1.19.0 playwright-core@1.64.1
-          echo "CODEXIA_AUDIT_REPOMIX_BIN=$RUNNER_TEMP/audit-tool/node_modules/.bin/repomix" >> "$GITHUB_ENV"
-          echo "CODEXIA_AUDIT_TOOL_DIR=$RUNNER_TEMP/audit-tool" >> "$GITHUB_ENV"
-      - name: Install pinned OCR delegation CLI
-        run: |
-          npm install --prefix "$RUNNER_TEMP/audit-ocr" --ignore-scripts --no-audit --no-fund @alibaba-group/open-code-review@1.13.13
-          echo "CODEXIA_AUDIT_OCR_BIN=$RUNNER_TEMP/audit-ocr/node_modules/.bin/ocr" >> "$GITHUB_ENV"
+          corepack pnpm@12.21.0 --dir scripts/audit/ci-tools install --frozen-lockfile --ignore-scripts --prefer-offline
+          echo "CODEXIA_AUDIT_REPOMIX_BIN=$GITHUB_WORKSPACE/scripts/audit/ci-tools/node_modules/.bin/repomix" >> "$GITHUB_ENV"
+          echo "CODEXIA_AUDIT_TOOL_DIR=$GITHUB_WORKSPACE/scripts/audit/ci-tools" >> "$GITHUB_ENV"
+          echo "CODEXIA_AUDIT_OCR_BIN=$GITHUB_WORKSPACE/scripts/audit/ci-tools/node_modules/.bin/ocr" >> "$GITHUB_ENV"
       - name: Test Pages generators, analysis and component interactions
         run: |
           node --test scripts/audit/*.test.mjs scripts/ci/dashboard/*.test.mjs \
@@ -164,14 +161,14 @@ jobs:
         env:
           PUPPETEER_SKIP_DOWNLOAD: '1'
         run: |
-          npm install --prefix "$RUNNER_TEMP/architecture-renderer" --ignore-scripts --no-audit --no-fund @mermaid-js/mermaid-cli@12.2.0 puppeteer@25.17.0
+          corepack pnpm@12.21.0 --dir scripts/architecture/ci-renderer install --frozen-lockfile --ignore-scripts --prefer-offline
       - name: Install locked LikeC4 CLI
         run: corepack pnpm@12.21.0 --dir scripts/architecture install --frozen-lockfile --ignore-scripts --prefer-offline
       - name: Render all canonical architecture diagrams
         run: |
           node scripts/architecture-diagrams/pack.mjs \
             "$RUNNER_TEMP/site" "$(git rev-parse HEAD)" \
-            "$RUNNER_TEMP/architecture-renderer/node_modules/.bin/mmdc"
+            "scripts/architecture/ci-renderer/node_modules/.bin/mmdc"
       - name: Stamp architecture source and content digest
         run: node scripts/audit/assemble-parts.mjs stamp "$RUNNER_TEMP/site" architecture "$(git rev-parse HEAD)"
       - uses: actions/upload-artifact@v7.0.2
@@ -395,10 +392,10 @@ jobs:
           corepack enable
           corepack pnpm@12.21.0 --version
           pnpm install --frozen-lockfile
-      - name: Install the isolated browser tool
+      - name: Install frozen audit browser tool
         run: |
-          npm install --prefix "$RUNNER_TEMP/audit-tool" --ignore-scripts --no-audit --no-fund playwright-core@1.64.1
-          echo "CODEXIA_AUDIT_TOOL_DIR=$RUNNER_TEMP/audit-tool" >> "$GITHUB_ENV"
+          corepack pnpm@12.21.0 --dir scripts/audit/ci-tools install --frozen-lockfile --ignore-scripts --prefer-offline
+          echo "CODEXIA_AUDIT_TOOL_DIR=$GITHUB_WORKSPACE/scripts/audit/ci-tools" >> "$GITHUB_ENV"
       - name: Detect the installed Chromium browser
         run: |
           CHROME="$(command -v google-chrome-stable || command -v google-chrome || command -v chromium)"
