@@ -168,11 +168,8 @@ test('[TEST-QUAL-001-001] disposable app lifecycle admits only deployment-releva
   const workflow = parse(readFileSync(new URL('../../../.github/workflows/push-app-lifecycle.yml', import.meta.url), 'utf8'));
   const paths = workflow.on.pull_request.paths;
   assert.ok(Object.hasOwn(workflow.on, 'workflow_dispatch'));
-  assert.deepEqual(
-    workflow.jobs.lifecycle.strategy.matrix.scenario,
-    ['app', 'auth'],
-    'admitted PRs must preserve both independent state-transition lanes',
-  );
+  // Scenario ownership and executable coverage are checked by the deployment
+  // contract; impact selection must not freeze the physical job/matrix shape.
   for (const file of [
     'packages/api/src/server.ts',
     'packages/api/src/better-auth.ts',
