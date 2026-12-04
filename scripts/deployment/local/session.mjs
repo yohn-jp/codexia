@@ -30,6 +30,7 @@ const ROUTES = Object.freeze({
   R4: { label: 'R4 基盤準備', mode: 'bootstrap', changes: { hostConfig: true } },
   R5: { label: 'R5 初回Frontend公開・Owner登録', mode: 'bootstrap', bootstrapMode: 'publish-frontend', changes: { frontend: true } },
   'R5-owner': { label: 'R5 Owner登録の開始（既存owner-setupでgrant発行、受取人宛に暗号化して引渡し）', mode: 'bootstrap', bootstrapMode: 'owner-setup', changes: { ownerSetup: true }, gate: 'r5-owner-setup' },
+  'R5-prepare': { label: 'R5 Owner有効化の準備（登録済みOwnerとOAuth clientの検証、setup-only writerの閉鎖。grantは再発行しない）', mode: 'bootstrap', bootstrapMode: 'prepare-activation', changes: { prepareActivation: true }, gate: 'r5-prepare-activation' },
   R6: { label: 'R6 Backend有効化', mode: 'activation', changes: { backend: true } },
   R8: { label: 'R8 通常更新', mode: 'update', changes: { frontend: true, backend: true } },
 });
@@ -38,8 +39,17 @@ const ROUTES = Object.freeze({
 /** The stage a plan leads to, or null when the plan is blocked (R0) or outside this entry point (recovery routes). */
 /** A plan whose only blocker is the pending approval is executable: its candidate route is the route. */
 export const routeOf = plan => (plan.blockers.every(code => code === 'approval-required') ? plan.candidateRoute : 'R0');
-/** R5 has two operations: publish the Frontend while it is absent, then (Frontend serving the certified candidate) start Owner setup. */
-export const shapeKey = plan => (routeOf(plan) === 'R5' && plan.observation.state.F === 'compatible' ? 'R5-owner' : routeOf(plan));
+/**
+ * R5 has three operations, told apart only by the observed axes: publish the Frontend while it is absent; with the Frontend
+ * serving the certified candidate, start Owner setup while no owner is registered (A=pending); and prepare activation once the
+ * owner has registered (A=unprepared). A registered owner never gets a second grant.
+ */
+export const shapeKey = plan => {
+  if (routeOf(plan) !== 'R5') return routeOf(plan);
+  const { A, F } = plan.observation.state;
+  if (F !== 'compatible') return 'R5';
+  return A === 'unprepared' ? 'R5-prepare' : 'R5-owner';
+};
 export const stageOf = plan => ROUTES[shapeKey(plan)] ?? null;
 
 export function describePlan(plan, planSha256) {
@@ -205,7 +215,9 @@ export async function runLocalBootstrap({ command, deps }) {
       const observed = await deps.observeWorld();
       const intent = intentOf(observed);
       const first = currentPlan({ deps, release, observed, intent, window: null, createPlan: deps.createPlan });
-      const route = routeOf(first.plan);
+      // The window is what unblocks R6, so it follows the candidate route: a plan blocked only by its missing window
+      // would otherwise be R0 and no window would ever be created.
+      const route = first.plan.blockers.every(code => ['approval-required', 'missing-or-expired-window'].includes(code)) ? first.plan.candidateRoute : routeOf(first.plan);
       const window = windowFor(route, deps.clock, deps.windowMinutes ?? 60);
       const { plan, planSha256 } = window ? currentPlan({ deps, release, observed, intent, window, createPlan: deps.createPlan }) : first;
       for (const line of describePlan(plan, planSha256)) ui.notice(line);
@@ -244,7 +256,10 @@ export async function runLocalBootstrap({ command, deps }) {
         await installConnector({ deps, target });
       }
       if (shape.bootstrapMode === 'owner-setup') {
-        ui.notice(`Owner登録を開始した。grantは受取人宛に暗号化されたファイルだけ（${path.join(deps.stateDirectory, 'owner-setup.age')}）。平文は端末にも出力していない。受取人の秘密鍵で復号して限定公開の登録に使う`);
+        ui.notice(`Owner登録を開始した。grantは受取人宛に暗号化されたファイルだけ（${path.join(deps.stateDirectory, 'owner-setup.age')}）。平文は端末にも出力していない。受取人の秘密鍵で復号して限定公開の登録に使う。本人登録後に再実行すると、実観測（A=unprepared）がOwner有効化の準備（別承認）へ進む`);
+      }
+      if (shape.bootstrapMode === 'prepare-activation') {
+        ui.notice('Owner有効化の準備完了: 登録済みOwnerとOAuth clientを検証し、setup-only writerを閉鎖した。通常BackendのR6は別の実観測・別承認で開始する');
       }
       ui.notice(`次の段階は新しい実観測と別承認で開始する（再実行: bootstrap run）`);
       return EXIT.OK;
