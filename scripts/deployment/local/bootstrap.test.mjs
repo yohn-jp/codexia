@@ -304,6 +304,7 @@ test('supervisor internal signal requests graceful stop without consuming the fo
   const original = f.seams.acquireBootstrapRelease;
   const priorRequest = process.env.CODEXIA_LEASE_REQUEST_FD;
   const priorResponse = process.env.CODEXIA_LEASE_RESPONSE_FD;
+  const priorSignalListeners = process.listeners('SIGUSR2');
   process.env.CODEXIA_LEASE_REQUEST_FD = '39';
   process.env.CODEXIA_LEASE_RESPONSE_FD = '40';
   f.seams.acquireBootstrapRelease = async args => {
@@ -316,7 +317,7 @@ test('supervisor internal signal requests graceful stop without consuming the fo
     const status = await main(['plan', ...flags, '--service-home', f.home], { stdout: { write: value => output.push(value) } }, f.seams);
     assert.equal(status, 130, output.join(''));
     assert.doesNotMatch(output.join(''), /再度の中断要求/u);
-    assert.equal(process.listenerCount('SIGUSR2'), 0, 'internal signal listener must be removed on exit');
+    assert.deepEqual(process.listeners('SIGUSR2'), priorSignalListeners, 'internal signal listener must be removed on exit');
   } finally {
     if (priorRequest === undefined) delete process.env.CODEXIA_LEASE_REQUEST_FD;
     else process.env.CODEXIA_LEASE_REQUEST_FD = priorRequest;
