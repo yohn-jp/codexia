@@ -110,32 +110,13 @@ export const presetLabel = style({
   '@media': { '(max-width: 900px)': { display: 'none' } },
 });
 
+/** Placement and label scale only; tone, border and state come from ui/Button. */
 export const presetButton = style({
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
   minWidth: '2.75rem',
-  minHeight: '2.75rem',
-  paddingBlock: '6px',
   paddingInline: 'clamp(0.45rem, 0.9vw, 0.8rem)',
-  border: '1px solid transparent',
-  borderRadius: '3px',
-  color: themeVars.muted,
-  background: 'transparent',
   fontSize: '12px',
   fontWeight: '600',
-  selectors: {
-    '&[aria-pressed="true"]': {
-      background: themeVars.surfaceSelected,
-      borderBlockEnd: `2px solid ${themeVars.surfaceSelectedBorder}`,
-      borderRadius: '0',
-      color: themeVars.ink,
-      fontWeight: '650',
-    },
-    '&:hover:not(:disabled)': { background: `color-mix(in srgb, ${themeVars.paper} 70%, transparent)` },
-    '&:disabled': { opacity: '0.55' },
-    '&:focus-visible': { zIndex: '2' },
-  },
+  selectors: { '&:focus-visible': { zIndex: '2' } },
 });
 
 export const panelMenu = style({ position: 'relative', zIndex: '3' });
@@ -191,24 +172,11 @@ export const panelMenuButton = style({ ...controlBase, selectors: controlSelecto
 
 export const saveButton = style({
   marginLeft: 'auto',
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
   minWidth: '2.75rem',
-  minHeight: '2.75rem',
-  paddingBlock: '7px',
   paddingInline: 'clamp(0.45rem, 0.9vw, 0.8rem)',
-  border: `1px solid ${themeVars.inputBorder}`,
-  borderRadius: '3px',
-  color: themeVars.muted,
-  background: 'transparent',
   fontSize: '11px',
   fontWeight: '700',
-  selectors: {
-    '&:hover:not(:disabled)': { background: themeVars.surfaceHover },
-    '&:disabled': { opacity: '0.55' },
-    '&:focus-visible': { zIndex: '2' },
-  },
+  selectors: { '&:focus-visible': { zIndex: '2' } },
 });
 
 const moveMenuRule = (editing: boolean): StyleRule => ({
@@ -300,23 +268,12 @@ export const moveSelect = style({
 
 export const moveButton = style({
   minWidth: '7rem',
-  minHeight: '2.75rem',
   gridColumn: '1 / -1',
   justifySelf: 'end',
-  padding: '0.35rem 0.65rem',
-  border: `1px solid ${themeVars.inputBorder}`,
-  borderRadius: '0.35rem',
-  color: themeVars.buttonForeground,
-  background: themeVars.accentStrong,
-  font: 'inherit',
   fontSize: '12px',
   fontWeight: '650',
   '@container': { 'st-main (max-width: 540px)': { gridColumn: 'auto', justifySelf: 'stretch' } },
-  selectors: {
-    '&:hover:not(:disabled)': { background: themeVars.surfaceHover },
-    '&:disabled': { opacity: '0.55' },
-    '&:focus-visible': { zIndex: '2' },
-  },
+  selectors: { '&:focus-visible': { zIndex: '2' } },
 });
 
 export const layout = style({
