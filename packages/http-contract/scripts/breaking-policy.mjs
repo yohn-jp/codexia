@@ -53,7 +53,12 @@ export function approvedEpochTransition(baseSha, baseEpoch, candidateEpoch, { ba
   if (baseEpoch !== 4 || candidateEpoch !== 5) return undefined;
   if (baseSha === REVIEWED_EPOCH_FOUR_BASE_SHA) return { from: 4, to: 5 };
   if (
-    reviewedBase &&
+    baseSpec &&
+    baseUpdate &&
+    baseFrontend &&
+    reviewedBase?.spec &&
+    reviewedBase.update &&
+    reviewedBase.frontend &&
     isDeepStrictEqual(baseSpec, reviewedBase.spec) &&
     isDeepStrictEqual(baseUpdate, reviewedBase.update) &&
     isDeepStrictEqual(baseFrontend, reviewedBase.frontend)
