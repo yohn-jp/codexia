@@ -8,10 +8,10 @@ import { readApprovedOpenapi } from './approved-openapi.mjs';
 import { resolveBaseCommit, selectBaseReference } from './base-reference.mjs';
 import {
   approvedEpochTransition,
-  REVIEWED_EPOCH_FOUR_BASE_SHA,
   assertBreakingComparison,
   assertCandidateManifestEpoch,
   assertComparisonManifestEpoch,
+  REVIEWED_EPOCH_FOUR_BASE_SHA,
 } from './breaking-policy.mjs';
 import { resolveOasdiffBinary } from './oasdiff.mjs';
 
@@ -54,11 +54,7 @@ try {
   // A newer main SHA does not require a new exception if its complete epoch-4
   // contract is identical to the single immutable reviewed baseline.
   let reviewedBase;
-  if (
-    base['x-codexia-api-epoch'] === 4 &&
-    candidate['x-codexia-api-epoch'] === 5 &&
-    baseSha !== REVIEWED_EPOCH_FOUR_BASE_SHA
-  ) {
+  if (base['x-codexia-api-epoch'] === 4 && candidate['x-codexia-api-epoch'] === 5 && baseSha !== REVIEWED_EPOCH_FOUR_BASE_SHA) {
     const anchor = resolveBaseCommit(REVIEWED_EPOCH_FOUR_BASE_SHA, git);
     reviewedBase = {
       spec: parse(readApprovedOpenapi(repositoryRoot, anchor).toString('utf8')),

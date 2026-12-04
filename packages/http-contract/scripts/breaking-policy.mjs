@@ -32,25 +32,24 @@ function validateManifestEpoch(spec, update, frontend, label) {
 export const REVIEWED_EPOCH_FOUR_BASE_SHA = 'fa0d605efa697da560d1f1e234768134ef3df2fb';
 
 export const REVIEWED_AUTH_TRANSITION_ERR = Object.freeze([
-  ["5ac534f90bb8","api-security-component-api-key-name-changed",null,null,null],
-  ["d4ac313fa22d","api-security-removed","POST","auth_consent_context_post","/api/auth/oauth2/consent-context"],
-  ["b8888d600ceb","api-security-removed","GET","auth_list_consents_get","/api/auth/oauth2/get-consents"],
-  ["5edc225a60bd","api-security-removed","GET","backup_console_config_get","/api/console/backups/config"],
-  ["777a7d416cc7","api-security-removed","POST","backup_console_config_activate_post","/api/console/backups/config/activate"],
-  ["0729b4686ecc","api-security-removed","POST","backup_console_config_disable_post","/api/console/backups/config/disable"],
-  ["42450c7fbfdc","api-security-removed","PUT","backup_console_config_draft_put","/api/console/backups/config/draft"],
-  ["c5b5c437364b","api-security-removed","POST","backup_console_config_probes_post","/api/console/backups/config/probes"],
-  ["462226c9d43b","api-security-removed","GET","backup_console_config_probe_get","/api/console/backups/config/probes/{probeId}"],
-  ["0bccb6b6f32a","api-security-removed","GET","backup_console_recovery_get","/api/console/backups/recovery"],
-  ["b49d47d0e2e8","api-security-removed","GET","backup_console_runs_get","/api/console/backups/runs"],
-  ["ba4cb05bcde8","api-security-removed","POST","backup_console_runs_post","/api/console/backups/runs"],
-  ["47df5bbd9d56","api-security-removed","GET","backup_console_run_get","/api/console/backups/runs/{runId}"],
-  ["2916a4995270","api-security-removed","GET","backup_console_status_get","/api/console/backups/status"],
+  ['5ac534f90bb8', 'api-security-component-api-key-name-changed', null, null, null],
+  ['d4ac313fa22d', 'api-security-removed', 'POST', 'auth_consent_context_post', '/api/auth/oauth2/consent-context'],
+  ['b8888d600ceb', 'api-security-removed', 'GET', 'auth_list_consents_get', '/api/auth/oauth2/get-consents'],
+  ['5edc225a60bd', 'api-security-removed', 'GET', 'backup_console_config_get', '/api/console/backups/config'],
+  ['777a7d416cc7', 'api-security-removed', 'POST', 'backup_console_config_activate_post', '/api/console/backups/config/activate'],
+  ['0729b4686ecc', 'api-security-removed', 'POST', 'backup_console_config_disable_post', '/api/console/backups/config/disable'],
+  ['42450c7fbfdc', 'api-security-removed', 'PUT', 'backup_console_config_draft_put', '/api/console/backups/config/draft'],
+  ['c5b5c437364b', 'api-security-removed', 'POST', 'backup_console_config_probes_post', '/api/console/backups/config/probes'],
+  ['462226c9d43b', 'api-security-removed', 'GET', 'backup_console_config_probe_get', '/api/console/backups/config/probes/{probeId}'],
+  ['0bccb6b6f32a', 'api-security-removed', 'GET', 'backup_console_recovery_get', '/api/console/backups/recovery'],
+  ['b49d47d0e2e8', 'api-security-removed', 'GET', 'backup_console_runs_get', '/api/console/backups/runs'],
+  ['ba4cb05bcde8', 'api-security-removed', 'POST', 'backup_console_runs_post', '/api/console/backups/runs'],
+  ['47df5bbd9d56', 'api-security-removed', 'GET', 'backup_console_run_get', '/api/console/backups/runs/{runId}'],
+  ['2916a4995270', 'api-security-removed', 'GET', 'backup_console_status_get', '/api/console/backups/status'],
 ]);
 
 export function approvedEpochTransition(baseSha, baseEpoch, candidateEpoch, { baseSpec, baseUpdate, baseFrontend, reviewedBase } = {}) {
-  if (baseSha === 'ed11a58d1c92f749d67e2d0db2c3d251c0bc5c87' && baseEpoch === 3 && candidateEpoch === 4)
-    return { from: 3, to: 4 };
+  if (baseSha === 'ed11a58d1c92f749d67e2d0db2c3d251c0bc5c87' && baseEpoch === 3 && candidateEpoch === 4) return { from: 3, to: 4 };
   if (baseEpoch !== 4 || candidateEpoch !== 5) return undefined;
   if (baseSha === REVIEWED_EPOCH_FOUR_BASE_SHA) return { from: 4, to: 5 };
   if (
@@ -98,13 +97,7 @@ export function assertBreakingComparison({ stdout, status, transition }) {
   if (transition?.from === 4 && transition.to === 5) {
     // Source: exact reviewed oasdiff --flatten-allof ERR evidence from PR #1152.
     // Compare the full multiset, not merely an allowlist of fingerprints.
-    const signature = issue => [
-      issue.fingerprint,
-      issue.id,
-      issue.operation ?? null,
-      issue.operationId ?? null,
-      issue.path ?? null,
-    ];
+    const signature = issue => [issue.fingerprint, issue.id, issue.operation ?? null, issue.operationId ?? null, issue.path ?? null];
     const actual = errors.map(signature).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
     const expected = [...REVIEWED_AUTH_TRANSITION_ERR].sort((a, b) => a[0].localeCompare(b[0]));
     assert.deepEqual(actual, expected, 'oasdiff ERR issues differ from the complete reviewed auth transition');
