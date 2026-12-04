@@ -4031,6 +4031,23 @@ describe('Codexia HTTP boundary', () => {
     const desktopFirstBody = (await desktopFirst.json()) as { items: Array<{ pageIndex: number | null; deviceType: string }> };
     assert.equal(desktopFirstBody.items[0]?.pageIndex, 7);
 
+    const missingProjectId = randomUUID();
+    const activityStatePath = resolve(usageDirectory, 'recent-activity', 'recent-activity-state.json');
+    const stateBeforeMissing = await readFile(activityStatePath);
+    const missingRead = await fetch(`${apiServer.base}/api/projects/${missingProjectId}/recent-activity`, {
+      headers: { Authorization: owner.Authorization },
+    });
+    assert.equal(missingRead.status, 404, 'a nonexistent project has no author activity');
+    assert.equal(((await missingRead.json()) as { code: string }).code, 'PROJECT_NOT_FOUND');
+    const missingWrite = await fetch(`${apiServer.base}/api/projects/${missingProjectId}/recent-activity`, {
+      method: 'PUT',
+      headers: ownerJson,
+      body: JSON.stringify({ sceneId: 'orphan-scene', sentenceOffset: 1, deviceType: 'desktop' }),
+    });
+    assert.equal(missingWrite.status, 404, 'a nonexistent project cannot acquire an orphan cursor');
+    assert.equal(((await missingWrite.json()) as { code: string }).code, 'PROJECT_NOT_FOUND');
+    assert.deepEqual(await readFile(activityStatePath), stateBeforeMissing, 'rejected activity writes must not mutate durable state');
+
     const desktopUpdate = await fetch(`${apiServer.base}/api/projects/${native.project.id}/recent-activity`, {
       method: 'PUT',
       headers: ownerJson,
