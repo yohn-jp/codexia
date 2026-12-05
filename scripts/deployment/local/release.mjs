@@ -243,6 +243,33 @@ export function readReleaseDirectory(directory) {
 const sha256Hex = bytes => createHash('sha256').update(bytes).digest('hex');
 
 const allowedAssetHosts = new Set(['github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com']);
+function safeHttpsUrl(input, hosts, { allowSignedRedirectQuery = false } = {}) {
+  let url;
+  try { url = input instanceof URL ? new URL(input.href) : new URL(input); } catch { fail('RELEASE_FILE_INVALID', 'HTTPS URL が不正'); }
+  const validRedirectQuery = allowSignedRedirectQuery && url.hostname.endsWith('.githubusercontent.com') && url.search.length <= 4096;
+  if (url.protocol !== 'https:' || !hosts.has(url.hostname) || url.username || url.password || url.port || (url.search && !validRedirectQuery) || url.hash) {
+    fail('RELEASE_FILE_INVALID', 'HTTPS URL に許可されない host・port・資格・query がある');
+  }
+  return url;
+}
+
+async function fetchWithRedirects(fetchImpl, initialUrl, options, hosts, label) {
+  let url = safeHttpsUrl(initialUrl, hosts);
+  for (let hop = 0; hop <= 5; hop += 1) {
+    let response;
+    try { response = await fetchImpl(url, { ...options, redirect: 'manual' }); }
+    catch { fail('RELEASE_UNAVAILABLE', `${label} を公開 GitHub から取得できない`); }
+    const finalUrl = safeHttpsUrl(response.url || url, hosts);
+    if (finalUrl.href !== url.href) fail('RELEASE_FILE_INVALID', `${label} の HTTP client が未検証 redirect を追跡した`);
+    if (![301, 302, 303, 307, 308].includes(response.status)) return { response, url };
+    const location = response.headers.get('location');
+    if (!location || hop === 5) fail('RELEASE_UNAVAILABLE', `${label} の HTTPS redirect が不正または上限を超えた`);
+    try { await response.body?.cancel(); } catch { /* discard redirect body */ }
+    url = safeHttpsUrl(new URL(location, url), hosts, { allowSignedRedirectQuery: true });
+  }
+  fail('RELEASE_UNAVAILABLE', `${label} の redirect 上限を超えた`);
+}
+
 async function readBoundedResponse(response, limit, label) {
   if (!response.ok) fail('RELEASE_UNAVAILABLE', `${label} の取得に失敗した（HTTP ${response.status}）`);
   const declared = Number(response.headers.get('content-length') ?? 0);
@@ -268,36 +295,47 @@ export async function fetchPublicRelease({ repository, tag, fetchImpl = globalTh
   assertRepository(repository);
   if (typeof fetchImpl !== 'function') fail('RELEASE_UNAVAILABLE', 'HTTPS fetch が利用できない');
   const metadataUrl = `https://api.github.com/repos/${repository}/releases/tags/${encodeURIComponent(tag)}`;
-  let response;
-  try {
-    response = await fetchImpl(metadataUrl, { headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }, signal });
-  } catch { fail('RELEASE_UNAVAILABLE', '公開 GitHub Release の情報を取得できない'); }
+  const { response } = await fetchWithRedirects(fetchImpl, metadataUrl,
+    { headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }, signal }, new Set(['api.github.com']), 'Release 情報');
   const metadataBytes = await readBoundedResponse(response, 1024 * 1024, 'Release 情報');
   let metadata;
   try { metadata = JSON.parse(metadataBytes.toString('utf8')); } catch { fail('RELEASE_UNAVAILABLE', 'Release 情報を JSON として解釈できない'); }
   if (!isRecord(metadata) || metadata.tag_name !== tag || metadata.draft !== false || metadata.prerelease !== false || metadata.immutable !== true) {
     fail(metadata?.immutable === false ? 'RELEASE_MUTABLE' : 'RELEASE_NOT_FINAL', '対象 tag の immutable な正式 Release を確認できない');
   }
-  if (!Array.isArray(metadata.assets) || metadata.assets.length < 1 || metadata.assets.length > 32) fail('RELEASE_FILE_INVALID', 'Release の asset 一覧が不正');
-  const files = new Map();
+  if (!Array.isArray(metadata.assets) || metadata.assets.length !== 4) fail('RELEASE_FILE_INVALID', 'Release には署名manifest・bundle・証明書・archiveの4 assetだけが必要');
+  const assetsByName = new Map();
   for (const asset of metadata.assets) {
     const name = asset?.name;
-    if (typeof name !== 'string' || !FILE_NAME.test(name) || files.has(name)) fail('RELEASE_FILE_INVALID', 'Release asset 名が不正または重複');
+    if (typeof name !== 'string' || !FILE_NAME.test(name) || assetsByName.has(name)) fail('RELEASE_FILE_INVALID', 'Release asset 名が不正または重複');
     const limit = sizeLimit(name);
     if (!Number.isSafeInteger(asset.size) || asset.size < 0 || asset.size > limit) fail('RELEASE_FILE_INVALID', 'Release asset がサイズ上限を超える');
-    let url;
-    try { url = new URL(asset.browser_download_url); } catch { fail('RELEASE_FILE_INVALID', 'Release asset URL が不正'); }
-    if (url.protocol !== 'https:' || url.hostname !== 'github.com' || !url.pathname.startsWith(`/${repository}/releases/download/${encodeURIComponent(tag)}/`)) {
+    const url = safeHttpsUrl(asset.browser_download_url, new Set(['github.com']));
+    const expectedPath = `/${repository}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(name)}`;
+    if (url.pathname !== expectedPath) {
       fail('RELEASE_FILE_INVALID', 'Release asset URL が対象リポジトリ・tag に属さない');
     }
-    let assetResponse;
-    try { assetResponse = await fetchImpl(url, { headers: { Accept: 'application/octet-stream' }, signal }); }
-    catch { fail('RELEASE_UNAVAILABLE', `${name} を公開 Release から取得できない`); }
-    let finalUrl;
-    try { finalUrl = new URL(assetResponse.url || url); } catch { fail('RELEASE_FILE_INVALID', 'Release asset の転送先 URL が不正'); }
-    if (finalUrl.protocol !== 'https:' || !allowedAssetHosts.has(finalUrl.hostname)) fail('RELEASE_FILE_INVALID', 'Release asset が許可されない host へ転送された');
-    const bytes = await readBoundedResponse(assetResponse, limit, name);
-    if (bytes.length !== asset.size) fail('RELEASE_FILE_INVALID', `${name} の取得サイズが GitHub の asset 情報と一致しない`);
+    assetsByName.set(name, { ...asset, url });
+  }
+  const manifestAsset = assetsByName.get(BOOTSTRAP_RELEASE_MANIFEST);
+  if (!manifestAsset) fail('RELEASE_FILE_INVALID', '署名manifest asset がない');
+  const manifestFetch = await fetchWithRedirects(fetchImpl, manifestAsset.url,
+    { headers: { Accept: 'application/octet-stream' }, signal }, allowedAssetHosts, BOOTSTRAP_RELEASE_MANIFEST);
+  const manifestBytes = await readBoundedResponse(manifestFetch.response, LIMITS.manifest, BOOTSTRAP_RELEASE_MANIFEST);
+  if (manifestBytes.length !== manifestAsset.size) fail('RELEASE_FILE_INVALID', `${BOOTSTRAP_RELEASE_MANIFEST} の取得サイズがGitHub asset情報と一致しない`);
+  const manifest = parseBootstrapManifest(manifestBytes);
+  const expectedNames = [BOOTSTRAP_RELEASE_MANIFEST, BOOTSTRAP_RELEASE_BUNDLE, manifest.backend.certificate.name, manifest.frontend.archive.name].sort();
+  if (expectedNames.length !== assetsByName.size || expectedNames.some((name, index) => name !== [...assetsByName.keys()].sort()[index])) {
+    fail('RELEASE_FILE_INVALID', 'Release の asset 集合がmanifestと一致しない');
+  }
+  const files = new Map([[BOOTSTRAP_RELEASE_MANIFEST, manifestBytes]]);
+  for (const name of expectedNames) {
+    if (name === BOOTSTRAP_RELEASE_MANIFEST) continue;
+    const asset = assetsByName.get(name);
+    const { response: assetResponse } = await fetchWithRedirects(fetchImpl, asset.url,
+      { headers: { Accept: 'application/octet-stream' }, signal }, allowedAssetHosts, name);
+    const bytes = await readBoundedResponse(assetResponse, sizeLimit(name), name);
+    if (bytes.length !== asset.size) fail('RELEASE_FILE_INVALID', `${name} の取得サイズがGitHub asset情報と一致しない`);
     files.set(name, bytes);
   }
   return files;
