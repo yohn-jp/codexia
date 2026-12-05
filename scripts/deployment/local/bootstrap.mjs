@@ -489,9 +489,10 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
     diagnostics, progress,
     acquireRelease, configureTarget,
     // One runnable line to resume this run. Only non-secret, already validated values; never an approval, credential or key.
-    resumeCommand: () => {
+    resumeCommand: ({ privileged = false } = {}) => {
       const quote = value => /^[A-Za-z0-9._:/@=+-]+$/u.test(value) ? value : `'${String(value).replace(/'/gu, `'\\''`)}'`;
-      const parts = ['sudo -u codexia -H /usr/local/bin/codexia-bootstrap run'];
+      // R4（host/connector の特権 Ansible）が未収束の再開は、特権 supervisor を通る運用者の sudo 入口でなければならない。
+      const parts = [`${privileged ? 'sudo' : 'sudo -u codexia -H'} /usr/local/bin/codexia-bootstrap run`];
       if (values['release-dir']) parts.push('--release-dir', quote(values['release-dir']));
       else if (values['release-tag']) parts.push('--release-tag', quote(values['release-tag']));
       if (values['prior-release-dir']) parts.push('--prior-release-dir', quote(values['prior-release-dir']));
