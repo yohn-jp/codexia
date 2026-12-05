@@ -11,7 +11,12 @@ import { Pool } from 'pg';
 import { authSchemaFingerprint, CODEXIA_AUTH_SCHEMA, verifyAuthSchema } from '../../../../packages/api/dist/auth-schema.js';
 import { migrateBetterAuth, readBetterAuthMigrationConfig } from '../../../../packages/api/dist/migrate-auth.js';
 import { assertCatalogMatches, buildSourceIdentity, parseTapOutput } from '../../../../scripts/postgres-contract/contract-runner.mjs';
-import { initializeFreshPostgresSchema, packagedMigrationFingerprint, verifyPostgresSchema } from '../../dist/index.js';
+import {
+  initializeFreshPostgresSchema,
+  packagedMigrationFingerprint,
+  reconcilePostgresPrivileges,
+  verifyPostgresSchema,
+} from '../../dist/index.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const packageRoot = path.join(root, 'packages/persistence-postgres');
@@ -306,7 +311,7 @@ async function assertDriftDetected({ adminPool, port, postgresPassword, applicat
   const sourceUrl = db => url({ port, database: db, user: 'postgres', password: postgresPassword });
   const verifyAlteredCatalog = async () => {
     const name = `codexia_catalog_drift_${randomBytes(3).toString('hex')}`;
-    await adminPool.query(`CREATE DATABASE ${name} WITH TEMPLATE codexia OWNER codexia`);
+    await adminPool.query(`CREATE DATABASE ${name} WITH TEMPLATE codexia OWNER codexia_owner`);
     const pool = new Pool({ connectionString: sourceUrl(name) });
     try {
       await pool.query('ALTER TABLE public.project ADD COLUMN unreviewed_contract_drift text');
@@ -319,7 +324,7 @@ async function assertDriftDetected({ adminPool, port, postgresPassword, applicat
   };
   const verifyLedger = async () => {
     const name = `codexia_ledger_drift_${randomBytes(3).toString('hex')}`;
-    await adminPool.query(`CREATE DATABASE ${name} WITH TEMPLATE codexia OWNER codexia`);
+    await adminPool.query(`CREATE DATABASE ${name} WITH TEMPLATE codexia OWNER codexia_owner`);
     const pool = new Pool({ connectionString: sourceUrl(name) });
     try {
       await pool.query(`UPDATE public.codexia_schema_migrations SET checksum=repeat('f',64)
@@ -344,7 +349,7 @@ async function assertDriftDetected({ adminPool, port, postgresPassword, applicat
   };
   const verifyAuth = async () => {
     const name = `codexia_auth_drift_${randomBytes(3).toString('hex')}`;
-    await adminPool.query(`CREATE DATABASE ${name} WITH TEMPLATE codexia OWNER codexia`);
+    await adminPool.query(`CREATE DATABASE ${name} WITH TEMPLATE codexia OWNER codexia_owner`);
     const pool = new Pool({ connectionString: sourceUrl(name) });
     try {
       await pool.query('ALTER TABLE codexia_auth."user" ADD COLUMN unreviewed_contract_drift text');
@@ -361,7 +366,7 @@ async function assertDriftDetected({ adminPool, port, postgresPassword, applicat
 }
 
 async function createPgtapDatabase({ adminPool, containerName, port, password }) {
-  await adminPool.query('CREATE DATABASE codexia_contract WITH TEMPLATE codexia OWNER codexia');
+  await adminPool.query('CREATE DATABASE codexia_contract WITH TEMPLATE codexia OWNER codexia_owner');
   const pool = new Pool({ connectionString: url({ port, database: 'codexia_contract', user: 'postgres', password }) });
   try {
     await waitForDatabase(pool, 'pgTAP contract database');
@@ -657,7 +662,8 @@ async function main() {
     await adminPool.query(
       `CREATE ROLE codexia LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD ${literal(applicationPassword)}`,
     );
-    await adminPool.query('CREATE DATABASE codexia OWNER codexia');
+    await adminPool.query('CREATE ROLE codexia_owner NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS');
+    await adminPool.query('CREATE DATABASE codexia OWNER codexia_owner');
     await adminPool.query(
       `CREATE ROLE codexia_auth_runtime LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD ${literal(authPassword)}`,
     );
@@ -665,7 +671,11 @@ async function main() {
     const authUrl = url({ port, database: 'codexia', user: 'codexia_auth_runtime', password: authPassword });
     databaseAdminPool = new Pool({ connectionString: url({ port, database: 'codexia', user: 'postgres', password: postgresPassword }) });
     await waitForDatabase(databaseAdminPool, 'application database');
-    await initializeFreshPostgresSchema(applicationUrl);
+    // The protected administrator initializes the schema as the NOLOGIN owner; the application
+    // login then holds DML only. No runtime credential performs DDL.
+    const administratorUrl = url({ port, database: 'codexia', user: 'postgres', password: postgresPassword });
+    await initializeFreshPostgresSchema(administratorUrl, { ownerRole: 'codexia_owner' });
+    await reconcilePostgresPrivileges(administratorUrl, { ownerRole: 'codexia_owner', applicationRole: 'codexia' });
     const migrationFingerprint = await verifyPostgresSchema(applicationUrl);
     assert.equal(migrationFingerprint, await packagedMigrationFingerprint());
     await databaseAdminPool.query('CREATE SCHEMA codexia_auth AUTHORIZATION codexia_auth_runtime');
