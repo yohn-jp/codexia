@@ -474,12 +474,18 @@ async function runLifecycle() {
     diagnostics: async (context) => composition.moduleLoaders.diagnostics(createObservationGate("diagnostics", context, diagnosticGate, capabilityEvents, valueIds, sharedUseObservation)),
     semantic: async (context) => composition.moduleLoaders.semantic(createObservationGate("semantic", context, undefined, capabilityEvents, valueIds, sharedUseObservation)),
   };
+  // The host supplies the PostgreSQL-backed durable Speaker state exactly as the production server does.
+  const {createHostDatabasePool, createPostgresPersistence, migratePostgresDatabase} = await import("@codexia/persistence-postgres");
+  const {createPostgresSpeakerState} = await import("file:///app/node_modules/@codexia/api/dist/speaker-state-store.js");
+  assert.ok(process.env.CODEXIA_DATABASE_URL, "disposable PostgreSQL URL is required");
+  const hostDatabase = createHostDatabasePool(process.env.CODEXIA_DATABASE_URL);
   const runtime = new ModuleRuntime({
     manifests: composition.moduleManifests,
     enabled: ["story", "nlp", "diagnostics", "semantic"],
     loaders,
     moduleDirectories: composition.moduleDirectories,
     workerEntries: composition.moduleWorkerEntries,
+    speakerState: createPostgresSpeakerState(hostDatabase),
     cacheDirectory: "/data/module-cache",
   });
   sharedUseObservation.captureWorkerState = () => ({
@@ -492,7 +498,6 @@ async function runLifecycle() {
   const bgeModelDirectory = "/models/" + MODEL_IDS.reranker.id + "/" + MODEL_IDS.reranker.revision + "/onnx";
   assert.ok((await fs.readdir(e5ModelDirectory)).length > 0);
   assert.ok((await fs.readdir(bgeModelDirectory)).length > 0);
-  const {createPostgresPersistence, migratePostgresDatabase} = await import("@codexia/persistence-postgres");
   failureStage = "fixture-seed";
   const databaseUrl = process.env.CODEXIA_DATABASE_URL;
   assert.ok(databaseUrl, "disposable PostgreSQL URL is required");
@@ -512,7 +517,7 @@ async function runLifecycle() {
     betterAuth = createBetterAuthRuntime(authConfig);
     await betterAuth.assertRegisteredClients();
     await betterAuth.verifyIntrospectionCredentials();
-    server = await start({ store, persistence, runtime, profile: "full", usageDirectory: "/history", staticDir: "/app/app/dist",
+    server = await start({ store, persistence, hostDatabase, runtime, profile: "full", staticDir: "/app/app/dist",
       betterAuth, closeBetterAuthOnShutdown: true, trustProxy: true,
       oauthOwner: {
         issuer: betterAuth.issuer, audience: betterAuth.audience,
@@ -524,6 +529,7 @@ async function runLifecycle() {
     await betterAuth?.pool.end().catch(() => {});
     await runtime.shutdown();
     await persistence.close();
+    await hostDatabase.end();
     throw error;
   }
   const productionRuntime = server.codexia.runtime;
@@ -908,6 +914,7 @@ async function runLifecycle() {
     const measurements = await sampler.stop();
     if (!outcome.resourceMeasurements) outcome.resourceMeasurements = measurements;
     await persistence.close();
+    await hostDatabase.end();
   }
 }
 

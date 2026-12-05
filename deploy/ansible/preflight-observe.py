@@ -289,7 +289,7 @@ def read_recovery_handoff(state_dir):
     point = {
         "id": r"codexia-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",
         "sourceHostId": RAW_HASH, "manifestSha256": RAW_HASH, "transferReceiptSha256": RAW_HASH,
-        "restoreReceiptSha256": RAW_HASH, "databaseFingerprint": RAW_HASH, "historyFingerprint": RAW_HASH,
+        "restoreReceiptSha256": RAW_HASH, "databaseFingerprint": RAW_HASH,
     }
     if isinstance(value["backup"], dict) and ("sourceClusterId" in value["backup"] or "sourceDatabaseOid" in value["backup"]):
         point.update({"sourceClusterId": r"[1-9][0-9]{0,19}", "sourceDatabaseOid": r"[1-9][0-9]{0,9}"})
@@ -419,7 +419,7 @@ def verify_recovery_handoff(expected_digest, operation_id, image, source_sha, lo
     database["authSchemaSha256"] = read_auth_schema_fingerprint(os.environ["CODEXIA_AUTH_SCHEMA_QUERY"])
     database.update(restored_owner_settings(home / ".config/codexia-auth"))
     assert_restored_target(record, database, machine_identity())
-    return {key: record["backup"][key] for key in ("databaseFingerprint", "historyFingerprint")}
+    return {key: record["backup"][key] for key in ("databaseFingerprint",)}
 
 
 def read_owner_installation_intent(path, cluster):
@@ -476,6 +476,11 @@ def observe_transaction(state_dir):
     return None
 
 
+def require_no_legacy_history():
+    """A retained pre-PostgreSQL history volume is unproven old data: stop read-only, never mount or delete it."""
+    require(command(["podman", "volume", "exists", "codexia-history"], (0, 1))[0] == 1)
+
+
 def observe_database(volumes, containers, state_dir, auth_dir, writer, auth_query, volume_layout,
                      resume_clean=False, inspect_restored=False):
     if not volumes["codexia-postgres"]:
@@ -494,7 +499,10 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, auth_quer
             AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls
             AND NOT EXISTS (SELECT FROM pg_auth_members WHERE roleid=r.oid OR member=r.oid)
             AND (NOT EXISTS (SELECT FROM pg_database WHERE datname='codexia')
-              OR EXISTS (SELECT FROM pg_database WHERE datname='codexia' AND datdba=r.oid)))) ;""")
+              OR EXISTS (SELECT FROM pg_database d JOIN pg_roles o ON o.oid=d.datdba
+                WHERE d.datname='codexia' AND o.rolname='codexia_owner'))))
+          AND EXISTS (SELECT FROM pg_roles WHERE rolname='codexia_owner' AND NOT rolcanlogin AND NOT rolinherit
+            AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls) ;""")
     require(re.fullmatch(r"[1-9][0-9]{0,19}", cluster["clusterId"]))
     require(cluster["rolesValid"] and volume_layout == "ready")
     if not cluster["appExists"]:
@@ -713,7 +721,8 @@ def observe():
             return {name: command(["podman", kind, "exists", name], (0, 1))[0] == 0 for name in names}
 
         networks = existence("network", ("codexia", "codexia-data"))
-        volumes = existence("volume", ("codexia-postgres", "codexia-data", "codexia-history"))
+        volumes = existence("volume", ("codexia-postgres", "codexia-data"))
+        require_no_legacy_history()
         secrets = existence("secret", BASE_SECRETS)
         containers = existence("container", ("codexia-db", "codexia-api"))
         legacy_tunnel = legacy_tunnel_present(units)

@@ -148,7 +148,7 @@ def recovery_record():
             "id": "codexia-20261123T220000Z-00000000-0000-4000-8000-000000000001",
             "sourceHostId": "b" * 64,
             "manifestSha256": sha, "transferReceiptSha256": sha, "restoreReceiptSha256": sha,
-            "databaseFingerprint": sha, "historyFingerprint": sha,
+            "databaseFingerprint": sha,
         },
         "target": {
             "hostId": "c" * 64, "clusterId": "123", "databaseOid": "456",
@@ -238,6 +238,16 @@ class ObserveDatabaseTests(unittest.TestCase):
         return observer.observe_database(
             {"codexia-postgres": volume}, {"codexia-db": container},
             directory, directory, writer, "", layout, resume_clean=resume_clean, inspect_restored=inspect_restored)
+
+    def test_retained_history_volume_stops_before_any_change(self):
+        with patch.object(observer, "command", return_value=(1, "")) as absent:
+            observer.require_no_legacy_history()
+        absent.assert_called_once_with(["podman", "volume", "exists", "codexia-history"], (0, 1))
+        with patch.object(observer, "command", return_value=(0, "")) as present:
+            with self.assertRaises(ValueError):
+                observer.require_no_legacy_history()
+        # The check is an existence probe only: it never removes or mounts the volume.
+        self.assertEqual([call.args[0][:3] for call in present.call_args_list], [["podman", "volume", "exists"]])
 
     def test_restore_observation_reads_owner_without_fresh_installation_markers(self):
         owner = "sha256:" + "a" * 64
@@ -547,7 +557,7 @@ class AbsentDatabaseResetTests(unittest.TestCase):
                     events.append("create")
                     return ""
                 if query.startswith("SELECT pg_get_userbyid"):
-                    return "codexia"
+                    return "codexia_owner"
                 return "123|true|true"
 
             with patch.object(reset, "exists", return_value=True), \

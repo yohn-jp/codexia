@@ -1,10 +1,7 @@
-import { createHash, randomBytes } from 'node:crypto';
-import { constants } from 'node:fs';
-import { lstat, mkdir, open, rename, unlink } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 import type { ActionResult, ModuleId } from '@codexia/contracts';
 import type { WorkerJobLifecycleSnapshot } from '@codexia/module-runtime';
+import type { Pool, PoolClient } from 'pg';
 
 const MAX_RETAINED_JOBS = 500;
 const MAX_RETAINED_INBOX = 200;
@@ -82,7 +79,7 @@ export interface InboxItem {
 }
 
 interface StoredJob {
-  kind: 'worker' | 'domain' | 'legacy';
+  kind: 'worker' | 'domain';
   ownerKey: string;
   projectKey: string;
   job: PublicJob;
@@ -92,7 +89,6 @@ interface PersistedState {
   version: 3;
   jobs: StoredJob[];
   inbox: InboxItem[];
-  legacySources: string[];
 }
 
 export class JobHistoryError extends Error {
@@ -105,31 +101,18 @@ export class JobHistoryError extends Error {
   }
 }
 
-interface JobHistoryPaths {
-  root: string;
-  directory: string;
-  filePath: string;
-}
+/** PostgreSQL handle shared with the API's persistence; the store never owns or closes it. */
+export type JobHistoryDatabase = Pick<Pool, 'connect' | 'query'>;
 
-function jobHistoryPaths(usageDirectory: string): JobHistoryPaths {
-  if (typeof usageDirectory !== 'string' || !usageDirectory.trim()) {
-    throw new JobHistoryError('job_history_path_invalid', 'A host history directory is required');
-  }
-  const root = resolve(usageDirectory);
-  const directory = join(root, 'jobs');
-  return { root, directory, filePath: join(directory, 'jobs-state.json') };
-}
+const JOB_HISTORY_LOCK = "hashtext('codexia.job_history')";
 
 /** Durable owner-host history for real module-runtime jobs. Construction performs no I/O. */
 export class JobHistoryStore {
-  private readonly paths: JobHistoryPaths;
-  private loaded = false;
-  private state: PersistedState = { version: 3, jobs: [], inbox: [], legacySources: [] };
+  private client: PoolClient | undefined;
+  private state: PersistedState = { version: 3, jobs: [], inbox: [] };
   private serial = Promise.resolve();
 
-  constructor(usageDirectory: string) {
-    this.paths = jobHistoryPaths(usageDirectory);
-  }
+  constructor(private readonly database: JobHistoryDatabase) {}
 
   async record(lifecycle: WorkerJobLifecycle): Promise<JobEvent> {
     return this.exclusive(async () => {
@@ -147,7 +130,7 @@ export class JobHistoryStore {
         throw new JobHistoryError('job_identity_conflict', 'A worker job ID was reused for another owner, project, or task');
       }
       if (current && isFinalStatus(current.job.status)) {
-        if (JSON.stringify(current.job) !== JSON.stringify(job)) {
+        if (!sameJson(current.job, job)) {
           throw new JobHistoryError('job_lifecycle_conflict', 'A terminal worker job lifecycle cannot be changed');
         }
         return jobEvent(current.job);
@@ -211,10 +194,6 @@ export class JobHistoryStore {
       pruneJobs(next.jobs);
       if (next.jobs.length > MAX_RETAINED_JOBS)
         throw new JobHistoryError('job_history_full', 'Host job history cannot retain another domain job');
-      const domainReservations = next.jobs.filter(entry => entry.kind === 'domain' && !isFinalStatus(entry.job.status)).length;
-      if (Buffer.byteLength(JSON.stringify(next), 'utf8') + domainReservations * (MAX_RESULT_BYTES + 4096) > MAX_STATE_BYTES) {
-        throw new JobHistoryError('job_history_full', 'Host job history has no reserved space for another domain result');
-      }
       await this.persist(next);
       this.state = next;
       return jobEvent(job);
@@ -278,7 +257,7 @@ export class JobHistoryStore {
       if (!current || current.kind !== 'domain') throw new JobHistoryError('job_not_found', 'Domain job was not registered');
       if (isFinalStatus(current.job.status)) {
         const expected = domainResultJob(current.job, result);
-        if (JSON.stringify(expected) !== JSON.stringify(current.job))
+        if (!sameJson(expected, current.job))
           throw new JobHistoryError('job_lifecycle_conflict', 'A terminal domain job result cannot be changed');
         return jobEvent(current.job);
       }
@@ -363,8 +342,33 @@ export class JobHistoryStore {
     await this.serial;
   }
 
+  /** Every operation runs in one transaction serialized in the database; it commits before the caller publishes. */
   private async exclusive<T>(work: () => Promise<T>): Promise<T> {
-    const result = this.serial.then(work);
+    const run = async (): Promise<T> => {
+      let client: PoolClient;
+      try {
+        client = await this.database.connect();
+      } catch {
+        throw new JobHistoryError('job_history_unavailable', 'Host job history database is unavailable');
+      }
+      try {
+        await client.query('BEGIN');
+        this.client = client;
+        await client.query(`SELECT pg_advisory_xact_lock(${JOB_HISTORY_LOCK})`);
+        const result = await work();
+        await client.query('COMMIT');
+        return result;
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        this.state = { version: 3, jobs: [], inbox: [] };
+        if (error instanceof JobHistoryError) throw error;
+        throw new JobHistoryError('job_history_unavailable', 'Host job history database write failed');
+      } finally {
+        this.client = undefined;
+        client.release();
+      }
+    };
+    const result = this.serial.then(run);
     this.serial = result.then(
       () => undefined,
       () => undefined,
@@ -373,119 +377,160 @@ export class JobHistoryStore {
   }
 
   private async load(): Promise<void> {
-    if (this.loaded) return;
-    const decoded = await readInstalledState(this.paths);
-    if (decoded !== undefined) {
-      const recovered = normalizeState(decoded);
-      if (orphanRunningJobs(recovered)) await this.persist(recovered);
-      this.state = recovered;
-    }
-    this.loaded = true;
+    const client = this.requireClient();
+    const jobs = await client.query<JobRow>(`SELECT * FROM codexia_job_history.job`);
+    const inbox = await client.query<InboxRow>(`SELECT * FROM codexia_job_history.inbox ORDER BY position`);
+    const state: PersistedState = { version: 3, jobs: jobs.rows.map(decodeJobRow), inbox: inbox.rows.map(decodeInboxRow) };
+    this.state = state;
+  }
+
+  /** Startup only: a restart cannot resume live work, so unfinished jobs converge to the interrupted state. */
+  async recoverInterrupted(): Promise<number> {
+    return this.exclusive(async () => {
+      await this.load();
+      const next = cloneState(this.state);
+      const unfinished = next.jobs.filter(({ job }) => !isFinalStatus(job.status)).length;
+      if (!orphanRunningJobs(next)) return 0;
+      await this.persist(next);
+      return unfinished;
+    });
+  }
+
+  private requireClient(): PoolClient {
+    if (!this.client) throw new JobHistoryError('job_history_unavailable', 'Host job history has no open transaction');
+    return this.client;
   }
 
   private async persist(next: PersistedState): Promise<void> {
-    await writeInstalledState(this.paths, serializeState(next));
-  }
-}
-
-/** Readiness check for the installed format. Runtime recovery is deferred to the live store. */
-export async function assertCurrentJobHistory(usageDirectory: string): Promise<void> {
-  const state = await readInstalledState(jobHistoryPaths(usageDirectory));
-  if (state !== undefined) normalizeState(state);
-}
-
-export type JobHistoryMaintenanceReport =
-  | { status: 'ready'; version: 3 | null; migrated: boolean }
-  | { status: 'maintenance_required'; version: 1 | 2; migrated: false };
-
-/** Convert installed job history while the API is stopped. This never resumes or marks jobs. */
-export async function maintainJobHistory(usageDirectory: string, mode: 'check' | 'apply'): Promise<JobHistoryMaintenanceReport> {
-  const paths = jobHistoryPaths(usageDirectory);
-  const state = await readInstalledState(paths);
-  if (state === undefined) return { status: 'ready', version: null, migrated: false };
-  if (!isRecord(state)) historyCorrupt();
-  const { version } = state;
-  if (version !== 1 && version !== 2) {
-    normalizeState(state);
-    return { status: 'ready', version: 3, migrated: false };
-  }
-  if (
-    !hasOnlyKeys(state, new Set(['version', 'jobs', 'inbox', 'legacySources'])) ||
-    !Array.isArray(state.jobs) ||
-    state.jobs.length > MAX_RETAINED_JOBS
-  )
-    historyCorrupt();
-  const jobs = state.jobs.map((entry: unknown) => {
-    if (!isRecord(entry) || !hasOnlyKeys(entry, new Set(['ownerKey', 'projectKey', 'job']))) historyCorrupt();
-    return { kind: 'worker', ...entry };
-  });
-  const migrated = {
-    version: 3,
-    jobs,
-    inbox: state.inbox,
-    legacySources: version === 1 && !Object.hasOwn(state, 'legacySources') ? [] : state.legacySources,
-  };
-  normalizeState(migrated);
-  const serialized = serializeState(migrated);
-  if (mode === 'check') return { status: 'maintenance_required', version, migrated: false };
-  await writeInstalledState(paths, serialized);
-  return { status: 'ready', version: 3, migrated: true };
-}
-
-async function readInstalledState({ root, directory, filePath }: JobHistoryPaths): Promise<unknown> {
-  let handle: Awaited<ReturnType<typeof open>> | undefined;
-  try {
-    await assertPrivateDirectory(root);
-    await assertPrivateDirectory(directory);
-    handle = await open(filePath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    const info = await handle.stat();
-    if (!info.isFile() || info.size > MAX_STATE_BYTES || (info.mode & 0o077) !== 0) historyCorrupt();
-    const bytes = await handle.readFile();
-    if (bytes.length > MAX_STATE_BYTES) historyCorrupt();
-    return JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)) as unknown;
-  } catch (error) {
-    if (isCode(error, 'ENOENT')) return undefined;
-    if (error instanceof JobHistoryError) throw error;
-    throw new JobHistoryError('job_history_corrupt', 'Host job history cannot be read safely');
-  } finally {
-    await handle?.close().catch(() => undefined);
-  }
-}
-
-function serializeState(state: unknown): string {
-  const serialized = `${JSON.stringify(state)}\n`;
-  if (Buffer.byteLength(serialized, 'utf8') > MAX_STATE_BYTES) {
-    throw new JobHistoryError('job_history_full', 'Host job history exceeds its storage limit');
-  }
-  return serialized;
-}
-
-async function writeInstalledState({ root, directory, filePath }: JobHistoryPaths, serialized: string): Promise<void> {
-  await mkdir(root, { recursive: true, mode: 0o700 });
-  await assertPrivateDirectory(root);
-  await mkdir(directory, { recursive: true, mode: 0o700 });
-  await assertPrivateDirectory(directory);
-  await syncDirectory(root);
-  const temporary = join(directory, `.tmp-${randomBytes(16).toString('hex')}`);
-  let handle: Awaited<ReturnType<typeof open>> | undefined;
-  try {
-    handle = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
-    await handle.chmod(0o600);
-    await handle.writeFile(serialized, 'utf8');
-    await handle.sync();
-    await handle.close();
-    handle = undefined;
-    try {
-      await rename(temporary, filePath);
-    } catch (error) {
-      if (!isCode(error, 'EEXIST')) throw error;
-      throw new JobHistoryError('job_history_write_failed', 'Host job history could not be atomically replaced');
+    // Every write path (worker records, domain begin/progress/finish, notifications, recovery) keeps the whole
+    // state plus the reserved result space of each unfinished domain job inside the 32 MiB bound. The check runs
+    // in the same serialized transaction as the write, so a rejection leaves every row unchanged.
+    const reservations = next.jobs.filter(entry => entry.kind === 'domain' && !isFinalStatus(entry.job.status)).length;
+    if (Buffer.byteLength(JSON.stringify(next), 'utf8') + reservations * (MAX_RESULT_BYTES + 4096) > MAX_STATE_BYTES) {
+      throw new JobHistoryError('job_history_full', 'Host job history has no reserved space for this change');
     }
-    await syncDirectory(directory);
-  } finally {
-    await handle?.close().catch(() => undefined);
-    await unlink(temporary).catch(() => undefined);
+    const client = this.requireClient();
+    const before = new Map(this.state.jobs.map(entry => [entry.job.id, JSON.stringify(entry)]));
+    const keep = next.jobs.map(entry => entry.job.id);
+    await client.query(`DELETE FROM codexia_job_history.job WHERE id <> ALL($1::text[])`, [keep]);
+    for (const entry of next.jobs) {
+      if (before.get(entry.job.id) === JSON.stringify(entry)) continue;
+      const { job } = entry;
+      await client.query(
+        `INSERT INTO codexia_job_history.job
+           (id, kind, owner_key, project_key, type, status, progress, result, error, error_code, retryable, created_at, updated_at, finished_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13,$14)
+         ON CONFLICT (id) DO UPDATE SET status=EXCLUDED.status, progress=EXCLUDED.progress, result=EXCLUDED.result, error=EXCLUDED.error,
+           error_code=EXCLUDED.error_code, retryable=EXCLUDED.retryable, updated_at=EXCLUDED.updated_at, finished_at=EXCLUDED.finished_at`,
+        [
+          job.id,
+          entry.kind,
+          entry.ownerKey,
+          entry.projectKey,
+          job.type,
+          job.status,
+          job.progress,
+          JSON.stringify(job.result),
+          job.error,
+          job.errorCode ?? null,
+          job.retryable ?? null,
+          job.createdAt,
+          job.updatedAt,
+          job.finishedAt,
+        ],
+      );
+    }
+    await client.query(`DELETE FROM codexia_job_history.inbox WHERE id <> ALL($1::text[])`, [next.inbox.map(item => item.id)]);
+    for (const [position, item] of next.inbox.entries()) {
+      await client.query(
+        `INSERT INTO codexia_job_history.inbox
+           (id, position, kind, job_id, job_type, title, body, status, read, user_id, project_key, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+         ON CONFLICT (id) DO UPDATE SET position=EXCLUDED.position, job_id=EXCLUDED.job_id, job_type=EXCLUDED.job_type,
+           title=EXCLUDED.title, body=EXCLUDED.body, status=EXCLUDED.status, read=EXCLUDED.read, user_id=EXCLUDED.user_id,
+           project_key=EXCLUDED.project_key, created_at=EXCLUDED.created_at`,
+        [
+          item.id,
+          position,
+          item.kind,
+          item.jobId,
+          item.jobType,
+          item.title,
+          item.body,
+          item.status,
+          item.read,
+          item.userId,
+          item.projectKey,
+          item.createdAt,
+        ],
+      );
+    }
   }
+}
+
+interface JobRow {
+  id: string;
+  kind: string;
+  owner_key: string;
+  project_key: string;
+  type: string;
+  status: string;
+  progress: number | null;
+  result: unknown;
+  error: string | null;
+  error_code: string | null;
+  retryable: boolean | null;
+  created_at: Date;
+  updated_at: Date;
+  finished_at: Date | null;
+}
+
+interface InboxRow {
+  id: string;
+  kind: string;
+  job_id: string;
+  job_type: string;
+  title: string;
+  body: string;
+  status: string;
+  read: boolean;
+  user_id: string | null;
+  project_key: string;
+  created_at: Date;
+}
+
+function decodeJobRow(row: JobRow): StoredJob {
+  if (row.kind !== 'worker' && row.kind !== 'domain') historyCorrupt();
+  const job = normalizePublicJob({
+    id: row.id,
+    type: row.type,
+    status: row.status,
+    progress: row.progress,
+    result: row.result,
+    error: row.error,
+    ...(row.error_code === null ? {} : { errorCode: row.error_code }),
+    ...(row.retryable === null ? {} : { retryable: row.retryable }),
+    createdAt: row.created_at.toISOString(),
+    updatedAt: row.updated_at.toISOString(),
+    finishedAt: row.finished_at?.toISOString() ?? null,
+  });
+  return { kind: row.kind, ownerKey: row.owner_key, projectKey: row.project_key, job };
+}
+
+function decodeInboxRow(row: InboxRow): InboxItem {
+  return normalizeInboxItem({
+    id: row.id,
+    kind: row.kind,
+    jobId: row.job_id,
+    jobType: row.job_type,
+    title: row.title,
+    body: row.body,
+    status: row.status,
+    read: row.read,
+    userId: row.user_id,
+    projectKey: row.project_key,
+    createdAt: row.created_at.toISOString(),
+  });
 }
 
 function normalizeLifecycle(value: unknown): WorkerJobLifecycle & { projectId: string } {
@@ -621,58 +666,6 @@ function pruneJobs(jobs: StoredJob[]): void {
   for (let index = jobs.length - 1; index >= 0; index--) if (remove.has(jobs[index]!.job.id)) jobs.splice(index, 1);
 }
 
-function normalizeState(value: unknown): PersistedState {
-  if (isRecord(value) && (value.version === 1 || value.version === 2)) {
-    const tool = fileURLToPath(new URL('./maintain-job-history.js', import.meta.url));
-    throw new JobHistoryError(
-      'job_history_maintenance_required',
-      `Host job history requires offline maintenance. Stop the API and run node ${tool} --check with CODEXIA_USAGE_DIR set.`,
-    );
-  }
-  if (
-    !isRecord(value) ||
-    !hasOnlyKeys(value, new Set(['version', 'jobs', 'inbox', 'legacySources'])) ||
-    value.version !== 3 ||
-    !Array.isArray(value.jobs) ||
-    !Array.isArray(value.inbox) ||
-    value.jobs.length > MAX_RETAINED_JOBS ||
-    value.inbox.length > MAX_RETAINED_INBOX ||
-    !Array.isArray(value.legacySources)
-  )
-    historyCorrupt();
-  const jobs: StoredJob[] = value.jobs.map(entry => {
-    const fields = new Set(['kind', 'ownerKey', 'projectKey', 'job']);
-    if (
-      !isRecord(entry) ||
-      !hasOnlyKeys(entry, fields) ||
-      typeof entry.ownerKey !== 'string' ||
-      !/^[a-f0-9]{64}$/u.test(entry.ownerKey) ||
-      typeof entry.projectKey !== 'string' ||
-      !/^[a-f0-9]{64}$/u.test(entry.projectKey) ||
-      !isRecord(entry.job) ||
-      !hasOnlyKeys(entry.job, PUBLIC_JOB_FIELDS)
-    )
-      historyCorrupt();
-    const kind = entry.kind;
-    if (kind !== 'worker' && kind !== 'domain' && kind !== 'legacy') historyCorrupt();
-    const job = normalizePublicJob(entry.job);
-    return { kind, ownerKey: entry.ownerKey, projectKey: entry.projectKey, job };
-  });
-  const ids = new Set<string>();
-  for (const record of jobs) {
-    if (ids.has(record.job.id)) historyCorrupt();
-    ids.add(record.job.id);
-  }
-  const inbox = value.inbox.map(entry => normalizeInboxItem(entry));
-  if (new Set(inbox.map(({ id }) => id)).size !== inbox.length) historyCorrupt();
-  const legacySources = value.legacySources.map((source: unknown) => {
-    if (typeof source !== 'string' || !/^[a-f0-9]{64}$/u.test(source)) historyCorrupt();
-    return source;
-  });
-  if (new Set(legacySources).size !== legacySources.length) historyCorrupt();
-  return { version: 3, jobs, inbox, legacySources };
-}
-
 function normalizePublicJob(value: Record<string, unknown>): PublicJob {
   if (
     typeof value.status !== 'string' ||
@@ -735,7 +728,6 @@ function cloneState(state: PersistedState): PersistedState {
     version: 3,
     jobs: state.jobs.map(entry => ({ ...entry, job: { ...entry.job } })),
     inbox: state.inbox.map(item => ({ ...item })),
-    legacySources: state.legacySources.slice(),
   };
 }
 
@@ -761,8 +753,6 @@ function canAdvance(current: PublicJobStatus, next: PublicJobStatus): boolean {
 function orphanRunningJobs(state: PersistedState): boolean {
   let changed = false;
   for (const record of state.jobs) {
-    // Imported source rows retain their exact source status; no old task is replayed here.
-    if (record.kind === 'legacy') continue;
     if (record.job.status !== 'queued' && record.job.status !== 'running') continue;
     const now = nextTimestamp(record.job.updatedAt);
     record.job.status = 'error';
@@ -831,11 +821,45 @@ function boundedJson(value: unknown): unknown {
     historyCorrupt();
   }
   if (encoded === undefined || Buffer.byteLength(encoded, 'utf8') > MAX_RESULT_BYTES) historyCorrupt();
+  let parsed: unknown;
   try {
-    return JSON.parse(encoded) as unknown;
+    parsed = JSON.parse(encoded) as unknown;
   } catch {
     historyCorrupt();
   }
+  // The table CHECK measures octet_length(result::text), which is the spaced JSONB text form.
+  if (jsonbTextBytes(parsed) > MAX_RESULT_BYTES) historyCorrupt();
+  return parsed;
+}
+
+/** Byte length of the value in PostgreSQL's JSONB text form (a space follows every structural ':' and ','). */
+function jsonbTextBytes(value: unknown): number {
+  const compact = Buffer.byteLength(JSON.stringify(value) ?? 'null', 'utf8');
+  const separators = (node: unknown): number => {
+    if (Array.isArray(node)) return Math.max(0, node.length - 1) + node.reduce<number>((sum, item) => sum + separators(item), 0);
+    if (isRecord(node)) {
+      const values = Object.values(node);
+      return values.length * 2 - (values.length > 0 ? 1 : 0) + values.reduce<number>((sum, item) => sum + separators(item), 0);
+    }
+    return 0;
+  };
+  return compact + separators(value);
+}
+
+/** Key-order independent structural equality: JSONB does not preserve object key order. */
+function sameJson(left: unknown, right: unknown): boolean {
+  return canonicalJson(left) === canonicalJson(right);
+}
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (isRecord(value)) {
+    return `{${Object.keys(value)
+      .sort()
+      .map(key => `${JSON.stringify(key)}:${canonicalJson(value[key])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
 }
 
 function isProjectId(value: unknown): value is string {
@@ -860,25 +884,4 @@ function hash(value: string): string {
 
 function historyCorrupt(): never {
   throw new JobHistoryError('job_history_corrupt', 'Host job history contains invalid metadata');
-}
-
-function isCode(error: unknown, code: string): boolean {
-  return Boolean(error && typeof error === 'object' && 'code' in error && error.code === code);
-}
-
-async function assertPrivateDirectory(directory: string): Promise<void> {
-  const info = await lstat(directory);
-  if (!info.isDirectory() || info.isSymbolicLink())
-    throw new JobHistoryError('job_history_path_invalid', 'Host job history must use real directories');
-  if ((info.mode & 0o077) !== 0) throw new JobHistoryError('job_history_path_permissions', 'Host job history directories must be private');
-}
-
-async function syncDirectory(directory: string): Promise<void> {
-  let handle: Awaited<ReturnType<typeof open>> | undefined;
-  try {
-    handle = await open(directory, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
-    await handle.sync();
-  } finally {
-    await handle?.close().catch(() => undefined);
-  }
 }

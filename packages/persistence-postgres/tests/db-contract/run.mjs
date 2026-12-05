@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +11,12 @@ import { Pool } from 'pg';
 import { authSchemaFingerprint, CODEXIA_AUTH_SCHEMA, verifyAuthSchema } from '../../../../packages/api/dist/auth-schema.js';
 import { migrateBetterAuth, readBetterAuthMigrationConfig } from '../../../../packages/api/dist/migrate-auth.js';
 import { assertCatalogMatches, buildSourceIdentity, parseTapOutput } from '../../../../scripts/postgres-contract/contract-runner.mjs';
-import { initializeFreshPostgresSchema, packagedMigrationFingerprint, verifyPostgresSchema } from '../../dist/index.js';
+import {
+  initializeFreshPostgresSchema,
+  packagedMigrationFingerprint,
+  reconcilePostgresPrivileges,
+  verifyPostgresSchema,
+} from '../../dist/index.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const packageRoot = path.join(root, 'packages/persistence-postgres');
@@ -190,7 +195,7 @@ async function catalog(pool) {
       await pool.query(`SELECT rolname AS name,rolsuper AS superuser,rolinherit AS inherit,
         rolcreaterole AS create_role,rolcreatedb AS create_database,rolcanlogin AS can_login,
         rolreplication AS replication,rolbypassrls AS bypass_rls
-      FROM pg_roles WHERE rolname IN ('postgres','codexia','codexia_admin','codexia_auth_runtime') ORDER BY rolname`)
+      FROM pg_roles WHERE rolname IN ('postgres','codexia','codexia_admin','codexia_auth_runtime','codexia_owner') ORDER BY rolname`)
     ).rows,
     roleMemberships: (
       await pool.query(`SELECT parent.rolname AS role,member.rolname AS member,
@@ -306,7 +311,7 @@ async function assertDriftDetected({ adminPool, port, postgresPassword, applicat
   const sourceUrl = db => url({ port, database: db, user: 'postgres', password: postgresPassword });
   const verifyAlteredCatalog = async () => {
     const name = `codexia_catalog_drift_${randomBytes(3).toString('hex')}`;
-    await adminPool.query(`CREATE DATABASE ${name} WITH TEMPLATE codexia OWNER codexia`);
+    await adminPool.query(`CREATE DATABASE ${name} WITH TEMPLATE codexia OWNER codexia_owner`);
     const pool = new Pool({ connectionString: sourceUrl(name) });
     try {
       await pool.query('ALTER TABLE public.project ADD COLUMN unreviewed_contract_drift text');
@@ -319,7 +324,7 @@ async function assertDriftDetected({ adminPool, port, postgresPassword, applicat
   };
   const verifyLedger = async () => {
     const name = `codexia_ledger_drift_${randomBytes(3).toString('hex')}`;
-    await adminPool.query(`CREATE DATABASE ${name} WITH TEMPLATE codexia OWNER codexia`);
+    await adminPool.query(`CREATE DATABASE ${name} WITH TEMPLATE codexia OWNER codexia_owner`);
     const pool = new Pool({ connectionString: sourceUrl(name) });
     try {
       await pool.query(`UPDATE public.codexia_schema_migrations SET checksum=repeat('f',64)
@@ -331,7 +336,9 @@ async function assertDriftDetected({ adminPool, port, postgresPassword, applicat
       const before = await pool.query(`SELECT count(*)::integer AS tables FROM pg_catalog.pg_class
         WHERE relnamespace='public'::regnamespace AND relkind IN ('r','p')`);
       await assert.rejects(
-        initializeFreshPostgresSchema(url({ port, database: name, user: 'codexia', password: applicationPassword })),
+        initializeFreshPostgresSchema(url({ port, database: name, user: 'postgres', password: postgresPassword }), {
+          ownerRole: 'codexia_owner',
+        }),
         /has changed/u,
       );
       const after = await pool.query(`SELECT count(*)::integer AS tables FROM pg_catalog.pg_class
@@ -344,7 +351,7 @@ async function assertDriftDetected({ adminPool, port, postgresPassword, applicat
   };
   const verifyAuth = async () => {
     const name = `codexia_auth_drift_${randomBytes(3).toString('hex')}`;
-    await adminPool.query(`CREATE DATABASE ${name} WITH TEMPLATE codexia OWNER codexia`);
+    await adminPool.query(`CREATE DATABASE ${name} WITH TEMPLATE codexia OWNER codexia_owner`);
     const pool = new Pool({ connectionString: sourceUrl(name) });
     try {
       await pool.query('ALTER TABLE codexia_auth."user" ADD COLUMN unreviewed_contract_drift text');
@@ -361,7 +368,7 @@ async function assertDriftDetected({ adminPool, port, postgresPassword, applicat
 }
 
 async function createPgtapDatabase({ adminPool, containerName, port, password }) {
-  await adminPool.query('CREATE DATABASE codexia_contract WITH TEMPLATE codexia OWNER codexia');
+  await adminPool.query('CREATE DATABASE codexia_contract WITH TEMPLATE codexia OWNER codexia_owner');
   const pool = new Pool({ connectionString: url({ port, database: 'codexia_contract', user: 'postgres', password }) });
   try {
     await waitForDatabase(pool, 'pgTAP contract database');
@@ -436,83 +443,36 @@ async function verifyEncryptedRestore({
     path.join(backup, 'database.dump.age'),
     'database dump',
   );
-  const historyDirectory = path.join(tempDirectory, 'history');
-  const historyJobs = path.join(historyDirectory, 'jobs');
-  await mkdir(historyJobs, { recursive: true });
-  const historyJson =
-    JSON.stringify({
-      jobId: 'dbv007-contract-fixture',
-      ownerId: identity.ownerId,
-      revisionId: identity.revisionId,
-      status: 'completed',
-      createdAt: '2026-01-01T00:00:00.000Z',
-    }) + '\n';
-  const historyPath = path.join(historyJobs, 'synthetic-owner-history.json');
-  await writeFile(historyPath, historyJson, { mode: 0o600 });
-  const historyHash = digest(Buffer.from(`${digest(Buffer.from(historyJson))}  ./jobs/synthetic-owner-history.json\n`));
-  // The API writes history as UID/GID 1000 with mode 0600. The CI host runner
-  // usually has a different UID, so encode the API identity explicitly in the
-  // synthetic archive rather than accidentally testing the host runner's owner.
-  const historyArchive = path.join(tempDirectory, 'history.tar');
-  await writeFile(historyArchive, Buffer.alloc(0), { flag: 'wx', mode: 0o600 });
-  invoke('tar', ['--owner=1000', '--group=1000', '-C', historyDirectory, '-cf', historyArchive, '.']);
-  assert.equal((await stat(historyArchive)).mode & 0o777, 0o600, 'temporary cleartext history archive must stay private');
-  const archiveListing = output('tar', ['--numeric-owner', '-tvf', historyArchive]);
-  const historyEntry = archiveListing.match(/^(-rw-------)\s+(1000\/1000)\s+.*jobs\/synthetic-owner-history\.json$/mu);
-  assert.ok(historyEntry, 'synthetic history must retain private mode 0600 and API UID/GID 1000');
-  await encryptStream('cat', [historyArchive], agePath, recipient, path.join(backup, 'history.tar.age'), 'history archive');
-  await rm(historyArchive);
-
   const dbOutput = invoke(
     'docker',
     ['exec', '-i', sourceContainer, 'psql', '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', 'codexia'],
     {
-      input: `SET TIME ZONE 'UTC';\nSET DateStyle TO ISO, YMD;\nSELECT format('SELECT %L; SELECT to_jsonb(t)::text FROM %I.%I t ORDER BY to_jsonb(t)::text COLLATE "C";', n.nspname || '.' || c.relname, n.nspname, c.relname)\nFROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace\nWHERE n.nspname IN ('public','codexia_auth') AND c.relkind IN ('r','p')\nORDER BY n.nspname, c.relname\n\\gexec\n`,
+      input: `SET TIME ZONE 'UTC';\nSET DateStyle TO ISO, YMD;\nSELECT format('SELECT %L; SELECT to_jsonb(t)::text FROM %I.%I t ORDER BY to_jsonb(t)::text COLLATE "C";', n.nspname || '.' || c.relname, n.nspname, c.relname)\nFROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace\nWHERE n.nspname IN ('public','codexia_auth','codexia_job_history','codexia_activity','codexia_speaker_state') AND c.relkind IN ('r','p')\nORDER BY n.nspname, c.relname\n\\gexec\n`,
     },
   );
   const databaseFingerprint = digest(dbOutput);
   invoke(agePath, ['-r', recipient, '-o', path.join(backup, 'manifest.age')], {
-    input: Buffer.from(`codexia-backup/v2\n${databaseFingerprint}\n${historyHash}\n`),
+    input: Buffer.from(`codexia-backup/v3\n${databaseFingerprint}\n`),
   });
   const checksums = [];
-  for (const name of ['database.dump.age', 'history.tar.age', 'manifest.age']) {
+  for (const name of ['database.dump.age', 'manifest.age']) {
     checksums.push(`${digest(await readFile(path.join(backup, name)))}  ${name}`);
   }
   const checksumBody = `${checksums.join('\n')}\n`;
   await writeFile(path.join(backup, 'SHA256SUMS'), checksumBody, { mode: 0o600 });
   const artifactDigest = digest(Buffer.from(checksumBody));
 
-  // Keep a negative artifact with valid ciphertext checksums but a history
-  // payload that disagrees with its still-authenticated v2 manifest. This
-  // proves the real restore drill rejects altered history after decryption.
-  const negativeBackup = path.join(evidenceDirectory, 'tampered-history-backup-v2');
+  // Keep a negative artifact with valid ciphertext checksums but a manifest
+  // whose authenticated database fingerprint disagrees with the restored
+  // PostgreSQL contents. The real drill must reject it after decryption.
+  const negativeBackup = path.join(evidenceDirectory, 'tampered-manifest-backup-v3');
   await mkdir(negativeBackup);
   await writeFile(path.join(negativeBackup, 'database.dump.age'), await readFile(path.join(backup, 'database.dump.age')), { mode: 0o600 });
-  await writeFile(path.join(negativeBackup, 'manifest.age'), await readFile(path.join(backup, 'manifest.age')), { mode: 0o600 });
-  const negativeHistoryDirectory = path.join(tempDirectory, 'tampered-history');
-  const negativeJobs = path.join(negativeHistoryDirectory, 'jobs');
-  await mkdir(negativeJobs, { recursive: true });
-  await writeFile(path.join(negativeJobs, 'synthetic-owner-history.json'), `${historyJson.trimEnd()} tampered\n`, { mode: 0o600 });
-  const negativeHistoryArchive = path.join(tempDirectory, 'tampered-history.tar');
-  await writeFile(negativeHistoryArchive, Buffer.alloc(0), { flag: 'wx', mode: 0o600 });
-  invoke('tar', ['--owner=1000', '--group=1000', '-C', negativeHistoryDirectory, '-cf', negativeHistoryArchive, '.']);
-  assert.equal((await stat(negativeHistoryArchive)).mode & 0o777, 0o600, 'temporary tampered cleartext history archive must stay private');
-  const negativeHistoryEntry = output('tar', ['--numeric-owner', '-tvf', negativeHistoryArchive]).match(
-    /^(-rw-------)\s+(1000\/1000)\s+.*jobs\/synthetic-owner-history\.json$/mu,
-  );
-  assert.ok(negativeHistoryEntry, 'tampered negative must use the same private API UID/GID as the positive fixture');
-  assert.deepEqual(negativeHistoryEntry.slice(1), historyEntry.slice(1));
-  await encryptStream(
-    'cat',
-    [negativeHistoryArchive],
-    agePath,
-    recipient,
-    path.join(negativeBackup, 'history.tar.age'),
-    'tampered history archive',
-  );
-  await rm(negativeHistoryArchive);
+  invoke(agePath, ['-r', recipient, '-o', path.join(negativeBackup, 'manifest.age')], {
+    input: Buffer.from(`codexia-backup/v3\n${digest(Buffer.from('tampered database fingerprint'))}\n`),
+  });
   const negativeChecksums = [];
-  for (const name of ['database.dump.age', 'history.tar.age', 'manifest.age']) {
+  for (const name of ['database.dump.age', 'manifest.age']) {
     negativeChecksums.push(`${digest(await readFile(path.join(negativeBackup, name)))}  ${name}`);
   }
   await writeFile(path.join(negativeBackup, 'SHA256SUMS'), `${negativeChecksums.join('\n')}\n`, { mode: 0o600 });
@@ -563,7 +523,7 @@ async function verifyEncryptedRestore({
   );
   const canonicalBackup = path.join(root, 'deploy/backup/backup.sh');
   const positiveLog = output('bash', [canonicalBackup, 'drill', backup, keyFile, '--approved'], { env });
-  assert.match(positiveLog, /Isolated restore verified: database and history fingerprints match/u);
+  assert.match(positiveLog, /Isolated restore verified: database fingerprint matches/u);
   await writeFile(path.join(proof, 'canonical-restore.txt'), `${positiveLog}\n`, { mode: 0o600 });
   invoke('bash', [restoreScript, backup, keyFile, proof, pgImage, restoredImageId, identity.projectId], { env });
   const negative = spawnSync('bash', [canonicalBackup, 'drill', negativeBackup, keyFile, '--approved'], {
@@ -572,9 +532,9 @@ async function verifyEncryptedRestore({
     encoding: 'utf8',
     maxBuffer: 8 * 1024 * 1024,
   });
-  assert.equal(negative.error, undefined, 'Tampered history drill must execute');
-  assert.equal(negative.status, 1, 'Tampered history restore must fail');
-  await writeFile(path.join(proof, 'tampered-history-rejection.txt'), `${negative.stdout}\n${negative.stderr}`, { mode: 0o600 });
+  assert.equal(negative.error, undefined, 'Tampered manifest drill must execute');
+  assert.equal(negative.status, 1, 'Tampered manifest restore must fail');
+  await writeFile(path.join(proof, 'tampered-manifest-rejection.txt'), `${negative.stdout}\n${negative.stderr}`, { mode: 0o600 });
   console.log(`Native rootless restore: ${podmanVersion}; elapsed ${((performance.now() - restoreStarted) / 1000).toFixed(3)}s`);
 
   const ledger = JSON.parse(await readFile(path.join(proof, 'migration-ledger.json'), 'utf8'));
@@ -598,23 +558,18 @@ async function verifyEncryptedRestore({
     owner_id: identity.ownerId,
     owner_email: identity.ownerEmail,
   });
-  const tamperedHistoryRejection = await readFile(path.join(proof, 'tampered-history-rejection.txt'), 'utf8');
+  const tamperedManifestRejection = await readFile(path.join(proof, 'tampered-manifest-rejection.txt'), 'utf8');
   assert.match(
-    tamperedHistoryRejection,
-    /Restored history fingerprint mismatch/u,
-    'the canonical restore drill must reject altered history with a valid ciphertext checksum list',
+    tamperedManifestRejection,
+    /Restored database logical fingerprint mismatch/u,
+    'the canonical restore drill must reject a manifest that disagrees with the restored database despite valid ciphertext checksums',
   );
-  assert.doesNotMatch(
-    tamperedHistoryRejection,
-    /Permission denied|sha256sum:|cleanup failed/iu,
-    'tampered history rejection must come from its digest mismatch, not a reader permission failure',
-  );
+  assert.doesNotMatch(tamperedManifestRejection, /Permission denied|cleanup failed/iu, 'rejection must come from the digest mismatch');
   return {
     databaseFingerprint,
-    historyHash,
     artifactDigest,
     restoredAuthFingerprint,
-    tamperedHistoryRejected: true,
+    tamperedManifestRejected: true,
     podman: { version: podmanVersion, rootless: true, local: true, postgresImageId: restoredImageId },
   };
 }
@@ -709,7 +664,8 @@ async function main() {
     await adminPool.query(
       `CREATE ROLE codexia LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD ${literal(applicationPassword)}`,
     );
-    await adminPool.query('CREATE DATABASE codexia OWNER codexia');
+    await adminPool.query('CREATE ROLE codexia_owner NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS');
+    await adminPool.query('CREATE DATABASE codexia OWNER codexia_owner');
     await adminPool.query(
       `CREATE ROLE codexia_auth_runtime LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD ${literal(authPassword)}`,
     );
@@ -717,7 +673,11 @@ async function main() {
     const authUrl = url({ port, database: 'codexia', user: 'codexia_auth_runtime', password: authPassword });
     databaseAdminPool = new Pool({ connectionString: url({ port, database: 'codexia', user: 'postgres', password: postgresPassword }) });
     await waitForDatabase(databaseAdminPool, 'application database');
-    await initializeFreshPostgresSchema(applicationUrl);
+    // The protected administrator initializes the schema as the NOLOGIN owner; the application
+    // login then holds DML only. No runtime credential performs DDL.
+    const administratorUrl = url({ port, database: 'codexia', user: 'postgres', password: postgresPassword });
+    await initializeFreshPostgresSchema(administratorUrl, { ownerRole: 'codexia_owner' });
+    await reconcilePostgresPrivileges(administratorUrl, { ownerRole: 'codexia_owner', applicationRole: 'codexia' });
     const migrationFingerprint = await verifyPostgresSchema(applicationUrl);
     assert.equal(migrationFingerprint, await packagedMigrationFingerprint());
     await databaseAdminPool.query('CREATE SCHEMA codexia_auth AUTHORIZATION codexia_auth_runtime');
@@ -796,7 +756,31 @@ async function main() {
       return;
     }
     const reviewedCatalog = JSON.parse(await readFile(catalogPath, 'utf8'));
-    assertCatalogMatches(reviewedCatalog, installedCatalog);
+    try {
+      assertCatalogMatches(reviewedCatalog, installedCatalog);
+    } catch (error) {
+      // The gate stays exact; only the failure report names which reviewed rows differ so the
+      // physical contract can be regenerated and reviewed on the pinned PostgreSQL major.
+      for (const [section, rows] of Object.entries(installedCatalog)) {
+        const reviewed = reviewedCatalog[section] ?? [];
+        const differing = rows.map((row, index) => [reviewed[index], row]).filter(([a, b]) => JSON.stringify(a) !== JSON.stringify(b));
+        if (differing.length > 0 || reviewed.length !== rows.length) {
+          console.error(
+            `catalog drift ${section}: reviewed=${reviewed.length} installed=${rows.length} differing=${differing.length} ` +
+              `${JSON.stringify(
+                differing.reduce((tally, [a, b]) => {
+                  const number = value => Number(/(\d+)$/u.exec(String(value?.name ?? ''))?.[1] ?? Number.NaN);
+                  const key = `${b?.schema}:${number(b) - number(a)}`;
+                  tally[key] = (tally[key] ?? 0) + 1;
+                  return tally;
+                }, {}),
+              )} ` +
+              JSON.stringify(differing.slice(0, 2).map(([a, b]) => ({ reviewed: a?.name ?? a, installed: b?.name ?? b }))),
+          );
+        }
+      }
+      throw error;
+    }
     stage = 'migration and schema drift rejection';
     const drift = await assertDriftDetected({ adminPool, port, postgresPassword, applicationPassword, expected: reviewedCatalog });
     stage = 'pgTAP physical acceptance';
@@ -860,11 +844,10 @@ async function main() {
       schema: { migrationFingerprint, authFingerprint, catalogFingerprint, migrationLedger: reviewedCatalog.migrationLedger },
       tests: { pgTap, drift, tblsReadOnly: true, roleContractSql: 'deploy/ansible/verify-postgres-roles.sql' },
       restore: {
-        format: 'codexia-backup/v2',
+        format: 'codexia-backup/v3',
         encrypted: true,
         isolatedTargetNetwork: 'none',
         databaseFingerprint: restore.databaseFingerprint,
-        historyFingerprint: restore.historyHash,
         artifactSha256: restore.artifactDigest,
         authFingerprint: restore.restoredAuthFingerprint,
         ownerIdentity: {
@@ -881,7 +864,7 @@ async function main() {
         tblsFileCount: generatedTblsFiles.length,
         tblsFingerprint: tblsArtifactFingerprint,
         encryptedBackup: 'encrypted-backup-v2/',
-        tamperedHistoryBackup: 'tampered-history-backup-v2/',
+        tamperedManifestBackup: 'tampered-manifest-backup-v3/',
         restoreProof: 'restore-proof/',
       },
     };

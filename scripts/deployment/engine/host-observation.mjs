@@ -9,7 +9,7 @@ import { digestEvidence } from '../preflight/evidence-digest.mjs';
 const run = promisify(execFile);
 const repositoryRoot = new URL('../../../', import.meta.url);
 const baseQuadletNames = Object.freeze(['codexia.network', 'codexia-data.network',
-  'codexia-postgres.volume', 'codexia-data.volume', 'codexia-history.volume', 'codexia-db.container']);
+  'codexia-postgres.volume', 'codexia-data.volume', 'codexia-db.container']);
 export { baseQuadletNames };
 
 /**

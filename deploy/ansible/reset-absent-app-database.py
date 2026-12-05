@@ -221,8 +221,9 @@ def converge(expected, home):
         require(not service_state("codexia-api", units), "API slot is not clean after convergence")
         verify_absent(expected)
         if expected != "absent":
-            admin_sql("CREATE DATABASE codexia OWNER codexia", read_only=False)
-            require(admin_sql("SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='codexia'") == "codexia",
+            admin_sql("CREATE DATABASE codexia OWNER codexia_owner", read_only=False)
+            admin_sql("GRANT CONNECT ON DATABASE codexia TO codexia", read_only=False)
+            require(admin_sql("SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='codexia'") == "codexia_owner",
                     "New database owner could not be verified")
     finally:
         os.close(fd)

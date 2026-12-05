@@ -26,7 +26,7 @@ from typing import Any, BinaryIO
 from urllib.parse import urlsplit
 
 
-ARTIFACT_FILES = ("database.dump.age", "history.tar.age", "manifest.age")
+ARTIFACT_FILES = ("database.dump.age", "manifest.age")
 OBJECT_FILES = (*ARTIFACT_FILES, "SHA256SUMS")
 PROFILE_FIELDS = {
     "schemaVersion", "provider", "region", "bucket", "prefix", "endpointUrl",

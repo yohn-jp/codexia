@@ -415,7 +415,6 @@
          'Better Auth settings snapshot' if 'Better Auth settings snapshot is invalid' in (codexia_deploy_transaction.stderr | default('')) else
          'Better Auth migration' if 'Better Auth migrations failed' in (codexia_deploy_transaction.stderr | default('')) else
          'Better Auth client registration verification' if 'Better Auth schema or registered clients failed verification' in (codexia_deploy_transaction.stderr | default('')) else
-         'base runtime admission (history volume)' if 'Deployment base runtime requires the rootless history volume' in (codexia_deploy_transaction.stderr | default('')) else
          'base runtime admission (PostgreSQL)' if 'Deployment base runtime requires a healthy rootless PostgreSQL Quadlet' in (codexia_deploy_transaction.stderr | default('')) else
          'base runtime admission (Cloudflare connector)' if 'Deployment requires the independent host Cloudflare connector' in (codexia_deploy_transaction.stderr | default('')) else
          'base runtime admission (database unit)' if 'Deployment base runtime requires the canonical generated PostgreSQL unit' in (codexia_deploy_transaction.stderr | default('')) else

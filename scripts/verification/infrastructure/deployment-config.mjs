@@ -88,7 +88,7 @@ assert.match(databaseQuadlet, /\/etc\/codexia\/postgres\/010-create-app-role\.sh
 assert.match(databaseQuadlet, /codexia-postgres-app-password/u);
 assert.doesNotMatch(databaseQuadlet, /^PublishPort=/mu, 'PostgreSQL must not publish a host port');
 assert.match(await read('deploy/postgres/010-create-app-role.sh'), /CREATE ROLE codexia LOGIN/u);
-assert.match(await read('deploy/postgres/010-create-app-role.sh'), /ALTER DATABASE codexia OWNER TO codexia/u);
+assert.match(await read('deploy/postgres/010-create-app-role.sh'), /ALTER DATABASE codexia OWNER TO codexia_owner/u);
 assert.match(databaseQuadlet, /HealthCmd=pg_isready -U codexia -d codexia/u);
 assert.match(databaseNetwork, /Internal=true/u, 'PostgreSQL must be isolated from the Tunnel network');
 assert.match(databaseVolume, /VolumeName=codexia-postgres/u);

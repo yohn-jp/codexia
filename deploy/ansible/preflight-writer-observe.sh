@@ -85,7 +85,7 @@ function requireVolume(container, name, destination) {
 }
 
 function requireOnlyWriter(containerId) {
-  for (const filter of ['name=codexia-api', 'volume=codexia-history']) {
+  for (const filter of ['name=codexia-api', 'volume=codexia-data']) {
     requireEvidence(command('podman', ['ps', '--no-trunc', '--filter', filter, '--format', '{{.ID}}']) === containerId);
   }
 }
@@ -134,7 +134,6 @@ try {
     running === 'true' && health === 'healthy' && systemd('ActiveState', 'codexia-api.service') === 'active');
   requireOnlyWriter(containerId);
   requireVolume('codexia-api', 'codexia-data', '/data');
-  requireVolume('codexia-api', 'codexia-history', '/history');
   const imageReferences = JSON.parse(command('podman', ['image', 'inspect', '--format', '{{json .RepoDigests}}', imageId]));
   requireEvidence(Array.isArray(imageReferences) && imageReferences.includes(image));
   const identity = JSON.parse(command('podman', ['exec', containerId, 'cat', '/app/update-identity.json']));
