@@ -476,6 +476,11 @@ def observe_transaction(state_dir):
     return None
 
 
+def require_no_legacy_history():
+    """A retained pre-PostgreSQL history volume is unproven old data: stop read-only, never mount or delete it."""
+    require(command(["podman", "volume", "exists", "codexia-history"], (0, 1))[0] == 1)
+
+
 def observe_database(volumes, containers, state_dir, auth_dir, writer, auth_query, volume_layout,
                      resume_clean=False, inspect_restored=False):
     if not volumes["codexia-postgres"]:
@@ -717,6 +722,7 @@ def observe():
 
         networks = existence("network", ("codexia", "codexia-data"))
         volumes = existence("volume", ("codexia-postgres", "codexia-data"))
+        require_no_legacy_history()
         secrets = existence("secret", BASE_SECRETS)
         containers = existence("container", ("codexia-db", "codexia-api"))
         legacy_tunnel = legacy_tunnel_present(units)

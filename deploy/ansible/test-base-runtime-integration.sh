@@ -572,6 +572,32 @@ test "$(fixture_admin_psql -X -qAt -U codexia_admin -d codexia -c "SELECT checks
 fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c "UPDATE codexia_schema_migrations SET checksum='$first_checksum' WHERE version='$first_version'" >/dev/null
 apply_base > "$tmp/schema-restored.log" || { cat "$tmp/schema-restored.log"; exit 1; }
 
+# A retained pre-PostgreSQL history volume is unproven old data. Convergence stops read-only:
+# the volume survives, the database owner and container are untouched.
+podman volume create codexia-history >/dev/null
+history_container=$(podman inspect --format '{{.Id}}' codexia-db)
+if apply_base > "$tmp/legacy-history.log" 2>&1; then
+  echo 'Base convergence accepted a retained legacy history volume' >&2
+  exit 1
+fi
+grep -q 'retained codexia-history volume is unproven old data' "$tmp/legacy-history.log"
+podman volume exists codexia-history
+test "$(podman inspect --format '{{.Id}}' codexia-db)" = "$history_container"
+test "$(fixture_admin_psql -X -qAt -U codexia_admin -d codexia -c "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='codexia'")" = codexia_owner
+podman volume rm codexia-history >/dev/null
+
+# A database still owned by the application login is an existing/unknown ownership state:
+# convergence rejects it and never transfers ownership.
+fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d postgres -c "ALTER DATABASE codexia OWNER TO codexia" >/dev/null
+if apply_base > "$tmp/legacy-owner.log" 2>&1; then
+  echo 'Base convergence accepted a database owned by the application login' >&2
+  exit 1
+fi
+grep -q 'codexia_owner must own the codexia database' "$tmp/legacy-owner.log"
+test "$(fixture_admin_psql -X -qAt -U codexia_admin -d postgres -c "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='codexia'")" = codexia
+fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d postgres -c "ALTER DATABASE codexia OWNER TO codexia_owner" >/dev/null
+apply_base > "$tmp/owner-restored.log" || { cat "$tmp/owner-restored.log"; exit 1; }
+
 # Killing the connection after CREATE ROLE but before the following statement
 # rolls back the role. The canonical initializer keeps these effects in one txn.
 interrupted_role=codexia_phase_b_interrupted
