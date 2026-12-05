@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-TMP="$(mktemp -d)"
 CONTROL="$ROOT/app/src/__codexia_graph_negative__.ts"
+[[ ! -e "$CONTROL" ]] || { echo 'BLOCKED: existing negative-control source'; exit 2; }
+TMP="$(mktemp -d)"
 cleanup() {
   rm -f -- "$CONTROL"
   rm -rf -- "$TMP"
 }
 trap cleanup EXIT
-[[ ! -e "$CONTROL" ]] || { echo 'BLOCKED: existing negative-control source'; exit 2; }
 
 if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
   NODE_BIN="$(find /opt/hostedtoolcache/node -maxdepth 4 -path '*/bin/node' -type f | grep '/24\.' | sort -V | tail -n1)"

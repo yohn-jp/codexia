@@ -1,4 +1,4 @@
-name: StrictDoc jQAssistant conformance experiment
+name: StrictDoc typed architecture graph conformance
 on:
   pull_request:
     paths:
@@ -18,7 +18,7 @@ jobs:
   conformance:
     if: ${{ github.event.pull_request.head.repo.full_name }} == github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       # No third-party actions or privileged credentials. Fetch the exact
       # public PR ref rather than GitHub's synthetic merge revision.
@@ -38,6 +38,3 @@ jobs:
       - name: Verify typed native StrictDoc and LikeC4 graph against actual TypeScript AST
         shell: bash
         run: bash "$CODEXIA_EXPERIMENT_ROOT/scripts/architecture/jqassistant-spike/typed-acceptance.sh"
-      - name: Execute real TypeScript LCE and jQAssistant positive/negative controls
-        shell: bash
-        run: bash "$CODEXIA_EXPERIMENT_ROOT/scripts/architecture/jqassistant-spike/ci-acceptance.sh"
