@@ -4,6 +4,11 @@ on:
     paths:
       - '.github/workflows/jqassistant-spike.yml'
       - 'scripts/architecture/jqassistant-spike/**'
+      - 'docs/requirements/codexia.sgra'
+      - 'docs/architecture/CORE.sdoc'
+      - 'docs/architecture/SYSTEM-DESIGN.sdoc'
+      - 'docs/architecture/likec4/model.likec4'
+      - 'scripts/architecture/verify.mjs'
 permissions:
   contents: read
 concurrency:
@@ -13,7 +18,7 @@ jobs:
   conformance:
     if: ${{ github.event.pull_request.head.repo.full_name }} == github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       # No third-party actions or privileged credentials. Fetch the exact
       # public PR ref rather than GitHub's synthetic merge revision.
@@ -33,3 +38,6 @@ jobs:
       - name: Execute real TypeScript LCE and jQAssistant positive/negative controls
         shell: bash
         run: bash "$CODEXIA_EXPERIMENT_ROOT/scripts/architecture/jqassistant-spike/ci-acceptance.sh"
+      - name: Verify typed native StrictDoc and LikeC4 graph against actual TypeScript AST
+        shell: bash
+        run: bash "$CODEXIA_EXPERIMENT_ROOT/scripts/architecture/jqassistant-spike/typed-acceptance.sh"
