@@ -76,7 +76,7 @@
 - name: Observe fixed persistent volume identities before any runtime mutation
   ansible.builtin.command:
     argv: [podman, volume, exists, "{{ item }}"]
-  loop: [codexia-postgres, codexia-data, codexia-history]
+  loop: [codexia-postgres, codexia-data]
   register: base_runtime_volumes
   changed_when: false
   failed_when: base_runtime_volumes.rc not in [0, 1]
@@ -155,7 +155,6 @@
     - codexia-data.network
     - codexia-postgres.volume
     - codexia-data.volume
-    - codexia-history.volume
     - codexia-db.container
   register: base_runtime_existing_quadlets
 - name: Reject symlinked or special existing base Quadlets before mutation
@@ -379,7 +378,6 @@
     - codexia-data.network
     - codexia-postgres.volume
     - codexia-data.volume
-    - codexia-history.volume
     - codexia-db.container
   register: base_runtime_quadlet_copies
 # The reviewed Quadlet files own the network and volume definitions.

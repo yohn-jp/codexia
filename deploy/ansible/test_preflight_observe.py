@@ -148,7 +148,7 @@ def recovery_record():
             "id": "codexia-20261123T220000Z-00000000-0000-4000-8000-000000000001",
             "sourceHostId": "b" * 64,
             "manifestSha256": sha, "transferReceiptSha256": sha, "restoreReceiptSha256": sha,
-            "databaseFingerprint": sha, "historyFingerprint": sha,
+            "databaseFingerprint": sha,
         },
         "target": {
             "hostId": "c" * 64, "clusterId": "123", "databaseOid": "456",

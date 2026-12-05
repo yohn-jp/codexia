@@ -209,8 +209,7 @@ class S3TransferTests(unittest.TestCase):
     def write_artifact(self, *, large_database: bool = False) -> dict[str, bytes]:
         files = {
             "database.dump.age": (b"d" * (5 * 1024 * 1024 + 1)) if large_database else b"synthetic encrypted database",
-            "history.tar.age": b"synthetic encrypted history",
-            "manifest.age": b"synthetic encrypted v2 manifest",
+            "manifest.age": b"synthetic encrypted v3 manifest",
         }
         for name, body in files.items():
             (self.artifact / name).write_bytes(body)
@@ -304,7 +303,7 @@ class S3TransferTests(unittest.TestCase):
     def test_partial_single_object_write_never_publishes_commit_or_receipt(self) -> None:
         self.write_artifact()
         client = FakeS3Client()
-        failed_key = "codexia/backups/" + "a" * 40 + "/20261123T120000Z-12345678-1234-4234-9234-1234567890ab/history.tar.age"
+        failed_key = "codexia/backups/" + "a" * 40 + "/20261123T120000Z-12345678-1234-4234-9234-1234567890ab/manifest.age"
         client.fail_put_for = failed_key
 
         with self.assertRaises(s3_transfer.TransferError) as caught:
@@ -698,7 +697,7 @@ class S3TransferTests(unittest.TestCase):
         original_key = next(key for bucket, key in client.objects if key.endswith("/database.dump.age"))
         (self.artifact / "database.dump.age").write_bytes(b"different ciphertext")
         sums = "".join(
-            f"{sha256((self.artifact / name).read_bytes())}  {name}\n" for name in sorted(("database.dump.age", "history.tar.age", "manifest.age"))
+            f"{sha256((self.artifact / name).read_bytes())}  {name}\n" for name in sorted(("database.dump.age", "manifest.age"))
         )
         (self.artifact / "SHA256SUMS").write_text(sums, encoding="ascii")
 

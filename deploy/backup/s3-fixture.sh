@@ -85,7 +85,6 @@ silo_container="$container_prefix-silo"
 source_db="$container_prefix-source-db"
 silo_volume="$container_prefix-silo-data"
 database_volume="$container_prefix-source-db-data"
-history_volume="$container_prefix-source-history"
 bucket="codexia-657-$token"
 object_prefix='codexia/backups'
 state_dir="$work/state"
@@ -99,7 +98,7 @@ cleanup_fixture(){
       docker rm -f "$resource" >/dev/null 2>&1 || cleanup_failed=1
     fi
   done
-  for resource in "$silo_volume" "$database_volume" "$history_volume"; do
+  for resource in "$silo_volume" "$database_volume"; do
     if docker volume inspect "$resource" >/dev/null 2>&1; then
       docker volume rm "$resource" >/dev/null 2>&1 || cleanup_failed=1
     fi
@@ -142,7 +141,6 @@ writer_user="codexia657writer$token"
 writer_secret="$(openssl rand -hex 32)"
 docker volume create "$silo_volume" >/dev/null
 docker volume create "$database_volume" >/dev/null
-docker volume create "$history_volume" >/dev/null
 pull_policy=missing
 [[ -z "$prepared" ]] || pull_policy=never
 docker run --pull="$pull_policy" -d --name "$silo_container" -p 127.0.0.1::9000 \
@@ -254,10 +252,13 @@ CROSS JOIN generate_series(1, 128) AS chunk_id
 GROUP BY row_id;
 CREATE TABLE codexia_auth.s3_fixture_session (session_id text PRIMARY KEY, owner_ref text NOT NULL);
 INSERT INTO codexia_auth.s3_fixture_session VALUES ('fixture-session-1', 'synthetic-owner');
+-- Host job history, activity and Speaker state are PostgreSQL rows covered by the same dump.
+CREATE SCHEMA codexia_job_history;
+CREATE SCHEMA codexia_activity;
+CREATE SCHEMA codexia_speaker_state;
+CREATE TABLE codexia_job_history.s3_fixture_job (id text PRIMARY KEY, status text NOT NULL);
+INSERT INTO codexia_job_history.s3_fixture_job VALUES ('fixture-job-1', 'done');
 SQL
-docker run --rm --pull=never --network none --user 0:0 \
-  -v "$history_volume:/history" --entrypoint /bin/bash "$pg_image" \
-  -euo pipefail -c 'mkdir -m 0700 -p /history/jobs; printf "%s\n" "synthetic restore fixture" > /history/jobs/fixture.json; chown -R 1000:1000 /history; chmod 0700 /history /history/jobs; chmod 0600 /history/jobs/fixture.json' >/dev/null
 fi
 
 if [[ -n "$prepared" ]]; then
@@ -314,7 +315,6 @@ cat > "$work/shims/podman" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 fixture_db="${CODEXIA_FIXTURE_DB_CONTAINER:?}"
-fixture_history="${CODEXIA_FIXTURE_HISTORY_VOLUME:?}"
 fixture_empty_api="${CODEXIA_FIXTURE_EMPTY_API_CONTAINER:?}"
 fixture_pg_image="${CODEXIA_FIXTURE_PG_IMAGE:?}"
 map_container(){
@@ -324,7 +324,7 @@ map_container(){
     *) printf '%s' "$1";;
   esac
 }
-map_volume(){ case "$1" in codexia-history) printf '%s' "$fixture_history";; *) printf '%s' "$1";; esac; }
+map_volume(){ printf '%s' "$1"; }
 
 operation="${1:-}"
 [[ -n "$operation" ]] || exit 2
@@ -407,7 +407,6 @@ case "$operation" in
         shift
         mount="$1"
         shift
-        case "$mount" in codexia-history:*) mount="$fixture_history${mount#codexia-history}";; esac
         args+=("$mount")
       else
         args+=("$1")
@@ -445,7 +444,6 @@ SH
 chmod 0700 "$work/shims/systemctl" "$work/shims/sudo" "$work/shims/podman" "$work/shims/psql"
 
 export CODEXIA_FIXTURE_DB_CONTAINER="$source_db"
-export CODEXIA_FIXTURE_HISTORY_VOLUME="$history_volume"
 export CODEXIA_FIXTURE_EMPTY_API_CONTAINER="$container_prefix-no-api"
 export CODEXIA_FIXTURE_PG_IMAGE="$pg_image"
 export CODEXIA_PUSH_STATE_DIR="$state_dir"
@@ -600,10 +598,10 @@ fi
 if ! PATH="$work/shims:$age_dir:$PATH" bash "$backup_script" drill \
   "$restored_artifact" "$identity" --approved >"$work/restore.log" 2>&1; then
   cat "$work/restore.log" >&2
-  die 'Canonical backup.sh isolated PostgreSQL/history restore drill failed'
+  die 'Canonical backup.sh isolated PostgreSQL restore drill failed'
 fi
-grep -F 'Isolated restore verified: database and history fingerprints match' "$work/restore.log" >/dev/null ||
-  die 'Restore drill did not report matching database and history fingerprints'
+grep -F 'Isolated restore verified: database fingerprint matches' "$work/restore.log" >/dev/null ||
+  die 'Restore drill did not report a matching database fingerprint'
 grep -F "Verified checksum manifest sha256: $artifact_hash" "$work/restore.log" >/dev/null ||
   die 'Restore drill did not report the original checksum manifest digest'
 

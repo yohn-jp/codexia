@@ -255,15 +255,10 @@ TIMING
   return "$status"
 }
 observe_runtime() {
-  local key=$1 role=$2 container_id image_id history_permissions
+  local key=$1 role=$2 container_id image_id
   [[ "$(rootless sudo -n /usr/local/sbin/codexia-api-gate status)" == open ]]
   curl --noproxy '*' --fail --silent --show-error --max-time 3 http://127.0.0.1:18080/health/ready >/dev/null
   assert_fixture_management_continues
-  history_permissions=$(rootless_podman exec codexia-api stat -c '%u:%g:%a' /history)
-  [[ "$history_permissions" == '1000:1000:700' ]] || {
-    echo "The mounted API history directory has unexpected owner, group or mode: $history_permissions" >&2
-    return 1
-  }
   rootless_podman exec codexia-api node -e 'fetch("http://127.0.0.1:3000/health/ready").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))' >/dev/null
   # No positional observation fields: the real fixture user collects an
   # allowlisted JSON snapshot and the shared evaluator checks it on stdin.
@@ -313,7 +308,7 @@ cleanup() {
       rc=0; rootless_podman container exists "$name" >/dev/null 2>&1 || rc=$?
       (( rc == 1 )) || cleanup_failed "$LINENO" "$name container absence verification"
     done
-    for name in codexia-postgres codexia-data codexia-history; do
+    for name in codexia-postgres codexia-data; do
       rc=0; rootless_podman volume exists "$name" >/dev/null 2>&1 || rc=$?
       if (( rc == 0 )); then rootless_podman volume rm "$name" >/dev/null 2>&1 || cleanup_failed "$LINENO" "$name volume removal"; fi
       rc=0; rootless_podman volume exists "$name" >/dev/null 2>&1 || rc=$?
@@ -848,7 +843,7 @@ record_phase_timing s3_prepare_elapsed "$s3_prepare_started"
 record_phase_timing s3_prepare_join_wait "$s3_wait_started"
 set_state s3_restore_lifecycle IN_PROGRESS
 verify_s3_restore_lifecycle "$initial_key" "${backup_artifacts[0]}"
-set_state s3_restore_lifecycle PASS 'deployment-generated ciphertext transferred and isolated database/history/API restored'
+set_state s3_restore_lifecycle PASS 'deployment-generated ciphertext transferred and isolated database/API restored'
 
 # Deliberately alter only a disposable image entrypoint to exercise real rollback.
 failed_context="$build_context/failed"

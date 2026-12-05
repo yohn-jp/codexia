@@ -21,7 +21,7 @@ CODEXIA_PROFILE=core bash scripts/verification/runtime/oci.sh
 CODEXIA_PROFILE=full bash scripts/verification/runtime/oci.sh
 ```
 
-For a standalone installation, apply application migrations to private PostgreSQL and follow [LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME, Better Auth runtime provisioning] and [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT-first-application-activation, protected activation]. `/data` holds derived module caches, and `/history` holds private usage and job history. Give each container its own writable volumes and use a trusted HTTPS reverse proxy beyond localhost.
+For a standalone installation, apply application migrations to private PostgreSQL and follow [LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME, Better Auth runtime provisioning] and [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT-first-application-activation, protected activation]. `/data` holds derived module caches; job history, recent activity and Speaker state are PostgreSQL rows. Give each container its own writable volumes and use a trusted HTTPS reverse proxy beyond localhost.
 
 Podman is the default when available. Set `OCI_ENGINE`, `CODEXIA_OCI_IMAGE` and `CODEXIA_OCI_PORT` to override the engine, local image tag and host port; Docker remains supported. Provision engine trust through the host's normal administration; the verification procedure does not alter host trust configuration.
 

@@ -41,7 +41,6 @@ const db = inspect('codexia-db');
 const volumeState = {
   postgres: volume('codexia-postgres'),
   data: volume('codexia-data'),
-  history: volume('codexia-history'),
 };
 // PostgreSQL resolves relations before CASE evaluation; preserve the two-step
 // absence check and never treat a failed query as an absent database.

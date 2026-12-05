@@ -380,7 +380,7 @@ async function approvedActivation(cfg, hadUnit) {
     requireState(result.ok, 'Restored target identity, fence or approval changed');
     const fingerprint = await checked(path.join(HOME, '.local/bin/codexia-backup'),
       ['fingerprint-restored-target', '--lock-file', lock, '--lock-fd', '9'], { inheritLock: true });
-    requireState(fingerprint === result.stdout, 'Restored database or history fingerprint changed');
+    requireState(fingerprint === result.stdout, 'Restored database fingerprint changed');
   }
   return approvals.length ? approvals[0] : null;
 }
@@ -510,8 +510,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   checkpoint('lock_acquire');
   requireState(!exists(intent) && !exists(path.join(state,'backup-transaction')),
     'Stale deployment admission: pending journal requires recovery');
-  const [history, dbActive, dbHealth, dbSource, connector, gateState, observed] = await Promise.all([
-    command('podman', ['volume','exists','codexia-history']),
+  const [dbActive, dbHealth, dbSource, connector, gateState, observed] = await Promise.all([
     command('systemctl', ['--user','is-active','--quiet','codexia-db.service']),
     command('podman', ['inspect','--format','{{.State.Health.Status}}','codexia-db']),
     sys('--user','show','--property=SourcePath','--value','codexia-db.service'),
@@ -519,7 +518,6 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     gate('status'),
     currentAPI(),
   ]);
-  requireState(history.ok, 'Deployment base runtime requires the rootless history volume');
   requireState(dbActive.ok && dbHealth.ok && dbHealth.stdout === 'healthy',
     'Deployment base runtime requires a healthy rootless PostgreSQL Quadlet');
   requireState(dbSource === path.join(quadlet,'codexia-db.container'),

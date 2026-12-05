@@ -55,7 +55,7 @@ for network in codexia codexia-data; do
   rc=0; podman network exists "$network" || rc=$?
   test "$rc" = 1
 done
-for volume in codexia-data codexia-history; do
+for volume in codexia-data; do
   rc=0; podman volume exists "$volume" || rc=$?
   test "$rc" = 1
 done
@@ -66,7 +66,7 @@ done
 rc=0; podman secret exists codexia-tunnel-token || rc=$?
 test "$rc" = 1
 test ! -e /etc/codexia
-for file in codexia.network codexia-data.network codexia-postgres.volume codexia-data.volume codexia-history.volume codexia-db.container; do
+for file in codexia.network codexia-data.network codexia-postgres.volume codexia-data.volume codexia-db.container; do
   as_service test ! -e "$quadlet_dir/$file"
 done
 printf '%s\n' 'Base initial runtime resource checks passed.'
@@ -97,7 +97,6 @@ cleanup() {
     "$quadlet_dir/codexia-data.network" \
     "$quadlet_dir/codexia-postgres.volume" \
     "$quadlet_dir/codexia-data.volume" \
-    "$quadlet_dir/codexia-history.volume" \
     "$quadlet_dir/codexia-db.container" || cleanup_status=1
   if [[ "$generator_probe_installed" == true ]]; then
     sudo rm -f -- "$generator_probe_path" || cleanup_status=1
@@ -123,7 +122,7 @@ cleanup() {
   systemctl --user daemon-reload >/dev/null 2>&1 || true
   systemctl --user reset-failed codexia-db.service >/dev/null 2>&1 || true
   podman network rm codexia-data codexia >/dev/null 2>&1 || true
-  podman volume rm codexia-postgres codexia-data codexia-history >/dev/null 2>&1 || true
+  podman volume rm codexia-postgres codexia-data >/dev/null 2>&1 || true
   podman secret rm \
     codexia-postgres-admin-password \
     codexia-postgres-app-password >/dev/null 2>&1 || true
@@ -351,7 +350,7 @@ for network in codexia codexia-data; do
   rc=0; podman network exists "$network" || rc=$?
   test "$rc" = 1
 done
-for volume in codexia-data codexia-history; do
+for volume in codexia-data; do
   rc=0; podman volume exists "$volume" || rc=$?
   test "$rc" = 1
 done
@@ -456,7 +455,7 @@ db_verifier_bin=
 expected_networks=$(printf '%s\n' 'codexia|bridge|false' 'codexia-data|bridge|true' | LC_ALL=C sort)
 observed_networks=$(podman network inspect --format '{{.Name}}|{{.Driver}}|{{.Internal}}' codexia codexia-data | LC_ALL=C sort)
 test "$observed_networks" = "$expected_networks"
-for volume in codexia-postgres codexia-data codexia-history; do
+for volume in codexia-postgres codexia-data; do
   test "$(podman volume inspect --format '{{.Name}}' "$volume")" = "$volume"
 done
 quadlet_image() {
