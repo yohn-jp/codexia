@@ -1399,14 +1399,8 @@ export class CoreStore implements MutationCoordinator {
     return { existing, volume, chapter, scene };
   }
 
-  private resolveHierarchyWriteContext(
-    operation: ChangeOperation,
-    state: ApplyWritesState,
-    write: ChangeOperation['writes'][number],
-    target: HierarchyWriteTarget,
-    content: string,
-  ): HierarchyWriteContext {
-    const { existing, volume, chapter, scene } = target;
+  private resolveHierarchyParent(state: ApplyWritesState, target: HierarchyWriteTarget): DocumentId | null {
+    const { existing, chapter, scene } = target;
     const volumeId = chapter?.[1] ?? scene?.[1];
     const chapterId = scene?.[2];
     const documentAtPath = (path: string) => {
@@ -1419,16 +1413,32 @@ export class CoreStore implements MutationCoordinator {
     const chapterDocument = chapterId
       ? (state.logicalDocuments.get(chapterId) ?? documentAtPath(`plot/volumes/${scene![1]}/chapters/${chapterId}/chapter.yaml`))
       : undefined;
-    const data = YAML.parse(content);
-    if (!data || typeof data !== 'object' || Array.isArray(data) || !isJsonValue(data)) {
-      fail(422, 'invalid_hierarchy_metadata', 'Hierarchy metadata must be an object');
-    }
-    const kind = volume ? 'volume' : chapter ? 'chapter' : 'scene';
     if (!existing && volumeId && volumeDocument?.kind !== 'volume') fail(422, 'missing_hierarchy_parent', 'Hierarchy parent is missing');
     if (!existing && chapterId && (chapterDocument?.kind !== 'chapter' || chapterDocument.parentId !== volumeDocument?.id)) {
       fail(409, 'hierarchy_parent_changed', 'The requested chapter no longer belongs to the requested volume');
     }
-    const parentId = chapter ? (volumeDocument?.id ?? null) : scene ? (chapterDocument?.id ?? null) : null;
+    return chapter ? (volumeDocument?.id ?? null) : scene ? (chapterDocument?.id ?? null) : null;
+  }
+
+  private parseHierarchyMetadata(content: string): JsonObject {
+    const data = YAML.parse(content);
+    if (!data || typeof data !== 'object' || Array.isArray(data) || !isJsonValue(data)) {
+      fail(422, 'invalid_hierarchy_metadata', 'Hierarchy metadata must be an object');
+    }
+    return data as JsonObject;
+  }
+
+  private resolveHierarchyWriteContext(
+    operation: ChangeOperation,
+    state: ApplyWritesState,
+    write: ChangeOperation['writes'][number],
+    target: HierarchyWriteTarget,
+    content: string,
+  ): HierarchyWriteContext {
+    const { existing, volume, chapter, scene } = target;
+    const data = this.parseHierarchyMetadata(content);
+    const kind = volume ? 'volume' : chapter ? 'chapter' : 'scene';
+    const parentId = this.resolveHierarchyParent(state, target);
     const title =
       typeof data.title === 'string' ? data.title : typeof data.name === 'string' ? data.name : String(data.id ?? existing?.id ?? '');
     const manuscriptPath =
@@ -1441,7 +1451,7 @@ export class CoreStore implements MutationCoordinator {
 
     return {
       ...target,
-      data: data as JsonObject,
+      data,
       kind,
       parentId: parentId as DocumentId | null,
       title,
