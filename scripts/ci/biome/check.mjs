@@ -9,7 +9,11 @@ const plan = JSON.parse(readFileSync(process.env.CODEXIA_CI_PLAN_PATH ?? 'ci-pla
 const sha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 assert.equal(sha, plan.sha, 'Biome source does not match certified plan');
 assert.ok(plan.tasks.includes('biome-ci'), 'Biome was not selected by the canonical plan');
-const base = plan.base ?? execFileSync('git', ['rev-parse', 'HEAD^'], { encoding: 'utf8' }).trim();
+// A rewritten main can leave the push base unreachable; Biome then compares with the first parent of HEAD.
+const baseReachable = (/** @type {string | null | undefined} */ candidate) =>
+  /^[a-f0-9]{40}$/u.test(candidate ?? '') &&
+  spawnSync('git', ['cat-file', '-e', `${candidate}^{commit}`], { stdio: 'ignore' }).status === 0;
+const base = baseReachable(plan.base) ? plan.base : execFileSync('git', ['rev-parse', 'HEAD^'], { encoding: 'utf8' }).trim();
 assert.match(base, /^[a-f0-9]{40}$/u, 'Biome requires an exact comparison base');
 assert.notEqual(base, sha, 'Biome base cannot equal HEAD');
 const output = process.env.CODEXIA_CI_REPORT_DIR;

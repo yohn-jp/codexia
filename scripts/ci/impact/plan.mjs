@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -807,13 +807,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const sha = process.env.CODEXIA_EXPECTED_SHA ?? execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   const event = process.env.GITHUB_EVENT_NAME ?? 'workflow_dispatch';
   const payload = process.env.GITHUB_EVENT_PATH ? JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')) : {};
-  // A rewritten or force-moved main leaves `before` unreachable; it is then not an exact base, so plan full mode.
   const pushBase =
-    event === 'push' &&
-    payload.after === sha &&
-    /^[a-f0-9]{40}$/u.test(payload.before ?? '') &&
-    !/^0{40}$/u.test(payload.before) &&
-    spawnSync('git', ['cat-file', '-e', `${payload.before}^{commit}`], { stdio: 'ignore' }).status === 0
+    event === 'push' && payload.after === sha && /^[a-f0-9]{40}$/u.test(payload.before ?? '') && !/^0{40}$/u.test(payload.before)
       ? payload.before
       : null;
   let mergeGroupBase = null;
