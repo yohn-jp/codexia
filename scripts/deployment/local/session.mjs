@@ -4,6 +4,7 @@ import { approvalDigest } from './approvals.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
 import { describeChanges } from '../engine/tofu.mjs';
 import { redactText, renderRecord } from './diagnostics.mjs';
+import { reportChecks } from './presentation.mjs';
 
 /** What an operator approves: the plan without its volatile timestamps, so a digest shown by `plan` still matches the later run. */
 export const stablePlanDigest = plan => digestEvidence({ ...plan, window: plan.window ? { ...plan.window, id: null, notBefore: null, notAfter: null } : null,
@@ -271,13 +272,16 @@ export async function runLocalBootstrap({ command, deps }) {
     try {
       ui.step?.('前提条件を検査');
       const checks = await deps.checkEnvironment();
+      reportChecks(ui, checks);
       for (const check of checks) {
-        ui.notice(`[${check.status}] ${check.id}: ${check.detail}${check.status === 'OK' || check.status === 'PENDING' ? '' : ` → ${check.remedy}`}`);
         diagnostics?.record({ id: `environment.${check.id}`, stage: 'environment', status: checkStatus[check.status] ?? 'UNKNOWN', reason: `ENV_${idOf(check.id)}`,
           detail: check.detail, expected: '前提条件を満たす', observed: check.status, next: check.status === 'OK' || check.status === 'PENDING' ? null : check.remedy });
       }
       const missing = checks.filter(check => check.status !== 'OK' && check.status !== 'PENDING');
-      if (command === 'doctor') return missing.length ? EXIT.NEEDS_ACTION : EXIT.OK;
+      if (command === 'doctor') {
+        if (!missing.length) ui.next?.('変更内容を確認する: codexia-bootstrap plan（何も変更しない）');
+        return missing.length ? EXIT.NEEDS_ACTION : EXIT.OK;
+      }
       if (missing.length) { ui.notice('停止: 不足条件を解消してから再実行する'); return EXIT.NEEDS_ACTION; }
 
       running(deps);
@@ -354,7 +358,7 @@ export async function runLocalBootstrap({ command, deps }) {
           return EXIT.OK;
         }
         if (plan.noOp) { ui.notice('変更なし: 収束済み'); return EXIT.OK; }
-        if (command === 'plan') return EXIT.OK;
+        if (command === 'plan') { ui.next?.('承認して実行する: codexia-bootstrap run（同じ設定。承認は実行時に改めて求める）'); return EXIT.OK; }
 
         const baseReady = interactiveRun && planRoute === 'R4' &&
           observed.host.topology?.hostReadyExceptConnector === true && plan.observation.state.D === 'compatible' &&

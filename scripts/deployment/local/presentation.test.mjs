@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
-import { createTerminalPresentation } from './presentation.mjs';
+import { createTerminalPresentation, formatCheck, reportChecks } from './presentation.mjs';
 
 const turn = () => new Promise(resolve => setImmediate(resolve));
 const linePresentation = () => {
@@ -92,4 +92,44 @@ test('Device Flow display is silent when output is redirected', () => {
   createTerminalPresentation({ input, output, isTTY: false }).device({ url: 'https://example.test/device', code: 'ABCD-EFGH', expires: '2030-01-01T00:00:00Z' });
   assert.equal(rendered, '');
   input.destroy(); output.destroy();
+});
+
+const checks = [
+  { id: 'node', status: 'OK', detail: 'v24' },
+  { id: 'state.directory', status: 'PENDING', detail: '新規VM' },
+  { id: 'podman', status: 'MISSING', detail: '未導入', remedy: 'prepare-host.sh を実行' },
+];
+
+test('a check line carries a status word with its mark and the remedy only when action is needed', () => {
+  assert.equal(formatCheck(checks[0]), '✓ 済  node: v24');
+  assert.equal(formatCheck(checks[1]), '… 未実施  state.directory: 新規VM');
+  assert.equal(formatCheck(checks[2]), '✗ 要対応  podman: 未導入 → prepare-host.sh を実行');
+  assert.equal(formatCheck({ id: 'x\u001b[31m', status: 'OK', detail: 'a\nb' }), '✓ 済  x [31m: a b');
+});
+
+test('doctor, plan and run share one check report: grouped with a result on a terminal, the legacy line per check otherwise', () => {
+  const grouped = [];
+  const ui = { lines: lines => grouped.push(['lines', lines]), success: message => grouped.push(['success', message]), error: message => grouped.push(['error', message]), notice: message => grouped.push(['notice', message]) };
+  reportChecks(ui, checks);
+  assert.deepEqual(grouped.map(entry => entry[0]), ['lines', 'error']);
+  assert.equal(grouped[0][1].length, 3);
+  assert.match(grouped[1][1], /1 件に対応が必要/u);
+  grouped.length = 0;
+  reportChecks(ui, checks.slice(0, 2));
+  assert.deepEqual(grouped.map(entry => entry[0]), ['lines', 'success']);
+
+  const plain = [];
+  reportChecks({ notice: line => plain.push(line) }, checks);
+  assert.deepEqual(plain, ['[OK] node: v24', '[PENDING] state.directory: 新規VM', '[MISSING] podman: 未導入 → prepare-host.sh を実行']);
+});
+
+test('a terminal presentation renders grouped lines and the next operation without control-character injection', () => {
+  const terminal = linePresentation();
+  try {
+    terminal.ui.lines(['a', 'b\u001b]0;title\u0007']);
+    terminal.ui.next('run を実行');
+    assert.match(terminal.rendered, /a\n.*b/su);
+    assert.match(terminal.rendered, /次の操作: run を実行/u);
+    assert.doesNotMatch(terminal.rendered, /\u001b\]0;/u);
+  } finally { terminal.input.destroy(); terminal.output.destroy(); }
 });

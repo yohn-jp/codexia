@@ -43,7 +43,7 @@ sudo bash codexia/scripts/deployment/local/prepare-host.sh --create-service-acco
 sudo -u codexia -H /usr/local/bin/codexia-bootstrap doctor
 ```
 
-`doctor` は読取り専用で、実行環境の不足と次の操作を表示します。`PENDING` は後続段階が作る状態である場合があります。`MISSING`や`UNKNOWN`があれば、表示された対応を済ませてから続けます。
+`doctor` は読取り専用で、実行環境の不足と次の操作を表示します。端末では `✓ 済` `… 未実施` `✗ 要対応` `? 不明` と末尾の「次の操作」で示します（リダイレクト時は従来の `[OK]` 形式）。`… 未実施` は後続段階が作る状態である場合があります。`✗ 要対応` や `? 不明` があれば、表示された対応を済ませてから続けます。
 
 必要なら `plan` で現在の観測と差分を先に読み取れます。`run` 自体も各段階の直前に新しい観測とPlanを表示します。
 

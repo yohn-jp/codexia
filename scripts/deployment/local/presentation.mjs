@@ -10,6 +10,19 @@ const localExpiry = value => {
     year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: 'numeric', timeZoneName: 'short',
   }).format(date);
 };
+const CHECK_MARK = { OK: '✓ 済', PENDING: '… 未実施', MISSING: '✗ 要対応', UNKNOWN: '? 不明' };
+/** One precondition as a single readable line; the status word is kept next to the mark so colour is never the only signal. */
+export const formatCheck = check => `${CHECK_MARK[check.status] ?? `? ${oneLine(check.status)}`}  ${oneLine(check.id)}: ${oneLine(check.detail)}${check.status === 'OK' || check.status === 'PENDING' ? '' : ` → ${oneLine(check.remedy ?? '')}`}`;
+/** The same line family for every command, so doctor, plan and run read identically. */
+export function reportChecks(ui, checks) {
+  if (typeof ui.lines === 'function') {
+    ui.lines(checks.map(formatCheck));
+    const blocked = checks.filter(check => check.status !== 'OK' && check.status !== 'PENDING');
+    (blocked.length ? ui.error ?? ui.notice : ui.success ?? ui.notice)(blocked.length ? `前提条件 ${blocked.length} 件に対応が必要` : '前提条件を満たしています');
+    return;
+  }
+  for (const check of checks) ui.notice(`[${check.status}] ${check.id}: ${check.detail}${check.status === 'OK' || check.status === 'PENDING' ? '' : ` → ${check.remedy}`}`);
+}
 const lineMode = () => process.env.TERM === 'dumb';
 const askLine = (input, output, prompt, signal) => new Promise(resolve => {
   if (signal?.aborted) { resolve(null); return; }
@@ -132,6 +145,10 @@ export function createTerminalPresentation({ input = process.stdin, output = pro
       if (!isTTY || !output.isTTY) return;
       output.write(`\nCloudflare Device Flow\nURL\n${oneLine(url)}\n認証コード\n${oneLine(code)}\n有効時間  ${localExpiry(expires)}\nブラウザーでの認証を待っています（Ctrl+C で中断）\n`);
     },
+    /** Related facts as one block (one blank gutter line instead of one per fact). */
+    lines(lines) { p.log.message(cleanLines(lines).join('\n'), opts); },
+    /** The single next operation, set apart from status output. */
+    next(message) { p.log.step(`次の操作: ${oneLine(message)}`, opts); },
     step(message) { p.log.step(safe(message), opts); },
     success(message) { p.log.success(safe(message), opts); },
     error(message) { p.log.error(safe(message), opts); },

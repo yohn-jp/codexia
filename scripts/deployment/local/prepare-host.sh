@@ -303,7 +303,11 @@ install_checkout() {
   if [[ "${CODEXIA_HOST_LOCK_HELD:-}" == true ]]; then install_checkout_locked; return; fi
   local lockdir="$SERVICE_HOME/.local/state/codexia-deploy" lock="$SERVICE_HOME/.local/state/codexia-deploy/host.lock"
   sudo -u "$SERVICE_USER" -H bash -c 'umask 077; mkdir -p "$1"' _ "$lockdir"
-  exec /usr/bin/python3 -I "$script_dir/checkout-lock-exec.py" "$lock" "$SERVICE_ID" "$SERVICE_GID" "$BASH_SOURCE"
+  # The lock holder runs as a child so that the completion notice is reached only after it succeeded.
+  # The host lock descriptor lives in the child (python, then bash) and is released when that child exits.
+  local status=0
+  /usr/bin/python3 -I "$script_dir/checkout-lock-exec.py" "$lock" "$SERVICE_ID" "$SERVICE_GID" "$BASH_SOURCE" || status=$?
+  ((status == 0)) || exit "$status"
 }
 
 # Both roots must be the exact same clean checkout before any R4 supervisor code is executed as root.
