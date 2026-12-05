@@ -286,6 +286,33 @@ function inventoryKindMatches(surfaceKind, inventoryKind) {
   return false;
 }
 
+export const DISPOSITIONS = new Set([
+  'INTERNAL_AUXILIARY', 'NOT_APPLICABLE', 'FROZEN', 'UNIMPLEMENTED', 'EVIDENCE_INSUFFICIENT', 'UNASSIGNED',
+]);
+
+function dispositionRuleMatches(rule, surface) {
+  if (!rule.kinds.includes(surface.kind)) return false;
+  if (Array.isArray(rule.ids)) return rule.ids.includes(surface.id);
+  return new RegExp(rule.idPattern, 'u').test(surface.id);
+}
+
+/** Static checks of the disposition rules kept in the existing reverse-inventory manifest. */
+export async function checkDispositionAuthorities(root, rules = []) {
+  const violations = [];
+  for (const rule of rules) {
+    for (const authority of rule.authority ?? []) {
+      const normalized = path.posix.normalize(String(authority));
+      if (normalized.startsWith('..') || path.posix.isAbsolute(normalized) || !normalized.startsWith('docs/')) {
+        violations.push(`Disposition rule ${rule.id} authority must be a repository docs file: ${authority}`);
+        continue;
+      }
+      try { await readRegularFile(path.join(path.resolve(root), normalized)); }
+      catch { violations.push(`Disposition rule ${rule.id} authority is missing or not a regular file: ${authority}`); }
+    }
+  }
+  return violations;
+}
+
 /** Relate discovered runtime/design surfaces to registered obligations without promoting conformance. */
 export function buildReverseTrace({ discovered = [], inventory = [], obligations = [], limitations = [] } = {}) {
   const surfaces = Array.isArray(discovered) ? discovered : discovered.surfaces ?? [];
@@ -294,6 +321,40 @@ export function buildReverseTrace({ discovered = [], inventory = [], obligations
   const gaps = [];
   const violations = [];
   const inventoryEntries = Array.isArray(inventory) ? inventory : inventory.classifications ?? [];
+  const rules = Array.isArray(inventory) ? [] : inventory.dispositions ?? [];
+  const ruleIds = new Set();
+  const usedRules = new Set();
+  const usedIds = new Set();
+  for (const rule of rules) {
+    const valid = typeof rule?.id === 'string' && rule.id !== '' && Array.isArray(rule.kinds) && rule.kinds.length > 0 &&
+      (Array.isArray(rule.ids) ? rule.ids.length > 0 : typeof rule.idPattern === 'string') &&
+      DISPOSITIONS.has(rule.disposition) && rule.disposition !== 'UNASSIGNED' &&
+      typeof rule.rationale === 'string' && rule.rationale.trim() !== '' &&
+      Array.isArray(rule.authority) && rule.authority.length > 0;
+    if (!valid) { violations.push(`Invalid disposition rule: ${rule?.id ?? JSON.stringify(rule)}`); continue; }
+    if (ruleIds.has(rule.id)) violations.push(`Duplicate disposition rule ${rule.id}`);
+    ruleIds.add(rule.id);
+  }
+  const controlLinks = new Set(surfaces.filter(surface => surface.kind === 'uiControlBindingReference').map(surface => surface.id));
+  const dispositionFor = surface => {
+    const matches = rules.filter(rule => ruleIds.has(rule.id) && dispositionRuleMatches(rule, surface));
+    if (matches.length > 1) violations.push(`Surface matches several disposition rules: ${surface.kind} ${surface.id} (${matches.map(rule => rule.id).join(', ')})`);
+    if (matches.length > 0) {
+      usedRules.add(matches[0].id);
+      if (Array.isArray(matches[0].ids)) usedIds.add(`${matches[0].id}\0${surface.kind}\0${surface.id}`);
+      const { id, disposition, rationale, authority, tracker } = matches[0];
+      return { disposition, dispositionBasis: { ruleId: id, rationale, authority, ...(tracker ? { tracker } : {}) } };
+    }
+    if (surface.kind === 'uiControlBindingReference') {
+      return { disposition: 'EVIDENCE_INSUFFICIENT', dispositionBasis: { ruleId: 'computed:ui-control-link', rationale: 'A literal control ID in Desktop Web source is a code link only; rendered behavior and acceptance evidence are not connected.', authority: ['docs/design/screen-catalog.json'] } };
+    }
+    if (surface.kind === 'uiControl') {
+      return controlLinks.has(surface.id)
+        ? { disposition: 'EVIDENCE_INSUFFICIENT', dispositionBasis: { ruleId: 'computed:ui-control-link', rationale: 'The control ID is referenced from Desktop Web source, but a code link is not rendered-behavior or acceptance evidence.', authority: ['docs/design/screen-catalog.json'] } }
+        : { disposition: 'UNASSIGNED', dispositionBasis: { ruleId: 'computed:ui-control-unobserved', rationale: 'No Desktop Web source reference to this control ID was observed. Native iOS source is not scanned for controls, so absence is not proof of non-implementation; classify UNIMPLEMENTED only through a rule backed by the owning screen contract.', authority: ['docs/design/screen-catalog.json'] } };
+    }
+    return { disposition: 'UNASSIGNED', dispositionBasis: { ruleId: 'computed:no-obligation-link', rationale: 'No registered obligation references this surface and no disposition rule applies; the obligation decomposition is still open.', authority: ['docs/requirements/STRICTDOC-TRACEABILITY.sdoc'] } };
+  };
   const registered = [...obligations];
   const admittedHttpOperations = new Set(surfaces.filter(surface =>
     (surface.kind === 'httpOperation' && surface.classification === 'current') ||
@@ -332,10 +393,17 @@ export function buildReverseTrace({ discovered = [], inventory = [], obligations
     }
     if (references.length === 0) {
       const state = surface.classification === 'target' || surface.classification?.startsWith('missing-from-') ? 'BLOCKED' : 'UNMAPPED';
-      const gap = { kind: state, surface: { kind: surface.kind, id: surface.id }, provenance, source: surface.source, ...classificationFields, classification: surface.classification };
+      const gap = { kind: state, surface: { kind: surface.kind, id: surface.id }, provenance, source: surface.source, ...classificationFields, classification: surface.classification, ...dispositionFor(surface) };
       gaps.push(gap);
       rows.push({ ...gap, ...classificationFields, ...(surface.operationId ? { operationId: surface.operationId } : {}), ...(surface.contractStatus ? { contractStatus: surface.contractStatus } : {}), obligationIds: [], status: state });
       continue;
+    }
+    for (const rule of rules) {
+      if (ruleIds.has(rule.id) && dispositionRuleMatches(rule, surface)) {
+        violations.push(`Disposition rule ${rule.id} targets a surface already linked to an obligation: ${surface.kind} ${surface.id}`);
+        usedRules.add(rule.id);
+        if (Array.isArray(rule.ids)) usedIds.add(`${rule.id}\0${surface.kind}\0${surface.id}`);
+      }
     }
     for (const obligation of references) {
       const ids = obligation.testIds ?? [];
@@ -366,6 +434,15 @@ export function buildReverseTrace({ discovered = [], inventory = [], obligations
       }
     }
   }
+  for (const rule of rules) {
+    if (!ruleIds.has(rule.id)) continue;
+    if (!usedRules.has(rule.id)) violations.push(`Stale disposition rule matches no discovered surface: ${rule.id}`);
+    for (const id of Array.isArray(rule.ids) ? rule.ids : []) {
+      if (!rule.kinds.some(kind => usedIds.has(`${rule.id}\0${kind}\0${id}`))) violations.push(`Stale disposition rule ${rule.id} lists an id with no discovered surface: ${id}`);
+    }
+  }
+  const dispositionSummary = {};
+  for (const row of rows) if (row.disposition) dispositionSummary[row.disposition] = (dispositionSummary[row.disposition] ?? 0) + 1;
   if (rows.some((row) => row.status === 'VERIFIED')) violations.push('Reverse trace cannot certify VERIFIED; only the project certifier may assign that status.');
-  return { rows, gaps, violations };
+  return { rows, gaps, violations, dispositionSummary };
 }
