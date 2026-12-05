@@ -123,6 +123,20 @@ jobs:
           git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
           git diff --exit-code "$GITHUB_SHA" refs/remotes/origin/main -- edge/product-site edge/frontend/package.json edge/frontend/pnpm-lock.yaml edge/frontend/pnpm-workspace.yaml .github/workflows/product-site.yml
           getent ahosts products.yohn.jp >/dev/null || { echo "::error::Provision the shared proxied products.yohn.jp DNS record before publishing."; exit 1; }
+      - name: Enable Version URLs without exposing workers.dev
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          : "${CLOUDFLARE_API_TOKEN:?CLOUDFLARE_API_TOKEN is required}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?CLOUDFLARE_ACCOUNT_ID is required}"
+          # preview_urls is a non-versioned setting: `versions upload` never applies it, so set it explicitly.
+          curl --fail --silent --show-error --max-time 30 -X PUT \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'Content-Type: application/json' \
+            --data '{"enabled":false,"previews_enabled":true}' \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/codexia-product-site/subdomain" \
+            | node -e "const r=JSON.parse(require('fs').readFileSync(0,'utf8'));if(!r.success||r.result?.enabled!==false||r.result?.previews_enabled!==true){console.error('Version URL setting was not applied');process.exit(1)}"
       - name: Upload the exact verified Worker version
         id: upload
         env:
