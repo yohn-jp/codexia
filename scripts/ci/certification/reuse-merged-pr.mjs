@@ -130,6 +130,35 @@ export function assertCandidatePlan(plan, candidate, { allowAffected = false } =
   if (!allowAffected) assert.equal(plan.mode, 'full', 'Affected PR proof cannot yet replace complete main verification');
 }
 
+/** Merge Queue (merge commit, group size 1) fast-forwards main to the tested candidate commit.
+ * The candidate's tree is the actual merged tree, so no PR-head tree equivalence is required. */
+export function queueCandidate(sourceSha, before, git, checkoutSha = sourceSha) {
+  assert.match(sourceSha, shaPattern);
+  assert.match(before, shaPattern);
+  assert.match(checkoutSha, shaPattern);
+  assert.equal(git(['rev-parse', 'HEAD']).trim(), checkoutSha, 'Checkout is not the expected exact source');
+  const parents = git(['rev-list', '--parents', '-n', '1', sourceSha]).trim().split(/\s+/u);
+  assert.equal(parents.length, 3, 'Not a single two-parent merge commit');
+  const [source, base, head] = parents;
+  assert.equal(source, sourceSha);
+  assert.equal(base, before, 'Push must advance exactly one merge commit');
+  assert.match(head, shaPattern);
+  const tree = git(['rev-parse', sourceSha + '^{tree}']).trim();
+  assert.match(tree, shaPattern);
+  const files = git(['diff', '--name-only', '--no-renames', '-z', base, sourceSha, '--']).split('\0').filter(Boolean);
+  return { sourceSha, base, head, tree, files };
+}
+
+/** The queue plan must be the complete graph for exactly this commit, base and diff. */
+export function assertQueuePlan(plan, candidate) {
+  validateVerificationPlan(plan);
+  assert.equal(plan.event, 'merge_group', 'Queue proof plan is not a merge group plan');
+  assert.equal(plan.sha, candidate.sourceSha, 'Queue plan source mismatch');
+  assert.equal(plan.base, candidate.base, 'Queue candidate was not verified against the merged base');
+  assert.deepEqual(plan.files, candidate.files, 'Queue impact does not cover actual merge diff');
+  assert.equal(plan.mode, 'full', 'Queue proof must be the complete graph');
+}
+
 export function assertCompactNeeds(needs) {
   assert.deepEqual(Object.keys(needs).sort(), CERTIFICATION_DEPENDENCIES.toSorted(), 'Incomplete compact DAG outcomes');
   assert.equal(needs.plan.result, 'success');
@@ -184,6 +213,31 @@ async function mergedPrRun({ context, candidate, request }) {
   return { run, jobs, prNumber, mergedAt, headRef: pr.head.ref };
 }
 
+const QUEUE_REF_PREFIX = 'gh-readonly-queue/main/';
+
+/** The successful merge group Verify of this exact commit, or undefined when none exists (direct merge).
+ * A run that exists but is unsuccessful, ambiguous or late is an error, never a silent fallback. */
+async function queueProofRun({ context, candidateSha, currentRun, request }) {
+  const runs = (await apiList(request, 'actions/workflows/' + context.workflowId + '/runs', 'workflow_runs',
+    { head_sha: candidateSha, event: 'merge_group' })).filter(value => value?.head_sha === candidateSha &&
+    value.event === 'merge_group' && value.workflow_id === context.workflowId && value.path === context.workflowPath &&
+    matchesRunRepository(value, context));
+  if (runs.length === 0) return undefined;
+  const run = newest(runs);
+  assertWorkflowRun(run, context, candidateSha, 'merge_group');
+  assert.ok(typeof run.head_branch === 'string' && run.head_branch.startsWith(QUEUE_REF_PREFIX), 'Not a merge queue candidate ref');
+  assert.ok(success(run), 'Latest merge group verification is not successful');
+  const pushedAt = Date.parse(currentRun.run_started_at ?? currentRun.created_at);
+  assert.ok(Number.isFinite(pushedAt), 'Invalid main run start time');
+  const jobs = normalizeVerificationJobs(await apiList(request, 'actions/runs/' + run.id + '/jobs', 'jobs', { filter: 'latest' }));
+  assertJobRunBindings(jobs, run);
+  for (const job of jobs.filter(success)) {
+    const completed = Date.parse(job.completed_at);
+    assert.ok(Number.isFinite(completed) && completed <= pushedAt, 'Queue proof was completed after the main push');
+  }
+  return { run, jobs };
+}
+
 function assertSuccessfulStep(job, name) {
   const steps = job.steps?.filter(step => step.name === name);
   assert.equal(steps?.length, 1, 'Missing or duplicate proof step: ' + name);
@@ -191,20 +245,24 @@ function assertSuccessfulStep(job, name) {
 }
 
 /** Recheck the actual merged tree and the existing canonical PR evidence, using read-only API data. */
-export async function readReusableMainEvidence({ sourceSha, before, repository, currentRun, git, request, readArtifact, checkoutSha = sourceSha, allowAffected = false }) {
+export async function readReusableMainEvidence({ sourceSha, before, repository, currentRun, git, request, readArtifact, checkoutSha = sourceSha, allowAffected = false, allowQueue = false }) {
   const context = mainContext(repository, currentRun, sourceSha, WORKFLOW);
-  const candidate = mergeCandidate(sourceSha, before, git, checkoutSha);
-  const { run, jobs, prNumber, mergedAt, headRef } = await mergedPrRun({ context, candidate, request });
+  // Opt-in only: release and coverage consumers keep requiring the exact PR proof.
+  const queue = allowQueue ? await queueProofRun({ context, candidateSha: sourceSha, currentRun, request }) : undefined;
+  const candidate = queue ? queueCandidate(sourceSha, before, git, checkoutSha) : mergeCandidate(sourceSha, before, git, checkoutSha);
+  const { run, jobs, prNumber = null, mergedAt = null, headRef = null } = queue ?? await mergedPrRun({ context, candidate, request });
+  const proofSha = queue ? sourceSha : candidate.head;
   const cert = assertCertificationJob(jobs, run);
   assertSuccessfulStep(cert, FULL_CERT_STEP);
   const artifacts = await apiList(request, 'actions/runs/' + run.id + '/artifacts', 'artifacts');
-  const identity = { runId: run.id, sourceSha: candidate.head };
+  const identity = { runId: run.id, sourceSha: proofSha };
   const inventory = { identity, artifacts };
   const planArtifact = selectLatestPlanArtifact(artifacts, jobs, identity);
   const [selectedPlan] = selectedArtifacts(inventory, [planArtifact.id], identity, 'plan');
   assertArtifactRunRepository(selectedPlan, run);
   const plan = await readArtifact(selectedPlan, 'ci-plan.json');
-  assertCandidatePlan(plan, candidate, { allowAffected });
+  if (queue) assertQueuePlan(plan, candidate);
+  else assertCandidatePlan(plan, candidate, { allowAffected });
   assertFullModelJob(plan, jobs);
   const evidence = selectLatestEvidenceArtifacts(plan, artifacts, jobs, identity);
   const selected = selectedArtifacts(inventory, evidence.map(item => item.id), identity, 'evidence');
@@ -221,8 +279,9 @@ export async function readReusableMainEvidence({ sourceSha, before, repository, 
       'Unexpected skipped PR job');
   }
   const receipt = {
-    version: 1, sourceSha, tree: candidate.tree, baseSha: candidate.base, headSha: candidate.head,
-    prNumber, runId: run.id, attempt: run.run_attempt, mergedAt: new Date(mergedAt).toISOString(), headRef, planDigest: planDigest(plan), mode: plan.mode,
+    version: 1, sourceSha, tree: candidate.tree, baseSha: candidate.base, headSha: proofSha,
+    prNumber, runId: run.id, attempt: run.run_attempt, mergedAt: mergedAt === null ? null : new Date(mergedAt).toISOString(), headRef,
+    ...(queue ? { proof: 'merge_group' } : {}), planDigest: planDigest(plan), mode: plan.mode,
     planArtifact: { id: selectedPlan.id, digest: selectedPlan.digest },
     evidence: selected.map(item => ({ id: item.id, digest: item.digest })),
   };
@@ -298,6 +357,7 @@ export async function verifyReusableDedicatedProof({ sourceSha, before, reposito
     assert.ok(positive(verify.id), 'Invalid Verify workflow identity');
     context = { ...context, workflowId: verify.id, workflowPath: WORKFLOW };
   }
+  // A merge group Verify never runs the supplemental Full-model job, so it cannot prove a dedicated workflow.
   const { run, jobs, prNumber } = await mergedPrRun({ context, candidate, request });
   if (context.workflowPath === WORKFLOW) assertSuccessfulStep(assertCertificationJob(jobs, run), FULL_CERT_STEP);
   else assert.equal(jobs.length, 1, 'Unexpected dedicated PR job inventory');
@@ -334,7 +394,7 @@ async function main() {
     assert.equal(String(currentRun.id), runId);
     assert.ok(matchesRunRepository(currentRun, context), 'Verify repository mismatch');
     const verify = command === 'dedicated' ? verifyReusableDedicatedProof : command === 'plan' ? readReusableMainEvidence : verifyReusableMainProof;
-    return verify({ sourceSha, before: payload.before, repository, currentRun, request, allowAffected: command === 'plan',
+    return verify({ sourceSha, before: payload.before, repository, currentRun, request, allowAffected: command === 'plan', allowQueue: command !== 'dedicated',
       git: args => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 15000 }),
       readArtifact: async (artifact, filename) => JSON.parse(await extractJsonEntry(await downloadArtifact(artifact, repository, token), filename)),
     });
