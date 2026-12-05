@@ -1,82 +1,96 @@
 # Codexia
 
-**Architecture authority:** The [canonical system design](docs/architecture/SYSTEM-DESIGN.sdoc) and [documentation governance](docs/architecture/DOCUMENTATION-AUTHORITY.sdoc) govern changes; the [PostgreSQL data model](docs/architecture/DATA-MODEL.sdoc) defines persistent domain ownership. Code and CI provide conformance evidence, not a competing specification. The [documentation index](docs/README.md) includes user, owner-security, first-deployment and update state diagrams.
+**作品を育てるための執筆ワークスペース。**
 
-A modular writing workspace with PostgreSQL as the sole authority for projects, hierarchy, Markdown documents, immutable revisions, Knowledge, Evidence and Text Anchors. **The currently supported authoring product is Windows Chromium (Chrome/Edge) Desktop React Web.** Native SwiftUI iOS remains an accepted target, but development and automatic Xcode validation are paused; implementation and physical-device acceptance are incomplete, so it is not currently a supported authoring deliverable. Desktop and iOS do not share UI components or client-side state; Core/API/Revision semantics are shared. Mobile Web/PWA and Capacitor WebView authoring have been retired, including the `/mobile/` route (see [iOS architecture](docs/architecture/IOS-SWIFTUI-ARCHITECTURE.sdoc)). Other author Web OS/browser combinations are outside the supported product boundary; this does not impose user-agent blocking or change public-reader/auth obligations. See [system design](docs/architecture/SYSTEM-DESIGN.sdoc) and [E2E execution](docs/verification/E2E-EXECUTION.sdoc). The Core profile runs without optional analysis or model dependencies; the full profile composes nine independent add-ons.
+Codexia は、1人の作者が原稿を執筆し、作品の構成や資料を整理しながら改稿を重ねるためのセルフホスト型アプリケーションです。執筆に必要な Core は外部の生成 AI や解析モデルに依存せず、検索・分析・外部 AI 連携を必要に応じて追加できます。
 
-Edit with revision checks, compare conflicts without losing drafts, restore earlier revisions, review module proposals, and export from consistent database snapshots. One server serves one trusted owner. Registered MCP clients operate within their assigned projects and OAuth scopes.
+- **執筆と改稿:** 確定した改訂を保存し、過去の改訂を確認・復元できます。競合が起きても未保存の下書きを保持し、差分を確認できます。
+- **作品と資料の管理:** 階層化された文書、知識（Knowledge）、根拠資料（Evidence）、本文中の参照位置（Text Anchor）、改訂履歴を作品単位で関連付けます。
+- **作業環境の調整:** エディター、アウトライン、インスペクター、履歴、レビューなどのパネルを用途に合わせて配置できます。
+- **外部 AI との連携:** モジュールや MCP クライアントは割り当てられた範囲で読み取り・計算・提案を行います。原稿への反映には作者の承認が必要です。
+- **作品の持ち出し:** `codexia-work/v1` 形式の JSON で作品をエクスポートし、別プロジェクトとしてインポートできます。履歴全体の保全や運用バックアップとは別の機能です。
 
-[Documentation](docs/README.md) covers authoring, architecture, deployment and verification. The [external Plugin Platform proposal](docs/architecture/PLUGIN-PLATFORM.sdoc) specifies a separate isolation and distribution design; built-in modules execute as trusted application code.
+## 現在の提供範囲
 
-The [Codexia reboot RFC](docs/architecture/CODEXIA-REBOOT-RFC.sdoc) contains broader design proposals; [Core architecture](docs/architecture/CORE.sdoc) defines the supported persistence contract.
+| 対象 | 状態 |
+| --- | --- |
+| **Desktop Web** | 現在の主な執筆環境です。**Windows の Chrome / Edge（Chromium 系）**を正式対応範囲とします。 |
+| **iOS ネイティブ** | SwiftUI による独立したクライアントを設計対象としていますが、開発・自動 Xcode 検証は一時停止中です。端末での受入は未完了で、現在の提供対象ではありません。 |
+| **Mobile Web / PWA** | 執筆機能の対象外です。旧 `/mobile/` ルートと Capacitor WebView による執筆機能は廃止済みです。 |
+| **その他の OS・ブラウザー** | 作者向け UI の互換性・回帰保証の対象外です。ただし、公開閲覧や認証にはそれぞれの要件が適用されます。対応範囲外であること自体は、User-Agent によるアクセス遮断を要求しません。 |
 
-## Run locally
+Core の執筆機能と、追加モジュールを組み込む Full 構成を区別しています。Full 構成に含まれる機能でも、すべてが本番で受入済みとは限りません。設計の採用、実装、CI での適合、本番での受入はそれぞれ独立して判断します。
 
-For isolated Codex Cloud tasks, follow the [Cloud development environment](docs/verification/CLOUD-DEVELOPMENT.sdoc).
+詳しい製品境界は [システム基本設計](docs/architecture/SYSTEM-DESIGN.sdoc)、執筆操作は [作者向け機能](docs/authoring.sdoc)、iOS の扱いは [iOS アーキテクチャ](docs/architecture/IOS-SWIFTUI-ARCHITECTURE.sdoc) を参照してください。
 
-Use the [local UI preview](docs/verification/UI-PREVIEW.sdoc) to try the currently implemented Desktop React Web. The preview does not provide the paused native iOS target. It runs a disposable PostgreSQL container and a local Better Auth issuer. Install Node.js and pnpm versions satisfying [`package.json`](package.json), and start Docker or Podman.
+## ローカルで試す
 
-```sh
-pnpm install --frozen-lockfile
-pnpm ui:preview --no-capture
-```
+Desktop Web の動作を確認するには、永続的な本番環境とは独立した **UI プレビュー**を使用します。
 
-Open `http://127.0.0.1:4173/desktop/` and choose OAuth sign-in with the local preview identity provider. The identity provider is a disposable development fixture, not the production sign-in: an installed deployment signs in to Desktop with a Passkey and a same-origin cookie session. Stopping the preview removes its database.
+**必要な環境**
 
-For a persistent standalone installation on a dedicated VM, follow the [local bootstrap runbook](scripts/deployment/local/README.md) (the contract is [Local Bootstrap/OpenTofu](docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc)); owner enrollment is described in [Better Auth provisioning and owner enrollment](docs/deployment/ANSIBLE-AUTH-RUNTIME.sdoc). The API requires migrated PostgreSQL storage and an enrolled owner with registered OAuth clients. [.env.example](.env.example) lists runtime settings. The process reads its environment directly.
+- Node.js **24 以上**、ルートの [`package.json`](package.json) が指定する pnpm
+- Docker または Podman（PostgreSQL 17 の一時コンテナーを起動できること）
+- プレビューへ接続するブラウザー
 
-Use the work panel to export a portable `codexia-work/v1` JSON snapshot or import one as a new project. This preserves current manuscripts, hierarchy, Knowledge and supported Evidence without turning legacy source conversion into an application feature. Historical revisions and browser drafts are not part of the JSON; see [portable works](docs/authoring-portable.sdoc).
-
-Create projects and documents in the workspace. Local drafts live in IndexedDB until the server confirms a database revision. Stale saves preserve the draft and expose conflict recovery. Browser recovery belongs to the same browser/origin; clearing its storage removes that recovery copy. Back up PostgreSQL and private host history separately, following [deployment](docs/deployment/DEPLOYMENT-REFERENCE.sdoc).
-
-Writing, Research, and Review presets assemble independent Editor, Outline, Inspector, History, and Review panels. Use panel grips and dock targets, or the keyboard-accessible move controls, to split, tab, reorder, resize, show, and hide panels. **Save layout** stores the arrangement for the current author in this browser, separately from draft recovery and PostgreSQL. Invalid saved layouts fall back without erasing the prior setting until an explicit save.
-
-Search/Terminology is optional: it indexes snapshot revisions, using PostgreSQL project/document revisions, and supports lexical, exact, prefix, and scoped queries. The term dictionary is changed through reviewable proposals. Automatic term links are temporary editor/reading decorations and never insert links into Markdown; use Ctrl/Command-click or Ctrl/Command-Enter on an editor term to navigate. Ambiguous aliases remain plain text and can be inspected in the terminology panel. Search can explicitly request existing NLP or Semantic capabilities; ordinary search does not load models. Core-only builds retain authoring without this plugin.
-
-For a local preview of the Full composition, pass `--profile full` to `pnpm ui:preview`. Full includes Story, Diagnostics, NLP, Semantic, Speaker, Assistant, Publishing, MCP, and Search/Terminology. Module settings distinguish absent, disabled, enabled-idle and active modules. Heavy engines run in supervised child processes. Assistant provider execution requires provider configuration and author consent. Local writing and review remain available without a model provider.
-
-## MCP access
-
-The optional MCP module exposes Streamable HTTP at `/mcp`. Configure a registered client to use `https://<application-origin>/mcp`. A client assigned several projects selects one with `/mcp?projectId=<assigned-id>` and sends every MCP request to that URL. Public OAuth resource metadata is available at `/.well-known/oauth-protected-resource` and describes how the client connects to Better Auth.
-
-For local stdio, run `codexia-mcp` with an OAuth access token already issued to the registered MCP client in `CODEXIA_MCP_ACCESS_TOKEN`. Both transports enforce the same project assignments and `mcp:read`, `mcp:compute` and `mcp:propose` scopes. Applying proposals requires author approval. [MCP OAuth contract](docs/architecture/MCP-OAUTH.sdoc)
-
-## Single OCI image
-
-The API requires a PostgreSQL database URL. The [OCI verification script](docs/verification/OCI.sdoc) starts isolated PostgreSQL and Better Auth fixtures. A persistent deployment is installed only through the [local bootstrap runbook](scripts/deployment/local/README.md), which provisions the auth database role, enrolls the owner, registers clients and activates the certified image.
+リポジトリのルートで実行します。
 
 ```sh
-podman build --format oci --build-arg PROFILE=core -t codexia:local .
+corepack pnpm install --frozen-lockfile
+corepack pnpm ui:preview --no-capture
 ```
 
-Use `PROFILE=full` with the same Dockerfile for the full composition. The existing volume names are retained for upgrades. Keep `/data` persistent for derived module caches; PostgreSQL is the sole durable authority, including job history, recent activity and Speaker state. Use HTTPS through a trusted reverse proxy when accessing the instance beyond localhost. Do not run multiple containers against one workspace volume. This is a single-owner application.
+ブラウザーで **http://127.0.0.1:4173/desktop/** を開き、「OAuthでサインイン」から「IDプロバイダーでサインイン」を選んでください。ローカルの認証情報と PostgreSQL は使い捨ての検証用データです。プレビュー停止時にデータベースは削除されます。**本番の Passkey ログインやデータ永続化を検証したことにはなりません。**
 
-## Development portal
-
-[Development Portal](https://yohn-jp.github.io/codexia/) · [Architecture Atlas](https://yohn-jp.github.io/codexia/architecture/) · [Code Map](https://yohn-jp.github.io/codexia/graph/) · [CI Observatory](https://yohn-jp.github.io/codexia/ci/) · [Source Audit](https://yohn-jp.github.io/codexia/audit/)
-
-The [site manifest](https://yohn-jp.github.io/codexia/site-manifest.json) lists the generated pages and their sources. Architecture and Graphify show the build SHA, CI Observatory fetches a bounded sample of public Actions data when opened, and Source Audit records each observed branch HEAD in its [branch manifest](https://yohn-jp.github.io/codexia/manifest.json).
-
-### Repository source audit
-
-The repository audit workflow exports each observed remote branch HEAD with the same main-branch Repomix policy, independent of product releases. Main pushes and manual dispatches on main refresh the portal; branch-only changes are included on the next main push or manual dispatch; they do not trigger a refresh themselves. Check the exported SHA before reviewing a moving branch. The portal intentionally does not launch a second workflow for every branch push. Select a branch and click **Gemini review · 1 Markdown** for one self-contained review input. Full Repomix JSON remains available for repository-wide context. For the observed main HEAD, **Download main docs Markdown** provides the complete tracked `docs/` text directly from Git blobs, with an exact-source file index and per-file digests in the snapshot manifest. Unsupported or unsafe docs fail closed; the export never silently omits files. Download up to nine responsibility-based JSON parts directly from the branch row: architecture, frontend, core/contracts, API, persistence, authoring modules, platform modules, infrastructure/CI, and verification/tooling. Each part identifies the source SHA and original file paths; files are never split internally. The snapshot manifest is available separately, and the full JSON also has a View JSON link. Read the snapshot manifest for original blob hashes, output checksums and excluded paths. The portal does not contain uncommitted changes or claim full coverage of excluded files.
-The same workflow also runs **OCR Delegate** (without an LLM) for every observed non-main HEAD using its merge-base with the observed main SHA. OCR deterministically lists reviewable and excluded files and resolves per-file rules. The publisher combines every selected **verified** changed source file, its diff and rules, plus available `AGENTS.md` / `SECURITY.md` guidance, into one standalone `gemini-review.md` per branch. For constrained model context, an alternative `gemini-diff.md` contains only the diffs and rules; **the diff-only option is not equivalent to deep source review**. The portal links directly to the complete Markdown download. Files are never split by size, and neither ZIP extraction nor GitHub Import Code is required. The Markdown packet has one document-level title, fixed-SHA coverage metadata, one shared section per distinct OCR rule, stable `F001`-style file identities, exact unified diffs, 1-based numbered HEAD source, and explicit begin/end file markers. Source/diff hashes and a content-integrity footer permit external verification; the packet ID binds source, diff, rule, mode and provenance. Gemini's ability to repeat these markers is an ingestion sanity check, not proof that it semantically reviewed every line.
-
-**Gemini App workflow:** open the audit portal, select the branch and verify its SHA; download **one** `gemini-review.md`; in the Gemini web app use **Add files → Upload files** (not Import Code or GitHub URL) and attach only that Markdown. Ask Gemini first to quote its `PACKET_ID`, `HEAD_SHA`, `INCLUDED`, and final `END_OF_PACKET` marker to detect unreadable/truncated imports. Then ask it for evidence-grounded findings, file-by-file coverage and explicit limitations. Never interpret OCR-selected file counts or the model's summary as proof of a complete audit.
-
-`preview.json` lists all OCR-selected and OCR-excluded paths; `rules.json` records rule resolution; each review manifest gives output checksums, covered paths and reasons for missing selected sources. Files absent from the verified Repomix export are withheld. Removed lines whose merge-base preimage was not verified against current main are redacted and must be treated as unverified. Unchanged dependencies and GitHub Issues/PR descriptions are not necessarily inside the packet; request additional verified context instead of making unsupported claims. This is review preparation, **not an AI review result**. Main has no diff and retains the Repomix whole-repository audit. No additional workflow or review API key is added.
-
-Public Pages deployment requires **Settings → Pages → Build and deployment → Source: GitHub Actions**. Only main runs publish. A main push or manual dispatch on main builds the integrated site and enumerates the canonical public repository's advertised remote branch HEADs. Branch-only pushes do not trigger publication. The index records the observation time. PRs that affect the site produce a non-publishing preview artifact after the generated pages, manifests, links and Chromium navigation checks pass. Identical HEADs share a snapshot and unchanged, checksum-verified exports may be reused.
-
-For local generation from the repository root, use a separate installation of Repomix 1.19.0 and absolute output paths outside the checkout:
+追加モジュールを含む画面を試す場合は、次のコマンドで Full 構成を起動します。
 
 ```sh
-node scripts/audit/export.mjs /tmp/codexia-audit-site /tmp/codexia-audit-cache /absolute/path/to/repomix
+corepack pnpm ui:preview --profile full --no-capture
 ```
 
-The exporter reads Git blobs, never executes branch code or uses branch-specific packer configuration, excludes binary/non-UTF-8 content, private-data paths, credential filenames and the entire historical `evidence/` directory (including generated Markdown manuscripts), and enables Repomix secret scanning. The publication policy excludes matching source files before packaging and records the affected snapshots as partial. The assembled-site check runs the same credential-pattern checks before upload.
+スクリーンショット取得、UI スキャン、起動オプション、停止時の後始末は [UI プレビュー手順](docs/verification/UI-PREVIEW.sdoc) を参照してください。クラウド開発環境では [クラウド開発手順](docs/verification/CLOUD-DEVELOPMENT.sdoc) を使用します。
 
-## Development and verification
+## アーキテクチャ
+
+Codexia は、**PostgreSQL を確定データの唯一の正本**とし、UI・API・ドメイン・永続化・任意モジュールの責務を分離しています。
+
+| 領域 | 主な構成と責務 |
+| --- | --- |
+| 作者向け UI | `app/` — React、CodeMirror、デスクトップ用の画面とローカル下書き |
+| API・認証 | `packages/api/` — Fastify、Better Auth、セッション・OAuth・プロジェクト権限 |
+| Core・契約 | `packages/core/`、`packages/contracts/` — 作品、改訂、提案、ドメイン操作 |
+| 永続化 | `packages/persistence-postgres/` — PostgreSQL の操作、履歴、トランザクション |
+| 任意モジュール | `modules/` — Core の責務を置き換えずに追加する機能 |
+| 配備・運用 | `deploy/`、`scripts/deployment/` — VM 構成、初回導入、更新と検証 |
+
+ブラウザーの IndexedDB は、サーバーへの確定前に下書きを保護するための復旧領域です。作品の第二正本ではなく、ブラウザーやオリジンのデータを消去するとローカル復旧コピーも失われます。Git を原稿の永続化・同期・復旧に使用しません。
+
+通常の本番認証は Passkey と同一オリジンの Cookie セッションを使用します。MCP クライアントには別途 OAuth とプロジェクト単位の権限を適用します。Cloudflare Access を通過しただけでは、作品や操作への権限は付与されません。
+
+構成図は [Architecture Atlas](https://yohn-jp.github.io/codexia/architecture/) から参照できます。構成・権限・保存についての正本は [システム基本設計](docs/architecture/SYSTEM-DESIGN.sdoc)、[データモデル](docs/architecture/DATA-MODEL.sdoc)、[認証・認可設計](docs/architecture/API-AUTHN-AUTHZ.sdoc) です。
+
+### 外部 AI・MCP
+
+任意の MCP モジュールは Streamable HTTP の `/mcp` とローカル stdio を提供します。HTTP クライアントは登録済み OAuth クライアントとして接続し、割り当てられた作品と `mcp:read`、`mcp:compute`、`mcp:propose` のスコープに制限されます。複数作品を割り当てられた場合は `/mcp?projectId=<assigned-id>` で対象を選択します。
+
+MCP が提出した変更案は、作者の承認を経て適用します。生成 AI の実行自体は外部クライアントの責務であり、Codexia 内でのモデル実行を Core の前提にしません。接続要件と境界は [MCP OAuth 設計](docs/architecture/MCP-OAUTH.sdoc) と [MCP-first 設計](docs/architecture/MCP-FIRST.sdoc) を参照してください。
+
+## 専用 VM への初回導入・運用
+
+永続的な環境への初回導入は、ローカルプレビューや手動 OCI ビルドとは**別の認定・承認付き手順**です。対象は専用の **Ubuntu 26.04 x86-64 VM** です。
+
+導入では、認定済み Bootstrap Release の検証を前提に、VM 内で Node.js の Bootstrap、Cloudflare 認証、OpenTofu、Ansible、rootless Podman Quadlet を使用します。初回の所有者登録と通常稼働への切り替えは別段階の確認・承認を要します。公開 UI、API、データベース、認証、バックアップの責務と受入条件を一つの起動コマンドで省略することはできません。
+
+- **実行手順:** [ローカル Bootstrap 運用手順](scripts/deployment/local/README.md)
+- **設計上の正本:** [ローカル Bootstrap / OpenTofu](docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc)
+- **状態遷移と更新:** [配備ライフサイクル](docs/deployment/DEPLOYMENT-LIFECYCLE.sdoc)、[更新手順](docs/deployment/UPDATE-FLOW.sdoc)
+- **データ保護:** [バックアップ設計](docs/deployment/BACKUP.sdoc)
+
+現行の運用手順には、採用済みの対話 UX 設計とまだ一致していない箇所が明示されています。**設計書に記載された将来の操作を、現行 CLI の利用可能な機能として扱わないでください。** 本番での利用可否は対象環境の実受入で判断します。
+
+## 開発・検証
+
+主要な検証コマンドは次のとおりです。実行環境や変更内容に応じて必要なチェックを選びます。CI の認定結果とローカルの実行結果は区別してください。
 
 ```sh
 pnpm typecheck
@@ -85,6 +99,24 @@ pnpm build
 pnpm audit:core
 ```
 
-See [verification](docs/verification/VERIFICATION-REFERENCE.sdoc) for browser, OCI, MCP, model, recovery and deployment checks. `pnpm verify` runs the local composed checks; inputs and separate integration gates are documented there. Repository CI certifies the exact source before the [gated release workflow](docs/verification/OCI-RELEASE.sdoc) may publish.
+統合的なローカル確認には `pnpm verify` を使用します。ブラウザー E2E、OCI、OAuth、配備、復旧などの追加検証は [検証手引き](docs/verification/VERIFICATION-REFERENCE.sdoc)、CI の責務と依存関係は [CI/CD 設計](docs/verification/CI-CD.sdoc) が定めます。ローカルテストや PR の成功だけで、本番へのリリース・配備は行われません。
 
-See [Core architecture](docs/architecture/CORE.sdoc), [Modules](docs/architecture/MODULES.sdoc) and [Modular Workspace](docs/architecture/MODULAR-WORKSPACE.sdoc) for ownership and safety contracts. Read [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and [LICENSE](LICENSE) before contributing or distributing.
+変更作業は `main` へ直接書き込まず、独立したブランチから PR を提出します。手順とレビューの規約は [CONTRIBUTING.md](CONTRIBUTING.md) と [AGENTS.md](AGENTS.md) を参照してください。
+
+## 設計書・開発ポータル
+
+**設計の正本は承認済みの StrictDoc（`.sdoc`）等の所有文書です。** この README は概要と入口を示すもので、設計上の第二正本ではありません。コードや CI は実装・適合の観測結果であり、設計の代わりにはなりません。設計変更は [文書の正本と保守規則](docs/architecture/DOCUMENTATION-AUTHORITY.sdoc) と [SDoc 執筆規約](docs/architecture/SDOC-AUTHORING.sdoc) に従います。
+
+- [文書索引](docs/README.md) — 領域ごとの設計、要求、運用、検証の参照先
+- [開発ポータル](https://yohn-jp.github.io/codexia/) — 生成された技術資料の入口
+- [要求・トレーサビリティ](https://yohn-jp.github.io/codexia/requirements/html/) — 要求と設計・検証の追跡
+- [API リファレンス](https://yohn-jp.github.io/codexia/api/) — 公開用に加工された OpenAPI の閲覧
+- [Code Map](https://yohn-jp.github.io/codexia/graph/) — コード依存関係の探索
+- [CI Observatory](https://yohn-jp.github.io/codexia/ci/) — Actions の観測
+- [Source Audit](https://yohn-jp.github.io/codexia/audit/) — 観測したブランチ HEAD とレビュー入力の取得
+
+開発ポータルは**執筆アプリの本番環境ではありません**。Source Audit の資料は観測した SHA と除外範囲を伴うレビュー用入力であり、その生成自体が AI レビュー完了や全ソースの検証を証明するものではありません。公開物と出典の一覧は [Pages 機能台帳](docs/verification/PAGES-FUNCTION-INVENTORY.sdoc) を参照してください。
+
+## ライセンスとセキュリティ
+
+ライセンスは [MIT](LICENSE) です。脆弱性の連絡方法と公開範囲は [SECURITY.md](SECURITY.md) を参照してください。原稿、秘密情報、アクセストークン、DB ダンプなどをリポジトリや公開のレビュー資料へ含めないでください。

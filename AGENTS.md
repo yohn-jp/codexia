@@ -7,7 +7,7 @@ Codexia is independently governed. **Approved design documents, not implementati
 PostgreSQL is the sole manuscript authority. Git persistence, synchronization, history, and compatibility fallbacks are retired.
 
 Read only the contracts relevant to the task:
-- 設計文書の執筆・日本語表記・階層化: [SDoc執筆規約](docs/architecture/SDOC-AUTHORING.sdoc)。機械識別子は維持し、意味変更と文書整理を区別する。
+- README・ガイド・設計・運用・検証文書の執筆と日本語品質は [SDoc執筆規約](docs/architecture/SDOC-AUTHORING.sdoc) に従う。執筆・改訂・レビューには [日本語文書執筆スキル](.agents/skills/japanese-documentation/SKILL.md) を使用する。
 - Design authority and system boundaries: [Documentation authority](docs/architecture/DOCUMENTATION-AUTHORITY.sdoc), [System design](docs/architecture/SYSTEM-DESIGN.sdoc), [Data model](docs/architecture/DATA-MODEL.sdoc).
 - Mandatory flows: [Production deployment lifecycle](docs/deployment/DEPLOYMENT-LIFECYCLE.sdoc), [User screens](docs/design/USER-SCREEN-FLOW.sdoc), [Owner security](docs/design/ADMIN-SCREEN-FLOW.sdoc), [Initial deployment](docs/deployment/INITIAL-DEPLOYMENT-FLOW.sdoc) and [Compatible updates](docs/deployment/UPDATE-FLOW.sdoc).
 - Shared ownership and refactoring: [Internal boundaries](docs/architecture/INTERNAL-BOUNDARIES.sdoc).
