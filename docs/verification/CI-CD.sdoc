@@ -755,7 +755,7 @@ STATEMENT: >>>
 6. **認証・安全性:** `persist-credentials: false` を全checkoutの既定契約とする。Token権限はjobごとに必要最小限。可変tagやbranchの先端を認定済みSHAの代わりに扱わず、未認証のfork PR codeを権限付き `workflow_run` / `pull_request_target` で許可しない。複数source checkoutは `path` で分離し、認定されたSHAと内容を照合する。
 7. **機械検証と性能採否:** `scripts/ci/impact/contract.test.mjs` は全workflowのcheckoutで資格情報非永続化、履歴例外の明示、filterとsparseの同時指定防止、および今回のdepth最小化対象を検証する。深いcheckoutが不要と分かったときは浅くし、Git履歴参照元・worktree入力・異常系と契約テストを同時に修正する。変更前後は同等のsource class・plan・runner・cacheでcheckout wall time、runner累積秒、critical path、全必須証跡を比較し、単発runの成功を性能改善の認定としない。過去の履歴を浅くしたことだけを性能向上の証明にしない。
 
-**現行の例外:** Verify Plan/Certificationは履歴と決定論的入力展開、Repository Auditのauditは全ブランチHEAD、referenceはPR base worktree、GitleaksはGit履歴のscan範囲、Releaseとprotected deploymentはmerge-parentと認定済みsource gateを保持する。全履歴の必要性が間接依存で未確認のjobを、調査なしに浅い取得へ一括変更しない。これらの例外を新しい一般的デフォルトとして増やさない。
+**現行の例外:** Verify Plan/Certificationは履歴と決定論的入力展開、Repository Auditのauditは全ブランチHEAD、referenceはPR base worktree、specificationはStrictDocのorigin/main baseline archive、Verify Biomeはplan.baseとの差分検証、GitleaksはGit履歴のscan範囲、Releaseとprotected deploymentはmerge-parentと認定済みsource gateを保持する。全履歴の必要性が間接依存で未確認のjobを、調査なしに浅い取得へ一括変更しない。これらの例外を新しい一般的デフォルトとして増やさない。
 <<<
 
 [[/SECTION]]
