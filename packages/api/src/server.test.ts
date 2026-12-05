@@ -4128,6 +4128,52 @@ describe('Codexia HTTP boundary', () => {
       'recent activity stays scoped to its PostgreSQL project identity',
     );
   });
+
+  it('fails closed on every host-state route while PostgreSQL is stopped and recovers without losing accepted state', async t => {
+    const root = await mkdtemp(resolve(tmpdir(), 'codexia-api-state-down-'));
+    const staticDir = resolve(root, 'static');
+    await mkdir(staticDir);
+    tempDirs.push(root);
+    const native = await nativeProject(t, 'Host state during database outage');
+    const real = await testHostDatabase();
+    let down = false;
+    const refused = (): Promise<never> => Promise.reject(new Error('connect ECONNREFUSED 127.0.0.1:5432'));
+    const stoppable = {
+      query: (...args: unknown[]) => (down ? refused() : (real.query as (...a: unknown[]) => unknown)(...args)),
+      connect: () => (down ? refused() : real.connect()),
+    } as unknown as Pool;
+    const settings = testClientSettings(native.project.id, signedRequests.introspectAccessToken);
+    const apiServer = await startCustomApi(native.store, staticDir, {
+      persistence: native.persistence,
+      hostDatabase: stoppable,
+      ...settings,
+    });
+    t.after(() => apiServer.close().catch(() => undefined));
+    const owner = signedRequests.ownerHeaders();
+    const ownerJson = { Authorization: owner.Authorization, Origin: apiServer.base, 'Content-Type': 'application/json' };
+    const url = `${apiServer.base}/api/projects/${native.project.id}/recent-activity`;
+    const write = (sentenceOffset: number) =>
+      fetch(url, {
+        method: 'PUT',
+        headers: ownerJson,
+        body: JSON.stringify({ sceneId: 'outage-scene', sentenceOffset, deviceType: 'desktop' }),
+      });
+
+    assert.equal((await write(1)).status, 200);
+    down = true;
+    const readDuringOutage = await fetch(url, { headers: { Authorization: owner.Authorization } });
+    const writeDuringOutage = await write(2);
+    for (const response of [readDuringOutage, writeDuringOutage]) {
+      assert.ok(response.status >= 500, 'a stopped database is never reported as success or as an empty history');
+      assert.equal(((await response.json()) as { items?: unknown }).items, undefined);
+    }
+    down = false;
+    const recovered = (await (await fetch(url, { headers: { Authorization: owner.Authorization } })).json()) as {
+      items: Array<{ sentenceOffset: number | null }>;
+    };
+    assert.equal(recovered.items[0]?.sentenceOffset, 1, 'the rejected write did not change the accepted cursor');
+    assert.equal((await write(3)).status, 200);
+  });
 });
 
 it('portable work API enforces authentication, author writes, origin, and replay', async t => {
