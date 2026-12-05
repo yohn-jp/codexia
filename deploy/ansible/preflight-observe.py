@@ -494,7 +494,10 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, auth_quer
             AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls
             AND NOT EXISTS (SELECT FROM pg_auth_members WHERE roleid=r.oid OR member=r.oid)
             AND (NOT EXISTS (SELECT FROM pg_database WHERE datname='codexia')
-              OR EXISTS (SELECT FROM pg_database WHERE datname='codexia' AND datdba=r.oid)))) ;""")
+              OR EXISTS (SELECT FROM pg_database d JOIN pg_roles o ON o.oid=d.datdba
+                WHERE d.datname='codexia' AND o.rolname='codexia_owner'))))
+          AND EXISTS (SELECT FROM pg_roles WHERE rolname='codexia_owner' AND NOT rolcanlogin AND NOT rolinherit
+            AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls) ;""")
     require(re.fullmatch(r"[1-9][0-9]{0,19}", cluster["clusterId"]))
     require(cluster["rolesValid"] and volume_layout == "ready")
     if not cluster["appExists"]:

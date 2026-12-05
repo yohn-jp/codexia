@@ -547,7 +547,7 @@ class AbsentDatabaseResetTests(unittest.TestCase):
                     events.append("create")
                     return ""
                 if query.startswith("SELECT pg_get_userbyid"):
-                    return "codexia"
+                    return "codexia_owner"
                 return "123|true|true"
 
             with patch.object(reset, "exists", return_value=True), \
