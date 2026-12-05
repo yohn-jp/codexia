@@ -6,7 +6,6 @@ import { resolveBracketInput } from './editor/cm/bracketLogic';
 import { dispatchManuscriptTransactions } from './editor/cm/editability';
 import { ellipsisNormalizeExtension, normalizeEllipsisInsert } from './editor/cm/ellipsisNormalize';
 import { externalDocumentSync } from './editor/cm/textAnchorDecorations';
-import { clampPageIndex, measureColumnPageCount, pageTranslateX, tapZoneAtX } from './editor/readingMetrics';
 import { normalizeTypographySettings, typographyPresetValues } from './editor/typography';
 import { planWritingSymbol } from './editor/writingSymbols';
 
@@ -120,18 +119,4 @@ test('typography preferences retain source ranges and reject invalid values', ()
   assert.equal(typographyPresetValues('web-novel').maxWidth, 720);
   assert.equal(typographyPresetValues('genko').maxWidth, 480);
   assert.equal(normalizeTypographySettings({ maxWidth: 100 }).maxWidth, 960);
-});
-
-test('mobile reading pagination clamps pages, measures columns, and follows writing direction', () => {
-  assert.equal(measureColumnPageCount(901, 300), 4);
-  assert.equal(measureColumnPageCount(0, 300), 1);
-  assert.equal(clampPageIndex(8, 4), 3);
-  assert.equal(clampPageIndex(Number.NaN, 4), 0);
-  assert.equal(pageTranslateX(2, 320, 'ltr'), -640);
-  assert.equal(pageTranslateX(2, 320, 'rtl'), 640);
-  assert.equal(pageTranslateX(0, 320, 'rtl', 960), -640);
-  assert.equal(pageTranslateX(1, 320, 'rtl', 960), -320);
-  assert.equal(tapZoneAtX(10, 0, 400), 'left');
-  assert.equal(tapZoneAtX(390, 0, 400), 'right');
-  assert.equal(tapZoneAtX(200, 0, 400), 'center');
 });

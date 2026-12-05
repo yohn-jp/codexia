@@ -938,103 +938,89 @@ test('Desktop preserves the saved Japanese manuscript through reading, editing a
   await expectMarkdown(page, text);
 });
 
-async function visibleReaderParagraphs(page: Page): Promise<string[]> {
-  return page.locator('.reading-pager-content .ruby-line').evaluateAll(elements => {
-    const viewport = document.querySelector<HTMLElement>('.reading-pager');
-    if (!viewport) return [];
-    const box = viewport.getBoundingClientRect();
-    return elements
-      .filter(element => {
-        const rect = element.getBoundingClientRect();
-        return rect.right > box.left && rect.left < box.right && rect.bottom > box.top && rect.top < box.bottom;
-      })
-      .map(element => element.textContent ?? '');
-  });
+/** True when the paragraph intersects the viewport and is the topmost element at its centre, so no ancestor clips or covers it. */
+async function readerParagraphReadable(page: Page, needle: string): Promise<boolean> {
+  return page
+    .getByRole('region', { name: '原稿の閲覧' })
+    .locator('.ruby-line', { hasText: needle })
+    .first()
+    .evaluate(element => {
+      const rect = element.getBoundingClientRect();
+      const x = Math.min(Math.max(rect.left + rect.width / 2, 0), window.innerWidth - 1);
+      const y = Math.min(Math.max(rect.top + rect.height / 2, 0), window.innerHeight - 1);
+      const intersects =
+        rect.width > 0 &&
+        rect.height > 0 &&
+        rect.right > 0 &&
+        rect.left < window.innerWidth &&
+        rect.bottom > 0 &&
+        rect.top < window.innerHeight;
+      const top = document.elementFromPoint(x, y);
+      return intersects && top !== null && element.contains(top);
+    });
 }
 
 preparedAuthorTest(
-  'Desktop reader keeps first-to-last Japanese paragraphs visible at narrow viewports and cancels touch gestures',
-  async ({ page, browserName, authorizeAuthor }) => {
-    for (const width of [320, 390]) {
+  'Desktop reader reflows first-to-last Japanese paragraphs without paging controls at narrow viewports',
+  async ({ page, authorizeAuthor }) => {
+    for (const width of [320, 390, 1440]) {
       for (const direction of ['horizontal', 'vertical'] as const) {
         await page.setViewportSize({ width, height: 844 });
         const text = Array.from({ length: 130 }, (_, index) => `第${index + 1}段落｜日本語の本文を読む。`).join('\n');
         await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', undefined, text);
-        // The multi-panel Desktop workbench scrolls horizontally below 760px.
-        // Read in one panel so the pager and its touch zones fit the viewport.
-        const panels = page.getByRole('toolbar', { name: 'ワークスペース配置' }).locator('details');
-        await panels.locator('summary').click();
-        await panels.getByRole('button', { name: '作品と構成を隠す', exact: true }).click();
-        await panels.locator('summary').click();
+        if (width < 760) {
+          // The multi-panel Desktop workbench scrolls horizontally below 760px by design.
+          // Read in one panel so the reader itself is checked for reflow.
+          const panels = page.getByRole('toolbar', { name: 'ワークスペース配置' }).locator('details');
+          await panels.locator('summary').click();
+          await panels.getByRole('button', { name: '作品と構成を隠す', exact: true }).click();
+          await panels.locator('summary').click();
+        }
         await page.getByRole('button', { name: '読む', exact: true }).click();
         const displayMenu = page.locator('.pg-editor-display-menu');
         if (!(await displayMenu.evaluate(element => (element as HTMLDetailsElement).open))) await displayMenu.locator('summary').click();
         await page.getByLabel('組方向').selectOption(direction);
         await displayMenu.locator('summary').click();
-        await expect.poll(() => visibleReaderParagraphs(page)).toContainEqual(expect.stringContaining('第1段落'));
 
-        const pager = page.locator('.reading-pager');
-        await pager.scrollIntoViewIfNeeded();
-        const pagerBounds = await pager.boundingBox();
-        expect(pagerBounds).not.toBeNull();
-        expect(pagerBounds!.x).toBeGreaterThanOrEqual(0);
-        expect(pagerBounds!.x + pagerBounds!.width).toBeLessThanOrEqual(width);
-        const beforePage = await pager.getAttribute('data-page-index');
-        const beforeClass = await pager.getAttribute('class');
-        const box = await pager.boundingBox();
-        expect(box).not.toBeNull();
-        const x = direction === 'vertical' ? box!.x + 30 : box!.x + box!.width - 30;
-        const y = box!.y + box!.height / 2;
-        if (browserName === 'chromium') {
-          const cdp = await page.context().newCDPSession(page);
-          try {
-            for (const movedX of [null, direction === 'vertical' ? x + 70 : x - 70]) {
-              await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 7 }] });
-              if (movedX !== null)
-                await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: movedX, y, id: 7 }] });
-              await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
-              await expect(pager).toHaveAttribute('data-page-index', beforePage!);
-              await expect(pager).toHaveAttribute('class', beforeClass!);
-            }
-            const centerX = box!.x + box!.width / 2;
-            const forwardX = centerX + (direction === 'vertical' ? 70 : -70);
-            for (const [start, end, expectedPage] of [
-              [centerX, forwardX, '1'],
-              [forwardX, centerX, '0'],
-            ] as const) {
-              await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: start, y, id: 7 }] });
-              await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: end, y, id: 7 }] });
-              await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-              await expect(pager).toHaveAttribute('data-page-index', expectedPage);
-            }
-          } finally {
-            await cdp.detach();
+        const reader = page.getByRole('region', { name: '原稿の閲覧' });
+        await expect(reader).toBeVisible();
+        // Retired Mobile Web pager: no page controls, tap zones or pager hooks.
+        await expect(page.getByRole('button', { name: /^(前|次)のページ$/ })).toHaveCount(0);
+        await expect(page.locator('.reading-pager, .reading-pager-content')).toHaveCount(0);
+        await expect(reader).toHaveCSS('writing-mode', 'horizontal-tb');
+        await expect(reader.locator('.ruby-line').first()).toHaveCSS(
+          'writing-mode',
+          direction === 'vertical' ? 'vertical-rl' : 'horizontal-tb',
+        );
+        const lines = reader.locator('.ruby-line');
+        await expect(lines).toHaveCount(130);
+        await lines.first().scrollIntoViewIfNeeded();
+        await expect.poll(() => readerParagraphReadable(page, '第1段落')).toBe(true);
+        await lines.last().scrollIntoViewIfNeeded();
+        await expect.poll(() => readerParagraphReadable(page, '第130段落')).toBe(true);
+        if (direction === 'horizontal') {
+          // The reading region itself must not overflow or be clipped sideways. The page-wide width is not asserted:
+          // the multi-panel Desktop workbench and vertical writing keep their canonical horizontal scroll.
+          const fit = await reader.evaluate(element => {
+            const rect = element.getBoundingClientRect();
+            return {
+              overflow: element.scrollWidth - element.clientWidth,
+              left: rect.left,
+              right: rect.right,
+              viewport: window.innerWidth,
+            };
+          });
+          expect(fit.overflow).toBeLessThanOrEqual(1);
+          expect(fit.left).toBeGreaterThanOrEqual(0);
+          expect(fit.right).toBeLessThanOrEqual(fit.viewport + 1);
+          for (const line of [lines.first(), lines.last()]) {
+            const box = await line.boundingBox();
+            expect(box).not.toBeNull();
+            expect(box!.x + box!.width).toBeLessThanOrEqual(fit.viewport + 1);
           }
         }
-
-        await page.getByRole('button', { name: '次のページ', exact: true }).click();
-        await expect
-          .poll(async () => {
-            const paragraphs = await visibleReaderParagraphs(page);
-            return paragraphs.length > 0 && paragraphs.some(paragraph => paragraph.includes('第'));
-          })
-          .toBe(true);
-        await expect.poll(() => pager.getAttribute('data-page-index')).not.toBe(beforePage);
-        await page.getByRole('button', { name: '前のページ', exact: true }).click();
-        await expect(pager).toHaveAttribute('data-page-index', '0');
-        await expect.poll(() => visibleReaderParagraphs(page)).toContainEqual(expect.stringContaining('第1段落'));
-
-        const tapX = direction === 'vertical' ? x : box!.x + box!.width - 30;
-        await page.mouse.click(tapX, y);
-        await expect.poll(() => pager.getAttribute('data-page-index')).not.toBe('0');
-        for (
-          let index = 0;
-          index < 20 && Number(await pager.getAttribute('data-page-index')) < Number(await pager.getAttribute('data-page-count')) - 1;
-          index += 1
-        ) {
-          await page.getByRole('button', { name: '次のページ', exact: true }).click();
-        }
-        await expect.poll(() => visibleReaderParagraphs(page)).toContainEqual(expect.stringContaining('第130段落'));
+        await page.getByRole('button', { name: '編集へ戻る' }).click();
+        await expect(editor(page)).toBeVisible();
       }
     }
   },
