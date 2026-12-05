@@ -345,6 +345,7 @@ export class BackupConsoleControl {
       .strictObject({
         format: z.literal('codexia-restore-receipt/v1'),
         checksumManifestSha256: manifestSchema,
+        databaseLogicalSha256: manifestSchema.optional(),
         readyImageDigest: imageDigestSchema.optional(),
         verifiedLedger: imageDigestSchema.optional(),
       })
