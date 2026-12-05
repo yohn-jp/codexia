@@ -1,7 +1,7 @@
 import { style } from '@vanilla-extract/css';
 import { themeVars } from '../theme.css';
 
-/** One paragraph of ruby text. Its class name is also the reading-pager hook. */
+/** One paragraph of ruby text.  */
 export const line = style({ minHeight: '1em', margin: '0 0 0.55em' });
 /** Ruby container: readings are placed over the base text. */
 export const ruby = style({ rubyPosition: 'over' });

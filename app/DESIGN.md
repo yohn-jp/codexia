@@ -99,7 +99,6 @@ Desktop Reactの静的スタイルの構造と所有権。例外は下記と「�
 
 **限定的な残存負債**（構造移行で解消せず、期限付きで追跡する。恒久的な例外にしない）:
 
-- `editor/MobileReadingPager`: Mobile Web廃止という上位の設計判断は変更しない。移行では造形を所有者のmoduleへ移しただけで、撤去は [#1129](https://github.com/yohn-jp/codexia/issues/1129) で扱う。Desktopの閲覧・縦書き・拡大表示は維持する。
 - 文字サイズ・余白・角丸の共有値は未整理で、semantic token化済みなのは色・影・Shell面。
 
 **共通規則**:
