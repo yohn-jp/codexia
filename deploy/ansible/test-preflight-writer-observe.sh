@@ -12,9 +12,8 @@ touch "$HOME/.local/state/codexia-deploy/host.lock"
 
 writer_digest="sha256:$(printf 'a%.0s' {1..64})"
 writer_image="ghcr.io/yohn-jp/codexia-backend@$writer_digest"
-ledger='[["0001-initial.sql","bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]]'
 ledger_hash='sha256:93b777aa28a0a208f492bfe8c5bba7025ee8a3ea05a03953c1378b08f0fdb296'
-export TEST_LEDGER="$ledger" TEST_LEDGER_HASH="$ledger_hash" TEST_WRITER_IMAGE="$writer_image"
+export TEST_SCHEMA_FINGERPRINT="$ledger_hash" TEST_LEDGER_HASH="$ledger_hash" TEST_WRITER_IMAGE="$writer_image"
 export TEST_WRITER_ID="$(printf 'c%.0s' {1..64})" TEST_OWNER='test-only-owner@private.example'
 export TEST_OWNER_HASH="sha256:$(printf '%s' "$TEST_OWNER" | sha256sum | cut -d ' ' -f 1)"
 
@@ -90,7 +89,7 @@ cat > "$scratch/bin/psql" <<'STUB'
    "${PGOPTIONS:-}" == *statement_timeout=10000* ]] || exit 98
 [[ "$*" == *".local/share/codexia-backup-postgres/socket"* ]] || exit 96
 case "$*" in
-  *pg_control_system*) printf '{"clusterId":"1234567890123456789","ledger":%s}\n' "$TEST_LEDGER";;
+  *pg_control_system*) printf '{"clusterId":"1234567890123456789","schemaFingerprint":"%s"}\n' "$TEST_SCHEMA_FINGERPRINT";;
   *codexia_auth*) printf '%s\n' "${TEST_OWNER_MATCH:-t}";;
   *) exit 99;;
 esac
@@ -116,7 +115,7 @@ assert.equal(result.writer.ownerBindingSha256, process.env.TEST_OWNER_HASH);
 assert.match(result.writer.quadletSha256, /^sha256:[a-f0-9]{64}$/);
 assert.match(result.writer.settingsSha256, /^sha256:[a-f0-9]{64}$/);
 assert.equal(result.database.clusterId, '1234567890123456789');
-assert.equal(result.database.migrationLedgerSha256, process.env.TEST_LEDGER_HASH);
+assert.equal(result.database.schemaFingerprint, process.env.TEST_LEDGER_HASH);
 assert.deepEqual(result.managementConnector, { unitState: 'active', ready: true });
 assert.deepEqual(result.publicationGate, { state: 'open' });
 assert.ok(!process.argv[2].includes(process.env.TEST_OWNER));
@@ -136,7 +135,7 @@ expect_denial() {
 }
 
 expect_denial env TEST_IMAGE_BINDING="ghcr.io/yohn-jp/codexia-backend@sha256:$(printf 'e%.0s' {1..64})" bash ./preflight-writer-observe.sh
-expect_denial env TEST_LEDGER='[]' bash ./preflight-writer-observe.sh
+expect_denial env TEST_SCHEMA_FINGERPRINT='invalid' bash ./preflight-writer-observe.sh
 expect_denial env TEST_OWNER_MATCH=f bash ./preflight-writer-observe.sh
 expect_denial env TEST_AUTH_DATABASE_URL='postgres://codexia_auth_runtime:fixture@unreviewed.example:5432/codexia' bash ./preflight-writer-observe.sh
 

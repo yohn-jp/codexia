@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { convergeBackupSchema } from '../../packages/persistence-postgres/src/schema.js';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
@@ -335,7 +336,7 @@ const realBackupTest = test.extend<{ backup: { origin: string; scope: string; ad
     });
     let fixture: BetterAuthFixture | undefined;
     try {
-      await admin.query(await readFile(new URL('../../deploy/backup/operational-schema.sql', import.meta.url), 'utf8'));
+      await convergeBackupSchema(databaseUrl);
       await executor.processNext();
       const store = new BackupConsoleStore(apiPool);
       fixture = await startBetterAuthFixture({

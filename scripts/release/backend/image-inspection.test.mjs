@@ -5,8 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { assertBackendImageIdentity, expectedBackendMigrationFingerprint } from './image-inspection.mjs';
-import { createHash } from 'node:crypto';
-import { migrationSetFingerprint } from '../../../packages/persistence-postgres/src/migration-set.ts';
+import { schemaSourceFingerprint, schemaSourceNames } from '../../../packages/persistence-postgres/src/schema-source.ts';
 import { verifyBuiltBackendImageIdentity } from './verify-image-identity.mjs';
 
 test('static backend image identity binds producer, profile, platform and compatibility',()=>{
@@ -124,18 +123,17 @@ test('historical release migration identity is computed from certified Git tree,
   git('init', '-q');
   git('config', 'user.name', 'CI');
   git('config', 'user.email', 'ci@example.test');
-  const directory = path.join(root, 'packages/persistence-postgres/migrations');
+  const directory = path.join(root, 'packages/persistence-postgres/schema');
   await mkdir(directory, { recursive: true });
-  const file = path.join(directory, '0001-initial.sql');
+  const file = path.join(directory, 'public.sql');
   const original = 'SELECT 1;\n';
-  await writeFile(file, original);
+  await Promise.all(schemaSourceNames.map(name => writeFile(path.join(directory, name), original)));
   git('add', '.'); git('commit', '-qm', 'certified source');
   const sha = git('rev-parse', 'HEAD');
   await writeFile(file, 'SELECT 2;\n');
-  const expected = migrationSetFingerprint([{ version: '0001-initial.sql',
-    checksum: createHash('sha256').update(original).digest('hex') }]);
+  const expected = schemaSourceFingerprint(schemaSourceNames.map(name => [name, original]));
   assert.equal(await expectedBackendMigrationFingerprint(sha, { cwd: root }), expected);
-  await assert.rejects(expectedBackendMigrationFingerprint('HEAD', { cwd: root }), /Invalid certified migration source/);
+  await assert.rejects(expectedBackendMigrationFingerprint('HEAD', { cwd: root }), /Invalid certified schema source/);
 });
 
 

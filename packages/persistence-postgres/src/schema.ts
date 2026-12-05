@@ -148,7 +148,8 @@ async function planSchema(client: PoolClient, target: string, scratch: string, s
     const output = path.join(temporary, 'plan.json');
     const endpoint = ['--host', connection.host, '--port', String(connection.port), '--user', connection.user];
     const planEndpoint = ['--plan-host', connection.host, '--plan-port', String(connection.port), '--plan-user', connection.user];
-    const sslmode = connection.ssl ? 'require' : 'disable';
+    if (connection.ssl) throw new Error('pgschema planning requires the protected local non-TLS database connection');
+    const sslmode = 'disable';
     const env = {
       ...process.env,
       PGPASSWORD: connection.password ?? '',
@@ -243,6 +244,73 @@ export function migratePostgresDatabase(config: PoolConfig | string, options: Sc
 export function migratePostgresAdditiveSchema(config: PoolConfig | string, expectedPriorFingerprint: string,
   expectedTargetFingerprint: string, options: SchemaRoleOptions = {}): Promise<readonly string[]> {
   return convergeApplication(config, options, expectedPriorFingerprint, expectedTargetFingerprint);
+}
+
+/** Converge the separately administered operational backup namespace. */
+export async function convergeBackupSchema(config: PoolConfig | string): Promise<void> {
+  const pool = poolFor(config);
+  try {
+    const client = await pool.connect();
+    try {
+      await client.query(lock);
+      const database = (await client.query<{ name: string }>('SELECT current_database() AS name')).rows[0]?.name;
+      if (!database) throw new Error('Cannot observe PostgreSQL target database');
+      const fresh = (await client.query<{ present: boolean }>("SELECT to_regnamespace('codexia_backup') IS NOT NULL AS present")).rows[0]?.present === false;
+      if (fresh) await client.query(`DO $
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'codexia_backup_api') THEN
+    CREATE ROLE codexia_backup_api NOLOGIN;
+  END IF;
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'codexia_backup_executor') THEN
+    CREATE ROLE codexia_backup_executor NOLOGIN;
+  END IF;
+  IF EXISTS (
+    SELECT FROM pg_roles
+    WHERE rolname IN ('codexia_backup_api', 'codexia_backup_executor')
+      AND (rolcanlogin OR rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls)
+  ) OR EXISTS (
+    SELECT FROM pg_auth_members
+    WHERE member IN ('codexia_backup_api'::regrole, 'codexia_backup_executor'::regrole)
+  ) THEN
+    RAISE EXCEPTION 'Backup roles must be unprivileged and independent';
+  END IF;
+END $;`);
+      const scratch = 'codexia_schema_plan_' + randomUUID().replaceAll('-', '');
+      await client.query('CREATE DATABASE ' + quoteIdentifier(scratch) + ' TEMPLATE template0');
+      try {
+        await client.query('REVOKE CONNECT ON DATABASE ' + quoteIdentifier(scratch) + ' FROM PUBLIC');
+        if (fresh) {
+          const connection = client as PoolClient & { host: string; port: number; user: string; password?: string };
+          const scratchPool = new Pool({ host: connection.host, port: connection.port, user: connection.user,
+            password: connection.password, database: scratch });
+          try { await scratchPool.query('CREATE SCHEMA codexia_backup'); }
+          finally { await scratchPool.end(); }
+        }
+        const statements = await planSchema(client, fresh ? scratch : database, scratch, 'codexia_backup', path.join(schemaDirectory, 'backup'));
+        await client.query('BEGIN');
+        try {
+          if (fresh) {
+            await client.query('CREATE SCHEMA codexia_backup');
+            await client.query('REVOKE ALL ON SCHEMA codexia_backup FROM PUBLIC');
+            await client.query('GRANT USAGE ON SCHEMA codexia_backup TO codexia_backup_api, codexia_backup_executor');
+            await client.query('GRANT CONNECT ON DATABASE ' + quoteIdentifier(database) + ' TO codexia_backup_api, codexia_backup_executor');
+          }
+          await client.query('SET LOCAL search_path TO codexia_backup, pg_catalog');
+          for (const statement of statements) await client.query(statement);
+          if (fresh) await client.query('INSERT INTO codexia_backup.state DEFAULT VALUES');
+          const state = await client.query('SELECT singleton FROM codexia_backup.state WHERE singleton');
+          if (state.rowCount !== 1) throw new Error('Backup state singleton is missing');
+          await client.query('COMMIT');
+        } catch (error) {
+          await client.query('ROLLBACK').catch(() => undefined);
+          throw error;
+        }
+      } finally { await client.query('DROP DATABASE ' + quoteIdentifier(scratch)); }
+    } finally {
+      await client.query(unlock).catch(() => undefined);
+      client.release();
+    }
+  } finally { await pool.end(); }
 }
 
 export async function reconcilePostgresPrivileges(

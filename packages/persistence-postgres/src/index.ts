@@ -1,5 +1,6 @@
 export type { SchemaRoleOptions } from './schema.js';
 export {
+  convergeBackupSchema,
   initializeFreshPostgresSchema,
   inspectFreshPostgresSchema,
   migratePostgresAdditiveSchema,

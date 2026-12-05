@@ -21,12 +21,11 @@
     stdin: |
       SELECT CASE WHEN to_regnamespace('codexia_backup') IS NULL THEN
         CASE WHEN EXISTS (SELECT FROM pg_roles WHERE rolname IN
-          ('codexia_backup_api','codexia_backup_executor','codexia_backup_api_login','codexia_backup_executor_login'))
+          ('codexia_backup_api_login','codexia_backup_executor_login'))
           THEN 'unknown' ELSE 'absent' END
         WHEN NOT EXISTS (SELECT FROM pg_namespace WHERE nspname='codexia_backup' AND nspowner=current_user::regrole)
           OR EXISTS (SELECT FROM pg_class WHERE relnamespace=to_regnamespace('codexia_backup') AND relowner<>current_user::regrole)
           THEN 'unknown'
-        WHEN tables = ARRAY['credentials','operations','revisions','state'] THEN 'pre-journal'
         WHEN tables = ARRAY['credentials','operations','restore_drills','revisions','runs','state'] THEN 'journal'
         ELSE 'unknown' END
       FROM (SELECT array_agg(relname::text ORDER BY relname) AS tables FROM pg_class
@@ -40,7 +39,7 @@
 
 - name: Require an absent or recognized administrator-owned backup schema
   ansible.builtin.assert:
-    that: backup_database_state.stdout_lines[0] in ['absent', 'pre-journal', 'journal']
+    that: backup_database_state.stdout_lines[0] in ['absent', 'journal']
     fail_msg: An unrecognized backup schema requires operator reconciliation.
 
 - name: Refuse a missing backup journal when its protected runtime credentials remain
@@ -55,16 +54,22 @@
   changed_when: false
   when: backup_database_state.stdout_lines[0] == 'absent'
 
-- name: Apply the approved schema or the existing journal upgrade
+- name: Converge the approved operational backup schema using the admitted runtime
   ansible.builtin.command:
-    argv: "{{ backup_admin_command }}"
-    stdin: "{{ lookup('ansible.builtin.file', repo_root + '/deploy/backup/' + schema_filename, rstrip=false) }}"
-  vars:
-    schema_filename: "{{ 'operational-schema.sql' if backup_database_state.stdout_lines[0] == 'absent' else 'operational-schema-667-upgrade.sql' }}"
+    argv:
+      - "{{ home }}/.local/share/codexia-backup/current/bin/node"
+      - --input-type=module
+      - -e
+      - |
+        import { convergeBackupSchema } from '@codexia/persistence-postgres';
+        await convergeBackupSchema({ host: process.env.DB_SOCKET, user: 'codexia_admin',
+          database: 'codexia', password: process.env.PGPASSWORD });
+    chdir: "{{ home }}/.local/share/codexia-backup/current/app"
   environment:
+    DB_SOCKET: "{{ home }}/.local/share/codexia-backup-postgres/socket"
     PGPASSWORD: "{{ backup_admin_password }}"
   no_log: true
-  when: backup_database_state.stdout_lines[0] != 'journal'
+  changed_when: backup_database_state.stdout_lines[0] == 'absent'
 
 - name: Create missing local database credentials and verify both dedicated logins
   ansible.builtin.shell:
