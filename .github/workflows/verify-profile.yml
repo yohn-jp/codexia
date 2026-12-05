@@ -293,9 +293,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if mountpoint -q "$RUNNER_TEMP/chromium-mounted"; then
-            sudo umount "$RUNNER_TEMP/chromium-mounted"
-          fi
+          mount_dir="$RUNNER_TEMP/chromium-mounted"
+          mountpoint -q "$mount_dir" || exit 0
+          sudo umount "$mount_dir" && exit 0
+          # Keep the failure; name the holders (no command lines, which may carry secrets).
+          set +e
+          echo "::group::Chromium SquashFS holders"
+          sudo lsof -w +f -- "$mount_dir"
+          sudo ps -eo pid,ppid,pgid,sid,user,lstart,stat,comm --forest
+          echo "::endgroup::"
+          exit 1
     env:
       CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       CODEXIA_CI_BROWSER_GROUP: ${{ matrix.group }}
