@@ -249,38 +249,62 @@ export async function verifyCfPackageAssets(supplyDirectory, pinnedVersion = CF_
   return { manifestBytes, lockBytes };
 }
 
+// cf prints the server's user_code verbatim (even control characters), so the only restriction is terminal safety:
+// printable ASCII, no leading/trailing space, bounded length. The alphabet of the code is the authorization server's.
+const DEVICE_CODE = /^[\x21-\x7e](?:[\x20-\x7e]{0,62}[\x21-\x7e])?$/u;
+const DEVICE_EXPIRY = /^(?:\d{1,3} seconds?|\d{1,3} minutes?(?: and \d{1,2} seconds?)?)$/u;
+
+/** Splits the cf Device Flow text into its three fields; absent fields are undefined. Nothing is validated here. */
+function splitDeviceFlow(text) {
+  return {
+    url: /please visit:\s+(https:\/\/\S+)/u.exec(text)?.[1],
+    code: /enter the code:\s*([^\r\n]*[^\s])/u.exec(text)?.[1],
+    expires: /You have ([^\r\n]+?) to approve this request\./u.exec(text)?.[1],
+  };
+}
+
+const officialDeviceUrl = (/** @type {string} */ url) => {
+  const parsed = URL.parse(url);
+  return parsed !== null && parsed.origin === 'https://dash.cloudflare.com' && !parsed.username && !parsed.password &&
+    !parsed.search && !parsed.hash && !/[^!-~]/u.test(url);
+};
+
 /**
  * Public output format of the pinned cf Device Flow. Only three validated values cross the pipe boundary.
  * @param {string} text
  */
 export function parseDeviceFlowNotice(text) {
-  const fields = /please visit:\s+(https:\/\/[^\s]+)\s+and enter the code:\s+([A-Z0-9-]{4,24})\s+You have ([^\r\n]+) to approve this request\./u.exec(text);
-  if (!fields) return null;
-  const [, url, code, expires] = fields;
-  const parsed = URL.parse(url);
-  if (parsed?.origin !== 'https://dash.cloudflare.com' || parsed.username || parsed.password ||
-      parsed.search || parsed.hash || /[^!-~]/u.test(url) ||
-      !/^(?:\d{1,3} seconds?|\d{1,2} minutes?(?: and \d{1,2} seconds?)?)$/u.test(expires)) return null;
+  const { url, code, expires } = splitDeviceFlow(text);
+  if (url === undefined || code === undefined || expires === undefined) return null;
+  if (!officialDeviceUrl(url) || !DEVICE_CODE.test(code) || !DEVICE_EXPIRY.test(expires)) return null;
   return { url, code, expires };
 }
 
 /**
- * Why a Device Flow notice has not been recognized. Only non-secret facts (a host name, byte counts) are returned; the
- * code, the URL path and any raw cf output never leave this function.
+ * Why a Device Flow notice has not been recognized. Only non-secret facts are returned (the field that failed, a host
+ * name, the code's length and character classes, the expiry wording); the code, the URL path and raw cf output never are.
  * @param {string} text output observed so far
- * @returns {{ kind: 'NO_OUTPUT' | 'NO_NOTICE' | 'URL_REJECTED' | 'FORMAT_UNRECOGNIZED', bytes: number, host?: string }}
+ * @returns {{ kind: 'NO_OUTPUT' | 'NO_NOTICE' | 'URL_REJECTED' | 'CODE_REJECTED' | 'EXPIRY_REJECTED' | 'TEXT_MISMATCH' | 'FORMAT_UNRECOGNIZED', bytes: number, host?: string, detail?: string }}
  */
 export function diagnoseDeviceFlowOutput(text) {
   const bytes = Buffer.byteLength(text);
   if (text.trim() === '') return { kind: 'NO_OUTPUT', bytes };
-  const visit = /please visit:\s+(\S+)/u.exec(text);
-  if (!visit) return { kind: 'NO_NOTICE', bytes };
-  const parsed = URL.parse(visit[1]);
-  if (!parsed || parsed.origin !== 'https://dash.cloudflare.com' || parsed.username || parsed.password || parsed.search || parsed.hash) {
+  const { url, code, expires } = splitDeviceFlow(text);
+  if (!/please visit:/u.test(text)) return { kind: 'NO_NOTICE', bytes };
+  if (url === undefined) return { kind: 'TEXT_MISMATCH', bytes, detail: 'URL の行が https で始まらない' };
+  if (!officialDeviceUrl(url)) {
+    const parsed = URL.parse(url);
     const safeHost = parsed?.hostname && /^[a-z0-9.-]{1,80}$/u.test(parsed.hostname) ? parsed.hostname : 'unknown';
     const extra = parsed?.search || parsed?.hash ? ' (query/fragment付き)' : '';
     return { kind: 'URL_REJECTED', bytes, host: `${safeHost}${extra}` };
   }
+  if (code === undefined) return { kind: 'TEXT_MISMATCH', bytes, detail: '"enter the code:" の後にコードが見つからない' };
+  if (!DEVICE_CODE.test(code)) {
+    const reason = /[\x00-\x1f\x7f]/u.test(code) ? '制御文字を含む' : /[^\x20-\x7e]/u.test(code) ? 'ASCII 以外を含む' : '長さが 64 文字を超える';
+    return { kind: 'CODE_REJECTED', bytes, detail: `コード長 ${code.length}、${reason}` };
+  }
+  if (expires === undefined) return { kind: 'TEXT_MISMATCH', bytes, detail: '"You have … to approve this request." が見つからない' };
+  if (!DEVICE_EXPIRY.test(expires)) return { kind: 'EXPIRY_REJECTED', bytes, detail: `期限の表記: ${expires.replace(/[^A-Za-z0-9 ,.:-]/gu, '?').slice(0, 40)}` };
   return { kind: 'FORMAT_UNRECOGNIZED', bytes };
 }
 
