@@ -1,0 +1,35 @@
+name: StrictDoc jQAssistant conformance experiment
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/jqassistant-spike.yml'
+      - 'scripts/architecture/jqassistant-spike/**'
+permissions:
+  contents: read
+concurrency:
+  group: jqassistant-spike-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  conformance:
+    if: ${{ github.event.pull_request.head.repo.full_name }} == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      # No third-party actions or privileged credentials. Fetch the exact
+      # public PR ref rather than GitHub's synthetic merge revision.
+      - name: Acquire exact PR HEAD
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/codexia"
+          cd "$RUNNER_TEMP/codexia"
+          git fetch --depth=1 "https://github.com/${GITHUB_REPOSITORY}.git" "refs/pull/${PR_NUMBER}/head"
+          test "$(git rev-parse FETCH_HEAD)" = "$SOURCE_SHA"
+          git checkout --detach FETCH_HEAD
+          echo "CODEXIA_EXPERIMENT_ROOT=$RUNNER_TEMP/codexia" >> "$GITHUB_ENV"
+      - name: Execute real TypeScript LCE and jQAssistant positive/negative controls
+        shell: bash
+        run: bash "$CODEXIA_EXPERIMENT_ROOT/scripts/architecture/jqassistant-spike/ci-acceptance.sh"
