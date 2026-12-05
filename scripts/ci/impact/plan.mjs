@@ -732,13 +732,14 @@ function assertCoverageReuse(plan, receipt) {
 }
 
 /** Read the immutable change boundary used by impact selection and certification. */
-export function readVerificationFiles({ event, base, sha }) {
+export function readVerificationFiles({ event, base, sha, cwd }) {
   if (!['pull_request', 'push', 'merge_group'].includes(event) || !/^[a-f0-9]{40}$/u.test(base ?? '')) return null;
   const range = event === 'pull_request' ? `${base}...${sha}` : `${base}..${sha}`;
   try {
     return execFileSync('git', ['diff', '--name-only', '--no-renames', '-z', range, '--'], {
       encoding: 'utf8',
       maxBuffer: 16 * 1024 * 1024,
+      ...(cwd ? { cwd } : {}),
     })
       .split('\0')
       .filter(Boolean);
@@ -756,6 +757,19 @@ export function assertExactPrImpact(plan, expectedBase, changedFiles) {
   }
   if (JSON.stringify(plan.files) !== JSON.stringify(changedFiles)) {
     throw new Error('Impact plan does not match the exact PR diff');
+  }
+}
+
+/** Bind a Merge Queue plan to the exact candidate: full mode, event base and generated diff. */
+export function assertExactMergeGroupImpact(plan, expectedBase, changedFiles) {
+  validateVerificationPlan(plan);
+  if (plan.event !== 'merge_group') throw new Error('Exact merge group verification requires a merge group plan');
+  if (plan.mode !== 'full') throw new Error('Merge group verification must execute every obligation');
+  if (!/^[a-f0-9]{40}$/u.test(expectedBase ?? '') || plan.base !== expectedBase) {
+    throw new Error('Impact plan merge group base does not match the event');
+  }
+  if (JSON.stringify(plan.files) !== JSON.stringify(changedFiles)) {
+    throw new Error('Impact plan does not match the exact merge group diff');
   }
 }
 
