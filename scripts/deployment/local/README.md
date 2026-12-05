@@ -1,6 +1,6 @@
 # ローカルBootstrap運用手順
 
-専用Ubuntu 26.04 x86-64 VMでの初回導入（R4〜R6）の起動手順。契約の正本は [ローカルBootstrap/OpenTofu設計](../../../docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc) であり、ここは実装済みの入口と運用順序を示す。実環境の受入結果ではない。設計正本の対話UX（独自コード廃止・番号選択・同一起動での段階進行）は実装の受入が成立するまで利用可能とはみなさない。以下は現行CLIの手順である。
+専用Ubuntu 26.04 x86-64 VMでの初回導入（R4〜R6）の起動手順。契約の正本は [ローカルBootstrap/OpenTofu設計](../../../docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc) であり、ここは実装済みの入口と運用順序を示す。実環境の受入結果ではない。設計正本の対話UX（独自コード廃止・番号選択・同一起動での段階進行）は実装の受入が成立するまで利用可能とはみなさない。以下は現行CLIの手順である。正本に定めた共通起動導線、認定checkoutの自動更新、認証不要の公開Release取得、identityの自動導出も、実装・受入が完了するまでは現行機能ではない。
 
 ## 前提
 
@@ -33,6 +33,8 @@ R4の特権Ansibleは `--run-bootstrap` で起動する。運用者側とサー�
 
 準備が行うこと・行わないことは設計の「起動前の準備」を参照する。Podman、State、PostgreSQL、Quadlet、connectorはR4が作る。
 
+認定commit更新時に既存のサービス側checkoutが異なる場合、現行の準備処理は自動更新せず停止する。既存checkout・Git status・所有者と配備処理の停止を確認し、変更がない場合のみ旧checkoutを保全したうえで正規の準備処理を再実行する。DB、State、秘密、稼働中の製品には触れない。dirty・観測不能の場合は退避を強行しない。
+
 ## 2. Bootstrapの起動
 
 ### 現行CLIの対話操作
@@ -48,6 +50,8 @@ R4の特権Ansibleは `--run-bootstrap` で起動する。運用者側とサー�
 `--release-tag` で取得できない場合は、運用者が対象リポジトリの公式GitHub Releaseから `bootstrap-release.json`、`bootstrap-release.json.sigstore.jsonl`、`backend-certificate.json`、`frontend.zip` の4ファイルを取得し、サービスアカウントだけがアクセスできるディレクトリに置く。`plan` と `run` の `--release-tag <tag>` を `--release-dir <絶対パス>` に置き換える。署名・認定・repository/owner・checkout・成果物digestの検証は同じ入口が行い、省略しない。
 
 ### 環境診断
+
+現行の `gh --version` 検査は呼出元CWDとHOMEの不足により、ghが導入済みでも失敗し得る。以下は現行サービスアカウント契約の起動例であり、任意VM向けにホームパスやUIDを固定する設計ではない。アカウント情報と利用者runtime directoryを確認して使用する。エラーの詳細を確認する場合は、同じ実行主体・CWD・環境で再現し、認証情報をログに出さない。
 
 サービスアカウントで、事前準備が作った局所cloneの入口を起動する。`XDG_RUNTIME_DIR` はcfの資格を置くtmpfs（swapなし）に必要である。
 
