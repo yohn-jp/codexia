@@ -361,3 +361,16 @@ test('the committed manifest disposition authorities resolve to repository docs 
   assert.ok(inventory.dispositions.length > 0);
   assert.deepEqual(await checkDispositionAuthorities(repositoryRoot, inventory.dispositions), []);
 });
+
+test('existing Backup Console and identity controls are never classified as frozen by the committed manifest', async () => {
+  const inventory = JSON.parse(await (await import('node:fs/promises')).readFile(path.join(repositoryRoot, 'scripts/strictdoc/surface-inventory.json'), 'utf8'));
+  const ids = ['CON-00.A', 'CON-01.A', 'CON-10.A', 'CON-11.A', 'CON-21.A', 'CON-30.A', 'CON-31.A', 'CON-32.A', 'CON-33.A', 'CON-34.A'];
+  const { rows } = buildReverseTrace({
+    discovered: { surfaces: ids.flatMap(id => ['uiControl', 'uiControlBindingReference'].map(kind => ({ kind, id, source: { path: 'x' }, provenance: 'test' }))) },
+    inventory,
+  });
+  assert.equal(rows.length, ids.length * 2);
+  assert.ok(rows.every(row => row.disposition !== 'FROZEN'), 'only the frozen dynamic OIDC management surface may be FROZEN');
+  const oidc = buildReverseTrace({ discovered: { surfaces: [{ kind: 'uiControl', id: 'CON-20.A', source: { path: 'x' }, provenance: 'test' }] }, inventory });
+  assert.equal(oidc.rows[0].disposition, 'FROZEN');
+});
