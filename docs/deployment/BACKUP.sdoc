@@ -20,7 +20,7 @@ The [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, Deployment lifecycle] owns when 
 
 [`deploy/backup/backup.sh`](https://github.com/yohn-jp/codexia/blob/main/deploy/backup/backup.sh) is the canonical producer. The protected Ansible push transaction and the operator-provisioned backup executor invoke it under the same host lock. The executor can request backups in operator-approved maintenance windows.
 
-For an installed API update, the Ansible `deploy` stage requires the active Console backup revision. The VM-local [LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, executor settings] supply a private staging directory and the age recipient for both ordinary runs and updates. A remote NFS/CIFS/SSHFS destination is also supported and undergoes additional host-identity validation. Deployment is serialized under `~/.local/state/codexia-deploy/host.lock`. After verifying closure of the publication gate and stopping the API writer, the shared VM backup runner invokes `backup-locked` with the inherited lock descriptor. The producer confirms the writer is quiesced, encrypts the PostgreSQL logical dump, history and manifest with `age`, and verifies its fingerprints and ciphertext checksums. The executor verifies off-VM preservation against the pinned revision before the candidate can start. Recovery after loss of the VM or its disk relies on the verified off-VM artifact.
+For an installed API update, the Ansible `deploy` stage requires the active Console backup revision. The VM-local [LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, executor settings] supply a private staging directory and the age recipient for both ordinary runs and updates. A remote NFS/CIFS/SSHFS destination is also supported and undergoes additional host-identity validation. Deployment is serialized under `~/.local/state/codexia-deploy/host.lock`. After verifying closure of the publication gate and stopping the API writer, the shared VM backup runner invokes `backup-locked` with the inherited lock descriptor. The producer confirms the writer is quiesced, produces the v3 PostgreSQL backup as `database.dump.age`, `manifest.age`, and `SHA256SUMS`, and verifies the logical database fingerprint and ciphertext checksums. The executor verifies off-VM preservation against the pinned revision before the candidate can start. Recovery after loss of the VM or its disk relies on the verified off-VM artifact.
 
 独立 `restore-drill` は隔離復旧ホストでPostgreSQL単独の暗号化artifactを復号し、論理DB・role・schema・fingerprint・Authを検証する。旧history形式のreaderは要求しない。本番への書込みと資格のGit登録は禁止する。
 
@@ -28,7 +28,7 @@ For an installed API update, the Ansible `deploy` stage requires the active Cons
 
 Use the approved protected operator procedure and an independently supplied recipient/recovery identity on a recovery host. Only the holder of the external backup encryption private key can perform the restore drill. Production recovery keys, backup credentials and recovery material are not supplied to GitHub Actions.
 
-The deployment backup is a pre-rollout recovery point for the database and history resources. PostgreSQL roles and Podman secrets require separate recovery. Current push deployment admission rejects migration-fingerprint, API-epoch, and persistence-format changes. These changes require a separately reviewed operation with its own approval, encrypted pre-change backup, migration verification, and tested restore procedure.
+The deployment backup is a pre-rollout recovery point for the application database. PostgreSQL roles and Podman secrets require separate recovery. Current push deployment admission rejects migration-fingerprint, API-epoch, and persistence-format changes. These changes require a separately reviewed operation with its own approval, encrypted pre-change backup, migration verification, and tested restore procedure.
 <<<
 
 [[SECTION]]
@@ -41,7 +41,7 @@ MID: 249b6aa663bb1fa12b4e8464fd78f876
 STATEMENT: >>>
 [LINK: DOC-ARCHITECTURE-DATA-MODEL, Data model — REQ-DATA-005] が復旧対象を所有する。初回運用受入前に全確定アプリケーション状態をPostgreSQLへ集約する。旧history volume・派生cacheは復旧入力としない。インフラ・復旧鍵・資格・独立証跡は分離する。
 
-単一のlogical pg_dump・age暗号化・S3互換オフVM保管に収束する。旧v2/history依存のproducer・reader・移行処理は初回運用受入前に撤去する。既存保全物・独立鍵は無断破棄しない。未知データは停止。隔離復元・完全性・独立保管・鍵・失敗・配備Admissionの検証を要求する。
+現行v3は単一の論理pg_dump、age暗号化、S3互換のオフVM保管を使う。`manifest.age` の復号結果は形式識別子 `codexia-backup/v3` と論理DBのSHA-256を各1行に記録する。`SHA256SUMS` は2つの暗号文のSHA-256を記録する。既存保全物・独立鍵は無断破棄しない。未知データは停止。隔離復元・完全性・独立保管・鍵・失敗・配備Admissionの検証を要求する。
 <<<
 
 [[/SECTION]]
@@ -62,7 +62,7 @@ CODEXIA_IMAGE_REPOSITORY="$reviewed_image_repository" \
   --candidate-full-image "$certified_full_image" --candidate-ledger "$migration_fingerprint"
 ```
 
-After verifying the restored database and history fingerprints, the drill checks the candidate's PostgreSQL ledger using a read-only role in the scratch database. Retain the checksum-manifest SHA-256 and the verified ledger fingerprint as recovery evidence.
+After verifying the restored database fingerprint, the drill checks the candidate's PostgreSQL ledger using a read-only role in the scratch database. Retain the checksum-manifest SHA-256 and the verified ledger fingerprint as recovery evidence.
 <<<
 
 [[/SECTION]]
@@ -80,7 +80,7 @@ OWNER-SESSIONで保存先とwrite-only資格情報を扱う画面の設計は[LI
 暗号化アーティファクトの生成とwriter停止の確認には`backup.sh`と共通host lockを使う。
 ローカルstagingとage受取公開鍵はVM上の保護された実行設定で管理する。本番復元、VMやIAM変更は保護されたオペレーター手順で行う。通常のS3保存先・実行資格情報はConsoleからのみ設定する。Actionsに保全設定・復号鍵を登録しない。
 
-ローカルまたは独立 mount 先で生成した v2 artifact は、S3 API 互換ストレージへ転送できる。
+ローカルまたは独立 mount 先で生成した v3 artifact は、S3 API 互換ストレージへ転送できる。
 保護された executor と Ansible のデプロイ受入は、同じ `backup.sh` と転送アダプターを使う。
 クラウドベンダー、バケット名、リージョン、保持期間は配備先の運用方針で決める。
 <<<
@@ -93,7 +93,7 @@ TITLE: 機能・データフロー
 [TEXT]
 MID: ed159d448302397594b877357c4b2783
 STATEMENT: >>>
-1. 既存の唯一のbackup producer `deploy/backup/backup.sh` が、API writerの停止とhost lockのもとで、**現行v2形式のage暗号化PostgreSQL dump・history・manifest・ciphertext checksum**を作る。S3専用の第二dump/別の暗号化形式を作らない。
+1. 既存の唯一のbackup producer `deploy/backup/backup.sh` が、API writerの停止とhost lockのもとで、**現行v3の `database.dump.age`、`manifest.age`、`SHA256SUMS`**を作る。S3専用の第二dump/別の暗号化形式を作らない。
 2. 検証済みの暗号文一式を、保護されたS3互換bucket/prefixへ**オブジェクトとしてアップロード**する。未完了のmultipart uploadや途中オブジェクトを「利用可能な復旧点」として公開しない。全オブジェクトのサイズ・SHA-256/manifest digestとリモート取得内容を検証し、最後に**commit marker/receipt**を公開する。オブジェクト名はバックアップIDとsource identityで一意にし、既存の復旧点を上書きしない。
 3. **アップロード済みオブジェクトを再取得**し、manifestとchecksumを照合してからオフVM保管成功とする。S3のETagをSHA-256や完全性の唯一の証拠として扱わない。また、SHA-256は破損検出であり**作成者の真正性を証明しない**。復元時にはバックアップIDと暗号文digestを、S3オブジェクトとは独立した保護済みの運用receipt（実行主体・時刻・対象sourceを含む）と照合し、改ざんされたS3側manifestだけを信頼しない。
 4. 隔離restore hostはbackup ID/bucket/prefixから暗号文とmanifestを取得し、完全性を確認して共通 `backup.sh drill` の復号・PostgreSQL検証へ引き渡す。本番DBへ直接復元しない。
@@ -150,7 +150,7 @@ Run the separate synthetic-provider fixture with:
 bash deploy/backup/s3-fixture.sh
 ```
 
-It starts the pinned Silo S3-compatible service on loopback with a temporary CA, bucket, and restricted writer. It creates synthetic PostgreSQL 17 and history data, invokes the canonical `backup.sh` v2 producer, transfers and downloads the encrypted artifact, and runs the canonical isolated restore drill. Its local Podman command shim is backed by Docker; it does not change the production helper. Temporary credentials, identities, containers, volumes and artifacts are removed on completion. The fixture does not contact AWS or use AWS credentials.
+It starts the pinned Silo S3-compatible service on loopback with a temporary CA, bucket, and restricted writer. It creates synthetic application, Auth, job, activity and Speaker rows in PostgreSQL 17, invokes the canonical `backup.sh` v3 producer, transfers and downloads the encrypted artifact, and runs the canonical isolated restore drill. Its local Podman command shim is backed by Docker; it does not change the production helper. Temporary credentials, identities, containers, volumes and artifacts are removed on completion. The fixture does not contact AWS or use AWS credentials.
 <<<
 
 [[/SECTION]]
@@ -246,7 +246,7 @@ MID: ef380146e3d61ef77f11afd9f5a16762
 STATEMENT: >>>
 | ID | 検証内容 |
 | --- | --- |
-| BACKUP-S3-001 | AWS S3と少なくとも1種類のS3互換実装で、暗号化済みv2 artifactをアップロードし、ダウンロード後のSHA-256/manifest一致 |
+| BACKUP-S3-001 | AWS S3と少なくとも1種類のS3互換実装で、暗号化済みv3 artifactをアップロードし、ダウンロード後のSHA-256/manifest一致 |
 | BACKUP-S3-002 | multipart中断、timeout、再試行、同一backup IDでの冪等性。未完成バックアップは列挙/復旧候補に現れない |
 | BACKUP-S3-003 | 間違ったendpoint/bucket/prefix、期限切れcredential、権限不足、TLS失敗を安全に拒否 |
 | BACKUP-S3-004 | Object Lock/retentionの有効性と未対応providerでの代替保護の区別 |
