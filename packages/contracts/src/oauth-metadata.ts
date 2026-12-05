@@ -18,6 +18,9 @@ export interface McpProtectedResourceOptions {
 }
 
 function parseHttpsIdentifier(value: string, label: string): URL {
+  if (!/^https:\/\/[^/]/iu.test(value) || /[\s\\]/u.test(value)) {
+    throw new TypeError(`${label} must be an absolute HTTPS URL`);
+  }
   let parsed: URL;
   try {
     parsed = new URL(value);
@@ -26,8 +29,8 @@ function parseHttpsIdentifier(value: string, label: string): URL {
   }
   if (parsed.protocol !== "https:") throw new TypeError(`${label} must use HTTPS`);
   if (parsed.username || parsed.password) throw new TypeError(`${label} must not contain credentials`);
-  if (parsed.search) throw new TypeError(`${label} must not contain a query`);
-  if (parsed.hash) throw new TypeError(`${label} must not contain a fragment`);
+  if (value.includes("?")) throw new TypeError(`${label} must not contain a query`);
+  if (value.includes("#")) throw new TypeError(`${label} must not contain a fragment`);
   return parsed;
 }
 
@@ -45,8 +48,9 @@ export function protectedResourceMetadataUrl(resource: string): string {
 
 /** Build metadata for the configured API resource and the standalone MCP scope ceiling. */
 export function buildMcpProtectedResourceMetadata(options: McpProtectedResourceOptions): McpProtectedResourceMetadata {
-  const resource = parseHttpsIdentifier(options.resource, "resource").href;
-  const authorizationServer = parseHttpsIdentifier(options.authorizationServer, "authorization server").href;
+  const { resource, authorizationServer } = options;
+  parseHttpsIdentifier(resource, "resource");
+  parseHttpsIdentifier(authorizationServer, "authorization server");
   return {
     resource,
     authorization_servers: [authorizationServer],
