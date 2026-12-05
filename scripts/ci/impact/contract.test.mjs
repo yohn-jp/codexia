@@ -812,13 +812,13 @@ test('all workflow checkouts obey the canonical acquisition and history-exceptio
 
   const audit = parse(readFileSync(new URL('repository-audit.yml', directory), 'utf8'));
   const verify = parse(readFileSync(new URL('verify.yml', directory), 'utf8'));
-  for (const job of ['architecture', 'specification', 'pack']) {
+  for (const job of ['architecture', 'pack']) {
     assert.equal(audit.jobs[job].steps.find(step => step.uses?.startsWith('actions/checkout@')).with['fetch-depth'],
-      1, 'History-free Pages producer must use shallow checkout: ' + job);
+      1, 'Current-source-only Pages producer must use shallow checkout: ' + job);
   }
   assert.equal(verify.jobs.biome.steps.find(step => step.uses?.startsWith('actions/checkout@')).with['fetch-depth'],
-    1, 'History-free Biome must use shallow checkout');
-  for (const job of ['audit', 'reference']) {
+    0, 'Biome requires the planned comparison base Git object');
+  for (const job of ['audit', 'reference', 'specification']) {
     assert.equal(audit.jobs[job].steps.find(step => step.uses?.startsWith('actions/checkout@')).with['fetch-depth'],
       0, 'Historical Pages proof must retain full history: ' + job);
   }

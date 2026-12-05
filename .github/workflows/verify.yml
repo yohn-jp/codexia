@@ -116,7 +116,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-          fetch-depth: 1
+          fetch-depth: 0 # checkout-history: Biome changed-file comparison requires the plan base Git object
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: 24.22.3
