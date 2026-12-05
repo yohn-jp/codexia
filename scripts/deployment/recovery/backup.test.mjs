@@ -76,6 +76,8 @@ function invokeBackup(fixture, { apiState, connectorState, gateState, approved =
 }
 
 test('mounted backup extraction preserves the canonical tree and only falls back on unsupported mounts', async t => {
+  // The deploy user is unprivileged; GNU tar run as root keeps archive modes, so the 0600 contract is unobservable.
+  assert.notEqual(process.getuid(), 0, 'Environment prerequisite: run as a non-root user');
   const fixture = await createFixture();
   t.after(() => rm(fixture.directory, { recursive: true, force: true }));
   const imageRoot = path.join(fixture.directory, 'image');
@@ -158,7 +160,8 @@ test('a stopped enabled backup executor resumes before and after the release sym
   const localBin = path.join(fixture.home, '.local/bin');
   const dist = path.join(app, 'node_modules/@codexia/api/dist');
   await Promise.all([previous, dist, localBin, path.join(release, 'bin')].map(directory => mkdir(directory, { recursive: true })));
-  await symlink(process.execPath, path.join(release, 'bin/node'));
+  // The installer archives this tree; a regular file survives link-restricting tar, as the image's node does.
+  await writeFile(path.join(release, 'bin/node'), `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} "$@"\n`, { mode: 0o755 });
   await writeFile(path.join(app, 'update-identity.json'), JSON.stringify(identity));
   for (const file of ['backup-console-control.js', 'backup-console-executor.js']) await writeFile(path.join(dist, file), 'export {};\n');
   await writeFile(path.join(localBin, 'codexia-backup-control'), '#!/bin/sh\n[ "$1" = recover ]\n', { mode: 0o700 });
