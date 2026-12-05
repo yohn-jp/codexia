@@ -261,6 +261,20 @@ test('trusted checkout update bundles only commits after the existing HEAD and p
   assert.equal(fs.readFileSync(path.join(candidate, 'version'), 'utf8'), 'new');
   assert.equal(spawnSync('git', ['bundle', 'list-heads', bundle], { encoding: 'utf8' }).stdout.trim().startsWith(newHead), true);
   assert.notEqual(oldHead, newHead);
+
+  assert.equal(spawnSync('git', ['-C', target, 'remote', 'set-url', 'origin', 'git@github.com:owner/codexia.git'], { encoding: 'utf8' }).status, 0);
+  const failedUpdate = bash(`
+    SERVICE_HOME=${JSON.stringify(home)} SERVICE_ID=$(id -u) SERVICE_GID=$(id -g) repo_root=${JSON.stringify(source)}
+    sudo() { [[ "$1" == -u && "$2" == codexia && "$3" == -H ]] || return 1; shift 3; command "$@"; }
+    install_frozen_dependencies() { return 1; }
+    install_launcher() { return 99; }
+    install_checkout_locked
+  `);
+  assert.equal(failedUpdate.status, 1);
+  assert.equal(fs.readFileSync(path.join(target, 'version'), 'utf8'), 'old');
+  assert.equal(spawnSync('git', ['-C', target, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim(), oldHead);
+  assert.ok(fs.readdirSync(home).every(name => !name.startsWith('.codexia-source-update.')));
+
 });
 
 test('checkout lock opens O_NOFOLLOW with service ownership and the candidate swap is atomic', () => {
