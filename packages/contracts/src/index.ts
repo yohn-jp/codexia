@@ -579,8 +579,7 @@ export async function snapshotScopeRevision(reader: SnapshotReader, prefix: stri
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(entries)));
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
-/** Runtime boundary, also used for recovered browser payloads. Symlink checks remain Core-owned. */
-export function assertChangeOperation(value: unknown): asserts value is ChangeOperation {
+function assertChangeOperationEnvelope(value: unknown): void {
   const v = value as ChangeOperation | null;
   if (
     !v ||
@@ -606,10 +605,13 @@ export function assertChangeOperation(value: unknown): asserts value is ChangeOp
   ) {
     throw new ContractError('Invalid change operation');
   }
-  if (v.readScopes !== undefined) {
-    if (!Array.isArray(v.readScopes) || v.readScopes.length > 32) throw new ContractError('Invalid scope preconditions');
+}
+
+function assertReadScopes(operation: ChangeOperation): void {
+  if (operation.readScopes !== undefined) {
+    if (!Array.isArray(operation.readScopes) || operation.readScopes.length > 32) throw new ContractError('Invalid scope preconditions');
     const prefixes = new Set<string>();
-    for (const scope of v.readScopes) {
+    for (const scope of operation.readScopes) {
       if (!scope || typeof scope !== 'object') throw new ContractError('Invalid scope precondition');
       assertProjectPath(scope.prefix);
       if (prefixes.has(scope.prefix) || typeof scope.revision !== 'string' || !/^[a-f0-9]{64}$/.test(scope.revision)) {
@@ -618,16 +620,14 @@ export function assertChangeOperation(value: unknown): asserts value is ChangeOp
       prefixes.add(scope.prefix);
     }
   }
-  if (
-    v.readKnowledgeRevision !== undefined &&
-    (typeof v.readKnowledgeRevision !== 'string' || !/^[a-f0-9]{64}$/u.test(v.readKnowledgeRevision))
-  ) {
-    throw new ContractError('Invalid Knowledge projection revision');
-  }
-  if (v.readDocumentSets !== undefined) {
-    if (!Array.isArray(v.readDocumentSets) || v.readDocumentSets.length > 32) throw new ContractError('Invalid document-set preconditions');
+}
+
+function assertReadDocumentSets(operation: ChangeOperation): void {
+  if (operation.readDocumentSets !== undefined) {
+    if (!Array.isArray(operation.readDocumentSets) || operation.readDocumentSets.length > 32)
+      throw new ContractError('Invalid document-set preconditions');
     const sets = new Set<string>();
-    for (const set of v.readDocumentSets) {
+    for (const set of operation.readDocumentSets) {
       if (
         !set ||
         typeof set !== 'object' ||
@@ -646,51 +646,83 @@ export function assertChangeOperation(value: unknown): asserts value is ChangeOp
       sets.add(key);
     }
   }
-  const seen = new Set<string>();
-  let size = 0;
-  for (const item of [...v.reads, ...v.writes]) {
+}
+
+function assertReadPreconditions(operation: ChangeOperation): void {
+  assertReadScopes(operation);
+  if (
+    operation.readKnowledgeRevision !== undefined &&
+    (typeof operation.readKnowledgeRevision !== 'string' || !/^[a-f0-9]{64}$/u.test(operation.readKnowledgeRevision))
+  ) {
+    throw new ContractError('Invalid Knowledge projection revision');
+  }
+  assertReadDocumentSets(operation);
+}
+
+function assertFilePreconditions(operation: ChangeOperation): void {
+  for (const item of [...operation.reads, ...operation.writes]) {
     if (!item || typeof item !== 'object') throw new ContractError('Invalid file precondition');
     assertProjectPath(item.path);
     if (item.revision !== null && (typeof item.revision !== 'string' || !/^[a-f0-9]{64}$/.test(item.revision))) {
       throw new ContractError('Invalid file revision');
     }
   }
-  for (const item of v.writes) {
+}
+
+function assertTextChanges(effect: ChangeOperation['effect'], item: ChangeOperation['writes'][number]): number {
+  if (
+    effect !== 'manuscript' ||
+    item.content === null ||
+    item.encoding === 'base64' ||
+    !Array.isArray(item.textChanges) ||
+    item.textChanges.length < 1 ||
+    item.textChanges.length > 256
+  ) {
+    throw new ContractError('Invalid manuscript text changes');
+  }
+  let previousEnd = 0;
+  let size = 0;
+  for (const change of item.textChanges) {
+    if (
+      !change ||
+      typeof change !== 'object' ||
+      !Number.isSafeInteger(change.fromUtf16) ||
+      !Number.isSafeInteger(change.toUtf16) ||
+      change.fromUtf16 < previousEnd ||
+      change.toUtf16 < change.fromUtf16 ||
+      typeof change.insert !== 'string'
+    ) {
+      throw new ContractError('Invalid manuscript text change range');
+    }
+    previousEnd = change.toUtf16;
+    size += change.insert.length;
+  }
+  return size;
+}
+
+function assertWritePayloads(operation: ChangeOperation): void {
+  const seen = new Set<string>();
+  let size = 0;
+  for (const item of operation.writes) {
     if (seen.has(item.path)) throw new ContractError('Duplicate write path');
     seen.add(item.path);
     if (item.content !== null && typeof item.content !== 'string') throw new ContractError('Invalid recoverable content');
     if (item.encoding !== undefined && item.encoding !== 'utf8' && item.encoding !== 'base64') throw new ContractError('Invalid encoding');
     size += item.content?.length ?? 0;
     if (item.textChanges !== undefined) {
-      if (
-        v.effect !== 'manuscript' ||
-        item.content === null ||
-        item.encoding === 'base64' ||
-        !Array.isArray(item.textChanges) ||
-        item.textChanges.length < 1 ||
-        item.textChanges.length > 256
-      ) {
-        throw new ContractError('Invalid manuscript text changes');
-      }
-      let previousEnd = 0;
-      for (const change of item.textChanges) {
-        if (
-          !change ||
-          typeof change !== 'object' ||
-          !Number.isSafeInteger(change.fromUtf16) ||
-          !Number.isSafeInteger(change.toUtf16) ||
-          change.fromUtf16 < previousEnd ||
-          change.toUtf16 < change.fromUtf16 ||
-          typeof change.insert !== 'string'
-        ) {
-          throw new ContractError('Invalid manuscript text change range');
-        }
-        previousEnd = change.toUtf16;
-        size += change.insert.length;
-      }
+      size += assertTextChanges(operation.effect, item);
     }
     if (size > 8 * 1024 * 1024) throw new ContractError('Operation payload exceeds limit');
   }
+}
+
+/** Runtime boundary, also used for recovered browser payloads. Symlink checks remain Core-owned. */
+export function assertChangeOperation(value: unknown): asserts value is ChangeOperation {
+  const operation = value as ChangeOperation;
+  assertChangeOperationEnvelope(value);
+  assertReadPreconditions(operation);
+  assertFilePreconditions(operation);
+  assertWritePayloads(operation);
 }
 
 /** A point-in-time copy of the active editor, including its actual persisted base. */
