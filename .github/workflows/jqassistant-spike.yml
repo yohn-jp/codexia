@@ -35,9 +35,9 @@ jobs:
           test "$(git rev-parse FETCH_HEAD)" = "$SOURCE_SHA"
           git checkout --detach FETCH_HEAD
           echo "CODEXIA_EXPERIMENT_ROOT=$RUNNER_TEMP/codexia" >> "$GITHUB_ENV"
-      - name: Execute real TypeScript LCE and jQAssistant positive/negative controls
-        shell: bash
-        run: bash "$CODEXIA_EXPERIMENT_ROOT/scripts/architecture/jqassistant-spike/ci-acceptance.sh"
       - name: Verify typed native StrictDoc and LikeC4 graph against actual TypeScript AST
         shell: bash
         run: bash "$CODEXIA_EXPERIMENT_ROOT/scripts/architecture/jqassistant-spike/typed-acceptance.sh"
+      - name: Execute real TypeScript LCE and jQAssistant positive/negative controls
+        shell: bash
+        run: bash "$CODEXIA_EXPERIMENT_ROOT/scripts/architecture/jqassistant-spike/ci-acceptance.sh"
