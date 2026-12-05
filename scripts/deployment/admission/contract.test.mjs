@@ -468,7 +468,9 @@ test('the declared VM must resolve to a protected SSH pin in both diagnosis and 
   const directory = mkdtempSync(path.join(tmpdir(), 'codexia-ssh-test-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const key = path.join(directory, 'fixture');
-  assert.equal(spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', key]).status, 0);
+  const keygen = spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', key]);
+  assert.equal(keygen.error?.code, undefined, 'Environment prerequisite: ssh-keygen (openssh-client) must be installed');
+  assert.equal(keygen.status, 0, String(keygen.stderr));
   const publicKey = readFileSync(key + '.pub', 'utf8').trim();
   const host = 'ssh.example.test';
   const pins = host + ' ' + publicKey;
