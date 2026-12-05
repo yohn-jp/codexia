@@ -60,10 +60,11 @@ jobs:
           node --check edge/product-site/src/site.js
           node edge/product-site/build.mjs "$SOURCE_SHA"
           node edge/product-site/verify.mjs "$SOURCE_SHA"
+          node --test edge/product-site/publish-contract.test.mjs
       - name: Install the existing locked Wrangler toolchain
         run: corepack pnpm@12.21.0 --dir edge/frontend install --frozen-lockfile --ignore-scripts
       - name: Validate Worker configuration without publishing
-        run: edge/frontend/node_modules/.bin/wrangler deploy --config edge/product-site/wrangler.jsonc --dry-run --outdir "$RUNNER_TEMP/product-site-dry-run"
+        run: edge/frontend/node_modules/.bin/wrangler versions upload --config edge/product-site/wrangler.jsonc --dry-run --outdir "$RUNNER_TEMP/product-site-dry-run"
       - name: Install locked isolated browser toolchain
         run: corepack pnpm@12.21.0 --dir edge/product-site install --frozen-lockfile --ignore-scripts
       - name: Verify browser interactions and Worker static delivery
@@ -122,23 +123,47 @@ jobs:
           git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
           git diff --exit-code "$GITHUB_SHA" refs/remotes/origin/main -- edge/product-site edge/frontend/package.json edge/frontend/pnpm-lock.yaml edge/frontend/pnpm-workspace.yaml .github/workflows/product-site.yml
           getent ahosts products.yohn.jp >/dev/null || { echo "::error::Provision the shared proxied products.yohn.jp DNS record before publishing."; exit 1; }
-      - name: Deploy only the independent product Worker
+      - name: Upload the exact verified Worker version
+        id: upload
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/product-site-upload.ndjson
         run: |
           set -euo pipefail
           : "${CLOUDFLARE_API_TOKEN:?CLOUDFLARE_API_TOKEN is required}"
           : "${CLOUDFLARE_ACCOUNT_ID:?CLOUDFLARE_ACCOUNT_ID is required}"
-          edge/frontend/node_modules/.bin/wrangler deploy --config edge/product-site/wrangler.jsonc --tag "product-site-$GITHUB_SHA"
-      - name: Observe the deployed source identity and static resources
+          edge/frontend/node_modules/.bin/wrangler versions upload --config edge/product-site/wrangler.jsonc --tag "product-site-$GITHUB_SHA"
+          node edge/product-site/publish-contract.mjs upload "$WRANGLER_OUTPUT_FILE_PATH" "$GITHUB_OUTPUT"
+      - name: Verify immutable Version URL before promotion
+        env:
+          VERSION_URL: ${{ steps.upload.outputs.version_url }}
         run: |
           set -euo pipefail
-          url='https://products.yohn.jp/codexia/'
-          curl --fail --silent --show-error --max-time 30 -H 'Cache-Control: no-cache' -D "$RUNNER_TEMP/product-site-headers" "${url}?source=$GITHUB_SHA" -o "$RUNNER_TEMP/product-site-index.html"
+          url="${VERSION_URL%/}/codexia/"
+          curl --fail --silent --show-error --max-time 30 -D "$RUNNER_TEMP/product-site-headers" "${url}?source=$GITHUB_SHA" -o "$RUNNER_TEMP/product-site-index.html"
           grep -F "<meta name=\"codexia-source\" content=\"$GITHUB_SHA\">" "$RUNNER_TEMP/product-site-index.html"
           grep -i '^content-security-policy:' "$RUNNER_TEMP/product-site-headers"
           for asset in site.css site.js favicon.svg; do
             curl --fail --silent --show-error --max-time 30 "${url}${asset}?source=$GITHUB_SHA" -o "$RUNNER_TEMP/$asset"
             cmp "edge/product-site/dist/codexia/$asset" "$RUNNER_TEMP/$asset"
           done
+      - name: Promote only the verified Worker version
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          VERSION_ID: ${{ steps.upload.outputs.version_id }}
+        run: |
+          set -euo pipefail
+          edge/frontend/node_modules/.bin/wrangler versions deploy "${VERSION_ID}@100%" --yes --config edge/product-site/wrangler.jsonc
+      - name: Confirm active version in Cloudflare deployment state
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          VERSION_ID: ${{ steps.upload.outputs.version_id }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --max-time 30 \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/codexia-product-site/deployments" \
+            | node edge/product-site/publish-contract.mjs deployment "$VERSION_ID"

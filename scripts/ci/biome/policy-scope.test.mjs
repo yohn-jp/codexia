@@ -157,3 +157,26 @@ test('configured build scripts are selected by the pinned CLI', { skip: !availab
     rmSync(fixture, { force: true });
   }
 });
+
+test('the committed policy rejects assignments in return statements and accepts the statement form', { skip: !available }, () => {
+  const negative =
+    'export const bad = () => {\n  let value = 0;\n  const set = (next: number) => (value = next);\n  return { set, value };\n};\n';
+  const positive =
+    'export const good = () => {\n  let value = 0;\n  const set = (next: number) => {\n    value = next;\n  };\n  return { set, value };\n};\n';
+  // The root rule applies to application, test and build inputs alike; probe one path of each in the configured inventory.
+  for (const directory of ['app/src', 'tests/e2e', 'scripts/build']) {
+    const fixture = path.resolve(directory, '__biome-return-assign-fixture.ts');
+    const lint = () => spawnSync('biome', ['lint', fixture, '--diagnostic-level=error', '--colors=off'], { encoding: 'utf8' });
+    try {
+      writeFileSync(fixture, negative);
+      const rejected = lint();
+      assert.notEqual(rejected.status, 0, `${directory}: noReturnAssign must reject the negative fixture`);
+      assert.match(rejected.stdout + rejected.stderr, /noReturnAssign/u);
+      writeFileSync(fixture, positive);
+      const accepted = lint();
+      assert.equal(accepted.status, 0, `${directory}: the statement form must pass\n${accepted.stdout}${accepted.stderr}`);
+    } finally {
+      rmSync(fixture, { force: true });
+    }
+  }
+});
