@@ -60,7 +60,7 @@ STATEMENT: >>>
 | --- | --- | --- | --- |
 | `@playwright/test` | `1.65.1` | root・ブラウザーE2E | **連動**: CIのブラウザーイメージとPlaywrightバージョン、ブラウザー実体を一致させる |
 | `@clack/prompts` | `1.9.0` | `scripts/ci/evidence`・ローカルBootstrapの対話選択、既定No承認、工程とDevice Flow表示 | **CLI実行依存**: `@codexia/ci-evidence` のproduction workspaceから共通の対話表示実装を解決する。入力と描画のみを担当し、digest拘束・状態遷移・認可・秘密管理は既存コードに残す。MIT、Node.js `>=20.12.0`。更新時はTTY/PTY、非TTY、`NO_COLOR`、`TERM=dumb`、中断と端末復元を確認 |
-| `playwright-core` | `1.65.1` | edge/product-site・公開静的サイトのブラウザー検証専用 | **連動**: rootのPlaywrightと一致させる。独立ppnpm lockfileで固定し、公開資産に含めない |
+| `playwright-core` | `1.65.1` | edge/product-site・公開静的サイトのブラウザー検証専用 | **連動**: rootのPlaywrightと一致させる。独立ppnpm lockfileで固定し、公開資産に含めない。同じ連動対象として `scripts/audit/ci-tools` も独立manifest・lockfileで `playwright-core` を固定する（Repository AuditのPagesブラウザー受入が `CODEXIA_AUDIT_TOOL_DIR` 経由で使い、実行するChromiumは `CODEXIA_E2E_CHROMIUM` で選ぶ。Renovateは `@playwright/test` と `playwright-core` を `playwright-browser-runtime` グループにまとめ承認制とする）。三つのmanifestは同じ版へ揃えて更新する。版の不一致は台帳ではなく各manifestを正本とし、揃えるPRはブラウザーOCI/SquashFSの受入と併せて行う |
 | `@types/node` | `^24.19.2` | root・Node型 | **連動**: 現行実行Node 24系。26系への変更で型検査に失敗したため独立更新しない |
 | `@types/react` | `^19.3.3` | root/app・React型 | **連動**: React 19の型とランタイムを一緒に検証 |
 | `@types/react-dom` | `^19.3.0` | root/app・React DOM型 | **連動**: React DOM 19と合わせる |
