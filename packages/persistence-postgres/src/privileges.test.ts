@@ -54,7 +54,8 @@ before(async () => {
 
 after(async () => {
   await Promise.all([applicationPool?.end(), outsiderPool?.end(), adminDatabase?.end()]);
-  await admin.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
+  // Wait for the closed pools to disconnect from PostgreSQL before dropping the database.
+  await admin.query(`DROP DATABASE IF EXISTS ${database}`);
   await admin.query(`DROP ROLE IF EXISTS ${outsider}`);
   await admin.query(`DROP ROLE IF EXISTS ${application}`);
   await admin.query(`DROP ROLE IF EXISTS ${owner}`);
