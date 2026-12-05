@@ -21,6 +21,7 @@ import {
   type OwnModuleRecord,
   type OwnModuleRecordProposal,
   type SnapshotId,
+  type SpeakerStatePort,
   snapshotKey,
   type WorkerService,
 } from '@codexia/contracts';
@@ -41,6 +42,7 @@ export interface ModuleRuntimeOptions {
   hostCapabilities?: readonly string[];
   capabilityProviders?: Readonly<Record<string, CapabilityProvider>>;
   cacheDirectory: string;
+  speakerState?: SpeakerStatePort;
   /** Absolute installed worker paths generated from the trusted profile package. */
   workerEntries?: Readonly<Partial<Record<ModuleId, string>>>;
   /** Base directory for manifest-relative worker entry paths. */
@@ -342,6 +344,7 @@ export class ModuleRuntime {
   private readonly workerEntries: Readonly<Partial<Record<ModuleId, string>>>;
   private readonly moduleDirectories: Readonly<Partial<Record<ModuleId, string>>>;
   private readonly cacheDirectory: string;
+  private readonly speakerState: SpeakerStatePort | undefined;
   private readonly hostCapabilities: readonly string[];
   private readonly capabilityPool: SharedCapabilityPool;
   private readonly workers: WorkerSupervisor;
@@ -356,6 +359,7 @@ export class ModuleRuntime {
     this.workerEntries = options.workerEntries ?? {};
     this.moduleDirectories = options.moduleDirectories ?? {};
     this.cacheDirectory = path.resolve(options.cacheDirectory);
+    this.speakerState = options.speakerState;
     this.hostCapabilities = options.hostCapabilities ?? Object.keys(options.capabilityProviders ?? {});
     this.capabilityPool = new SharedCapabilityPool(options.capabilityProviders ?? {});
     this.workers = new WorkerSupervisor(options.workerOptions);
@@ -486,6 +490,7 @@ export class ModuleRuntime {
       session.loaderPromise = Promise.resolve().then(async () => {
         const context: ModuleContext = {
           cacheDirectory: path.join(this.cacheDirectory, manifest.id),
+          ...(this.speakerState ? { speakerState: this.speakerState } : {}),
           signal: target.controller.signal,
           acquireCapability: <T>(capabilityId: string) => this.acquireForModule<T>(target, capabilityId),
           createWorkerService: () => this.createWorkerService(target),

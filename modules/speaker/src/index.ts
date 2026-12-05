@@ -1,6 +1,4 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import path from 'node:path';
 import {
   type ActionResult,
   type ChangeOperation,
@@ -14,6 +12,7 @@ import {
   type ModuleManifest,
   type ProposalEvidence,
   type SnapshotId,
+  type SpeakerStatePort,
   snapshotKey,
   type ValueSchema,
   type WorkerService,
@@ -372,7 +371,7 @@ async function enrichPipeline(
   const identity = await cacheIdentityFor(context);
   const [cache, gates, model] = await Promise.all([
     prepareTokenCache(scene.text, tokenizer, context.reader.snapshot, context.signal),
-    readGateCache(moduleContext.cacheDirectory, context.reader.snapshot, identity),
+    readGateCache(speakerStateOf(moduleContext), context.reader.snapshot, identity),
     readAdoptedModel(context),
   ]);
   return {
@@ -416,10 +415,15 @@ async function cacheIdentityFor(context: ModuleActionContext): Promise<SpeakerCa
   return pending;
 }
 
-function cacheFile(cacheDirectory: string, kind: 'rules' | 'evaluation', snapshot: SnapshotId, identity: SpeakerCacheIdentity): string {
-  const key = JSON.stringify({ snapshot: snapshotKey(snapshot), identity });
-  const digest = createHash('sha256').update(key).digest('hex');
-  return path.join(cacheDirectory, 'speaker', `${kind}-${digest}.json`);
+function engineDigest(identity: SpeakerCacheIdentity): string {
+  return createHash('sha256').update(JSON.stringify(identity)).digest('hex');
+}
+
+function speakerStateOf(moduleContext: ModuleContext): SpeakerStatePort {
+  if (!moduleContext.speakerState) {
+    throw Object.assign(new Error('Speaker durable state is unavailable'), { code: 'speaker_state_unavailable' });
+  }
+  return moduleContext.speakerState;
 }
 
 function sameCacheIdentity(actual: unknown, expected: SpeakerCacheIdentity): boolean {
@@ -463,73 +467,46 @@ function generatedResultIdentity(identity: SpeakerCacheIdentity): SpeakerPublicI
   return { ...speakerIdentityFields(identity), ...tokenizerIdentityFields(identity) };
 }
 
-async function writeCache(cacheDirectory: string, filePath: string, value: unknown): Promise<void> {
-  await mkdir(path.dirname(filePath), { recursive: true });
-  const temporary = `${filePath}.${randomUUID()}.tmp`;
-  try {
-    await writeFile(temporary, `${JSON.stringify(value, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
-    await rename(temporary, filePath);
-  } catch (error) {
-    await import('node:fs/promises').then(({ rm }) => rm(temporary, { force: true })).catch(() => undefined);
-    throw error;
-  }
-}
-
 async function readGateCache(
-  cacheDirectory: string,
+  state: SpeakerStatePort,
   snapshot: SnapshotId,
   identity: SpeakerCacheIdentity,
 ): Promise<SpeakerPublicIdentity & { gates: SpeakerRuleGates; exists: boolean; provenance: RecordValue }> {
-  try {
-    const parsed = JSON.parse(await readFile(cacheFile(cacheDirectory, 'rules', snapshot, identity), 'utf8')) as {
-      snapshot?: unknown;
-      identity?: unknown;
-      gates?: unknown;
-    };
-    if (parsed.snapshot !== snapshotKey(snapshot) || !sameCacheIdentity(parsed.identity, identity))
-      return { ...generatedResultIdentity(identity), gates: emptySpeakerRuleGates(), exists: false, provenance: cacheProvenance(identity) };
-    return {
-      ...generatedResultIdentity(identity),
-      gates: parseSpeakerRuleGates(parsed.gates),
-      exists: true,
-      provenance: cacheProvenance(identity),
-    };
-  } catch {
-    return { ...generatedResultIdentity(identity), gates: emptySpeakerRuleGates(), exists: false, provenance: cacheProvenance(identity) };
-  }
+  const missing = {
+    ...generatedResultIdentity(identity),
+    gates: emptySpeakerRuleGates(),
+    exists: false,
+    provenance: cacheProvenance(identity),
+  };
+  // A storage failure is an error; only an absent row means "no applied gate".
+  const row = await state.get('rule-gate', snapshot, engineDigest(identity));
+  if (!row || !sameCacheIdentity(row.identity, identity)) return missing;
+  return {
+    ...generatedResultIdentity(identity),
+    gates: parseSpeakerRuleGates(row.value),
+    exists: true,
+    provenance: cacheProvenance(identity),
+  };
 }
 
 async function writeGateCache(
-  cacheDirectory: string,
+  state: SpeakerStatePort,
   snapshot: SnapshotId,
   identity: SpeakerCacheIdentity,
   gates: SpeakerRuleGates,
 ): Promise<void> {
-  await writeCache(cacheDirectory, cacheFile(cacheDirectory, 'rules', snapshot, identity), {
-    version: 2,
-    snapshot: snapshotKey(snapshot),
-    identity,
-    gates,
-  });
+  await state.put('rule-gate', snapshot, engineDigest(identity), identity, gates);
 }
 
 async function readEvaluationCache(
-  cacheDirectory: string,
+  state: SpeakerStatePort,
   snapshot: SnapshotId,
   identity: SpeakerCacheIdentity,
 ): Promise<SpeakerPublicIdentity & { report: SpeakerEvalReport | null; exists: boolean; provenance: RecordValue }> {
-  try {
-    const parsed = JSON.parse(await readFile(cacheFile(cacheDirectory, 'evaluation', snapshot, identity), 'utf8')) as {
-      snapshot?: unknown;
-      identity?: unknown;
-      report?: unknown;
-    };
-    if (parsed.snapshot !== snapshotKey(snapshot) || !sameCacheIdentity(parsed.identity, identity) || !isSpeakerEvalReport(parsed.report))
-      return { ...generatedResultIdentity(identity), report: null, exists: false, provenance: cacheProvenance(identity) };
-    return { ...generatedResultIdentity(identity), report: parsed.report, exists: true, provenance: cacheProvenance(identity) };
-  } catch {
-    return { ...generatedResultIdentity(identity), report: null, exists: false, provenance: cacheProvenance(identity) };
-  }
+  const missing = { ...generatedResultIdentity(identity), report: null, exists: false, provenance: cacheProvenance(identity) };
+  const row = await state.get('evaluation', snapshot, engineDigest(identity));
+  if (!row || !sameCacheIdentity(row.identity, identity) || !isSpeakerEvalReport(row.value)) return missing;
+  return { ...generatedResultIdentity(identity), report: row.value, exists: true, provenance: cacheProvenance(identity) };
 }
 
 function isSpeakerEvalReport(value: unknown): value is SpeakerEvalReport {
@@ -542,17 +519,12 @@ function isSpeakerEvalReport(value: unknown): value is SpeakerEvalReport {
 }
 
 async function writeEvaluationCache(
-  cacheDirectory: string,
+  state: SpeakerStatePort,
   snapshot: SnapshotId,
   identity: SpeakerCacheIdentity,
   report: SpeakerEvalReport,
 ): Promise<void> {
-  await writeCache(cacheDirectory, cacheFile(cacheDirectory, 'evaluation', snapshot, identity), {
-    version: 2,
-    snapshot: snapshotKey(snapshot),
-    identity,
-    report,
-  });
+  await state.put('evaluation', snapshot, engineDigest(identity), identity, report);
 }
 
 async function withTokenizer<T>(
@@ -927,8 +899,8 @@ async function runEvaluation(
       generatedAt: new Date().toISOString(),
     });
   });
-  await writeEvaluationCache(moduleContext.cacheDirectory, context.reader.snapshot, identity, report);
-  let gates = await readGateCache(moduleContext.cacheDirectory, context.reader.snapshot, identity);
+  await writeEvaluationCache(speakerStateOf(moduleContext), context.reader.snapshot, identity, report);
+  let gates = await readGateCache(speakerStateOf(moduleContext), context.reader.snapshot, identity);
   if (input.writeGates) {
     const { records } = await readCorrections(context);
     gates = {
@@ -937,7 +909,7 @@ async function runEvaluation(
       exists: true,
       provenance: cacheProvenance(identity),
     };
-    await writeGateCache(moduleContext.cacheDirectory, context.reader.snapshot, identity, gates.gates);
+    await writeGateCache(speakerStateOf(moduleContext), context.reader.snapshot, identity, gates.gates);
   }
   await context.reportProgress?.(1);
   return {
@@ -978,7 +950,7 @@ async function speakerRetrainAction(
   if (holdoutScenes.length === 0)
     throw Object.assign(new Error('At least one holdout scene with canonical speaker overrides is required'), { code: 'empty_holdout' });
   const { records: corrections } = await readCorrections(context);
-  const gates = await readGateCache(moduleContext.cacheDirectory, context.reader.snapshot, identity);
+  const gates = await readGateCache(speakerStateOf(moduleContext), context.reader.snapshot, identity);
   const result = await withTokenizer(moduleContext, context.signal, async tokenizer => {
     const [trainPipelines, holdoutPipelines] = await Promise.all([
       prepareCorpusPipelines(trainingScenes, entities, tokenizer, context, moduleContext, { ignoreOverrides: true, skipReranker: true }),
@@ -1327,10 +1299,10 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
       },
     ),
     action('speaker.evaluation.latest', 'read', schema(objectSchema), async (_input, context) =>
-      readEvaluationCache(moduleContext.cacheDirectory, context.reader.snapshot, await cacheIdentityFor(context)),
+      readEvaluationCache(speakerStateOf(moduleContext), context.reader.snapshot, await cacheIdentityFor(context)),
     ),
     action('speaker.ruleGates', 'read', schema(objectSchema), async (_input, context) =>
-      readGateCache(moduleContext.cacheDirectory, context.reader.snapshot, await cacheIdentityFor(context)),
+      readGateCache(speakerStateOf(moduleContext), context.reader.snapshot, await cacheIdentityFor(context)),
     ),
     action(
       'speaker.evaluation.run',
