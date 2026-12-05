@@ -1,13 +1,13 @@
 /** OAuth scopes available to the standalone MCP client. These scopes cap MCP
  * operations; object ownership and author approval remain API responsibilities.
  */
-export const MCP_OAUTH_SCOPES = ["mcp:read", "mcp:compute", "mcp:propose"] as const;
+export const MCP_OAUTH_SCOPES = ['mcp:read', 'mcp:compute', 'mcp:propose'] as const;
 
 export interface McpProtectedResourceMetadata {
   resource: string;
   authorization_servers: [string];
   scopes_supported: [...typeof MCP_OAUTH_SCOPES];
-  bearer_methods_supported: ["header"];
+  bearer_methods_supported: ['header'];
 }
 
 export interface McpProtectedResourceOptions {
@@ -27,10 +27,10 @@ function parseHttpsIdentifier(value: string, label: string): URL {
   } catch {
     throw new TypeError(`${label} must be an absolute HTTPS URL`);
   }
-  if (parsed.protocol !== "https:") throw new TypeError(`${label} must use HTTPS`);
+  if (parsed.protocol !== 'https:') throw new TypeError(`${label} must use HTTPS`);
   if (parsed.username || parsed.password) throw new TypeError(`${label} must not contain credentials`);
-  if (value.includes("?")) throw new TypeError(`${label} must not contain a query`);
-  if (value.includes("#")) throw new TypeError(`${label} must not contain a fragment`);
+  if (value.includes('?')) throw new TypeError(`${label} must not contain a query`);
+  if (value.includes('#')) throw new TypeError(`${label} must not contain a fragment`);
   return parsed;
 }
 
@@ -40,22 +40,22 @@ function parseHttpsIdentifier(value: string, label: string): URL {
  * `https://api.example/.well-known/oauth-protected-resource/api`.
  */
 export function protectedResourceMetadataUrl(resource: string): string {
-  const parsed = parseHttpsIdentifier(resource, "resource");
-  const resourcePath = parsed.pathname.replace(/^\/+|\/+$/gu, "");
-  parsed.pathname = `/.well-known/oauth-protected-resource${resourcePath ? `/${resourcePath}` : ""}`;
+  const parsed = parseHttpsIdentifier(resource, 'resource');
+  const resourcePath = parsed.pathname.replace(/^\/+|\/+$/gu, '');
+  parsed.pathname = `/.well-known/oauth-protected-resource${resourcePath ? `/${resourcePath}` : ''}`;
   return parsed.href;
 }
 
 /** Build metadata for the configured API resource and the standalone MCP scope ceiling. */
 export function buildMcpProtectedResourceMetadata(options: McpProtectedResourceOptions): McpProtectedResourceMetadata {
   const { resource, authorizationServer } = options;
-  parseHttpsIdentifier(resource, "resource");
-  parseHttpsIdentifier(authorizationServer, "authorization server");
+  parseHttpsIdentifier(resource, 'resource');
+  parseHttpsIdentifier(authorizationServer, 'authorization server');
   return {
     resource,
     authorization_servers: [authorizationServer],
     scopes_supported: [...MCP_OAUTH_SCOPES],
-    bearer_methods_supported: ["header"],
+    bearer_methods_supported: ['header'],
   };
 }
 
@@ -64,8 +64,8 @@ export function createMcpProtectedResourceMetadataResponse(options: McpProtected
   return new Response(JSON.stringify(buildMcpProtectedResourceMetadata(options)), {
     status: 200,
     headers: {
-      "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "public, max-age=300",
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'public, max-age=300',
     },
   });
 }
