@@ -11,6 +11,8 @@ export type RecentActivityInput = ContractRecentActivityInput;
 export type RecentActivityItem = ContractRecentActivityItem;
 
 const MAX_PARTITIONS = 20_000;
+// Logical size of the cursor state and of the writer-order state, each bounded like the retired stored documents.
+const MAX_STATE_BYTES = 16 * 1024 * 1024;
 const INPUT_FIELDS = new Set(['sceneId', 'sentenceOffset', 'pageIndex', 'deviceType']);
 
 interface RecentActivityOrder {
@@ -67,8 +69,25 @@ export class RecentActivityStore {
       invalidRecord('Recent activity order is invalid');
     return this.transaction(ownerKey, identity, async client => {
       const rows = await loadCursors(client, ownerKey, identity);
+      // One global lock (always taken after the partition lock) makes the partition, cursor-size and order-size
+      // decisions atomic with their writes, including writes to other partitions.
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('codexia.activity.partitions'))");
+      const items = await this.applyUpsert(client, ownerKey, identity, normalizedInput, order, rows);
+      await assertWithinCapacity(client);
+      return items;
+    });
+  }
+
+  private async applyUpsert(
+    client: PoolClient,
+    ownerKey: string,
+    identity: string,
+    normalizedInput: RecentActivityInput,
+    order: RecentActivityOrder | undefined,
+    rows: CursorRow[],
+  ): Promise<RecentActivityItem[]> {
+    {
       if (rows.length === 0) {
-        await client.query("SELECT pg_advisory_xact_lock(hashtext('codexia.activity.partitions'))");
         const counted = await client.query<{ n: string }>(
           'SELECT count(*) AS n FROM (SELECT DISTINCT owner_key, project_id FROM codexia_activity.cursor) partitions',
         );
@@ -167,7 +186,7 @@ export class RecentActivityStore {
         ]);
       }
       return (await loadCursors(client, ownerKey, identity)).map(toItem).sort(newestFirst);
-    });
+    }
   }
 
   private async transaction<T>(ownerKey: string, projectId: string, work: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -190,6 +209,18 @@ export class RecentActivityStore {
     } finally {
       client.release();
     }
+  }
+}
+
+/** Fails the whole transaction (cursor, writer fence and current writer unchanged) when a logical bound is exceeded. */
+async function assertWithinCapacity(client: PoolClient): Promise<void> {
+  const sizes = await client.query<{ cursor_bytes: string; order_bytes: string }>(
+    `SELECT (SELECT COALESCE(sum(octet_length(to_jsonb(c)::text) + 1), 0) FROM codexia_activity.cursor c) AS cursor_bytes,
+            (SELECT COALESCE(sum(octet_length(to_jsonb(w)::text) + 1), 0) FROM codexia_activity.writer w) AS order_bytes`,
+  );
+  const row = sizes.rows[0];
+  if (Number(row?.cursor_bytes) > MAX_STATE_BYTES || Number(row?.order_bytes) > MAX_STATE_BYTES) {
+    throw new RecentActivityStoreError('recent_activity_history_full', 'Recent activity history exceeds its storage limit');
   }
 }
 
