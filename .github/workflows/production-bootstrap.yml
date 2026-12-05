@@ -211,7 +211,7 @@ jobs:
         uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 0
+          fetch-depth: 0 # checkout-history: protected bootstrap checks reviewed main source provenance
           persist-credentials: false
       - name: Load the reviewed Preflight candidate and plan
         id: preflight
