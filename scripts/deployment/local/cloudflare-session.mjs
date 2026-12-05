@@ -29,6 +29,7 @@ const IGNORED_GRANT_SCOPES = new Set(['openid', 'offline_access']);
 const ACCOUNT_SCOPE = 'com.cloudflare.api.account';
 const ZONE_SCOPE = 'com.cloudflare.api.account.zone';
 const HEX32 = /^[0-9a-f]{32}$/;
+const ACCESS_POLICY_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const PAGE_SIZE = 50;
 const MAX_PAGES = 20;
 const MAX_TTL_MS = 90 * 24 * 60 * 60 * 1000;
@@ -474,6 +475,49 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
         }
         const account = isObject(zone.account) ? zone.account.id : undefined;
         return { id: zone.id, name: zone.name.toLowerCase(), accountId: typeof account === 'string' ? account : undefined };
+      });
+    },
+
+    /**
+     * Reads the Zero Trust organization through the official cf OAuth session. The returned team name is derived only
+     * from the observed auth_domain; this method neither creates nor updates the organization.
+     * @param {string} accountId
+     * @returns {Promise<{ authDomain: string, teamName: string }>}
+     */
+    async getZeroTrustOrganization(accountId) {
+      open();
+      if (typeof accountId !== 'string' || !HEX32.test(accountId)) throw fail('CF_ARGUMENT_INVALID', 'アカウントIDが不正です');
+      await requireAuthenticated();
+      const organization = await json(['zero-trust', 'organization', 'get'], { accountId, ...BEFORE_USE });
+      if (!isObject(organization) || typeof organization.auth_domain !== 'string' ||
+        /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(organization.auth_domain)) {
+        throw fail('CF_RESULT_INVALID', 'Zero Trust organizationの観測結果が不正です');
+      }
+      const match = /^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.cloudflareaccess\.com$/u.exec(organization.auth_domain.toLowerCase());
+      if (!match) throw fail('CF_RESULT_INVALID', 'Zero Trust organizationのauth_domainからteam nameを確認できません');
+      return { authDomain: organization.auth_domain.toLowerCase(), teamName: match[1] };
+    },
+
+    /**
+     * Lists observed reusable Access policies through official cf and retains only non-sensitive identity fields.
+     * @param {string} accountId
+     * @returns {Promise<Array<{ id: string, name: string, decision: 'allow' | 'deny' | 'non_identity' | 'bypass', appCount: number | null }>>}
+     */
+    async listAccessPolicies(accountId) {
+      open();
+      if (typeof accountId !== 'string' || !HEX32.test(accountId)) throw fail('CF_ARGUMENT_INVALID', 'アカウントIDが不正です');
+      await requireAuthenticated();
+      const policies = await listAll(['zero-trust', 'access', 'policies', 'list'], { accountId, ...BEFORE_USE });
+      return policies.map(policy => {
+        if (!isObject(policy) || typeof policy.id !== 'string' || !ACCESS_POLICY_ID.test(policy.id) ||
+          typeof policy.name !== 'string' || policy.name.length === 0 || policy.name.length > 256 ||
+          /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(policy.name) ||
+          !['allow', 'deny', 'non_identity', 'bypass'].includes(policy.decision) ||
+          (policy.app_count !== undefined && (!Number.isSafeInteger(policy.app_count) || policy.app_count < 0))) {
+          throw fail('CF_RESULT_INVALID', 'Access policy一覧の観測結果が不正です');
+        }
+        return { id: policy.id, name: policy.name, decision: policy.decision,
+          appCount: Number.isSafeInteger(policy.app_count) ? policy.app_count : null };
       });
     },
 

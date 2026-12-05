@@ -71,6 +71,11 @@ else if (has('auth', 'logout')) { state.loggedIn = false; done(0, ''); }
 else if (!state.loggedIn) done(1, '', 'HTTP 401 unauthorized');
 else if (has('accounts', 'list')) done(0, JSON.stringify(CFG.accounts));
 else if (has('zones', 'list')) done(0, JSON.stringify(CFG.zones.filter((z) => z.account.id === flag('--account-id'))));
+else if (has('zero-trust', 'organization', 'get')) done(0, JSON.stringify({ auth_domain: 'team.cloudflareaccess.com' }));
+else if (has('zero-trust', 'access', 'policies', 'list')) done(0, JSON.stringify([
+  { id: '11111111-1111-4111-8111-111111111111', name: 'Shared author policy', decision: 'allow', app_count: 2 },
+  { id: '22222222-2222-4222-8222-222222222222', name: 'Service policy', decision: 'deny', app_count: 0 },
+]));
 else if (has('accounts', 'tokens', 'permission-groups', 'list')) done(0, JSON.stringify(CFG.catalog));
 else if (has('accounts', 'tokens', 'list')) done(0, S.listMalformed ? JSON.stringify([{ foo: 1 }]) : JSON.stringify(state.tokens.filter((t) => t.status !== 'deleted').map(plain)));
 else if (has('accounts', 'tokens', 'create')) {
@@ -271,6 +276,30 @@ describe('target verification', () => {
     await loggedIn(h);
     await assert.rejects(h.session.issue({ role: 'observation', accountId: ACCOUNT, zoneId: ZONE }), (/** @type {any} */ e) => e.code === 'TARGET_MISMATCH');
     assert.equal((await h.calls('accounts tokens create')).length, 0);
+  });
+});
+
+describe('read-only identity discovery through the official cf OAuth session', () => {
+  it('derives team name from the observed organization and returns only Access policy identity fields', async () => {
+    const h = await harness();
+    await loggedIn(h);
+    assert.deepEqual(await h.session.getZeroTrustOrganization(ACCOUNT), { authDomain: 'team.cloudflareaccess.com', teamName: 'team' });
+    assert.deepEqual(await h.session.listAccessPolicies(ACCOUNT), [
+      { id: '11111111-1111-4111-8111-111111111111', name: 'Shared author policy', decision: 'allow', appCount: 2 },
+      { id: '22222222-2222-4222-8222-222222222222', name: 'Service policy', decision: 'deny', appCount: 0 },
+    ]);
+    const calls = await h.calls('zero-trust');
+    assert.ok(calls.some(call => call.args.startsWith('zero-trust organization get') && call.account === ACCOUNT));
+    assert.ok(calls.some(call => call.args.startsWith('zero-trust access policies list') && call.account === ACCOUNT));
+    assert.ok(calls.every(call => call.token === false), 'identity discovery uses cf OAuth and never exports its token');
+  });
+
+  it('rejects malformed organization and policy identities instead of guessing', async () => {
+    const h = await harness();
+    await loggedIn(h);
+    h.runtime.run = async args => ({ stdout: JSON.stringify(args.includes('organization') ? { auth_domain: 'external.example.test' } : [{ id: 'bad', name: 'Shared', decision: 'allow' }]) });
+    await assert.rejects(h.session.getZeroTrustOrganization(ACCOUNT), (/** @type {any} */ error) => error.code === 'CF_RESULT_INVALID');
+    await assert.rejects(h.session.listAccessPolicies(ACCOUNT), (/** @type {any} */ error) => error.code === 'CF_RESULT_INVALID');
   });
 });
 

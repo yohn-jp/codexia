@@ -3,13 +3,47 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import { migrationSetFingerprint } from '../../../packages/persistence-postgres/src/migration-set.ts';
 import { zipOf } from '../engine/zip-fixture.mjs';
 import { buildDeps, main, parseCli } from './bootstrap.mjs';
+import { approvalDigest, createTerminalSelector } from './approvals.mjs';
 import { fixture, flags } from './bootstrap.fixture.mjs';
 
 const run = async (argv, seams, lines) => main(argv, { stdout: { write: line => lines.push(line) } }, seams);
+const omitOptions = (args, omitted) => {
+  const result = [];
+  for (let index = 0; index < args.length; index += 1) {
+    if (omitted.has(args[index])) { if (args[index] !== '--non-interactive') index += 1; }
+    else result.push(args[index]);
+  }
+  return result;
+};
+
+test('terminal selector confirms the digest bound to the selected Cloudflare candidate and context', async () => {
+  const input = new PassThrough(); input.isTTY = true;
+  const output = new PassThrough(); output.isTTY = true;
+  const candidate = { id: '11111111-1111-4111-8111-111111111111', name: 'Shared author policy', decision: 'allow', appCount: 2 };
+  const binding = { accountId: 'a'.repeat(32), teamName: 'team', candidates: [candidate] };
+  const digest = approvalDigest('cloudflare-identity', { binding, candidate }).slice(0, 8);
+  const select = createTerminalSelector({ input, output, isTTY: true });
+  const result = select({ id: 'cloudflare-identity', title: 'shared policy', candidates: [candidate], binding, label: item => item.name });
+  input.end(`${digest}\n`);
+  assert.deepEqual(await result, candidate);
+  input.destroy(); output.destroy();
+});
+
+test('terminal selector cancellation does not select the first candidate by default', async () => {
+  const input = new PassThrough(); input.isTTY = true;
+  const output = new PassThrough(); output.isTTY = true;
+  const select = createTerminalSelector({ input, output, isTTY: true });
+  const result = select({ id: 'cloudflare-identity', title: 'shared policy', candidates: [{ id: 'id', name: 'candidate' }],
+    binding: {}, label: item => item.name });
+  input.end('\n');
+  assert.equal(await result, null);
+  input.destroy(); output.destroy();
+});
 
 test('plan through the canonical entry reaches the plan with a lazily-derived origin, real selection and observation', async () => {
   const f = fixture(); const lines = [];
@@ -22,6 +56,38 @@ test('plan through the canonical entry reaches the plan with a lazily-derived or
     assert.match(text, /経路: .*R4|ホスト/u);
     assert.deepEqual(f.calls.find(call => call[0] === 'observer').slice(1), ['token-observation', 'example.test'], 'the observer is wired lazily with the origin from the signed Frontend');
     assert.ok(!f.calls.some(call => call[0] === 'toolchain'), 'plan never prepares or runs OpenTofu');
+  } finally { f.cleanup(); }
+});
+
+test('interactive plan discovers team and policy through Device Flow and selects an observed candidate by digest', async () => {
+  const f = fixture(); const lines = []; let choice;
+  f.seams.createTerminalSelector = () => async request => { choice = request; return request.candidates[0]; };
+  try {
+    const interactiveFlags = omitOptions(flags, new Set(['--non-interactive', '--author-policy-id', '--team-name']));
+    const deps = await buildDeps(parseCli(['plan', ...interactiveFlags, '--service-home', f.home]), { ui: { notice: line => lines.push(line) }, seams: f.seams });
+    try {
+      await deps.acquireRelease();
+      await deps.cloudflare.select();
+      assert.deepEqual([deps.infrastructure.variables.author_policy_id, deps.infrastructure.variables.team_name], ['11111111-1111-4111-8111-111111111111', 'team']);
+    } finally { await deps.dispose(); }
+    assert.equal(choice.id, 'cloudflare-identity');
+    assert.equal(choice.candidates[0].name, 'Shared author policy');
+    assert.deepEqual([choice.binding.authDomain, choice.binding.teamName], ['team.cloudflareaccess.com', 'team']);
+    assert.match(lines.join(''), /Cloudflare identityを観測・選択: team=team/u);
+    assert.ok(f.calls.some(call => call[0] === 'organization'));
+    assert.ok(f.calls.some(call => call[0] === 'policies'));
+  } finally { f.cleanup(); }
+});
+
+test('a supplied team name must match the Device Flow observation before any token or resource observer is used', async () => {
+  const f = fixture(); const lines = [];
+  try {
+    const args = [...flags]; args[args.indexOf('--team-name') + 1] = 'wrong-team';
+    const status = await run(['plan', ...args, '--service-home', f.home], f.seams, lines);
+    assert.notEqual(status, 0);
+    assert.match(lines.join(''), /TEAM_MISMATCH|一致しない/u);
+    assert.ok(!f.calls.some(call => call[0] === 'observer'));
+    assert.ok(!f.calls.some(call => call[0] === 'issue'));
   } finally { f.cleanup(); }
 });
 
