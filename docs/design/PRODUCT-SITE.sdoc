@@ -44,7 +44,8 @@ STATEMENT: >>>
 - 同一モノレポの edge/product-site がサイトの唯一のソースとビルド責務を所有する。Cloudflare Workers Static Assets の独立 Worker codexia-product-site に静的成果物のみを公開する。実行用 Worker スクリプト、API バインディング、DB、Tunnel、Access 変更は不要であり、個人稼働環境 codexia.yohn.jp、codexia-frontend、GitHub Pages に変更を加えない。外部 CDN の実行コードを直接読み込まない。
 - Cloudflare 側で共有ホストの DNS と製品専用 Worker route（`products.yohn.jp/codexia` および `products.yohn.jp/codexia/*` → `codexia-product-site`、zone `yohn.jp`）を一度だけ所有・設定する。route の所有権は製品サイトの静的成果物デプロイに含めない。routes は Wrangler 設定に記述しない。Cloudflare 公式の source-of-truth 分離方式に従い、CI は既存ルートを保持したまま Worker と Static Assets だけを更新する。経路の変更・削除は Cloudflare 管理主体の別作業とし、他製品の経路に触れない。
 - 公式配布リポジトリ yohn-jp/codexia の main で、製品サイト専用 CI が変更された静的ソースを検証・ビルドし、その正確な成果物を公開する。PR は検証のみで本番資格情報を持たない。CLOUDFLARE_API_TOKEN と CLOUDFLARE_ACCOUNT_ID は Worker 公開ステップにのみ渡す。製品サイトの公開承認・排他は本体のデプロイと別の環境・concurrency group に置く。Worker 更新に必要な最小権限を使用し、経路管理権限を CI に要求しない。権限を推測して広げない。
-- 公開前に固定された Wrangler で静的資産・構成を検証し、古い main の成果物による上書きを拒否する。公開後に公開 URL の HTTP 応答とビルド元 SHA の同一性を確認する。ビルド成功、デプロイ成功、公開 URL での観測、実ブラウザでの体験受入は独立した結果である。失敗は成功に置換せず、既知の正常 Worker version を Cloudflare の正規ロールバックで復旧する。
+- 公開前に固定された Wrangler で静的資産・構成を検証し、古い main の成果物による上書きを拒否する。main の公開処理は検証済み成果物を未配備の Worker Version としてアップロードし、その不変 Version URL でビルド元 SHA・CSP・静的資産の完全一致を検証した後、同じ Version ID を本番へ 100% 昇格する。Cloudflare Deployment API の有効 Version ID と配分を照合し、公開 URL の伝播タイミングを CI の成功条件にしない。固定 sleep・ポーリングを使用しない。公開 URL の実配信とエッジ伝播の観測は独立した監視の責務とし、デプロイの制御プレーン完了と同一視しない。ビルド成功、Version URL の検証、デプロイ成功、公開 URL での観測、実ブラウザでの体験受入は独立した結果である。失敗は成功に置換せず、既知の正常 Worker version を Cloudflare の正規ロールバックで復旧する。
+- Version URL のため `preview_urls: true` を明示し、`workers_dev: false` は維持する。Version URL は公衆からアクセス可能な別ホストとして扱う。アップロードは main の保護された公開ジョブだけに許可し、サイトは公開を前提とする静的成果物だけを含み、秘密情報・本番 API・DB・認証バインディングを含めない。Version URL に本番ドメイン固有の WAF・キャッシュ設定が適用されるとはみなさない。PR は引き続き資格情報なしで検証のみ行う。
 <<<
 
 [[/SECTION]]
