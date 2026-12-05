@@ -320,10 +320,11 @@ test('classifies unmapped surfaces by rule and computed basis without promoting 
   assert.equal(byId.internal_tool.disposition, 'INTERNAL_AUXILIARY');
   assert.equal(byId.internal_tool.dispositionBasis.ruleId, 'DSP-TEST');
   assert.equal(byId.product_tool.disposition, 'UNASSIGNED');
-  assert.equal(byId['WRT-01.Z'].disposition, 'UNIMPLEMENTED');
+  assert.equal(byId['WRT-01.Z'].disposition, 'UNASSIGNED');
+  assert.equal(byId['WRT-01.Z'].dispositionBasis.ruleId, 'computed:ui-control-unobserved');
   assert.equal(byId['WRT-01.Y'].disposition, 'EVIDENCE_INSUFFICIENT');
   assert.ok(rows.every(row => row.status === 'UNMAPPED') && gaps.every(gap => gap.kind === 'UNMAPPED'));
-  assert.deepEqual(dispositionSummary, { INTERNAL_AUXILIARY: 1, UNASSIGNED: 1, UNIMPLEMENTED: 1, EVIDENCE_INSUFFICIENT: 2 });
+  assert.deepEqual(dispositionSummary, { INTERNAL_AUXILIARY: 1, UNASSIGNED: 2, EVIDENCE_INSUFFICIENT: 2 });
 });
 
 test('rejects malformed, duplicate, stale, ambiguous and masking disposition rules', async () => {
@@ -337,6 +338,12 @@ test('rejects malformed, duplicate, stale, ambiguous and masking disposition rul
   assert.match(run([dispositionRule(), dispositionRule()]), /Duplicate disposition rule/u);
   assert.match(run([dispositionRule({ ids: ['removed_tool'] })]), /Stale disposition rule/u);
   assert.match(run([dispositionRule(), dispositionRule({ id: 'DSP-OTHER' })]), /several disposition rules/u);
+  const partial = buildReverseTrace({
+    discovered: { surfaces: [mcp('internal_tool')] },
+    inventory: { classifications: [], dispositions: [dispositionRule({ ids: ['internal_tool', 'removed_tool'] })] },
+  }).violations.join('\n');
+  assert.match(partial, /lists an id with no discovered surface: removed_tool/u);
+  assert.doesNotMatch(partial, /internal_tool/u);
   const obligation = { requirementId: 'REQ-X-001', obligationId: 'OBL-REQ-X-001-O01', surfaceIdentifiers: [{ kind: 'toolName', id: 'internal_tool' }] };
   assert.match(run([dispositionRule()], [obligation]), /already linked to an obligation/u);
 });
