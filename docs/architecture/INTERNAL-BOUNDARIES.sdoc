@@ -31,6 +31,26 @@ This contract refines the internal implementation boundaries of [LINK: DOC-ARCHI
 <<<
 
 [[SECTION]]
+MID: 9e54c890a3274db8b038f121fe86cb92
+UID: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-logical-ownership-and-physical-structure
+TITLE: 論理的な責務と実装の階層化
+
+[TEXT]
+MID: 86aa6db934c844b6a1fc3aecc01a4fee
+STATEMENT: >>>
+責務の集約とは、状態・判断・副作用・契約の所有者を一意にすることであり、実装を単一のファイルや関数に集めることではない。公開境界と所有権を維持したまま、その内部を凝集度の高い単位に分け、責務の階層がディレクトリ、ファイル、関数および依存方向から読み取れる構造にする。
+
+- 上位の公開入口は構築・配線・委譲を担い、詳細な処理は該当する既存の所有者またはその内部モジュールに置く。入口を複数に増やさず、内部処理を別の公開契約にしない。
+- 分割の単位は独立した変更理由、責務のまとまり、依存関係および検証可能性から決める。既存の所有者を再利用し、循環依存、判断や状態の複製、不要な中継層、将来を見越した抽象化を生じさせない。
+- ファイルの行数、関数の複雑度、変更頻度は調査の手掛かりとし、一律の分割閾値やスコアを受入条件にしない。分割によって所有権、依存方向、変更範囲の明確さが改善することを示す。
+- 構造だけを変更する場合は、公開契約、信頼境界、処理順序、状態と副作用の寿命、正常系・異常系の振る舞いを維持する。変更前後の焦点テストと既存の統合検証で等価性を確認し、移動に伴う参照と検証入力は同じ変更で更新する。
+
+配置と命名は [LINK: DOC-ARCHITECTURE-SOURCE-LAYOUT-CONVENTIONS, ソース配置・命名規約] に従う。領域固有の責務境界と禁止事項は引き続き適用し、本節はその緩和を認めない。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
 MID: 781c984074fc5de694280f2967606689
 UID: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-dependency-direction
 TITLE: Dependency direction
@@ -152,14 +172,16 @@ Document and module revisions, project version fences, scope membership guards a
 [[SECTION]]
 MID: be965786e43aa46967f71bd9239e6000
 UID: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-7-api-admission-stays-centralized
-TITLE: 7. API admission stays centralized
+TITLE: 7. API受付境界の一元化
 
 [TEXT]
 MID: 4e8462d40955f28e634bd93cc332b490
 STATEMENT: >>>
-Fastify's shared request handler remains the admission boundary for Better Auth authentication, author and MCP project authorization, CSRF/origin checks, lifecycle draining, request cancellation, activity accounting and error serialization. Domain handlers may be isolated **inside** this boundary when a specific behavior change is proven; route-table fragmentation or a second authorization adapter is not part of internal maintainability work.
+Fastifyの共通リクエストハンドラーを、Better Authによる認証、authorとMCPの作品認可、CSRF・Origin検査、終了時のdraining、リクエストのキャンセル、activityの記録、エラーのシリアライズを担う単一の受付境界として維持する。
 
-OAuth verification and introspection outages fail closed. The browser continues to validate successful JSON responses at its API boundary.
+ドメインハンドラーなどの内部処理は、具体的な振る舞いの変更を検証できる場合、または構造だけを変更し既存の振る舞いとの等価性を検証できる場合に、この境界の内側で分離してよい。[LINK: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-logical-ownership-and-physical-structure, 論理的な責務と実装の階層化] に従い、公開契約と受付の実行順序・所有権を維持する。route登録表の細分化や第二の認可adapterの導入は、内部構造の改善として認めない。
+
+OAuthの検証やintrospectionが利用できないときはfail-closedとする。ブラウザーは引き続きAPI境界で成功応答のJSONを検証する。
 <<<
 
 [[/SECTION]]
