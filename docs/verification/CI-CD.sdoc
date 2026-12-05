@@ -796,7 +796,9 @@ STATEMENT: >>>
 **三つの検証対象と信頼境界:**
 - PR head（`pull_request`）: 従来どおりPR headを認定し、base/headの正確な二親merge結果と差分を使う。PR証拠の再利用は既存の適格性・入力閉包・source/run/attempt/job/digest契約を満たす場合に限る。
 - 統合候補（`merge_group`）: `merge_group.head_sha` をcheckout・計画・認定・security scanのexact sourceとし、`merge_group.base_sha` を基底とする。`GITHUB_SHA`・checkout HEAD・event payloadのhead/baseが一致しない、またはbaseが欠損・不正・headと同一ならPR専用field欠損で成功扱いにせず**拒否**する。統合候補は差分に関わらず**常に全検証（full mode）**とし、PR証拠・coverage proof・merged-PR reuseを消費しない。certificationは計画のbase/diffをevent payloadと再照合する。
-- main push: 従来どおりexact-main認定。同一treeの適格なmerged PR証拠のみ既存契約で再利用し、それ以外は既存の全検証にfallbackする。release・配備の権威は従来どおりexact-SHA main pushの認定成功のみ。
+- main push: 従来どおりexact-main認定。再利用できる証拠は次の二つに限り、それ以外は既存の全検証にfallbackする。release・配備の権威は従来どおりexact-SHA main pushの認定成功のみ。
+  - 同一treeの適格なmerged PR証拠（既存契約）。
+  - Merge Queueの統合候補証拠: mainが候補commitそのものへfast-forwardされた場合（merge commit方式・group size 1）、そのexact SHAを `head_sha` とする最新の成功した `merge_group` Verifyを再利用する。要件は、`gh-readonly-queue/main/` refの同一repository・同一workflowのrun、latest attemptのcertification成功と認定step成功、main run開始前に完了したjob、`merge_group` かつfull modeのplanがexact SHA・pushの直前親commit（base）・実diffに一致すること、および既存の全evidence・producer・skipped-job検証である。PR head treeとの一致は要求しない（Queueでは候補treeがPR headと異なるのが正常）。該当runが存在するのに不成功・曖昧・遅延・不一致の場合は、PR証拠へ緩和せず全検証へfallbackする。この再利用は `plan`/`certify` のみが明示的に有効化し、release・frontend昇格・coverage再利用・Full-model/Ansible等の独立workflowはPR証拠要件を維持する。`merge_group` Verifyは補助のFull-model OCIを実行しないため、独立workflowの証拠にはならない。
 
 **security scan:** CodeQLとTrivyは統合候補を全scanする（PR差分による省略はPR eventに限る）。Gitleaksは `base_sha..head_sha` の統合対象commit範囲を検査し、範囲検証に失敗した場合は失敗する。SARIFのref/shaは統合候補のqueue ref（`refs/heads/gh-readonly-queue/*`）と `head_sha` を明示する。queue refでのCode scanning受理は実queue受入で確認する。
 
