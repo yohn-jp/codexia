@@ -2,13 +2,11 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { parse, stringify } from "yaml";
-import { assertChangeOperation, type ChangeOperation, type ChangeProposal, type ModuleContext, type ModuleManifest, type SnapshotId } from "@codexia/contracts";
+import { assertChangeOperation, type ChangeOperation, type ChangeProposal, type ModuleContext, type ModuleManifest, type SnapshotId, type SpeakerStatePort } from "@codexia/contracts";
 import { ModuleRuntime } from "@codexia/module-runtime";
 import { createModule as createStoryModule } from "@codexia/module-story";
 import { createModule as createNlpModule } from "@codexia/module-nlp";
@@ -95,6 +93,25 @@ function initialFiles(sceneCount = 14): Map<string, { content: string; revision:
   return files;
 }
 
+function memorySpeakerState(): { port: SpeakerStatePort; rows: Map<string, { identity: Record<string, unknown>; value: unknown }> } {
+  const rows = new Map<string, { identity: Record<string, unknown>; value: unknown }>();
+  const key = (kind: string, snapshot: SnapshotId, digest: string) => `${kind}|${snapshot.projectId}|${snapshot.projectVersion}|${digest}`;
+  return {
+    rows,
+    port: {
+      async get(kind, snapshot, digest) {
+        return rows.get(key(kind, snapshot, digest)) as never;
+      },
+      async put(kind, snapshot, digest, identity, value) {
+        rows.set(key(kind, snapshot, digest), {
+          identity: structuredClone(identity) as Record<string, unknown>,
+          value: structuredClone(value),
+        });
+      },
+    },
+  };
+}
+
 function moduleContext(): ModuleContext {
   return {
     cacheDirectory: "/tmp/codexia-p10-test-cache",
@@ -111,7 +128,7 @@ function readManifest(url: URL): ModuleManifest {
 async function createRuntime(
   files: Map<string, { content: string; revision: string }>,
   getSnapshot: () => SnapshotId,
-  cacheDirectory: string,
+  speakerState: SpeakerStatePort,
 ): Promise<{ runtime: ModuleRuntime; host: Parameters<ModuleRuntime["invokeAction"]>[3]; jobProgress: Map<string, number[][]> }> {
   const manifests = [
     readManifest(new URL("../../story/package.json", import.meta.url)),
@@ -122,7 +139,8 @@ async function createRuntime(
   const runtime = new ModuleRuntime({
     manifests,
     enabled: ["speaker"],
-    cacheDirectory,
+    cacheDirectory: "/tmp/codexia-p10-test-cache",
+    speakerState,
     loaders: {
       story: async (context) => createStoryModule(context),
       nlp: (context) => createNlpModule(context),
@@ -219,10 +237,10 @@ test("evaluation and retraining actions advertise their source job types", async
 test("speaker actions retain dialogue from Markdown beginning with a horizontal rule and run real CPU attribution", { timeout: 180_000 }, async () => {
   const files = initialFiles();
   let snapshot = snapshotFor(files);
-  const cacheDirectory = await mkdtemp(path.join(os.tmpdir(), "codexia-p10-cache-"));
+  const state = memorySpeakerState();
   let runtime: ModuleRuntime | undefined;
   try {
-    const first = await createRuntime(files, () => snapshot, cacheDirectory);
+    const first = await createRuntime(files, () => snapshot, state.port);
     runtime = first.runtime;
     const { host, jobProgress } = first;
 
@@ -404,16 +422,8 @@ test("speaker actions retain dialogue from Markdown beginning with a horizontal 
     assertSpeakerIdentity(gatesData, adoptedModelRevision);
     assert.equal(gatesData.exists, true);
 
-    const cacheDirectoryForSpeaker = path.join(cacheDirectory, "speaker", "speaker");
-    const cacheFiles = await readdir(cacheDirectoryForSpeaker);
-    for (const kind of ["evaluation", "rules"] as const) {
-      const fileName = cacheFiles.find((name) => name.startsWith(`${kind}-`) && name.endsWith(".json"));
-      assert.ok(fileName, `${kind} cache was persisted`);
-      const filePath = path.join(cacheDirectoryForSpeaker, fileName);
-      const stored = JSON.parse(await readFile(filePath, "utf8")) as { identity: Record<string, unknown> };
-      stored.identity.engineVersion = "0.0.0";
-      await writeFile(filePath, `${JSON.stringify(stored, null, 2)}\n`, "utf8");
-    }
+    assert.equal(state.rows.size, 2, "evaluation and rule gate are persisted as separate durable rows");
+    for (const row of state.rows.values()) row.identity.engineVersion = "0.0.0";
     assert.equal(dataOf(await runtime.invokeAction("speaker", "speaker.evaluation.latest", {}, host)).exists, false, "stored evaluation from an old engine is rejected despite matching snapshot and cache path");
     assert.equal(dataOf(await runtime.invokeAction("speaker", "speaker.ruleGates", {}, host)).exists, false, "stored rule gates from an old engine are rejected despite matching snapshot and cache path");
     const rebuilt = await runtime.invokeAction("speaker", "speaker.evaluation.run", { writeGates: true }, host);
@@ -426,7 +436,7 @@ test("speaker actions retain dialogue from Markdown beginning with a horizontal 
     runtime = undefined;
     assert.deepEqual(files.get("meta/scriptorium/modules/speaker/adopted-model.json") && JSON.parse(files.get("meta/scriptorium/modules/speaker/adopted-model.json")!.content).weights, (trainingData.model as Record<string, unknown>).weights);
 
-    const restarted = await createRuntime(files, () => snapshot, cacheDirectory);
+    const restarted = await createRuntime(files, () => snapshot, state.port);
     runtime = restarted.runtime;
     assert.equal(runtime.status("speaker").availability, "enabled-idle");
     assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, [], "recreated runtime starts idle and reloads only on demand");
@@ -463,6 +473,5 @@ test("speaker actions retain dialogue from Markdown beginning with a horizontal 
     assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, [], "all worker and shared tokenizer processes exit after reload checks");
   } finally {
     await runtime?.shutdown();
-    await rm(cacheDirectory, { recursive: true, force: true });
   }
 });
