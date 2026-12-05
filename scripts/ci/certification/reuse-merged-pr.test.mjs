@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { createGitHubProofClient } from '../evidence/proof-client.mjs';
 import { pathToFileURL } from 'node:url';
-import { mergeCandidate, queueCandidate, assertQueuePlan, assertCandidatePlan, assertCompactNeeds, readReusableMainEvidence, selectMergedTaskReuse, verifyReusableMainProof, verifyReusableDedicatedProof, DEDICATED_PROOFS } from './reuse-merged-pr.mjs';
+import { mergeCandidate, queueCandidate, assertQueuePlan, assertCandidatePlan, assertCompactNeeds, readReusableMainEvidence, readReusableQueueEvidence, selectMergedTaskReuse, verifyReusableMainProof, verifyReusableDedicatedProof, DEDICATED_PROOFS } from './reuse-merged-pr.mjs';
 import { createVerificationPlan, planDigest, validateVerificationPlan } from '../impact/plan.mjs';
 import { taskInvocation } from '../evidence/task-inputs.mjs';
 import { VERIFICATION_GROUPS, requiredBuildProfile } from '../impact/contract.mjs';
@@ -459,4 +459,79 @@ test('the production proof client lists merge group runs and still rejects unkno
   assert.ok(urls.some(url => url.searchParams.get('event') === 'merge_group'));
   await assert.rejects(client.paginate('actions/workflows/42/runs', { head_sha: sourceSha, event: 'schedule' }, 'workflow_runs'),
     /Unexpected GitHub task proof API endpoint/u);
+});
+
+function openQueueFixture(files = ['package.json']) {
+  const { args, state, plan } = fixture(files);
+  state.pr = { ...state.pr, state: 'open', merged: false, merged_at: null, merge_commit_sha: null };
+  args.currentRun = { ...args.currentRun, event: 'merge_group', head_branch: 'gh-readonly-queue/main/pr-7-' + base,
+    created_at: '2026-11-17T10:05:30Z' };
+  return { args, state, plan };
+}
+
+test('single same-tree queue candidate reuses the original full PR source proof', async () => {
+  const { args, plan, state } = openQueueFixture();
+  const evidence = await readReusableQueueEvidence(args);
+  assert.deepEqual(evidence.plan, plan);
+  assert.equal(evidence.receipt.sourceSha, sourceSha);
+  assert.equal(evidence.receipt.headSha, head);
+  assert.equal(evidence.receipt.baseSha, base);
+  assert.equal(evidence.receipt.tree, tree);
+  assert.equal(evidence.receipt.prNumber, 7);
+  assert.equal(evidence.receipt.runId, state.prRun.id);
+  // A cleared run association does not weaken the exact queue-ref, open-PR,
+  // repository, head, base and original plan identity checks.
+  state.prRun.pull_requests = [];
+  assert.equal((await readReusableQueueEvidence(args)).receipt.prNumber, 7);
+});
+
+test('queue proof rejects incomplete, stale, foreign or unverified PR evidence', async () => {
+  const mutations = [
+    ({ args }) => { args.currentRun.head_branch = 'gh-readonly-queue/main/pr-7-' + tree; },
+    ({ args }) => { args.currentRun.head_branch = 'gh-readonly-queue/main/pr-8-' + base; },
+    ({ args }) => { args.currentRun.created_at = '2026-11-17T10:04:59Z'; },
+    ({ state }) => { state.pr.base = { ...state.pr.base, sha: tree }; },
+    ({ state }) => { state.pr.head = { ...state.pr.head, sha: tree }; },
+    ({ state }) => { state.pr.head = { ...state.pr.head, repo: { id: 999 } }; },
+    ({ state }) => { state.pr.state = 'closed'; },
+    ({ state }) => { state.prRun.conclusion = 'failure'; },
+    ({ state }) => { state.prRun.run_attempt = 2; },
+    ({ state }) => { state.artifacts[0].expired = true; },
+    ({ state }) => { state.jobs.find(job => job.name === 'certification').steps[0].conclusion = 'skipped'; },
+    ({ state }) => { [...state.reports.values()][0].results[0].status = 'failed'; },
+    ({ args }) => { const git = args.git; args.git = command => command[0] === 'merge-base' ? tree : git(command); },
+    ({ args }) => { const git = args.git; args.git = command => command[1] === head + '^{tree}' ? base : git(command); },
+  ];
+  for (const mutate of mutations) {
+    const f = openQueueFixture();
+    mutate(f);
+    await assert.rejects(readReusableQueueEvidence(f.args), undefined, String(mutate));
+  }
+  await assert.rejects(readReusableQueueEvidence(openQueueFixture(['docs/README.md']).args), /Affected PR proof/u);
+});
+
+test('main can revalidate original PR evidence after an explicitly successful compact queue certification', async () => {
+  const { args, state } = fixture();
+  const queue = { ...state.prRun, id: 21, run_number: 21, head_sha: sourceSha, event: 'merge_group',
+    head_branch: 'gh-readonly-queue/main/pr-7-' + base, created_at: '2026-11-17T10:05:30Z' };
+  const cert = { ...status, name: 'certification', run_id: queue.id, run_attempt: 1, head_sha: sourceSha,
+    completed_at: '2026-11-17T10:05:50Z',
+    steps: [
+      { name: 'Certify every required exact-source matrix element', status: 'completed', conclusion: 'skipped' },
+      { name: 'Certify reused exact-tree queue proof', ...status },
+    ] };
+  const original = args.request;
+  const request = async endpoint => original(endpoint);
+  request.paginate = async (endpoint, params, key) => {
+    if (params?.event === 'merge_group') return [queue];
+    if (endpoint === 'actions/runs/21/jobs') return [cert];
+    return original.paginate(endpoint, params, key);
+  };
+  const options = { ...args, request, allowQueue: true };
+  assert.equal((await verifyReusableMainProof(options)).headSha, head);
+  cert.steps[0].conclusion = 'success';
+  await assert.rejects(verifyReusableMainProof(options), /Conflicting queue certification modes/u);
+  cert.steps[0].conclusion = 'skipped';
+  queue.created_at = '2026-11-17T10:04:59Z';
+  await assert.rejects(verifyReusableMainProof(options), /queue creation/u);
 });

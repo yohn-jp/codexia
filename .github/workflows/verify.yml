@@ -4,7 +4,7 @@ on:
   push:
     branches:
       - main
-  # GitHub Merge Queue candidates: exact group head, always fully verified.
+  # GitHub Merge Queue candidates: exact group head, full obligations; same-tree proof may replace execution.
   merge_group:
     types:
       - checks_requested
@@ -80,7 +80,7 @@ jobs:
         id: reuse
         # Repository configuration is a separate certification dimension from
         # source SHA. PR fixture evidence cannot certify a production config.
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && fromJSON(steps.select.outputs.plan).configurationIdentity == null
+        if: github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && fromJSON(steps.select.outputs.plan).configurationIdentity == null)
         env:
           GH_TOKEN: ${{ github.token }}
           CODEXIA_CI_PLAN_PATH: ${{ runner.temp }}/ci-plan/ci-plan.json
@@ -628,7 +628,13 @@ jobs:
           CODEXIA_CI_PLAN_PATH: ${{ runner.temp }}/ci-plan/ci-plan.json
         run: node scripts/ci/certification/certify.mjs
       - name: Certify reused merged PR proof
-        if: needs.plan.outputs.reuse == 'true'
+        if: needs.plan.outputs.reuse == 'true' && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODEXIA_REQUIRED_RESULTS: ${{ toJSON(needs) }}
+        run: node scripts/ci/certification/reuse-merged-pr.mjs certify
+      - name: Certify reused exact-tree queue proof
+        if: needs.plan.outputs.reuse == 'true' && github.event_name == 'merge_group'
         env:
           GH_TOKEN: ${{ github.token }}
           CODEXIA_REQUIRED_RESULTS: ${{ toJSON(needs) }}
