@@ -11,16 +11,24 @@ pin=f8f45f8f64a1c6d8df73019566d9bb81f6139b49
 [[ -z ${DOCKER_HOST:-} && -z ${DOCKER_CONTEXT:-} ]] || { echo 'Explicit Docker overrides are not supported' >&2; exit 1; }
 endpoint=$(docker context inspect --format '{{.Endpoints.docker.Host}}')
 [[ $endpoint == unix://* ]] || { echo 'Local Docker required' >&2; exit 1; }
-report=$(mktemp -d)
+[[ $image =~ @sha256:[a-f0-9]{64}$ ]] || { echo 'PostgreSQL image must be digest-pinned' >&2; exit 1; }
+if [[ -n ${CODEXIA_CI_REPORT_DIR:-} ]]; then
+  mkdir -p "$CODEXIA_CI_REPORT_DIR"
+  report=$(mktemp -d "$(cd "$CODEXIA_CI_REPORT_DIR" && pwd)/pgschema-comparison.XXXXXXXX")
+else
+  report=$(mktemp -d)
+fi
 container=''
 cleanup() {
+  rm -rf -- "$report/bin"
   if [[ -n $container ]]; then docker rm -fv "$container" >/dev/null; fi
 }
 trap cleanup EXIT
 echo "Comparison evidence: $report"
 mkdir "$report/bin"
 # Pin the exact evaluated source commit; module downloads are build-time only.
-GOBIN="$report/bin" CGO_ENABLED=0 go install "github.com/pgplex/pgschema@$pin"
+GOTOOLCHAIN=go1.24.7 GOWORK=off GOBIN="$report/bin" CGO_ENABLED=0 \
+  go install "github.com/pgplex/pgschema@$pin"
 go version -m "$report/bin/pgschema" > "$report/pgschema-build.txt"
 git -C "$root" rev-parse HEAD > "$report/source.txt"
 
@@ -43,16 +51,16 @@ plan() {
     --host /var/run/postgresql --port 5432 --db "$target" --user postgres --sslmode disable \
     --schema "$schema" --file "$file" --plan-host /var/run/postgresql --plan-port 5432 \
     --plan-db plan_db --plan-user postgres --plan-sslmode disable --output-json "/tmp/$name.json" \
-    >"$report/$name.log" 2>&1
+    >"$report/$name.log" 2>&1 || { cat "$report/$name.log" >&2; return 1; }
   docker cp "$container:/tmp/$name.json" "$report/$name.json"
-  node -e 'const p=require(process.argv[1]); if(!/^[a-f0-9]{64}$/.test(p.source_fingerprint?.hash ?? "")) throw Error("missing source fingerprint");' "$report/$name.json"
+  node -e 'const p=require(process.argv[1]); if(!/^[a-f0-9]{64}$/.test(p.source_fingerprint?.hash ?? "")) throw Error("missing source fingerprint"); console.log(JSON.stringify({plan:process.argv[2],groups:(p.groups??[]).length,steps:(p.groups??[]).flatMap(g=>g.steps??[]).length}));' "$report/$name.json" "$name"
 }
 apply() {
   local target=$1 schema=$2 name=$3
   docker exec -w /tmp "$container" /tmp/pgschema apply \
     --host /var/run/postgresql --port 5432 --db "$target" --user postgres --sslmode disable \
     --schema "$schema" --plan "/tmp/$name.json" --auto-approve --lock-timeout 5s \
-    >"$report/$name.apply.log" 2>&1
+    >"$report/$name.apply.log" 2>&1 || { cat "$report/$name.apply.log" >&2; return 1; }
 }
 no_diff() {
   node -e 'const p=require(process.argv[1]); if((p.groups ?? []).some(g=>g.steps?.some(s=>s.sql?.trim()))) throw Error("nonempty plan");' "$report/$1.json"
@@ -113,4 +121,5 @@ db candidate -c 'ALTER TABLE public.project ADD COLUMN comparison_drift text'
 if apply candidate public stale; then echo 'Stale plan unexpectedly applied' >&2; exit 1; fi
 grep -i 'schema fingerprint mismatch' "$report/stale.apply.log"
 [[ $(db candidate -Atc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='project' AND column_name='comparison_second'") == 0 ]]
+printf 'Baseline DDL ms: %s\nCandidate plan/apply ms: %s\n' "$(cat "$report/baseline-ms.txt")" "$(cat "$report/candidate-ms.txt")"
 echo "Comparison passed; evidence: $report"
