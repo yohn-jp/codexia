@@ -12,6 +12,7 @@ on:
       - deploy/ansible/backup-release.yml
       - deploy/systemd/**
       - deploy/ansible/restore-drill.yml
+      - deploy/ansible/requirements.txt
       - deploy/ansible/lifecycle.mjs
       - scripts/deployment/recovery/backup.test.mjs
       - scripts/deployment/recovery/recovery.test.mjs
@@ -28,6 +29,7 @@ on:
       - deploy/ansible/backup-release.yml
       - deploy/systemd/**
       - deploy/ansible/restore-drill.yml
+      - deploy/ansible/requirements.txt
       - deploy/ansible/lifecycle.mjs
       - scripts/deployment/recovery/backup.test.mjs
       - scripts/deployment/recovery/recovery.test.mjs
@@ -86,4 +88,7 @@ jobs:
           (cd deploy/backup && "$runtime/bin/python" -m unittest test_s3_probe.py test_s3_probe_tls_fixture.py -v)
       - name: Verify pinned S3-compatible transfer and isolated restore fixture
         if: steps.reuse.outputs.eligible != 'true'
-        run: bash deploy/backup/s3-fixture.sh
+        run: |
+          runtime="$RUNNER_TEMP/codexia-backup-ansible"
+          bash scripts/shared/python-env.sh create python3 "$runtime" -r deploy/ansible/requirements.txt
+          ANSIBLE_PLAYBOOK="$runtime/bin/ansible-playbook" bash deploy/backup/s3-fixture.sh
