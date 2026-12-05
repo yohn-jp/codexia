@@ -596,7 +596,8 @@ fi
 # The role verification task hides its SQL error (no_log); its name proves which read-only check refused.
 grep -q 'Verify app and administrator role attributes without changing database state' "$tmp/legacy-owner.log"
 test "$(fixture_admin_psql -X -qAt -U codexia_admin -d postgres -c "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='codexia'")" = codexia
-fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d postgres -c "ALTER DATABASE codexia OWNER TO codexia_owner" >/dev/null
+fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d postgres -c "ALTER DATABASE codexia OWNER TO codexia_owner; GRANT CONNECT ON DATABASE codexia TO codexia" >/dev/null
+# PostgreSQL rewrites the database ACL when ownership moves, so restoring the fixture re-grants the login its CONNECT right.
 apply_base > "$tmp/owner-restored.log" || { cat "$tmp/owner-restored.log"; exit 1; }
 
 # Killing the connection after CREATE ROLE but before the following statement
