@@ -317,10 +317,10 @@ STATEMENT: >>>
 | 認証・資格 | `cloudflare-session.mjs` | `cf auth login --device`、Account/Zone実観測、用途別の最小権限・有限期限Account API Token、検証、失効。OAuth内部資格の読取りと手動Token貼付は存在しない。終了時に発行した全Tokenを失効し、確認できないものは未知として報告する |
 | 実資源観測・import | `cloudflare-observer.mjs` | 読取専用のCloudflare観測。同定が複数・不明・別ownershipなら停止する。不在と観測失敗を区別する |
 | OpenTofu配布物 | `toolchain.mjs` | 固定版OpenTofuとProviderを供給検証して配置する。検証できない（BLOCKED）場合は使用しない |
-| 承認 | `approvals.mjs` | 承認は対象のdigestに拘束される。対話は表示したdigestの先頭8桁の入力、非対話は `--approve <gate>@<digest>` の完全一致だけで、包括承認はない |
-| 制御 | `session.mjs` | 環境確認 → Release検証 → 対象確認 → 実観測 → Plan提示 → 単一段階の承認 → エンジン実行 → 結果（`VERIFIED`・`FAILED`・`UNKNOWN`・`NOT_RUN`）と次の操作 |
+| 承認 | `approvals.mjs` | 承認は対象のdigestに拘束される。対話は表示した操作・対象・差分に対する明示肯定（digestは内部で拘束）、非対話は `--approve <gate>@<digest>` の完全一致だけで、包括承認はない |
+| 制御 | `session.mjs` | 環境確認 → Release検証 → 対象確認 → 実観測 → Plan提示 → 単一段階の承認 → エンジン実行 → 結果（`VERIFIED`・`FAILED`・`UNKNOWN`・`NOT_RUN`）と次の操作。対話では安全な再観測と次段階の独立承認を同一起動内で繰り返す |
 
-段階の承認は混用しない。R4の承認でR5を、R5の承認でR6を実行しない。各段階は新しい実観測から作った別のPlanとdigestで承認する。実行後に次の段階が観測されても自動で続行せず、運用者が再度起動する。R6は実際に観測したOwner登録済みの状態でのみ計画され、承認ウィンドウを伴う。**R4の実行順序（新規VMで成立する依存順・2026-12-03運用者承認済み）。** (1) host・secrets・base: Host設定、秘密、PostgreSQL 17、State用DB・role・暗号資格まで（公開connectorの検証だけを `codexia_connector_deferred` で後段へ送る。閉じた公開gateは従来どおりこの段で配置する）。(2) Cloudflare収束: State DBが存在する状態で、承認済みのCloudflare HCL（OpenTofu）。(3) connector: 承認済みStateのoutput（`tunnel_token`）だけを0600の一時ファイル経由でAnsible `connector` 段階へ渡し、固定版cloudflaredと正規unitを配置・起動し、readinessと公開経路を検証する。各段はhost lockの下で別取引とし、host lock → State lockの順を守る。host観測は (1) 完了時点で `topology.hostReadyExceptConnector` を示し、エンジンのR4は connector 以外が収束していればhost-config段を完了とみなす（R5以降はconnectorを含む `H=ready` を厳密に要求する）。中断後の再実行は実観測から始まり、収束済みの段（Ansible・Cloudflare）は再実行されない。
+段階の承認は混用しない。R4の承認でR5を、R5の承認でR6を実行しない。各段階は新しい実観測から作った別のPlanとdigestで承認する。対話runは段階の実行結果と後始末を確認して再観測し、次のPlanと独立承認へ進む。段階境界だけを理由に再起動・再認証を要求しない。Owner本人登録の引渡し、明示取消、阻害条件、資格期限切れ等の安全な境界では停止・再開する。非対話runの単一段階契約は維持する。R6は実際に観測したOwner登録済みの状態でのみ計画され、承認ウィンドウを伴う。**R4の実行順序（新規VMで成立する依存順・2026-12-03運用者承認済み）。** (1) host・secrets・base: Host設定、秘密、PostgreSQL 17、State用DB・role・暗号資格まで（公開connectorの検証だけを `codexia_connector_deferred` で後段へ送る。閉じた公開gateは従来どおりこの段で配置する）。(2) Cloudflare収束: State DBが存在する状態で、承認済みのCloudflare HCL（OpenTofu）。(3) connector: 承認済みStateのoutput（`tunnel_token`）だけを0600の一時ファイル経由でAnsible `connector` 段階へ渡し、固定版cloudflaredと正規unitを配置・起動し、readinessと公開経路を検証する。各段はhost lockの下で別取引とし、host lock → State lockの順を守る。host観測は (1) 完了時点で `topology.hostReadyExceptConnector` を示し、エンジンのR4は connector 以外が収束していればhost-config段を完了とみなす（R5以降はconnectorを含む `H=ready` を厳密に要求する）。中断後の再実行は実観測から始まり、収束済みの段（Ansible・Cloudflare）は再実行されない。
 
 **Cloudflare承認の拘束。** `cloudflare-adopt`（既存資源のState取込み）の承認は対象Account/Zoneとholdした時点のState・観測から導出した取込みリスト（アドレスとimport ID）のdigestに、`cloudflare-change`（apply）の承認は対象・観測した実資源・具体的な差分（秘密値は伏せる）を含む保存Planのdigest（`planDigest`）に拘束する。digestはhost lockの下で同じ保存Planから再計算し、承認時と異なれば何も適用せず停止する。digestはlock下の保存Planからしか得られないため、この2つの承認はhost lockを保持したまま問い合わせる（拒否・不一致では何も変更せずlockを解放する）。
 
@@ -378,11 +378,11 @@ flowchart TD
     P --> A["共通 Engine / host lock: Ansible host → secrets → base（pg State DB・role）"]
     A --> F["共通 Engine / host lock → State lock: 承認付き import / plan / apply"]
     F --> V["共通 Engine / host lock: Ansible connector・readiness・実観測"]
-    V --> W["再実行・再観測: R5 認定 Frontend 初回公開（別承認）"]
-    W --> G["再実行・再観測: R5 Owner 登録開始・暗号化 handoff（別承認）"]
+    V --> W["再観測: R5 認定 Frontend 初回公開（別承認）"]
+    W --> G["再観測: R5 Owner 登録開始・暗号化 handoff（別承認）"]
     G --> O["Owner 端末で復号・通常 HTTPS /console/setup: Passkey"]
     O --> P["再実行・再観測: R5 Owner 有効化の準備（A=unprepared。別承認）"]
-    P --> H["再実行・再観測: R6 Backend 有効化（別承認・承認ウィンドウ）"]
+    P --> H["再観測: R6 Backend 有効化（別承認・承認ウィンドウ）"]
     H --> X["ACTIVE: Backend + Console"]
     X --> B["Console 保全設定・独立復元受入"]
     B --> R["ACCEPTED"]
@@ -406,7 +406,7 @@ STATEMENT: >>>
 
 | コマンド | 意味 |
 | --- | --- |
-| `run` | 承認した単一段階を実行する。再実行は常に実観測から始まり、収束済みの段階をスキップする |
+| `run` | 対話では安全な停止境界まで段階ごとに再観測・別承認・実行を繰り返す。非対話では承認した単一段階を実行する。再実行は常に実観測から始まり、収束済みの段階をスキップする |
 | `plan` | 認定 Release 検証・実観測・Plan 提示まで。構成変更なし |
 | `doctor` | 読取りのみ。不足条件と次の操作を表示する |
 
@@ -474,6 +474,8 @@ SSH 上の対話端末（controlling TTY）を対話の入出力とする。TTY 
 
 保護操作は確認対象と差分を表示し、既定 No の明示肯定を取得した時だけ実行する。未選択・空入力・曖昧な入力・EOF・中断・タイムアウト・入力障害を承認に変換しない。承認は対象の digest に拘束され、包括承認はない。選択も正常に明示 submit された観測済み候補だけ受理し、終了時の既定値・未確定値では進めない。中断後に入力方式を切り替えて承認を再取得する等の暗黙の再試行を行わない。
 
+**選択と承認の操作契約:** 番号付き候補は表示した番号で、カーソル選択UIはカーソルと明示submitで選べるようにする。行入力の保護操作は `y/N` の明示肯定とし、Enterのみでは拒否する。候補番号は表示時の不変候補（対象context・ID・policy条件digestを含む）に内部で結び付ける。digestは人間の入力にせず、選択・承認直後および実際の変更直前に既存の照合経路で再検証する。候補やPlanが変化した場合は旧承認を無効化し、新しい内容を提示する。無効な番号・書式は具体的な入力例を示して同じ画面で再入力を受け付ける。空欄による取消、明示拒否、EOF、中断は再入力と区別し、安全停止する。入力誤りだけでセッションを終了したり、再認証させたりしない。正常な対話runに別個のdoctor/plan実行を必須にせず、run内の検査・Plan提示・承認を用いる。独立診断用のdoctor/planは維持する。
+
 入力は context（取消）と結合する。`TERM=dumb`、描画非対応端末等では開始前に行入力を選択する。これは同じ意味契約の表示・入力方式であり、第二の配備経路ではない。`NO_COLOR` が設定された環境では色を出さず、非対話出力に cursor 操作を出さない。全 mode で正常終了、拒否、Ctrl+C、SIGTERM、SIGHUP、SSH 切断、エラーの terminal mode・cursor 復元と 「配布・起動・コマンドの契約」節 の終了コードを維持する。端末復元のために provider operation を再実行しない。
 <<<
 
@@ -489,7 +491,7 @@ TITLE: 初回配備の順序と状態遷移
 [TEXT]
 MID: ca309a68012bf3a351ef72b4f3a2229e
 STATEMENT: >>>
-操作の前に read-only で対象を確定し、外部変更の直前に意図・対象・差分を提示する。安全に並列できる読取り以外は次の順序を守る。step の成功をログの文字列や Workflow 全体の緑色から推定しない。Bootstrap 内の step は配備 R 経路の第二定義ではなく、その入力準備と共通 Deployment Engine の呼出しである。各段階は新しい実観測から作った別の Plan と digest で承認し、R4 の承認で R5 を、R5 の承認で R6 を実行しない。実行後に次の段階が観測されても自動で続行せず、運用者が再度起動する。
+操作の前に read-only で対象を確定し、外部変更の直前に意図・対象・差分を提示する。安全に並列できる読取り以外は次の順序を守る。step の成功をログの文字列や Workflow 全体の緑色から推定しない。Bootstrap 内の step は配備 R 経路の第二定義ではなく、その入力準備と共通 Deployment Engine の呼出しである。各段階は新しい実観測から作った別の Plan と digest で承認し、R4 の承認で R5 を、R5 の承認で R6 を実行しない。対話runは段階の実行結果と後始末を確認して再観測し、次のPlanと独立承認へ進む。段階境界だけを理由に再起動・再認証を要求しない。Owner本人登録の引渡し、明示取消、阻害条件、資格期限切れ等の安全な境界では停止・再開する。非対話runの単一段階契約は維持する。
 
 | 順番 | 操作と入力 | 成功・次への条件 |
 | --- | --- | --- |
@@ -528,7 +530,7 @@ TITLE: 共通契約
 [TEXT]
 MID: 233b1ee57450a9b1ba4d2e4a9abd625f
 STATEMENT: >>>
-Device Authorization Grant では Bootstrap が VM から HTTPS で code を要求し、運用者が手元端末のブラウザーで provider の verification URL と短い user code を使って本人認証する。Bootstrap は interval/slow_down/expiry/denial を守る。**Device Flow には SSH ポート転送も VM 上のブラウザーも不要である。** ブラウザーを開けない VM で xdg-open 等の成功を要求しない。認証先の公式ドメイン、対象アカウント、意図する権限、期限を表示し、利用者の明示的な確認後に開始する。device_code、access/refresh token を表示・保存しない。短い user code の表示は当該 TTY のみに限定し、構造化ログには残さない。
+Device Authorization Grant では Bootstrap が VM から HTTPS で code を要求し、運用者が手元端末のブラウザーで provider の verification URL と短い user code を使って本人認証する。Bootstrap は interval/slow_down/expiry/denial を守る。**Device Flow には SSH ポート転送も VM 上のブラウザーも不要である。** ブラウザーを開けない VM で xdg-open 等の成功を要求しない。認証先の公式ドメイン、判明している対象、意図する権限、取得可能な期限を表示し、公式Device Flowを直接開始する。本人の認証・権限同意はproviderのブラウザーで行う。認証開始だけを対象とする独自承認、独自コード、digest入力を禁止する。Account API Token発行その他の実際の権限付与・変更に対する既存の独立承認は維持する。device_code、access/refresh token を表示・保存しない。短い user code の表示は当該 TTY のみに限定し、構造化ログには残さない。
 
 **必須:** 運用者の外部認証操作は手元端末のブラウザーでの本人認証・同意・必要な device code 入力だけとする。SSH ポートフォワーディング、別 SSH セッション、VM 側 OAuth callback listener、callback URL の転記、独自の認証ブローカー、公開 callback Worker/Tunnel、API Token の手動作成・貼付け、OAuth 内部資格の読取りは通常経路にも fallback にも採用しない。Cloudflare は公式 cf の Device Flow に限定する。GitHub による本人認証・対象発見は初回経路に含めない（「GitHub非依存の対象発見」節）。拒否・期限切れ・必要権限不足・非対応は阻害条件を提示し無変更または既存の記録済み状態で安全停止する。Owner 登録は別途通常 production origin のブラウザーで行う。
 <<<
@@ -653,7 +655,7 @@ R5 の既存 owner-setup grant と age 暗号化 handoff を利用し、Bootstra
 
 Owner の公開 age recipient を独立に確認して指定し、grant はその受信者宛に暗号化する。受信者は Plan 承認に拘束され、既存 owner-setup の暗号化 handoff と grant binding の実観測で完了を判定する。Bootstrap は暗号文のみを信頼済みの配送経路で Owner に渡す。Owner と運用者が同一の場合も VM 上での一時配送用秘密鍵生成、grant の復号・平文表示を許可しない。Owner は独立管理する受信者秘密鍵で自らの信頼済み端末上で復号し、通常 production origin のブラウザーで本人登録する。URL query、shell history、clipboard 自動転送、CI 出力への grant の混入は禁止する。
 
-受信者秘密鍵の喪失・grant 期限切れ・中断は、Owner 未登録を再確認して現行の承認済み reissue を使う。既存有効 grant の無断破棄・再発行を禁止する。独立 Owner recipient を利用すれば中断後も既存暗号文を復号できる。本人 Passkey 登録後の grant 無効化と clients の確定は既存認証・保護配備経路の責務であり、R5 の Bootstrap 実行は本人登録を待機しない。R6 の別実行では Owner 登録済みを実観測する。WebAuthn RP ID は通常 production origin のままであり、localhost や SSH callback を登録 origin に使わない。
+受信者秘密鍵の喪失・grant 期限切れ・中断は、Owner 未登録を再確認して現行の承認済み reissue を使う。既存有効 grant の無断破棄・再発行を禁止する。独立 Owner recipient を利用すれば中断後も既存暗号文を復号できる。本人 Passkey 登録後の grant 無効化と clients の確定は既存認証・保護配備経路の責務であり、R5 の Bootstrap 実行は本人登録を待機しない。本人登録後の再開では Owner 登録済みを実観測してR5有効化準備とR6へ進む。WebAuthn RP ID は通常 production origin のままであり、localhost や SSH callback を登録 origin に使わない。
 <<<
 
 [[/SECTION]]
@@ -702,15 +704,15 @@ STATEMENT: >>>
 | operation | 現行の起動 | 承認 |
 | --- | --- | --- |
 | 環境・状態の観測 | `doctor` / `plan`（変更なし） | 不要。`plan` は具体的差分の提示まで |
-| Cloudflare の採用・変更 | `run` の OpenTofu（`cloudflare-adopt`・`cloudflare-change`） | gate@digest（対象と保存 Plan の digest に拘束） |
-| R4 | `run`（host・secrets・base → Cloudflare 収束 → connector） | 別の gate@digest |
-| R5 Frontend | `run`（認定 Frontend archive の初回公開） | 別の gate@digest |
-| R5 Owner 登録開始 | `run`（grant の暗号化 handoff） | 別の gate@digest |
-| R5 Owner 有効化の準備 | 本人登録後の `run`（既存 prepare-activation。grant の再発行なし） | 別の gate@digest |
-| R6 | Owner 有効化の準備後（A=ready・B=absent の観測後）に `run` | 別の gate@digest・承認ウィンドウ |
-| 公開プロトコルの有効化 | R6 収束後の `run --enable-public-protocol`（`public_protocol_enabled=true` の OpenTofu 遷移。R5 以前は拒否） | 別の gate@digest（`public-protocol`） |
+| Cloudflare の採用・変更 | `run` の OpenTofu（`cloudflare-adopt`・`cloudflare-change`） | 操作ごとの明示肯定（対象と保存 Plan の digest に内部拘束） |
+| R4 | `run`（host・secrets・base → Cloudflare 収束 → connector） | 操作ごとの明示肯定 |
+| R5 Frontend | `run`（認定 Frontend archive の初回公開） | 操作ごとの明示肯定 |
+| R5 Owner 登録開始 | `run`（grant の暗号化 handoff） | 操作ごとの明示肯定 |
+| R5 Owner 有効化の準備 | 本人登録後に再開した `run`（既存 prepare-activation。grant の再発行なし） | 操作ごとの明示肯定 |
+| R6 | 同一対話run内のOwner有効化準備後（A=ready・B=absent の観測後）。非対話では別run | 操作ごとの明示肯定・承認ウィンドウ |
+| 公開プロトコルの有効化 | R6 収束後の `run --enable-public-protocol`（`public_protocol_enabled=true` の OpenTofu 遷移。R5 以前は拒否） | 操作ごとの明示肯定（`public-protocol`） |
 
-承認は対話では表示した digest の先頭 8 桁の入力、非対話では `--approve <gate>@<digest>` の完全一致だけで、包括承認はない。人間に approval phrase の転記を要求せず、preflight のみでは書込み承認にならない。DB 初期化の承認を既存データの破棄承認と混同しない。時刻枠は運用者が選択・承認した UTC start/end として明示し、無期限の window を設定しない。
+承認は対話では表示した操作・対象・差分に対する既定拒否の明示肯定（digestは内部で拘束）、非対話では `--approve <gate>@<digest>` の完全一致だけで、包括承認はない。人間に approval phrase やdigestの転記を要求せず、preflight のみでは書込み承認にならない。DB 初期化の承認を既存データの破棄承認と混同しない。時刻枠は運用者が選択・承認した UTC start/end として明示し、無期限の window を設定しない。
 
 dispatch 成功・単一コマンドの終了コードや Workflow conclusion=success だけを配備成功としない。結果は `VERIFIED` / `FAILED` / `UNKNOWN` / `NOT_RUN` と実観測で報告し、終了コードは 0（成功）、1（失敗）、2（要対応）、3（不明）、130（中断）とする。期待する実ジョブが実行されなかった場合は未実行と表示する。gate の期限切れ・取消し・失敗・候補変更・承認と実状態の不一致時は停止して原因を提示する。応答喪失は当該 operation の実観測を先に行い、自動で再送しない。秘密の作成結果を失った場合も他 token を無制限に作らない。
 
@@ -727,7 +729,7 @@ TITLE: 完了条件・継続配備・資格の片付け
 [TEXT]
 MID: b157c358c2d2c6fa212d953f4c2de679
 STATEMENT: >>>
-Bootstrap の初回実行は、通常 Frontend、登録専用 API、業務 API の拒否、Owner Setup Grant の安全な引き渡しまでを確認して終了する（R6 は別の承認・別の起動）。ACTIVE とは報告しない。本人登録・ログインは通常端末のブラウザーで行う。R6 とローカル R8 は別実行の Bootstrap から共通 Engine を起動し、後続 Actions は Bootstrap に依存せず同じ配備処理を起動する。
+Bootstrap の初回実行は、通常 Frontend、登録専用 API、業務 API の拒否、Owner Setup Grant の安全な引き渡しまでを確認して終了する（R6 は本人登録後の再観測と別の承認）。ACTIVE とは報告しない。本人登録・ログインは通常端末のブラウザーで行う。本人登録後の再開ではR5有効化準備とR6を別承認で実行する。ローカル R8 は別実行の Bootstrap から共通 Engine を起動し、後続 Actions は Bootstrap に依存せず同じ配備処理を起動する。
 
 R6 後に初回用 gate を解除し、通常配備設定は安全側に保つ。通常 R8 に必要な保全・独立復元の受入を満たさない限り、初回終了後の通常 push は有効にしない。中断時は変更した gate と State の現在状態を再観測し、安全に停止させるか未解決として報告する。既存の正当に稼働中の production 設定を無断で無効化しない。常設 R8 は [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, Update flow] と [LINK: DOC-DEPLOYMENT-BACKUP, Backup] の受入を証拠で確認した後の別途明示承認で有効にする。再度 `run` した際に既存 Owner を再生成せず、実観測に基づく lifecycle 判定に従う。ACCEPTED 等の R8 条件が成立する場合はローカル Bootstrap が認定候補と署名済み prior Release を検証し、新しい Plan と別承認の下で共通 Engine の通常互換更新を起動する。保全・独立復元が未受入または観測不明の場合は安全停止する。後続 Actions は同じ共通処理を起動し、ローカル Bootstrap に依存しない。どちらの経路でも暗黙の更新は行わない。
 
@@ -766,8 +768,8 @@ Node.js の標準 crypto/https、Cloudflare 公式 `cf`（固定版）、OpenTof
 | CLI-10 | 配備対象ごとに owner/repo ID、公開 origin、管理 hostname、Access app・credential、host pin、証跡と product image を一貫して分離。不適合契約・別 repo/用途の token・古い証拠・改名/移転・別 repo への書込みを拒否。管理 Access app が両用途 token を受理することと OS 利用者の鍵・権限の分離を独立に検証 | 単体・契約検査。実環境は Phase F |
 | CLI-12 | 設定 identity（公開 origin・管理 hostname・repo/owner ID）の片側欠落・不正・競合・稼働中変更拒否を確認。設定変更後の古い artifact/Preflight/証跡/キャッシュを拒否し、同一 SHA の新設定で既存経路による再認定が成立。旧 production.json の環境値・reader が残らない。Actions が読む `CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET` 等の供給は未解決 | 単体・`deployment-config`。Actions 入力は Phase F/R8 |
 | CLI-13 | 空 VM + 空 edge、空 VM + 既存 edge、旧構成、正常稼働、各中断/応答喪失を区別し、実観測に基づく plan と run が一致。ゲート循環なし、旧 writer/未知状態の無断公開・破壊なし。段階ごとの run で R5 暗号化 grant handoff まで実サービス受入、別途 R6/ACCEPTED を実証 | 単体。実受入は Phase F |
-| CLI-14 | Cloudflare の正常認証回数と再認証理由、URL/code/期限の独立表示・コピー、80/120/160 桁と既存狭幅、plan の具体的差分、独立診断継続、権限 catalogue 不一致の具体的理由を PTY/実 API fixture と実サービスで確認 | 表示の単体。実 PTY/実 API は Phase F |
-| CLI-11 | 「ターミナルUXと対話の責務」節 の対話・表示契約（技術非依存）を隔離した PTY/SSH で実証する。40/80 桁等の狭幅と resize、明暗・NO_COLOR・TERM=dumb/line mode、候補選択/取消/EOF/不正入力、既定 No、Ctrl+C/SIGTERM/SIGHUP/SSH 切断、terminal mode/cursor の復元、リダイレクト、制御文字注入、秘密・grant・code の秘匿と明示承認前の無変更を確認する。特定描画ライブラリの実ビルドは要求しない。描画 snapshot や模擬 HTTP だけで実端末を合格としない | 単体（一部）。実 PTY/SSH は Phase F。未実装項目は未実装と記録する |
+| CLI-14 | 公式Device Flow開始前の独自コード・承認入力が存在しないこと、正常な各対話起動でCloudflare認証は必要な場合に一度だけ（期限切れ・失効等の根拠ある再認証は理由を表示）、段階境界・入力誤りによる再認証がないこと、URL/code/期限の独立表示・コピー、80/120/160 桁と既存狭幅、plan の具体的差分、独立診断継続、権限 catalogue 不一致の具体的理由を PTY/実 API fixture と実サービスで確認 | 表示の単体。実 PTY/実 API は Phase F |
+| CLI-11 | 「ターミナルUXと対話の責務」節 の対話・表示契約（技術非依存）を隔離した PTY/SSH で実証する。40/80 桁等の狭幅と resize、明暗・NO_COLOR・TERM=dumb/line mode、番号による候補選択・無効番号の同一画面での再入力・取消/EOF/不正入力、既定 No と明示肯定による内部digest拘束・候補差し替え/Plan変更時の旧承認拒否、Ctrl+C/SIGTERM/SIGHUP/SSH 切断、terminal mode/cursor の復元、リダイレクト、制御文字注入、秘密・grant・code の秘匿と明示承認前の無変更を確認する。正常対話では一回のrunでR4からR5のOwner引渡しまで、本人登録後の一回のrunでR5有効化準備からR6までを実行できることを確認する。各段階の独立承認・拒否時の無変更・既存排他・資格後始末を維持する。実運用者がREADMEだけを参照して追加の口頭説明なしに操作を完了できることを実端末で確認する。特定描画ライブラリの実ビルドは要求しない。描画 snapshot や模擬 HTTP だけで実端末を合格としない | 単体（一部）。実 PTY/SSH は Phase F。未実装項目は未実装と記録する |
 
 本書は規範的な設計・受入契約であり、実装、実環境の設定、配備が完了したことを示すものではない。実装の受入は上記証拠をもって判定する。
 <<<
