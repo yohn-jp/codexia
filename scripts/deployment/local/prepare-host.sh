@@ -148,11 +148,28 @@ install_ansible() {
   [[ "${reported%%$'\n'*}" == "ansible-playbook [core 2.21.6]" ]] || die "Ansibleのversionが固定値と一致しない"
 }
 
+# The operator's checkout is owned by the operator, so root must not run Git on it (Git's ownership guard refuses, and
+# safe.directory must never be loosened). Read-only Git queries and bundle creation run as the checkout owner instead.
+operator_git() {
+  local owner
+  owner="$(stat -c %u "$repo_root")" || die "認定 checkout の所有者を確認できない"
+  if [[ "$owner" == 0 || "$(id -u)" != 0 ]]; then git -C "$repo_root" "$@"; else
+    sudo -u "#$owner" -H /usr/bin/env -i PATH=/usr/bin:/bin LANG=C.UTF-8 git -C "$repo_root" "$@"
+  fi
+}
+
+# The owner verifies the root-written bundle (the owner's Git cannot read stdin for incremental bundles). It only holds
+# the owner's own public source; the root-owned file and directory cannot be replaced by anyone else.
+verify_bundle() {
+  chmod 0755 "$1"; chmod 0644 "$1/source.bundle"
+  operator_git bundle verify "$1/source.bundle" >/dev/null
+}
+
 # Hand off the exact commit through a private bundle in the service account's home.
 # Never ask the service account to traverse the operator's potentially 0700 home.
 trusted_checkout_origin() {
   local origin
-  origin="$(git -C "$repo_root" remote get-url origin)" || die "認定 checkout の origin を確認できない"
+  origin="$(operator_git remote get-url origin)" || die "認定 checkout の origin を確認できない"
   repository_from_origin "$origin" >/dev/null
   printf '%s\n' "$origin"
 }
@@ -176,9 +193,9 @@ clone_from_certified_bundle() (
   origin="$(trusted_checkout_origin)"
   staging="$(mktemp -d /tmp/codexia-source.XXXXXX)"
   trap 'if [[ -n "$bundle" ]]; then sudo -u "$SERVICE_USER" -H rm -f -- "$bundle"; fi; rm -rf -- "$staging"' EXIT
-  git -C "$repo_root" bundle create "$staging/source.bundle" HEAD
-  git -C "$repo_root" bundle verify "$staging/source.bundle" >/dev/null
-  [[ "$(git -C "$repo_root" rev-parse --verify HEAD)" == "$head" ]] || die "認定sourceが引渡し中に変化した"
+  operator_git bundle create - HEAD > "$staging/source.bundle"
+  verify_bundle "$staging"
+  [[ "$(operator_git rev-parse --verify HEAD)" == "$head" ]] || die "認定sourceが引渡し中に変化した"
   bundle="$(sudo -u "$SERVICE_USER" -H mktemp "$(dirname "$target")/.codexia-source.XXXXXX")"
   sudo -u "$SERVICE_USER" -H tee "$bundle" < "$staging/source.bundle" >/dev/null
   sudo -u "$SERVICE_USER" -H git clone --quiet --no-hardlinks --no-checkout "$bundle" "$target"
@@ -196,9 +213,9 @@ update_from_certified_bundle() (
   base_head="$(sudo -u "$SERVICE_USER" -H git -C "$base" rev-parse --verify HEAD)"
   staging="$(mktemp -d /tmp/codexia-source.XXXXXX)"
   trap 'rm -rf -- "$staging"' EXIT
-  git -C "$repo_root" bundle create "$staging/source.bundle" HEAD "^$base_head"
-  git -C "$repo_root" bundle verify "$staging/source.bundle" >/dev/null
-  [[ "$(git -C "$repo_root" rev-parse --verify HEAD)" == "$head" ]] || die "認定sourceが更新引渡し中に変化した"
+  operator_git bundle create - HEAD "^$base_head" > "$staging/source.bundle"
+  verify_bundle "$staging"
+  [[ "$(operator_git rev-parse --verify HEAD)" == "$head" ]] || die "認定sourceが更新引渡し中に変化した"
   sudo -u "$SERVICE_USER" -H bash -c 'umask 077; set -o noclobber; cat > "$1"' _ "$bundle" < "$staging/source.bundle"
   sudo -u "$SERVICE_USER" -H git clone --quiet --local --no-hardlinks --no-checkout "$base" "$target"
   sudo -u "$SERVICE_USER" -H git -C "$target" fetch --quiet "$bundle" "$head"
@@ -252,8 +269,8 @@ install_checkout_locked() (
   staging=""
   preserve_staging=false
   trap 'if [[ -n "$staging" && -d "$staging" ]]; then if [[ "$preserve_staging" == true ]]; then printf "停止: 旧checkoutを保全した作業領域: %s\\n" "$staging" >&2; else sudo -u "$SERVICE_USER" -H rm -rf -- "$staging"; fi; fi' EXIT
-  head="$(git -C "$repo_root" rev-parse --verify HEAD)"
-  status="$(git -C "$repo_root" status --porcelain --untracked-files=all)" || die "運用者側 checkout の Git status を確認できない"
+  head="$(operator_git rev-parse --verify HEAD)"
+  status="$(operator_git status --porcelain --untracked-files=all)" || die "運用者側 checkout の Git status を確認できない"
   [[ -z "$status" ]] || die "元のチェックアウトに未コミット/未追跡の変更がある（認定sourceと一致しない）"
   if [[ -e "$target" ]]; then
     [[ ! -L "$target" && ! -L "$target/.git" && -d "$target/.git" ]] || die "既存 checkout が通常の Git 作業ツリーではない。変更しない"
@@ -315,9 +332,9 @@ install_checkout() {
 verify_run_sources() {
   local operator_head service_head operator_status service_status
   [[ -n "$SERVICE_HOME" ]] || die "サービスアカウントの HOME を確認できない。事前準備を先に実行する"
-  operator_head="$(git -C "$repo_root" rev-parse --verify HEAD)" || die "運用者側の認定sourceを確認できない"
+  operator_head="$(operator_git rev-parse --verify HEAD)" || die "運用者側の認定sourceを確認できない"
   [[ "$operator_head" =~ ^[0-9a-f]{40}$ ]] || die "運用者側のcommit SHAが不正"
-  operator_status="$(git -C "$repo_root" status --porcelain --untracked-files=all)" || die "運用者側のGit statusを確認できない。rootで実行しない"
+  operator_status="$(operator_git status --porcelain --untracked-files=all)" || die "運用者側のGit statusを確認できない。rootで実行しない"
   [[ -z "$operator_status" ]] || die "運用者側のチェックアウトが汚れている。rootで実行しない"
   service_head="$(sudo -u "$SERVICE_USER" -H git -C "$SERVICE_HOME/codexia" rev-parse --verify HEAD)" || die "codexia側の認定sourceを確認できない"
   [[ "$operator_head" == "$service_head" ]] || die "運用者側とcodexia側のcommitが異なる。rootで実行しない"

@@ -429,3 +429,38 @@ describe('R4 supervisor source binding', () => {
     }
   });
 });
+
+test('root reads an operator-owned checkout as its owner, never loosening Git ownership protection', { skip: process.getuid?.() !== 0 || !fs.existsSync('/usr/bin/sudo') }, () => {
+  const holder = fs.mkdtempSync(path.join(scratch, 'owned-'));
+  fs.chmodSync(scratch, 0o755);
+  fs.chmodSync(holder, 0o755);
+  const repository = path.join(holder, 'repo');
+  fs.mkdirSync(repository);
+  const gitEnv = { ...process.env, GIT_AUTHOR_NAME: 'fixture', GIT_AUTHOR_EMAIL: 'fixture@example.test',
+    GIT_COMMITTER_NAME: 'fixture', GIT_COMMITTER_EMAIL: 'fixture@example.test' };
+  const git = (...args) => spawnSync('git', args, { cwd: repository, env: gitEnv, encoding: 'utf8' });
+  assert.equal(git('init', '-q').status, 0);
+  assert.equal(git('remote', 'add', 'origin', 'https://github.com/owner/codexia.git').status, 0);
+  fs.writeFileSync(path.join(repository, 'source.txt'), 'certified source');
+  assert.equal(git('add', 'source.txt').status, 0);
+  assert.equal(git('commit', '-q', '-m', 'certified').status, 0);
+  const head = git('rev-parse', 'HEAD').stdout.trim();
+  const owner = 65534; // nobody: a non-root owner that exists on Ubuntu and Debian
+  assert.equal(spawnSync('chown', ['-R', String(owner), repository]).status, 0);
+  const plain = spawnSync('git', ['-C', repository, 'rev-parse', 'HEAD'], { encoding: 'utf8' });
+  assert.notEqual(plain.status, 0, 'precondition: plain root Git refuses the operator-owned checkout');
+  assert.match(plain.stderr, /dubious ownership/u);
+  const result = bash(`
+    repo_root=${JSON.stringify(repository)}
+    [[ "$(operator_git rev-parse --verify HEAD)" == ${JSON.stringify(head)} ]]
+    [[ -z "$(operator_git status --porcelain --untracked-files=all)" ]]
+    [[ "$(operator_git remote get-url origin)" == https://github.com/owner/codexia.git ]]
+    staging="$(mktemp -d)"
+    operator_git bundle create - HEAD > "$staging/source.bundle"
+    verify_bundle "$staging"
+    rm -rf "$staging"
+  `);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(spawnSync('git', ['config', '--system', '--get-all', 'safe.directory'], { encoding: 'utf8' }).stdout.includes(repository), false);
+  assert.equal(spawnSync('git', ['config', '--global', '--get-all', 'safe.directory'], { encoding: 'utf8' }).stdout.includes(repository), false);
+});
