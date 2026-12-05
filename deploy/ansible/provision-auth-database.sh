@@ -99,9 +99,10 @@ admin_psql(){
 application_schema(){
   podman run --rm --pull=missing --network codexia-data \
     --secret=codexia-postgres-app-password,type=mount,target=/run/secrets/app-password \
+    --secret=codexia-postgres-admin-password,type=mount,target=/run/secrets/admin-password \
     --entrypoint=node "$image" --input-type=module -e '
       import { readFileSync } from "node:fs";
-      import { initializeFreshPostgresSchema, inspectFreshPostgresSchema } from "@codexia/persistence-postgres";
+      import { initializeFreshPostgresSchema, inspectFreshPostgresSchema, reconcilePostgresPrivileges } from "@codexia/persistence-postgres";
       const identity = JSON.parse(readFileSync("/app/update-identity.json", "utf8"));
       if (identity.format !== "codexia-backend-identity/v1" || identity.profile !== "full") {
         throw new Error("Application initialization requires a packaged Full image");
@@ -111,7 +112,13 @@ application_schema(){
       const connection = `postgres://codexia:${password}@codexia-db:5432/codexia`;
       const [operation, fingerprint] = process.argv.slice(1);
       if (operation === "apply") {
-        const applied = await initializeFreshPostgresSchema(connection);
+        // Schema initialization is a protected administrator action: the administrator creates every
+        // object as the NOLOGIN owner, and the application login only receives DML afterwards.
+        const adminPassword = readFileSync("/run/secrets/admin-password", "utf8").trim();
+        if (!/^[a-fA-F0-9]{64}$/.test(adminPassword)) throw new Error("Database administrator secret is invalid");
+        const administrator = `postgres://codexia_admin:${adminPassword}@codexia-db:5432/codexia`;
+        const applied = await initializeFreshPostgresSchema(administrator, { ownerRole: "codexia_owner" });
+        await reconcilePostgresPrivileges(administrator, { ownerRole: "codexia_owner", applicationRole: "codexia" });
         console.log(applied.length ? "INITIALIZED_FRESH_SCHEMA" : "VERIFIED_EXACT_SCHEMA");
       } else {
         const observed = await inspectFreshPostgresSchema(connection);

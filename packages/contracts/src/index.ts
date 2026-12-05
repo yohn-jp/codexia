@@ -391,8 +391,17 @@ export interface CapabilityDefinition<T = unknown> {
   create(context: ModuleContext): Promise<T>;
   dispose?(value: T): Promise<void>;
 }
+/** Host-owned PostgreSQL storage for Speaker's applied rule gates and display evaluations. */
+export type SpeakerStateKind = 'evaluation' | 'rule-gate';
+export interface SpeakerStatePort {
+  /** `engineDigest` is the SHA-256 of the canonical engine identity; a missing row is not an error. */
+  get(kind: SpeakerStateKind, snapshot: SnapshotId, engineDigest: string): Promise<{ identity: unknown; value: unknown } | undefined>;
+  put(kind: SpeakerStateKind, snapshot: SnapshotId, engineDigest: string, identity: unknown, value: unknown): Promise<void>;
+}
 export interface ModuleContext {
   cacheDirectory: string;
+  /** Present only when the host provides durable Speaker state. There is no file fallback. */
+  speakerState?: SpeakerStatePort;
   signal: AbortSignal;
   acquireCapability<T>(id: string): Promise<{ value: T; release(): Promise<void> }>;
   /** Resolves this installed module's declared worker, with bounded supervised IPC. */

@@ -255,14 +255,13 @@ test("full OCI runs actual tokenizer, speaker, E5 and BGE lifecycle and survives
       "--env", "PORT=3000",
       "--env", "CODEXIA_PROFILE=full",
       "--env", "CODEXIA_DATA_DIR=/data",
-      "--env", "CODEXIA_USAGE_DIR=/history",
       "--env", "CODEXIA_MODEL_ACCEPTANCE_DIAGNOSTICS=1",
       "--env", "ARCADIA_TOKENIZER_BACKEND=auto",
       "--env", "HF_HUB_OFFLINE=1",
     ];
 
     await run(podman, [
-      "run", "--detach", "--name", customName, nodeUserNamespace, "--network", network, "--network-alias", "codexia-api",
+      "run", "--detach", "--name", customName, "--log-driver", "k8s-file", nodeUserNamespace, "--network", network, "--network-alias", "codexia-api",
       ...commonEnv, ...commonMounts, image,
       "node", "/app/p13-harness/model-oci-lifecycle.container.mjs", "lifecycle",
     ], { timeout: 30_000 });
@@ -276,7 +275,8 @@ test("full OCI runs actual tokenizer, speaker, E5 and BGE lifecycle and survives
       const state = await diagnostic(podman, ["inspect", "--format", "{{json .State}}", customName]);
       const runtime = await diagnostic(podman, ["inspect", "--format", "{{.Config.User}}|{{.HostConfig.UsernsMode}}|{{json .HostConfig.LogConfig}}", customName]);
       const ownership = await diagnostic("stat", ["-c", "%u:%g %a %n", dataDirectory, outputDirectory]);
-      const logs = await diagnostic(podman, ["logs", customName]);
+      // podman replays the container stderr on its own stderr; the failure message lives there.
+      const logs = await diagnostic("sh", ["-c", 'exec "$0" logs "$1" 2>&1', podman, customName]);
       let failure;
       try { failure = await readFile(join(outputDirectory, "failure.json"), "utf8"); }
       catch (error) { failure = "unavailable (" + (error?.code ?? "read-failed") + ")"; }

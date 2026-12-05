@@ -193,7 +193,64 @@ SELECT is((SELECT count(*)::integer FROM pg_catalog.pg_auth_members m
   WHERE r.rolname IN ('codexia', 'codexia_auth_runtime')), 0,
   'DBV-006 application and authentication logins have no inherited role memberships');
 SELECT is((SELECT pg_catalog.pg_get_userbyid(datdba) FROM pg_catalog.pg_database WHERE datname = current_database()),
-  'codexia', 'DBV-006 application role owns the application database');
+  'codexia_owner', 'DBV-006 the administrator-managed NOLOGIN owner, not the application login, owns the database');
+SELECT ok((SELECT NOT rolcanlogin AND NOT rolinherit AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls
+  FROM pg_catalog.pg_roles WHERE rolname = 'codexia_owner'),
+  'DBV-006 the owner role is NOLOGIN, NOINHERIT and has no cluster privilege');
+SELECT is((SELECT count(*)::integer FROM pg_catalog.pg_auth_members m
+  JOIN pg_catalog.pg_roles r ON r.oid IN (m.roleid, m.member) WHERE r.rolname = 'codexia_owner'), 0,
+  'DBV-006 the owner role has no role membership');
+SELECT ok(NOT pg_catalog.pg_has_role('codexia', 'codexia_owner', 'USAGE') AND NOT pg_catalog.pg_has_role('codexia', 'codexia_owner', 'MEMBER'),
+  'DBV-006 the application login cannot SET ROLE to the owner');
+SELECT is_empty($$SELECT n.nspname || '.' || c.relname FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname IN ('public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state')
+    AND c.relkind IN ('r', 'p', 'S', 'v', 'm') AND pg_catalog.pg_get_userbyid(c.relowner) <> 'codexia_owner'$$,
+  'DBV-006 every application relation is owned by the NOLOGIN owner');
+SELECT is_empty($$SELECT nspname FROM pg_catalog.pg_namespace
+  WHERE nspname IN ('codexia_job_history', 'codexia_activity', 'codexia_speaker_state') AND pg_catalog.pg_get_userbyid(nspowner) <> 'codexia_owner'$$,
+  'DBV-006 the three host-state schemas are owned by the NOLOGIN owner');
+SELECT ok(NOT has_database_privilege('codexia', current_database(), 'CREATE')
+  AND NOT has_schema_privilege('codexia', 'public', 'CREATE')
+  AND NOT has_schema_privilege('codexia', 'codexia_job_history', 'CREATE')
+  AND NOT has_schema_privilege('codexia', 'codexia_activity', 'CREATE')
+  AND NOT has_schema_privilege('codexia', 'codexia_speaker_state', 'CREATE'),
+  'DBV-006 the application login cannot run DDL in the database or any application schema');
+SELECT ok(has_table_privilege('codexia', 'codexia_job_history.job', 'INSERT')
+  AND has_table_privilege('codexia', 'codexia_activity.cursor', 'UPDATE')
+  AND has_table_privilege('codexia', 'codexia_speaker_state.rule_gate', 'DELETE')
+  AND has_table_privilege('codexia', 'public.project', 'UPDATE'),
+  'DBV-006 the application login holds the DML needed by every domain');
+SELECT ok(NOT has_table_privilege('codexia', 'public.document_revision', 'UPDATE')
+  AND NOT has_table_privilege('codexia', 'public.document_revision', 'DELETE')
+  AND has_table_privilege('codexia', 'public.document_revision', 'INSERT'),
+  'DBV-006 immutable Revisions are INSERT and SELECT only');
+SELECT ok(has_table_privilege('codexia', 'public.edit_operation', 'SELECT')
+  AND has_table_privilege('codexia', 'public.edit_operation', 'INSERT')
+  AND NOT has_table_privilege('codexia', 'public.edit_operation', 'UPDATE')
+  AND NOT has_table_privilege('codexia', 'public.edit_operation', 'DELETE'),
+  'DBV-006 confirmed edit receipts are INSERT and SELECT only for the application login');
+SELECT ok(has_table_privilege('codexia', 'public.codexia_schema_migrations', 'SELECT')
+  AND NOT has_table_privilege('codexia', 'public.codexia_schema_migrations', 'INSERT')
+  AND NOT has_table_privilege('codexia', 'public.codexia_schema_migrations', 'UPDATE')
+  AND NOT has_table_privilege('codexia', 'public.codexia_schema_migrations', 'DELETE'),
+  'DBV-006 the migration ledger is SELECT only for the application login');
+SELECT is_empty($$SELECT n.nspname || '.' || c.relname || ':' || p FROM pg_catalog.pg_class c
+  JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+  CROSS JOIN (VALUES ('TRUNCATE'), ('REFERENCES'), ('TRIGGER'), ('MAINTAIN')) AS privilege(p)
+  WHERE n.nspname IN ('public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state') AND c.relkind IN ('r', 'p')
+    AND (privilege.p <> 'MAINTAIN' OR current_setting('server_version_num')::integer >= 170000)
+    AND has_table_privilege('codexia', c.oid, privilege.p)$$,
+  'DBV-006 the application login has no TRUNCATE, REFERENCES, TRIGGER or MAINTAIN privilege and no grant option');
+SELECT is_empty($$SELECT n.nspname || '.' || c.relname FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname IN ('public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state') AND c.relkind IN ('r', 'p')
+    AND (has_table_privilege('codexia_auth_runtime', c.oid, 'SELECT')
+      OR EXISTS (SELECT FROM aclexplode(COALESCE(c.relacl, acldefault('r', c.relowner))) acl WHERE acl.grantee = 0))$$,
+  'DBV-006 authentication, backup and PUBLIC logins have no access to any application table');
+SELECT is_empty($$SELECT nspname FROM pg_catalog.pg_namespace
+  WHERE nspname IN ('public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state')
+    AND (has_schema_privilege('codexia_auth_runtime', oid, 'USAGE')
+      OR EXISTS (SELECT FROM aclexplode(COALESCE(nspacl, acldefault('n', nspowner))) acl WHERE acl.grantee = 0))$$,
+  'DBV-006 PUBLIC and the authentication runtime hold no schema privilege on the application domains');
 SELECT ok(has_schema_privilege('codexia_auth_runtime', 'codexia_auth', 'USAGE'),
   'DBV-006 authentication runtime can use its isolated schema');
 SELECT ok(NOT has_schema_privilege('codexia_auth_runtime', 'public', 'CREATE'),

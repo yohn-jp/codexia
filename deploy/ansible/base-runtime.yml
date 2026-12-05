@@ -73,10 +73,21 @@
       - item.stdout.split('|')[2] == ('true' if item.item.item == 'codexia-data' else 'false')
     fail_msg: Existing Codexia network differs from the canonical private network contract.
   loop: "{{ base_runtime_network_details.results }}"
+- name: Observe a retained pre-PostgreSQL history volume without mounting or changing it
+  ansible.builtin.command:
+    argv: [podman, volume, exists, codexia-history]
+  register: base_runtime_legacy_history
+  changed_when: false
+  failed_when: base_runtime_legacy_history.rc not in [0, 1]
+- name: Stop before any mutation when old history data remains
+  ansible.builtin.assert:
+    that:
+      - base_runtime_legacy_history.rc == 1
+    fail_msg: A retained codexia-history volume is unproven old data; no volume, database or service will be changed.
 - name: Observe fixed persistent volume identities before any runtime mutation
   ansible.builtin.command:
     argv: [podman, volume, exists, "{{ item }}"]
-  loop: [codexia-postgres, codexia-data, codexia-history]
+  loop: [codexia-postgres, codexia-data]
   register: base_runtime_volumes
   changed_when: false
   failed_when: base_runtime_volumes.rc not in [0, 1]
@@ -155,7 +166,6 @@
     - codexia-data.network
     - codexia-postgres.volume
     - codexia-data.volume
-    - codexia-history.volume
     - codexia-db.container
   register: base_runtime_existing_quadlets
 - name: Reject symlinked or special existing base Quadlets before mutation
@@ -172,7 +182,7 @@
       - not (base_runtime_existing_quadlets.results[item.index].stat.islnk | default(false))
     fail_msg: An existing base container must already have its generated Quadlet file.
   loop:
-    - {name: codexia-db, index: 5}
+    - {name: codexia-db, index: 4}
   when: base_runtime_db_container_presence.rc == 0
 - name: Reject any existing base Quadlet drift before mutation
   ansible.builtin.assert:
@@ -379,7 +389,6 @@
     - codexia-data.network
     - codexia-postgres.volume
     - codexia-data.volume
-    - codexia-history.volume
     - codexia-db.container
   register: base_runtime_quadlet_copies
 # The reviewed Quadlet files own the network and volume definitions.
@@ -555,7 +564,10 @@
       BEGIN;
       SELECT format('CREATE ROLE codexia LOGIN PASSWORD %L', :'app_password')
       WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'codexia') \gexec
-      ALTER DATABASE codexia OWNER TO codexia;
+      SELECT 'CREATE ROLE codexia_owner NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS'
+      WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'codexia_owner') \gexec
+      ALTER DATABASE codexia OWNER TO codexia_owner;
+      GRANT CONNECT ON DATABASE codexia TO codexia;
       COMMIT;
   environment:
     PGPASSWORD: "{{ base_runtime_admin_password }}"

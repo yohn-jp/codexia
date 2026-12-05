@@ -39,7 +39,7 @@ for name in codexia-postgres-admin-password codexia-postgres-app-password codexi
   rc=0; podman secret exists "$name" || rc=$?
   test "$rc" = 1
 done
-for name in codexia-postgres codexia-data codexia-history; do
+for name in codexia-postgres codexia-data; do
   rc=0; podman volume exists "$name" || rc=$?
   test "$rc" = 1
 done

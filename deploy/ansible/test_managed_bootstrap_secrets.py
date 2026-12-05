@@ -83,7 +83,7 @@ class ManagedSecretsTests(unittest.TestCase):
         self.assertEqual({k: self.store[k] for k in partial}, partial)
 
     def test_missing_live_credentials_or_durable_checkpoint_require_recovery(self):
-        self.resources.add(("volume", "codexia-history"))
+        self.resources.add(("volume", "codexia-data"))
         with self.assertRaisesRegex(ValueError, "requires independent recovery"):
             self.run_bootstrap()
         self.assertFalse(self.store)

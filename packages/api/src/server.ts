@@ -90,12 +90,14 @@ import {
   type ModuleRuntimeOptions,
   type WorkerJobLifecycleSnapshot,
 } from '@codexia/module-runtime';
-import { assertCurrentJobHistory, type JobEvent, JobHistoryError, JobHistoryStore } from './job-history-store.js';
+import { Pool } from 'pg';
+import { type JobEvent, JobHistoryError, JobHistoryStore } from './job-history-store.js';
 import { createNativeKnowledgeActions } from './native-knowledge-actions.js';
 import { generateOpenWorkZip, OPEN_WORK_EXPORT_GENERATE_MS, OPEN_WORK_EXPORT_SEND_MS, WorkArchiveError } from './open-work-export.js';
 import { handlePersistenceOperation } from './persistence-routes.js';
 import { compareProjectPageKeys, decodeProjectPageCursor, encodeProjectPageCursor } from './project-pagination.js';
 import { RecentActivityStore } from './recent-activity-store.js';
+import { createPostgresSpeakerState } from './speaker-state-store.js';
 
 // The installed protocol handler owns these endpoints and their wire schemas.
 const BETTER_AUTH_HTTP_ROUTES = [
@@ -184,6 +186,8 @@ export interface ApiServerOptions {
   persistence: Persistence;
   /** Set only by `start()` when it created the PostgreSQL pool itself. */
   closePersistenceOnShutdown?: boolean;
+  /** PostgreSQL handle for host job history; closed on shutdown only with `closePersistenceOnShutdown`. */
+  hostDatabase?: Pool;
   /** Close the API-owned Better Auth PostgreSQL pool, never a caller-owned test/runtime pool. */
   closeBetterAuthOnShutdown?: boolean;
   /** Optional standalone API-audience OAuth access tokens for the configured owner. */
@@ -202,8 +206,6 @@ export interface ApiServerOptions {
   runtime?: ModuleRuntime;
   /** Trusted profile composition; loaders remain lazy until their module is activated. */
   runtimeOptions?: Omit<ModuleRuntimeOptions, 'cacheDirectory'> & { cacheDirectory?: string };
-  /** Host-owned historical model usage, independent from Core's disposable cache. */
-  usageDirectory?: string;
   profile?: string;
 }
 
@@ -609,13 +611,6 @@ type ApiActionHost = Omit<ActionHostContext, 'propose'> & {
   propose(operations: ChangeOperation[], evidence?: ProposalEvidence[], proposalId?: string, signal?: AbortSignal): Promise<ChangeProposal>;
 };
 
-function resolveUsageDirectory(usageDirectory?: string): string {
-  const configured =
-    usageDirectory ?? readCodexiaEnvironment('USAGE_DIR') ?? process.env.CODEXIA_BUILD_USAGE_DIR ?? resolveDataPath('host-history');
-  if (!configured.trim()) throw new Error('Model usage history requires a non-empty usage directory');
-  return resolve(configured);
-}
-
 function resolveDataPath(child: string): string {
   return resolve(readCodexiaEnvironment('DATA_DIR') ?? process.env.CODEXIA_BUILD_DATA_DIR ?? './data', child);
 }
@@ -646,9 +641,9 @@ export function createServer(options: ApiServerOptions, profileStartup = false):
   const corsAllowedOrigins = normalizeCorsOrigins(options.corsAllowedOrigins);
   const staticDir = options.staticDir ?? resolve(process.cwd(), 'app/dist');
   const trustProxy = options.trustProxy ?? false;
-  const usageDirectory = resolveUsageDirectory(options.usageDirectory);
-  const jobHistory = new JobHistoryStore(usageDirectory);
-  const recentActivity = new RecentActivityStore(usageDirectory);
+  if (!options.hostDatabase) throw new Error('PostgreSQL host database is required for job history');
+  const jobHistory = new JobHistoryStore(options.hostDatabase);
+  const recentActivity = new RecentActivityStore(options.hostDatabase);
   const requestControllers = new Set<AbortController>();
   const asyncDomainJobControllers = new Set<AbortController>();
   const activeDomainJobIds = new Set<string>();
@@ -698,6 +693,7 @@ export function createServer(options: ApiServerOptions, profileStartup = false):
       ...(options.runtimeOptions ?? {}),
       hostCapabilities,
       capabilityProviders,
+      speakerState: createPostgresSpeakerState(options.hostDatabase),
       cacheDirectory:
         options.runtimeOptions?.cacheDirectory ?? readCodexiaEnvironment('MODULE_CACHE_DIR') ?? resolveDataPath('module-cache'),
     });
@@ -809,7 +805,10 @@ export function createServer(options: ApiServerOptions, profileStartup = false):
       try {
         if (options.closeBetterAuthOnShutdown) await options.betterAuth?.pool.end();
       } finally {
-        if (options.closePersistenceOnShutdown) await options.persistence?.close();
+        if (options.closePersistenceOnShutdown) {
+          await options.persistence?.close();
+          await options.hostDatabase?.end();
+        }
       }
     }
   });
@@ -3439,7 +3438,7 @@ async function postgresPersistenceOptions() {
     throw new Error('Codexia PostgreSQL is unavailable at startup', { cause: error });
   }
   startupMark('db_connected');
-  return { persistence, closePersistenceOnShutdown: true };
+  return { persistence, hostDatabase: new Pool({ connectionString }), closePersistenceOnShutdown: true };
 }
 
 async function loadProfileRuntimeOptions(profile: string): Promise<Omit<ModuleRuntimeOptions, 'cacheDirectory'>> {
@@ -3490,10 +3489,10 @@ async function loadProfileRuntimeOptions(profile: string): Promise<Omit<ModuleRu
 }
 
 async function startServer(options: ApiServerOptions, profileStartup = false): Promise<Server> {
-  const usageDirectory = resolveUsageDirectory(options.usageDirectory);
-  await assertCurrentJobHistory(usageDirectory);
+  if (!options.hostDatabase) throw new Error('PostgreSQL host database is required for job history');
+  await new JobHistoryStore(options.hostDatabase).recoverInterrupted();
   if (profileStartup) startupMark('history_verified');
-  const server = createServer({ ...options, usageDirectory }, profileStartup);
+  const server = createServer(options, profileStartup);
   if (profileStartup) startupMark('server_created');
   const host = process.env.HOST ?? '127.0.0.1';
   const port = parsePositivePort(process.env.PORT);

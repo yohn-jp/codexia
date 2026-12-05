@@ -67,10 +67,10 @@ backup_directory(){
 validate_artifact(){
   local dir="$1" file
   backup_directory "$dir" read
-  for file in database.dump.age history.tar.age manifest.age SHA256SUMS; do
+  for file in database.dump.age manifest.age SHA256SUMS; do
     [[ -f "$dir/$file" && ! -L "$dir/$file" ]] || die 'Backup artifact contains a missing or unsafe file'
   done
-  (cd "$dir" && sha256sum database.dump.age history.tar.age manifest.age | cmp - SHA256SUMS) || die 'Backup ciphertext checksum mismatch'
+  (cd "$dir" && sha256sum database.dump.age manifest.age | cmp - SHA256SUMS) || die 'Backup ciphertext checksum mismatch'
   sha256sum "$dir/SHA256SUMS" | cut -d' ' -f1
 }
 case "$operation" in
@@ -127,9 +127,9 @@ case "$operation" in
   *) die 'Unsupported backup operation';;
 esac
 
-# Canonical v2 fingerprint: application tables and Better Auth schema.
+# Canonical v3 fingerprint: PostgreSQL is the sole authority, so every application schema is covered.
 db_fingerprint(){
-  local schema_filter="n.nspname IN ('public','codexia_auth')" password
+  local schema_filter="n.nspname IN ('public','codexia_auth','codexia_job_history','codexia_activity','codexia_speaker_state')" password
   local -a query
   if (( $# == 0 )); then
     password="$(podman secret inspect --showsecret --format '{{.SecretData}}' codexia-postgres-admin-password)" ||
@@ -155,16 +155,6 @@ ORDER BY n.nspname, c.relname
 \gexec
 SQL
 }
-history_fingerprint(){
-  local volume="$1"
-  # The API image runs as node (UID/GID 1000) and creates /history/jobs with
-  # mode 0700 and its state file with mode 0600. Fingerprinting must run as
-  # that same least-privilege identity. pipefail ensures find, sort, or
-  # sha256sum failures cannot be hidden by a successful downstream command.
-  set -o pipefail
-  podman run --rm --network none --read-only --cap-drop all --security-opt no-new-privileges --user 1000:1000 --entrypoint /bin/bash \
-    -v "$volume:/history:ro" "$PG_IMAGE" -euo pipefail -c 'cd /history; find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum' | sha256sum | cut -d' ' -f1
-}
 require_quiesced(){
   local status=0 gate_state
   systemctl --user is-active --quiet codexia-api.service || status=$?
@@ -187,8 +177,7 @@ require_quiesced(){
 backup_artifact(){
   local destination="$1" recipient="$2" artifact_id="$3"
   require_quiesced
-  podman volume exists codexia-history || die 'History volume absent'
-  local staging final db_hash history_hash verified_db_hash verified_history_hash artifact_hash
+  local staging final db_hash verified_db_hash artifact_hash
   if [[ -z "$artifact_id" ]]; then
     artifact_id="codexia-$(date -u +%Y%m%dT%H%M%SZ)-$(cat /proc/sys/kernel/random/uuid)"
   fi
@@ -197,18 +186,14 @@ backup_artifact(){
   mkdir "$staging"
   trap 'rm -rf -- "$staging"' EXIT
   db_hash="$(db_fingerprint)" || die 'Could not retrieve database fingerprint'
-  history_hash="$(history_fingerprint codexia-history)" || die 'Could not retrieve history fingerprint'
   podman exec codexia-db sh -ec 'export PGPASSWORD="$(cat /run/secrets/admin-password)"; exec pg_dump -U codexia_admin -d codexia -Fc' |
     age -r "$recipient" -o "$staging/database.dump.age"
-  podman volume export codexia-history | age -r "$recipient" -o "$staging/history.tar.age"
-  # Recheck the stopped state and both logical fingerprints before publication.
+  # Recheck the stopped state and the logical fingerprint before publication.
   require_quiesced
   verified_db_hash="$(db_fingerprint)" || die 'Could not retrieve database fingerprint during backup verification'
-  verified_history_hash="$(history_fingerprint codexia-history)" || die 'Could not retrieve history fingerprint during backup verification'
   [[ "$verified_db_hash" == "$db_hash" ]] || die 'Database changed during backup'
-  [[ "$verified_history_hash" == "$history_hash" ]] || die 'History changed during backup'
-  printf 'codexia-backup/v2\n%s\n%s\n' "$db_hash" "$history_hash" | age -r "$recipient" -o "$staging/manifest.age"
-  (cd "$staging"; sha256sum database.dump.age history.tar.age manifest.age > SHA256SUMS)
+  printf 'codexia-backup/v3\n%s\n' "$db_hash" | age -r "$recipient" -o "$staging/manifest.age"
+  (cd "$staging"; sha256sum database.dump.age manifest.age > SHA256SUMS)
   artifact_hash="$(sha256sum "$staging/SHA256SUMS" | cut -d' ' -f1)"
   sync -f "$staging"
   [[ ! -e "$final" ]] || die 'Backup already exists'
@@ -250,8 +235,91 @@ SQL
     ')" || die 'Restored PostgreSQL migration ledger did not verify against the candidate'
   [[ "$actual" == "$ledger" ]] || die 'Restored PostgreSQL migration ledger differs from the reviewed candidate'
 }
+# Keep identical to packages/persistence-postgres/privileges/application-privileges.sql.
+reconcile_scratch_privileges(){
+  podman exec -i "$1" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d codexia >/dev/null <<'SQL'
+BEGIN;
+SELECT set_config('codexia.owner_role', 'codexia_owner', true), set_config('codexia.application_role', 'codexia', true);
+DO $$
+DECLARE
+  owner_name text := current_setting('codexia.owner_role');
+  application_name text := current_setting('codexia.application_role');
+  schema_name text;
+  object record;
+BEGIN
+  IF owner_name = application_name THEN
+    RAISE EXCEPTION 'owner and application roles must be distinct';
+  END IF;
+  IF NOT EXISTS (
+    SELECT FROM pg_roles
+    WHERE rolname = owner_name AND NOT rolcanlogin AND NOT rolsuper AND NOT rolcreaterole AND NOT rolcreatedb
+      AND NOT rolreplication AND NOT rolbypassrls AND NOT rolinherit
+  ) THEN
+    RAISE EXCEPTION 'owner role must be an unprivileged NOLOGIN NOINHERIT role';
+  END IF;
+  IF NOT EXISTS (
+    SELECT FROM pg_roles
+    WHERE rolname = application_name AND rolcanlogin AND NOT rolsuper AND NOT rolcreaterole AND NOT rolcreatedb
+      AND NOT rolreplication AND NOT rolbypassrls
+  ) THEN
+    RAISE EXCEPTION 'application role must be an unprivileged login';
+  END IF;
+  IF EXISTS (
+    SELECT FROM pg_auth_members m
+    JOIN pg_roles r ON r.oid IN (m.roleid, m.member)
+    WHERE r.rolname IN (owner_name, application_name)
+  ) THEN
+    RAISE EXCEPTION 'owner and application roles must not have role memberships';
+  END IF;
+
+  -- Database ownership belongs to the NOLOGIN owner, never to the runtime login.
+  EXECUTE format('ALTER DATABASE %I OWNER TO %I', current_database(), owner_name);
+  EXECUTE format('GRANT CONNECT ON DATABASE %I TO %I', current_database(), application_name);
+  EXECUTE format('REVOKE CREATE, TEMPORARY ON DATABASE %I FROM %I', current_database(), application_name);
+
+  FOREACH schema_name IN ARRAY ARRAY['public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state'] LOOP
+    -- A restored or previously application-owned schema converges to the owner role.
+    IF schema_name <> 'public' THEN
+      EXECUTE format('ALTER SCHEMA %I OWNER TO %I', schema_name, owner_name);
+    END IF;
+    FOR object IN
+      SELECT c.relname, c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = schema_name AND c.relkind IN ('r', 'p', 'S', 'v', 'm') AND c.relowner <> (SELECT oid FROM pg_roles WHERE rolname = owner_name)
+    LOOP
+      EXECUTE format('ALTER %s %I.%I OWNER TO %I',
+        CASE object.relkind WHEN 'S' THEN 'SEQUENCE' WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED VIEW' ELSE 'TABLE' END,
+        schema_name, object.relname, owner_name);
+    END LOOP;
+    FOR object IN
+      SELECT p.oid::regprocedure::text AS signature FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = schema_name AND p.prokind IN ('f', 'p') AND p.proowner <> (SELECT oid FROM pg_roles WHERE rolname = owner_name)
+        AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e')
+    LOOP
+      EXECUTE format('ALTER ROUTINE %s OWNER TO %I', object.signature, owner_name);
+    END LOOP;
+
+    EXECUTE format('REVOKE ALL ON SCHEMA %I FROM PUBLIC', schema_name);
+    EXECUTE format('REVOKE ALL ON SCHEMA %I FROM %I', schema_name, application_name);
+    EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', schema_name, application_name);
+    EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA %I FROM PUBLIC', schema_name);
+    EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA %I FROM %I', schema_name, application_name);
+    EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA %I TO %I', schema_name, application_name);
+  END LOOP;
+
+  -- The ledger is only compared by the runtime; immutable Revisions and confirmed edit receipts are append-only.
+  EXECUTE format('REVOKE ALL ON public.codexia_schema_migrations FROM %I', application_name);
+  EXECUTE format('GRANT SELECT ON public.codexia_schema_migrations TO %I', application_name);
+  EXECUTE format('REVOKE ALL ON public.document_revision FROM %I', application_name);
+  EXECUTE format('GRANT SELECT, INSERT ON public.document_revision TO %I', application_name);
+  EXECUTE format('REVOKE ALL ON public.edit_operation FROM %I', application_name);
+  EXECUTE format('GRANT SELECT, INSERT ON public.edit_operation TO %I', application_name);
+END
+$$;
+COMMIT;
+SQL
+}
 verify_drill_candidate_api(){
-  local candidate="$1" database="$2" history_volume="$3" api_name="$4"
+  local candidate="$1" database="$2" api_name="$3"
   local auth_password app_password oidc_secret=''
   local env_file ready=false actual_image database_id network_mode
   [[ "$candidate_api_ready" == true ]] || return 0
@@ -280,8 +348,7 @@ verify_drill_candidate_api(){
     'CODEXIA_PROFILE=full' \
     'HOST=0.0.0.0' \
     'PORT=3000' \
-    'CODEXIA_DATA_DIR=/data' \
-    'CODEXIA_USAGE_DIR=/history' >> "$env_file"
+    'CODEXIA_DATA_DIR=/data' >> "$env_file"
   if [[ -n "$oidc_secret" ]]; then
     printf '%s\n' "CODEXIA_OIDC_CLIENT_SECRET=$oidc_secret" >> "$env_file"
   fi
@@ -301,9 +368,6 @@ END $$;
 CREATE ROLE codexia_auth_runtime LOGIN PASSWORD :'auth_password';
 ALTER ROLE codexia LOGIN PASSWORD :'app_password';
 GRANT CONNECT ON DATABASE codexia TO codexia, codexia_auth_runtime;
-GRANT USAGE, CREATE ON SCHEMA public TO codexia;
-GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO codexia;
-GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO codexia;
 -- pg_restore --no-owner makes postgres the owner of the restored catalog.
 -- Rebind only this scratch auth schema and its objects to the normal runtime role.
 ALTER SCHEMA codexia_auth OWNER TO codexia_auth_runtime;
@@ -319,13 +383,16 @@ SQL
   then
     die 'Could not provision isolated candidate API database roles'
   fi
+  # pg_restore --no-owner leaves postgres as owner. Converge the restored catalog to the same
+  # NOLOGIN-owner model as production: the application login receives DML only.
+  reconcile_scratch_privileges "$database" || die 'Could not apply the production database ownership model to the isolated restore'
   assert_restore_resource_absent container "$api_name"
   api_created=true
   podman run -d --pull=never --name "$api_name" --label "$label=$suffix" \
     --network "container:$database" --read-only --tmpfs /tmp:rw,nosuid,nodev,noexec,size=64m \
     --tmpfs /data:rw,nosuid,nodev,noexec,size=64m,mode=1777 --cap-drop all --security-opt no-new-privileges \
     --volume "$api_runtime_dir/app-password:/run/secrets/app-password:ro" \
-    --volume "$history_volume:/history:rw,nocopy" --env-file "$env_file" "$candidate" >/dev/null ||
+    --env-file "$env_file" "$candidate" >/dev/null ||
     die 'Could not start the digest-pinned candidate API on the isolated restored database'
   actual_image="$(podman inspect --format '{{.Config.Image}}' "$api_name" 2>/dev/null || true)"
   [[ "$actual_image" == "$candidate" ]] || die 'Isolated candidate API image identity differs from the reviewed digest'
@@ -342,7 +409,7 @@ SQL
     fi
     sleep 1
   done
-  [[ "$ready" == true ]] || die 'Isolated candidate API readiness failed on the restored database and history'
+  [[ "$ready" == true ]] || die 'Isolated candidate API readiness failed on the restored database'
   podman exec "$api_name" node /app/node_modules/@codexia/api/dist/verify-auth-clients.js >/dev/null 2>&1 ||
     die 'Restored Better Auth schema or configured client catalog failed candidate verification'
 }
@@ -350,11 +417,9 @@ SQL
 case "${1:-}" in
   fingerprint-restored-target)
     require_quiesced
-    podman volume exists codexia-history || die 'Restored history volume absent'
     database_hash="$(db_fingerprint)" || die 'Could not fingerprint restored database'
-    history_hash="$(history_fingerprint codexia-history)" || die 'Could not fingerprint restored history'
     require_quiesced
-    printf '{"databaseFingerprint":"%s","historyFingerprint":"%s"}\n' "$database_hash" "$history_hash"
+    printf '{"databaseFingerprint":"%s"}\n' "$database_hash"
     ;;
   backup-locked)
     backup_directory "$2"
@@ -447,12 +512,12 @@ case "${1:-}" in
     artifact_hash="$(validate_artifact "$dir")"
     manifest="$(age -d -i "$3" "$dir/manifest.age")"
     mapfile -t fields <<< "$manifest"
-    [[ "${#fields[@]}" == 3 && "${fields[0]}" == codexia-backup/v2 && "${fields[1]}" =~ ^[0-9a-f]{64}$ && "${fields[2]}" =~ ^[0-9a-f]{64}$ ]] || die 'Invalid decrypted backup manifest'
+    [[ "${#fields[@]}" == 2 && "${fields[0]}" == codexia-backup/v3 && "${fields[1]}" =~ ^[0-9a-f]{64}$ ]] || die 'Invalid decrypted backup manifest'
     suffix="$(cat /proc/sys/kernel/random/uuid)"
-    db="codexia-restore-drill-$suffix"; data="$db-data"; history="$db-history"
+    db="codexia-restore-drill-$suffix"; data="$db-data"
     api_name="$db-api"; api_created=false; api_runtime_dir=''
     label="io.codexia.restore-drill"
-    db_created=false; data_created=false; history_created=false
+    db_created=false; data_created=false
     cleanup_restore_resources(){
       local failed=0 status actual_label resource created
       if [[ "$api_created" == true ]]; then
@@ -495,8 +560,8 @@ case "${1:-}" in
           printf '%s\n' 'Restore drill cleanup failed: isolated database container absence is unobservable' >&2; failed=1
         fi
       fi
-      for resource in "$data" "$history"; do
-        case "$resource" in "$data") created="$data_created";; "$history") created="$history_created";; esac
+      for resource in "$data"; do
+        created="$data_created"
         [[ "$created" == true ]] || continue
         status=0; podman volume exists "$resource" >/dev/null 2>&1 || status=$?
         if [[ "$status" == 0 ]]; then
@@ -531,13 +596,9 @@ case "${1:-}" in
     assert_restore_resource_absent container "$db"
     if [[ "$candidate_api_ready" == true ]]; then assert_restore_resource_absent container "$api_name"; fi
     assert_restore_resource_absent volume "$data"
-    assert_restore_resource_absent volume "$history"
     data_created=true
     podman volume create --label "$label=$suffix" "$data" >/dev/null
     [[ "$(podman volume inspect --format "{{index .Labels \"$label\"}}" "$data")" == "$suffix" ]] || die 'Could not verify isolated restore data volume'
-    history_created=true
-    podman volume create --label "$label=$suffix" "$history" >/dev/null
-    [[ "$(podman volume inspect --format "{{index .Labels \"$label\"}}" "$history")" == "$suffix" ]] || die 'Could not verify isolated restore history volume'
     db_created=true
     podman run -d --name "$db" --label "$label=$suffix" --network none --security-opt no-new-privileges \
       -e POSTGRES_DB=codexia -e POSTGRES_HOST_AUTH_METHOD=trust -v "$data:/var/lib/postgresql/data" "$PG_IMAGE" >/dev/null
@@ -551,31 +612,21 @@ case "${1:-}" in
       sleep 1
     done
     podman exec "$db" psql -X -qAt -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d codexia -c 'SELECT 1' >/dev/null || die 'Isolated DB not ready on final loopback listener'
-    podman exec "$db" psql -X -v ON_ERROR_STOP=1 -U postgres -d codexia -c 'CREATE ROLE codexia; CREATE ROLE codexia_admin;' >/dev/null
+    podman exec "$db" psql -X -v ON_ERROR_STOP=1 -U postgres -d codexia -c 'CREATE ROLE codexia; CREATE ROLE codexia_admin; CREATE ROLE codexia_owner NOLOGIN NOINHERIT;' >/dev/null
     age -d -i "$3" "$dir/database.dump.age" |
       podman exec -i "$db" pg_restore --exit-on-error --no-owner --no-privileges -U postgres -d codexia
-    age -d -i "$3" "$dir/history.tar.age" | podman volume import "$history" -
-    # Podman imports the archived entries into an already created mount root.
-    # Give only that disposable root the canonical API ownership and mode.
-    podman run --rm --pull=never --network none --read-only --user 0:0 \
-      --cap-drop all --cap-add CHOWN --cap-add FOWNER --security-opt no-new-privileges \
-      --entrypoint /bin/sh --volume "$history:/history:rw,nocopy" "$PG_IMAGE" \
-      -ec 'chmod 0700 /history; chown 1000:1000 /history'
     restored_database_hash="$(db_fingerprint "$db" postgres)" || die 'Could not retrieve restored database fingerprint'
-    restored_history_hash="$(history_fingerprint "$history")" || die 'Could not retrieve restored history fingerprint'
     [[ "$restored_database_hash" == "${fields[1]}" ]] || die 'Restored database logical fingerprint mismatch'
-    [[ "$restored_history_hash" == "${fields[2]}" ]] || die 'Restored history fingerprint mismatch'
     if [[ -n "$candidate" ]]; then
       verify_drill_candidate "$candidate" "$db" "$ledger"
-      verify_drill_candidate_api "$candidate" "$db" "$history" "$api_name"
+      verify_drill_candidate_api "$candidate" "$db" "$api_name"
     fi
     cleanup_restore_resources
     trap - EXIT
     [[ "$(validate_artifact "$dir")" == "$artifact_hash" ]] || die 'Backup artifact changed during the restore drill'
-    printf 'Isolated restore verified: database and history fingerprints match\n'
+    printf 'Isolated restore verified: database fingerprint matches\n'
     printf 'Verified checksum manifest sha256: %s\n' "$artifact_hash"
     printf 'Verified database logical sha256: %s\n' "${fields[1]}"
-    printf 'Verified history logical sha256: %s\n' "${fields[2]}"
     if [[ -n "$ledger" ]]; then printf 'Isolated candidate ledger verified: %s\n' "$ledger"; fi
     if [[ "$candidate_api_ready" == true ]]; then printf 'Isolated candidate API readiness verified\n'; fi
     ;;

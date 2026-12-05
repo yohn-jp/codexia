@@ -12,7 +12,6 @@ ContainerName=codexia-api
 Network=codexia.network
 Network=codexia-data.network
 Volume=codexia-data.volume:/data
-Volume=codexia-history.volume:/history
 Secret=codexia-postgres-app-password,type=mount,target=/run/secrets/app-password
 Secret=codexia-auth-database-url,type=env,target=CODEXIA_AUTH_DATABASE_URL
 Secret=codexia-auth-secret,type=env,target=CODEXIA_AUTH_SECRET
@@ -31,7 +30,6 @@ Environment=CODEXIA_PROFILE=CODEXIA_BACKEND_PROFILE
 Environment=HOST=0.0.0.0
 Environment=PORT=3000
 Environment=CODEXIA_DATA_DIR=/data
-Environment=CODEXIA_USAGE_DIR=/history
 ReadOnly=true
 Tmpfs=/tmp:rw,nosuid,nodev,noexec,size=144m
 NoNewPrivileges=true

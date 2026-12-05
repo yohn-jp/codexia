@@ -290,7 +290,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
   let runtime: ReturnType<typeof createBetterAuthRuntime> | undefined;
   let bootstrapPool: Pool | undefined;
   let bootstrap: ReturnType<typeof createBetterAuthBootstrap> | undefined;
-  let usageDirectory: string | undefined;
+  let hostDatabase: Pool | undefined;
   let domainPersistence: ApiServerOptions['persistence'] | undefined;
   let domainStore: CoreStore | undefined;
   try {
@@ -447,7 +447,6 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
       mcpClientIds,
       allowInsecureLoopbackForTests: true,
     };
-    usageDirectory = await mkdtemp(join(tmpdir(), 'codexia-auth-fixture-history-'));
     runtime = createBetterAuthRuntime(runtimeConfig);
     await (await runtime.auth.$context).runMigrations();
 
@@ -466,13 +465,15 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
     }
 
     const makeApi = (): Server => {
+      // Lazy pool: stub-persistence fixtures never open a connection unless a job route is used.
+      hostDatabase ??= new Pool({ connectionString: options.databaseUrl ?? process.env.CODEXIA_TEST_DATABASE_URL });
       const server = (options.createApiServer ?? createServer)({
         profile: 'core',
         ...options.appProfile,
         store: options.domain?.store ?? domainStore ?? coreStoreForAuthFixture(),
         persistence: options.domain?.persistence ?? domainPersistence ?? persistenceForAuthFixture(),
         staticDir: options.staticDirectory ?? process.cwd(),
-        usageDirectory: usageDirectory!,
+        hostDatabase,
         betterAuth: runtime!,
         ...(options.includeMcp ? { trustProxy: true } : {}),
         oauthOwner: {
@@ -806,8 +807,8 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
           if (idpServer) await observeFixtureClose('idp', () => close(idpServer!));
           if (runtime) await observeFixtureClose('auth-pool', () => runtime!.pool.end());
           if (domainPersistence) await observeFixtureClose('domain-persistence', () => domainPersistence!.close());
+          if (hostDatabase) await observeFixtureClose('host-database', () => hostDatabase!.end());
           if (bootstrapPool) await observeFixtureClose('bootstrap-pool', () => bootstrapPool!.end());
-          if (usageDirectory) await observeFixtureClose('usage-directory', () => rm(usageDirectory!, { recursive: true, force: true }));
           if (tlsDirectory) await observeFixtureClose('tls-directory', () => rm(tlsDirectory!, { recursive: true, force: true }));
         } finally {
           restoreFixtureDns?.();
@@ -824,8 +825,8 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
     if (idpServer) await close(idpServer).catch(() => undefined);
     if (runtime) await runtime.pool.end().catch(() => undefined);
     if (domainPersistence) await domainPersistence.close().catch(() => undefined);
+    if (hostDatabase) await hostDatabase.end().catch(() => undefined);
     if (bootstrapPool) await bootstrapPool.end().catch(() => undefined);
-    if (usageDirectory) await rm(usageDirectory, { recursive: true, force: true }).catch(() => undefined);
     if (tlsDirectory) await rm(tlsDirectory, { recursive: true, force: true }).catch(() => undefined);
     restoreFixtureDns?.();
     restoreFixtureTls?.();

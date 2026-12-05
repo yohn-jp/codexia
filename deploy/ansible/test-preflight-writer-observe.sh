@@ -60,11 +60,11 @@ cat > "$scratch/bin/podman" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
   'info --format '*Rootless*) printf 'true\n';;
-  'ps --no-trunc --filter name=codexia-api --format '*|'ps --no-trunc --filter volume=codexia-history --format '*)
+  'ps --no-trunc --filter name=codexia-api --format '*|'ps --no-trunc --filter volume=codexia-data --format '*)
     printf '%s\n' "$TEST_WRITER_ID"
     if [[ "${TEST_EXTRA_WRITER:-false}" == true ]]; then printf '%064d\n' 2; fi;;
   'inspect --type container --format '*Mounts*codexia-api)
-    printf '%s\n' '[{"Type":"volume","Name":"codexia-data","Destination":"/data","RW":true},{"Type":"volume","Name":"codexia-history","Destination":"/history","RW":true}]';;
+    printf '%s\n' '[{"Type":"volume","Name":"codexia-data","Destination":"/data","RW":true}]';;
   'inspect --type container --format '*Mounts*codexia-db)
     printf '%s\n' '[{"Type":"volume","Name":"codexia-postgres","Destination":"/var/lib/postgresql/data","RW":true}]';;
   'inspect --type container --format '*codexia-api)

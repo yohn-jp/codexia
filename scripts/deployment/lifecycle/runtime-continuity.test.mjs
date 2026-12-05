@@ -15,7 +15,6 @@ function snapshot(changes = {}) {
     volumes: {
       postgres: { name: 'pg', mountpoint: '/pg', createdAt: 'pg-created' },
       data: { name: 'data', mountpoint: '/data', createdAt: 'data-created' },
-      history: { name: 'history', mountpoint: '/history', createdAt: 'history-created' },
     },
     apiWriterCount: 1, databaseSentinel: 'preserved', ...changes,
   };

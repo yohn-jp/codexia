@@ -82,7 +82,7 @@
 - name: Require encrypted artifact fingerprints to match the isolated restore
   ansible.builtin.assert:
     that:
-      - "'Isolated restore verified: database and history fingerprints match' in codexia_restore_drill_result.stdout_lines"
+      - "'Isolated restore verified: database fingerprint matches' in codexia_restore_drill_result.stdout_lines"
       - codexia_restore_candidate_image is not defined or 'Isolated candidate API readiness verified' in codexia_restore_drill_result.stdout_lines
     fail_msg: Isolated restore verification failed; production storage was not used.
   delegate_to: localhost

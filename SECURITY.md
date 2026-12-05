@@ -24,4 +24,4 @@ PostgreSQL is the canonical store for projects, documents, immutable revisions, 
 
 Browser drafts are local recovery copies and may contain private text. They remain on the browser after logout; use a trusted browser profile and clear it deliberately when retiring the device. Private browsing, storage limits or clearing site data can prevent recovery. The UI reports inability to store a draft; save or copy the text before leaving.
 
-Keep PostgreSQL backups and the private `/history` volume, which holds usage and job history. `/data` contains derived module caches and can be rebuilt. The API can import existing manuscript data through the explicit migration workflow; it does not read or publish a Git repository during normal operation.
+Keep PostgreSQL backups: job history, recent activity and Speaker state are PostgreSQL rows inside the same backup. `/data` contains derived module caches and can be rebuilt. The API can import existing manuscript data through the explicit migration workflow; it does not read or publish a Git repository during normal operation.

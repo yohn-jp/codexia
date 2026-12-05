@@ -406,7 +406,7 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
   let apiFixture: HttpFixture | undefined;
   let bootstrapRuntime: ReturnType<typeof createBetterAuthRuntime> | undefined;
   let authorApiServer: HttpServer | undefined;
-  let authorApiUsageDirectory: string | undefined;
+  let authorApiHostDatabase: Pool | undefined;
   let browser: Browser | undefined;
   const contexts: BrowserContext[] = [];
 
@@ -414,12 +414,14 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
     for (const context of contexts) await context.close().catch(() => undefined);
     if (browser) await browser.close().catch(() => undefined);
     if (authorApiServer) await close(authorApiServer).catch(() => undefined);
-    if (authorApiUsageDirectory) await rm(authorApiUsageDirectory, { recursive: true, force: true }).catch(() => undefined);
+    if (authorApiHostDatabase) await authorApiHostDatabase.end().catch(() => undefined);
     if (bootstrapRuntime) await bootstrapRuntime.pool.end().catch(() => undefined);
     if (apiFixture) await apiFixture.close().catch(() => undefined);
     if (runtime) await runtime.pool.end().catch(() => undefined);
     if (adminPool) {
       await adminPool.query('DROP SCHEMA IF EXISTS codexia_auth CASCADE').catch(() => undefined);
+      for (const schema of ['codexia_job_history', 'codexia_activity', 'codexia_speaker_state'])
+        await adminPool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`).catch(() => undefined);
       if (createdAuthRole) await adminPool.query(`DROP ROLE IF EXISTS ${authRuntimeRole}`).catch(() => undefined);
       await adminPool.end().catch(() => undefined);
     }
@@ -431,6 +433,11 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
   const rolePassword = randomBytes(32).toString('base64url');
   adminPool = new Pool({ connectionString: databaseUrl });
   await adminPool.query('DROP SCHEMA IF EXISTS codexia_auth CASCADE');
+  // The author API uses a stub manuscript store here but a real host job history schema.
+  for (const schema of ['codexia_job_history', 'codexia_activity', 'codexia_speaker_state'])
+    await adminPool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+  for (const migration of ['0004-job-history.sql', '0005-activity.sql', '0006-speaker-state.sql'])
+    await adminPool.query(await readFile(new URL(`../../persistence-postgres/migrations/${migration}`, import.meta.url), 'utf8'));
   const roleExists = await adminPool.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [authRuntimeRole]);
   assert.equal(roleExists.rowCount, 0, 'the dedicated acceptance PostgreSQL cluster must not already use codexia_auth_runtime');
   await adminPool.query(`CREATE ROLE ${authRuntimeRole} LOGIN PASSWORD '${rolePassword}' NOSUPERUSER NOCREATEDB NOCREATEROLE`);
@@ -777,7 +784,6 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
   assert.ok(tokens.access_token);
   assert.ok(tokens.refresh_token);
 
-  authorApiUsageDirectory = await mkdtemp(join(tmpdir(), 'codexia-passkey-owner-api-'));
   const testStore = {
     async createProject({ title }: { title: string }) {
       return { id: 'fixture-project', title, version: 1 };
@@ -799,12 +805,13 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
       });
     },
   } as unknown as ApiServerOptions['persistence'];
+  authorApiHostDatabase = new Pool({ connectionString: process.env.CODEXIA_AUTH_TEST_DATABASE_URL });
   authorApiServer = createApiServer({
     profile: 'core',
     store: testStore,
     persistence: testPersistence,
     staticDir: process.cwd(),
-    usageDirectory: authorApiUsageDirectory,
+    hostDatabase: authorApiHostDatabase,
     betterAuth: oauthRuntime,
     oauthOwner: {
       issuer: oauthRuntime.issuer,

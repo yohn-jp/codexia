@@ -87,7 +87,7 @@ def require_fresh(home, missing, installing):
     residues += [home / ".config/codexia-auth/runtime.env", home / ".config/containers/systemd/codexia-api.container",
                  home / ".config/containers/systemd/default.target.wants/codexia-api.service"]
     require(not any(os.path.lexists(path) for path in residues)
-            and not any(exists("volume", name) for name in ("codexia-postgres", "codexia-data", "codexia-history"))
+            and not any(exists("volume", name) for name in ("codexia-postgres", "codexia-data"))
             and not any(exists("container", name) for name in ("codexia-db", "codexia-api")),
             "Data, runtime or installation state with missing credentials requires independent recovery")
 
