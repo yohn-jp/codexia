@@ -425,7 +425,7 @@ describe('Device Flow notice that never arrives', () => {
   });
   it('reports output without a notice and an unrecognized format, and stays silent once the notice is shown', async () => {
     assert.equal((await stalls(['Starting OAuth login flow...\n']))[0].kind, 'NO_NOTICE');
-    assert.equal((await stalls(['To authorize cf, please visit:\n\n  https://dash.cloudflare.com/oauth2/device\n\nenter code ABCD-EFGH\n']))[0].kind, 'FORMAT_UNRECOGNIZED');
+    assert.equal((await stalls(['To authorize cf, please visit:\n\n  https://dash.cloudflare.com/oauth2/device\n\nenter code ABCD-EFGH\n']))[0].kind, 'TEXT_MISMATCH');
     const { runChild } = await import('./cf-runtime.mjs');
     const seen = [];
     const controller = new AbortController();
@@ -436,5 +436,24 @@ describe('Device Flow notice that never arrives', () => {
     controller.abort();
     await done;
     assert.deepEqual(seen, ['device']);
+  });
+});
+
+describe('Device Flow field validation', () => {
+  const notice = (code, expires = '5 minutes') => `To authorize cf, please visit:\n\n  https://dash.cloudflare.com/oauth2/device\n\nand enter the code:\n\n  ${code}\n\nYou have ${expires} to approve this request.\n`;
+  it('accepts the code in the shapes an OAuth device code can take, but never control characters or markup', async () => {
+    const { parseDeviceFlowNotice } = await import('./cf-runtime.mjs');
+    for (const code of ['ABCD-EFGH', 'abcd-efgh', 'AbCd1234', 'ABCD EFGH', 'WDJB_MJHT']) assert.equal(parseDeviceFlowNotice(notice(code))?.code, code, code);
+    for (const code of ['AB', 'ABCD-<b>EFGH', 'ABCD\x1b[2JEFGH', 'ABCD;rm -rf', 'A'.repeat(40)]) assert.equal(parseDeviceFlowNotice(notice(code)), null, code);
+  });
+  it('names the field that failed without reporting the code', async () => {
+    const { diagnoseDeviceFlowOutput } = await import('./cf-runtime.mjs');
+    const code = diagnoseDeviceFlowOutput(notice('AB!CD-1234'));
+    assert.equal(code.kind, 'CODE_REJECTED');
+    assert.match(code.detail, /コード長 10/u);
+    assert.doesNotMatch(JSON.stringify(code), /AB!CD|1234/u);
+    assert.equal(diagnoseDeviceFlowOutput(notice('ABCD-EFGH', '5 mins')).kind, 'EXPIRY_REJECTED');
+    assert.equal(diagnoseDeviceFlowOutput('To authorize cf, please visit:\n\n  https://dash.cloudflare.com/oauth2/device\n').kind, 'TEXT_MISMATCH');
+    assert.equal(diagnoseDeviceFlowOutput(notice('ABCD-EFGH')).kind, 'FORMAT_UNRECOGNIZED');
   });
 });
