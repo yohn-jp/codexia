@@ -19,9 +19,15 @@ IFS=: read -r username _ account_uid account_gid _ service_home _ <<<"$account"
   printf 'サービスアカウントのOS情報が契約と一致しません。\n' >&2
   exit 2
 }
-export HOME="$service_home" USER="$username" LOGNAME="$username"
-export XDG_RUNTIME_DIR="/run/user/$expected_uid"
-export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
-export PATH=/usr/local/bin:/usr/bin:/bin
-unset GH_TOKEN GITHUB_TOKEN CLOUDFLARE_API_TOKEN TF_VAR_cloudflare_api_token
-exec /usr/local/bin/node "$repo_root/scripts/deployment/local/bootstrap.mjs" "$@"
+terminal_type="${TERM:-dumb}"
+[[ "$terminal_type" =~ ^[A-Za-z0-9._+-]{1,64}$ ]] || terminal_type=dumb
+color_terminal="${COLORTERM:-}"
+[[ "$color_terminal" =~ ^[A-Za-z0-9._+-]{1,64}$ ]] || color_terminal=
+no_color=""
+[[ -z "${NO_COLOR+x}" ]] || no_color=1
+environment=("HOME=$service_home" "USER=$username" "LOGNAME=$username" \
+  "XDG_RUNTIME_DIR=/run/user/$expected_uid" "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$expected_uid/bus" \
+  PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 "TERM=$terminal_type" "COLORTERM=$color_terminal")
+[[ -z "$no_color" ]] || environment+=(NO_COLOR=1)
+exec /usr/bin/env -i "${environment[@]}" \
+  /usr/local/bin/node "$repo_root/scripts/deployment/local/bootstrap.mjs" "$@"

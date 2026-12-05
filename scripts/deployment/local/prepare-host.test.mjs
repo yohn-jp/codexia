@@ -44,11 +44,12 @@ describe('pinned pre-start inputs agree with the repository contracts', () => {
     const core = /^ansible-core==(\S+)$/mu.exec(fs.readFileSync(path.join(repositoryRoot, 'deploy/ansible/requirements.txt'), 'utf8'))[1];
     assert.match(source, new RegExp(`ansible-playbook \\[core ${core.replaceAll('.', '\\.')}\\]`, 'u'));
   });
-  test('the service account constants equal the product contract', () => {
+  test('service account numeric identity is read from the product contract and HOME from passwd', () => {
     const contract = JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'deploy/product-contract.json'), 'utf8'));
-    assert.equal(contract.serviceUid, 1001);
-    assert.equal(contract.serviceGid, 1001);
-    assert.match(source, /readonly SERVICE_USER=codexia SERVICE_ID=1001 SERVICE_HOME=\/home\/codexia/u);
+    assert.match(source, /product-contract\.json/u);
+    assert.match(source, /SERVICE_HOME="\$home"/u);
+    assert.doesNotMatch(source, /SERVICE_ID=1001|SERVICE_GID=1001|SERVICE_HOME=\/home\/codexia/u);
+    assert.ok(contract.serviceUid > 0 && contract.serviceGid > 0);
     assert.match(source, /bootstrap-launcher\.sh/u);
   });
   test('the script is syntactically valid, executable and never touches SSH, firewall or existing units', () => {
@@ -124,11 +125,13 @@ describe('service account: created only when absent and approved, never adopted 
     const entries = { 'passwd:1001': passwd.uid, 'passwd:codexia': passwd.name, 'group:1001': group.gid, 'group:codexia': group.name };
     const cases = Object.entries(entries).map(([key, value]) => `${key}) ${value ? `printf '%s\\n' ${JSON.stringify(value)}; return 0` : 'return 2'} ;;`).join('\n');
     return bash(`
+      created=false
       getent() { case "$1:$2" in
+        passwd:codexia) if [[ "$created" == true ]]; then printf '%s\\n' 'codexia:x:1001:1001:Codexia:/home/codexia:/bin/bash'; return 0; fi; ${passwd.name ? `printf '%s\\n' ${JSON.stringify(passwd.name)}; return 0` : 'return 2'} ;;
         ${cases}
       esac; }
       groupadd() { echo "groupadd $*"; }
-      useradd() { echo "useradd $*"; }
+      useradd() { if [[ "$1" == -D ]]; then echo HOME=/home; return; fi; echo "useradd $*"; created=true; }
       passwd() { echo "passwd $*" >&2; }
       chmod() { echo "chmod $*"; }
       ensure_service_account ${approve}
@@ -153,18 +156,19 @@ describe('service account: created only when absent and approved, never adopted 
     assert.match(result.stderr, /passwd --lock codexia/u);
   });
 
-  test('uid 1001, the gid or the names held by another principal: stops without any change (also when approved)', () => {
+  test('UID/GID or names held by another principal stop without changes; a different absolute HOME is derived', () => {
     for (const held of [
       { passwd: { uid: 'other:x:1001:1001::/home/other:/bin/sh' } },
       { group: { gid: 'othergrp:x:1001:' } },
       { group: { name: 'codexia:x:2000:' } },
       { passwd: { name: 'codexia:x:2000:2000::/home/codexia:/bin/bash' } },
-      { passwd: { name: 'codexia:x:1001:1001::/srv/elsewhere:/bin/bash' } },
     ]) {
       const result = account({ ...held, approve: 'true' });
       assert.equal(result.status, 2, JSON.stringify(held));
       assert.doesNotMatch(result.stdout, /groupadd|useradd|passwd --lock/u, JSON.stringify(held));
     }
+    const alternateHome = account({ passwd: { name: 'codexia:x:1001:1001::/srv/elsewhere:/bin/bash' }, approve: 'false' });
+    assert.equal(alternateHome.status, 0, alternateHome.stderr);
   });
 
   test('an existing account that matches the contract is kept unchanged', () => {
@@ -186,6 +190,7 @@ test('private operator checkout is handed off through a certified bundle, withou
     GIT_COMMITTER_NAME: 'fixture', GIT_COMMITTER_EMAIL: 'fixture@example.test' };
   const git = (...args) => spawnSync('git', args, { cwd: repository, env: gitEnv, encoding: 'utf8' });
   assert.equal(git('init', '-q').status, 0);
+  assert.equal(git('remote', 'add', 'origin', 'https://github.com/owner/codexia.git').status, 0);
   fs.writeFileSync(path.join(repository, 'source.txt'), 'certified source');
   assert.equal(git('add', 'source.txt').status, 0);
   assert.equal(git('commit', '-q', '-m', 'certified').status, 0);
@@ -208,6 +213,96 @@ test('private operator checkout is handed off through a certified bundle, withou
   assert.deepEqual(fs.readdirSync(serviceHome), ['codexia'], 'temporary source bundle is removed');
 });
 
+test('trusted checkout activation exchanges the complete old and new directories atomically', () => {
+  const parent = path.join(scratch, 'atomic-checkout');
+  const target = path.join(parent, 'codexia');
+  const candidate = path.join(parent, 'candidate');
+  const previous = path.join(parent, 'previous');
+  fs.mkdirSync(target, { recursive: true });
+  fs.mkdirSync(candidate, { recursive: true });
+  fs.writeFileSync(path.join(target, 'version'), 'old');
+  fs.writeFileSync(path.join(candidate, 'version'), 'new');
+  const result = bash(`activate_checkout ${JSON.stringify(candidate)} ${JSON.stringify(target)}`);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.readFileSync(path.join(target, 'version'), 'utf8'), 'new');
+  assert.equal(fs.readFileSync(path.join(candidate, 'version'), 'utf8'), 'old');
+});
+
+test('trusted checkout update bundles only commits after the existing HEAD and preserves the GitHub origin', () => {
+  const source = path.join(scratch, 'update-source');
+  const home = path.join(scratch, 'update-home');
+  const target = path.join(home, 'codexia');
+  const candidate = path.join(home, 'candidate');
+  const bundle = path.join(home, 'update.bundle');
+  fs.mkdirSync(source, { recursive: true });
+  fs.mkdirSync(home, { recursive: true });
+  const gitEnv = { ...process.env, GIT_AUTHOR_NAME: 'fixture', GIT_AUTHOR_EMAIL: 'fixture@example.test',
+    GIT_COMMITTER_NAME: 'fixture', GIT_COMMITTER_EMAIL: 'fixture@example.test' };
+  const git = (...args) => spawnSync('git', args, { cwd: source, env: gitEnv, encoding: 'utf8' });
+  assert.equal(git('init', '-q', '-b', 'main').status, 0);
+  assert.equal(git('remote', 'add', 'origin', 'git@github.com:owner/codexia.git').status, 0);
+  fs.writeFileSync(path.join(source, 'version'), 'old');
+  assert.equal(git('add', '-A').status, 0);
+  assert.equal(git('commit', '-q', '-m', 'old').status, 0);
+  const oldHead = git('rev-parse', 'HEAD').stdout.trim();
+  assert.equal(spawnSync('git', ['clone', '-q', source, target], { env: gitEnv }).status, 0);
+  fs.writeFileSync(path.join(source, 'version'), 'new');
+  assert.equal(git('commit', '-q', '-am', 'new').status, 0);
+  const newHead = git('rev-parse', 'HEAD').stdout.trim();
+  const result = bash(`
+    SERVICE_HOME=${JSON.stringify(home)} SERVICE_ID=4501 repo_root=${JSON.stringify(source)}
+    chown() { :; }
+    sudo() { [[ "$1" == -u && "$2" == codexia && "$3" == -H ]] || return 1; shift 3; command "$@"; }
+    update_from_certified_bundle ${JSON.stringify(target)} ${JSON.stringify(candidate)} ${JSON.stringify(newHead)} ${JSON.stringify(bundle)}
+  `);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(spawnSync('git', ['-C', candidate, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim(), newHead);
+  assert.equal(spawnSync('git', ['-C', candidate, 'remote', 'get-url', 'origin'], { encoding: 'utf8' }).stdout.trim(), 'git@github.com:owner/codexia.git');
+  assert.equal(fs.readFileSync(path.join(candidate, 'version'), 'utf8'), 'new');
+  assert.equal(spawnSync('git', ['bundle', 'list-heads', bundle], { encoding: 'utf8' }).stdout.trim().startsWith(newHead), true);
+  assert.notEqual(oldHead, newHead);
+});
+
+test('checkout lock opens O_NOFOLLOW with service ownership and the candidate swap is atomic', () => {
+  const helper = path.join(here, 'checkout-lock-exec.py');
+  const result = spawnSync('python3', ['-I', '-c', `
+import fcntl, os, pathlib, runpy, stat, sys, tempfile
+m = runpy.run_path(sys.argv[1])
+with tempfile.TemporaryDirectory() as root:
+    parent = pathlib.Path(root) / "state"
+    parent.mkdir(mode=0o700)
+    lock = parent / "host.lock"
+    fd = m["open_service_lock"](lock, os.getuid(), os.getgid())
+    info = os.fstat(fd)
+    assert stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) == 0o600
+    try:
+        other = os.open(lock, os.O_RDWR | os.O_NOFOLLOW)
+        try:
+            fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            raise AssertionError("host lock was not held")
+        except BlockingIOError:
+            pass
+        os.close(other)
+    finally:
+        os.close(fd)
+    swap_left, swap_right = parent / "left", parent / "right"
+    swap_left.mkdir(); swap_right.mkdir()
+    (swap_left / "value").write_text("new")
+    (swap_right / "value").write_text("old")
+    m["atomic_exchange"](swap_left, swap_right)
+    assert (swap_right / "value").read_text() == "new"
+    assert (swap_left / "value").read_text() == "old"
+    victim = parent / "victim"
+    victim.symlink_to(lock)
+    try:
+        m["open_service_lock"](victim, os.getuid(), os.getgid())
+        raise AssertionError("symlink lock was followed")
+    except OSError:
+        pass
+`, helper], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+});
+
 describe('privileges', () => {
   test('the script refuses to run unless started through sudo by a separate operator account', () => {
     const result = spawnSync('bash', [script], { encoding: 'utf8', env: { PATH: process.env.PATH } });
@@ -226,6 +321,7 @@ describe('R4 supervisor source binding', () => {
   const check = ({ operatorHead = 'a'.repeat(40), serviceHead = 'a'.repeat(40), operatorDirty = '', serviceDirty = '',
     operatorStatusFails = false, serviceStatusFails = false } = {}) =>
     bash(`
+      SERVICE_HOME=/synthetic/service-home
       git() {
         case " \$* " in
           *" status "*) ${operatorStatusFails ? 'return 128' : `printf '%s' ${JSON.stringify(operatorDirty)}`} ;;
