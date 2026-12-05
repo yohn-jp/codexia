@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFile, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { CERTIFICATION_DEPENDENCIES, assertFullModelOutcome } from '../impact/contract.mjs';
-import { validateVerificationPlan, assertExactPrImpact, readVerificationFiles } from '../impact/plan.mjs';
+import { validateVerificationPlan, assertExactPrImpact, assertExactMergeGroupImpact, readVerificationFiles } from '../impact/plan.mjs';
 import { assertPlanEvidence } from '../evidence/validation.mjs';
 import { assertProfileArtifactEvidence } from '../evidence/profile-artifact.mjs';
 import { resolveProducerJobAttempts } from '../evidence/artifact-selection.mjs';
@@ -44,6 +44,9 @@ if (run.event !== 'pull_request') assert.equal(plan.mode, 'full', 'Main/manual v
 if (run.event === 'pull_request') {
   const base = process.env.CODEXIA_EXPECTED_BASE;
   assertExactPrImpact(plan, base, readVerificationFiles({ event: run.event, base, sha: plan.sha }));
+} else if (run.event === 'merge_group') {
+  const base = process.env.CODEXIA_MERGE_GROUP_BASE;
+  assertExactMergeGroupImpact(plan, base, readVerificationFiles({ event: run.event, base, sha: plan.sha }));
 } else if (run.event === 'push') {
   const base = process.env.CODEXIA_PUSH_BASE;
   assert.equal(plan.base, base, 'Impact plan push base does not match the event');

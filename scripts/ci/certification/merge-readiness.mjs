@@ -13,13 +13,16 @@ const repository = 'yohn-jp/codexia';
 const [owner, repo] = repository.split('/');
 const shaPattern = /^[a-f0-9]{40}$/u;
 
-export function assessMergeReadiness({ pr, mainSha, mergeBase, runs, workflowId, plan }) {
+// `queue` applies only while GitHub Merge Queue is enabled: the PR need not be
+// based on current main because the generated group candidate is certified at
+// its own exact SHA. Direct merge and rollback keep the main-based contract.
+export function assessMergeReadiness({ pr, mainSha, mergeBase, runs, workflowId, plan, queue = false }) {
   const result = (status, reason) => ({ status, reason, headSha: pr.head?.sha ?? null, mainSha });
   assert.match(mainSha, shaPattern);
   if (pr.state !== 'open' || pr.base?.ref !== 'main' || pr.head?.repo?.id !== pr.base?.repo?.id ||
       pr.base?.repo?.full_name !== repository || pr.head?.repo?.full_name !== repository ||
       !shaPattern.test(pr.head?.sha ?? '')) return result('not-ready', 'Not an open same-repository main PR');
-  if (mergeBase !== mainSha) return result('not-ready', 'PR head is not based on current main');
+  if (!queue && mergeBase !== mainSha) return result('not-ready', 'PR head is not based on current main');
   const exact = runs.filter(run => run.workflow_id === workflowId && run.path === '.github/workflows/verify.yml' &&
     run.event === 'pull_request' && run.head_sha === pr.head.sha && run.repository?.id === pr.base.repo.id &&
     run.head_repository?.id === pr.head.repo.id);
@@ -30,7 +33,10 @@ export function assessMergeReadiness({ pr, mainSha, mergeBase, runs, workflowId,
   }
   const latest = [...exact].sort((a,b) => b.run_number - a.run_number)[0];
   if (latest.status !== 'completed' || latest.conclusion !== 'success') return result('not-ready', 'Latest exact-head Verify is not successful');
-  if (!plan) return { ...result('inspect-plan', 'Read the exact successful plan artifact'), runId: latest.id };
+  if (!plan && !queue) return { ...result('inspect-plan', 'Read the exact successful plan artifact'), runId: latest.id };
+  if (queue) {
+    return result('queue-candidate', 'Exact-head PR Verify succeeded; the queue group candidate required checks are the integration gate and no PR proof is reused');
+  }
   const checked = validateVerificationPlan(plan);
   if (checked.event !== 'pull_request' || checked.sha !== pr.head.sha || checked.base !== mainSha) {
     return result('not-ready', 'Verify plan is not bound to the current head and main base');
@@ -39,16 +45,17 @@ export function assessMergeReadiness({ pr, mainSha, mergeBase, runs, workflowId,
   return result('compact-candidate', 'Full exact-base PR proof candidate; main must independently certify the actual merged tree and evidence');
 }
 
-export function isMergeObservationCurrent({ initialPr, currentPr, mainSha, currentMainSha }) {
-  return currentMainSha === mainSha && currentPr.state === 'open' &&
-    currentPr.head?.sha === initialPr.head?.sha && currentPr.base?.ref === initialPr.base?.ref &&
-    currentPr.base?.sha === mainSha && currentPr.base?.repo?.id === initialPr.base?.repo?.id &&
+export function isMergeObservationCurrent({ initialPr, currentPr, mainSha, currentMainSha, queue = false }) {
+  return (queue || (currentMainSha === mainSha && currentPr.base?.sha === mainSha)) && currentPr.state === 'open' &&
+    currentPr.head?.sha === initialPr.head?.sha && currentPr.base?.ref === initialPr.base?.ref && currentPr.base?.repo?.id === initialPr.base?.repo?.id &&
     currentPr.head?.repo?.id === initialPr.head?.repo?.id;
 }
 
 async function main() {
-  const [number, ...extra] = process.argv.slice(2);
-  assert.match(number ?? '', /^[1-9]\d*$/u, 'Usage: merge-readiness.mjs PR_NUMBER');
+  const args = process.argv.slice(2);
+  const queue = args.includes('--queue');
+  const [number, ...extra] = args.filter(arg => arg !== '--queue');
+  assert.match(number ?? '', /^[1-9]\d*$/u, 'Usage: merge-readiness.mjs PR_NUMBER [--queue]');
   assert.equal(extra.length, 0);
   const token = process.env.GH_TOKEN;
   const probe = createGitHubOctokit({ token, repository });
@@ -64,7 +71,7 @@ async function main() {
   const runs = await paginateActionsInventory(github, github.rest.actions.listWorkflowRuns,
     { owner, repo, workflow_id: workflow.id, head_sha: pr.head.sha, event: 'pull_request' }, 'workflow_runs');
   const input = { pr, mainSha, mergeBase, runs, workflowId: workflow.id };
-  let result = assessMergeReadiness(input);
+  let result = assessMergeReadiness({ ...input, queue });
   if (result.status === 'inspect-plan') {
     const run = runs.find(item => item.id === result.runId);
     const jobs = await paginateActionsInventory(github, github.rest.actions.listJobsForWorkflowRun,
@@ -74,12 +81,12 @@ async function main() {
     const identity = { runId: run.id, sourceSha: pr.head.sha };
     const artifact = selectLatestPlanArtifact(artifacts, jobs, identity);
     const plan = JSON.parse(await extractJsonEntry(await downloadArtifact(artifact, repository, token), 'ci-plan.json'));
-    result = assessMergeReadiness({ ...input, plan });
+    result = assessMergeReadiness({ ...input, plan, queue });
   }
   // Never report readiness from a moving base or replaced PR head.
   const currentMain = await readMain();
   const { data: currentPr } = await github.rest.pulls.get({ owner, repo, pull_number: Number(number) });
-  if (!isMergeObservationCurrent({ initialPr: pr, currentPr, mainSha, currentMainSha: currentMain })) {
+  if (!isMergeObservationCurrent({ initialPr: pr, currentPr, mainSha, currentMainSha: currentMain, queue })) {
     result = { status: 'not-ready', reason: 'PR, base or main moved during observation', headSha: pr.head.sha, mainSha };
   }
   console.log(JSON.stringify(result, null, 2));
