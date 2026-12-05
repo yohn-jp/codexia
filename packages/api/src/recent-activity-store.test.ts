@@ -1,142 +1,104 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { constants } from 'node:fs';
-import fs, { lstat, mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises';
-import { syncBuiltinESMExports } from 'node:module';
-import { tmpdir } from 'node:os';
-import { resolve } from 'node:path';
-import { describe, it, type TestContext } from 'node:test';
-import { setTimeout as delay } from 'node:timers/promises';
+import { after, before, beforeEach, describe, it } from 'node:test';
+import { migratePostgresDatabase } from '@codexia/persistence-postgres';
+import { Pool } from 'pg';
 import { RecentActivityStore } from './recent-activity-store.js';
 
+const url = process.env.CODEXIA_TEST_DATABASE_URL;
+if (!url) throw new Error('CODEXIA_TEST_DATABASE_URL is required for PostgreSQL recent activity tests');
+
 const repository = 'project-one';
+let pool: Pool;
 
-// Pause the actual replacement boundary. Other files continue through the normal fsync/rename path.
-function interceptReplacement(t: TestContext, path: string, before: () => Promise<void>): void {
-  const rename = fs.rename;
-  const hook = t.mock.method(fs, 'rename', async (source: string, destination: string) => {
-    if (destination === path) await before();
-    return rename(source, destination);
-  });
-  syncBuiltinESMExports();
-  t.after(() => {
-    hook.mock.restore();
-    syncBuiltinESMExports();
-  });
-}
+before(async () => {
+  await migratePostgresDatabase(url);
+  pool = new Pool({ connectionString: url });
+});
+after(async () => {
+  await pool.end();
+});
+beforeEach(async () => {
+  await pool.query('TRUNCATE codexia_activity.cursor CASCADE');
+});
 
-describe('RecentActivityStore', () => {
-  for (const phase of ['initial order', 'existing order', 'delayed page', 'before cursor'] as const) {
-    it(`recovers an interrupted ${phase} replacement before the next ordered report`, async t => {
-      const history = await mkdtemp(resolve(tmpdir(), 'codexia-activity-interruption-'));
-      t.after(() => rm(history, { recursive: true, force: true }));
-      const store = new RecentActivityStore(history);
-      const put = (target: RecentActivityStore, sequence: number, pageIndex?: number) =>
-        target.upsert(
+const WRITER = '12345678-1234-4234-8234-123456789abc';
+
+describe('RecentActivityStore (PostgreSQL)', () => {
+  it('keeps cursor, writer fence and current writer atomic when a write fails', async () => {
+    const store = new RecentActivityStore(pool);
+    const input = { sceneId: 'scene-one', sentenceOffset: 1, deviceType: 'desktop' as const };
+    await store.upsert('owner', repository, input, { writer: WRITER, sequence: 1 });
+    const broken = new Pool({ connectionString: url });
+    const flaky = new RecentActivityStore({
+      query: broken.query.bind(broken),
+      connect: async () => {
+        const client = await broken.connect();
+        const query = client.query.bind(client) as (...args: unknown[]) => Promise<unknown>;
+        (client as unknown as { query: unknown }).query = (...args: unknown[]) =>
+          typeof args[0] === 'string' && args[0].startsWith('UPDATE codexia_activity.cursor SET current_writer')
+            ? Promise.reject(new Error('simulated storage failure'))
+            : query(...args);
+        return client;
+      },
+    } as never);
+    await assert.rejects(flaky.upsert('owner', repository, { ...input, sentenceOffset: 2 }, { writer: WRITER, sequence: 2 }), {
+      code: 'recent_activity_unavailable',
+    });
+    await broken.end();
+    const [kept] = await store.list('owner', repository);
+    assert.equal(kept?.sentenceOffset, 1, 'the rolled-back cursor is unchanged');
+    const fence = await pool.query('SELECT sequence::int AS sequence FROM codexia_activity.writer');
+    assert.deepEqual(fence.rows, [{ sequence: 1 }], 'the writer fence did not advance without its cursor');
+    // The fence still admits the retried report.
+    assert.equal(
+      (await store.upsert('owner', repository, { ...input, sentenceOffset: 2 }, { writer: WRITER, sequence: 2 }))[0]?.sentenceOffset,
+      2,
+    );
+  });
+
+  it('serializes concurrent ordered reports from independent stores', async () => {
+    const stores = Array.from({ length: 4 }, () => new RecentActivityStore(pool));
+    await Promise.all(
+      stores.map((store, index) =>
+        store.upsert(
           'owner',
           repository,
-          { sceneId: 'scene-one', sentenceOffset: sequence, deviceType: 'desktop', ...(pageIndex === undefined ? {} : { pageIndex }) },
-          { writer: '12345678-1234-4234-8234-123456789abc', sequence },
-        );
-      if (phase !== 'initial order') await put(store, phase === 'delayed page' ? 5 : 1);
-      const destination = phase === 'before cursor' ? 'recent-activity-state.json' : 'recent-activity-order.json';
-      let fail = true;
-      interceptReplacement(t, resolve(history, 'recent-activity', destination), async () => {
-        if (fail) throw new Error('injected replacement failure');
-      });
-      await assert.rejects(put(store, 3, phase === 'delayed page' ? 7 : undefined), /injected replacement failure/);
-      const restarted = new RecentActivityStore(history);
-      if (phase !== 'before cursor') {
-        await assert.rejects(restarted.list('owner', repository), /injected replacement failure/);
-      }
-      fail = false;
-      const [recovered] = await restarted.list('owner', repository);
-      if (phase === 'before cursor') {
-        assert.equal(recovered?.sentenceOffset, 1);
-        assert.equal((await put(restarted, 2))[0]?.sentenceOffset, 2);
-        assert.equal((await put(restarted, 3))[0]?.sentenceOffset, 3);
-      } else {
-        assert.equal(recovered?.sentenceOffset, phase === 'delayed page' ? 5 : 3);
-        assert.equal(recovered.pageIndex, phase === 'delayed page' ? 7 : null);
-        assert.deepEqual((await put(restarted, 2, phase === 'delayed page' ? 6 : undefined))[0], recovered);
-        assert.deepEqual((await put(restarted, 3, phase === 'delayed page' ? 7 : undefined))[0], recovered);
-      }
-      await assert.rejects(lstat(resolve(history, 'recent-activity', 'recent-activity-order.pending')), { code: 'ENOENT' });
-    });
-  }
-
-  it('leaves an independently changed cursor untouched when an interrupted order cannot be recovered', async t => {
-    const history = await mkdtemp(resolve(tmpdir(), 'codexia-activity-conflict-'));
-    t.after(() => rm(history, { recursive: true, force: true }));
-    const directory = resolve(history, 'recent-activity');
-    const statePath = resolve(directory, 'recent-activity-state.json');
-    interceptReplacement(t, resolve(directory, 'recent-activity-order.json'), async () => {
-      throw new Error('injected replacement failure');
-    });
-    const input = { sceneId: 'scene-one', sentenceOffset: 3, deviceType: 'desktop' as const };
-    const order = { writer: '12345678-1234-4234-8234-123456789abc', sequence: 3 };
-    await assert.rejects(new RecentActivityStore(history).upsert('owner', repository, input, order), /injected replacement failure/);
-    const state = JSON.parse(await readFile(statePath, 'utf8'));
-    state.entries[0].items[0].sentenceOffset = 123;
-    const external = JSON.stringify(state);
-    await writeFile(statePath, external);
-    const restarted = new RecentActivityStore(history);
-    await assert.rejects(restarted.list('owner', repository), { code: 'recent_activity_state_corrupt' });
-    await assert.rejects(restarted.upsert('owner', repository, input, order), { code: 'recent_activity_state_corrupt' });
-    assert.equal(await readFile(statePath, 'utf8'), external);
-    assert.equal((await lstat(resolve(directory, 'recent-activity-order.pending'))).mode & 0o777, 0o600);
+          { sceneId: 'scene-one', sentenceOffset: index + 1, deviceType: 'desktop' },
+          { writer: WRITER, sequence: index + 1 },
+        ),
+      ),
+    );
+    const [item] = await stores[0]!.list('owner', repository);
+    const fence = await pool.query('SELECT sequence::int AS sequence FROM codexia_activity.writer');
+    assert.equal(fence.rows[0].sequence, 4, 'the highest sequence is the stored fence');
+    assert.equal(item?.sentenceOffset, 4, 'stale concurrent reports cannot overwrite the newest one');
   });
 
-  it('keeps a second store reader behind an in-progress ordered replacement', async t => {
-    const history = await mkdtemp(resolve(tmpdir(), 'codexia-activity-reader-'));
-    t.after(() => rm(history, { recursive: true, force: true }));
-    const store = new RecentActivityStore(history);
-    let pause!: () => void;
-    let resume!: () => void;
-    const paused = new Promise<void>(resolve => {
-      pause = resolve;
-    });
-    const resumed = new Promise<void>(resolve => {
-      resume = resolve;
-    });
-    interceptReplacement(t, resolve(history, 'recent-activity', 'recent-activity-order.json'), async () => {
-      pause();
-      await resumed;
-    });
-    const updating = store.upsert(
+  it('reports an unavailable database as a storage error', async () => {
+    const dead = new Pool({ connectionString: 'postgres://nobody@127.0.0.1:1/none', connectionTimeoutMillis: 500 });
+    await assert.rejects(new RecentActivityStore(dead).list('owner', repository), { code: 'recent_activity_unavailable' });
+    await dead.end();
+  });
+
+  it('rejects rows that break the writer-to-cursor identity', async () => {
+    await assert.rejects(
+      pool.query(
+        `INSERT INTO codexia_activity.writer (owner_key, project_id, device_type, writer_key, sequence, page_sequence)
+         VALUES (repeat('a',64), 'p', 'desktop', repeat('b',64), 1, 0)`,
+      ),
+    );
+    await new RecentActivityStore(pool).upsert(
       'owner',
       repository,
-      { sceneId: 'scene-one', sentenceOffset: 3, deviceType: 'desktop' },
-      { writer: '12345678-1234-4234-8234-123456789abc', sequence: 3 },
+      { sceneId: 's', sentenceOffset: 1, deviceType: 'desktop' },
+      { writer: WRITER, sequence: 5 },
     );
-    await paused;
-    const reading = new RecentActivityStore(history).list('owner', repository);
-    try {
-      assert.equal(await Promise.race([reading.then(() => 'read'), delay(75, 'blocked')]), 'blocked');
-    } finally {
-      resume();
-    }
-    const [written, visible] = await Promise.all([updating, reading]);
-    assert.deepEqual(visible, written);
+    await assert.rejects(pool.query('UPDATE codexia_activity.writer SET page_sequence = sequence + 1'));
   });
 
-  it('keeps per-device cursors private, owner/repository scoped, and durable across store instances', async t => {
-    const root = await mkdtemp(resolve(tmpdir(), 'codexia-recent-activity-'));
-    const usageDirectory = resolve(root, 'host-history');
-    t.after(() => rm(root, { recursive: true, force: true }));
-    const first = new RecentActivityStore(usageDirectory);
-    await assert.rejects(
-      lstat(usageDirectory),
-      (error: NodeJS.ErrnoException) => error.code === 'ENOENT',
-      'construction must not create storage',
-    );
+  it('keeps per-device cursors private, owner/repository scoped, and durable across store instances', async () => {
+    const first = new RecentActivityStore(pool);
     assert.deepEqual(await first.list('owner', repository), []);
-    await assert.rejects(
-      lstat(usageDirectory),
-      (error: NodeJS.ErrnoException) => error.code === 'ENOENT',
-      'empty reads must not create storage',
-    );
-
     await first.upsert('owner', repository, { sceneId: 'scene-one', sentenceOffset: 2, pageIndex: 8, deviceType: 'desktop' });
     const sameDocument = await first.upsert('owner', repository, { sceneId: 'scene-one', sentenceOffset: null, deviceType: 'desktop' });
     assert.equal(
@@ -160,57 +122,31 @@ describe('RecentActivityStore', () => {
     assert.equal(clearedPage.find(item => item.deviceType === 'desktop')?.pageIndex, null, 'explicit null clears the page');
     await first.upsert('owner', repository, { sceneId: 'scene-mobile', sentenceOffset: 0, pageIndex: 1, deviceType: 'mobile' });
 
-    const statePath = resolve(usageDirectory, 'recent-activity', 'recent-activity-state.json');
-    const installed = JSON.parse(await readFile(statePath, 'utf8'));
-    const sources = ['a'.repeat(64)];
-    await writeFile(statePath, JSON.stringify({ ...installed, legacySources: sources }));
-    const restarted = new RecentActivityStore(usageDirectory);
+    const restarted = new RecentActivityStore(pool);
     assert.equal((await restarted.list('owner', repository)).length, 2);
     assert.deepEqual(await restarted.list('another-owner', repository), []);
     assert.deepEqual(await restarted.list('owner', 'project-two'), []);
-    assert.equal((await lstat(resolve(usageDirectory, 'recent-activity'))).mode & 0o777, 0o700);
-    await restarted.upsert('owner', repository, { sceneId: 'next', sentenceOffset: 3, deviceType: 'desktop' });
-    const state = await open(statePath, constants.O_RDONLY | constants.O_NOFOLLOW);
-    try {
-      assert.equal((await state.stat()).mode & 0o777, 0o600);
-      assert.deepEqual(JSON.parse(await state.readFile('utf8')).legacySources, sources);
-    } finally {
-      await state.close();
-    }
   });
 
-  it('rejects a new partition at the entry limit without corrupting readable cursors', async t => {
-    const root = await mkdtemp(resolve(tmpdir(), 'codexia-recent-limit-'));
-    t.after(() => rm(root, { recursive: true, force: true }));
-    const history = resolve(root, 'history');
-    const store = new RecentActivityStore(history);
+  it('rejects a new partition at the entry limit without changing readable cursors', async () => {
+    const store = new RecentActivityStore(pool);
     const input = { sceneId: 'scene-one', sentenceOffset: 1, deviceType: 'desktop' as const };
     await store.upsert('owner', repository, input);
-    const statePath = resolve(history, 'recent-activity', 'recent-activity-state.json');
-    const state = JSON.parse(await readFile(statePath, 'utf8'));
-    const ownerKey = state.entries[0].ownerKey;
-    for (let i = 1; i < 20_000; i++) {
-      const projectId = `limit-${i}`;
-      const key = createHash('sha256').update(`${ownerKey}\0postgres-project\0${projectId}`).digest('hex');
-      state.entries.push({ key, ownerKey, projectId, items: [] });
-    }
-    await writeFile(statePath, JSON.stringify(state));
-    const before = await readFile(statePath);
+    await pool.query(
+      `INSERT INTO codexia_activity.cursor (owner_key, project_id, device_type, scene_id, updated_at)
+       SELECT repeat('a', 64), 'limit-' || n, 'desktop', 'scene', now() FROM generate_series(1, 19999) n`,
+    );
     await assert.rejects(store.upsert('owner', 'overflow', input), { code: 'recent_activity_history_full' });
-    assert.deepEqual(await readFile(statePath), before);
-    const restarted = new RecentActivityStore(history);
-    assert.equal((await restarted.list('owner', repository))[0]?.sentenceOffset, 1);
-    await restarted.upsert('owner', repository, { ...input, sentenceOffset: 2 });
-    assert.equal((await restarted.list('owner', repository))[0]?.sentenceOffset, 2);
+    assert.equal((await store.list('owner', 'overflow')).length, 0);
+    assert.equal((await store.list('owner', repository))[0]?.sentenceOffset, 1);
+    await store.upsert('owner', repository, { ...input, sentenceOffset: 2 });
+    assert.equal((await store.list('owner', repository))[0]?.sentenceOffset, 2);
   });
 
-  it('fences reordered reports across store instances while merging only the omitted reading page', async t => {
-    const root = await mkdtemp(resolve(tmpdir(), 'codexia-recent-order-'));
-    t.after(() => rm(root, { recursive: true, force: true }));
-    const history = resolve(root, 'history');
+  it('fences reordered reports across store instances while merging only the omitted reading page', async () => {
     const writer = '12345678-1234-4234-8234-123456789abc';
     const otherWriter = '87654321-1234-4234-8234-123456789abc';
-    const first = new RecentActivityStore(history);
+    const first = new RecentActivityStore(pool);
     const put = (store: RecentActivityStore, sequence: number, sentenceOffset: number, pageIndex?: number) =>
       store.upsert(
         'owner',
@@ -219,7 +155,7 @@ describe('RecentActivityStore', () => {
         { writer, sequence },
       );
     await put(first, 3, 30);
-    const restarted = new RecentActivityStore(history);
+    const restarted = new RecentActivityStore(pool);
     const current = (await restarted.list('owner', repository))[0]!;
     assert.equal(current.sentenceOffset, 30);
     const stale = (await put(restarted, 1, 10))[0]!;
@@ -258,18 +194,10 @@ describe('RecentActivityStore', () => {
     assert.equal((await restarted.list('another-owner', repository))[0]?.sceneId, 'other-owner');
     assert.equal((await restarted.list('owner', 'other-project'))[0]?.sceneId, 'other-project');
     assert.equal((await restarted.list('owner', repository)).find(item => item.deviceType === 'mobile')?.sceneId, 'mobile');
-    assert.equal((await lstat(resolve(history, 'recent-activity', 'recent-activity-order.json'))).mode & 0o777, 0o600);
-    const legacyFile = JSON.parse(await readFile(resolve(history, 'recent-activity', 'recent-activity-state.json'), 'utf8')) as Record<
-      string,
-      unknown
-    >;
-    assert.deepEqual(Object.keys(legacyFile).sort(), ['entries', 'legacySources', 'version']);
   });
 
-  it('does not merge a delayed reading page into a newer document', async t => {
-    const root = await mkdtemp(resolve(tmpdir(), 'codexia-recent-identity-order-'));
-    t.after(() => rm(root, { recursive: true, force: true }));
-    const store = new RecentActivityStore(resolve(root, 'history'));
+  it('does not merge a delayed reading page into a newer document', async () => {
+    const store = new RecentActivityStore(pool);
     const writer = '12345678-1234-4234-8234-123456789abc';
 
     await store.upsert('owner', repository, { sceneId: 'scene-two', sentenceOffset: 20, deviceType: 'desktop' }, { writer, sequence: 2 });
@@ -286,10 +214,7 @@ describe('RecentActivityStore', () => {
     assert.equal(latest?.pageIndex, null);
   });
 
-  it('does not restore a delayed page from a previous visit to the same document', async t => {
-    const root = await mkdtemp(resolve(tmpdir(), 'codexia-recent-return-order-'));
-    t.after(() => rm(root, { recursive: true, force: true }));
-    const history = resolve(root, 'history');
+  it('does not restore a delayed page from a previous visit to the same document', async () => {
     const writer = '12345678-1234-4234-8234-123456789abc';
 
     const put = (store: RecentActivityStore, sceneId: string, sequence: number, pageIndex?: number) =>
@@ -300,11 +225,11 @@ describe('RecentActivityStore', () => {
         { writer, sequence },
       );
 
-    const store = new RecentActivityStore(history);
+    const store = new RecentActivityStore(pool);
     await put(store, 'scene-one', 1);
     await put(store, 'scene-two', 3);
     await put(store, 'scene-one', 5);
-    const restarted = new RecentActivityStore(history);
+    const restarted = new RecentActivityStore(pool);
     assert.equal((await put(restarted, 'scene-one', 2, 8))[0]?.pageIndex, null);
     assert.equal((await put(restarted, 'scene-one', 4, 4))[0]?.pageIndex, 4);
     assert.equal((await restarted.list('owner', repository))[0]?.sentenceOffset, 5);
