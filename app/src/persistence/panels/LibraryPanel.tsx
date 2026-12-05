@@ -1,0 +1,144 @@
+import type { ReactNode } from 'react';
+import { Button } from '../../ui/Button';
+import { TextInput } from '../../ui/Field';
+import { fieldStyle } from '../../ui/field.css';
+import * as libraryStyle from '../PersistenceLibrary.css';
+import type { Library } from '../useProjectLibrary';
+import type { WorkCreation } from '../useWorkCreation';
+import type { WorkTransfer } from '../useWorkTransfer';
+
+/**
+ * The works half of the library panel: choosing a work, creating one, and the transfer of a work. Everything it
+ * shows is read from the library feature, the creation form and the transfer feature; it decides nothing. The outline
+ * of the selected work is the `children`.
+ */
+export function LibraryPanel({
+  idPrefix,
+  projectId,
+  project,
+  library,
+  loading,
+  creation,
+  transfer,
+  selectProject,
+  children,
+}: {
+  idPrefix: string;
+  projectId: string;
+  project: { id: string } | null;
+  library: Library;
+  loading: boolean;
+  creation: Pick<WorkCreation, 'createProject' | 'projectTitle' | 'setProjectTitle'>;
+  transfer: WorkTransfer;
+  selectProject: (projectId: string) => Promise<void>;
+  children?: ReactNode;
+}) {
+  const { projects } = library;
+  const { createProject, projectTitle, setProjectTitle } = creation;
+  const { exportOpenWork, exportCurrentWork, importPortableWork } = transfer;
+  return (
+    <aside className={`pg-library ${libraryStyle.aside}`} aria-label="作品と文書">
+      <section className={libraryStyle.panel}>
+        {(projects.length > 0 || projectId) && <label htmlFor={`${idPrefix}-pg-project`}>作品</label>}
+        {(projects.length > 0 || projectId) && (
+          <select
+            className={libraryStyle.select}
+            id={`${idPrefix}-pg-project`}
+            data-ux-control="LIB-01.A"
+            value={projectId}
+            onChange={event => void selectProject(event.target.value)}
+          >
+            {projectId && !projects.some(item => item.id === projectId) && (
+              <option value={projectId} disabled>
+                指定した作品を取得できません ({projectId})
+              </option>
+            )}
+            {projects.map(item => (
+              <option key={item.id} value={item.id}>
+                {item.title}
+              </option>
+            ))}
+          </select>
+        )}
+        {projectId && projects.length === 0 && <p>指定された作品ID: {projectId}</p>}
+        {(!library.pageReady || library.nextCursor) && (
+          <Button type="button" tone="outline" size="control" onClick={library.loadMore} disabled={library.pageLoading}>
+            {library.pageLoading ? '作品一覧を読み込み中' : library.pageReady ? 'さらに作品を読み込む' : '作品一覧を読み込む'}
+          </Button>
+        )}
+        {Boolean(library.pageReady) && <p>読み込み済みの作品: {projects.length}</p>}
+        <details className="pg-library-create">
+          <summary className={libraryStyle.summary}>作品を作成</summary>
+          <form className={libraryStyle.form} data-ux-control="LIB-01.B" onSubmit={event => void createProject(event)}>
+            <label htmlFor={`${idPrefix}-pg-project-title`}>作品名</label>
+            <TextInput
+              id={`${idPrefix}-pg-project-title`}
+              value={projectTitle}
+              onChange={event => setProjectTitle(event.target.value)}
+              maxLength={256}
+              required
+              placeholder="作品名"
+            />
+            <Button tone="outline" size="control" type="submit" disabled={loading || !projectTitle.trim()}>
+              作成
+            </Button>
+          </form>
+        </details>
+        <details
+          ref={transfer.attachDisclosure}
+          onToggle={event => {
+            if (!event.currentTarget.open) transfer.abortExport();
+          }}
+        >
+          <summary className={libraryStyle.summary}>作品のエクスポート・インポート</summary>
+          <p>
+            交換用の作品 JSON には、現在の Markdown 本文、構成、Knowledge、Evidence、作者データを収録します。離脱用 ZIP には保存済みの
+            Revision 履歴も含まれます。
+          </p>
+          {project !== null && (
+            <Button
+              tone="outline"
+              size="control"
+              type="button"
+              data-ux-control="LIB-01.E"
+              disabled={transfer.busy || loading}
+              onClick={() => void exportOpenWork()}
+            >
+              離脱用 ZIP をダウンロード
+            </Button>
+          )}
+          {Boolean(transfer.exportAbortable) && (
+            <Button tone="outline" size="control" type="button" onClick={transfer.abortExport}>
+              ZIP の受信を中止
+            </Button>
+          )}
+          {project !== null && (
+            <Button
+              tone="outline"
+              size="control"
+              type="button"
+              data-ux-control="LIB-01.D"
+              disabled={transfer.busy || loading}
+              onClick={() => void exportCurrentWork()}
+            >
+              選択中の作品をJSONでエクスポート
+            </Button>
+          )}
+          <label htmlFor={`${idPrefix}-pg-work-import`}>作品JSONをインポート（既存作品は上書きしません）</label>
+          <input
+            id={`${idPrefix}-pg-work-import`}
+            className={fieldStyle({ control: 'text' })}
+            data-ux-control="LIB-01.C"
+            type="file"
+            accept=".json,application/json"
+            disabled={transfer.busy || loading}
+            onChange={event => void importPortableWork(event)}
+          />
+          {Boolean(transfer.busy) && <p role="status">作品データを処理中です。</p>}
+          {Boolean(transfer.status) && <p role="status">{transfer.status}</p>}
+        </details>
+      </section>
+      {children}
+    </aside>
+  );
+}

@@ -1,0 +1,383 @@
+import { nextOrderKey } from '@codexia/contracts';
+import type { Document as PersistenceDocument } from '@codexia/persistence-contracts';
+import type { ManuscriptPosition } from '../../editor/ManuscriptInput';
+import { formatHandoffHint, mergeContinueCandidates } from '../../resume/continueCandidates';
+import type { RecentActivityResumeState } from '../../resume/useRecentActivityResume';
+import { Button } from '../../ui/Button';
+import { TextInput } from '../../ui/Field';
+import { DocumentOutlineTree, type OutlineTreeDocument } from '../DocumentOutlineTree';
+import { documentKindLabel, type OutlineDocument } from '../outline-projection';
+import { PersistenceLegacyDraftImport } from '../PersistenceLegacyDraftImport';
+import * as libraryStyle from '../PersistenceLibrary.css';
+import * as noticeStyle from '../PersistenceNotice.css';
+import type { ActiveStructure } from '../useAuthoringProjection';
+import type { DocumentStructureUpdate } from '../useDocumentStructure';
+import type { Outline } from '../useOutline';
+import type { WorkCreation } from '../useWorkCreation';
+
+/** The draft of the three structure forms of the selected document. They are display state of the form only. */
+export interface StructureForm {
+  readonly renameTitle: string;
+  readonly setRenameTitle: (value: string) => void;
+  readonly moveParent: string;
+  readonly setMoveParent: (value: string) => void;
+  readonly orderRank: number;
+  readonly setOrderRank: (value: number) => void;
+  readonly moveTargets: ReadonlyArray<{ id: string; label: string }>;
+  readonly moveTargetAvailable: boolean;
+}
+
+/**
+ * The outline half of the library panel: the way back into the writing, the outline tree, adding a document and
+ * changing the structure of the selected one. The document list and its view state belong to the Outline feature,
+ * the commands to the structure and creation features, and the selection to the Coordinator; this shows them.
+ */
+export function OutlinePanelSection({
+  idPrefix,
+  project,
+  loading,
+  authorScope,
+  projectId,
+  documentId,
+  reading,
+  documents,
+  outline,
+  outlineError,
+  zoomAncestors,
+  zoomNode,
+  outlineTreeItems,
+  outlineFocusId,
+  resume,
+  active,
+  hasJournal,
+  canCreateDocument,
+  creation,
+  structureForm,
+  selectDocument,
+  revealHeading,
+  editStructure,
+  beforeLegacyImport,
+  importLegacyDraft,
+}: {
+  idPrefix: string;
+  project: { id: string; title: string };
+  loading: boolean;
+  authorScope: string;
+  projectId: string;
+  documentId: string;
+  reading: boolean;
+  documents: readonly PersistenceDocument[];
+  outline: Pick<Outline, 'view'>;
+  outlineError: string;
+  zoomAncestors: readonly OutlineDocument[];
+  zoomNode: OutlineDocument | null;
+  outlineTreeItems: OutlineTreeDocument[];
+  outlineFocusId: string | null;
+  resume: RecentActivityResumeState;
+  active: ActiveStructure | null;
+  /** Whether the recovery journal is open; the legacy draft import needs it. */
+  hasJournal: boolean;
+  canCreateDocument: boolean;
+  creation: Pick<
+    WorkCreation,
+    | 'createDocument'
+    | 'documentTitle'
+    | 'setDocumentTitle'
+    | 'documentKind'
+    | 'setDocumentKind'
+    | 'newDocumentParent'
+    | 'setNewDocumentParent'
+  >;
+  structureForm: StructureForm;
+  selectDocument: (
+    id: string,
+    position?: ({ kind: 'writing' } & ManuscriptPosition) | { kind: 'reading'; pageIndex: number },
+  ) => Promise<boolean>;
+  revealHeading: (documentId: string, offset: number) => void;
+  editStructure: (update: DocumentStructureUpdate, remove?: boolean, requestedDocumentId?: string) => Promise<void>;
+  beforeLegacyImport: () => Promise<void>;
+  importLegacyDraft: (markdown: string) => Promise<void>;
+}) {
+  const { createDocument, documentTitle, setDocumentTitle, documentKind, setDocumentKind, newDocumentParent, setNewDocumentParent } =
+    creation;
+  const { renameTitle, setRenameTitle, moveParent, setMoveParent, orderRank, setOrderRank, moveTargets, moveTargetAvailable } =
+    structureForm;
+  return (
+    <section className={libraryStyle.panel}>
+      <h2 className={libraryStyle.heading}>目次</h2>
+      <details className="pg-library-continue">
+        <summary className={libraryStyle.summary}>続きを開く</summary>
+        <section className={libraryStyle.continuePanel} aria-label="続きから">
+          {Boolean(resume.error) && <p role="status">再開位置を同期できません: {resume.error}</p>}
+          {mergeContinueCandidates(
+            resume.localWriting,
+            resume.items,
+            { documents },
+            {
+              identity: {
+                authorScope,
+                projectScopeKey: projectId,
+                projectId,
+                documentId,
+                viewTarget: reading ? 'reading' : 'writing',
+              },
+              snapshotIdentityKey: resume.snapshotIdentityKey,
+            },
+          ).map(candidate => {
+            const title = documents.find(item => item.id === candidate.sceneId)?.title ?? candidate.sceneId;
+            const handoff = formatHandoffHint(candidate.deviceType, candidate.updatedAt, resume.itemsReadAtMs, resume.deviceType);
+            return (
+              <p key={candidate.sceneId}>
+                <span>{title}</span>
+                {handoff && <small>{handoff}</small>}
+                <Button
+                  tone="outline"
+                  size="control"
+                  type="button"
+                  onClick={() =>
+                    void selectDocument(candidate.sceneId, {
+                      kind: 'writing',
+                      cursorSentenceIndex: candidate.sentenceOffset,
+                      scrollTop: candidate.scrollTop ?? 0,
+                    })
+                  }
+                >
+                  続きを書く
+                </Button>
+                {candidate.pageIndex !== null && (
+                  <Button
+                    tone="outline"
+                    size="control"
+                    type="button"
+                    onClick={() =>
+                      void selectDocument(candidate.sceneId, {
+                        kind: 'reading',
+                        pageIndex: candidate.pageIndex ?? 0,
+                      })
+                    }
+                  >
+                    読書位置を開く
+                  </Button>
+                )}
+              </p>
+            );
+          })}
+        </section>
+      </details>
+      {Boolean(outlineError) && (
+        <p className={`pg-alert ${noticeStyle.alert}`} role="alert">
+          {outlineError}
+        </p>
+      )}
+      {!outlineError && documents.length >= 999 && <p>現在の作品構成上限に達しています。文書を追加できません。</p>}
+      <label className={`pg-outline-search ${libraryStyle.searchLabel}`} htmlFor={`${idPrefix}-pg-outline-search`}>
+        構成を検索
+      </label>
+      <input
+        id={`${idPrefix}-pg-outline-search`}
+        className={libraryStyle.searchInput}
+        data-ux-control="OUT-01.A"
+        value={outline.view.query}
+        onChange={event => outline.view.setQuery(event.target.value)}
+        placeholder="文書名を検索"
+      />
+      {project !== null && (
+        <nav className={`pg-outline-breadcrumb ${libraryStyle.breadcrumb}`} aria-label="構成の階層">
+          <Button
+            type="button"
+            tone="outline"
+            size="control"
+            className={libraryStyle.breadcrumbAction}
+            onClick={() => outline.view.setZoomRoot(null)}
+            aria-current={outline.view.zoomRoot ? undefined : 'page'}
+          >
+            全体
+          </Button>
+          {zoomAncestors.map(ancestor => (
+            <span key={ancestor.id}>
+              <span aria-hidden="true"> › </span>
+              <Button tone="outline" size="control" type="button" onClick={() => outline.view.setZoomRoot(ancestor.id)}>
+                {ancestor.title}
+              </Button>
+            </span>
+          ))}
+          {Boolean(zoomNode) && (
+            <span>
+              <span aria-hidden="true"> › </span>
+              <strong>{zoomNode?.title}</strong>
+            </span>
+          )}
+        </nav>
+      )}
+      <DocumentOutlineTree
+        items={outlineTreeItems}
+        selectedId={documentId}
+        focusedId={outlineFocusId ?? ''}
+        onFocusedIdChange={outline.view.setFocusedId}
+        collapsedIds={outline.view.collapsedIds}
+        onCollapsedIdsChange={outline.view.setCollapsedIds}
+        forceExpanded={Boolean(outline.view.query || outline.view.zoomRoot)}
+        busy={loading}
+        onSelect={id => {
+          void selectDocument(id);
+        }}
+        onSelectHeading={revealHeading}
+        onZoom={outline.view.setZoomRoot}
+        onRename={(id, title) => {
+          void editStructure({ title }, false, id);
+        }}
+        onMove={async (id, parentId) => {
+          const source = documents.find(item => item.id === id && item.projectId === projectId);
+          if (!source || source.parentId === parentId) return;
+          const orderKey = nextOrderKey(
+            documents
+              .filter(item => item.projectId === projectId && item.parentId === parentId && item.id !== id)
+              .map(item => item.orderKey),
+          );
+          await editStructure({ parentId, orderKey }, false, id);
+        }}
+        kindLabel={documentKindLabel}
+      />
+      {hasJournal && active !== null && (
+        <PersistenceLegacyDraftImport
+          targetKey={JSON.stringify([authorScope, projectId, active.document.id, active.revision.id])}
+          targetLabel={`${project.title} / ${active.document.title}`}
+          beforeImport={beforeLegacyImport}
+          onImport={importLegacyDraft}
+        />
+      )}
+      <details className="pg-library-create-document">
+        <summary className={libraryStyle.summary}>巻・章・シーンを追加</summary>
+        <form className={libraryStyle.form} data-ux-control="OUT-01.C" onSubmit={event => void createDocument(event)}>
+          <label htmlFor={`${idPrefix}-pg-document-title`}>文書名</label>
+          <TextInput
+            id={`${idPrefix}-pg-document-title`}
+            value={documentTitle}
+            onChange={event => setDocumentTitle(event.target.value)}
+            maxLength={256}
+            required
+            placeholder="章・シーン名"
+          />
+          <label htmlFor={`${idPrefix}-pg-document-kind`}>種類</label>
+          <select
+            className={libraryStyle.select}
+            id={`${idPrefix}-pg-document-kind`}
+            value={documentKind}
+            onChange={event => setDocumentKind(event.target.value)}
+          >
+            <option value="volume">巻</option>
+            <option value="chapter">章</option>
+            <option value="scene">シーン</option>
+            <option value="note">ノート</option>
+          </select>
+          <label htmlFor={`${idPrefix}-pg-document-parent`}>追加先</label>
+          <select
+            className={libraryStyle.select}
+            id={`${idPrefix}-pg-document-parent`}
+            value={newDocumentParent}
+            onChange={event => setNewDocumentParent(event.target.value)}
+          >
+            <option value="">作品の直下</option>
+            {documents.map(item => (
+              <option key={item.id} value={item.id}>
+                {item.title}
+              </option>
+            ))}
+          </select>
+          <Button tone="outline" size="control" type="submit" disabled={loading || !canCreateDocument || !documentTitle.trim()}>
+            作成
+          </Button>
+        </form>
+      </details>
+      {active !== null && (
+        <details>
+          <summary className={libraryStyle.summary}>選択文書の構成を変更</summary>
+          <form
+            className={libraryStyle.form}
+            data-ux-control="OUT-01.D"
+            onSubmit={event => {
+              event.preventDefault();
+              if (renameTitle.trim()) void editStructure({ title: renameTitle.trim() });
+            }}
+          >
+            <label htmlFor={`${idPrefix}-pg-rename`}>新しい文書名</label>
+            <TextInput
+              id={`${idPrefix}-pg-rename`}
+              value={renameTitle}
+              onChange={event => setRenameTitle(event.target.value)}
+              required
+              maxLength={256}
+            />
+            <Button tone="outline" size="control" type="submit">
+              文書名を変更
+            </Button>
+          </form>
+          <form
+            className={libraryStyle.form}
+            data-ux-control="OUT-01.D"
+            onSubmit={event => {
+              event.preventDefault();
+              if (moveTargetAvailable) void editStructure({ parentId: moveParent || null });
+            }}
+          >
+            <label htmlFor={`${idPrefix}-pg-move`}>移動先</label>
+            <select
+              className={libraryStyle.select}
+              id={`${idPrefix}-pg-move`}
+              value={moveParent}
+              onChange={event => setMoveParent(event.target.value)}
+            >
+              <option value="">作品の直下</option>
+              {!moveTargetAvailable && (
+                <option value={moveParent} disabled>
+                  選んだ移動先は利用できません
+                </option>
+              )}
+              {moveTargets.map(target => (
+                <option key={target.id} value={target.id}>
+                  {target.label}
+                </option>
+              ))}
+            </select>
+            <Button tone="outline" size="control" type="submit" disabled={!moveTargetAvailable}>
+              文書を移動
+            </Button>
+          </form>
+          <form
+            className={libraryStyle.form}
+            data-ux-control="OUT-01.D"
+            onSubmit={event => {
+              event.preventDefault();
+              void editStructure({ orderKey: String(orderRank).padStart(8, '0') });
+            }}
+          >
+            <label htmlFor={`${idPrefix}-pg-order`}>並び順</label>
+            <TextInput
+              id={`${idPrefix}-pg-order`}
+              type="number"
+              min="0"
+              max="99999999"
+              value={orderRank}
+              onChange={event => setOrderRank(Number(event.target.value))}
+            />
+            <Button tone="outline" size="control" type="submit">
+              並び順を変更
+            </Button>
+          </form>
+          <Button
+            tone="outline"
+            size="control"
+            type="button"
+            data-ux-control="OUT-01.E"
+            onClick={() => {
+              if (window.confirm(`「${active.document.title}」を削除しますか？保存済みRevisionは保持されます。`))
+                void editStructure({}, true);
+            }}
+          >
+            文書を削除
+          </Button>
+        </details>
+      )}
+    </section>
+  );
+}
