@@ -239,6 +239,16 @@ class ObserveDatabaseTests(unittest.TestCase):
             {"codexia-postgres": volume}, {"codexia-db": container},
             directory, directory, writer, "", layout, resume_clean=resume_clean, inspect_restored=inspect_restored)
 
+    def test_retained_history_volume_stops_before_any_change(self):
+        with patch.object(observer, "command", return_value=(1, "")) as absent:
+            observer.require_no_legacy_history()
+        absent.assert_called_once_with(["podman", "volume", "exists", "codexia-history"], (0, 1))
+        with patch.object(observer, "command", return_value=(0, "")) as present:
+            with self.assertRaises(ValueError):
+                observer.require_no_legacy_history()
+        # The check is an existence probe only: it never removes or mounts the volume.
+        self.assertEqual([call.args[0][:3] for call in present.call_args_list], [["podman", "volume", "exists"]])
+
     def test_restore_observation_reads_owner_without_fresh_installation_markers(self):
         owner = "sha256:" + "a" * 64
         settings = "b" * 64
