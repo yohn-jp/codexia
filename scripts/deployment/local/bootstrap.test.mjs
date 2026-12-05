@@ -4,7 +4,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { migrationSetFingerprint } from '../../../packages/persistence-postgres/src/migration-set.ts';
 import { zipOf } from '../engine/zip-fixture.mjs';
 import { buildDeps, main, parseCli } from './bootstrap.mjs';
 import { approvalDigest, createTerminalSelector } from './approvals.mjs';

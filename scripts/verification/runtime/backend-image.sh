@@ -92,7 +92,7 @@ identity="$("$engine" exec "$container_name" cat /app/update-identity.json)"
 api_version="$(curl --fail --silent "http://127.0.0.1:$port/api/version")"
 platform="$("$engine" image inspect --format '{{.Os}}/{{.Architecture}}' "$image")"
 revision_label="$("$engine" image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")"
-fingerprint="$("$engine" exec "$container_name" node --input-type=module -e 'import { packagedMigrationFingerprint } from "@codexia/api"; console.log(await packagedMigrationFingerprint());')"
+fingerprint="$("$engine" exec "$container_name" node --input-type=module -e 'import { packagedSchemaFingerprint } from "@codexia/api"; console.log(await packagedSchemaFingerprint());')"
 node scripts/release/backend/update-identity.mjs verify "$identity" "$api_version" "$platform" "$revision_label" "$fingerprint" "$expected_source" "$expected_profile"
 
 # Execute the packaged entry points under their same symlink paths as push deployment.

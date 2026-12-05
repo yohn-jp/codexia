@@ -4,7 +4,6 @@ import { digestEvidence } from './evidence-digest.mjs';
 import { validateBackendIdentity } from '../../release/backend/update-identity.mjs';
 import { assertFrontendIdentity, assertFrontendReleaseAdmission } from '../../release/frontend/verify-compatibility.mjs';
 import { compareComponentVersions } from '../../release/components/version.mjs';
-import { migrationSetFingerprint } from '../../../packages/persistence-postgres/src/migration-set.ts';
 import { assertFreshObservationTime, createDeploymentPlan } from './plan.mjs';
 
 const rawHash = /^[a-f0-9]{64}$/u;
@@ -54,7 +53,8 @@ function stateDatabase(database, target, intent) {
   if (database.state === 'missing') return intent === 'restore' ? 'lost' : intent === 'install' ? 'absent' : 'unknown';
   if (database.state === 'pristine') return 'pristine';
   if (database.state !== 'initialized') return 'unknown';
-  return migrationSetFingerprint(database.ledger) === target.backend.migrationFingerprint ? 'compatible' : 'incompatible';
+  assert(taggedHash.test(database.schemaFingerprint ?? ''), 'Invalid schema release binding');
+  return database.schemaFingerprint === target.backend.migrationFingerprint ? 'compatible' : 'incompatible';
 }
 
 // Called only with observations from the protected Ansible/Cloudflare readers
@@ -125,7 +125,7 @@ export function planFromObservations({ host, edge, hostPinSha256, candidateBacke
       if (state.B === 'absent') changeAxes.push('backend');
     }
     if (host.database?.state === 'initialized' &&
-        migrationSetFingerprint(host.database.ledger) !== targetIdentity.backend.migrationFingerprint &&
+        host.database.schemaFingerprint !== targetIdentity.backend.migrationFingerprint &&
         !changeAxes.includes('sql-ledger')) changeAxes.push('sql-ledger');
     if (['ready', 'pending', 'unprepared'].includes(state.A)) {
       if (!taggedHash.test(host.database.authSchemaSha256 ?? '')) {
@@ -208,7 +208,7 @@ export function planFromObservations({ host, edge, hostPinSha256, candidateBacke
     },
   };
   if (host && host.database?.state === 'initialized' && host.backend?.state === 'running' &&
-      host.backend.writer.identity.migrationFingerprint !== migrationSetFingerprint(host.database.ledger)) {
+      host.backend.writer.identity.migrationFingerprint !== host.database.schemaFingerprint) {
     blockers.push('writer-ledger-identity-mismatch');
   }
   const result = createDeploymentPlan({ observation, target, intent, window, now, evidenceBlockers: blockers });

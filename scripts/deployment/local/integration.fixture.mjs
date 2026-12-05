@@ -4,7 +4,6 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { migrationSetFingerprint } from '../../../packages/persistence-postgres/src/migration-set.ts';
 import { zipOf } from '../engine/zip-fixture.mjs';
 import { runDeployment } from '../engine/run.mjs';
 import { withHostLock } from '../engine/lock.mjs';
@@ -17,11 +16,11 @@ import { planFromObservations } from '../preflight/observe.mjs';
 // process boundary (`ansible-playbook` mutating a world file) and the Cloudflare edge client that records uploads.
 export const target = { repository: 'yohn-jp/codexia', repositoryId: 1450072993, ownerId: 405 };
 export const h = c => c.repeat(64); export const digest = c => `sha256:${c.repeat(64)}`;
-const ledger = [{ version: '0001-initial.sql', checksum: h('b') }];
+const schemaFingerprint = 'sha256:' + h('b');
 export const schema = digest('c');
 export const installedImage = `ghcr.io/yohn-jp/codexia-backend@${digest('a')}`;
 export const identity = (sourceSha, extra = {}) => ({ format: 'codexia-backend-identity/v1', version: '0.1.2', sourceSha, profile: 'full',
-  platform: 'linux/amd64', migrationFingerprint: migrationSetFingerprint(ledger), persistenceFormat: 1, apiEpoch: 1, ...extra });
+  platform: 'linux/amd64', migrationFingerprint: schemaFingerprint, persistenceFormat: 1, apiEpoch: 1, ...extra });
 
 const fakeAnsible = `#!${process.execPath}
 const fs = require('node:fs');
@@ -31,7 +30,7 @@ const vars = JSON.parse(fs.readFileSync(args[args.indexOf('--extra-vars') + 1].s
 process.stdout.write('TASK [fixture: ' + stage + ']\\n');
 fs.appendFileSync(process.env.WORLD + '.calls', JSON.stringify({ stage, locked: fs.existsSync('/proc/self/fd/9'), vars }) + '\\n');
 const world = JSON.parse(fs.readFileSync(process.env.WORLD, 'utf8'));
-const ledger = ${JSON.stringify(ledger)};
+const schemaFingerprint = ${JSON.stringify(schemaFingerprint)};
 if (stage === 'prepare-owner-activation.yml' && vars.codexia_owner_setup_operation === 'owner-setup' && !process.env.NO_HANDOFF) {
   world.host.database = { ...world.host.database, ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: 'a'.repeat(64), pendingHandoff: false, encryptedHandoffPresent: true } };
 }
@@ -47,7 +46,7 @@ if (stage === 'connector') {
 }
 if (stage === 'bootstrap') {
   world.host = { ...world.host, H: 'partial', topology: { hostReadyExceptConnector: true, ...world.host.topology, secrets: { 'codexia-postgres-admin-password': true, 'codexia-postgres-app-password': true } },
-    database: { ...world.host.database, state: 'initialized', clusterId: '123', ledger, authSchemaSha256: ${JSON.stringify(schema)}, ownerBindingSha256: ${JSON.stringify(digest('d'))}, authState: 'pending' } };
+    database: { ...world.host.database, state: 'initialized', clusterId: '123', schemaFingerprint, authSchemaSha256: ${JSON.stringify(schema)}, ownerBindingSha256: ${JSON.stringify(digest('d'))}, authState: 'pending' } };
   // After first-time base the next operation is the Owner-setup route (R5), which needs the setup image and its checkpoint.
   if (process.env.SETUP_IMAGE) world.host.database = { ...world.host.database, setupImage: process.env.SETUP_IMAGE, databaseOid: '456',
     bootstrapIntent: { clusterId: '123', databaseOid: '456', image: process.env.SETUP_IMAGE },
@@ -83,7 +82,7 @@ export function scenario(kind) {
         artifacts: { full: { id: 102, digest: digest('e'), producerAttempt: 1, archiveSha256: 'e'.repeat(64) } } } },
     image: `ghcr.io/yohn-jp/codexia-backend@${digest('f')}`, identity: identity(main) };
   const oldIdentity = identity('a'.repeat(40), { version: '0.1.1' });
-  const database = { state: 'initialized', clusterId: '123', ledger, authState: 'ready', authSchemaSha256: schema, ownerBindingSha256: digest('d') };
+  const database = { state: 'initialized', clusterId: '123', schemaFingerprint, authState: 'ready', authSchemaSha256: schema, ownerBindingSha256: digest('d') };
   const old = { ...frontendIdentity, version: '0.1.1' };
   const worlds = {
     r8: { host: { H: 'ready', database, backend: { state: 'running', writer: { image: installedImage, identity: oldIdentity, authMode: 'better-auth' } } },

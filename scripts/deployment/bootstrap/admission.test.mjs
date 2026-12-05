@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { migrationSetFingerprint } from '../../../packages/persistence-postgres/src/migration-set.ts';
 import { createDeploymentPlan } from '../preflight/plan.mjs';
 import { planFromObservations as observeWithContext } from '../preflight/observe.mjs';
 import { admitBootstrap, ownerSetupFrontendBindings, initialFrontendNeedsPublication, assertInitialFrontendReady } from './admission.mjs';
@@ -98,7 +97,7 @@ test('owner setup binds only the observed public origin', () => {
 
 const schema = 'sha256:' + 'b'.repeat(64);
 const backendImage = 'ghcr.io/yohn-jp/codexia-backend@sha256:' + 'c'.repeat(64);
-const ledger = [{ version: '0001-initial.sql', checksum: 'd'.repeat(64) }];
+const schemaFingerprint = 'sha256:' + 'd'.repeat(64);
 const installation = { clusterId: '123', databaseOid: '456', image: backendImage };
 
 function observedSetup(database, backend = { state: 'absent' }, intent = 'install', frontendReady = false) {
@@ -116,7 +115,7 @@ function observedSetup(database, backend = { state: 'absent' }, intent = 'instal
     host: {
       format: 'codexia-lifecycle-host/v1', hostId: hash, M: 'ready', H: 'ready',
       observedAt: at, topology, backend, transaction: null,
-      database: { state: 'initialized', clusterId: installation.clusterId, ledger, ...database },
+      database: { state: 'initialized', clusterId: installation.clusterId, schemaFingerprint, ...database },
     },
     edge: { observedAt: at, origin, ingressDigest: 'sha256:' + hash,
       deployment: frontendReady ? { versionId: 'version' } : null, frontendState: frontendReady ? 'running' : 'absent',
@@ -124,7 +123,7 @@ function observedSetup(database, backend = { state: 'absent' }, intent = 'instal
         profile: 'full', apiEpoch: 2 } : null, backend: null },
     candidateBackend: { image: backendImage, verifiedMainSha: 'a'.repeat(40), identity: {
       format: 'codexia-backend-identity/v1', version: '1.0.0', sourceSha: 'a'.repeat(40),
-      profile: 'full', platform: 'linux/amd64', migrationFingerprint: migrationSetFingerprint(ledger),
+      profile: 'full', platform: 'linux/amd64', migrationFingerprint: schemaFingerprint,
       apiEpoch: 2, persistenceFormat: 2,
     } },
     candidateFrontend: { runId: 1, verifyRunId: 2, artifactId: 3, artifactDigest: hash, identity: {
@@ -160,7 +159,7 @@ const setupWithGrant = {
 test('Preflight and R4 restart interrupted schema initialization only with exact installation intent and database approval', () => {
   const input = observedSetup(schemaWithoutMarker);
   assert.deepEqual(input.plan.observation.bootstrapResume, {
-    ...installation, migrationFingerprint: migrationSetFingerprint(ledger),
+    ...installation, migrationFingerprint: schemaFingerprint,
   });
   assert.deepEqual(input.plan.requiredApprovals, ['bootstrap', 'database-initialization']);
   assert.deepEqual(input.plan.blockers, ['approval-required']);
@@ -183,7 +182,7 @@ test('R4 admits only the explicit empty-auth checkpoint and binds its distinct r
   const input = observedSetup({ ...schemaWithoutMarker, emptyAuthSchema: true,
     bootstrapIntent: installation, authSchemaSha256: schema });
   assert.deepEqual(input.plan.observation.bootstrapResume, {
-    ...installation, migrationFingerprint: migrationSetFingerprint(ledger), checkpoint: 'empty-auth-schema',
+    ...installation, migrationFingerprint: schemaFingerprint, checkpoint: 'empty-auth-schema',
   });
   assert.equal(input.plan.candidateRoute, 'R4');
   assert.deepEqual(input.plan.requiredApprovals, ['bootstrap', 'database-initialization']);
@@ -210,9 +209,7 @@ test('Preflight stops at R0 when an initialized database lacks matching installa
   const adopting = observedSetup(schemaWithoutMarker, { state: 'absent' }, 'adopt');
   assert.equal(adopting.plan.route, 'R0');
   assert.deepEqual(adopting.plan.blockers, ['state-or-intent-not-admitted']);
-  const changedLedger = observedSetup({ ...schemaWithoutMarker, ledger: [
-    { ...ledger[0], checksum: 'f'.repeat(64) },
-  ] });
+  const changedLedger = observedSetup({ ...schemaWithoutMarker, schemaFingerprint: 'sha256:' + 'f'.repeat(64) });
   assert.equal(changedLedger.plan.route, 'R0');
   assert.ok(changedLedger.plan.blockers.includes('state-or-intent-not-admitted'));
   assert.throws(() => admitBootstrap({ ...changedLedger, mode: 'bootstrap', initializeDatabase: true }), /does not admit/u);

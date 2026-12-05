@@ -342,12 +342,12 @@ def json_sql(database, query):
     return json.loads(sql(database, query))
 
 
-def read_migration_ledger():
-    ledger = json_sql("codexia", """SELECT coalesce(json_agg(json_build_object(
-        'version', version, 'checksum', btrim(checksum)) ORDER BY version COLLATE "C"), '[]'::json)
-        FROM public.codexia_schema_migrations;""")
-    require(isinstance(ledger, list) and 0 < len(ledger) <= 1000)
-    return ledger
+def read_schema_fingerprint():
+    fingerprint = json_sql("codexia", """SELECT to_json(COALESCE(substring(
+        obj_description('public'::regnamespace, 'pg_namespace')
+        from '^codexia-schema:(sha256:[a-f0-9]{64})$'), ''));""")
+    require(isinstance(fingerprint, str) and re.fullmatch(r"sha256:[a-f0-9]{64}", fingerprint))
+    return fingerprint
 
 
 def read_auth_schema_fingerprint(auth_query):
@@ -381,7 +381,7 @@ def machine_identity():
 
 def assert_restored_target(record, database, host_id):
     target = record["target"]
-    require(target["hostId"] == host_id and target["ledgerSha256"] == digest(database["ledger"]))
+    require(target["hostId"] == host_id and target["ledgerSha256"] == digest(database["schemaFingerprint"]))
     require(all(target[key] == database[key]
                 for key in ("clusterId", "databaseOid", "ownerBindingSha256", "settingsSha256")))
     require(target["authSchemaSha256"] == database["authSchemaSha256"])
@@ -415,7 +415,7 @@ def verify_recovery_handoff(expected_digest, operation_id, image, source_sha, lo
     database = json_sql("codexia", """SELECT json_build_object('clusterId', system_identifier::text,
         'databaseOid', (SELECT oid::text FROM pg_database WHERE datname=current_database()))
         FROM pg_control_system();""")
-    database["ledger"] = read_migration_ledger()
+    database["schemaFingerprint"] = read_schema_fingerprint()
     database["authSchemaSha256"] = read_auth_schema_fingerprint(os.environ["CODEXIA_AUTH_SCHEMA_QUERY"])
     database.update(restored_owner_settings(home / ".config/codexia-auth"))
     assert_restored_target(record, database, machine_identity())
@@ -508,16 +508,16 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, auth_quer
     if not cluster["appExists"]:
         return {"state": "missing", "authState": "absent", "clusterId": cluster["clusterId"]}
     db = json_sql("codexia", """SELECT json_build_object(
-        'ledgerExists', to_regclass('public.codexia_schema_migrations') IS NOT NULL,
+        'schemaBindingExists', COALESCE(obj_description('public'::regnamespace, 'pg_namespace'), 'standard public schema') <> 'standard public schema',
         'authExists', EXISTS (SELECT FROM pg_namespace WHERE nspname='codexia_auth'),
         'appRelations', (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
           WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname !~ '^pg_toast' AND c.relkind IN ('r','p','v','m','f','S'))) ;""")
-    if not db["ledgerExists"]:
+    if not db["schemaBindingExists"]:
         require(not db["authExists"] and db["appRelations"] == 0)
         return {"state": "pristine", "authState": "absent", "clusterId": cluster["clusterId"]}
-    ledger = read_migration_ledger()
+    schema_fingerprint = read_schema_fingerprint()
     require(re.fullmatch(r"[1-9][0-9]{0,9}", cluster["databaseOid"]))
-    result = {"state": "initialized", "clusterId": cluster["clusterId"], "databaseOid": cluster["databaseOid"], "ledger": ledger,
+    result = {"state": "initialized", "clusterId": cluster["clusterId"], "databaseOid": cluster["databaseOid"], "schemaFingerprint": schema_fingerprint,
               "authState": "unknown", "authSchemaSha256": None, "ownerBindingSha256": None}
     if not db["authExists"]:
         result["authState"] = "legacy" if writer and writer.get("authMode") == "legacy" else "absent"

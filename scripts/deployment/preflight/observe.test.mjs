@@ -4,7 +4,6 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { migrationSetFingerprint } from '../../../packages/persistence-postgres/src/migration-set.ts';
 import { planFromObservations as observeWithContext } from './observe.mjs';
 import { baseQuadletNames, parsePreflightRequest, frontendCandidateSourceEligible } from './run.mjs';
 import { selectReleaseSource } from '../../release/components/source-gate.mjs';
@@ -45,12 +44,12 @@ test('the host observation entrypoint loads from a clean checkout without eviden
 const h = c => c.repeat(64);
 const now = new Date('2026-11-24T00:00:00.000Z');
 const window = { id: 'maintenance', notBefore: '2026-11-23T23:55:00.000Z', notAfter: '2026-11-24T01:00:00.000Z' };
-const ledger = [{ version: '0001-initial.sql', checksum: h('b') }];
+const schemaFingerprint = 'sha256:' + h('b');
 const schema = 'sha256:' + h('c');
 const image = c => 'ghcr.io/yohn-jp/codexia-backend@sha256:' + h(c);
 function fixture() {
   const identity = { format: 'codexia-backend-identity/v1', version: '1.0.0', sourceSha: 'a'.repeat(40),
-    profile: 'full', platform: 'linux/amd64', migrationFingerprint: migrationSetFingerprint(ledger),
+    profile: 'full', platform: 'linux/amd64', migrationFingerprint: schemaFingerprint,
     apiEpoch: 2, persistenceFormat: 2 };
   const frontend = { format: 'codexia-frontend-identity/v1', version: '1.0.0', sourceSha: 'f'.repeat(40),
     profile: 'full', apiEpoch: 2 };
@@ -58,7 +57,7 @@ function fixture() {
   return {
     host: { format: 'codexia-lifecycle-host/v1', hostId: h('a'), M: 'ready', H: 'ready',
       observedAt: now.toISOString(), topology: {}, transaction: null,
-      database: { state: 'initialized', clusterId: '123', ledger, authState: 'ready',
+      database: { state: 'initialized', clusterId: '123', schemaFingerprint, authState: 'ready',
         authSchemaSha256: schema, ownerBindingSha256: 'sha256:' + h('d') },
       backend: { state: 'running', writer: { image: image('d'), identity, authMode: 'better-auth' } } },
     edge: { observedAt: now.toISOString(), origin: 'https://example.test', ingressDigest: 'sha256:' + h('e'),
