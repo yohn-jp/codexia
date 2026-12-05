@@ -419,7 +419,15 @@ test('fetchPublicRelease uses anonymous HTTPS metadata/assets, validates origin,
     assert.equal(options.redirect, 'manual');
     return new Response(files.get(name));
   };
-  await assertCode(fetchPublicRelease({ repository: target.repository, tag: TAG, fetchImpl: redirecting }), 'RELEASE_FILE_INVALID');
+  const throughRedirect = await fetchPublicRelease({ repository: target.repository, tag: TAG, fetchImpl: redirecting });
+  assert.deepEqual(throughRedirect.get(BOOTSTRAP_RELEASE_MANIFEST), files.get(BOOTSTRAP_RELEASE_MANIFEST));
+
+  const hostileRedirect = async input => {
+    if (String(input).startsWith('https://api.github.com/')) return new Response(JSON.stringify({ tag_name: TAG, draft: false, prerelease: false, immutable: true, assets }));
+    assert.equal(new URL(input).hostname, 'github.com', 'a rejected redirect must not send another request');
+    return new Response(null, { status: 302, headers: { location: 'https://evil.example/manifest?sig=opaque' } });
+  };
+  await assertCode(fetchPublicRelease({ repository: target.repository, tag: TAG, fetchImpl: hostileRedirect }), 'RELEASE_FILE_INVALID');
 });
 
 test('public tag acquisition does not require authenticated gh access', async () => {
