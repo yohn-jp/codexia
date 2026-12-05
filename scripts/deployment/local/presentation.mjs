@@ -35,9 +35,31 @@ export function createTerminalPresentation({ input = process.stdin, output = pro
     const interrupted = (_character, key) => {
       if (key?.ctrl && key.name === 'c') onInterrupt?.();
     };
+    const rawMode = input.setRawMode;
+    const ownRawMode = Object.hasOwn(input, 'setRawMode');
+    if (typeof rawMode === 'function') {
+      input.setRawMode = function setPromptRawMode(enabled) {
+        try {
+          return rawMode.call(this, enabled);
+        } catch (error) {
+          // readline restores cooked mode from an end listener. An SSH hangup can
+          // already have destroyed the PTY, so restoration can throw outside the prompt promise.
+          if (enabled || error?.code !== 'EIO') throw error;
+          if (onInterrupt) queueMicrotask(onInterrupt);
+          return this;
+        }
+      };
+    }
     input.prependListener('keypress', interrupted);
-    try { return await start(); }
-    finally { input.removeListener('keypress', interrupted); }
+    try {
+      return await start();
+    } finally {
+      input.removeListener('keypress', interrupted);
+      if (typeof rawMode === 'function') {
+        if (ownRawMode) input.setRawMode = rawMode;
+        else delete input.setRawMode;
+      }
+    }
   }
   return {
     notice(message) { p.log.info(safe(message).trimEnd(), opts); },
