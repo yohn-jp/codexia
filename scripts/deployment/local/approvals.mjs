@@ -48,6 +48,39 @@ export function createTerminalApprover({ input = process.stdin, output = process
   };
 }
 
+/**
+ * Interactive selector for an observed candidate. Every choice is bound to the complete candidate set and context;
+ * the operator enters the short digest shown beside the chosen option, and cancel/EOF/invalid input returns null.
+ */
+export function createTerminalSelector({ input = process.stdin, output = process.stderr, isTTY = Boolean(input.isTTY && output.isTTY) } = {}) {
+  return async ({ id, title, details = [], candidates, binding, label }) => {
+    if (!isTTY) throw new ApprovalError('NEEDS_TERMINAL', '候補選択には端末が必要。非対話では観測済みの値を明示する');
+    if (!Array.isArray(candidates) || candidates.length === 0 || typeof label !== 'function') {
+      throw new ApprovalError('NO_CANDIDATES', '選択できる観測済み候補がありません');
+    }
+    const rows = candidates.map(candidate => {
+      const digest = approvalDigest(id, { binding, candidate });
+      return { candidate, digest, short: digest.slice(0, 8) };
+    });
+    if (new Set(rows.map(row => row.short)).size !== rows.length) {
+      throw new ApprovalError('DIGEST_COLLISION', '候補選択digestが重複しています');
+    }
+    output.write(`\n== 候補選択: ${title} ==\n${details.map(line => `  ${line}`).join('\n')}${details.length ? '\n' : ''}`);
+    for (const [index, row] of rows.entries()) output.write(`  ${index + 1}. ${label(row.candidate)} [${row.short}]\n`);
+    const rl = readline.createInterface({ input, output });
+    try {
+      const answer = await new Promise(resolve => {
+        let settled = false;
+        const finish = value => { if (!settled) { settled = true; resolve(value); } };
+        rl.once('close', () => finish(null));
+        rl.question('選択する候補のdigestを入力（取消は空欄）: ', finish);
+      });
+      const selected = rows.filter(row => typeof answer === 'string' && answer.trim() === row.short);
+      return selected.length === 1 ? selected[0].candidate : null;
+    } finally { rl.close(); }
+  };
+}
+
 /** `--approve gate@digest` values: strict format only. */
 export function parseGrants(values = []) {
   for (const value of values) {

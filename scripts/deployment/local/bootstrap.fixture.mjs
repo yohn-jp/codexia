@@ -35,7 +35,9 @@ export function fixture() {
     createCloudflareSession: () => ({
       isAuthenticated: async () => true, login: async () => ({}), listAccounts: async () => [{ id: 'a'.repeat(32), name: 'acct' }],
       listZones: async () => [{ id: 'b'.repeat(32), name: 'example.test' }], verifyTarget: async input => { calls.push(['verifyTarget', input]); return {}; },
-      issue: async ({ role }) => ({ role, token: `token-${role}` }), assertUsable: async () => {}, close: async () => ({ revoked: [], unknown: [] }) }),
+      getZeroTrustOrganization: async accountId => { calls.push(['organization', accountId]); return { authDomain: 'team.cloudflareaccess.com', teamName: 'team' }; },
+      listAccessPolicies: async accountId => { calls.push(['policies', accountId]); return [{ id: '11111111-1111-4111-8111-111111111111', name: 'Shared author policy', decision: 'allow', appCount: 2 }]; },
+      issue: async ({ role }) => { calls.push(['issue', role]); return { role, token: `token-${role}` }; }, assertUsable: async () => {}, close: async () => ({ revoked: [], unknown: [] }) }),
     createCloudflareObserver: ({ token, variables }) => {
       calls.push(['observer', token, variables.product_hostname]);
       return { observe: async target => ({ target, existing: {}, absent: ['cloudflare_zero_trust_tunnel_cloudflared.codexia'] }) };

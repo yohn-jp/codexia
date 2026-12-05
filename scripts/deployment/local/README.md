@@ -47,8 +47,10 @@ sudo -u codexia -H env XDG_RUNTIME_DIR=/run/user/1001 DBUS_SESSION_BUS_ADDRESS=u
 ```bash
 sudo -u codexia -H env XDG_RUNTIME_DIR=/run/user/1001 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1001/bus PATH=/usr/local/bin:/usr/bin:/bin \
   node /home/codexia/codexia/scripts/deployment/local/bootstrap.mjs plan --release-tag <tag> --repository <owner>/<repository> \
-  --repository-id <id> --owner-id <id> --public-origin https://<host> --management-hostname <host> --author-policy-id <uuid> --team-name <name>
+  --repository-id <id> --owner-id <id> --public-origin https://<host> --management-hostname <host>
 ```
+
+対話実行では公式 `cf` Device Flow後にZero Trust organizationとAccess policyを読取り、team nameを導出して共有Allow policy候補をdigestで選ぶ。非対話では `--author-policy-id` と `--team-name` の両方を明示し、同じ読取り結果と一致することを確認する。
 
 `run` は実観測が決めた1段階（R4、R5のFrontend公開、R5のOwner登録開始、R5のactivation準備、R6）だけを承認のうえ実行する。次の段階は新しい観測と別承認で開始する。必須オプションの全体は、引数なしで `bootstrap.mjs` を実行すると表示される使い方に従う。
 
@@ -58,7 +60,7 @@ sudo -u codexia -H env XDG_RUNTIME_DIR=/run/user/1001 DBUS_SESSION_BUS_ADDRESS=u
 
 ```bash
 sudo bash codexia/scripts/deployment/local/prepare-host.sh --run-bootstrap --release-tag <tag> --repository <owner>/<repository> \
-  --repository-id <id> --owner-id <id> --public-origin https://<host> --management-hostname <host> --author-policy-id <uuid> --team-name <name>
+  --repository-id <id> --owner-id <id> --public-origin https://<host> --management-hostname <host>
 ```
 
 包括sudoはR4のAnsible実行の前後だけで管理される。期限超過では後続へ進まず、新しい観測と承認から再開する。強制終了で残った正規の期限切れルールは次回起動時にだけ撤去する。未知・有効なルールが残っていれば停止し、運用者が独立確認する。通常稼働用の限定sudoers（公開gate）は撤去しない。
@@ -87,16 +89,13 @@ bootstrap() {
 read -r -p 'Release tag: ' TAG
 read -r -p '公開HTTPS origin: ' ORIGIN
 read -r -p '管理hostname: ' MANAGEMENT_HOST
-read -r -p '登録者Access policy ID: ' POLICY_ID
-read -r -p 'Cloudflare team name: ' TEAM
 args=(--release-tag "$TAG" --repository yohn-jp/codexia
   --repository-id 1450072993 --owner-id 299811358
-  --public-origin "$ORIGIN" --management-hostname "$MANAGEMENT_HOST"
-  --author-policy-id "$POLICY_ID" --team-name "$TEAM")
+  --public-origin "$ORIGIN" --management-hostname "$MANAGEMENT_HOST")
 bootstrap plan "${args[@]}"
 ~~~
 
-IDはyohn-jp/codexia専用。forkでは独立確認したIDに置換する。CLIが公式cf Device Flowを開始した場合、表示URLとコードを本人のブラウザーで使用し、対象と要求権限を確認する。Account/Zoneが一意でなければ独立確認したIDを --account-id / --zone-id で追加する。planは配備資源を変更しないが一時資格処理は発生する。手動tokenや広域権限で代替しない。
+IDはyohn-jp/codexia専用。forkでは独立確認したIDに置換する。CLIが公式cf Device Flowを開始した場合、表示URLとコードを本人のブラウザーで使用し、対象と要求権限を確認する。Account/Zoneが一意でなければ独立確認したIDを --account-id / --zone-id で追加する。planは配備資源を変更しないが一時資格処理は発生する。手動tokenや広域権限で代替しない。非対話時だけ観測済みの値を `--author-policy-id` と `--team-name` に明示する。
 
 ### R4 基盤構築
 

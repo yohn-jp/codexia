@@ -49,6 +49,8 @@ const plain = t => ({ id: t.id, name: t.name, status: t.status, expires_on: t.ex
   if (!exists('authed')) return finish(1, '', 'HTTP 401 unauthorized');
   if (has('accounts', 'list')) return finish(0, JSON.stringify([{ id: ${JSON.stringify(ACCOUNT)}, name: 'acct' }]));
   if (has('zones', 'list')) return finish(0, JSON.stringify([{ id: ${JSON.stringify(ZONE)}, name: 'example.test', account: { id: ${JSON.stringify(ACCOUNT)} } }]));
+  if (has('zero-trust', 'organization', 'get')) return finish(0, JSON.stringify({ auth_domain: 'team.cloudflareaccess.com' }));
+  if (has('zero-trust', 'access', 'policies', 'list')) return finish(0, JSON.stringify([{ id: '11111111-1111-4111-8111-111111111111', name: 'Shared author policy', decision: 'allow', app_count: 1 }]));
   if (has('accounts', 'tokens', 'permission-groups', 'list')) return finish(0, ${JSON.stringify(JSON.stringify(catalog()))});
   if (has('accounts', 'tokens', 'list')) return finish(0, JSON.stringify(tokens().filter(t => t.status !== 'deleted').map(plain)));
   if (has('accounts', 'tokens', 'create')) {
@@ -118,6 +120,7 @@ export function rig({ holds = [], command = 'plan', approver, seamOverrides = ()
     prepareCfRuntime: input => prepareCfRuntime({ ...input, npmCli }),
     createCloudflareSession,
     createTerminalApprover: () => async request => { approvals.push(request.id); return terminal(request); },
+    createTerminalSelector: () => async request => { approvals.push(request.id); return request.candidates[0] ?? null; },
     // The deployment transaction's process boundary: a real child the test holds until it releases it.
     runDeployment: async () => {
       const holder = "const fs=require('fs');const [started,release]=process.argv.slice(1);fs.writeFileSync(started,String(process.pid));const t=setInterval(()=>{if(fs.existsSync(release)){clearInterval(t);process.exit(0)}},10)";
