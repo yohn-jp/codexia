@@ -150,7 +150,7 @@ Run the separate synthetic-provider fixture with:
 bash deploy/backup/s3-fixture.sh
 ```
 
-It starts the pinned Silo S3-compatible service on loopback with a temporary CA, bucket, and restricted writer. It creates synthetic application, Auth, job, activity and Speaker rows in PostgreSQL 17, invokes the canonical `backup.sh` v3 producer, transfers and downloads the encrypted artifact, and runs the canonical isolated restore drill. Its local Podman command shim is backed by Docker; it does not change the production helper. Temporary credentials, identities, containers, volumes and artifacts are removed on completion. The fixture does not contact AWS or use AWS credentials.
+It starts the pinned Silo S3-compatible service on loopback with a temporary CA, bucket, and restricted writer. It creates synthetic application, Auth, job, activity and Speaker rows in PostgreSQL 17, invokes the canonical `backup.sh` v3 producer, transfers and downloads the encrypted artifact, and runs the canonical Ansible isolated restore drill. Set `ANSIBLE_PLAYBOOK` to the executable from the pinned `deploy/ansible/requirements.txt` runtime if it is outside PATH. The fixture checks the checksum manifest and logical database SHA-256 in the private restore receipt. Its local Podman command shim is backed by Docker; it does not change the production helper. Temporary credentials, identities, containers, volumes and artifacts are removed on completion. The fixture does not contact AWS or use AWS credentials.
 <<<
 
 [[/SECTION]]

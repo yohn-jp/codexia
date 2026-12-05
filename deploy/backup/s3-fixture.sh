@@ -227,6 +227,7 @@ EOF
 chmod 0600 "$profile_path"
 
 if [[ "$transfer_only" != true ]]; then
+command -v "${ANSIBLE_PLAYBOOK:-ansible-playbook}" >/dev/null || die 'Missing pinned Ansible runtime for the isolated restore receipt'
 docker run --pull=missing -d --name "$source_db" --network none \
   -e POSTGRES_DB=codexia -e POSTGRES_HOST_AUTH_METHOD=trust \
   -v "$database_volume:/var/lib/postgresql/data" "$pg_image" >/dev/null
@@ -641,18 +642,38 @@ export CODEXIA_FIXTURE_RESTORED_ROWS="$work/restored-rows"
 mapfile -t manifest_fields < <("$age_dir/age" -d -i "$identity" "$restored_artifact/manifest.age")
 [[ "${#manifest_fields[@]}" == 2 && "${manifest_fields[0]}" == codexia-backup/v3 &&
    "${manifest_fields[1]}" =~ ^[a-f0-9]{64}$ ]] || die 'Downloaded manifest is not canonical v3'
-if ! PATH="$work/shims:$age_dir:$PATH" bash "$backup_script" drill \
-  "$restored_artifact" "$identity" --approved >"$work/restore.log" 2>&1; then
-  cat "$work/restore.log" >&2
-  die 'Canonical backup.sh isolated PostgreSQL restore drill failed'
-fi
-grep -F 'Isolated restore verified: database fingerprint matches' "$work/restore.log" >/dev/null ||
-  die 'Restore drill did not report a matching database fingerprint'
-grep -F "Verified checksum manifest sha256: $artifact_hash" "$work/restore.log" >/dev/null ||
-  die 'Restore drill did not report the original checksum manifest digest'
+restore_receipt="$work/receipts/restore-$backup_id.json"
+"$python_bin" - "$work/restore-vars.json" "$restored_artifact" "$identity" "$restore_receipt" <<'PY'
+import json, pathlib, sys
 
-grep -Fxq "Verified database logical sha256: ${manifest_fields[1]}" "$work/restore.log" ||
-  die 'Restore drill did not verify the logical digest in the v3 manifest'
+variables, artifact, identity, receipt = sys.argv[1:]
+pathlib.Path(variables).write_text(json.dumps({
+    "codexia_stage": "restore-drill",
+    "codexia_restore_drill_approved": True,
+    "codexia_backup_directory": artifact,
+    "codexia_recovery_identity_file": identity,
+    "codexia_restore_receipt_output_file": receipt,
+}))
+PY
+if ! PATH="$work/shims:$age_dir:$PATH" ANSIBLE_LOCAL_TEMP="$work/ansible-local" \
+  ANSIBLE_STRATEGY=linear "${ANSIBLE_PLAYBOOK:-ansible-playbook}" -i localhost, -c local \
+  "$repo_root/deploy/ansible/site.yml" --extra-vars "@$work/restore-vars.json" >"$work/restore.log" 2>&1; then
+  cat "$work/restore.log" >&2
+  die 'Canonical Ansible isolated PostgreSQL restore drill failed'
+fi
+[[ -f "$restore_receipt" && ! -L "$restore_receipt" && "$(stat -Lc '%a' -- "$restore_receipt")" == 600 ]] ||
+  die 'Isolated drill did not publish a mode-0600 restore receipt'
+"$python_bin" - "$restore_receipt" "$artifact_hash" "${manifest_fields[1]}" <<'PY'
+import json, pathlib, sys
+
+receipt, checksum_digest, logical_digest = sys.argv[1:]
+if json.loads(pathlib.Path(receipt).read_text()) != {
+    "format": "codexia-restore-receipt/v1",
+    "checksumManifestSha256": checksum_digest,
+    "databaseLogicalSha256": logical_digest,
+}:
+    raise SystemExit("Restore receipt differs from the verified v3 manifest and logical digest")
+PY
 printf '%s\n' 17 4096 synthetic-owner done 17 42 | cmp - "$CODEXIA_FIXTURE_RESTORED_ROWS" ||
   die 'Loopback SQL observations differ from the expected isolated PostgreSQL 17 fixture state'
 
