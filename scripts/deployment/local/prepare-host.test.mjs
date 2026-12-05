@@ -49,6 +49,7 @@ describe('pinned pre-start inputs agree with the repository contracts', () => {
     assert.equal(contract.serviceUid, 1001);
     assert.equal(contract.serviceGid, 1001);
     assert.match(source, /readonly SERVICE_USER=codexia SERVICE_ID=1001 SERVICE_HOME=\/home\/codexia/u);
+    assert.match(source, /bootstrap-launcher\.sh/u);
   });
   test('the script is syntactically valid, executable and never touches SSH, firewall or existing units', () => {
     assert.equal(spawnSync('bash', ['-n', script]).status, 0);

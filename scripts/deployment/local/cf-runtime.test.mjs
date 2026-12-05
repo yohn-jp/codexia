@@ -384,3 +384,14 @@ function restoreEnv(name, value) {
   else process.env[name] = value;
 }
 
+
+it('only validated official cf Device Flow fields cross the presentation boundary', async () => {
+  const { parseDeviceFlowNotice } = await import('./cf-runtime.mjs');
+  const text = 'To authorize cf, please visit:\n\n  https://dash.cloudflare.com/oauth2/device\n\nand enter the code:\n\n  ABCD-EFGH\n\nYou have 4 minutes and 20 seconds to approve this request.\naccess_token=fixture-secret';
+  assert.deepEqual(parseDeviceFlowNotice(text), {
+    url: 'https://dash.cloudflare.com/oauth2/device', code: 'ABCD-EFGH', expires: '4 minutes and 20 seconds',
+  });
+  assert.equal(parseDeviceFlowNotice(text.replace('dash.cloudflare.com', 'dash.cloudflare.com.example.test')), null);
+  assert.equal(parseDeviceFlowNotice(text.replace('/device', '/device?user_code=ABCD-EFGH')), null);
+  assert.equal(parseDeviceFlowNotice(text.replace('ABCD-EFGH', 'ABCD\x1b[2JEFGH')), null);
+});
