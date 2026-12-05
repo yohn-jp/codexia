@@ -478,7 +478,8 @@ export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
   // `doctor` without a target has no session: its own checks are recorded here, from the same typed results.
   const standalone = createDiagnostics({ command: cli.command });
   const signalHandlers = [];
-  const terminalFailures = [];
+  const terminalHandlers = [];
+  let terminalEnded = false;
   const execute = async () => {
     try {
       if (cli.command === 'doctor' && !cli.values.repository) {
@@ -494,12 +495,21 @@ export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
         return isEnvironmentReady(checks) ? 0 : 2;
       }
       deps = await buildDeps(cli, { ui, stdin: io.stdin, stdout: io.stdout, seams });
-      for (const stream of new Set([io.stdin ?? process.stdin, io.stdout])) {
+      const input = io.stdin ?? process.stdin;
+      for (const stream of new Set([input, io.stdout])) {
         if (!stream?.isTTY) continue;
         // Hangup may be reported as EIO on a terminal stream before the signal arrives.
         const stopOnTerminalLoss = () => deps.lifecycle.requestStop();
         stream.on('error', stopOnTerminalLoss);
-        terminalFailures.push([stream, stopOnTerminalLoss]);
+        terminalHandlers.push([stream, 'error', stopOnTerminalLoss]);
+        if (stream === input) {
+          const stopOnEof = () => {
+            terminalEnded = true;
+            deps.lifecycle.requestStop();
+          };
+          stream.on('end', stopOnEof);
+          terminalHandlers.push([stream, 'end', stopOnEof]);
+        }
       }
       // A stop request does not abort the run: it closes the gates (lifecycle.mjs), the run reaches its safe end, and the
       // session's own `finally` revokes tokens, logs out and removes the credentials. A second signal stops waiting for a
@@ -526,6 +536,7 @@ export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
       run.catch(() => {});
       const outcome = await Promise.race([run, forced]);
       if (outcome === 'FORCED') return EXIT.INTERRUPTED;
+      if (terminalEnded && signals === 0 && outcome === EXIT.INTERRUPTED) return EXIT.NEEDS_ACTION;
       return deps.lifecycle.stopping ? EXIT.INTERRUPTED : outcome;
     } catch (error) {
       ui.notice(`失敗: ${redactText(error.message)}${error.next ? ` → ${redactText(error.next)}` : ''}`);
@@ -543,11 +554,11 @@ export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
       ui.notice(`診断レポート: ${file}`);
     } catch (error) {
       ui.notice(`診断レポートを書けない（既存fileは上書きしない）: ${error.code ?? error.message}`);
-      for (const [stream, handler] of terminalFailures) stream.removeListener('error', handler);
+      for (const [stream, event, handler] of terminalHandlers) stream.removeListener(event, handler);
       return exit === EXIT.OK ? EXIT.FAILED : exit;
     }
   }
-  for (const [stream, handler] of terminalFailures) stream.removeListener('error', handler);
+  for (const [stream, event, handler] of terminalHandlers) stream.removeListener(event, handler);
   return exit;
 }
 
