@@ -57,7 +57,6 @@ setup_oci_better_auth "$engine" "$image" "$verification_network" "$database_cont
   --volume "$secret_directory/postgres-password:/run/secrets/app-password:ro" \
   "${oci_auth_runtime_args[@]}" \
   --env CODEXIA_DATA_DIR=/data \
-  --env CODEXIA_USAGE_DIR=/history \
   --env CODEXIA_DATABASE_PASSWORD_FILE=/run/secrets/app-password \
   --env CODEXIA_DATABASE_USER=codexia --env CODEXIA_DATABASE_NAME=codexia_verify \
   --env "CODEXIA_DATABASE_HOST=$database_container" \
@@ -159,8 +158,8 @@ ALTER ROLE codexia_auth_runtime IN DATABASE codexia_verify SET default_transacti
 GRANT CONNECT ON DATABASE codexia_verify TO codexia_preflight;
 GRANT USAGE ON SCHEMA public TO codexia_preflight;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO codexia_preflight;
-GRANT USAGE ON SCHEMA codexia_job_history TO codexia_preflight;
-GRANT SELECT ON ALL TABLES IN SCHEMA codexia_job_history TO codexia_preflight;
+GRANT USAGE ON SCHEMA codexia_job_history, codexia_activity, codexia_speaker_state TO codexia_preflight;
+GRANT SELECT ON ALL TABLES IN SCHEMA codexia_job_history, codexia_activity, codexia_speaker_state TO codexia_preflight;
 DELETE FROM module_record WHERE project_id IN (:'legacy', :'incompatible') AND module_id='core.authority.snapshots' AND key LIKE 'proof:projection:%';
 UPDATE module_record SET value=value - 'knowledge'
  WHERE project_id=:'incompatible' AND module_id='core.authority.snapshots' AND key LIKE 'snapshot:%' AND value ? 'knowledge';
@@ -188,7 +187,7 @@ start_snapshot_preflight() {
     --cap-drop ALL --security-opt no-new-privileges \
     --volume "$secret_directory/preflight-password:/run/secrets/app-password:ro" \
     "${oci_auth_runtime_args[@]}" \
-    --env CODEXIA_DATA_DIR=/data --env CODEXIA_USAGE_DIR=/history \
+    --env CODEXIA_DATA_DIR=/data \
     --env CODEXIA_DATABASE_PASSWORD_FILE=/run/secrets/app-password \
     --env CODEXIA_DATABASE_USER=codexia_preflight --env CODEXIA_DATABASE_NAME=codexia_verify \
     --env "CODEXIA_DATABASE_HOST=$database_container" --env CODEXIA_DATABASE_MIGRATE_ON_START=0 \

@@ -5953,542 +5953,542 @@
     {
       "schema": "codexia_auth",
       "relation": "account",
-      "name": "RI_ConstraintTrigger_c_16805",
+      "name": "RI_ConstraintTrigger_c_17250",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_check_ins",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_16805\" AFTER INSERT ON codexia_auth.account FROM codexia_auth.\"user\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_ins\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_17250\" AFTER INSERT ON codexia_auth.account FROM codexia_auth.\"user\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_ins\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "account",
-      "name": "RI_ConstraintTrigger_c_16806",
+      "name": "RI_ConstraintTrigger_c_17251",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_check_upd",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_16806\" AFTER UPDATE ON codexia_auth.account FROM codexia_auth.\"user\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_upd\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_17251\" AFTER UPDATE ON codexia_auth.account FROM codexia_auth.\"user\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_upd\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthAccessToken",
-      "name": "RI_ConstraintTrigger_c_16911",
+      "name": "RI_ConstraintTrigger_c_17356",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_check_ins",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_16911\" AFTER INSERT ON codexia_auth.\"oauthAccessToken\" FROM codexia_auth.\"oauthClient\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_ins\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_17356\" AFTER INSERT ON codexia_auth.\"oauthAccessToken\" FROM codexia_auth.\"oauthClient\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_ins\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthAccessToken",
-      "name": "RI_ConstraintTrigger_c_16912",
+      "name": "RI_ConstraintTrigger_c_17357",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_check_upd",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_16912\" AFTER UPDATE ON codexia_auth.\"oauthAccessToken\" FROM codexia_auth.\"oauthClient\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_upd\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_17357\" AFTER UPDATE ON codexia_auth.\"oauthAccessToken\" FROM codexia_auth.\"oauthClient\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_upd\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthAccessToken",
-      "name": "RI_ConstraintTrigger_c_16916",
+      "name": "RI_ConstraintTrigger_c_17361",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_check_ins",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_16916\" AFTER INSERT ON codexia_auth.\"oauthAccessToken\" FROM codexia_auth.session NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_ins\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_17361\" AFTER INSERT ON codexia_auth.\"oauthAccessToken\" FROM codexia_auth.session NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_ins\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthAccessToken",
-      "name": "RI_ConstraintTrigger_c_16917",
+      "name": "RI_ConstraintTrigger_c_17362",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_check_upd",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_16917\" AFTER UPDATE ON codexia_auth.\"oauthAccessToken\" FROM codexia_auth.session NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_upd\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_17362\" AFTER UPDATE ON codexia_auth.\"oauthAccessToken\" FROM codexia_auth.session NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_upd\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthAccessToken",
-      "name": "RI_ConstraintTrigger_c_16921",
+      "name": "RI_ConstraintTrigger_c_17366",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_check_ins",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_16921\" AFTER INSERT ON codexia_auth.\"oauthAccessToken\" FROM codexia_auth.\"user\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_ins\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_17366\" AFTER INSERT ON codexia_auth.\"oauthAccessToken\" FROM codexia_auth.\"user\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_ins\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthAccessToken",
-      "name": "RI_ConstraintTrigger_c_16922",
+      "name": "RI_ConstraintTrigger_c_17367",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_check_upd",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_16922\" AFTER UPDATE ON codexia_auth.\"oauthAccessToken\" FROM codexia_auth.\"user\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_upd\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_17367\" AFTER UPDATE ON codexia_auth.\"oauthAccessToken\" FROM codexia_auth.\"user\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_upd\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthAccessToken",
-      "name": "RI_ConstraintTrigger_c_16926",
+      "name": "RI_ConstraintTrigger_c_17371",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_check_ins",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_16926\" AFTER INSERT ON codexia_auth.\"oauthAccessToken\" FROM codexia_auth.\"oauthRefreshToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_ins\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_17371\" AFTER INSERT ON codexia_auth.\"oauthAccessToken\" FROM codexia_auth.\"oauthRefreshToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_ins\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthAccessToken",
-      "name": "RI_ConstraintTrigger_c_16927",
+      "name": "RI_ConstraintTrigger_c_17372",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_check_upd",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_16927\" AFTER UPDATE ON codexia_auth.\"oauthAccessToken\" FROM codexia_auth.\"oauthRefreshToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_upd\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_17372\" AFTER UPDATE ON codexia_auth.\"oauthAccessToken\" FROM codexia_auth.\"oauthRefreshToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_upd\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthClient",
-      "name": "RI_ConstraintTrigger_a_16866",
+      "name": "RI_ConstraintTrigger_a_17311",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_cascade_del",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_16866\" AFTER DELETE ON codexia_auth.\"oauthClient\" FROM codexia_auth.\"oauthClientResource\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_cascade_del\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_17311\" AFTER DELETE ON codexia_auth.\"oauthClient\" FROM codexia_auth.\"oauthClientResource\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_cascade_del\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthClient",
-      "name": "RI_ConstraintTrigger_a_16867",
+      "name": "RI_ConstraintTrigger_a_17312",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_noaction_upd",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_16867\" AFTER UPDATE ON codexia_auth.\"oauthClient\" FROM codexia_auth.\"oauthClientResource\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_noaction_upd\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_17312\" AFTER UPDATE ON codexia_auth.\"oauthClient\" FROM codexia_auth.\"oauthClientResource\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_noaction_upd\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthClient",
-      "name": "RI_ConstraintTrigger_a_16885",
+      "name": "RI_ConstraintTrigger_a_17330",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_cascade_del",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_16885\" AFTER DELETE ON codexia_auth.\"oauthClient\" FROM codexia_auth.\"oauthRefreshToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_cascade_del\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_17330\" AFTER DELETE ON codexia_auth.\"oauthClient\" FROM codexia_auth.\"oauthRefreshToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_cascade_del\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthClient",
-      "name": "RI_ConstraintTrigger_a_16886",
+      "name": "RI_ConstraintTrigger_a_17331",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_noaction_upd",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_16886\" AFTER UPDATE ON codexia_auth.\"oauthClient\" FROM codexia_auth.\"oauthRefreshToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_noaction_upd\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_17331\" AFTER UPDATE ON codexia_auth.\"oauthClient\" FROM codexia_auth.\"oauthRefreshToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_noaction_upd\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthClient",
-      "name": "RI_ConstraintTrigger_a_16909",
+      "name": "RI_ConstraintTrigger_a_17354",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_cascade_del",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_16909\" AFTER DELETE ON codexia_auth.\"oauthClient\" FROM codexia_auth.\"oauthAccessToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_cascade_del\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_17354\" AFTER DELETE ON codexia_auth.\"oauthClient\" FROM codexia_auth.\"oauthAccessToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_cascade_del\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthClient",
-      "name": "RI_ConstraintTrigger_a_16910",
+      "name": "RI_ConstraintTrigger_a_17355",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_noaction_upd",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_16910\" AFTER UPDATE ON codexia_auth.\"oauthClient\" FROM codexia_auth.\"oauthAccessToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_noaction_upd\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_17355\" AFTER UPDATE ON codexia_auth.\"oauthClient\" FROM codexia_auth.\"oauthAccessToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_noaction_upd\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthClient",
-      "name": "RI_ConstraintTrigger_a_16936",
+      "name": "RI_ConstraintTrigger_a_17381",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_cascade_del",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_16936\" AFTER DELETE ON codexia_auth.\"oauthClient\" FROM codexia_auth.\"oauthConsent\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_cascade_del\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_17381\" AFTER DELETE ON codexia_auth.\"oauthClient\" FROM codexia_auth.\"oauthConsent\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_cascade_del\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthClient",
-      "name": "RI_ConstraintTrigger_a_16937",
+      "name": "RI_ConstraintTrigger_a_17382",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_noaction_upd",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_16937\" AFTER UPDATE ON codexia_auth.\"oauthClient\" FROM codexia_auth.\"oauthConsent\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_noaction_upd\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_17382\" AFTER UPDATE ON codexia_auth.\"oauthClient\" FROM codexia_auth.\"oauthConsent\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_noaction_upd\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthClient",
-      "name": "RI_ConstraintTrigger_c_16847",
+      "name": "RI_ConstraintTrigger_c_17292",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_check_ins",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_16847\" AFTER INSERT ON codexia_auth.\"oauthClient\" FROM codexia_auth.\"user\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_ins\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_17292\" AFTER INSERT ON codexia_auth.\"oauthClient\" FROM codexia_auth.\"user\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_ins\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthClient",
-      "name": "RI_ConstraintTrigger_c_16848",
+      "name": "RI_ConstraintTrigger_c_17293",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_check_upd",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_16848\" AFTER UPDATE ON codexia_auth.\"oauthClient\" FROM codexia_auth.\"user\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_upd\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_17293\" AFTER UPDATE ON codexia_auth.\"oauthClient\" FROM codexia_auth.\"user\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_upd\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthClientResource",
-      "name": "RI_ConstraintTrigger_c_16868",
+      "name": "RI_ConstraintTrigger_c_17313",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_check_ins",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_16868\" AFTER INSERT ON codexia_auth.\"oauthClientResource\" FROM codexia_auth.\"oauthClient\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_ins\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_17313\" AFTER INSERT ON codexia_auth.\"oauthClientResource\" FROM codexia_auth.\"oauthClient\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_ins\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthClientResource",
-      "name": "RI_ConstraintTrigger_c_16869",
+      "name": "RI_ConstraintTrigger_c_17314",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_check_upd",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_16869\" AFTER UPDATE ON codexia_auth.\"oauthClientResource\" FROM codexia_auth.\"oauthClient\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_upd\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_17314\" AFTER UPDATE ON codexia_auth.\"oauthClientResource\" FROM codexia_auth.\"oauthClient\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_upd\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthClientResource",
-      "name": "RI_ConstraintTrigger_c_16873",
+      "name": "RI_ConstraintTrigger_c_17318",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_check_ins",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_16873\" AFTER INSERT ON codexia_auth.\"oauthClientResource\" FROM codexia_auth.\"oauthResource\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_ins\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_17318\" AFTER INSERT ON codexia_auth.\"oauthClientResource\" FROM codexia_auth.\"oauthResource\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_ins\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthClientResource",
-      "name": "RI_ConstraintTrigger_c_16874",
+      "name": "RI_ConstraintTrigger_c_17319",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_check_upd",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_16874\" AFTER UPDATE ON codexia_auth.\"oauthClientResource\" FROM codexia_auth.\"oauthResource\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_upd\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_17319\" AFTER UPDATE ON codexia_auth.\"oauthClientResource\" FROM codexia_auth.\"oauthResource\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_upd\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthConsent",
-      "name": "RI_ConstraintTrigger_c_16938",
+      "name": "RI_ConstraintTrigger_c_17383",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_check_ins",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_16938\" AFTER INSERT ON codexia_auth.\"oauthConsent\" FROM codexia_auth.\"oauthClient\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_ins\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_17383\" AFTER INSERT ON codexia_auth.\"oauthConsent\" FROM codexia_auth.\"oauthClient\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_ins\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthConsent",
-      "name": "RI_ConstraintTrigger_c_16939",
+      "name": "RI_ConstraintTrigger_c_17384",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_check_upd",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_16939\" AFTER UPDATE ON codexia_auth.\"oauthConsent\" FROM codexia_auth.\"oauthClient\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_upd\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_17384\" AFTER UPDATE ON codexia_auth.\"oauthConsent\" FROM codexia_auth.\"oauthClient\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_upd\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthConsent",
-      "name": "RI_ConstraintTrigger_c_16943",
+      "name": "RI_ConstraintTrigger_c_17388",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_check_ins",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_16943\" AFTER INSERT ON codexia_auth.\"oauthConsent\" FROM codexia_auth.\"user\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_ins\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_17388\" AFTER INSERT ON codexia_auth.\"oauthConsent\" FROM codexia_auth.\"user\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_ins\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthConsent",
-      "name": "RI_ConstraintTrigger_c_16944",
+      "name": "RI_ConstraintTrigger_c_17389",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_check_upd",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_16944\" AFTER UPDATE ON codexia_auth.\"oauthConsent\" FROM codexia_auth.\"user\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_upd\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_17389\" AFTER UPDATE ON codexia_auth.\"oauthConsent\" FROM codexia_auth.\"user\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_upd\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthRefreshToken",
-      "name": "RI_ConstraintTrigger_a_16924",
+      "name": "RI_ConstraintTrigger_a_17369",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_cascade_del",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_16924\" AFTER DELETE ON codexia_auth.\"oauthRefreshToken\" FROM codexia_auth.\"oauthAccessToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_cascade_del\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_17369\" AFTER DELETE ON codexia_auth.\"oauthRefreshToken\" FROM codexia_auth.\"oauthAccessToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_cascade_del\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthRefreshToken",
-      "name": "RI_ConstraintTrigger_a_16925",
+      "name": "RI_ConstraintTrigger_a_17370",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_noaction_upd",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_16925\" AFTER UPDATE ON codexia_auth.\"oauthRefreshToken\" FROM codexia_auth.\"oauthAccessToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_noaction_upd\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_17370\" AFTER UPDATE ON codexia_auth.\"oauthRefreshToken\" FROM codexia_auth.\"oauthAccessToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_noaction_upd\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthRefreshToken",
-      "name": "RI_ConstraintTrigger_c_16887",
+      "name": "RI_ConstraintTrigger_c_17332",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_check_ins",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_16887\" AFTER INSERT ON codexia_auth.\"oauthRefreshToken\" FROM codexia_auth.\"oauthClient\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_ins\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_17332\" AFTER INSERT ON codexia_auth.\"oauthRefreshToken\" FROM codexia_auth.\"oauthClient\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_ins\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthRefreshToken",
-      "name": "RI_ConstraintTrigger_c_16888",
+      "name": "RI_ConstraintTrigger_c_17333",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_check_upd",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_16888\" AFTER UPDATE ON codexia_auth.\"oauthRefreshToken\" FROM codexia_auth.\"oauthClient\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_upd\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_17333\" AFTER UPDATE ON codexia_auth.\"oauthRefreshToken\" FROM codexia_auth.\"oauthClient\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_upd\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthRefreshToken",
-      "name": "RI_ConstraintTrigger_c_16892",
+      "name": "RI_ConstraintTrigger_c_17337",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_check_ins",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_16892\" AFTER INSERT ON codexia_auth.\"oauthRefreshToken\" FROM codexia_auth.session NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_ins\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_17337\" AFTER INSERT ON codexia_auth.\"oauthRefreshToken\" FROM codexia_auth.session NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_ins\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthRefreshToken",
-      "name": "RI_ConstraintTrigger_c_16893",
+      "name": "RI_ConstraintTrigger_c_17338",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_check_upd",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_16893\" AFTER UPDATE ON codexia_auth.\"oauthRefreshToken\" FROM codexia_auth.session NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_upd\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_17338\" AFTER UPDATE ON codexia_auth.\"oauthRefreshToken\" FROM codexia_auth.session NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_upd\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthRefreshToken",
-      "name": "RI_ConstraintTrigger_c_16897",
+      "name": "RI_ConstraintTrigger_c_17342",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_check_ins",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_16897\" AFTER INSERT ON codexia_auth.\"oauthRefreshToken\" FROM codexia_auth.\"user\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_ins\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_17342\" AFTER INSERT ON codexia_auth.\"oauthRefreshToken\" FROM codexia_auth.\"user\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_ins\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthRefreshToken",
-      "name": "RI_ConstraintTrigger_c_16898",
+      "name": "RI_ConstraintTrigger_c_17343",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_check_upd",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_16898\" AFTER UPDATE ON codexia_auth.\"oauthRefreshToken\" FROM codexia_auth.\"user\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_upd\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_17343\" AFTER UPDATE ON codexia_auth.\"oauthRefreshToken\" FROM codexia_auth.\"user\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_upd\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthResource",
-      "name": "RI_ConstraintTrigger_a_16871",
+      "name": "RI_ConstraintTrigger_a_17316",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_cascade_del",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_16871\" AFTER DELETE ON codexia_auth.\"oauthResource\" FROM codexia_auth.\"oauthClientResource\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_cascade_del\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_17316\" AFTER DELETE ON codexia_auth.\"oauthResource\" FROM codexia_auth.\"oauthClientResource\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_cascade_del\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "oauthResource",
-      "name": "RI_ConstraintTrigger_a_16872",
+      "name": "RI_ConstraintTrigger_a_17317",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_noaction_upd",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_16872\" AFTER UPDATE ON codexia_auth.\"oauthResource\" FROM codexia_auth.\"oauthClientResource\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_noaction_upd\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_17317\" AFTER UPDATE ON codexia_auth.\"oauthResource\" FROM codexia_auth.\"oauthClientResource\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_noaction_upd\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "passkey",
-      "name": "RI_ConstraintTrigger_c_16833",
+      "name": "RI_ConstraintTrigger_c_17278",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_check_ins",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_16833\" AFTER INSERT ON codexia_auth.passkey FROM codexia_auth.\"user\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_ins\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_17278\" AFTER INSERT ON codexia_auth.passkey FROM codexia_auth.\"user\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_ins\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "passkey",
-      "name": "RI_ConstraintTrigger_c_16834",
+      "name": "RI_ConstraintTrigger_c_17279",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_check_upd",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_16834\" AFTER UPDATE ON codexia_auth.passkey FROM codexia_auth.\"user\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_upd\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_17279\" AFTER UPDATE ON codexia_auth.passkey FROM codexia_auth.\"user\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_upd\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "session",
-      "name": "RI_ConstraintTrigger_a_16890",
+      "name": "RI_ConstraintTrigger_a_17335",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_setnull_del",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_16890\" AFTER DELETE ON codexia_auth.session FROM codexia_auth.\"oauthRefreshToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_setnull_del\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_17335\" AFTER DELETE ON codexia_auth.session FROM codexia_auth.\"oauthRefreshToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_setnull_del\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "session",
-      "name": "RI_ConstraintTrigger_a_16891",
+      "name": "RI_ConstraintTrigger_a_17336",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_noaction_upd",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_16891\" AFTER UPDATE ON codexia_auth.session FROM codexia_auth.\"oauthRefreshToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_noaction_upd\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_17336\" AFTER UPDATE ON codexia_auth.session FROM codexia_auth.\"oauthRefreshToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_noaction_upd\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "session",
-      "name": "RI_ConstraintTrigger_a_16914",
+      "name": "RI_ConstraintTrigger_a_17359",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_setnull_del",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_16914\" AFTER DELETE ON codexia_auth.session FROM codexia_auth.\"oauthAccessToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_setnull_del\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_17359\" AFTER DELETE ON codexia_auth.session FROM codexia_auth.\"oauthAccessToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_setnull_del\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "session",
-      "name": "RI_ConstraintTrigger_a_16915",
+      "name": "RI_ConstraintTrigger_a_17360",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_noaction_upd",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_16915\" AFTER UPDATE ON codexia_auth.session FROM codexia_auth.\"oauthAccessToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_noaction_upd\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_17360\" AFTER UPDATE ON codexia_auth.session FROM codexia_auth.\"oauthAccessToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_noaction_upd\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "session",
-      "name": "RI_ConstraintTrigger_c_16792",
+      "name": "RI_ConstraintTrigger_c_17237",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_check_ins",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_16792\" AFTER INSERT ON codexia_auth.session FROM codexia_auth.\"user\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_ins\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_17237\" AFTER INSERT ON codexia_auth.session FROM codexia_auth.\"user\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_ins\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "session",
-      "name": "RI_ConstraintTrigger_c_16793",
+      "name": "RI_ConstraintTrigger_c_17238",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_check_upd",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_16793\" AFTER UPDATE ON codexia_auth.session FROM codexia_auth.\"user\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_upd\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_17238\" AFTER UPDATE ON codexia_auth.session FROM codexia_auth.\"user\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_upd\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "user",
-      "name": "RI_ConstraintTrigger_a_16790",
+      "name": "RI_ConstraintTrigger_a_17235",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_cascade_del",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_16790\" AFTER DELETE ON codexia_auth.\"user\" FROM codexia_auth.session NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_cascade_del\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_17235\" AFTER DELETE ON codexia_auth.\"user\" FROM codexia_auth.session NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_cascade_del\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "user",
-      "name": "RI_ConstraintTrigger_a_16791",
+      "name": "RI_ConstraintTrigger_a_17236",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_noaction_upd",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_16791\" AFTER UPDATE ON codexia_auth.\"user\" FROM codexia_auth.session NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_noaction_upd\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_17236\" AFTER UPDATE ON codexia_auth.\"user\" FROM codexia_auth.session NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_noaction_upd\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "user",
-      "name": "RI_ConstraintTrigger_a_16803",
+      "name": "RI_ConstraintTrigger_a_17248",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_cascade_del",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_16803\" AFTER DELETE ON codexia_auth.\"user\" FROM codexia_auth.account NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_cascade_del\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_17248\" AFTER DELETE ON codexia_auth.\"user\" FROM codexia_auth.account NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_cascade_del\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "user",
-      "name": "RI_ConstraintTrigger_a_16804",
+      "name": "RI_ConstraintTrigger_a_17249",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_noaction_upd",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_16804\" AFTER UPDATE ON codexia_auth.\"user\" FROM codexia_auth.account NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_noaction_upd\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_17249\" AFTER UPDATE ON codexia_auth.\"user\" FROM codexia_auth.account NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_noaction_upd\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "user",
-      "name": "RI_ConstraintTrigger_a_16831",
+      "name": "RI_ConstraintTrigger_a_17276",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_cascade_del",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_16831\" AFTER DELETE ON codexia_auth.\"user\" FROM codexia_auth.passkey NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_cascade_del\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_17276\" AFTER DELETE ON codexia_auth.\"user\" FROM codexia_auth.passkey NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_cascade_del\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "user",
-      "name": "RI_ConstraintTrigger_a_16832",
+      "name": "RI_ConstraintTrigger_a_17277",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_noaction_upd",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_16832\" AFTER UPDATE ON codexia_auth.\"user\" FROM codexia_auth.passkey NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_noaction_upd\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_17277\" AFTER UPDATE ON codexia_auth.\"user\" FROM codexia_auth.passkey NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_noaction_upd\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "user",
-      "name": "RI_ConstraintTrigger_a_16845",
+      "name": "RI_ConstraintTrigger_a_17290",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_cascade_del",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_16845\" AFTER DELETE ON codexia_auth.\"user\" FROM codexia_auth.\"oauthClient\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_cascade_del\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_17290\" AFTER DELETE ON codexia_auth.\"user\" FROM codexia_auth.\"oauthClient\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_cascade_del\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "user",
-      "name": "RI_ConstraintTrigger_a_16846",
+      "name": "RI_ConstraintTrigger_a_17291",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_noaction_upd",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_16846\" AFTER UPDATE ON codexia_auth.\"user\" FROM codexia_auth.\"oauthClient\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_noaction_upd\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_17291\" AFTER UPDATE ON codexia_auth.\"user\" FROM codexia_auth.\"oauthClient\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_noaction_upd\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "user",
-      "name": "RI_ConstraintTrigger_a_16895",
+      "name": "RI_ConstraintTrigger_a_17340",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_cascade_del",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_16895\" AFTER DELETE ON codexia_auth.\"user\" FROM codexia_auth.\"oauthRefreshToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_cascade_del\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_17340\" AFTER DELETE ON codexia_auth.\"user\" FROM codexia_auth.\"oauthRefreshToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_cascade_del\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "user",
-      "name": "RI_ConstraintTrigger_a_16896",
+      "name": "RI_ConstraintTrigger_a_17341",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_noaction_upd",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_16896\" AFTER UPDATE ON codexia_auth.\"user\" FROM codexia_auth.\"oauthRefreshToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_noaction_upd\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_17341\" AFTER UPDATE ON codexia_auth.\"user\" FROM codexia_auth.\"oauthRefreshToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_noaction_upd\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "user",
-      "name": "RI_ConstraintTrigger_a_16919",
+      "name": "RI_ConstraintTrigger_a_17364",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_cascade_del",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_16919\" AFTER DELETE ON codexia_auth.\"user\" FROM codexia_auth.\"oauthAccessToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_cascade_del\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_17364\" AFTER DELETE ON codexia_auth.\"user\" FROM codexia_auth.\"oauthAccessToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_cascade_del\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "user",
-      "name": "RI_ConstraintTrigger_a_16920",
+      "name": "RI_ConstraintTrigger_a_17365",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_noaction_upd",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_16920\" AFTER UPDATE ON codexia_auth.\"user\" FROM codexia_auth.\"oauthAccessToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_noaction_upd\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_17365\" AFTER UPDATE ON codexia_auth.\"user\" FROM codexia_auth.\"oauthAccessToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_noaction_upd\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "user",
-      "name": "RI_ConstraintTrigger_a_16941",
+      "name": "RI_ConstraintTrigger_a_17386",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_cascade_del",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_16941\" AFTER DELETE ON codexia_auth.\"user\" FROM codexia_auth.\"oauthConsent\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_cascade_del\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_17386\" AFTER DELETE ON codexia_auth.\"user\" FROM codexia_auth.\"oauthConsent\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_cascade_del\"()"
     },
     {
       "schema": "codexia_auth",
       "relation": "user",
-      "name": "RI_ConstraintTrigger_a_16942",
+      "name": "RI_ConstraintTrigger_a_17387",
       "enabled": "O",
       "internal": true,
       "function": "RI_FKey_noaction_upd",
-      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_16942\" AFTER UPDATE ON codexia_auth.\"user\" FROM codexia_auth.\"oauthConsent\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_noaction_upd\"()"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_17387\" AFTER UPDATE ON codexia_auth.\"user\" FROM codexia_auth.\"oauthConsent\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_noaction_upd\"()"
     },
     {
       "schema": "public",
@@ -9974,6 +9974,14 @@
     {
       "version": "0004-job-history.sql",
       "checksum": "01765898a88cdf4407b3efe5f49864a5af1ebe2af2cb4c2860289110649bf48f"
+    },
+    {
+      "version": "0005-activity.sql",
+      "checksum": "5ab5bcfea3f28778d061f200ae9abcd5c16afa57d96479efcc50a509b666c5d9"
+    },
+    {
+      "version": "0006-speaker-state.sql",
+      "checksum": "9732d9fa4788d64bfd3cf7f58c5bc3ec09f3b7ccb7a8dd2cfed7965d761b8c46"
     }
   ]
 }

@@ -134,7 +134,7 @@ async function startAdmissionHost({ cacheDirectory, usageDirectory, assignedProj
   const hostDatabase = createHostDatabasePool(databaseUrl);
   const server = createServer({
     store, persistence, hostDatabase, ...admission,
-    staticDir: resolve(root, "app/dist"), runtime, usageDirectory,
+    staticDir: resolve(root, "app/dist"), runtime,
     profile: "mcp-admission-acceptance",
   });
   await new Promise((resolveListen, reject) => {
