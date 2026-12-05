@@ -396,7 +396,7 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
   }
   if (!/^[a-f0-9]{40}$/.test(sha ?? '') || (base !== null && !/^[a-f0-9]{40}$/.test(base)))
     throw new Error('Invalid verification source identity');
-  // A Merge Queue candidate is always fully verified and bound to its group base.
+  // A Merge Queue candidate plans all obligations and is bound to its exact group base.
   if (event === 'merge_group' && (base === null || base === sha)) throw new Error('Merge group verification requires an exact base');
   const selected = new Set(['coverage']);
   let full = event !== 'pull_request' || !Array.isArray(files);
