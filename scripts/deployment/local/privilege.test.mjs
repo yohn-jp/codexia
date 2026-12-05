@@ -36,6 +36,7 @@ test('root lease policy has a 600-second bound, is atomically installed, and rej
   const result = spawnSync('python3', ['-I', '-c', `
 import os, pathlib, runpy, sys, tempfile
 m = runpy.run_path(sys.argv[1])
+service = {"username": "codexia", "uid": 4501, "gid": 4502, "home": "/srv/codexia-home"}
 with tempfile.TemporaryDirectory() as root:
     policy = pathlib.Path(root) / "policy"
     now = [1700000000]
@@ -80,11 +81,34 @@ with tempfile.TemporaryDirectory() as root:
   assert.equal(result.status, 0, result.stderr);
 });
 
+test('supervisor derives the service account UID/GID from product contract and HOME from passwd', () => {
+  const file = fileURLToPath(new URL('./privilege-supervisor.py', import.meta.url));
+  const result = spawnSync('python3', ['-I', '-c', `
+import json, pathlib, runpy, sys, tempfile
+from types import SimpleNamespace
+m = runpy.run_path(sys.argv[1])
+with tempfile.TemporaryDirectory() as root:
+    contract = pathlib.Path(root) / "product-contract.json"
+    contract.write_text(json.dumps({"serviceUid": 4501, "serviceGid": 4502}))
+    identity = m["service_identity"](contract, lookup=lambda name: SimpleNamespace(pw_name=name, pw_uid=4501, pw_gid=4502, pw_dir="/srv/codexia"))
+    assert identity == {"username":"codexia", "uid":4501, "gid":4502, "home":"/srv/codexia"}, identity
+    env = m["service_environment"](identity)
+    assert env["HOME"] == "/srv/codexia" and env["XDG_RUNTIME_DIR"] == "/run/user/4501"
+    try:
+        m["service_identity"](contract, lookup=lambda name: SimpleNamespace(pw_name=name, pw_uid=1, pw_gid=2, pw_dir="/root"))
+        raise AssertionError("contract mismatch was accepted")
+    except RuntimeError:
+        pass
+`, file], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+});
+
 test('supervisor uses the actual pipe protocol and releases before the next stage and on child exit', () => {
   const file = fileURLToPath(new URL('./privilege-supervisor.py', import.meta.url));
   const result = spawnSync('python3', ['-I', '-c', `
 import os, pathlib, runpy, subprocess, sys, tempfile
 m = runpy.run_path(sys.argv[1])
+service = {"username": "codexia", "uid": 4501, "gid": 4502, "home": "/srv/codexia-home"}
 with tempfile.TemporaryDirectory() as root:
     policy = pathlib.Path(root) / "policy"
     lease = m["Lease"](policy, check=policy.exists, verify=lambda path: None, owner=os.getuid())
@@ -115,7 +139,7 @@ for stage in (b"B", b"C"):
             assert not policy.exists()
             confirmed.append(stage)
             return True
-        assert m["supervise"]([], lease, launch=launch, confirm=confirm) == expected
+        assert m["supervise"]([], lease, service=service, launch=launch, confirm=confirm) == expected
         assert not policy.exists()
         assert confirmed == (["bootstrap", "connector"] if kind == "normal" else ["bootstrap"])
 `, file], { encoding: 'utf8', timeout: 15_000 });
@@ -128,6 +152,7 @@ test('the real Node client completes both stage leases through the supervisor pi
   const result = spawnSync('python3', ['-I', '-c', `
 import json, os, pathlib, runpy, subprocess, sys, tempfile
 m = runpy.run_path(sys.argv[1])
+service = {"username": "codexia", "uid": 4501, "gid": 4502, "home": "/srv/codexia-home"}
 with tempfile.TemporaryDirectory() as root:
     policy = pathlib.Path(root) / "policy"
     lease = m["Lease"](policy, check=policy.exists, verify=lambda path: None, owner=os.getuid())
@@ -143,7 +168,7 @@ for (const stage of ['bootstrap','connector']) {
     def launch(_args, **kwargs):
         return subprocess.Popen([sys.argv[3], "--input-type=module", "-e", code],
                                 env=kwargs["env"], pass_fds=kwargs["pass_fds"])
-    assert m["supervise"]([], lease, launch=launch, confirm=lambda *_: True) == 0
+    assert m["supervise"]([], lease, service=service, launch=launch, confirm=lambda *_: True) == 0
     assert not policy.exists()
 `, file, client, process.execPath], { encoding: 'utf8', timeout: 15_000 });
   assert.equal(result.status, 0, result.stderr);
@@ -155,6 +180,7 @@ test('operator-parent signal is translated to internal graceful stop, not a dupl
   const result = spawnSync('python3', ['-I', '-c', `
 import os, pathlib, runpy, signal, subprocess, sys, tempfile
 m = runpy.run_path(sys.argv[1])
+service = {"username": "codexia", "uid": 4501, "gid": 4502, "home": "/srv/codexia-home"}
 with tempfile.TemporaryDirectory() as root:
     policy = pathlib.Path(root) / "policy"
     lease = m["Lease"](policy, check=policy.exists, verify=lambda path: None, owner=os.getuid())
@@ -175,7 +201,7 @@ sys.exit(0)
         os.kill(os.getpid(), signal.SIGTERM)
         child.wait(timeout=2)  # The pipe is already closed when the refusal is sent.
         return True
-    assert m["supervise"]([], lease, launch=launch, confirm=confirm) == 130
+    assert m["supervise"]([], lease, service=service, launch=launch, confirm=confirm) == 130
     assert not policy.exists()
 `, file], { encoding: 'utf8', timeout: 15_000 });
   assert.equal(result.status, 0, result.stderr);

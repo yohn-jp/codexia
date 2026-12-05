@@ -21,7 +21,7 @@ const SECRET_PATTERNS = [
 
 /** Redacts anything that can carry a credential and bounds the length; the result is safe to print and to store. */
 export function redactText(value, limit = MAX_TEXT) {
-  let text = String(value ?? '').replace(/[\u0000-\u001f\u007f]+/gu, ' ');
+  let text = String(value ?? '').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, ' ');
   for (const pattern of SECRET_PATTERNS) text = text.replace(pattern, '[redacted]');
   text = text.replace(/\s+/gu, ' ').trim();
   return text.length > limit ? `${text.slice(0, limit)}…` : text;

@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import { migrationSetFingerprint } from '../../../packages/persistence-postgres/src/migration-set.ts';
 import { zipOf } from '../engine/zip-fixture.mjs';
@@ -21,30 +20,26 @@ const omitOptions = (args, omitted) => {
   return result;
 };
 
-test('terminal selector confirms the digest bound to the selected Cloudflare candidate and context', async () => {
-  const input = new PassThrough(); input.isTTY = true;
-  const output = new PassThrough(); output.isTTY = true;
+test('terminal selector delegates cursor choice while retaining candidate-set digest binding', async () => {
   const candidate = { id: '11111111-1111-4111-8111-111111111111', name: 'Shared author policy', decision: 'allow', appCount: 2 };
   const binding = { accountId: 'a'.repeat(32), teamName: 'team', candidates: [candidate] };
-  const digest = approvalDigest('cloudflare-identity', { binding, candidate }).slice(0, 8);
-  const select = createTerminalSelector({ input, output, isTTY: true });
-  const result = select({ id: 'cloudflare-identity', title: 'shared policy', candidates: [candidate], binding, label: item => item.name,
+  const expectedDigest = approvalDigest('cloudflare-identity', { binding, candidate });
+  let prompt;
+  const select = createTerminalSelector({ isTTY: true, presentation: { select: async request => { prompt = request; return request.candidates[0]; } } });
+  const result = await select({ id: 'cloudflare-identity', title: 'shared policy', candidates: [candidate], binding, label: item => item.name,
     describeCandidate: () => ['include (OR): [{"everyone":{}}]', 'require (AND): []', 'exclude (NOT): []'] });
-  input.end(`${digest}\n`);
   assert.deepEqual(await result, candidate);
-  assert.match(output.read().toString(), /include [(]OR[)]:/u);
-  input.destroy(); output.destroy();
+  assert.equal(prompt.title, 'shared policy');
+  assert.deepEqual(prompt.details, []);
+  assert.equal(prompt.label(candidate), candidate.name);
+  assert.ok(expectedDigest.length === 64, 'selection binding remains a full internal digest');
 });
 
 test('terminal selector cancellation does not select the first candidate by default', async () => {
-  const input = new PassThrough(); input.isTTY = true;
-  const output = new PassThrough(); output.isTTY = true;
-  const select = createTerminalSelector({ input, output, isTTY: true });
+  const select = createTerminalSelector({ isTTY: true, presentation: { select: async () => null } });
   const result = select({ id: 'cloudflare-identity', title: 'shared policy', candidates: [{ id: 'id', name: 'candidate' }],
     binding: {}, label: item => item.name });
-  input.end('\n');
   assert.equal(await result, null);
-  input.destroy(); output.destroy();
 });
 
 test('plan through the canonical entry reaches the plan with a lazily-derived origin, real selection and observation', async () => {

@@ -35,7 +35,6 @@ const PAGE_SIZE = 50;
 const MAX_PAGES = 20;
 const MAX_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 const LOGIN_TIMEOUT_MS = 20 * 60 * 1000;
-const HOST = 'api.cloudflare.com';
 
 /**
  * Permission plans per role. Names are the exact groups of the real catalog measured by the operator
@@ -265,11 +264,14 @@ function resolvePermissions(groups, plan, accountId, zoneId) {
     /** @type {string[]} */
     const ids = [];
     for (const name of names_) {
-      const matches = groups.filter((group) => isObject(group) && group.name === name && Array.isArray(group.scopes) && group.scopes.includes(scope));
-      if (matches.length === 0) throw fail('PERMISSION_UNRESOLVED', `権限グループ "${name}" がカタログに見つかりません`);
+      const named = groups.filter((group) => isObject(group) && group.name === name);
+      if (named.length === 0) throw fail('PERMISSION_UNRESOLVED', `権限グループ「${name}」がカタログにありません（必要 scope: ${scope}）`);
+      const matches = named.filter((group) => Array.isArray(group.scopes) && group.scopes.includes(scope));
+      if (matches.length === 0) throw fail('PERMISSION_UNRESOLVED', `権限グループ「${name}」の scope が一致しません（必要: ${scope}）`);
       // is_selectable is only a filter on top of exact name and scope matching.
       const selectable = matches.filter((group) => group.is_selectable !== false && typeof group.id === 'string' && HEX32.test(group.id));
-      if (selectable.length !== 1) throw fail('PERMISSION_UNRESOLVED', `権限グループ "${name}" が一意に解決できません`);
+      if (selectable.length === 0) throw fail('PERMISSION_UNRESOLVED', `権限グループ「${name}」に選択可能な正規 ID がありません（scope: ${scope}）`);
+      if (selectable.length > 1) throw fail('PERMISSION_UNRESOLVED', `権限グループ "${name}" が一意に解決できません`);
       const id = /** @type {string} */ (selectable[0].id);
       if (ids.includes(id)) throw fail('PERMISSION_UNRESOLVED', `権限グループ "${name}" が重複しています`);
       ids.push(id);
@@ -291,9 +293,11 @@ function resolvePermissions(groups, plan, accountId, zoneId) {
  *   clock?: () => Date,
  *   ttlMs?: number,
  *   stopSignal?: AbortSignal,
+ *   canDisplayDeviceCode?: boolean,
+ *   onDeviceCode?: (result: {url: string, code: string, expires: string}) => void,
  * }} options
  */
-export function createCloudflareSession({ runtime, repositoryId, approve, notice, clock = () => new Date(), ttlMs = 3600_000, stopSignal }) {
+export function createCloudflareSession({ runtime, repositoryId, approve, notice, clock = () => new Date(), ttlMs = 3600_000, stopSignal, canDisplayDeviceCode = true, onDeviceCode = () => {} }) {
   if (!runtime || typeof runtime.run !== 'function' || typeof runtime.cleanup !== 'function') {
     throw fail('CF_ARGUMENT_INVALID', 'cf の実行環境が渡されていません');
   }
@@ -487,10 +491,10 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
   const session = {
     /**
      * Starts the official Device Flow unless a verified login already exists.
-     * @param {{ scopes: string[], host?: string }} request
+     * @param {{ scopes: string[] }} request
      * @returns {Promise<{ status: 'ALREADY_AUTHENTICATED' | 'LOGGED_IN' }>}
      */
-    async login({ scopes, host = HOST }) {
+    async login({ scopes }) {
       open();
       if (!Array.isArray(scopes) || scopes.length === 0 || new Set(scopes).size !== scopes.length ||
         scopes.some((scope) => typeof scope !== 'string' || !ALLOWED_SCOPES.has(scope))) {
@@ -502,24 +506,15 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
         notice('既存の Cloudflare 認証を再利用します（再ログインなし）');
         return { status: 'ALREADY_AUTHENTICATED' };
       }
-      const approved = await ask({
-        id: 'cf-login',
-        title: 'Cloudflare cf の Device Flow で運用者を認証',
-        details: [
-          `要求 scope: ${sorted.join(' ')}`,
-          '保存先: tmpfs 上の隔離 HOME（OAuth 資格を一時的に平文保存。承認範囲 tmpfs-only。終了時に logout と削除）',
-          'ユーザーコードは端末へ直接表示され、ログには残りません',
-        ],
-        binding: { scopes: sorted, host },
-      });
-      if (approved !== true) throw fail('NOT_APPROVED', 'Cloudflare 認証は承認されませんでした');
-      notice('端末に表示される認証コードを、公式 Cloudflare 検証ページで入力してください');
+      if (!canDisplayDeviceCode) throw fail('NEEDS_TERMINAL', 'Cloudflare 本人認証に対話端末が必要です。SSH の TTY を割り当てて再実行してください（ssh -t）');
+      notice('Cloudflare 本人認証を開始します。公式ページで本人確認と権限同意を行います');
+      notice(`要求する権限: ${sorted.join(' ')}`);
       // A cancelled login can still create a profile, so cleanup must always run.
       loginStarted = true;
       try {
         await runtime.run(
           ['auth', 'login', '--device', '--no-browser', '--no-use-keyring', '--scopes', ...sorted],
-          { stdio: 'inherit', timeoutMs: LOGIN_TIMEOUT_MS, signal: stopSignal ? AbortSignal.any([controller.signal, stopSignal]) : controller.signal },
+          { onDeviceCode, timeoutMs: LOGIN_TIMEOUT_MS, signal: stopSignal ? AbortSignal.any([controller.signal, stopSignal]) : controller.signal },
         );
       } catch (error) {
         if (stopSignal?.aborted) throw fail('INTERRUPTED', '中断要求により Cloudflare 認証を中止しました（子プロセスは終了済み）');
