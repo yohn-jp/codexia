@@ -49,7 +49,7 @@ The API requires a PostgreSQL database URL. The [OCI verification script](docs/v
 podman build --format oci --build-arg PROFILE=core -t codexia:local .
 ```
 
-Use `PROFILE=full` with the same Dockerfile for the full composition. The existing volume names are retained for upgrades. Keep `/data` and `/history` persistent: `/history` holds private usage and job history separately from PostgreSQL manuscript records. Use HTTPS through a trusted reverse proxy when accessing the instance beyond localhost. Do not run multiple containers against one workspace volume. This is a single-owner application.
+Use `PROFILE=full` with the same Dockerfile for the full composition. The existing volume names are retained for upgrades. Keep `/data` persistent for derived module caches; PostgreSQL is the sole durable authority, including job history, recent activity and Speaker state. Use HTTPS through a trusted reverse proxy when accessing the instance beyond localhost. Do not run multiple containers against one workspace volume. This is a single-owner application.
 
 ## Development portal
 

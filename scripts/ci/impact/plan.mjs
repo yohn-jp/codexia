@@ -171,7 +171,6 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'deploy/quadlet/codexia-data.network',
   'deploy/quadlet/codexia-data.volume',
   'deploy/quadlet/codexia-db.container',
-  'deploy/quadlet/codexia-history.volume',
   'deploy/quadlet/codexia-postgres.volume',
   'deploy/quadlet/codexia.network',
   ...ROOT_VERIFICATION_DOCUMENTS,

@@ -216,7 +216,7 @@ CANDIDATE
   mkdir -m 0700 "$inputs" "$outputs"
   archive="$inputs/$(basename -- "$source_artifact")"
   mkdir -m 0700 "$archive"
-  for file in database.dump.age history.tar.age manifest.age SHA256SUMS; do
+  for file in database.dump.age manifest.age SHA256SUMS; do
     rootless cat "$source_artifact/$file" > "$archive/$file"
   done
   digest="$(sha256sum "$archive/SHA256SUMS" | cut -d ' ' -f1)"
@@ -231,7 +231,7 @@ CANDIDATE
   [[ "${#received[@]}" == 1 ]]
   cmp -- "$archive/SHA256SUMS" "${received[0]}/SHA256SUMS"
   rootless install -d -m 0700 "$drill" "$drill/backup"
-  for file in database.dump.age history.tar.age manifest.age SHA256SUMS; do
+  for file in database.dump.age manifest.age SHA256SUMS; do
     sudo install -o codexia -g codexia -m 0600 "${received[0]}/$file" "$drill/backup/$file"
   done
   sudo install -o codexia -g codexia -m 0600 "$tmp/age-identity" "$drill/identity"

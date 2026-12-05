@@ -14,7 +14,7 @@ const comparable = new Set([
   'quadletSha', 'releaseSha', 'volumes',
 ]);
 const required = ['apiContainer', 'apiImage', 'quadletSha', 'releaseSha', 'dbContainer', 'dbImage'];
-const volumeNames = ['postgres', 'data', 'history'];
+const volumeNames = ['postgres', 'data'];
 const operators = new Set(['changed', 'unchanged']);
 
 function validatePolicy() {

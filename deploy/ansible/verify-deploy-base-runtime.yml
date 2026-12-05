@@ -12,7 +12,6 @@
       - codexia-data.network
       - codexia-postgres.volume
       - codexia-data.volume
-      - codexia-history.volume
       - codexia-db.container
     file_type: any
     recurse: false
@@ -38,7 +37,6 @@
     - codexia-data.network
     - codexia-postgres.volume
     - codexia-data.volume
-    - codexia-history.volume
     - codexia-db.container
 
 - name: Read the generated PostgreSQL service origin

@@ -14,7 +14,7 @@ const planFromObservations = evidence => observeWithContext({ ...evidence, conte
 
 test('R4 base observation excludes the separately managed setup and production API slot', () => {
   assert.deepEqual([...baseQuadletNames], ['codexia.network', 'codexia-data.network',
-    'codexia-postgres.volume', 'codexia-data.volume', 'codexia-history.volume', 'codexia-db.container']);
+    'codexia-postgres.volume', 'codexia-data.volume', 'codexia-db.container']);
   assert.equal(baseQuadletNames.includes('codexia-api.container'), false);
 });
 

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -436,83 +436,36 @@ async function verifyEncryptedRestore({
     path.join(backup, 'database.dump.age'),
     'database dump',
   );
-  const historyDirectory = path.join(tempDirectory, 'history');
-  const historyJobs = path.join(historyDirectory, 'jobs');
-  await mkdir(historyJobs, { recursive: true });
-  const historyJson =
-    JSON.stringify({
-      jobId: 'dbv007-contract-fixture',
-      ownerId: identity.ownerId,
-      revisionId: identity.revisionId,
-      status: 'completed',
-      createdAt: '2026-01-01T00:00:00.000Z',
-    }) + '\n';
-  const historyPath = path.join(historyJobs, 'synthetic-owner-history.json');
-  await writeFile(historyPath, historyJson, { mode: 0o600 });
-  const historyHash = digest(Buffer.from(`${digest(Buffer.from(historyJson))}  ./jobs/synthetic-owner-history.json\n`));
-  // The API writes history as UID/GID 1000 with mode 0600. The CI host runner
-  // usually has a different UID, so encode the API identity explicitly in the
-  // synthetic archive rather than accidentally testing the host runner's owner.
-  const historyArchive = path.join(tempDirectory, 'history.tar');
-  await writeFile(historyArchive, Buffer.alloc(0), { flag: 'wx', mode: 0o600 });
-  invoke('tar', ['--owner=1000', '--group=1000', '-C', historyDirectory, '-cf', historyArchive, '.']);
-  assert.equal((await stat(historyArchive)).mode & 0o777, 0o600, 'temporary cleartext history archive must stay private');
-  const archiveListing = output('tar', ['--numeric-owner', '-tvf', historyArchive]);
-  const historyEntry = archiveListing.match(/^(-rw-------)\s+(1000\/1000)\s+.*jobs\/synthetic-owner-history\.json$/mu);
-  assert.ok(historyEntry, 'synthetic history must retain private mode 0600 and API UID/GID 1000');
-  await encryptStream('cat', [historyArchive], agePath, recipient, path.join(backup, 'history.tar.age'), 'history archive');
-  await rm(historyArchive);
-
   const dbOutput = invoke(
     'docker',
     ['exec', '-i', sourceContainer, 'psql', '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', 'codexia'],
     {
-      input: `SET TIME ZONE 'UTC';\nSET DateStyle TO ISO, YMD;\nSELECT format('SELECT %L; SELECT to_jsonb(t)::text FROM %I.%I t ORDER BY to_jsonb(t)::text COLLATE "C";', n.nspname || '.' || c.relname, n.nspname, c.relname)\nFROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace\nWHERE n.nspname IN ('public','codexia_auth') AND c.relkind IN ('r','p')\nORDER BY n.nspname, c.relname\n\\gexec\n`,
+      input: `SET TIME ZONE 'UTC';\nSET DateStyle TO ISO, YMD;\nSELECT format('SELECT %L; SELECT to_jsonb(t)::text FROM %I.%I t ORDER BY to_jsonb(t)::text COLLATE "C";', n.nspname || '.' || c.relname, n.nspname, c.relname)\nFROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace\nWHERE n.nspname IN ('public','codexia_auth','codexia_job_history','codexia_activity','codexia_speaker_state') AND c.relkind IN ('r','p')\nORDER BY n.nspname, c.relname\n\\gexec\n`,
     },
   );
   const databaseFingerprint = digest(dbOutput);
   invoke(agePath, ['-r', recipient, '-o', path.join(backup, 'manifest.age')], {
-    input: Buffer.from(`codexia-backup/v2\n${databaseFingerprint}\n${historyHash}\n`),
+    input: Buffer.from(`codexia-backup/v3\n${databaseFingerprint}\n`),
   });
   const checksums = [];
-  for (const name of ['database.dump.age', 'history.tar.age', 'manifest.age']) {
+  for (const name of ['database.dump.age', 'manifest.age']) {
     checksums.push(`${digest(await readFile(path.join(backup, name)))}  ${name}`);
   }
   const checksumBody = `${checksums.join('\n')}\n`;
   await writeFile(path.join(backup, 'SHA256SUMS'), checksumBody, { mode: 0o600 });
   const artifactDigest = digest(Buffer.from(checksumBody));
 
-  // Keep a negative artifact with valid ciphertext checksums but a history
-  // payload that disagrees with its still-authenticated v2 manifest. This
-  // proves the real restore drill rejects altered history after decryption.
-  const negativeBackup = path.join(evidenceDirectory, 'tampered-history-backup-v2');
+  // Keep a negative artifact with valid ciphertext checksums but a manifest
+  // whose authenticated database fingerprint disagrees with the restored
+  // PostgreSQL contents. The real drill must reject it after decryption.
+  const negativeBackup = path.join(evidenceDirectory, 'tampered-manifest-backup-v3');
   await mkdir(negativeBackup);
   await writeFile(path.join(negativeBackup, 'database.dump.age'), await readFile(path.join(backup, 'database.dump.age')), { mode: 0o600 });
-  await writeFile(path.join(negativeBackup, 'manifest.age'), await readFile(path.join(backup, 'manifest.age')), { mode: 0o600 });
-  const negativeHistoryDirectory = path.join(tempDirectory, 'tampered-history');
-  const negativeJobs = path.join(negativeHistoryDirectory, 'jobs');
-  await mkdir(negativeJobs, { recursive: true });
-  await writeFile(path.join(negativeJobs, 'synthetic-owner-history.json'), `${historyJson.trimEnd()} tampered\n`, { mode: 0o600 });
-  const negativeHistoryArchive = path.join(tempDirectory, 'tampered-history.tar');
-  await writeFile(negativeHistoryArchive, Buffer.alloc(0), { flag: 'wx', mode: 0o600 });
-  invoke('tar', ['--owner=1000', '--group=1000', '-C', negativeHistoryDirectory, '-cf', negativeHistoryArchive, '.']);
-  assert.equal((await stat(negativeHistoryArchive)).mode & 0o777, 0o600, 'temporary tampered cleartext history archive must stay private');
-  const negativeHistoryEntry = output('tar', ['--numeric-owner', '-tvf', negativeHistoryArchive]).match(
-    /^(-rw-------)\s+(1000\/1000)\s+.*jobs\/synthetic-owner-history\.json$/mu,
-  );
-  assert.ok(negativeHistoryEntry, 'tampered negative must use the same private API UID/GID as the positive fixture');
-  assert.deepEqual(negativeHistoryEntry.slice(1), historyEntry.slice(1));
-  await encryptStream(
-    'cat',
-    [negativeHistoryArchive],
-    agePath,
-    recipient,
-    path.join(negativeBackup, 'history.tar.age'),
-    'tampered history archive',
-  );
-  await rm(negativeHistoryArchive);
+  invoke(agePath, ['-r', recipient, '-o', path.join(negativeBackup, 'manifest.age')], {
+    input: Buffer.from(`codexia-backup/v3\n${digest(Buffer.from('tampered database fingerprint'))}\n`),
+  });
   const negativeChecksums = [];
-  for (const name of ['database.dump.age', 'history.tar.age', 'manifest.age']) {
+  for (const name of ['database.dump.age', 'manifest.age']) {
     negativeChecksums.push(`${digest(await readFile(path.join(negativeBackup, name)))}  ${name}`);
   }
   await writeFile(path.join(negativeBackup, 'SHA256SUMS'), `${negativeChecksums.join('\n')}\n`, { mode: 0o600 });
@@ -563,7 +516,7 @@ async function verifyEncryptedRestore({
   );
   const canonicalBackup = path.join(root, 'deploy/backup/backup.sh');
   const positiveLog = output('bash', [canonicalBackup, 'drill', backup, keyFile, '--approved'], { env });
-  assert.match(positiveLog, /Isolated restore verified: database and history fingerprints match/u);
+  assert.match(positiveLog, /Isolated restore verified: database fingerprint matches/u);
   await writeFile(path.join(proof, 'canonical-restore.txt'), `${positiveLog}\n`, { mode: 0o600 });
   invoke('bash', [restoreScript, backup, keyFile, proof, pgImage, restoredImageId, identity.projectId], { env });
   const negative = spawnSync('bash', [canonicalBackup, 'drill', negativeBackup, keyFile, '--approved'], {
@@ -572,9 +525,9 @@ async function verifyEncryptedRestore({
     encoding: 'utf8',
     maxBuffer: 8 * 1024 * 1024,
   });
-  assert.equal(negative.error, undefined, 'Tampered history drill must execute');
-  assert.equal(negative.status, 1, 'Tampered history restore must fail');
-  await writeFile(path.join(proof, 'tampered-history-rejection.txt'), `${negative.stdout}\n${negative.stderr}`, { mode: 0o600 });
+  assert.equal(negative.error, undefined, 'Tampered manifest drill must execute');
+  assert.equal(negative.status, 1, 'Tampered manifest restore must fail');
+  await writeFile(path.join(proof, 'tampered-manifest-rejection.txt'), `${negative.stdout}\n${negative.stderr}`, { mode: 0o600 });
   console.log(`Native rootless restore: ${podmanVersion}; elapsed ${((performance.now() - restoreStarted) / 1000).toFixed(3)}s`);
 
   const ledger = JSON.parse(await readFile(path.join(proof, 'migration-ledger.json'), 'utf8'));
@@ -598,23 +551,18 @@ async function verifyEncryptedRestore({
     owner_id: identity.ownerId,
     owner_email: identity.ownerEmail,
   });
-  const tamperedHistoryRejection = await readFile(path.join(proof, 'tampered-history-rejection.txt'), 'utf8');
+  const tamperedManifestRejection = await readFile(path.join(proof, 'tampered-manifest-rejection.txt'), 'utf8');
   assert.match(
-    tamperedHistoryRejection,
-    /Restored history fingerprint mismatch/u,
-    'the canonical restore drill must reject altered history with a valid ciphertext checksum list',
+    tamperedManifestRejection,
+    /Restored database logical fingerprint mismatch/u,
+    'the canonical restore drill must reject a manifest that disagrees with the restored database despite valid ciphertext checksums',
   );
-  assert.doesNotMatch(
-    tamperedHistoryRejection,
-    /Permission denied|sha256sum:|cleanup failed/iu,
-    'tampered history rejection must come from its digest mismatch, not a reader permission failure',
-  );
+  assert.doesNotMatch(tamperedManifestRejection, /Permission denied|cleanup failed/iu, 'rejection must come from the digest mismatch');
   return {
     databaseFingerprint,
-    historyHash,
     artifactDigest,
     restoredAuthFingerprint,
-    tamperedHistoryRejected: true,
+    tamperedManifestRejected: true,
     podman: { version: podmanVersion, rootless: true, local: true, postgresImageId: restoredImageId },
   };
 }
@@ -860,11 +808,10 @@ async function main() {
       schema: { migrationFingerprint, authFingerprint, catalogFingerprint, migrationLedger: reviewedCatalog.migrationLedger },
       tests: { pgTap, drift, tblsReadOnly: true, roleContractSql: 'deploy/ansible/verify-postgres-roles.sql' },
       restore: {
-        format: 'codexia-backup/v2',
+        format: 'codexia-backup/v3',
         encrypted: true,
         isolatedTargetNetwork: 'none',
         databaseFingerprint: restore.databaseFingerprint,
-        historyFingerprint: restore.historyHash,
         artifactSha256: restore.artifactDigest,
         authFingerprint: restore.restoredAuthFingerprint,
         ownerIdentity: {
@@ -881,7 +828,7 @@ async function main() {
         tblsFileCount: generatedTblsFiles.length,
         tblsFingerprint: tblsArtifactFingerprint,
         encryptedBackup: 'encrypted-backup-v2/',
-        tamperedHistoryBackup: 'tampered-history-backup-v2/',
+        tamperedManifestBackup: 'tampered-manifest-backup-v3/',
         restoreProof: 'restore-proof/',
       },
     };

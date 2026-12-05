@@ -289,7 +289,7 @@ def read_recovery_handoff(state_dir):
     point = {
         "id": r"codexia-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",
         "sourceHostId": RAW_HASH, "manifestSha256": RAW_HASH, "transferReceiptSha256": RAW_HASH,
-        "restoreReceiptSha256": RAW_HASH, "databaseFingerprint": RAW_HASH, "historyFingerprint": RAW_HASH,
+        "restoreReceiptSha256": RAW_HASH, "databaseFingerprint": RAW_HASH,
     }
     if isinstance(value["backup"], dict) and ("sourceClusterId" in value["backup"] or "sourceDatabaseOid" in value["backup"]):
         point.update({"sourceClusterId": r"[1-9][0-9]{0,19}", "sourceDatabaseOid": r"[1-9][0-9]{0,9}"})
@@ -419,7 +419,7 @@ def verify_recovery_handoff(expected_digest, operation_id, image, source_sha, lo
     database["authSchemaSha256"] = read_auth_schema_fingerprint(os.environ["CODEXIA_AUTH_SCHEMA_QUERY"])
     database.update(restored_owner_settings(home / ".config/codexia-auth"))
     assert_restored_target(record, database, machine_identity())
-    return {key: record["backup"][key] for key in ("databaseFingerprint", "historyFingerprint")}
+    return {key: record["backup"][key] for key in ("databaseFingerprint",)}
 
 
 def read_owner_installation_intent(path, cluster):
@@ -713,7 +713,7 @@ def observe():
             return {name: command(["podman", kind, "exists", name], (0, 1))[0] == 0 for name in names}
 
         networks = existence("network", ("codexia", "codexia-data"))
-        volumes = existence("volume", ("codexia-postgres", "codexia-data", "codexia-history"))
+        volumes = existence("volume", ("codexia-postgres", "codexia-data"))
         secrets = existence("secret", BASE_SECRETS)
         containers = existence("container", ("codexia-db", "codexia-api"))
         legacy_tunnel = legacy_tunnel_present(units)

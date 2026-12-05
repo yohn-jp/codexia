@@ -249,10 +249,8 @@ test('restored target fingerprints are read-only and require quiescence under th
   await writeFile(path.join(fixture.bin, 'podman'), [
     '#!/bin/sh',
     'case "$*" in',
-    '  "volume exists codexia-history") exit 0;;',
     '  "container exists codexia-api") exit 1;;',
     '  "secret inspect"*) printf "%064d\\n" 1;;',
-    '  run*) printf "restored history\\n";;',
     '  *) exit 2;;',
     'esac',
   ].join('\n') + '\n');
@@ -271,7 +269,7 @@ test('restored target fingerprints are read-only and require quiescence under th
   assert.equal(verified.status, 0, verified.stderr);
   const sha = content => createHash('sha256').update(content + '\n').digest('hex');
   assert.deepEqual(JSON.parse(verified.stdout), {
-    databaseFingerprint: sha('restored database'), historyFingerprint: sha('restored history'),
+    databaseFingerprint: sha('restored database'),
   });
   assert.deepEqual(await readdir(fixture.backupDestination), []);
 });
@@ -460,9 +458,8 @@ test('the protected run shares the deploy lock and recovers the API and its publ
   assert.equal(transfers[0], transfers[1], 'the run UUID, artifact path and manifest digest remain fixed');
 });
 
-async function installFingerprintBackupCommands(fixture, { database, history }) {
+async function installFingerprintBackupCommands(fixture, { database }) {
   const dbCalls = path.join(fixture.directory, 'database-fingerprint-calls');
-  const historyCalls = path.join(fixture.directory, 'history-fingerprint-calls');
   await writeFile(path.join(fixture.bin, 'podman'), String.raw`#!/usr/bin/env bash
 set -u
 next_count() {
@@ -473,29 +470,12 @@ next_count() {
   printf '%s' "$count"
 }
 case "$1" in
-  volume)
-    case "$2" in
-      exists) exit 0;;
-      export) printf 'history archive';;
-      *) exit 1;;
-    esac
-    ;;
   container) exit 1;;
   secret)
     [[ "$2" == inspect ]] || exit 2
     printf '%064d\n' 1
     ;;
   exec) printf 'database dump';;
-  run)
-    count="$(next_count ${shellQuote(historyCalls)})"
-    case ${shellQuote(history)} in
-      empty) :;;
-      nonempty) printf 'file\n';;
-      mismatch) if (( count == 1 )); then printf 'file\n'; else printf 'changed-file\n'; fi;;
-      fail-second) if (( count == 2 )); then exit 125; fi;;
-      *) exit 2;;
-    esac
-    ;;
   *) exit 1;;
 esac
 `);
@@ -561,7 +541,6 @@ test('encrypted backup verification accepts read-only artifacts without weakenin
   try {
     const items = [
       ['database.dump.age', 'ciphertext-database'],
-      ['history.tar.age', 'ciphertext-history'],
       ['manifest.age', 'ciphertext-manifest'],
     ];
     for (const [name, contents] of items) await writeFile(path.join(archive, name), contents);
@@ -595,7 +574,6 @@ test('push backup requires a quiesced API, a closed publication gate, and the ac
   t.after(() => rm(fixture.directory, { recursive: true, force: true }));
   const quiesced = invokeBackup(fixture);
   assert.notEqual(quiesced.status, 0);
-  assert.match(quiesced.stderr, /History volume absent/u);
   for (const [settings, reason] of [
     [{ apiState: 'active' }, /API service to be inactive/u],
     [{ gateState: 'open' }, /product publication gate to be closed/u],
@@ -607,11 +585,11 @@ test('push backup requires a quiesced API, a closed publication gate, and the ac
   }
 });
 
-test('backup publication accepts successful empty and non-empty history fingerprints', async () => {
-  for (const historyMode of ['empty', 'nonempty']) {
+test('backup publication writes only the database ciphertext set with a v3 manifest', async () => {
+  for (const databaseMode of ['empty', 'nonempty']) {
     const fixture = await createFixture();
     try {
-      await installFingerprintBackupCommands(fixture, { database: 'nonempty', history: historyMode });
+      await installFingerprintBackupCommands(fixture, { database: databaseMode });
       const result = invokeBackup(fixture);
       assert.equal(result.status, 0, result.stderr);
       assert.match(result.stdout, /Encrypted backup committed:/u);
@@ -619,7 +597,7 @@ test('backup publication accepts successful empty and non-empty history fingerpr
       assert.equal(artifacts.length, 1);
       assert.match(artifacts[0], /^codexia-/u);
       assert.deepEqual((await readdir(path.join(fixture.backupDestination, artifacts[0]))).sort(), [
-        'SHA256SUMS', 'database.dump.age', 'history.tar.age', 'manifest.age',
+        'SHA256SUMS', 'database.dump.age', 'manifest.age',
       ]);
     } finally {
       await rm(fixture.directory, { recursive: true, force: true });
@@ -627,47 +605,31 @@ test('backup publication accepts successful empty and non-empty history fingerpr
   }
 });
 
-test('backup publication rejects database and history fingerprint mismatches', async () => {
-  for (const scenario of [
-    { database: 'mismatch', history: 'empty', error: /Database changed during backup/u },
-    { database: 'empty', history: 'mismatch', error: /History changed during backup/u },
-  ]) {
-    const fixture = await createFixture();
-    try {
-      await installFingerprintBackupCommands(fixture, { database: scenario.database, history: scenario.history });
-      const result = invokeBackup(fixture);
-      assert.notEqual(result.status, 0);
-      assert.match(result.stderr, scenario.error);
-      assert.doesNotMatch(result.stdout, /Encrypted backup committed:/u);
-      assert.deepEqual(await readdir(fixture.backupDestination), []);
-    } finally {
-      await rm(fixture.directory, { recursive: true, force: true });
-    }
+test('backup publication rejects a database fingerprint mismatch', async () => {
+  const fixture = await createFixture();
+  try {
+    await installFingerprintBackupCommands(fixture, { database: 'mismatch' });
+    const result = invokeBackup(fixture);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /Database changed during backup/u);
+    assert.doesNotMatch(result.stdout, /Encrypted backup committed:/u);
+    assert.deepEqual(await readdir(fixture.backupDestination), []);
+  } finally {
+    await rm(fixture.directory, { recursive: true, force: true });
   }
 });
 
-test('backup publication rejects exit-125 fingerprint rereads with no output', async () => {
-  const results = [];
-  const fixtures = [];
+test('backup publication rejects an exit-125 fingerprint reread with no output', async () => {
+  const fixture = await createFixture();
   try {
-    for (const scenario of [
-      { database: 'fail-second', history: 'empty', error: /database fingerprint/u },
-      { database: 'empty', history: 'fail-second', error: /history fingerprint/u },
-    ]) {
-      const fixture = await createFixture();
-      fixtures.push(fixture);
-      await installFingerprintBackupCommands(fixture, { database: scenario.database, history: scenario.history });
-      const result = invokeBackup(fixture);
-      results.push({ result, fixture, expectedError: scenario.error });
-    }
-    assert.deepEqual(results.map(({ result }) => result.status), [1, 1]);
-    for (const { result, fixture, expectedError } of results) {
-      assert.match(result.stderr, expectedError);
-      assert.doesNotMatch(result.stdout, /Encrypted backup committed:|Published checksum manifest sha256:/u);
-      assert.deepEqual(await readdir(fixture.backupDestination), []);
-    }
+    await installFingerprintBackupCommands(fixture, { database: 'fail-second' });
+    const result = invokeBackup(fixture);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /database fingerprint/u);
+    assert.doesNotMatch(result.stdout, /Encrypted backup committed:|Published checksum manifest sha256:/u);
+    assert.deepEqual(await readdir(fixture.backupDestination), []);
   } finally {
-    await Promise.all(fixtures.map(fixture => rm(fixture.directory, { recursive: true, force: true })));
+    await rm(fixture.directory, { recursive: true, force: true });
   }
 });
 
@@ -708,8 +670,8 @@ test('[TEST-OPS-003-001] restore drill verifies fingerprints before success evid
     const authSecret = path.join(fixture.directory, 'auth-secret');
     const digest = contents => createHash('sha256').update(contents).digest('hex');
     const originalContents = [
-      ['database.dump.age', 'database dump'], ['history.tar.age', 'history archive'],
-      ['manifest.age', ['codexia-backup/v2', digest('restored database'), digest('restored history')].join('\n')],
+      ['database.dump.age', 'database dump'],
+      ['manifest.age', ['codexia-backup/v3', digest('restored database')].join('\n')],
     ];
     await writeFile(identity, 'fixture recovery identity', { mode: 0o600 });
     await writeFile(path.join(fixture.bin, 'age'), '#!/bin/sh\nexec cat -- "$4"\n');
@@ -723,7 +685,7 @@ state.images ||= {};
 fs.appendFileSync(process.env.DRILL_FIXTURE_COMMANDS, JSON.stringify(args) + '\\n');
 const envFile = args.find(value => value.startsWith('--env-file='))?.slice('--env-file='.length) ?? (args.includes('--env-file') ? args[args.indexOf('--env-file') + 1] : undefined);
 if (envFile) fs.appendFileSync(process.env.DRILL_FIXTURE_COMMANDS + '.env', fs.readFileSync(envFile, 'utf8'));
-const input = args.includes('-i') || verb === 'volume' && action === 'import' ? fs.readFileSync(0, 'utf8') : '';
+const input = args.includes('-i') ? fs.readFileSync(0, 'utf8') : '';
 if (args.some(value => value.startsWith('auth_password=')) && !input.startsWith('DO $$ BEGIN\\n')) process.exit(2);
 const save = () => fs.writeFileSync(statePath, JSON.stringify(state));
 const id = value => value.split('=')[1];
@@ -738,12 +700,6 @@ else if (verb === 'volume' && action === 'inspect' || verb === 'inspect') {
   if (args.at(-1).startsWith('ghcr.io/')) state.images[name] = args.at(-1);
 }
 else if (verb === 'run' && args.includes('--name')) state.resources[args[args.indexOf('--name') + 1]] = id(args[args.indexOf('--label') + 1]);
-else if (verb === 'run' && args.includes('/bin/bash')) {
-  if (process.env.DRILL_FIXTURE_FAIL_HISTORY_FINGERPRINT) process.exit(125);
-  if (!process.env.DRILL_FIXTURE_EMPTY_HISTORY) {
-    process.stdout.write(process.env.DRILL_FIXTURE_WRONG_HISTORY ? 'wrong history' : 'restored history');
-  }
-}
 else if (verb === 'run' && args.at(-1).includes('verifyPostgresSchema')) process.stdout.write(process.env.DRILL_FIXTURE_LEDGER + '\\n');
 else if (verb === 'exec' && args.some(value => value.includes('/health/ready'))) {
   if (process.env.DRILL_FIXTURE_FAIL_API_READINESS) process.exit(125);
@@ -761,15 +717,14 @@ save();
     const candidate = `ghcr.io/isolated-org/codexia-backend@sha256:${'a'.repeat(64)}`;
     const ledger = 'sha256:' + 'b'.repeat(64);
     const run = async (options, {
-      wrongDatabase = false, wrongHistory = false, emptyDatabase = false, emptyHistory = false,
-      failDatabaseFingerprint = false, failHistoryFingerprint = false, failApiReadiness = false, ledgerResult = ledger,
+      wrongDatabase = false, emptyDatabase = false,
+      failDatabaseFingerprint = false, failApiReadiness = false, ledgerResult = ledger,
     } = {}) => {
       await writeFile(scratch, JSON.stringify({ resources: {} }));
       await writeFile(commands, '');
-      const manifest = ['codexia-backup/v2', digest(emptyDatabase ? '' : 'restored database'),
-        digest(emptyHistory ? '' : 'restored history')].join('\n');
+      const manifest = ['codexia-backup/v3', digest(emptyDatabase ? '' : 'restored database')].join('\n');
       const contents = [
-        ['database.dump.age', 'database dump'], ['history.tar.age', 'history archive'], ['manifest.age', manifest],
+        ['database.dump.age', 'database dump'], ['manifest.age', manifest],
       ];
       for (const [name, bytes] of contents) await writeFile(path.join(archive, name), bytes);
       await writeFile(path.join(archive, 'SHA256SUMS'), contents.map(([name, bytes]) => `${digest(bytes)}  ${name}\n`).join(''));
@@ -781,11 +736,8 @@ save();
           PATH: `${fixture.bin}:${process.env.PATH}`,
           DRILL_FIXTURE_RESOURCES: scratch, DRILL_FIXTURE_COMMANDS: commands,
           DRILL_FIXTURE_LEDGER: ledgerResult, DRILL_FIXTURE_BAD_RESTORE: wrongDatabase ? '1' : '',
-          DRILL_FIXTURE_WRONG_HISTORY: wrongHistory ? '1' : '',
           DRILL_FIXTURE_EMPTY_DATABASE: emptyDatabase ? '1' : '',
-          DRILL_FIXTURE_EMPTY_HISTORY: emptyHistory ? '1' : '',
           DRILL_FIXTURE_FAIL_DATABASE_FINGERPRINT: failDatabaseFingerprint ? '1' : '',
-          DRILL_FIXTURE_FAIL_HISTORY_FINGERPRINT: failHistoryFingerprint ? '1' : '',
           DRILL_FIXTURE_FAIL_API_READINESS: failApiReadiness ? '1' : '',
           DRILL_FIXTURE_API_EXITED: failApiReadiness ? '1' : '',
         },
@@ -891,44 +843,26 @@ save();
     assert.match(wrongDatabase.stderr, /Restored database logical fingerprint mismatch/u);
     assert.equal(wrongDatabase.calls.filter(call => call.includes(candidate)).length, 0);
 
-    const wrongHistory = await run([], { wrongHistory: true });
-    assert.equal(wrongHistory.status, 1);
-    assert.match(wrongHistory.stderr, /Restored history fingerprint mismatch/u);
-    assert.doesNotMatch(wrongHistory.stdout,
-      /Isolated restore verified:|Verified checksum manifest sha256:|Verified database logical sha256:|Verified history logical sha256:|Isolated candidate ledger verified:/u);
-
-    const emptyRestore = await run([], { emptyDatabase: true, emptyHistory: true });
+    const emptyRestore = await run([], { emptyDatabase: true });
     assert.equal(emptyRestore.status, 0, emptyRestore.stderr);
-    assert.match(emptyRestore.stdout, /Isolated restore verified: database and history fingerprints match/u);
+    assert.match(emptyRestore.stdout, /Isolated restore verified: database fingerprint matches/u);
 
-    const failedDatabaseRead = await run([], {
-      emptyDatabase: true, emptyHistory: true, failDatabaseFingerprint: true,
-    });
-    const failedHistoryRead = await run([], {
-      emptyDatabase: true, emptyHistory: true, failHistoryFingerprint: true,
-    });
-    assert.deepEqual([failedDatabaseRead.status, failedHistoryRead.status], [1, 1]);
+    const failedDatabaseRead = await run([], { emptyDatabase: true, failDatabaseFingerprint: true });
+    assert.equal(failedDatabaseRead.status, 1);
     assert.match(failedDatabaseRead.stderr, /database fingerprint/u);
     assert.doesNotMatch(failedDatabaseRead.stdout,
-      /Isolated restore verified:|Verified checksum manifest sha256:|Verified database logical sha256:|Verified history logical sha256:|Isolated candidate ledger verified:/u);
-    assert.match(failedHistoryRead.stderr, /history fingerprint/u);
-    assert.doesNotMatch(failedHistoryRead.stdout,
-      /Isolated restore verified:|Verified checksum manifest sha256:|Verified database logical sha256:|Verified history logical sha256:|Isolated candidate ledger verified:/u);
+      /Isolated restore verified:|Verified checksum manifest sha256:|Verified database logical sha256:|Isolated candidate ledger verified:/u);
 
     assert.ok(readOnly.stdout.includes(`Verified database logical sha256: ${digest('restored database')}`));
-    assert.ok(readOnly.stdout.includes(`Verified history logical sha256: ${digest('restored history')}`));
     const restoredDb = readOnly.calls.find(call => call[0] === 'run' && call[1] === '-d');
     const dbName = restoredDb[restoredDb.indexOf('--name') + 1];
     assert.match(dbName, /^codexia-restore-drill-[a-f0-9-]+$/u);
     assert.equal(restoredDb[restoredDb.indexOf('--network') + 1], 'none');
-    const scratchHistory = readOnly.calls.find(call => call[0] === 'volume' && call[1] === 'import')[2];
-    assert.equal(scratchHistory, `${dbName}-history`);
-    const historyImport = readOnly.calls.findIndex(call => call[0] === 'volume' && call[1] === 'import');
-    const privateMountRoot = readOnly.calls.findIndex(call => call.at(-1) === 'chmod 0700 /history; chown 1000:1000 /history');
-    assert.ok(privateMountRoot > historyImport && privateMountRoot < readOnly.calls.indexOf(candidateChecks[0]));
-    const mountSetup = readOnly.calls[privateMountRoot];
-    assert.equal(mountSetup[mountSetup.indexOf('--volume') + 1], `${scratchHistory}:/history:rw,nocopy`);
-    assert.equal(mountSetup[mountSetup.indexOf('--network') + 1], 'none');
+    assert.ok(readOnly.calls.every(call => !(call[0] === 'volume' && call[1] === 'import')), 'no history volume is imported');
+    assert.ok(
+      readOnly.calls.every(call => !call.some(argument => String(argument).includes('/history'))),
+      'the restore drill never creates or mounts a history volume',
+    );
 
     for (const [name, bytes] of originalContents) {
       await writeFile(path.join(archive, name), bytes);

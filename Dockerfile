@@ -35,21 +35,19 @@ ENV NODE_ENV=production \
     CODEXIA_BUILD_PROFILE=${PROFILE} \
     CODEXIA_BUILD_MODULE_PROFILE_PATH=/app/generated/server.mjs \
     CODEXIA_BUILD_DATA_DIR=/data \
-    CODEXIA_BUILD_USAGE_DIR=/history \
     HOME=/data \
     TMPDIR=/tmp
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates git tini \
  && rm -rf /var/lib/apt/lists/* \
- && mkdir -p /data /history \
- && chmod 0700 /history \
- && chown node:node /data /history
+ && mkdir -p /data \
+ && chown node:node /data
 WORKDIR /app
 COPY --chown=node:node --from=build /runtime/ ./
 COPY --chown=node:node deploy/backend/start.sh /app/start.sh
 
 USER node
-VOLUME ["/data", "/history"]
+VOLUME ["/data"]
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=90s --retries=3 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:3000/health/ready', {signal: AbortSignal.timeout(3000)}).then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
