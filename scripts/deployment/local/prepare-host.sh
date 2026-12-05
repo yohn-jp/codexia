@@ -172,16 +172,15 @@ repository_from_origin() {
 
 clone_from_certified_bundle() (
   set -euo pipefail
-  local head="$1" target="$2" staging bundle origin
+  local head="$1" target="$2" staging bundle="" origin
   origin="$(trusted_checkout_origin)"
-  staging="$(mktemp -d "$(dirname "$target")/.codexia-source.XXXXXX")"
-  trap 'rm -rf -- "$staging"' EXIT
-  bundle="$staging/source.bundle"
-  git -C "$repo_root" bundle create "$bundle" HEAD
-  git -C "$repo_root" bundle verify "$bundle" >/dev/null
+  staging="$(mktemp -d /tmp/codexia-source.XXXXXX)"
+  trap 'if [[ -n "$bundle" ]]; then sudo -u "$SERVICE_USER" -H rm -f -- "$bundle"; fi; rm -rf -- "$staging"' EXIT
+  git -C "$repo_root" bundle create "$staging/source.bundle" HEAD
+  git -C "$repo_root" bundle verify "$staging/source.bundle" >/dev/null
   [[ "$(git -C "$repo_root" rev-parse --verify HEAD)" == "$head" ]] || die "認定sourceが引渡し中に変化した"
-  chmod 0600 "$bundle"
-  chown -R "$SERVICE_USER:$SERVICE_USER" "$staging"
+  bundle="$(sudo -u "$SERVICE_USER" -H mktemp "$(dirname "$target")/.codexia-source.XXXXXX")"
+  sudo -u "$SERVICE_USER" -H tee "$bundle" < "$staging/source.bundle" >/dev/null
   sudo -u "$SERVICE_USER" -H git clone --quiet --no-hardlinks --no-checkout "$bundle" "$target"
   sudo -u "$SERVICE_USER" -H git -C "$target" checkout --quiet --detach "$head"
   sudo -u "$SERVICE_USER" -H git -C "$target" remote set-url origin "$origin"
@@ -192,14 +191,15 @@ clone_from_certified_bundle() (
 # Reuse existing certified Git objects and hand over only commits newer than its current HEAD.
 update_from_certified_bundle() (
   set -euo pipefail
-  local base="$1" target="$2" head="$3" bundle="$4" base_head origin
+  local base="$1" target="$2" head="$3" bundle="$4" base_head origin staging
   origin="$(trusted_checkout_origin)"
   base_head="$(sudo -u "$SERVICE_USER" -H git -C "$base" rev-parse --verify HEAD)"
-  git -C "$repo_root" bundle create "$bundle" HEAD "^$base_head"
-  git -C "$repo_root" bundle verify "$bundle" >/dev/null
+  staging="$(mktemp -d /tmp/codexia-source.XXXXXX)"
+  trap 'rm -rf -- "$staging"' EXIT
+  git -C "$repo_root" bundle create "$staging/source.bundle" HEAD "^$base_head"
+  git -C "$repo_root" bundle verify "$staging/source.bundle" >/dev/null
   [[ "$(git -C "$repo_root" rev-parse --verify HEAD)" == "$head" ]] || die "認定sourceが更新引渡し中に変化した"
-  chmod 0600 "$bundle"
-  chown "$SERVICE_USER:$SERVICE_USER" "$bundle"
+  sudo -u "$SERVICE_USER" -H bash -c 'umask 077; set -o noclobber; cat > "$1"' _ "$bundle" < "$staging/source.bundle"
   sudo -u "$SERVICE_USER" -H git clone --quiet --local --no-hardlinks --no-checkout "$base" "$target"
   sudo -u "$SERVICE_USER" -H git -C "$target" fetch --quiet "$bundle" "$head"
   sudo -u "$SERVICE_USER" -H git -C "$target" checkout --quiet --detach "$head"
@@ -220,37 +220,37 @@ install_frozen_dependencies() {
 # Keep the previously usable checkout until a complete candidate is ready. Restore it if the atomic path replacement fails.
 activate_checkout() {
   local candidate="$1" target="$2"
-  /usr/bin/python3 -I "$script_dir/checkout-lock-exec.py" --exchange "$candidate" "$target"
+  /usr/bin/python3 -I "$script_dir/checkout-lock-exec.py" --exchange "$candidate" "$target" "$SERVICE_ID" "$SERVICE_GID"
 }
 
 install_launcher() (
   local head="$1" authority="$TOOL_ROOT/bootstrap-authority" staging link command
-  install -d -m 0755 "$authority"
+  install -d -m 0755 "$authority" || exit 2
   if [[ ! -L /usr/local/bin/codexia-bootstrap && -f "$authority/current/source" ]] &&
       cmp -s "$script_dir/bootstrap-launcher.sh" /usr/local/bin/codexia-bootstrap &&
       cmp -s <(printf '%s\0%s\0' "$repo_root" "$head") "$authority/current/source"; then
     return
   fi
-  staging="$(mktemp -d "$authority/source.XXXXXX")"
+  staging="$(mktemp -d "$authority/source.XXXXXX")" || exit 2
   trap 'rm -f -- "${link:-}" "${command:-}"' EXIT
-  chmod 0755 "$staging"
-  install -D -m 0644 "$repo_root/deploy/product-contract.json" "$staging/deploy/product-contract.json"
-  install -D -m 0644 "$script_dir/privilege-supervisor.py" "$staging/scripts/deployment/local/privilege-supervisor.py"
-  printf '%s\0%s\0' "$repo_root" "$head" > "$staging/source"
-  chmod 0600 "$staging/source"
-  command="$(mktemp /usr/local/bin/.codexia-bootstrap.XXXXXX)"
-  install -m 0755 "$script_dir/bootstrap-launcher.sh" "$command"
+  chmod 0755 "$staging" || exit 2
+  install -D -m 0644 "$repo_root/deploy/product-contract.json" "$staging/deploy/product-contract.json" || exit 2
+  install -D -m 0644 "$script_dir/privilege-supervisor.py" "$staging/scripts/deployment/local/privilege-supervisor.py" || exit 2
+  printf '%s\0%s\0' "$repo_root" "$head" > "$staging/source" || exit 2
+  chmod 0600 "$staging/source" || exit 2
+  command="$(mktemp /usr/local/bin/.codexia-bootstrap.XXXXXX)" || exit 2
+  install -m 0755 "$script_dir/bootstrap-launcher.sh" "$command" || exit 2
   link="$authority/.current.${staging##*.}"
-  ln -s -- "${staging##*/}" "$link"
+  ln -s -- "${staging##*/}" "$link" || exit 2
+  mv -Tf -- "$command" /usr/local/bin/codexia-bootstrap || exit 2
   mv -Tf -- "$link" "$authority/current"
-  mv -Tf -- "$command" /usr/local/bin/codexia-bootstrap
 )
 
 install_checkout_locked() (
   local head target="$SERVICE_HOME/codexia" staging candidate origin target_origin target_repository
   staging=""
   preserve_staging=false
-  trap 'if [[ -n "$staging" && -d "$staging" ]]; then if [[ "$preserve_staging" == true ]]; then printf "停止: 旧checkoutを保全した作業領域: %s\\n" "$staging" >&2; else rm -rf -- "$staging"; fi; fi' EXIT
+  trap 'if [[ -n "$staging" && -d "$staging" ]]; then if [[ "$preserve_staging" == true ]]; then printf "停止: 旧checkoutを保全した作業領域: %s\\n" "$staging" >&2; else sudo -u "$SERVICE_USER" -H rm -rf -- "$staging"; fi; fi' EXIT
   head="$(git -C "$repo_root" rev-parse --verify HEAD)"
   [[ -z "$(git -C "$repo_root" status --porcelain --untracked-files=all)" ]] || die "元のチェックアウトに未コミット/未追跡の変更がある（認定sourceと一致しない）"
   if [[ -e "$target" ]]; then
@@ -268,9 +268,7 @@ install_checkout_locked() (
         install_frozen_dependencies "$target"
       fi
     else
-      staging="$(mktemp -d "$SERVICE_HOME/.codexia-source-update.XXXXXX")"
-      chown "$SERVICE_USER:$SERVICE_USER" "$staging"
-      chmod 0700 "$staging"
+      staging="$(sudo -u "$SERVICE_USER" -H mktemp -d "$SERVICE_HOME/.codexia-source-update.XXXXXX")"
       candidate="$staging/candidate"
       update_from_certified_bundle "$target" "$candidate" "$head" "$staging/source.bundle"
       install_frozen_dependencies "$candidate"
@@ -285,7 +283,7 @@ install_checkout_locked() (
         activate_checkout "$candidate" "$target" || { preserve_staging=true; die "共通起動導線の更新と rollback に失敗。作業領域を保全する"; }
         die "共通起動導線を更新できない。旧checkoutを復元した"
       fi
-      rm -rf -- "$candidate" "$staging"
+      sudo -u "$SERVICE_USER" -H rm -rf -- "$candidate" "$staging"
       staging=""
     fi
   else

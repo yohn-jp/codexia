@@ -35,7 +35,7 @@ sudo bash codexia/scripts/deployment/local/prepare-host.sh --create-service-acco
 
 準備処理は固定版Node.js・gh・Ansible環境、認定checkoutのサービス側clone、依存関係、共通入口 `/usr/local/bin/codexia-bootstrap` を用意して終了します。sshd、authorized_keys、firewall、既存unit、データ、State、秘密は変更しません。Podman、PostgreSQL、Cloudflare資源、connectorはR4の配備段階が所有します。
 
-`codexia-bootstrap` はサービスアカウントから起動します。入口はcontractとOS account databaseを照合してHOME・UID・GID・runtime directoryを導出するため、`HOME`、`XDG_RUNTIME_DIR`、`DBUS_SESSION_BUS_ADDRESS`、PATHを手で設定しません。
+`doctor` と `plan` はサービスアカウントから起動します。初回の `run` は運用者から sudo で起動します。入口はcontractとOS account databaseを照合してHOME・UID・GID・runtime directoryを導出するため、`HOME`、`XDG_RUNTIME_DIR`、`DBUS_SESSION_BUS_ADDRESS`、PATHを手で設定しません。
 
 ## 3. 起動条件を確認する
 
