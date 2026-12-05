@@ -83,10 +83,11 @@ install_distribution_packages() {
 }
 
 # Unpacks a verified tarball into a fresh versioned directory (never over an existing different one).
-install_pinned_archive() {
+install_pinned_archive() (
+  set -euo pipefail
   local name="$1" url="$2" sha="$3" destination="$4" strip="$5" work
   if [[ -d "$destination" ]]; then note "$name は導入済み（$destination）"; return; fi
-  work="$(mktemp -d)"; trap 'rm -rf -- "$work"' RETURN
+  work="$(mktemp -d)"; trap 'rm -rf -- "$work"' EXIT
   fetch "$url" "$work/archive"
   verify_sha256 "$work/archive" "$sha"
   mkdir -p "$(dirname "$destination")"
@@ -94,7 +95,7 @@ install_pinned_archive() {
   tar -xf "$work/archive" -C "$destination.partial" --strip-components="$strip"
   if [[ "$(id -u)" == 0 ]]; then chown -R root:root "$destination.partial"; fi
   mv "$destination.partial" "$destination"
-}
+)
 
 install_toolchain() {
   local node_version gh_version
