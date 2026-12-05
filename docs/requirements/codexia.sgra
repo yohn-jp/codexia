@@ -145,3 +145,46 @@ ELEMENTS:
     REQUIRED: True
   RELATIONS:
   - TYPE: Parent
+- TAG: ARCH_CONSTRAINT
+  PROPERTIES:
+    PREFIX: ARCH
+  FIELDS:
+  - TITLE: MID
+    TYPE: String
+    REQUIRED: True
+  - TITLE: UID
+    TYPE: String
+    REQUIRED: True
+  - TITLE: TITLE
+    TYPE: String
+    REQUIRED: True
+  - TITLE: DECISION_STATUS
+    TYPE: SingleChoice(ACCEPTED, PROPOSED, RETIRED)
+    REQUIRED: True
+  - TITLE: APPLICABILITY
+    TYPE: SingleChoice(CURRENT, FUTURE_TARGET, RETIRED)
+    REQUIRED: True
+  - TITLE: OWNER_UID
+    TYPE: String
+    REQUIRED: True
+  - TITLE: SUBJECT
+    TYPE: String
+    REQUIRED: True
+  - TITLE: PREDICATE
+    TYPE: SingleChoice(FORBID_DIRECT, REQUIRE_EDGE)
+    REQUIRED: True
+  - TITLE: RELATION
+    TYPE: SingleChoice(TS_STATIC_IMPORT)
+    REQUIRED: True
+  - TITLE: OBJECT
+    TYPE: String
+    REQUIRED: True
+  - TITLE: SCOPE
+    TYPE: SingleChoice(PRODUCTION)
+    REQUIRED: True
+  - TITLE: STATEMENT
+    TYPE: String
+    REQUIRED: True
+  RELATIONS:
+  - TYPE: Parent
+  - TYPE: File

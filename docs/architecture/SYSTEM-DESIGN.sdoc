@@ -137,6 +137,38 @@ STATEMENT: >>>
 | デプロイ | `deploy/ansible`、`deploy/quadlet`、`.github/workflows` | 宣言的な VM 状態収束、検証済みイメージの承認済み適用 |
 <<<
 
+[ARCH_CONSTRAINT]
+MID: 582eaebf7edcae824a4fc37208aca4d5
+UID: ARCH-WEB-001
+TITLE: Desktop WebからPostgreSQL実装への直接静的依存禁止
+DECISION_STATUS: ACCEPTED
+APPLICABILITY: CURRENT
+OWNER_UID: DOC-ARCHITECTURE-SYSTEM-DESIGN-論理レイヤーと依存関係
+SUBJECT: likec4:web
+PREDICATE: FORBID_DIRECT
+RELATION: TS_STATIC_IMPORT
+OBJECT: likec4:codexia.fastify.persistence
+SCOPE: PRODUCTION
+STATEMENT: >>>
+Desktop Webのproduction TypeScriptはPostgreSQL adapterの実装へ直接静的依存しない。これは「直接SQL禁止」の一部を静的に検証する制約であり、SQL実行全般の不在証明ではない。
+<<<
+
+[ARCH_CONSTRAINT]
+MID: 06e05a8deb26381c5e289505c629dd26
+UID: ARCH-API-001
+TITLE: API実装からCoreへの静的依存
+DECISION_STATUS: ACCEPTED
+APPLICABILITY: CURRENT
+OWNER_UID: DOC-ARCHITECTURE-SYSTEM-DESIGN-論理レイヤーと依存関係
+SUBJECT: likec4:codexia.fastify
+PREDICATE: REQUIRE_EDGE
+RELATION: TS_STATIC_IMPORT
+OBJECT: likec4:codexia.fastify.core
+SCOPE: PRODUCTION
+STATEMENT: >>>
+API入場・統合実装は共有Coreを参照する。現行の静的インポート関係をproductionソースで検証し、欠落していれば設計未実装として報告する。
+<<<
+
 [[/SECTION]]
 
 [[SECTION]]

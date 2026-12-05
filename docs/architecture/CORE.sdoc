@@ -40,6 +40,22 @@ Desktop React Web and native SwiftUI iOS are separate UI implementations using t
 | Authoring, browser recovery and separate shells | `app` |
 <<<
 
+[ARCH_CONSTRAINT]
+MID: 1aa6ba2c04c3a5a15800e01c9e3f6455
+UID: ARCH-CORE-001
+TITLE: Coreから任意module実装への直接静的依存禁止
+DECISION_STATUS: ACCEPTED
+APPLICABILITY: CURRENT
+OWNER_UID: DOC-ARCHITECTURE-CORE-ownership-and-dependency-direction
+SUBJECT: likec4:codexia.fastify.core
+PREDICATE: FORBID_DIRECT
+RELATION: TS_STATIC_IMPORT
+OBJECT: likec4:codexia.fastify.modules
+SCOPE: PRODUCTION
+STATEMENT: >>>
+Coreは任意moduleの実装を静的importまたはre-exportしない。module-runtimeという抽象境界は対象外とする。
+<<<
+
 [[/SECTION]]
 
 [[SECTION]]

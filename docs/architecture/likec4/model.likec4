@@ -21,7 +21,7 @@ model {
 
   web = system 'Desktop Web（React・CodeMirror）' {
     #client
-    metadata { trustBoundary 'client' }
+    metadata { trustBoundary 'client' sourceWorkspace 'app' }
   }
   indexedDb = database 'Desktop IndexedDB（復元可能な下書きのみ）' {
     #data
@@ -62,7 +62,7 @@ model {
     }
     fastify = container 'Fastify API入場検査' {
       #application
-      metadata { trustBoundary 'application' }
+      metadata { trustBoundary 'application' sourceWorkspace 'packages/api' }
       betterAuth = component 'Better Auth / OAuth' {
         #application
         metadata { trustBoundary 'application' }
@@ -73,15 +73,15 @@ model {
       }
       core = component '共有domain操作とCore' {
         #application
-        metadata { trustBoundary 'application' }
+        metadata { trustBoundary 'application' sourceWorkspace 'packages/core' }
       }
       modules = component '信頼済み任意module（読取り・計算・提案）' {
         #application
-        metadata { trustBoundary 'application' }
+        metadata { trustBoundary 'application' sourceWorkspace 'modules/*' }
       }
       persistence = component 'PostgreSQL永続化adapter' {
         #application
-        metadata { trustBoundary 'application' }
+        metadata { trustBoundary 'application' sourceWorkspace 'packages/persistence-postgres' }
       }
     }
     postgres = database 'PostgreSQL（唯一のデータ正本）' {
