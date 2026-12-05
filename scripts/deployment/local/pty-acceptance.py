@@ -308,11 +308,13 @@ def run_ssh_smoke():
                 time.sleep(0.05)
             if not receipt.exists():
                 signal_name = signal_record.read_text(encoding="utf-8").strip() if signal_record.exists() else "no signal observed"
-                return f"localhost SSH PTY reached selector; disconnect cleanup UNVERIFIED ({signal_name}; no fixture cleanup receipt)"
+                raise AssertionError(f"SSH disconnect did not produce a cleanup receipt ({signal_name})")
             result = json.loads(receipt.read_text(encoding="utf-8"))
             if not result["fixtureDirectoryRemoved"] or result["exitCode"] not in (2, 130):
                 raise AssertionError(f"SSH disconnect cleanup failed: {result}")
-            return "localhost SSH PTY disconnect (client SIGTERM): synthetic cleanup receipt VERIFIED"
+            cleanup = [record[0] for record in result["calls"]]
+            assert "cf.close" in cleanup and "credentialStore.remove" in cleanup, "session or credential cleanup did not run"
+            return "localhost SSH PTY disconnect: synthetic credential cleanup receipt VERIFIED"
         finally:
             daemon.terminate()
             try:

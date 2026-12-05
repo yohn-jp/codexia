@@ -13,21 +13,26 @@ if (process.env.CODEXIA_PTY_FIXTURE !== '1') {
   process.exitCode = 2;
 } else {
   const f = fixture();
-  if (process.env.CODEXIA_PTY_FIXTURE_DEVICE_FLOW === '1') {
-    const createSession = f.seams.createCloudflareSession;
-    f.seams.createCloudflareSession = options => {
-      const session = createSession(options);
-      return {
-        ...session,
+  const createSession = f.seams.createCloudflareSession;
+  f.seams.createCloudflareSession = options => {
+    const session = createSession(options);
+    const deviceFlow = process.env.CODEXIA_PTY_FIXTURE_DEVICE_FLOW === '1';
+    return {
+      ...session,
+      close: async () => {
+        f.calls.push(['cf.close']);
+        return session.close();
+      },
+      ...(deviceFlow ? {
         isAuthenticated: async () => false,
         login: async () => {
           options.onDeviceCode?.({ url: 'https://example.test/device?fixture=1\u001b[2J', code: 'ABCD-EFGH',
             expires: new Date(Date.now() + 5 * 60_000).toISOString() });
           return {};
         },
-      };
+      } : {}),
     };
-  }
+  };
   if (process.env.CODEXIA_PTY_FIXTURE_SIGNAL) {
     for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
       process.once(name, () => fs.writeFileSync(process.env.CODEXIA_PTY_FIXTURE_SIGNAL, `${name}\n`, { mode: 0o600, flag: 'wx' }));
