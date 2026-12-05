@@ -102,6 +102,25 @@ export function projectNormativeGraph(strictdoc, likec4) {
   };
 }
 
+async function knownWorkspaceNames(root) {
+  const names = new Set();
+  for (const location of ['app', 'packages', 'modules']) {
+    const paths = location === 'app' ? ['app'] :
+      (await readdir(join(root, location), { withFileTypes: true }))
+        .filter(e => e.isDirectory()).map(e => location + '/' + e.name);
+    for (const dir of paths) {
+      try {
+        const manifest = JSON.parse(await readFile(join(root, dir, 'package.json'), 'utf8'));
+        if (typeof manifest.name === 'string') names.add(manifest.name);
+      } catch {
+        // Not all directories are workspace packages. The selected bindings
+        // are validated more strictly by enumeratePackages.
+      }
+    }
+  }
+  return names;
+}
+
 async function enumeratePackages(root, workspaceBindings) {
   const packages = [];
   const assignedRoots = new Set();
@@ -189,6 +208,8 @@ export async function observeCode(root, normative) {
   const unresolved = [];
   const counts = {};
   const packageByName = new Map(packages.map(p => [p.name, p]));
+  const knownNames = await knownWorkspaceNames(root);
+  let unmodeledKnownImports = 0;
   for (const { file, source } of files) {
     const text = await readFile(file, 'utf8');
     const location = relative(root, file).split(sep).join('/');
@@ -207,7 +228,11 @@ export async function observeCode(root, normative) {
         const name = [...packageByName.keys()].sort((a, b) => b.length - a.length)
           .find(n => specifier === n || specifier.startsWith(n + '/'));
         target = name ? packageByName.get(name) : undefined;
-        if (!target) unresolved.push({ file: location, specifier, reason: 'unmapped Codexia workspace import' });
+        if (!target) {
+          const known = [...knownNames].some(n => specifier === n || specifier.startsWith(n + '/'));
+          if (known) unmodeledKnownImports++;
+          else unresolved.push({ file: location, specifier, reason: 'unknown Codexia workspace import' });
+        }
       } else if (specifier.startsWith('.')) {
         const targetPath = relative(root, resolve(dirname(file), specifier)).split(sep).join('/');
         target = ownerForPath(targetPath, packages);
@@ -239,7 +264,7 @@ export async function observeCode(root, normative) {
       implements: 'likec4:' + source.id,
     })),
     edges,
-    coverage: { sourceFiles: files.length, perElement: counts, unresolvedImports: 0, parser: '@babel/parser', relation: 'TS_STATIC_IMPORT' },
+    coverage: { sourceFiles: files.length, perElement: counts, unresolvedImports: 0, unmodeledKnownImports, parser: '@babel/parser', relation: 'TS_STATIC_IMPORT' },
   };
 }
 
