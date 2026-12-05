@@ -397,6 +397,8 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
   }
   if (!/^[a-f0-9]{40}$/.test(sha ?? '') || (base !== null && !/^[a-f0-9]{40}$/.test(base)))
     throw new Error('Invalid verification source identity');
+  // A Merge Queue candidate is always fully verified and bound to its group base.
+  if (event === 'merge_group' && (base === null || base === sha)) throw new Error('Merge group verification requires an exact base');
   const selected = new Set(['coverage']);
   let full = event !== 'pull_request' || !Array.isArray(files);
   // An unavailable/invalid PR diff cannot prove that the real-model acceptance is irrelevant.
@@ -730,13 +732,14 @@ function assertCoverageReuse(plan, receipt) {
 }
 
 /** Read the immutable change boundary used by impact selection and certification. */
-export function readVerificationFiles({ event, base, sha }) {
-  if (!['pull_request', 'push'].includes(event) || !/^[a-f0-9]{40}$/u.test(base ?? '')) return null;
+export function readVerificationFiles({ event, base, sha, cwd }) {
+  if (!['pull_request', 'push', 'merge_group'].includes(event) || !/^[a-f0-9]{40}$/u.test(base ?? '')) return null;
   const range = event === 'pull_request' ? `${base}...${sha}` : `${base}..${sha}`;
   try {
     return execFileSync('git', ['diff', '--name-only', '--no-renames', '-z', range, '--'], {
       encoding: 'utf8',
       maxBuffer: 16 * 1024 * 1024,
+      ...(cwd ? { cwd } : {}),
     })
       .split('\0')
       .filter(Boolean);
@@ -754,6 +757,19 @@ export function assertExactPrImpact(plan, expectedBase, changedFiles) {
   }
   if (JSON.stringify(plan.files) !== JSON.stringify(changedFiles)) {
     throw new Error('Impact plan does not match the exact PR diff');
+  }
+}
+
+/** Bind a Merge Queue plan to the exact candidate: full mode, event base and generated diff. */
+export function assertExactMergeGroupImpact(plan, expectedBase, changedFiles) {
+  validateVerificationPlan(plan);
+  if (plan.event !== 'merge_group') throw new Error('Exact merge group verification requires a merge group plan');
+  if (plan.mode !== 'full') throw new Error('Merge group verification must execute every obligation');
+  if (!/^[a-f0-9]{40}$/u.test(expectedBase ?? '') || plan.base !== expectedBase) {
+    throw new Error('Impact plan merge group base does not match the event');
+  }
+  if (JSON.stringify(plan.files) !== JSON.stringify(changedFiles)) {
+    throw new Error('Impact plan does not match the exact merge group diff');
   }
 }
 
@@ -796,7 +812,16 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     event === 'push' && payload.after === sha && /^[a-f0-9]{40}$/u.test(payload.before ?? '') && !/^0{40}$/u.test(payload.before)
       ? payload.before
       : null;
-  const base = payload.pull_request?.base?.sha ?? pushBase;
+  let mergeGroupBase = null;
+  if (event === 'merge_group') {
+    const group = payload.merge_group;
+    // Missing or mismatched queue identity rejects; it never narrows or fakes success.
+    if (group?.head_sha !== sha || !/^[a-f0-9]{40}$/u.test(group?.base_sha ?? '')) {
+      throw new Error('Merge group event does not identify the exact candidate');
+    }
+    mergeGroupBase = group.base_sha;
+  }
+  const base = payload.pull_request?.base?.sha ?? mergeGroupBase ?? pushBase;
   const files = readVerificationFiles({ event, base, sha });
   const supplied = payload.inputs?.configuration_identity;
   let configurationIdentity;

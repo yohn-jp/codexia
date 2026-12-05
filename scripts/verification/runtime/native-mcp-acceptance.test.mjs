@@ -15,6 +15,7 @@ test("native MCP acceptance exercises real PostgreSQL over both transports", { t
     "direct-root Story scenes keep PostgreSQL positions and context through Actions and MCP",
     "[TEST-MCPV-004-001]",
     "[TEST-MCPV-006-001]",
+    "[TEST-MCPV-006-006]",
   ].map(prefix => RegExp.escape(prefix));
   const output = execFileSync(process.execPath, [
     "--test", "--test-reporter=tap", `--test-name-pattern=^(?:${expectedCases.join("|")})(?:\\s|$)`,
@@ -24,7 +25,7 @@ test("native MCP acceptance exercises real PostgreSQL over both transports", { t
   for (const prefix of expectedCases) {
     assert.match(output, new RegExp(`^ok \\d+ - ${prefix}[^\\r\\n]*$`, "m"));
   }
-  assert.match(output, /^# pass 3$/m);
+  assert.match(output, /^# pass 4$/m);
   assert.match(output, /^# fail 0$/m);
   assert.match(output, /^# skipped 0$/m);
 });

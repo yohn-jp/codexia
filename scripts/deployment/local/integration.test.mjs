@@ -30,7 +30,7 @@ const installedImage = `ghcr.io/yohn-jp/codexia-backend@${digest('a')}`;
 const identity = (sourceSha, extra = {}) => ({ format: 'codexia-backend-identity/v1', version: '0.1.2', sourceSha, profile: 'full',
   platform: 'linux/amd64', migrationFingerprint: migrationSetFingerprint(ledger), persistenceFormat: 1, apiEpoch: 1, ...extra });
 
-const fakeAnsible = `#!/usr/bin/env node
+const fakeAnsible = `#!${process.execPath}
 const fs = require('node:fs');
 const args = process.argv.slice(2);
 const stage = (/codexia_stage=(\\w+)/.exec(args.join(' ')) ?? [])[1] ?? args.find(arg => arg.startsWith('deploy/ansible/')).split('/').pop();
@@ -268,7 +268,7 @@ test('an unknown host observation is never approved or run', async () => {
   } finally { s.cleanup(); }
 });
 
-const fakeTofu = `#!/usr/bin/env node
+const fakeTofu = `#!${process.execPath}
 const fs = require('node:fs');
 const cwd = process.cwd(); const args = process.argv.slice(2);
 const log = line => fs.appendFileSync(cwd + '/tofu.log', line + '\\n');
@@ -422,7 +422,7 @@ const adoptFetch = data => async url => {
   return new Response('{}', { status: 404 });
 };
 
-const statefulTofu = `#!/usr/bin/env node
+const statefulTofu = `#!${process.execPath}
 const fs = require('node:fs');
 const cwd = process.cwd(); const args = process.argv.slice(2); const file = cwd + '/fake-state.json';
 const read = () => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { serial: 0, resources: [] });
