@@ -215,7 +215,7 @@ export async function observeCode(root, normative) {
     const location = relative(root, file).split(sep).join('/');
     let ast;
     try {
-      ast = parse(text, { sourceType: 'unambiguous', plugins: ['typescript', 'jsx'],
+      ast = parse(text, { sourceType: 'unambiguous', plugins: file.endsWith('.tsx') ? ['typescript', 'jsx'] : ['typescript'],
         sourceFilename: location, errorRecovery: false });
     } catch (error) {
       throw new Error('BLOCKED: AST parse failed ' + location + ': ' + String(error.message), { cause: error });
