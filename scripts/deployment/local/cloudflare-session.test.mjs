@@ -10,7 +10,7 @@ import { describe, it, afterEach } from 'node:test';
 import { CF_PINNED_VERSION, prepareCfRuntime } from './cf-runtime.mjs';
 import { createCredentialStore } from './credential-store.mjs';
 import { scriptedHost } from './credential-store.fixture.mjs';
-import { CF_READ_SCOPES, CF_WRITE_SCOPES, ROLE_PLANS, createCloudflareSession, describeAccessPolicyConditions } from './cloudflare-session.mjs';
+import { CF_READ_SCOPES, CF_WRITE_SCOPES, ROLE_PLANS, createCloudflareSession, describeAccessPolicyConditions, describeOAuthScopes } from './cloudflare-session.mjs';
 import { catalogWithDecoys, measuredCatalog } from './cf-catalog.fixture.mjs';
 
 const defaultCatalog = catalogWithDecoys;
@@ -294,6 +294,32 @@ describe('read-only identity discovery through the official cf OAuth session', (
     assert.match(lines[2], /exclude \(NOT\):/u);
     assert.ok(lines[0].includes('\\u202e'));
     assert.equal(lines[0].includes(String.fromCharCode(0x202e)), false);
+  });
+
+  it('describes known, empty and unknown conditions without dropping any and keeps one line per section', () => {
+    const lines = describeAccessPolicyConditions({
+      include: [{ email_domain: { domain: 'yohn.jp' } }, { github_organization: { name: 'org', team: 't', identity_provider_id: 'i1' } }, { any_valid_service_token: {} }, { everyone: {} }, { mystery: { v: 'x\nlong'.repeat(30) } }],
+      require: [], exclude: [{ ip: { ip: '10.0.0.0/8' } }, { certificate: {} }],
+    });
+    assert.equal(lines.length, 3);
+    assert.ok(lines.every(line => !line.includes('\n')));
+    assert.match(lines[0], /メールドメイン 「yohn\.jp」/u);
+    assert.match(lines[0], /GitHub organization 「org」 「team t」 「IdP i1」/u);
+    assert.match(lines[0], /有効なサービストークンすべて/u);
+    assert.match(lines[0], /全員/u);
+    assert.match(lines[0], /未知の条件種別 mystery/u);
+    assert.ok(lines[0].includes('x\\nlong'.repeat(30)));
+    assert.match(lines[1], /^require \(AND\): なし/u);
+    assert.match(lines[2], /IP範囲 「10\.0\.0\.0\/8」 ／ クライアント証明書/u);
+  });
+
+  it('explains each OAuth scope and marks unknown ones instead of omitting them', () => {
+    const lines = describeOAuthScopes(['account:read', 'account_api_tokens:create', 'unknown.scope\u001b[2J']);
+    assert.equal(lines.length, 3);
+    assert.match(lines[0], /^account:read: .*観測/u);
+    assert.match(lines[1], /短寿命 Account API Token/u);
+    assert.match(lines[2], /用途不明/u);
+    assert.ok(!lines[2].includes('\u001b'));
   });
 
   it('derives team name and returns observed conditions for Allow policies through OAuth', async () => {

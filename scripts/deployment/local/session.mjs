@@ -6,6 +6,7 @@ import { describeChanges } from '../engine/tofu.mjs';
 import { describeFailure, redactText, renderRecord } from './diagnostics.mjs';
 import { reportChecks } from './presentation.mjs';
 import { describeApprovals, describeBlockers, describeImports, describePlanResources, describeState, describeWindow, localTime } from './operator-text.mjs';
+import { verifyOwnerRecipient } from './owner-recipient.mjs';
 import { runTask, showLines, showNote } from './ui-helpers.mjs';
 
 /** What an operator approves: the plan without its volatile timestamps, so a digest shown by `plan` still matches the later run. */
@@ -325,6 +326,8 @@ export async function runLocalBootstrap({ command, deps }) {
       release = await deps.acquireRelease();
       ui.notice(`認定Release検証済み: ${deps.target.repository} / source ${release.summary.sourceSha.slice(0, 12)}`);
       running(deps);
+      await deps.configureTarget?.();
+      running(deps);
       // Local, read-only and independent of Cloudflare: a host that cannot be observed stops here, before any external sign-in.
       if (deps.preflightHost) {
         ui.step?.('VM の事前確認（読み取り専用。Cloudflare 認証の前に実施）');
@@ -412,8 +415,10 @@ export async function runLocalBootstrap({ command, deps }) {
           const ownerRecipient = shape.bootstrapMode === 'owner-setup'
             ? deps.ownerAgeRecipient ?? await deps.inputOwnerRecipient?.()
             : null;
-          if (shape.bootstrapMode === 'owner-setup' && !/^age1[0-9a-z]+$/u.test(ownerRecipient ?? '')) {
-            throw new NeedsAction('OWNER_RECIPIENT', 'Ownerへのgrant引渡しに使う受取人（age公開鍵）が未指定', '--owner-age-recipient age1... を指定して再実行');
+          if (shape.bootstrapMode === 'owner-setup') {
+            // The same canonical validation as the prompt: a flag value or a pasted key is verified before anything is approved or issued.
+            const problem = ownerRecipient ? await verifyOwnerRecipient(ownerRecipient) : 'Ownerへのgrant引渡しに使う受取人（age公開鍵）が未指定です';
+            if (problem) throw new NeedsAction('OWNER_RECIPIENT', problem, '--owner-age-recipient age1…（Owner が age-keygen で作った公開鍵）を確認して再実行');
           }
           // The one confirmed recipient is both what the operator approves and what the engine is given.
           const binding = ownerRecipient ? { plan: stablePlanDigest(plan), ownerRecipient } : stablePlanDigest(plan);

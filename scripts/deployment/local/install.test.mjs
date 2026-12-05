@@ -203,3 +203,59 @@ describe('the operator checkout', () => {
     assert.doesNotMatch(result.stderr, /dubious ownership|Git statusを確認できない/u);
   });
 });
+
+describe('the pre-Node service account approval', () => {
+  const run = (answer, extra = '') => {
+    const tty = path.join(scratch, `tty-${Math.random().toString(16).slice(2)}`);
+    fs.writeFileSync(tty, answer);
+    const result = bash(`getent() { return 2; }
+      approval_tty=${JSON.stringify(tty)}
+      mkdir -p "$checkout/deploy"
+      printf '{"serviceUid":1001,"serviceGid":1001}' > "$checkout/deploy/product-contract.json"
+      ${extra}
+      decide_service_account
+      printf 'create_account=%s\\n' "$create_account"`, { home: freshHome(`approve-${Math.random().toString(16).slice(2)}`) });
+    return { result, shown: fs.readFileSync(tty, 'utf8') };
+  };
+  test('the screen states what is created, what is not changed, the consequence of declining and how to resume', () => {
+    const { result, shown } = run('y\n');
+    assert.equal(result.status, 0, result.stderr);
+    for (const phrase of ['アカウント codexia', 'uid/gid 1001/1001', 'パスワードロック', '/opt/codexia', 'sshd・authorized_keys・firewall',
+      '既存unit・データ・State・秘密', 'sudoers', '承認しない場合', '同じ一行の再実行', '[y/N]']) {
+      assert.ok(shown.includes(phrase), phrase);
+    }
+    assert.match(result.stdout, /create_account=true/u);
+  });
+  test('Enter, any other answer and end of input all decline: nothing is approved and the run stops with the resume hint', () => {
+    for (const answer of ['\n', 'n\n', 'yess\n', '']) {
+      const { result } = run(answer);
+      assert.equal(result.status, 2, JSON.stringify(answer));
+      assert.doesNotMatch(result.stdout, /create_account=true/u);
+      assert.match(result.stderr, /承認されなかった.*作成していない.*同じ一行を再実行/u);
+    }
+  });
+  test('an existing account or an explicit flag asks nothing', () => {
+    const existing = bash('getent() { return 0; }; approval_tty=/nonexistent/tty; decide_service_account; echo ok');
+    assert.equal(existing.status, 0, existing.stderr);
+    const flagged = bash('getent() { return 2; }; approval_tty=/nonexistent/tty; create_account=true; decide_service_account; echo ok');
+    assert.equal(flagged.status, 0, flagged.stderr);
+  });
+  test('the screen is plain text: no escape or control characters, no colour, whatever NO_COLOR/TERM say', () => {
+    for (const env of [{}, { NO_COLOR: '1' }, { TERM: 'dumb' }]) {
+      const result = spawnSync('bash', ['-c', `source ${JSON.stringify(script)}; approval_screen 1001 1001`], { encoding: 'utf8', env: { PATH: process.env.PATH, ...env } });
+      assert.equal(result.status, 0, result.stderr);
+      assert.doesNotMatch(result.stdout, /[\u0000-\u0008\u000b-\u001f\u007f]/u);
+    }
+  });
+  test('values from the contract are validated before they reach the terminal', () => {
+    for (const bad of [['10;1', '1001'], ['1001', '$(id)'], ['1001', '\u001b[31m']]) {
+      const result = spawnSync('bash', ['-c', `source ${JSON.stringify(script)}; approval_screen "$1" "$2"`, '_', ...bad], { encoding: 'utf8' });
+      assert.equal(result.status, 2, bad.join());
+      assert.equal(result.stdout, '');
+    }
+  });
+  test('install.sh hands the continuation to itself: prepare-host gets --installer-continues and install.sh prints the one completion line', () => {
+    assert.match(source, /flags=\(--installer-continues\)/u);
+    assert.equal(source.match(/事前準備が完了した/gu).length, 1);
+  });
+});
