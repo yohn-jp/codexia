@@ -62,7 +62,7 @@ class S3RetentionTests(unittest.TestCase):
         self.client = ObjectLockClient()
 
     def write_artifact(self, *, multipart=False):
-        sizes = [5 * 1024 * 1024 + 1 if multipart else 16, 12, 11]
+        sizes = [5 * 1024 * 1024 + 1 if multipart else 16, 11]
         sums = []
         for name, size in zip(s3_transfer.ARTIFACT_FILES, sizes, strict=True):
             data = b"a" * size
