@@ -1,0 +1,40 @@
+# 無料の決定論的レビューを補助的な監査情報として利用する。
+# 認定・マージ条件は既存の CI 契約が所有する。
+bot:
+  enabled: true
+  comment_mode: on_signal
+  verbosity: standard
+  introduced: medium
+  recent_decline: show
+  change_risk: comment
+  on_lines: both
+  feedback_decisions: "off"
+  apply_labels: false
+  health_gate:
+    mode: advisory
+    repo_drop_block: 0.3
+    min_new_file_score: 7.0
+    block_on_introduced: true
+    block_at: high
+  checks_comment: on_signal
+  check_runs:
+    - review
+  review_check: true
+  coverage: show
+  tests_reach: true
+  show_security_check: true
+  security_shows_at: med
+  doc_drift: show
+  not_evaluated: neutral
+  show_summary: true
+  show_health: true
+  show_hotspots: true
+  show_ownership: false
+  show_coupling: true
+  show_dead_code: true
+  show_refactoring: true
+  show_review_priority: true
+  show_checklist: true
+  show_change_map: true
+  show_declining_alert: true
+  show_evidence: true
