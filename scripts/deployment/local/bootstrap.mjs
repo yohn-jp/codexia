@@ -15,7 +15,7 @@ import { digestEvidence } from '../preflight/evidence-digest.mjs';
 import { createDeploymentEdge } from '../../release/frontend/initial-publication.mjs';
 import { createGrantApprover, createTerminalApprover, createTerminalSelector, parseGrants } from './approvals.mjs';
 import { acquireBootstrapRelease, assertCheckoutMatchesRelease } from './release.mjs';
-import { CF_READ_SCOPES, CF_WRITE_SCOPES, createCloudflareSession } from './cloudflare-session.mjs';
+import { CF_READ_SCOPES, CF_WRITE_SCOPES, createCloudflareSession, describeAccessPolicyConditions } from './cloudflare-session.mjs';
 import { loadCfApproval, prepareCfRuntime } from './cf-runtime.mjs';
 import { checkCredentialStorage, createCredentialStore } from './credential-store.mjs';
 import { createLifecycle } from './lifecycle.mjs';
@@ -129,7 +129,8 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
   const cleanups = [() => fs.rmSync(scratch, { recursive: true, force: true })];
   let cloudflareSession = null; let runtime = null;
   const issued = new Map();
-  const state = { prior: null, release: null, selection: null, teamName: null, authorPolicyId: null, observer: null, edgeOptions: null, toolchain: null, probe: null, protocolEnabled: false, protocolRequested: false };
+  const state = { prior: null, release: null, selection: null, teamName: null, authorPolicyId: null, authorPolicy: null,
+    observer: null, edgeOptions: null, toolchain: null, probe: null, protocolEnabled: false, protocolRequested: false };
   const ui2 = { notice: ui.notice, approve: request => lifecycle.guard(() => approve(request)),
     select: request => lifecycle.guard(() => selectCandidate ? selectCandidate(request) : Promise.resolve(null)) };
 
@@ -191,13 +192,27 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
         details: [`Account ${accountId} / Zone ${zoneId}`, `Zero Trust organization ${organization.authDomain} (team ${teamName})`,
           `repository ${target.repository} (${target.repositoryId})`, `origin ${state.origin.origin}`, `management ${values['management-hostname']}`],
         candidates: selectable, label: policy => `${policy.name} — ${policy.id}${policy.appCount === null ? '' : ` (apps: ${policy.appCount})`}`,
+        describeCandidate: policy => describeAccessPolicyConditions(policy),
         binding: { accountId, zoneId, authDomain: organization.authDomain, teamName, repository: target.repository, repositoryId: target.repositoryId,
-          origin: state.origin.origin, managementHostname: values['management-hostname'], candidates: candidates.map(({ id, name, decision, appCount }) => ({ id, name, decision, appCount })) } });
+          origin: state.origin.origin, managementHostname: values['management-hostname'], candidates: candidates.map(({ id, name, decision, appCount,
+            include, require, exclude, conditionsSha256 }) => ({ id, name, decision, appCount, include, require, exclude, conditionsSha256 })) } });
       if (!candidate) throw new NeedsAction('IDENTITY_SELECTION', 'author policy選択は取消または未確定。変更なし', '候補をdigestで選択してplanを再実行');
       state.teamName = teamName;
       state.authorPolicyId = candidate.id;
+      state.authorPolicy = candidate;
       ui.notice(`Cloudflare identityを観測・選択: team=${teamName} author-policy=${candidate.name} (${candidate.id})`);
       return state.selection;
+    },
+    async verifyAuthorPolicy(expected = null) {
+      lifecycle.assertRunning();
+      if (!state.selection || !state.authorPolicy) throw new NeedsAction('AUTHOR_POLICY_UNKNOWN', 'author policyの選択結果がありません', 'planを再実行してpolicyを選択');
+      const observed = await cloudflareSession.getAccessPolicy(state.selection.accountId, state.authorPolicyId);
+      if (observed.id !== state.authorPolicy.id || observed.name !== state.authorPolicy.name || observed.decision !== 'allow' ||
+        observed.conditionsSha256 !== state.authorPolicy.conditionsSha256 ||
+        (expected && (observed.id !== expected.id || observed.name !== expected.name || observed.conditionsSha256 !== expected.conditionsSha256))) {
+        throw new NeedsAction('AUTHOR_POLICY_CHANGED', '選択後に共有Allow policyの条件が変わった。Cloudflare変更Planは承認せず停止', '条件を再確認してplanを再実行');
+      }
+      return { id: observed.id, name: observed.name, conditionsSha256: observed.conditionsSha256 };
     },
     async token(role) {
       const existing = issued.get(role);

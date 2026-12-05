@@ -50,7 +50,12 @@ const plain = t => ({ id: t.id, name: t.name, status: t.status, expires_on: t.ex
   if (has('accounts', 'list')) return finish(0, JSON.stringify([{ id: ${JSON.stringify(ACCOUNT)}, name: 'acct' }]));
   if (has('zones', 'list')) return finish(0, JSON.stringify([{ id: ${JSON.stringify(ZONE)}, name: 'example.test', account: { id: ${JSON.stringify(ACCOUNT)} } }]));
   if (has('zero-trust', 'organization', 'get')) return finish(0, JSON.stringify({ auth_domain: 'team.cloudflareaccess.com' }));
-  if (has('zero-trust', 'access', 'policies', 'list')) return finish(0, JSON.stringify([{ id: '11111111-1111-4111-8111-111111111111', name: 'Shared author policy', decision: 'allow', app_count: 1 }]));
+  if (has('zero-trust', 'access', 'policies', 'list')) return finish(0, JSON.stringify([{ id: '11111111-1111-4111-8111-111111111111',
+    name: 'Shared author policy', decision: 'allow', app_count: 1, include: [{ email_domain: { domain: 'example.test' } }],
+    require: [{ login_method: { id: 'fixture-idp' } }], exclude: [] }]));
+  if (has('zero-trust', 'access', 'policies', 'get')) return finish(0, JSON.stringify({ id: args[4], name: 'Shared author policy',
+    decision: 'allow', app_count: 1, include: [{ email_domain: { domain: 'example.test' } }],
+    require: [{ login_method: { id: 'fixture-idp' } }], exclude: [] }));
   if (has('accounts', 'tokens', 'permission-groups', 'list')) return finish(0, ${JSON.stringify(JSON.stringify(catalog()))});
   if (has('accounts', 'tokens', 'list')) return finish(0, JSON.stringify(tokens().filter(t => t.status !== 'deleted').map(plain)));
   if (has('accounts', 'tokens', 'create')) {
