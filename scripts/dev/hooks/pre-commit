@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Cloud development only. Keep both Git identities and staged changes safe before committing.
+set -euo pipefail
+root="$(git rev-parse --show-toplevel)"
+expected_name="${CODEXIA_GIT_NAME:-}"
+expected_email="${CODEXIA_GIT_EMAIL:-}"
+[[ "$expected_name" =~ ^[A-Za-z0-9-]+$ && "$expected_email" =~ ^[A-Za-z0-9._+-]+@users\.noreply\.github\.com$ ]] || {
+  echo 'CODEXIA_GIT_IDENTITY: missing or invalid environment identity' >&2
+  exit 1
+}
+if [[ "$(git config --local --get user.name || true)" != "$expected_name" ||
+      "$(git config --local --get user.email || true)" != "$expected_email" ]]; then
+  echo 'CODEXIA_GIT_IDENTITY: run bash scripts/dev/setup.sh before committing' >&2
+  exit 1
+fi
+for kind in AUTHOR COMMITTER; do
+  actual="$(git var "GIT_${kind}_IDENT")"
+  if [[ "$actual" != "$expected_name <$expected_email> "* ]]; then
+    echo "CODEXIA_GIT_IDENTITY: effective $kind identity differs from repository policy" >&2
+    exit 1
+  fi
+done
+case "$(uname -m)" in
+  x86_64) arch=x64 ;;
+  aarch64) arch=arm64 ;;
+  *) echo 'CODEXIA_GITLEAKS: unsupported platform; refusing commit' >&2; exit 1 ;;
+esac
+scanner="$HOME/.local/share/codexia-dev/gitleaks-8.30.1-linux-$arch/gitleaks"
+if [[ ! -x "$scanner" ]]; then
+  echo 'CODEXIA_GITLEAKS: pinned scanner not installed; run bash scripts/dev/setup.sh' >&2
+  exit 1
+fi
+"$scanner" git --pre-commit --staged --config "$root/.gitleaks.toml" --redact=100 --no-banner "$root"
