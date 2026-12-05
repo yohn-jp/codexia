@@ -75,6 +75,29 @@ test('a missing binary, a timeout and a signal are distinct, typed failures', as
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('a signalled parent whose descendant keeps the pipes open is not finished until the descendant exits (host lock stays held)', async () => {
+  const dir = scratch();
+  try {
+    const orphan = path.join(dir, 'orphan');
+    fs.writeFileSync(orphan, '#!/bin/sh\nsleep 1.5 &\nkill -TERM $$\n', { mode: 0o700 });
+    const started = Date.now();
+    await assert.rejects(runAnsibleProcess({ label: 'stage base', program: orphan, args: [], cwd: dir, env: closed }), error => error.code === 'ANSIBLE_SIGNALED');
+    assert.ok(Date.now() - started >= 1400, `settled after ${Date.now() - started} ms, before the descendant exited`);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a timed-out run stops its whole process group, descendants included', async () => {
+  const dir = scratch();
+  try {
+    const marker = path.join(dir, 'alive');
+    const tree = path.join(dir, 'tree');
+    fs.writeFileSync(tree, `#!/bin/sh\n(sleep 2; echo alive > '${marker}') &\nsleep 30\n`, { mode: 0o700 });
+    await assert.rejects(runAnsibleProcess({ label: 'observation', program: tree, args: [], cwd: dir, env: closed, timeoutMs: 200, readOnly: true }), error => error.code === 'ANSIBLE_TIMEOUT');
+    await new Promise(resolve => setTimeout(resolve, 2500));
+    assert.equal(fs.existsSync(marker), false, 'a descendant outlived the timeout');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('real ansible-playbook: without the target environment the first assertion fails and is reported with its task and condition', real, async () => {
   const dir = scratch();
   try {
