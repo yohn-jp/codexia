@@ -109,7 +109,7 @@ sudo -u codexia -H /usr/local/bin/codexia-bootstrap run \
 
 ## 非対話実行
 
-対話による配備承認を省く場合は `--non-interactive` と、実観測済みの `--author-policy-id`・`--team-name` を明示します。`plan` が示す完全な対象digestと一致する承認だけを `--approve <gate>@<digest>` で渡せます。非対話の `run` は一回につき一段階だけです。公式 Device Flow が必要な実行では端末を割り当てます。包括承認、候補選択の推測、承認digestの使い回しはありません。
+対話による配備承認を省く場合は `--non-interactive` と、実観測済みの `--author-policy-id`・`--team-name` を明示します。未承認で停止したときに表示する `--approve <gate>@<digest>` を確認します。現在の対象と差分に一致する承認だけが有効です。非対話の `run` は一回につき一段階だけです。公式 Device Flow が必要な実行では端末を割り当てます。包括承認、候補選択の推測、承認digestの使い回しはありません。
 
 ```bash
 sudo -u codexia -H /usr/local/bin/codexia-bootstrap run \
