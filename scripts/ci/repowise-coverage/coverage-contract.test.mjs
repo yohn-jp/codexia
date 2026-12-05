@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, truncateSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -11,6 +12,12 @@ import { COVERAGE_EXCLUDE_PATTERNS, COVERAGE_SOURCE_PATTERNS, NODE_COVERAGE_GROU
   expectedCoverageTasks, selectCoverageShardArtifacts, sha256 } from './coverage-contract.mjs';
 import { validateLcov } from './lcov.mjs';
 import { remapRuntimeUrls } from './v8.mjs';
+import { CERTIFICATION_DEPENDENCIES, REQUIRED_VERIFICATION_JOBS } from '../impact/contract.mjs';
+
+const require = createRequire(new URL('../../../packages/core/package.json', import.meta.url));
+const { parse } = require('yaml');
+const workflow = parse(readFileSync(new URL('../../../.github/workflows/verify.yml', import.meta.url), 'utf8'));
+const ghaExpression = expression => `\${{ ${expression} }}`;
 
 const sourceSha = 'a'.repeat(40);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -35,6 +42,36 @@ test('runtime coverage eligibility requires a full exact-head PR plan with every
   assert.throws(() => assertCompleteCoveragePlan(affected, { event: 'pull_request', expectedSha: sourceSha }), /full plan/);
   const missingTask = { ...plan, tasks: plan.tasks.filter(task => task !== 'unit-core') };
   assert.throws(() => assertCompleteCoveragePlan(missingTask, { event: 'pull_request', expectedSha: sourceSha }), /canonical impact rules/);
+});
+
+test('Repowise coverage is optional, exact-head bound, and isolated behind successful Verify evidence', () => {
+  const coverage = workflow.jobs.repowise_coverage;
+  assert.ok(coverage, 'Advisory Repowise coverage job is present');
+  assert.deepEqual(coverage.needs, ['plan', 'unit', 'certification']);
+  assert.equal(coverage['continue-on-error'], true);
+  assert.deepEqual(coverage.permissions, { actions: 'read', contents: 'read', 'id-token': 'write' });
+  assert.equal(REQUIRED_VERIFICATION_JOBS.includes('repowise_coverage'), false);
+  assert.equal(CERTIFICATION_DEPENDENCIES.includes('repowise_coverage'), false);
+  assert.ok(!workflow.jobs.unit.permissions?.['id-token'], 'Unit test runners do not receive GitHub OIDC permission');
+  assert.match(coverage.if, /github\.event_name == 'pull_request'/u);
+  assert.match(coverage.if, /head\.repo\.full_name == github\.repository/u);
+  assert.match(coverage.if, /github\.run_attempt == 1/u);
+  assert.match(coverage.if, /mode == 'full'/u);
+  const merge = coverage.steps.find(step => step.run?.includes('repowise-coverage/collect.mjs'));
+  const upload = coverage.steps.find(step => step.name === 'Upload advisory coverage to Repowise');
+  assert.ok(merge);
+  assert.equal(merge.env.CODEXIA_EXPECTED_SHA, ghaExpression('github.event.pull_request.head.sha'));
+  assert.equal(merge.env.GITHUB_PR_NUMBER, ghaExpression('github.event.pull_request.number'));
+  assert.match(merge.run, /env -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_ID_TOKEN_REQUEST_TOKEN/u);
+  assert.equal(merge.id, 'coverage_merge');
+  assert.ok(upload?.['continue-on-error']);
+  assert.match(upload.if, /steps\.coverage_merge\.outcome == 'success'/u);
+  assert.match(upload.run, /api\.repowise\.dev\/ci\/coverage/u);
+  assert.match(upload.run, /head_sha=\$HEAD_SHA/u);
+  assert.match(upload.run, /event=\$GITHUB_EVENT_NAME/u);
+  const checkout = merge && coverage.steps.find(step => step.uses?.startsWith('actions/checkout@'));
+  assert.equal(checkout.with.ref, ghaExpression('github.event.pull_request.head.sha'));
+  assert.equal(checkout.with['persist-credentials'], false);
 });
 
 test('all five unit groups are distinct runtime shards, separate from the static coverage task', () => {
@@ -209,6 +246,58 @@ test('unit runner writer emits a hash-bound shard from the existing successful r
     assert.deepEqual(manifest.tasks, tasks);
     assert.equal(manifest.rawFiles[0].path, rawPath);
     assert.equal(manifest.rawFiles[0].sha256, sha256(Buffer.from(`${JSON.stringify(raw)}\n`)));
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test('unit runner writer rejects symlink and oversized raw files before loading contents', () => {
+  const sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim();
+  const writerPlan = createVerificationPlan({ files: null, event: 'pull_request', sha, base: 'b'.repeat(40) });
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'repowise-coverage-writer-unsafe-'));
+  try {
+    const rawDirectory = path.join(temp, 'v8');
+    const reportDirectory = path.join(temp, 'unit-report');
+    mkdirSync(rawDirectory);
+    mkdirSync(reportDirectory);
+    const rawPath = path.join(rawDirectory, 'coverage-42-1-0.json');
+    writeFileSync(rawPath, JSON.stringify({ result: [{ url: 'file:///workspace/source.js', functions: [] }] }));
+    const tasks = expectedCoverageTasks(writerPlan, 'unit-core');
+    const planPath = path.join(temp, 'ci-plan.json');
+    writeFileSync(planPath, `${JSON.stringify(writerPlan)}\n`);
+    writeFileSync(path.join(reportDirectory, 'report.json'), `${JSON.stringify({
+      group: 'unit-core',
+      sha,
+      planDigest: planDigest(writerPlan),
+      workflowRunId: 42,
+      workflowAttempt: 1,
+      workflowJob: 'unit',
+      results: tasks.map(task => ({ task, status: 'passed' })),
+    })}\n`);
+    const env = {
+      ...process.env,
+      CODEXIA_V8_COVERAGE_DIR: rawDirectory,
+      CODEXIA_CI_REPORT_DIR: reportDirectory,
+      CODEXIA_CI_PLAN_PATH: planPath,
+      CODEXIA_COVERAGE_GROUP: 'core',
+      CODEXIA_EXPECTED_SHA: sha,
+      GITHUB_EVENT_NAME: 'pull_request',
+      GITHUB_RUN_ID: '42',
+      GITHUB_RUN_ATTEMPT: '1',
+      GITHUB_WORKSPACE: ROOT,
+    };
+    const command = [path.join(ROOT, 'scripts/ci/repowise-coverage/write-shard.mjs')];
+    const runWriter = () => execFileSync(process.execPath, command, { cwd: ROOT, env, stdio: 'pipe' });
+
+    const linkPath = path.join(rawDirectory, 'coverage-link.json');
+    symlinkSync(rawPath, linkPath);
+    assert.throws(runWriter, error => error.status === 1 && /non-regular entry/u.test(error.stderr.toString()));
+    unlinkSync(linkPath);
+
+    const oversizedPath = path.join(rawDirectory, 'coverage-oversized.json');
+    writeFileSync(oversizedPath, '');
+    truncateSync(oversizedPath, 256 * 1024 * 1024 + 1);
+    assert.throws(runWriter, error => error.status === 1 && /too large/u.test(error.stderr.toString()));
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }

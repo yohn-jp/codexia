@@ -26,8 +26,6 @@ Backend OCI publicationと本番handoffは `backend-release.yml` と `backend-de
 
 [[/SECTION]]
 
-
-
 [[SECTION]]
 MID: e44d525a3bd77ef33278552421fd2990
 UID: DOC-VERIFICATION-CI-CD-incompatible-deployment-admission-and-impact

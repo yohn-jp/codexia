@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { lstat, readFile, readdir, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { open, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { assertCompleteCoveragePlan, assertFirstCoverageAttempt, expectedCoverageTasks, sha256 } from './coverage-contract.mjs';
@@ -13,6 +14,7 @@ const planPath = process.env.CODEXIA_CI_PLAN_PATH ?? 'ci-plan.json';
 const group = `unit-${process.env.CODEXIA_COVERAGE_GROUP ?? ''}`;
 const runId = Number(process.env.GITHUB_RUN_ID);
 const attempt = Number(process.env.GITHUB_RUN_ATTEMPT);
+const MAX_RAW_BYTES = 256 * 1024 * 1024;
 assert.ok(coverageDirectory && path.isAbsolute(coverageDirectory), 'Absolute V8 coverage directory is required');
 assert.ok(reportDirectory && path.isAbsolute(reportDirectory), 'Absolute unit report directory is required');
 assert.match(process.env.CODEXIA_EXPECTED_SHA ?? '', /^[a-f0-9]{40}$/u, 'Exact PR head SHA is required');
@@ -47,9 +49,28 @@ for (const entry of await readdir(coverageDirectory, { withFileTypes: true })) {
   assert.ok(entry.isFile() && !entry.isSymbolicLink(), 'V8 coverage shard contains a non-regular entry');
   assert.match(entry.name, /^coverage-[A-Za-z0-9-]+\.json$/u, 'V8 coverage file name is invalid');
   const absolute = path.join(coverageDirectory, entry.name);
-  const info = await lstat(absolute);
-  assert.ok(info.isFile() && !info.isSymbolicLink() && info.size > 0, 'V8 coverage file is empty or unsafe');
-  const bytes = await readFile(absolute);
+  const handle = await open(absolute, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  let bytes;
+  try {
+    const info = await handle.stat();
+    assert.ok(info.isFile() && info.size > 0, 'V8 coverage file is empty or unsafe');
+    assert.ok(info.size <= MAX_RAW_BYTES && totalBytes + info.size <= MAX_RAW_BYTES,
+      'V8 coverage shard is absent or too large');
+    bytes = Buffer.alloc(info.size);
+    let offset = 0;
+    while (offset < bytes.length) {
+      const { bytesRead } = await handle.read(bytes, offset, bytes.length - offset, offset);
+      assert.ok(bytesRead > 0, 'V8 coverage file changed while being read');
+      offset += bytesRead;
+    }
+    const growthProbe = Buffer.alloc(1);
+    const { bytesRead: extraBytes } = await handle.read(growthProbe, 0, 1, info.size);
+    assert.equal(extraBytes, 0, 'V8 coverage file grew while being read');
+    assert.ok(bytes.length === info.size && bytes.length <= MAX_RAW_BYTES && totalBytes + bytes.length <= MAX_RAW_BYTES,
+      'V8 coverage shard changed or is too large');
+  } finally {
+    await handle.close();
+  }
   const parsed = JSON.parse(bytes.toString('utf8'));
   assert.ok(Array.isArray(parsed.result) && parsed.result.length > 0, 'V8 coverage file contains no script records');
   assert.ok(parsed.result.every(script => typeof script.url === 'string' && Array.isArray(script.functions)), 'V8 coverage file schema is invalid');
@@ -57,7 +78,7 @@ for (const entry of await readdir(coverageDirectory, { withFileTypes: true })) {
   scriptCount += parsed.result.length;
   rawFiles.push({ path: entry.name, bytes: bytes.length, sha256: sha256(bytes), scripts: parsed.result.length });
 }
-assert.ok(rawFiles.length > 0 && totalBytes <= 256 * 1024 * 1024, 'V8 coverage shard is absent or too large');
+assert.ok(rawFiles.length > 0 && totalBytes <= MAX_RAW_BYTES, 'V8 coverage shard is absent or too large');
 rawFiles.sort((a, b) => a.path.localeCompare(b.path));
 const manifest = {
   format: 'codexia-repowise-coverage-shard/v1',

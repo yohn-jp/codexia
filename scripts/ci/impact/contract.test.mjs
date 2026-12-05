@@ -24,6 +24,7 @@ const { parse } = require('yaml');
 const workflow = parse(readFileSync(new URL('../../../.github/workflows/verify.yml', import.meta.url), 'utf8'));
 const profileWorkflow = parse(readFileSync(new URL('../../../.github/workflows/verify-profile.yml', import.meta.url), 'utf8'));
 const fullModelWorkflow = parse(readFileSync(new URL('../../../.github/workflows/full-model-oci-acceptance.yml', import.meta.url), 'utf8'));
+const ghaExpression = expression => `\${{ ${expression} }}`;
 
 test('CI evidence consumers resolve the frozen dependency before invoking it', () => {
   const directory = new URL('../../../.github/workflows/', import.meta.url);
@@ -414,30 +415,6 @@ test('profile callers start from plan and independent reusable profile graphs ca
   }
   assert.ok(workflow.jobs.certification.needs.includes('profile_core'));
   assert.ok(workflow.jobs.certification.needs.includes('profile_full'));
-  const repowiseCoverage = workflow.jobs.repowise_coverage;
-  assert.ok(repowiseCoverage, 'Advisory Repowise coverage job is present');
-  assert.deepEqual(repowiseCoverage.needs, ['plan', 'unit', 'certification']);
-  assert.equal(repowiseCoverage['continue-on-error'], true);
-  assert.deepEqual(repowiseCoverage.permissions, { actions: 'read', contents: 'read', 'id-token': 'write' });
-  assert.equal(REQUIRED_VERIFICATION_JOBS.includes('repowise_coverage'), false);
-  assert.equal(CERTIFICATION_DEPENDENCIES.includes('repowise_coverage'), false);
-  assert.ok(!workflow.jobs.unit.permissions?.['id-token'], 'Unit test runners do not receive GitHub OIDC permission');
-  assert.match(repowiseCoverage.if, /github\.event_name == 'pull_request'/u);
-  assert.match(repowiseCoverage.if, /head\.repo\.full_name == github\.repository/u);
-  assert.match(repowiseCoverage.if, /github\.run_attempt == 1/u);
-  assert.match(repowiseCoverage.if, /mode == 'full'/u);
-  const coverageMerge = repowiseCoverage.steps.find(step => step.run?.includes('repowise-coverage/collect.mjs'));
-  const coverageUpload = repowiseCoverage.steps.find(step => step.name === 'Upload advisory coverage to Repowise');
-  assert.ok(coverageMerge);
-  assert.equal(coverageMerge.env.CODEXIA_EXPECTED_SHA, '${{ github.event.pull_request.head.sha }}');
-  assert.equal(coverageMerge.env.GITHUB_PR_NUMBER, '${{ github.event.pull_request.number }}');
-  assert.match(coverageMerge.run, /env -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_ID_TOKEN_REQUEST_TOKEN/u);
-  assert.equal(coverageMerge.id, 'coverage_merge');
-  assert.ok(coverageUpload?.['continue-on-error']);
-  assert.match(coverageUpload.if, /steps\.coverage_merge\.outcome == 'success'/u);
-  assert.match(coverageUpload.run, /api\.repowise\.dev\/ci\/coverage/u);
-  assert.match(coverageUpload.run, /head_sha=\$HEAD_SHA/u);
-  assert.match(coverageUpload.run, /event=\$GITHUB_EVENT_NAME/u);
   const biome = workflow.jobs.biome;
   assert.deepEqual(biome.needs, ['plan']);
   assert.equal(biome.permissions['security-events'], 'write');
@@ -622,9 +599,12 @@ test('browser consumers report blocked tasks without launching a child on missin
 test('all source checkouts bind exact PR head/main source without persisted credentials', () => {
   for (const job of Object.values(workflow.jobs).filter(job => !job.uses)) {
     const checkout = job.steps.find(step => step.uses?.startsWith('actions/checkout@'));
-    assert.equal(checkout.with.ref, job.name === 'repowise-coverage'
-      ? '${{ github.event.pull_request.head.sha }}'
-      : '${{ github.event.pull_request.head.sha || github.sha }}');
+    assert.equal(
+      checkout.with.ref,
+      job.name === 'repowise-coverage'
+        ? ghaExpression('github.event.pull_request.head.sha')
+        : ghaExpression('github.event.pull_request.head.sha || github.sha'),
+    );
     assert.equal(checkout.with['persist-credentials'], false);
     if (job.name === 'repowise-coverage') continue;
     const execution = job.steps.find(step =>
