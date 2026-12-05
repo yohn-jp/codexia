@@ -102,7 +102,11 @@ test('an interrupted R4 (connector refused) resumes: the rerun converges the rem
     s.deps.ui.approve = async request => request.id !== 'connector-install';
     const diagnostics = createDiagnostics({ command: 'run' });
     s.deps.diagnostics = diagnostics;
+    s.deps.resumeCommand = ({ privileged }) => (privileged ? 'RESUME-VIA-OPERATOR-SUDO' : 'RESUME-VIA-SERVICE-ACCOUNT');
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION, s.notices.join('\n'));
+    // R4 is unconverged: the resume line must use the operator's privileged entry, never the service account's.
+    assert.ok(s.notices.some(line => line.includes('RESUME-VIA-OPERATOR-SUDO')) || diagnostics.records().some(entry => String(entry.next ?? '').includes('RESUME-VIA-OPERATOR-SUDO')), s.notices.join('\n'));
+    assert.ok(!s.notices.some(line => line.includes('RESUME-VIA-SERVICE-ACCOUNT')));
     const records = diagnostics.records();
     assert.ok(records.some(entry => entry.id === 'phase.cloudflare' && entry.status === 'VERIFIED'));
     const stopped = records.find(entry => entry.id === 'session');

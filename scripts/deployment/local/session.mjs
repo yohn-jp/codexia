@@ -44,7 +44,8 @@ export class NeedsAction extends Error {
 export class UnknownState extends NeedsAction {}
 
 const FALLBACK_RESUME = 'sudo -u codexia -H /usr/local/bin/codexia-bootstrap run --release-tag <tag>';
-const resumeOf = deps => deps.resumeCommand?.() ?? FALLBACK_RESUME;
+/** `deps.resumePrivileged` is set from the latest observation: an unconverged host (R4 pending) resumes through the operator's sudo entry. */
+const resumeOf = deps => deps.resumeCommand?.({ privileged: deps.resumePrivileged === true }) ?? FALLBACK_RESUME;
 
 /** Route → engine request shape. R4 never carries Frontend publication; R5 only the Frontend; R6 only the Backend. */
 const ROUTES = Object.freeze({
@@ -383,6 +384,7 @@ export async function runLocalBootstrap({ command, deps }) {
         ];
         if (!interactiveRun) for (const line of detail) ui.notice(line);
         const blockers = plan.blockers.filter(code => code !== 'approval-required');
+        deps.resumePrivileged = plan.observation.state.H !== undefined && plan.observation.state.H !== 'ready';
         diagnostics?.setActivation(plan.observation.state.A === 'ready' && plan.observation.state.B === 'compatible' ? 'ACTIVE' : 'NOT_ACTIVE');
         diagnostics?.record({ id: 'plan', stage: 'plan', status: ROUTES[shapeKey(plan)] ? 'VERIFIED' : 'NOT_RUN',
           reason: ROUTES[shapeKey(plan)] ? `PLAN_${idOf(shapeKey(plan))}` : 'PLAN_NOT_ADMITTED',

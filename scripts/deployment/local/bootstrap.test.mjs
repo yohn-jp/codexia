@@ -478,6 +478,7 @@ test('Release verification and target configuration are separate steps; prefligh
       assert.match(steps[0], /公開先の設定/u);
       assert.equal(deps.resumeCommand(), 'sudo -u codexia -H /usr/local/bin/codexia-bootstrap run --release-dir /unused --public-origin https://example.test --management-hostname ssh.example.test');
       assert.deepEqual(deps.summaryFacts(), { origin: 'https://example.test', managementHostname: 'ssh.example.test', repository: 'yohn-jp/codexia', releaseTag: null, sourceSha: 'a'.repeat(40) });
+      assert.equal(deps.resumeCommand({ privileged: true }), 'sudo /usr/local/bin/codexia-bootstrap run --release-dir /unused --public-origin https://example.test --management-hostname ssh.example.test');
       assert.doesNotMatch(deps.resumeCommand(), /--approve|token|secret/u);
       assert.equal((await deps.preflightHost()).host.M, 'ready');
       assert.equal(typeof deps.progress, 'object');
