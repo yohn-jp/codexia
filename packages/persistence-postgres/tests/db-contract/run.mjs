@@ -336,7 +336,9 @@ async function assertDriftDetected({ adminPool, port, postgresPassword, applicat
       const before = await pool.query(`SELECT count(*)::integer AS tables FROM pg_catalog.pg_class
         WHERE relnamespace='public'::regnamespace AND relkind IN ('r','p')`);
       await assert.rejects(
-        initializeFreshPostgresSchema(url({ port, database: name, user: 'codexia', password: applicationPassword })),
+        initializeFreshPostgresSchema(url({ port, database: name, user: 'postgres', password: postgresPassword }), {
+          ownerRole: 'codexia_owner',
+        }),
         /has changed/u,
       );
       const after = await pool.query(`SELECT count(*)::integer AS tables FROM pg_catalog.pg_class
