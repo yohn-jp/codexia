@@ -49,7 +49,7 @@ export const usage = `使い方: codexia-bootstrap <doctor|plan|run> [オプシ�
   run     初回配備を段階ごとに確認して実行（非対話は単一段階）
 必須(plan/run): --release-tag <tag> または --release-dir <dir>
 対象: checkout の GitHub origin と署名済み Release で確認。--repository / --repository-id / --owner-id は照合用
-設定: --public-origin <https-origin> --management-hostname <host>（対話では未指定の値だけ入力）
+設定: --public-origin <FQDN または https-origin> --management-hostname <host>（対話では未指定の値だけ入力）
 対話実行: Device Flow後、Zero Trust team nameを観測し、観測済みの候補から選択
 非対話: --author-policy-id <uuid> --team-name <name> を指定し、観測結果との一致を確認
 R5のOwner登録開始: 対話でage公開鍵を入力、または --owner-age-recipient <age公開鍵> を指定
@@ -64,10 +64,18 @@ const positive = (value, name) => {
   return number;
 };
 
+/** A bare FQDN is accepted as shorthand for its HTTPS origin; anything else is validated as given. */
+const normalizeOrigin = value => {
+  const text = typeof value === 'string' ? value.trim() : value;
+  return typeof text === 'string' && validHostname(text.toLowerCase()) ? `https://${text.toLowerCase()}` : text;
+};
+
+const originInputError = value => originError(normalizeOrigin(value));
+
 const originError = value => {
   const url = URL.parse(value);
   if (!url || url.protocol !== 'https:' || url.origin !== value || url.port || !validHostname(url.hostname)) {
-    return 'HTTPS の公開 origin を入力してください（例 https://example.org、ポート・パス・末尾の / は不要）';
+    return '公開 FQDN を入力してください（例 example.org。https://example.org も可。ポート・パス・末尾の / は不要）';
   }
 };
 
@@ -291,7 +299,7 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
       cleanups.push(() => prior.cleanup());
       state.prior = prior.admission.certificate;
     }
-    const approvedOrigin = await inputSetting('public-origin', '公開 origin（HTTPS）', 'https://example.org', originError);
+    const approvedOrigin = normalizeOrigin(await inputSetting('public-origin', '公開 FQDN（HTTPS で公開）', 'example.org', originInputError));
     managementHostname = await inputSetting('management-hostname', '管理用 DNS ホスト名', 'ssh.example.org', hostnameError);
     state.origin = new URL(approvedOrigin);
     return state.release;

@@ -203,6 +203,25 @@ test('R8 prior Backend: the running image is backed by its own signed Release, a
   } finally { f.cleanup(); }
 });
 
+test('the public origin may be given as a bare FQDN; anything that is not a bare host or an https origin is refused', async () => {
+  const { buildDeps } = await import('./bootstrap.mjs');
+  const attempt = async origin => {
+    const f = fixture();
+    try {
+      const deps = await buildDeps({ command: 'plan', values: { repository: 'yohn-jp/codexia', 'repository-id': '1450072993', 'owner-id': '405',
+        'public-origin': origin, 'management-hostname': 'ssh.example.test', 'author-policy-id': '11111111-1111-4111-8111-111111111111', 'team-name': 'team',
+        'release-dir': '/unused', 'service-home': f.home, 'non-interactive': true } }, { ui: { notice() {} }, seams: f.seams });
+      try { await deps.acquireRelease(); return 'accepted'; } finally { await deps.dispose(); }
+    } catch (error) { return error.code ?? 'refused'; } finally { f.cleanup(); }
+  };
+  assert.equal(await attempt('codexia.example.test'), 'accepted');
+  assert.equal(await attempt('Codexia.Example.TEST'), 'accepted');
+  assert.equal(await attempt('https://codexia.example.test'), 'accepted');
+  for (const bad of ['http://codexia.example.test', 'codexia.example.test/path', 'codexia.example.test:8443', 'https://codexia.example.test/', 'localhost', 'exa mple.test']) {
+    assert.notEqual(await attempt(bad), 'accepted', bad);
+  }
+});
+
 test('R5 selects Frontend publication while the Frontend is absent and Owner setup once it serves the certified candidate', async () => {
   const { shapeKey, stageOf } = await import('./session.mjs');
   const plan = F => ({ blockers: ['approval-required'], candidateRoute: 'R5', observation: { state: { F } } });
