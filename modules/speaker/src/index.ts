@@ -369,9 +369,11 @@ async function enrichPipeline(
   options: { stylometricProfiles?: StylometricProfile[]; ignoreOverrides?: boolean; skipReranker?: boolean } = {},
 ): Promise<SpeakerPipelineInput> {
   const identity = await cacheIdentityFor(context);
+  // Resolve the port before any concurrent work starts so a missing port cannot orphan a running promise.
+  const state = speakerStateOf(moduleContext);
   const [cache, gates, model] = await Promise.all([
     prepareTokenCache(scene.text, tokenizer, context.reader.snapshot, context.signal),
-    readGateCache(speakerStateOf(moduleContext), context.reader.snapshot, identity),
+    readGateCache(state, context.reader.snapshot, identity),
     readAdoptedModel(context),
   ]);
   return {
