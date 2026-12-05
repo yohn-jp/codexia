@@ -5,6 +5,7 @@ const shell = 'app/src/contributions/PublicModuleView.tsx';
 const theme = 'app/src/components/ThemeControl.tsx';
 const publishing = 'modules/publishing/src/browser.tsx';
 const server = 'packages/api/src/server.ts';
+const staticAssets = 'packages/api/src/server/static-assets.ts';
 
 function publicControl(source) {
   if (!source.exists(theme)) return null;
@@ -30,7 +31,7 @@ export function projectReader(source) {
   const appRouteText = launcherText.match(/const isReader\s*=\s*window\.location\.pathname\.startsWith\((['"])\/r\/\1\);/u)?.[0];
   const appRoute = appRouteText && sourceAt(source, launcher, appRouteText);
   const component = sourceAt(source, shell, 'export function PublicModuleView(');
-  const apiRoute = sourceAt(source, server, 'function isPublicReaderPath(pathname: string): boolean {');
+  const apiRoute = sourceAt(source, staticAssets, 'export function isPublicReaderPath(pathname: string): boolean {');
   const shareMount = sourceAt(source, publishing, 'async mountPublic(viewId: string, element: HTMLElement, _request: Request, source?: PublicShareReaderSource): Promise<() => void> {');
   const publicReaderScreen = appRoute && component && apiRoute && shareMount ? {
     id: 'PUB-01', platform: 'reader', source: sourceRef(component), route: '/r/:module/:project/:slug',
