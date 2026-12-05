@@ -41,9 +41,15 @@ test('protected deployment identity is byte-for-byte compatible with the CLI can
 
 test('protected deployment rejects absent, foreign and stale target identities', async () => {
   const base = { ...context, CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: JSON.stringify(protectedTarget) };
+  for (const target of [undefined, '']) {
+    await assert.rejects(() => readDeploymentConfiguration({
+      ...base, CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: target,
+    }), { message: 'Missing protected deployment variable CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET' });
+  }
+  await assert.rejects(() => readDeploymentConfiguration({
+    ...base, CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: '{',
+  }), { message: 'Protected Cloudflare target is invalid' });
   for (const value of [
-    { CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: '' },
-    { CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: '{' },
     { CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: JSON.stringify({ ...protectedTarget, configIdentity: 'c'.repeat(64) }) },
     { CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: JSON.stringify({ ...protectedTarget, repositoryId: 1 }) },
     { CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: JSON.stringify({ ...protectedTarget, ownerId: 1 }) },
