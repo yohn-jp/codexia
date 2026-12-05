@@ -20,7 +20,7 @@ test('a mistyped, truncated or malformed key is refused with a reason', () => {
 });
 
 test('an age secret key is refused without echoing it', () => {
-  const secret = 'AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ';
+  const secret = ['AGE-SECRET-KEY', '1' + 'Q'.repeat(58)].join('-');
   const message = ownerRecipientError(secret);
   assert.match(message, /秘密鍵/u);
   assert.ok(!message.includes(secret.slice(15)));
