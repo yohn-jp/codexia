@@ -1120,3 +1120,114 @@ test("[TEST-MCPV-006-006] MCP keeps concurrent requests, clients, principals and
   await delay(3_200);
   await denied("token after expiry", await send(projectA, expiring), 401, "OAUTH_TOKEN_INVALID");
 });
+
+test("[TEST-MCPV-006-007] stdio and HTTP isolate clients, revoke and expire tokens, refuse unknown tools and expose no author approval", {
+  skip: !READY_MODULES.includes("nlp"),
+  timeout: 120_000,
+}, async (t) => {
+  const rootDir = await mkdtemp(resolve(tmpdir(), "codexia-mcp-stdio-isolation-"));
+  const projectA = randomUUID();
+  const projectB = randomUUID();
+  const projectC = randomUUID();
+  const persistence = createPostgresPersistence(DATABASE_URL);
+  const connections = [];
+  const host = await startAdmissionHost({
+    cacheDirectory: resolve(rootDir, "module-cache"), usageDirectory: resolve(rootDir, "host-history"),
+    assignedProjects: [{ id: projectA, title: "Stdio A" }, { id: projectB, title: "Stdio B" }],
+    otherClientProjects: [{ id: projectC, title: "Stdio C" }],
+  });
+  t.after(async () => {
+    for (const connection of connections) await closeMcpClient(connection);
+    await host.close().catch(() => undefined);
+    await persistence.close();
+    await rm(rootDir, { recursive: true, force: true });
+  });
+  const open = async (start, projectId, token) => {
+    const connection = await start(host, projectId, token);
+    connections.push(connection);
+    return connection;
+  };
+  const nodeIds = { [projectA]: randomUUID(), [projectB]: randomUUID(), [projectC]: randomUUID() };
+  await persistence.transaction(async (tx) => {
+    for (const [projectId, id] of Object.entries(nodeIds)) {
+      await tx.saveKnowledgeNode({ projectId, id, type: "person", name: `Stdio ${id}`, attributes: {}, status: "confirmed", expectedVersion: null });
+    }
+  });
+  const changeSetCount = async (projectId) => (await persistence.read(reader => reader.listChangeSets(projectId))).length;
+  const assertNoEffects = async (label) => {
+    for (const projectId of [projectA, projectB, projectC]) assert.equal(await changeSetCount(projectId), 0, `${label} created a ChangeSet in ${projectId}`);
+  };
+  const list = connection => connection.client.callTool({ name: "knowledge.nodes.list", arguments: { limit: 20 } });
+
+  // Independent stdio processes on different projects and OAuth clients, interleaved.
+  const stdioA = await open(startStdioClient, projectA, host.credentials.mcp);
+  const stdioB = await open(startStdioClient, projectB, host.credentials.mcp);
+  const stdioC = await open(startStdioClient, projectC, host.credentials.other);
+  const targets = [[stdioA, projectA], [stdioB, projectB], [stdioC, projectC]];
+  const interleaved = await Promise.all(Array.from({ length: 30 }, (_, index) => {
+    const [connection, projectId] = targets[index % targets.length];
+    return list(connection).then(result => ({ projectId, result }));
+  }));
+  for (const { projectId, result } of interleaved) {
+    const listed = success(result, "interleaved stdio nodes list");
+    assert.equal(listed.snapshot.projectId, projectId, "a stdio request must keep its own project snapshot");
+    assert.deepEqual(listed.data.map(node => node.id), [nodeIds[projectId]], "a stdio request must not see another project's nodes");
+  }
+
+  // A client that does not hold the assignment is refused by the API, not by the stdio process.
+  const crossClient = await open(startStdioClient, projectA, host.credentials.other);
+  assert.equal(errorCode(await list(crossClient), "other client over stdio"), "PROJECT_NOT_FOUND");
+  const crossAssignment = await open(startStdioClient, projectC, host.credentials.mcp);
+  assert.equal(errorCode(await list(crossAssignment), "MCP client on another client's assignment over stdio"), "PROJECT_NOT_FOUND");
+
+  // The author-visible tool surface has no approval or application of a ChangeSet on either transport.
+  const http = await open(startHttpClient, projectA, host.credentials.mcp);
+  for (const [label, connection] of [["stdio", stdioA], ["Streamable HTTP", http]]) {
+    const names = (await connection.client.listTools(undefined, { cacheMode: "bypass" })).tools.map(tool => tool.name);
+    assert.deepEqual(names.filter(name => /approve|apply|reject|publish/iu.test(name)), [], `${label} must expose no approval or apply tool`);
+    for (const actionId of ["core.changeset.approve", "core.changeset.apply", "core.changeset.reject"]) {
+      assert.equal(errorCode(await connection.client.callTool({
+        name: "invoke_action", arguments: { project_id: projectA, action_id: actionId, input: {} },
+      }), `${label} ${actionId}`), "ACTION_UNAVAILABLE");
+    }
+    // Unknown tools fail at the protocol layer, run nothing and leave the connection usable.
+    await assert.rejects(connection.client.callTool({ name: "no.such.tool", arguments: {} }),
+      error => error?.code === -32602 && /no\.such\.tool.*not found/iu.test(error.message), `${label} unknown tool must be JSON-RPC -32602`);
+    assert.equal(errorCode(await connection.client.callTool({
+      name: "invoke_action", arguments: { project_id: projectA, action_id: "no.such.action", input: {} },
+    }), `${label} unknown action`), "ACTION_UNAVAILABLE");
+    success(await list(connection), `${label} after unknown tool`);
+  }
+  await assertNoEffects("unknown or author-only tool calls");
+
+  // Revocation and expiry apply per request over stdio, without touching other processes.
+  const revocable = host.issueToken(MCP_CLIENT, "mcp:read");
+  const revocableStdio = await open(startStdioClient, projectA, revocable);
+  success(await list(revocableStdio), "stdio before revoke");
+  host.revokeToken(revocable);
+  assert.equal(errorCode(await list(revocableStdio), "revoked token over stdio"), "OAUTH_TOKEN_INACTIVE", "a revoked token is refused by introspection on the next stdio request");
+  success(await list(stdioA), "unrelated stdio process after another token was revoked");
+  const expiring = host.issueToken(MCP_CLIENT, "mcp:read", { ttlSeconds: 2 });
+  const expiringStdio = await open(startStdioClient, projectA, expiring);
+  success(await list(expiringStdio), "stdio before expiry");
+  await delay(3_200);
+  assert.equal(errorCode(await list(expiringStdio), "expired token over stdio"), "OAUTH_TOKEN_INVALID", "an expired token is refused on the next stdio request");
+  success(await list(stdioA), "unrelated stdio process after another token expired");
+
+  // A client-side request timeout cancels the call and stops the real worker on both transports.
+  for (const [label, connection] of [["stdio", stdioA], ["Streamable HTTP", http]]) {
+    const timedOut = connection.client.callTool({
+      name: "invoke_action",
+      arguments: { project_id: projectA, action_id: "nlp.analyze", input: { text: "あ".repeat(300_000) } },
+    }, { timeout: 1_500 }).then(result => ({ result }), error => ({ error }));
+    await waitUntil(() => host.runtime.status("nlp").activeJobs > 0, 20_000, `${label} timeout case never reached the real NLP worker`);
+    const outcome = await Promise.race([timedOut, delay(20_000).then(() => ({ hung: true }))]);
+    assert.equal("hung" in outcome, false, `${label} request timeout did not settle`);
+    assert.ok("error" in outcome, `${label} request timeout must reject, got ${JSON.stringify(outcome.result?.structuredContent)}`);
+    assert.equal(outcome.error?.code, "REQUEST_TIMEOUT", `${label} must fail with the SDK request timeout, not a transport or internal error: ${outcome.error?.message}`);
+    assert.equal(outcome.error?.data?.timeout, 1_500, `${label} timeout must report the requested limit`);
+    await waitUntil(() => host.runtime.status("nlp").activeJobs === 0, 15_000, `${label} timeout left a real worker job active`);
+    success(await list(connection), `${label} after request timeout`);
+  }
+  await assertNoEffects("stdio isolation, timeout and revocation");
+});
