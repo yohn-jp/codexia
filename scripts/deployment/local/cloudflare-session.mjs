@@ -12,6 +12,7 @@
  * to sha256(JSON(id, binding)). Expiry is shown in `details` only.
  */
 import { CfRuntimeError, parseCfJson } from './cf-runtime.mjs';
+import { createHash } from 'node:crypto';
 
 /** Official cf scopes permitted for login. */
 export const CF_READ_SCOPES = Object.freeze([
@@ -29,6 +30,7 @@ const IGNORED_GRANT_SCOPES = new Set(['openid', 'offline_access']);
 const ACCOUNT_SCOPE = 'com.cloudflare.api.account';
 const ZONE_SCOPE = 'com.cloudflare.api.account.zone';
 const HEX32 = /^[0-9a-f]{32}$/;
+const ACCESS_POLICY_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const PAGE_SIZE = 50;
 const MAX_PAGES = 20;
 const MAX_TTL_MS = 90 * 24 * 60 * 60 * 1000;
@@ -126,6 +128,91 @@ export class CloudflareTokenHandle {
  */
 function fail(code, message) {
   return new CfRuntimeError(code, message);
+}
+
+const ACCESS_RULE_SECTIONS = Object.freeze(['include', 'require', 'exclude']);
+
+/**
+ * Copies Cloudflare's JSON rule data into a bounded, deterministic structure. The same projection is displayed
+ * locally and hashed into the existing selection/Cloudflare change approvals; unknown JSON shapes fail closed.
+ * @param {unknown} value
+ * @param {number} [depth]
+ * @param {{ nodes: number }} [budget]
+ * @returns {unknown}
+ */
+function canonicalAccessJson(value, depth = 0, budget = { nodes: 0 }) {
+  budget.nodes += 1;
+  if (budget.nodes > 4096 || depth > 10) throw fail('CF_RESULT_INVALID', 'Access policy条件が上限を超えています');
+  if (value === null || typeof value === 'boolean') return value;
+  if (typeof value === 'string') {
+    if (value.length > 4096) throw fail('CF_RESULT_INVALID', 'Access policy条件の文字列が上限を超えています');
+    return value;
+  }
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw fail('CF_RESULT_INVALID', 'Access policy条件に不正な数値があります');
+    return value;
+  }
+  if (Array.isArray(value)) {
+    if (value.length > 128) throw fail('CF_RESULT_INVALID', 'Access policy条件配列が上限を超えています');
+    return value.map(item => canonicalAccessJson(item, depth + 1, budget));
+  }
+  if (!isObject(value) || (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)) {
+    throw fail('CF_RESULT_INVALID', 'Access policy条件のJSON構造が不正です');
+  }
+  const keys = Object.keys(value).sort();
+  if (keys.length > 64 || keys.some(key => key.length > 128 || !/^[A-Za-z0-9_-]+$/u.test(key))) {
+    throw fail('CF_RESULT_INVALID', 'Access policy条件のキーが不正です');
+  }
+  return Object.fromEntries(keys.map(key => [key, canonicalAccessJson(value[key], depth + 1, budget)]));
+}
+
+/**
+ * @param {unknown} policy
+ * @returns {{ include: unknown[], require: unknown[], exclude: unknown[], conditionsSha256: string }}
+ */
+function accessPolicyConditions(policy) {
+  if (!isObject(policy)) throw fail('CF_RESULT_INVALID', 'Access policy詳細が不正です');
+  /** @type {Record<string, unknown[]>} */
+  const conditions = {};
+  for (const section of ACCESS_RULE_SECTIONS) {
+    const rules = policy[section];
+    if (!Array.isArray(rules) || rules.length > 128) {
+      throw fail('CF_RESULT_INVALID', 'Access policy条件の観測が不完全です');
+    }
+    conditions[section] = rules.map(rule => {
+      const canonical = canonicalAccessJson(rule);
+      if (!isObject(canonical) || Object.keys(canonical).length !== 1) {
+        throw fail('CF_RESULT_INVALID', 'Access policy ruleの観測結果が不正です');
+      }
+      return canonical;
+    });
+  }
+  const encoded = JSON.stringify(conditions);
+  if (Buffer.byteLength(encoded, 'utf8') > 65_536) throw fail('CF_RESULT_INVALID', 'Access policy条件の表示量が上限を超えています');
+  const conditionsSha256 = createHash('sha256').update(encoded).digest('hex');
+  return { ...conditions, conditionsSha256 };
+}
+
+/**
+ * JSON quoting prevents terminal control sequences; escape invisible formatting characters as visible code points too.
+ * @param {unknown} value
+ */
+function terminalJson(value) {
+  return JSON.stringify(value).replace(/[\u007f-\u009f\p{Cf}\p{Zl}\p{Zp}]/gu,
+    character => '\\u' + character.codePointAt(0).toString(16).padStart(4, '0'));
+}
+
+/**
+ * Human-readable policy conditions for the local candidate selector. These lines are not persisted.
+ * @param {{ include: unknown[], require: unknown[], exclude: unknown[] }} policy
+ * @returns {string[]}
+ */
+export function describeAccessPolicyConditions(policy) {
+  return [
+    'include (OR): ' + terminalJson(policy.include),
+    'require (AND): ' + terminalJson(policy.require),
+    'exclude (NOT): ' + terminalJson(policy.exclude),
+  ];
 }
 
 /**
@@ -475,6 +562,75 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
         const account = isObject(zone.account) ? zone.account.id : undefined;
         return { id: zone.id, name: zone.name.toLowerCase(), accountId: typeof account === 'string' ? account : undefined };
       });
+    },
+
+    /**
+     * Reads the Zero Trust organization through the official cf OAuth session. The returned team name is derived only
+     * from the observed auth_domain; this method neither creates nor updates the organization.
+     * @param {string} accountId
+     * @returns {Promise<{ authDomain: string, teamName: string }>}
+     */
+    async getZeroTrustOrganization(accountId) {
+      open();
+      if (typeof accountId !== 'string' || !HEX32.test(accountId)) throw fail('CF_ARGUMENT_INVALID', 'アカウントIDが不正です');
+      await requireAuthenticated();
+      const organization = await json(['zero-trust', 'organization', 'get'], { accountId, ...BEFORE_USE });
+      if (!isObject(organization) || typeof organization.auth_domain !== 'string' ||
+        /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(organization.auth_domain)) {
+        throw fail('CF_RESULT_INVALID', 'Zero Trust organizationの観測結果が不正です');
+      }
+      const match = /^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.cloudflareaccess\.com$/u.exec(organization.auth_domain.toLowerCase());
+      if (!match) throw fail('CF_RESULT_INVALID', 'Zero Trust organizationのauth_domainからteam nameを確認できません');
+      return { authDomain: organization.auth_domain.toLowerCase(), teamName: match[1] };
+    },
+
+    /**
+     * Lists reusable Access policies through official cf. Allow conditions are bounded, canonicalized and returned
+     * for local inspection and digest binding; non-Allow candidates retain identity only.
+     * @param {string} accountId
+     * @returns {Promise<Array<{ id: string, name: string, decision: 'allow' | 'deny' | 'non_identity' | 'bypass', appCount: number | null,
+     *   include?: unknown[], require?: unknown[], exclude?: unknown[], conditionsSha256?: string }>>}
+     */
+    async listAccessPolicies(accountId) {
+      open();
+      if (typeof accountId !== 'string' || !HEX32.test(accountId)) throw fail('CF_ARGUMENT_INVALID', 'アカウントIDが不正です');
+      await requireAuthenticated();
+      const policies = await listAll(['zero-trust', 'access', 'policies', 'list'], { accountId, ...BEFORE_USE });
+      return policies.map(policy => {
+        if (!isObject(policy) || typeof policy.id !== 'string' || !ACCESS_POLICY_ID.test(policy.id) ||
+          typeof policy.name !== 'string' || policy.name.length === 0 || policy.name.length > 256 ||
+          /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(policy.name) ||
+          !['allow', 'deny', 'non_identity', 'bypass'].includes(policy.decision) ||
+          (policy.app_count !== undefined && (!Number.isSafeInteger(policy.app_count) || policy.app_count < 0))) {
+          throw fail('CF_RESULT_INVALID', 'Access policy一覧の観測結果が不正です');
+        }
+        const identity = { id: policy.id, name: policy.name, decision: policy.decision,
+          appCount: Number.isSafeInteger(policy.app_count) ? policy.app_count : null };
+        return policy.decision === 'allow' ? { ...identity, ...accessPolicyConditions(policy) } : identity;
+      });
+    },
+
+    /**
+     * Re-reads the selected shared Allow policy through the pinned official cf OAuth session immediately before its
+     * existing exact Cloudflare Plan approval. This is read-only and never updates the shared policy.
+     * @param {string} accountId
+     * @param {string} policyId
+     */
+    async getAccessPolicy(accountId, policyId) {
+      open();
+      if (typeof accountId !== 'string' || !HEX32.test(accountId) ||
+        typeof policyId !== 'string' || !ACCESS_POLICY_ID.test(policyId)) {
+        throw fail('CF_ARGUMENT_INVALID', 'Access policyの指定が不正です');
+      }
+      await requireAuthenticated();
+      const policy = await json(['zero-trust', 'access', 'policies', 'get', policyId], { accountId, ...BEFORE_USE });
+      if (!isObject(policy) || policy.id !== policyId || typeof policy.name !== 'string' || policy.name.length === 0 ||
+        policy.name.length > 256 || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(policy.name) ||
+        policy.decision !== 'allow' || (policy.app_count !== undefined && (!Number.isSafeInteger(policy.app_count) || policy.app_count < 0))) {
+        throw fail('CF_RESULT_INVALID', '選択した共有Allow policyの再観測結果が不正です');
+      }
+      return { id: policy.id, name: policy.name, decision: policy.decision,
+        appCount: Number.isSafeInteger(policy.app_count) ? policy.app_count : null, ...accessPolicyConditions(policy) };
     },
 
     /**
