@@ -58,10 +58,10 @@ sudo -u codexia -H /usr/local/bin/codexia-bootstrap plan \
 
 ## 4. R4からOwnerへの引渡しまで実行する
 
-運用者のSSH sessionから、同じ認定checkoutの `prepare-host.sh --run-bootstrap` を起動します。引数は `codexia-bootstrap` の通常CLIと共通です。
+運用者の SSH セッションから共通入口を sudo で起動します。入口は事前準備で記録した認定 SHA と、双方の checkout が clean であることを確認します。
 
 ```bash
-sudo bash codexia/scripts/deployment/local/prepare-host.sh --run-bootstrap \
+sudo /usr/local/bin/codexia-bootstrap run \
   --release-tag <tag> \
   --public-origin https://<public-host> \
   --management-hostname <ssh-host>
@@ -94,7 +94,7 @@ sudo -u codexia -H /usr/local/bin/codexia-bootstrap run \
 
 - 空欄、取消、EOF、既定No、無効な候補番号は変更承認になりません。入力形式の誤りは同じ画面で再入力できます。
 - Ctrl+C、SIGTERM、SIGHUP、SSH切断は新しい操作を止め、進行中の処理を安全な終了点まで待ってから資格を後始末します。中断後は表示された終了状態、後始末、host lockを確認してください。
-- `UNKNOWN`、資格後始末の不明、または残存host lockでは並行runを始めません。表示された対応を確認し、同じ対象・Releaseで共通入口を再実行します。既存DB、State、秘密、登録済みOwnerを初期化しません。
+- `UNKNOWN`、資格後始末の不明、または残存host lockでは並行runを始めません。表示された対応を確認し、同じ対象・Releaseで共通入口を再実行します。R4 が途中の場合は運用者から sudo で起動します。既存DB、State、秘密、登録済みOwnerを初期化しません。
 - `--diagnostics-file <new-path>` は秘密を含まない診断JSONを新規作成します。既存fileは上書きしません。
 
 ```bash
@@ -109,7 +109,7 @@ sudo -u codexia -H /usr/local/bin/codexia-bootstrap run \
 
 ## 非対話実行
 
-自動実行では `--non-interactive` と、実観測済みの `--author-policy-id`・`--team-name` を明示します。`plan` が示す完全な対象digestと一致する承認だけを `--approve <gate>@<digest>` で渡せます。非対話の `run` は一回につき一段階だけです。包括承認、候補選択の推測、承認digestの使い回しはありません。
+対話による配備承認を省く場合は `--non-interactive` と、実観測済みの `--author-policy-id`・`--team-name` を明示します。`plan` が示す完全な対象digestと一致する承認だけを `--approve <gate>@<digest>` で渡せます。非対話の `run` は一回につき一段階だけです。公式 Device Flow が必要な実行では端末を割り当てます。包括承認、候補選択の推測、承認digestの使い回しはありません。
 
 ```bash
 sudo -u codexia -H /usr/local/bin/codexia-bootstrap run \

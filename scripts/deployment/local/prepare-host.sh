@@ -223,8 +223,31 @@ activate_checkout() {
   /usr/bin/python3 -I "$script_dir/checkout-lock-exec.py" --exchange "$candidate" "$target"
 }
 
+install_launcher() (
+  local head="$1" authority="$TOOL_ROOT/bootstrap-authority" staging link command
+  install -d -m 0755 "$authority"
+  if [[ ! -L /usr/local/bin/codexia-bootstrap && -f "$authority/current/source" ]] &&
+      cmp -s "$script_dir/bootstrap-launcher.sh" /usr/local/bin/codexia-bootstrap &&
+      cmp -s <(printf '%s\0%s\0' "$repo_root" "$head") "$authority/current/source"; then
+    return
+  fi
+  staging="$(mktemp -d "$authority/source.XXXXXX")"
+  trap 'rm -f -- "${link:-}" "${command:-}"' EXIT
+  chmod 0755 "$staging"
+  install -D -m 0644 "$repo_root/deploy/product-contract.json" "$staging/deploy/product-contract.json"
+  install -D -m 0644 "$script_dir/privilege-supervisor.py" "$staging/scripts/deployment/local/privilege-supervisor.py"
+  printf '%s\0%s\0' "$repo_root" "$head" > "$staging/source"
+  chmod 0600 "$staging/source"
+  command="$(mktemp /usr/local/bin/.codexia-bootstrap.XXXXXX)"
+  install -m 0755 "$script_dir/bootstrap-launcher.sh" "$command"
+  link="$authority/.current.${staging##*.}"
+  ln -s -- "${staging##*/}" "$link"
+  mv -Tf -- "$link" "$authority/current"
+  mv -Tf -- "$command" /usr/local/bin/codexia-bootstrap
+)
+
 install_checkout_locked() (
-  local head target="$SERVICE_HOME/codexia" staging candidate previous origin target_origin target_repository
+  local head target="$SERVICE_HOME/codexia" staging candidate origin target_origin target_repository
   staging=""
   preserve_staging=false
   trap 'if [[ -n "$staging" && -d "$staging" ]]; then if [[ "$preserve_staging" == true ]]; then printf "停止: 旧checkoutを保全した作業領域: %s\\n" "$staging" >&2; else rm -rf -- "$staging"; fi; fi' EXIT
@@ -240,7 +263,10 @@ install_checkout_locked() (
     target_repository="$(repository_from_origin "$target_origin")" || die "既存 checkout の origin が GitHub Codexia ではない。変更しない"
     [[ "$target_repository" == "$(repository_from_origin "$origin")" ]] || die "既存 checkout と認定 source の repository identity が異なる。変更しない"
     if [[ "$(sudo -u "$SERVICE_USER" -H git -C "$target" rev-parse --verify HEAD 2>/dev/null)" == "$head" ]]; then
-      [[ -f "$target/scripts/ci/evidence/node_modules/@zip.js/zip.js/package.json" ]] || die "同一commitの依存が未導入。認定checkoutを確認し依存を修復してから再実行する"
+      if [[ ! -f "$target/scripts/ci/evidence/node_modules/@zip.js/zip.js/package.json" ||
+            ! -f "$target/scripts/ci/evidence/node_modules/@clack/prompts/package.json" ]]; then
+        install_frozen_dependencies "$target"
+      fi
     else
       staging="$(mktemp -d "$SERVICE_HOME/.codexia-source-update.XXXXXX")"
       chown "$SERVICE_USER:$SERVICE_USER" "$staging"
@@ -250,12 +276,15 @@ install_checkout_locked() (
       install_frozen_dependencies "$candidate"
       [[ "$(sudo -u "$SERVICE_USER" -H git -C "$candidate" rev-parse --verify HEAD)" == "$head" ]] || die "更新候補の認定commitが一致しない。旧checkoutを維持する"
       [[ -z "$(sudo -u "$SERVICE_USER" -H git -C "$candidate" status --porcelain --untracked-files=all)" ]] || die "更新候補が dirty。旧checkoutを維持する"
-      previous="$staging/previous"
       activate_checkout "$candidate" "$target"
       [[ "$(sudo -u "$SERVICE_USER" -H git -C "$target" rev-parse --verify HEAD)" == "$head" ]] || {
         activate_checkout "$candidate" "$target" || { preserve_staging=true; die "checkout検証とrollbackに失敗。作業領域を保全する"; }
         die "checkout切替後の確認に失敗。旧checkoutを復元した"
       }
+      if ! install_launcher "$head"; then
+        activate_checkout "$candidate" "$target" || { preserve_staging=true; die "共通起動導線の更新と rollback に失敗。作業領域を保全する"; }
+        die "共通起動導線を更新できない。旧checkoutを復元した"
+      fi
       rm -rf -- "$candidate" "$staging"
       staging=""
     fi
@@ -263,9 +292,7 @@ install_checkout_locked() (
     clone_from_certified_bundle "$head" "$target"
     install_frozen_dependencies "$target"
   fi
-  if [[ ! -L /usr/local/bin/codexia-bootstrap || "$(readlink -f /usr/local/bin/codexia-bootstrap)" != "$target/scripts/deployment/local/bootstrap-launcher.sh" ]]; then
-    ln -sfn "$target/scripts/deployment/local/bootstrap-launcher.sh" /usr/local/bin/codexia-bootstrap
-  fi
+  install_launcher "$head"
   # The user manager (/run/user/<uid>, a tmpfs) is needed for XDG_RUNTIME_DIR; R4 enables the same linger idempotently.
   if [[ "$(loginctl show-user "$SERVICE_USER" --property=Linger --value 2>/dev/null || true)" != yes ]]; then loginctl enable-linger "$SERVICE_USER"; fi
 )
@@ -323,6 +350,7 @@ main() {
   cat <<EOF
 準備完了。次は運用者のSSHセッションから、サービスアカウントでBootstrapを起動する（read-only確認）:
   sudo -u $SERVICE_USER -H /usr/local/bin/codexia-bootstrap doctor
+初回配備を開始する: sudo /usr/local/bin/codexia-bootstrap run --release-tag <tag>
 EOF
 }
 
