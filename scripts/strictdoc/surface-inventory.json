@@ -979,5 +979,207 @@
       "mappingBasis": "semantic",
       "classification": "Candidate REQ-OPS-001; managed bootstrap secret source role remains unverified."
     }
+  ],
+  "dispositions": [
+    {
+      "id": "DSP-CI-FROZEN-IOS",
+      "kinds": [
+        "ciWorkflow"
+      ],
+      "ids": [
+        ".github/workflows/ios-api.yml",
+        ".github/workflows/ios-editor.yml"
+      ],
+      "disposition": "FROZEN",
+      "rationale": "Native iOS CI is frozen and runs only by workflow_dispatch; acceptance evidence is deferred, not waived.",
+      "authority": [
+        "docs/verification/CI-CD.sdoc",
+        "docs/architecture/IOS-SWIFTUI-ARCHITECTURE.sdoc"
+      ],
+      "tracker": "#792"
+    },
+    {
+      "id": "DSP-CI-VERIFICATION-INFRA",
+      "kinds": [
+        "ciWorkflow"
+      ],
+      "ids": [
+        ".github/workflows/verify-profile.yml",
+        ".github/workflows/codeql.yml",
+        ".github/workflows/renovate.yml",
+        ".github/workflows/security-scans.yml",
+        ".github/workflows/impeccable.yml",
+        ".github/workflows/ci-dependency-cache.yml",
+        ".github/workflows/cloud-development.yml",
+        ".github/workflows/playwright-image-variants.yml",
+        ".github/workflows/product-site.yml"
+      ],
+      "disposition": "INTERNAL_AUXILIARY",
+      "rationale": "Verification, dependency, security-scan, cloud-development or upstream portal workflow; it is CI infrastructure with no product obligation of its own. Its evidence is consumed through the existing Verify certifier.",
+      "authority": [
+        "docs/verification/CI-CD.sdoc"
+      ]
+    },
+    {
+      "id": "DSP-CI-DEPLOYMENT",
+      "kinds": [
+        "ciWorkflow"
+      ],
+      "ids": [
+        ".github/workflows/ansible-base-secrets.yml",
+        ".github/workflows/ansible-host.yml",
+        ".github/workflows/backend-deployment-handoff.yml",
+        ".github/workflows/backend-handoff-revalidate.yml",
+        ".github/workflows/backend-release.yml",
+        ".github/workflows/bootstrap-release.yml",
+        ".github/workflows/deployment-config.yml",
+        ".github/workflows/frontend-release.yml",
+        ".github/workflows/full-model-oci-acceptance.yml",
+        ".github/workflows/production-bootstrap.yml",
+        ".github/workflows/production-preflight.yml",
+        ".github/workflows/publish-oci.yml",
+        ".github/workflows/push-app-lifecycle.yml",
+        ".github/workflows/push-backup.yml",
+        ".github/workflows/push-host.yml"
+      ],
+      "disposition": "EVIDENCE_INSUFFICIENT",
+      "rationale": "Release, deployment or backup workflow that implements an operations obligation. Workflow source is not a run result; obligation-level run/attempt/job/artifact evidence and live acceptance (#168) are not connected.",
+      "authority": [
+        "docs/verification/CI-CD.sdoc",
+        "docs/deployment/DEPLOYMENT-LIFECYCLE.sdoc"
+      ],
+      "tracker": "#168"
+    },
+    {
+      "id": "DSP-HTTP-PROBES",
+      "kinds": [
+        "httpOperation",
+        "httpRuntimeRoute",
+        "httpBoundedRoute"
+      ],
+      "idPattern": "^(?:GET|HEAD) (?:/health/(?:live|ready|startup)|/api/(?:health|ready|version|browser/version))$",
+      "disposition": "INTERNAL_AUXILIARY",
+      "rationale": "Anonymous process, readiness and version probes consumed by Quadlet and release compatibility checks; they expose no manuscript capability.",
+      "authority": [
+        "docs/deployment/DEPLOYMENT-REFERENCE.sdoc",
+        "docs/architecture/API-CONTRACT.sdoc"
+      ]
+    },
+    {
+      "id": "DSP-HTTP-CONSOLE-SETUP-FROZEN",
+      "kinds": [
+        "httpOperation",
+        "httpRuntimeRoute",
+        "httpBoundedRoute"
+      ],
+      "idPattern": "^(?:GET|POST) /api/auth/codexia/setup/",
+      "disposition": "FROZEN",
+      "rationale": "Console setup (CON-01..CON-03) belongs to the frozen Owner dynamic OIDC and authentication console remaining acceptance.",
+      "authority": [
+        "docs/design/ADMIN-SCREEN-FLOW.sdoc"
+      ],
+      "tracker": "#664"
+    },
+    {
+      "id": "DSP-UI-CONSOLE-IDENTITY-FROZEN",
+      "kinds": [
+        "uiControl",
+        "uiControlBindingReference"
+      ],
+      "idPattern": "^CON-(?:00|01|02|03|10|11|20|21)\\.",
+      "disposition": "FROZEN",
+      "rationale": "Authentication console screens are part of the frozen Owner dynamic OIDC remaining acceptance.",
+      "authority": [
+        "docs/design/ADMIN-SCREEN-FLOW.sdoc",
+        "docs/design/screen-catalog.json"
+      ],
+      "tracker": "#664"
+    },
+    {
+      "id": "DSP-UI-BACKUP-CONSOLE-FROZEN",
+      "kinds": [
+        "uiControl",
+        "uiControlBindingReference"
+      ],
+      "idPattern": "^CON-3[0-4]\\.",
+      "disposition": "FROZEN",
+      "rationale": "Backup Console screens, state machine and adoption operations remain in frozen remaining acceptance; the producer and host lock stay canonical.",
+      "authority": [
+        "docs/architecture/BACKUP-CONSOLE-CONTRACT.sdoc",
+        "docs/design/screen-catalog.json"
+      ],
+      "tracker": "#666"
+    },
+    {
+      "id": "DSP-UI-NOT-ADOPTED",
+      "kinds": [
+        "uiControl",
+        "uiControlBindingReference"
+      ],
+      "ids": [
+        "KNO-03.A"
+      ],
+      "disposition": "NOT_APPLICABLE",
+      "rationale": "KNO-03 is an unadopted information-design proposal; no dedicated UI or URL is implemented.",
+      "authority": [
+        "docs/design/screen-catalog.json"
+      ]
+    },
+    {
+      "id": "DSP-UI-EXTERNAL-OPS",
+      "kinds": [
+        "uiControl",
+        "uiControlBindingReference"
+      ],
+      "ids": [
+        "OPS-01.A"
+      ],
+      "disposition": "NOT_APPLICABLE",
+      "rationale": "OPS-01 is external to the Web UI (protected workflow/SSH); its obligations are owned by the deployment lifecycle.",
+      "authority": [
+        "docs/design/screen-catalog.json",
+        "docs/deployment/DEPLOYMENT-LIFECYCLE.sdoc"
+      ]
+    },
+    {
+      "id": "DSP-BACKUP-PRODUCER",
+      "kinds": [
+        "backupInterface"
+      ],
+      "ids": [
+        "deploy/backup/backup.sh",
+        "deploy/backup/s3_transfer.py"
+      ],
+      "disposition": "EVIDENCE_INSUFFICIENT",
+      "rationale": "Approved backup producer entrypoint. Source presence provides no run-bound backup receipt or isolated restore result.",
+      "authority": [
+        "docs/architecture/BACKUP-CONSOLE-CONTRACT.sdoc",
+        "docs/deployment/DEPLOYMENT-LIFECYCLE.sdoc"
+      ],
+      "tracker": "#168"
+    },
+    {
+      "id": "DSP-ANSIBLE-SOURCE",
+      "kinds": [
+        "ansibleSource"
+      ],
+      "disposition": "EVIDENCE_INSUFFICIENT",
+      "rationale": "Source reachable from a declared playbook entrypoint and a candidate of REQ-OPS-001/REQ-OPS-002. Playbook source does not prove host execution or desired-state convergence.",
+      "authority": [
+        "docs/deployment/IAC.sdoc",
+        "docs/deployment/DEPLOYMENT-LIFECYCLE.sdoc"
+      ],
+      "tracker": "#168",
+      "ids": [
+        "deploy/ansible/backup-database.yml",
+        "deploy/ansible/backup-helpers.yml",
+        "deploy/ansible/backup-release.yml",
+        "deploy/ansible/backup-runtime.yml",
+        "deploy/ansible/connector.yml",
+        "deploy/ansible/repository-vars.yml",
+        "deploy/ansible/state-backend.yml",
+        "deploy/ansible/verify-api-connector.yml"
+      ]
+    }
   ]
 }
