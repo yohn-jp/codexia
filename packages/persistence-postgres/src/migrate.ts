@@ -1,8 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { Pool, type PoolConfig, type PoolClient } from 'pg';
-import { assertMigrationSet, migrationSetFingerprint, readMigrationSet, type MigrationIdentity } from './migration-set.js';
+import { Pool, type PoolClient, type PoolConfig } from 'pg';
+import { assertMigrationSet, type MigrationIdentity, migrationSetFingerprint, readMigrationSet } from './migration-set.js';
 
 const defaultMigrationDirectory = fileURLToPath(new URL('../migrations/', import.meta.url));
 const privilegeScript = fileURLToPath(new URL('../privileges/application-privileges.sql', import.meta.url));
