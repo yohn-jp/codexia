@@ -66,9 +66,17 @@ const gritFixtures = spawnSync(
     'scripts/ci/biome/policy-scope.test.mjs',
   ],
   {
-    stdio: 'inherit',
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+    stdio: ['ignore', 'pipe', 'inherit'],
   },
 );
 if (gritFixtures.error) throw gritFixtures.error;
 if (gritFixtures.signal) throw new Error(`Biome GritQL fixtures interrupted: ${gritFixtures.signal}`);
+process.stdout.write(gritFixtures.stdout);
 assert.equal(gritFixtures.status, 0, 'Biome GritQL allow/reject fixtures failed');
+// node --test exits 0 when every case is skipped, e.g. when the pinned CLI is not on PATH. A skipped or empty
+// run proves nothing about the GritQL rules, so only executed, passing cases count here.
+const summaryCount = (/** @type {string} */ name) => Number(new RegExp(`^ℹ ${name} (\\d+)$`, 'mu').exec(gritFixtures.stdout)?.[1]);
+assert.ok(summaryCount('tests') > 0 && summaryCount('pass') === summaryCount('tests') && summaryCount('skipped') === 0,
+  'Biome GritQL allow/reject fixtures must all execute and pass; skipped or missing cases are not success');
