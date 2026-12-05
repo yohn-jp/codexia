@@ -767,6 +767,14 @@ async function main() {
         if (differing.length > 0 || reviewed.length !== rows.length) {
           console.error(
             `catalog drift ${section}: reviewed=${reviewed.length} installed=${rows.length} differing=${differing.length} ` +
+              `${JSON.stringify(
+                differing.reduce((tally, [a, b]) => {
+                  const number = value => Number(/(\d+)$/u.exec(String(value?.name ?? ''))?.[1] ?? Number.NaN);
+                  const key = `${b?.schema}:${number(b) - number(a)}`;
+                  tally[key] = (tally[key] ?? 0) + 1;
+                  return tally;
+                }, {}),
+              )} ` +
               JSON.stringify(differing.slice(0, 2).map(([a, b]) => ({ reviewed: a?.name ?? a, installed: b?.name ?? b }))),
           );
         }
