@@ -7,7 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createVerificationPlan, planDigest } from '../impact/plan.mjs';
-import { COVERAGE_EXCLUDE_PATTERNS, COVERAGE_SOURCE_PATTERNS, NODE_COVERAGE_GROUPS,
+import { COVERAGE_EXCLUDE_PATTERNS, COVERAGE_SOURCE_PATTERNS, NODE_COVERAGE_GROUPS, c8ReporterEnvironment,
   assertCompleteCoveragePlan, assertCoverageRunIdentity, assertCoverageShardManifest, assertFirstCoverageAttempt,
   expectedCoverageTasks, selectCoverageShardArtifacts, sha256 } from './coverage-contract.mjs';
 import { validateLcov } from './lcov.mjs';
@@ -83,6 +83,20 @@ test('all five unit groups are distinct runtime shards, separate from the static
   assert.ok(!COVERAGE_SOURCE_PATTERNS.some(pattern => pattern.startsWith('edge/frontend/src/')));
   assert.ok(COVERAGE_EXCLUDE_PATTERNS.some(pattern => pattern.includes('*.test.')));
   assert.ok(COVERAGE_EXCLUDE_PATTERNS.includes('scripts/ci/repowise-coverage/**'), 'Coverage implementation must not enter its own denominator');
+});
+
+test('c8 reporter receives no GitHub API or OIDC request credentials', () => {
+  const source = {
+    GH_TOKEN: 'github-api-token',
+    GITHUB_TOKEN: 'workflow-token',
+    ACTIONS_ID_TOKEN_REQUEST_URL: 'https://token.invalid',
+    ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'oidc-request-token',
+    NODE_V8_COVERAGE: '/runner/raw-coverage',
+    PATH: '/usr/bin',
+  };
+  const reporter = c8ReporterEnvironment(source);
+  assert.deepEqual(reporter, { NODE_V8_COVERAGE: '', PATH: '/usr/bin' });
+  assert.equal(source.GH_TOKEN, 'github-api-token', 'c8 environment construction must not mutate the collector environment');
 });
 
 test('coverage shard completeness binds its exact files, selected tasks, plan, run and first attempt', () => {

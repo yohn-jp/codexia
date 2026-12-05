@@ -66,6 +66,19 @@ export function sha256(value) {
   return createHash('sha256').update(value).digest('hex');
 }
 
+export function c8ReporterEnvironment(env) {
+  const reporterEnv = { ...env, NODE_V8_COVERAGE: '' };
+  for (const key of [
+    'GH_TOKEN',
+    'GITHUB_TOKEN',
+    'ACTIONS_ID_TOKEN_REQUEST_URL',
+    'ACTIONS_ID_TOKEN_REQUEST_TOKEN',
+  ]) {
+    delete reporterEnv[key];
+  }
+  return reporterEnv;
+}
+
 export function expectedCoverageTasks(plan, group) {
   assert.ok(NODE_COVERAGE_GROUPS.includes(group), 'Unknown runtime coverage shard');
   return VERIFICATION_GROUPS[group].filter(task => plan.tasks.includes(task));

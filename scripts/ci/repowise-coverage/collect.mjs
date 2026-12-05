@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { actionsRepository, assertArtifactRunRepository, matchesRunRepository } from '../../github/repository.mjs';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
 import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
-import { COVERAGE_SOURCE_PATTERNS, COVERAGE_EXCLUDE_PATTERNS,
+import { COVERAGE_SOURCE_PATTERNS, COVERAGE_EXCLUDE_PATTERNS, c8ReporterEnvironment,
   assertCompleteCoveragePlan, assertCoverageRunIdentity, assertCoverageShardManifest, assertFirstCoverageAttempt,
   selectCoverageShardArtifacts, sha256 } from './coverage-contract.mjs';
 import { planDigest, validateVerificationPlan } from '../impact/plan.mjs';
@@ -124,7 +124,7 @@ async function collectCoverage({ env = process.env, request = fetch } = {}) {
   for (const pattern of COVERAGE_SOURCE_PATTERNS) args.push('--include', pattern);
   for (const pattern of COVERAGE_EXCLUDE_PATTERNS) args.push('--exclude', pattern);
   for (const extension of ['.js', '.cjs', '.mjs', '.jsx', '.ts', '.tsx']) args.push('--extension', extension);
-  execFileSync(process.execPath, [reporter, ...args], { cwd: ROOT, stdio: 'inherit', env: { ...env, NODE_V8_COVERAGE: '' } });
+  execFileSync(process.execPath, [reporter, ...args], { cwd: ROOT, stdio: 'inherit', env: c8ReporterEnvironment(env) });
   const lcovPath = path.join(reportDirectory, 'lcov.info');
   const { report, summary } = validateLcov(await readFile(lcovPath), ROOT);
   await writeFile(lcovPath, report, { mode: 0o600 });
