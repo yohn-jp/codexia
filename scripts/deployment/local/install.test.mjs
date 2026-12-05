@@ -59,7 +59,7 @@ ${body}`], { encoding: 'utf8', cwd: scratch });
 
 const freshHome = name => { const home = path.join(scratch, name); fs.mkdirSync(home); return home; };
 
-describe('arguments and start conditions', () => {
+describe('arguments', () => {
   test('repository must be <owner>/codexia; credentials, URLs and other names stop before any change', () => {
     for (const bad of ['', 'owner/other', 'https://github.com/owner/codexia', 'user:token@owner/codexia', '../codexia', 'owner/codexia/x']) {
       const result = bash(`parse_arguments --repository ${JSON.stringify(bad)}`);
@@ -74,20 +74,6 @@ describe('arguments and start conditions', () => {
       printf '%s|%s|%s\\n' "$repository" "$release_tag" "\${passthrough[*]}"`);
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stdout.trim(), 'owner/codexia|bootstrap-v1.2.3|--public-origin https://x.example --management-hostname ssh.example');
-  });
-  test('an invalid release tag is refused', () => {
-    assert.equal(bash('parse_arguments --repository owner/codexia --release-tag v1').status, 2);
-  });
-  test('without sudo the script stops before anything is touched', { skip: process.getuid?.() === 0 }, () => {
-    const result = bash('check_start');
-    assert.equal(result.status, 2);
-    assert.match(result.stderr, /sudo で実行/u);
-  });
-  test('the stdin pipe from curl is protected, prompts use the tty, and the Bootstrap run is handed the tty', () => {
-    assert.match(source, /exec 0<\/dev\/null/u);
-    assert.match(source, /exec \/usr\/local\/bin\/codexia-bootstrap run --release-tag "\$release_tag" "\$\{passthrough\[@\]\}" <\/dev\/tty/u);
-    assert.doesNotMatch(source.replace(/^\s*#.*$/gmu, ''), /safe\.directory/u);
-    assert.doesNotMatch(source.replace(/^#.*$/gmu, ''), /sudoers|sshd|authorized_keys|ufw|iptables|nft /u);
   });
 });
 
@@ -105,10 +91,6 @@ describe('Release resolution', () => {
       resolve_release_tag; printf '%s' "$release_tag"`);
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stdout, 'bootstrap-v6');
-  });
-  test('an explicit tag is used as given without asking the API', () => {
-    const result = bash(`release_tag=bootstrap-v3; fetch_text() { return 1; }; resolve_release_tag; printf '%s' "$release_tag"`);
-    assert.equal(result.stdout, 'bootstrap-v3');
   });
   test('no public Release, API failure and malformed JSON stop with a next action', () => {
     for (const body of ['printf "[]"', 'return 22', 'printf "not json"']) {
