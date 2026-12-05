@@ -3491,7 +3491,7 @@ async function loadProfileRuntimeOptions(profile: string): Promise<Omit<ModuleRu
 async function startServer(options: ApiServerOptions, profileStartup = false): Promise<Server> {
   if (!options.hostDatabase) throw new Error('PostgreSQL host database is required for job history');
   await new JobHistoryStore(options.hostDatabase).recoverInterrupted();
-  if (profileStartup) startupMark('history_recovered');
+  if (profileStartup) startupMark('history_verified');
   const server = createServer(options, profileStartup);
   if (profileStartup) startupMark('server_created');
   const host = process.env.HOST ?? '127.0.0.1';
