@@ -136,8 +136,7 @@ export const seriesUpdate: ActionHandler = async (input, context) => {
   const index = settings.series.findIndex(series => series.id === input.id);
   if (index < 0) throw new TypeError(`Series not found: ${String(input.id)}`);
   const patch = parseRecord(input.patch, 'patch');
-  const previous = settings.series[index];
-  if (!previous) throw new TypeError(`Series not found: ${String(input.id)}`);
+  const previous = settings.series[index] as SeriesRecord;
   const next: SeriesRecord = {
     ...previous,
     name: patch.name !== undefined ? stringValue(patch.name, 'name').trim() : previous.name,
