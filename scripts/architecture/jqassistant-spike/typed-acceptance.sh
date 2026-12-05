@@ -35,6 +35,10 @@ LIKEC4="$ROOT/scripts/architecture/node_modules/.bin/likec4"
 "$LIKEC4" export json --pretty --skip-layout \
   -o "$TMP/likec4.json" "$ROOT/docs/architecture/likec4"
 
+# Root tooling owns the existing Babel TypeScript AST parser. The isolated
+# LikeC4 workspace install intentionally does not populate root dependencies.
+cd "$ROOT"
+corepack pnpm@12.21.0 --filter '@codexia/app...' install --frozen-lockfile
 node --test "$ROOT/scripts/architecture/jqassistant-spike/graph-conformance.test.mjs"
 started=$SECONDS
 node "$ROOT/scripts/architecture/jqassistant-spike/graph-conformance.mjs" \
