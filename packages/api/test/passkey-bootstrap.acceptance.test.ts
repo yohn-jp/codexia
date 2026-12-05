@@ -422,6 +422,7 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
     if (runtime) await runtime.pool.end().catch(() => undefined);
     if (adminPool) {
       await adminPool.query('DROP SCHEMA IF EXISTS codexia_auth CASCADE').catch(() => undefined);
+      await adminPool.query('DROP SCHEMA IF EXISTS codexia_job_history CASCADE').catch(() => undefined);
       if (createdAuthRole) await adminPool.query(`DROP ROLE IF EXISTS ${authRuntimeRole}`).catch(() => undefined);
       await adminPool.end().catch(() => undefined);
     }
@@ -433,6 +434,9 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
   const rolePassword = randomBytes(32).toString('base64url');
   adminPool = new Pool({ connectionString: databaseUrl });
   await adminPool.query('DROP SCHEMA IF EXISTS codexia_auth CASCADE');
+  // The author API uses a stub manuscript store here but a real host job history schema.
+  await adminPool.query('DROP SCHEMA IF EXISTS codexia_job_history CASCADE');
+  await adminPool.query(await readFile(new URL('../../persistence-postgres/migrations/0004-job-history.sql', import.meta.url), 'utf8'));
   const roleExists = await adminPool.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [authRuntimeRole]);
   assert.equal(roleExists.rowCount, 0, 'the dedicated acceptance PostgreSQL cluster must not already use codexia_auth_runtime');
   await adminPool.query(`CREATE ROLE ${authRuntimeRole} LOGIN PASSWORD '${rolePassword}' NOSUPERUSER NOCREATEDB NOCREATEROLE`);
@@ -801,7 +805,7 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
       });
     },
   } as unknown as ApiServerOptions['persistence'];
-  authorApiHostDatabase = new Pool({ connectionString: process.env.CODEXIA_TEST_DATABASE_URL });
+  authorApiHostDatabase = new Pool({ connectionString: process.env.CODEXIA_AUTH_TEST_DATABASE_URL });
   authorApiServer = createApiServer({
     profile: 'core',
     store: testStore,
