@@ -146,8 +146,8 @@ async function main(args) {
   if (args[2] === '--out') {
     const policy = await policyFor(root);
     const out = resolve(args[3]);
-    await mkdir(join(out, 'jqassistant'), { recursive: true });
-    await writeFile(join(out, 'jqassistant/conformance.xml'), renderRules(policy));
+    await mkdir(join(out, 'jqassistant/rules'), { recursive: true });
+    await writeFile(join(out, 'jqassistant/rules/conformance.xml'), renderRules(policy));
     await writeFile(join(out, 'policy.json'), JSON.stringify(policy, null, 2) + '\n');
     console.log(JSON.stringify(policy, null, 2));
     return;
