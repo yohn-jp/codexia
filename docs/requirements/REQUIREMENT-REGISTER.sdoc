@@ -1196,7 +1196,7 @@ TITLE: REQ-EXT-002
 DECISION_STATUS: ACCEPTED
 CONFORMANCE_STATUS: MAPPED_UNVERIFIED
 APPLICABILITY: CURRENT
-DESIGN_OWNER: [Route authorization](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)、[External interfaces](../architecture/EXTERNAL-INTERFACES.sdoc)
+DESIGN_OWNER: [Route authorization](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)、[External interfaces](../architecture/EXTERNAL-INTERFACES.sdoc)、[スタンドアロンMCPのOAuth契約](../architecture/MCP-OAUTH.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/contracts/src/oauth-metadata.ts; packages/api/src/better-auth.ts; modules/mcp/src/http.ts
 VERIFICATION_IDENTIFIERS: packages/contracts/src/oauth-metadata.test.ts
 TEST_IDS: TEST-EXT-002-001
@@ -1208,6 +1208,8 @@ RELATIONS:
   PATH: docs/architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc
 - TYPE: File
   PATH: docs/architecture/EXTERNAL-INTERFACES.sdoc
+- TYPE: File
+  PATH: docs/architecture/MCP-OAUTH.sdoc
 - TYPE: File
   PATH: packages/contracts/src/oauth-metadata.ts
 - TYPE: File
@@ -1221,7 +1223,7 @@ RELATIONS:
 MID: be2e78e6b8d67707146f62d4b4029872
 UID: OBL-REQ-EXT-002-O01
 TITLE: OBL-REQ-EXT-002-O01
-DESIGN_REFERENCE: [Route authorization](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)、[External interfaces](../architecture/EXTERNAL-INTERFACES.sdoc)
+DESIGN_REFERENCE: [Route authorization](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)、[External interfaces](../architecture/EXTERNAL-INTERFACES.sdoc)、[スタンドアロンMCPのOAuth契約](../architecture/MCP-OAUTH.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/contracts/src/oauth-metadata.ts; packages/api/src/better-auth.ts; modules/mcp/src/http.ts
 TEST_IDS: TEST-EXT-002-001
 EXACT_RUN_REFERENCE: NOT_RUN
