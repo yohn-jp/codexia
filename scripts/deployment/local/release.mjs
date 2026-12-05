@@ -42,6 +42,36 @@ export class BootstrapReleaseError extends Error {
 
 const fail = (code, message) => { throw new BootstrapReleaseError(code, message); };
 
+export function repositoryFromTrustedCheckout({ git } = {}) {
+  if (typeof git !== 'function') fail('CHECKOUT_MISMATCH', '認定 checkout の origin を確認する git reader がない');
+  let remote;
+  try { remote = git('remote', 'get-url', 'origin').trim(); } catch { fail('CHECKOUT_MISMATCH', '認定 checkout の origin を確認できない'); }
+  let parsed;
+  try {
+    if (/^git@github\.com:/u.test(remote)) parsed = new URL(`https://github.com/${remote.slice('git@github.com:'.length)}`);
+    else parsed = new URL(remote);
+  } catch { fail('CHECKOUT_MISMATCH', '認定 checkout の GitHub origin が不正'); }
+  const validHttps = parsed.protocol === 'https:' && !parsed.username && !parsed.password;
+  const validSsh = parsed.protocol === 'ssh:' && parsed.username === 'git' && !parsed.password;
+  if ((!validHttps && !validSsh) || parsed.hostname !== 'github.com') {
+    fail('CHECKOUT_MISMATCH', '認定 checkout の origin は資格を含まない GitHub HTTPS/SSH URL である必要がある');
+  }
+  const repository = parsed.pathname.replace(/^\//u, '').replace(/\.git$/u, '');
+  assertRepository(repository, 'CHECKOUT_MISMATCH');
+  return repository;
+}
+
+function requestedTarget(value, checkoutRepository) {
+  if (value !== undefined && !isRecord(value)) fail('RELEASE_IDENTITY_MISMATCH', '配備対象が不正');
+  const repository = value?.repository ?? checkoutRepository;
+  assertRepository(repository, 'RELEASE_IDENTITY_MISMATCH');
+  if (repository !== checkoutRepository) fail('RELEASE_IDENTITY_MISMATCH', '配備対象 repository が認定 checkout の origin と一致しない');
+  const hasRepositoryId = value?.repositoryId !== undefined && value?.repositoryId !== null;
+  const hasOwnerId = value?.ownerId !== undefined && value?.ownerId !== null;
+  if (hasRepositoryId !== hasOwnerId) fail('RELEASE_IDENTITY_MISMATCH', 'repository ID と owner ID は同時に指定する必要がある');
+  return hasRepositoryId ? deploymentTarget({ ...value, repository }) : Object.freeze({ repository, repositoryId: null, ownerId: null });
+}
+
 function exactKeys(value, keys, code, what) {
   if (!isRecord(value) || Object.keys(value).sort().join(',') !== [...keys].sort().join(',')) {
     fail(code, `${what} のキーが仕様と一致しない`);
@@ -212,6 +242,67 @@ export function readReleaseDirectory(directory) {
 
 const sha256Hex = bytes => createHash('sha256').update(bytes).digest('hex');
 
+const allowedAssetHosts = new Set(['github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com']);
+async function readBoundedResponse(response, limit, label) {
+  if (!response.ok) fail('RELEASE_UNAVAILABLE', `${label} の取得に失敗した（HTTP ${response.status}）`);
+  const declared = Number(response.headers.get('content-length') ?? 0);
+  if (declared > limit) fail('RELEASE_FILE_INVALID', `${label} がサイズ上限を超える`);
+  const reader = response.body?.getReader();
+  if (!reader) fail('RELEASE_UNAVAILABLE', `${label} の応答本文がない`);
+  const chunks = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > limit) { await reader.cancel(); fail('RELEASE_FILE_INVALID', `${label} がサイズ上限を超える`); }
+      chunks.push(Buffer.from(value));
+    }
+  } finally { reader.releaseLock(); }
+  return Buffer.concat(chunks, size);
+}
+
+/** Fetches a public immutable GitHub Release without credentials. The signed manifest remains the authority for its bytes. */
+export async function fetchPublicRelease({ repository, tag, fetchImpl = globalThis.fetch, signal = AbortSignal.timeout(600_000) }) {
+  assertRepository(repository);
+  if (typeof fetchImpl !== 'function') fail('RELEASE_UNAVAILABLE', 'HTTPS fetch が利用できない');
+  const metadataUrl = `https://api.github.com/repos/${repository}/releases/tags/${encodeURIComponent(tag)}`;
+  let response;
+  try {
+    response = await fetchImpl(metadataUrl, { headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }, signal });
+  } catch { fail('RELEASE_UNAVAILABLE', '公開 GitHub Release の情報を取得できない'); }
+  const metadataBytes = await readBoundedResponse(response, 1024 * 1024, 'Release 情報');
+  let metadata;
+  try { metadata = JSON.parse(metadataBytes.toString('utf8')); } catch { fail('RELEASE_UNAVAILABLE', 'Release 情報を JSON として解釈できない'); }
+  if (!isRecord(metadata) || metadata.tag_name !== tag || metadata.draft !== false || metadata.prerelease !== false || metadata.immutable !== true) {
+    fail(metadata?.immutable === false ? 'RELEASE_MUTABLE' : 'RELEASE_NOT_FINAL', '対象 tag の immutable な正式 Release を確認できない');
+  }
+  if (!Array.isArray(metadata.assets) || metadata.assets.length < 1 || metadata.assets.length > 32) fail('RELEASE_FILE_INVALID', 'Release の asset 一覧が不正');
+  const files = new Map();
+  for (const asset of metadata.assets) {
+    const name = asset?.name;
+    if (typeof name !== 'string' || !FILE_NAME.test(name) || files.has(name)) fail('RELEASE_FILE_INVALID', 'Release asset 名が不正または重複');
+    const limit = sizeLimit(name);
+    if (!Number.isSafeInteger(asset.size) || asset.size < 0 || asset.size > limit) fail('RELEASE_FILE_INVALID', 'Release asset がサイズ上限を超える');
+    let url;
+    try { url = new URL(asset.browser_download_url); } catch { fail('RELEASE_FILE_INVALID', 'Release asset URL が不正'); }
+    if (url.protocol !== 'https:' || url.hostname !== 'github.com' || !url.pathname.startsWith(`/${repository}/releases/download/${encodeURIComponent(tag)}/`)) {
+      fail('RELEASE_FILE_INVALID', 'Release asset URL が対象リポジトリ・tag に属さない');
+    }
+    let assetResponse;
+    try { assetResponse = await fetchImpl(url, { headers: { Accept: 'application/octet-stream' }, signal }); }
+    catch { fail('RELEASE_UNAVAILABLE', `${name} を公開 Release から取得できない`); }
+    let finalUrl;
+    try { finalUrl = new URL(assetResponse.url || url); } catch { fail('RELEASE_FILE_INVALID', 'Release asset の転送先 URL が不正'); }
+    if (finalUrl.protocol !== 'https:' || !allowedAssetHosts.has(finalUrl.hostname)) fail('RELEASE_FILE_INVALID', 'Release asset が許可されない host へ転送された');
+    const bytes = await readBoundedResponse(assetResponse, limit, name);
+    if (bytes.length !== asset.size) fail('RELEASE_FILE_INVALID', `${name} の取得サイズが GitHub の asset 情報と一致しない`);
+    files.set(name, bytes);
+  }
+  return files;
+}
+
 /** Parses the verifier's JSON and extracts the signed claims. Ambiguity or any missing claim throws. */
 export function parseAttestationClaims(stdout, { repository, signerWorkflow }) {
   let results;
@@ -264,15 +355,7 @@ export function ghAttestationVerifier({ run, repository, signerWorkflow = `${rep
   };
 }
 
-async function callGh(run, args, timeoutMs) {
-  try {
-    return await run('gh', args, { timeoutMs });
-  } catch {
-    fail('RELEASE_UNAVAILABLE', 'gh で Release を取得できない（gh の未導入・未認証・存在しない tag のいずれか）。既取得の Release を source.directory で指定してください');
-  }
-}
-
-async function loadRelease({ source, bound, run, work }) {
+async function loadRelease({ source, bound, run, work, releaseClient }) {
   if (!isRecord(source)) fail('RELEASE_SOURCE_INVALID', 'Release の取得元が指定されていない');
   if (source.directory !== undefined) {
     if (source.tag !== undefined || source.repository !== undefined) fail('RELEASE_SOURCE_INVALID', '取得元は directory か tag のどちらか一方');
@@ -285,23 +368,8 @@ async function loadRelease({ source, bound, run, work }) {
   if (!TAG.test(tag)) fail('RELEASE_SOURCE_INVALID', 'tag の形式が不正');
   if (source.repository !== undefined && source.repository !== bound.repository) fail('RELEASE_SOURCE_INVALID', '取得元リポジトリが対象と一致しない');
 
-  const viewText = await callGh(run, ['release', 'view', tag, '--repo', bound.repository,
-    '--json', 'isDraft,isImmutable,isPrerelease,tagName'], 60_000);
-  let meta;
-  try {
-    meta = JSON.parse(viewText);
-  } catch {
-    fail('RELEASE_UNAVAILABLE', 'gh release view の出力を解釈できない');
-  }
-  if (!isRecord(meta) || meta.tagName !== tag || meta.isImmutable !== true) {
-    fail('RELEASE_MUTABLE', 'Release が不変（immutable）であることを確認できない');
-  }
-  if (meta.isDraft !== false || meta.isPrerelease !== false) fail('RELEASE_NOT_FINAL', 'Draft または prerelease の Release は使わない');
-
-  const downloadDir = path.join(work, 'download');
-  fs.mkdirSync(downloadDir, { mode: 0o700 });
-  await callGh(run, ['release', 'download', tag, '--repo', bound.repository, '--dir', downloadDir], 600_000);
-  return readReleaseDirectory(downloadDir);
+  if (typeof releaseClient !== 'function') return fetchPublicRelease({ repository: bound.repository, tag });
+  return releaseClient({ repository: bound.repository, tag, run, work });
 }
 
 function removeScratch(dir) {
@@ -341,20 +409,25 @@ export function assertCheckoutMatchesRelease({ repositoryRoot, manifest, git }) 
  *   repositoryRoot: string, scratchRoot?: string, run?: Function, signer?: Function, git?: Function
  * }} options
  */
-export async function acquireBootstrapRelease({ source, target, repositoryRoot, scratchRoot = os.tmpdir(), run = defaultRun, signer, git, checkout = true } = {}) {
-  const bound = deploymentTarget(target);
+export async function acquireBootstrapRelease({ source, target, repositoryRoot, scratchRoot = os.tmpdir(), run = defaultRun, signer, git, checkout = true, releaseClient } = {}) {
   assertAbsolute(repositoryRoot, 'repositoryRoot');
   assertAbsolute(scratchRoot, 'scratchRoot');
+  const gitRead = git ?? createGit(repositoryRoot);
+  let bound = requestedTarget(target, repositoryFromTrustedCheckout({ git: gitRead }));
   const work = fs.mkdtempSync(path.join(scratchRoot, 'codexia-bootstrap-release-'));
   fs.chmodSync(work, 0o700);
   const cleanup = removeScratch(work);
   try {
-    const files = await loadRelease({ source, bound, run, work });
+    const files = await loadRelease({ source, bound, run, work, releaseClient });
     const manifestBytes = files.get(BOOTSTRAP_RELEASE_MANIFEST);
     const manifest = parseBootstrapManifest(manifestBytes);
-    if (manifest.repository !== bound.repository || manifest.repositoryId !== bound.repositoryId || manifest.ownerId !== bound.ownerId) {
+    if (manifest.repository !== bound.repository ||
+        (bound.repositoryId !== null && (manifest.repositoryId !== bound.repositoryId || manifest.ownerId !== bound.ownerId))) {
       fail('RELEASE_IDENTITY_MISMATCH', 'Release のリポジトリまたは所有者が対象と一致しない');
     }
+    // Fork identity is learned from the signed manifest only after the trusted checkout selected its canonical repository.
+    // The signature verifier below independently binds those claims to this derived deployment target.
+    bound = deploymentTarget({ repository: bound.repository, repositoryId: manifest.repositoryId, ownerId: manifest.ownerId });
 
     const certificateName = manifest.backend.certificate.name;
     const archiveName = manifest.frontend.archive.name;
@@ -415,7 +488,6 @@ export async function acquireBootstrapRelease({ source, target, repositoryRoot, 
       fail('RELEASE_IDENTITY_MISMATCH', 'Frontend identity が manifest の Full source と一致しない');
     }
 
-    const gitRead = git ?? createGit(repositoryRoot);
     // The candidate Release must match this checkout; a prior Release (the currently installed one) never does, and is used
     // only as the signed identity evidence of the running Backend.
     if (checkout) assertCheckoutMatchesRelease({ repositoryRoot, manifest, git: gitRead });
@@ -443,6 +515,8 @@ export async function acquireBootstrapRelease({ source, target, repositoryRoot, 
       }),
       summary: Object.freeze({
         repository: manifest.repository,
+        repositoryId: bound.repositoryId,
+        ownerId: bound.ownerId,
         sourceSha: manifest.sourceSha,
         mainSha: manifest.mainSha,
         backendImage: manifest.backend.image,

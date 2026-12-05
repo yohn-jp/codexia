@@ -20,13 +20,14 @@ describe('termination through the real main signal path', () => {
   it('ends an approval wait without starting the approved operation', async () => {
     let seen;
     const pending = new Promise(resolve => { seen = resolve; });
-    const r = rig({ approver: request => { seen(request.id); return new Promise(() => {}); } });
+    const r = rig({ holds: [], approver: request => { seen(request.id); return new Promise(() => {}); } });
     try {
+      r.release('login');
       const done = r.start();
-      assert.equal(await pending, 'cf-login');
+      assert.equal(await pending, 'cf-token:observation');
       process.emit('SIGTERM');
       r.assertShutdown(await done);
-      assert.equal(r.events().some(event => event.startsWith('login-start')), false, 'Device Flow was never started');
+      assert.equal(r.events().some(event => event.startsWith('create-start')), false, 'token creation was never started');
     } finally { r.cleanup(); }
   });
 

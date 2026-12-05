@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { assertStateCredentials } from '../engine/tofu.mjs';
 import { observeLifecycleHost } from '../engine/host-observation.mjs';
 import { hostLockHeldHere } from '../engine/lock.mjs';
+import { redactText } from './diagnostics.mjs';
 import { authSchemaFingerprint, CODEXIA_AUTH_SCHEMA } from '../../../packages/api/src/auth-schema.ts';
 
 export const SAFE_PATH = '/usr/local/bin:/usr/bin:/bin';
@@ -80,14 +81,19 @@ function parseOsRelease(text) {
 /** Reads the environment and returns `[{id, status, detail, remedy}]`. Status is OK, MISSING or UNKNOWN. */
 export async function checkEnvironment({
   repositoryRoot, serviceHome, stateDirectory, socketDirectory,
-  run = (file, args) => runCommand(file, args),
+  run = runCommand,
   fs: files = defaultFs(),
   os: host = defaultOs(),
 } = {}) {
   assert.ok(path.isAbsolute(repositoryRoot ?? ''), 'repositoryRoot must be absolute');
   const checks = [];
   const add = (id, status, detail, remedy = '') => checks.push({ id, status, detail, remedy });
-  const unknownError = (id, error, remedy) => add(id, 'UNKNOWN', `確認できませんでした: ${error.message}`, remedy);
+  const unknownError = (id, error, remedy) => add(id, 'UNKNOWN', `確認できませんでした: ${redactText(error.message)}`, remedy);
+  const probe = (file, args) => run(file, args, { env: { PATH: SAFE_PATH, HOME: serviceHome, LANG: 'C.UTF-8' }, cwd: repositoryRoot });
+  const failedProbe = (tool, { code, signal, stderr }) => {
+    const cause = redactText(stderr, 240);
+    return `${tool} --version: ${signal ? `signal ${signal}` : `終了コード ${code}`}${cause ? `。観測: ${cause}` : '。原因は未確認'}`;
+  };
 
   // 1. Not root: the Codexia runtime never runs as root permanently.
   try {
@@ -140,9 +146,9 @@ export async function checkEnvironment({
   for (const tool of REQUIRED_TOOLS) {
     const id = `tool.${tool}`;
     try {
-      const result = await run(tool, ['--version']);
-      if (result.code === 0) add(id, 'OK', result.stdout.split('\n')[0].trim() || `${tool} が利用できます。`);
-      else add(id, 'UNKNOWN', `${tool} --version が終了コード ${result.code} を返しました。`, `${tool} の導入状態を確認してください。`);
+      const result = await probe(tool, ['--version']);
+      if (result.code === 0) add(id, 'OK', redactText(result.stdout.split('\n')[0]) || `${tool} が利用できます。`);
+      else add(id, 'UNKNOWN', failedProbe(tool, result), `${tool} の導入状態を確認してください。`);
     } catch (error) {
       if (error?.code === 'ENOENT') add(id, 'MISSING', `${tool} が見つかりません。`, PREPARE_HOST_REMEDY);
       else unknownError(id, error, `${tool} の導入状態を確認してください。`);
@@ -151,9 +157,9 @@ export async function checkEnvironment({
   for (const tool of R4_PROVIDED_TOOLS) {
     const id = `tool.${tool}`;
     try {
-      const result = await run(tool, ['--version']);
-      if (result.code === 0) add(id, 'OK', result.stdout.split('\n')[0].trim() || `${tool} が利用できます。`);
-      else add(id, 'UNKNOWN', `${tool} --version が終了コード ${result.code} を返しました。`, `${tool} の導入状態を確認してください。`);
+      const result = await probe(tool, ['--version']);
+      if (result.code === 0) add(id, 'OK', redactText(result.stdout.split('\n')[0]) || `${tool} が利用できます。`);
+      else add(id, 'UNKNOWN', failedProbe(tool, result), `${tool} の導入状態を確認してください。`);
     } catch (error) {
       if (error?.code === 'ENOENT') add(id, 'PENDING', `${tool} は未導入です（R4 の host 段階が導入・検証します）。`);
       else unknownError(id, error, `${tool} の導入状態を確認してください。`);
@@ -162,7 +168,7 @@ export async function checkEnvironment({
 
   // The R4 privilege lease is granted only at the admitted Ansible port, never during diagnosis or planning.
   try {
-    const result = await run('sudo', ['-n', '-k', '-u', 'root', '--', '/usr/bin/true']);
+    const result = await probe('sudo', ['-n', '-k', '-u', 'root', '--', '/usr/bin/true']);
     if (result.code === 0) add('privilege.become', 'MISSING', '包括 sudo 権限が残存しています。', '運用者が sudoers を独立確認し、不要な包括権限を撤去する');
     else if (result.code === 1) add('privilege.become', 'OK', '包括 sudo 権限なし。R4 の特権処理の直前だけ運用者が承認する。');
     else add('privilege.become', 'UNKNOWN', 'sudo の状態を確認できません。', PREPARE_HOST_REMEDY);
@@ -309,7 +315,7 @@ export function serviceIdentity({
   assert.ok(info.username === 'codexia', `実行ユーザーはサービスアカウント codexia である必要がある（現在 ${info.username}）`);
   assert.ok(info.uid === contract.serviceUid && info.gid === contract.serviceGid, 'uid/gid が deploy/product-contract.json のサービスアカウントと一致しない');
   assert.ok(typeof group === 'string' && /^[a-z_][a-z0-9_-]{0,31}$/u.test(group), 'サービスアカウントの主グループ名を特定できない');
-  assert.equal(info.homedir, `/home/${info.username}`, 'サービスアカウントのホームが /home/codexia ではない');
+  assert.ok(path.isAbsolute(info.homedir), 'サービスアカウントのホームを絶対パスで特定できない');
   return { serviceUser: info.username, serviceGroup: group, serviceUid: info.uid, serviceGid: info.gid, serviceHome: info.homedir };
 }
 

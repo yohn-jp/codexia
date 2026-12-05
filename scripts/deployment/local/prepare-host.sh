@@ -155,6 +155,7 @@ install_checkout() {
   sudo -u "$SERVICE_USER" -H env PATH=/usr/local/bin:/usr/bin:/bin COREPACK_HOME="$SERVICE_HOME/.cache/corepack" \
     bash -c 'cd "$1" && corepack "pnpm@$2" --filter "$3" --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts' _ "$target" "$(pin pnpm.version)" "$filter"
   [[ -z "$(sudo -u "$SERVICE_USER" -H git -C "$target" status --porcelain --untracked-files=all)" ]] || die "依存導入後にチェックアウトが汚れた（node_modules以外）"
+  ln -sfn "$target/scripts/deployment/local/bootstrap-launcher.sh" /usr/local/bin/codexia-bootstrap
   # The user manager (/run/user/<uid>, a tmpfs) is needed for XDG_RUNTIME_DIR; R4 enables the same linger idempotently.
   loginctl enable-linger "$SERVICE_USER"
 }
@@ -195,8 +196,7 @@ main() {
   install_checkout
   cat <<EOF
 準備完了。次は運用者のSSHセッションから、サービスアカウントでBootstrapを起動する（read-only確認）:
-  sudo -u $SERVICE_USER -H env XDG_RUNTIME_DIR=/run/user/$SERVICE_ID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$SERVICE_ID/bus PATH=/usr/local/bin:/usr/bin:/bin \\
-    node $SERVICE_HOME/codexia/scripts/deployment/local/bootstrap.mjs doctor
+  sudo -u $SERVICE_USER -H /usr/local/bin/codexia-bootstrap doctor
 EOF
 }
 
