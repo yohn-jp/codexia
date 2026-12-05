@@ -781,3 +781,50 @@ test('active Python installers share the pinned environment recipe and retain th
   assert.ok(plan.tasks.includes('requirements-trace'));
   assert.equal(plan.full_model_oci, true);
 });
+
+test('all workflow checkouts obey the canonical acquisition and history-exception policy', () => {
+  const directory = new URL('../../../.github/workflows/', import.meta.url);
+  let count = 0;
+  for (const file of readdirSync(directory).filter(name => name.endsWith('.yml'))) {
+    const source = readFileSync(new URL(file, directory), 'utf8');
+    const definition = parse(source);
+    for (const [jobName, job] of Object.entries(definition.jobs ?? {})) {
+      for (const step of job.steps ?? []) {
+        if (!String(step.uses ?? '').startsWith('actions/checkout@')) continue;
+        count++;
+        assert.equal(step.with?.['persist-credentials'], false, file + '/' + jobName + ' must not persist credentials');
+        assert.notEqual(step.with?.['allow-unsafe-pr-checkout'], true, file + '/' + jobName + ' cannot opt in to unsafe PR checkout');
+        assert.ok(!step.with?.filter || !step.with?.['sparse-checkout'],
+          file + '/' + jobName + ' cannot combine conflicting action-level blob filters and sparse checkout');
+        const depth = step.with?.['fetch-depth'];
+        assert.ok(depth === undefined || [0, 1, 2].includes(depth) ||
+          (typeof depth === 'string' && /^\$\{\{[\s\S]+\}\}$/u.test(depth)),
+        file + '/' + jobName + ' uses an undocumented fetch-depth');
+      }
+    }
+    for (const line of source.split('\n')) {
+      if (/^\s*fetch-depth:\s*(?:0\b|\$\{\{.*['"]0['"].*\}\})/u.test(line)) {
+        assert.match(line, /# checkout-history: \S/u, file + ' must justify every full-history checkout');
+      }
+    }
+  }
+  assert.ok(count > 0, 'Expected workflow checkout inventory');
+
+  const audit = parse(readFileSync(new URL('repository-audit.yml', directory), 'utf8'));
+  const verify = parse(readFileSync(new URL('verify.yml', directory), 'utf8'));
+  for (const job of ['architecture', 'specification', 'pack']) {
+    assert.equal(audit.jobs[job].steps.find(step => step.uses?.startsWith('actions/checkout@')).with['fetch-depth'],
+      1, 'History-free Pages producer must use shallow checkout: ' + job);
+  }
+  assert.equal(verify.jobs.biome.steps.find(step => step.uses?.startsWith('actions/checkout@')).with['fetch-depth'],
+    1, 'History-free Biome must use shallow checkout');
+  for (const job of ['audit', 'reference']) {
+    assert.equal(audit.jobs[job].steps.find(step => step.uses?.startsWith('actions/checkout@')).with['fetch-depth'],
+      0, 'Historical Pages proof must retain full history: ' + job);
+  }
+  for (const job of ['plan', 'certification']) {
+    const checkout = verify.jobs[job].steps.find(step => step.uses?.startsWith('actions/checkout@'));
+    assert.equal(checkout.with['fetch-depth'], 0);
+    assert.equal(checkout.with['sparse-checkout'], 'scripts');
+  }
+});
