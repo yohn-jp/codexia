@@ -262,6 +262,10 @@ CREATE SCHEMA codexia_activity;
 CREATE SCHEMA codexia_speaker_state;
 CREATE TABLE codexia_job_history.s3_fixture_job (id text PRIMARY KEY, status text NOT NULL);
 INSERT INTO codexia_job_history.s3_fixture_job VALUES ('fixture-job-1', 'done');
+CREATE TABLE codexia_activity.s3_fixture_cursor (device text PRIMARY KEY, position integer NOT NULL);
+INSERT INTO codexia_activity.s3_fixture_cursor VALUES ('fixture-device', 17);
+CREATE TABLE codexia_speaker_state.s3_fixture_evaluation (id text PRIMARY KEY, score integer NOT NULL);
+INSERT INTO codexia_speaker_state.s3_fixture_evaluation VALUES ('fixture-evaluation', 42);
 SQL
 fi
 
@@ -392,6 +396,18 @@ case "$operation" in
     name="$(map_container "$1")"
     shift
     docker exec "${exec_args[@]}" "$name" "$@"
+    if [[ "$name" == codexia-restore-drill-* && "$1" == pg_restore ]]; then
+      [[ "$(docker inspect --format '{{.HostConfig.NetworkMode}}' "$name")" == none ]]
+      docker exec -i "$name" psql -X -qAt -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d codexia \
+        >"${CODEXIA_FIXTURE_RESTORED_ROWS:?}" <<'SQL'
+SELECT current_setting('server_version_num')::int / 10000;
+SELECT count(*) FROM public.s3_fixture_manuscript WHERE length(body) = 4096;
+SELECT owner_ref FROM codexia_auth.s3_fixture_session WHERE session_id = 'fixture-session-1';
+SELECT status FROM codexia_job_history.s3_fixture_job WHERE id = 'fixture-job-1';
+SELECT position FROM codexia_activity.s3_fixture_cursor WHERE device = 'fixture-device';
+SELECT score FROM codexia_speaker_state.s3_fixture_evaluation WHERE id = 'fixture-evaluation';
+SQL
+    fi
     ;;
   inspect)
     args=()
@@ -458,7 +474,7 @@ if ! PATH="$work/shims:$age_dir:$PATH" bash "$backup_script" backup-locked \
   "$work/artifacts" "$recipient" --approved --lock-file "$lock_file" --lock-fd 9 9>&9 \
   >"$work/backup.log" 2>&1; then
   cat "$work/backup.log" >&2
-  die 'Canonical backup.sh could not produce a v2 fixture artifact'
+  die 'Canonical backup.sh could not produce a v3 fixture artifact'
 fi
 flock --unlock 9
 exec 9>&-
@@ -533,6 +549,24 @@ try:
         'receiptMode': '0600', 'wrongBucketRejected': True, 'wrongPrefixRejected': True,
     }
     if full_lane:
+        receipt_file = pathlib.Path(receipt_path)
+        bad_receipt = receipt_file.with_name(f'{backup_id}-mismatched.json')
+        bad_receipt.write_text(json.dumps({**receipt, 'markerSha256': '0' * 64}))
+        bad_receipt.chmod(0o600)
+        rejected_output = pathlib.Path(download_dir) / 'receipt-rejected'
+        rejected_output.mkdir(mode=0o700)
+        try:
+            transfer.download_artifact(
+                backup_id=backup_id, receipt_path=bad_receipt, output_dir=rejected_output,
+            )
+        except s3_transfer.TransferError as error:
+            if 'S3 commit marker differs from the external receipt' not in str(error):
+                raise
+            if any(rejected_output.iterdir()):
+                raise s3_transfer.TransferError('Mismatched external receipt published recovery input')
+        else:
+            raise s3_transfer.TransferError('Download accepted a mismatched external receipt')
+        evidence['mismatchedReceiptRejected'] = True
         if object_record['size'] <= profile['multipartThresholdBytes']:
             raise s3_transfer.TransferError('Fixture database dump did not exercise multipart upload')
         head = client.head_object(Bucket=profile['bucket'], Key=object_record['key'])
@@ -599,6 +633,14 @@ if [[ "$transfer_only" == true ]]; then
   printf '%s\n' 'AWS S3: NOT_RUN (no AWS sandbox or credentials were provisioned).'
   exit 0
 fi
+# The recovery lane has only the downloaded ciphertext and the external identity.
+docker rm -f "$source_db" >/dev/null
+docker volume rm "$database_volume" >/dev/null
+rm -- "$artifact/database.dump.age" "$artifact/manifest.age" "$artifact/SHA256SUMS"
+export CODEXIA_FIXTURE_RESTORED_ROWS="$work/restored-rows"
+mapfile -t manifest_fields < <("$age_dir/age" -d -i "$identity" "$restored_artifact/manifest.age")
+[[ "${#manifest_fields[@]}" == 2 && "${manifest_fields[0]}" == codexia-backup/v3 &&
+   "${manifest_fields[1]}" =~ ^[a-f0-9]{64}$ ]] || die 'Downloaded manifest is not canonical v3'
 if ! PATH="$work/shims:$age_dir:$PATH" bash "$backup_script" drill \
   "$restored_artifact" "$identity" --approved >"$work/restore.log" 2>&1; then
   cat "$work/restore.log" >&2
@@ -609,6 +651,12 @@ grep -F 'Isolated restore verified: database fingerprint matches' "$work/restore
 grep -F "Verified checksum manifest sha256: $artifact_hash" "$work/restore.log" >/dev/null ||
   die 'Restore drill did not report the original checksum manifest digest'
 
-printf 'S3 fixture verified: Silo transfer, pinned Boto3, age v2, PostgreSQL 17, multipart, receipt, and isolated restore.\n'
-printf 'Source identity: %s\nBackup ID: %s\nSHA256SUMS: %s\n' "$source_identity" "$backup_id" "$artifact_hash"
+grep -Fxq "Verified database logical sha256: ${manifest_fields[1]}" "$work/restore.log" ||
+  die 'Restore drill did not verify the logical digest in the v3 manifest'
+printf '%s\n' 17 4096 synthetic-owner done 17 42 | cmp - "$CODEXIA_FIXTURE_RESTORED_ROWS" ||
+  die 'Loopback SQL observations differ from the expected isolated PostgreSQL 17 fixture state'
+
+printf 'S3 fixture verified: Silo transfer, pinned Boto3, age-encrypted v3, PostgreSQL 17, multipart, receipt, and isolated restore.\n'
+printf 'Source identity: %s\nBackup ID: %s\nSHA256SUMS: %s\nLogical database SHA-256: %s\n' \
+  "$source_identity" "$backup_id" "$artifact_hash" "${manifest_fields[1]}"
 printf '%s\n' 'AWS S3: NOT_RUN (no AWS sandbox or credentials were provisioned).'
