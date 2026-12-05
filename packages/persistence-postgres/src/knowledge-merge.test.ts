@@ -32,28 +32,28 @@ test('Knowledge merge plan loads bounded inventories in order and hashes the pub
   const target = { ...source, id: targetId, name: 'Target', status: 'confirmed' } as KnowledgeNode;
   const calls: string[] = [];
   const reader = {
-    getProject: async id => {
+    getProject: async (id: ProjectId) => {
       calls.push('project');
       assert.equal(id, projectId);
       return { version: 7 };
     },
-    getKnowledgeNode: async (_project, id) => {
+    getKnowledgeNode: async (_project: ProjectId, id: KnowledgeNodeId) => {
       calls.push(id === sourceId ? 'source' : 'target');
       return id === sourceId ? source : target;
     },
-    listKnowledgeAliases: async (_project, id, limit) => {
+    listKnowledgeAliases: async (_project: ProjectId, id: KnowledgeNodeId, limit?: number) => {
       calls.push(id === sourceId ? `source-aliases:${limit}` : `target-aliases:${limit}`);
       return [];
     },
-    listKnowledgeRelations: async (_project, id, limit) => {
+    listKnowledgeRelations: async (_project: ProjectId, id: KnowledgeNodeId, limit?: number) => {
       calls.push(id === sourceId ? `source-relations:${limit}` : `target-relations:${limit}`);
       return [];
     },
-    listNodeMentions: async (_project, id, limit) => {
+    listNodeMentions: async (_project: ProjectId, id: KnowledgeNodeId, limit?: number) => {
       calls.push(id === sourceId ? `source-mentions:${limit}` : `target-mentions:${limit}`);
       return [];
     },
-    listAssertions: async (_project, limit) => {
+    listAssertions: async (_project: ProjectId, limit?: number) => {
       calls.push(`assertions:${limit}`);
       return [];
     },
@@ -90,10 +90,7 @@ test('Knowledge merge plan loads bounded inventories in order and hashes the pub
   assert.equal(previewDigest, createHash('sha256').update(JSON.stringify(inventory)).digest('hex'));
 });
 
-test('Knowledge merge conflicts preserve the established order and treat null and empty alias scopes as equal', async () => {
-  const projectId = 'project-1';
-  const sourceId = 'node-source';
-  const targetId = 'node-target';
+function makeConflictReader(projectId: string, sourceId: string, targetId: string): PersistenceReader {
   const source = {
     id: sourceId,
     projectId,
@@ -114,73 +111,94 @@ test('Knowledge merge conflicts preserve the established order and treat null an
     attributes: { role: 'editor' },
     status: 'proposed',
   } as unknown as KnowledgeNode;
-  const sourceAliases = Array.from(
-    { length: 1_000 },
-    (_, index) =>
-      ({
-        id: `source-alias-${index}`,
-        normalized: index === 0 ? 'shared' : `source-${index}`,
-        scope: null,
-        status: 'confirmed',
-      }) as unknown as KnowledgeAlias,
-  );
-  const targetAliases = Array.from(
-    { length: 1_000 },
-    (_, index) =>
-      ({
-        id: index === 0 ? 'retired-alias' : `target-alias-${index}`,
-        normalized: index === 0 ? 'shared' : `target-${index}`,
-        scope: index === 0 ? '' : null,
-        status: index === 0 ? 'retired' : 'proposed',
-      }) as unknown as KnowledgeAlias,
-  );
-  const sourceRelations = Array.from(
-    { length: 1_000 },
-    (_, index) =>
-      ({
-        id: `source-relation-${index}`,
-        sourceId: index === 0 ? sourceId : `other-source-${index}`,
-        targetId,
-        type: index === 0 ? 'knows' : `retired-${index}`,
-        status: index === 0 ? 'confirmed' : 'retired',
-      }) as unknown as KnowledgeRelation,
-  );
-  const targetRelations = Array.from(
-    { length: 1_000 },
-    (_, index) =>
-      ({
-        id: index === 0 ? 'duplicate-relation' : `target-relation-${index}`,
-        sourceId: targetId,
-        targetId,
-        type: index === 0 ? 'knows' : `retired-${index}`,
-        status: index === 0 ? 'confirmed' : 'retired',
-      }) as unknown as KnowledgeRelation,
-  );
-  const sourceMentions = Array.from(
-    { length: 500 },
-    (_, index) =>
-      ({ evidenceId: index === 0 ? 'shared-evidence' : `source-evidence-${index}`, status: 'proposed' }) as unknown as MentionLink,
-  );
+  const sourceAliases = [
+    { id: 'source-alias-0', normalized: 'shared', scope: null, status: 'confirmed' },
+    ...Array.from({ length: 999 }, (_, index) => ({
+      id: `source-alias-${index + 1}`,
+      normalized: `source-${index + 1}`,
+      scope: null,
+      status: 'confirmed',
+    })),
+  ] as unknown as KnowledgeAlias[];
+  const targetAliases = [
+    { id: 'retired-alias', normalized: 'shared', scope: '', status: 'retired' },
+    ...Array.from({ length: 999 }, (_, index) => ({
+      id: `target-alias-${index + 1}`,
+      normalized: `target-${index + 1}`,
+      scope: null,
+      status: 'proposed',
+    })),
+  ] as unknown as KnowledgeAlias[];
+  const sourceRelations = [
+    { id: 'source-relation-0', sourceId, targetId, type: 'knows', status: 'confirmed' },
+    ...Array.from({ length: 999 }, (_, index) => ({
+      id: `source-relation-${index + 1}`,
+      sourceId: `other-source-${index + 1}`,
+      targetId,
+      type: `retired-${index + 1}`,
+      status: 'retired',
+    })),
+  ] as unknown as KnowledgeRelation[];
+  const targetRelations = [
+    { id: 'duplicate-relation', sourceId: targetId, targetId, type: 'knows', status: 'confirmed' },
+    ...Array.from({ length: 999 }, (_, index) => ({
+      id: `target-relation-${index + 1}`,
+      sourceId: targetId,
+      targetId,
+      type: `retired-${index + 1}`,
+      status: 'retired',
+    })),
+  ] as unknown as KnowledgeRelation[];
+  const sourceMentions = [
+    { evidenceId: 'shared-evidence', status: 'proposed' },
+    ...Array.from({ length: 499 }, (_, index) => ({ evidenceId: `source-evidence-${index}`, status: 'proposed' })),
+  ] as unknown as MentionLink[];
   const targetMentions = [{ evidenceId: 'shared-evidence', status: 'confirmed' }] as unknown as MentionLink[];
-  const allAssertions = Array.from(
-    { length: 1_000 },
-    (_, index) =>
-      ({
-        id: index === 0 ? 'unsupported-assertion' : `assertion-${index}`,
-        proposition: index === 0 ? { nodeId: sourceId, nested: { nodeId: sourceId } } : { nodeId: `other-${index}` },
-        narrativeTime: {},
-        perspective: 'other-perspective',
-      }) as unknown as Assertion,
-  );
-  const reader = {
-    getProject: async () => ({ version: 7 }),
-    getKnowledgeNode: async (_project, id) => (id === sourceId ? source : target),
-    listKnowledgeAliases: async (_project, id) => (id === sourceId ? sourceAliases : targetAliases),
-    listKnowledgeRelations: async (_project, id) => (id === sourceId ? sourceRelations : targetRelations),
-    listNodeMentions: async (_project, id) => (id === sourceId ? sourceMentions : targetMentions),
-    listAssertions: async () => allAssertions,
+  const allAssertions = [
+    {
+      id: 'unsupported-assertion',
+      proposition: { nodeId: sourceId, nested: { nodeId: sourceId } },
+      narrativeTime: {},
+      perspective: 'other-perspective',
+    },
+    ...Array.from({ length: 999 }, (_, index) => ({
+      id: `assertion-${index}`,
+      proposition: { nodeId: `other-${index}` },
+      narrativeTime: {},
+      perspective: 'other-perspective',
+    })),
+  ] as unknown as Assertion[];
+  const nodes = new Map([
+    [sourceId, source],
+    [targetId, target],
+  ]);
+  const aliases = new Map([
+    [sourceId, sourceAliases],
+    [targetId, targetAliases],
+  ]);
+  const relations = new Map([
+    [sourceId, sourceRelations],
+    [targetId, targetRelations],
+  ]);
+  const mentions = new Map([
+    [sourceId, sourceMentions],
+    [targetId, targetMentions],
+  ]);
+  return {
+    getProject: async (_project: ProjectId) => ({ version: 7 }),
+    getKnowledgeNode: async (_project: ProjectId, id: KnowledgeNodeId) => nodes.get(id),
+    listKnowledgeAliases: async (_project: ProjectId, id: KnowledgeNodeId) => aliases.get(id) ?? [],
+    listKnowledgeRelations: async (_project: ProjectId, id: KnowledgeNodeId) => relations.get(id) ?? [],
+    listNodeMentions: async (_project: ProjectId, id: KnowledgeNodeId) => mentions.get(id) ?? [],
+    listAssertions: async (_project: ProjectId) => allAssertions,
   } as unknown as PersistenceReader;
+}
 
+test('Knowledge merge conflicts preserve the established order and treat null and empty alias scopes as equal', async () => {
+  const projectId = 'project-1';
+  const sourceId = 'node-source';
+  const targetId = 'node-target';
+  const reader = makeConflictReader(projectId, sourceId, targetId);
   const plan = await planKnowledgeMerge(reader, projectId as ProjectId, sourceId as KnowledgeNodeId, targetId as KnowledgeNodeId);
   assert.deepEqual(plan.conflicts, [
     'Retired target alias requires author resolution: retired-alias',
