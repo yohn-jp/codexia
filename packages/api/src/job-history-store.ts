@@ -130,7 +130,7 @@ export class JobHistoryStore {
         throw new JobHistoryError('job_identity_conflict', 'A worker job ID was reused for another owner, project, or task');
       }
       if (current && isFinalStatus(current.job.status)) {
-        if (JSON.stringify(current.job) !== JSON.stringify(job)) {
+        if (!sameJson(current.job, job)) {
           throw new JobHistoryError('job_lifecycle_conflict', 'A terminal worker job lifecycle cannot be changed');
         }
         return jobEvent(current.job);
@@ -194,10 +194,6 @@ export class JobHistoryStore {
       pruneJobs(next.jobs);
       if (next.jobs.length > MAX_RETAINED_JOBS)
         throw new JobHistoryError('job_history_full', 'Host job history cannot retain another domain job');
-      const domainReservations = next.jobs.filter(entry => entry.kind === 'domain' && !isFinalStatus(entry.job.status)).length;
-      if (Buffer.byteLength(JSON.stringify(next), 'utf8') + domainReservations * (MAX_RESULT_BYTES + 4096) > MAX_STATE_BYTES) {
-        throw new JobHistoryError('job_history_full', 'Host job history has no reserved space for another domain result');
-      }
       await this.persist(next);
       this.state = next;
       return jobEvent(job);
@@ -261,7 +257,7 @@ export class JobHistoryStore {
       if (!current || current.kind !== 'domain') throw new JobHistoryError('job_not_found', 'Domain job was not registered');
       if (isFinalStatus(current.job.status)) {
         const expected = domainResultJob(current.job, result);
-        if (JSON.stringify(expected) !== JSON.stringify(current.job))
+        if (!sameJson(expected, current.job))
           throw new JobHistoryError('job_lifecycle_conflict', 'A terminal domain job result cannot be changed');
         return jobEvent(current.job);
       }
@@ -406,6 +402,13 @@ export class JobHistoryStore {
   }
 
   private async persist(next: PersistedState): Promise<void> {
+    // Every write path (worker records, domain begin/progress/finish, notifications, recovery) keeps the whole
+    // state plus the reserved result space of each unfinished domain job inside the 32 MiB bound. The check runs
+    // in the same serialized transaction as the write, so a rejection leaves every row unchanged.
+    const reservations = next.jobs.filter(entry => entry.kind === 'domain' && !isFinalStatus(entry.job.status)).length;
+    if (Buffer.byteLength(JSON.stringify(next), 'utf8') + reservations * (MAX_RESULT_BYTES + 4096) > MAX_STATE_BYTES) {
+      throw new JobHistoryError('job_history_full', 'Host job history has no reserved space for this change');
+    }
     const client = this.requireClient();
     const before = new Map(this.state.jobs.map(entry => [entry.job.id, JSON.stringify(entry)]));
     const keep = next.jobs.map(entry => entry.job.id);
@@ -818,11 +821,45 @@ function boundedJson(value: unknown): unknown {
     historyCorrupt();
   }
   if (encoded === undefined || Buffer.byteLength(encoded, 'utf8') > MAX_RESULT_BYTES) historyCorrupt();
+  let parsed: unknown;
   try {
-    return JSON.parse(encoded) as unknown;
+    parsed = JSON.parse(encoded) as unknown;
   } catch {
     historyCorrupt();
   }
+  // The table CHECK measures octet_length(result::text), which is the spaced JSONB text form.
+  if (jsonbTextBytes(parsed) > MAX_RESULT_BYTES) historyCorrupt();
+  return parsed;
+}
+
+/** Byte length of the value in PostgreSQL's JSONB text form (a space follows every structural ':' and ','). */
+function jsonbTextBytes(value: unknown): number {
+  const compact = Buffer.byteLength(JSON.stringify(value) ?? 'null', 'utf8');
+  const separators = (node: unknown): number => {
+    if (Array.isArray(node)) return Math.max(0, node.length - 1) + node.reduce<number>((sum, item) => sum + separators(item), 0);
+    if (isRecord(node)) {
+      const values = Object.values(node);
+      return values.length * 2 - (values.length > 0 ? 1 : 0) + values.reduce<number>((sum, item) => sum + separators(item), 0);
+    }
+    return 0;
+  };
+  return compact + separators(value);
+}
+
+/** Key-order independent structural equality: JSONB does not preserve object key order. */
+function sameJson(left: unknown, right: unknown): boolean {
+  return canonicalJson(left) === canonicalJson(right);
+}
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (isRecord(value)) {
+    return `{${Object.keys(value)
+      .sort()
+      .map(key => `${JSON.stringify(key)}:${canonicalJson(value[key])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
 }
 
 function isProjectId(value: unknown): value is string {

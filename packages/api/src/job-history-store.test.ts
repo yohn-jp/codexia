@@ -175,4 +175,102 @@ describe('PostgreSQL job history', () => {
       ),
     );
   });
+
+  it('accepts a resent terminal result whose object keys JSONB reordered, from another store, without a second notification', async () => {
+    const store = new JobHistoryStore(pool);
+    const result = { zz: 1, a: 2, nested: { yy: [{ k2: 1, k1: { z: true, bb: null } }], b: 'x' }, list: [3, { q: 1, p: 2 }] };
+    await store.beginDomainJob({ id: 'k-1', type: 'speaker-eval', projectId: SNAPSHOT_PROJECT });
+    const first = await store.finishDomainJob('k-1', success(result));
+    const other = new JobHistoryStore(pool);
+    assert.deepEqual(await other.finishDomainJob('k-1', success(result)), first, 'identical content in the original key order is a resend');
+    await assert.rejects(
+      other.finishDomainJob('k-1', success({ ...result, a: 3 })),
+      (error: unknown) => error instanceof JobHistoryError && error.code === 'job_lifecycle_conflict',
+    );
+    assert.equal((await pool.query('SELECT count(*)::int AS n FROM codexia_job_history.inbox')).rows[0].n, 1);
+  });
+
+  it('measures the 8 MiB result bound in the stored JSONB text, rejecting before the database CHECK', async () => {
+    const store = new JobHistoryStore(pool);
+    await store.beginDomainJob({ id: 'r-1', type: 'speaker-eval', projectId: SNAPSHOT_PROJECT });
+    await store.markDomainJobRunning('r-1');
+    // Compact JSON is about 2N bytes, the JSONB text about 3N: this passes the compact bound only.
+    await assert.rejects(
+      store.finishDomainJob('r-1', success(new Array(2_900_000).fill(1))),
+      (error: unknown) => error instanceof JobHistoryError && error.code !== 'job_history_unavailable',
+    );
+    assert.equal((await store.getJob('r-1'))?.status, 'running', 'a rejected result leaves the job unfinished');
+    assert.equal((await store.finishDomainJob('r-1', success(new Array(2_700_000).fill(1)))).type, 'job-status');
+  });
+
+  it('keeps the 32 MiB bound and every reserved result space across begin, finish and other registrations', async () => {
+    const filler = (id: string, bytes: number) =>
+      pool.query(
+        `INSERT INTO codexia_job_history.job (id, kind, owner_key, project_key, type, status, progress, result, created_at, updated_at, finished_at)
+         VALUES ($1,'domain',$2,$2,'speaker-eval','done',1,jsonb_build_object('x', repeat('a', $3::int)),now(),now(),now())`,
+        [id, 'a'.repeat(64), bytes],
+      );
+    await filler('f-1', 7_000_000);
+    await filler('f-2', 7_000_000);
+    const store = new JobHistoryStore(pool);
+    await store.beginDomainJob({ id: 'a-1', type: 'speaker-eval', projectId: SNAPSHOT_PROJECT });
+    await store.beginDomainJob({ id: 'b-1', type: 'speaker-eval', projectId: SNAPSHOT_PROJECT });
+    const rows = async () => (await pool.query('SELECT id, status FROM codexia_job_history.job ORDER BY id')).rows;
+    const before = await rows();
+    // 14 MB retained + three reserved 8 MiB results exceeds 32 MiB: a third registration is refused unchanged.
+    await assert.rejects(
+      new JobHistoryStore(pool).beginDomainJob({ id: 'c-1', type: 'speaker-eval', projectId: SNAPSHOT_PROJECT }),
+      (error: unknown) => error instanceof JobHistoryError && error.code === 'job_history_full',
+    );
+    assert.deepEqual(await rows(), before);
+    // Finishing one job turns its reservation into its real result; the other reservation still holds.
+    await store.finishDomainJob('a-1', success({ big: 'a'.repeat(7_500_000) }));
+    await assert.rejects(
+      store.beginDomainJob({ id: 'c-2', type: 'speaker-eval', projectId: SNAPSHOT_PROJECT }),
+      (error: unknown) => error instanceof JobHistoryError && error.code === 'job_history_full',
+    );
+    assert.equal((await store.finishDomainJob('b-1', success({ ok: true }))).type, 'job-status', 'a registered job can always finish');
+  });
+
+  it('refuses a worker lifecycle record that would consume the reserved space of an unfinished domain job', async () => {
+    const store = new JobHistoryStore(pool);
+    await store.beginDomainJob({ id: 'g-1', type: 'speaker-eval', projectId: SNAPSHOT_PROJECT });
+    // Leave less than one worker record of free space below the 32 MiB bound.
+    const used = (await pool.query('SELECT sum(octet_length(to_jsonb(j)::text))::int AS n FROM codexia_job_history.job j')).rows[0]
+      .n as number;
+    const target = 32 * 1024 * 1024 - (8 * 1024 * 1024 + 4096) - used - 200;
+    let remaining = target;
+    for (let index = 0; remaining > 0; index += 1) {
+      const bytes = Math.min(remaining, 7_900_000);
+      await pool.query(
+        `INSERT INTO codexia_job_history.job (id, kind, owner_key, project_key, type, status, progress, result, created_at, updated_at, finished_at)
+         VALUES ($1,'domain',$2,$2,'speaker-eval','done',1,jsonb_build_object('x', repeat('a', $3::int)),now(),now(),now())`,
+        [`pad-${index}`, 'a'.repeat(64), bytes],
+      );
+      remaining -= bytes;
+    }
+    const before = (await pool.query('SELECT count(*)::int AS n FROM codexia_job_history.job')).rows[0].n;
+    const worker = {
+      jobId: 'w-1',
+      module: 'nlp',
+      task: 'analyze',
+      snapshot: { projectId: SNAPSHOT_PROJECT, projectVersion: 1 },
+      state: 'succeeded',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      startedAt: new Date().toISOString(),
+      finishedAt: new Date().toISOString(),
+    };
+    await assert.rejects(
+      store.record(worker as never),
+      (error: unknown) => error instanceof JobHistoryError && error.code === 'job_history_full',
+    );
+    assert.equal((await pool.query('SELECT count(*)::int AS n FROM codexia_job_history.job')).rows[0].n, before, 'nothing was written');
+    assert.equal(
+      (await pool.query('SELECT count(*)::int AS n FROM codexia_job_history.inbox')).rows[0].n,
+      0,
+      'no notification was written',
+    );
+    assert.equal((await store.finishDomainJob('g-1', success({ ok: true }))).type, 'job-status', 'the reserved job can still finish');
+  });
 });
