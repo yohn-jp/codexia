@@ -209,12 +209,13 @@ update_from_certified_bundle() (
 
 # The checkout the service account runs: an exact local clone of this certified commit (clean, owned by the account).
 install_frozen_dependencies() {
-  local target="$1" filter
+  local target="$1" filter status
   filter="$(pin frozenInstallFilter)"
   # Same frozen, script-less install the CI release jobs use for the evidence package (@zip.js/zip.js) the entry imports.
   sudo -u "$SERVICE_USER" -H env PATH=/usr/local/bin:/usr/bin:/bin COREPACK_HOME="$SERVICE_HOME/.cache/corepack" \
     bash -c 'cd "$1" && corepack "pnpm@$2" --filter "$3" --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts' _ "$target" "$(pin pnpm.version)" "$filter"
-  [[ -z "$(sudo -u "$SERVICE_USER" -H git -C "$target" status --porcelain --untracked-files=all)" ]] || die "依存導入後にチェックアウトが汚れた（node_modules以外）"
+  status="$(sudo -u "$SERVICE_USER" -H git -C "$target" status --porcelain --untracked-files=all)" || die "依存導入後の Git status を確認できない"
+  [[ -z "$status" ]] || die "依存導入後にチェックアウトが汚れた（node_modules以外）"
 }
 
 # Keep the previously usable checkout until a complete candidate is ready. Restore it if the atomic path replacement fails.
@@ -247,17 +248,19 @@ install_launcher() (
 )
 
 install_checkout_locked() (
-  local head target="$SERVICE_HOME/codexia" staging candidate origin target_origin target_repository
+  local head target="$SERVICE_HOME/codexia" staging candidate origin target_origin target_repository status
   staging=""
   preserve_staging=false
   trap 'if [[ -n "$staging" && -d "$staging" ]]; then if [[ "$preserve_staging" == true ]]; then printf "停止: 旧checkoutを保全した作業領域: %s\\n" "$staging" >&2; else sudo -u "$SERVICE_USER" -H rm -rf -- "$staging"; fi; fi' EXIT
   head="$(git -C "$repo_root" rev-parse --verify HEAD)"
-  [[ -z "$(git -C "$repo_root" status --porcelain --untracked-files=all)" ]] || die "元のチェックアウトに未コミット/未追跡の変更がある（認定sourceと一致しない）"
+  status="$(git -C "$repo_root" status --porcelain --untracked-files=all)" || die "運用者側 checkout の Git status を確認できない"
+  [[ -z "$status" ]] || die "元のチェックアウトに未コミット/未追跡の変更がある（認定sourceと一致しない）"
   if [[ -e "$target" ]]; then
-    [[ ! -L "$target" && -d "$target/.git" ]] || die "既存 checkout が通常の Git 作業ツリーではない。変更しない"
+    [[ ! -L "$target" && ! -L "$target/.git" && -d "$target/.git" ]] || die "既存 checkout が通常の Git 作業ツリーではない。変更しない"
     [[ "$(stat -c %u "$target")" == "$SERVICE_ID" ]] || die "既存 checkout の所有者がサービスアカウントではない。変更しない"
     [[ "$(sudo -u "$SERVICE_USER" -H git -C "$target" rev-parse --show-toplevel 2>/dev/null)" == "$target" ]] || die "既存 checkout の repository root を確認できない。変更しない"
-    [[ -z "$(sudo -u "$SERVICE_USER" -H git -C "$target" status --porcelain --untracked-files=all)" ]] || die "既存 checkout が dirty。変更しない"
+    status="$(sudo -u "$SERVICE_USER" -H git -C "$target" status --porcelain --untracked-files=all)" || die "既存 checkout の Git status を確認できない。変更しない"
+    [[ -z "$status" ]] || die "既存 checkout が dirty。変更しない"
     origin="$(trusted_checkout_origin)"
     target_origin="$(sudo -u "$SERVICE_USER" -H git -C "$target" remote get-url origin 2>/dev/null)" || die "既存 checkout の origin を確認できない。変更しない"
     target_repository="$(repository_from_origin "$target_origin")" || die "既存 checkout の origin が GitHub Codexia ではない。変更しない"
@@ -273,7 +276,8 @@ install_checkout_locked() (
       update_from_certified_bundle "$target" "$candidate" "$head" "$staging/source.bundle"
       install_frozen_dependencies "$candidate"
       [[ "$(sudo -u "$SERVICE_USER" -H git -C "$candidate" rev-parse --verify HEAD)" == "$head" ]] || die "更新候補の認定commitが一致しない。旧checkoutを維持する"
-      [[ -z "$(sudo -u "$SERVICE_USER" -H git -C "$candidate" status --porcelain --untracked-files=all)" ]] || die "更新候補が dirty。旧checkoutを維持する"
+      status="$(sudo -u "$SERVICE_USER" -H git -C "$candidate" status --porcelain --untracked-files=all)" || die "更新候補の Git status を確認できない。旧checkoutを維持する"
+      [[ -z "$status" ]] || die "更新候補が dirty。旧checkoutを維持する"
       activate_checkout "$candidate" "$target"
       [[ "$(sudo -u "$SERVICE_USER" -H git -C "$target" rev-parse --verify HEAD)" == "$head" ]] || {
         activate_checkout "$candidate" "$target" || { preserve_staging=true; die "checkout検証とrollbackに失敗。作業領域を保全する"; }
