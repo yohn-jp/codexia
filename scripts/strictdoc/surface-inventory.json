@@ -1066,29 +1066,14 @@
       ]
     },
     {
-      "id": "DSP-HTTP-CONSOLE-SETUP-FROZEN",
-      "kinds": [
-        "httpOperation",
-        "httpRuntimeRoute",
-        "httpBoundedRoute"
-      ],
-      "idPattern": "^(?:GET|POST) /api/auth/codexia/setup/",
-      "disposition": "FROZEN",
-      "rationale": "Console setup (CON-01..CON-03) belongs to the frozen Owner dynamic OIDC and authentication console remaining acceptance.",
-      "authority": [
-        "docs/design/ADMIN-SCREEN-FLOW.sdoc"
-      ],
-      "tracker": "#664"
-    },
-    {
-      "id": "DSP-UI-CONSOLE-IDENTITY-FROZEN",
+      "id": "DSP-UI-OIDC-MANAGEMENT-FROZEN",
       "kinds": [
         "uiControl",
         "uiControlBindingReference"
       ],
-      "idPattern": "^CON-(?:00|01|02|03|10|11|20|21)\\.",
+      "idPattern": "^CON-20\\.",
       "disposition": "FROZEN",
-      "rationale": "Authentication console screens are part of the frozen Owner dynamic OIDC remaining acceptance.",
+      "rationale": "CON-20 is the dynamic OIDC management UI (management operations are a target). Its additional development is frozen; existing Passkey/session/OAuth grant behavior and #168 C real-environment acceptance are not frozen.",
       "authority": [
         "docs/design/ADMIN-SCREEN-FLOW.sdoc",
         "docs/design/screen-catalog.json"
@@ -1103,7 +1088,7 @@
       ],
       "idPattern": "^CON-3[0-4]\\.",
       "disposition": "FROZEN",
-      "rationale": "Backup Console screens, state machine and adoption operations remain in frozen remaining acceptance; the producer and host lock stay canonical.",
+      "rationale": "Additional Backup Console development is frozen; the existing five screens and eleven operations stay maintained and the approved backup producer and host lock remain canonical. Remaining acceptance (deep URL, accessibility, failure states) stays open here.",
       "authority": [
         "docs/architecture/BACKUP-CONSOLE-CONTRACT.sdoc",
         "docs/design/screen-catalog.json"

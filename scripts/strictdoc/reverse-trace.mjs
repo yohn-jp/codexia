@@ -324,6 +324,7 @@ export function buildReverseTrace({ discovered = [], inventory = [], obligations
   const rules = Array.isArray(inventory) ? [] : inventory.dispositions ?? [];
   const ruleIds = new Set();
   const usedRules = new Set();
+  const usedIds = new Set();
   for (const rule of rules) {
     const valid = typeof rule?.id === 'string' && rule.id !== '' && Array.isArray(rule.kinds) && rule.kinds.length > 0 &&
       (Array.isArray(rule.ids) ? rule.ids.length > 0 : typeof rule.idPattern === 'string') &&
@@ -340,6 +341,7 @@ export function buildReverseTrace({ discovered = [], inventory = [], obligations
     if (matches.length > 1) violations.push(`Surface matches several disposition rules: ${surface.kind} ${surface.id} (${matches.map(rule => rule.id).join(', ')})`);
     if (matches.length > 0) {
       usedRules.add(matches[0].id);
+      if (Array.isArray(matches[0].ids)) usedIds.add(`${matches[0].id}\0${surface.kind}\0${surface.id}`);
       const { id, disposition, rationale, authority, tracker } = matches[0];
       return { disposition, dispositionBasis: { ruleId: id, rationale, authority, ...(tracker ? { tracker } : {}) } };
     }
@@ -349,7 +351,7 @@ export function buildReverseTrace({ discovered = [], inventory = [], obligations
     if (surface.kind === 'uiControl') {
       return controlLinks.has(surface.id)
         ? { disposition: 'EVIDENCE_INSUFFICIENT', dispositionBasis: { ruleId: 'computed:ui-control-link', rationale: 'The control ID is referenced from Desktop Web source, but a code link is not rendered-behavior or acceptance evidence.', authority: ['docs/design/screen-catalog.json'] } }
-        : { disposition: 'UNIMPLEMENTED', dispositionBasis: { ruleId: 'computed:ui-control-unlinked', rationale: 'No Desktop Web source reference to this control ID was found. Native iOS source is not scanned for controls, so confirm against the owning screen contract before treating it as a product defect.', authority: ['docs/design/screen-catalog.json'] } };
+        : { disposition: 'UNASSIGNED', dispositionBasis: { ruleId: 'computed:ui-control-unobserved', rationale: 'No Desktop Web source reference to this control ID was observed. Native iOS source is not scanned for controls, so absence is not proof of non-implementation; classify UNIMPLEMENTED only through a rule backed by the owning screen contract.', authority: ['docs/design/screen-catalog.json'] } };
     }
     return { disposition: 'UNASSIGNED', dispositionBasis: { ruleId: 'computed:no-obligation-link', rationale: 'No registered obligation references this surface and no disposition rule applies; the obligation decomposition is still open.', authority: ['docs/requirements/STRICTDOC-TRACEABILITY.sdoc'] } };
   };
@@ -400,6 +402,7 @@ export function buildReverseTrace({ discovered = [], inventory = [], obligations
       if (ruleIds.has(rule.id) && dispositionRuleMatches(rule, surface)) {
         violations.push(`Disposition rule ${rule.id} targets a surface already linked to an obligation: ${surface.kind} ${surface.id}`);
         usedRules.add(rule.id);
+        if (Array.isArray(rule.ids)) usedIds.add(`${rule.id}\0${surface.kind}\0${surface.id}`);
       }
     }
     for (const obligation of references) {
@@ -432,7 +435,11 @@ export function buildReverseTrace({ discovered = [], inventory = [], obligations
     }
   }
   for (const rule of rules) {
-    if (ruleIds.has(rule.id) && !usedRules.has(rule.id)) violations.push(`Stale disposition rule matches no discovered surface: ${rule.id}`);
+    if (!ruleIds.has(rule.id)) continue;
+    if (!usedRules.has(rule.id)) violations.push(`Stale disposition rule matches no discovered surface: ${rule.id}`);
+    for (const id of Array.isArray(rule.ids) ? rule.ids : []) {
+      if (!rule.kinds.some(kind => usedIds.has(`${rule.id}\0${kind}\0${id}`))) violations.push(`Stale disposition rule ${rule.id} lists an id with no discovered surface: ${id}`);
+    }
   }
   const dispositionSummary = {};
   for (const row of rows) if (row.disposition) dispositionSummary[row.disposition] = (dispositionSummary[row.disposition] ?? 0) + 1;
