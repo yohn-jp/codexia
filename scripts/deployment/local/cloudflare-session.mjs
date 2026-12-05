@@ -285,7 +285,7 @@ function resolvePermissions(groups, plan, accountId, zoneId) {
 }
 
 /** Operator-facing reason when the official Device Flow notice has not arrived (no secret, no raw cf output). */
-export function describeDeviceStall({ kind, bytes, host }) {
+export function describeDeviceStall({ kind, bytes, host, detail }) {
   switch (kind) {
     case 'NO_OUTPUT':
       return 'Cloudflare 認証の案内をまだ受け取れていません（cf の出力なし）。この VM から Cloudflare の認証サーバー（HTTPS）へ到達できるか確認してください。Ctrl+C で安全に中断できます';
@@ -293,6 +293,12 @@ export function describeDeviceStall({ kind, bytes, host }) {
       return `cf は出力していますが、認証の案内文をまだ受け取っていません（${bytes} バイト）。しばらく待っても進まない場合は Ctrl+C で中断し、cf の版と出力形式を確認してください`;
     case 'URL_REJECTED':
       return `認証URLを表示しません。公式の https://dash.cloudflare.com 以外、または query/fragment 付きの宛先は拒否します（宛先: ${host ?? 'unknown'}）。Ctrl+C で中断できます`;
+    case 'CODE_REJECTED':
+      return `認証コードの形式を受け付けられないため表示を保留しています（${detail ?? '不明'}）。Ctrl+C で中断できます`;
+    case 'EXPIRY_REJECTED':
+      return `認証の有効期限の表記を認識できないため表示を保留しています（${detail ?? '不明'}）。Ctrl+C で中断できます`;
+    case 'TEXT_MISMATCH':
+      return `cf の案内文が想定の構成と異なるため表示を保留しています（${detail ?? '不明'}）。Ctrl+C で中断できます`;
     default:
       return 'cf の案内文の形式を認識できないため、表示を保留しています（固定版の出力形式と異なります）。Ctrl+C で中断できます';
   }
