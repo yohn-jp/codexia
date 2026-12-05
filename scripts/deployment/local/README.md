@@ -1,6 +1,6 @@
 # ローカルBootstrap運用手順
 
-専用Ubuntu 26.04 x86-64 VMでの初回導入（R4〜R6）の起動手順。契約の正本は [ローカルBootstrap/OpenTofu設計](../../../docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc) であり、ここは実装済みの入口と運用順序を示す。実環境の受入結果ではない。
+専用Ubuntu 26.04 x86-64 VMでの初回導入（R4〜R6）の起動手順。契約の正本は [ローカルBootstrap/OpenTofu設計](../../../docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc) であり、ここは実装済みの入口と運用順序を示す。実環境の受入結果ではない。設計正本の対話UX（独自コード廃止・番号選択・同一起動での段階進行）は実装の受入が成立するまで利用可能とはみなさない。以下は現行CLIの手順である。正本に定めた共通起動導線、認定checkoutの自動更新、認証不要の公開Release取得、identityの自動導出も、実装・受入が完了するまでは現行機能ではない。
 
 ## 前提
 
@@ -33,13 +33,30 @@ R4の特権Ansibleは `--run-bootstrap` で起動する。運用者側とサー�
 
 準備が行うこと・行わないことは設計の「起動前の準備」を参照する。Podman、State、PostgreSQL、Quadlet、connectorはR4が作る。
 
+認定commit更新時に既存のサービス側checkoutが異なる場合、現行の準備処理は自動更新せず停止する。既存checkout・Git status・所有者と配備処理の停止を確認し、変更がない場合のみ旧checkoutを保全したうえで正規の準備処理を再実行する。DB、State、秘密、稼働中の製品には触れない。dirty・観測不能の場合は退避を強行しない。
+
 ## 2. Bootstrapの起動
+
+### 現行CLIの対話操作
+
+現行CLIの独自digest入力は公式CloudflareのDevice Flowコードとは別物である。認証開始前に `承認する場合は … を入力` と表示されたら、表示された8桁の16進digestをその端末に入力する。その後に表示される公式verification URLを手元ブラウザーで開き、providerのuser codeを使用して認証・権限同意する。独自digestをブラウザーに入力しない。
+
+共有Allow policyの候補に `1. … [abcd1234]` と表示された場合、現行CLIが受理するのは番号 `1` ではなく角括弧内の `abcd1234`（例示値。実際の表示値を使う）。名前だけでなくinclude/require/excludeを確認して対象を選ぶ。番号などの無効入力は現行実装では取消扱いとなり、`IDENTITY_SELECTION` で終了する。後始末の結果を確認して同じrunを再実行する。変更承認も表示されたdigestを用いる。選択を誤ったことだけを理由に別のpolicyを承認しない。
+
+観測済みのpolicy IDとteam nameが確定している場合は `--author-policy-id <uuid> --team-name <name>` をplan/runに指定できる。指定値は認証後に再観測・照合される。認証や変更承認を省略するオプションではない。
+
+### Release取得の代替経路
+
+`--release-tag` で取得できない場合は、運用者が対象リポジトリの公式GitHub Releaseから `bootstrap-release.json`、`bootstrap-release.json.sigstore.jsonl`、`backend-certificate.json`、`frontend.zip` の4ファイルを取得し、サービスアカウントだけがアクセスできるディレクトリに置く。`plan` と `run` の `--release-tag <tag>` を `--release-dir <絶対パス>` に置き換える。署名・認定・repository/owner・checkout・成果物digestの検証は同じ入口が行い、省略しない。
+
+### 環境診断
+
+現行の `gh --version` 検査は呼出元CWDとHOMEの不足により、ghが導入済みでも失敗し得る。以下は現行サービスアカウント契約の起動例であり、任意VM向けにホームパスやUIDを固定する設計ではない。アカウント情報と利用者runtime directoryを確認して使用する。エラーの詳細を確認する場合は、同じ実行主体・CWD・環境で再現し、認証情報をログに出さない。
 
 サービスアカウントで、事前準備が作った局所cloneの入口を起動する。`XDG_RUNTIME_DIR` はcfの資格を置くtmpfs（swapなし）に必要である。
 
 ```bash
-sudo -u codexia -H env XDG_RUNTIME_DIR=/run/user/1001 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1001/bus PATH=/usr/local/bin:/usr/bin:/bin \
-  node /home/codexia/codexia/scripts/deployment/local/bootstrap.mjs doctor
+sudo -u codexia -H bash -c 'cd /home/codexia && export XDG_RUNTIME_DIR=/run/user/1001 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1001/bus PATH=/usr/local/bin:/usr/bin:/bin && node /home/codexia/codexia/scripts/deployment/local/bootstrap.mjs doctor'
 ```
 
 `doctor`（環境の読取り確認）→ `plan`（認定Release検証・実観測・Plan提示、変更なし）→ `run`（承認した単一段階）の順に、実行する。`run` は次節の運用者起動経路を使用する。`plan`・`run` には対象と認定Releaseを渡す。
@@ -72,7 +89,7 @@ sudo bash codexia/scripts/deployment/local/prepare-host.sh --run-bootstrap --rel
 
 ## 4. 段階別の操作と受入
 
-以下のBash関数は既存CLIへの引数保持だけを行う。各runの前にplanを実行し、対象、段階、digestを確認する。想定外の段階を承認しない。
+以下のBash関数は既存CLIへの引数保持だけを行う。run自体がPlanを提示するため、独立した事前planは確認が必要なときに利用する。各runの画面で対象、段階、差分を確認する。想定外の段階を承認しない。
 
 ~~~bash
 bootstrap() {
@@ -95,7 +112,7 @@ args=(--release-tag "$TAG" --repository yohn-jp/codexia
 bootstrap plan "${args[@]}"
 ~~~
 
-IDはyohn-jp/codexia専用。forkでは独立確認したIDに置換する。CLIが公式cf Device Flowを開始した場合、表示URLとコードを本人のブラウザーで使用し、対象と要求権限を確認する。Account/Zoneが一意でなければ独立確認したIDを --account-id / --zone-id で追加する。planは配備資源を変更しないが一時資格処理は発生する。手動tokenや広域権限で代替しない。非対話時だけ観測済みの値を `--author-policy-id` と `--team-name` に明示する。
+IDはyohn-jp/codexia専用。forkでは独立確認したIDに置換する。CLIが公式cf Device Flowを開始した場合、表示URLとコードを本人のブラウザーで使用し、対象と要求権限を確認する。Account/Zoneが一意でなければ独立確認したIDを --account-id / --zone-id で追加する。planは配備資源を変更しないが一時資格処理は発生する。手動tokenや広域権限で代替しない。既に観測して選択した場合は値を `--author-policy-id` と `--team-name` に明示する。
 
 ### R4 基盤構築
 
