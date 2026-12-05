@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # One-command entry for the first deployment (docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc, CLI-15).
 #
-#   curl -fsSL https://raw.githubusercontent.com/<owner>/<repository>/main/scripts/deployment/local/install.sh |
-#     sudo bash -s -- --repository <owner>/<repository>
+#   sudo bash -c 'set -o pipefail; curl -fsSL https://raw.githubusercontent.com/<owner>/<repository>/main/scripts/deployment/local/install.sh |
+#     bash -s -- --repository <owner>/<repository>'
 #
 # This is NOT a second CLI or deployment engine. It only fetches the certified source, then calls the existing
 # prepare-host.sh and codexia-bootstrap. Signature verification, authorization, approval and every deployment decision stay
@@ -42,7 +42,7 @@ parse_arguments() {
 
 # Same account/platform preconditions as prepare-host.sh; nothing is changed before they hold.
 check_start() {
-  [[ "$(id -u)" == 0 ]] || die "sudo で実行する（例: curl … | sudo bash -s -- --repository <owner>/codexia）"
+  [[ "$(id -u)" == 0 ]] || die "sudo で実行する（READMEの一行を使う）"
   operator="${SUDO_USER:-}"
   [[ -n "$operator" && "$operator" != root && "$operator" != "$SERVICE_USER" ]] ||
     die "運用者として sudo で実行する（rootログインとサービスアカウントでは実行しない）"

@@ -109,6 +109,17 @@ describe('Release resolution', () => {
   });
 });
 
+describe('the README one-liner', () => {
+  test('a download failure ends non-zero even when the caller shell has no pipefail', () => {
+    const readme = fs.readFileSync(path.join(here, 'README.md'), 'utf8');
+    const line = /^sudo (bash -c '.*install\.sh \| bash -s -- .*')$/mu.exec(readme)?.[1];
+    assert.ok(line, 'README has the one-liner');
+    const unreachable = line.replace(/https:\/\/raw\.githubusercontent\.com\/\S+install\.sh/u, 'http://127.0.0.1:9/install.sh');
+    const result = spawnSync('bash', ['--noprofile', '--norc', '-c', unreachable], { encoding: 'utf8', env: { PATH: process.env.PATH } });
+    assert.notEqual(result.status, 0, result.stderr);
+  });
+});
+
 describe('the operator checkout', () => {
   test('a fresh checkout is cloned from the public URL, detached at the certified SHA, with no temporary directory left', () => {
     const home = freshHome('fresh');
