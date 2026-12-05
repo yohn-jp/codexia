@@ -4,6 +4,10 @@ on:
   push:
     branches:
       - main
+  # GitHub Merge Queue candidates: exact group head, always fully verified.
+  merge_group:
+    types:
+      - checks_requested
   workflow_dispatch:
     inputs:
       configuration_identity:
@@ -618,6 +622,7 @@ jobs:
           CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           CODEXIA_EXPECTED_BASE: ${{ github.event.pull_request.base.sha || '' }}
           CODEXIA_PUSH_BASE: ${{ github.event.before || '' }}
+          CODEXIA_MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha || '' }}
           CODEXIA_REQUIRED_RESULTS: ${{ toJSON(needs) }}
           CODEXIA_CI_EVIDENCE_DIR: ${{ runner.temp }}/ci-evidence
           CODEXIA_CI_PLAN_PATH: ${{ runner.temp }}/ci-plan/ci-plan.json
