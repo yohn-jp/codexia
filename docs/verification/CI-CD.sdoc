@@ -738,6 +738,29 @@ STATEMENT: >>>
 [[/SECTION]]
 
 [[SECTION]]
+MID: 86ea29c684f7432ebade42fdcf8d9a01
+UID: DOC-VERIFICATION-CI-CD-checkout-acquisition-contract
+TITLE: Checkout・Git履歴・入力閉包の取得契約
+
+[TEXT]
+MID: 3245b05979094be39331d0a844dcea0f
+STATEMENT: >>>
+**目的とauthority:** すべてのGitHub Actions jobは、ソース取得の要否、検証するcommit、必要な祖先履歴、作業ツリーの入力閉包を独立に判断し、必要最小限のGitオブジェクトとファイルを取得する。高速化は検証義務・exact-source認定・安全な異常系を緩和しない。Workflowの設定はこの契約の実装であり、実装だけに新しい取得例外を追加しない。
+
+1. **Checkout不要:** Git treeもGit履歴も参照せず、検証済みartifactとAPI情報だけで完結するjobはcheckoutしない。Git objectを消費する検査を、artifactの存在だけで代替しない。
+2. **単一ソース:** 通常の静的検証・ビルド・ソース内容テストは `fetch-depth: 1`（省略時の既定値も1）を基準とする。PR head、GitHubのmerge result、merge queue head、main、workflow_runの認定済みproducer SHAは異なる対象である。各検証が要求する候補を選択し、checkout後のHEADと証跡のsource identityを一致させる。セキュリティscopeのmerge-result checkoutをPR headへ暗黙に置換しない。
+3. **限定した履歴:** baseとの差分・親・祖先関係が必要なjobは、検証に必要な全commit/refが存在する取得を選ぶ。単なるdepth 2は任意長のPRやmerge-baseの存在を保証しない。必要な境界を確認できない場合は追加取得するか失敗させ、空差分・検証済み・対象外と解釈しない。
+4. **全履歴:** merge-parent/祖先を利用したreuse、release/配備のsource gate、Git履歴スキャン、全ブランチのsource audit等、入力閉包が広いjobにのみ `fetch-depth: 0` を許す。利用箇所には `# checkout-history:` の理由を隣接させ、追加時は実際のGit参照元と失敗時の保証を確認する。PRの新規commitだけを検査するGitleaksとmainの全履歴検査は既存のscan範囲を維持する。
+5. **Blobless・Sparse:** `filter: blob:none` はcommit/treeの履歴を保ったまま過去のblobを遅延取得する方式であり、現在のソース全体を展開する場合もHEADのblobは必要。履歴blobを走査・worktree化する処理は遅延fetchを含めた総コストを比較する。 `sparse-checkout` は検証入力の閉包が証明できた場合のみ採用する。actions/checkoutの `filter` は同action内の `sparse-checkout` より優先されるため両指定を混ぜない。既存のPlan/Certificationの `scripts` bootstrapと `evidence-checkout.mjs` の動的展開は、exact Git treeから全workspace manifest・発見されるテスト・移行入力を保持し、未知パスでfull fallbackとする。全ソース監査・coverage・製品/securityの全面検証を根拠なくsparse化しない。
+6. **認証・安全性:** `persist-credentials: false` を全checkoutの既定契約とする。Token権限はjobごとに必要最小限。可変tagやbranchの先端を認定済みSHAの代わりに扱わず、未認証のfork PR codeを権限付き `workflow_run` / `pull_request_target` で許可しない。複数source checkoutは `path` で分離し、認定されたSHAと内容を照合する。
+7. **機械検証と性能採否:** `scripts/ci/impact/contract.test.mjs` は全workflowのcheckoutで資格情報非永続化、履歴例外の明示、filterとsparseの同時指定防止、および今回のdepth最小化対象を検証する。深いcheckoutが不要と分かったときは浅くし、Git履歴参照元・worktree入力・異常系と契約テストを同時に修正する。変更前後は同等のsource class・plan・runner・cacheでcheckout wall time、runner累積秒、critical path、全必須証跡を比較し、単発runの成功を性能改善の認定としない。過去の履歴を浅くしたことだけを性能向上の証明にしない。
+
+**現行の例外:** Verify Plan/Certificationは履歴と決定論的入力展開、Repository Auditのauditは全ブランチHEAD、referenceはPR base worktree、specificationはStrictDocのorigin/main baseline archive、packは過去のGit treeから入力を再検証、Verify Biomeはplan.baseとの差分検証、GitleaksはGit履歴のscan範囲、Releaseとprotected deploymentはmerge-parentと認定済みsource gateを保持する。全履歴の必要性が間接依存で未確認のjobを、調査なしに浅い取得へ一括変更しない。これらの例外を新しい一般的デフォルトとして増やさない。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
 MID: f7e4b57dcfd1d5a8b7698ecc0a7995f8
 UID: DOC-VERIFICATION-CI-CD-ci-cache-admission-and-storage-hierarchy
 TITLE: CI cache admission and storage hierarchy

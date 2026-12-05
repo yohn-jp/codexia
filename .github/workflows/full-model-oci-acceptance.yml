@@ -74,7 +74,7 @@ jobs:
         uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }} # checkout-history: main-only merged-PR reuse validates merge ancestry
           persist-credentials: false
       - name: Set up Node.js
         uses: actions/setup-node@v7.1.0
