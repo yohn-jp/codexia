@@ -19,7 +19,7 @@ import { CF_READ_SCOPES, CF_WRITE_SCOPES, createCloudflareSession, describeAcces
 import { loadCfApproval, prepareCfRuntime } from './cf-runtime.mjs';
 import { checkCredentialStorage, createCredentialStore } from './credential-store.mjs';
 import { createLifecycle } from './lifecycle.mjs';
-import { createTerminalPresentation } from './presentation.mjs';
+import { createTerminalPresentation, reportChecks } from './presentation.mjs';
 import { createDiagnostics, redactText, writeReport } from './diagnostics.mjs';
 import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
 import { bootstrapInventoryInputs, checkEnvironment, isEnvironmentReady, localHostObserver, localInventory, readAuthSchemaQuery, serviceIdentity } from './environment.mjs';
@@ -486,12 +486,13 @@ export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
         const serviceHome = cli.values['service-home'] ?? os.homedir();
         const checks = await environmentChecks({ ...defaultSeams, ...seams }, { repositoryRoot, serviceHome, stateDirectory: cli.values['state-dir'] ?? path.join(serviceHome, '.local/state/codexia-deploy'),
           socketDirectory: cli.values['socket-dir'] ?? path.join(serviceHome, '.local/share/codexia-backup-postgres/socket') });
+        reportChecks(ui, checks);
         for (const check of checks) {
-          ui.notice(`[${check.status}] ${check.id}: ${check.detail}${check.status === 'OK' || check.status === 'PENDING' ? '' : ` → ${check.remedy}`}`);
           standalone.record({ id: `environment.${check.id}`, stage: 'environment', status: { OK: 'VERIFIED', PENDING: 'NOT_RUN', MISSING: 'FAILED' }[check.status] ?? 'UNKNOWN',
             reason: `ENV_${check.id.toUpperCase().replace(/[^A-Z0-9]+/gu, '_').replace(/^_+|_+$/gu, '')}`, detail: check.detail, expected: '前提条件を満たす', observed: check.status,
             next: check.status === 'OK' || check.status === 'PENDING' ? null : check.remedy });
         }
+        if (isEnvironmentReady(checks)) ui.next?.('初回配備を始める: codexia-bootstrap run --release-tag <tag>（変更前に内容と承認を確認する）');
         return isEnvironmentReady(checks) ? 0 : 2;
       }
       deps = await buildDeps(cli, { ui, stdin: io.stdin, stdout: io.stdout, seams });

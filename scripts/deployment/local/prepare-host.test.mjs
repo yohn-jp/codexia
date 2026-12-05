@@ -317,6 +317,67 @@ with tempfile.TemporaryDirectory() as root:
   assert.equal(result.status, 0, result.stderr);
 });
 
+describe('prepare-host main flow reaches the completion notice only after the host-lock child succeeds', () => {
+  // The real install_checkout and main run; only host-dependent stages and the lock-holding launcher are replaced.
+  const runMain = launcherSource => {
+    const dir = fs.mkdtempSync(path.join(scratch, 'main-'));
+    const home = path.join(dir, 'home');
+    const launcherDir = path.join(dir, 'launcher');
+    fs.mkdirSync(home);
+    fs.mkdirSync(launcherDir);
+    fs.writeFileSync(path.join(launcherDir, 'checkout-lock-exec.py'), launcherSource);
+    return bash(`
+      script_dir=${JSON.stringify(launcherDir)}
+      SERVICE_HOME=${JSON.stringify(home)} SERVICE_ID=$(id -u) SERVICE_GID=$(id -g)
+      check_platform() { :; }
+      load_service_identity() { :; }
+      install_distribution_packages() { echo stage-packages; }
+      ensure_service_account() { echo stage-account; }
+      install_toolchain() { echo stage-toolchain; }
+      install_ansible() { echo stage-ansible; }
+      sudo() { [[ "$1" == -u && "$2" == codexia && "$3" == -H ]] || return 1; shift 3; command "$@"; }
+      main
+    `);
+  };
+  const exitWith = code => `import sys\nprint("lock-holder-ran", file=sys.stderr)\nsys.exit(${code})\n`;
+
+  test('success: the lock holder runs as a child and the next-step notice is printed once, after every stage', () => {
+    const result = runMain(exitWith(0));
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.match(/準備完了/gu).length, 1);
+    assert.match(result.stdout, /codexia-bootstrap doctor/u);
+    assert.match(result.stdout, /codexia-bootstrap run --release-tag/u);
+    assert.ok(result.stdout.indexOf('stage-ansible') < result.stdout.indexOf('準備完了'));
+    assert.match(result.stderr, /lock-holder-ran/u);
+  });
+
+  test('failure: the child exit code is propagated and no completion notice is printed', () => {
+    for (const code of [1, 2, 17]) {
+      const result = runMain(exitWith(code));
+      assert.equal(result.status, code);
+      assert.doesNotMatch(result.stdout, /準備完了|codexia-bootstrap/u);
+      assert.match(result.stderr, /lock-holder-ran/u);
+    }
+  });
+
+  test('a launcher killed by a signal stops without the completion notice', () => {
+    const result = runMain('import os, signal\nos.kill(os.getpid(), signal.SIGKILL)\n');
+    assert.notEqual(result.status, 0);
+    assert.doesNotMatch(result.stdout, /準備完了/u);
+  });
+
+  test('rerun: each run reports the state of that run (failure, success, success again)', () => {
+    const failed = runMain(exitWith(2));
+    assert.equal(failed.status, 2);
+    assert.doesNotMatch(failed.stdout, /準備完了/u);
+    for (let run = 0; run < 2; run += 1) {
+      const ok = runMain(exitWith(0));
+      assert.equal(ok.status, 0, ok.stderr);
+      assert.match(ok.stdout, /準備完了/u);
+    }
+  });
+});
+
 describe('privileges', () => {
   test('the script refuses to run unless started through sudo by a separate operator account', () => {
     const result = spawnSync('bash', [script], { encoding: 'utf8', env: { PATH: process.env.PATH } });
