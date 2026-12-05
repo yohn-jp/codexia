@@ -29,7 +29,8 @@ test('clean manifest generates a graph constraint with incomplete coverage, not 
   assert.equal(p.observation.observed.length, 0);
   const xml = renderRules(p);
   assert.match(xml, /<requiresConcept refId="codexia:StrictDocManifestProjection"\/>/u);
-  assert.match(xml, /UNWIND \[\] AS row/u);
+  assert.match(xml, /FOREACH \(row IN \[\] \|/u);
+  assert.match(xml, /RETURN policy AS Policy/u);
   assert.match(xml, /RequirementUID/u);
 });
 
@@ -39,7 +40,7 @@ test('an injected UI dependency becomes an observed edge for the jQAssistant con
   }));
   assert.equal(p.observation.observed.length, 1);
   const xml = renderRules(p);
-  assert.match(xml, /UNWIND \[\{field: 'dependencies', manifest: 'app\/package.json'\}\] AS row/u);
+  assert.match(xml, /FOREACH \(row IN \[\{field: 'dependencies', manifest: 'app\/package.json'\}\] \|/u);
   assert.match(xml, /COD_DEPENDS_ON/u);
   assert.match(xml, /policy.uid AS DesignUID/u);
 });
