@@ -1,10 +1,55 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { dirname, join, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { packSpecifications, verifySpecifications } from './specifications.mjs';
+
+const REPOSITORY_ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)));
+
+function documentationFiles(directory) {
+  return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
+    const file = join(directory, entry.name);
+    if (entry.isDirectory()) return documentationFiles(file);
+    return /\.(?:md|sdoc)$/u.test(entry.name) ? [file] : [];
+  });
+}
+
+function validateDocumentationLinks() {
+  let checked = 0;
+  for (const sourceFile of documentationFiles(join(REPOSITORY_ROOT, 'docs'))) {
+    const content = readFileSync(sourceFile, 'utf8');
+    for (const match of content.matchAll(/!?\[[^\]]*\]\(([^)]+)\)/gu)) {
+      const raw = match[1].trim().split(/\s+/u, 1)[0].replace(/^<|>$/gu, '');
+      if (!raw || raw.startsWith('#')) continue;
+      const target = raw.split(/[?#]/u, 1)[0];
+      const repositoryLink = /^https:\/\/github\.com\/yohn-jp\/codexia\/(blob|tree)\/main\/(.+)$/u.exec(target);
+      let resolved;
+      if (repositoryLink) {
+        const [, kind, relativePath] = repositoryLink;
+        resolved = resolve(REPOSITORY_ROOT, decodeURIComponent(relativePath));
+        assert.ok(resolved.startsWith(REPOSITORY_ROOT + sep), sourceFile + ': repository link escapes the checkout: ' + raw);
+        const stat = statSync(resolved);
+        assert.equal(stat.isFile(), kind === 'blob', sourceFile + ': ' + raw + ' has the wrong GitHub path type');
+        assert.equal(stat.isDirectory(), kind === 'tree', sourceFile + ': ' + raw + ' has the wrong GitHub path type');
+        checked += 1;
+        continue;
+      }
+      if (/^[a-z][a-z0-9+.-]*:/iu.test(target) || target.startsWith('/')) continue;
+      resolved = resolve(dirname(sourceFile), decodeURIComponent(target));
+      assert.ok(resolved.startsWith(REPOSITORY_ROOT + sep), sourceFile + ': relative link escapes the checkout: ' + raw);
+      assert.doesNotThrow(() => statSync(resolved), sourceFile + ': relative link target is missing: ' + raw);
+      checked += 1;
+    }
+  }
+  return checked;
+}
+
+test('documentation links resolve to local targets or correctly typed repository paths', () => {
+  assert.ok(validateDocumentationLinks() > 0, 'documentation links must resolve to existing paths with the correct GitHub path type');
+});
 
 test('[TEST-TRC-08-001] projects obligations, reverse surfaces, and evidence links without conformance promotion', () => {
   const root = mkdtempSync(join(tmpdir(), 'pages-spec-'));
