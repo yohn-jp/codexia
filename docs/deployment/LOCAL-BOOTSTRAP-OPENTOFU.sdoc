@@ -431,7 +431,7 @@ TITLE: ターミナル UX と対話の責務（正本）
 [TEXT]
 MID: 2561028f16661bab6003d3e7a5264e49
 STATEMENT: >>>
-Bootstrap は SSH の通常端末上で完結する、ステップ型の対話とする。特定の TUI ライブラリを要求しない。工程全体は実行コマンド別の工程表示で可視化し、別の常駐イベントループや配備状態機械を作らず、SSH scrollback を保持する。現行の少数のコマンド・フラグには標準の引数解析を使い、汎用 CLI framework を導入しない。本節は技術非依存の UX 契約であり、各項目の充足は検証で判定する。実装されていない項目は未実装として記録し、Phase E では追加しない。
+Bootstrap は SSH の通常端末上で完結するステップ型の対話とし、対話入力・候補選択・変更承認・工程表示の共通プレゼンテーション部品に `@clack/prompts` を採用する。独自の選択・確認・描画部品は、既存の operator 契約を維持したうえで同ライブラリに置換する。Clackは入力と表示だけを所有し、認定、実観測、承認対象のdigest拘束、状態遷移、認可、host/State lock、資格と秘密の管理は既存の正規実装が所有する。工程全体を単一の対話として表示し、別の常駐イベントループや配備状態機械を作らず、SSH scrollback を保持する。現行の少数のコマンド・フラグには標準の引数解析を使い、汎用CLI frameworkを導入しない。Terminal互換性は実TTY・PTYで検証し、Ctrl+C、SSH切断、EOF、TERM=dumb、NO_COLOR、非TTY、狭幅・日本語表示で安全に停止・復元する。Clackのキャンセル結果は既存の中断契約へ変換し、確認の既定は拒否とする。依存の採用版・license・依存閉包・Node互換性は実装PRで最新安定版を確認し、マニフェスト・pnpm lockfile・依存台帳を同一PRで固定・検証する。本PRは採用決定のみを正本化し、ライブラリ導入と具体的UX移行は後続実装PRで行う。実装未完了を受入済みとみなさない。
 
 対話・承認・表示を一つの operator/presentation 境界に集約する。この境界は観測済みの非秘密候補の選択、通常入力、非保護の確認、工程見出し・状態・差分・診断・完了表示を所有する。Cloudflare との通信、段階遷移、認可、排他、証跡・入力検証は共通 Deployment Engine と OpenTofu に留め、描画や入力部品の状態を成功・承認・配備結果の根拠にしない。入力の意味検証とエラー処理を表示に移さない。全入力の正常・異常結果を既存の operator 契約に戻し、独自 UI を各 provider に散在させない。
 
@@ -790,7 +790,7 @@ TITLE: 公式仕様（設計根拠）
 [TEXT]
 MID: e1ea748b00c71027f63c0b8d031e573c
 STATEMENT: >>>
-- Terminal UX: 特定のフォーム/描画ライブラリを要求しない。表示・入力は 「ターミナルUXと対話の責務」節 の技術非依存契約に従う。
+- Terminal UX: `@clack/prompts` を共通の対話・表示部品として採用する。実装後の表示・入力は「ターミナルUXと対話の責務」節の技術非依存の安全契約に従い、認可・状態遷移・署名検証・秘密管理を描画ライブラリに委譲しない。
 - Cloudflare: [公式 cf の SSH 端末からの認証](https://developers.cloudflare.com/cf/get-started/), [第三者 client の非対応 flow](https://developers.cloudflare.com/fundamentals/oauth/create-an-oauth-client/), [Account API Token OAuth provisioning](https://developers.cloudflare.com/changelog/post/2026-10-01-account-api-token-provisioning/), [Service tokens と tag selector](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/), [Service token creation](https://developers.cloudflare.com/api/resources/zero_trust/subresources/access/subresources/service_tokens/methods/create/), [SSH via Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/use-cases/ssh/).
 - GitHub（後続の R8 Actions に限る。初回経路は依存しない）: [OIDC immutable subject claims](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims), [Environments](https://docs.github.com/en/rest/deployments/environments), [Workflow dispatch](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event).
 <<<
