@@ -63,11 +63,16 @@ export async function captureCoverageInputClosure({ root, runtime, invocation, w
     'scripts/ci/impact/plan.mjs', 'scripts/ci/impact/workspace-graph.mjs', 'scripts/ci/execution/group.mjs', 'scripts/ci/evidence/profile-artifact.mjs',
     'scripts/ci/evidence/download-artifacts.mjs', 'scripts/ci/evidence/stage-receipt.mjs', 'scripts/ci/evidence/job-name.mjs',
     'scripts/ci/evidence/producer-artifact.mjs',
+    'scripts/ci/evidence/artifact-selection.mjs',
     'scripts/ci/browser/fixture.mjs', 'scripts/ci/browser/image-digests.mjs', 'scripts/ci/evidence/input-proof.mjs',
     'scripts/ci/evidence/task-inputs.mjs', 'scripts/ci/evidence/coverage-inputs.mjs',
+    'scripts/ci/repowise-coverage/coverage-contract.mjs', 'scripts/ci/repowise-coverage/write-shard.mjs',
+    'scripts/ci/repowise-coverage/collect.mjs',
+    'scripts/ci/repowise-coverage/lcov.mjs', 'scripts/ci/repowise-coverage/v8.mjs',
     '.github/workflows/verify.yml', '.github/workflows/verify-profile.yml'];
   const workspaceDirectories = await discoverWorkspacePaths(root);
   const manifestPaths = ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'scripts/ci/evidence/package.json',
+    'scripts/ci/repowise-coverage/package.json', 'scripts/ci/repowise-coverage/pnpm-lock.yaml',
     ...workspaceDirectories.map(directory => `${directory}/package.json`)];
   const testDirectories = ['scripts', ...workspaceDirectories];
   const tests = (await Promise.all(testDirectories.map(directory => walkTestFiles(root, path.join(root, directory)))))

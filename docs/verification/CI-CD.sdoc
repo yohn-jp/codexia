@@ -26,6 +26,8 @@ Backend OCI publicationと本番handoffは `backend-release.yml` と `backend-de
 
 [[/SECTION]]
 
+
+
 [[SECTION]]
 MID: e44d525a3bd77ef33278552421fd2990
 UID: DOC-VERIFICATION-CI-CD-incompatible-deployment-admission-and-impact
@@ -832,6 +834,32 @@ STATEMENT: >>>
 **release/配備:** 統合候補のVerifyは `branches: [main]` かつ `event == push` を要求するrelease・配備consumerの対象外であり、queueから製品release・publish・配備・本番操作を起動しない。concurrencyは統合候補のrunを相互にcancelしない。
 
 **Queue設定（管理者がこの変更のmerge後に適用する初期案）:** merge method=merge commit、group最大size=1、build concurrency=1、既存4必須checkと strict追従を維持（check削除なし）。rollbackはRulesetのMerge Queue規則を無効化して従来の直接merge運用へ戻す。設定変更は本設計の実装証拠ではなく、実queue受入（2本以上のPRを順次処理し、手動branch更新なしで4必須checkがgroup SHAで成功、失敗候補の排除、main認定、実測時間）は設定後に別途記録する。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: e5ef36a6c8a240b3fec17121354a49c1
+UID: DOC-VERIFICATION-CI-CD-repowise-node-coverage
+TITLE: Repowise向けNode実行行カバレッジ
+
+[TEXT]
+MID: e18ba6b6898ad864d526ba85afe7c645
+STATEMENT: >>>
+RepowiseのPR Coverageは、既存のVerifyで一度だけ実行したNode.js検証から作る**参考表示**である。既存の静的`coverage` task、`types-tests`のcoverage proof、Browserのcase receiptとは別の観測値であり、これらのtask inventoryや証拠責務を置き換えない。Patch Coverageは観測表示に限り、bot設定、必須status check、Verify certification、merge条件に閾値や新しい必須jobを加えない。AI機能・有料機能は有効化しない。
+
+送信条件は次のすべてを満たす場合に限る。いずれかが不成立、曖昧、失敗、欠落または再利用ならcoverageを送らない。
+
+- `pull_request`の同一repository PRで、`github.event.pull_request.head.sha`、plan artifact、Verify run、全producer job、全artifact、checkoutが同じ完全な40桁SHAに一致する。
+- 現runのplanが`full`であり、canonical `VERIFICATION_GROUPS`の全groupと必須taskを含み、`coverageReuse`・`mergedTaskReuse`を持たず、run attemptが1である。`swift-linux`の条件付きtaskはplanの正規契約に従う。
+- 既存の一回の実行で成功した5つのunit shard（`unit-core`、`unit-api`、`unit-db`、`unit-modules`、`unit-architecture`）それぞれについて、job期間内に生成された同一run/sourceの最新成功artifactを照合する。各shardの実行report、task producer inventory、V8 file一覧、サイズ、SHA-256、plan digest、run/attempt/groupを突き合わせ、選択taskが全件成功し再利用されていないことを検証する。5群すべてのcoverage artifactが揃わない場合は全体reportを生成・送信しない。
+- collectorはこのVerify runが進行中に動く。そのためWorkflowRun自体の`completed`/`success`判定は使わず、workflow path・PR event・head SHA・run ID/attemptに加え、依存する`unit`と`certification` jobの成功、各unit jobの完了・成功、証拠の完全性を送信条件とする。
+
+`NODE_V8_COVERAGE`をunit runnerの既存Node processへ渡し、テストを再実行せずV8実行記録を取る。収集は同一repositoryのPR、初回attempt、full planに限る。生V8 artifactは1日保持する別の任意artifactであり、certification report、browser receipt、既存artifactの名前・内容・責務は変えない。collectorは全5群の完全性を確認してから`c8 --all`でLCOVを作る。対象はNode line coverageに限り、`packages/*/src`、`modules/*/src`、`scripts`のJS/TS系ファイルを含む。test/spec、型宣言、`node_modules`、`dist`、`build`、生成coverageおよびcoverage実装自身は除外する。許可scope内の未実行ファイルは0 hitとして分母に残る。Browser専用の`app/src`と`edge/frontend/src`はこのscopeに含めず、そのコードのcoverageはPlaywright側で計測していない。`dist`実行記録は有効なsource mapの全sourceが許可範囲内へ解決できる場合のみsourceへ写像し、unmapped・外部・範囲外の記録は捨てる。このNode unit scopeは全テスト・全Browser UIの行coverageを意味せず、Browserの`browser-coverage.json`は引き続きcase実行receiptとしてのみ扱う。
+
+Repowiseへは、許可された相対source pathと行番号・hit数のみを残したLCOV line recordを送る。関数名、branch record、source text、V8生JSONは送らない。multipart metadataはrepository、PR head SHA、PR番号、`pull_request` event、run URL、runner workspaceを含む。公式endpointと手順は[Repowise Hosted PR bot Coverage setup](https://docs.repowise.dev/hosted/bot)に従い、GitHub OIDC audience `repowise`を使う。送信時にrepository/event/ref/run ID/attemptと任意のSHA claimを照合し、別workflow・別PR・別runのidentityでは送らない。長寿命credentialは追加しない。
+
+Coverage jobは任意・warning-onlyであり、Verify certificationに依存先として加えず、certificationもCoverage jobを待たない。fork PR、affected plan、失敗・skip・retry・artifact不完全、OIDC不在またはclaim不一致では送信をskipする。forkにはOIDC tokenが供給されず、Repowiseはpublic repositoryのfork reportを未検証として受け付けるため、fork reportを信頼済み表示として使わない。PRコードが実行したテスト出力は外部由来データとして扱い、source path whitelist・ZIP上限・artifact digest・schema・sha256を検証してから行coverageだけを外部送信する。
 <<<
 
 [[/SECTION]]

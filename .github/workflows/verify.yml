@@ -325,13 +325,44 @@ jobs:
           docker exec "$POSTGRES_CONTAINER" createdb -U codexia codexia_perf_mcp_conformance
           echo 'CODEXIA_MCP_CONFORMANCE_DATABASE_URL=postgres://codexia:codexia@127.0.0.1:5432/codexia_perf_mcp_conformance' >> "$GITHUB_ENV"
       - name: Run selected validations
+        id: validation
         env:
           CODEXIA_CI_REPORT_DIR: ${{ runner.temp }}/ci-evidence/unit-${{ matrix.group }}
           CODEXIA_CI_PLAN_PATH: ${{ runner.temp }}/ci-plan/ci-plan.json
           CODEXIA_CI_DB_CONTRACT_IMAGE: ${{ steps.db_contract_image.outcome }}
           CODEXIA_CI_HTTP_CONFORMANCE_SETUP: ${{ steps.http_conformance_setup.outcome }}
           CODEXIA_CI_MCP_CONFORMANCE_SETUP: ${{ steps.mcp_conformance_setup.outcome }}
-        run: node scripts/ci/execution/group.mjs "unit-${{ matrix.group }}"
+          CODEXIA_COVERAGE_GROUP: ${{ matrix.group }}
+          CODEXIA_V8_COVERAGE_DIR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == 1 && fromJSON(needs.plan.outputs.plan).mode == 'full' && format('{0}/repowise-v8-{1}', runner.temp, matrix.group) || '' }}
+          CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          NODE_V8_COVERAGE: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == 1 && fromJSON(needs.plan.outputs.plan).mode == 'full' && format('{0}/repowise-v8-{1}', runner.temp, matrix.group) || '' }}
+        run: |
+          if [[ -n "$NODE_V8_COVERAGE" ]]; then mkdir -p "$NODE_V8_COVERAGE"; fi
+          node scripts/ci/execution/group.mjs "unit-${{ matrix.group }}"
+      - name: Validate optional Node coverage shard
+        id: coverage_shard
+        if: >-
+          always() && steps.validation.outcome == 'success' && github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == 1 &&
+          fromJSON(needs.plan.outputs.plan).mode == 'full'
+        continue-on-error: true
+        env:
+          CODEXIA_CI_REPORT_DIR: ${{ runner.temp }}/ci-evidence/unit-${{ matrix.group }}
+          CODEXIA_CI_PLAN_PATH: ${{ runner.temp }}/ci-plan/ci-plan.json
+          CODEXIA_COVERAGE_GROUP: ${{ matrix.group }}
+          CODEXIA_V8_COVERAGE_DIR: ${{ runner.temp }}/repowise-v8-${{ matrix.group }}
+          CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/ci/repowise-coverage/write-shard.mjs
+      - name: Upload optional Node coverage shard
+        if: always() && steps.coverage_shard.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ci-repowise-coverage-unit-${{ matrix.group }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/repowise-v8-${{ matrix.group }}
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
       # Never publish PR-controlled compiler artifacts to a cross-run cache.
       - name: Save SwiftPM compilation cache after passing selected validations
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.group == 'architecture' && contains(fromJSON(needs.plan.outputs.plan).tasks, 'swift-linux') && steps.swiftpm_cache.outputs.cache-hit != 'true' && success()
@@ -644,3 +675,99 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/ci/dashboard/measure.mjs
+  repowise_coverage:
+    name: repowise-coverage
+    needs:
+      - plan
+      - unit
+      - certification
+    if: >-
+      github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
+      github.run_attempt == 1 && needs.plan.result == 'success' && needs.plan.outputs.reuse != 'true' &&
+      fromJSON(needs.plan.outputs.plan).mode == 'full' && needs.unit.result == 'success' &&
+      needs.certification.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    continue-on-error: true
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24.22.3
+      - name: Install frozen CI evidence dependencies
+        run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+      - name: Install frozen c8 reporter dependencies
+        working-directory: scripts/ci/repowise-coverage
+        run: corepack pnpm@12.21.0 --ignore-workspace install --prod --frozen-lockfile --ignore-scripts
+      - name: Validate exact Verify plan, shards and merge Node coverage
+        id: coverage_merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+          CODEXIA_PLAN_JSON: ${{ needs.plan.outputs.plan }}
+          GITHUB_PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: env -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_ID_TOKEN_REQUEST_TOKEN node scripts/ci/repowise-coverage/collect.mjs
+      - name: Upload advisory coverage to Repowise
+        if: always() && steps.coverage_merge.outcome == 'success'
+        continue-on-error: true
+        env:
+          REPORT_FILE: ${{ runner.temp }}/repowise-coverage/report/lcov.info
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -u
+          if [[ ! -s "$REPORT_FILE" ]]; then
+            echo "::warning::Repowise: complete full-plan coverage report is unavailable; upload skipped."
+            exit 0
+          fi
+          if [[ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" || -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]]; then
+            echo "::warning::Repowise: GitHub OIDC token is unavailable; upload skipped."
+            exit 0
+          fi
+          token=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=repowise" | jq -r '.value // empty' || true)
+          if [[ -z "$token" ]]; then
+            echo "::warning::Repowise: GitHub OIDC token request failed; upload skipped."
+            exit 0
+          fi
+          printf '%s' "$token" | node --input-type=commonjs -e '
+            let input = "";
+            process.stdin.setEncoding("utf8");
+            process.stdin.on("data", chunk => input += chunk);
+            process.stdin.on("end", () => {
+              const claims = JSON.parse(Buffer.from(input.split(".")[1], "base64url").toString("utf8"));
+              const expected = {
+                aud: "repowise",
+                repository: process.env.GITHUB_REPOSITORY,
+                event_name: process.env.GITHUB_EVENT_NAME,
+                ref: process.env.GITHUB_REF,
+                run_id: process.env.GITHUB_RUN_ID,
+                run_attempt: "1",
+              };
+              for (const [key, value] of Object.entries(expected)) {
+                if (String(claims[key]) !== value) throw new Error(`GitHub OIDC ${key} claim mismatch`);
+              }
+              if (claims.sha && claims.sha !== process.env.GITHUB_SHA) throw new Error("GitHub OIDC sha claim mismatch");
+              if (process.env.GITHUB_REF !== `refs/pull/${process.env.PR_NUMBER}/merge`) throw new Error("PR ref does not match report PR number");
+              process.stdout.write(`Verified GitHub OIDC context for ${claims.repository} ${claims.event_name} ${claims.ref} run ${claims.run_id}.\\n`);
+            });
+          ' || { echo "::warning::Repowise: GitHub OIDC claims did not match the report context; upload skipped."; exit 0; }
+          curl -sS --fail-with-body --max-time 60 \
+            -H "Authorization: Bearer $token" \
+            -F "report=@$REPORT_FILE" \
+            -F "repository=$GITHUB_REPOSITORY" \
+            -F "head_sha=$HEAD_SHA" \
+            -F "pr_number=$PR_NUMBER" \
+            -F "event=$GITHUB_EVENT_NAME" \
+            -F "run_url=$RUN_URL" \
+            -F "workspace=$GITHUB_WORKSPACE" \
+            https://api.repowise.dev/ci/coverage \
+            || echo "::warning::Repowise: coverage upload failed; Verify certification is unaffected."

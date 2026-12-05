@@ -1,0 +1,257 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createVerificationPlan, planDigest } from '../impact/plan.mjs';
+import { COVERAGE_EXCLUDE_PATTERNS, COVERAGE_SOURCE_PATTERNS, NODE_COVERAGE_GROUPS,
+  assertCompleteCoveragePlan, assertCoverageRunIdentity, assertCoverageShardManifest, assertFirstCoverageAttempt,
+  expectedCoverageTasks, selectCoverageShardArtifacts, sha256 } from './coverage-contract.mjs';
+import { validateLcov } from './lcov.mjs';
+import { remapRuntimeUrls } from './v8.mjs';
+
+const sourceSha = 'a'.repeat(40);
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const plan = createVerificationPlan({
+  files: null,
+  event: 'pull_request',
+  sha: sourceSha,
+  base: 'b'.repeat(40),
+});
+
+test('runtime coverage eligibility requires a full exact-head PR plan with every canonical group', () => {
+  assert.equal(assertCompleteCoveragePlan(plan, { event: 'pull_request', expectedSha: sourceSha }).digest, planDigest(plan));
+  assert.throws(() => assertCompleteCoveragePlan(plan, { event: 'pull_request', expectedSha: 'c'.repeat(40) }), /exact PR head SHA/);
+  assert.throws(() => assertCompleteCoveragePlan(plan, { event: 'push', expectedSha: sourceSha }), /pull_request event/);
+  const affected = createVerificationPlan({
+    files: ['docs/verification/VERIFICATION-REFERENCE.sdoc'],
+    event: 'pull_request',
+    sha: sourceSha,
+    base: 'b'.repeat(40),
+  });
+  assert.equal(affected.mode, 'affected');
+  assert.throws(() => assertCompleteCoveragePlan(affected, { event: 'pull_request', expectedSha: sourceSha }), /full plan/);
+  const missingTask = { ...plan, tasks: plan.tasks.filter(task => task !== 'unit-core') };
+  assert.throws(() => assertCompleteCoveragePlan(missingTask, { event: 'pull_request', expectedSha: sourceSha }), /canonical impact rules/);
+});
+
+test('all five unit groups are distinct runtime shards, separate from the static coverage task', () => {
+  assert.deepEqual(NODE_COVERAGE_GROUPS, ['unit-core', 'unit-api', 'unit-db', 'unit-modules', 'unit-architecture']);
+  assert.ok(!NODE_COVERAGE_GROUPS.includes('types-tests'));
+  assert.ok(COVERAGE_SOURCE_PATTERNS.some(pattern => pattern.startsWith('packages/*/src/')));
+  assert.ok(COVERAGE_SOURCE_PATTERNS.some(pattern => pattern.startsWith('modules/*/src/')));
+  assert.ok(!COVERAGE_SOURCE_PATTERNS.some(pattern => pattern.startsWith('app/src/')));
+  assert.ok(!COVERAGE_SOURCE_PATTERNS.some(pattern => pattern.startsWith('edge/frontend/src/')));
+  assert.ok(COVERAGE_EXCLUDE_PATTERNS.some(pattern => pattern.includes('*.test.')));
+  assert.ok(COVERAGE_EXCLUDE_PATTERNS.includes('scripts/ci/repowise-coverage/**'), 'Coverage implementation must not enter its own denominator');
+});
+
+test('coverage shard completeness binds its exact files, selected tasks, plan, run and first attempt', () => {
+  const group = 'unit-core';
+  const files = [{ path: 'coverage-1-2-0.json', bytes: 17, sha256: sha256(Buffer.from('raw coverage data')), scripts: 1 }];
+  const manifest = {
+    format: 'codexia-repowise-coverage-shard/v1',
+    sourceSha,
+    planDigest: planDigest(plan),
+    workflowRunId: 42,
+    workflowAttempt: 1,
+    workflowJob: 'unit',
+    group,
+    tasks: expectedCoverageTasks(plan, group),
+    workspace: '/home/runner/work/codexia/codexia',
+    reportDigest: 'd'.repeat(64),
+    rawFileCount: files.length,
+    scriptCount: 1,
+    totalBytes: 17,
+    rawFiles: files,
+  };
+  assert.deepEqual([...assertCoverageShardManifest(manifest, { plan, digest: planDigest(plan), runId: 42, attempt: 1, group })],
+    ['coverage-1-2-0.json']);
+  assert.throws(() => assertCoverageShardManifest(manifest, { plan, digest: planDigest(plan), runId: 42, attempt: 2, group }), /attempt mismatch/);
+  assert.throws(() => assertCoverageShardManifest({ ...manifest, rawFileCount: 0 }, { plan, digest: planDigest(plan), runId: 42, attempt: 1, group }), /no V8 files/);
+  assert.throws(() => assertCoverageShardManifest({ ...manifest, tasks: [] }, { plan, digest: planDigest(plan), runId: 42, attempt: 1, group }), /task inventory mismatch/);
+  assert.throws(() => assertCoverageShardManifest({ ...manifest, rawFiles: [] }, { plan, digest: planDigest(plan), runId: 42, attempt: 1, group }), /raw file inventory is incomplete/);
+});
+
+test('Repowise export strips source-adjacent function and branch metadata and keeps safe line-only paths', () => {
+  const input = Buffer.from([
+    'TN:',
+    'SF:packages/core/src/sample.ts',
+    'FN:1,exampleFunction',
+    'FNDA:1,exampleFunction',
+    'BRDA:2,0,0,1',
+    'DA:1,1,abcd1234',
+    'DA:2,0',
+    'LF:2',
+    'LH:1',
+    'end_of_record',
+  ].join('\n') + '\n');
+  const { report, summary } = validateLcov(input, '/workspace/codexia');
+  assert.deepEqual(summary, { bytes: report.length, files: 1, lines: 2 });
+  assert.equal(report.toString('utf8'), [
+    'SF:packages/core/src/sample.ts',
+    'DA:1,1',
+    'DA:2,0',
+    'LF:2',
+    'LH:1',
+    'end_of_record',
+    '',
+  ].join('\n'));
+  assert.ok(!report.includes('exampleFunction'));
+  assert.ok(!report.includes('BRDA'));
+  assert.throws(() => validateLcov(Buffer.from('SF:/etc/passwd\nDA:1,1\nend_of_record\n'), '/workspace/codexia'), /absolute or unsafe/);
+  assert.throws(() => validateLcov(Buffer.from('SF:docs/private.ts\nDA:1,1\nend_of_record\n'), '/workspace/codexia'), /outside the documented runtime coverage scope/);
+  assert.throws(() => validateLcov(Buffer.from('SF:app/src/main.tsx\nDA:1,1\nend_of_record\n'), '/workspace/codexia'), /outside the documented runtime coverage scope/);
+  assert.throws(() => validateLcov(Buffer.from('SF:edge/frontend/src/index.ts\nDA:1,1\nend_of_record\n'), '/workspace/codexia'), /outside the documented runtime coverage scope/);
+  assert.throws(() => validateLcov(Buffer.from('SF:scripts/ci/repowise-coverage/lcov.mjs\nDA:1,1\nend_of_record\n'), '/workspace/codexia'), /outside the documented runtime coverage scope/);
+  assert.throws(() => validateLcov(Buffer.from('SF:packages/api/src/server.test.ts\nDA:1,1\nend_of_record\n'), '/workspace/codexia'), /outside the documented runtime coverage scope/);
+  assert.throws(() => validateLcov(Buffer.from('SF:packages/api/src/types.d.ts\nDA:1,1\nend_of_record\n'), '/workspace/codexia'), /outside the documented runtime coverage scope/);
+});
+
+test('the current reporter accepts its in-progress Verify run only by exact source/event/repository identity', () => {
+  const run = {
+    id: 42,
+    path: '.github/workflows/verify.yml',
+    event: 'pull_request',
+    head_sha: sourceSha,
+    status: 'in_progress',
+    conclusion: null,
+  };
+  assert.equal(assertCoverageRunIdentity(run, { runId: 42, sourceSha }), run);
+  assert.throws(() => assertCoverageRunIdentity({ ...run, id: 43 }, { runId: 42, sourceSha }), /run ID mismatch/);
+  assert.throws(() => assertCoverageRunIdentity({ ...run, head_sha: 'c'.repeat(40) }, { runId: 42, sourceSha }), /exact PR head/);
+});
+
+test('runtime collection only accepts the first exact run attempt', () => {
+  assert.doesNotThrow(() => assertFirstCoverageAttempt('1'));
+  assert.throws(() => assertFirstCoverageAttempt(2), /disabled for workflow retries/);
+  assert.throws(() => assertFirstCoverageAttempt('1.0'), /disabled for workflow retries/);
+});
+
+test('coverage selection fails closed unless every exact-run unit shard and evidence artifact is complete', () => {
+  const jobs = NODE_COVERAGE_GROUPS.map(group => ({
+    name: group,
+    status: 'completed',
+    conclusion: 'success',
+    head_sha: sourceSha,
+    run_id: 42,
+    started_at: '2026-12-05T00:00:00Z',
+    completed_at: '2026-12-05T00:01:00Z',
+  }));
+  const artifacts = NODE_COVERAGE_GROUPS.flatMap((group, index) => [
+    { id: index * 2 + 1, name: `ci-repowise-coverage-${group}-attempt-1`, created_at: '2026-12-05T00:00:30Z', expired: false,
+      workflow_run: { id: 42, head_sha: sourceSha } },
+    { id: index * 2 + 2, name: `ci-evidence-${group}`, created_at: '2026-12-05T00:00:30Z', expired: false,
+      workflow_run: { id: 42, head_sha: sourceSha } },
+  ]);
+  assert.equal(selectCoverageShardArtifacts(artifacts, jobs, { runId: 42, sourceSha }).length, 5);
+  const missing = artifacts.filter(item => item.name !== 'ci-repowise-coverage-unit-api-attempt-1');
+  assert.throws(() => selectCoverageShardArtifacts(missing, jobs, { runId: 42, sourceSha }), /Missing fresh CI artifact/);
+  const missingEvidence = artifacts.filter(item => item.name !== 'ci-evidence-unit-modules');
+  assert.throws(() => selectCoverageShardArtifacts(missingEvidence, jobs, { runId: 42, sourceSha }), /Missing fresh CI artifact/);
+  assert.throws(() => selectCoverageShardArtifacts(artifacts, jobs.map(job => job.name === 'unit-db'
+    ? { ...job, conclusion: 'failure' } : job), { runId: 42, sourceSha }), /did not succeed/);
+  const foreign = artifacts.map(item => item.name === 'ci-evidence-unit-core'
+    ? { ...item, workflow_run: { ...item.workflow_run, head_sha: 'c'.repeat(40) } } : item);
+  assert.throws(() => selectCoverageShardArtifacts(foreign, jobs, { runId: 42, sourceSha }), /source SHA mismatch/);
+});
+
+test('unit runner writer emits a hash-bound shard from the existing successful report without rerunning tests', () => {
+  const sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim();
+  const writerPlan = createVerificationPlan({ files: null, event: 'pull_request', sha, base: 'b'.repeat(40) });
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'repowise-coverage-writer-'));
+  try {
+    const rawDirectory = path.join(temp, 'v8');
+    const reportDirectory = path.join(temp, 'unit-report');
+    mkdirSync(rawDirectory);
+    mkdirSync(reportDirectory);
+    const rawPath = 'coverage-42-1-0.json';
+    const raw = {
+      result: [{
+        scriptId: '1',
+        url: pathToFileURL(path.join(ROOT, 'packages/core/src/index.ts')).href,
+        functions: [{ functionName: 'entry', ranges: [{ startOffset: 0, endOffset: 20, count: 1 }], isBlockCoverage: true }],
+      }],
+      'source-map-cache': {},
+    };
+    writeFileSync(path.join(rawDirectory, rawPath), `${JSON.stringify(raw)}\n`);
+    const tasks = expectedCoverageTasks(writerPlan, 'unit-core');
+    writeFileSync(path.join(temp, 'ci-plan.json'), `${JSON.stringify(writerPlan)}\n`);
+    writeFileSync(path.join(reportDirectory, 'report.json'), `${JSON.stringify({
+      group: 'unit-core',
+      sha,
+      planDigest: planDigest(writerPlan),
+      workflowRunId: 42,
+      workflowAttempt: 1,
+      workflowJob: 'unit',
+      results: tasks.map(task => ({ task, status: 'passed' })),
+    })}\n`);
+    execFileSync(process.execPath, [path.join(ROOT, 'scripts/ci/repowise-coverage/write-shard.mjs')], {
+      cwd: ROOT,
+      env: {
+        ...process.env,
+        CODEXIA_V8_COVERAGE_DIR: rawDirectory,
+        CODEXIA_CI_REPORT_DIR: reportDirectory,
+        CODEXIA_CI_PLAN_PATH: path.join(temp, 'ci-plan.json'),
+        CODEXIA_COVERAGE_GROUP: 'core',
+        CODEXIA_EXPECTED_SHA: sha,
+        GITHUB_EVENT_NAME: 'pull_request',
+        GITHUB_RUN_ID: '42',
+        GITHUB_RUN_ATTEMPT: '1',
+        GITHUB_WORKSPACE: ROOT,
+      },
+      stdio: 'ignore',
+    });
+    const manifest = JSON.parse(readFileSync(path.join(rawDirectory, 'manifest.json'), 'utf8'));
+    assert.equal(manifest.sourceSha, sha);
+    assert.deepEqual(manifest.tasks, tasks);
+    assert.equal(manifest.rawFiles[0].path, rawPath);
+    assert.equal(manifest.rawFiles[0].sha256, sha256(Buffer.from(`${JSON.stringify(raw)}\n`)));
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test('Node V8 dist coverage maps only into matching source paths and drops unmapped or escaping shards', () => {
+  const sourceWorkspace = '/runner/work/codexia/codexia';
+  const checkoutWorkspace = '/workspace/codexia';
+  const distPath = `${sourceWorkspace}/packages/api/dist/server.js`;
+  const distUrl = new URL(`file://${distPath}`).href;
+  const report = {
+    result: [{ scriptId: '1', url: distUrl, functions: [{ functionName: 'server', ranges: [], isBlockCoverage: true }] }],
+    'source-map-cache': {
+      [distUrl]: { url: 'data:application/json;base64,not-retained', data: {
+        version: 3,
+        sourceRoot: '..',
+        sources: ['src/server.ts'],
+        names: [],
+        mappings: 'AAAA',
+        sourcesContent: ['const privateSource = true;'],
+      } },
+    },
+  };
+  assert.equal(remapRuntimeUrls(report, sourceWorkspace, checkoutWorkspace), 1);
+  const mappedUrl = new URL(`file://${checkoutWorkspace}/packages/api/dist/server.js`).href;
+  assert.equal(report.result[0].url, mappedUrl);
+  assert.deepEqual(report['source-map-cache'][mappedUrl].data.sources, ['src/server.ts']);
+  assert.equal(Object.hasOwn(report['source-map-cache'][mappedUrl].data, 'sourcesContent'), false);
+
+  const unmapped = { result: [{ url: distUrl, functions: [] }], 'source-map-cache': {} };
+  assert.equal(remapRuntimeUrls(unmapped, sourceWorkspace, checkoutWorkspace), 0);
+  const escaping = {
+    result: [{ url: distUrl, functions: [] }],
+    'source-map-cache': { [distUrl]: { data: { version: 3, sourceRoot: '..', sources: ['../../../../etc/passwd'], mappings: '' } } },
+  };
+  assert.equal(remapRuntimeUrls(escaping, sourceWorkspace, checkoutWorkspace), 0);
+
+  const browserOnly = {
+    result: [
+      { url: new URL(`file://${sourceWorkspace}/app/src/main.tsx`).href, functions: [] },
+      { url: new URL(`file://${sourceWorkspace}/edge/frontend/src/index.ts`).href, functions: [] },
+    ],
+    'source-map-cache': {},
+  };
+  assert.equal(remapRuntimeUrls(browserOnly, sourceWorkspace, checkoutWorkspace), 0);
+});
