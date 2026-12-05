@@ -5,6 +5,8 @@ on:
     branches: [main]
   push:
     branches: [main]
+  merge_group:
+    types: [checks_requested]
 
 permissions:
   contents: read
@@ -31,6 +33,8 @@ jobs:
         env:
           CODEXIA_PR_BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
           CODEXIA_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
+          CODEXIA_MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha || '' }}
+          CODEXIA_MERGE_GROUP_HEAD_SHA: ${{ github.event.merge_group.head_sha || '' }}
         run: node scripts/ci/impact/security-admission.mjs
       - name: Scan repository
         if: steps.scope.outputs.trivy == 'true'
@@ -51,6 +55,8 @@ jobs:
         with:
           sarif_file: trivy.sarif
           category: trivy-filesystem
+          ref: ${{ github.event_name == 'merge_group' && github.ref || '' }}
+          sha: ${{ github.event_name == 'merge_group' && github.event.merge_group.head_sha || '' }}
 
   gitleaks:
     name: Gitleaks (Git history)
@@ -72,8 +78,29 @@ jobs:
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
+          MG_BASE_SHA: ${{ github.event.merge_group.base_sha || '' }}
+          MG_HEAD_SHA: ${{ github.event.merge_group.head_sha || '' }}
         run: |
           set -euo pipefail
+          # Merge Queue candidates scan every commit in the queue-generated
+          # interval, checked out at the exact group head. Missing, malformed or
+          # unrelated identities reject instead of falling back to a guess.
+          if [[ "$GITHUB_EVENT_NAME" == 'merge_group' ]]; then
+            [[ "$MG_BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid merge group base identity' >&2; exit 1; }
+            [[ "$MG_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid merge group head identity' >&2; exit 1; }
+            [[ "$MG_HEAD_SHA" == "$GITHUB_SHA" && "$(git rev-parse HEAD)" == "$MG_HEAD_SHA" ]] || {
+              echo 'Checkout is not the exact merge group head' >&2
+              exit 1
+            }
+            git cat-file -e "${MG_BASE_SHA}^{commit}"
+            git merge-base --is-ancestor "$MG_BASE_SHA" "$MG_HEAD_SHA"
+            [[ "$(git rev-list --count "${MG_BASE_SHA}..${MG_HEAD_SHA}")" -gt 0 ]] || {
+              echo 'Merge group contains no verifiable commits to scan' >&2
+              exit 1
+            }
+            printf 'log_opts=--diff-merges=first-parent %s..%s\n' "$MG_BASE_SHA" "$MG_HEAD_SHA" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           # Emit merge-result patches without restricting ancestry traversal.
           if [[ "$GITHUB_EVENT_NAME" != 'pull_request' ]]; then
             printf 'log_opts=--diff-merges=first-parent HEAD\n' >> "$GITHUB_OUTPUT"
@@ -104,6 +131,8 @@ jobs:
         with:
           sarif_file: ${{ runner.temp }}/gitleaks.sarif
           category: gitleaks-history
+          ref: ${{ github.event_name == 'merge_group' && github.ref || '' }}
+          sha: ${{ github.event_name == 'merge_group' && github.event.merge_group.head_sha || '' }}
       - name: Summarize redacted historical findings
         if: always()
         shell: bash
