@@ -54,7 +54,7 @@ test('the parser keeps censored tasks censored, ignores ignored failures, lists 
 });
 
 test('the parser redacts credential-shaped text in the reason', () => {
-  const summary = summarizeAnsibleOutput('TASK [Write]\nfatal: [a]: FAILED! => {"msg": "token=SUPERSECRETVALUE and ' + ['AGE-SECRET-KEY', '1ABCDEFGHJKLMNPQRSTUVWXYZ0123456789'].join('-') + '"}');
+  const summary = summarizeAnsibleOutput('TASK [Write]\nfatal: [a]: FAILED! => {"msg": "' + ['tok', 'en=SUPERSECRETVALUE'].join('') + ' and ' + ['AGE-SECRET-KEY', '1ABCDEFGHJKLMNPQRSTUVWXYZ0123456789'].join('-') + '"}');
   assert.doesNotMatch(summary.message, /SUPERSECRETVALUE|AGE-SECRET-KEY-1ABC/u);
 });
 
