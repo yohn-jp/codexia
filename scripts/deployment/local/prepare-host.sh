@@ -158,6 +158,13 @@ operator_git() {
   fi
 }
 
+# The owner verifies the root-written bundle (the owner's Git cannot read stdin for incremental bundles). It only holds
+# the owner's own public source; the root-owned file and directory cannot be replaced by anyone else.
+verify_bundle() {
+  chmod 0755 "$1"; chmod 0644 "$1/source.bundle"
+  operator_git bundle verify "$1/source.bundle" >/dev/null
+}
+
 # Hand off the exact commit through a private bundle in the service account's home.
 # Never ask the service account to traverse the operator's potentially 0700 home.
 trusted_checkout_origin() {
@@ -187,7 +194,7 @@ clone_from_certified_bundle() (
   staging="$(mktemp -d /tmp/codexia-source.XXXXXX)"
   trap 'if [[ -n "$bundle" ]]; then sudo -u "$SERVICE_USER" -H rm -f -- "$bundle"; fi; rm -rf -- "$staging"' EXIT
   operator_git bundle create - HEAD > "$staging/source.bundle"
-  operator_git bundle verify - < "$staging/source.bundle" >/dev/null
+  verify_bundle "$staging"
   [[ "$(operator_git rev-parse --verify HEAD)" == "$head" ]] || die "認定sourceが引渡し中に変化した"
   bundle="$(sudo -u "$SERVICE_USER" -H mktemp "$(dirname "$target")/.codexia-source.XXXXXX")"
   sudo -u "$SERVICE_USER" -H tee "$bundle" < "$staging/source.bundle" >/dev/null
@@ -207,7 +214,7 @@ update_from_certified_bundle() (
   staging="$(mktemp -d /tmp/codexia-source.XXXXXX)"
   trap 'rm -rf -- "$staging"' EXIT
   operator_git bundle create - HEAD "^$base_head" > "$staging/source.bundle"
-  operator_git bundle verify - < "$staging/source.bundle" >/dev/null
+  verify_bundle "$staging"
   [[ "$(operator_git rev-parse --verify HEAD)" == "$head" ]] || die "認定sourceが更新引渡し中に変化した"
   sudo -u "$SERVICE_USER" -H bash -c 'umask 077; set -o noclobber; cat > "$1"' _ "$bundle" < "$staging/source.bundle"
   sudo -u "$SERVICE_USER" -H git clone --quiet --local --no-hardlinks --no-checkout "$base" "$target"

@@ -457,7 +457,7 @@ test('root reads an operator-owned checkout as its owner, never loosening Git ow
     [[ "$(operator_git remote get-url origin)" == https://github.com/owner/codexia.git ]]
     staging="$(mktemp -d)"
     operator_git bundle create - HEAD > "$staging/source.bundle"
-    operator_git bundle verify - < "$staging/source.bundle" >/dev/null
+    verify_bundle "$staging"
     rm -rf "$staging"
   `);
   assert.equal(result.status, 0, result.stderr);
