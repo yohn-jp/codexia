@@ -1,0 +1,45 @@
+#!/usr/bin/env node
+/**
+ * Synthetic first-deployment journey for terminal acceptance: the real guided session and engine on a fixture world,
+ * driven through the real terminal presentation. `ansible-playbook` and the Cloudflare edge are fixture executables;
+ * nothing here contacts Cloudflare, GitHub, a VM or any production system. Pairs with pty-journey.py.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { createTerminalPresentation } from './presentation.mjs';
+import { EXIT, runLocalBootstrap } from './session.mjs';
+import { createDiagnostics } from './diagnostics.mjs';
+import { outputsOf, r4Infrastructure, scenario } from './integration.fixture.mjs';
+
+if (process.env.CODEXIA_PTY_FIXTURE !== '1') {
+  process.stderr.write('PTY fixture only: set CODEXIA_PTY_FIXTURE=1 to enable this synthetic adapter.\n');
+  process.exitCode = 2;
+} else {
+  const s = scenario('r4');
+  try {
+    const ui = createTerminalPresentation({ input: process.stdin, output: process.stdout });
+    s.deps.ui = ui;
+    s.deps.progress = { sink: null };
+    s.deps.multiStage = true;
+    s.deps.timeZone = process.env.TZ;
+    s.deps.ownerAgeRecipient = 'age1a3kggccy94s0ae4u5v6yu4jr8c76f5p3lzc4kv8u95qdyajjpcksaf9dk3';
+    s.deps.summaryFacts = () => ({ origin: 'https://example.test', managementHostname: 'ssh.example.test' });
+    s.deps.resumeCommand = () => 'sudo -u codexia -H /usr/local/bin/codexia-bootstrap run --release-tag v0.0.0-fixture --public-origin https://example.test --management-hostname ssh.example.test';
+    s.deps.diagnostics = createDiagnostics({ command: 'run' });
+    s.env.SETUP_IMAGE = (await s.deps.acquireRelease()).admission.certificate.image;
+    r4Infrastructure(s, { outputs: outputsOf });
+    if (process.env.JOURNEY_FAIL_CONNECTOR === '1') s.deps.ports.ansible.run = async () => { throw Object.assign(new Error('x'), { code: 'ANSIBLE_STAGE_FAILED', diagnostic: { label: 'stage connector', kind: 'failed', exitCode: 2, signal: null, task: 'Install the connector unit', message: 'Unit codexia-cloudflared.service failed to start', censored: false, changed: 'REPORTED', origin: null, assertion: null, failures: [], warnings: 1, timeoutMs: null, readOnly: false } }); };
+    const first = await runLocalBootstrap({ command: 'run', deps: s.deps });
+    process.stdout.write(`\n[journey] 1回目の終了値 ${first}\n`);
+    let last = first;
+    if (first === EXIT.OK && process.env.JOURNEY_RESUME === '1') {
+      const registered = s.readWorld();
+      registered.host.database.authState = 'unprepared';
+      fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(registered));
+      process.stdout.write('\n[journey] Owner の登録完了を模擬（A=unprepared）。再開します\n');
+      last = await runLocalBootstrap({ command: 'run', deps: s.deps });
+      process.stdout.write(`\n[journey] 2回目の終了値 ${last}\n`);
+    }
+    process.exitCode = last;
+  } finally { s.cleanup(); }
+}

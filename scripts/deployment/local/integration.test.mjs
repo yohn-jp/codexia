@@ -107,9 +107,9 @@ test('an interrupted R4 (connector refused) resumes: the rerun converges the rem
     assert.ok(records.some(entry => entry.id === 'phase.cloudflare' && entry.status === 'VERIFIED'));
     const stopped = records.find(entry => entry.id === 'session');
     assert.equal(stopped.reason, 'NOT_APPROVED');
-    assert.match(stopped.impact, /host-config, cloudflare/u);
+    assert.match(stopped.impact, /ホスト設定, Cloudflare 収束/u);
     assert.doesNotMatch(stopped.impact, /変更は行っていない/u);
-    assert.ok(s.notices.some(line => /部分完了: .*host-config, cloudflare/u.test(line)));
+    assert.ok(s.notices.some(line => /部分完了: .*ホスト設定, Cloudflare 収束/u.test(line)));
     assert.deepEqual(s.calls().map(call => call.stage), ['bootstrap']);
     assert.equal(s.readWorld().host.H, 'partial');
     assert.ok(hostLockFree(s.state));

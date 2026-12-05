@@ -153,7 +153,7 @@ export function createTerminalPresentation({ input = process.stdin, output = pro
       p.log.step(oneLine(title), opts);
       for (const line of cleanLines(details)) output.write(`  ${line}\n`);
       for (const line of cleanLines(impact)) output.write(`  影響: ${line}\n`);
-      const answer = await prompt(() => p.confirm({ ...opts, message: question ? oneLine(question) : 'この変更を許可しますか？', initialValue: false, active: 'はい', inactive: 'いいえ' }));
+      const answer = await prompt(() => p.confirm({ ...opts, message: `${question ? oneLine(question) : 'この変更を許可しますか？'}（y で承認 / n・Enter で拒否。y だけで確定します）`, initialValue: false, active: 'はい', inactive: 'いいえ' }));
       return !p.isCancel(answer) && answer === true;
     },
     async text({ message, validate, placeholder, purpose, example, format, effect, cancel }) {

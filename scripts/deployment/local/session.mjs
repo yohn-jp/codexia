@@ -146,10 +146,12 @@ const reasonOf = (error, fallback) => (/^[A-Z][A-Z0-9_]{2,63}$/u.test(error?.cod
 const idOf = value => String(value).toUpperCase().replace(/[^A-Z0-9]+/gu, '_').replace(/^_+|_+$/gu, '');
 const checkStatus = { OK: 'VERIFIED', PENDING: 'NOT_RUN', MISSING: 'FAILED', UNKNOWN: 'UNKNOWN' };
 
+const PHASE_NAME = { 'host-config': 'ホスト設定', cloudflare: 'Cloudflare 収束', frontend: 'Frontend 公開', 'owner-setup': 'Owner 登録の引渡し', 'prepare-activation': 'Owner 有効化の準備', backend: 'Backend 有効化' };
+
 /** Report the engine's verdict in the vocabulary of the contract: VERIFIED, FAILED, UNKNOWN, NOT_RUN. */
 function reportVerdict(ui, result, diagnostics) {
   for (const [phase, state] of Object.entries(result.phases)) {
-    if (state !== 'NOT_RUN' || !ui.step) ui.notice(`${phase}  ${state}${result.errors[phase] && !result.failures?.[phase]?.diagnostic ? ` — ${redactText(result.errors[phase])}` : ''}`);
+    if (state !== 'NOT_RUN' || !ui.step) ui.notice(`${PHASE_NAME[phase] ?? phase}  ${state}${result.errors[phase] && !result.failures?.[phase]?.diagnostic ? ` — ${redactText(result.errors[phase])}` : ''}`);
     const failure = result.failures?.[phase];
     const described = failure?.diagnostic ? describeFailure({ code: failure.code, diagnostic: failure.diagnostic }) : null;
     if (described) (ui.lines ?? (lines => lines.forEach(line => ui.notice(line))))([...described.lines, `次の操作: ${described.next}`]);
@@ -304,6 +306,7 @@ export async function runLocalBootstrap({ command, deps }) {
   const { ui, diagnostics } = deps;
   let release = null;
   let outcome = null;
+  let stopCode = null;
   const completedStages = [];
   const execute = async () => {
     try {
@@ -345,7 +348,6 @@ export async function runLocalBootstrap({ command, deps }) {
       let nextStages = null;
       do {
         running(deps);
-        ui.step?.('VM と公開経路の状態を観測');
         const observed = await runTask(ui, 'VM・Cloudflare・公開経路を観測', update => withProgress(deps, update, () => deps.observeWorld()));
         const intent = intentOf(observed);
         const first = currentPlan({ deps, release, observed, intent, window: null, createPlan: deps.createPlan });
@@ -423,7 +425,7 @@ export async function runLocalBootstrap({ command, deps }) {
           // The one confirmed recipient is both what the operator approves and what the engine is given.
           const binding = ownerRecipient ? { plan: stablePlanDigest(plan), ownerRecipient } : stablePlanDigest(plan);
           const approved = await ui.approve({ id: gate, title: shape.label, binding,
-            question: `${shape.label}を実行してよいですか？`, impact: shape.impact,
+            question: `${shape.label}を実行してよいですか？`,
             details: [...detail, ...(ownerRecipient ? [`grant受取人（age公開鍵）: ${ownerRecipient}`] : []),
               ...(!interactiveRun ? [`承認digest: ${approvalDigest(gate, binding)}`] : [])] });
           if (!approved) throw new NeedsAction('NOT_APPROVED', 'この段階は承認されませんでした。この段階の変更は行っていません', `再開するには ${resumeOf(deps)} を実行`);
@@ -431,7 +433,6 @@ export async function runLocalBootstrap({ command, deps }) {
           running(deps);
 
           const request = engineRequest({ route: planRoute, plan, planSha256, release, observed, intent, window, deps, flags: activationFlags(planRoute), ownerRecipient });
-          ui.step?.(`${shape.label} を実行`);
           const result = await runTask(ui, `${shape.label}（実行後に結果を観測して確認）`, update => withProgress(deps, update, () => deps.engine.runDeployment({ request, ports: deps.ports, clock: deps.clock })));
           const status = reportVerdict(ui, result, diagnostics);
           if (status !== EXIT.OK) return status;
@@ -487,9 +488,10 @@ export async function runLocalBootstrap({ command, deps }) {
         return EXIT.UNKNOWN;
       }
       if (error instanceof NeedsAction || ['NEEDS_TERMINAL', 'NOT_APPROVED', 'EXPIRED', 'REVOKED'].includes(error?.code)) {
+        stopCode = error.code;
         ui.notice(`停止[${error.code}]: ${error.message}${error.next ? ` → ${error.next}` : ''}`);
         const impact = completedStages.length
-          ? `この実行で完了した工程: ${completedStages.join(', ')}。停止した後続操作は未実行。収束済み状態を保持して再観測する`
+          ? `この実行で完了した工程: ${completedStages.map(stage => STAGE_NAME[stage] ?? stage).join(', ')}。停止した後続操作は未実行。収束済み状態を保持して再観測する`
           : 'この停止までの変更有無は未確認。実観測から再開する';
         if (completedStages.length) ui.notice(`部分完了: ${impact}`);
         diagnostics?.record({ id: 'session', stage: 'session', status: 'NOT_RUN', reason: reasonOf(error, 'NEEDS_ACTION'), detail: error.message, next: error.next ?? null,
@@ -528,17 +530,19 @@ export async function runLocalBootstrap({ command, deps }) {
     evidence: { revokedTokens: revoked, unrevokedTokens: unrevoked },
     next: unknown ? 'Cloudflare Account tokenと作業領域の残存を確認してから再実行する' : null });
   const finalStatus = unknown && (status === EXIT.OK || status === EXIT.NEEDS_ACTION) ? EXIT.UNKNOWN : status;
-  if (command === 'run') summarizeRun({ ui, deps, status: finalStatus, outcome, completedStages, cleanupUnknown: unknown });
+  if (command === 'run') summarizeRun({ ui, deps, status: finalStatus, outcome, completedStages, cleanupUnknown: unknown, stopCode });
   return finalStatus;
 }
 
-const STATUS_WORD = { 0: '完了', 1: '失敗', 2: '停止（変更を伴う操作は承認または前提の解消待ち）', 3: '不明（実状態を確認できない）', 130: '中断' };
+const STAGE_NAME = { 'host-config': 'ホスト設定', cloudflare: 'Cloudflare 収束', connector: 'connector 配置', R5: 'Frontend 初回公開', 'R5-owner': 'Owner 登録の引渡し',
+  'R5-prepare': 'Owner 有効化の準備', R6: 'Backend 有効化', R8: '通常更新' };
+const STATUS_WORD = { 0: '完了', 1: '失敗', 2: '停止（承認または前提の解消待ち）', 3: '不明（実状態を確認できない）', 130: '中断' };
 
 /**
  * One closing block: where the run ended, what is verified and what is not, the addresses the operator uses, and the
  * single next operation. ACTIVE is a verified observation of the running release; ACCEPTED is never claimed here.
  */
-function summarizeRun({ ui, deps, status, outcome, completedStages, cleanupUnknown }) {
+function summarizeRun({ ui, deps, status, outcome, completedStages, cleanupUnknown, stopCode }) {
   const facts = deps.summaryFacts?.() ?? {};
   const awaiting = outcome === 'AWAITING_OWNER';
   const activated = outcome === 'ACTIVATED';
@@ -546,13 +550,13 @@ function summarizeRun({ ui, deps, status, outcome, completedStages, cleanupUnkno
     : completedStages.length ? `部分完了: ${STATUS_WORD[status] ?? '停止'}` : STATUS_WORD[status] ?? '停止';
   const lines = [
     `状態: ${state}`,
-    `完了した工程（実観測で確認済み）: ${completedStages.length ? completedStages.join(' → ') : 'なし'}`,
+    `完了した工程（実観測で確認済み）: ${completedStages.length ? completedStages.map(stage => STAGE_NAME[stage] ?? stage).join(' → ') : 'なし'}`,
     ...(facts.origin ? [`利用 URL: ${facts.origin}${activated ? '' : '（Owner 登録・有効化が済むまで通常利用は未開始）'}`] : []),
     ...(facts.managementHostname ? [`管理経路: ${facts.managementHostname}（Cloudflare Access で保護された SSH。Access policy を通った運用者のみ）`] : []),
     `この実行で未実施・未検証: ${[
       activated ? null : '通常 Backend の有効化', '実環境の本番受入（#168 の独立確認。ここでは ACCEPTED としない）', '外部 MCP クライアントの到達（公開プロトコルを有効化した場合の実機確認）',
       cleanupUnknown ? '後始末（不明）' : null].filter(Boolean).join('、')}`,
-    `次の操作: ${status === EXIT.OK && activated ? '#168 の受入確認へ進む（本番 ACCEPTED は別途）' : status === EXIT.OK && awaiting ? '上の手順で Owner が登録を済ませ、次で再開する → ' + resumeOf(deps) : status === EXIT.OK ? 'なし' : `表示された原因を解消し、次で再開する → ${resumeOf(deps)}`}`,
+    `次の操作: ${status === EXIT.OK && activated ? '#168 の受入確認へ進む（本番 ACCEPTED は別途）' : status === EXIT.OK && awaiting ? '上の手順で Owner が登録を済ませ、次で再開する → ' + resumeOf(deps) : status === EXIT.OK ? 'なし' : stopCode === 'NOT_APPROVED' ? `承認する場合は、次で再開する → ${resumeOf(deps)}` : `表示された原因を解消し、次で再開する → ${resumeOf(deps)}`}`,
   ];
   showNote(ui, 'Bootstrap の結果', lines);
 }
