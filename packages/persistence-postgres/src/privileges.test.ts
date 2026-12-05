@@ -120,6 +120,8 @@ test('the application login cannot change structure, ownership, grants or immuta
     `SET ROLE ${outsider}`,
     'DELETE FROM public.document_revision',
     "UPDATE public.document_revision SET markdown = ''",
+    "UPDATE public.edit_operation SET client_id = 'tampered'",
+    'DELETE FROM public.edit_operation',
     "UPDATE public.codexia_schema_migrations SET checksum = repeat('0', 64)",
     'DELETE FROM public.codexia_schema_migrations',
     "INSERT INTO public.codexia_schema_migrations(version, checksum) VALUES ('x', repeat('0', 64))",
@@ -149,6 +151,20 @@ test('the application login cannot change structure, ownership, grants or immuta
     truncate_revision: false,
     owner_membership: false,
   });
+});
+
+test('confirmed edit receipts accept INSERT and SELECT but never UPDATE or DELETE', async () => {
+  await applicationPool.query('SELECT count(*) FROM public.edit_operation');
+  // INSERT is permitted: the foreign key rejects the fabricated row (23503), not a privilege check (42501).
+  assert.equal(
+    await denied(
+      applicationPool,
+      `INSERT INTO public.edit_operation (project_id, idempotency_key, operation_type, document_id, new_revision_id, request_sha256, change_desc, client_id, response_document)
+       VALUES ('00000000-0000-4000-8000-0000000000ff', 'k', 'document.save', '00000000-0000-4000-8000-0000000000fe',
+               '00000000-0000-4000-8000-0000000000fd', repeat('a', 64), '{}', 'c', '{}')`,
+    ),
+    '23503',
+  );
 });
 
 test('another login receives no access to any application domain', async () => {
