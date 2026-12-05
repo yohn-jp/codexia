@@ -76,6 +76,21 @@ describe('supply-chain verification before unpacking', () => {
     assert.equal(fs.existsSync(`${destination}.partial`), false);
   });
 
+  test('archive cleanup is scoped to the install and does not leak into the caller', () => {
+    const { work, tarball, sha } = archive();
+    const destination = path.join(work, 'out/tool-1');
+    const result = bash(`
+      install_toolchain_component() {
+        install_pinned_archive tool ${JSON.stringify('file://' + tarball)} ${sha} ${JSON.stringify(destination)} 1
+      }
+      install_toolchain_component
+      caller() { :; }
+      caller
+    `);
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(fs.statSync(path.join(destination, 'bin/tool')).isFile());
+  });
+
   test('a tampered or mismatched archive stops (exit 2) before anything is unpacked', () => {
     const { work, tarball } = archive();
     const destination = path.join(work, 'out/tool-1');

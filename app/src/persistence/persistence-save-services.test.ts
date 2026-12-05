@@ -452,7 +452,9 @@ test('destroying the actor mid-save keeps the durable operation; a new actor rec
         journal: () => env.journal,
         session: {
           read: () => env.sessionState.active,
-          publish: next => (env.sessionState.active = next),
+          publish: next => {
+            env.sessionState.active = next;
+          },
           requestRevalidation: () => undefined,
           reportSaveFailure: () => undefined,
         },

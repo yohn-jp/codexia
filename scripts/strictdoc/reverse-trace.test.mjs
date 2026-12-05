@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { buildReverseTrace, discoverReverseSurfaces } from './reverse-trace.mjs';
+import { buildReverseTrace, checkDispositionAuthorities, discoverReverseSurfaces } from './reverse-trace.mjs';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -299,4 +299,78 @@ test('a target API does not admit registration as a current route', () => {
   ] });
   assert.ok(result.rows.some(row => row.surface.kind === 'httpOperation' && row.status === 'BLOCKED'));
   assert.ok(result.violations.some(violation => violation.includes(id)));
+});
+
+const dispositionRule = overrides => ({
+  id: 'DSP-TEST', kinds: ['mcpTool'], ids: ['internal_tool'], disposition: 'INTERNAL_AUXILIARY',
+  rationale: 'Operator-only helper.', authority: ['docs/architecture/MCP-FIRST.sdoc'], ...overrides,
+});
+const mcp = id => ({ kind: 'mcpTool', id, source: { path: 'modules/mcp/src/tools/x.ts' }, provenance: 'test' });
+
+test('classifies unmapped surfaces by rule and computed basis without promoting their status', () => {
+  const { rows, gaps, violations, dispositionSummary } = buildReverseTrace({
+    discovered: { surfaces: [mcp('internal_tool'), mcp('product_tool'),
+      { kind: 'uiControl', id: 'WRT-01.Z', source: { path: 'docs/design/screen-catalog.json' }, provenance: 'test' },
+      { kind: 'uiControl', id: 'WRT-01.Y', source: { path: 'docs/design/screen-catalog.json' }, provenance: 'test' },
+      { kind: 'uiControlBindingReference', id: 'WRT-01.Y', source: { path: 'app/src/a.tsx' }, provenance: 'test' }] },
+    inventory: { classifications: [], dispositions: [dispositionRule()] },
+  });
+  assert.deepEqual(violations, []);
+  const byId = Object.fromEntries(rows.filter(row => row.surface.kind !== 'uiControlBindingReference').map(row => [row.surface.id, row]));
+  assert.equal(byId.internal_tool.disposition, 'INTERNAL_AUXILIARY');
+  assert.equal(byId.internal_tool.dispositionBasis.ruleId, 'DSP-TEST');
+  assert.equal(byId.product_tool.disposition, 'UNASSIGNED');
+  assert.equal(byId['WRT-01.Z'].disposition, 'UNASSIGNED');
+  assert.equal(byId['WRT-01.Z'].dispositionBasis.ruleId, 'computed:ui-control-unobserved');
+  assert.equal(byId['WRT-01.Y'].disposition, 'EVIDENCE_INSUFFICIENT');
+  assert.ok(rows.every(row => row.status === 'UNMAPPED') && gaps.every(gap => gap.kind === 'UNMAPPED'));
+  assert.deepEqual(dispositionSummary, { INTERNAL_AUXILIARY: 1, UNASSIGNED: 2, EVIDENCE_INSUFFICIENT: 2 });
+});
+
+test('rejects malformed, duplicate, stale, ambiguous and masking disposition rules', async () => {
+  const run = (rules, obligations = []) => buildReverseTrace({
+    discovered: { surfaces: [mcp('internal_tool')] }, inventory: { classifications: [], dispositions: rules }, obligations,
+  }).violations.join('\n');
+  assert.match(run([dispositionRule({ disposition: 'VERIFIED' })]), /Invalid disposition rule/u);
+  assert.match(run([dispositionRule({ disposition: 'UNASSIGNED' })]), /Invalid disposition rule/u);
+  assert.match(run([dispositionRule({ rationale: ' ' })]), /Invalid disposition rule/u);
+  assert.match(run([dispositionRule({ authority: [] })]), /Invalid disposition rule/u);
+  assert.match(run([dispositionRule(), dispositionRule()]), /Duplicate disposition rule/u);
+  assert.match(run([dispositionRule({ ids: ['removed_tool'] })]), /Stale disposition rule/u);
+  assert.match(run([dispositionRule(), dispositionRule({ id: 'DSP-OTHER' })]), /several disposition rules/u);
+  const partial = buildReverseTrace({
+    discovered: { surfaces: [mcp('internal_tool')] },
+    inventory: { classifications: [], dispositions: [dispositionRule({ ids: ['internal_tool', 'removed_tool'] })] },
+  }).violations.join('\n');
+  assert.match(partial, /lists an id with no discovered surface: removed_tool/u);
+  assert.doesNotMatch(partial, /internal_tool/u);
+  const obligation = { requirementId: 'REQ-X-001', obligationId: 'OBL-REQ-X-001-O01', surfaceIdentifiers: [{ kind: 'toolName', id: 'internal_tool' }] };
+  assert.match(run([dispositionRule()], [obligation]), /already linked to an obligation/u);
+});
+
+test('requires disposition authorities to be existing repository docs files', async () => {
+  assert.deepEqual(await checkDispositionAuthorities(repositoryRoot, [dispositionRule()]), []);
+  const bad = await checkDispositionAuthorities(repositoryRoot, [
+    dispositionRule({ authority: ['docs/missing/NOPE.sdoc', '../outside.md', 'scripts/strictdoc/verify.mjs', '/etc/passwd'] }),
+  ]);
+  assert.equal(bad.length, 4);
+});
+
+test('the committed manifest disposition authorities resolve to repository docs files', async () => {
+  const inventory = JSON.parse(await (await import('node:fs/promises')).readFile(path.join(repositoryRoot, 'scripts/strictdoc/surface-inventory.json'), 'utf8'));
+  assert.ok(inventory.dispositions.length > 0);
+  assert.deepEqual(await checkDispositionAuthorities(repositoryRoot, inventory.dispositions), []);
+});
+
+test('existing Backup Console and identity controls are never classified as frozen by the committed manifest', async () => {
+  const inventory = JSON.parse(await (await import('node:fs/promises')).readFile(path.join(repositoryRoot, 'scripts/strictdoc/surface-inventory.json'), 'utf8'));
+  const ids = ['CON-00.A', 'CON-01.A', 'CON-10.A', 'CON-11.A', 'CON-21.A', 'CON-30.A', 'CON-31.A', 'CON-32.A', 'CON-33.A', 'CON-34.A'];
+  const { rows } = buildReverseTrace({
+    discovered: { surfaces: ids.flatMap(id => ['uiControl', 'uiControlBindingReference'].map(kind => ({ kind, id, source: { path: 'x' }, provenance: 'test' }))) },
+    inventory,
+  });
+  assert.equal(rows.length, ids.length * 2);
+  assert.ok(rows.every(row => row.disposition !== 'FROZEN'), 'only the frozen dynamic OIDC management surface may be FROZEN');
+  const oidc = buildReverseTrace({ discovered: { surfaces: [{ kind: 'uiControl', id: 'CON-20.A', source: { path: 'x' }, provenance: 'test' }] }, inventory });
+  assert.equal(oidc.rows[0].disposition, 'FROZEN');
 });

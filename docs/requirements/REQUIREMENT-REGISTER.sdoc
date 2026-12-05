@@ -703,7 +703,7 @@ APPLICABILITY: CURRENT
 DESIGN_OWNER: [MCP-first](../architecture/MCP-FIRST.sdoc)、[Modules](../architecture/MODULES.sdoc)、[MCP v2 migration](../architecture/MCP-V2-MIGRATION.sdoc)
 IMPLEMENTATION_IDENTIFIERS: modules/mcp/src/http.ts; modules/mcp/src/stdio.ts; modules/mcp/src/tools.ts; modules/mcp/src/tools/shared.ts; modules/mcp/src/tools/project.ts; modules/mcp/src/tools/knowledge.ts
 VERIFICATION_IDENTIFIERS: MCPV-001..008; tests/integration/mcp-acceptance.test.mjs; modules/mcp/src/tools.test.ts; packages/api/test/better-auth.integration.test.ts
-TEST_IDS: TEST-MCPV-001-001, TEST-MCPV-001-002, TEST-MCPV-004-001, TEST-MCPV-004-002, TEST-MCPV-006-001, TEST-MCPV-006-002, TEST-MCPV-006-003, TEST-MCPV-006-004, TEST-MCPV-006-005, TEST-MCPV-006-006, TEST-MCPV-007-001, TEST-MCPV-007-002, TEST-MCPV-007-003, TEST-MCPV-007-004, TEST-MCPV-004-003
+TEST_IDS: TEST-MCPV-001-001, TEST-MCPV-001-002, TEST-MCPV-004-001, TEST-MCPV-004-002, TEST-MCPV-006-001, TEST-MCPV-006-002, TEST-MCPV-006-003, TEST-MCPV-006-004, TEST-MCPV-006-005, TEST-MCPV-006-006, TEST-MCPV-006-007, TEST-MCPV-007-001, TEST-MCPV-007-002, TEST-MCPV-007-003, TEST-MCPV-007-004, TEST-MCPV-004-003
 EXACT_RUN_REFERENCE: NOT_RUN
 COMMENT: ACCEPTED／適合未認定; candidate file references remain MAPPED_UNVERIFIED and do not establish pass or full obligation coverage.
 STATEMENT: stdioとHTTPのMCPは同じCore action/effect境界に到達し、独立writerを持たない
@@ -785,7 +785,7 @@ UID: OBL-REQ-MCP-001-O04
 TITLE: OBL-REQ-MCP-001-O04
 DESIGN_REFERENCE: [MCP v2 migration](../architecture/MCP-V2-MIGRATION.sdoc#検証計画)
 IMPLEMENTATION_IDENTIFIERS: modules/mcp/src/http.ts: createMcpHttpContribution; modules/mcp/src/stdio.ts: serveStdio; packages/api/src/server.ts: createServer
-TEST_IDS: TEST-MCPV-006-001; TEST-MCPV-006-002; TEST-MCPV-006-003; TEST-MCPV-006-004; TEST-MCPV-006-005; TEST-MCPV-006-006
+TEST_IDS: TEST-MCPV-006-001; TEST-MCPV-006-002; TEST-MCPV-006-003; TEST-MCPV-006-004; TEST-MCPV-006-005; TEST-MCPV-006-006; TEST-MCPV-006-007
 EXACT_RUN_REFERENCE: NOT_RUN
 COMMENT: Selected registered scenarios cover parts of this obligation. Exact-source execution evidence and full product conformance remain pending.
 STATEMENT: HTTPとstdioの要求境界でキャンセルを処理し、処理中のactionを解放する。HTTPでは不正header・過大入力をtool dispatch前に拒否し、停止時に進行中の処理を終結させる。
@@ -2258,6 +2258,17 @@ TITLE: TEST-MCPV-006-006
 EXECUTION_SCOPE: PRODUCT
 EXACT_RUN_REFERENCE: NOT_RUN
 STATEMENT: Interleave Streamable HTTP clients of different projects and OAuth clients on one real Core and PostgreSQL host without cross-project reads. Verify wrong-client, author-principal and anonymous admission, spoofed Host/Origin, malformed protocol input and a guessed session identifier, with no ChangeSet created by rejected input. Verify read-only scope refusal, independent token revocation, effect isolation by project, and rejection after token expiry. This is fixture OAuth and complements the Better Auth PKCE case; it is not an external-client acceptance.
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-MCP-001
+
+[TEST]
+MID: db1592ef098ff8209bb43b84c956a7b8
+UID: TEST-MCPV-006-007
+TITLE: TEST-MCPV-006-007
+EXECUTION_SCOPE: PRODUCT
+EXACT_RUN_REFERENCE: NOT_RUN
+STATEMENT: Run independent stdio processes and Streamable HTTP clients on one real Core and PostgreSQL host. Interleave stdio clients of different projects and OAuth clients without cross-project reads, and verify that unassigned client or project access returns PROJECT_NOT_FOUND. Verify that neither transport exposes an approve, apply, reject or publish tool, that ChangeSet approval Actions are unavailable, that an unknown tool is a JSON-RPC -32602 error leaving the connection usable, and that no ChangeSet is created by those calls. Verify that stdio refuses a revoked token with OAUTH_TOKEN_INACTIVE and an expired token with OAUTH_TOKEN_INVALID on its next request without affecting other processes, and that a client request timeout fails with the SDK REQUEST_TIMEOUT error, cancels the call and leaves no real worker job active on both transports. This is fixture OAuth and is not an external-client acceptance.
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-MCP-001
