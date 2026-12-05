@@ -275,7 +275,8 @@ test("full OCI runs actual tokenizer, speaker, E5 and BGE lifecycle and survives
       const state = await diagnostic(podman, ["inspect", "--format", "{{json .State}}", customName]);
       const runtime = await diagnostic(podman, ["inspect", "--format", "{{.Config.User}}|{{.HostConfig.UsernsMode}}|{{json .HostConfig.LogConfig}}", customName]);
       const ownership = await diagnostic("stat", ["-c", "%u:%g %a %n", dataDirectory, outputDirectory]);
-      const logs = await diagnostic(podman, ["logs", customName]);
+      // podman replays the container stderr on its own stderr; the failure message lives there.
+      const logs = await diagnostic("sh", ["-c", 'exec "$0" logs "$1" 2>&1', podman, customName]);
       let failure;
       try { failure = await readFile(join(outputDirectory, "failure.json"), "utf8"); }
       catch (error) { failure = "unavailable (" + (error?.code ?? "read-failed") + ")"; }
