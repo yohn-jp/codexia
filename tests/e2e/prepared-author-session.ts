@@ -51,13 +51,15 @@ export const preparedAuthorTest = authorTest.extend({
   authorizeAuthor: async ({ authorizeAuthor, page, playwright, authorServer }, use) => {
     const request = await playwright.request.newContext();
     let token: Promise<string> | undefined;
-    const iosAccessToken = () =>
-      (token ??= authorTest.step('CI phase: prepare-test-ios-token', async () => {
+    const iosAccessToken = () => {
+      token ??= authorTest.step('CI phase: prepare-test-ios-token', async () => {
         const started = performance.now();
         const value = await authorServer.issueOwnerAccessToken();
         console.log(JSON.stringify({ phase: 'prepared-ios-token', durationMs: Math.round(performance.now() - started) }));
         return value;
-      }));
+      });
+      return token;
+    };
     try {
       await use(async (shell, targetPage = page, navigation = {}) => {
         if (navigation.continueCurrentPage || process.env.CODEXIA_E2E_COMPAT_FRONTEND_SOURCE) {

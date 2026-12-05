@@ -154,7 +154,9 @@ jobs:
   preflight:
     name: Verify production Access and identity paths
     needs: source
-    if: needs.source.result == 'success' && needs.source.outputs.affected == 'true' && github.event.workflow_run.event == 'push'
+    if: >-
+      needs.source.result == 'success' && needs.source.outputs.affected == 'true' &&
+      github.event.workflow_run.event == 'push' && vars.CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: codexia-production
