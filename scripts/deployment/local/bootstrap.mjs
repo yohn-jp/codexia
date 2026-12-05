@@ -134,8 +134,8 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
   const target = { repository: values.repository };
   if (values['repository-id'] !== undefined) target.repositoryId = positive(values['repository-id'], '--repository-id');
   if (values['owner-id'] !== undefined) target.ownerId = positive(values['owner-id'], '--owner-id');
-  const windowMinutes = values['window-minutes'] === undefined ? 60 : positive(values['window-minutes'], '--window-minutes');
-  assert.ok(windowMinutes <= 24 * 60, '--window-minutes は 1～1440 の整数が必要です');
+  const windowMinutes = Number(values['window-minutes'] ?? 60);
+  assert.ok(Number.isFinite(windowMinutes) && windowMinutes > 0, '--window-minutes は正の有限値が必要です');
   const serviceHome = values['service-home'] ?? os.homedir();
   const stateDirectory = values['state-dir'] ?? path.join(serviceHome, '.local/state/codexia-deploy');
   const socketDirectory = values['socket-dir'] ?? path.join(serviceHome, '.local/share/codexia-backup-postgres/socket');
