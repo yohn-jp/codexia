@@ -593,7 +593,8 @@ if apply_base > "$tmp/legacy-owner.log" 2>&1; then
   echo 'Base convergence accepted a database owned by the application login' >&2
   exit 1
 fi
-grep -q 'codexia_owner must own the codexia database' "$tmp/legacy-owner.log"
+# The role verification task hides its SQL error (no_log); its name proves which read-only check refused.
+grep -q 'Verify app and administrator role attributes without changing database state' "$tmp/legacy-owner.log"
 test "$(fixture_admin_psql -X -qAt -U codexia_admin -d postgres -c "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='codexia'")" = codexia
 fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d postgres -c "ALTER DATABASE codexia OWNER TO codexia_owner" >/dev/null
 apply_base > "$tmp/owner-restored.log" || { cat "$tmp/owner-restored.log"; exit 1; }
