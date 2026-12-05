@@ -198,7 +198,7 @@ STATEMENT: >>>
 | `DLV-REC-02` | Stop・gate・Quadlet・release復旧の各外部操作失敗 | 無理に成功宣言せずdurable intent維持。既存Writer確認できない間ゲートは閉 | I＋H | R |
 | `DLV-REC-03` | 正常復旧後の再実行とcommitted journal再実行 | 旧Writerの不要な再起動・Release変更・過剰なsnapshot削除なし | L＋I | R |
 | `DLV-REC-04` | BackupでSIGKILL・API停止・Executor再起動 | 復旧intentとrunをreconcile、Writerと公開を安全復旧。UNKNOWNを成功にしない | I＋H | B,X,K |
-| `DLV-REC-05` | VM/DB喪失、独立暗号化Backupと復号鍵によるR2 | 隔離先でDB/history、ledger、Auth、role、Secretを検証。新Ownerや新DB初期化に流用しない | I＋H＋E | B |
+| `DLV-REC-05` | VM/DB喪失、独立暗号化Backupと復号鍵によるR2 | 隔離先でPostgreSQLのデータ、ledger、Auth、role、Secretを検証。新Ownerや新DB初期化に流用しない | I＋H＋E | B |
 | `DLV-REC-06` | 復元先のcluster/OID変化、source receiptとtarget fingerprint | source/targetを正確に別個識別し、選択した保全点・復旧操作を照合 | I＋H | V,R |
 | `DLV-REC-07` | R2後のR3公開handoff、承認済み対象・window・candidate | 元Writer停止証拠と復元済みOwner/DB、互換Frontendを照合し、既存deploy経路のみ起動 | I＋H＋E | A,V |
 | `DLV-REC-08` | 復旧handoffの改変・失効・別host・源Writer再出現 | 公開とExecutor再開を拒否し、復元データ・証拠を保持。R6/R4に迂回しない | L＋I＋H | R,A |

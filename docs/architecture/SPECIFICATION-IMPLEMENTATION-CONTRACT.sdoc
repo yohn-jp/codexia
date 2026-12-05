@@ -47,7 +47,7 @@ STATEMENT: >>>
 | SPEC-02 | TypeSpec、OpenAPI 3.1.0、Redoclyとoasdiff、Fastifyスキーマ変換、ルート照合 | `packages/http-contract/`、既存Verifyの契約検証 | なし |
 | SPEC-03 | pgTAP＋pg_catalog、SQL migrationとauth schemaの物理検証、tbls生成 | packages/persistence-postgres/tests、DB検証scripts | なし |
 | STATE-01 | XState v5による原稿保存・復旧の実行機械と実DB/ブラウザー受入 | appのauthoring/save/recovery機能 | なし |
-| OPS-01 | age v2 artifactのS3互換送受信、checksum、独立receipt、isolated restore fixture | deploy/backup/、S3 fixture tests | なし |
+| OPS-01 | age暗号化v3 artifactのS3互換送受信、checksum、独立receipt、isolated restore fixture | deploy/backup/、S3 fixture tests | なし |
 | ARCH-01 | LikeC4構造とThreagile脅威/対策、既存Mermaidとのownership維持 | architecture/security models・生成scripts | なし |
 | HTTP-01 | Fastify明示routeとAjv/response schema・central admissionへ移行、catch-allを撤去 | packages/api/src/server.ts、persistence-routes.ts | SPEC-02 |
 | HTTP-02 | Orval生成clientをDesktop Webへ導入し、手書きWeb HTTP DTO重複を除去。iOS Swift生成clientは別workstream | app Web API client/生成出力 | SPEC-02、STATE-01との対象ファイル分離 |
