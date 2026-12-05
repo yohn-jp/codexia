@@ -407,6 +407,7 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
   let bootstrapRuntime: ReturnType<typeof createBetterAuthRuntime> | undefined;
   let authorApiServer: HttpServer | undefined;
   let authorApiUsageDirectory: string | undefined;
+  let authorApiHostDatabase: Pool | undefined;
   let browser: Browser | undefined;
   const contexts: BrowserContext[] = [];
 
@@ -414,6 +415,7 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
     for (const context of contexts) await context.close().catch(() => undefined);
     if (browser) await browser.close().catch(() => undefined);
     if (authorApiServer) await close(authorApiServer).catch(() => undefined);
+    if (authorApiHostDatabase) await authorApiHostDatabase.end().catch(() => undefined);
     if (authorApiUsageDirectory) await rm(authorApiUsageDirectory, { recursive: true, force: true }).catch(() => undefined);
     if (bootstrapRuntime) await bootstrapRuntime.pool.end().catch(() => undefined);
     if (apiFixture) await apiFixture.close().catch(() => undefined);
@@ -799,12 +801,14 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
       });
     },
   } as unknown as ApiServerOptions['persistence'];
+  authorApiHostDatabase = new Pool({ connectionString: process.env.CODEXIA_TEST_DATABASE_URL });
   authorApiServer = createApiServer({
     profile: 'core',
     store: testStore,
     persistence: testPersistence,
     staticDir: process.cwd(),
     usageDirectory: authorApiUsageDirectory,
+    hostDatabase: authorApiHostDatabase,
     betterAuth: oauthRuntime,
     oauthOwner: {
       issuer: oauthRuntime.issuer,

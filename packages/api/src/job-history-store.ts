@@ -108,7 +108,6 @@ const JOB_HISTORY_LOCK = "hashtext('codexia.job_history')";
 
 /** Durable owner-host history for real module-runtime jobs. Construction performs no I/O. */
 export class JobHistoryStore {
-  private recovered = false;
   private client: PoolClient | undefined;
   private state: PersistedState = { version: 3, jobs: [], inbox: [] };
   private serial = Promise.resolve();
@@ -386,13 +385,19 @@ export class JobHistoryStore {
     const jobs = await client.query<JobRow>(`SELECT * FROM codexia_job_history.job`);
     const inbox = await client.query<InboxRow>(`SELECT * FROM codexia_job_history.inbox ORDER BY position`);
     const state: PersistedState = { version: 3, jobs: jobs.rows.map(decodeJobRow), inbox: inbox.rows.map(decodeInboxRow) };
-    // A restart cannot resume live work; the first operation converges it to the existing interrupted state.
-    if (!this.recovered) {
-      this.state = cloneState(state);
-      if (orphanRunningJobs(state)) await this.persist(state);
-      this.recovered = true;
-    }
     this.state = state;
+  }
+
+  /** Startup only: a restart cannot resume live work, so unfinished jobs converge to the interrupted state. */
+  async recoverInterrupted(): Promise<number> {
+    return this.exclusive(async () => {
+      await this.load();
+      const next = cloneState(this.state);
+      const unfinished = next.jobs.filter(({ job }) => !isFinalStatus(job.status)).length;
+      if (!orphanRunningJobs(next)) return 0;
+      await this.persist(next);
+      return unfinished;
+    });
   }
 
   private async persist(next: PersistedState): Promise<void> {

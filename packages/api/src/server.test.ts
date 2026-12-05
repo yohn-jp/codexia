@@ -1595,6 +1595,7 @@ describe('Codexia HTTP boundary', () => {
     await store.reportDomainJobProgress('domain-job-interrupted', 0.42);
     assert.equal((await reopened.listInbox()).unreadCount, 2);
     const afterRestart = new JobHistoryStore(await testHostDatabase());
+    await afterRestart.recoverInterrupted();
     const interrupted = await afterRestart.getJob('domain-job-interrupted');
     assert.equal(interrupted?.status, 'error', 'an active target task becomes a non-replayed interruption after a store restart');
     assert.equal(interrupted?.errorCode, 'worker_interrupted');
