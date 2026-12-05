@@ -39,7 +39,6 @@ import { workspaceContributions } from '../contributions/catalog';
 import { ProposalReview } from '../contributions/ProposalReview';
 import type { DocumentEvidenceState } from '../editor/evidence';
 import type { EvidenceRangeRequest, ManuscriptCaret, ManuscriptInputHandle, ManuscriptPosition } from '../editor/ManuscriptInput';
-import { MobileReadingPager, readingPageClassNames } from '../editor/MobileReadingPager';
 import type { EditorTermSpan } from '../editor/terms';
 import {
   loadTypographySettings,
@@ -49,7 +48,7 @@ import {
   typographyPresetValues,
 } from '../editor/typography';
 import { WRITING_SYMBOLS } from '../editor/writingSymbols';
-import { formatHandoffHint, loadReadingPage, loadWritingResume, mergeContinueCandidates } from '../resume/continueCandidates';
+import { formatHandoffHint, loadWritingResume, mergeContinueCandidates } from '../resume/continueCandidates';
 import { useRecentActivityResume } from '../resume/useRecentActivityResume';
 import { DesktopShell } from '../shells/desktop/DesktopShell';
 import { BrowserJournal } from '../storage/journal';
@@ -329,7 +328,6 @@ export function PersistenceWorkspace({
   // The text of a print request. The print document exists only from the request until the print dialog closes.
   const [printSnapshot, setPrintSnapshot] = useState<{ documentId: string; markdown: string } | null>(null);
   const [readingDirection, setReadingDirection] = useState<'horizontal' | 'vertical'>('horizontal');
-  const [readingPage, setReadingPage] = useState(0);
   const [typography, setTypography] = useState(loadTypographySettings);
   const editorPositionRef = useRef<() => ManuscriptCaret>(() => ({ cursorSentenceIndex: null, scrollTop: 0 }));
   const [theme, setTheme] = useState(loadThemeMode);
@@ -702,7 +700,6 @@ export function PersistenceWorkspace({
   const applyContinueRequest = useCallback((request: ContinueRequest): void => {
     if (request.position.kind === 'reading') {
       continueRequestRef.current = undefined;
-      setReadingPage(request.position.pageIndex);
       setReading(true);
     } else {
       setReading(false);
@@ -758,7 +755,6 @@ export function PersistenceWorkspace({
                 editorRef.current?.restorePosition(resumePosition);
             });
         }
-        setReadingPage(position?.kind === 'reading' ? position.pageIndex : loadReadingPage(authorScope, openedProjectId, openedDocumentId));
         return;
       }
     }
@@ -2434,21 +2430,12 @@ export function PersistenceWorkspace({
               // biome-ignore lint/style/noInlineStyles: Author typography is runtime user preference data exposed through CSS variables.
               style={typographyStyle}
             >
-              <MobileReadingPager
-                mode={readingDirection}
-                pageIndex={readingPage}
-                onPageIndexChange={page => {
-                  setReadingPage(page);
-                  resume.onReadingPage(active.document.id, page);
-                }}
-              >
-                <ActiveReadingText
-                  coordinator={coordinator}
-                  className={readingPageClassNames[readingDirection]}
-                  resolveTerms={resolveTerms}
-                  onTermNavigate={handleTermNavigate}
-                />
-              </MobileReadingPager>
+              <ActiveReadingText
+                coordinator={coordinator}
+                className={readingStyle.text[readingDirection]}
+                resolveTerms={resolveTerms}
+                onTermNavigate={handleTermNavigate}
+              />
             </section>
           )}
           <p className={`pg-editor-hint ${editorColumn.hint}`}>

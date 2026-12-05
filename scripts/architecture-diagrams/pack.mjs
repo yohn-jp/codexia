@@ -40,7 +40,7 @@ const SCREEN_IMPLEMENTATION_PATHS = {
   'AUTH-02': ['app/src/OAuthConsentPage.tsx', 'app/src/oauth-consent.ts'],
   'LIB-01': ['app/src/persistence/PersistenceEntry.tsx', 'app/src/persistence/PersistenceWorkspace.tsx'],
   'WRT-01': ['app/src/persistence/PersistenceWorkspace.tsx'],
-  'READ-01': ['app/src/editor/MobileReadingPager.tsx'],
+  'READ-01': ['app/src/persistence/PersistenceReading.css.ts', 'app/src/editor/TermAwareRubyText.tsx'],
 };
 
 function screenContracts(catalog) {
