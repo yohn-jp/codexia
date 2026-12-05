@@ -159,6 +159,8 @@ ALTER ROLE codexia_auth_runtime IN DATABASE codexia_verify SET default_transacti
 GRANT CONNECT ON DATABASE codexia_verify TO codexia_preflight;
 GRANT USAGE ON SCHEMA public TO codexia_preflight;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO codexia_preflight;
+GRANT USAGE ON SCHEMA codexia_job_history TO codexia_preflight;
+GRANT SELECT ON ALL TABLES IN SCHEMA codexia_job_history TO codexia_preflight;
 DELETE FROM module_record WHERE project_id IN (:'legacy', :'incompatible') AND module_id='core.authority.snapshots' AND key LIKE 'proof:projection:%';
 UPDATE module_record SET value=value - 'knowledge'
  WHERE project_id=:'incompatible' AND module_id='core.authority.snapshots' AND key LIKE 'snapshot:%' AND value ? 'knowledge';
