@@ -1,0 +1,5 @@
+# The protected administrator owns application role/ACL convergence separately.
+# pgschema owns the logical objects; never reconcile the same grants twice.
+[ignore]
+privileges = ["*"]
+default_privileges = ["*"]

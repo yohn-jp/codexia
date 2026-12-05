@@ -67,9 +67,7 @@ BEGIN
     EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA %I TO %I', schema_name, application_name);
   END LOOP;
 
-  -- The ledger is only compared by the runtime; immutable Revisions and confirmed edit receipts are append-only.
-  EXECUTE format('REVOKE ALL ON public.codexia_schema_migrations FROM %I', application_name);
-  EXECUTE format('GRANT SELECT ON public.codexia_schema_migrations TO %I', application_name);
+  -- Immutable Revisions and confirmed edit receipts are append-only.
   EXECUTE format('REVOKE ALL ON public.document_revision FROM %I', application_name);
   EXECUTE format('GRANT SELECT, INSERT ON public.document_revision TO %I', application_name);
   EXECUTE format('REVOKE ALL ON public.edit_operation FROM %I', application_name);

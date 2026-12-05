@@ -77,8 +77,7 @@ export {
   initializeFreshPostgresSchema,
   inspectFreshPostgresSchema,
   migratePostgresAdditiveSchema,
-  packagedMigrationFingerprint,
-  runPostgresAdditiveMigrations,
+  packagedSchemaFingerprint,
   verifyPostgresSchema,
 } from '@codexia/persistence-postgres';
 
