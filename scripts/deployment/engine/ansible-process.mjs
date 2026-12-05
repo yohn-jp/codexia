@@ -93,7 +93,10 @@ export function summarizeAnsibleOutput(stdout, stderr = '') {
  */
 export function runAnsibleProcess({ label, program, args, env, cwd, stdio, timeoutMs = null, readOnly = false, onProgress = null }) {
   return new Promise((resolve, reject) => {
-    const child = spawn(program, args, { cwd, env, stdio: stdio ?? ['ignore', 'pipe', 'pipe'] });
+    // A run with a time limit (the read-only observation) gets its own process group so that a timeout can stop every
+    // descendant; a mutating stage has no limit, stays in the caller's group and is only ever settled by its pipes' `close`.
+    const child = spawn(program, args, { cwd, env, stdio: stdio ?? ['ignore', 'pipe', 'pipe'], detached: timeoutMs !== null });
+    const stop = signal => { try { if (timeoutMs !== null) process.kill(-child.pid, signal); else child.kill(signal); } catch { /* already gone */ } };
     let out = ''; let err = ''; let timer = null; let timedOut = false;
     const keep = (current, part) => (current + part).slice(-OUTPUT_TAIL);
     // Progress is the playbook's own task names only (public source text); results, no_log output and other lines never leave here.
@@ -110,7 +113,11 @@ export function runAnsibleProcess({ label, program, args, env, cwd, stdio, timeo
     };
     child.stdout?.setEncoding('utf8').on('data', part => { out = keep(out, part); announce(part); });
     child.stderr?.setEncoding('utf8').on('data', part => { err = keep(err, part); });
-    if (timeoutMs) timer = setTimeout(() => { timedOut = true; child.kill('SIGTERM'); setTimeout(() => child.kill('SIGKILL'), 5000).unref(); }, timeoutMs);
+    if (timeoutMs) timer = setTimeout(() => {
+      timedOut = true; stop('SIGTERM');
+      // Descendants that survive SIGTERM are killed with the group; only a read-only run may be settled without `close`.
+      setTimeout(() => { stop('SIGKILL'); setTimeout(() => finish(null, 'SIGKILL'), 2000).unref(); }, 5000).unref();
+    }, timeoutMs);
     child.on('error', error => {
       clearTimeout(timer);
       reject(Object.assign(new Error(`Ansible ${label} could not start: ${error.code ?? error.message}`), { code: 'ANSIBLE_START_FAILED', label,
@@ -118,8 +125,8 @@ export function runAnsibleProcess({ label, program, args, env, cwd, stdio, timeo
           changed: 'NONE_REPORTED', origin: null, assertion: null, failures: [], warnings: 0, timeoutMs: null, readOnly }) }));
     });
     let settled = false;
-    // After a timeout, grandchildren can keep the pipes open: the process' own exit is enough once the grace has passed.
-    child.on('exit', (code, signal) => { if (timedOut || signal) setTimeout(() => finish(code, signal), 500).unref(); });
+    // The run is finished only when every holder of its stdout/stderr has exited (`close`): a signalled parent whose
+    // descendants keep changing the VM must not look finished, or the engine would release the host lock too early.
     child.on('close', (code, signal) => finish(code, signal));
     function finish(code, signal) {
       if (settled) return;
