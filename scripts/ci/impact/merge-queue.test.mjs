@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
 import { VERIFICATION_TASKS } from './contract.mjs';
-import { createVerificationPlan, readVerificationFiles, validateVerificationPlan } from './plan.mjs';
+import { assertExactMergeGroupImpact, createVerificationPlan, readVerificationFiles, validateVerificationPlan } from './plan.mjs';
 import { assertMergeGroupIdentity, selectScanAdmission } from './security-admission.mjs';
 
 const { parse } = createRequire(new URL('../../../packages/core/package.json', import.meta.url))('yaml');
@@ -121,5 +123,59 @@ test('Merge Queue never starts release, publish or deployment workflows', () => 
     const trigger = workflow(file).on.workflow_run;
     if (!trigger) continue;
     assert.deepEqual(trigger.branches, ['main'], `${file} accepts only completed main runs`);
+  }
+});
+
+test('a real generated queue candidate binds base, head, diff and full plan; regenerated groups reject old plans', () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'codexia-queue-'));
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+  const write = (name, text) => { mkdirSync(path.dirname(path.join(root, name)), { recursive: true }); writeFileSync(path.join(root, name), text); };
+  const commit = (message) => { git('add', '.'); git('commit', '-qm', message); return git('rev-parse', 'HEAD'); };
+  const planFor = (base, sha) => createVerificationPlan({ files: readVerificationFiles({ event: 'merge_group', base, sha, cwd: root }), event: 'merge_group', sha, base });
+  try {
+    git('init', '-q', '-b', 'main');
+    git('config', 'user.name', 'Codexia CI');
+    git('config', 'user.email', 'ci@example.invalid');
+    write('README.md', 'base\n');
+    const main0 = commit('base');
+    git('checkout', '-qb', 'pr-a');
+    write('docs/a.md', 'a\n');
+    commit('pr a');
+    git('checkout', '-q', 'main');
+    // Queue generated candidate: PR A merged onto the current base.
+    git('checkout', '-qb', 'queue-a');
+    git('merge', '--no-ff', '-qm', 'queue candidate A', 'pr-a');
+    const groupA = git('rev-parse', 'HEAD');
+    const planA = planFor(main0, groupA);
+    assert.equal(planA.mode, 'full');
+    assert.deepEqual(planA.files, ['docs/a.md']);
+    assertExactMergeGroupImpact(planA, main0, ['docs/a.md']);
+    // Tampered base, files, event and affected-mode plans never certify the candidate.
+    assert.throws(() => assertExactMergeGroupImpact(planA, other, ['docs/a.md']), /base does not match/u);
+    assert.throws(() => assertExactMergeGroupImpact(planA, main0, []), /exact merge group diff/u);
+    assert.throws(() => assertExactMergeGroupImpact({ ...planA, mode: 'affected' }, main0, ['docs/a.md']), /canonical|every obligation/u);
+    assert.throws(() => assertExactMergeGroupImpact(createVerificationPlan({ files: ['docs/a.md'], event: 'pull_request', sha: groupA, base: main0 }),
+      main0, ['docs/a.md']), /merge group plan/u);
+    // The base advances; the group is regenerated with another SHA and diff. The old plan is rejected.
+    git('checkout', '-q', 'main');
+    git('merge', '--ff-only', '-q', 'queue-a');
+    const main1 = git('rev-parse', 'HEAD');
+    git('checkout', '-qb', 'pr-b');
+    write('docs/b.md', 'b\n');
+    commit('pr b');
+    git('checkout', '-q', 'main');
+    git('checkout', '-qb', 'queue-b');
+    git('merge', '--no-ff', '-qm', 'queue candidate B', 'pr-b');
+    const groupB = git('rev-parse', 'HEAD');
+    const planB = planFor(main1, groupB);
+    assert.deepEqual(planB.files, ['docs/b.md']);
+    assertExactMergeGroupImpact(planB, main1, ['docs/b.md']);
+    assert.notEqual(planA.sha, planB.sha);
+    assert.throws(() => assertExactMergeGroupImpact(planA, main1, ['docs/b.md']), /base does not match/u);
+    assert.throws(() => assertExactMergeGroupImpact({ ...planA, base: main1 }, main1, ['docs/b.md']), /exact base|exact merge group diff/u);
+    // A candidate whose base is not its ancestor yields no diff and no certifiable files.
+    assert.equal(readVerificationFiles({ event: 'merge_group', base: 'f'.repeat(40), sha: groupB, cwd: root }), null);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });
