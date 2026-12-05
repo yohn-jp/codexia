@@ -383,7 +383,7 @@ jobs:
         with:
           ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-          fetch-depth: 1
+          fetch-depth: 0 # checkout-history: Pages portal compares historical source snapshots and baseline inputs
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: 24.22.3
