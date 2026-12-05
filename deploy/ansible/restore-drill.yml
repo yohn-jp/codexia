@@ -84,7 +84,9 @@
     that:
       - "'Isolated restore verified: database fingerprint matches' in codexia_restore_drill_result.stdout_lines"
       - codexia_restore_candidate_image is not defined or 'Isolated candidate API readiness verified' in codexia_restore_drill_result.stdout_lines
-      - codexia_restore_candidate_image is not defined or ('Isolated candidate ledger verified' ~ ': ' ~ codexia_restore_candidate_ledger) in codexia_restore_drill_result.stdout_lines
+      - >-
+        codexia_restore_candidate_image is not defined or
+        ('Isolated candidate ledger verified: ' ~ codexia_restore_candidate_ledger) in codexia_restore_drill_result.stdout_lines
     fail_msg: Isolated restore verification failed; production storage was not used.
   delegate_to: localhost
   become: false
