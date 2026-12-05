@@ -4,7 +4,7 @@ DO $$
 DECLARE
   administrator pg_roles%ROWTYPE;
   application pg_roles%ROWTYPE;
-  application_database_owner oid;
+  database_owner pg_roles%ROWTYPE;
 BEGIN
   SELECT * INTO STRICT administrator
   FROM pg_roles
@@ -31,16 +31,30 @@ BEGIN
     RAISE EXCEPTION 'codexia must remain an unprivileged application login';
   END IF;
 
-  SELECT datdba INTO STRICT application_database_owner
-  FROM pg_database
-  WHERE datname = 'codexia';
+  SELECT * INTO STRICT database_owner
+  FROM pg_roles
+  WHERE rolname = 'codexia_owner';
 
-  IF application_database_owner <> application.oid THEN
-    RAISE EXCEPTION 'codexia must own the existing codexia database';
+  IF database_owner.rolcanlogin
+     OR database_owner.rolsuper
+     OR database_owner.rolcreatedb
+     OR database_owner.rolcreaterole
+     OR database_owner.rolreplication
+     OR database_owner.rolbypassrls
+     OR database_owner.rolinherit
+     OR EXISTS (
+       SELECT FROM pg_auth_members
+       WHERE roleid = database_owner.oid OR member = database_owner.oid
+     ) THEN
+    RAISE EXCEPTION 'codexia_owner must remain an unprivileged NOLOGIN owner without memberships';
   END IF;
 
-  IF administrator.oid = application.oid THEN
-    RAISE EXCEPTION 'database administrator and application roles must remain distinct';
+  IF (SELECT datdba FROM pg_database WHERE datname = 'codexia') <> database_owner.oid THEN
+    RAISE EXCEPTION 'codexia_owner must own the codexia database, never the application login';
+  END IF;
+
+  IF administrator.oid IN (application.oid, database_owner.oid) OR application.oid = database_owner.oid THEN
+    RAISE EXCEPTION 'database administrator, owner and application roles must remain distinct';
   END IF;
 END
 $$;

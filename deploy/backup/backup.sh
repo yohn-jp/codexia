@@ -235,6 +235,87 @@ SQL
     ')" || die 'Restored PostgreSQL migration ledger did not verify against the candidate'
   [[ "$actual" == "$ledger" ]] || die 'Restored PostgreSQL migration ledger differs from the reviewed candidate'
 }
+# Keep identical to packages/persistence-postgres/privileges/application-privileges.sql.
+reconcile_scratch_privileges(){
+  podman exec -i "$1" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d codexia >/dev/null <<'SQL'
+BEGIN;
+SELECT set_config('codexia.owner_role', 'codexia_owner', true), set_config('codexia.application_role', 'codexia', true);
+DO $$
+DECLARE
+  owner_name text := current_setting('codexia.owner_role');
+  application_name text := current_setting('codexia.application_role');
+  schema_name text;
+  object record;
+BEGIN
+  IF owner_name = application_name THEN
+    RAISE EXCEPTION 'owner and application roles must be distinct';
+  END IF;
+  IF NOT EXISTS (
+    SELECT FROM pg_roles
+    WHERE rolname = owner_name AND NOT rolcanlogin AND NOT rolsuper AND NOT rolcreaterole AND NOT rolcreatedb
+      AND NOT rolreplication AND NOT rolbypassrls AND NOT rolinherit
+  ) THEN
+    RAISE EXCEPTION 'owner role must be an unprivileged NOLOGIN NOINHERIT role';
+  END IF;
+  IF NOT EXISTS (
+    SELECT FROM pg_roles
+    WHERE rolname = application_name AND rolcanlogin AND NOT rolsuper AND NOT rolcreaterole AND NOT rolcreatedb
+      AND NOT rolreplication AND NOT rolbypassrls
+  ) THEN
+    RAISE EXCEPTION 'application role must be an unprivileged login';
+  END IF;
+  IF EXISTS (
+    SELECT FROM pg_auth_members m
+    JOIN pg_roles r ON r.oid IN (m.roleid, m.member)
+    WHERE r.rolname IN (owner_name, application_name)
+  ) THEN
+    RAISE EXCEPTION 'owner and application roles must not have role memberships';
+  END IF;
+
+  -- Database ownership belongs to the NOLOGIN owner, never to the runtime login.
+  EXECUTE format('ALTER DATABASE %I OWNER TO %I', current_database(), owner_name);
+  EXECUTE format('GRANT CONNECT ON DATABASE %I TO %I', current_database(), application_name);
+  EXECUTE format('REVOKE CREATE, TEMPORARY ON DATABASE %I FROM %I', current_database(), application_name);
+
+  FOREACH schema_name IN ARRAY ARRAY['public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state'] LOOP
+    -- A restored or previously application-owned schema converges to the owner role.
+    IF schema_name <> 'public' THEN
+      EXECUTE format('ALTER SCHEMA %I OWNER TO %I', schema_name, owner_name);
+    END IF;
+    FOR object IN
+      SELECT c.relname, c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = schema_name AND c.relkind IN ('r', 'p', 'S', 'v', 'm') AND c.relowner <> (SELECT oid FROM pg_roles WHERE rolname = owner_name)
+    LOOP
+      EXECUTE format('ALTER %s %I.%I OWNER TO %I',
+        CASE object.relkind WHEN 'S' THEN 'SEQUENCE' WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED VIEW' ELSE 'TABLE' END,
+        schema_name, object.relname, owner_name);
+    END LOOP;
+    FOR object IN
+      SELECT p.oid::regprocedure::text AS signature FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = schema_name AND p.prokind IN ('f', 'p') AND p.proowner <> (SELECT oid FROM pg_roles WHERE rolname = owner_name)
+        AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e')
+    LOOP
+      EXECUTE format('ALTER ROUTINE %s OWNER TO %I', object.signature, owner_name);
+    END LOOP;
+
+    EXECUTE format('REVOKE ALL ON SCHEMA %I FROM PUBLIC', schema_name);
+    EXECUTE format('REVOKE ALL ON SCHEMA %I FROM %I', schema_name, application_name);
+    EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', schema_name, application_name);
+    EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA %I FROM PUBLIC', schema_name);
+    EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA %I FROM %I', schema_name, application_name);
+    EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA %I TO %I', schema_name, application_name);
+  END LOOP;
+
+  -- The ledger is only compared by the runtime; immutable Revisions are append-only.
+  EXECUTE format('REVOKE ALL ON public.codexia_schema_migrations FROM %I', application_name);
+  EXECUTE format('GRANT SELECT ON public.codexia_schema_migrations TO %I', application_name);
+  EXECUTE format('REVOKE ALL ON public.document_revision FROM %I', application_name);
+  EXECUTE format('GRANT SELECT, INSERT ON public.document_revision TO %I', application_name);
+END
+$$;
+COMMIT;
+SQL
+}
 verify_drill_candidate_api(){
   local candidate="$1" database="$2" api_name="$3"
   local auth_password app_password oidc_secret=''
@@ -285,12 +366,6 @@ END $$;
 CREATE ROLE codexia_auth_runtime LOGIN PASSWORD :'auth_password';
 ALTER ROLE codexia LOGIN PASSWORD :'app_password';
 GRANT CONNECT ON DATABASE codexia TO codexia, codexia_auth_runtime;
-GRANT USAGE, CREATE ON SCHEMA public TO codexia;
-GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO codexia;
-GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO codexia;
--- Host job history, recent activity and Speaker state schemas restore under postgres (--no-owner).
-GRANT USAGE, CREATE ON SCHEMA codexia_job_history, codexia_activity, codexia_speaker_state TO codexia;
-GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA codexia_job_history, codexia_activity, codexia_speaker_state TO codexia;
 -- pg_restore --no-owner makes postgres the owner of the restored catalog.
 -- Rebind only this scratch auth schema and its objects to the normal runtime role.
 ALTER SCHEMA codexia_auth OWNER TO codexia_auth_runtime;
@@ -306,6 +381,9 @@ SQL
   then
     die 'Could not provision isolated candidate API database roles'
   fi
+  # pg_restore --no-owner leaves postgres as owner. Converge the restored catalog to the same
+  # NOLOGIN-owner model as production: the application login receives DML only.
+  reconcile_scratch_privileges "$database" || die 'Could not apply the production database ownership model to the isolated restore'
   assert_restore_resource_absent container "$api_name"
   api_created=true
   podman run -d --pull=never --name "$api_name" --label "$label=$suffix" \
@@ -532,7 +610,7 @@ case "${1:-}" in
       sleep 1
     done
     podman exec "$db" psql -X -qAt -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d codexia -c 'SELECT 1' >/dev/null || die 'Isolated DB not ready on final loopback listener'
-    podman exec "$db" psql -X -v ON_ERROR_STOP=1 -U postgres -d codexia -c 'CREATE ROLE codexia; CREATE ROLE codexia_admin;' >/dev/null
+    podman exec "$db" psql -X -v ON_ERROR_STOP=1 -U postgres -d codexia -c 'CREATE ROLE codexia; CREATE ROLE codexia_admin; CREATE ROLE codexia_owner NOLOGIN NOINHERIT;' >/dev/null
     age -d -i "$3" "$dir/database.dump.age" |
       podman exec -i "$db" pg_restore --exit-on-error --no-owner --no-privileges -U postgres -d codexia
     restored_database_hash="$(db_fingerprint "$db" postgres)" || die 'Could not retrieve restored database fingerprint'

@@ -15,7 +15,11 @@ psql --set=ON_ERROR_STOP=1 \
 \getenv app_password PG_APP_PASSWORD
 BEGIN;
 SELECT format('CREATE ROLE codexia LOGIN PASSWORD %L', :'app_password') \gexec
-ALTER DATABASE codexia OWNER TO codexia;
+-- The runtime login never owns the database or its objects. The NOLOGIN owner is only
+-- assumed by the protected administrator during initialization and migration.
+CREATE ROLE codexia_owner NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+ALTER DATABASE codexia OWNER TO codexia_owner;
+GRANT CONNECT ON DATABASE codexia TO codexia;
 COMMIT;
 SQL
 

@@ -495,7 +495,7 @@ test "$(podman inspect --format '{{json .HostConfig.PortBindings}}' codexia-db |
 # not pristine. Role recovery must reject it and preserve the type and volume.
 fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c \
   'ALTER SCHEMA public OWNER TO codexia_admin; CREATE TYPE public.phase_b_enum_probe AS ENUM ('"'"'kept'"'"');' >/dev/null
-fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d postgres -c 'ALTER DATABASE codexia OWNER TO codexia_admin; DROP ROLE codexia' >/dev/null
+fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d postgres -c 'ALTER DATABASE codexia OWNER TO codexia_admin; REVOKE CONNECT ON DATABASE codexia FROM codexia; DROP ROLE codexia' >/dev/null
 if apply_base > "$tmp/type-only-no-ledger.log" 2>&1; then
   echo 'Base convergence treated a user-defined type without a migration ledger as pristine' >&2
   exit 1
@@ -509,12 +509,12 @@ fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c 'DROP TY
 # removing the test object, the truly empty database is recoverable without
 # replacing its volume or rotating either protected secret.
 apply_base > "$tmp/init-recovery.log" || { cat "$tmp/init-recovery.log"; exit 1; }
-test "$(fixture_admin_psql -X -qAt -U codexia_admin -d postgres -c "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='codexia'")" = codexia
+test "$(fixture_admin_psql -X -qAt -U codexia_admin -d postgres -c "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='codexia'")" = codexia_owner
 
 # The interrupted-role fixture temporarily transfers public-schema ownership
 # to the administrator so the application role can be dropped. Restore the
-# normal application-owned schema before exercising the real app migrations.
-fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c 'ALTER SCHEMA public OWNER TO codexia' >/dev/null
+# default database-owner schema (the NOLOGIN owner) before exercising the real migrations.
+fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c 'ALTER SCHEMA public OWNER TO pg_database_owner' >/dev/null
 
 # Apply the repository's exact migration set so later convergence proves a
 # real schema adoption instead of accepting an untracked application database.
@@ -524,6 +524,7 @@ migration_sql="$tmp/migrations.sql"
 \set ON_ERROR_STOP on
 BEGIN;
 SELECT pg_advisory_xact_lock(hashtext('codexia.persistence.migrations'));
+SET LOCAL ROLE codexia_owner;
 CREATE TABLE codexia_schema_migrations (
   version text PRIMARY KEY,
   checksum char(64) NOT NULL CHECK (checksum ~ '^[0-9a-f]{64}$'),
@@ -538,11 +539,12 @@ SQL
   done < <(find "$repo_root/packages/persistence-postgres/migrations" -maxdepth 1 -type f -name '*.sql' | sort)
   printf '\nCOMMIT;\n'
 } > "$migration_sql"
-podman exec -i codexia-db sh -ec 'export PGPASSWORD="$(cat /run/secrets/app-password)"; exec psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U codexia -d codexia' < "$migration_sql" >/dev/null
+# The protected administrator creates every object as the NOLOGIN owner; the application login never owns schema.
+fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia < "$migration_sql" >/dev/null
 apply_base > "$tmp/schema-adoption.log" || { cat "$tmp/schema-adoption.log"; exit 1; }
 grep -q 'changed=0' "$tmp/schema-adoption.log"
 
-podman exec codexia-db sh -ec 'export PGPASSWORD="$(cat /run/secrets/app-password)"; psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U codexia -d codexia -c "CREATE TABLE public.phase_b_adoption_probe(id integer PRIMARY KEY, value text NOT NULL); INSERT INTO public.phase_b_adoption_probe VALUES (1, '\''preserved-data'\'');"' >/dev/null
+fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c "SET ROLE codexia_owner; CREATE TABLE public.phase_b_adoption_probe(id integer PRIMARY KEY, value text NOT NULL); INSERT INTO public.phase_b_adoption_probe VALUES (1, 'preserved-data'); GRANT USAGE ON SCHEMA public TO codexia; GRANT SELECT ON public.phase_b_adoption_probe TO codexia;" >/dev/null
 
 CODEXIA_SERVICE_USER="$service_user" ANSIBLE_PLAYBOOK="${ANSIBLE_PLAYBOOK:-ansible-playbook}" GITHUB_ACTIONS=true CODEXIA_DISPOSABLE_HOST=base-integration bash "$repo_root/deploy/ansible/test-auth-runtime-integration.sh"
 
@@ -578,7 +580,7 @@ if fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c "BEGI
   exit 1
 fi
 test "$(fixture_admin_psql -X -qAt -U codexia_admin -d codexia -c "SELECT count(*) FROM pg_roles WHERE rolname='$interrupted_role'")" = 0
-test "$(fixture_admin_psql -X -qAt -U codexia_admin -d codexia -c "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='codexia'")" = codexia
+test "$(fixture_admin_psql -X -qAt -U codexia_admin -d codexia -c "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='codexia'")" = codexia_owner
 
 # Stop and remove only this disposable container while retaining the exact named volume.
 volume_created=$(podman volume inspect --format '{{.CreatedAt}}|{{.Mountpoint}}' codexia-postgres)

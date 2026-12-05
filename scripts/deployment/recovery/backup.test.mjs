@@ -874,3 +874,10 @@ save();
     await rm(fixture.directory, { recursive: true, force: true });
   }
 });
+
+test('the restore drill applies the same ownership and privilege script as production', async () => {
+  const canonical = await readFile(new URL('../../../packages/persistence-postgres/privileges/application-privileges.sql', import.meta.url), 'utf8');
+  const embedded = await readFile(backupProgram, 'utf8');
+  const statements = canonical.split('\n').filter(line => !line.startsWith('--')).join('\n').trim();
+  assert.ok(embedded.includes(statements), 'deploy/backup/backup.sh must embed application-privileges.sql verbatim');
+});
