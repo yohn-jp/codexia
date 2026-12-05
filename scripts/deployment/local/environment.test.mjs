@@ -110,6 +110,22 @@ describe('fresh VM state', () => {
 });
 
 describe('checkEnvironment', () => {
+  test('tool checks receive the service HOME and certified checkout as CWD, not caller defaults', async () => {
+    const host = fixture();
+    const calls = [];
+    try {
+      await checkEnvironment({ repositoryRoot, serviceHome: host.serviceHome, stateDirectory: host.stateDirectory, socketDirectory: host.socketDirectory,
+        run: async (file, args, options) => { calls.push({ file, args, options }); return { code: 0, stdout: 'ok\n' }; },
+        os: { getuid: () => 1001, arch: () => 'x64', nodeVersion: '24.1.0', userInfo: () => ({ username: 'codexia', uid: 1001, gid: 1001, homedir: host.serviceHome }) } });
+      for (const { file, options } of calls.filter(call => call.file !== 'sudo')) {
+        assert.equal(options.cwd, repositoryRoot);
+        assert.equal(options.env.HOME, host.serviceHome);
+        assert.equal(options.env.PATH, '/usr/local/bin:/usr/bin:/bin');
+        assert.equal(Object.hasOwn(options.env, 'GH_TOKEN'), false);
+      }
+    } finally { host.server?.close(); }
+  });
+
   test('reports every required condition with a Japanese detail and remedy, and the tools run through real spawn', async () => {
     const checks = await check();
     for (const id of ['tool.ansible-playbook', 'tool.podman', 'tool.git', 'tool.flock', 'tool.gh', 'privilege.become']) {
@@ -300,6 +316,8 @@ describe('service identity and bootstrap inventory', () => {
     assert.deepEqual(serviceIdentity({ userInfo: () => info, readGroups: () => group }),
       { serviceUser: 'codexia', serviceGroup: 'codexia', serviceUid: 1001, serviceGid: 1001, serviceHome: '/home/codexia' });
     assert.throws(() => serviceIdentity({ userInfo: () => ({ ...info, username: 'root', uid: 0, gid: 0, homedir: '/root' }), readGroups: () => group }), /codexia/u);
+    assert.deepEqual(serviceIdentity({ userInfo: () => ({ ...info, homedir: '/srv/accounts/codexia' }), readGroups: () => group }).serviceHome, '/srv/accounts/codexia');
+    assert.throws(() => serviceIdentity({ userInfo: () => ({ ...info, homedir: 'relative' }), readGroups: () => group }), /絶対パス/u);
     assert.throws(() => serviceIdentity({ userInfo: () => ({ ...info, uid: 1002 }), readGroups: () => group }), /product-contract/u);
     assert.throws(() => serviceIdentity({ userInfo: () => info, readGroups: () => 'other:x:5:\n' }), /主グループ/u);
   });

@@ -10,7 +10,8 @@ import { zipOf } from '../engine/zip-fixture.mjs';
 import {
   acquireBootstrapRelease, assertCheckoutMatchesRelease, BOOTSTRAP_RELEASE_BUNDLE, BOOTSTRAP_RELEASE_FORMAT,
   BOOTSTRAP_RELEASE_MANIFEST, BOOTSTRAP_RELEASE_SIGNER_WORKFLOW, BootstrapReleaseError, ghAttestationVerifier,
-  parseAttestationClaims, parseBootstrapManifest,
+  fetchPublicRelease, parseAttestationClaims, parseBootstrapManifest,
+  repositoryFromTrustedCheckout,
 } from './release.mjs';
 
 // The real acquisition path: a temporary git repository, a real ZIP, a real digest/manifest binding, and a fake
@@ -39,6 +40,7 @@ function makeRepo(dir) {
     GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
   const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', env });
   git('init', '-q', '-b', 'main');
+  git('remote', 'add', 'origin', 'https://github.com/yohn-jp/codexia.git');
   const commit = (file, text) => {
     fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
     fs.writeFileSync(path.join(dir, file), text);
@@ -156,8 +158,15 @@ async function withPath(dir, fn) {
 
 const ghLog = w => (fs.existsSync(w.log) ? fs.readFileSync(w.log, 'utf8') : '');
 const scratchEntries = w => fs.readdirSync(w.scratch);
+const fixtureReleaseClient = w => async ({ tag }) => {
+  const view = JSON.parse(fs.readFileSync(path.join(w.fixture, 'view.json'), 'utf8'));
+  if (view.tagName !== tag || view.isImmutable !== true) throw new BootstrapReleaseError('RELEASE_MUTABLE', 'fixture mutable');
+  if (view.isDraft !== false || view.isPrerelease !== false) throw new BootstrapReleaseError('RELEASE_NOT_FINAL', 'fixture draft');
+  return new Map(fs.readdirSync(w.releaseDir).map(name => [name, fs.readFileSync(path.join(w.releaseDir, name))]));
+};
 const acquire = (w, overrides = {}) => acquireBootstrapRelease({ source: { directory: w.releaseDir }, target,
-  repositoryRoot: w.repo.dir, scratchRoot: w.scratch, ...overrides });
+  repositoryRoot: w.repo.dir, scratchRoot: w.scratch,
+  ...(overrides.source?.tag ? { releaseClient: fixtureReleaseClient(w) } : {}), ...overrides });
 const assertCode = (promise, code) => assert.rejects(promise, error => error instanceof BootstrapReleaseError && error.code === code);
 
 test('a signed Bootstrap Release is acquired, verified by the real gh path and admitted as bootstrap', async () => {
@@ -178,6 +187,25 @@ test('a signed Bootstrap Release is acquired, verified by the real gh path and a
 
   result.cleanup();
   assert.deepEqual(scratchEntries(w), []);
+});
+
+test('a fork target can derive repository IDs from the signed manifest when only its trusted repository name is supplied', async () => {
+  const w = world();
+  const forkTarget = { repository: target.repository };
+  const result = await withPath(w.bin, () => acquire(w, { target: forkTarget }));
+  assert.equal(result.summary.repositoryId, target.repositoryId);
+  assert.equal(result.summary.ownerId, target.ownerId);
+  result.cleanup();
+});
+
+test('checkout origin determines canonical fork repository name and rejects credentialed or foreign origins', () => {
+  assert.equal(repositoryFromTrustedCheckout({ git: (...args) => { assert.deepEqual(args, ['remote', 'get-url', 'origin']); return 'git@github.com:some-owner/codexia.git'; } }),
+    'some-owner/codexia');
+  assert.equal(repositoryFromTrustedCheckout({ git: () => 'ssh://git@github.com/some-owner/codexia.git' }), 'some-owner/codexia');
+  for (const origin of ['https://token@github.com/some-owner/codexia.git', 'https://github.example/some-owner/codexia.git',
+    'https://some-owner/codexia.git', 'https://some-owner/codexia-other.git']) {
+    assert.throws(() => repositoryFromTrustedCheckout({ git: () => origin }), error => error.code === 'CHECKOUT_MISMATCH');
+  }
 });
 
 test('a docs-only main after the certified component sources is signed at that main and still admitted', async () => {
@@ -329,11 +357,10 @@ test('assertCheckoutMatchesRelease accepts a clean matching checkout through the
     error => error.code === 'CHECKOUT_MISMATCH');
 });
 
-test('a tag source is downloaded only when the Release is immutable, final and not mutable', async () => {
+test('a tag source uses the public Release client only for an immutable final Release', async () => {
   const w = world();
   const result = await withPath(w.bin, () => acquire(w, { source: { tag: TAG, repository: target.repository } }));
-  assert.match(ghLog(w), /release view bootstrap-1 --repo yohn-jp\/codexia/u);
-  assert.match(ghLog(w), /release download bootstrap-1 --repo yohn-jp\/codexia --dir /u);
+  assert.match(ghLog(w), /attestation verify/u, 'gh remains only the local Sigstore verifier');
   result.cleanup();
 
   await assertCode(withPath(w.bin, () => acquire(w, { source: { tag: 'latest' } })), 'RELEASE_MUTABLE');
@@ -349,14 +376,70 @@ test('a tag source is downloaded only when the Release is immutable, final and n
   await assertCode(withPath(draft.bin, () => acquire(draft, { source: { tag: TAG } })), 'RELEASE_NOT_FINAL');
 });
 
-test('without gh on PATH the tag source stops and points to the directory source', async () => {
+test('fetchPublicRelease uses anonymous HTTPS metadata/assets, validates origin, and preserves bounded bytes', async () => {
+  const w = world();
+  const files = w.release.files;
+  const assets = [...files].map(([name, bytes]) => ({ name, size: bytes.length,
+    browser_download_url: `https://github.com/${target.repository}/releases/download/${TAG}/${name}` }));
+  const calls = [];
+  const fetchImpl = async (input, options) => {
+    const url = String(input); calls.push({ url, options });
+    if (url.startsWith('https://api.github.com/')) return new Response(JSON.stringify({ tag_name: TAG, draft: false, prerelease: false, immutable: true, assets }));
+    const name = decodeURIComponent(new URL(url).pathname.split('/').at(-1));
+    return new Response(files.get(name), { status: 200 });
+  };
+  const downloaded = await fetchPublicRelease({ repository: target.repository, tag: TAG, fetchImpl });
+  assert.deepEqual([...downloaded.keys()].sort(), [...files.keys()].sort());
+  assert.deepEqual(downloaded.get('frontend.zip'), files.get('frontend.zip'));
+  assert.equal(calls.length, 5, 'manifest first, followed by the three related files');
+  assert.ok(calls.every(call => call.options.headers?.Authorization === undefined), 'no credential header is sent');
+  assert.ok(calls.every(call => call.options.redirect === 'manual'), 'every HTTP redirect is inspected before following');
+
+  const malicious = async input => {
+    if (String(input).startsWith('https://api.github.com/')) return new Response(JSON.stringify({ tag_name: TAG, draft: false, prerelease: false, immutable: true,
+      assets: [...files].map(([name, bytes]) => ({ name, size: bytes.length, browser_download_url: name === 'frontend.zip'
+        ? 'https://evil.example/archive' : `https://github.com/${target.repository}/releases/download/${TAG}/${name}` })) }));
+    throw new Error('must reject before fetching');
+  };
+  await assertCode(fetchPublicRelease({ repository: target.repository, tag: TAG, fetchImpl: malicious }), 'RELEASE_FILE_INVALID');
+
+  let redirected = false;
+  const redirecting = async (input, options) => {
+    const url = String(input);
+    if (url.startsWith('https://api.github.com/')) return new Response(JSON.stringify({ tag_name: TAG, draft: false, prerelease: false, immutable: true, assets }));
+    if (new URL(url).hostname === 'release-assets.githubusercontent.com') {
+      assert.equal(options.redirect, 'manual');
+      return new Response(files.get(BOOTSTRAP_RELEASE_MANIFEST));
+    }
+    const name = decodeURIComponent(new URL(url).pathname.split('/').at(-1));
+    if (!redirected && name === BOOTSTRAP_RELEASE_MANIFEST) {
+      redirected = true;
+      return new Response(null, { status: 302, headers: { location: 'https://release-assets.githubusercontent.com/bootstrap-release.json?sig=opaque' } });
+    }
+    assert.equal(options.redirect, 'manual');
+    return new Response(files.get(name));
+  };
+  const throughRedirect = await fetchPublicRelease({ repository: target.repository, tag: TAG, fetchImpl: redirecting });
+  assert.deepEqual(throughRedirect.get(BOOTSTRAP_RELEASE_MANIFEST), files.get(BOOTSTRAP_RELEASE_MANIFEST));
+
+  const hostileRedirect = async input => {
+    if (String(input).startsWith('https://api.github.com/')) return new Response(JSON.stringify({ tag_name: TAG, draft: false, prerelease: false, immutable: true, assets }));
+    assert.equal(new URL(input).hostname, 'github.com', 'a rejected redirect must not send another request');
+    return new Response(null, { status: 302, headers: { location: 'https://evil.example/manifest?sig=opaque' } });
+  };
+  await assertCode(fetchPublicRelease({ repository: target.repository, tag: TAG, fetchImpl: hostileRedirect }), 'RELEASE_FILE_INVALID');
+});
+
+test('public tag acquisition does not require authenticated gh access', async () => {
   const w = world();
   const empty = path.join(w.base, 'empty-bin');
   fs.mkdirSync(empty);
   const previous = process.env.PATH;
   process.env.PATH = empty;
   try {
-    await assertCode(acquire(w, { source: { tag: TAG } }), 'RELEASE_UNAVAILABLE');
+    const result = await acquire(w, { source: { tag: TAG }, signer: async input => ({ archiveSha256: input.manifestSha256,
+      sourceSha: w.repo.backend, repositoryId: target.repositoryId, ownerId: target.ownerId }), git: w.repo.git });
+    result.cleanup();
   } finally {
     process.env.PATH = previous;
   }

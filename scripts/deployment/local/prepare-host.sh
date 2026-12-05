@@ -20,7 +20,10 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$script_dir/../../.." && pwd)"
 pins="$script_dir/prestart-pins.json"
 
-readonly SERVICE_USER=codexia SERVICE_ID=1001 SERVICE_HOME=/home/codexia
+readonly SERVICE_USER=codexia
+SERVICE_ID=""
+SERVICE_GID=""
+SERVICE_HOME=""
 readonly TOOL_ROOT=/opt/codexia
 readonly ANSIBLE_ENV=/opt/codexia/ansible
 
@@ -43,6 +46,20 @@ verify_sha256() {
 
 fetch() { curl --fail --location --silent --show-error --retry 2 --connect-timeout 10 --max-time 600 "$1" --output "$2"; }
 
+# Runtime account paths and numeric identity are read from the product contract and OS account database.
+load_service_identity() {
+  read -r SERVICE_ID SERVICE_GID < <(python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); print(c["serviceUid"], c["serviceGid"])' "$repo_root/deploy/product-contract.json")
+  [[ "$SERVICE_ID" =~ ^[1-9][0-9]*$ && "$SERVICE_GID" =~ ^[1-9][0-9]*$ ]] || die "product-contract.json の service uid/gid が不正"
+  local account
+  account="$(getent passwd "$SERVICE_USER" || true)"
+  if [[ -n "$account" ]]; then
+    local name _ uid gid _ home _
+    IFS=: read -r name _ uid gid _ home _ <<<"$account"
+    [[ "$name" == "$SERVICE_USER" && "$uid" == "$SERVICE_ID" && "$gid" == "$SERVICE_GID" && "$home" == /* ]] || die "既存のサービスアカウントが product-contract.json と一致しない。変更しない"
+    SERVICE_HOME="$home"
+  fi
+}
+
 check_platform() {
   [[ "$(id -u)" == 0 ]] || die "sudo で実行する（root常駐ではなく、この準備だけ）"
   [[ -n "${SUDO_USER:-}" && "$SUDO_USER" != root && "$SUDO_USER" != "$SERVICE_USER" ]] || die "独立認証済みの運用者アカウントから sudo で実行する（rootログイン・サービスアカウントは運用者にしない）"
@@ -52,24 +69,34 @@ check_platform() {
   [[ "${ID:-}" == ubuntu && "${VERSION_ID:-}" == 26.04 ]] || die "Ubuntu 26.04 専用（検出: ${ID:-?} ${VERSION_ID:-?}）"
 }
 
-# The service account is the process identity of the Node entry; a different owner of uid/gid 1001 or of the name is never adopted.
+# The service account is the process identity of the Node entry; a different owner of the contract UID/GID or canonical name is never adopted.
 ensure_service_account() {
   local approve="$1" passwd_uid passwd_name group_gid group_name
+  load_service_identity
   passwd_uid="$(getent passwd "$SERVICE_ID" || true)"; passwd_name="$(getent passwd "$SERVICE_USER" || true)"
   group_gid="$(getent group "$SERVICE_ID" || true)"; group_name="$(getent group "$SERVICE_USER" || true)"
   if [[ -n "$passwd_name" ]]; then
-    [[ "$passwd_name" == "$SERVICE_USER:x:$SERVICE_ID:$SERVICE_ID:"*":$SERVICE_HOME:"* ]] || die "既存の $SERVICE_USER が契約（uid/gid $SERVICE_ID、home $SERVICE_HOME）と異なる。変更しない"
+    local existing_name _ existing_uid existing_gid _ existing_home _
+    IFS=: read -r existing_name _ existing_uid existing_gid _ existing_home _ <<<"$passwd_name"
+    [[ "$existing_name" == "$SERVICE_USER" && "$existing_uid" == "$SERVICE_ID" && "$existing_gid" == "$SERVICE_GID" && "$existing_home" == /* ]] || die "既存の $SERVICE_USER が product-contract.json の uid/gid と異なる。変更しない"
+    SERVICE_HOME="$existing_home"
     note "サービスアカウント $SERVICE_USER は契約どおり存在する（変更なし）"; return
   fi
-  [[ -z "$passwd_uid" && -z "$group_gid" && -z "$group_name" ]] || die "uid/gid $SERVICE_ID またはグループ名 $SERVICE_USER が他の主体に使われている。衝突を解消するまで変更しない"
-  [[ "$approve" == true ]] || die "サービスアカウント $SERVICE_USER（uid/gid $SERVICE_ID）が無い。作成を承認するなら --create-service-account を付けて再実行"
-  [[ ! -e "$SERVICE_HOME" ]] || die "$SERVICE_HOME が既に存在する。既存データを上書きしない"
-  groupadd --gid "$SERVICE_ID" "$SERVICE_USER"
+  [[ -z "$passwd_uid" && -z "$group_gid" && -z "$group_name" ]] || die "product-contract.json の uid/gid またはグループ名 $SERVICE_USER が他の主体に使われている。衝突を解消するまで変更しない"
+  [[ "$approve" == true ]] || die "サービスアカウント $SERVICE_USER（uid/gid $SERVICE_ID/$SERVICE_GID）が無い。作成を承認するなら --create-service-account を付けて再実行"
+  local home_base initial_home
+  home_base="$(useradd -D | sed -n 's/^HOME=//p')"
+  [[ "$home_base" == /* ]] || die "useradd の HOME base を確認できない"
+  initial_home="$home_base/$SERVICE_USER"
+  [[ ! -e "$initial_home" ]] || die "$initial_home が既に存在する。既存データを上書きしない"
+  groupadd --gid "$SERVICE_GID" "$SERVICE_USER"
   # System-allocated rootless subordinate ID ranges (useradd allocates them for a regular account); R4 host stage verifies them.
-  useradd --uid "$SERVICE_ID" --gid "$SERVICE_ID" --home-dir "$SERVICE_HOME" --create-home --shell /bin/bash "$SERVICE_USER"
+  useradd --uid "$SERVICE_ID" --gid "$SERVICE_GID" --home-dir "$initial_home" --create-home --shell /bin/bash "$SERVICE_USER"
   passwd --lock "$SERVICE_USER" >/dev/null
+  SERVICE_HOME="$(getent passwd "$SERVICE_USER" | cut -d: -f6)"
+  [[ "$SERVICE_HOME" == /* ]] || die "作成したサービスアカウントの HOME を確認できない"
   chmod 0700 "$SERVICE_HOME"
-  note "サービスアカウント $SERVICE_USER（uid/gid $SERVICE_ID）を作成した"
+  note "サービスアカウント $SERVICE_USER（uid/gid $SERVICE_ID/$SERVICE_GID）を作成した"
 }
 
 install_distribution_packages() {
@@ -123,46 +150,171 @@ install_ansible() {
 
 # Hand off the exact commit through a private bundle in the service account's home.
 # Never ask the service account to traverse the operator's potentially 0700 home.
+trusted_checkout_origin() {
+  local origin
+  origin="$(git -C "$repo_root" remote get-url origin)" || die "認定 checkout の origin を確認できない"
+  repository_from_origin "$origin" >/dev/null
+  printf '%s\n' "$origin"
+}
+
+repository_from_origin() {
+  local origin="$1" repository
+  case "$origin" in
+    https://github.com/*) repository="${origin#https://github.com/}" ;;
+    ssh://git@github.com/*) repository="${origin#ssh://git@github.com/}" ;;
+    git@github.com:*) repository="${origin#git@github.com:}" ;;
+    *) die "認定 checkout の origin は資格を含まない GitHub URL である必要がある" ;;
+  esac
+  repository="${repository%.git}"
+  [[ "$repository" =~ ^[A-Za-z0-9][A-Za-z0-9-]*/codexia$ ]] || die "認定 checkout の origin repository が Codexia ではない"
+  printf '%s\n' "$repository"
+}
+
 clone_from_certified_bundle() (
   set -euo pipefail
-  local head="$1" target="$2" staging bundle
-  staging="$(mktemp -d "$(dirname "$target")/.codexia-source.XXXXXX")"
-  trap 'rm -rf -- "$staging"' EXIT
-  bundle="$staging/source.bundle"
-  git -C "$repo_root" bundle create "$bundle" HEAD
-  git -C "$repo_root" bundle verify "$bundle" >/dev/null
+  local head="$1" target="$2" staging bundle="" origin
+  origin="$(trusted_checkout_origin)"
+  staging="$(mktemp -d /tmp/codexia-source.XXXXXX)"
+  trap 'if [[ -n "$bundle" ]]; then sudo -u "$SERVICE_USER" -H rm -f -- "$bundle"; fi; rm -rf -- "$staging"' EXIT
+  git -C "$repo_root" bundle create "$staging/source.bundle" HEAD
+  git -C "$repo_root" bundle verify "$staging/source.bundle" >/dev/null
   [[ "$(git -C "$repo_root" rev-parse --verify HEAD)" == "$head" ]] || die "認定sourceが引渡し中に変化した"
-  chmod 0600 "$bundle"
-  chown -R "$SERVICE_USER:$SERVICE_USER" "$staging"
+  bundle="$(sudo -u "$SERVICE_USER" -H mktemp "$(dirname "$target")/.codexia-source.XXXXXX")"
+  sudo -u "$SERVICE_USER" -H tee "$bundle" < "$staging/source.bundle" >/dev/null
   sudo -u "$SERVICE_USER" -H git clone --quiet --no-hardlinks --no-checkout "$bundle" "$target"
   sudo -u "$SERVICE_USER" -H git -C "$target" checkout --quiet --detach "$head"
+  sudo -u "$SERVICE_USER" -H git -C "$target" remote set-url origin "$origin"
   [[ "$(sudo -u "$SERVICE_USER" -H git -C "$target" rev-parse --verify HEAD)" == "$head" ]] ||
     die "引渡したcheckoutが認定commitと異なる"
 )
 
+# Reuse existing certified Git objects and hand over only commits newer than its current HEAD.
+update_from_certified_bundle() (
+  set -euo pipefail
+  local base="$1" target="$2" head="$3" bundle="$4" base_head origin staging
+  origin="$(trusted_checkout_origin)"
+  base_head="$(sudo -u "$SERVICE_USER" -H git -C "$base" rev-parse --verify HEAD)"
+  staging="$(mktemp -d /tmp/codexia-source.XXXXXX)"
+  trap 'rm -rf -- "$staging"' EXIT
+  git -C "$repo_root" bundle create "$staging/source.bundle" HEAD "^$base_head"
+  git -C "$repo_root" bundle verify "$staging/source.bundle" >/dev/null
+  [[ "$(git -C "$repo_root" rev-parse --verify HEAD)" == "$head" ]] || die "認定sourceが更新引渡し中に変化した"
+  sudo -u "$SERVICE_USER" -H bash -c 'umask 077; set -o noclobber; cat > "$1"' _ "$bundle" < "$staging/source.bundle"
+  sudo -u "$SERVICE_USER" -H git clone --quiet --local --no-hardlinks --no-checkout "$base" "$target"
+  sudo -u "$SERVICE_USER" -H git -C "$target" fetch --quiet "$bundle" "$head"
+  sudo -u "$SERVICE_USER" -H git -C "$target" checkout --quiet --detach "$head"
+  sudo -u "$SERVICE_USER" -H git -C "$target" remote set-url origin "$origin"
+  [[ "$(sudo -u "$SERVICE_USER" -H git -C "$target" rev-parse --verify HEAD)" == "$head" ]] || die "更新checkoutが認定commitと異なる"
+)
+
 # The checkout the service account runs: an exact local clone of this certified commit (clean, owned by the account).
-install_checkout() {
-  local head target="$SERVICE_HOME/codexia" filter
-  head="$(git -C "$repo_root" rev-parse --verify HEAD)"
-  [[ -z "$(git -C "$repo_root" status --porcelain --untracked-files=all)" ]] || die "元のチェックアウトに未コミット/未追跡の変更がある（認定sourceと一致しない）"
-  if [[ -e "$target" ]]; then
-    [[ "$(sudo -u "$SERVICE_USER" -H git -C "$target" rev-parse --verify HEAD 2>/dev/null)" == "$head" ]] || die "$target が既にあり認定commitと異なる。上書きしない"
-  else
-    clone_from_certified_bundle "$head" "$target"
-  fi
+install_frozen_dependencies() {
+  local target="$1" filter status
   filter="$(pin frozenInstallFilter)"
   # Same frozen, script-less install the CI release jobs use for the evidence package (@zip.js/zip.js) the entry imports.
   sudo -u "$SERVICE_USER" -H env PATH=/usr/local/bin:/usr/bin:/bin COREPACK_HOME="$SERVICE_HOME/.cache/corepack" \
     bash -c 'cd "$1" && corepack "pnpm@$2" --filter "$3" --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts' _ "$target" "$(pin pnpm.version)" "$filter"
-  [[ -z "$(sudo -u "$SERVICE_USER" -H git -C "$target" status --porcelain --untracked-files=all)" ]] || die "依存導入後にチェックアウトが汚れた（node_modules以外）"
+  status="$(sudo -u "$SERVICE_USER" -H git -C "$target" status --porcelain --untracked-files=all)" || die "依存導入後の Git status を確認できない"
+  [[ -z "$status" ]] || die "依存導入後にチェックアウトが汚れた（node_modules以外）"
+}
+
+# Keep the previously usable checkout until a complete candidate is ready. Restore it if the atomic path replacement fails.
+activate_checkout() {
+  local candidate="$1" target="$2"
+  /usr/bin/python3 -I "$script_dir/checkout-lock-exec.py" --exchange "$candidate" "$target" "$SERVICE_ID" "$SERVICE_GID"
+}
+
+install_launcher() (
+  local head="$1" authority="$TOOL_ROOT/bootstrap-authority" staging link command
+  install -d -m 0755 "$authority" || exit 2
+  if [[ ! -L /usr/local/bin/codexia-bootstrap && -f "$authority/current/source" ]] &&
+      cmp -s "$script_dir/bootstrap-launcher.sh" /usr/local/bin/codexia-bootstrap &&
+      cmp -s <(printf '%s\0%s\0' "$repo_root" "$head") "$authority/current/source"; then
+    return
+  fi
+  staging="$(mktemp -d "$authority/source.XXXXXX")" || exit 2
+  trap 'rm -f -- "${link:-}" "${command:-}"' EXIT
+  chmod 0755 "$staging" || exit 2
+  install -D -m 0644 "$repo_root/deploy/product-contract.json" "$staging/deploy/product-contract.json" || exit 2
+  install -D -m 0644 "$script_dir/privilege-supervisor.py" "$staging/scripts/deployment/local/privilege-supervisor.py" || exit 2
+  printf '%s\0%s\0' "$repo_root" "$head" > "$staging/source" || exit 2
+  chmod 0600 "$staging/source" || exit 2
+  command="$(mktemp /usr/local/bin/.codexia-bootstrap.XXXXXX)" || exit 2
+  install -m 0755 "$script_dir/bootstrap-launcher.sh" "$command" || exit 2
+  link="$authority/.current.${staging##*.}"
+  ln -s -- "${staging##*/}" "$link" || exit 2
+  mv -Tf -- "$command" /usr/local/bin/codexia-bootstrap || exit 2
+  mv -Tf -- "$link" "$authority/current"
+)
+
+install_checkout_locked() (
+  local head target="$SERVICE_HOME/codexia" staging candidate origin target_origin target_repository status
+  staging=""
+  preserve_staging=false
+  trap 'if [[ -n "$staging" && -d "$staging" ]]; then if [[ "$preserve_staging" == true ]]; then printf "停止: 旧checkoutを保全した作業領域: %s\\n" "$staging" >&2; else sudo -u "$SERVICE_USER" -H rm -rf -- "$staging"; fi; fi' EXIT
+  head="$(git -C "$repo_root" rev-parse --verify HEAD)"
+  status="$(git -C "$repo_root" status --porcelain --untracked-files=all)" || die "運用者側 checkout の Git status を確認できない"
+  [[ -z "$status" ]] || die "元のチェックアウトに未コミット/未追跡の変更がある（認定sourceと一致しない）"
+  if [[ -e "$target" ]]; then
+    [[ ! -L "$target" && ! -L "$target/.git" && -d "$target/.git" ]] || die "既存 checkout が通常の Git 作業ツリーではない。変更しない"
+    [[ "$(stat -c %u "$target")" == "$SERVICE_ID" ]] || die "既存 checkout の所有者がサービスアカウントではない。変更しない"
+    [[ "$(sudo -u "$SERVICE_USER" -H git -C "$target" rev-parse --show-toplevel 2>/dev/null)" == "$target" ]] || die "既存 checkout の repository root を確認できない。変更しない"
+    status="$(sudo -u "$SERVICE_USER" -H git -C "$target" status --porcelain --untracked-files=all)" || die "既存 checkout の Git status を確認できない。変更しない"
+    [[ -z "$status" ]] || die "既存 checkout が dirty。変更しない"
+    origin="$(trusted_checkout_origin)"
+    target_origin="$(sudo -u "$SERVICE_USER" -H git -C "$target" remote get-url origin 2>/dev/null)" || die "既存 checkout の origin を確認できない。変更しない"
+    target_repository="$(repository_from_origin "$target_origin")" || die "既存 checkout の origin が GitHub Codexia ではない。変更しない"
+    [[ "$target_repository" == "$(repository_from_origin "$origin")" ]] || die "既存 checkout と認定 source の repository identity が異なる。変更しない"
+    if [[ "$(sudo -u "$SERVICE_USER" -H git -C "$target" rev-parse --verify HEAD 2>/dev/null)" == "$head" ]]; then
+      if [[ ! -f "$target/scripts/ci/evidence/node_modules/@zip.js/zip.js/package.json" ||
+            ! -f "$target/scripts/ci/evidence/node_modules/@clack/prompts/package.json" ]]; then
+        install_frozen_dependencies "$target"
+      fi
+    else
+      staging="$(sudo -u "$SERVICE_USER" -H mktemp -d "$SERVICE_HOME/.codexia-source-update.XXXXXX")"
+      candidate="$staging/candidate"
+      update_from_certified_bundle "$target" "$candidate" "$head" "$staging/source.bundle"
+      install_frozen_dependencies "$candidate"
+      [[ "$(sudo -u "$SERVICE_USER" -H git -C "$candidate" rev-parse --verify HEAD)" == "$head" ]] || die "更新候補の認定commitが一致しない。旧checkoutを維持する"
+      status="$(sudo -u "$SERVICE_USER" -H git -C "$candidate" status --porcelain --untracked-files=all)" || die "更新候補の Git status を確認できない。旧checkoutを維持する"
+      [[ -z "$status" ]] || die "更新候補が dirty。旧checkoutを維持する"
+      activate_checkout "$candidate" "$target"
+      [[ "$(sudo -u "$SERVICE_USER" -H git -C "$target" rev-parse --verify HEAD)" == "$head" ]] || {
+        activate_checkout "$candidate" "$target" || { preserve_staging=true; die "checkout検証とrollbackに失敗。作業領域を保全する"; }
+        die "checkout切替後の確認に失敗。旧checkoutを復元した"
+      }
+      if ! install_launcher "$head"; then
+        activate_checkout "$candidate" "$target" || { preserve_staging=true; die "共通起動導線の更新と rollback に失敗。作業領域を保全する"; }
+        die "共通起動導線を更新できない。旧checkoutを復元した"
+      fi
+      sudo -u "$SERVICE_USER" -H rm -rf -- "$candidate" "$staging"
+      staging=""
+    fi
+  else
+    clone_from_certified_bundle "$head" "$target"
+    install_frozen_dependencies "$target"
+  fi
+  install_launcher "$head"
   # The user manager (/run/user/<uid>, a tmpfs) is needed for XDG_RUNTIME_DIR; R4 enables the same linger idempotently.
-  loginctl enable-linger "$SERVICE_USER"
+  if [[ "$(loginctl show-user "$SERVICE_USER" --property=Linger --value 2>/dev/null || true)" != yes ]]; then loginctl enable-linger "$SERVICE_USER"; fi
+)
+
+install_checkout() {
+  if [[ "${CODEXIA_HOST_LOCK_HELD:-}" == true ]]; then install_checkout_locked; return; fi
+  local lockdir="$SERVICE_HOME/.local/state/codexia-deploy" lock="$SERVICE_HOME/.local/state/codexia-deploy/host.lock"
+  sudo -u "$SERVICE_USER" -H bash -c 'umask 077; mkdir -p "$1"' _ "$lockdir"
+  # The lock holder runs as a child so that the completion notice is reached only after it succeeded.
+  # The host lock descriptor lives in the child (python, then bash) and is released when that child exits.
+  local status=0
+  /usr/bin/python3 -I "$script_dir/checkout-lock-exec.py" "$lock" "$SERVICE_ID" "$SERVICE_GID" "$BASH_SOURCE" || status=$?
+  ((status == 0)) || exit "$status"
 }
 
 # Both roots must be the exact same clean checkout before any R4 supervisor code is executed as root.
 # The Node entry still independently verifies the signed Release and the admitted source before mutation.
 verify_run_sources() {
   local operator_head service_head operator_status service_status
+  [[ -n "$SERVICE_HOME" ]] || die "サービスアカウントの HOME を確認できない。事前準備を先に実行する"
   operator_head="$(git -C "$repo_root" rev-parse --verify HEAD)" || die "運用者側の認定sourceを確認できない"
   [[ "$operator_head" =~ ^[0-9a-f]{40}$ ]] || die "運用者側のcommit SHAが不正"
   operator_status="$(git -C "$repo_root" status --porcelain --untracked-files=all)" || die "運用者側のGit statusを確認できない。rootで実行しない"
@@ -174,9 +326,16 @@ verify_run_sources() {
 }
 
 main() {
+  if [[ "${1:-}" == --internal-install-checkout ]]; then
+    [[ "${CODEXIA_HOST_LOCK_HELD:-}" == true && "$(id -u)" == 0 ]] || die "内部 checkout 更新は取得済み host lock の下でのみ実行する"
+    load_service_identity
+    install_checkout_locked
+    return 0
+  fi
   if [[ "${1:-}" == --run-bootstrap ]]; then
     shift
     check_platform
+    load_service_identity
     verify_run_sources
     exec /usr/bin/python3 -I "$script_dir/privilege-supervisor.py" "$@"
   fi
@@ -188,6 +347,7 @@ main() {
     esac
   done
   check_platform
+  load_service_identity
   install_distribution_packages
   ensure_service_account "$approve"
   install_toolchain
@@ -195,8 +355,8 @@ main() {
   install_checkout
   cat <<EOF
 準備完了。次は運用者のSSHセッションから、サービスアカウントでBootstrapを起動する（read-only確認）:
-  sudo -u $SERVICE_USER -H env XDG_RUNTIME_DIR=/run/user/$SERVICE_ID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$SERVICE_ID/bus PATH=/usr/local/bin:/usr/bin:/bin \\
-    node $SERVICE_HOME/codexia/scripts/deployment/local/bootstrap.mjs doctor
+  sudo -u $SERVICE_USER -H /usr/local/bin/codexia-bootstrap doctor
+初回配備を開始する: sudo /usr/local/bin/codexia-bootstrap run --release-tag <tag>
 EOF
 }
 

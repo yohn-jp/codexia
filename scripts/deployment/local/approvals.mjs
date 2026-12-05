@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import readline from 'node:readline';
+import { createTerminalPresentation } from './presentation.mjs';
 
 /** Approval ports of the local Bootstrap. An approval is always bound to a digest of exactly what it authorises. */
 
@@ -32,27 +32,24 @@ export function createGrantApprover(grants, { notice = () => {} } = {}) {
 }
 
 /**
- * Interactive approver on the controlling terminal. The operator types the first 8 hex digits of the digest shown with
- * the plan, so a reflexive "y" never approves and the typed value is tied to what was displayed.
+ * Interactive approver on the controlling terminal. A default-No confirmation is bound to the digest of the displayed
+ * operation; the operator never has to transcribe internal approval material.
  */
-export function createTerminalApprover({ input = process.stdin, output = process.stderr, isTTY = Boolean(process.stdin.isTTY) } = {}) {
+export function createTerminalApprover({ input = process.stdin, output = process.stderr, signal, onInterrupt, isTTY = Boolean(input.isTTY && output.isTTY) } = {}) {
+  const presentation = createTerminalPresentation({ input, output, signal, onInterrupt, isTTY });
   return async ({ id, title, details = [], binding }) => {
     if (!isTTY) throw new ApprovalError('NEEDS_TERMINAL', '対話承認には端末が必要。非対話では --approve を指定する');
     const digest = approvalDigest(id, binding);
-    output.write(`\n== 承認: ${title} ==\n${details.map(line => `  ${line}`).join('\n')}${details.length ? '\n' : ''}`);
-    const rl = readline.createInterface({ input, output });
-    try {
-      const answer = await new Promise(resolve => rl.question(`承認する場合は ${digest.slice(0, 8)} を入力（それ以外は拒否）: `, resolve));
-      return answer.trim() === digest.slice(0, 8);
-    } finally { rl.close(); }
+    return presentation.approve({ id, title, details, digest });
   };
 }
 
 /**
- * Interactive selector for an observed candidate. Every choice is bound to the complete candidate set and context;
- * the operator enters the short digest shown beside the chosen option, and cancel/EOF/invalid input returns null.
+ * Interactive selector for an observed candidate. Every choice remains bound to the complete candidate set and context;
+ * The presentation layer handles accessible line-mode/cursor selection while this port maps to the observed candidate.
  */
-export function createTerminalSelector({ input = process.stdin, output = process.stderr, isTTY = Boolean(input.isTTY && output.isTTY) } = {}) {
+export function createTerminalSelector({ input = process.stdin, output = process.stderr, signal, onInterrupt, isTTY = Boolean(input.isTTY && output.isTTY), presentation: suppliedPresentation } = {}) {
+  const presentation = suppliedPresentation ?? createTerminalPresentation({ input, output, signal, onInterrupt, isTTY });
   return async ({ id, title, details = [], candidates, binding, label, describeCandidate }) => {
     if (!isTTY) throw new ApprovalError('NEEDS_TERMINAL', '候補選択には端末が必要。非対話では観測済みの値を明示する');
     if (!Array.isArray(candidates) || candidates.length === 0 || typeof label !== 'function') {
@@ -65,30 +62,14 @@ export function createTerminalSelector({ input = process.stdin, output = process
     if (new Set(rows.map(row => row.short)).size !== rows.length) {
       throw new ApprovalError('DIGEST_COLLISION', '候補選択digestが重複しています');
     }
-    output.write(`\n== 候補選択: ${title} ==\n${details.map(line => `  ${line}`).join('\n')}${details.length ? '\n' : ''}`);
-    let candidateOutputBytes = 0;
-    for (const [index, row] of rows.entries()) {
+    for (const row of rows) {
       const lines = typeof describeCandidate === 'function' ? describeCandidate(row.candidate) : [];
       if (!Array.isArray(lines) || lines.some(line => typeof line !== 'string' || line.includes('\n') || line.includes('\r'))) {
         throw new ApprovalError('BAD_CANDIDATE_DETAILS', '候補条件の表示形式が不正です');
       }
-      const rendered = [`  ${index + 1}. ${label(row.candidate)} [${row.short}]\n`,
-        ...lines.map(line => `       ${line}\n`)];
-      candidateOutputBytes += rendered.reduce((sum, line) => sum + Buffer.byteLength(line, 'utf8'), 0);
-      if (candidateOutputBytes > 262_144) throw new ApprovalError('CANDIDATE_DETAILS_TOO_LARGE', '候補条件の表示量が上限を超えています');
-      for (const line of rendered) output.write(line);
     }
-    const rl = readline.createInterface({ input, output });
-    try {
-      const answer = await new Promise(resolve => {
-        let settled = false;
-        const finish = value => { if (!settled) { settled = true; resolve(value); } };
-        rl.once('close', () => finish(null));
-        rl.question('選択する候補のdigestを入力（取消は空欄）: ', finish);
-      });
-      const selected = rows.filter(row => typeof answer === 'string' && answer.trim() === row.short);
-      return selected.length === 1 ? selected[0].candidate : null;
-    } finally { rl.close(); }
+    const selected = await presentation.select({ title, details, candidates: rows.map(row => row.candidate), label, describeCandidate });
+    return selected ?? null;
   };
 }
 

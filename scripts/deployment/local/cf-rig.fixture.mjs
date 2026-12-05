@@ -123,7 +123,7 @@ export function rig({ holds = [], command = 'plan', approver, seamOverrides = ()
     loadCfApproval: loadCfApproval,
     createCredentialStore: options => createCredentialStore({ env: { XDG_RUNTIME_DIR: xdg }, fs: scriptedHost(xdg), notice: options.notice }),
     prepareCfRuntime: input => prepareCfRuntime({ ...input, npmCli }),
-    createCloudflareSession,
+    createCloudflareSession: options => createCloudflareSession({ ...options, canDisplayDeviceCode: true }),
     createTerminalApprover: () => async request => { approvals.push(request.id); return terminal(request); },
     createTerminalSelector: () => async request => { approvals.push(request.id); return request.candidates[0] ?? null; },
     // The deployment transaction's process boundary: a real child the test holds until it releases it.

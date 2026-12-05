@@ -189,7 +189,7 @@ const LOGIN_SCOPES = [...CF_READ_SCOPES, 'argotunnel.write', 'dns.write'];
 /** @param {any} h */
 async function loggedIn(h) {
   h.policy.allow = true;
-  await h.session.login({ scopes: LOGIN_SCOPES, host: PROD_HOST });
+  await h.session.login({ scopes: LOGIN_SCOPES });
 }
 
 /** @param {any} h */
@@ -208,18 +208,17 @@ describe('login', () => {
     assert.equal(h.approvals.length, 0);
   });
 
-  it('does not start login when the operator declines, and reports a deterministic binding', async () => {
+  it('starts the official flow without asking for a bootstrap approval', async () => {
     const h = await harness();
     h.policy.allow = false;
-    await assert.rejects(h.session.login({ scopes: CF_READ_SCOPES, host: PROD_HOST }), (/** @type {any} */ e) => e.code === 'NOT_APPROVED');
-    assert.equal((await h.calls('auth login')).length, 0);
-    assert.equal(h.approvals[0].id, 'cf-login');
-    assert.deepEqual(h.approvals[0].binding, { scopes: [...CF_READ_SCOPES].sort(), host: PROD_HOST });
+    await h.session.login({ scopes: CF_READ_SCOPES });
+    assert.equal((await h.calls('auth login')).length, 1);
+    assert.deepEqual(h.approvals, []);
   });
 
   it('logs in with the official device flow flags and verifies the granted identity', async () => {
     const h = await harness();
-    const result = await h.session.login({ scopes: CF_READ_SCOPES, host: PROD_HOST });
+    const result = await h.session.login({ scopes: CF_READ_SCOPES });
     assert.equal(result.status, 'LOGGED_IN');
     const login = (await h.calls('auth login'))[0];
     assert.ok(login.args.includes('--device') && login.args.includes('--no-use-keyring') && login.args.includes('--no-browser'));
@@ -229,7 +228,7 @@ describe('login', () => {
   it('does not log in again when the isolated profile is already authenticated', async () => {
     const h = await harness();
     await loggedIn(h);
-    const again = await h.session.login({ scopes: LOGIN_SCOPES, host: PROD_HOST });
+    const again = await h.session.login({ scopes: LOGIN_SCOPES });
     assert.equal(again.status, 'ALREADY_AUTHENTICATED');
     assert.equal((await h.calls('auth login')).length, 1);
   });
@@ -251,7 +250,7 @@ describe('login', () => {
 
   it('reports a failed login with a code and no raw CLI output', async () => {
     const h = await harness({ loginFails: true });
-    await assert.rejects(h.session.login({ scopes: CF_READ_SCOPES, host: PROD_HOST }), (/** @type {any} */ e) => {
+    await assert.rejects(h.session.login({ scopes: CF_READ_SCOPES }), (/** @type {any} */ e) => {
       assert.equal(e.code, 'LOGIN_FAILED');
       assert.ok(!String(e.message).includes('code expired'));
       return true;

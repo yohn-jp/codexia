@@ -250,6 +250,21 @@ export async function verifyCfPackageAssets(supplyDirectory, pinnedVersion = CF_
 }
 
 /**
+ * Public output format of the pinned cf Device Flow. Only three validated values cross the pipe boundary.
+ * @param {string} text
+ */
+export function parseDeviceFlowNotice(text) {
+  const fields = /please visit:\s+(https:\/\/[^\s]+)\s+and enter the code:\s+([A-Z0-9-]{4,24})\s+You have ([^\r\n]+) to approve this request\./u.exec(text);
+  if (!fields) return null;
+  const [, url, code, expires] = fields;
+  const parsed = URL.parse(url);
+  if (parsed?.origin !== 'https://dash.cloudflare.com' || parsed.username || parsed.password ||
+      parsed.search || parsed.hash || /[^!-~]/u.test(url) ||
+      !/^(?:\d{1,3} seconds?|\d{1,2} minutes?(?: and \d{1,2} seconds?)?)$/u.test(expires)) return null;
+  return { url, code, expires };
+}
+
+/**
  * Runs a child process with bounded output and a hard deadline. Never throws for
  * non-zero exits; callers decide. stderr is inspected only for classification.
  * @param {object} options
@@ -260,14 +275,25 @@ export async function verifyCfPackageAssets(supplyDirectory, pinnedVersion = CF_
  * @param {Record<string, string>} options.env
  * @param {number} options.timeoutMs
  * @param {'pipe' | 'inherit'} [options.stdio]
+ * @param {(result: {url: string, code: string, expires: string}) => void} [options.onDeviceCode]
  * @param {AbortSignal} [options.signal] aborting kills the child; the result resolves only after the child has exited
  * @returns {Promise<{ code: number | null, stdout: string, timedOut: boolean, overflow: boolean, rejected: boolean, spawnFailed: boolean, aborted: boolean }>}
  */
-export function runChild({ spawn, command, args, cwd, env, timeoutMs, stdio = 'pipe', signal }) {
+export function runChild({ spawn, command, args, cwd, env, timeoutMs, stdio = 'pipe', signal, onDeviceCode }) {
   return new Promise((resolve) => {
     /** @type {Buffer[]} */
     const out = [];
     let outBytes = 0;
+    let deviceShown = false;
+    let stdoutTail = '';
+    const showDeviceCode = (/** @type {string} */ tail) => {
+      if (!onDeviceCode || deviceShown) return;
+      const notice = parseDeviceFlowNotice(tail);
+      if (notice) {
+        deviceShown = true;
+        onDeviceCode(notice);
+      }
+    };
     let errBytes = 0;
     let errTail = '';
     let timedOut = false;
@@ -327,7 +353,10 @@ export function runChild({ spawn, command, args, cwd, env, timeoutMs, stdio = 'p
           kill();
           return;
         }
-        out.push(chunk);
+        if (onDeviceCode) {
+          stdoutTail = (stdoutTail + chunk.toString('utf8')).slice(-4096);
+          showDeviceCode(stdoutTail);
+        } else out.push(chunk);
       });
       child.stderr?.on('data', (/** @type {Buffer} */ chunk) => {
         errBytes += chunk.length;
@@ -337,6 +366,7 @@ export function runChild({ spawn, command, args, cwd, env, timeoutMs, stdio = 'p
           return;
         }
         errTail = (errTail + chunk.toString('utf8')).slice(-4096);
+        showDeviceCode(errTail);
       });
     }
     child.on('error', () => finish(null, true));
@@ -511,6 +541,7 @@ export async function prepareCfRuntime({
         env: childEnvironment({ root, home: (name) => credentialStore.environment(name), nodeBin, inherit, token: options.token, accountId: options.accountId }),
         timeoutMs: options.timeoutMs ?? timeouts.callMs ?? CALL_TIMEOUT_MS,
         signal: options.signal,
+        onDeviceCode: options.onDeviceCode,
         stdio: inherit ? 'inherit' : 'pipe',
         args: [cli, ...args],
         });
@@ -549,7 +580,7 @@ export async function prepareCfRuntime({
 }
 
 /**
- * @typedef {{ token?: string, accountId?: string, stdio?: 'pipe' | 'inherit', timeoutMs?: number, signal?: AbortSignal }} CfRunOptions
+ * @typedef {{ token?: string, accountId?: string, stdio?: 'pipe' | 'inherit', timeoutMs?: number, signal?: AbortSignal, onDeviceCode?: (result: {url: string, code: string, expires: string}) => void }} CfRunOptions
  */
 
 /**

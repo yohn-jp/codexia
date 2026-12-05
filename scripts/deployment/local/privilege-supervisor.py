@@ -2,6 +2,7 @@
 """R4-only privilege lease. The non-root Bootstrap owns all deployment decisions."""
 import datetime
 import fcntl
+import json
 import os
 from pathlib import Path
 import pwd
@@ -17,23 +18,47 @@ import time
 TTL_SECONDS = 600
 POLICY = Path("/etc/sudoers.d/codexia-bootstrap")
 LOCK = "/run/codexia-bootstrap-sudo.lock"
-HOME = "/home/codexia"
-DROP = ["/usr/bin/setpriv", "--reuid=1001", "--regid=1001", "--init-groups"]
-ENV = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": HOME, "USER": "codexia",
-       "LOGNAME": "codexia", "LANG": "C.UTF-8", "XDG_RUNTIME_DIR": "/run/user/1001",
-       "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1001/bus"}
 STAGES = {b"B": "bootstrap", b"C": "connector"}
 RULE = "codexia ALL=(root) NOTAFTER={} NOPASSWD: ALL\n"
 STAMP = "%Y%m%d%H%M%SZ"
 
 
+def service_identity(contract_file=None, *, lookup=pwd.getpwnam):
+    contract_path = Path(contract_file) if contract_file else Path(__file__).resolve().parents[3] / "deploy/product-contract.json"
+    contract = json.loads(contract_path.read_text())
+    account = lookup("codexia")
+    uid, gid = contract.get("serviceUid"), contract.get("serviceGid")
+    if not isinstance(uid, int) or not isinstance(gid, int) or (account.pw_uid, account.pw_gid) != (uid, gid):
+        raise RuntimeError("サービスアカウントのuid/gidがproduct-contract.jsonと一致しない")
+    if not account.pw_dir.startswith("/"):
+        raise RuntimeError("サービスアカウントのホームを特定できない")
+    return {"username": account.pw_name, "uid": uid, "gid": gid, "home": account.pw_dir}
+
+
+def service_environment(service):
+    uid, home, username = service["uid"], service["home"], service["username"]
+    env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": home, "USER": username, "LOGNAME": username,
+           "LANG": "C.UTF-8", "XDG_RUNTIME_DIR": f"/run/user/{uid}",
+           "DBUS_SESSION_BUS_ADDRESS": f"unix:path=/run/user/{uid}/bus"}
+    for key in ("TERM", "COLORTERM"):
+        value = os.environ.get(key, "")
+        if value and len(value) <= 64 and all(c.isalnum() or c in "._+-" for c in value):
+            env[key] = value
+    if os.environ.get("NO_COLOR") is not None:
+        env["NO_COLOR"] = "1"
+    return env
+
+
 def probe():
+    service = service_identity()
+    drop = ["/usr/bin/setpriv", f"--reuid={service['uid']}", f"--regid={service['gid']}", "--init-groups"]
+    env = service_environment(service)
     # Verify policy parsing separately from an authorization denial.
     subprocess.run(["/usr/sbin/visudo", "-c", "-q"], check=True, timeout=15)
-    listing = subprocess.run(["/usr/bin/sudo", "-n", "-l", "-U", "codexia", "-u", "root", "--", "/usr/bin/true"],
-                             env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15, check=False)
-    result = subprocess.run(DROP + ["/usr/bin/sudo", "-n", "-k", "-u", "root", "--", "/usr/bin/true"],
-                            env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15, check=False)
+    listing = subprocess.run(["/usr/bin/sudo", "-n", "-l", "-U", service["username"], "-u", "root", "--", "/usr/bin/true"],
+                             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15, check=False)
+    result = subprocess.run(drop + ["/usr/bin/sudo", "-n", "-k", "-u", "root", "--", "/usr/bin/true"],
+                            env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15, check=False)
     if result.returncode not in (0, 1) or listing.returncode != result.returncode:
         raise RuntimeError("sudo の検証結果が不明")
     return result.returncode == 0
@@ -130,12 +155,14 @@ def approve(stage, child, stopping):
     return False
 
 
-def supervise(args, lease, *, launch=subprocess.Popen, confirm=approve):
+def supervise(args, lease, *, service, launch=subprocess.Popen, confirm=approve):
     req_r, req_w = os.pipe()
     res_r, res_w = os.pipe()
     child = None
     stopped = False
     status = 3
+    drop = ["/usr/bin/setpriv", f"--reuid={service['uid']}", f"--regid={service['gid']}", "--init-groups"]
+    env = service_environment(service)
 
     def stop(sig, _frame):
         nonlocal stopped
@@ -151,8 +178,8 @@ def supervise(args, lease, *, launch=subprocess.Popen, confirm=approve):
         signal.signal(sig, stop)
     try:
         child = launch(
-            DROP + ["/usr/local/bin/node", f"{HOME}/codexia/scripts/deployment/local/bootstrap.mjs", "run", *args],
-            cwd=f"{HOME}/codexia", env={**ENV, "CODEXIA_LEASE_REQUEST_FD": str(req_w), "CODEXIA_LEASE_RESPONSE_FD": str(res_r)},
+            drop + ["/usr/local/bin/node", f"{service['home']}/codexia/scripts/deployment/local/bootstrap.mjs", "run", *args],
+            cwd=f"{service['home']}/codexia", env={**env, "CODEXIA_LEASE_REQUEST_FD": str(req_w), "CODEXIA_LEASE_RESPONSE_FD": str(res_r)},
             pass_fds=(req_w, res_r))
         os.close(req_w)
         req_w = None
@@ -234,9 +261,7 @@ def supervise(args, lease, *, launch=subprocess.Popen, confirm=approve):
 def main():
     if os.getuid() != 0 or os.environ.get("SUDO_USER") in (None, "", "root", "codexia"):
         raise RuntimeError("独立した運用者から sudo で起動する")
-    account = pwd.getpwnam("codexia")
-    if (account.pw_uid, account.pw_gid, account.pw_dir) != (1001, 1001, HOME):
-        raise RuntimeError("サービスアカウントの identity が契約と異なる")
+    service = service_identity()
     fd = os.open(LOCK, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
     try:
         info = os.fstat(fd)
@@ -245,7 +270,7 @@ def main():
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         lease = Lease()
         lease.prepare()
-        return supervise(sys.argv[1:], lease)
+        return supervise(sys.argv[1:], lease, service=service)
     finally:
         os.close(fd)
 
