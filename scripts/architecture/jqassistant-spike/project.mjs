@@ -1,175 +1,162 @@
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { resolve, join, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const OWNER = 'DOC-ARCHITECTURE-SYSTEM-DESIGN';
-const SECTION = OWNER + '-論理レイヤーと依存関係';
-const REQUIREMENT = 'REQ-DATA-001';
+const DESIGN_UID = 'DOC-ARCHITECTURE-SYSTEM-DESIGN';
+const LAYER_UID = DESIGN_UID + '-論理レイヤーと依存関係';
+const REQUIREMENT_UID = 'REQ-DATA-001';
+const NEGATIVE_FILE = '__codexia_jqa_negative_control__.ts';
 
-function expect(condition, message) {
-  if (!condition) throw new Error('Conformance projection unavailable: ' + message);
+function requireEvidence(value, message) {
+  if (!value) throw new Error('UNVERIFIED: ' + message);
 }
 
-function strictDocSection(document, uid) {
-  const start = document.indexOf('UID: ' + uid + '\n');
-  expect(start >= 0, 'missing StrictDoc section ' + uid);
-  const end = document.indexOf('[[/SECTION]]', start);
-  expect(end > start, 'unclosed section ' + uid);
-  const body = document.slice(start, end);
-  const match = /STATEMENT: >>>\s*([\s\S]*?)\s*<<</u.exec(body);
-  expect(match, 'no statement in ' + uid);
-  return match[1];
+function section(document, uid) {
+  const at = document.indexOf('UID: ' + uid + '\n');
+  requireEvidence(at >= 0, 'missing StrictDoc section ' + uid);
+  const end = document.indexOf('[[/SECTION]]', at);
+  requireEvidence(end > at, 'unclosed StrictDoc section');
+  const statement = /STATEMENT: >>>\s*([\s\S]*?)\s*<<</u.exec(document.slice(at, end));
+  requireEvidence(statement, 'missing normative statement');
+  return statement[1];
 }
 
-function tableRow(markdown, layer) {
-  const rows = markdown.split('\n').map(line => line.trim()).filter(line => line.startsWith('|'));
-  const match = rows.find(line => line.split('|')[1]?.trim() === layer);
-  expect(match, 'missing layer ' + layer);
-  return match.split('|').slice(2, -1).map(value => value.trim());
+function layer(statement, name) {
+  const row = statement.split('\n').find(line => line.startsWith('| ' + name + ' |'));
+  requireEvidence(row, 'missing normative layer ' + name);
+  const cells = row.split('|').slice(2, -1).map(s => s.trim());
+  requireEvidence(cells.length === 2, 'invalid normative layer columns');
+  return cells;
 }
 
-function embeddedPackageNames(row) {
-  return [...row.matchAll(/\x60((?:app|packages\/[a-z-]+))\x60/gu)].map(match => match[1]);
+function assertAcceptedRequirement(register) {
+  const entry = register.split('[REQUIREMENT]\n').slice(1).find(
+    text => new RegExp('^UID: ' + REQUIREMENT_UID + '$', 'mu').test(text),
+  );
+  requireEvidence(entry, 'missing requirement ' + REQUIREMENT_UID);
+  const own = entry.split(/\n\[(?:OBLIGATION|TEST|SECTION)\]/u, 1)[0];
+  requireEvidence(/^DECISION_STATUS: ACCEPTED$/mu.test(own), 'requirement not ACCEPTED');
+  requireEvidence(/^APPLICABILITY: CURRENT$/mu.test(own), 'requirement not CURRENT');
 }
 
-function acceptedRequirement(register) {
-  const start = register.indexOf('[REQUIREMENT]\n');
-  expect(start >= 0, 'no StrictDoc requirements');
-  const blocks = register.split('[REQUIREMENT]\n').slice(1);
-  const block = blocks.find(value => new RegExp('^UID: ' + REQUIREMENT + '$', 'mu').test(value));
-  expect(block, 'missing requirement ' + REQUIREMENT);
-  const own = block.split(/\n\[(?:REQUIREMENT|OBLIGATION|TEST)\]/u, 1)[0];
-  expect(/^DECISION_STATUS: ACCEPTED$/mu.test(own), REQUIREMENT + ' is not accepted');
-  expect(/^APPLICABILITY: CURRENT$/mu.test(own), REQUIREMENT + ' is not current');
-}
-
-function readManifest(manifest, expectedPath) {
-  expect(manifest && typeof manifest === 'object', expectedPath + ' manifest is not an object');
-  expect(typeof manifest.name === 'string' && manifest.name.startsWith('@codexia/'), expectedPath + ' has no workspace package name');
-  expect(manifest.dependencies && typeof manifest.dependencies === 'object', expectedPath + ' has no production dependency inventory');
-  return manifest;
-}
-
-/**
- * Conservative, manifest-only observation. It does not infer actual SQL calls
- * or claim to have scanned TypeScript ASTs; unresolved sources are not PASS.
- */
-export function buildProjection({ systemDesign, requirementRegister, likeC4, app, persistence }) {
-  expect(/^UID: DOC-ARCHITECTURE-SYSTEM-DESIGN$/mu.test(systemDesign), 'incorrect StrictDoc design owner');
-  acceptedRequirement(requirementRegister);
-  expect(/\bweb\s*=\s*system\b/u.test(likeC4), 'LikeC4 web element absent');
-  expect(/\bpersistence\s*=\s*component\b/u.test(likeC4), 'LikeC4 persistence element absent');
-
-  const statement = strictDocSection(systemDesign, SECTION);
-  const display = tableRow(statement, '表示');
-  const storage = tableRow(statement, '永続化');
-  expect(display.length >= 2 && storage.length >= 2, 'invalid StrictDoc logical-layer table');
-  const uiPackages = embeddedPackageNames(display[0]);
-  const storagePackages = embeddedPackageNames(storage[0]);
-  expect(uiPackages.includes('app'), 'UI package binding not observed in the owning design');
-  expect(storagePackages.includes('packages/persistence-postgres'), 'persistence package binding not observed in the owning design');
-  expect(/直接SQL/u.test(display[1]) && /行わない/u.test(display[1]),
-    'UI direct-SQL prohibition cannot be projected without interpretation');
-
-  const source = readManifest(app, 'app');
-  const target = readManifest(persistence, 'packages/persistence-postgres');
-  expect(source.name === '@codexia/app', 'app package identity changed');
-  expect(target.name === '@codexia/persistence-postgres', 'persistence package identity changed');
-
-  const observed = [];
-  for (const field of ['dependencies', 'devDependencies']) {
-    if (Object.hasOwn(source[field] ?? {}, target.name)) {
-      observed.push({ sourcePath: 'app', targetPath: 'packages/persistence-postgres', manifest: 'app/package.json', field });
-    }
-  }
+export function projectDesign({ systemDesign, requirementRegister, likeC4, root }) {
+  requireEvidence(/^UID: DOC-ARCHITECTURE-SYSTEM-DESIGN$/mu.test(systemDesign), 'wrong StrictDoc design owner');
+  assertAcceptedRequirement(requirementRegister);
+  const statement = section(systemDesign, LAYER_UID);
+  const [ui, responsibility] = layer(statement, '表示');
+  const [storage] = layer(statement, '永続化');
+  requireEvidence(ui.includes('\x60app\x60'), 'UI implementation binding missing');
+  requireEvidence(storage.includes('\x60packages/persistence-postgres\x60'), 'PostgreSQL adapter binding missing');
+  requireEvidence(/直接SQL/u.test(responsibility) && /行わない/u.test(responsibility),
+    'UI SQL prohibition no longer projectable');
+  requireEvidence(/\bweb\s*=\s*system\b/u.test(likeC4), 'LikeC4 web component missing');
+  requireEvidence(/\bpersistence\s*=\s*component\b/u.test(likeC4), 'LikeC4 persistence component missing');
+  const normalized = resolve(root).split(sep).join('/');
   return {
-    authorityUid: OWNER,
-    requirementUid: REQUIREMENT,
-    designSectionUid: SECTION,
+    authorityUid: DESIGN_UID,
+    designSectionUid: LAYER_UID,
+    requirementUid: REQUIREMENT_UID,
     model: 'docs/architecture/likec4/model.likec4',
-    policy: { sourcePath: 'app', targetPath: 'packages/persistence-postgres', kind: 'FORBID_DECLARED_DIRECT_DEPENDENCY' },
-    observation: { kind: 'PACKAGE_MANIFEST', completeness: 'PARTIAL', observed },
+    sourceRoot: normalized + '/app/src/',
+    forbiddenTargetFragment: 'persistence-postgres',
+    observation: 'TS_LCE_MODULE_DEPENDS_ON',
+    completeness: 'PARTIAL',
   };
 }
 
-function cypherString(value) {
-  expect(typeof value === 'string' && !value.includes(']]>'), 'unsafe graph literal');
+function quote(value) {
   return "'" + value.replaceAll('\\', '\\\\').replaceAll("'", "\\'").replaceAll('\n', '\\n') + "'";
 }
 
-export function renderRules(projection) {
-  const { authorityUid, requirementUid, policy, observation } = projection;
-  const rows = observation.observed.map(row => '{field: ' + cypherString(row.field) + ', manifest: ' + cypherString(row.manifest) + '}').join(', ');
+export function renderRules(policy) {
   const concept = [
-    'MERGE (policy:CodexiaPolicy {uid: ' + cypherString(authorityUid) + '})',
-    'SET policy.requirementUid = ' + cypherString(requirementUid) + ', policy.kind = ' + cypherString(policy.kind),
-    'SET policy.targetPath = ' + cypherString(policy.targetPath),
-    'WITH policy',
-    'MERGE (ui:CodexiaComponent {path: ' + cypherString(policy.sourcePath) + '})',
-    'MERGE (db:CodexiaComponent {path: ' + cypherString(policy.targetPath) + '})',
-    'MERGE (policy)-[:RESTRICTS]->(ui)',
-    'WITH policy, ui, db',
-    'FOREACH (row IN [' + rows + '] |',
-    '  MERGE (ui)-[dependency:COD_DEPENDS_ON]->(db)',
-    '  SET dependency.field = row.field, dependency.manifest = row.manifest',
-    ')',
+    'MERGE (policy:CodexiaPolicy {uid: ' + quote(policy.designSectionUid) + '})',
+    'SET policy.requirementUid = ' + quote(policy.requirementUid) + ',',
+    '  policy.sourceRoot = ' + quote(policy.sourceRoot) + ',',
+    '  policy.forbiddenTargetFragment = ' + quote(policy.forbiddenTargetFragment),
     'RETURN policy AS Policy',
   ].join('\n');
   const constraint = [
-    'MATCH (policy:CodexiaPolicy)-[:RESTRICTS]->(ui:CodexiaComponent)-[dependency:COD_DEPENDS_ON]->(db:CodexiaComponent)',
-    'WHERE db.path = policy.targetPath',
-    'RETURN policy.uid AS DesignUID, policy.requirementUid AS RequirementUID,',
-    '  ui.path AS Source, db.path AS ForbiddenTarget, dependency.manifest AS EvidenceFile, dependency.field AS DependencyClass',
+    'MATCH (policy:CodexiaPolicy)',
+    'MATCH (source:TS:Module)-[:DEPENDS_ON]->(target:TS)',
+    'WHERE source.globalFqn STARTS WITH policy.sourceRoot',
+    '  AND target.globalFqn CONTAINS policy.forbiddenTargetFragment',
+    'RETURN DISTINCT policy.uid AS DesignUID, policy.requirementUid AS RequirementUID,',
+    '  source.globalFqn AS SourceFile, target.globalFqn AS ForbiddenTarget',
   ].join('\n');
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    '<jqassistant-rules xmlns="http://schema.jqassistant.org/rule/v2.9">',
-    '  <group id="default"><includeConstraint refId="codexia:DirectPersistenceDependency"/></group>',
-    '  <concept id="codexia:StrictDocManifestProjection">',
-    '    <description>Project the accepted StrictDoc design and actual workspace package manifest into the graph.</description>',
+    '<jqassistant-rules xmlns="http://schema.jqassistant.org/rule/v2.9"',
+    ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"',
+    ' xsi:schemaLocation="http://schema.jqassistant.org/rule/v2.9 https://jqassistant.github.io/jqassistant/current/schema/jqassistant-rule-v2.9.xsd">',
+    '  <group id="default"><includeConstraint refId="codexia:NoDirectPersistenceFromWeb"/></group>',
+    '  <concept id="codexia:DesignBoundary">',
+    '    <description>Project the accepted design boundary into the source graph.</description>',
     '    <cypher><![CDATA[' + concept + ']]></cypher>',
     '  </concept>',
-    '  <constraint id="codexia:DirectPersistenceDependency">',
-    '    <requiresConcept refId="codexia:StrictDocManifestProjection"/>',
-    '    <description>Display must not declare a direct dependency on the PostgreSQL implementation.</description>',
+    '  <constraint id="codexia:NoDirectPersistenceFromWeb">',
+    '    <requiresConcept refId="codexia:DesignBoundary"/>',
+    '    <description>Desktop Web sources must not directly depend on PostgreSQL implementation.</description>',
     '    <cypher><![CDATA[' + constraint + ']]></cypher>',
     '  </constraint>',
-    '</jqassistant-rules>',
-    '',
+    '</jqassistant-rules>', '',
   ].join('\n');
 }
 
-export async function projectRepository(root) {
-  const load = async file => readFile(join(root, file), 'utf8');
-  const [systemDesign, requirementRegister, likeC4, app, persistence] = await Promise.all([
-    load('docs/architecture/SYSTEM-DESIGN.sdoc'),
-    load('docs/requirements/REQUIREMENT-REGISTER.sdoc'),
-    load('docs/architecture/likec4/model.likec4'),
-    load('app/package.json').then(JSON.parse),
-    load('packages/persistence-postgres/package.json').then(JSON.parse),
-  ]);
-  return buildProjection({ systemDesign, requirementRegister, likeC4, app, persistence });
+export function validateLceReport(json, root, { negative = false } = {}) {
+  requireEvidence(Array.isArray(json) && json.length > 0, 'TypeScript LCE returned no projects');
+  const expectedConfig = resolve(root, 'app/tsconfig.json').split(sep).join('/');
+  const project = json.find(p => p.configPath?.split('\\').join('/') === expectedConfig);
+  requireEvidence(project, 'TypeScript LCE did not scan the actual app/tsconfig.json');
+  const files = project.sourceFilePaths ?? [];
+  const modules = project.concepts?.module ?? [];
+  requireEvidence(files.length > 0, 'TypeScript LCE scanned zero source files');
+  requireEvidence(Array.isArray(modules), 'TypeScript LCE produced no module array');
+  const paths = new Set(modules.map(m => m.path?.split('\\').join('/')));
+  const missing = files.filter(f => !paths.has(f.split('\\').join('/')));
+  requireEvidence(missing.length === 0, 'TypeScript LCE silently skipped: ' + missing.slice(0, 6).join(', '));
+  const facts = project.concepts?.dependency ?? [];
+  requireEvidence(facts.length > 0, 'TypeScript LCE produced zero dependency facts');
+  const forbidden = facts.filter(d => String(d.globalSourceFQN ?? '').includes(NEGATIVE_FILE) &&
+    String(d.globalFqn ?? '').includes('persistence-postgres'));
+  if (negative) requireEvidence(forbidden.length > 0, 'injected source dependency not resolved by TypeScript LCE');
+  return {
+    sourceFiles: files.length,
+    modules: modules.length,
+    dependencies: facts.length,
+    injectedForbiddenDependencies: forbidden.length,
+    completeness: 'PARTIAL',
+  };
 }
 
-async function main() {
-  const options = process.argv.slice(2);
-  expect(options.length === 4 && options[0] === '--root' && options[2] === '--out',
-    'usage: node project.mjs --root REPOSITORY --out TEMP_DIR');
-  const root = resolve(options[1]);
-  const out = resolve(options[3]);
-  const projection = await projectRepository(root);
-  await mkdir(join(out, 'jqassistant'), { recursive: true });
-  await writeFile(join(out, 'jqassistant', 'conformance.xml'), renderRules(projection));
-  await writeFile(join(out, 'projection.json'), JSON.stringify(projection, null, 2) + '\n');
-  console.log(JSON.stringify({
-    design: projection.authorityUid,
-    requirement: projection.requirementUid,
-    observedManifestDependencies: projection.observation.observed.length,
-    coverage: projection.observation.completeness,
-    rules: join(out, 'jqassistant', 'conformance.xml'),
-  }));
+async function policyFor(root) {
+  const read = file => readFile(join(root, file), 'utf8');
+  const [systemDesign, requirementRegister, likeC4] = await Promise.all([
+    read('docs/architecture/SYSTEM-DESIGN.sdoc'),
+    read('docs/requirements/REQUIREMENT-REGISTER.sdoc'),
+    read('docs/architecture/likec4/model.likec4'),
+  ]);
+  return projectDesign({ systemDesign, requirementRegister, likeC4, root });
+}
+
+async function main(args) {
+  requireEvidence(args.length === 4 && args[0] === '--root' && ['--out', '--audit'].includes(args[2]),
+    'usage: node project.mjs --root REPOSITORY (--out DIR | --audit JSON)');
+  const root = resolve(args[1]);
+  if (args[2] === '--out') {
+    const policy = await policyFor(root);
+    const out = resolve(args[3]);
+    await mkdir(join(out, 'jqassistant'), { recursive: true });
+    await writeFile(join(out, 'jqassistant/conformance.xml'), renderRules(policy));
+    await writeFile(join(out, 'policy.json'), JSON.stringify(policy, null, 2) + '\n');
+    console.log(JSON.stringify(policy, null, 2));
+    return;
+  }
+  const report = JSON.parse(await readFile(resolve(args[3]), 'utf8'));
+  const audit = validateLceReport(report, root, { negative: process.env.CODEXIA_JQA_CONTROL === 'negative' });
+  console.log(JSON.stringify(audit, null, 2));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  main().catch(error => { console.error(error); process.exitCode = 1; });
+  main(process.argv.slice(2)).catch(error => { console.error(error); process.exitCode = 1; });
 }
