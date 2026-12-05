@@ -195,7 +195,7 @@ async function catalog(pool) {
       await pool.query(`SELECT rolname AS name,rolsuper AS superuser,rolinherit AS inherit,
         rolcreaterole AS create_role,rolcreatedb AS create_database,rolcanlogin AS can_login,
         rolreplication AS replication,rolbypassrls AS bypass_rls
-      FROM pg_roles WHERE rolname IN ('postgres','codexia','codexia_admin','codexia_auth_runtime') ORDER BY rolname`)
+      FROM pg_roles WHERE rolname IN ('postgres','codexia','codexia_admin','codexia_auth_runtime','codexia_owner') ORDER BY rolname`)
     ).rows,
     roleMemberships: (
       await pool.query(`SELECT parent.rolname AS role,member.rolname AS member,

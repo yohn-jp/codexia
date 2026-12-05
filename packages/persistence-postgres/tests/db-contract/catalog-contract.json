@@ -23,12 +23,6 @@
       "owner": "pg_database_owner",
       "grants": [
         {
-          "grantee": "PUBLIC",
-          "grantor": "pg_database_owner",
-          "grantable": false,
-          "privilege": "USAGE"
-        },
-        {
           "grantee": "pg_database_owner",
           "grantor": "pg_database_owner",
           "grantable": false,
@@ -36,6 +30,12 @@
         },
         {
           "grantee": "pg_database_owner",
+          "grantor": "pg_database_owner",
+          "grantable": false,
+          "privilege": "USAGE"
+        },
+        {
+          "grantee": "codexia",
           "grantor": "pg_database_owner",
           "grantable": false,
           "privilege": "USAGE"
@@ -192,7 +192,7 @@
       "name": "anchor_history",
       "kind": "r",
       "persistence": "p",
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "row_security": false,
       "force_row_security": false,
       "replica_identity": "d",
@@ -203,7 +203,7 @@
       "name": "assertion",
       "kind": "r",
       "persistence": "p",
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "row_security": false,
       "force_row_security": false,
       "replica_identity": "d",
@@ -214,7 +214,7 @@
       "name": "assertion_evidence",
       "kind": "r",
       "persistence": "p",
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "row_security": false,
       "force_row_security": false,
       "replica_identity": "d",
@@ -225,7 +225,7 @@
       "name": "change_set",
       "kind": "r",
       "persistence": "p",
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "row_security": false,
       "force_row_security": false,
       "replica_identity": "d",
@@ -236,7 +236,7 @@
       "name": "codexia_schema_migrations",
       "kind": "r",
       "persistence": "p",
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "row_security": false,
       "force_row_security": false,
       "replica_identity": "d",
@@ -247,7 +247,7 @@
       "name": "document",
       "kind": "r",
       "persistence": "p",
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "row_security": false,
       "force_row_security": false,
       "replica_identity": "d",
@@ -258,7 +258,7 @@
       "name": "document_revision",
       "kind": "r",
       "persistence": "p",
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "row_security": false,
       "force_row_security": false,
       "replica_identity": "d",
@@ -269,7 +269,7 @@
       "name": "edit_operation",
       "kind": "r",
       "persistence": "p",
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "row_security": false,
       "force_row_security": false,
       "replica_identity": "d",
@@ -280,7 +280,7 @@
       "name": "knowledge_alias",
       "kind": "r",
       "persistence": "p",
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "row_security": false,
       "force_row_security": false,
       "replica_identity": "d",
@@ -291,7 +291,7 @@
       "name": "knowledge_node",
       "kind": "r",
       "persistence": "p",
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "row_security": false,
       "force_row_security": false,
       "replica_identity": "d",
@@ -302,7 +302,7 @@
       "name": "knowledge_relation",
       "kind": "r",
       "persistence": "p",
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "row_security": false,
       "force_row_security": false,
       "replica_identity": "d",
@@ -313,7 +313,7 @@
       "name": "mention_link",
       "kind": "r",
       "persistence": "p",
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "row_security": false,
       "force_row_security": false,
       "replica_identity": "d",
@@ -324,7 +324,7 @@
       "name": "module_record",
       "kind": "r",
       "persistence": "p",
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "row_security": false,
       "force_row_security": false,
       "replica_identity": "d",
@@ -335,7 +335,7 @@
       "name": "project",
       "kind": "r",
       "persistence": "p",
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "row_security": false,
       "force_row_security": false,
       "replica_identity": "d",
@@ -346,7 +346,7 @@
       "name": "text_anchor",
       "kind": "r",
       "persistence": "p",
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "row_security": false,
       "force_row_security": false,
       "replica_identity": "d",
@@ -7584,7 +7584,7 @@
       "kind": "b",
       "type": "anchor_history[]",
       "not_null": false,
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "enum_values": []
     },
     {
@@ -7593,7 +7593,7 @@
       "kind": "b",
       "type": "assertion[]",
       "not_null": false,
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "enum_values": []
     },
     {
@@ -7602,7 +7602,7 @@
       "kind": "b",
       "type": "assertion_evidence[]",
       "not_null": false,
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "enum_values": []
     },
     {
@@ -7611,7 +7611,7 @@
       "kind": "b",
       "type": "change_set[]",
       "not_null": false,
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "enum_values": []
     },
     {
@@ -7620,7 +7620,7 @@
       "kind": "b",
       "type": "codexia_schema_migrations[]",
       "not_null": false,
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "enum_values": []
     },
     {
@@ -7629,7 +7629,7 @@
       "kind": "b",
       "type": "document[]",
       "not_null": false,
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "enum_values": []
     },
     {
@@ -7638,7 +7638,7 @@
       "kind": "b",
       "type": "document_revision[]",
       "not_null": false,
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "enum_values": []
     },
     {
@@ -7647,7 +7647,7 @@
       "kind": "b",
       "type": "edit_operation[]",
       "not_null": false,
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "enum_values": []
     },
     {
@@ -7656,7 +7656,7 @@
       "kind": "b",
       "type": "knowledge_alias[]",
       "not_null": false,
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "enum_values": []
     },
     {
@@ -7665,7 +7665,7 @@
       "kind": "b",
       "type": "knowledge_node[]",
       "not_null": false,
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "enum_values": []
     },
     {
@@ -7674,7 +7674,7 @@
       "kind": "b",
       "type": "knowledge_relation[]",
       "not_null": false,
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "enum_values": []
     },
     {
@@ -7683,7 +7683,7 @@
       "kind": "b",
       "type": "mention_link[]",
       "not_null": false,
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "enum_values": []
     },
     {
@@ -7692,7 +7692,7 @@
       "kind": "b",
       "type": "module_record[]",
       "not_null": false,
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "enum_values": []
     },
     {
@@ -7701,7 +7701,7 @@
       "kind": "b",
       "type": "project[]",
       "not_null": false,
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "enum_values": []
     },
     {
@@ -7710,7 +7710,7 @@
       "kind": "b",
       "type": "text_anchor[]",
       "not_null": false,
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "enum_values": []
     },
     {
@@ -7719,7 +7719,7 @@
       "kind": "c",
       "type": "anchor_history",
       "not_null": false,
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "enum_values": []
     },
     {
@@ -7728,7 +7728,7 @@
       "kind": "c",
       "type": "assertion",
       "not_null": false,
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "enum_values": []
     },
     {
@@ -7737,7 +7737,7 @@
       "kind": "c",
       "type": "assertion_evidence",
       "not_null": false,
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "enum_values": []
     },
     {
@@ -7746,7 +7746,7 @@
       "kind": "c",
       "type": "change_set",
       "not_null": false,
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "enum_values": []
     },
     {
@@ -7755,7 +7755,7 @@
       "kind": "c",
       "type": "codexia_schema_migrations",
       "not_null": false,
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "enum_values": []
     },
     {
@@ -7764,7 +7764,7 @@
       "kind": "c",
       "type": "document",
       "not_null": false,
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "enum_values": []
     },
     {
@@ -7773,7 +7773,7 @@
       "kind": "c",
       "type": "document_revision",
       "not_null": false,
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "enum_values": []
     },
     {
@@ -7782,7 +7782,7 @@
       "kind": "c",
       "type": "edit_operation",
       "not_null": false,
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "enum_values": []
     },
     {
@@ -7791,7 +7791,7 @@
       "kind": "c",
       "type": "knowledge_alias",
       "not_null": false,
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "enum_values": []
     },
     {
@@ -7800,7 +7800,7 @@
       "kind": "c",
       "type": "knowledge_node",
       "not_null": false,
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "enum_values": []
     },
     {
@@ -7809,7 +7809,7 @@
       "kind": "c",
       "type": "knowledge_relation",
       "not_null": false,
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "enum_values": []
     },
     {
@@ -7818,7 +7818,7 @@
       "kind": "c",
       "type": "mention_link",
       "not_null": false,
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "enum_values": []
     },
     {
@@ -7827,7 +7827,7 @@
       "kind": "c",
       "type": "module_record",
       "not_null": false,
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "enum_values": []
     },
     {
@@ -7836,7 +7836,7 @@
       "kind": "c",
       "type": "project",
       "not_null": false,
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "enum_values": []
     },
     {
@@ -7845,7 +7845,7 @@
       "kind": "c",
       "type": "text_anchor",
       "not_null": false,
-      "owner": "codexia",
+      "owner": "codexia_owner",
       "enum_values": []
     }
   ],
@@ -8790,7 +8790,7 @@
       "schema": "public",
       "relation": "anchor_history",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "DELETE",
       "grantable": false
@@ -8799,7 +8799,7 @@
       "schema": "public",
       "relation": "anchor_history",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "INSERT",
       "grantable": false
@@ -8808,25 +8808,7 @@
       "schema": "public",
       "relation": "anchor_history",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
-      "privilege": "MAINTAIN",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "anchor_history",
-      "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
-      "privilege": "REFERENCES",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "anchor_history",
-      "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "SELECT",
       "grantable": false
@@ -8835,8 +8817,62 @@
       "schema": "public",
       "relation": "anchor_history",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
+      "privilege": "UPDATE",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "anchor_history",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "DELETE",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "anchor_history",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "INSERT",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "anchor_history",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "MAINTAIN",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "anchor_history",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "REFERENCES",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "anchor_history",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "SELECT",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "anchor_history",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "TRIGGER",
       "grantable": false
     },
@@ -8844,8 +8880,8 @@
       "schema": "public",
       "relation": "anchor_history",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "TRUNCATE",
       "grantable": false
     },
@@ -8853,8 +8889,8 @@
       "schema": "public",
       "relation": "anchor_history",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "UPDATE",
       "grantable": false
     },
@@ -8862,7 +8898,7 @@
       "schema": "public",
       "relation": "assertion",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "DELETE",
       "grantable": false
@@ -8871,7 +8907,7 @@
       "schema": "public",
       "relation": "assertion",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "INSERT",
       "grantable": false
@@ -8880,25 +8916,7 @@
       "schema": "public",
       "relation": "assertion",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
-      "privilege": "MAINTAIN",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "assertion",
-      "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
-      "privilege": "REFERENCES",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "assertion",
-      "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "SELECT",
       "grantable": false
@@ -8907,8 +8925,62 @@
       "schema": "public",
       "relation": "assertion",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
+      "privilege": "UPDATE",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "assertion",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "DELETE",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "assertion",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "INSERT",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "assertion",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "MAINTAIN",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "assertion",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "REFERENCES",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "assertion",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "SELECT",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "assertion",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "TRIGGER",
       "grantable": false
     },
@@ -8916,8 +8988,8 @@
       "schema": "public",
       "relation": "assertion",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "TRUNCATE",
       "grantable": false
     },
@@ -8925,8 +8997,8 @@
       "schema": "public",
       "relation": "assertion",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "UPDATE",
       "grantable": false
     },
@@ -8934,7 +9006,7 @@
       "schema": "public",
       "relation": "assertion_evidence",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "DELETE",
       "grantable": false
@@ -8943,7 +9015,7 @@
       "schema": "public",
       "relation": "assertion_evidence",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "INSERT",
       "grantable": false
@@ -8952,25 +9024,7 @@
       "schema": "public",
       "relation": "assertion_evidence",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
-      "privilege": "MAINTAIN",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "assertion_evidence",
-      "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
-      "privilege": "REFERENCES",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "assertion_evidence",
-      "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "SELECT",
       "grantable": false
@@ -8979,8 +9033,62 @@
       "schema": "public",
       "relation": "assertion_evidence",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
+      "privilege": "UPDATE",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "assertion_evidence",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "DELETE",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "assertion_evidence",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "INSERT",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "assertion_evidence",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "MAINTAIN",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "assertion_evidence",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "REFERENCES",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "assertion_evidence",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "SELECT",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "assertion_evidence",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "TRIGGER",
       "grantable": false
     },
@@ -8988,8 +9096,8 @@
       "schema": "public",
       "relation": "assertion_evidence",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "TRUNCATE",
       "grantable": false
     },
@@ -8997,8 +9105,8 @@
       "schema": "public",
       "relation": "assertion_evidence",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "UPDATE",
       "grantable": false
     },
@@ -9006,7 +9114,7 @@
       "schema": "public",
       "relation": "change_set",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "DELETE",
       "grantable": false
@@ -9015,7 +9123,7 @@
       "schema": "public",
       "relation": "change_set",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "INSERT",
       "grantable": false
@@ -9024,25 +9132,7 @@
       "schema": "public",
       "relation": "change_set",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
-      "privilege": "MAINTAIN",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "change_set",
-      "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
-      "privilege": "REFERENCES",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "change_set",
-      "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "SELECT",
       "grantable": false
@@ -9051,8 +9141,62 @@
       "schema": "public",
       "relation": "change_set",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
+      "privilege": "UPDATE",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "change_set",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "DELETE",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "change_set",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "INSERT",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "change_set",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "MAINTAIN",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "change_set",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "REFERENCES",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "change_set",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "SELECT",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "change_set",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "TRIGGER",
       "grantable": false
     },
@@ -9060,8 +9204,8 @@
       "schema": "public",
       "relation": "change_set",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "TRUNCATE",
       "grantable": false
     },
@@ -9069,8 +9213,8 @@
       "schema": "public",
       "relation": "change_set",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "UPDATE",
       "grantable": false
     },
@@ -9078,43 +9222,7 @@
       "schema": "public",
       "relation": "codexia_schema_migrations",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
-      "privilege": "DELETE",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "codexia_schema_migrations",
-      "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
-      "privilege": "INSERT",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "codexia_schema_migrations",
-      "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
-      "privilege": "MAINTAIN",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "codexia_schema_migrations",
-      "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
-      "privilege": "REFERENCES",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "codexia_schema_migrations",
-      "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "SELECT",
       "grantable": false
@@ -9123,8 +9231,53 @@
       "schema": "public",
       "relation": "codexia_schema_migrations",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "DELETE",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "codexia_schema_migrations",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "INSERT",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "codexia_schema_migrations",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "MAINTAIN",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "codexia_schema_migrations",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "REFERENCES",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "codexia_schema_migrations",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "SELECT",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "codexia_schema_migrations",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "TRIGGER",
       "grantable": false
     },
@@ -9132,8 +9285,8 @@
       "schema": "public",
       "relation": "codexia_schema_migrations",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "TRUNCATE",
       "grantable": false
     },
@@ -9141,8 +9294,8 @@
       "schema": "public",
       "relation": "codexia_schema_migrations",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "UPDATE",
       "grantable": false
     },
@@ -9150,7 +9303,7 @@
       "schema": "public",
       "relation": "document",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "DELETE",
       "grantable": false
@@ -9159,7 +9312,7 @@
       "schema": "public",
       "relation": "document",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "INSERT",
       "grantable": false
@@ -9168,25 +9321,7 @@
       "schema": "public",
       "relation": "document",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
-      "privilege": "MAINTAIN",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "document",
-      "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
-      "privilege": "REFERENCES",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "document",
-      "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "SELECT",
       "grantable": false
@@ -9195,8 +9330,62 @@
       "schema": "public",
       "relation": "document",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
+      "privilege": "UPDATE",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "document",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "DELETE",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "document",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "INSERT",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "document",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "MAINTAIN",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "document",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "REFERENCES",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "document",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "SELECT",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "document",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "TRIGGER",
       "grantable": false
     },
@@ -9204,8 +9393,8 @@
       "schema": "public",
       "relation": "document",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "TRUNCATE",
       "grantable": false
     },
@@ -9213,8 +9402,8 @@
       "schema": "public",
       "relation": "document",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "UPDATE",
       "grantable": false
     },
@@ -9222,16 +9411,7 @@
       "schema": "public",
       "relation": "document_revision",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
-      "privilege": "DELETE",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "document_revision",
-      "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "INSERT",
       "grantable": false
@@ -9240,25 +9420,7 @@
       "schema": "public",
       "relation": "document_revision",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
-      "privilege": "MAINTAIN",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "document_revision",
-      "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
-      "privilege": "REFERENCES",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "document_revision",
-      "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "SELECT",
       "grantable": false
@@ -9267,8 +9429,53 @@
       "schema": "public",
       "relation": "document_revision",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "DELETE",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "document_revision",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "INSERT",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "document_revision",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "MAINTAIN",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "document_revision",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "REFERENCES",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "document_revision",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "SELECT",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "document_revision",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "TRIGGER",
       "grantable": false
     },
@@ -9276,8 +9483,8 @@
       "schema": "public",
       "relation": "document_revision",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "TRUNCATE",
       "grantable": false
     },
@@ -9285,8 +9492,8 @@
       "schema": "public",
       "relation": "document_revision",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "UPDATE",
       "grantable": false
     },
@@ -9294,7 +9501,7 @@
       "schema": "public",
       "relation": "edit_operation",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "DELETE",
       "grantable": false
@@ -9303,7 +9510,7 @@
       "schema": "public",
       "relation": "edit_operation",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "INSERT",
       "grantable": false
@@ -9312,25 +9519,7 @@
       "schema": "public",
       "relation": "edit_operation",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
-      "privilege": "MAINTAIN",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "edit_operation",
-      "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
-      "privilege": "REFERENCES",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "edit_operation",
-      "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "SELECT",
       "grantable": false
@@ -9339,8 +9528,62 @@
       "schema": "public",
       "relation": "edit_operation",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
+      "privilege": "UPDATE",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "edit_operation",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "DELETE",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "edit_operation",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "INSERT",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "edit_operation",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "MAINTAIN",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "edit_operation",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "REFERENCES",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "edit_operation",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "SELECT",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "edit_operation",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "TRIGGER",
       "grantable": false
     },
@@ -9348,8 +9591,8 @@
       "schema": "public",
       "relation": "edit_operation",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "TRUNCATE",
       "grantable": false
     },
@@ -9357,8 +9600,8 @@
       "schema": "public",
       "relation": "edit_operation",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "UPDATE",
       "grantable": false
     },
@@ -9366,7 +9609,7 @@
       "schema": "public",
       "relation": "knowledge_alias",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "DELETE",
       "grantable": false
@@ -9375,7 +9618,7 @@
       "schema": "public",
       "relation": "knowledge_alias",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "INSERT",
       "grantable": false
@@ -9384,25 +9627,7 @@
       "schema": "public",
       "relation": "knowledge_alias",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
-      "privilege": "MAINTAIN",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "knowledge_alias",
-      "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
-      "privilege": "REFERENCES",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "knowledge_alias",
-      "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "SELECT",
       "grantable": false
@@ -9411,8 +9636,62 @@
       "schema": "public",
       "relation": "knowledge_alias",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
+      "privilege": "UPDATE",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_alias",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "DELETE",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_alias",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "INSERT",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_alias",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "MAINTAIN",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_alias",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "REFERENCES",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_alias",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "SELECT",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_alias",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "TRIGGER",
       "grantable": false
     },
@@ -9420,8 +9699,8 @@
       "schema": "public",
       "relation": "knowledge_alias",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "TRUNCATE",
       "grantable": false
     },
@@ -9429,8 +9708,8 @@
       "schema": "public",
       "relation": "knowledge_alias",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "UPDATE",
       "grantable": false
     },
@@ -9438,7 +9717,7 @@
       "schema": "public",
       "relation": "knowledge_node",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "DELETE",
       "grantable": false
@@ -9447,7 +9726,7 @@
       "schema": "public",
       "relation": "knowledge_node",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "INSERT",
       "grantable": false
@@ -9456,25 +9735,7 @@
       "schema": "public",
       "relation": "knowledge_node",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
-      "privilege": "MAINTAIN",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "knowledge_node",
-      "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
-      "privilege": "REFERENCES",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "knowledge_node",
-      "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "SELECT",
       "grantable": false
@@ -9483,8 +9744,62 @@
       "schema": "public",
       "relation": "knowledge_node",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
+      "privilege": "UPDATE",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_node",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "DELETE",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_node",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "INSERT",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_node",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "MAINTAIN",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_node",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "REFERENCES",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_node",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "SELECT",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_node",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "TRIGGER",
       "grantable": false
     },
@@ -9492,8 +9807,8 @@
       "schema": "public",
       "relation": "knowledge_node",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "TRUNCATE",
       "grantable": false
     },
@@ -9501,8 +9816,8 @@
       "schema": "public",
       "relation": "knowledge_node",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "UPDATE",
       "grantable": false
     },
@@ -9510,7 +9825,7 @@
       "schema": "public",
       "relation": "knowledge_relation",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "DELETE",
       "grantable": false
@@ -9519,7 +9834,7 @@
       "schema": "public",
       "relation": "knowledge_relation",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "INSERT",
       "grantable": false
@@ -9528,25 +9843,7 @@
       "schema": "public",
       "relation": "knowledge_relation",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
-      "privilege": "MAINTAIN",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "knowledge_relation",
-      "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
-      "privilege": "REFERENCES",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "knowledge_relation",
-      "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "SELECT",
       "grantable": false
@@ -9555,8 +9852,62 @@
       "schema": "public",
       "relation": "knowledge_relation",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
+      "privilege": "UPDATE",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_relation",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "DELETE",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_relation",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "INSERT",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_relation",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "MAINTAIN",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_relation",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "REFERENCES",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_relation",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "SELECT",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_relation",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "TRIGGER",
       "grantable": false
     },
@@ -9564,8 +9915,8 @@
       "schema": "public",
       "relation": "knowledge_relation",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "TRUNCATE",
       "grantable": false
     },
@@ -9573,8 +9924,8 @@
       "schema": "public",
       "relation": "knowledge_relation",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "UPDATE",
       "grantable": false
     },
@@ -9582,7 +9933,7 @@
       "schema": "public",
       "relation": "mention_link",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "DELETE",
       "grantable": false
@@ -9591,7 +9942,7 @@
       "schema": "public",
       "relation": "mention_link",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "INSERT",
       "grantable": false
@@ -9600,25 +9951,7 @@
       "schema": "public",
       "relation": "mention_link",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
-      "privilege": "MAINTAIN",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "mention_link",
-      "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
-      "privilege": "REFERENCES",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "mention_link",
-      "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "SELECT",
       "grantable": false
@@ -9627,8 +9960,62 @@
       "schema": "public",
       "relation": "mention_link",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
+      "privilege": "UPDATE",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "mention_link",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "DELETE",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "mention_link",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "INSERT",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "mention_link",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "MAINTAIN",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "mention_link",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "REFERENCES",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "mention_link",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "SELECT",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "mention_link",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "TRIGGER",
       "grantable": false
     },
@@ -9636,8 +10023,8 @@
       "schema": "public",
       "relation": "mention_link",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "TRUNCATE",
       "grantable": false
     },
@@ -9645,8 +10032,8 @@
       "schema": "public",
       "relation": "mention_link",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "UPDATE",
       "grantable": false
     },
@@ -9654,7 +10041,7 @@
       "schema": "public",
       "relation": "module_record",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "DELETE",
       "grantable": false
@@ -9663,7 +10050,7 @@
       "schema": "public",
       "relation": "module_record",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "INSERT",
       "grantable": false
@@ -9672,25 +10059,7 @@
       "schema": "public",
       "relation": "module_record",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
-      "privilege": "MAINTAIN",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "module_record",
-      "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
-      "privilege": "REFERENCES",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "module_record",
-      "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "SELECT",
       "grantable": false
@@ -9699,8 +10068,62 @@
       "schema": "public",
       "relation": "module_record",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
+      "privilege": "UPDATE",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "module_record",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "DELETE",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "module_record",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "INSERT",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "module_record",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "MAINTAIN",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "module_record",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "REFERENCES",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "module_record",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "SELECT",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "module_record",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "TRIGGER",
       "grantable": false
     },
@@ -9708,8 +10131,8 @@
       "schema": "public",
       "relation": "module_record",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "TRUNCATE",
       "grantable": false
     },
@@ -9717,8 +10140,8 @@
       "schema": "public",
       "relation": "module_record",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "UPDATE",
       "grantable": false
     },
@@ -9726,7 +10149,7 @@
       "schema": "public",
       "relation": "project",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "DELETE",
       "grantable": false
@@ -9735,7 +10158,7 @@
       "schema": "public",
       "relation": "project",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "INSERT",
       "grantable": false
@@ -9744,25 +10167,7 @@
       "schema": "public",
       "relation": "project",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
-      "privilege": "MAINTAIN",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "project",
-      "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
-      "privilege": "REFERENCES",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "project",
-      "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "SELECT",
       "grantable": false
@@ -9771,8 +10176,62 @@
       "schema": "public",
       "relation": "project",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
+      "privilege": "UPDATE",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "project",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "DELETE",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "project",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "INSERT",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "project",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "MAINTAIN",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "project",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "REFERENCES",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "project",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "SELECT",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "project",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "TRIGGER",
       "grantable": false
     },
@@ -9780,8 +10239,8 @@
       "schema": "public",
       "relation": "project",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "TRUNCATE",
       "grantable": false
     },
@@ -9789,8 +10248,8 @@
       "schema": "public",
       "relation": "project",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "UPDATE",
       "grantable": false
     },
@@ -9798,7 +10257,7 @@
       "schema": "public",
       "relation": "text_anchor",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "DELETE",
       "grantable": false
@@ -9807,7 +10266,7 @@
       "schema": "public",
       "relation": "text_anchor",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "INSERT",
       "grantable": false
@@ -9816,25 +10275,7 @@
       "schema": "public",
       "relation": "text_anchor",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
-      "privilege": "MAINTAIN",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "text_anchor",
-      "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
-      "privilege": "REFERENCES",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "text_anchor",
-      "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "SELECT",
       "grantable": false
@@ -9843,8 +10284,62 @@
       "schema": "public",
       "relation": "text_anchor",
       "kind": "r",
-      "grantor": "codexia",
+      "grantor": "codexia_owner",
       "grantee": "codexia",
+      "privilege": "UPDATE",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "text_anchor",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "DELETE",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "text_anchor",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "INSERT",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "text_anchor",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "MAINTAIN",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "text_anchor",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "REFERENCES",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "text_anchor",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
+      "privilege": "SELECT",
+      "grantable": false
+    },
+    {
+      "schema": "public",
+      "relation": "text_anchor",
+      "kind": "r",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "TRIGGER",
       "grantable": false
     },
@@ -9852,8 +10347,8 @@
       "schema": "public",
       "relation": "text_anchor",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "TRUNCATE",
       "grantable": false
     },
@@ -9861,8 +10356,8 @@
       "schema": "public",
       "relation": "text_anchor",
       "kind": "r",
-      "grantor": "codexia",
-      "grantee": "codexia",
+      "grantor": "codexia_owner",
+      "grantee": "codexia_owner",
       "privilege": "UPDATE",
       "grantable": false
     }
@@ -9881,7 +10376,7 @@
       "schema": "public",
       "name": "reject_document_revision_mutation",
       "arguments": "",
-      "grantee": "codexia",
+      "grantee": "codexia_owner",
       "privilege": "EXECUTE",
       "grantable": false
     }
@@ -9903,12 +10398,17 @@
       "grantable": false
     },
     {
-      "grantee": "codexia",
+      "grantee": "codexia_owner",
+      "privilege": "CONNECT",
+      "grantable": false
+    },
+    {
+      "grantee": "codexia_owner",
       "privilege": "CREATE",
       "grantable": false
     },
     {
-      "grantee": "codexia",
+      "grantee": "codexia_owner",
       "privilege": "TEMPORARY",
       "grantable": false
     }
@@ -9942,6 +10442,16 @@
       "create_role": false,
       "create_database": false,
       "can_login": true,
+      "replication": false,
+      "bypass_rls": false
+    },
+    {
+      "name": "codexia_owner",
+      "superuser": false,
+      "inherit": false,
+      "create_role": false,
+      "create_database": false,
+      "can_login": false,
       "replication": false,
       "bypass_rls": false
     },
