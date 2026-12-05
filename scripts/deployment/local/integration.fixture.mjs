@@ -28,6 +28,7 @@ const fs = require('node:fs');
 const args = process.argv.slice(2);
 const stage = (/codexia_stage=(\\w+)/.exec(args.join(' ')) ?? [])[1] ?? args.find(arg => arg.startsWith('deploy/ansible/')).split('/').pop();
 const vars = JSON.parse(fs.readFileSync(args[args.indexOf('--extra-vars') + 1].slice(1), 'utf8'));
+process.stdout.write('TASK [fixture: ' + stage + ']\\n');
 fs.appendFileSync(process.env.WORLD + '.calls', JSON.stringify({ stage, locked: fs.existsSync('/proc/self/fd/9'), vars }) + '\\n');
 const world = JSON.parse(fs.readFileSync(process.env.WORLD, 'utf8'));
 const ledger = ${JSON.stringify(ledger)};
