@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""S3 transport for existing Codexia age v2 backup directories.
+"""S3 transport for existing Codexia age-encrypted v3 backup directories.
 
 This module only moves fixed, already encrypted backup files. It is not a
 backup producer and never restores a live database. The external receipt is
@@ -1162,7 +1162,7 @@ def _command_profile(path: str) -> dict[str, Any]:
 def _cli() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="operation", required=True)
-    upload = subparsers.add_parser("upload", help="upload and verify an existing age v2 artifact")
+    upload = subparsers.add_parser("upload", help="upload and verify an existing age-encrypted v3 artifact")
     upload.add_argument("--profile", required=True)
     upload.add_argument("--artifact-dir", required=True)
     upload.add_argument("--backup-id", required=True)

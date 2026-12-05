@@ -203,7 +203,7 @@ verify_s3_restore_lifecycle(){
   local candidate_key="$1" source_artifact="$2"
   local inputs="$tmp/s3-lifecycle-input" outputs="$tmp/s3-lifecycle-output"
   local drill="$fixture_home/.local/state/codexia-restore-fixture"
-  local source_sha image ledger runtime_settings archive file digest
+  local source_sha image ledger runtime_settings archive file digest receipt receipt_digest database_digest
   local -a received
   read -r source_sha image ledger < <(node - "$evidence" "$candidate_key" <<'CANDIDATE'
 const fs = require('node:fs');
@@ -230,6 +230,14 @@ CANDIDATE
   mapfile -t received < <(find "$outputs" -mindepth 1 -maxdepth 1 -type d -name 'codexia-*' -print)
   [[ "${#received[@]}" == 1 ]]
   cmp -- "$archive/SHA256SUMS" "${received[0]}/SHA256SUMS"
+  receipt="$outputs/receipt-${archive##*/codexia-}.json"
+  [[ -f "$receipt" && ! -L "$receipt" && "$(stat -Lc '%a' -- "$receipt")" == 600 ]]
+  jq -e --arg source "$source_sha" --arg digest "$digest" --arg backup "${archive##*/codexia-}" '
+    .format == "codexia-backup-receipt/v1" and .sourceIdentity == $source and
+    .backupId == $backup and .sha256sumsSha256 == $digest and
+    (.objects | keys == ["SHA256SUMS", "database.dump.age", "manifest.age"])
+  ' "$receipt" >/dev/null
+  receipt_digest="$(sha256sum "$receipt" | cut -d ' ' -f1)"
   rootless install -d -m 0700 "$drill" "$drill/backup"
   for file in database.dump.age manifest.age SHA256SUMS; do
     sudo install -o codexia -g codexia -m 0600 "${received[0]}/$file" "$drill/backup/$file"
@@ -248,13 +256,15 @@ CANDIDATE
     return 1
   fi
   grep -Fxq "Verified checksum manifest sha256: $digest" "$tmp/s3-lifecycle-drill.log"
+  database_digest="$(sed -n 's/^Verified database logical sha256: //p' "$tmp/s3-lifecycle-drill.log")"
+  [[ "$database_digest" =~ ^[a-f0-9]{64}$ ]]
   grep -Fxq "Isolated candidate ledger verified: $ledger" "$tmp/s3-lifecycle-drill.log"
   grep -Fxq 'Isolated candidate API readiness verified' "$tmp/s3-lifecycle-drill.log"
   echo 'S3 lifecycle candidate restore and API readiness verified'
   rootless rm -r -- "$drill"
   append_observation s3_restore_lifecycle "$(node -e '
-    const [sourceSha, image, ledger, manifestSha256] = process.argv.slice(1);
+    const [sourceSha, image, ledger, manifestSha256, databaseSha256, transferReceiptSha256] = process.argv.slice(1);
     console.log(JSON.stringify({sourceSha, image, ledger, manifestSha256, provider: "Silo",
-      databaseAndHistoryRecovered: true, apiReady: true, physicalIndependence: "NOT_PROVEN_BY_CI_FIXTURE"}));
-  ' "$source_sha" "$image" "$ledger" "$digest")"
+      backupFormat: "codexia-backup/v3", databaseSha256, transferReceiptSha256, apiReady: true, physicalIndependence: "NOT_PROVEN_BY_CI_FIXTURE"}));
+  ' "$source_sha" "$image" "$ledger" "$digest" "$database_digest" "$receipt_digest")"
 }
