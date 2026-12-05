@@ -56,16 +56,15 @@ describe('PostgreSQL job history', () => {
   });
 
   it('serializes concurrent writers across independent store instances without losing updates', async () => {
-    const stores = Array.from({ length: 4 }, () => new JobHistoryStore(pool));
-    await Promise.all(
-      stores.flatMap((store, storeIndex) =>
-        Array.from({ length: 5 }, (_, index) => store.beginDomainJob({ id: `c-${storeIndex}-${index}`, type: 'speaker-eval', projectId: SNAPSHOT_PROJECT })),
-      ),
-    );
-    assert.equal((await new JobHistoryStore(pool).listJobs()).length, 20);
-    await Promise.all(stores.map((store, index) => store.markDomainJobRunning(`c-${index}-0`)));
-    const running = (await new JobHistoryStore(pool).listJobs()).filter(job => job.status === 'running');
-    assert.equal(running.length, 4);
+    // Three active domain jobs fit the existing 32 MiB result reservation (8 MiB each).
+    const stores = Array.from({ length: 3 }, () => new JobHistoryStore(pool));
+    await Promise.all(stores.map((store, index) => store.beginDomainJob({ id: `c-${index}`, type: 'speaker-eval', projectId: SNAPSHOT_PROJECT })));
+    assert.equal((await stores[0]!.listJobs()).length, 3);
+    await Promise.all(stores.map((store, index) => store.markDomainJobRunning(`c-${index}`)));
+    await Promise.all(stores.map((store, index) => store.finishDomainJob(`c-${index}`, success({ index }))));
+    const jobs = await stores[0]!.listJobs();
+    assert.deepEqual(jobs.map(job => job.status), ['done', 'done', 'done']);
+    assert.equal((await stores[0]!.listInbox()).items.length, 1, 'unread notifications of one type and project coalesce');
   });
 
   it('converges unfinished jobs to the interrupted state once after a restart', async () => {
@@ -74,6 +73,8 @@ describe('PostgreSQL job history', () => {
     await before.markDomainJobRunning('job-r');
     await before.reportDomainJobProgress('job-r', 0.4);
     const after = new JobHistoryStore(pool);
+    assert.equal(await after.recoverInterrupted(), 1);
+    assert.equal(await after.recoverInterrupted(), 0, 'recovery is idempotent');
     const job = await after.getJob('job-r');
     assert.equal(job?.status, 'error');
     assert.equal(job?.errorCode, 'worker_interrupted');

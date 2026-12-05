@@ -3,7 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { CoreStore } from '../../../packages/core/dist/index.js';
-import { createPostgresPersistence, migratePostgresDatabase } from '../../../packages/persistence-postgres/dist/index.js';
+import { createHostDatabasePool, createPostgresPersistence, migratePostgresDatabase } from '../../../packages/persistence-postgres/dist/index.js';
 import { ModuleRuntime } from '../../../packages/module-runtime/dist/index.js';
 import { createServer } from '../../../packages/api/dist/server.js';
 import { assertDisposableAuthFixtureDatabaseUrl } from '../../../packages/api/test/fixtures/better-auth-server.ts';
@@ -19,6 +19,7 @@ export async function startLiveHost(databaseUrl, tempRoot) {
   assertDisposableAuthFixtureDatabaseUrl(databaseUrl);
   await migratePostgresDatabase(databaseUrl);
   const persistence = createPostgresPersistence(databaseUrl);
+  const hostDatabase = createHostDatabasePool(databaseUrl);
   let runtime;
   let server;
   try {
@@ -58,7 +59,7 @@ export async function startLiveHost(databaseUrl, tempRoot) {
     const introspectAccessToken = async token => tokenStates.get(token) ?? { active: false };
     const verifier = { issuer, audience: resource, ownerSubject: 'owner', introspectAccessToken };
     const options = {
-      store, persistence, runtime, staticDir: resolve(root, 'app/dist'), usageDirectory,
+      store, persistence, hostDatabase, runtime, staticDir: resolve(root, 'app/dist'), usageDirectory,
       profile: 'mcp-conformance-isolated',
       betterAuth: { issuer, audience: resource },
       oauthOwner: { ...verifier, requiredScopes: ['codexia:api'], allowedClientIds: [iosClientId] },
@@ -98,12 +99,14 @@ export async function startLiveHost(databaseUrl, tempRoot) {
       await new Promise((resolveClose, rejectClose) => server.close(error => error ? rejectClose(error) : resolveClose()));
       await runtime.shutdown();
       await persistence.close();
+      await hostDatabase.end();
     },
     };
   } catch (error) {
     if (server?.listening) await new Promise(resolveClose => server.close(() => resolveClose()));
     await runtime?.shutdown().catch(() => undefined);
     await persistence.close().catch(() => undefined);
+    await hostDatabase.end().catch(() => undefined);
     throw error;
   }
 }

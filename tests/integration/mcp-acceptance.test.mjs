@@ -10,7 +10,7 @@ import { spawn } from "node:child_process";
 import test from "node:test";
 
 import { CoreStore } from "../../packages/core/dist/index.js";
-import { createPostgresPersistence, migratePostgresDatabase } from "../../packages/persistence-postgres/dist/index.js";
+import { createHostDatabasePool, createPostgresPersistence, migratePostgresDatabase } from "../../packages/persistence-postgres/dist/index.js";
 import { ModuleRuntime } from "../../packages/module-runtime/dist/index.js";
 import { createServer } from "../../packages/api/dist/server.js";
 
@@ -120,8 +120,9 @@ async function startAdmissionHost({ cacheDirectory, usageDirectory, assignedProj
     expired: tokens.issue(MCP_CLIENT, "mcp:read", { expired: true }),
     revocable: tokens.issue(MCP_CLIENT, "mcp:read"),
   };
+  const hostDatabase = createHostDatabasePool(databaseUrl);
   const server = createServer({
-    store, persistence, ...admission,
+    store, persistence, hostDatabase, ...admission,
     staticDir: resolve(root, "app/dist"), runtime, usageDirectory,
     profile: "mcp-admission-acceptance",
   });
@@ -139,7 +140,7 @@ async function startAdmissionHost({ cacheDirectory, usageDirectory, assignedProj
       closePromise ??= new Promise((resolveClose, rejectClose) => {
         server.close(async (error) => {
           if (error) { rejectClose(error); return; }
-          try { await runtime.shutdown(); await persistence.close(); resolveClose(); }
+          try { await runtime.shutdown(); await persistence.close(); await hostDatabase.end(); resolveClose(); }
           catch (closeError) { rejectClose(closeError); }
         });
       });
