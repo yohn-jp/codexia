@@ -149,6 +149,41 @@ prepare_operator_checkout() {
   partial=""
 }
 
+# Terminal for the approval (overridable only by tests); it is the controlling terminal, never stdin or a log.
+approval_tty=/dev/tty
+
+# Pre-Node approval screen: plain text only (no colour, cursor control or escape sequences), short lines for 40 columns.
+# Every interpolated value is validated as digits or a fixed name first, so no external text can reach the terminal.
+approval_screen() {
+  local uid="$1" gid="$2"
+  [[ "$uid" =~ ^[1-9][0-9]*$ && "$gid" =~ ^[1-9][0-9]*$ ]] || die "product-contract.json のサービスアカウント契約を読めない"
+  cat <<SCREEN
+
+== サービスアカウントの作成 ==
+Codexia 専用のOSアカウントが
+ありません。作成を承認すると、
+このVMに次を作る。
+
+作成・導入するもの
+  - アカウント $SERVICE_USER
+    uid/gid $uid/$gid
+    パスワードロック
+  - その HOME と認定checkout・依存
+  - /opt/codexia の Node.js・gh・Ansible
+  - 未導入の配布パッケージだけ
+
+変更しないもの
+  - sshd・authorized_keys・firewall
+  - 既存unit・データ・State・秘密
+  - sudoers
+
+承認しない場合
+  アカウントも /opt も変更せず停止する。
+  再開は、同じ一行の再実行。
+
+SCREEN
+}
+
 # The service account is created only after an explicit, default-No approval on the terminal.
 decide_service_account() {
   getent passwd "$SERVICE_USER" >/dev/null && return 0
@@ -157,9 +192,10 @@ decide_service_account() {
   read -r uid gid < <(python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); print(c["serviceUid"], c["serviceGid"])' "$checkout/deploy/product-contract.json") ||
     die "product-contract.json を読めない"
   [[ -n "$uid" && -n "$gid" ]] || die "product-contract.json のサービスアカウント契約を読めない"
-  printf 'サービスアカウント %s（uid/gid %s/%s、パスワードロック）が無い。作成するか [y/N]: ' "$SERVICE_USER" "$uid" "$gid" >/dev/tty
-  read -r answer </dev/tty || answer=""
-  case "$answer" in y|Y|yes|YES) create_account=true ;; *) die "サービスアカウントの作成が承認されなかった。何も作成していない" ;; esac
+  approval_screen "$uid" "$gid" >>"$approval_tty"
+  printf 'このアカウントを作成して続けるか [y/N]: ' >>"$approval_tty"
+  read -r answer <"$approval_tty" || answer=""
+  case "$answer" in y|Y|yes|YES) create_account=true ;; *) die "承認されなかった。サービスアカウントは作成していない。同じ一行を再実行すると再開できる" ;; esac
 }
 
 main() {
@@ -177,10 +213,12 @@ main() {
   sha="$(fetch_main_sha)"
   prepare_operator_checkout "$sha"
   decide_service_account
-  local flags=()
+  # --installer-continues: this script prints the single completion line and starts the run itself.
+  local flags=(--installer-continues)
   if [[ "$create_account" == true ]]; then flags+=(--create-service-account); fi
   bash "$checkout/scripts/deployment/local/prepare-host.sh" "${flags[@]}"
   trap - EXIT
+  note "事前準備が完了した。続けて初回配備（Bootstrap）を開始する"
   exec /usr/local/bin/codexia-bootstrap run --release-tag "$release_tag" "${passthrough[@]}" </dev/tty
 }
 

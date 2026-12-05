@@ -66,7 +66,7 @@ export async function readLifecycleHost({ inventory, targetHost, sshDirectory = 
     return { rows: [] };
   }});
   assert.ok(authSchemaQuery);
-  return observeLifecycleHost({ context, inventory, targetHost, pin, scratchRoot: env.RUNNER_TEMP, authSchemaQuery, recovery, adoption });
+  return observeLifecycleHost({ context, inventory, targetHost, pin, scratchRoot: env.RUNNER_TEMP, authSchemaQuery, environment: env, recovery, adoption });
 }
 
 async function hostObservation({ bootstrap = false } = {}) {

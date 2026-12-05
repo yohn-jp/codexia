@@ -102,14 +102,18 @@ test('an interrupted R4 (connector refused) resumes: the rerun converges the rem
     s.deps.ui.approve = async request => request.id !== 'connector-install';
     const diagnostics = createDiagnostics({ command: 'run' });
     s.deps.diagnostics = diagnostics;
+    s.deps.resumeCommand = ({ privileged }) => (privileged ? 'RESUME-VIA-OPERATOR-SUDO' : 'RESUME-VIA-SERVICE-ACCOUNT');
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION, s.notices.join('\n'));
+    // R4 is unconverged: the resume line must use the operator's privileged entry, never the service account's.
+    assert.ok(s.notices.some(line => line.includes('RESUME-VIA-OPERATOR-SUDO')) || diagnostics.records().some(entry => String(entry.next ?? '').includes('RESUME-VIA-OPERATOR-SUDO')), s.notices.join('\n'));
+    assert.ok(!s.notices.some(line => line.includes('RESUME-VIA-SERVICE-ACCOUNT')));
     const records = diagnostics.records();
     assert.ok(records.some(entry => entry.id === 'phase.cloudflare' && entry.status === 'VERIFIED'));
     const stopped = records.find(entry => entry.id === 'session');
     assert.equal(stopped.reason, 'NOT_APPROVED');
-    assert.match(stopped.impact, /host-config, cloudflare/u);
+    assert.match(stopped.impact, /ホスト設定, Cloudflare 収束/u);
     assert.doesNotMatch(stopped.impact, /変更は行っていない/u);
-    assert.ok(s.notices.some(line => /部分完了: .*host-config, cloudflare/u.test(line)));
+    assert.ok(s.notices.some(line => /部分完了: .*ホスト設定, Cloudflare 収束/u.test(line)));
     assert.deepEqual(s.calls().map(call => call.stage), ['bootstrap']);
     assert.equal(s.readWorld().host.H, 'partial');
     assert.ok(hostLockFree(s.state));
@@ -117,6 +121,20 @@ test('an interrupted R4 (connector refused) resumes: the rerun converges the rem
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
     assert.equal(s.calls().at(-1).stage, 'connector');
     assert.equal(s.readWorld().host.H, 'ready');
+  } finally { s.cleanup(); }
+});
+
+test('a failed host preflight (before any Plan) still resumes through the operator sudo entry', async () => {
+  const s = scenario('r4');
+  try {
+    s.deps.resumeCommand = ({ privileged }) => (privileged ? 'RESUME-VIA-OPERATOR-SUDO' : 'RESUME-VIA-SERVICE-ACCOUNT');
+    s.deps.preflightHost = async () => { throw Object.assign(new Error('host unreachable'), { code: 'HOST_UNOBSERVABLE' }); };
+    s.deps.ui.approve = async () => true;
+    const exit = await runLocalBootstrap({ command: 'run', deps: s.deps });
+    assert.notEqual(exit, EXIT.OK, s.notices.join('\n'));
+    const text = s.notices.join('\n');
+    assert.match(text, /RESUME-VIA-OPERATOR-SUDO/u, text);
+    assert.doesNotMatch(text, /RESUME-VIA-SERVICE-ACCOUNT/u);
   } finally { s.cleanup(); }
 });
 
@@ -236,7 +254,7 @@ test('Cloudflare convergence creates only what was observed absent, only after i
   } finally { s.cleanup(); }
 });
 
-const recipientA = `age1${'q'.repeat(58)}`; const recipientB = `age1${'p'.repeat(58)}`;
+const recipientA = 'age1a3kggccy94s0ae4u5v6yu4jr8c76f5p3lzc4kv8u95qdyajjpcksaf9dk3'; const recipientB = 'age1dm58wp9pj0luu0t77hkxfweenyqt0htx30rqdhvhkejgyjx9guvq98ayzh';
 const printedGrant = async (s, recipient) => {
   let printed = null;
   s.deps.ownerAgeRecipient = recipient;

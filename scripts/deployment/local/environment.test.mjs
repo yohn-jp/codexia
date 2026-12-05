@@ -6,6 +6,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { saveDiagnostics } from './bootstrap.mjs';
 import {
   checkEnvironment, isEnvironmentReady, nodeMinimumMajor, localHostObserver, localHostPin, localInventory, readAuthSchemaQuery, runCommand, serviceIdentity, bootstrapInventoryInputs,
 } from './environment.mjs';
@@ -96,6 +97,18 @@ describe('fresh VM state', () => {
     for (const id of ['state.credentials', 'postgres.socket']) assert.equal(byId(checks, id).status, 'PENDING', id);
     assert.equal(byId(checks, 'state.directory').status, 'OK');
     assert.ok(isEnvironmentReady(checks.filter(check => check.id.startsWith('state.') || check.id.startsWith('postgres.'))));
+  });
+  test('an automatically saved diagnostics report does not turn an interrupted first run into lost State', async () => {
+    const options = freshOptions();
+    fs.mkdirSync(options.stateDirectory, { recursive: true, mode: 0o700 });
+    const file = saveDiagnostics({ stateDirectory: options.stateDirectory, report: { schema: 'x' } });
+    assert.match(path.basename(file), /^bootstrap-[0-9TZ]+-[0-9]+\.json$/u);
+    const checks = await checkEnvironment(options);
+    for (const id of ['state.credentials', 'postgres.socket']) assert.equal(byId(checks, id).status, 'PENDING', id);
+    assert.ok(isEnvironmentReady(checks.filter(check => check.id.startsWith('state.') || check.id.startsWith('postgres.'))));
+    // Anything else inside the diagnostics directory, or a non-private directory, is not accepted as diagnostics.
+    fs.writeFileSync(path.join(options.stateDirectory, 'diagnostics', 'deployed-release.json'), '{}', { mode: 0o600 });
+    assert.equal(byId(await checkEnvironment(options), 'state.credentials').status, 'MISSING');
   });
   test('lost State (journal or release record present, credentials and socket gone) stays MISSING', async () => {
     for (const leftover of ['deploy-transaction.json', 'deployed-release.json']) {

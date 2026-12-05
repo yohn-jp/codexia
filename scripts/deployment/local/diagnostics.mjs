@@ -64,6 +64,54 @@ export function createDiagnostics({ clock = () => new Date(), command, target = 
   };
 }
 
+const STAGE_NAMES = { observation: 'VM状態の観測（読み取り専用）', 'stage host': 'host設定', 'stage secrets': '秘密の配置', 'stage base': '基盤設定',
+  'stage connector': 'connector配置', 'stage bootstrap': '登録用基盤の準備', 'stage deploy': 'Backend配備', 'prepare-owner-activation.yml': 'Owner有効化の準備' };
+const CHANGE_TEXT = { REPORTED: '変更の報告あり（途中まで適用済み。再観測で現状を確認する）', NONE_REPORTED: '変更の報告なし（失敗したtask内の途中変更は未検証）', UNKNOWN: '変更有無 UNKNOWN（実行結果の集計なし）' };
+
+/**
+ * One failure in the operator's words, from the typed failure of the engine (`AnsibleFailure.diagnostic`) or, for any
+ * other error, its reason code and message. The same record feeds the screen and the report; nothing here is raw output.
+ * Returns the stable reason code, display lines, the concrete recovery, the impact and bounded structured evidence.
+ */
+export function describeFailure(error) {
+  const failure = error?.diagnostic;
+  const code = /^[A-Z][A-Z0-9_]{2,63}$/u.test(error?.code ?? '') ? error.code : null;
+  if (!failure || typeof failure !== 'object') {
+    return { reason: code ?? 'STAGE_FAILED', lines: [redactText(error?.message ?? String(error), 600)], impact: '失敗した段階の変更有無は未確認（途中までの変更は否定できない）。実観測で収束を確認できた段だけが保持済みと扱える',
+      next: error?.next ?? '詳細を確認し、実観測から再実行する', evidence: error?.task ? { failedTask: error.task } : {} };
+  }
+  const stage = STAGE_NAMES[failure.label] ?? failure.label;
+  const lines = [`工程: ${stage}`];
+  let next;
+  if (failure.kind === 'start') {
+    lines.push(`起動失敗: ansible-playbook を起動できない (${failure.message ?? 'unknown'})`);
+    next = 'ansible-core の導入と PATH を確認する（doctor）。VM は変更していない';
+  } else if (failure.kind === 'timeout') {
+    lines.push(`時間切れ: ${Math.round((failure.timeoutMs ?? 0) / 1000)} 秒で打ち切った（SIGTERM）`);
+    if (failure.task) lines.push(`最後に開始した task: ${redactText(failure.task, 160)}`);
+    next = '対象VMの負荷と systemd の状態を確認し、実観測から再実行する。無条件の再試行はしない';
+  } else {
+    if (failure.task) lines.push(`失敗 task: ${redactText(failure.task, 160)}`);
+    if (failure.kind === 'signal') lines.push(`シグナル ${failure.signal} で停止`);
+    else lines.push(`終了コード: ${failure.exitCode ?? '不明'}${failure.kind === 'unreachable' ? '（接続不能）' : ''}`);
+    if (failure.censored) lines.push(`理由: task 出力は no_log により秘匿${failure.origin ? `。task の定義: ${redactText(failure.origin, 120)}` : ''}`);
+    else if (failure.message) lines.push(`理由: ${redactText(failure.message, 240)}${failure.assertion ? `（条件 ${redactText(failure.assertion, 120)}）` : ''}`);
+    else lines.push('理由: Ansible が理由を出力しなかった');
+    if (failure.failures?.length > 1) lines.push(`他の失敗 task: ${failure.failures.slice(1).map(item => redactText(item.task ?? '不明', 80)).join(' / ')}`);
+    if (failure.kind === 'unreachable') next = 'ローカル接続（ansible_connection=local）と実行ユーザーを確認する。VM は変更していない';
+    else if (failure.readOnly) next = failure.censored ? `失敗 task の定義${failure.origin ? ` (${redactText(failure.origin, 80)})` : ''}を確認し、対象VMの前提（OS・systemd・ユーザー）を直して再実行する`
+      : '理由に示された前提を直して再実行する';
+    else next = '失敗 task の理由を直し、実観測から再実行する。無条件の再試行はしない';
+  }
+  lines.push(failure.readOnly ? '変更: なし（読み取り専用の観測）' : `変更: ${CHANGE_TEXT[failure.changed] ?? CHANGE_TEXT.UNKNOWN}`);
+  if (failure.warnings > 0) lines.push(`警告 ${failure.warnings} 件（stderr の警告。失敗の原因ではない）`);
+  return { reason: code ?? 'ANSIBLE_STAGE_FAILED', lines, next,
+    impact: failure.readOnly ? 'VM は変更していない。以降の段階は開始しない' : '以降の段階は開始しない。収束済みの段は保持される',
+    evidence: { ...(failure.task ? { failedTask: failure.task } : {}), failureKind: failure.kind, ...(failure.exitCode !== null ? { exitCode: failure.exitCode } : {}),
+      ...(failure.signal ? { signal: failure.signal } : {}), censored: Boolean(failure.censored), changed: failure.readOnly ? 'NONE' : failure.changed,
+      ...(failure.origin ? { origin: failure.origin } : {}) } };
+}
+
 /** The human rendering of one record: state, reason, what was expected and seen, and the next action. */
 export function renderRecord(entry) {
   const parts = [`[${entry.status}] ${entry.id}`, `reason=${entry.reason}`];

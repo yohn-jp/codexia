@@ -22,11 +22,16 @@ export const grantText = (id, digest) => `${id}@${digest}`;
  */
 export function createGrantApprover(grants, { notice = () => {} } = {}) {
   const granted = new Set(grants);
-  return async ({ id, title, binding }) => {
+  return async ({ id, title, binding, details = [] }) => {
     const digest = approvalDigest(id, binding);
     if (granted.has(grantText(id, digest))) { notice(`承認済み(非対話): ${id}`); return true; }
-    notice(`未承認: ${title}`);
-    notice(`  この操作を許可するには --approve ${grantText(id, digest)} を指定して再実行`);
+    const line = text => String(text).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, ' ').trim();
+    notice(`未承認: ${line(title)}`);
+    for (const detail of details) notice(`  対象: ${line(detail)}`);
+    notice(`  理由: 非対話では --approve で明示された承認だけが有効で、この承認（${id}）が指定されていないため、変更せず停止しました`);
+    notice(`  拘束 digest: ${digest}（上記の対象と計画に拘束される。内容が変わると digest も変わり承認は無効）`);
+    notice(`  許可する場合は次を、そのままコピーして再実行: --approve ${grantText(id, digest)}`);
+    notice('  段階ごとに承認が必要なため、次の段階で別の --approve が求められる場合があります（今回の --approve は付けたまま追加してください）');
     return false;
   };
 }
@@ -37,10 +42,10 @@ export function createGrantApprover(grants, { notice = () => {} } = {}) {
  */
 export function createTerminalApprover({ input = process.stdin, output = process.stderr, signal, onInterrupt, isTTY = Boolean(input.isTTY && output.isTTY) } = {}) {
   const presentation = createTerminalPresentation({ input, output, signal, onInterrupt, isTTY });
-  return async ({ id, title, details = [], binding }) => {
+  return async ({ id, title, details = [], binding, question, impact }) => {
     if (!isTTY) throw new ApprovalError('NEEDS_TERMINAL', '対話承認には端末が必要。非対話では --approve を指定する');
     const digest = approvalDigest(id, binding);
-    return presentation.approve({ id, title, details, digest });
+    return presentation.approve({ id, title, details, digest, question, impact });
   };
 }
 
@@ -50,7 +55,7 @@ export function createTerminalApprover({ input = process.stdin, output = process
  */
 export function createTerminalSelector({ input = process.stdin, output = process.stderr, signal, onInterrupt, isTTY = Boolean(input.isTTY && output.isTTY), presentation: suppliedPresentation } = {}) {
   const presentation = suppliedPresentation ?? createTerminalPresentation({ input, output, signal, onInterrupt, isTTY });
-  return async ({ id, title, details = [], candidates, binding, label, describeCandidate }) => {
+  return async ({ id, title, details = [], candidates, binding, label, describeCandidate, detail }) => {
     if (!isTTY) throw new ApprovalError('NEEDS_TERMINAL', '候補選択には端末が必要。非対話では観測済みの値を明示する');
     if (!Array.isArray(candidates) || candidates.length === 0 || typeof label !== 'function') {
       throw new ApprovalError('NO_CANDIDATES', '選択できる観測済み候補がありません');
@@ -68,7 +73,7 @@ export function createTerminalSelector({ input = process.stdin, output = process
         throw new ApprovalError('BAD_CANDIDATE_DETAILS', '候補条件の表示形式が不正です');
       }
     }
-    const selected = await presentation.select({ title, details, candidates: rows.map(row => row.candidate), label, describeCandidate });
+    const selected = await presentation.select({ title, details, candidates: rows.map(row => row.candidate), label, describeCandidate, detail });
     return selected ?? null;
   };
 }
