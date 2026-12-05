@@ -9,7 +9,7 @@ import { readRegularFile } from '../shared/read-regular-file.mjs';
 import { associateTraceCases } from './case-results.mjs';
 import { discoverTestSources } from './test-sources.mjs';
 import { buildObligationTrace, testIdReferences, TEST_ID } from './obligation-trace.mjs';
-import { buildReverseTrace, discoverMcpToolRegistrations, discoverPlatformSurfaces, discoverReverseSurfaces } from './reverse-trace.mjs';
+import { buildReverseTrace, checkDispositionAuthorities, discoverMcpToolRegistrations, discoverPlatformSurfaces, discoverReverseSurfaces } from './reverse-trace.mjs';
 import { discoverAnsibleSourceGraph } from './ansible-source-graph.mjs';
 import { stripSourceComments } from './strip-source-comments.mjs';
 
@@ -904,7 +904,8 @@ async function runVerifier(args) {
     if (obligationTrace.violations.length > 0) throw new Error(obligationTrace.violations.join('\n'));
     const reverseDiscovery = await discoverReverseSurfaces({ repositoryRoot: root, boundedDiscovery: discovered, ansibleProjection });
     const reverseTrace = await buildReverseTrace({ discovered: reverseDiscovery, inventory, obligations: obligationTrace.rows });
-    if (reverseTrace.violations.length > 0) throw new Error(reverseTrace.violations.join('\n'));
+    const reverseViolations = [...await checkDispositionAuthorities(root, inventory.dispositions), ...reverseTrace.violations];
+    if (reverseViolations.length > 0) throw new Error(reverseViolations.join('\n'));
     const lockPath = path.join(SCRIPT_DIR, 'requirements.lock.txt');
     const lockDigest = await sha256File(lockPath);
     const report = {
@@ -960,7 +961,7 @@ async function runVerifier(args) {
         playwright: { status: 'PASSED', output: browserTest.stdout },
       },
       obligationTrace: { rows: obligationTrace.rows, gaps: obligationTrace.gaps },
-      reverseTrace: { rows: reverseTrace.rows, gaps: reverseTrace.gaps },
+      reverseTrace: { rows: reverseTrace.rows, gaps: reverseTrace.gaps, dispositionSummary: reverseTrace.dispositionSummary },
       requiredCaseIds: requiredCases.map(node => node.UID),
       caseExecutions,
       execution: run,
