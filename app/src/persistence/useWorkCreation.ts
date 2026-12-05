@@ -1,0 +1,232 @@
+import { nextOrderKey } from '@codexia/contracts';
+import type { DocumentId, Document as PersistenceDocument, ProjectId } from '@codexia/persistence-contracts';
+import { type FormEvent, type RefObject, useRef, useState } from 'react';
+import { api } from '../api';
+import { ApiError } from '../api-error';
+import type { Outline } from './useOutline';
+import type { Library } from './useProjectLibrary';
+
+/**
+ * Creation of a work and of a document. It owns the form drafts, the busy flag, and the creation intent that makes a
+ * resubmission after an ambiguous response replay the same request. A transition is protected through the
+ * workspace's `protectTransition` before the selection moves; the selection itself is applied through the callbacks.
+ */
+export interface WorkCreationScope {
+  readonly project: { readonly id: string } | null;
+  readonly documents: readonly PersistenceDocument[];
+  readonly canCreateDocument: boolean;
+  /** The project an asynchronous result is applied for, compared after an await. */
+  readonly projectIdRef: RefObject<string>;
+}
+
+export interface WorkCreationCommands {
+  readonly protectTransition: () => Promise<boolean>;
+  readonly setPageError: (message: string) => void;
+  readonly commitSelection: (next: { projectId: string; documentId: string }, replaceRoute: boolean) => void;
+  readonly setProjectId: (projectId: string) => void;
+  readonly setDocumentId: (documentId: string) => void;
+  readonly upsertProject: Library['upsert'];
+  readonly readOutline: Outline['read'];
+}
+
+export interface WorkCreation {
+  readonly busy: boolean;
+  readonly projectTitle: string;
+  readonly setProjectTitle: (value: string) => void;
+  readonly documentTitle: string;
+  readonly setDocumentTitle: (value: string) => void;
+  readonly documentKind: string;
+  readonly setDocumentKind: (value: string) => void;
+  readonly newDocumentParent: string;
+  readonly setNewDocumentParent: (value: string) => void;
+  readonly createProject: (event: FormEvent<HTMLFormElement>) => Promise<void>;
+  readonly createDocument: (event: FormEvent<HTMLFormElement>) => Promise<void>;
+}
+
+export function useWorkCreation(
+  { project, documents, canCreateDocument, projectIdRef }: WorkCreationScope,
+  { protectTransition, setPageError, commitSelection, setProjectId, setDocumentId, upsertProject, readOutline }: WorkCreationCommands,
+): WorkCreation {
+  const creationInFlightRef = useRef(false);
+  const projectCreationIntentRef = useRef<{ id: ProjectId; title: string } | null>(null);
+  const documentCreationIntentRef = useRef<{
+    projectId: string;
+    documentId: DocumentId;
+    parentId: DocumentId | null;
+    kind: string;
+    title: string;
+    orderKey: string;
+    appendToEnd: true;
+    markdown: string;
+    idempotencyKey: string;
+  } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [projectTitle, setProjectTitle] = useState('');
+  const [documentKind, setDocumentKind] = useState('scene');
+  const [documentTitle, setDocumentTitle] = useState('');
+  const [newDocumentParent, setNewDocumentParent] = useState('');
+
+  async function createProject(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    const title = projectTitle.trim();
+    if (!title || creationInFlightRef.current) return;
+    creationInFlightRef.current = true;
+    let creationStarted = false;
+    try {
+      if (!(await protectTransition())) return;
+      creationStarted = true;
+    } finally {
+      if (!creationStarted) creationInFlightRef.current = false;
+    }
+    const previousIntent = projectCreationIntentRef.current;
+    const intent = previousIntent?.title === title ? previousIntent : { id: crypto.randomUUID() as ProjectId, title };
+    projectCreationIntentRef.current = intent;
+    setBusy(true);
+    setPageError('');
+    try {
+      let result: Awaited<ReturnType<typeof api.createPersistenceProject>>;
+      try {
+        result = await api.createPersistenceProject({ id: intent.id, title: intent.title });
+      } catch (createError) {
+        // A timed-out response may have committed the project. Read the exact
+        // client id before allowing another submission to allocate a project.
+        try {
+          const existing = await api.persistenceProject(intent.id);
+          if (existing.project.title !== intent.title) {
+            throw new Error('同じ作品IDに別の作品が存在するため、作成を完了できませんでした。作品名を確認してください。');
+          }
+          result = existing;
+        } catch (readError) {
+          throw readError instanceof Error && !(readError instanceof ApiError && readError.status === 404) ? readError : createError;
+        }
+      }
+      if (result.project.id !== intent.id || result.project.title !== intent.title) {
+        throw new Error('作成応答が要求した作品と一致しませんでした。作品名を確認してください。');
+      }
+      upsertProject(result.project);
+      if (!(await protectTransition())) return;
+      commitSelection({ projectId: result.project.id, documentId: '' }, false);
+      setProjectId(result.project.id);
+      setDocumentId('');
+      setProjectTitle('');
+      projectCreationIntentRef.current = null;
+    } catch (error) {
+      setPageError(error instanceof Error ? error.message : '作品を作成できませんでした。');
+    } finally {
+      creationInFlightRef.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function createDocument(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (!project) return;
+    const title = documentTitle.trim();
+    if (!title || creationInFlightRef.current) return;
+    creationInFlightRef.current = true;
+    let creationStarted = false;
+    try {
+      if (!(await protectTransition())) return;
+      if (!canCreateDocument) {
+        setPageError('完全な目次を取得できていないか、文書数が現在の作品構成上限に達しています。');
+        return;
+      }
+      creationStarted = true;
+    } finally {
+      if (!creationStarted) creationInFlightRef.current = false;
+    }
+    const parentId = (newDocumentParent || null) as DocumentId | null;
+    const previousIntent = documentCreationIntentRef.current;
+    const intent =
+      previousIntent &&
+      previousIntent.projectId === project.id &&
+      previousIntent.parentId === parentId &&
+      previousIntent.kind === documentKind &&
+      previousIntent.title === title
+        ? previousIntent
+        : {
+            projectId: project.id,
+            documentId: crypto.randomUUID() as DocumentId,
+            parentId,
+            kind: documentKind,
+            title,
+            // Older same-epoch backends use this advisory key. Modern PostgreSQL
+            // assigns the actual key inside the project transaction. Replays
+            // retain both values from this original intent.
+            orderKey: nextOrderKey(documents.filter(document => document.parentId === parentId).map(document => document.orderKey)),
+            appendToEnd: true as const,
+            markdown: '',
+            idempotencyKey: crypto.randomUUID(),
+          };
+    documentCreationIntentRef.current = intent;
+    setBusy(true);
+    setPageError('');
+    try {
+      let result: Awaited<ReturnType<typeof api.createPersistenceDocument>>;
+      try {
+        result = await api.createPersistenceDocument(project.id, intent);
+      } catch (createError) {
+        // Recover a committed document after an ambiguous timeout or a
+        // canonical duplicate response, using the exact document id.
+        try {
+          const existing = await api.persistenceDocument(project.id, intent.documentId);
+          if (existing.document.title !== intent.title) {
+            // A confirmed ID collision cannot be retried with the same intent.
+            // Keep the intent for unknown outcomes such as timeouts and 404s.
+            if (documentCreationIntentRef.current === intent) documentCreationIntentRef.current = null;
+            throw new Error('同じ文書IDに別の文書が存在するため、作成を完了できませんでした。文書名を確認してください。');
+          }
+          if (!existing.revision) throw new Error('作成済み文書のRevisionを確認できませんでした。');
+          result = { document: existing.document, revision: existing.revision, replayed: true };
+        } catch (readError) {
+          throw readError instanceof Error && !(readError instanceof ApiError && readError.status === 404) ? readError : createError;
+        }
+      }
+      if (
+        result.document.id !== intent.documentId ||
+        result.document.projectId !== intent.projectId ||
+        result.document.title !== intent.title
+      ) {
+        throw new Error('作成応答が要求した文書と一致しませんでした。文書名を確認してください。');
+      }
+      // Refresh the canonical outline instead of assuming local order.
+      if (projectIdRef.current !== project.id) return;
+      setDocumentTitle('');
+      const created = await readOutline(project.id, {
+        failurePrefix: '文書は作成済みですが、目次を再取得できませんでした。',
+        apply: false,
+      });
+      if (!created) return;
+      if (projectIdRef.current !== project.id || !(await protectTransition()) || projectIdRef.current !== project.id) return;
+      // The list is adopted only if no newer read of the outline replaced this one while the manuscript was protected.
+      if (!created.commit()) return;
+      const createdOutline = created.documents;
+      if (!createdOutline.some(item => item.id === result.document.id)) {
+        setPageError('文書は作成済みですが、現在の目次取得範囲に含まれていません。');
+        return;
+      }
+      commitSelection({ projectId: project.id, documentId: result.document.id }, false);
+      setDocumentId(result.document.id);
+      documentCreationIntentRef.current = null;
+    } catch (error) {
+      setPageError(error instanceof Error ? error.message : '文書を作成できませんでした。');
+    } finally {
+      creationInFlightRef.current = false;
+      setBusy(false);
+    }
+  }
+
+  return {
+    busy,
+    projectTitle,
+    setProjectTitle,
+    documentTitle,
+    setDocumentTitle,
+    documentKind,
+    setDocumentKind,
+    newDocumentParent,
+    setNewDocumentParent,
+    createProject,
+    createDocument,
+  };
+}

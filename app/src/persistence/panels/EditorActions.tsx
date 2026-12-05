@@ -1,0 +1,187 @@
+import type { Dispatch, RefObject, SetStateAction } from 'react';
+import type { ManuscriptCaret, ManuscriptInputHandle } from '../../editor/ManuscriptInput';
+import {
+  storeTypographySettings,
+  TYPOGRAPHY_PRESETS,
+  type TypographyPresetId,
+  type TypographySettings,
+  typographyPresetValues,
+} from '../../editor/typography';
+import { WRITING_SYMBOLS } from '../../editor/writingSymbols';
+import { Select, TextInput } from '../../ui/Field';
+import { visuallyHidden } from '../../ui/visually-hidden.css';
+import type { WorkspaceAuthoringCoordinator } from '../authoring-composition';
+import * as editorStyle from '../PersistenceEditor.css';
+import { ManualSaveButton } from '../SaveStateDisclosure';
+import type { WorkspaceSaveProjection } from '../useAuthoringProjection';
+import type { DocumentEvidence } from '../useDocumentEvidence';
+import type { RevisionHistory } from '../useRevisionHistory';
+
+/**
+ * The commands and display settings above the manuscript. A save, a Revision history, an anchor and a change of
+ * view are requests: the save machine, the Coordinator and the workspace decide whether they are accepted.
+ */
+export function EditorActions({
+  coordinator,
+  reading,
+  setReading,
+  protectTransition,
+  editorRef,
+  editorPositionRef,
+  saveDocument,
+  requestPrint,
+  createAnchor,
+  saveProjection,
+  hasConflict,
+  documentEvidence,
+  revisionHistory,
+  typography,
+  setTypography,
+  readingDirection,
+  setReadingDirection,
+  editorReadOnly,
+}: {
+  coordinator: WorkspaceAuthoringCoordinator;
+  reading: boolean;
+  setReading: (reading: boolean) => void;
+  protectTransition: () => Promise<boolean>;
+  editorRef: RefObject<ManuscriptInputHandle | null>;
+  editorPositionRef: RefObject<() => ManuscriptCaret>;
+  saveDocument: (request: 'save' | 'retry') => void;
+  requestPrint: () => void;
+  createAnchor: () => Promise<void>;
+  saveProjection: WorkspaceSaveProjection;
+  hasConflict: boolean;
+  documentEvidence: Pick<DocumentEvidence, 'loading' | 'issue'>;
+  revisionHistory: Pick<RevisionHistory, 'toggle'>;
+  typography: TypographySettings;
+  setTypography: Dispatch<SetStateAction<TypographySettings>>;
+  readingDirection: 'horizontal' | 'vertical';
+  setReadingDirection: (direction: 'horizontal' | 'vertical') => void;
+  editorReadOnly: boolean;
+}) {
+  return (
+    <fieldset className={`pg-editor-actions ${editorStyle.actions}`} aria-label="原稿の操作">
+      <legend className={visuallyHidden}>原稿の操作</legend>
+      <ManualSaveButton coordinator={coordinator} className={editorStyle.actionButton} onSave={saveDocument} />
+      <button
+        className={editorStyle.actionButton}
+        type="button"
+        data-ux-control="WRT-01.B"
+        aria-pressed={reading}
+        onClick={() =>
+          void protectTransition().then(allowed => {
+            if (!allowed) return;
+            setReading(!reading);
+            if (reading) requestAnimationFrame(() => editorRef.current?.restorePosition(editorPositionRef.current()));
+          })
+        }
+      >
+        {reading ? '編集へ戻る' : '読む'}
+      </button>
+      <details className={`pg-editor-command-menu ${editorStyle.menu}`}>
+        <summary className={editorStyle.menuSummary}>その他</summary>
+        <div className={editorStyle.menuPanel}>
+          <button className={editorStyle.actionButton} type="button" onClick={requestPrint}>
+            印刷
+          </button>
+          <button
+            className={editorStyle.actionButton}
+            type="button"
+            data-ux-control="WRT-02.A"
+            onClick={revisionHistory.toggle}
+            disabled={saveProjection.dirty || hasConflict}
+          >
+            Revision履歴
+          </button>
+          <button
+            className={editorStyle.actionButton}
+            type="button"
+            data-ux-control="WRT-01.C"
+            onClick={() => void createAnchor()}
+            disabled={
+              saveProjection.dirty ||
+              hasConflict ||
+              saveProjection.save !== 'saved' ||
+              documentEvidence.loading ||
+              Boolean(documentEvidence.issue)
+            }
+          >
+            選択範囲をText Anchorにする
+          </button>
+        </div>
+      </details>
+      <details className={`pg-editor-display-menu ${editorStyle.menu}`}>
+        <summary className={editorStyle.menuSummary}>表示と書式</summary>
+        <div className={editorStyle.menuPanel}>
+          <label>
+            組版
+            <Select
+              data-ux-control="WRT-01.D"
+              aria-label="組版プリセット"
+              defaultValue=""
+              onChange={event => {
+                const next = { ...typography, ...typographyPresetValues(event.target.value as TypographyPresetId) };
+                setTypography(next);
+                storeTypographySettings(next);
+              }}
+            >
+              <option value="" disabled>
+                表示設定
+              </option>
+              {Object.entries(TYPOGRAPHY_PRESETS).map(([id, preset]) => (
+                <option key={id} value={id}>
+                  {preset.label}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <label>
+            文字サイズ
+            <TextInput
+              aria-label="原稿の文字サイズ"
+              type="number"
+              min="14"
+              max="24"
+              value={typography.fontSize}
+              onChange={event => {
+                const next = { ...typography, fontSize: Math.max(14, Math.min(24, Number(event.target.value))) };
+                setTypography(next);
+                storeTypographySettings(next);
+              }}
+            />
+          </label>
+          {Boolean(reading) && (
+            <label>
+              組方向
+              <Select
+                aria-label="組方向"
+                value={readingDirection}
+                onChange={event => setReadingDirection(event.target.value as 'horizontal' | 'vertical')}
+              >
+                <option value="horizontal">横書き</option>
+                <option value="vertical">縦書き</option>
+              </Select>
+            </label>
+          )}
+          {!reading && (
+            <div className="pg-editor-symbol-menu">
+              {WRITING_SYMBOLS.map(symbol => (
+                <button
+                  className={editorStyle.actionButton}
+                  key={symbol.id}
+                  type="button"
+                  aria-label={symbol.ariaLabel}
+                  disabled={editorReadOnly}
+                  onClick={() => editorRef.current?.insert(symbol.id)}
+                >
+                  {symbol.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </details>
+    </fieldset>
+  );
+}

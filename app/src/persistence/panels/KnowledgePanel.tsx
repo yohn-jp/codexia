@@ -1,0 +1,420 @@
+import type { Document as PersistenceDocument } from '@codexia/persistence-contracts';
+import type { ReactNode } from 'react';
+import type { PersistenceAnchorView } from '../../api';
+import { Button } from '../../ui/Button';
+import { TextInput } from '../../ui/Field';
+import { ActiveEvidence } from '../ActiveTextViews';
+import type { WorkspaceAuthoringCoordinator } from '../authoring-composition';
+import { KnowledgeContextInspector } from '../KnowledgeContextInspector';
+import * as knowledgeStyle from '../PersistenceKnowledge.css';
+import * as linkActions from '../PersistenceLinkActions.css';
+import * as noticeStyle from '../PersistenceNotice.css';
+import type { ActiveStructure, WorkspaceSaveProjection } from '../useAuthoringProjection';
+import type { DocumentEvidence } from '../useDocumentEvidence';
+import type { Knowledge } from '../useKnowledge';
+
+/** The evidence a Knowledge item or a review shows: where it is in which Revision, and the quoted text. */
+export interface NodeEvidenceTarget {
+  anchor: Pick<PersistenceAnchorView['anchor'], 'projectId' | 'documentId' | 'revisionId' | 'fromUtf16' | 'toUtf16' | 'status'>;
+  quote: string;
+}
+
+function knowledgeTypeLabel(type: string): string {
+  const labels: Record<string, string> = {
+    person: '人物',
+    character: '人物',
+    place: '場所',
+    event: '出来事',
+    setting: '設定',
+    term: '用語',
+    object: '物・道具',
+  };
+  return labels[type] ?? '知識';
+}
+
+/** The landmark of the knowledge panel. The workspace places the knowledge and the evidence sections in it. */
+export function KnowledgePanel({ children }: { children: ReactNode }) {
+  return (
+    <aside className={`pg-knowledge ${knowledgeStyle.aside}`} aria-label="知識と根拠">
+      {children}
+    </aside>
+  );
+}
+
+/**
+ * The knowledge of the work: candidates, search, the selected node's inspector and the evidence linked to it. The
+ * reads and writes belong to the Knowledge feature; a chosen evidence is opened through the workspace's command.
+ */
+export function KnowledgeSection({
+  idPrefix,
+  project,
+  projectId,
+  knowledge,
+  selectedNodeEvidence,
+  documents,
+  outlineReadyProject,
+  outlineError,
+  active,
+  saveProjection,
+  hasConflict,
+  selectedEvidenceId,
+  openNodeEvidence,
+}: {
+  idPrefix: string;
+  project: { id: string } | null;
+  projectId: string;
+  knowledge: Knowledge;
+  selectedNodeEvidence: PersistenceAnchorView[] | null;
+  documents: PersistenceDocument[];
+  outlineReadyProject: string;
+  outlineError: string;
+  active: ActiveStructure | null;
+  saveProjection: WorkspaceSaveProjection;
+  hasConflict: boolean;
+  selectedEvidenceId: string;
+  openNodeEvidence: (item: NodeEvidenceTarget) => Promise<void>;
+}) {
+  const { nodes, nodeId, selectedNode } = knowledge;
+  return (
+    <section className={knowledgeStyle.panel}>
+      <h2 className={knowledgeStyle.heading}>作品内の知識</h2>
+      <details className="pg-knowledge-tools">
+        <summary className={knowledgeStyle.summary}>知識候補を追加・根拠に指定</summary>
+        <form className={knowledgeStyle.form} data-ux-control="KNO-01.B" onSubmit={event => void knowledge.create.submit(event)}>
+          <label htmlFor={`${idPrefix}-pg-knowledge-name`}>Knowledge候補を追加</label>
+          <TextInput
+            id={`${idPrefix}-pg-knowledge-name`}
+            value={knowledge.create.name}
+            onChange={event => knowledge.create.setName(event.target.value)}
+            maxLength={512}
+            required
+            disabled={knowledge.create.pending || knowledge.create.uncertain}
+            placeholder="人物・場所・用語"
+          />
+          <label htmlFor={`${idPrefix}-pg-knowledge-type`}>種類</label>
+          <select
+            className={knowledgeStyle.select}
+            id={`${idPrefix}-pg-knowledge-type`}
+            value={knowledge.create.type}
+            onChange={event => knowledge.create.setType(event.target.value)}
+            disabled={knowledge.create.pending || knowledge.create.uncertain}
+          >
+            <option value="person">人物</option>
+            <option value="place">場所</option>
+            <option value="event">出来事</option>
+            <option value="setting">設定</option>
+            <option value="term">用語</option>
+          </select>
+          <Button
+            tone="outline"
+            size="control"
+            type="submit"
+            disabled={!project || !knowledge.create.name.trim() || knowledge.create.pending}
+          >
+            {knowledge.create.pending ? '保存中…' : knowledge.create.uncertain ? '保存結果を再確認' : '候補を保存'}
+          </Button>
+        </form>
+        <label htmlFor={`${idPrefix}-pg-knowledge-target`}>Text AnchorのKnowledge先</label>
+        <select
+          className={knowledgeStyle.select}
+          id={`${idPrefix}-pg-knowledge-target`}
+          value={nodeId}
+          onChange={event => {
+            const selectedId = event.target.value;
+            knowledge.select(nodes.find(item => item.id === selectedId && item.projectId === projectId) ?? null, selectedId);
+          }}
+          disabled={nodes.length === 0 && !selectedNode}
+        >
+          <option value="">Knowledgeを選択</option>
+          {selectedNode && !nodes.some(item => item.id === selectedNode.id) && (
+            <option value={selectedNode.id}>{selectedNode.name} · 選択中</option>
+          )}
+          {nodes.map(node => (
+            <option key={node.id} value={node.id}>
+              {node.name} · {node.status === 'confirmed' ? '確定' : node.status === 'proposed' ? '候補' : '退役'}
+            </option>
+          ))}
+        </select>
+      </details>
+      {Boolean(knowledge.create.error) && (
+        <p className={`pg-alert ${noticeStyle.alert}`} role="alert">
+          {knowledge.create.error}
+        </p>
+      )}
+      <search aria-label="Knowledgeを検索・絞り込み">
+        <form className={knowledgeStyle.form} onSubmit={event => event.preventDefault()}>
+          <label htmlFor={`${idPrefix}-pg-knowledge-search`}>名前または別名で検索</label>
+          <TextInput
+            id={`${idPrefix}-pg-knowledge-search`}
+            data-ux-control="KNO-01.A"
+            type="search"
+            maxLength={128}
+            value={knowledge.query}
+            onChange={event => knowledge.setQuery(event.target.value)}
+            placeholder="名前・別名"
+          />
+          <label htmlFor={`${idPrefix}-pg-knowledge-filter-type`}>種類で絞り込み</label>
+          <select
+            className={knowledgeStyle.select}
+            id={`${idPrefix}-pg-knowledge-filter-type`}
+            value={knowledge.typeFilter}
+            onChange={event => knowledge.setTypeFilter(event.target.value)}
+          >
+            <option value="">すべての種類</option>
+            <option value="person">人物</option>
+            <option value="place">場所</option>
+            <option value="event">出来事</option>
+            <option value="setting">設定</option>
+            <option value="term">用語</option>
+            {knowledge.extraTypes.map(type => (
+              <option key={type} value={type}>
+                {type}
+              </option>
+            ))}
+          </select>
+          <label htmlFor={`${idPrefix}-pg-knowledge-filter-status`}>状態で絞り込み</label>
+          <select
+            className={knowledgeStyle.select}
+            id={`${idPrefix}-pg-knowledge-filter-status`}
+            value={knowledge.statusFilter}
+            onChange={event => knowledge.setStatusFilter(event.target.value)}
+          >
+            <option value="">すべての状態</option>
+            <option value="confirmed">作者確定</option>
+            <option value="proposed">未確認候補</option>
+            <option value="retired">退役</option>
+          </select>
+        </form>
+      </search>
+      <p role="status" aria-live="polite">
+        {knowledge.listLoading
+          ? 'Knowledgeを検索しています。'
+          : knowledge.listError
+            ? `${nodes.length}件取得済み。Knowledgeの取得に失敗しました。`
+            : nodes.length === 0 && knowledge.complete
+              ? '該当するKnowledgeはありません。'
+              : knowledge.complete
+                ? `すべての絞り込み結果を取得済み（${nodes.length}件）。`
+                : `${nodes.length}件取得済み。続きがあります。`}
+      </p>
+      <ul className={`pg-knowledge-list ${knowledgeStyle.list}`}>
+        {knowledge.listLoading && nodes.length === 0 && (
+          <li className={knowledgeStyle.listItem} role="status">
+            Knowledge一覧を読み込んでいます。
+          </li>
+        )}
+        {nodes.map(node => (
+          <li className={knowledgeStyle.listItem} key={node.id}>
+            <button
+              type="button"
+              className={`${knowledgeStyle.item} ${node.id === nodeId ? 'is-selected' : ''}`}
+              onClick={() => knowledge.select(node)}
+            >
+              <span>{node.name}</span>
+              <small className={knowledgeStyle.meta}>
+                {knowledgeTypeLabel(node.type)} ·{' '}
+                {node.status === 'confirmed' ? '作者確定' : node.status === 'proposed' ? '未確認候補' : '退役'}
+              </small>
+            </button>
+            {node.status === 'proposed' && (
+              <Button tone="outline" size="control" type="button" onClick={() => void knowledge.confirm(node)}>
+                内容を確認して確定
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {Boolean(knowledge.nextCursor) && (
+        <Button tone="outline" size="control" type="button" onClick={knowledge.loadMore} disabled={knowledge.pageLoading}>
+          {knowledge.pageLoading ? '読み込み中…' : '続きのKnowledgeを読み込む'}
+        </Button>
+      )}
+      {Boolean(knowledge.writeError) && (
+        <p className={`pg-alert ${noticeStyle.alert}`} role="alert">
+          {knowledge.writeError}
+        </p>
+      )}
+      {Boolean(knowledge.listError) && (
+        <div className={`pg-alert ${noticeStyle.alert}`} role="alert">
+          <p>Knowledge一覧を読み込めませんでした。{knowledge.listError}</p>
+          <Button tone="outline" size="control" type="button" onClick={() => knowledge.refresh()} disabled={knowledge.listLoading}>
+            再試行
+          </Button>
+        </div>
+      )}
+      {nodeId &&
+        !selectedNode &&
+        (knowledge.selectionError ? (
+          <p className={`pg-alert ${noticeStyle.alert}`} role="alert">
+            {knowledge.selectionError}
+          </p>
+        ) : (
+          <p role="status">Knowledge詳細を読み込んでいます。</p>
+        ))}
+      {selectedNode !== null && knowledge.draftKey !== null && (
+        <KnowledgeContextInspector
+          key={knowledge.draftKey}
+          node={selectedNode}
+          nodes={nodes}
+          draft={knowledge.draft}
+          onDraftChange={knowledge.updateDraft}
+          documentId={active?.document.id}
+          revisionId={active?.revision.id}
+          clean={Boolean(active && !saveProjection.dirty && !hasConflict && saveProjection.save === 'saved')}
+          selectedEvidenceId={selectedEvidenceId ?? ''}
+          evidenceLoadKey={active?.evidenceLoadKey ?? 0}
+          onOpenEvidence={item => void openNodeEvidence(item)}
+          onDataChanged={() => knowledge.refresh({ projectId: selectedNode.projectId })}
+          onChanged={() => knowledge.reloadSelected({ projectId: selectedNode.projectId, nodeId: selectedNode.id })}
+          detail={knowledge.detail}
+          linked={knowledge.linkedEvidence ?? []}
+          readError={knowledge.detailError || knowledge.evidenceError}
+          documents={outlineReadyProject === projectId ? documents : null}
+          documentsError={outlineError}
+          onNodeUpdate={knowledge.nodeChanged}
+          onMerge={(target, source) => knowledge.merged(target, source)}
+        />
+      )}
+      {selectedNode !== null && (
+        <section className={knowledgeStyle.nested} aria-label="Knowledgeの根拠">
+          <h3>{selectedNode.name}の根拠</h3>
+          {Boolean(knowledge.evidenceError) && <p role="alert">{knowledge.evidenceError}</p>}
+          {!knowledge.evidenceError && selectedNodeEvidence === null && <p role="status">根拠を読み込んでいます。</p>}
+          {selectedNodeEvidence?.length === 0 && <p>このKnowledgeにリンクされた根拠はありません。</p>}
+          <ul className={`pg-node-evidence-list ${knowledgeStyle.list}`}>
+            {selectedNodeEvidence?.map(item => {
+              const { anchor, quote } = item;
+              const link = item.mentions.find(({ link }) => link.nodeId === selectedNode.id)?.link;
+              const title = documents.find(document => document.id === anchor.documentId)?.title;
+              const status =
+                anchor.status === 'confirmed'
+                  ? '確認済みの根拠'
+                  : anchor.status === 'orphaned'
+                    ? '本文から削除'
+                    : anchor.status === 'needs_review'
+                      ? '位置の再確認が必要'
+                      : '確認待ち';
+              return (
+                <li className={knowledgeStyle.listItem} key={anchor.id}>
+                  <button className={knowledgeStyle.item} type="button" disabled={!title} onClick={() => void openNodeEvidence(item)}>
+                    <span>{title ?? '文書不明'}</span>
+                    <q className={knowledgeStyle.quote}>{quote || '引用なし'}</q>
+                    <small className={knowledgeStyle.meta}>
+                      {link?.status === 'confirmed' ? '確定リンク' : '候補リンク'} · {status}
+                    </small>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+    </section>
+  );
+}
+
+/** The Text Anchors of the open Revision, and linking one to the selected Knowledge. */
+export function EvidenceSection({
+  coordinator,
+  active,
+  selectedNode,
+  documentEvidence,
+  sessionBlocked,
+  selectedEvidenceId,
+  setSelectedEvidenceId,
+  knowledge,
+  linkKnowledge,
+}: {
+  coordinator: WorkspaceAuthoringCoordinator;
+  active: ActiveStructure | null;
+  selectedNode: Knowledge['selectedNode'];
+  documentEvidence: Pick<DocumentEvidence, 'loading' | 'issue' | 'retry'>;
+  sessionBlocked: boolean;
+  selectedEvidenceId: string;
+  setSelectedEvidenceId: (id: string) => void;
+  knowledge: Pick<Knowledge, 'select'>;
+  linkKnowledge: (anchorId: string, status: 'proposed' | 'confirmed') => Promise<void>;
+}) {
+  return (
+    <section className={knowledgeStyle.panel} aria-busy={documentEvidence.loading}>
+      <h2 className={knowledgeStyle.heading}>本文の根拠</h2>
+      {!active && <p>文書を開くと、この作品の知識と根拠を利用できます。</p>}
+      {Boolean(documentEvidence.loading) && <p>Text Anchorを読み込んでいます。</p>}
+      {!documentEvidence.loading && documentEvidence.issue && (
+        <div className={`pg-alert ${noticeStyle.alert}`}>
+          <p>Text Anchorを取得できませんでした。{documentEvidence.issue.message}</p>
+          <Button tone="outline" size="control" type="button" disabled={sessionBlocked} onClick={() => documentEvidence.retry()}>
+            Text Anchorを再試行
+          </Button>
+        </div>
+      )}
+      {active !== null && (
+        <ActiveEvidence coordinator={coordinator}>
+          {evidence => (
+            <>
+              {!documentEvidence.loading && !documentEvidence.issue && evidence.anchors.length === 0 && (
+                <p>このRevisionにText Anchorはありません。本文で範囲を選び、作成してください。</p>
+              )}
+              {evidence.anchors.length > 0 && (
+                <ul className={`pg-evidence-list ${knowledgeStyle.list}`}>
+                  {evidence.anchors.map(anchor => (
+                    <li className={knowledgeStyle.listItem} key={anchor.id}>
+                      <button
+                        type="button"
+                        className={`${knowledgeStyle.item} ${selectedEvidenceId === anchor.id ? 'is-selected' : ''}`}
+                        onClick={() => setSelectedEvidenceId(anchor.id)}
+                      >
+                        <q className={knowledgeStyle.quote}>{anchor.quote || '引用位置を確認できません'}</q>
+                        <small className={knowledgeStyle.meta}>
+                          {anchor.status === 'current'
+                            ? '現在のRevision'
+                            : anchor.status === 'proposed'
+                              ? '確認待ち'
+                              : anchor.status === 'needs_review'
+                                ? '再確認が必要'
+                                : anchor.status === 'orphaned'
+                                  ? '本文から削除'
+                                  : 'Revision不一致'}
+                        </small>
+                      </button>
+                      {(anchor.targets ?? (anchor.target ? [anchor.target] : [])).map(target => (
+                        <p className={knowledgeStyle.paragraph} key={target.id}>
+                          確定先: {target.label}{' '}
+                          <Button tone="outline" size="control" type="button" onClick={() => knowledge.select(null, target.id)}>
+                            Knowledgeの根拠を表示
+                          </Button>
+                        </p>
+                      ))}
+                      {anchor.candidates?.map(candidate => (
+                        <p className={knowledgeStyle.paragraph} key={candidate.id}>
+                          候補: {candidate.label}
+                        </p>
+                      ))}
+                      {anchor.status === 'current' && selectedNode && (
+                        <div className={`pg-link-actions ${linkActions.row}`}>
+                          <Button tone="outline" size="inline" type="button" onClick={() => void linkKnowledge(anchor.id, 'proposed')}>
+                            候補としてリンク
+                          </Button>
+                          <Button
+                            tone="outline"
+                            size="inline"
+                            type="button"
+                            data-ux-control="KNO-02.B"
+                            disabled={selectedNode.status !== 'confirmed'}
+                            onClick={() => void linkKnowledge(anchor.id, 'confirmed')}
+                          >
+                            Knowledgeリンクを確定
+                          </Button>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+        </ActiveEvidence>
+      )}
+    </section>
+  );
+}
