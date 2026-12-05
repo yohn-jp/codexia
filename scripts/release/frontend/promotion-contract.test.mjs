@@ -20,6 +20,8 @@ test('frontend PR producer remains read-only and main promotion requires exact s
   assert.equal(build.permissions['pull-requests'],'read');
   assert.doesNotMatch(JSON.stringify(build),/secrets\./u);
   const preflight=workflow.jobs.preflight;
+  assert.match(preflight.if,/vars\.CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET != ''/u,
+    'production preflight only runs after the protected target is configured');
   const promote=preflight.steps.find(step=>step.run?.includes('scripts/verification/artifacts/frontend.mjs select-promotion'));
   assert.ok(promote);
   assert.equal(promote.env.CODEXIA_VERIFY_RUN_ID,undefined);
