@@ -256,6 +256,7 @@ INSERT INTO codexia_auth.s3_fixture_session VALUES ('fixture-session-1', 'synthe
 -- Minimal stand-ins so the production ownership and privilege script has its fixed targets.
 CREATE TABLE public.codexia_schema_migrations (version text PRIMARY KEY);
 CREATE TABLE public.document_revision (id text PRIMARY KEY);
+CREATE TABLE public.edit_operation (id text PRIMARY KEY);
 CREATE SCHEMA codexia_job_history;
 CREATE SCHEMA codexia_activity;
 CREATE SCHEMA codexia_speaker_state;

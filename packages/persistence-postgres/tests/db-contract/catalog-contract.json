@@ -9503,15 +9503,6 @@
       "kind": "r",
       "grantor": "codexia_owner",
       "grantee": "codexia",
-      "privilege": "DELETE",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "edit_operation",
-      "kind": "r",
-      "grantor": "codexia_owner",
-      "grantee": "codexia",
       "privilege": "INSERT",
       "grantable": false
     },
@@ -9522,15 +9513,6 @@
       "grantor": "codexia_owner",
       "grantee": "codexia",
       "privilege": "SELECT",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "edit_operation",
-      "kind": "r",
-      "grantor": "codexia_owner",
-      "grantee": "codexia",
-      "privilege": "UPDATE",
       "grantable": false
     },
     {

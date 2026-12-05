@@ -224,6 +224,11 @@ SELECT ok(NOT has_table_privilege('codexia', 'public.document_revision', 'UPDATE
   AND NOT has_table_privilege('codexia', 'public.document_revision', 'DELETE')
   AND has_table_privilege('codexia', 'public.document_revision', 'INSERT'),
   'DBV-006 immutable Revisions are INSERT and SELECT only');
+SELECT ok(has_table_privilege('codexia', 'public.edit_operation', 'SELECT')
+  AND has_table_privilege('codexia', 'public.edit_operation', 'INSERT')
+  AND NOT has_table_privilege('codexia', 'public.edit_operation', 'UPDATE')
+  AND NOT has_table_privilege('codexia', 'public.edit_operation', 'DELETE'),
+  'DBV-006 confirmed edit receipts are INSERT and SELECT only for the application login');
 SELECT ok(has_table_privilege('codexia', 'public.codexia_schema_migrations', 'SELECT')
   AND NOT has_table_privilege('codexia', 'public.codexia_schema_migrations', 'INSERT')
   AND NOT has_table_privilege('codexia', 'public.codexia_schema_migrations', 'UPDATE')
