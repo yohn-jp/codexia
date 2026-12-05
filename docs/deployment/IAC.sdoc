@@ -16,7 +16,7 @@ STATEMENT: >>>
 
 初回R4〜R6と先行R8は **VM内の共通配備入口 → Ansible → rootless Podman Quadlet** とする。将来のActionsはAccess Service Auth、Tunnel、pin固定OpenSSHを経て同一入口を起動する。[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 単一Tunnelの管理経路と製品公開の分離] が移行、独立公開ゲート、受入を所有する。pull型Updater、polling timer、署名release channel、独自reverse proxy切替器、第二のwriter制御を設けない。
 
-本番所望状態の正本は [LINK: DOC-DEPLOYMENT-ANSIBLE-PUSH-DEPLOYMENT, Ansible] と[Quadlet](https://github.com/yohn-jp/codexia/blob/main/deploy/quadlet)に置く。共通配備入口は認定済みの不変Full GHCR digestとprovenanceを照合し、rootless host lockの下で適用を直列化する。互換イメージ更新には検証済み暗号化バックアップを要求し、readinessを確認する。PR検証に本番資格を付与しない。
+本番所望状態の正本は [LINK: DOC-DEPLOYMENT-ANSIBLE-PUSH-DEPLOYMENT, Ansible] と[Quadlet](https://github.com/yohn-jp/codexia/tree/main/deploy/quadlet)に置く。共通配備入口は認定済みの不変Full GHCR digestとprovenanceを照合し、rootless host lockの下で適用を直列化する。互換イメージ更新には検証済み暗号化バックアップを要求し、readinessを確認する。PR検証に本番資格を付与しない。
 
 **採用済みIaC境界:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, VM内BootstrapとOpenTofu] が一時Node.js Bootstrap、公式cf認証、Codexia専用Cloudflare資源のOpenTofu/HCL収束、専用PostgreSQL `pg` State、初回ローカルAnsibleを所有する。初回と将来Actionsは同じAnsible Role/Playbookと配備受付を共有し、第二の所望状態を作らない。共有Cloudflare資源と通常Worker Version/ReleaseはOpenTofuの対象外とする。Terraform CLIと旧cfによる直接CRUDは実装の移行後に撤去する。Bootstrapは常駐・独自Release主体にならない。
 
