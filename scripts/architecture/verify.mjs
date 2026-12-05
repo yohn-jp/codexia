@@ -131,7 +131,7 @@ export async function verifyArchitecture(evidenceDirectory, options = {}) {
     const invalidModelDir = join(temp, 'invalid-boundary');
     await mkdir(invalidModelDir);
     // Inject by stable model element ID, not by the display label (which is localized).
-    const boundaryAnchor = /(fastify = container '[^'\n]+' \{\n      #application\n      metadata \{ trustBoundary ')application(' \})/u;
+    const boundaryAnchor = /(fastify = container '[^'\n]+' \{\n      #application\n      metadata \{ trustBoundary ')application('(?: sourceWorkspace '[^'\n]+')? \})/u;
     const injectedModel = modelSource.replace(boundaryAnchor, '$1edge$2');
     assert.notEqual(injectedModel, modelSource, 'Trust boundary failure injection target was not found');
     await writeFile(join(invalidModelDir, 'model.likec4'), injectedModel);
