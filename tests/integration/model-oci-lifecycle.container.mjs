@@ -492,13 +492,14 @@ async function runLifecycle() {
   const bgeModelDirectory = "/models/" + MODEL_IDS.reranker.id + "/" + MODEL_IDS.reranker.revision + "/onnx";
   assert.ok((await fs.readdir(e5ModelDirectory)).length > 0);
   assert.ok((await fs.readdir(bgeModelDirectory)).length > 0);
-  const {createPostgresPersistence, migratePostgresDatabase} = await import("@codexia/persistence-postgres");
+  const {createHostDatabasePool, createPostgresPersistence, migratePostgresDatabase} = await import("@codexia/persistence-postgres");
   failureStage = "fixture-seed";
   const databaseUrl = process.env.CODEXIA_DATABASE_URL;
   assert.ok(databaseUrl, "disposable PostgreSQL URL is required");
   const { projectTitle, files, nlpSettings } = JSON.parse(await readFile(OUTPUT_DIRECTORY + "/fixture.json", "utf8"));
   await migratePostgresDatabase(databaseUrl);
   const persistence = createPostgresPersistence(databaseUrl);
+  const hostDatabase = createHostDatabasePool(databaseUrl);
   const store = new CoreStore({ persistence });
   let server, betterAuth;
   try {
@@ -512,7 +513,7 @@ async function runLifecycle() {
     betterAuth = createBetterAuthRuntime(authConfig);
     await betterAuth.assertRegisteredClients();
     await betterAuth.verifyIntrospectionCredentials();
-    server = await start({ store, persistence, runtime, profile: "full", usageDirectory: "/history", staticDir: "/app/app/dist",
+    server = await start({ store, persistence, hostDatabase, runtime, profile: "full", usageDirectory: "/history", staticDir: "/app/app/dist",
       betterAuth, closeBetterAuthOnShutdown: true, trustProxy: true,
       oauthOwner: {
         issuer: betterAuth.issuer, audience: betterAuth.audience,
@@ -524,6 +525,7 @@ async function runLifecycle() {
     await betterAuth?.pool.end().catch(() => {});
     await runtime.shutdown();
     await persistence.close();
+    await hostDatabase.end();
     throw error;
   }
   const productionRuntime = server.codexia.runtime;
@@ -908,6 +910,7 @@ async function runLifecycle() {
     const measurements = await sampler.stop();
     if (!outcome.resourceMeasurements) outcome.resourceMeasurements = measurements;
     await persistence.close();
+    await hostDatabase.end();
   }
 }
 

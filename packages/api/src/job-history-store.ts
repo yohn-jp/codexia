@@ -381,7 +381,7 @@ export class JobHistoryStore {
   }
 
   private async load(): Promise<void> {
-    const client = this.client!;
+    const client = this.requireClient();
     const jobs = await client.query<JobRow>(`SELECT * FROM codexia_job_history.job`);
     const inbox = await client.query<InboxRow>(`SELECT * FROM codexia_job_history.inbox ORDER BY position`);
     const state: PersistedState = { version: 3, jobs: jobs.rows.map(decodeJobRow), inbox: inbox.rows.map(decodeInboxRow) };
@@ -400,8 +400,13 @@ export class JobHistoryStore {
     });
   }
 
+  private requireClient(): PoolClient {
+    if (!this.client) throw new JobHistoryError('job_history_unavailable', 'Host job history has no open transaction');
+    return this.client;
+  }
+
   private async persist(next: PersistedState): Promise<void> {
-    const client = this.client!;
+    const client = this.requireClient();
     const before = new Map(this.state.jobs.map(entry => [entry.job.id, JSON.stringify(entry)]));
     const keep = next.jobs.map(entry => entry.job.id);
     await client.query(`DELETE FROM codexia_job_history.job WHERE id <> ALL($1::text[])`, [keep]);
@@ -438,7 +443,9 @@ export class JobHistoryStore {
         `INSERT INTO codexia_job_history.inbox
            (id, position, kind, job_id, job_type, title, body, status, read, user_id, project_key, created_at)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
-         ON CONFLICT (id) DO UPDATE SET position=EXCLUDED.position, read=EXCLUDED.read`,
+         ON CONFLICT (id) DO UPDATE SET position=EXCLUDED.position, job_id=EXCLUDED.job_id, job_type=EXCLUDED.job_type,
+           title=EXCLUDED.title, body=EXCLUDED.body, status=EXCLUDED.status, read=EXCLUDED.read, user_id=EXCLUDED.user_id,
+           project_key=EXCLUDED.project_key, created_at=EXCLUDED.created_at`,
         [
           item.id,
           position,
@@ -522,7 +529,6 @@ function decodeInboxRow(row: InboxRow): InboxItem {
     createdAt: row.created_at.toISOString(),
   });
 }
-
 
 function normalizeLifecycle(value: unknown): WorkerJobLifecycle & { projectId: string } {
   if (

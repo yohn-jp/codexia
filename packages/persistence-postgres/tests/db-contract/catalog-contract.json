@@ -9970,6 +9970,10 @@
     {
       "version": "0003-project-workspace.sql",
       "checksum": "6c778405413572953c71e2f2d93193b5e5b981b437e161acdb3c75632df1ff83"
+    },
+    {
+      "version": "0004-job-history.sql",
+      "checksum": "01765898a88cdf4407b3efe5f49864a5af1ebe2af2cb4c2860289110649bf48f"
     }
   ]
 }
