@@ -1,0 +1,45 @@
+import { isPrivatePublishingPath, type ProposalStatus, type RecentActivityInput, type SnapshotId } from '@codexia/contracts';
+import { hasOnlyKeys, httpFailure, isRecord } from './http-support.js';
+
+// Request input validation with no admission or persistence dependencies.
+export function parseRecentActivityInput(value: unknown): RecentActivityInput {
+  if (!isRecord(value) || !hasOnlyKeys(value, new Set(['sceneId', 'sentenceOffset', 'pageIndex', 'deviceType']))) {
+    throw httpFailure(400, 'INVALID_RECENT_ACTIVITY', 'Recent activity input is invalid');
+  }
+  if (
+    typeof value.sceneId !== 'string' ||
+    value.sceneId.length < 1 ||
+    value.sceneId.length > 512 ||
+    Array.from(value.sceneId).some(character => character < ' ' || character === '\x7f') ||
+    (value.sentenceOffset !== null && !Number.isSafeInteger(value.sentenceOffset)) ||
+    (value.deviceType !== 'desktop' && value.deviceType !== 'mobile') ||
+    (value.pageIndex !== undefined &&
+      value.pageIndex !== null &&
+      (!Number.isSafeInteger(value.pageIndex) || (value.pageIndex as number) < 0))
+  ) {
+    throw httpFailure(400, 'INVALID_RECENT_ACTIVITY', 'Recent activity cursor fields are invalid');
+  }
+  return {
+    sceneId: value.sceneId,
+    sentenceOffset: value.sentenceOffset as number | null,
+    ...(value.pageIndex === undefined ? {} : { pageIndex: value.pageIndex as number | null }),
+    deviceType: value.deviceType,
+  };
+}
+
+export function isVisibleProposal(status: ProposalStatus, canReviewPrivateChangeSets: boolean): boolean {
+  return (
+    canReviewPrivateChangeSets ||
+    !status.proposal.operations.some(operation => operation.writes.some(({ path }) => isPrivatePublishingPath(path)))
+  );
+}
+
+export function optionalSnapshot(query: URLSearchParams, selectedProjectId?: string): { pinned?: SnapshotId } {
+  if (query.has('view') || query.has('snapshot')) throw httpFailure(400, 'INVALID_SNAPSHOT', 'Use a PostgreSQL project version');
+  const projectId = selectedProjectId ?? query.get('projectId');
+  const version = query.get('projectVersion');
+  if (version === null) return {};
+  if (!projectId || !/^[1-9][0-9]*$/u.test(version) || !Number.isSafeInteger(Number(version)))
+    throw httpFailure(400, 'INVALID_SNAPSHOT', 'A project ID and positive project version are required');
+  return { pinned: { projectId, projectVersion: Number(version) } };
+}

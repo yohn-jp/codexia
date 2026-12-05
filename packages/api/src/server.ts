@@ -97,6 +97,33 @@ import { generateOpenWorkZip, OPEN_WORK_EXPORT_GENERATE_MS, OPEN_WORK_EXPORT_SEN
 import { handlePersistenceOperation } from './persistence-routes.js';
 import { compareProjectPageKeys, decodeProjectPageCursor, encodeProjectPageCursor } from './project-pagination.js';
 import { RecentActivityStore } from './recent-activity-store.js';
+import {
+  boundedInt,
+  CORS_HEADERS,
+  CORS_METHODS,
+  type HttpFailure,
+  hasOnlyKeys,
+  httpFailure,
+  isHttpFailure,
+  isPostgresRevisionId,
+  isRecord,
+  MCP_CORS_HEADERS,
+  mcpChallenge,
+  normalizeCorsOrigins,
+  POSTGRES_REVISION_ID,
+  queryOf,
+  requestPath,
+  requestProtocol,
+  sameOrigin,
+  sendError,
+  sendJson,
+  serializeParsedJson,
+  setSecurityHeaders,
+  VERSION_PATHS,
+  vary,
+} from './server/http-support.js';
+import { isVisibleProposal, optionalSnapshot, parseRecentActivityInput } from './server/request-input.js';
+import { isPublicReaderPath, serveStatic } from './server/static-assets.js';
 import { createPostgresSpeakerState } from './speaker-state-store.js';
 
 // The installed protocol handler owns these endpoints and their wire schemas.
@@ -131,7 +158,6 @@ const BETTER_AUTH_HTTP_ROUTES = [
 
 const MAX_JSON_BYTES = 12 * 1024 * 1024;
 const MAX_SNAPSHOT_BYTES = 8 * 1024 * 1024;
-const POSTGRES_REVISION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const MAX_SCRATCH_ATTACHMENT_BYTES = 8 * 1024 * 1024;
 const API_DRAIN_TIMEOUT_MS = 5_000;
 const MAX_ACTIVE_DOMAIN_JOBS = 32;
@@ -176,7 +202,6 @@ function hasBase64AlphabetAndPadding(value: string): boolean {
   return true;
 }
 
-const PUBLIC_READER_MODULES = new Set(['story', 'diagnostics', 'nlp', 'semantic', 'speaker', 'assistant', 'publishing', 'mcp']);
 const SOURCE_DOMAIN_JOB_TYPES = new Set(['speaker-eval', 'speaker-retrain', 'aspect-review', 'zukan-proposal', 'summary-refresh']);
 
 export interface ApiServerOptions {
@@ -207,385 +232,6 @@ export interface ApiServerOptions {
   /** Trusted profile composition; loaders remain lazy until their module is activated. */
   runtimeOptions?: Omit<ModuleRuntimeOptions, 'cacheDirectory'> & { cacheDirectory?: string };
   profile?: string;
-}
-
-interface HttpFailure {
-  status: number;
-  code: string;
-  message: string;
-}
-
-function httpFailure(status: number, code: string, message: string): HttpFailure {
-  return { status, code, message };
-}
-
-function mcpChallenge(metadataUrl: string, requiredScope?: string): string {
-  return `Bearer ${[
-    ...(requiredScope ? ['error="insufficient_scope"'] : []),
-    `resource_metadata="${metadataUrl}"`,
-    `scope="${requiredScope ?? OAUTH_MCP_SCOPES.join(' ')}"`,
-  ].join(', ')}`;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function requestPath(request: IncomingMessage): string {
-  return new URL(request.url ?? '/', 'http://localhost').pathname;
-}
-
-function requestProtocol(request: IncomingMessage, trustProxy: boolean): 'http:' | 'https:' {
-  if (trustProxy) {
-    const forwarded = request.headers['x-forwarded-proto'];
-    const first = Array.isArray(forwarded) ? forwarded[0] : forwarded?.split(',', 1)[0]?.trim();
-    if (first === 'https') return 'https:';
-  }
-  return (request.socket as typeof request.socket & { encrypted?: boolean }).encrypted ? 'https:' : 'http:';
-}
-
-function sameOrigin(request: IncomingMessage, trustProxy: boolean): boolean {
-  const origin = request.headers.origin;
-  const host = request.headers.host;
-  if (typeof origin !== 'string' || typeof host !== 'string') return false;
-  try {
-    const parsed = new URL(origin);
-    const target = new URL(`${requestProtocol(request, trustProxy)}//${host}`);
-    return parsed.origin === target.origin && parsed.pathname === '/' && !parsed.search && !parsed.hash;
-  } catch {
-    return false;
-  }
-}
-
-const CORS_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']);
-const VERSION_PATHS = ['/api/version', '/api/browser/version'];
-const CORS_HEADERS = new Map([
-  ['authorization', 'Authorization'],
-  ['content-type', 'Content-Type'],
-  ['idempotency-key', 'Idempotency-Key'],
-  ['x-client-id', 'X-Client-Id'],
-  ['x-codexia-recent-activity-order', 'X-Codexia-Recent-Activity-Order'],
-  ['prefer', 'Prefer'],
-]);
-const MCP_CORS_HEADERS = new Map([
-  ['mcp-protocol-version', 'MCP-Protocol-Version'],
-  ['mcp-method', 'Mcp-Method'],
-  ['mcp-name', 'Mcp-Name'],
-]);
-
-function normalizeCorsOrigins(origins: readonly string[] | undefined): ReadonlySet<string> {
-  const normalized = new Set<string>();
-  for (const origin of origins ?? []) {
-    let parsed: URL;
-    try {
-      parsed = new URL(origin);
-    } catch {
-      throw new Error('CORS origins must be exact normalized HTTPS origins');
-    }
-    if (
-      parsed.protocol !== 'https:' ||
-      parsed.origin !== origin ||
-      parsed.hostname.includes('*') ||
-      parsed.username ||
-      parsed.password ||
-      parsed.pathname !== '/' ||
-      parsed.search ||
-      parsed.hash ||
-      normalized.has(origin)
-    ) {
-      throw new Error('CORS origins must be unique exact normalized HTTPS origins');
-    }
-    normalized.add(origin);
-  }
-  return normalized;
-}
-
-function vary(response: ServerResponse, value: string): void {
-  const current = response.getHeader('Vary');
-  const values = new Set(
-    (Array.isArray(current) ? current.join(',') : String(current ?? ''))
-      .split(',')
-      .map(item => item.trim())
-      .filter(Boolean),
-  );
-  values.add(value);
-  response.setHeader('Vary', [...values].join(', '));
-}
-
-function setSecurityHeaders(response: ServerResponse, styleNonce: string): void {
-  response.setHeader('X-Content-Type-Options', 'nosniff');
-  response.setHeader('Referrer-Policy', 'same-origin');
-  response.setHeader('X-Frame-Options', 'DENY');
-  response.setHeader(
-    'Content-Security-Policy',
-    `default-src 'self'; style-src 'self' 'nonce-${styleNonce}'; style-src-attr 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`,
-  );
-  response.setHeader('Cache-Control', 'no-store');
-}
-
-function sendJson(response: ServerResponse, status: number, value: unknown): void {
-  response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
-  response.end(JSON.stringify(value));
-}
-
-function serializeParsedJson(value: unknown): string {
-  const serialized = JSON.stringify(value);
-  if (typeof serialized !== 'string') throw httpFailure(400, 'INVALID_JSON', 'Request body must be a JSON value');
-  return serialized;
-}
-
-function isHttpFailure(error: unknown): error is HttpFailure {
-  return isRecord(error) && typeof error.status === 'number' && typeof error.code === 'string' && typeof error.message === 'string';
-}
-
-function sendError(response: ServerResponse, error: unknown): void {
-  if (isHttpFailure(error)) {
-    sendJson(response, error.status, { error: error.message, code: error.code });
-    return;
-  }
-  console.error('Unhandled Codexia API error', error);
-  sendJson(response, 500, { error: 'Internal server error', code: 'INTERNAL_ERROR' });
-}
-
-function isPostgresRevisionId(value: unknown): value is string {
-  return typeof value === 'string' && POSTGRES_REVISION_ID.test(value);
-}
-
-function isPublicReaderPath(pathname: string): boolean {
-  const parts = pathname.split('/');
-  if (
-    parts.length !== 5 ||
-    parts[0] !== '' ||
-    parts[1] !== 'r' ||
-    !POSTGRES_REVISION_ID.test(parts[3] ?? '') ||
-    !/^[A-Za-z0-9._~-]{1,128}$/u.test(parts[4] ?? '')
-  )
-    return false;
-  let moduleId: string;
-  try {
-    moduleId = decodeURIComponent(parts[2] ?? '');
-  } catch {
-    return false;
-  }
-  return PUBLIC_READER_MODULES.has(moduleId);
-}
-
-function manifestAssetFile(value: unknown, extension: '.js' | '.css'): value is string {
-  if (typeof value !== 'string' || extname(value).toLowerCase() !== extension) return false;
-  if (value === (extension === '.js' ? 'main.js' : 'styles.css')) return true;
-  return /^assets\/[A-Za-z0-9._-]{1,180}$/u.test(value);
-}
-
-async function staticAliasTarget(
-  staticDir: string,
-  ui: string | undefined,
-  kind: 'script' | 'stylesheet',
-  fallback: string,
-): Promise<string> {
-  const uiRoot = resolve(staticDir, ...(ui ? [ui] : []));
-  let manifestBytes: Buffer;
-  try {
-    manifestBytes = await readFile(resolve(uiRoot, '.vite', 'manifest.json'));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return resolve(staticDir, fallback);
-    throw error;
-  }
-  const manifest: unknown = JSON.parse(manifestBytes.toString('utf8'));
-  if (!isRecord(manifest) || !isRecord(manifest['index.html'])) return resolve(staticDir, fallback);
-  const entry = manifest['index.html'];
-  let candidate: unknown;
-  if (kind === 'script') {
-    candidate = entry.file;
-  } else {
-    candidate = Array.isArray(entry.css) ? entry.css.find(file => manifestAssetFile(file, '.css')) : undefined;
-    if (!candidate && isRecord(manifest['style.css'])) candidate = manifest['style.css'].file;
-  }
-  const extension = kind === 'script' ? '.js' : '.css';
-  if (!manifestAssetFile(candidate, extension)) return resolve(staticDir, fallback);
-  return resolve(uiRoot, candidate);
-}
-
-function isContentHashedAssetPath(pathname: string): boolean {
-  return (
-    /^\/(?:desktop\/)?assets\/[A-Za-z0-9._-]+-[A-Za-z0-9_-]{8}\.(?:js|css)$/u.test(pathname) ||
-    /^\/oauth\/assets\/[A-Za-z0-9._-]+-[A-Za-z0-9_-]{8}\.(?:js|css|svg)$/u.test(pathname)
-  );
-}
-
-async function serveStatic(request: IncomingMessage, response: ServerResponse, staticDir: string, styleNonce: string): Promise<boolean> {
-  if (request.method !== 'GET' && request.method !== 'HEAD') return false;
-  const path = requestPath(request);
-  const publicReaderPath = isPublicReaderPath(path);
-  const files: Record<string, { filename: string; contentType: string }> = {
-    '/': { filename: 'index.html', contentType: 'text/html; charset=utf-8' },
-    '/oauth/login': { filename: 'oauth/oauth-login.html', contentType: 'text/html; charset=utf-8' },
-    '/oauth/consent': { filename: 'oauth/oauth-consent.html', contentType: 'text/html; charset=utf-8' },
-    '/main.js': { filename: 'main.js', contentType: 'text/javascript; charset=utf-8' },
-    '/api.js': { filename: 'api.js', contentType: 'text/javascript; charset=utf-8' },
-    '/drafts.js': { filename: 'drafts.js', contentType: 'text/javascript; charset=utf-8' },
-    '/styles.css': { filename: 'styles.css', contentType: 'text/css; charset=utf-8' },
-  };
-  const uiMatch = /^\/(desktop)(?:\/(.*))?$/u.exec(path);
-  const ui = uiMatch?.[1];
-  const uiPath = uiMatch?.[2] ?? '';
-  const uiEntry =
-    ui &&
-    /^(?:(?:|library|writing|reading|inspection|review|tools|settings)\/?|projects\/(?!\.{1,2}(?:\/|$))[^/\\]+(?:\/scenes\/(?!\.{1,2}(?:\/|$))[^/\\]+)?\/?)$/u.test(
-      uiPath,
-    );
-  let file = files[path] ?? (publicReaderPath ? files['/'] : undefined);
-  if (uiEntry) file = { filename: `${ui}/index.html`, contentType: 'text/html; charset=utf-8' };
-  if (ui && /^(?:main\.js|styles\.css)$/u.test(uiPath)) {
-    file = {
-      filename: `${ui}/${uiPath}`,
-      contentType: uiPath.endsWith('.js') ? 'text/javascript; charset=utf-8' : 'text/css; charset=utf-8',
-    };
-  }
-  const oauthAssetRequest = !ui && path.startsWith('/oauth/assets/');
-  const assetPrefix = ui ? `/${ui}/assets/` : oauthAssetRequest ? '/oauth/assets/' : '/assets/';
-  const staticAssetsDirectory = resolve(staticDir, ...(ui ? [ui] : oauthAssetRequest ? ['oauth'] : []), 'assets');
-  if (!file && path.startsWith(assetPrefix)) {
-    const name = path.slice(assetPrefix.length);
-    if (!name || name.includes('/') || name.includes('\\') || name === '.' || name === '..') return false;
-    const extension = extname(name).toLowerCase();
-    const contentTypes: Record<string, string> = {
-      '.js': 'text/javascript; charset=utf-8',
-      '.css': 'text/css; charset=utf-8',
-      '.svg': 'image/svg+xml',
-      '.png': 'image/png',
-      '.jpg': 'image/jpeg',
-      '.jpeg': 'image/jpeg',
-      '.webp': 'image/webp',
-      '.avif': 'image/avif',
-      '.gif': 'image/gif',
-      '.woff': 'font/woff',
-      '.woff2': 'font/woff2',
-      '.ttf': 'font/ttf',
-      '.otf': 'font/otf',
-      '.ico': 'image/x-icon',
-    };
-    if (!contentTypes[extension] || !/^[A-Za-z0-9._-]{1,180}$/u.test(name)) return false;
-    file = { filename: resolve(staticAssetsDirectory, name), contentType: contentTypes[extension] };
-  }
-  if (!file) return false;
-  try {
-    if (file.filename === 'main.js' || (ui && file.filename === `${ui}/main.js`)) {
-      file = { ...file, filename: await staticAliasTarget(staticDir, ui, 'script', file.filename) };
-    } else if (file.filename === 'styles.css' || (ui && file.filename === `${ui}/styles.css`)) {
-      file = { ...file, filename: await staticAliasTarget(staticDir, ui, 'stylesheet', file.filename) };
-    }
-    const target = file.filename.startsWith(sep) ? file.filename : resolve(staticDir, file.filename);
-    const root = await realpath(staticDir);
-    const assetsDirectory =
-      path.startsWith(assetPrefix) || target.startsWith(`${staticAssetsDirectory}${sep}`) ? staticAssetsDirectory : undefined;
-    if (path.startsWith('/oauth/') && (await lstat(resolve(staticDir, 'oauth'))).isSymbolicLink()) {
-      sendJson(response, 404, { error: 'Page not found', code: 'NOT_FOUND' });
-      return true;
-    }
-    if (ui && (await lstat(resolve(staticDir, ui))).isSymbolicLink()) {
-      sendJson(response, 404, { error: 'Page not found', code: 'NOT_FOUND' });
-      return true;
-    }
-    if (assetsDirectory && (await lstat(assetsDirectory)).isSymbolicLink()) {
-      sendJson(response, 404, { error: 'Page not found', code: 'NOT_FOUND' });
-      return true;
-    }
-    const originalStat = await lstat(target);
-    if (!originalStat.isFile() || originalStat.isSymbolicLink()) {
-      sendJson(response, 404, { error: 'Page not found', code: 'NOT_FOUND' });
-      return true;
-    }
-    const resolvedTarget = await realpath(target);
-    if (resolvedTarget !== root && !resolvedTarget.startsWith(`${root}${sep}`)) {
-      sendJson(response, 404, { error: 'Page not found', code: 'NOT_FOUND' });
-      return true;
-    }
-    const original = await readFile(resolvedTarget);
-    const content = file.contentType.startsWith('text/html')
-      ? Buffer.from(original.toString('utf8').replaceAll('__CODEXIA_STYLE_NONCE__', styleNonce))
-      : original;
-    if (uiEntry) {
-      const policy = response.getHeader('Content-Security-Policy');
-      response.setHeader('Content-Security-Policy', `${policy}; img-src 'self' data:`);
-    }
-    if (publicReaderPath) {
-      response.setHeader('Referrer-Policy', 'no-referrer');
-      response.setHeader('X-Robots-Tag', 'noindex, nofollow');
-    }
-    response.writeHead(200, {
-      'Content-Type': file.contentType,
-      'Content-Length': content.length,
-      'Cache-Control': isContentHashedAssetPath(path) ? 'public, max-age=31536000, immutable' : 'no-store',
-    });
-    response.end(request.method === 'HEAD' ? undefined : content);
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if ((path.startsWith(assetPrefix) || path.startsWith('/oauth/assets/')) && (code === 'ENOENT' || code === 'ENOTDIR')) {
-      sendJson(response, 404, { error: 'Page not found', code: 'NOT_FOUND' });
-    } else {
-      sendJson(response, 503, { error: 'Writing application is not built', code: 'APP_NOT_BUILT' });
-    }
-  }
-  return true;
-}
-
-function queryOf(request: IncomingMessage): URLSearchParams {
-  return new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`).searchParams;
-}
-
-function parseRecentActivityInput(value: unknown): RecentActivityInput {
-  if (!isRecord(value) || !hasOnlyKeys(value, new Set(['sceneId', 'sentenceOffset', 'pageIndex', 'deviceType']))) {
-    throw httpFailure(400, 'INVALID_RECENT_ACTIVITY', 'Recent activity input is invalid');
-  }
-  if (
-    typeof value.sceneId !== 'string' ||
-    value.sceneId.length < 1 ||
-    value.sceneId.length > 512 ||
-    Array.from(value.sceneId).some(character => character < ' ' || character === '\x7f') ||
-    (value.sentenceOffset !== null && !Number.isSafeInteger(value.sentenceOffset)) ||
-    (value.deviceType !== 'desktop' && value.deviceType !== 'mobile') ||
-    (value.pageIndex !== undefined &&
-      value.pageIndex !== null &&
-      (!Number.isSafeInteger(value.pageIndex) || (value.pageIndex as number) < 0))
-  ) {
-    throw httpFailure(400, 'INVALID_RECENT_ACTIVITY', 'Recent activity cursor fields are invalid');
-  }
-  return {
-    sceneId: value.sceneId,
-    sentenceOffset: value.sentenceOffset as number | null,
-    ...(value.pageIndex === undefined ? {} : { pageIndex: value.pageIndex as number | null }),
-    deviceType: value.deviceType,
-  };
-}
-
-function hasOnlyKeys(value: Record<string, unknown>, allowed: ReadonlySet<string>): boolean {
-  return Reflect.ownKeys(value).every(key => typeof key === 'string' && allowed.has(key));
-}
-
-function isVisibleProposal(status: ProposalStatus, canReviewPrivateChangeSets: boolean): boolean {
-  return (
-    canReviewPrivateChangeSets ||
-    !status.proposal.operations.some(operation => operation.writes.some(({ path }) => isPrivatePublishingPath(path)))
-  );
-}
-
-function optionalSnapshot(query: URLSearchParams, selectedProjectId?: string): { pinned?: SnapshotId } {
-  if (query.has('view') || query.has('snapshot')) throw httpFailure(400, 'INVALID_SNAPSHOT', 'Use a PostgreSQL project version');
-  const projectId = selectedProjectId ?? query.get('projectId');
-  const version = query.get('projectVersion');
-  if (version === null) return {};
-  if (!projectId || !/^[1-9][0-9]*$/u.test(version) || !Number.isSafeInteger(Number(version)))
-    throw httpFailure(400, 'INVALID_SNAPSHOT', 'A project ID and positive project version are required');
-  return { pinned: { projectId, projectVersion: Number(version) } };
-}
-
-function boundedInt(value: string | null, fallback: number, min: number, max: number): number {
-  if (value === null || value === '') return fallback;
-  if (!/^\d+$/u.test(value)) throw httpFailure(400, 'INVALID_LIMIT', 'Limit must be a positive integer');
-  const parsed = Number(value);
-  if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max)
-    throw httpFailure(400, 'INVALID_LIMIT', `Limit must be from ${min} to ${max}`);
-  return parsed;
 }
 
 type CoreStoreApi = CoreStore;
