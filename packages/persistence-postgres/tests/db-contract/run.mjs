@@ -756,7 +756,23 @@ async function main() {
       return;
     }
     const reviewedCatalog = JSON.parse(await readFile(catalogPath, 'utf8'));
-    assertCatalogMatches(reviewedCatalog, installedCatalog);
+    try {
+      assertCatalogMatches(reviewedCatalog, installedCatalog);
+    } catch (error) {
+      // The gate stays exact; only the failure report names which reviewed rows differ so the
+      // physical contract can be regenerated and reviewed on the pinned PostgreSQL major.
+      for (const [section, rows] of Object.entries(installedCatalog)) {
+        const reviewed = reviewedCatalog[section] ?? [];
+        const differing = rows.map((row, index) => [reviewed[index], row]).filter(([a, b]) => JSON.stringify(a) !== JSON.stringify(b));
+        if (differing.length > 0 || reviewed.length !== rows.length) {
+          console.error(
+            `catalog drift ${section}: reviewed=${reviewed.length} installed=${rows.length} differing=${differing.length} ` +
+              JSON.stringify(differing.slice(0, 2).map(([a, b]) => ({ reviewed: a?.name ?? a, installed: b?.name ?? b }))),
+          );
+        }
+      }
+      throw error;
+    }
     stage = 'migration and schema drift rejection';
     const drift = await assertDriftDetected({ adminPool, port, postgresPassword, applicationPassword, expected: reviewedCatalog });
     stage = 'pgTAP physical acceptance';
