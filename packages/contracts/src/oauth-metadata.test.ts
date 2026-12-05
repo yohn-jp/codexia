@@ -14,15 +14,17 @@ test('protected-resource metadata URL follows RFC 9728 path construction for an 
 });
 
 test('[TEST-EXT-002-001] public metadata publishes only the standalone MCP scope ceiling', async () => {
+  const resource = 'https://api.codexia.example';
+  const authorizationServer = 'https://identity.codexia.example:443/auth';
   const response = createMcpProtectedResourceMetadataResponse({
-    resource: 'https://api.codexia.example/api',
-    authorizationServer: 'https://identity.codexia.example/auth',
+    resource,
+    authorizationServer,
   });
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-type') ?? '', /application\/json/u);
   assert.deepEqual(await response.json(), {
-    resource: 'https://api.codexia.example/api',
-    authorization_servers: ['https://identity.codexia.example/auth'],
+    resource,
+    authorization_servers: [authorizationServer],
     scopes_supported: ['mcp:read', 'mcp:compute', 'mcp:propose'],
     bearer_methods_supported: ['header'],
   });
@@ -31,6 +33,9 @@ test('[TEST-EXT-002-001] public metadata publishes only the standalone MCP scope
 test('metadata rejects insecure and ambiguous identifiers', () => {
   assert.throws(() => protectedResourceMetadataUrl('http://api.codexia.example/api'), /HTTPS/u);
   assert.throws(() => protectedResourceMetadataUrl('https://api.codexia.example/api?tenant=x'), /query/u);
+  assert.throws(() => protectedResourceMetadataUrl('https://api.codexia.example/api?'), /query/u);
+  assert.throws(() => protectedResourceMetadataUrl('https://api.codexia.example/api#'), /fragment/u);
+  assert.throws(() => protectedResourceMetadataUrl(' https://api.codexia.example/api'), /absolute HTTPS URL/u);
   assert.throws(
     () =>
       buildMcpProtectedResourceMetadata({
