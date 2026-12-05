@@ -1,3 +1,20 @@
+import { createHash, randomUUID } from 'node:crypto';
+import {
+  type ActionResult,
+  type ChangeOperation,
+  type ChangeProposal,
+  type FileRevision,
+  type ModuleAction,
+  type ModuleActionContext,
+  type ModuleContext,
+  nextOrderKey,
+  type ProposalStatus,
+  type SnapshotId,
+  snapshotKey,
+  snapshotScopeRevision,
+  type ValueSchema,
+} from '@codexia/contracts';
+import YAML from 'yaml';
 import {
   seriesBindingDelete,
   seriesBindingGet,
@@ -8,72 +25,54 @@ import {
   seriesList,
   seriesOverlay,
   seriesUpdate,
-} from "./actions/series.js";
-import { assertSourceRevision, requestedOperationId, slugifyHint, stringValue } from "./actions/support.js";
-import { createHash, randomUUID } from "node:crypto";
-import YAML from "yaml";
-import {
-  nextOrderKey,
-  snapshotScopeRevision,
-  type ActionResult,
-  type ChangeProposal,
-  type ChangeOperation,
-  type FileRevision,
-  type ModuleAction,
-  type ModuleActionContext,
-  type ModuleContext,
-  type ProposalStatus,
-  type SnapshotId,
-  type ValueSchema,
-  snapshotKey,
-} from "@codexia/contracts";
+} from './actions/series.js';
+import { assertSourceRevision, requestedOperationId, slugifyHint, stringValue } from './actions/support.js';
+import { buildStoryContextPackage } from './domain/context.js';
 import {
   analyzeThreadLifecycles,
   buildLocationMap,
-  buildStoryCooccurrence,
+  buildMentionDictionary,
   buildSceneContext,
   buildSceneLocationInfos,
   buildSceneTimelineEntries,
+  buildStoryCooccurrence,
   collectSceneTextInputs,
   computeThreadForgetRisks,
   diffReaderAndCharacterKnowledge,
   extractReaderDisclosures,
   findMentions,
-  buildMentionDictionary,
   getBacklinks,
   getEntityAppearances,
   getEntityStateHistory,
-  getWorldStateAtScene,
   getGraphData,
   getThreadStatus,
   getThreadsOverview,
   getVolumeTree,
+  getWorldStateAtScene,
   listByType,
   listRuleStateEvents,
   mergeSeriesOverlay,
   type SceneTextForDisclosure,
   type StoryEntity,
   type StoryEntityType,
-} from "./domain/index.js";
-import { readStorySnapshot, type LoadedStorySnapshot } from "./snapshot.js";
-import { nativeKnowledge } from "./domain/nativeKnowledge.js";
-import { buildStoryContextPackage } from "./domain/context.js";
-import { parseWorldTime, temporalScene } from "./domain/temporal.js";
-import type { SceneStateEvent } from "./domain/worldState.js";
-import { narrativeFindings, applyNarrativeDecisions, narrativeSourceFingerprint, type NarrativeDecision, type NarrativeDisposition, type NarrativeFinding } from "./domain/narrativeReview.js";
-import { appendProposedTextToNotes, collectNotesPlainTexts, normalizeNotes } from "./notes.js";
-import { buildNarrativeChangeProposal, identifyNarrativeChangeSet } from "./narrativeChangeSet.js";
+} from './domain/index.js';
 import {
-  buildOperation,
-  isRecord,
-  parseRecord,
-  readTextFile,
-  stableJson,
-  type ObjectValue,
-  type ProposedWrite,
-} from "./operations.js";
+  applyNarrativeDecisions,
+  type NarrativeDecision,
+  type NarrativeDisposition,
+  type NarrativeFinding,
+  narrativeFindings,
+  narrativeSourceFingerprint,
+} from './domain/narrativeReview.js';
+import { nativeKnowledge } from './domain/nativeKnowledge.js';
+import { parseWorldTime, temporalScene } from './domain/temporal.js';
+import type { SceneStateEvent } from './domain/worldState.js';
+import { buildNarrativeChangeProposal, identifyNarrativeChangeSet } from './narrativeChangeSet.js';
+import { appendProposedTextToNotes, collectNotesPlainTexts, normalizeNotes } from './notes.js';
+import { buildOperation, isRecord, type ObjectValue, type ProposedWrite, parseRecord, readTextFile, stableJson } from './operations.js';
+import { type LoadedStorySnapshot, readStorySnapshot } from './snapshot.js';
 
-const STORY_STATE_ROOT = "meta/scriptorium/modules/story";
+const STORY_STATE_ROOT = 'meta/scriptorium/modules/story';
 const SERIES_SETTINGS_PATH = `${STORY_STATE_ROOT}/v1/series.json`;
 const STATE_PROPOSALS_PATH = `${STORY_STATE_ROOT}/state-proposals.jsonl`;
 const ZUKAN_SUGGESTIONS_PATH = `${STORY_STATE_ROOT}/zukan-suggestions.jsonl`;
@@ -82,17 +81,40 @@ const SCENARIO_PATH = `${STORY_STATE_ROOT}/v1/scenarios.json`;
 
 const SAFE_ID = /^[A-Za-z0-9_-]+$/;
 const ENTITY_TYPES = new Set<StoryEntityType>([
-  "character", "location", "item", "faction", "event", "thread", "scene", "chapter",
-  "volume", "arc", "lore", "dialogue_sketch",
+  'character',
+  'location',
+  'item',
+  'faction',
+  'event',
+  'thread',
+  'scene',
+  'chapter',
+  'volume',
+  'arc',
+  'lore',
+  'dialogue_sketch',
 ]);
 const ID_PREFIX: Partial<Record<StoryEntityType, string>> = {
-  character: "char-", location: "loc-", item: "item-", faction: "faction-", lore: "lore-",
-  scene: "sc-", chapter: "ch-", volume: "vol-", arc: "arc-", thread: "thread-", event: "event-",
-  dialogue_sketch: "ds-",
+  character: 'char-',
+  location: 'loc-',
+  item: 'item-',
+  faction: 'faction-',
+  lore: 'lore-',
+  scene: 'sc-',
+  chapter: 'ch-',
+  volume: 'vol-',
+  arc: 'arc-',
+  thread: 'thread-',
+  event: 'event-',
+  dialogue_sketch: 'ds-',
 };
 
 type MaybeStoryTokenizer = {
-  analyze(text: string, snapshot: SnapshotId, signal: AbortSignal): Promise<{
+  analyze(
+    text: string,
+    snapshot: SnapshotId,
+    signal: AbortSignal,
+  ): Promise<{
     tokens: Array<{ surface: string; pos: string; posDetail?: string[]; start: number; end: number }>;
   }>;
 };
@@ -101,7 +123,7 @@ type StoredStateProposal = {
   scene_id: string;
   event_json: string;
   manuscript_hash: string;
-  status: "proposed" | "stale" | "approved" | "rejected" | string;
+  status: 'proposed' | 'stale' | 'approved' | 'rejected' | string;
   conflict_event_ids_json: string;
   duplicate_of_proposal_id: string | null;
   history_json: string;
@@ -126,12 +148,12 @@ type StoredZukanSuggestion = ObjectValue & {
   blockPath: string;
   proposedText: string;
   evidence: Array<{ quote: string; sceneId?: string }>;
-  status: "pending" | "approved" | "rejected" | "stale";
-  source: "manuscript" | "sandbox";
-  kind: "fact" | "dynamic" | "habit" | null;
+  status: 'pending' | 'approved' | 'rejected' | 'stale';
+  source: 'manuscript' | 'sandbox';
+  kind: 'fact' | 'dynamic' | 'habit' | null;
   sourceSessionId: string | null;
   sourceTurnRange: { start: number; end: number } | null;
-  confidence: "high" | "low" | "none" | null;
+  confidence: 'high' | 'low' | 'none' | null;
   createdAt: string;
   updatedAt: string;
   sourceHash?: string;
@@ -141,13 +163,19 @@ type StoryCapabilityContext = ModuleContext & {
   acquireCapability<T>(id: string): Promise<{ value: T; release(): Promise<void> }>;
 };
 
-const passThrough: ValueSchema = { parse(value) { return value; } };
-const ACTION_PROPOSALS = Symbol("story-action-proposals");
+const passThrough: ValueSchema = {
+  parse(value) {
+    return value;
+  },
+};
+const ACTION_PROPOSALS = Symbol('story-action-proposals');
 function withActionProposal<T>(value: T, proposal: ChangeProposal): T & { [ACTION_PROPOSALS]?: ChangeProposal[] } {
   return Object.assign(value as object, { [ACTION_PROPOSALS]: [proposal] }) as T & { [ACTION_PROPOSALS]?: ChangeProposal[] };
 }
 const objectSchema: ValueSchema<ObjectValue> = {
-  parse(value) { return parseRecord(value); },
+  parse(value) {
+    return parseRecord(value);
+  },
 };
 function fieldSchema(required: string[] = [], optionalStrings: string[] = []): ValueSchema<ObjectValue> {
   return {
@@ -157,7 +185,7 @@ function fieldSchema(required: string[] = [], optionalStrings: string[] = []): V
         if (!(key in input)) throw new TypeError(`Missing required field: ${key}`);
       }
       for (const key of optionalStrings) {
-        if (input[key] !== undefined && typeof input[key] !== "string") throw new TypeError(`${key} must be a string`);
+        if (input[key] !== undefined && typeof input[key] !== 'string') throw new TypeError(`${key} must be a string`);
       }
       return input;
     },
@@ -175,9 +203,12 @@ function arraySchema(requiredKey: string): ValueSchema<ObjectValue> {
 
 function failure(context: ModuleActionContext, error: unknown): ActionResult {
   const cause = error instanceof Error ? error : new Error(String(error));
-  const code = typeof (error as { code?: unknown } | null)?.code === "string"
-    ? String((error as { code: string }).code)
-    : cause instanceof TypeError ? "invalid_input" : "story_action_failed";
+  const code =
+    typeof (error as { code?: unknown } | null)?.code === 'string'
+      ? String((error as { code: string }).code)
+      : cause instanceof TypeError
+        ? 'invalid_input'
+        : 'story_action_failed';
   return {
     ok: false,
     snapshot: context.reader.snapshot,
@@ -187,7 +218,7 @@ function failure(context: ModuleActionContext, error: unknown): ActionResult {
 
 function action(
   id: string,
-  effect: ModuleAction["effect"],
+  effect: ModuleAction['effect'],
   inputSchema: ValueSchema = objectSchema,
   handler: (input: ObjectValue, context: ModuleActionContext) => Promise<unknown>,
 ): ModuleAction {
@@ -198,9 +229,9 @@ function action(
     outputSchema: passThrough,
     async invoke(value, context) {
       try {
-        if (context.signal.aborted) throw context.signal.reason ?? new Error("Action cancelled");
+        if (context.signal.aborted) throw context.signal.reason ?? new Error('Action cancelled');
         const input = inputSchema.parse(value) as ObjectValue;
-        const proposals: NonNullable<Extract<ActionResult, { ok: true }>["proposals"]> = [];
+        const proposals: NonNullable<Extract<ActionResult, { ok: true }>['proposals']> = [];
         const actionContext: ModuleActionContext = {
           ...context,
           async propose(operations, evidence, proposalId) {
@@ -209,16 +240,16 @@ function action(
             return proposal;
           },
         };
-        const returned = await handler(input, actionContext) as unknown;
+        const returned = (await handler(input, actionContext)) as unknown;
         let data = returned;
-        if (returned && typeof returned === "object" && ACTION_PROPOSALS in returned) {
+        if (returned && typeof returned === 'object' && ACTION_PROPOSALS in returned) {
           const result = returned as { [ACTION_PROPOSALS]?: ChangeProposal[] };
           proposals.push(...(result[ACTION_PROPOSALS] ?? []));
           const clean = { ...(returned as Record<string, unknown>) };
           delete (clean as Record<PropertyKey, unknown>)[ACTION_PROPOSALS];
           data = clean;
         }
-        if (context.signal.aborted) throw context.signal.reason ?? new Error("Action cancelled");
+        if (context.signal.aborted) throw context.signal.reason ?? new Error('Action cancelled');
         return { ok: true, snapshot: context.reader.snapshot, data, ...(proposals.length ? { proposals } : {}) };
       } catch (error) {
         return failure(context, error);
@@ -229,7 +260,8 @@ function action(
 
 function recordFromParsedLine(line: string): StoredStateProposal {
   const value = JSON.parse(line) as unknown;
-  if (!isRecord(value) || typeof value.id !== "string") throw new TypeError("Story state proposal JSONL contains a row without a stable id");
+  if (!isRecord(value) || typeof value.id !== 'string')
+    throw new TypeError('Story state proposal JSONL contains a row without a stable id');
   return value as StoredStateProposal;
 }
 
@@ -238,15 +270,21 @@ async function readStateProposals(context: ModuleActionContext): Promise<{
   revision: string | null;
 }> {
   const file = await readTextFile(context.reader, STATE_PROPOSALS_PATH);
-  const rows = file.content.split(/\r?\n/).filter((line) => line.trim()).map(recordFromParsedLine);
-  if (new Set(rows.map((row) => row.id)).size !== rows.length) throw new TypeError("Story state proposal IDs are duplicated");
+  const rows = file.content
+    .split(/\r?\n/)
+    .filter(line => line.trim())
+    .map(recordFromParsedLine);
+  if (new Set(rows.map(row => row.id)).size !== rows.length) throw new TypeError('Story state proposal IDs are duplicated');
   return { rows, revision: file.revision };
 }
 
 function parseOptionalJson(value: unknown, label: string): unknown {
-  if (typeof value !== "string") return value;
-  try { return JSON.parse(value) as unknown; }
-  catch { throw new TypeError(`${label} contains malformed JSON`); }
+  if (typeof value !== 'string') return value;
+  try {
+    return JSON.parse(value) as unknown;
+  } catch {
+    throw new TypeError(`${label} contains malformed JSON`);
+  }
 }
 
 function normalizeZukanSuggestion(value: ObjectValue): StoredZukanSuggestion {
@@ -254,45 +292,77 @@ function normalizeZukanSuggestion(value: ObjectValue): StoredZukanSuggestion {
   const entityId = value.entityId ?? value.entity_id;
   const blockPath = value.blockPath ?? value.block_path;
   const proposedText = value.proposedText ?? value.proposed_text;
-  const evidenceValue = parseOptionalJson(value.evidence ?? value.evidence_json, "Zukan evidence");
-  const evidence = Array.isArray(evidenceValue) && evidenceValue.every((item) =>
-    isRecord(item) && typeof item.quote === "string" && item.quote.length > 0 &&
-    (item.sceneId === undefined || typeof item.sceneId === "string"),
-  ) ? evidenceValue as StoredZukanSuggestion["evidence"] : null;
+  const evidenceValue = parseOptionalJson(value.evidence ?? value.evidence_json, 'Zukan evidence');
+  const evidence =
+    Array.isArray(evidenceValue) &&
+    evidenceValue.every(
+      item =>
+        isRecord(item) &&
+        typeof item.quote === 'string' &&
+        item.quote.length > 0 &&
+        (item.sceneId === undefined || typeof item.sceneId === 'string'),
+    )
+      ? (evidenceValue as StoredZukanSuggestion['evidence'])
+      : null;
   const status = value.status;
   const source = value.source;
   const kind = value.kind ?? null;
   const sourceSessionId = value.sourceSessionId ?? value.source_session_id ?? null;
-  const turnRangeValue = parseOptionalJson(value.sourceTurnRange !== undefined ? value.sourceTurnRange : value.source_turn_range_json, "Zukan turn range");
-  const sourceTurnRange = turnRangeValue === null ? null : isRecord(turnRangeValue) &&
-    Number.isInteger(turnRangeValue.start) && Number.isInteger(turnRangeValue.end) &&
-    Number(turnRangeValue.start) >= 0 && Number(turnRangeValue.end) >= Number(turnRangeValue.start)
-    ? { start: Number(turnRangeValue.start), end: Number(turnRangeValue.end) } : undefined;
+  const turnRangeValue = parseOptionalJson(
+    value.sourceTurnRange !== undefined ? value.sourceTurnRange : value.source_turn_range_json,
+    'Zukan turn range',
+  );
+  const sourceTurnRange =
+    turnRangeValue === null
+      ? null
+      : isRecord(turnRangeValue) &&
+          Number.isInteger(turnRangeValue.start) &&
+          Number.isInteger(turnRangeValue.end) &&
+          Number(turnRangeValue.start) >= 0 &&
+          Number(turnRangeValue.end) >= Number(turnRangeValue.start)
+        ? { start: Number(turnRangeValue.start), end: Number(turnRangeValue.end) }
+        : undefined;
   const confidence = value.confidence ?? null;
   const createdAt = value.createdAt ?? value.created_at;
   const updatedAt = value.updatedAt ?? value.updated_at;
-  if (typeof id !== "string" || !id || typeof entityId !== "string" || !entityId ||
-      typeof blockPath !== "string" || !blockPath || typeof proposedText !== "string" || !proposedText ||
-      !evidence || !new Set(["pending", "approved", "rejected", "stale"]).has(String(status)) ||
-      !new Set(["manuscript", "sandbox"]).has(String(source)) ||
-      (kind !== null && !new Set(["fact", "dynamic", "habit"]).has(String(kind))) ||
-      (sourceSessionId !== null && typeof sourceSessionId !== "string") || sourceTurnRange === undefined ||
-      (confidence !== null && !new Set(["high", "low", "none"]).has(String(confidence))) ||
-      typeof createdAt !== "string" || typeof updatedAt !== "string" ||
-      (value.sourceHash !== undefined && (typeof value.sourceHash !== "string" || !/^[a-f0-9]{64}$/u.test(value.sourceHash))) ||
-      (value.sourceSnapshot !== undefined && !Number.isSafeInteger(value.sourceSnapshot))) {
-    throw new TypeError("Story zukan-suggestions JSONL contains a malformed suggestion row");
+  if (
+    typeof id !== 'string' ||
+    !id ||
+    typeof entityId !== 'string' ||
+    !entityId ||
+    typeof blockPath !== 'string' ||
+    !blockPath ||
+    typeof proposedText !== 'string' ||
+    !proposedText ||
+    !evidence ||
+    !new Set(['pending', 'approved', 'rejected', 'stale']).has(String(status)) ||
+    !new Set(['manuscript', 'sandbox']).has(String(source)) ||
+    (kind !== null && !new Set(['fact', 'dynamic', 'habit']).has(String(kind))) ||
+    (sourceSessionId !== null && typeof sourceSessionId !== 'string') ||
+    sourceTurnRange === undefined ||
+    (confidence !== null && !new Set(['high', 'low', 'none']).has(String(confidence))) ||
+    typeof createdAt !== 'string' ||
+    typeof updatedAt !== 'string' ||
+    (value.sourceHash !== undefined && (typeof value.sourceHash !== 'string' || !/^[a-f0-9]{64}$/u.test(value.sourceHash))) ||
+    (value.sourceSnapshot !== undefined && !Number.isSafeInteger(value.sourceSnapshot))
+  ) {
+    throw new TypeError('Story zukan-suggestions JSONL contains a malformed suggestion row');
   }
   return {
     ...value,
-    id, entityId, blockPath, proposedText, evidence,
-    status: status as StoredZukanSuggestion["status"],
-    source: source as StoredZukanSuggestion["source"],
-    kind: kind as StoredZukanSuggestion["kind"],
+    id,
+    entityId,
+    blockPath,
+    proposedText,
+    evidence,
+    status: status as StoredZukanSuggestion['status'],
+    source: source as StoredZukanSuggestion['source'],
+    kind: kind as StoredZukanSuggestion['kind'],
     sourceSessionId: sourceSessionId as string | null,
     sourceTurnRange,
-    confidence: confidence as StoredZukanSuggestion["confidence"],
-    createdAt, updatedAt,
+    confidence: confidence as StoredZukanSuggestion['confidence'],
+    createdAt,
+    updatedAt,
   };
 }
 
@@ -301,37 +371,44 @@ async function readZukanSuggestions(context: ModuleActionContext): Promise<{
   revision: string | null;
 }> {
   const file = await readTextFile(context.reader, ZUKAN_SUGGESTIONS_PATH);
-  const rows = file.content.split(/\r?\n/).filter((line) => line.trim()).map((line) => {
-    const value: unknown = JSON.parse(line);
-    if (!isRecord(value)) throw new TypeError("Story zukan-suggestions JSONL contains a non-object row");
-    return normalizeZukanSuggestion(value);
-  });
-  if (new Set(rows.map((row) => row.id)).size !== rows.length) throw new TypeError("Story zukan suggestion IDs are duplicated");
+  const rows = file.content
+    .split(/\r?\n/)
+    .filter(line => line.trim())
+    .map(line => {
+      const value: unknown = JSON.parse(line);
+      if (!isRecord(value)) throw new TypeError('Story zukan-suggestions JSONL contains a non-object row');
+      return normalizeZukanSuggestion(value);
+    });
+  if (new Set(rows.map(row => row.id)).size !== rows.length) throw new TypeError('Story zukan suggestion IDs are duplicated');
   return { rows, revision: file.revision };
 }
 
 function suggestionTimestampAfter(previous: string): string {
   const prior = Date.parse(previous);
-  if (!Number.isFinite(prior)) throw new TypeError("Zukan suggestion updatedAt must be a valid timestamp");
+  if (!Number.isFinite(prior)) throw new TypeError('Zukan suggestion updatedAt must be a valid timestamp');
   return new Date(prior + 1).toISOString();
 }
 
-function suggestionForWrite(row: StoredZukanSuggestion, status: StoredZukanSuggestion["status"]): StoredZukanSuggestion {
+function suggestionForWrite(row: StoredZukanSuggestion, status: StoredZukanSuggestion['status']): StoredZukanSuggestion {
   const updatedAt = suggestionTimestampAfter(row.updatedAt);
   return { ...row, status, updatedAt, updated_at: updatedAt };
 }
 
 function changedNotesBlockPaths(beforeValue: unknown, afterValue: unknown): string[] {
-  const before = normalizeNotes(beforeValue), after = normalizeNotes(afterValue);
+  const before = normalizeNotes(beforeValue),
+    after = normalizeNotes(afterValue);
   const changed: string[] = [];
-  const key = (block: unknown): string => block === undefined ? "" : JSON.stringify(block);
-  const beforeLead = before?.lead ?? [], afterLead = after?.lead ?? [];
+  const key = (block: unknown): string => (block === undefined ? '' : JSON.stringify(block));
+  const beforeLead = before?.lead ?? [],
+    afterLead = after?.lead ?? [];
   for (let index = 0; index < Math.max(beforeLead.length, afterLead.length); index++) {
     if (key(beforeLead[index]) !== key(afterLead[index])) changed.push(`lead.${index}`);
   }
-  const beforeSections = before?.sections ?? [], afterSections = after?.sections ?? [];
+  const beforeSections = before?.sections ?? [],
+    afterSections = after?.sections ?? [];
   for (let sectionIndex = 0; sectionIndex < Math.max(beforeSections.length, afterSections.length); sectionIndex++) {
-    const beforeBody = beforeSections[sectionIndex]?.body ?? [], afterBody = afterSections[sectionIndex]?.body ?? [];
+    const beforeBody = beforeSections[sectionIndex]?.body ?? [],
+      afterBody = afterSections[sectionIndex]?.body ?? [];
     for (let bodyIndex = 0; bodyIndex < Math.max(beforeBody.length, afterBody.length); bodyIndex++) {
       if (key(beforeBody[bodyIndex]) !== key(afterBody[bodyIndex])) changed.push(`sections.${sectionIndex}.body.${bodyIndex}`);
     }
@@ -349,10 +426,10 @@ async function staleSuggestionsForNotesEdit(
   if (changed.size === 0) return { reads: [], writes: [] };
   const { rows, revision } = await readZukanSuggestions(context);
   let staleCount = 0;
-  const updated = rows.map((row) => {
-    if (row.entityId !== entityId || row.status !== "pending" || !changed.has(row.blockPath)) return row;
+  const updated = rows.map(row => {
+    if (row.entityId !== entityId || row.status !== 'pending' || !changed.has(row.blockPath)) return row;
     staleCount++;
-    return suggestionForWrite(row, "stale");
+    return suggestionForWrite(row, 'stale');
   });
   if (staleCount === 0) return { reads: [], writes: [] };
   return {
@@ -362,28 +439,37 @@ async function staleSuggestionsForNotesEdit(
 }
 
 function zukanSuggestionFile(rows: readonly StoredZukanSuggestion[]): string {
-  return rows.map((row) => JSON.stringify(row)).join("\n") + (rows.length ? "\n" : "");
+  return rows.map(row => JSON.stringify(row)).join('\n') + (rows.length ? '\n' : '');
 }
 
 function zukanCreateSchema(): ValueSchema<ObjectValue> {
   return {
     parse(value) {
       const input = parseRecord(value);
-      for (const key of ["entityId", "proposedText", "source"]) {
-        if (typeof input[key] !== "string" || !String(input[key]).trim()) throw new TypeError(`${key} must be a non-empty string`);
+      for (const key of ['entityId', 'proposedText', 'source']) {
+        if (typeof input[key] !== 'string' || !String(input[key]).trim()) throw new TypeError(`${key} must be a non-empty string`);
       }
-      if (!Array.isArray(input.evidence)) throw new TypeError("evidence must be an array");
-      if (input.blockPath !== undefined && typeof input.blockPath !== "string") throw new TypeError("blockPath must be a string");
-      if (input.source !== "manuscript" && input.source !== "sandbox") throw new TypeError("source must be manuscript or sandbox");
-      if (input.kind !== undefined && input.kind !== null && !["fact", "dynamic", "habit"].includes(String(input.kind))) throw new TypeError("kind must be fact, dynamic, habit, or null");
-      for (const key of ["sourceSessionId", "operationId", "operation_id"]) {
-        if (input[key] !== undefined && input[key] !== null && typeof input[key] !== "string") throw new TypeError(`${key} must be a string`);
+      if (!Array.isArray(input.evidence)) throw new TypeError('evidence must be an array');
+      if (input.blockPath !== undefined && typeof input.blockPath !== 'string') throw new TypeError('blockPath must be a string');
+      if (input.source !== 'manuscript' && input.source !== 'sandbox') throw new TypeError('source must be manuscript or sandbox');
+      if (input.kind !== undefined && input.kind !== null && !['fact', 'dynamic', 'habit'].includes(String(input.kind)))
+        throw new TypeError('kind must be fact, dynamic, habit, or null');
+      for (const key of ['sourceSessionId', 'operationId', 'operation_id']) {
+        if (input[key] !== undefined && input[key] !== null && typeof input[key] !== 'string')
+          throw new TypeError(`${key} must be a string`);
       }
-      if (input.confidence !== undefined && input.confidence !== null && !["high", "low", "none"].includes(String(input.confidence))) throw new TypeError("confidence must be high, low, none, or null");
-      if (input.sourceTurnRange !== undefined && input.sourceTurnRange !== null &&
-          (!isRecord(input.sourceTurnRange) || !Number.isSafeInteger(input.sourceTurnRange.start) || !Number.isSafeInteger(input.sourceTurnRange.end) ||
-            Number(input.sourceTurnRange.start) < 0 || Number(input.sourceTurnRange.end) < Number(input.sourceTurnRange.start))) {
-        throw new TypeError("sourceTurnRange must contain a non-negative inclusive start/end range");
+      if (input.confidence !== undefined && input.confidence !== null && !['high', 'low', 'none'].includes(String(input.confidence)))
+        throw new TypeError('confidence must be high, low, none, or null');
+      if (
+        input.sourceTurnRange !== undefined &&
+        input.sourceTurnRange !== null &&
+        (!isRecord(input.sourceTurnRange) ||
+          !Number.isSafeInteger(input.sourceTurnRange.start) ||
+          !Number.isSafeInteger(input.sourceTurnRange.end) ||
+          Number(input.sourceTurnRange.start) < 0 ||
+          Number(input.sourceTurnRange.end) < Number(input.sourceTurnRange.start))
+      ) {
+        throw new TypeError('sourceTurnRange must contain a non-negative inclusive start/end range');
       }
       return input;
     },
@@ -395,32 +481,50 @@ type ZukanSourceRead = { path: string; revision: string; source: string };
 
 function defaultZukanBlockPath(notesValue: unknown): string {
   const notes = normalizeNotes(notesValue);
-  if (!notes || notes.lead.length === 0) return "lead.0";
+  if (!notes || notes.lead.length === 0) return 'lead.0';
   for (let index = notes.lead.length - 1; index >= 0; index--) {
-    if (notes.lead[index]?.type === "paragraph") return `lead.${index}`;
+    if (notes.lead[index]?.type === 'paragraph') return `lead.${index}`;
   }
   return `lead.${notes.lead.length}`;
 }
 
 function validateZukanBlockPath(value: string): void {
   const match = /^(?:lead\.(\d+)|sections\.(\d+)\.body\.(\d+))$/u.exec(value);
-  if (!match) throw new TypeError("blockPath must be lead.<index> or sections.<index>.body.<index>");
-  const indices = match.slice(1).filter((item): item is string => item !== undefined).map(Number);
-  if (indices.some((index) => !Number.isSafeInteger(index) || index < 0 || index > 1000)) {
-    throw new TypeError("blockPath indices must be between 0 and 1000");
+  if (!match) throw new TypeError('blockPath must be lead.<index> or sections.<index>.body.<index>');
+  const indices = match
+    .slice(1)
+    .filter((item): item is string => item !== undefined)
+    .map(Number);
+  if (indices.some(index => !Number.isSafeInteger(index) || index < 0 || index > 1000)) {
+    throw new TypeError('blockPath indices must be between 0 and 1000');
   }
 }
 
 function normalizeZukanEvidence(value: unknown): ZukanEvidenceInput[] {
-  if (!Array.isArray(value) || value.length === 0 || value.length > 64 || !value.every((item) =>
-    isRecord(item) && typeof item.quote === "string" && !!item.quote.trim() && item.quote.length <= 20_000 &&
-    (item.sceneId === undefined || (typeof item.sceneId === "string" && !!item.sceneId.trim())))) {
-    throw new TypeError("evidence must contain 1 to 64 quoted source references");
+  if (
+    !Array.isArray(value) ||
+    value.length === 0 ||
+    value.length > 64 ||
+    !value.every(
+      item =>
+        isRecord(item) &&
+        typeof item.quote === 'string' &&
+        !!item.quote.trim() &&
+        item.quote.length <= 20_000 &&
+        (item.sceneId === undefined || (typeof item.sceneId === 'string' && !!item.sceneId.trim())),
+    )
+  ) {
+    throw new TypeError('evidence must contain 1 to 64 quoted source references');
   }
-  return value.map((item) => ({ quote: (item as ObjectValue).quote as string, ...((item as ObjectValue).sceneId === undefined ? {} : { sceneId: (item as ObjectValue).sceneId as string }) }));
+  return value.map(item => ({
+    quote: (item as ObjectValue).quote as string,
+    ...((item as ObjectValue).sceneId === undefined ? {} : { sceneId: (item as ObjectValue).sceneId as string }),
+  }));
 }
 
-function compactSourceText(value: string): string { return value.replace(/\s+/gu, " ").trim(); }
+function compactSourceText(value: string): string {
+  return value.replace(/\s+/gu, ' ').trim();
+}
 function sourceContainsQuote(source: string, quote: string): boolean {
   const normalizedQuote = compactSourceText(quote);
   return normalizedQuote.length > 0 && compactSourceText(source).includes(normalizedQuote);
@@ -428,26 +532,42 @@ function sourceContainsQuote(source: string, quote: string): boolean {
 
 function dialogueSketchLines(value: unknown): Array<{ speakerEntityId: string; text: string }> {
   if (!Array.isArray(value)) return [];
-  return value.flatMap((item) => isRecord(item) && typeof item.speakerEntityId === "string" && !!item.speakerEntityId.trim() &&
-    typeof item.text === "string" && !!item.text.trim() ? [{ speakerEntityId: item.speakerEntityId, text: item.text }] : []);
+  return value.flatMap(item =>
+    isRecord(item) &&
+    typeof item.speakerEntityId === 'string' &&
+    item.speakerEntityId.trim() &&
+    typeof item.text === 'string' &&
+    item.text.trim()
+      ? [{ speakerEntityId: item.speakerEntityId, text: item.text }]
+      : [],
+  );
 }
 
-function zukanIdentity(value: Pick<StoredZukanSuggestion, "entityId" | "blockPath" | "proposedText" | "evidence" | "source" | "kind" | "sourceSessionId" | "sourceTurnRange" | "confidence">): string {
-  return JSON.stringify(canonical({
-    entityId: value.entityId,
-    blockPath: value.blockPath,
-    proposedText: value.proposedText.trim(),
-    evidence: value.evidence,
-    source: value.source,
-    kind: value.kind,
-    sourceSessionId: value.sourceSessionId,
-    sourceTurnRange: value.sourceTurnRange,
-    confidence: value.confidence,
-  }));
+function zukanIdentity(
+  value: Pick<
+    StoredZukanSuggestion,
+    'entityId' | 'blockPath' | 'proposedText' | 'evidence' | 'source' | 'kind' | 'sourceSessionId' | 'sourceTurnRange' | 'confidence'
+  >,
+): string {
+  return JSON.stringify(
+    canonical({
+      entityId: value.entityId,
+      blockPath: value.blockPath,
+      proposedText: value.proposedText.trim(),
+      evidence: value.evidence,
+      source: value.source,
+      kind: value.kind,
+      sourceSessionId: value.sourceSessionId,
+      sourceTurnRange: value.sourceTurnRange,
+      confidence: value.confidence,
+    }),
+  );
 }
 
 function zukanDigest(value: unknown): string {
-  return createHash("sha256").update(JSON.stringify(canonical(value))).digest("hex");
+  return createHash('sha256')
+    .update(JSON.stringify(canonical(value)))
+    .digest('hex');
 }
 
 function zukanNoteBlock(notesValue: unknown, blockPath: string): unknown {
@@ -459,7 +579,7 @@ function zukanNoteBlock(notesValue: unknown, blockPath: string): unknown {
   return notes?.sections[Number(section[1])]?.body[Number(section[2])] ?? null;
 }
 
-function zukanSourceError(message: string, code = "operation_precondition_conflict"): Error {
+function zukanSourceError(message: string, code = 'operation_precondition_conflict'): Error {
   return Object.assign(new Error(message), { code });
 }
 
@@ -469,21 +589,25 @@ async function existingZukanCreateProposal(
   identityHash: string,
 ): Promise<{ suggestion: StoredZukanSuggestion; proposalStatus: ProposalStatus } | null> {
   const available = await context.listActions();
-  if (!available.some((candidate) => candidate.id === "core.proposals.get")) return null;
-  const result = await context.invoke("core.proposals.get", { proposalId });
+  if (!available.some(candidate => candidate.id === 'core.proposals.get')) return null;
+  const result = await context.invoke('core.proposals.get', { proposalId });
   if (!result.ok) {
-    if (new Set(["PROPOSAL_NOT_FOUND", "proposal_not_found"]).has(result.error.code)) return null;
+    if (new Set(['PROPOSAL_NOT_FOUND', 'proposal_not_found']).has(result.error.code)) return null;
     throw Object.assign(new Error(result.error.message), { code: result.error.code });
   }
   const data = result.data as { proposal: ProposalStatus };
   const status = data.proposal;
   if (status.payloadComplete === false) {
-    throw Object.assign(new Error("The original complete Zukan proposal payload is unavailable for recovery"), { code: "proposal_payload_unavailable" });
+    throw Object.assign(new Error('The original complete Zukan proposal payload is unavailable for recovery'), {
+      code: 'proposal_payload_unavailable',
+    });
   }
-  const storedEvidence = status.proposal.evidence?.find((item) => item.kind === "story.zukan-suggestion.create.v1");
+  const storedEvidence = status.proposal.evidence?.find(item => item.kind === 'story.zukan-suggestion.create.v1');
   const details = isRecord(storedEvidence?.details) ? storedEvidence.details : null;
   if (!details || details.identityHash !== identityHash || !isRecord(details.suggestion)) {
-    throw Object.assign(new Error("The stable Zukan proposal ID is already bound to different evidence"), { code: "suggestion_identity_conflict" });
+    throw Object.assign(new Error('The stable Zukan proposal ID is already bound to different evidence'), {
+      code: 'suggestion_identity_conflict',
+    });
   }
   const suggestion = normalizeZukanSuggestion(details.suggestion);
   if (snapshotKey(status.proposal.snapshot) === snapshotKey(context.reader.snapshot)) {
@@ -493,18 +617,18 @@ async function existingZukanCreateProposal(
 }
 
 function normalizeStoredProposal(row: StoredStateProposal): StateProposal {
-  const event = typeof row.event_json === "string" ? JSON.parse(row.event_json) : row.event_json;
-  const history = typeof row.history_json === "string" ? JSON.parse(row.history_json) : row.history_json;
-  const conflicts = typeof row.conflict_event_ids_json === "string"
-    ? JSON.parse(row.conflict_event_ids_json) : row.conflict_event_ids_json;
-  if (!isRecord(event) || !Array.isArray(history) || !Array.isArray(conflicts)) throw new TypeError(`Malformed state proposal row: ${row.id}`);
+  const event = typeof row.event_json === 'string' ? JSON.parse(row.event_json) : row.event_json;
+  const history = typeof row.history_json === 'string' ? JSON.parse(row.history_json) : row.history_json;
+  const conflicts = typeof row.conflict_event_ids_json === 'string' ? JSON.parse(row.conflict_event_ids_json) : row.conflict_event_ids_json;
+  if (!isRecord(event) || !Array.isArray(history) || !Array.isArray(conflicts))
+    throw new TypeError(`Malformed state proposal row: ${row.id}`);
   return {
     id: row.id,
     event,
     manuscriptHash: row.manuscript_hash,
     status: row.status,
-    conflictEventIds: conflicts.filter((id): id is string => typeof id === "string"),
-    duplicateOfProposalId: typeof row.duplicate_of_proposal_id === "string" ? row.duplicate_of_proposal_id : null,
+    conflictEventIds: conflicts.filter((id): id is string => typeof id === 'string'),
+    duplicateOfProposalId: typeof row.duplicate_of_proposal_id === 'string' ? row.duplicate_of_proposal_id : null,
     history: history.filter(isRecord),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -515,7 +639,7 @@ function storedProposal(proposal: StateProposal, prior?: StoredStateProposal): S
   return {
     ...(prior ?? {}),
     id: proposal.id,
-    scene_id: String(proposal.event.sceneId ?? prior?.scene_id ?? ""),
+    scene_id: String(proposal.event.sceneId ?? prior?.scene_id ?? ''),
     event_json: JSON.stringify(proposal.event),
     manuscript_hash: proposal.manuscriptHash,
     status: proposal.status,
@@ -528,7 +652,7 @@ function storedProposal(proposal: StateProposal, prior?: StoredStateProposal): S
 }
 
 function stateProposalFile(rows: readonly StoredStateProposal[]): string {
-  return rows.map((row) => JSON.stringify(row)).join("\n") + (rows.length ? "\n" : "");
+  return rows.map(row => JSON.stringify(row)).join('\n') + (rows.length ? '\n' : '');
 }
 
 function manuscriptTextHash(value: string): string {
@@ -537,88 +661,114 @@ function manuscriptTextHash(value: string): string {
     hash ^= value.charCodeAt(index);
     hash = Math.imul(hash, 0x01000193);
   }
-  return (hash >>> 0).toString(16).padStart(8, "0");
+  return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
 function createStateEvent(input: ObjectValue, scene: StoryEntity, manuscriptHash: string): StateProposal {
-  const raw = parseRecord(input.event, "event");
+  const raw = parseRecord(input.event, 'event');
   const kind = raw.kind;
-  if (!["location", "acquaintance", "ownership", "knowledge", "attribute"].includes(String(kind))) throw new TypeError("event.kind is invalid");
-  const subject = stringValue(raw.subject, "event.subject");
-  const object = raw.object === null ? null : stringValue(raw.object, "event.object");
+  if (!['location', 'acquaintance', 'ownership', 'knowledge', 'attribute'].includes(String(kind)))
+    throw new TypeError('event.kind is invalid');
+  const subject = stringValue(raw.subject, 'event.subject');
+  const object = raw.object === null ? null : stringValue(raw.object, 'event.object');
   const payload = isRecord(raw.payload) ? raw.payload : {};
-  if (payload.layer !== undefined && !["objective", "character-belief", "reader-knowledge"].includes(String(payload.layer))) throw new TypeError("Invalid state layer");
-  if (kind === "attribute" && (typeof payload.predicate !== "string" || !["affiliation", "rank", "life"].includes(payload.predicate) || typeof payload.value !== "string" || !payload.value.trim() || object !== null)) throw new TypeError("Attribute events require a supported predicate, value and null object");
+  if (payload.layer !== undefined && !['objective', 'character-belief', 'reader-knowledge'].includes(String(payload.layer)))
+    throw new TypeError('Invalid state layer');
+  if (
+    kind === 'attribute' &&
+    (typeof payload.predicate !== 'string' ||
+      !['affiliation', 'rank', 'life'].includes(payload.predicate) ||
+      typeof payload.value !== 'string' ||
+      !payload.value.trim() ||
+      object !== null)
+  )
+    throw new TypeError('Attribute events require a supported predicate, value and null object');
   const now = new Date().toISOString();
   const event = {
     sceneId: scene.id,
-    order: typeof scene.raw.order === "number" ? scene.raw.order : 0,
+    order: typeof scene.raw.order === 'number' ? scene.raw.order : 0,
     kind,
     subject,
     object,
     payload,
-    source: "llm-draft",
-    eventId: typeof raw.eventId === "string" && raw.eventId ? raw.eventId : `state-${randomUUID()}`,
-    propositionId: typeof raw.propositionId === "string" && raw.propositionId ? raw.propositionId : `proposition-${randomUUID()}`,
+    source: 'llm-draft',
+    eventId: typeof raw.eventId === 'string' && raw.eventId ? raw.eventId : `state-${randomUUID()}`,
+    propositionId: typeof raw.propositionId === 'string' && raw.propositionId ? raw.propositionId : `proposition-${randomUUID()}`,
     evidence: Array.isArray(raw.evidence) ? raw.evidence : [{ sceneId: scene.id }],
-    confidence: typeof raw.confidence === "number" ? Math.max(0, Math.min(1, raw.confidence)) : 0.5,
+    confidence: typeof raw.confidence === 'number' ? Math.max(0, Math.min(1, raw.confidence)) : 0.5,
     createdAt: now,
-    status: "proposed",
-    ...(typeof raw.replacesEventId === "string" ? { replacesEventId: raw.replacesEventId } : {}),
+    status: 'proposed',
+    ...(typeof raw.replacesEventId === 'string' ? { replacesEventId: raw.replacesEventId } : {}),
   };
   return {
-    id: typeof input.id === "string" && SAFE_ID.test(input.id) ? input.id : `state-proposal-${randomUUID()}`,
+    id: typeof input.id === 'string' && SAFE_ID.test(input.id) ? input.id : `state-proposal-${randomUUID()}`,
     event,
     manuscriptHash,
-    status: "proposed",
+    status: 'proposed',
     conflictEventIds: [],
     duplicateOfProposalId: null,
-    history: [{ action: "created", at: now, event }],
+    history: [{ action: 'created', at: now, event }],
     createdAt: now,
     updatedAt: now,
   };
 }
 
 function validateEventReferences(event: Record<string, unknown>, story: LoadedStorySnapshot): void {
-  const subject = typeof event.subject === "string" ? story.entities.get(event.subject) : undefined;
-  const object = typeof event.object === "string" ? story.entities.get(event.object) : undefined;
-  if (!subject) throw new TypeError("State event subject must reference an existing entity");
-  if (typeof event.object === "string" && !object) throw new TypeError("State event object must reference an existing entity");
-  if (event.kind === "location" && subject.type !== "character") throw new TypeError("Location state subject must be a character");
-  if (event.kind === "location" && object?.type !== "location") throw new TypeError("Location state object must be a location");
-  if (event.kind === "ownership" && subject.type !== "item") throw new TypeError("Ownership state subject must be an item");
-  if (event.kind === "attribute" && subject.type !== "character") throw new TypeError("Attribute state subject must be a character");
-  if (event.kind === "knowledge" && subject.type !== "character") throw new TypeError("Knowledge subject must be a character");
+  const subject = typeof event.subject === 'string' ? story.entities.get(event.subject) : undefined;
+  const object = typeof event.object === 'string' ? story.entities.get(event.object) : undefined;
+  if (!subject) throw new TypeError('State event subject must reference an existing entity');
+  if (typeof event.object === 'string' && !object) throw new TypeError('State event object must reference an existing entity');
+  if (event.kind === 'location' && subject.type !== 'character') throw new TypeError('Location state subject must be a character');
+  if (event.kind === 'location' && object?.type !== 'location') throw new TypeError('Location state object must be a location');
+  if (event.kind === 'ownership' && subject.type !== 'item') throw new TypeError('Ownership state subject must be an item');
+  if (event.kind === 'attribute' && subject.type !== 'character') throw new TypeError('Attribute state subject must be a character');
+  if (event.kind === 'knowledge' && subject.type !== 'character') throw new TypeError('Knowledge subject must be a character');
 }
 
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
-  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, canonical(item)]));
+  if (value && typeof value === 'object')
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([key, item]) => [key, canonical(item)]),
+    );
   return value;
 }
 function contentRevision(value: unknown): string {
-  return `\"sha256-${createHash("sha256").update(JSON.stringify(canonical(value))).digest("hex")}\"`;
+  return `"sha256-${createHash('sha256')
+    .update(JSON.stringify(canonical(value)))
+    .digest('hex')}"`;
 }
 function scenarioSaveIdentity(projectId: string, operationId: string): { scenarioId: string; proposalId: string } {
   const trimmedOperationId = operationId.trim();
-  const normalizedOperationId = trimmedOperationId.startsWith("story-") ? trimmedOperationId : `story-${trimmedOperationId}`;
-  const digest = createHash("sha256").update(JSON.stringify([projectId, normalizedOperationId])).digest("hex");
+  const normalizedOperationId = trimmedOperationId.startsWith('story-') ? trimmedOperationId : `story-${trimmedOperationId}`;
+  const digest = createHash('sha256')
+    .update(JSON.stringify([projectId, normalizedOperationId]))
+    .digest('hex');
   return { scenarioId: `scenario-${digest}`, proposalId: `story-scenario-save-${digest}` };
 }
-async function storyEntityScopes(reader: ModuleActionContext["reader"]) {
-  return Promise.all(["bible", "plot"].map(async (prefix) => ({
-    prefix,
-    revision: await snapshotScopeRevision(reader, prefix),
-  })));
+async function storyEntityScopes(reader: ModuleActionContext['reader']) {
+  return Promise.all(
+    ['bible', 'plot'].map(async prefix => ({
+      prefix,
+      revision: await snapshotScopeRevision(reader, prefix),
+    })),
+  );
 }
 function sourceEntityRevision(entity: StoryEntity): string {
   return contentRevision({ raw: entity.raw, body: entity.body ?? null });
 }
 
 function entityCollectionRevision(entities: Iterable<StoryEntity>): string {
-  return contentRevision([...entities].map((entity) => [entity.id, sourceEntityRevision(entity)]).sort(([a], [b]) => String(a).localeCompare(String(b))));
+  return contentRevision(
+    [...entities].map(entity => [entity.id, sourceEntityRevision(entity)]).sort(([a], [b]) => String(a).localeCompare(String(b))),
+  );
 }
-function entityWithRevision(entity: StoryEntity, story: LoadedStorySnapshot): StoryEntity & { revision: string; fileRevision: string | null } {
+function entityWithRevision(
+  entity: StoryEntity,
+  story: LoadedStorySnapshot,
+): StoryEntity & { revision: string; fileRevision: string | null } {
   return {
     ...entity,
     revision: sourceEntityRevision(entity),
@@ -627,31 +777,38 @@ function entityWithRevision(entity: StoryEntity, story: LoadedStorySnapshot): St
 }
 
 function pathForEntity(type: StoryEntityType, id: string, raw: ObjectValue): string {
-  if (!SAFE_ID.test(id)) throw new TypeError("`id` must contain only letters, numbers, hyphens, and underscores");
-  if (type === "character") return `bible/characters/${id}/profile.yaml`;
+  if (!SAFE_ID.test(id)) throw new TypeError('`id` must contain only letters, numbers, hyphens, and underscores');
+  if (type === 'character') return `bible/characters/${id}/profile.yaml`;
   const flat: Partial<Record<StoryEntityType, string>> = {
-    location: "bible/locations", item: "bible/items", faction: "bible/factions", event: "bible/timeline/events",
-    lore: "bible/lore", thread: "plot/threads", arc: "plot/arcs", dialogue_sketch: "bible/dialogue_sketches",
+    location: 'bible/locations',
+    item: 'bible/items',
+    faction: 'bible/factions',
+    event: 'bible/timeline/events',
+    lore: 'bible/lore',
+    thread: 'plot/threads',
+    arc: 'plot/arcs',
+    dialogue_sketch: 'bible/dialogue_sketches',
   };
   if (flat[type]) return `${flat[type]}/${id}.yaml`;
-  if (type === "volume") return `plot/volumes/${id}/volume.yaml`;
-  if (type === "chapter") {
-    const volume = stringValue(raw.volume, "volume");
-    if (!SAFE_ID.test(volume)) throw new TypeError("`volume` must contain only letters, numbers, hyphens, and underscores");
+  if (type === 'volume') return `plot/volumes/${id}/volume.yaml`;
+  if (type === 'chapter') {
+    const volume = stringValue(raw.volume, 'volume');
+    if (!SAFE_ID.test(volume)) throw new TypeError('`volume` must contain only letters, numbers, hyphens, and underscores');
     return `plot/volumes/${volume}/chapters/${id}/chapter.yaml`;
   }
-  if (type === "scene") {
-    const volume = stringValue(raw.volume, "volume");
-    const chapter = stringValue(raw.chapter, "chapter");
-    if (!SAFE_ID.test(volume) || !SAFE_ID.test(chapter)) throw new TypeError("Scene volume and chapter IDs must contain only letters, numbers, hyphens, and underscores");
+  if (type === 'scene') {
+    const volume = stringValue(raw.volume, 'volume');
+    const chapter = stringValue(raw.chapter, 'chapter');
+    if (!SAFE_ID.test(volume) || !SAFE_ID.test(chapter))
+      throw new TypeError('Scene volume and chapter IDs must contain only letters, numbers, hyphens, and underscores');
     return `plot/volumes/${volume}/chapters/${chapter}/scenes/${id}.yaml`;
   }
   throw new TypeError(`Cannot create entities of type "${type}"`);
 }
 
 function allocateEntityId(type: StoryEntityType, entities: ReadonlyMap<string, StoryEntity>, hint?: string): string {
-  const prefix = ID_PREFIX[type] ?? `${type.replace(/_/g, "-")}-`;
-  const slug = hint?.trim() ? slugifyHint(hint) : "";
+  const prefix = ID_PREFIX[type] ?? `${type.replace(/_/g, '-')}-`;
+  const slug = hint?.trim() ? slugifyHint(hint) : '';
   const base = slug ? `${prefix}${slug}` : `${prefix}1`;
   if (!entities.has(base) && SAFE_ID.test(base)) return base;
   for (let n = 2; n < 10_000; n++) {
@@ -662,38 +819,45 @@ function allocateEntityId(type: StoryEntityType, entities: ReadonlyMap<string, S
 }
 
 function sanitizeScalar(value: unknown): unknown {
-  if (typeof value !== "string") return value;
-  return value.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !/^[=\-_~]{3,}\s*$/.test(line)).join(" ").trim();
+  if (typeof value !== 'string') return value;
+  return value
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(line => line && !/^[=\-_~]{3,}\s*$/.test(line))
+    .join(' ')
+    .trim();
 }
 
 function validateReferences(raw: ObjectValue, story: LoadedStorySnapshot, omitId?: string): void {
   const requireEntity = (id: unknown, label: string) => {
-    if (typeof id !== "string" || !story.entities.has(id) || id === omitId) throw new TypeError(`${label} must reference an existing entity`);
-    if (story.duplicateIds.has(id)) throw Object.assign(new Error(`${label} references an ambiguous duplicate entity ID`), { code: "operation_precondition_conflict" });
+    if (typeof id !== 'string' || !story.entities.has(id) || id === omitId)
+      throw new TypeError(`${label} must reference an existing entity`);
+    if (story.duplicateIds.has(id))
+      throw Object.assign(new Error(`${label} references an ambiguous duplicate entity ID`), { code: 'operation_precondition_conflict' });
   };
   const requireType = (id: unknown, type: StoryEntityType, label: string) => {
     requireEntity(id, label);
     if (story.entities.get(id as string)?.type !== type) throw new TypeError(`${label} must reference a ${type}`);
   };
-  for (const id of referencedEntityIds(raw)) requireEntity(id, "Story reference");
-  if (raw.volume !== undefined && raw.volume !== null) requireType(raw.volume, "volume", "volume");
-  if (raw.chapter !== undefined && raw.chapter !== null) requireType(raw.chapter, "chapter", "chapter");
-  if (raw.pov !== undefined && raw.pov !== null) requireType(raw.pov, "character", "pov");
-  if (raw.location !== undefined && raw.location !== null) requireType(raw.location, "location", "location");
-  if (raw.resolution !== undefined && raw.resolution !== null) requireType(raw.resolution, "scene", "resolution");
+  for (const id of referencedEntityIds(raw)) requireEntity(id, 'Story reference');
+  if (raw.volume !== undefined && raw.volume !== null) requireType(raw.volume, 'volume', 'volume');
+  if (raw.chapter !== undefined && raw.chapter !== null) requireType(raw.chapter, 'chapter', 'chapter');
+  if (raw.pov !== undefined && raw.pov !== null) requireType(raw.pov, 'character', 'pov');
+  if (raw.location !== undefined && raw.location !== null) requireType(raw.location, 'location', 'location');
+  if (raw.resolution !== undefined && raw.resolution !== null) requireType(raw.resolution, 'scene', 'resolution');
 }
 
 function relationSignature(value: unknown): string | null {
   if (!isRecord(value)) return null;
   const target = value.target ?? value.to ?? value.scene ?? value.id;
-  if (typeof target !== "string" || typeof value.kind !== "string") return null;
+  if (typeof target !== 'string' || typeof value.kind !== 'string') return null;
   return `${target}\0${value.kind}`;
 }
 
 function relationDirectionAllowed(from: StoryEntity, to: StoryEntity, kind: string): boolean {
-  if (!["plants", "planted", "advances", "payoff"].includes(kind)) return true;
-  if (from.type === "thread") return to.type === "scene" && (kind === "planted" || kind === "payoff");
-  if (from.type === "scene") return to.type === "thread" && (kind === "plants" || kind === "advances" || kind === "payoff");
+  if (!['plants', 'planted', 'advances', 'payoff'].includes(kind)) return true;
+  if (from.type === 'thread') return to.type === 'scene' && (kind === 'planted' || kind === 'payoff');
+  if (from.type === 'scene') return to.type === 'thread' && (kind === 'plants' || kind === 'advances' || kind === 'payoff');
   return false;
 }
 
@@ -704,30 +868,47 @@ function validateNewRelationDirections(before: unknown, after: unknown, from: St
     const signature = relationSignature(relation);
     if (!signature || prior.has(signature) || !isRecord(relation)) continue;
     const targetId = relation.target ?? relation.to ?? relation.scene ?? relation.id;
-    const target = typeof targetId === "string" ? story.entities.get(targetId) : undefined;
+    const target = typeof targetId === 'string' ? story.entities.get(targetId) : undefined;
     if (!target || !relationDirectionAllowed(from, target, String(relation.kind))) {
-      throw new TypeError(`The ${String(relation.kind)} thread relation must point between a scene and a thread in the supported direction`);
+      throw new TypeError(
+        `The ${String(relation.kind)} thread relation must point between a scene and a thread in the supported direction`,
+      );
     }
   }
 }
 
 function referencedEntityIds(raw: ObjectValue): string[] {
   const ids = new Set<string>();
-  const relationFields = ["appears", "mentions", "plants", "advances", "related", "pov", "affiliated", "target", "first_appears", "planted", "payoff"];
+  const relationFields = [
+    'appears',
+    'mentions',
+    'plants',
+    'advances',
+    'related',
+    'pov',
+    'affiliated',
+    'target',
+    'first_appears',
+    'planted',
+    'payoff',
+  ];
   const add = (value: unknown) => {
     const values = Array.isArray(value) ? value : [value];
     for (const item of values) {
-      if (typeof item === "string" && item) ids.add(item);
+      if (typeof item === 'string' && item) ids.add(item);
       else if (isRecord(item)) {
         const target = item.target ?? item.to ?? item.scene ?? item.id;
-        if (typeof target === "string" && target) ids.add(target);
+        if (typeof target === 'string' && target) ids.add(target);
       }
     }
   };
-  for (const key of ["volume", "chapter", "pov", "location", "resolution", ...relationFields]) add(raw[key]);
+  for (const key of ['volume', 'chapter', 'pov', 'location', 'resolution', ...relationFields]) add(raw[key]);
   if (Array.isArray(raw.relations)) add(raw.relations);
   if (isRecord(raw.entities)) for (const key of relationFields) add(raw.entities[key]);
-  if (isRecord(raw.threads)) { add(raw.threads.plants); add(raw.threads.advances); }
+  if (isRecord(raw.threads)) {
+    add(raw.threads.plants);
+    add(raw.threads.advances);
+  }
   return [...ids];
 }
 
@@ -737,30 +918,35 @@ function yamlContent(value: ObjectValue): string {
 
 async function readForWrite(context: ModuleActionContext, path: string): Promise<{ revision: string | null; content: string }> {
   const file = await context.reader.read(path);
-  return file ? { revision: file.revision, content: file.content } : { revision: null, content: "" };
+  return file ? { revision: file.revision, content: file.content } : { revision: null, content: '' };
 }
 
-async function prepareEntityUpdate(
-  input: { story: LoadedStorySnapshot; context: ModuleActionContext; id: string; patch: ObjectValue; effect?: "structure" | "metadata" },
-): Promise<{ entity: StoryEntity; raw: ObjectValue; content: string; path: string; revision: string; reads: FileRevision[] }> {
+async function prepareEntityUpdate(input: {
+  story: LoadedStorySnapshot;
+  context: ModuleActionContext;
+  id: string;
+  patch: ObjectValue;
+  effect?: 'structure' | 'metadata';
+}): Promise<{ entity: StoryEntity; raw: ObjectValue; content: string; path: string; revision: string; reads: FileRevision[] }> {
   const entity = input.story.entities.get(input.id);
   if (!entity) throw new TypeError(`Entity not found: ${input.id}`);
-  if (typeof input.patch.type === "string" && input.patch.type !== entity.type) throw new TypeError("Cannot change an entity's `type`");
+  if (typeof input.patch.type === 'string' && input.patch.type !== entity.type) throw new TypeError("Cannot change an entity's `type`");
   const patch = { ...input.patch };
-  if (patch["links[+]"] !== undefined) {
-    if (patch.relations !== undefined || !isRecord(patch["links[+]"])) throw new TypeError("`links[+]` requires one link object without `relations`");
-    const link = patch["links[+]"] as ObjectValue;
+  if (patch['links[+]'] !== undefined) {
+    if (patch.relations !== undefined || !isRecord(patch['links[+]']))
+      throw new TypeError('`links[+]` requires one link object without `relations`');
+    const link = patch['links[+]'] as ObjectValue;
     const target = link.to ?? link.target;
-    if (typeof target !== "string" || !input.story.entities.has(target)) throw new TypeError("Link target not found");
+    if (typeof target !== 'string' || !input.story.entities.has(target)) throw new TypeError('Link target not found');
     const relations = Array.isArray(entity.raw.relations) ? [...entity.raw.relations] : [];
-    relations.push({ target, kind: link.type ?? link.kind ?? "related" });
+    relations.push({ target, kind: link.type ?? link.kind ?? 'related' });
     patch.relations = relations;
-    delete patch["links[+]"];
+    delete patch['links[+]'];
   }
-  if (entity.type === "scene" && Object.hasOwn(patch, "world_time")) parseWorldTime(patch.world_time);
+  if (entity.type === 'scene' && Object.hasOwn(patch, 'world_time')) parseWorldTime(patch.world_time);
   const next: ObjectValue = { ...entity.raw, ...patch, id: entity.id, type: entity.type };
-  if ("name" in next) next.name = sanitizeScalar(next.name);
-  if ("title" in next) next.title = sanitizeScalar(next.title);
+  if ('name' in next) next.name = sanitizeScalar(next.name);
+  if ('title' in next) next.title = sanitizeScalar(next.title);
   for (const [key, value] of Object.entries(patch)) if (value === null) delete next[key];
   if (next.notes !== undefined) {
     const normalized = normalizeNotes(next.notes);
@@ -777,34 +963,34 @@ async function prepareEntityUpdate(
     if (!referenced) throw new TypeError(`Story reference is missing: ${id}`);
     const revision = input.story.revisions.get(referenced.filePath);
     if (!revision) throw new TypeError(`Referenced entity file is missing: ${referenced.filePath}`);
-    if (!reads.some((entry) => entry.path === referenced.filePath)) reads.push({ path: referenced.filePath, revision });
+    if (!reads.some(entry => entry.path === referenced.filePath)) reads.push({ path: referenced.filePath, revision });
   }
   return { entity, raw: next, content: yamlContent(next), path: entity.filePath, revision: file.revision, reads };
 }
 
 function sceneTextInputs(story: LoadedStorySnapshot): SceneTextForDisclosure[] {
   const infos = buildSceneLocationInfos(story).data;
-  return infos.map((info) => {
+  return infos.map(info => {
     const scene = story.entities.get(info.sceneId)!;
     const ctx = buildSceneContext({ ...story, sceneId: info.sceneId }).data;
-    return { sceneId: info.sceneId, order: info.order, text: ctx?.manuscriptBody ?? "", characterIds: info.characterIds };
+    return { sceneId: info.sceneId, order: info.order, text: ctx?.manuscriptBody ?? '', characterIds: info.characterIds };
   });
 }
 
 function timelineInputs(story: LoadedStorySnapshot) {
-  return buildSceneLocationInfos(story).data.map((info) => {
+  return buildSceneLocationInfos(story).data.map(info => {
     const scene = story.entities.get(info.sceneId)!;
     const chapter = info.chapterId ? story.entities.get(info.chapterId) : undefined;
     const context = buildSceneContext({ ...story, sceneId: scene.id }).data;
     return {
       sceneId: scene.id,
       order: info.order,
-      text: context?.manuscriptBody ?? "",
-      title: typeof scene.raw.title === "string" && scene.raw.title.trim() ? scene.raw.title : scene.name ?? scene.id,
-      explicitDateMeta: [scene.raw.date, scene.raw.storyDate, scene.raw.calendarDate].some((value) => typeof value === "string"),
+      text: context?.manuscriptBody ?? '',
+      title: typeof scene.raw.title === 'string' && scene.raw.title.trim() ? scene.raw.title : (scene.name ?? scene.id),
+      explicitDateMeta: [scene.raw.date, scene.raw.storyDate, scene.raw.calendarDate].some(value => typeof value === 'string'),
       locationId: info.locationId,
       locationName: info.locationId ? story.entities.get(info.locationId)?.name : undefined,
-      characters: info.characterIds.map((id) => ({ id, name: story.entities.get(id)?.name?.trim() || id })),
+      characters: info.characterIds.map(id => ({ id, name: story.entities.get(id)?.name?.trim() || id })),
       chapterId: info.chapterId,
       chapterName: chapter?.name,
     };
@@ -813,41 +999,56 @@ function timelineInputs(story: LoadedStorySnapshot) {
 
 function collectTexts(entity: StoryEntity): string[] {
   const notes = normalizeNotes(entity.raw.notes);
-  const result = notes ? collectNotesPlainTexts(notes) : typeof entity.raw.notes === "string" ? [entity.raw.notes] : [];
+  const result = notes ? collectNotesPlainTexts(notes) : typeof entity.raw.notes === 'string' ? [entity.raw.notes] : [];
   if (entity.body) result.push(entity.body);
   return result;
 }
 
 function buildVoicePatterns(entity: StoryEntity): ObjectValue {
   const profiles = Array.isArray(entity.raw.voice_profiles)
-    ? entity.raw.voice_profiles.filter(isRecord).filter((profile) => typeof profile.id === "string")
+    ? entity.raw.voice_profiles.filter(isRecord).filter(profile => typeof profile.id === 'string')
     : [];
   if (profiles.length) {
-    const firstPerson = [...new Set(profiles.flatMap((profile) => Array.isArray(profile.firstPerson) ? profile.firstPerson.filter((item): item is string => typeof item === "string") : []))];
-    const sentenceEndings = [...new Set(profiles.flatMap((profile) => Array.isArray(profile.sentenceEndings) ? profile.sentenceEndings.filter((item): item is string => typeof item === "string") : []))];
+    const firstPerson = [
+      ...new Set(
+        profiles.flatMap(profile =>
+          Array.isArray(profile.firstPerson) ? profile.firstPerson.filter((item): item is string => typeof item === 'string') : [],
+        ),
+      ),
+    ];
+    const sentenceEndings = [
+      ...new Set(
+        profiles.flatMap(profile =>
+          Array.isArray(profile.sentenceEndings) ? profile.sentenceEndings.filter((item): item is string => typeof item === 'string') : [],
+        ),
+      ),
+    ];
     return { ...(firstPerson.length ? { firstPerson } : {}), ...(sentenceEndings.length ? { sentenceEndings } : {}) };
   }
   const patterns = isRecord(entity.raw.voicePatterns) ? entity.raw.voicePatterns : {};
   const result: ObjectValue = {};
-  for (const key of ["firstPerson", "sentenceEndings"] as const) {
-    if (Array.isArray(patterns[key])) result[key] = patterns[key]!.filter((item): item is string => typeof item === "string");
+  for (const key of ['firstPerson', 'sentenceEndings'] as const) {
+    if (Array.isArray(patterns[key])) result[key] = patterns[key]!.filter((item): item is string => typeof item === 'string');
   }
-  if (typeof patterns.tone === "string" && patterns.tone.length) result.tone = patterns.tone;
+  if (typeof patterns.tone === 'string' && patterns.tone.length) result.tone = patterns.tone;
   if (Object.keys(result).length) return result;
   const voice = isRecord(entity.raw.voice) ? entity.raw.voice : {};
   const voiceFirstPerson = voice.first_person;
   if (Array.isArray(voiceFirstPerson)) {
-    const names = voiceFirstPerson.filter(isRecord).map((item) => item.name).filter((item): item is string => typeof item === "string");
+    const names = voiceFirstPerson
+      .filter(isRecord)
+      .map(item => item.name)
+      .filter((item): item is string => typeof item === 'string');
     if (names.length) result.firstPerson = names;
   }
   const duality = isRecord(voice.duality) ? voice.duality : {};
   const outer = isRecord(duality.outer) ? duality.outer : {};
   const first = isRecord(outer.first_person) ? outer.first_person : {};
   if (!result.firstPerson) {
-    const names = [first.name, first.reading].filter((item): item is string => typeof item === "string" && item.length > 0);
+    const names = [first.name, first.reading].filter((item): item is string => typeof item === 'string' && item.length > 0);
     if (names.length) result.firstPerson = [...new Set(names)];
   }
-  if (typeof outer.tone === "string" && outer.tone.length) result.tone = outer.tone;
+  if (typeof outer.tone === 'string' && outer.tone.length) result.tone = outer.tone;
   return result;
 }
 
@@ -856,20 +1057,20 @@ function suggestedTagData(input: {
   entities: ReadonlyMap<string, StoryEntity>;
   tagsConfig: ObjectValue;
   tokenize: (text: string) => Promise<Array<{ surface: string; pos: string }>>;
-}): Promise<Array<{ tag: string; score: number; reason: "keyword" | "mention" | "both" }>> {
+}): Promise<Array<{ tag: string; score: number; reason: 'keyword' | 'mention' | 'both' }>> {
   return (async () => {
     const entity = input.entity;
     const texts = collectTexts(entity);
     const foundTerms = new Set<string>();
     for (const text of texts) {
       if (!text) continue;
-      let current = "";
+      let current = '';
       const flush = () => {
         if (current.length >= 2 && !/^[\s\p{P}\p{S}0-9]+$/u.test(current)) foundTerms.add(current);
-        current = "";
+        current = '';
       };
       for (const token of await input.tokenize(text)) {
-        if (token.pos === "名詞") current += token.surface;
+        if (token.pos === '名詞') current += token.surface;
         else flush();
       }
       flush();
@@ -878,9 +1079,9 @@ function suggestedTagData(input: {
     const keywordScores = new Map<string, number>();
     for (const [category, values] of Object.entries(categories)) {
       if (!Array.isArray(values) || !values.length) continue;
-      const keywords = values.filter((value): value is string => typeof value === "string");
+      const keywords = values.filter((value): value is string => typeof value === 'string');
       if (!keywords.length) continue;
-      const hits = keywords.filter((keyword) => foundTerms.has(keyword)).length;
+      const hits = keywords.filter(keyword => foundTerms.has(keyword)).length;
       if (hits) keywordScores.set(category, hits / keywords.length);
     }
     const mentionDictionary = buildMentionDictionary(input.entities.values());
@@ -888,159 +1089,233 @@ function suggestedTagData(input: {
     for (const text of texts) for (const id of findMentions(mentionDictionary, text)) if (id !== entity.id) mentionedIds.add(id);
     const tagCounts = new Map<string, number>();
     for (const id of mentionedIds) for (const tag of input.entities.get(id)?.tags ?? []) tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
-    const result: Array<{ tag: string; score: number; reason: "keyword" | "mention" | "both" }> = [];
+    const result: Array<{ tag: string; score: number; reason: 'keyword' | 'mention' | 'both' }> = [];
     for (const tag of new Set([...keywordScores.keys(), ...tagCounts.keys()])) {
       if (entity.tags?.includes(tag)) continue;
       const keywordScore = keywordScores.get(tag) ?? 0;
       const mentionScore = mentionedIds.size ? (tagCounts.get(tag) ?? 0) / mentionedIds.size : 0;
       const score = keywordScore * 0.6 + mentionScore * 0.4;
       if (score < 0.3) continue;
-      result.push({ tag, score, reason: keywordScore && mentionScore ? "both" : keywordScore ? "keyword" : "mention" });
+      result.push({ tag, score, reason: keywordScore && mentionScore ? 'both' : keywordScore ? 'keyword' : 'mention' });
     }
     return result.sort((a, b) => b.score - a.score);
   })();
 }
 
-async function withTokenizer<T>(capabilityContext: StoryCapabilityContext, context: ModuleActionContext, task: (tokenizer: MaybeStoryTokenizer) => Promise<T>): Promise<T> {
+async function withTokenizer<T>(
+  capabilityContext: StoryCapabilityContext,
+  context: ModuleActionContext,
+  task: (tokenizer: MaybeStoryTokenizer) => Promise<T>,
+): Promise<T> {
   let lease: { value: MaybeStoryTokenizer; release(): Promise<void> };
   try {
-    lease = await capabilityContext.acquireCapability<MaybeStoryTokenizer>("nlp.tokenizer");
+    lease = await capabilityContext.acquireCapability<MaybeStoryTokenizer>('nlp.tokenizer');
   } catch {
-    throw Object.assign(new Error("Suggested tags require the optional NLP tokenizer. Enable the NLP module and retry."), { code: "feature_unavailable" });
+    throw Object.assign(new Error('Suggested tags require the optional NLP tokenizer. Enable the NLP module and retry.'), {
+      code: 'feature_unavailable',
+    });
   }
-  try { return await task(lease.value); }
-  finally { await lease.release(); }
+  try {
+    return await task(lease.value);
+  } finally {
+    await lease.release();
+  }
 }
 
 function compareScenario(story: LoadedStorySnapshot, input: ObjectValue) {
-      const sceneId = stringValue(input.sceneId, "sceneId");
-      const scene = story.entities.get(sceneId);
-      if (scene?.type !== "scene") throw new TypeError("Scene not found");
-      if (!Array.isArray(input.alternatives) || input.alternatives.length !== 2) throw new TypeError("Provide exactly two alternatives");
-      const baseline = temporalScene(story, sceneId);
-      const canonicalEvents = listRuleStateEvents(story).data;
-      const canonicalIds = new Set(canonicalEvents.map(event => event.eventId).filter((id): id is string => typeof id === "string"));
-      const alternatives = input.alternatives.map((alternative, index) => {
-        const raw = parseRecord(alternative, "alternative");
-        if (!Array.isArray(raw.events) || raw.events.length > 50) throw new TypeError("At most fifty hypothetical events per alternative");
-        // Explicit identities have the same meaning in comparison and adoption. Reserve
-        // them first so an implicit preview identity can never shadow a real event.
-        const usedIds = new Set(canonicalIds);
-        const parsed = raw.events.map(event => parseRecord(event, "event"));
-        for (const event of parsed) {
-          if (event.eventId === undefined) continue;
-          const id = stringValue(event.eventId, "event.eventId");
-          if (id === event.replacesEventId || usedIds.has(id)) throw new TypeError(`Conflicting Scenario event identity: ${id}`);
-          usedIds.add(id);
+  const sceneId = stringValue(input.sceneId, 'sceneId');
+  const scene = story.entities.get(sceneId);
+  if (scene?.type !== 'scene') throw new TypeError('Scene not found');
+  if (!Array.isArray(input.alternatives) || input.alternatives.length !== 2) throw new TypeError('Provide exactly two alternatives');
+  const baseline = temporalScene(story, sceneId);
+  const canonicalEvents = listRuleStateEvents(story).data;
+  const canonicalIds = new Set(canonicalEvents.map(event => event.eventId).filter((id): id is string => typeof id === 'string'));
+  const alternatives = input.alternatives.map((alternative, index) => {
+    const raw = parseRecord(alternative, 'alternative');
+    if (!Array.isArray(raw.events) || raw.events.length > 50) throw new TypeError('At most fifty hypothetical events per alternative');
+    // Explicit identities have the same meaning in comparison and adoption. Reserve
+    // them first so an implicit preview identity can never shadow a real event.
+    const usedIds = new Set(canonicalIds);
+    const parsed = raw.events.map(event => parseRecord(event, 'event'));
+    for (const event of parsed) {
+      if (event.eventId === undefined) continue;
+      const id = stringValue(event.eventId, 'event.eventId');
+      if (id === event.replacesEventId || usedIds.has(id)) throw new TypeError(`Conflicting Scenario event identity: ${id}`);
+      usedIds.add(id);
+    }
+    const events = parsed.map((event, eventIndex) => {
+      const candidate = createStateEvent({ event }, scene, 'hypothetical').event;
+      validateEventReferences(candidate, story);
+      if (candidate.replacesEventId !== undefined) {
+        const replaced = canonicalEvents.filter(item => item.eventId === candidate.replacesEventId);
+        if (
+          replaced.length !== 1 ||
+          replaced[0]!.source !== 'manual' ||
+          (replaced[0]!.status !== undefined && replaced[0]!.status !== 'confirmed')
+        ) {
+          throw new TypeError(`Replacement event not found, ambiguous or not confirmed: ${candidate.replacesEventId}`);
         }
-        const events = parsed.map((event, eventIndex) => {
-          const candidate = createStateEvent({ event }, scene, "hypothetical").event;
-          validateEventReferences(candidate, story);
-          if (candidate.replacesEventId !== undefined) {
-            const replaced = canonicalEvents.filter(item => item.eventId === candidate.replacesEventId);
-            if (replaced.length !== 1 || replaced[0]!.source !== "manual" || (replaced[0]!.status !== undefined && replaced[0]!.status !== "confirmed")) {
-              throw new TypeError(`Replacement event not found, ambiguous or not confirmed: ${candidate.replacesEventId}`);
-            }
-          }
-          let eventId = event.eventId as string | undefined;
-          if (eventId === undefined) {
-            eventId = `hypothesis-${index}-${eventIndex}`;
-            while (usedIds.has(eventId)) eventId += "-next";
-            usedIds.add(eventId);
-          }
-          return { ...candidate, eventId, source: "manual", status: "confirmed" } as unknown as SceneStateEvent;
-        });
-        return { label: stringValue(raw.label, "label"), hypothetical: true, projection: temporalScene(story, sceneId, events) };
-      });
-      return { baseline, alternatives, sourceFingerprint: narrativeSourceFingerprint(story), adoption: "author-approved-state-proposal-required" };
-
+      }
+      let eventId = event.eventId as string | undefined;
+      if (eventId === undefined) {
+        eventId = `hypothesis-${index}-${eventIndex}`;
+        while (usedIds.has(eventId)) eventId += '-next';
+        usedIds.add(eventId);
+      }
+      return { ...candidate, eventId, source: 'manual', status: 'confirmed' } as unknown as SceneStateEvent;
+    });
+    return { label: stringValue(raw.label, 'label'), hypothetical: true, projection: temporalScene(story, sceneId, events) };
+  });
+  return {
+    baseline,
+    alternatives,
+    sourceFingerprint: narrativeSourceFingerprint(story),
+    adoption: 'author-approved-state-proposal-required',
+  };
 }
 type SavedScenario = { id: string; label: string; sceneId: string; alternatives: unknown[]; sourceFingerprint: string; savedAt?: string };
-async function readModuleRows<T>(context:ModuleActionContext,path:string):Promise<{rows:T[];revision:string|null}> {
-  const file=await readTextFile(context.reader,path);
-  const parsed=file.content.trim()?JSON.parse(file.content):[];
-  if(!Array.isArray(parsed))throw new TypeError("Invalid Story module records");
-  return {rows:parsed as T[],revision:file.revision};
+async function readModuleRows<T>(context: ModuleActionContext, path: string): Promise<{ rows: T[]; revision: string | null }> {
+  const file = await readTextFile(context.reader, path);
+  const parsed = file.content.trim() ? JSON.parse(file.content) : [];
+  if (!Array.isArray(parsed)) throw new TypeError('Invalid Story module records');
+  return { rows: parsed as T[], revision: file.revision };
 }
-async function writeModuleRows(context:ModuleActionContext,path:string,revision:string|null,rows:unknown[],message:string,operationId?:string,reads:FileRevision[]=[],proposalId?:string){
-  const operation=buildOperation({reader:context.reader,reads:[{path,revision},...reads],writes:[{path,revision,content:stableJson(rows)}],message,effect:"metadata",operationId});
-  await context.propose([operation],undefined,proposalId);
+async function writeModuleRows(
+  context: ModuleActionContext,
+  path: string,
+  revision: string | null,
+  rows: unknown[],
+  message: string,
+  operationId?: string,
+  reads: FileRevision[] = [],
+  proposalId?: string,
+) {
+  const operation = buildOperation({
+    reader: context.reader,
+    reads: [{ path, revision }, ...reads],
+    writes: [{ path, revision, content: stableJson(rows) }],
+    message,
+    effect: 'metadata',
+    operationId,
+  });
+  await context.propose([operation], undefined, proposalId);
 }
-async function reviewFindings(context:ModuleActionContext,story:LoadedStorySnapshot,sceneId?:string){
-  const findings=await narrativeFindings(story,sceneId);
+async function reviewFindings(context: ModuleActionContext, story: LoadedStorySnapshot, sceneId?: string) {
+  const findings = await narrativeFindings(story, sceneId);
   // Diagnostics is optional; do not invent a result when it is unavailable.
-  const diagnostics=await context.invoke("diagnostics.checkConsistency",{}).catch(()=>null);
-  let diagnosticsAvailable=false;
-  if(diagnostics?.ok&&snapshotKey(diagnostics.snapshot)===snapshotKey(context.reader.snapshot)){
-    diagnosticsAvailable=true;
-    const data=diagnostics.data as {issues?:unknown[]};
-    for(const issue of Array.isArray(data.issues)?data.issues:[]){
-      if(!isRecord(issue)||typeof issue.message!=="string")continue;
-      const path=typeof issue.filePath==="string"?issue.filePath:typeof issue.path==="string"?issue.path:undefined;
-      const revision=path?story.revisions.get(path):undefined;
-      if(!path||!revision)continue;
-      const rule=typeof issue.code==="string"?issue.code:"CONSISTENCY";
-      const evidence=[{path,revision}];
-      const id=createHash("sha256").update(JSON.stringify(["diagnostics",rule,evidence,issue.message])).digest("hex");
-      findings.push({id,rule:"DIAGNOSTICS_"+rule,version:1,severity:issue.severity==="error"?"error":"warning",certainty:"candidate",targets:[],message:issue.message,evidence});
+  const diagnostics = await context.invoke('diagnostics.checkConsistency', {}).catch(() => null);
+  let diagnosticsAvailable = false;
+  if (diagnostics?.ok && snapshotKey(diagnostics.snapshot) === snapshotKey(context.reader.snapshot)) {
+    diagnosticsAvailable = true;
+    const data = diagnostics.data as { issues?: unknown[] };
+    for (const issue of Array.isArray(data.issues) ? data.issues : []) {
+      if (!isRecord(issue) || typeof issue.message !== 'string') continue;
+      const path = typeof issue.filePath === 'string' ? issue.filePath : typeof issue.path === 'string' ? issue.path : undefined;
+      const revision = path ? story.revisions.get(path) : undefined;
+      if (!path || !revision) continue;
+      const rule = typeof issue.code === 'string' ? issue.code : 'CONSISTENCY';
+      const evidence = [{ path, revision }];
+      const id = createHash('sha256')
+        .update(JSON.stringify(['diagnostics', rule, evidence, issue.message]))
+        .digest('hex');
+      findings.push({
+        id,
+        rule: 'DIAGNOSTICS_' + rule,
+        version: 1,
+        severity: issue.severity === 'error' ? 'error' : 'warning',
+        certainty: 'candidate',
+        targets: [],
+        message: issue.message,
+        evidence,
+      });
     }
   }
-  const {rows}=await readModuleRows<NarrativeDecision>(context,REVIEW_PATH);
-  return {findings:applyNarrativeDecisions(findings,rows),diagnosticsAvailable};
+  const { rows } = await readModuleRows<NarrativeDecision>(context, REVIEW_PATH);
+  return { findings: applyNarrativeDecisions(findings, rows), diagnosticsAvailable };
 }
 
 function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
-  const read = "read" as const;
-  const propose = "propose" as const;
-  const compute = "compute" as const;
+  const read = 'read' as const;
+  const propose = 'propose' as const;
+  const compute = 'compute' as const;
   return [
-    action("story.changes.propose", propose, passThrough, async (input, context) => {
+    action('story.changes.propose', propose, passThrough, async (input, context) => {
       const source = identifyNarrativeChangeSet(context, input);
-      const existingResult = await context.invoke("core.proposals.get", { proposalId: source.coreProposalId });
+      const existingResult = await context.invoke('core.proposals.get', { proposalId: source.coreProposalId });
       if (existingResult.ok) {
         const envelope = (existingResult.data as { proposal?: { payloadComplete?: boolean; proposal?: unknown } }).proposal;
         if (envelope?.payloadComplete === false) {
-          throw Object.assign(new Error("The complete original Story change proposal payload is unavailable; it cannot be reconstructed from the accepted subset"), { code: "PROPOSAL_PAYLOAD_UNAVAILABLE" });
+          throw Object.assign(
+            new Error(
+              'The complete original Story change proposal payload is unavailable; it cannot be reconstructed from the accepted subset',
+            ),
+            { code: 'PROPOSAL_PAYLOAD_UNAVAILABLE' },
+          );
         }
         const status = envelope;
         const prior = status?.proposal;
         if (!isRecord(prior) || !Array.isArray(prior.evidence)) {
-          throw Object.assign(new Error("Existing Core proposal has no Story source identity evidence"), { code: "change_set_identity_conflict" });
+          throw Object.assign(new Error('Existing Core proposal has no Story source identity evidence'), {
+            code: 'change_set_identity_conflict',
+          });
         }
-        const identity = prior.evidence.find((item) => isRecord(item) && item.kind === "source.narrative-change-set.v1");
+        const identity = prior.evidence.find(item => isRecord(item) && item.kind === 'source.narrative-change-set.v1');
         const details = isRecord(identity) && isRecord(identity.details) ? identity.details : undefined;
-        if (prior.id !== source.coreProposalId || details?.sourceFingerprint !== source.sourceFingerprint || details.coreProposalId !== source.coreProposalId || !isRecord(details.operationMap)) {
-          throw Object.assign(new Error("This NarrativeChangeSet ID is already bound to a different source payload"), { code: "change_set_identity_conflict" });
+        if (
+          prior.id !== source.coreProposalId ||
+          details?.sourceFingerprint !== source.sourceFingerprint ||
+          details.coreProposalId !== source.coreProposalId ||
+          !isRecord(details.operationMap)
+        ) {
+          throw Object.assign(new Error('This NarrativeChangeSet ID is already bound to a different source payload'), {
+            code: 'change_set_identity_conflict',
+          });
         }
         const operationMap = details.operationMap;
         const sourceOperationIds = source.operationIds;
-        if (Object.keys(operationMap).length !== sourceOperationIds.length || sourceOperationIds.some((id) => typeof operationMap[id] !== "string") || Object.values(operationMap).some((id) => typeof id !== "string")) {
-          throw Object.assign(new Error("Existing Story proposal has an incomplete source operation mapping"), { code: "change_set_identity_conflict" });
+        if (
+          Object.keys(operationMap).length !== sourceOperationIds.length ||
+          sourceOperationIds.some(id => typeof operationMap[id] !== 'string') ||
+          Object.values(operationMap).some(id => typeof id !== 'string')
+        ) {
+          throw Object.assign(new Error('Existing Story proposal has an incomplete source operation mapping'), {
+            code: 'change_set_identity_conflict',
+          });
         }
-        if (typeof details.submittedAt !== "string" || Number.isNaN(Date.parse(details.submittedAt))) {
-          throw Object.assign(new Error("Existing Story proposal is missing its source submission timestamp"), { code: "change_set_identity_conflict" });
+        if (typeof details.submittedAt !== 'string' || Number.isNaN(Date.parse(details.submittedAt))) {
+          throw Object.assign(new Error('Existing Story proposal is missing its source submission timestamp'), {
+            code: 'change_set_identity_conflict',
+          });
         }
-        for (const field of ["dependencies", "resultIds", "resultPaths", "resultRevisions", "affectedEntities"] as const) {
-          if (!isRecord(details[field])) throw Object.assign(new Error(`Existing Story proposal is missing ${field} evidence`), { code: "change_set_identity_conflict" });
+        for (const field of ['dependencies', 'resultIds', 'resultPaths', 'resultRevisions', 'affectedEntities'] as const) {
+          if (!isRecord(details[field]))
+            throw Object.assign(new Error(`Existing Story proposal is missing ${field} evidence`), {
+              code: 'change_set_identity_conflict',
+            });
         }
-        return withActionProposal({
-          changeSetId: source.changeSetId,
-          proposalId: source.coreProposalId,
-          coreProposalId: source.coreProposalId,
-          submittedAt: details.submittedAt,
-          operationIds: sourceOperationIds.map((id) => operationMap[id] as string),
-          operationMap,
-          dependencies: details.dependencies,
-          resultIds: details.resultIds,
-          resultPaths: details.resultPaths,
-          resultRevisions: details.resultRevisions,
-          affectedEntities: details.affectedEntities,
-          sourceFingerprint: source.sourceFingerprint,
-          replayed: true,
-        }, prior as unknown as ChangeProposal);
+        return withActionProposal(
+          {
+            changeSetId: source.changeSetId,
+            proposalId: source.coreProposalId,
+            coreProposalId: source.coreProposalId,
+            submittedAt: details.submittedAt,
+            operationIds: sourceOperationIds.map(id => operationMap[id] as string),
+            operationMap,
+            dependencies: details.dependencies,
+            resultIds: details.resultIds,
+            resultPaths: details.resultPaths,
+            resultRevisions: details.resultRevisions,
+            affectedEntities: details.affectedEntities,
+            sourceFingerprint: source.sourceFingerprint,
+            replayed: true,
+          },
+          prior as unknown as ChangeProposal,
+        );
       }
-      if (!new Set(["PROPOSAL_NOT_FOUND", "proposal_not_found"]).has(existingResult.error.code)) {
-        throw Object.assign(new Error(`Unable to verify existing Core proposal identity: ${existingResult.error.message}`), { code: existingResult.error.code });
+      if (!new Set(['PROPOSAL_NOT_FOUND', 'proposal_not_found']).has(existingResult.error.code)) {
+        throw Object.assign(new Error(`Unable to verify existing Core proposal identity: ${existingResult.error.message}`), {
+          code: existingResult.error.code,
+        });
       }
       const converted = await buildNarrativeChangeProposal(context, input, source);
       await context.propose(converted.operations, converted.evidence, converted.proposalId);
@@ -1060,107 +1335,128 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
         replayed: false,
       };
     }),
-    action("story.snapshot.materialize", read, objectSchema, async (_input, context) => {
+    action('story.snapshot.materialize', read, objectSchema, async (_input, context) => {
       const snapshot = await readStorySnapshot(context.reader);
       return { entities: snapshot.entities.size, links: snapshot.links.length };
     }),
-    action("story.entities.list", read, fieldSchema([], ["type", "tag"]), async (input, context) => {
+    action('story.entities.list', read, fieldSchema([], ['type', 'tag']), async (input, context) => {
       const story = await readStorySnapshot(context.reader);
-      return [...story.entities.values()].filter((entity) =>
-        (!input.type || entity.type === input.type) &&
-        (!input.tag || entity.tags?.includes(String(input.tag))))
-        .sort((a, b) => (a.name ?? a.id).localeCompare(b.name ?? b.id, "ja"))
-        .map((entity) => entityWithRevision(entity, story));
+      return [...story.entities.values()]
+        .filter(entity => (!input.type || entity.type === input.type) && (!input.tag || entity.tags?.includes(String(input.tag))))
+        .sort((a, b) => (a.name ?? a.id).localeCompare(b.name ?? b.id, 'ja'))
+        .map(entity => entityWithRevision(entity, story));
     }),
-    action("story.entities.collection-revision", read, objectSchema, async (_input, context) => {
+    action('story.entities.collection-revision', read, objectSchema, async (_input, context) => {
       const story = await readStorySnapshot(context.reader);
       return { revision: entityCollectionRevision(story.entities.values()) };
     }),
-    action("story.entities.get", read, fieldSchema(["id"], ["id"]), async (input, context) => {
+    action('story.entities.get', read, fieldSchema(['id'], ['id']), async (input, context) => {
       const story = await readStorySnapshot(context.reader);
       const entity = story.entities.get(String(input.id));
       return entity ? entityWithRevision(entity, story) : null;
     }),
-    action("story.entities.create", propose, fieldSchema(["type"]), async (input, context) => {
-      const type = stringValue(input.type, "type") as StoryEntityType;
+    action('story.entities.create', propose, fieldSchema(['type']), async (input, context) => {
+      const type = stringValue(input.type, 'type') as StoryEntityType;
       if (!ENTITY_TYPES.has(type)) throw new TypeError(`Unsupported entity type: ${type}`);
       const story = await readStorySnapshot(context.reader);
       const collectionRevision = entityCollectionRevision(story.entities.values());
       const treeRevision = contentRevision(getVolumeTree(story).data);
       const baseRevision = input.baseRevision ?? input.base_revision;
-      if (baseRevision !== undefined && baseRevision !== collectionRevision && !(type === "scene" && baseRevision === treeRevision)) {
-        throw Object.assign(new Error("Stale base_revision: Story entities changed after the selected snapshot"), { code: "operation_precondition_conflict" });
+      if (baseRevision !== undefined && baseRevision !== collectionRevision && !(type === 'scene' && baseRevision === treeRevision)) {
+        throw Object.assign(new Error('Stale base_revision: Story entities changed after the selected snapshot'), {
+          code: 'operation_precondition_conflict',
+        });
       }
       const data: ObjectValue = { ...input };
-      for (const field of ["type", "baseRevision", "base_revision", "operationId", "operation_id", "position"]) delete data[field];
-      const hint = typeof data.slug === "string" ? data.slug : typeof data.name === "string" ? data.name : typeof data.title === "string" ? data.title : undefined;
-      const slugId = type === "scene" && typeof data.slug === "string" ? (data.slug.startsWith("sc-") ? data.slug : `sc-${data.slug}`) : undefined;
-      const id = typeof data.id === "string" && data.id ? data.id : slugId ?? allocateEntityId(type, story.entities, hint);
+      for (const field of ['type', 'baseRevision', 'base_revision', 'operationId', 'operation_id', 'position']) delete data[field];
+      const hint =
+        typeof data.slug === 'string'
+          ? data.slug
+          : typeof data.name === 'string'
+            ? data.name
+            : typeof data.title === 'string'
+              ? data.title
+              : undefined;
+      const slugId =
+        type === 'scene' && typeof data.slug === 'string' ? (data.slug.startsWith('sc-') ? data.slug : `sc-${data.slug}`) : undefined;
+      const id = typeof data.id === 'string' && data.id ? data.id : (slugId ?? allocateEntityId(type, story.entities, hint));
       delete data.slug;
-      if (story.entities.has(id) || story.duplicateIds.has(id)) throw Object.assign(new Error(`Entity with id "${id}" already exists or is duplicated`), { code: "entity_conflict" });
+      if (story.entities.has(id) || story.duplicateIds.has(id))
+        throw Object.assign(new Error(`Entity with id "${id}" already exists or is duplicated`), { code: 'entity_conflict' });
       data.id = id;
       data.type = type;
-      if (type === "scene" && Array.isArray(data.characters)) {
-        if (!data.characters.every((character) => typeof character === "string")) throw new TypeError("characters must be a string array");
+      if (type === 'scene' && Array.isArray(data.characters)) {
+        if (!data.characters.every(character => typeof character === 'string')) throw new TypeError('characters must be a string array');
         const relations = Array.isArray(data.relations) ? [...data.relations] : [];
         for (const character of data.characters as string[]) {
-          if (story.entities.get(character)?.type !== "character") throw new TypeError(`Character not found: ${character}`);
-          relations.push({ target: character, kind: "appears" });
+          if (story.entities.get(character)?.type !== 'character') throw new TypeError(`Character not found: ${character}`);
+          relations.push({ target: character, kind: 'appears' });
         }
         data.relations = relations;
         delete data.characters;
       }
-      if ("name" in data) data.name = sanitizeScalar(data.name);
-      if ("title" in data) data.title = sanitizeScalar(data.title);
-      if ((type === "chapter" || type === "scene") && data.order == null) {
-        const parentField = type === "chapter" ? "volume" : "chapter";
+      if ('name' in data) data.name = sanitizeScalar(data.name);
+      if ('title' in data) data.title = sanitizeScalar(data.title);
+      if ((type === 'chapter' || type === 'scene') && data.order == null) {
+        const parentField = type === 'chapter' ? 'volume' : 'chapter';
         const parent = data[parentField];
-        const siblings = [...story.entities.values()].filter((entity) => entity.type === type && entity.raw[parentField] === parent);
-        data.order = nextOrderKey(siblings.map((sibling) => String(sibling.raw.order ?? "")));
+        const siblings = [...story.entities.values()].filter(entity => entity.type === type && entity.raw[parentField] === parent);
+        data.order = nextOrderKey(siblings.map(sibling => String(sibling.raw.order ?? '')));
       }
-      if (type === "chapter") {
+      if (type === 'chapter') {
         const volume = story.entities.get(String(data.volume));
-        if (volume?.type !== "volume") throw new TypeError("`volume` must reference an existing volume id");
+        if (volume?.type !== 'volume') throw new TypeError('`volume` must reference an existing volume id');
       }
-      if (type === "scene") {
+      if (type === 'scene') {
         const chapter = story.entities.get(String(data.chapter));
-        if (chapter?.type !== "chapter") throw new TypeError("`chapter` must reference an existing chapter id");
+        if (chapter?.type !== 'chapter') throw new TypeError('`chapter` must reference an existing chapter id');
         const volume = story.entities.get(String(data.volume));
-        if (volume?.type !== "volume") throw new TypeError("`volume` must reference an existing volume id");
-        if (chapter.raw.volume !== data.volume) throw new TypeError("Scene chapter must belong to its volume");
+        if (volume?.type !== 'volume') throw new TypeError('`volume` must reference an existing volume id');
+        if (chapter.raw.volume !== data.volume) throw new TypeError('Scene chapter must belong to its volume');
         data.manuscript = `manuscript/${String(data.volume)}/${String(data.chapter)}/${id}.md`;
-        if (data.location !== undefined && story.entities.get(String(data.location))?.type !== "location") throw new TypeError("location must reference an existing location");
+        if (data.location !== undefined && story.entities.get(String(data.location))?.type !== 'location')
+          throw new TypeError('location must reference an existing location');
       }
       validateReferences(data, story);
       const referenceReads: FileRevision[] = [];
       for (const referenceId of referencedEntityIds(data)) {
         const referenced = story.entities.get(referenceId);
-        if (!referenced || story.duplicateIds.has(referenceId)) throw Object.assign(new Error(`Story reference is missing or ambiguous: ${referenceId}`), { code: "operation_precondition_conflict" });
+        if (!referenced || story.duplicateIds.has(referenceId))
+          throw Object.assign(new Error(`Story reference is missing or ambiguous: ${referenceId}`), {
+            code: 'operation_precondition_conflict',
+          });
         const referenceRevision = story.revisions.get(referenced.filePath);
         if (!referenceRevision) throw new TypeError(`Referenced entity file is missing: ${referenced.filePath}`);
-        if (!referenceReads.some((entry) => entry.path === referenced.filePath)) referenceReads.push({ path: referenced.filePath, revision: referenceRevision });
+        if (!referenceReads.some(entry => entry.path === referenced.filePath))
+          referenceReads.push({ path: referenced.filePath, revision: referenceRevision });
       }
       const path = pathForEntity(type, id, data);
       const current = await readForWrite(context, path);
-      if (current.revision !== null) throw Object.assign(new Error(`File already exists: ${path}`), { code: "entity_conflict" });
+      if (current.revision !== null) throw Object.assign(new Error(`File already exists: ${path}`), { code: 'entity_conflict' });
       const filesToWrite: ProposedWrite[] = [{ path, revision: null, content: yamlContent(data) }];
       const readPaths = new Set([path]);
-      if (type === "scene") {
+      if (type === 'scene') {
         const manuscript = String(data.manuscript);
         const manuscriptFile = await readForWrite(context, manuscript);
-        if (manuscriptFile.revision !== null) throw Object.assign(new Error(`File already exists: ${manuscript}`), { code: "entity_conflict" });
-        filesToWrite.push({ path: manuscript, revision: null, content: `---\n${YAML.stringify({ title: typeof data.title === "string" ? data.title : id, status: "planned" })}---\n` });
+        if (manuscriptFile.revision !== null)
+          throw Object.assign(new Error(`File already exists: ${manuscript}`), { code: 'entity_conflict' });
+        filesToWrite.push({
+          path: manuscript,
+          revision: null,
+          content: `---\n${YAML.stringify({ title: typeof data.title === 'string' ? data.title : id, status: 'planned' })}---\n`,
+        });
         readPaths.add(manuscript);
       }
       const reads: FileRevision[] = [{ path, revision: null }];
-      if (type === "scene") {
+      if (type === 'scene') {
         const existingScenes = [...story.entities.values()]
-          .filter((entity) => entity.type === "scene" && entity.raw.chapter === data.chapter)
+          .filter(entity => entity.type === 'scene' && entity.raw.chapter === data.chapter)
           .sort((a, b) => Number(a.raw.order ?? 0) - Number(b.raw.order ?? 0) || a.id.localeCompare(b.id));
         const hasPosition = input.position !== undefined;
-        if (hasPosition && (!Number.isInteger(input.position) || (input.position as number) < 1)) throw new TypeError("position must be a positive integer");
+        if (hasPosition && (!Number.isInteger(input.position) || (input.position as number) < 1))
+          throw new TypeError('position must be a positive integer');
         const insertAt = hasPosition ? Math.min((input.position as number) - 1, existingScenes.length) : existingScenes.length;
-        const finalIds = existingScenes.map((entity) => entity.id);
+        const finalIds = existingScenes.map(entity => entity.id);
         finalIds.splice(insertAt, 0, id);
         if (hasPosition) data.order = insertAt + 1;
         filesToWrite[0] = { path, revision: null, content: yamlContent(data) };
@@ -1172,431 +1468,689 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
             if (!revision) throw new TypeError(`Scene file is missing: ${sibling.filePath}`);
             reads.push({ path: sibling.filePath, revision });
             if (Number(sibling.raw.order ?? 0) !== finalIds.indexOf(sceneId) + 1) {
-              filesToWrite.push({ path: sibling.filePath, revision, content: yamlContent({ ...sibling.raw, order: finalIds.indexOf(sceneId) + 1 }) });
+              filesToWrite.push({
+                path: sibling.filePath,
+                revision,
+                content: yamlContent({ ...sibling.raw, order: finalIds.indexOf(sceneId) + 1 }),
+              });
             }
           }
         }
       }
       for (const parentId of [data.volume, data.chapter]) {
-        if (typeof parentId === "string") {
+        if (typeof parentId === 'string') {
           const parent = story.entities.get(parentId);
           if (parent) reads.push({ path: parent.filePath, revision: story.revisions.get(parent.filePath) ?? null });
         }
       }
-      for (const filePath of readPaths) if (!reads.some((entry) => entry.path === filePath)) reads.push({ path: filePath, revision: null });
-      const completeReads = [...new Map([...reads, ...referenceReads].map((entry) => [entry.path, entry])).values()];
-      const operation = buildOperation({ reader: context.reader, reads: completeReads, readScopes: await storyEntityScopes(context.reader), writes: filesToWrite, message: `Create Story ${type} ${id}`, effect: type === "scene" || type === "chapter" || type === "volume" ? "structure" : "metadata", operationId: requestedOperationId(input) });
+      for (const filePath of readPaths) if (!reads.some(entry => entry.path === filePath)) reads.push({ path: filePath, revision: null });
+      const completeReads = [...new Map([...reads, ...referenceReads].map(entry => [entry.path, entry])).values()];
+      const operation = buildOperation({
+        reader: context.reader,
+        reads: completeReads,
+        readScopes: await storyEntityScopes(context.reader),
+        writes: filesToWrite,
+        message: `Create Story ${type} ${id}`,
+        effect: type === 'scene' || type === 'chapter' || type === 'volume' ? 'structure' : 'metadata',
+        operationId: requestedOperationId(input),
+      });
       await context.propose([operation]);
-      return { id, type, name: typeof data.name === "string" ? data.name : undefined, tags: data.tags, filePath: path, raw: data };
+      return { id, type, name: typeof data.name === 'string' ? data.name : undefined, tags: data.tags, filePath: path, raw: data };
     }),
-    action("story.entities.update", propose, fieldSchema(["id", "patch"]), async (input, context) => {
+    action('story.entities.update', propose, fieldSchema(['id', 'patch']), async (input, context) => {
       const story = await readStorySnapshot(context.reader);
-      const patch = parseRecord(input.patch, "patch");
-      const current = story.entities.get(stringValue(input.id, "id"));
+      const patch = parseRecord(input.patch, 'patch');
+      const current = story.entities.get(stringValue(input.id, 'id'));
       if (!current) throw new TypeError(`Entity not found: ${String(input.id)}`);
       assertSourceRevision(input, sourceEntityRevision(current));
       const update = await prepareEntityUpdate({ story, context, id: current.id, patch });
-      const freshness = Object.hasOwn(patch, "notes")
+      const freshness = Object.hasOwn(patch, 'notes')
         ? await staleSuggestionsForNotesEdit(context, current.id, current.raw.notes, update.raw.notes)
         : { reads: [], writes: [] };
-      const operation = buildOperation({ reader: context.reader, operationId: requestedOperationId(input), reads: [...update.reads, ...freshness.reads], writes: [{ path: update.path, revision: update.revision, content: update.content }, ...freshness.writes], message: `Update Story entity ${input.id}`, effect: "metadata" });
+      const operation = buildOperation({
+        reader: context.reader,
+        operationId: requestedOperationId(input),
+        reads: [...update.reads, ...freshness.reads],
+        writes: [{ path: update.path, revision: update.revision, content: update.content }, ...freshness.writes],
+        message: `Update Story entity ${input.id}`,
+        effect: 'metadata',
+      });
       await context.propose([operation]);
       return { ...update.entity, raw: update.raw, revision: sourceEntityRevision({ ...update.entity, raw: update.raw }) };
     }),
-    action("story.scene.metadata.update", propose, fieldSchema(["sceneId", "patch"]), async (input, context) => {
+    action('story.scene.metadata.update', propose, fieldSchema(['sceneId', 'patch']), async (input, context) => {
       const story = await readStorySnapshot(context.reader);
-      const scene = story.entities.get(stringValue(input.sceneId, "sceneId"));
-      if (scene?.type !== "scene") throw new TypeError("Scene not found");
+      const scene = story.entities.get(stringValue(input.sceneId, 'sceneId'));
+      if (scene?.type !== 'scene') throw new TypeError('Scene not found');
       assertSourceRevision(input, sourceEntityRevision(scene));
-      const patch = parseRecord(input.patch, "patch");
-      const update = await prepareEntityUpdate({ story, context, id: scene.id, patch, effect: "metadata" });
-      const freshness = Object.hasOwn(patch, "notes")
+      const patch = parseRecord(input.patch, 'patch');
+      const update = await prepareEntityUpdate({ story, context, id: scene.id, patch, effect: 'metadata' });
+      const freshness = Object.hasOwn(patch, 'notes')
         ? await staleSuggestionsForNotesEdit(context, scene.id, scene.raw.notes, update.raw.notes)
         : { reads: [], writes: [] };
-      const operation = buildOperation({ reader: context.reader, operationId: requestedOperationId(input), reads: [...update.reads, ...freshness.reads], writes: [{ path: update.path, revision: update.revision, content: update.content }, ...freshness.writes], message: `Update Story scene metadata ${scene.id}`, effect: "metadata" });
+      const operation = buildOperation({
+        reader: context.reader,
+        operationId: requestedOperationId(input),
+        reads: [...update.reads, ...freshness.reads],
+        writes: [{ path: update.path, revision: update.revision, content: update.content }, ...freshness.writes],
+        message: `Update Story scene metadata ${scene.id}`,
+        effect: 'metadata',
+      });
       await context.propose([operation]);
       return { ...scene, raw: update.raw, revision: sourceEntityRevision({ ...scene, raw: update.raw }) };
     }),
-    action("story.entities.backlinks", read, fieldSchema(["id"], ["id"]), async (input, context) => getBacklinks({ ...await readStorySnapshot(context.reader), toId: stringValue(input.id, "id") }).data),
-    action("story.entities.appearances", read, fieldSchema(["id"], ["id"]), async (input, context) => getEntityAppearances({ ...await readStorySnapshot(context.reader), entityId: stringValue(input.id, "id") }).data),
-    action("story.entities.voice-patterns", read, fieldSchema(["id"], ["id"]), async (input, context) => {
+    action(
+      'story.entities.backlinks',
+      read,
+      fieldSchema(['id'], ['id']),
+      async (input, context) => getBacklinks({ ...(await readStorySnapshot(context.reader)), toId: stringValue(input.id, 'id') }).data,
+    ),
+    action(
+      'story.entities.appearances',
+      read,
+      fieldSchema(['id'], ['id']),
+      async (input, context) =>
+        getEntityAppearances({ ...(await readStorySnapshot(context.reader)), entityId: stringValue(input.id, 'id') }).data,
+    ),
+    action('story.entities.voice-patterns', read, fieldSchema(['id'], ['id']), async (input, context) => {
       const story = await readStorySnapshot(context.reader);
-      const entity = story.entities.get(stringValue(input.id, "id"));
+      const entity = story.entities.get(stringValue(input.id, 'id'));
       if (!entity) return null;
       return buildVoicePatterns(entity);
     }),
-    action("story.entities.freshness", read, fieldSchema(["id"], ["id"]), async (input, context) => {
+    action('story.entities.freshness', read, fieldSchema(['id'], ['id']), async (input, context) => {
       const story = await readStorySnapshot(context.reader);
-      const id = stringValue(input.id, "id");
+      const id = stringValue(input.id, 'id');
       const entity = story.entities.get(id);
       if (!entity) return null;
-      const mentionable = [...story.entities.values()].filter((item) => ["character", "location", "item", "faction", "event", "lore", "thread"].includes(item.type));
+      const mentionable = [...story.entities.values()].filter(item =>
+        ['character', 'location', 'item', 'faction', 'event', 'lore', 'thread'].includes(item.type),
+      );
       const dictionary = buildMentionDictionary(mentionable);
-      const scenes = [...story.entities.values()].filter((item) => item.type === "scene");
+      const scenes = [...story.entities.values()].filter(item => item.type === 'scene');
       const mentionedIn = new Set<string>();
       for (const scene of scenes) {
-        const text = typeof scene.raw.manuscript === "string" ? [...story.entities.values()].find((item) => item.filePath === scene.raw.manuscript)?.body : undefined;
+        const text =
+          typeof scene.raw.manuscript === 'string'
+            ? [...story.entities.values()].find(item => item.filePath === scene.raw.manuscript)?.body
+            : undefined;
         if (text && findMentions(dictionary, text).includes(id)) mentionedIn.add(scene.id);
       }
-      const baseline = isRecord(entity.raw.notesMentionBaseline) && Array.isArray(entity.raw.notesMentionBaseline.sceneIds)
-        ? entity.raw.notesMentionBaseline.sceneIds.filter((value): value is string => typeof value === "string") : null;
+      const baseline =
+        isRecord(entity.raw.notesMentionBaseline) && Array.isArray(entity.raw.notesMentionBaseline.sceneIds)
+          ? entity.raw.notesMentionBaseline.sceneIds.filter((value): value is string => typeof value === 'string')
+          : null;
       const current = [...mentionedIn].sort((a, b) => a.localeCompare(b));
       const known = new Set(baseline ?? []);
-      const newMentionSceneIds = baseline ? current.filter((sceneId) => !known.has(sceneId)) : [];
-      return { entityId: id, newMentionCount: newMentionSceneIds.length, newMentionSceneIds, notesUpdatedAt: baseline && isRecord(entity.raw.notesMentionBaseline) && typeof entity.raw.notesMentionBaseline.updatedAt === "string" ? entity.raw.notesMentionBaseline.updatedAt : null };
+      const newMentionSceneIds = baseline ? current.filter(sceneId => !known.has(sceneId)) : [];
+      return {
+        entityId: id,
+        newMentionCount: newMentionSceneIds.length,
+        newMentionSceneIds,
+        notesUpdatedAt:
+          baseline && isRecord(entity.raw.notesMentionBaseline) && typeof entity.raw.notesMentionBaseline.updatedAt === 'string'
+            ? entity.raw.notesMentionBaseline.updatedAt
+            : null,
+      };
     }),
-    action("story.entities.suggested-tags", compute, fieldSchema(["id"], ["id"]), async (input, context) => {
+    action('story.entities.suggested-tags', compute, fieldSchema(['id'], ['id']), async (input, context) => {
       const story = await readStorySnapshot(context.reader);
-      const entity = story.entities.get(stringValue(input.id, "id"));
+      const entity = story.entities.get(stringValue(input.id, 'id'));
       if (!entity) throw new TypeError(`Entity not found: ${String(input.id)}`);
-      const config = await context.reader.read("meta/tags.yaml");
-      const tagsConfig = config ? YAML.parse(config.content) as ObjectValue : { categories: {} };
-      return withTokenizer(moduleContext, context, async (tokenizer) => suggestedTagData({
-        entity,
-        entities: story.entities,
-        tagsConfig: isRecord(tagsConfig) ? tagsConfig : { categories: {} },
-        tokenize: async (text) => (await tokenizer.analyze(text, context.reader.snapshot, context.signal)).tokens,
-      }));
+      const config = await context.reader.read('meta/tags.yaml');
+      const tagsConfig = config ? (YAML.parse(config.content) as ObjectValue) : { categories: {} };
+      return withTokenizer(moduleContext, context, async tokenizer =>
+        suggestedTagData({
+          entity,
+          entities: story.entities,
+          tagsConfig: isRecord(tagsConfig) ? tagsConfig : { categories: {} },
+          tokenize: async text => (await tokenizer.analyze(text, context.reader.snapshot, context.signal)).tokens,
+        }),
+      );
     }),
-    action("story.tags.list", read, objectSchema, async (_input, context) => {
+    action('story.tags.list', read, objectSchema, async (_input, context) => {
       const story = await readStorySnapshot(context.reader);
-      return [...new Set([...story.entities.values()].flatMap((entity) => entity.tags ?? []))].sort((a, b) => a.localeCompare(b));
+      return [...new Set([...story.entities.values()].flatMap(entity => entity.tags ?? []))].sort((a, b) => a.localeCompare(b));
     }),
-    action("story.scene.context", read, fieldSchema(["sceneId"], ["sceneId"]), async (input, context) => {
+    action('story.scene.context', read, fieldSchema(['sceneId'], ['sceneId']), async (input, context) => {
       const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
-      const scene = story.entities.get(stringValue(input.sceneId, "sceneId"));
-      const result = buildSceneContext({ ...story, sceneId: stringValue(input.sceneId, "sceneId") }).data;
+      const scene = story.entities.get(stringValue(input.sceneId, 'sceneId'));
+      const result = buildSceneContext({ ...story, sceneId: stringValue(input.sceneId, 'sceneId') }).data;
       if (!result || !scene) return null;
       const manuscript = result.manuscript;
       return {
         ...result,
         sceneRevision: sourceEntityRevision(scene),
         sceneFileRevision: story.revisions.get(scene.filePath) ?? null,
-        manuscriptPath: manuscript?.filePath ?? (typeof scene.raw.manuscript === "string" ? scene.raw.manuscript : null),
+        manuscriptPath: manuscript?.filePath ?? (typeof scene.raw.manuscript === 'string' ? scene.raw.manuscript : null),
         manuscriptRevision: manuscript ? sourceEntityRevision(manuscript) : null,
-        manuscriptFileRevision: manuscript ? story.revisions.get(manuscript.filePath) ?? null : null,
+        manuscriptFileRevision: manuscript ? (story.revisions.get(manuscript.filePath) ?? null) : null,
       };
     }),
-    action("story.volumes.tree", read, objectSchema, async (_input, context) => {
+    action('story.volumes.tree', read, objectSchema, async (_input, context) => {
       const tree = getVolumeTree(await readStorySnapshot(context.reader)).data;
       return { tree, revision: contentRevision(tree) };
     }),
-    action("story.threads.overview", read, objectSchema, async (_input, context) => getThreadsOverview(await readStorySnapshot(context.reader)).data),
-    action("story.threads.status", read, fieldSchema([], ["at", "threadId"]), async (input, context) => (await getThreadStatus({ ...await readStorySnapshot(context.reader, { includeManuscripts: true }), ...(typeof input.at === "string" ? { at: input.at } : {}), ...(typeof input.threadId === "string" ? { threadId: input.threadId } : {}) })).data),
-    action("story.threads.lifecycle", read, fieldSchema([], ["threadId"]), async (input, context) => {
+    action(
+      'story.threads.overview',
+      read,
+      objectSchema,
+      async (_input, context) => getThreadsOverview(await readStorySnapshot(context.reader)).data,
+    ),
+    action(
+      'story.threads.status',
+      read,
+      fieldSchema([], ['at', 'threadId']),
+      async (input, context) =>
+        (
+          await getThreadStatus({
+            ...(await readStorySnapshot(context.reader, { includeManuscripts: true })),
+            ...(typeof input.at === 'string' ? { at: input.at } : {}),
+            ...(typeof input.threadId === 'string' ? { threadId: input.threadId } : {}),
+          })
+        ).data,
+    ),
+    action('story.threads.lifecycle', read, fieldSchema([], ['threadId']), async (input, context) => {
       const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
       const scenes = collectSceneTextInputs(story).data;
       const lifecycle = await analyzeThreadLifecycles({ ...story, scenes });
-      const ids = typeof input.threadId === "string" ? new Set([input.threadId]) : null;
-      return { snapshots: lifecycle.data.snapshots.filter((item) => !ids || ids.has(item.threadId)), warnings: lifecycle.data.warnings.filter((item) => !ids || ids.has(item.threadId)) };
+      const ids = typeof input.threadId === 'string' ? new Set([input.threadId]) : null;
+      return {
+        snapshots: lifecycle.data.snapshots.filter(item => !ids || ids.has(item.threadId)),
+        warnings: lifecycle.data.warnings.filter(item => !ids || ids.has(item.threadId)),
+      };
     }),
-    action("story.graph.query", read, objectSchema, async (input, context) => {
-      if (input.types !== undefined && (!Array.isArray(input.types) || !input.types.every((type) => typeof type === "string"))) throw new TypeError("types must be a string array");
+    action('story.graph.query', read, objectSchema, async (input, context) => {
+      if (input.types !== undefined && (!Array.isArray(input.types) || !input.types.every(type => typeof type === 'string')))
+        throw new TypeError('types must be a string array');
       const types = input.types as StoryEntityType[] | undefined;
-      const story = await readStorySnapshot(context.reader, { includeNativeDocuments: types === undefined || types.includes("manuscript") });
+      const story = await readStorySnapshot(context.reader, {
+        includeNativeDocuments: types === undefined || types.includes('manuscript'),
+      });
       const graph = getGraphData({ ...story, types }).data;
-      const maxNodes = typeof input.maxNodes === "number" && Number.isInteger(input.maxNodes) ? Math.max(1, Math.min(2000, input.maxNodes)) : 1000;
+      const maxNodes =
+        typeof input.maxNodes === 'number' && Number.isInteger(input.maxNodes) ? Math.max(1, Math.min(2000, input.maxNodes)) : 1000;
       const nodes = graph.nodes.slice(0, maxNodes);
-      const nodeIds = new Set(nodes.map((node) => node.id));
-      return { nodes, edges: graph.edges.filter((edge) => nodeIds.has(edge.from) && nodeIds.has(edge.to)) };
+      const nodeIds = new Set(nodes.map(node => node.id));
+      return { nodes, edges: graph.edges.filter(edge => nodeIds.has(edge.from) && nodeIds.has(edge.to)) };
     }),
-    action("story.cooccurrence", read, objectSchema, async (input, context) => {
-      if (input.sceneIds !== undefined && (!Array.isArray(input.sceneIds) || input.sceneIds.length > 10_000 || !input.sceneIds.every((id) => typeof id === "string" && id.length > 0 && id.length <= 256))) {
-        throw new TypeError("sceneIds must be an array of at most 10000 scene IDs");
+    action('story.cooccurrence', read, objectSchema, async (input, context) => {
+      if (
+        input.sceneIds !== undefined &&
+        (!Array.isArray(input.sceneIds) ||
+          input.sceneIds.length > 10_000 ||
+          !input.sceneIds.every(id => typeof id === 'string' && id.length > 0 && id.length <= 256))
+      ) {
+        throw new TypeError('sceneIds must be an array of at most 10000 scene IDs');
       }
       const story = await readStorySnapshot(context.reader);
       return buildStoryCooccurrence({ ...story, sceneIds: input.sceneIds as string[] | undefined });
     }),
-    action("story.map.query", read, objectSchema, async (_input, context) => buildLocationMap(await readStorySnapshot(context.reader)).data),
-    action("story.timeline.query", read, fieldSchema([], ["sceneId"]), async (input, context) => {
+    action(
+      'story.map.query',
+      read,
+      objectSchema,
+      async (_input, context) => buildLocationMap(await readStorySnapshot(context.reader)).data,
+    ),
+    action('story.timeline.query', read, fieldSchema([], ['sceneId']), async (input, context) => {
       const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
       const entries = buildSceneTimelineEntries({ snapshot: context.reader.snapshot, scenes: timelineInputs(story) }).data;
-      return typeof input.sceneId === "string" ? entries.filter((entry) => entry.sceneId === input.sceneId) : entries;
+      return typeof input.sceneId === 'string' ? entries.filter(entry => entry.sceneId === input.sceneId) : entries;
     }),
-    action("story.world-state.temporal", read, fieldSchema(["sceneId"], ["sceneId"]), async (input, context) => temporalScene(await readStorySnapshot(context.reader), stringValue(input.sceneId, "sceneId"))),
-    action("story.knowledge.links",read,fieldSchema([],["sceneId"]),async(input,context)=>{
+    action('story.world-state.temporal', read, fieldSchema(['sceneId'], ['sceneId']), async (input, context) =>
+      temporalScene(await readStorySnapshot(context.reader), stringValue(input.sceneId, 'sceneId')),
+    ),
+    action('story.knowledge.links', read, fieldSchema([], ['sceneId']), async (input, context) => {
       if (!context.reader.knowledge) {
-        throw Object.assign(new Error("Knowledge links are unavailable for this snapshot"), { code: "snapshot_unavailable" });
+        throw Object.assign(new Error('Knowledge links are unavailable for this snapshot'), { code: 'snapshot_unavailable' });
       }
-      const story=await readStorySnapshot(context.reader,{includeManuscripts:false});
-      return nativeKnowledge(context.reader,story,input.sceneId as string|undefined);
+      const story = await readStorySnapshot(context.reader, { includeManuscripts: false });
+      return nativeKnowledge(context.reader, story, input.sceneId as string | undefined);
     }),
-    action("story.context.package", read, fieldSchema(["sceneId", "scope"], ["sceneId", "scope", "characterId"]), async (input, context) => {
-      return buildStoryContextPackage(context.reader, input);
-    }),
+    action(
+      'story.context.package',
+      read,
+      fieldSchema(['sceneId', 'scope'], ['sceneId', 'scope', 'characterId']),
+      async (input, context) => {
+        return buildStoryContextPackage(context.reader, input);
+      },
+    ),
 
-    action("story.narrative.review", read, fieldSchema([], ["sceneId"]), async (input, context) => {
-      const story=await readStorySnapshot(context.reader,{includeManuscripts:true});
-      return reviewFindings(context,story,input.sceneId as string|undefined);
-    }),
-    action("story.narrative.disposition", propose, fieldSchema(["id","status","reason"],["id","status","reason","sceneId"]), async (input,context)=>{
-      const story=await readStorySnapshot(context.reader,{includeManuscripts:true});
-      const current=await reviewFindings(context,story,input.sceneId as string|undefined);
-      const item=current.findings.find(f=>f.id===input.id);
-      if(!item)throw Object.assign(new Error("Finding changed; refresh review"),{code:"stale_source"});
-      const status=stringValue(input.status,"status") as NarrativeDisposition;
-      if(!["confirmed","rejected","held","exception"].includes(status))throw new TypeError("Invalid review disposition");
-      const reason=stringValue(input.reason,"reason").trim();
-      if(!reason||reason.length>4000)throw new TypeError("Provide a scoped reason (maximum 4000 characters)");
-      const {rows,revision}=await readModuleRows<NarrativeDecision>(context,REVIEW_PATH);
-      const decision={id:item.id,status,reason,evidence:item.evidence};
-      await writeModuleRows(context,REVIEW_PATH,revision,[...rows.filter(row=>row.id!==item.id),decision],"Review narrative finding "+item.id,requestedOperationId(input),item.evidence);
-      return decision;
-    }),
-    action("story.scenario.compare", read, fieldSchema(["sceneId", "alternatives"], ["sceneId"]), async (input,context)=>compareScenario(await readStorySnapshot(context.reader,{includeManuscripts:true}),input)),
-    action("story.scenario.list",read,objectSchema,async(_input,context)=>{
-      const story=await readStorySnapshot(context.reader,{includeManuscripts:true});
-      const {rows}=await readModuleRows<SavedScenario>(context,SCENARIO_PATH);
-      const fingerprint=narrativeSourceFingerprint(story);
-      return rows.map(row=>({...row,stale:row.sourceFingerprint!==fingerprint}));
-    }),
-    action("story.scenario.save",propose,fieldSchema(["sceneId","alternatives","label","sourceFingerprint"],["sceneId","label","sourceFingerprint","id"]),async(input,context)=>{
-      const story=await readStorySnapshot(context.reader,{includeManuscripts:true});
-      const comparison=compareScenario(story,input);
-      if(input.sourceFingerprint!==comparison.sourceFingerprint)throw Object.assign(new Error("Story changed; compare alternatives again"),{code:"stale_source"});
-      const {rows,revision}=await readModuleRows<SavedScenario>(context,SCENARIO_PATH);
-      const operationId=requestedOperationId(input);
-      const identity=operationId?scenarioSaveIdentity(context.reader.snapshot.projectId,operationId):undefined;
-      const id=typeof input.id==="string"?input.id:identity?.scenarioId??randomUUID();
-      if(!SAFE_ID.test(id))throw new TypeError("Invalid scenario id");
-      const label=stringValue(input.label,"label").trim();
-      if(!label||label.length>256)throw new TypeError("Invalid scenario label");
-      const saved:SavedScenario={id,label,sceneId:stringValue(input.sceneId,"sceneId"),alternatives:input.alternatives as unknown[],sourceFingerprint:comparison.sourceFingerprint};
-      await writeModuleRows(context,SCENARIO_PATH,revision,[...rows.filter(row=>row.id!==id),saved],"Save hypothetical scenario "+label,operationId,[],identity?.proposalId);
-      return saved;
-    }),
-    action("story.scenario.adopt",propose,fieldSchema(["id","alternativeIndex","sourceFingerprint"],["id","sourceFingerprint"]),async(input,context)=>{
-      const story=await readStorySnapshot(context.reader,{includeManuscripts:true});
-      const {rows,revision}=await readModuleRows<SavedScenario>(context,SCENARIO_PATH);
-      const saved=rows.find(row=>row.id===input.id);
-      if(!saved)throw new TypeError("Scenario not found");
-      const fingerprint=narrativeSourceFingerprint(story);
-      if(saved.sourceFingerprint!==fingerprint||input.sourceFingerprint!==fingerprint)throw Object.assign(new Error("Saved scenario is stale; compare and save again before adoption"),{code:"stale_source"});
-      const alternativeIndex=Number(input.alternativeIndex);
-      if(!Number.isInteger(alternativeIndex)||alternativeIndex<0||alternativeIndex>=saved.alternatives.length)throw new TypeError("Invalid alternative index");
-      compareScenario(story,{sceneId:saved.sceneId,alternatives:saved.alternatives});
-      const alternative=parseRecord(saved.alternatives[alternativeIndex],"alternative");
-      const scene=story.entities.get(saved.sceneId)!;
-      const manuscriptPath=typeof scene.raw.manuscript==="string"?scene.raw.manuscript:undefined;
-      const manuscript=manuscriptPath?[...story.entities.values()].find(entity=>entity.filePath===manuscriptPath)?.body??"":"";
-      const proposals=(alternative.events as unknown[]).map(event=>createStateEvent({event},scene,manuscriptTextHash(manuscript)));
-      for(const proposal of proposals)validateEventReferences(proposal.event,story);
-      const pending=await readStateProposals(context);
-      const occupied = new Set<unknown>(listRuleStateEvents(story).data.map(event => event.eventId));
-      for (const row of pending.rows) {
-        const prior = normalizeStoredProposal(row);
-        if (prior.status === "proposed" || prior.status === "stale") occupied.add(prior.event.eventId);
-      }
-      for (const proposal of proposals) {
-        const id = proposal.event.eventId;
-        if (occupied.has(id) || id === proposal.event.replacesEventId) throw new TypeError(`Conflicting Scenario event identity: ${id}`);
-        occupied.add(id);
-      }
-      const operation=buildOperation({reader:context.reader,reads:[{path:SCENARIO_PATH,revision},{path:STATE_PROPOSALS_PATH,revision:pending.revision},{path:scene.filePath,revision:story.revisions.get(scene.filePath)??null},...(manuscriptPath?[{path:manuscriptPath,revision:story.revisions.get(manuscriptPath)??null}]:[])],writes:[{path:STATE_PROPOSALS_PATH,revision:pending.revision,content:stateProposalFile([...pending.rows,...proposals.map(proposal=>storedProposal(proposal))])}],message:"Submit scenario alternative as state proposals",effect:"metadata",operationId:requestedOperationId(input)});
-      await context.propose([operation]);
-      return {scenarioId:saved.id,alternativeIndex,proposals};
-    }),
-    action("story.world-state.at-scene", read, fieldSchema(["sceneId"], ["sceneId"]), async (input, context) => getWorldStateAtScene({ ...await readStorySnapshot(context.reader), sceneId: stringValue(input.sceneId, "sceneId") }).data),
-    action("story.world-state.history", read, fieldSchema(["entityId"], ["entityId"]), async (input, context) => getEntityStateHistory({ ...await readStorySnapshot(context.reader), entityId: stringValue(input.entityId, "entityId") }).data),
-    action("story.world-state.workbench", read, fieldSchema([], ["sceneId"]), async (input, context) => {
+    action('story.narrative.review', read, fieldSchema([], ['sceneId']), async (input, context) => {
       const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
-      const scenes = [...story.entities.values()].filter((entity) => entity.type === "scene");
+      return reviewFindings(context, story, input.sceneId as string | undefined);
+    }),
+    action(
+      'story.narrative.disposition',
+      propose,
+      fieldSchema(['id', 'status', 'reason'], ['id', 'status', 'reason', 'sceneId']),
+      async (input, context) => {
+        const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
+        const current = await reviewFindings(context, story, input.sceneId as string | undefined);
+        const item = current.findings.find(f => f.id === input.id);
+        if (!item) throw Object.assign(new Error('Finding changed; refresh review'), { code: 'stale_source' });
+        const status = stringValue(input.status, 'status') as NarrativeDisposition;
+        if (!['confirmed', 'rejected', 'held', 'exception'].includes(status)) throw new TypeError('Invalid review disposition');
+        const reason = stringValue(input.reason, 'reason').trim();
+        if (!reason || reason.length > 4000) throw new TypeError('Provide a scoped reason (maximum 4000 characters)');
+        const { rows, revision } = await readModuleRows<NarrativeDecision>(context, REVIEW_PATH);
+        const decision = { id: item.id, status, reason, evidence: item.evidence };
+        await writeModuleRows(
+          context,
+          REVIEW_PATH,
+          revision,
+          [...rows.filter(row => row.id !== item.id), decision],
+          'Review narrative finding ' + item.id,
+          requestedOperationId(input),
+          item.evidence,
+        );
+        return decision;
+      },
+    ),
+    action('story.scenario.compare', read, fieldSchema(['sceneId', 'alternatives'], ['sceneId']), async (input, context) =>
+      compareScenario(await readStorySnapshot(context.reader, { includeManuscripts: true }), input),
+    ),
+    action('story.scenario.list', read, objectSchema, async (_input, context) => {
+      const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
+      const { rows } = await readModuleRows<SavedScenario>(context, SCENARIO_PATH);
+      const fingerprint = narrativeSourceFingerprint(story);
+      return rows.map(row => ({ ...row, stale: row.sourceFingerprint !== fingerprint }));
+    }),
+    action(
+      'story.scenario.save',
+      propose,
+      fieldSchema(['sceneId', 'alternatives', 'label', 'sourceFingerprint'], ['sceneId', 'label', 'sourceFingerprint', 'id']),
+      async (input, context) => {
+        const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
+        const comparison = compareScenario(story, input);
+        if (input.sourceFingerprint !== comparison.sourceFingerprint)
+          throw Object.assign(new Error('Story changed; compare alternatives again'), { code: 'stale_source' });
+        const { rows, revision } = await readModuleRows<SavedScenario>(context, SCENARIO_PATH);
+        const operationId = requestedOperationId(input);
+        const identity = operationId ? scenarioSaveIdentity(context.reader.snapshot.projectId, operationId) : undefined;
+        const id = typeof input.id === 'string' ? input.id : (identity?.scenarioId ?? randomUUID());
+        if (!SAFE_ID.test(id)) throw new TypeError('Invalid scenario id');
+        const label = stringValue(input.label, 'label').trim();
+        if (!label || label.length > 256) throw new TypeError('Invalid scenario label');
+        const saved: SavedScenario = {
+          id,
+          label,
+          sceneId: stringValue(input.sceneId, 'sceneId'),
+          alternatives: input.alternatives as unknown[],
+          sourceFingerprint: comparison.sourceFingerprint,
+        };
+        await writeModuleRows(
+          context,
+          SCENARIO_PATH,
+          revision,
+          [...rows.filter(row => row.id !== id), saved],
+          'Save hypothetical scenario ' + label,
+          operationId,
+          [],
+          identity?.proposalId,
+        );
+        return saved;
+      },
+    ),
+    action(
+      'story.scenario.adopt',
+      propose,
+      fieldSchema(['id', 'alternativeIndex', 'sourceFingerprint'], ['id', 'sourceFingerprint']),
+      async (input, context) => {
+        const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
+        const { rows, revision } = await readModuleRows<SavedScenario>(context, SCENARIO_PATH);
+        const saved = rows.find(row => row.id === input.id);
+        if (!saved) throw new TypeError('Scenario not found');
+        const fingerprint = narrativeSourceFingerprint(story);
+        if (saved.sourceFingerprint !== fingerprint || input.sourceFingerprint !== fingerprint)
+          throw Object.assign(new Error('Saved scenario is stale; compare and save again before adoption'), { code: 'stale_source' });
+        const alternativeIndex = Number(input.alternativeIndex);
+        if (!Number.isInteger(alternativeIndex) || alternativeIndex < 0 || alternativeIndex >= saved.alternatives.length)
+          throw new TypeError('Invalid alternative index');
+        compareScenario(story, { sceneId: saved.sceneId, alternatives: saved.alternatives });
+        const alternative = parseRecord(saved.alternatives[alternativeIndex], 'alternative');
+        const scene = story.entities.get(saved.sceneId)!;
+        const manuscriptPath = typeof scene.raw.manuscript === 'string' ? scene.raw.manuscript : undefined;
+        const manuscript = manuscriptPath
+          ? ([...story.entities.values()].find(entity => entity.filePath === manuscriptPath)?.body ?? '')
+          : '';
+        const proposals = (alternative.events as unknown[]).map(event =>
+          createStateEvent({ event }, scene, manuscriptTextHash(manuscript)),
+        );
+        for (const proposal of proposals) validateEventReferences(proposal.event, story);
+        const pending = await readStateProposals(context);
+        const occupied = new Set<unknown>(listRuleStateEvents(story).data.map(event => event.eventId));
+        for (const row of pending.rows) {
+          const prior = normalizeStoredProposal(row);
+          if (prior.status === 'proposed' || prior.status === 'stale') occupied.add(prior.event.eventId);
+        }
+        for (const proposal of proposals) {
+          const id = proposal.event.eventId;
+          if (occupied.has(id) || id === proposal.event.replacesEventId) throw new TypeError(`Conflicting Scenario event identity: ${id}`);
+          occupied.add(id);
+        }
+        const operation = buildOperation({
+          reader: context.reader,
+          reads: [
+            { path: SCENARIO_PATH, revision },
+            { path: STATE_PROPOSALS_PATH, revision: pending.revision },
+            { path: scene.filePath, revision: story.revisions.get(scene.filePath) ?? null },
+            ...(manuscriptPath ? [{ path: manuscriptPath, revision: story.revisions.get(manuscriptPath) ?? null }] : []),
+          ],
+          writes: [
+            {
+              path: STATE_PROPOSALS_PATH,
+              revision: pending.revision,
+              content: stateProposalFile([...pending.rows, ...proposals.map(proposal => storedProposal(proposal))]),
+            },
+          ],
+          message: 'Submit scenario alternative as state proposals',
+          effect: 'metadata',
+          operationId: requestedOperationId(input),
+        });
+        await context.propose([operation]);
+        return { scenarioId: saved.id, alternativeIndex, proposals };
+      },
+    ),
+    action(
+      'story.world-state.at-scene',
+      read,
+      fieldSchema(['sceneId'], ['sceneId']),
+      async (input, context) =>
+        getWorldStateAtScene({ ...(await readStorySnapshot(context.reader)), sceneId: stringValue(input.sceneId, 'sceneId') }).data,
+    ),
+    action(
+      'story.world-state.history',
+      read,
+      fieldSchema(['entityId'], ['entityId']),
+      async (input, context) =>
+        getEntityStateHistory({ ...(await readStorySnapshot(context.reader)), entityId: stringValue(input.entityId, 'entityId') }).data,
+    ),
+    action('story.world-state.workbench', read, fieldSchema([], ['sceneId']), async (input, context) => {
+      const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
+      const scenes = [...story.entities.values()].filter(entity => entity.type === 'scene');
       const events = listRuleStateEvents(story).data;
       const proposals = (await readStateProposals(context)).rows.map(normalizeStoredProposal);
-      const sceneId = typeof input.sceneId === "string" ? input.sceneId : undefined;
-      const filtered = sceneId ? proposals.filter((proposal) => proposal.event.sceneId === sceneId) : proposals;
-      return { scenes, events: sceneId ? events.filter((event) => event.sceneId === sceneId) : events, proposals: filtered };
+      const sceneId = typeof input.sceneId === 'string' ? input.sceneId : undefined;
+      const filtered = sceneId ? proposals.filter(proposal => proposal.event.sceneId === sceneId) : proposals;
+      return { scenes, events: sceneId ? events.filter(event => event.sceneId === sceneId) : events, proposals: filtered };
     }),
-    action("story.state-proposals.list", read, fieldSchema([], ["sceneId", "status"]), async (input, context) => {
+    action('story.state-proposals.list', read, fieldSchema([], ['sceneId', 'status']), async (input, context) => {
       const proposals = (await readStateProposals(context)).rows.map(normalizeStoredProposal);
-      return proposals.filter((proposal) => (typeof input.sceneId !== "string" || proposal.event.sceneId === input.sceneId) && (typeof input.status !== "string" || proposal.status === input.status));
+      return proposals.filter(
+        proposal =>
+          (typeof input.sceneId !== 'string' || proposal.event.sceneId === input.sceneId) &&
+          (typeof input.status !== 'string' || proposal.status === input.status),
+      );
     }),
-    action("story.state-proposals.create", propose, fieldSchema(["sceneId", "event"], ["sceneId", "id"]), async (input, context) => {
+    action('story.state-proposals.create', propose, fieldSchema(['sceneId', 'event'], ['sceneId', 'id']), async (input, context) => {
       const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
-      const scene = story.entities.get(stringValue(input.sceneId, "sceneId"));
-      if (scene?.type !== "scene") throw new TypeError(`Scene not found: ${String(input.sceneId)}`);
-      const manuscript = typeof scene.raw.manuscript === "string" ? [...story.entities.values()].find((entity) => entity.filePath === scene.raw.manuscript)?.body ?? "" : "";
+      const scene = story.entities.get(stringValue(input.sceneId, 'sceneId'));
+      if (scene?.type !== 'scene') throw new TypeError(`Scene not found: ${String(input.sceneId)}`);
+      const manuscript =
+        typeof scene.raw.manuscript === 'string'
+          ? ([...story.entities.values()].find(entity => entity.filePath === scene.raw.manuscript)?.body ?? '')
+          : '';
       const proposal = createStateEvent(input, scene, manuscriptTextHash(manuscript));
       validateEventReferences(proposal.event, story);
       const { rows, revision } = await readStateProposals(context);
-      if (rows.some((row) => row.id === proposal.id)) throw Object.assign(new Error(`State proposal already exists: ${proposal.id}`), { code: "proposal_conflict" });
+      if (rows.some(row => row.id === proposal.id))
+        throw Object.assign(new Error(`State proposal already exists: ${proposal.id}`), { code: 'proposal_conflict' });
       const row = storedProposal(proposal);
-      const writes = [...rows, row].map((value) => JSON.stringify(value)).join("\n") + "\n";
-      const operation = buildOperation({ reader: context.reader, reads: [{ path: STATE_PROPOSALS_PATH, revision }], writes: [{ path: STATE_PROPOSALS_PATH, revision, content: writes }], message: `Propose world-state event for ${scene.id}`, effect: "metadata", operationId: requestedOperationId(input) });
+      const writes = [...rows, row].map(value => JSON.stringify(value)).join('\n') + '\n';
+      const operation = buildOperation({
+        reader: context.reader,
+        reads: [{ path: STATE_PROPOSALS_PATH, revision }],
+        writes: [{ path: STATE_PROPOSALS_PATH, revision, content: writes }],
+        message: `Propose world-state event for ${scene.id}`,
+        effect: 'metadata',
+        operationId: requestedOperationId(input),
+      });
       await context.propose([operation]);
       return proposal;
     }),
-    action("story.state-proposals.update", propose, fieldSchema(["id", "event"], ["id"]), async (input, context) => {
+    action('story.state-proposals.update', propose, fieldSchema(['id', 'event'], ['id']), async (input, context) => {
       const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
       const { rows, revision } = await readStateProposals(context);
-      const index = rows.findIndex((row) => row.id === input.id);
+      const index = rows.findIndex(row => row.id === input.id);
       if (index < 0) throw new TypeError(`State proposal not found: ${String(input.id)}`);
       const prior = normalizeStoredProposal(rows[index]!);
-      if (prior.status !== "proposed" && prior.status !== "stale") throw new TypeError("State proposal is not editable");
+      if (prior.status !== 'proposed' && prior.status !== 'stale') throw new TypeError('State proposal is not editable');
       const scene = story.entities.get(String(prior.event.sceneId));
-      if (scene?.type !== "scene") throw new TypeError("State proposal scene not found");
-      const manuscript = typeof scene.raw.manuscript === "string" ? [...story.entities.values()].find((entity) => entity.filePath === scene.raw.manuscript)?.body ?? "" : "";
+      if (scene?.type !== 'scene') throw new TypeError('State proposal scene not found');
+      const manuscript =
+        typeof scene.raw.manuscript === 'string'
+          ? ([...story.entities.values()].find(entity => entity.filePath === scene.raw.manuscript)?.body ?? '')
+          : '';
       const updated = createStateEvent({ id: prior.id, event: input.event }, scene, manuscriptTextHash(manuscript));
       validateEventReferences(updated.event, story);
       updated.createdAt = prior.createdAt;
-      updated.history = [...prior.history, { action: "edited", at: updated.updatedAt, event: updated.event }];
+      updated.history = [...prior.history, { action: 'edited', at: updated.updatedAt, event: updated.event }];
       rows[index] = storedProposal(updated, rows[index]);
-      const operation = buildOperation({ reader: context.reader, reads: [{ path: STATE_PROPOSALS_PATH, revision }], writes: [{ path: STATE_PROPOSALS_PATH, revision, content: stateProposalFile(rows) }], message: `Edit world-state proposal ${prior.id}`, effect: "metadata", operationId: requestedOperationId(input) });
+      const operation = buildOperation({
+        reader: context.reader,
+        reads: [{ path: STATE_PROPOSALS_PATH, revision }],
+        writes: [{ path: STATE_PROPOSALS_PATH, revision, content: stateProposalFile(rows) }],
+        message: `Edit world-state proposal ${prior.id}`,
+        effect: 'metadata',
+        operationId: requestedOperationId(input),
+      });
       await context.propose([operation]);
       return updated;
     }),
-    action("story.state-proposals.approve", propose, fieldSchema(["id"], ["id"]), async (input, context) => {
+    action('story.state-proposals.approve', propose, fieldSchema(['id'], ['id']), async (input, context) => {
       const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
       const { rows, revision } = await readStateProposals(context);
-      const index = rows.findIndex((row) => row.id === input.id);
+      const index = rows.findIndex(row => row.id === input.id);
       if (index < 0) throw new TypeError(`State proposal not found: ${String(input.id)}`);
       const prior = normalizeStoredProposal(rows[index]!);
-      if (prior.status !== "proposed") throw new TypeError("State proposal is not approvable");
-      if (prior.conflictEventIds.length || prior.duplicateOfProposalId) throw new TypeError("State proposal has unresolved conflicts or duplicates");
+      if (prior.status !== 'proposed') throw new TypeError('State proposal is not approvable');
+      if (prior.conflictEventIds.length || prior.duplicateOfProposalId)
+        throw new TypeError('State proposal has unresolved conflicts or duplicates');
       const scene = story.entities.get(String(prior.event.sceneId));
-      if (scene?.type !== "scene") throw new TypeError("State proposal scene not found");
-      const manuscriptPath = typeof scene.raw.manuscript === "string" ? scene.raw.manuscript : undefined;
-      const manuscript = manuscriptPath ? [...story.entities.values()].find((entity) => entity.filePath === manuscriptPath)?.body ?? "" : "";
-      if (manuscriptTextHash(manuscript) !== prior.manuscriptHash) throw Object.assign(new Error("State proposal source manuscript changed; refresh before approval"), { code: "stale_source" });
+      if (scene?.type !== 'scene') throw new TypeError('State proposal scene not found');
+      const manuscriptPath = typeof scene.raw.manuscript === 'string' ? scene.raw.manuscript : undefined;
+      const manuscript = manuscriptPath
+        ? ([...story.entities.values()].find(entity => entity.filePath === manuscriptPath)?.body ?? '')
+        : '';
+      if (manuscriptTextHash(manuscript) !== prior.manuscriptHash)
+        throw Object.assign(new Error('State proposal source manuscript changed; refresh before approval'), { code: 'stale_source' });
       validateEventReferences(prior.event, story);
       const eventId = prior.event.eventId;
-      if (typeof eventId === "string" && (eventId === prior.event.replacesEventId || listRuleStateEvents(story).data.some(event => event.eventId === eventId))) {
+      if (
+        typeof eventId === 'string' &&
+        (eventId === prior.event.replacesEventId || listRuleStateEvents(story).data.some(event => event.eventId === eventId))
+      ) {
         throw new TypeError(`Conflicting state event identity: ${eventId}`);
       }
-      const event = { ...prior.event, source: "manual", status: "confirmed" };
+      const event = { ...prior.event, source: 'manual', status: 'confirmed' };
       const rawEvents = Array.isArray(scene.raw.state_events) ? scene.raw.state_events : [];
-      const updatedProposal = { ...prior, status: "approved", updatedAt: new Date().toISOString(), history: [...prior.history, { action: "approved", at: new Date().toISOString(), event }] };
+      const updatedProposal = {
+        ...prior,
+        status: 'approved',
+        updatedAt: new Date().toISOString(),
+        history: [...prior.history, { action: 'approved', at: new Date().toISOString(), event }],
+      };
       rows[index] = storedProposal(updatedProposal, rows[index]);
       const sceneFile = await readForWrite(context, scene.filePath);
       if (sceneFile.revision === null) throw new TypeError(`Scene file is missing: ${scene.filePath}`);
       const sceneRaw = { ...scene.raw, state_events: [...rawEvents, event] };
       const operation = buildOperation({
         reader: context.reader,
-        reads: [{ path: scene.filePath, revision: sceneFile.revision }, { path: STATE_PROPOSALS_PATH, revision }, ...(manuscriptPath ? [{ path: manuscriptPath, revision: story.revisions.get(manuscriptPath) ?? null }] : [])],
+        reads: [
+          { path: scene.filePath, revision: sceneFile.revision },
+          { path: STATE_PROPOSALS_PATH, revision },
+          ...(manuscriptPath ? [{ path: manuscriptPath, revision: story.revisions.get(manuscriptPath) ?? null }] : []),
+        ],
         writes: [
           { path: scene.filePath, revision: sceneFile.revision, content: yamlContent(sceneRaw) },
           { path: STATE_PROPOSALS_PATH, revision, content: stateProposalFile(rows) },
         ],
-        ...(typeof eventId === "string" ? { readScopes: [{ prefix: "plot", revision: await snapshotScopeRevision(context.reader, "plot") }] } : {}),
+        ...(typeof eventId === 'string'
+          ? { readScopes: [{ prefix: 'plot', revision: await snapshotScopeRevision(context.reader, 'plot') }] }
+          : {}),
         message: `Confirm world-state event from proposal ${prior.id}`,
-        effect: "metadata",
+        effect: 'metadata',
         operationId: requestedOperationId(input),
       });
       await context.propose([operation]);
       return updatedProposal;
     }),
-    action("story.state-proposals.reject", propose, fieldSchema(["id"], ["id"]), async (input, context) => {
+    action('story.state-proposals.reject', propose, fieldSchema(['id'], ['id']), async (input, context) => {
       const { rows, revision } = await readStateProposals(context);
-      const index = rows.findIndex((row) => row.id === input.id);
+      const index = rows.findIndex(row => row.id === input.id);
       if (index < 0) throw new TypeError(`State proposal not found: ${String(input.id)}`);
       const prior = normalizeStoredProposal(rows[index]!);
-      if (prior.status !== "proposed" && prior.status !== "stale") throw new TypeError("State proposal is not rejectable");
-      const updated = { ...prior, status: "rejected", updatedAt: new Date().toISOString(), history: [...prior.history, { action: "rejected", at: new Date().toISOString(), event: prior.event }] };
+      if (prior.status !== 'proposed' && prior.status !== 'stale') throw new TypeError('State proposal is not rejectable');
+      const updated = {
+        ...prior,
+        status: 'rejected',
+        updatedAt: new Date().toISOString(),
+        history: [...prior.history, { action: 'rejected', at: new Date().toISOString(), event: prior.event }],
+      };
       rows[index] = storedProposal(updated, rows[index]);
-      const operation = buildOperation({ reader: context.reader, reads: [{ path: STATE_PROPOSALS_PATH, revision }], writes: [{ path: STATE_PROPOSALS_PATH, revision, content: stateProposalFile(rows) }], message: `Reject world-state proposal ${prior.id}`, effect: "metadata", operationId: requestedOperationId(input) });
+      const operation = buildOperation({
+        reader: context.reader,
+        reads: [{ path: STATE_PROPOSALS_PATH, revision }],
+        writes: [{ path: STATE_PROPOSALS_PATH, revision, content: stateProposalFile(rows) }],
+        message: `Reject world-state proposal ${prior.id}`,
+        effect: 'metadata',
+        operationId: requestedOperationId(input),
+      });
       await context.propose([operation]);
       return updated;
     }),
-    action("story.state-proposals.stale", propose, fieldSchema(["sceneId"], ["sceneId"]), async (input, context) => {
+    action('story.state-proposals.stale', propose, fieldSchema(['sceneId'], ['sceneId']), async (input, context) => {
       const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
-      const scene = story.entities.get(stringValue(input.sceneId, "sceneId"));
-      if (scene?.type !== "scene") throw new TypeError("Scene not found");
-      const manuscript = typeof scene.raw.manuscript === "string" ? [...story.entities.values()].find((entity) => entity.filePath === scene.raw.manuscript)?.body ?? "" : "";
+      const scene = story.entities.get(stringValue(input.sceneId, 'sceneId'));
+      if (scene?.type !== 'scene') throw new TypeError('Scene not found');
+      const manuscript =
+        typeof scene.raw.manuscript === 'string'
+          ? ([...story.entities.values()].find(entity => entity.filePath === scene.raw.manuscript)?.body ?? '')
+          : '';
       const hash = manuscriptTextHash(manuscript);
       const { rows, revision } = await readStateProposals(context);
       const changed: StateProposal[] = [];
       for (let index = 0; index < rows.length; index++) {
         const proposal = normalizeStoredProposal(rows[index]!);
-        if (proposal.event.sceneId !== scene.id || proposal.status !== "proposed" || proposal.manuscriptHash === hash) continue;
-        const updated = { ...proposal, status: "stale", updatedAt: new Date().toISOString(), history: [...proposal.history, { action: "stale", at: new Date().toISOString(), event: proposal.event }] };
+        if (proposal.event.sceneId !== scene.id || proposal.status !== 'proposed' || proposal.manuscriptHash === hash) continue;
+        const updated = {
+          ...proposal,
+          status: 'stale',
+          updatedAt: new Date().toISOString(),
+          history: [...proposal.history, { action: 'stale', at: new Date().toISOString(), event: proposal.event }],
+        };
         rows[index] = storedProposal(updated, rows[index]);
         changed.push(updated);
       }
       if (!changed.length) return [];
-      const operation = buildOperation({ reader: context.reader, reads: [{ path: STATE_PROPOSALS_PATH, revision }], writes: [{ path: STATE_PROPOSALS_PATH, revision, content: stateProposalFile(rows) }], message: `Mark stale world-state proposals for ${scene.id}`, effect: "metadata", operationId: requestedOperationId(input) });
+      const operation = buildOperation({
+        reader: context.reader,
+        reads: [{ path: STATE_PROPOSALS_PATH, revision }],
+        writes: [{ path: STATE_PROPOSALS_PATH, revision, content: stateProposalFile(rows) }],
+        message: `Mark stale world-state proposals for ${scene.id}`,
+        effect: 'metadata',
+        operationId: requestedOperationId(input),
+      });
       await context.propose([operation]);
       return changed;
     }),
-    action("story.zukan-suggestions.list", read, fieldSchema([], ["entityId", "status"]), async (input, context) => {
+    action('story.zukan-suggestions.list', read, fieldSchema([], ['entityId', 'status']), async (input, context) => {
       const { rows } = await readZukanSuggestions(context);
       const story = await readStorySnapshot(context.reader);
-      const entityId = typeof input.entityId === "string" ? input.entityId : undefined;
-      const status = typeof input.status === "string" ? input.status : "pending";
-      if (!new Set(["pending", "approved", "rejected", "stale", "all"]).has(status)) throw new TypeError("status must be pending, approved, rejected, stale, or all");
-      const matching = rows.filter((row) => !entityId || row.entityId === entityId);
-      const suggestions = matching.filter((row) => status === "all" || row.status === status).sort((a, b) =>
-        a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
-      ).map((row) => {
-        const entity = story.entities.get(row.entityId);
-        return {
-          ...row,
-          ...(entity?.name ? { entityName: entity.name } : {}),
-          ...(entity ? { entityRevision: sourceEntityRevision(entity) } : {}),
-        };
-      });
-      return { pendingCount: matching.filter((row) => row.status === "pending").length, suggestions };
+      const entityId = typeof input.entityId === 'string' ? input.entityId : undefined;
+      const status = typeof input.status === 'string' ? input.status : 'pending';
+      if (!new Set(['pending', 'approved', 'rejected', 'stale', 'all']).has(status))
+        throw new TypeError('status must be pending, approved, rejected, stale, or all');
+      const matching = rows.filter(row => !entityId || row.entityId === entityId);
+      const suggestions = matching
+        .filter(row => status === 'all' || row.status === status)
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
+        .map(row => {
+          const entity = story.entities.get(row.entityId);
+          return {
+            ...row,
+            ...(entity?.name ? { entityName: entity.name } : {}),
+            ...(entity ? { entityRevision: sourceEntityRevision(entity) } : {}),
+          };
+        });
+      return { pendingCount: matching.filter(row => row.status === 'pending').length, suggestions };
     }),
-    action("story.zukan-suggestions.create", propose, zukanCreateSchema(), async (input, context) => {
+    action('story.zukan-suggestions.create', propose, zukanCreateSchema(), async (input, context) => {
       const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
-      const entityId = stringValue(input.entityId, "entityId");
+      const entityId = stringValue(input.entityId, 'entityId');
       const entity = story.entities.get(entityId);
       if (!entity || story.duplicateIds.has(entityId)) throw new TypeError(`Zukan entity is missing or ambiguous: ${entityId}`);
-      const proposedText = stringValue(input.proposedText, "proposedText").trim();
-      if (!proposedText || proposedText.length > 20_000) throw new TypeError("proposedText must contain 1 to 20000 characters");
-      const source = input.source as StoredZukanSuggestion["source"];
+      const proposedText = stringValue(input.proposedText, 'proposedText').trim();
+      if (!proposedText || proposedText.length > 20_000) throw new TypeError('proposedText must contain 1 to 20000 characters');
+      const source = input.source as StoredZukanSuggestion['source'];
       const evidence = normalizeZukanEvidence(input.evidence);
-      const blockPath = typeof input.blockPath === "string" && input.blockPath.trim()
-        ? input.blockPath.trim()
-        : defaultZukanBlockPath(entity.raw.notes);
+      const blockPath =
+        typeof input.blockPath === 'string' && input.blockPath.trim() ? input.blockPath.trim() : defaultZukanBlockPath(entity.raw.notes);
       validateZukanBlockPath(blockPath);
-      const kind = (input.kind ?? null) as StoredZukanSuggestion["kind"];
-      const confidence = (input.confidence ?? null) as StoredZukanSuggestion["confidence"];
-      const sourceSessionId = typeof input.sourceSessionId === "string" && input.sourceSessionId.trim()
-        ? input.sourceSessionId.trim()
-        : null;
-      const sourceTurnRange = input.sourceTurnRange === undefined || input.sourceTurnRange === null
-        ? null
-        : { start: Number((input.sourceTurnRange as ObjectValue).start), end: Number((input.sourceTurnRange as ObjectValue).end) };
+      const kind = (input.kind ?? null) as StoredZukanSuggestion['kind'];
+      const confidence = (input.confidence ?? null) as StoredZukanSuggestion['confidence'];
+      const sourceSessionId =
+        typeof input.sourceSessionId === 'string' && input.sourceSessionId.trim() ? input.sourceSessionId.trim() : null;
+      const sourceTurnRange =
+        input.sourceTurnRange === undefined || input.sourceTurnRange === null
+          ? null
+          : { start: Number((input.sourceTurnRange as ObjectValue).start), end: Number((input.sourceTurnRange as ObjectValue).end) };
       const sourceReads = new Map<string, ZukanSourceRead>();
       let sourceContext: ObjectValue;
 
-      if (source === "manuscript") {
-        if (sourceSessionId !== null || sourceTurnRange !== null) throw new TypeError("Manuscript suggestions cannot include sandbox session metadata");
+      if (source === 'manuscript') {
+        if (sourceSessionId !== null || sourceTurnRange !== null)
+          throw new TypeError('Manuscript suggestions cannot include sandbox session metadata');
         for (const item of evidence) {
-          if (!item.sceneId) throw new TypeError("Manuscript evidence must identify its source scene");
+          if (!item.sceneId) throw new TypeError('Manuscript evidence must identify its source scene');
           const scene = story.entities.get(item.sceneId);
-          if (scene?.type !== "scene" || story.duplicateIds.has(item.sceneId) || typeof scene.raw.manuscript !== "string") {
+          if (scene?.type !== 'scene' || story.duplicateIds.has(item.sceneId) || typeof scene.raw.manuscript !== 'string') {
             throw zukanSourceError(`Manuscript evidence scene is missing or ambiguous: ${item.sceneId}`);
           }
-          const manuscript = [...story.entities.values()].find((candidate) => candidate.type === "manuscript" && candidate.filePath === scene.raw.manuscript);
-          if (!manuscript || typeof manuscript.body !== "string") throw zukanSourceError(`Manuscript evidence source is missing: ${item.sceneId}`);
-          if (!sourceContainsQuote(manuscript.body, item.quote)) throw zukanSourceError(`Manuscript evidence changed after generation: ${item.sceneId}`);
+          const manuscript = [...story.entities.values()].find(
+            candidate => candidate.type === 'manuscript' && candidate.filePath === scene.raw.manuscript,
+          );
+          if (!manuscript || typeof manuscript.body !== 'string')
+            throw zukanSourceError(`Manuscript evidence source is missing: ${item.sceneId}`);
+          if (!sourceContainsQuote(manuscript.body, item.quote))
+            throw zukanSourceError(`Manuscript evidence changed after generation: ${item.sceneId}`);
           const sceneRevision = story.revisions.get(scene.filePath);
           const manuscriptRevision = story.revisions.get(manuscript.filePath);
           if (!sceneRevision || !manuscriptRevision) throw zukanSourceError(`Manuscript evidence revision is unavailable: ${item.sceneId}`);
           sourceReads.set(scene.filePath, { path: scene.filePath, revision: sceneRevision, source: `scene:${scene.id}` });
-          sourceReads.set(manuscript.filePath, { path: manuscript.filePath, revision: manuscriptRevision, source: `manuscript:${scene.id}` });
+          sourceReads.set(manuscript.filePath, {
+            path: manuscript.filePath,
+            revision: manuscriptRevision,
+            source: `manuscript:${scene.id}`,
+          });
         }
         sourceContext = {
           source,
-          sources: [...sourceReads.values()].map(({ path, revision, source: sourceId }) => ({ path, revision, sourceId })).sort((a, b) => a.path.localeCompare(b.path)),
+          sources: [...sourceReads.values()]
+            .map(({ path, revision, source: sourceId }) => ({ path, revision, sourceId }))
+            .sort((a, b) => a.path.localeCompare(b.path)),
         };
       } else {
-        if (!sourceSessionId || !sourceTurnRange) throw new TypeError("Sandbox suggestions require sourceSessionId and sourceTurnRange");
+        if (!sourceSessionId || !sourceTurnRange) throw new TypeError('Sandbox suggestions require sourceSessionId and sourceTurnRange');
         const sketch = story.entities.get(sourceSessionId);
-        if (sketch?.type !== "dialogue_sketch" || story.duplicateIds.has(sourceSessionId)) {
+        if (sketch?.type !== 'dialogue_sketch' || story.duplicateIds.has(sourceSessionId)) {
           throw zukanSourceError(`Sandbox source session is missing or ambiguous: ${sourceSessionId}`);
         }
         const lines = dialogueSketchLines(sketch.raw.lines);
-        if (sourceTurnRange.end >= lines.length) throw zukanSourceError("Sandbox source turn range is stale");
+        if (sourceTurnRange.end >= lines.length) throw zukanSourceError('Sandbox source turn range is stale');
         const selected = lines.slice(sourceTurnRange.start, sourceTurnRange.end + 1);
         const participants = new Set([
-          ...(Array.isArray(sketch.raw.participantEntityIds) ? sketch.raw.participantEntityIds.filter((id): id is string => typeof id === "string") : []),
-          ...selected.map((line) => line.speakerEntityId),
+          ...(Array.isArray(sketch.raw.participantEntityIds)
+            ? sketch.raw.participantEntityIds.filter((id): id is string => typeof id === 'string')
+            : []),
+          ...selected.map(line => line.speakerEntityId),
         ]);
-        if (!participants.has(entityId)) throw zukanSourceError("Sandbox suggestion entity is not a participant in the selected source turns");
-        const transcript = selected.map((line) => line.text).join("\n");
-        if (evidence.some((item) => !sourceContainsQuote(transcript, item.quote))) throw zukanSourceError("Sandbox evidence changed after generation");
+        if (!participants.has(entityId))
+          throw zukanSourceError('Sandbox suggestion entity is not a participant in the selected source turns');
+        const transcript = selected.map(line => line.text).join('\n');
+        if (evidence.some(item => !sourceContainsQuote(transcript, item.quote)))
+          throw zukanSourceError('Sandbox evidence changed after generation');
         const sketchRevision = story.revisions.get(sketch.filePath);
         if (!sketchRevision) throw zukanSourceError(`Sandbox source revision is unavailable: ${sourceSessionId}`);
         sourceReads.set(sketch.filePath, { path: sketch.filePath, revision: sketchRevision, source: `sandbox:${sourceSessionId}` });
@@ -1628,63 +2182,80 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
         sourceSessionId,
         sourceTurnRange,
         confidence,
-      } satisfies Pick<StoredZukanSuggestion, "entityId" | "blockPath" | "proposedText" | "evidence" | "source" | "kind" | "sourceSessionId" | "sourceTurnRange" | "confidence">;
+      } satisfies Pick<
+        StoredZukanSuggestion,
+        'entityId' | 'blockPath' | 'proposedText' | 'evidence' | 'source' | 'kind' | 'sourceSessionId' | 'sourceTurnRange' | 'confidence'
+      >;
       const requestedId = requestedOperationId(input);
-      const operationDigest = requestedId
-        ? createHash("sha256").update(requestedId).digest("hex")
-        : undefined;
+      const operationDigest = requestedId ? createHash('sha256').update(requestedId).digest('hex') : undefined;
       const operationId = operationDigest ? `story-zukan-create-${operationDigest}` : undefined;
       const identityHash = zukanDigest({ identity, sourceHash, ...(requestedId ? { operationId: requestedId } : {}) });
       const id = `zukan-${identityHash}`;
       const { rows, revision } = await readZukanSuggestions(context);
-      const proposalId = operationDigest
-        ? `story-zukan-op-${operationDigest}`
-        : `story-zukan-${identityHash}`;
+      const proposalId = operationDigest ? `story-zukan-op-${operationDigest}` : `story-zukan-${identityHash}`;
       if (requestedId) {
         const replay = await existingZukanCreateProposal(context, proposalId, identityHash);
-        if (replay) return {
-          suggestion: { ...replay.suggestion, ...(entity.name ? { entityName: entity.name } : {}) },
-          created: false,
-          replayed: true,
-          proposalStatus: replay.proposalStatus,
-        };
+        if (replay)
+          return {
+            suggestion: { ...replay.suggestion, ...(entity.name ? { entityName: entity.name } : {}) },
+            created: false,
+            replayed: true,
+            proposalStatus: replay.proposalStatus,
+          };
       }
-      const duplicate = rows.find((row) => row.id === id ||
-        (row.sourceHash === sourceHash && zukanIdentity(row) === zukanIdentity(identity)) ||
-        (row.sourceHash === undefined && zukanIdentity(row) === zukanIdentity(identity)));
+      const duplicate = rows.find(
+        row =>
+          row.id === id ||
+          (row.sourceHash === sourceHash && zukanIdentity(row) === zukanIdentity(identity)) ||
+          (row.sourceHash === undefined && zukanIdentity(row) === zukanIdentity(identity)),
+      );
       if (duplicate) return { suggestion: { ...duplicate, ...(entity.name ? { entityName: entity.name } : {}) }, created: false };
 
       if (!requestedId) {
         const replay = await existingZukanCreateProposal(context, proposalId, identityHash);
-        if (replay) return {
-          suggestion: { ...replay.suggestion, ...(entity.name ? { entityName: entity.name } : {}) },
-          created: false,
-          replayed: true,
-          proposalStatus: replay.proposalStatus,
-        };
+        if (replay)
+          return {
+            suggestion: { ...replay.suggestion, ...(entity.name ? { entityName: entity.name } : {}) },
+            created: false,
+            replayed: true,
+            proposalStatus: replay.proposalStatus,
+          };
       }
 
       const now = new Date().toISOString();
       const suggestion: StoredZukanSuggestion = {
         id,
         ...identity,
-        status: "pending",
+        status: 'pending',
         createdAt: now,
         updatedAt: now,
         sourceHash,
         sourceSnapshot: context.reader.snapshot.projectVersion,
       };
-      const sourceSceneIds = new Set(source === "manuscript" ? evidence.flatMap((item) => item.sceneId ? [item.sceneId] : []) : [sourceSessionId!]);
+      const sourceSceneIds = new Set(
+        source === 'manuscript' ? evidence.flatMap(item => (item.sceneId ? [item.sceneId] : [])) : [sourceSessionId!],
+      );
       let staleCount = 0;
-      const updatedRows = rows.map((row) => {
-        const existingSources = row.source === "manuscript"
-          ? row.evidence.flatMap((item) => item.sceneId ? [item.sceneId] : [])
-          : row.sourceSessionId ? [row.sourceSessionId] : [];
-        if (row.status !== "pending" || row.entityId !== entityId || row.blockPath !== blockPath || row.source !== source ||
-            (row.sourceSessionId ?? null) !== sourceSessionId || row.sourceHash === undefined || row.sourceHash === sourceHash ||
-            !existingSources.some((sourceId) => sourceSceneIds.has(sourceId))) return row;
+      const updatedRows = rows.map(row => {
+        const existingSources =
+          row.source === 'manuscript'
+            ? row.evidence.flatMap(item => (item.sceneId ? [item.sceneId] : []))
+            : row.sourceSessionId
+              ? [row.sourceSessionId]
+              : [];
+        if (
+          row.status !== 'pending' ||
+          row.entityId !== entityId ||
+          row.blockPath !== blockPath ||
+          row.source !== source ||
+          (row.sourceSessionId ?? null) !== sourceSessionId ||
+          row.sourceHash === undefined ||
+          row.sourceHash === sourceHash ||
+          !existingSources.some(sourceId => sourceSceneIds.has(sourceId))
+        )
+          return row;
         staleCount++;
-        return suggestionForWrite(row, "stale");
+        return suggestionForWrite(row, 'stale');
       });
       const allRows = [...updatedRows, suggestion];
       const reads = [
@@ -1695,8 +2266,8 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
       const evidenceRecord = {
         id: `zukan-${identityHash}`,
         snapshot: context.reader.snapshot,
-        module: "story" as const,
-        kind: "story.zukan-suggestion.create.v1",
+        module: 'story' as const,
+        kind: 'story.zukan-suggestion.create.v1',
         paths: reads,
         details: { identityHash, sourceHash, suggestion },
       };
@@ -1705,105 +2276,175 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
         reads,
         writes: [{ path: ZUKAN_SUGGESTIONS_PATH, revision, content: zukanSuggestionFile(allRows) }],
         message: `Create pending Zukan suggestion ${id}`,
-        effect: "metadata",
+        effect: 'metadata',
         operationId: operationId ?? `zukan-create-${id}`,
       });
       await context.propose([operation], [evidenceRecord], proposalId);
-      return { suggestion: { ...suggestion, ...(entity.name ? { entityName: entity.name } : {}) }, created: true, staledPendingCount: staleCount };
+      return {
+        suggestion: { ...suggestion, ...(entity.name ? { entityName: entity.name } : {}) },
+        created: true,
+        staledPendingCount: staleCount,
+      };
     }),
-    action("story.zukan-suggestions.approve", propose, fieldSchema(["id"], ["id", "entityRevision", "entity_revision", "operationId", "operation_id"]), async (input, context) => {
-      const story = await readStorySnapshot(context.reader);
-      const { rows, revision } = await readZukanSuggestions(context);
-      const index = rows.findIndex((row) => row.id === input.id);
-      if (index < 0) throw new TypeError(`Zukan suggestion not found: ${String(input.id)}`);
-      const prior = rows[index]!;
-      if (prior.status !== "pending") throw new TypeError(`Zukan suggestion is not pending: ${prior.id}`);
-      const entity = story.entities.get(prior.entityId);
-      if (!entity || story.duplicateIds.has(prior.entityId)) throw new TypeError(`Zukan entity is missing or ambiguous: ${prior.entityId}`);
-      const expectedEntityRevision = input.entityRevision ?? input.entity_revision;
-      if (expectedEntityRevision !== undefined && expectedEntityRevision !== sourceEntityRevision(entity)) {
-        throw Object.assign(new Error("The Zukan entity changed after this suggestion was selected"), { code: "operation_precondition_conflict" });
-      }
-      const notes = appendProposedTextToNotes(normalizeNotes(entity.raw.notes), prior.blockPath, prior.proposedText);
-      const update = await prepareEntityUpdate({ story, context, id: entity.id, patch: { notes }, effect: "metadata" });
-      const changedBlocks = new Set(changedNotesBlockPaths(entity.raw.notes, notes));
-      for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
-        if (rowIndex === index) continue;
-        const row = rows[rowIndex]!;
-        if (row.entityId === entity.id && row.status === "pending" && changedBlocks.has(row.blockPath)) {
-          rows[rowIndex] = suggestionForWrite(row, "stale");
+    action(
+      'story.zukan-suggestions.approve',
+      propose,
+      fieldSchema(['id'], ['id', 'entityRevision', 'entity_revision', 'operationId', 'operation_id']),
+      async (input, context) => {
+        const story = await readStorySnapshot(context.reader);
+        const { rows, revision } = await readZukanSuggestions(context);
+        const index = rows.findIndex(row => row.id === input.id);
+        if (index < 0) throw new TypeError(`Zukan suggestion not found: ${String(input.id)}`);
+        const prior = rows[index]!;
+        if (prior.status !== 'pending') throw new TypeError(`Zukan suggestion is not pending: ${prior.id}`);
+        const entity = story.entities.get(prior.entityId);
+        if (!entity || story.duplicateIds.has(prior.entityId))
+          throw new TypeError(`Zukan entity is missing or ambiguous: ${prior.entityId}`);
+        const expectedEntityRevision = input.entityRevision ?? input.entity_revision;
+        if (expectedEntityRevision !== undefined && expectedEntityRevision !== sourceEntityRevision(entity)) {
+          throw Object.assign(new Error('The Zukan entity changed after this suggestion was selected'), {
+            code: 'operation_precondition_conflict',
+          });
         }
-      }
-      const updated = suggestionForWrite(prior, "approved");
-      rows[index] = updated;
-      const operation = buildOperation({
-        reader: context.reader,
-        reads: [...update.reads, { path: ZUKAN_SUGGESTIONS_PATH, revision }],
-        writes: [
-          { path: update.path, revision: update.revision, content: update.content },
-          { path: ZUKAN_SUGGESTIONS_PATH, revision, content: zukanSuggestionFile(rows) },
-        ],
-        message: `Approve Zukan suggestion ${prior.id}`,
-        effect: "metadata",
-        operationId: requestedOperationId(input),
-      });
-      await context.propose([operation]);
-      const nextEntity = { ...entity, raw: update.raw };
-      return { suggestion: { ...updated, ...(entity.name ? { entityName: entity.name } : {}) }, entityRevision: sourceEntityRevision(nextEntity) };
-    }),
-    action("story.zukan-suggestions.reject", propose, fieldSchema(["id"], ["id", "operationId", "operation_id"]), async (input, context) => {
-      const { rows, revision } = await readZukanSuggestions(context);
-      const index = rows.findIndex((row) => row.id === input.id);
-      if (index < 0) throw new TypeError(`Zukan suggestion not found: ${String(input.id)}`);
-      const prior = rows[index]!;
-      if (prior.status !== "pending") throw new TypeError(`Zukan suggestion is not pending: ${prior.id}`);
-      const updated = suggestionForWrite(prior, "rejected");
-      rows[index] = updated;
-      const operation = buildOperation({
-        reader: context.reader,
-        reads: [{ path: ZUKAN_SUGGESTIONS_PATH, revision }],
-        writes: [{ path: ZUKAN_SUGGESTIONS_PATH, revision, content: zukanSuggestionFile(rows) }],
-        message: `Reject Zukan suggestion ${prior.id}`,
-        effect: "metadata",
-        operationId: requestedOperationId(input),
-      });
-      await context.propose([operation]);
-      return { suggestion: updated };
-    }),
-    action("story.reader-model.build", compute, fieldSchema(["chapterId"], ["chapterId"]), async (input, context) => {
+        const notes = appendProposedTextToNotes(normalizeNotes(entity.raw.notes), prior.blockPath, prior.proposedText);
+        const update = await prepareEntityUpdate({ story, context, id: entity.id, patch: { notes }, effect: 'metadata' });
+        const changedBlocks = new Set(changedNotesBlockPaths(entity.raw.notes, notes));
+        for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+          if (rowIndex === index) continue;
+          const row = rows[rowIndex]!;
+          if (row.entityId === entity.id && row.status === 'pending' && changedBlocks.has(row.blockPath)) {
+            rows[rowIndex] = suggestionForWrite(row, 'stale');
+          }
+        }
+        const updated = suggestionForWrite(prior, 'approved');
+        rows[index] = updated;
+        const operation = buildOperation({
+          reader: context.reader,
+          reads: [...update.reads, { path: ZUKAN_SUGGESTIONS_PATH, revision }],
+          writes: [
+            { path: update.path, revision: update.revision, content: update.content },
+            { path: ZUKAN_SUGGESTIONS_PATH, revision, content: zukanSuggestionFile(rows) },
+          ],
+          message: `Approve Zukan suggestion ${prior.id}`,
+          effect: 'metadata',
+          operationId: requestedOperationId(input),
+        });
+        await context.propose([operation]);
+        const nextEntity = { ...entity, raw: update.raw };
+        return {
+          suggestion: { ...updated, ...(entity.name ? { entityName: entity.name } : {}) },
+          entityRevision: sourceEntityRevision(nextEntity),
+        };
+      },
+    ),
+    action(
+      'story.zukan-suggestions.reject',
+      propose,
+      fieldSchema(['id'], ['id', 'operationId', 'operation_id']),
+      async (input, context) => {
+        const { rows, revision } = await readZukanSuggestions(context);
+        const index = rows.findIndex(row => row.id === input.id);
+        if (index < 0) throw new TypeError(`Zukan suggestion not found: ${String(input.id)}`);
+        const prior = rows[index]!;
+        if (prior.status !== 'pending') throw new TypeError(`Zukan suggestion is not pending: ${prior.id}`);
+        const updated = suggestionForWrite(prior, 'rejected');
+        rows[index] = updated;
+        const operation = buildOperation({
+          reader: context.reader,
+          reads: [{ path: ZUKAN_SUGGESTIONS_PATH, revision }],
+          writes: [{ path: ZUKAN_SUGGESTIONS_PATH, revision, content: zukanSuggestionFile(rows) }],
+          message: `Reject Zukan suggestion ${prior.id}`,
+          effect: 'metadata',
+          operationId: requestedOperationId(input),
+        });
+        await context.propose([operation]);
+        return { suggestion: updated };
+      },
+    ),
+    action('story.reader-model.build', compute, fieldSchema(['chapterId'], ['chapterId']), async (input, context) => {
       const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
-      const chapterId = stringValue(input.chapterId, "chapterId");
+      const chapterId = stringValue(input.chapterId, 'chapterId');
       const chapter = story.entities.get(chapterId);
-      if (chapter?.type !== "chapter") return null;
+      if (chapter?.type !== 'chapter') return null;
       const allScenes = sceneTextInputs(story);
       const sceneIdsInOrder = buildSceneLocationInfos(story).data;
-      const orderBySceneId = new Map(sceneIdsInOrder.map((info) => [info.sceneId, info.order]));
+      const orderBySceneId = new Map(sceneIdsInOrder.map(info => [info.sceneId, info.order]));
       const tree = getVolumeTree(story).data;
       let upToOrder = 0;
       let reached = false;
       let selectedSceneIds: string[] = [];
-      for (const volume of tree) for (const item of volume.chapters) {
-        const chapterSceneIds = item.scenes.map((scene) => scene.id);
-        for (const sceneId of chapterSceneIds) if (item.chapter.id === chapterId || !reached) upToOrder = Math.max(upToOrder, orderBySceneId.get(sceneId) ?? 0);
-        if (item.chapter.id === chapterId) { selectedSceneIds = chapterSceneIds; reached = true; }
-      }
+      for (const volume of tree)
+        for (const item of volume.chapters) {
+          const chapterSceneIds = item.scenes.map(scene => scene.id);
+          for (const sceneId of chapterSceneIds)
+            if (item.chapter.id === chapterId || !reached) upToOrder = Math.max(upToOrder, orderBySceneId.get(sceneId) ?? 0);
+          if (item.chapter.id === chapterId) {
+            selectedSceneIds = chapterSceneIds;
+            reached = true;
+          }
+        }
       const disclosures = extractReaderDisclosures({ ...story, scenes: allScenes }).data;
       const events = listRuleStateEvents(story).data;
-      const knowledgeGaps = diffReaderAndCharacterKnowledge({ ...story, disclosures, knowledgeEvents: events, scenes: allScenes, upToOrder }).data;
+      const knowledgeGaps = diffReaderAndCharacterKnowledge({
+        ...story,
+        disclosures,
+        knowledgeEvents: events,
+        scenes: allScenes,
+        upToOrder,
+      }).data;
       const threadLife = await analyzeThreadLifecycles({ ...story, scenes: collectSceneTextInputs(story).data });
-      const forgetRisks = computeThreadForgetRisks({ snapshot: context.reader.snapshot, snapshots: threadLife.data.snapshots, disclosures, orderBySceneId }).data;
-      const maxOrder = Math.max(0, ...selectedSceneIds.map((id) => orderBySceneId.get(id) ?? 0));
-      return { chapterId, disclosures: disclosures.filter((event) => event.order <= maxOrder), knowledgeGaps, forgetRisks, firstReadReaction: null };
+      const forgetRisks = computeThreadForgetRisks({
+        snapshot: context.reader.snapshot,
+        snapshots: threadLife.data.snapshots,
+        disclosures,
+        orderBySceneId,
+      }).data;
+      const maxOrder = Math.max(0, ...selectedSceneIds.map(id => orderBySceneId.get(id) ?? 0));
+      return {
+        chapterId,
+        disclosures: disclosures.filter(event => event.order <= maxOrder),
+        knowledgeGaps,
+        forgetRisks,
+        firstReadReaction: null,
+      };
     }),
-    action("story.series.list", read, objectSchema, seriesList),
-    action("story.series.get", read, fieldSchema(["id"], ["id"]), seriesGet),
-    action("story.series.create", propose, fieldSchema(["name", "bibleProjectId"], ["name", "bibleProjectId", "ownerId", "base_revision", "baseRevision", "operation_id", "operationId"]), seriesCreate),
-    action("story.series.update", propose, fieldSchema(["id", "patch"], ["base_revision", "baseRevision", "operation_id", "operationId"]), seriesUpdate),
-    action("story.series.delete", propose, fieldSchema(["id"], ["base_revision", "baseRevision", "operation_id", "operationId"]), seriesDelete),
-    action("story.series.binding.get", read, objectSchema, seriesBindingGet),
-    action("story.series.binding.update", propose, fieldSchema(["seriesId"], ["base_revision", "baseRevision", "operation_id", "operationId", "bibleRev", "coverLabel"]), seriesBindingUpdate),
-    action("story.series.binding.delete", propose, fieldSchema([], ["base_revision", "baseRevision", "operation_id", "operationId"]), seriesBindingDelete),
-    action("story.series.overlay", read, objectSchema, seriesOverlay),
+    action('story.series.list', read, objectSchema, seriesList),
+    action('story.series.get', read, fieldSchema(['id'], ['id']), seriesGet),
+    action(
+      'story.series.create',
+      propose,
+      fieldSchema(
+        ['name', 'bibleProjectId'],
+        ['name', 'bibleProjectId', 'ownerId', 'base_revision', 'baseRevision', 'operation_id', 'operationId'],
+      ),
+      seriesCreate,
+    ),
+    action(
+      'story.series.update',
+      propose,
+      fieldSchema(['id', 'patch'], ['base_revision', 'baseRevision', 'operation_id', 'operationId']),
+      seriesUpdate,
+    ),
+    action(
+      'story.series.delete',
+      propose,
+      fieldSchema(['id'], ['base_revision', 'baseRevision', 'operation_id', 'operationId']),
+      seriesDelete,
+    ),
+    action('story.series.binding.get', read, objectSchema, seriesBindingGet),
+    action(
+      'story.series.binding.update',
+      propose,
+      fieldSchema(['seriesId'], ['base_revision', 'baseRevision', 'operation_id', 'operationId', 'bibleRev', 'coverLabel']),
+      seriesBindingUpdate,
+    ),
+    action(
+      'story.series.binding.delete',
+      propose,
+      fieldSchema([], ['base_revision', 'baseRevision', 'operation_id', 'operationId']),
+      seriesBindingDelete,
+    ),
+    action('story.series.overlay', read, objectSchema, seriesOverlay),
   ];
 }
 
