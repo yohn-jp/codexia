@@ -117,7 +117,7 @@ test('the application login cannot change structure, ownership, grants or immuta
     'TRUNCATE public.project CASCADE',
     `GRANT ${owner} TO ${application}`,
     `SET ROLE ${owner}`,
-    'SET ROLE postgres',
+    `SET ROLE ${outsider}`,
     'DELETE FROM public.document_revision',
     "UPDATE public.document_revision SET markdown = ''",
     "UPDATE public.codexia_schema_migrations SET checksum = repeat('0', 64)",
