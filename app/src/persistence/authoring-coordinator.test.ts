@@ -847,7 +847,16 @@ function authLossWorld() {
   const answer = (status: number) => async () => new Response(JSON.stringify({ error: 'no' }), { status });
   const call = (status: number, policy: { auth: 'api' | 'anonymous' | 'same-origin' } = { auth: 'api' }) =>
     requestApi((value): value is unknown => true, '/api/projects', {}, policy, answer(status) as never).catch(() => undefined);
-  return { w, m, stop, call, counts: () => ({ blocks, reconfirmations }), setReconfirming: (value: boolean) => (reconfirming = value) };
+  return {
+    w,
+    m,
+    stop,
+    call,
+    counts: () => ({ blocks, reconfirmations }),
+    setReconfirming: (value: boolean) => {
+      reconfirming = value;
+    },
+  };
 }
 
 test('a 401 answered to a real API request stops unsent writes; the same author resuming sends the same operation', async () => {
