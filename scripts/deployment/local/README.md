@@ -17,7 +17,7 @@ Bootstrapはcheckoutと署名済みReleaseからrepository identityを照合し�
 独立確認したSSH host keyの接続で、運用者として端末付きで（`ssh -t`）次の一行を実行します。`<owner>/<repository>` は対象リポジトリの `<owner>/codexia` です。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/<owner>/<repository>/main/scripts/deployment/local/install.sh | sudo bash -s -- --repository <owner>/<repository>
+sudo bash -c 'set -o pipefail; curl -fsSL https://raw.githubusercontent.com/<owner>/<repository>/main/scripts/deployment/local/install.sh | bash -s -- --repository <owner>/<repository>'
 ```
 
 `install.sh` は次を順に行い、対話Bootstrapへ引き渡します。取得と既存入口の呼出しだけで、署名検証・認可・承認・配備判断は持ちません。
