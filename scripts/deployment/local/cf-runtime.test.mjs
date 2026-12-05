@@ -5,6 +5,7 @@ import { chmod, cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { EventEmitter } from 'node:events';
 import { describe, it, afterEach } from 'node:test';
 
 import {
@@ -394,4 +395,46 @@ it('only validated official cf Device Flow fields cross the presentation boundar
   assert.equal(parseDeviceFlowNotice(text.replace('dash.cloudflare.com', 'dash.cloudflare.com.example.test')), null);
   assert.equal(parseDeviceFlowNotice(text.replace('/device', '/device?user_code=ABCD-EFGH')), null);
   assert.equal(parseDeviceFlowNotice(text.replace('ABCD-EFGH', 'ABCD\x1b[2JEFGH')), null);
+});
+
+describe('Device Flow notice that never arrives', () => {
+  /** A child that writes the given chunks to stderr and then waits until it is killed. */
+  const fakeSpawn = (chunks) => () => {
+    const events = new EventEmitter();
+    const child = Object.assign(events, { stdout: new EventEmitter(), stderr: new EventEmitter(), kill: () => queueMicrotask(() => events.emit('close', null)) });
+    queueMicrotask(() => { for (const chunk of chunks) child.stderr.emit('data', Buffer.from(chunk)); });
+    return child;
+  };
+  const stalls = async (chunks) => {
+    const { runChild } = await import('./cf-runtime.mjs');
+    const seen = [];
+    const controller = new AbortController();
+    const result = runChild({ spawn: fakeSpawn(chunks), command: 'cf', args: [], cwd: '/', env: {}, timeoutMs: 5000, signal: controller.signal,
+      onDeviceCode: () => seen.push('device'), deviceWaitMs: 20,
+      onDeviceStall: diagnosis => { seen.push(diagnosis); controller.abort(); } });
+    await result;
+    return seen;
+  };
+  it('tells the operator when cf printed nothing, without waiting silently', async () => {
+    assert.deepEqual(await stalls([]), [{ kind: 'NO_OUTPUT', bytes: 0 }]);
+  });
+  it('distinguishes a rejected URL (host only; code and path are never reported)', async () => {
+    const [diagnosis] = await stalls(['To authorize cf, please visit:\n\n  https://login.example.test/device/secret-path\n\nand enter the code:\n\n  WXYZ-1234\n\nYou have 5 minutes to approve this request.\n']);
+    assert.deepEqual(diagnosis, { kind: 'URL_REJECTED', bytes: diagnosis.bytes, host: 'login.example.test' });
+    assert.doesNotMatch(JSON.stringify(diagnosis), /WXYZ|secret-path/u);
+  });
+  it('reports output without a notice and an unrecognized format, and stays silent once the notice is shown', async () => {
+    assert.equal((await stalls(['Starting OAuth login flow...\n']))[0].kind, 'NO_NOTICE');
+    assert.equal((await stalls(['To authorize cf, please visit:\n\n  https://dash.cloudflare.com/oauth2/device\n\nenter code ABCD-EFGH\n']))[0].kind, 'FORMAT_UNRECOGNIZED');
+    const { runChild } = await import('./cf-runtime.mjs');
+    const seen = [];
+    const controller = new AbortController();
+    const done = runChild({ spawn: fakeSpawn(['To authorize cf, please visit:\n\n  https://dash.cloudflare.com/oauth2/device\n\nand enter the code:\n\n  ABCD-EFGH\n\nYou have 5 minutes to approve this request.\n']),
+      command: 'cf', args: [], cwd: '/', env: {}, timeoutMs: 5000, signal: controller.signal,
+      onDeviceCode: () => seen.push('device'), deviceWaitMs: 20, onDeviceStall: () => seen.push('stall') });
+    await new Promise(resolve => setTimeout(resolve, 80));
+    controller.abort();
+    await done;
+    assert.deepEqual(seen, ['device']);
+  });
 });
