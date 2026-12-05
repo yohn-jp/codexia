@@ -236,7 +236,7 @@ test('Cloudflare convergence creates only what was observed absent, only after i
   } finally { s.cleanup(); }
 });
 
-const recipientA = `age1${'q'.repeat(58)}`; const recipientB = `age1${'p'.repeat(58)}`;
+const recipientA = 'age1a3kggccy94s0ae4u5v6yu4jr8c76f5p3lzc4kv8u95qdyajjpcksaf9dk3'; const recipientB = 'age1dm58wp9pj0luu0t77hkxfweenyqt0htx30rqdhvhkejgyjx9guvq98ayzh';
 const printedGrant = async (s, recipient) => {
   let printed = null;
   s.deps.ownerAgeRecipient = recipient;

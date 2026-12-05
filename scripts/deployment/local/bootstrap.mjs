@@ -20,7 +20,9 @@ import { loadCfApproval, prepareCfRuntime } from './cf-runtime.mjs';
 import { checkCredentialStorage, createCredentialStore } from './credential-store.mjs';
 import { createLifecycle } from './lifecycle.mjs';
 import { createTerminalPresentation, reportChecks } from './presentation.mjs';
-import { createDiagnostics, redactText, writeReport } from './diagnostics.mjs';
+import { createDiagnostics, describeFailure, redactText, writeReport } from './diagnostics.mjs';
+import { showNote } from './ui-helpers.mjs';
+import { ownerRecipientError, verifyOwnerRecipient } from './owner-recipient.mjs';
 import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
 import { bootstrapInventoryInputs, checkEnvironment, isEnvironmentReady, localHostObserver, localInventory, readAuthSchemaQuery, serviceIdentity } from './environment.mjs';
 import { EXIT, NeedsAction, runLocalBootstrap } from './session.mjs';
@@ -154,10 +156,15 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
   const selectCandidate = nonInteractive ? null : seam.createTerminalSelector(terminal);
   const presentation = createTerminalPresentation(terminal);
   const onDeviceCode = presentation.device;
-  const inputSetting = async (flag, message, placeholder, validate) => {
+  // Every free-text input carries one contract: purpose, accepted format/example, effect and how to cancel or resume.
+  const inputSetting = async (flag, spec) => {
+    const { validate } = spec;
     const supplied = values[flag];
-    const value = supplied ?? (!nonInteractive ? await lifecycle.guard(() => presentation.text({ message, placeholder, validate })) : null);
-    if (!value || validate(value)) throw new NeedsAction('INPUT_REQUIRED', validate(value ?? '') ?? message, `--${flag} を指定するか対話端末で再実行`);
+    const value = supplied ?? (!nonInteractive ? await lifecycle.guard(() => presentation.text({ cancel: `Ctrl+C で中断（何も変更しない）。--${flag} を付けて再実行すれば入力を省略できる`, ...spec })) : null);
+    const problem = value ? validate(value) : undefined;
+    if (!value || problem) {
+      throw new NeedsAction('INPUT_REQUIRED', problem ? `--${flag} の値が使えない: ${problem}` : `${spec.message}が未指定: ${spec.purpose}`, `--${flag} を指定するか対話端末で再実行`);
+    }
     return value;
   };
   const diagnostics = createDiagnostics({ clock, command, target });
@@ -165,6 +172,9 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
   const cleanups = [() => fs.rmSync(scratch, { recursive: true, force: true })];
   let cloudflareSession = null; let runtime = null;
   const issued = new Map();
+  // Ansible task progress (task names only) is forwarded to whichever sink the session installs.
+  const progress = { sink: null };
+  const onProgress = event => progress.sink?.(event);
   const state = { prior: null, release: null, selection: null, teamName: null, authorPolicyId: null, authorPolicy: null,
     observer: null, edgeOptions: null, toolchain: null, probe: null, protocolEnabled: false, protocolRequested: false };
   const ui2 = { ...ui, approve: request => lifecycle.guard(() => approve(request)),
@@ -191,27 +201,39 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
 
   const cloudflare = {
     async select() {
+      await configureTarget();
       await lazy();
       lifecycle.assertRunning();
       if (!(await cloudflareSession.isAuthenticated())) await cloudflareSession.login({ scopes: [...new Set([...CF_READ_SCOPES, ...CF_WRITE_SCOPES])] });
-      const choose = async (id, list, selected, label) => {
+      // The operator sees names and the reason for the choice; the UUID is an aid (hint), never the primary label.
+      const choose = async ({ id, list, selected, title, noun, basis, empty }) => {
+        const known = item => `${item.name}（ID ${item.id}）`;
         if (selected) {
-          if (list.some(candidate => candidate.id === selected)) return selected;
+          const found = list.find(candidate => candidate.id === selected);
+          if (found) { ui.notice(`${noun}を指定どおり選択: ${known(found)}`); return selected; }
           throw new NeedsAction('TARGET_MISMATCH', `--${id}-id が観測済みの候補と一致しません`, `--${id}-id を確認して再実行`);
         }
-        if (list.length === 1) return list[0].id;
-        if (!nonInteractive && list.length > 1) {
-          const candidate = await ui2.select({ id, title: label, candidates: list, label: item => `${item.name} (${item.id})`, binding: list });
-          if (candidate) return candidate.id;
-          throw new NeedsAction('TARGET_SELECTION_CANCELLED', `${label}を取り消しました`, 'codexia-bootstrap run で再開');
+        if (list.length === 1) {
+          ui.notice(`${noun}を自動選択: ${known(list[0])} — 根拠: ${basis}（候補は 1 件のみ）`);
+          return list[0].id;
         }
-        throw new NeedsAction('TARGET_SELECTION', `${label}を確定できません`, `権限と対象を確認し、必要なら --${id}-id を指定して再実行`);
+        if (!nonInteractive && list.length > 1) {
+          const candidate = await ui2.select({ id, title, details: [`選択の根拠: ${basis}（候補 ${list.length} 件）`], candidates: list,
+            label: item => item.name, describeCandidate: item => [`ID ${item.id}`], binding: list });
+          if (candidate) return candidate.id;
+          throw new NeedsAction('TARGET_SELECTION_CANCELLED', `${title}を取り消しました`, 'codexia-bootstrap run で再開');
+        }
+        if (list.length === 0) throw new NeedsAction('TARGET_SELECTION', empty, `権限と対象を確認し、必要なら --${id}-id を指定して再実行`);
+        throw new NeedsAction('TARGET_SELECTION', `${title}を確定できません（候補 ${list.length} 件）`, `候補を確認し --${id}-id を指定して再実行: ${list.map(item => `${item.name}=${item.id}`).join(', ')}`);
       };
       const accounts = await cloudflareSession.listAccounts();
-      const accountId = await choose('account', accounts, values['account-id'], 'Cloudflare Account の選択');
+      const accountId = await choose({ id: 'account', list: accounts, selected: values['account-id'], title: 'Cloudflare Account の選択', noun: 'Account',
+        basis: 'このログインで操作できる Account', empty: 'このログインで操作できる Cloudflare Account を観測できない' });
       const hostnames = [state.origin.hostname, managementHostname];
       const zones = (await cloudflareSession.listZones(accountId)).filter(zone => hostnames.every(host => host === zone.name || host.endsWith('.' + zone.name)));
-      const zoneId = await choose('zone', zones, values['zone-id'], 'Cloudflare Zone の選択');
+      const zoneId = await choose({ id: 'zone', list: zones, selected: values['zone-id'], title: 'Cloudflare Zone の選択', noun: 'Zone',
+        basis: `公開 FQDN (${hostnames[0]}) と管理用ホスト名 (${hostnames[1]}) の両方を含む Zone`,
+        empty: `公開 FQDN (${hostnames[0]}) と管理用ホスト名 (${hostnames[1]}) の両方を含む Zone がこの Account にない` });
       await cloudflareSession.verifyTarget({ accountId, zoneId, hostnames });
       state.selection = { accountId, zoneId };
       const organization = await cloudflareSession.getZeroTrustOrganization(accountId);
@@ -233,11 +255,19 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
         throw new NeedsAction('IDENTITY_INPUT_REQUIRED', '非対話では観測済みauthor policyとteam nameを明示する', '--author-policy-id <観測済みUUID> --team-name <観測済みteam name> を指定');
       }
       const selectable = requestedPolicy ? candidates.filter(policy => policy.id === requestedPolicy) : candidates;
-      const candidate = nonInteractive ? selectable[0] : await ui2.select({ id: 'cloudflare-identity', title: '共有Allow policyの選択',
-        details: [`Account ${accountId} / Zone ${zoneId}`, `Zero Trust organization ${organization.authDomain} (team ${teamName})`,
-          `repository ${target.repository} (${target.repositoryId})`, `origin ${state.origin.origin}`, `management ${managementHostname}`],
-        candidates: selectable, label: policy => `${policy.name} — ${policy.id}${policy.appCount === null ? '' : ` (apps: ${policy.appCount})`}`,
-        describeCandidate: policy => describeAccessPolicyConditions(policy),
+      const short = sha256 => String(sha256 ?? '').slice(0, 12) || '不明';
+      const candidate = nonInteractive ? selectable[0] : await ui2.select({ id: 'cloudflare-identity', title: '共有Allow policyの選択（誰が Codexia にアクセスできるか）',
+        details: [`Account ${accounts.find(account => account.id === accountId)?.name ?? ''}（ID ${accountId}） / Zone ${zones.find(zone => zone.id === zoneId)?.name ?? ''}（ID ${zoneId}）`,
+          `Zero Trust organization ${organization.authDomain} (team ${teamName})`,
+          `repository ${target.repository} (${target.repositoryId})`, `公開 origin ${state.origin.origin} / 管理用 ${managementHostname}`,
+          'この policy は「Codexia の画面と API にアクセスできる人」の条件（include / require / exclude）を定めます',
+          '適用先: Codexia の Access Application（公開 FQDN 全体）と本人確認用の経路。管理用ホスト名（SSH）には適用しません',
+          '既存の共有 policy の内容は変更しません。Codexia 専用の policy がこれを参照して使うだけで、この policy を使うアプリが 1 つ増えます',
+          '選択しただけでは何も変更されません。変更は後の承認でのみ行います'],
+        candidates: selectable, label: policy => `${policy.name} (${policy.id.slice(0, 8)})`,
+        describeCandidate: policy => [`適用中 ${policy.appCount === null ? '不明' : `${policy.appCount} アプリ`} · 条件 ${short(policy.conditionsSha256)}`],
+        detail: policy => [`ID ${policy.id}`, `この policy を使う既存アプリ数: ${policy.appCount === null ? '不明' : policy.appCount}`,
+          `条件の識別子 (sha256): ${short(policy.conditionsSha256)}`, ...describeAccessPolicyConditions(policy)],
         binding: { accountId, zoneId, authDomain: organization.authDomain, teamName, repository: target.repository, repositoryId: target.repositoryId,
           origin: state.origin.origin, managementHostname, candidates: candidates.map(({ id, name, decision, appCount,
             include, require, exclude, conditionsSha256 }) => ({ id, name, decision, appCount, include, require, exclude, conditionsSha256 })) } });
@@ -299,17 +329,38 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
       cleanups.push(() => prior.cleanup());
       state.prior = prior.admission.certificate;
     }
-    const approvedOrigin = normalizeOrigin(await inputSetting('public-origin', '公開 FQDN（HTTPS で公開）', 'example.org', originInputError));
-    managementHostname = await inputSetting('management-hostname', '管理用 DNS ホスト名', 'ssh.example.org', hostnameError);
-    state.origin = new URL(approvedOrigin);
     return state.release;
   };
+
+  // Target configuration is a separate step from Release verification: nothing here depends on the Release beyond its
+  // having been verified first. Idempotent; `cloudflare.select()` calls it when the session has not.
+  let configured = null;
+  const configureTarget = () => configured ??= (async () => {
+    const asked = ['public-origin', 'management-hostname'].filter(flag => values[flag] === undefined);
+    ui.step?.('公開先の設定（公開 FQDN と管理用ホスト名）');
+    if (!nonInteractive && asked.length) {
+      showNote(ui, '2 つの名前の違い', [
+        '公開 FQDN: 利用者がブラウザーで開く Codexia の HTTPS アドレス（例 example.org）。https:// は自動で補います',
+        '管理用ホスト名: 運用者の SSH 管理経路専用の DNS 名（例 ssh.example.org）。公開せず Cloudflare Access で保護します',
+        '2 つとも、同じ Cloudflare Zone（ドメイン）の配下である必要があります。次の工程で両方を含む Zone を選びます',
+        'ここで入力しても Cloudflare や VM は変更されません（変更は承認後のみ）']);
+    }
+    const approvedOrigin = normalizeOrigin(await inputSetting('public-origin', { message: '公開 FQDN',
+      purpose: '利用者が Codexia にアクセスする HTTPS の公開アドレス', example: 'example.org', format: 'FQDN のみ（ポート・パス・末尾の / は不要。https:// は補います）',
+      effect: 'この名前に Access Application / DNS / Worker route を宣言します（承認前は変更なし）', placeholder: 'example.org', validate: originInputError }));
+    managementHostname = await inputSetting('management-hostname', { message: '管理用 DNS ホスト名',
+      purpose: 'SSH 管理経路用の DNS 名。公開せず Cloudflare Access（専用 policy）で保護', example: 'ssh.example.org',
+      format: 'ホスト名のみ。公開 FQDN と同じ Zone 配下（https:// は不要）', effect: 'この名前に管理用 Access Application と Tunnel 経路を宣言します（承認前は変更なし）',
+      placeholder: 'ssh.example.org', validate: hostnameError });
+    state.origin = new URL(approvedOrigin);
+    ui.notice(`公開先: 公開 FQDN ${state.origin.hostname} / 管理用 ${managementHostname}`);
+  })();
 
   let inventory = null;
   let stageRuns = 0;
   const hostObserver = async () => {
     inventory ??= seam.localInventory({ scratch, target, ...seam.serviceIdentity({ userInfo: () => os.userInfo() }) });
-    return seam.localHostObserver({ context: target, inventory, scratchRoot: scratch, authSchemaQuery: await seam.readAuthSchemaQuery() }).observe();
+    return seam.localHostObserver({ context: target, inventory, scratchRoot: scratch, authSchemaQuery: await seam.readAuthSchemaQuery(), onProgress }).observe({ onProgress });
   };
 
   // The probe credential exists only in the approved State (created once by the IaC); read under the host lock.
@@ -415,7 +466,7 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
       stageRuns += 1;
       const file = seam.localInventory({ scratch, target, ...seam.serviceIdentity({ userInfo: () => os.userInfo() }), stage,
         approvals: inputs.approvals, variables: inputs.variables, name: `inventory-${stage}-${stageRuns}.yml` });
-      return withStagePrivilege(stage, () => ansibleRunner({ repositoryRoot, baseEnvironment, inventory: file }).run(stage, ...rest),
+      return withStagePrivilege(stage, () => ansibleRunner({ repositoryRoot, baseEnvironment, inventory: file, onProgress }).run(stage, ...rest),
         { assertRunning: () => lifecycle.assertRunning() });
     },
     // Protected operator playbooks (owner-setup) run against an inventory carrying only the service account identity; their
@@ -423,7 +474,7 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
     playbook: (playbook, ...rest) => {
       stageRuns += 1;
       const file = seam.localInventory({ scratch, target, ...seam.serviceIdentity({ userInfo: () => os.userInfo() }), stage: 'inspect', name: `inventory-playbook-${stageRuns}.yml` });
-      return ansibleRunner({ repositoryRoot, baseEnvironment, inventory: file }).playbook(playbook, ...rest);
+      return ansibleRunner({ repositoryRoot, baseEnvironment, inventory: file, onProgress }).playbook(playbook, ...rest);
     } },
     lifecycle: lifecyclePort({ stateDirectory, quadletDirectory: path.join(serviceHome, '.config/containers/systemd'),
       lifecycleScript: path.join(repositoryRoot, 'deploy/ansible/lifecycle.mjs'), target, baseEnvironment }),
@@ -435,14 +486,47 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
     allow: { update: values['allow-update'] ?? [], rotate: values['allow-rotate'] ?? [], delete: values['allow-delete'] ?? [] },
     // doctor, plan and run judge the same preconditions: the environment and the tmpfs-only credential storage.
     checkEnvironment: () => environmentChecks(seam, { repositoryRoot, serviceHome, stateDirectory, socketDirectory }),
-    diagnostics,
-    acquireRelease,
+    diagnostics, progress,
+    acquireRelease, configureTarget,
+    // One runnable line to resume this run. Only non-secret, already validated values; never an approval, credential or key.
+    resumeCommand: () => {
+      const quote = value => /^[A-Za-z0-9._:/@=+-]+$/u.test(value) ? value : `'${String(value).replace(/'/gu, `'\\''`)}'`;
+      const parts = ['sudo -u codexia -H /usr/local/bin/codexia-bootstrap run'];
+      if (values['release-dir']) parts.push('--release-dir', quote(values['release-dir']));
+      else if (values['release-tag']) parts.push('--release-tag', quote(values['release-tag']));
+      if (values['prior-release-dir']) parts.push('--prior-release-dir', quote(values['prior-release-dir']));
+      else if (values['prior-release-tag']) parts.push('--prior-release-tag', quote(values['prior-release-tag']));
+      if (state.origin) parts.push('--public-origin', quote(state.origin.origin));
+      if (managementHostname) parts.push('--management-hostname', quote(managementHostname));
+      return parts.join(' ');
+    },
+    // Confirmed, non-secret facts for the closing summary; unconfirmed values are null.
+    summaryFacts: () => ({ origin: state.origin?.origin ?? null, managementHostname: managementHostname ?? null, repository: target.repository ?? null,
+      releaseTag: values['release-tag'] ?? null, sourceSha: state.release?.summary?.sourceSha ?? null }),
+    // Local-only host observation (no Cloudflare, no credential): lets the session show the host state before authentication.
+    preflightHost: async () => hostObserver(),
     cloudflare, observeWorld, ports, lifecycle,
     get authSchemas() { return certifiedAuthSchemas(); },
     get priorBackend() { return state.prior; },
     ownerAgeRecipient: values['owner-age-recipient'],
-    inputOwnerRecipient: nonInteractive ? undefined : () => inputSetting('owner-age-recipient', 'Owner が確認した age 公開鍵', 'age1…',
-      value => /^age1[0-9a-z]+$/u.test(value) ? undefined : 'age1 で始まる公開鍵を入力してください'),
+    // The Owner's age public key: what the Owner Setup Grant is encrypted to. Checked (Bech32 checksum, length, encryptability)
+    // before any side effect; a secret key or a mistyped key is refused with the reason and asked again.
+    checkOwnerRecipient: value => verifyOwnerRecipient(value),
+    inputOwnerRecipient: nonInteractive ? undefined : async () => {
+      showNote(ui, 'Owner の age 公開鍵', [
+        '用途: Owner Setup Grant を、その Owner だけが復号できるように暗号化する宛先です',
+        '作り方: Owner が自分の端末で `age-keygen` を実行し、表示される公開鍵（age1…）だけをここに渡します',
+        '秘密鍵（AGE-SECRET-KEY-…）は入力しないでください。入力されても拒否し、使いません']);
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const value = (await inputSetting('owner-age-recipient', { message: 'Owner の age 公開鍵', purpose: 'Owner Setup Grant の暗号化先（Owner だけが復号できる）',
+          example: 'age1…（62 文字）', format: 'age1 で始まる公開鍵のみ。秘密鍵 AGE-SECRET-KEY-… は不可', effect: '承認画面にこの公開鍵を表示し、承認後に Grant をこの鍵宛に暗号化します',
+          cancel: 'Ctrl+C で中断（変更なし）。--owner-age-recipient age1… を付けて再実行すれば入力を省略できる', placeholder: 'age1…', validate: ownerRecipientError })).trim();
+        const problem = await verifyOwnerRecipient(value);
+        if (!problem) return value;
+        ui.notice(problem);
+      }
+      throw new NeedsAction('OWNER_RECIPIENT', 'Owner の age 公開鍵を確認できませんでした（3 回）', 'Owner に `age-keygen` の公開鍵（age1…）を確認し、--owner-age-recipient で渡して再実行');
+    },
     enablePublicProtocol: values['enable-public-protocol'] === true,
     protocol: { enabled: () => state.protocolEnabled, request: () => { state.protocolRequested = true; }, paths: protocolPaths },
     createPlan: input => planFromObservations(input),
@@ -473,6 +557,21 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
       return complete;
     },
   };
+}
+
+/**
+ * Writes the redacted report under `<stateDirectory>/diagnostics/` (directory 0700, file 0600, new file only, no symbolic
+ * link followed) and returns its path. `createDirectory: false` never creates the State directory (read-only `doctor`).
+ */
+export function saveDiagnostics({ stateDirectory, report, now = new Date(), pid = process.pid, createDirectory = true }) {
+  const directory = path.join(stateDirectory, 'diagnostics');
+  if (!createDirectory && !fs.existsSync(stateDirectory)) throw Object.assign(new Error('State directory absent'), { code: 'ENOENT' });
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  assert.ok(fs.lstatSync(directory).isDirectory(), 'diagnostics is not a directory');
+  const stamp = now.toISOString().replace(/[-:]/gu, '').replace(/\.\d+Z$/u, 'Z');
+  const file = path.join(directory, `bootstrap-${stamp}-${pid}.json`);
+  writeReport(file, report);
+  return file;
 }
 
 export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
@@ -548,7 +647,17 @@ export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
       if (terminalEnded && signals === 0 && outcome === EXIT.INTERRUPTED) return EXIT.NEEDS_ACTION;
       return deps.lifecycle.stopping ? EXIT.INTERRUPTED : outcome;
     } catch (error) {
-      ui.notice(`失敗: ${redactText(error.message)}${error.next ? ` → ${redactText(error.next)}` : ''}`);
+      // One structured account of the failure (what, why, impact, next) on the screen and in the report; never raw output.
+      const failure = describeFailure(error);
+      const [first, ...rest] = failure.lines.map(line => redactText(line, 600));
+      ui.notice(`失敗: ${first}`);
+      for (const line of rest) ui.notice(`  ${line}`);
+      if (failure.impact) ui.notice(`  影響: ${redactText(failure.impact)}`);
+      if (failure.next) ui.notice(`  次の操作: ${redactText(failure.next)}`);
+      try {
+        (deps?.diagnostics ?? standalone).record({ id: 'bootstrap.failure', stage: 'bootstrap', status: error instanceof NeedsAction ? 'NOT_RUN' : 'FAILED',
+          reason: failure.reason, detail: failure.lines.join(' / '), impact: failure.impact, next: failure.next, evidence: failure.evidence ?? {} });
+      } catch { /* recording must never mask the failure */ }
       return error instanceof NeedsAction ? EXIT.NEEDS_ACTION : EXIT.FAILED;
     }
   };
@@ -557,14 +666,28 @@ export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
   const complete = await deps?.dispose?.();
   const exit = complete === false && (status === EXIT.OK || status === EXIT.NEEDS_ACTION) ? EXIT.UNKNOWN : status;
   const file = cli.values['diagnostics-file'];
+  const report = () => (deps?.diagnostics ?? standalone).report({ exit, cleanup: complete === false ? 'UNKNOWN' : deps ? 'VERIFIED' : 'NOT_RUN' });
   if (file) {
     try {
-      writeReport(file, (deps?.diagnostics ?? standalone).report({ exit, cleanup: complete === false ? 'UNKNOWN' : deps ? 'VERIFIED' : 'NOT_RUN' }));
+      writeReport(file, report());
       ui.notice(`診断レポート: ${file}`);
     } catch (error) {
       ui.notice(`診断レポートを書けない（既存fileは上書きしない）: ${error.code ?? error.message}`);
       for (const [stream, event, handler] of terminalHandlers) stream.removeListener(event, handler);
       return exit === EXIT.OK ? EXIT.FAILED : exit;
+    }
+  } else if ([EXIT.FAILED, EXIT.NEEDS_ACTION, EXIT.UNKNOWN].includes(exit)) {
+    // No explicit file: a failed, stopped or unknown run still leaves one redacted report in the service account's State
+    // directory. A write problem is reported and never changes the exit status.
+    const serviceHome = cli.values['service-home'] ?? os.homedir();
+    const stateDirectory = deps?.stateDirectory ?? cli.values['state-dir'] ?? path.join(serviceHome, '.local/state/codexia-deploy');
+    try {
+      const saved = saveDiagnostics({ stateDirectory, report: report(), now: new Date(), createDirectory: !(cli.command === 'doctor' && !deps) });
+      const account = os.userInfo().username;
+      ui.notice(`診断を保存しました（秘密を含みません）: ${saved}`);
+      ui.notice(`  所有者: ${account}（0600）。内容の確認: ${process.getuid?.() === 0 || account === 'codexia' ? '' : `sudo -u ${account} `}cat ${saved}`);
+    } catch (error) {
+      ui.notice(`診断を自動保存できません（終了コードは変わりません）: ${error.code ?? redactText(error.message)}。--diagnostics-file <新規path> で保存先を指定できます`);
     }
   }
   for (const [stream, event, handler] of terminalHandlers) stream.removeListener(event, handler);

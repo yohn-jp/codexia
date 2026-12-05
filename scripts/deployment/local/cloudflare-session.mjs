@@ -201,17 +201,100 @@ function terminalJson(value) {
     character => '\\u' + character.codePointAt(0).toString(16).padStart(4, '0'));
 }
 
+/** Visible, wrap-friendly rendering of an untrusted string: control and formatting characters become code point escapes. */
+const visible = (value) => String(value).replace(/[\u0000-\u001f\u007f-\u009f\p{Cf}\p{Zl}\p{Zp}]/gu,
+  (character) => '\\u' + character.codePointAt(0).toString(16).padStart(4, '0'));
+const quoted = (value) => `「${visible(value)}」`;
+const idp = (v) => v?.identity_provider_id && `IdP ${v.identity_provider_id}`;
+/** Known Access rule kinds -> [label, value extractor]. Full values are kept; only formatting is added. */
+const RULE_LABELS = Object.freeze({
+  email: ['メールアドレス完全一致', (v) => v?.email],
+  email_domain: ['メールドメイン', (v) => v?.domain],
+  email_list: ['メールリスト', (v) => v?.id],
+  everyone: ['全員（認証済みか否かを問わない）', () => undefined],
+  ip: ['IP範囲', (v) => v?.ip],
+  ip_list: ['IPリスト', (v) => v?.id],
+  geo: ['国コード', (v) => v?.country_code],
+  group: ['Accessグループ', (v) => v?.id],
+  service_token: ['サービストークン', (v) => v?.token_id],
+  any_valid_service_token: ['有効なサービストークンすべて', () => undefined],
+  certificate: ['クライアント証明書', () => undefined],
+  common_name: ['証明書のコモンネーム', (v) => v?.common_name],
+  login_method: ['ログイン方法（IdP）', (v) => v?.id],
+  device_posture: ['デバイス姿勢', (v) => v?.integration_uid],
+  auth_method: ['認証方式', (v) => v?.auth_method],
+  warp: ['WARP接続', () => undefined],
+  gsuite: ['Google Workspace グループ', (v) => [v?.email, idp(v)]],
+  github_organization: ['GitHub organization', (v) => [v?.name, v?.team && `team ${v.team}`, idp(v)]],
+  okta: ['Okta グループ', (v) => [v?.name, idp(v)]],
+  azureAD: ['Entra ID グループ', (v) => [v?.id, idp(v)]],
+  saml: ['SAML 属性', (v) => [v?.attribute_name && `${v.attribute_name}=${v.attribute_value}`, idp(v)]],
+  oidc: ['OIDC クレーム', (v) => [v?.claim_name && `${v.claim_name}=${v.claim_value}`, idp(v)]],
+});
+/** @param {unknown} rule one-key observed rule */
+function describeRule(rule) {
+  if (!isObject(rule) || Object.keys(rule).length !== 1) return `未知の形式 ${quoted(JSON.stringify(rule))}`;
+  const [kind, value] = Object.entries(rule)[0];
+  const known = Object.hasOwn(RULE_LABELS, kind) ? RULE_LABELS[kind] : undefined;
+  if (!known) return `未知の条件種別 ${visible(kind)} ${quoted(JSON.stringify(value))}`;
+  const shown = known[1](value);
+  const parts = (Array.isArray(shown) ? shown : [shown]).filter((part) => part !== undefined && part !== '');
+  // A known kind whose value we could not extract must still show its full observed value.
+  if (parts.length === 0 && isObject(value) && Object.keys(value).length > 0) return `${known[0]} ${quoted(JSON.stringify(value))}`;
+  return parts.length ? `${known[0]} ${parts.map(quoted).join(' ')}` : known[0];
+}
+const SECTION_TEXT = Object.freeze({
+  include: ['include (OR)', 'いずれか1つに一致すれば対象'],
+  require: ['require (AND)', 'すべてに一致することが必須'],
+  exclude: ['exclude (NOT)', 'いずれか1つでも一致すれば除外'],
+});
+
 /**
- * Human-readable policy conditions for the local candidate selector. These lines are not persisted.
+ * Human-readable policy conditions for the local candidate selector (one line per section, no newlines). Empty
+ * sections read as "なし" and unknown rule kinds are shown with their kind and value, never omitted. Not persisted.
  * @param {{ include: unknown[], require: unknown[], exclude: unknown[] }} policy
  * @returns {string[]}
  */
 export function describeAccessPolicyConditions(policy) {
-  return [
-    'include (OR): ' + terminalJson(policy.include),
-    'require (AND): ' + terminalJson(policy.require),
-    'exclude (NOT): ' + terminalJson(policy.exclude),
-  ];
+  return ACCESS_RULE_SECTIONS.map((section) => {
+    const [label, meaning] = SECTION_TEXT[section];
+    const rules = Array.isArray(policy[section]) ? policy[section] : [];
+    return `${label}: ${rules.length === 0 ? 'なし（条件なし）' : `${rules.map(describeRule).join(' ／ ')}（${meaning}）`}`;
+  });
+}
+
+const SCOPE_PURPOSE = Object.freeze({
+  'account:read': 'Account の一覧と所属の観測（読み取りのみ）',
+  'zone:read': 'Zone（ドメイン）の一覧と所属の観測（読み取りのみ）',
+  'account_api_tokens:create': '今回の配備専用の短寿命 Account API Token の発行（期限付き・終了時に失効）',
+  'access-app.read': 'Access アプリケーションの現状観測（読み取りのみ）',
+  'access-policy.read': 'Access policy の条件観測（再利用候補の確認、読み取りのみ）',
+  'access-idp.read': 'Access の ID プロバイダー設定の観測（読み取りのみ）',
+  'access-org.read': 'Zero Trust organization（team name）の観測（読み取りのみ）',
+  'access-service-token.read': 'Access サービストークンの存在観測（読み取りのみ）',
+  'argotunnel.read': 'Tunnel の現状観測（読み取りのみ）',
+  'dns.read': 'DNS レコードの現状観測（読み取りのみ）',
+  'workers-routes.read': 'Worker ルートの現状観測（読み取りのみ）',
+  'workers-scripts.read': 'Worker スクリプトの現状観測（読み取りのみ）',
+  'access-app.write': 'Access アプリケーションの変更（承認後の配備で使用）',
+  'access-policy.write': 'Access policy の変更（承認後の配備で使用）',
+  'access-service-token.write': 'Access サービストークンの変更（承認後の配備で使用）',
+  'argotunnel.write': 'Tunnel の変更（承認後の配備で使用）',
+  'dns.write': 'DNS レコードの変更（承認後の配備で使用）',
+  'workers-routes.write': 'Worker ルートの変更（承認後の配備で使用）',
+  'workers-scripts.write': 'Worker スクリプトの変更（承認後の配備で使用）',
+});
+
+/**
+ * One Japanese line per OAuth scope explaining why this operation needs it. Unknown scopes are never omitted.
+ * @param {readonly string[]} scopes
+ * @returns {string[]}
+ */
+export function describeOAuthScopes(scopes) {
+  return scopes.map((scope) => {
+    const purpose = Object.hasOwn(SCOPE_PURPOSE, scope) ? SCOPE_PURPOSE[scope] : '用途不明（このBootstrapの想定外の権限です。承認しないでください）';
+    return `${visible(scope)}: ${purpose}`;
+  });
 }
 
 /**
@@ -314,7 +397,7 @@ export function describeDeviceStall({ kind, bytes, host, detail }) {
  *   ttlMs?: number,
  *   stopSignal?: AbortSignal,
  *   canDisplayDeviceCode?: boolean,
- *   onDeviceCode?: (result: {url: string, code: string, expires: string}) => void,
+ *   onDeviceCode?: (result: {url: string, code: string, expires: string, scopes: string[], scopeDescriptions: string[]}) => void,
  * }} options
  */
 export function createCloudflareSession({ runtime, repositoryId, approve, notice, clock = () => new Date(), ttlMs = 3600_000, stopSignal, canDisplayDeviceCode = true, onDeviceCode = () => {}, deviceWaitMs }) {
@@ -528,17 +611,17 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
       }
       if (!canDisplayDeviceCode) throw fail('NEEDS_TERMINAL', 'Cloudflare 本人認証に対話端末が必要です。SSH の TTY を割り当てて再実行してください（ssh -t）');
       notice('Cloudflare 本人認証を開始します。公式ページで本人確認と権限同意を行います');
-      notice(`要求する権限: ${sorted.join(' ')}`);
+      for (const line of describeOAuthScopes(sorted)) notice(`要求する権限 ${line}`);
       // A cancelled login can still create a profile, so cleanup must always run.
       loginStarted = true;
       try {
         await runtime.run(
           ['auth', 'login', '--device', '--no-browser', '--no-use-keyring', '--scopes', ...sorted],
-          { onDeviceCode, onDeviceStall: stall => notice(describeDeviceStall(stall)), deviceWaitMs, timeoutMs: LOGIN_TIMEOUT_MS, signal: stopSignal ? AbortSignal.any([controller.signal, stopSignal]) : controller.signal },
+          { onDeviceCode: (device) => onDeviceCode({ ...device, scopes: sorted, scopeDescriptions: describeOAuthScopes(sorted) }), onDeviceStall: stall => notice(describeDeviceStall(stall)), deviceWaitMs, timeoutMs: LOGIN_TIMEOUT_MS, signal: stopSignal ? AbortSignal.any([controller.signal, stopSignal]) : controller.signal },
         );
       } catch (error) {
-        if (stopSignal?.aborted) throw fail('INTERRUPTED', '中断要求により Cloudflare 認証を中止しました（子プロセスは終了済み）');
-        throw fail('LOGIN_FAILED', 'Cloudflare 認証が完了しませんでした（期限切れ・中断・拒否）');
+        if (stopSignal?.aborted) throw fail('INTERRUPTED', '中断要求により Cloudflare 認証を中止しました（子プロセスは終了済み）。再開するには codexia-bootstrap run を再実行してください');
+        throw fail('LOGIN_FAILED', 'Cloudflare 認証が完了しませんでした（期限切れ・中断・拒否のいずれか）。codexia-bootstrap run を再実行し、新しいコードで認証してください');
       }
       verifyIdentity(await whoami(), sorted);
       authenticated = true;
