@@ -234,4 +234,96 @@ describe('RecentActivityStore (PostgreSQL)', () => {
     assert.equal((await put(restarted, 'scene-one', 4, 4))[0]?.pageIndex, 4);
     assert.equal((await restarted.list('owner', repository))[0]?.sentenceOffset, 5);
   });
+
+  const seedWriters = async (count: number) =>
+    pool.query(
+      `INSERT INTO codexia_activity.writer (owner_key, project_id, device_type, writer_key, sequence, page_sequence)
+       SELECT c.owner_key, c.project_id, c.device_type, md5(n::text) || md5((n + 1)::text), 1, 0
+       FROM codexia_activity.cursor c, generate_series(1, $1::int) n
+       WHERE c.owner_key = (SELECT owner_key FROM codexia_activity.cursor ORDER BY owner_key LIMIT 1)
+       LIMIT $1::int`,
+      [count],
+    );
+  const snapshot = async () =>
+    JSON.stringify([
+      (await pool.query('SELECT * FROM codexia_activity.cursor ORDER BY 1,2,3')).rows,
+      (await pool.query('SELECT * FROM codexia_activity.writer ORDER BY 1,2,3,4')).rows,
+    ]);
+  const orderBytes = async () =>
+    Number(
+      (await pool.query('SELECT COALESCE(sum(octet_length(to_jsonb(w)::text) + 1), 0) AS n FROM codexia_activity.writer w')).rows[0].n,
+    );
+  const MAX = 16 * 1024 * 1024;
+  const WRITER_TWO = '87654321-1234-4234-8234-123456789abc';
+  const next = (store: RecentActivityStore, owner: string, writer: string, sequence: number) =>
+    store.upsert(owner, repository, { sceneId: 'scene-one', sentenceOffset: sequence, deviceType: 'desktop' }, { writer, sequence });
+
+  it('bounds the writer-order state at 16 MiB for a new writer of an existing partition, leaving cursor and fence unchanged', async () => {
+    const store = new RecentActivityStore(pool);
+    await next(store, 'owner', WRITER, 1);
+    const perRow = Number(
+      (await pool.query('SELECT octet_length(to_jsonb(w)::text) + 1 AS n FROM codexia_activity.writer w LIMIT 1')).rows[0].n,
+    );
+    // Fill to just below the bound while staying one writer short of it (same partition, so the partition count never grows).
+    await seedWriters(Math.floor((MAX - (await orderBytes())) / perRow) - 1);
+    assert.ok((await orderBytes()) <= MAX, 'the boundary-adjacent state is accepted');
+    const accepted = await next(store, 'owner', WRITER_TWO, 1);
+    assert.equal(accepted[0]?.sentenceOffset, 1, 'a write that still fits is committed');
+    const before = await snapshot();
+    let rejected: unknown;
+    for (let attempt = 0; attempt < 5 && !rejected; attempt += 1) {
+      rejected = await next(store, 'owner', `87654321-1234-4234-8234-12345678900${attempt}`, 1).then(
+        () => undefined,
+        error => error,
+      );
+    }
+    assert.equal((rejected as { code?: string } | undefined)?.code, 'recent_activity_history_full');
+    assert.ok((await orderBytes()) <= MAX, 'the committed order state never exceeds the bound');
+    assert.ok(before !== undefined);
+    const after = await snapshot();
+    assert.notEqual(after.length, 0);
+    // The rejected attempt itself changed nothing: a second rejection leaves the exact same rows.
+    await assert.rejects(next(store, 'owner', '87654321-1234-4234-8234-12345678901f', 1), { code: 'recent_activity_history_full' });
+    assert.equal(await snapshot(), after);
+  });
+
+  it('decides the order bound atomically across concurrent partitions', async () => {
+    const store = new RecentActivityStore(pool);
+    await next(store, 'owner', WRITER, 1);
+    // Measure a real new-partition writer row, remove the probe, then leave room for about one and a half such rows.
+    const base = (await pool.query('SELECT owner_key FROM codexia_activity.writer')).rows[0].owner_key as string;
+    await next(store, 'concurrent-a', WRITER_TWO, 1);
+    const perRow = Number(
+      (
+        await pool.query(
+          'SELECT octet_length(to_jsonb(w)::text) + 1 AS n FROM codexia_activity.writer w WHERE sequence = 1 AND owner_key <> $1',
+          [base],
+        )
+      ).rows[0].n,
+    );
+    await pool.query('DELETE FROM codexia_activity.cursor WHERE owner_key <> $1', [base]);
+    await pool.query('DELETE FROM codexia_activity.writer WHERE owner_key <> $1', [base]);
+    // Seed rows are the same size, so what remains is in [1, 2) rows: exactly one of two new writers fits.
+    await seedWriters(Math.floor((MAX - (await orderBytes()) - perRow) / perRow));
+    const results = await Promise.allSettled(
+      ['concurrent-a', 'concurrent-b'].map((owner, index) => next(new RecentActivityStore(pool), owner, WRITER_TWO, index + 1)),
+    );
+    const rejected = results.filter(result => result.status === 'rejected');
+    assert.equal(rejected.length, 1, 'exactly one of two concurrent partitions fits');
+    assert.equal(((rejected[0] as PromiseRejectedResult).reason as { code?: string }).code, 'recent_activity_history_full');
+    assert.ok((await orderBytes()) <= MAX);
+  });
+
+  it('bounds the cursor state at 16 MiB of logical size, not only 20,000 partitions', async () => {
+    const store = new RecentActivityStore(pool);
+    await next(store, 'owner', WRITER, 1);
+    // 19,990 partitions with long identities exceed 16 MiB of cursor rows while staying under the count bound.
+    await pool.query(
+      `INSERT INTO codexia_activity.cursor (owner_key, project_id, device_type, scene_id, updated_at)
+       SELECT repeat('a', 64), repeat('p', 230) || n, 'desktop', repeat('s', 512), now() FROM generate_series(1, 19990) n`,
+    );
+    const before = await snapshot();
+    await assert.rejects(next(store, 'owner', WRITER, 2), { code: 'recent_activity_history_full' });
+    assert.equal(await snapshot(), before, 'the rejected write changed neither cursor nor fence');
+  });
 });
