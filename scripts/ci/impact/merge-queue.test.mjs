@@ -15,7 +15,7 @@ const head = 'a'.repeat(40);
 const base = 'b'.repeat(40);
 const other = 'c'.repeat(40);
 
-test('Merge Queue candidates always run full verification regardless of the diff', () => {
+test('Merge Queue candidates always plan full verification regardless of the diff', () => {
   for (const files of [[], ['docs/README.md'], ['app/src/editor.tsx'], null]) {
     const plan = createVerificationPlan({ files, event: 'merge_group', sha: head, base });
     assert.equal(plan.mode, 'full');
@@ -105,6 +105,9 @@ test('queue runs never cancel each other and never take PR-only paths', () => {
   const plan = verify.jobs.plan.steps;
   assert.equal(plan.find(step => step.id === 'taskproof').if, "github.event_name == 'pull_request'");
   assert.match(plan.find(step => step.id === 'reuse').if, /github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/u);
+  assert.match(plan.find(step => step.id === 'reuse').if, /github\.event_name == 'merge_group'/u);
+  const compact = verify.jobs.certification.steps.find(step => step.name === 'Certify reused exact-tree queue proof');
+  assert.equal(compact.if, "needs.plan.outputs.reuse == 'true' && github.event_name == 'merge_group'");
   for (const job of Object.values(verify.jobs)) {
     for (const step of job.steps ?? []) {
       if (step.with?.ref) assert.match(String(step.with.ref), /github\.sha|head\.sha|github\.ref/u);
