@@ -15,9 +15,9 @@ export { AnsibleFailure, summarizeAnsibleOutput };
 // publication). They are the ports `runDeployment` needs; observation and credential acquisition stay with the caller.
 
 /** Closed-environment Ansible runner (a port: tests and the local Bootstrap can substitute the binary). */
-export function ansibleRunner({ binary = 'ansible-playbook', repositoryRoot, inventory, baseEnvironment }) {
+export function ansibleRunner({ binary = 'ansible-playbook', repositoryRoot, inventory, baseEnvironment, onProgress = null }) {
   const spawnPlaybook = (label, { program, args, env }, lock) => runAnsibleProcess({ label, program: binary === 'ansible-playbook' ? program : binary, args, cwd: repositoryRoot,
-    env: { ...baseEnvironment, ...env }, stdio: lock ? lock.stdio : undefined });
+    env: { ...baseEnvironment, ...env }, stdio: lock ? lock.stdio : undefined, onProgress });
   return {
     playbook: (playbook, { target, extraVarsFile }, lock) => spawnPlaybook(playbook, playbookCommand({ inventory, playbook, target, extraVarsFile }), lock),
     run(stage, { target, extraVarsFile }, lock) {

@@ -77,7 +77,7 @@ export function describeFailure(error) {
   const failure = error?.diagnostic;
   const code = /^[A-Z][A-Z0-9_]{2,63}$/u.test(error?.code ?? '') ? error.code : null;
   if (!failure || typeof failure !== 'object') {
-    return { reason: code ?? 'STAGE_FAILED', lines: [redactText(error?.message ?? String(error), 600)], impact: '実行中の段階は検証済みの終了点で止まった。ここまでの収束済みの段は保持される',
+    return { reason: code ?? 'STAGE_FAILED', lines: [redactText(error?.message ?? String(error), 600)], impact: '失敗した段階の変更有無は未確認（途中までの変更は否定できない）。実観測で収束を確認できた段だけが保持済みと扱える',
       next: error?.next ?? '詳細を確認し、実観測から再実行する', evidence: error?.task ? { failedTask: error.task } : {} };
   }
   const stage = STAGE_NAMES[failure.label] ?? failure.label;
