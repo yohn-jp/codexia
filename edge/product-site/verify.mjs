@@ -7,7 +7,7 @@ const dist = new URL('./dist/', import.meta.url);
 const config = JSON.parse(await readFile(new URL('./wrangler.jsonc', import.meta.url), 'utf8'));
 assert.equal(config.name, 'codexia-product-site');
 assert.equal(config.workers_dev, false);
-assert.equal(config.preview_urls, false);
+assert.equal(config.preview_urls, true);
 assert.equal(config.main, undefined);
 assert.equal(config.route, undefined);
 assert.equal(config.routes, undefined);
