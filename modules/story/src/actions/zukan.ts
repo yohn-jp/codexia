@@ -32,6 +32,121 @@ type ZukanEvidenceInput = { quote: string; sceneId?: string };
 
 type ZukanSourceRead = { path: string; revision: string; source: string };
 
+function collectManuscriptSources(
+  story: LoadedStorySnapshot,
+  evidence: ZukanEvidenceInput[],
+  sourceSessionId: string | null,
+  sourceTurnRange: { start: number; end: number } | null,
+  sourceReads: Map<string, ZukanSourceRead>,
+): ObjectValue {
+  if (sourceSessionId !== null || sourceTurnRange !== null)
+    throw new TypeError('Manuscript suggestions cannot include sandbox session metadata');
+  for (const item of evidence) {
+    if (!item.sceneId) throw new TypeError('Manuscript evidence must identify its source scene');
+    const scene = story.entities.get(item.sceneId);
+    if (scene?.type !== 'scene' || story.duplicateIds.has(item.sceneId) || typeof scene.raw.manuscript !== 'string') {
+      throw zukanSourceError(`Manuscript evidence scene is missing or ambiguous: ${item.sceneId}`);
+    }
+    const manuscript = [...story.entities.values()].find(
+      candidate => candidate.type === 'manuscript' && candidate.filePath === scene.raw.manuscript,
+    );
+    if (!manuscript || typeof manuscript.body !== 'string')
+      throw zukanSourceError(`Manuscript evidence source is missing: ${item.sceneId}`);
+    if (!sourceContainsQuote(manuscript.body, item.quote))
+      throw zukanSourceError(`Manuscript evidence changed after generation: ${item.sceneId}`);
+    const sceneRevision = story.revisions.get(scene.filePath);
+    const manuscriptRevision = story.revisions.get(manuscript.filePath);
+    if (!sceneRevision || !manuscriptRevision) throw zukanSourceError(`Manuscript evidence revision is unavailable: ${item.sceneId}`);
+    sourceReads.set(scene.filePath, { path: scene.filePath, revision: sceneRevision, source: `scene:${scene.id}` });
+    sourceReads.set(manuscript.filePath, {
+      path: manuscript.filePath,
+      revision: manuscriptRevision,
+      source: `manuscript:${scene.id}`,
+    });
+  }
+  return {
+    source: 'manuscript',
+    sources: [...sourceReads.values()]
+      .map(({ path, revision, source: sourceId }) => ({ path, revision, sourceId }))
+      .sort((a, b) => a.path.localeCompare(b.path)),
+  };
+}
+
+function collectSandboxSources(
+  story: LoadedStorySnapshot,
+  source: StoredZukanSuggestion['source'],
+  entityId: string,
+  sourceSessionId: string | null,
+  sourceTurnRange: { start: number; end: number } | null,
+  evidence: ZukanEvidenceInput[],
+  sourceReads: Map<string, ZukanSourceRead>,
+): ObjectValue {
+  if (!sourceSessionId || !sourceTurnRange) throw new TypeError('Sandbox suggestions require sourceSessionId and sourceTurnRange');
+  const sketch = story.entities.get(sourceSessionId);
+  if (sketch?.type !== 'dialogue_sketch' || story.duplicateIds.has(sourceSessionId)) {
+    throw zukanSourceError(`Sandbox source session is missing or ambiguous: ${sourceSessionId}`);
+  }
+  const lines = dialogueSketchLines(sketch.raw.lines);
+  if (sourceTurnRange.end >= lines.length) throw zukanSourceError('Sandbox source turn range is stale');
+  const selected = lines.slice(sourceTurnRange.start, sourceTurnRange.end + 1);
+  const participants = new Set([
+    ...(Array.isArray(sketch.raw.participantEntityIds)
+      ? sketch.raw.participantEntityIds.filter((id): id is string => typeof id === 'string')
+      : []),
+    ...selected.map(line => line.speakerEntityId),
+  ]);
+  if (!participants.has(entityId)) throw zukanSourceError('Sandbox suggestion entity is not a participant in the selected source turns');
+  const transcript = selected.map(line => line.text).join('\n');
+  if (evidence.some(item => !sourceContainsQuote(transcript, item.quote)))
+    throw zukanSourceError('Sandbox evidence changed after generation');
+  const sketchRevision = story.revisions.get(sketch.filePath);
+  if (!sketchRevision) throw zukanSourceError(`Sandbox source revision is unavailable: ${sourceSessionId}`);
+  sourceReads.set(sketch.filePath, { path: sketch.filePath, revision: sketchRevision, source: `sandbox:${sourceSessionId}` });
+  return {
+    source,
+    sourceSessionId,
+    sourceTurnRange,
+    sources: [...sourceReads.values()].map(({ path, revision, source: sourceId }) => ({ path, revision, sourceId })),
+  };
+}
+
+function staleSuggestionsForSourceReplacement(
+  rows: StoredZukanSuggestion[],
+  entityId: string,
+  blockPath: string,
+  source: StoredZukanSuggestion['source'],
+  sourceSessionId: string | null,
+  sourceHash: string,
+  evidence: ZukanEvidenceInput[],
+): { rows: StoredZukanSuggestion[]; staleCount: number } {
+  const sourceSceneIds = new Set(
+    source === 'manuscript' ? evidence.flatMap(item => (item.sceneId ? [item.sceneId] : [])) : [sourceSessionId as string],
+  );
+  let staleCount = 0;
+  const updatedRows = rows.map(row => {
+    const existingSources =
+      row.source === 'manuscript'
+        ? row.evidence.flatMap(item => (item.sceneId ? [item.sceneId] : []))
+        : row.sourceSessionId
+          ? [row.sourceSessionId]
+          : [];
+    if (
+      row.status !== 'pending' ||
+      row.entityId !== entityId ||
+      row.blockPath !== blockPath ||
+      row.source !== source ||
+      (row.sourceSessionId ?? null) !== sourceSessionId ||
+      row.sourceHash === undefined ||
+      row.sourceHash === sourceHash ||
+      !existingSources.some(sourceId => sourceSceneIds.has(sourceId))
+    )
+      return row;
+    staleCount++;
+    return suggestionForWrite(row, 'stale');
+  });
+  return { rows: updatedRows, staleCount };
+}
+
 function parseOptionalJson(value: unknown, label: string): unknown {
   if (typeof value !== 'string') return value;
   try {
@@ -423,70 +538,10 @@ export function createZukanHandlers(dependencies: ZukanHandlerDependencies) {
         ? null
         : { start: Number((input.sourceTurnRange as ObjectValue).start), end: Number((input.sourceTurnRange as ObjectValue).end) };
     const sourceReads = new Map<string, ZukanSourceRead>();
-    let sourceContext: ObjectValue;
-
-    if (source === 'manuscript') {
-      if (sourceSessionId !== null || sourceTurnRange !== null)
-        throw new TypeError('Manuscript suggestions cannot include sandbox session metadata');
-      for (const item of evidence) {
-        if (!item.sceneId) throw new TypeError('Manuscript evidence must identify its source scene');
-        const scene = story.entities.get(item.sceneId);
-        if (scene?.type !== 'scene' || story.duplicateIds.has(item.sceneId) || typeof scene.raw.manuscript !== 'string') {
-          throw zukanSourceError(`Manuscript evidence scene is missing or ambiguous: ${item.sceneId}`);
-        }
-        const manuscript = [...story.entities.values()].find(
-          candidate => candidate.type === 'manuscript' && candidate.filePath === scene.raw.manuscript,
-        );
-        if (!manuscript || typeof manuscript.body !== 'string')
-          throw zukanSourceError(`Manuscript evidence source is missing: ${item.sceneId}`);
-        if (!sourceContainsQuote(manuscript.body, item.quote))
-          throw zukanSourceError(`Manuscript evidence changed after generation: ${item.sceneId}`);
-        const sceneRevision = story.revisions.get(scene.filePath);
-        const manuscriptRevision = story.revisions.get(manuscript.filePath);
-        if (!sceneRevision || !manuscriptRevision) throw zukanSourceError(`Manuscript evidence revision is unavailable: ${item.sceneId}`);
-        sourceReads.set(scene.filePath, { path: scene.filePath, revision: sceneRevision, source: `scene:${scene.id}` });
-        sourceReads.set(manuscript.filePath, {
-          path: manuscript.filePath,
-          revision: manuscriptRevision,
-          source: `manuscript:${scene.id}`,
-        });
-      }
-      sourceContext = {
-        source,
-        sources: [...sourceReads.values()]
-          .map(({ path, revision, source: sourceId }) => ({ path, revision, sourceId }))
-          .sort((a, b) => a.path.localeCompare(b.path)),
-      };
-    } else {
-      if (!sourceSessionId || !sourceTurnRange) throw new TypeError('Sandbox suggestions require sourceSessionId and sourceTurnRange');
-      const sketch = story.entities.get(sourceSessionId);
-      if (sketch?.type !== 'dialogue_sketch' || story.duplicateIds.has(sourceSessionId)) {
-        throw zukanSourceError(`Sandbox source session is missing or ambiguous: ${sourceSessionId}`);
-      }
-      const lines = dialogueSketchLines(sketch.raw.lines);
-      if (sourceTurnRange.end >= lines.length) throw zukanSourceError('Sandbox source turn range is stale');
-      const selected = lines.slice(sourceTurnRange.start, sourceTurnRange.end + 1);
-      const participants = new Set([
-        ...(Array.isArray(sketch.raw.participantEntityIds)
-          ? sketch.raw.participantEntityIds.filter((id): id is string => typeof id === 'string')
-          : []),
-        ...selected.map(line => line.speakerEntityId),
-      ]);
-      if (!participants.has(entityId))
-        throw zukanSourceError('Sandbox suggestion entity is not a participant in the selected source turns');
-      const transcript = selected.map(line => line.text).join('\n');
-      if (evidence.some(item => !sourceContainsQuote(transcript, item.quote)))
-        throw zukanSourceError('Sandbox evidence changed after generation');
-      const sketchRevision = story.revisions.get(sketch.filePath);
-      if (!sketchRevision) throw zukanSourceError(`Sandbox source revision is unavailable: ${sourceSessionId}`);
-      sourceReads.set(sketch.filePath, { path: sketch.filePath, revision: sketchRevision, source: `sandbox:${sourceSessionId}` });
-      sourceContext = {
-        source,
-        sourceSessionId,
-        sourceTurnRange,
-        sources: [...sourceReads.values()].map(({ path, revision, source: sourceId }) => ({ path, revision, sourceId })),
-      };
-    }
+    const sourceContext: ObjectValue =
+      source === 'manuscript'
+        ? collectManuscriptSources(story, evidence, sourceSessionId, sourceTurnRange, sourceReads)
+        : collectSandboxSources(story, source, entityId, sourceSessionId, sourceTurnRange, evidence, sourceReads);
 
     const entityFileRevision = story.revisions.get(entity.filePath);
     if (!entityFileRevision) throw zukanSourceError(`Zukan target entity revision is unavailable: ${entityId}`);
@@ -558,31 +613,15 @@ export function createZukanHandlers(dependencies: ZukanHandlerDependencies) {
       sourceHash,
       sourceSnapshot: context.reader.snapshot.projectVersion,
     };
-    const sourceSceneIds = new Set(
-      source === 'manuscript' ? evidence.flatMap(item => (item.sceneId ? [item.sceneId] : [])) : [sourceSessionId as string],
+    const { rows: updatedRows, staleCount } = staleSuggestionsForSourceReplacement(
+      rows,
+      entityId,
+      blockPath,
+      source,
+      sourceSessionId,
+      sourceHash,
+      evidence,
     );
-    let staleCount = 0;
-    const updatedRows = rows.map(row => {
-      const existingSources =
-        row.source === 'manuscript'
-          ? row.evidence.flatMap(item => (item.sceneId ? [item.sceneId] : []))
-          : row.sourceSessionId
-            ? [row.sourceSessionId]
-            : [];
-      if (
-        row.status !== 'pending' ||
-        row.entityId !== entityId ||
-        row.blockPath !== blockPath ||
-        row.source !== source ||
-        (row.sourceSessionId ?? null) !== sourceSessionId ||
-        row.sourceHash === undefined ||
-        row.sourceHash === sourceHash ||
-        !existingSources.some(sourceId => sourceSceneIds.has(sourceId))
-      )
-        return row;
-      staleCount++;
-      return suggestionForWrite(row, 'stale');
-    });
     const allRows = [...updatedRows, suggestion];
     const reads = [
       { path: ZUKAN_SUGGESTIONS_PATH, revision },
