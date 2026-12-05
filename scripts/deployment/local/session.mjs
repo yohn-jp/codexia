@@ -3,7 +3,7 @@ import path from 'node:path';
 import { approvalDigest } from './approvals.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
 import { describeChanges } from '../engine/tofu.mjs';
-import { redactText, renderRecord } from './diagnostics.mjs';
+import { describeFailure, redactText, renderRecord } from './diagnostics.mjs';
 import { reportChecks } from './presentation.mjs';
 
 /** What an operator approves: the plan without its volatile timestamps, so a digest shown by `plan` still matches the later run. */
@@ -124,14 +124,16 @@ const checkStatus = { OK: 'VERIFIED', PENDING: 'NOT_RUN', MISSING: 'FAILED', UNK
 /** Report the engine's verdict in the vocabulary of the contract: VERIFIED, FAILED, UNKNOWN, NOT_RUN. */
 function reportVerdict(ui, result, diagnostics) {
   for (const [phase, state] of Object.entries(result.phases)) {
-    if (state !== 'NOT_RUN' || !ui.step) ui.notice(`${phase}  ${state}${result.errors[phase] ? ` — ${redactText(result.errors[phase])}` : ''}`);
+    if (state !== 'NOT_RUN' || !ui.step) ui.notice(`${phase}  ${state}${result.errors[phase] && !result.failures?.[phase]?.diagnostic ? ` — ${redactText(result.errors[phase])}` : ''}`);
     const failure = result.failures?.[phase];
+    const described = failure?.diagnostic ? describeFailure({ code: failure.code, diagnostic: failure.diagnostic }) : null;
+    if (described) (ui.lines ?? (lines => lines.forEach(line => ui.notice(line))))([...described.lines, `次の操作: ${described.next}`]);
     diagnostics?.record({ id: `phase.${phase}`, stage: phase, status: state, reason: state === 'VERIFIED' ? 'PHASE_VERIFIED' : state === 'NOT_RUN' ? 'PHASE_NOT_RUN'
-      : reasonOf(failure, state === 'UNKNOWN' ? 'PHASE_STATE_UNKNOWN' : 'PHASE_FAILED'), detail: result.errors[phase] ?? '',
+      : reasonOf(failure, state === 'UNKNOWN' ? 'PHASE_STATE_UNKNOWN' : 'PHASE_FAILED'), detail: described ? described.lines.join(' / ') : result.errors[phase] ?? '',
       expected: 'フェーズ固有の収束条件', observed: state,
-      impact: state === 'VERIFIED' ? null : '以降の段階は開始しない。収束済みの段は保持される',
-      next: state === 'VERIFIED' || state === 'NOT_RUN' ? null : '失敗箇所の詳細を確認し、実観測から再実行する（無条件の再試行はしない）',
-      evidence: failure?.task ? { failedTask: failure.task } : {} });
+      impact: state === 'VERIFIED' ? null : described?.impact ?? '以降の段階は開始しない。収束済みの段は保持される',
+      next: state === 'VERIFIED' || state === 'NOT_RUN' ? null : described?.next ?? '失敗箇所の詳細を確認し、実観測から再実行する（無条件の再試行はしない）',
+      evidence: described?.evidence ?? (failure?.task ? { failedTask: failure.task } : {}) });
   }
   (result.verdict === 'VERIFIED' ? ui.success ?? ui.notice : ui.error ?? ui.notice)(`結果: ${result.verdict}`);
   return result.verdict === 'VERIFIED' ? EXIT.OK : result.verdict === 'FAILED' ? EXIT.FAILED : EXIT.UNKNOWN;
@@ -432,10 +434,11 @@ export async function runLocalBootstrap({ command, deps }) {
           observed: completedStages.join(', ') || null, impact });
         return EXIT.NEEDS_ACTION;
       }
-      ui.notice(`失敗: ${redactText(error?.message ?? String(error), 600)}`);
-      diagnostics?.record({ id: 'session', stage: 'session', status: 'FAILED', reason: reasonOf(error, 'STAGE_FAILED'), detail: error?.message ?? String(error),
-        impact: '実行中の段階は検証済みの終了点で止まった。ここまでの収束済みの段は保持される', next: '詳細（失敗したtask・理由）を確認し、実観測から再実行する',
-        evidence: error?.task ? { failedTask: error.task } : {} });
+      const failure = describeFailure(error);
+      ui.error ? ui.error('失敗') : ui.notice('失敗');
+      (ui.lines ?? (lines => lines.forEach(line => ui.notice(line))))([...failure.lines, `次の操作: ${failure.next}`]);
+      diagnostics?.record({ id: 'session', stage: 'session', status: 'FAILED', reason: failure.reason, detail: failure.lines.join(' / '),
+        impact: failure.impact, next: failure.next, evidence: failure.evidence });
       return EXIT.FAILED;
     }
   };

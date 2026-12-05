@@ -375,7 +375,7 @@ export function localHostObserver({
   assert.ok(path.isAbsolute(inventory) && path.isAbsolute(scratchRoot) && typeof authSchemaQuery === 'string', 'Inventory, scratch root and auth query are required');
   return {
     // Under the engine's host lock the read-only observation verifies this process as the holder; it never re-locks.
-    observe: () => observe({ context, inventory, targetHost, pin, scratchRoot, authSchemaQuery, recovery, adoption,
+    observe: () => observe({ context, inventory, targetHost, pin, scratchRoot, authSchemaQuery, environment: process.env, recovery, adoption,
       lockHolderPid: hostLockHeldHere() ? process.pid : null }),
   };
 }

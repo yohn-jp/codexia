@@ -294,7 +294,8 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
   }, (phase, error) => {
     errors[phase] = error?.message ?? String(error);
     // Only stable, non-secret failure facts leave the engine: the reason code and the failing Ansible task.
-    failures[phase] = { code: typeof error?.code === 'string' ? error.code : null, task: typeof error?.task === 'string' ? error.task : null };
+    failures[phase] = { code: typeof error?.code === 'string' ? error.code : null, task: typeof error?.task === 'string' ? error.task : null,
+      diagnostic: error?.diagnostic && typeof error.diagnostic === 'object' ? error.diagnostic : null };
   });
   const verified = phases.every(phase => results[phase] === 'VERIFIED');
   return { verdict: verified ? 'VERIFIED' : phases.some(phase => results[phase] === 'FAILED') ? 'FAILED' : 'UNKNOWN', phases: results, errors, failures };
