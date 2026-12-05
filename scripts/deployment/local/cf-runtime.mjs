@@ -249,7 +249,9 @@ export async function verifyCfPackageAssets(supplyDirectory, pinnedVersion = CF_
   return { manifestBytes, lockBytes };
 }
 
-const DEVICE_CODE = /^[A-Za-z0-9][A-Za-z0-9 _-]{2,31}$/u;
+// cf prints the server's user_code verbatim (even control characters), so the only restriction is terminal safety:
+// printable ASCII, no leading/trailing space, bounded length. The alphabet of the code is the authorization server's.
+const DEVICE_CODE = /^[\x21-\x7e](?:[\x20-\x7e]{0,62}[\x21-\x7e])?$/u;
 const DEVICE_EXPIRY = /^(?:\d{1,3} seconds?|\d{1,3} minutes?(?: and \d{1,2} seconds?)?)$/u;
 
 /** Splits the cf Device Flow text into its three fields; absent fields are undefined. Nothing is validated here. */
@@ -298,9 +300,8 @@ export function diagnoseDeviceFlowOutput(text) {
   }
   if (code === undefined) return { kind: 'TEXT_MISMATCH', bytes, detail: '"enter the code:" の後にコードが見つからない' };
   if (!DEVICE_CODE.test(code)) {
-    const classes = [/[a-z]/u.test(code) && '小文字', /[A-Z]/u.test(code) && '大文字', /\d/u.test(code) && '数字', / /u.test(code) && '空白',
-      /[^A-Za-z0-9 ]/u.test(code) && '記号'].filter(Boolean).join('・');
-    return { kind: 'CODE_REJECTED', bytes, detail: `コード長 ${code.length}、文字種: ${classes || 'なし'}` };
+    const reason = /[\x00-\x1f\x7f]/u.test(code) ? '制御文字を含む' : /[^\x20-\x7e]/u.test(code) ? 'ASCII 以外を含む' : '長さが 64 文字を超える';
+    return { kind: 'CODE_REJECTED', bytes, detail: `コード長 ${code.length}、${reason}` };
   }
   if (expires === undefined) return { kind: 'TEXT_MISMATCH', bytes, detail: '"You have … to approve this request." が見つからない' };
   if (!DEVICE_EXPIRY.test(expires)) return { kind: 'EXPIRY_REJECTED', bytes, detail: `期限の表記: ${expires.replace(/[^A-Za-z0-9 ,.:-]/gu, '?').slice(0, 40)}` };
