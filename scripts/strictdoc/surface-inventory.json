@@ -1081,21 +1081,6 @@
       "tracker": "#664"
     },
     {
-      "id": "DSP-UI-BACKUP-CONSOLE-FROZEN",
-      "kinds": [
-        "uiControl",
-        "uiControlBindingReference"
-      ],
-      "idPattern": "^CON-3[0-4]\\.",
-      "disposition": "FROZEN",
-      "rationale": "Additional Backup Console development is frozen; the existing five screens and eleven operations stay maintained and the approved backup producer and host lock remain canonical. Remaining acceptance (deep URL, accessibility, failure states) stays open here.",
-      "authority": [
-        "docs/architecture/BACKUP-CONSOLE-CONTRACT.sdoc",
-        "docs/design/screen-catalog.json"
-      ],
-      "tracker": "#666"
-    },
-    {
       "id": "DSP-UI-NOT-ADOPTED",
       "kinds": [
         "uiControl",
