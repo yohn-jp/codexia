@@ -849,7 +849,7 @@ RepowiseのPR Coverageは、既存のVerifyで一度だけ実行したNode.js検
 送信条件は次のすべてを満たす場合に限る。いずれかが不成立、曖昧、失敗、欠落または再利用ならcoverageを送らない。
 
 - `pull_request`の同一repository PRで、`github.event.pull_request.head.sha`、plan artifact、Verify run、全producer job、全artifact、checkoutが同じ完全な40桁SHAに一致する。
-- 現runのplanが`full`であり、canonical `VERIFICATION_GROUPS`の全groupと必須taskを含み、`coverageReuse`・`mergedTaskReuse`を持たず、run attemptが1である。`swift-linux`の条件付きtaskはplanの正規契約に従う。
+- 現runのplanが`full`であり、canonical `VERIFICATION_GROUPS`の全groupと必須taskを含み、`mergedTaskReuse`を持たず、run attemptが1である。正規planに付く`coverageReuse`は別の静的`coverage` taskだけの証拠として扱い、5つのNode unit shardの再利用には使わない。`swift-linux`の条件付きtaskはplanの正規契約に従う。
 - 既存の一回の実行で成功した5つのunit shard（`unit-core`、`unit-api`、`unit-db`、`unit-modules`、`unit-architecture`）それぞれについて、job期間内に生成された同一run/sourceの最新成功artifactを照合する。各shardの実行report、task producer inventory、V8 file一覧、サイズ、SHA-256、plan digest、run/attempt/groupを突き合わせ、選択taskが全件成功し再利用されていないことを検証する。5群すべてのcoverage artifactが揃わない場合は全体reportを生成・送信しない。
 - collectorはこのVerify runが進行中に動く。そのためWorkflowRun自体の`completed`/`success`判定は使わず、workflow path・PR event・head SHA・run ID/attemptに加え、依存する`unit`と`certification` jobの成功、各unit jobの完了・成功、証拠の完全性を送信条件とする。
 
@@ -858,6 +858,8 @@ RepowiseのPR Coverageは、既存のVerifyで一度だけ実行したNode.js検
 Repowiseへは、許可された相対source pathと行番号・hit数のみを残したLCOV line recordを送る。関数名、branch record、source text、V8生JSONは送らない。multipart metadataはrepository、PR head SHA、PR番号、`pull_request` event、run URL、runner workspaceを含む。公式endpointと手順は[Repowise Hosted PR bot Coverage setup](https://docs.repowise.dev/hosted/bot)に従い、GitHub OIDC audience `repowise`を使う。送信時にrepository/event/ref/run ID/attemptと任意のSHA claimを照合し、別workflow・別PR・別runのidentityでは送らない。長寿命credentialは追加しない。
 
 Coverage jobは任意・warning-onlyであり、Verify certificationに依存先として加えず、certificationもCoverage jobを待たない。fork PR、affected plan、失敗・skip・retry・artifact不完全、OIDC不在またはclaim不一致では送信をskipする。forkにはOIDC tokenが供給されず、Repowiseはpublic repositoryのfork reportを未検証として受け付けるため、fork reportを信頼済み表示として使わない。PRコードが実行したテスト出力は外部由来データとして扱い、source path whitelist・ZIP上限・artifact digest・schema・sha256を検証してから行coverageだけを外部送信する。
+
+専用c8 lockの`c8@12.0.0`は現時点のnpm最新であり、推移依存`test-exclude@8.0.0`が`glob@^13.0.6`と`minimatch@^10.2.2`を宣言する。現行Trivy DBは`CVE-2026-137196`、`CVE-2026-118764`、`CVE-2026-140006`（いずれもMedium）を報告する。最初の2件は攻撃者制御のignore/glob patternでのみ成立するCPU消費、最後は`minimatch.escape()`へ攻撃者入力を渡した場合のliteral判定問題である。報告上の修正版`glob@14.0.6`と`minimatch@11.0.8`は`test-exclude@8`の宣言範囲外で、c8/test-excludeに互換修正版は公開されていないため、動作を未検証のmajor overrideは加えない。collectorはglob patternを外部artifact・環境変数から受け取らず、固定したsource/exclude patternだけを使う。実行経路で`minimatch.escape()`は呼ばない。c8 childにはGitHub API token、OIDC request token/URLを渡さず、optional warning-only jobで処理する。patternの変更はコードレビューと完全一致するcontract testで確認し、依存の互換修正版公開後にlock更新する。
 <<<
 
 [[/SECTION]]

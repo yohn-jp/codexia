@@ -44,6 +44,37 @@ test('runtime coverage eligibility requires a full exact-head PR plan with every
   assert.throws(() => assertCompleteCoveragePlan(missingTask, { event: 'pull_request', expectedSha: sourceSha }), /canonical impact rules/);
 });
 
+test('full runtime coverage permits only unrelated static coverage proof reuse', () => {
+  const reuse = {
+    task: 'coverage',
+    sourceSha: plan.base,
+    proofSourceSha: plan.base,
+    planDigest: 'e'.repeat(64),
+    workflowRunId: 42,
+    workflowAttempt: 1,
+    workflowId: 7,
+    repositoryId: 9,
+    jobId: 84,
+    workflowJob: 'types',
+    artifactId: 91,
+    artifactName: 'ci-evidence-types-tests',
+    artifactDigest: `sha256:${'c'.repeat(64)}`,
+    inputClosure: Object.fromEntries(['source', 'tests', 'dependencies', 'environment', 'toolchain', 'recipe', 'producers']
+      .map(name => [name, 'd'.repeat(64)])),
+    runtime: { platform: 'linux', arch: 'x64', nodeVersion: 'v24.22.3', execPath: '/opt/node/bin/node',
+      cwd: '/home/runner/work/codexia/codexia', imageOS: null, imageVersion: null },
+    certification: { sourceSha: plan.base, workflowRunId: 42, workflowAttempt: 1, workflowId: 7, repositoryId: 9,
+      jobId: 85, step: 'Certify every required exact-source matrix element' },
+  };
+  const planWithStaticReuse = { ...plan, coverageReuse: reuse };
+  assert.equal(assertCompleteCoveragePlan(planWithStaticReuse, { event: 'pull_request', expectedSha: sourceSha }).digest,
+    planDigest(planWithStaticReuse));
+  assert.throws(() => assertCompleteCoveragePlan({ ...plan, coverageReuse: { ...reuse, task: 'unit-core' } },
+    { event: 'pull_request', expectedSha: sourceSha }), /proof identity/u);
+  assert.throws(() => assertCompleteCoveragePlan({ ...plan, mergedTaskReuse: { proofs: [] } },
+    { event: 'pull_request', expectedSha: sourceSha }), /Invalid merged task reuse boundary/u);
+});
+
 test('Repowise coverage is optional, exact-head bound, and isolated behind successful Verify evidence', () => {
   const coverage = workflow.jobs.repowise_coverage;
   assert.ok(coverage, 'Advisory Repowise coverage job is present');
@@ -77,12 +108,21 @@ test('Repowise coverage is optional, exact-head bound, and isolated behind succe
 test('all five unit groups are distinct runtime shards, separate from the static coverage task', () => {
   assert.deepEqual(NODE_COVERAGE_GROUPS, ['unit-core', 'unit-api', 'unit-db', 'unit-modules', 'unit-architecture']);
   assert.ok(!NODE_COVERAGE_GROUPS.includes('types-tests'));
-  assert.ok(COVERAGE_SOURCE_PATTERNS.some(pattern => pattern.startsWith('packages/*/src/')));
-  assert.ok(COVERAGE_SOURCE_PATTERNS.some(pattern => pattern.startsWith('modules/*/src/')));
-  assert.ok(!COVERAGE_SOURCE_PATTERNS.some(pattern => pattern.startsWith('app/src/')));
-  assert.ok(!COVERAGE_SOURCE_PATTERNS.some(pattern => pattern.startsWith('edge/frontend/src/')));
-  assert.ok(COVERAGE_EXCLUDE_PATTERNS.some(pattern => pattern.includes('*.test.')));
-  assert.ok(COVERAGE_EXCLUDE_PATTERNS.includes('scripts/ci/repowise-coverage/**'), 'Coverage implementation must not enter its own denominator');
+  assert.deepEqual(COVERAGE_SOURCE_PATTERNS, [
+    'packages/*/src/**/*.{js,cjs,mjs,jsx,ts,tsx}',
+    'modules/*/src/**/*.{js,cjs,mjs,jsx,ts,tsx}',
+    'scripts/**/*.{js,cjs,mjs,jsx,ts,tsx}',
+  ]);
+  assert.deepEqual(COVERAGE_EXCLUDE_PATTERNS, [
+    '**/*.test.{js,cjs,mjs,jsx,ts,tsx}',
+    '**/*.spec.{js,cjs,mjs,jsx,ts,tsx}',
+    '**/*.d.ts',
+    '**/node_modules/**',
+    '**/dist/**',
+    '**/build/**',
+    '**/coverage/**',
+    'scripts/ci/repowise-coverage/**',
+  ]);
 });
 
 test('c8 reporter receives no GitHub API or OIDC request credentials', () => {
@@ -230,7 +270,8 @@ test('unit runner writer emits a hash-bound shard from the existing successful r
     writeFileSync(path.join(rawDirectory, rawPath), `${JSON.stringify(raw)}\n`);
     const tasks = expectedCoverageTasks(writerPlan, 'unit-core');
     writeFileSync(path.join(temp, 'ci-plan.json'), `${JSON.stringify(writerPlan)}\n`);
-    writeFileSync(path.join(reportDirectory, 'report.json'), `${JSON.stringify({
+    const reportPath = path.join(reportDirectory, 'report.json');
+    writeFileSync(reportPath, `${JSON.stringify({
       group: 'unit-core',
       sha,
       planDigest: planDigest(writerPlan),
@@ -239,27 +280,36 @@ test('unit runner writer emits a hash-bound shard from the existing successful r
       workflowJob: 'unit',
       results: tasks.map(task => ({ task, status: 'passed' })),
     })}\n`);
-    execFileSync(process.execPath, [path.join(ROOT, 'scripts/ci/repowise-coverage/write-shard.mjs')], {
+    const writerCommand = [path.join(ROOT, 'scripts/ci/repowise-coverage/write-shard.mjs')];
+    const writerEnv = {
+      ...process.env,
+      CODEXIA_V8_COVERAGE_DIR: rawDirectory,
+      CODEXIA_CI_REPORT_DIR: reportDirectory,
+      CODEXIA_CI_PLAN_PATH: path.join(temp, 'ci-plan.json'),
+      CODEXIA_COVERAGE_GROUP: 'core',
+      CODEXIA_EXPECTED_SHA: sha,
+      GITHUB_EVENT_NAME: 'pull_request',
+      GITHUB_RUN_ID: '42',
+      GITHUB_RUN_ATTEMPT: '1',
+      GITHUB_WORKSPACE: ROOT,
+    };
+    execFileSync(process.execPath, writerCommand, {
       cwd: ROOT,
-      env: {
-        ...process.env,
-        CODEXIA_V8_COVERAGE_DIR: rawDirectory,
-        CODEXIA_CI_REPORT_DIR: reportDirectory,
-        CODEXIA_CI_PLAN_PATH: path.join(temp, 'ci-plan.json'),
-        CODEXIA_COVERAGE_GROUP: 'core',
-        CODEXIA_EXPECTED_SHA: sha,
-        GITHUB_EVENT_NAME: 'pull_request',
-        GITHUB_RUN_ID: '42',
-        GITHUB_RUN_ATTEMPT: '1',
-        GITHUB_WORKSPACE: ROOT,
-      },
-      stdio: 'ignore',
+      env: writerEnv,
+      stdio: 'pipe',
     });
     const manifest = JSON.parse(readFileSync(path.join(rawDirectory, 'manifest.json'), 'utf8'));
     assert.equal(manifest.sourceSha, sha);
     assert.deepEqual(manifest.tasks, tasks);
     assert.equal(manifest.rawFiles[0].path, rawPath);
     assert.equal(manifest.rawFiles[0].sha256, sha256(Buffer.from(`${JSON.stringify(raw)}\n`)));
+
+    unlinkSync(path.join(rawDirectory, 'manifest.json'));
+    const report = JSON.parse(readFileSync(reportPath, 'utf8'));
+    report.results[0].inputProof = { reusedFrom: { task: report.results[0].task } };
+    writeFileSync(reportPath, `${JSON.stringify(report)}\n`);
+    assert.throws(() => execFileSync(process.execPath, writerCommand, { cwd: ROOT, env: writerEnv, stdio: 'pipe' }),
+      error => error.status === 1 && /cannot use reused task evidence/u.test(error.stderr.toString()));
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }

@@ -47,8 +47,9 @@ export function assertCompleteCoveragePlan(value, identity) {
   assert.match(identity.expectedSha ?? '', sourceShaPattern, 'Expected PR head SHA is invalid');
   assert.equal(plan.sha, identity.expectedSha, 'Coverage plan does not match the exact PR head SHA');
   assert.equal(plan.mode, 'full', 'Coverage plan is not a complete full plan');
-  assert.equal(plan.coverageReuse, undefined, 'Static coverage proof reuse cannot stand in for fresh runtime coverage');
-  assert.equal(plan.mergedTaskReuse, undefined, 'Reused task proof cannot stand in for fresh runtime coverage');
+  assert.ok(plan.coverageReuse === undefined || plan.coverageReuse.task === 'coverage',
+    'Only the unrelated static coverage task may reuse proof');
+  assert.equal(plan.mergedTaskReuse, undefined, 'Unit task proof reuse cannot stand in for fresh runtime coverage');
   assert.deepEqual(plan.groups, Object.keys(VERIFICATION_GROUPS), 'Full coverage requires every canonical verification group');
   assert.deepEqual(
     plan.tasks,
