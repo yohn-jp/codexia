@@ -1453,7 +1453,7 @@ export class CoreStore implements MutationCoordinator {
       ...target,
       data,
       kind,
-      parentId: parentId as DocumentId | null,
+      parentId,
       title,
       manuscriptPath,
       id: existing?.id ?? stableId(operation.projectId, write.path),
@@ -1468,7 +1468,7 @@ export class CoreStore implements MutationCoordinator {
     state: ApplyWritesState,
     write: ChangeOperation['writes'][number],
     context: HierarchyWriteContext,
-  ): Promise<Document> {
+  ): Promise<void> {
     // Retained mappings reserve their old hierarchy path even under imported UUIDs.
     const archivedPaths = await tx.listModuleRecords(projectId, PATHS);
     if (archivedPaths.some(record => record.value.metadataPath === write.path)) {
@@ -1503,7 +1503,6 @@ export class CoreStore implements MutationCoordinator {
     state.logicalDocuments.set(logicalId, document);
     if (context.manuscriptPath) state.manuscriptCreates.add(context.manuscriptPath);
     state.documents.push(document);
-    return document;
   }
 
   private async updateHierarchyDocument(
@@ -1511,8 +1510,8 @@ export class CoreStore implements MutationCoordinator {
     projectId: ProjectId,
     context: HierarchyWriteContext,
     existing: Document,
-  ): Promise<Document> {
-    return tx.updateDocument({
+  ): Promise<void> {
+    await tx.updateDocument({
       projectId,
       documentId: context.id,
       // PostgreSQL remains the parent authority when a projected path is stale.
@@ -1557,11 +1556,10 @@ export class CoreStore implements MutationCoordinator {
       return;
     }
     const context = this.resolveHierarchyWriteContext(operation, state, write, target, write.content);
-    const document = context.existing
-      ? await this.updateHierarchyDocument(tx, projectId, context, context.existing)
-      : await this.createHierarchyDocument(tx, operation, authorId, projectId, state, write, context);
+    if (context.existing) await this.updateHierarchyDocument(tx, projectId, context, context.existing);
+    else await this.createHierarchyDocument(tx, operation, authorId, projectId, state, write, context);
 
-    state.paths.set(write.path, document.id);
+    state.paths.set(write.path, context.id);
     await this.saveHierarchyPathMapping(tx, projectId, write, context);
   }
 
