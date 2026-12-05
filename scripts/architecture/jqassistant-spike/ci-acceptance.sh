@@ -3,12 +3,14 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 TMP="$(mktemp -d)"
 CONTROL="$ROOT/app/src/__codexia_jqa_negative_control__.ts"
+REPORT="$ROOT/app/.reports/jqa/ts-output.json"
+[[ ! -e "$CONTROL" ]] || { echo 'BLOCKED: control path already exists'; exit 2; }
+[[ ! -e "$REPORT" ]] || { echo 'BLOCKED: existing LCE report would be overwritten'; exit 2; }
 cleanup() {
-  rm -f -- "$CONTROL"
+  rm -f -- "$CONTROL" "$REPORT"
   rm -rf -- "$TMP"
 }
 trap cleanup EXIT
-[[ ! -e "$CONTROL" ]] || { echo 'BLOCKED: control path already exists'; exit 2; }
 
 if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
   NODE_BIN="$(find /opt/hostedtoolcache/node -maxdepth 4 -path '*/bin/node' -type f | grep '/24\.' | sort -V | tail -n1)"
@@ -84,6 +86,11 @@ run_jqa() {
   grep -E 'codexia:|NoDirectPersistence|violation|Violations|ERROR' "$TMP/$label-analyze.log" || :
   if [[ "$label" == clean ]]; then
     if ((status != 0)); then cat "$TMP/$label-analyze.log"; exit 1; fi
+    if ! grep -Fq "Validating constraint 'codexia:NoDirectPersistenceFromWeb'" "$TMP/$label-analyze.log"; then
+      echo 'BLOCKED: clean analysis did not execute the required constraint'
+      cat "$TMP/$label-analyze.log"
+      exit 2
+    fi
     echo 'JQA_CLEAN=PASS'
   else
     if ((status == 0)); then
@@ -91,8 +98,13 @@ run_jqa() {
       cat "$TMP/$label-analyze.log"
       exit 1
     fi
-    if ! grep -q 'codexia:NoDirectPersistenceFromWeb' "$TMP/$label-analyze.log"; then
-      echo 'BLOCKED: negative run failed without evidence of the required constraint'
+    if ! grep -Fq 'Constraint Violation' "$TMP/$label-analyze.log" ||
+       ! grep -Fq 'Constraint: codexia:NoDirectPersistenceFromWeb' "$TMP/$label-analyze.log" ||
+       ! grep -Fq 'RequirementUID=REQ-DATA-001' "$TMP/$label-analyze.log" ||
+       ! grep -Fq 'SourceFile=' "$TMP/$label-analyze.log" ||
+       ! grep -Fq '__codexia_jqa_negative_control__.ts' "$TMP/$label-analyze.log" ||
+       ! grep -Fq 'ForbiddenTarget=' "$TMP/$label-analyze.log"; then
+      echo 'BLOCKED: no independent jQAssistant violation rows for injected TypeScript source'
       cat "$TMP/$label-analyze.log"
       exit 2
     fi
