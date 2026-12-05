@@ -377,7 +377,8 @@ test('a tag source uses the public Release client only for an immutable final Re
 });
 
 test('fetchPublicRelease uses anonymous HTTPS metadata/assets, validates origin, and preserves bounded bytes', async () => {
-  const files = new Map([[BOOTSTRAP_RELEASE_MANIFEST, Buffer.from('{}')], ['frontend.zip', Buffer.from('zip bytes')]]);
+  const w = world();
+  const files = w.release.files;
   const assets = [...files].map(([name, bytes]) => ({ name, size: bytes.length,
     browser_download_url: `https://github.com/${target.repository}/releases/download/${TAG}/${name}` }));
   const calls = [];
@@ -390,15 +391,35 @@ test('fetchPublicRelease uses anonymous HTTPS metadata/assets, validates origin,
   const downloaded = await fetchPublicRelease({ repository: target.repository, tag: TAG, fetchImpl });
   assert.deepEqual([...downloaded.keys()].sort(), [...files.keys()].sort());
   assert.deepEqual(downloaded.get('frontend.zip'), files.get('frontend.zip'));
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 5, 'manifest first, followed by the three related files');
   assert.ok(calls.every(call => call.options.headers?.Authorization === undefined), 'no credential header is sent');
+  assert.ok(calls.every(call => call.options.redirect === 'manual'), 'every HTTP redirect is inspected before following');
 
   const malicious = async input => {
     if (String(input).startsWith('https://api.github.com/')) return new Response(JSON.stringify({ tag_name: TAG, draft: false, prerelease: false, immutable: true,
-      assets: [{ name: 'frontend.zip', size: 1, browser_download_url: 'https://evil.example/archive' }] }));
+      assets: [...files].map(([name, bytes]) => ({ name, size: bytes.length, browser_download_url: name === 'frontend.zip'
+        ? 'https://evil.example/archive' : `https://github.com/${target.repository}/releases/download/${TAG}/${name}` })) }));
     throw new Error('must reject before fetching');
   };
   await assertCode(fetchPublicRelease({ repository: target.repository, tag: TAG, fetchImpl: malicious }), 'RELEASE_FILE_INVALID');
+
+  let redirected = false;
+  const redirecting = async (input, options) => {
+    const url = String(input);
+    if (url.startsWith('https://api.github.com/')) return new Response(JSON.stringify({ tag_name: TAG, draft: false, prerelease: false, immutable: true, assets }));
+    if (new URL(url).hostname === 'release-assets.githubusercontent.com') {
+      assert.equal(options.redirect, 'manual');
+      return new Response(files.get(BOOTSTRAP_RELEASE_MANIFEST));
+    }
+    const name = decodeURIComponent(new URL(url).pathname.split('/').at(-1));
+    if (!redirected && name === BOOTSTRAP_RELEASE_MANIFEST) {
+      redirected = true;
+      return new Response(null, { status: 302, headers: { location: 'https://release-assets.githubusercontent.com/bootstrap-release.json?sig=opaque' } });
+    }
+    assert.equal(options.redirect, 'manual');
+    return new Response(files.get(name));
+  };
+  await assertCode(fetchPublicRelease({ repository: target.repository, tag: TAG, fetchImpl: redirecting }), 'RELEASE_FILE_INVALID');
 });
 
 test('public tag acquisition does not require authenticated gh access', async () => {
