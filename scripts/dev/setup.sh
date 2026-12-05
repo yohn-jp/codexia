@@ -6,8 +6,33 @@ root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$root"
 [[ $# == 0 || ( $# == 1 && $1 == --persist-shell ) ]] || { echo 'Usage: bash scripts/dev/setup.sh [--persist-shell]' >&2; exit 2; }
 persist="${1:-}"
-for tool in flock curl sha256sum tar realpath; do
+for tool in git flock curl sha256sum tar realpath; do
   command -v "$tool" >/dev/null || { echo "SETUP_TOOL_MISSING: $tool" >&2; exit 1; }
+done
+# Checkout-local identity only: do not alter the cloud host's global Git configuration.
+[[ "$(git rev-parse --show-toplevel 2>/dev/null || true)" == "$root" ]] || {
+  echo 'SETUP_GIT_CHECKOUT: expected a Git checkout at the project root' >&2
+  exit 1
+}
+[[ -n "${CODEXIA_GIT_NAME:-}" && "${CODEXIA_GIT_EMAIL:-}" =~ ^[A-Za-z0-9._+-]+@users\.noreply\.github\.com$ && "$CODEXIA_GIT_NAME" =~ ^[A-Za-z0-9-]+$ ]] || {
+  echo 'SETUP_GIT_IDENTITY: provide CODEXIA_GIT_NAME and CODEXIA_GIT_EMAIL in the cloud environment' >&2
+  exit 1
+}
+git config --local user.name "$CODEXIA_GIT_NAME"
+git config --local user.email "$CODEXIA_GIT_EMAIL"
+git config --local user.useConfigOnly true
+git config --local core.hooksPath scripts/dev/hooks
+# Platform-provided GIT_AUTHOR_* / GIT_COMMITTER_* take precedence over local Git config.
+export GIT_AUTHOR_NAME="$CODEXIA_GIT_NAME"
+export GIT_AUTHOR_EMAIL="$CODEXIA_GIT_EMAIL"
+export GIT_COMMITTER_NAME="$CODEXIA_GIT_NAME"
+export GIT_COMMITTER_EMAIL="$CODEXIA_GIT_EMAIL"
+for kind in AUTHOR COMMITTER; do
+  actual="$(git var "GIT_${kind}_IDENT")"
+  if [[ "$actual" != "$CODEXIA_GIT_NAME <$CODEXIA_GIT_EMAIL> "* ]]; then
+    echo "SETUP_GIT_IDENTITY: effective $kind identity violates repository policy" >&2
+    exit 1
+  fi
 done
 base="$HOME/.local/share/codexia-dev"
 mkdir -p "$base"
@@ -102,6 +127,42 @@ if install_rtk; then
 else
   echo 'SETUP_RTK_UNAVAILABLE: optional RTK OSS could not be verified or installed; use raw commands' >&2
 fi
+# Gitleaks is mandatory for the repo-local pre-commit hook. Use the same
+# version as the existing CI scanner and verify the upstream archive digest.
+gitleaks_version=8.30.1
+case "$arch" in
+  x64)
+    gitleaks_asset="gitleaks_${gitleaks_version}_linux_x64.tar.gz"
+    gitleaks_archive_sha256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    ;;
+  arm64)
+    gitleaks_asset="gitleaks_${gitleaks_version}_linux_arm64.tar.gz"
+    gitleaks_archive_sha256=e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
+    ;;
+esac
+gitleaks_dir="$base/gitleaks-$gitleaks_version-linux-$arch"
+if [[ ! -x "$gitleaks_dir/gitleaks" ]]; then
+  [[ ! -e "$gitleaks_dir" ]] || { echo 'SETUP_GITLEAKS_CACHE: invalid cached scanner' >&2; exit 1; }
+  tmp="$(mktemp -d "$base/.gitleaks.XXXXXX")"
+  trap 'rm -rf -- "$tmp"' EXIT
+  curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --connect-timeout 15 --max-time 90     "https://github.com/gitleaks/gitleaks/releases/download/v$gitleaks_version/$gitleaks_asset" -o "$tmp/$gitleaks_asset"
+  (cd "$tmp"; printf '%s  %s\n' "$gitleaks_archive_sha256" "$gitleaks_asset" | sha256sum --check --status)
+  tar -xOzf "$tmp/$gitleaks_asset" gitleaks > "$tmp/gitleaks"
+  chmod 700 "$tmp/gitleaks"
+  [[ "$("$tmp/gitleaks" version)" == "$gitleaks_version" ]] || {
+    echo 'SETUP_GITLEAKS_VERSION: unexpected scanner version' >&2
+    exit 1
+  }
+  mkdir -p "$gitleaks_dir"
+  mv -T "$tmp/gitleaks" "$gitleaks_dir/gitleaks"
+  rm -rf -- "$tmp"
+  trap - EXIT
+fi
+[[ "$("$gitleaks_dir/gitleaks" version)" == "$gitleaks_version" ]] || {
+  echo 'SETUP_GITLEAKS_VERSION: cached scanner has unexpected version' >&2
+  exit 1
+}
+export PATH="$gitleaks_dir:$PATH"
 # Publish only after the checked-out workspace was installed successfully.
 envfile="$base/env.sh"
 tmp="$(mktemp "$base/.env.XXXXXX")"
@@ -112,6 +173,11 @@ trap 'rm -f -- "$tmp"' EXIT
   printf 'export NODE_USE_ENV_PROXY=1\n'
   printf 'export CODEXIA_CLOUD_STATE_DIR=%q\n' "$CODEXIA_CLOUD_STATE_DIR"
   printf 'export RTK_TELEMETRY=off\n'
+  printf 'export CODEXIA_GIT_NAME=%q CODEXIA_GIT_EMAIL=%q\n' "$CODEXIA_GIT_NAME" "$CODEXIA_GIT_EMAIL"
+  printf 'export GIT_AUTHOR_NAME=%q GIT_AUTHOR_EMAIL=%q\n' "$CODEXIA_GIT_NAME" "$CODEXIA_GIT_EMAIL"
+  printf 'export GIT_COMMITTER_NAME=%q GIT_COMMITTER_EMAIL=%q\n' "$CODEXIA_GIT_NAME" "$CODEXIA_GIT_EMAIL"
+  printf 'case ":$PATH:" in *:%q:*) ;; *) export PATH=%q:"$PATH" ;; esac\n' "$gitleaks_dir" "$gitleaks_dir"
+
   if [[ "$rtk_status" != unavailable ]]; then
     printf 'case ":$PATH:" in *:%q:*) ;; *) export PATH=%q:"$PATH" ;; esac\n' "$rtk_dir" "$rtk_dir"
   fi
@@ -140,4 +206,4 @@ if [[ -n "${CLAUDE_ENV_FILE:-}" ]]; then
   line='source "$HOME/.local/share/codexia-dev/env.sh"'
   grep -Fxq "$line" "$CLAUDE_ENV_FILE" 2>/dev/null || printf '%s\n' "$line" >>"$CLAUDE_ENV_FILE"
 fi
-printf 'CODEXIA_DEV_READY Node=%s pnpm=%s RTK=%s elapsed=%ss\n' "$(node --version)" "$(pnpm --version)" "$rtk_status" "$((SECONDS-started))"
+printf 'CODEXIA_DEV_READY Node=%s pnpm=%s RTK=%s Gitleaks=%s elapsed=%ss\n' "$(node --version)" "$(pnpm --version)" "$rtk_status" "$gitleaks_version" "$((SECONDS-started))"
