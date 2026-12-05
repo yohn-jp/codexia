@@ -18,7 +18,7 @@ export { baseQuadletNames };
  * R6/R8 deployment, not to host base readiness.
  */
 export async function observeLifecycleHost({ context, inventory, targetHost, pin, scratchRoot, authSchemaQuery,
-  environment, recovery = false, adoption = false, lockHolderPid = null }) {
+  environment, onProgress = null, recovery = false, adoption = false, lockHolderPid = null }) {
   const { repository, repositoryId, ownerId } = context;
   assert.ok(targetHost && pin && authSchemaQuery && environment && typeof environment === 'object', 'The observation needs its target, pin, auth query and base environment');
   const scratch = await mkdtemp(join(scratchRoot, 'codexia-lifecycle-'));
@@ -44,7 +44,7 @@ export async function observeLifecycleHost({ context, inventory, targetHost, pin
     }), { mode: 0o600, flag: 'wx' });
     // The same target-identity environment the engine's stages use: `repository-vars.yml` reads it before inventory values.
     await runAnsibleProcess({ label: 'observation', program: 'ansible-playbook', args: ['-i', inventory, 'deploy/ansible/preflight-observe.yml', '--extra-vars', '@' + vars],
-      cwd: fileURLToPath(repositoryRoot), env: { ...environment, ...targetEnvironment(context) }, timeoutMs: 180_000, readOnly: true });
+      cwd: fileURLToPath(repositoryRoot), env: { ...environment, ...targetEnvironment(context) }, timeoutMs: 180_000, readOnly: true, onProgress });
     return { hostPinSha256, host: JSON.parse(await readFile(out, 'utf8')), authSchemaQuery };
   } finally {
     await rm(scratch, { recursive: true, force: true });

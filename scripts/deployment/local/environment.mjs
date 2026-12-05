@@ -369,13 +369,13 @@ export async function readAuthSchemaQuery() {
  */
 export function localHostObserver({
   context, inventory, scratchRoot, authSchemaQuery, observeLifecycleHost: observe = observeLifecycleHost,
-  pin = localHostPin(), targetHost = 'localhost', recovery = false, adoption = false,
+  pin = localHostPin(), targetHost = 'localhost', recovery = false, adoption = false, onProgress = null,
 }) {
   assert.ok(context?.repository && Number.isSafeInteger(context.repositoryId) && Number.isSafeInteger(context.ownerId), 'A target context is required');
   assert.ok(path.isAbsolute(inventory) && path.isAbsolute(scratchRoot) && typeof authSchemaQuery === 'string', 'Inventory, scratch root and auth query are required');
   return {
     // Under the engine's host lock the read-only observation verifies this process as the holder; it never re-locks.
-    observe: () => observe({ context, inventory, targetHost, pin, scratchRoot, authSchemaQuery, environment: process.env, recovery, adoption,
+    observe: () => observe({ context, inventory, targetHost, pin, scratchRoot, authSchemaQuery, environment: process.env, onProgress, recovery, adoption,
       lockHolderPid: hostLockHeldHere() ? process.pid : null }),
   };
 }

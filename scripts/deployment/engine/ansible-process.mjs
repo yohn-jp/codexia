@@ -91,12 +91,24 @@ export function summarizeAnsibleOutput(stdout, stderr = '') {
  * `ANSIBLE_START_FAILED` failure). stdout and stderr tails are kept separately so a flood of warnings on one stream
  * cannot push the real failure out of the other. Output is never forwarded or stored.
  */
-export function runAnsibleProcess({ label, program, args, env, cwd, stdio, timeoutMs = null, readOnly = false }) {
+export function runAnsibleProcess({ label, program, args, env, cwd, stdio, timeoutMs = null, readOnly = false, onProgress = null }) {
   return new Promise((resolve, reject) => {
     const child = spawn(program, args, { cwd, env, stdio: stdio ?? ['ignore', 'pipe', 'pipe'] });
     let out = ''; let err = ''; let timer = null; let timedOut = false;
     const keep = (current, part) => (current + part).slice(-OUTPUT_TAIL);
-    child.stdout?.setEncoding('utf8').on('data', part => { out = keep(out, part); });
+    // Progress is the playbook's own task names only (public source text); results, no_log output and other lines never leave here.
+    let pending = ''; let started = 0;
+    const announce = part => {
+      if (!onProgress) return;
+      pending = (pending + part).slice(-4096);
+      const lines = pending.split('\n');
+      pending = lines.pop();
+      for (const line of lines) {
+        const task = /^(?:TASK|RUNNING HANDLER) \[([^\]\n]{1,160})\]/u.exec(line)?.[1];
+        if (task) { started += 1; try { onProgress({ label, task: oneLine(redactOutput(task), 160), index: started }); } catch { /* a display failure never changes the run */ } }
+      }
+    };
+    child.stdout?.setEncoding('utf8').on('data', part => { out = keep(out, part); announce(part); });
     child.stderr?.setEncoding('utf8').on('data', part => { err = keep(err, part); });
     if (timeoutMs) timer = setTimeout(() => { timedOut = true; child.kill('SIGTERM'); setTimeout(() => child.kill('SIGKILL'), 5000).unref(); }, timeoutMs);
     child.on('error', error => {
