@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { Pool } from 'pg';
-import { migratePostgresDatabase, reconcilePostgresPrivileges } from './migrate.js';
+import { migratePostgresDatabase, reconcilePostgresPrivileges } from './schema.js';
 
 const connectionString = process.env.CODEXIA_TEST_DATABASE_URL;
 if (!connectionString) throw new Error('CODEXIA_TEST_DATABASE_URL is required for PostgreSQL integration tests');
@@ -86,8 +86,8 @@ test('the NOLOGIN owner owns the database, schemas, tables and trigger functions
 });
 
 test('the application login performs normal reads and writes in every domain', async () => {
-  const ledger = await applicationPool.query('SELECT count(*)::int AS n FROM public.codexia_schema_migrations');
-  assert.ok(ledger.rows[0].n >= 6);
+  const binding = await applicationPool.query("SELECT obj_description('public'::regnamespace, 'pg_namespace') AS binding");
+  assert.match(binding.rows[0].binding, /^codexia-schema:sha256:[a-f0-9]{64}$/u);
   await applicationPool.query(
     `INSERT INTO codexia_job_history.job (id, kind, owner_key, project_key, type, status, progress, created_at, updated_at)
      VALUES ('job-1','domain',repeat('a',64),repeat('b',64),'speaker-eval','queued',0,now(),now())`,
@@ -105,7 +105,7 @@ test('the application login performs normal reads and writes in every domain', a
   await applicationPool.query("DELETE FROM codexia_job_history.job WHERE id = 'job-1'");
 });
 
-test('the application login cannot change structure, ownership, grants or immutable and ledger rows', async () => {
+test('the application login cannot change structure, ownership, grants or immutable rows or schema release binding', async () => {
   for (const sql of [
     'CREATE TABLE public.intruder (id int)',
     'CREATE TABLE codexia_job_history.intruder (id int)',
@@ -123,9 +123,7 @@ test('the application login cannot change structure, ownership, grants or immuta
     "UPDATE public.document_revision SET markdown = ''",
     "UPDATE public.edit_operation SET client_id = 'tampered'",
     'DELETE FROM public.edit_operation',
-    "UPDATE public.codexia_schema_migrations SET checksum = repeat('0', 64)",
-    'DELETE FROM public.codexia_schema_migrations',
-    "INSERT INTO public.codexia_schema_migrations(version, checksum) VALUES ('x', repeat('0', 64))",
+    "COMMENT ON SCHEMA public IS 'tampered'",
     `ALTER DATABASE ${database} OWNER TO ${application}`,
   ]) {
     assert.equal(await denied(applicationPool, sql), '42501', sql);

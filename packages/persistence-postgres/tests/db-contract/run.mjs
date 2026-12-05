@@ -13,7 +13,7 @@ import { migrateBetterAuth, readBetterAuthMigrationConfig } from '../../../../pa
 import { assertCatalogMatches, buildSourceIdentity, parseTapOutput } from '../../../../scripts/postgres-contract/contract-runner.mjs';
 import {
   initializeFreshPostgresSchema,
-  packagedMigrationFingerprint,
+  packagedSchemaFingerprint,
   reconcilePostgresPrivileges,
   verifyPostgresSchema,
 } from '../../dist/index.js';
@@ -84,8 +84,8 @@ async function sourceIdentity() {
     'packages/api/src/auth-schema.ts',
     'packages/api/src/migrate-auth.ts',
     'packages/persistence-postgres/package.json',
-    'packages/persistence-postgres/src/migrate.ts',
-    'packages/persistence-postgres/src/migration-set.ts',
+    'packages/persistence-postgres/src/schema.ts',
+    'packages/persistence-postgres/src/schema-source.ts',
     'packages/persistence-postgres/tests/db-contract/Dockerfile',
     'packages/persistence-postgres/tests/db-contract/application-contract.sql',
     'packages/persistence-postgres/tests/db-contract/catalog-contract.json',
@@ -97,8 +97,9 @@ async function sourceIdentity() {
     'scripts/postgres-contract/contract-runner.mjs',
     'pnpm-lock.yaml',
   ];
-  const migrations = await readdir(path.join(packageRoot, 'migrations'));
-  paths.push(...migrations.filter(name => /^\d+[-\w]*\.sql$/u.test(name)).map(name => `packages/persistence-postgres/migrations/${name}`));
+  const schemaFiles = ['public.sql', 'codexia_activity.sql', 'codexia_job_history.sql', 'codexia_speaker_state.sql', 'pgschema.toml', 'toolchain.json', 'backup/codexia_backup.sql'];
+  paths.push(...schemaFiles.map(name => `packages/persistence-postgres/schema/${name}`));
+  paths.push('packages/persistence-postgres/scripts/install-pgschema.mjs');
   return buildSourceIdentity({
     sourceSha,
     files: await Promise.all(paths.map(async file => ({ path: file, contents: await readFile(path.join(root, file)) }))),
@@ -206,8 +207,6 @@ async function catalog(pool) {
     ).rows,
     extensions: await q(`SELECT e.extname AS name,e.extversion AS version,n.nspname AS schema
       FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace WHERE n.nspname=ANY($1) ORDER BY e.extname`),
-    migrationLedger: (await pool.query('SELECT version,btrim(checksum) AS checksum FROM public.codexia_schema_migrations ORDER BY version'))
-      .rows,
   };
   return result;
 }
@@ -322,16 +321,15 @@ async function assertDriftDetected({ adminPool, port, postgresPassword, applicat
       await adminPool.query(`DROP DATABASE ${name}`);
     }
   };
-  const verifyLedger = async () => {
+  const verifyBinding = async () => {
     const name = `codexia_ledger_drift_${randomBytes(3).toString('hex')}`;
     await adminPool.query(`CREATE DATABASE ${name} WITH TEMPLATE codexia OWNER codexia_owner`);
     const pool = new Pool({ connectionString: sourceUrl(name) });
     try {
-      await pool.query(`UPDATE public.codexia_schema_migrations SET checksum=repeat('f',64)
-        WHERE version=(SELECT min(version) FROM public.codexia_schema_migrations)`);
+      await pool.query("COMMENT ON SCHEMA public IS 'codexia-schema:sha256:" + 'f'.repeat(64) + "'");
       await assert.rejects(
         verifyPostgresSchema(url({ port, database: name, user: 'codexia', password: applicationPassword })),
-        /has changed/u,
+        /differs from certified target/u,
       );
       const before = await pool.query(`SELECT count(*)::integer AS tables FROM pg_catalog.pg_class
         WHERE relnamespace='public'::regnamespace AND relkind IN ('r','p')`);
@@ -339,7 +337,7 @@ async function assertDriftDetected({ adminPool, port, postgresPassword, applicat
         initializeFreshPostgresSchema(url({ port, database: name, user: 'postgres', password: postgresPassword }), {
           ownerRole: 'codexia_owner',
         }),
-        /has changed/u,
+        /differs from certified target/u,
       );
       const after = await pool.query(`SELECT count(*)::integer AS tables FROM pg_catalog.pg_class
         WHERE relnamespace='public'::regnamespace AND relkind IN ('r','p')`);
@@ -362,9 +360,9 @@ async function assertDriftDetected({ adminPool, port, postgresPassword, applicat
     }
   };
   await verifyAlteredCatalog();
-  await verifyLedger();
+  await verifyBinding();
   await verifyAuth();
-  return { catalogDriftRejected: true, migrationLedgerDriftRejected: true, authSchemaDriftRejected: true };
+  return { catalogDriftRejected: true, schemaBindingDriftRejected: true, authSchemaDriftRejected: true };
 }
 
 async function createPgtapDatabase({ adminPool, containerName, port, password }) {
@@ -420,7 +418,7 @@ async function verifyEncryptedRestore({
   agePath,
   sourceContainer,
   identity,
-  expectedLedger,
+  expectedSchemaFingerprint,
   expectedAuthFingerprint,
 }) {
   const backup = path.join(evidenceDirectory, 'encrypted-backup-v2');
@@ -537,11 +535,8 @@ async function verifyEncryptedRestore({
   await writeFile(path.join(proof, 'tampered-manifest-rejection.txt'), `${negative.stdout}\n${negative.stderr}`, { mode: 0o600 });
   console.log(`Native rootless restore: ${podmanVersion}; elapsed ${((performance.now() - restoreStarted) / 1000).toFixed(3)}s`);
 
-  const ledger = JSON.parse(await readFile(path.join(proof, 'migration-ledger.json'), 'utf8'));
-  assert.deepEqual(
-    ledger,
-    expectedLedger.map(row => [row.version, row.checksum]),
-  );
+  const binding = JSON.parse(await readFile(path.join(proof, 'schema-fingerprint.json'), 'utf8'));
+  assert.equal(binding, expectedSchemaFingerprint);
   const definitions = (await readFile(path.join(proof, 'auth-definitions.txt'), 'utf8')).trimEnd().split('\n');
   const restoredAuthFingerprint = `sha256:${digest(JSON.stringify(definitions))}`;
   assert.deepEqual(definitions, sourceAuthDefinitions, 'restored auth schema definitions match the source');
@@ -679,7 +674,7 @@ async function main() {
     await initializeFreshPostgresSchema(administratorUrl, { ownerRole: 'codexia_owner' });
     await reconcilePostgresPrivileges(administratorUrl, { ownerRole: 'codexia_owner', applicationRole: 'codexia' });
     const migrationFingerprint = await verifyPostgresSchema(applicationUrl);
-    assert.equal(migrationFingerprint, await packagedMigrationFingerprint());
+    assert.equal(migrationFingerprint, await packagedSchemaFingerprint());
     await databaseAdminPool.query('CREATE SCHEMA codexia_auth AUTHORIZATION codexia_auth_runtime');
     await adminPool.query('ALTER ROLE codexia_auth_runtime IN DATABASE codexia SET search_path TO codexia_auth');
 
@@ -813,7 +808,7 @@ async function main() {
       agePath,
       sourceContainer: containerName,
       identity,
-      expectedLedger: reviewedCatalog.migrationLedger,
+      expectedSchemaFingerprint: migrationFingerprint,
       expectedAuthFingerprint: authFingerprint,
     });
 
@@ -841,7 +836,7 @@ async function main() {
         age: { version: toolchain.restoreDrill.age.version, archiveSha256: toolchain.restoreDrill.age.archives[arch].sha256 },
         podman: restore.podman,
       },
-      schema: { migrationFingerprint, authFingerprint, catalogFingerprint, migrationLedger: reviewedCatalog.migrationLedger },
+      schema: { migrationFingerprint, authFingerprint, catalogFingerprint },
       tests: { pgTap, drift, tblsReadOnly: true, roleContractSql: 'deploy/ansible/verify-postgres-roles.sql' },
       restore: {
         format: 'codexia-backup/v3',

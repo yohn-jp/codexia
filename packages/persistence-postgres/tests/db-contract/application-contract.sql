@@ -61,10 +61,10 @@ VALUES ('11111111-1111-4111-8111-111111111111', 'contract-save-1', 'document.sav
   '{"description":"fixture"}', 'contract-client', '{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}');
 
 SELECT tables_are('public', ARRAY[
-  'anchor_history', 'assertion', 'assertion_evidence', 'change_set', 'codexia_schema_migrations',
+  'anchor_history', 'assertion', 'assertion_evidence', 'change_set',
   'document', 'document_revision', 'edit_operation', 'knowledge_alias', 'knowledge_node',
   'knowledge_relation', 'mention_link', 'module_record', 'project', 'text_anchor'
-], 'application and migration ledger table set is exact');
+], 'application table set is exact');
 
 SELECT columns_are('public', 'project', ARRAY['id', 'title', 'settings', 'version', 'created_at', 'updated_at']);
 SELECT columns_are('public', 'document', ARRAY['project_id', 'id', 'parent_id', 'kind', 'title', 'order_key', 'head_revision_id', 'version', 'created_at', 'updated_at', 'deleted_at']);
@@ -80,7 +80,6 @@ SELECT columns_are('public', 'assertion', ARRAY['project_id', 'id', 'proposition
 SELECT columns_are('public', 'assertion_evidence', ARRAY['project_id', 'assertion_id', 'evidence_id', 'evidence_role', 'created_at']);
 SELECT columns_are('public', 'change_set', ARRAY['project_id', 'id', 'author_id', 'status', 'operations', 'read_set', 'write_set', 'provenance', 'version', 'idempotency_key', 'request_sha256', 'created_at', 'approved_at', 'approved_by', 'applied_at', 'rejected_at', 'rejected_by', 'application_result']);
 SELECT columns_are('public', 'module_record', ARRAY['project_id', 'module_id', 'key', 'value', 'version', 'created_at', 'updated_at']);
-SELECT columns_are('public', 'codexia_schema_migrations', ARRAY['version', 'checksum', 'applied_at']);
 
 SELECT has_pk('public'::name, 'project'::name, 'project has a primary key');
 SELECT has_pk('public'::name, 'document'::name, 'document has a primary key');
@@ -96,7 +95,6 @@ SELECT has_pk('public'::name, 'assertion'::name, 'assertion has a primary key');
 SELECT has_pk('public'::name, 'assertion_evidence'::name, 'assertion_evidence has a primary key');
 SELECT has_pk('public'::name, 'change_set'::name, 'change_set has a primary key');
 SELECT has_pk('public'::name, 'module_record'::name, 'module_record has a primary key');
-SELECT has_pk('public'::name, 'codexia_schema_migrations'::name, 'migration ledger has a primary key');
 
 SELECT has_fk('public'::name, 'document'::name, 'document is project scoped by foreign keys');
 SELECT has_fk('public'::name, 'document_revision'::name, 'revisions are document and project scoped');
@@ -140,7 +138,6 @@ SELECT col_not_null('public'::name, 'edit_operation'::name, 'request_sha256'::na
 SELECT col_is_null('public'::name, 'document'::name, 'deleted_at'::name, 'soft-delete timestamp is optional');
 SELECT col_default_is('public'::name, 'project'::name, 'settings'::name, '{}'::jsonb, 'project settings default to an empty object');
 SELECT col_default_is('public'::name, 'document'::name, 'version'::name, 0::integer, 'document version starts at zero');
-SELECT col_default_is('public'::name, 'codexia_schema_migrations'::name, 'applied_at'::name, 'clock_timestamp()', 'migration ledger timestamps application');
 
 SELECT throws_ok(
   $$UPDATE public.document_revision SET markdown = 'mutated' WHERE project_id = '11111111-1111-4111-8111-111111111111' AND document_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND id = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'$$,
@@ -229,11 +226,37 @@ SELECT ok(has_table_privilege('codexia', 'public.edit_operation', 'SELECT')
   AND NOT has_table_privilege('codexia', 'public.edit_operation', 'UPDATE')
   AND NOT has_table_privilege('codexia', 'public.edit_operation', 'DELETE'),
   'DBV-006 confirmed edit receipts are INSERT and SELECT only for the application login');
-SELECT ok(has_table_privilege('codexia', 'public.codexia_schema_migrations', 'SELECT')
-  AND NOT has_table_privilege('codexia', 'public.codexia_schema_migrations', 'INSERT')
-  AND NOT has_table_privilege('codexia', 'public.codexia_schema_migrations', 'UPDATE')
-  AND NOT has_table_privilege('codexia', 'public.codexia_schema_migrations', 'DELETE'),
-  'DBV-006 the migration ledger is SELECT only for the application login');
+SELECT ok(obj_description('public'::regnamespace, 'pg_namespace') ~ '^codexia-schema:sha256:[a-f0-9]{64}
+SELECT is_empty($$SELECT n.nspname || '.' || c.relname || ':' || p FROM pg_catalog.pg_class c
+  JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+  CROSS JOIN (VALUES ('TRUNCATE'), ('REFERENCES'), ('TRIGGER'), ('MAINTAIN')) AS privilege(p)
+  WHERE n.nspname IN ('public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state') AND c.relkind IN ('r', 'p')
+    AND (privilege.p <> 'MAINTAIN' OR current_setting('server_version_num')::integer >= 170000)
+    AND has_table_privilege('codexia', c.oid, privilege.p)$$,
+  'DBV-006 the application login has no TRUNCATE, REFERENCES, TRIGGER or MAINTAIN privilege and no grant option');
+SELECT is_empty($$SELECT n.nspname || '.' || c.relname FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname IN ('public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state') AND c.relkind IN ('r', 'p')
+    AND (has_table_privilege('codexia_auth_runtime', c.oid, 'SELECT')
+      OR EXISTS (SELECT FROM aclexplode(COALESCE(c.relacl, acldefault('r', c.relowner))) acl WHERE acl.grantee = 0))$$,
+  'DBV-006 authentication, backup and PUBLIC logins have no access to any application table');
+SELECT is_empty($$SELECT nspname FROM pg_catalog.pg_namespace
+  WHERE nspname IN ('public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state')
+    AND (has_schema_privilege('codexia_auth_runtime', oid, 'USAGE')
+      OR EXISTS (SELECT FROM aclexplode(COALESCE(nspacl, acldefault('n', nspowner))) acl WHERE acl.grantee = 0))$$,
+  'DBV-006 PUBLIC and the authentication runtime hold no schema privilege on the application domains');
+SELECT ok(has_schema_privilege('codexia_auth_runtime', 'codexia_auth', 'USAGE'),
+  'DBV-006 authentication runtime can use its isolated schema');
+SELECT ok(NOT has_schema_privilege('codexia_auth_runtime', 'public', 'CREATE'),
+  'DBV-006 authentication runtime cannot create application objects');
+SELECT ok(NOT has_table_privilege('codexia', 'codexia_auth.user', 'SELECT'),
+  'DBV-006 application login cannot read Better Auth owner credentials');
+SELECT ok(NOT has_table_privilege('codexia_auth_runtime', 'public.project', 'SELECT'),
+  'DBV-006 authentication runtime cannot read manuscripts');
+
+SELECT * FROM finish();
+ROLLBACK;
+,
+  'DBV-006 the schema has a certified release binding');
 SELECT is_empty($$SELECT n.nspname || '.' || c.relname || ':' || p FROM pg_catalog.pg_class c
   JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
   CROSS JOIN (VALUES ('TRUNCATE'), ('REFERENCES'), ('TRIGGER'), ('MAINTAIN')) AS privilege(p)

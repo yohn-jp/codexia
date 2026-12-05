@@ -233,17 +233,6 @@
     },
     {
       "schema": "public",
-      "name": "codexia_schema_migrations",
-      "kind": "r",
-      "persistence": "p",
-      "owner": "codexia_owner",
-      "row_security": false,
-      "force_row_security": false,
-      "replica_identity": "d",
-      "options": []
-    },
-    {
-      "schema": "public",
       "name": "document",
       "kind": "r",
       "persistence": "p",
@@ -2696,42 +2685,6 @@
     },
     {
       "schema": "public",
-      "relation": "codexia_schema_migrations",
-      "ordinal": 1,
-      "name": "version",
-      "type": "text",
-      "not_null": true,
-      "identity": "",
-      "generated": "",
-      "collation": "\"default\"",
-      "default_expression": null
-    },
-    {
-      "schema": "public",
-      "relation": "codexia_schema_migrations",
-      "ordinal": 2,
-      "name": "checksum",
-      "type": "character(64)",
-      "not_null": true,
-      "identity": "",
-      "generated": "",
-      "collation": "\"default\"",
-      "default_expression": null
-    },
-    {
-      "schema": "public",
-      "relation": "codexia_schema_migrations",
-      "ordinal": 3,
-      "name": "applied_at",
-      "type": "timestamp with time zone",
-      "not_null": true,
-      "identity": "",
-      "generated": "",
-      "collation": null,
-      "default_expression": "clock_timestamp()"
-    },
-    {
-      "schema": "public",
       "relation": "document",
       "ordinal": 1,
       "name": "project_id",
@@ -4520,26 +4473,6 @@
     },
     {
       "schema": "public",
-      "relation": "codexia_schema_migrations",
-      "name": "codexia_schema_migrations_checksum_check",
-      "kind": "c",
-      "deferrable": false,
-      "initially_deferred": false,
-      "validated": true,
-      "definition": "CHECK ((checksum ~ '^[0-9a-f]{64}$'::text))"
-    },
-    {
-      "schema": "public",
-      "relation": "codexia_schema_migrations",
-      "name": "codexia_schema_migrations_pkey",
-      "kind": "p",
-      "deferrable": false,
-      "initially_deferred": false,
-      "validated": true,
-      "definition": "PRIMARY KEY (version)"
-    },
-    {
-      "schema": "public",
       "relation": "document",
       "name": "document_check",
       "kind": "c",
@@ -5694,17 +5627,6 @@
       "valid": true,
       "ready": true,
       "definition": "CREATE INDEX change_set_project_status_created_idx ON public.change_set USING btree (project_id, status, created_at DESC)"
-    },
-    {
-      "schema": "public",
-      "relation": "codexia_schema_migrations",
-      "name": "codexia_schema_migrations_pkey",
-      "unique": true,
-      "primary": true,
-      "exclusion": false,
-      "valid": true,
-      "ready": true,
-      "definition": "CREATE UNIQUE INDEX codexia_schema_migrations_pkey ON public.codexia_schema_migrations USING btree (version)"
     },
     {
       "schema": "public",
@@ -7616,15 +7538,6 @@
     },
     {
       "schema": "public",
-      "name": "_codexia_schema_migrations",
-      "kind": "b",
-      "type": "codexia_schema_migrations[]",
-      "not_null": false,
-      "owner": "codexia_owner",
-      "enum_values": []
-    },
-    {
-      "schema": "public",
       "name": "_document",
       "kind": "b",
       "type": "document[]",
@@ -7745,15 +7658,6 @@
       "name": "change_set",
       "kind": "c",
       "type": "change_set",
-      "not_null": false,
-      "owner": "codexia_owner",
-      "enum_values": []
-    },
-    {
-      "schema": "public",
-      "name": "codexia_schema_migrations",
-      "kind": "c",
-      "type": "codexia_schema_migrations",
       "not_null": false,
       "owner": "codexia_owner",
       "enum_values": []
@@ -9220,87 +9124,6 @@
     },
     {
       "schema": "public",
-      "relation": "codexia_schema_migrations",
-      "kind": "r",
-      "grantor": "codexia_owner",
-      "grantee": "codexia",
-      "privilege": "SELECT",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "codexia_schema_migrations",
-      "kind": "r",
-      "grantor": "codexia_owner",
-      "grantee": "codexia_owner",
-      "privilege": "DELETE",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "codexia_schema_migrations",
-      "kind": "r",
-      "grantor": "codexia_owner",
-      "grantee": "codexia_owner",
-      "privilege": "INSERT",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "codexia_schema_migrations",
-      "kind": "r",
-      "grantor": "codexia_owner",
-      "grantee": "codexia_owner",
-      "privilege": "MAINTAIN",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "codexia_schema_migrations",
-      "kind": "r",
-      "grantor": "codexia_owner",
-      "grantee": "codexia_owner",
-      "privilege": "REFERENCES",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "codexia_schema_migrations",
-      "kind": "r",
-      "grantor": "codexia_owner",
-      "grantee": "codexia_owner",
-      "privilege": "SELECT",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "codexia_schema_migrations",
-      "kind": "r",
-      "grantor": "codexia_owner",
-      "grantee": "codexia_owner",
-      "privilege": "TRIGGER",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "codexia_schema_migrations",
-      "kind": "r",
-      "grantor": "codexia_owner",
-      "grantee": "codexia_owner",
-      "privilege": "TRUNCATE",
-      "grantable": false
-    },
-    {
-      "schema": "public",
-      "relation": "codexia_schema_migrations",
-      "kind": "r",
-      "grantor": "codexia_owner",
-      "grantee": "codexia_owner",
-      "privilege": "UPDATE",
-      "grantable": false
-    },
-    {
-      "schema": "public",
       "relation": "document",
       "kind": "r",
       "grantor": "codexia_owner",
@@ -10449,31 +10272,5 @@
     }
   ],
   "roleMemberships": [],
-  "extensions": [],
-  "migrationLedger": [
-    {
-      "version": "0001-initial.sql",
-      "checksum": "88bcbd538f0073f7e18ee9293a6b94288872441e59146c1d1491acc937eec6fa"
-    },
-    {
-      "version": "0002-orphaned-evidence-ranges.sql",
-      "checksum": "78308cc7a913fb35d5843a33893f1200934f4c1eae42adac7229002bc77993ba"
-    },
-    {
-      "version": "0003-project-workspace.sql",
-      "checksum": "6c778405413572953c71e2f2d93193b5e5b981b437e161acdb3c75632df1ff83"
-    },
-    {
-      "version": "0004-job-history.sql",
-      "checksum": "01765898a88cdf4407b3efe5f49864a5af1ebe2af2cb4c2860289110649bf48f"
-    },
-    {
-      "version": "0005-activity.sql",
-      "checksum": "5ab5bcfea3f28778d061f200ae9abcd5c16afa57d96479efcc50a509b666c5d9"
-    },
-    {
-      "version": "0006-speaker-state.sql",
-      "checksum": "9732d9fa4788d64bfd3cf7f58c5bc3ec09f3b7ccb7a8dd2cfed7965d761b8c46"
-    }
-  ]
+  "extensions": []
 }

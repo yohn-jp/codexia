@@ -164,7 +164,7 @@ async function planSchema(client: PoolClient, target: string, scratch: string, s
   } finally { await rm(temporary, { recursive: true, force: true }); }
 }
 
-async function convergeApplication(config: PoolConfig | string, options: SchemaRoleOptions,
+export async function convergeApplication(config: PoolConfig | string, options: SchemaRoleOptions,
   expectedPrior?: string, expectedTarget?: string, directory = schemaDirectory): Promise<readonly string[]> {
   const fingerprint = await packagedSchemaFingerprint(directory);
   if (expectedTarget !== undefined && (!fingerprintPattern.test(expectedPrior ?? '') || expectedTarget !== fingerprint)) {
