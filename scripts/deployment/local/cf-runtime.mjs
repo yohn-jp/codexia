@@ -265,6 +265,26 @@ export function parseDeviceFlowNotice(text) {
 }
 
 /**
+ * Why a Device Flow notice has not been recognized. Only non-secret facts (a host name, byte counts) are returned; the
+ * code, the URL path and any raw cf output never leave this function.
+ * @param {string} text output observed so far
+ * @returns {{ kind: 'NO_OUTPUT' | 'NO_NOTICE' | 'URL_REJECTED' | 'FORMAT_UNRECOGNIZED', bytes: number, host?: string }}
+ */
+export function diagnoseDeviceFlowOutput(text) {
+  const bytes = Buffer.byteLength(text);
+  if (text.trim() === '') return { kind: 'NO_OUTPUT', bytes };
+  const visit = /please visit:\s+(\S+)/u.exec(text);
+  if (!visit) return { kind: 'NO_NOTICE', bytes };
+  const parsed = URL.parse(visit[1]);
+  if (!parsed || parsed.origin !== 'https://dash.cloudflare.com' || parsed.username || parsed.password || parsed.search || parsed.hash) {
+    const safeHost = parsed?.hostname && /^[a-z0-9.-]{1,80}$/u.test(parsed.hostname) ? parsed.hostname : 'unknown';
+    const extra = parsed?.search || parsed?.hash ? ' (query/fragment付き)' : '';
+    return { kind: 'URL_REJECTED', bytes, host: `${safeHost}${extra}` };
+  }
+  return { kind: 'FORMAT_UNRECOGNIZED', bytes };
+}
+
+/**
  * Runs a child process with bounded output and a hard deadline. Never throws for
  * non-zero exits; callers decide. stderr is inspected only for classification.
  * @param {object} options
@@ -276,10 +296,12 @@ export function parseDeviceFlowNotice(text) {
  * @param {number} options.timeoutMs
  * @param {'pipe' | 'inherit'} [options.stdio]
  * @param {(result: {url: string, code: string, expires: string}) => void} [options.onDeviceCode]
+ * @param {(diagnosis: ReturnType<typeof diagnoseDeviceFlowOutput>) => void} [options.onDeviceStall] called once when no Device Flow notice was recognized after `deviceWaitMs`
+ * @param {number} [options.deviceWaitMs]
  * @param {AbortSignal} [options.signal] aborting kills the child; the result resolves only after the child has exited
  * @returns {Promise<{ code: number | null, stdout: string, timedOut: boolean, overflow: boolean, rejected: boolean, spawnFailed: boolean, aborted: boolean }>}
  */
-export function runChild({ spawn, command, args, cwd, env, timeoutMs, stdio = 'pipe', signal, onDeviceCode }) {
+export function runChild({ spawn, command, args, cwd, env, timeoutMs, stdio = 'pipe', signal, onDeviceCode, onDeviceStall, deviceWaitMs = 15_000 }) {
   return new Promise((resolve) => {
     /** @type {Buffer[]} */
     const out = [];
@@ -291,9 +313,12 @@ export function runChild({ spawn, command, args, cwd, env, timeoutMs, stdio = 'p
       const notice = parseDeviceFlowNotice(tail);
       if (notice) {
         deviceShown = true;
+        clearTimeout(stallTimer);
         onDeviceCode(notice);
       }
     };
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let stallTimer;
     let errBytes = 0;
     let errTail = '';
     let timedOut = false;
@@ -308,6 +333,7 @@ export function runChild({ spawn, command, args, cwd, env, timeoutMs, stdio = 'p
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      clearTimeout(stallTimer);
       const stdout = Buffer.concat(out).toString('utf8');
       out.length = 0;
       const rejected = /http 40[13]|unauthorized|forbidden/i.test(errTail);
@@ -341,6 +367,11 @@ export function runChild({ spawn, command, args, cwd, env, timeoutMs, stdio = 'p
       return;
     }
     signal?.addEventListener('abort', onAbort, { once: true });
+    if (onDeviceCode && onDeviceStall) {
+      stallTimer = setTimeout(() => {
+        if (!deviceShown && !settled) onDeviceStall(diagnoseDeviceFlowOutput(stdoutTail + errTail));
+      }, deviceWaitMs);
+    }
     timer = setTimeout(() => {
       timedOut = true;
       kill();
@@ -542,6 +573,8 @@ export async function prepareCfRuntime({
         timeoutMs: options.timeoutMs ?? timeouts.callMs ?? CALL_TIMEOUT_MS,
         signal: options.signal,
         onDeviceCode: options.onDeviceCode,
+        onDeviceStall: options.onDeviceStall,
+        deviceWaitMs: options.deviceWaitMs,
         stdio: inherit ? 'inherit' : 'pipe',
         args: [cli, ...args],
         });
@@ -580,7 +613,7 @@ export async function prepareCfRuntime({
 }
 
 /**
- * @typedef {{ token?: string, accountId?: string, stdio?: 'pipe' | 'inherit', timeoutMs?: number, signal?: AbortSignal, onDeviceCode?: (result: {url: string, code: string, expires: string}) => void }} CfRunOptions
+ * @typedef {{ token?: string, accountId?: string, stdio?: 'pipe' | 'inherit', timeoutMs?: number, signal?: AbortSignal, onDeviceStall?: Function, deviceWaitMs?: number, onDeviceCode?: (result: {url: string, code: string, expires: string}) => void }} CfRunOptions
  */
 
 /**
