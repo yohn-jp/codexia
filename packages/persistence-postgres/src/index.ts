@@ -4,10 +4,12 @@ export {
   migratePostgresAdditiveSchema,
   migratePostgresDatabase,
   packagedMigrationFingerprint,
+  reconcilePostgresPrivileges,
   runPostgresAdditiveMigrations,
   runPostgresMigrations,
   verifyPostgresSchema,
 } from './migrate.js';
+export type { MigrationRoleOptions } from './migrate.js';
 export { createPostgresPersistence, PostgresPersistence } from './postgres-store.js';
 
 import { Pool, type PoolConfig } from 'pg';
