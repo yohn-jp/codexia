@@ -110,15 +110,17 @@ const TOOL_OUTPUT_LIMIT = 64 * 1024 * 1024;
 /**
  * Default `run` port: spawns the executable directly (no shell) with the allowlisted environment and returns stdout.
  * ENOENT is reported as RELEASE_UNAVAILABLE; a non-zero exit as RELEASE_TOOL_FAILED (stderr is not echoed).
- * @param {string} file @param {string[]} args @param {{timeoutMs?: number}} [options]
+ * @param {string} file @param {string[]} args @param {{timeoutMs?: number, cwd?: string}} [options]
  * @returns {Promise<string>}
  */
-export function defaultRun(file, args, { timeoutMs = 120_000 } = {}) {
+export function defaultRun(file, args, { timeoutMs = 120_000, cwd } = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(file, args, { env: toolEnvironment(), stdio: ['ignore', 'pipe', 'ignore'], shell: false });
+    const child = spawn(file, args, { cwd, env: toolEnvironment(), stdio: ['ignore', 'pipe', 'pipe'], shell: false });
     const chunks = [];
     let size = 0;
     let overflow = false;
+    let stderrTail = '';
+    child.stderr.setEncoding('utf8').on('data', chunk => { stderrTail = (stderrTail + chunk).slice(-4096); });
     const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
     child.stdout.on('data', chunk => {
       size += chunk.length;
@@ -135,6 +137,9 @@ export function defaultRun(file, args, { timeoutMs = 120_000 } = {}) {
       clearTimeout(timer);
       if (overflow) reject(new BootstrapReleaseError('RELEASE_TOOL_FAILED', `${file} の出力が上限を超えた`));
       else if (code === 0) resolve(Buffer.concat(chunks).toString('utf8'));
+      else if (file === 'gh' && /public good verifier is not available/u.test(stderrTail)) {
+        reject(new BootstrapReleaseError('RELEASE_TRUST_UNAVAILABLE', 'gh の Sigstore 検証器を初期化できない。VM から Sigstore の信頼情報を取得できることを確認して再実行'));
+      }
       else reject(new BootstrapReleaseError('RELEASE_TOOL_FAILED', `${file} が失敗した（終了 ${code ?? signal}）`));
     });
   });
@@ -385,8 +390,9 @@ export function ghAttestationVerifier({ run, repository, signerWorkflow = `${rep
     try {
       stdout = await run('gh', ['attestation', 'verify', manifestPath, '--bundle', bundlePath, '--repo', repository,
         '--signer-workflow', signerWorkflow, '--source-digest', sourceSha, '--deny-self-hosted-runners', '--format', 'json'],
-      { timeoutMs: 120_000 });
-    } catch {
+      { timeoutMs: 120_000, cwd: path.dirname(manifestPath) });
+    } catch (error) {
+      if (error instanceof BootstrapReleaseError && error.code === 'RELEASE_TRUST_UNAVAILABLE') throw error;
       fail('RELEASE_SIGNATURE_INVALID', 'Bootstrap Release の署名を gh attestation verify で検証できない');
     }
     return parseAttestationClaims(stdout, { repository, signerWorkflow });

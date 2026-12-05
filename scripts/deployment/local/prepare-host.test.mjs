@@ -222,7 +222,7 @@ test('trusted checkout activation exchanges the complete old and new directories
   fs.mkdirSync(candidate, { recursive: true });
   fs.writeFileSync(path.join(target, 'version'), 'old');
   fs.writeFileSync(path.join(candidate, 'version'), 'new');
-  const result = bash(`activate_checkout ${JSON.stringify(candidate)} ${JSON.stringify(target)}`);
+  const result = bash(`SERVICE_ID=$(id -u) SERVICE_GID=$(id -g); activate_checkout ${JSON.stringify(candidate)} ${JSON.stringify(target)}`);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(fs.readFileSync(path.join(target, 'version'), 'utf8'), 'new');
   assert.equal(fs.readFileSync(path.join(candidate, 'version'), 'utf8'), 'old');

@@ -52,8 +52,19 @@ def atomic_exchange(left, right):
 
 
 def main():
-    if len(sys.argv) == 4 and sys.argv[1] == "--exchange":
-        atomic_exchange(sys.argv[2], sys.argv[3])
+    if len(sys.argv) == 6 and sys.argv[1] == "--exchange":
+        left, right, uid_text, gid_text = sys.argv[2:]
+        uid, gid = int(uid_text), int(gid_text)
+        if os.geteuid() == 0:
+            account = pwd.getpwnam("codexia")
+            if uid <= 0 or (account.pw_uid, account.pw_gid) != (uid, gid):
+                raise RuntimeError("checkout exchange のサービスアカウントが不正")
+            os.initgroups(account.pw_name, gid)
+            os.setgid(gid)
+            os.setuid(uid)
+        elif (os.geteuid(), os.getegid()) != (uid, gid):
+            raise RuntimeError("checkout exchange の実行主体が不正")
+        atomic_exchange(left, right)
         return
     if os.geteuid() != 0 or len(sys.argv) != 5:
         raise RuntimeError("checkout lock launcher は root prepare-host からのみ起動する")

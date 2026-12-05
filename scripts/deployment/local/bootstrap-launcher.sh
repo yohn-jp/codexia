@@ -4,9 +4,9 @@ set -euo pipefail
 
 export PATH=/usr/local/bin:/usr/bin:/bin
 cd /
-authority="$(readlink -f /opt/codexia/bootstrap-authority/current)"
+authority="$(readlink -f /opt/codexia/bootstrap-authority/current || true)"
 contract="$authority/deploy/product-contract.json"
-[[ -r "$contract" ]] || { printf 'Bootstrap の事前準備を認定checkoutから実行してください。\n' >&2; exit 2; }
+[[ -n "$authority" && -r "$contract" ]] || { printf 'Bootstrap の事前準備を認定checkoutから実行してください。\n' >&2; exit 2; }
 
 read -r expected_uid expected_gid < <(python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); print(c["serviceUid"], c["serviceGid"])' "$contract")
 [[ "$expected_uid" =~ ^[1-9][0-9]*$ && "$expected_gid" =~ ^[1-9][0-9]*$ ]] || { printf 'サービスアカウント契約が不正です。\n' >&2; exit 2; }
