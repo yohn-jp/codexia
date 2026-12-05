@@ -1,38 +1,37 @@
-# jQAssistant × StrictDoc 構造適合性スパイク
+# StrictDoc → TypeScript LCE → jQAssistant 適合性実証
 
-**状態: 実証用・非正本。** 本ディレクトリは本番検証ゲート、既存のG5やStrictDoc traceabilityを変更しない。実装への採用は別途受入が必要。
+**本番非採用の独立スパイク。** 現行のStrictDoc・LikeC4・API/CI正本、TypeScript 7およびVerify認定を変更しない。
 
-## 検証対象
+## 評価の根拠
 
-既存の `SYSTEM-DESIGN.sdoc` の「論理レイヤーと依存関係」表を唯一の設計根拠として読み、表示層の「直接SQLを行わない」、`app`、永続化層の `packages/persistence-postgres` を解釈する。既存の `REQ-DATA-001` の採用・現行状態、LikeC4の `web`・`persistence` の存在を同時に要求する。要求やLikeC4の構造を別の設定ファイルに複製しない。
+- 領域正本: docs/architecture/SYSTEM-DESIGN.sdoc の「論理レイヤーと依存関係」節。Desktop Webの表示層は直接SQLアクセスを行わず、永続化実装は packages/persistence-postgres が所有する。
+- 要求: docs/requirements/REQUIREMENT-REGISTER.sdoc の REQ-DATA-001 が ACCEPTED / CURRENT。
+- システム構成: docs/architecture/likec4/model.likec4 のweb/persistence要素。
+- 実装の観測: 公式 @jqassistant/ts-lce 1.4.4 が app/tsconfig.json のTypeScript/TSXソースを解析し、jQAssistant 2.9.1 / TypeScript Plugin 1.4.4 がNeo4jの TS:Module → DEPENDS_ON → TS グラフへ取り込む。
 
-パッケージマニフェストを**限定的な観測**として取り込み、jQAssistantのConceptで `CodexiaPolicy` / `CodexiaComponent` / `COD_DEPENDS_ON` を構築し、ConstraintでUIからPostgreSQL実装パッケージへの直接依存を検出する。違反結果にはStrictDoc UID、REQ-ID、source/target、証拠ファイルとdependencies種別を含める。制約の意味は元の表から逸脱させない。
+Scriptは規範文面からUI・DBの責務を導出する。設計文面が変わったとき自動承認せず、停止する。生成したpolicy.jsonとjQAssistant XMLは派生物であり正本ではない。
 
-`app/package.json` に依存がないことは、TypeScript import、動的ロード、間接SQLアクセスがない証拠にならない。観測完全性は常に `PARTIAL`。既存の禁止関係の全件や製品認可を検証したと主張しない。設計文書の語彙・ownerの変更を推測で追認せず、変換不能として失敗させる。
+**検証対象は「Desktop WebからPostgreSQL実装パッケージへの直接TypeScript依存の禁止」のみ。** 動的import、実行時SQL、間接的経路、認可全般をこれだけで証明するものではない。
 
-## 実行
+## 実行と受入
 
-```sh
-node --test scripts/architecture/jqassistant-spike/project.test.mjs
-node scripts/architecture/jqassistant-spike/project.mjs --root . --out /tmp/codexia-jqa-spike
-```
+ローカルの投影・LCEカバレッジテスト:
 
-jQAssistant 2.9.xのNeo4j 5同梱CLIをインストールして `jqassistant` をPATHに設定した上で、次のコマンドで実際のルールを評価する。
+    node --test scripts/architecture/jqassistant-spike/project.test.mjs
 
-```sh
-bash scripts/architecture/jqassistant-spike/run.sh
-```
+公式のLCE、jQAssistant、Neo4jを実行するエンドツーエンド受入:
 
-`run.sh` は一時ディレクトリだけにグラフDBと生成ルールを置き、`scan` → `analyze` を実行する。エラーやCLI未導入は成功として扱わない。jQAssistantスキャナがこの制約で使用する証拠は**マニフェスト**であり、TypeScript LCEではない。
+    bash scripts/architecture/jqassistant-spike/ci-acceptance.sh
 
-TypeScript 7のLCE互換性は独立した受入項目とする。公式 `@jqassistant/ts-lce@1.4.4` はTypeScript 5.xのAPIを使用し、`typescript@7`は旧Compiler APIを提供しないため、実リポジトリをLCEで走査して抽出網羅性・未解決import・ソース座標を検証するまでは、TS7の構造的適合性を認定しない。製品側TypeScript 7をダウングレードしない。
+PR専用の .github/workflows/jqassistant-spike.yml でも同じ実装を実行する。GitHub ActionsはPRの厳密なHEADを取得し、製品のpnpm依存関係はfrozen lockfileから導入し、LCEとjQAssistantを使い捨ての場所へ隔離する。
 
-## 受入・不採用条件
+判定条件:
+1. 原本のapp/tsconfig.jsonでLCEが発見した全ソースに対応するモジュールが存在し、ファイル解析例外が一つもない。
+2. 実jQAssistantのスキャン・制約評価で本来のソースが適合する。
+3. 元のTypeScriptソースとは別の使い捨てチェックアウトへ、PostgreSQL実装の実exportを参照する意図的な逸脱を注入し、LCEがその依存を抽出する。
+4. 新しいDBへ取り込み、実jQAssistantが該当する制約IDで違反を報告し、Analyzeが失敗する。
+5. 上記両系統の実測実行時間とsource SHAを記録する。
 
-- StrictDoc変更が実際の規範グラフへ反映され、規範を読めない場合はfail-closedになる。
-- 既存のLikeC4、要求登録簿を第二正本化しない。
-- 負対照（UI → persistenceパッケージ依存）をjQAssistant自身のConstraintで検出する。
-- TS7の構文・workspace importをLCEが実際に抽出できる。
-- CIクリティカルパスと取得・起動コストを実測する。
+負対照が別のCLIエラーで落ちても適合性検証は成功ではない。LCEは個別ファイルの例外を握り潰すため、ソース数と抽出モジュール数の照合を独立ゲートにする。TS LCE内部はTypeScript 5.9を使用する。製品のTypeScript 7採用を変更せず、実際のソースが解析されたことを必須とする。
 
-現時点で上のjQAssistant実機・LCE・CI性能は未確認。導入可否判断には、対応する実行証跡が必要。
+本スパイクの成果は独立した判定材料であり、G5や既存StrictDoc Traceabilityの置換・本番組込みは含まない。
