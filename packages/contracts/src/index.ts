@@ -579,30 +579,31 @@ export async function snapshotScopeRevision(reader: SnapshotReader, prefix: stri
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(entries)));
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
+function isValidChangeOperationMetadata(v: ChangeOperation): boolean {
+  return (
+    typeof v.id === 'string' &&
+    /^[A-Za-z0-9_-]{1,128}$/.test(v.id) &&
+    Number.isSafeInteger(v.generation) &&
+    v.generation >= 0 &&
+    typeof v.message === 'string' &&
+    Boolean(v.message.trim()) &&
+    v.message.length <= 1024 &&
+    Number.isSafeInteger(v.baseProjectVersion) &&
+    v.baseProjectVersion >= 0 &&
+    ['manuscript', 'structure', 'metadata', 'settings', 'migration'].includes(v.effect) &&
+    typeof v.projectId === 'string' &&
+    Boolean(v.projectId) &&
+    v.projectId.length <= 512
+  );
+}
+
+function isValidChangeOperationCollections(v: ChangeOperation): boolean {
+  return Array.isArray(v.reads) && Array.isArray(v.writes) && v.reads.length <= 512 && v.writes.length > 0 && v.writes.length <= 256;
+}
+
 function assertChangeOperationEnvelope(value: unknown): void {
   const v = value as ChangeOperation | null;
-  if (
-    !v ||
-    typeof v !== 'object' ||
-    typeof v.id !== 'string' ||
-    !/^[A-Za-z0-9_-]{1,128}$/.test(v.id) ||
-    !Number.isSafeInteger(v.generation) ||
-    v.generation < 0 ||
-    typeof v.message !== 'string' ||
-    !v.message.trim() ||
-    v.message.length > 1024 ||
-    !Number.isSafeInteger(v.baseProjectVersion) ||
-    v.baseProjectVersion < 0 ||
-    !['manuscript', 'structure', 'metadata', 'settings', 'migration'].includes(v.effect) ||
-    typeof v.projectId !== 'string' ||
-    !v.projectId ||
-    v.projectId.length > 512 ||
-    !Array.isArray(v.reads) ||
-    !Array.isArray(v.writes) ||
-    v.reads.length > 512 ||
-    !v.writes.length ||
-    v.writes.length > 256
-  ) {
+  if (!v || typeof v !== 'object' || !isValidChangeOperationMetadata(v) || !isValidChangeOperationCollections(v)) {
     throw new ContractError('Invalid change operation');
   }
 }
@@ -622,25 +623,33 @@ function assertReadScopes(operation: ChangeOperation): void {
   }
 }
 
+function assertDocumentSetShape(set: DocumentSetRevision): void {
+  if (
+    !set ||
+    typeof set !== 'object' ||
+    !['volume', 'chapter', 'scene'].includes(set.kind) ||
+    (set.kind === 'volume' ? set.parentId !== null : typeof set.parentId !== 'string' || !set.parentId) ||
+    !Array.isArray(set.documentIds) ||
+    set.documentIds.length > 1000 ||
+    set.documentIds.some(id => typeof id !== 'string' || !id)
+  ) {
+    throw new ContractError('Invalid document-set precondition');
+  }
+}
+
+function assertUniqueDocumentSetIds(documentIds: string[]): void {
+  const ids = [...documentIds].sort();
+  if (new Set(ids).size !== ids.length) throw new ContractError('Duplicate document in document-set precondition');
+}
+
 function assertReadDocumentSets(operation: ChangeOperation): void {
   if (operation.readDocumentSets !== undefined) {
     if (!Array.isArray(operation.readDocumentSets) || operation.readDocumentSets.length > 32)
       throw new ContractError('Invalid document-set preconditions');
     const sets = new Set<string>();
     for (const set of operation.readDocumentSets) {
-      if (
-        !set ||
-        typeof set !== 'object' ||
-        !['volume', 'chapter', 'scene'].includes(set.kind) ||
-        (set.kind === 'volume' ? set.parentId !== null : typeof set.parentId !== 'string' || !set.parentId) ||
-        !Array.isArray(set.documentIds) ||
-        set.documentIds.length > 1000 ||
-        set.documentIds.some(id => typeof id !== 'string' || !id)
-      ) {
-        throw new ContractError('Invalid document-set precondition');
-      }
-      const ids = [...set.documentIds].sort();
-      if (new Set(ids).size !== ids.length) throw new ContractError('Duplicate document in document-set precondition');
+      assertDocumentSetShape(set);
+      assertUniqueDocumentSetIds(set.documentIds);
       const key = JSON.stringify([set.kind, set.parentId]);
       if (sets.has(key)) throw new ContractError('Duplicate document-set precondition');
       sets.add(key);
