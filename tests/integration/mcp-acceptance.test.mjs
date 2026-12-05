@@ -1190,7 +1190,8 @@ test("[TEST-MCPV-006-007] stdio and HTTP isolate clients, revoke and expire toke
       }), `${label} ${actionId}`), "ACTION_UNAVAILABLE");
     }
     // Unknown tools fail at the protocol layer, run nothing and leave the connection usable.
-    await assert.rejects(connection.client.callTool({ name: "no.such.tool", arguments: {} }), /not found/iu, `${label} unknown tool`);
+    await assert.rejects(connection.client.callTool({ name: "no.such.tool", arguments: {} }),
+      error => error?.code === -32602 && /no\.such\.tool.*not found/iu.test(error.message), `${label} unknown tool must be JSON-RPC -32602`);
     assert.equal(errorCode(await connection.client.callTool({
       name: "invoke_action", arguments: { project_id: projectA, action_id: "no.such.action", input: {} },
     }), `${label} unknown action`), "ACTION_UNAVAILABLE");
@@ -1203,15 +1204,13 @@ test("[TEST-MCPV-006-007] stdio and HTTP isolate clients, revoke and expire toke
   const revocableStdio = await open(startStdioClient, projectA, revocable);
   success(await list(revocableStdio), "stdio before revoke");
   host.revokeToken(revocable);
-  const revoked = await list(revocableStdio).then(result => ({ result }), error => ({ error }));
-  assert.ok("error" in revoked || revoked.result.isError === true, "a revoked token must fail on the next stdio request");
+  assert.equal(errorCode(await list(revocableStdio), "revoked token over stdio"), "OAUTH_TOKEN_INACTIVE", "a revoked token is refused by introspection on the next stdio request");
   success(await list(stdioA), "unrelated stdio process after another token was revoked");
   const expiring = host.issueToken(MCP_CLIENT, "mcp:read", { ttlSeconds: 2 });
   const expiringStdio = await open(startStdioClient, projectA, expiring);
   success(await list(expiringStdio), "stdio before expiry");
   await delay(3_200);
-  const expired = await list(expiringStdio).then(result => ({ result }), error => ({ error }));
-  assert.ok("error" in expired || expired.result.isError === true, "an expired token must fail on the next stdio request");
+  assert.equal(errorCode(await list(expiringStdio), "expired token over stdio"), "OAUTH_TOKEN_INVALID", "an expired token is refused on the next stdio request");
   success(await list(stdioA), "unrelated stdio process after another token expired");
 
   // A client-side request timeout cancels the call and stops the real worker on both transports.
@@ -1223,7 +1222,9 @@ test("[TEST-MCPV-006-007] stdio and HTTP isolate clients, revoke and expire toke
     await waitUntil(() => host.runtime.status("nlp").activeJobs > 0, 20_000, `${label} timeout case never reached the real NLP worker`);
     const outcome = await Promise.race([timedOut, delay(20_000).then(() => ({ hung: true }))]);
     assert.equal("hung" in outcome, false, `${label} request timeout did not settle`);
-    assert.ok("error" in outcome, `${label} request timeout must reject`);
+    assert.ok("error" in outcome, `${label} request timeout must reject, got ${JSON.stringify(outcome.result?.structuredContent)}`);
+    assert.equal(outcome.error?.code, "REQUEST_TIMEOUT", `${label} must fail with the SDK request timeout, not a transport or internal error: ${outcome.error?.message}`);
+    assert.equal(outcome.error?.data?.timeout, 1_500, `${label} timeout must report the requested limit`);
     await waitUntil(() => host.runtime.status("nlp").activeJobs === 0, 15_000, `${label} timeout left a real worker job active`);
     success(await list(connection), `${label} after request timeout`);
   }
