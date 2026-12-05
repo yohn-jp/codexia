@@ -78,5 +78,7 @@ assert.equal(gritFixtures.status, 0, 'Biome GritQL allow/reject fixtures failed'
 // node --test exits 0 when every case is skipped, e.g. when the pinned CLI is not on PATH. A skipped or empty
 // run proves nothing about the GritQL rules, so only executed, passing cases count here.
 const summaryCount = (/** @type {string} */ name) => Number(new RegExp(`^ℹ ${name} (\\d+)$`, 'mu').exec(gritFixtures.stdout)?.[1]);
-assert.ok(summaryCount('tests') > 0 && summaryCount('pass') === summaryCount('tests') && summaryCount('skipped') === 0,
-  'Biome GritQL allow/reject fixtures must all execute and pass; skipped or missing cases are not success');
+assert.ok(
+  summaryCount('tests') > 0 && summaryCount('pass') === summaryCount('tests') && summaryCount('skipped') === 0,
+  'Biome GritQL allow/reject fixtures must all execute and pass; skipped or missing cases are not success',
+);
