@@ -32,7 +32,7 @@ export function createGitHubProofClient({ repository, repositoryId, token, reque
         : new Set(['per_page', 'page']);
     for (const [key, value] of Object.entries(parameters)) {
       if (!allowed.has(key) || (key === 'head_sha' && !/^[a-f0-9]{40}$/u.test(String(value))) ||
-          (key === 'event' && !['push', 'pull_request'].includes(value)) || (key === 'filter' && value !== 'latest') ||
+          (key === 'event' && !['push', 'pull_request', 'merge_group'].includes(value)) || (key === 'filter' && value !== 'latest') ||
           (['per_page', 'page'].includes(key) && !/^[1-9]\d*$/u.test(String(value)))) {
         throw new Error('Unexpected GitHub task proof API endpoint');
       }

@@ -179,7 +179,7 @@ MID: 02f4e31847f744f08b74fa3a09ad9770
 STATEMENT: >>>
 `/security/` は、利用者のブラウザーから GitHub REST API に認証付きでアクセスし、`main` の code scanning アラートをページ単位で取得する。
 取得したツール名、状態、位置、規則は画面で確認でき、利用者の権限で取得した内容を JSON と CSV に保存できる。
-資格情報と API の応答は利用者のブラウザーで扱う。[Code scanning export の実装](https://github.com/yohn-jp/codexia/blob/main/scripts/code-scanning-pages)
+資格情報と API の応答は利用者のブラウザーで扱う。[Code scanning export の実装](https://github.com/yohn-jp/codexia/tree/main/scripts/code-scanning-pages)
 <<<
 
 [[/SECTION]]
