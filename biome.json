@@ -141,6 +141,7 @@
         "noReactForwardRef": "error",
         "noRedeclare": "error",
         "noRedundantUseStrict": "error",
+        "noReturnAssign": "error",
         "noSelfCompare": "error",
         "noShadowRestrictedNames": "error",
         "noSkippedTests": "error",

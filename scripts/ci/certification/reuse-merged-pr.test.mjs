@@ -4,6 +4,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { createGitHubProofClient } from '../evidence/proof-client.mjs';
 import { pathToFileURL } from 'node:url';
 import { mergeCandidate, queueCandidate, assertQueuePlan, assertCandidatePlan, assertCompactNeeds, readReusableMainEvidence, selectMergedTaskReuse, verifyReusableMainProof, verifyReusableDedicatedProof, DEDICATED_PROOFS } from './reuse-merged-pr.mjs';
 import { createVerificationPlan, planDigest, validateVerificationPlan } from '../impact/plan.mjs';
@@ -444,4 +445,18 @@ test('a merge group Verify never proves the supplemental Full-model lifecycle or
     await assert.rejects(verifyReusableDedicatedProof(args), undefined, workflow);
     await assert.rejects(verifyReusableDedicatedProof({ ...args, allowQueue: true }), undefined, workflow);
   }
+});
+
+test('the production proof client lists merge group runs and still rejects unknown events', async () => {
+  const urls = [];
+  const client = createGitHubProofClient({ repository, token: 'fixture-token', request: async input => {
+    urls.push(new URL(String(input)));
+    return Response.json({ total_count: 0, workflow_runs: [] });
+  } });
+  for (const event of ['merge_group', 'pull_request', 'push']) {
+    assert.deepEqual(await client.paginate('actions/workflows/42/runs', { head_sha: sourceSha, event }, 'workflow_runs'), []);
+  }
+  assert.ok(urls.some(url => url.searchParams.get('event') === 'merge_group'));
+  await assert.rejects(client.paginate('actions/workflows/42/runs', { head_sha: sourceSha, event: 'schedule' }, 'workflow_runs'),
+    /Unexpected GitHub task proof API endpoint/u);
 });
