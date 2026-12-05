@@ -203,7 +203,7 @@ verify_s3_restore_lifecycle(){
   local candidate_key="$1" source_artifact="$2"
   local inputs="$tmp/s3-lifecycle-input" outputs="$tmp/s3-lifecycle-output"
   local drill="$fixture_home/.local/state/codexia-restore-fixture"
-  local source_sha image ledger runtime_settings archive file digest
+  local source_sha image ledger runtime_settings archive file digest receipt receipt_digest database_digest restore_receipt_digest
   local -a received
   read -r source_sha image ledger < <(node - "$evidence" "$candidate_key" <<'CANDIDATE'
 const fs = require('node:fs');
@@ -230,6 +230,14 @@ CANDIDATE
   mapfile -t received < <(find "$outputs" -mindepth 1 -maxdepth 1 -type d -name 'codexia-*' -print)
   [[ "${#received[@]}" == 1 ]]
   cmp -- "$archive/SHA256SUMS" "${received[0]}/SHA256SUMS"
+  receipt="$outputs/receipt-${archive##*/codexia-}.json"
+  [[ -f "$receipt" && ! -L "$receipt" && "$(stat -Lc '%a' -- "$receipt")" == 600 ]]
+  jq -e --arg source "$source_sha" --arg digest "$digest" --arg backup "${archive##*/codexia-}" '
+    .format == "codexia-backup-receipt/v1" and .sourceIdentity == $source and
+    .backupId == $backup and .sha256sumsSha256 == $digest and
+    (.objects | keys == ["SHA256SUMS", "database.dump.age", "manifest.age"])
+  ' "$receipt" >/dev/null
+  receipt_digest="$(sha256sum "$receipt" | cut -d ' ' -f1)"
   rootless install -d -m 0700 "$drill" "$drill/backup"
   for file in database.dump.age manifest.age SHA256SUMS; do
     sudo install -o codexia -g codexia -m 0600 "${received[0]}/$file" "$drill/backup/$file"
@@ -237,24 +245,39 @@ CANDIDATE
   sudo install -o codexia -g codexia -m 0600 "$tmp/age-identity" "$drill/identity"
   sudo install -o codexia -g codexia -m 0600 "$tmp/auth-introspection-secret" "$drill/introspection-secret"
   sudo install -o codexia -g codexia -m 0600 "$tmp/auth-secret" "$drill/auth-secret"
-  if ! rootless env CODEXIA_PUSH_STATE_DIR="$drill" "$fixture_home/.local/bin/codexia-backup" drill \
-    "$drill/backup" "$drill/identity" --approved --candidate-full-image "$image" --candidate-ledger "$ledger" \
-    --candidate-api-ready --candidate-runtime-settings "$runtime_settings" \
-    --candidate-introspection-secret-file "$drill/introspection-secret" \
-    --candidate-auth-secret-file "$drill/auth-secret" >"$tmp/s3-lifecycle-drill.log" 2>&1; then
+  rootless tee "$drill/vars.yml" >/dev/null <<YAML
+codexia_stage: restore-drill
+codexia_restore_drill_approved: true
+codexia_backup_directory: "$drill/backup"
+codexia_recovery_identity_file: "$drill/identity"
+codexia_restore_candidate_image: "$image"
+codexia_restore_candidate_ledger: "$ledger"
+codexia_restore_candidate_settings: "$runtime_settings"
+codexia_restore_candidate_introspection_secret_file: "$drill/introspection-secret"
+codexia_restore_candidate_auth_secret_file: "$drill/auth-secret"
+codexia_restore_receipt_output_file: "$drill/restore-receipt.json"
+YAML
+  if ! rootless env CODEXIA_PUSH_STATE_DIR="$drill" ANSIBLE_STRATEGY=linear \
+    ANSIBLE_LOCAL_TEMP="$drill/ansible-local" "$ANSIBLE_PLAYBOOK" -i localhost, -c local \
+    "$repo_root/deploy/ansible/site.yml" --extra-vars "@$drill/vars.yml" >"$tmp/s3-lifecycle-drill.log" 2>&1; then
     redact_log "$tmp/s3-lifecycle-drill.log" "$RUNNER_TEMP/codexia-push-app-lifecycle/s3-lifecycle-drill-bounded.log"
     echo 'S3 lifecycle candidate restore failed' >&2
     tail -30 "$RUNNER_TEMP/codexia-push-app-lifecycle/s3-lifecycle-drill-bounded.log" >&2
     return 1
   fi
-  grep -Fxq "Verified checksum manifest sha256: $digest" "$tmp/s3-lifecycle-drill.log"
-  grep -Fxq "Isolated candidate ledger verified: $ledger" "$tmp/s3-lifecycle-drill.log"
-  grep -Fxq 'Isolated candidate API readiness verified' "$tmp/s3-lifecycle-drill.log"
+  [[ "$(rootless stat -Lc '%a' -- "$drill/restore-receipt.json")" == 600 ]]
+  database_digest="$(rootless cat "$drill/restore-receipt.json" | jq -er \
+    --arg manifest "$digest" --arg image "${image##*@}" --arg ledger "$ledger" '
+    select(.format == "codexia-restore-receipt/v1" and .checksumManifestSha256 == $manifest and
+      .readyImageDigest == $image and .verifiedLedger == $ledger)
+    | .databaseLogicalSha256 | select(test("^[a-f0-9]{64}$"))
+  ')"
+  restore_receipt_digest="$(rootless sha256sum "$drill/restore-receipt.json" | cut -d ' ' -f1)"
   echo 'S3 lifecycle candidate restore and API readiness verified'
   rootless rm -r -- "$drill"
   append_observation s3_restore_lifecycle "$(node -e '
-    const [sourceSha, image, ledger, manifestSha256] = process.argv.slice(1);
+    const [sourceSha, image, ledger, manifestSha256, databaseSha256, transferReceiptSha256, restoreReceiptSha256] = process.argv.slice(1);
     console.log(JSON.stringify({sourceSha, image, ledger, manifestSha256, provider: "Silo",
-      databaseAndHistoryRecovered: true, apiReady: true, physicalIndependence: "NOT_PROVEN_BY_CI_FIXTURE"}));
-  ' "$source_sha" "$image" "$ledger" "$digest")"
+      backupFormat: "codexia-backup/v3", databaseSha256, transferReceiptSha256, restoreReceiptSha256, apiReady: true, physicalIndependence: "NOT_PROVEN_BY_CI_FIXTURE"}));
+  ' "$source_sha" "$image" "$ledger" "$digest" "$database_digest" "$receipt_digest" "$restore_receipt_digest")"
 }

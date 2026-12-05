@@ -84,19 +84,25 @@
     that:
       - "'Isolated restore verified: database fingerprint matches' in codexia_restore_drill_result.stdout_lines"
       - codexia_restore_candidate_image is not defined or 'Isolated candidate API readiness verified' in codexia_restore_drill_result.stdout_lines
+      - >-
+        codexia_restore_candidate_image is not defined or
+        ('Isolated candidate ledger verified: ' ~ codexia_restore_candidate_ledger) in codexia_restore_drill_result.stdout_lines
     fail_msg: Isolated restore verification failed; production storage was not used.
   delegate_to: localhost
   become: false
   no_log: true
-- name: Extract the restored ciphertext manifest identity
+- name: Extract the restored ciphertext manifest and database identities
   ansible.builtin.set_fact:
     codexia_restore_manifest_lines: "{{ codexia_restore_drill_result.stdout_lines | select('match', '^Verified checksum manifest sha256: [a-f0-9]{64}$') | list }}"
+    codexia_restore_database_lines: "{{ codexia_restore_drill_result.stdout_lines | select('match', '^Verified database logical sha256: [a-f0-9]{64}$') | list }}"
   delegate_to: localhost
   become: false
   no_log: true
 - name: Reject missing or ambiguous restore evidence
   ansible.builtin.assert:
-    that: codexia_restore_manifest_lines | length == 1
+    that:
+      - codexia_restore_manifest_lines | length == 1
+      - codexia_restore_database_lines | length == 1
   delegate_to: localhost
   become: false
 - name: Validate the explicitly selected private receipt output path
@@ -127,7 +133,8 @@
   ansible.builtin.copy:
     dest: "{{ codexia_restore_receipt_output_file }}"
     content: >-
-      {{ {'format': 'codexia-restore-receipt/v1', 'checksumManifestSha256': (codexia_restore_manifest_lines[0].split(' ') | last)}
+      {{ {'format': 'codexia-restore-receipt/v1', 'checksumManifestSha256': (codexia_restore_manifest_lines[0].split(' ') | last),
+           'databaseLogicalSha256': (codexia_restore_database_lines[0].split(' ') | last)}
          | combine({'readyImageDigest': (codexia_restore_candidate_image.split('@') | last),
                     'verifiedLedger': codexia_restore_candidate_ledger} if codexia_restore_candidate_image is defined else {})
          | to_json }}
