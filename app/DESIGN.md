@@ -99,7 +99,6 @@ Desktop Reactの静的スタイルの構造と所有権。例外は下記と「�
 
 **限定的な残存負債**（構造移行で解消せず、期限付きで追跡する。恒久的な例外にしない）:
 
-- `workspace/Workspace.css.ts`の通常操作ボタン（preset・save・move）: 既存の見た目を保つため共通`Button`へ未統合。[#1130](https://github.com/yohn-jp/codexia/issues/1130) で統合する。
 - 文字サイズ・余白・角丸の共有値は未整理で、semantic token化済みなのは色・影・Shell面。
 
 **共通規則**:

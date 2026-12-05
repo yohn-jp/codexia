@@ -9,7 +9,7 @@ import { importObservedResources } from './tofu.mjs';
 // A real child process under the real host lock: a stand-in `tofu` keeps its "State" in the working directory so the
 // import transaction's own checks (State readable, id-bound imports, State matching the observation) are exercised.
 const approvedTarget = { accountId: 'acc', zoneId: 'zone' };
-const fakeTofu = `#!/usr/bin/env node
+const fakeTofu = `#!${process.execPath}
 const fs = require('node:fs');
 const file = process.cwd() + '/fake-state.json';
 const args = process.argv.slice(2);

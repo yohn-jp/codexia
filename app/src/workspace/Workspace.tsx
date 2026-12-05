@@ -15,6 +15,7 @@ import {
 } from 'react';
 import { Group, type GroupImperativeHandle, Panel, Separator } from 'react-resizable-panels';
 import type { UiMode } from '../application/navigation';
+import { Button } from '../ui/Button';
 import type { WorkspaceCommands, WorkspacePanel, WorkspacePanelRequest } from './contracts';
 import type { FloatingPanelLayout } from './floating';
 import {
@@ -873,8 +874,10 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
     <div className={`${styles.toolbar} st-workspace-toolbar`} role="toolbar" aria-label="ワークスペース配置">
       <div className={`${styles.presets} st-workspace-presets`}>
         <span className={`${styles.presetLabel} st-workspace-preset-label`}>作業面</span>
-        <button
+        <Button
           type="button"
+          tone="ghost"
+          size="control"
           className={styles.presetButton}
           aria-label="執筆"
           aria-pressed={layout.preset === 'writing'}
@@ -882,9 +885,11 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           disabled={changing}
         >
           執筆
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
+          tone="ghost"
+          size="control"
           className={styles.presetButton}
           aria-label="調査"
           aria-pressed={layout.preset === 'research'}
@@ -892,9 +897,11 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           disabled={changing}
         >
           調査
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
+          tone="ghost"
+          size="control"
           className={styles.presetButton}
           aria-label="レビュー"
           aria-pressed={layout.preset === 'review'}
@@ -902,7 +909,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           disabled={changing}
         >
           レビュー
-        </button>
+        </Button>
       </div>
       <details
         className={`${styles.panelMenu} st-workspace-panel-menu`}
@@ -956,9 +963,17 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           })}
         </div>
       </details>
-      <button className={`${styles.saveButton} st-workspace-save`} type="button" aria-label="配置を保存" onClick={save} disabled={changing}>
+      <Button
+        tone="quietMuted"
+        size="control"
+        className={`${styles.saveButton} st-workspace-save`}
+        type="button"
+        aria-label="配置を保存"
+        onClick={save}
+        disabled={changing}
+      >
         配置を保存
-      </button>
+      </Button>
     </div>
   );
   const layoutMoveMenu = (
@@ -1020,7 +1035,9 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
             <option value="bottom">下</option>
           </select>
         </label>
-        <button
+        <Button
+          tone="primary"
+          size="control"
           className={styles.moveButton}
           type="button"
           aria-label="パネルを移動"
@@ -1028,7 +1045,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           onClick={() => movePanel(moveSource, moveTarget, placement)}
         >
           移動
-        </button>
+        </Button>
       </div>
     </details>
   );
