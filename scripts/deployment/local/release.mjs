@@ -259,7 +259,7 @@ async function fetchWithRedirects(fetchImpl, initialUrl, options, hosts, label) 
     let response;
     try { response = await fetchImpl(url, { ...options, redirect: 'manual' }); }
     catch { fail('RELEASE_UNAVAILABLE', `${label} を公開 GitHub から取得できない`); }
-    const finalUrl = safeHttpsUrl(response.url || url, hosts);
+    const finalUrl = safeHttpsUrl(response.url || url, hosts, { allowSignedRedirectQuery: hop > 0 });
     if (finalUrl.href !== url.href) fail('RELEASE_FILE_INVALID', `${label} の HTTP client が未検証 redirect を追跡した`);
     if (![301, 302, 303, 307, 308].includes(response.status)) return { response, url };
     const location = response.headers.get('location');

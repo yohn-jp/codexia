@@ -25,8 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 ENTRY = ROOT / "scripts/deployment/local/pty-fixture.mjs"
 BASE = [
-    "plan", "--release-dir", "/unused", "--repository", "yohn-jp/codexia",
-    "--repository-id", "1450072993", "--owner-id", "405", "--public-origin",
+    "plan", "--release-dir", "/unused", "--public-origin",
     "https://example.test", "--management-hostname", "ssh.example.test",
 ]
 
@@ -145,7 +144,8 @@ def run_smoke():
         assert result["status"] == 0 and "経路: R4 基盤準備" in result["text"], f"{cols}-column plan failed"
         assert result["picker_sent"] and "後始末: VERIFIED" in result["text"]
         assert "[?25h" in result["text"], f"cursor was not made visible again at {cols} columns"
-        results.append(f"PTY width={cols}: pass; cursor restored={result['termios_restored']}")
+        assert result["termios_restored"], "terminal mode changed after selection"
+        results.append(f"PTY width={cols}: pass; cursor and terminal mode restored")
 
     resized = pty_run(BASE, cols=80, action="resize")
     assert resized["status"] == 0 and resized["resize_done"] and "経路: R4 基盤準備" in resized["text"]
@@ -226,7 +226,7 @@ def run_ssh_smoke():
         signal_record = tmp / "fixture-signal.txt"
         sshd_config = tmp / "sshd_config"
         sshd_log = tmp / "sshd.log"
-        control_socket = tmp / "ssh-control.sock"
+        known_hosts = tmp / "known_hosts"
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(host_key)], check=True)
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(client_key)], check=True)
         authorized_keys.write_text((tmp / "client_key.pub").read_text(), encoding="utf-8")
@@ -234,6 +234,7 @@ def run_ssh_smoke():
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
+        known_hosts.write_text(f"[127.0.0.1]:{port} " + (tmp / "host_key.pub").read_text(), encoding="utf-8")
         user = os.environ.get("USER") or Path.home().name
         sshd_config.write_text("\n".join([
             f"Port {port}", "ListenAddress 127.0.0.1", "AddressFamily inet", f"HostKey {host_key}",
@@ -259,9 +260,9 @@ def run_ssh_smoke():
             remote = ["env", "CODEXIA_PTY_FIXTURE=1", f"CODEXIA_PTY_FIXTURE_RECEIPT={receipt}", "TERM=xterm-256color",
                       f"CODEXIA_PTY_FIXTURE_SIGNAL={signal_record}",
                       shutil.which("node"), str(ENTRY), *BASE]
-            command = "cd " + shlex.quote(str(ROOT)) + " && " + " ".join(map(shlex.quote, remote))
-            ssh_args = ["ssh", "-M", "-S", str(control_socket), "-tt", "-i", str(client_key), "-p", str(port), "-o", "BatchMode=yes", "-o", "LogLevel=ERROR",
-                        "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", f"{user}@127.0.0.1", command]
+            command = "cd " + shlex.quote(str(ROOT)) + " && exec " + " ".join(map(shlex.quote, remote))
+            ssh_args = ["ssh", "-tt", "-i", str(client_key), "-p", str(port), "-o", "BatchMode=yes", "-o", "LogLevel=ERROR",
+                        "-o", "StrictHostKeyChecking=yes", "-o", f"UserKnownHostsFile={known_hosts}", f"{user}@127.0.0.1", command]
             pid, fd = pty.fork()
             if pid == 0:
                 env = os.environ.copy()
@@ -288,9 +289,8 @@ def run_ssh_smoke():
                     output.extend(chunk)
                     clear = re.sub(rb"\x1b\[[0-?]*[ -/]*[@-~]", b"", output)
                     if not disconnected and b"to navigate" in clear:
-                        # Request an orderly SSH ControlMaster exit while the remote CLI waits in a safe selector.
-                        subprocess.run(["ssh", "-S", str(control_socket), "-O", "exit", f"{user}@127.0.0.1"],
-                                       capture_output=True, timeout=2, check=False)
+                        # Close the actual client connection while the remote waits in a safe selector.
+                        os.kill(pid, signal.SIGTERM)
                         disconnected = True
                 waited, raw_status = os.waitpid(pid, os.WNOHANG)
                 if waited:
