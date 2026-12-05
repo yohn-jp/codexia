@@ -22,7 +22,7 @@ test('Gitleaks scope and SARIF upload are bound to the same verified PR interval
   assert.match(scan.run, /--network none/u);
   assert.match(scan.run, /--report-format sarif/u);
   assert.ok(gitleaks.steps.some(step => step.with?.category === 'gitleaks-history'), 'Keep Code scanning category');
-  assert.deepEqual(Object.keys(workflow.on).toSorted(), ['pull_request', 'push'].toSorted());
+  assert.deepEqual(Object.keys(workflow.on).toSorted(), ['merge_group', 'pull_request', 'push'].toSorted());
 });
 
 test('Gitleaks PR scope includes renamed and prior committed secret additions; main scans all history', () => {
@@ -52,14 +52,15 @@ test('Gitleaks PR scope includes renamed and prior committed secret additions; m
     git('add', '.');
     git('commit', '-qm', 'record merge result');
     const head = git('rev-parse', 'HEAD');
-    const invoke = (event, prBase, prHead) => {
+    const invoke = (event, prBase, prHead, group = {}) => {
       const output = path.join(root, 'scope-output');
       writeFileSync(output, '');
       const result = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', scope.run], {
         cwd: root,
         encoding: 'utf8',
         env: { ...process.env, GITHUB_EVENT_NAME: event, PR_BASE_SHA: prBase,
-          PR_HEAD_SHA: prHead, GITHUB_OUTPUT: output },
+          PR_HEAD_SHA: prHead, GITHUB_OUTPUT: output,
+          MG_BASE_SHA: group.base ?? '', MG_HEAD_SHA: group.head ?? '', GITHUB_SHA: group.sha ?? '' },
       });
       return { result, line: readFileSync(output, 'utf8').trim() };
     };
@@ -77,6 +78,20 @@ test('Gitleaks PR scope includes renamed and prior committed secret additions; m
     assert.notEqual(invoke('pull_request', base, 'badsha').result.status, 0);
     assert.notEqual(invoke('pull_request', 'f'.repeat(40), head).result.status, 0);
     assert.notEqual(invoke('pull_request', base, base).result.status, 0);
+    // Merge Queue: exact group interval at the checked-out group head.
+    const queue = invoke('merge_group', '', '', { base, head, sha: head });
+    assert.equal(queue.result.status, 0, queue.result.stderr);
+    assert.ok(queue.line.endsWith(`${base}..${head}`));
+    const queuePatch = git('log', '-p', '-U0', ...queue.line.slice('log_opts='.length).split(' '));
+    assert.match(queuePatch, /synthetic-scope-marker/u);
+    assert.match(queuePatch, /synthetic-merge-result-marker/u);
+    for (const bad of [
+      { base: '', head, sha: head }, { base, head: '', sha: head }, { base, head, sha: '' },
+      { base, head, sha: base }, { base: 'f'.repeat(40), head, sha: head }, { base: head, head, sha: head },
+      { base: 'badsha', head, sha: head },
+    ]) assert.notEqual(invoke('merge_group', '', '', bad).result.status, 0, JSON.stringify(bad));
+    // PR-only fields never satisfy a merge group.
+    assert.notEqual(invoke('merge_group', base, head).result.status, 0);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

@@ -41,7 +41,7 @@ export function selectScanAdmission(files, event = 'pull_request') {
   if (event !== 'pull_request' || !Array.isArray(files) ||
       files.some(f => typeof f !== 'string' || !f || f.startsWith('/') ||
         f.includes('\\') || f.split('/').includes('..'))) {
-    return { codeql: true, trivy: true, reason: 'main, scheduled, invalid or unavailable PR diff' };
+    return { codeql: true, trivy: true, reason: 'main, merge group, scheduled, invalid or unavailable PR diff' };
   }
   return {
     codeql: files.some(codeqlInput),
@@ -59,8 +59,23 @@ export function exactPullRequestFiles({ base, head, checkoutSha, runGit = (...ar
   return runGit('diff', '--name-only', '--no-renames', '-z', base, checkoutSha).split('\0').filter(Boolean);
 }
 
+/** Merge Queue candidates are verified at their generated group head; reject anything else. */
+export function assertMergeGroupIdentity({ base, head, checkoutSha }) {
+  if (![base, head, checkoutSha].every(s => sha.test(s ?? '')) || head !== checkoutSha || base === head) {
+    throw new Error('Missing or inconsistent merge group identity');
+  }
+}
+
 export function main() {
   const event = process.env.GITHUB_EVENT_NAME;
+  if (event === 'merge_group') {
+    // Full scan of the exact group head; never skip on missing PR-only fields.
+    assertMergeGroupIdentity({
+      base: process.env.CODEXIA_MERGE_GROUP_BASE_SHA,
+      head: process.env.CODEXIA_MERGE_GROUP_HEAD_SHA,
+      checkoutSha: process.env.GITHUB_SHA,
+    });
+  }
   let files = null;
   if (event === 'pull_request') {
     try {

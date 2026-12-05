@@ -35,3 +35,19 @@ test('merge readiness rejects a PR whose base changes during observation', () =>
   }), false);
   assert.equal(isMergeObservationCurrent({ initialPr: pr, currentPr: pr, mainSha, currentMainSha: 'd'.repeat(40) }), false);
 });
+
+test('queue mode drops only the main-base requirement; direct merge keeps it', () => {
+  const stale = { ...input, mergeBase: 'c'.repeat(40) };
+  assert.equal(assessMergeReadiness(stale).status, 'not-ready');
+  assert.equal(assessMergeReadiness({ ...stale, queue: true }).status, 'queue-candidate');
+  // The exact-head Verify, repository, state and inventory obligations remain.
+  assert.equal(assessMergeReadiness({ ...stale, queue: true, runs: [{ ...run, conclusion: 'failure' }] }).status, 'not-ready');
+  assert.equal(assessMergeReadiness({ ...stale, queue: true, runs: [run, run] }).status, 'not-ready');
+  assert.equal(assessMergeReadiness({ ...stale, queue: true, runs: [] }).status, 'not-ready');
+  assert.equal(assessMergeReadiness({ ...stale, queue: true, pr: { ...pr, state: 'closed' } }).status, 'not-ready');
+  assert.equal(assessMergeReadiness({ ...stale, queue: true, pr: { ...pr, base: { ...pr.base, ref: 'release' } } }).status, 'not-ready');
+  const moved = { initialPr: pr, currentPr: { ...pr, base: { ...pr.base, sha: 'c'.repeat(40) } }, mainSha, currentMainSha: 'd'.repeat(40) };
+  assert.equal(isMergeObservationCurrent(moved), false);
+  assert.equal(isMergeObservationCurrent({ ...moved, queue: true }), true);
+  assert.equal(isMergeObservationCurrent({ ...moved, queue: true, currentPr: { ...pr, head: { ...pr.head, sha: 'e'.repeat(40) } } }), false);
+});

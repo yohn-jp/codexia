@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createServer as createNodeServer } from "node:http";
+import { createServer as createNodeServer, request as httpRequest } from "node:http";
 import { spawn } from "node:child_process";
 import test from "node:test";
 
@@ -37,11 +37,12 @@ const FIXTURE_RESOURCE = "https://mcp-acceptance.codexia.test/api";
 const FIXTURE_SUBJECT = "owner";
 const IOS_CLIENT = "acceptance-ios";
 const MCP_CLIENT = "acceptance-mcp";
+const OTHER_MCP_CLIENT = "acceptance-mcp-other";
 
 function createOpaqueRequests() {
   const claims = new Map();
   return {
-    issue(clientId, scope, { expired = false } = {}) {
+    issue(clientId, scope, { expired = false, ttlSeconds = 300 } = {}) {
       const token = randomUUID();
       claims.set(token, {
         active: true,
@@ -49,7 +50,7 @@ function createOpaqueRequests() {
         aud: FIXTURE_RESOURCE,
         sub: FIXTURE_SUBJECT,
         client_id: clientId,
-        exp: Math.floor(Date.now() / 1000) + (expired ? -30 : 300),
+        exp: Math.floor(Date.now() / 1000) + (expired ? -30 : ttlSeconds),
         scope,
         token_type: "Bearer",
       });
@@ -60,7 +61,7 @@ function createOpaqueRequests() {
   };
 }
 
-function clientAdmission(projectIds, introspectAccessToken) {
+function clientAdmission(projectIds, introspectAccessToken, otherClientProjectIds = []) {
   const verifier = {
     issuer: FIXTURE_ISSUER, audience: FIXTURE_RESOURCE, ownerSubject: FIXTURE_SUBJECT,
     introspectAccessToken,
@@ -68,7 +69,15 @@ function clientAdmission(projectIds, introspectAccessToken) {
   return {
     betterAuth: { issuer: FIXTURE_ISSUER, audience: FIXTURE_RESOURCE },
     oauthOwner: { ...verifier, requiredScopes: ["codexia:api"], allowedClientIds: [IOS_CLIENT] },
-    oauthMcp: { ...verifier, allowedClientIds: [MCP_CLIENT], ownerClientIds: [IOS_CLIENT], projectIdsByClient: { [MCP_CLIENT]: projectIds } },
+    oauthMcp: {
+      ...verifier,
+      allowedClientIds: otherClientProjectIds.length > 0 ? [MCP_CLIENT, OTHER_MCP_CLIENT] : [MCP_CLIENT],
+      ownerClientIds: [IOS_CLIENT],
+      projectIdsByClient: {
+        [MCP_CLIENT]: projectIds,
+        ...(otherClientProjectIds.length > 0 ? { [OTHER_MCP_CLIENT]: otherClientProjectIds } : {}),
+      },
+    },
   };
 }
 
@@ -101,7 +110,7 @@ async function runtimeOptions(cacheDirectory, usageDirectory) {
   });
 }
 
-async function startAdmissionHost({ cacheDirectory, usageDirectory, assignedProjects }) {
+async function startAdmissionHost({ cacheDirectory, usageDirectory, assignedProjects, otherClientProjects = [] }) {
   const databaseUrl = DATABASE_URL;
   await migratePostgresDatabase(databaseUrl);
   const persistence = createPostgresPersistence(databaseUrl);
@@ -112,13 +121,15 @@ async function startAdmissionHost({ cacheDirectory, usageDirectory, assignedProj
     await Promise.all(assignedProjects.slice(offset, offset + 20).map(project => persistence.transaction(tx => tx.createProject(project))));
   }
   const tokens = createOpaqueRequests();
-  const admission = clientAdmission(assignedProjects.map(project => project.id), tokens.introspect);
+  for (const project of otherClientProjects) await persistence.transaction(tx => tx.createProject(project));
+  const admission = clientAdmission(assignedProjects.map(project => project.id), tokens.introspect, otherClientProjects.map(project => project.id));
   const credentials = {
     owner: tokens.issue(IOS_CLIENT, "codexia:api"),
     mcp: tokens.issue(MCP_CLIENT, "mcp:read mcp:compute mcp:propose"),
     reader: tokens.issue(MCP_CLIENT, "mcp:read"),
     expired: tokens.issue(MCP_CLIENT, "mcp:read", { expired: true }),
     revocable: tokens.issue(MCP_CLIENT, "mcp:read"),
+    other: tokens.issue(OTHER_MCP_CLIENT, "mcp:read mcp:compute mcp:propose"),
   };
   const hostDatabase = createHostDatabasePool(databaseUrl);
   const server = createServer({
@@ -136,6 +147,7 @@ async function startAdmissionHost({ cacheDirectory, usageDirectory, assignedProj
   return {
     base: `http://127.0.0.1:${address.port}`, runtime, store, credentials,
     revokeToken: tokens.revoke,
+    issueToken: tokens.issue,
     close() {
       closePromise ??= new Promise((resolveClose, rejectClose) => {
         server.close(async (error) => {
@@ -959,4 +971,152 @@ test("[TEST-MCP-CORE-001-001] stdio and Streamable HTTP enforce external Assista
   assert.equal(proposal.data.changeSet.provenance.details.origin, "external-agent");
   assert.deepEqual(proposal.data.changeSet.operations.map(({ type }) => type), ["document.create"]);
   assert.equal(providerProbe.callCount(), 0, "MCP dispatch and direct bearer paths must not call the configured model provider");
+});
+
+function rawMcpRequest(host, { path, headers = {}, body, method = "POST" }) {
+  const target = new URL(path, host.base);
+  return new Promise((resolveRequest, rejectRequest) => {
+    const request = httpRequest({
+      host: target.hostname, port: target.port, path: `${target.pathname}${target.search}`, method,
+      headers: { ...headers, ...(body === undefined ? {} : { "Content-Length": Buffer.byteLength(body) }) },
+    }, (response) => {
+      const chunks = [];
+      response.on("data", (chunk) => chunks.push(chunk));
+      response.once("end", () => {
+        const text = Buffer.concat(chunks).toString("utf8");
+        let json;
+        try { json = JSON.parse(text); } catch { json = undefined; }
+        resolveRequest({ status: response.statusCode, headers: response.headers, text, json });
+      });
+    });
+    request.once("error", rejectRequest);
+    request.end(body);
+  });
+}
+
+test("[TEST-MCPV-006-006] MCP keeps concurrent requests, clients, principals and effects isolated on real Core and PostgreSQL", {
+  timeout: 120_000,
+}, async (t) => {
+  const rootDir = await mkdtemp(resolve(tmpdir(), "codexia-mcp-isolation-"));
+  const projectA = randomUUID();
+  const projectB = randomUUID();
+  const projectC = randomUUID();
+  const persistence = createPostgresPersistence(DATABASE_URL);
+  const connections = [];
+  const host = await startAdmissionHost({
+    cacheDirectory: resolve(rootDir, "module-cache"), usageDirectory: resolve(rootDir, "host-history"),
+    assignedProjects: [{ id: projectA, title: "Isolation A" }, { id: projectB, title: "Isolation B" }],
+    otherClientProjects: [{ id: projectC, title: "Isolation C" }],
+  });
+  t.after(async () => {
+    for (const connection of connections) await closeMcpClient(connection);
+    await host.close().catch(() => undefined);
+    await persistence.close();
+    await rm(rootDir, { recursive: true, force: true });
+  });
+  const connect = async (projectId, token) => {
+    const connection = await startHttpClient(host, projectId, token);
+    connections.push(connection);
+    return connection;
+  };
+
+  const nodeIds = { [projectA]: randomUUID(), [projectB]: randomUUID(), [projectC]: randomUUID() };
+  await persistence.transaction(async (tx) => {
+    for (const [projectId, id] of Object.entries(nodeIds)) {
+      await tx.saveKnowledgeNode({ projectId, id, type: "person", name: `Isolation ${id}`, attributes: {}, status: "confirmed", expectedVersion: null });
+    }
+  });
+  const changeSetCount = async (projectId) => (await persistence.read(reader => reader.listChangeSets(projectId))).length;
+  const assertNoEffects = async (label) => {
+    for (const projectId of [projectA, projectB, projectC]) assert.equal(await changeSetCount(projectId), 0, `${label} created a ChangeSet in ${projectId}`);
+  };
+
+  // Independent clients on different projects and OAuth clients, interleaved on one host.
+  const clientA = await connect(projectA, host.credentials.mcp);
+  const clientB = await connect(projectB, host.credentials.mcp);
+  const clientC = await connect(projectC, host.credentials.other);
+  const targets = [[clientA, projectA], [clientB, projectB], [clientC, projectC]];
+  const interleaved = await Promise.all(Array.from({ length: 36 }, (_, index) => {
+    const [connection, projectId] = targets[index % targets.length];
+    return connection.client.callTool({ name: "knowledge.nodes.list", arguments: { limit: 20 } })
+      .then(result => ({ projectId, result }));
+  }));
+  for (const { projectId, result } of interleaved) {
+    const listed = success(result, "interleaved nodes list");
+    assert.equal(listed.snapshot.projectId, projectId, "an interleaved request must keep its own project snapshot");
+    assert.deepEqual(listed.data.map(node => node.id), [nodeIds[projectId]], "an interleaved request must not see another project's nodes");
+  }
+
+  // Principal and client boundaries are enforced per request, before any tool runs.
+  const initialize = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" });
+  const jsonHeaders = token => ({
+    Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json, text/event-stream",
+  });
+  const mcpPath = projectId => `/mcp?projectId=${projectId}`;
+  const send = (projectId, token, extra = {}, body = initialize, method = "POST") =>
+    rawMcpRequest(host, { path: mcpPath(projectId), headers: { ...jsonHeaders(token), ...extra }, body, method });
+  const denied = async (label, response, status, code) => {
+    assert.equal(response.status, status, `${label}: expected HTTP ${status}, got ${response.status} ${response.text.slice(0, 200)}`);
+    if (code) assert.equal(response.json?.code, code, `${label}: expected ${code}`);
+  };
+  await denied("other client on an assignment it does not hold", await send(projectA, host.credentials.other), 404, "PROJECT_NOT_FOUND");
+  await denied("MCP client on another client's assignment", await send(projectC, host.credentials.mcp), 404, "PROJECT_NOT_FOUND");
+  await denied("author principal on the MCP boundary", await send(projectA, host.credentials.owner), 403, "OAUTH_MCP_CLIENT_NOT_ALLOWED");
+  await denied("anonymous request", await rawMcpRequest(host, { path: mcpPath(projectA), headers: { "Content-Type": "application/json" }, body: initialize }), 401);
+
+  // Host, Origin and malformed protocol input are rejected without reaching a tool.
+  const callBody = JSON.stringify({
+    jsonrpc: "2.0", id: 2, method: "tools/call",
+    params: { name: "knowledge.propose", arguments: {
+      project_version: 1, idempotency_key: "must-not-run",
+      operations: [{ type: "knowledge.node.save", command: { projectId: projectA, id: randomUUID(), type: "person", name: "Must not exist", attributes: {}, status: "proposed", expectedVersion: null } }],
+    } },
+  });
+  await denied("spoofed Host", await send(projectA, host.credentials.mcp, { Host: "attacker.example" }, callBody), 403, "MCP_HOST_DENIED");
+  await denied("foreign Origin", await send(projectA, host.credentials.mcp, { Origin: "https://attacker.example" }, callBody), 403, "CORS_ORIGIN_DENIED");
+  await denied("unsupported protocol version", await send(projectA, host.credentials.mcp, { "MCP-Protocol-Version": "1999-01-01" }, callBody), 400);
+  await denied("malformed JSON-RPC body", await send(projectA, host.credentials.mcp, {}, "{not json"), 400);
+  await denied("non-JSON content type", await send(projectA, host.credentials.mcp, { "Content-Type": "text/plain" }, callBody), 415, "JSON_REQUIRED");
+  await denied("GET on the stateless endpoint", await send(projectA, host.credentials.mcp, {}, undefined, "GET"), 405);
+  await assertNoEffects("rejected transport input");
+
+  // A replayed or guessed session identifier grants no state and returns none.
+  const replayed = await send(projectA, host.credentials.mcp, { "Mcp-Session-Id": randomUUID() });
+  assert.equal(replayed.status, 200);
+  assert.equal(replayed.headers["mcp-session-id"], undefined, "the endpoint must remain stateless");
+
+  // Scope narrowing after a refresh-like replacement and independent revocation.
+  const narrowed = host.issueToken(MCP_CLIENT, "mcp:read");
+  const narrowedClient = await connect(projectA, narrowed);
+  success(await narrowedClient.client.callTool({ name: "knowledge.nodes.list", arguments: { limit: 20 } }), "narrowed read grant");
+  const readOnlyProposal = await narrowedClient.client.callTool({
+    name: "knowledge.propose", arguments: JSON.parse(callBody).params.arguments,
+  });
+  assert.equal(readOnlyProposal.isError, true, "a read-only grant must not propose");
+  await assertNoEffects("read-only scope");
+  host.revokeToken(host.credentials.mcp);
+  await assert.rejects(clientA.client.listTools(undefined, { cacheMode: "bypass" }), undefined, "a revoked token fails on its next request");
+  await assert.rejects(clientB.client.listTools(undefined, { cacheMode: "bypass" }), undefined, "revocation applies to every request of that token");
+  success(await clientC.client.callTool({ name: "knowledge.nodes.list", arguments: { limit: 20 } }), "other client after revoking one token");
+  success(await narrowedClient.client.callTool({ name: "knowledge.nodes.list", arguments: { limit: 20 } }), "narrowed token after revoking its predecessor");
+
+  // Effects stay with the project and client that made the proposal.
+  const proposal = success(await clientC.client.callTool({
+    name: "knowledge.propose", arguments: {
+      project_version: (await persistence.read(reader => reader.getProject(projectC))).version,
+      idempotency_key: "isolated-effect",
+      operations: [{ type: "knowledge.node.save", command: { projectId: projectC, id: randomUUID(), type: "person", name: "Client C proposal", attributes: {}, status: "proposed", expectedVersion: null } }],
+    },
+  }), "client C proposal");
+  assert.equal(proposal.data.changeSet.status, "proposed");
+  assert.equal(await changeSetCount(projectC), 1);
+  assert.equal(await changeSetCount(projectA), 0);
+  assert.equal(await changeSetCount(projectB), 0);
+
+  // Protocol rejection before and after the token expiry instant.
+  const expiring = host.issueToken(MCP_CLIENT, "mcp:read", { ttlSeconds: 2 });
+  const beforeExpiry = await send(projectA, expiring);
+  assert.equal(beforeExpiry.status, 200, "a token before expiry is admitted");
+  await delay(3_200);
+  await denied("token after expiry", await send(projectA, expiring), 401, "OAUTH_TOKEN_INVALID");
 });
