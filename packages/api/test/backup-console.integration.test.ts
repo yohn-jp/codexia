@@ -502,13 +502,22 @@ raise SystemExit(75)
   const readinessReceipt = {
     format: 'codexia-restore-receipt/v1',
     checksumManifestSha256: 'c'.repeat(64),
+    databaseLogicalSha256: 'f'.repeat(64),
     readyImageDigest: `sha256:${'e'.repeat(64)}`,
     verifiedLedger: `sha256:${'d'.repeat(64)}`,
   };
   await writeFile(restoreReceipt, JSON.stringify(readinessReceipt));
   await assert.rejects(control.recordRestore(runReceipt.runId, restoreReceipt), /different backup source image/u);
-  await writeFile(restoreReceipt, JSON.stringify({ ...readinessReceipt, readyImageDigest: `sha256:${'b'.repeat(64)}` }));
+  const validReceipt = { ...readinessReceipt, readyImageDigest: `sha256:${'b'.repeat(64)}` };
+  await writeFile(restoreReceipt, JSON.stringify({ ...validReceipt, databaseLogicalSha256: 'not-a-digest' }));
+  await assert.rejects(control.recordRestore(runReceipt.runId, restoreReceipt), { name: 'ZodError' });
+  await writeFile(restoreReceipt, JSON.stringify(validReceipt));
   await control.recordRestore(runReceipt.runId, restoreReceipt);
+  await control.recordRestore(runReceipt.runId, restoreReceipt);
+  const restoreRows = await workerPool.query('SELECT api_ready FROM codexia_backup.restore_drills WHERE run_id = $1 ORDER BY api_ready', [
+    runReceipt.runId,
+  ]);
+  assert.deepEqual(restoreRows.rows, [{ api_ready: false }, { api_ready: true }]);
   assert.equal((await (await get('/recovery')).json()).status, 'DRILL_PASSED');
 
   await fixture.expireOwnerFreshProof();
