@@ -938,8 +938,26 @@ test('Desktop preserves the saved Japanese manuscript through reading, editing a
   await expectMarkdown(page, text);
 });
 
-async function readerParagraphVisible(page: Page, needle: string): Promise<boolean> {
-  return page.getByRole('region', { name: '原稿の閲覧' }).locator('.ruby-line', { hasText: needle }).first().isVisible();
+/** True when the paragraph intersects the viewport and is the topmost element at its centre, so no ancestor clips or covers it. */
+async function readerParagraphReadable(page: Page, needle: string): Promise<boolean> {
+  return page
+    .getByRole('region', { name: '原稿の閲覧' })
+    .locator('.ruby-line', { hasText: needle })
+    .first()
+    .evaluate(element => {
+      const rect = element.getBoundingClientRect();
+      const x = Math.min(Math.max(rect.left + rect.width / 2, 0), window.innerWidth - 1);
+      const y = Math.min(Math.max(rect.top + rect.height / 2, 0), window.innerHeight - 1);
+      const intersects =
+        rect.width > 0 &&
+        rect.height > 0 &&
+        rect.right > 0 &&
+        rect.left < window.innerWidth &&
+        rect.bottom > 0 &&
+        rect.top < window.innerHeight;
+      const top = document.elementFromPoint(x, y);
+      return intersects && top !== null && element.contains(top);
+    });
 }
 
 preparedAuthorTest(
@@ -977,11 +995,29 @@ preparedAuthorTest(
         const lines = reader.locator('.ruby-line');
         await expect(lines).toHaveCount(130);
         await lines.first().scrollIntoViewIfNeeded();
-        await expect.poll(() => readerParagraphVisible(page, '第1段落')).toBe(true);
+        await expect.poll(() => readerParagraphReadable(page, '第1段落')).toBe(true);
         await lines.last().scrollIntoViewIfNeeded();
-        await expect.poll(() => readerParagraphVisible(page, '第130段落')).toBe(true);
-        if (width >= 760 && direction === 'horizontal') {
-          expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+        await expect.poll(() => readerParagraphReadable(page, '第130段落')).toBe(true);
+        if (direction === 'horizontal') {
+          // The reading region itself must not overflow or be clipped sideways. The page-wide width is not asserted:
+          // the multi-panel Desktop workbench and vertical writing keep their canonical horizontal scroll.
+          const fit = await reader.evaluate(element => {
+            const rect = element.getBoundingClientRect();
+            return {
+              overflow: element.scrollWidth - element.clientWidth,
+              left: rect.left,
+              right: rect.right,
+              viewport: window.innerWidth,
+            };
+          });
+          expect(fit.overflow).toBeLessThanOrEqual(1);
+          expect(fit.left).toBeGreaterThanOrEqual(0);
+          expect(fit.right).toBeLessThanOrEqual(fit.viewport + 1);
+          for (const line of [lines.first(), lines.last()]) {
+            const box = await line.boundingBox();
+            expect(box).not.toBeNull();
+            expect(box!.x + box!.width).toBeLessThanOrEqual(fit.viewport + 1);
+          }
         }
         await page.getByRole('button', { name: '編集へ戻る' }).click();
         await expect(editor(page)).toBeVisible();
