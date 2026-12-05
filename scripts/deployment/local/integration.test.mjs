@@ -124,6 +124,20 @@ test('an interrupted R4 (connector refused) resumes: the rerun converges the rem
   } finally { s.cleanup(); }
 });
 
+test('a failed host preflight (before any Plan) still resumes through the operator sudo entry', async () => {
+  const s = scenario('r4');
+  try {
+    s.deps.resumeCommand = ({ privileged }) => (privileged ? 'RESUME-VIA-OPERATOR-SUDO' : 'RESUME-VIA-SERVICE-ACCOUNT');
+    s.deps.preflightHost = async () => { throw Object.assign(new Error('host unreachable'), { code: 'HOST_UNOBSERVABLE' }); };
+    s.deps.ui.approve = async () => true;
+    const exit = await runLocalBootstrap({ command: 'run', deps: s.deps });
+    assert.notEqual(exit, EXIT.OK, s.notices.join('\n'));
+    const text = s.notices.join('\n');
+    assert.match(text, /RESUME-VIA-OPERATOR-SUDO/u, text);
+    assert.doesNotMatch(text, /RESUME-VIA-SERVICE-ACCOUNT/u);
+  } finally { s.cleanup(); }
+});
+
 test('a missing connector credential in the State stops without re-issuing anything', async () => {
   const s = scenario('r4');
   try {
