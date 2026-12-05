@@ -238,11 +238,13 @@ SELECT is_empty($$SELECT n.nspname || '.' || c.relname || ':' || p FROM pg_catal
   'DBV-006 the application login has no TRUNCATE, REFERENCES, TRIGGER or MAINTAIN privilege and no grant option');
 SELECT is_empty($$SELECT n.nspname || '.' || c.relname FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
   WHERE n.nspname IN ('public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state') AND c.relkind IN ('r', 'p')
-    AND (has_table_privilege('codexia_auth_runtime', c.oid, 'SELECT') OR has_table_privilege('PUBLIC', c.oid, 'SELECT'))$$,
+    AND (has_table_privilege('codexia_auth_runtime', c.oid, 'SELECT')
+      OR EXISTS (SELECT FROM aclexplode(COALESCE(c.relacl, acldefault('r', c.relowner))) acl WHERE acl.grantee = 0))$$,
   'DBV-006 authentication, backup and PUBLIC logins have no access to any application table');
 SELECT is_empty($$SELECT nspname FROM pg_catalog.pg_namespace
   WHERE nspname IN ('public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state')
-    AND (has_schema_privilege('codexia_auth_runtime', oid, 'USAGE') OR has_schema_privilege('PUBLIC', oid, 'USAGE'))$$,
+    AND (has_schema_privilege('codexia_auth_runtime', oid, 'USAGE')
+      OR EXISTS (SELECT FROM aclexplode(COALESCE(nspacl, acldefault('n', nspowner))) acl WHERE acl.grantee = 0))$$,
   'DBV-006 PUBLIC and the authentication runtime hold no schema privilege on the application domains');
 SELECT ok(has_schema_privilege('codexia_auth_runtime', 'codexia_auth', 'USAGE'),
   'DBV-006 authentication runtime can use its isolated schema');
