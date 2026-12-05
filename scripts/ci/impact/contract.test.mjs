@@ -647,13 +647,13 @@ test('browser lanes cover each profile and use compatible browser images', () =>
   }
 });
 
-test('compact main proof is resolved only on main push, skips all heavy families and independently certifies', async () => {
+test('compact PR proof is resolved for main or queue, skips heavy families and independently certifies', async () => {
   const { REUSED_MAIN_SKIPPED_JOBS, REUSED_MAIN_CERT_STEP } = await import('../../release/components/policy.mjs');
   const plan = workflow.jobs.plan;
   const reuse = plan.steps.find(step => step.id === 'reuse');
   assert.equal(
     reuse.if,
-    "github.event_name == 'push' && github.ref == 'refs/heads/main' && fromJSON(steps.select.outputs.plan).configurationIdentity == null",
+    "github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && fromJSON(steps.select.outputs.plan).configurationIdentity == null)",
   );
   assert.match(reuse.if, /configurationIdentity == null/u, 'Production-configured main must never reuse fixture-certified PR proof');
   assert.equal(reuse.run, 'node scripts/ci/certification/reuse-merged-pr.mjs plan');
@@ -668,7 +668,10 @@ test('compact main proof is resolved only on main push, skips all heavy families
   const gate = workflow.jobs.certification;
   assert.equal(gate.permissions['pull-requests'], 'read');
   const reused = gate.steps.find(step => step.name === REUSED_MAIN_CERT_STEP);
-  assert.equal(reused.if, "needs.plan.outputs.reuse == 'true'");
+  assert.equal(reused.if, "needs.plan.outputs.reuse == 'true' && github.event_name == 'push'");
+  const queued = gate.steps.find(step => step.name === 'Certify reused exact-tree queue proof');
+  assert.equal(queued.if, "needs.plan.outputs.reuse == 'true' && github.event_name == 'merge_group'");
+  assert.equal(queued.run, 'node scripts/ci/certification/reuse-merged-pr.mjs certify');
   assert.equal(reused.run, 'node scripts/ci/certification/reuse-merged-pr.mjs certify');
   assert.equal(reused.env.CODEXIA_REUSE_RECEIPT, undefined);
   assert.equal(
