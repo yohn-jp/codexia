@@ -111,6 +111,7 @@ pnpm audit:core
 - [開発ポータル](https://yohn-jp.github.io/codexia/) — 生成された技術資料の入口
 - [要求・トレーサビリティ](https://yohn-jp.github.io/codexia/requirements/html/) — 要求と設計・検証の追跡
 - [API リファレンス](https://yohn-jp.github.io/codexia/api/) — 公開用に加工された OpenAPI の閲覧
+- [![Repowise](https://api.repowise.dev/badge/wiki/yohn-jp/codexia.svg)](https://repowise.dev/repo/yohn-jp/codexia?src=badge_wiki) — 外部サービスによるコード構造・変更履歴・品質の分析（認定証跡ではありません）
 - [Code Map](https://yohn-jp.github.io/codexia/graph/) — コード依存関係の探索
 - [CI Observatory](https://yohn-jp.github.io/codexia/ci/) — Actions の観測
 - [Source Audit](https://yohn-jp.github.io/codexia/audit/) — 観測したブランチ HEAD とレビュー入力の取得
