@@ -22,6 +22,7 @@ export function deploymentConfigIdentity({ repositoryId, ownerId }, publicOrigin
 // Protected target identity is an operator-managed record. Unlike the
 // unqualified vars context it binds the selected repo, owner and both hosts.
 function assertProtectedTarget(target, { repository, repositoryId, ownerId }, origin, hostname, identity) {
+  if (!target) throw new Error('Missing protected deployment variable CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET');
   let record;
   try { record = JSON.parse(target); } catch { throw new Error('Protected Cloudflare target is invalid'); }
   if (!record || typeof record !== 'object' || Array.isArray(record) ||
