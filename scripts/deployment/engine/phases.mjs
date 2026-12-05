@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { targetEnvironment } from './ansible-process.mjs';
+
+export { targetEnvironment };
 
 /** Fixed execution order (sequence: host config → Cloudflare IaC → Frontend Version → Backend activation). */
 export const PHASES = Object.freeze(['host-config', 'cloudflare', 'frontend', 'owner-setup', 'prepare-activation', 'backend']);
@@ -31,22 +34,14 @@ export function ansibleStages(requested) {
 /** A protected operator playbook (the same one the Actions `owner-setup` mode runs), with the same target identity environment. */
 export function playbookCommand({ inventory, playbook, target, extraVarsFile }) {
   assert.ok(['prepare-owner-activation.yml'].includes(playbook), 'Unsupported operator playbook');
-  return { program: 'ansible-playbook', args: ['-i', inventory, `deploy/ansible/${playbook}`, '--extra-vars', '@' + extraVarsFile], env: {
-    CODEXIA_TARGET_REPOSITORY: target.repository,
-    CODEXIA_TARGET_REPOSITORY_ID: String(target.repositoryId),
-    CODEXIA_TARGET_OWNER_ID: String(target.ownerId),
-  } };
+  return { program: 'ansible-playbook', args: ['-i', inventory, `deploy/ansible/${playbook}`, '--extra-vars', '@' + extraVarsFile], env: targetEnvironment(target) };
 }
 
 export function ansibleCommand({ inventory, stage, target, extraVarsFile }) {
   assert.ok(SITE_STAGES.includes(stage), 'Unsupported Ansible stage');
   const args = ['-i', inventory, 'deploy/ansible/site.yml', '-e', `codexia_stage=${stage}`];
   if (extraVarsFile) args.push('--extra-vars', '@' + extraVarsFile);
-  return { program: 'ansible-playbook', args, env: {
-    CODEXIA_TARGET_REPOSITORY: target.repository,
-    CODEXIA_TARGET_REPOSITORY_ID: String(target.repositoryId),
-    CODEXIA_TARGET_OWNER_ID: String(target.ownerId),
-  } };
+  return { program: 'ansible-playbook', args, env: targetEnvironment(target) };
 }
 
 /**

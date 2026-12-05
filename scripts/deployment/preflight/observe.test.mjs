@@ -27,6 +27,7 @@ test('the host observation entrypoint loads from a clean checkout without eviden
       'scripts/deployment/preflight/preservation.mjs',
       'scripts/deployment/preflight/evidence-digest.mjs',
       'scripts/deployment/engine/host-observation.mjs',
+      'scripts/deployment/engine/ansible-process.mjs',
       'packages/api/src/auth-schema.ts',
     ]) {
       const target = join(root, path);

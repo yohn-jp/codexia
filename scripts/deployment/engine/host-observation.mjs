@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
+import { runAnsibleProcess, targetEnvironment } from './ansible-process.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
 
-const run = promisify(execFile);
 const repositoryRoot = new URL('../../../', import.meta.url);
 const baseQuadletNames = Object.freeze(['codexia.network', 'codexia-data.network',
   'codexia-postgres.volume', 'codexia-data.volume', 'codexia-db.container']);
@@ -19,9 +18,9 @@ export { baseQuadletNames };
  * R6/R8 deployment, not to host base readiness.
  */
 export async function observeLifecycleHost({ context, inventory, targetHost, pin, scratchRoot, authSchemaQuery,
-  recovery = false, adoption = false, lockHolderPid = null }) {
+  environment, onProgress = null, recovery = false, adoption = false, lockHolderPid = null }) {
   const { repository, repositoryId, ownerId } = context;
-  assert.ok(targetHost && pin && authSchemaQuery);
+  assert.ok(targetHost && pin && authSchemaQuery && environment && typeof environment === 'object', 'The observation needs its target, pin, auth query and base environment');
   const scratch = await mkdtemp(join(scratchRoot, 'codexia-lifecycle-'));
   try {
     const hostPinSha256 = digestEvidence({ repository, repositoryId, ownerId, target: targetHost, pin });
@@ -43,8 +42,9 @@ export async function observeLifecycleHost({ context, inventory, targetHost, pin
       codexia_preflight_recovery: recovery, codexia_preflight_adoption: adoption,
       ...(lockHolderPid ? { codexia_host_lock_holder_pid: lockHolderPid } : {}),
     }), { mode: 0o600, flag: 'wx' });
-    await run('ansible-playbook', ['-i', inventory,
-      'deploy/ansible/preflight-observe.yml', '--extra-vars', '@' + vars], { timeout: 180_000, maxBuffer: 2 * 1024 * 1024 });
+    // The same target-identity environment the engine's stages use: `repository-vars.yml` reads it before inventory values.
+    await runAnsibleProcess({ label: 'observation', program: 'ansible-playbook', args: ['-i', inventory, 'deploy/ansible/preflight-observe.yml', '--extra-vars', '@' + vars],
+      cwd: fileURLToPath(repositoryRoot), env: { ...environment, ...targetEnvironment(context) }, timeoutMs: 180_000, readOnly: true, onProgress });
     return { hostPinSha256, host: JSON.parse(await readFile(out, 'utf8')), authSchemaQuery };
   } finally {
     await rm(scratch, { recursive: true, force: true });

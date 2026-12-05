@@ -30,6 +30,13 @@ BASE = [
 ]
 
 
+def cleanup_ok(text):
+    """The closing cleanup block reports the credential erase as done and nothing as unknown."""
+    text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", text)
+    compact = re.sub(r"[│\s]+", "", text)  # narrow terminals wrap the framed block
+    return "✓済ローカルのCloudflare資格" in compact and "?不明" not in compact
+
+
 def pty_run(args, *, cols=80, rows=24, term="xterm-256color", extra_env=None, action="select", timeout=12):
     pid, fd = pty.fork()
     if pid == 0:
@@ -67,10 +74,10 @@ def pty_run(args, *, cols=80, rows=24, term="xterm-256color", extra_env=None, ac
                 line_picker = "番号を選択（空欄で取消）".encode() in clear
                 picker = cursor_picker or line_picker
 
-                if action == "input-retry" and not text_invalid_sent and "公開 origin" in clear_text and "HTTPS の公開 origin" not in clear_text:
+                if action == "input-retry" and not text_invalid_sent and "公開 FQDN (example.org)" in clear_text and "公開 FQDN を入力してください" not in clear_text:
                     os.write(fd, b"not-a-url\n")
                     text_invalid_sent = True
-                if text_invalid_sent and not text_valid_sent and "HTTPS の公開 origin" in clear_text:
+                if text_invalid_sent and not text_valid_sent and "公開 FQDN を入力してください" in clear_text:
                     os.write(fd, b"https://example.test\n")
                     text_valid_sent = True
 
@@ -109,7 +116,7 @@ def pty_run(args, *, cols=80, rows=24, term="xterm-256color", extra_env=None, ac
                     os.write(fd, b"1\n")
                     picker_sent = True
                     invalid_reprompt_sent = True
-                if action == "refuse" and not approval_refused and ("この変更を許可しますか".encode() in seen or "変更を許可しますか".encode() in seen):
+                if action == "refuse" and not approval_refused and ("実行してよいですか".encode() in seen or "変更を許可しますか".encode() in seen):
                     os.write(fd, b"\r")  # both Clack and line-mode confirmation default to No
                     approval_refused = True
             waited, raw_status = os.waitpid(pid, os.WNOHANG)
@@ -142,7 +149,7 @@ def run_smoke():
     for cols in (40, 80, 120, 160):
         result = pty_run(BASE, cols=cols, action="select")
         assert result["status"] == 0 and "経路: R4 基盤準備" in result["text"], f"{cols}-column plan failed"
-        assert result["picker_sent"] and "後始末: VERIFIED" in result["text"]
+        assert result["picker_sent"] and cleanup_ok(result["text"])
         assert "[?25h" in result["text"], f"cursor was not made visible again at {cols} columns"
         assert result["termios_restored"], "terminal mode changed after selection"
         results.append(f"PTY width={cols}: pass; cursor and terminal mode restored")
@@ -159,7 +166,7 @@ def run_smoke():
                            (index == 0 or BASE[index - 1] != "--public-origin")]
     text_retry = pty_run(args_without_origin, term="dumb", action="input-retry")
     assert text_retry["status"] == 0 and text_retry["text_invalid_sent"] and text_retry["text_valid_sent"]
-    assert "HTTPS の公開 origin" in text_retry["text"] and "経路: R4 基盤準備" in text_retry["text"]
+    assert "公開 FQDN を入力してください" in text_retry["text"] and "経路: R4 基盤準備" in text_retry["text"]
     results.append("TERM=dumb text validation: invalid origin explained and re-prompted")
 
     line = pty_run(BASE, cols=40, rows=24, term="dumb", extra_env={"NO_COLOR": "1"}, action="invalid-line")
@@ -171,11 +178,11 @@ def run_smoke():
     device = pty_run(BASE, extra_env={"CODEXIA_PTY_FIXTURE_DEVICE_FLOW": "1"})
     clear_device = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", device["text"])
     device_lines = clear_device.splitlines()
-    device_at = device_lines.index("Cloudflare Device Flow")
+    device_at = device_lines.index("Cloudflare 本人認証（Device Flow）")
     assert device["status"] == 0 and device["picker_sent"]
-    assert device_lines[device_at + 1] == "URL" and device_lines[device_at + 2].startswith("https://example.test/device")
-    assert device_lines[device_at + 3] == "認証コード" and device_lines[device_at + 4] == "ABCD-EFGH"
-    assert device_lines[device_at + 5].startswith("有効時間")
+    assert device_lines[device_at + 2].startswith("URL") and device_lines[device_at + 3].startswith("https://example.test/device")
+    assert device_lines[device_at + 5] == "認証コード" and device_lines[device_at + 6] == "ABCD-EFGH"
+    assert device_lines[device_at + 8] == "期限" and "あと" in device_lines[device_at + 9]
     assert "承認する場合は" not in clear_device and "\x1b[2J" not in device["text"]
     results.append("Synthetic Device Flow display: URL, code, expiry separated; control injection neutralized")
 
@@ -196,20 +203,20 @@ def run_smoke():
 
     refusal = pty_run(["run", *BASE[1:]], action="refuse")
     assert refusal["status"] == 2 and refusal["approval_refused"]
-    assert "この段階の変更は行っていません" in refusal["text"] and "後始末: VERIFIED" in refusal["text"]
+    assert "この段階の変更は行っていません" in refusal["text"] and cleanup_ok(refusal["text"])
     results.append("PTY default-No refusal: stopped before change; cleanup VERIFIED")
 
     eof = pty_run(BASE, term="dumb", action="eof")
-    assert eof["status"] == 2 and eof["picker_sent"] and "後始末: VERIFIED" in eof["text"]
+    assert eof["status"] == 2 and eof["picker_sent"] and cleanup_ok(eof["text"])
     results.append("TERM=dumb EOF at candidate prompt: cancelled with cleanup")
 
     cancelled = pty_run(BASE, action="interrupt")
-    assert cancelled["status"] in (2, 130) and "後始末: VERIFIED" in cancelled["text"]
+    assert cancelled["status"] in (2, 130) and cleanup_ok(cancelled["text"])
     results.append("PTY Ctrl+C during candidate selection: cancelled with cleanup")
 
     for action, signame in (("term", "SIGTERM"), ("hangup", "SIGHUP")):
         interrupted = pty_run(BASE, action=action)
-        assert interrupted["status"] in (2, 130) and "後始末: VERIFIED" in interrupted["text"], f"{signame} cleanup failed"
+        assert interrupted["status"] in (2, 130) and cleanup_ok(interrupted["text"]), f"{signame} cleanup failed"
         results.append(f"PTY {signame} during candidate selection: cancelled with cleanup")
 
     return results

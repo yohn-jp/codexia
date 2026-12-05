@@ -211,7 +211,7 @@ test('the public origin may be given as a bare FQDN; anything that is not a bare
       const deps = await buildDeps({ command: 'plan', values: { repository: 'yohn-jp/codexia', 'repository-id': '1450072993', 'owner-id': '405',
         'public-origin': origin, 'management-hostname': 'ssh.example.test', 'author-policy-id': '11111111-1111-4111-8111-111111111111', 'team-name': 'team',
         'release-dir': '/unused', 'service-home': f.home, 'non-interactive': true } }, { ui: { notice() {} }, seams: f.seams });
-      try { await deps.acquireRelease(); return 'accepted'; } finally { await deps.dispose(); }
+      try { await deps.acquireRelease(); await deps.configureTarget(); return 'accepted'; } finally { await deps.dispose(); }
     } catch (error) { return error.code ?? 'refused'; } finally { f.cleanup(); }
   };
   assert.equal(await attempt('codexia.example.test'), 'accepted');
@@ -428,4 +428,83 @@ test('supervisor internal signal requests graceful stop without consuming the fo
     else process.env.CODEXIA_LEASE_RESPONSE_FD = priorResponse;
     f.cleanup();
   }
+});
+
+test('Account and Zone are shown by name with the reason, and a single candidate is announced as auto-selected', async () => {
+  const f = fixture(); const lines = [];
+  try {
+    const deps = await buildDeps(parseCli(['plan', ...flags, '--service-home', f.home]), { ui: { notice: line => lines.push(line) }, seams: f.seams });
+    try {
+      await deps.acquireRelease();
+      await deps.cloudflare.select();
+      const text = lines.join('\n');
+      assert.match(text, /Accountを自動選択: acct（ID a{32}）.*根拠: このログインで操作できる Account（候補は 1 件のみ）/u);
+      assert.match(text, /Zoneを自動選択: example\.test.*ssh\.example\.test.*両方を含む Zone/u);
+      assert.match(text, /公開先: 公開 FQDN example\.test \/ 管理用 ssh\.example\.test/u);
+    } finally { await deps.dispose(); }
+  } finally { f.cleanup(); }
+});
+
+test('the shared policy is explained and compared per candidate before selection', async () => {
+  const f = fixture(); let request;
+  f.seams.createTerminalSelector = () => async req => { request = req; return req.candidates[0]; };
+  try {
+    const interactiveFlags = omitOptions(flags, new Set(['--non-interactive', '--author-policy-id', '--team-name']));
+    const deps = await buildDeps(parseCli(['plan', ...interactiveFlags, '--service-home', f.home]), { ui: { notice() {} }, seams: f.seams });
+    try {
+      await deps.acquireRelease();
+      await deps.cloudflare.select();
+      const text = request.details.join('\n');
+      assert.match(text, /既存の共有 policy の内容は変更しません/u);
+      assert.match(text, /管理用ホスト名（SSH）には適用しません/u);
+      const detail = request.detail(request.candidates[0]).join('\n');
+      assert.match(detail, /既存アプリ数: 2/u);
+      assert.match(detail, /sha256\): c{12}/u);
+      assert.match(request.label(request.candidates[0]), /Shared author policy \(11111111\)/u);
+    } finally { await deps.dispose(); }
+  } finally { f.cleanup(); }
+});
+
+test('Release verification and target configuration are separate steps; preflightHost, resumeCommand and summaryFacts expose only non-secret values', async () => {
+  const f = fixture(); const steps = [];
+  try {
+    const deps = await buildDeps(parseCli(['plan', ...flags, '--service-home', f.home]), { ui: { notice() {}, step: line => steps.push(line) }, seams: f.seams });
+    try {
+      assert.equal(deps.summaryFacts().origin, null);
+      await deps.acquireRelease();
+      assert.deepEqual(steps, [], 'verifying the Release asks for nothing and shows no target heading');
+      assert.equal(deps.summaryFacts().origin, null);
+      await deps.configureTarget();
+      assert.match(steps[0], /公開先の設定/u);
+      assert.equal(deps.resumeCommand({ privileged: false }), 'sudo -u codexia -H /usr/local/bin/codexia-bootstrap run --release-dir /unused --public-origin https://example.test --management-hostname ssh.example.test');
+      assert.deepEqual(deps.summaryFacts(), { origin: 'https://example.test', managementHostname: 'ssh.example.test', repository: 'yohn-jp/codexia', releaseTag: null, sourceSha: 'a'.repeat(40) });
+      assert.equal(deps.resumeCommand(), 'sudo /usr/local/bin/codexia-bootstrap run --release-dir /unused --public-origin https://example.test --management-hostname ssh.example.test');
+      assert.doesNotMatch(deps.resumeCommand(), /--approve|token|secret/u);
+      assert.equal((await deps.preflightHost()).host.M, 'ready');
+      assert.equal(typeof deps.progress, 'object');
+    } finally { await deps.dispose(); }
+  } finally { f.cleanup(); }
+});
+
+test('an unexpected failure is explained in structure and saved as redacted diagnostics under the State directory; success writes none', async () => {
+  const f = fixture(); const out = [];
+  try {
+    const failing = { ...f.seams, acquireBootstrapRelease: async () => { throw Object.assign(new Error('署名検証に失敗'), { code: 'RELEASE_REJECTED', next: 'Release を確認' }); } };
+    // an error that escapes the session (here: option validation in buildDeps) reaches the entry's own structured report
+    const status = await run(['plan', ...flags.map(flag => (flag === '1450072993' ? 'x' : flag)), '--service-home', f.home], failing, out);
+    assert.equal(status, 1);
+    const text = out.join('');
+    assert.match(text, /失敗: --repository-id が不正/u);
+    assert.match(text, /次の操作:/u);
+    assert.match(text, /診断を保存しました（秘密を含みません）/u);
+    const directory = path.join(f.home, '.local/state/codexia-deploy/diagnostics');
+    const [name] = fs.readdirSync(directory);
+    assert.match(name, /^bootstrap-\d{8}T\d{6}Z-\d+\.json$/u);
+    assert.equal(fs.statSync(directory).mode & 0o777, 0o700);
+    assert.equal(fs.statSync(path.join(directory, name)).mode & 0o777, 0o600);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(directory, name), 'utf8')).records.at(-1).id, 'bootstrap.failure');
+    const ok = await run(['doctor', ...flags.slice(0, 0), '--service-home', path.join(f.home, 'other')], f.seams, []);
+    assert.equal(ok, 0);
+    assert.equal(fs.existsSync(path.join(f.home, 'other')), false);
+  } finally { f.cleanup(); }
 });

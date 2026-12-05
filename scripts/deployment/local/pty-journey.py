@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Scripted operator for the synthetic first-deployment journey (pty-journey.fixture.mjs) in a real local PTY.
+
+Each step waits for a pattern in the output produced since the previous step, then types. The transcript (ANSI removed,
+typed echo collapsed) is written to the given file. Synthetic fixture only: no network, VM or production system.
+"""
+import json, os, pty, re, select, struct, fcntl, termios, time, sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+ENTRY = ROOT / "scripts/deployment/local/pty-journey.fixture.mjs"
+ANSI = rb"\x1b\[[0-?]*[ -/]*[@-~]"
+CONFIRM = r"してよいですか？.*はい.*いいえ|してよいですか.*\[y/N\]"
+
+def clean(raw: bytes) -> str:
+    text = re.sub(ANSI, b"", raw).decode("utf-8", "replace").replace("\r", "")
+    return re.sub(r"(?:│\s+[^\n]*█)+", "│  [入力中]", text)
+
+def run(steps, *, cols=80, rows=50, env=None, term="xterm-256color", timeout=30):
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.chdir(ROOT)
+        e = os.environ.copy(); e.update({"CODEXIA_PTY_FIXTURE": "1", "TERM": term}); e.update(env or {})
+        os.execvpe("node", ["node", str(ENTRY)], e)
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+    buf = b""; mark = 0; status = None; trace = []
+    def pump(wait=0.2):
+        nonlocal buf
+        ready, _, _ = select.select([fd], [], [], wait)
+        if ready:
+            try: chunk = os.read(fd, 65536)
+            except OSError: return False
+            if not chunk: return False
+            buf += chunk
+        return True
+    alive = True
+    for pattern, keys in steps:
+        deadline = time.time() + timeout; found = False
+        while time.time() < deadline and alive:
+            alive = pump()
+            if re.search(pattern, re.sub(ANSI, b"", buf[mark:]).decode("utf-8", "replace").replace("\n", "")):
+                found = True; break
+        trace.append((pattern[:40], found))
+        if not found: break
+        time.sleep(2.0)
+        for key in keys:
+            os.write(fd, key.encode("latin-1").decode("unicode_escape").encode("latin-1") if key.isascii() else key.encode()); time.sleep(0.15)
+        mark = len(buf)
+    end = time.time() + timeout
+    while time.time() < end and alive:
+        alive = pump()
+        try:
+            done, st = os.waitpid(pid, os.WNOHANG)
+            if done: status = os.waitstatus_to_exitcode(st); break
+        except ChildProcessError: break
+    for _ in range(5): pump(0.1)
+    if status is None:
+        try: os.kill(pid, 9)
+        except ProcessLookupError: pass
+    return status, clean(buf), trace
+
+POLICY = (r"共有Allow policyの選択.*to navigate|policy.*to navigate", [])
+def yes(title):
+    return (title + r"(を実行)?してよいですか？.*はい / .*いいえ", ["y"])
+
+NORMAL = [yes("R4 基盤準備"), yes("connector をこの VM に配置して起動"), yes("R5 Frontend の初回公開"), yes("R5 Owner 登録の引渡し"), yes("R5 Owner 有効化の準備"), yes("R6 Backend の有効化")]
+
+if __name__ == "__main__":
+    cols = int(sys.argv[1]); name = sys.argv[2]; out = sys.argv[3]
+    scenarios = {
+        # normal: every approval granted, owner registers, second run activates
+        "normal": (NORMAL, {"JOURNEY_RESUME": "1"}),
+        # refuse the first approval: nothing is changed
+        "refuse": ([(NORMAL[0][0], ["n"])], {}),
+        # Ctrl+C at the first approval
+        "ctrlc": ([(NORMAL[0][0], ["\\x03"])], {}),
+        # connector start fails: structured failure and resumable stop
+        "failure": (NORMAL[:2], {"JOURNEY_FAIL_CONNECTOR": "1"}),
+    }
+    steps, env = scenarios[name]
+    status, text, trace = run(steps, cols=cols, env=env)
+    Path(out).write_text(text)
+    print(json.dumps({"scenario": name, "cols": cols, "status": status, "steps": trace}, ensure_ascii=False))

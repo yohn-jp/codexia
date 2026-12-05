@@ -319,7 +319,7 @@ with tempfile.TemporaryDirectory() as root:
 
 describe('prepare-host main flow reaches the completion notice only after the host-lock child succeeds', () => {
   // The real install_checkout and main run; only host-dependent stages and the lock-holding launcher are replaced.
-  const runMain = launcherSource => {
+  const runMain = (launcherSource, mainArgs = '') => {
     const dir = fs.mkdtempSync(path.join(scratch, 'main-'));
     const home = path.join(dir, 'home');
     const launcherDir = path.join(dir, 'launcher');
@@ -336,7 +336,7 @@ describe('prepare-host main flow reaches the completion notice only after the ho
       install_toolchain() { echo stage-toolchain; }
       install_ansible() { echo stage-ansible; }
       sudo() { [[ "$1" == -u && "$2" == codexia && "$3" == -H ]] || return 1; shift 3; command "$@"; }
-      main
+      main ${mainArgs}
     `);
   };
   const exitWith = code => `import sys\nprint("lock-holder-ran", file=sys.stderr)\nsys.exit(${code})\n`;
@@ -348,6 +348,14 @@ describe('prepare-host main flow reaches the completion notice only after the ho
     assert.match(result.stdout, /codexia-bootstrap doctor/u);
     assert.match(result.stdout, /codexia-bootstrap run --release-tag/u);
     assert.ok(result.stdout.indexOf('stage-ansible') < result.stdout.indexOf('準備完了'));
+    assert.match(result.stderr, /lock-holder-ran/u);
+  });
+
+  test('continued by install.sh: stages and the lock holder run but no manual next-step notice is printed', () => {
+    const result = runMain(exitWith(0), '--installer-continues --create-service-account');
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /stage-ansible/u);
+    assert.doesNotMatch(result.stdout, /準備完了|codexia-bootstrap/u);
     assert.match(result.stderr, /lock-holder-ran/u);
   });
 

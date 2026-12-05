@@ -217,7 +217,13 @@ export async function checkEnvironment({
     else {
       const lock = files.lstat(path.join(stateDirectory, 'host.lock'));
       // Evidence of an interrupted initial run: nothing but the engine's own host.lock was ever written here.
-      const onlyLock = files.readdir(stateDirectory).every(entry => entry === 'host.lock');
+      // The automatic diagnostics directory (owner-only, regular report files only) is not State evidence.
+      const diagnosticsOnly = entry => {
+        const directory = files.lstat(path.join(stateDirectory, entry));
+        return directory?.isDirectory() === true && ownedBy(directory, uid) && modeOf(directory) === 0o700
+          && files.readdir(path.join(stateDirectory, entry)).every(name => /^bootstrap-[0-9TZ]+-[0-9]+\.json$/u.test(name));
+      };
+      const onlyLock = files.readdir(stateDirectory).every(entry => entry === 'host.lock' || (entry === 'diagnostics' && diagnosticsOnly(entry)));
       if (!lock) { add('state.directory', 'OK', '配備状態ディレクトリは所有者限定です（host.lock は初回取引で作成されます）。'); checks.at(-1).initial = onlyLock; }
       else if (lock.isFile() && ownedBy(lock, uid) && modeOf(lock) === 0o600) { add('state.directory', 'OK', '配備状態ディレクトリと host.lock は所有者限定です。'); checks.at(-1).initial = onlyLock; }
       else add('state.directory', 'MISSING', 'host.lock が所有者限定の通常ファイルではありません。', 'host.lock を調査し、無断で削除しないでください。');
@@ -369,13 +375,13 @@ export async function readAuthSchemaQuery() {
  */
 export function localHostObserver({
   context, inventory, scratchRoot, authSchemaQuery, observeLifecycleHost: observe = observeLifecycleHost,
-  pin = localHostPin(), targetHost = 'localhost', recovery = false, adoption = false,
+  pin = localHostPin(), targetHost = 'localhost', recovery = false, adoption = false, onProgress = null,
 }) {
   assert.ok(context?.repository && Number.isSafeInteger(context.repositoryId) && Number.isSafeInteger(context.ownerId), 'A target context is required');
   assert.ok(path.isAbsolute(inventory) && path.isAbsolute(scratchRoot) && typeof authSchemaQuery === 'string', 'Inventory, scratch root and auth query are required');
   return {
     // Under the engine's host lock the read-only observation verifies this process as the holder; it never re-locks.
-    observe: () => observe({ context, inventory, targetHost, pin, scratchRoot, authSchemaQuery, recovery, adoption,
+    observe: () => observe({ context, inventory, targetHost, pin, scratchRoot, authSchemaQuery, environment: process.env, onProgress, recovery, adoption,
       lockHolderPid: hostLockHeldHere() ? process.pid : null }),
   };
 }

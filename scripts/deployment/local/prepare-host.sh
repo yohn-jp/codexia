@@ -356,10 +356,12 @@ main() {
     verify_run_sources
     exec /usr/bin/python3 -I "$script_dir/privilege-supervisor.py" "$@"
   fi
-  local approve=false
+  local approve=false installer_continues=false
   for argument in "$@"; do
     case "$argument" in
       --create-service-account) approve=true ;;
+      # Internal: install.sh starts the run right after this script, so the manual next-step notice is not printed.
+      --installer-continues) installer_continues=true ;;
       *) die "未知の引数: $argument（使い方: sudo bash $0 [--create-service-account] | --run-bootstrap [Bootstrap run の引数]）" ;;
     esac
   done
@@ -370,6 +372,7 @@ main() {
   install_toolchain
   install_ansible
   install_checkout
+  if [[ "$installer_continues" == true ]]; then return 0; fi
   cat <<EOF
 準備完了。次は運用者のSSHセッションから、サービスアカウントでBootstrapを起動する（read-only確認）:
   sudo -u $SERVICE_USER -H /usr/local/bin/codexia-bootstrap doctor

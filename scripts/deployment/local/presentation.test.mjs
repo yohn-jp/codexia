@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
-import { createTerminalPresentation, formatCheck, reportChecks } from './presentation.mjs';
+import { createTerminalPresentation, describeExpiry, formatCheck, reportChecks } from './presentation.mjs';
 
 const turn = () => new Promise(resolve => setImmediate(resolve));
 const linePresentation = () => {
@@ -132,4 +132,103 @@ test('a terminal presentation renders grouped lines and the next operation witho
     assert.match(terminal.rendered, /次の操作: run を実行/u);
     assert.doesNotMatch(terminal.rendered, /\u001b\]0;/u);
   } finally { terminal.input.destroy(); terminal.output.destroy(); }
+});
+
+const withEnv = async (env, fn) => {
+  const previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
+  Object.assign(process.env, env);
+  try { await fn(); } finally { for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } }
+};
+
+test('select detail prints a numbered block per candidate in line mode and keeps the hint', async () => {
+  await withEnv({ TERM: 'dumb' }, async () => {
+    const terminal = linePresentation();
+    try {
+      const selected = terminal.ui.select({ title: '候補', candidates: ['a', 'b'], label: v => v, describeCandidate: v => [`hint-${v}`], detail: v => [`条件 ${v}\u001b[2J`, 'x'] });
+      await turn(); terminal.input.write('2\n');
+      assert.equal(await selected, 'b');
+      assert.match(terminal.rendered, /1\. a\n\s+条件 a/u);
+      assert.match(terminal.rendered, /2\. b — hint-b/u);
+      assert.doesNotMatch(terminal.rendered, /\u001b/u);
+    } finally { terminal.input.destroy(); terminal.output.destroy(); }
+  });
+});
+
+test('approve question and impact appear, and only an exact yes approves', async () => {
+  await withEnv({ TERM: 'dumb' }, async () => {
+    const terminal = linePresentation();
+    try {
+      const answer = terminal.ui.approve({ title: 't', details: ['d'], question: 'DNSを変更しますか？', impact: ['公開先が変わる'] });
+      await turn(); terminal.input.write('yes please\n'); await turn(); terminal.input.write('\n');
+      assert.equal(await answer, false);
+      assert.match(terminal.rendered, /影響: 公開先が変わる/u);
+      assert.match(terminal.rendered, /DNSを変更しますか？ \[y\/N\]/u);
+      assert.match(terminal.rendered, /許可する場合は y/u);
+    } finally { terminal.input.destroy(); terminal.output.destroy(); }
+  });
+});
+
+test('text contract items are shown before input in line mode and omitted when unspecified', async () => {
+  await withEnv({ TERM: 'dumb' }, async () => {
+    const terminal = linePresentation();
+    try {
+      const answer = terminal.ui.text({ message: 'Origin', purpose: '公開URL', format: 'https://host', example: 'https://a.test', effect: '全体の基準', cancel: '空欄で取消', placeholder: 'https://x.test' });
+      await turn(); terminal.input.write('https://x.test\n');
+      assert.equal(await answer, 'https://x.test');
+      for (const item of ['目的: 公開URL', '形式: https://host', '例: https://a.test', '影響: 全体の基準', '取消: 空欄で取消']) assert.ok(terminal.rendered.includes(item), item);
+      const bare = linePresentation();
+      const none = bare.ui.text({ message: 'Origin' });
+      await turn(); bare.input.write('v\n'); await none;
+      assert.doesNotMatch(bare.rendered, /目的:|形式:|影響:/u);
+      bare.input.destroy(); bare.output.destroy();
+    } finally { terminal.input.destroy(); terminal.output.destroy(); }
+  });
+});
+
+test('describeExpiry computes local time and remaining minutes from the observed value and never guesses', () => {
+  const now = new Date('2026-01-01T00:00:00Z');
+  assert.match(describeExpiry('4 minutes and 30 seconds', now), /あと 5 分/u);
+  assert.match(describeExpiry('30 seconds', now), /あと 30 秒/u);
+  assert.match(describeExpiry('2026-01-01T00:10:00Z', now), /あと 10 分/u);
+  assert.match(describeExpiry('2025-12-31T23:00:00Z', now), /期限切れ/u);
+  assert.match(describeExpiry('soon', now), /期限不明/u);
+});
+
+test('device shows URL, code, expiry, scopes and the re-run guidance on one line each without injection', () => {
+  const input = new PassThrough(); const output = new PassThrough(); output.isTTY = true;
+  let rendered = ''; output.on('data', chunk => { rendered += chunk; });
+  createTerminalPresentation({ input, output, isTTY: true, now: () => new Date('2026-01-01T00:00:00Z') }).device({
+    url: 'https://dash.cloudflare.com/x?y=1\u001b[2J', code: 'ABCD-EFGH', expires: '5 minutes', scopeDescriptions: ['account:read: 観測'] });
+  const lines = rendered.split('\n');
+  assert.ok(lines.includes('ABCD-EFGH'));
+  assert.ok(lines.some(line => /^https:\/\/dash\.cloudflare\.com\/x\?y=1\S*$/u.test(line)));
+  assert.match(rendered, /あと 5 分/u);
+  assert.match(rendered, /account:read: 観測/u);
+  assert.match(rendered, /codexia-bootstrap run を再実行/u);
+  assert.doesNotMatch(rendered, /\u001b/u);
+  input.destroy(); output.destroy();
+});
+
+test('task prints plain progress lines without cursor control under NO_COLOR, TERM=dumb and non-TTY, and rethrows failures', async () => {
+  for (const env of [{ NO_COLOR: '1', TERM: 'xterm' }, { TERM: 'dumb' }]) {
+    await withEnv(env, async () => {
+      const terminal = linePresentation();
+      try {
+        assert.equal(await terminal.ui.task('観測', async update => { update('a'); update('a'); update('b'); return 7; }), 7);
+        await assert.rejects(terminal.ui.task('変更', async () => { throw new Error('boom'); }), /boom/u);
+        assert.equal(terminal.rendered, '… 観測\n  ▸ a\n  ▸ b\n✓ 観測\n… 変更\n✗ 変更\n');
+      } finally { terminal.input.destroy(); terminal.output.destroy(); }
+    });
+  }
+  const input = new PassThrough(); const output = new PassThrough(); let rendered = ''; output.on('data', c => { rendered += c; });
+  await createTerminalPresentation({ input, output, isTTY: false }).task('x', async () => {});
+  assert.equal(rendered, '… x\n✓ x\n');
+  input.destroy(); output.destroy();
+});
+
+test('note prints a plain title and lines without a terminal and boxes them on one', async () => {
+  const input = new PassThrough(); const output = new PassThrough(); let rendered = ''; output.on('data', c => { rendered += c; });
+  createTerminalPresentation({ input, output, isTTY: false }).note('題\u001b[0m', ['行1', '行2']);
+  assert.equal(rendered, '\n題 [0m\n  行1\n  行2\n');
+  input.destroy(); output.destroy();
 });

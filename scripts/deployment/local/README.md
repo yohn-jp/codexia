@@ -68,7 +68,7 @@ sudo /usr/local/bin/codexia-bootstrap run \
 
 初回にCloudflare認証が必要な場合、公式Device Flowのverification URL、user code、有効期限が別々に表示されます。URLをブラウザーで開き、表示された公式codeを使って対象と要求権限を確認してください。Bootstrap独自の承認コードを転記する操作はありません。通常の一回の実行内では、工程の境界や入力誤りを理由に再認証しません。期限切れや失効を観測した場合は理由を表示します。
 
-共有Allow policy候補は条件（include/require/exclude）を確認して、カーソルまたは番号で選択します。無効番号は同じ画面で再入力できます。変更承認は既定Noで、画面の内容を確認したうえで明示的に肯定します。内部digestは承認対象に拘束され、入力・転記は不要です。候補やPlanが変わると以前の承認は使えません。
+共有Allow policy候補は条件（include/require/exclude）を確認して、カーソルまたは番号で選択します。無効番号は同じ画面で再入力できます。変更承認は既定Noです。画面の「変更する内容」「変更しないもの」「現在の観測」「必要な承認」を確認し、`y` で承認、`n` またはEnterで拒否します。`y` を押すとEnterなしで確定します。内部digestは承認対象に拘束され、入力・転記は不要です。候補やPlanが変わると以前の承認は使えません。
 
 R5 Owner登録開始では、本人が確認した `age1…` 公開受信者鍵を入力します。承認画面で受取人と対象を確かめてください。Bootstrapは暗号化した一回限りのOwner grantを作り、保護されたhandoff先を表示します。秘密鍵や平文登録keyをVM、URL、shell history、Issue、ログへ置かないでください。Owner本人がhandoffを受け取り、公開originの `/console/setup` でPasskey登録を完了します。
 
@@ -92,7 +92,10 @@ sudo -u codexia -H /usr/local/bin/codexia-bootstrap run \
 - 空欄、取消、EOF、既定No、無効な候補番号は変更承認になりません。入力形式の誤りは同じ画面で再入力できます。
 - Ctrl+C、SIGTERM、SIGHUP、SSH切断は新しい操作を止め、進行中の処理を安全な終了点まで待ってから資格を後始末します。中断後は表示された終了状態、後始末、host lockを確認してください。
 - `UNKNOWN`、資格後始末の不明、または残存host lockでは並行runを始めません。表示された対応を確認し、同じ対象・Releaseで共通入口を再実行します。R4 が途中の場合は運用者から sudo で起動します。既存DB、State、秘密、登録済みOwnerを初期化しません。
-- `--diagnostics-file <new-path>` は秘密を含まない診断JSONを新規作成します。既存fileは上書きしません。
+- 失敗・停止・不明で終わった実行は、`--diagnostics-file` なしでもサービスアカウントの State ディレクトリ（`~/.local/state/codexia-deploy`）へ秘密を含まない診断JSON（権限0600）を自動保存し、保存先と確認コマンドを表示します。保存に失敗しても終了値は変わりません。
+- Ansible 段階が失敗すると、工程・失敗task・終了コード・理由・変更の有無（報告あり/なし/不明）・警告数を画面に表示します。出力の大半が秘匿される task は「秘匿」と表示し、理由は診断JSONの範囲でのみ確認できます。
+- 実行中は各工程の進捗行（✓ 完了）が表示され、終了時に「Bootstrap の結果」へ完了した工程・未検証事項・次の操作（再開コマンド）をまとめます。
+- `--diagnostics-file <new-path>` は保存先を指定して秘密を含まない診断JSONを新規作成します。既存fileは上書きしません。
 
 ```bash
 sudo -u codexia -H /usr/local/bin/codexia-bootstrap run \
