@@ -123,7 +123,12 @@ function scenario(kind) {
       bootstrapRelease: { archiveSha256: h('b') }, verifyRelease: async () => ({ archiveSha256: h('b'), sourceSha: main, ...target }) } };
   const deps = { clock: () => new Date(), ui, target, stateDirectory: state, windowMinutes: 60, allow: { update: [], rotate: [], delete: [] },
     checkEnvironment: async () => [{ id: 'fixture', status: 'OK', detail: 'ok' }], acquireRelease: async () => release,
-    cloudflare: { select: async () => ({ accountId: 'a'.repeat(32), zoneId: 'b'.repeat(32) }), token: async () => 't'.repeat(40), close: async () => ({ revoked: [], unknown: [] }) },
+    cloudflare: { select: async () => ({ accountId: 'a'.repeat(32), zoneId: 'b'.repeat(32) }), token: async () => 't'.repeat(40),
+      verifyAuthorPolicy: async expected => {
+        const observed = { id: '11111111-1111-4111-8111-111111111111', name: 'Shared author policy', conditionsSha256: 'c'.repeat(64) };
+        if (expected && JSON.stringify(expected) !== JSON.stringify(observed)) throw new Error('author policy changed');
+        return observed;
+      }, close: async () => ({ revoked: [], unknown: [] }) },
     observeWorld, authSchemas: [schema], priorBackend: kind === 'r8' ? { image: installedImage, identity: oldIdentity, verifiedMainSha: 'a'.repeat(40) } : null,
     createPlan: input => planFromObservations(input), engine: { runDeployment, withHostLock, changeInfrastructure, importObservedResources, withPrivateDirectory },
     ports: { observe: observeWorld, ansible: ansibleRunner({ binary, repositoryRoot: dir, inventory: path.join(dir, 'inventory.yml'), baseEnvironment }),
@@ -303,6 +308,10 @@ test('Cloudflare convergence creates only what was observed absent, only after i
     assert.ok(!fs.existsSync(path.join(work, 'applied')), 'a refused approval never applies');
     assert.equal(approvals[0].id, 'cloudflare-change');
     assert.match(approvals[0].binding.planDigest, /^[a-f0-9]{64}$/u, 'the approval is bound to the saved Plan digest');
+    assert.deepEqual(approvals[0].binding.authorPolicy,
+      { id: '11111111-1111-4111-8111-111111111111', name: 'Shared author policy', conditionsSha256: 'c'.repeat(64) },
+      'the existing exact Plan approval is also bound to the observed author-policy conditions');
+    assert.ok(approvals[0].details.some(line => line.includes('conditions sha256')));
     // an approval for one Plan never authorises a different one: the Plan changes after review and the digest differs
     const approvedDigest = approvals[0].binding.planDigest;
     fs.writeFileSync(path.join(work, 'variant'), '');
@@ -317,6 +326,18 @@ test('Cloudflare convergence creates only what was observed absent, only after i
     const log = fs.readFileSync(path.join(work, 'tofu.log'), 'utf8');
     assert.ok(log.indexOf('plan') < log.indexOf('apply'), 'the saved plan is reviewed before apply');
     assert.doesNotMatch(log, /t{40}/u, 'the token is never an argument');
+    fs.rmSync(path.join(work, 'applied'));
+    let verification = 0;
+    deps.cloudflare.verifyAuthorPolicy = async expected => {
+      const observed = { id: '11111111-1111-4111-8111-111111111111', name: 'Shared author policy',
+        conditionsSha256: verification++ === 0 ? 'c'.repeat(64) : 'd'.repeat(64) };
+      if (expected && JSON.stringify(expected) !== JSON.stringify(observed)) throw new Error('author policy changed');
+      return observed;
+    };
+    deps.ui.approve = async () => true;
+    await assert.rejects(convergeCloudflare({ deps, target: t }), /author policy changed/u);
+    assert.ok(!fs.existsSync(path.join(work, 'applied')), 'a policy change while approval was pending prevents apply');
+    assert.ok(hostLockFree(s.state));
   } finally { s.cleanup(); }
 });
 

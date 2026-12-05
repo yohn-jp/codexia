@@ -153,9 +153,17 @@ export async function convergeCloudflare({ deps, target, allowUpdate = [] }) {
     const allow = { create: observation.absent, update: [...deps.allow.update, ...allowUpdate], rotate: deps.allow.rotate, delete: deps.allow.delete };
     const applied = await engine.changeInfrastructure(lock, config, { variables: infrastructure.variables, approvedTarget: target,
       observe: () => observer.observe(target), contract: infrastructure.contract, allow,
-      confirm: ({ digest, summary, plan }) => ui.approve({ id: 'cloudflare-change', title: 'Cloudflare資源の宣言的収束（OpenTofu apply）',
-        binding: { target, planDigest: digest },
-        details: [`Account ${target.accountId} / Zone ${target.zoneId}`, `Plan digest: ${digest}`, ...describeSummary(summary), ...describeChanges(plan)] }) });
+      confirm: async ({ digest, summary, plan }) => {
+        const authorPolicy = await deps.cloudflare.verifyAuthorPolicy();
+        const approved = await ui.approve({ id: 'cloudflare-change', title: 'Cloudflare資源の宣言的収束（OpenTofu apply）',
+          binding: { target, planDigest: digest, authorPolicy },
+          details: [`Account ${target.accountId} / Zone ${target.zoneId}`, `Plan digest: ${digest}`,
+            `共有author policy ${authorPolicy.name} (${authorPolicy.id}) conditions sha256: ${authorPolicy.conditionsSha256}`,
+            ...describeSummary(summary), ...describeChanges(plan)] });
+        if (!approved) return false;
+        await deps.cloudflare.verifyAuthorPolicy(authorPolicy);
+        return true;
+      } });
     if (applied.status === 'NOT_APPROVED') throw refuse('Cloudflare変更Plan');
     ui.notice(`Cloudflare: import=${imported.status} apply=${applied.status}`);
     return applied.status;

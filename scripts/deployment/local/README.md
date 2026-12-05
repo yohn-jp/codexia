@@ -50,7 +50,7 @@ sudo -u codexia -H env XDG_RUNTIME_DIR=/run/user/1001 DBUS_SESSION_BUS_ADDRESS=u
   --repository-id <id> --owner-id <id> --public-origin https://<host> --management-hostname <host>
 ```
 
-対話実行では公式 `cf` Device Flow後にZero Trust organizationとAccess policyを読取り、team nameを導出して共有Allow policy候補をdigestで選ぶ。非対話では `--author-policy-id` と `--team-name` の両方を明示し、同じ読取り結果と一致することを確認する。
+対話実行では公式 `cf` Device Flow後にZero Trust organizationとAccess policyを読取り、team nameを導出する。共有Allow候補ごとにinclude（OR）・require（AND）・exclude（NOT）の条件を制御文字を無害化して端末表示し、条件一式と対象contextに結び付いたdigestで選択する。Cloudflare変更の既存exact Plan承認にも選択policyの条件digestを含め、承認前後に同じOAuth read経路で変更がないことを再確認する。共有policy自体は変更しない。非対話では `--author-policy-id` と `--team-name` の両方を明示し、同じ読取り結果と一致することを確認する。
 
 `run` は実観測が決めた1段階（R4、R5のFrontend公開、R5のOwner登録開始、R5のactivation準備、R6）だけを承認のうえ実行する。次の段階は新しい観測と別承認で開始する。必須オプションの全体は、引数なしで `bootstrap.mjs` を実行すると表示される使い方に従う。
 

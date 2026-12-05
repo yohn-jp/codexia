@@ -23,6 +23,7 @@ export function fixture() {
       migrationFingerprint: migrationSetFingerprint([{ version: '0001-initial.sql', checksum: h('b') }]), persistenceFormat: 1, apiEpoch: 1 },
     image: `ghcr.io/yohn-jp/codexia-backend@${digest('f')}` };
   const calls = [];
+  let policyConditionsSha256 = 'c'.repeat(64);
   const seams = {
     checkEnvironment: async () => [{ id: 'x', status: 'OK', detail: 'ok' }, { id: 'state.directory', status: 'PENDING', detail: '新規VM', remedy: '' }],
     acquireBootstrapRelease: async () => ({ summary: { sourceSha: main40, backendImage: certificate.image, frontendSha256: archiveSha }, cleanup: async () => {},
@@ -36,7 +37,14 @@ export function fixture() {
       isAuthenticated: async () => true, login: async () => ({}), listAccounts: async () => [{ id: 'a'.repeat(32), name: 'acct' }],
       listZones: async () => [{ id: 'b'.repeat(32), name: 'example.test' }], verifyTarget: async input => { calls.push(['verifyTarget', input]); return {}; },
       getZeroTrustOrganization: async accountId => { calls.push(['organization', accountId]); return { authDomain: 'team.cloudflareaccess.com', teamName: 'team' }; },
-      listAccessPolicies: async accountId => { calls.push(['policies', accountId]); return [{ id: '11111111-1111-4111-8111-111111111111', name: 'Shared author policy', decision: 'allow', appCount: 2 }]; },
+      listAccessPolicies: async accountId => { calls.push(['policies', accountId]); return [{ id: '11111111-1111-4111-8111-111111111111',
+        name: 'Shared author policy', decision: 'allow', appCount: 2, include: [{ email_domain: { domain: 'example.test' } }],
+        require: [{ login_method: { id: 'fixture-idp' } }], exclude: [{ email: { email: 'blocked@example.test' } }],
+        conditionsSha256: policyConditionsSha256 }]; },
+      getAccessPolicy: async (accountId, policyId) => { calls.push(['get-policy', accountId, policyId]); return { id: policyId,
+        name: 'Shared author policy', decision: 'allow', appCount: 2, include: [{ email_domain: { domain: 'example.test' } }],
+        require: [{ login_method: { id: 'fixture-idp' } }], exclude: [{ email: { email: 'blocked@example.test' } }],
+        conditionsSha256: policyConditionsSha256 }; },
       issue: async ({ role }) => { calls.push(['issue', role]); return { role, token: `token-${role}` }; }, assertUsable: async () => {}, close: async () => ({ revoked: [], unknown: [] }) }),
     createCloudflareObserver: ({ token, variables }) => {
       calls.push(['observer', token, variables.product_hostname]);
@@ -49,6 +57,7 @@ export function fixture() {
       transaction: null, topology: {}, H: 'absent', database: { state: 'absent', authState: 'absent' }, backend: { state: 'absent' } }, hostPinSha256: h('f'), authSchemaQuery: 'select 1' }) }),
     prepareToolchain: async () => { calls.push(['toolchain']); return { tofuBinary: '/tofu', cliConfigFile: '/cli.tfrc' }; },
   };
-  return { home, seams, calls, cleanup: () => fs.rmSync(home, { recursive: true, force: true }) };
+  return { home, seams, calls, setPolicyConditionsSha256: value => { policyConditionsSha256 = value; },
+    cleanup: () => fs.rmSync(home, { recursive: true, force: true }) };
 }
 

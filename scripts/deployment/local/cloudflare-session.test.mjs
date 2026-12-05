@@ -10,7 +10,7 @@ import { describe, it, afterEach } from 'node:test';
 import { CF_PINNED_VERSION, prepareCfRuntime } from './cf-runtime.mjs';
 import { createCredentialStore } from './credential-store.mjs';
 import { scriptedHost } from './credential-store.fixture.mjs';
-import { CF_READ_SCOPES, CF_WRITE_SCOPES, ROLE_PLANS, createCloudflareSession } from './cloudflare-session.mjs';
+import { CF_READ_SCOPES, CF_WRITE_SCOPES, ROLE_PLANS, createCloudflareSession, describeAccessPolicyConditions } from './cloudflare-session.mjs';
 import { catalogWithDecoys, measuredCatalog } from './cf-catalog.fixture.mjs';
 
 const defaultCatalog = catalogWithDecoys;
@@ -73,9 +73,13 @@ else if (has('accounts', 'list')) done(0, JSON.stringify(CFG.accounts));
 else if (has('zones', 'list')) done(0, JSON.stringify(CFG.zones.filter((z) => z.account.id === flag('--account-id'))));
 else if (has('zero-trust', 'organization', 'get')) done(0, JSON.stringify({ auth_domain: 'team.cloudflareaccess.com' }));
 else if (has('zero-trust', 'access', 'policies', 'list')) done(0, JSON.stringify([
-  { id: '11111111-1111-4111-8111-111111111111', name: 'Shared author policy', decision: 'allow', app_count: 2 },
+  { id: '11111111-1111-4111-8111-111111111111', name: 'Shared author policy', decision: 'allow', app_count: 2,
+    include: [{ email_domain: { domain: 'yohn.jp' } }], require: [{ login_method: { id: 'idp-1' } }], exclude: [{ email: { email: 'blocked@yohn.jp' } }] },
   { id: '22222222-2222-4222-8222-222222222222', name: 'Service policy', decision: 'deny', app_count: 0 },
 ]));
+else if (has('zero-trust', 'access', 'policies', 'get')) done(0, JSON.stringify(
+  { id: args[4], name: 'Shared author policy', decision: 'allow', app_count: 2,
+    include: [{ email_domain: { domain: 'yohn.jp' } }], require: [{ login_method: { id: 'idp-1' } }], exclude: [{ email: { email: 'blocked@yohn.jp' } }] }));
 else if (has('accounts', 'tokens', 'permission-groups', 'list')) done(0, JSON.stringify(CFG.catalog));
 else if (has('accounts', 'tokens', 'list')) done(0, S.listMalformed ? JSON.stringify([{ foo: 1 }]) : JSON.stringify(state.tokens.filter((t) => t.status !== 'deleted').map(plain)));
 else if (has('accounts', 'tokens', 'create')) {
@@ -280,25 +284,58 @@ describe('target verification', () => {
 });
 
 describe('read-only identity discovery through the official cf OAuth session', () => {
-  it('derives team name from the observed organization and returns only Access policy identity fields', async () => {
+  it('renders include/require/exclude rules with their logic and escapes terminal formatting characters', () => {
+    const lines = describeAccessPolicyConditions({
+      include: [{ email: { email: 'author' + String.fromCharCode(0x202e) + '@example.test' } }],
+      require: [{ login_method: { id: 'idp-1' } }], exclude: [],
+    });
+    assert.equal(lines.length, 3);
+    assert.match(lines[0], /include \(OR\):/u);
+    assert.match(lines[1], /require \(AND\):/u);
+    assert.match(lines[2], /exclude \(NOT\):/u);
+    assert.ok(lines[0].includes('\\u202e'));
+    assert.equal(lines[0].includes(String.fromCharCode(0x202e)), false);
+  });
+
+  it('derives team name and returns observed conditions for Allow policies through OAuth', async () => {
     const h = await harness();
     await loggedIn(h);
     assert.deepEqual(await h.session.getZeroTrustOrganization(ACCOUNT), { authDomain: 'team.cloudflareaccess.com', teamName: 'team' });
-    assert.deepEqual(await h.session.listAccessPolicies(ACCOUNT), [
-      { id: '11111111-1111-4111-8111-111111111111', name: 'Shared author policy', decision: 'allow', appCount: 2 },
+    const policies = await h.session.listAccessPolicies(ACCOUNT);
+    const { conditionsSha256, ...policy } = policies[0];
+    assert.deepEqual(policy,
+      { id: '11111111-1111-4111-8111-111111111111', name: 'Shared author policy', decision: 'allow', appCount: 2,
+        include: [{ email_domain: { domain: 'yohn.jp' } }], require: [{ login_method: { id: 'idp-1' } }],
+        exclude: [{ email: { email: 'blocked@yohn.jp' } }] });
+    assert.deepEqual(policies[1],
       { id: '22222222-2222-4222-8222-222222222222', name: 'Service policy', decision: 'deny', appCount: 0 },
-    ]);
+    );
+    assert.match(conditionsSha256, /^[a-f0-9]{64}$/u);
+    const refreshed = await h.session.getAccessPolicy(ACCOUNT, policies[0].id);
+    assert.equal(refreshed.conditionsSha256, conditionsSha256);
     const calls = await h.calls('zero-trust');
     assert.ok(calls.some(call => call.args.startsWith('zero-trust organization get') && call.account === ACCOUNT));
     assert.ok(calls.some(call => call.args.startsWith('zero-trust access policies list') && call.account === ACCOUNT));
+    assert.ok(calls.some(call => call.args.startsWith('zero-trust access policies get') && call.account === ACCOUNT));
     assert.ok(calls.every(call => call.token === false), 'identity discovery uses cf OAuth and never exports its token');
   });
 
   it('rejects malformed organization and policy identities instead of guessing', async () => {
     const h = await harness();
     await loggedIn(h);
-    h.runtime.run = async args => ({ stdout: JSON.stringify(args.includes('organization') ? { auth_domain: 'external.example.test' } : [{ id: 'bad', name: 'Shared', decision: 'allow' }]) });
+    h.runtime.run = async args => ({ stdout: JSON.stringify(args.includes('organization') ? { auth_domain: 'external.example.test' }
+      : args.includes('list') ? [{ id: 'bad', name: 'Shared', decision: 'allow' }]
+        : { id: args[4], name: 'Shared', decision: 'allow', include: [], require: [], exclude: [] }) });
     await assert.rejects(h.session.getZeroTrustOrganization(ACCOUNT), (/** @type {any} */ error) => error.code === 'CF_RESULT_INVALID');
+    await assert.rejects(h.session.listAccessPolicies(ACCOUNT), (/** @type {any} */ error) => error.code === 'CF_RESULT_INVALID');
+  });
+
+  it('refuses to summarize an Allow policy when any rule section is not observed', async () => {
+    const h = await harness();
+    await loggedIn(h);
+    h.runtime.run = async () => ({ stdout: JSON.stringify([
+      { id: '11111111-1111-4111-8111-111111111111', name: 'Shared', decision: 'allow', include: [{ everyone: {} }], require: [] },
+    ]) });
     await assert.rejects(h.session.listAccessPolicies(ACCOUNT), (/** @type {any} */ error) => error.code === 'CF_RESULT_INVALID');
   });
 });
