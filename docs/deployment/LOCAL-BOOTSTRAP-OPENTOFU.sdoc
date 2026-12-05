@@ -440,7 +440,7 @@ STATEMENT: >>>
 **起動条件。** `sudo` 経由のrootで、`SUDO_USER` がroot・サービスアカウント `codexia` ではない運用者であること。Ubuntu 26.04 x86-64であること。承認と入力のため端末（`/dev/tty`）を読めること。満たさなければ何も変更せず停止する。`--repository <owner>/codexia` は必須で、GitHubの `<owner>/codexia` 形式だけを受け付け、資格を含むURLや別hostを受け付けない。`--release-tag <tag>` は任意で、指定しない場合は対象repositoryの公開Release（draft・prereleaseを除く）から、`bootstrap-release.json` を持つ最新の `bootstrap-v*` を選ぶ。それ以外の引数は `codexia-bootstrap run` へそのまま渡す。
 
 **処理順（各段階は再実行しても安全）。**
-1. 選んだReleaseの `bootstrap-release.json` を取得し、`mainSha`（40桁の小文字16進）だけを読む。署名検証はここでは行わず、後段の入口が署名・sha256・repository identity・artifactを改めて検証してから変更する。
+1. 取得に必要な配布パッケージ（git・python3・curl・ca-certificates）のうち未導入のものだけを導入する。次に、選んだReleaseの `bootstrap-release.json` を取得し、`mainSha`（40桁の小文字16進）だけを読む。署名検証はここでは行わず、後段の入口が署名・sha256・repository identity・artifactを改めて検証してから変更する。
 2. 運用者本人の権限で、運用者のHOME直下 `codexia` に認定checkoutを用意する。無ければ公開URL（`https://github.com/<owner>/codexia.git`）から一時領域へcloneしてから置換せずに配置し、既に有れば通常のGit作業ツリー・同一repository identity・clean状態を確認する。いずれも `mainSha` がそのrepositoryの `origin/main` の履歴上にあることを確認してから `checkout --detach` する。確認できないSHA、dirty、別repository、通常でない作業ツリーでは何も変更せず停止する。fork networkだけに存在するcommitは `origin/main` の履歴上に無いため拒否される。Git操作はcheckoutの所有者である運用者として実行し、rootからの実行や `safe.directory` の緩和をしない。
 3. サービスアカウント `codexia` が無い場合に限り、作成してよいか端末で既定Noの明示承認を得る。承認時だけ `prepare-host.sh --create-service-account` を渡す。承認がない場合や、承認を得られない非対話実行では作成せず停止する。既存アカウントの契約不一致は従来どおり変更せず停止する。
 4. 認定checkoutの `prepare-host.sh` をrootで実行する。以降の事前準備の内容・所有・排他・後始末は本書の起動前準備（CLI-01）が定義するとおりで、本節は変更しない。

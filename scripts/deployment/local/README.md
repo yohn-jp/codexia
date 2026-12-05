@@ -7,37 +7,34 @@
 ## 必要なもの
 
 - Ubuntu 26.04 x86-64の専用VMと、独立確認したSSH host keyで接続できる運用者アカウント。運用者はrootやサービスアカウント `codexia` ではなく、sudoを使えます。
-- 対象リポジトリの公開Bootstrap Release tagと、Releaseに記録された認定source SHA。
+- 対象リポジトリ（`<owner>/codexia`）の公開Bootstrap Release。認定source SHAは `install.sh` がReleaseから読み取るため、転記は不要です。
 - 公開HTTPS origin、SSH管理用hostname、Ownerが確認したage公開受信者鍵。
 
 Bootstrapはcheckoutと署名済みReleaseからrepository identityを照合し、実行主体からservice home・UID・GIDを確認します。Cloudflare Account/ZoneとAccess policyは公式Device Flowで観測します。固定値のCloudflare IDや手動tokenを使って対象を補いません。
 
-## 1. 認定checkoutを準備する
+## 1. 一行で導入して起動する
 
-公開Bootstrap Releaseから対象の `mainSha` を確認し、そのSHAのcheckoutを用意します。後続のBootstrap実行で署名・source・成果物を改めて検証します。
-
-```bash
-git clone https://github.com/<owner>/<repository>.git codexia
-git -C codexia checkout --detach <mainSha>
-git -C codexia rev-parse HEAD
-git -C codexia status --short
-```
-
-`HEAD` が指定したSHAで、Git statusがcleanであることを確認します。VMへ接続したSSH host keyはprovider console等の独立経路で確認してください。`ssh-keyscan`だけでhost keyの信頼を決めないでください。
-
-## 2. 実行環境を一度だけ準備する
-
-運用者のSSH sessionで、認定checkoutから事前準備を実行します。`--create-service-account` はサービスアカウントが無い場合だけの作成承認です。既存アカウントやUID/GIDの衝突は変更せず停止します。
+独立確認したSSH host keyの接続で、運用者として端末付きで（`ssh -t`）次の一行を実行します。`<owner>/<repository>` は対象リポジトリの `<owner>/codexia` です。
 
 ```bash
-sudo bash codexia/scripts/deployment/local/prepare-host.sh --create-service-account
+curl -fsSL https://raw.githubusercontent.com/<owner>/<repository>/main/scripts/deployment/local/install.sh | sudo bash -s -- --repository <owner>/<repository>
 ```
 
-準備処理は固定版Node.js・gh・Ansible環境、認定checkoutのサービス側clone、依存関係、共通入口 `/usr/local/bin/codexia-bootstrap` を用意して終了します。sshd、authorized_keys、firewall、既存unit、データ、State、秘密は変更しません。Podman、PostgreSQL、Cloudflare資源、connectorはR4の配備段階が所有します。
+`install.sh` は次を順に行い、対話Bootstrapへ引き渡します。取得と既存入口の呼出しだけで、署名検証・認可・承認・配備判断は持ちません。
 
-`doctor` と `plan` はサービスアカウントから起動します。初回の `run` は運用者から sudo で起動します。入口はcontractとOS account databaseを照合してHOME・UID・GID・runtime directoryを導出するため、`HOME`、`XDG_RUNTIME_DIR`、`DBUS_SESSION_BUS_ADDRESS`、PATHを手で設定しません。
+1. 公開Releaseの最新 `bootstrap-v*` を選び、`bootstrap-release.json` の認定 `mainSha` を読みます。`--release-tag <tag>` で固定できます。
+2. 運用者本人の権限で、HOME直下の `codexia` に認定checkoutを用意します。既存checkoutはclean・同一repositoryのときだけ更新し、dirtyや別repositoryなら変更せず停止します。`mainSha` が `main` の履歴上に無いcommitは、root権限のコードを実行する前に拒否します。Git操作は運用者として実行し、`safe.directory` は緩和しません。
+3. サービスアカウント `codexia` が無い場合だけ、作成してよいか既定Noで確認します。承認しなければ何も作成せず停止します。
+4. 認定checkoutの `prepare-host.sh` で、固定版Node.js・gh・Ansible環境、サービス側のcheckout、共通入口 `/usr/local/bin/codexia-bootstrap` を用意します。sshd、authorized_keys、firewall、既存unit、データ、State、秘密、sudoersは変更しません。Podman、PostgreSQL、Cloudflare資源、connectorはR4の配備段階が所有します。
+5. `codexia-bootstrap run --release-tag <tag>` を起動します。公開origin、管理hostname、Cloudflare Account/Zone、Access policyは対話で入力・選択します。`install.sh` に追加した引数（例: `--public-origin`、`--management-hostname`）は、そのまま `run` に渡ります。
 
-## 3. 起動条件を確認する
+`HOME`、`XDG_RUNTIME_DIR`、`DBUS_SESSION_BUS_ADDRESS`、PATHを手で設定する必要はありません。入口がcontractとOS account databaseから導出します。
+
+中断しても、同じ一行をもう一度実行すれば、最新のReleaseと既存checkoutを再観測して続行します。一時領域と作成途中のcheckoutは終了時に削除されます。
+
+## 2. 起動条件だけを確認する（任意）
+
+`install.sh` の実行後は、読取り専用の `doctor` と、構成を変更しない `plan` を単独で実行できます。
 
 ```bash
 sudo -u codexia -H /usr/local/bin/codexia-bootstrap doctor
@@ -56,9 +53,9 @@ sudo -u codexia -H /usr/local/bin/codexia-bootstrap plan \
 
 `plan` はCloudflare認証を使う場合がありますが、配備資源は変更しません。Cloudflareで認証した一時資格は終了時に後始末されます。
 
-## 4. R4からOwnerへの引渡しまで実行する
+## 3. R4からOwnerへの引渡しまで実行する
 
-運用者の SSH セッションから共通入口を sudo で起動します。入口は事前準備で記録した認定 SHA と、双方の checkout が clean であることを確認します。
+1の一行がこの段階まで起動します。中断後は同じ一行を再実行するか、運用者の SSH セッションから共通入口を sudo で直接起動できます。入口は事前準備で記録した認定 SHA と、双方の checkout が clean であることを確認します。
 
 ```bash
 sudo /usr/local/bin/codexia-bootstrap run \
@@ -77,9 +74,9 @@ R5 Owner登録開始では、本人が確認した `age1…` 公開受信者鍵�
 
 完了表示が「Ownerへの引渡しを確認しました。登録待ちです」となったら、owner enrollmentの段階は完了です。R6通常稼働はまだ開始していません。
 
-## 5. 登録後にR6まで進める
+## 4. 登録後にR6まで進める
 
-OwnerがPasskey登録を完了した後、サービスアカウントで共通入口をもう一度起動します。
+OwnerがPasskey登録を完了した後、1の一行をもう一度実行するか、サービスアカウントで共通入口を起動します。
 
 ```bash
 sudo -u codexia -H /usr/local/bin/codexia-bootstrap run \
