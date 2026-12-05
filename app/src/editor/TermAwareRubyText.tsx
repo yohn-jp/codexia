@@ -29,8 +29,8 @@ export function TermAwareRubyText({
   useEffect(() => {
     setTermState({ text, lines: new Map() });
     const container = containerRef.current;
-    const root = container?.closest<HTMLElement>('.reading-pager');
-    if (!container || !root || !resolveTerms || !onTermNavigate || typeof IntersectionObserver === 'undefined') return;
+    const reader = container?.closest<HTMLElement>('.scene-reading');
+    if (!container || !reader || !resolveTerms || !onTermNavigate || typeof IntersectionObserver === 'undefined') return;
 
     let disposed = false;
     let suspended = false;
@@ -108,7 +108,7 @@ export function TermAwareRubyText({
         }
         pump();
       },
-      { root, rootMargin: '48px 0px' },
+      { rootMargin: '48px 0px' },
     );
 
     const cancelActive = () => {
