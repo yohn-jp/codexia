@@ -5,6 +5,7 @@ on:
       - 'scripts/dev/setup.sh'
       - 'scripts/dev/exec.sh'
       - 'scripts/dev/setup.test.mjs'
+      - 'scripts/dev/hooks/**'
       - '.claude/settings.json'
       - '.github/workflows/cloud-development.yml'
   workflow_dispatch:
@@ -27,6 +28,9 @@ jobs:
           node-version: '22'
       - name: Verify cold and warm real installation, shell propagation and frozen inputs
         shell: bash
+        env:
+          CODEXIA_GIT_NAME: fixture-user
+          CODEXIA_GIT_EMAIL: fixture-user@users.noreply.github.com
         run: |
           set -euo pipefail
           [[ "$(node --version)" == v22.* ]]
