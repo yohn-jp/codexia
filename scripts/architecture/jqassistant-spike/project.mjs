@@ -109,9 +109,11 @@ export function renderRules(projection) {
     'MERGE (db:CodexiaComponent {path: ' + cypherString(policy.targetPath) + '})',
     'MERGE (policy)-[:RESTRICTS]->(ui)',
     'WITH policy, ui, db',
-    'UNWIND [' + rows + '] AS row',
-    'MERGE (ui)-[dependency:COD_DEPENDS_ON]->(db)',
-    'SET dependency.field = row.field, dependency.manifest = row.manifest',
+    'FOREACH (row IN [' + rows + '] |',
+    '  MERGE (ui)-[dependency:COD_DEPENDS_ON]->(db)',
+    '  SET dependency.field = row.field, dependency.manifest = row.manifest',
+    ')',
+    'RETURN policy AS Policy',
   ].join('\n');
   const constraint = [
     'MATCH (policy:CodexiaPolicy)-[:RESTRICTS]->(ui:CodexiaComponent)-[dependency:COD_DEPENDS_ON]->(db:CodexiaComponent)',
