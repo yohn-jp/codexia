@@ -24,7 +24,6 @@ export async function startLiveHost(databaseUrl, tempRoot) {
   let server;
   try {
     const cacheDirectory = resolve(tempRoot, 'module-cache');
-    const usageDirectory = resolve(tempRoot, 'host-history');
     const directory = resolve(root, 'modules/mcp');
     const metadata = JSON.parse(await (await import('node:fs/promises')).readFile(resolve(directory, 'package.json'), 'utf8')).codexiaModule;
     runtime = new ModuleRuntime({
@@ -59,7 +58,7 @@ export async function startLiveHost(databaseUrl, tempRoot) {
     const introspectAccessToken = async token => tokenStates.get(token) ?? { active: false };
     const verifier = { issuer, audience: resource, ownerSubject: 'owner', introspectAccessToken };
     const options = {
-      store, persistence, hostDatabase, runtime, staticDir: resolve(root, 'app/dist'), usageDirectory,
+      store, persistence, hostDatabase, runtime, staticDir: resolve(root, 'app/dist'),
       profile: 'mcp-conformance-isolated',
       betterAuth: { issuer, audience: resource },
       oauthOwner: { ...verifier, requiredScopes: ['codexia:api'], allowedClientIds: [iosClientId] },

@@ -96,7 +96,7 @@ after(async () => {
 });
 
 beforeEach(async () => {
-  await (await testHostDatabase()).query('TRUNCATE codexia_job_history.job, codexia_job_history.inbox');
+  await (await testHostDatabase()).query('TRUNCATE codexia_job_history.job, codexia_job_history.inbox, codexia_activity.cursor CASCADE');
 });
 
 async function hostHistoryText(): Promise<string> {
@@ -700,7 +700,6 @@ async function startCustomApi(
       | 'trustProxy'
       | 'runtime'
       | 'runtimeOptions'
-      | 'usageDirectory'
       | 'hostDatabase'
       | 'persistence'
       | 'oauthOwner'
@@ -1607,11 +1606,9 @@ describe('Codexia HTTP boundary', () => {
     tempDirs.push(root);
     const staticDir = resolve(root, 'static');
     await mkdir(staticDir);
-    const usageDirectory = resolve(root, 'history');
     const domain = sourceDomainJobRuntime(resolve(root, 'module-cache'));
     const api = await startCustomApi(makeSnapshotStore().store, staticDir, {
       runtime: domain.runtime,
-      usageDirectory,
     });
     const owner = signedRequests.ownerHeaders();
     const ownerHeaders = { Authorization: owner.Authorization, Origin: api.base, 'Content-Type': 'application/json' };
@@ -1777,7 +1774,6 @@ describe('Codexia HTTP boundary', () => {
     const domain = sourceDomainJobRuntime(resolve(root, 'module-cache'));
     const api = await startCustomApi(makeSnapshotStore().store, root, {
       runtime: domain.runtime,
-      usageDirectory: resolve(root, 'history'),
     });
     t.after(api.close);
 
@@ -1863,10 +1859,9 @@ describe('Codexia HTTP boundary', () => {
   it('publishes real supervised worker jobs through owner-only history routes and SSE', async t => {
     const staticDir = await mkdtemp(resolve(tmpdir(), 'codexia-api-worker-history-app-'));
     const cacheDirectory = await mkdtemp(resolve(tmpdir(), 'codexia-api-worker-history-cache-'));
-    const usageDirectory = await mkdtemp(resolve(tmpdir(), 'codexia-api-worker-history-store-'));
-    tempDirs.push(staticDir, cacheDirectory, usageDirectory);
+    tempDirs.push(staticDir, cacheDirectory);
     const runtime = jobHistoryRuntime(cacheDirectory);
-    const apiServer = await startCustomApi(makeSnapshotStore().store, staticDir, { runtime, usageDirectory });
+    const apiServer = await startCustomApi(makeSnapshotStore().store, staticDir, { runtime });
     t.after(apiServer.close);
     const owner = signedRequests.ownerHeaders();
     const streamAbort = new AbortController();
@@ -1968,11 +1963,9 @@ describe('Codexia HTTP boundary', () => {
   it('propagates a disconnected owner action to a real running worker and records cancellation', async t => {
     const staticDir = await mkdtemp(resolve(tmpdir(), 'codexia-api-worker-cancel-app-'));
     const cacheDirectory = await mkdtemp(resolve(tmpdir(), 'codexia-api-worker-cancel-cache-'));
-    const usageDirectory = await mkdtemp(resolve(tmpdir(), 'codexia-api-worker-cancel-store-'));
-    tempDirs.push(staticDir, cacheDirectory, usageDirectory);
+    tempDirs.push(staticDir, cacheDirectory);
     const apiServer = await startCustomApi(makeSnapshotStore().store, staticDir, {
       runtime: jobHistoryRuntime(cacheDirectory),
-      usageDirectory,
     });
     t.after(apiServer.close);
     const owner = signedRequests.ownerHeaders();
@@ -2122,7 +2115,6 @@ describe('Codexia HTTP boundary', () => {
     const store = new CoreStore({ persistence });
     const api = await startCustomApi(store, staticDir, {
       persistence,
-      usageDirectory: staticDir,
       corsAllowedOrigins: [webOrigin],
       oauthOwner: {
         issuer,
@@ -2366,7 +2358,6 @@ describe('Codexia HTTP boundary', () => {
     });
     const api = await startCustomApi(storeFixture.store, staticDir, {
       persistence,
-      usageDirectory: staticDir,
       runtime: actionBoundaryRuntime(staticDir),
       corsAllowedOrigins: ['https://mcp-client.example.test'],
       oauthOwner: {
@@ -3991,7 +3982,6 @@ describe('Codexia HTTP boundary', () => {
   it('stores project recent activity for OAuth authors across API restarts and rejects MCP or cross-origin access', async t => {
     const root = await mkdtemp(resolve(tmpdir(), 'codexia-api-recent-activity-'));
     const staticDir = resolve(root, 'static');
-    const usageDirectory = resolve(root, 'host-history');
     await mkdir(staticDir);
     tempDirs.push(root);
     const native = await nativeProject(t, 'Recent activity primary project');
@@ -4002,7 +3992,7 @@ describe('Codexia HTTP boundary', () => {
       throw new Error('simulated unavailable project observation');
     };
     const settings = testClientSettings(native.project.id, signedRequests.introspectAccessToken);
-    let apiServer = await startCustomApi(native.store, staticDir, { usageDirectory, persistence: native.persistence, ...settings });
+    let apiServer = await startCustomApi(native.store, staticDir, { persistence: native.persistence, ...settings });
     t.after(() => apiServer.close().catch(() => undefined));
     let owner = signedRequests.ownerHeaders();
     const ownerJson = { Authorization: owner.Authorization, Origin: apiServer.base, 'Content-Type': 'application/json' };
@@ -4030,8 +4020,9 @@ describe('Codexia HTTP boundary', () => {
     assert.equal(desktopFirstBody.items[0]?.pageIndex, 7);
 
     const missingProjectId = randomUUID();
-    const activityStatePath = resolve(usageDirectory, 'recent-activity', 'recent-activity-state.json');
-    const stateBeforeMissing = await readFile(activityStatePath);
+    const activityState = async () =>
+      JSON.stringify((await (await testHostDatabase()).query('SELECT * FROM codexia_activity.cursor ORDER BY 1,2,3')).rows);
+    const stateBeforeMissing = await activityState();
     const missingRead = await fetch(`${apiServer.base}/api/projects/${missingProjectId}/recent-activity`, {
       headers: { Authorization: owner.Authorization },
     });
@@ -4044,7 +4035,7 @@ describe('Codexia HTTP boundary', () => {
     });
     assert.equal(missingWrite.status, 404, 'a nonexistent project cannot acquire an orphan cursor');
     assert.equal(((await missingWrite.json()) as { code: string }).code, 'PROJECT_NOT_FOUND');
-    assert.deepEqual(await readFile(activityStatePath), stateBeforeMissing, 'rejected activity writes must not mutate durable state');
+    assert.deepEqual(await activityState(), stateBeforeMissing, 'rejected activity writes must not mutate durable state');
 
     const desktopUpdate = await fetch(`${apiServer.base}/api/projects/${native.project.id}/recent-activity`, {
       method: 'PUT',
@@ -4102,7 +4093,7 @@ describe('Codexia HTTP boundary', () => {
     assert.equal(observeCalls, 0, 'cursor writes do not depend on project observation availability');
 
     await apiServer.close();
-    apiServer = await startCustomApi(native.store, staticDir, { usageDirectory, persistence: native.persistence, ...settings });
+    apiServer = await startCustomApi(native.store, staticDir, { persistence: native.persistence, ...settings });
     owner = signedRequests.ownerHeaders();
     observeCalls = 0;
     const afterRestart = await fetch(`${apiServer.base}/api/projects/${native.project.id}/recent-activity`, {
@@ -5193,7 +5184,7 @@ it('[TEST-MCPV-006-005] does not activate the MCP module for a request cancelled
     }
     return client.introspectAccessToken(token);
   });
-  const api = await startCustomApi(makeSnapshotStore().store, staticDir, { ...settings, runtime, usageDirectory: staticDir });
+  const api = await startCustomApi(makeSnapshotStore().store, staticDir, { ...settings, runtime });
   t.after(async () => {
     allowAdmission();
     await api.close();
