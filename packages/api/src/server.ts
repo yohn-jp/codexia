@@ -90,8 +90,8 @@ import {
   type ModuleRuntimeOptions,
   type WorkerJobLifecycleSnapshot,
 } from '@codexia/module-runtime';
-import { type JobEvent, JobHistoryError, JobHistoryStore } from './job-history-store.js';
 import { Pool } from 'pg';
+import { type JobEvent, JobHistoryError, JobHistoryStore } from './job-history-store.js';
 import { createNativeKnowledgeActions } from './native-knowledge-actions.js';
 import { generateOpenWorkZip, OPEN_WORK_EXPORT_GENERATE_MS, OPEN_WORK_EXPORT_SEND_MS, WorkArchiveError } from './open-work-export.js';
 import { handlePersistenceOperation } from './persistence-routes.js';

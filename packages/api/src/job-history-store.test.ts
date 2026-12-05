@@ -39,6 +39,24 @@ describe('PostgreSQL job history', () => {
     assert.equal((await store.listInbox({ unreadOnly: true })).unreadCount, 0);
   });
 
+  it('persists a coalesced notification so another store and a restart read the same latest one', async () => {
+    const store = new JobHistoryStore(pool);
+    await store.beginDomainJob({ id: 'n-1', type: 'speaker-eval', projectId: SNAPSHOT_PROJECT });
+    await store.finishDomainJob('n-1', success({ n: 1 }));
+    await store.beginDomainJob({ id: 'n-2', type: 'speaker-eval', projectId: SNAPSHOT_PROJECT });
+    await store.finishDomainJob('n-2', {
+      ok: false,
+      error: { code: 'boom', message: 'failed', retryable: false },
+    } as unknown as ActionResult);
+    const live = await store.listInbox();
+    const other = await new JobHistoryStore(pool).listInbox();
+    assert.deepEqual(other, live);
+    assert.equal(other.items.length, 1, 'the unread n-1 notification was replaced');
+    assert.equal(other.items[0]?.jobId, 'n-2');
+    assert.equal(other.items[0]?.status, 'error');
+    assert.equal(other.items[0]?.body, 'The job failed (failed).');
+  });
+
   it('is idempotent for identical resends and rejects changed terminal results', async () => {
     const store = new JobHistoryStore(pool);
     await store.beginDomainJob({ id: 'job-b', type: 'speaker-eval', projectId: SNAPSHOT_PROJECT });
@@ -58,12 +76,17 @@ describe('PostgreSQL job history', () => {
   it('serializes concurrent writers across independent store instances without losing updates', async () => {
     // Three active domain jobs fit the existing 32 MiB result reservation (8 MiB each).
     const stores = Array.from({ length: 3 }, () => new JobHistoryStore(pool));
-    await Promise.all(stores.map((store, index) => store.beginDomainJob({ id: `c-${index}`, type: 'speaker-eval', projectId: SNAPSHOT_PROJECT })));
+    await Promise.all(
+      stores.map((store, index) => store.beginDomainJob({ id: `c-${index}`, type: 'speaker-eval', projectId: SNAPSHOT_PROJECT })),
+    );
     assert.equal((await stores[0]!.listJobs()).length, 3);
     await Promise.all(stores.map((store, index) => store.markDomainJobRunning(`c-${index}`)));
     await Promise.all(stores.map((store, index) => store.finishDomainJob(`c-${index}`, success({ index }))));
     const jobs = await stores[0]!.listJobs();
-    assert.deepEqual(jobs.map(job => job.status), ['done', 'done', 'done']);
+    assert.deepEqual(
+      jobs.map(job => job.status),
+      ['done', 'done', 'done'],
+    );
     assert.equal((await stores[0]!.listInbox()).items.length, 1, 'unread notifications of one type and project coalesce');
   });
 
@@ -97,7 +120,11 @@ describe('PostgreSQL job history', () => {
     const jobs = await store.listJobs();
     assert.equal(jobs.length, 500);
     assert.ok(jobs.some(job => job.id === 'p-new'));
-    assert.equal(jobs.some(job => job.id === 'p-000'), false, 'the oldest finished job is evicted');
+    assert.equal(
+      jobs.some(job => job.id === 'p-000'),
+      false,
+      'the oldest finished job is evicted',
+    );
   });
 
   it('rolls back a terminal result and its notification together when the database rejects the write', async () => {

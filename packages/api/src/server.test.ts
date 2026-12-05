@@ -5,7 +5,6 @@ import { get as httpGet, request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { after, afterEach, beforeEach, describe, it } from 'node:test';
-import { Pool } from 'pg';
 import { fileURLToPath } from 'node:url';
 import type {
   ActionResult,
@@ -31,6 +30,7 @@ import type {
 } from '@codexia/persistence-contracts';
 import { createPostgresPersistence, migratePostgresDatabase } from '@codexia/persistence-postgres';
 import { fromNodeHeaders } from 'better-auth/node';
+import { Pool } from 'pg';
 import { httpContract } from './http-contract.js';
 import { JobHistoryError, JobHistoryStore, type WorkerJobLifecycle } from './job-history-store.js';
 import type { createOAuthMcpAuthenticator } from './oauth-mcp.js';
