@@ -171,7 +171,7 @@
       - not (base_runtime_existing_quadlets.results[item.index].stat.islnk | default(false))
     fail_msg: An existing base container must already have its generated Quadlet file.
   loop:
-    - {name: codexia-db, index: 5}
+    - {name: codexia-db, index: 4}
   when: base_runtime_db_container_presence.rc == 0
 - name: Reject any existing base Quadlet drift before mutation
   ansible.builtin.assert:
