@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFile, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { validateVerificationPlan, planDigest } from '../impact/plan.mjs';
+import { createVerificationPlan, validateVerificationPlan, planDigest } from '../impact/plan.mjs';
 import { assertPlanEvidence } from '../evidence/validation.mjs';
 import { assertProfileArtifactEvidence } from '../evidence/profile-artifact.mjs';
 import { selectLatestPlanArtifact, selectLatestEvidenceArtifacts, resolveProducerJobAttempts } from '../evidence/artifact-selection.mjs';
@@ -21,6 +21,7 @@ import { isReadOnlyMergedTask } from '../evidence/task-inputs.mjs';
 const WORKFLOW = '.github/workflows/verify.yml';
 const FULL_MODEL_JOB = 'full-model-oci / Run pinned Full model lifecycle on rootless Podman';
 const FULL_CERT_STEP = 'Certify every required exact-source matrix element';
+const QUEUE_CERT_STEP = 'Certify reused exact-tree queue proof';
 const shaPattern = /^[a-f0-9]{40}$/u;
 const positive = n => Number.isSafeInteger(n) && n > 0;
 const sameRepo = (record, id) => record?.id === id;
@@ -182,17 +183,17 @@ function apiList(request, endpoint, key, parameters = {}) {
   return request.paginate(endpoint, parameters, key);
 }
 
-function mainContext(repository, currentRun, sourceSha, workflowPath) {
+function mainContext(repository, currentRun, sourceSha, workflowPath, event = 'push') {
   deploymentRepository(repository);
   assert.ok(positive(currentRun?.repository?.id) && positive(currentRun.repository.owner?.id) && positive(currentRun.workflow_id));
   const context = { repository, repoId: currentRun.repository.id, repositoryId: currentRun.repository.id,
     ownerId: currentRun.repository.owner.id, workflowId: currentRun.workflow_id, workflowPath };
-  assertWorkflowRun(currentRun, context, sourceSha, 'push');
-  assert.equal(currentRun.head_branch, 'main');
+  assertWorkflowRun(currentRun, context, sourceSha, event);
+  if (event === 'push') assert.equal(currentRun.head_branch, 'main');
   return context;
 }
 
-async function mergedPrRun({ context, candidate, request }) {
+async function exactPrRun({ context, candidate, request }) {
   const runs = await apiList(request, 'actions/workflows/' + context.workflowId + '/runs', 'workflow_runs',
     { head_sha: candidate.head, event: 'pull_request' });
   const run = newest(runs.filter(value => value?.head_sha === candidate.head && value.event === 'pull_request' &&
@@ -200,20 +201,73 @@ async function mergedPrRun({ context, candidate, request }) {
     matchesRunRepository(value, context)));
   assertWorkflowRun(run, context, candidate.head, 'pull_request');
   assert.ok(success(run), 'Latest PR verification is not successful');
+  return run;
+}
+
+async function mergedPrRun({ context, candidate, request, cutoff = Infinity }) {
+  const run = await exactPrRun({ context, candidate, request });
   const prNumber = await mergedPrNumber(run, candidate, context.repoId, request);
   const pr = await request('pulls/' + prNumber);
   const mergedAt = assertMergedPull(pr, prNumber, candidate, context.repoId);
   assert.equal(run.head_branch, pr.head.ref, 'Workflow branch does not identify the merged PR head');
-  const jobs = normalizeVerificationJobs(await apiList(request, 'actions/runs/' + run.id + '/jobs', 'jobs', { filter: 'latest' }));
-  assertJobRunBindings(jobs, run);
-  for (const job of jobs.filter(success)) {
-    const completed = Date.parse(job.completed_at);
-    assert.ok(Number.isFinite(completed) && completed <= mergedAt, 'PR proof was completed after merge');
-  }
+  const jobs = await completedPrJobs(run, request, Math.min(mergedAt, cutoff));
   return { run, jobs, prNumber, mergedAt, headRef: pr.head.ref };
 }
 
 const QUEUE_REF_PREFIX = 'gh-readonly-queue/main/';
+
+function queuePrNumber(run, candidate) {
+  const match = /^gh-readonly-queue\/main\/pr-([1-9]\d*)-([a-f0-9]{40})$/u.exec(run.head_branch ?? '');
+  assert.ok(match && match[2] === candidate.base, 'Queue ref does not identify the exact base and PR');
+  const number = Number(match[1]);
+  assert.ok(positive(number), 'Invalid queue PR number');
+  return number;
+}
+
+function queueCreatedAt(run) {
+  const createdAt = Date.parse(run.created_at);
+  assert.ok(Number.isFinite(createdAt), 'Invalid queue creation timestamp');
+  return createdAt;
+}
+
+async function completedPrJobs(run, request, cutoff) {
+  const jobs = normalizeVerificationJobs(await apiList(request, 'actions/runs/' + run.id + '/jobs', 'jobs', { filter: 'latest' }));
+  assertJobRunBindings(jobs, run);
+  for (const job of jobs.filter(success)) {
+    const completed = Date.parse(job.completed_at);
+    assert.ok(Number.isFinite(completed) && completed <= cutoff, 'PR proof was completed after merge or queue creation');
+  }
+  return jobs;
+}
+
+async function openQueuePrRun({ context, candidate, currentRun, request }) {
+  const prNumber = queuePrNumber(currentRun, candidate);
+  const pr = await request('pulls/' + prNumber);
+  assert.equal(pr.number, prNumber);
+  assert.equal(pr.state, 'open', 'Queue PR is not open');
+  assert.equal(pr.merged, false, 'Queue PR is already merged');
+  assert.equal(pr.head?.sha, candidate.head, 'Queue PR head mismatch');
+  assert.equal(pr.base?.ref, 'main');
+  assert.equal(pr.base?.sha, candidate.base, 'Queue PR base mismatch');
+  assert.ok(sameRepo(pr.head?.repo, context.repoId) && sameRepo(pr.base?.repo, context.repoId), 'Foreign queue PR');
+  const run = await exactPrRun({ context, candidate, request });
+  assert.equal(run.head_branch, pr.head.ref, 'Workflow branch does not identify the queue PR head');
+  assert.ok(Array.isArray(run.pull_requests), 'Invalid PR association inventory');
+  if (run.pull_requests.length > 0) {
+    const matches = run.pull_requests.filter(item => item.number === prNumber &&
+      item.head?.sha === candidate.head && item.base?.sha === candidate.base && item.base?.ref === 'main' &&
+      sameRepo(item.head?.repo, context.repoId) && sameRepo(item.base?.repo, context.repoId));
+    assert.equal(matches.length, 1, 'Missing or ambiguous queue PR association');
+  }
+  const jobs = await completedPrJobs(run, request, queueCreatedAt(currentRun));
+  return { run, jobs, prNumber, headRef: pr.head.ref };
+}
+
+function assertQueueCoverage(plan, candidate) {
+  const queuePlan = createVerificationPlan({ files: candidate.files, event: 'merge_group', sha: candidate.sourceSha, base: candidate.base });
+  assertQueuePlan(queuePlan, candidate);
+  assert.ok(queuePlan.tasks.every(task => plan.tasks.includes(task)), 'PR proof does not cover every queue obligation');
+}
 
 /** The successful merge group Verify of this exact commit, or undefined when none exists (direct merge).
  * A run that exists but is unsuccessful, ambiguous or late is an error, never a silent fallback. */
@@ -249,8 +303,40 @@ export async function readReusableMainEvidence({ sourceSha, before, repository, 
   const context = mainContext(repository, currentRun, sourceSha, WORKFLOW);
   // Opt-in only: release and coverage consumers keep requiring the exact PR proof.
   const queue = allowQueue ? await queueProofRun({ context, candidateSha: sourceSha, currentRun, request }) : undefined;
+  if (queue) {
+    const cert = assertCertificationJob(queue.jobs, queue.run);
+    if (cert.steps?.some(step => step.name === QUEUE_CERT_STEP && step.conclusion === 'success')) {
+      assertSuccessfulStep(cert, QUEUE_CERT_STEP);
+      const normal = cert.steps.filter(step => step.name === FULL_CERT_STEP);
+      assert.equal(normal.length, 1, 'Missing full certification step');
+      assert.equal(normal[0].status, 'completed');
+      assert.equal(normal[0].conclusion, 'skipped', 'Conflicting queue certification modes');
+      const candidate = mergeCandidate(sourceSha, before, git, checkoutSha);
+      const proof = await mergedPrRun({ context, candidate, request, cutoff: queueCreatedAt(queue.run) });
+      assert.equal(proof.prNumber, queuePrNumber(queue.run, candidate), 'Merged PR differs from the compact queue candidate');
+      const evidence = await readSourceEvidence({ candidate, proof, request, readArtifact });
+      assertQueueCoverage(evidence.plan, candidate);
+      return evidence;
+    }
+  }
   const candidate = queue ? queueCandidate(sourceSha, before, git, checkoutSha) : mergeCandidate(sourceSha, before, git, checkoutSha);
-  const { run, jobs, prNumber = null, mergedAt = null, headRef = null } = queue ?? await mergedPrRun({ context, candidate, request });
+  const proof = queue ?? await mergedPrRun({ context, candidate, request });
+  return readSourceEvidence({ candidate, proof, request, readArtifact, allowAffected, queue: Boolean(queue) });
+}
+
+/** Use only original full PR evidence for a single, identical-tree queue candidate. */
+export async function readReusableQueueEvidence({ sourceSha, before, repository, currentRun, git, request, readArtifact }) {
+  const context = mainContext(repository, currentRun, sourceSha, WORKFLOW, 'merge_group');
+  const candidate = mergeCandidate(sourceSha, before, git);
+  const proof = await openQueuePrRun({ context, candidate, currentRun, request });
+  const evidence = await readSourceEvidence({ candidate, proof, request, readArtifact });
+  assertQueueCoverage(evidence.plan, candidate);
+  return evidence;
+}
+
+async function readSourceEvidence({ candidate, proof, request, readArtifact, allowAffected = false, queue = false }) {
+  const { sourceSha } = candidate;
+  const { run, jobs, prNumber = null, mergedAt = null, headRef = null } = proof;
   const proofSha = queue ? sourceSha : candidate.head;
   const cert = assertCertificationJob(jobs, run);
   assertSuccessfulStep(cert, FULL_CERT_STEP);
@@ -376,8 +462,14 @@ async function main() {
   const { GITHUB_REPOSITORY: repository, GITHUB_SHA: sourceSha, GITHUB_RUN_ID: runId, GH_TOKEN: token,
     GITHUB_EVENT_NAME: event, GITHUB_REF: ref, GITHUB_EVENT_PATH: eventPath } = process.env;
   assert.ok(['plan', 'certify', 'dedicated'].includes(command));
-  assert.equal(event, 'push');
-  assert.equal(ref, 'refs/heads/main');
+  const isQueue = event === 'merge_group';
+  if (isQueue) {
+    assert.notEqual(command, 'dedicated');
+    assert.ok(ref?.startsWith('refs/heads/' + QUEUE_REF_PREFIX), 'Not a main merge queue ref');
+  } else {
+    assert.equal(event, 'push');
+    assert.equal(ref, 'refs/heads/main');
+  }
   assert.match(sourceSha ?? '', shaPattern);
   assert.match(runId ?? '', /^[1-9]\d*$/u);
   assert.ok(token && eventPath);
@@ -386,15 +478,23 @@ async function main() {
   const request = client.get;
   const resolve = async () => {
     const payload = JSON.parse(await readFile(eventPath, 'utf8'));
-    assert.equal(payload.ref, ref);
-    assert.equal(payload.after, sourceSha);
-    assert.equal(payload.forced, false);
-    assert.equal(payload.deleted, false);
+    if (isQueue) {
+      assert.equal(payload.merge_group?.head_sha, sourceSha, 'Queue event source mismatch');
+      assert.equal(payload.merge_group?.head_ref, ref, 'Queue event ref mismatch');
+      assert.equal(payload.merge_group?.base_ref, 'refs/heads/main', 'Queue event base ref mismatch');
+      assert.match(payload.merge_group?.base_sha ?? '', shaPattern);
+    } else {
+      assert.equal(payload.ref, ref);
+      assert.equal(payload.after, sourceSha);
+      assert.equal(payload.forced, false);
+      assert.equal(payload.deleted, false);
+    }
     const currentRun = await request('actions/runs/' + runId);
     assert.equal(String(currentRun.id), runId);
     assert.ok(matchesRunRepository(currentRun, context), 'Verify repository mismatch');
-    const verify = command === 'dedicated' ? verifyReusableDedicatedProof : command === 'plan' ? readReusableMainEvidence : verifyReusableMainProof;
-    return verify({ sourceSha, before: payload.before, repository, currentRun, request, allowAffected: command === 'plan', allowQueue: command !== 'dedicated',
+    if (isQueue) assert.equal('refs/heads/' + currentRun.head_branch, ref, 'Queue run ref mismatch');
+    const verify = isQueue ? readReusableQueueEvidence : command === 'dedicated' ? verifyReusableDedicatedProof : command === 'plan' ? readReusableMainEvidence : verifyReusableMainProof;
+    return verify({ sourceSha, before: isQueue ? payload.merge_group.base_sha : payload.before, repository, currentRun, request, allowAffected: command === 'plan' && !isQueue, allowQueue: command !== 'dedicated',
       git: args => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 15000 }),
       readArtifact: async (artifact, filename) => JSON.parse(await extractJsonEntry(await downloadArtifact(artifact, repository, token), filename)),
     });
@@ -416,20 +516,20 @@ async function main() {
         return;
       }
       await appendFile(process.env.GITHUB_OUTPUT, 'eligible=true\n');
-      const message = 'Eligible merged PR proof revalidated for exact main source ' + sourceSha;
+      const message = 'Eligible PR proof revalidated for exact ' + (isQueue ? 'queue' : 'main') + ' source ' + sourceSha;
       console.log(message);
       if (command === 'dedicated' && process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY,
         message + '; independent verification reused for exact main source ' + sourceSha + '.\n');
     } catch (error) {
       // A missing, incompatible or unavailable proof is a request for full execution, not success.
-      console.log('Main source proof unavailable; execute full graph: ' + String(error.message).replace(/[\r\n]/gu, ' ').slice(0, 300));
+      console.log('Source proof unavailable; execute full graph: ' + String(error.message).replace(/[\r\n]/gu, ' ').slice(0, 300));
       await appendFile(process.env.GITHUB_OUTPUT, 'eligible=false\n');
     }
     return;
   }
   assertCompactNeeds(JSON.parse(process.env.CODEXIA_REQUIRED_RESULTS ?? 'null'));
   await resolve();
-  const message = 'Certified exact main source ' + sourceSha + ' from a freshly revalidated merged PR proof. No release artifact promoted.';
+  const message = 'Certified exact ' + (isQueue ? 'queue' : 'main') + ' source ' + sourceSha + ' from a freshly revalidated PR proof. No release artifact promoted.';
   console.log(message);
   if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, message + '\n');
 }
