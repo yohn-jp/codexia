@@ -261,7 +261,7 @@ test("full OCI runs actual tokenizer, speaker, E5 and BGE lifecycle and survives
     ];
 
     await run(podman, [
-      "run", "--detach", "--name", customName, nodeUserNamespace, "--network", network, "--network-alias", "codexia-api",
+      "run", "--detach", "--name", customName, "--log-driver", "k8s-file", nodeUserNamespace, "--network", network, "--network-alias", "codexia-api",
       ...commonEnv, ...commonMounts, image,
       "node", "/app/p13-harness/model-oci-lifecycle.container.mjs", "lifecycle",
     ], { timeout: 30_000 });
