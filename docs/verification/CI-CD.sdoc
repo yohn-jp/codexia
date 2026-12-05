@@ -782,3 +782,27 @@ Retain the deliberately advisory merge-readiness model and explicit authorized e
 <<<
 
 [[/SECTION]]
+
+[[SECTION]]
+MID: 7d1e9c40b2a84f6e93a5c1f08b6d2e31
+UID: DOC-VERIFICATION-CI-CD-merge-queue-candidate-certification
+TITLE: GitHub Merge Queue統合候補の認定境界
+
+[TEXT]
+MID: 7d1e9c40b2a84f6e93a5c1f08b6d2e32
+STATEMENT: >>>
+**対象:** 必須4check（`certification`、`Analyze (javascript-typescript)`、`Trivy (dependencies and IaC)`、`Gitleaks (Git history)`）を出す `verify.yml`・`codeql.yml`・`security-scans.yml` は `merge_group`（`checks_requested`）で起動する。check名は変更せず、既存のPR・main push・手動経路を維持する。
+
+**三つの検証対象と信頼境界:**
+- PR head（`pull_request`）: 従来どおりPR headを認定し、base/headの正確な二親merge結果と差分を使う。PR証拠の再利用は既存の適格性・入力閉包・source/run/attempt/job/digest契約を満たす場合に限る。
+- 統合候補（`merge_group`）: `merge_group.head_sha` をcheckout・計画・認定・security scanのexact sourceとし、`merge_group.base_sha` を基底とする。`GITHUB_SHA`・checkout HEAD・event payloadのhead/baseが一致しない、またはbaseが欠損・不正・headと同一ならPR専用field欠損で成功扱いにせず**拒否**する。統合候補は差分に関わらず**常に全検証（full mode）**とし、PR証拠・coverage proof・merged-PR reuseを消費しない。certificationは計画のbase/diffをevent payloadと再照合する。
+- main push: 従来どおりexact-main認定。同一treeの適格なmerged PR証拠のみ既存契約で再利用し、それ以外は既存の全検証にfallbackする。release・配備の権威は従来どおりexact-SHA main pushの認定成功のみ。
+
+**security scan:** CodeQLとTrivyは統合候補を全scanする（PR差分による省略はPR eventに限る）。Gitleaksは `base_sha..head_sha` の統合対象commit範囲を検査し、範囲検証に失敗した場合は失敗する。SARIFのref/shaは統合候補のqueue ref（`refs/heads/gh-readonly-queue/*`）と `head_sha` を明示する。queue refでのCode scanning受理は実queue受入で確認する。
+
+**release/配備:** 統合候補のVerifyは `branches: [main]` かつ `event == push` を要求するrelease・配備consumerの対象外であり、queueから製品release・publish・配備・本番操作を起動しない。concurrencyは統合候補のrunを相互にcancelしない。
+
+**Queue設定（管理者がこの変更のmerge後に適用する初期案）:** merge method=merge commit、group最大size=1、build concurrency=1、既存4必須checkと strict追従を維持（check削除なし）。rollbackはRulesetのMerge Queue規則を無効化して従来の直接merge運用へ戻す。設定変更は本設計の実装証拠ではなく、実queue受入（2本以上のPRを順次処理し、手動branch更新なしで4必須checkがgroup SHAで成功、失敗候補の排除、main認定、実測時間）は設定後に別途記録する。
+<<<
+
+[[/SECTION]]
