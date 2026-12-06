@@ -33,13 +33,13 @@ test("source identity binds sorted files, exact contents, and the checked out re
     ],
   });
   // Vectors from sha256sum over each literal SQL file and the compact canonical
-  // JSON file list in migration-first order, with no terminating LF on the JSON.
+  // JSON file list in sorted path order, with no terminating LF on the JSON.
   assert.equal(identity.sourceSha, "a".repeat(40));
   assert.deepEqual(identity.files, [
     { path: "schema/public.sql", sha256: "130751361a9d0e32db24081ea4f5bf4d2b2a741d811e0dcb53869e7bb90e1d13" },
     { path: "tests/schema.sql", sha256: "b4e0497804e46e0a0b0b8c31975b062152d551bac49c3c2e80932567b4085dcd" },
   ]);
-  assert.equal(identity.filesSha256, "05f9805dd92a1f2c9b0048932ddb297520b98bed8b3acee2bfe160aaa127d6ee");
+  assert.equal(identity.filesSha256, "d714093e0f4668f024ab56a298e66a43fbd3174a153714b302458978748f48a3");
 });
 
 test("source identity changes when an input changes and contains no connection details", () => {
