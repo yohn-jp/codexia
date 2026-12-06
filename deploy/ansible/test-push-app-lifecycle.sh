@@ -751,7 +751,7 @@ if (process.env.CODEXIA_FIXTURE_KILL_AFTER_PUBLIC === '1') {
     'status=$?',
     'if [ "$status" -eq 0 ] && [ "$1" = apply ]; then',
     '  case " $* " in',
-    '    *" --schema public "*) echo "FIXTURE_SIGKILL_AFTER_NATIVE_PUBLIC_APPLY" >&2; kill -KILL "$" ;;',
+    "    *\" --schema public \"*) echo \"FIXTURE_SIGKILL_AFTER_NATIVE_PUBLIC_APPLY\" >&2; sh -c 'kill -KILL \"$PPID\"' ;;",
     '  esac',
     'fi',
     'exit "$status"',
