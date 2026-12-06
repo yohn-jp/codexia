@@ -430,15 +430,15 @@ test('a concurrent holder stops the transaction before any stage; the lock is he
   }
 });
 
-test('first read-only look skips duplicate schema planning, but locked admission and checkpoints re-plan', async () => {
+test('native planning runs for approval, locked admission and settle, not lightweight look or completed-phase acknowledgement', async () => {
   const { s, state, cleanup } = setup();
   try {
     const observations = [];
     const p = ports(s, [], { onObserveOptions: (index, options) => observations.push({ index, skip: options.skipSchemaPlan }) });
     const result = await runDeployment({ request: request(s, state, { changes: { backend: true } }), ports: p, clock: s.clock });
     assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
-    assert.deepEqual(observations.map(x => x.skip), [false, true, false, false, false],
-      'only the preliminary unlocked look may omit native planning; final locked admission and convergence still observe it');
+    assert.deepEqual(observations.map(x => x.skip), [false, true, false, false],
+      'only preliminary look and redundant post-settle acknowledgement may omit full planning; admission and settle still observe it');
   } finally { cleanup(); }
 });
 
