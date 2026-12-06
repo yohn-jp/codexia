@@ -188,7 +188,7 @@ try {
   requireVolume('codexia-db', 'codexia-postgres', '/var/lib/postgresql/data');
   const databaseEvidence = JSON.parse(postgres(`SELECT json_build_object(
     'clusterId', (SELECT system_identifier::text FROM pg_control_system()),
-    'schemaFingerprint', substring(obj_description('public'::regnamespace, 'pg_namespace') from '^codexia-schema:(sha256:[a-f0-9]{64})
+    'schemaFingerprint', substring(obj_description('public'::regnamespace, 'pg_namespace') from '^codexia-schema:(sha256:[a-f0-9]{64})$')
   )`));
   const { clusterId, schemaFingerprint } = databaseEvidence;
   requireEvidence(typeof clusterId === 'string' && /^[1-9][0-9]{0,19}$/.test(clusterId));
@@ -217,44 +217,6 @@ try {
     hostId: hash(machineId),
     writer: { containerId, image, identity, authMode, quadletSha256, settingsSha256, ownerBindingSha256 },
     database: { clusterId, schemaFingerprint },
-    managementConnector,
-    publicationGate,
-  }));
-} catch {
-  console.error(`Writer observation failed: ${stage}`);
-  process.exitCode = 1;
-}
-NODE
-)
-  )`));
-  const { clusterId, ledger } = databaseEvidence;
-  requireEvidence(typeof clusterId === 'string' && /^[1-9][0-9]{0,19}$/.test(clusterId));
-  const migrationLedgerSha256 = ledgerFingerprint(ledger);
-  requireEvidence(migrationLedgerSha256 === identity.migrationFingerprint);
-
-  if (ownerBindingSha256) {
-    stage = 'Better Auth owner binding';
-    // Only a locally computed hexadecimal hash is interpolated. PostgreSQL returns a boolean.
-    requireEvidence(postgres(`SELECT EXISTS (SELECT 1 FROM codexia_auth."user"
-      WHERE encode(sha256(convert_to(id::text, 'UTF8')), 'hex') = '${ownerBindingSha256.slice(7)}')`) === 't');
-  }
-
-  stage = 'management connector and product publication gate';
-  const managementConnector = observeManagementConnector();
-  const publicationGate = observePublicationGate();
-
-  stage = 'observation consistency';
-  requireOnlyWriter(containerId);
-  requireEvidence(observeWriter() === firstWriter && digest(privateFile(unit)) === quadletSha256 &&
-    JSON.stringify(observeManagementConnector()) === JSON.stringify(managementConnector) &&
-    JSON.stringify(observePublicationGate()) === JSON.stringify(publicationGate));
-  console.log(JSON.stringify({
-    format: 'codexia-writer-observation/v1',
-    observedAt: new Date().toISOString(),
-    host,
-    hostId: hash(machineId),
-    writer: { containerId, image, identity, authMode, quadletSha256, settingsSha256, ownerBindingSha256 },
-    database: { clusterId, migrationLedgerSha256 },
     managementConnector,
     publicationGate,
   }));
