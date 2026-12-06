@@ -88,6 +88,12 @@ if [[ "$host_ready" == true ]]; then
     bash scripts/shared/python-env.sh ensure python3 "$venv" -r deploy/ansible/requirements.txt >"$state/ansible-setup.log" 2>&1 &&
     "$venv/bin/ansible-playbook" --version >/dev/null 2>&1 &&
     command -v sshfs >/dev/null; then
+    # Setup has already published its toolchain env. Add the tested Ansible path
+    # for subsequent independent shells, without modifying the host-wide PATH.
+    envfile="$HOME/.local/share/codexia-dev/env.sh"
+    if [[ -f "$envfile" && ! -L "$envfile" ]]; then
+      printf 'case ":$PATH:" in *:%q:*) ;; *) export PATH=%q:"$PATH" ;; esac\n' "$venv/bin" "$venv/bin" >> "$envfile"
+    fi
     echo 'CODEXIA_VALIDATION_ANSIBLE_READY'
   else
     report_blocked "deployment: Ansible or SSHFS unavailable (see $state/ansible-setup.log)"
