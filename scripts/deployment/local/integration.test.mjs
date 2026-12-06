@@ -461,8 +461,16 @@ test('after the owner registers (A=unprepared) the same entry prepares activatio
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION);
     assert.equal(s.calls().length, 1);
 
+    // The approval of the preparation is bound to its issued R5 window: replayed after the window it is refused and nothing runs.
+    let at = Date.now() + 61 * 60_000; s.deps.clock = () => new Date(at);
+    s.deps.ui.approve = createGrantApprover([`r5-prepare-activation@${approvalDigest('r5-prepare-activation', planned.binding)}`], { notice: () => {} });
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION);
+    assert.equal(s.calls().length, 1, 'an expired R5 approval changes nothing');
+    assert.ok(fs.existsSync(path.join(s.state, 'r5-approval-window.json')), 'the renewed window is kept for the next approval');
+
     s.deps.ui.approve = async () => true;
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+    assert.ok(!fs.existsSync(path.join(s.state, 'r5-approval-window.json')), 'a consumed R5 window is not kept');
     const calls = s.calls();
     assert.equal(calls.length, 2);
     assert.equal(calls[1].vars.codexia_owner_setup_operation, 'prepare-activation');
@@ -475,7 +483,7 @@ test('after the owner registers (A=unprepared) the same entry prepares activatio
 
     // Re-run on the prepared host: observed A=ready/B=absent is R6, never R5 again, and a second prepare never runs.
     const ids2 = []; const requests = [];
-    let now = Date.now(); s.deps.clock = () => new Date(now);
+    let now = at; s.deps.clock = () => new Date(now);
     s.deps.ui.approve = async request => { ids2.push(request.id); requests.push(request); return false; };
     s.notices.length = 0;
     await runLocalBootstrap({ command: 'run', deps: s.deps });

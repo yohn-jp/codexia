@@ -115,18 +115,19 @@ function currentPlan({ deps, release, observed, intent, window, createPlan }) {
 /** `install` until a Backend runs; an update afterwards. Recovery, adoption and restore are not routes of this entry point. */
 const intentOf = observed => (observed.host?.backend?.state === 'running' ? 'update' : 'install');
 
-const WINDOW_FILE = 'r6-approval-window.json';
+// R5 and R6 approvals expire (the lifecycle contract's approval period); R4 and R8 are not given a window here.
+const WINDOW_FILES = Object.freeze({ R5: 'r5-approval-window.json', R6: 'r6-approval-window.json' });
 const isoTime = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
 
 /**
- * The R6 window is issued once and reused until it expires, so a digest the operator approved stays bound to that exact
+ * The R5/R6 window is issued once and reused until it expires, so a digest the operator approved stays bound to that exact
  * window. An expired or unreadable record is never extended: a new window gives a new digest and the old approval no longer matches.
  * Only `run` persists it; `plan` and other read-only commands never write.
  */
 function windowFor(route, deps, { persist }) {
-  if (route !== 'R6') return null;
+  if (!WINDOW_FILES[route]) return null;
   const now = deps.clock();
-  const file = deps.stateDirectory ? path.join(deps.stateDirectory, WINDOW_FILE) : null;
+  const file = deps.stateDirectory ? path.join(deps.stateDirectory, WINDOW_FILES[route]) : null;
   try {
     const kept = file ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
     if (kept && Object.keys(kept).sort().join() === 'id,notAfter,notBefore' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/u.test(kept.id) &&
@@ -478,10 +479,9 @@ export async function runLocalBootstrap({ command, deps }) {
           const result = await runTask(ui, `${shape.label}（実行後に結果を観測して確認）`, update => withProgress(deps, update, () => deps.engine.runDeployment({ request, ports: deps.ports, clock: deps.clock })));
           const status = reportVerdict(ui, result, diagnostics);
           if (status !== EXIT.OK) return status;
-          if (planRoute === 'R6') {
-            diagnostics?.setActivation('ACTIVE');
-            if (deps.stateDirectory) fs.rmSync(path.join(deps.stateDirectory, WINDOW_FILE), { force: true });
-          }
+          if (planRoute === 'R6') diagnostics?.setActivation('ACTIVE');
+          // A completed stage consumes its approval window; the next stage is planned, approved and bounded on its own.
+          if (WINDOW_FILES[planRoute] && deps.stateDirectory) fs.rmSync(path.join(deps.stateDirectory, WINDOW_FILES[planRoute]), { force: true });
           completedStages.push(planRoute === 'R4' ? 'host-config' : shapeId);
         }
         if (planRoute === 'R4') {

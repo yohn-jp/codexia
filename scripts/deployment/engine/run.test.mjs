@@ -90,7 +90,7 @@ function build({ mode = 'update', sources, git, main, mutateCertificate }) {
     return { host, edge: structuredClone({ observedAt: at, origin: 'https://example.test', ingressDigest: digest('e'), ...world.edge }), hostPinSha256: h('f'), authSchemaQuery: 'select 1' };
   };
   const priorBackend = mode === 'update' ? { image: installedImage, identity: oldIdentity, verifiedMainSha: 'a'.repeat(40) } : null;
-    const window = mode === 'activation' ? { id: 'r6', notBefore: new Date(clockState.value - 60_000).toISOString(), notAfter: new Date(clockState.value + 3_600_000).toISOString() } : null;
+    const window = mode === 'activation' || mode === 'r5' ? { id: mode === 'r5' ? 'r5' : 'r6', notBefore: new Date(clockState.value - 60_000).toISOString(), notAfter: new Date(clockState.value + 3_600_000).toISOString() } : null;
   const preflightBase = { intent, authSchemas: [schema], priorBackend, flags: evidenceFlags, ...bootstrap, window };
   const first = observation();
   const planned = planFromObservations({ ...first, candidateBackend: certificate, candidateFrontend: { identity: frontendIdentity, artifactDigest: archiveSha256 },
@@ -527,7 +527,7 @@ test('R5 owner setup runs the existing owner-setup operation under the host lock
     s.world.host.database.ownerSetupCheckpoint = { setupMarkerPresent: true, grantBindingSha256: null, pendingHandoff: false, encryptedHandoffPresent: false };
     const { planFromObservations } = await import('../preflight/observe.mjs');
     const planned = planFromObservations({ ...s.observation(), candidateBackend: s.certificate, candidateFrontend: { identity: s.frontendIdentity, artifactDigest: s.archiveSha256 },
-      authSchemas: s.preflightBase.authSchemas, priorBackend: null, intent: 'install', window: null, now: s.clock(), context: target });
+      authSchemas: s.preflightBase.authSchemas, priorBackend: null, intent: 'install', window: s.preflightBase.window, now: s.clock(), context: target });
     assert.equal(planned.plan.candidateRoute, 'R5', JSON.stringify(planned.plan.blockers));
     const approved = { plan: planned.plan, planSha256: planned.planSha256, approval: { planSha256: planned.planSha256, grants: planned.plan.requiredApprovals } };
     const seen = [];
