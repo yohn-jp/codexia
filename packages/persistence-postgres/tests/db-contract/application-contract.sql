@@ -226,36 +226,7 @@ SELECT ok(has_table_privilege('codexia', 'public.edit_operation', 'SELECT')
   AND NOT has_table_privilege('codexia', 'public.edit_operation', 'UPDATE')
   AND NOT has_table_privilege('codexia', 'public.edit_operation', 'DELETE'),
   'DBV-006 confirmed edit receipts are INSERT and SELECT only for the application login');
-SELECT ok(obj_description('public'::regnamespace, 'pg_namespace') ~ '^codexia-schema:sha256:[a-f0-9]{64}
-SELECT is_empty($$SELECT n.nspname || '.' || c.relname || ':' || p FROM pg_catalog.pg_class c
-  JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-  CROSS JOIN (VALUES ('TRUNCATE'), ('REFERENCES'), ('TRIGGER'), ('MAINTAIN')) AS privilege(p)
-  WHERE n.nspname IN ('public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state') AND c.relkind IN ('r', 'p')
-    AND (privilege.p <> 'MAINTAIN' OR current_setting('server_version_num')::integer >= 170000)
-    AND has_table_privilege('codexia', c.oid, privilege.p)$$,
-  'DBV-006 the application login has no TRUNCATE, REFERENCES, TRIGGER or MAINTAIN privilege and no grant option');
-SELECT is_empty($$SELECT n.nspname || '.' || c.relname FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-  WHERE n.nspname IN ('public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state') AND c.relkind IN ('r', 'p')
-    AND (has_table_privilege('codexia_auth_runtime', c.oid, 'SELECT')
-      OR EXISTS (SELECT FROM aclexplode(COALESCE(c.relacl, acldefault('r', c.relowner))) acl WHERE acl.grantee = 0))$$,
-  'DBV-006 authentication, backup and PUBLIC logins have no access to any application table');
-SELECT is_empty($$SELECT nspname FROM pg_catalog.pg_namespace
-  WHERE nspname IN ('public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state')
-    AND (has_schema_privilege('codexia_auth_runtime', oid, 'USAGE')
-      OR EXISTS (SELECT FROM aclexplode(COALESCE(nspacl, acldefault('n', nspowner))) acl WHERE acl.grantee = 0))$$,
-  'DBV-006 PUBLIC and the authentication runtime hold no schema privilege on the application domains');
-SELECT ok(has_schema_privilege('codexia_auth_runtime', 'codexia_auth', 'USAGE'),
-  'DBV-006 authentication runtime can use its isolated schema');
-SELECT ok(NOT has_schema_privilege('codexia_auth_runtime', 'public', 'CREATE'),
-  'DBV-006 authentication runtime cannot create application objects');
-SELECT ok(NOT has_table_privilege('codexia', 'codexia_auth.user', 'SELECT'),
-  'DBV-006 application login cannot read Better Auth owner credentials');
-SELECT ok(NOT has_table_privilege('codexia_auth_runtime', 'public.project', 'SELECT'),
-  'DBV-006 authentication runtime cannot read manuscripts');
-
-SELECT * FROM finish();
-ROLLBACK;
-,
+SELECT ok(obj_description('public'::regnamespace, 'pg_namespace') ~ '^codexia-schema:sha256:[a-f0-9]{64}$',
   'DBV-006 the schema has a certified release binding');
 SELECT is_empty($$SELECT n.nspname || '.' || c.relname || ':' || p FROM pg_catalog.pg_class c
   JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace

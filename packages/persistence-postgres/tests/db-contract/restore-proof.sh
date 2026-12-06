@@ -43,17 +43,8 @@ podman exec "$database" psql -X -qAt -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres
 age -d -i "$identity" "$backup/database.dump.age" |
   podman exec -i "$database" pg_restore --exit-on-error --no-owner --no-privileges -U postgres -d codexia
 podman exec -i "$database" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d codexia \
-  -c "SELECT to_json(substring(obj_description('public'::regnamespace, 'pg_namespace') from '^codexia-schema:(sha256:[a-f0-9]{64}) \
+  -c "SELECT to_json(substring(obj_description('public'::regnamespace, 'pg_namespace') from '^codexia-schema:(sha256:[a-f0-9]{64})$'))" \
   > "$proof/schema-fingerprint.json"
-podman exec -i "$database" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d codexia \
-  < "$contract_dir/restore-proof-auth.sql" > "$proof/auth-definitions.txt"
-podman exec -i "$database" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d codexia \
-  -v contract_project_id="$project_id" \
-  < "$contract_dir/restore-proof-identity.sql" \
-  > "$proof/owner-identity.json"
-[[ -s "$proof/owner-identity.json" ]]
-))" \
-  > "$proof/migration-ledger.json"
 podman exec -i "$database" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d codexia \
   < "$contract_dir/restore-proof-auth.sql" > "$proof/auth-definitions.txt"
 podman exec -i "$database" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d codexia \
