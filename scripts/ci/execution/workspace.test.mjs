@@ -52,7 +52,7 @@ async function makeWorkspaceFixture(rootTestScript) {
   await mkdir(bin);
   await writeFile(
     pnpm,
-    '#!/usr/bin/env node\nconst fs = require("node:fs");\nfs.appendFileSync(process.env.CODEXIA_CI_PNPM_RECORD, JSON.stringify(process.argv.slice(2)) + "\\n");\n',
+    `#!${process.execPath}\nconst fs = require("node:fs");\nfs.appendFileSync(process.env.CODEXIA_CI_PNPM_RECORD, JSON.stringify(process.argv.slice(2)) + "\\n");\n`,
   );
   await chmod(pnpm, 0o755);
 
@@ -205,7 +205,7 @@ test('real workspace preparation overlaps independent builds and blocks dependen
       await mkdir(path.join(fixture.projectRoot, workspace.path, 'node_modules'), { recursive: true });
       const manifestPath = path.join(fixture.projectRoot, workspace.path, 'package.json');
       const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
-      manifest.scripts.build = `node ${probe} ${workspace.id}`;
+      manifest.scripts.build = `"${process.execPath}" ${probe} ${workspace.id}`;
       await writeFile(manifestPath, JSON.stringify(manifest));
     }
     const tasks = ['unit-api', 'unit-root', 'unit-contracts'];

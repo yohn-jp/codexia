@@ -678,7 +678,7 @@ test('[TEST-OPS-003-001] restore drill verifies fingerprints before success evid
     ];
     await writeFile(identity, 'fixture recovery identity', { mode: 0o600 });
     await writeFile(path.join(fixture.bin, 'age'), '#!/bin/sh\nexec cat -- "$4"\n');
-    await writeFile(path.join(fixture.bin, 'podman'), `#!/usr/bin/env node
+    await writeFile(path.join(fixture.bin, 'podman'), `#!${process.execPath}
 const fs = require('node:fs');
 const args = process.argv.slice(2);
 const [verb, action, subject] = args;

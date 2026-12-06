@@ -32,7 +32,7 @@ function fixture(featureContent = 'export const value = 2;\n') {
   const main = git(root, 'rev-parse', 'HEAD');
   const site = join(base, 'site');
   const bin = join(base, 'fake-ocr.mjs');
-  writeFileSync(bin, `#!/usr/bin/env node
+  writeFileSync(bin, `#!${process.execPath}
 import { execFileSync } from 'node:child_process';
 const a=process.argv.slice(2);
 if(a[0]==='--version'){console.log('ocr version 1.13.13');process.exit(0)}
@@ -133,7 +133,7 @@ test('a verified zero-byte source is included with its deletion diff in both pac
 test('bad schema blocks only that branch without publishing a partial review', () => {
   const f = fixture();
   try {
-    writeFileSync(f.bin, '#!/usr/bin/env node\nif(process.argv[2]==="--version") console.log("1.13.13"); else console.log(JSON.stringify({schema_version:"bad"}));\n');
+    writeFileSync(f.bin, `#!${process.execPath}\nif(process.argv[2]==="--version") console.log("1.13.13"); else console.log(JSON.stringify({schema_version:"bad"}));\n`);
     const result = buildDelegation(f);
     assert.equal(result.reviews[f.feature].status, 'blocked');
     assert.equal(existsSync(join(f.site, 'reviews', f.feature)), false);
