@@ -508,7 +508,7 @@ test('preliminary host observation skips native schema planning without weakenin
     const deps = await buildDeps(parseCli(['plan', ...flags, '--service-home', f.home]), { ui: { notice() {}, step() {} }, seams: f.seams });
     try {
       await deps.acquireRelease();
-      await deps.configureTarget();
+      await deps.cloudflare.select();
       const preliminary = await deps.ports.observe({ skipSchemaPlan: true });
       assert.equal(preliminary.host.database.schemaPlan, undefined);
       assert.equal(planCount, 0, 'preliminary observation must not execute the pgschema planner');
