@@ -205,10 +205,22 @@ async function withScratchDatabase<T>(
   const prefix = 'codexia_plan_' + createHash('sha256').update(database).digest('hex').slice(0, 12) + '_';
   const scratch = prefix + randomUUID().replaceAll('-', '');
   await client.query('CREATE DATABASE ' + scratch + ' TEMPLATE template0' + (owner ? ' OWNER ' + requireRoleName(owner) : ''));
+  let workFailed = false;
+  let workError: unknown;
   try {
     return await work(scratch);
+  } catch (error) {
+    workFailed = true;
+    workError = error;
+    throw error;
   } finally {
-    await client.query('DROP DATABASE IF EXISTS ' + scratch + ' WITH (FORCE)').catch(() => undefined);
+    try {
+      await client.query('DROP DATABASE ' + scratch + ' WITH (FORCE)');
+    } catch (cleanupError) {
+      // Never report a successful plan when its disposable database survived. Preserve both causes on failure.
+      if (workFailed) throw new AggregateError([workError, cleanupError], 'Schema plan and disposable database cleanup both failed');
+      throw new Error('Disposing the schema plan database failed', { cause: cleanupError });
+    }
   }
 }
 
