@@ -2847,7 +2847,7 @@ DECISION_STATUS: ACCEPTED
 CONFORMANCE_STATUS: PARTIAL
 APPLICABILITY: CURRENT
 DESIGN_OWNER: [Portable works](../authoring-portable.sdoc)
-IMPLEMENTATION_IDENTIFIERS: packages/api/src/open-work-export.ts: generateOpenWorkZip; packages/api/src/server.ts: openWorkExport; app/src/persistence/useWorkTransfer.ts
+IMPLEMENTATION_IDENTIFIERS: packages/api/src/open-work-export.ts: generateOpenWorkZip; packages/api/src/server/handlers/persistence.ts: openWorkExport; app/src/persistence/useWorkTransfer.ts
 VERIFICATION_IDENTIFIERS: packages/api/src/open-work-export.test.ts; packages/api/test/persistence-author-api.integration.test.ts; tests/e2e/ui-v1.acceptance.spec.ts
 TEST_IDS: TEST-DATA-006-001, TEST-DATA-006-002, TEST-DATA-006-003, TEST-DATA-006-004
 EXACT_RUN_REFERENCE: NOT_RUN
@@ -2904,7 +2904,7 @@ MID: be77b9ff6017d4687d70ed902ce5ade2
 UID: OBL-REQ-DATA-006-O04
 TITLE: OBL-REQ-DATA-006-O04
 DESIGN_REFERENCE: [Portable works](../authoring-portable.sdoc)
-IMPLEMENTATION_IDENTIFIERS: packages/api/src/server.ts: openWorkExport; packages/api/src/work-archive.ts: omitPortableModuleRecord
+IMPLEMENTATION_IDENTIFIERS: packages/api/src/server/handlers/persistence.ts: openWorkExport; packages/api/src/work-archive.ts: omitPortableModuleRecord
 SURFACE_IDENTIFIERS: httpOperation=GET /api/v1/persistence/projects/{projectId}/open-export; controlId=LIB-01.E
 TEST_IDS: TEST-DATA-006-001, TEST-DATA-006-003
 EXACT_RUN_REFERENCE: NOT_RUN

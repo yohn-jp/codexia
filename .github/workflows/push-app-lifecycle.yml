@@ -38,6 +38,7 @@ on:
       - 'modules/*/package.json'
       # API service startup and owner/Better Auth/bootstrap transitions.
       - 'packages/api/src/server.ts'
+      - 'packages/api/src/server/**'
       - 'packages/api/src/environment.ts'
       - 'packages/api/src/*auth*.ts'
       - 'packages/api/src/*oauth*.ts'

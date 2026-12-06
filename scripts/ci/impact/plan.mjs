@@ -79,6 +79,8 @@ export const FULL_MODEL_OCI_PATHS = Object.freeze([
   '.github/workflows/verify.yml',
 ]);
 
+// The API server's internal modules (admission helpers, handlers, lifecycle) are route sources like server.ts itself.
+const HTTP_CONTRACT_ROUTE_SOURCE_DIRECTORY = 'packages/api/src/server/';
 const HTTP_CONTRACT_ROUTE_SOURCE_PATHS = new Set([
   'packages/api/src/server.ts',
   'packages/api/src/generated/http-contract.json',
@@ -92,6 +94,10 @@ const HTTP_CONTRACT_ROUTE_SOURCE_PATHS = new Set([
   'modules/publishing/src/http.ts',
   'modules/publishing/package.json',
 ]);
+
+function isHttpContractRouteSource(file) {
+  return HTTP_CONTRACT_ROUTE_SOURCE_PATHS.has(file) || file.startsWith(HTTP_CONTRACT_ROUTE_SOURCE_DIRECTORY);
+}
 
 /** @param {string} file */
 export function matchesFullModelOciPath(file) {
@@ -439,7 +445,7 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
     if (isBiomeInput(file)) add('biome-ci');
     // The official product site has its own static-only CI and no application inputs.
     if (file === '.github/workflows/product-site.yml' || file.startsWith('edge/product-site/')) continue;
-    if (isRequirementsTraceInput(file) || HTTP_CONTRACT_ROUTE_SOURCE_PATHS.has(file)) add('requirements-trace');
+    if (isRequirementsTraceInput(file) || isHttpContractRouteSource(file)) add('requirements-trace');
     const conformanceTask = Object.entries(CONFORMANCE_TASKS).find(([, entry]) => file.startsWith(`${path.dirname(entry)}/`));
     if (conformanceTask) {
       add(conformanceTask[0]);
@@ -448,7 +454,7 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
     if (file === 'docs/verification/SPECIFICATION-TOOLING-ACCEPTANCE.sdoc') add(...Object.keys(CONFORMANCE_TASKS));
     if (
       file === 'docs/architecture/HTTP-PLATFORM-MIGRATION.sdoc' ||
-      HTTP_CONTRACT_ROUTE_SOURCE_PATHS.has(file) ||
+      isHttpContractRouteSource(file) ||
       file.startsWith('packages/http-contract/')
     )
       add('http-conformance');
@@ -506,7 +512,7 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
       }
       continue;
     }
-    if (HTTP_CONTRACT_ROUTE_SOURCE_PATHS.has(file)) add('unit-http-contract');
+    if (isHttpContractRouteSource(file)) add('unit-http-contract');
     // The canonical deployment route assertion reads the API transport and Orval manifest.
     if (file === 'app/src/api-transport.ts' || file === 'app/src/generated/http/client.operations.ts') add('unit-root');
     if (file === 'packages/api/test/passkey-bootstrap.acceptance.test.ts' || file === 'packages/api/scripts/run-passkey-acceptance.mjs') {

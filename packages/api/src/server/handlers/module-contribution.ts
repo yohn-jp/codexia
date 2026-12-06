@@ -1,0 +1,116 @@
+import type { FastifyHttpContributionRoute } from '../../http-contributions.js';
+import type { ActionHostFactory } from '../action-host.js';
+import type { Handler, RuntimeHttpHost } from '../handler-context.js';
+import { httpFailure } from '../http-support.js';
+import type { ProjectAccess } from '../project-access.js';
+import { createWebRequest, serveModuleResponse } from '../web-bridge.js';
+
+// HTTP contributions declared by trusted modules. The route is registered explicitly in server.ts and admitted before this runs.
+export interface ContributionHandlerDependencies {
+  runtime: RuntimeHttpHost;
+  actionHost: ActionHostFactory;
+  access: Pick<ProjectAccess, 'findAuthorizedProject' | 'freshReader'>;
+  trustProxy: boolean;
+}
+
+export type ContributionInvoker = (
+  contribution: Pick<FastifyHttpContributionRoute, 'moduleId' | 'contributionId' | 'effect' | 'access' | 'relativePath'>,
+  mcpStreamableRoute: boolean,
+) => Handler;
+
+export function createContributionInvoker(deps: ContributionHandlerDependencies): ContributionInvoker {
+  const { runtime, actionHost, trustProxy } = deps;
+  const { findAuthorizedProject, freshReader } = deps.access;
+  return (
+    contribution: Pick<FastifyHttpContributionRoute, 'moduleId' | 'contributionId' | 'effect' | 'access' | 'relativePath'>,
+    mcpStreamableRoute: boolean,
+  ): Handler =>
+    async ({
+      request,
+      reply,
+      response,
+      params,
+      projectId,
+      admittedMcpClient,
+      isBearer,
+      requireMcpEffect,
+      mcpAllowedEffects,
+      authorizeActionProposal,
+      resolveNativeProposalActor,
+      canReviewPrivateChangeSets,
+      resolvePublishingAuthor,
+      signal,
+      parsedBody,
+    }) => {
+      if (signal.aborted) return;
+      const { moduleId, contributionId, effect } = contribution;
+      const relativePath = contribution.relativePath
+        .split('/')
+        .map(segment => {
+          if (!segment.startsWith(':')) return segment;
+          const param = params[segment.slice(1)];
+          if (!param || !/^[A-Za-z0-9._~-]{1,256}$/u.test(param))
+            throw httpFailure(404, 'MODULE_ROUTE_UNAVAILABLE', 'Module route is unavailable');
+          return param;
+        })
+        .join('/');
+      try {
+        await runtime.activate(moduleId);
+      } catch (error) {
+        const code = (error as { code?: unknown })?.code;
+        if (code === 'module_disabled' || code === 'redeployment_required' || code === 'unknown_module_id') {
+          throw httpFailure(404, 'MODULE_ROUTE_UNAVAILABLE', 'Module route is unavailable');
+        }
+        throw error;
+      }
+      if (contribution.access === 'public') {
+        if (!(await findAuthorizedProject(projectId))) throw httpFailure(404, 'PROJECT_NOT_FOUND', 'Public project was not found');
+        if (!runtime.invokeHttp)
+          throw httpFailure(503, 'MODULE_HTTP_UNAVAILABLE', 'The runtime does not support HTTP module contributions');
+        const reader = await freshReader(projectId);
+        const host = actionHost(projectId, reader, signal, 'module', 'public');
+        const result = await runtime.invokeHttp(
+          moduleId,
+          contributionId,
+          createWebRequest(request, parsedBody, signal, trustProxy, relativePath),
+          host,
+        );
+        reply.hijack();
+        await serveModuleResponse(result, response, signal, true);
+        return;
+      }
+      if (admittedMcpClient && moduleId !== 'mcp') {
+        throw httpFailure(403, 'OAUTH_MCP_MODULE_DENIED', 'Standalone MCP clients may only use the MCP transport route');
+      }
+      if (!runtime.invokeHttp) throw httpFailure(503, 'MODULE_HTTP_UNAVAILABLE', 'The runtime does not support HTTP module contributions');
+      if (admittedMcpClient && !mcpStreamableRoute) requireMcpEffect(effect);
+      const reader = await freshReader(projectId);
+      let domainJobId: string | undefined;
+      const host = actionHost(
+        projectId,
+        reader,
+        signal,
+        isBearer || moduleId === 'mcp' ? 'mcp' : 'module',
+        'owner',
+        id => {
+          domainJobId = id;
+        },
+        authorizeActionProposal,
+        'owner',
+        mcpAllowedEffects,
+        admittedMcpClient?.projectIds,
+        resolveNativeProposalActor,
+        canReviewPrivateChangeSets,
+        resolvePublishingAuthor,
+      );
+      const result = await runtime.invokeHttp(
+        moduleId,
+        contributionId,
+        createWebRequest(request, parsedBody, signal, trustProxy, relativePath),
+        host,
+      );
+      if (domainJobId) response.setHeader('X-Codexia-Job-Id', domainJobId);
+      reply.hijack();
+      await serveModuleResponse(result, response, signal);
+    };
+}
