@@ -1153,108 +1153,252 @@ const markStaleStateProposalsAction: StoryActionHandler = async (input, context)
   return changed;
 };
 
+const proposeNarrativeChangeSetAction: StoryActionHandler = async (input, context) => {
+  const source = identifyNarrativeChangeSet(context, input);
+  const existingResult = await context.invoke('core.proposals.get', { proposalId: source.coreProposalId });
+  if (existingResult.ok) {
+    const envelope = (existingResult.data as { proposal?: { payloadComplete?: boolean; proposal?: unknown } }).proposal;
+    if (envelope?.payloadComplete === false) {
+      throw Object.assign(
+        new Error(
+          'The complete original Story change proposal payload is unavailable; it cannot be reconstructed from the accepted subset',
+        ),
+        { code: 'PROPOSAL_PAYLOAD_UNAVAILABLE' },
+      );
+    }
+    const status = envelope;
+    const prior = status?.proposal;
+    if (!isRecord(prior) || !Array.isArray(prior.evidence)) {
+      throw Object.assign(new Error('Existing Core proposal has no Story source identity evidence'), {
+        code: 'change_set_identity_conflict',
+      });
+    }
+    const identity = prior.evidence.find(item => isRecord(item) && item.kind === 'source.narrative-change-set.v1');
+    const details = isRecord(identity) && isRecord(identity.details) ? identity.details : undefined;
+    if (
+      prior.id !== source.coreProposalId ||
+      details?.sourceFingerprint !== source.sourceFingerprint ||
+      details.coreProposalId !== source.coreProposalId ||
+      !isRecord(details.operationMap)
+    ) {
+      throw Object.assign(new Error('This NarrativeChangeSet ID is already bound to a different source payload'), {
+        code: 'change_set_identity_conflict',
+      });
+    }
+    const operationMap = details.operationMap;
+    const sourceOperationIds = source.operationIds;
+    if (
+      Object.keys(operationMap).length !== sourceOperationIds.length ||
+      sourceOperationIds.some(id => typeof operationMap[id] !== 'string') ||
+      Object.values(operationMap).some(id => typeof id !== 'string')
+    ) {
+      throw Object.assign(new Error('Existing Story proposal has an incomplete source operation mapping'), {
+        code: 'change_set_identity_conflict',
+      });
+    }
+    if (typeof details.submittedAt !== 'string' || Number.isNaN(Date.parse(details.submittedAt))) {
+      throw Object.assign(new Error('Existing Story proposal is missing its source submission timestamp'), {
+        code: 'change_set_identity_conflict',
+      });
+    }
+    for (const field of ['dependencies', 'resultIds', 'resultPaths', 'resultRevisions', 'affectedEntities'] as const) {
+      if (!isRecord(details[field]))
+        throw Object.assign(new Error(`Existing Story proposal is missing ${field} evidence`), {
+          code: 'change_set_identity_conflict',
+        });
+    }
+    return withActionProposal(
+      {
+        changeSetId: source.changeSetId,
+        proposalId: source.coreProposalId,
+        coreProposalId: source.coreProposalId,
+        submittedAt: details.submittedAt,
+        operationIds: sourceOperationIds.map(id => operationMap[id] as string),
+        operationMap,
+        dependencies: details.dependencies,
+        resultIds: details.resultIds,
+        resultPaths: details.resultPaths,
+        resultRevisions: details.resultRevisions,
+        affectedEntities: details.affectedEntities,
+        sourceFingerprint: source.sourceFingerprint,
+        replayed: true,
+      },
+      prior as unknown as ChangeProposal,
+    );
+  }
+  if (!new Set(['PROPOSAL_NOT_FOUND', 'proposal_not_found']).has(existingResult.error.code)) {
+    throw Object.assign(new Error(`Unable to verify existing Core proposal identity: ${existingResult.error.message}`), {
+      code: existingResult.error.code,
+    });
+  }
+  const converted = await buildNarrativeChangeProposal(context, input, source);
+  await context.propose(converted.operations, converted.evidence, converted.proposalId);
+  return {
+    changeSetId: converted.changeSetId,
+    proposalId: converted.proposalId,
+    coreProposalId: converted.coreProposalId,
+    submittedAt: converted.submittedAt,
+    operationIds: converted.operationIds,
+    operationMap: converted.operationMap,
+    dependencies: converted.dependencies,
+    resultIds: converted.resultIds,
+    resultPaths: converted.resultPaths,
+    resultRevisions: converted.resultRevisions,
+    affectedEntities: converted.affectedEntities,
+    sourceFingerprint: converted.sourceFingerprint,
+    replayed: false,
+  };
+};
+
+const createEntityAction: StoryActionHandler = async (input, context) => {
+  const type = stringValue(input.type, 'type') as StoryEntityType;
+  if (!ENTITY_TYPES.has(type)) throw new TypeError(`Unsupported entity type: ${type}`);
+  const story = await readStorySnapshot(context.reader);
+  const collectionRevision = entityCollectionRevision(story.entities.values());
+  const treeRevision = contentRevision(getVolumeTree(story).data);
+  const baseRevision = input.baseRevision ?? input.base_revision;
+  if (baseRevision !== undefined && baseRevision !== collectionRevision && !(type === 'scene' && baseRevision === treeRevision)) {
+    throw Object.assign(new Error('Stale base_revision: Story entities changed after the selected snapshot'), {
+      code: 'operation_precondition_conflict',
+    });
+  }
+  const data: ObjectValue = { ...input };
+  for (const field of ['type', 'baseRevision', 'base_revision', 'operationId', 'operation_id', 'position']) delete data[field];
+  const hint =
+    typeof data.slug === 'string'
+      ? data.slug
+      : typeof data.name === 'string'
+        ? data.name
+        : typeof data.title === 'string'
+          ? data.title
+          : undefined;
+  const slugId =
+    type === 'scene' && typeof data.slug === 'string' ? (data.slug.startsWith('sc-') ? data.slug : `sc-${data.slug}`) : undefined;
+  const id = typeof data.id === 'string' && data.id ? data.id : (slugId ?? allocateEntityId(type, story.entities, hint));
+  delete data.slug;
+  if (story.entities.has(id) || story.duplicateIds.has(id))
+    throw Object.assign(new Error(`Entity with id "${id}" already exists or is duplicated`), { code: 'entity_conflict' });
+  data.id = id;
+  data.type = type;
+  if (type === 'scene' && Array.isArray(data.characters)) {
+    if (!data.characters.every(character => typeof character === 'string')) throw new TypeError('characters must be a string array');
+    const relations = Array.isArray(data.relations) ? [...data.relations] : [];
+    for (const character of data.characters as string[]) {
+      if (story.entities.get(character)?.type !== 'character') throw new TypeError(`Character not found: ${character}`);
+      relations.push({ target: character, kind: 'appears' });
+    }
+    data.relations = relations;
+    delete data.characters;
+  }
+  if ('name' in data) data.name = sanitizeScalar(data.name);
+  if ('title' in data) data.title = sanitizeScalar(data.title);
+  if ((type === 'chapter' || type === 'scene') && data.order == null) {
+    const parentField = type === 'chapter' ? 'volume' : 'chapter';
+    const parent = data[parentField];
+    const siblings = [...story.entities.values()].filter(entity => entity.type === type && entity.raw[parentField] === parent);
+    data.order = nextOrderKey(siblings.map(sibling => String(sibling.raw.order ?? '')));
+  }
+  if (type === 'chapter') {
+    const volume = story.entities.get(String(data.volume));
+    if (volume?.type !== 'volume') throw new TypeError('`volume` must reference an existing volume id');
+  }
+  if (type === 'scene') {
+    const chapter = story.entities.get(String(data.chapter));
+    if (chapter?.type !== 'chapter') throw new TypeError('`chapter` must reference an existing chapter id');
+    const volume = story.entities.get(String(data.volume));
+    if (volume?.type !== 'volume') throw new TypeError('`volume` must reference an existing volume id');
+    if (chapter.raw.volume !== data.volume) throw new TypeError('Scene chapter must belong to its volume');
+    data.manuscript = `manuscript/${String(data.volume)}/${String(data.chapter)}/${id}.md`;
+    if (data.location !== undefined && story.entities.get(String(data.location))?.type !== 'location')
+      throw new TypeError('location must reference an existing location');
+  }
+  validateReferences(data, story);
+  const referenceReads: FileRevision[] = [];
+  for (const referenceId of referencedEntityIds(data)) {
+    const referenced = story.entities.get(referenceId);
+    if (!referenced || story.duplicateIds.has(referenceId))
+      throw Object.assign(new Error(`Story reference is missing or ambiguous: ${referenceId}`), {
+        code: 'operation_precondition_conflict',
+      });
+    const referenceRevision = story.revisions.get(referenced.filePath);
+    if (!referenceRevision) throw new TypeError(`Referenced entity file is missing: ${referenced.filePath}`);
+    if (!referenceReads.some(entry => entry.path === referenced.filePath))
+      referenceReads.push({ path: referenced.filePath, revision: referenceRevision });
+  }
+  const path = pathForEntity(type, id, data);
+  const current = await readForWrite(context, path);
+  if (current.revision !== null) throw Object.assign(new Error(`File already exists: ${path}`), { code: 'entity_conflict' });
+  const filesToWrite: ProposedWrite[] = [{ path, revision: null, content: yamlContent(data) }];
+  const readPaths = new Set([path]);
+  if (type === 'scene') {
+    const manuscript = String(data.manuscript);
+    const manuscriptFile = await readForWrite(context, manuscript);
+    if (manuscriptFile.revision !== null) throw Object.assign(new Error(`File already exists: ${manuscript}`), { code: 'entity_conflict' });
+    filesToWrite.push({
+      path: manuscript,
+      revision: null,
+      content: `---\n${YAML.stringify({ title: typeof data.title === 'string' ? data.title : id, status: 'planned' })}---\n`,
+    });
+    readPaths.add(manuscript);
+  }
+  const reads: FileRevision[] = [{ path, revision: null }];
+  if (type === 'scene') {
+    const existingScenes = [...story.entities.values()]
+      .filter(entity => entity.type === 'scene' && entity.raw.chapter === data.chapter)
+      .sort((a, b) => Number(a.raw.order ?? 0) - Number(b.raw.order ?? 0) || a.id.localeCompare(b.id));
+    const hasPosition = input.position !== undefined;
+    if (hasPosition && (!Number.isInteger(input.position) || (input.position as number) < 1))
+      throw new TypeError('position must be a positive integer');
+    const insertAt = hasPosition ? Math.min((input.position as number) - 1, existingScenes.length) : existingScenes.length;
+    const finalIds = existingScenes.map(entity => entity.id);
+    finalIds.splice(insertAt, 0, id);
+    if (hasPosition) data.order = insertAt + 1;
+    filesToWrite[0] = { path, revision: null, content: yamlContent(data) };
+    if (hasPosition) {
+      for (const sceneId of finalIds) {
+        if (sceneId === id) continue;
+        const sibling = story.entities.get(sceneId)!;
+        const revision = story.revisions.get(sibling.filePath);
+        if (!revision) throw new TypeError(`Scene file is missing: ${sibling.filePath}`);
+        reads.push({ path: sibling.filePath, revision });
+        if (Number(sibling.raw.order ?? 0) !== finalIds.indexOf(sceneId) + 1) {
+          filesToWrite.push({
+            path: sibling.filePath,
+            revision,
+            content: yamlContent({ ...sibling.raw, order: finalIds.indexOf(sceneId) + 1 }),
+          });
+        }
+      }
+    }
+  }
+  for (const parentId of [data.volume, data.chapter]) {
+    if (typeof parentId === 'string') {
+      const parent = story.entities.get(parentId);
+      if (parent) reads.push({ path: parent.filePath, revision: story.revisions.get(parent.filePath) ?? null });
+    }
+  }
+  for (const filePath of readPaths) if (!reads.some(entry => entry.path === filePath)) reads.push({ path: filePath, revision: null });
+  const completeReads = [...new Map([...reads, ...referenceReads].map(entry => [entry.path, entry])).values()];
+  const operation = buildOperation({
+    reader: context.reader,
+    reads: completeReads,
+    readScopes: await storyEntityScopes(context.reader),
+    writes: filesToWrite,
+    message: `Create Story ${type} ${id}`,
+    effect: type === 'scene' || type === 'chapter' || type === 'volume' ? 'structure' : 'metadata',
+    operationId: requestedOperationId(input),
+  });
+  await context.propose([operation]);
+  return { id, type, name: typeof data.name === 'string' ? data.name : undefined, tags: data.tags, filePath: path, raw: data };
+};
+
 function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
   const read = 'read' as const;
   const propose = 'propose' as const;
   const compute = 'compute' as const;
   const zukan = createZukanHandlers({ sourceEntityRevision, prepareEntityUpdate });
   return [
-    action('story.changes.propose', propose, passThrough, async (input, context) => {
-      const source = identifyNarrativeChangeSet(context, input);
-      const existingResult = await context.invoke('core.proposals.get', { proposalId: source.coreProposalId });
-      if (existingResult.ok) {
-        const envelope = (existingResult.data as { proposal?: { payloadComplete?: boolean; proposal?: unknown } }).proposal;
-        if (envelope?.payloadComplete === false) {
-          throw Object.assign(
-            new Error(
-              'The complete original Story change proposal payload is unavailable; it cannot be reconstructed from the accepted subset',
-            ),
-            { code: 'PROPOSAL_PAYLOAD_UNAVAILABLE' },
-          );
-        }
-        const status = envelope;
-        const prior = status?.proposal;
-        if (!isRecord(prior) || !Array.isArray(prior.evidence)) {
-          throw Object.assign(new Error('Existing Core proposal has no Story source identity evidence'), {
-            code: 'change_set_identity_conflict',
-          });
-        }
-        const identity = prior.evidence.find(item => isRecord(item) && item.kind === 'source.narrative-change-set.v1');
-        const details = isRecord(identity) && isRecord(identity.details) ? identity.details : undefined;
-        if (
-          prior.id !== source.coreProposalId ||
-          details?.sourceFingerprint !== source.sourceFingerprint ||
-          details.coreProposalId !== source.coreProposalId ||
-          !isRecord(details.operationMap)
-        ) {
-          throw Object.assign(new Error('This NarrativeChangeSet ID is already bound to a different source payload'), {
-            code: 'change_set_identity_conflict',
-          });
-        }
-        const operationMap = details.operationMap;
-        const sourceOperationIds = source.operationIds;
-        if (
-          Object.keys(operationMap).length !== sourceOperationIds.length ||
-          sourceOperationIds.some(id => typeof operationMap[id] !== 'string') ||
-          Object.values(operationMap).some(id => typeof id !== 'string')
-        ) {
-          throw Object.assign(new Error('Existing Story proposal has an incomplete source operation mapping'), {
-            code: 'change_set_identity_conflict',
-          });
-        }
-        if (typeof details.submittedAt !== 'string' || Number.isNaN(Date.parse(details.submittedAt))) {
-          throw Object.assign(new Error('Existing Story proposal is missing its source submission timestamp'), {
-            code: 'change_set_identity_conflict',
-          });
-        }
-        for (const field of ['dependencies', 'resultIds', 'resultPaths', 'resultRevisions', 'affectedEntities'] as const) {
-          if (!isRecord(details[field]))
-            throw Object.assign(new Error(`Existing Story proposal is missing ${field} evidence`), {
-              code: 'change_set_identity_conflict',
-            });
-        }
-        return withActionProposal(
-          {
-            changeSetId: source.changeSetId,
-            proposalId: source.coreProposalId,
-            coreProposalId: source.coreProposalId,
-            submittedAt: details.submittedAt,
-            operationIds: sourceOperationIds.map(id => operationMap[id] as string),
-            operationMap,
-            dependencies: details.dependencies,
-            resultIds: details.resultIds,
-            resultPaths: details.resultPaths,
-            resultRevisions: details.resultRevisions,
-            affectedEntities: details.affectedEntities,
-            sourceFingerprint: source.sourceFingerprint,
-            replayed: true,
-          },
-          prior as unknown as ChangeProposal,
-        );
-      }
-      if (!new Set(['PROPOSAL_NOT_FOUND', 'proposal_not_found']).has(existingResult.error.code)) {
-        throw Object.assign(new Error(`Unable to verify existing Core proposal identity: ${existingResult.error.message}`), {
-          code: existingResult.error.code,
-        });
-      }
-      const converted = await buildNarrativeChangeProposal(context, input, source);
-      await context.propose(converted.operations, converted.evidence, converted.proposalId);
-      return {
-        changeSetId: converted.changeSetId,
-        proposalId: converted.proposalId,
-        coreProposalId: converted.coreProposalId,
-        submittedAt: converted.submittedAt,
-        operationIds: converted.operationIds,
-        operationMap: converted.operationMap,
-        dependencies: converted.dependencies,
-        resultIds: converted.resultIds,
-        resultPaths: converted.resultPaths,
-        resultRevisions: converted.resultRevisions,
-        affectedEntities: converted.affectedEntities,
-        sourceFingerprint: converted.sourceFingerprint,
-        replayed: false,
-      };
-    }),
+    action('story.changes.propose', propose, passThrough, proposeNarrativeChangeSetAction),
     action('story.snapshot.materialize', read, objectSchema, async (_input, context) => {
       const snapshot = await readStorySnapshot(context.reader);
       return { entities: snapshot.entities.size, links: snapshot.links.length };
@@ -1275,148 +1419,7 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
       const entity = story.entities.get(String(input.id));
       return entity ? entityWithRevision(entity, story) : null;
     }),
-    action('story.entities.create', propose, fieldSchema(['type']), async (input, context) => {
-      const type = stringValue(input.type, 'type') as StoryEntityType;
-      if (!ENTITY_TYPES.has(type)) throw new TypeError(`Unsupported entity type: ${type}`);
-      const story = await readStorySnapshot(context.reader);
-      const collectionRevision = entityCollectionRevision(story.entities.values());
-      const treeRevision = contentRevision(getVolumeTree(story).data);
-      const baseRevision = input.baseRevision ?? input.base_revision;
-      if (baseRevision !== undefined && baseRevision !== collectionRevision && !(type === 'scene' && baseRevision === treeRevision)) {
-        throw Object.assign(new Error('Stale base_revision: Story entities changed after the selected snapshot'), {
-          code: 'operation_precondition_conflict',
-        });
-      }
-      const data: ObjectValue = { ...input };
-      for (const field of ['type', 'baseRevision', 'base_revision', 'operationId', 'operation_id', 'position']) delete data[field];
-      const hint =
-        typeof data.slug === 'string'
-          ? data.slug
-          : typeof data.name === 'string'
-            ? data.name
-            : typeof data.title === 'string'
-              ? data.title
-              : undefined;
-      const slugId =
-        type === 'scene' && typeof data.slug === 'string' ? (data.slug.startsWith('sc-') ? data.slug : `sc-${data.slug}`) : undefined;
-      const id = typeof data.id === 'string' && data.id ? data.id : (slugId ?? allocateEntityId(type, story.entities, hint));
-      delete data.slug;
-      if (story.entities.has(id) || story.duplicateIds.has(id))
-        throw Object.assign(new Error(`Entity with id "${id}" already exists or is duplicated`), { code: 'entity_conflict' });
-      data.id = id;
-      data.type = type;
-      if (type === 'scene' && Array.isArray(data.characters)) {
-        if (!data.characters.every(character => typeof character === 'string')) throw new TypeError('characters must be a string array');
-        const relations = Array.isArray(data.relations) ? [...data.relations] : [];
-        for (const character of data.characters as string[]) {
-          if (story.entities.get(character)?.type !== 'character') throw new TypeError(`Character not found: ${character}`);
-          relations.push({ target: character, kind: 'appears' });
-        }
-        data.relations = relations;
-        delete data.characters;
-      }
-      if ('name' in data) data.name = sanitizeScalar(data.name);
-      if ('title' in data) data.title = sanitizeScalar(data.title);
-      if ((type === 'chapter' || type === 'scene') && data.order == null) {
-        const parentField = type === 'chapter' ? 'volume' : 'chapter';
-        const parent = data[parentField];
-        const siblings = [...story.entities.values()].filter(entity => entity.type === type && entity.raw[parentField] === parent);
-        data.order = nextOrderKey(siblings.map(sibling => String(sibling.raw.order ?? '')));
-      }
-      if (type === 'chapter') {
-        const volume = story.entities.get(String(data.volume));
-        if (volume?.type !== 'volume') throw new TypeError('`volume` must reference an existing volume id');
-      }
-      if (type === 'scene') {
-        const chapter = story.entities.get(String(data.chapter));
-        if (chapter?.type !== 'chapter') throw new TypeError('`chapter` must reference an existing chapter id');
-        const volume = story.entities.get(String(data.volume));
-        if (volume?.type !== 'volume') throw new TypeError('`volume` must reference an existing volume id');
-        if (chapter.raw.volume !== data.volume) throw new TypeError('Scene chapter must belong to its volume');
-        data.manuscript = `manuscript/${String(data.volume)}/${String(data.chapter)}/${id}.md`;
-        if (data.location !== undefined && story.entities.get(String(data.location))?.type !== 'location')
-          throw new TypeError('location must reference an existing location');
-      }
-      validateReferences(data, story);
-      const referenceReads: FileRevision[] = [];
-      for (const referenceId of referencedEntityIds(data)) {
-        const referenced = story.entities.get(referenceId);
-        if (!referenced || story.duplicateIds.has(referenceId))
-          throw Object.assign(new Error(`Story reference is missing or ambiguous: ${referenceId}`), {
-            code: 'operation_precondition_conflict',
-          });
-        const referenceRevision = story.revisions.get(referenced.filePath);
-        if (!referenceRevision) throw new TypeError(`Referenced entity file is missing: ${referenced.filePath}`);
-        if (!referenceReads.some(entry => entry.path === referenced.filePath))
-          referenceReads.push({ path: referenced.filePath, revision: referenceRevision });
-      }
-      const path = pathForEntity(type, id, data);
-      const current = await readForWrite(context, path);
-      if (current.revision !== null) throw Object.assign(new Error(`File already exists: ${path}`), { code: 'entity_conflict' });
-      const filesToWrite: ProposedWrite[] = [{ path, revision: null, content: yamlContent(data) }];
-      const readPaths = new Set([path]);
-      if (type === 'scene') {
-        const manuscript = String(data.manuscript);
-        const manuscriptFile = await readForWrite(context, manuscript);
-        if (manuscriptFile.revision !== null)
-          throw Object.assign(new Error(`File already exists: ${manuscript}`), { code: 'entity_conflict' });
-        filesToWrite.push({
-          path: manuscript,
-          revision: null,
-          content: `---\n${YAML.stringify({ title: typeof data.title === 'string' ? data.title : id, status: 'planned' })}---\n`,
-        });
-        readPaths.add(manuscript);
-      }
-      const reads: FileRevision[] = [{ path, revision: null }];
-      if (type === 'scene') {
-        const existingScenes = [...story.entities.values()]
-          .filter(entity => entity.type === 'scene' && entity.raw.chapter === data.chapter)
-          .sort((a, b) => Number(a.raw.order ?? 0) - Number(b.raw.order ?? 0) || a.id.localeCompare(b.id));
-        const hasPosition = input.position !== undefined;
-        if (hasPosition && (!Number.isInteger(input.position) || (input.position as number) < 1))
-          throw new TypeError('position must be a positive integer');
-        const insertAt = hasPosition ? Math.min((input.position as number) - 1, existingScenes.length) : existingScenes.length;
-        const finalIds = existingScenes.map(entity => entity.id);
-        finalIds.splice(insertAt, 0, id);
-        if (hasPosition) data.order = insertAt + 1;
-        filesToWrite[0] = { path, revision: null, content: yamlContent(data) };
-        if (hasPosition) {
-          for (const sceneId of finalIds) {
-            if (sceneId === id) continue;
-            const sibling = story.entities.get(sceneId)!;
-            const revision = story.revisions.get(sibling.filePath);
-            if (!revision) throw new TypeError(`Scene file is missing: ${sibling.filePath}`);
-            reads.push({ path: sibling.filePath, revision });
-            if (Number(sibling.raw.order ?? 0) !== finalIds.indexOf(sceneId) + 1) {
-              filesToWrite.push({
-                path: sibling.filePath,
-                revision,
-                content: yamlContent({ ...sibling.raw, order: finalIds.indexOf(sceneId) + 1 }),
-              });
-            }
-          }
-        }
-      }
-      for (const parentId of [data.volume, data.chapter]) {
-        if (typeof parentId === 'string') {
-          const parent = story.entities.get(parentId);
-          if (parent) reads.push({ path: parent.filePath, revision: story.revisions.get(parent.filePath) ?? null });
-        }
-      }
-      for (const filePath of readPaths) if (!reads.some(entry => entry.path === filePath)) reads.push({ path: filePath, revision: null });
-      const completeReads = [...new Map([...reads, ...referenceReads].map(entry => [entry.path, entry])).values()];
-      const operation = buildOperation({
-        reader: context.reader,
-        reads: completeReads,
-        readScopes: await storyEntityScopes(context.reader),
-        writes: filesToWrite,
-        message: `Create Story ${type} ${id}`,
-        effect: type === 'scene' || type === 'chapter' || type === 'volume' ? 'structure' : 'metadata',
-        operationId: requestedOperationId(input),
-      });
-      await context.propose([operation]);
-      return { id, type, name: typeof data.name === 'string' ? data.name : undefined, tags: data.tags, filePath: path, raw: data };
-    }),
+    action('story.entities.create', propose, fieldSchema(['type']), createEntityAction),
     action('story.entities.update', propose, fieldSchema(['id', 'patch']), async (input, context) => {
       const story = await readStorySnapshot(context.reader);
       const patch = parseRecord(input.patch, 'patch');
