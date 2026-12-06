@@ -351,6 +351,7 @@ jobs:
           CODEXIA_CI_PLAN_PATH: ${{ runner.temp }}/ci-plan/ci-plan.json
           CODEXIA_COVERAGE_GROUP: ${{ matrix.group }}
           CODEXIA_V8_COVERAGE_DIR: ${{ runner.temp }}/repowise-v8-${{ matrix.group }}
+          CODEXIA_V8_COVERAGE_UPLOAD_DIR: ${{ runner.temp }}/repowise-v8-upload-${{ matrix.group }}
           CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
         run: node scripts/ci/repowise-coverage/write-shard.mjs
       - name: Upload optional Node coverage shard
@@ -359,7 +360,7 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: ci-repowise-coverage-unit-${{ matrix.group }}-attempt-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/repowise-v8-${{ matrix.group }}
+          path: ${{ runner.temp }}/repowise-v8-upload-${{ matrix.group }}
           if-no-files-found: error
           retention-days: 1
           compression-level: 0

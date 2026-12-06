@@ -3,7 +3,11 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export function inRuntimeSourceScope(relative) {
-  return /^(?:packages\/[^/]+\/src|modules\/[^/]+\/src|scripts)\//u.test(relative);
+  if (!/^(?:packages\/[^/]+\/src|modules\/[^/]+\/src|scripts)\//u.test(relative)) return false;
+  if (!/\.(?:js|cjs|mjs|jsx|ts|tsx)$/u.test(relative) || /\.d\.ts$/u.test(relative)) return false;
+  if (/\.(?:test|spec)\.(?:js|cjs|mjs|jsx|ts|tsx)$/u.test(relative)) return false;
+  if (/(?:^|\/)(?:node_modules|dist|build|coverage)(?:\/|$)/u.test(relative)) return false;
+  return !relative.startsWith('scripts/ci/repowise-coverage/');
 }
 
 function inGeneratedRuntimeScope(relative) {
@@ -57,7 +61,7 @@ function remapSourceMap(entry, mapPath, sourceWorkspace, checkoutWorkspace) {
 export function remapRuntimeUrls(value, sourceWorkspace, checkoutWorkspace) {
   assert.ok(value && typeof value === 'object' && Array.isArray(value.result), 'V8 coverage JSON schema is invalid');
   const sourceMaps = {};
-  const safeOriginalMapUrls = new Set();
+  const safeOriginalMaps = new Map();
   const originalMaps = value['source-map-cache'] && typeof value['source-map-cache'] === 'object'
     ? value['source-map-cache'] : {};
   for (const [url, entry] of Object.entries(originalMaps)) {
@@ -65,10 +69,7 @@ export function remapRuntimeUrls(value, sourceWorkspace, checkoutWorkspace) {
     try { mapPath = fileURLToPath(url); } catch { continue; }
     const safeEntry = remapSourceMap(entry, mapPath, sourceWorkspace, checkoutWorkspace);
     if (safeEntry) {
-      safeOriginalMapUrls.add(url);
-      const relative = workspaceRelative(sourceWorkspace, mapPath);
-      const targetPath = path.join(checkoutWorkspace, ...relative.split('/'));
-      sourceMaps[pathToFileURL(targetPath).href] = safeEntry;
+      safeOriginalMaps.set(url, { mapPath, safeEntry });
     }
   }
   const kept = [];
@@ -78,7 +79,13 @@ export function remapRuntimeUrls(value, sourceWorkspace, checkoutWorkspace) {
     try { source = fileURLToPath(script.url); } catch { continue; }
     const relative = workspaceRelative(sourceWorkspace, source);
     if (!relative || !inGeneratedRuntimeScope(relative)) continue;
-    if (!inRuntimeSourceScope(relative) && !safeOriginalMapUrls.has(script.url)) continue;
+    const mapped = safeOriginalMaps.get(script.url);
+    if (!inRuntimeSourceScope(relative) && !mapped) continue;
+    if (mapped) {
+      const mapRelative = workspaceRelative(sourceWorkspace, mapped.mapPath);
+      const targetMapPath = path.join(checkoutWorkspace, ...mapRelative.split('/'));
+      sourceMaps[pathToFileURL(targetMapPath).href] = mapped.safeEntry;
+    }
     script.url = pathToFileURL(path.join(checkoutWorkspace, ...relative.split('/'))).href;
     kept.push(script);
   }

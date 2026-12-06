@@ -90,6 +90,12 @@ test('Repowise coverage is optional, exact-head bound, and isolated behind succe
   assert.match(coverage.if, /mode == 'full'/u);
   const merge = coverage.steps.find(step => step.run?.includes('repowise-coverage/collect.mjs'));
   const upload = coverage.steps.find(step => step.name === 'Upload advisory coverage to Repowise');
+  const shardWriter = workflow.jobs.unit.steps.find(step => step.name === 'Validate optional Node coverage shard');
+  const shardUpload = workflow.jobs.unit.steps.find(step => step.name === 'Upload optional Node coverage shard');
+  assert.equal(shardWriter.env.CODEXIA_V8_COVERAGE_UPLOAD_DIR,
+    `${ghaExpression('runner.temp')}/repowise-v8-upload-${ghaExpression('matrix.group')}`);
+  assert.equal(shardUpload.with.path,
+    `${ghaExpression('runner.temp')}/repowise-v8-upload-${ghaExpression('matrix.group')}`);
   assert.ok(merge);
   assert.equal(merge.env.CODEXIA_EXPECTED_SHA, ghaExpression('github.event.pull_request.head.sha'));
   assert.equal(merge.env.GITHUB_PR_NUMBER, ghaExpression('github.event.pull_request.number'));
@@ -249,7 +255,7 @@ test('coverage selection fails closed unless every exact-run unit shard and evid
   assert.throws(() => selectCoverageShardArtifacts(foreign, jobs, { runId: 42, sourceSha }), /source SHA mismatch/);
 });
 
-test('unit runner writer emits a hash-bound shard from the existing successful report without rerunning tests', () => {
+test('unit runner writer emits only bounded reportable V8 records without rerunning tests', () => {
   const sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim();
   const writerPlan = createVerificationPlan({ files: null, event: 'pull_request', sha, base: 'b'.repeat(40) });
   const temp = mkdtempSync(path.join(os.tmpdir(), 'repowise-coverage-writer-'));
@@ -260,11 +266,18 @@ test('unit runner writer emits a hash-bound shard from the existing successful r
     mkdirSync(reportDirectory);
     const rawPath = 'coverage-42-1-0.json';
     const raw = {
-      result: [{
-        scriptId: '1',
-        url: pathToFileURL(path.join(ROOT, 'packages/core/src/index.ts')).href,
-        functions: [{ functionName: 'entry', ranges: [{ startOffset: 0, endOffset: 20, count: 1 }], isBlockCoverage: true }],
-      }],
+      result: [
+        {
+          scriptId: '1',
+          url: pathToFileURL(path.join(ROOT, 'packages/core/src/index.ts')).href,
+          functions: [{ functionName: 'entry', ranges: [{ startOffset: 0, endOffset: 20, count: 1 }], isBlockCoverage: true }],
+        },
+        {
+          scriptId: '2',
+          url: pathToFileURL(path.join(ROOT, 'node_modules/pkg/index.js')).href,
+          functions: [{ functionName: 'dependency', ranges: [{ startOffset: 0, endOffset: 40, count: 1 }], isBlockCoverage: true }],
+        },
+      ],
       'source-map-cache': {},
     };
     writeFileSync(path.join(rawDirectory, rawPath), `${JSON.stringify(raw)}\n`);
@@ -287,24 +300,40 @@ test('unit runner writer emits a hash-bound shard from the existing successful r
       CODEXIA_CI_REPORT_DIR: reportDirectory,
       CODEXIA_CI_PLAN_PATH: path.join(temp, 'ci-plan.json'),
       CODEXIA_COVERAGE_GROUP: 'core',
+      CODEXIA_V8_COVERAGE_UPLOAD_DIR: path.join(temp, 'filtered-v8'),
       CODEXIA_EXPECTED_SHA: sha,
       GITHUB_EVENT_NAME: 'pull_request',
       GITHUB_RUN_ID: '42',
       GITHUB_RUN_ATTEMPT: '1',
       GITHUB_WORKSPACE: ROOT,
     };
-    execFileSync(process.execPath, writerCommand, {
+    const result = execFileSync(process.execPath, writerCommand, {
       cwd: ROOT,
       env: writerEnv,
       stdio: 'pipe',
     });
-    const manifest = JSON.parse(readFileSync(path.join(rawDirectory, 'manifest.json'), 'utf8'));
+    assert.match(result.toString(), /retained 1\/2 scripts/u);
+    const uploadDirectory = writerEnv.CODEXIA_V8_COVERAGE_UPLOAD_DIR;
+    const manifest = JSON.parse(readFileSync(path.join(uploadDirectory, 'manifest.json'), 'utf8'));
+    assert.deepEqual([...assertCoverageShardManifest(manifest, {
+      plan: writerPlan,
+      digest: planDigest(writerPlan),
+      runId: 42,
+      attempt: 1,
+      group: 'unit-core',
+    })], [rawPath]);
     assert.equal(manifest.sourceSha, sha);
     assert.deepEqual(manifest.tasks, tasks);
     assert.equal(manifest.rawFiles[0].path, rawPath);
-    assert.equal(manifest.rawFiles[0].sha256, sha256(Buffer.from(`${JSON.stringify(raw)}\n`)));
+    const filtered = JSON.parse(readFileSync(path.join(uploadDirectory, rawPath), 'utf8'));
+    assert.equal(filtered.result.length, 1);
+    assert.equal(filtered.result[0].url, raw.result[0].url);
+    assert.equal(manifest.rawFiles[0].scripts, 1);
+    assert.equal(manifest.rawFiles[0].sha256, sha256(Buffer.from(`${JSON.stringify(filtered)}\n`)));
+    assert.equal(readFileSync(path.join(rawDirectory, rawPath), 'utf8'), `${JSON.stringify(raw)}\n`,
+      'The test runner raw coverage directory remains untouched');
 
-    unlinkSync(path.join(rawDirectory, 'manifest.json'));
+    rmSync(uploadDirectory, { recursive: true, force: true });
     const report = JSON.parse(readFileSync(reportPath, 'utf8'));
     report.results[0].inputProof = { reusedFrom: { task: report.results[0].task } };
     writeFileSync(reportPath, `${JSON.stringify(report)}\n`);
@@ -344,6 +373,7 @@ test('unit runner writer rejects symlink and oversized raw files before loading 
       CODEXIA_CI_REPORT_DIR: reportDirectory,
       CODEXIA_CI_PLAN_PATH: planPath,
       CODEXIA_COVERAGE_GROUP: 'core',
+      CODEXIA_V8_COVERAGE_UPLOAD_DIR: path.join(temp, 'filtered-v8'),
       CODEXIA_EXPECTED_SHA: sha,
       GITHUB_EVENT_NAME: 'pull_request',
       GITHUB_RUN_ID: '42',
@@ -356,6 +386,7 @@ test('unit runner writer rejects symlink and oversized raw files before loading 
     const linkPath = path.join(rawDirectory, 'coverage-link.json');
     symlinkSync(rawPath, linkPath);
     assert.throws(runWriter, error => error.status === 1 && /non-regular entry/u.test(error.stderr.toString()));
+    rmSync(env.CODEXIA_V8_COVERAGE_UPLOAD_DIR, { recursive: true, force: true });
     unlinkSync(linkPath);
 
     const oversizedPath = path.join(rawDirectory, 'coverage-oversized.json');
@@ -372,6 +403,7 @@ test('Node V8 dist coverage maps only into matching source paths and drops unmap
   const checkoutWorkspace = '/workspace/codexia';
   const distPath = `${sourceWorkspace}/packages/api/dist/server.js`;
   const distUrl = new URL(`file://${distPath}`).href;
+  const unusedMapUrl = new URL(`file://${sourceWorkspace}/packages/api/dist/unused.js`).href;
   const report = {
     result: [{ scriptId: '1', url: distUrl, functions: [{ functionName: 'server', ranges: [], isBlockCoverage: true }] }],
     'source-map-cache': {
@@ -383,12 +415,20 @@ test('Node V8 dist coverage maps only into matching source paths and drops unmap
         mappings: 'AAAA',
         sourcesContent: ['const privateSource = true;'],
       } },
+      [unusedMapUrl]: { data: {
+        version: 3,
+        sourceRoot: '..',
+        sources: ['src/unused.ts'],
+        names: [],
+        mappings: 'AAAA',
+      } },
     },
   };
   assert.equal(remapRuntimeUrls(report, sourceWorkspace, checkoutWorkspace), 1);
   const mappedUrl = new URL(`file://${checkoutWorkspace}/packages/api/dist/server.js`).href;
   assert.equal(report.result[0].url, mappedUrl);
   assert.deepEqual(report['source-map-cache'][mappedUrl].data.sources, ['src/server.ts']);
+  assert.deepEqual(Object.keys(report['source-map-cache']), [mappedUrl], 'Unused source maps are not retained');
   assert.equal(Object.hasOwn(report['source-map-cache'][mappedUrl].data, 'sourcesContent'), false);
 
   const unmapped = { result: [{ url: distUrl, functions: [] }], 'source-map-cache': {} };
@@ -403,6 +443,8 @@ test('Node V8 dist coverage maps only into matching source paths and drops unmap
     result: [
       { url: new URL(`file://${sourceWorkspace}/app/src/main.tsx`).href, functions: [] },
       { url: new URL(`file://${sourceWorkspace}/edge/frontend/src/index.ts`).href, functions: [] },
+      { url: new URL(`file://${sourceWorkspace}/packages/core/src/parser.test.ts`).href, functions: [] },
+      { url: new URL(`file://${sourceWorkspace}/scripts/ci/repowise-coverage/v8.mjs`).href, functions: [] },
     ],
     'source-map-cache': {},
   };
