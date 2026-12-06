@@ -583,6 +583,10 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   const held = cfg.heldSchemaChange ? await heldJournal(cfg) : null;
   requireState((held || !exists(intent)) && !exists(path.join(state,'backup-transaction')),
     'Stale deployment admission: pending journal requires recovery');
+  // A crash between the durable temporary write and rename leaves only our own temporary files.
+  // The held journal, prior release, backup and host lock have already been verified; do not let stale
+  // scratch files block the next explicitly approved resumption.
+  if (held) remove(intent + '.tmp', release + '.tmp');
   const [dbActive, dbHealth, dbSource, connector, gateState, observed] = await Promise.all([
     command('systemctl', ['--user','is-active','--quiet','codexia-db.service']),
     command('podman', ['inspect','--format','{{.State.Health.Status}}','codexia-db']),
