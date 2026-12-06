@@ -131,7 +131,7 @@ application_schema(){
         const files = JSON.parse(readFileSync(0, "utf8"));
         const prior = mkdtempSync("/tmp/codexia-prior-");
         for (const [name, content] of Object.entries(files)) {
-          if (!/^[a-z_]+\.sql$/.test(name)) throw new Error("Unexpected prior declaration file");
+          if (!/^([a-z_]+\.sql|pgschema\.toml)$/.test(name)) throw new Error("Unexpected prior declaration file");
           writeFileSync(`${prior}/${name}`, Buffer.from(content, "base64"));
         }
         const saved = await planPostgresSchemaChange(adminConnection(), {
@@ -424,7 +424,7 @@ SQL
       const entry = new URL(import.meta.resolve("@codexia/persistence-postgres"));
       const directory = new URL("../schema/", entry);
       const files = {};
-      for (const name of readdirSync(directory)) if (/^[a-z_]+\.sql$/.test(name)) files[name] = readFileSync(new URL(name, directory)).toString("base64");
+      for (const name of readdirSync(directory)) if (/^([a-z_]+\.sql|pgschema\.toml)$/.test(name)) files[name] = readFileSync(new URL(name, directory)).toString("base64");
       console.log(JSON.stringify(files));
     ')" || die 'Cannot read the certified prior declarations'
     schema_mounts=(--volume "$plan_dir:/plan:Z")
