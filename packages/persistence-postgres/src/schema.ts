@@ -769,9 +769,13 @@ export async function convergeBackupSchema(config: PoolConfig | string, director
         }
         // The operational journal's grants converge with its tables; the application schemas' ACLs are separate.
         requireApprovableSteps(plan.steps, ['privilege', 'column_privilege']);
-        if (plan.steps.length > 0) await pgschemaCommand(planner, 'apply', 'codexia_backup', plan.file);
-        if ((await planSchema(planner, 'codexia_backup', temporary)).steps.length > 0) {
-          throw new Error('Physical schema drift detected in codexia_backup');
+        if (plan.steps.length > 0) {
+          await pgschemaCommand(planner, 'apply', 'codexia_backup', plan.file);
+          // An applied plan must be re-observed. A zero-step plan already proved physical convergence
+          // against the live catalog under the same lock; a second identical plan adds no proof.
+          if ((await planSchema(planner, 'codexia_backup', temporary)).steps.length > 0) {
+            throw new Error('Physical schema drift detected in codexia_backup');
+          }
         }
       });
       if (initializing) await client.query('INSERT INTO codexia_backup.state DEFAULT VALUES ON CONFLICT DO NOTHING');
