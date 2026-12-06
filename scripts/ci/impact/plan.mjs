@@ -80,7 +80,8 @@ export const FULL_MODEL_OCI_PATHS = Object.freeze([
 ]);
 
 // The API server's internal modules (admission helpers, handlers, lifecycle) are route sources like server.ts itself.
-const HTTP_CONTRACT_ROUTE_SOURCE_DIRECTORY = 'packages/api/src/server/';
+// The Better Auth runtime's internal modules own the plugin endpoints better-auth.ts composes.
+const HTTP_CONTRACT_ROUTE_SOURCE_DIRECTORIES = ['packages/api/src/server/', 'packages/api/src/better-auth/'];
 const HTTP_CONTRACT_ROUTE_SOURCE_PATHS = new Set([
   'packages/api/src/server.ts',
   'packages/api/src/generated/http-contract.json',
@@ -96,7 +97,7 @@ const HTTP_CONTRACT_ROUTE_SOURCE_PATHS = new Set([
 ]);
 
 function isHttpContractRouteSource(file) {
-  return HTTP_CONTRACT_ROUTE_SOURCE_PATHS.has(file) || file.startsWith(HTTP_CONTRACT_ROUTE_SOURCE_DIRECTORY);
+  return HTTP_CONTRACT_ROUTE_SOURCE_PATHS.has(file) || HTTP_CONTRACT_ROUTE_SOURCE_DIRECTORIES.some(directory => file.startsWith(directory));
 }
 
 /** @param {string} file */

@@ -239,3 +239,27 @@ test('registration validation rejects an owner public client with unapproved ext
   });
   await assert.rejects(assertBetterAuthClientRegistrations(config, registry), /owner client has an unsupported scope/u);
 });
+
+test('client registry validation reads each configured client once and checks MCP scopes from that read', async () => {
+  const registry = makeRegistry();
+  const reads: string[] = [];
+  const counted: BetterAuthClientRegistry = {
+    getOwner: id => registry.getOwner(id),
+    getClientResources: id => registry.getClientResources(id),
+    getClient(id) {
+      reads.push(id);
+      return registry.getClient(id);
+    },
+  };
+  await assertBetterAuthClientRegistrations(config, counted);
+  assert.deepEqual([...reads].sort(), ['codexia-introspector', 'codexia-ios', 'codexia-mcp', 'codexia-web']);
+  const withoutMcpScope = makeRegistry({
+    clients: {
+      ...Object.fromEntries(
+        await Promise.all(['codexia-web', 'codexia-ios', 'codexia-introspector'].map(async id => [id, await registry.getClient(id)])),
+      ),
+      'codexia-mcp': { ...((await registry.getClient('codexia-mcp')) as object), scopes: ['offline_access'] },
+    },
+  });
+  await assert.rejects(assertBetterAuthClientRegistrations(config, withoutMcpScope), /missing a limited MCP scope/u);
+});

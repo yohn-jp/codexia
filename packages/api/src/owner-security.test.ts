@@ -6,7 +6,7 @@ import { passkey } from '@better-auth/passkey';
 import { betterAuth } from 'better-auth';
 import { testUtils } from 'better-auth/plugins';
 import { Pool } from 'pg';
-import { ownerSecurity } from './owner-security.js';
+import { isOwnerSessionFresh, ownerSecurity } from './owner-security.js';
 
 const origin = 'https://codexia.example.test';
 const ownerId = 'established-owner';
@@ -323,4 +323,14 @@ test('PostgreSQL preserves a concurrently updated consent with the same timestam
   context.adapter.transaction = originalTransaction;
   assert.equal((await request(path, { body: await consentSelection(consent.id) })).status, 200);
   assert.equal(await context.adapter.findOne({ model: 'oauthConsent', where }), null);
+});
+
+test('owner re-authentication freshness is one half-open window and rejects future-dated sessions', () => {
+  const now = Date.parse('2026-01-01T00:10:00.000Z');
+  const window = 5 * 60 * 1000;
+  assert.equal(isOwnerSessionFresh(new Date(now), now), true);
+  assert.equal(isOwnerSessionFresh(new Date(now - window + 1), now), true);
+  assert.equal(isOwnerSessionFresh(new Date(now - window), now), false);
+  assert.equal(isOwnerSessionFresh(new Date(now + 1), now), false);
+  assert.equal(isOwnerSessionFresh('not a date', now), false);
 });

@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { consumeGrant, issueGrantToken, peekGrant } from './better-auth/grants.js';
+import { createLockedAuthHandler } from './better-auth/mutation-lock.js';
+import { requiresRegistrationSession, resolveAuthRuntimeMode } from './better-auth/runtime-policy.js';
 import { type BetterAuthRuntimeConfig, createBetterAuthRuntime } from './better-auth.js';
 
 const baseConfig: BetterAuthRuntimeConfig = {
@@ -111,4 +114,105 @@ test('ordinary owner security policy stays outside operator setup and recovery r
   } finally {
     await Promise.all(runtimes.map(runtime => runtime.pool.end()));
   }
+});
+
+test('Better Auth runtime classifies every approved mode explicitly and refuses ambiguous combinations', () => {
+  const owner = { ...baseConfig, ownerSubject: 'established-owner' };
+  const passkeyBootstrap = { ownerId: 'first-owner', ownerEmail: 'owner@example.test', ownerName: 'Owner' };
+  const nextClientId = () => 'client';
+  const cases: ReadonlyArray<
+    [
+      string,
+      ReturnType<typeof resolveAuthRuntimeMode>['kind'],
+      boolean,
+      BetterAuthRuntimeConfig,
+      Parameters<typeof resolveAuthRuntimeMode>[1],
+    ]
+  > = [
+    ['normal owner', 'normal-owner', true, owner, undefined],
+    ['read-only verification', 'limited-owner', true, { ...owner, readOnlyDatabase: true }, undefined],
+    ['offline migration without an owner', 'limited-owner', true, baseConfig, undefined],
+    ['setup-only', 'setup-only', false, baseConfig, { nextClientId, ownerSetup: () => undefined }],
+    ['first-owner enrollment', 'first-owner-enrollment', false, { ...baseConfig, passkeyBootstrap }, undefined],
+    ['first-owner enrollment listener', 'first-owner-enrollment', false, { ...baseConfig, passkeyBootstrap }, { nextClientId }],
+    ['owner recovery', 'owner-recovery', false, owner, { nextClientId, passkeyRecoveryOwnerId: 'established-owner' }],
+    ['legacy OIDC bootstrap', 'bootstrap-oidc', true, owner, { nextClientId, ownerOidcSubject: 'subject' }],
+  ];
+  for (const [name, kind, requiresSession, config, bootstrap] of cases) {
+    const mode = resolveAuthRuntimeMode(config, bootstrap);
+    assert.equal(mode.kind, kind, name);
+    assert.equal(requiresRegistrationSession(mode), requiresSession, name);
+  }
+  assert.throws(
+    () => resolveAuthRuntimeMode({ ...baseConfig, passkeyBootstrap }, { nextClientId, ownerSetup: () => undefined }),
+    /mutually exclusive/u,
+  );
+  assert.throws(
+    () => resolveAuthRuntimeMode({ ...owner, passkeyBootstrap }, { nextClientId, passkeyRecoveryOwnerId: 'established-owner' }),
+    /mutually exclusive/u,
+  );
+  assert.throws(
+    () => createBetterAuthRuntime({ ...owner, passkeyBootstrap }, { nextClientId, passkeyRecoveryOwnerId: 'established-owner' }),
+    /mutually exclusive/u,
+  );
+});
+
+test('Better Auth mutation locks serialize Passkey deletion per user and OAuth grants only for the normal owner runtime', async () => {
+  const issuer = 'https://codexia.example.test/api/auth';
+  const active: string[] = [];
+  let overlap = false;
+  const handler = async (request: Request) => {
+    active.push(request.url);
+    if (active.length > 1) overlap = true;
+    await new Promise(resolve => setTimeout(resolve, 15));
+    active.pop();
+    return new Response('ok');
+  };
+  const auth = (userId: string) => ({ handler, api: { getSession: async () => ({ user: { id: userId } }) } });
+  const request = (path: string) => new Request(`${issuer}${path}`, { method: 'POST' });
+  const serialized = createLockedAuthHandler(auth('owner'), issuer, true);
+  await Promise.all([
+    serialized(request('/oauth2/token')),
+    serialized(request('/oauth2/revoke')),
+    serialized(request('/passkey/verify-registration')),
+  ]);
+  assert.equal(overlap, false);
+  overlap = false;
+  await Promise.all([serialized(request('/passkey/delete-passkey')), serialized(request('/passkey/delete-passkey'))]);
+  assert.equal(overlap, false);
+  overlap = false;
+  const nonOwner = createLockedAuthHandler(auth('owner'), issuer, false);
+  await Promise.all([nonOwner(request('/oauth2/token')), nonOwner(request('/oauth2/revoke'))]);
+  assert.equal(overlap, true);
+  const unsigned = createLockedAuthHandler({ handler, api: { getSession: async () => null } }, issuer, true);
+  assert.equal((await unsigned(request('/passkey/delete-passkey'))).status, 200);
+});
+
+test('Better Auth one-time grants compare digests, honor expiry, and burn on a wrong token', async () => {
+  const { token, digest } = issueGrantToken();
+  assert.notEqual(token, digest);
+  const store = new Map<string, { value: string; expiresAt: Date }>();
+  const adapter = {
+    async findVerificationValue(id: string) {
+      return store.get(id) ?? null;
+    },
+    async consumeVerificationValue(id: string) {
+      const row = store.get(id) ?? null;
+      store.delete(id);
+      return row;
+    },
+  } as unknown as Parameters<typeof consumeGrant>[0];
+  const live = () => store.set('grant', { value: digest, expiresAt: new Date(Date.now() + 60_000) });
+  live();
+  assert.equal(await peekGrant(adapter, 'grant', token), true);
+  assert.equal(await peekGrant(adapter, 'grant', ''), false);
+  assert.equal(await peekGrant(adapter, 'grant', `${token}x`), false);
+  assert.equal(await consumeGrant(adapter, 'grant', 'wrong'), false);
+  assert.equal(await consumeGrant(adapter, 'grant', token), false, 'a wrong attempt consumes the single-use grant');
+  live();
+  assert.equal(await consumeGrant(adapter, 'grant', token), true);
+  assert.equal(await consumeGrant(adapter, 'grant', token), false);
+  store.set('grant', { value: digest, expiresAt: new Date(Date.now() - 1) });
+  assert.equal(await peekGrant(adapter, 'grant', token), false);
+  assert.equal(await consumeGrant(adapter, 'grant', token), false);
 });
