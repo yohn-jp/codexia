@@ -99,4 +99,7 @@ jobs:
           mkdir -p "$CODEXIA_CLOUD_STATE_DIR"
           trap 'if [[ -f "$CODEXIA_CLOUD_STATE_DIR/runtime.env" ]]; then docker compose --project-name codexia-cloud-test --project-directory "$CODEXIA_CLOUD_STATE_DIR" --env-file "$CODEXIA_CLOUD_STATE_DIR/runtime.env" -f "$GITHUB_WORKSPACE/scripts/dev/compose.yaml" down --volumes >/dev/null 2>&1 || true; fi' EXIT
           bash -n scripts/dev/prepare-validation.sh
+          mkdir -p "$HOME/.local/share/codexia-dev"
+          printf 'export CODEXIA_SETUP_SMOKE=1\n' > "$HOME/.local/share/codexia-dev/env.sh"
           bash scripts/dev/prepare-validation.sh
+          bash -c 'source "$HOME/.local/share/codexia-dev/env.sh"; [[ "$CODEXIA_SETUP_SMOKE" == 1 ]]; [[ -S "$XDG_RUNTIME_DIR/bus" ]]; systemctl --user is-active default.target; podman info --format "{{.Host.Security.Rootless}}" | grep -qx true; ansible-playbook --version'
