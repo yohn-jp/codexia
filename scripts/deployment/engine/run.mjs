@@ -219,26 +219,29 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
 
   const errors = {};
   const failures = {};
-  const done = phase => (kind, verdict) => (kind === 'after' ? (completed.has(phase) ? 'converged' : 'unknown') : verdict);
+  // settle() has already re-observed and verified convergence under the host lock; the
+  // phase runner's "after" query consumes that proof without executing another native plan.
+  const observedPhase = (phase, kind, read) =>
+    kind === 'after' ? Promise.resolve(completed.has(phase) ? 'converged' : 'unknown') : read();
   const results = await runPhases(phases, {
     'host-config': {
-      observe: async kind => done('host-config')(kind, await look('host-config')),
+      observe: kind => observedPhase('host-config', kind, () => look('host-config')),
       apply: transaction('host-config', ({ lock, fresh }) => runAnsible('bootstrap',
         bootstrapAnsibleVariables({ admission: fresh.admission, image: admitted.certificate.image, host: fresh.host, plan: fresh.plan, candidateFrontend, edge: fresh.edge }), lock)),
     },
     cloudflare: {
-      observe: async kind => done('cloudflare')(kind, (await look('cloudflare')) === 'unknown' ? 'unknown' : 'pending'),
+      observe: kind => observedPhase('cloudflare', kind, async () => (await look('cloudflare')) === 'unknown' ? 'unknown' : 'pending'),
       apply: transaction('cloudflare', async ({ lock }) => {
         const result = await changeInfrastructure(lock, request.infrastructure.config, request.infrastructure.change);
         assert.ok(['NOOP', 'APPLIED'].includes(result.status), 'The infrastructure change did not converge');
       }),
     },
     frontend: {
-      observe: async kind => done('frontend')(kind, await look('frontend')),
+      observe: kind => observedPhase('frontend', kind, () => look('frontend')),
       apply: transaction('frontend', ({ lock }) => ports.publishFrontend({ admitted, lock })),
     },
     'owner-setup': {
-      observe: async kind => done('owner-setup')(kind, await look('owner-setup')),
+      observe: kind => observedPhase('owner-setup', kind, () => look('owner-setup')),
       apply: transaction('owner-setup', ({ lock, fresh }) => withPrivateDirectory('codexia-owner-setup-', async directory => {
         const extraVarsFile = path.join(directory, 'vars.json');
         assert.match(request.ownerSetup?.ageRecipient ?? '', /^age1[0-9a-z]+$/u, 'The Owner handoff recipient (age public key) is required');
@@ -256,7 +259,7 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
       })),
     },
     'prepare-activation': {
-      observe: async kind => done('prepare-activation')(kind, await look('prepare-activation')),
+      observe: kind => observedPhase('prepare-activation', kind, () => look('prepare-activation')),
       // The existing canonical `--prepare-activation` operation (the same playbook the protected Actions mode runs). It never
       // issues a grant: the enrolled owner and the approved OAuth clients are verified, the setup-only writer is closed and the
       // owner subject is fixed. The exact-plan checkpoint and secret identities bind it to the state the operator reviewed.
@@ -274,7 +277,7 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
       })),
     },
     backend: {
-      observe: async kind => done('backend')(kind, await look('backend')),
+      observe: kind => observedPhase('backend', kind, () => look('backend')),
       apply: async () => {
         // lifecycle.mjs owns the deploy lock. Everything it can re-verify under that lock is handed over (the approved
         // prior release and the mode-specific activation evidence); the rest is re-checked just before and verified after.
