@@ -1303,11 +1303,21 @@ test('revalidation of the open document: an unchanged head is quiet, a moved hea
   m.coordinator.actor.stop();
 });
 
-test('a revalidation answer is dropped when the signal, the document session or a selection changed while it was read', async () => {
+test('a revalidation answer is dropped when the selection intent, the signal or the document session changed while it was read', async () => {
   const w = world();
   const m = w.mount();
   await m.open(docA);
   w.heads.set(documentKey(docA), { id: 'rev-remote-1', markdown: 'remote 1' });
+
+  // A newer selection began while the head was read: the answer is not applied, observed or held.
+  const gateIntent = gate(w, 'doc-a');
+  const pendingIntent = m.coordinator.revalidateOpenDocument(new AbortController().signal);
+  m.coordinator.beginSelection();
+  gateIntent.resolve();
+  assert.deepEqual(await pendingIntent, { kind: 'dropped' });
+  assert.equal(m.coordinator.readSession()?.remoteHead ?? null, null, 'a superseded answer holds no remote head');
+  assert.equal(m.coordinator.readProjection().conflictRevisionId, undefined, 'the machine was told nothing');
+  assert.equal(m.coordinator.readSession()?.revision.id, 'rev-1');
 
   const aborted = new AbortController();
   const gateA = gate(w, 'doc-a');
