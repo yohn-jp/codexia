@@ -61,7 +61,7 @@ STATEMENT: >>>
 | 再構築可能な cache/model データ | **条件付き** | 派生データとして再作成可能で、Core 執筆の妨げにならないこと |
 | Secret、サービス ID、Access policy の変更 | **画像更新と分離** | IaC / セキュリティの独立承認と実環境での適合確認 |
 
-ソース証明 → 不変 digest → 互換性 → 管理経路 → host lock → 製品公開ゲート閉鎖・writer 停止 → 変更前バックアップ → image 切替 → readiness → 製品公開ゲート開放 → 実利用の観測を維持する。どこかが未検証なら次の段階へ進まない。データ model・schema の変更は [LINK: DOC-ARCHITECTURE-DATA-MODEL, PostgreSQL ドメイン設計] の変更管理に従う。
+ソース証明 → 不変 digest → 互換性 → 管理経路 → host lock → 製品公開ゲート閉鎖・writer 停止 → 変更前バックアップ → image 切替 → readiness → 製品公開ゲート開放 → 実利用の観測を維持する。どこかが未検証なら次の段階へ進まない。データ model の変更は [LINK: DOC-ARCHITECTURE-DATA-MODEL, PostgreSQL ドメイン設計]、宣言的schemaの状態分類・承認対象・部分適用時の禁止遷移・実機受入は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-convergence, PostgreSQL宣言的収束モデル]・[LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, Native Planの承認境界]・[LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-acceptance, 検証義務] に従う。ここに独立のschema状態機械は作らない。
 <<<
 
 [[/SECTION]]
