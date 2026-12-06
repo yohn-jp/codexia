@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'scripts/dev/setup.sh'
+      - 'scripts/dev/prepare-validation.sh'
+      - 'scripts/dev/cloud-db.sh'
+      - 'scripts/dev/compose.yaml'
       - 'scripts/dev/exec.sh'
       - 'scripts/dev/setup.test.mjs'
       - 'scripts/dev/hooks/**'
@@ -38,6 +41,7 @@ jobs:
           mkdir -p "$HOME"
           export CLAUDE_ENV_FILE="$RUNNER_TEMP/claude-env"
           bash -n scripts/dev/setup.sh
+          bash -n scripts/dev/prepare-validation.sh
           bash -n scripts/dev/exec.sh
           node --test scripts/dev/setup.test.mjs
           time bash scripts/dev/setup.sh
