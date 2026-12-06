@@ -27,7 +27,7 @@ function fixture(t) {
   // The existing toolchain fixture must not start real cloud services.
   write(join(repo, 'scripts/dev/prepare-validation.sh'), '#!/bin/bash\nprintf "validation-setup\\n" >> "$FIXTURE_TRACE"\n');
   const trace = join(root, 'trace');
-  const env = { ...process.env, CODEXIA_GIT_NAME: 'fixture-user', CODEXIA_GIT_EMAIL: '12345+fixture-user@users.noreply.github.com', GIT_AUTHOR_NAME: 'fixture-user', GIT_AUTHOR_EMAIL: '12345+fixture-user@users.noreply.github.com', GIT_COMMITTER_NAME: 'fixture-user', GIT_COMMITTER_EMAIL: '12345+fixture-user@users.noreply.github.com', HOME: home, PATH: `${bin}:${process.env.PATH}`, FIXTURE_DIST: dist, FIXTURE_TRACE: trace, FIXTURE_NODE: process.execPath };
+  const env = { ...process.env, CODEXIA_GIT_NAME: 'fixture-user', CODEXIA_GIT_EMAIL: '12345+fixture-user@users.noreply.github.com', GIT_AUTHOR_NAME: 'fixture-user', GIT_AUTHOR_EMAIL: '12345+fixture-user@users.noreply.github.com', GIT_COMMITTER_NAME: 'fixture-user', GIT_COMMITTER_EMAIL: '12345+fixture-user@users.noreply.github.com', HOME: home, PATH: `${bin}:${process.env.PATH}`, FIXTURE_DIST: dist, FIXTURE_TRACE: trace, FIXTURE_NODE: process.execPath, GITHUB_ACTIONS: '' };
   delete env.CLAUDE_ENV_FILE;
   write(join(bin, 'node'), '#!/bin/bash\nif [[ $1 == --version ]]; then echo v22.0.0; else exec "$FIXTURE_NODE" "$@"; fi\n', 0o755);
   write(join(bin, 'curl'), '#!/bin/bash\nset -eu\nwhile [[ $# -gt 0 ]]; do\n case "$1" in https://*) url="$1";; -o) shift; out="$1";; esac\n shift\ndone\nprintf "download %s\\n" "${url##*/}" >> "$FIXTURE_TRACE"\ncp "$FIXTURE_DIST/${url##*/}" "$out"\n', 0o755);
@@ -101,7 +101,7 @@ test('cold Node 22 setup, warm cache, lock refresh and new-shell environment', {
   assert.match(first, /download rtk-oss-/);
   assert.match(first, /download gitleaks_8\.30\.1_linux_/);
   assert.match(first, /install --frozen-lockfile --prefer-offline --prod=false/);
-  if (process.env.GITHUB_ACTIONS !== 'true') assert.match(first, /^validation-setup$/m);
+  assert.match(first, /^validation-setup$/m);
   assert.equal(readFileSync(join(f.repo, 'pnpm-lock.yaml'), 'utf8'), 'lockfile fixture\n');
   const shell = spawnSync('bash', ['-c', 'source "$HOME/.bashrc"; source "$CLAUDE_ENV_FILE"; node --version; pnpm --version; rtk --version; rtk gain'], { cwd: f.repo, env: { ...f.env, ...options }, encoding: 'utf8' });
   successful(shell);
