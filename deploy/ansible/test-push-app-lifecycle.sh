@@ -752,10 +752,12 @@ MUTATE
   tag="$fixture_image_repository:$scenario-$source_sha"
   rootless_podman build --no-cache --pull=never --build-arg "BASE_IMAGE=$base_image" \
     --label "org.codexia.lifecycle-scenario=$scenario" -t "$tag" -f "$context/Dockerfile" "$context" >"$tmp/$scenario-build.log" 2>&1 || {
-      redact_log "$tmp/$scenario-build.log" "$RUNNER_TEMP/codexia-push-app-lifecycle/$scenario-build-bounded.log"; return 1; }
+      redact_log "$tmp/$scenario-build.log" "$RUNNER_TEMP/codexia-push-app-lifecycle/$scenario-build-bounded.log"
+      tail -n 40 "$RUNNER_TEMP/codexia-push-app-lifecycle/$scenario-build-bounded.log" >&2; return 1; }
   digest_file="$context/digest"
   rootless_podman push --digestfile "$digest_file" "$tag" >"$tmp/$scenario-push.log" 2>&1 || {
-    redact_log "$tmp/$scenario-push.log" "$RUNNER_TEMP/codexia-push-app-lifecycle/$scenario-push-bounded.log"; return 1; }
+    redact_log "$tmp/$scenario-push.log" "$RUNNER_TEMP/codexia-push-app-lifecycle/$scenario-push-bounded.log"
+      tail -n 40 "$RUNNER_TEMP/codexia-push-app-lifecycle/$scenario-push-bounded.log" >&2; return 1; }
   digest=$(rootless cat "$digest_file")
   rootless rm -f "$digest_file"
   node "$repo_root/scripts/deployment/lifecycle/app.mjs" record-schema "$scenario" "$base_key" "$image_repository@$digest" >&2 || return 1
