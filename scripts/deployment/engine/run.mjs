@@ -85,8 +85,8 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
   let first = null;
   const completed = new Set();
 
-  const observeState = async () => {
-    const observation = await ports.observe();
+  const observeState = async ({ skipSchemaPlan = false } = {}) => {
+    const observation = await ports.observe({ skipSchemaPlan });
     const now = clock();
     const result = planFromObservations({ ...observation, candidateBackend: admitted.certificate, candidateFrontend,
       authSchemas: input.authSchemas, priorBackend: input.priorBackend ?? null, intent: input.intent,
@@ -181,7 +181,10 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
 
   // Read-only look before a transaction: skips converged work and stops on unknown or externally changed state.
   const look = async phase => {
-    const fresh = await observeState();
+    // The initial reviewed plan is already recorded. An unlocked read-only look must not re-plan it;
+    // the locked preflight always regenerates the native plan and verifies the exact approval.
+    // Once a phase commits, preserve the full checkpoint comparison for subsequent phases.
+    const fresh = await observeState({ skipSchemaPlan: checkpoint === null });
     if (checkpoint !== null && JSON.stringify({ ...fresh.observation, observedAt: null }) !== checkpoint) return 'unknown';
     return phaseState(phase, fresh);
   };
