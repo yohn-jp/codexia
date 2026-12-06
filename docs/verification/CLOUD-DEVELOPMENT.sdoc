@@ -27,7 +27,7 @@ STATEMENT: >>>
 - 固定Nodeに対応するCorepackで固定pnpmを用意し、全開発依存をfrozen lockfileから導入する。キャッシュが存在してもpnpm自身の整合判定を通し、lockfile変更・checkout差分を見落とさない。導入失敗は非0で終了し、CODEXIA_DEV_READYを出さない。詳細ログはcheckout外に保持する。
 - トークン節約用の任意ツールとして [RTK OSS](https://github.com/rtk-ai/rtk)（Apache-2.0）を共通setupで導入する。公式安定版とchecksum manifestのSHA-256をsetup内で固定し、Linux x86-64/arm64向けOSS配布物のSHA-256を照合してユーザー領域に配置する。キャッシュを再利用し、取得・検証・起動に失敗した場合は警告して通常コマンドを使える状態を維持する。本番・CIの検証コマンドの依存にはしない。
 - Gitのauthor/committerはcheckoutローカルで 環境変数 `CODEXIA_GIT_NAME` と `CODEXIA_GIT_EMAIL` で指定されたidentity（GitHub noreplyのみ）に設定し、別shellにも実効identityを引き継ぐ。未設定・不正な値は拒否し、個人固有の値をリポジトリに保存しない。user.useConfigOnlyを有効化する。OS全体のGit設定は変更しない。tracked hookの実効identity検査と、既存CIと同じ版でSHA-256固定したGitleaksによるstaged差分検査を必須とする。Gitleaks取得・検証が失敗した場合、準備完了とはみなさない。Hookの実行回避やGitHub Web/API経由のコミットはこの検査を通らないため、remoteのプッシュ保護・CIの責務を代替しない。
-- 本番資格、DB、Cloudflare、VM、原稿データにはアクセスしない。通常setupでDB起動、ブラウザーダウンロード、製品build、全テストを実行しない。必要な検証に応じて既存の手順を利用する。
+- 本番資格、DB、Cloudflare、VM、原稿データにはアクセスしない。隔離クラウドのSetupでは、既存の検証用DBと配備検証ホストの準備までを自動化する。製品build、全テスト、本番操作は実行しない。ブラウザーの準備は既存の手順を利用する。
 - Node/pnpmとアプリは開発ホスト上で実行する。DB検証用のPostgreSQLは既存のcloud-db.shとComposeが所有し、previewは [LINK: DOC-VERIFICATION-UI-PREVIEW, UI preview] が所有する。第二の起動・認証実装を追加しない。
 <<<
 
@@ -67,7 +67,7 @@ fi
 
 必要なHTTPS通信先はNode公式配布元、npmレジストリ、lockfileの依存配布元、Claudeの一時checkoutおよびRTK・Gitleaksの公式release取得に必要なGitHub（release assetのHTTPSリダイレクト先を含む）に限定する。任意インターネット許可、TLS検証無効化、秘密の環境変数登録は不要。Claudeのsetupは約5分以内の完了をキャッシュの目安とし、常駐プロセスが復元されると仮定しない。Codexのキャッシュも維持期間・復元後のmaintenanceを前提にする。
 
-成功時のCODEXIA_DEV_READYでNode/pnpmの実版、RTKの版または `unavailable`、setup経過秒を確認する。初回・キャッシュ復元・異なるbranchでの実行時間を区別し、開発環境の設定変更時は必要に応じてcacheを更新する。
+`CODEXIA_DEV_READY` は開発ツールチェーンの準備完了を表す。DB接続と配備ホストの準備結果は別々に表示する。どちらかが不足する場合は `CODEXIA_VALIDATION_BLOCKED` と具体的な理由を表示し、全検証環境の準備完了を主張しない。初回・キャッシュ復元・異なるbranchでの実行時間を区別し、開発環境の設定変更時は必要に応じてcacheを更新する。
 
 公式の環境仕様: [Claude](https://code.claude.com/docs/en/cloud-environments)、[Codex](https://developers.openai.com/codex/cloud/environments/)。
 <<<
@@ -86,7 +86,7 @@ STATEMENT: >>>
 
 RTKが利用できる場合は `rtk git status`、`rtk pnpm list`、`rtk test pnpm test` 等を探索・日常検証の出力削減に使う。仕様、レビュー対象diff、機械可読出力、失敗原因、正式な検証証拠は原文を用いる。失敗した副作用のある処理を圧縮の解除だけを目的に再実行しない。`rtk gain` は推定出力削減量の観測に使用し、総消費トークンの実測とは区別する。RTKのHook登録、API Proxy、MCP、独自フィルターは導入しない。`RTK_TELEMETRY=off` を設定する。
 
-DB検証が必要な場合のみ既存の使い捨てサービスを起動する。
+Setupは既存の使い捨てDBサービスを起動し、実SQLでPostgreSQL 17を確認する。キャッシュから常駐サービスが復元されると仮定せず、SessionStart/Maintenanceで再照合する。検証時は次の既存入口で再確認し、DB接続情報を読み込む。
 
 ```bash
 bash scripts/dev/cloud-db.sh
@@ -98,6 +98,10 @@ set +a
 DB、Auth、Browser、Web OAuth用URLは分離される。ブラウザーDBは既存の許可済みcodexia_e2e_compat_*系を用いる。独立した破壊的testを同じDBに並列実行しない。Composeのnamed volumeと生成資格は対で維持し、不一致・port競合時に既存volumeを削除しない。明示的に新規test DBが必要な場合だけ対象の使い捨てprojectに限定してCompose down --volumesを実行し、cloud-db.shを再実行する。checkout外のruntime.env、cache、stateには本番データを置かない。
 
 ブラウザー検証が必要な場合は `pnpm exec playwright install chromium` を使用し、OS依存の不足は利用可能な権限と既存検証手順で解消する。対話的Core previewは `pnpm ui:preview --profile core --port 3000 --no-capture` を使用する。既存previewが同じtaskのものか、health、正規認証を確認する。再起動前に停止し、preview DBは使い捨てとする。認証を無効化せず、本番DBを使用しない。
+
+配備検証にはUbuntu 26.04、systemd PID 1、cgroup v2、Podman 5.7以上、rootless user manager、Quadlet、SSHFS/FUSE、Ansibleと使い捨てPostgreSQL 17が必要である。通常の開発ホストがこれらを満たさない場合、ホストのOSを上書きせず、許可された隔離実行環境または専用VMを使用する。ホストの権限を広げたり、CIのsource/run認定情報を偽造したりしてはならない。配備検証ホストの準備に成功しても、実fixtureの成功とは区別する。
+
+単一のSetup入口が準備処理を所有する。エージェントに用途別プロファイルの選択や独自の環境構築を要求しない。依存は既存のCI、Compose、固定Python依存を参照し、配備時の製品設定と開発用の使い捨て環境を分離する。準備できない機能は理由とともに明示し、別環境で検証する。DB・配備環境の受入には両クラウドでのcold/warm起動、実PG17接続、rootless Podman・Quadletの実起動、既存配備fixtureの実行を含める。
 
 受入: Node 22相当または未導入の開発ホストから固定Node/pnpmへ収束すること、再実行、別shell、branch/lockfile変更、checksum異常・導入失敗の非0、tracked lockfile不変を確認する。実パッケージ導入とキャッシュのcold/warm計測はそれぞれのホストで行う。Docker/Compose、必要なDB接続、実ブラウザーと正規ログインは該当する検証を行う場合に確認する。RTKはcold/warm、別shellへのPATH反映、checksum異常時の非導入と通常setup継続、`rtk git status`・`rtk gain` の動作を確認する。Cloudの新規独立シェルが旧版Node/pnpmを持つ場合も `exec.sh` を通したコマンドが正規固定版を使用することを検証する。ロックの排他検証ではLinux PID名前空間によって `/proc/locks` が空の場合にも保持プロセス自身の `/proc/<pid>/fdinfo` の同一記述子から排他FLOCKを確認する。fixture成功だけでClaude/Codex実環境の合格を主張しない。
 <<<

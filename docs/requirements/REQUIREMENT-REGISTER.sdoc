@@ -63,7 +63,7 @@ DECISION_STATUS: ACCEPTED
 CONFORMANCE_STATUS: MAPPED_UNVERIFIED
 APPLICABILITY: CURRENT
 DESIGN_OWNER: [Core](../architecture/CORE.sdoc)、[Modules](../architecture/MODULES.sdoc)
-IMPLEMENTATION_IDENTIFIERS: packages/api/src/native-knowledge-actions.ts; packages/persistence-postgres/src/postgres-store.ts
+IMPLEMENTATION_IDENTIFIERS: packages/api/src/native-knowledge-actions.ts; packages/persistence-postgres/src/postgres-store.ts; packages/core/src/module-proposals.ts; packages/core/src/apply-operation.ts
 VERIFICATION_IDENTIFIERS: tests/e2e/native-review.acceptance.spec.ts
 TEST_IDS: TEST-CORE-002-001
 EXACT_RUN_REFERENCE: NOT_RUN
@@ -80,13 +80,17 @@ RELATIONS:
   PATH: packages/persistence-postgres/src/postgres-store.ts
 - TYPE: File
   PATH: tests/e2e/native-review.acceptance.spec.ts
+- TYPE: File
+  PATH: packages/core/src/module-proposals.ts
+- TYPE: File
+  PATH: packages/core/src/apply-operation.ts
 
 [OBLIGATION]
 MID: f630a50db80fb29dc7887323f93b6a66
 UID: OBL-REQ-CORE-002-O01
 TITLE: OBL-REQ-CORE-002-O01
 DESIGN_REFERENCE: [Core](../architecture/CORE.sdoc)、[Modules](../architecture/MODULES.sdoc)
-IMPLEMENTATION_IDENTIFIERS: packages/api/src/native-knowledge-actions.ts; packages/persistence-postgres/src/postgres-store.ts
+IMPLEMENTATION_IDENTIFIERS: packages/api/src/native-knowledge-actions.ts; packages/persistence-postgres/src/postgres-store.ts; packages/core/src/module-proposals.ts; packages/core/src/apply-operation.ts
 TEST_IDS: TEST-CORE-002-001
 EXACT_RUN_REFERENCE: NOT_RUN
 COMMENT: Candidate references only; obligation-level decomposition and exact-source certification remain unverified.
@@ -98,6 +102,10 @@ RELATIONS:
   PATH: packages/api/src/native-knowledge-actions.ts
 - TYPE: File
   PATH: packages/persistence-postgres/src/postgres-store.ts
+- TYPE: File
+  PATH: packages/core/src/module-proposals.ts
+- TYPE: File
+  PATH: packages/core/src/apply-operation.ts
 
 [REQUIREMENT]
 MID: c44c1b1260eb80b27eefb84ad6b51406
@@ -107,7 +115,7 @@ DECISION_STATUS: ACCEPTED
 CONFORMANCE_STATUS: MAPPED_UNVERIFIED
 APPLICABILITY: CURRENT
 DESIGN_OWNER: [Core](../architecture/CORE.sdoc)
-IMPLEMENTATION_IDENTIFIERS: packages/api/src/server.ts; packages/persistence-postgres/src/postgres-store.ts
+IMPLEMENTATION_IDENTIFIERS: packages/api/src/server.ts; packages/persistence-postgres/src/postgres-store.ts; packages/core/src/snapshot-lifecycle.ts; packages/core/src/read-model.ts
 VERIFICATION_IDENTIFIERS: tests/integration/mcp-acceptance.test.mjs
 TEST_IDS: TEST-CORE-003-001
 EXACT_RUN_REFERENCE: NOT_RUN
@@ -122,13 +130,17 @@ RELATIONS:
   PATH: packages/persistence-postgres/src/postgres-store.ts
 - TYPE: File
   PATH: tests/integration/mcp-acceptance.test.mjs
+- TYPE: File
+  PATH: packages/core/src/snapshot-lifecycle.ts
+- TYPE: File
+  PATH: packages/core/src/read-model.ts
 
 [OBLIGATION]
 MID: e6dc945711cd5059ddd0fa0ae1967af8
 UID: OBL-REQ-CORE-003-O01
 TITLE: OBL-REQ-CORE-003-O01
 DESIGN_REFERENCE: [Core](../architecture/CORE.sdoc)
-IMPLEMENTATION_IDENTIFIERS: packages/api/src/server.ts; packages/persistence-postgres/src/postgres-store.ts
+IMPLEMENTATION_IDENTIFIERS: packages/api/src/server.ts; packages/persistence-postgres/src/postgres-store.ts; packages/core/src/snapshot-lifecycle.ts; packages/core/src/read-model.ts
 TEST_IDS: TEST-CORE-003-001
 EXACT_RUN_REFERENCE: NOT_RUN
 COMMENT: Candidate references only; obligation-level decomposition and exact-source certification remain unverified.
@@ -140,6 +152,10 @@ RELATIONS:
   PATH: packages/api/src/server.ts
 - TYPE: File
   PATH: packages/persistence-postgres/src/postgres-store.ts
+- TYPE: File
+  PATH: packages/core/src/snapshot-lifecycle.ts
+- TYPE: File
+  PATH: packages/core/src/read-model.ts
 
 [REQUIREMENT]
 MID: e5307f1475469b659a8d449fc5a0e200
