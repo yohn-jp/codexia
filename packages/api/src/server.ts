@@ -74,8 +74,7 @@ import { CODEXIA_OWNER_SCOPE, createOAuthOwnerAuthenticator, type OAuthOwnerOpti
 import { OAuthAuthenticationError } from './oauth-token.js';
 
 export {
-  convergePostgresSchemaAdditively,
-  inspectFreshPostgresSchema,
+  inspectPostgresSchema,
   packagedSchemaFingerprint,
   verifyPostgresSchema,
 } from '@codexia/persistence-postgres';

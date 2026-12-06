@@ -510,11 +510,26 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, auth_quer
     db = json_sql("codexia", """SELECT json_build_object(
         'schemaBindingExists', COALESCE(obj_description('public'::regnamespace, 'pg_namespace'), 'standard public schema') <> 'standard public schema',
         'authExists', EXISTS (SELECT FROM pg_namespace WHERE nspname='codexia_auth'),
+        'managedSchemas', (SELECT count(*) FROM pg_namespace
+          WHERE nspname IN ('codexia_job_history','codexia_activity','codexia_speaker_state','codexia_backup')),
         'appRelations', (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
           WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname !~ '^pg_toast' AND c.relkind IN ('r','p','v','m','f','S'))) ;""")
     if not db["schemaBindingExists"]:
-        require(not db["authExists"] and db["appRelations"] == 0)
-        return {"state": "pristine", "authState": "absent", "clusterId": cluster["clusterId"]}
+        require(not db["authExists"])
+        if db["appRelations"] == 0 and db["managedSchemas"] == 0:
+            return {"state": "pristine", "authState": "absent", "clusterId": cluster["clusterId"]}
+        # An unbound database holding application objects is an interrupted first initialization, never a
+        # normal state. It is reported as such; only the recorded installation intent can resume it.
+        require(re.fullmatch(r"[1-9][0-9]{0,9}", cluster["databaseOid"]))
+        result = {"state": "unconverged", "clusterId": cluster["clusterId"], "databaseOid": cluster["databaseOid"],
+                  "authState": "absent"}
+        if (resume_clean and writer is None and not containers.get("codexia-api")
+                and all(metadata(state_dir / name) is None for name in (
+                    "owner-setup.installation", "owner-setup.promoted", "owner-setup.age", "owner-setup.age.pending"))):
+            intent = read_owner_installation_intent(state_dir / "owner-setup.intent", cluster)
+            if intent is not None:
+                result["bootstrapIntent"] = intent
+        return result
     schema_fingerprint = read_schema_fingerprint()
     require(re.fullmatch(r"[1-9][0-9]{0,9}", cluster["databaseOid"]))
     result = {"state": "initialized", "clusterId": cluster["clusterId"], "databaseOid": cluster["databaseOid"], "schemaFingerprint": schema_fingerprint,

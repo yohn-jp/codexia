@@ -298,14 +298,31 @@ class ObserveDatabaseTests(unittest.TestCase):
                 self.assertEqual(result["schemaFingerprint"], schemaFingerprint)
                 self.assertEqual(result["databaseOid"], "456")
 
-    def test_unrecognized_objects_do_not_establish_pristine_database(self):
-        with patch.object(observer, "command", return_value=(0, "true")):
-            with patch.object(observer, "json_sql", side_effect=[
-                {"clusterId": "123", "appExists": True, "rolesValid": True},
-                {"schemaBindingExists": False, "authExists": False, "appRelations": 1}
-            ]):
-                with self.assertRaises(ValueError):
-                    self.observe()
+    def test_unbound_application_objects_are_unconverged_never_pristine(self):
+        cluster = {"clusterId": "123", "databaseOid": "456", "appExists": True, "rolesValid": True}
+        image = "ghcr.io/yohn-jp/codexia-backend@sha256:" + "a" * 64
+        for db in ({"appRelations": 1, "managedSchemas": 0}, {"appRelations": 0, "managedSchemas": 2}):
+            with self.subTest(db=db), tempfile.TemporaryDirectory() as tmp:
+                directory = Path(tmp)
+                row = {"schemaBindingExists": False, "authExists": False, **db}
+
+                def observe_unbound(**kwargs):
+                    with patch.object(observer, "command", return_value=(0, "true")), \
+                            patch.object(observer, "json_sql", side_effect=[cluster, row]):
+                        return self.observe(directory=directory, **kwargs)
+
+                result = observe_unbound(resume_clean=True)
+                self.assertEqual(result["state"], "unconverged")
+                self.assertNotIn("bootstrapIntent", result)
+                (directory / "owner-setup.intent").write_text(f"yohn-jp/codexia:401:502:123:456:{image}\n")
+                (directory / "owner-setup.intent").chmod(0o600)
+                self.assertEqual(observe_unbound(resume_clean=True)["bootstrapIntent"],
+                                 {"clusterId": "123", "databaseOid": "456", "image": image})
+                self.assertNotIn("bootstrapIntent", observe_unbound(resume_clean=True, writer={"authMode": "legacy"}))
+        with patch.object(observer, "command", return_value=(0, "true")), patch.object(observer, "json_sql", side_effect=[
+                cluster, {"schemaBindingExists": False, "authExists": True, "appRelations": 1, "managedSchemas": 1}]):
+            with self.assertRaises(ValueError):
+                self.observe()
 
     def test_bootstrap_resume_evidence_requires_bound_installation_and_no_auth(self):
         cluster = {"clusterId": "123", "databaseOid": "456", "appExists": True, "rolesValid": True}

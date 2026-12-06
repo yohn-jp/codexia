@@ -26,10 +26,7 @@
         WHEN NOT EXISTS (SELECT FROM pg_namespace WHERE nspname='codexia_backup' AND nspowner=current_user::regrole)
           OR EXISTS (SELECT FROM pg_class WHERE relnamespace=to_regnamespace('codexia_backup') AND relowner<>current_user::regrole)
           THEN 'unknown'
-        WHEN tables = ARRAY['credentials','operations','restore_drills','revisions','runs','state'] THEN 'journal'
-        ELSE 'unknown' END
-      FROM (SELECT array_agg(relname::text ORDER BY relname) AS tables FROM pg_class
-            WHERE relnamespace=to_regnamespace('codexia_backup') AND relkind IN ('r','p','v','m','f')) AS existing;
+        ELSE 'journal' END;
       SELECT rolname FROM pg_roles WHERE rolname IN ('codexia_backup_api_login','codexia_backup_executor_login');
   environment:
     PGPASSWORD: "{{ backup_admin_password }}"
@@ -40,7 +37,7 @@
 - name: Require an absent or recognized administrator-owned backup schema
   ansible.builtin.assert:
     that: backup_database_state.stdout_lines[0] in ['absent', 'journal']
-    fail_msg: An unrecognized backup schema requires operator reconciliation.
+    fail_msg: An unrecognized backup schema requires operator reconciliation. The declared DDL, not a copy of its table list here, decides whether an administrator-owned schema converges.
 
 - name: Refuse a missing backup journal when its protected runtime credentials remain
   ansible.builtin.shell:

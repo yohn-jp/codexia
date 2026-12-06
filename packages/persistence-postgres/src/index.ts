@@ -1,12 +1,14 @@
 export { createPostgresPersistence, PostgresPersistence } from './postgres-store.js';
-export type { SchemaRoleOptions } from './schema.js';
+export type { SchemaConvergenceOptions, SchemaPlanApproval, SchemaRoleOptions } from './schema.js';
 export {
+  approvalDigest,
   assertPostgresSchemaConverged,
+  convergeApplication,
   convergeBackupSchema,
-  convergePostgresSchemaAdditively,
   initializeFreshPostgresSchema,
-  inspectFreshPostgresSchema,
+  inspectPostgresSchema,
   packagedSchemaFingerprint,
+  planPostgresSchemaChange,
   reconcilePostgresPrivileges,
   verifyPostgresSchema,
 } from './schema.js';

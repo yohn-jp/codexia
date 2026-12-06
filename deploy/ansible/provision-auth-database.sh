@@ -33,6 +33,11 @@ case "$operation" in
     reviewed_image "$image" && [[
        ( $# == 3 || ( $# == 4 && "$4" == OWNER_SETUP ) ) ]] ||
       die 'Application initialization requires a reviewed immutable Full image' ;;
+  plan-maintenance)
+    reviewed_image "$image" && [[ $# == 3 ]] || die 'Maintenance planning requires a reviewed immutable Full image' ;;
+  apply-maintenance)
+    reviewed_image "$image" && [[ $# == 4 && "$4" =~ ^sha256:[a-f0-9]{64}$ ]] ||
+      die 'Maintenance requires a reviewed immutable Full image and the approved plan digest' ;;
   verify-bootstrap-resume|converge)
     [[ "$operation" == converge && $# == 2 ]] ||
       { reviewed_image "$image" &&
@@ -97,12 +102,12 @@ admin_psql(){
 }
 
 application_schema(){
-  podman run --rm --pull=missing --network codexia-data \
+  podman run --rm -i --pull=missing --network codexia-data \
     --secret=codexia-postgres-app-password,type=mount,target=/run/secrets/app-password \
     --secret=codexia-postgres-admin-password,type=mount,target=/run/secrets/admin-password \
     --entrypoint=node "$image" --input-type=module -e '
       import { readFileSync } from "node:fs";
-      import { initializeFreshPostgresSchema, inspectFreshPostgresSchema, reconcilePostgresPrivileges } from "@codexia/persistence-postgres";
+      import { approvalDigest, convergeApplication, initializeFreshPostgresSchema, inspectPostgresSchema, planPostgresSchemaChange, reconcilePostgresPrivileges } from "@codexia/persistence-postgres";
       const identity = JSON.parse(readFileSync("/app/update-identity.json", "utf8"));
       if (identity.format !== "codexia-backend-identity/v1" || identity.profile !== "full") {
         throw new Error("Application initialization requires a packaged Full image");
@@ -111,7 +116,26 @@ application_schema(){
       if (!/^[a-fA-F0-9]{64}$/.test(password)) throw new Error("Database application secret is invalid");
       const connection = `postgres://codexia:${password}@codexia-db:5432/codexia`;
       const [operation, fingerprint] = process.argv.slice(1);
-      if (operation === "apply") {
+      const adminConnection = () => {
+        const adminPassword = readFileSync("/run/secrets/admin-password", "utf8").trim();
+        if (!/^[a-fA-F0-9]{64}$/.test(adminPassword)) throw new Error("Database administrator secret is invalid");
+        return `postgres://codexia_admin:${adminPassword}@codexia-db:5432/codexia`;
+      };
+      if (operation === "plan") {
+        // Read-only: the plan is computed in a disposable database and nothing is applied.
+        const { approval, digest } = await planPostgresSchemaChange(adminConnection(), { ownerRole: "codexia_owner" });
+        if (approval.target !== identity.migrationFingerprint) throw new Error("Packaged image and planned release differ");
+        console.log(JSON.stringify({ digest, approval }));
+      } else if (operation === "maintain") {
+        // The reviewed plan arrives on stdin and is bound by its digest; any difference is a new plan.
+        const approval = JSON.parse(readFileSync(0, "utf8"));
+        if (approvalDigest(approval) !== fingerprint) throw new Error("Approved maintenance plan digest does not match");
+        if (approval.target !== identity.migrationFingerprint) throw new Error("Packaged image and approved release differ");
+        const administrator = adminConnection();
+        const applied = await convergeApplication(administrator, { ownerRole: "codexia_owner", approval });
+        await reconcilePostgresPrivileges(administrator, { ownerRole: "codexia_owner", applicationRole: "codexia" });
+        console.log(applied.length ? "MAINTAINED_SCHEMA" : "VERIFIED_EXACT_SCHEMA");
+      } else if (operation === "apply") {
         // Schema initialization is a protected administrator action: the administrator creates every
         // object as the NOLOGIN owner, and the application login only receives DML afterwards.
         const adminPassword = readFileSync("/run/secrets/admin-password", "utf8").trim();
@@ -121,14 +145,20 @@ application_schema(){
         await reconcilePostgresPrivileges(administrator, { ownerRole: "codexia_owner", applicationRole: "codexia" });
         console.log(applied.length ? "INITIALIZED_FRESH_SCHEMA" : "VERIFIED_EXACT_SCHEMA");
       } else {
-        const observed = await inspectFreshPostgresSchema(connection);
+        const observed = await inspectPostgresSchema(connection);
         const expected = fingerprint === "candidate" ? identity.migrationFingerprint : fingerprint;
-        if (operation === "require-pristine" && !observed.pristine) {
-          throw new Error("Fresh owner setup refuses an existing application schema release binding");
+        if (operation === "require-pristine" && observed.state !== "pristine") {
+          throw new Error("Fresh owner setup refuses an existing application schema");
         }
-        if (operation === "require-schema" && (observed.pristine || observed.fingerprint !== expected ||
+        if (operation === "require-schema" && (observed.state !== "converged" || observed.fingerprint !== expected ||
             identity.migrationFingerprint !== expected)) {
           throw new Error("Bootstrap resumption requires the exact approved application schema release binding");
+        }
+        // An interrupted first initialization stays unbound; applying the same packaged release resumes it,
+        // and the schema library itself refuses a different release, application data or unknown objects.
+        if (operation === "require-resumable" && (observed.state === "pristine" || observed.fingerprint !== expected ||
+            identity.migrationFingerprint !== expected)) {
+          throw new Error("Bootstrap resumption requires an interrupted or converged application schema of the approved release");
         }
       }
     ' "$@"
@@ -149,13 +179,12 @@ verify_bootstrap_resume(){
   database="$(admin_psql <<'SQL'
 SELECT system_identifier || chr(58) || (SELECT oid FROM pg_database WHERE datname=current_database())
 FROM pg_control_system()
-WHERE COALESCE(obj_description('public'::regnamespace, 'pg_namespace') ~ '^codexia-schema:sha256:[a-f0-9]{64}$', false)
-  AND NOT EXISTS (SELECT FROM pg_namespace WHERE nspname='codexia_auth');
+WHERE NOT EXISTS (SELECT FROM pg_namespace WHERE nspname='codexia_auth');
 SQL
 )"
   [[ "$database" == "$expected_database" ]] ||
     die 'Bootstrap resumption no longer matches the current database or Auth schema state'
-  application_schema require-schema "$fingerprint"
+  application_schema require-resumable "$fingerprint"
 }
 
 verify_empty_auth_resume(){
@@ -324,7 +353,7 @@ case "$operation" in
   inspect)
     admin_psql <<'SQL'
 SELECT json_build_object(
-  'applicationLedgerExists', COALESCE(obj_description('public'::regnamespace, 'pg_namespace') ~ '^codexia-schema:sha256:[a-f0-9]{64}$', false),
+  'applicationConverged', COALESCE(obj_description('public'::regnamespace, 'pg_namespace') ~ '^codexia-schema:sha256:[a-f0-9]{64}$', false),
   'roleExists', EXISTS (SELECT 1 FROM pg_roles WHERE rolname='codexia_auth_runtime'),
   'schemaExists', EXISTS (SELECT 1 FROM pg_namespace WHERE nspname='codexia_auth'),
   'schemaOwner', COALESCE((SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname='codexia_auth'),''),
@@ -364,6 +393,15 @@ SQL
       fi
     fi
     application_schema apply
+    ;;
+  plan-maintenance)
+    application_schema plan
+    ;;
+  apply-maintenance)
+    # The Deployment Engine owns approval, writer stop, closed publication gate and the pre-change backup;
+    # this operation only refuses to run unless no API writer is present, then applies exactly the approved plan.
+    "$HOME/.local/bin/codexia-require-clean-api-target"
+    application_schema maintain "$4"
     ;;
   verify-bootstrap-resume)
     if [[ $# == 6 ]]; then

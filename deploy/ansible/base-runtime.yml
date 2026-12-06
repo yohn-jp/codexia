@@ -644,11 +644,19 @@
   register: base_runtime_untracked_schema_objects
   changed_when: false
   when: base_runtime_schema_binding.stdout == 'standard public schema'
+- name: Observe the recorded initial installation intent of an interrupted first initialization
+  ansible.builtin.stat:
+    path: "{{ home }}/.local/state/codexia-deploy/owner-setup.intent"
+    follow: false
+  register: base_runtime_installation_intent
+  when: base_runtime_schema_binding.stdout == 'standard public schema'
 - name: Reject untracked application schema without a release binding
   ansible.builtin.assert:
     that:
-      - base_runtime_untracked_schema_objects.stdout | int == 0
-    fail_msg: Existing PostgreSQL application objects have no release binding and cannot be adopted safely.
+      - base_runtime_untracked_schema_objects.stdout | int == 0 or (base_runtime_installation_intent.stat.isreg | default(false))
+    fail_msg: >-
+      Existing PostgreSQL application objects have no release binding and no recorded initial installation, so they
+      cannot be adopted or resumed. Only the recorded same-release initialization may continue an unbound schema.
   when: base_runtime_schema_binding.stdout == 'standard public schema'
 - name: Reject an incompatible application schema without repair
   ansible.builtin.assert:

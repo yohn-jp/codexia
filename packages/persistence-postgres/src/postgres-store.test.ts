@@ -22,7 +22,7 @@ import { Pool } from 'pg';
 import {
   createPostgresPersistence,
   initializeFreshPostgresSchema,
-  inspectFreshPostgresSchema,
+  inspectPostgresSchema,
   packagedSchemaFingerprint,
   verifyPostgresSchema,
 } from './index.js';
@@ -97,13 +97,13 @@ test('fresh schema initialization is repeatable and rejects untracked database o
     // terminating sockets that pg is still finishing asynchronously.
     await directPool.query(`DROP DATABASE "${db}"`);
   });
-  assert.deepEqual(await inspectFreshPostgresSchema(target.toString()), {
-    pristine: true,
+  assert.deepEqual(await inspectPostgresSchema(target.toString()), {
+    state: 'pristine',
     fingerprint: await packagedSchemaFingerprint(),
   });
   await pool.query('CREATE TABLE public.untracked (value text)');
-  await assert.rejects(initializeFreshPostgresSchema(target.toString()), /untracked database objects/);
-  await assert.rejects(inspectFreshPostgresSchema(target.toString()), /untracked database objects/);
+  await assert.rejects(initializeFreshPostgresSchema(target.toString()), /untracked database objects|outside the additive policy/);
+  assert.equal((await inspectPostgresSchema(target.toString())).state, 'unconverged');
   assert.equal(
     (await pool.query("SELECT obj_description('public'::regnamespace, 'pg_namespace') AS binding")).rows[0].binding,
     'standard public schema',
@@ -119,8 +119,8 @@ test('fresh schema initialization is repeatable and rejects untracked database o
   const applied = await initializeFreshPostgresSchema(target.toString());
   assert.ok(applied.length > 0);
   assert.deepEqual(await initializeFreshPostgresSchema(target.toString()), []);
-  assert.deepEqual(await inspectFreshPostgresSchema(target.toString()), {
-    pristine: false,
+  assert.deepEqual(await inspectPostgresSchema(target.toString()), {
+    state: 'converged',
     fingerprint: await packagedSchemaFingerprint(),
   });
   assert.equal(await verifyPostgresSchema(target.toString()), await packagedSchemaFingerprint());

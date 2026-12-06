@@ -52,6 +52,13 @@ function stateDatabase(database, target, intent) {
   if (database.state === 'absent') return intent === 'restore' ? 'lost' : 'absent';
   if (database.state === 'missing') return intent === 'restore' ? 'lost' : intent === 'install' ? 'absent' : 'unknown';
   if (database.state === 'pristine') return 'pristine';
+  // An interrupted first initialization is resumable only through the recorded installation intent of this
+  // exact database and image; without it the database is an unexplained, unconverged state and nothing runs.
+  if (database.state === 'unconverged') {
+    const { bootstrapIntent: recorded } = database;
+    return recorded && recorded.clusterId === database.clusterId && recorded.databaseOid === database.databaseOid &&
+      recorded.image === target.image ? 'pristine' : 'incompatible';
+  }
   if (database.state !== 'initialized') return 'unknown';
   assert(taggedHash.test(database.schemaFingerprint ?? ''), 'Invalid schema release binding');
   return database.schemaFingerprint === target.backend.migrationFingerprint ? 'compatible' : 'incompatible';

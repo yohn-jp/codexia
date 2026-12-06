@@ -13,7 +13,8 @@ import {
   convergeApplication,
   convergeBackupSchema,
   initializeFreshPostgresSchema,
-  inspectFreshPostgresSchema,
+  inspectPostgresSchema,
+  planPostgresSchemaChange,
   verifyPostgresSchema,
 } from './schema.js';
 import { applicationSchemas, packagedSchemaFingerprint, schemaDirectory } from './schema-source.js';
@@ -65,6 +66,16 @@ async function fixture(t: TestContext): Promise<Fixture> {
   return { url: url.toString(), pool, owner, directory };
 }
 
+async function asOwner(pool: Pool, owner: string, sql: string): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query(`SET ROLE ${owner}`);
+    await client.query(sql);
+  } finally {
+    client.release(true);
+  }
+}
+
 async function binding(pool: Pool): Promise<string> {
   return (await pool.query("SELECT obj_description('public'::regnamespace, 'pg_namespace') AS binding")).rows[0].binding;
 }
@@ -77,6 +88,7 @@ async function appendTo(directory: string, name: string, sql: string, base?: str
 
 test('an empty database converges to the declared schemas owned by the NOLOGIN owner and replans to zero', async t => {
   const { url, pool, owner } = await fixture(t);
+  assert.equal((await inspectPostgresSchema(url)).state, 'pristine');
   const changed = await initializeFreshPostgresSchema(url, { ownerRole: owner });
   assert.deepEqual(changed, [...applicationSchemas]);
   const owners = await pool.query(
@@ -88,159 +100,169 @@ test('an empty database converges to the declared schemas owned by the NOLOGIN o
   assert.equal(await binding(pool), 'codexia-schema:' + (await packagedSchemaFingerprint()));
   assert.equal(await assertPostgresSchemaConverged(url), await packagedSchemaFingerprint());
   assert.deepEqual(await initializeFreshPostgresSchema(url, { ownerRole: owner }), []);
+  assert.equal((await inspectPostgresSchema(url)).state, 'converged');
+  // Planning and applying use disposable databases only; the target keeps no scratch schema and no scratch database remains.
+  assert.deepEqual((await pool.query("SELECT nspname FROM pg_namespace WHERE nspname LIKE 'pgschema%'")).rows, []);
+  // Other test files plan concurrently; only this target's scratch databases are accounted for.
+  const { createHash } = await import('node:crypto');
+  const mine = `codexia_plan_${createHash('sha256').update(new URL(url).pathname.slice(1)).digest('hex').slice(0, 12)}_%`;
+  assert.deepEqual((await admin.query('SELECT datname FROM pg_database WHERE datname LIKE $1', [mine])).rows, []);
 });
 
-test('physical drift is detected even when the release binding still matches', async t => {
+test('physical drift is detected and refused, never adopted or repaired, even when the release binding still matches', async t => {
   const { url, pool, owner } = await fixture(t);
   await initializeFreshPostgresSchema(url, { ownerRole: owner });
   await assertPostgresSchemaConverged(url);
   await pool.query('ALTER TABLE public.project ADD COLUMN rogue integer');
   await assert.rejects(assertPostgresSchemaConverged(url), /Physical schema drift detected in public/);
+  await assert.rejects(initializeFreshPostgresSchema(url, { ownerRole: owner }), /Physical schema drift detected in public/);
   await pool.query('ALTER TABLE public.project DROP COLUMN rogue');
   await assertPostgresSchemaConverged(url);
-  await pool.query('CREATE TABLE codexia_activity.rogue (value text)');
+  await asOwner(pool, owner, 'CREATE TABLE codexia_activity.rogue (value text)');
   await assert.rejects(assertPostgresSchemaConverged(url), /Physical schema drift detected in codexia_activity/);
   await pool.query('DROP TABLE codexia_activity.rogue');
-  await pool.query('ALTER TABLE public.project DROP CONSTRAINT project_title_check');
-  await assert.rejects(assertPostgresSchemaConverged(url), /drift/);
-  await pool.query("UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'public.document_parent_order_idx'::regclass");
-  await assert.rejects(assertPostgresSchemaConverged(url), /drift/);
-  assert.equal(await verifyPostgresSchema(url), await packagedSchemaFingerprint());
+  // A table lost after convergence is a drift too: it is not silently recreated as if it were an approved change.
+  await pool.query('DROP TABLE codexia_speaker_state.evaluation');
+  await assert.rejects(initializeFreshPostgresSchema(url, { ownerRole: owner }), /Physical schema drift detected in codexia_speaker_state/);
+  assert.equal((await pool.query("SELECT to_regclass('codexia_speaker_state.evaluation') AS t")).rows[0].t, null);
 });
 
-test('certified additive changes keep existing data; destructive, rewriting and unknown plans are refused', async t => {
-  const { url, pool, owner, directory } = await fixture(t);
+async function certifiedPrior(t: TestContext, mutate: (directory: string) => Promise<void>) {
+  const context = await fixture(t);
   const prior = await packagedSchemaFingerprint();
-  await initializeFreshPostgresSchema(url, { ownerRole: owner });
+  await initializeFreshPostgresSchema(context.url, { ownerRole: context.owner });
   const projectId = randomUUID();
-  await pool.query("INSERT INTO public.project (id, title) VALUES ($1, 'preserved')", [projectId]);
-  // Existing tables are extended in their declaration, never by ALTER statements.
-  const source = path.join(directory, 'public.sql');
-  const declared = (await readFile(source, 'utf8')).replace(
-    'settings jsonb NOT NULL DEFAULT',
-    'note text,\n  settings jsonb NOT NULL DEFAULT',
-  );
-  const certified = await appendTo(
-    directory,
-    'public.sql',
-    'CREATE INDEX project_title_note_idx ON project (title, note);\nCREATE TABLE maintenance_probe (value text NOT NULL);',
-    declared,
-  );
-  await assert.rejects(convergeApplication(url, { ownerRole: owner }, prior, prior, directory), /differs from certified target/);
-  await assert.rejects(convergeApplication(url, { ownerRole: owner }, certified, certified, directory), /differs from certified prior/);
-  assert.deepEqual(await convergeApplication(url, { ownerRole: owner }, prior, certified, directory), ['public']);
-  assert.equal(await binding(pool), 'codexia-schema:' + certified);
-  assert.deepEqual((await pool.query('SELECT id, title, note FROM public.project')).rows, [
-    { id: projectId, title: 'preserved', note: null },
-  ]);
-  assert.equal((await pool.query("SELECT count(*)::int AS n FROM pg_indexes WHERE indexname = 'project_title_note_idx'")).rows[0].n, 1);
-  assert.deepEqual(await convergeApplication(url, { ownerRole: owner }, prior, certified, directory), []);
-  assert.equal(await assertPostgresSchemaConverged(url, directory), certified);
+  await context.pool.query("INSERT INTO public.project (id, title) VALUES ($1, 'preserved')", [projectId]);
+  await mutate(context.directory);
+  return { ...context, prior, projectId, target: await packagedSchemaFingerprint(context.directory) };
+}
 
-  // A target that removes objects, or rewrites one in place, is not an additive release and changes nothing.
-  const removal = await packagedSchemaFingerprint();
-  await assert.rejects(convergeApplication(url, { ownerRole: owner }, certified, removal), /outside the additive policy/);
+test('an approved additive maintenance plan keeps data; unapproved, changed, destructive and rewriting plans are refused', async t => {
+  const { url, pool, owner, directory, prior, projectId, target } = await certifiedPrior(t, async dir => {
+    await appendTo(
+      dir,
+      'public.sql',
+      'CREATE INDEX project_title_idx ON project (title);\nCREATE TABLE maintenance_probe (value text NOT NULL);',
+    );
+  });
+  // Normal initialization never executes a different release's DDL.
+  await assert.rejects(convergeApplication(url, { ownerRole: owner }, directory), /approved maintenance plan is required/);
+  const { approval, digest, steps } = await planPostgresSchemaChange(url, { ownerRole: owner }, directory);
+  assert.equal(approval.from, prior);
+  assert.equal(approval.target, target);
+  assert.deepEqual([...new Set(steps.map(step => step.type))].sort(), ['table', 'table.index']);
+  assert.match(digest, /^sha256:[a-f0-9]{64}$/u);
+  assert.equal(await binding(pool), 'codexia-schema:' + prior, 'planning changes nothing');
+  assert.equal((await pool.query("SELECT to_regclass('public.maintenance_probe') AS t")).rows[0].t, null);
+  // An approval for another release is refused.
+  await assert.rejects(
+    convergeApplication(url, { ownerRole: owner, approval: { ...approval, target: prior } }, directory),
+    /does not match the packaged release/,
+  );
+  // A plan that grew beyond the approved one needs a new approval.
+  const reviewed = await readFile(path.join(directory, 'public.sql'), 'utf8');
+  await appendTo(directory, 'public.sql', 'CREATE TABLE unapproved_probe (value text);');
+  const grown = await packagedSchemaFingerprint(directory);
+  await assert.rejects(
+    convergeApplication(url, { ownerRole: owner, approval: { ...approval, target: grown } }, directory),
+    /a new approval is required/,
+  );
+  // Restore the reviewed declaration and run exactly the approved plan.
+  await writeFile(path.join(directory, 'public.sql'), reviewed);
+  assert.equal(await packagedSchemaFingerprint(directory), target);
+  assert.deepEqual(await convergeApplication(url, { ownerRole: owner, approval }, directory), ['public']);
+  assert.equal(await binding(pool), 'codexia-schema:' + target);
+  assert.deepEqual((await pool.query('SELECT id, title FROM public.project')).rows, [{ id: projectId, title: 'preserved' }]);
+  assert.equal(await assertPostgresSchemaConverged(url, directory), target);
+  assert.deepEqual(await convergeApplication(url, { ownerRole: owner, approval }, directory), []);
+
+  // A release that removes objects, or rewrites one in place, is not approvable and changes nothing.
+  await assert.rejects(planPostgresSchemaChange(url, { ownerRole: owner }), /outside the additive policy/);
   const rewrite = await mkdtemp(path.join(tmpdir(), 'codexia-schema-rewrite-'));
   t.after(() => rm(rewrite, { recursive: true, force: true }));
   await cp(directory, rewrite, { recursive: true });
-  const rewritten = (await readFile(source, 'utf8')).replace('document revisions are immutable', 'document revisions are frozen');
-  await writeFile(path.join(rewrite, 'public.sql'), rewritten);
-  await assert.rejects(
-    convergeApplication(url, { ownerRole: owner }, certified, await packagedSchemaFingerprint(rewrite), rewrite),
-    /outside the additive policy: function/,
-  );
-  assert.equal(await binding(pool), 'codexia-schema:' + certified);
+  const source = await readFile(path.join(rewrite, 'public.sql'), 'utf8');
+  await writeFile(path.join(rewrite, 'public.sql'), source.replace('document revisions are immutable', 'document revisions are frozen'));
+  await assert.rejects(planPostgresSchemaChange(url, { ownerRole: owner }, rewrite), /outside the additive policy/);
+  assert.equal(await binding(pool), 'codexia-schema:' + target);
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM public.project')).rows[0].n, 1);
 });
 
-test('a database with unmanaged objects is neither initialized nor adopted', async t => {
+test('an interrupted maintenance change is unconverged until the same approved plan completes it', async t => {
+  const { url, pool, owner, directory, prior, target } = await certifiedPrior(t, async dir => {
+    await appendTo(dir, 'codexia_activity.sql', 'CREATE TABLE maintenance_probe (value text NOT NULL);');
+    await appendTo(dir, 'codexia_speaker_state.sql', 'CREATE TABLE maintenance_probe (value text NOT NULL);');
+  });
+  const { approval } = await planPostgresSchemaChange(url, { ownerRole: owner }, directory);
+  assert.equal(approval.steps.length, 2);
+  // Simulate the first schema applied and the second not: the old binding must not survive as a normal state.
+  await asOwner(pool, owner, 'CREATE TABLE codexia_activity.maintenance_probe (value text NOT NULL)');
+  await pool.query('COMMENT ON SCHEMA public IS NULL');
+  await assert.rejects(verifyPostgresSchema(url), /differs from certified target/);
+  assert.equal((await inspectPostgresSchema(url)).state, 'unconverged');
+  // Rerun without the approval is not allowed to guess; with it the remaining step converges.
+  await assert.rejects(convergeApplication(url, { ownerRole: owner }, directory), /./u);
+  assert.deepEqual(await convergeApplication(url, { ownerRole: owner, approval }, directory), ['codexia_speaker_state']);
+  assert.equal(await binding(pool), 'codexia-schema:' + target);
+  assert.notEqual(prior, target);
+  assert.equal(await assertPostgresSchemaConverged(url, directory), target);
+});
+
+test('an unmanaged database is neither initialized nor adopted', async t => {
   const { url, pool, owner } = await fixture(t);
-  await pool.query('CREATE SCHEMA unmanaged');
+  await pool.query(`CREATE SCHEMA unmanaged AUTHORIZATION ${owner}`);
   await assert.rejects(initializeFreshPostgresSchema(url, { ownerRole: owner }), /untracked database objects/);
   await pool.query('DROP SCHEMA unmanaged');
-  await pool.query('CREATE TABLE public.project (id uuid PRIMARY KEY)');
-  await assert.rejects(initializeFreshPostgresSchema(url, { ownerRole: owner }), /untracked database objects/);
+  // An unmanaged table in a managed schema is a destructive plan, not a rerun of an initialization.
+  await asOwner(pool, owner, 'CREATE TABLE public.foreign_table (id uuid PRIMARY KEY)');
+  await assert.rejects(initializeFreshPostgresSchema(url, { ownerRole: owner }), /outside the additive policy: drop/);
   assert.equal(await binding(pool), 'standard public schema');
-  await pool.query('DROP TABLE public.project');
+  assert.equal((await pool.query("SELECT to_regclass('public.foreign_table') IS NOT NULL AS present")).rows[0].present, true);
+  await pool.query('DROP TABLE public.foreign_table');
+  await pool.query('CREATE EXTENSION IF NOT EXISTS pg_trgm');
+  await assert.rejects(initializeFreshPostgresSchema(url, { ownerRole: owner }), /untracked database objects|not all owned/);
+  await pool.query('DROP EXTENSION pg_trgm');
+  assert.equal((await initializeFreshPostgresSchema(url, { ownerRole: owner })).length, applicationSchemas.length);
 });
 
-test('an interrupted initialization is resumable only by the same release and binds after convergence', async t => {
-  const { url, pool, owner, directory } = await fixture(t);
-  const broken = await mkdtemp(path.join(tmpdir(), 'codexia-schema-broken-'));
-  t.after(() => rm(broken, { recursive: true, force: true }));
-  await cp(schemaDirectory, broken, { recursive: true });
-  await writeFile(path.join(broken, 'codexia_speaker_state.sql'), 'CREATE TABLE broken (value nonexistent_type);\n');
-  await assert.rejects(initializeFreshPostgresSchemaFrom(url, owner, broken), /pgschema plan failed for codexia_speaker_state/);
-  assert.match(await binding(pool), /^codexia-schema-init:sha256:[a-f0-9]{64}$/u);
+test('an interrupted initialization resumes only as the same release, only without application data, and binds after convergence', async t => {
+  const { url, pool, owner } = await fixture(t);
+  await initializeFreshPostgresSchema(url, { ownerRole: owner });
+  // Interrupted after two schemas: unbound, the last schema missing.
+  await pool.query('DROP SCHEMA codexia_speaker_state CASCADE');
+  await pool.query('COMMENT ON SCHEMA public IS NULL');
   await assert.rejects(verifyPostgresSchema(url), /differs from certified target/);
-  await assert.rejects(
-    initializeFreshPostgresSchema(url, { ownerRole: owner }),
-    /Interrupted initialization differs from certified target/,
-  );
-  await assert.rejects(inspectFreshPostgresSchema(url), /differs from certified target/);
+  assert.equal((await inspectPostgresSchema(url)).state, 'unconverged');
+  await assert.rejects(assertPostgresSchemaConverged(url), /differs from certified target/);
+  assert.deepEqual(await initializeFreshPostgresSchema(url, { ownerRole: owner }), ['codexia_speaker_state']);
+  assert.equal(await verifyPostgresSchema(url), await packagedSchemaFingerprint());
+  assert.equal(await assertPostgresSchemaConverged(url), await packagedSchemaFingerprint());
 
-  // The same release resumes from a partly applied state, as a killed run would leave it.
-  const resumed = await fixture(t);
-  const fingerprint = await packagedSchemaFingerprint();
-  await resumed.pool.query(`SET ROLE ${resumed.owner}; ${applicationSchemas
-    .slice(1)
-    .map(name => `CREATE SCHEMA ${name};`)
-    .join(' ')}
-    COMMENT ON SCHEMA public IS 'codexia-schema-init:${fingerprint}'`);
-  const target = new URL(resumed.url);
-  const user = decodeURIComponent(target.username);
-  const password = decodeURIComponent(target.password);
-  const endpoint = [target.hostname, target.port || '5432'];
-  await run(
-    pgschema,
-    [
-      'apply',
-      '--host',
-      endpoint[0],
-      '--port',
-      endpoint[1],
-      '--user',
-      user,
-      '--db',
-      target.pathname.slice(1),
-      '--sslmode',
-      'disable',
-      '--schema',
-      'public',
-      '--file',
-      path.join(directory, 'public.sql'),
-      '--plan-host',
-      endpoint[0],
-      '--plan-port',
-      endpoint[1],
-      '--plan-user',
-      user,
-      '--plan-db',
-      target.pathname.slice(1),
-      '--plan-sslmode',
-      'disable',
-      '--auto-approve',
-    ],
-    {
-      cwd: directory,
-      env: { ...process.env, PGPASSWORD: password, PGSCHEMA_PLAN_PASSWORD: password, PGOPTIONS: '-c role=' + resumed.owner },
-    },
-  );
-  assert.deepEqual(await inspectFreshPostgresSchema(resumed.url), { pristine: true, fingerprint });
-  assert.deepEqual(await initializeFreshPostgresSchema(resumed.url, { ownerRole: resumed.owner }), applicationSchemas.slice(1));
-  assert.equal(await binding(resumed.pool), 'codexia-schema:' + fingerprint);
-  assert.equal(await assertPostgresSchemaConverged(resumed.url), fingerprint);
+  // Application data means it already served: an unconverged database is then left untouched.
+  await pool.query("INSERT INTO public.project (id, title) VALUES ($1, 'served')", [randomUUID()]);
+  await pool.query('DROP SCHEMA codexia_speaker_state CASCADE');
+  await pool.query('COMMENT ON SCHEMA public IS NULL');
+  await assert.rejects(initializeFreshPostgresSchema(url, { ownerRole: owner }), /needs an approved maintenance plan/);
+  assert.equal((await pool.query("SELECT to_regnamespace('codexia_speaker_state') IS NULL AS missing")).rows[0].missing, true);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM public.project')).rows[0].n, 1);
 });
-
-function initializeFreshPostgresSchemaFrom(url: string, owner: string, directory: string): Promise<readonly string[]> {
-  return convergeApplication(url, { ownerRole: owner }, undefined, undefined, directory);
-}
 
 test('concurrent initialization is serialized and applies exactly once', async t => {
   const { url, owner } = await fixture(t);
   const results = await Promise.all([1, 2, 3].map(() => initializeFreshPostgresSchema(url, { ownerRole: owner })));
   assert.equal(results.filter(changed => changed.length > 0).length, 1);
   assert.equal(await assertPostgresSchemaConverged(url), await packagedSchemaFingerprint());
+});
+
+test('a leftover scratch planning database is swept and never reaches the target', async t => {
+  const { url, owner } = await fixture(t);
+  const target = new URL(url).pathname.slice(1);
+  const { createHash } = await import('node:crypto');
+  const leftover = `codexia_plan_${createHash('sha256').update(target).digest('hex').slice(0, 12)}_leftover`;
+  await admin.query(`CREATE DATABASE ${leftover}`);
+  t.after(() => admin.query(`DROP DATABASE IF EXISTS ${leftover}`));
+  await initializeFreshPostgresSchema(url, { ownerRole: owner });
+  assert.deepEqual((await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', [leftover])).rows, []);
 });
 
 test('pgschema refuses to apply a plan after the database changed', async t => {

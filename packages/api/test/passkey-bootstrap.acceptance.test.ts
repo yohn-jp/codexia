@@ -7,7 +7,7 @@ import { createServer as createHttpServer, type Server as HttpServer } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { initializeFreshPostgresSchema, inspectFreshPostgresSchema } from '@codexia/persistence-postgres';
+import { initializeFreshPostgresSchema, inspectPostgresSchema } from '@codexia/persistence-postgres';
 import { type Browser, type BrowserContext, type CDPSession, chromium, expect, type Page } from '@playwright/test';
 import type { LightMyRequestResponse } from 'fastify';
 import { Pool } from 'pg';
@@ -957,8 +957,8 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
     // Simulate the interrupted R4 checkpoint: application migrations and the
     // least-privilege auth namespace exist, while Better Auth has not yet run.
     await initializeFreshPostgresSchema(databaseUrl);
-    const applicationCheckpoint = await inspectFreshPostgresSchema(databaseUrl);
-    assert.equal(applicationCheckpoint.pristine, false);
+    const applicationCheckpoint = await inspectPostgresSchema(databaseUrl);
+    assert.equal(applicationCheckpoint.state, 'converged');
     assert.match(applicationCheckpoint.fingerprint, /^sha256:[a-f0-9]{64}$/u);
     const databaseIdentitySql =
       'SELECT system_identifier::text || chr(58) || ' +
@@ -1358,5 +1358,5 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
     assert.equal(signedIn.credentialId, credential.rows[0]?.credentialID);
     assert.deepEqual(await active.runtime.checkOwnerSession(await sessionHeaders()), { status: 200, ownerId: enrolledId });
     assert.equal((await database.query<{ identity: string }>(databaseIdentitySql)).rows[0]?.identity, databaseIdentity);
-    assert.deepEqual(await inspectFreshPostgresSchema(databaseUrl), applicationCheckpoint);
+    assert.deepEqual(await inspectPostgresSchema(databaseUrl), applicationCheckpoint);
   });
