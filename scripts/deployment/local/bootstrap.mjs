@@ -10,7 +10,7 @@ import { assertStateCredentials, changeInfrastructure, importObservedResources, 
 import { currentHostLock, withHostLock } from '../engine/lock.mjs';
 import { runDeployment } from '../engine/run.mjs';
 import { ansibleRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from '../engine/ports.mjs';
-import { planFromObservations } from '../preflight/observe.mjs';
+import { backendExpectedByHost, planFromObservations } from '../preflight/observe.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
 import { createDeploymentEdge } from '../../release/frontend/initial-publication.mjs';
 import { createGrantApprover, createTerminalApprover, createTerminalSelector, parseGrants } from './approvals.mjs';
@@ -460,7 +460,7 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
       accessEnv: { CODEXIA_PUBLIC_ORIGIN: state.origin.origin, CODEXIA_ACCESS_CLIENT_ID: probe.clientId, CODEXIA_ACCESS_CLIENT_SECRET: probe.clientSecret } };
     const edge = seam.createDeploymentEdge(edgeOptions);
     state.edgeOptions = edgeOptions;
-    return { ...host, edge: await edge.observeLifecycle({ backendExpected: host.host.backend?.state === 'running', ownerSetup: host.host.backend?.state === 'setup' }) };
+    return { ...host, edge: await edge.observeLifecycle({ backendExpected: backendExpectedByHost(host.host), ownerSetup: host.host.backend?.state === 'setup' }) };
   };
 
   const toolchain = async () => {

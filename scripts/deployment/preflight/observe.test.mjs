@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { planFromObservations as observeWithContext } from './observe.mjs';
+import { backendExpectedByHost, planFromObservations as observeWithContext } from './observe.mjs';
 import { baseQuadletNames, parsePreflightRequest, frontendCandidateSourceEligible } from './run.mjs';
 import { selectReleaseSource } from '../../release/components/source-gate.mjs';
 
@@ -26,6 +26,7 @@ test('the host observation entrypoint loads from a clean checkout without eviden
       'scripts/deployment/preflight/preservation.mjs',
       'scripts/deployment/preflight/evidence-digest.mjs',
       'scripts/deployment/preflight/edge-failure.mjs',
+      'scripts/deployment/preflight/failure-cause.mjs',
       'scripts/deployment/engine/host-observation.mjs',
       'scripts/deployment/engine/ansible-process.mjs',
       'packages/api/src/auth-schema.ts',
@@ -435,4 +436,16 @@ test('manual configuration-only recertification accepts exact current main but n
     main, config, selectReleaseSource, git), /first-parent history/u);
   assert.equal(frontendCandidateSourceEligible({ ...identity, deploymentConfigMode: 'fixture' }, main, config, selectReleaseSource, git), false);
   assert.equal(frontendCandidateSourceEligible({ ...identity, deploymentConfigIdentity: undefined }, main, config, selectReleaseSource, git), false);
+});
+
+test('a public Backend is expected only for a running writer or a residual API slot over a verified absent database', () => {
+  const writer = { state: 'running', writer: { image: 'ghcr.io/yohn-jp/codexia-backend@sha256:' + 'a'.repeat(64) } };
+  assert.equal(backendExpectedByHost({ backend: writer }), true);
+  assert.equal(backendExpectedByHost({ backend: { state: 'fault', databaseAbsent: true }, topology: { containers: { 'codexia-api': true } } }), true);
+  for (const host of [null, {}, { backend: { state: 'absent' } }, { backend: { state: 'setup' } }, { backend: { state: 'held' } },
+    { backend: { state: 'fault', databaseAbsent: true }, topology: { containers: { 'codexia-api': false } } },
+    { backend: { state: 'fault', databaseAbsent: true }, topology: {} },
+    { backend: { state: 'fault' }, topology: { containers: { 'codexia-api': true } } }]) {
+    assert.equal(backendExpectedByHost(host), false, JSON.stringify(host));
+  }
 });

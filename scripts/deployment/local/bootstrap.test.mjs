@@ -310,6 +310,34 @@ test('an existing probe supports read-only observation without requesting a publ
 });
 
 
+test('the local observation expects a public Backend over a residual API slot with a verified absent database, as the common Preflight does', async () => {
+  const f = fixture();
+  const original = f.seams.createCloudflareSession;
+  f.seams.createCloudflareSession = () => ({ ...original(), issue: async ({ role }) => ({ role, token: `token-${role}` }) });
+  f.seams.createCloudflareObserver = () => ({ observe: async target => ({ target,
+    existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing' }, absent: [] }) });
+  const requests = [];
+  f.seams.createDeploymentEdge = () => ({ observeLifecycle: async request => { requests.push(request); return { marker: 'observed' }; } });
+  const hostFor = backend => () => ({ observe: async () => ({
+    host: { format: 'codexia-lifecycle-host/v1', hostId: 'a'.repeat(64), M: 'ready', H: 'ready', observedAt: new Date().toISOString(),
+      transaction: null, topology: { containers: { 'codexia-api': true } }, database: { state: 'missing', authState: 'absent' }, backend },
+    hostPinSha256: 'f'.repeat(64), authSchemaQuery: 'select 1',
+  }) });
+  try {
+    for (const [backend, expected] of [[{ state: 'fault', databaseAbsent: true }, true], [{ state: 'fault' }, false], [{ state: 'absent' }, false]]) {
+      f.seams.localHostObserver = hostFor(backend);
+      const deps = await buildDeps(parseCli(['plan', ...flags, '--service-home', f.home]), { ui: { notice() {}, step() {} }, seams: f.seams });
+      try {
+        await deps.acquireRelease();
+        await deps.cloudflare.select();
+        deps.rememberProbe({ clientId: 'probe-id', clientSecret: 'probe-secret' });
+        await deps.observeWorld();
+        assert.equal(requests.at(-1).backendExpected, expected, JSON.stringify(backend));
+      } finally { await deps.dispose(); }
+    }
+  } finally { f.cleanup(); }
+});
+
 test('the publication port obtains its write credential only after read-only observation, and publishes the admitted archive', async () => {
   const f = fixture();
   const roles = [];

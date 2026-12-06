@@ -59,7 +59,7 @@ async function main(stage, env) {
 
   assert.equal(stage, 'admit');
   const { deploymentEdgeFromEnvironment } = await import('../../release/frontend/initial-publication.mjs');
-  const { planFromObservations } = await import('../preflight/observe.mjs');
+  const { planFromObservations, backendExpectedByHost } = await import('../preflight/observe.mjs');
   const releases = await readLifecycleCandidate(request);
   assert.deepEqual(releases.candidateBackend, JSON.parse(Buffer.from(env.CODEXIA_DEPLOYMENT_CERTIFICATE_B64, 'base64')),
     'Reverified backend certificate differs from the verified deployment handoff');
@@ -67,7 +67,7 @@ async function main(stage, env) {
     inventory: join(env.RUNNER_TEMP, 'codexia-first-activation-inventory.yml'),
     targetHost: env.CODEXIA_PREFLIGHT_TARGET_HOST, recovery, adoption,
   });
-  const edge = await deploymentEdgeFromEnvironment(env).observeLifecycle({ backendExpected: host.backend.state === 'running' });
+  const edge = await deploymentEdgeFromEnvironment(env).observeLifecycle({ backendExpected: backendExpectedByHost(host) });
   const { readPreservationEvidence } = await import('../preflight/preservation.mjs');
   const preservationReceipt = adoption
     ? readPreservationEvidence(JSON.stringify(receipt.evidence?.preservationReceipt ?? null), host, { repository, repositoryId, ownerId })

@@ -13,6 +13,11 @@ const unknown = { M: 'unknown', H: 'unknown', D: 'unknown', A: 'unknown', B: 'un
 const hash = value => value == null ? null : digestEvidence(value);
 const fields = ['format', 'sourceSha', 'version', 'profile', 'apiEpoch', 'deploymentConfigIdentity', 'deploymentConfigMode'];
 
+// A public Backend identity is legitimate only where the host observation says an API writer exists: a running
+// writer, or a residual API slot whose database is verified absent. Every entry that reads the edge uses this one rule.
+export const backendExpectedByHost = host => host?.backend?.state === 'running' ||
+  (host?.backend?.databaseAbsent === true && host.topology?.containers?.['codexia-api'] === true);
+
 function frontendIdentity(value) {
   assertFrontendIdentity(value);
   assert.equal(value.profile, 'full');
