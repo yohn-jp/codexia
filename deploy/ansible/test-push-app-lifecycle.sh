@@ -808,8 +808,7 @@ run_schema_change_lifecycle() {
   fi
   grep -Fq 'Deployment transaction failed during approved schema maintenance' "$tmp/deploy-schema-wrong-digest.log"
   if rootless test -e "$state_dir/deploy-transaction.json"; then
-    echo 'A refused plan left the deployment journal; the receipt proof of the prior release was:' >&2
-    rootless "$fixture_home/.local/bin/codexia-auth-runtime-bootstrap" schema-receipt "$state_dir/host.lock" "$base_image" >&2 || true
+    echo 'A refused plan left the deployment journal' >&2
     return 1
   fi
   [[ "$(app_database_query <<<"SELECT obj_description('public'::regnamespace, 'pg_namespace')")" == "$receipt_before" ]]

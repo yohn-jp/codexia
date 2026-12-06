@@ -717,15 +717,15 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     if ((s.schemaApplying || held) && !(await schemaUntouched({from: held ? held.from : cfg.schemaChange.from}, rollbackImage))) {
       // The database may already carry the approved DDL: never restart the prior image on it. Close publication and
       // stop the writer, prove both, and keep the journal; what cannot be proven is reported as such.
-      let held = true;
-      await gate('close').catch(() => { held = false; });
-      await sys('--user', 'stop', 'codexia-api.service').catch(() => { held = false; });
+      let closed = true;
+      await gate('close').catch(() => { closed = false; });
+      await sys('--user', 'stop', 'codexia-api.service').catch(() => { closed = false; });
       const [gateNow, activeNow] = await Promise.all([
         gate('status').catch(() => ''),
         command('systemctl', ['--user', 'is-active', '--quiet', 'codexia-api.service']),
       ]);
-      held = held && gateNow === 'closed' && !activeNow.ok;
-      throw Error(error + (held
+      closed = closed && gateNow === 'closed' && !activeNow.ok;
+      throw Error(error + (closed
         ? '; publication closed and API stopped; the database may carry part of the approved change. Plan and approve the residual change again, or restore explicitly; journal retained'
         : '; could not verify that publication is closed and the API stopped; journal retained'));
     }

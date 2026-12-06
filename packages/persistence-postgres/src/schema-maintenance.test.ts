@@ -291,6 +291,24 @@ test('a part-applied change without any release binding plans only its residual 
   await assert.rejects(lost.plan(), /differs from the certified prior release/);
 });
 
+test('a plan refused for another digest leaves the prior release receipt and physical proof untouched', async t => {
+  const { url, pool, owner, directory, prior, priorFingerprint, plan } = await certifiedPrior(t, async dir => {
+    await appendTo(dir, 'public.sql', 'CREATE TABLE maintenance_probe (value text NOT NULL);');
+    await appendTo(dir, 'codexia_job_history.sql', 'CREATE TABLE history_probe (value text NOT NULL);');
+  });
+  const saved = await plan();
+  const before = await binding(pool);
+  await assert.rejects(
+    convergeApplication(url, { ownerRole: owner, planDirectory: saved.directory, planDigest: 'sha256:' + '0'.repeat(64) }, directory),
+    /does not match the approved digest/,
+  );
+  assert.equal(await binding(pool), before);
+  assert.equal((await inspectPostgresSchema(url)).state, 'converged');
+  // The proof the deployment reads from the prior release image: its own declarations show no diff.
+  assert.equal(await assertPostgresSchemaConverged(url, prior), priorFingerprint);
+  assert.equal((await pool.query("SELECT to_regclass('public.maintenance_probe') AS t")).rows[0].t, null);
+});
+
 test('lost structure of the certified prior release is reported, never planned as an approved addition', async t => {
   const { url, pool, plan } = await certifiedPrior(t, async dir => {
     await appendTo(dir, 'public.sql', 'CREATE TABLE maintenance_probe (value text NOT NULL);');
