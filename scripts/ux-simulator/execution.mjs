@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { tsImport } from 'tsx/esm/api';
 
 const machinePath = 'app/src/application/persistence-save-machine.ts';
 const testPath = 'app/src/application/persistence-save-machine.test.ts';
@@ -19,7 +20,7 @@ export async function captureSaveEvidence(source, repositoryRoot, sourceSha, obs
   }
   const require = createRequire(pathToFileURL(join(repositoryRoot, 'app/package.json')));
   const { createActor, waitFor } = require('xstate');
-  const { createPersistenceSaveMachine } = await import(pathToFileURL(join(repositoryRoot, machinePath)));
+  const { createPersistenceSaveMachine } = await tsImport(pathToFileURL(join(repositoryRoot, machinePath)).href, import.meta.url);
   const identity = { projectId: 'synthetic-project', documentId: 'synthetic-document' };
   const operationId = 'synthetic-operation';
   const actorId = 'ux-save-evidence';

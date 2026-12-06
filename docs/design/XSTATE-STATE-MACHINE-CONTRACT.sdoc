@@ -161,7 +161,7 @@ STATEMENT: >>>
 | XST-007 | 保存・復旧・競合・遷移の可否をReact側のstate・ref・callbackで独立に判断しない。各event・context・状態領域が契約上の責務と到達可能な利用経路を持ち、記録専用の状態を残さない。自動保存の待機と遷移保護の可否をmachineが所有する。独立した意味的テストで状態遷移を証明する |
 | XST-008 | machineの単体テストは独立した契約から作り、旧文書・旧世代の遅延結果、同一event二重配信、auth失効、author変更、競合のsource一貫性、保存開始後の文書切替と旧receiptの到着、遷移保護中の追加入力を含む。既存の保護前拒否、世代中断、同一操作ID再送、receipt前に確定表示しない規則を維持する |
 
-DesktopのWRT-01/REC-01保存・復旧は [`persistence-save-machine.ts`](https://github.com/yohn-jp/codexia/blob/main/app/src/application/persistence-save-machine.ts) と [`PersistenceWorkspace.tsx`](https://github.com/yohn-jp/codexia/blob/main/app/src/persistence/PersistenceWorkspace.tsx) が担当する。
+DesktopのWRT-01/REC-01保存・復旧は [`persistence-save-machine.ts`](https://github.com/yohn-jp/codexia/blob/main/app/src/application/persistence-save-machine.ts) と [`PersistenceWorkspace.tsx`](https://github.com/yohn-jp/codexia/blob/main/app/src/persistence/PersistenceWorkspace.tsx) が担当する。machineの宣言（setup・全領域の遷移表）と公開APIは前者に置き、guard・action・actorの本体と型は同名の内部ディレクトリ `persistence-save-machine/` に置く。内部ディレクトリはmachineの外から参照せず、独立したcontext・timer・actor・判断所有者を持たない。
 <<<
 
 [[SECTION]]
