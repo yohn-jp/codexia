@@ -139,7 +139,9 @@ export async function checkEnvironment({
     serviceIdentity({ userInfo: host.userInfo });
     add('runtime.service-identity', 'OK', 'サービスアカウント codexia（uid/gid は製品契約と一致）で実行しています。');
   } catch (error) {
-    add('runtime.service-identity', 'MISSING', error.message, `product-contract.json の uid/gid（1001）を持つサービスアカウント codexia で実行してください（新規VMでは ${PREPARE_HOST_REMEDY}）。`);
+    // Only a violated identity contract is MISSING; an unreadable /etc/group or contract file is not observed, hence UNKNOWN.
+    if (!(error instanceof assert.AssertionError)) unknownError('runtime.service-identity', error, '/etc/group と deploy/product-contract.json を読める状態か確認してください。');
+    else add('runtime.service-identity', 'MISSING', error.message, `product-contract.json の uid/gid（1001）を持つサービスアカウント codexia で実行してください（新規VMでは ${PREPARE_HOST_REMEDY}）。`);
   }
 
   // 4. Required tools: present (exit 0 on --version), missing (ENOENT) or present but not answering (UNKNOWN).
@@ -192,7 +194,10 @@ export async function checkEnvironment({
     add('state.credentials', unknown ? 'UNKNOWN' : 'MISSING',
       unknown ? `State 資格を確認できませんでした: ${error.message}` : `State 資格が未準備、または所有者・modeが不正です（host→secrets→base 未収束の可能性）。`,
       unknown ? 'サービスホームの権限を確認してください。' : 'Ansible の host → secrets → base を承認のもとで順に収束させてください。');
-    if (!unknown && !files.lstat(path.join(serviceHome, '.config/codexia-opentofu'))) checks.at(-1).absent = true;
+    // Only a positively absent credential directory marks the initial run; an unreadable one (ENOTDIR, EACCES) is not evidence of it.
+    try {
+      if (!unknown && !files.lstat(path.join(serviceHome, '.config/codexia-opentofu'))) checks.at(-1).absent = true;
+    } catch { /* absence not proven: the check stays MISSING */ }
   }
 
   // 7. PostgreSQL 17 Unix Socket of the state database.

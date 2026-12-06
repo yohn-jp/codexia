@@ -59,7 +59,12 @@ R5のOwner登録開始: 対話でage公開鍵を入力、または --owner-age-r
 R8（稼働中Backendを更新）: --prior-release-dir <dir>（または --prior-release-tag <tag>）で、稼働中imageの署名済みReleaseを渡す
 通常Backend稼働後（R6収束後）の外部MCP/OAuth公開: --enable-public-protocol（public-protocol-paths.jsonの限定pathだけ。別承認 public-protocol）
 機械可読の診断: --diagnostics-file <新規path>（版管理JSON。秘密を含まない。既存fileは上書きしない）
-非対話: --non-interactive --approve <gate>@<digest>（plan/対話実行で表示されるdigestに拘束。包括承認なし）`;
+非対話: --non-interactive --approve <gate>@<digest>（plan/対話実行で表示されるdigestに拘束。包括承認なし）
+対象の明示（任意。観測済みの候補との一致を確認）: --account-id <id> --zone-id <id>
+個別承認（既定は変更しない）: --allow-update/--allow-rotate/--allow-delete <address>（対象を限定して許可）
+承認の有効時間: --window-minutes <分>（既定 60。R6 の承認 window）
+配置の指定: --service-home <dir> --state-dir <dir> --socket-dir <dir>（既定はサービスアカウントの home 配下）
+--help / -h: この説明を表示`;
 
 const positive = (value, name) => {
   const number = Number(value);
@@ -91,6 +96,7 @@ const hostnameError = value => validHostname(value) ? undefined : 'DNS ホスト
 export function parseCli(argv, env = {}) {
   const { values, positionals } = parseArgs({ args: argv, options: optionSpec, allowPositionals: true, strict: true });
   const command = positionals[0];
+  if (values.help) return { command, values, env };
   assert.ok(['doctor', 'plan', 'run'].includes(command) && positionals.length === 1, '先頭に doctor|plan|run のいずれかを指定する');
   return { command, values, env };
 }
@@ -161,7 +167,16 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
   const inputSetting = async (flag, spec) => {
     const { validate } = spec;
     const supplied = values[flag];
-    const value = supplied ?? (!nonInteractive ? await lifecycle.guard(() => presentation.text({ cancel: `Ctrl+C で中断（何も変更しない）。--${flag} を付けて再実行すれば入力を省略できる`, ...spec })) : null);
+    let value = supplied ?? null;
+    if (value === null && !nonInteractive) {
+      try {
+        value = await lifecycle.guard(() => presentation.text({ cancel: `Ctrl+C で中断（何も変更しない）。--${flag} を付けて再実行すれば入力を省略できる`, ...spec }));
+      } catch (error) {
+        // Without a terminal the prompt cannot run: name the exact flag instead of a generic "terminal required".
+        if (error?.code === 'NEEDS_TERMINAL') throw new NeedsAction('INPUT_REQUIRED', `${spec.message}が未指定で、入力できる端末がない: ${spec.purpose}`, `--${flag} を指定するか対話端末で再実行`);
+        throw error;
+      }
+    }
     const problem = value ? validate(value) : undefined;
     if (!value || problem) {
       throw new NeedsAction('INPUT_REQUIRED', problem ? `--${flag} の値が使えない: ${problem}` : `${spec.message}が未指定: ${spec.purpose}`, `--${flag} を指定するか対話端末で再実行`);
@@ -349,10 +364,10 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
     const approvedOrigin = normalizeOrigin(await inputSetting('public-origin', { message: '公開 FQDN',
       purpose: '利用者が Codexia にアクセスする HTTPS の公開アドレス', example: 'example.org', format: 'FQDN のみ（ポート・パス・末尾の / は不要。https:// は補います）',
       effect: 'この名前に Access Application / DNS / Worker route を宣言します（承認前は変更なし）', placeholder: 'example.org', validate: originInputError }));
-    managementHostname = await inputSetting('management-hostname', { message: '管理用 DNS ホスト名',
+    managementHostname = (await inputSetting('management-hostname', { message: '管理用 DNS ホスト名',
       purpose: 'SSH 管理経路用の DNS 名。公開せず Cloudflare Access（専用 policy）で保護', example: 'ssh.example.org',
       format: 'ホスト名のみ。公開 FQDN と同じ Zone 配下（https:// は不要）', effect: 'この名前に管理用 Access Application と Tunnel 経路を宣言します（承認前は変更なし）',
-      placeholder: 'ssh.example.org', validate: hostnameError });
+      placeholder: 'ssh.example.org', validate: value => hostnameError(value.trim().toLowerCase()) })).trim().toLowerCase();
     state.origin = new URL(approvedOrigin);
     ui.notice(`公開先: 公開 FQDN ${state.origin.hostname} / 管理用 ${managementHostname}`);
   })();
@@ -515,6 +530,8 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
       else if (values['release-tag']) parts.push('--release-tag', quote(values['release-tag']));
       if (values['prior-release-dir']) parts.push('--prior-release-dir', quote(values['prior-release-dir']));
       else if (values['prior-release-tag']) parts.push('--prior-release-tag', quote(values['prior-release-tag']));
+      // Placement flags are non-secret and decide which State/window/diagnostics the resumed run reads: resume with the same ones.
+      for (const flag of ['service-home', 'state-dir', 'socket-dir']) if (values[flag] !== undefined) parts.push(`--${flag}`, quote(values[flag]));
       if (state.origin) parts.push('--public-origin', quote(state.origin.origin));
       if (managementHostname) parts.push('--management-hostname', quote(managementHostname));
       return parts.join(' ');
@@ -527,7 +544,7 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
     cloudflare, observeWorld, ports, lifecycle,
     get authSchemas() { return certifiedAuthSchemas(); },
     get priorBackend() { return state.prior; },
-    ownerAgeRecipient: values['owner-age-recipient'],
+    ownerAgeRecipient: values['owner-age-recipient']?.trim(),
     // The Owner's age public key: what the Owner Setup Grant is encrypted to. Checked (Bech32 checksum, length, encryptability)
     // before any side effect; a secret key or a mistyped key is refused with the reason and asked again.
     checkOwnerRecipient: value => verifyOwnerRecipient(value),
@@ -664,7 +681,8 @@ export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
       const outcome = await Promise.race([run, forced]);
       if (outcome === 'FORCED') return EXIT.INTERRUPTED;
       if (terminalEnded && signals === 0 && outcome === EXIT.INTERRUPTED) return EXIT.NEEDS_ACTION;
-      return deps.lifecycle.stopping ? EXIT.INTERRUPTED : outcome;
+      // A stop request makes the run 130, except an UNKNOWN verdict: a state that could not be observed is never reported as a clean interrupt.
+      return deps.lifecycle.stopping && outcome !== EXIT.UNKNOWN ? EXIT.INTERRUPTED : outcome;
     } catch (error) {
       // One structured account of the failure (what, why, impact, next) on the screen and in the report; never raw output.
       const failure = describeFailure(error);
@@ -681,8 +699,9 @@ export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
     }
   };
   const status = await execute();
-  for (const [name, handler] of signalHandlers) process.removeListener(name, handler);
+  // Handlers stay until the cleanup is done: a signal during credential removal must not fall back to the default termination.
   const complete = await deps?.dispose?.();
+  for (const [name, handler] of signalHandlers) process.removeListener(name, handler);
   const exit = complete === false && (status === EXIT.OK || status === EXIT.NEEDS_ACTION) ? EXIT.UNKNOWN : status;
   const file = cli.values['diagnostics-file'];
   const report = () => (deps?.diagnostics ?? standalone).report({ exit, cleanup: complete === false ? 'UNKNOWN' : deps ? 'VERIFIED' : 'NOT_RUN' });

@@ -475,9 +475,9 @@ test('Release verification and target configuration are separate steps; prefligh
       assert.equal(deps.summaryFacts().origin, null);
       await deps.configureTarget();
       assert.match(steps[0], /公開先の設定/u);
-      assert.equal(deps.resumeCommand({ privileged: false }), 'sudo -u codexia -H /usr/local/bin/codexia-bootstrap run --release-dir /unused --public-origin https://example.test --management-hostname ssh.example.test');
+      assert.equal(deps.resumeCommand({ privileged: false }), `sudo -u codexia -H /usr/local/bin/codexia-bootstrap run --release-dir /unused --service-home ${f.home} --public-origin https://example.test --management-hostname ssh.example.test`);
       assert.deepEqual(deps.summaryFacts(), { origin: 'https://example.test', managementHostname: 'ssh.example.test', repository: 'yohn-jp/codexia', releaseTag: null, sourceSha: 'a'.repeat(40) });
-      assert.equal(deps.resumeCommand(), 'sudo /usr/local/bin/codexia-bootstrap run --release-dir /unused --public-origin https://example.test --management-hostname ssh.example.test');
+      assert.equal(deps.resumeCommand(), `sudo /usr/local/bin/codexia-bootstrap run --release-dir /unused --service-home ${f.home} --public-origin https://example.test --management-hostname ssh.example.test`);
       assert.doesNotMatch(deps.resumeCommand(), /--approve|token|secret/u);
       assert.equal((await deps.preflightHost()).host.M, 'ready');
       assert.equal(typeof deps.progress, 'object');
@@ -505,5 +505,20 @@ test('an unexpected failure is explained in structure and saved as redacted diag
     const ok = await run(['doctor', ...flags.slice(0, 0), '--service-home', path.join(f.home, 'other')], f.seams, []);
     assert.equal(ok, 0);
     assert.equal(fs.existsSync(path.join(f.home, 'other')), false);
+  } finally { f.cleanup(); }
+});
+
+test('--help works without a command and the usage names every option; a missing input without a terminal names its flag; resume keeps the State placement', async () => {
+  assert.equal(parseCli(['--help']).values.help, true);
+  const lines = [];
+  assert.equal(await run(['--help'], {}, lines), 0);
+  for (const option of ['--account-id', '--zone-id', '--allow-update', '--window-minutes', '--service-home', '--state-dir', '--socket-dir']) assert.ok(lines.join('').includes(option), option);
+  const f = fixture(); const out = [];
+  try {
+    const noInput = flags.filter((flag, index) => !['--public-origin', '--management-hostname'].includes(flag) && !['--public-origin', '--management-hostname'].includes(flags[index - 1]));
+    assert.equal(await run(['run', ...noInput, '--service-home', f.home], f.seams, out), 2);
+    assert.match(out.join(''), /--public-origin を指定するか対話端末で再実行/u);
+    const deps = await buildDeps(parseCli(['plan', ...flags, '--service-home', f.home, '--state-dir', path.join(f.home, 'st')]), { ui: { notice() {} }, seams: f.seams });
+    try { assert.match(deps.resumeCommand(), /--service-home \S+ --state-dir \S+/u); } finally { await deps.dispose(); }
   } finally { f.cleanup(); }
 });

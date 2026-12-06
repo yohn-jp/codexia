@@ -412,3 +412,22 @@ describe('interruption between PostgreSQL start and State credentials', () => {
     } finally { fs.rmSync(options, { recursive: true, force: true }); }
   });
 });
+
+describe('unobservable inputs are reported, never thrown or misreported as missing', () => {
+  test('a service-account lookup that cannot be read is UNKNOWN; only a violated identity is MISSING', async () => {
+    const unreadable = await check({ os: { userInfo: () => { throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }); } } });
+    assert.equal(byId(unreadable, 'runtime.service-identity').status, 'UNKNOWN');
+    const wrong = await check({ os: { userInfo: () => ({ username: 'someone', uid: 1000, gid: 1000, homedir: '/home/someone' }) } });
+    assert.equal(byId(wrong, 'runtime.service-identity').status, 'MISSING');
+  });
+
+  test('a service home whose .config is not a directory yields UNKNOWN-free checks instead of a rejected promise', async () => {
+    const base = fs.mkdtempSync(path.join(root, 'notdir-'));
+    const serviceHome = path.join(base, 'home');
+    fs.mkdirSync(serviceHome, { mode: 0o700 });
+    fs.writeFileSync(path.join(serviceHome, '.config'), 'not a directory');
+    const checks = await checkEnvironment({ repositoryRoot, serviceHome, stateDirectory: path.join(base, 'state'), socketDirectory: path.join(base, 's'),
+      run: fakeRun, os: { getuid: () => uid, arch: () => 'x64', nodeVersion: '24.1.0' } });
+    assert.equal(byId(checks, 'state.credentials').status, 'MISSING', 'absence of the credential directory is not proven, so it is not the initial-run PENDING');
+  });
+});

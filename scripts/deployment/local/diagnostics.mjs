@@ -13,16 +13,21 @@ export const EXIT_STATE = Object.freeze({ 0: 'VERIFIED', 1: 'FAILED', 2: 'NOT_RU
 const REASON = /^[A-Z][A-Z0-9_]{2,63}$/u;
 const MAX_TEXT = 400;
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+// A Cloudflare resource UUID is an identifier the operator needs to read (candidate lists); it is not a credential.
+const keepUuid = match => (UUID.test(match) ? match : '[redacted]');
 const SECRET_PATTERNS = [
-  /age1[0-9a-z]{20,}/gu, /AGE-SECRET-KEY-[0-9A-Z]+/gu, /[A-Za-z0-9_-]{32,}/gu,
-  /(?<=(?:token|secret|password|passphrase|grant|code|authorization)["']?\s*[:=]\s*["']?)[^\s"',}]+/giu,
+  /age1[0-9a-z]{20,}/gu, /AGE-SECRET-KEY-[0-9A-Z]+/giu, [/[A-Za-z0-9_-]{32,}/gu, keepUuid],
+  /(?<=authorization["']?\s*[:=]\s*["']?(?:bearer|basic)\s+)[^\s"',}]+/giu,
+  /(?<=\b[a-z][a-z0-9+.-]*:\/\/)[^/\s@]+(?=@)/giu,
+  /(?<=(?:token|secret|password|passphrase|grant|code|authorization|api[_-]?key|cookie)["']?\s*[:=]\s*["']?)[^\s"',}]+/giu,
   /(?<=[?&](?:code|state|token|key)=)[^&\s]+/giu,
 ];
 
 /** Redacts anything that can carry a credential and bounds the length; the result is safe to print and to store. */
 export function redactText(value, limit = MAX_TEXT) {
   let text = String(value ?? '').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, ' ');
-  for (const pattern of SECRET_PATTERNS) text = text.replace(pattern, '[redacted]');
+  for (const entry of SECRET_PATTERNS) text = Array.isArray(entry) ? text.replace(entry[0], entry[1]) : text.replace(entry, '[redacted]');
   text = text.replace(/\s+/gu, ' ').trim();
   return text.length > limit ? `${text.slice(0, limit)}…` : text;
 }
@@ -33,6 +38,11 @@ const evidenceValue = value => {
   // Digests and fixed identifiers only; anything else is redacted text.
   return /^(sha256:)?[a-f0-9]{64}$/u.test(text) || /^[A-Za-z0-9._:@/-]{1,64}$/u.test(text) && !/[A-Za-z0-9_-]{32,}/u.test(text) ? text : redactText(text, 120);
 };
+
+/** The target identity comes from operator flags: strings pass the same redaction as every other free text. */
+const redactTarget = target => (target && typeof target === 'object'
+  ? Object.fromEntries(Object.entries(target).map(([key, value]) => [key, typeof value === 'string' ? redactText(value, 120) : value]))
+  : target);
 
 export function createDiagnostics({ clock = () => new Date(), command, target = null } = {}) {
   const records = [];
@@ -58,7 +68,7 @@ export function createDiagnostics({ clock = () => new Date(), command, target = 
     records: () => records.map(entry => ({ ...entry })),
     /** The versioned report. `activation` is the state of the installation; ACCEPTED is never claimed by a local run. */
     report({ exit, cleanup = null }) {
-      return { format: DIAGNOSTICS_SCHEMA, command, target, observedAt: clock().toISOString(), exit, state: EXIT_STATE[exit] ?? 'UNKNOWN',
+      return { format: DIAGNOSTICS_SCHEMA, command, target: redactTarget(target), observedAt: clock().toISOString(), exit, state: EXIT_STATE[exit] ?? 'UNKNOWN',
         activation, accepted: 'NOT_CHECKED', cleanup, records: records.map(entry => ({ ...entry })) };
     },
   };

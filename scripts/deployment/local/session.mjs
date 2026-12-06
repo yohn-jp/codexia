@@ -432,9 +432,16 @@ export async function runLocalBootstrap({ command, deps }) {
         if (deps.enablePublicProtocol) {
           if (command === 'plan') { ui.notice('公開プロトコルの有効化は run で別承認（public-protocol）として実行する'); return EXIT.OK; }
           await enablePublicProtocol({ deps, target, plan });
+          completedStages.push('public-protocol');
+          outcome = 'ACTIVATED';
           return EXIT.OK;
         }
-        if (plan.noOp) { ui.notice('変更なし: 収束済み'); return EXIT.OK; }
+        if (plan.noOp) {
+          ui.notice('変更なし: 収束済み');
+          // A converged observation with the ordinary Backend serving is the activated state, whatever this run changed.
+          if (axes.A === 'ready' && axes.B === 'compatible') outcome = 'ACTIVATED';
+          return EXIT.OK;
+        }
         if (command === 'plan') { ui.next?.('承認して実行する: codexia-bootstrap run（同じ設定。承認は実行時に改めて求める）'); return EXIT.OK; }
 
         const baseReady = interactiveRun && planRoute === 'R4' &&
@@ -507,7 +514,8 @@ export async function runLocalBootstrap({ command, deps }) {
         nextStages = deps.multiStage ? continuation[shapeId] : null;
         if (!nextStages) {
           if (planRoute === 'R6') { outcome = 'ACTIVATED'; ui.notice('初回配備の有効化を確認しました'); }
-          else if (!deps.multiStage && continuation[shapeId]) ui.notice(`次の段階は新しい実観測と別承認で開始する（再実行: ${resumeOf(deps)}）`);
+          else if (planRoute === 'R8') { outcome = 'ACTIVATED'; ui.notice('通常更新を確認しました'); }
+          else if (!deps.multiStage && continuation[shapeId]) { outcome = 'CONTINUES'; ui.notice(`次の段階は新しい実観測と別承認で開始する（再実行: ${resumeOf(deps)}）`); }
           return EXIT.OK;
         }
         ui.notice('現在の状態を再観測し、次の段階の変更を提示します');
@@ -567,7 +575,7 @@ export async function runLocalBootstrap({ command, deps }) {
   return finalStatus;
 }
 
-const STAGE_NAME = { 'host-config': 'ホスト設定', cloudflare: 'Cloudflare 収束', connector: 'connector 配置', R5: 'Frontend 初回公開', 'R5-owner': 'Owner 登録の引渡し',
+const STAGE_NAME = { 'public-protocol': '公開プロトコル有効化', 'host-config': 'ホスト設定', cloudflare: 'Cloudflare 収束', connector: 'connector 配置', R5: 'Frontend 初回公開', 'R5-owner': 'Owner 登録の引渡し',
   'R5-prepare': 'Owner 有効化の準備', R6: 'Backend 有効化', R8: '通常更新' };
 const STATUS_WORD = { 0: '完了', 1: '失敗', 2: '停止（承認または前提の解消待ち）', 3: '不明（実状態を確認できない）', 130: '中断' };
 
@@ -589,7 +597,7 @@ function summarizeRun({ ui, deps, status, outcome, completedStages, cleanupUnkno
     `この実行で未実施・未検証: ${[
       activated ? null : '通常 Backend の有効化', '実環境の本番受入（#168 の独立確認。ここでは ACCEPTED としない）', '外部 MCP クライアントの到達（公開プロトコルを有効化した場合の実機確認）',
       cleanupUnknown ? '後始末（不明）' : null].filter(Boolean).join('、')}`,
-    `次の操作: ${status === EXIT.OK && activated ? '#168 の受入確認へ進む（本番 ACCEPTED は別途）' : status === EXIT.OK && awaiting ? '上の手順で Owner が登録を済ませ、次で再開する → ' + resumeOf(deps) : status === EXIT.OK ? 'なし' : stopCode === 'NOT_APPROVED' ? `承認する場合は、次で再開する → ${resumeOf(deps)}` : `表示された原因を解消し、次で再開する → ${resumeOf(deps)}`}`,
+    `次の操作: ${status === EXIT.OK && activated ? '#168 の受入確認へ進む（本番 ACCEPTED は別途）' : status === EXIT.OK && awaiting ? '上の手順で Owner が登録を済ませ、次で再開する → ' + resumeOf(deps) : status === EXIT.OK && outcome === 'CONTINUES' ? `次の段階は新しい実観測と別承認で開始する → ${resumeOf(deps)}` : status === EXIT.OK ? 'なし' : stopCode === 'NOT_APPROVED' ? `承認する場合は、次で再開する → ${resumeOf(deps)}` : `表示された原因を解消し、次で再開する → ${resumeOf(deps)}`}`,
   ];
   showNote(ui, 'Bootstrap の結果', lines);
 }

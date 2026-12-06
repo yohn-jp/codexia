@@ -38,6 +38,10 @@ test('an ordinary update (R8) runs through the real engine, uploads exactly the 
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK);
     assert.equal(s.calls().length, before);
     assert.equal(s.uploads.length, 0);
+    // the closing summary reports what was observed: the ordinary Backend already serves, so nothing is "not yet started"
+    const summary = s.notices.join('\n');
+    assert.match(summary, /状態: 完了: 通常 Backend が稼働しています/u);
+    assert.doesNotMatch(summary, /通常利用は未開始/u);
   } finally { s.cleanup(); }
 });
 
