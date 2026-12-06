@@ -1,4 +1,6 @@
+import type { EvidenceId, KnowledgeNodeId, RevisionId } from '@codexia/persistence-contracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { api } from '../api';
 import { initializeDocumentEvidence, markEvidenceNeedsReview } from '../editor/evidence';
 import { editorAdapter, type WorkspaceAuthoringCoordinator } from './authoring-composition';
 
@@ -24,6 +26,15 @@ interface DocumentIdentity {
   readonly documentId: string;
 }
 
+export type CreateAnchorResult =
+  | { kind: 'created'; anchorId: string; quote: string }
+  /** The text is not the saved Revision: an anchor is made only against a Revision the server holds. */
+  | { kind: 'unsaved' }
+  | { kind: 'no-document' }
+  | { kind: 'failed'; error: unknown };
+
+export type LinkMentionResult = { kind: 'linked' } | { kind: 'no-document' } | { kind: 'failed'; error: unknown };
+
 export interface DocumentEvidence {
   /** The evidence of the open document is being read. */
   readonly loading: boolean;
@@ -32,6 +43,10 @@ export interface DocumentEvidence {
   /** Reads the evidence of the open revision again. Resolves when that read has settled. */
   reload(): Promise<void>;
   retry(): void;
+  /** Saves a confirmed Text Anchor for the range of the saved open Revision, then reads the evidence again. */
+  createAnchor(range: { from: number; to: number }): Promise<CreateAnchorResult>;
+  /** Saves the mention of a Knowledge node on an anchor of the open document, then reads the evidence again. */
+  linkMention(anchorId: string, nodeId: string, status: 'proposed' | 'confirmed'): Promise<LinkMentionResult>;
   /** The coordinator applied a document: abandon the read of the previous one and show the new one as pending. */
   documentOpened(identity: DocumentIdentity & { revisionId: string }, sameDocument: boolean): void;
 }
@@ -143,7 +158,49 @@ export function useDocumentEvidence(
     [abandon, run],
   );
 
+  const createAnchor = useCallback(
+    async (range: { from: number; to: number }): Promise<CreateAnchorResult> => {
+      const current = coordinator.readSession();
+      if (!current) return { kind: 'no-document' };
+      // Whether the text is saved is the machine's fact.
+      const view = coordinator.readProjection();
+      if (view.dirty || view.conflictRevisionId !== undefined || view.save !== 'saved') return { kind: 'unsaved' };
+      try {
+        const created = await api.createPersistenceAnchor(current.document.projectId, current.document.id, {
+          id: crypto.randomUUID() as EvidenceId,
+          revisionId: current.revision.id as RevisionId,
+          fromUtf16: range.from,
+          toUtf16: range.to,
+          status: 'confirmed',
+        });
+        await run();
+        return { kind: 'created', anchorId: created.anchor.id, quote: created.quote };
+      } catch (error) {
+        return { kind: 'failed', error };
+      }
+    },
+    [coordinator, run],
+  );
+
+  const linkMention = useCallback(
+    async (anchorId: string, nodeId: string, status: 'proposed' | 'confirmed'): Promise<LinkMentionResult> => {
+      const current = coordinator.readSession();
+      if (!current) return { kind: 'no-document' };
+      try {
+        await api.savePersistenceMention(current.document.projectId, current.document.id, anchorId, {
+          nodeId: nodeId as KnowledgeNodeId,
+          status,
+        });
+        await run();
+        return { kind: 'linked' };
+      } catch (error) {
+        return { kind: 'failed', error };
+      }
+    },
+    [coordinator, run],
+  );
+
   const loading = Boolean(open && pending && pending.projectId === open.projectId && pending.documentId === open.documentId);
   const issue = open && failure?.projectId === open.projectId && failure.documentId === open.documentId ? failure : null;
-  return { loading, issue, reload: run, retry, documentOpened };
+  return { loading, issue, reload: run, retry, createAnchor, linkMention, documentOpened };
 }

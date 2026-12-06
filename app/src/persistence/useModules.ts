@@ -1,7 +1,8 @@
-import type { ModuleStatus, SnapshotId, UiContribution } from '@codexia/contracts';
+import { type ModuleStatus, type SnapshotId, snapshotKey, type UiContribution } from '@codexia/contracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { EditorSnapshotRead } from '../api';
 import { api } from '../api';
+import type { EditorTermSpan } from '../editor/terms';
 import type { BrowserJournal, JournalProposal } from '../storage/journal';
 import type { WorkspaceAuthoringCoordinator } from './authoring-composition';
 
@@ -34,6 +35,8 @@ export interface ModuleFeature {
   refresh(): Promise<void>;
   /** The page returned or the open document was revalidated: reads again and withholds the older snapshot until then. */
   revalidate(): void;
+  /** The term spans the enabled editor-adornment modules report for `text`, against the snapshot the modules were read at. */
+  resolveTerms(text: string, signal: AbortSignal): Promise<readonly EditorTermSpan[]>;
 }
 
 interface ModuleRead {
@@ -162,14 +165,38 @@ export function useModules(
   const current = loaded && !sessionBlocked && loaded.projectId === projectId && loaded.authorScope === authorScope ? loaded : null;
   const snapshotFits =
     current && current.documentId === documentId && current.revisionId === revisionId && current.freshness === freshness ? current : null;
+  const snapshot = snapshotFits?.read.snapshot ?? null;
+  const modules = current?.modules ?? NO_MODULES;
+  const contributions = current?.contributions ?? NO_CONTRIBUTIONS;
+  const resolveTerms = useCallback(
+    async (text: string, signal: AbortSignal): Promise<readonly EditorTermSpan[]> => {
+      if (!snapshot || signal.aborted) return [];
+      const enabled = new Set(
+        modules.filter(item => item.availability === 'enabled-idle' || item.availability === 'active').map(item => item.id),
+      );
+      const adornments = contributions.filter(item => item.kind === 'editor-adornment' && enabled.has(item.module));
+      const results = await Promise.allSettled(adornments.map(item => api.action(projectId, item.action, { text }, signal, snapshot)));
+      if (signal.aborted) return [];
+      return results.flatMap(result =>
+        result.status === 'fulfilled' &&
+        result.value.ok &&
+        snapshotKey(result.value.snapshot) === snapshotKey(snapshot) &&
+        Array.isArray((result.value.data as { spans?: unknown })?.spans)
+          ? (result.value.data as { spans: EditorTermSpan[] }).spans
+          : [],
+      );
+    },
+    [snapshot, modules, contributions, projectId],
+  );
   return {
-    modules: current?.modules ?? NO_MODULES,
-    contributions: current?.contributions ?? NO_CONTRIBUTIONS,
+    modules,
+    contributions,
     read: snapshotFits?.read ?? null,
-    snapshot: snapshotFits?.read.snapshot ?? null,
+    snapshot,
     proposals: current?.proposals ?? NO_PROPOSALS,
     error: !sessionBlocked && errorState?.projectId === projectId ? errorState.message : '',
     refresh,
     revalidate,
+    resolveTerms,
   };
 }
