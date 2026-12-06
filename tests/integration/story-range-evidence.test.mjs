@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { test } from "node:test";
 
 import { CoreStore } from "../../packages/core/dist/index.js";
-import { createPostgresPersistence, migratePostgresDatabase } from "../../packages/persistence-postgres/dist/index.js";
+import { createPostgresPersistence, initializeFreshPostgresSchema } from "../../packages/persistence-postgres/dist/index.js";
 import { buildNarrativeChangeProposal } from "../../modules/story/dist/narrativeChangeSet.js";
 import { buildSceneLocationInfos, createStoryActions, readStorySnapshot } from "../../modules/story/dist/index.js";
 
@@ -24,7 +24,7 @@ function storyHash(value) {
 }
 
 test("Story range approval applies exact PostgreSQL edits and preserves unrelated confirmed evidence", async () => {
-  await migratePostgresDatabase(databaseUrl);
+  await initializeFreshPostgresSchema(databaseUrl);
   const persistence = createPostgresPersistence(databaseUrl);
   const core = new CoreStore({ persistence });
   try {
@@ -246,7 +246,7 @@ test("Story range approval applies exact PostgreSQL edits and preserves unrelate
 });
 
 test("Story hierarchy and reader disclosures follow PostgreSQL ordering on each snapshot", async () => {
-  await migratePostgresDatabase(databaseUrl);
+  await initializeFreshPostgresSchema(databaseUrl);
   const persistence = createPostgresPersistence(databaseUrl);
   const core = new CoreStore({ persistence });
   try {

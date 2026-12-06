@@ -111,7 +111,7 @@ STATEMENT: >>>
 - リリース識別はDDL正本ファイル名とSHA-256から計算するfingerprintで、public schemaのcommentに `codexia-schema-init:`（初期化開始）、全schema収束後に `codexia-schema:`（収束済み）として記録する。runtimeは読取りだけでbindingを照合する。bindingの一致は物理schemaの一致を意味しない。
 - 物理一致は管理者権限の assertPostgresSchemaConverged が、bindingの一致、全schemaのpgschema plan差分ゼロ、無効indexの不在で証明する。未管理object（plan上のdrop）・列の差異はdriftとして停止する。
 - fresh初期化は空のDB（拡張・event trigger・他schema・public内objectなし）だけを受理する。開始印を残してから各schemaをpgschemaで適用し、全schema収束後に収束済みbindingへ更新する。途中失敗はbindingが未収束のためruntime検証で起動拒否となり、同一fingerprintの再実行で加算的に再開できる。別fingerprintの中断状態は拒否する。
-- 承認済み更新（migratePostgresAdditiveSchema）は、認証済みの前版・対象版fingerprintとbindingが一致し、pgschema planの全stepが operation=create（新規table/列/制約/index等）の場合だけ適用する。drop・alter・rewrite・directive付きは適用前に拒否する。plan作成後にDBが変化した場合は、pgschema applyが状態fingerprint不一致として拒否する。
+- 承認済み更新（convergePostgresSchemaAdditively）は、認証済みの前版・対象版fingerprintとbindingが一致し、pgschema planの全stepが operation=create（新規table/列/制約/index等）の場合だけ適用する。drop・alter・rewrite・directive付きは適用前に拒否する。plan作成後にDBが変化した場合は、pgschema applyが状態fingerprint不一致として拒否する。
 - 管理者は NOLOGIN 所有者を `PGOPTIONS=-c role=<owner>` のセッションroleとして使い、pgschemaが作成するobjectの所有者を所有者roleに保つ。desired stateの検証はpgschemaが対象DB内に作る一時schemaで行い、別DBやCREATEDB権限を要求しない。ACLはpgschema管理外で privileges/application-privileges.sql が収束させる（backupは宣言SQL内のGRANTをpgschemaが管理）。
 - 既存本番DBに対する通常起動はschema変更を暗黙適用しない。既定の更新と、承認済みschema更新を分離する。schema変更には停止・暗号化backup・隔離restore・fingerprint認証・適用・照合・復旧計画が必要。
 - Better Authのcodexia_authは公式Better Auth migrationとCodexia revocation migrationが対象で、pgschemaの管理対象外。packages/api/src/auth-schema.ts はcatalog fingerprintを照合する。packages/api/src/migrate-auth.ts の適用は明示 --apply と専用role/schema identityを必要とする。

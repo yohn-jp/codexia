@@ -16,7 +16,7 @@ import type {
   PersistenceTransaction,
   ProjectId,
 } from "@codexia/persistence-contracts";
-import { createPostgresPersistence, migratePostgresDatabase } from "@codexia/persistence-postgres";
+import { createPostgresPersistence, initializeFreshPostgresSchema } from "@codexia/persistence-postgres";
 import { CoreStore, SNAPSHOT_PROJECTION_EPOCH } from "./index.js";
 import YAML from "yaml";
 
@@ -25,7 +25,7 @@ if (!connectionString) throw new Error("CODEXIA_TEST_DATABASE_URL is required fo
 const persistence = createPostgresPersistence(connectionString);
 const core = new CoreStore({ persistence });
 
-before(() => migratePostgresDatabase(connectionString));
+before(() => initializeFreshPostgresSchema(connectionString));
 after(() => persistence.close());
 
 async function createProject() {

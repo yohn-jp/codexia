@@ -8,7 +8,7 @@ import test from "node:test";
 
 import { CoreStore } from "../../packages/core/dist/index.js";
 import { ModuleRuntime } from "../../packages/module-runtime/dist/index.js";
-import { createPostgresPersistence, migratePostgresDatabase } from "../../packages/persistence-postgres/dist/index.js";
+import { createPostgresPersistence, initializeFreshPostgresSchema } from "../../packages/persistence-postgres/dist/index.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const databaseUrl = process.env.CODEXIA_TEST_DATABASE_URL;
@@ -44,7 +44,7 @@ function successfulData(result, actionId) {
 }
 
 test("Speaker scene picker and corpus use Story's canonical scene set in PostgreSQL", { timeout: 120_000 }, async (t) => {
-  await migratePostgresDatabase(databaseUrl);
+  await initializeFreshPostgresSchema(databaseUrl);
   const rootDirectory = await mkdtemp(resolve(tmpdir(), "codexia-speaker-scenes-pg-"));
   const persistence = createPostgresPersistence(databaseUrl);
   const store = new CoreStore({ persistence });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
-import { migratePostgresDatabase } from '@codexia/persistence-postgres';
+import { initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import { Pool } from 'pg';
 import { RecentActivityStore } from './recent-activity-store.js';
 
@@ -11,7 +11,7 @@ const repository = 'project-one';
 let pool: Pool;
 
 before(async () => {
-  await migratePostgresDatabase(url);
+  await initializeFreshPostgresSchema(url);
   pool = new Pool({ connectionString: url });
 });
 after(async () => {

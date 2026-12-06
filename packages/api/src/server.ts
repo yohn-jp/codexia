@@ -49,7 +49,7 @@ import {
 } from '@codexia/persistence-contracts';
 import {
   createPostgresPersistence,
-  migratePostgresDatabase,
+  initializeFreshPostgresSchema,
   type PostgresPersistence,
   verifyPostgresSchema,
 } from '@codexia/persistence-postgres';
@@ -74,9 +74,8 @@ import { CODEXIA_OWNER_SCOPE, createOAuthOwnerAuthenticator, type OAuthOwnerOpti
 import { OAuthAuthenticationError } from './oauth-token.js';
 
 export {
-  initializeFreshPostgresSchema,
+  convergePostgresSchemaAdditively,
   inspectFreshPostgresSchema,
-  migratePostgresAdditiveSchema,
   packagedSchemaFingerprint,
   verifyPostgresSchema,
 } from '@codexia/persistence-postgres';
@@ -3071,7 +3070,7 @@ async function postgresPersistenceOptions() {
   if (migrateOnStart !== undefined && migrateOnStart !== '0' && migrateOnStart !== '1') {
     throw new Error('CODEXIA_DATABASE_MIGRATE_ON_START must be 1 or 0');
   }
-  if (migrateOnStart === '1') await migratePostgresDatabase(connectionString);
+  if (migrateOnStart === '1') await initializeFreshPostgresSchema(connectionString);
   // A healthy connection alone cannot prove that this image supports the deployed schema.
   await verifyPostgresSchema(connectionString);
   startupMark('db_schema_verified');

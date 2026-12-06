@@ -12,7 +12,7 @@ import type {
   PersistenceTransaction,
   ProjectId,
 } from '@codexia/persistence-contracts';
-import { createPostgresPersistence, migratePostgresDatabase } from '@codexia/persistence-postgres';
+import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import { handlePersistenceOperation } from './persistence-routes.js';
 import { exportWorkArchive, importWorkArchive } from './work-archive.js';
 
@@ -21,7 +21,7 @@ if (!connectionString) throw new Error('CODEXIA_TEST_DATABASE_URL is required fo
 const persistence = createPostgresPersistence(connectionString);
 const core = new CoreStore({ persistence });
 before(async () => {
-  await migratePostgresDatabase(connectionString);
+  await initializeFreshPostgresSchema(connectionString);
 });
 after(() => persistence.close());
 

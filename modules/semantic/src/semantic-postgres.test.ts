@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import type { ModuleActionContext, ModuleContext, SnapshotId } from "@codexia/contracts";
 import type { DocumentId } from "@codexia/persistence-contracts";
-import { createPostgresPersistence, migratePostgresDatabase } from "@codexia/persistence-postgres";
+import { createPostgresPersistence, initializeFreshPostgresSchema } from "@codexia/persistence-postgres";
 import { readCanonicalSnapshotEntities } from "@codexia/module-nlp";
 import { createStoryActions } from "@codexia/module-story";
 import { CoreStore } from "../../../packages/core/src/index.js";
@@ -21,7 +21,7 @@ const persistence = connectionString ? createPostgresPersistence(connectionStrin
 const core = persistence ? new CoreStore({ persistence }) : undefined;
 
 if (connectionString && persistence) {
-  before(() => migratePostgresDatabase(connectionString));
+  before(() => initializeFreshPostgresSchema(connectionString));
   after(() => persistence.close());
 }
 

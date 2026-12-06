@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { Pool } from 'pg';
-import { migratePostgresDatabase, reconcilePostgresPrivileges } from './schema.js';
+import { initializeFreshPostgresSchema, reconcilePostgresPrivileges } from './schema.js';
 
 const connectionString = process.env.CODEXIA_TEST_DATABASE_URL;
 if (!connectionString) throw new Error('CODEXIA_TEST_DATABASE_URL is required for PostgreSQL integration tests');
@@ -44,7 +44,7 @@ before(async () => {
   await admin.query(`CREATE ROLE ${outsider} LOGIN NOINHERIT PASSWORD '${password}'`);
   await admin.query(`CREATE DATABASE ${database} OWNER ${owner}`);
   administratorUrl = urlFor(undefined, database);
-  await migratePostgresDatabase(administratorUrl, { ownerRole: owner });
+  await initializeFreshPostgresSchema(administratorUrl, { ownerRole: owner });
   await reconcilePostgresPrivileges(administratorUrl, { ownerRole: owner, applicationRole: application });
   adminDatabase = new Pool({ connectionString: administratorUrl });
   applicationPool = new Pool({ connectionString: urlFor(application, database) });

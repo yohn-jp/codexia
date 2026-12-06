@@ -10,7 +10,7 @@ import { spawn } from "node:child_process";
 import test from "node:test";
 
 import { CoreStore } from "../../packages/core/dist/index.js";
-import { createHostDatabasePool, createPostgresPersistence, migratePostgresDatabase } from "../../packages/persistence-postgres/dist/index.js";
+import { createHostDatabasePool, createPostgresPersistence, initializeFreshPostgresSchema } from "../../packages/persistence-postgres/dist/index.js";
 import { ModuleRuntime } from "../../packages/module-runtime/dist/index.js";
 import { createServer } from "../../packages/api/dist/server.js";
 
@@ -112,7 +112,7 @@ async function runtimeOptions(cacheDirectory, usageDirectory) {
 
 async function startAdmissionHost({ cacheDirectory, usageDirectory, assignedProjects, otherClientProjects = [] }) {
   const databaseUrl = DATABASE_URL;
-  await migratePostgresDatabase(databaseUrl);
+  await initializeFreshPostgresSchema(databaseUrl);
   const persistence = createPostgresPersistence(databaseUrl);
   const runtime = await runtimeOptions(cacheDirectory, usageDirectory);
   const store = new CoreStore({ persistence });

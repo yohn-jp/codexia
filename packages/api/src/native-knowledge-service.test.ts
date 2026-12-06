@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import type { ModuleActionContext } from '@codexia/contracts';
 import { CoreStore } from '@codexia/core';
 import type { ChangeSet, ChangeSetOperation, KnowledgeNodeId, ProjectId } from '@codexia/persistence-contracts';
-import { createPostgresPersistence, migratePostgresDatabase } from '@codexia/persistence-postgres';
+import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import { createNativeKnowledgeActions } from './native-knowledge-actions.js';
 import {
   applyNativeChangeSet,
@@ -19,7 +19,7 @@ import { handlePersistenceOperation } from './persistence-routes.js';
 
 const connectionString = process.env.CODEXIA_TEST_DATABASE_URL ?? 'postgres://codexia:codexia@127.0.0.1:55440/codexia_test';
 let persistence = createPostgresPersistence(connectionString);
-before(() => migratePostgresDatabase(connectionString));
+before(() => initializeFreshPostgresSchema(connectionString));
 after(() => persistence.close());
 
 async function project(title: string) {

@@ -386,11 +386,7 @@ export function initializeFreshPostgresSchema(config: PoolConfig | string, optio
   return convergeApplication(config, options);
 }
 
-export function migratePostgresDatabase(config: PoolConfig | string, options: SchemaRoleOptions = {}): Promise<readonly string[]> {
-  return initializeFreshPostgresSchema(config, options);
-}
-
-export function migratePostgresAdditiveSchema(
+export function convergePostgresSchemaAdditively(
   config: PoolConfig | string,
   expectedPriorFingerprint: string,
   expectedTargetFingerprint: string,

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { randomUUID,createHash } from "node:crypto";
 import { before,after,test } from "node:test";
-import { createPostgresPersistence,migratePostgresDatabase } from "@codexia/persistence-postgres";
+import { createPostgresPersistence,initializeFreshPostgresSchema } from "@codexia/persistence-postgres";
 import { CoreStore } from "./index.js";
 const connectionString=process.env.CODEXIA_TEST_DATABASE_URL;if(!connectionString)throw new Error("CODEXIA_TEST_DATABASE_URL is required for Core PostgreSQL integration tests");
-const persistence=createPostgresPersistence(connectionString);before(()=>migratePostgresDatabase(connectionString));after(()=>persistence.close());
+const persistence=createPostgresPersistence(connectionString);before(()=>initializeFreshPostgresSchema(connectionString));after(()=>persistence.close());
 const core = new CoreStore({ persistence });
 async function project(){return persistence.transaction(tx=>tx.createProject({title:randomUUID()}));}
 async function doc(projectId:Awaited<ReturnType<typeof project>>["id"],title="Document"){return persistence.transaction(tx=>tx.createDocument({projectId,kind:"scene",title,orderKey:"1",markdown:"Text 😀",authorId:"owner",idempotencyKey:randomUUID()}));}

@@ -9,14 +9,14 @@ import {
   PRIVATE_PUBLISHING_PATHS,
   PUBLISHING_EPISODES_KEY,
 } from '@codexia/contracts';
-import { createPostgresPersistence, migratePostgresDatabase } from '@codexia/persistence-postgres';
+import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 
 const execute = promisify(execFile);
 const connectionString = process.env.CODEXIA_TEST_DATABASE_URL;
 if (!connectionString) throw new Error('CODEXIA_TEST_DATABASE_URL is required for snapshot maintenance integration tests');
 
 test('snapshot maintenance checks the format and PostgreSQL text representation of NLP sources before applying Publishing', async () => {
-  await migratePostgresDatabase(connectionString);
+  await initializeFreshPostgresSchema(connectionString);
   const persistence = createPostgresPersistence(connectionString);
   try {
     const project = await persistence.transaction(tx => tx.createProject({ title: 'Snapshot maintenance source validation' }));

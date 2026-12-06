@@ -3,10 +3,9 @@ export type { SchemaRoleOptions } from './schema.js';
 export {
   assertPostgresSchemaConverged,
   convergeBackupSchema,
+  convergePostgresSchemaAdditively,
   initializeFreshPostgresSchema,
   inspectFreshPostgresSchema,
-  migratePostgresAdditiveSchema,
-  migratePostgresDatabase,
   packagedSchemaFingerprint,
   reconcilePostgresPrivileges,
   verifyPostgresSchema,

@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import type { AssertionId, EvidenceId, KnowledgeAliasId, KnowledgeNodeId, KnowledgeRelationId } from '@codexia/persistence-contracts';
 import { PersistenceError } from '@codexia/persistence-contracts';
-import { createPostgresPersistence, migratePostgresDatabase } from '@codexia/persistence-postgres';
+import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import { applyKnowledgeMerge } from '@codexia/persistence-postgres/knowledge-merge';
 import { previewNativeKnowledgeMerge, proposeNativeKnowledgeMerge } from './native-knowledge-merge-service.js';
 import { applyNativeChangeSet, approveNativeChangeSet } from './native-knowledge-service.js';
@@ -11,7 +11,7 @@ import { applyNativeChangeSet, approveNativeChangeSet } from './native-knowledge
 const connectionString = process.env.CODEXIA_TEST_DATABASE_URL;
 
 test('native Knowledge merge is one approved transaction with stable receipt and audit', { skip: !connectionString }, async t => {
-  await migratePostgresDatabase(connectionString!);
+  await initializeFreshPostgresSchema(connectionString!);
   const persistence = createPostgresPersistence(connectionString!);
   const directPool = (persistence as unknown as { pool: { query: (text: string) => Promise<unknown> } }).pool;
   const cleanup: Array<() => Promise<unknown>> = [];
@@ -291,7 +291,7 @@ test('native Knowledge merge is one approved transaction with stable receipt and
 test('native merge retries, staleness, rejection, cross-project scope and competing applies fail closed', {
   skip: !connectionString,
 }, async t => {
-  await migratePostgresDatabase(connectionString!);
+  await initializeFreshPostgresSchema(connectionString!);
   const persistence = createPostgresPersistence(connectionString!);
   t.after(() => persistence.close());
   const project = await persistence.transaction(tx => tx.createProject({ title: `merge-fences-${randomUUID()}` }));
@@ -500,7 +500,7 @@ test('native merge retries, staleness, rejection, cross-project scope and compet
 });
 
 test('direct author merge continues to use the shared planner and executor', { skip: !connectionString }, async t => {
-  await migratePostgresDatabase(connectionString!);
+  await initializeFreshPostgresSchema(connectionString!);
   const persistence = createPostgresPersistence(connectionString!);
   t.after(() => persistence.close());
   const project = await persistence.transaction(tx => tx.createProject({ title: `merge-author-${randomUUID()}` }));
@@ -538,7 +538,7 @@ test('direct author merge continues to use the shared planner and executor', { s
 test('merge preview and write-set handle an already existing source-name alias and retired target collisions', {
   skip: !connectionString,
 }, async t => {
-  await migratePostgresDatabase(connectionString!);
+  await initializeFreshPostgresSchema(connectionString!);
   const persistence = createPostgresPersistence(connectionString!);
   t.after(() => persistence.close());
   const project = await persistence.transaction(tx => tx.createProject({ title: 'merge-alias-' + randomUUID() }));

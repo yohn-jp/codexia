@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { performance } from 'node:perf_hooks';
-import { createPostgresPersistence, migratePostgresDatabase } from '../../packages/persistence-postgres/dist/index.js';
+import { createPostgresPersistence, initializeFreshPostgresSchema } from '../../packages/persistence-postgres/dist/index.js';
 import { CoreStore } from '../../packages/core/dist/index.js';
 import { verifyFixture } from './dataset.mjs';
 
@@ -174,7 +174,7 @@ export async function postgresFixture(datasetPath) {
   const poolMax = Number(process.env.CODEXIA_PERF_POOL_MAX ?? 10);
   if (!Number.isInteger(poolMax) || poolMax < 1 || poolMax > 100) throw new Error('CODEXIA_PERF_POOL_MAX must be an integer from 1 to 100');
   const { manifest: profile, bodies } = await verifyFixture(datasetPath);
-  await migratePostgresDatabase(url);
+  await initializeFreshPostgresSchema(url);
   const persistence = createPostgresPersistence({ connectionString: url, max: poolMax });
   try {
     const store = new CoreStore({ persistence });

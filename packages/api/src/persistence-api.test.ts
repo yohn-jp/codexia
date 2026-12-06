@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import type { EvidenceId, KnowledgeNodeId } from '@codexia/persistence-contracts';
-import { createPostgresPersistence, migratePostgresDatabase } from '@codexia/persistence-postgres';
+import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import { handlePersistenceOperation } from './persistence-routes.js';
 
 const connectionString = process.env.CODEXIA_TEST_DATABASE_URL;
@@ -12,7 +12,7 @@ function sha256(value: string): string {
 }
 
 test('assertion creation checks the selected mention beyond the first 500 links', { skip: !connectionString }, async t => {
-  await migratePostgresDatabase(connectionString!);
+  await initializeFreshPostgresSchema(connectionString!);
   const persistence = createPostgresPersistence(connectionString!);
   t.after(() => persistence.close());
   const project = await persistence.transaction(tx => tx.createProject({ title: 'Mention membership' }));

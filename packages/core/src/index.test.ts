@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import type { ChangeOperation, ChangeProposal, SnapshotId } from '@codexia/contracts';
 import { type ChangeSet, PersistenceError, type ProjectId } from '@codexia/persistence-contracts';
-import { createPostgresPersistence, migratePostgresDatabase } from '@codexia/persistence-postgres';
+import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import YAML from 'yaml';
 import { CoreError, CoreStore } from './index.js';
 
@@ -11,7 +11,7 @@ const connectionString = process.env.CODEXIA_TEST_DATABASE_URL;
 if (!connectionString) throw new Error('CODEXIA_TEST_DATABASE_URL is required for Core PostgreSQL integration tests');
 const persistence = createPostgresPersistence(connectionString),
   core = new CoreStore({ persistence });
-before(() => migratePostgresDatabase(connectionString));
+before(() => initializeFreshPostgresSchema(connectionString));
 after(() => persistence.close());
 async function project() {
   return core.createProject({ title: `Core ${randomUUID()}` });

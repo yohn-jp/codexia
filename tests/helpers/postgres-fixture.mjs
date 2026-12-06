@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { CoreStore } from "../../packages/core/dist/index.js";
-import { createPostgresPersistence, migratePostgresDatabase } from "../../packages/persistence-postgres/dist/index.js";
+import { createPostgresPersistence, initializeFreshPostgresSchema } from "../../packages/persistence-postgres/dist/index.js";
 
 /** Real PostgreSQL target; fixtures never create a Git persistence authority. */
 export async function postgresFixture(files = {}, title = "Module acceptance") {
   const connectionString = process.env.CODEXIA_TEST_DATABASE_URL;
   if (!connectionString) throw new Error("CODEXIA_TEST_DATABASE_URL is required for module PostgreSQL acceptance");
-  await migratePostgresDatabase(connectionString);
+  await initializeFreshPostgresSchema(connectionString);
   const persistence = createPostgresPersistence(connectionString);
   const store = new CoreStore({ persistence });
   const project = await store.createProject({ title });

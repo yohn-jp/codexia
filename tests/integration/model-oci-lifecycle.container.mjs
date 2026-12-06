@@ -475,7 +475,7 @@ async function runLifecycle() {
     semantic: async (context) => composition.moduleLoaders.semantic(createObservationGate("semantic", context, undefined, capabilityEvents, valueIds, sharedUseObservation)),
   };
   // The host supplies the PostgreSQL-backed durable Speaker state exactly as the production server does.
-  const {createHostDatabasePool, createPostgresPersistence, migratePostgresDatabase} = await import("@codexia/persistence-postgres");
+  const {createHostDatabasePool, createPostgresPersistence, initializeFreshPostgresSchema} = await import("@codexia/persistence-postgres");
   const {createPostgresSpeakerState} = await import("file:///app/node_modules/@codexia/api/dist/speaker-state-store.js");
   assert.ok(process.env.CODEXIA_DATABASE_URL, "disposable PostgreSQL URL is required");
   const hostDatabase = createHostDatabasePool(process.env.CODEXIA_DATABASE_URL);
@@ -502,7 +502,7 @@ async function runLifecycle() {
   const databaseUrl = process.env.CODEXIA_DATABASE_URL;
   assert.ok(databaseUrl, "disposable PostgreSQL URL is required");
   const { projectTitle, files, nlpSettings } = JSON.parse(await readFile(OUTPUT_DIRECTORY + "/fixture.json", "utf8"));
-  await migratePostgresDatabase(databaseUrl);
+  await initializeFreshPostgresSchema(databaseUrl);
   const persistence = createPostgresPersistence(databaseUrl);
   const store = new CoreStore({ persistence });
   let server, betterAuth;

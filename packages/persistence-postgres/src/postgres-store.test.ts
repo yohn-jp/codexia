@@ -23,7 +23,6 @@ import {
   createPostgresPersistence,
   initializeFreshPostgresSchema,
   inspectFreshPostgresSchema,
-  migratePostgresDatabase,
   packagedSchemaFingerprint,
   verifyPostgresSchema,
 } from './index.js';
@@ -77,8 +76,8 @@ function saveCommand(
 }
 
 before(async () => {
-  await migratePostgresDatabase(connectionString);
-  assert.deepEqual(await migratePostgresDatabase(connectionString), []);
+  await initializeFreshPostgresSchema(connectionString);
+  assert.deepEqual(await initializeFreshPostgresSchema(connectionString), []);
 });
 
 after(async () => {
