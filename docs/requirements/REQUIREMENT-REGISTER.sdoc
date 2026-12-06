@@ -1149,7 +1149,7 @@ MID: 0c54e429ce48db0abde06145b4640017
 UID: OBL-REQ-UI-006-O01
 TITLE: OBL-REQ-UI-006-O01
 DESIGN_REFERENCE: [XState contract](../design/XSTATE-STATE-MACHINE-CONTRACT.sdoc)、[Screen Atlas](../design/SCREEN-STATE-ATLAS.sdoc)
-IMPLEMENTATION_IDENTIFIERS: app/src/application/persistence-save-machine.ts: createPersistenceSaveMachine; app/src/persistence/PersistenceWorkspace.tsx: PersistenceWorkspace
+IMPLEMENTATION_IDENTIFIERS: app/src/application/persistence-save-machine.ts: createPersistenceSaveMachine; app/src/application/persistence-save-machine/actors.ts: createActors; app/src/application/persistence-save-machine/guards.ts: guards; app/src/application/persistence-save-machine/actions.ts: beginManualOperation; app/src/application/persistence-save-machine/predicates.ts: operationToStart; app/src/persistence/PersistenceWorkspace.tsx: PersistenceWorkspace
 TEST_IDS: TEST-UI-006-002
 EXACT_RUN_REFERENCE: NOT_RUN
 COMMENT: Selected existing tests cover described scenarios. Remaining transitions and exact-source evidence are pending.
@@ -1159,6 +1159,14 @@ RELATIONS:
   VALUE: REQ-UI-006
 - TYPE: File
   PATH: app/src/application/persistence-save-machine.ts
+- TYPE: File
+  PATH: app/src/application/persistence-save-machine/actors.ts
+- TYPE: File
+  PATH: app/src/application/persistence-save-machine/guards.ts
+- TYPE: File
+  PATH: app/src/application/persistence-save-machine/actions.ts
+- TYPE: File
+  PATH: app/src/application/persistence-save-machine/predicates.ts
 - TYPE: File
   PATH: app/src/persistence/PersistenceWorkspace.tsx
 
