@@ -26,6 +26,7 @@ test('the host observation entrypoint loads from a clean checkout without eviden
       'scripts/github/repository.mjs',
       'scripts/deployment/preflight/preservation.mjs',
       'scripts/deployment/preflight/evidence-digest.mjs',
+      'scripts/deployment/preflight/edge-failure.mjs',
       'scripts/deployment/engine/host-observation.mjs',
       'scripts/deployment/engine/ansible-process.mjs',
       'packages/api/src/auth-schema.ts',
@@ -217,6 +218,13 @@ test('noncompatible epoch, persistence and auth changes are observed but never a
   changed.host.database.authSchemaSha256 = 'sha256:' + h('6');
   assert.equal(planFromObservations(changed).plan.candidateRoute, 'R0');
   assert.ok(planFromObservations(changed).plan.observation.changeAxes.includes('auth-schema'));
+  // The observer also reports the catalog while the owner needs recovery: an uncertified one is not recoverable (R3).
+  changed.host.database.authState = 'recovery';
+  const recovering = planFromObservations(changed).plan;
+  assert.equal(recovering.observation.state.A, 'incompatible');
+  assert.equal(recovering.candidateRoute, 'R0');
+  changed.host.database.authSchemaSha256 = schema;
+  assert.equal(planFromObservations(changed).plan.candidateRoute, 'R3');
 });
 test('unknown edge, contradictory identity, unverified publication and recovery never authorize changes', () => {
   for (const change of [
@@ -230,11 +238,18 @@ test('unknown edge, contradictory identity, unverified publication and recovery 
         identity: { ...f.candidateBackend.identity, version: '1.0.1' } };
     },
     f => { f.host.transaction = { phase: 'pending' }; },
+    // A different image of the installed source is not a release the ordinary admission accepts, even with a newer version.
+    f => { f.candidateBackend = { ...f.candidateBackend, image: image('9'),
+      identity: { ...f.candidateBackend.identity, version: '1.0.1' } }; },
   ]) {
     const f = fixture();
     change(f);
     assert.equal(planFromObservations(f).plan.route, 'R0');
   }
+  // A transaction record outside the producer's phases is untrusted input: unknown (R0), never a resumable R1.
+  const surprise = fixture();
+  surprise.host.transaction = { phase: 'surprise' };
+  assert.equal(planFromObservations(surprise).plan.candidateRoute, 'R0');
   const stale = fixture();
   stale.host.observedAt = '2026-11-23T23:00:00.000Z';
   assert.throws(() => planFromObservations(stale), /Stale/);

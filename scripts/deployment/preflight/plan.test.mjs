@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { STATES, selectRoute, createDeploymentPlan, assertDeploymentPlanApproval } from './plan.mjs';
+import { STATES, selectRoute, createDeploymentPlan, assertDeploymentPlanApproval, assertDeploymentPlanBinding } from './plan.mjs';
 
 const ready = { M: 'ready', H: 'ready', D: 'compatible', A: 'ready', B: 'compatible', F: 'compatible', T: 'none' };
 const select = (state, intent = 'update', admission = 'allowed') => selectRoute({ ...ready, ...state }, intent, admission);
@@ -182,4 +182,22 @@ test('approval is bound to the exact plan and fresh post-queue observation', () 
     mutate(value);
     assert.throws(() => assertDeploymentPlanApproval(value));
   }
+});
+
+test('binding never judges evidence age: a mutation start needs a fresh current observation and an open window', () => {
+  const input = baseline();
+  const result = createDeploymentPlan(input);
+  const approval = { planSha256: result.planSha256, grants: ['first-install', 'database-use', 'publication'] };
+  const { notBefore, notAfter } = result.plan.window;
+  const at = ms => new Date(ms);
+  const bind = now => assertDeploymentPlanBinding({ ...structuredClone(result), approval, now });
+  assert.equal(bind(at(Date.parse(notBefore))), result.planSha256);
+  assert.equal(bind(at(Date.parse(notAfter))), result.planSha256);
+  assert.throws(() => bind(at(Date.parse(notBefore) - 1)), /Outside approved/);
+  assert.throws(() => bind(at(Date.parse(notAfter) + 1)), /Outside approved/);
+  // Binding alone accepts a plan whose evidence is long expired; approval rejects the stale current observation.
+  const lateNow = at(Date.parse(notAfter));
+  assert.throws(() => assertDeploymentPlanApproval({ ...structuredClone(result), approval, current: structuredClone(input), now: lateNow }), /Stale/);
+  // The retired unbounded recovery override no longer exists.
+  assert.throws(() => assertDeploymentPlanBinding({ ...structuredClone(result), approval, now: at(Date.parse(notAfter) + 86_400_000), recover: true }), /Outside approved/);
 });

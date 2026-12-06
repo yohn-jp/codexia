@@ -329,7 +329,20 @@ test('lifecycle observation preserves legacy backend identity and does not infer
   assert.equal(observed.frontendState, 'unknown');
   assert.equal(observed.backend.apiEpoch, 1);
   assert.equal(observed.backend.standaloneOAuth, false);
+  assert.deepEqual(observed.probeFailures, { frontend: 'edge-access-denied' });
+  assert.ok(!JSON.stringify(observed).includes('identity-secret'), 'a failed probe never reveals the credential');
   assert.deepEqual(writes, []);
+});
+
+test('a failed backend probe is unknown evidence with a fixed class, never an absent or running backend', async () => {
+  const { client, state, writes } = fixture();
+  state.backendAbsent = true;
+  const observed = await client.observeLifecycle({ backendExpected: true });
+  assert.equal(observed.backend, null);
+  assert.deepEqual(observed.probeFailures, { backend: 'edge-upstream-error' });
+  assert.deepEqual(writes, []);
+  const healthy = fixture();
+  assert.equal((await healthy.client.observeLifecycle({ backendExpected: true })).probeFailures, undefined);
 });
 
 // Execute the same R5 publication controller and Cloudflare adapter used by the

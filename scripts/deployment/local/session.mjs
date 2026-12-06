@@ -9,9 +9,8 @@ import { describeApprovals, describeBlockers, describeImports, describePlanResou
 import { verifyOwnerRecipient } from './owner-recipient.mjs';
 import { runTask, showLines, showNote } from './ui-helpers.mjs';
 
-/** What an operator approves: the plan without its volatile timestamps, so a digest shown by `plan` still matches the later run. */
-export const stablePlanDigest = plan => digestEvidence({ ...plan, window: plan.window ? { ...plan.window, id: null, notBefore: null, notAfter: null } : null,
-  observation: { ...plan.observation, observedAt: null } });
+/** What an operator approves: the plan without its observation time. The approval window is part of it, so an approval never outlives or silently renews its window. */
+export const stablePlanDigest = plan => digestEvidence({ ...plan, observation: { ...plan.observation, observedAt: null } });
 
 /**
  * The guided Local Bootstrap session. It owns only the operator-facing control flow: environment check, verified
@@ -115,11 +114,31 @@ function currentPlan({ deps, release, observed, intent, window, createPlan }) {
 /** `install` until a Backend runs; an update afterwards. Recovery, adoption and restore are not routes of this entry point. */
 const intentOf = observed => (observed.host?.backend?.state === 'running' ? 'update' : 'install');
 
-function windowFor(route, clock, minutes) {
+const WINDOW_FILE = 'r6-approval-window.json';
+const isoTime = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
+
+/**
+ * The R6 window is issued once and reused until it expires, so a digest the operator approved stays bound to that exact
+ * window. An expired or unreadable record is never extended: a new window gives a new digest and the old approval no longer matches.
+ * Only `run` persists it; `plan` and other read-only commands never write.
+ */
+function windowFor(route, deps, { persist }) {
   if (route !== 'R6') return null;
-  const now = clock();
-  return { id: `local-${now.toISOString().slice(0, 19).replace(/[:T-]/gu, '')}`,
-    notBefore: now.toISOString(), notAfter: new Date(now.getTime() + minutes * 60_000).toISOString() };
+  const now = deps.clock();
+  const file = deps.stateDirectory ? path.join(deps.stateDirectory, WINDOW_FILE) : null;
+  try {
+    const kept = file ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
+    if (kept && Object.keys(kept).sort().join() === 'id,notAfter,notBefore' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/u.test(kept.id) &&
+        isoTime(kept.notBefore) && isoTime(kept.notAfter) && Date.parse(kept.notBefore) <= now.getTime() &&
+        now.getTime() <= Date.parse(kept.notAfter) && Date.parse(kept.notBefore) < Date.parse(kept.notAfter)) return kept;
+  } catch { /* absent or unreadable: issue a new window */ }
+  const issued = { id: `local-${now.toISOString().slice(0, 19).replace(/[:T-]/gu, '')}`,
+    notBefore: now.toISOString(), notAfter: new Date(now.getTime() + (deps.windowMinutes ?? 60) * 60_000).toISOString() };
+  if (persist && file) {
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify(issued) + '\n', { mode: 0o600 });
+    fs.renameSync(`${file}.tmp`, file);
+  }
+  return issued;
 }
 
 function engineRequest({ route, plan, planSha256, release, observed, intent, window, deps, flags, ownerRecipient }) {
@@ -351,11 +370,19 @@ export async function runLocalBootstrap({ command, deps }) {
         running(deps);
         const observed = await runTask(ui, 'VM・Cloudflare・公開経路を観測', update => withProgress(deps, update, () => deps.observeWorld()));
         const intent = intentOf(observed);
+        const probeFailures = observed.edge?.probeFailures;
+        if (probeFailures) {
+          // A failed identity probe stays unknown (never absence); only its fixed class reaches the diagnostics.
+          const classes = Object.entries(probeFailures).map(([component, kind]) => `${component}=${kind}`).join(' ');
+          diagnostics?.record({ id: 'edge.probe', stage: 'observation', status: 'UNKNOWN', reason: 'EDGE_PROBE_FAILED', detail: classes,
+            expected: '公開経路の identity probe が成立する', observed: classes,
+            impact: '該当する Backend / Frontend は不明として扱い、変更しない', next: '公開経路・Access 資格・配備済み identity を確認し、実観測から再実行する（状態は変更していない）' });
+        }
         const first = currentPlan({ deps, release, observed, intent, window: null, createPlan: deps.createPlan });
         // The window is what unblocks R6, so it follows the candidate route: a plan blocked only by its missing window
         // would otherwise be R0 and no window would ever be created.
         const route = first.plan.blockers.every(code => ['approval-required', 'missing-or-expired-window'].includes(code)) ? first.plan.candidateRoute : routeOf(first.plan);
-        const window = windowFor(route, deps.clock, deps.windowMinutes ?? 60);
+        const window = windowFor(route, deps, { persist: command === 'run' });
         const { plan, planSha256 } = window ? currentPlan({ deps, release, observed, intent, window, createPlan: deps.createPlan }) : first;
         const planRoute = routeOf(plan);
         const shapeId = shapeKey(plan);
@@ -438,7 +465,10 @@ export async function runLocalBootstrap({ command, deps }) {
           const result = await runTask(ui, `${shape.label}（実行後に結果を観測して確認）`, update => withProgress(deps, update, () => deps.engine.runDeployment({ request, ports: deps.ports, clock: deps.clock })));
           const status = reportVerdict(ui, result, diagnostics);
           if (status !== EXIT.OK) return status;
-          if (planRoute === 'R6') diagnostics?.setActivation('ACTIVE');
+          if (planRoute === 'R6') {
+            diagnostics?.setActivation('ACTIVE');
+            if (deps.stateDirectory) fs.rmSync(path.join(deps.stateDirectory, WINDOW_FILE), { force: true });
+          }
           completedStages.push(planRoute === 'R4' ? 'host-config' : shapeId);
         }
         if (planRoute === 'R4') {
