@@ -82,3 +82,21 @@ jobs:
           [[ "$result" == 78 ]]
           grep -Fq 'remote daemons refused' "$RUNNER_TEMP/validation-remote-denied.log"
           [[ -s "$state/runtime.env" ]]
+
+  host-capability:
+    name: Validate provisioned Ubuntu 26.04 host capabilities
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Exercise real rootless host and PostgreSQL 17 readiness
+        shell: bash
+        run: |
+          set -euo pipefail
+          export CODEXIA_CLOUD_STATE_DIR="$RUNNER_TEMP/codexia-cloud-host"
+          mkdir -p "$CODEXIA_CLOUD_STATE_DIR"
+          trap 'if [[ -f "$CODEXIA_CLOUD_STATE_DIR/runtime.env" ]]; then docker compose --project-name codexia-cloud-test --project-directory "$CODEXIA_CLOUD_STATE_DIR" --env-file "$CODEXIA_CLOUD_STATE_DIR/runtime.env" -f "$GITHUB_WORKSPACE/scripts/dev/compose.yaml" down --volumes >/dev/null 2>&1 || true; fi' EXIT
+          bash -n scripts/dev/prepare-validation.sh
+          bash scripts/dev/prepare-validation.sh
