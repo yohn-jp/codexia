@@ -1,7 +1,7 @@
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createRequire } from 'node:module';
 
 const fixtureRoot = resolve(fileURLToPath(new URL('../../..', import.meta.url)));
 // The host renders real app modules whose theme is authored with vanilla-extract, so the fixture needs the app's build plugin.
@@ -32,7 +32,7 @@ export default {
         return null;
       },
       configureServer(server) {
-        server.middlewares.use((request, response, next) => {
+        server.middlewares.use((request, _response, next) => {
           if (request.url?.startsWith('/api/lifecycle-held')) return;
           next();
         });

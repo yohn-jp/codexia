@@ -319,7 +319,9 @@ async function startFixture(): Promise<void> {
     await seedLegacyProposal();
     await syncJournalRecords();
   }
-  createRoot(document.getElementById('root')!).render(<HostFixture />);
+  const mountPoint = document.getElementById('root');
+  if (!mountPoint) throw new Error('The host fixture page has no #root element.');
+  createRoot(mountPoint).render(<HostFixture />);
 }
 
 void startFixture();
