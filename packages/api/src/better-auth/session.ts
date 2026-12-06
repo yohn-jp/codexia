@@ -1,0 +1,123 @@
+import { verifyOAuthQueryParams } from '@better-auth/oauth-provider';
+import { parseCookies } from 'better-auth/cookies';
+import { isOwnerSessionFresh } from '../owner-security.js';
+import { SUPPORTED_OAUTH_SCOPES } from './oauth-provider.js';
+
+export interface OAuthConsentContext {
+  readonly client: { readonly name: string };
+  readonly requestedScopes: readonly string[];
+  /** Redirect URI from the authorization query verified with the server's signing key. */
+  readonly redirectUri: string;
+}
+
+export type OwnerSessionCheck = { readonly status: 200; readonly ownerId: string } | { readonly status: 401 | 403 };
+
+interface SessionAuth {
+  readonly api: {
+    getSession(input: { headers: Headers; query?: { disableCookieCache?: boolean; disableRefresh?: boolean } }): Promise<{
+      session: { createdAt: Date | string | number };
+      user: { id: string };
+    } | null>;
+    getOAuthClientPublicPrelogin(input: { headers: Headers; body: { client_id: string; oauth_query: string } }): Promise<{
+      client_name?: string | null;
+    }>;
+    getOAuthClient(input: { headers: Headers; query: { client_id: string } }): Promise<{ scope?: string | null }>;
+  };
+  readonly $context: Promise<{
+    readonly authCookies: { readonly sessionToken: { readonly name: string } };
+    readonly adapter: {
+      findMany<T>(args: { model: string; where?: { field: string; value: unknown }[] }): Promise<T[]>;
+    };
+  }>;
+}
+
+function signedQueryParam(params: URLSearchParams, name: string): string {
+  const values = params.getAll(name);
+  if (values.length !== 1 || !values[0]) throw new Error(`OAuth consent request has invalid ${name}`);
+  return values[0];
+}
+
+/** Owner session reads and the consent preflight. Callers decide which response fields to expose. */
+export function createSessionOperations(
+  auth: SessionAuth,
+  options: { readonly ownerSubject: string | undefined; readonly origin: string; readonly authSecret: string; readonly audience: string },
+) {
+  const { ownerSubject, origin, authSecret, audience } = options;
+  return {
+    async listOwnerOAuthConsents(headers: Headers) {
+      if (headers.has('authorization') || !headers.has('cookie')) return { status: 401 } as const;
+      const session = await auth.api.getSession({ headers });
+      if (!session) return { status: 401 } as const;
+      if (!ownerSubject || session.user.id !== ownerSubject) return { status: 403 } as const;
+      const context = await auth.$context;
+      const consents = await context.adapter.findMany<{
+        id: string;
+        clientId: string;
+        scopes: string[];
+        createdAt?: Date;
+        updatedAt?: Date;
+      }>({ model: 'oauthConsent', where: [{ field: 'userId', value: session.user.id }] });
+      return {
+        status: 200,
+        consents: consents.map(({ id, clientId, scopes, createdAt, updatedAt }) => ({ id, clientId, scopes, createdAt, updatedAt })),
+      } as const;
+    },
+    async hasSessionCookie(cookie: string): Promise<boolean> {
+      const context = await auth.$context;
+      return parseCookies(cookie).has(context.authCookies.sessionToken.name);
+    },
+    /** Confirms only the configured owner session. The caller decides which response fields to expose. */
+    async checkOwnerSession(headers: Headers, policy?: { write: boolean; fresh: boolean }): Promise<OwnerSessionCheck> {
+      const requestOrigin = headers.get('origin');
+      const fetchSite = headers.get('sec-fetch-site');
+      if (
+        headers.has('authorization') ||
+        ((!policy || policy.write || requestOrigin !== null) && requestOrigin !== origin) ||
+        (policy && fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none')
+      ) {
+        return { status: 403 };
+      }
+      if (!headers.has('cookie')) return { status: 401 };
+      const session = await auth.api.getSession({
+        headers,
+        query: { disableCookieCache: true, disableRefresh: true },
+      });
+      if (!session) return { status: 401 };
+      if (!ownerSubject || session.user.id !== ownerSubject || (policy?.fresh && !isOwnerSessionFresh(session.session.createdAt)))
+        return { status: 403 };
+      return { status: 200, ownerId: session.user.id };
+    },
+    async getConsentContext(headers: Headers, oauthQuery: string): Promise<OAuthConsentContext> {
+      const session = await auth.api.getSession({ headers });
+      if (!session) throw new Error('An active Codexia login is required to consent');
+      if (!(await verifyOAuthQueryParams(oauthQuery, authSecret))) throw new Error('OAuth consent request signature is invalid or expired');
+      const params = new URLSearchParams(oauthQuery);
+      const clientId = signedQueryParam(params, 'client_id');
+      const redirectUri = signedQueryParam(params, 'redirect_uri');
+      const scope = signedQueryParam(params, 'scope');
+      const requestedScopes = [...new Set(scope.split(/\s+/u).filter(Boolean))];
+      const resourceValues = params.getAll('resource');
+      if (resourceValues.length !== 1 || resourceValues[0] !== audience)
+        throw new Error('OAuth consent request does not target the configured API resource');
+      if (requestedScopes.some(value => !(SUPPORTED_OAUTH_SCOPES as readonly string[]).includes(value)))
+        throw new Error('OAuth consent request includes an unsupported scope');
+      const publicClient = await auth.api.getOAuthClientPublicPrelogin({ headers, body: { client_id: clientId, oauth_query: oauthQuery } });
+      const registeredClient = await auth.api.getOAuthClient({ headers, query: { client_id: clientId } });
+      const clientScopes = new Set((registeredClient.scope ?? '').split(/\s+/u).filter(Boolean));
+      if (!requestedScopes.every(value => clientScopes.has(value)))
+        throw new Error('OAuth consent request exceeds the registered client scope');
+      const context = await auth.$context;
+      const linkedResources = await context.adapter.findMany({
+        model: 'oauthClientResource',
+        where: [{ field: 'clientId', value: clientId }],
+      });
+      if (
+        !linkedResources.some(
+          resource => typeof resource === 'object' && resource !== null && 'resourceId' in resource && resource.resourceId === audience,
+        )
+      )
+        throw new Error('OAuth client is not linked to the requested API resource');
+      return { client: { name: publicClient.client_name ?? 'Unknown client' }, requestedScopes, redirectUri };
+    },
+  };
+}

@@ -226,7 +226,7 @@ function currentIncludes(key) {
 }
 
 test('the Codexia Better Auth plugin endpoint is admitted as an application adapter', () => {
-  const source = readFileSync(path.resolve(repositoryRoot, 'packages', 'api', 'src', 'better-auth.ts'), 'utf8');
+  const source = readFileSync(path.resolve(repositoryRoot, 'packages', 'api', 'src', 'better-auth', 'auth-plugins.ts'), 'utf8');
   assert.match(source, /id:\s*["']codexia-auth-methods["']/u);
   assert.match(source, /authMethods:\s*createAuthEndpoint\(["']\/codexia\/auth-methods["'],\s*\{\s*method:\s*["']GET["']/u);
   const key = 'GET /api/auth/codexia/auth-methods';

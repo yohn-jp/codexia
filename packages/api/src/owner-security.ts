@@ -56,8 +56,9 @@ function reject(status: 'UNAUTHORIZED' | 'FORBIDDEN' | 'NOT_FOUND' | 'CONFLICT',
   throw new APIError(status, { code, message: code }, NO_STORE);
 }
 
-function isFresh(createdAt: Date): boolean {
-  const age = Date.now() - new Date(createdAt).getTime();
+/** The single owner re-authentication window. A future-dated session is never fresh. */
+export function isOwnerSessionFresh(createdAt: Date | string | number, now = Date.now()): boolean {
+  const age = now - new Date(createdAt).getTime();
   return age >= 0 && age < OWNER_FRESH_AGE_MS;
 }
 
@@ -94,7 +95,7 @@ async function requireOwner(ctx: GenericEndpointContext, options: OwnerSecurityP
   const result = await getAuthoritativeSessionFromCtx(ctx);
   if (!result) reject('UNAUTHORIZED', 'OWNER_SECURITY_SESSION_REQUIRED');
   if (result.user.id !== options.ownerId) reject('FORBIDDEN', 'OWNER_SECURITY_OWNER_REQUIRED');
-  if (fresh && !isFresh(result.session.createdAt)) reject('FORBIDDEN', 'OWNER_SECURITY_REAUTH_REQUIRED');
+  if (fresh && !isOwnerSessionFresh(result.session.createdAt)) reject('FORBIDDEN', 'OWNER_SECURITY_REAUTH_REQUIRED');
   return result;
 }
 

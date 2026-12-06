@@ -203,6 +203,7 @@ test('[TEST-QUAL-001-001] disposable app lifecycle admits only deployment-releva
     'packages/api/src/server.ts',
     'packages/api/src/server/lifecycle.ts',
     'packages/api/src/better-auth.ts',
+    'packages/api/src/better-auth/passkey.ts',
     'packages/api/src/oauth-owner.ts',
     'packages/api/src/owner-security.ts',
     'packages/api/src/auth/authorize.ts',
@@ -399,6 +400,7 @@ test('Verify selects HTTP contract source comparison when any owning route sourc
     ['packages/api/src/persistence-routes.ts', 'unit-api'],
     ['packages/api/src/owner-setup.ts', 'unit-api'],
     ['packages/api/src/better-auth.ts', 'unit-api'],
+    ['packages/api/src/better-auth/passkey.ts', 'unit-api'],
     ['modules/mcp/src/http.ts', 'unit-mcp'],
     ['modules/publishing/src/http.ts', 'unit-publishing'],
   ];
