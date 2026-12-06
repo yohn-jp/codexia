@@ -12,6 +12,7 @@ import { authSchemaFingerprint, CODEXIA_AUTH_SCHEMA, verifyAuthSchema } from '..
 import { migrateBetterAuth, readBetterAuthMigrationConfig } from '../../../../packages/api/dist/migrate-auth.js';
 import { assertCatalogMatches, buildSourceIdentity, parseTapOutput } from '../../../../scripts/postgres-contract/contract-runner.mjs';
 import {
+  assertPostgresSchemaConverged,
   initializeFreshPostgresSchema,
   packagedSchemaFingerprint,
   reconcilePostgresPrivileges,
@@ -326,6 +327,8 @@ async function assertDriftDetected({ adminPool, port, postgresPassword, applicat
       await pool.query('ALTER TABLE public.project ADD COLUMN unreviewed_contract_drift text');
       const changed = await catalog(pool);
       assert.throws(() => assertCatalogMatches(expected, changed), /pg_catalog differs/u);
+      // The release binding still matches, so only the physical pgschema diff detects this drift.
+      await assert.rejects(assertPostgresSchemaConverged(sourceUrl(name)), /Physical schema drift detected in public/u);
     } finally {
       await pool.end();
       await adminPool.query(`DROP DATABASE ${name}`);
@@ -685,6 +688,7 @@ async function main() {
     await reconcilePostgresPrivileges(administratorUrl, { ownerRole: 'codexia_owner', applicationRole: 'codexia' });
     const migrationFingerprint = await verifyPostgresSchema(applicationUrl);
     assert.equal(migrationFingerprint, await packagedSchemaFingerprint());
+    assert.equal(await assertPostgresSchemaConverged(administratorUrl), migrationFingerprint, 'initialized schemas replan to zero');
     await databaseAdminPool.query('CREATE SCHEMA codexia_auth AUTHORIZATION codexia_auth_runtime');
     await adminPool.query('ALTER ROLE codexia_auth_runtime IN DATABASE codexia SET search_path TO codexia_auth');
 
