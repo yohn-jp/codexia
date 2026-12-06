@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'scripts/dev/setup.sh'
+      - 'scripts/dev/prepare-validation.sh'
+      - 'scripts/dev/cloud-db.sh'
+      - 'scripts/dev/compose.yaml'
       - 'scripts/dev/exec.sh'
       - 'scripts/dev/setup.test.mjs'
       - 'scripts/dev/hooks/**'
@@ -38,6 +41,7 @@ jobs:
           mkdir -p "$HOME"
           export CLAUDE_ENV_FILE="$RUNNER_TEMP/claude-env"
           bash -n scripts/dev/setup.sh
+          bash -n scripts/dev/prepare-validation.sh
           bash -n scripts/dev/exec.sh
           node --test scripts/dev/setup.test.mjs
           time bash scripts/dev/setup.sh
@@ -49,3 +53,53 @@ jobs:
           time bash scripts/dev/setup.sh --persist-shell
           bash -c 'source "$HOME/.bashrc"; node --version; pnpm --version; pnpm exec tsc --version; rtk --version; rtk git status; rtk gain'
           git diff --exit-code -- package.json pnpm-lock.yaml pnpm-workspace.yaml
+      - name: Verify real disposable PostgreSQL 17 and unsupported deployment host
+        shell: bash
+        run: |
+          set -euo pipefail
+          export CODEXIA_CLOUD_STATE_DIR="$RUNNER_TEMP/cloud-validation-db"
+          mkdir -p "$CODEXIA_CLOUD_STATE_DIR"
+          state="$CODEXIA_CLOUD_STATE_DIR"
+          cleanup() {
+            if [[ -s "$state/runtime.env" ]]; then
+              docker compose --project-name codexia-cloud-test --project-directory "$state" \
+                --env-file "$state/runtime.env" -f "$GITHUB_WORKSPACE/scripts/dev/compose.yaml" \
+                down --volumes >/dev/null 2>&1 || true
+            fi
+          }
+          trap cleanup EXIT
+          for iteration in cold warm; do
+            result=0
+            bash scripts/dev/prepare-validation.sh >"$RUNNER_TEMP/validation-$iteration.log" 2>&1 || result=$?
+            cat "$RUNNER_TEMP/validation-$iteration.log"
+            [[ "$result" == 78 ]]
+            grep -Fxq 'CODEXIA_VALIDATION_DATABASE_READY PostgreSQL=17' "$RUNNER_TEMP/validation-$iteration.log"
+            grep -Fq 'CODEXIA_VALIDATION_BLOCKED deployment:' "$RUNNER_TEMP/validation-$iteration.log"
+          done
+          result=0
+          DOCKER_HOST=tcp://127.0.0.1:2375 bash scripts/dev/prepare-validation.sh \
+            >"$RUNNER_TEMP/validation-remote-denied.log" 2>&1 || result=$?
+          [[ "$result" == 78 ]]
+          grep -Fq 'remote daemons refused' "$RUNNER_TEMP/validation-remote-denied.log"
+          [[ -s "$state/runtime.env" ]]
+
+  host-capability:
+    name: Validate provisioned Ubuntu 26.04 host capabilities
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Exercise real rootless host and PostgreSQL 17 readiness
+        shell: bash
+        run: |
+          set -euo pipefail
+          export CODEXIA_CLOUD_STATE_DIR="$RUNNER_TEMP/codexia-cloud-host"
+          mkdir -p "$CODEXIA_CLOUD_STATE_DIR"
+          trap 'if [[ -f "$CODEXIA_CLOUD_STATE_DIR/runtime.env" ]]; then docker compose --project-name codexia-cloud-test --project-directory "$CODEXIA_CLOUD_STATE_DIR" --env-file "$CODEXIA_CLOUD_STATE_DIR/runtime.env" -f "$GITHUB_WORKSPACE/scripts/dev/compose.yaml" down --volumes >/dev/null 2>&1 || true; fi' EXIT
+          bash -n scripts/dev/prepare-validation.sh
+          mkdir -p "$HOME/.local/share/codexia-dev"
+          printf 'export CODEXIA_SETUP_SMOKE=1\n' > "$HOME/.local/share/codexia-dev/env.sh"
+          bash scripts/dev/prepare-validation.sh
+          bash -c 'source "$HOME/.local/share/codexia-dev/env.sh"; [[ "$CODEXIA_SETUP_SMOKE" == 1 ]]; [[ -S "$XDG_RUNTIME_DIR/bus" ]]; systemctl --user is-active default.target; podman info --format "{{.Host.Security.Rootless}}" | grep -qx true; ansible-playbook --version'

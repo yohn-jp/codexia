@@ -206,4 +206,11 @@ if [[ -n "${CLAUDE_ENV_FILE:-}" ]]; then
   line='source "$HOME/.local/share/codexia-dev/env.sh"'
   grep -Fxq "$line" "$CLAUDE_ENV_FILE" 2>/dev/null || printf '%s\n' "$line" >>"$CLAUDE_ENV_FILE"
 fi
+# Cloud setup and SessionStart share one entry point; do not repeat host provisioning in CI.
+# The toolchain remains usable when the cloud provider cannot supply a deployment host.
+if [[ "${GITHUB_ACTIONS:-}" != true && ( "$persist" == --persist-shell || "${CLAUDE_CODE_REMOTE:-}" == true ) ]]; then
+  if ! bash scripts/dev/prepare-validation.sh; then
+    echo 'CODEXIA_VALIDATION_BLOCKED: full validation environment is not ready; do not report deployment acceptance' >&2
+  fi
+fi
 printf 'CODEXIA_DEV_READY Node=%s pnpm=%s RTK=%s Gitleaks=%s elapsed=%ss\n' "$(node --version)" "$(pnpm --version)" "$rtk_status" "$gitleaks_version" "$((SECONDS-started))"
