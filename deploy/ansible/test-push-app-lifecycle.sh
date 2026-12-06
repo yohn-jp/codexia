@@ -755,7 +755,7 @@ if (process.env.CODEXIA_FIXTURE_KILL_AFTER_PUBLIC === '1') {
     '  esac',
     'fi',
     'exit "$status"',
-  ].join('\\n') + '\\n');
+  ].join('\n') + '\n');
   chmodSync(binary, 0o755);
 }
 MUTATE
@@ -935,7 +935,61 @@ SQL
   [[ "$(app_database_query <<<"SELECT obj_description('public'::regnamespace, 'pg_namespace')")" == "codexia-schema:$(jq -r .target <<<"$residual")" ]]
   [[ "$(app_database_query <<<"SELECT value FROM codexia_lifecycle.sentinel WHERE id = 1")" == preserved ]]
   [[ "$(rootless jq -r .image "$state_dir/deployed-release.json")" == "$resumed_image" ]]
-  set_state schema_change_held_resume PASS 'a partial apply was held, only the residual diff was re-planned and re-approved, the stale approval was refused and the same journal converged and published'
+  # 6. Terminate the actual OCI schema apply process with SIGKILL after native pgschema commits public,
+  # but before it starts the second schema. No synthetic SQL/drop/comment manipulation creates this state.
+  local killed_image killed_plan killed_residual killed_vars killed_journal_from killed_backup_run
+  killed_image=$(build_schema_candidate schema-interrupted schema-resumed "$resumed_image" lifecycle_schema_probe_c lifecycle_history_probe_c)
+  killed_plan=$(plan_schema_change "$killed_image" "$resumed_image")
+  jq -e '.steps >= 2' <<<"$killed_plan" >/dev/null
+  killed_vars="$tmp/schema-vars-interrupted.yml"
+  schema_change_vars "$killed_plan" > "$killed_vars"
+  if run_deploy schema-interrupted false '' deploy-schema-real-sigkill "$killed_vars"; then
+    echo 'SIGKILL test unexpectedly completed the schema transaction' >&2
+    return 1
+  fi
+  grep -Fq 'Approved schema maintenance failed' "$tmp/deploy-schema-real-sigkill.log"
+  [[ "$(app_database_query <<<"SELECT to_regclass('public.lifecycle_schema_probe_c') IS NOT NULL")" == t ]]
+  [[ "$(app_database_query <<<"SELECT to_regclass('codexia_job_history.lifecycle_history_probe_c') IS NULL")" == t ]]
+  [[ "$(app_database_query <<<"SELECT obj_description('public'::regnamespace, 'pg_namespace') IS NULL")" == t ]]
+  [[ "$(rootless jq -r .phase "$state_dir/deploy-transaction.json")" == pending ]]
+  [[ "$(rootless sudo -n /usr/local/sbin/codexia-api-gate status)" == closed ]]
+  if rootless_systemctl is-active --quiet codexia-api.service; then
+    echo 'SIGKILL left a running writer on a partially applied schema' >&2
+    return 1
+  fi
+
+  # A stale approval must not repair or publish a partially applied database.
+  killed_journal_from=$(rootless jq -r '.schemaChange.from' "$state_dir/deploy-transaction.json")
+  killed_backup_run=$(rootless jq -r .backupRunId "$state_dir/deploy-transaction.json")
+  killed_residual=$(plan_schema_change "$killed_image" "$resumed_image")
+  jq -e --arg from "$killed_journal_from" '.steps > 0 and .from == $from' <<<"$killed_residual" >/dev/null
+  [[ "$(jq -r .digest <<<"$killed_residual")" != "$(jq -r .digest <<<"$killed_plan")" ]]
+  {
+    schema_change_vars "$killed_plan"
+    printf 'codexia_expected_held_schema_change: {from: "%s", target: "%s", prior: "%s", backupRunId: "%s"}\n' \
+      "$killed_journal_from" "$(jq -r .target <<<"$killed_residual")" "$resumed_image" "$killed_backup_run"
+  } > "$tmp/schema-vars-interrupted-stale.yml"
+  if run_deploy schema-interrupted false '' deploy-schema-interrupted-stale "$tmp/schema-vars-interrupted-stale.yml"; then
+    echo 'An interrupted schema update resumed under stale approval' >&2
+    return 1
+  fi
+  [[ "$(rootless sudo -n /usr/local/sbin/codexia-api-gate status)" == closed ]]
+  rootless test -e "$state_dir/deploy-transaction.json"
+  [[ "$(app_database_query <<<"SELECT to_regclass('codexia_job_history.lifecycle_history_probe_c') IS NULL")" == t ]]
+
+  {
+    schema_change_vars "$killed_residual"
+    printf 'codexia_expected_held_schema_change: {from: "%s", target: "%s", prior: "%s", backupRunId: "%s"}\n' \
+      "$killed_journal_from" "$(jq -r .target <<<"$killed_residual")" "$resumed_image" "$killed_backup_run"
+  } > "$tmp/schema-vars-interrupted-resume.yml"
+  run_deploy schema-interrupted false '' deploy-schema-interrupted-resumed "$tmp/schema-vars-interrupted-resume.yml"
+  rootless test ! -e "$state_dir/deploy-transaction.json"
+  [[ "$(rootless_podman inspect --format '{{.State.Health.Status}} {{.ImageName}}' codexia-api)" == "healthy $killed_image" ]]
+  [[ "$(rootless sudo -n /usr/local/sbin/codexia-api-gate status)" == open ]]
+  [[ "$(app_database_query <<<"SELECT to_regclass('public.lifecycle_schema_probe_c') IS NOT NULL AND to_regclass('codexia_job_history.lifecycle_history_probe_c') IS NOT NULL")" == t ]]
+  [[ "$(app_database_query <<<"SELECT obj_description('public'::regnamespace, 'pg_namespace')")" == "codexia-schema:$(jq -r .target <<<"$killed_residual")" ]]
+  [[ "$(app_database_query <<<"SELECT value FROM codexia_lifecycle.sentinel WHERE id = 1")" == preserved ]]
+  set_state schema_change_held_resume PASS 'a partial native apply was SIGKILLed and left the real journal/backup, stale resumption refused, and reapproved residual native apply safely published'
 }
 seed_database_sentinel() {
   rootless_podman exec -i codexia-db sh -ec 'export PGPASSWORD="$(cat /run/secrets/admin-password)"; exec psql -X -q -v ON_ERROR_STOP=1 -U codexia_admin -d codexia' <<'SENTINEL_SQL'
