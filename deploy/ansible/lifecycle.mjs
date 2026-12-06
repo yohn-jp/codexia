@@ -691,7 +691,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   if (hadUnit && !held) snapshot(active, path.join(state,'rollback-api.container'));
   if (releasePresent && !held) snapshot(release, path.join(state,'rollback-release.json'));
   const activationHold = Boolean(approval);
-  durableWrite(intent, held ? {
+  const journal = held ? {
     // The journal, prior snapshot and backup run of the interrupted transaction stay; only the approved residual plan changes.
     ...held.raw,
     schemaChange: {planDigest: cfg.schemaChange.planDigest, from: held.from, target: held.target, image: cfg.image},
@@ -706,8 +706,9 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
       recoveryOperationId: cfg.recoveryActivation.operationId,
       recoveryEvidenceSha256: cfg.recoveryActivation.evidenceSha256,
     }),
-  });
-  fsyncDirectory(state);
+  };
+  if (held) commitJSON(intent, journal);
+  else { durableWrite(intent, journal); fsyncDirectory(state); }
   if (hadUnit && !held) {
     const start = await command(backupControl, ['deploy-start',s.backupPendingId,cfg.priorSourceSha,
       currentImage.split('@').at(-1),cfg.sourceSha,cfg.image.split('@').at(-1)], { inheritLock: true });
