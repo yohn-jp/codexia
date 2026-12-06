@@ -117,6 +117,7 @@ STATEMENT: >>>
 | ターミナルCLIの対話・表示 | [`@clack/prompts`](https://github.com/bombshell-dev/clack) `1.9.0` | ローカルBootstrapの候補選択、変更確認、工程・Device Flow表示 | MIT。Node.js `>=20.12.0`。入出力と描画のみを担い、認可・digest拘束・状態遷移・秘密管理には関与させない。既定No、取消時は既存中断契約へ接続し、TTY/PTYの端末復元を検証 |
 | 開発エージェントのCLI出力削減 | [RTK OSS](https://github.com/rtk-ai/rtk) `1.3.0` | クラウド共通開発setup専用・Apache-2.0 | 公式安定版と配布checksumを固定し、原文取得・通常コマンドを維持する。更新時はcold/warm・別shell・失敗時の継続を検証する |
 | 信頼境界を越えるZIP読取 | [`@zip.js/zip.js`](https://gildas-lormeau.github.io/zip.js/) `2.25.1` | `scripts/ci/evidence/download-artifacts.mjs`の独自ZIP構文解析を置換する対象 | CIはNode.js 24系。厳格モード、ストリーミング出力・容量上限、パス／リンク検査が必須 |
+| PRの参考Node行coverage生成 | [`c8`](https://github.com/bcoe/c8) `12.0.0` | `scripts/ci/repowise-coverage`の独立した任意reporter専用 | ISC。Node.js V8実行記録からLCOV line recordを生成する。Verifyのtest runner・必須task・certificationへ依存を持ち込まず、source map・`--all` scope・artifact完全性をCodexia側で検証する |
 | API・MCP・外部データの実行時検証 | [`zod`](https://zod.dev/) `4.6.7` | API、MCP、Assistant等の境界検証の正本。手動検査の統一対象 | Zod 4はTypeScript 5.5以上で検証されている。`strict`設定・Core-only依存閉包を維持 |
 | Desktop WebのHTTP契約生成 | [`orval`](https://orval.dev/) `8.51.0` | TypeSpec由来のOpenAPI 3.1からfetch clientとZod DTOを生成するappの開発依存 | 生成器をlockfileで固定し、更新時にOpenAPI照合、決定的な再生成、アプリの型検査と応答検証を確認 |
 | GitHub RESTの通信層 | [`@octokit/rest`](https://github.com/octokit/rest.js) `22.0.1` | `scripts/`のGitHub REST呼出し・ページ処理を統一する対象 | Node.js 20以上。既存の証拠同一性検査、許可API、認証情報送信制限は別途必須 |

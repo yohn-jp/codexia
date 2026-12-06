@@ -75,7 +75,7 @@ Codexia is a PostgreSQL-backed writing workspace with a minimal Core and optiona
 | Test design and proof placement | [Test architecture](verification/TEST-ARCHITECTURE-OPTIMIZATION.sdoc) — normative target |
 | CI graph, artifact trust, certification and delivery gates | [CI/CD architecture](verification/CI-CD.sdoc) — normative target |
 | Recovery, MCP and model acceptance | [Integration verification](verification/INTEGRATION.sdoc) |
-| Performance measurement | [Performance](performance/PERFORMANCE-MEASUREMENT.sdoc) |
+| Performance measurement | [Performance](performance/PERFORMANCE-MEASUREMENT.sdoc) · [Repowise Runtime Evidence](performance/REPOWISE-RUNTIME-EVIDENCE.sdoc) |
 | Release gates | [OCI releases](verification/OCI-RELEASE.sdoc) |
 
 For architecture proposals, see [Integrated creative design](architecture/NEXT-DEVELOPMENT-PLAN.sdoc). The [historical reboot rationale](architecture/CODEXIA-REBOOT-RFC.sdoc) points to the archived source evidence. Neither overrides accepted contracts. The topic owners above are the canonical references; update the owning document rather than adding a competing specification.

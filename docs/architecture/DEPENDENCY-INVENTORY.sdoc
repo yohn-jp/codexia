@@ -210,6 +210,7 @@ STATEMENT: >>>
 | --- | --- | --- | --- |
 | `@zip.js/zip.js` | `2.25.1` | `scripts/ci/evidence` の CI artifact ZIP 読取、`packages/api` の離脱用 ZIP のストリーム生成 | **CI と API**: BSD-3-Clause。Node 24に対応し、peer依存なし。更新時は厳格な形式検査、CRC、重複・重なり、パス・ファイル種別、実展開量の拒否条件と、認定・promotionの証拠検証を確認 |
 | `@octokit/rest` | `22.0.1` | `scripts/ci/evidence`の実行時依存。`scripts/github/octokit.mjs`がCI、release、deployment、artifact provenance用のOctokit instanceを設定し、`scripts/github/paginate-actions.mjs`がOctokitの標準Link paginatorで取得した証拠inventoryの完全性を検証 | **CI専用**: Octokit REST typed endpointsとLink paginationを使用し、retryを無効化する。API originと`yohn-jp/codexia` repository pathを制限し、既定・呼び出し単位のtimeoutとredirect拒否を維持する。Actionsのtotal_count・全page・run/attempt/SHA・artifact identityをCodexia側で検証する。artifact ZIPの署名URL取得はAPI tokenから分離し、ブラウザーでの公開API参照は別経路に保つ |
+| `c8` | `12.0.0`（`scripts/ci/repowise-coverage/package.json`、独立lock） | Verifyの既存Node実行から任意のline coverageを統合するcollector jobだけで利用 | **CI参考表示専用**: ISC。source map経由のsource path検証、全5 unit shard照合、source scope制限後にLCOV line recordsを生成する。製品runtime、unit runnerの依存、必須検証、認定artifactには含めない |
 <<<
 
 [[/SECTION]]

@@ -1,0 +1,73 @@
+[DOCUMENT]
+MID: 3082757bb49c7ed7de6d8e785647ad2c
+TITLE: Repowise Runtime Evidence の計測と送信
+UID: DOC-PERFORMANCE-REPOWISE-RUNTIME-EVIDENCE
+OPTIONS:
+  ENABLE_MID: True
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @codexia
+
+[TEXT]
+MID: 8c7d013d8185f22d0e904d87a159330d
+STATEMENT: >>>
+**種別: 補助的な計測・外部送信契約。所有者: Performance measurement。対象読者: CI 保守者と計測結果の利用者。** 本書は Repowise Hosted Runtime Evidence へ送る計測形式、workflow の境界、外部へ渡すデータを定める。[LINK: DOC-PERFORMANCE-PERFORMANCE-MEASUREMENT, Performance measurement] と [LINK: DOC-PERFORMANCE-PERFORMANCE-HARNESS, Performance harness] の計測条件を置き換えず、[LINK: DOC-VERIFICATION-CI-CD, CI/CD] の認定・配備要件も変更しない。workflow は診断用であり、Verify や保護された配備の依存先、merge condition、release gate ではない。
+<<<
+
+[[SECTION]]
+MID: 01e5cbf547b2c5736624c367747e87a4
+UID: DOC-PERFORMANCE-REPOWISE-RUNTIME-EVIDENCE-measurement-selection
+TITLE: 計測形式の選定
+
+[TEXT]
+MID: 19bf40518d0979ed20a62dfeeab395c7
+STATEMENT: >>>
+まず [Hosted Runtime Evidence の `What to measure`](https://docs.repowise.dev/hosted/runtime-evidence#what-to-measure) と [Runtime Evidence の形式・join 条件](https://docs.repowise.dev/intelligence/runtime-evidence) に従って profile、benchmark、test timings の順に適用可否を調べた。Repowise は計測を実行せず、受け取った実行記録を測定 commit の index 関数と照合する。
+
+最初の候補は Node/V8 profile だった。Codexia の API/Core は build 済み JavaScript を使い、Hosted upload contract は `.cpuprofile` と commit 等の field を受けるが、runner 上にだけある外部 Source Map V3 `.map` の upload field は定めていない。Hosted 側から map を読める根拠がないため、`dist` profile は送らない。`node --cpu-prof --import tsx` による直接実行も検証し、profile のフレームが `.ts` を直接指すことと、公式 parser がその形式を拒否することを確認した。
+
+次に公式 `repowise-evidence-v1` の `kind=benchmark` を検討した。この形式は benchmark entry に測定名、repo-relative `path`、qualified `function`、`line`、単位、median/mean/min/max/stddev、rounds/iterations を持てる。Codexia の既存 `scripts/performance/run.mjs` と `core.mjs` は、合成 PostgreSQL fixture 上で `CoreStore` の read/search/stats/proposal/approval/apply API 呼び出しを既に計時し、各 sample に `appWallMs` を記録する。直接一つの `CoreStore` method を囲む sample のみを選び、20 回の raw wall-time から公式 field を集計して v1 document にする小 adapter を使う。独自 harness JSON 全体は送らず、`hyperfine` JSON としても偽装しない。adapter は測定 commit が checkout `HEAD` と一致し、checkout が clean で、対象 method の宣言が `packages/core/src/index.ts` に一つだけあることを確かめてから、現在の source line と Repowise の正確な qualified name を document に記録する。単発の cold/first sample、persistence callback/複数関数をまとめた計測、直接の CoreStore method でない sample は join させず送らない。
+
+`hyperfine` JSON は command と経過時間の series だが、Core source function の path と qualified name を含まないため、この harness の function-level join には使わない。今回は benchmark が適用可能なので test timings へは下げない。なお測定対象は本番利用者の traffic ではなく、small の合成 PostgreSQL workload である。benchmark は CoreStore method の inclusive wall time を示し、profile の self-time、API server/browser latency、production負荷を示さない。Core API method のどの内部 frame が時間を使うかまでは順位付けしない。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: da8df8489c2b9e79ad205be039acd718
+UID: DOC-PERFORMANCE-REPOWISE-RUNTIME-EVIDENCE-workflow-boundary
+TITLE: workflow と認定境界
+
+[TEXT]
+MID: 288c427d362005a0581894ef38e85148
+STATEMENT: >>>
+trigger は `push` の `main` と `workflow_dispatch` のみとし、dispatch も `refs/heads/main` のみ実行する。pull request と `pull_request_target` は登録しない。job は独立し、`contents: read` と `id-token: write` だけを持つ。GitHub OIDC token audience `repowise` を使って `POST https://api.repowise.dev/ci/evidence` に送信し、長寿命 secret は保存しない。payload の commit は adapter が測定した `GITHUB_SHA` と照合する。
+
+workflow は frozen pnpm dependency install、Core/API performance build、small PostgreSQL fixture の既存 harness 実行、v1 benchmark 変換、upload を行う。browser workload は起動しない。raw harness report と v1 evidence は `$RUNNER_TEMP` にだけ置く。upload は `if: always()` で動き、report がない場合、OIDC token を得られない場合、または Repowise が拒否した場合は warning として job を失敗させない。測定・変換の失敗は job に残すが、Verify や merge 条件には接続しない。
+
+準備、harness 実行、v1 変換、OIDC と upload の各所要時間および report/payload byte 数を step summary に記録する。benchmark 形式なので CPU profile は生成せず、profile 生成や profile on/off の差はない。Workflow の計測は `CoreStore` method の既存計測器・PostgreSQL instrumentation を使い、CPU profiling の負荷は載せない。
+
+workflow は診断データを送るだけで、Verify job、`needs`、既存 test plan、CI certification、PR review、merge 条件、release、deploy を変更しない。free plan の Runtime Evidence ingestion だけを利用し、AI review、Pro/Team 機能、有料の判断機能や merge gate を追加しない。PR bot が有効で、Repowise 側の index が完了していることは upload 受理の前提だが、欠落・停止時は warning に留める。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: a8a5571e3cb5db9dc4c263b5135ff8d3
+UID: DOC-PERFORMANCE-REPOWISE-RUNTIME-EVIDENCE-data-boundary-and-limits
+TITLE: データ境界と Hosted の制限
+
+[TEXT]
+MID: 8331d52de9984bdffcbe6eb3c63165a8
+STATEMENT: >>>
+v1 evidence file に送るのは commit SHA、`dirty=false`、harness 名/version、選択した operation 名、`packages/core/src/index.ts` の source path、Repowise の qualified function 名と開始行、wall-time の median/mean/min/max/stddev、単位 `ms`、20 rounds、1 iteration および未出力 sample 数である。raw `appWallMs` sample 列、fixture 構造/内容、DB dump、source file、実行ログ、HTTP request/response body、認証情報は upload しない。Harness は合成データを使用する。
+
+Upload form には evidence file とともに `repository`、commit、workload (`codexia-core-postgresql-small`)、class (`benchmark`)、environment (`linux-ci`) を含む。profile を送らないため `checkout_root` は送信しない。`yohn-jp/codexia` は public repository であり、bench name、公開 source path・function 名、aggregate timing と upload metadata は Repowise Hosted の管理する第三者クラウド境界を越え、公開 repo index も公開される。[Hosted data handling](https://docs.repowise.dev/hosted/data-handling) では index 時の clone は処理後に削除され、raw source は保持せず、派生 index data を保存すると説明されている。workflow は model、AI、PR review の処理を呼ばない。秘匿情報を送れない条件の repository では Hosted upload を使わない。
+
+GitHub OIDC bearer token は job 内でのみ取得し、log、artifact、secret store に書かない。Repowise は upload 時に `repository`、commit、default-branch ref と event を検証する。workflow は `main` の push または main の dispatch に限定する。PR run からの upload は受け付けない。
+
+1 回の upload は 1〜10 evidence files、最大 20 MiB。1 repository あたり evidence は毎時 120 upload までで、coverage upload の枠とは別。workflow は 1 run につき v1 benchmark file 1 件だけを送り、`schedule` や pull request を追加しない。Repowise は workload ごとの新しい run を残し、古い run を prune する。固定の retention 日数は Hosted contract に記載されていない。拒否理由・hint を workflow log に出し、受理結果 `202` と details URL を記録する。
+<<<
+
+[[/SECTION]]

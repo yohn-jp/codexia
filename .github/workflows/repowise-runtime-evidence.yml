@@ -1,0 +1,154 @@
+name: Repowise runtime evidence
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  runtime-evidence:
+    name: Send Core PostgreSQL benchmarks
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      CODEXIA_TEST_DATABASE_URL: postgres://codexia:codexia@127.0.0.1:5432/codexia_perf_repowevidence
+      BENCH_SIZES: small
+      BENCH_BROWSER_SIZES: ''
+      BENCH_REPEATS: '20'
+      BENCH_TIMEOUT_MS: '600000'
+      CODEXIA_PERF_POOL_MAX: '10'
+    services:
+      postgres:
+        image: docker.io/library/postgres@sha256:f4b419e350fd98d4a8429603295208976dea4c8fb8326d818d346d3e29f1db6f
+        env:
+          POSTGRES_DB: codexia_perf_repowevidence
+          POSTGRES_USER: codexia
+          POSTGRES_PASSWORD: codexia
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U codexia -d codexia_perf_repowevidence"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24.22.3
+      - name: Prepare exact pnpm toolchain
+        run: |
+          corepack enable
+          corepack pnpm@12.21.0 --version
+      - name: Start preparation timing
+        id: preparation
+        run: printf 'started_ms=%s\n' "$(date +%s%3N)" >> "$GITHUB_OUTPUT"
+      - name: Install frozen dependencies
+        run: pnpm install --frozen-lockfile --prefer-offline
+      - name: Build Core performance dependencies
+        run: |
+          pnpm --filter '@codexia/core...' build
+          pnpm --filter @codexia/app generate:http
+          pnpm --filter '@codexia/api...' build
+      - name: Record preparation time
+        if: always()
+        env:
+          STARTED_MS: ${{ steps.preparation.outputs.started_ms }}
+        run: |
+          if [[ -z "$STARTED_MS" ]]; then exit 0; fi
+          ended_ms="$(date +%s%3N)"
+          elapsed_ms=$((ended_ms - STARTED_MS))
+          printf 'Runtime evidence preparation (dependency install and Core/API build): %s ms.\n\n' "$elapsed_ms" >> "$GITHUB_STEP_SUMMARY"
+      - name: Measure existing Core PostgreSQL harness
+        id: measure
+        run: |
+          set +e
+          output_root="$RUNNER_TEMP/codexia-performance-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          started_ms="$(date +%s%3N)"
+          node scripts/performance/run.mjs "$output_root"
+          status=$?
+          ended_ms="$(date +%s%3N)"
+          set -e
+          elapsed_ms=$((ended_ms - started_ms))
+          report_path="$output_root/results/core-small.json"
+          report_bytes=0
+          if [[ -s "$report_path" ]]; then report_bytes="$(stat -c '%s' "$report_path")"; fi
+          printf 'output_root=%s\n' "$output_root" >> "$GITHUB_OUTPUT"
+          printf 'Core small PostgreSQL harness: %s ms; runner-local raw report: %s bytes.\n\n' "$elapsed_ms" "$report_bytes" >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - name: Convert Core samples to Repowise v1 benchmarks
+        id: convert
+        env:
+          CORE_REPORT: ${{ steps.measure.outputs.output_root }}/results/core-small.json
+          EVIDENCE_PATH: ${{ runner.temp }}/repowise-benchmark-${{ github.run_id }}-${{ github.run_attempt }}.json
+        run: |
+          set -euo pipefail
+          started_ms="$(date +%s%3N)"
+          node scripts/performance/repowise-benchmark.mjs "$CORE_REPORT" "$EVIDENCE_PATH"
+          ended_ms="$(date +%s%3N)"
+          elapsed_ms=$((ended_ms - started_ms))
+          evidence_bytes="$(stat -c '%s' "$EVIDENCE_PATH")"
+          printf 'evidence_path=%s\n' "$EVIDENCE_PATH" >> "$GITHUB_OUTPUT"
+          printf 'Repowise v1 conversion and source location validation: %s ms; upload payload: %s bytes.\n\n' "$elapsed_ms" "$evidence_bytes" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload runtime evidence to Repowise
+        if: always()
+        continue-on-error: true
+        env:
+          EVIDENCE_PATH: ${{ steps.convert.outputs.evidence_path }}
+          WORKLOAD: codexia-core-postgresql-small
+          CLASS: benchmark
+        run: |
+          set -euo pipefail
+          started_ms="$(date +%s%3N)"
+          finish_timing() {
+            ended_ms="$(date +%s%3N)"
+            elapsed_ms=$((ended_ms - started_ms))
+            evidence_bytes=0
+            if [[ -n "$EVIDENCE_PATH" && -s "$EVIDENCE_PATH" ]]; then evidence_bytes="$(stat -c '%s' "$EVIDENCE_PATH")"; fi
+            printf 'Repowise OIDC and upload step: %s ms; Repowise v1 payload: %s bytes.\n\n' "$elapsed_ms" "$evidence_bytes" >> "$GITHUB_STEP_SUMMARY"
+          }
+          trap finish_timing EXIT
+
+          if [[ -z "$EVIDENCE_PATH" || ! -s "$EVIDENCE_PATH" ]]; then
+            echo '::warning::Repowise: no verified benchmark evidence was produced.'
+            exit 0
+          fi
+
+          if [[ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" || -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]]; then
+            echo '::warning::Repowise: GitHub OIDC request variables are unavailable.'
+            exit 0
+          fi
+
+          if ! oidc_response="$(curl -fsS \
+            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=repowise")"; then
+            echo '::warning::Repowise: could not obtain the GitHub OIDC token.'
+            exit 0
+          fi
+          if ! token="$(jq -er '.value // empty' <<< "$oidc_response")" || [[ -z "$token" ]]; then
+            echo '::warning::Repowise: the GitHub OIDC response did not contain a token.'
+            exit 0
+          fi
+
+          if ! response="$(curl -sS --fail-with-body --max-time 120 \
+            -H "Authorization: Bearer $token" \
+            -F "evidence=@${EVIDENCE_PATH}" \
+            -F "repository=${GITHUB_REPOSITORY}" \
+            -F "commit=${GITHUB_SHA}" \
+            -F "workload=${WORKLOAD}" \
+            -F "class=${CLASS}" \
+            -F 'environment=linux-ci' \
+            -w '\nHTTP %{http_code}\n' \
+            https://api.repowise.dev/ci/evidence 2>&1)"; then
+            printf '%s\n' "$response" >&2
+            echo '::warning::Repowise: runtime evidence upload failed; see the response above.'
+            exit 0
+          fi
+          printf '%s\n' "$response"
