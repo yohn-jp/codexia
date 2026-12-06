@@ -205,23 +205,21 @@ async function withScratchDatabase<T>(
   const prefix = 'codexia_plan_' + createHash('sha256').update(database).digest('hex').slice(0, 12) + '_';
   const scratch = prefix + randomUUID().replaceAll('-', '');
   await client.query('CREATE DATABASE ' + scratch + ' TEMPLATE template0' + (owner ? ' OWNER ' + requireRoleName(owner) : ''));
-  let workFailed = false;
-  let workError: unknown;
+  let outcome: { ok: true; value: T } | { ok: false; error: unknown };
   try {
-    return await work(scratch);
+    outcome = { ok: true, value: await work(scratch) };
   } catch (error) {
-    workFailed = true;
-    workError = error;
-    throw error;
-  } finally {
-    try {
-      await client.query('DROP DATABASE ' + scratch + ' WITH (FORCE)');
-    } catch (cleanupError) {
-      // Never report a successful plan when its disposable database survived. Preserve both causes on failure.
-      if (workFailed) throw new AggregateError([workError, cleanupError], 'Schema plan and disposable database cleanup both failed');
-      throw new Error('Disposing the schema plan database failed', { cause: cleanupError });
-    }
+    outcome = { ok: false, error };
   }
+  try {
+    await client.query('DROP DATABASE ' + scratch + ' WITH (FORCE)');
+  } catch (cleanupError) {
+    // Never report success after a failed cleanup; preserve the original work failure if both fail.
+    if (!outcome.ok) throw new AggregateError([outcome.error, cleanupError], 'Schema plan and disposable database cleanup both failed');
+    throw new Error('Disposing the schema plan database failed', { cause: cleanupError });
+  }
+  if (!outcome.ok) throw outcome.error;
+  return outcome.value;
 }
 
 function databaseConfig(config: PoolConfig | string, database: string): PoolConfig | string {
