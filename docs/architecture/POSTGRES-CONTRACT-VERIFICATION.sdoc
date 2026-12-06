@@ -73,7 +73,7 @@ STATEMENT: >>>
 4. `text_anchor`、`anchor_history` のrangeは0002適用後 `to_utf16 >= from_utf16`。0001の古い `>` を現在の最終schemaとして扱わない。
 5. `change_set` はproposed/approved/applied/rejectedのstatusと、approved_by、applied_at、application_result等の整合をCHECKで保証。
 6. `module_record` は0003追加。module IDとkeyをproject単位で管理。認証表と混在させない。
-7. public schemaのcommentは `codexia-schema-init:` / `codexia-schema:` + fingerprintだけを受理する。DDL正本の改変、未知のbinding、未収束の初期化はrejectする。
+7. public schemaのcommentは `codexia-schema:` + fingerprint（収束の受領印）だけを受理する。DDL正本の改変、未知の受領印、受領印のない未収束状態はreject し、中断した初期化・保守は受領印なしの未収束として観測されることを実DBで検証する。
 8. Better Auth用 `codexia_auth` は `CODEXIA_AUTH_RUNTIME_ROLE` の管理下にあり、owner credentialと原稿tableのrole/scopeを分ける。
 
 これらは**構造契約**であり、APIにおけるowner権限、snapshotの固定、保存のTOCTOU防止は実DB/サービス統合テストで別途証明する。
