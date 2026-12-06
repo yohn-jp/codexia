@@ -959,6 +959,12 @@
       "classification": "Candidate REQ-OPS-001 / REQ-OPS-002; source membership follows literal playbook includes; host execution remains unverified."
     },
     {
+      "id": "entry-schema-plan",
+      "entrypoint": "deploy/ansible/schema-plan.yml",
+      "mappingBasis": "derivable",
+      "classification": "Candidate REQ-OPS-001 / REQ-OPS-002; source membership follows literal playbook includes; host execution remains unverified."
+    },
+    {
       "id": "entry-site",
       "entrypoint": "deploy/ansible/site.yml",
       "mappingBasis": "derivable",
