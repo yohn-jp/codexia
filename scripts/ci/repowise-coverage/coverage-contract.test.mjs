@@ -407,7 +407,7 @@ test('Node V8 dist coverage maps only into matching source paths and drops unmap
   const report = {
     result: [{ scriptId: '1', url: distUrl, functions: [{ functionName: 'server', ranges: [], isBlockCoverage: true }] }],
     'source-map-cache': {
-      [distUrl]: { url: 'data:application/json;base64,not-retained', data: {
+      [distUrl]: { url: 'data:application/json;base64,not-retained', lineLengths: [12, 10], data: {
         version: 3,
         sourceRoot: '..',
         sources: ['src/server.ts'],
@@ -428,6 +428,7 @@ test('Node V8 dist coverage maps only into matching source paths and drops unmap
   const mappedUrl = new URL(`file://${checkoutWorkspace}/packages/api/dist/server.js`).href;
   assert.equal(report.result[0].url, mappedUrl);
   assert.deepEqual(report['source-map-cache'][mappedUrl].data.sources, ['src/server.ts']);
+  assert.deepEqual(report['source-map-cache'][mappedUrl].lineLengths, [12, 10]);
   assert.deepEqual(Object.keys(report['source-map-cache']), [mappedUrl], 'Unused source maps are not retained');
   assert.equal(Object.hasOwn(report['source-map-cache'][mappedUrl].data, 'sourcesContent'), false);
 
@@ -435,7 +436,7 @@ test('Node V8 dist coverage maps only into matching source paths and drops unmap
   assert.equal(remapRuntimeUrls(unmapped, sourceWorkspace, checkoutWorkspace), 0);
   const escaping = {
     result: [{ url: distUrl, functions: [] }],
-    'source-map-cache': { [distUrl]: { data: { version: 3, sourceRoot: '..', sources: ['../../../../etc/passwd'], mappings: '' } } },
+    'source-map-cache': { [distUrl]: { lineLengths: [10], data: { version: 3, sourceRoot: '..', sources: ['../../../../etc/passwd'], mappings: '' } } },
   };
   assert.equal(remapRuntimeUrls(escaping, sourceWorkspace, checkoutWorkspace), 0);
 

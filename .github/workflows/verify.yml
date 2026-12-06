@@ -337,33 +337,11 @@ jobs:
           CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           NODE_V8_COVERAGE: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == 1 && fromJSON(needs.plan.outputs.plan).mode == 'full' && format('{0}/repowise-v8-{1}', runner.temp, matrix.group) || '' }}
         run: |
-          if [[ -n "$NODE_V8_COVERAGE" ]]; then mkdir -p "$NODE_V8_COVERAGE"; fi
+          if [[ -n "$NODE_V8_COVERAGE" ]] && ! mkdir -p "$NODE_V8_COVERAGE"; then
+            echo "::warning::Repowise coverage directory unavailable; running mandatory validations without coverage."
+            unset NODE_V8_COVERAGE
+          fi
           node scripts/ci/execution/group.mjs "unit-${{ matrix.group }}"
-      - name: Validate optional Node coverage shard
-        id: coverage_shard
-        if: >-
-          always() && steps.validation.outcome == 'success' && github.event_name == 'pull_request' &&
-          github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == 1 &&
-          fromJSON(needs.plan.outputs.plan).mode == 'full'
-        continue-on-error: true
-        env:
-          CODEXIA_CI_REPORT_DIR: ${{ runner.temp }}/ci-evidence/unit-${{ matrix.group }}
-          CODEXIA_CI_PLAN_PATH: ${{ runner.temp }}/ci-plan/ci-plan.json
-          CODEXIA_COVERAGE_GROUP: ${{ matrix.group }}
-          CODEXIA_V8_COVERAGE_DIR: ${{ runner.temp }}/repowise-v8-${{ matrix.group }}
-          CODEXIA_V8_COVERAGE_UPLOAD_DIR: ${{ runner.temp }}/repowise-v8-upload-${{ matrix.group }}
-          CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
-        run: node scripts/ci/repowise-coverage/write-shard.mjs
-      - name: Upload optional Node coverage shard
-        if: always() && steps.coverage_shard.outcome == 'success'
-        continue-on-error: true
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: ci-repowise-coverage-unit-${{ matrix.group }}-attempt-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/repowise-v8-upload-${{ matrix.group }}
-          if-no-files-found: error
-          retention-days: 1
-          compression-level: 0
       # Never publish PR-controlled compiler artifacts to a cross-run cache.
       - name: Save SwiftPM compilation cache after passing selected validations
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.group == 'architecture' && contains(fromJSON(needs.plan.outputs.plan).tasks, 'swift-linux') && steps.swiftpm_cache.outputs.cache-hit != 'true' && success()
@@ -399,6 +377,33 @@ jobs:
             !${{ runner.temp }}/ci-evidence/unit-${{ matrix.group }}/requirements-trace/strictdoc/json/**
           if-no-files-found: ignore
           retention-days: 7
+      - name: Validate optional Node coverage shard
+        id: coverage_shard
+        if: >-
+          always() && steps.validation.outcome == 'success' && github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == 1 &&
+          fromJSON(needs.plan.outputs.plan).mode == 'full'
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          CODEXIA_CI_REPORT_DIR: ${{ runner.temp }}/ci-evidence/unit-${{ matrix.group }}
+          CODEXIA_CI_PLAN_PATH: ${{ runner.temp }}/ci-plan/ci-plan.json
+          CODEXIA_COVERAGE_GROUP: ${{ matrix.group }}
+          CODEXIA_V8_COVERAGE_DIR: ${{ runner.temp }}/repowise-v8-${{ matrix.group }}
+          CODEXIA_V8_COVERAGE_UPLOAD_DIR: ${{ runner.temp }}/repowise-v8-upload-${{ matrix.group }}
+          CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/ci/repowise-coverage/write-shard.mjs
+      - name: Upload optional Node coverage shard
+        if: always() && steps.coverage_shard.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ci-repowise-coverage-unit-${{ matrix.group }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/repowise-v8-upload-${{ matrix.group }}
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
   types:
     name: types-${{ matrix.group }}
     needs:
@@ -707,6 +712,8 @@ jobs:
       - name: Install frozen c8 reporter dependencies
         working-directory: scripts/ci/repowise-coverage
         run: corepack pnpm@12.21.0 --ignore-workspace install --prod --frozen-lockfile --ignore-scripts
+      - name: Verify source-map hit counts with the pinned c8 reporter
+        run: node --test scripts/ci/repowise-coverage/remap.integration.mjs
       - name: Validate exact Verify plan, shards and merge Node coverage
         id: coverage_merge
         env:

@@ -67,6 +67,15 @@ export function sha256(value) {
   return createHash('sha256').update(value).digest('hex');
 }
 
+export function c8ReportArgs(mergeDirectory, reportDirectory) {
+  const args = ['report', '--all', '--clean=false', '--exclude-after-remap',
+    '--temp-directory', mergeDirectory, '--reports-dir', reportDirectory, '--reporter', 'lcov', '--src', '.'];
+  for (const pattern of COVERAGE_SOURCE_PATTERNS) args.push('--include', pattern);
+  for (const pattern of COVERAGE_EXCLUDE_PATTERNS) args.push('--exclude', pattern);
+  for (const extension of ['.js', '.cjs', '.mjs', '.jsx', '.ts', '.tsx']) args.push('--extension', extension);
+  return args;
+}
+
 export function c8ReporterEnvironment(env) {
   const reporterEnv = { ...env, NODE_V8_COVERAGE: '' };
   for (const key of [

@@ -69,6 +69,7 @@ export async function captureCoverageInputClosure({ root, runtime, invocation, w
     'scripts/ci/repowise-coverage/coverage-contract.mjs', 'scripts/ci/repowise-coverage/write-shard.mjs',
     'scripts/ci/repowise-coverage/collect.mjs',
     'scripts/ci/repowise-coverage/lcov.mjs', 'scripts/ci/repowise-coverage/v8.mjs',
+    'scripts/ci/repowise-coverage/remap.integration.mjs',
     '.github/workflows/verify.yml', '.github/workflows/verify-profile.yml'];
   const workspaceDirectories = await discoverWorkspacePaths(root);
   const manifestPaths = ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'scripts/ci/evidence/package.json',

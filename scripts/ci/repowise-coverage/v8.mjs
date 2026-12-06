@@ -21,9 +21,16 @@ function workspaceRelative(workspace, absolute) {
   return relative;
 }
 
+// c8 reconstructs the executed generated source from these lengths on a clean collector.
+const MAX_GENERATED_SOURCE_LENGTH = 16 * 1024 * 1024;
+
 function remapSourceMap(entry, mapPath, sourceWorkspace, checkoutWorkspace) {
   if (!entry || typeof entry !== 'object' || !entry.data || typeof entry.data !== 'object' || entry.data.version !== 3 ||
       !Array.isArray(entry.data.sources) || entry.data.sources.some(source => typeof source !== 'string')) return null;
+  const lineLengths = entry.lineLengths;
+  if (!Array.isArray(lineLengths) || !lineLengths.length || lineLengths.length > MAX_GENERATED_SOURCE_LENGTH ||
+      lineLengths.some(length => !Number.isSafeInteger(length) || length < 0) ||
+      lineLengths.reduce((total, length) => total + length + 1, 0) > MAX_GENERATED_SOURCE_LENGTH) return null;
   const generatedRelative = workspaceRelative(sourceWorkspace, mapPath);
   if (!generatedRelative || !inGeneratedRuntimeScope(generatedRelative)) return null;
   const checkoutMapPath = path.join(checkoutWorkspace, ...generatedRelative.split('/'));
@@ -53,7 +60,7 @@ function remapSourceMap(entry, mapPath, sourceWorkspace, checkoutWorkspace) {
   const data = { ...entry.data, sourceRoot: path.relative(path.dirname(checkoutMapPath), checkoutSourceRoot).split(path.sep).join('/'), sources };
   delete data.sourcesContent;
   if (!data.sourceRoot) delete data.sourceRoot;
-  return { data };
+  return { data, lineLengths };
 }
 
 /** Keep source and source-mappable dist records only, rewrite their workspace URLs,
@@ -80,7 +87,7 @@ export function remapRuntimeUrls(value, sourceWorkspace, checkoutWorkspace) {
     const relative = workspaceRelative(sourceWorkspace, source);
     if (!relative || !inGeneratedRuntimeScope(relative)) continue;
     const mapped = safeOriginalMaps.get(script.url);
-    if (!inRuntimeSourceScope(relative) && !mapped) continue;
+    if (!mapped && (!inRuntimeSourceScope(relative) || Object.hasOwn(originalMaps, script.url))) continue;
     if (mapped) {
       const mapRelative = workspaceRelative(sourceWorkspace, mapped.mapPath);
       const targetMapPath = path.join(checkoutWorkspace, ...mapRelative.split('/'));
