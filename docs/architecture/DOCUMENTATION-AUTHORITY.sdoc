@@ -66,6 +66,7 @@ STATEMENT: >>>
 | 要件から実装・テスト・証拠への双方向追跡 | [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, Traceability] |
 | HTTP APIのrequest/response/error・operation | [LINK: DOC-ARCHITECTURE-API-CONTRACT, API contract]（認可は Route authorization が正本） |
 | DBの表・列・制約・索引・schema lifecycle | [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT, DB detail contract]（概念データは Data model が正本） |
+| 宣言的PostgreSQL schemaの所望状態、物理収束、native plan、受領印、非破壊判定・適用条件 | [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-convergence, 宣言的スキーマ状態モデル]・[LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, 承認と適用の境界]（配備経路の状態遷移はDeployment lifecycleとUpdate flow、検証証拠はPostgreSQL contract verification） |
 | 外部IF・trust/障害/復旧 | [LINK: DOC-ARCHITECTURE-EXTERNAL-INTERFACES, External interfaces]（OAuth/MCP/配備の詳細は既存所有文書が正本） |
 | システム構成と責務 | [LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計]・[LINK: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES, Internal boundaries] |
 | PostgreSQL とドメイン ID | [LINK: DOC-ARCHITECTURE-DATA-MODEL, データモデル]・[LINK: DOC-ARCHITECTURE-CORE, Core] |
