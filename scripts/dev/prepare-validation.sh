@@ -74,11 +74,21 @@ if [[ "$host_ready" == true ]]; then
       report_blocked 'deployment: required packages missing and passwordless sudo unavailable'
     fi
   fi
+  # Establish the local user-bus address for later independent agent shells.
+  runtime="/run/user/$(id -u)"
+  if [[ -d "$runtime" && -S "$runtime/bus" ]]; then
+    export XDG_RUNTIME_DIR="$runtime"
+    export DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus"
+  fi
   if command -v podman >/dev/null &&
     dpkg --compare-versions "$(podman --version | awk '{print $3}')" ge 5.7 &&
     [[ -x /usr/lib/systemd/user-generators/podman-user-generator && -c /dev/fuse ]] &&
     systemctl --user is-active default.target >/dev/null 2>&1 &&
     podman info --format '{{.Host.Security.Rootless}}' 2>/dev/null | grep -qx true; then
+    envfile="$HOME/.local/share/codexia-dev/env.sh"
+    if [[ -f "$envfile" && ! -L "$envfile" ]]; then
+      printf 'export XDG_RUNTIME_DIR=%q\nexport DBUS_SESSION_BUS_ADDRESS=%q\n' "$XDG_RUNTIME_DIR" "$DBUS_SESSION_BUS_ADDRESS" >> "$envfile"
+    fi
     echo 'CODEXIA_VALIDATION_ROOTLESS_READY Podman+Quadlet+systemd'
   else
     report_blocked 'deployment: rootless Podman >=5.7, Quadlet, FUSE or user manager unavailable'
