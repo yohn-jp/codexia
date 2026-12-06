@@ -64,6 +64,7 @@ const defaultFs = () => ({
   lstat: file => fs.lstatSync(file, { throwIfNoEntry: false }),
   readdir: directory => fs.readdirSync(directory),
   readFile: file => fs.readFileSync(file, 'utf8'),
+  realpath: file => { try { return fs.realpathSync(file); } catch { return path.resolve(file); } },
 });
 
 const ownedBy = (stat, uid) => stat.uid === uid;
@@ -143,6 +144,20 @@ export async function checkEnvironment({
     if (!(error instanceof assert.AssertionError)) unknownError('runtime.service-identity', error, '/etc/group と deploy/product-contract.json を読める状態か確認してください。');
     else add('runtime.service-identity', 'MISSING', error.message, `product-contract.json の uid/gid（1001）を持つサービスアカウント codexia で実行してください（新規VMでは ${PREPARE_HOST_REMEDY}）。`);
   }
+
+  // 3c. The service home the checks and the host lock use is the real home of that account: the host observation
+  //     (preflight-observe.py) resolves the same account's home, so any other directory would compare two different worlds.
+  try {
+    const accountHome = host.userInfo().homedir;
+    if (typeof accountHome !== 'string' || !path.isAbsolute(accountHome)) {
+      add('runtime.service-home', 'UNKNOWN', 'サービスアカウントの home を絶対パスで特定できません。', 'サービスアカウント codexia の home（passwd）を確認してください。');
+    } else {
+      const real = files.realpath ?? defaultFs().realpath;
+      if (real(serviceHome ?? '') === real(accountHome)) add('runtime.service-home', 'OK', 'サービス home はサービスアカウントの実 home と一致しています。');
+      else add('runtime.service-home', 'MISSING', `--service-home ${serviceHome} がサービスアカウントの実 home ${accountHome} と異なります。観測・host lock は実 home だけを見ます。`,
+        '--service-home を外す（または実 home を指定）して、サービスアカウント codexia で再実行してください。');
+    }
+  } catch (error) { unknownError('runtime.service-home', error, 'サービスアカウント codexia の home（passwd）を確認してください。'); }
 
   // 4. Required tools: present (exit 0 on --version), missing (ENOENT) or present but not answering (UNKNOWN).
   for (const tool of REQUIRED_TOOLS) {
@@ -230,7 +245,7 @@ export async function checkEnvironment({
       };
       const onlyLock = files.readdir(stateDirectory).every(entry => entry === 'host.lock' || (entry === 'diagnostics' && diagnosticsOnly(entry)));
       if (!lock) { add('state.directory', 'OK', '配備状態ディレクトリは所有者限定です（host.lock は初回取引で作成されます）。'); checks.at(-1).initial = onlyLock; }
-      else if (lock.isFile() && ownedBy(lock, uid) && modeOf(lock) === 0o600) { add('state.directory', 'OK', '配備状態ディレクトリと host.lock は所有者限定です。'); checks.at(-1).initial = onlyLock; }
+      else if (lock.isFile() && ownedBy(lock, uid) && modeOf(lock) === 0o600) { add('state.directory', 'OK', '配備状態ディレクトリと host.lock は所有者限定です。'); checks.at(-1).initial = onlyLock; checks.at(-1).hasLock = true; }
       else add('state.directory', 'MISSING', 'host.lock が所有者限定の通常ファイルではありません。', 'host.lock を調査し、無断で削除しないでください。');
     }
   } catch (error) { unknownError('state.directory', error, '配備状態ディレクトリの権限を確認してください。'); }
@@ -243,7 +258,10 @@ export async function checkEnvironment({
   const credentials = byId('state.credentials'); const socket = byId('postgres.socket'); const directory = byId('state.directory');
   // An absent State directory is initial only while PostgreSQL has not started either. A running socket without any State is a
   // lost State (never inferred to be a fresh install): it stays MISSING and stops.
-  const initialDirectory = directory && ((directory.status === 'MISSING' && directory.absent === true && socket?.absent === true) || (directory.status === 'OK' && directory.initial === true));
+  // A running socket is accepted as an interrupted first run only with a verified (owner-only) host.lock as evidence that this engine
+  // started the run; an empty State directory next to a running socket is not that evidence.
+  const initialDirectory = directory && ((directory.status === 'MISSING' && directory.absent === true && socket?.absent === true)
+    || (directory.status === 'OK' && directory.initial === true && (socket?.absent === true || (socket?.status === 'OK' && directory.hasLock === true))));
   // The base stage starts PostgreSQL (socket) before it writes the State credentials, so an interruption in between leaves a
   // socket without credentials. Evidence of an initial run is the State directory alone (absent or only host.lock): with the
   // credentials missing it is resumable whether or not the socket exists yet.
@@ -252,7 +270,7 @@ export async function checkEnvironment({
       check.status = 'PENDING'; check.detail = `${check.detail} (初回配備: 配備段階で作成・再開されます)`;
     }
   }
-  for (const check of checks) { delete check.absent; delete check.initial; }
+  for (const check of checks) { delete check.absent; delete check.initial; delete check.hasLock; }
   return checks;
 }
 

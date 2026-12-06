@@ -108,6 +108,26 @@ describe('fresh VM state', () => {
       assert.equal(byId(resumable, 'state.directory').status, 'OK');
     } finally { server.close(); }
   });
+  test('a running socket is an interrupted first run only with a verified host.lock; an empty State directory is lost State', async () => {
+    const options = freshOptions();
+    fs.mkdirSync(options.socketDirectory, { recursive: true });
+    fs.mkdirSync(options.stateDirectory, { mode: 0o700 });
+    const server = net.createServer();
+    await new Promise(resolve => server.listen(path.join(options.socketDirectory, '.s.PGSQL.5432'), resolve));
+    try {
+      const empty = await checkEnvironment(options);
+      assert.equal(byId(empty, 'state.credentials').status, 'MISSING', 'empty State + running socket stops');
+      assert.equal(environmentExit(empty), 2);
+      fs.writeFileSync(path.join(options.stateDirectory, 'host.lock'), '', { mode: 0o600 });
+      assert.equal(byId(await checkEnvironment(options), 'state.credentials').status, 'PENDING', 'host.lock + socket resumes');
+      fs.chmodSync(path.join(options.stateDirectory, 'host.lock'), 0o644);
+      assert.equal(byId(await checkEnvironment(options), 'state.credentials').status, 'MISSING', 'an unverified host.lock is no evidence');
+    } finally { server.close(); }
+    // a genuine first deployment (no socket yet) with an empty State directory stays PENDING
+    const fresh = freshOptions();
+    fs.mkdirSync(fresh.stateDirectory, { mode: 0o700 });
+    assert.equal(byId(await checkEnvironment(fresh), 'state.credentials').status, 'PENDING');
+  });
   test('an interrupted first run (State directory with only host.lock) stays resumable', async () => {
     const options = freshOptions();
     fs.mkdirSync(options.stateDirectory, { recursive: true, mode: 0o700 });
@@ -474,5 +494,23 @@ describe('the inventory keeps identity, stage and approvals out of free variable
     const text = fs.readFileSync(file, 'utf8');
     assert.match(text, /codexia_host_approved: true/u);
     assert.match(text, /codexia_public_origin: "https:\/\/example.test"/u);
+  });
+});
+
+describe('the service home is the real home of the service account', () => {
+  const userInfo = homedir => () => ({ username: 'codexia', uid: 1001, gid: 1001, homedir });
+  test('a different home is refused with the way out; the same, a normalized and a symlinked path pass', async () => {
+    const options = fs.mkdtempSync(path.join(root, 'home-'));
+    const real = path.join(options, 'real'); fs.mkdirSync(real);
+    const link = path.join(options, 'link'); fs.symlinkSync(real, link);
+    const run = (serviceHome, homedir) => checkEnvironment({ repositoryRoot, serviceHome, stateDirectory: path.join(options, 'st'), socketDirectory: path.join(options, 's'),
+      run: fakeRun, os: { getuid: () => uid, arch: () => 'x64', nodeVersion: '24.1.0', userInfo: userInfo(homedir) } }).then(checks => byId(checks, 'runtime.service-home'));
+    const other = await run(path.join(options, 'other'), real);
+    assert.equal(other.status, 'MISSING');
+    assert.match(other.remedy, /--service-home を外す/u);
+    assert.equal((await run(real, real)).status, 'OK');
+    assert.equal((await run(`${real}/../real`, real)).status, 'OK', 'normalized');
+    assert.equal((await run(link, real)).status, 'OK', 'same directory through a symbolic link');
+    assert.equal((await run(real, 'relative/home')).status, 'UNKNOWN');
   });
 });
