@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -11,17 +12,17 @@ import { applicationSchemas, packagedSchemaFingerprint, schemaDirectory } from '
 export { packagedSchemaFingerprint } from './schema-source.js';
 
 /*
- * Declarative schema convergence. pgschema owns diffing, ordering, per-schema transactions and the
- * plan/state fingerprint. This module only decides whether a plan may run, and proves convergence:
+ * Declarative schema convergence. pgschema owns diffing, ordering, per-schema transactions and the plan/state
+ * fingerprint, and its native JSON plan is the only plan format. This module only decides whether a saved plan may
+ * run, binds it to a digest for the deployment approval, and proves convergence:
  *
- *  - The physical database is the authority. A release binding (schema comment) is a receipt written
- *    after a zero-diff re-plan, so a lightweight reader (API startup, preflight) can recognise a converged
- *    database. It is removed before any change and never proves physical equality by itself.
- *  - Partial application is allowed. An unconverged database is never published; it is re-observed,
- *    re-planned and converged, or restored.
- *  - A plan runs only when every step is a conservative create and was approved: for a fresh or interrupted
- *    initialization the approval is the full create plan of this release on an empty database; for a
- *    maintenance change it is a reviewed plan artifact.
+ *  - The physical database is the authority. A release binding (schema comment) is a receipt written last, after
+ *    a zero-diff re-plan and the privilege settlement, so a lightweight reader (API startup, preflight) can
+ *    recognise a converged database. It is removed before any change and never proves physical equality.
+ *  - Partial application is allowed. An unconverged database is never published; it is re-observed, re-planned
+ *    and converged under a new approval, or restored.
+ *  - A plan runs only when every step is a conservative create. A maintenance plan is generated against a
+ *    physical state proven equal to the certified prior release, so lost structure is never mistaken for a change.
  */
 
 const privilegeScript = fileURLToPath(new URL('../privileges/application-privileges.sql', import.meta.url));
@@ -32,7 +33,6 @@ const lock = "SELECT pg_advisory_lock(hashtext('codexia.persistence.schema'))";
 const unlock = "SELECT pg_advisory_unlock(hashtext('codexia.persistence.schema'))";
 const run = promisify(execFile);
 const boundPrefix = 'codexia-schema:';
-const planFormat = 'codexia-schema-plan/v1';
 // Only creation of ordinary relational objects is ever approvable. An alter or a drop needs a new design decision.
 const approvableTypes: ReadonlySet<string> = new Set(['table', 'table.index', 'table.constraint', 'table.trigger', 'function']);
 const backupRoles = `DO $$
@@ -59,14 +59,6 @@ export interface SchemaRoleOptions {
   readonly ownerRole?: string;
   /** When set, its privileges are reconciled before the convergence receipt is written. */
   readonly applicationRole?: string;
-}
-
-/** A reviewed set of create steps. `from` is the release binding observed when it was planned (null: unconverged). */
-export interface SchemaPlanApproval {
-  readonly format: typeof planFormat;
-  readonly from: string | null;
-  readonly target: string;
-  readonly steps: readonly string[];
 }
 
 interface Step {
@@ -109,36 +101,6 @@ function quoteIdentifier(name: string): string {
 
 function poolFor(config: PoolConfig | string): Pool {
   return new Pool(typeof config === 'string' ? { connectionString: config } : config);
-}
-
-function stepIdentity(step: Step): string {
-  return createHash('sha256')
-    .update(JSON.stringify([step.schema, step.type, step.operation, step.path, step.sql]), 'utf8')
-    .digest('hex');
-}
-
-export function approvalDigest(approval: SchemaPlanApproval): string {
-  return (
-    'sha256:' +
-    createHash('sha256')
-      .update(JSON.stringify([approval.format, approval.from, approval.target, approval.steps]), 'utf8')
-      .digest('hex')
-  );
-}
-
-function parseApproval(value: unknown, target: string): SchemaPlanApproval {
-  const approval = value as Partial<SchemaPlanApproval> | null;
-  if (
-    !approval ||
-    approval.format !== planFormat ||
-    approval.target !== target ||
-    !(approval.from === null || fingerprintPattern.test(String(approval.from))) ||
-    !Array.isArray(approval.steps) ||
-    approval.steps.some(step => !/^[a-f0-9]{64}$/u.test(String(step)))
-  ) {
-    throw new Error('The schema plan approval does not match the packaged release');
-  }
-  return approval as SchemaPlanApproval;
 }
 
 type Binding = { state: 'unbound' | 'bound'; fingerprint?: string };
@@ -327,9 +289,7 @@ async function pgschemaCommand(
   }
 }
 
-async function planSchema(planner: Planner, schema: string, temporary: string, target = planner.database): Promise<SchemaStepPlan> {
-  const file = path.join(temporary, schema + '.json');
-  await pgschemaCommand(planner, 'plan', schema, file, target);
+async function readPlan(file: string, schema: string): Promise<SchemaStepPlan> {
   const plan = JSON.parse(await readFile(file, 'utf8')) as SchemaPlan;
   if (!/^[a-f0-9]{64}$/u.test(plan.source_fingerprint?.hash ?? '') || !(plan.groups === null || Array.isArray(plan.groups))) {
     throw new Error('Invalid pgschema plan');
@@ -349,6 +309,12 @@ async function planSchema(planner: Planner, schema: string, temporary: string, t
     throw new Error('Invalid pgschema plan');
   }
   return { schema, file, steps };
+}
+
+async function planSchema(planner: Planner, schema: string, temporary: string, target = planner.database): Promise<SchemaStepPlan> {
+  const file = path.join(temporary, schema + '.json');
+  await pgschemaCommand(planner, 'plan', schema, file, target);
+  return readPlan(file, schema);
 }
 
 async function planAll(
@@ -375,12 +341,6 @@ function requireApprovableSteps(steps: readonly Step[], extraTypes: readonly str
     throw new Error('pgschema plan contains an operation outside the additive policy: ' + (unsafe.operation + ' ' + unsafe.type).trim());
 }
 
-function requireApprovedSteps(steps: readonly Step[], approved: ReadonlySet<string>): void {
-  if (steps.some(step => !approved.has(stepIdentity(step)))) {
-    throw new Error('The current plan differs from the approved plan; a new approval is required');
-  }
-}
-
 async function requireZeroDiff(planner: Planner, temporary: string): Promise<void> {
   for (const plan of await planAll(planner, applicationSchemas, temporary)) {
     if (plan.steps.length > 0) throw new Error('Physical schema drift detected in ' + plan.schema);
@@ -401,36 +361,48 @@ async function createManagedSchemas(client: PoolClient, owner: string | undefine
   }
 }
 
-/** The create plan of this release on an empty database: what an initialization, or its interrupted rerun, may execute. */
-async function freshApproval(config: PoolConfig | string, planner: Planner, temporary: string): Promise<Set<string>> {
-  const pool = poolFor(databaseConfig(config, planner.scratch));
-  try {
-    const empty = await pool.connect();
-    try {
-      await createManagedSchemas(empty, planner.owner);
-    } finally {
-      empty.release();
-    }
-  } finally {
-    await pool.end();
-  }
-  const steps = stepsOf(await planAll(planner, applicationSchemas, temporary, planner.scratch));
-  requireApprovableSteps(steps);
-  return new Set(steps.map(stepIdentity));
+export interface SchemaConvergenceOptions extends SchemaRoleOptions {
+  /**
+   * Directory of saved native pgschema plans (`<schema>.json`) that a deployment approval bound to `planDigest`.
+   * They are applied as they are. Without them only an initialization of the packaged release may run.
+   */
+  readonly planDirectory?: string;
+  readonly planDigest?: string;
 }
 
-export interface SchemaConvergenceOptions extends SchemaRoleOptions {
-  /** A reviewed maintenance plan. Without it only an initialization of the packaged release may run. */
-  readonly approval?: SchemaPlanApproval;
+/** The digest the deployment approval binds: the saved native plan files, byte for byte, in schema order. */
+export async function savedPlanDigest(directory: string): Promise<string> {
+  const entries: [string, string][] = [];
+  for (const schema of [...applicationSchemas].sort()) {
+    const file = path.join(directory, schema + '.json');
+    entries.push([
+      schema,
+      createHash('sha256')
+        .update(await readFile(file))
+        .digest('hex'),
+    ]);
+  }
+  return 'sha256:' + createHash('sha256').update(JSON.stringify(entries), 'utf8').digest('hex');
+}
+
+async function readSavedPlans(directory: string, digest: string | undefined): Promise<SchemaStepPlan[]> {
+  if (!digest || !fingerprintPattern.test(digest) || (await savedPlanDigest(directory)) !== digest) {
+    throw new Error('The saved schema plan does not match the approved digest');
+  }
+  const plans: SchemaStepPlan[] = [];
+  for (const schema of applicationSchemas) plans.push(await readPlan(path.join(directory, schema + '.json'), schema));
+  requireApprovableSteps(stepsOf(plans));
+  return plans;
 }
 
 /**
  * Converge the four application schemas to the packaged release.
- *  - converged (bound to this release): proved by a zero-diff re-plan; physical drift is refused, never repaired.
- *  - unconverged, no approval: an initialization or its interrupted rerun. Only the create plan of this release on
- *    an empty database may run, and only while no application data exists.
- *  - approval: a maintenance change. The current plan must be a subset of the reviewed plan.
- * The release binding is removed before the first change and written only after a zero-diff re-plan.
+ *  - converged (receipt for this release): proved by a zero-diff re-plan; physical drift is refused, never repaired.
+ *  - saved plan: the approved native plans are applied exactly as saved. pgschema refuses a plan whose database
+ *    state fingerprint changed, so a partially applied or otherwise changed database needs a new plan and approval.
+ *  - unconverged without a saved plan: an initialization or its interrupted rerun. Only the create plan of this
+ *    release may run, and only while no application data exists and no foreign object is present.
+ * The receipt is removed before the first change and written only after a zero-diff re-plan and the privileges.
  */
 export async function convergeApplication(
   config: PoolConfig | string,
@@ -438,7 +410,6 @@ export async function convergeApplication(
   directory = schemaDirectory,
 ): Promise<readonly string[]> {
   const target = await packagedSchemaFingerprint(directory);
-  const approval = options.approval === undefined ? undefined : parseApproval(options.approval, target);
   const owner = options.ownerRole === undefined ? undefined : requireRoleName(options.ownerRole);
   const pool = poolFor(config);
   const temporary = await mkdtemp(path.join(tmpdir(), 'codexia-schema-'));
@@ -448,11 +419,12 @@ export async function convergeApplication(
       await client.query(lock);
       const binding = await readBinding(client);
       const converged = binding.state === 'bound' && binding.fingerprint === target;
-      if (binding.state === 'bound' && !converged && (!approval || approval.from !== binding.fingerprint)) {
-        throw new Error('Installed schema differs from certified target; an approved maintenance plan is required');
+      const saved = options.planDirectory === undefined ? undefined : await readSavedPlans(options.planDirectory, options.planDigest);
+      if (binding.state === 'bound' && !converged && !saved) {
+        throw new Error('Installed schema differs from certified target; an approved schema plan is required');
       }
       if (owner) await requireSingleOwner(client, owner);
-      const initialization = binding.state === 'unbound' && !approval;
+      const initialization = binding.state === 'unbound' && !saved;
       if (initialization) {
         await requireNoForeignObjects(client);
         await requireNoApplicationData(client);
@@ -460,20 +432,17 @@ export async function convergeApplication(
       const database = await observeDatabase(client);
       return await withScratchDatabase(client, database, owner, async scratch => {
         const planner: Planner = { client, database, scratch, directory, ...(owner ? { owner } : {}) };
+        if (converged) {
+          await requireZeroDiff(planner, temporary);
+          return [];
+        }
         if (initialization) {
           // Unmanaged content of public is refused before any other namespace is created, so a refusal changes nothing.
           requireApprovableSteps(stepsOf(await planAll(planner, ['public'], temporary)));
           await createManagedSchemas(client, owner);
         }
-        if (converged && !approval) {
-          await requireZeroDiff(planner, temporary);
-          return [];
-        }
-        const approved = approval ? new Set(approval.steps) : await freshApproval(config, planner, temporary);
-        const plans = await planAll(planner, applicationSchemas, temporary);
-        const steps = stepsOf(plans);
-        requireApprovableSteps(steps);
-        requireApprovedSteps(steps, approved);
+        const plans = saved ?? (await planAll(planner, applicationSchemas, temporary));
+        requireApprovableSteps(stepsOf(plans));
         const changing = plans.filter(plan => plan.steps.length > 0);
         // Unconverged from the first change on: nothing may trust the previous release binding.
         if (changing.length > 0 && binding.state === 'bound') await setBinding(client, owner, null);
@@ -499,12 +468,29 @@ export function initializeFreshPostgresSchema(config: PoolConfig | string, optio
   return convergeApplication(config, options);
 }
 
-/** Read-only for the target: plan the packaged release and return the approvable create steps for review. */
+export interface SchemaPlanOptions extends SchemaRoleOptions {
+  /** Where the native plan files are saved for the deployment approval. Must not already hold plan files. */
+  readonly outputDirectory: string;
+  /** The certified prior release declarations. Required when a release receipt exists. */
+  readonly priorDirectory?: string;
+}
+
+/**
+ * Read-only for the target: plan the packaged release natively and save the plans for approval. When a certified
+ * prior release exists its declarations must show a zero diff on every schema the change touches, so a lost table
+ * is reported as lost structure and never planned as an approved addition.
+ */
 export async function planPostgresSchemaChange(
   config: PoolConfig | string,
-  options: SchemaRoleOptions = {},
+  options: SchemaPlanOptions,
   directory = schemaDirectory,
-): Promise<{ approval: SchemaPlanApproval; digest: string; steps: readonly { schema: string; type: string; path: string; id: string }[] }> {
+): Promise<{
+  digest: string;
+  directory: string;
+  from: string | null;
+  target: string;
+  changes: readonly { schema: string; steps: number }[];
+}> {
   const target = await packagedSchemaFingerprint(directory);
   const owner = options.ownerRole === undefined ? undefined : requireRoleName(options.ownerRole);
   const pool = poolFor(config);
@@ -514,22 +500,41 @@ export async function planPostgresSchemaChange(
     try {
       await client.query(lock);
       const binding = await readBinding(client);
+      if (binding.state === 'bound' && binding.fingerprint !== target) {
+        if (!options.priorDirectory || (await packagedSchemaFingerprint(options.priorDirectory)) !== binding.fingerprint) {
+          throw new Error('Planning an installed database requires the certified prior release declarations');
+        }
+      }
       if (owner) await requireSingleOwner(client, owner);
       const database = await observeDatabase(client);
       return await withScratchDatabase(client, database, owner, async scratch => {
         const planner: Planner = { client, database, scratch, directory, ...(owner ? { owner } : {}) };
-        const steps = stepsOf(await planAll(planner, applicationSchemas, temporary));
-        requireApprovableSteps(steps);
-        const approval: SchemaPlanApproval = {
-          format: planFormat,
+        const plans = await planAll(planner, applicationSchemas, temporary);
+        requireApprovableSteps(stepsOf(plans));
+        if (options.priorDirectory) {
+          const prior = await mkdtemp(path.join(tmpdir(), 'codexia-schema-prior-'));
+          try {
+            const priorPlanner: Planner = { ...planner, directory: options.priorDirectory };
+            for (const plan of plans.filter(plan => plan.steps.length > 0)) {
+              if ((await planSchema(priorPlanner, plan.schema, prior)).steps.length > 0) {
+                throw new Error(
+                  'Existing structure of ' + plan.schema + ' differs from the certified prior release; stopped without change',
+                );
+              }
+            }
+          } finally {
+            await rm(prior, { recursive: true, force: true });
+          }
+        }
+        await mkdir(options.outputDirectory, { recursive: true });
+        for (const plan of plans)
+          await copyFile(plan.file, path.join(options.outputDirectory, plan.schema + '.json'), constants.COPYFILE_EXCL);
+        return {
+          digest: await savedPlanDigest(options.outputDirectory),
+          directory: options.outputDirectory,
           from: binding.state === 'bound' ? (binding.fingerprint ?? null) : null,
           target,
-          steps: [...new Set(steps.map(stepIdentity))].sort(),
-        };
-        return {
-          approval,
-          digest: approvalDigest(approval),
-          steps: steps.map(step => ({ schema: step.schema, type: step.type, path: step.path, id: stepIdentity(step) })),
+          changes: plans.map(plan => ({ schema: plan.schema, steps: plan.steps.length })),
         };
       });
     } finally {
@@ -744,9 +749,10 @@ async function runCli(): Promise<void> {
     return;
   }
   const flags = ['--verify-fingerprint', '--assert-converged', '--reconcile-privileges', '--plan', '--converge-approved'];
-  if (args.length > 2 || (args.length >= 1 && !flags.includes(args[0])) || (args.length === 2 && args[0] !== '--converge-approved')) {
+  const arity: Record<string, number> = { '--plan': 2, '--converge-approved': 3 };
+  if (args.length >= 1 && (!flags.includes(args[0]) || args.length !== (arity[args[0]] ?? 1))) {
     throw new Error(
-      'Usage: schema [--fingerprint | --verify-fingerprint | --assert-converged | --reconcile-privileges | --plan | --converge-approved <file>]',
+      'Usage: schema [--fingerprint | --verify-fingerprint | --assert-converged | --reconcile-privileges | --plan <output-dir> [prior-dir] | --converge-approved <plan-dir> <digest>]',
     );
   }
   const connectionString = process.env.CODEXIA_DATABASE_URL;
@@ -760,17 +766,31 @@ async function runCli(): Promise<void> {
     return;
   }
   const ownerRole = process.env.CODEXIA_DATABASE_OWNER_ROLE;
+  const applicationRole = process.env.CODEXIA_DATABASE_APPLICATION_ROLE;
+  const prior = process.env.CODEXIA_SCHEMA_PRIOR_DIRECTORY;
   if (args[0] === '--plan') {
-    console.log(JSON.stringify(await planPostgresSchemaChange(connectionString, ownerRole ? { ownerRole } : {}), null, 2));
+    const roles = { ...(ownerRole ? { ownerRole } : {}) };
+    console.log(
+      JSON.stringify(
+        await planPostgresSchemaChange(connectionString, {
+          ...roles,
+          outputDirectory: args[1] ?? '',
+          ...(prior ? { priorDirectory: prior } : {}),
+        }),
+        null,
+        2,
+      ),
+    );
     return;
   }
   if (args[0] === '--converge-approved') {
-    const approval = JSON.parse(await readFile(args[1] ?? '', 'utf8')) as SchemaPlanApproval;
-    console.log(JSON.stringify(await convergeApplication(connectionString, { ...(ownerRole ? { ownerRole } : {}), approval })));
+    const roles = { ...(ownerRole ? { ownerRole } : {}), ...(applicationRole ? { applicationRole } : {}) };
+    console.log(
+      JSON.stringify(await convergeApplication(connectionString, { ...roles, planDirectory: args[1] ?? '', planDigest: args[2] ?? '' })),
+    );
     return;
   }
   if (args[0] === '--reconcile-privileges') {
-    const applicationRole = process.env.CODEXIA_DATABASE_APPLICATION_ROLE;
     if (!ownerRole || !applicationRole) throw new Error('Database roles are required');
     await reconcilePostgresPrivileges(connectionString, { ownerRole, applicationRole });
     return;

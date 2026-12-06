@@ -1,7 +1,6 @@
 export { createPostgresPersistence, PostgresPersistence } from './postgres-store.js';
-export type { SchemaConvergenceOptions, SchemaPlanApproval, SchemaRoleOptions } from './schema.js';
+export type { SchemaConvergenceOptions, SchemaPlanOptions, SchemaRoleOptions } from './schema.js';
 export {
-  approvalDigest,
   assertPostgresSchemaConverged,
   convergeApplication,
   convergeBackupSchema,
@@ -10,6 +9,7 @@ export {
   packagedSchemaFingerprint,
   planPostgresSchemaChange,
   reconcilePostgresPrivileges,
+  savedPlanDigest,
   verifyPostgresSchema,
 } from './schema.js';
 

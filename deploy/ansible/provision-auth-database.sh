@@ -34,7 +34,8 @@ case "$operation" in
        ( $# == 3 || ( $# == 4 && "$4" == OWNER_SETUP ) ) ]] ||
       die 'Application initialization requires a reviewed immutable Full image' ;;
   plan-maintenance)
-    reviewed_image "$image" && [[ $# == 3 ]] || die 'Maintenance planning requires a reviewed immutable Full image' ;;
+    reviewed_image "$image" && [[ $# == 4 ]] && reviewed_image "$4" ||
+      die 'Maintenance planning requires the reviewed candidate and prior Full images' ;;
   apply-maintenance)
     reviewed_image "$image" && [[ $# == 4 && "$4" =~ ^sha256:[a-f0-9]{64}$ ]] ||
       die 'Maintenance requires a reviewed immutable Full image and the approved plan digest' ;;
@@ -101,13 +102,14 @@ admin_psql(){
   PGPASSWORD="$admin_password" psql -X -qAtw -v ON_ERROR_STOP=1 -h "$db_socket" -U codexia_admin -d codexia
 }
 
+schema_mounts=()
 application_schema(){
-  podman run --rm -i --pull=missing --network codexia-data \
+  podman run --rm -i --pull=missing --network codexia-data "${schema_mounts[@]}" \
     --secret=codexia-postgres-app-password,type=mount,target=/run/secrets/app-password \
     --secret=codexia-postgres-admin-password,type=mount,target=/run/secrets/admin-password \
     --entrypoint=node "$image" --input-type=module -e '
-      import { readFileSync } from "node:fs";
-      import { approvalDigest, convergeApplication, initializeFreshPostgresSchema, inspectPostgresSchema, planPostgresSchemaChange, reconcilePostgresPrivileges } from "@codexia/persistence-postgres";
+      import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+      import { convergeApplication, initializeFreshPostgresSchema, inspectPostgresSchema, planPostgresSchemaChange, reconcilePostgresPrivileges } from "@codexia/persistence-postgres";
       const identity = JSON.parse(readFileSync("/app/update-identity.json", "utf8"));
       if (identity.format !== "codexia-backend-identity/v1" || identity.profile !== "full") {
         throw new Error("Application initialization requires a packaged Full image");
@@ -122,17 +124,25 @@ application_schema(){
         return `postgres://codexia_admin:${adminPassword}@codexia-db:5432/codexia`;
       };
       if (operation === "plan") {
-        // Read-only: the plan is computed in a disposable database and nothing is applied.
-        const { approval, digest } = await planPostgresSchemaChange(adminConnection(), { ownerRole: "codexia_owner" });
-        if (approval.target !== identity.migrationFingerprint) throw new Error("Packaged image and planned release differ");
-        console.log(JSON.stringify({ digest, approval }));
+        // Read-only for the database: the native plans are computed in a disposable database and saved for approval.
+        // The prior image supplies its own certified declarations on stdin, so lost structure is not planned as a change.
+        const files = JSON.parse(readFileSync(0, "utf8"));
+        const prior = mkdtempSync("/tmp/codexia-prior-");
+        for (const [name, content] of Object.entries(files)) {
+          if (!/^[a-z_]+\.sql$/.test(name)) throw new Error("Unexpected prior declaration file");
+          writeFileSync(`${prior}/${name}`, Buffer.from(content, "base64"));
+        }
+        const saved = await planPostgresSchemaChange(adminConnection(), {
+          ownerRole: "codexia_owner", outputDirectory: "/plan/plans", priorDirectory: prior,
+        });
+        if (saved.target !== identity.migrationFingerprint) throw new Error("Packaged image and planned release differ");
+        console.log(JSON.stringify({ digest: saved.digest, from: saved.from, target: saved.target }));
       } else if (operation === "maintain") {
-        // The reviewed plan arrives on stdin and is bound by its digest; any difference is a new plan.
-        const approval = JSON.parse(readFileSync(0, "utf8"));
-        if (approvalDigest(approval) !== fingerprint) throw new Error("Approved maintenance plan digest does not match");
-        if (approval.target !== identity.migrationFingerprint) throw new Error("Packaged image and approved release differ");
+        // The saved native plans are applied exactly as saved, bound by the approved digest.
         const administrator = adminConnection();
-        const applied = await convergeApplication(administrator, { ownerRole: "codexia_owner", applicationRole: "codexia", approval });
+        const applied = await convergeApplication(administrator, {
+          ownerRole: "codexia_owner", applicationRole: "codexia", planDirectory: "/plan/plans", planDigest: fingerprint,
+        });
         await reconcilePostgresPrivileges(administrator, { ownerRole: "codexia_owner", applicationRole: "codexia" });
         console.log(applied.length ? "MAINTAINED_SCHEMA" : "VERIFIED_EXACT_SCHEMA");
       } else if (operation === "apply") {
@@ -395,16 +405,31 @@ SQL
     application_schema apply
     ;;
   plan-maintenance)
-    application_schema plan
+    # Planning is read-only for the database. It saves the native plans where the approved apply step reads them.
+    plan_dir="$HOME/.local/state/codexia-deploy/schema-plan"
+    rm -rf -- "$plan_dir"
+    install -d -m 700 -- "$plan_dir"
+    prior_files="$(podman run --rm --pull=missing --entrypoint=node "$4" --input-type=module -e '
+      import { readdirSync, readFileSync } from "node:fs";
+      const entry = new URL(import.meta.resolve("@codexia/persistence-postgres"));
+      const directory = new URL("../schema/", entry);
+      const files = {};
+      for (const name of readdirSync(directory)) if (/^[a-z_]+\.sql$/.test(name)) files[name] = readFileSync(new URL(name, directory)).toString("base64");
+      console.log(JSON.stringify(files));
+    ')" || die 'Cannot read the certified prior declarations'
+    schema_mounts=(--volume "$plan_dir:/plan:Z")
+    printf '%s' "$prior_files" | application_schema plan
     ;;
   apply-maintenance)
-    # The Deployment Engine owns approval, writer stop, closed publication gate and the pre-change backup;
-    # this operation only refuses to run unless no API writer is present, then applies exactly the approved plan.
-    # The initial-installation guard does not apply to an installed deployment, whose release and rollback
-    # records must stay intact. Maintenance only needs proof that no API writer is running.
+    # The Deployment Engine owns approval, host lock, writer stop, the closed publication gate and the pre-change
+    # backup. This operation applies exactly the approved saved plans and refuses to run while an API writer is up.
+    # The initial-installation guard is not used: an installed deployment's release records must stay intact.
     if [[ "$(podman container inspect --format '{{.State.Running}}' codexia-api 2>/dev/null || true)" == true ]]; then
       die 'Schema maintenance requires the API writer to be stopped'
     fi
+    plan_dir="$HOME/.local/state/codexia-deploy/schema-plan"
+    [[ -d "$plan_dir/plans" && ! -L "$plan_dir" && -O "$plan_dir" ]] || die 'The approved schema plan is missing'
+    schema_mounts=(--volume "$plan_dir:/plan:ro,Z")
     application_schema maintain "$4"
     ;;
   verify-bootstrap-resume)
