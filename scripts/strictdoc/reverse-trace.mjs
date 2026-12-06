@@ -60,7 +60,7 @@ function mcpToolSurfaces(source, file) {
 function sqlObjects(source, file) {
   const out = [];
   const pattern = /^\s*(?:CREATE\s+(?:(?:OR\s+REPLACE)\s+)?(?:UNIQUE\s+)?(?:TABLE|FUNCTION|TRIGGER|INDEX)\s+(?:IF\s+NOT\s+EXISTS\s+)?|ALTER\s+TABLE\s+\S+\s+ADD\s+CONSTRAINT\s+)([A-Za-z_][A-Za-z0-9_$]*)/gimu;
-  for (const match of source.matchAll(pattern)) out.push({ kind: 'databaseObject', id: match[1], source: { path: file, line: source.slice(0, match.index).split('\n').length }, provenance: 'Named DDL declaration in a committed migration; not a live pg_catalog observation.' });
+  for (const match of source.matchAll(pattern)) out.push({ kind: 'databaseObject', id: match[1], source: { path: file, line: source.slice(0, match.index).split('\n').length }, provenance: 'Named DDL declaration in a committed declarative schema; not a live pg_catalog observation.' });
   return out;
 }
 
@@ -188,9 +188,9 @@ export async function discoverReverseSurfaces({ repositoryRoot = DEFAULT_ROOT, b
   if (mcpFiles.length === 0) limitations.push({ area: 'mcp', reason: 'MCP source tree is unavailable.' });
   else limitations.push({ area: 'mcp-effect', reason: 'Per-tool effects and transport registration are not completely available as an authoritative static manifest; source tool names and existing effect tests do not certify the full action catalog.' });
 
-  const migrationFiles = (await walkFiles(root, 'packages/persistence-postgres/migrations')).filter((file) => file.endsWith('.sql'));
-  for (const file of migrationFiles) surfaces.push(...sqlObjects(await readRegularFile(path.join(root, file)), file));
-  if (migrationFiles.length === 0) limitations.push({ area: 'database', reason: 'Migration source directory is unavailable.' });
+  const schemaFiles = (await walkFiles(root, 'packages/persistence-postgres/schema')).filter((file) => file.endsWith('.sql'));
+  for (const file of schemaFiles) surfaces.push(...sqlObjects(await readRegularFile(path.join(root, file)), file));
+  if (schemaFiles.length === 0) limitations.push({ area: 'database', reason: 'Declarative schema source directory is unavailable.' });
   try {
     const catalogPath = 'packages/persistence-postgres/tests/db-contract/catalog-contract.json';
     const catalog = JSON.parse(await readRegularFile(path.join(root, catalogPath)));

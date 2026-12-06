@@ -319,7 +319,7 @@ test('every selected lifecycle source also selects an exact-source backend artif
     // future unmapped producer paths before the fixture can run.
     'packages/api/src/new-auth-activation.ts',
     'packages/api/src/auth/authorize.ts',
-    'packages/persistence-postgres/migrations/new-ledger.sql',
+    'packages/persistence-postgres/schema/new-ledger.sql',
     'deploy/ansible/new-transaction.yml',
     'deploy/ansible/callback_plugins/new-profile.py',
     'deploy/backup/new-transfer.sh',

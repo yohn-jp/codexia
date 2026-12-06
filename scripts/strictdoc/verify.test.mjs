@@ -286,7 +286,7 @@ test('Ansible projection follows parsed literal include graphs and rejects orpha
 test('[TEST-TRC-04-002] discovers an unclassified SQL object from source instead of trusting cached inventory data', async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'strictdoc-inventory-source-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  await mkdir(path.join(root, 'packages', 'persistence-postgres', 'migrations'), { recursive: true });
+  await mkdir(path.join(root, 'packages', 'persistence-postgres', 'schema'), { recursive: true });
   await mkdir(path.join(root, 'packages', 'api', 'src', 'generated'), { recursive: true });
   await mkdir(path.join(root, 'modules', 'mcp', 'src'), { recursive: true });
   await writeFile(path.join(root, 'packages', 'api', 'src', 'generated', 'http-contract.json'), JSON.stringify({
@@ -299,7 +299,7 @@ test('[TEST-TRC-04-002] discovers an unclassified SQL object from source instead
     'server.tool("list_projects", "existing tool", {});',
     'server.registerTool("spec01_inventory_fixture", { description: "unclassified tool", inputSchema: {} }, async () => {});',
   ].join('\n'));
-  await writeFile(path.join(root, 'packages', 'persistence-postgres', 'migrations', '0001-initial.sql'), [
+  await writeFile(path.join(root, 'packages', 'persistence-postgres', 'schema', 'public.sql'), [
     'CREATE TABLE project (id integer PRIMARY KEY);',
     'CREATE FUNCTION fixture_guard() RETURNS void AS $$',
     'CREATE TABLE hidden_inside_function_body (id integer PRIMARY KEY);',
@@ -313,7 +313,7 @@ test('[TEST-TRC-04-002] discovers an unclassified SQL object from source instead
     scope: {
       routes: ['packages/api/src/generated/http-contract.json'],
       tools: ['modules/mcp/src/tools.ts'],
-      databaseObjects: ['packages/persistence-postgres/migrations/0001-initial.sql'],
+      databaseObjects: ['packages/persistence-postgres/schema/public.sql'],
     },
     classifications: [
       { kind: 'route', id: 'GET /api/projects', classification: 'reviewed baseline' },

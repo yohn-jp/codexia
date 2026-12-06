@@ -145,13 +145,12 @@ role_state=$(admin_psql <<'SQL'
 SELECT (r.rolcanlogin AND NOT r.rolsuper AND NOT r.rolcreatedb AND NOT r.rolcreaterole AND NOT r.rolinherit AND NOT r.rolreplication AND NOT r.rolbypassrls)::text || '|' ||
        pg_get_userbyid(n.nspowner) || '|' ||
        has_table_privilege('codexia_auth_runtime','public.phase_b_adoption_probe','SELECT')::text || '|' ||
-       has_table_privilege('codexia_auth_runtime','public.codexia_schema_migrations','SELECT')::text || '|' ||
        has_schema_privilege('codexia_auth_runtime','public','CREATE')::text
 FROM pg_roles r CROSS JOIN pg_namespace n
 WHERE r.rolname='codexia_auth_runtime' AND n.nspname='codexia_auth';
 SQL
 )
-test "$role_state" = 'true|codexia_auth_runtime|false|false|false'
+test "$role_state" = 'true|codexia_auth_runtime|false|false'
 
 runtime_identity=$(runtime_psql "$tmp/runtime-password" <<'SQL'
 SELECT current_user || '|' || current_schema();

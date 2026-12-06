@@ -9,7 +9,7 @@
       "modules/mcp/src/tools/project.ts"
     ],
     "databaseObjects": [
-      "packages/persistence-postgres/migrations/0001-initial.sql"
+      "packages/persistence-postgres/schema/public.sql"
     ],
     "method": "The verifier reads method/path operation registrations from the generated Fastify HTTP contract artifact. Tool names and named SQL objects remain source-derived from the listed files.",
     "discovery": "Read from the Fastify route artifact generated from the current TypeSpec source and compared to classifications in this manifest.",
@@ -937,7 +937,7 @@
   "limitations": [
     "The HTTP route inventory is derived from generated Fastify operation registrations; independently registered Better Auth metadata and runtime module contributions are represented in separate contract or reverse-trace inventories.",
     "Tool discovery covers literal server.tool names in the listed MCP module. Other registration modules, enabled-action expansion, and runtime-composed tools remain outside the current bounded scan and are reported as discovery limitations; dynamic names in this scope fail closed.",
-    "SQL discovery covers named top-level tables, functions, triggers, indexes, and ALTER TABLE ADD CONSTRAINT declarations in the listed initial migration. Other migrations, inline table constraints, and runtime-generated objects remain outside the current bounded scan and are reported as discovery limitations; unsupported DDL fails closed.",
+    "SQL discovery covers named top-level tables, functions, triggers, indexes, and ALTER TABLE ADD CONSTRAINT declarations in the listed declarative public schema. Other schemas, inline table constraints, and runtime-generated objects remain outside the current bounded scan and are reported as discovery limitations; unsupported DDL fails closed.",
     "Candidate requirement links are navigation aids and do not establish implementation coverage or conformance."
   ],
   "ansibleGroups": [

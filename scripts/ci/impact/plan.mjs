@@ -371,7 +371,7 @@ const DB_CONTRACT_SOURCE_PATHS = new Set([
   'packages/api/src/auth-schema.ts',
   'packages/api/src/migrate-auth.ts',
   'packages/persistence-postgres/src/migrate.ts',
-  'packages/persistence-postgres/src/migration-set.ts',
+  'packages/persistence-postgres/src/schema-source.ts',
 ]);
 
 let workspaceGraph;

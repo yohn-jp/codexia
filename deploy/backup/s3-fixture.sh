@@ -255,7 +255,6 @@ CREATE TABLE codexia_auth.s3_fixture_session (session_id text PRIMARY KEY, owner
 INSERT INTO codexia_auth.s3_fixture_session VALUES ('fixture-session-1', 'synthetic-owner');
 -- Host job history, activity and Speaker state are PostgreSQL rows covered by the same dump.
 -- Minimal stand-ins so the production ownership and privilege script has its fixed targets.
-CREATE TABLE public.codexia_schema_migrations (version text PRIMARY KEY);
 CREATE TABLE public.document_revision (id text PRIMARY KEY);
 CREATE TABLE public.edit_operation (id text PRIMARY KEY);
 CREATE SCHEMA codexia_job_history;

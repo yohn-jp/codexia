@@ -48,7 +48,7 @@ on:
       - 'packages/api/src/auth/**'
       # DB writer/ledger behavior and persistence schema.
       - 'packages/persistence-postgres/src/**'
-      - 'packages/persistence-postgres/migrations/**'
+      - 'packages/persistence-postgres/schema/**'
       - 'packages/persistence-contracts/src/**'
       - 'packages/module-runtime/src/**'
       # Exact-source image selection and the production transaction.

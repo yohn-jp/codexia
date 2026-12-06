@@ -6,8 +6,8 @@ test('evidence checkout retains the complete test and workspace manifest invento
   const files = [
     'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
     'packages/api/package.json', 'packages/api/src/server.ts', 'packages/api/test/server.test.mjs',
-    'packages/persistence-postgres/package.json', 'packages/persistence-postgres/src/migration-set.ts',
-    'packages/persistence-postgres/migrations/001.sql',
+    'packages/persistence-postgres/package.json', 'packages/persistence-postgres/src/schema-source.ts',
+    'packages/persistence-postgres/schema/001.sql',
     'modules/story/package.json', 'modules/story/src/deep/example.spec.tsx',
     'app/package.json', 'app/src/index.tsx', 'app/src/application/navigation.test.ts',
     'profiles/core/package.json', 'profiles/core.json',
