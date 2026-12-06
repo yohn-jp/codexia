@@ -743,8 +743,9 @@ writeFileSync(file, JSON.stringify(identity) + '\n');
 MUTATE
   {
     printf 'ARG BASE_IMAGE\nFROM ${BASE_IMAGE}\n'
-    printf 'COPY --chown=node:node mutate.mjs /app/schema-mutate.mjs\n'
+    printf 'USER root\nCOPY mutate.mjs /app/schema-mutate.mjs\n'
     printf 'RUN node /app/schema-mutate.mjs %s %s && rm /app/schema-mutate.mjs\n' "$table" "$history_table"
+    printf 'USER node\n'
     if [[ "$scenario" == schema-failed ]]; then printf 'ENTRYPOINT ["/bin/false"]\n'; fi
   } > "$tmp/$scenario.Dockerfile"
   sudo install -o codexia -g codexia -m 0644 "$tmp/$scenario.mutate.mjs" "$context/mutate.mjs"
