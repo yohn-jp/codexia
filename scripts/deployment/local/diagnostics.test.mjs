@@ -98,3 +98,16 @@ test('redaction removes credentials from free text and keeps it bounded', () => 
   assert.match(redactText('Authorization: Bearer abcdefghijklmnopqrstuvwxyz012345678901'), /\[redacted\]/u);
   assert.ok(redactText('x '.repeat(1000)).length <= 401);
 });
+
+test('redaction covers Authorization schemes, URL credentials and the target identity, yet keeps resource UUIDs readable', () => {
+  assert.doesNotMatch(redactText('Authorization: Bearer shorttoken123'), /shorttoken123/u);
+  assert.doesNotMatch(redactText('Authorization: Basic dXNlcjpwYXNz'), /dXNlcjpwYXNz/u);
+  assert.doesNotMatch(redactText('clone https://user:hunter2@example.com/o/r failed'), /hunter2/u);
+  assert.doesNotMatch(redactText('api_key=abc123 Cookie: session=abcd1234'), /abc123|abcd1234/u);
+  assert.doesNotMatch(redactText('age-secret-key-1qqqqqqqq'), /qqqqqqqq/u);
+  const uuid = '6f9619ff-8b86-d011-b42d-00c04fc964ff';
+  assert.equal(redactText(`候補 ${uuid}`), `候補 ${uuid}`);
+  const report = createDiagnostics({ clock: () => at, command: 'plan', target: { repository: 'https://u:ghp_ABC123short@github.com/o/r', repositoryId: 1 } }).report({ exit: 2 });
+  assert.doesNotMatch(JSON.stringify(report), /ghp_ABC123short/u);
+  assert.equal(report.target.repositoryId, 1);
+});

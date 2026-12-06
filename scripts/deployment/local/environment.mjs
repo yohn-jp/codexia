@@ -64,6 +64,7 @@ const defaultFs = () => ({
   lstat: file => fs.lstatSync(file, { throwIfNoEntry: false }),
   readdir: directory => fs.readdirSync(directory),
   readFile: file => fs.readFileSync(file, 'utf8'),
+  realpath: file => fs.realpathSync(file),
 });
 
 const ownedBy = (stat, uid) => stat.uid === uid;
@@ -139,8 +140,39 @@ export async function checkEnvironment({
     serviceIdentity({ userInfo: host.userInfo });
     add('runtime.service-identity', 'OK', 'サービスアカウント codexia（uid/gid は製品契約と一致）で実行しています。');
   } catch (error) {
-    add('runtime.service-identity', 'MISSING', error.message, `product-contract.json の uid/gid（1001）を持つサービスアカウント codexia で実行してください（新規VMでは ${PREPARE_HOST_REMEDY}）。`);
+    // Only a violated identity contract is MISSING; an unreadable /etc/group or contract file is not observed, hence UNKNOWN.
+    if (!(error instanceof assert.AssertionError)) unknownError('runtime.service-identity', error, '/etc/group と deploy/product-contract.json を読める状態か確認してください。');
+    else add('runtime.service-identity', 'MISSING', error.message, `product-contract.json の uid/gid（1001）を持つサービスアカウント codexia で実行してください（新規VMでは ${PREPARE_HOST_REMEDY}）。`);
   }
+
+  // 3c. The service home the checks and the host lock use is the real home of that account: the host observation
+  //     (preflight-observe.py) resolves the same account's home, so any other directory would compare two different worlds.
+  try {
+    const accountHome = host.userInfo().homedir;
+    if (typeof accountHome !== 'string' || !path.isAbsolute(accountHome)) {
+      add('runtime.service-home', 'UNKNOWN', 'サービスアカウントの home を絶対パスで特定できません。', 'サービスアカウント codexia の home（passwd）を確認してください。');
+    } else {
+      // Both homes must be observed as existing directories: an unresolvable path is never equal to another by its spelling.
+      const real = files.realpath ?? defaultFs().realpath;
+      const observe = target => {
+        try {
+          const resolved = real(target);
+          return files.lstat(resolved)?.isDirectory() ? { path: resolved } : { missing: '通常のディレクトリではありません' };
+        } catch (error) {
+          if (error?.code === 'ENOENT' || error?.code === 'ENOTDIR') return { missing: '存在しません' };
+          return { unknown: redactText(error?.message ?? String(error)) };
+        }
+      };
+      const chosen = observe(serviceHome ?? '');
+      const account = observe(accountHome);
+      if (chosen.missing) add('runtime.service-home', 'MISSING', `サービス home ${serviceHome} が${chosen.missing}。`, '--service-home を外す（または実在する実 home を指定）して、サービスアカウント codexia で再実行してください。');
+      else if (chosen.unknown) add('runtime.service-home', 'UNKNOWN', `サービス home ${serviceHome} を確認できませんでした: ${chosen.unknown}`, 'ディレクトリの権限を確認してください。');
+      else if (account.missing || account.unknown) add('runtime.service-home', 'UNKNOWN', `サービスアカウントの home ${accountHome} を確認できませんでした: ${account.missing ?? account.unknown}`, 'サービスアカウント codexia の home（passwd）とディレクトリの状態を確認してください。');
+      else if (chosen.path === account.path) add('runtime.service-home', 'OK', 'サービス home はサービスアカウントの実 home と一致しています。');
+      else add('runtime.service-home', 'MISSING', `--service-home ${serviceHome} がサービスアカウントの実 home ${accountHome} と異なります。観測・host lock は実 home だけを見ます。`,
+        '--service-home を外す（または実 home を指定）して、サービスアカウント codexia で再実行してください。');
+    }
+  } catch (error) { unknownError('runtime.service-home', error, 'サービスアカウント codexia の home（passwd）を確認してください。'); }
 
   // 4. Required tools: present (exit 0 on --version), missing (ENOENT) or present but not answering (UNKNOWN).
   for (const tool of REQUIRED_TOOLS) {
@@ -192,7 +224,10 @@ export async function checkEnvironment({
     add('state.credentials', unknown ? 'UNKNOWN' : 'MISSING',
       unknown ? `State 資格を確認できませんでした: ${error.message}` : `State 資格が未準備、または所有者・modeが不正です（host→secrets→base 未収束の可能性）。`,
       unknown ? 'サービスホームの権限を確認してください。' : 'Ansible の host → secrets → base を承認のもとで順に収束させてください。');
-    if (!unknown && !files.lstat(path.join(serviceHome, '.config/codexia-opentofu'))) checks.at(-1).absent = true;
+    // Only a positively absent credential directory marks the initial run; an unreadable one (ENOTDIR, EACCES) is not evidence of it.
+    try {
+      if (!unknown && !files.lstat(path.join(serviceHome, '.config/codexia-opentofu'))) checks.at(-1).absent = true;
+    } catch { /* absence not proven: the check stays MISSING */ }
   }
 
   // 7. PostgreSQL 17 Unix Socket of the state database.
@@ -225,7 +260,7 @@ export async function checkEnvironment({
       };
       const onlyLock = files.readdir(stateDirectory).every(entry => entry === 'host.lock' || (entry === 'diagnostics' && diagnosticsOnly(entry)));
       if (!lock) { add('state.directory', 'OK', '配備状態ディレクトリは所有者限定です（host.lock は初回取引で作成されます）。'); checks.at(-1).initial = onlyLock; }
-      else if (lock.isFile() && ownedBy(lock, uid) && modeOf(lock) === 0o600) { add('state.directory', 'OK', '配備状態ディレクトリと host.lock は所有者限定です。'); checks.at(-1).initial = onlyLock; }
+      else if (lock.isFile() && ownedBy(lock, uid) && modeOf(lock) === 0o600) { add('state.directory', 'OK', '配備状態ディレクトリと host.lock は所有者限定です。'); checks.at(-1).initial = onlyLock; checks.at(-1).hasLock = true; }
       else add('state.directory', 'MISSING', 'host.lock が所有者限定の通常ファイルではありません。', 'host.lock を調査し、無断で削除しないでください。');
     }
   } catch (error) { unknownError('state.directory', error, '配備状態ディレクトリの権限を確認してください。'); }
@@ -236,7 +271,12 @@ export async function checkEnvironment({
   // the credentials or socket gone is lost or anomalous State and stays MISSING/UNKNOWN: nothing is recreated silently.
   const byId = id => checks.find(check => check.id === id);
   const credentials = byId('state.credentials'); const socket = byId('postgres.socket'); const directory = byId('state.directory');
-  const initialDirectory = directory && ((directory.status === 'MISSING' && directory.absent === true) || (directory.status === 'OK' && directory.initial === true));
+  // An absent State directory is initial only while PostgreSQL has not started either. A running socket without any State is a
+  // lost State (never inferred to be a fresh install): it stays MISSING and stops.
+  // A running socket is accepted as an interrupted first run only with a verified (owner-only) host.lock as evidence that this engine
+  // started the run; an empty State directory next to a running socket is not that evidence.
+  const initialDirectory = directory && ((directory.status === 'MISSING' && directory.absent === true && socket?.absent === true)
+    || (directory.status === 'OK' && directory.initial === true && (socket?.absent === true || (socket?.status === 'OK' && directory.hasLock === true))));
   // The base stage starts PostgreSQL (socket) before it writes the State credentials, so an interruption in between leaves a
   // socket without credentials. Evidence of an initial run is the State directory alone (absent or only host.lock): with the
   // credentials missing it is resumable whether or not the socket exists yet.
@@ -245,12 +285,25 @@ export async function checkEnvironment({
       check.status = 'PENDING'; check.detail = `${check.detail} (初回配備: 配備段階で作成・再開されます)`;
     }
   }
-  for (const check of checks) { delete check.absent; delete check.initial; }
+  // A running PostgreSQL with no State is a suspected loss of State, never a fresh install: say so and do not offer to create it anew.
+  if (socket?.status === 'OK' && credentials?.absent && credentials.status === 'MISSING') {
+    const note = 'PostgreSQL は稼働していますが State（資格・host.lock の証拠）がありません。新規配備とは判断せず停止します（State 喪失の疑い）。';
+    const remedy = '既存 State の消失・移動・権限変更を調査し、バックアップからの復旧手順で復旧してください。host → secrets → base を新規に収束させて State を作り直さないでください（既存 DB の資格を失います）。';
+    for (const check of [credentials, ...(directory?.status === 'MISSING' ? [directory] : [])]) { check.detail = `${check.detail} ${note}`; check.remedy = remedy; }
+  }
+  for (const check of checks) { delete check.absent; delete check.initial; delete check.hasLock; }
   return checks;
 }
 
 /** True when every check is OK or PENDING (PENDING = created by a later, approved deployment stage). */
 export const isEnvironmentReady = checks => checks.length > 0 && checks.every(check => check.status === 'OK' || check.status === 'PENDING');
+
+/**
+ * The one exit mapping of the environment checks for doctor, plan and run (LOCAL-BOOTSTRAP-OPENTOFU 診断の意味契約):
+ * 2 when a condition is missing (safe stop), 3 when nothing is missing but a check could not observe (UNKNOWN), 0 otherwise.
+ */
+export const environmentExit = checks => (!checks.length || checks.some(check => check.status === 'MISSING') ? 2
+  : checks.some(check => check.status !== 'OK' && check.status !== 'PENDING') ? 3 : 0);
 
 const assertPrivateDirectory = (directory, uid) => {
   assert.ok(path.isAbsolute(directory ?? '') && !directory.includes('\n'), 'A private scratch directory must be absolute');
@@ -285,7 +338,9 @@ export function localInventory({
     assert.ok(typeof value === 'boolean' || typeof value === 'string' || (Array.isArray(value) && value.every(item => typeof item === 'string')),
       `Inventory variable ${key} must be a boolean, string or string list`);
   }
-  const vars = {
+  // The identity, stage and service keys and every approval flag are fixed by this function's own arguments: `variables` can
+  // neither override them nor smuggle an approval (approvals only come through `approvals`).
+  const identity = {
     codexia_target_repository: target.repository,
     codexia_target_repository_id: target.repositoryId,
     codexia_target_owner_id: target.ownerId,
@@ -295,9 +350,11 @@ export function localInventory({
     codexia_service_uid: serviceUid,
     codexia_service_gid: serviceGid,
     codexia_service_home: serviceHome,
-    ...variables,
-    ...approvals,
   };
+  for (const key of Object.keys(variables)) {
+    assert.ok(!(key in identity) && !/_approved$/u.test(key), `Reserved inventory variable: ${key}`);
+  }
+  const vars = { ...identity, ...variables, ...approvals };
   const lines = ['all:', '  children:', '    codexia:', '      hosts:', '        node:', '          ansible_connection: local', '      vars:'];
   for (const [name, value] of Object.entries(vars)) lines.push(`        ${name}: ${quote(value)}`);
   assert.ok(/^[a-z0-9-]+\.yml$/u.test(name), 'Invalid inventory file name');

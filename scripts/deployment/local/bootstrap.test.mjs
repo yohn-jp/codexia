@@ -475,9 +475,9 @@ test('Release verification and target configuration are separate steps; prefligh
       assert.equal(deps.summaryFacts().origin, null);
       await deps.configureTarget();
       assert.match(steps[0], /公開先の設定/u);
-      assert.equal(deps.resumeCommand({ privileged: false }), 'sudo -u codexia -H /usr/local/bin/codexia-bootstrap run --release-dir /unused --public-origin https://example.test --management-hostname ssh.example.test');
+      assert.equal(deps.resumeCommand({ privileged: false }), `sudo -u codexia -H /usr/local/bin/codexia-bootstrap run --release-dir /unused --service-home ${f.home} --public-origin https://example.test --management-hostname ssh.example.test`);
       assert.deepEqual(deps.summaryFacts(), { origin: 'https://example.test', managementHostname: 'ssh.example.test', repository: 'yohn-jp/codexia', releaseTag: null, sourceSha: 'a'.repeat(40) });
-      assert.equal(deps.resumeCommand(), 'sudo /usr/local/bin/codexia-bootstrap run --release-dir /unused --public-origin https://example.test --management-hostname ssh.example.test');
+      assert.equal(deps.resumeCommand(), `sudo /usr/local/bin/codexia-bootstrap run --release-dir /unused --service-home ${f.home} --public-origin https://example.test --management-hostname ssh.example.test`);
       assert.doesNotMatch(deps.resumeCommand(), /--approve|token|secret/u);
       assert.equal((await deps.preflightHost()).host.M, 'ready');
       assert.equal(typeof deps.progress, 'object');
@@ -541,4 +541,86 @@ test('an unexpected failure is explained in structure and saved as redacted diag
     assert.equal(ok, 0);
     assert.equal(fs.existsSync(path.join(f.home, 'other')), false);
   } finally { f.cleanup(); }
+});
+
+test('--help works without a command and the usage names every option; a missing input without a terminal names its flag; resume keeps the State placement', async () => {
+  assert.equal(parseCli(['--help']).values.help, true);
+  const lines = [];
+  assert.equal(await run(['--help'], {}, lines), 0);
+  for (const option of ['--account-id', '--zone-id', '--allow-update', '--window-minutes', '--service-home', '--state-dir', '--socket-dir']) assert.ok(lines.join('').includes(option), option);
+  const f = fixture(); const out = [];
+  try {
+    const noInput = flags.filter((flag, index) => !['--public-origin', '--management-hostname'].includes(flag) && !['--public-origin', '--management-hostname'].includes(flags[index - 1]));
+    assert.equal(await run(['run', ...noInput, '--service-home', f.home], f.seams, out), 2);
+    assert.match(out.join(''), /--public-origin を指定するか対話端末で再実行/u);
+    const deps = await buildDeps(parseCli(['plan', ...flags, '--service-home', f.home, '--state-dir', path.join(f.home, '.local/state/codexia-deploy')]), { ui: { notice() {} }, seams: f.seams });
+    try { assert.match(deps.resumeCommand(), /--service-home \S+ --state-dir \S+/u); } finally { await deps.dispose(); }
+  } finally { f.cleanup(); }
+});
+
+test('doctor, plan and run exit 3 for unobserved checks, 2 when anything is missing, and the report states it', async () => {
+  const f = fixture();
+  try {
+    const checks = statuses => async () => statuses.map((status, index) => ({ id: `c${index}`, status, detail: status, remedy: 'fix' }));
+    for (const [statuses, exit, state] of [[['OK', 'UNKNOWN'], 3, 'UNKNOWN'], [['UNKNOWN', 'MISSING'], 2, 'NOT_RUN'], [['OK', 'PENDING'], null, null]]) {
+      for (const command of ['doctor-standalone', 'doctor', 'plan', 'run']) {
+        if (exit === null) continue;
+        const standalone = command === 'doctor-standalone';
+        const out = []; const file = path.join(f.home, `d-${statuses.join('')}-${command}.json`);
+        const argv = [standalone ? 'doctor' : command, ...(standalone ? [] : flags), '--service-home', f.home, '--diagnostics-file', file];
+        const status = await run(argv, { ...f.seams, checkEnvironment: checks(statuses) }, out);
+        assert.equal(status, exit, `${command} ${statuses}: ${out.join('')}`);
+        const report = JSON.parse(fs.readFileSync(file, 'utf8'));
+        assert.deepEqual([report.exit, report.state], [exit, state], command);
+      }
+    }
+    // nothing is missing or unobserved: the first run proceeds (no precondition stop)
+    assert.equal(await run(['doctor', '--service-home', f.home], { ...f.seams, checkEnvironment: checks(['OK', 'PENDING']) }, []), 0);
+  } finally { f.cleanup(); }
+});
+
+test('a deployment accepts only the canonical State and socket locations; other values are refused with the way out, doctor may inspect them', async () => {
+  const f = fixture();
+  try {
+    for (const [flag, value] of [['--state-dir', path.join(f.home, 'elsewhere')], ['--socket-dir', path.join(f.home, 'sock')]]) {
+      for (const command of ['plan', 'run']) {
+        const out = [];
+        assert.equal(await run([command, ...flags, '--service-home', f.home, flag, value], f.seams, out), 2, `${command} ${flag}`);
+        assert.match(out.join(''), new RegExp(`--${flag.slice(2)} .* は配備（plan/run）では使えない`, 'u'));
+        assert.match(out.join(''), /を外して再実行（例: codexia-bootstrap/u);
+      }
+    }
+    const canonical = path.join(f.home, '.local/state/codexia-deploy');
+    assert.equal(await run(['plan', ...flags, '--service-home', f.home, '--state-dir', canonical], f.seams, []), 0, 'the canonical path is accepted');
+    assert.equal(await run(['doctor', ...flags, '--service-home', f.home, '--state-dir', path.join(f.home, 'elsewhere')], f.seams, []), 0, 'doctor only inspects');
+  } finally { f.cleanup(); }
+});
+
+test('without a terminal the prompt itself reports NEEDS_TERMINAL as the missing input with its flag', async () => {
+  const f = fixture();
+  try {
+    const interactive = omitOptions(flags, new Set(['--non-interactive', '--author-policy-id', '--team-name', '--public-origin', '--management-hostname']));
+    const deps = await buildDeps(parseCli(['plan', ...interactive, '--service-home', f.home]), { ui: { notice() {} }, stdin: { isTTY: false }, stdout: { isTTY: false, write() {} }, seams: f.seams });
+    try {
+      await deps.acquireRelease();
+      await assert.rejects(deps.configureTarget(), error => error.code === 'INPUT_REQUIRED' && /--public-origin を指定するか対話端末で再実行/u.test(error.next));
+    } finally { await deps.dispose(); }
+  } finally { f.cleanup(); }
+});
+
+test('a stop request during the final cleanup is part of the result: exit, notice and diagnostics; an unconfirmed cleanup keeps exit 3', async () => {
+  for (const [removeFails, expected] of [[false, 130], [true, 3]]) {
+    const f = fixture(); const out = []; const file = path.join(f.home, `cleanup-${expected}.json`);
+    try {
+      const seams = { ...f.seams, createCredentialStore: options => {
+        const store = f.seams.createCredentialStore(options);
+        return { ...store, remove: () => { process.emit('SIGTERM'); if (removeFails) throw new Error('remove failed'); return store.remove?.(); } };
+      } };
+      assert.equal(await run(['plan', ...flags, '--service-home', f.home, '--diagnostics-file', file], seams, out), expected, out.join(''));
+      assert.match(out.join(''), /後始末中に中断要求を受けた/u);
+      const report = JSON.parse(fs.readFileSync(file, 'utf8'));
+      assert.equal(report.exit, expected);
+      assert.equal(report.records.find(entry => entry.id === 'cleanup.interrupted').reason, 'CLEANUP_INTERRUPTED');
+    } finally { f.cleanup(); }
+  }
 });

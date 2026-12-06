@@ -8,6 +8,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createTerminalPresentation } from './presentation.mjs';
 import { EXIT, runLocalBootstrap } from './session.mjs';
+import { createLifecycle } from './lifecycle.mjs';
+import { finalExit } from './bootstrap.mjs';
 import { createDiagnostics } from './diagnostics.mjs';
 import { outputsOf, r4Infrastructure, scenario } from './integration.fixture.mjs';
 
@@ -17,8 +19,12 @@ if (process.env.CODEXIA_PTY_FIXTURE !== '1') {
 } else {
   const s = scenario('r4');
   try {
-    const ui = createTerminalPresentation({ input: process.stdin, output: process.stdout });
+    // The same termination wiring as the real entry (buildDeps): Ctrl+C requests a stop, an answer given while stopping is discarded.
+    const lifecycle = createLifecycle();
+    const terminal = createTerminalPresentation({ input: process.stdin, output: process.stdout, signal: lifecycle.signal, onInterrupt: () => lifecycle.requestStop() });
+    const ui = { ...terminal, approve: request => lifecycle.guard(() => terminal.approve(request)) };
     s.deps.ui = ui;
+    s.deps.lifecycle = lifecycle;
     s.deps.progress = { sink: null };
     s.deps.multiStage = true;
     s.deps.timeZone = process.env.TZ;
@@ -40,6 +46,6 @@ if (process.env.CODEXIA_PTY_FIXTURE !== '1') {
       last = await runLocalBootstrap({ command: 'run', deps: s.deps });
       process.stdout.write(`\n[journey] 2回目の終了値 ${last}\n`);
     }
-    process.exitCode = last;
+    process.exitCode = finalExit(lifecycle.stopping, last);
   } finally { s.cleanup(); }
 }

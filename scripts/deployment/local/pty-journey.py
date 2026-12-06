@@ -55,8 +55,11 @@ def run(steps, *, cols=80, rows=50, env=None, term="xterm-256color", timeout=30)
         except ChildProcessError: break
     for _ in range(5): pump(0.1)
     if status is None:
+        # A child that did not end by itself is killed, and always reaped: no zombie and no unreported status.
         try: os.kill(pid, 9)
         except ProcessLookupError: pass
+        try: status = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+        except ChildProcessError: pass
     return status, clean(buf), trace
 
 POLICY = (r"共有Allow policyの選択.*to navigate|policy.*to navigate", [])
@@ -72,12 +75,16 @@ if __name__ == "__main__":
         "normal": (NORMAL, {"JOURNEY_RESUME": "1"}),
         # refuse the first approval: nothing is changed
         "refuse": ([(NORMAL[0][0], ["n"])], {}),
-        # Ctrl+C at the first approval
+        # Ctrl+C at the first approval: the stop request makes the run 130 (never the refusal's 2)
         "ctrlc": ([(NORMAL[0][0], ["\\x03"])], {}),
-        # connector start fails: structured failure and resumable stop
-        "failure": (NORMAL[:2], {"JOURNEY_FAIL_CONNECTOR": "1"}),
+        # the Ansible stage fails after the approved R4: structured failure and resumable stop (exit 1)
+        "failure": (NORMAL[:1], {"JOURNEY_FAIL_CONNECTOR": "1"}),
     }
+    # The exit contract: 0 established, 1 failed, 2 safe stop (explicit refusal), 130 interrupted.
+    expected = {"normal": 0, "refuse": 2, "ctrlc": 130, "failure": 1}
     steps, env = scenarios[name]
     status, text, trace = run(steps, cols=cols, env=env)
     Path(out).write_text(text)
     print(json.dumps({"scenario": name, "cols": cols, "status": status, "steps": trace}, ensure_ascii=False))
+    if status != expected[name] or not all(found for _, found in trace):
+        sys.exit(f"journey {name}: expected exit {expected[name]} with every step matched, got {status} {trace}")

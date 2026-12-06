@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { saveDiagnostics } from './bootstrap.mjs';
 import {
-  checkEnvironment, isEnvironmentReady, nodeMinimumMajor, localHostObserver, localHostPin, localInventory, readAuthSchemaQuery, runCommand, serviceIdentity, bootstrapInventoryInputs,
+  checkEnvironment, environmentExit, isEnvironmentReady, nodeMinimumMajor, localHostObserver, localHostPin, localInventory, readAuthSchemaQuery, runCommand, serviceIdentity, bootstrapInventoryInputs,
 } from './environment.mjs';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../');
@@ -88,6 +88,52 @@ describe('fresh VM state', () => {
     const options = freshOptions();
     const checks = await checkEnvironment(options);
     for (const id of ['state.credentials', 'postgres.socket', 'state.directory']) assert.equal(byId(checks, id).status, 'PENDING', id);
+  });
+  test('a running PostgreSQL socket with no State directory is lost State: it stops, never a fresh install', async () => {
+    const options = freshOptions();
+    fs.mkdirSync(options.socketDirectory, { recursive: true });
+    const server = net.createServer();
+    await new Promise(resolve => server.listen(path.join(options.socketDirectory, '.s.PGSQL.5432'), resolve));
+    try {
+      const checks = await checkEnvironment(options);
+      assert.equal(byId(checks, 'postgres.socket').status, 'OK');
+      assert.equal(byId(checks, 'state.credentials').status, 'MISSING');
+      assert.equal(byId(checks, 'state.directory').status, 'MISSING');
+      assert.equal(environmentExit(checks), 2);
+      // lost State is investigated and restored, never rebuilt as a fresh install
+      for (const id of ['state.credentials', 'state.directory']) {
+        assert.match(byId(checks, id).detail, /State 喪失の疑い/u, id);
+        assert.match(byId(checks, id).remedy, /既存 State の消失・移動・権限変更を調査し、バックアップからの復旧/u, id);
+        assert.doesNotMatch(byId(checks, id).remedy, /base 段階で/u, id);
+      }
+      // the same socket with the State directory holding only host.lock is the resumable interrupted first run
+      fs.mkdirSync(options.stateDirectory, { mode: 0o700 });
+      fs.writeFileSync(path.join(options.stateDirectory, 'host.lock'), '', { mode: 0o600 });
+      const resumable = await checkEnvironment(options);
+      assert.equal(byId(resumable, 'state.credentials').status, 'PENDING');
+      assert.equal(byId(resumable, 'state.directory').status, 'OK');
+    } finally { server.close(); }
+  });
+  test('a running socket is an interrupted first run only with a verified host.lock; an empty State directory is lost State', async () => {
+    const options = freshOptions();
+    fs.mkdirSync(options.socketDirectory, { recursive: true });
+    fs.mkdirSync(options.stateDirectory, { mode: 0o700 });
+    const server = net.createServer();
+    await new Promise(resolve => server.listen(path.join(options.socketDirectory, '.s.PGSQL.5432'), resolve));
+    try {
+      const empty = await checkEnvironment(options);
+      assert.equal(byId(empty, 'state.credentials').status, 'MISSING', 'empty State + running socket stops');
+      assert.match(byId(empty, 'state.credentials').remedy, /既存 State の消失・移動・権限変更を調査/u);
+      assert.equal(environmentExit(empty), 2);
+      fs.writeFileSync(path.join(options.stateDirectory, 'host.lock'), '', { mode: 0o600 });
+      assert.equal(byId(await checkEnvironment(options), 'state.credentials').status, 'PENDING', 'host.lock + socket resumes');
+      fs.chmodSync(path.join(options.stateDirectory, 'host.lock'), 0o644);
+      assert.equal(byId(await checkEnvironment(options), 'state.credentials').status, 'MISSING', 'an unverified host.lock is no evidence');
+    } finally { server.close(); }
+    // a genuine first deployment (no socket yet) with an empty State directory stays PENDING
+    const fresh = freshOptions();
+    fs.mkdirSync(fresh.stateDirectory, { mode: 0o700 });
+    assert.equal(byId(await checkEnvironment(fresh), 'state.credentials').status, 'PENDING');
   });
   test('an interrupted first run (State directory with only host.lock) stays resumable', async () => {
     const options = freshOptions();
@@ -410,5 +456,78 @@ describe('interruption between PostgreSQL start and State credentials', () => {
         assert.equal(byId(await checkEnvironment(base), 'state.credentials').status, 'MISSING');
       } finally { server.close(); }
     } finally { fs.rmSync(options, { recursive: true, force: true }); }
+  });
+});
+
+describe('unobservable inputs are reported, never thrown or misreported as missing', () => {
+  test('a service-account lookup that cannot be read is UNKNOWN; only a violated identity is MISSING', async () => {
+    const unreadable = await check({ os: { userInfo: () => { throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }); } } });
+    assert.equal(byId(unreadable, 'runtime.service-identity').status, 'UNKNOWN');
+    const wrong = await check({ os: { userInfo: () => ({ username: 'someone', uid: 1000, gid: 1000, homedir: '/home/someone' }) } });
+    assert.equal(byId(wrong, 'runtime.service-identity').status, 'MISSING');
+  });
+
+  test('a service home whose .config is not a directory yields UNKNOWN-free checks instead of a rejected promise', async () => {
+    const base = fs.mkdtempSync(path.join(root, 'notdir-'));
+    const serviceHome = path.join(base, 'home');
+    fs.mkdirSync(serviceHome, { mode: 0o700 });
+    fs.writeFileSync(path.join(serviceHome, '.config'), 'not a directory');
+    const checks = await checkEnvironment({ repositoryRoot, serviceHome, stateDirectory: path.join(base, 'state'), socketDirectory: path.join(base, 's'),
+      run: fakeRun, os: { getuid: () => uid, arch: () => 'x64', nodeVersion: '24.1.0' } });
+    assert.equal(byId(checks, 'state.credentials').status, 'MISSING', 'absence of the credential directory is not proven, so it is not the initial-run PENDING');
+  });
+});
+
+test('the exit of the checks is 2 with anything missing, 3 with only unobserved checks and 0 otherwise', () => {
+  const ok = { id: 'a', status: 'OK' }; const pending = { id: 'b', status: 'PENDING' };
+  assert.equal(environmentExit([ok, pending]), 0);
+  assert.equal(environmentExit([ok, { id: 'c', status: 'UNKNOWN' }]), 3);
+  assert.equal(environmentExit([ok, { id: 'c', status: 'UNKNOWN' }, { id: 'd', status: 'MISSING' }]), 2);
+  assert.equal(environmentExit([]), 2);
+});
+
+describe('the inventory keeps identity, stage and approvals out of free variables', () => {
+  const base = () => ({ scratch: fs.mkdtempSync(path.join(root, 'inv-')), target: { repository: 'o/r', repositoryId: 1, ownerId: 2 },
+    serviceUser: 'codexia', serviceGroup: 'codexia', serviceUid: 1001, serviceGid: 1001, serviceHome: '/home/codexia', uid });
+  test('reserved keys and approval flags are refused in variables', () => {
+    for (const key of ['codexia_target_repository', 'codexia_stage', 'codexia_service_user', 'codexia_service_home', 'codexia_host_approved']) {
+      const options = base(); fs.chmodSync(options.scratch, 0o700);
+      assert.throws(() => localInventory({ ...options, variables: { [key]: 'x' } }), /Reserved inventory variable/u, key);
+    }
+  });
+  test('approvals come only from the approvals argument and ordinary variables pass', () => {
+    const options = base(); fs.chmodSync(options.scratch, 0o700);
+    const file = localInventory({ ...options, approvals: { codexia_host_approved: true }, variables: { codexia_public_origin: 'https://example.test' } });
+    const text = fs.readFileSync(file, 'utf8');
+    assert.match(text, /codexia_host_approved: true/u);
+    assert.match(text, /codexia_public_origin: "https:\/\/example.test"/u);
+  });
+});
+
+describe('the service home is the real home of the service account', () => {
+  const userInfo = homedir => () => ({ username: 'codexia', uid: 1001, gid: 1001, homedir });
+  test('a different home is refused with the way out; the same, a normalized and a symlinked path pass', async () => {
+    const options = fs.mkdtempSync(path.join(root, 'home-'));
+    const real = path.join(options, 'real'); fs.mkdirSync(real);
+    const link = path.join(options, 'link'); fs.symlinkSync(real, link);
+    const run = (serviceHome, homedir) => checkEnvironment({ repositoryRoot, serviceHome, stateDirectory: path.join(options, 'st'), socketDirectory: path.join(options, 's'),
+      run: fakeRun, os: { getuid: () => uid, arch: () => 'x64', nodeVersion: '24.1.0', userInfo: userInfo(homedir) } }).then(checks => byId(checks, 'runtime.service-home'));
+    const other = await run(path.join(options, 'other'), real);
+    assert.equal(other.status, 'MISSING');
+    assert.match(other.remedy, /--service-home を外す/u);
+    assert.equal((await run(real, real)).status, 'OK');
+    assert.equal((await run(`${real}/../real`, real)).status, 'OK', 'normalized');
+    assert.equal((await run(link, real)).status, 'OK', 'same directory through a symbolic link');
+    assert.equal((await run(real, 'relative/home')).status, 'UNKNOWN');
+    // a spelling that matches but is not an observed directory is never OK
+    const absent = path.join(options, 'absent');
+    assert.equal((await run(absent, absent)).status, 'MISSING', 'the same non-existent path');
+    const regular = path.join(options, 'regular'); fs.writeFileSync(regular, 'x');
+    assert.equal((await run(regular, regular)).status, 'MISSING', 'a regular file');
+    assert.equal((await run(real, absent)).status, 'UNKNOWN', 'the account home cannot be observed');
+    const denied = await checkEnvironment({ repositoryRoot, serviceHome: real, stateDirectory: path.join(options, 'st'), socketDirectory: path.join(options, 's'), run: fakeRun,
+      fs: { ...defaultFs, realpath: () => { throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }); } },
+      os: { getuid: () => uid, arch: () => 'x64', nodeVersion: '24.1.0', userInfo: userInfo(real) } });
+    assert.equal(byId(denied, 'runtime.service-home').status, 'UNKNOWN');
   });
 });
