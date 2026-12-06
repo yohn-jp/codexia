@@ -1,4 +1,4 @@
-import { type ChangeOperation, nextOrderKey } from '@codexia/contracts';
+import { type ChangeOperation, type ChangeProposal, nextOrderKey, snapshotScopeRevision } from '@codexia/contracts';
 import {
   type Document,
   type DocumentId,
@@ -11,7 +11,60 @@ import YAML from 'yaml';
 import { ARTIFACTS, fail, hash, pid, safePath, stableId } from './core-primitives.js';
 import { isJsonValue } from './operation-records.js';
 import type { CoreReadModel } from './read-model.js';
-import type { Manifest, StoredFile } from './snapshot-lifecycle.js';
+import type { Manifest, StoredFile } from './snapshot-manifest.js';
+import { makeSnapshotReader, snapshotFile } from './snapshot-reader.js';
+
+export function assertKnowledgeRevision(manifest: Manifest, operation: ChangeOperation): void {
+  if (operation.readKnowledgeRevision !== undefined && operation.readKnowledgeRevision !== manifest.knowledge?.source.revision) {
+    fail(409, 'scope_conflict', 'The Knowledge projection changed since this operation was prepared');
+  }
+}
+
+export function assertEvidenceRevisions(manifest: Manifest, proposal: ChangeProposal, operation: ChangeOperation): void {
+  const evidenceById = new Map((proposal.evidence ?? []).map(item => [item.id, item]));
+  for (const evidenceId of operation.evidenceIds ?? []) {
+    const evidence = evidenceById.get(evidenceId);
+    if (!evidence) fail(400, 'invalid_proposal', 'Operation references missing proposal evidence');
+    for (const path of evidence.paths) {
+      const currentRevision = snapshotFile(manifest, path.path)?.revision ?? null;
+      if (currentRevision !== path.revision) {
+        fail(409, 'evidence_revision_conflict', `The evidence revision changed: ${path.path}`);
+      }
+    }
+  }
+}
+
+export async function validateApplyPreconditions(
+  transaction: PersistenceTransaction,
+  projectId: string,
+  manifest: Manifest,
+  proposal: ChangeProposal,
+  operation: ChangeOperation,
+): Promise<void> {
+  const reader = makeSnapshotReader(manifest, heads => transaction.getDocumentHeadRevisions(pid(projectId), heads));
+  assertKnowledgeRevision(manifest, operation);
+  assertEvidenceRevisions(manifest, proposal, operation);
+  for (const precondition of [...operation.reads, ...operation.writes]) {
+    const currentRevision = snapshotFile(manifest, precondition.path)?.revision ?? null;
+    if (currentRevision !== precondition.revision) {
+      fail(409, 'revision_conflict', `The revision changed: ${precondition.path}`);
+    }
+  }
+  for (const scope of operation.readScopes ?? []) {
+    if ((await snapshotScopeRevision(reader, scope.prefix)) !== scope.revision) {
+      fail(409, 'scope_conflict', `The scope changed: ${scope.prefix}`);
+    }
+  }
+  for (const set of operation.readDocumentSets ?? []) {
+    const siblings = (await transaction.listDocuments(pid(projectId), set.parentId as DocumentId | null, 1000))
+      .filter(document => document.kind === set.kind)
+      .map(document => document.id)
+      .sort();
+    if (JSON.stringify(siblings) !== JSON.stringify([...set.documentIds].sort())) {
+      fail(409, 'scope_conflict', `The ${set.kind} sibling set changed`);
+    }
+  }
+}
 
 type ApplyWritesState = {
   documents: Document[];

@@ -1,31 +1,24 @@
 import {
+  isPrivatePublishingPath,
   NLP_FEATURE_SETTINGS_KEY,
   NLP_LEGACY_FEATURE_SETTINGS_PATH,
   PUBLISHING_RECORD_KEYS,
-  isPrivatePublishingPath,
   type SnapshotId,
 } from '@codexia/contracts';
-import {
-  CORE_DOCUMENT_PATHS as PATHS,
-  type Document,
-  type JsonObject,
-  type PersistenceReader,
-  type Project,
-  type ProjectId,
-} from '@codexia/persistence-contracts';
+import { type Document, CORE_DOCUMENT_PATHS as PATHS, type PersistenceReader, type Project } from '@codexia/persistence-contracts';
 import YAML from 'yaml';
-import { makeKnowledgeProjection, projectKnowledgeContext } from './knowledge-context.js';
 import {
+  ARTIFACTS,
   fail,
   hash,
   pid,
-  safePath,
-  ARTIFACTS,
-  storyDocumentId,
-  storyMetadata,
   RETIRED_KNOWLEDGE_CONTEXT_PATH,
   RETIRED_PROJECT_SETTINGS_PATH,
+  safePath,
+  storyDocumentId,
+  storyMetadata,
 } from './core-primitives.js';
+import { makeKnowledgeProjection, projectKnowledgeContext } from './knowledge-context.js';
 import type { Manifest, StoredFile } from './snapshot-manifest.js';
 
 type SnapshotConstructionInput = {
@@ -39,7 +32,7 @@ type SnapshotConstructionInput = {
 };
 
 function requireProject(project: Project | undefined): Project {
-  if (!project) return fail(404, 'project_not_found', 'Project not found');
+  if (!project) fail(404, 'project_not_found', 'Project not found');
   return project;
 }
 
@@ -69,14 +62,12 @@ async function readSnapshotConstructionInput(
   return { project, documents, revisionsByHead, pathRecords, artifacts, publishingRecords, nlpFeatureSettings };
 }
 
-/** Build a manifest exclusively from the caller's already-selected reader. */
-export async function constructCurrentManifest(
-  reader: PersistenceReader,
-  projectId: string,
-  knownProject?: Project,
-): Promise<Manifest> {
-  const { project, documents, revisionsByHead, pathRecords, artifacts, publishingRecords, nlpFeatureSettings } =
-    await readSnapshotConstructionInput(reader, projectId, knownProject);
+function projectSnapshotFiles({
+  documents,
+  revisionsByHead,
+  pathRecords,
+  artifacts,
+}: Pick<SnapshotConstructionInput, 'documents' | 'revisionsByHead' | 'pathRecords' | 'artifacts'>) {
   const files: Record<string, StoredFile> = {};
   const add = (key: string, file: StoredFile) => {
     safePath(key);
@@ -143,7 +134,7 @@ export async function constructCurrentManifest(
     }
     if (document.headRevisionId) {
       const revision = revisionsByHead.get(JSON.stringify([document.id, document.headRevisionId]));
-      if (!revision) return fail(409, 'missing_revision', 'Document head revision is missing');
+      if (!revision) fail(409, 'missing_revision', 'Document head revision is missing');
       if (document.kind !== 'volume' && document.kind !== 'chapter') {
         add(manuscriptPath, { documentId: document.id, revisionId: document.headRevisionId, revision });
       }
@@ -156,19 +147,26 @@ export async function constructCurrentManifest(
       record.key === RETIRED_KNOWLEDGE_CONTEXT_PATH ||
       record.key === NLP_LEGACY_FEATURE_SETTINGS_PATH ||
       isPrivatePublishingPath(record.key)
-    ) continue;
+    ) {
+      continue;
+    }
     const content = record.value.content;
-    if (typeof content !== 'string') return fail(422, 'invalid_artifact', 'Artifact body must be text');
+    if (typeof content !== 'string') fail(422, 'invalid_artifact', 'Artifact body must be text');
     addInline(record.key, content, { encoding: record.value.encoding === 'base64' ? 'base64' : 'utf8' });
   }
   const documentMappings = documents
     .filter(document => document.kind === 'scene')
     .map(document => ({ documentId: document.id, storySceneId: projectedId(document) }));
+  return { files, logicalDocumentIds, documentMappings };
+}
+
+/** Build a manifest exclusively from the caller's already-selected reader. */
+export async function constructCurrentManifest(reader: PersistenceReader, projectId: string, knownProject?: Project): Promise<Manifest> {
+  const input = await readSnapshotConstructionInput(reader, projectId, knownProject);
+  const { project, documents, publishingRecords, nlpFeatureSettings } = input;
+  const { files, logicalDocumentIds, documentMappings } = projectSnapshotFiles(input);
   const snapshot: SnapshotId = { projectId, projectVersion: project.version };
-  const knowledge = makeKnowledgeProjection(
-    snapshot,
-    await projectKnowledgeContext(reader, pid(projectId), documents, documentMappings),
-  );
+  const knowledge = makeKnowledgeProjection(snapshot, await projectKnowledgeContext(reader, pid(projectId), documents, documentMappings));
   return {
     snapshot,
     files,

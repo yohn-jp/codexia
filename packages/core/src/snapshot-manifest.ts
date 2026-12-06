@@ -1,9 +1,4 @@
-import type {
-  OwnModuleRecord,
-  SnapshotId,
-  SnapshotKnowledgeProjection,
-} from '@codexia/contracts';
-import type { PUBLISHING_RECORD_KEYS } from '@codexia/contracts';
+import type { OwnModuleRecord, PUBLISHING_RECORD_KEYS, SnapshotId, SnapshotKnowledgeProjection } from '@codexia/contracts';
 import type { Document, Project } from '@codexia/persistence-contracts';
 import type { SnapshotIndexFile } from './snapshot-index.js';
 

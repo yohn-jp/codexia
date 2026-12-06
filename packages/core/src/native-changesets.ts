@@ -1,8 +1,37 @@
-import { type NativeChangeSetReference, type OwnModuleRecord, type OwnModuleRecordProposal, type SnapshotId, NLP_FEATURE_SETTINGS_KEY, isPublishingRecordKey, nextOrderKey, PUBLISHING_EPISODES_KEY, parseNlpFeatureSettings, parsePublishingEpisodesRecord, parsePublishingShareGrantIndex } from '@codexia/contracts';
-import { type ChangeSetResult, type Document, type DocumentId, type HierarchyDocumentCreate, hierarchyDocumentPaths, type JsonObject, CORE_DOCUMENT_PATHS as PATHS, type Persistence, PersistenceError, type PersistenceTransaction, type RestoreDocumentRevisionCommand, NLP_FEATURE_SETTINGS_CHANGESET_SOURCE, PUBLISHING_CHANGESET_SOURCE, HIERARCHY_CREATE_SOURCE, HIERARCHY_DELETE_SOURCE, HIERARCHY_REORDER_SOURCE } from '@codexia/persistence-contracts';
+import {
+  isPublishingRecordKey,
+  type NativeChangeSetReference,
+  NLP_FEATURE_SETTINGS_KEY,
+  nextOrderKey,
+  type OwnModuleRecordProposal,
+  PUBLISHING_EPISODES_KEY,
+  parseNlpFeatureSettings,
+  parsePublishingEpisodesRecord,
+  parsePublishingShareGrantIndex,
+  type SnapshotId,
+} from '@codexia/contracts';
+import {
+  type ChangeSetResult,
+  type Document,
+  type DocumentId,
+  HIERARCHY_CREATE_SOURCE,
+  HIERARCHY_DELETE_SOURCE,
+  HIERARCHY_REORDER_SOURCE,
+  type HierarchyDocumentCreate,
+  hierarchyDocumentPaths,
+  type JsonObject,
+  NLP_FEATURE_SETTINGS_CHANGESET_SOURCE,
+  CORE_DOCUMENT_PATHS as PATHS,
+  type Persistence,
+  PersistenceError,
+  type PersistenceTransaction,
+  type ProjectId,
+  PUBLISHING_CHANGESET_SOURCE,
+  type RestoreDocumentRevisionCommand,
+} from '@codexia/persistence-contracts';
 import { canonicalJson, fail, hash, pid, stableId, storyDocumentId, storyMetadata } from './core-primitives.js';
-import { type SnapshotLifecycle } from './snapshot-lifecycle.js';
 import { isJsonValue } from './operation-records.js';
+import type { SnapshotLifecycle } from './snapshot-lifecycle.js';
 
 export type HierarchyKind = 'volume' | 'chapter' | 'scene';
 
@@ -33,9 +62,18 @@ export interface ProposeManuscriptRestoreOptions {
   snapshot?: SnapshotId;
 }
 
+function assertHierarchyOptions(projectVersion: number, actorId: string, idempotencyKey: string): void {
+  if (!Number.isSafeInteger(projectVersion) || projectVersion < 1 || !actorId.trim() || !idempotencyKey.trim()) {
+    fail(400, 'invalid_hierarchy_operation', 'A project version, actor and idempotency key are required');
+  }
+}
+
 export class NativeChangeSets {
-  constructor(private readonly persistence: Persistence, private readonly snapshots: Pick<SnapshotLifecycle, 'readStoredManifest'>) {}
-  private async readHierarchy(tx: PersistenceTransaction, projectId: ReturnType<typeof pid>) {
+  constructor(
+    private readonly persistence: Persistence,
+    private readonly snapshots: Pick<SnapshotLifecycle, 'readStoredManifest'>,
+  ) {}
+  private async readHierarchy(tx: PersistenceTransaction, projectId: ProjectId) {
     const documents = await tx.listDocuments(projectId, undefined, 1000);
     if (documents.length === 1000) fail(413, 'snapshot_too_large', 'Project snapshot exceeds the supported document bound');
     const mappings = new Map((await tx.listModuleRecords(projectId, PATHS)).map(record => [record.key, record.value]));
@@ -62,7 +100,7 @@ export class NativeChangeSets {
   }
   private async hierarchyReplay(
     tx: PersistenceTransaction,
-    projectId: ReturnType<typeof pid>,
+    projectId: ProjectId,
     projectVersion: number,
     idempotencyKey: string,
     actorId: string,
@@ -99,14 +137,20 @@ export class NativeChangeSets {
     ) {
       fail(400, 'invalid_hierarchy_operation', 'A path-safe identity and title are required');
     }
-    if (!Number.isSafeInteger(projectVersion) || projectVersion < 1 || !actorId.trim() || !idempotencyKey.trim()) {
-      fail(400, 'invalid_hierarchy_operation', 'A project version, actor and idempotency key are required');
-    }
+    assertHierarchyOptions(projectVersion, actorId, idempotencyKey);
     const projectId = pid(project);
     const requestDigest = hash(canonicalJson({ actorId, origin, input }));
     try {
       return await this.persistence.transaction(async tx => {
-        const replay = await this.hierarchyReplay(tx, projectId, projectVersion, idempotencyKey, actorId, HIERARCHY_CREATE_SOURCE, requestDigest);
+        const replay = await this.hierarchyReplay(
+          tx,
+          projectId,
+          projectVersion,
+          idempotencyKey,
+          actorId,
+          HIERARCHY_CREATE_SOURCE,
+          requestDigest,
+        );
         if (replay) return replay;
         const { documents, mappings } = await this.readHierarchy(tx, projectId);
         const resolveParent = (lookupId: string, kind: 'volume' | 'chapter', parentId: DocumentId | null) => {
@@ -173,13 +217,19 @@ export class NativeChangeSets {
   }
   async proposeHierarchyDelete(project: string, input: HierarchyTarget, options: ProposeHierarchyOptions): Promise<ChangeSetResult> {
     const { projectVersion, actorId, idempotencyKey, origin = 'author' } = options;
-    if (!Number.isSafeInteger(projectVersion) || projectVersion < 1 || !actorId.trim() || !idempotencyKey.trim()) {
-      fail(400, 'invalid_hierarchy_operation', 'A project version, actor and idempotency key are required');
-    }
+    assertHierarchyOptions(projectVersion, actorId, idempotencyKey);
     const projectId = pid(project);
     const requestDigest = hash(canonicalJson({ actorId, origin, input }));
     return this.persistence.transaction(async tx => {
-      const replay = await this.hierarchyReplay(tx, projectId, projectVersion, idempotencyKey, actorId, HIERARCHY_DELETE_SOURCE, requestDigest);
+      const replay = await this.hierarchyReplay(
+        tx,
+        projectId,
+        projectVersion,
+        idempotencyKey,
+        actorId,
+        HIERARCHY_DELETE_SOURCE,
+        requestDigest,
+      );
       if (replay) return replay;
       const { documents, mappings } = await this.readHierarchy(tx, projectId);
       const resolve = (id: string): Document => {
@@ -258,9 +308,7 @@ export class NativeChangeSets {
     options: ProposeHierarchyReorderOptions,
   ): Promise<ChangeSetResult> {
     const { projectVersion, actorId, idempotencyKey, origin = 'author' } = options;
-    if (!Number.isSafeInteger(projectVersion) || projectVersion < 1 || !actorId.trim() || !idempotencyKey.trim()) {
-      fail(400, 'invalid_hierarchy_operation', 'A project version, actor and idempotency key are required');
-    }
+    assertHierarchyOptions(projectVersion, actorId, idempotencyKey);
     const projectId = pid(project);
     const { kind, orderedIds } = input;
     if (!orderedIds.length || new Set(orderedIds).size !== orderedIds.length) {
@@ -268,12 +316,21 @@ export class NativeChangeSets {
     }
     const requestDigest = hash(canonicalJson({ projectVersion, actorId, origin, input }));
     return this.persistence.transaction(async tx => {
-      const replay = await this.hierarchyReplay(tx, projectId, projectVersion, idempotencyKey, actorId, HIERARCHY_REORDER_SOURCE, requestDigest);
+      const replay = await this.hierarchyReplay(
+        tx,
+        projectId,
+        projectVersion,
+        idempotencyKey,
+        actorId,
+        HIERARCHY_REORDER_SOURCE,
+        requestDigest,
+      );
       if (replay) return replay;
       const { documents, mappings } = await this.readHierarchy(tx, projectId);
       const logicalId = (document: Document) => this.hierarchyLogicalId(document, mappings);
       const volume = kind === 'volume' ? undefined : this.resolveHierarchyParent(documents, mappings, input.volumeId, 'volume');
-      const chapter = kind === 'scene' ? this.resolveHierarchyParent(documents, mappings, input.chapterId, 'chapter', volume!.id) : undefined;
+      const chapter =
+        kind === 'scene' ? this.resolveHierarchyParent(documents, mappings, input.chapterId, 'chapter', volume!.id) : undefined;
       const parentId = chapter?.id ?? volume?.id ?? null;
       const siblings = documents.filter(document => document.parentId === parentId && document.kind === kind);
       if (orderedIds.length !== siblings.length) fail(422, 'invalid_hierarchy_order', 'Reorder must include every sibling exactly once');

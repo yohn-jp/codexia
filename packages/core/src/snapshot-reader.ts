@@ -1,13 +1,8 @@
-import {
-  type NativeStoryDocument,
-  type SnapshotFile,
-  type SnapshotReader,
-  SNAPSHOT_READ_MANY_LIMIT,
-} from '@codexia/contracts';
+import { type NativeStoryDocument, SNAPSHOT_READ_MANY_LIMIT, type SnapshotFile, type SnapshotReader } from '@codexia/contracts';
 import type { DocumentHeadRevisionLookup, DocumentRevisionKey } from '@codexia/persistence-contracts';
-import type { Manifest, StoredFile } from './snapshot-lifecycle.js';
 import { fail, safePath } from './core-primitives.js';
 import type { InlineSnapshotFile } from './snapshot-index.js';
+import type { Manifest, StoredFile } from './snapshot-lifecycle.js';
 
 export type LoadSnapshotRevisions = (heads: readonly DocumentRevisionKey[]) => Promise<readonly DocumentHeadRevisionLookup[]>;
 

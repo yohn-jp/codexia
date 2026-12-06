@@ -1,0 +1,239 @@
+import type {
+  ApplyReceipt,
+  Approval,
+  ChangeOperation,
+  ChangeProposal,
+  MutationCoordinator,
+  NativeChangeSetReference,
+  OwnModuleRecord,
+  OwnModuleRecordProposal,
+  ProjectObservation,
+  ProposalStatus,
+  SnapshotId,
+  SnapshotReader,
+} from '@codexia/contracts';
+import type {
+  ChangeSetResult,
+  JsonObject,
+  Persistence,
+  Project,
+  ProjectPageCursor,
+  ProposalReviewQueueOptions,
+} from '@codexia/persistence-contracts';
+import { type AuthorReviewItem, ModuleProposals } from './module-proposals.js';
+import {
+  type CreateHierarchyInput,
+  type HierarchyTarget,
+  NativeChangeSets,
+  type ProposeHierarchyOptions,
+  type ProposeHierarchyReorderOptions,
+  type ProposeManuscriptRestoreInput,
+  type ProposeManuscriptRestoreOptions,
+  type ReorderHierarchyInput,
+} from './native-changesets.js';
+import {
+  type Commit,
+  CoreReadModel,
+  type LiteralSearchResult,
+  type ManuscriptSnapshot,
+  type ManuscriptSnapshotMeta,
+  type Scene,
+  type Tree,
+  type WritingStats,
+} from './read-model.js';
+import { SnapshotLifecycle } from './snapshot-lifecycle.js';
+
+export interface CoreStoreOptions {
+  persistence: Persistence;
+}
+
+/** PostgreSQL is the sole durable manuscript, metadata and approved-operation authority. */
+export class CoreStore implements MutationCoordinator {
+  readonly persistence: Persistence;
+  private readonly snapshots: SnapshotLifecycle;
+  private readonly reads: CoreReadModel;
+  private readonly proposals: ModuleProposals;
+  private readonly nativeChanges: NativeChangeSets;
+
+  constructor(options: CoreStoreOptions) {
+    this.persistence = options.persistence;
+    this.snapshots = new SnapshotLifecycle(this.persistence);
+    this.reads = new CoreReadModel(this.persistence, this.snapshots);
+    this.proposals = new ModuleProposals(this.persistence, this.reads);
+    this.nativeChanges = new NativeChangeSets(this.persistence, this.snapshots);
+  }
+
+  async listProjectsPage(limit = 100, after?: ProjectPageCursor): Promise<{ projects: Project[]; nextCursor: ProjectPageCursor | null }> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new RangeError('Project page size must be between 1 and 200');
+    const rows = await this.persistence.read(reader => {
+      if (!reader.listProjectPage) throw new Error('Project pagination is unavailable from this persistence adapter');
+      return reader.listProjectPage(limit + 1, after);
+    });
+    const hasMore = rows.length > limit;
+    const projects = [...rows.slice(0, limit)];
+    const last = projects.at(-1);
+    return { projects, nextCursor: hasMore && last ? { updatedAt: last.updatedAt, id: last.id } : null };
+  }
+  async createProject(input: { title: string; settings?: JsonObject }): Promise<Project> {
+    return this.persistence.transaction(tx => tx.createProject(input));
+  }
+
+  async prepareSnapshotReuse(project: string): Promise<void> {
+    return this.snapshots.prepareSnapshotReuse(project);
+  }
+
+  async reader(projectId: string, pinned?: SnapshotId): Promise<SnapshotReader> {
+    return this.reads.reader(projectId, pinned);
+  }
+
+  async readPublishingSnapshotRecord(projectId: string, snapshot: SnapshotId, key: string): Promise<OwnModuleRecord | undefined> {
+    return this.reads.readPublishingSnapshotRecord(projectId, snapshot, key);
+  }
+
+  async proposePublishingSnapshotRecord(
+    projectId: string,
+    snapshot: SnapshotId,
+    input: OwnModuleRecordProposal,
+    actorId: string,
+  ): Promise<NativeChangeSetReference> {
+    return this.nativeChanges.proposePublishingSnapshotRecord(projectId, snapshot, input, actorId);
+  }
+
+  async readNlpFeatureSettingsSnapshotRecord(projectId: string, snapshot: SnapshotId): Promise<OwnModuleRecord | undefined> {
+    return this.reads.readNlpFeatureSettingsSnapshotRecord(projectId, snapshot);
+  }
+
+  async proposeNlpFeatureSettingsSnapshotRecord(
+    projectId: string,
+    snapshot: SnapshotId,
+    input: OwnModuleRecordProposal,
+    actorId: string,
+    origin: 'author' | 'external-agent' = 'author',
+  ): Promise<NativeChangeSetReference> {
+    return this.nativeChanges.proposeNlpFeatureSettingsSnapshotRecord(projectId, snapshot, input, actorId, origin);
+  }
+
+  async observe(projectId: string): Promise<ProjectObservation> {
+    return this.reads.observe(projectId);
+  }
+
+  async readTreeSnapshot(projectId: string, pinned?: SnapshotId): Promise<{ snapshot: SnapshotId; tree: Tree }> {
+    return this.reads.readTreeSnapshot(projectId, pinned);
+  }
+
+  async tree(projectId: string): Promise<Tree> {
+    return (await this.readTreeSnapshot(projectId)).tree;
+  }
+
+  async readSceneSnapshot(projectId: string, sceneId: string, pinned?: SnapshotId) {
+    return this.reads.readSceneSnapshot(projectId, sceneId, pinned);
+  }
+
+  async readScene(projectId: string, sceneId: string): Promise<Scene> {
+    return (await this.readSceneSnapshot(projectId, sceneId)).scene;
+  }
+
+  async resolveSnapshotDocument(projectId: string, path: string, pinned?: SnapshotId) {
+    return this.reads.resolveSnapshotDocument(projectId, path, pinned);
+  }
+
+  async searchSnapshot(
+    projectId: string,
+    query: string,
+    limit = 20,
+    pinned?: SnapshotId,
+  ): Promise<{ snapshot: SnapshotId; results: LiteralSearchResult[] }> {
+    return this.reads.searchSnapshot(projectId, query, limit, pinned);
+  }
+
+  async writingStatsSnapshot(projectId: string, pinned?: SnapshotId): Promise<{ snapshot: SnapshotId; stats: WritingStats }> {
+    return this.reads.writingStatsSnapshot(projectId, pinned);
+  }
+
+  async listProposalsSnapshot(projectId: string): Promise<{ snapshot: SnapshotId; proposals: ProposalStatus[] }> {
+    return this.proposals.listProposalsSnapshot(projectId);
+  }
+
+  async listProposals(projectId: string): Promise<ProposalStatus[]> {
+    return (await this.listProposalsSnapshot(projectId)).proposals;
+  }
+
+  async reviewQueue(
+    projectIds: readonly string[] | null,
+    options?: ProposalReviewQueueOptions,
+  ): Promise<{ unresolvedCount: number; items: Array<{ projectId: string; proposal: ProposalStatus }> }> {
+    return this.proposals.reviewQueue(projectIds, options);
+  }
+
+  async listAuthorReviews(projectId: string, limit = 50): Promise<AuthorReviewItem[]> {
+    return this.proposals.listAuthorReviews(projectId, limit);
+  }
+
+  async getProposal(projectId: string, proposalId: string): Promise<ProposalStatus | null> {
+    return this.proposals.getProposal(projectId, proposalId);
+  }
+
+  async propose(projectId: string, proposal: ChangeProposal): Promise<ChangeProposal> {
+    return this.proposals.propose(projectId, proposal);
+  }
+
+  async approve(projectId: string, approval: Approval): Promise<void> {
+    return this.proposals.approve(projectId, approval);
+  }
+
+  async apply(projectId: string, operation: ChangeOperation): Promise<ApplyReceipt> {
+    return this.proposals.apply(projectId, operation);
+  }
+
+  async proposeHierarchyCreate(project: string, input: CreateHierarchyInput, options: ProposeHierarchyOptions): Promise<ChangeSetResult> {
+    return this.nativeChanges.proposeHierarchyCreate(project, input, options);
+  }
+
+  async proposeHierarchyDelete(project: string, input: HierarchyTarget, options: ProposeHierarchyOptions): Promise<ChangeSetResult> {
+    return this.nativeChanges.proposeHierarchyDelete(project, input, options);
+  }
+
+  async proposeHierarchyReorder(
+    project: string,
+    input: ReorderHierarchyInput,
+    options: ProposeHierarchyReorderOptions,
+  ): Promise<ChangeSetResult> {
+    return this.nativeChanges.proposeHierarchyReorder(project, input, options);
+  }
+
+  async proposeManuscriptRestore(
+    project: string,
+    input: ProposeManuscriptRestoreInput,
+    options: ProposeManuscriptRestoreOptions,
+  ): Promise<ChangeSetResult> {
+    return this.nativeChanges.proposeManuscriptRestore(project, input, options);
+  }
+
+  async listManuscriptSnapshots(
+    projectId: string,
+    manuscriptId: string,
+    sceneId?: string,
+    pinned?: SnapshotId,
+  ): Promise<{ snapshot: SnapshotId; snapshots: ManuscriptSnapshotMeta[] }> {
+    return this.reads.listManuscriptSnapshots(projectId, manuscriptId, sceneId, pinned);
+  }
+
+  async readManuscriptSnapshot(
+    projectId: string,
+    snapshotId: string,
+    manuscriptId: string,
+    sceneId?: string,
+    pinned?: SnapshotId,
+  ): Promise<{ snapshot: SnapshotId; manuscriptSnapshot: ManuscriptSnapshot }> {
+    return this.reads.readManuscriptSnapshot(projectId, snapshotId, manuscriptId, sceneId, pinned);
+  }
+
+  async status(projectId: string) {
+    const observation = await this.observe(projectId);
+    return { ...observation.snapshot, state: 'durable' as const };
+  }
+
+  async history(project: string, pinned?: SnapshotId): Promise<Commit[]> {
+    return this.reads.history(project, pinned);
+  }
+}

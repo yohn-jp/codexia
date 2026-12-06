@@ -1,17 +1,6 @@
 import type { SnapshotId } from '@codexia/contracts';
-import {
-  type JsonObject,
-  type Persistence,
-  PersistenceError,
-  type PersistenceReader,
-  type Project,
-} from '@codexia/persistence-contracts';
-import {
-  canonicalJson,
-  fail,
-  hash,
-  pid,
-} from './core-primitives.js';
+import { type JsonObject, type Persistence, PersistenceError, type PersistenceReader } from '@codexia/persistence-contracts';
+import { canonicalJson, fail, hash, pid } from './core-primitives.js';
 import { constructCurrentManifest } from './snapshot-construction.js';
 import type { Manifest } from './snapshot-manifest.js';
 
@@ -26,7 +15,7 @@ function projectionProofKey(version: number): string {
   return `proof:projection:${SNAPSHOT_PROJECTION_EPOCH}:snapshot:${version}`;
 }
 
-export function storedManifest(value: unknown, projectId: string, projectVersion: number): Manifest {
+function storedManifest(value: unknown, projectId: string, projectVersion: number): Manifest {
   if (!value || typeof value !== 'object' || Array.isArray(value))
     fail(409, 'snapshot_unavailable', 'The stored immutable project snapshot is invalid');
   const manifest = value as Manifest;
@@ -47,17 +36,13 @@ export function storedManifest(value: unknown, projectId: string, projectVersion
   return manifest;
 }
 
-export function manifestFingerprint(manifest: Manifest): string {
+function manifestFingerprint(manifest: Manifest): string {
   return hash(canonicalJson(manifest));
 }
 
 /** Owns immutable SnapshotId resolution, durable manifests and compatibility proofs. */
 export class SnapshotLifecycle {
   constructor(private readonly persistence: Persistence) {}
-
-  currentManifest(reader: PersistenceReader, projectId: string, knownProject?: Project): Promise<Manifest> {
-    return constructCurrentManifest(reader, projectId, knownProject);
-  }
 
   async readStoredManifest(reader: PersistenceReader, projectId: string, projectVersion: number): Promise<Manifest | undefined> {
     const saved = await reader.getModuleRecord(pid(projectId), SNAPSHOTS, `snapshot:${projectVersion}`);
@@ -86,7 +71,7 @@ export class SnapshotLifecycle {
           return { manifest, needsPersistence: false };
         }
       }
-      return { manifest: await this.currentManifest(reader, projectId, project), needsPersistence: true };
+      return { manifest: await constructCurrentManifest(reader, projectId, project), needsPersistence: true };
     });
     return resolved.needsPersistence ? this.persistManifest(resolved.manifest) : resolved.manifest;
   }
@@ -145,7 +130,7 @@ export class SnapshotLifecycle {
         const proof = await reader.getModuleRecord(projectId, SNAPSHOTS, projectionProofKey(project.version));
         if (proof?.value.snapshotRecordVersion === record.version) return null;
         const saved = storedManifest(record.value, projectId, project.version);
-        const fresh = await this.currentManifest(reader, projectId, project);
+        const fresh = await constructCurrentManifest(reader, projectId, project);
         return {
           version: project.version,
           recordVersion: record.version,

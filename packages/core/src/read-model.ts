@@ -1,19 +1,25 @@
-import YAML from 'yaml';
 import {
+  isPublishingRecordKey,
   type NativeStoryDocument,
   type OwnModuleRecord,
   type ProjectObservation,
+  SNAPSHOT_READ_MANY_LIMIT,
   type SnapshotId,
   type SnapshotReader,
-  SNAPSHOT_READ_MANY_LIMIT,
-  isPublishingRecordKey,
 } from '@codexia/contracts';
-import type { DocumentRevisionKey } from '@codexia/persistence-contracts';
-import { type Document, type Persistence, type RevisionId } from '@codexia/persistence-contracts';
-import { type SnapshotLifecycle, type Manifest, type StoredFile } from './snapshot-lifecycle.js';
+import type { Document, DocumentRevisionKey, Persistence, RevisionId } from '@codexia/persistence-contracts';
+import YAML from 'yaml';
 import { fail, hash, pid, safePath, snapshotKey } from './core-primitives.js';
+import {
+  createSnapshotIndex,
+  estimateSnapshotIndexBytes,
+  type InlineSnapshotFile,
+  manuscriptBody,
+  manuscriptCharacterCount,
+  type SnapshotIndex,
+} from './snapshot-index.js';
+import type { Manifest, SnapshotLifecycle, StoredFile } from './snapshot-lifecycle.js';
 import { makeSnapshotReader, resolveSnapshotFiles } from './snapshot-reader.js';
-import { createSnapshotIndex, estimateSnapshotIndexBytes, manuscriptBody, manuscriptCharacterCount, type InlineSnapshotFile, type SnapshotIndex } from './snapshot-index.js';
 
 export interface TreeScene {
   id: string;
@@ -115,12 +121,7 @@ type CacheEntry = { bytes: number };
 const MAX_SNAPSHOT_INDEX_ENTRIES = 8;
 const MAX_SNAPSHOT_INDEX_BYTES = 4 * 1024 * 1024;
 
-function cacheBounded<T extends CacheEntry>(
-  cache: Map<string, T>,
-  key: string,
-  value: T,
-  currentBytes: number,
-): number {
+function cacheBounded<T extends CacheEntry>(cache: Map<string, T>, key: string, value: T, currentBytes: number): number {
   if (value.bytes > MAX_SNAPSHOT_INDEX_BYTES) return currentBytes;
   const previous = cache.get(key);
   if (previous) currentBytes -= previous.bytes;
@@ -135,7 +136,6 @@ function cacheBounded<T extends CacheEntry>(
   }
   return currentBytes;
 }
-
 
 export class CoreReadModel {
   private readonly persistence: Persistence;
@@ -216,12 +216,7 @@ export class CoreReadModel {
       };
     });
     const bytes = Buffer.byteLength(JSON.stringify(documents), 'utf8');
-    this.storyProjectionBytes = cacheBounded(
-      this.storyProjectionCache,
-      key,
-      { documents, fingerprint, bytes },
-      this.storyProjectionBytes,
-    );
+    this.storyProjectionBytes = cacheBounded(this.storyProjectionCache, key, { documents, fingerprint, bytes }, this.storyProjectionBytes);
     return documents;
   }
   snapshotIndex(manifest: Manifest): SnapshotIndex {
@@ -239,7 +234,11 @@ export class CoreReadModel {
   }
   async reader(projectId: string, pinned?: SnapshotId): Promise<SnapshotReader> {
     const manifest = await this.snapshots.manifest(projectId, pinned);
-    return makeSnapshotReader(manifest, heads => this.loadSnapshotRevisions(projectId, heads), () => this.nativeStoryProjection(manifest));
+    return makeSnapshotReader(
+      manifest,
+      heads => this.loadSnapshotRevisions(projectId, heads),
+      () => this.nativeStoryProjection(manifest),
+    );
   }
   private loadSnapshotRevisions(projectId: string, heads: readonly DocumentRevisionKey[]) {
     return this.persistence.read(reader => reader.getDocumentHeadRevisions(pid(projectId), heads));

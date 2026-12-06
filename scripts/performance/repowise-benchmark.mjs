@@ -7,7 +7,7 @@ if (!inputPath || !outputPath || process.argv.length !== 4) {
   throw new Error('Usage: node scripts/performance/repowise-benchmark.mjs <core-report.json> <evidence.json>');
 }
 
-const sourcePath = 'packages/core/src/index.ts';
+const sourcePath = 'packages/core/src/core-store.ts';
 const methodSeries = [
   ['snapshot.current.warm', 'readTreeSnapshot'],
   ['snapshot.scene.current', 'readSceneSnapshot'],
@@ -111,7 +111,7 @@ for (const [sampleName, method] of methodSeries) {
   benchmarks.push({
     name: `CoreStore.${method}: ${sampleName}`,
     path: sourcePath,
-    function: `packages.core.src.index.CoreStore.${method}`,
+    function: `packages.core.src.core-store.CoreStore.${method}`,
     line: methodLine(method),
     exact: true,
     unit: 'ms',

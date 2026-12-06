@@ -9,23 +9,20 @@ import {
   NLP_LEGACY_FEATURE_SETTINGS_PATH,
   type ProposalStatus,
   type SnapshotId,
-  snapshotScopeRevision,
 } from '@codexia/contracts';
 import type {
   ChangeSet,
   ChangeSetApplicationResult,
-  DocumentId,
   JsonObject,
   Persistence,
   PersistenceReader,
   ProposalReviewQueueOptions,
 } from '@codexia/persistence-contracts';
-import { ApplyOperation } from './apply-operation.js';
+import { ApplyOperation, assertEvidenceRevisions, assertKnowledgeRevision, validateApplyPreconditions } from './apply-operation.js';
 import { fail, pid, RETIRED_PROJECT_SETTINGS_PATH } from './core-primitives.js';
 import { assertPersistedProposal, assertUserOperationPaths, operationDigest, proposalDigest } from './operation-records.js';
 import type { CoreReadModel } from './read-model.js';
-import type { Manifest, SnapshotLifecycle } from './snapshot-lifecycle.js';
-import { makeSnapshotReader, snapshotFile } from './snapshot-reader.js';
+import { constructCurrentManifest } from './snapshot-construction.js';
 
 const AUTHORITY = 'core.authority.proposals';
 function assertCurrentOperationPaths(operation: ChangeOperation): void {
@@ -38,26 +35,7 @@ function assertCurrentOperationPaths(operation: ChangeOperation): void {
       fail(409, 'nlp_feature_settings_reproposal_required', 'Propose the NLP settings update using the current project snapshot');
   }
 }
-function assertKnowledgeRevision(manifest: Manifest, operation: ChangeOperation): void {
-  if (operation.readKnowledgeRevision !== undefined && operation.readKnowledgeRevision !== manifest.knowledge?.source.revision) {
-    fail(409, 'scope_conflict', 'The Knowledge projection changed since this operation was prepared');
-  }
-}
-
-function assertEvidenceRevisions(manifest: Manifest, proposal: ChangeProposal, operation: ChangeOperation): void {
-  const evidenceById = new Map((proposal.evidence ?? []).map(item => [item.id, item]));
-  for (const evidenceId of operation.evidenceIds ?? []) {
-    const evidence = evidenceById.get(evidenceId);
-    if (!evidence) fail(400, 'invalid_proposal', 'Operation references missing proposal evidence');
-    for (const path of evidence.paths) {
-      const currentRevision = snapshotFile(manifest, path.path)?.revision ?? null;
-      if (currentRevision !== path.revision) {
-        fail(409, 'evidence_revision_conflict', `The evidence revision changed: ${path.path}`);
-      }
-    }
-  }
-}
-
+/** Projects both durable proposal authorities while preserving distinct approval and receipt semantics. */
 export type AuthorReviewItem =
   | {
       kind: 'core-proposal';
@@ -85,7 +63,6 @@ export type AuthorReviewItem =
 export class ModuleProposals {
   constructor(
     private readonly persistence: Persistence,
-    private readonly snapshots: Pick<SnapshotLifecycle, 'currentManifest'>,
     readModel: Pick<CoreReadModel, 'snapshotIndex' | 'logicalId'>,
   ) {
     this.applyOperation = new ApplyOperation(readModel);
@@ -225,7 +202,7 @@ export class ModuleProposals {
       }
 
       await transaction.assertProjectVersion(pid(projectId), proposal.snapshot.projectVersion);
-      const manifest = await this.snapshots.currentManifest(transaction, projectId);
+      const manifest = await constructCurrentManifest(transaction, projectId);
       for (const operation of proposal.operations) {
         assertCurrentOperationPaths(operation);
         assertKnowledgeRevision(manifest, operation);
@@ -359,35 +336,13 @@ export class ModuleProposals {
       }
 
       const state = first.status;
-      const manifest = await this.snapshots.currentManifest(transaction, projectId);
-      const reader = makeSnapshotReader(manifest, heads => transaction.getDocumentHeadRevisions(pid(projectId), heads));
-      assertKnowledgeRevision(manifest, operation);
-      assertEvidenceRevisions(manifest, state.proposal, operation);
-      for (const precondition of [...operation.reads, ...operation.writes]) {
-        const currentRevision = snapshotFile(manifest, precondition.path)?.revision ?? null;
-        if (currentRevision !== precondition.revision) {
-          fail(409, 'revision_conflict', `The revision changed: ${precondition.path}`);
-        }
-      }
-      for (const scope of operation.readScopes ?? []) {
-        if ((await snapshotScopeRevision(reader, scope.prefix)) !== scope.revision) {
-          fail(409, 'scope_conflict', `The scope changed: ${scope.prefix}`);
-        }
-      }
-      for (const set of operation.readDocumentSets ?? []) {
-        const siblings = (await transaction.listDocuments(pid(projectId), set.parentId as DocumentId | null, 1000))
-          .filter(document => document.kind === set.kind)
-          .map(document => document.id)
-          .sort();
-        if (JSON.stringify(siblings) !== JSON.stringify([...set.documentIds].sort())) {
-          fail(409, 'scope_conflict', `The ${set.kind} sibling set changed`);
-        }
-      }
+      const manifest = await constructCurrentManifest(transaction, projectId);
+      await validateApplyPreconditions(transaction, projectId, manifest, state.proposal, operation);
       const authorId = state.approvedByOperationId?.[operation.id] ?? (state as ProposalStatus & { approvedBy?: string }).approvedBy;
       if (!authorId) fail(409, 'approval_actor_missing', 'Approved operation has no durable author identity');
       await this.applyOperation.applyWrites(transaction, manifest, operation, authorId);
       await transaction.finalizeProjectVersions(pid(projectId));
-      const after = await this.snapshots.currentManifest(transaction, projectId);
+      const after = await constructCurrentManifest(transaction, projectId);
       const receipt: ApplyReceipt = {
         operationId: operation.id,
         generation: operation.generation,
