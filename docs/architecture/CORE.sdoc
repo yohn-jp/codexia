@@ -43,6 +43,110 @@ Desktop React Web and native SwiftUI iOS are separate UI implementations using t
 [[/SECTION]]
 
 [[SECTION]]
+MID: 61cc7ee7a26c482ca820d40100000001
+UID: DOC-ARCHITECTURE-CORE-internal-structure
+TITLE: 内部実装の責務境界
+
+[TEXT]
+MID: 61cc7ee7a26c482ca820d40100000002
+STATEMENT: >>>
+**設計の対象:** Coreの内部構造を規定する。読者はCoreの設計者、実装者、レビュアーである。公開API、永続データ形式、承認方式、製品機能、PostgreSQLの所有権を変更するものではない。[LINK: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-logical-ownership-and-physical-structure, 論理的な責務と実装の階層化] をCoreに具体化する。
+
+CoreStoreは公開操作を束ねる唯一の調整入口であり、MutationCoordinatorの実装とCoreインスタンスの構築・内部の配線を担う。CoreStoreが単一であることは、Snapshot生成、検索、変更計画、永続化の詳細を同一クラス・ファイルに実装する理由にならない。パッケージの公開入口は公開型・操作のexportを担い、公開入口への内部からの逆向き依存を禁止する。
+
+| 内部責務 | 所有する判断・処理 | 所有しない責務 |
+| --- | --- | --- |
+| Snapshot構築 | 一貫したDB読取からManifestを生成し、文書・階層・モジュールの投影を組み立てる | 現行版と固定版の選択、互換性移行、承認 |
+| Snapshotライフサイクル | SnapshotId解決、永続Manifest、互換性証明、明示保守 | 検索、統計、原稿編集、承認 |
+| Snapshot読取と派生索引 | 固定版のファイル読取、索引、キャッシュ、Tree・Scene・検索・統計・履歴の読取モデル | 永続化正本、承認、投影移行 |
+| Module Proposal調整 | 登録・承認・状態読取・適用・Receiptの整合、適用トランザクションの調整 | HTTP認証・認可、SQL、Native ChangeSetの状態管理 |
+| 適用時検証と書込 | 承認済み操作のPrecondition検証、順序付け、階層・原稿・Artifactの書込 | 独自トランザクション開始、独自承認・Receipt状態 |
+| Native ChangeSet計画 | 階層作成・削除・並べ替え、原稿復元、許可済みModule Record操作の計画と登録 | ChangeSetの独立した適用機構、SQL、直接編集の迂回 |
+| Knowledge・Evidence | 既存の領域実装が所有する投影、識別、グラフ等の処理 | 第二のDB正本、独自の承認経路 |
+
+上記は実装の責務単位であり、新しい公開サービスやパッケージを要求しない。既存の領域実装を再利用し、凝集度の高い内部モジュールとして配置する。具体的なファイル名と数は [LINK: DOC-ARCHITECTURE-SOURCE-LAYOUT-CONVENTIONS, ソース配置・命名規約] に従い、依存関係と独立した変更理由から決める。公開型・エラー・内部型は実際の所有領域に置き、無関係な共通型・汎用サービス・DI基盤を増設しない。
+
+依存方向は公開入口から調整処理、領域固有処理、既存Contracts・Persistenceへ向ける。読取モデルと変更計画は必要なSnapshot・読取契約に依存できるが、Snapshot実装はそれらの呼出元へ依存しない。内部処理はCoreStore全体や公開barrelを引数・importで受けず、必要な値、読取port、既存トランザクション等に依存する。循環依存、状態の複製、クラスの継承や中継層による形式的な分割を禁止する。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: 61cc7ee7a26c482ca820d40100000003
+UID: DOC-ARCHITECTURE-CORE-snapshot-internal-boundaries
+TITLE: Snapshotの構築・保持・利用
+
+[TEXT]
+MID: 61cc7ee7a26c482ca820d40100000004
+STATEMENT: >>>
+[LINK: DOC-ARCHITECTURE-BACKEND-READ-MODEL, Backend read model] をSnapshotの一貫性、再利用、資源制限、性能の正本とする。内部設計では以下の境界を維持する。
+
+- 構築処理は呼出元が選択した同一のPersistenceReaderまたはPersistenceTransactionで観測した情報からManifestを組み立てる。読取・書込のトランザクションを暗黙に開き直さない。階層の正規ID、親子関係、パス、Revision Hash、Knowledge・Evidence、対象Module Recordの投影は同一Snapshotに拘束する。
+- Manifestの構築と現行版・固定版の選択を分ける。永続Manifestの検証、Fingerprint照合、同時生成、互換性証明、明示的な投影移行はライフサイクルの所有者に集約する。普通の読取が互換性移行やProject Versionの変更を開始してはならない。未取得・不整合の固定版を現行版で補わない。
+- ファイル読取はManifestが指定したRevisionのみに解決し、Hashとscopeを検証する。索引、Story投影、検索、統計は固定された入力から導出する。読取モデルごとに階層・論理ID・パス解決の第二実装を作らない。既存の衝突時の順序、拒否条件、Unicodeの位置・集計規則を維持する。
+- キャッシュはCoreインスタンス内の派生状態とし、ProjectとSnapshotの識別、容量・件数の上限、Eviction、再検証を保持する。索引とStory投影の有効性判定を混同しない。同一の容量管理規則を共有する場合も、独立した資源予算とFingerprint検証を維持する。キャッシュを永続的な履歴・承認・Receiptの代替にしない。
+- 投影の変更は固定版の意味を暗黙に変更しない。互換性証明、Projection Epoch、既存の明示保守の契約を維持する。構造整理を理由とする永続形式・Fingerprint・保存キーの変更は禁止する。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: 61cc7ee7a26c482ca820d40100000005
+UID: DOC-ARCHITECTURE-CORE-mutation-internal-boundaries
+TITLE: 変更調整とトランザクション境界
+
+[TEXT]
+MID: 61cc7ee7a26c482ca820d40100000006
+STATEMENT: >>>
+CoreのModule ProposalとPersistenceのNative ChangeSetは既存の異なる契約であり、内部構造の整理によって統合・増設しない。APIの認証・認可は [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可]、正規のDB操作と原子性は [LINK: DOC-ARCHITECTURE-DATA-MODEL, データモデル] およびPersistenceの既存契約が所有する。
+
+Module Proposalの登録、承認、適用は公開入口を維持し、それぞれの永続状態の読取・照合・更新を同じ所有領域に置く。適用処理では、次の順序と境界を保つ。
+
+1. 入力契約とProject Scopeを確認する。
+2. PersistenceTransactionでProjectの変更を直列化し、正確なOperation Digestと承認状態を照合する。
+3. 適用済みの同一操作は既存Receiptを返す。複数の正確な承認済みコピーに必要なReceiptを記録する。再実行によって書込やVersion更新を重複させない。
+4. 未適用なら現在のManifest、Revision、Knowledge・EvidenceのRevision、Scope・Sibling Membership等の適用条件を確認し、永続化された承認者を確定する。
+5. 同じトランザクションで順序付けられた階層・原稿・Artifactの書込を適用し、Project Versionを確定する。
+6. 書込後の正規状態からReceiptを組み立て、承認済みProposalの状態・Receiptを保存してからコミットする。
+
+Precondition検証・書込処理・Receipt処理を内部単位へ分けても、トランザクションを分割せず、Lock・再実行判定・失敗時Rollbackの順序を変更しない。書込単位は呼出元から受け取ったトランザクション内で動作し、独自の承認・Project Version更新方針・再試行機構を持たない。拒否時に部分的な書込やReceiptを残してはならない。
+
+Native ChangeSetの計画は既存PersistenceのChangeSet登録・承認・適用を再利用する。階層の作成・削除・並べ替えは、同一契約のProject Fence、Idempotency照合、階層読取と論理ID解決を共有する。操作固有の親子・所属・順序・Read/Write Set・Provenance・エラー判定は各操作の所有者に残す。Replay判定より先に新規要求向けのVersion検証を行うなど、既存の再実行意味を変えてはならない。原稿復元、Publishing・NLP設定は固有の入力契約とSnapshot・Idempotency条件を維持し、共通化のための汎用Mutation Engineを作らない。
+
+正規化、Digest、Fingerprintは永続データと承認・再実行の互換性を担う。意味・入力領域・エラー・生成バイト列が等価な処理のみ共有し、異なる正規化規則を同名という理由だけで統合しない。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: 61cc7ee7a26c482ca820d40100000007
+UID: DOC-ARCHITECTURE-CORE-internal-structure-acceptance
+TITLE: 構造変更の受入と再肥大化防止
+
+[TEXT]
+MID: 61cc7ee7a26c482ca820d40100000008
+STATEMENT: >>>
+Coreの変更は、機能を追加する前に当該判断・状態・副作用の所有者を特定する。既存所有領域に責務を配置できない場合は、先に本設計で責務と依存方向を決める。公開入口への詳細実装の追加、既存判断の複製、暗黙のDB再読取やトランザクションの分割はレビューで拒否する。独立した変更理由を持つ処理が同一単位に集積した場合は、その所有領域での階層化を検討し、単なる行数対策として分割しない。
+
+構造変更の受入では、次の性質を変更前後で照合する。
+
+| 観点 | 合格条件 |
+| --- | --- |
+| 所有と依存 | 公開入口は構築・配線・委譲を担い、判断・状態・副作用の所有者が一意である。責務間の依存が明確で、循環・第二の公開入口・独立したWriterを増やさない |
+| 公開・永続契約 | 公開export、呼出型、既存DTO、エラー、Scope、ID、永続形式、Digest、Snapshotのバイト列と意味が保たれる |
+| Snapshot | 固定版・現行版、同時生成、互換性証明、再起動、欠落・衝突・上限・Unicodeの既存契約が保たれる |
+| 変更 | 承認、Version Fence、Read/Write Set、Idempotency、Receipt、Rollback、履歴・削除・復元の既存契約が実DBで成立する |
+| 性能 | 同一fixtureと条件でDB往復・取得行/バイト、Lock保持、冷温読取、キャッシュの資源使用量等の変更影響を比較し、既存予算を守り、不要な再読取・再投影・追加Lockを導入しない |
+| 検証・追跡 | 影響する既存要求・義務・実装参照を更新し、既存Coreおよび影響するPersistence・API・MCPの検証を維持する。検証の統合・削除は検出能力と独立性を証明する |
+
+[LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, テスト設計] に従い、内部関数への移動や委譲だけを理由に恒久テストを追加しない。独立した契約の欠落が見つかった場合は既存の検証手段を優先して補う。Coreの実DB結合をモックに置き換えない。
+
+コード行数、複雑度、重複率、変更頻度は負債発見の診断指標であり、固定閾値や特定ツールのスコアを合格条件としない。レビューでは責務の所有先、既存契約、変更範囲、同一条件の観測証拠を確認する。新しい公開契約・永続形式・性能予算・承認方式の変更が必要になった場合は、構造改善に混ぜず、所有設計を先に改訂する。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
 MID: 38c3231bb28751f34e742936ec401aeb
 UID: DOC-ARCHITECTURE-CORE-canonical-state-and-snapshots
 TITLE: Canonical state and snapshots
