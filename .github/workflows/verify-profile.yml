@@ -200,6 +200,8 @@ jobs:
             full) pnpm install --frozen-lockfile --prefer-offline ;;
             *) exit 2 ;;
           esac
+      - name: Install pinned pgschema (native binaries are not part of the shared profile build)
+        run: node packages/persistence-postgres/scripts/install-pgschema.mjs
       - name: Dependency cache hit=${{ steps.dependencies.outputs.cache-hit || 'false' }}
         env:
           CACHE_HIT: ${{ steps.dependencies.outputs.cache-hit }}
