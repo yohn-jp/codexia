@@ -741,7 +741,7 @@ const identity = JSON.parse(readFileSync(file, 'utf8'));
 identity.migrationFingerprint = await packagedSchemaFingerprint();
 writeFileSync(file, JSON.stringify(identity) + '\n');
 // Only the disposable fixture image is changed. The native pgschema binary still executes the real first schema;
-// once it commits, SIGKILL terminates the owning apply process before the second schema can run.
+// once it commits, SIGKILL terminates the non-PID1 pgschema launch process before the next schema can run.
 if (process.env.CODEXIA_FIXTURE_KILL_AFTER_PUBLIC === '1') {
   const binary = new URL('../bin/pgschema', import.meta.resolve('@codexia/persistence-postgres'));
   renameSync(binary, new URL('../bin/pgschema.fixture-real', import.meta.resolve('@codexia/persistence-postgres')));
@@ -751,7 +751,7 @@ if (process.env.CODEXIA_FIXTURE_KILL_AFTER_PUBLIC === '1') {
     'status=$?',
     'if [ "$status" -eq 0 ] && [ "$1" = apply ]; then',
     '  case " $* " in',
-    '    *" --schema public "*) echo "FIXTURE_SIGKILL_AFTER_NATIVE_PUBLIC_APPLY" >&2; kill -KILL "$PPID" ;;',
+    '    *" --schema public "*) echo "FIXTURE_SIGKILL_AFTER_NATIVE_PUBLIC_APPLY" >&2; kill -KILL "$" ;;',
     '  esac',
     'fi',
     'exit "$status"',
@@ -935,7 +935,7 @@ SQL
   [[ "$(app_database_query <<<"SELECT obj_description('public'::regnamespace, 'pg_namespace')")" == "codexia-schema:$(jq -r .target <<<"$residual")" ]]
   [[ "$(app_database_query <<<"SELECT value FROM codexia_lifecycle.sentinel WHERE id = 1")" == preserved ]]
   [[ "$(rootless jq -r .image "$state_dir/deployed-release.json")" == "$resumed_image" ]]
-  # 6. Terminate the actual OCI schema apply process with SIGKILL after native pgschema commits public,
+  # 6. Terminate the OCI native-apply subprocess with SIGKILL after pgschema commits public,
   # but before it starts the second schema. No synthetic SQL/drop/comment manipulation creates this state.
   local killed_image killed_plan killed_residual killed_vars killed_journal_from killed_backup_run
   killed_image=$(build_schema_candidate schema-interrupted schema-resumed "$resumed_image" lifecycle_schema_probe_c lifecycle_history_probe_c)
