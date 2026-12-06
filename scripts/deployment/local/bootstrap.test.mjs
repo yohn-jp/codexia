@@ -485,6 +485,41 @@ test('Release verification and target configuration are separate steps; prefligh
   } finally { f.cleanup(); }
 });
 
+test('preliminary host observation skips native schema planning without weakening the next full observation', async () => {
+  const f = fixture();
+  const priorFingerprint = 'sha256:' + 'd'.repeat(64);
+  const candidateFingerprint = 'sha256:' + 'b'.repeat(64);
+  const priorImage = 'ghcr.io/yohn-jp/codexia-backend@sha256:' + 'e'.repeat(64);
+  let planCount = 0;
+  f.seams.localHostObserver = () => ({ observe: async () => ({
+    host: {
+      format: 'codexia-lifecycle-host/v1', hostId: 'a'.repeat(64), M: 'ready', H: 'ready',
+      observedAt: new Date().toISOString(), transaction: null, topology: {},
+      database: { state: 'initialized', authState: 'ready', schemaFingerprint: priorFingerprint },
+      backend: { state: 'running', writer: { image: priorImage, identity: { migrationFingerprint: priorFingerprint } } },
+    },
+    hostPinSha256: 'f'.repeat(64), authSchemaQuery: 'select 1',
+  }) });
+  f.seams.planSchema = async () => {
+    planCount += 1;
+    return { from: priorFingerprint, target: candidateFingerprint, steps: 1, digest: 'sha256:' + 'c'.repeat(64) };
+  };
+  try {
+    const deps = await buildDeps(parseCli(['plan', ...flags, '--service-home', f.home]), { ui: { notice() {}, step() {} }, seams: f.seams });
+    try {
+      await deps.acquireRelease();
+      await deps.cloudflare.select();
+      const preliminary = await deps.ports.observe({ skipSchemaPlan: true });
+      assert.equal(preliminary.host.database.schemaPlan, undefined);
+      assert.equal(planCount, 0, 'preliminary observation must not execute the pgschema planner');
+      const reviewed = await deps.ports.observe();
+      assert.equal(planCount, 1, 'full observation must invoke the native planner');
+      assert.equal(reviewed.host.database.schemaPlan.steps, 1);
+      assert.equal(reviewed.host.database.schemaPlan.digest, 'sha256:' + 'c'.repeat(64));
+    } finally { await deps.dispose(); }
+  } finally { f.cleanup(); }
+});
+
 test('an unexpected failure is explained in structure and saved as redacted diagnostics under the State directory; success writes none', async () => {
   const f = fixture(); const out = [];
   try {
