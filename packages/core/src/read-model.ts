@@ -3,16 +3,16 @@ import {
   type NativeStoryDocument,
   type OwnModuleRecord,
   type ProjectObservation,
-  type SnapshotFile,
   type SnapshotId,
   type SnapshotReader,
   SNAPSHOT_READ_MANY_LIMIT,
   isPublishingRecordKey,
 } from '@codexia/contracts';
-import type { DocumentHeadRevisionLookup, DocumentRevisionKey } from '@codexia/persistence-contracts';
+import type { DocumentRevisionKey } from '@codexia/persistence-contracts';
 import { type Document, type Persistence, type RevisionId } from '@codexia/persistence-contracts';
 import { type SnapshotLifecycle, type Manifest, type StoredFile } from './snapshot-lifecycle.js';
 import { fail, hash, pid, safePath, snapshotKey } from './core-primitives.js';
+import { makeSnapshotReader, resolveSnapshotFiles } from './snapshot-reader.js';
 import { createSnapshotIndex, estimateSnapshotIndexBytes, manuscriptBody, manuscriptCharacterCount, type InlineSnapshotFile, type SnapshotIndex } from './snapshot-index.js';
 
 export interface TreeScene {
@@ -111,121 +111,46 @@ export interface WritingStats {
 
 type SnapshotIndexEntry = { index: SnapshotIndex; bytes: number };
 type StoryProjectionEntry = { documents: NativeStoryDocument[]; fingerprint: string; bytes: number };
+type CacheEntry = { bytes: number };
 const MAX_SNAPSHOT_INDEX_ENTRIES = 8;
 const MAX_SNAPSHOT_INDEX_BYTES = 4 * 1024 * 1024;
-type LoadSnapshotRevisions = (heads: readonly DocumentRevisionKey[]) => Promise<readonly DocumentHeadRevisionLookup[]>;
 
-async function resolveFiles(
-  projectId: string,
-  files: readonly (StoredFile | undefined)[],
-  loadRevisions: LoadSnapshotRevisions,
-): Promise<readonly (InlineSnapshotFile | null)[]> {
-  const heads = files.flatMap(file => (file && 'revisionId' in file ? [file] : []));
-  const rows = heads.length ? await loadRevisions(heads) : [];
-  let next = 0;
-  return files.map(file => {
-    if (!file) return null;
-    if (!('revisionId' in file)) return file;
-    const lookup = rows[next++];
-    const revision = lookup?.revision;
-    if (
-      !revision ||
-      lookup.documentId !== file.documentId ||
-      lookup.revisionId !== file.revisionId ||
-      revision.projectId !== projectId ||
-      revision.documentId !== file.documentId ||
-      revision.id !== file.revisionId ||
-      revision.sha256 !== file.revision
-    ) {
-      fail(409, 'snapshot_unavailable', 'The immutable manuscript revision does not match its snapshot');
-    }
-    return { content: revision.markdown, encoding: 'utf8', revision: file.revision, documentId: file.documentId };
-  });
-}
-
-function snapshotFile(manifest: Manifest, path: string): StoredFile | undefined {
-  safePath(path);
-  return Object.hasOwn(manifest.files, path) ? manifest.files[path] : undefined;
-}
-
-function makeReader(
-  manifest: Manifest,
-  loadRevisions: LoadSnapshotRevisions,
-  nativeStoryDocuments?: () => readonly NativeStoryDocument[],
-): SnapshotReader {
-  const documentKinds = new Map<string, string>(manifest.documents.map(document => [String(document.id), document.kind]));
-  const documentOrder = new Map(manifest.documents.map((document, index) => [String(document.id), index]));
-  const { project } = manifest;
-  const settings = project.settings ?? {};
-  const configuredTitle = Object.hasOwn(settings, 'title') ? settings.title : project.title;
-  const title =
-    [configuredTitle, settings.name].find((value): value is string => typeof value === 'string' && value.trim().length > 0)?.trim() ??
-    'Project';
-  const subtitle = typeof settings.subtitle === 'string' ? settings.subtitle.trim() : '';
-  async function readMany(paths: readonly string[], encoding: 'utf8' | 'base64' = 'utf8'): Promise<readonly (SnapshotFile | null)[]> {
-    if (paths.length > SNAPSHOT_READ_MANY_LIMIT) fail(400, 'invalid_snapshot_batch', 'Too many paths in a snapshot body batch');
-    const files = await resolveFiles(
-      manifest.snapshot.projectId,
-      paths.map(path => snapshotFile(manifest, path)),
-      loadRevisions,
-    );
-    return files.map(file => {
-      if (!file) return null;
-      const bytes = Buffer.from(file.content, file.encoding);
-      const documentKind = file.documentId ? documentKinds.get(file.documentId) : undefined;
-      const order = file.documentId ? documentOrder.get(file.documentId) : undefined;
-      return {
-        content: bytes.toString(encoding),
-        revision: file.revision,
-        ...(documentKind ? { documentKind } : {}),
-        ...(order === undefined ? {} : { documentOrder: order }),
-      };
-    });
+function cacheBounded<T extends CacheEntry>(
+  cache: Map<string, T>,
+  key: string,
+  value: T,
+  currentBytes: number,
+): number {
+  if (value.bytes > MAX_SNAPSHOT_INDEX_BYTES) return currentBytes;
+  const previous = cache.get(key);
+  if (previous) currentBytes -= previous.bytes;
+  cache.delete(key);
+  cache.set(key, value);
+  currentBytes += value.bytes;
+  while (cache.size > MAX_SNAPSHOT_INDEX_ENTRIES || currentBytes > MAX_SNAPSHOT_INDEX_BYTES) {
+    const oldest = cache.entries().next().value as [string, T] | undefined;
+    if (!oldest) break;
+    cache.delete(oldest[0]);
+    currentBytes -= oldest[1].bytes;
   }
-  return {
-    snapshot: structuredClone(manifest.snapshot),
-    projectPresentation: { title, ...(subtitle ? { subtitle } : {}) },
-    get knowledge() {
-      const knowledge = manifest.knowledge;
-      if (!knowledge) return undefined;
-      if (
-        knowledge.source?.kind !== 'knowledge-projection' ||
-        knowledge.source.snapshot?.projectId !== manifest.snapshot.projectId ||
-        knowledge.source.snapshot.projectVersion !== manifest.snapshot.projectVersion
-      ) {
-        fail(409, 'snapshot_unavailable', 'Select a current snapshot for the typed Knowledge projection');
-      }
-      return structuredClone(knowledge);
-    },
-    get nativeStoryDocuments() {
-      const documents = nativeStoryDocuments?.() ?? [];
-      return documents.length ? structuredClone(documents) : undefined;
-    },
-    async read(filePath, encoding = 'utf8') {
-      return (await readMany([filePath], encoding))[0] ?? null;
-    },
-    readMany,
-    async list(prefix) {
-      if (prefix) safePath(prefix);
-      return Object.keys(manifest.files)
-        .filter(key => !prefix || key === prefix || key.startsWith(prefix.endsWith('/') ? prefix : `${prefix}/`))
-        .sort();
-    },
-    async listRevisions(prefix) {
-      return (await this.list(prefix)).map(path => ({ path, revision: manifest.files[path]!.revision }));
-    },
-  };
+  return currentBytes;
 }
 
 
 export class CoreReadModel {
- readonly persistence: Persistence;
- readonly snapshots: Pick<SnapshotLifecycle,'manifest'>;
- private readonly snapshotIndexes=new Map<string,SnapshotIndexEntry>(); private snapshotIndexBytes=0;
- private readonly storyProjectionCache=new Map<string,StoryProjectionEntry>(); private storyProjectionBytes=0;
- constructor(persistence: Persistence, snapshots: Pick<SnapshotLifecycle,'manifest'>){this.persistence=persistence;this.snapshots=snapshots;}
- private manifest(projectId: string, pinned?: SnapshotId): Promise<Manifest> { return this.snapshots.manifest(projectId,pinned); }
-  nativeStoryProjection(manifest: Manifest): NativeStoryDocument[] {
+  private readonly persistence: Persistence;
+  private readonly snapshots: Pick<SnapshotLifecycle, 'manifest'>;
+  private readonly snapshotIndexes = new Map<string, SnapshotIndexEntry>();
+  private snapshotIndexBytes = 0;
+  private readonly storyProjectionCache = new Map<string, StoryProjectionEntry>();
+  private storyProjectionBytes = 0;
+
+  constructor(persistence: Persistence, snapshots: Pick<SnapshotLifecycle, 'manifest'>) {
+    this.persistence = persistence;
+    this.snapshots = snapshots;
+  }
+
+  private nativeStoryProjection(manifest: Manifest): NativeStoryDocument[] {
     const key = snapshotKey(manifest.snapshot.projectId, manifest.snapshot.projectVersion);
     const filesByDocument = new Map<string, { path: string; file: InlineSnapshotFile }>();
     for (const [path, file] of Object.entries(manifest.files)) {
@@ -291,18 +216,12 @@ export class CoreReadModel {
       };
     });
     const bytes = Buffer.byteLength(JSON.stringify(documents), 'utf8');
-    if (bytes <= MAX_SNAPSHOT_INDEX_BYTES) {
-      if (cached) this.storyProjectionBytes -= cached.bytes;
-      this.storyProjectionCache.delete(key);
-      this.storyProjectionCache.set(key, { documents, fingerprint, bytes });
-      this.storyProjectionBytes += bytes;
-      while (this.storyProjectionCache.size > MAX_SNAPSHOT_INDEX_ENTRIES || this.storyProjectionBytes > MAX_SNAPSHOT_INDEX_BYTES) {
-        const oldest = this.storyProjectionCache.entries().next().value as [string, StoryProjectionEntry] | undefined;
-        if (!oldest) break;
-        this.storyProjectionCache.delete(oldest[0]);
-        this.storyProjectionBytes -= oldest[1].bytes;
-      }
-    }
+    this.storyProjectionBytes = cacheBounded(
+      this.storyProjectionCache,
+      key,
+      { documents, fingerprint, bytes },
+      this.storyProjectionBytes,
+    );
     return documents;
   }
   snapshotIndex(manifest: Manifest): SnapshotIndex {
@@ -315,39 +234,27 @@ export class CoreReadModel {
     }
     const index = createSnapshotIndex(manifest.documents, manifest.files, manifest.logicalDocumentIds);
     const bytes = estimateSnapshotIndexBytes(index);
-    if (bytes <= MAX_SNAPSHOT_INDEX_BYTES) {
-      this.snapshotIndexes.set(key, { index, bytes });
-      this.snapshotIndexBytes += bytes;
-      while (this.snapshotIndexes.size > MAX_SNAPSHOT_INDEX_ENTRIES || this.snapshotIndexBytes > MAX_SNAPSHOT_INDEX_BYTES) {
-        const oldest = this.snapshotIndexes.entries().next().value as [string, SnapshotIndexEntry] | undefined;
-        if (!oldest) break;
-        this.snapshotIndexes.delete(oldest[0]);
-        this.snapshotIndexBytes -= oldest[1].bytes;
-      }
-    }
+    this.snapshotIndexBytes = cacheBounded(this.snapshotIndexes, key, { index, bytes }, this.snapshotIndexBytes);
     return index;
   }
   async reader(projectId: string, pinned?: SnapshotId): Promise<SnapshotReader> {
-    const manifest = await this.manifest(projectId, pinned);
-    return this.readerForManifest(manifest, heads => this.loadSnapshotRevisions(projectId, heads));
+    const manifest = await this.snapshots.manifest(projectId, pinned);
+    return makeSnapshotReader(manifest, heads => this.loadSnapshotRevisions(projectId, heads), () => this.nativeStoryProjection(manifest));
   }
-  readerForManifest(manifest: Manifest, loadRevisions: LoadSnapshotRevisions): SnapshotReader {
-    return makeReader(manifest, loadRevisions, () => this.nativeStoryProjection(manifest));
-  }
-  loadSnapshotRevisions(projectId: string, heads: readonly DocumentRevisionKey[]) {
+  private loadSnapshotRevisions(projectId: string, heads: readonly DocumentRevisionKey[]) {
     return this.persistence.read(reader => reader.getDocumentHeadRevisions(pid(projectId), heads));
   }
   resolveSnapshotFiles(projectId: string, files: readonly (StoredFile | undefined)[]) {
-    return resolveFiles(projectId, files, heads => this.loadSnapshotRevisions(projectId, heads));
+    return resolveSnapshotFiles(projectId, files, heads => this.loadSnapshotRevisions(projectId, heads));
   }
   async readPublishingSnapshotRecord(projectId: string, snapshot: SnapshotId, key: string): Promise<OwnModuleRecord | undefined> {
     if (!isPublishingRecordKey(key)) fail(400, 'invalid_publishing_record', 'Publishing record key is not supported');
-    const manifest = await this.manifest(projectId, snapshot);
+    const manifest = await this.snapshots.manifest(projectId, snapshot);
     if (!manifest.publishingRecords) fail(409, 'snapshot_unavailable', 'Select a current snapshot for Publishing settings');
     return structuredClone(manifest.publishingRecords[key]);
   }
   async readNlpFeatureSettingsSnapshotRecord(projectId: string, snapshot: SnapshotId): Promise<OwnModuleRecord | undefined> {
-    const { nlpFeatureSettings } = await this.manifest(projectId, snapshot);
+    const { nlpFeatureSettings } = await this.snapshots.manifest(projectId, snapshot);
     if (nlpFeatureSettings === undefined) fail(409, 'snapshot_unavailable', 'Select a current snapshot for NLP feature settings');
     return structuredClone(nlpFeatureSettings ?? undefined);
   }
@@ -359,7 +266,7 @@ export class CoreReadModel {
   logicalId(index: SnapshotIndex, document: Document): string {
     return index.logicalIdByDocumentId.get(document.id) ?? document.id;
   }
-  treeFor(manifest: Manifest, index = this.snapshotIndex(manifest)): Tree {
+  private treeFor(manifest: Manifest, index = this.snapshotIndex(manifest)): Tree {
     return {
       title: manifest.project.title,
       volumes: index.volumes.map(volume => ({
@@ -377,7 +284,7 @@ export class CoreReadModel {
     };
   }
   async readTreeSnapshot(projectId: string, pinned?: SnapshotId): Promise<{ snapshot: SnapshotId; tree: Tree }> {
-    const manifest = await this.manifest(projectId, pinned);
+    const manifest = await this.snapshots.manifest(projectId, pinned);
     return { snapshot: manifest.snapshot, tree: this.treeFor(manifest) };
   }
   findDocument(manifest: Manifest, id: string, index = this.snapshotIndex(manifest)): Document {
@@ -386,7 +293,7 @@ export class CoreReadModel {
     return found;
   }
   async readSceneSnapshot(projectId: string, sceneId: string, pinned?: SnapshotId) {
-    const manifest = await this.manifest(projectId, pinned),
+    const manifest = await this.snapshots.manifest(projectId, pinned),
       index = this.snapshotIndex(manifest),
       document = this.findDocument(manifest, sceneId, index);
     if (document.kind !== 'scene') fail(404, 'scene_not_found', 'Scene not found');
@@ -411,7 +318,7 @@ export class CoreReadModel {
   }
   async resolveSnapshotDocument(projectId: string, path: string, pinned?: SnapshotId) {
     safePath(path);
-    const manifest = await this.manifest(projectId, pinned);
+    const manifest = await this.snapshots.manifest(projectId, pinned);
     const id = manifest.files[path]?.documentId;
     const document = id ? this.snapshotIndex(manifest).documentsById.get(id) : undefined;
     return { snapshot: manifest.snapshot, documentId: document?.id ?? null };
@@ -424,7 +331,7 @@ export class CoreReadModel {
   ): Promise<{ snapshot: SnapshotId; results: LiteralSearchResult[] }> {
     if (typeof query !== 'string' || query.length > 512 || !Number.isInteger(limit) || limit < 1)
       fail(400, 'invalid_search_query', 'Invalid search query or limit');
-    const manifest = await this.manifest(projectId, pinned),
+    const manifest = await this.snapshots.manifest(projectId, pinned),
       index = this.snapshotIndex(manifest);
     const results: LiteralSearchResult[] = [];
     const normalizedQuery = query.toLocaleLowerCase();
@@ -476,7 +383,7 @@ export class CoreReadModel {
     return { snapshot: manifest.snapshot, results: results.sort((a, b) => b.score - a.score).slice(0, Math.min(limit, 100)) };
   }
   async writingStatsSnapshot(projectId: string, pinned?: SnapshotId): Promise<{ snapshot: SnapshotId; stats: WritingStats }> {
-    const manifest = await this.manifest(projectId, pinned);
+    const manifest = await this.snapshots.manifest(projectId, pinned);
     const index = this.snapshotIndex(manifest);
     const sceneStats = new Map<string, SceneWritingStats>();
     const scenes = manifest.documents
@@ -530,7 +437,7 @@ export class CoreReadModel {
     sceneId?: string,
     pinned?: SnapshotId,
   ): Promise<{ snapshot: SnapshotId; snapshots: ManuscriptSnapshotMeta[] }> {
-    const manifest = await this.manifest(projectId, pinned),
+    const manifest = await this.snapshots.manifest(projectId, pinned),
       index = this.snapshotIndex(manifest),
       document = this.findDocument(manifest, sceneId ?? manuscriptId, index),
       page = document.headRevisionId
@@ -555,7 +462,7 @@ export class CoreReadModel {
     sceneId?: string,
     pinned?: SnapshotId,
   ): Promise<{ snapshot: SnapshotId; manuscriptSnapshot: ManuscriptSnapshot }> {
-    const manifest = await this.manifest(projectId, pinned),
+    const manifest = await this.snapshots.manifest(projectId, pinned),
       index = this.snapshotIndex(manifest),
       document = this.findDocument(manifest, sceneId ?? manuscriptId, index);
     const revision = document.headRevisionId
@@ -583,7 +490,7 @@ export class CoreReadModel {
   }
   async history(project: string, pinned?: SnapshotId): Promise<Commit[]> {
     const projectId = pid(project);
-    const pinnedDocuments = pinned ? (await this.manifest(project, pinned)).documents : undefined;
+    const pinnedDocuments = pinned ? (await this.snapshots.manifest(project, pinned)).documents : undefined;
     const revisions = await this.persistence.read(async reader => {
       if (!pinnedDocuments && !(await reader.getProject(projectId))) fail(404, 'project_not_found', 'Project not found');
       const documents = pinnedDocuments ?? (await reader.listDocuments(projectId, undefined, 1000));
