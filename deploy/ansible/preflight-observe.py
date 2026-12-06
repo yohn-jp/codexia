@@ -342,12 +342,12 @@ def json_sql(database, query):
     return json.loads(sql(database, query))
 
 
-def read_migration_ledger():
-    ledger = json_sql("codexia", """SELECT coalesce(json_agg(json_build_object(
-        'version', version, 'checksum', btrim(checksum)) ORDER BY version COLLATE "C"), '[]'::json)
-        FROM public.codexia_schema_migrations;""")
-    require(isinstance(ledger, list) and 0 < len(ledger) <= 1000)
-    return ledger
+def read_schema_fingerprint():
+    fingerprint = json_sql("codexia", """SELECT to_json(COALESCE(substring(
+        obj_description('public'::regnamespace, 'pg_namespace')
+        from '^codexia-schema:(sha256:[a-f0-9]{64})$'), ''));""")
+    require(isinstance(fingerprint, str) and re.fullmatch(r"sha256:[a-f0-9]{64}", fingerprint))
+    return fingerprint
 
 
 def read_auth_schema_fingerprint(auth_query):
@@ -381,7 +381,7 @@ def machine_identity():
 
 def assert_restored_target(record, database, host_id):
     target = record["target"]
-    require(target["hostId"] == host_id and target["ledgerSha256"] == digest(database["ledger"]))
+    require(target["hostId"] == host_id and target["ledgerSha256"] == digest(database["schemaFingerprint"]))
     require(all(target[key] == database[key]
                 for key in ("clusterId", "databaseOid", "ownerBindingSha256", "settingsSha256")))
     require(target["authSchemaSha256"] == database["authSchemaSha256"])
@@ -415,7 +415,7 @@ def verify_recovery_handoff(expected_digest, operation_id, image, source_sha, lo
     database = json_sql("codexia", """SELECT json_build_object('clusterId', system_identifier::text,
         'databaseOid', (SELECT oid::text FROM pg_database WHERE datname=current_database()))
         FROM pg_control_system();""")
-    database["ledger"] = read_migration_ledger()
+    database["schemaFingerprint"] = read_schema_fingerprint()
     database["authSchemaSha256"] = read_auth_schema_fingerprint(os.environ["CODEXIA_AUTH_SCHEMA_QUERY"])
     database.update(restored_owner_settings(home / ".config/codexia-auth"))
     assert_restored_target(record, database, machine_identity())
@@ -468,7 +468,21 @@ def observe_transaction(state_dir):
                     ("hadUnit", "gateWasOpen", "apiLinkCreated", "gateHeldForActivation", "releasePresent")))
         require(not (not data["hadUnit"] and data["gateWasOpen"]) and
                 not (data["gateWasOpen"] and data["gateHeldForActivation"]))
-        return {"format": "codexia-deploy-transaction/v2", "phase": data["phase"], "sha256": digest(data)}
+        result = {"format": "codexia-deploy-transaction/v2", "phase": data["phase"], "sha256": digest(data)}
+        change = data.get("schemaChange")
+        if change is not None:
+            # An interrupted approved schema change: its certified prior release is the retained rollback snapshot, and the
+            # pre-change backup run is the one recorded before the DDL. Nothing here is a claim; the lifecycle re-proves it.
+            require(data["phase"] == "pending" and data["hadUnit"] and isinstance(change, dict)
+                    and re.fullmatch(r"sha256:" + RAW_HASH, change.get("from", ""))
+                    and re.fullmatch(r"sha256:" + RAW_HASH, change.get("target", ""))
+                    and re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", data.get("backupRunId", "")))
+            snapshot = private_text(state_dir / "rollback-api.container").splitlines()
+            images = [line[len("Image="):] for line in snapshot if line.startswith("Image=")]
+            require(len(images) == 1 and re.fullmatch(full_image_pattern(), images[0]))
+            result["schemaChange"] = {"from": change["from"], "target": change["target"],
+                                      "priorImage": images[0], "backupRunId": data["backupRunId"]}
+        return result
     # An orphan temporary journal or rollback snapshot is not proof of a clean slot.
     for name in ("deploy-transaction.json.tmp", "deployed-release.json.tmp",
                  "rollback-api.container", "rollback-release.json"):
@@ -482,7 +496,7 @@ def require_no_legacy_history():
 
 
 def observe_database(volumes, containers, state_dir, auth_dir, writer, auth_query, volume_layout,
-                     resume_clean=False, inspect_restored=False):
+                     resume_clean=False, inspect_restored=False, held_from=None):
     if not volumes["codexia-postgres"]:
         require(not containers["codexia-db"])
         return {"state": "absent", "authState": "absent"}
@@ -508,16 +522,34 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, auth_quer
     if not cluster["appExists"]:
         return {"state": "missing", "authState": "absent", "clusterId": cluster["clusterId"]}
     db = json_sql("codexia", """SELECT json_build_object(
-        'ledgerExists', to_regclass('public.codexia_schema_migrations') IS NOT NULL,
+        'schemaBindingExists', COALESCE(obj_description('public'::regnamespace, 'pg_namespace'), 'standard public schema') <> 'standard public schema',
         'authExists', EXISTS (SELECT FROM pg_namespace WHERE nspname='codexia_auth'),
+        'managedSchemas', (SELECT count(*) FROM pg_namespace
+          WHERE nspname IN ('codexia_job_history','codexia_activity','codexia_speaker_state','codexia_backup')),
         'appRelations', (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
           WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname !~ '^pg_toast' AND c.relkind IN ('r','p','v','m','f','S'))) ;""")
-    if not db["ledgerExists"]:
-        require(not db["authExists"] and db["appRelations"] == 0)
-        return {"state": "pristine", "authState": "absent", "clusterId": cluster["clusterId"]}
-    ledger = read_migration_ledger()
+    # A held schema change removed the receipt before its first DDL: the journal names the release it started from, and
+    # the residual plan (prior structure plus only declared additions) is what proves the database, not this observation.
+    interrupted = held_from is not None and not db["schemaBindingExists"] and db["appRelations"] > 0
+    if not db["schemaBindingExists"] and not interrupted:
+        require(not db["authExists"])
+        if db["appRelations"] == 0 and db["managedSchemas"] == 0:
+            return {"state": "pristine", "authState": "absent", "clusterId": cluster["clusterId"]}
+        # An unbound database holding application objects is an interrupted first initialization, never a
+        # normal state. It is reported as such; only the recorded installation intent can resume it.
+        require(re.fullmatch(r"[1-9][0-9]{0,9}", cluster["databaseOid"]))
+        result = {"state": "unconverged", "clusterId": cluster["clusterId"], "databaseOid": cluster["databaseOid"],
+                  "authState": "absent"}
+        if (resume_clean and writer is None and not containers.get("codexia-api")
+                and all(metadata(state_dir / name) is None for name in (
+                    "owner-setup.installation", "owner-setup.promoted", "owner-setup.age", "owner-setup.age.pending"))):
+            intent = read_owner_installation_intent(state_dir / "owner-setup.intent", cluster)
+            if intent is not None:
+                result["bootstrapIntent"] = intent
+        return result
+    schema_fingerprint = held_from if interrupted else read_schema_fingerprint()
     require(re.fullmatch(r"[1-9][0-9]{0,9}", cluster["databaseOid"]))
-    result = {"state": "initialized", "clusterId": cluster["clusterId"], "databaseOid": cluster["databaseOid"], "ledger": ledger,
+    result = {"state": "initialized", "clusterId": cluster["clusterId"], "databaseOid": cluster["databaseOid"], "schemaFingerprint": schema_fingerprint,
               "authState": "unknown", "authSchemaSha256": None, "ownerBindingSha256": None}
     if not db["authExists"]:
         result["authState"] = "legacy" if writer and writer.get("authMode") == "legacy" else "absent"
@@ -772,7 +804,16 @@ def observe():
             if "Environment=CODEXIA_AUTH_MODE=setup-only" in unit.splitlines() and unit == private_text(setup_file):
                 setup_unit = unit
         backend = {"state": "unknown"}
-        if containers["codexia-api"]:
+        held_change = transaction and transaction.get("schemaChange")
+        if held_change:
+            # Held by an interrupted schema change: publication closed, the writer stopped and the prior release retained.
+            _, active = command(["systemctl", "--user", "is-active", "codexia-api.service"], (0, 3, 4))
+            info = (command(["podman", "inspect", "--format", "{{.Id}} {{.State.Running}} {{.ImageName}}",
+                             "codexia-api"])[1].split() if containers["codexia-api"] else [])
+            require(system_evidence["gateState"] == "closed" and active.strip() not in ("active", "activating", "reloading")
+                    and (not info or (len(info) == 3 and info[1] == "false")))
+            backend = {"state": "held", "priorImage": held_change["priorImage"]}
+        elif containers["codexia-api"]:
             info = command(["podman", "inspect", "--format",
                             "{{.Id}} {{.State.Running}} {{.ImageName}}", "codexia-api"])[1].split()
             require(len(info) == 3)
@@ -812,7 +853,8 @@ def observe():
                                     resume_clean=not observe_restore and lock_handle is not None and transaction is None and
                                     backend.get("state") == "absent" and not residue and
                                     not containers["codexia-api"],
-                                    inspect_restored=observe_restore and clean_restore)
+                                    inspect_restored=observe_restore and clean_restore,
+                                    held_from=(transaction or {}).get("schemaChange", {}).get("from"))
         if database["state"] in ("missing", "absent"):
             # Verify the canonical residual slot independently of old DB health.
             if containers["codexia-api"]:

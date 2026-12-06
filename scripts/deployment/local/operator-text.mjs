@@ -33,6 +33,7 @@ const BLOCKER = {
   'stale-or-conflicting-frontend-candidate': '認定 Frontend が古い、または競合しています',
   'writer-ledger-identity-mismatch': '稼働中 Backend の台帳 identity が一致しません',
   'recovery-plan-required': '復旧計画が必要です',
+  'held-schema-change-mismatch': '中断した DDL 適用は別のリリース向けです。同じリリースで再計画するか、明示復元してください',
   'unverified-fresh-installation': '新規インストールを確認できません',
 };
 export const describeBlockers = codes => codes.map(code => BLOCKER[code] ?? `未分類の阻害要因（${text(code)}）`);

@@ -101,7 +101,7 @@ export function createDeploymentPlan({ observation, target, intent, window = nul
     observation.bootstrapResume !== undefined, restored);
   const { binding, state } = observation;
   const knownBlockers = ['unverified-installed-backend-publication', 'stale-backend-candidate',
-    'stale-or-conflicting-frontend-candidate', 'writer-ledger-identity-mismatch', 'recovery-plan-required',
+    'stale-or-conflicting-frontend-candidate', 'writer-ledger-identity-mismatch', 'recovery-plan-required', 'held-schema-change-mismatch',
     'unverified-fresh-installation'];
   requireCondition(Array.isArray(evidenceBlockers) && evidenceBlockers.every(reason => knownBlockers.includes(reason)) &&
     new Set(evidenceBlockers).size === evidenceBlockers.length, 'Invalid external evidence blockers');
@@ -113,7 +113,8 @@ export function createDeploymentPlan({ observation, target, intent, window = nul
       !binding.databaseSha256 || !binding.authSha256 || !binding.backendSha256 ||
       !binding.frontendSha256 || !binding.transactionSha256) blockers.push('incomplete-state-evidence');
   const changeAxes = changes.filter(key => observation.changeAxes.includes(key));
-  const migrationAxes = ['api-epoch', 'oauth-contract', 'sql-ledger', 'persistence-format', 'auth-schema', 'auth-mode'];
+  const migrationAxes = ['api-epoch', 'oauth-contract', 'persistence-format', 'auth-schema', 'auth-mode'];
+  const schemaChange = candidateRoute === 'R8' && changeAxes.includes('sql-ledger');
   if (candidateRoute === 'R8' && changeAxes.some(key => migrationAxes.includes(key))) blockers.push('incompatible-ordinary-update');
   const requiresPreservation = ['R3', 'R2'].includes(candidateRoute) ||
     (candidateRoute === 'R4' && state.D === 'compatible' && state.A === 'ready') ||
@@ -124,6 +125,10 @@ export function createDeploymentPlan({ observation, target, intent, window = nul
   const requiredApprovals = candidateRoute === 'R6' && intent === 'adopt'
     ? ['database-adoption', 'publication'] : [...mutationApprovals[candidateRoute]];
   if (candidateRoute === 'R3' && restored) requiredApprovals.push('recovery', 'publication');
+  // The pre-change backup of a schema change is made and verified (encrypted, off-VM admission) by the update transaction
+  // itself after the writer stops and before the DDL; no earlier receipt can stand in for it.
+  // A physical schema change is an explicit, separately approved change of an otherwise ordinary update.
+  if (schemaChange) requiredApprovals.push('database-schema-change');
   if (candidateRoute === 'R4' && (observation.bootstrapResume || ['absent', 'pristine'].includes(state.D))) {
     requiredApprovals.push('database-initialization');
   }

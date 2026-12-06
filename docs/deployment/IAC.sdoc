@@ -62,7 +62,7 @@ STATEMENT: >>>
 | `deploy-lifecycle-fixture` | GitHub Actionsの使い捨てhost専用検証。`localhost` inventoryとrunに紐付く証拠を用い、本番入場検査は`deploy`を使用 |
 | `restore-drill` | 隔離された暗号化backupの復元とchecksum検査 |
 
-宣言外stageは拒否する。使い捨てfixtureは `localhost` のみを対象とし、実行runと紐付く正確なimage証拠を要求する。本番配備入力として利用しない。DB schemaの変更は別承認の保守操作で行い、image-only配備ではmigration fingerprint、永続化形式、API epochの非互換を拒否する。
+宣言外stageは拒否する。使い捨てfixtureは `localhost` のみを対象とし、実行runと紐付く正確なimage証拠を要求する。本番配備入力として利用しない。DB schemaの変更は別承認の保守操作で行い、image-only配備ではschema fingerprint、永続化形式、API epochの非互換を拒否する。
 
 配備runtime状態は `~/.local/state/codexia-deploy` のhost lock、配備release記録と中断復旧intentに限定する。polling journal、独自経路選択器は設けない。
 

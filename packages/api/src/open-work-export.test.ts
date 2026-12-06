@@ -6,14 +6,14 @@ import { join } from 'node:path';
 import { buffer } from 'node:stream/consumers';
 import { after, before, test } from 'node:test';
 import type { DocumentId, OpenWorkExportRows, Persistence, ProjectId } from '@codexia/persistence-contracts';
-import { createPostgresPersistence, migratePostgresDatabase } from '@codexia/persistence-postgres';
+import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import { Uint8ArrayReader, Uint8ArrayWriter, ZipReader } from '@zip.js/zip.js';
 import { generateOpenWorkZip } from './open-work-export.js';
 
 const databaseUrl = process.env.CODEXIA_TEST_DATABASE_URL;
 if (!databaseUrl) throw new Error('CODEXIA_TEST_DATABASE_URL is required for open-work export integration tests');
 const database = createPostgresPersistence(databaseUrl);
-before(() => migratePostgresDatabase(databaseUrl));
+before(() => initializeFreshPostgresSchema(databaseUrl));
 after(() => database.close());
 
 test('[TEST-DATA-006-001] open work ZIP preserves historical and deleted revision bytes and excludes private records', async () => {

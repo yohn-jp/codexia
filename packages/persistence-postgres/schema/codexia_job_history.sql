@@ -1,6 +1,4 @@
-CREATE SCHEMA codexia_job_history;
-
-CREATE TABLE codexia_job_history.job (
+CREATE TABLE job (
   id text PRIMARY KEY CHECK (id ~ '^[A-Za-z0-9_-]{1,128}$'),
   kind text NOT NULL CHECK (kind IN ('worker', 'domain')),
   owner_key char(64) NOT NULL CHECK (owner_key ~ '^[a-f0-9]{64}$'),
@@ -18,10 +16,10 @@ CREATE TABLE codexia_job_history.job (
   CHECK ((status IN ('done', 'error')) = (finished_at IS NOT NULL))
 );
 
-CREATE INDEX job_created_idx ON codexia_job_history.job (created_at DESC, id DESC);
+CREATE INDEX job_created_idx ON job (created_at DESC, id DESC);
 
 -- No foreign key to job: a notification outlives its job's retention.
-CREATE TABLE codexia_job_history.inbox (
+CREATE TABLE inbox (
   id text PRIMARY KEY CHECK (id ~ '^[A-Za-z0-9_-]{1,64}$'),
   position integer NOT NULL CHECK (position >= 0 AND position < 200),
   kind text NOT NULL CHECK (kind = 'job-complete'),
@@ -36,4 +34,4 @@ CREATE TABLE codexia_job_history.inbox (
   created_at timestamptz NOT NULL
 );
 
-CREATE INDEX inbox_position_idx ON codexia_job_history.inbox (position);
+CREATE INDEX inbox_position_idx ON inbox (position);

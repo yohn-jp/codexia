@@ -182,7 +182,7 @@ set -eu
 [[ "$*" == *'-h '* ]] || exit 71
 query=$(cat)
 [[ "$query" == *pg_control_system* && "$query" == *codexia_auth* &&
-   "$query" == *codexia_schema_migrations* && "$query" == *"NOT EXISTS"* ]] || exit 72
+   "$query" == *"NOT EXISTS"* ]] || exit 72
 printf '%s\n' "${LIVE_DATABASE:-123:456}"
 ''')
         self.executable("podman", r'''#!/usr/bin/env bash
@@ -193,7 +193,7 @@ case "$1" in
         printf '%064d\n' 1
         ;;
     run)
-        [[ "${*: -2:1}" == require-ledger && "${*: -1}" == "$LEDGER" ]] || exit 73
+        [[ "${*: -2:1}" == require-resumable && "${*: -1}" == "$LEDGER" ]] || exit 73
         echo ledger >>"$TRACE"
         exit "${LEDGER_STATUS:-0}"
         ;;
@@ -267,7 +267,7 @@ case "$1" in
         ;;
     run)
         case "${*: -1}" in
-            sha256:*) [[ "${*: -2:1}" == require-ledger && "${*: -1}" == "$LEDGER" ]]; echo ledger >>"$TRACE" ;;
+            sha256:*) [[ "${*: -2:1}" == require-schema && "${*: -1}" == "$LEDGER" ]]; echo ledger >>"$TRACE" ;;
             --apply) echo migrated >>"$TRACE" ;;
             --describe) printf '%s\n' "$DESCRIPTION" ;;
             *) exit 77 ;;

@@ -95,7 +95,7 @@ STATEMENT: >>>
 | schedule | 初期は`disabled`。有効時はoperatorが許可したmaintenance-windowとタイムゾーンの選択、バックアップ中のwriter停止を明示。タイマー有効化は独立受入後 |
 | revision | 整数/不透明ETagで楽観ロック。古いdraft/probeをactiveに昇格しない |
 
-`sealed-access-key`はHTTPSの入力フォームからAPIへ送るが、**ブラウザー永続領域、URL、応答、監査ログ、アプリの通常DB roleに平文保存しない**。APIはoperatorが用意したバックアップexecutor公開鍵で資格情報をsealed envelopeにし、専用の制限付き運用schemaへ格納する。秘密鍵はAPIの実行identityと分離してrootless executorにのみ配布する。資格情報は**読み戻し不可**とし、更新・失効・鍵ローテーションを専用operationで扱う。schemaの設置は正式なmigration/role権限検査に従い、起動時の暗黙migrationをしない。**業務原稿のCore PostgreSQL tablesを設定ストアとして流用しない。** 同じPGクラスタ内の運用schemaを利用しても原稿の第二正本は作らない。
+`sealed-access-key`はHTTPSの入力フォームからAPIへ送るが、**ブラウザー永続領域、URL、応答、監査ログ、アプリの通常DB roleに平文保存しない**。APIはoperatorが用意したバックアップexecutor公開鍵で資格情報をsealed envelopeにし、専用の制限付き運用schemaへ格納する。秘密鍵はAPIの実行identityと分離してrootless executorにのみ配布する。資格情報は**読み戻し不可**とし、更新・失効・鍵ローテーションを専用operationで扱う。schemaの設置は正式な宣言的schema収束（pgschema）とrole権限検査に従い、起動時の暗黙migrationをしない。**業務原稿のCore PostgreSQL tablesを設定ストアとして流用しない。** 同じPGクラスタ内の運用schemaを利用しても原稿の第二正本は作らない。
 
 S3互換endpointへのprobeと転送は固定のegress policyを持つserver-side executorが実施する。DNS解決結果を接続先IPまで検査・再検査し、HTTP redirect、proxy経由の内部宛SSRF、意図しないbucket/prefixを拒否する。SDKの自動retryも安全な同一object key/同一checksumに制約する。
 <<<

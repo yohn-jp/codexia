@@ -106,7 +106,7 @@ TITLE: E2E追跡例 — 保存・競合・復旧
 [TEXT]
 MID: 2c9ada19ae08da20fee3b157c4dfa4e7
 STATEMENT: >>>
-1. REQ-DATA-002:O01（Revision不変）→ DATA-MODEL → 0001-initial.sql の document_revision と document_revision_immutable → Postgres実装 → UPDATE/DELETE拒否の実DBテスト → exact-sourceの結果。
+1. REQ-DATA-002:O01（Revision不変）→ DATA-MODEL → schema/public.sql の document_revision と document_revision_immutable → Postgres実装 → UPDATE/DELETE拒否の実DBテスト → exact-sourceの結果。
 2. REQ-API-002:O01（競合時に偽成功を返さない）→ INTERACTION-CONTRACT / API-CONTRACT → PATCH /api/v1/persistence/projects/:p/documents/:d → persistence-routes.ts → postgres-store.ts → 409/元の原稿保全/receiptのAPI・ブラウザーE2E → 実行結果。
 3. REQ-UI-002:O01（保存範囲の正しい表示）→ SCREEN-CONTROL-CATALOG / INTERACTION-CONTRACT → journalとUI保存controller → API → DB receipt → 応答損失・追加編集・再読込・容量不足のブラウザー受入結果。
 
@@ -127,7 +127,7 @@ STATEMENT: >>>
 | --- | --- |
 | packages/api/src/server.ts、persistence-routes.ts、Better Auth、各module HTTP contribution | 全 method+route、入力・出力DTO、拒否、エラー |
 | modules/mcp/src/tools/、module action manifest | 全tool名、effect、scope、input/output Schema |
-| packages/persistence-postgres/migrations/、認証スキーマ | 全table/column/index/FK/trigger/roleとmigration |
+| packages/persistence-postgres/schema/、認証スキーマ | 全table/column/index/FK/trigger/roleと宣言的DDL・release binding |
 | app/src/ | 全画面・CTRL/CTA・状態・遷移・認可 |
 | ios/**/Sources/ | Native iOS SwiftUI view型とtransport入口。source declarationは実機・挙動の受入証拠ではない |
 | deploy/cloudflare/、deploy/ansible/ | IaC resource、playbook、inventory設定。宣言と実環境適用・収束の証拠を区別 |

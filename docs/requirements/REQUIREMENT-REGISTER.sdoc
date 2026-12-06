@@ -165,7 +165,7 @@ DECISION_STATUS: ACCEPTED
 CONFORMANCE_STATUS: MAPPED_UNVERIFIED
 APPLICABILITY: CURRENT
 DESIGN_OWNER: [Data model](../architecture/DATA-MODEL.sdoc)
-IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/migrations/0001-initial.sql; 0003-project-workspace.sql
+IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/schema/public.sql
 VERIFICATION_IDENTIFIERS: packages/persistence-postgres/src/postgres-store.test.ts
 TEST_IDS: TEST-DATA-001-001
 EXACT_RUN_REFERENCE: NOT_RUN
@@ -175,7 +175,7 @@ RELATIONS:
 - TYPE: File
   PATH: docs/architecture/DATA-MODEL.sdoc
 - TYPE: File
-  PATH: packages/persistence-postgres/migrations/0001-initial.sql
+  PATH: packages/persistence-postgres/schema/public.sql
 - TYPE: File
   PATH: packages/persistence-postgres/src/postgres-store.test.ts
 
@@ -184,7 +184,7 @@ MID: 587009b33333c1d20a24054bb84fcc06
 UID: OBL-REQ-DATA-001-O01
 TITLE: OBL-REQ-DATA-001-O01
 DESIGN_REFERENCE: [Data model](../architecture/DATA-MODEL.sdoc)
-IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/migrations/0001-initial.sql
+IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/schema/public.sql
 TEST_IDS: TEST-DATA-001-001
 EXACT_RUN_REFERENCE: NOT_RUN
 COMMENT: Candidate references only; obligation-level decomposition and exact-source certification remain unverified.
@@ -193,7 +193,7 @@ RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-001
 - TYPE: File
-  PATH: packages/persistence-postgres/migrations/0001-initial.sql
+  PATH: packages/persistence-postgres/schema/public.sql
 
 [REQUIREMENT]
 MID: 007dd05315cc86292a93e108e688d796
@@ -243,7 +243,7 @@ DECISION_STATUS: ACCEPTED
 CONFORMANCE_STATUS: MAPPED_UNVERIFIED
 APPLICABILITY: CURRENT
 DESIGN_OWNER: [Data model](../architecture/DATA-MODEL.sdoc)
-IMPLEMENTATION_IDENTIFIERS: 0001-initial.sql の複合FK; postgres-store.ts
+IMPLEMENTATION_IDENTIFIERS: schema/public.sql の複合FK; postgres-store.ts
 VERIFICATION_IDENTIFIERS: packages/persistence-postgres/src/postgres-store.test.ts
 TEST_IDS: TEST-DATA-003-001
 EXACT_RUN_REFERENCE: NOT_RUN
@@ -260,7 +260,7 @@ MID: 7e42cc0ab0f57e7a7742882ac1150d85
 UID: OBL-REQ-DATA-003-O01
 TITLE: OBL-REQ-DATA-003-O01
 DESIGN_REFERENCE: [Data model](../architecture/DATA-MODEL.sdoc)
-IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/migrations/0001-initial.sql
+IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/schema/public.sql
 TEST_IDS: TEST-DATA-003-001
 EXACT_RUN_REFERENCE: NOT_RUN
 COMMENT: Candidate references only; obligation-level decomposition and exact-source certification remain unverified.
@@ -269,7 +269,7 @@ RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-003
 - TYPE: File
-  PATH: packages/persistence-postgres/migrations/0001-initial.sql
+  PATH: packages/persistence-postgres/schema/public.sql
 
 [REQUIREMENT]
 MID: 2fd422dfc7f2115ff4a44f858905d5b8
@@ -279,21 +279,19 @@ DECISION_STATUS: ACCEPTED
 CONFORMANCE_STATUS: PARTIAL
 APPLICABILITY: CURRENT
 DESIGN_OWNER: [Data model](../architecture/DATA-MODEL.sdoc)、[Update flow](../deployment/UPDATE-FLOW.sdoc)
-IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/src/migrate.ts; migration-set.ts
-VERIFICATION_IDENTIFIERS: packages/persistence-postgres/src/migration-set.test.ts; packages/persistence-postgres/src/schema-maintenance.test.ts
+IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/src/schema.ts; schema-source.ts
+VERIFICATION_IDENTIFIERS: packages/persistence-postgres/src/schema-maintenance.test.ts
 TEST_IDS: TEST-DATA-004-001
 EXACT_RUN_REFERENCE: NOT_RUN
 COMMENT: ACCEPTED／適合未認定; candidate file references remain MAPPED_UNVERIFIED and do not establish pass or full obligation coverage.
-STATEMENT: 既存migrationのchecksum/fingerprintを検証し、未承認のDB schema変更をアプリ更新で行わない
+STATEMENT: 宣言的スキーマのfingerprintと物理差分を検証し、未承認のDB schema変更をアプリ更新で行わない
 RELATIONS:
 - TYPE: File
   PATH: docs/architecture/DATA-MODEL.sdoc
 - TYPE: File
   PATH: docs/deployment/UPDATE-FLOW.sdoc
 - TYPE: File
-  PATH: packages/persistence-postgres/src/migrate.ts
-- TYPE: File
-  PATH: packages/persistence-postgres/src/migration-set.test.ts
+  PATH: packages/persistence-postgres/src/schema.ts
 - TYPE: File
   PATH: packages/persistence-postgres/src/schema-maintenance.test.ts
 
@@ -302,16 +300,16 @@ MID: 38e9159a4e5adf2a4eaa16e6974ae275
 UID: OBL-REQ-DATA-004-O01
 TITLE: OBL-REQ-DATA-004-O01
 DESIGN_REFERENCE: [Data model](../architecture/DATA-MODEL.sdoc)、[Update flow](../deployment/UPDATE-FLOW.sdoc)
-IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/src/migrate.ts
+IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/src/schema.ts
 TEST_IDS: TEST-DATA-004-001
 EXACT_RUN_REFERENCE: NOT_RUN
 COMMENT: Candidate references only; obligation-level decomposition and exact-source certification remain unverified.
-STATEMENT: 既存migrationのchecksum/fingerprintを検証し、未承認のDB schema変更をアプリ更新で行わない
+STATEMENT: 宣言的スキーマのfingerprintと物理差分を検証し、未承認のDB schema変更をアプリ更新で行わない
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-004
 - TYPE: File
-  PATH: packages/persistence-postgres/src/migrate.ts
+  PATH: packages/persistence-postgres/src/schema.ts
 
 [REQUIREMENT]
 MID: ed2b65f98d9d2d9b409105157c1629cf
@@ -1954,7 +1952,7 @@ RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-002
 - TYPE: File
-  PATH: packages/persistence-postgres/migrations/0001-initial.sql
+  PATH: packages/persistence-postgres/schema/public.sql
 
 [OBLIGATION]
 MID: 4a8f75df53d052043d83da6905248eae
@@ -1973,7 +1971,7 @@ RELATIONS:
 - TYPE: File
   PATH: packages/api/src/persistence-routes.ts
 - TYPE: File
-  PATH: packages/persistence-postgres/migrations/0001-initial.sql
+  PATH: packages/persistence-postgres/schema/public.sql
 
 [OBLIGATION]
 MID: 2e4c67561042509e3d3d139bd9421578
@@ -2385,7 +2383,7 @@ UID: TEST-DATA-004-001
 TITLE: TEST-DATA-004-001
 EXECUTION_SCOPE: PRODUCT
 EXACT_RUN_REFERENCE: NOT_RUN
-STATEMENT: Checks rejection of missing, changed and unknown applied migrations.
+STATEMENT: Checks rejection of missing, altered and newer schema release bindings.
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-004
@@ -2671,7 +2669,7 @@ UID: TEST-OPS-003-001
 TITLE: TEST-OPS-003-001
 EXECUTION_SCOPE: PRODUCT
 EXACT_RUN_REFERENCE: NOT_RUN
-STATEMENT: Checks restore proof and candidate-ledger verification with fixtures. Live S3 transfer and independent restore execution still require evidence.
+STATEMENT: Checks restore proof and candidate schema-binding verification with fixtures. Live S3 transfer and independent restore execution still require evidence.
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-OPS-003
@@ -2761,7 +2759,7 @@ DECISION_STATUS: ACCEPTED
 CONFORMANCE_STATUS: UNMAPPED
 APPLICABILITY: CURRENT
 DESIGN_OWNER: [Data model](../architecture/DATA-MODEL.sdoc)
-IMPLEMENTATION_IDENTIFIERS: JobHistoryStore; RecentActivityStore; PostgreSQL persistence and approved migrations; Quadlet volume lifecycle (target, 未実装)
+IMPLEMENTATION_IDENTIFIERS: JobHistoryStore; RecentActivityStore; PostgreSQL persistence and approved declarative schema updates; Quadlet volume lifecycle (target, 未実装)
 VERIFICATION_IDENTIFIERS: NOT_ASSIGNED (future acceptance scenarios in owning design)
 TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 EXACT_RUN_REFERENCE: NOT_RUN
@@ -2818,7 +2816,7 @@ MID: 3610bface7e2a1e65b22bdbe02506477
 UID: OBL-REQ-DATA-005-O04
 TITLE: OBL-REQ-DATA-005-O04
 DESIGN_REFERENCE: [Data model](../architecture/DATA-MODEL.sdoc)
-IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/migrations/; deploy/quadlet/codexia-api.container (target candidate)
+IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/schema/; deploy/quadlet/codexia-api.container (target candidate)
 TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 EXACT_RUN_REFERENCE: NOT_RUN
 COMMENT: Current acceptance target; no implementation or exact-source evidence claimed.
@@ -2993,7 +2991,7 @@ MID: 5d4fef476ddc1eeb3769cb59041cce11
 UID: OBL-REQ-DATA-002-O04
 TITLE: OBL-REQ-DATA-002-O04
 DESIGN_REFERENCE: docs/architecture/DATABASE-DETAIL-CONTRACT.sdoc
-IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/migrations/; deploy/postgres/010-create-app-role.sh (target candidate)
+IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/schema/; deploy/postgres/010-create-app-role.sh (target candidate)
 TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 EXACT_RUN_REFERENCE: NOT_RUN
 COMMENT: Adopted target; implementation and independent execution evidence pending.
@@ -3007,11 +3005,11 @@ MID: b70665ddce4da0bd7eb5fe1abe7ca2ee
 UID: OBL-REQ-DATA-004-O02
 TITLE: OBL-REQ-DATA-004-O02
 DESIGN_REFERENCE: docs/architecture/DATABASE-DETAIL-CONTRACT.sdoc
-IMPLEMENTATION_IDENTIFIERS: deploy/postgres/010-create-app-role.sh; packages/persistence-postgres/src/migrate.ts (target candidate)
+IMPLEMENTATION_IDENTIFIERS: deploy/postgres/010-create-app-role.sh; packages/persistence-postgres/src/schema.ts (target candidate)
 TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 EXACT_RUN_REFERENCE: NOT_RUN
 COMMENT: Adopted target; implementation and independent execution evidence pending.
-STATEMENT: runtimeログインはDB・schema・tableの所有権、DDL、所有者へのSET ROLE、grant、ledger改変を持たない。正規初期化とledger照合は別権限で成立する。
+STATEMENT: runtimeログインはDB・schema・tableの所有権、DDL、所有者へのSET ROLE、grant、release binding改変を持たない。正規初期化とbinding照合は別権限で成立する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-004

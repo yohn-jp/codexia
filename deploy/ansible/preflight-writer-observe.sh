@@ -105,19 +105,7 @@ function observePublicationGate() {
   return { state };
 }
 
-function ledgerFingerprint(ledger) {
-  // Same wire identity as migrationSetFingerprint in persistence-postgres.
-  requireEvidence(Array.isArray(ledger) && ledger.length > 0);
-  const versions = new Set();
-  for (const row of ledger) {
-    requireEvidence(Array.isArray(row) && row.length === 2 &&
-      typeof row[0] === 'string' && /^\d+[-\w]*\.sql$/.test(row[0]) &&
-      typeof row[1] === 'string' && /^[a-f0-9]{64}$/.test(row[1]) && !versions.has(row[0]));
-    versions.add(row[0]);
-  }
-  ledger.sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0);
-  return digest(JSON.stringify(ledger));
-}
+
 
 let stage = 'rootless runtime';
 try {
@@ -195,17 +183,16 @@ try {
     requireEvidence(configuredMode === undefined || configuredMode === 'token');
   }
 
-  stage = 'PostgreSQL cluster and migration ledger';
+  stage = 'PostgreSQL cluster and schema release binding';
   requireEvidence(systemd('ActiveState', 'codexia-db.service') === 'active');
   requireVolume('codexia-db', 'codexia-postgres', '/var/lib/postgresql/data');
   const databaseEvidence = JSON.parse(postgres(`SELECT json_build_object(
     'clusterId', (SELECT system_identifier::text FROM pg_control_system()),
-    'ledger', (SELECT json_agg(json_build_array(version, btrim(checksum))) FROM public.codexia_schema_migrations)
+    'schemaFingerprint', substring(obj_description('public'::regnamespace, 'pg_namespace') from '^codexia-schema:(sha256:[a-f0-9]{64})$')
   )`));
-  const { clusterId, ledger } = databaseEvidence;
+  const { clusterId, schemaFingerprint } = databaseEvidence;
   requireEvidence(typeof clusterId === 'string' && /^[1-9][0-9]{0,19}$/.test(clusterId));
-  const migrationLedgerSha256 = ledgerFingerprint(ledger);
-  requireEvidence(migrationLedgerSha256 === identity.migrationFingerprint);
+  requireEvidence(typeof schemaFingerprint === 'string' && digestPattern.test(schemaFingerprint) && schemaFingerprint === identity.migrationFingerprint);
 
   if (ownerBindingSha256) {
     stage = 'Better Auth owner binding';
@@ -229,7 +216,7 @@ try {
     host,
     hostId: hash(machineId),
     writer: { containerId, image, identity, authMode, quadletSha256, settingsSha256, ownerBindingSha256 },
-    database: { clusterId, migrationLedgerSha256 },
+    database: { clusterId, schemaFingerprint },
     managementConnector,
     publicationGate,
   }));

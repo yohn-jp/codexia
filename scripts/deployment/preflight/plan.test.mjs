@@ -61,13 +61,14 @@ test('every combination of observation axes has exactly one route or safe stop',
         count++;
         assert.match(result, /^R[0-68]$/u);
         if (state.M !== 'ready' || state.T === 'unknown') assert.equal(result, 'R0');
+        else if (state.T === 'held') assert.ok(['R0', 'R8'].includes(result));
         else if (state.T !== 'none') assert.equal(result, 'R1');
         else if (state.D === 'lost') assert.equal(result, intent === 'restore' ? 'R2' : 'R0');
         else if (Object.values(state).includes('unknown')) assert.equal(result, 'R0');
         if (result === 'R5') assert.equal(intent, 'install');
         if (result === 'R6') assert.ok(['install', 'adopt'].includes(intent));
         if (result === 'R8') {
-          assert.equal(state.B, 'compatible');
+          assert.equal(state.B, state.T === 'held' ? 'held' : 'compatible');
           assert.equal(admission, 'allowed');
         }
         reached.add(result);

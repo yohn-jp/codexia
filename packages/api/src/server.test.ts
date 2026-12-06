@@ -28,7 +28,7 @@ import type {
   Persistence,
   PersistenceReader,
 } from '@codexia/persistence-contracts';
-import { createPostgresPersistence, migratePostgresDatabase } from '@codexia/persistence-postgres';
+import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import { fromNodeHeaders } from 'better-auth/node';
 import { Pool } from 'pg';
 import { httpContract } from './http-contract.js';
@@ -85,7 +85,7 @@ async function testHostDatabase(): Promise<Pool> {
   const url = process.env.CODEXIA_TEST_DATABASE_URL;
   if (!url) throw new Error('CODEXIA_TEST_DATABASE_URL must name a disposable PostgreSQL test database for host job history tests');
   if (!hostDatabasePool) {
-    await migratePostgresDatabase(url);
+    await initializeFreshPostgresSchema(url);
     hostDatabasePool = new Pool({ connectionString: url });
   }
   return hostDatabasePool;
@@ -109,7 +109,7 @@ async function hostHistoryText(): Promise<string> {
 async function nativePersistence(t: { after(callback: () => Promise<void>): void }) {
   const url = process.env.CODEXIA_TEST_DATABASE_URL;
   if (!url) throw new Error('CODEXIA_TEST_DATABASE_URL must name a disposable PostgreSQL test database for native Core API recovery tests');
-  await migratePostgresDatabase(url);
+  await initializeFreshPostgresSchema(url);
   const persistence = createPostgresPersistence(url);
   t.after(() => persistence.close());
   return persistence;

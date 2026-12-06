@@ -148,6 +148,7 @@ db_fingerprint(){
   "${query[@]}" <<SQL | sha256sum | cut -d' ' -f1
 SET TIME ZONE 'UTC';
 SET DateStyle TO ISO, YMD;
+SELECT obj_description('public'::regnamespace, 'pg_namespace');
 SELECT format('SELECT %L; SELECT to_jsonb(t)::text FROM %I.%I t ORDER BY to_jsonb(t)::text COLLATE "C";', n.nspname || '.' || c.relname, n.nspname, c.relname)
 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
 WHERE $schema_filter AND c.relkind IN ('r','p')
@@ -224,7 +225,6 @@ verify_drill_candidate(){
 CREATE ROLE codexia_ledger_verifier LOGIN NOINHERIT;
 ALTER ROLE codexia_ledger_verifier SET default_transaction_read_only = on;
 GRANT USAGE ON SCHEMA public TO codexia_ledger_verifier;
-GRANT SELECT ON public.codexia_schema_migrations TO codexia_ledger_verifier;
 SQL
   local actual
   actual="$("${run[@]}" --network "container:$database" \
@@ -232,8 +232,16 @@ SQL
     "$candidate" --input-type=module -e '
       import { verifyPostgresSchema } from "@codexia/persistence-postgres";
       console.log(await verifyPostgresSchema(process.env.CODEXIA_DATABASE_URL));
-    ')" || die 'Restored PostgreSQL migration ledger did not verify against the candidate'
-  [[ "$actual" == "$ledger" ]] || die 'Restored PostgreSQL migration ledger differs from the reviewed candidate'
+    ')" || die 'Restored PostgreSQL schema release binding did not verify against the candidate'
+  [[ "$actual" == "$ledger" ]] || die 'Restored PostgreSQL schema release binding differs from the reviewed candidate'
+  # The binding is only an identity. The isolated administrator proves the restored catalog has zero pgschema drift.
+  actual="$("${run[@]}" --network "container:$database" --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m \
+    --env 'CODEXIA_DATABASE_URL=postgres://postgres@127.0.0.1:5432/codexia' \
+    "$candidate" --input-type=module -e '
+      import { assertPostgresSchemaConverged } from "@codexia/persistence-postgres";
+      console.log(await assertPostgresSchemaConverged(process.env.CODEXIA_DATABASE_URL));
+    ')" || die 'Restored PostgreSQL catalog differs from the reviewed declarative schema'
+  [[ "$actual" == "$ledger" ]] || die 'Restored PostgreSQL physical schema identity differs from the reviewed candidate'
 }
 # Keep identical to packages/persistence-postgres/privileges/application-privileges.sql.
 reconcile_scratch_privileges(){
@@ -306,9 +314,7 @@ BEGIN
     EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA %I TO %I', schema_name, application_name);
   END LOOP;
 
-  -- The ledger is only compared by the runtime; immutable Revisions and confirmed edit receipts are append-only.
-  EXECUTE format('REVOKE ALL ON public.codexia_schema_migrations FROM %I', application_name);
-  EXECUTE format('GRANT SELECT ON public.codexia_schema_migrations TO %I', application_name);
+  -- Immutable Revisions and confirmed edit receipts are append-only.
   EXECUTE format('REVOKE ALL ON public.document_revision FROM %I', application_name);
   EXECUTE format('GRANT SELECT, INSERT ON public.document_revision TO %I', application_name);
   EXECUTE format('REVOKE ALL ON public.edit_operation FROM %I', application_name);
@@ -435,7 +441,7 @@ case "${1:-}" in
          "${6%@*}" == "$CODEXIA_IMAGE_REPOSITORY" && "${6##*@}" =~ ^sha256:[a-f0-9]{64}$ ]] ||
         die 'Use a digest-pinned reviewed Full backend image from the independently verified recovery repository'
       candidate="$6"
-      [[ "$7" == --candidate-ledger && "$8" =~ ^sha256:[a-f0-9]{64}$ ]] || die 'Use a digest-pinned candidate migration ledger'
+      [[ "$7" == --candidate-ledger && "$8" =~ ^sha256:[a-f0-9]{64}$ ]] || die 'Use a digest-pinned candidate schema release binding'
       ledger="$8"
     fi
     if [[ $# == 15 ]]; then

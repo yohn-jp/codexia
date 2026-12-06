@@ -22,9 +22,8 @@ import { Pool } from 'pg';
 import {
   createPostgresPersistence,
   initializeFreshPostgresSchema,
-  inspectFreshPostgresSchema,
-  migratePostgresDatabase,
-  packagedMigrationFingerprint,
+  inspectPostgresSchema,
+  packagedSchemaFingerprint,
   verifyPostgresSchema,
 } from './index.js';
 
@@ -77,8 +76,8 @@ function saveCommand(
 }
 
 before(async () => {
-  await migratePostgresDatabase(connectionString);
-  assert.deepEqual(await migratePostgresDatabase(connectionString), []);
+  // Ordinary persistence tests need a converged database; initialization and its repetition are proved by the dedicated tests.
+  if ((await inspectPostgresSchema(connectionString)).state !== 'converged') await initializeFreshPostgresSchema(connectionString);
 });
 
 after(async () => {
@@ -86,7 +85,7 @@ after(async () => {
   await directPool.end();
 });
 
-test('fresh schema initialization is transactional, repeatable and rejects untracked or partial schemas', async t => {
+test('fresh schema initialization is repeatable and rejects untracked database objects', async t => {
   const db = 'codexia_fresh_' + randomUUID().replaceAll('-', '');
   await directPool.query(`CREATE DATABASE "${db}"`);
   const target = new URL(connectionString);
@@ -98,42 +97,45 @@ test('fresh schema initialization is transactional, repeatable and rejects untra
     // terminating sockets that pg is still finishing asynchronously.
     await directPool.query(`DROP DATABASE "${db}"`);
   });
-  assert.deepEqual(await inspectFreshPostgresSchema(target.toString()), {
-    pristine: true,
-    fingerprint: await packagedMigrationFingerprint(),
+  assert.deepEqual(await inspectPostgresSchema(target.toString()), {
+    state: 'pristine',
+    fingerprint: await packagedSchemaFingerprint(),
   });
   await pool.query('CREATE TABLE public.untracked (value text)');
-  await assert.rejects(initializeFreshPostgresSchema(target.toString()), /untracked database objects/);
-  await assert.rejects(inspectFreshPostgresSchema(target.toString()), /untracked database objects/);
-  assert.equal((await pool.query("SELECT to_regclass('public.codexia_schema_migrations') AS ledger")).rows[0].ledger, null);
+  await assert.rejects(initializeFreshPostgresSchema(target.toString()), /untracked database objects|outside the additive policy/);
+  assert.equal((await inspectPostgresSchema(target.toString())).state, 'unconverged');
+  assert.equal(
+    (await pool.query("SELECT obj_description('public'::regnamespace, 'pg_namespace') AS binding")).rows[0].binding,
+    'standard public schema',
+  );
   await pool.query('DROP TABLE public.untracked');
   await pool.query('CREATE COLLATION public.untracked FROM "C"');
   await assert.rejects(initializeFreshPostgresSchema(target.toString()), /untracked database objects/);
-  assert.equal((await pool.query("SELECT to_regclass('public.codexia_schema_migrations') AS ledger")).rows[0].ledger, null);
+  assert.equal(
+    (await pool.query("SELECT obj_description('public'::regnamespace, 'pg_namespace') AS binding")).rows[0].binding,
+    'standard public schema',
+  );
   await pool.query('DROP COLLATION public.untracked');
   const applied = await initializeFreshPostgresSchema(target.toString());
   assert.ok(applied.length > 0);
   assert.deepEqual(await initializeFreshPostgresSchema(target.toString()), []);
-  assert.deepEqual(await inspectFreshPostgresSchema(target.toString()), {
-    pristine: false,
-    fingerprint: await packagedMigrationFingerprint(),
+  assert.deepEqual(await inspectPostgresSchema(target.toString()), {
+    state: 'converged',
+    fingerprint: await packagedSchemaFingerprint(),
   });
-  assert.equal(await verifyPostgresSchema(target.toString()), await packagedMigrationFingerprint());
-  await pool.query(
-    'DELETE FROM public.codexia_schema_migrations WHERE version = (SELECT max(version) FROM public.codexia_schema_migrations)',
-  );
-  await assert.rejects(initializeFreshPostgresSchema(target.toString()), /Missing applied migration/);
-  assert.equal(Number((await pool.query('SELECT count(*) FROM public.codexia_schema_migrations')).rows[0].count), applied.length - 1);
+  assert.equal(await verifyPostgresSchema(target.toString()), await packagedSchemaFingerprint());
+  await pool.query("COMMENT ON SCHEMA public IS 'codexia-schema:sha256:" + 'f'.repeat(64) + "'");
+  await assert.rejects(initializeFreshPostgresSchema(target.toString()), /differs from certified target/);
 });
 
-test('the exact migration ledger can be verified with read-only database transactions', async () => {
-  const expected = await packagedMigrationFingerprint();
+test('the exact schema release binding can be verified with read-only database transactions', async () => {
+  const expected = await packagedSchemaFingerprint();
   assert.match(expected, /^sha256:[a-f0-9]{64}$/u);
   assert.equal(await verifyPostgresSchema({ connectionString, options: '-c default_transaction_read_only=on' }), expected);
 });
 
-test('packaged fingerprint works without a database and verified fingerprint works on a read-only ledger', () => {
-  const cli = fileURLToPath(new URL('../dist/migrate.js', import.meta.url));
+test('packaged fingerprint works without a database and verified fingerprint works on a read-only binding', () => {
+  const cli = fileURLToPath(new URL('../dist/schema.js', import.meta.url));
   const packaged = execFileSync(process.execPath, [cli, '--fingerprint'], {
     encoding: 'utf8',
     env: { ...process.env, CODEXIA_DATABASE_URL: '' },
@@ -146,38 +148,30 @@ test('packaged fingerprint works without a database and verified fingerprint wor
   assert.equal(verified, packaged);
 });
 
-test('[TEST-DATA-004-001] read-only schema verification rejects missing, altered and newer migration ledgers', async t => {
-  // Use a disposable namespace rather than modifying the shared integration ledger.
-  const schema = `migration_gate_${randomUUID().replaceAll('-', '')}`;
-  const ledger = `"${schema}".codexia_schema_migrations`;
-  await directPool.query(`CREATE SCHEMA "${schema}"`);
+test('[TEST-DATA-004-001] read-only schema verification rejects missing, altered and newer release bindings', async t => {
+  const db = 'codexia_binding_' + randomUUID().replaceAll('-', '');
+  await directPool.query(`CREATE DATABASE "${db}"`);
+  const target = new URL(connectionString);
+  target.pathname = '/' + db;
+  const pool = new Pool({ connectionString: target.toString() });
   t.after(async () => {
-    await directPool.query(`DROP SCHEMA "${schema}" CASCADE`);
+    await pool.end();
+    await directPool.query(`DROP DATABASE "${db}"`);
   });
-  const config = { connectionString, options: `-c search_path=${schema} -c default_transaction_read_only=on` };
-  await assert.rejects(verifyPostgresSchema(config), { code: '42P01' });
-  const cli = fileURLToPath(new URL('../dist/migrate.js', import.meta.url));
-  const missingLedger = spawnSync(process.execPath, [cli, '--verify-fingerprint'], {
+  const config = { connectionString: target.toString(), options: '-c default_transaction_read_only=on' };
+  await assert.rejects(verifyPostgresSchema(config), /differs from certified target/);
+  const cli = fileURLToPath(new URL('../dist/schema.js', import.meta.url));
+  const missing = spawnSync(process.execPath, [cli, '--verify-fingerprint'], {
     encoding: 'utf8',
-    env: { ...process.env, CODEXIA_DATABASE_URL: connectionString, PGOPTIONS: config.options },
+    env: { ...process.env, CODEXIA_DATABASE_URL: target.toString(), PGOPTIONS: config.options },
   });
-  assert.equal(missingLedger.error, undefined);
-  assert.equal(missingLedger.status, 1);
-  assert.equal(missingLedger.stdout, '', 'a failed read-only verification must never emit a fingerprint');
-  const absent = await directPool.query<{ relation: string | null }>('SELECT to_regclass($1)::text AS relation', [
-    `${schema}.codexia_schema_migrations`,
-  ]);
-  assert.equal(absent.rows[0]?.relation, null);
-
-  await directPool.query(`CREATE TABLE ${ledger} AS SELECT version, checksum FROM codexia_schema_migrations`);
+  assert.equal(missing.error, undefined);
+  assert.equal(missing.status, 1);
+  assert.equal(missing.stdout, '');
+  await initializeFreshPostgresSchema(target.toString());
   await verifyPostgresSchema(config);
-  await directPool.query(`UPDATE ${ledger} SET checksum = repeat('0', 64)`);
-  await assert.rejects(verifyPostgresSchema(config), /has changed/);
-  await directPool.query(`TRUNCATE ${ledger}`);
-  await assert.rejects(verifyPostgresSchema(config), /Missing applied migration/);
-  await directPool.query(`INSERT INTO ${ledger} SELECT version, checksum FROM codexia_schema_migrations`);
-  await directPool.query(`INSERT INTO ${ledger} (version, checksum) VALUES ($1, $2)`, ['999999999-future.sql', 'f'.repeat(64)]);
-  await assert.rejects(verifyPostgresSchema(config), /Unexpected applied migration/);
+  await pool.query("COMMENT ON SCHEMA public IS 'codexia-schema:sha256:" + 'f'.repeat(64) + "'");
+  await assert.rejects(verifyPostgresSchema(config), /differs from certified target/);
 });
 
 test('[TEST-DATA-002-001] migrations are repeatable and document revisions stay immutable', async () => {

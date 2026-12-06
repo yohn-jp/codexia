@@ -370,8 +370,9 @@ const DB_CONTRACT_SOURCE_PATHS = new Set([
   'deploy/ansible/verify-postgres-roles.sql',
   'packages/api/src/auth-schema.ts',
   'packages/api/src/migrate-auth.ts',
-  'packages/persistence-postgres/src/migrate.ts',
-  'packages/persistence-postgres/src/migration-set.ts',
+  'packages/persistence-postgres/src/schema.ts',
+  'packages/persistence-postgres/src/schema-source.ts',
+  'packages/persistence-postgres/scripts/install-pgschema.mjs',
 ]);
 
 let workspaceGraph;
@@ -461,7 +462,7 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
       add('db-contract', 'unit-persistence-postgres', 'typecheck-foundations');
       continue;
     }
-    if (DB_CONTRACT_SOURCE_PATHS.has(file)) add('db-contract');
+    if (DB_CONTRACT_SOURCE_PATHS.has(file) || file.startsWith('packages/persistence-postgres/schema/')) add('db-contract');
     if (file === 'deploy/backup/backup.sh') add('db-contract');
     if (file.startsWith('scripts/strictdoc/')) {
       add('requirements-trace');

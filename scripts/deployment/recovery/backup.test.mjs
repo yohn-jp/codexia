@@ -703,7 +703,7 @@ else if (verb === 'volume' && action === 'inspect' || verb === 'inspect') {
   if (args.at(-1).startsWith('ghcr.io/')) state.images[name] = args.at(-1);
 }
 else if (verb === 'run' && args.includes('--name')) state.resources[args[args.indexOf('--name') + 1]] = id(args[args.indexOf('--label') + 1]);
-else if (verb === 'run' && args.at(-1).includes('verifyPostgresSchema')) process.stdout.write(process.env.DRILL_FIXTURE_LEDGER + '\\n');
+else if (verb === 'run' && (args.at(-1).includes('verifyPostgresSchema') || args.at(-1).includes('assertPostgresSchemaConverged'))) process.stdout.write(process.env.DRILL_FIXTURE_LEDGER + '\\n');
 else if (verb === 'exec' && args.some(value => value.includes('/health/ready'))) {
   if (process.env.DRILL_FIXTURE_FAIL_API_READINESS) process.exit(125);
 }
@@ -765,9 +765,10 @@ save();
     assert.ok(readOnly.stdout.includes(`Isolated candidate ledger verified: ${ledger}`));
     assert.doesNotMatch(readOnly.stdout, /maintenance rehearsal/u);
     const candidateChecks = readOnly.calls.filter(call => call[0] === 'run' && call.includes(candidate));
-    assert.equal(candidateChecks.length, 2);
+    assert.equal(candidateChecks.length, 3);
     assert.ok(candidateChecks[1].at(-1).includes('verifyPostgresSchema'));
     assert.ok(candidateChecks[1].some(argument => argument.includes('default_transaction_read_only')));
+    assert.ok(candidateChecks[2].at(-1).includes('assertPostgresSchemaConverged'));
     assert.ok(candidateChecks.every(call => call.includes('--read-only') && call.includes('--pull=never')));
     assert.ok(candidateChecks.every(call => !call.includes('--apply') && !call.includes('--volume')));
     await writeFile(runtimeSettings, [

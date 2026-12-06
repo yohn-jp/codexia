@@ -8,7 +8,7 @@ import { readComponentVersion } from '../components/version.mjs';
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const readJson = filename => JSON.parse(readFileSync(filename, 'utf8'));
 const keys = ['apiEpoch', 'format', 'migrationFingerprint', 'persistenceFormat', 'platform', 'profile', 'sourceSha', 'version'];
-export const fingerprintProbe = 'import { packagedMigrationFingerprint } from "@codexia/api"; console.log(await packagedMigrationFingerprint());';
+export const fingerprintProbe = 'import { packagedSchemaFingerprint } from "@codexia/api"; console.log(await packagedSchemaFingerprint());';
 
 export function hasStandaloneOAuthIdentity(api) {
   const auth = api?.auth;

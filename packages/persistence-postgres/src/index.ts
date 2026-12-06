@@ -1,16 +1,17 @@
-export type { MigrationRoleOptions } from './migrate.js';
-export {
-  initializeFreshPostgresSchema,
-  inspectFreshPostgresSchema,
-  migratePostgresAdditiveSchema,
-  migratePostgresDatabase,
-  packagedMigrationFingerprint,
-  reconcilePostgresPrivileges,
-  runPostgresAdditiveMigrations,
-  runPostgresMigrations,
-  verifyPostgresSchema,
-} from './migrate.js';
 export { createPostgresPersistence, PostgresPersistence } from './postgres-store.js';
+export type { SchemaConvergenceOptions, SchemaPlanOptions, SchemaRoleOptions } from './schema.js';
+export {
+  assertPostgresSchemaConverged,
+  convergeApplication,
+  convergeBackupSchema,
+  initializeFreshPostgresSchema,
+  inspectPostgresSchema,
+  packagedSchemaFingerprint,
+  planPostgresSchemaChange,
+  reconcilePostgresPrivileges,
+  savedPlanDigest,
+  verifyPostgresSchema,
+} from './schema.js';
 
 import { Pool, type PoolConfig } from 'pg';
 

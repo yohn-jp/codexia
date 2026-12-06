@@ -12,6 +12,7 @@ import {
   type BetterAuthFixture,
   startBetterAuthFixture,
 } from '../../packages/api/test/fixtures/better-auth-server.js';
+import { convergeBackupSchema, initializeFreshPostgresSchema } from '../../packages/persistence-postgres/src/schema.js';
 
 const desktop = resolve('app/dist/desktop');
 const revision = 7;
@@ -335,7 +336,9 @@ const realBackupTest = test.extend<{ backup: { origin: string; scope: string; ad
     });
     let fixture: BetterAuthFixture | undefined;
     try {
-      await admin.query(await readFile(new URL('../../deploy/backup/operational-schema.sql', import.meta.url), 'utf8'));
+      // Production initializes the application schemas before the independent backup schema exists.
+      await initializeFreshPostgresSchema(databaseUrl);
+      await convergeBackupSchema(databaseUrl);
       await executor.processNext();
       const store = new BackupConsoleStore(apiPool);
       fixture = await startBetterAuthFixture({

@@ -597,44 +597,31 @@
   check_mode: false
 - name: Converge the OpenTofu State backend database, role, schema and credential files
   ansible.builtin.include_tasks: state-backend.yml
-- name: Read packaged PostgreSQL migration files from the reviewed control-node checkout
-  ansible.builtin.find:
-    paths: "{{ repo_root }}/packages/persistence-postgres/migrations"
-    patterns: '[0-9]*.sql'
-    file_type: file
-  register: base_runtime_expected_migration_files
-  delegate_to: localhost
-  become: false
-  changed_when: false
-- name: Require a nonempty packaged PostgreSQL migration set
-  ansible.builtin.assert:
-    that: base_runtime_expected_migration_files.matched | int > 0
-    fail_msg: Packaged PostgreSQL migration identity is unavailable; database adoption is blocked.
-- name: Calculate immutable packaged PostgreSQL migration checksums
-  ansible.builtin.stat:
-    path: "{{ item.path }}"
-    checksum_algorithm: sha256
-  loop: "{{ base_runtime_expected_migration_files.files }}"
-  register: base_runtime_expected_migration_stats
-  delegate_to: localhost
-  become: false
-  changed_when: false
-- name: Build the exact packaged PostgreSQL migration identity map
-  ansible.builtin.set_fact:
-    base_runtime_expected_migration_ledger: >-
-      {{ dict(
-        base_runtime_expected_migration_stats.results | map(attribute='item.path') | map('basename')
-        | zip(base_runtime_expected_migration_stats.results | map(attribute='stat.checksum'))
-      ) }}
-- name: Observe whether the application schema ledger exists without creating it
+- name: Calculate certified declarative PostgreSQL schema identity from the reviewed checkout
   ansible.builtin.command:
-    argv: "{{ base_runtime_admin_psql + ['-qAt', '-d', 'codexia', '-c', \"SELECT to_regclass('public.codexia_schema_migrations') IS NOT NULL\"] }}"
+    argv:
+      - python3
+      - -c
+      - |
+        import hashlib, json, pathlib, sys
+        directory = pathlib.Path(sys.argv[1])
+        names = ['codexia_activity.sql', 'codexia_job_history.sql', 'codexia_speaker_state.sql', 'public.sql']
+        pairs = [[name, hashlib.sha256((directory / name).read_bytes()).hexdigest()] for name in names]
+        print('sha256:' + hashlib.sha256(json.dumps(pairs, separators=(',', ':')).encode()).hexdigest())
+      - "{{ repo_root }}/packages/persistence-postgres/schema"
+  delegate_to: localhost
+  become: false
+  register: base_runtime_expected_schema
+  changed_when: false
+- name: Observe the protected application schema release binding
+  ansible.builtin.command:
+    argv: "{{ base_runtime_admin_psql + ['-qAt', '-d', 'codexia', '-c', \"SELECT COALESCE(obj_description('public'::regnamespace, 'pg_namespace'), 'standard public schema')\"] }}"
   environment:
     PGPASSWORD: "{{ base_runtime_admin_password }}"
   no_log: true
-  register: base_runtime_schema_present
+  register: base_runtime_schema_binding
   changed_when: false
-- name: Count untracked user schema objects when no migration ledger exists
+- name: Count untracked user schema objects when no release binding exists
   ansible.builtin.command:
     argv: "{{ base_runtime_admin_psql + ['-qAt', '-d', 'codexia', '-c', base_runtime_untracked_objects_sql] }}"
   vars:
@@ -656,37 +643,26 @@
   no_log: true
   register: base_runtime_untracked_schema_objects
   changed_when: false
-  when: base_runtime_schema_present.stdout == 'f'
-- name: Reject untracked application schema without a migration ledger
+  when: base_runtime_schema_binding.stdout == 'standard public schema'
+- name: Observe the recorded initial installation intent of an interrupted first initialization
+  ansible.builtin.stat:
+    path: "{{ home }}/.local/state/codexia-deploy/owner-setup.intent"
+    follow: false
+  register: base_runtime_installation_intent
+  when: base_runtime_schema_binding.stdout == 'standard public schema'
+- name: Reject untracked application schema without a release binding
   ansible.builtin.assert:
     that:
-      - base_runtime_untracked_schema_objects.stdout | int == 0
-    fail_msg: Existing PostgreSQL application objects have no migration ledger and cannot be adopted safely.
-  when: base_runtime_schema_present.stdout == 'f'
-- name: Read the existing migration ledger without changing the database
-  ansible.builtin.command:
-    argv: "{{ base_runtime_admin_psql + ['-qAt', '-d', 'codexia', '-c', base_runtime_migration_ledger_sql] }}"
-  vars:
-    base_runtime_migration_ledger_sql: >-
-        SELECT coalesce(
-          json_agg(json_build_object('version', version, 'checksum', btrim(checksum)) ORDER BY version),
-          '[]'::json
-        )::text
-        FROM public.codexia_schema_migrations
-  environment:
-    PGPASSWORD: "{{ base_runtime_admin_password }}"
-  no_log: true
-  register: base_runtime_schema_ledger_rows
-  changed_when: false
-  when: base_runtime_schema_present.stdout == 't'
-- name: Reject missing, changed, or newer PostgreSQL migrations without repair
+      - base_runtime_untracked_schema_objects.stdout | int == 0 or (base_runtime_installation_intent.stat.isreg | default(false))
+    fail_msg: >-
+      Existing PostgreSQL application objects have no release binding and no recorded initial installation, so they
+      cannot be adopted or resumed. Only the recorded same-release initialization may continue an unbound schema.
+  when: base_runtime_schema_binding.stdout == 'standard public schema'
+- name: Reject an incompatible application schema without repair
   ansible.builtin.assert:
     that:
-      - >-
-        (base_runtime_schema_ledger_rows.stdout | from_json
-        | items2dict(key_name='version', value_name='checksum')) == base_runtime_expected_migration_ledger
-    fail_msg: PostgreSQL schema migration ledger differs from the packaged release; no schema changes were made.
-  when: base_runtime_schema_present.stdout == 't'
+      - base_runtime_schema_binding.stdout == 'standard public schema' or base_runtime_schema_binding.stdout == ('codexia-schema:' ~ base_runtime_expected_schema.stdout)
+    fail_msg: PostgreSQL schema release binding differs from the packaged release; no schema changes were made.
 - name: Report safe base runtime adoption without mutating database schema
   ansible.builtin.debug:
-    msg: Verified canonical rootless networks, exact persistent volume names, pinned PostgreSQL 17, exact schema migration identity when present, and separate database roles. Existing database data and credentials were preserved.
+    msg: Verified canonical rootless networks, exact persistent volume names, pinned PostgreSQL 17, schema release identity when present, and separate database roles. Existing database data and credentials were preserved.

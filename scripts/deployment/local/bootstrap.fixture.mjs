@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { migrationSetFingerprint } from '../../../packages/persistence-postgres/src/migration-set.ts';
 import { zipOf } from '../engine/zip-fixture.mjs';
 
 // The canonical entry (`main` → `buildDeps` → `runLocalBootstrap`) with only the external-process collaborators replaced.
@@ -20,7 +19,7 @@ export function fixture() {
   const archiveSha = createHash('sha256').update(archive).digest('hex');
   const certificate = { format: 'codexia-backend-deployment-certificate/v1', verifiedMainSha: main40,
     identity: { format: 'codexia-backend-identity/v1', version: '0.1.2', sourceSha: main40, profile: 'full', platform: 'linux/amd64',
-      migrationFingerprint: migrationSetFingerprint([{ version: '0001-initial.sql', checksum: h('b') }]), persistenceFormat: 1, apiEpoch: 1 },
+      migrationFingerprint: 'sha256:' + h('b'), persistenceFormat: 1, apiEpoch: 1 },
     image: `ghcr.io/yohn-jp/codexia-backend@${digest('f')}` };
   const calls = [];
   let policyConditionsSha256 = 'c'.repeat(64);

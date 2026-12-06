@@ -67,7 +67,7 @@ NODE
 mark_fixture_unavailable() {
   local reason=$1 key
   for key in first_activation same_digest_reapply compatible_update failed_candidate_rollback \
-    durable_interruption_recovery database_volume_writer_quadlet_release_continuity backup_remote_filesystem \
+    durable_interruption_recovery database_volume_writer_quadlet_release_continuity schema_change_update schema_change_failure_hold schema_change_held_resume backup_remote_filesystem \
     better_auth_activation better_auth_same_digest better_auth_compatible_update better_auth_rollback; do
     set_state "$key" CAPABILITY_UNAVAILABLE "$reason"
   done
@@ -206,7 +206,7 @@ run_playbook() {
     rootless cat "$timings" > "$tmp/deploy-transaction.timings" || return 1
     rootless rm -- "$timings" || return 1
     while read -r phase duration_ms; do
-      [[ "$phase" =~ ^(lock_acquire|locked_admission|reapply|backup_admission|transaction_prepare|quiesce|backup|auth_schema|candidate_start|publication|commit|failed_transition|rollback|detail_(quiesce_stop|candidate_(install|reload|start|inspect)|rollback_(total|gate_close|stop|install|reload|reset_failed|start|inspect|gate_open|release|backup|cleanup)))$ &&
+      [[ "$phase" =~ ^(lock_acquire|locked_admission|reapply|backup_admission|transaction_prepare|quiesce|backup|schema_maintenance|auth_schema|candidate_start|publication|commit|failed_transition|rollback|detail_(quiesce_stop|schema_maintenance|candidate_(install|reload|start|inspect)|rollback_(total|gate_close|stop|install|reload|reset_failed|start|inspect|gate_open|release|backup|cleanup)))$ &&
          "$duration_ms" =~ ^[0-9]+$ ]] || return 1
       echo "LIFECYCLE_DEPLOY_TIMING stage=$name phase=$phase duration_ms=$duration_ms" |
         tee -a "$RUNNER_TEMP/codexia-push-app-lifecycle/deploy-transaction-timings-bounded.log"
@@ -231,7 +231,7 @@ rootless_podman() { rootless /usr/bin/podman "$@"; }
 rootless_systemctl() { rootless /usr/bin/systemctl --user "$@"; }
 run_deploy() {
   local key=$1 approvals=${2:-false} fault_path=${3:-}
-  local log_name=${4:-deploy-$key-$RANDOM}
+  local log_name=${4:-deploy-$key-$RANDOM} extra_vars=${5:-}
   cat > "$tmp/deploy-vars.yml" <<YAML
 codexia_stage: deploy-lifecycle-fixture
 codexia_service_user: codexia
@@ -242,6 +242,7 @@ codexia_lifecycle_candidate_key: "$key"
 codexia_initial_install_approved: $approvals
 codexia_database_initialization_approved: $approvals
 $(if [[ -n "$fault_path" ]]; then printf 'codexia_lifecycle_fault_path: "%s"\n' "$fault_path"; fi)
+$(if [[ -n "$extra_vars" ]]; then cat "$extra_vars"; fi)
 YAML
   local begin_ms elapsed_ms status=0
   begin_ms=$(monotonic_ms)
@@ -388,7 +389,7 @@ cleanup() {
   fi
   rm -rf -- "$tmp" || cleanup_failed "$LINENO"
   node - "$report" "$status" "$cleanup_status" <<'NODE'
-const fs=require('node:fs');const [path,status,cleanup]=process.argv.slice(2);try{const r=JSON.parse(fs.readFileSync(path,'utf8'));r.cleanup={status:Number(cleanup)===0?'PASS':'FAIL',exitCode:Number(cleanup)};r.states ||= {};if(Number(cleanup)===0)r.states.fixture_cleanup={status:'PASS',detail:'fixture resources removed'};else r.states.fixture_cleanup={status:'FAIL',detail:'fixture cleanup left a resource or mount'};if(Number(status)!==0&&r.states.backup_remote_filesystem?.status==='IN_PROGRESS')r.states.backup_remote_filesystem={status:'NOT_CHECKED',detail:'deployment did not reach backup artifact creation'};r.logs=fs.readdirSync(require('node:path').dirname(path)).filter(name=>name.endsWith('-bounded.log')).map(name=>({file:name,redacted:true}));if(Number(cleanup)!==0)r.status='FAIL';else if(Number(status)===78)r.status='NOT_CHECKED';else if(Number(status)!==0)r.status=r.status==='NOT_CHECKED'?'NOT_CHECKED':'FAIL';else {const app=['first_activation','same_digest_reapply','compatible_update','failed_candidate_rollback','durable_interruption_recovery','database_volume_writer_quadlet_release_continuity','backup_remote_filesystem','backup_host_lifecycle','s3_restore_lifecycle'];const auth=['better_auth_activation','better_auth_same_digest','better_auth_compatible_update','better_auth_rollback'];const required=r.scenario==='app'?app:r.scenario==='auth'?auth:[];r.status=required.length>0&&[...required,'fixture_cleanup'].every(key=>r.states[key]?.status==='PASS')?'PASS':'NOT_CHECKED';}fs.writeFileSync(path,JSON.stringify(r,null,2)+'\n',{mode:0o600});}catch{}
+const fs=require('node:fs');const [path,status,cleanup]=process.argv.slice(2);try{const r=JSON.parse(fs.readFileSync(path,'utf8'));r.cleanup={status:Number(cleanup)===0?'PASS':'FAIL',exitCode:Number(cleanup)};r.states ||= {};if(Number(cleanup)===0)r.states.fixture_cleanup={status:'PASS',detail:'fixture resources removed'};else r.states.fixture_cleanup={status:'FAIL',detail:'fixture cleanup left a resource or mount'};if(Number(status)!==0&&r.states.backup_remote_filesystem?.status==='IN_PROGRESS')r.states.backup_remote_filesystem={status:'NOT_CHECKED',detail:'deployment did not reach backup artifact creation'};r.logs=fs.readdirSync(require('node:path').dirname(path)).filter(name=>name.endsWith('-bounded.log')).map(name=>({file:name,redacted:true}));if(Number(cleanup)!==0)r.status='FAIL';else if(Number(status)===78)r.status='NOT_CHECKED';else if(Number(status)!==0)r.status=r.status==='NOT_CHECKED'?'NOT_CHECKED':'FAIL';else {const app=['first_activation','same_digest_reapply','compatible_update','failed_candidate_rollback','durable_interruption_recovery','database_volume_writer_quadlet_release_continuity','schema_change_update','schema_change_failure_hold','schema_change_held_resume','backup_remote_filesystem','backup_host_lifecycle','s3_restore_lifecycle'];const auth=['better_auth_activation','better_auth_same_digest','better_auth_compatible_update','better_auth_rollback'];const required=r.scenario==='app'?app:r.scenario==='auth'?auth:[];r.status=required.length>0&&[...required,'fixture_cleanup'].every(key=>r.states[key]?.status==='PASS')?'PASS':'NOT_CHECKED';}fs.writeFileSync(path,JSON.stringify(r,null,2)+'\n',{mode:0o600});}catch{}
 NODE
   if (( status == 0 && cleanup_status != 0 )); then status=$cleanup_status; fi
   # A job must never be green when a required transition is NOT_CHECKED.
@@ -402,7 +403,7 @@ trap cleanup EXIT
 
 mkdir -p "$(dirname "$report")"
 node - "$report" "$source_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" <<'NODE'
-const fs=require('node:fs');const [path,sha,run,attempt]=process.argv.slice(2);const scenario=process.env.CODEXIA_LIFECYCLE_SCENARIO;const states={};for(const key of ['first_activation','same_digest_reapply','compatible_update','failed_candidate_rollback','durable_interruption_recovery','database_volume_writer_quadlet_release_continuity','backup_remote_filesystem','backup_host_lifecycle','s3_restore_lifecycle','better_auth_activation','better_auth_same_digest','better_auth_compatible_update','better_auth_rollback','fixture_cleanup'])states[key]={status:'NOT_CHECKED'};fs.mkdirSync(require('node:path').dirname(path),{recursive:true,mode:0o700});fs.writeFileSync(path,JSON.stringify({schemaVersion:1,sourceSha:sha,runId:Number(run),runAttempt:Number(attempt),scenario,status:'IN_PROGRESS',states,images:[],observations:{},timings:{},logs:[],capabilities:{},createdAt:new Date().toISOString()},null,2)+'\n',{mode:0o600});
+const fs=require('node:fs');const [path,sha,run,attempt]=process.argv.slice(2);const scenario=process.env.CODEXIA_LIFECYCLE_SCENARIO;const states={};for(const key of ['first_activation','same_digest_reapply','compatible_update','failed_candidate_rollback','durable_interruption_recovery','database_volume_writer_quadlet_release_continuity','schema_change_update','schema_change_failure_hold','schema_change_held_resume','backup_remote_filesystem','backup_host_lifecycle','s3_restore_lifecycle','better_auth_activation','better_auth_same_digest','better_auth_compatible_update','better_auth_rollback','fixture_cleanup'])states[key]={status:'NOT_CHECKED'};fs.mkdirSync(require('node:path').dirname(path),{recursive:true,mode:0o700});fs.writeFileSync(path,JSON.stringify({schemaVersion:1,sourceSha:sha,runId:Number(run),runAttempt:Number(attempt),scenario,status:'IN_PROGRESS',states,images:[],observations:{},timings:{},logs:[],capabilities:{},createdAt:new Date().toISOString()},null,2)+'\n',{mode:0o600});
 NODE
 trap 'record_failure "$?" "${BASH_LINENO[0]:-0}" "$BASH_COMMAND"' ERR
 set_state first_activation NOT_CHECKED 'runtime fixture not started'
@@ -718,10 +719,284 @@ DOCKERFILE
   rootless rm -f "$digest_file"
   node "$repo_root/scripts/deployment/lifecycle/app.mjs" record-auth app-update "$image_repository@$digest"
 }
+app_database_query() {
+  rootless_podman exec -i codexia-db sh -ec 'export PGPASSWORD="$(cat /run/secrets/admin-password)"; exec psql -X -Aqt -v ON_ERROR_STOP=1 -U codexia_admin -d codexia'
+}
+# A disposable image whose packaged declarations add one table (and, when named, one in a second schema): the only identity
+# field that differs is the schema fingerprint.
+build_schema_candidate() {
+  local scenario=$1 base_key=$2 base_image=$3 table=$4 history_table=${5:-} context tag digest_file digest recipe
+  context="$build_context/$scenario"
+  rootless mkdir -p "$context"
+  cat > "$tmp/$scenario.mutate.mjs" <<'MUTATE'
+import { appendFileSync, chmodSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { packagedSchemaFingerprint } from '@codexia/persistence-postgres';
+const [table, historyTable] = [process.argv[2], process.argv[3]];
+if (!/^[a-z_]+$/u.test(table) || (historyTable !== undefined && !/^[a-z_]+$/u.test(historyTable))) throw new Error('Invalid probe table');
+const directory = new URL('../schema/', import.meta.resolve('@codexia/persistence-postgres'));
+appendFileSync(new URL('public.sql', directory), `\nCREATE TABLE ${table} (id uuid PRIMARY KEY, note text NOT NULL);\n`);
+if (historyTable) appendFileSync(new URL('codexia_job_history.sql', directory), `\nCREATE TABLE ${historyTable} (id uuid PRIMARY KEY, note text NOT NULL);\n`);
+const file = '/app/update-identity.json';
+const identity = JSON.parse(readFileSync(file, 'utf8'));
+identity.migrationFingerprint = await packagedSchemaFingerprint();
+writeFileSync(file, JSON.stringify(identity) + '\n');
+// Only the disposable fixture image is changed. The native pgschema binary still executes the real first schema;
+// once it commits, SIGKILL terminates the non-PID1 pgschema launch process before the next schema can run.
+if (process.env.CODEXIA_FIXTURE_KILL_AFTER_PUBLIC === '1') {
+  const binary = new URL('../bin/pgschema', import.meta.resolve('@codexia/persistence-postgres'));
+  renameSync(binary, new URL('../bin/pgschema.fixture-real', import.meta.resolve('@codexia/persistence-postgres')));
+  writeFileSync(binary, [
+    '#!/bin/sh',
+    '"$0.fixture-real" "$@"',
+    'status=$?',
+    'if [ "$status" -eq 0 ] && [ "$1" = apply ]; then',
+    '  case " $* " in',
+    "    *\" --schema public \"*) echo \"FIXTURE_SIGKILL_AFTER_NATIVE_PUBLIC_APPLY\" >&2; sh -c 'kill -KILL \"$PPID\"' ;;",
+    '  esac',
+    'fi',
+    'exit "$status"',
+  ].join('\n') + '\n');
+  chmodSync(binary, 0o755);
+}
+MUTATE
+  {
+    printf 'ARG BASE_IMAGE\nFROM ${BASE_IMAGE}\n'
+    printf 'USER root\nCOPY mutate.mjs /app/schema-mutate.mjs\n'
+    printf 'RUN CODEXIA_FIXTURE_KILL_AFTER_PUBLIC=%s node /app/schema-mutate.mjs %s %s && rm /app/schema-mutate.mjs\n' "$([[ "$scenario" == schema-interrupted ]] && echo 1 || echo 0)" "$table" "$history_table"
+    printf 'USER node\n'
+    if [[ "$scenario" == schema-failed ]]; then printf 'ENTRYPOINT ["/bin/false"]\n'; fi
+  } > "$tmp/$scenario.Dockerfile"
+  sudo install -o codexia -g codexia -m 0644 "$tmp/$scenario.mutate.mjs" "$context/mutate.mjs"
+  sudo install -o codexia -g codexia -m 0644 "$tmp/$scenario.Dockerfile" "$context/Dockerfile"
+  tag="$fixture_image_repository:$scenario-$source_sha"
+  rootless_podman build --no-cache --pull=never --build-arg "BASE_IMAGE=$base_image" \
+    --label "org.codexia.lifecycle-scenario=$scenario" -t "$tag" -f "$context/Dockerfile" "$context" >"$tmp/$scenario-build.log" 2>&1 || {
+      redact_log "$tmp/$scenario-build.log" "$RUNNER_TEMP/codexia-push-app-lifecycle/$scenario-build-bounded.log"
+      tail -n 40 "$RUNNER_TEMP/codexia-push-app-lifecycle/$scenario-build-bounded.log" >&2; return 1; }
+  digest_file="$context/digest"
+  rootless_podman push --digestfile "$digest_file" "$tag" >"$tmp/$scenario-push.log" 2>&1 || {
+    redact_log "$tmp/$scenario-push.log" "$RUNNER_TEMP/codexia-push-app-lifecycle/$scenario-push-bounded.log"
+      tail -n 40 "$RUNNER_TEMP/codexia-push-app-lifecycle/$scenario-push-bounded.log" >&2; return 1; }
+  digest=$(rootless cat "$digest_file")
+  rootless rm -f "$digest_file"
+  node "$repo_root/scripts/deployment/lifecycle/app.mjs" record-schema "$scenario" "$base_key" "$image_repository@$digest" >&2 || return 1
+  printf '%s\n' "$image_repository@$digest"
+}
+# Native plans are saved on the host by the same protected operation Preflight uses; only the digest and bindings return.
+plan_schema_change() {
+  local candidate=$1 prior=$2
+  rootless "$fixture_home/.local/bin/codexia-auth-runtime-bootstrap" plan-maintenance \
+    "$fixture_home/.local/state/codexia-deploy/host.lock" "$candidate" "$prior" | tail -n 1
+}
+schema_change_vars() {
+  local plan=$1 digest=${2:-}
+  printf 'codexia_database_schema_change_approved: true\ncodexia_expected_schema_change: %s\n' \
+    "$(jq -c --arg digest "$digest" '{planDigest: (if $digest == "" then .digest else $digest end), from: .from, target: .target, steps: .steps}' <<<"$plan")"
+}
+run_schema_change_lifecycle() {
+  local base_key=$1 base_image=$2 update_image failed_image plan vars_file wrong_digest receipt_before
+  local state_dir="$fixture_home/.local/state/codexia-deploy"
+  set_state schema_change_update IN_PROGRESS
+  update_image=$(build_schema_candidate schema-update "$base_key" "$base_image" lifecycle_schema_probe_a)
+  [[ "$update_image" != "$base_image" ]]
+  plan=$(plan_schema_change "$update_image" "$base_image")
+  jq -e '.steps > 0 and (.digest|test("^sha256:[a-f0-9]{64}$"))' <<<"$plan" >/dev/null
+  # Re-observing an unchanged change keeps the approved plan: the digest must not move with pgschema's timestamp.
+  # Each planning run takes seconds, so the second plan is stamped later than the first.
+  [[ "$(plan_schema_change "$update_image" "$base_image" | jq -r .digest)" == "$(jq -r .digest <<<"$plan")" ]]
+  receipt_before=$(app_database_query <<<"SELECT obj_description('public'::regnamespace, 'pg_namespace')")
+  [[ "$(app_database_query <<<"SELECT to_regclass('public.lifecycle_schema_probe_a') IS NULL")" == t ]]
+
+  # 1. Without an approved plan a changed schema is never part of an image-only update.
+  if run_deploy schema-update false '' deploy-schema-unapproved; then
+    echo 'A schema change was deployed without an approved plan' >&2
+    return 1
+  fi
+  grep -Fq 'database schema changed without an approved plan' "$tmp/deploy-schema-unapproved.log"
+  [[ "$(app_database_query <<<"SELECT obj_description('public'::regnamespace, 'pg_namespace')")" == "$receipt_before" ]]
+  rootless test ! -e "$state_dir/deploy-transaction.json"
+
+  # 2. A plan that no longer matches its approved digest is refused before any change: the prior release is restored.
+  wrong_digest="sha256:$(printf '%064d' 0)"
+  vars_file="$tmp/schema-vars-wrong.yml"
+  schema_change_vars "$plan" "$wrong_digest" > "$vars_file"
+  if run_deploy schema-update false '' deploy-schema-wrong-digest "$vars_file"; then
+    echo 'A schema plan with another digest was applied' >&2
+    return 1
+  fi
+  grep -Fq 'Deployment transaction failed during approved schema maintenance' "$tmp/deploy-schema-wrong-digest.log"
+  if rootless test -e "$state_dir/deploy-transaction.json"; then
+    echo 'A refused plan left the deployment journal' >&2
+    return 1
+  fi
+  [[ "$(app_database_query <<<"SELECT obj_description('public'::regnamespace, 'pg_namespace')")" == "$receipt_before" ]]
+  [[ "$(app_database_query <<<"SELECT to_regclass('public.lifecycle_schema_probe_a') IS NULL")" == t ]]
+  [[ "$(rootless_podman inspect --format '{{.State.Health.Status}} {{.ImageName}}' codexia-api)" == "healthy $base_image" ]]
+  [[ "$(rootless sudo -n /usr/local/sbin/codexia-api-gate status)" == open ]]
+
+  # 3. The approved plan is applied after the pre-change backup with the writer stopped, then the candidate is published.
+  vars_file="$tmp/schema-vars.yml"
+  schema_change_vars "$plan" > "$vars_file"
+  run_deploy schema-update false '' deploy-schema-approved "$vars_file"
+  rootless test ! -e "$state_dir/deploy-transaction.json"
+  [[ "$(rootless_podman inspect --format '{{.State.Health.Status}} {{.ImageName}}' codexia-api)" == "healthy $update_image" ]]
+  [[ "$(rootless sudo -n /usr/local/sbin/codexia-api-gate status)" == open ]]
+  [[ "$(app_database_query <<<"SELECT to_regclass('public.lifecycle_schema_probe_a') IS NOT NULL")" == t ]]
+  [[ "$(app_database_query <<<"SELECT obj_description('public'::regnamespace, 'pg_namespace')")" == "codexia-schema:$(jq -r .target <<<"$plan")" ]]
+  [[ "$(app_database_query <<<"SELECT value FROM codexia_lifecycle.sentinel WHERE id = 1")" == preserved ]]
+  [[ "$(rootless jq -r .image "$state_dir/deployed-release.json")" == "$update_image" ]]
+  grep -Fq 'LIFECYCLE_DEPLOY_TIMING stage=deploy-schema-approved phase=schema_maintenance' \
+    "$RUNNER_TEMP/codexia-push-app-lifecycle/deploy-transaction-timings-bounded.log" || true
+  set_state schema_change_update PASS 'unapproved and mismatching plans changed nothing; the approved native plan was applied after the backup and the candidate published'
+
+  # 4. After the database changed, a failing candidate never brings the prior image back on it.
+  set_state schema_change_failure_hold IN_PROGRESS
+  failed_image=$(build_schema_candidate schema-failed schema-update "$update_image" lifecycle_schema_probe_b lifecycle_history_probe_b)
+  plan=$(plan_schema_change "$failed_image" "$update_image")
+  jq -e '.steps > 0' <<<"$plan" >/dev/null
+  vars_file="$tmp/schema-vars-failed.yml"
+  schema_change_vars "$plan" > "$vars_file"
+  if run_deploy schema-failed false '' deploy-schema-failed-candidate "$vars_file"; then
+    echo 'A failing candidate with a schema change unexpectedly deployed' >&2
+    return 1
+  fi
+  grep -Eq 'Deployment transaction failed during candidate API (startup|readiness)' "$tmp/deploy-schema-failed-candidate.log"
+  [[ "$(rootless jq -r '.phase' "$state_dir/deploy-transaction.json")" == pending ]]
+  [[ "$(rootless jq -r '.schemaChange.planDigest' "$state_dir/deploy-transaction.json")" == "$(jq -r .digest <<<"$plan")" ]]
+  [[ "$(rootless sudo -n /usr/local/sbin/codexia-api-gate status)" == closed ]]
+  if rootless_systemctl is-active --quiet codexia-api.service; then
+    echo 'The API is still active after the schema change failed' >&2
+    return 1
+  fi
+  [[ "$(app_database_query <<<"SELECT to_regclass('public.lifecycle_schema_probe_b') IS NOT NULL")" == t ]]
+  [[ "$(app_database_query <<<"SELECT obj_description('public'::regnamespace, 'pg_namespace')")" == "codexia-schema:$(jq -r .target <<<"$plan")" ]]
+  # The next canonical invocation must refuse to restart the prior image on the changed database.
+  if run_deploy schema-update false '' deploy-schema-hold-recover; then
+    echo 'Recovery restarted the prior image on a changed database' >&2
+    return 1
+  fi
+  [[ "$(rootless sudo -n /usr/local/sbin/codexia-api-gate status)" == closed ]]
+  if rootless_systemctl is-active --quiet codexia-api.service; then
+    echo 'The prior API was restarted on a changed database' >&2
+    return 1
+  fi
+  rootless test -e "$state_dir/deploy-transaction.json"
+  set_state schema_change_failure_hold PASS 'the failed candidate left publication closed, the API stopped and the journal retained; the prior image was not restarted on the changed database'
+
+  # 5. An interruption between two schema applies leaves the first schema at the target and the second at the prior release,
+  # with the release receipt already removed (it goes before the first DDL). The regular path plans only the residual diff, needs a new approval
+  # and converges; the original approval and the prior image on the partial database are both refused.
+  set_state schema_change_held_resume IN_PROGRESS
+  local resumed_image residual stale_plan held_vars backup_run journal_from
+  journal_from=$(rootless jq -r '.schemaChange.from' "$state_dir/deploy-transaction.json")
+  backup_run=$(rootless jq -r '.backupRunId' "$state_dir/deploy-transaction.json")
+  stale_plan=$plan
+  app_database_query <<SQL
+SET ROLE codexia_owner;
+DROP TABLE public.lifecycle_schema_probe_b;
+COMMENT ON SCHEMA public IS NULL;
+SQL
+  [[ "$(app_database_query <<<"SELECT to_regclass('public.lifecycle_schema_probe_b') IS NULL AND to_regclass('codexia_job_history.lifecycle_history_probe_b') IS NOT NULL")" == t ]]
+  resumed_image=$(build_schema_candidate schema-resumed schema-update "$update_image" lifecycle_schema_probe_b lifecycle_history_probe_b)
+  residual=$(plan_schema_change "$resumed_image" "$update_image")
+  jq -e --arg from "$journal_from" '.steps > 0 and .from == $from' <<<"$residual" >/dev/null
+  [[ "$(jq -r .digest <<<"$residual")" != "$(jq -r .digest <<<"$stale_plan")" ]]
+  held_vars="$tmp/schema-vars-held.yml"
+  {
+    schema_change_vars "$residual"
+    printf 'codexia_expected_held_schema_change: {from: "%s", target: "%s", prior: "%s", backupRunId: "%s"}\n' \
+      "$journal_from" "$(jq -r .target <<<"$residual")" "$update_image" "$backup_run"
+  } > "$held_vars"
+  # The approval of the original plan does not carry over to the residual change.
+  {
+    schema_change_vars "$stale_plan"
+    printf 'codexia_expected_held_schema_change: {from: "%s", target: "%s", prior: "%s", backupRunId: "%s"}\n' \
+      "$journal_from" "$(jq -r .target <<<"$residual")" "$update_image" "$backup_run"
+  } > "$tmp/schema-vars-held-stale.yml"
+  if run_deploy schema-resumed false '' deploy-schema-held-stale "$tmp/schema-vars-held-stale.yml"; then
+    echo 'The approval of the original plan resumed a different residual change' >&2
+    return 1
+  fi
+  [[ "$(rootless sudo -n /usr/local/sbin/codexia-api-gate status)" == closed ]]
+  rootless test -e "$state_dir/deploy-transaction.json"
+  [[ "$(app_database_query <<<"SELECT to_regclass('public.lifecycle_schema_probe_b') IS NULL")" == t ]]
+  # A crash after the temporary write but before rename must not permanently block the held retry.
+  rootless test ! -e "$state_dir/deploy-transaction.json.tmp"
+  rootless test ! -e "$state_dir/deployed-release.json.tmp"
+  rootless touch "$state_dir/deploy-transaction.json.tmp" "$state_dir/deployed-release.json.tmp"
+  # The same journal, backup run and prior release resume with the re-planned and re-approved residual change.
+  run_deploy schema-resumed false '' deploy-schema-held-resumed "$held_vars"
+  rootless test ! -e "$state_dir/deploy-transaction.json"
+  rootless test ! -e "$state_dir/deploy-transaction.json.tmp"
+  rootless test ! -e "$state_dir/deployed-release.json.tmp"
+  [[ "$(rootless_podman inspect --format '{{.State.Health.Status}} {{.ImageName}}' codexia-api)" == "healthy $resumed_image" ]]
+  [[ "$(rootless sudo -n /usr/local/sbin/codexia-api-gate status)" == open ]]
+  [[ "$(app_database_query <<<"SELECT to_regclass('public.lifecycle_schema_probe_b') IS NOT NULL AND to_regclass('codexia_job_history.lifecycle_history_probe_b') IS NOT NULL")" == t ]]
+  [[ "$(app_database_query <<<"SELECT obj_description('public'::regnamespace, 'pg_namespace')")" == "codexia-schema:$(jq -r .target <<<"$residual")" ]]
+  [[ "$(app_database_query <<<"SELECT value FROM codexia_lifecycle.sentinel WHERE id = 1")" == preserved ]]
+  [[ "$(rootless jq -r .image "$state_dir/deployed-release.json")" == "$resumed_image" ]]
+  # 6. Terminate the OCI native-apply subprocess with SIGKILL after pgschema commits public,
+  # but before it starts the second schema. No synthetic SQL/drop/comment manipulation creates this state.
+  local killed_image killed_plan killed_residual killed_vars killed_journal_from killed_backup_run
+  killed_image=$(build_schema_candidate schema-interrupted schema-resumed "$resumed_image" lifecycle_schema_probe_c lifecycle_history_probe_c)
+  killed_plan=$(plan_schema_change "$killed_image" "$resumed_image")
+  jq -e '.steps >= 2' <<<"$killed_plan" >/dev/null
+  killed_vars="$tmp/schema-vars-interrupted.yml"
+  schema_change_vars "$killed_plan" > "$killed_vars"
+  if run_deploy schema-interrupted false '' deploy-schema-real-sigkill "$killed_vars"; then
+    echo 'SIGKILL test unexpectedly completed the schema transaction' >&2
+    return 1
+  fi
+  grep -Fq 'Deployment transaction failed during approved schema maintenance' "$tmp/deploy-schema-real-sigkill.log"
+  [[ "$(app_database_query <<<"SELECT to_regclass('public.lifecycle_schema_probe_c') IS NOT NULL")" == t ]]
+  [[ "$(app_database_query <<<"SELECT to_regclass('codexia_job_history.lifecycle_history_probe_c') IS NULL")" == t ]]
+  [[ "$(app_database_query <<<"SELECT obj_description('public'::regnamespace, 'pg_namespace') IS NULL")" == t ]]
+  [[ "$(rootless jq -r .phase "$state_dir/deploy-transaction.json")" == pending ]]
+  [[ "$(rootless sudo -n /usr/local/sbin/codexia-api-gate status)" == closed ]]
+  if rootless_systemctl is-active --quiet codexia-api.service; then
+    echo 'SIGKILL left a running writer on a partially applied schema' >&2
+    return 1
+  fi
+
+  # A stale approval must not repair or publish a partially applied database.
+  killed_journal_from=$(rootless jq -r '.schemaChange.from' "$state_dir/deploy-transaction.json")
+  killed_backup_run=$(rootless jq -r .backupRunId "$state_dir/deploy-transaction.json")
+  killed_residual=$(plan_schema_change "$killed_image" "$resumed_image")
+  jq -e --arg from "$killed_journal_from" '.steps > 0 and .from == $from' <<<"$killed_residual" >/dev/null
+  [[ "$(jq -r .digest <<<"$killed_residual")" != "$(jq -r .digest <<<"$killed_plan")" ]]
+  {
+    schema_change_vars "$killed_plan"
+    printf 'codexia_expected_held_schema_change: {from: "%s", target: "%s", prior: "%s", backupRunId: "%s"}\n' \
+      "$killed_journal_from" "$(jq -r .target <<<"$killed_residual")" "$resumed_image" "$killed_backup_run"
+  } > "$tmp/schema-vars-interrupted-stale.yml"
+  if run_deploy schema-interrupted false '' deploy-schema-interrupted-stale "$tmp/schema-vars-interrupted-stale.yml"; then
+    echo 'An interrupted schema update resumed under stale approval' >&2
+    return 1
+  fi
+  [[ "$(rootless sudo -n /usr/local/sbin/codexia-api-gate status)" == closed ]]
+  rootless test -e "$state_dir/deploy-transaction.json"
+  [[ "$(app_database_query <<<"SELECT to_regclass('codexia_job_history.lifecycle_history_probe_c') IS NULL")" == t ]]
+
+  {
+    schema_change_vars "$killed_residual"
+    printf 'codexia_expected_held_schema_change: {from: "%s", target: "%s", prior: "%s", backupRunId: "%s"}\n' \
+      "$killed_journal_from" "$(jq -r .target <<<"$killed_residual")" "$resumed_image" "$killed_backup_run"
+  } > "$tmp/schema-vars-interrupted-resume.yml"
+  run_deploy schema-interrupted false '' deploy-schema-interrupted-resumed "$tmp/schema-vars-interrupted-resume.yml"
+  rootless test ! -e "$state_dir/deploy-transaction.json"
+  [[ "$(rootless_podman inspect --format '{{.State.Health.Status}} {{.ImageName}}' codexia-api)" == "healthy $killed_image" ]]
+  [[ "$(rootless sudo -n /usr/local/sbin/codexia-api-gate status)" == open ]]
+  [[ "$(app_database_query <<<"SELECT to_regclass('public.lifecycle_schema_probe_c') IS NOT NULL AND to_regclass('codexia_job_history.lifecycle_history_probe_c') IS NOT NULL")" == t ]]
+  [[ "$(app_database_query <<<"SELECT obj_description('public'::regnamespace, 'pg_namespace')")" == "codexia-schema:$(jq -r .target <<<"$killed_residual")" ]]
+  [[ "$(app_database_query <<<"SELECT value FROM codexia_lifecycle.sentinel WHERE id = 1")" == preserved ]]
+  set_state schema_change_held_resume PASS 'a partial native apply was SIGKILLed and left the real journal/backup, stale resumption refused, and reapproved residual native apply safely published'
+}
 seed_database_sentinel() {
   rootless_podman exec -i codexia-db sh -ec 'export PGPASSWORD="$(cat /run/secrets/admin-password)"; exec psql -X -q -v ON_ERROR_STOP=1 -U codexia_admin -d codexia' <<'SENTINEL_SQL'
-CREATE TABLE codexia_lifecycle_sentinel(id integer PRIMARY KEY, value text NOT NULL);
-INSERT INTO codexia_lifecycle_sentinel VALUES (1, 'preserved');
+-- Outside every pgschema-managed schema, so the restored catalog still proves zero declarative drift.
+CREATE SCHEMA codexia_lifecycle;
+CREATE TABLE codexia_lifecycle.sentinel(id integer PRIMARY KEY, value text NOT NULL);
+INSERT INTO codexia_lifecycle.sentinel VALUES (1, 'preserved');
 SENTINEL_SQL
 }
 run_application_lifecycle() {
@@ -898,6 +1173,7 @@ observe_runtime interrupted-recovery "$update_key"
 rootless test ! -e "$fixture_home/.local/state/codexia-deploy/deploy-transaction.json"
 set_state durable_interruption_recovery PASS 'the next canonical invocation recovered and cleared the durable pending transaction'
 set_state database_volume_writer_quadlet_release_continuity PASS 'database sentinel, volume IDs, sole writer, Quadlet and release record were observed after transitions'
+run_schema_change_lifecycle "$update_key" "$update_image"
 }
 source "$repo_root/deploy/ansible/test-push-backup-host-lifecycle.sh"
 extraction_benchmark_ms=0

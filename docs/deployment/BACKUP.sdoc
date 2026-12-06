@@ -24,7 +24,7 @@ For an installed API update, the Ansible `deploy` stage requires the active Cons
 
 独立 `restore-drill` は隔離復旧ホストでPostgreSQL単独の暗号化artifactを復号し、論理DB・role・schema・fingerprint・Authを検証する。旧history形式のreaderは要求しない。本番への書込みと資格のGit登録は禁止する。
 
-候補の認定済みFull imageとledger、保護されたruntime設定・内省secretを使って隔離DBでAPI readinessを検証する。
+候補の認定済みFull imageとschema release binding、保護されたruntime設定・内省secretを使って隔離DBでAPI readinessを検証する。
 
 Use the approved protected operator procedure and an independently supplied recipient/recovery identity on a recovery host. Only the holder of the external backup encryption private key can perform the restore drill. Production recovery keys, backup credentials and recovery material are not supplied to GitHub Actions.
 
@@ -48,21 +48,21 @@ STATEMENT: >>>
 
 [[SECTION]]
 MID: d91da329768f1ac9c3b91ef1272a6b83
-UID: DOC-DEPLOYMENT-BACKUP-verify-a-candidate-ledger-on-a-restored-backup
-TITLE: Verify a candidate ledger on a restored backup
+UID: DOC-DEPLOYMENT-BACKUP-verify-a-candidate-schema-on-a-restored-backup
+TITLE: Verify a candidate schema on a restored backup
 
 [TEXT]
 MID: b3c62c577b49ba3b9c3ab863bc035cfb
 STATEMENT: >>>
-Load the reviewed, publication-certified Full backend image by its immutable digest on the isolated recovery host. Set `CODEXIA_IMAGE_REPOSITORY` to `ghcr.io/<lowercase-owner>/codexia-backend` using the repository identity verified in the protected recovery review. Use the migration fingerprint from the same certified image.
+Load the reviewed, publication-certified Full backend image by its immutable digest on the isolated recovery host. Set `CODEXIA_IMAGE_REPOSITORY` to `ghcr.io/<lowercase-owner>/codexia-backend` using the repository identity verified in the protected recovery review. Use the schema fingerprint from the same certified image.
 
 ```sh
 CODEXIA_IMAGE_REPOSITORY="$reviewed_image_repository" \
   bash deploy/backup/backup.sh drill "$backup_directory" "$recovery_identity_file" --approved \
-  --candidate-full-image "$certified_full_image" --candidate-ledger "$migration_fingerprint"
+  --candidate-full-image "$certified_full_image" --candidate-ledger "$schema_fingerprint"
 ```
 
-After verifying the restored database fingerprint, the drill checks the candidate's PostgreSQL ledger using a read-only role in the scratch database. Retain the checksum-manifest SHA-256 and the verified ledger fingerprint as recovery evidence.
+After verifying the restored database fingerprint, the drill checks the candidate's PostgreSQL schema release binding using a read-only role in the scratch database and proves physical equality with a zero pgschema plan difference. Retain the checksum-manifest SHA-256 and the verified schema fingerprint as recovery evidence.
 <<<
 
 [[/SECTION]]
@@ -273,7 +273,7 @@ No initial backup, credential escrow, S3 profile, recovery Environment, independ
 
 1. ACTIVE後、インフラ管理者は実バケット・prefix・IAM/retentionを準備する。復旧担当は独立秘密管理に復号鍵、復旧reader資格情報、復旧に不可欠なVM秘密（Podman secrets、DB role資格、Better Auth/内省、backup executorの封印解除鍵等の現行利用対象）を保全する。外部Tunnel/OIDC等は元の管理面から再取得または再発行できることを確認する。保全・取得は既存の保護されたoperator手順で行い、手製復旧bundle、独自の資格情報エスクロー、新規Workflowを要求しない。鍵/秘密を紛失したらDR未受入とする。
 2. 所有者は `/console/backups` で保存先・資格・保護方針を設定し、probe・有効化・通常backupを実行する。共通producerのPostgreSQL単独artifactを転送・readbackする。GitHubへの保管先・age鍵・S3資格の転記は不要。手動・定期・通常Backend更新前で同じ実行経路を使用する。
-3. 復旧担当は独立ホストでreceipt・backupを取得、照合、復号し、隔離DBに復元してowner/Auth/role/ledgerとAPI readinessを確認する。VM・Console・GitHub喪失時の独立復旧を確認して運用受入する。
+3. 復旧担当は独立ホストでreceipt・backupを取得、照合、復号し、隔離DBに復元してowner/Auth/role/schema bindingとAPI readinessを確認する。VM・Console・GitHub喪失時の独立復旧を確認して運用受入する。
 4. 本番復元はR2として明示承認する。元writerの停止、公開gate閉鎖、復元先隔離、必要なVM基盤収束を確認する。選択したDB・role・runtime秘密を復元し、同一owner/Passkey/client/DBと認定候補を照合する。新規ownerを作らない。復元点以後の書込みを明示判断し、readiness・公開経路・backup運用を再確認する。不明・失敗は停止。
 
 廃止対象は初回専用の credential escrow、initial-preservation/credential-recovery workflow と対応する gate、設定、receipt 形式とする。

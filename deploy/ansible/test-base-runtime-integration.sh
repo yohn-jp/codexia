@@ -516,31 +516,27 @@ test "$(fixture_admin_psql -X -qAt -U codexia_admin -d postgres -c "SELECT pg_ge
 # default database-owner schema (the NOLOGIN owner) before exercising the real migrations.
 fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c 'ALTER SCHEMA public OWNER TO pg_database_owner' >/dev/null
 
-# Apply the repository's exact migration set so later convergence proves a
-# real schema adoption instead of accepting an untracked application database.
-migration_sql="$tmp/migrations.sql"
+# Seed the disposable adoption fixture directly from the sole declarative source.
+# The production planner and atomic application are exercised by the DB contract tests.
+schema_directory="$repo_root/packages/persistence-postgres/schema"
+schema_fingerprint="$(python3 - "$schema_directory" <<'PY'
+import hashlib, json, pathlib, sys
+directory = pathlib.Path(sys.argv[1])
+names = ['codexia_activity.sql', 'codexia_job_history.sql', 'codexia_speaker_state.sql', 'public.sql']
+pairs = [[name, hashlib.sha256((directory / name).read_bytes()).hexdigest()] for name in names]
+print('sha256:' + hashlib.sha256(json.dumps(pairs, separators=(',', ':')).encode()).hexdigest())
+PY
+)"
 {
-  cat <<'SQL'
-\set ON_ERROR_STOP on
-BEGIN;
-SELECT pg_advisory_xact_lock(hashtext('codexia.persistence.migrations'));
-SET LOCAL ROLE codexia_owner;
-CREATE TABLE codexia_schema_migrations (
-  version text PRIMARY KEY,
-  checksum char(64) NOT NULL CHECK (checksum ~ '^[0-9a-f]{64}$'),
-  applied_at timestamptz NOT NULL DEFAULT clock_timestamp()
-);
-SQL
-  while IFS= read -r migration; do
-    version=$(basename "$migration")
-    checksum=$(sha256sum "$migration" | cut -d' ' -f1)
-    cat "$migration"
-    printf "\nINSERT INTO codexia_schema_migrations(version, checksum) VALUES ('%s', '%s');\n" "$version" "$checksum"
-  done < <(find "$repo_root/packages/persistence-postgres/migrations" -maxdepth 1 -type f -name '*.sql' | sort)
-  printf '\nCOMMIT;\n'
-} > "$migration_sql"
-# The protected administrator creates every object as the NOLOGIN owner; the application login never owns schema.
-fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia < "$migration_sql" >/dev/null
+  printf 'BEGIN;\nSET LOCAL ROLE codexia_owner;\n'
+  for schema in public codexia_job_history codexia_activity codexia_speaker_state; do
+    if [[ "$schema" != public ]]; then printf 'CREATE SCHEMA %s;\n' "$schema"; fi
+    printf 'SET LOCAL search_path TO %s, pg_catalog;\n' "$schema"
+    cat "$schema_directory/$schema.sql"
+    printf '\n'
+  done
+  printf "COMMENT ON SCHEMA public IS 'codexia-schema:%s';\nCOMMIT;\n" "$schema_fingerprint"
+} | fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia >/dev/null
 apply_base > "$tmp/schema-adoption.log" || { cat "$tmp/schema-adoption.log"; exit 1; }
 grep -q 'changed=0' "$tmp/schema-adoption.log"
 
@@ -559,17 +555,15 @@ fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c 'ALTER R
 apply_base > "$tmp/role-restored.log" || { cat "$tmp/role-restored.log"; exit 1; }
 
 # A schema checksum mismatch is detected and left untouched for operator repair.
-first_migration=$(find "$repo_root/packages/persistence-postgres/migrations" -maxdepth 1 -type f -name '*.sql' | sort | head -1)
-first_version=$(basename "$first_migration")
-first_checksum=$(sha256sum "$first_migration" | cut -d' ' -f1)
-fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c "UPDATE codexia_schema_migrations SET checksum=repeat('0',64) WHERE version='$first_version'" >/dev/null
+wrong_fingerprint="sha256:$(printf '%064d' 0)"
+fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c "COMMENT ON SCHEMA public IS 'codexia-schema:$wrong_fingerprint'" >/dev/null
 if apply_base > "$tmp/schema-mismatch.log" 2>&1; then
-  echo 'Base verification accepted schema migration drift' >&2
+  echo 'Base verification accepted schema release identity drift' >&2
   exit 1
 fi
-grep -q 'PostgreSQL schema migration ledger differs from the packaged release' "$tmp/schema-mismatch.log"
-test "$(fixture_admin_psql -X -qAt -U codexia_admin -d codexia -c "SELECT checksum FROM codexia_schema_migrations WHERE version='$first_version'")" = "$(printf '%064d' 0)"
-fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c "UPDATE codexia_schema_migrations SET checksum='$first_checksum' WHERE version='$first_version'" >/dev/null
+grep -q 'PostgreSQL schema release binding differs from the packaged release' "$tmp/schema-mismatch.log"
+test "$(fixture_admin_psql -X -qAt -U codexia_admin -d codexia -c "SELECT obj_description('public'::regnamespace, 'pg_namespace')")" = "codexia-schema:$wrong_fingerprint"
+fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c "COMMENT ON SCHEMA public IS 'codexia-schema:$schema_fingerprint'" >/dev/null
 apply_base > "$tmp/schema-restored.log" || { cat "$tmp/schema-restored.log"; exit 1; }
 
 # A retained pre-PostgreSQL history volume is unproven old data. Convergence stops read-only:

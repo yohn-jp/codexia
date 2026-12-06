@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
-import { migratePostgresDatabase } from '@codexia/persistence-postgres';
+import { initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import { Pool } from 'pg';
 import { createPostgresSpeakerState, SpeakerStateError } from './speaker-state-store.js';
 
@@ -12,7 +12,7 @@ const snapshot = { projectId: 'project-1', projectVersion: 3 };
 const digest = 'a'.repeat(64);
 
 before(async () => {
-  await migratePostgresDatabase(url);
+  await initializeFreshPostgresSchema(url);
   pool = new Pool({ connectionString: url });
 });
 after(async () => {

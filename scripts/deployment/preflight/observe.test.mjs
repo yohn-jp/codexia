@@ -4,7 +4,6 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { migrationSetFingerprint } from '../../../packages/persistence-postgres/src/migration-set.ts';
 import { planFromObservations as observeWithContext } from './observe.mjs';
 import { baseQuadletNames, parsePreflightRequest, frontendCandidateSourceEligible } from './run.mjs';
 import { selectReleaseSource } from '../../release/components/source-gate.mjs';
@@ -46,12 +45,12 @@ test('the host observation entrypoint loads from a clean checkout without eviden
 const h = c => c.repeat(64);
 const now = new Date('2026-11-24T00:00:00.000Z');
 const window = { id: 'maintenance', notBefore: '2026-11-23T23:55:00.000Z', notAfter: '2026-11-24T01:00:00.000Z' };
-const ledger = [{ version: '0001-initial.sql', checksum: h('b') }];
+const schemaFingerprint = 'sha256:' + h('b');
 const schema = 'sha256:' + h('c');
 const image = c => 'ghcr.io/yohn-jp/codexia-backend@sha256:' + h(c);
 function fixture() {
   const identity = { format: 'codexia-backend-identity/v1', version: '1.0.0', sourceSha: 'a'.repeat(40),
-    profile: 'full', platform: 'linux/amd64', migrationFingerprint: migrationSetFingerprint(ledger),
+    profile: 'full', platform: 'linux/amd64', migrationFingerprint: schemaFingerprint,
     apiEpoch: 2, persistenceFormat: 2 };
   const frontend = { format: 'codexia-frontend-identity/v1', version: '1.0.0', sourceSha: 'f'.repeat(40),
     profile: 'full', apiEpoch: 2 };
@@ -59,7 +58,7 @@ function fixture() {
   return {
     host: { format: 'codexia-lifecycle-host/v1', hostId: h('a'), M: 'ready', H: 'ready',
       observedAt: now.toISOString(), topology: {}, transaction: null,
-      database: { state: 'initialized', clusterId: '123', ledger, authState: 'ready',
+      database: { state: 'initialized', clusterId: '123', schemaFingerprint, authState: 'ready',
         authSchemaSha256: schema, ownerBindingSha256: 'sha256:' + h('d') },
       backend: { state: 'running', writer: { image: image('d'), identity, authMode: 'better-auth' } } },
     edge: { observedAt: now.toISOString(), origin: 'https://example.test', ingressDigest: 'sha256:' + h('e'),
@@ -186,6 +185,93 @@ test('verified empty and partial infrastructure, owner setup, first activation a
   assert.equal(planFromObservations(ui).plan.candidateRoute, 'R0');
   assert.ok(planFromObservations(ui).plan.blockers.includes('state-or-intent-not-admitted'));
   assert.equal(planFromObservations(ui).plan.requiresPreservation, false);
+});
+test('an interrupted first initialization resumes only through the recorded intent of this database and image', () => {
+  const f = fixture();
+  absentFrontend(f); absentBackend(f);
+  f.host.H = 'ready';
+  f.host.database = { state: 'unconverged', authState: 'absent', clusterId: '123', databaseOid: '456' };
+  f.intent = 'install';
+  const unexplained = planFromObservations(f).plan;
+  assert.equal(unexplained.observation.state.D, 'incompatible');
+  assert.equal(unexplained.candidateRoute, 'R0');
+  f.host.database.bootstrapIntent = { clusterId: '123', databaseOid: '999', image: f.candidateBackend.image };
+  assert.equal(planFromObservations(f).plan.candidateRoute, 'R0');
+  f.host.database.bootstrapIntent = { clusterId: '123', databaseOid: '456', image: image('9') };
+  assert.equal(planFromObservations(f).plan.candidateRoute, 'R0');
+  f.host.database.bootstrapIntent = { clusterId: '123', databaseOid: '456', image: f.candidateBackend.image };
+  const resumed = planFromObservations(f).plan;
+  assert.equal(resumed.observation.state.D, 'pristine');
+  assert.equal(resumed.candidateRoute, 'R4');
+  assert.ok(resumed.requiredApprovals.includes('database-initialization'));
+});
+test('a database schema change is an approved axis of an ordinary update, never an unknown database', () => {
+  const f = fixture();
+  f.candidateBackend = { image: image('9'), verifiedMainSha: 'b'.repeat(40),
+    identity: { ...f.candidateBackend.identity, version: '1.1.0', sourceSha: 'b'.repeat(40), migrationFingerprint: 'sha256:' + h('9') } };
+  const plan = planFromObservations(f).plan;
+  assert.equal(plan.observation.state.D, 'compatible');
+  assert.equal(plan.observation.state.B, 'compatible');
+  assert.equal(plan.candidateRoute, 'R8');
+  assert.ok(plan.observation.changeAxes.includes('sql-ledger'));
+  assert.ok(plan.requiredApprovals.includes('database-schema-change'));
+  assert.ok(!plan.blockers.includes('incompatible-ordinary-update'));
+  assert.equal(plan.requiresPreservation, false, 'the update transaction makes and verifies the pre-change backup itself');
+  assert.ok(!plan.blockers.includes('missing-preservation-evidence'));
+  assert.deepEqual(plan.blockers, ['approval-required']);
+  // A source difference whose native plan has no step (formatting or comments only) needs no DDL approval.
+  const withoutSteps = structuredClone(f);
+  withoutSteps.host.database.schemaPlan = { digest: 'sha256:' + h('7'), from: f.host.database.schemaFingerprint, target: f.candidateBackend.identity.migrationFingerprint, steps: 0 };
+  const zero = planFromObservations(withoutSteps).plan;
+  assert.ok(!zero.observation.changeAxes.includes('sql-ledger'));
+  assert.ok(!zero.requiredApprovals.includes('database-schema-change'));
+  withoutSteps.host.database.schemaPlan.steps = 2;
+  assert.ok(planFromObservations(withoutSteps).plan.requiredApprovals.includes('database-schema-change'));
+  // A database that is neither the installed release nor the target stays an unknown state.
+  f.host.database.schemaFingerprint = 'sha256:' + h('8');
+  const unknown = planFromObservations(f).plan;
+  assert.equal(unknown.observation.state.D, 'incompatible');
+  assert.equal(unknown.candidateRoute, 'R0');
+  // An ordinary update with no schema change needs no schema approval.
+  const same = planFromObservations(fixture()).plan;
+  assert.ok(!same.requiredApprovals.includes('database-schema-change'));
+});
+test('an interrupted schema change is held and resumes only on the ordinary update path for its exact release', () => {
+  const f = fixture();
+  const target = 'sha256:' + h('9');
+  f.candidateBackend = { image: image('9'), verifiedMainSha: 'b'.repeat(40),
+    identity: { ...f.candidateBackend.identity, version: '1.1.0', sourceSha: 'b'.repeat(40), migrationFingerprint: target } };
+  const prior = f.priorBackend;
+  f.host.backend = { state: 'held', priorImage: prior.image };
+  f.host.transaction = { format: 'codexia-deploy-transaction/v2', phase: 'pending', sha256: h('5'),
+    schemaChange: { from: schemaFingerprint, target, priorImage: prior.image, backupRunId: '00000000-0000-4000-8000-000000000001' } };
+  f.host.database.schemaPlan = { digest: 'sha256:' + h('7'), from: schemaFingerprint, target, steps: 3 };
+  const plan = planFromObservations(f).plan;
+  assert.deepEqual([plan.observation.state.T, plan.observation.state.B, plan.observation.state.D], ['held', 'held', 'compatible']);
+  assert.equal(plan.candidateRoute, 'R8');
+  assert.ok(plan.requiredApprovals.includes('database-schema-change'), 'the residual change is approved again');
+  assert.deepEqual(plan.blockers, ['approval-required']);
+  // Another residual plan is another database observation, hence another reviewed plan and approval.
+  const residual = structuredClone(f);
+  residual.host.database.schemaPlan.digest = 'sha256:' + h('6');
+  assert.notEqual(planFromObservations(residual).planSha256, planFromObservations(f).planSha256);
+  // A different candidate release, a prior release that was not certified, or a mismatching journal never resume.
+  const other = structuredClone(f);
+  other.host.transaction.schemaChange.target = 'sha256:' + h('8');
+  assert.ok(planFromObservations(other).plan.blockers.includes('held-schema-change-mismatch'));
+  assert.equal(planFromObservations(other).plan.route, 'R0');
+  const uncertified = structuredClone(f);
+  uncertified.priorBackend = null;
+  assert.equal(planFromObservations(uncertified).plan.route, 'R0');
+  const mismatched = structuredClone(f);
+  mismatched.host.transaction.schemaChange.from = 'sha256:' + h('4');
+  assert.ok(planFromObservations(mismatched).plan.blockers.includes('unverified-installed-backend-publication'));
+  // The same journal without the held backend, or a held backend for other intents, is protected recovery, not an update.
+  const running = structuredClone(f);
+  running.host.backend = { state: 'running', writer: { image: prior.image, identity: prior.identity, authMode: 'better-auth' } };
+  assert.equal(planFromObservations(running).plan.observation.state.T, 'recover');
+  assert.equal(planFromObservations(running).plan.candidateRoute, 'R1');
+  assert.equal(planFromObservations({ ...f, intent: 'install' }).plan.candidateRoute, 'R0');
 });
 test('noncompatible epoch, persistence and auth changes are observed but never admitted', () => {
   const f = fixture();

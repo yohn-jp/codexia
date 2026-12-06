@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { convergeBackupSchema, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import Fastify from 'fastify';
 import { Pool } from 'pg';
 import { BackupConsoleControl } from '../src/backup-console-control.js';
@@ -33,7 +34,9 @@ test('[TEST-OPS-004-001] [TEST-OPS-005-001] backup console requires owner proof,
     await admin.query('DROP SCHEMA IF EXISTS codexia_backup CASCADE');
     await admin.end();
   });
-  await admin.query(await readFile(new URL('../../../deploy/backup/operational-schema.sql', import.meta.url), 'utf8'));
+  // Production initializes the application schemas before the independent backup schema exists.
+  await initializeFreshPostgresSchema(databaseUrl);
+  await convergeBackupSchema(databaseUrl);
   const api = new BackupConsoleStore(apiPool);
   assert.equal((await api.config()).revision, 0);
   await assert.rejects(apiPool.query('SELECT envelope FROM codexia_backup.credentials'), { code: '42501' });
@@ -228,7 +231,7 @@ test('[TEST-OPS-004-001] [TEST-OPS-005-001] backup console requires owner proof,
     rows: [stored],
   } = await admin.query<{ envelope: unknown }>('SELECT envelope FROM codexia_backup.credentials');
   assert.ok(stored && !JSON.stringify(stored.envelope).includes(draft.secretAccessKey));
-  await admin.query(await readFile(new URL('../../../deploy/backup/operational-schema-667-upgrade.sql', import.meta.url), 'utf8'));
+  await convergeBackupSchema(databaseUrl);
   assert.equal((await api.config()).revision, 1);
   assert.ok((await admin.query('SELECT envelope FROM codexia_backup.credentials')).rowCount === 1);
 
@@ -608,7 +611,7 @@ test('a manual backup that misses its window is blocked while an admitted interr
     await admin.query('DROP SCHEMA IF EXISTS codexia_backup CASCADE');
     await admin.end();
   });
-  await admin.query(await readFile(new URL('../../../deploy/backup/operational-schema.sql', import.meta.url), 'utf8'));
+  await convergeBackupSchema(databaseUrl);
   const scope = {
     provider: 's3-compatible',
     endpoint: 'https://backups.fixture.test',

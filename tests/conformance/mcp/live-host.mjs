@@ -3,7 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { CoreStore } from '../../../packages/core/dist/index.js';
-import { createHostDatabasePool, createPostgresPersistence, migratePostgresDatabase } from '../../../packages/persistence-postgres/dist/index.js';
+import { createHostDatabasePool, createPostgresPersistence, initializeFreshPostgresSchema } from '../../../packages/persistence-postgres/dist/index.js';
 import { ModuleRuntime } from '../../../packages/module-runtime/dist/index.js';
 import { createServer } from '../../../packages/api/dist/server.js';
 import { assertDisposableAuthFixtureDatabaseUrl } from '../../../packages/api/test/fixtures/better-auth-server.ts';
@@ -17,7 +17,7 @@ export async function startLiveHost(databaseUrl, tempRoot) {
     throw new Error('The database must be dedicated to MCP conformance');
   }
   assertDisposableAuthFixtureDatabaseUrl(databaseUrl);
-  await migratePostgresDatabase(databaseUrl);
+  await initializeFreshPostgresSchema(databaseUrl);
   const persistence = createPostgresPersistence(databaseUrl);
   const hostDatabase = createHostDatabasePool(databaseUrl);
   let runtime;

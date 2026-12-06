@@ -92,7 +92,7 @@ STATEMENT: >>>
 
 [Mermaid 正本](https://github.com/yohn-jp/codexia/blob/main/docs/architecture/diagrams/admin-3.mmd) · [Architecture Atlas](https://yohn-jp.github.io/codexia/architecture/?diagram=admin-3)
 
-本番 API の更新、DB migration、Podman secret、管理SSH/Tunnel設定、Cloudflare Access 改訂、**本番DB/運用資源の復元**は**作者の Web 設定画面から実行しない**。一方、**S3互換バックアップの保管先・ポリシー指定と検証・保全ジョブ要求・履歴参照**は `/console/backups` の機能として採用する。Webは任意のVMコマンド/SSH/RPCを実行せず、限定された設定とdurable requestのみをFastifyへ提出する。実行はoperatorが事前設置した専用バックアップexecutorが担い、既存backup.sh/host lockを再利用する。これらには独立した運用者権限、保護された秘密情報、承認済み手順と監査証拠が必要である。経路は [LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初期デプロイ遷移] と [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, アップデート遷移] を正本とする。
+本番 API の更新、DBスキーマ変更、Podman secret、管理SSH/Tunnel設定、Cloudflare Access 改訂、**本番DB/運用資源の復元**は**作者の Web 設定画面から実行しない**。一方、**S3互換バックアップの保管先・ポリシー指定と検証・保全ジョブ要求・履歴参照**は `/console/backups` の機能として採用する。Webは任意のVMコマンド/SSH/RPCを実行せず、限定された設定とdurable requestのみをFastifyへ提出する。実行はoperatorが事前設置した専用バックアップexecutorが担い、既存backup.sh/host lockを再利用する。これらには独立した運用者権限、保護された秘密情報、承認済み手順と監査証拠が必要である。経路は [LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初期デプロイ遷移] と [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, アップデート遷移] を正本とする。
 <<<
 
 [[/SECTION]]

@@ -511,12 +511,44 @@ async function recordAuthCandidate(scenario, image) {
   await writeLifecycleJson(reportPath, report);
 }
 
+/**
+ * A disposable image whose packaged declarations add one table, so its migration fingerprint (and only that identity field)
+ * differs from the verified base image. The lifecycle deploys it only with an approved native schema plan.
+ */
+async function recordSchemaCandidate(scenario, baseKey, image) {
+  check(actions && shaPattern.test(sourceSha || '') && positive(runId) && positive(attempt),
+    'Schema change test image proof must remain bound to the current Actions run');
+  check(['schema-update', 'schema-failed', 'schema-resumed', 'schema-interrupted'].includes(scenario), 'Invalid schema change test scenario');
+  assertBackendImageDigest(image, target().repository);
+  const evidence = JSON.parse(await readFile(evidencePath, 'utf8'));
+  check(evidence.format === 'codexia-push-app-lifecycle-evidence/v1' && matchesEvidenceRepository(evidence) && evidence.sourceSha === sourceSha &&
+    evidence.runId === runId && evidence.runAttempt === attempt, 'Schema change image evidence belongs to another run');
+  const base = evidence.candidates[baseKey];
+  check(base && base.image !== image, 'Schema change image needs a distinct verified base');
+  const baseImage = imageIdentity(base.image, { expectedImage: true, disposableRegistry: true });
+  rootlessPodman(['pull', image], { timeout: 180_000 });
+  const observed = imageIdentity(image, { expectedImage: true, disposableRegistry: true });
+  check(observed.identity.migrationFingerprint !== base.identity.migrationFingerprint, 'Schema change image did not change the migration fingerprint');
+  assert.deepEqual({ ...observed.identity, migrationFingerprint: null }, { ...base.identity, migrationFingerprint: null },
+    'Schema change image changed more than the migration fingerprint');
+  assert.deepEqual(observed.layers?.slice(0, baseImage.layers.length), baseImage.layers, 'Schema change image changed verified application layers');
+  assert.equal(observed.labels?.['org.codexia.lifecycle-scenario'], scenario);
+  const candidate = { image, digest: image.split('@')[1], imageId: observed.imageId, profile: 'full', identity: observed.identity,
+    baseImage: base.image, testOnly: true, schemaChange: { from: base.identity.migrationFingerprint, target: observed.identity.migrationFingerprint } };
+  evidence.candidates[scenario] = candidate;
+  await writeLifecycleJson(evidencePath, evidence);
+  const report = JSON.parse(await readFile(reportPath, 'utf8'));
+  report.images.push({ ...candidate, role: scenario, repoDigests: observed.repoDigests, productionAdmissionUsed: false });
+  await writeLifecycleJson(reportPath, report);
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const command = process.argv[2] || 'prepare';
   const operation = command === 'prefetch' ? prefetchExactSourceFullCandidate : command === 'prepare' ? prepareImages : command === 'mirror' ? mirrorPreparedImages :
     command === 'record-failed' ? () => recordFailedCandidate(process.argv[3]) :
-    command === 'record-auth' ? () => recordAuthCandidate(process.argv[3], process.argv[4]) : null;
-  if (!operation) throw new Error('Usage: app.mjs [prefetch|prepare|mirror|record-failed <immutable-image>|record-auth <scenario> <immutable-image>]');
+    command === 'record-auth' ? () => recordAuthCandidate(process.argv[3], process.argv[4]) :
+    command === 'record-schema' ? () => recordSchemaCandidate(process.argv[3], process.argv[4], process.argv[5]) : null;
+  if (!operation) throw new Error('Usage: app.mjs [prefetch|prepare|mirror|record-failed <immutable-image>|record-auth <scenario> <immutable-image>|record-schema <scenario> <base-key> <immutable-image>]');
   operation().catch(async error => {
     const bounded = publicError(error);
     // The concurrent prefetch must never modify the host-owned outcome.

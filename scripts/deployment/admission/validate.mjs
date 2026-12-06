@@ -84,7 +84,7 @@ export function validatePushDeploymentCertificate(certificate, expectedMainSha, 
  * GitHub's artifact provenance, OCI signatures, SSH authorization, or runtime
  * health. Success is compatibility admission, not permission to activate.
  */
-export function assertPushDeploymentAdmission(certificate, installedValue, { expectedMainSha, deployedUiEpoch, context }) {
+export function assertPushDeploymentAdmission(certificate, installedValue, { expectedMainSha, deployedUiEpoch, context, schemaChangeApproved = false }) {
   const admitted = validatePushDeploymentCertificate(certificate, expectedMainSha, context);
   const { producer, identity: candidate, image: candidateImage, verifiedMainSha, verifyRun } = admitted;
   if (!exactKeys(installedValue, ['image', 'identity'])) {
@@ -93,7 +93,7 @@ export function assertPushDeploymentAdmission(certificate, installedValue, { exp
   assertBackendImageDigest(installedValue.image, context.repository);
   const installed = validateBackendIdentity(installedValue.identity);
   const unchanged = assertDeploymentCompatibility({
-    candidate, installed, candidateImage, installedImage: installedValue.image, deployedUiEpoch,
+    candidate, installed, candidateImage, installedImage: installedValue.image, deployedUiEpoch, schemaChangeApproved,
   });
   return Object.freeze({ image: candidateImage, identity: Object.freeze({ ...candidate }),
     unchanged, verifiedMainSha, verifyRunId: verifyRun.id, verifyAttempt: verifyRun.attempt,

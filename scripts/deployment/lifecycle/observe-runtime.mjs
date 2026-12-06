@@ -44,9 +44,9 @@ const volumeState = {
 };
 // PostgreSQL resolves relations before CASE evaluation; preserve the two-step
 // absence check and never treat a failed query as an absent database.
-const exists = database("SELECT to_regclass('public.codexia_lifecycle_sentinel') IS NOT NULL");
+const exists = database("SELECT to_regclass('codexia_lifecycle.sentinel') IS NOT NULL");
 let databaseSentinel;
-if (exists === 't') databaseSentinel = database('SELECT value FROM codexia_lifecycle_sentinel WHERE id = 1');
+if (exists === 't') databaseSentinel = database('SELECT value FROM codexia_lifecycle.sentinel WHERE id = 1');
 else if (exists === 'f') databaseSentinel = 'not-created';
 else throw new Error('PostgreSQL sentinel existence is unknown');
 

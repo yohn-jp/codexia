@@ -5,7 +5,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { migrationSetFingerprint } from '../../../packages/persistence-postgres/src/migration-set.ts';
 import { acquireHostLock, HostLockBusy, hostLockFree } from './lock.mjs';
 import { runDeployment } from './run.mjs';
 import { planFromObservations } from '../preflight/observe.mjs';
@@ -16,7 +15,7 @@ import { planFromObservations } from '../preflight/observe.mjs';
 const target = { repository: 'yohn-jp/codexia', repositoryId: 1450072993, ownerId: 405 };
 const h = char => char.repeat(64);
 const digest = char => `sha256:${char.repeat(64)}`;
-const ledger = [{ version: '0001-initial.sql', checksum: h('b') }];
+const schemaFingerprint = 'sha256:' + h('b');
 const schema = digest('c');
 const installedImage = `ghcr.io/yohn-jp/codexia-backend@${digest('a')}`;
 
@@ -38,7 +37,7 @@ function repository() {
 }
 
 const identity = (sourceSha, extra = {}) => ({ format: 'codexia-backend-identity/v1', version: '0.1.2', sourceSha, profile: 'full',
-  platform: 'linux/amd64', migrationFingerprint: migrationSetFingerprint(ledger), persistenceFormat: 1, apiEpoch: 1, ...extra });
+  platform: 'linux/amd64', migrationFingerprint: schemaFingerprint, persistenceFormat: 1, apiEpoch: 1, ...extra });
 
 /** A simulated world: the host and edge the observation ports read, and the executables that change it. */
 function build({ mode = 'update', sources, git, main, mutateCertificate }) {
@@ -60,7 +59,7 @@ function build({ mode = 'update', sources, git, main, mutateCertificate }) {
   const stamp = () => new Date(clockState.value += 400).toISOString();
 
   const world = { host: null, edge: null, calls: [] };
-  const database = { state: 'initialized', clusterId: '123', ledger, authState: 'ready', authSchemaSha256: schema, ownerBindingSha256: digest('d') };
+  const database = { state: 'initialized', clusterId: '123', schemaFingerprint, authState: 'ready', authSchemaSha256: schema, ownerBindingSha256: digest('d') };
   const frontendRunning = version => ({ deployment: { versionId: 'v1' }, frontendState: 'running', frontend: { ...frontendIdentity, version } });
   const backendRunning = (image, ident) => ({ state: 'running', writer: { image, identity: ident, authMode: 'better-auth' } });
   const publicBackend = ident => ({ name: 'codexia', version: ident.version, profile: 'full', apiEpoch: 1, standaloneOAuth: true });
@@ -132,7 +131,7 @@ function ports(s, calls, hooks = {}) {
         if (s.mode === 'activation') s.world.host.database.authState = 'ready';
       }
       if (stage === 'bootstrap') {
-        s.world.host = { ...s.world.host, H: 'ready', topology: { ...s.world.host.topology, secrets: { 'codexia-postgres-admin-password': true, 'codexia-postgres-app-password': true } }, database: { ...s.world.host.database, state: 'initialized', clusterId: '123', ledger, authSchemaSha256: schema,
+        s.world.host = { ...s.world.host, H: 'ready', topology: { ...s.world.host.topology, secrets: { 'codexia-postgres-admin-password': true, 'codexia-postgres-app-password': true } }, database: { ...s.world.host.database, state: 'initialized', clusterId: '123', schemaFingerprint, authSchemaSha256: schema,
           ownerBindingSha256: digest('d'), authState: 'pending' } };
         s.world.edge = { ...s.world.edge, ...(s.world.edge.frontend ? {} : {}) };
       }

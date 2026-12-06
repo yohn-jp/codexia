@@ -4,7 +4,6 @@ import { digestEvidence } from './evidence-digest.mjs';
 import { validateBackendIdentity } from '../../release/backend/update-identity.mjs';
 import { assertFrontendIdentity, assertFrontendReleaseAdmission } from '../../release/frontend/verify-compatibility.mjs';
 import { compareComponentVersions } from '../../release/components/version.mjs';
-import { migrationSetFingerprint } from '../../../packages/persistence-postgres/src/migration-set.ts';
 import { assertFreshObservationTime, createDeploymentPlan } from './plan.mjs';
 
 const rawHash = /^[a-f0-9]{64}$/u;
@@ -48,37 +47,67 @@ export function publicFrontendEvidence(value) {
     ...(deploymentConfigIdentity === undefined ? {} : { deploymentConfigIdentity, deploymentConfigMode }) };
 }
 
-function stateDatabase(database, target, intent) {
+function stateDatabase(database, target, intent, installedFingerprint = null) {
   if (!database) return 'unknown';
   if (database.state === 'absent') return intent === 'restore' ? 'lost' : 'absent';
   if (database.state === 'missing') return intent === 'restore' ? 'lost' : intent === 'install' ? 'absent' : 'unknown';
   if (database.state === 'pristine') return 'pristine';
+  // An interrupted first initialization is resumable only through the recorded installation intent of this
+  // exact database and image; without it the database is an unexplained, unconverged state and nothing runs.
+  if (database.state === 'unconverged') {
+    const { bootstrapIntent: recorded } = database;
+    return recorded && recorded.clusterId === database.clusterId && recorded.databaseOid === database.databaseOid &&
+      recorded.image === target.image ? 'pristine' : 'incompatible';
+  }
   if (database.state !== 'initialized') return 'unknown';
-  return migrationSetFingerprint(database.ledger) === target.backend.migrationFingerprint ? 'compatible' : 'incompatible';
+  assert(taggedHash.test(database.schemaFingerprint ?? ''), 'Invalid schema release binding');
+  // The database is compatible with the target, or is exactly the certified release the installed writer runs, so
+  // that the difference is a schema change to approve rather than an unknown database.
+  return database.schemaFingerprint === target.backend.migrationFingerprint || database.schemaFingerprint === installedFingerprint
+    ? 'compatible' : 'incompatible';
 }
+
+/**
+ * A different source fingerprint is a physical change only when the native plan has steps. A release whose declarations
+ * differ in formatting or comments alone plans zero steps: it needs no DDL approval, only the receipt update after
+ * the physical and ACL verification. Without a saved plan observation the difference is assumed physical.
+ */
+const physicalSchemaChange = host => !(Number.isSafeInteger(host.database?.schemaPlan?.steps) && host.database.schemaPlan.steps === 0);
 
 function deriveHost(host, intent, target, ctx) {
   const { state, blockers } = ctx;
   state.M = host.M;
   state.H = host.H;
-  state.D = stateDatabase(host.database, target, intent);
+  const held = host.backend?.state === 'held' && host.transaction?.phase === 'pending' && host.transaction.schemaChange;
+  state.D = stateDatabase(host.database, target, intent,
+    host.backend?.state === 'running' ? host.backend.writer?.identity?.migrationFingerprint ?? null : held ? held.from : null);
   state.A = host.database?.authState ?? 'unknown';
   // Only a trusted host observation of a missing database can establish this
   // fresh install; old DB-bound owner state cannot be used as an identity.
   if (intent === 'install' && state.D === 'absent') state.A = 'absent';
   // Only the producer's own phases are admitted; an unknown record is not a resumable one.
   const phase = host.transaction?.phase;
-  state.T = !host.transaction ? 'none' : ['recovering', 'pending'].includes(phase) ? 'recover'
+  state.T = !host.transaction ? 'none' : held ? 'held' : ['recovering', 'pending'].includes(phase) ? 'recover'
     : phase === 'committed' ? 'resume' : 'unknown';
-  if (state.T !== 'none') blockers.push('recovery-plan-required');
+  // A held schema change is resumed on the ordinary update path, and only for the exact release it was approved for.
+  if (held && held.target !== target.backend.migrationFingerprint) blockers.push('held-schema-change-mismatch');
+  if (state.T !== 'none' && state.T !== 'held') blockers.push('recovery-plan-required');
   if (state.H !== 'ready' && state.H !== 'unknown') ctx.changeAxes.push('infrastructure');
 }
 
 function deriveBackend(host, edge, target, installedCertificate, context, ctx) {
   const { state, changeAxes, blockers } = ctx;
   const installed = host.backend;
-  if (installed?.state === 'running') {
-    const writer = installed.writer;
+  const heldRelease = installed?.state === 'held';
+  if (installed?.state === 'running' || heldRelease) {
+    // A held writer is stopped: its release is the certified prior release the interrupted transaction retained.
+    const writer = heldRelease
+      ? { image: installed.priorImage, identity: installedCertificate?.identity, authMode: 'better-auth' } : installed.writer;
+    if (heldRelease && !installedCertificate) {
+      blockers.push('unverified-installed-backend-publication');
+      state.B = 'unknown';
+      return;
+    }
     const identity = validateBackendIdentity(writer.identity);
     assert.equal(identity.profile, 'full');
     assertBackendImageDigest(writer.image, context.repository);
@@ -97,8 +126,15 @@ function deriveBackend(host, edge, target, installedCertificate, context, ctx) {
       changeAxes.push('persistence-format');
       if (host.database?.state === 'initialized') state.D = 'incompatible';
     }
-    if (identity.migrationFingerprint !== target.backend.migrationFingerprint) changeAxes.push('sql-ledger');
+    if (identity.migrationFingerprint !== target.backend.migrationFingerprint && physicalSchemaChange(host)) changeAxes.push('sql-ledger');
     if (writer.authMode !== 'better-auth') changeAxes.push('auth-mode');
+    if (heldRelease) {
+      // Publication is closed, so the public identity cannot be read; the retained prior release stands in for it.
+      if (identity.migrationFingerprint !== host.transaction?.schemaChange?.from) blockers.push('unverified-installed-backend-publication');
+      state.B = identity.apiEpoch === target.backend.apiEpoch && identity.persistenceFormat === target.backend.persistenceFormat
+        ? 'held' : 'incompatible';
+      return;
+    }
     const publicIdentity = edge?.backend;
     if (!publicIdentity || publicIdentity.apiEpoch !== identity.apiEpoch || publicIdentity.version !== identity.version ||
         publicIdentity.profile !== identity.profile) {
@@ -107,7 +143,6 @@ function deriveBackend(host, edge, target, installedCertificate, context, ctx) {
       if (!publicIdentity.standaloneOAuth) changeAxes.push('oauth-contract');
       state.B = identity.apiEpoch === target.backend.apiEpoch &&
         identity.persistenceFormat === target.backend.persistenceFormat &&
-        identity.migrationFingerprint === target.backend.migrationFingerprint &&
         writer.authMode === 'better-auth' && publicIdentity.standaloneOAuth ? 'compatible' : 'incompatible';
     }
   } else if (['absent', 'setup', 'fault'].includes(installed?.state)) {
@@ -120,7 +155,7 @@ function deriveDatabaseAndAuth(host, target, ctx) {
   const { state, changeAxes } = ctx;
   const database = host.database;
   if (database?.state === 'initialized' &&
-      migrationSetFingerprint(database.ledger) !== target.backend.migrationFingerprint) changeAxes.push('sql-ledger');
+      database.schemaFingerprint !== target.backend.migrationFingerprint && physicalSchemaChange(host)) changeAxes.push('sql-ledger');
   // Every observed owner state, including recovery, must still match a certified auth catalog.
   if (['ready', 'pending', 'unprepared', 'recovery'].includes(state.A)) {
     if (!taggedHash.test(database.authSchemaSha256 ?? '')) {
@@ -147,7 +182,7 @@ function deriveFrontend(edge, target, ctx) {
     state.F = deployed.apiEpoch === desired.apiEpoch ? 'compatible' : 'incompatible';
     try {
       assertFrontendReleaseAdmission(deployed, desired);
-      return state.B === 'compatible' ? 'allowed' : 'denied';
+      return ['compatible', 'held'].includes(state.B) ? 'allowed' : 'denied';
     } catch {
       blockers.push('stale-or-conflicting-frontend-candidate');
       return 'denied';
@@ -181,7 +216,7 @@ function deriveContinuations(host, intent, window, target, candidateFrontend, ct
     blockers.push('unverified-fresh-installation');
   }
   if (host?.database?.state === 'initialized' && host.backend?.state === 'running' &&
-      host.backend.writer.identity.migrationFingerprint !== migrationSetFingerprint(host.database.ledger)) {
+      host.backend.writer.identity.migrationFingerprint !== host.database.schemaFingerprint) {
     blockers.push('writer-ledger-identity-mismatch');
   }
   const emptyAuthResume = database?.emptyAuthSchema === true;

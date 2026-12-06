@@ -18,6 +18,7 @@ CREATE TABLE document (
   version integer NOT NULL DEFAULT 0 CHECK (version >= 0),
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  deleted_at timestamptz,
   PRIMARY KEY (project_id, id),
   UNIQUE (project_id, id, head_revision_id),
   FOREIGN KEY (project_id, parent_id) REFERENCES document(project_id, id) ON DELETE RESTRICT,
@@ -145,7 +146,7 @@ CREATE TABLE text_anchor (
   document_id uuid NOT NULL,
   current_revision_id uuid NOT NULL,
   from_utf16 integer NOT NULL CHECK (from_utf16 >= 0),
-  to_utf16 integer NOT NULL CHECK (to_utf16 > from_utf16),
+  to_utf16 integer NOT NULL CONSTRAINT text_anchor_range_check CHECK (to_utf16 >= from_utf16),
   quote_sha256 char(64) NOT NULL CHECK (quote_sha256 ~ '^[0-9a-f]{64}$'),
   status text NOT NULL CHECK (status IN ('proposed', 'confirmed', 'needs_review', 'orphaned')),
   version integer NOT NULL DEFAULT 1 CHECK (version > 0),
@@ -168,7 +169,7 @@ CREATE TABLE anchor_history (
   version integer NOT NULL CHECK (version > 0),
   revision_id uuid NOT NULL,
   from_utf16 integer NOT NULL CHECK (from_utf16 >= 0),
-  to_utf16 integer NOT NULL CHECK (to_utf16 > from_utf16),
+  to_utf16 integer NOT NULL CONSTRAINT anchor_history_range_check CHECK (to_utf16 >= from_utf16),
   status text NOT NULL CHECK (status IN ('proposed', 'confirmed', 'needs_review', 'orphaned')),
   recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (project_id, evidence_id, version),
@@ -247,3 +248,14 @@ CREATE TABLE change_set (
 );
 
 CREATE INDEX change_set_project_status_created_idx ON change_set(project_id, status, created_at DESC);
+
+CREATE TABLE module_record (
+  project_id uuid NOT NULL REFERENCES project(id) ON DELETE RESTRICT,
+  module_id text NOT NULL CHECK (length(btrim(module_id)) > 0),
+  key text NOT NULL CHECK (length(btrim(key)) > 0),
+  value jsonb NOT NULL CHECK (jsonb_typeof(value) = 'object'),
+  version integer NOT NULL DEFAULT 1 CHECK (version > 0),
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY (project_id, module_id, key)
+);

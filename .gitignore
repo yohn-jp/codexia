@@ -49,3 +49,6 @@ crash.log
 # Python bytecode is regenerated and never committed.
 __pycache__/
 *.pyc
+
+# Verified pgschema distribution, materialized at build time.
+/packages/persistence-postgres/bin/

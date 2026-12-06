@@ -91,7 +91,6 @@ test('fails closed on API epoch, persistence format, migration, profile, or plat
   const changes = [
     { identity: identity(sha('d'), { apiEpoch: 2 }) },
     { identity: identity(sha('d'), { persistenceFormat: 2 }) },
-    { identity: identity(sha('d'), { migrationFingerprint: digest('9') }) },
     { identity: identity(sha('d'), { profile: 'core' }) },
     { identity: identity(sha('d'), { platform: 'linux/arm64' }) },
   ];
@@ -103,6 +102,16 @@ test('fails closed on API epoch, persistence format, migration, profile, or plat
   assert.throws(() => assertPushDeploymentAdmission(certificate(), installed(), {
     expectedMainSha: sha('b'), deployedUiEpoch: 2,
   }), /frontend/);
+});
+
+test('a database schema change is admitted only with its explicit approval, and only that axis is relaxed', () => {
+  const changed = certificate({ identity: identity(sha('d'), { migrationFingerprint: digest('9') }) });
+  assert.throws(() => assertPushDeploymentAdmission(changed, installed(), { expectedMainSha: sha('b'), deployedUiEpoch: 1 }),
+    /approved database schema change/);
+  assert.equal(assertPushDeploymentAdmission(changed, installed(), { expectedMainSha: sha('b'), deployedUiEpoch: 1, schemaChangeApproved: true }).unchanged, false);
+  const both = certificate({ identity: identity(sha('d'), { migrationFingerprint: digest('9'), persistenceFormat: 2 }) });
+  assert.throws(() => assertPushDeploymentAdmission(both, installed(), { expectedMainSha: sha('b'), deployedUiEpoch: 1, schemaChangeApproved: true }),
+    /persistent-format/);
 });
 
 test('rejects malformed or mutable images and incomplete provenance', () => {

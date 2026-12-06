@@ -14,11 +14,12 @@ const exactPaths = new Set([
   '.github/workflows/verify.yml',
   '.github/workflows/verify-profile.yml',
   'app/package.json',
-  'packages/persistence-postgres/src/migration-set.ts',
+  'packages/persistence-postgres/src/schema-source.ts',
+  'packages/persistence-postgres/scripts/install-pgschema.mjs',
   'packages/persistence-postgres/tests/db-contract/toolchain.json',
   'packages/api/src/auth-schema.ts',
 ]);
-const wholeTrees = ['scripts/', 'deploy/', 'profiles/', 'packages/persistence-postgres/migrations/'];
+const wholeTrees = ['scripts/', 'deploy/', 'profiles/', 'packages/persistence-postgres/schema/'];
 const safeLiteral = file => !/[\s\[\]*?\\]/u.test(file);
 
 export function evidenceCheckoutInputs(tracked) {

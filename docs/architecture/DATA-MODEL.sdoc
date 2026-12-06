@@ -14,7 +14,7 @@ MID: 62b5996b4ce191ef2702bac7bb7a9273
 STATEMENT: >>>
 **インフラStateの分類:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] により同じPostgreSQL 17クラスタ内にOpenTofu `pg` Backend専用DB/Roleを設けるが、このStateはProject/Document/Revision/Better Auth等の製品ドメイン正本ではない。HCLが所望状態、Cloudflare実資源が実在状態であり、Stateはimportで再構築可能な管理記録である。製品DBの初期化・更新・バックアップ復元はState DBを変更しない。State DBの障害・再採用は原稿のschema migration/owner再登録を引き起こさない。
 
-**種別: 正本・規範的設計。** 本書は [LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計] のデータ責務を具体化する。物理列型・索引・制約の現行実装は `packages/persistence-postgres/migrations/*.sql` により照合するが、変更の可否は本書と [LINK: DOC-ARCHITECTURE-CORE, Core] の不変条件で判断する。
+**種別: 正本・規範的設計。** 本書は [LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計] のデータ責務を具体化する。物理列型・索引・制約の現行実装は `packages/persistence-postgres/schema/*.sql`（宣言的DDLの唯一の正本）により照合するが、変更の可否は本書と [LINK: DOC-ARCHITECTURE-CORE, Core] の不変条件で判断する。
 <<<
 
 [[SECTION]]
@@ -65,7 +65,7 @@ TITLE: 境界・正常系・異常系
 [TEXT]
 MID: f027c06ade519592ebaadce0d380a577
 STATEMENT: >>>
-- 作品の正本、認証、ユーザー状態、運用記録のスキーマ・ロール・認可を分離する。publicを含むアプリ領域は非ログイン所有者と必要最小限のDML runtime権限に分離し、DDL・ledger更新は管理／初期化主体に限定する。Job、Recent Activity、Speakerは専用スキーマと領域別権限を持ち、既存アプリログインを共有する。認証とバックアップexecutorの専用ログインと権限を分離する。詳細は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT, DB詳細契約]。既存project/owner identity、read/write scope、author承認を変えず、第二writerや新ORMを導入しない。
+- 作品の正本、認証、ユーザー状態、運用記録のスキーマ・ロール・認可を分離する。publicを含むアプリ領域は非ログイン所有者と必要最小限のDML runtime権限に分離し、DDL・release binding更新は管理／初期化主体に限定する。Job、Recent Activity、Speakerは専用スキーマと領域別権限を持ち、既存アプリログインを共有する。認証とバックアップexecutorの専用ログインと権限を分離する。詳細は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT, DB詳細契約]。既存project/owner identity、read/write scope、author承認を変えず、第二writerや新ORMを導入しない。
 - ジョブ登録・状態遷移・結果・通知生成・既読の整合性はDBで原子的に確定する。terminal状態の不変性、ID再利用拒否、保持件数・容量上限、再起動時の中断状態、既存API/SSEの意味を維持する。DB移行は永続実行キューの導入や中断ジョブの自動再実行を意味しない。receipt確定前の成功通知を禁止する。
 - Recent Activityはowner/project/deviceとwriter sequence/page sequenceの識別・境界を保持する。cursorと順序メタデータは同一トランザクションで更新し、古い応答が新しい状態を上書きしない。冪等再送と遅延ページの既存契約を維持する。
 - DB停止・transaction失敗時は正本への永続化成功を返さない。ローカルファイルへの代替書込み、成功したとみなすフォールバック、DBとファイルの恒久dual-writeは禁止する。
@@ -82,7 +82,7 @@ TITLE: 移行と受入
 MID: b7759d9e6c7b9b78e4ab4447e09a3e04
 STATEMENT: >>>
 - 全runtime profile、ファイル書込み、外部依存、volumeを棚卸しし、永続／派生／一時／独立保全を分類する。派生物は空のcacheから復元でき、作者の確定判断を失わないことを実際に検証する。Speaker の適用済み gate と表示対象の評価結果は PostgreSQL から復旧し、検索索引などの派生物は空の cache から再生成する。
-- 対象は旧DB・旧history・旧Speaker状態が存在しない正規新規構築とする。DB不在と初期化承認を既存R4で確認し、認定済みの正規schemaを空のDBから構築する。旧ファイルimport、旧ledger変換、移行receipt、dual-write、互換分岐は実装しない。既存または不明なデータを検出した場合は無変更停止し、別途判断を求める。
+- 対象は旧DB・旧history・旧Speaker状態が存在しない正規新規構築とする。DB不在と初期化承認を既存R4で確認し、認定済みの宣言的schemaを空のDBから構築する。旧ファイルimport、旧台帳変換、移行receipt、dual-write、互換分岐は実装しない。既存または不明なデータを検出した場合は無変更停止し、別途判断を求める。
 - 隔離した実PostgreSQL 17で状態遷移、同時更新、順序逆転、DB停止、初期化失敗、API再起動、同一ID再送、権限拒否を検証する。実ログインとpgTAPで実効権限を確認する。DB専用producer・独立復元の受入後に旧history volume、旧ファイルストアと関連保守処理を廃止する。既存保全物の削除は許可しない。
 - 空のVMに構成・秘密情報を正規経路で再配備し、独立保全されたPostgreSQLクラスタを復元する。確定済み原稿／履歴、owner認証、運用設定、ジョブ・通知、編集位置の同一性とAPI readiness、派生データの再生成を照合する。旧 `/history` や `/data` のコピーなしで成立することを受入条件とする。
 - [LINK: DOC-DEPLOYMENT-BACKUP, Backup] が現行保全経路と後続のDB専用バックアップへの切替条件を所有する。集約だけで独立復旧試験や従来の保護義務を免除しない。
@@ -143,9 +143,9 @@ TITLE: スキーマの更新と回復
 [TEXT]
 MID: 4a859aac0cd617edff3579cf631a14cd
 STATEMENT: >>>
-物理スキーマはチェックサム付きの versioned migration ledger として管理し、適用済み SQL を改変しない。`migrationSetFingerprint` は migration 名/チェックサム集合の一致を確認する。既存より新しい DB、欠落した migration、変更された checksum のいずれも**互換とみなさない**。
+物理スキーマは schema/*.sql の宣言的所望状態として管理し、差分算出と適用は固定版pgschemaのplan/applyが行う。DDL正本のSHA-256から成るfingerprintをpublic schemaのcommentに記録し、収束完了後にだけ収束済みbindingとする。bindingの一致だけでは物理一致とみなさず、管理者側の検証でpgschema planの差分ゼロを確認する。既存より新しいDB、未管理object、物理drift、別fingerprintのDBは**互換とみなさない**。
 
-通常の OCI イメージ更新はスキーマ変更を実行せず、互換性を観測するだけとする。DB migration、認証 schema、persistence format の変更が必要なら、独立した設計・暗号化バックアップ・隔離復元ドリル・停止中の migration・再検証・失敗時のデータ復旧計画を承認してから実行する。コンテナー image rollback と database restore は別操作である。
+通常の OCI イメージ更新はスキーマ変更を実行せず、互換性を観測するだけとする。DBスキーマ（宣言的DDL）、認証 schema、persistence format の変更が必要なら、独立した設計・暗号化バックアップ・隔離復元ドリル・停止中の加算的schema更新・再検証・失敗時のデータ復旧計画を承認してから実行する。コンテナー image rollback と database restore は別操作である。
 
 - 読取性能と Snapshot: [LINK: DOC-ARCHITECTURE-BACKEND-READ-MODEL, Backend read model]
 - 認証 schema: [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API 認証・認可]

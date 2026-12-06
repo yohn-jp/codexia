@@ -10,7 +10,7 @@ flowchart TD
     QUEUE --> ENABLE{"有効化フラグと保護環境の承認あり"}
     ENABLE -->|いいえ| SKIP["安全に skip: VM不変"]
     ENABLE -->|はい| FRESH["queue内でsourceとreleaseを再検証"]
-    FRESH --> COMPAT{"Full / API epoch / migration fingerprint<br/>/ persistence format / auth schema の互換性"}
+    FRESH --> COMPAT{"Full / API epoch / schema fingerprint<br/>/ persistence format / auth schema の互換性"}
     COMPAT -->|不明または不一致| MAINT["停止: 非互換・不明状態を観測"]
     COMPAT -->|一致| SSH["Access Service Auth / Tunnel → pinned SSH<br/>rootless codexia"]
     SSH --> LOCK["host lock / 中断transactionの回復確認"]

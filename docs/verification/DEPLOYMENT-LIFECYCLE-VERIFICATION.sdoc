@@ -92,11 +92,11 @@ STATEMENT: >>>
 | `DLV-R4-02` | 外部Cloudflare資源のみ既存、VM基盤なし | 外部資源を上書きせずVM側のみ構築し管理接続・公開遮断を維持 | H＋E | H |
 | `DLV-R4-03` | VM connectorのみ既存、外部資源・設定が部分欠落 | 同一性を再検証し不足だけ収束。別ownerのconnectorを流用しない | H＋E | H |
 | `DLV-R4-04` | canonicalな部分構築、既存UID/volume/Secret・roleがある | 既存同一性を保った冪等収束。Secret自動rotation・別DB削除なし | H | H,X |
-| `DLV-R4-05` | DB初期化承認がない、未確定または未認定Full | schema・ledger・Auth・Owner・公開を変更しない | I＋H | V,S,X |
-| `DLV-R4-06` | DB不存在と新規意図・初期化承認・Fullが確認済み | PostgreSQL17の専用logical DB、ledger、Auth schemaを正規に初期化、対象外cluster/DBを保持 | H | X,Y |
+| `DLV-R4-05` | DB初期化承認がない、未確定または未認定Full | schema・release binding・Auth・Owner・公開を変更しない | I＋H | V,S,X |
+| `DLV-R4-06` | DB不存在と新規意図・初期化承認・Fullが確認済み | PostgreSQL17の専用logical DB、schema binding、Auth schemaを正規に初期化、対象外cluster/DBを保持 | H | X,Y |
 | `DLV-R4-07` | 既存clusterでlogical DBのみ不存在、旧API/Owner/Release残存 | queue＋lock内で不存在と対象同一性を再検証してDBに束縛された残存状態だけ整理。既存データがあれば停止 | I＋H | V |
 | `DLV-R4-08` | 初期化・schema・marker・grantの各Checkpointで中断 | 同一cluster・同一install intent・Owner未登録の証明がある場合だけ再開。証拠不明ならR0 | I＋H | S,V |
-| `DLV-R4-09` | 既存互換DB・Owner/Secretが存在する採用・再適用 | cluster・ledger・Owner・Passkey・Secret・dataを保持。登録キーを再発行しない | H | H,Y |
+| `DLV-R4-09` | 既存互換DB・Owner/Secretが存在する採用・再適用 | cluster・schema binding・Owner・Passkey・Secret・dataを保持。登録キーを再発行しない | H | H,Y |
 | `DLV-R4-10` | 非canonical構成、権限不足、認証失敗、別owner、未知DB | 既存DBと秘密を保持して安全停止。観測失敗を新規と扱わない | I＋H | V,H |
 <<<
 
@@ -137,11 +137,11 @@ STATEMENT: >>>
 
 | ケースID | 事前状態・イベント・入力 | 必須Oracle（事後条件・禁止事項） | 証明層 | 現行検証候補（充足未認定） |
 | --- | --- | --- | --- | --- |
-| `DLV-R6-01` | 新規DB・Owner登録済み・互換Frontend・clean slot・初回承認 | 認定済みFullを通常deployで有効化、ledger/Auth/readinessを確認。純新規に事前backupを要求しない | I＋H | X,Y,A,K |
+| `DLV-R6-01` | 新規DB・Owner登録済み・互換Frontend・clean slot・初回承認 | 認定済みFullを通常deployで有効化、schema binding/Auth/readinessを確認。純新規に事前backupを要求しない | I＋H | X,Y,A,K |
 | `DLV-R6-02` | 初回承認・DB使用承認・公開承認のいずれか不足 | 未配置を維持し、Owner/DB/Frontendに副作用を与えない | L＋H | X,Y,A |
 | `DLV-R6-03` | API container/unit/activation link/rollbackまたはrelease残存 | 承認があってもclean slotを偽装せず停止。孤立recordを上書きしない | I＋H | X,Y,A |
 | `DLV-R6-04` | Frontend欠落・非互換、Owner/client/Secret未検証 | R0/R5/R3で停止し、Backendだけを先行公開しない | L＋H | P,A |
-| `DLV-R6-05` | 既存互換DBの採用、保存証拠と別途承認が適切 | 専用adopt経路でDB初期化禁止、cluster・Owner・ledger・historyを保全して初回有効化 | I＋H | O,A,V |
+| `DLV-R6-05` | 既存互換DBの採用、保存証拠と別途承認が適切 | 専用adopt経路でDB初期化禁止、cluster・Owner・schema binding・historyを保全して初回有効化 | I＋H | O,A,V |
 | `DLV-R6-06` | 採用対象・独立保全・Owner binding・承認が欠落/差替え | 無変更停止し、initial-install承認への読み替えを拒否 | L＋I | O,A,V |
 | `DLV-R6-07` | 保護window期限切れ・直前の承認/対象変更 | 候補開始前およびゲート開放直前の再照合で停止し、Owner/DBを保持 | I＋H | A,P |
 | `DLV-R6-08` | 初回起動・readiness・公開前に失敗/中断 | 公開閉のまま既知intentで安全復旧。初期化やOwner登録を再実行しない | H | R,X |
@@ -164,8 +164,8 @@ STATEMENT: >>>
 | --- | --- | --- | --- | --- |
 | `DLV-R8-01` | 現稼働と同一Digestの再適用 | readiness・release/Quadlet/identityを再検査し、無条件のAPI再起動・backup・DB変更をしない | H | X,Y,K |
 | `DLV-R8-02` | 同一DigestでQuadlet linkだけdrift | canonical linkのみ修復し、writer/process/Releaseを維持 | H | X |
-| `DLV-R8-03` | 候補のAPI epoch、persistence、migration fingerprint、Auth schemaが不一致 | image-only更新を一切許可せず、既存Writer/DB/Owner不変で停止 | L＋I＋H | P,O,A |
-| `DLV-R8-04` | 証明済み互換Backend digest更新、公開Frontend互換 | 旧identityとcandidateを記録して正常切替。単一Writer、DB/Volume/ledger/dataを維持 | I＋H | X,K |
+| `DLV-R8-03` | 候補のAPI epoch、persistence、schema fingerprint、Auth schemaが不一致 | image-only更新を一切許可せず、既存Writer/DB/Owner不変で停止 | L＋I＋H | P,O,A |
+| `DLV-R8-04` | 証明済み互換Backend digest更新、公開Frontend互換 | 旧identityとcandidateを記録して正常切替。単一Writer、DB/Volume/schema binding/dataを維持 | I＋H | X,K |
 | `DLV-R8-05` | Frontendのみ更新、Backend unchanged、互換と認定あり | Backend/DBを更新せずFrontendを独立適用。非互換・未認証は拒否 | L＋I＋E | O,A |
 | `DLV-R8-06` | Backend変更前にBackup Executor未設定/未起動 | 保全未成立としてCandidate起動前に拒否し既存Writerを復旧 | I＋H | X,K |
 | `DLV-R8-07` | Console保存先・active revisionが未設定/利用不可 | 必要保全が証明できなければ更新拒否。初回Activationには同条件を課さない | I＋H | X,K |
@@ -198,7 +198,7 @@ STATEMENT: >>>
 | `DLV-REC-02` | Stop・gate・Quadlet・release復旧の各外部操作失敗 | 無理に成功宣言せずdurable intent維持。既存Writer確認できない間ゲートは閉 | I＋H | R |
 | `DLV-REC-03` | 正常復旧後の再実行とcommitted journal再実行 | 旧Writerの不要な再起動・Release変更・過剰なsnapshot削除なし | L＋I | R |
 | `DLV-REC-04` | BackupでSIGKILL・API停止・Executor再起動 | 復旧intentとrunをreconcile、Writerと公開を安全復旧。UNKNOWNを成功にしない | I＋H | B,X,K |
-| `DLV-REC-05` | VM/DB喪失、独立暗号化Backupと復号鍵によるR2 | 隔離先でPostgreSQLのデータ、ledger、Auth、role、Secretを検証。新Ownerや新DB初期化に流用しない | I＋H＋E | B |
+| `DLV-REC-05` | VM/DB喪失、独立暗号化Backupと復号鍵によるR2 | 隔離先でPostgreSQLのデータ、schema binding、Auth、role、Secretを検証。新Ownerや新DB初期化に流用しない | I＋H＋E | B |
 | `DLV-REC-06` | 復元先のcluster/OID変化、source receiptとtarget fingerprint | source/targetを正確に別個識別し、選択した保全点・復旧操作を照合 | I＋H | V,R |
 | `DLV-REC-07` | R2後のR3公開handoff、承認済み対象・window・candidate | 元Writer停止証拠と復元済みOwner/DB、互換Frontendを照合し、既存deploy経路のみ起動 | I＋H＋E | A,V |
 | `DLV-REC-08` | 復旧handoffの改変・失効・別host・源Writer再出現 | 公開とExecutor再開を拒否し、復元データ・証拠を保持。R6/R4に迂回しない | L＋I＋H | R,A |

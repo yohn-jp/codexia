@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import type { ActionResult } from '@codexia/contracts';
-import { migratePostgresDatabase } from '@codexia/persistence-postgres';
+import { initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import { Pool } from 'pg';
 import { JobHistoryError, JobHistoryStore } from './job-history-store.js';
 
@@ -12,7 +12,7 @@ let pool: Pool;
 const SNAPSHOT_PROJECT = 'project-1';
 
 before(async () => {
-  await migratePostgresDatabase(url);
+  await initializeFreshPostgresSchema(url);
   pool = new Pool({ connectionString: url });
 });
 after(async () => {

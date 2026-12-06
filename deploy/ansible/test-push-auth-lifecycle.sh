@@ -75,12 +75,7 @@ SELECT COALESCE((SELECT oid || ':' || pg_get_userbyid(nspowner) FROM pg_namespac
 SELECT COALESCE(string_agg(n.nspname || '.' || c.relname || ':' || c.oid, ',' ORDER BY n.nspname, c.relname), 'no application relations')
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname IN ('public', 'codexia_auth');
-SELECT to_regclass('public.codexia_schema_migrations') IS NOT NULL AS has_ledger \gset
-\if :has_ledger
-SELECT COALESCE(jsonb_agg(to_jsonb(m) ORDER BY to_jsonb(m))::text, '[]') FROM public.codexia_schema_migrations m;
-\else
-SELECT 'no application ledger';
-\endif
+SELECT COALESCE(substring(obj_description('public'::regnamespace, 'pg_namespace') from '^codexia-schema:(sha256:[a-f0-9]{64})$'), 'no application schema binding');
 COMMIT;
 SQL
   }
@@ -176,7 +171,7 @@ YAML
   sed -e 's/codexia_database_initialization_approved: true/codexia_database_initialization_approved: false/' -e 's/codexia_stage: bootstrap/codexia_stage: auth-runtime/' \
     "$tmp/auth-stage.yml" > "$tmp/auth-stage-unapproved.yml"
   database_before=$(observe_auth_database)
-  [[ "$database_before" == $'no auth role\nno auth schema\nno application relations\nno application ledger' ]]
+  [[ "$database_before" == $'no auth role\nno auth schema\nno application relations\nno application schema binding' ]]
   require_inactive_api
   if run_playbook "$tmp/auth-stage-unapproved.yml" auth-schema-unapproved; then
     echo 'Fresh application schema initialization bypassed approval' >&2
@@ -246,7 +241,7 @@ YAML
   assert_fixture_management_continues
 
   database_before=$(observe_auth_database)
-  [[ "$database_before" != *'no auth role'* && "$database_before" != *'no auth schema'* && "$database_before" != *'no application ledger'* ]]
+  [[ "$database_before" != *'no auth role'* && "$database_before" != *'no auth schema'* && "$database_before" != *'no application schema binding'* ]]
   require_inactive_api
   if run_deploy head false '' auth-first-install-unapproved; then
     echo 'Fresh Better Auth activation bypassed its explicit installation approval' >&2
