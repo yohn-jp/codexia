@@ -202,3 +202,35 @@ test('binding never judges evidence age: a mutation start needs a fresh current 
   // The retired unbounded recovery override no longer exists.
   assert.throws(() => assertDeploymentPlanBinding({ ...structuredClone(result), approval, now: at(Date.parse(notAfter) + 86_400_000), recover: true }), /Outside approved/);
 });
+
+test('every R5 stage is approved within an open window, and an approval never outlives it', () => {
+  const stages = [
+    [{ A: 'pending', B: 'absent' }, ['owner-enrollment']],
+    [{ A: 'pending', B: 'setup' }, ['owner-enrollment']],
+    [{ A: 'unprepared', B: 'setup' }, ['owner-enrollment']],
+  ];
+  for (const [state, grants] of stages) {
+    const input = baseline();
+    input.observation = { ...input.observation, state: { ...ready, F: 'absent', ...state }, frontendAdmission: 'not-applicable' };
+    const open = createDeploymentPlan(input);
+    assert.equal(open.plan.candidateRoute, 'R5');
+    assert.deepEqual(open.plan.blockers, ['approval-required']);
+    assert.deepEqual(open.plan.requiredApprovals, grants);
+    // No window, or one that closed before the plan, is a blocker and never an approvable R5.
+    for (const window of [null, { id: 'closed', notBefore: '2026-11-24T02:00:00.000Z', notAfter: '2026-11-24T03:00:00.000Z' }]) {
+      const closed = createDeploymentPlan({ ...input, window }).plan;
+      assert.equal(closed.candidateRoute, 'R5');
+      assert.equal(closed.route, 'R0');
+      assert.ok(closed.blockers.includes('missing-or-expired-window'), JSON.stringify(window));
+    }
+    // The approved plan starts a change only inside its own window; the same approval after the window is refused.
+    const approval = { planSha256: open.planSha256, grants };
+    const bind = at => assertDeploymentPlanBinding({ ...structuredClone(open), approval, now: new Date(at) });
+    assert.equal(bind(open.plan.window.notAfter), open.planSha256);
+    assert.throws(() => bind(Date.parse(open.plan.window.notAfter) + 1), /Outside approved/);
+  }
+  // Only R5 gained the window rule here: R4 and R8 stay bounded by observation freshness alone.
+  const r4 = baseline();
+  r4.observation = { ...r4.observation, state: { M: 'ready', H: 'partial', D: 'absent', A: 'absent', B: 'absent', F: 'absent', T: 'none' }, frontendAdmission: 'not-applicable' };
+  assert.deepEqual(createDeploymentPlan({ ...r4, window: null }).plan.blockers, ['approval-required']);
+});

@@ -8,6 +8,7 @@ import { readPreservationEvidence } from './preservation.mjs';
 import { actionsRepository } from '../../github/repository.mjs';
 import { digestEvidence } from './evidence-digest.mjs';
 import { classifyEdgeFailure } from './edge-failure.mjs';
+import { classifyPreflightFailure } from './failure-cause.mjs';
 import { baseQuadletNames, observeLifecycleHost } from '../engine/host-observation.mjs';
 import { authSchemaFingerprint, CODEXIA_AUTH_SCHEMA } from '../../../packages/api/src/auth-schema.ts';
 
@@ -197,13 +198,12 @@ async function planObservation({ bootstrapMode } = {}) {
         },
       })
       : deploymentEdgeFromEnvironment(env);
-    const { planFromObservations } = await import('./observe.mjs');
+    const { planFromObservations, backendExpectedByHost } = await import('./observe.mjs');
     let edge = null;
     let edgeFailure = null;
     try {
       edge = await edgeReader.observeLifecycle({
-        backendExpected: host.backend?.state === 'running' ||
-          (host.backend?.databaseAbsent === true && host.topology?.containers?.['codexia-api'] === true),
+        backendExpected: backendExpectedByHost(host),
         ownerSetup: ['pending', 'unprepared'].includes(host.database?.authState),
       });
     } catch (error) {
@@ -240,10 +240,11 @@ async function planObservation({ bootstrapMode } = {}) {
       '; no mutation authority granted' + (edgeDiagnostics ? '; edge diagnostics: ' + JSON.stringify(edgeDiagnostics) : ''));
     if (result.plan.route === 'R0' &&
       (result.plan.candidateRoute === 'R0' || result.plan.blockers.some(reason => reason !== 'approval-required'))) process.exitCode = 1;
-  } catch {
+  } catch (error) {
+    const cause = classifyPreflightFailure(error);
     await writeFile(output(), JSON.stringify({ ...binding, format: 'codexia-lifecycle-preflight-failure/v1',
-      route: 'R0', reason: stage, observedAt: new Date().toISOString() }) + '\n', { mode: 0o600, flag: 'wx' });
-    console.error('Lifecycle operation stopped at ' + stage);
+      route: 'R0', reason: stage, cause, observedAt: new Date().toISOString() }) + '\n', { mode: 0o600, flag: 'wx' });
+    console.error('Lifecycle operation stopped at ' + stage + ' (' + cause + ')');
     process.exitCode = 1;
   }
 }
@@ -259,8 +260,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
       bootstrapMode: env.CODEXIA_BOOTSTRAP_MODE,
     });
     else throw new Error('Unknown lifecycle preflight operation');
-  } catch {
-    console.error('Protected lifecycle operation failed');
+  } catch (error) {
+    console.error('Protected lifecycle operation failed (' + classifyPreflightFailure(error) + ')');
     process.exitCode = 1;
   }
 }
