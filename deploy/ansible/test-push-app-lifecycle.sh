@@ -729,7 +729,7 @@ build_schema_candidate() {
   context="$build_context/$scenario"
   rootless mkdir -p "$context"
   cat > "$tmp/$scenario.mutate.mjs" <<'MUTATE'
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { packagedSchemaFingerprint } from '@codexia/persistence-postgres';
 const [table, historyTable] = [process.argv[2], process.argv[3]];
 if (!/^[a-z_]+$/u.test(table) || (historyTable !== undefined && !/^[a-z_]+$/u.test(historyTable))) throw new Error('Invalid probe table');
@@ -740,11 +740,29 @@ const file = '/app/update-identity.json';
 const identity = JSON.parse(readFileSync(file, 'utf8'));
 identity.migrationFingerprint = await packagedSchemaFingerprint();
 writeFileSync(file, JSON.stringify(identity) + '\n');
+// Only the disposable fixture image is changed. The native pgschema binary still executes the real first schema;
+// once it commits, SIGKILL terminates the owning apply process before the second schema can run.
+if (process.env.CODEXIA_FIXTURE_KILL_AFTER_PUBLIC === '1') {
+  const binary = new URL('../bin/pgschema', import.meta.resolve('@codexia/persistence-postgres'));
+  renameSync(binary, new URL('../bin/pgschema.fixture-real', import.meta.resolve('@codexia/persistence-postgres')));
+  writeFileSync(binary, [
+    '#!/bin/sh',
+    '"$0.fixture-real" "$@"',
+    'status=$?',
+    'if [ "$status" -eq 0 ] && [ "$1" = apply ]; then',
+    '  case " $* " in',
+    '    *" --schema public "*) echo "FIXTURE_SIGKILL_AFTER_NATIVE_PUBLIC_APPLY" >&2; kill -KILL "$PPID" ;;',
+    '  esac',
+    'fi',
+    'exit "$status"',
+  ].join('\\n') + '\\n');
+  chmodSync(binary, 0o755);
+}
 MUTATE
   {
     printf 'ARG BASE_IMAGE\nFROM ${BASE_IMAGE}\n'
     printf 'USER root\nCOPY mutate.mjs /app/schema-mutate.mjs\n'
-    printf 'RUN node /app/schema-mutate.mjs %s %s && rm /app/schema-mutate.mjs\n' "$table" "$history_table"
+    printf 'RUN CODEXIA_FIXTURE_KILL_AFTER_PUBLIC=%s node /app/schema-mutate.mjs %s %s && rm /app/schema-mutate.mjs\n' "$([[ "$scenario" == schema-interrupted ]] && echo 1 || echo 0)" "$table" "$history_table"
     printf 'USER node\n'
     if [[ "$scenario" == schema-failed ]]; then printf 'ENTRYPOINT ["/bin/false"]\n'; fi
   } > "$tmp/$scenario.Dockerfile"
