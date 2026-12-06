@@ -216,8 +216,17 @@ test('a database schema change is an approved axis of an ordinary update, never 
   assert.ok(plan.observation.changeAxes.includes('sql-ledger'));
   assert.ok(plan.requiredApprovals.includes('database-schema-change'));
   assert.ok(!plan.blockers.includes('incompatible-ordinary-update'));
-  assert.equal(plan.requiresPreservation, true, 'a schema change needs its pre-change backup evidence');
-  assert.ok(plan.blockers.includes('missing-preservation-evidence'));
+  assert.equal(plan.requiresPreservation, false, 'the update transaction makes and verifies the pre-change backup itself');
+  assert.ok(!plan.blockers.includes('missing-preservation-evidence'));
+  assert.deepEqual(plan.blockers, ['approval-required']);
+  // A source difference whose native plan has no step (formatting or comments only) needs no DDL approval.
+  const withoutSteps = structuredClone(f);
+  withoutSteps.host.database.schemaPlan = { digest: 'sha256:' + h('7'), from: f.host.database.schemaFingerprint, target: f.candidateBackend.identity.migrationFingerprint, steps: 0 };
+  const zero = planFromObservations(withoutSteps).plan;
+  assert.ok(!zero.observation.changeAxes.includes('sql-ledger'));
+  assert.ok(!zero.requiredApprovals.includes('database-schema-change'));
+  withoutSteps.host.database.schemaPlan.steps = 2;
+  assert.ok(planFromObservations(withoutSteps).plan.requiredApprovals.includes('database-schema-change'));
   // A database that is neither the installed release nor the target stays an unknown state.
   f.host.database.schemaFingerprint = 'sha256:' + h('8');
   const unknown = planFromObservations(f).plan;

@@ -145,7 +145,7 @@ function engineRequest({ route, plan, planSha256, release, observed, intent, win
   const shape = ROUTES[shapeKey(plan)];
   const host = observed.host;
   const admission = { ...release.admission, mode: shape.mode, target: deps.target,
-    schemaChangeApproved: plan.requiredApprovals.includes('database-schema-change'),
+    schemaChangeApproved: Boolean(host.database?.schemaPlan),
     ...(shape.mode === 'update' ? { installed: { image: host.backend.writer.image, identity: host.backend.writer.identity } } : {}),
     ...(shape.mode === 'bootstrap' ? {} : { deployedUiEpoch: observed.edge.frontend?.apiEpoch }) };
   return {

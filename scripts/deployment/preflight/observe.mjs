@@ -67,6 +67,13 @@ function stateDatabase(database, target, intent, installedFingerprint = null) {
     ? 'compatible' : 'incompatible';
 }
 
+/**
+ * A different source fingerprint is a physical change only when the native plan has steps. A release whose declarations
+ * differ in formatting or comments alone plans zero steps: it needs no DDL approval, only the receipt update after
+ * the physical and ACL verification. Without a saved plan observation the difference is assumed physical.
+ */
+const physicalSchemaChange = host => !(Number.isSafeInteger(host.database?.schemaPlan?.steps) && host.database.schemaPlan.steps === 0);
+
 function deriveHost(host, intent, target, ctx) {
   const { state, blockers } = ctx;
   state.M = host.M;
@@ -108,7 +115,7 @@ function deriveBackend(host, edge, target, installedCertificate, context, ctx) {
       changeAxes.push('persistence-format');
       if (host.database?.state === 'initialized') state.D = 'incompatible';
     }
-    if (identity.migrationFingerprint !== target.backend.migrationFingerprint) changeAxes.push('sql-ledger');
+    if (identity.migrationFingerprint !== target.backend.migrationFingerprint && physicalSchemaChange(host)) changeAxes.push('sql-ledger');
     if (writer.authMode !== 'better-auth') changeAxes.push('auth-mode');
     const publicIdentity = edge?.backend;
     if (!publicIdentity || publicIdentity.apiEpoch !== identity.apiEpoch || publicIdentity.version !== identity.version ||
@@ -130,7 +137,7 @@ function deriveDatabaseAndAuth(host, target, ctx) {
   const { state, changeAxes } = ctx;
   const database = host.database;
   if (database?.state === 'initialized' &&
-      database.schemaFingerprint !== target.backend.migrationFingerprint) changeAxes.push('sql-ledger');
+      database.schemaFingerprint !== target.backend.migrationFingerprint && physicalSchemaChange(host)) changeAxes.push('sql-ledger');
   // Every observed owner state, including recovery, must still match a certified auth catalog.
   if (['ready', 'pending', 'unprepared', 'recovery'].includes(state.A)) {
     if (!taggedHash.test(database.authSchemaSha256 ?? '')) {

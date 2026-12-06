@@ -56,7 +56,7 @@ export function deployAnsibleVariables({ admitted, certificateFile, flags = {}, 
     codexia_database_adoption_approved: mode === 'adoption' && flags.databaseAdoption === true,
     // The approved native pgschema plan, bound by digest to the reviewed Deployment plan (updates only).
     codexia_database_schema_change_approved: schemaPlan !== null,
-    ...(schemaPlan === null ? {} : { codexia_expected_schema_change: { planDigest: schemaPlan.digest, from: schemaPlan.from, target: schemaPlan.target } }),
+    ...(schemaPlan === null ? {} : { codexia_expected_schema_change: { planDigest: schemaPlan.digest, from: schemaPlan.from, target: schemaPlan.target, steps: schemaPlan.steps } }),
   };
   if (schemaPlan !== null) {
     assert.equal(mode, 'update', 'Only an ordinary update applies an approved schema change');

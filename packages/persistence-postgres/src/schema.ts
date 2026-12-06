@@ -370,7 +370,17 @@ export interface SchemaConvergenceOptions extends SchemaRoleOptions {
   readonly planDigest?: string;
 }
 
-/** The digest the deployment approval binds: the saved native plan files, byte for byte, in schema order. */
+/**
+ * The digest the deployment approval binds: the saved native plan files in schema order. pgschema stamps every plan
+ * with a creation time, which says nothing about the change; it is the only field left out, so re-observing an unchanged
+ * database yields the same digest while any step, fingerprint or target change yields another.
+ */
+function canonicalPlan(text: string): string {
+  const plan = JSON.parse(text) as Record<string, unknown>;
+  delete plan.created_at;
+  return JSON.stringify(plan);
+}
+
 export async function savedPlanDigest(directory: string): Promise<string> {
   const entries: [string, string][] = [];
   for (const schema of [...applicationSchemas].sort()) {
@@ -378,7 +388,7 @@ export async function savedPlanDigest(directory: string): Promise<string> {
     entries.push([
       schema,
       createHash('sha256')
-        .update(await readFile(file))
+        .update(canonicalPlan(await readFile(file, 'utf8')))
         .digest('hex'),
     ]);
   }
@@ -437,8 +447,22 @@ export async function convergeApplication(
           return [];
         }
         if (initialization) {
-          // Unmanaged content of public is refused before any other namespace is created, so a refusal changes nothing.
-          requireApprovableSteps(stepsOf(await planAll(planner, ['public'], temporary)));
+          // Unmanaged content of any existing managed schema is refused before a missing namespace is created, so a
+          // refusal changes nothing.
+          const present = new Set(
+            (
+              await client.query<{ nspname: string }>('SELECT nspname FROM pg_namespace WHERE nspname = ANY($1)', [applicationSchemas])
+            ).rows.map(row => row.nspname),
+          );
+          requireApprovableSteps(
+            stepsOf(
+              await planAll(
+                planner,
+                applicationSchemas.filter(schema => present.has(schema)),
+                temporary,
+              ),
+            ),
+          );
           await createManagedSchemas(client, owner);
         }
         const plans = saved ?? (await planAll(planner, applicationSchemas, temporary));
@@ -527,10 +551,20 @@ export async function planPostgresSchemaChange(
           }
         }
         await mkdir(options.outputDirectory, { recursive: true });
-        for (const plan of plans)
-          await copyFile(plan.file, path.join(options.outputDirectory, plan.schema + '.json'), constants.COPYFILE_EXCL);
+        // An approved file stays as it is while the plan it describes is unchanged: re-observation compares, it never
+        // replaces. Only a changed plan replaces the saved files, which needs a new approval.
+        const fresh = await savedPlanDigest(temporary);
+        const kept = await savedPlanDigest(options.outputDirectory).then(
+          digest => digest,
+          () => undefined,
+        );
+        if (kept !== fresh) {
+          for (const plan of plans) await rm(path.join(options.outputDirectory, plan.schema + '.json'), { force: true });
+          for (const plan of plans)
+            await copyFile(plan.file, path.join(options.outputDirectory, plan.schema + '.json'), constants.COPYFILE_EXCL);
+        }
         return {
-          digest: await savedPlanDigest(options.outputDirectory),
+          digest: fresh,
           directory: options.outputDirectory,
           from: binding.state === 'bound' ? (binding.fingerprint ?? null) : null,
           target,

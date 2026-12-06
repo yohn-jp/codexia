@@ -287,7 +287,7 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
           fs.writeFileSync(certificateFile, JSON.stringify(admitted.certificate), { mode: 0o600, flag: 'wx' });
           await runAnsible('deploy', deployAnsibleVariables({ admitted, certificateFile, flags: input.flags, evidence: fresh.evidence,
             deployedUiEpoch: admitted.deployedUiEpoch, priorImage,
-            schemaPlan: fresh.plan.requiredApprovals.includes('database-schema-change') ? fresh.host.database.schemaPlan : null }), null);
+            schemaPlan: fresh.host.database?.schemaPlan ?? null }), null);
         });
         await settle('backend', fresh);
       },

@@ -66,7 +66,8 @@ export async function planLifecycleSchema({ context, inventory, scratchRoot, env
       cwd: fileURLToPath(repositoryRoot), env: { ...environment, ...targetEnvironment(context) }, timeoutMs: 600_000, onProgress });
     const plan = JSON.parse(await readFile(out, 'utf8'));
     assert.match(plan.digest ?? '', /^sha256:[a-f0-9]{64}$/u, 'The saved schema plan has no valid digest');
-    return { digest: plan.digest, from: plan.from, target: plan.target };
+    assert.ok(Number.isSafeInteger(plan.steps) && plan.steps >= 0, 'The saved schema plan has no step count');
+    return { digest: plan.digest, from: plan.from, target: plan.target, steps: plan.steps };
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }

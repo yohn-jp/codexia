@@ -39,6 +39,8 @@ case "$operation" in
   apply-maintenance)
     reviewed_image "$image" && [[ $# == 4 && "$4" =~ ^sha256:[a-f0-9]{64}$ ]] ||
       die 'Maintenance requires a reviewed immutable Full image and the approved plan digest' ;;
+  schema-receipt)
+    reviewed_image "$image" && [[ $# == 3 ]] || die 'Reading the schema receipt requires a reviewed immutable Full image' ;;
   verify-bootstrap-resume|converge)
     [[ "$operation" == converge && $# == 2 ]] ||
       { reviewed_image "$image" &&
@@ -136,7 +138,8 @@ application_schema(){
           ownerRole: "codexia_owner", outputDirectory: "/plan/plans", priorDirectory: prior,
         });
         if (saved.target !== identity.migrationFingerprint) throw new Error("Packaged image and planned release differ");
-        console.log(JSON.stringify({ digest: saved.digest, from: saved.from, target: saved.target }));
+        console.log(JSON.stringify({ digest: saved.digest, from: saved.from, target: saved.target,
+          steps: saved.changes.reduce((total, change) => total + change.steps, 0) }));
       } else if (operation === "maintain") {
         // The saved native plans are applied exactly as saved, bound by the approved digest.
         const administrator = adminConnection();
@@ -145,6 +148,10 @@ application_schema(){
         });
         await reconcilePostgresPrivileges(administrator, { ownerRole: "codexia_owner", applicationRole: "codexia" });
         console.log(applied.length ? "MAINTAINED_SCHEMA" : "VERIFIED_EXACT_SCHEMA");
+      } else if (operation === "receipt") {
+        // Read-only: whether the database still carries the release it had before a maintenance attempt.
+        const observed = await inspectPostgresSchema(connection);
+        console.log(JSON.stringify({ state: observed.state, fingerprint: observed.fingerprint ?? null }));
       } else if (operation === "apply") {
         // Schema initialization is a protected administrator action: the administrator creates every
         // object as the NOLOGIN owner, and the application login only receives DML afterwards.
@@ -407,7 +414,7 @@ SQL
   plan-maintenance)
     # Planning is read-only for the database. It saves the native plans where the approved apply step reads them.
     plan_dir="$HOME/.local/state/codexia-deploy/schema-plan"
-    rm -rf -- "$plan_dir"
+    # The approved files are kept while the planned change is unchanged; the library replaces them only on a change.
     install -d -m 700 -- "$plan_dir"
     prior_files="$(podman run --rm --pull=missing --entrypoint=node "$4" --input-type=module -e '
       import { readdirSync, readFileSync } from "node:fs";
@@ -431,6 +438,9 @@ SQL
     [[ -d "$plan_dir/plans" && ! -L "$plan_dir" && -O "$plan_dir" ]] || die 'The approved schema plan is missing'
     schema_mounts=(--volume "$plan_dir:/plan:ro,Z")
     application_schema maintain "$4"
+    ;;
+  schema-receipt)
+    application_schema receipt
     ;;
   verify-bootstrap-resume)
     if [[ $# == 6 ]]; then

@@ -15,6 +15,7 @@ import {
   initializeFreshPostgresSchema,
   inspectPostgresSchema,
   planPostgresSchemaChange,
+  savedPlanDigest,
   verifyPostgresSchema,
 } from './schema.js';
 import { applicationSchemas, packagedSchemaFingerprint, schemaDirectory } from './schema-source.js';
@@ -472,4 +473,51 @@ test('the convergence receipt is not issued while privileges are unsettled', asy
   assert.equal(await binding(pool), 'standard public schema');
   assert.equal((await inspectPostgresSchema(url)).state, 'unconverged');
   await assert.rejects(verifyPostgresSchema(url));
+});
+
+test('re-planning an unchanged change keeps the approved files and the digest, although every plan is time-stamped', async t => {
+  const { url, owner, directory, prior } = await certifiedPrior(t, async dir => {
+    await appendTo(dir, 'public.sql', 'CREATE TABLE maintenance_probe (value text NOT NULL);');
+  });
+  const out = await mkdtemp(path.join(tmpdir(), 'codexia-schema-kept-'));
+  t.after(() => rm(out, { recursive: true, force: true }));
+  const planAgain = () => planPostgresSchemaChange(url, { ownerRole: owner, outputDirectory: out, priorDirectory: prior }, directory);
+  const first = await planAgain();
+  const file = path.join(out, 'public.json');
+  const approved = await readFile(file, 'utf8');
+  await new Promise(resolve => setTimeout(resolve, 1100));
+  const second = await planAgain();
+  assert.equal(second.digest, first.digest);
+  assert.equal(await readFile(file, 'utf8'), approved, 'the approved file is kept, not replaced');
+  assert.equal(await savedPlanDigest(out), first.digest);
+  await appendTo(directory, 'public.sql', 'CREATE TABLE maintenance_second (value text NOT NULL);');
+  const changed = await planAgain();
+  assert.notEqual(changed.digest, first.digest, 'a changed plan needs a new approval');
+});
+
+test('a source change without a physical difference plans zero steps and only updates the receipt after verification', async t => {
+  const { url, pool, owner, directory, prior, target } = await certifiedPrior(t, async dir => {
+    await appendTo(dir, 'public.sql', '-- comment only: no physical difference');
+  });
+  const out = await mkdtemp(path.join(tmpdir(), 'codexia-schema-zero-'));
+  t.after(() => rm(out, { recursive: true, force: true }));
+  const saved = await planPostgresSchemaChange(url, { ownerRole: owner, outputDirectory: out, priorDirectory: prior }, directory);
+  assert.equal(
+    saved.changes.reduce((total, change) => total + change.steps, 0),
+    0,
+  );
+  assert.deepEqual(await convergeApplication(url, { ownerRole: owner, planDirectory: out, planDigest: saved.digest }, directory), []);
+  assert.equal(await binding(pool), 'codexia-schema:' + target);
+});
+
+test('an unknown object in an existing managed schema refuses initialization before any missing namespace is created', async t => {
+  const { url, pool, owner } = await fixture(t);
+  await pool.query(`CREATE SCHEMA codexia_activity AUTHORIZATION ${owner}`);
+  await asOwner(pool, owner, 'CREATE TABLE codexia_activity.foreign_table (id uuid PRIMARY KEY)');
+  const physical = async () =>
+    (await pool.query("SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg\\_%' AND nspname <> 'information_schema' ORDER BY 1"))
+      .rows;
+  const before = await physical();
+  await assert.rejects(initializeFreshPostgresSchema(url, { ownerRole: owner }), /outside the additive policy: drop/);
+  assert.deepEqual(await physical(), before, 'no managed namespace was created by the refusal');
 });

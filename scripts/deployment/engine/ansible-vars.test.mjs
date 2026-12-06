@@ -29,7 +29,7 @@ test('without the approval nothing is authorised, and a bad image is refused', (
 const admittedFor = mode => ({ mode, certificate: { image: 'ghcr.io/o/codexia-backend@sha256:' + 'a'.repeat(64), verifiedMainSha: 'b'.repeat(40),
   producer: { sourceSha: 'c'.repeat(40) }, identity: { profile: 'full' } } });
 const updateBase = { certificateFile: '/tmp/certificate.json', deployedUiEpoch: 3, priorImage: 'ghcr.io/o/codexia-backend@sha256:' + 'd'.repeat(64) };
-const schemaPlan = { digest: 'sha256:' + 'e'.repeat(64), from: 'sha256:' + '1'.repeat(64), target: 'sha256:' + '2'.repeat(64) };
+const schemaPlan = { digest: 'sha256:' + 'e'.repeat(64), from: 'sha256:' + '1'.repeat(64), target: 'sha256:' + '2'.repeat(64), steps: 2 };
 
 test('an ordinary update carries no schema change unless a saved native plan was approved', () => {
   const vars = deployAnsibleVariables({ ...updateBase, admitted: admittedFor('update') });
@@ -40,7 +40,7 @@ test('an ordinary update carries no schema change unless a saved native plan was
 test('the approved saved plan digest and both release bindings reach the transaction', () => {
   const vars = deployAnsibleVariables({ ...updateBase, admitted: admittedFor('update'), schemaPlan });
   assert.equal(vars.codexia_database_schema_change_approved, true);
-  assert.deepEqual(vars.codexia_expected_schema_change, { planDigest: schemaPlan.digest, from: schemaPlan.from, target: schemaPlan.target });
+  assert.deepEqual(vars.codexia_expected_schema_change, { planDigest: schemaPlan.digest, from: schemaPlan.from, target: schemaPlan.target, steps: 2 });
 });
 
 test('a schema change is applied only by an ordinary update with a tagged digest', () => {

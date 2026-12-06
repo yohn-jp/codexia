@@ -146,7 +146,8 @@ function parseIntent() {
       .every(k => typeof v[k] === 'boolean') &&
     (v.hadUnit || !v.gateWasOpen) && (!v.gateHeldForActivation || !v.gateWasOpen) &&
     (v.backupRunId === undefined || (typeof v.backupRunId === 'string' && uuid.test(v.backupRunId))) &&
-    (v.schemaChange === undefined || (v.hadUnit && /^sha256:[a-f0-9]{64}$/u.test(v.schemaChange.planDigest ?? ''))),
+    (v.schemaChange === undefined || (v.hadUnit && /^sha256:[a-f0-9]{64}$/u.test(v.schemaChange.planDigest ?? '') &&
+      /^sha256:[a-f0-9]{64}$/u.test(v.schemaChange.from ?? '') && /^[^\s@]+@sha256:[a-f0-9]{64}$/u.test(v.schemaChange.image ?? ''))),
     'Invalid deployment transaction intent');
   if (v.recoveryOperationId !== undefined || v.recoveryEvidenceSha256 !== undefined)
     requireState(!v.hadUnit && !v.gateWasOpen && !v.releasePresent && v.gateHeldForActivation &&
@@ -175,6 +176,18 @@ async function stopLoadedAPI() {
   requireState(stopped === 'inactive', 'Could not stop and verify the active API');
   return true;
 }
+/** What the database says about its release now, read-only. `null` when it cannot be read. */
+async function schemaReceipt(image) {
+  const result = await command(path.join(HOME, '.local/bin/codexia-auth-runtime-bootstrap'),
+    ['schema-receipt', lock, image], { inheritLock: true, env: { ...process.env, CODEXIA_IMAGE_REPOSITORY: imageRepo } });
+  if (!result.ok) return null;
+  try { return JSON.parse(result.stdout.split(/\r?\n/u).at(-1)); } catch { return null; }
+}
+/** True only when the database still carries exactly the release it had before the approved change was attempted. */
+async function schemaUntouched(change) {
+  const receipt = await schemaReceipt(change.image);
+  return receipt?.state === 'converged' && receipt.fingerprint === change.from;
+}
 async function recover() {
   assertClosed();
   if (!exists(intent)) return;
@@ -201,11 +214,11 @@ async function recover() {
   await gate('close');
   requireState((await gate('status')) === 'closed', 'Could not fence publication for recovery');
   const loaded = await stopLoadedAPI();
-  // An approved DDL plan may already be applied. Restoring the prior Quadlet is not a database restore,
-  // so the prior image is never restarted: publication stays closed and the journal is retained until the
-  // owner re-plans, re-approves and converges, or restores explicitly.
-  if (v.schemaChange)
-    throw Error('Schema maintenance was interrupted; publication stays closed and the API stopped. Re-plan and re-approve, or restore explicitly; recovery state retained');
+  // An approved DDL plan may already be applied, and restoring the prior Quadlet is not a database restore. The prior
+  // image is restarted only when the database proves it still carries the prior release (nothing was applied);
+  // otherwise publication stays closed, the API stopped and the journal retained for an explicit restore.
+  if (v.schemaChange && !(await schemaUntouched(v.schemaChange)))
+    throw Error('Schema maintenance was interrupted after the database may have changed; publication stays closed and the API stopped. Restore explicitly; recovery state retained');
   if (!loaded) {
     requireState(!v.hadUnit, 'Prior API unit disappeared during interrupted deployment');
     const presence = await command('podman', ['container', 'exists', 'codexia-api'], { allow: [0, 1] });
@@ -615,7 +628,8 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     format: 'codexia-deploy-transaction/v2', phase: 'pending', ...target,
     hadUnit, gateWasOpen: s.gateWasOpen, apiLinkCreated,
     gateHeldForActivation: activationHold, releasePresent,
-    ...(cfg.schemaChange && {schemaChange: {planDigest: cfg.schemaChange.planDigest}}),
+    ...(cfg.schemaChange && {schemaChange: {planDigest: cfg.schemaChange.planDigest, from: cfg.schemaChange.from,
+      target: cfg.schemaChange.target, image: cfg.image}}),
     ...(s.backupPendingId && {backupRunId: s.backupPendingId}),
     ...(cfg.recoveryActivation && {
       recoveryOperationId: cfg.recoveryActivation.operationId,
@@ -642,9 +656,20 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   }
   checkpoint('quiesce');
   const fail = async (error) => {
-    if (s.schemaApplying) {
-      // The database may already carry the approved DDL: never restart the prior image on it.
-      throw Error(error + '; publication stays closed and the API stopped. Re-plan and re-approve, or restore explicitly; journal retained');
+    if (s.schemaApplying && !(await schemaUntouched(cfg.schemaChange))) {
+      // The database may already carry the approved DDL: never restart the prior image on it. Close publication and
+      // stop the writer, prove both, and keep the journal; what cannot be proven is reported as such.
+      let held = true;
+      await gate('close').catch(() => { held = false; });
+      await sys('--user', 'stop', 'codexia-api.service').catch(() => { held = false; });
+      const [gateNow, activeNow] = await Promise.all([
+        gate('status').catch(() => ''),
+        command('systemctl', ['--user', 'is-active', '--quiet', 'codexia-api.service']),
+      ]);
+      held = held && gateNow === 'closed' && !activeNow.ok;
+      throw Error(error + (held
+        ? '; publication closed and API stopped; the database may carry the approved change. Restore explicitly; journal retained'
+        : '; could not verify that publication is closed and the API stopped; journal retained'));
     }
     const restored = await checkpoint.measure('rollback_total', () => restorePrevious(s));
     if (!restored) throw Error(error + '; rollback is unverified and journal retained');

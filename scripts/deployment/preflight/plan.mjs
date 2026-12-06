@@ -118,13 +118,15 @@ export function createDeploymentPlan({ observation, target, intent, window = nul
   if (candidateRoute === 'R8' && changeAxes.some(key => migrationAxes.includes(key))) blockers.push('incompatible-ordinary-update');
   const requiresPreservation = ['R3', 'R2'].includes(candidateRoute) ||
     (candidateRoute === 'R4' && state.D === 'compatible' && state.A === 'ready') ||
-    (candidateRoute === 'R6' && intent === 'adopt') || schemaChange;
+    (candidateRoute === 'R6' && intent === 'adopt');
   if (requiresPreservation && !binding.backupSha256) blockers.push('missing-preservation-evidence');
   if (['R1', 'R2', 'R3', 'R6'].includes(candidateRoute) &&
       (window === null || timestamp(window.notAfter) < now.getTime())) blockers.push('missing-or-expired-window');
   const requiredApprovals = candidateRoute === 'R6' && intent === 'adopt'
     ? ['database-adoption', 'publication'] : [...mutationApprovals[candidateRoute]];
   if (candidateRoute === 'R3' && restored) requiredApprovals.push('recovery', 'publication');
+  // The pre-change backup of a schema change is made and verified (encrypted, off-VM admission) by the update transaction
+  // itself after the writer stops and before the DDL; no earlier receipt can stand in for it.
   // A physical schema change is an explicit, separately approved change of an otherwise ordinary update.
   if (schemaChange) requiredApprovals.push('database-schema-change');
   if (candidateRoute === 'R4' && (observation.bootstrapResume || ['absent', 'pristine'].includes(state.D))) {
