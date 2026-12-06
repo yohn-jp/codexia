@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { readFile, mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -8,6 +8,7 @@ import { Pool, type PoolClient, type PoolConfig } from 'pg';
 import { applicationSchemas, packagedSchemaFingerprint, schemaDirectory } from './schema-source.js';
 
 export { packagedSchemaFingerprint } from './schema-source.js';
+
 const privilegeScript = fileURLToPath(new URL('../privileges/application-privileges.sql', import.meta.url));
 const pgschema = fileURLToPath(new URL('../bin/pgschema', import.meta.url));
 const roleName = /^[a-z][a-z0-9_]{0,62}$/u;
@@ -62,7 +63,10 @@ async function readBinding(client: PoolClient): Promise<Binding> {
   );
   const binding = result.rows[0]?.binding;
   if (binding == null || binding === 'standard public schema') return { state: 'unbound' };
-  for (const [state, prefix] of [['bound', boundPrefix], ['initializing', initializingPrefix]] as const) {
+  for (const [state, prefix] of [
+    ['bound', boundPrefix],
+    ['initializing', initializingPrefix],
+  ] as const) {
     if (binding.startsWith(prefix) && fingerprintPattern.test(binding.slice(prefix.length))) {
       return { state, fingerprint: binding.slice(prefix.length) };
     }
@@ -76,7 +80,8 @@ async function requirePristine(client: PoolClient): Promise<void> {
   if (!namespace.rows[0]?.valid) throw new Error('Fresh initialization requires the public schema');
   const untracked = await client.query<{ present: boolean }>(`
     SELECT EXISTS (
-      SELECT 1 FROM pg_namespace WHERE nspname NOT IN ('public', 'pg_catalog', 'information_schema')
+      -- codexia_auth belongs to the independent Better Auth authority, which verifies it separately.
+      SELECT 1 FROM pg_namespace WHERE nspname NOT IN ('public', 'pg_catalog', 'information_schema', 'codexia_auth')
         AND nspname NOT LIKE 'pg_toast%' AND nspname NOT LIKE 'pg_temp_%'
       UNION ALL SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public'
       UNION ALL SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public'
@@ -105,19 +110,22 @@ export async function inspectFreshPostgresSchema(config: PoolConfig | string): P
       await client.query('BEGIN READ ONLY');
       await client.query("SELECT pg_advisory_xact_lock(hashtext('codexia.persistence.schema'))");
       const binding = await readBinding(client);
-      if (binding.state !== 'unbound') {
-        if (binding.fingerprint !== fingerprint) throw new Error('Installed schema differs from certified target');
-        await client.query('COMMIT');
-        return { pristine: false, fingerprint };
+      if (binding.state !== 'unbound' && binding.fingerprint !== fingerprint) {
+        throw new Error('Installed schema differs from certified target');
       }
-      await requirePristine(client);
+      // An interrupted initialization has no release binding yet; running it again resumes it.
+      if (binding.state === 'unbound') await requirePristine(client);
       await client.query('COMMIT');
-      return { pristine: true, fingerprint };
+      return { pristine: binding.state !== 'bound', fingerprint };
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);
       throw error;
-    } finally { client.release(); }
-  } finally { await pool.end(); }
+    } finally {
+      client.release();
+    }
+  } finally {
+    await pool.end();
+  }
 }
 
 /** Runtime-readable release binding. Physical equality is proven by `assertPostgresSchemaConverged`. */
@@ -128,15 +136,32 @@ export async function verifyPostgresSchema(config: PoolConfig | string): Promise
     const client = await pool.connect();
     try {
       const binding = await readBinding(client);
-      if (binding.state !== 'bound' || binding.fingerprint !== fingerprint) throw new Error('Installed schema differs from certified target');
+      if (binding.state !== 'bound' || binding.fingerprint !== fingerprint)
+        throw new Error('Installed schema differs from certified target');
       return fingerprint;
-    } finally { client.release(); }
-  } finally { await pool.end(); }
+    } finally {
+      client.release();
+    }
+  } finally {
+    await pool.end();
+  }
 }
 
-interface PlanStep { type?: string; operation?: string; directive?: unknown }
-interface SchemaPlan { source_fingerprint?: { hash?: string }; groups?: null | { steps?: PlanStep[] }[] }
-interface Planner { client: PoolClient; database: string; directory: string; owner?: string }
+interface PlanStep {
+  type?: string;
+  operation?: string;
+  directive?: unknown;
+}
+interface SchemaPlan {
+  source_fingerprint?: { hash?: string };
+  groups?: null | { steps?: PlanStep[] }[];
+}
+interface Planner {
+  client: PoolClient;
+  database: string;
+  directory: string;
+  owner?: string;
+}
 
 /** pgschema owns diffing, DDL generation, ordering, transactions and the plan/state fingerprint. */
 async function pgschemaCommand(planner: Planner, command: 'plan' | 'apply', schema: string, plan: string): Promise<void> {
@@ -145,20 +170,59 @@ async function pgschemaCommand(planner: Planner, command: 'plan' | 'apply', sche
   const connection = planner.client as PoolClient & { host: string; port: number; user: string; password?: string; ssl?: unknown };
   if (!connection.host || !connection.user || !Number.isInteger(connection.port)) throw new Error('Invalid planner connection');
   if (connection.ssl) throw new Error('pgschema requires the protected local non-TLS database connection');
-  const endpoint = ['--host', connection.host, '--port', String(connection.port), '--user', connection.user,
-    '--db', planner.database, '--sslmode', 'disable', '--no-color'];
+  const endpoint = [
+    '--host',
+    connection.host,
+    '--port',
+    String(connection.port),
+    '--user',
+    connection.user,
+    '--db',
+    planner.database,
+    '--sslmode',
+    'disable',
+    '--no-color',
+  ];
   // The desired state is validated in a temporary schema of the target database itself.
-  const scratch = ['--plan-host', connection.host, '--plan-port', String(connection.port), '--plan-user', connection.user,
-    '--plan-db', planner.database, '--plan-sslmode', 'disable'];
-  const args = command === 'plan'
-    ? ['plan', ...endpoint, ...scratch, '--schema', schema, '--file', path.join(planner.directory, schema + '.sql'), '--output-json', plan]
-    : ['apply', ...endpoint, '--schema', schema, '--plan', plan, '--auto-approve', '--lock-timeout', '30s'];
-  const env = { ...process.env, PGPASSWORD: connection.password ?? '', PGSCHEMA_PLAN_PASSWORD: connection.password ?? '',
-    PGOPTIONS: planner.owner ? '-c role=' + requireRoleName(planner.owner) : '' };
+  const scratch = [
+    '--plan-host',
+    connection.host,
+    '--plan-port',
+    String(connection.port),
+    '--plan-user',
+    connection.user,
+    '--plan-db',
+    planner.database,
+    '--plan-sslmode',
+    'disable',
+  ];
+  const args =
+    command === 'plan'
+      ? [
+          'plan',
+          ...endpoint,
+          ...scratch,
+          '--schema',
+          schema,
+          '--file',
+          path.join(planner.directory, schema + '.sql'),
+          '--output-json',
+          plan,
+        ]
+      : ['apply', ...endpoint, '--schema', schema, '--plan', plan, '--auto-approve', '--lock-timeout', '30s'];
+  const env = {
+    ...process.env,
+    PGPASSWORD: connection.password ?? '',
+    PGSCHEMA_PLAN_PASSWORD: connection.password ?? '',
+    PGOPTIONS: planner.owner ? '-c role=' + requireRoleName(planner.owner) : '',
+  };
   try {
     await run(pgschema, args, { cwd: planner.directory, env, timeout: 300_000, maxBuffer: 4 * 1024 * 1024 });
   } catch (error) {
-    const detail = String((error as { stderr?: unknown }).stderr ?? '').trim().split('\n').at(-1) ?? '';
+    const detail =
+      String((error as { stderr?: unknown }).stderr ?? '')
+        .split('\n')
+        .find(line => line.startsWith('Error:')) ?? '';
     throw new Error('pgschema ' + command + ' failed for ' + schema + (detail ? ': ' + detail.slice(0, 300) : ''));
   }
 }
@@ -168,13 +232,31 @@ async function planSchema(planner: Planner, schema: string, temporary: string, a
   const file = path.join(temporary, schema + '.json');
   await pgschemaCommand(planner, 'plan', schema, file);
   const plan = JSON.parse(await readFile(file, 'utf8')) as SchemaPlan;
-  if (!/^[a-f0-9]{64}$/u.test(plan.source_fingerprint?.hash ?? '') || !(plan.groups === null || Array.isArray(plan.groups))) throw new Error('Invalid pgschema plan');
+  if (!/^[a-f0-9]{64}$/u.test(plan.source_fingerprint?.hash ?? '') || !(plan.groups === null || Array.isArray(plan.groups)))
+    throw new Error('Invalid pgschema plan');
   const steps = (plan.groups ?? []).flatMap(group => group.steps ?? []);
-  const unsafe = steps.find(step => step.directive || step.operation !== 'create');
+  // A wait directive is pgschema's read-only progress poll for a concurrent index build.
+  const unsafe = steps.find(
+    step => step.operation !== 'create' || (step.directive && (step.directive as { type?: unknown }).type !== 'wait'),
+  );
   if (additive && unsafe) {
     throw new Error('pgschema plan contains an operation outside the additive policy: ' + (unsafe.type ?? 'unknown'));
   }
   return steps.length === 0 ? null : file;
+}
+
+/** pgschema inspects as the owner role and cannot see objects owned by anyone else, so require a single owner. */
+async function requireSingleOwner(client: PoolClient, owner: string): Promise<void> {
+  const foreign = await client.query(
+    `
+    SELECT 1 FROM (
+      SELECT c.relowner AS owner, n.nspname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      UNION ALL SELECT p.proowner, n.nspname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      UNION ALL SELECT t.typowner, n.nspname FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+    ) objects WHERE nspname = ANY($1) AND owner <> $2::regrole LIMIT 1`,
+    [applicationSchemas, requireRoleName(owner)],
+  );
+  if (foreign.rowCount) throw new Error('Application schema objects are not all owned by the schema owner role');
 }
 
 async function observeDatabase(client: PoolClient): Promise<string> {
@@ -194,7 +276,9 @@ async function applyPlans(planner: Planner, schemas: readonly string[], additive
     // Native apply refuses a plan whose database fingerprint changed after planning.
     for (const [schema, file] of plans) await pgschemaCommand(planner, 'apply', schema, file);
     return plans.map(([schema]) => schema);
-  } finally { await rm(temporary, { recursive: true, force: true }); }
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
 }
 
 async function setBinding(client: PoolClient, owner: string | undefined, binding: string): Promise<void> {
@@ -214,8 +298,13 @@ async function setBinding(client: PoolClient, owner: string | undefined, binding
  * database, records its start, and may be resumed after an interrupted run; the
  * release binding is written only after every schema has converged.
  */
-export async function convergeApplication(config: PoolConfig | string, options: SchemaRoleOptions,
-  expectedPrior?: string, expectedTarget?: string, directory = schemaDirectory): Promise<readonly string[]> {
+export async function convergeApplication(
+  config: PoolConfig | string,
+  options: SchemaRoleOptions,
+  expectedPrior?: string,
+  expectedTarget?: string,
+  directory = schemaDirectory,
+): Promise<readonly string[]> {
   const fingerprint = await packagedSchemaFingerprint(directory);
   if (expectedTarget !== undefined && (!fingerprintPattern.test(expectedPrior ?? '') || expectedTarget !== fingerprint)) {
     throw new Error('Packaged schema differs from certified target');
@@ -250,6 +339,7 @@ export async function convergeApplication(config: PoolConfig | string, options: 
           throw error;
         }
       }
+      if (options.ownerRole) await requireSingleOwner(client, options.ownerRole);
       const planner = { client, database: await observeDatabase(client), directory, owner: options.ownerRole };
       const changed = await applyPlans(planner, applicationSchemas, maintenance);
       await setBinding(client, options.ownerRole, boundPrefix + fingerprint);
@@ -258,7 +348,9 @@ export async function convergeApplication(config: PoolConfig | string, options: 
       await client.query(unlock).catch(() => undefined);
       client.release();
     }
-  } finally { await pool.end(); }
+  } finally {
+    await pool.end();
+  }
 }
 
 /** Administrator-side physical check: the bound release and a zero pgschema diff for every schema. */
@@ -271,12 +363,13 @@ export async function assertPostgresSchemaConverged(config: PoolConfig | string,
     try {
       await client.query(lock);
       const binding = await readBinding(client);
-      if (binding.state !== 'bound' || binding.fingerprint !== fingerprint) throw new Error('Installed schema differs from certified target');
+      if (binding.state !== 'bound' || binding.fingerprint !== fingerprint)
+        throw new Error('Installed schema differs from certified target');
       const planner = { client, database: await observeDatabase(client), directory };
       for (const schema of applicationSchemas) {
-        if (await planSchema(planner, schema, temporary, true)) throw new Error('Physical schema drift detected in ' + schema);
+        if (await planSchema(planner, schema, temporary, false)) throw new Error('Physical schema drift detected in ' + schema);
       }
-      const invalid = await client.query("SELECT 1 FROM pg_index WHERE NOT indisvalid LIMIT 1");
+      const invalid = await client.query('SELECT 1 FROM pg_index WHERE NOT indisvalid LIMIT 1');
       if (invalid.rowCount) throw new Error('Physical schema drift detected: invalid index');
       return fingerprint;
     } finally {
@@ -297,8 +390,12 @@ export function migratePostgresDatabase(config: PoolConfig | string, options: Sc
   return initializeFreshPostgresSchema(config, options);
 }
 
-export function migratePostgresAdditiveSchema(config: PoolConfig | string, expectedPriorFingerprint: string,
-  expectedTargetFingerprint: string, options: SchemaRoleOptions = {}): Promise<readonly string[]> {
+export function migratePostgresAdditiveSchema(
+  config: PoolConfig | string,
+  expectedPriorFingerprint: string,
+  expectedTargetFingerprint: string,
+  options: SchemaRoleOptions = {},
+): Promise<readonly string[]> {
   return convergeApplication(config, options, expectedPriorFingerprint, expectedTargetFingerprint);
 }
 
@@ -311,7 +408,9 @@ export async function convergeBackupSchema(config: PoolConfig | string): Promise
     try {
       await client.query(lock);
       const database = await observeDatabase(client);
-      const fresh = (await client.query<{ present: boolean }>("SELECT to_regnamespace('codexia_backup') IS NOT NULL AS present")).rows[0]?.present === false;
+      const fresh =
+        (await client.query<{ present: boolean }>("SELECT to_regnamespace('codexia_backup') IS NOT NULL AS present")).rows[0]?.present ===
+        false;
       if (fresh) {
         await client.query('BEGIN');
         try {
@@ -369,20 +468,26 @@ export async function reconcilePostgresPrivileges(
   }
 }
 
-
 async function runCli(): Promise<void> {
   const args = process.argv.slice(2);
   if (args.length === 1 && args[0] === '--fingerprint') {
     console.log(await packagedSchemaFingerprint());
     return;
   }
-  if (args.length > 1 || (args.length === 1 && !['--verify-fingerprint', '--reconcile-privileges'].includes(args[0]))) {
-    throw new Error('Usage: schema [--fingerprint | --verify-fingerprint | --reconcile-privileges]');
+  if (
+    args.length > 1 ||
+    (args.length === 1 && !['--verify-fingerprint', '--assert-converged', '--reconcile-privileges'].includes(args[0]))
+  ) {
+    throw new Error('Usage: schema [--fingerprint | --verify-fingerprint | --assert-converged | --reconcile-privileges]');
   }
   const connectionString = process.env.CODEXIA_DATABASE_URL;
   if (!connectionString) throw new Error('CODEXIA_DATABASE_URL is required');
   if (args[0] === '--verify-fingerprint') {
     console.log(await verifyPostgresSchema(connectionString));
+    return;
+  }
+  if (args[0] === '--assert-converged') {
+    console.log(await assertPostgresSchemaConverged(connectionString));
     return;
   }
   const ownerRole = process.env.CODEXIA_DATABASE_OWNER_ROLE;

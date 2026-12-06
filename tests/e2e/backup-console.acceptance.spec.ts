@@ -1,5 +1,4 @@
 import { readFile } from 'node:fs/promises';
-import { convergeBackupSchema } from '../../packages/persistence-postgres/src/schema.js';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
@@ -13,6 +12,7 @@ import {
   type BetterAuthFixture,
   startBetterAuthFixture,
 } from '../../packages/api/test/fixtures/better-auth-server.js';
+import { convergeBackupSchema } from '../../packages/persistence-postgres/src/schema.js';
 
 const desktop = resolve('app/dist/desktop');
 const revision = 7;

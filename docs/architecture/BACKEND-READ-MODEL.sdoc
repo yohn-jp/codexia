@@ -26,7 +26,7 @@ STATEMENT: >>>
 - PostgreSQL is the sole durable authority. Every API read is authorized before entering Core. Queries, cache keys and joins require the project identity. MCP reads remain within the client's assigned projects and allowed scopes when they reuse a cache or service.
 - A current read observes the project version from PostgreSQL in the same consistent read transaction as any dependent records. A pinned read resolves precisely the requested project and version or returns the existing unavailable/scope error. It never falls back to head. Revision contents and projected path bytes must remain identical for the same retained snapshot.
 - Distinguish canonical records, durable pinned projections (which support historical readers across restart), and evictable in-memory indexes. An in-memory cache is never a substitute for durable historical availability, approvals, receipts or read-set validation. No TTL may define currentness.
-- Keep the existing public HTTP/MCP DTOs, errors, IDs, ordering, Unicode semantics and authorization contracts. No API epoch, migration fingerprint or persistence-format change is implied by internal optimization.
+- Keep the existing public HTTP/MCP DTOs, errors, IDs, ordering, Unicode semantics and authorization contracts. No API epoch, schema fingerprint or persistence-format change is implied by internal optimization.
 <<<
 
 [[/SECTION]]

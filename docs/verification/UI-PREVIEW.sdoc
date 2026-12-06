@@ -55,7 +55,7 @@ corepack pnpm install --frozen-lockfile
 corepack pnpm ui:preview
 ```
 
-This builds the selected profile and the UI assets configured for the local OAuth issuer. The shared fixture migrates disposable PostgreSQL and registers a local owner and client. The preview seeds a sample project with a volume, chapter and two scenes through the authenticated API. It signs in through the real browser OAuth flow, opens a seeded scene in Desktop, and saves PNGs and inert HTML in `artifacts/ui-preview/snapshots/`. The preview command remains running.
+This builds the selected profile and the UI assets configured for the local OAuth issuer. The shared fixture initializes the schema of disposable PostgreSQL and registers a local owner and client. The preview seeds a sample project with a volume, chapter and two scenes through the authenticated API. It signs in through the real browser OAuth flow, opens a seeded scene in Desktop, and saves PNGs and inert HTML in `artifacts/ui-preview/snapshots/`. The preview command remains running.
 
 The terminal prints the interactive addresses.
 

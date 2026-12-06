@@ -52,7 +52,7 @@ STATEMENT: >>>
 | G0 ドキュメント静的 | StrictDoc parse、REQ-ID/relationのvalidation、TEST-ID付きネイティブ登録のAST discovery、Markdownリンク、TypeSpec compile | 欠落、重複、不正grammar、無効なreference、登録IDまたはExecution scopeの不整合 | 文書変更時の軽量CI |
 | G1 HTTPスキーマ | TypeSpec→OpenAPI 3.1.0、Redocly、oasdiff、実行時 Fastify route inventory と JSON Schema 生成物の照合、Orval client再生成diff、TypeScript typecheck | 実routeの未定義、破壊的変更の無承認、二重schema、非決定的生成 | API/contracts/client変更時 |
 | G2 実行時契約 | 使い捨てPostgreSQLのAPIでSchemathesis、owner/BOLA/競合/冪等性/receiptとMCP conformance | 仕様違反/認可迂回/保存不一致、未実行対象の偽PASS | API/MCP/DB変更時 |
-| G3 データ契約 | migration適用→pgTAP/pg_catalog、Better Auth schema、復元、tbls生成 | 物理差分/不一致、schema identity異常、復元失敗 | DB/auth/migration/依存変更時 |
+| G3 データ契約 | 宣言的スキーマ適用→pgTAP/pg_catalog、Better Auth schema、復元、tbls生成 | 物理差分/不一致、schema identity異常、復元失敗 | DB/auth/migration/依存変更時 |
 | G4 UX/host | 既存Playwright（正式対応Chromium。移行例外は [LINK: DOC-VERIFICATION-E2E-EXECUTION, E2E execution]）、XState v5の状態遷移義務、OCI、Ansible/Cloudflare config/probes、S3互換fixture | UI保存/復旧、session/auth、backup config/保全job/復元証拠、edge/deploy回帰 | 既存impact rulesに従う |
 | G5 設計図/脅威 | LikeC4 validation、Threagile risk、公開の可否と画像/文書リンク | 不正なモデル、設計不整合、秘密露出 | docs/security/deploy変更時 |
 | G6 性能 | k6 threshold、現行比較baseline、起動/stream/DB負荷 | 承認済みp95/p99、RPS、RSS、SSE維持等のbudget違反 | cheap smokeはPR、長時間は明示したisolated run |
@@ -80,7 +80,7 @@ STATEMENT: >>>
 | REQ-TRACE-001 | G0、G7 | REQのID、逆引き、テストおよびexact-source証拠の結合 |
 | REQ-API-001 | G1、G2 | method/path、OpenAPI Schema、error/authorizationと実APIの一致 |
 | REQ-API-002 | G2、G4 | 原稿保存の冪等性・409競合・receipt・ブラウザ復旧 |
-| REQ-DATA-001〜004 | G3、G4 | PostgreSQL物理schema、migration identity、実DB transaction |
+| REQ-DATA-001〜004 | G3、G4 | PostgreSQL物理schema、schema release identity、実DB transaction |
 | REQ-AUTH-001〜005 | G1、G2、G4 | owner/MCP/setup/readerの分離と、未実装管理目標の区分 |
 | REQ-MCP-001〜002 | G2、G4 | SDK v2 transportとread/compute/propose・owner承認禁止 |
 | REQ-EXT-001〜002 | G2、G4、G5 | Edgeルーティング、外部OAuth/MCP接続とtrust boundary |
@@ -148,7 +148,7 @@ STATEMENT: >>>
 | MCP tools.list/read/propose | end-to-end latency、auth denial、eventloop delay | v2 2026 protocol、scoped client、snapshot |
 | SSE・通知 | stream確立・keepalive、切断、buffer/backpressure、memory | 同時stream数・継続時間・abort |
 | UI入力・復旧 | INP、CLS、ドラフト復元と保存状態 | 既存Playwright/ブラウザー実操作。k6 HTTPだけでは証明しない |
-| 配備/初期化 | OCI startup、ready、drain、migration確認 | Core/Full、アプリ/DBバージョン固定 |
+| 配備/初期化 | OCI startup、ready、drain、schema binding確認 | Core/Full、アプリ/DBバージョン固定 |
 
 PRでは小さな回帰チェック、長時間/高負荷は適切に隔離した条件下で実行。書込を含む試験は使い捨てDBと無権限ネットワークに限定する。
 <<<

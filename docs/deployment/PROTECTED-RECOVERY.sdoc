@@ -52,8 +52,8 @@ MID: 3f13d186ceb58d3f27fefc85f0daf4f1
 STATEMENT: >>>
 1. 復旧担当者は独立保管先のバックアップを選び、保護された運用 receipt の送信元、取得対象、暗号文 digest と照合する。PostgreSQL単独artifactのダウンロード、復号、隔離ドリルで DBを確認する。同時に復旧鍵、DB ロール、Podman secrets と外部サービス設定の取得経路を確認する。
 2. 対象の明示承認後、配備運用者は既存 Ansible で隔離された復元先の基盤を収束する。復旧担当者は DB、role、資格情報を既存手順で復元する。既存データを収める VM または DB への上書きや復元点以後の書込みの扱いには、対象と失われる範囲を明示した別の操作承認を使う。元の writer が停止した証拠、または同時稼働できない状態の確認を公開の前提にする。
-3. 復元先で、選択済みバックアップの内容と PostgreSQL ledger、logical DBのfingerprint、owner と Passkey、OAuth client、認証設定、資格情報の識別子を照合する。論理復元では source と target の PostgreSQL cluster ID や DB OID が変わり得る。独立 receipt が選択元を識別し、復元先で実測したホスト、cluster ID、DB OID を同じ復元操作に結び付ける。R3 の同一環境修復では現在の DB と release の既存 identity を照合する。
-4. Preflight から公開まで、検証済みの復元先と候補 digest、互換な通常 Frontend、承認期限を同じ保護記録に結び付ける。R3 の復旧承認に基づき、既存の owner と client を保持して起動する。対象の DB に対して既存の ledger と Auth の入場検査を行う。DB の再初期化と owner の再登録を拒否する。
+3. 復元先で、選択済みバックアップの内容と PostgreSQL schema binding、logical DBのfingerprint、owner と Passkey、OAuth client、認証設定、資格情報の識別子を照合する。論理復元では source と target の PostgreSQL cluster ID や DB OID が変わり得る。独立 receipt が選択元を識別し、復元先で実測したホスト、cluster ID、DB OID を同じ復元操作に結び付ける。R3 の同一環境修復では現在の DB と release の既存 identity を照合する。
+4. Preflight から公開まで、検証済みの復元先と候補 digest、互換な通常 Frontend、承認期限を同じ保護記録に結び付ける。R3 の復旧承認に基づき、既存の owner と client を保持して起動する。対象の DB に対して既存の schema release binding と Auth の入場検査を行う。DB の再初期化と owner の再登録を拒否する。
 5. readiness、正しい immutable digest、外部の許可と拒否、既存 owner の認証を確認する。公開後は新規に受理した書込みを含む復旧点を決めてから次の復旧操作に移る。保存先の再確認と独立復元の受入は通常 Console と復旧担当者が記録する。
 
 復元元でバックアップを実行できる主体と、復元先で起動する executor も別に確認する。
@@ -87,7 +87,7 @@ Preflight はピン留めした管理接続で読み取り、保護された配�
 | 区分 | 照合する項目 | 発行者または観測者 |
 | --- | --- | --- |
 | 選択した復旧点 | 復元操作 ID、環境、backup ID、source identity、取得時刻、PostgreSQL単独artifactのchecksum manifest と独立転送 receipt の SHA-256、隔離 restore receipt の SHA-256。source cluster ID と DB OID は既存の認証済み元記録で確認できた場合に記録 | 復旧担当者。独立保管された receipt と選択した暗号文から確認 |
-| 復元先 | 管理接続の pin、ホスト ID、target cluster ID と DB OID、logical logical DBのfingerprint、ledger、owner binding、Auth catalog と runtime 設定の fingerprint、Passkey と OAuth client の検証結果、必要な role と秘密の再配備を確認した記録 ID | 復旧担当者が復元を証明し、配備運用者が対象と生きた観測を確認 |
+| 復元先 | 管理接続の pin、ホスト ID、target cluster ID と DB OID、logical logical DBのfingerprint、schema binding、owner binding、Auth catalog と runtime 設定の fingerprint、Passkey と OAuth client の検証結果、必要な role と秘密の再配備を確認した記録 ID | 復旧担当者が復元を証明し、配備運用者が対象と生きた観測を確認 |
 | 公開の承認 | Backend の認定 source と immutable digest、互換 Frontend の identity、R3 の復旧意図、承認済み UTC window、復元点以後の書込みの扱い、元の writer と executor が再開できないことを示す停止または遮断の記録 | 配備運用者が既存の保護された承認と観測を紐付ける |
 
 manifestのdatabase fingerprint は内容照合用で、source cluster ID や DB OID の代わりには使わない。
@@ -95,7 +95,7 @@ manifestのdatabase fingerprint は内容照合用で、source cluster ID や DB
 既存 Preflight は認証元を確認した証拠の digest を既存計画の `backupSha256` に結び付け、同じ復元操作 ID を承認対象に含める。
 digest はすり替えを検出する手掛かりで、証拠の発行元は保護された運用経路で確認する。
 
-VMローカルの共通handoffは既存host lockの下で、同じ記録の digest、承認期限、配備対象の repository と repository/owner ID、対象の host/cluster/OID、復元内容、ledger、owner と Auth、候補および Frontend を再照合する。
+VMローカルの共通handoffは既存host lockの下で、同じ記録の digest、承認期限、配備対象の repository と repository/owner ID、対象の host/cluster/OID、復元内容、schema binding、owner と Auth、候補および Frontend を再照合する。
 元の writer の停止または遮断が現在も有効なことを確認し、製品公開ゲートの開放直前に承認期限と対象を再確認する。
 別の対象や古い記録は R0 で停止し、再判定する。
 [Preflight の binding](https://github.com/yohn-jp/codexia/blob/main/scripts/deployment/preflight/observe.mjs) [配備トランザクション](https://github.com/yohn-jp/codexia/blob/main/deploy/ansible/deploy-transaction.yml)

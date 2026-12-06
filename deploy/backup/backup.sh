@@ -234,6 +234,14 @@ SQL
       console.log(await verifyPostgresSchema(process.env.CODEXIA_DATABASE_URL));
     ')" || die 'Restored PostgreSQL schema release binding did not verify against the candidate'
   [[ "$actual" == "$ledger" ]] || die 'Restored PostgreSQL schema release binding differs from the reviewed candidate'
+  # The binding is only an identity. The isolated administrator proves the restored catalog has zero pgschema drift.
+  actual="$("${run[@]}" --network "container:$database" --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m \
+    --env 'CODEXIA_DATABASE_URL=postgres://postgres@127.0.0.1:5432/codexia' \
+    "$candidate" --input-type=module -e '
+      import { assertPostgresSchemaConverged } from "@codexia/persistence-postgres";
+      console.log(await assertPostgresSchemaConverged(process.env.CODEXIA_DATABASE_URL));
+    ')" || die 'Restored PostgreSQL catalog differs from the reviewed declarative schema'
+  [[ "$actual" == "$ledger" ]] || die 'Restored PostgreSQL physical schema identity differs from the reviewed candidate'
 }
 # Keep identical to packages/persistence-postgres/privileges/application-privileges.sql.
 reconcile_scratch_privileges(){

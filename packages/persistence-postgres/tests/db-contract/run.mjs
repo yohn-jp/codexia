@@ -97,7 +97,15 @@ async function sourceIdentity() {
     'scripts/postgres-contract/contract-runner.mjs',
     'pnpm-lock.yaml',
   ];
-  const schemaFiles = ['public.sql', 'codexia_activity.sql', 'codexia_job_history.sql', 'codexia_speaker_state.sql', 'pgschema.toml', 'toolchain.json', 'backup/codexia_backup.sql'];
+  const schemaFiles = [
+    'public.sql',
+    'codexia_activity.sql',
+    'codexia_job_history.sql',
+    'codexia_speaker_state.sql',
+    'pgschema.toml',
+    'toolchain.json',
+    'backup/codexia_backup.sql',
+  ];
   paths.push(...schemaFiles.map(name => `packages/persistence-postgres/schema/${name}`));
   paths.push('packages/persistence-postgres/scripts/install-pgschema.mjs');
   return buildSourceIdentity({
@@ -143,12 +151,14 @@ async function catalog(pool) {
       FROM pg_index x JOIN pg_class c ON c.oid=x.indrelid JOIN pg_class i ON i.oid=x.indexrelid
       JOIN pg_namespace n ON n.oid=c.relnamespace
       WHERE n.nspname=ANY($1) ORDER BY n.nspname,c.relname,i.relname`),
-    triggers: await q(`SELECT n.nspname AS schema,c.relname AS relation,t.tgname AS name,
+    // Internal foreign-key trigger names embed an OID that depends on object creation history.
+    triggers: await q(`SELECT * FROM (SELECT n.nspname AS schema,c.relname AS relation,
+        regexp_replace(t.tgname,'^(RI_ConstraintTrigger_[a-z])_[0-9]+$','\\1_<oid>') AS name,
         t.tgenabled AS enabled,t.tgisinternal AS internal,p.proname AS function,
-        pg_get_triggerdef(t.oid,false) AS definition
+        regexp_replace(pg_get_triggerdef(t.oid,false),'"(RI_ConstraintTrigger_[a-z])_[0-9]+"','"\\1_<oid>"') AS definition
       FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace
-      JOIN pg_proc p ON p.oid=t.tgfoid WHERE n.nspname=ANY($1)
-      ORDER BY n.nspname,c.relname,t.tgname`),
+      JOIN pg_proc p ON p.oid=t.tgfoid WHERE n.nspname=ANY($1)) triggers
+      ORDER BY schema COLLATE "C",relation COLLATE "C",name COLLATE "C",definition COLLATE "C"`),
     functions: await q(`SELECT n.nspname AS schema,p.proname AS name,p.prokind AS kind,
         pg_get_function_identity_arguments(p.oid) AS arguments,pg_get_function_result(p.oid) AS result,
         l.lanname AS language,p.provolatile AS volatility,p.proisstrict AS strict,p.prosecdef AS security_definer,

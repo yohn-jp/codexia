@@ -96,7 +96,7 @@ scripts/
 │   ├── run.mjs             # top-level local verification runner
 │   ├── runtime/           # OCI/runtime verification and fixtures
 │   ├── dependencies/      # dependency closure and runtime dependency audit
-│   ├── artifacts/         # artifact, Pages, migration ledger validation
+│   ├── artifacts/         # artifact, Pages validation
 │   └── infrastructure/    # deployment config and public identity probes
 ├── shared/                # only proven cross-owner helpers
 ├── architecture/          # retained diagram/source contract verifier

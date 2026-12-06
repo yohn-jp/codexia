@@ -11,13 +11,15 @@ export function schemaSourceFingerprint(sources: readonly (readonly [string, str
   if (sources.length === 0 || new Set(sources.map(([name]) => name)).size !== sources.length) {
     throw new Error('Invalid declarative schema source set');
   }
-  const identities = sources.map(([name, sql]) => [name, createHash('sha256').update(sql, 'utf8').digest('hex')] as const)
-    .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0);
+  const identities = sources
+    .map(([name, sql]) => [name, createHash('sha256').update(sql, 'utf8').digest('hex')] as const)
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
   return 'sha256:' + createHash('sha256').update(JSON.stringify(identities), 'utf8').digest('hex');
 }
 
 export async function packagedSchemaFingerprint(directory = schemaDirectory): Promise<string> {
-  const sources = await Promise.all(schemaSourceNames.map(async name =>
-    [name, await readFile(path.join(directory, name), 'utf8')] as const));
+  const sources = await Promise.all(
+    schemaSourceNames.map(async name => [name, await readFile(path.join(directory, name), 'utf8')] as const),
+  );
   return schemaSourceFingerprint(sources);
 }

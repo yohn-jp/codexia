@@ -426,6 +426,9 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
     const issuer = `${apiOrigin}/api/auth`;
     const audience = `${apiOrigin}/api`;
 
+    // Production initializes the application schemas before the independent Better Auth schema exists.
+    if (options.usePostgresPersistence) await migratePostgresDatabase(options.databaseUrl);
+
     bootstrapPool = new Pool({ connectionString: options.databaseUrl });
     await bootstrapPool.query('CREATE SCHEMA IF NOT EXISTS codexia_auth');
     await bootstrapPool.end();
@@ -451,7 +454,6 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
     await (await runtime.auth.$context).runMigrations();
 
     if (options.usePostgresPersistence) {
-      await migratePostgresDatabase(options.databaseUrl);
       domainPersistence = createPostgresPersistence(options.databaseUrl);
       domainStore = new CoreStore({ persistence: domainPersistence });
     }

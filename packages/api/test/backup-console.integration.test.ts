@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { convergeBackupSchema } from '@codexia/persistence-postgres';
 import Fastify from 'fastify';
 import { Pool } from 'pg';
-import { convergeBackupSchema } from '@codexia/persistence-postgres';
 import { BackupConsoleControl } from '../src/backup-console-control.js';
 import {
   BackupConsoleExecutor,

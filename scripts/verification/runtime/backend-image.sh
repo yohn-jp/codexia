@@ -95,6 +95,19 @@ revision_label="$("$engine" image inspect --format '{{index .Config.Labels "org.
 fingerprint="$("$engine" exec "$container_name" node --input-type=module -e 'import { packagedSchemaFingerprint } from "@codexia/api"; console.log(await packagedSchemaFingerprint());')"
 node scripts/release/backend/update-identity.mjs verify "$identity" "$api_version" "$platform" "$revision_label" "$fingerprint" "$expected_source" "$expected_profile"
 
+# The pinned pgschema distribution must be present, executable by the runtime user and byte-identical to the reviewed checksum.
+expected_pgschema="$(node -p 'const t=require("./packages/persistence-postgres/schema/toolchain.json"); t.assets["linux-"+(process.arch==="arm64"?"arm64":"x64")].sha256')"
+packaged_pgschema="$("$engine" exec "$container_name" node --input-type=module -e '
+  import { createHash } from "node:crypto";
+  import { readFileSync, realpathSync } from "node:fs";
+  import { execFileSync } from "node:child_process";
+  const entry = realpathSync(new URL(import.meta.resolve("@codexia/persistence-postgres")).pathname);
+  const binary = new URL("../bin/pgschema", "file://" + entry).pathname;
+  execFileSync(binary, ["--version"], { stdio: "ignore" });
+  console.log(createHash("sha256").update(readFileSync(binary)).digest("hex"));
+')"
+[[ "$packaged_pgschema" == "$expected_pgschema" ]] || { echo 'Backend image pgschema differs from the pinned distribution.' >&2; exit 1; }
+
 # Execute the packaged entry points under their same symlink paths as push deployment.
 for command in bootstrap-auth grant-passkey-owner grant-passkey-owner-recovery migrate-auth; do
   status=0

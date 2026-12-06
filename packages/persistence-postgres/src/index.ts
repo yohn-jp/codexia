@@ -1,16 +1,16 @@
+export { createPostgresPersistence, PostgresPersistence } from './postgres-store.js';
 export type { SchemaRoleOptions } from './schema.js';
 export {
+  assertPostgresSchemaConverged,
   convergeBackupSchema,
   initializeFreshPostgresSchema,
   inspectFreshPostgresSchema,
   migratePostgresAdditiveSchema,
   migratePostgresDatabase,
   packagedSchemaFingerprint,
-  assertPostgresSchemaConverged,
   reconcilePostgresPrivileges,
   verifyPostgresSchema,
 } from './schema.js';
-export { createPostgresPersistence, PostgresPersistence } from './postgres-store.js';
 
 import { Pool, type PoolConfig } from 'pg';
 

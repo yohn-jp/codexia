@@ -154,6 +154,11 @@
       "classification": "UNMAPPED: source-declared object found by bounded SQL scan; detailed obligation mapping remains unassigned in this bounded source inventory"
     },
     {
+      "kind": "databaseObject",
+      "id": "public.module_record",
+      "classification": "UNMAPPED: source-declared object found by bounded SQL scan; detailed obligation mapping remains unassigned in this bounded source inventory"
+    },
+    {
       "kind": "iacResource",
       "id": "cloudflareAccess.probe:/api/version",
       "classification": "REQ-EXT-001 / REQ-OPS-002 candidate; applied Cloudflare state and operator acceptance remain unverified"

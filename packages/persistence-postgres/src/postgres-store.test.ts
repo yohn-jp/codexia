@@ -86,7 +86,7 @@ after(async () => {
   await directPool.end();
 });
 
-test('fresh schema initialization is transactional, repeatable and rejects untracked or partial schemas', async t => {
+test('fresh schema initialization is repeatable and rejects untracked database objects', async t => {
   const db = 'codexia_fresh_' + randomUUID().replaceAll('-', '');
   await directPool.query(`CREATE DATABASE "${db}"`);
   const target = new URL(connectionString);
@@ -105,11 +105,17 @@ test('fresh schema initialization is transactional, repeatable and rejects untra
   await pool.query('CREATE TABLE public.untracked (value text)');
   await assert.rejects(initializeFreshPostgresSchema(target.toString()), /untracked database objects/);
   await assert.rejects(inspectFreshPostgresSchema(target.toString()), /untracked database objects/);
-  assert.equal((await pool.query("SELECT obj_description('public'::regnamespace, 'pg_namespace') AS binding")).rows[0].binding, 'standard public schema');
+  assert.equal(
+    (await pool.query("SELECT obj_description('public'::regnamespace, 'pg_namespace') AS binding")).rows[0].binding,
+    'standard public schema',
+  );
   await pool.query('DROP TABLE public.untracked');
   await pool.query('CREATE COLLATION public.untracked FROM "C"');
   await assert.rejects(initializeFreshPostgresSchema(target.toString()), /untracked database objects/);
-  assert.equal((await pool.query("SELECT obj_description('public'::regnamespace, 'pg_namespace') AS binding")).rows[0].binding, 'standard public schema');
+  assert.equal(
+    (await pool.query("SELECT obj_description('public'::regnamespace, 'pg_namespace') AS binding")).rows[0].binding,
+    'standard public schema',
+  );
   await pool.query('DROP COLLATION public.untracked');
   const applied = await initializeFreshPostgresSchema(target.toString());
   assert.ok(applied.length > 0);

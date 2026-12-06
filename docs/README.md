@@ -22,7 +22,7 @@ Codexia is a PostgreSQL-backed writing workspace with a minimal Core and optiona
 | Product requirements and stable requirement IDs | [Requirements governance](requirements/REQUIREMENTS-GOVERNANCE.sdoc) · [Requirement register](requirements/REQUIREMENT-REGISTER.sdoc) — initial adopted requirement baseline and explicit gaps; not a proof of complete coverage |
 | Requirement → design → code → test → evidence mapping | [Bidirectional traceability](verification/TRACEABILITY-REGISTER.sdoc) — initial path/symbol/test index; statuses are not CI certification |
 | HTTP API request/response/error contracts | [API contract](architecture/API-CONTRACT.sdoc) — operation inventory, partial verified source shape and remaining DTO coverage |
-| PostgreSQL physical objects and migrations | [DB detail contract](architecture/DATABASE-DETAIL-CONTRACT.sdoc) — tables, constraints, indexes, schema identity |
+| PostgreSQL physical objects and declarative schema management | [DB detail contract](architecture/DATABASE-DETAIL-CONTRACT.sdoc) — tables, constraints, indexes, schema identity |
 | External service and protocol interfaces | [External interfaces](architecture/EXTERNAL-INTERFACES.sdoc) — trust, credential, failure/recovery and implementation mapping |
 | Principal/URL/HTTP authorization contract | [Route authorization](architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc) — API privileges by URL, principal, method and setup/owner state |
 | Complete screen, control and user journey catalog | [Screen control catalog](design/SCREEN-CONTROL-CATALOG.sdoc) — route/CTA/error/authorization traceability |

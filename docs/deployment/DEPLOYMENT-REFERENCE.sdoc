@@ -125,7 +125,7 @@ STATEMENT: >>>
 | `PORT=3000` | Container | host公開ゲートの背後にあるAPI用port |
 | `CODEXIA_PROFILE=full` | Release | 本番には認定済みFull profileのみを使用 |
 | `CODEXIA_DATA_DIR=/data` | VM運用者 | 再生成可能なmodule cache。作品・確定状態はPostgreSQLのみ |
-| `CODEXIA_DATABASE_MIGRATE_ON_START=0` | VM運用者 | 起動時migrationを禁止。初期化済みで互換なDBのみ起動 |
+| `CODEXIA_DATABASE_MIGRATE_ON_START=0` | VM運用者 | 起動時のschema変更を禁止。初期化済みで互換なDBのみ起動 |
 | `CODEXIA_DATABASE_PASSWORD_FILE` | Podman Secret | `codexia` アプリroleの16進passwordから非公開接続URLを組み立てる |
 | `CODEXIA_TRUST_PROXY=1` | Origin境界 | 信頼済みHTTPS forwardingを使用。公開API portはhost loopbackに限定 |
 
@@ -135,7 +135,7 @@ Ansibleの初回stageは独立rootless Podman secrets `codexia-postgres-admin-pa
 
 VMのhost connectorはOpenTofuで承認済みのTunnel identityから資格を取得し、root所有のsystemd credentialとして配置する。connector資格とDB passwordをQuadlet source、shell history、ログへ出力しない。将来Actionsの管理SSHは `127.0.0.1:22`、製品ingressは `127.0.0.1:18080` の `codexia-api.socket` に導く。`codexia-api-gate.service` はこのsocketからAPIのloopback専用port `127.0.0.1:18081` に転送する。APIとPostgreSQLは内部専用 `codexia-data` networkに属し、PostgreSQLのhost portは公開しない。
 
-Ansibleはsystemd lingeringとrootless Quadletを準備する。`codexia-api.service` は永続 `codexia-postgres` volumeを使う `codexia-db.service` に依存する。初回activation前にauth stagingで未初期化DBのアプリschemaを作成し、認定image起動直前にledgerを再照合する。既存DBのschema変更は独立承認されたバックアップ、migration、検証、復旧手順を要求する。PostgreSQLがhealthに応答するときのみAPIをreadyとする。
+Ansibleはsystemd lingeringとrootless Quadletを準備する。`codexia-api.service` は永続 `codexia-postgres` volumeを使う `codexia-db.service` に依存する。初回activation前にauth stagingで未初期化DBのアプリschemaを作成し、認定image起動直前にschema release bindingを再照合する。既存DBのschema変更は独立承認されたバックアップ、加算的schema更新、検証、復旧手順を要求する。PostgreSQLがhealthに応答するときのみAPIをreadyとする。
 
 通常WorkerのFrontend buildにはruntime secretやAPI origin変数を埋め込まない。環境固有の公開origin、OAuth issuer・clientとCallback、RP IDは配備先identityとの実行時照合で確定する。将来のActions Worker公開資格は対応する保護Environmentに用途限定で配置する。Cloudflare AccessのメールアドレスとIdP IDは構成値であり認証秘密ではない。
 <<<
@@ -163,7 +163,7 @@ TITLE: 永続化とバックアップ
 [TEXT]
 MID: 4dc5b36de5e0de945d480effcba297ef
 STATEMENT: >>>
-すべてのworkspaceはproject、document、revision、Knowledge、Evidenceの正本をPostgreSQLに置く。API image内のchecksum検証済みmigrationでschemaを準備してから通信を許可する。ブラウザーの復元可能draftは当該profileのローカル領域に置き、DB正本とは分離する。初回の対象は正規新規構築であり、旧原稿ファイルのimport・移行・互換処理は実装しない。既存または不明なDBを発見したときは無変更で停止する。
+すべてのworkspaceはproject、document、revision、Knowledge、Evidenceの正本をPostgreSQLに置く。API image内の宣言的DDL正本とpgschemaで認定済みschemaを準備し、release bindingを照合してから通信を許可する。ブラウザーの復元可能draftは当該profileのローカル領域に置き、DB正本とは分離する。初回の対象は正規新規構築であり、旧原稿ファイルのimport・移行・互換処理は実装しない。既存または不明なDBを発見したときは無変更で停止する。
 
 PostgreSQLは内部専用Podman network上で永続 `codexia-postgres` volumeを使用する。[LINK: DOC-ARCHITECTURE-DATA-MODEL, REQ-DATA-005] の確定状態集約を初回本番運用受入前に完了し、旧 `codexia-history` volumeへの依存を撤去する。[LINK: DOC-DEPLOYMENT-BACKUP, 暗号化バックアップと隔離復元] はPostgreSQL単独artifactを扱う。host lock下でwriterを静止させ、正規backup producerを使用する。運用者はVM外の独立保全物を維持し、隔離hostでの復旧を検証する。DB role・secret・鍵には別途復旧手段を確保する。
 

@@ -205,7 +205,7 @@ test('[TEST-QUAL-001-001] disposable app lifecycle admits only deployment-releva
     'packages/api/src/oauth-owner.ts',
     'packages/api/src/owner-security.ts',
     'packages/api/src/auth/authorize.ts',
-    'packages/persistence-postgres/migrations/0001-create.sql',
+    'packages/persistence-postgres/schema/public.sql',
     'packages/persistence-postgres/src/connection.ts',
     'packages/persistence-contracts/src/owner.ts',
     'packages/module-runtime/src/registry.ts',
@@ -264,7 +264,7 @@ test('official conformance fixtures select their own task and share the DB lane'
     assert.deepEqual(result.groups, ['unit-db', 'types-tests']);
     assert.equal(result.full_model_oci, false);
   }
-  for (const file of ['packages/api/src/server.ts', 'packages/persistence-postgres/src/migrate.ts']) {
+  for (const file of ['packages/api/src/server.ts', 'packages/persistence-postgres/src/schema.ts']) {
     const { tasks } = await plan([file]);
     assert.ok(tasks.includes('http-conformance') && tasks.includes('mcp-conformance'), file);
   }
@@ -505,7 +505,7 @@ test('changes to trace inputs select the existing trace task without dropping do
     ['packages/api/src/generated/http-contract.json', 'unit-http-contract'],
     ['packages/http-contract/scripts/generate-fastify.mjs', 'unit-http-contract'],
     ['modules/mcp/src/tools/project.ts', 'unit-mcp'],
-    ['packages/persistence-postgres/migrations/0001-initial.sql', 'db-contract'],
+    ['packages/persistence-postgres/schema/public.sql', 'db-contract'],
     ['packages/persistence-postgres/tests/db-contract/catalog-contract.json', 'db-contract'],
     ['docs/design/SCREEN-CONTROL-CATALOG.sdoc', null],
     ['docs/design/INTERACTION-CONTRACT.sdoc', null],
@@ -676,7 +676,7 @@ test('main, manual, shared contracts, lockfiles, manifests and unknown files fai
     [['packages/contracts/src/index.ts'], 'pull_request'],
     [['packages/persistence-contracts/src/index.ts'], 'pull_request'],
     [['packages/persistence-postgres/src/postgres-store.ts'], 'pull_request'],
-    [['packages/persistence-postgres/migrations/0002-anchor-ranges.sql'], 'pull_request'],
+    [['packages/persistence-postgres/schema/codexia_activity.sql'], 'pull_request'],
     [['pnpm-lock.yaml'], 'pull_request'],
     [['modules/search/package.json'], 'pull_request'],
     [['new-root-file'], 'pull_request'],
@@ -721,8 +721,8 @@ test('DB contract source authorities select DB proof while retaining trace and a
     'deploy/ansible/verify-postgres-roles.sql',
     'packages/api/src/auth-schema.ts',
     'packages/api/src/migrate-auth.ts',
-    'packages/persistence-postgres/src/migrate.ts',
-    'packages/persistence-postgres/src/migration-set.ts',
+    'packages/persistence-postgres/src/schema.ts',
+    'packages/persistence-postgres/src/schema-source.ts',
   ]) {
     const selected = await plan([file]);
     assert.ok(selected.tasks.includes('db-contract'), file);
@@ -737,8 +737,8 @@ test('the canonical age backup script selects both DBV-007 and existing root bac
   assert.deepEqual(selected.tasks, ['unit-root', 'db-contract', 'coverage', 'requirements-trace']);
 });
 
-test('existing PostgreSQL migration changes retain full verification', async () => {
-  const selected = await plan(['packages/persistence-postgres/migrations/0002-orphaned-evidence-ranges.sql']);
+test('existing PostgreSQL declarative schema changes retain full verification', async () => {
+  const selected = await plan(['packages/persistence-postgres/schema/public.sql']);
   assert.equal(selected.mode, 'full');
   assert.deepEqual(selected.tasks, NON_SWIFT_TASKS);
 });

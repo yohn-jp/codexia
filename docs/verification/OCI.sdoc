@@ -14,14 +14,14 @@ MID: 0d1016c6c35c30d6c14202898b5f2ddb
 STATEMENT: >>>
 The root `Dockerfile` builds Core and Full profiles of one application container. Runtime packages include the compiled API and browser assets, CA certificates and required runtime dependencies. The image runs as UID 1000 and listens on port 3000. Core excludes optional analysis and model dependencies; Full includes its selected trusted module packages.
 
-Every API startup requires PostgreSQL. The OCI verification script creates an isolated network and PostgreSQL sidecar, applies checked migrations, registers a Better Auth owner and OAuth clients, and checks authorization alongside health, assets, profile metadata, nonroot execution, writable scratch data and graceful shutdown. It removes the fixture containers and network on exit.
+Every API startup requires PostgreSQL. The OCI verification script creates an isolated network and PostgreSQL sidecar, initializes the declarative schema, registers a Better Auth owner and OAuth clients, and checks authorization alongside health, assets, profile metadata, nonroot execution, writable scratch data and graceful shutdown. It removes the fixture containers and network on exit.
 
 ```sh
 CODEXIA_PROFILE=core bash scripts/verification/runtime/oci.sh
 CODEXIA_PROFILE=full bash scripts/verification/runtime/oci.sh
 ```
 
-For a standalone installation, apply application migrations to private PostgreSQL and follow [LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME, Better Auth runtime provisioning] and [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT-first-application-activation, protected activation]. `/data` holds derived module caches; job history, recent activity and Speaker state are PostgreSQL rows. Give each container its own writable volumes and use a trusted HTTPS reverse proxy beyond localhost.
+For a standalone installation, initialize the application schema in private PostgreSQL and follow [LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME, Better Auth runtime provisioning] and [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT-first-application-activation, protected activation]. `/data` holds derived module caches; job history, recent activity and Speaker state are PostgreSQL rows. Give each container its own writable volumes and use a trusted HTTPS reverse proxy beyond localhost.
 
 Podman is the default when available. Set `OCI_ENGINE`, `CODEXIA_OCI_IMAGE` and `CODEXIA_OCI_PORT` to override the engine, local image tag and host port; Docker remains supported. Provision engine trust through the host's normal administration; the verification procedure does not alter host trust configuration.
 

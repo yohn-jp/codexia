@@ -80,7 +80,7 @@ STATEMENT: >>>
 | R5 Frontend | 認定済み不変Frontendを通常Workerへ配備 | source/digest、origin・Access・Tunnel経路、owner pending、通常writer不在。 |
 | R5 owner | setup-only APIと一回限りgrant | [LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME-first-owner-through-the-browser, 暗号化引渡し] と本人Passkey登録。 |
 | R5 activation準備 | ownerとclientを再観測しsetup-only停止 | 公開ゲート閉、clean API slot。 |
-| R6 | [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT-first-application-activation, 共通Backend初回activation] | exact候補、互換Frontend、owner、DB/Auth/ledger、独立の初回・DB使用・公開承認、readinessと外部Console。 |
+| R6 | [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT-first-application-activation, 共通Backend初回activation] | exact候補、互換Frontend、owner、DB/Auth/schema binding、独立の初回・DB使用・公開承認、readinessと外部Console。 |
 | 既存owner採用 | adopt intent・独立保全証跡の照合 | 既存ownerとDBを維持し再登録・初期化禁止。 |
 | ACTIVE後 | Consoleの通常バックアップ設定・独立復元 | REQ-DATA-005とDB単独復元を含むACCEPTEDの実証後に通常運用・R8へ進む。 |
 <<<
@@ -110,7 +110,7 @@ TITLE: 中断と復旧
 [TEXT]
 MID: 20cd0e7d72bacd0621c95b5f6ffcc21f
 STATEMENT: >>>
-A positively absent logical DB can be initialized with install intent and explicit DB approval. The controller rechecks absence and the installation checkpoint under the host lock before touching DB-bound deployment state. A matching cluster ID, database OID, current ledger and certified image allow the documented Auth-only continuation. Restore intent routes to recovery. Existing owner identity, Passkey and registered clients must survive adoption or restoration.
+A positively absent logical DB can be initialized with install intent and explicit DB approval. The controller rechecks absence and the installation checkpoint under the host lock before touching DB-bound deployment state. A matching cluster ID, database OID, current schema release binding and certified image allow the documented Auth-only continuation. Restore intent routes to recovery. Existing owner identity, Passkey and registered clients must survive adoption or restoration.
 
 If a VM already has intact credentials and is waiting for owner setup or first activation, obtain a fresh plan and continue the applicable operation. The fresh R6 path requires the existing installation intent to match the live PostgreSQL cluster, database OID and certified Backend. Send other clean-slot activations to the protected adoption or recovery procedure. Verify the existing values and identities; do not export, escrow, regenerate, or require a separate proof of their recovery as a fresh-install condition. For restore intent, stop and follow R2 and [LINK: DOC-DEPLOYMENT-BACKUP-通常運用のバックアップと災害復旧, Backup].
 

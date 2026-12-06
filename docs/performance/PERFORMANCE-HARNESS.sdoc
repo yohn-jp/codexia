@@ -23,7 +23,7 @@ TITLE: Run against disposable PostgreSQL
 [TEXT]
 MID: 211f4e1c951e06f96b1fb2651ff0ff14
 STATEMENT: >>>
-Use a fresh loopback PostgreSQL database named `codexia_perf_*`. The fixture applies the repository migrations and creates synthetic records without cleanup. Do not point it at author, shared, CI, or production databases. From the repository root:
+Use a fresh loopback PostgreSQL database named `codexia_perf_*`. The fixture applies the repository declarative schema and creates synthetic records without cleanup. Do not point it at author, shared, CI, or production databases. From the repository root:
 
 ```sh
 pnpm install --frozen-lockfile

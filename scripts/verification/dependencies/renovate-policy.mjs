@@ -19,7 +19,8 @@ const REQUIRED_SOURCES = [
   "scripts/shared/python-env.sh",
   "scripts/ci/browser/install-oras.sh",
   "scripts/ci/browser/image-digests.mjs",
-  "packages/persistence-postgres/tests/db-contract/toolchain.json"
+  "packages/persistence-postgres/tests/db-contract/toolchain.json",
+  "packages/persistence-postgres/schema/toolchain.json"
 ];
 
 const load = (path) => readFileSync(join(ROOT, path), "utf8");
@@ -124,6 +125,9 @@ function supplyChainPins() {
     add(toolchainPath, name, entry.version, family, Object.values(entry.archives ?? {})
       .map(value => value.sha256).concat(entry.archiveSha256 ? [entry.archiveSha256] : []));
   }
+  const schemaToolchain = "packages/persistence-postgres/schema/toolchain.json";
+  const pgschema = JSON.parse(load(schemaToolchain));
+  add(schemaToolchain, "pgschema", pgschema.version, "toolchain", Object.values(pgschema.assets ?? {}).map(value => value.sha256));
   const chromiumDigest = namedVersion(browser, /chromium:\s*'(sha256:[0-9a-f]{64})'/, "Chromium");
   const squashfs = namedVersion(browser, /reference:\s*'(ghcr\.io\/[^']+@sha256:[0-9a-f]{64})'/, "SquashFS");
   add(browser, "chromium", chromiumDigest, "oci");
