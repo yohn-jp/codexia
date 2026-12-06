@@ -187,12 +187,9 @@ async function schemaReceipt(image) {
  * True only when the database still carries exactly the prior release: its receipt and a zero native diff against the
  * prior image's own declarations. The receipt is written last, so the receipt alone never proves that no DDL was applied.
  */
-let untouchedProof = '';
 async function schemaUntouched(change, priorImage) {
   const receipt = await schemaReceipt(priorImage);
-  const untouched = receipt?.state === 'converged' && receipt.fingerprint === change.from && receipt.physical === true;
-  untouchedProof = untouched ? '' : ' (receipt ' + JSON.stringify({ state: receipt?.state ?? 'unreadable', matches: receipt?.fingerprint === change.from, physical: receipt?.physical, detail: receipt?.detail }) + ')';
-  return untouched;
+  return receipt?.state === 'converged' && receipt.fingerprint === change.from && receipt.physical === true;
 }
 async function recover() {
   assertClosed();
@@ -726,7 +723,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
         command('systemctl', ['--user', 'is-active', '--quiet', 'codexia-api.service']),
       ]);
       held = held && gateNow === 'closed' && !activeNow.ok;
-      throw Error(error + untouchedProof + (held
+      throw Error(error + (held
         ? '; publication closed and API stopped; the database may carry part of the approved change. Plan and approve the residual change again, or restore explicitly; journal retained'
         : '; could not verify that publication is closed and the API stopped; journal retained'));
     }
