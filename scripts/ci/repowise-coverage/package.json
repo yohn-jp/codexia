@@ -1,0 +1,8 @@
+{
+  "name": "@codexia/repowise-coverage",
+  "private": true,
+  "packageManager": "pnpm@12.21.0",
+  "dependencies": {
+    "c8": "12.0.0"
+  }
+}

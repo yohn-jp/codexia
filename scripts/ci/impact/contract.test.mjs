@@ -24,6 +24,7 @@ const { parse } = require('yaml');
 const workflow = parse(readFileSync(new URL('../../../.github/workflows/verify.yml', import.meta.url), 'utf8'));
 const profileWorkflow = parse(readFileSync(new URL('../../../.github/workflows/verify-profile.yml', import.meta.url), 'utf8'));
 const fullModelWorkflow = parse(readFileSync(new URL('../../../.github/workflows/full-model-oci-acceptance.yml', import.meta.url), 'utf8'));
+const ghaExpression = expression => `\${{ ${expression} }}`;
 
 test('CI evidence consumers resolve the frozen dependency before invoking it', () => {
   const directory = new URL('../../../.github/workflows/', import.meta.url);
@@ -397,7 +398,7 @@ test('profile callers start from plan and independent reusable profile graphs ca
   assert.deepEqual(workflow.permissions, { contents: 'read' });
   assert.equal(workflow.jobs.plan.name, 'plan');
   for (const [id, job] of Object.entries(workflow.jobs).filter(
-    ([id]) => !['plan', 'certification', 'full_model_oci', 'biome', 'profile_core', 'profile_full'].includes(id),
+    ([id]) => !['plan', 'certification', 'full_model_oci', 'biome', 'profile_core', 'profile_full', 'repowise_coverage'].includes(id),
   )) {
     assert.deepEqual(job.needs, ['plan'], id);
     assert.match(job.if, /needs\.plan\.result == 'success'/);
@@ -598,8 +599,14 @@ test('browser consumers report blocked tasks without launching a child on missin
 test('all source checkouts bind exact PR head/main source without persisted credentials', () => {
   for (const job of Object.values(workflow.jobs).filter(job => !job.uses)) {
     const checkout = job.steps.find(step => step.uses?.startsWith('actions/checkout@'));
-    assert.equal(checkout.with.ref, '${{ github.event.pull_request.head.sha || github.sha }}');
+    assert.equal(
+      checkout.with.ref,
+      job.name === 'repowise-coverage'
+        ? ghaExpression('github.event.pull_request.head.sha')
+        : ghaExpression('github.event.pull_request.head.sha || github.sha'),
+    );
     assert.equal(checkout.with['persist-credentials'], false);
+    if (job.name === 'repowise-coverage') continue;
     const execution = job.steps.find(step =>
       /node scripts\/ci\/(?:impact\/plan|execution\/group|certification\/certify)\.mjs/.test(step.run ?? ''),
     );
