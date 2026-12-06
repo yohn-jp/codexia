@@ -902,9 +902,15 @@ SQL
   [[ "$(rootless sudo -n /usr/local/sbin/codexia-api-gate status)" == closed ]]
   rootless test -e "$state_dir/deploy-transaction.json"
   [[ "$(app_database_query <<<"SELECT to_regclass('public.lifecycle_schema_probe_b') IS NULL")" == t ]]
+  # A crash after the temporary write but before rename must not permanently block the held retry.
+  rootless test ! -e "$state_dir/deploy-transaction.json.tmp"
+  rootless test ! -e "$state_dir/deployed-release.json.tmp"
+  rootless touch "$state_dir/deploy-transaction.json.tmp" "$state_dir/deployed-release.json.tmp"
   # The same journal, backup run and prior release resume with the re-planned and re-approved residual change.
   run_deploy schema-resumed false '' deploy-schema-held-resumed "$held_vars"
   rootless test ! -e "$state_dir/deploy-transaction.json"
+  rootless test ! -e "$state_dir/deploy-transaction.json.tmp"
+  rootless test ! -e "$state_dir/deployed-release.json.tmp"
   [[ "$(rootless_podman inspect --format '{{.State.Health.Status}} {{.ImageName}}' codexia-api)" == "healthy $resumed_image" ]]
   [[ "$(rootless sudo -n /usr/local/sbin/codexia-api-gate status)" == open ]]
   [[ "$(app_database_query <<<"SELECT to_regclass('public.lifecycle_schema_probe_b') IS NOT NULL AND to_regclass('codexia_job_history.lifecycle_history_probe_b') IS NOT NULL")" == t ]]
