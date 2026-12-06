@@ -68,7 +68,8 @@ if [[ "$operation" == verify-empty-auth-resume-held ]]; then
 else
   if [[ "$operation" == inspect && ! -e "$lock_file" && ! -L "$lock_file" ]]; then
     exec 9>"$lock_file"
-  else
+  elif [[ ! -e /proc/self/fd/9 || "$(readlink -- /proc/self/fd/9)" != "$lock_file" ]]; then
+    # Preserve the caller's locked open-file description; reopening FD 9 deadlocks nested schema checks.
     exec 9<>"$lock_file"
   fi
   if [[ -n "${CODEXIA_HOST_LOCK_HOLDER_PID:-}" ]]; then
