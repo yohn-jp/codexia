@@ -1,0 +1,85 @@
+import { once } from 'node:events';
+import { pipeline } from 'node:stream/promises';
+import type { Persistence } from '@codexia/persistence-contracts';
+import type { httpContract } from '../../http-contract.js';
+import { generateOpenWorkZip, OPEN_WORK_EXPORT_GENERATE_MS, OPEN_WORK_EXPORT_SEND_MS, WorkArchiveError } from '../../open-work-export.js';
+import { handlePersistenceOperation } from '../../persistence-routes.js';
+import type { AdmitRequest, Handler } from '../handler-context.js';
+import type { ProjectAccess } from '../project-access.js';
+
+let openWorkExportInProgress = false;
+
+// Direct persistence API handlers. The generated operation id selects the handler; admission already ran.
+export interface PersistenceHandlerDependencies {
+  persistence: Persistence;
+  access: Pick<ProjectAccess, 'findAuthorizedProject'>;
+  admit: AdmitRequest;
+}
+
+export function createPersistenceHandlers(deps: PersistenceHandlerDependencies) {
+  const { persistence, admit } = deps;
+  const { findAuthorizedProject } = deps.access;
+  const persistenceHandler =
+    (route: (typeof httpContract.routes)[number]): Handler =>
+    async context => {
+      const result = await handlePersistenceOperation(route.operationId, {
+        persistence,
+        params: context.params,
+        query: context.query,
+        body: context.parsedBody,
+        requestHeaders: context.request.headers,
+        canReviewPrivateChangeSets: context.canReviewPrivateChangeSets,
+        requireAuthor: context.requireAuthorSession,
+      });
+      context.json(result.status, result.body);
+    };
+  const openWorkExport: Handler = async context => {
+    await context.requireAuthorSession();
+    const projectId = context.projectId.toLowerCase() as import('@codexia/persistence-contracts').ProjectId;
+    if (!persistence) return context.reject(503, 'PERSISTENCE_UNAVAILABLE', 'PostgreSQL persistence is not ready');
+    if (!(await findAuthorizedProject(projectId))) return context.reject(404, 'WORK_NOT_FOUND', 'Work was not found');
+    if (openWorkExportInProgress) return context.reject(503, 'OPEN_WORK_EXPORT_BUSY', 'An export is already in progress');
+    openWorkExportInProgress = true;
+    const generationDeadline = AbortSignal.timeout(OPEN_WORK_EXPORT_GENERATE_MS);
+    const generateSignal = AbortSignal.any([context.signal, generationDeadline]);
+    let archive: Awaited<ReturnType<typeof generateOpenWorkZip>> | undefined;
+    try {
+      archive = await generateOpenWorkZip(persistence, projectId, generateSignal);
+      generateSignal.throwIfAborted();
+      const completed = new AbortController();
+      try {
+        const reauthorize = (async () => {
+          const fresh = await admit(context.request, context.response, context.params, context.query, 'persistence', generateSignal);
+          await fresh.requireAuthorSession();
+          return findAuthorizedProject(projectId, undefined, generateSignal);
+        })();
+        const timeout = once(generateSignal, 'abort', { signal: completed.signal }).then(() => generateSignal.throwIfAborted());
+        if (!(await Promise.race([reauthorize, timeout]))) return context.reject(404, 'WORK_NOT_FOUND', 'Work was not found');
+      } finally {
+        completed.abort();
+      }
+      generateSignal.throwIfAborted();
+      context.response.statusCode = 200;
+      context.response.setHeader('Content-Type', 'application/zip');
+      context.response.setHeader('Content-Disposition', `attachment; filename="codexia-work-${projectId}.zip"`);
+      context.response.setHeader('Content-Length', archive.bytes);
+      context.response.setHeader('Cache-Control', 'private, no-store, no-transform');
+      const sendSignal = AbortSignal.any([context.signal, AbortSignal.timeout(OPEN_WORK_EXPORT_SEND_MS)]);
+      context.reply.hijack();
+      await pipeline(archive.createReadStream(), context.response, { signal: sendSignal });
+    } catch (error) {
+      if (context.signal.aborted) return;
+      if (generationDeadline.aborted && !context.reply.sent)
+        return context.reject(503, 'OPEN_WORK_EXPORT_TIMEOUT', 'The export could not be completed before its generation deadline');
+      if (error instanceof WorkArchiveError && !context.reply.sent) return context.reject(error.status, error.code, error.message);
+      throw error;
+    } finally {
+      try {
+        await archive?.dispose();
+      } finally {
+        openWorkExportInProgress = false;
+      }
+    }
+  };
+  return { persistenceHandler, openWorkExport };
+}

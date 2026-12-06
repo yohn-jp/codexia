@@ -201,6 +201,7 @@ test('[TEST-QUAL-001-001] disposable app lifecycle admits only deployment-releva
   // contract; impact selection must not freeze the physical job/matrix shape.
   for (const file of [
     'packages/api/src/server.ts',
+    'packages/api/src/server/lifecycle.ts',
     'packages/api/src/better-auth.ts',
     'packages/api/src/oauth-owner.ts',
     'packages/api/src/owner-security.ts',
@@ -413,6 +414,7 @@ test('generated Fastify artifact, registration adapter, and module route manifes
   for (const file of [
     'packages/api/src/generated/http-contract.json',
     'packages/api/src/http-contributions.ts',
+    'packages/api/src/server/handlers/persistence.ts',
     'packages/api/package.json',
     'modules/mcp/package.json',
     'modules/publishing/package.json',

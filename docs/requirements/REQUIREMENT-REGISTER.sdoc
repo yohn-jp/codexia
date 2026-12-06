@@ -115,7 +115,7 @@ DECISION_STATUS: ACCEPTED
 CONFORMANCE_STATUS: MAPPED_UNVERIFIED
 APPLICABILITY: CURRENT
 DESIGN_OWNER: [Core](../architecture/CORE.sdoc)
-IMPLEMENTATION_IDENTIFIERS: packages/api/src/server.ts; packages/persistence-postgres/src/postgres-store.ts; packages/core/src/snapshot-lifecycle.ts; packages/core/src/read-model.ts
+IMPLEMENTATION_IDENTIFIERS: packages/api/src/server.ts; packages/persistence-postgres/src/postgres-store.ts; packages/core/src/snapshot-lifecycle.ts; packages/core/src/read-model.ts; packages/api/src/server/project-access.ts; packages/api/src/server/action-host.ts; packages/api/src/server/core-actions.ts
 VERIFICATION_IDENTIFIERS: tests/integration/mcp-acceptance.test.mjs
 TEST_IDS: TEST-CORE-003-001
 EXACT_RUN_REFERENCE: NOT_RUN
@@ -126,6 +126,12 @@ RELATIONS:
   PATH: docs/architecture/CORE.sdoc
 - TYPE: File
   PATH: packages/api/src/server.ts
+- TYPE: File
+  PATH: packages/api/src/server/project-access.ts
+- TYPE: File
+  PATH: packages/api/src/server/action-host.ts
+- TYPE: File
+  PATH: packages/api/src/server/core-actions.ts
 - TYPE: File
   PATH: packages/persistence-postgres/src/postgres-store.ts
 - TYPE: File
@@ -140,7 +146,7 @@ MID: e6dc945711cd5059ddd0fa0ae1967af8
 UID: OBL-REQ-CORE-003-O01
 TITLE: OBL-REQ-CORE-003-O01
 DESIGN_REFERENCE: [Core](../architecture/CORE.sdoc)
-IMPLEMENTATION_IDENTIFIERS: packages/api/src/server.ts; packages/persistence-postgres/src/postgres-store.ts; packages/core/src/snapshot-lifecycle.ts; packages/core/src/read-model.ts
+IMPLEMENTATION_IDENTIFIERS: packages/api/src/server.ts; packages/persistence-postgres/src/postgres-store.ts; packages/core/src/snapshot-lifecycle.ts; packages/core/src/read-model.ts; packages/api/src/server/project-access.ts; packages/api/src/server/action-host.ts; packages/api/src/server/core-actions.ts
 TEST_IDS: TEST-CORE-003-001
 EXACT_RUN_REFERENCE: NOT_RUN
 COMMENT: Candidate references only; obligation-level decomposition and exact-source certification remain unverified.
@@ -150,6 +156,12 @@ RELATIONS:
   VALUE: REQ-CORE-003
 - TYPE: File
   PATH: packages/api/src/server.ts
+- TYPE: File
+  PATH: packages/api/src/server/project-access.ts
+- TYPE: File
+  PATH: packages/api/src/server/action-host.ts
+- TYPE: File
+  PATH: packages/api/src/server/core-actions.ts
 - TYPE: File
   PATH: packages/persistence-postgres/src/postgres-store.ts
 - TYPE: File
@@ -357,7 +369,7 @@ DECISION_STATUS: ACCEPTED
 CONFORMANCE_STATUS: PARTIAL
 APPLICABILITY: CURRENT
 DESIGN_OWNER: [Route authorization](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)
-IMPLEMENTATION_IDENTIFIERS: packages/api/src/server.ts; persistence-routes.ts
+IMPLEMENTATION_IDENTIFIERS: packages/api/src/server.ts; persistence-routes.ts; packages/api/src/server/project-access.ts; packages/api/src/server/action-host.ts; packages/api/src/server/handlers/project-actions.ts
 VERIFICATION_IDENTIFIERS: packages/api/src/server.test.ts; packages/api/src/oauth-mcp.test.ts
 TEST_IDS: TEST-AUTH-002-001
 EXACT_RUN_REFERENCE: NOT_RUN
@@ -369,6 +381,12 @@ RELATIONS:
 - TYPE: File
   PATH: packages/api/src/server.ts
 - TYPE: File
+  PATH: packages/api/src/server/project-access.ts
+- TYPE: File
+  PATH: packages/api/src/server/action-host.ts
+- TYPE: File
+  PATH: packages/api/src/server/handlers/project-actions.ts
+- TYPE: File
   PATH: packages/api/src/server.test.ts
 - TYPE: File
   PATH: packages/api/src/oauth-mcp.test.ts
@@ -378,7 +396,7 @@ MID: 776050b1910f9ec630205e8d81b4583a
 UID: OBL-REQ-AUTH-002-O01
 TITLE: OBL-REQ-AUTH-002-O01
 DESIGN_REFERENCE: [Route authorization](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)
-IMPLEMENTATION_IDENTIFIERS: packages/api/src/server.ts
+IMPLEMENTATION_IDENTIFIERS: packages/api/src/server.ts; packages/api/src/server/project-access.ts; packages/api/src/server/action-host.ts; packages/api/src/server/handlers/project-actions.ts
 TEST_IDS: TEST-AUTH-002-001
 EXACT_RUN_REFERENCE: NOT_RUN
 COMMENT: Candidate references only; obligation-level decomposition and exact-source certification remain unverified.
@@ -388,6 +406,12 @@ RELATIONS:
   VALUE: REQ-AUTH-002
 - TYPE: File
   PATH: packages/api/src/server.ts
+- TYPE: File
+  PATH: packages/api/src/server/project-access.ts
+- TYPE: File
+  PATH: packages/api/src/server/action-host.ts
+- TYPE: File
+  PATH: packages/api/src/server/handlers/project-actions.ts
 
 [REQUIREMENT]
 MID: a2f6832213e2e0d2e71082b0c87a2e0e
@@ -635,7 +659,7 @@ DECISION_STATUS: ACCEPTED
 CONFORMANCE_STATUS: PARTIAL
 APPLICABILITY: CURRENT
 DESIGN_OWNER: [API contract](../architecture/API-CONTRACT.sdoc)、[Route authorization](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)
-IMPLEMENTATION_IDENTIFIERS: packages/api/src/server.ts; persistence-routes.ts; 各moduleのHTTP contribution
+IMPLEMENTATION_IDENTIFIERS: packages/api/src/server.ts; persistence-routes.ts; 各moduleのHTTP contribution; packages/api/src/server/handlers/platform.ts; packages/api/src/server/handlers/project.ts; packages/api/src/server/handlers/project-actions.ts; packages/api/src/server/handlers/auth.ts; packages/api/src/server/handlers/module-contribution.ts; packages/api/src/server/handlers/persistence.ts; packages/api/src/server/web-bridge.ts
 VERIFICATION_IDENTIFIERS: packages/api/src/persistence-routes.test.ts
 TEST_IDS: TEST-API-001-001
 EXACT_RUN_REFERENCE: NOT_RUN
@@ -649,6 +673,20 @@ RELATIONS:
 - TYPE: File
   PATH: packages/api/src/server.ts
 - TYPE: File
+  PATH: packages/api/src/server/handlers/platform.ts
+- TYPE: File
+  PATH: packages/api/src/server/handlers/project.ts
+- TYPE: File
+  PATH: packages/api/src/server/handlers/project-actions.ts
+- TYPE: File
+  PATH: packages/api/src/server/handlers/auth.ts
+- TYPE: File
+  PATH: packages/api/src/server/handlers/module-contribution.ts
+- TYPE: File
+  PATH: packages/api/src/server/handlers/persistence.ts
+- TYPE: File
+  PATH: packages/api/src/server/web-bridge.ts
+- TYPE: File
   PATH: packages/api/src/persistence-routes.test.ts
 
 [OBLIGATION]
@@ -656,7 +694,7 @@ MID: 4f4a92eac39e5a67333e045ec8782a64
 UID: OBL-REQ-API-001-O01
 TITLE: OBL-REQ-API-001-O01
 DESIGN_REFERENCE: [API contract](../architecture/API-CONTRACT.sdoc)、[Route authorization](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)
-IMPLEMENTATION_IDENTIFIERS: packages/api/src/server.ts
+IMPLEMENTATION_IDENTIFIERS: packages/api/src/server.ts; packages/api/src/server/handlers/platform.ts; packages/api/src/server/handlers/project.ts; packages/api/src/server/handlers/project-actions.ts; packages/api/src/server/handlers/auth.ts; packages/api/src/server/handlers/module-contribution.ts; packages/api/src/server/handlers/persistence.ts; packages/api/src/server/web-bridge.ts
 TEST_IDS: TEST-API-001-001
 EXACT_RUN_REFERENCE: NOT_RUN
 COMMENT: Candidate references only; obligation-level decomposition and exact-source certification remain unverified.
@@ -666,6 +704,20 @@ RELATIONS:
   VALUE: REQ-API-001
 - TYPE: File
   PATH: packages/api/src/server.ts
+- TYPE: File
+  PATH: packages/api/src/server/handlers/platform.ts
+- TYPE: File
+  PATH: packages/api/src/server/handlers/project.ts
+- TYPE: File
+  PATH: packages/api/src/server/handlers/project-actions.ts
+- TYPE: File
+  PATH: packages/api/src/server/handlers/auth.ts
+- TYPE: File
+  PATH: packages/api/src/server/handlers/module-contribution.ts
+- TYPE: File
+  PATH: packages/api/src/server/handlers/persistence.ts
+- TYPE: File
+  PATH: packages/api/src/server/web-bridge.ts
 
 [REQUIREMENT]
 MID: 8ffbcb3626affc11f13e649ed5cf1a02
@@ -798,7 +850,7 @@ MID: f34fab5cb281e94ef96f4e5b8304e2c0
 UID: OBL-REQ-MCP-001-O04
 TITLE: OBL-REQ-MCP-001-O04
 DESIGN_REFERENCE: [MCP v2 migration](../architecture/MCP-V2-MIGRATION.sdoc#検証計画)
-IMPLEMENTATION_IDENTIFIERS: modules/mcp/src/http.ts: createMcpHttpContribution; modules/mcp/src/stdio.ts: serveStdio; packages/api/src/server.ts: createServer
+IMPLEMENTATION_IDENTIFIERS: modules/mcp/src/http.ts: createMcpHttpContribution; modules/mcp/src/stdio.ts: serveStdio; packages/api/src/server.ts: createServer; packages/api/src/server/lifecycle.ts: createRequestScopes, createRuntimeShutdown, installDrainingClose
 TEST_IDS: TEST-MCPV-006-001; TEST-MCPV-006-002; TEST-MCPV-006-003; TEST-MCPV-006-004; TEST-MCPV-006-005; TEST-MCPV-006-006; TEST-MCPV-006-007
 EXACT_RUN_REFERENCE: NOT_RUN
 COMMENT: Selected registered scenarios cover parts of this obligation. Exact-source execution evidence and full product conformance remain pending.
@@ -812,6 +864,8 @@ RELATIONS:
   PATH: modules/mcp/src/stdio.ts
 - TYPE: File
   PATH: packages/api/src/server.ts
+- TYPE: File
+  PATH: packages/api/src/server/lifecycle.ts
 
 [REQUIREMENT]
 MID: cd52c2dfae742db14351fecaa42331c7
@@ -2847,7 +2901,7 @@ DECISION_STATUS: ACCEPTED
 CONFORMANCE_STATUS: PARTIAL
 APPLICABILITY: CURRENT
 DESIGN_OWNER: [Portable works](../authoring-portable.sdoc)
-IMPLEMENTATION_IDENTIFIERS: packages/api/src/open-work-export.ts: generateOpenWorkZip; packages/api/src/server.ts: openWorkExport; app/src/persistence/useWorkTransfer.ts
+IMPLEMENTATION_IDENTIFIERS: packages/api/src/open-work-export.ts: generateOpenWorkZip; packages/api/src/server/handlers/persistence.ts: openWorkExport; app/src/persistence/useWorkTransfer.ts
 VERIFICATION_IDENTIFIERS: packages/api/src/open-work-export.test.ts; packages/api/test/persistence-author-api.integration.test.ts; tests/e2e/ui-v1.acceptance.spec.ts
 TEST_IDS: TEST-DATA-006-001, TEST-DATA-006-002, TEST-DATA-006-003, TEST-DATA-006-004
 EXACT_RUN_REFERENCE: NOT_RUN
@@ -2904,7 +2958,7 @@ MID: be77b9ff6017d4687d70ed902ce5ade2
 UID: OBL-REQ-DATA-006-O04
 TITLE: OBL-REQ-DATA-006-O04
 DESIGN_REFERENCE: [Portable works](../authoring-portable.sdoc)
-IMPLEMENTATION_IDENTIFIERS: packages/api/src/server.ts: openWorkExport; packages/api/src/work-archive.ts: omitPortableModuleRecord
+IMPLEMENTATION_IDENTIFIERS: packages/api/src/server/handlers/persistence.ts: openWorkExport; packages/api/src/work-archive.ts: omitPortableModuleRecord
 SURFACE_IDENTIFIERS: httpOperation=GET /api/v1/persistence/projects/{projectId}/open-export; controlId=LIB-01.E
 TEST_IDS: TEST-DATA-006-001, TEST-DATA-006-003
 EXACT_RUN_REFERENCE: NOT_RUN

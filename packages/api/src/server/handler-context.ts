@@ -1,0 +1,59 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { ActionDescriptor } from '@codexia/contracts';
+import type { ActionHostContext, ModuleRuntime } from '@codexia/module-runtime';
+import type { FastifyReply } from 'fastify';
+import type { OAuthMcpPrincipal } from '../oauth-mcp.js';
+
+// Contracts between the single admission in server.ts and the handlers it dispatches to.
+
+export type AdmissionPolicy = 'public' | 'api' | 'persistence' | 'mcp' | 'mcp-module';
+
+export type RuntimeHttpHost = ModuleRuntime & {
+  metadata?: () => unknown;
+  invokeHttp?: (id: string, contributionId: string, request: Request, host: ActionHostContext) => Promise<Response>;
+};
+
+/** Identity, authorization closures and cancellation produced by one successful admission. */
+export interface AdmittedRequest {
+  projectId: string;
+  isAuthor: boolean;
+  ownerId: string | undefined;
+  isBearer: boolean;
+  canReviewPrivateChangeSets: boolean;
+  admittedMcpClient: OAuthMcpPrincipal | undefined;
+  mcpAllowedEffects: readonly ActionDescriptor['effect'][] | undefined;
+  requireMcpEffect: (effect: ActionDescriptor['effect']) => void;
+  requireAuthorSession: () => Promise<string>;
+  authorizeActionProposal: () => Promise<void>;
+  resolveNativeProposalActor: (() => Promise<string>) | undefined;
+  resolvePublishingAuthor: (() => Promise<string>) | undefined;
+  signal: AbortSignal;
+}
+
+export type AdmitRequest = (
+  request: IncomingMessage,
+  response: ServerResponse,
+  params: Record<string, string>,
+  query: URLSearchParams,
+  policy: AdmissionPolicy,
+  deadline?: AbortSignal,
+) => Promise<AdmittedRequest>;
+
+export type Admission = AdmittedRequest & {
+  params: Record<string, string>;
+  query: URLSearchParams;
+  crossOrigin: boolean;
+};
+
+export type SendJson = (status: number, value: unknown) => void;
+
+export type Handler = (
+  context: Admission & {
+    request: IncomingMessage;
+    response: ServerResponse;
+    reply: FastifyReply;
+    parsedBody: unknown;
+    json: SendJson;
+    reject: (status: number, code: string, message: string) => void;
+  },
+) => Promise<void>;

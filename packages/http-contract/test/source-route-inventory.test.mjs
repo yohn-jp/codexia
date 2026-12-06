@@ -301,8 +301,10 @@ test('generated persistence registrations resolve to independently declared hand
     /streamingPersistenceHandlers\[route\.operationId\]/u,
     'Fastify registrations must resolve streaming handlers by the generated operationId',
   );
+  assert.match(server, /persistenceHandler\(route\)/u, 'Fastify registrations must bind each generated persistence route to its handler');
+  const persistenceHandlers = readFileSync(path.resolve(repositoryRoot, 'packages/api/src/server/handlers/persistence.ts'), 'utf8');
   assert.match(
-    server,
+    persistenceHandlers,
     /handlePersistenceOperation\(route\.operationId/u,
     'Fastify registrations must pass the generated operationId to persistence routing',
   );

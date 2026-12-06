@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { OAUTH_MCP_SCOPES } from '../oauth-mcp.js';
 
 // Pure HTTP request/response helpers shared by the single admission path in server.ts.
+export const MAX_SNAPSHOT_BYTES = 8 * 1024 * 1024;
 export const POSTGRES_REVISION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 export interface HttpFailure {
