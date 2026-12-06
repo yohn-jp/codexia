@@ -5,7 +5,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { migrationSetFingerprint } from '../../../packages/persistence-postgres/src/migration-set.ts';
-import { planFromObservations as observeWithContext } from './observe.mjs';
+import { planFromObservations as observeWithContext, classifyEdgeFailure } from './observe.mjs';
 import { baseQuadletNames, parsePreflightRequest, frontendCandidateSourceEligible } from './run.mjs';
 import { selectReleaseSource } from '../../release/components/source-gate.mjs';
 
@@ -334,4 +334,54 @@ test('manual configuration-only recertification accepts exact current main but n
     main, config, selectReleaseSource, git), /first-parent history/u);
   assert.equal(frontendCandidateSourceEligible({ ...identity, deploymentConfigMode: 'fixture' }, main, config, selectReleaseSource, git), false);
   assert.equal(frontendCandidateSourceEligible({ ...identity, deploymentConfigIdentity: undefined }, main, config, selectReleaseSource, git), false);
+});
+
+test('an owner in recovery with an uncertified auth catalog is incompatible, not recoverable', () => {
+  const f = fixture();
+  f.host.database.authState = 'recovery';
+  assert.equal(planFromObservations(f).plan.candidateRoute, 'R3');
+  f.host.database.authSchemaSha256 = 'sha256:' + h('6');
+  const { plan } = planFromObservations(f);
+  assert.equal(plan.observation.state.A, 'incompatible');
+  assert.deepEqual([plan.candidateRoute, plan.route], ['R0', 'R0']);
+});
+
+test('a different image of the installed source is a stale candidate even with a newer version', () => {
+  const f = fixture();
+  f.candidateBackend = { ...f.candidateBackend, image: image('9'),
+    identity: { ...f.candidateBackend.identity, version: '1.0.1' } };
+  f.priorBackend = { ...f.candidateBackend, image: image('d'), identity: { ...f.candidateBackend.identity, version: '1.0.0' } };
+  assert.ok(planFromObservations(f).plan.blockers.includes('stale-backend-candidate'));
+});
+
+test('a transaction record outside the producer phases is unknown, never resumable', () => {
+  for (const [phase, expected] of [['committed', 'R1'], ['pending', 'R1'], ['surprise', 'R0']]) {
+    const f = fixture();
+    f.host.transaction = { phase };
+    const { plan } = planFromObservations(f);
+    assert.equal(plan.candidateRoute, expected, phase);
+    assert.ok(plan.blockers.includes('recovery-plan-required'));
+  }
+});
+
+test('edge observation failures keep only a fixed class and never reveal the response', () => {
+  const secret = 'token-super-secret';
+  for (const [error, expected] of [
+    [new Error(`Cloudflare Access probe failed (HTTP 403) ${secret}`), 'edge-access-denied'],
+    [new Error('Cloudflare Workers failed (HTTP 502)'), 'edge-upstream-error'],
+    [new Error('Public backend contradicts observed host absence'), 'edge-contradiction'],
+    [new Error('Cloudflare routes response could not be verified'), 'edge-unverifiable-response'],
+    [Object.assign(new Error('x'), { name: 'TimeoutError' }), 'edge-unreachable'],
+    [new Error(secret), 'edge-unclassified'], ['not an error', 'edge-unclassified'],
+  ]) {
+    const kind = classifyEdgeFailure(error);
+    assert.equal(kind, expected);
+    assert.ok(!kind.includes(secret));
+  }
+  const f = fixture();
+  f.edge = null;
+  const { plan } = planFromObservations(f);
+  assert.equal(plan.observation.state.F, 'unknown');
+  assert.equal(plan.route, 'R0');
+  assert.ok(plan.blockers.includes('incomplete-state-evidence'));
 });

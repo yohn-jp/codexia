@@ -196,16 +196,20 @@ async function planObservation({ bootstrapMode } = {}) {
         },
       })
       : deploymentEdgeFromEnvironment(env);
+    const { classifyEdgeFailure, planFromObservations } = await import('./observe.mjs');
     let edge = null;
+    let edgeFailure = null;
     try {
       edge = await edgeReader.observeLifecycle({
         backendExpected: host.backend?.state === 'running' ||
           (host.backend?.databaseAbsent === true && host.topology?.containers?.['codexia-api'] === true),
         ownerSetup: ['pending', 'unprepared'].includes(host.database?.authState),
       });
-    } catch { /* failed or unauthorized observation is never absence */ }
+    } catch (error) {
+      // A failed or unauthorized observation is never absence; keep only a fixed, secret-free class.
+      edgeFailure = classifyEdgeFailure(error);
+    }
     stage = 'plan';
-    const { planFromObservations } = await import('./observe.mjs');
     // The reviewed, exact-source Preflight artifact carries only redacted proof.
     // For bootstrap adoption, bind that proof again to this live host and DB.
     const reviewed = bootstrapMode
@@ -220,89 +224,18 @@ async function planObservation({ bootstrapMode } = {}) {
       preservationReceipt, context: { ...context, configIdentity: binding.configIdentity } });
     await mainSource();
     if (bootstrapMode) {
-      const { createGitHubOctokit } = await import('../../github/octokit.mjs');
-      stage = 'bootstrap-admission';
-      const { admitBootstrap, ownerSetupFrontendBindings, assertInitialFrontendReady } = await import('../bootstrap/admission.mjs');
-      const { plan } = result;
-      if (bootstrapMode !== 'bootstrap') {
-        assert.equal(host.database.setupImage, candidateBackend.image, 'Owner setup must use the certified installation image');
-      }
-      for (const field of ['repository', 'repositoryId', 'ownerId', 'sourceSha', 'configIdentity']) {
-        assert.equal(reviewed[field], binding[field], 'Reviewed preflight source or repository mismatch');
-      }
-      assert.equal(reviewed.runId, Number(env.CODEXIA_BOOTSTRAP_PREFLIGHT_RUN_ID));
-      assert.equal(reviewed.attempt, Number(env.CODEXIA_BOOTSTRAP_PREFLIGHT_ATTEMPT));
-      assert.equal(reviewed.planSha256, env.CODEXIA_BOOTSTRAP_PLAN_SHA256);
-      const authContinuation = env.CODEXIA_BOOTSTRAP_AUTH_CONTINUATION_APPROVED === 'true' &&
-        reviewed.plan.observation.bootstrapResume !== undefined;
-      const admission = admitBootstrap({
-        mode: bootstrapMode,
-        plan: reviewed.plan,
-        planSha256: reviewed.planSha256,
-        current: plan,
-        topology: host.topology,
-        initializeDatabase: env.CODEXIA_BOOTSTRAP_DATABASE_INITIALIZATION_APPROVED === 'true',
-        resumeAuthOnly: authContinuation,
-      });
-      if (bootstrapMode === 'publish-frontend') {
-        assert.equal(env.CODEXIA_INITIAL_FRONTEND_APPROVAL, 'PUBLISH_INITIAL_FRONTEND');
-        assert.equal(request.intent, 'install');
-        assert.ok(env.CLOUDFLARE_API_TOKEN && env.CLOUDFLARE_ACCOUNT_ID === config.accountId,
-          'Canonical Worker publication credential and account must match the protected target');
-        ownerSetupFrontendBindings(candidateFrontend.identity, edge.origin);
-        stage = 'canonical-frontend-publication';
-        const { publishInitialFrontend } = await import('../bootstrap/publish-frontend.mjs');
-        const { recordComponentRelease } = await import('../../release/components/record.mjs');
-        await publishInitialFrontend({ edge: edgeReader, observed: edge, candidate: candidateFrontend, context,
-          assertCurrentSource: mainSource,
-          recordRelease: release => recordComponentRelease(release, { github: createGitHubOctokit({ token: env.GH_TOKEN }), context }),
-        });
-        console.log('Certified canonical frontend and immutable release record verified for initial owner enrollment');
-        return;
-      }
-      if (bootstrapMode === 'owner-setup') {
-        assertInitialFrontendReady(edge, candidateFrontend.identity);
-        const { initialFrontendRelease } = await import('../bootstrap/publish-frontend.mjs');
-        const { assertComponentReleaseRecorded } = await import('../../release/components/record.mjs');
-        await assertComponentReleaseRecorded(initialFrontendRelease(candidateFrontend, context),
-          { github: createGitHubOctokit({ token: env.GH_TOKEN }), context });
-      }
-      const overrides = bootstrapMode === 'bootstrap' ? {
-        codexia_bootstrap_stages: admission.stages,
-        codexia_bootstrap_host_id: host.hostId,
-        codexia_bootstrap_secret_hashes: host.topology?.secretHashes ?? {},
-        codexia_owner_setup_install_intent: admission.installIntent,
-        codexia_owner_setup_approved: false,
-        ...(admission.installIntent && plan.observation.state.D === 'absent' &&
-          (host.database.state === 'missing' || (host.database.state === 'absent' && host.topology?.storagePresent === true)) ? {
-          codexia_expected_absent_database: host.database.state === 'missing' ? host.database.clusterId : 'absent',
-        } : {}),
-        ...(plan.observation.bootstrapResume ? {
-          codexia_expected_bootstrap_resume: plan.observation.bootstrapResume,
-        } : {}),
-        ...(authContinuation ? { codexia_auth_continuation_approved: true } : {}),
-      } : {
-        codexia_owner_setup_operation: bootstrapMode,
-        codexia_expected_owner_secret_set_sha256: digestEvidence(host.topology.secretHashes),
-        codexia_expected_owner_setup_checkpoint: {
-          ...host.database.ownerSetupCheckpoint,
-          settingsSha256: host.database.settingsSha256 ?? null,
-        },
-      };
-      if (admission.installIntent || admission.route === 'R5') {
-        Object.assign(overrides, ownerSetupFrontendBindings(candidateFrontend.identity, edge.origin));
-      }
-      await writeFile(join(env.RUNNER_TEMP, 'codexia-bootstrap/control/admission.json'),
-        JSON.stringify(overrides) + '\n', { mode: 0o600, flag: 'wx' });
-      console.log('Protected operation admitted for ' + admission.route);
+      const { runProtectedBootstrap } = await import('../bootstrap/protected-admission.mjs');
+      await runProtectedBootstrap({ bootstrapMode, env, binding, context, request, host, edge, edgeReader, config,
+        candidateBackend, candidateFrontend, reviewed, result, mainSource, onStage: value => { stage = value; } });
       return;
     }
     await writeFile(output(), JSON.stringify({ ...binding, management: env.CODEXIA_PREFLIGHT_MANAGEMENT, request, ...result,
+      ...(edgeFailure ? { diagnostics: { edge: edgeFailure } } : {}),
       evidence: { ...result.evidence, ...(result.plan.requiresPreservation && preservationReceipt ? { preservationReceipt } : {}) },
     }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
     console.log('Read-only lifecycle candidate route: ' + result.plan.candidateRoute +
       '; evidence blockers: ' + (result.plan.blockers.join(', ') || 'none') +
-      '; no mutation authority granted');
+      '; no mutation authority granted' + (edgeFailure ? '; ' + edgeFailure : ''));
     if (result.plan.route === 'R0' &&
       (result.plan.candidateRoute === 'R0' || result.plan.blockers.some(reason => reason !== 'approval-required'))) process.exitCode = 1;
   } catch {
