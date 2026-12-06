@@ -136,7 +136,7 @@ STATEMENT: >>>
 | 対象 | 唯一のauthority・証拠 | 同一視してはならないもの |
 | --- | --- | --- |
 | 所望の物理形状 | packages/persistence-postgres/schema/ の4アプリSQLと backup/codexia_backup.sql。承認済みDB詳細設計を実行可能な形で表す | 過去の累積DDL、migration履歴、既存DBの偶然の形状 |
-| ソース識別 | 同じDDL集合から算出する schema fingerprint。OCI内の認定済み宣言と対応する | 実DBの物理一致、API epoch、persistence format、OCI digest |
+| アプリschemaのソース識別 | 4アプリDDLから schema-source.ts が算出する fingerprint。OCI内の認定済み宣言と対応する。Backup DDLは別の運用schema authorityとして検証する | 実DBの物理一致、Backup schemaの完了印、API epoch、persistence format、OCI digest |
 | 実DBの現在状態 | 対象cluster/DBを特定したpgschema native planの差分、pg_catalog、無効index、所有者・ACLと必要なデータ契約 | schema commentの一致、テストfixtureの期待値、推定した適用履歴 |
 | 変更内容 | pgschemaのnative JSON plan（対象状態・依存順・plan fingerprintを含む保存ファイル） | 独自step一覧・順序エンジン・独立の承認文書 |
 | 変更許可と復旧intent | 既存Deployment plan/approval、host lock、同じdeployment transaction/backup証跡 | DBの受領印、別のschema-controllerや新journal |
