@@ -547,7 +547,11 @@ export async function planPostgresSchemaChange(
                   .map(step => [step.operation, step.type, step.path].filter(Boolean).join(' '))
                   .join('; ');
                 throw new Error(
-                  'Existing structure of ' + plan.schema + ' differs from the certified prior release (' + shown + '); stopped without change',
+                  'Existing structure of ' +
+                    plan.schema +
+                    ' differs from the certified prior release (' +
+                    shown +
+                    '); stopped without change',
                 );
               }
             }
