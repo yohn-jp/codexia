@@ -720,8 +720,10 @@ DOCKERFILE
 }
 seed_database_sentinel() {
   rootless_podman exec -i codexia-db sh -ec 'export PGPASSWORD="$(cat /run/secrets/admin-password)"; exec psql -X -q -v ON_ERROR_STOP=1 -U codexia_admin -d codexia' <<'SENTINEL_SQL'
-CREATE TABLE codexia_lifecycle_sentinel(id integer PRIMARY KEY, value text NOT NULL);
-INSERT INTO codexia_lifecycle_sentinel VALUES (1, 'preserved');
+-- Outside every pgschema-managed schema, so the restored catalog still proves zero declarative drift.
+CREATE SCHEMA codexia_lifecycle;
+CREATE TABLE codexia_lifecycle.sentinel(id integer PRIMARY KEY, value text NOT NULL);
+INSERT INTO codexia_lifecycle.sentinel VALUES (1, 'preserved');
 SENTINEL_SQL
 }
 run_application_lifecycle() {

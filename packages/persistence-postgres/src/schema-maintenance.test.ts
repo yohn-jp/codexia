@@ -48,7 +48,16 @@ async function fixture(t: TestContext): Promise<Fixture> {
   await cp(schemaDirectory, directory, { recursive: true });
   t.after(async () => {
     await pool.end();
-    await admin.query(`DROP DATABASE ${database} WITH (FORCE)`);
+    // Plain DROP never kills a connection that is still closing, which would surface as an uncaught client error.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await admin.query(`DROP DATABASE ${database}`);
+        break;
+      } catch (error) {
+        if ((error as { code?: string }).code !== '55006' || attempt >= 100) throw error;
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+    }
     await admin.query(`DROP OWNED BY ${owner}`).catch(() => undefined);
     await admin.query(`DROP ROLE ${owner}`);
     await rm(directory, { recursive: true, force: true });
