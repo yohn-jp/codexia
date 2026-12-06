@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import { readPreservationEvidence } from './preservation.mjs';
 import { actionsRepository } from '../../github/repository.mjs';
 import { digestEvidence } from './evidence-digest.mjs';
+import { classifyEdgeFailure } from './edge-failure.mjs';
 import { baseQuadletNames, observeLifecycleHost } from '../engine/host-observation.mjs';
 import { authSchemaFingerprint, CODEXIA_AUTH_SCHEMA } from '../../../packages/api/src/auth-schema.ts';
 
@@ -196,7 +197,7 @@ async function planObservation({ bootstrapMode } = {}) {
         },
       })
       : deploymentEdgeFromEnvironment(env);
-    const { classifyEdgeFailure, planFromObservations } = await import('./observe.mjs');
+    const { planFromObservations } = await import('./observe.mjs');
     let edge = null;
     let edgeFailure = null;
     try {
@@ -210,6 +211,7 @@ async function planObservation({ bootstrapMode } = {}) {
       edgeFailure = classifyEdgeFailure(error);
     }
     stage = 'plan';
+    const edgeDiagnostics = edgeFailure || edge?.probeFailures ? { ...(edgeFailure ? { observation: edgeFailure } : {}), ...edge?.probeFailures } : null;
     // The reviewed, exact-source Preflight artifact carries only redacted proof.
     // For bootstrap adoption, bind that proof again to this live host and DB.
     const reviewed = bootstrapMode
@@ -230,12 +232,12 @@ async function planObservation({ bootstrapMode } = {}) {
       return;
     }
     await writeFile(output(), JSON.stringify({ ...binding, management: env.CODEXIA_PREFLIGHT_MANAGEMENT, request, ...result,
-      ...(edgeFailure ? { diagnostics: { edge: edgeFailure } } : {}),
+      ...(edgeDiagnostics ? { diagnostics: { edge: edgeDiagnostics } } : {}),
       evidence: { ...result.evidence, ...(result.plan.requiresPreservation && preservationReceipt ? { preservationReceipt } : {}) },
     }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
     console.log('Read-only lifecycle candidate route: ' + result.plan.candidateRoute +
       '; evidence blockers: ' + (result.plan.blockers.join(', ') || 'none') +
-      '; no mutation authority granted' + (edgeFailure ? '; ' + edgeFailure : ''));
+      '; no mutation authority granted' + (edgeDiagnostics ? '; edge diagnostics: ' + JSON.stringify(edgeDiagnostics) : ''));
     if (result.plan.route === 'R0' &&
       (result.plan.candidateRoute === 'R0' || result.plan.blockers.some(reason => reason !== 'approval-required'))) process.exitCode = 1;
   } catch {

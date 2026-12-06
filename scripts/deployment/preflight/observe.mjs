@@ -57,18 +57,6 @@ function stateDatabase(database, target, intent) {
   return migrationSetFingerprint(database.ledger) === target.backend.migrationFingerprint ? 'compatible' : 'incompatible';
 }
 
-// Edge observation failure is never absence. Only a fixed, secret-free class is
-// kept so an operator can tell denial, transport and contradiction apart.
-export function classifyEdgeFailure(error) {
-  const message = error instanceof Error ? error.message : '';
-  if (/\(HTTP (401|403)\)/u.test(message)) return 'edge-access-denied';
-  if (/\(HTTP \d{3}\)/u.test(message)) return 'edge-upstream-error';
-  if (/contradicts/u.test(message)) return 'edge-contradiction';
-  if (/could not be verified|pagination exceeded/u.test(message)) return 'edge-unverifiable-response';
-  if (error?.name === 'TimeoutError' || error?.name === 'AbortError' || /fetch failed|timed? ?out/iu.test(message)) return 'edge-unreachable';
-  return 'edge-unclassified';
-}
-
 function deriveHost(host, intent, target, ctx) {
   const { state, blockers } = ctx;
   state.M = host.M;

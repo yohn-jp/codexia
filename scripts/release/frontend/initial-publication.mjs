@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { actionsRepository, assertReleaseRepositoryBinding } from '../../github/repository.mjs';
+import { classifyEdgeFailure } from '../../deployment/preflight/edge-failure.mjs';
 import { promisify } from 'node:util';
 import { assertFrontendIdentity, readFrontendReleaseConfiguration } from '../frontend/verify-compatibility.mjs';
 import { assertProbeDenied, IDENTITY_PROBE_PATHS, probeScopedIdentityAccess, readLiveJson } from '../../verification/infrastructure/identity-probe-client.mjs';
@@ -588,6 +589,8 @@ export function createDeploymentEdge({
         assertProbeDenied(path, liveOrigin, credentials, fetchImpl),
       ]));
     }
+    // A failed identity probe is unknown, never absence; only its fixed class is kept for diagnosis.
+    const probeFailures = {};
     let frontend = null;
     let frontendState = ingress.deployment === null ? 'absent' : 'unknown';
     if (ingress.deployment !== null) {
@@ -602,7 +605,7 @@ export function createDeploymentEdge({
             deploymentConfigMode: value.deploymentConfigMode,
           }) };
         frontendState = 'running';
-      } catch { /* no positive identity evidence */ }
+      } catch (error) { probeFailures.frontend = classifyEdgeFailure(error); }
     }
     let backend = null;
     {
@@ -615,14 +618,14 @@ export function createDeploymentEdge({
           value.auth.includes('oauth-owner') && value.auth.includes('oauth-mcp');
         backend = { name: value.name, profile: value.profile, version: value.version,
           apiEpoch: value.apiEpoch, standaloneOAuth };
-      } catch { /* no positive identity evidence */ }
+      } catch (error) { probeFailures.backend = classifyEdgeFailure(error); }
     }
     if (!backendExpected && backend !== null) throw new Error('Public backend contradicts observed host absence');
     const after = await observeIngress({ lifecycle: true });
     assert.deepEqual({ deployment: ingress.deployment, ingressDigest: ingress.ingressDigest,
       scriptPresent: ingress.scriptPresent }, { deployment: after.deployment,
       ingressDigest: after.ingressDigest, scriptPresent: after.scriptPresent }, 'Ingress changed during observation');
-    return { ...after, frontendState, frontend, backend };
+    return { ...after, frontendState, frontend, backend, ...(Object.keys(probeFailures).length ? { probeFailures } : {}) };
   }
 
   return { observeLifecycle, observeIngress, observeDeployment, stage, assertStaged, assertWorkerArtifact, deployForOwnerEnrollment, deployNormalVersion };

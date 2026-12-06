@@ -107,7 +107,7 @@ export function scenario(kind) {
   edge.observeLifecycle = async () => (await observeWorld()).edge;
   const baseEnvironment = { PATH: process.env.PATH, WORLD: world, STATE: state };
   const observeWorld = async () => {
-    const value = readWorld(); const at = new Date().toISOString();
+    const value = readWorld(); const at = deps.clock().toISOString();
     return { host: { format: 'codexia-lifecycle-host/v1', hostId: h('a'), M: 'ready', observedAt: at, transaction: null, topology: {}, ...value.host },
       edge: { observedAt: at, origin: 'https://example.test', ingressDigest: digest('e'), ...value.edge }, hostPinSha256: h('f'), authSchemaQuery: 'select 1' };
   };
