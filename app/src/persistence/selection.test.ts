@@ -7,7 +7,9 @@ function workspacePreferences() {
   return {
     values,
     getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, value: string) => { values.set(key, value); },
+    setItem: (key: string, value: string) => {
+      values.set(key, value);
+    },
   };
 }
 
@@ -39,12 +41,12 @@ test("opening a shared link takes precedence over the browser's remembered scene
     readWorkspaceSelectionForLocation(storage, 'author:one', 'desktop', '/desktop/projects/shared-project/scenes/shared-scene'),
     { projectId: 'shared-project', documentId: 'shared-scene' },
   );
-  assert.deepEqual(
-    readWorkspaceSelectionForLocation(storage, 'author:one', 'desktop', '/desktop/projects/shared-project'),
-    { projectId: 'shared-project', documentId: '' },
-  );
-  assert.deepEqual(
-    readWorkspaceSelectionForLocation(storage, 'author:one', 'desktop', '/desktop/'),
-    { projectId: 'last-project', documentId: 'last-scene' },
-  );
+  assert.deepEqual(readWorkspaceSelectionForLocation(storage, 'author:one', 'desktop', '/desktop/projects/shared-project'), {
+    projectId: 'shared-project',
+    documentId: '',
+  });
+  assert.deepEqual(readWorkspaceSelectionForLocation(storage, 'author:one', 'desktop', '/desktop/'), {
+    projectId: 'last-project',
+    documentId: 'last-scene',
+  });
 });
