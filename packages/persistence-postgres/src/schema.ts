@@ -219,10 +219,11 @@ async function pgschemaCommand(planner: Planner, command: 'plan' | 'apply', sche
   try {
     await run(pgschema, args, { cwd: planner.directory, env, timeout: 300_000, maxBuffer: 4 * 1024 * 1024 });
   } catch (error) {
-    const detail =
-      String((error as { stderr?: unknown }).stderr ?? '')
-        .split('\n')
-        .find(line => line.startsWith('Error:')) ?? '';
+    const lines = String((error as { stderr?: unknown }).stderr ?? '')
+      .split('\n')
+      .map(line => line.trim())
+      .filter(Boolean);
+    const detail = lines.find(line => line.startsWith('Error:')) ?? lines.at(-1) ?? String((error as Error).message);
     throw new Error('pgschema ' + command + ' failed for ' + schema + (detail ? ': ' + detail.slice(0, 300) : ''));
   }
 }

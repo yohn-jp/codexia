@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { convergeBackupSchema } from '@codexia/persistence-postgres';
+import { convergeBackupSchema, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import Fastify from 'fastify';
 import { Pool } from 'pg';
 import { BackupConsoleControl } from '../src/backup-console-control.js';
@@ -34,6 +34,8 @@ test('[TEST-OPS-004-001] [TEST-OPS-005-001] backup console requires owner proof,
     await admin.query('DROP SCHEMA IF EXISTS codexia_backup CASCADE');
     await admin.end();
   });
+  // Production initializes the application schemas before the independent backup schema exists.
+  await initializeFreshPostgresSchema(databaseUrl);
   await convergeBackupSchema(databaseUrl);
   const api = new BackupConsoleStore(apiPool);
   assert.equal((await api.config()).revision, 0);
