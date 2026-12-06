@@ -11,7 +11,18 @@ function workspacePreferences() {
   };
 }
 
-test("browser selection survives reload without crossing author scopes", () => {
+test("the persisted selection record keeps its stored key and JSON shape so a previous session's choice is still read", () => {
+  // Literal fixture of what an earlier page load stored: independent of the writer/reader pair.
+  const previous = workspacePreferences();
+  previous.values.set("codexia:postgres:selection:author:one", '{"projectId":"project","documentId":"scene-two"}');
+  assert.deepEqual(readWorkspaceSelection(previous, "author:one"), { projectId: "project", documentId: "scene-two" });
+  assert.equal(readWorkspaceSelection(previous, "author:two"), null);
+  const written = workspacePreferences();
+  writeWorkspaceSelection(written, "author:one", { projectId: "project", documentId: "scene-two" });
+  assert.deepEqual([...written.values], [["codexia:postgres:selection:author:one", '{"projectId":"project","documentId":"scene-two"}']]);
+});
+
+test("in-memory selection round trip does not cross author scopes", () => {
   const storage = workspacePreferences();
   const selection = { projectId: "project", documentId: "scene-two" };
   writeWorkspaceSelection(storage, "author:one", selection);
