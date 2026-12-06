@@ -257,7 +257,7 @@ test('lost structure of the certified prior release is reported, never planned a
     await appendTo(dir, 'public.sql', 'CREATE TABLE maintenance_probe (value text NOT NULL);');
   });
   await pool.query('DROP TABLE public.project CASCADE');
-  await assert.rejects(plan(), /differs from the certified prior release; stopped without change/);
+  await assert.rejects(plan(), /differs from the certified prior release \(.*\); stopped without change/);
   assert.equal((await pool.query("SELECT to_regclass('public.project') AS t")).rows[0].t, null);
 });
 

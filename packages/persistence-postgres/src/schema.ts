@@ -540,9 +540,14 @@ export async function planPostgresSchemaChange(
           try {
             const priorPlanner: Planner = { ...planner, directory: options.priorDirectory };
             for (const plan of plans.filter(plan => plan.steps.length > 0)) {
-              if ((await planSchema(priorPlanner, plan.schema, prior)).steps.length > 0) {
+              const residual = (await planSchema(priorPlanner, plan.schema, prior)).steps;
+              if (residual.length > 0) {
+                const shown = residual
+                  .slice(0, 5)
+                  .map(step => [step.operation, step.type, step.path].filter(Boolean).join(' '))
+                  .join('; ');
                 throw new Error(
-                  'Existing structure of ' + plan.schema + ' differs from the certified prior release; stopped without change',
+                  'Existing structure of ' + plan.schema + ' differs from the certified prior release (' + shown + '); stopped without change',
                 );
               }
             }
