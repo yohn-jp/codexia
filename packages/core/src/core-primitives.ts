@@ -13,6 +13,7 @@ export class CoreError extends Error {
   }
 }
 
+export const ARTIFACTS = 'core.artifacts';
 export const RETIRED_PROJECT_SETTINGS_PATH = 'meta/project.yaml';
 export const RETIRED_KNOWLEDGE_CONTEXT_PATH = 'meta/scriptorium/knowledge-context/v1.json';
 export const hash = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex');
