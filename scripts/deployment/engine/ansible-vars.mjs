@@ -38,7 +38,7 @@ export function bootstrapAnsibleVariables({ admission, image, host, plan, candid
 }
 
 /** `deploy` stage variables for the certified Full image, as the handoff workflow builds them. */
-export function deployAnsibleVariables({ admitted, certificateFile, flags = {}, evidence = null, deployedUiEpoch, priorImage }) {
+export function deployAnsibleVariables({ admitted, certificateFile, flags = {}, evidence = null, deployedUiEpoch, priorImage, schemaPlan = null }) {
   assert.ok(typeof priorImage === 'string', 'The approved prior release (empty for none) is required');
   const { mode, certificate } = admitted;
   assert.ok(certificateFile?.startsWith('/'), 'The certificate file must be absolute');
@@ -54,7 +54,14 @@ export function deployAnsibleVariables({ admitted, certificateFile, flags = {}, 
     codexia_initial_install_approved: mode === 'activation' && flags.initialInstall === true,
     codexia_database_initialization_approved: mode === 'activation' && flags.databaseUse === true,
     codexia_database_adoption_approved: mode === 'adoption' && flags.databaseAdoption === true,
+    // The approved native pgschema plan, bound by digest to the reviewed Deployment plan (updates only).
+    codexia_database_schema_change_approved: schemaPlan !== null,
+    ...(schemaPlan === null ? {} : { codexia_expected_schema_change: { planDigest: schemaPlan.digest, from: schemaPlan.from, target: schemaPlan.target } }),
   };
+  if (schemaPlan !== null) {
+    assert.equal(mode, 'update', 'Only an ordinary update applies an approved schema change');
+    assert.match(schemaPlan.digest ?? '', /^sha256:[a-f0-9]{64}$/u, 'The approved schema plan digest is required');
+  }
   const key = { activation: 'codexia_expected_first_activation', adoption: 'codexia_expected_adopt_activation',
     recovery: 'codexia_expected_recovery_activation' }[mode];
   if (key) {

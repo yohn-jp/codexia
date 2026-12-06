@@ -50,3 +50,24 @@ export async function observeLifecycleHost({ context, inventory, targetHost, pin
     await rm(scratch, { recursive: true, force: true });
   }
 }
+
+/**
+ * Read-only physical schema planning for a compatible update (`schema-plan.yml`). The native pgschema plans are saved on
+ * the host and only their digest and the two release bindings return, so the Deployment plan binds exactly what apply runs.
+ */
+export async function planLifecycleSchema({ context, inventory, scratchRoot, environment, candidateImage, priorImage, onProgress = null }) {
+  const scratch = await mkdtemp(join(scratchRoot, 'codexia-schema-plan-'));
+  try {
+    const out = join(scratch, 'plan.json');
+    const vars = join(scratch, 'vars.json');
+    await writeFile(vars, JSON.stringify({ codexia_schema_plan_file: out, codexia_schema_plan_candidate_image: candidateImage,
+      codexia_schema_plan_prior_image: priorImage }), { mode: 0o600, flag: 'wx' });
+    await runAnsibleProcess({ label: 'schema plan', program: 'ansible-playbook', args: ['-i', inventory, 'deploy/ansible/schema-plan.yml', '--extra-vars', '@' + vars],
+      cwd: fileURLToPath(repositoryRoot), env: { ...environment, ...targetEnvironment(context) }, timeoutMs: 600_000, onProgress });
+    const plan = JSON.parse(await readFile(out, 'utf8'));
+    assert.match(plan.digest ?? '', /^sha256:[a-f0-9]{64}$/u, 'The saved schema plan has no valid digest');
+    return { digest: plan.digest, from: plan.from, target: plan.target };
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+}

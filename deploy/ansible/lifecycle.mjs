@@ -145,7 +145,8 @@ function parseIntent() {
     ['hadUnit', 'gateWasOpen', 'apiLinkCreated', 'gateHeldForActivation', 'releasePresent']
       .every(k => typeof v[k] === 'boolean') &&
     (v.hadUnit || !v.gateWasOpen) && (!v.gateHeldForActivation || !v.gateWasOpen) &&
-    (v.backupRunId === undefined || (typeof v.backupRunId === 'string' && uuid.test(v.backupRunId))),
+    (v.backupRunId === undefined || (typeof v.backupRunId === 'string' && uuid.test(v.backupRunId))) &&
+    (v.schemaChange === undefined || (v.hadUnit && /^sha256:[a-f0-9]{64}$/u.test(v.schemaChange.planDigest ?? ''))),
     'Invalid deployment transaction intent');
   if (v.recoveryOperationId !== undefined || v.recoveryEvidenceSha256 !== undefined)
     requireState(!v.hadUnit && !v.gateWasOpen && !v.releasePresent && v.gateHeldForActivation &&
@@ -200,6 +201,11 @@ async function recover() {
   await gate('close');
   requireState((await gate('status')) === 'closed', 'Could not fence publication for recovery');
   const loaded = await stopLoadedAPI();
+  // An approved DDL plan may already be applied. Restoring the prior Quadlet is not a database restore,
+  // so the prior image is never restarted: publication stays closed and the journal is retained until the
+  // owner re-plans, re-approves and converges, or restores explicitly.
+  if (v.schemaChange)
+    throw Error('Schema maintenance was interrupted; publication stays closed and the API stopped. Re-plan and re-approve, or restore explicitly; recovery state retained');
   if (!loaded) {
     requireState(!v.hadUnit, 'Prior API unit disappeared during interrupted deployment');
     const presence = await command('podman', ['container', 'exists', 'codexia-api'], { allow: [0, 1] });
@@ -609,6 +615,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     format: 'codexia-deploy-transaction/v2', phase: 'pending', ...target,
     hadUnit, gateWasOpen: s.gateWasOpen, apiLinkCreated,
     gateHeldForActivation: activationHold, releasePresent,
+    ...(cfg.schemaChange && {schemaChange: {planDigest: cfg.schemaChange.planDigest}}),
     ...(s.backupPendingId && {backupRunId: s.backupPendingId}),
     ...(cfg.recoveryActivation && {
       recoveryOperationId: cfg.recoveryActivation.operationId,
@@ -635,6 +642,10 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   }
   checkpoint('quiesce');
   const fail = async (error) => {
+    if (s.schemaApplying) {
+      // The database may already carry the approved DDL: never restart the prior image on it.
+      throw Error(error + '; publication stays closed and the API stopped. Re-plan and re-approve, or restore explicitly; journal retained');
+    }
     const restored = await checkpoint.measure('rollback_total', () => restorePrevious(s));
     if (!restored) throw Error(error + '; rollback is unverified and journal retained');
     throw Error(error);
@@ -651,9 +662,21 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
         {inheritLock:true})).ok) return fail('Off-VM backup admission failed; candidate was not applied');
   }
   checkpoint('backup');
+  if (cfg.schemaChange) {
+    // Approved native pgschema plan, applied as-is after the pre-change backup with the writer stopped
+    // and publication closed. There is no global transaction: a failure keeps everything closed.
+    requireState(hadUnit && /^sha256:[a-f0-9]{64}$/u.test(cfg.schemaChange.planDigest ?? ''), 'Invalid approved schema change');
+    s.schemaApplying = true;
+    const applied = await checkpoint.measure('schema_maintenance', () => command(
+      path.join(HOME, '.local/bin/codexia-auth-runtime-bootstrap'),
+      ['apply-maintenance', lock, cfg.image, cfg.schemaChange.planDigest],
+      { inheritLock: true, timeout: 600000, env: { ...process.env, CODEXIA_IMAGE_REPOSITORY: imageRepo } }));
+    if (!applied.ok) return fail('Approved schema maintenance failed');
+    checkpoint('schema_maintenance');
+  }
   if (!(await runAuth(cfg,'/app/node_modules/@codexia/api/dist/verify-auth-clients.js')).ok)
     return fail('Better Auth schema or registered clients failed verification');
-  if (!hadUnit) {
+  if (!hadUnit || cfg.schemaChange) {
     const verifyCode =
       'import { readFileSync } from "node:fs";' +
       'import { verifyPostgresSchema } from "@codexia/persistence-postgres";' +

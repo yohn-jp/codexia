@@ -205,6 +205,28 @@ test('an interrupted first initialization resumes only through the recorded inte
   assert.equal(resumed.candidateRoute, 'R4');
   assert.ok(resumed.requiredApprovals.includes('database-initialization'));
 });
+test('a database schema change is an approved axis of an ordinary update, never an unknown database', () => {
+  const f = fixture();
+  f.candidateBackend = { image: image('9'), verifiedMainSha: 'b'.repeat(40),
+    identity: { ...f.candidateBackend.identity, version: '1.1.0', sourceSha: 'b'.repeat(40), migrationFingerprint: 'sha256:' + h('9') } };
+  const plan = planFromObservations(f).plan;
+  assert.equal(plan.observation.state.D, 'compatible');
+  assert.equal(plan.observation.state.B, 'compatible');
+  assert.equal(plan.candidateRoute, 'R8');
+  assert.ok(plan.observation.changeAxes.includes('sql-ledger'));
+  assert.ok(plan.requiredApprovals.includes('database-schema-change'));
+  assert.ok(!plan.blockers.includes('incompatible-ordinary-update'));
+  assert.equal(plan.requiresPreservation, true, 'a schema change needs its pre-change backup evidence');
+  assert.ok(plan.blockers.includes('missing-preservation-evidence'));
+  // A database that is neither the installed release nor the target stays an unknown state.
+  f.host.database.schemaFingerprint = 'sha256:' + h('8');
+  const unknown = planFromObservations(f).plan;
+  assert.equal(unknown.observation.state.D, 'incompatible');
+  assert.equal(unknown.candidateRoute, 'R0');
+  // An ordinary update with no schema change needs no schema approval.
+  const same = planFromObservations(fixture()).plan;
+  assert.ok(!same.requiredApprovals.includes('database-schema-change'));
+});
 test('noncompatible epoch, persistence and auth changes are observed but never admitted', () => {
   const f = fixture();
   const prior = { ...f.priorBackend, image: image('9'),

@@ -77,14 +77,14 @@ export const ADMISSION_MODES = Object.freeze(['update', 'bootstrap', 'activation
  * definition: the absence is honest (`installed` must be absent) and the mode-specific Preflight admission proves it
  * from the live observation. Only the certificate, the Frontend and the sources are admitted here.
  */
-export async function admitCertifiedDeployment({ mode = 'update', target, certificate, installed, expectedMainSha, deployedUiEpoch,
+export async function admitCertifiedDeployment({ mode = 'update', target, certificate, installed, expectedMainSha, deployedUiEpoch, schemaChangeApproved = false,
   frontend, main, git, bootstrapRelease, verifyRelease }) {
   assert.ok(ADMISSION_MODES.includes(mode), 'Unknown admission mode');
   const context = deploymentTarget(target);
   let backend;
   if (mode === 'update') {
     assert.ok(installed, 'An update needs the observed installed Backend identity');
-    backend = assertPushDeploymentAdmission(certificate, installed, { expectedMainSha, deployedUiEpoch, context });
+    backend = assertPushDeploymentAdmission(certificate, installed, { expectedMainSha, deployedUiEpoch, context, schemaChangeApproved });
   } else {
     assert.ok(installed === undefined || installed === null, 'A first, adopted or restored Backend has no installed Backend to compare');
     assert.ok(mode === 'bootstrap' ? deployedUiEpoch === undefined : Number.isSafeInteger(deployedUiEpoch) && deployedUiEpoch > 0,

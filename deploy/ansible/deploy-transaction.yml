@@ -222,13 +222,29 @@
     - codexia_current_container_exists.rc == 0
     - not (codexia_lifecycle_fixture | default(false) | bool)
 
+- name: Require the approved schema plan to describe exactly this installed and candidate release
+  ansible.builtin.assert:
+    that:
+      - codexia_expected_schema_change is mapping
+      - codexia_expected_schema_change.planDigest is match('^sha256:[a-f0-9]{64}$')
+      - codexia_expected_schema_change.from == codexia_current_identity.migrationFingerprint
+      - codexia_expected_schema_change.target == codexia_candidate_identity.migrationFingerprint
+      - codexia_current_identity.migrationFingerprint != codexia_candidate_identity.migrationFingerprint
+    fail_msg: The approved schema plan does not match the installed and candidate release.
+  vars:
+    codexia_candidate_identity: "{{ codexia_candidate_identity_file.content | b64decode | from_json }}"
+    codexia_current_identity: "{{ codexia_current_identity_result.stdout | from_json }}"
+  when:
+    - codexia_current_container_exists.rc == 0
+    - codexia_database_schema_change_approved | default(false) | bool
+
 - name: Refuse database or API compatibility changes during an image-only rollout
   ansible.builtin.assert:
     that:
-      - codexia_candidate_identity.migrationFingerprint == codexia_current_identity.migrationFingerprint
+      - (codexia_database_schema_change_approved | default(false) | bool) or codexia_candidate_identity.migrationFingerprint == codexia_current_identity.migrationFingerprint
       - codexia_candidate_identity.apiEpoch == codexia_current_identity.apiEpoch
       - codexia_candidate_identity.persistenceFormat == codexia_current_identity.persistenceFormat
-    fail_msg: Database migration, API epoch or persistence format changed; use the explicit database maintenance procedure.
+    fail_msg: API epoch or persistence format changed, or the database schema changed without an approved plan.
   vars:
     codexia_candidate_identity: "{{ codexia_candidate_identity_file.content | b64decode | from_json }}"
     codexia_current_identity: "{{ codexia_current_identity_result.stdout | from_json }}"
@@ -389,6 +405,7 @@
           'fixtureImageRepository': codexia_fixture_image_repository | default(''),
           'authSettingsFile': home + '/.config/codexia-auth/runtime-' + codexia_auth_settings_sha256 + '.env',
           'authSettingsDigest': codexia_auth_settings_sha256,
+          'schemaChange': codexia_expected_schema_change if (codexia_database_schema_change_approved | default(false) | bool) else none,
           'firstActivation': codexia_expected_first_activation | default(none),
           'recoveryActivation': codexia_expected_recovery_activation | default(none),
           'adoptionActivation': codexia_expected_adopt_activation | default(none),
@@ -420,6 +437,7 @@
          'base runtime admission (database unit)' if 'Deployment base runtime requires the canonical generated PostgreSQL unit' in (codexia_deploy_transaction.stderr | default('')) else
          'product publication gate admission' if 'Publication gate state is not canonical' in (codexia_deploy_transaction.stderr | default('')) else
          'off-VM backup admission' if 'Off-VM backup admission failed; candidate was not applied' in (codexia_deploy_transaction.stderr | default('')) else
+         'approved schema maintenance' if 'Approved schema maintenance failed' in (codexia_deploy_transaction.stderr | default('')) or 'Schema maintenance was interrupted' in (codexia_deploy_transaction.stderr | default('')) else
          'encrypted backup' if 'Encrypted backup failed; candidate was not applied' in (codexia_deploy_transaction.stderr | default('')) else
          'fresh database schema initialization' if 'Fresh database initialization failed' in (codexia_deploy_transaction.stderr | default('')) or 'Fresh database schema verification failed' in (codexia_deploy_transaction.stderr | default('')) else
          'candidate API startup' if 'Candidate API failed to start' in (codexia_deploy_transaction.stderr | default('')) else

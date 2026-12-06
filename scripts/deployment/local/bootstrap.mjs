@@ -24,6 +24,7 @@ import { createDiagnostics, describeFailure, redactText, writeReport } from './d
 import { showNote } from './ui-helpers.mjs';
 import { ownerRecipientError, verifyOwnerRecipient } from './owner-recipient.mjs';
 import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
+import { planLifecycleSchema } from '../engine/host-observation.mjs';
 import { bootstrapInventoryInputs, checkEnvironment, isEnvironmentReady, localHostObserver, localInventory, readAuthSchemaQuery, serviceIdentity } from './environment.mjs';
 import { EXIT, NeedsAction, runLocalBootstrap } from './session.mjs';
 import { prepareToolchain } from './toolchain.mjs';
@@ -132,7 +133,7 @@ const absentEdge = (origin, observation, now) => ({ observedAt: now.toISOString(
 /** Real wiring of every port to the canonical implementation. Nothing here reimplements Cloudflare, State or locking. */
 /** The process-boundary collaborators (external tools and networks); tests substitute only these, never the wiring. */
 export const defaultSeams = Object.freeze({ acquireBootstrapRelease, loadCfApproval, prepareCfRuntime, createCredentialStore, checkCredentialStorage, createTerminalApprover, createTerminalSelector, runDeployment, createCloudflareSession, createCloudflareObserver,
-  localHostObserver, localInventory, readAuthSchemaQuery, serviceIdentity, bootstrapInventoryInputs, prepareToolchain, checkEnvironment, createDeploymentEdge });
+  localHostObserver, localInventory, readAuthSchemaQuery, serviceIdentity, planSchema: planLifecycleSchema, bootstrapInventoryInputs, prepareToolchain, checkEnvironment, createDeploymentEdge });
 
 /** One list of preconditions for doctor, plan and run (the credential storage is part of the environment, never a doctor-only check). */
 export async function environmentChecks(seam, options) {
@@ -360,7 +361,18 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
   let stageRuns = 0;
   const hostObserver = async () => {
     inventory ??= seam.localInventory({ scratch, target, ...seam.serviceIdentity({ userInfo: () => os.userInfo() }) });
-    return seam.localHostObserver({ context: target, inventory, scratchRoot: scratch, authSchemaQuery: await seam.readAuthSchemaQuery(), onProgress }).observe({ onProgress });
+    const observed = await seam.localHostObserver({ context: target, inventory, scratchRoot: scratch, authSchemaQuery: await seam.readAuthSchemaQuery(), onProgress }).observe({ onProgress });
+    // A compatible update whose installed release has another schema fingerprint is a physical schema change: the native
+    // plans are saved and only their digest joins the observed database evidence, hence the reviewed plan and its approval.
+    const writer = observed.host?.backend?.state === 'running' ? observed.host.backend.writer : null;
+    const candidate = state.release?.admission?.certificate;
+    if (writer && candidate && observed.host.database?.state === 'initialized' &&
+        writer.identity?.migrationFingerprint !== candidate.identity?.migrationFingerprint) {
+      const schemaPlan = await seam.planSchema({ context: target, inventory, scratchRoot: scratch, environment: process.env,
+        candidateImage: candidate.image, priorImage: writer.image, onProgress });
+      return { ...observed, host: { ...observed.host, database: { ...observed.host.database, schemaPlan } } };
+    }
+    return observed;
   };
 
   // The probe credential exists only in the approved State (created once by the IaC); read under the host lock.

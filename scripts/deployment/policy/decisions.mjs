@@ -103,7 +103,7 @@ export function assertOwnerSetupState(state, mode) {
     'Owner operation requires a ready host, compatible database and no ordinary API writer');
 }
 
-export function assertDeploymentCompatibility({ candidate, installed, candidateImage, installedImage, deployedUiEpoch }) {
+export function assertDeploymentCompatibility({ candidate, installed, candidateImage, installedImage, deployedUiEpoch, schemaChangeApproved = false }) {
   if (!Number.isSafeInteger(deployedUiEpoch) || deployedUiEpoch <= 0 ||
       installed.apiEpoch !== deployedUiEpoch || candidate.apiEpoch !== deployedUiEpoch) {
     throw new Error('Push deployment frontend/API epoch mismatch');
@@ -114,8 +114,8 @@ export function assertDeploymentCompatibility({ candidate, installed, candidateI
   if (candidate.persistenceFormat !== installed.persistenceFormat) {
     throw new Error('Manual persistent-format migration required');
   }
-  if (candidate.migrationFingerprint !== installed.migrationFingerprint) {
-    throw new Error('Manual database migration required');
+  if (candidate.migrationFingerprint !== installed.migrationFingerprint && schemaChangeApproved !== true) {
+    throw new Error('An approved database schema change is required');
   }
   if (candidateImage === installedImage) {
     if (!isDeepStrictEqual(candidate, installed)) {

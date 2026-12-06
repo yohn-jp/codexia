@@ -1,0 +1,54 @@
+---
+# Read-only planning of the approved physical schema change for a compatible update. The native pgschema plans are
+# computed in a disposable database, saved under the service state directory and bound to the Deployment plan by digest.
+- name: Plan the physical schema change between the installed and the candidate release
+  hosts: codexia
+  gather_facts: false
+  any_errors_fatal: true
+  vars_files: [repository-vars.yml]
+  vars:
+    codexia_service_user: codexia
+    ansible_pipelining: true
+  tasks:
+    - name: Require a single pinned host and two reviewed immutable Full images
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | length == 1
+          - not ansible_check_mode
+          - codexia_schema_plan_candidate_image is match(codexia_image_pattern)
+          - codexia_schema_plan_prior_image is match(codexia_image_pattern)
+          - codexia_schema_plan_file is match('^/[^\r\n]+$')
+    - name: Read the service account home
+      ansible.builtin.setup:
+        gather_subset: ['!all', '!min', 'user']
+      become: true
+      become_user: codexia
+    - name: Save the native plans and print their digest
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_facts.user_dir }}/.local/bin/codexia-auth-runtime-bootstrap"
+          - plan-maintenance
+          - "{{ ansible_facts.user_dir }}/.local/state/codexia-deploy/host.lock"
+          - "{{ codexia_schema_plan_candidate_image }}"
+          - "{{ codexia_schema_plan_prior_image }}"
+        expand_argument_vars: false
+      become: true
+      become_user: codexia
+      environment:
+        HOME: "{{ ansible_facts.user_dir }}"
+        XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts.user_uid }}"
+        CODEXIA_IMAGE_REPOSITORY: "{{ codexia_image_repository }}"
+        CODEXIA_TARGET_REPOSITORY: "{{ codexia_target_repository }}"
+        CODEXIA_TARGET_REPOSITORY_ID: "{{ codexia_target_repository_id }}"
+        CODEXIA_TARGET_OWNER_ID: "{{ codexia_target_owner_id }}"
+      register: codexia_schema_plan
+      changed_when: false
+      no_log: true
+    - name: Return only the digest and the two release bindings to the controller
+      ansible.builtin.copy:
+        content: "{{ codexia_schema_plan.stdout_lines | last }}"
+        dest: "{{ codexia_schema_plan_file }}"
+        mode: '0600'
+      delegate_to: localhost
+      become: false
+      changed_when: false

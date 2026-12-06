@@ -47,7 +47,7 @@ export function publicFrontendEvidence(value) {
     ...(deploymentConfigIdentity === undefined ? {} : { deploymentConfigIdentity, deploymentConfigMode }) };
 }
 
-function stateDatabase(database, target, intent) {
+function stateDatabase(database, target, intent, installedFingerprint = null) {
   if (!database) return 'unknown';
   if (database.state === 'absent') return intent === 'restore' ? 'lost' : 'absent';
   if (database.state === 'missing') return intent === 'restore' ? 'lost' : intent === 'install' ? 'absent' : 'unknown';
@@ -61,14 +61,18 @@ function stateDatabase(database, target, intent) {
   }
   if (database.state !== 'initialized') return 'unknown';
   assert(taggedHash.test(database.schemaFingerprint ?? ''), 'Invalid schema release binding');
-  return database.schemaFingerprint === target.backend.migrationFingerprint ? 'compatible' : 'incompatible';
+  // The database is compatible with the target, or is exactly the certified release the installed writer runs, so
+  // that the difference is a schema change to approve rather than an unknown database.
+  return database.schemaFingerprint === target.backend.migrationFingerprint || database.schemaFingerprint === installedFingerprint
+    ? 'compatible' : 'incompatible';
 }
 
 function deriveHost(host, intent, target, ctx) {
   const { state, blockers } = ctx;
   state.M = host.M;
   state.H = host.H;
-  state.D = stateDatabase(host.database, target, intent);
+  state.D = stateDatabase(host.database, target, intent,
+    host.backend?.state === 'running' ? host.backend.writer?.identity?.migrationFingerprint ?? null : null);
   state.A = host.database?.authState ?? 'unknown';
   // Only a trusted host observation of a missing database can establish this
   // fresh install; old DB-bound owner state cannot be used as an identity.
@@ -114,7 +118,6 @@ function deriveBackend(host, edge, target, installedCertificate, context, ctx) {
       if (!publicIdentity.standaloneOAuth) changeAxes.push('oauth-contract');
       state.B = identity.apiEpoch === target.backend.apiEpoch &&
         identity.persistenceFormat === target.backend.persistenceFormat &&
-        identity.migrationFingerprint === target.backend.migrationFingerprint &&
         writer.authMode === 'better-auth' && publicIdentity.standaloneOAuth ? 'compatible' : 'incompatible';
     }
   } else if (['absent', 'setup', 'fault'].includes(installed?.state)) {
