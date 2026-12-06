@@ -806,6 +806,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   try {
     await checkpoint.measure('candidate_install', () => install(cfg.candidateUnit,active));
     await checkpoint.measure('candidate_reload', () => sys('--user','daemon-reload'));
+    if (held) await sys('--user','reset-failed','codexia-api.service');
     await checkpoint.measure('candidate_start', () => sys('--user','start','codexia-api.service'));
   } catch { return fail('Candidate API failed to start'); }
   try {
