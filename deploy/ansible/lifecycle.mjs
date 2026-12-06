@@ -545,8 +545,11 @@ async function heldJournal(cfg) {
     !(await command('systemctl', ['--user', 'is-active', '--quiet', 'codexia-api.service'])).ok,
   'A held schema change requires publication closed and the API stopped');
   const [atPrior, atTarget] = await Promise.all([schemaReceipt(v.prior), schemaReceipt(cfg.image)]);
+  // The receipt is removed before the first DDL, so a part-applied database carries no release binding at all; the approved
+  // residual plan's own proof (prior structure plus only declared additions) and its digest then bind the apply.
   requireState((atPrior?.state === 'converged' && atPrior.fingerprint === held.from) ||
-    (atTarget?.state === 'converged' && atTarget.fingerprint === held.target),
+    (atTarget?.state === 'converged' && atTarget.fingerprint === held.target) ||
+    (atPrior?.state === 'unconverged' && atTarget?.state === 'unconverged'),
   'Database release identity does not match the held schema change');
   await checked(backupControl, ['deploy-finished', v.backupRunId], { inheritLock: true });
   const { prior, ...raw } = v;
@@ -678,8 +681,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   durableWrite(intent, held ? {
     // The journal, prior snapshot and backup run of the interrupted transaction stay; only the approved residual plan changes.
     ...held.raw,
-    schemaChange: {planDigest: cfg.schemaChange.planDigest, from: cfg.schemaChange.from,
-      target: cfg.schemaChange.target, image: cfg.image},
+    schemaChange: {planDigest: cfg.schemaChange.planDigest, from: held.from, target: held.target, image: cfg.image},
   } : {
     format: 'codexia-deploy-transaction/v2', phase: 'pending', ...target,
     hadUnit, gateWasOpen: s.gateWasOpen, apiLinkCreated,
@@ -712,7 +714,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   }
   checkpoint('quiesce');
   const fail = async (error) => {
-    if (s.schemaApplying && !(await schemaUntouched(cfg.schemaChange, rollbackImage))) {
+    if ((s.schemaApplying || held) && !(await schemaUntouched({from: held ? held.from : cfg.schemaChange.from}, rollbackImage))) {
       // The database may already carry the approved DDL: never restart the prior image on it. Close publication and
       // stop the writer, prove both, and keep the journal; what cannot be proven is reported as such.
       let held = true;

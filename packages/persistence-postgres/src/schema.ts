@@ -531,6 +531,9 @@ export async function planPostgresSchemaChange(
       }
       if (owner) await requireSingleOwner(client, owner);
       const database = await observeDatabase(client);
+      // The receipt is removed before the first DDL, so a part-applied change has no binding. With the certified prior
+      // declarations it is the residual of that change, whose origin is the prior release.
+      const interrupted = binding.state !== 'bound' && options.priorDirectory !== undefined;
       return await withScratchDatabase(client, database, owner, async scratch => {
         const planner: Planner = { client, database, scratch, directory, ...(owner ? { owner } : {}) };
         const plans = await planAll(planner, applicationSchemas, temporary);
@@ -540,7 +543,11 @@ export async function planPostgresSchemaChange(
           try {
             const priorPlanner: Planner = { ...planner, directory: options.priorDirectory };
             for (const plan of plans.filter(plan => plan.steps.length > 0)) {
-              const residual = (await planSchema(priorPlanner, plan.schema, prior)).steps;
+              // Against the prior declarations an interrupted change may only carry extra objects, all of them declared by
+              // the target (the target plan above creates and never drops); a lost or altered prior object is never adopted.
+              const residual = (await planSchema(priorPlanner, plan.schema, prior)).steps.filter(
+                step => !(interrupted && step.operation === 'drop'),
+              );
               if (residual.length > 0) {
                 const shown = residual
                   .slice(0, 5)
@@ -575,7 +582,12 @@ export async function planPostgresSchemaChange(
         return {
           digest: fresh,
           directory: options.outputDirectory,
-          from: binding.state === 'bound' ? (binding.fingerprint ?? null) : null,
+          from:
+            binding.state === 'bound'
+              ? (binding.fingerprint ?? null)
+              : interrupted
+                ? await packagedSchemaFingerprint(options.priorDirectory)
+                : null,
           target,
           changes: plans.map(plan => ({ schema: plan.schema, steps: plan.steps.length })),
         };

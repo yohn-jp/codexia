@@ -252,6 +252,45 @@ test('a saved native plan bound to a digest applies as saved and keeps data; cha
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM public.project')).rows[0].n, 1);
 });
 
+test('a part-applied change without any release binding plans only its residual and converges; lost prior structure is refused', async t => {
+  const { url, pool, owner, directory, priorFingerprint, target, plan } = await certifiedPrior(t, async dir => {
+    await appendTo(dir, 'public.sql', 'CREATE TABLE maintenance_probe (value text NOT NULL);');
+    await appendTo(dir, 'codexia_job_history.sql', 'CREATE TABLE history_probe (value text NOT NULL);');
+  });
+  // What an interruption leaves: the first schema applied, the receipt already removed, the second schema untouched.
+  const applied = await pool.connect();
+  try {
+    await applied.query(`SET ROLE ${owner}`);
+    await applied.query('CREATE TABLE public.maintenance_probe (value text NOT NULL)');
+    await applied.query('COMMENT ON SCHEMA public IS NULL');
+  } finally {
+    await applied.query('RESET ROLE').catch(() => undefined);
+    applied.release();
+  }
+  const saved = await plan();
+  assert.equal(saved.from, priorFingerprint);
+  assert.equal(saved.target, target);
+  assert.deepEqual(
+    saved.changes.filter(change => change.steps > 0).map(change => change.schema),
+    ['codexia_job_history'],
+  );
+  assert.deepEqual(
+    await convergeApplication(url, { ownerRole: owner, planDirectory: saved.directory, planDigest: saved.digest }, directory),
+    ['codexia_job_history'],
+  );
+  assert.equal(await binding(pool), 'codexia-schema:' + target);
+  assert.equal(await assertPostgresSchemaConverged(url, directory), target);
+
+  // The same unbound state with a lost prior table is lost structure, never an approved addition.
+  const lost = await certifiedPrior(t, async dir => {
+    await appendTo(dir, 'public.sql', 'CREATE TABLE maintenance_probe (value text NOT NULL);');
+    await appendTo(dir, 'codexia_job_history.sql', 'CREATE TABLE history_probe (value text NOT NULL);');
+  });
+  await lost.pool.query('COMMENT ON SCHEMA public IS NULL');
+  await lost.pool.query('DROP TABLE public.project CASCADE');
+  await assert.rejects(lost.plan(), /differs from the certified prior release/);
+});
+
 test('lost structure of the certified prior release is reported, never planned as an approved addition', async t => {
   const { url, pool, plan } = await certifiedPrior(t, async dir => {
     await appendTo(dir, 'public.sql', 'CREATE TABLE maintenance_probe (value text NOT NULL);');

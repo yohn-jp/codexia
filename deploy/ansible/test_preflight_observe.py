@@ -234,10 +234,11 @@ class ProtectedRecoveryTests(unittest.TestCase):
 
 class ObserveDatabaseTests(unittest.TestCase):
     def observe(self, *, volume=True, container=True, layout="ready", writer=None,
-                directory=Path("/unused"), resume_clean=False, inspect_restored=False):
+                directory=Path("/unused"), resume_clean=False, inspect_restored=False, held_from=None):
         return observer.observe_database(
             {"codexia-postgres": volume}, {"codexia-db": container},
-            directory, directory, writer, "", layout, resume_clean=resume_clean, inspect_restored=inspect_restored)
+            directory, directory, writer, "", layout, resume_clean=resume_clean, inspect_restored=inspect_restored,
+            held_from=held_from)
 
     def test_retained_history_volume_stops_before_any_change(self):
         with patch.object(observer, "command", return_value=(1, "")) as absent:
@@ -323,6 +324,21 @@ class ObserveDatabaseTests(unittest.TestCase):
                 cluster, {"schemaBindingExists": False, "authExists": True, "appRelations": 1, "managedSchemas": 1}]):
             with self.assertRaises(ValueError):
                 self.observe()
+
+    def test_part_applied_schema_change_without_binding_is_observed_only_with_its_journal(self):
+        cluster = {"clusterId": "123", "databaseOid": "456", "appExists": True, "rolesValid": True}
+        unbound = {"schemaBindingExists": False, "authExists": True, "appRelations": 9, "managedSchemas": 2}
+        origin = "sha256:" + "c" * 64
+        with patch.object(observer, "command", return_value=(0, "true")):
+            with patch.object(observer, "json_sql", side_effect=[cluster, unbound]):
+                with self.assertRaises(ValueError):
+                    self.observe()
+            with patch.object(observer, "sql", return_value="auth catalog"), \
+                    patch.object(observer, "json_sql", side_effect=[cluster, unbound, {"empty": False}]):
+                observed = self.observe(held_from=origin)
+            self.assertEqual((observed["state"], observed["schemaFingerprint"]), ("initialized", origin))
+            with patch.object(observer, "json_sql", side_effect=[cluster, {**unbound, "authExists": False, "appRelations": 0, "managedSchemas": 0}]):
+                self.assertEqual(self.observe(held_from=origin)["state"], "pristine")
 
     def test_bootstrap_resume_evidence_requires_bound_installation_and_no_auth(self):
         cluster = {"clusterId": "123", "databaseOid": "456", "appExists": True, "rolesValid": True}

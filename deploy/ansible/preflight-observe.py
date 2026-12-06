@@ -496,7 +496,7 @@ def require_no_legacy_history():
 
 
 def observe_database(volumes, containers, state_dir, auth_dir, writer, auth_query, volume_layout,
-                     resume_clean=False, inspect_restored=False):
+                     resume_clean=False, inspect_restored=False, held_from=None):
     if not volumes["codexia-postgres"]:
         require(not containers["codexia-db"])
         return {"state": "absent", "authState": "absent"}
@@ -528,7 +528,10 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, auth_quer
           WHERE nspname IN ('codexia_job_history','codexia_activity','codexia_speaker_state','codexia_backup')),
         'appRelations', (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
           WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname !~ '^pg_toast' AND c.relkind IN ('r','p','v','m','f','S'))) ;""")
-    if not db["schemaBindingExists"]:
+    # A held schema change removed the receipt before its first DDL: the journal names the release it started from, and
+    # the residual plan (prior structure plus only declared additions) is what proves the database, not this observation.
+    interrupted = held_from is not None and not db["schemaBindingExists"] and db["appRelations"] > 0
+    if not db["schemaBindingExists"] and not interrupted:
         require(not db["authExists"])
         if db["appRelations"] == 0 and db["managedSchemas"] == 0:
             return {"state": "pristine", "authState": "absent", "clusterId": cluster["clusterId"]}
@@ -544,7 +547,7 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, auth_quer
             if intent is not None:
                 result["bootstrapIntent"] = intent
         return result
-    schema_fingerprint = read_schema_fingerprint()
+    schema_fingerprint = held_from if interrupted else read_schema_fingerprint()
     require(re.fullmatch(r"[1-9][0-9]{0,9}", cluster["databaseOid"]))
     result = {"state": "initialized", "clusterId": cluster["clusterId"], "databaseOid": cluster["databaseOid"], "schemaFingerprint": schema_fingerprint,
               "authState": "unknown", "authSchemaSha256": None, "ownerBindingSha256": None}
@@ -850,7 +853,8 @@ def observe():
                                     resume_clean=not observe_restore and lock_handle is not None and transaction is None and
                                     backend.get("state") == "absent" and not residue and
                                     not containers["codexia-api"],
-                                    inspect_restored=observe_restore and clean_restore)
+                                    inspect_restored=observe_restore and clean_restore,
+                                    held_from=(transaction or {}).get("schemaChange", {}).get("from"))
         if database["state"] in ("missing", "absent"):
             # Verify the canonical residual slot independently of old DB health.
             if containers["codexia-api"]:

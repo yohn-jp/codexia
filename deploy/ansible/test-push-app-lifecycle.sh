@@ -867,7 +867,7 @@ run_schema_change_lifecycle() {
   set_state schema_change_failure_hold PASS 'the failed candidate left publication closed, the API stopped and the journal retained; the prior image was not restarted on the changed database'
 
   # 5. An interruption between two schema applies leaves the first schema at the target and the second at the prior release,
-  # with the release receipt still at the prior fingerprint. The regular path plans only the residual diff, needs a new approval
+  # with the release receipt already removed (it goes before the first DDL). The regular path plans only the residual diff, needs a new approval
   # and converges; the original approval and the prior image on the partial database are both refused.
   set_state schema_change_held_resume IN_PROGRESS
   local resumed_image residual stale_plan held_vars backup_run journal_from
@@ -877,7 +877,7 @@ run_schema_change_lifecycle() {
   app_database_query <<SQL
 SET ROLE codexia_owner;
 DROP TABLE public.lifecycle_schema_probe_b;
-COMMENT ON SCHEMA public IS 'codexia-schema:$journal_from';
+COMMENT ON SCHEMA public IS NULL;
 SQL
   [[ "$(app_database_query <<<"SELECT to_regclass('public.lifecycle_schema_probe_b') IS NULL AND to_regclass('codexia_job_history.lifecycle_history_probe_b') IS NOT NULL")" == t ]]
   resumed_image=$(build_schema_candidate schema-resumed schema-update "$update_image" lifecycle_schema_probe_b lifecycle_history_probe_b)
