@@ -385,7 +385,7 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
 
   let inventory = null;
   let stageRuns = 0;
-  const hostObserver = async () => {
+  const hostObserver = async ({ skipSchemaPlan = false } = {}) => {
     inventory ??= seam.localInventory({ scratch, target, ...seam.serviceIdentity({ userInfo: () => os.userInfo() }) });
     const observed = await seam.localHostObserver({ context: target, inventory, scratchRoot: scratch, authSchemaQuery: await seam.readAuthSchemaQuery(), onProgress }).observe({ onProgress });
     // A compatible update whose installed release has another schema fingerprint is a physical schema change: the native
@@ -398,7 +398,7 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
     const priorImage = writer?.image ?? (held ? backend.priorImage : null);
     const priorFingerprint = writer ? writer.identity?.migrationFingerprint : held?.from;
     const candidate = state.release?.admission?.certificate;
-    if (priorImage && candidate && observed.host.database?.state === 'initialized' &&
+    if (!skipSchemaPlan && priorImage && candidate && observed.host.database?.state === 'initialized' &&
         priorFingerprint !== candidate.identity?.migrationFingerprint) {
       const schemaPlan = await seam.planSchema({ context: target, inventory, scratchRoot: scratch, environment: process.env,
         candidateImage: candidate.image, priorImage, onProgress });
@@ -422,9 +422,9 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
     return state.probe;
   };
 
-  const observeWorld = async () => {
+  const observeWorld = async ({ skipSchemaPlan = false } = {}) => {
     state.edgeOptions = null;
-    const host = await hostObserver();
+    const host = await hostObserver({ skipSchemaPlan });
     // On a converged rerun the verified candidate itself is the publication receipt for this image.
     if (!state.prior && host.host.backend?.writer?.image === state.release.admission.certificate.image) {
       state.prior = state.release.admission.certificate;

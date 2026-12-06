@@ -190,6 +190,12 @@ async function observeDatabase(client: PoolClient): Promise<string> {
   return database;
 }
 
+/** Report operation durations only when explicitly requested by a disposable test/benchmark. Never log SQL or credentials. */
+function reportSchemaTiming(stage: 'scratch_create' | 'scratch_drop' | 'native_plan' | 'native_apply', started: number): void {
+  if (process.env.CODEXIA_SCHEMA_PROFILE !== '1') return;
+  process.stderr.write(`CODEXIA_SCHEMA_TIMING stage=${stage} duration_ms=${(performance.now() - started).toFixed(3)}\n`);
+}
+
 /**
  * pgschema validates the desired state in a database of its own. A disposable database keeps planning from
  * writing a temporary schema into the target. Only the database this run created is dropped; a crashed run may leave one
@@ -204,19 +210,27 @@ async function withScratchDatabase<T>(
   // A database name is never evidence of ownership: nothing that already exists is touched, only this run's own scratch database is removed.
   const prefix = 'codexia_plan_' + createHash('sha256').update(database).digest('hex').slice(0, 12) + '_';
   const scratch = prefix + randomUUID().replaceAll('-', '');
-  await client.query('CREATE DATABASE ' + scratch + ' TEMPLATE template0' + (owner ? ' OWNER ' + requireRoleName(owner) : ''));
+  const createStarted = performance.now();
+  try {
+    await client.query('CREATE DATABASE ' + scratch + ' TEMPLATE template0' + (owner ? ' OWNER ' + requireRoleName(owner) : ''));
+  } finally {
+    reportSchemaTiming('scratch_create', createStarted);
+  }
   let outcome: { ok: true; value: T } | { ok: false; error: unknown };
   try {
     outcome = { ok: true, value: await work(scratch) };
   } catch (error) {
     outcome = { ok: false, error };
   }
+  const dropStarted = performance.now();
   try {
     await client.query('DROP DATABASE ' + scratch + ' WITH (FORCE)');
   } catch (cleanupError) {
     // Never report success after a failed cleanup; preserve the original work failure if both fail.
     if (!outcome.ok) throw new AggregateError([outcome.error, cleanupError], 'Schema plan and disposable database cleanup both failed');
     throw new Error('Disposing the schema plan database failed', { cause: cleanupError });
+  } finally {
+    reportSchemaTiming('scratch_drop', dropStarted);
   }
   if (!outcome.ok) throw outcome.error;
   return outcome.value;
@@ -287,6 +301,7 @@ async function pgschemaCommand(
     PGSCHEMA_PLAN_PASSWORD: connection.password ?? '',
     PGOPTIONS: planner.owner ? '-c role=' + requireRoleName(planner.owner) : '',
   };
+  const commandStarted = performance.now();
   try {
     await run(pgschema, args, { cwd: planner.directory, env, timeout: 300_000, maxBuffer: 4 * 1024 * 1024 });
   } catch (error) {
@@ -296,6 +311,8 @@ async function pgschemaCommand(
       .filter(Boolean);
     const detail = lines.find(line => line.startsWith('Error:')) ?? lines.at(-1) ?? String((error as Error).message);
     throw new Error('pgschema ' + command + ' failed for ' + schema + (detail ? ': ' + detail.slice(0, 300) : ''));
+  } finally {
+    reportSchemaTiming(command === 'plan' ? 'native_plan' : 'native_apply', commandStarted);
   }
 }
 
@@ -752,9 +769,13 @@ export async function convergeBackupSchema(config: PoolConfig | string, director
         }
         // The operational journal's grants converge with its tables; the application schemas' ACLs are separate.
         requireApprovableSteps(plan.steps, ['privilege', 'column_privilege']);
-        if (plan.steps.length > 0) await pgschemaCommand(planner, 'apply', 'codexia_backup', plan.file);
-        if ((await planSchema(planner, 'codexia_backup', temporary)).steps.length > 0) {
-          throw new Error('Physical schema drift detected in codexia_backup');
+        if (plan.steps.length > 0) {
+          await pgschemaCommand(planner, 'apply', 'codexia_backup', plan.file);
+          // An applied plan must be re-observed. A zero-step plan already proved physical convergence
+          // against the live catalog under the same lock; a second identical plan adds no proof.
+          if ((await planSchema(planner, 'codexia_backup', temporary)).steps.length > 0) {
+            throw new Error('Physical schema drift detected in codexia_backup');
+          }
         }
       });
       if (initializing) await client.query('INSERT INTO codexia_backup.state DEFAULT VALUES ON CONFLICT DO NOTHING');
