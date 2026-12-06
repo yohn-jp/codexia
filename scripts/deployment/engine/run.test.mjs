@@ -437,7 +437,7 @@ test('first read-only look skips duplicate schema planning, but locked admission
     const p = ports(s, [], { onObserveOptions: (index, options) => observations.push({ index, skip: options.skipSchemaPlan }) });
     const result = await runDeployment({ request: request(s, state, { changes: { backend: true } }), ports: p, clock: s.clock });
     assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
-    assert.deepEqual(observations.map(x => x.skip), [false, true, false, false],
+    assert.deepEqual(observations.map(x => x.skip), [false, true, false, false, false],
       'only the preliminary unlocked look may omit native planning; final locked admission and convergence still observe it');
   } finally { cleanup(); }
 });

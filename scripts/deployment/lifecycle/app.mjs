@@ -518,7 +518,7 @@ async function recordAuthCandidate(scenario, image) {
 async function recordSchemaCandidate(scenario, baseKey, image) {
   check(actions && shaPattern.test(sourceSha || '') && positive(runId) && positive(attempt),
     'Schema change test image proof must remain bound to the current Actions run');
-  check(['schema-update', 'schema-failed', 'schema-resumed'].includes(scenario), 'Invalid schema change test scenario');
+  check(['schema-update', 'schema-failed', 'schema-resumed', 'schema-interrupted'].includes(scenario), 'Invalid schema change test scenario');
   assertBackendImageDigest(image, target().repository);
   const evidence = JSON.parse(await readFile(evidencePath, 'utf8'));
   check(evidence.format === 'codexia-push-app-lifecycle-evidence/v1' && matchesEvidenceRepository(evidence) && evidence.sourceSha === sourceSha &&
