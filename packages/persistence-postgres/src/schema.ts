@@ -672,6 +672,9 @@ export async function inspectPostgresSchema(config: PoolConfig | string): Promis
  * Converge the separately administered operational backup namespace owned by the connecting administrator.
  * The declared desired state is the only description of its tables; roles and grants converge with it.
  */
+const backupInitializing = 'codexia-backup:initializing';
+const backupInitialized = 'codexia-backup:initialized';
+
 export async function convergeBackupSchema(config: PoolConfig | string, directory = path.join(schemaDirectory, 'backup')): Promise<void> {
   const pool = poolFor(config);
   const temporary = await mkdtemp(path.join(tmpdir(), 'codexia-schema-'));
@@ -693,6 +696,8 @@ export async function convergeBackupSchema(config: PoolConfig | string, director
         try {
           await client.query(backupRoles);
           await client.query('CREATE SCHEMA codexia_backup');
+          // Created together with the namespace: an interrupted initialization stays identifiable until its last step.
+          await client.query(`COMMENT ON SCHEMA codexia_backup IS '${backupInitializing}'`);
           await client.query('REVOKE ALL ON SCHEMA codexia_backup FROM PUBLIC');
           await client.query('GRANT USAGE ON SCHEMA codexia_backup TO codexia_backup_api, codexia_backup_executor');
           await client.query('GRANT CONNECT ON DATABASE ' + quoteIdentifier(database) + ' TO codexia_backup_api, codexia_backup_executor');
@@ -702,10 +707,12 @@ export async function convergeBackupSchema(config: PoolConfig | string, director
           throw error;
         }
       }
-      // Only a namespace without any relation is an initialization (or its interrupted rerun). Once the journal has
-      // tables it is operating state: a lost table is data loss to stop on, never a create step to apply.
+      // Only a namespace still carrying the initialization mark is an initialization (or its interrupted rerun, wherever
+      // it stopped). Without the mark the journal is operating state: a lost table, the lost singleton or the loss of
+      // every relation is data loss to stop on, never a create step to apply.
       const initializing =
-        (await client.query("SELECT 1 FROM pg_class WHERE relnamespace = to_regnamespace('codexia_backup') LIMIT 1")).rowCount === 0;
+        (await client.query("SELECT obj_description(to_regnamespace('codexia_backup'), 'pg_namespace') AS mark")).rows[0]?.mark ===
+        backupInitializing;
       await withScratchDatabase(client, database, undefined, async scratch => {
         const planner: Planner = { client, database, scratch, directory };
         const plan = await planSchema(planner, 'codexia_backup', temporary);
@@ -722,6 +729,8 @@ export async function convergeBackupSchema(config: PoolConfig | string, director
       if (initializing) await client.query('INSERT INTO codexia_backup.state DEFAULT VALUES ON CONFLICT DO NOTHING');
       const state = await client.query('SELECT singleton FROM codexia_backup.state WHERE singleton');
       if (state.rowCount !== 1) throw new Error('Backup state singleton is missing');
+      // The last write: from here on a missing object is a loss, not an unfinished initialization.
+      if (initializing) await client.query(`COMMENT ON SCHEMA codexia_backup IS '${backupInitialized}'`);
     } finally {
       await client.query(unlock).catch(() => undefined);
       client.release();

@@ -38,12 +38,19 @@ test('an ordinary update carries no schema change unless a saved native plan was
 });
 
 test('the approved saved plan digest and both release bindings reach the transaction', () => {
-  const vars = deployAnsibleVariables({ ...updateBase, admitted: admittedFor('update'), schemaPlan });
+  const vars = deployAnsibleVariables({ ...updateBase, admitted: admittedFor('update'), schemaPlan, schemaChangeApproved: true });
   assert.equal(vars.codexia_database_schema_change_approved, true);
   assert.deepEqual(vars.codexia_expected_schema_change, { planDigest: schemaPlan.digest, from: schemaPlan.from, target: schemaPlan.target, steps: 2 });
 });
 
-test('a schema change is applied only by an ordinary update with a tagged digest', () => {
-  assert.throws(() => deployAnsibleVariables({ ...updateBase, admitted: admittedFor('activation'), evidence: {}, schemaPlan }), /ordinary update/u);
-  assert.throws(() => deployAnsibleVariables({ ...updateBase, admitted: admittedFor('update'), schemaPlan: { ...schemaPlan, digest: 'e'.repeat(64) } }), /digest/u);
+test('a plan without steps only updates the receipt and is never treated as an approved DDL change', () => {
+  const vars = deployAnsibleVariables({ ...updateBase, admitted: admittedFor('update'), schemaPlan: { ...schemaPlan, steps: 0 } });
+  assert.equal(vars.codexia_database_schema_change_approved, false);
+  assert.equal(vars.codexia_expected_schema_change.steps, 0);
+});
+
+test('a schema change is applied only by an ordinary update, with a tagged digest and the explicit approval', () => {
+  assert.throws(() => deployAnsibleVariables({ ...updateBase, admitted: admittedFor('activation'), evidence: {}, schemaPlan, schemaChangeApproved: true }), /ordinary update/u);
+  assert.throws(() => deployAnsibleVariables({ ...updateBase, admitted: admittedFor('update'), schemaPlan: { ...schemaPlan, digest: 'e'.repeat(64) }, schemaChangeApproved: true }), /digest/u);
+  assert.throws(() => deployAnsibleVariables({ ...updateBase, admitted: admittedFor('update'), schemaPlan }), /explicit database-schema-change approval/u);
 });

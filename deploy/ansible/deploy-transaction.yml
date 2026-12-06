@@ -226,6 +226,9 @@
   ansible.builtin.assert:
     that:
       - codexia_expected_schema_change is mapping
+      - codexia_expected_schema_change.steps is integer
+      # DDL is applied only under the explicit approval; a plan without steps is a receipt update after verification.
+      - (codexia_expected_schema_change.steps > 0) == (codexia_database_schema_change_approved | default(false) | bool)
       - codexia_expected_schema_change.planDigest is match('^sha256:[a-f0-9]{64}$')
       - codexia_expected_schema_change.from == codexia_current_identity.migrationFingerprint
       - codexia_expected_schema_change.target == codexia_candidate_identity.migrationFingerprint
@@ -236,12 +239,12 @@
     codexia_current_identity: "{{ codexia_current_identity_result.stdout | from_json }}"
   when:
     - codexia_current_container_exists.rc == 0
-    - codexia_database_schema_change_approved | default(false) | bool
+    - codexia_expected_schema_change is defined
 
 - name: Refuse database or API compatibility changes during an image-only rollout
   ansible.builtin.assert:
     that:
-      - (codexia_database_schema_change_approved | default(false) | bool) or codexia_candidate_identity.migrationFingerprint == codexia_current_identity.migrationFingerprint
+      - codexia_expected_schema_change is defined or codexia_candidate_identity.migrationFingerprint == codexia_current_identity.migrationFingerprint
       - codexia_candidate_identity.apiEpoch == codexia_current_identity.apiEpoch
       - codexia_candidate_identity.persistenceFormat == codexia_current_identity.persistenceFormat
     fail_msg: API epoch or persistence format changed, or the database schema changed without an approved plan.
@@ -405,7 +408,7 @@
           'fixtureImageRepository': codexia_fixture_image_repository | default(''),
           'authSettingsFile': home + '/.config/codexia-auth/runtime-' + codexia_auth_settings_sha256 + '.env',
           'authSettingsDigest': codexia_auth_settings_sha256,
-          'schemaChange': codexia_expected_schema_change if (codexia_database_schema_change_approved | default(false) | bool) else none,
+          'schemaChange': codexia_expected_schema_change | default(none),
           'firstActivation': codexia_expected_first_activation | default(none),
           'recoveryActivation': codexia_expected_recovery_activation | default(none),
           'adoptionActivation': codexia_expected_adopt_activation | default(none),
