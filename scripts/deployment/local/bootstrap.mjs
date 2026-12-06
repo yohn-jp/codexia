@@ -25,7 +25,7 @@ import { showNote } from './ui-helpers.mjs';
 import { ownerRecipientError, verifyOwnerRecipient } from './owner-recipient.mjs';
 import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
 import { planLifecycleSchema } from '../engine/host-observation.mjs';
-import { bootstrapInventoryInputs, checkEnvironment, isEnvironmentReady, localHostObserver, localInventory, readAuthSchemaQuery, serviceIdentity } from './environment.mjs';
+import { bootstrapInventoryInputs, checkEnvironment, environmentExit, isEnvironmentReady, localHostObserver, localInventory, readAuthSchemaQuery, serviceIdentity } from './environment.mjs';
 import { EXIT, NeedsAction, runLocalBootstrap } from './session.mjs';
 import { prepareToolchain } from './toolchain.mjs';
 import { withStagePrivilege } from './privilege.mjs';
@@ -63,7 +63,7 @@ R8（稼働中Backendを更新）: --prior-release-dir <dir>（または --prior
 対象の明示（任意。観測済みの候補との一致を確認）: --account-id <id> --zone-id <id>
 個別承認（既定は変更しない）: --allow-update/--allow-rotate/--allow-delete <address>（対象を限定して許可）
 承認の有効時間: --window-minutes <分>（既定 60。R6 の承認 window）
-配置の指定: --service-home <dir> --state-dir <dir> --socket-dir <dir>（既定はサービスアカウントの home 配下）
+配置の指定: --service-home <dir>（既定は実行ユーザーの home）。plan/run は State・socket を <service-home> 配下の既定位置に固定し、--state-dir/--socket-dir は doctor の確認専用
 --help / -h: この説明を表示`;
 
 const positive = (value, name) => {
@@ -156,6 +156,17 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
   const serviceHome = values['service-home'] ?? os.homedir();
   const stateDirectory = values['state-dir'] ?? path.join(serviceHome, '.local/state/codexia-deploy');
   const socketDirectory = values['socket-dir'] ?? path.join(serviceHome, '.local/share/codexia-backup-postgres/socket');
+  // The host observation (deploy/ansible/preflight-observe.py) and the host lock read the canonical locations under the service
+  // home. A deployment (plan/run) never proceeds with another State or socket: it would compare two different worlds.
+  if (command !== 'doctor') {
+    for (const [flag, chosen, canonical] of [['state-dir', stateDirectory, path.join(serviceHome, '.local/state/codexia-deploy')],
+      ['socket-dir', socketDirectory, path.join(serviceHome, '.local/share/codexia-backup-postgres/socket')]]) {
+      if (path.resolve(chosen) !== canonical) {
+        throw new NeedsAction('NONCANONICAL_PLACEMENT', `--${flag} ${chosen} は配備（plan/run）では使えない。観測と host lock は ${canonical} だけを見る`,
+          `--${flag} を外して再実行（例: codexia-bootstrap ${command} --release-tag <tag>）。別の home を使う場合は --service-home を指定`);
+      }
+    }
+  }
   const nonInteractive = values['non-interactive'] === true;
   const lifecycle = createLifecycle();
   const terminal = { input: stdin, output: stdout, signal: lifecycle.signal, onInterrupt: () => lifecycle.requestStop() };
@@ -610,6 +621,9 @@ export function saveDiagnostics({ stateDirectory, report, now = new Date(), pid 
   return file;
 }
 
+/** A stop request makes the run 130, except an UNKNOWN verdict: a state that could not be observed is never reported as a clean interrupt. */
+export const finalExit = (stopping, outcome) => (stopping && outcome !== EXIT.UNKNOWN ? EXIT.INTERRUPTED : outcome);
+
 export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
   const terminal = createTerminalPresentation({ input: io.stdin, output: io.stdout });
   const ui = io.stdout.isTTY && (io.stdin ?? process.stdin).isTTY
@@ -636,7 +650,7 @@ export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
             next: check.status === 'OK' || check.status === 'PENDING' ? null : check.remedy });
         }
         if (isEnvironmentReady(checks)) ui.next?.('初回配備を始める: codexia-bootstrap run --release-tag <tag>（変更前に内容と承認を確認する）');
-        return isEnvironmentReady(checks) ? 0 : 2;
+        return environmentExit(checks);
       }
       deps = await buildDeps(cli, { ui, stdin: io.stdin, stdout: io.stdout, seams });
       const input = io.stdin ?? process.stdin;
@@ -682,7 +696,7 @@ export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
       if (outcome === 'FORCED') return EXIT.INTERRUPTED;
       if (terminalEnded && signals === 0 && outcome === EXIT.INTERRUPTED) return EXIT.NEEDS_ACTION;
       // A stop request makes the run 130, except an UNKNOWN verdict: a state that could not be observed is never reported as a clean interrupt.
-      return deps.lifecycle.stopping && outcome !== EXIT.UNKNOWN ? EXIT.INTERRUPTED : outcome;
+      return finalExit(deps.lifecycle.stopping, outcome);
     } catch (error) {
       // One structured account of the failure (what, why, impact, next) on the screen and in the report; never raw output.
       const failure = describeFailure(error);

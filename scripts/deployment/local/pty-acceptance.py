@@ -211,12 +211,12 @@ def run_smoke():
     results.append("TERM=dumb EOF at candidate prompt: cancelled with cleanup")
 
     cancelled = pty_run(BASE, action="interrupt")
-    assert cancelled["status"] in (2, 130) and cleanup_ok(cancelled["text"])
+    assert cancelled["status"] == 130 and cleanup_ok(cancelled["text"])
     results.append("PTY Ctrl+C during candidate selection: cancelled with cleanup")
 
     for action, signame in (("term", "SIGTERM"), ("hangup", "SIGHUP")):
         interrupted = pty_run(BASE, action=action)
-        assert interrupted["status"] in (2, 130) and cleanup_ok(interrupted["text"]), f"{signame} cleanup failed"
+        assert interrupted["status"] == 130 and cleanup_ok(interrupted["text"]), f"{signame} cleanup failed"
         results.append(f"PTY {signame} during candidate selection: cancelled with cleanup")
 
     return results

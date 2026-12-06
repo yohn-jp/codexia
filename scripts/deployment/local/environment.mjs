@@ -241,7 +241,9 @@ export async function checkEnvironment({
   // the credentials or socket gone is lost or anomalous State and stays MISSING/UNKNOWN: nothing is recreated silently.
   const byId = id => checks.find(check => check.id === id);
   const credentials = byId('state.credentials'); const socket = byId('postgres.socket'); const directory = byId('state.directory');
-  const initialDirectory = directory && ((directory.status === 'MISSING' && directory.absent === true) || (directory.status === 'OK' && directory.initial === true));
+  // An absent State directory is initial only while PostgreSQL has not started either. A running socket without any State is a
+  // lost State (never inferred to be a fresh install): it stays MISSING and stops.
+  const initialDirectory = directory && ((directory.status === 'MISSING' && directory.absent === true && socket?.absent === true) || (directory.status === 'OK' && directory.initial === true));
   // The base stage starts PostgreSQL (socket) before it writes the State credentials, so an interruption in between leaves a
   // socket without credentials. Evidence of an initial run is the State directory alone (absent or only host.lock): with the
   // credentials missing it is resumable whether or not the socket exists yet.
@@ -256,6 +258,13 @@ export async function checkEnvironment({
 
 /** True when every check is OK or PENDING (PENDING = created by a later, approved deployment stage). */
 export const isEnvironmentReady = checks => checks.length > 0 && checks.every(check => check.status === 'OK' || check.status === 'PENDING');
+
+/**
+ * The one exit mapping of the environment checks for doctor, plan and run (LOCAL-BOOTSTRAP-OPENTOFU 診断の意味契約):
+ * 2 when a condition is missing (safe stop), 3 when nothing is missing but a check could not observe (UNKNOWN), 0 otherwise.
+ */
+export const environmentExit = checks => (!checks.length || checks.some(check => check.status === 'MISSING') ? 2
+  : checks.some(check => check.status !== 'OK' && check.status !== 'PENDING') ? 3 : 0);
 
 const assertPrivateDirectory = (directory, uid) => {
   assert.ok(path.isAbsolute(directory ?? '') && !directory.includes('\n'), 'A private scratch directory must be absolute');
@@ -290,7 +299,9 @@ export function localInventory({
     assert.ok(typeof value === 'boolean' || typeof value === 'string' || (Array.isArray(value) && value.every(item => typeof item === 'string')),
       `Inventory variable ${key} must be a boolean, string or string list`);
   }
-  const vars = {
+  // The identity, stage and service keys and every approval flag are fixed by this function's own arguments: `variables` can
+  // neither override them nor smuggle an approval (approvals only come through `approvals`).
+  const identity = {
     codexia_target_repository: target.repository,
     codexia_target_repository_id: target.repositoryId,
     codexia_target_owner_id: target.ownerId,
@@ -300,9 +311,11 @@ export function localInventory({
     codexia_service_uid: serviceUid,
     codexia_service_gid: serviceGid,
     codexia_service_home: serviceHome,
-    ...variables,
-    ...approvals,
   };
+  for (const key of Object.keys(variables)) {
+    assert.ok(!(key in identity) && !/_approved$/u.test(key), `Reserved inventory variable: ${key}`);
+  }
+  const vars = { ...identity, ...variables, ...approvals };
   const lines = ['all:', '  children:', '    codexia:', '      hosts:', '        node:', '          ansible_connection: local', '      vars:'];
   for (const [name, value] of Object.entries(vars)) lines.push(`        ${name}: ${quote(value)}`);
   assert.ok(/^[a-z0-9-]+\.yml$/u.test(name), 'Invalid inventory file name');

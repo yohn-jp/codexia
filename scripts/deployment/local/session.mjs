@@ -5,6 +5,7 @@ import { digestEvidence } from '../preflight/evidence-digest.mjs';
 import { describeChanges } from '../engine/tofu.mjs';
 import { describeFailure, redactText, renderRecord } from './diagnostics.mjs';
 import { reportChecks } from './presentation.mjs';
+import { environmentExit } from './environment.mjs';
 import { describeApprovals, describeBlockers, describeImports, describePlanResources, describeState, describeWindow, localTime } from './operator-text.mjs';
 import { verifyOwnerRecipient } from './owner-recipient.mjs';
 import { runTask, showLines, showNote } from './ui-helpers.mjs';
@@ -341,9 +342,13 @@ export async function runLocalBootstrap({ command, deps }) {
       const missing = checks.filter(check => check.status !== 'OK' && check.status !== 'PENDING');
       if (command === 'doctor') {
         if (!missing.length) ui.next?.('変更内容を確認する: codexia-bootstrap plan（何も変更しない）');
-        return missing.length ? EXIT.NEEDS_ACTION : EXIT.OK;
+        return environmentExit(checks);
       }
-      if (missing.length) { ui.notice('停止: 不足条件を解消してから再実行する'); return EXIT.NEEDS_ACTION; }
+      if (missing.length) {
+        const unobserved = environmentExit(checks) === EXIT.UNKNOWN;
+        ui.notice(unobserved ? '停止: 観測できない前提がある（不足とは断定しない）。原因を解消してから再実行する' : '停止: 不足条件を解消してから再実行する');
+        return environmentExit(checks);
+      }
 
       running(deps);
       ui.step?.('認定 Release と checkout を照合');

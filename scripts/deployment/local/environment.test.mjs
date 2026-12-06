@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { saveDiagnostics } from './bootstrap.mjs';
 import {
-  checkEnvironment, isEnvironmentReady, nodeMinimumMajor, localHostObserver, localHostPin, localInventory, readAuthSchemaQuery, runCommand, serviceIdentity, bootstrapInventoryInputs,
+  checkEnvironment, environmentExit, isEnvironmentReady, nodeMinimumMajor, localHostObserver, localHostPin, localInventory, readAuthSchemaQuery, runCommand, serviceIdentity, bootstrapInventoryInputs,
 } from './environment.mjs';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../');
@@ -88,6 +88,25 @@ describe('fresh VM state', () => {
     const options = freshOptions();
     const checks = await checkEnvironment(options);
     for (const id of ['state.credentials', 'postgres.socket', 'state.directory']) assert.equal(byId(checks, id).status, 'PENDING', id);
+  });
+  test('a running PostgreSQL socket with no State directory is lost State: it stops, never a fresh install', async () => {
+    const options = freshOptions();
+    fs.mkdirSync(options.socketDirectory, { recursive: true });
+    const server = net.createServer();
+    await new Promise(resolve => server.listen(path.join(options.socketDirectory, '.s.PGSQL.5432'), resolve));
+    try {
+      const checks = await checkEnvironment(options);
+      assert.equal(byId(checks, 'postgres.socket').status, 'OK');
+      assert.equal(byId(checks, 'state.credentials').status, 'MISSING');
+      assert.equal(byId(checks, 'state.directory').status, 'MISSING');
+      assert.equal(environmentExit(checks), 2);
+      // the same socket with the State directory holding only host.lock is the resumable interrupted first run
+      fs.mkdirSync(options.stateDirectory, { mode: 0o700 });
+      fs.writeFileSync(path.join(options.stateDirectory, 'host.lock'), '', { mode: 0o600 });
+      const resumable = await checkEnvironment(options);
+      assert.equal(byId(resumable, 'state.credentials').status, 'PENDING');
+      assert.equal(byId(resumable, 'state.directory').status, 'OK');
+    } finally { server.close(); }
   });
   test('an interrupted first run (State directory with only host.lock) stays resumable', async () => {
     const options = freshOptions();
@@ -429,5 +448,31 @@ describe('unobservable inputs are reported, never thrown or misreported as missi
     const checks = await checkEnvironment({ repositoryRoot, serviceHome, stateDirectory: path.join(base, 'state'), socketDirectory: path.join(base, 's'),
       run: fakeRun, os: { getuid: () => uid, arch: () => 'x64', nodeVersion: '24.1.0' } });
     assert.equal(byId(checks, 'state.credentials').status, 'MISSING', 'absence of the credential directory is not proven, so it is not the initial-run PENDING');
+  });
+});
+
+test('the exit of the checks is 2 with anything missing, 3 with only unobserved checks and 0 otherwise', () => {
+  const ok = { id: 'a', status: 'OK' }; const pending = { id: 'b', status: 'PENDING' };
+  assert.equal(environmentExit([ok, pending]), 0);
+  assert.equal(environmentExit([ok, { id: 'c', status: 'UNKNOWN' }]), 3);
+  assert.equal(environmentExit([ok, { id: 'c', status: 'UNKNOWN' }, { id: 'd', status: 'MISSING' }]), 2);
+  assert.equal(environmentExit([]), 2);
+});
+
+describe('the inventory keeps identity, stage and approvals out of free variables', () => {
+  const base = () => ({ scratch: fs.mkdtempSync(path.join(root, 'inv-')), target: { repository: 'o/r', repositoryId: 1, ownerId: 2 },
+    serviceUser: 'codexia', serviceGroup: 'codexia', serviceUid: 1001, serviceGid: 1001, serviceHome: '/home/codexia', uid });
+  test('reserved keys and approval flags are refused in variables', () => {
+    for (const key of ['codexia_target_repository', 'codexia_stage', 'codexia_service_user', 'codexia_service_home', 'codexia_host_approved']) {
+      const options = base(); fs.chmodSync(options.scratch, 0o700);
+      assert.throws(() => localInventory({ ...options, variables: { [key]: 'x' } }), /Reserved inventory variable/u, key);
+    }
+  });
+  test('approvals come only from the approvals argument and ordinary variables pass', () => {
+    const options = base(); fs.chmodSync(options.scratch, 0o700);
+    const file = localInventory({ ...options, approvals: { codexia_host_approved: true }, variables: { codexia_public_origin: 'https://example.test' } });
+    const text = fs.readFileSync(file, 'utf8');
+    assert.match(text, /codexia_host_approved: true/u);
+    assert.match(text, /codexia_public_origin: "https:\/\/example.test"/u);
   });
 });
