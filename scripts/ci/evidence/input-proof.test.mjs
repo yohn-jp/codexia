@@ -98,6 +98,24 @@ test('task proof trust requires an exact successful main run, matching job attem
     expected: { repositoryId: 9, workflowId: 7, jobName: 'types-tests', workflowJob: 'types', artifactName: 'ci-evidence-types-tests', artifactId: 91, artifactDigest: artifact.digest } }), /workflow job ID mismatch/);
 });
 
+test('task proof trust rejects a different run attempt and an artifact from another run or source', () => {
+  const identity = { sourceSha, planDigest, workflowRunId: 42, workflowAttempt: 2 };
+  const inputProof = proof('coverage', { workflowAttempt: 2 });
+  const run = { id: 42, workflow_id: 7, event: 'push', head_branch: 'main', head_sha: sourceSha,
+    run_attempt: 2, status: 'completed', conclusion: 'success', repository: { id: 9 } };
+  const job = { id: 84, run_id: 42, run_attempt: 2, head_sha: sourceSha, name: 'types-tests',
+    status: 'completed', conclusion: 'success' };
+  const artifact = { id: 91, name: 'ci-evidence-types-tests', digest: `sha256:${'c'.repeat(64)}`, expired: false,
+    workflow_run: { id: 42, head_sha: sourceSha } };
+  const expected = { repositoryId: 9, workflowId: 7, jobName: 'types-tests', workflowJob: 'types',
+    artifactName: 'ci-evidence-types-tests', artifactId: 91, artifactDigest: artifact.digest };
+  const trust = overrides => assertTrustedTaskInputProof({ inputProof, identity, run, job, artifact, expected, ...overrides });
+  assert.doesNotThrow(() => trust({}));
+  assert.throws(() => trust({ run: { ...run, run_attempt: 1 } }), /run attempt mismatch/);
+  assert.throws(() => trust({ artifact: { ...artifact, workflow_run: { id: 43, head_sha: sourceSha } } }), /artifact run mismatch/);
+  assert.throws(() => trust({ artifact: { ...artifact, workflow_run: { id: 42, head_sha: 'd'.repeat(40) } } }), /artifact source mismatch/);
+});
+
 test('task execution proof trust accepts a non-coverage task only from its exact main evidence artifact', () => {
   const identity = { sourceSha, planDigest, workflowRunId: 42, workflowAttempt: 2 };
   const inputProof = proof('unit-core', { workflowAttempt: 2, workflowJob: 'unit', mode: 'task-execution' });
