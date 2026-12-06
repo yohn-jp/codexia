@@ -470,18 +470,34 @@ test('after the owner registers (A=unprepared) the same entry prepares activatio
     assert.ok(hostLockFree(s.state));
 
     // Re-run on the prepared host: observed A=ready/B=absent is R6, never R5 again, and a second prepare never runs.
-    const ids2 = [];
-    s.deps.ui.approve = async request => { ids2.push(request.id); return false; };
+    const ids2 = []; const requests = [];
+    let now = Date.now(); s.deps.clock = () => new Date(now);
+    s.deps.ui.approve = async request => { ids2.push(request.id); requests.push(request); return false; };
     s.notices.length = 0;
     await runLocalBootstrap({ command: 'run', deps: s.deps });
     assert.deepEqual(ids2, ['r6'], s.notices.join('\n'));
     assert.equal(s.calls().length, 2);
 
+    // The approval is bound to the issued window: after it expires the old non-interactive grant is refused, nothing runs,
+    // and the new window (a new digest) is reused rather than regenerated on the next run.
+    const grant = request => createGrantApprover([`r6@${approvalDigest('r6', request.binding)}`], { notice: () => {} });
+    now += 61 * 60_000;
+    s.deps.ui.approve = grant(requests[0]);
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION);
+    assert.equal(s.calls().length, 2, 'an expired approval changes nothing');
+    s.deps.ui.approve = async request => { requests.push(request); return false; };
+    await runLocalBootstrap({ command: 'run', deps: s.deps });
+    now += 10 * 60_000;
+    await runLocalBootstrap({ command: 'run', deps: s.deps });
+    assert.notDeepEqual(requests[1].binding, requests[0].binding, 'a renewed window needs a new approval');
+    assert.deepEqual(requests[2].binding, requests[1].binding, 'a live window is reused, not regenerated');
+
     // R6 under its own approval activates the certified Backend once; a re-run neither prepares, issues nor deploys again.
-    s.deps.ui.approve = async () => true;
+    s.deps.ui.approve = grant(requests[2]);
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
     assert.deepEqual(s.calls().map(call => call.stage), ['prepare-owner-activation.yml', 'prepare-owner-activation.yml', 'deploy']);
     assert.equal(s.readWorld().host.backend.state, 'running');
+    assert.ok(!fs.existsSync(path.join(s.state, 'r6-approval-window.json')), 'a consumed window is not kept');
     s.notices.length = 0;
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
     assert.equal(s.calls().length, 3, 'the activated installation never returns to registration or activation');

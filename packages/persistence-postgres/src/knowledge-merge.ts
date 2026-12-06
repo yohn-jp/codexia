@@ -6,120 +6,12 @@ import {
   type KnowledgeMergeResult,
   type KnowledgeNodeId,
   PersistenceError,
-  type PersistenceReader,
   type PersistenceTransaction,
   type ProjectId,
 } from '@codexia/persistence-contracts';
+import { planKnowledgeMerge } from './knowledge-merge/plan.js';
 
-const MAX_ALIAS_INVENTORY = 1_000;
-const MAX_RELATION_INVENTORY = 1_000;
-const MAX_MENTION_INVENTORY = 500;
-const MAX_ASSERTION_INVENTORY = 1_000;
-
-function requireValue<T>(value: T | undefined, message: string): T {
-  if (!value) throw new PersistenceError('not_found', message);
-  return value;
-}
-
-function containsId(value: unknown, id: string): boolean {
-  if (value === id) return true;
-  if (Array.isArray(value)) return value.some(item => containsId(item, id));
-  return Boolean(value && typeof value === 'object' && Object.values(value).some(item => containsId(item, id)));
-}
-
-export async function planKnowledgeMerge(
-  reader: PersistenceReader,
-  projectId: ProjectId,
-  requestedSourceId: KnowledgeNodeId,
-  requestedTargetId: KnowledgeNodeId,
-) {
-  const project = requireValue(await reader.getProject(projectId), 'Project not found');
-  if (requestedSourceId === requestedTargetId) throw new PersistenceError('validation', 'Select two different nodes');
-  const source = requireValue(await reader.getKnowledgeNode(projectId, requestedSourceId), 'Source Knowledge not found');
-  const target = requireValue(await reader.getKnowledgeNode(projectId, requestedTargetId), 'Target Knowledge not found');
-  const sourceId = source.id;
-  const targetId = target.id;
-  if (sourceId === targetId) throw new PersistenceError('validation', 'Select two different nodes');
-  const sourceAliases = await reader.listKnowledgeAliases(projectId, sourceId, MAX_ALIAS_INVENTORY);
-  const targetAliases = await reader.listKnowledgeAliases(projectId, targetId, MAX_ALIAS_INVENTORY);
-  const sourceRelations = await reader.listKnowledgeRelations(projectId, sourceId, MAX_RELATION_INVENTORY);
-  const targetRelations = await reader.listKnowledgeRelations(projectId, targetId, MAX_RELATION_INVENTORY);
-  const sourceMentions = await reader.listNodeMentions(projectId, sourceId, MAX_MENTION_INVENTORY);
-  const targetMentions = await reader.listNodeMentions(projectId, targetId, MAX_MENTION_INVENTORY);
-  const allAssertions = await reader.listAssertions(projectId, MAX_ASSERTION_INVENTORY);
-  const assertions = allAssertions.filter(
-    assertion =>
-      containsId(assertion.proposition, sourceId) || containsId(assertion.narrativeTime, sourceId) || assertion.perspective === sourceId,
-  );
-  const conflicts: string[] = [];
-  // The uniqueness constraint includes retired aliases and treats null/empty scope as the same key.
-  for (const alias of sourceAliases) {
-    if (alias.status !== 'retired') {
-      const equivalent = targetAliases.find(other => other.normalized === alias.normalized && (other.scope ?? '') === (alias.scope ?? ''));
-      if (equivalent?.status === 'retired') conflicts.push(`Retired target alias requires author resolution: ${equivalent.id}`);
-    }
-  }
-  if (source.deletedAt || target.deletedAt || source.status === 'retired' || target.status !== 'confirmed' || source.type !== target.type)
-    conflicts.push('Source must be active and target must be confirmed with the same type');
-  if (
-    sourceAliases.length === MAX_ALIAS_INVENTORY ||
-    targetAliases.length === MAX_ALIAS_INVENTORY ||
-    sourceRelations.length === MAX_RELATION_INVENTORY ||
-    targetRelations.length === MAX_RELATION_INVENTORY ||
-    sourceMentions.length === MAX_MENTION_INVENTORY ||
-    targetMentions.length === MAX_MENTION_INVENTORY ||
-    allAssertions.length === MAX_ASSERTION_INVENTORY
-  )
-    conflicts.push('Inventory exceeds safe complete merge bound');
-  for (const [key, value] of Object.entries(source.attributes)) {
-    if (key in target.attributes && JSON.stringify(target.attributes[key]) !== JSON.stringify(value))
-      conflicts.push(`Conflicting attribute: ${key}`);
-  }
-  for (const mention of sourceMentions) {
-    const existing = targetMentions.find(link => link.evidenceId === mention.evidenceId);
-    if (existing && existing.status !== mention.status) conflicts.push(`Conflicting mention status: ${mention.evidenceId}`);
-  }
-  for (const assertion of assertions) {
-    if (
-      assertion.proposition.nodeId !== sourceId ||
-      containsId(Object.fromEntries(Object.entries(assertion.proposition).filter(([key]) => key !== 'nodeId')), sourceId) ||
-      containsId(assertion.narrativeTime, sourceId) ||
-      assertion.perspective === sourceId
-    )
-      conflicts.push(`Unsupported assertion reference: ${assertion.id}`);
-  }
-  const movedRelations = sourceRelations.filter(relation => relation.status !== 'retired' && relation.status !== 'rejected');
-  for (const relation of movedRelations) {
-    const from = relation.sourceId === sourceId ? targetId : relation.sourceId;
-    const to = relation.targetId === sourceId ? targetId : relation.targetId;
-    if (from === to) conflicts.push(`Merge would create a self-relation: ${relation.id}`);
-    if (
-      targetRelations.some(
-        other =>
-          other.id !== relation.id &&
-          other.status !== 'retired' &&
-          other.status !== 'rejected' &&
-          other.sourceId === from &&
-          other.targetId === to &&
-          other.type === relation.type,
-      )
-    )
-      conflicts.push(`Duplicate relation requires author resolution: ${relation.id}`);
-  }
-  const inventory = {
-    projectVersion: project.version,
-    source,
-    target,
-    sourceAliases,
-    targetAliases,
-    sourceRelations,
-    targetRelations,
-    sourceMentions,
-    targetMentions,
-    assertions,
-  };
-  return { ...inventory, conflicts, previewDigest: createHash('sha256').update(JSON.stringify(inventory)).digest('hex') };
-}
+export { planKnowledgeMerge } from './knowledge-merge/plan.js';
 
 /** Identical plan decision for the declared write-set and canonical executor. */
 export function shouldGenerateSourceNameAlias(

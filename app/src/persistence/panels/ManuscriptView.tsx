@@ -1,0 +1,143 @@
+import { snapshotKey } from '@codexia/contracts';
+import type { CSSProperties, RefObject } from 'react';
+import type { EvidenceRangeRequest, ManuscriptInputHandle, ManuscriptPosition } from '../../editor/ManuscriptInput';
+import type { EditorTermSpan } from '../../editor/terms';
+import { ActiveCharacterCount, ActiveManuscriptInput, ActiveReadingText } from '../ActiveTextViews';
+import type { WorkspaceAuthoringCoordinator } from '../authoring-composition';
+import * as editorColumn from '../PersistenceEditorColumn.css';
+import * as readingStyle from '../PersistenceReading.css';
+import type { ActiveStructure } from '../useAuthoringProjection';
+
+export interface EvidenceJump extends EvidenceRangeRequest {
+  projectId: string;
+  documentId: string;
+  positionConfirmed: boolean;
+}
+
+export type ContinuePosition = ({ kind: 'writing' } & ManuscriptPosition) | { kind: 'reading'; pageIndex: number };
+
+export interface ContinueRequest {
+  projectId: string;
+  documentId: string;
+  intent: number;
+  position: ContinuePosition;
+}
+
+/**
+ * The manuscript editor, the reading view and the character count of the open document. The editor keeps its
+ * identity per document (`key`) and reads its text through the Coordinator; typed text never passes through here.
+ */
+export function ManuscriptView({
+  idPrefix,
+  coordinator,
+  active,
+  projectId,
+  reading,
+  readingDirection,
+  hideEditor,
+  typographyStyle,
+  editorRef,
+  resolveTerms,
+  moduleSnapshot,
+  onTermNavigate,
+  onCursorPositionChange,
+  writingContinue,
+  consumeWritingContinue,
+  onSelectionChange,
+  editorReadOnly,
+  onEditorChange,
+  evidenceJump,
+  evidenceJumpBlocked,
+  onEvidenceRangeResult,
+}: {
+  idPrefix: string;
+  coordinator: WorkspaceAuthoringCoordinator;
+  active: ActiveStructure;
+  projectId: string;
+  reading: boolean;
+  readingDirection: 'horizontal' | 'vertical';
+  /** The editor is hidden while a continue request waits for the document it opens. */
+  hideEditor: boolean;
+  typographyStyle: CSSProperties;
+  editorRef: RefObject<ManuscriptInputHandle | null>;
+  resolveTerms: (text: string, signal: AbortSignal) => Promise<readonly EditorTermSpan[]>;
+  moduleSnapshot: Parameters<typeof snapshotKey>[0] | null;
+  onTermNavigate: (path: string) => void;
+  onCursorPositionChange: (documentId: string, read: () => { cursorSentenceIndex: number | null; scrollTop: number }) => void;
+  writingContinue: ContinueRequest | undefined;
+  consumeWritingContinue: (position: ManuscriptPosition) => boolean;
+  onSelectionChange: (selection: { from: number; to: number; text: string } | null) => void;
+  editorReadOnly: boolean;
+  onEditorChange: Parameters<typeof ActiveManuscriptInput>[0]['onChange'];
+  evidenceJump: EvidenceJump | undefined;
+  /** Unsaved input or a conflict: the evidence position of the stored Revision is not shown on the editor text. */
+  evidenceJumpBlocked: boolean;
+  onEvidenceRangeResult: (request: EvidenceRangeRequest, revealed: boolean) => void;
+}) {
+  return (
+    <>
+      <div hidden={reading || hideEditor}>
+        <label id={`${idPrefix}-pg-manuscript-label`} className={editorColumn.manuscriptLabel} htmlFor="manuscript">
+          本文
+        </label>
+        <ActiveManuscriptInput
+          coordinator={coordinator}
+          key={active.document.id}
+          ref={editorRef}
+          style={typographyStyle}
+          resolveTerms={resolveTerms}
+          termResolutionKey={moduleSnapshot ? snapshotKey(moduleSnapshot) : ''}
+          onTermNavigate={onTermNavigate}
+          onCursorPositionChange={read => onCursorPositionChange(active.document.id, read)}
+          requestedPosition={
+            !reading &&
+            writingContinue?.position.kind === 'writing' &&
+            writingContinue.projectId === active.document.projectId &&
+            writingContinue.documentId === active.document.id
+              ? writingContinue.position
+              : undefined
+          }
+          consumeRequestedPosition={consumeWritingContinue}
+          onSelectionChange={onSelectionChange}
+          readOnly={editorReadOnly}
+          onChange={onEditorChange}
+          evidenceRangeRequest={
+            evidenceJump?.positionConfirmed &&
+            evidenceJump.projectId === projectId &&
+            evidenceJump.documentId === active.document.id &&
+            evidenceJump.revisionId === active.revision.id &&
+            !evidenceJumpBlocked
+              ? evidenceJump
+              : undefined
+          }
+          onEvidenceRangeResult={onEvidenceRangeResult}
+          onEvidenceChange={evidence => {
+            const current = coordinator.readSession();
+            if (current?.document.id === active.document.id) coordinator.replaceEvidence(current.document.id, evidence);
+          }}
+          labelledBy={`${idPrefix}-pg-manuscript-label`}
+          placeholder="物語の続きを書く"
+        />
+      </div>
+      {Boolean(reading) && (
+        <section
+          aria-label="原稿の閲覧"
+          className={`scene-reading scene-reading-${readingDirection} ${readingStyle.view}`}
+          // biome-ignore lint/style/noInlineStyles: Author typography is runtime user preference data exposed through CSS variables.
+          style={typographyStyle}
+        >
+          <ActiveReadingText
+            coordinator={coordinator}
+            className={readingStyle.text[readingDirection]}
+            resolveTerms={resolveTerms}
+            onTermNavigate={onTermNavigate}
+          />
+        </section>
+      )}
+      <p className={`pg-editor-hint ${editorColumn.hint}`}>
+        <ActiveCharacterCount coordinator={coordinator} />字 ·
+        UTF-16差分をRevisionへ保存します。本文を送る前にIndexedDBの回復Journalへ記録します。
+      </p>
+    </>
+  );
+}

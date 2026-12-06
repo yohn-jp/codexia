@@ -38,8 +38,18 @@ const SCREEN_IMPLEMENTATION_PATHS = {
   'ENTRY-01': ['app/src/launcher.tsx'],
   'AUTH-01': ['app/src/OAuthLoginPage.tsx', 'app/src/oauth-login.ts'],
   'AUTH-02': ['app/src/OAuthConsentPage.tsx', 'app/src/oauth-consent.ts'],
-  'LIB-01': ['app/src/persistence/PersistenceEntry.tsx', 'app/src/persistence/PersistenceWorkspace.tsx'],
-  'WRT-01': ['app/src/persistence/PersistenceWorkspace.tsx'],
+  'LIB-01': [
+    'app/src/persistence/PersistenceEntry.tsx',
+    'app/src/persistence/PersistenceWorkspace.tsx',
+    'app/src/persistence/panels/LibraryPanel.tsx',
+    'app/src/persistence/panels/OutlinePanelSection.tsx',
+  ],
+  'WRT-01': [
+    'app/src/persistence/PersistenceWorkspace.tsx',
+    'app/src/persistence/panels/EditorColumn.tsx',
+    'app/src/persistence/panels/EditorActions.tsx',
+    'app/src/persistence/panels/ManuscriptView.tsx',
+  ],
   'READ-01': ['app/src/persistence/PersistenceReading.css.ts', 'app/src/editor/TermAwareRubyText.tsx'],
 };
 

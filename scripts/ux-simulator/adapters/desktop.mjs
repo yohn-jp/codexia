@@ -10,8 +10,8 @@ const screens = [
   ['LIB-01', 'app/src/entries/desktop.tsx', 'PersistenceEntry mode="desktop"'],
   ['OUT-01', 'app/src/persistence/DocumentOutlineTree.tsx', 'export function DocumentOutlineTree'],
   ['WRT-01', 'app/src/persistence/PersistenceWorkspace.tsx', 'PersistenceWorkspaceController'],
-  ['READ-01', 'app/src/persistence/PersistenceWorkspace.tsx', 'data-ux-control="WRT-01.B"'],
-  ['WRT-02', 'app/src/persistence/PersistenceWorkspace.tsx', 'data-ux-control="WRT-02.A"'],
+  ['READ-01', 'app/src/persistence/panels/EditorActions.tsx', 'data-ux-control="WRT-01.B"'],
+  ['WRT-02', 'app/src/persistence/panels/EditorActions.tsx', 'data-ux-control="WRT-02.A"'],
   ['REC-01', SAVE, 'createPersistenceSaveMachine'],
   ['KNO-01', 'app/src/persistence/KnowledgeEvidenceList.tsx', 'export function KnowledgeEvidenceList'],
   ['KNO-02', 'app/src/persistence/KnowledgeEvidenceList.tsx', 'onOpenEvidence'],
@@ -27,28 +27,28 @@ const screens = [
 // this inventory lets removal of an attribution remain visible as a gap.
 const controlSources = new Map([
   ['ENTRY-01.A', ['app/src/entries/desktop.tsx', 'window.location.pathname']],
-  ['LIB-01.A', ['app/src/persistence/PersistenceWorkspace.tsx', 'selectProject']],
-  ['LIB-01.B', ['app/src/persistence/PersistenceWorkspace.tsx', 'createProject']],
-  ['LIB-01.C', ['app/src/persistence/PersistenceWorkspace.tsx', 'importPortableWork']],
-  ['LIB-01.D', ['app/src/persistence/PersistenceWorkspace.tsx', 'exportCurrentWork']],
-  ['OUT-01.A', ['app/src/persistence/PersistenceWorkspace.tsx', 'outline.view.setQuery']],
+  ['LIB-01.A', ['app/src/persistence/panels/LibraryPanel.tsx', 'selectProject']],
+  ['LIB-01.B', ['app/src/persistence/panels/LibraryPanel.tsx', 'createProject']],
+  ['LIB-01.C', ['app/src/persistence/panels/LibraryPanel.tsx', 'importPortableWork']],
+  ['LIB-01.D', ['app/src/persistence/panels/LibraryPanel.tsx', 'exportCurrentWork']],
+  ['OUT-01.A', ['app/src/persistence/panels/OutlinePanelSection.tsx', 'outline.view.setQuery']],
   ['OUT-01.B', ['app/src/persistence/DocumentOutlineTree.tsx', 'item.primaryAction']],
-  ['OUT-01.C', ['app/src/persistence/PersistenceWorkspace.tsx', 'createDocument']],
-  ['OUT-01.D', ['app/src/persistence/PersistenceWorkspace.tsx', 'editStructure']],
-  ['OUT-01.E', ['app/src/persistence/PersistenceWorkspace.tsx', 'editStructure']],
+  ['OUT-01.C', ['app/src/persistence/panels/OutlinePanelSection.tsx', 'createDocument']],
+  ['OUT-01.D', ['app/src/persistence/panels/OutlinePanelSection.tsx', 'editStructure']],
+  ['OUT-01.E', ['app/src/persistence/panels/OutlinePanelSection.tsx', 'editStructure']],
   ['WRT-01.A', ['app/src/persistence/PersistenceWorkspace.tsx', 'saveDocument']],
-  ['WRT-01.B', ['app/src/persistence/PersistenceWorkspace.tsx', 'protectTransition']],
-  ['WRT-01.C', ['app/src/persistence/PersistenceWorkspace.tsx', 'createAnchor']],
-  ['WRT-01.D', ['app/src/persistence/PersistenceWorkspace.tsx', 'storeTypographySettings']],
-  ['WRT-02.A', ['app/src/persistence/PersistenceWorkspace.tsx', 'revisionHistory.toggle']],
-  ['WRT-02.B', ['app/src/persistence/PersistenceWorkspace.tsx', 'restoreRevision']],
+  ['WRT-01.B', ['app/src/persistence/panels/EditorActions.tsx', 'protectTransition']],
+  ['WRT-01.C', ['app/src/persistence/panels/EditorActions.tsx', 'createAnchor']],
+  ['WRT-01.D', ['app/src/persistence/panels/EditorActions.tsx', 'storeTypographySettings']],
+  ['WRT-02.A', ['app/src/persistence/panels/EditorActions.tsx', 'revisionHistory.toggle']],
+  ['WRT-02.B', ['app/src/persistence/panels/RevisionHistoryPanel.tsx', 'requestRestore']],
   ['REC-01.A', ['app/src/persistence/PersistenceWorkspace.tsx', 'retryDraftProtection']],
   ['REC-01.B', ['app/src/persistence/PersistenceWorkspace.tsx', 'saveDocument']],
-  ['REC-01.C', ['app/src/persistence/PersistenceWorkspace.tsx', 'adoptRecoveredDraft']],
-  ['KNO-01.A', ['app/src/persistence/PersistenceWorkspace.tsx', 'knowledge.setQuery']],
-  ['KNO-01.B', ['app/src/persistence/PersistenceWorkspace.tsx', 'knowledge.create.submit']],
+  ['REC-01.C', ['app/src/persistence/panels/ConflictPanel.tsx', 'adoptRecoveredDraft']],
+  ['KNO-01.A', ['app/src/persistence/panels/KnowledgePanel.tsx', 'knowledge.setQuery']],
+  ['KNO-01.B', ['app/src/persistence/panels/KnowledgePanel.tsx', 'knowledge.create.submit']],
   ['KNO-02.A', ['app/src/persistence/KnowledgeEvidenceList.tsx', 'onOpenEvidence']],
-  ['KNO-02.B', ['app/src/persistence/PersistenceWorkspace.tsx', 'linkKnowledge']],
+  ['KNO-02.B', ['app/src/persistence/panels/KnowledgePanel.tsx', 'linkKnowledge']],
   ['KNO-02.C', ['app/src/persistence/KnowledgeContextInspector.tsx', 'applyPersistenceMerge']],
   ['REV-01.A', ['app/src/persistence/NativeChangeSetReview.tsx', 'inspect']],
   ['REV-02.A', ['app/src/persistence/NativeChangeSetReview.tsx', 'updateAfterAction']],
@@ -80,9 +80,9 @@ function simpleLabel(text, tagEnd, tag, element) {
   const aria = tag.match(/\baria-label\s*=\s*["']([^"']+)["']/)?.[1];
   if (aria) return aria;
   if (element !== 'button') return undefined;
-  const close = text.indexOf('</button>', tagEnd);
+  const close = text.slice(tagEnd).search(/<\/button>/i);
   if (close < 0) return undefined;
-  const content = text.slice(tagEnd + 1, close).trim();
+  const content = text.slice(tagEnd + 1, tagEnd + close).trim();
   return content && !/[<>{}]/.test(content) ? content : undefined;
 }
 
@@ -94,7 +94,7 @@ function taggedControls(source) {
       const id = match[1];
       if (!controlSources.has(id) || found.has(id)) continue;
       const at = match.index;
-      const open = Math.max(...['<button', '<form', '<select', '<input'].map((tag) => text.lastIndexOf(tag, at)));
+      const open = Math.max(...['<button', '<Button', '<form', '<select', '<Select', '<input'].map((tag) => text.lastIndexOf(tag, at)));
       if (open < 0) continue;
       let end = open;
       let braces = 0;
@@ -104,7 +104,7 @@ function taggedControls(source) {
         else if (text[end] === '>' && braces === 0) break;
       }
       const tag = text.slice(open, end + 1);
-      const [, element] = tag.match(/^<(button|form|select|input)\b/) ?? [];
+      const element = tag.match(/^<(button|form|select|input)\b/i)?.[1].toLowerCase();
       const event = tag.match(/\bon(Click|Submit|Change|Select)\s*=/);
       const expectedHandler = controlSources.get(id)?.[1];
       if (!event || !expectedHandler) continue;

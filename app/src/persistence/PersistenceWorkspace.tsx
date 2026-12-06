@@ -1,20 +1,9 @@
 import type { BrowserEditorDocument } from '@codexia/contracts';
-import { nextOrderKey, snapshotKey } from '@codexia/contracts';
-import type {
-  ChangeSet,
-  DocumentId,
-  DocumentRevision,
-  EvidenceId,
-  KnowledgeNodeId,
-  Document as PersistenceDocument,
-  ProjectId,
-  RevisionId,
-} from '@codexia/persistence-contracts';
+import { snapshotKey } from '@codexia/contracts';
+import type { ChangeSet, DocumentRevision, EvidenceId, KnowledgeNodeId, RevisionId } from '@codexia/persistence-contracts';
 import { useSelector } from '@xstate/react';
 import {
-  type ChangeEvent,
   type CSSProperties,
-  type FormEvent,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -26,8 +15,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { api, type PersistenceAnchorView } from '../api';
-import { ApiError } from '../api-error';
+import { api } from '../api';
 import type { AuthoringEvent } from '../application/authoring-coordinator';
 import { parseApplicationLocation } from '../application/navigation';
 import { selectPersistenceSaveProjection } from '../application/persistence-save-machine';
@@ -40,46 +28,42 @@ import { ProposalReview } from '../contributions/ProposalReview';
 import type { DocumentEvidenceState } from '../editor/evidence';
 import type { EvidenceRangeRequest, ManuscriptCaret, ManuscriptInputHandle, ManuscriptPosition } from '../editor/ManuscriptInput';
 import type { EditorTermSpan } from '../editor/terms';
-import {
-  loadTypographySettings,
-  storeTypographySettings,
-  TYPOGRAPHY_PRESETS,
-  type TypographyPresetId,
-  typographyPresetValues,
-} from '../editor/typography';
-import { WRITING_SYMBOLS } from '../editor/writingSymbols';
-import { formatHandoffHint, loadWritingResume, mergeContinueCandidates } from '../resume/continueCandidates';
+import { loadTypographySettings } from '../editor/typography';
+import { loadWritingResume } from '../resume/continueCandidates';
 import { useRecentActivityResume } from '../resume/useRecentActivityResume';
 import { DesktopShell } from '../shells/desktop/DesktopShell';
 import { BrowserJournal } from '../storage/journal';
 import { editorTypographyVars, readerMaxWidth, readerTypographyVars } from '../styles.css';
 import { applyThemeMode, loadThemeMode, persistThemeMode } from '../theme';
 import { Button } from '../ui/Button';
-import { Select, TextInput } from '../ui/Field';
-import { fieldStyle } from '../ui/field.css';
 import { visuallyHidden } from '../ui/visually-hidden.css';
 import type { WorkspaceCommands, WorkspacePanel, WorkspacePanelRequest } from '../workspace/contracts';
-import { ActiveCharacterCount, ActiveDraftText, ActiveEvidence, ActiveManuscriptInput, ActiveReadingText } from './ActiveTextViews';
 import { availableModulePanels } from './AvailableModulePanels';
 import type { WorkspaceAuthoringCoordinator } from './authoring-composition';
-import { DocumentOutlineTree, type OutlineTreeDocument } from './DocumentOutlineTree';
-import { KnowledgeContextInspector } from './KnowledgeContextInspector';
-import { extractMarkdownHeadings, type MarkdownHeading } from './markdownOutline';
+import { extractMarkdownHeadings } from './markdownOutline';
 import { NativeChangeSetReview } from './NativeChangeSetReview';
-import * as conflict from './PersistenceConflict.css';
-import * as editorStyle from './PersistenceEditor.css';
-import * as editorColumn from './PersistenceEditorColumn.css';
-import * as knowledgeStyle from './PersistenceKnowledge.css';
-import { PersistenceLegacyDraftImport } from './PersistenceLegacyDraftImport';
-import * as libraryStyle from './PersistenceLibrary.css';
-import * as linkActions from './PersistenceLinkActions.css';
-import * as noticeStyle from './PersistenceNotice.css';
-import * as readingStyle from './PersistenceReading.css';
-import * as revisionPanel from './PersistenceRevisions.css';
+import {
+  buildDocumentOutline,
+  buildOutlineTreeItems,
+  documentMoveTargets,
+  filterDocumentOutline,
+  findOutlineNode,
+  findOutlineTreeItem,
+  firstOutlineNodeId,
+  outlineAncestors,
+} from './outline-projection';
 import { PersistenceScratch, type ScratchGuard } from './PersistenceScratch';
 import { root as workspaceRoot } from './PersistenceWorkspace.css';
-import { RevisionDifference } from './RevisionDifference';
-import { ManualSaveButton, SaveFailureAlert, SaveStateDisclosure } from './SaveStateDisclosure';
+import { ConflictPanel } from './panels/ConflictPanel';
+import { EditorActions } from './panels/EditorActions';
+import { EditorColumn, ManuscriptSection } from './panels/EditorColumn';
+import { EditorNotices } from './panels/EditorNotices';
+import { EvidenceSection, KnowledgePanel, KnowledgeSection, type NodeEvidenceTarget } from './panels/KnowledgePanel';
+import { LibraryPanel } from './panels/LibraryPanel';
+import { type ContinuePosition, type ContinueRequest, type EvidenceJump, ManuscriptView } from './panels/ManuscriptView';
+import { OutlinePanelSection } from './panels/OutlinePanelSection';
+import { RevisionConfirmationDialog } from './panels/RevisionConfirmationDialog';
+import { RevisionHistoryPanel } from './panels/RevisionHistoryPanel';
 import { navigationBlockMessage, saveErrorMessage } from './saveMessages';
 import { workspaceSelectionPath, writeWorkspaceSelection } from './selection';
 import {
@@ -89,210 +73,16 @@ import {
   workspaceSaveProjectionEqual,
 } from './useAuthoringProjection';
 import { useDocumentEvidence } from './useDocumentEvidence';
+import { useDocumentStructure } from './useDocumentStructure';
 import { useKnowledge, visibleNodeEvidence } from './useKnowledge';
 import { useModules } from './useModules';
 import { useOutline } from './useOutline';
 import { useProjectLibrary } from './useProjectLibrary';
 import { useRevisionHistory } from './useRevisionHistory';
+import { useWorkCreation } from './useWorkCreation';
+import { useWorkTransfer } from './useWorkTransfer';
 
 type ActiveDocument = PersistenceActiveDocument<DocumentEvidenceState>;
-
-interface EvidenceJump extends EvidenceRangeRequest {
-  projectId: string;
-  documentId: string;
-  positionConfirmed: boolean;
-}
-
-type ContinuePosition = ({ kind: 'writing' } & ManuscriptPosition) | { kind: 'reading'; pageIndex: number };
-
-interface ContinueRequest {
-  projectId: string;
-  documentId: string;
-  intent: number;
-  position: ContinuePosition;
-}
-
-interface OutlineDocument extends PersistenceDocument {
-  children: OutlineDocument[];
-  misplaced?: boolean;
-}
-
-function documentKindLabel(kind: string): string {
-  switch (kind) {
-    case 'volume':
-      return '巻';
-    case 'chapter':
-      return '章';
-    case 'scene':
-      return 'シーン';
-    case 'note':
-      return 'ノート';
-    default:
-      return '文書';
-  }
-}
-
-function documentMoveTargets(documents: PersistenceDocument[], selected: PersistenceDocument): Array<{ id: string; label: string }> {
-  const byId = new Map<string, PersistenceDocument>(
-    documents.filter(document => document.projectId === selected.projectId).map(document => [document.id, document]),
-  );
-  const targets: Array<{ id: string; label: string }> = [];
-  const labelCounts = new Map<string, number>();
-  for (const target of byId.values()) {
-    const visited = new Set<string>();
-    const names: string[] = [];
-    let ancestor: PersistenceDocument | undefined = target;
-    while (ancestor && ancestor.id !== selected.id && !visited.has(ancestor.id)) {
-      visited.add(ancestor.id);
-      if (names.length < 3) names.push(ancestor.title);
-      ancestor = ancestor.parentId ? byId.get(ancestor.parentId) : undefined;
-    }
-    if (ancestor) continue;
-    const prefix = visited.size > names.length ? '… / ' : '';
-    const label = `${prefix + names.reverse().join(' / ')} · ${documentKindLabel(target.kind)}`;
-    labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1);
-    targets.push({ id: target.id, label });
-  }
-  return targets.map(target => (labelCounts.get(target.label) === 1 ? target : { ...target, label: `${target.label} · ${target.id}` }));
-}
-
-function knowledgeTypeLabel(type: string): string {
-  const labels: Record<string, string> = {
-    person: '人物',
-    character: '人物',
-    place: '場所',
-    event: '出来事',
-    setting: '設定',
-    term: '用語',
-    object: '物・道具',
-  };
-  return labels[type] ?? '知識';
-}
-
-function buildDocumentOutline(documents: readonly PersistenceDocument[]): OutlineDocument[] {
-  const nodes: OutlineDocument[] = documents.map(document => ({ ...document, children: [] }));
-  const byId = new Map(nodes.map(node => [node.id, node]));
-  const roots: OutlineDocument[] = [];
-  for (const node of nodes) {
-    const parent = node.parentId ? byId.get(node.parentId) : undefined;
-    if (!parent || parent.id === node.id) {
-      if (node.parentId) node.misplaced = true;
-      roots.push(node);
-      continue;
-    }
-    let cursor: OutlineDocument | undefined = parent;
-    let cycle = false;
-    const visited = new Set<string>([node.id]);
-    while (cursor) {
-      if (visited.has(cursor.id)) {
-        cycle = true;
-        break;
-      }
-      visited.add(cursor.id);
-      cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined;
-    }
-    if (cycle) {
-      node.misplaced = true;
-      roots.push(node);
-    } else parent.children.push(node);
-  }
-  // The document list already comes from PostgreSQL in order_key, id order.
-  // Grouping preserves that sibling order, including ties and non-ASCII keys.
-  return roots;
-}
-
-function filterDocumentOutline(items: readonly OutlineDocument[], query: string): OutlineDocument[] {
-  const normalized = query.trim().toLocaleLowerCase();
-  if (!normalized) return [...items];
-  return items.flatMap(item => {
-    const children = filterDocumentOutline(item.children, normalized);
-    return item.title.toLocaleLowerCase().includes(normalized) || children.length > 0 ? [{ ...item, children }] : [];
-  });
-}
-
-function findOutlineNode(items: readonly OutlineDocument[], id: string): OutlineDocument | null {
-  for (const item of items) {
-    if (item.id === id) return item;
-    const found = findOutlineNode(item.children, id);
-    if (found) return found;
-  }
-  return null;
-}
-
-function firstOutlineNodeId(items: readonly OutlineDocument[]): string | null {
-  return items[0]?.id ?? null;
-}
-
-function buildOutlineTreeItems(
-  items: readonly OutlineDocument[],
-  active: { document: { id: string } } | null,
-  headings: readonly MarkdownHeading[],
-): OutlineTreeDocument[] {
-  const occupiedIds = new Set<string>();
-  const collectDocumentIds = (nodes: readonly OutlineDocument[]) => {
-    for (const node of nodes) {
-      occupiedIds.add(node.id);
-      collectDocumentIds(node.children);
-    }
-  };
-  collectDocumentIds(items);
-
-  const headingRoots: OutlineTreeDocument[] = [];
-  // OutlineDocument contains metadata only. Derive headings from the active
-  // editor's already-loaded markdown instead of reading every inactive revision
-  // during outline refresh; switching documents rebuilds this projection.
-  if (active) {
-    const stack: Array<{ level: number; node: OutlineTreeDocument }> = [];
-    for (const heading of headings) {
-      let id = `${active.document.id}:heading:${heading.offset}`;
-      while (occupiedIds.has(id)) id = `heading:${id}`;
-      occupiedIds.add(id);
-      const node: OutlineTreeDocument = {
-        id,
-        title: heading.title,
-        kind: 'heading',
-        children: [],
-        headingDocumentId: active.document.id,
-        headingOffset: heading.offset,
-        headingLevel: heading.level,
-        headingLine: heading.line,
-      };
-      while (stack.length && stack[stack.length - 1]?.level >= heading.level) stack.pop();
-      const parent = stack[stack.length - 1]?.node;
-      if (parent) parent.children.push(node);
-      else headingRoots.push(node);
-      stack.push({ level: heading.level, node });
-    }
-  }
-
-  const convert = (nodes: readonly OutlineDocument[]): OutlineTreeDocument[] =>
-    nodes.map(document => ({
-      id: document.id,
-      title: document.title,
-      kind: document.kind,
-      ...(document.misplaced ? { misplaced: true } : {}),
-      children: [...convert(document.children), ...(document.id === active?.document.id ? headingRoots : [])],
-    }));
-  return convert(items);
-}
-
-function findOutlineTreeItem(items: readonly OutlineTreeDocument[], id: string): OutlineTreeDocument | null {
-  for (const item of items) {
-    if (item.id === id) return item;
-    const found = findOutlineTreeItem(item.children, id);
-    if (found) return found;
-  }
-  return null;
-}
-
-function outlineAncestors(items: readonly OutlineDocument[], id: string, ancestors: OutlineDocument[] = []): OutlineDocument[] | null {
-  for (const item of items) {
-    if (item.id === id) return ancestors;
-    const found = outlineAncestors(item.children, id, [...ancestors, item]);
-    if (found) return found;
-  }
-  return null;
-}
 
 type RevisionChange = { kind: 'discard' } | { kind: 'restore'; source: DocumentRevision };
 type RevisionConfirmation = RevisionChange & { current: ActiveDocument };
@@ -345,7 +135,6 @@ export function PersistenceWorkspace({
   useLayoutEffect(() => {
     projectIdRef.current = projectId;
   }, [projectId]);
-  const structureMutationRef = useRef(false);
   const [documentId, setDocumentId] = useState('');
   const [evidenceJump, setEvidenceJump] = useState<EvidenceJump>();
   // The open document as the coordinator projects it. The coordinator's session is the only writer; text typed
@@ -390,36 +179,11 @@ export function PersistenceWorkspace({
   const [pendingContinue, setPendingContinue] = useState<number>();
   const workspaceCommands = useRef<WorkspaceCommands>(null);
   const requestPanel = useCallback((request: WorkspacePanelRequest): void => workspaceCommands.current?.revealPanel(request), []);
-  const creationInFlightRef = useRef(false);
-  const projectCreationIntentRef = useRef<{ id: ProjectId; title: string } | null>(null);
-  const documentCreationIntentRef = useRef<{
-    projectId: string;
-    documentId: DocumentId;
-    parentId: DocumentId | null;
-    kind: string;
-    title: string;
-    orderKey: string;
-    appendToEnd: true;
-    markdown: string;
-    idempotencyKey: string;
-  } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [workTransferBusy, setWorkTransferBusy] = useState(false);
-  const [workTransferStatus, setWorkTransferStatus] = useState('');
-  const openWorkExportAbort = useRef<AbortController | null>(null);
-  useEffect(() => () => openWorkExportAbort.current?.abort(), [projectId]);
-  const attachWorkTransfer = useCallback((element: HTMLDetailsElement | null) => {
-    if (element === null) openWorkExportAbort.current?.abort();
-  }, []);
   const [pageError, setPageError] = useState('');
   const [notice, setNotice] = useState('');
-  const [projectTitle, setProjectTitle] = useState('');
-  const [documentKind, setDocumentKind] = useState('scene');
   const [renameTitle, setRenameTitle] = useState('');
   const [orderRank, setOrderRank] = useState(0);
   const [moveParent, setMoveParent] = useState('');
-  const [documentTitle, setDocumentTitle] = useState('');
-  const [newDocumentParent, setNewDocumentParent] = useState('');
   const [selectedEvidenceId, setSelectedEvidenceId] = useState('');
 
   const library = useProjectLibrary(
@@ -460,7 +224,6 @@ export function PersistenceWorkspace({
     },
   );
   const { documents, readyProject: outlineReadyProject, error: outlineError } = outline;
-  const loading = outline.loading || busy || loadingDocument;
   const resume = useRecentActivityResume({
     binding: projectId
       ? { projectId, authorScope, projectScopeKey: projectId, documentId, viewTarget: reading ? 'reading' : 'writing' }
@@ -489,7 +252,7 @@ export function PersistenceWorkspace({
     { revisionId: active?.revision.id, evidenceLoadKey: active?.evidenceLoadKey ?? 0 },
     { notice: setNotice },
   );
-  const { nodes, nodeId, selectedNode } = knowledge;
+  const { selectedNode } = knowledge;
   const selectedNodeEvidence =
     selectedNode && knowledge.linkedEvidence ? visibleNodeEvidence(knowledge.linkedEvidence, selectedNode.id) : null;
   const selectedDocument = documents.find(candidate => candidate.id === documentId) ?? null;
@@ -892,310 +655,6 @@ export function PersistenceWorkspace({
     [coordinator],
   );
 
-  async function createProject(event: FormEvent<HTMLFormElement>): Promise<void> {
-    event.preventDefault();
-    const title = projectTitle.trim();
-    if (!title || creationInFlightRef.current) return;
-    creationInFlightRef.current = true;
-    let creationStarted = false;
-    try {
-      if (!(await protectTransition())) return;
-      creationStarted = true;
-    } finally {
-      if (!creationStarted) creationInFlightRef.current = false;
-    }
-    const previousIntent = projectCreationIntentRef.current;
-    const intent = previousIntent?.title === title ? previousIntent : { id: crypto.randomUUID() as ProjectId, title };
-    projectCreationIntentRef.current = intent;
-    setBusy(true);
-    setPageError('');
-    try {
-      let result: Awaited<ReturnType<typeof api.createPersistenceProject>>;
-      try {
-        result = await api.createPersistenceProject({ id: intent.id, title: intent.title });
-      } catch (createError) {
-        // A timed-out response may have committed the project. Read the exact
-        // client id before allowing another submission to allocate a project.
-        try {
-          const existing = await api.persistenceProject(intent.id);
-          if (existing.project.title !== intent.title) {
-            throw new Error('同じ作品IDに別の作品が存在するため、作成を完了できませんでした。作品名を確認してください。');
-          }
-          result = existing;
-        } catch (readError) {
-          throw readError instanceof Error && !(readError instanceof ApiError && readError.status === 404) ? readError : createError;
-        }
-      }
-      if (result.project.id !== intent.id || result.project.title !== intent.title) {
-        throw new Error('作成応答が要求した作品と一致しませんでした。作品名を確認してください。');
-      }
-      library.upsert(result.project);
-      if (!(await protectTransition())) return;
-      commitSelection({ projectId: result.project.id, documentId: '' }, false);
-      setProjectId(result.project.id);
-      setDocumentId('');
-      setProjectTitle('');
-      projectCreationIntentRef.current = null;
-    } catch (error) {
-      setPageError(error instanceof Error ? error.message : '作品を作成できませんでした。');
-    } finally {
-      creationInFlightRef.current = false;
-      setBusy(false);
-    }
-  }
-
-  function saveWorkBlob(blob: Blob, filename: string): void {
-    const url = URL.createObjectURL(blob);
-    try {
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-    } finally {
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }
-  }
-
-  async function exportOpenWork(): Promise<void> {
-    if (!project || workTransferBusy || openWorkExportAbort.current) return;
-    const id = project.id;
-    const controller = new AbortController();
-    openWorkExportAbort.current = controller;
-    setWorkTransferBusy(true);
-    setWorkTransferStatus('');
-    setPageError('');
-    try {
-      const blob = await api.downloadOpenWorkExport(id, controller.signal);
-      controller.signal.throwIfAborted();
-      saveWorkBlob(blob, `codexia-work-${id}.zip`);
-      setWorkTransferStatus('ZIP の受信完了');
-    } catch (error) {
-      if (controller.signal.aborted) {
-        setWorkTransferStatus('ZIP の受信を中止しました。');
-      } else {
-        switch (error instanceof ApiError ? error.status : null) {
-          case 401:
-          case 403:
-            setPageError('認証を確認できませんでした。再認証後に離脱用 ZIP の取得をお試しください。');
-            break;
-          case 404:
-            setPageError('この作品の離脱用 ZIP を取得できません。');
-            break;
-          case 413:
-            setPageError('上限を超えたため、離脱用 ZIP を作成できませんでした。');
-            break;
-          default:
-            setPageError('離脱用 ZIP の受信を完了できませんでした。もう一度お試しください。');
-        }
-      }
-    } finally {
-      openWorkExportAbort.current = null;
-      setWorkTransferBusy(false);
-    }
-  }
-
-  async function exportCurrentWork(): Promise<void> {
-    if (!project || workTransferBusy) return;
-    const current = coordinator.readSession();
-    const exportView = readSaveProjection();
-    if (
-      current?.document.projectId === project.id &&
-      (exportView.dirty || exportView.save === 'saving' || exportView.conflictRevisionId !== undefined)
-    ) {
-      setPageError('現在の原稿にPostgreSQL未保存の変更があります。保存または競合解決後にエクスポートしてください。');
-      return;
-    }
-    setWorkTransferBusy(true);
-    setWorkTransferStatus('');
-    setPageError('');
-    try {
-      const archive = await api.exportWorkArchive(project.id);
-      const blob = new Blob([`${JSON.stringify(archive)}\n`], { type: 'application/json;charset=utf-8' });
-      saveWorkBlob(blob, `codexia-${project.title.replace(/[^\p{L}\p{N}._-]+/gu, '-').slice(0, 64) || 'work'}.json`);
-      setWorkTransferStatus(
-        '作品のJSONスナップショットを生成しました。過去のRevisionとブラウザーDraftは含まれません。' +
-          (archive.omittedRecords.length ? ` セキュリティ保護のため除外された項目が ${archive.omittedRecords.length} 項目あります。` : '') +
-          (archive.evidence.unresolved.anchors.length
-            ? ` 未解決の旧Evidenceが ${archive.evidence.unresolved.anchors.length} 件含まれています。`
-            : ''),
-      );
-    } catch (error) {
-      setPageError(error instanceof Error ? error.message : '作品をエクスポートできませんでした。');
-    } finally {
-      setWorkTransferBusy(false);
-    }
-  }
-
-  async function importPortableWork(event: ChangeEvent<HTMLInputElement>): Promise<void> {
-    const file = event.currentTarget.files?.[0];
-    event.currentTarget.value = '';
-    if (!file || workTransferBusy || !(await protectTransition())) return;
-    const importSelection = { ...(coordinator.selection() ?? { projectId, documentId }) };
-    const importEditor = coordinator.readSession();
-    const importEditorIdentity = importEditor
-      ? {
-          projectId: importEditor.document.projectId,
-          documentId: importEditor.document.id,
-          generation: importEditor.generation,
-          markdown: importEditor.markdown,
-        }
-      : null;
-    if (file.size > 12 * 1024 * 1024) {
-      setPageError('JSONファイルが12 MiBの受信上限を超えています。');
-      return;
-    }
-    setWorkTransferBusy(true);
-    setWorkTransferStatus('');
-    setPageError('');
-    try {
-      const raw: unknown = JSON.parse(await file.text());
-      const imported = await api.importWorkArchive(raw);
-      library.upsert(imported.project);
-      // Import commits before its response arrives. Protect input written while
-      // the request was pending before changing the selected work. If protection
-      // fails, keep the source editor in place and leave the imported work in the
-      // project list so it can be opened without submitting the archive again.
-      if (!(await protectTransition())) {
-        setWorkTransferStatus('作品JSONは取り込み済みです。元の原稿を保持しました。取り込み済みの作品は一覧から開けます。');
-        return;
-      }
-      const latestSelection = coordinator.selection() ?? { projectId, documentId };
-      const latestEditor = coordinator.readSession();
-      const sameSelection =
-        latestSelection.projectId === importSelection.projectId && latestSelection.documentId === importSelection.documentId;
-      const sameEditor =
-        importEditorIdentity === null
-          ? latestEditor === null
-          : latestEditor?.document.projectId === importEditorIdentity.projectId &&
-            latestEditor.document.id === importEditorIdentity.documentId;
-      if (!sameSelection || !sameEditor) {
-        setWorkTransferStatus('作品JSONは取り込み済みです。現在の選択を保持しました。取り込み済みの作品は一覧から開けます。');
-        return;
-      }
-      const protectedInterveningInput = Boolean(
-        importEditorIdentity &&
-          latestEditor &&
-          (latestEditor.generation !== importEditorIdentity.generation || latestEditor.markdown !== importEditorIdentity.markdown),
-      );
-      closeActiveDocument();
-      commitSelection({ projectId: imported.project.id, documentId: '' }, false);
-      setDocumentId('');
-      setProjectId(imported.project.id);
-      setWorkTransferStatus(
-        (imported.replayed ? 'このJSONは既に取り込み済みです。' : '新しい作品としてJSONを取り込みました。') +
-          (protectedInterveningInput ? ' 待機中の原稿は回復下書きに保護しました。' : '') +
-          (imported.unresolvedAnchors
-            ? ` 旧RevisionのEvidence ${imported.unresolvedAnchors} 件は記録を保持し、現在の文書には自動リンクしていません。`
-            : '') +
-          (imported.omittedRecords ? ` 元データで機密設定など ${imported.omittedRecords} 項目は除外済みです。` : ''),
-      );
-    } catch (error) {
-      setPageError(error instanceof Error ? error.message : '作品JSONを取り込めませんでした。');
-    } finally {
-      setWorkTransferBusy(false);
-    }
-  }
-
-  async function createDocument(event: FormEvent<HTMLFormElement>): Promise<void> {
-    event.preventDefault();
-    if (!project) return;
-    const title = documentTitle.trim();
-    if (!title || creationInFlightRef.current) return;
-    creationInFlightRef.current = true;
-    let creationStarted = false;
-    try {
-      if (!(await protectTransition())) return;
-      if (!canCreateDocument) {
-        setPageError('完全な目次を取得できていないか、文書数が現在の作品構成上限に達しています。');
-        return;
-      }
-      creationStarted = true;
-    } finally {
-      if (!creationStarted) creationInFlightRef.current = false;
-    }
-    const parentId = (newDocumentParent || null) as DocumentId | null;
-    const previousIntent = documentCreationIntentRef.current;
-    const intent =
-      previousIntent &&
-      previousIntent.projectId === project.id &&
-      previousIntent.parentId === parentId &&
-      previousIntent.kind === documentKind &&
-      previousIntent.title === title
-        ? previousIntent
-        : {
-            projectId: project.id,
-            documentId: crypto.randomUUID() as DocumentId,
-            parentId,
-            kind: documentKind,
-            title,
-            // Older same-epoch backends use this advisory key. Modern PostgreSQL
-            // assigns the actual key inside the project transaction. Replays
-            // retain both values from this original intent.
-            orderKey: nextOrderKey(documents.filter(document => document.parentId === parentId).map(document => document.orderKey)),
-            appendToEnd: true as const,
-            markdown: '',
-            idempotencyKey: crypto.randomUUID(),
-          };
-    documentCreationIntentRef.current = intent;
-    setBusy(true);
-    setPageError('');
-    try {
-      let result: Awaited<ReturnType<typeof api.createPersistenceDocument>>;
-      try {
-        result = await api.createPersistenceDocument(project.id, intent);
-      } catch (createError) {
-        // Recover a committed document after an ambiguous timeout or a
-        // canonical duplicate response, using the exact document id.
-        try {
-          const existing = await api.persistenceDocument(project.id, intent.documentId);
-          if (existing.document.title !== intent.title) {
-            // A confirmed ID collision cannot be retried with the same intent.
-            // Keep the intent for unknown outcomes such as timeouts and 404s.
-            if (documentCreationIntentRef.current === intent) documentCreationIntentRef.current = null;
-            throw new Error('同じ文書IDに別の文書が存在するため、作成を完了できませんでした。文書名を確認してください。');
-          }
-          if (!existing.revision) throw new Error('作成済み文書のRevisionを確認できませんでした。');
-          result = { document: existing.document, revision: existing.revision, replayed: true };
-        } catch (readError) {
-          throw readError instanceof Error && !(readError instanceof ApiError && readError.status === 404) ? readError : createError;
-        }
-      }
-      if (
-        result.document.id !== intent.documentId ||
-        result.document.projectId !== intent.projectId ||
-        result.document.title !== intent.title
-      ) {
-        throw new Error('作成応答が要求した文書と一致しませんでした。文書名を確認してください。');
-      }
-      // Refresh the canonical outline instead of assuming local order.
-      if (projectIdRef.current !== project.id) return;
-      setDocumentTitle('');
-      const created = await outline.read(project.id, {
-        failurePrefix: '文書は作成済みですが、目次を再取得できませんでした。',
-        apply: false,
-      });
-      if (!created) return;
-      if (projectIdRef.current !== project.id || !(await protectTransition()) || projectIdRef.current !== project.id) return;
-      // The list is adopted only if no newer read of the outline replaced this one while the manuscript was protected.
-      if (!created.commit()) return;
-      const createdOutline = created.documents;
-      if (!createdOutline.some(item => item.id === result.document.id)) {
-        setPageError('文書は作成済みですが、現在の目次取得範囲に含まれていません。');
-        return;
-      }
-      commitSelection({ projectId: project.id, documentId: result.document.id }, false);
-      setDocumentId(result.document.id);
-      documentCreationIntentRef.current = null;
-    } catch (error) {
-      setPageError(error instanceof Error ? error.message : '文書を作成できませんでした。');
-    } finally {
-      creationInFlightRef.current = false;
-      setBusy(false);
-    }
-  }
-
   // A transition request. The coordinator observes the editor and the machine decides, for exactly this document,
   // generation and selection intent, whether the transition is allowed. This only shows why it was refused.
   const protectTransition = useCallback(
@@ -1209,6 +668,25 @@ export function PersistenceWorkspace({
     },
     [coordinator],
   );
+
+  const transfer = useWorkTransfer(
+    coordinator,
+    { projectId, documentId, project },
+    { protectTransition, setPageError, upsertProject: library.upsert, closeActiveDocument, commitSelection, setDocumentId, setProjectId },
+  );
+  const creation = useWorkCreation(
+    { project, documents, canCreateDocument, projectIdRef },
+    {
+      protectTransition,
+      setPageError,
+      commitSelection,
+      setProjectId,
+      setDocumentId,
+      upsertProject: library.upsert,
+      readOutline: outline.read,
+    },
+  );
+  const loading = outline.loading || creation.busy || loadingDocument;
 
   const beginSelection = useCallback(() => {
     const intent = coordinator.beginSelection();
@@ -1381,94 +859,11 @@ export function PersistenceWorkspace({
     updateRouteSelection,
   ]);
 
-  async function editStructure(
-    update: { title?: string; parentId?: string | null; orderKey?: string },
-    remove = false,
-    requestedDocumentId?: string,
-  ): Promise<void> {
-    const selectedDocument = coordinator.readSession()?.document;
-    const targetDocumentId = requestedDocumentId ?? selectedDocument?.id;
-    const target =
-      selectedDocument && selectedDocument.id === targetDocumentId && selectedDocument.projectId === projectId
-        ? selectedDocument
-        : documents.find(document => document.id === targetDocumentId && document.projectId === projectId);
-    if (!target || projectIdRef.current !== projectId || structureMutationRef.current) return;
-    structureMutationRef.current = true;
-    try {
-      if (!(await protectTransition()) || projectIdRef.current !== projectId) return;
-      const targetProjectId = target.projectId;
-      const requestEditor = coordinator.readSession();
-      const requestGeneration =
-        requestEditor?.document.projectId === targetProjectId && requestEditor.document.id === target.id ? requestEditor.generation : -1;
-      let committed = false;
-      outline.clearError();
-      try {
-        if (remove) await api.deletePersistenceDocument(targetProjectId, target.id, target.version);
-        else await api.updatePersistenceDocument(targetProjectId, target.id, { ...update, expectedVersion: target.version });
-        committed = true;
-        if (projectIdRef.current !== targetProjectId) return;
-        const changed = await outline.read(targetProjectId, {
-          failurePrefix: remove
-            ? '文書は削除済みですが、目次を再取得できませんでした。'
-            : '構成は変更済みですが、目次を再取得できませんでした。',
-          apply: true,
-        });
-        // A failed read has shown its reason; a replaced one leaves the list to the newer read, which decides nothing here.
-        if (!changed?.commit() || projectIdRef.current !== targetProjectId) return;
-        const nextDocuments = changed.documents;
-        if (remove) {
-          const targetStillSelected = (): boolean => {
-            const selection = coordinator.selection();
-            const activeDocument = coordinator.readSession()?.document;
-            return (
-              projectIdRef.current === targetProjectId &&
-              selection?.projectId === targetProjectId &&
-              selection.documentId === target.id &&
-              activeDocument?.projectId === targetProjectId &&
-              activeDocument.id === target.id
-            );
-          };
-          let mayTransition = targetStillSelected();
-          const latest = coordinator.readSession();
-          if (mayTransition && latest && latest.generation !== requestGeneration) {
-            if (!(await protectTransition())) {
-              outline.fail(
-                targetProjectId,
-                '文書は削除済みですが、現在の入力を回復Journalへ保護できないため別の文書へ移動していません。',
-                true,
-              );
-              mayTransition = false;
-            } else if (projectIdRef.current !== targetProjectId) return;
-            else mayTransition = targetStillSelected();
-          }
-          if (mayTransition) {
-            closeActiveDocument();
-            const nextDocumentId = nextDocuments[0]?.id ?? '';
-            commitSelection({ projectId: targetProjectId, documentId: nextDocumentId }, true);
-            setDocumentId(nextDocumentId);
-          }
-        } else {
-          const document = nextDocuments.find(item => item.id === target.id);
-          const latest = coordinator.readSession();
-          if (document && latest?.document.id === target.id) coordinator.refreshDocument(document);
-        }
-        if (projectIdRef.current !== targetProjectId) return;
-        await refreshModules();
-      } catch (error) {
-        if (projectIdRef.current !== targetProjectId) return;
-        const message = error instanceof Error ? error.message : '構成を更新できませんでした。';
-        if (committed) {
-          outline.fail(
-            targetProjectId,
-            (remove ? '文書は削除済みですが、目次を再取得できませんでした。' : '構成は変更済みですが、目次を再取得できませんでした。') +
-              message,
-          );
-        } else setPageError(message);
-      }
-    } finally {
-      structureMutationRef.current = false;
-    }
-  }
+  const editStructure = useDocumentStructure(
+    coordinator,
+    { projectId, documents, projectIdRef },
+    { protectTransition, setPageError, closeActiveDocument, commitSelection, setDocumentId, outline, refreshModules },
+  );
 
   async function createAnchor(): Promise<void> {
     const current = coordinator.readSession();
@@ -1667,10 +1062,7 @@ export function PersistenceWorkspace({
     );
   }, []);
 
-  async function openNodeEvidence(item: {
-    anchor: Pick<PersistenceAnchorView['anchor'], 'projectId' | 'documentId' | 'revisionId' | 'fromUtf16' | 'toUtf16' | 'status'>;
-    quote: string;
-  }): Promise<void> {
+  async function openNodeEvidence(item: NodeEvidenceTarget): Promise<void> {
     const { anchor, quote } = item;
     if (!project || anchor.projectId !== project.id || !documents.some(document => document.id === anchor.documentId)) {
       setPageError('この作品の根拠文書が見つかりません。');
@@ -1722,407 +1114,94 @@ export function PersistenceWorkspace({
     [inlineVarName(readerTypographyVars.fontFamily)]: editorFontFamily,
     [inlineVarName(readerMaxWidth)]: `${typography.maxWidth}px`,
   } as CSSProperties;
+
+  /** An outline heading is revealed in the open editor, or in the reading view after it returns to editing. */
+  const revealHeading = (targetDocumentId: string, offset: number): void => {
+    const current = coordinator.readSession();
+    const editor = editorRef.current;
+    if (!current || current.document.id !== targetDocumentId || current.document.projectId !== projectId || !editor) return;
+    let markdown: string;
+    try {
+      markdown = editor.readForNavigation();
+    } catch {
+      return;
+    }
+    if (!extractMarkdownHeadings(markdown).some(heading => heading.offset === offset)) return;
+    if (reading) {
+      setReading(false);
+      requestAnimationFrame(() => {
+        editorRef.current?.revealOffset(offset);
+      });
+    } else {
+      if (!editor.revealOffset(offset)) return;
+    }
+    requestPanel({ id: 'editor' });
+  };
+  /** A print request carries the text of the editor as it is now; an unconfirmed conversion refuses it. */
+  const requestPrint = (): void => {
+    if (!editorRef.current || !active) return;
+    try {
+      const markdown = editorRef.current.readForNavigation();
+      flushSync(() => setPrintSnapshot({ documentId: active.document.id, markdown }));
+      window.print();
+    } catch (error) {
+      setPageError(error instanceof Error ? error.message : '変換を確定してください。');
+    }
+  };
+  const reportCursorPosition = (reportedDocumentId: string, read: () => ManuscriptCaret): void => {
+    editorPositionRef.current = read;
+    resume.onWritingPosition(reportedDocumentId, read);
+  };
   const libraryPanel = (
-    <aside className={`pg-library ${libraryStyle.aside}`} aria-label="作品と文書">
-      <section className={libraryStyle.panel}>
-        {(projects.length > 0 || projectId) && <label htmlFor={`${uniqueElementId}-pg-project`}>作品</label>}
-        {(projects.length > 0 || projectId) && (
-          <select
-            className={libraryStyle.select}
-            id={`${uniqueElementId}-pg-project`}
-            data-ux-control="LIB-01.A"
-            value={projectId}
-            onChange={event => void selectProject(event.target.value)}
-          >
-            {projectId && !projects.some(item => item.id === projectId) && (
-              <option value={projectId} disabled>
-                指定した作品を取得できません ({projectId})
-              </option>
-            )}
-            {projects.map(item => (
-              <option key={item.id} value={item.id}>
-                {item.title}
-              </option>
-            ))}
-          </select>
-        )}
-        {projectId && projects.length === 0 && <p>指定された作品ID: {projectId}</p>}
-        {(!library.pageReady || library.nextCursor) && (
-          <Button type="button" tone="outline" size="control" onClick={library.loadMore} disabled={library.pageLoading}>
-            {library.pageLoading ? '作品一覧を読み込み中' : library.pageReady ? 'さらに作品を読み込む' : '作品一覧を読み込む'}
-          </Button>
-        )}
-        {Boolean(library.pageReady) && <p>読み込み済みの作品: {projects.length}</p>}
-        <details className="pg-library-create">
-          <summary className={libraryStyle.summary}>作品を作成</summary>
-          <form className={libraryStyle.form} data-ux-control="LIB-01.B" onSubmit={event => void createProject(event)}>
-            <label htmlFor={`${uniqueElementId}-pg-project-title`}>作品名</label>
-            <TextInput
-              id={`${uniqueElementId}-pg-project-title`}
-              value={projectTitle}
-              onChange={event => setProjectTitle(event.target.value)}
-              maxLength={256}
-              required
-              placeholder="作品名"
-            />
-            <Button tone="outline" size="control" type="submit" disabled={loading || !projectTitle.trim()}>
-              作成
-            </Button>
-          </form>
-        </details>
-        <details
-          ref={attachWorkTransfer}
-          onToggle={event => {
-            if (!event.currentTarget.open) openWorkExportAbort.current?.abort();
-          }}
-        >
-          <summary className={libraryStyle.summary}>作品のエクスポート・インポート</summary>
-          <p>
-            交換用の作品 JSON には、現在の Markdown 本文、構成、Knowledge、Evidence、作者データを収録します。離脱用 ZIP には保存済みの
-            Revision 履歴も含まれます。
-          </p>
-          {project !== null && (
-            <Button
-              tone="outline"
-              size="control"
-              type="button"
-              data-ux-control="LIB-01.E"
-              disabled={workTransferBusy || loading}
-              onClick={() => void exportOpenWork()}
-            >
-              離脱用 ZIP をダウンロード
-            </Button>
-          )}
-          {Boolean(openWorkExportAbort.current) && (
-            <Button tone="outline" size="control" type="button" onClick={() => openWorkExportAbort.current?.abort()}>
-              ZIP の受信を中止
-            </Button>
-          )}
-          {project !== null && (
-            <Button
-              tone="outline"
-              size="control"
-              type="button"
-              data-ux-control="LIB-01.D"
-              disabled={workTransferBusy || loading}
-              onClick={() => void exportCurrentWork()}
-            >
-              選択中の作品をJSONでエクスポート
-            </Button>
-          )}
-          <label htmlFor={`${uniqueElementId}-pg-work-import`}>作品JSONをインポート（既存作品は上書きしません）</label>
-          <input
-            id={`${uniqueElementId}-pg-work-import`}
-            className={fieldStyle({ control: 'text' })}
-            data-ux-control="LIB-01.C"
-            type="file"
-            accept=".json,application/json"
-            disabled={workTransferBusy || loading}
-            onChange={event => void importPortableWork(event)}
-          />
-          {Boolean(workTransferBusy) && <p role="status">作品データを処理中です。</p>}
-          {Boolean(workTransferStatus) && <p role="status">{workTransferStatus}</p>}
-        </details>
-      </section>
+    <LibraryPanel
+      idPrefix={uniqueElementId}
+      projectId={projectId}
+      project={project}
+      library={library}
+      loading={loading}
+      creation={creation}
+      transfer={transfer}
+      selectProject={selectProject}
+    >
       {project !== null && (
-        <section className={libraryStyle.panel}>
-          <h2 className={libraryStyle.heading}>目次</h2>
-          <details className="pg-library-continue">
-            <summary className={libraryStyle.summary}>続きを開く</summary>
-            <section className={libraryStyle.continuePanel} aria-label="続きから">
-              {Boolean(resume.error) && <p role="status">再開位置を同期できません: {resume.error}</p>}
-              {mergeContinueCandidates(
-                resume.localWriting,
-                resume.items,
-                { documents },
-                {
-                  identity: {
-                    authorScope,
-                    projectScopeKey: projectId,
-                    projectId,
-                    documentId,
-                    viewTarget: reading ? 'reading' : 'writing',
-                  },
-                  snapshotIdentityKey: resume.snapshotIdentityKey,
-                },
-              ).map(candidate => {
-                const title = documents.find(item => item.id === candidate.sceneId)?.title ?? candidate.sceneId;
-                const handoff = formatHandoffHint(candidate.deviceType, candidate.updatedAt, resume.itemsReadAtMs, resume.deviceType);
-                return (
-                  <p key={candidate.sceneId}>
-                    <span>{title}</span>
-                    {handoff && <small>{handoff}</small>}
-                    <Button
-                      tone="outline"
-                      size="control"
-                      type="button"
-                      onClick={() =>
-                        void selectDocument(candidate.sceneId, {
-                          kind: 'writing',
-                          cursorSentenceIndex: candidate.sentenceOffset,
-                          scrollTop: candidate.scrollTop ?? 0,
-                        })
-                      }
-                    >
-                      続きを書く
-                    </Button>
-                    {candidate.pageIndex !== null && (
-                      <Button
-                        tone="outline"
-                        size="control"
-                        type="button"
-                        onClick={() =>
-                          void selectDocument(candidate.sceneId, {
-                            kind: 'reading',
-                            pageIndex: candidate.pageIndex ?? 0,
-                          })
-                        }
-                      >
-                        読書位置を開く
-                      </Button>
-                    )}
-                  </p>
-                );
-              })}
-            </section>
-          </details>
-          {Boolean(outlineError) && (
-            <p className={`pg-alert ${noticeStyle.alert}`} role="alert">
-              {outlineError}
-            </p>
-          )}
-          {!outlineError && documents.length >= 999 && <p>現在の作品構成上限に達しています。文書を追加できません。</p>}
-          <label className={`pg-outline-search ${libraryStyle.searchLabel}`} htmlFor={`${uniqueElementId}-pg-outline-search`}>
-            構成を検索
-          </label>
-          <input
-            id={`${uniqueElementId}-pg-outline-search`}
-            className={libraryStyle.searchInput}
-            data-ux-control="OUT-01.A"
-            value={outline.view.query}
-            onChange={event => outline.view.setQuery(event.target.value)}
-            placeholder="文書名を検索"
-          />
-          {project !== null && (
-            <nav className={`pg-outline-breadcrumb ${libraryStyle.breadcrumb}`} aria-label="構成の階層">
-              <Button
-                type="button"
-                tone="outline"
-                size="control"
-                className={libraryStyle.breadcrumbAction}
-                onClick={() => outline.view.setZoomRoot(null)}
-                aria-current={outline.view.zoomRoot ? undefined : 'page'}
-              >
-                全体
-              </Button>
-              {zoomAncestors.map(ancestor => (
-                <span key={ancestor.id}>
-                  <span aria-hidden="true"> › </span>
-                  <Button tone="outline" size="control" type="button" onClick={() => outline.view.setZoomRoot(ancestor.id)}>
-                    {ancestor.title}
-                  </Button>
-                </span>
-              ))}
-              {zoomNode && (
-                <span>
-                  <span aria-hidden="true"> › </span>
-                  <strong>{zoomNode.title}</strong>
-                </span>
-              )}
-            </nav>
-          )}
-          <DocumentOutlineTree
-            items={outlineTreeItems}
-            selectedId={documentId}
-            focusedId={outlineFocusId ?? ''}
-            onFocusedIdChange={outline.view.setFocusedId}
-            collapsedIds={outline.view.collapsedIds}
-            onCollapsedIdsChange={outline.view.setCollapsedIds}
-            forceExpanded={Boolean(outline.view.query || outline.view.zoomRoot)}
-            busy={loading}
-            onSelect={id => {
-              void selectDocument(id);
-            }}
-            onSelectHeading={(targetDocumentId, offset) => {
-              const current = coordinator.readSession();
-              const editor = editorRef.current;
-              if (!current || current.document.id !== targetDocumentId || current.document.projectId !== projectId || !editor) return;
-              let markdown: string;
-              try {
-                markdown = editor.readForNavigation();
-              } catch {
-                return;
-              }
-              if (!extractMarkdownHeadings(markdown).some(heading => heading.offset === offset)) return;
-              if (reading) {
-                setReading(false);
-                requestAnimationFrame(() => {
-                  editorRef.current?.revealOffset(offset);
-                });
-              } else {
-                if (!editor.revealOffset(offset)) return;
-              }
-              requestPanel({ id: 'editor' });
-            }}
-            onZoom={outline.view.setZoomRoot}
-            onRename={(id, title) => {
-              void editStructure({ title }, false, id);
-            }}
-            onMove={async (id, parentId) => {
-              const source = documents.find(item => item.id === id && item.projectId === projectId);
-              if (!source || source.parentId === parentId) return;
-              const orderKey = nextOrderKey(
-                documents
-                  .filter(item => item.projectId === projectId && item.parentId === parentId && item.id !== id)
-                  .map(item => item.orderKey),
-              );
-              await editStructure({ parentId, orderKey }, false, id);
-            }}
-            kindLabel={documentKindLabel}
-          />
-          {journal !== null && active !== null && (
-            <PersistenceLegacyDraftImport
-              targetKey={JSON.stringify([authorScope, projectId, active.document.id, active.revision.id])}
-              targetLabel={`${project.title} / ${active.document.title}`}
-              beforeImport={beforeLegacyImport}
-              onImport={importLegacyDraft}
-            />
-          )}
-          <details className="pg-library-create-document">
-            <summary className={libraryStyle.summary}>巻・章・シーンを追加</summary>
-            <form className={libraryStyle.form} data-ux-control="OUT-01.C" onSubmit={event => void createDocument(event)}>
-              <label htmlFor={`${uniqueElementId}-pg-document-title`}>文書名</label>
-              <TextInput
-                id={`${uniqueElementId}-pg-document-title`}
-                value={documentTitle}
-                onChange={event => setDocumentTitle(event.target.value)}
-                maxLength={256}
-                required
-                placeholder="章・シーン名"
-              />
-              <label htmlFor={`${uniqueElementId}-pg-document-kind`}>種類</label>
-              <select
-                className={libraryStyle.select}
-                id={`${uniqueElementId}-pg-document-kind`}
-                value={documentKind}
-                onChange={event => setDocumentKind(event.target.value)}
-              >
-                <option value="volume">巻</option>
-                <option value="chapter">章</option>
-                <option value="scene">シーン</option>
-                <option value="note">ノート</option>
-              </select>
-              <label htmlFor={`${uniqueElementId}-pg-document-parent`}>追加先</label>
-              <select
-                className={libraryStyle.select}
-                id={`${uniqueElementId}-pg-document-parent`}
-                value={newDocumentParent}
-                onChange={event => setNewDocumentParent(event.target.value)}
-              >
-                <option value="">作品の直下</option>
-                {documents.map(item => (
-                  <option key={item.id} value={item.id}>
-                    {item.title}
-                  </option>
-                ))}
-              </select>
-              <Button tone="outline" size="control" type="submit" disabled={loading || !canCreateDocument || !documentTitle.trim()}>
-                作成
-              </Button>
-            </form>
-          </details>
-          {active && (
-            <details>
-              <summary className={libraryStyle.summary}>選択文書の構成を変更</summary>
-              <form
-                className={libraryStyle.form}
-                data-ux-control="OUT-01.D"
-                onSubmit={event => {
-                  event.preventDefault();
-                  if (renameTitle.trim()) void editStructure({ title: renameTitle.trim() });
-                }}
-              >
-                <label htmlFor={`${uniqueElementId}-pg-rename`}>新しい文書名</label>
-                <TextInput
-                  id={`${uniqueElementId}-pg-rename`}
-                  value={renameTitle}
-                  onChange={event => setRenameTitle(event.target.value)}
-                  required
-                  maxLength={256}
-                />
-                <Button tone="outline" size="control" type="submit">
-                  文書名を変更
-                </Button>
-              </form>
-              <form
-                className={libraryStyle.form}
-                data-ux-control="OUT-01.D"
-                onSubmit={event => {
-                  event.preventDefault();
-                  if (moveTargetAvailable) void editStructure({ parentId: moveParent || null });
-                }}
-              >
-                <label htmlFor={`${uniqueElementId}-pg-move`}>移動先</label>
-                <select
-                  className={libraryStyle.select}
-                  id={`${uniqueElementId}-pg-move`}
-                  value={moveParent}
-                  onChange={event => setMoveParent(event.target.value)}
-                >
-                  <option value="">作品の直下</option>
-                  {!moveTargetAvailable && (
-                    <option value={moveParent} disabled>
-                      選んだ移動先は利用できません
-                    </option>
-                  )}
-                  {moveTargets.map(target => (
-                    <option key={target.id} value={target.id}>
-                      {target.label}
-                    </option>
-                  ))}
-                </select>
-                <Button tone="outline" size="control" type="submit" disabled={!moveTargetAvailable}>
-                  文書を移動
-                </Button>
-              </form>
-              <form
-                className={libraryStyle.form}
-                data-ux-control="OUT-01.D"
-                onSubmit={event => {
-                  event.preventDefault();
-                  void editStructure({ orderKey: String(orderRank).padStart(8, '0') });
-                }}
-              >
-                <label htmlFor={`${uniqueElementId}-pg-order`}>並び順</label>
-                <TextInput
-                  id={`${uniqueElementId}-pg-order`}
-                  type="number"
-                  min="0"
-                  max="99999999"
-                  value={orderRank}
-                  onChange={event => setOrderRank(Number(event.target.value))}
-                />
-                <Button tone="outline" size="control" type="submit">
-                  並び順を変更
-                </Button>
-              </form>
-              <Button
-                tone="outline"
-                size="control"
-                type="button"
-                data-ux-control="OUT-01.E"
-                onClick={() => {
-                  if (window.confirm(`「${active.document.title}」を削除しますか？保存済みRevisionは保持されます。`))
-                    void editStructure({}, true);
-                }}
-              >
-                文書を削除
-              </Button>
-            </details>
-          )}
-        </section>
+        <OutlinePanelSection
+          idPrefix={uniqueElementId}
+          project={project}
+          loading={loading}
+          authorScope={authorScope}
+          projectId={projectId}
+          documentId={documentId}
+          reading={reading}
+          documents={documents}
+          outline={outline}
+          outlineError={outlineError}
+          zoomAncestors={zoomAncestors}
+          zoomNode={zoomNode}
+          outlineTreeItems={outlineTreeItems}
+          outlineFocusId={outlineFocusId}
+          resume={resume}
+          active={active}
+          hasJournal={journal !== null}
+          canCreateDocument={canCreateDocument}
+          creation={creation}
+          structureForm={{
+            renameTitle,
+            setRenameTitle,
+            moveParent,
+            setMoveParent,
+            orderRank,
+            setOrderRank,
+            moveTargets,
+            moveTargetAvailable,
+          }}
+          selectDocument={selectDocument}
+          revealHeading={revealHeading}
+          editStructure={editStructure}
+          beforeLegacyImport={beforeLegacyImport}
+          importLegacyDraft={importLegacyDraft}
+        />
       )}
-    </aside>
+    </LibraryPanel>
   );
   const hasConflict = saveProjection.conflictRevisionId !== undefined;
   // The comparison view needs the conflicting head's body, and only for the conflict the machine holds.
@@ -2131,318 +1210,87 @@ export function PersistenceWorkspace({
   const editorReadOnly =
     Boolean(journalError) || legacyImportBusy || restoring || sessionBlocked || saveProjection.protection === 'other-tab';
   const editor = (
-    <main className={`pg-editor-column ${editorColumn.column}`} aria-label="PostgreSQL原稿編集">
-      <dialog
-        ref={revisionDialogRef}
-        className={`pg-revision-confirmation ${revisionPanel.dialog}`}
-        aria-labelledby={revisionDialogTitle}
-        onClose={event => finishRevisionConfirmation(event.currentTarget.returnValue === 'confirm')}
-      >
-        <h2 className={revisionPanel.dialogTitle} id={revisionDialogTitle}>
-          {revisionConfirmation?.kind === 'discard' ? '回復Draftの破棄' : 'Revisionの復元'}
-        </h2>
-        <p>
-          {revisionConfirmation?.kind === 'discard'
-            ? 'このブラウザーの回復Draftを破棄し、PostgreSQLの最新版を開きます。'
-            : '選んだ内容を新しいRevisionとして保存します。現在のRevisionも履歴に残ります。'}
-        </p>
-        <form className={revisionPanel.dialogActions} method="dialog">
-          <Button tone="outline" size="control" type="submit" value="cancel" autoFocus>
-            キャンセル
-          </Button>
-          <Button tone="outline" size="control" type="submit" value="confirm">
-            {revisionConfirmation?.kind === 'discard' ? '回復Draftを破棄' : '新しいRevisionとして復元'}
-          </Button>
-        </form>
-      </dialog>
-      {Boolean(pageError || library.error) && (
-        <p className={`pg-alert ${noticeStyle.alert}`} role="alert">
-          {pageError || library.error}
-        </p>
-      )}
-      {Boolean(notice) && (
-        <p className={`pg-notice ${noticeStyle.notice}`} role="status">
-          {notice}
-        </p>
-      )}
-      {Boolean(journalError) && (
-        <p className={`pg-alert ${noticeStyle.alert}`} role="alert">
-          {journalError}
-        </p>
-      )}
-      {!project && !projectId && library.pageReady && !library.pageLoading && projects.length === 0 && !pageError && !library.error && (
-        <section className={`pg-empty ${noticeStyle.empty}`}>
-          <h2 className={noticeStyle.emptyHeading}>最初の作品を作成してください</h2>
-          <p className={noticeStyle.emptyText}>作品、原稿Revision、Knowledge、EvidenceはPostgreSQLへ保存されます。</p>
-          <Button tone="outline" size="control" type="button" onClick={() => openCreation('project')}>
-            最初の作品を作成
-          </Button>
-        </section>
-      )}
-      {Boolean(openDocumentMissingFromOutline) && (
-        <section className={`pg-empty ${noticeStyle.empty}`} role="status">
-          <h2 className={noticeStyle.emptyHeading}>開いている文書が目次からなくなりました</h2>
-          <p className={noticeStyle.emptyText}>
-            現在の原稿はこの画面に残しています。必要な内容を控えてから、目次で別の文書を選んでください。
-          </p>
-        </section>
-      )}
-      {missingExplicitRouteDocument && !openDocumentMissingFromOutline && (
-        <section className={`pg-empty ${noticeStyle.empty}`} role="status">
-          <h2 className={noticeStyle.emptyHeading}>指定された文書が見つかりません</h2>
-          <p className={noticeStyle.emptyText}>この作品に指定された文書はありません。目次から開く文書を選択してください。</p>
-        </section>
-      )}
-      {project && outlineReadyProject === project.id && documents.length === 0 && !missingExplicitRouteDocument && !active && (
-        <section className={`pg-empty ${noticeStyle.empty}`}>
-          <h2 className={noticeStyle.emptyHeading}>{project.title}</h2>
-          <p className={noticeStyle.emptyText}>編集を始める文書を作成してください。</p>
-          <Button tone="outline" size="control" type="button" disabled={!canCreateDocument} onClick={() => openCreation('document')}>
-            最初の文書を作成
-          </Button>
-        </section>
-      )}
+    <EditorColumn>
+      <RevisionConfirmationDialog
+        dialogRef={revisionDialogRef}
+        titleId={revisionDialogTitle}
+        kind={revisionConfirmation?.kind}
+        onFinish={finishRevisionConfirmation}
+      />
+      <EditorNotices
+        pageError={pageError}
+        libraryError={library.error}
+        notice={notice}
+        journalError={journalError}
+        project={project}
+        projectId={projectId}
+        projectCount={projects.length}
+        libraryPageReady={library.pageReady}
+        libraryPageLoading={library.pageLoading}
+        openDocumentMissingFromOutline={openDocumentMissingFromOutline}
+        missingExplicitRouteDocument={missingExplicitRouteDocument}
+        outlineReadyProject={outlineReadyProject}
+        documents={documents}
+        hasActiveDocument={active !== null}
+        canCreateDocument={canCreateDocument}
+        openCreation={openCreation}
+      />
       {active && (
-        <section
-          className={`pg-editor ${editorColumn.surface}`}
-          data-reader={reading ? 'true' : undefined}
-          aria-label={active.document.title}
+        <ManuscriptSection
+          coordinator={coordinator}
+          active={active}
+          reading={reading}
+          writingContext={writingContext}
+          documentEvidence={documentEvidence}
+          saveFailureDetail={saveFailureDetail}
+          sessionBlocked={sessionBlocked}
+          retryDraftProtection={retryDraftProtection}
         >
-          <div className={`pg-editor-heading ${editorStyle.heading}`}>
-            <div>
-              <p className={`eyebrow ${editorStyle.headingEyebrow}`}>{writingContext}</p>
-              <h2 className={editorStyle.headingTitle}>{active.document.title}</h2>
-            </div>
-            <SaveStateDisclosure
-              coordinator={coordinator}
-              revisionCreatedAt={active.revision.createdAt}
-              evidenceLoading={documentEvidence.loading}
-            />
-          </div>
-          <SaveFailureAlert
+          <EditorActions
             coordinator={coordinator}
-            saveFailureDetail={saveFailureDetail}
-            sessionBlocked={sessionBlocked}
-            onRetryProtection={() => void retryDraftProtection()}
+            reading={reading}
+            setReading={setReading}
+            protectTransition={protectTransition}
+            editorRef={editorRef}
+            editorPositionRef={editorPositionRef}
+            saveDocument={saveDocument}
+            requestPrint={requestPrint}
+            createAnchor={createAnchor}
+            saveProjection={saveProjection}
+            hasConflict={hasConflict}
+            documentEvidence={documentEvidence}
+            revisionHistory={revisionHistory}
+            typography={typography}
+            setTypography={setTypography}
+            readingDirection={readingDirection}
+            setReadingDirection={setReadingDirection}
+            editorReadOnly={editorReadOnly}
           />
-          {documentEvidence.issue !== null && (
-            <div className={`pg-alert ${noticeStyle.alert}`} role="alert">
-              <p>このRevisionの根拠を取得できませんでした。登録状況は未確認です。{documentEvidence.issue.message}</p>
-              <Button
-                tone="outline"
-                size="control"
-                type="button"
-                disabled={documentEvidence.issue.retrying || sessionBlocked}
-                onClick={() => documentEvidence.retry()}
-              >
-                {documentEvidence.issue.retrying ? '根拠を再読み込みしています…' : '根拠を再試行'}
-              </Button>
-            </div>
-          )}
-          <fieldset className={`pg-editor-actions ${editorStyle.actions}`} aria-label="原稿の操作">
-            <legend className={visuallyHidden}>原稿の操作</legend>
-            <ManualSaveButton coordinator={coordinator} className={editorStyle.actionButton} onSave={saveDocument} />
-            <button
-              className={editorStyle.actionButton}
-              type="button"
-              data-ux-control="WRT-01.B"
-              aria-pressed={reading}
-              onClick={() =>
-                void protectTransition().then(allowed => {
-                  if (!allowed) return;
-                  setReading(!reading);
-                  if (reading) requestAnimationFrame(() => editorRef.current?.restorePosition(editorPositionRef.current()));
-                })
-              }
-            >
-              {reading ? '編集へ戻る' : '読む'}
-            </button>
-            <details className={`pg-editor-command-menu ${editorStyle.menu}`}>
-              <summary className={editorStyle.menuSummary}>その他</summary>
-              <div className={editorStyle.menuPanel}>
-                <button
-                  className={editorStyle.actionButton}
-                  type="button"
-                  onClick={() => {
-                    if (!editorRef.current) return;
-                    try {
-                      const markdown = editorRef.current.readForNavigation();
-                      flushSync(() => setPrintSnapshot({ documentId: active.document.id, markdown }));
-                      window.print();
-                    } catch (error) {
-                      setPageError(error instanceof Error ? error.message : '変換を確定してください。');
-                    }
-                  }}
-                >
-                  印刷
-                </button>
-                <button
-                  className={editorStyle.actionButton}
-                  type="button"
-                  data-ux-control="WRT-02.A"
-                  onClick={revisionHistory.toggle}
-                  disabled={saveProjection.dirty || hasConflict}
-                >
-                  Revision履歴
-                </button>
-                <button
-                  className={editorStyle.actionButton}
-                  type="button"
-                  data-ux-control="WRT-01.C"
-                  onClick={() => void createAnchor()}
-                  disabled={
-                    saveProjection.dirty ||
-                    hasConflict ||
-                    saveProjection.save !== 'saved' ||
-                    documentEvidence.loading ||
-                    Boolean(documentEvidence.issue)
-                  }
-                >
-                  選択範囲をText Anchorにする
-                </button>
-              </div>
-            </details>
-            <details className={`pg-editor-display-menu ${editorStyle.menu}`}>
-              <summary className={editorStyle.menuSummary}>表示と書式</summary>
-              <div className={editorStyle.menuPanel}>
-                <label>
-                  組版
-                  <Select
-                    data-ux-control="WRT-01.D"
-                    aria-label="組版プリセット"
-                    defaultValue=""
-                    onChange={event => {
-                      const next = { ...typography, ...typographyPresetValues(event.target.value as TypographyPresetId) };
-                      setTypography(next);
-                      storeTypographySettings(next);
-                    }}
-                  >
-                    <option value="" disabled>
-                      表示設定
-                    </option>
-                    {Object.entries(TYPOGRAPHY_PRESETS).map(([id, preset]) => (
-                      <option key={id} value={id}>
-                        {preset.label}
-                      </option>
-                    ))}
-                  </Select>
-                </label>
-                <label>
-                  文字サイズ
-                  <TextInput
-                    aria-label="原稿の文字サイズ"
-                    type="number"
-                    min="14"
-                    max="24"
-                    value={typography.fontSize}
-                    onChange={event => {
-                      const next = { ...typography, fontSize: Math.max(14, Math.min(24, Number(event.target.value))) };
-                      setTypography(next);
-                      storeTypographySettings(next);
-                    }}
-                  />
-                </label>
-                {Boolean(reading) && (
-                  <label>
-                    組方向
-                    <Select
-                      aria-label="組方向"
-                      value={readingDirection}
-                      onChange={event => setReadingDirection(event.target.value as 'horizontal' | 'vertical')}
-                    >
-                      <option value="horizontal">横書き</option>
-                      <option value="vertical">縦書き</option>
-                    </Select>
-                  </label>
-                )}
-                {!reading && (
-                  <div className="pg-editor-symbol-menu">
-                    {WRITING_SYMBOLS.map(symbol => (
-                      <button
-                        className={editorStyle.actionButton}
-                        key={symbol.id}
-                        type="button"
-                        aria-label={symbol.ariaLabel}
-                        disabled={editorReadOnly}
-                        onClick={() => editorRef.current?.insert(symbol.id)}
-                      >
-                        {symbol.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </details>
-          </fieldset>
-          <div hidden={reading || (pendingContinue !== undefined && pendingContinue === coordinator.currentSelectionIntent())}>
-            <label id={`${uniqueElementId}-pg-manuscript-label`} className={editorColumn.manuscriptLabel} htmlFor="manuscript">
-              本文
-            </label>
-            <ActiveManuscriptInput
-              coordinator={coordinator}
-              key={active.document.id}
-              ref={editorRef}
-              style={typographyStyle}
-              resolveTerms={resolveTerms}
-              termResolutionKey={moduleSnapshot ? snapshotKey(moduleSnapshot) : ''}
-              onTermNavigate={handleTermNavigate}
-              onCursorPositionChange={read => {
-                editorPositionRef.current = read;
-                resume.onWritingPosition(active.document.id, read);
-              }}
-              requestedPosition={
-                !reading &&
-                writingContinue?.position.kind === 'writing' &&
-                writingContinue.projectId === active.document.projectId &&
-                writingContinue.documentId === active.document.id
-                  ? writingContinue.position
-                  : undefined
-              }
-              consumeRequestedPosition={consumeWritingContinue}
-              onSelectionChange={selection => {
-                textSelectionRef.current = selection;
-              }}
-              readOnly={editorReadOnly}
-              onChange={onEditorChange}
-              evidenceRangeRequest={
-                evidenceJump?.positionConfirmed &&
-                evidenceJump.projectId === projectId &&
-                evidenceJump.documentId === active.document.id &&
-                evidenceJump.revisionId === active.revision.id &&
-                !saveProjection.dirty &&
-                !hasConflict
-                  ? evidenceJump
-                  : undefined
-              }
-              onEvidenceRangeResult={handleEvidenceRangeResult}
-              onEvidenceChange={evidence => {
-                const current = coordinator.readSession();
-                if (current?.document.id === active.document.id) coordinator.replaceEvidence(current.document.id, evidence);
-              }}
-              labelledBy={`${uniqueElementId}-pg-manuscript-label`}
-              placeholder="物語の続きを書く"
-            />
-          </div>
-          {Boolean(reading) && (
-            <section
-              aria-label="原稿の閲覧"
-              className={`scene-reading scene-reading-${readingDirection} ${readingStyle.view}`}
-              // biome-ignore lint/style/noInlineStyles: Author typography is runtime user preference data exposed through CSS variables.
-              style={typographyStyle}
-            >
-              <ActiveReadingText
-                coordinator={coordinator}
-                className={readingStyle.text[readingDirection]}
-                resolveTerms={resolveTerms}
-                onTermNavigate={handleTermNavigate}
-              />
-            </section>
-          )}
-          <p className={`pg-editor-hint ${editorColumn.hint}`}>
-            <ActiveCharacterCount coordinator={coordinator} />字 ·
-            UTF-16差分をRevisionへ保存します。本文を送る前にIndexedDBの回復Journalへ記録します。
-          </p>
-
+          <ManuscriptView
+            idPrefix={uniqueElementId}
+            coordinator={coordinator}
+            active={active}
+            projectId={projectId}
+            reading={reading}
+            readingDirection={readingDirection}
+            hideEditor={pendingContinue !== undefined && pendingContinue === coordinator.currentSelectionIntent()}
+            typographyStyle={typographyStyle}
+            editorRef={editorRef}
+            resolveTerms={resolveTerms}
+            moduleSnapshot={moduleSnapshot}
+            onTermNavigate={handleTermNavigate}
+            onCursorPositionChange={reportCursorPosition}
+            writingContinue={writingContinue}
+            consumeWritingContinue={consumeWritingContinue}
+            onSelectionChange={selection => {
+              textSelectionRef.current = selection;
+            }}
+            editorReadOnly={editorReadOnly}
+            onEditorChange={onEditorChange}
+            evidenceJump={evidenceJump}
+            evidenceJumpBlocked={saveProjection.dirty || hasConflict}
+            onEvidenceRangeResult={handleEvidenceRangeResult}
+          />
           {journal !== null && (
             <PersistenceScratch
               key={`${active.document.projectId}:${active.document.id}`}
@@ -2460,417 +1308,58 @@ export function PersistenceWorkspace({
             />
           )}
           {conflictHead !== null && (
-            <section className={`pg-conflict ${conflict.panel}`} aria-labelledby={`${uniqueElementId}-pg-conflict-title`}>
-              <h3 id={`${uniqueElementId}-pg-conflict-title`}>Revision競合</h3>
-              <p>ブラウザーDraftのbaseとPostgreSQLの最新版が違います。本文は上書きしていません。</p>
-              <div className={`pg-conflict-comparison ${conflict.comparison}`}>
-                <div className={conflict.comparisonColumn}>
-                  <h4>PostgreSQL最新版</h4>
-                  <pre className={conflict.text}>{conflictHead.markdown}</pre>
-                </div>
-                <div className={conflict.comparisonColumn}>
-                  <h4>回復Draft</h4>
-                  <pre className={conflict.text}>
-                    <ActiveDraftText coordinator={coordinator} />
-                  </pre>
-                </div>
-              </div>
-              <Button
-                tone="outline"
-                size="control"
-                type="button"
-                className={conflict.action}
-                data-ux-control="REC-01.C"
-                onClick={adoptRecoveredDraft}
-              >
-                比較後、この回復Draftを最新版へ適用
-              </Button>
-              <Button
-                tone="outline"
-                size="control"
-                type="button"
-                className={conflict.action}
-                onClick={() => confirmRevisionChange({ kind: 'discard' })}
-              >
-                回復Draftを破棄してPostgreSQL最新版を開く
-              </Button>
-            </section>
+            <ConflictPanel
+              idPrefix={uniqueElementId}
+              coordinator={coordinator}
+              head={conflictHead}
+              adoptRecoveredDraft={adoptRecoveredDraft}
+              discardRecoveredDraft={() => confirmRevisionChange({ kind: 'discard' })}
+            />
           )}
-
           {Boolean(revisionHistory.open) && (
-            <section className={`pg-revisions ${revisionPanel.section}`} aria-label="Revision履歴">
-              <h3>Revision履歴</h3>
-              {revisionHistory.revisions.map(revision => (
-                <article key={revision.id} className={revisionPanel.item} data-revision-id={revision.id}>
-                  <p>
-                    {new Date(revision.createdAt).toLocaleString()} · {revision.id === active.revision.id ? '現在' : '保存済み'}
-                  </p>
-                  <pre className={conflict.text}>{revision.markdown.slice(0, 700) || '（空の原稿）'}</pre>
-                  {revision.id !== active.revision.id && <RevisionDifference previous={revision} current={active.revision} />}
-                  {revision.id !== active.revision.id && (
-                    <Button
-                      tone="outline"
-                      size="control"
-                      type="button"
-                      className={conflict.action}
-                      data-ux-control="WRT-02.B"
-                      disabled={loading || restoring || saveProjection.dirty}
-                      onClick={() => confirmRevisionChange({ kind: 'restore', source: revision })}
-                    >
-                      このRevisionを新しいRevisionとして復元
-                    </Button>
-                  )}
-                </article>
-              ))}
-              {Boolean(revisionHistory.error) && <p role="alert">{revisionHistory.error}</p>}
-              {Boolean(revisionHistory.loading) && <p role="status">古いRevision履歴を読み込んでいます。</p>}
-              {Boolean(revisionHistory.cursor) && (
-                <Button
-                  tone="outline"
-                  size="control"
-                  type="button"
-                  className={conflict.action}
-                  disabled={loading || restoring || revisionHistory.loading || saveProjection.dirty || hasConflict}
-                  onClick={revisionHistory.loadMore}
-                >
-                  さらに古いRevisionを読む
-                </Button>
-              )}
-              {revisionHistory.error && revisionHistory.revisions.length === 0 && (
-                <Button
-                  tone="outline"
-                  size="control"
-                  type="button"
-                  className={conflict.action}
-                  disabled={revisionHistory.loading}
-                  onClick={revisionHistory.retry}
-                >
-                  Revision履歴を再試行
-                </Button>
-              )}
-            </section>
+            <RevisionHistoryPanel
+              history={revisionHistory}
+              current={active.revision}
+              busy={loading}
+              restoring={restoring}
+              dirty={saveProjection.dirty}
+              hasConflict={hasConflict}
+              requestRestore={source => confirmRevisionChange({ kind: 'restore', source })}
+            />
           )}
-        </section>
+        </ManuscriptSection>
       )}
-    </main>
+    </EditorColumn>
   );
   const knowledgePanel = (
-    <aside className={`pg-knowledge ${knowledgeStyle.aside}`} aria-label="知識と根拠">
-      <section className={knowledgeStyle.panel}>
-        <h2 className={knowledgeStyle.heading}>作品内の知識</h2>
-        <details className="pg-knowledge-tools">
-          <summary className={knowledgeStyle.summary}>知識候補を追加・根拠に指定</summary>
-          <form className={knowledgeStyle.form} data-ux-control="KNO-01.B" onSubmit={event => void knowledge.create.submit(event)}>
-            <label htmlFor={`${uniqueElementId}-pg-knowledge-name`}>Knowledge候補を追加</label>
-            <TextInput
-              id={`${uniqueElementId}-pg-knowledge-name`}
-              value={knowledge.create.name}
-              onChange={event => knowledge.create.setName(event.target.value)}
-              maxLength={512}
-              required
-              disabled={knowledge.create.pending || knowledge.create.uncertain}
-              placeholder="人物・場所・用語"
-            />
-            <label htmlFor={`${uniqueElementId}-pg-knowledge-type`}>種類</label>
-            <select
-              className={knowledgeStyle.select}
-              id={`${uniqueElementId}-pg-knowledge-type`}
-              value={knowledge.create.type}
-              onChange={event => knowledge.create.setType(event.target.value)}
-              disabled={knowledge.create.pending || knowledge.create.uncertain}
-            >
-              <option value="person">人物</option>
-              <option value="place">場所</option>
-              <option value="event">出来事</option>
-              <option value="setting">設定</option>
-              <option value="term">用語</option>
-            </select>
-            <Button
-              tone="outline"
-              size="control"
-              type="submit"
-              disabled={!project || !knowledge.create.name.trim() || knowledge.create.pending}
-            >
-              {knowledge.create.pending ? '保存中…' : knowledge.create.uncertain ? '保存結果を再確認' : '候補を保存'}
-            </Button>
-          </form>
-          <label htmlFor={`${uniqueElementId}-pg-knowledge-target`}>Text AnchorのKnowledge先</label>
-          <select
-            className={knowledgeStyle.select}
-            id={`${uniqueElementId}-pg-knowledge-target`}
-            value={nodeId}
-            onChange={event => {
-              const selectedId = event.target.value;
-              knowledge.select(nodes.find(item => item.id === selectedId && item.projectId === projectId) ?? null, selectedId);
-            }}
-            disabled={nodes.length === 0 && !selectedNode}
-          >
-            <option value="">Knowledgeを選択</option>
-            {selectedNode && !nodes.some(item => item.id === selectedNode.id) && (
-              <option value={selectedNode.id}>{selectedNode.name} · 選択中</option>
-            )}
-            {nodes.map(node => (
-              <option key={node.id} value={node.id}>
-                {node.name} · {node.status === 'confirmed' ? '確定' : node.status === 'proposed' ? '候補' : '退役'}
-              </option>
-            ))}
-          </select>
-        </details>
-        {Boolean(knowledge.create.error) && (
-          <p className={`pg-alert ${noticeStyle.alert}`} role="alert">
-            {knowledge.create.error}
-          </p>
-        )}
-        <search aria-label="Knowledgeを検索・絞り込み">
-          <form className={knowledgeStyle.form} onSubmit={event => event.preventDefault()}>
-            <label htmlFor={`${uniqueElementId}-pg-knowledge-search`}>名前または別名で検索</label>
-            <TextInput
-              id={`${uniqueElementId}-pg-knowledge-search`}
-              data-ux-control="KNO-01.A"
-              type="search"
-              maxLength={128}
-              value={knowledge.query}
-              onChange={event => knowledge.setQuery(event.target.value)}
-              placeholder="名前・別名"
-            />
-            <label htmlFor={`${uniqueElementId}-pg-knowledge-filter-type`}>種類で絞り込み</label>
-            <select
-              className={knowledgeStyle.select}
-              id={`${uniqueElementId}-pg-knowledge-filter-type`}
-              value={knowledge.typeFilter}
-              onChange={event => knowledge.setTypeFilter(event.target.value)}
-            >
-              <option value="">すべての種類</option>
-              <option value="person">人物</option>
-              <option value="place">場所</option>
-              <option value="event">出来事</option>
-              <option value="setting">設定</option>
-              <option value="term">用語</option>
-              {knowledge.extraTypes.map(type => (
-                <option key={type} value={type}>
-                  {type}
-                </option>
-              ))}
-            </select>
-            <label htmlFor={`${uniqueElementId}-pg-knowledge-filter-status`}>状態で絞り込み</label>
-            <select
-              className={knowledgeStyle.select}
-              id={`${uniqueElementId}-pg-knowledge-filter-status`}
-              value={knowledge.statusFilter}
-              onChange={event => knowledge.setStatusFilter(event.target.value)}
-            >
-              <option value="">すべての状態</option>
-              <option value="confirmed">作者確定</option>
-              <option value="proposed">未確認候補</option>
-              <option value="retired">退役</option>
-            </select>
-          </form>
-        </search>
-        <p role="status" aria-live="polite">
-          {knowledge.listLoading
-            ? 'Knowledgeを検索しています。'
-            : knowledge.listError
-              ? `${nodes.length}件取得済み。Knowledgeの取得に失敗しました。`
-              : nodes.length === 0 && knowledge.complete
-                ? '該当するKnowledgeはありません。'
-                : knowledge.complete
-                  ? `すべての絞り込み結果を取得済み（${nodes.length}件）。`
-                  : `${nodes.length}件取得済み。続きがあります。`}
-        </p>
-        <ul className={`pg-knowledge-list ${knowledgeStyle.list}`}>
-          {knowledge.listLoading && nodes.length === 0 && (
-            <li className={knowledgeStyle.listItem} role="status">
-              Knowledge一覧を読み込んでいます。
-            </li>
-          )}
-          {nodes.map(node => (
-            <li className={knowledgeStyle.listItem} key={node.id}>
-              <button
-                type="button"
-                className={`${knowledgeStyle.item} ${node.id === nodeId ? 'is-selected' : ''}`}
-                onClick={() => knowledge.select(node)}
-              >
-                <span>{node.name}</span>
-                <small className={knowledgeStyle.meta}>
-                  {knowledgeTypeLabel(node.type)} ·{' '}
-                  {node.status === 'confirmed' ? '作者確定' : node.status === 'proposed' ? '未確認候補' : '退役'}
-                </small>
-              </button>
-              {node.status === 'proposed' && (
-                <Button tone="outline" size="control" type="button" onClick={() => void knowledge.confirm(node)}>
-                  内容を確認して確定
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
-        {Boolean(knowledge.nextCursor) && (
-          <Button tone="outline" size="control" type="button" onClick={knowledge.loadMore} disabled={knowledge.pageLoading}>
-            {knowledge.pageLoading ? '読み込み中…' : '続きのKnowledgeを読み込む'}
-          </Button>
-        )}
-        {Boolean(knowledge.writeError) && (
-          <p className={`pg-alert ${noticeStyle.alert}`} role="alert">
-            {knowledge.writeError}
-          </p>
-        )}
-        {Boolean(knowledge.listError) && (
-          <div className={`pg-alert ${noticeStyle.alert}`} role="alert">
-            <p>Knowledge一覧を読み込めませんでした。{knowledge.listError}</p>
-            <Button tone="outline" size="control" type="button" onClick={() => knowledge.refresh()} disabled={knowledge.listLoading}>
-              再試行
-            </Button>
-          </div>
-        )}
-        {nodeId &&
-          !selectedNode &&
-          (knowledge.selectionError ? (
-            <p className={`pg-alert ${noticeStyle.alert}`} role="alert">
-              {knowledge.selectionError}
-            </p>
-          ) : (
-            <p role="status">Knowledge詳細を読み込んでいます。</p>
-          ))}
-        {selectedNode !== null && knowledge.draftKey !== null && (
-          <KnowledgeContextInspector
-            key={knowledge.draftKey}
-            node={selectedNode}
-            nodes={nodes}
-            draft={knowledge.draft}
-            onDraftChange={knowledge.updateDraft}
-            documentId={active?.document.id}
-            revisionId={active?.revision.id}
-            clean={Boolean(active && !saveProjection.dirty && !hasConflict && saveProjection.save === 'saved')}
-            selectedEvidenceId={selectedEvidenceId ?? ''}
-            evidenceLoadKey={active?.evidenceLoadKey ?? 0}
-            onOpenEvidence={item => void openNodeEvidence(item)}
-            onDataChanged={() => knowledge.refresh({ projectId: selectedNode.projectId })}
-            onChanged={() => knowledge.reloadSelected({ projectId: selectedNode.projectId, nodeId: selectedNode.id })}
-            detail={knowledge.detail}
-            linked={knowledge.linkedEvidence ?? []}
-            readError={knowledge.detailError || knowledge.evidenceError}
-            documents={outlineReadyProject === projectId ? documents : null}
-            documentsError={outlineError}
-            onNodeUpdate={knowledge.nodeChanged}
-            onMerge={(target, source) => knowledge.merged(target, source)}
-          />
-        )}
-        {selectedNode !== null && (
-          <section className={knowledgeStyle.nested} aria-label="Knowledgeの根拠">
-            <h3>{selectedNode.name}の根拠</h3>
-            {Boolean(knowledge.evidenceError) && <p role="alert">{knowledge.evidenceError}</p>}
-            {!knowledge.evidenceError && selectedNodeEvidence === null && <p role="status">根拠を読み込んでいます。</p>}
-            {selectedNodeEvidence?.length === 0 && <p>このKnowledgeにリンクされた根拠はありません。</p>}
-            <ul className={`pg-node-evidence-list ${knowledgeStyle.list}`}>
-              {selectedNodeEvidence?.map(item => {
-                const { anchor, quote } = item;
-                const link = item.mentions.find(({ link }) => link.nodeId === selectedNode.id)?.link;
-                const title = documents.find(document => document.id === anchor.documentId)?.title;
-                const status =
-                  anchor.status === 'confirmed'
-                    ? '確認済みの根拠'
-                    : anchor.status === 'orphaned'
-                      ? '本文から削除'
-                      : anchor.status === 'needs_review'
-                        ? '位置の再確認が必要'
-                        : '確認待ち';
-                return (
-                  <li className={knowledgeStyle.listItem} key={anchor.id}>
-                    <button className={knowledgeStyle.item} type="button" disabled={!title} onClick={() => void openNodeEvidence(item)}>
-                      <span>{title ?? '文書不明'}</span>
-                      <q className={knowledgeStyle.quote}>{quote || '引用なし'}</q>
-                      <small className={knowledgeStyle.meta}>
-                        {link?.status === 'confirmed' ? '確定リンク' : '候補リンク'} · {status}
-                      </small>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        )}
-      </section>
-      <section className={knowledgeStyle.panel} aria-busy={documentEvidence.loading}>
-        <h2 className={knowledgeStyle.heading}>本文の根拠</h2>
-        {!active && <p>文書を開くと、この作品の知識と根拠を利用できます。</p>}
-        {Boolean(documentEvidence.loading) && <p>Text Anchorを読み込んでいます。</p>}
-        {!documentEvidence.loading && documentEvidence.issue && (
-          <div className={`pg-alert ${noticeStyle.alert}`}>
-            <p>Text Anchorを取得できませんでした。{documentEvidence.issue.message}</p>
-            <Button tone="outline" size="control" type="button" disabled={sessionBlocked} onClick={() => documentEvidence.retry()}>
-              Text Anchorを再試行
-            </Button>
-          </div>
-        )}
-        {active && (
-          <ActiveEvidence coordinator={coordinator}>
-            {evidence => (
-              <>
-                {!documentEvidence.loading && !documentEvidence.issue && evidence.anchors.length === 0 && (
-                  <p>このRevisionにText Anchorはありません。本文で範囲を選び、作成してください。</p>
-                )}
-                {evidence.anchors.length > 0 && (
-                  <ul className={`pg-evidence-list ${knowledgeStyle.list}`}>
-                    {evidence.anchors.map(anchor => (
-                      <li className={knowledgeStyle.listItem} key={anchor.id}>
-                        <button
-                          type="button"
-                          className={`${knowledgeStyle.item} ${selectedEvidenceId === anchor.id ? 'is-selected' : ''}`}
-                          onClick={() => setSelectedEvidenceId(anchor.id)}
-                        >
-                          <q className={knowledgeStyle.quote}>{anchor.quote || '引用位置を確認できません'}</q>
-                          <small className={knowledgeStyle.meta}>
-                            {anchor.status === 'current'
-                              ? '現在のRevision'
-                              : anchor.status === 'proposed'
-                                ? '確認待ち'
-                                : anchor.status === 'needs_review'
-                                  ? '再確認が必要'
-                                  : anchor.status === 'orphaned'
-                                    ? '本文から削除'
-                                    : 'Revision不一致'}
-                          </small>
-                        </button>
-                        {(anchor.targets ?? (anchor.target ? [anchor.target] : [])).map(target => (
-                          <p className={knowledgeStyle.paragraph} key={target.id}>
-                            確定先: {target.label}{' '}
-                            <Button tone="outline" size="control" type="button" onClick={() => knowledge.select(null, target.id)}>
-                              Knowledgeの根拠を表示
-                            </Button>
-                          </p>
-                        ))}
-                        {anchor.candidates?.map(candidate => (
-                          <p className={knowledgeStyle.paragraph} key={candidate.id}>
-                            候補: {candidate.label}
-                          </p>
-                        ))}
-                        {anchor.status === 'current' && selectedNode && (
-                          <div className={`pg-link-actions ${linkActions.row}`}>
-                            <Button tone="outline" size="inline" type="button" onClick={() => void linkKnowledge(anchor.id, 'proposed')}>
-                              候補としてリンク
-                            </Button>
-                            <Button
-                              tone="outline"
-                              size="inline"
-                              type="button"
-                              data-ux-control="KNO-02.B"
-                              disabled={selectedNode.status !== 'confirmed'}
-                              onClick={() => void linkKnowledge(anchor.id, 'confirmed')}
-                            >
-                              Knowledgeリンクを確定
-                            </Button>
-                          </div>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </>
-            )}
-          </ActiveEvidence>
-        )}
-      </section>
-    </aside>
+    <KnowledgePanel>
+      <KnowledgeSection
+        idPrefix={uniqueElementId}
+        project={project}
+        projectId={projectId}
+        knowledge={knowledge}
+        selectedNodeEvidence={selectedNodeEvidence}
+        documents={documents}
+        outlineReadyProject={outlineReadyProject}
+        outlineError={outlineError}
+        active={active}
+        saveProjection={saveProjection}
+        hasConflict={hasConflict}
+        selectedEvidenceId={selectedEvidenceId}
+        openNodeEvidence={openNodeEvidence}
+      />
+      <EvidenceSection
+        coordinator={coordinator}
+        active={active}
+        selectedNode={selectedNode}
+        documentEvidence={documentEvidence}
+        sessionBlocked={sessionBlocked}
+        selectedEvidenceId={selectedEvidenceId}
+        setSelectedEvidenceId={setSelectedEvidenceId}
+        knowledge={knowledge}
+        linkKnowledge={linkKnowledge}
+      />
+    </KnowledgePanel>
   );
   const panels: WorkspacePanel[] = [
     { id: 'outline', title: '作品と構成', render: () => libraryPanel },
