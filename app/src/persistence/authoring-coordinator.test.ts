@@ -1283,3 +1283,44 @@ test('a 401 answered to a request sent before the session was confirmed again is
   stop();
   m.coordinator.actor.stop();
 });
+
+test('revalidation of the open document: an unchanged head is quiet, a moved head over clean text asks for a re-read, and over unsent text it is held as a conflict', async () => {
+  const w = world();
+  const m = w.mount();
+  await m.open(docA);
+  const signal = new AbortController().signal;
+  assert.deepEqual(await m.coordinator.revalidateOpenDocument(signal), { kind: 'unchanged' });
+
+  w.heads.set(documentKey(docA), { id: 'rev-remote-1', markdown: 'remote 1' });
+  assert.deepEqual(await m.coordinator.revalidateOpenDocument(signal), { kind: 'head-moved' });
+  assert.equal(m.coordinator.readSession()?.revision.id, 'rev-1', 'the caller reads the document again; revalidation changes no text');
+
+  m.type('base typed');
+  w.heads.set(documentKey(docA), { id: 'rev-remote-2', markdown: 'remote 2' });
+  assert.deepEqual(await m.coordinator.revalidateOpenDocument(signal), { kind: 'conflict' });
+  assert.equal(m.coordinator.readSession()?.remoteHead?.id, 'rev-remote-2');
+  assert.equal(m.coordinator.readSession()?.markdown, 'base typed', 'unsent text is kept');
+  m.coordinator.actor.stop();
+});
+
+test('a revalidation answer is dropped when the signal, the document session or a selection changed while it was read', async () => {
+  const w = world();
+  const m = w.mount();
+  await m.open(docA);
+  w.heads.set(documentKey(docA), { id: 'rev-remote-1', markdown: 'remote 1' });
+
+  const aborted = new AbortController();
+  const gateA = gate(w, 'doc-a');
+  const pendingAbort = m.coordinator.revalidateOpenDocument(aborted.signal);
+  aborted.abort();
+  gateA.resolve();
+  assert.deepEqual(await pendingAbort, { kind: 'dropped' });
+
+  const gateB = gate(w, 'doc-a');
+  const pendingClose = m.coordinator.revalidateOpenDocument(new AbortController().signal);
+  m.coordinator.closeDocument();
+  gateB.resolve();
+  assert.deepEqual(await pendingClose, { kind: 'dropped' }, 'a closed session receives no answer');
+  assert.deepEqual(await m.coordinator.revalidateOpenDocument(new AbortController().signal), { kind: 'dropped' }, 'nothing is open');
+  m.coordinator.actor.stop();
+});

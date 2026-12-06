@@ -1,6 +1,6 @@
 import type { BrowserEditorDocument } from '@codexia/contracts';
 import { snapshotKey } from '@codexia/contracts';
-import type { ChangeSet, DocumentRevision, EvidenceId, KnowledgeNodeId, RevisionId } from '@codexia/persistence-contracts';
+import type { ChangeSet, DocumentRevision } from '@codexia/persistence-contracts';
 import { useSelector } from '@xstate/react';
 import {
   type CSSProperties,
@@ -27,7 +27,6 @@ import { workspaceContributions } from '../contributions/catalog';
 import { ProposalReview } from '../contributions/ProposalReview';
 import type { DocumentEvidenceState } from '../editor/evidence';
 import type { EvidenceRangeRequest, ManuscriptCaret, ManuscriptInputHandle, ManuscriptPosition } from '../editor/ManuscriptInput';
-import type { EditorTermSpan } from '../editor/terms';
 import { loadTypographySettings } from '../editor/typography';
 import { loadWritingResume } from '../resume/continueCandidates';
 import { useRecentActivityResume } from '../resume/useRecentActivityResume';
@@ -341,7 +340,6 @@ export function PersistenceWorkspace({
   // The coordinator is the only owner of the editor session and of the save machine, which alone decides save,
   // recovery, conflict and transition protection. This component sends commands and reads projections.
   const saveProjection = useSelector(coordinator.actor, selectWorkspaceSaveProjection, workspaceSaveProjectionEqual);
-  const readSaveProjection = coordinator.readProjection;
   const _unsettledText = coordinator.hasUnsettledText;
   const closeActiveDocument = useCallback(() => {
     textSelectionRef.current = null;
@@ -563,43 +561,12 @@ export function PersistenceWorkspace({
 
   const revalidateActiveDocument = useCallback(
     async (signal: AbortSignal): Promise<void> => {
-      const captured = coordinator.readSession();
-      const currentProject = projects.find(item => item.id === projectId);
-      if (
-        coordinator.isSessionBlocked() ||
-        coordinator.hasPendingSelection() ||
-        !captured ||
-        !currentProject ||
-        captured.document.id !== documentId ||
-        captured.document.projectId !== projectId
-      )
-        return;
-      const session = coordinator.capture();
-      const intent = coordinator.currentSelectionIntent();
-      const isCurrent = () => !signal.aborted && session.isCurrent() && coordinator.isSelectionCurrent(intent);
-      try {
-        const read = await api.persistenceDocument(projectId, captured.document.id, signal);
-        if (coordinator.isSessionBlocked() || !isCurrent() || !read.revision) return;
-        const latest = coordinator.readSession();
-        if (!latest || latest.document.id !== captured.document.id) return;
-        if (latest.revision.id === read.revision.id) {
-          if (latest.document.version !== read.document.version) coordinator.refreshDocument(read.document);
-          return;
-        }
-        // The head moved. Whether that is a conflict with unsent text, our own save's receipt, or a plain
-        // refresh is the machine's decision; this only reports the observation and acts on the answer.
-        coordinator.observeRemoteHead({ projectId: latest.document.projectId, documentId: latest.document.id }, read.revision.id);
-        const answer = readSaveProjection();
-        if (answer.conflictRevisionId === read.revision.id) {
-          coordinator.holdRemoteHead(read.revision, read.document);
-          return;
-        }
-        if (answer.settled) await reopenDocument(captured.document.id);
-      } catch (error) {
-        if (isCurrent()) setPageError(error instanceof Error ? error.message : '開いている文書を再確認できませんでした。');
-      }
+      const result = await coordinator.revalidateOpenDocument(signal);
+      if (result.kind === 'head-moved') await reopenDocument(documentId);
+      else if (result.kind === 'failed')
+        setPageError(result.error instanceof Error ? result.error.message : '開いている文書を再確認できませんでした。');
     },
-    [coordinator, documentId, projectId, projects, readSaveProjection, reopenDocument],
+    [coordinator, documentId, reopenDocument],
   );
 
   // The open document is read again when its key changes, not when an unrelated list (the works' next page) is replaced.
@@ -878,39 +845,31 @@ export function PersistenceWorkspace({
       setNotice('Text Anchorにする本文範囲を選択してください。');
       return;
     }
-    const anchorView = readSaveProjection();
-    if (anchorView.dirty || anchorView.conflictRevisionId !== undefined || anchorView.save !== 'saved') {
-      setNotice('Text Anchorを作るには、先に本文をPostgreSQLへ保存してください。');
-      return;
-    }
-    try {
-      const created = await api.createPersistenceAnchor(project.id, current.document.id, {
-        id: crypto.randomUUID() as EvidenceId,
-        revisionId: current.revision.id as RevisionId,
-        fromUtf16: selection.from,
-        toUtf16: selection.to,
-        status: 'confirmed',
-      });
-      await documentEvidence.reload();
-      setSelectedEvidenceId(created.anchor.id);
-      setNotice(`Text Anchorを保存しました: ${created.quote}`);
-      requestPanel({ id: 'inspector' });
-    } catch (error) {
-      setPageError(error instanceof Error ? error.message : 'Text Anchorを保存できませんでした。');
+    const created = await documentEvidence.createAnchor(selection);
+    switch (created.kind) {
+      case 'created':
+        setSelectedEvidenceId(created.anchorId);
+        setNotice(`Text Anchorを保存しました: ${created.quote}`);
+        requestPanel({ id: 'inspector' });
+        return;
+      case 'unsaved':
+        setNotice('Text Anchorを作るには、先に本文をPostgreSQLへ保存してください。');
+        return;
+      case 'failed':
+        setPageError(created.error instanceof Error ? created.error.message : 'Text Anchorを保存できませんでした。');
+        return;
+      case 'no-document':
+        return;
     }
   }
 
   async function linkKnowledge(anchorId: string, status: 'proposed' | 'confirmed'): Promise<void> {
-    if (!project || !active || !selectedNode) return;
-    try {
-      await api.savePersistenceMention(project.id, active.document.id, anchorId, {
-        nodeId: selectedNode.id as KnowledgeNodeId,
-        status,
-      });
-      await documentEvidence.reload();
+    if (!selectedNode) return;
+    const linked = await documentEvidence.linkMention(anchorId, selectedNode.id, status);
+    if (linked.kind === 'linked') {
       setNotice(status === 'confirmed' ? 'Knowledge参照を作者確認済みとして保存しました。' : 'Knowledge参照候補を保存しました。');
-    } catch (error) {
-      setPageError(error instanceof Error ? error.message : 'Knowledge参照を保存できませんでした。');
+    } else if (linked.kind === 'failed') {
+      setPageError(linked.error instanceof Error ? linked.error.message : 'Knowledge参照を保存できませんでした。');
     }
   }
 
@@ -1016,28 +975,6 @@ export function PersistenceWorkspace({
     setReading(false);
   };
 
-  const resolveTerms = useCallback(
-    async (text: string, signal: AbortSignal): Promise<readonly EditorTermSpan[]> => {
-      if (!moduleSnapshot || signal.aborted) return [];
-      const enabled = new Set(
-        modules.filter(item => item.availability === 'enabled-idle' || item.availability === 'active').map(item => item.id),
-      );
-      const adornments = contributions.filter(item => item.kind === 'editor-adornment' && enabled.has(item.module));
-      const results = await Promise.allSettled(
-        adornments.map(item => api.action(projectId, item.action, { text }, signal, moduleSnapshot)),
-      );
-      if (signal.aborted) return [];
-      return results.flatMap(result =>
-        result.status === 'fulfilled' &&
-        result.value.ok &&
-        snapshotKey(result.value.snapshot) === snapshotKey(moduleSnapshot) &&
-        Array.isArray((result.value.data as { spans?: unknown })?.spans)
-          ? (result.value.data as { spans: EditorTermSpan[] }).spans
-          : [],
-      );
-    },
-    [moduleSnapshot, modules, contributions, projectId],
-  );
   const navigateReference = useCallback(
     async (path: string): Promise<void> => {
       // Snapshot file revisions are content hashes; PostgreSQL headRevisionId is a
@@ -1276,7 +1213,7 @@ export function PersistenceWorkspace({
             hideEditor={pendingContinue !== undefined && pendingContinue === coordinator.currentSelectionIntent()}
             typographyStyle={typographyStyle}
             editorRef={editorRef}
-            resolveTerms={resolveTerms}
+            resolveTerms={moduleFeature.resolveTerms}
             moduleSnapshot={moduleSnapshot}
             onTermNavigate={handleTermNavigate}
             onCursorPositionChange={reportCursorPosition}

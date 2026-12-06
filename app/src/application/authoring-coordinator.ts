@@ -142,6 +142,18 @@ export type AuthoringEvent =
   | { type: 'revalidation-requested' }
   | { type: 'save-failure-reported'; identity: PersistenceSaveIdentity; message: string };
 
+/**
+ * What a revalidation of the open document observed. `head-moved` means the head differs and the open text rests on
+ * nothing unsent, so the caller reads the document again; `conflict` is already held for the comparison view.
+ */
+export type RevalidateDocumentResult =
+  | { kind: 'unchanged' }
+  | { kind: 'head-moved' }
+  | { kind: 'conflict' }
+  | { kind: 'unsettled' }
+  | { kind: 'dropped' }
+  | { kind: 'failed'; error: unknown };
+
 /** `dropped` is not a failure: the request was superseded, blocked by the machine (`blocked`), or the session ended. */
 export type OpenDocumentResult =
   | { kind: 'opened' }
@@ -778,6 +790,39 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     }
   }
 
+  /**
+   * Reads the head of the open document again and decides what the observation means. Whether a moved head conflicts
+   * with unsent text, is our own save's receipt or is a plain refresh is the machine's answer; the caller acts on the
+   * result (`head-moved` asks it to read the document again). A superseded selection, session or signal drops it.
+   */
+  async function revalidateOpenDocument(signal: AbortSignal): Promise<RevalidateDocumentResult> {
+    const captured = session;
+    if (disposed || isBlocked() || pendingSelection !== undefined || !captured) return { kind: 'dropped' };
+    const guard = capture();
+    const intent = selectionIntent;
+    const isCurrent = () => !signal.aborted && guard.isCurrent() && intent === selectionIntent;
+    const identity = { projectId: captured.document.projectId, documentId: captured.document.id };
+    try {
+      const read = await input.readDocument(identity.projectId, identity.documentId, signal);
+      if (isBlocked() || !isCurrent() || !read.revision) return { kind: 'dropped' };
+      const latest = session;
+      if (!latest || latest.document.id !== identity.documentId) return { kind: 'dropped' };
+      if (latest.revision.id === read.revision.id) {
+        if (latest.document.version !== read.document.version) refreshDocument(read.document);
+        return { kind: 'unchanged' };
+      }
+      machine.send({ type: 'REMOTE.HEAD.OBSERVED', identity, revisionId: read.revision.id });
+      const answer = readProjection();
+      if (answer.conflictRevisionId === read.revision.id) {
+        holdRemoteHead(read.revision, read.document);
+        return { kind: 'conflict' };
+      }
+      return answer.settled ? { kind: 'head-moved' } : { kind: 'unsettled' };
+    } catch (error) {
+      return isCurrent() ? { kind: 'failed', error } : { kind: 'dropped' };
+    }
+  }
+
   /** An explicit selection. The newest one owns the protection of the source and the read of the target. */
   async function selectDocument(
     command: SelectDocumentCommand,
@@ -1167,6 +1212,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     protectionOutcome,
     beginSelection,
     openDocument,
+    revalidateOpenDocument,
     selectDocument,
     transitionTo,
     restoreRevision,
