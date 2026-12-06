@@ -67,7 +67,7 @@ NODE
 mark_fixture_unavailable() {
   local reason=$1 key
   for key in first_activation same_digest_reapply compatible_update failed_candidate_rollback \
-    durable_interruption_recovery database_volume_writer_quadlet_release_continuity schema_change_update schema_change_failure_hold backup_remote_filesystem \
+    durable_interruption_recovery database_volume_writer_quadlet_release_continuity schema_change_update schema_change_failure_hold schema_change_held_resume backup_remote_filesystem \
     better_auth_activation better_auth_same_digest better_auth_compatible_update better_auth_rollback; do
     set_state "$key" CAPABILITY_UNAVAILABLE "$reason"
   done
@@ -389,7 +389,7 @@ cleanup() {
   fi
   rm -rf -- "$tmp" || cleanup_failed "$LINENO"
   node - "$report" "$status" "$cleanup_status" <<'NODE'
-const fs=require('node:fs');const [path,status,cleanup]=process.argv.slice(2);try{const r=JSON.parse(fs.readFileSync(path,'utf8'));r.cleanup={status:Number(cleanup)===0?'PASS':'FAIL',exitCode:Number(cleanup)};r.states ||= {};if(Number(cleanup)===0)r.states.fixture_cleanup={status:'PASS',detail:'fixture resources removed'};else r.states.fixture_cleanup={status:'FAIL',detail:'fixture cleanup left a resource or mount'};if(Number(status)!==0&&r.states.backup_remote_filesystem?.status==='IN_PROGRESS')r.states.backup_remote_filesystem={status:'NOT_CHECKED',detail:'deployment did not reach backup artifact creation'};r.logs=fs.readdirSync(require('node:path').dirname(path)).filter(name=>name.endsWith('-bounded.log')).map(name=>({file:name,redacted:true}));if(Number(cleanup)!==0)r.status='FAIL';else if(Number(status)===78)r.status='NOT_CHECKED';else if(Number(status)!==0)r.status=r.status==='NOT_CHECKED'?'NOT_CHECKED':'FAIL';else {const app=['first_activation','same_digest_reapply','compatible_update','failed_candidate_rollback','durable_interruption_recovery','database_volume_writer_quadlet_release_continuity','schema_change_update','schema_change_failure_hold','backup_remote_filesystem','backup_host_lifecycle','s3_restore_lifecycle'];const auth=['better_auth_activation','better_auth_same_digest','better_auth_compatible_update','better_auth_rollback'];const required=r.scenario==='app'?app:r.scenario==='auth'?auth:[];r.status=required.length>0&&[...required,'fixture_cleanup'].every(key=>r.states[key]?.status==='PASS')?'PASS':'NOT_CHECKED';}fs.writeFileSync(path,JSON.stringify(r,null,2)+'\n',{mode:0o600});}catch{}
+const fs=require('node:fs');const [path,status,cleanup]=process.argv.slice(2);try{const r=JSON.parse(fs.readFileSync(path,'utf8'));r.cleanup={status:Number(cleanup)===0?'PASS':'FAIL',exitCode:Number(cleanup)};r.states ||= {};if(Number(cleanup)===0)r.states.fixture_cleanup={status:'PASS',detail:'fixture resources removed'};else r.states.fixture_cleanup={status:'FAIL',detail:'fixture cleanup left a resource or mount'};if(Number(status)!==0&&r.states.backup_remote_filesystem?.status==='IN_PROGRESS')r.states.backup_remote_filesystem={status:'NOT_CHECKED',detail:'deployment did not reach backup artifact creation'};r.logs=fs.readdirSync(require('node:path').dirname(path)).filter(name=>name.endsWith('-bounded.log')).map(name=>({file:name,redacted:true}));if(Number(cleanup)!==0)r.status='FAIL';else if(Number(status)===78)r.status='NOT_CHECKED';else if(Number(status)!==0)r.status=r.status==='NOT_CHECKED'?'NOT_CHECKED':'FAIL';else {const app=['first_activation','same_digest_reapply','compatible_update','failed_candidate_rollback','durable_interruption_recovery','database_volume_writer_quadlet_release_continuity','schema_change_update','schema_change_failure_hold','schema_change_held_resume','backup_remote_filesystem','backup_host_lifecycle','s3_restore_lifecycle'];const auth=['better_auth_activation','better_auth_same_digest','better_auth_compatible_update','better_auth_rollback'];const required=r.scenario==='app'?app:r.scenario==='auth'?auth:[];r.status=required.length>0&&[...required,'fixture_cleanup'].every(key=>r.states[key]?.status==='PASS')?'PASS':'NOT_CHECKED';}fs.writeFileSync(path,JSON.stringify(r,null,2)+'\n',{mode:0o600});}catch{}
 NODE
   if (( status == 0 && cleanup_status != 0 )); then status=$cleanup_status; fi
   # A job must never be green when a required transition is NOT_CHECKED.
@@ -403,7 +403,7 @@ trap cleanup EXIT
 
 mkdir -p "$(dirname "$report")"
 node - "$report" "$source_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" <<'NODE'
-const fs=require('node:fs');const [path,sha,run,attempt]=process.argv.slice(2);const scenario=process.env.CODEXIA_LIFECYCLE_SCENARIO;const states={};for(const key of ['first_activation','same_digest_reapply','compatible_update','failed_candidate_rollback','durable_interruption_recovery','database_volume_writer_quadlet_release_continuity','schema_change_update','schema_change_failure_hold','backup_remote_filesystem','backup_host_lifecycle','s3_restore_lifecycle','better_auth_activation','better_auth_same_digest','better_auth_compatible_update','better_auth_rollback','fixture_cleanup'])states[key]={status:'NOT_CHECKED'};fs.mkdirSync(require('node:path').dirname(path),{recursive:true,mode:0o700});fs.writeFileSync(path,JSON.stringify({schemaVersion:1,sourceSha:sha,runId:Number(run),runAttempt:Number(attempt),scenario,status:'IN_PROGRESS',states,images:[],observations:{},timings:{},logs:[],capabilities:{},createdAt:new Date().toISOString()},null,2)+'\n',{mode:0o600});
+const fs=require('node:fs');const [path,sha,run,attempt]=process.argv.slice(2);const scenario=process.env.CODEXIA_LIFECYCLE_SCENARIO;const states={};for(const key of ['first_activation','same_digest_reapply','compatible_update','failed_candidate_rollback','durable_interruption_recovery','database_volume_writer_quadlet_release_continuity','schema_change_update','schema_change_failure_hold','schema_change_held_resume','backup_remote_filesystem','backup_host_lifecycle','s3_restore_lifecycle','better_auth_activation','better_auth_same_digest','better_auth_compatible_update','better_auth_rollback','fixture_cleanup'])states[key]={status:'NOT_CHECKED'};fs.mkdirSync(require('node:path').dirname(path),{recursive:true,mode:0o700});fs.writeFileSync(path,JSON.stringify({schemaVersion:1,sourceSha:sha,runId:Number(run),runAttempt:Number(attempt),scenario,status:'IN_PROGRESS',states,images:[],observations:{},timings:{},logs:[],capabilities:{},createdAt:new Date().toISOString()},null,2)+'\n',{mode:0o600});
 NODE
 trap 'record_failure "$?" "${BASH_LINENO[0]:-0}" "$BASH_COMMAND"' ERR
 set_state first_activation NOT_CHECKED 'runtime fixture not started'
@@ -722,18 +722,20 @@ DOCKERFILE
 app_database_query() {
   rootless_podman exec -i codexia-db sh -ec 'export PGPASSWORD="$(cat /run/secrets/admin-password)"; exec psql -X -Aqt -v ON_ERROR_STOP=1 -U codexia_admin -d codexia'
 }
-# A disposable image whose packaged declarations add one table: the only identity field that differs is the schema fingerprint.
+# A disposable image whose packaged declarations add one table (and, when named, one in a second schema): the only identity
+# field that differs is the schema fingerprint.
 build_schema_candidate() {
-  local scenario=$1 base_key=$2 base_image=$3 table=$4 context tag digest_file digest recipe
+  local scenario=$1 base_key=$2 base_image=$3 table=$4 history_table=${5:-} context tag digest_file digest recipe
   context="$build_context/$scenario"
   rootless mkdir -p "$context"
   cat > "$tmp/$scenario.mutate.mjs" <<'MUTATE'
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { packagedSchemaFingerprint } from '@codexia/persistence-postgres';
-const table = process.argv[2];
-if (!/^[a-z_]+$/u.test(table)) throw new Error('Invalid probe table');
+const [table, historyTable] = [process.argv[2], process.argv[3]];
+if (!/^[a-z_]+$/u.test(table) || (historyTable !== undefined && !/^[a-z_]+$/u.test(historyTable))) throw new Error('Invalid probe table');
 const directory = new URL('../schema/', import.meta.resolve('@codexia/persistence-postgres'));
 appendFileSync(new URL('public.sql', directory), `\nCREATE TABLE ${table} (id uuid PRIMARY KEY, note text NOT NULL);\n`);
+if (historyTable) appendFileSync(new URL('codexia_job_history.sql', directory), `\nCREATE TABLE ${historyTable} (id uuid PRIMARY KEY, note text NOT NULL);\n`);
 const file = '/app/update-identity.json';
 const identity = JSON.parse(readFileSync(file, 'utf8'));
 identity.migrationFingerprint = await packagedSchemaFingerprint();
@@ -742,7 +744,7 @@ MUTATE
   {
     printf 'ARG BASE_IMAGE\nFROM ${BASE_IMAGE}\n'
     printf 'COPY --chown=node:node mutate.mjs /app/schema-mutate.mjs\n'
-    printf 'RUN node /app/schema-mutate.mjs %s && rm /app/schema-mutate.mjs\n' "$table"
+    printf 'RUN node /app/schema-mutate.mjs %s %s && rm /app/schema-mutate.mjs\n' "$table" "$history_table"
     if [[ "$scenario" == schema-failed ]]; then printf 'ENTRYPOINT ["/bin/false"]\n'; fi
   } > "$tmp/$scenario.Dockerfile"
   sudo install -o codexia -g codexia -m 0644 "$tmp/$scenario.mutate.mjs" "$context/mutate.mjs"
@@ -825,7 +827,7 @@ run_schema_change_lifecycle() {
 
   # 4. After the database changed, a failing candidate never brings the prior image back on it.
   set_state schema_change_failure_hold IN_PROGRESS
-  failed_image=$(build_schema_candidate schema-failed schema-update "$update_image" lifecycle_schema_probe_b)
+  failed_image=$(build_schema_candidate schema-failed schema-update "$update_image" lifecycle_schema_probe_b lifecycle_history_probe_b)
   plan=$(plan_schema_change "$failed_image" "$update_image")
   jq -e '.steps > 0' <<<"$plan" >/dev/null
   vars_file="$tmp/schema-vars-failed.yml"
@@ -856,6 +858,54 @@ run_schema_change_lifecycle() {
   fi
   rootless test -e "$state_dir/deploy-transaction.json"
   set_state schema_change_failure_hold PASS 'the failed candidate left publication closed, the API stopped and the journal retained; the prior image was not restarted on the changed database'
+
+  # 5. An interruption between two schema applies leaves the first schema at the target and the second at the prior release,
+  # with the release receipt still at the prior fingerprint. The regular path plans only the residual diff, needs a new approval
+  # and converges; the original approval and the prior image on the partial database are both refused.
+  set_state schema_change_held_resume IN_PROGRESS
+  local resumed_image residual stale_plan held_vars backup_run journal_from
+  journal_from=$(rootless jq -r '.schemaChange.from' "$state_dir/deploy-transaction.json")
+  backup_run=$(rootless jq -r '.backupRunId' "$state_dir/deploy-transaction.json")
+  stale_plan=$plan
+  app_database_query <<SQL
+SET ROLE codexia_owner;
+DROP TABLE public.lifecycle_schema_probe_b;
+COMMENT ON SCHEMA public IS 'codexia-schema:$journal_from';
+SQL
+  [[ "$(app_database_query <<<"SELECT to_regclass('public.lifecycle_schema_probe_b') IS NULL AND to_regclass('codexia_job_history.lifecycle_history_probe_b') IS NOT NULL")" == t ]]
+  resumed_image=$(build_schema_candidate schema-resumed schema-update "$update_image" lifecycle_schema_probe_b lifecycle_history_probe_b)
+  residual=$(plan_schema_change "$resumed_image" "$update_image")
+  jq -e --arg from "$journal_from" '.steps > 0 and .from == $from' <<<"$residual" >/dev/null
+  [[ "$(jq -r .digest <<<"$residual")" != "$(jq -r .digest <<<"$stale_plan")" ]]
+  held_vars="$tmp/schema-vars-held.yml"
+  {
+    schema_change_vars "$residual"
+    printf 'codexia_expected_held_schema_change: {from: "%s", target: "%s", prior: "%s", backupRunId: "%s"}\n' \
+      "$journal_from" "$(jq -r .target <<<"$residual")" "$update_image" "$backup_run"
+  } > "$held_vars"
+  # The approval of the original plan does not carry over to the residual change.
+  {
+    schema_change_vars "$stale_plan"
+    printf 'codexia_expected_held_schema_change: {from: "%s", target: "%s", prior: "%s", backupRunId: "%s"}\n' \
+      "$journal_from" "$(jq -r .target <<<"$residual")" "$update_image" "$backup_run"
+  } > "$tmp/schema-vars-held-stale.yml"
+  if run_deploy schema-resumed false '' deploy-schema-held-stale "$tmp/schema-vars-held-stale.yml"; then
+    echo 'The approval of the original plan resumed a different residual change' >&2
+    return 1
+  fi
+  [[ "$(rootless sudo -n /usr/local/sbin/codexia-api-gate status)" == closed ]]
+  rootless test -e "$state_dir/deploy-transaction.json"
+  [[ "$(app_database_query <<<"SELECT to_regclass('public.lifecycle_schema_probe_b') IS NULL")" == t ]]
+  # The same journal, backup run and prior release resume with the re-planned and re-approved residual change.
+  run_deploy schema-resumed false '' deploy-schema-held-resumed "$held_vars"
+  rootless test ! -e "$state_dir/deploy-transaction.json"
+  [[ "$(rootless_podman inspect --format '{{.State.Health.Status}} {{.ImageName}}' codexia-api)" == "healthy $resumed_image" ]]
+  [[ "$(rootless sudo -n /usr/local/sbin/codexia-api-gate status)" == open ]]
+  [[ "$(app_database_query <<<"SELECT to_regclass('public.lifecycle_schema_probe_b') IS NOT NULL AND to_regclass('codexia_job_history.lifecycle_history_probe_b') IS NOT NULL")" == t ]]
+  [[ "$(app_database_query <<<"SELECT obj_description('public'::regnamespace, 'pg_namespace')")" == "codexia-schema:$(jq -r .target <<<"$residual")" ]]
+  [[ "$(app_database_query <<<"SELECT value FROM codexia_lifecycle.sentinel WHERE id = 1")" == preserved ]]
+  [[ "$(rootless jq -r .image "$state_dir/deployed-release.json")" == "$resumed_image" ]]
+  set_state schema_change_held_resume PASS 'a partial apply was held, only the residual diff was re-planned and re-approved, the stale approval was refused and the same journal converged and published'
 }
 seed_database_sentinel() {
   rootless_podman exec -i codexia-db sh -ec 'export PGPASSWORD="$(cat /run/secrets/admin-password)"; exec psql -X -q -v ON_ERROR_STOP=1 -U codexia_admin -d codexia' <<'SENTINEL_SQL'

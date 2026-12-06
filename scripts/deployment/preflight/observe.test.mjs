@@ -236,6 +236,43 @@ test('a database schema change is an approved axis of an ordinary update, never 
   const same = planFromObservations(fixture()).plan;
   assert.ok(!same.requiredApprovals.includes('database-schema-change'));
 });
+test('an interrupted schema change is held and resumes only on the ordinary update path for its exact release', () => {
+  const f = fixture();
+  const target = 'sha256:' + h('9');
+  f.candidateBackend = { image: image('9'), verifiedMainSha: 'b'.repeat(40),
+    identity: { ...f.candidateBackend.identity, version: '1.1.0', sourceSha: 'b'.repeat(40), migrationFingerprint: target } };
+  const prior = f.priorBackend;
+  f.host.backend = { state: 'held', priorImage: prior.image };
+  f.host.transaction = { format: 'codexia-deploy-transaction/v2', phase: 'pending', sha256: h('5'),
+    schemaChange: { from: schemaFingerprint, target, priorImage: prior.image, backupRunId: '00000000-0000-4000-8000-000000000001' } };
+  f.host.database.schemaPlan = { digest: 'sha256:' + h('7'), from: schemaFingerprint, target, steps: 3 };
+  const plan = planFromObservations(f).plan;
+  assert.deepEqual([plan.observation.state.T, plan.observation.state.B, plan.observation.state.D], ['held', 'held', 'compatible']);
+  assert.equal(plan.candidateRoute, 'R8');
+  assert.ok(plan.requiredApprovals.includes('database-schema-change'), 'the residual change is approved again');
+  assert.deepEqual(plan.blockers, ['approval-required']);
+  // Another residual plan is another database observation, hence another reviewed plan and approval.
+  const residual = structuredClone(f);
+  residual.host.database.schemaPlan.digest = 'sha256:' + h('6');
+  assert.notEqual(planFromObservations(residual).planSha256, planFromObservations(f).planSha256);
+  // A different candidate release, a prior release that was not certified, or a mismatching journal never resume.
+  const other = structuredClone(f);
+  other.host.transaction.schemaChange.target = 'sha256:' + h('8');
+  assert.ok(planFromObservations(other).plan.blockers.includes('held-schema-change-mismatch'));
+  assert.equal(planFromObservations(other).plan.route, 'R0');
+  const uncertified = structuredClone(f);
+  uncertified.priorBackend = null;
+  assert.equal(planFromObservations(uncertified).plan.route, 'R0');
+  const mismatched = structuredClone(f);
+  mismatched.host.transaction.schemaChange.from = 'sha256:' + h('4');
+  assert.ok(planFromObservations(mismatched).plan.blockers.includes('unverified-installed-backend-publication'));
+  // The same journal without the held backend, or a held backend for other intents, is protected recovery, not an update.
+  const running = structuredClone(f);
+  running.host.backend = { state: 'running', writer: { image: prior.image, identity: prior.identity, authMode: 'better-auth' } };
+  assert.equal(planFromObservations(running).plan.observation.state.T, 'recover');
+  assert.equal(planFromObservations(running).plan.candidateRoute, 'R1');
+  assert.equal(planFromObservations({ ...f, intent: 'install' }).plan.candidateRoute, 'R0');
+});
 test('noncompatible epoch, persistence and auth changes are observed but never admitted', () => {
   const f = fixture();
   const prior = { ...f.priorBackend, image: image('9'),

@@ -111,7 +111,7 @@ application_schema(){
     --secret=codexia-postgres-admin-password,type=mount,target=/run/secrets/admin-password \
     --entrypoint=node "$image" --input-type=module -e '
       import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-      import { convergeApplication, initializeFreshPostgresSchema, inspectPostgresSchema, planPostgresSchemaChange, reconcilePostgresPrivileges } from "@codexia/persistence-postgres";
+      import { assertPostgresSchemaConverged, convergeApplication, initializeFreshPostgresSchema, inspectPostgresSchema, planPostgresSchemaChange, reconcilePostgresPrivileges } from "@codexia/persistence-postgres";
       const identity = JSON.parse(readFileSync("/app/update-identity.json", "utf8"));
       if (identity.format !== "codexia-backend-identity/v1" || identity.profile !== "full") {
         throw new Error("Application initialization requires a packaged Full image");
@@ -149,9 +149,12 @@ application_schema(){
         await reconcilePostgresPrivileges(administrator, { ownerRole: "codexia_owner", applicationRole: "codexia" });
         console.log(applied.length ? "MAINTAINED_SCHEMA" : "VERIFIED_EXACT_SCHEMA");
       } else if (operation === "receipt") {
-        // Read-only: whether the database still carries the release it had before a maintenance attempt.
+        // Read-only: whether the database still carries exactly the release of this image. The release receipt is written
+        // last, so only a zero native diff against the image declarations proves that no approved DDL has been applied.
         const observed = await inspectPostgresSchema(connection);
-        console.log(JSON.stringify({ state: observed.state, fingerprint: observed.fingerprint ?? null }));
+        const physical = observed.state === "converged"
+          ? await assertPostgresSchemaConverged(adminConnection()).then(() => true, () => false) : false;
+        console.log(JSON.stringify({ state: observed.state, fingerprint: observed.fingerprint ?? null, physical }));
       } else if (operation === "apply") {
         // Schema initialization is a protected administrator action: the administrator creates every
         // object as the NOLOGIN owner, and the application login only receives DML afterwards.

@@ -38,7 +38,7 @@ export function bootstrapAnsibleVariables({ admission, image, host, plan, candid
 }
 
 /** `deploy` stage variables for the certified Full image, as the handoff workflow builds them. */
-export function deployAnsibleVariables({ admitted, certificateFile, flags = {}, evidence = null, deployedUiEpoch, priorImage, schemaPlan = null, schemaChangeApproved = false }) {
+export function deployAnsibleVariables({ admitted, certificateFile, flags = {}, evidence = null, deployedUiEpoch, priorImage, schemaPlan = null, schemaChangeApproved = false, heldSchemaChange = null }) {
   assert.ok(typeof priorImage === 'string', 'The approved prior release (empty for none) is required');
   const { mode, certificate } = admitted;
   assert.ok(certificateFile?.startsWith('/'), 'The certificate file must be absolute');
@@ -64,6 +64,15 @@ export function deployAnsibleVariables({ admitted, certificateFile, flags = {}, 
     assert.ok(Number.isSafeInteger(schemaPlan.steps) && schemaPlan.steps >= 0, 'The schema plan step count is required');
     assert.ok(schemaPlan.steps === 0 || schemaChangeApproved === true, 'A schema plan with steps needs the explicit database-schema-change approval');
     assert.match(schemaPlan.digest ?? '', /^sha256:[a-f0-9]{64}$/u, 'The approved schema plan digest is required');
+  }
+  if (heldSchemaChange !== null) {
+    // An interrupted approved change resumes only as the residual plan of the exact journal that was observed and approved.
+    assert.ok(schemaPlan !== null, 'A held schema change resumes only with its re-planned residual change');
+    assert.equal(heldSchemaChange.priorImage, priorImage, 'The held prior release must be the approved prior release');
+    assert.ok([heldSchemaChange.from, heldSchemaChange.target].includes(schemaPlan.from), 'The residual plan must start from the held release');
+    assert.equal(heldSchemaChange.target, schemaPlan.target, 'The residual plan must reach the held target release');
+    vars.codexia_expected_held_schema_change = { from: heldSchemaChange.from, target: heldSchemaChange.target,
+      prior: heldSchemaChange.priorImage, backupRunId: heldSchemaChange.backupRunId };
   }
   const key = { activation: 'codexia_expected_first_activation', adoption: 'codexia_expected_adopt_activation',
     recovery: 'codexia_expected_recovery_activation' }[mode];

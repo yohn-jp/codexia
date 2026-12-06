@@ -328,6 +328,23 @@ export class BackupConsoleControl {
   async deployInterrupted(runId: string) {
     await this.terminate(runId, 'deploy', 'UNKNOWN', 'deployment_interrupted');
   }
+
+  /**
+   * Read-only proof that the pre-change backup of an interrupted deployment finished with durable off-VM evidence.
+   * A resumed schema change may reuse it only while the run itself says so; it never creates or alters a run.
+   */
+  async deployFinished(runId: string): Promise<string> {
+    if (!uuid.safeParse(runId).success) throw new Error('Backup run input is invalid');
+    const {
+      rows: [row],
+    } = await this.options.pool.query<{ state: string; manifest_sha256: string | null; evidence: Record<string, unknown> | null }>(
+      "SELECT state, manifest_sha256, evidence FROM codexia_backup.runs WHERE id = $1 AND kind = 'deploy'",
+      [runId],
+    );
+    const verified = row?.state === 'REMOTE_VERIFIED' || (row?.state === 'FAILED' && row.evidence?.offVmMethod === 'independent_mount');
+    if (!row || !verified || !row.manifest_sha256) throw new Error('Pre-change backup has no verified durable evidence');
+    return row.manifest_sha256;
+  }
   async manualInterrupted(runId: string) {
     await this.terminate(runId, 'manual', 'UNKNOWN', 'manual_interrupted');
   }
@@ -690,6 +707,7 @@ async function main(argv: string[]) {
       output = await control.deployStart(args[0]!, args[1]!, args[2]!, args[3]!, args[4]!);
     else if (command === 'deploy-finish' && args.length === 3) await control.finish(args[0]!, args[1]!, args[2]!, 'deploy');
     else if (command === 'deploy-interrupted' && args.length === 1) await control.deployInterrupted(args[0]!);
+    else if (command === 'deploy-finished' && args.length === 1) output = await control.deployFinished(args[0]!);
     else if (command === 'deploy-fail' && args.length === 2) await control.deployFail(args[0]!, args[1]!);
     else if (command === 'manual-start' && args.length === 3) await control.manualStart(args[0]!, args[1]!, args[2]!);
     else if (command === 'manual-finish' && args.length === 3) {

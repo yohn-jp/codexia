@@ -364,12 +364,18 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
     const observed = await seam.localHostObserver({ context: target, inventory, scratchRoot: scratch, authSchemaQuery: await seam.readAuthSchemaQuery(), onProgress }).observe({ onProgress });
     // A compatible update whose installed release has another schema fingerprint is a physical schema change: the native
     // plans are saved and only their digest joins the observed database evidence, hence the reviewed plan and its approval.
-    const writer = observed.host?.backend?.state === 'running' ? observed.host.backend.writer : null;
+    // A held schema change (writer stopped by an interrupted approved apply) is planned the same way: the residual diff from the
+    // retained prior release to the candidate, so the operator reviews and approves exactly what remains.
+    const backend = observed.host?.backend;
+    const held = backend?.state === 'held' ? observed.host.transaction?.schemaChange ?? null : null;
+    const writer = backend?.state === 'running' ? backend.writer : null;
+    const priorImage = writer?.image ?? (held ? backend.priorImage : null);
+    const priorFingerprint = writer ? writer.identity?.migrationFingerprint : held?.from;
     const candidate = state.release?.admission?.certificate;
-    if (writer && candidate && observed.host.database?.state === 'initialized' &&
-        writer.identity?.migrationFingerprint !== candidate.identity?.migrationFingerprint) {
+    if (priorImage && candidate && observed.host.database?.state === 'initialized' &&
+        priorFingerprint !== candidate.identity?.migrationFingerprint) {
       const schemaPlan = await seam.planSchema({ context: target, inventory, scratchRoot: scratch, environment: process.env,
-        candidateImage: candidate.image, priorImage: writer.image, onProgress });
+        candidateImage: candidate.image, priorImage, onProgress });
       return { ...observed, host: { ...observed.host, database: { ...observed.host.database, schemaPlan } } };
     }
     return observed;

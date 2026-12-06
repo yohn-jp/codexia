@@ -78,25 +78,36 @@ function deriveHost(host, intent, target, ctx) {
   const { state, blockers } = ctx;
   state.M = host.M;
   state.H = host.H;
+  const held = host.backend?.state === 'held' && host.transaction?.phase === 'pending' && host.transaction.schemaChange;
   state.D = stateDatabase(host.database, target, intent,
-    host.backend?.state === 'running' ? host.backend.writer?.identity?.migrationFingerprint ?? null : null);
+    host.backend?.state === 'running' ? host.backend.writer?.identity?.migrationFingerprint ?? null : held ? held.from : null);
   state.A = host.database?.authState ?? 'unknown';
   // Only a trusted host observation of a missing database can establish this
   // fresh install; old DB-bound owner state cannot be used as an identity.
   if (intent === 'install' && state.D === 'absent') state.A = 'absent';
   // Only the producer's own phases are admitted; an unknown record is not a resumable one.
   const phase = host.transaction?.phase;
-  state.T = !host.transaction ? 'none' : ['recovering', 'pending'].includes(phase) ? 'recover'
+  state.T = !host.transaction ? 'none' : held ? 'held' : ['recovering', 'pending'].includes(phase) ? 'recover'
     : phase === 'committed' ? 'resume' : 'unknown';
-  if (state.T !== 'none') blockers.push('recovery-plan-required');
+  // A held schema change is resumed on the ordinary update path, and only for the exact release it was approved for.
+  if (held && held.target !== target.backend.migrationFingerprint) blockers.push('held-schema-change-mismatch');
+  if (state.T !== 'none' && state.T !== 'held') blockers.push('recovery-plan-required');
   if (state.H !== 'ready' && state.H !== 'unknown') ctx.changeAxes.push('infrastructure');
 }
 
 function deriveBackend(host, edge, target, installedCertificate, context, ctx) {
   const { state, changeAxes, blockers } = ctx;
   const installed = host.backend;
-  if (installed?.state === 'running') {
-    const writer = installed.writer;
+  const heldRelease = installed?.state === 'held';
+  if (installed?.state === 'running' || heldRelease) {
+    // A held writer is stopped: its release is the certified prior release the interrupted transaction retained.
+    const writer = heldRelease
+      ? { image: installed.priorImage, identity: installedCertificate?.identity, authMode: 'better-auth' } : installed.writer;
+    if (heldRelease && !installedCertificate) {
+      blockers.push('unverified-installed-backend-publication');
+      state.B = 'unknown';
+      return;
+    }
     const identity = validateBackendIdentity(writer.identity);
     assert.equal(identity.profile, 'full');
     assertBackendImageDigest(writer.image, context.repository);
@@ -117,6 +128,13 @@ function deriveBackend(host, edge, target, installedCertificate, context, ctx) {
     }
     if (identity.migrationFingerprint !== target.backend.migrationFingerprint && physicalSchemaChange(host)) changeAxes.push('sql-ledger');
     if (writer.authMode !== 'better-auth') changeAxes.push('auth-mode');
+    if (heldRelease) {
+      // Publication is closed, so the public identity cannot be read; the retained prior release stands in for it.
+      if (identity.migrationFingerprint !== host.transaction?.schemaChange?.from) blockers.push('unverified-installed-backend-publication');
+      state.B = identity.apiEpoch === target.backend.apiEpoch && identity.persistenceFormat === target.backend.persistenceFormat
+        ? 'held' : 'incompatible';
+      return;
+    }
     const publicIdentity = edge?.backend;
     if (!publicIdentity || publicIdentity.apiEpoch !== identity.apiEpoch || publicIdentity.version !== identity.version ||
         publicIdentity.profile !== identity.profile) {
@@ -164,7 +182,7 @@ function deriveFrontend(edge, target, ctx) {
     state.F = deployed.apiEpoch === desired.apiEpoch ? 'compatible' : 'incompatible';
     try {
       assertFrontendReleaseAdmission(deployed, desired);
-      return state.B === 'compatible' ? 'allowed' : 'denied';
+      return ['compatible', 'held'].includes(state.B) ? 'allowed' : 'denied';
     } catch {
       blockers.push('stale-or-conflicting-frontend-candidate');
       return 'denied';

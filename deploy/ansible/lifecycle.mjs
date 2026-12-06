@@ -183,10 +183,13 @@ async function schemaReceipt(image) {
   if (!result.ok) return null;
   try { return JSON.parse(result.stdout.split(/\r?\n/u).at(-1)); } catch { return null; }
 }
-/** True only when the database still carries exactly the release it had before the approved change was attempted. */
-async function schemaUntouched(change) {
-  const receipt = await schemaReceipt(change.image);
-  return receipt?.state === 'converged' && receipt.fingerprint === change.from;
+/**
+ * True only when the database still carries exactly the prior release: its receipt and a zero native diff against the
+ * prior image's own declarations. The receipt is written last, so the receipt alone never proves that no DDL was applied.
+ */
+async function schemaUntouched(change, priorImage) {
+  const receipt = await schemaReceipt(priorImage);
+  return receipt?.state === 'converged' && receipt.fingerprint === change.from && receipt.physical === true;
 }
 async function recover() {
   assertClosed();
@@ -217,8 +220,15 @@ async function recover() {
   // An approved DDL plan may already be applied, and restoring the prior Quadlet is not a database restore. The prior
   // image is restarted only when the database proves it still carries the prior release (nothing was applied);
   // otherwise publication stays closed, the API stopped and the journal retained for an explicit restore.
-  if (v.schemaChange && !(await schemaUntouched(v.schemaChange)))
-    throw Error('Schema maintenance was interrupted after the database may have changed; publication stays closed and the API stopped. Restore explicitly; recovery state retained');
+  if (v.schemaChange && !(await schemaUntouched(v.schemaChange, v.prior))) {
+    // Held: publication closed and the writer stopped are proven above; the journal, the prior release snapshot and the
+    // pre-change backup run stay as they are. The regular update path plans only the residual diff, asks for approval again
+    // and converges; an explicit restore remains the only other way out.
+    requireState(!(await command('systemctl', ['--user', 'is-active', '--quiet', 'codexia-api.service'])).ok,
+      'API is still active while the schema change is held');
+    console.log('HELD_SCHEMA_CHANGE');
+    return;
+  }
   if (!loaded) {
     requireState(!v.hadUnit, 'Prior API unit disappeared during interrupted deployment');
     const presence = await command('podman', ['container', 'exists', 'codexia-api'], { allow: [0, 1] });
@@ -515,6 +525,33 @@ async function restorePrevious(s) {
   s.checkpoint('rollback');
   return !failed;
 }
+/**
+ * Resumption of a held schema change. The retained journal, the certified prior release, the database identity (release
+ * receipt of the prior or of the target image) and the verified pre-change backup run must all agree with the exact change
+ * the operator just approved; otherwise nothing is adopted and only an explicit restore remains.
+ */
+async function heldJournal(cfg) {
+  const held = cfg.heldSchemaChange;
+  requireState(held && cfg.schemaChange && exists(intent) && regular(intent, false), 'No held schema change to resume');
+  let v;
+  try { v = parseIntent(); } catch { throw Error('Held deployment journal is invalid; recovery state retained'); }
+  requireState(v.phase === 'pending' && v.hadUnit && v.schemaChange && v.backupRunId === held.backupRunId &&
+    v.schemaChange.from === held.from && v.schemaChange.target === held.target &&
+    // The residual plan starts at the receipt the database carries now: still the prior release, or already the target.
+    [held.from, held.target].includes(cfg.schemaChange.from) && cfg.schemaChange.target === held.target &&
+    v.prior === held.prior && v.prior === cfg.admittedUnitImage,
+  'Held schema change does not match the approved resumption');
+  requireState((await gate('status')) === 'closed' &&
+    !(await command('systemctl', ['--user', 'is-active', '--quiet', 'codexia-api.service'])).ok,
+  'A held schema change requires publication closed and the API stopped');
+  const [atPrior, atTarget] = await Promise.all([schemaReceipt(v.prior), schemaReceipt(cfg.image)]);
+  requireState((atPrior?.state === 'converged' && atPrior.fingerprint === held.from) ||
+    (atTarget?.state === 'converged' && atTarget.fingerprint === held.target),
+  'Database release identity does not match the held schema change');
+  await checked(backupControl, ['deploy-finished', v.backupRunId], { inheritLock: true });
+  const { prior, ...raw } = v;
+  return { ...held, raw, gateWasOpen: v.gateWasOpen, apiLinkCreated: v.apiLinkCreated, releasePresent: v.releasePresent };
+}
 async function deploy(lockStartedAt = process.hrtime.bigint()) {
   assertClosed();
   const cfg = JSON.parse(fs.readFileSync(0, 'utf8'));
@@ -527,7 +564,8 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   'Invalid signed deployment inputs');
   const checkpoint = profileReporter(cfg.profile === true, lockStartedAt);
   checkpoint('lock_acquire');
-  requireState(!exists(intent) && !exists(path.join(state,'backup-transaction')),
+  const held = cfg.heldSchemaChange ? await heldJournal(cfg) : null;
+  requireState((held || !exists(intent)) && !exists(path.join(state,'backup-transaction')),
     'Stale deployment admission: pending journal requires recovery');
   const [dbActive, dbHealth, dbSource, connector, gateState, observed] = await Promise.all([
     command('systemctl', ['--user','is-active','--quiet','codexia-db.service']),
@@ -543,7 +581,9 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     'Deployment base runtime requires the canonical generated PostgreSQL unit');
   requireState(connector.ok && connector.stdout === 'active', 'Deployment requires the independent host Cloudflare connector');
   requireState(['open','closed'].includes(gateState), 'Publication gate state is not canonical');
-  requireState(observed === cfg.admittedContainer, 'Stale deployment admission: API container changed');
+  // A held schema change stopped the writer on purpose: it is admitted from the retained journal, never from a live container.
+  requireState(held ? !observed.split(' ')[3]?.startsWith('true') : observed === cfg.admittedContainer,
+    'Stale deployment admission: API container changed');
   const hadUnit = Boolean(cfg.admittedUnitSha256);
   let priorUnit = '';
   let rollbackImage = '';
@@ -557,22 +597,33 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
       (cfg.production === false && rollbackImage.startsWith(cfg.fixtureImageRepository + '@sha256:'))) &&
       rollbackImage === cfg.admittedUnitImage,
       'Stale deployment admission: prior image changed');
-    const parts = observed.split(' ');
-    requireState(parts.length === 5 && parts[2] === rollbackImage &&
-      parts[3] === 'true' && parts[4] === 'healthy',
-      'Stale deployment admission: running API identity changed');
-    const [activeService, liveHealth] = await Promise.all([
-      command('systemctl', ['--user','is-active','--quiet','codexia-api.service']),
-      pod('inspect','--format','{{.State.Health.Status}}',parts[0]),
-    ]);
-    requireState(activeService.ok && liveHealth === 'healthy',
-      'Stale deployment admission: API is no longer healthy');
+    if (held) {
+      // The writer was stopped by the interrupted transaction: the prior release is proven by its retained snapshot.
+      requireState(rollbackImage === held.prior &&
+        fs.readFileSync(active).equals(fs.readFileSync(path.join(state, 'rollback-api.container'))),
+      'Stale deployment admission: held prior Quadlet changed');
+    } else {
+      const parts = observed.split(' ');
+      requireState(parts.length === 5 && parts[2] === rollbackImage &&
+        parts[3] === 'true' && parts[4] === 'healthy',
+        'Stale deployment admission: running API identity changed');
+      const [activeService, liveHealth] = await Promise.all([
+        command('systemctl', ['--user','is-active','--quiet','codexia-api.service']),
+        pod('inspect','--format','{{.State.Health.Status}}',parts[0]),
+      ]);
+      requireState(activeService.ok && liveHealth === 'healthy',
+        'Stale deployment admission: API is no longer healthy');
+    }
     currentImage = rollbackImage;
   } else {
     requireState(await nativeCleanTarget(), 'Stale deployment admission: first activation requires a clean API target');
   }
   const approval = await approvedActivation(cfg, hadUnit);
-  const releasePresent = await priorRelease(cfg, hadUnit, currentImage, priorUnit);
+  const releasePresent = held ? held.releasePresent && (() => {
+    requireState(fs.readFileSync(release).equals(fs.readFileSync(path.join(state, 'rollback-release.json'))),
+      'Stale deployment admission: held previous release record changed');
+    return true;
+  })() : await priorRelease(cfg, hadUnit, currentImage, priorUnit);
   requireState(verifySettings(cfg.authSettingsFile, cfg.authSettingsDigest),
     'Candidate Better Auth settings snapshot is invalid');
   if (hadUnit) {
@@ -595,8 +646,8 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   const existingLink = info(link);
   requireState(!existingLink || (existingLink.isSymbolicLink() && fs.readlinkSync(link) === '../codexia-api.service'),
     'Unexpected systemd activation link');
-  const apiLinkCreated = !existingLink;
-  const installLink = () => { if (apiLinkCreated) fs.symlinkSync('../codexia-api.service',link); };
+  const apiLinkCreated = held ? held.apiLinkCreated : !existingLink;
+  const installLink = () => { if (apiLinkCreated && !info(link)) fs.symlinkSync('../codexia-api.service',link); };
   if (unchanged) {
     installLink();
     if (apiLinkCreated) await sys('--user','daemon-reload');
@@ -611,20 +662,25 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     console.log((apiLinkCreated ? 'REPAIRED ' : 'UNCHANGED ') + cfg.image);
     return;
   }
-  if (hadUnit) {
+  if (hadUnit && !held) {
     const admission = await command(backupControl, ['deploy-check'], { inheritLock: true });
     requireState(admission.ok, 'Off-VM backup admission failed; candidate was not applied');
   }
   checkpoint('backup_admission');
   const s = {
-    hadUnit, gateWasOpen: gateState === 'open', apiLinkCreated, releasePresent, rollbackImage,
-    backupPendingId: hadUnit ? randomUUID() : '', checkpoint,
+    hadUnit, gateWasOpen: held ? held.gateWasOpen : gateState === 'open', apiLinkCreated, releasePresent, rollbackImage,
+    backupPendingId: held ? held.raw.backupRunId : hadUnit ? randomUUID() : '', checkpoint,
   };
   if (approval && s.gateWasOpen) throw Error('Stale deployment admission: initial publication gate opened before activation');
-  if (hadUnit) snapshot(active, path.join(state,'rollback-api.container'));
-  if (releasePresent) snapshot(release, path.join(state,'rollback-release.json'));
+  if (hadUnit && !held) snapshot(active, path.join(state,'rollback-api.container'));
+  if (releasePresent && !held) snapshot(release, path.join(state,'rollback-release.json'));
   const activationHold = Boolean(approval);
-  durableWrite(intent, {
+  durableWrite(intent, held ? {
+    // The journal, prior snapshot and backup run of the interrupted transaction stay; only the approved residual plan changes.
+    ...held.raw,
+    schemaChange: {planDigest: cfg.schemaChange.planDigest, from: cfg.schemaChange.from,
+      target: cfg.schemaChange.target, image: cfg.image},
+  } : {
     format: 'codexia-deploy-transaction/v2', phase: 'pending', ...target,
     hadUnit, gateWasOpen: s.gateWasOpen, apiLinkCreated,
     gateHeldForActivation: activationHold, releasePresent,
@@ -637,7 +693,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     }),
   });
   fsyncDirectory(state);
-  if (hadUnit) {
+  if (hadUnit && !held) {
     const start = await command(backupControl, ['deploy-start',s.backupPendingId,cfg.priorSourceSha,
       currentImage.split('@').at(-1),cfg.sourceSha,cfg.image.split('@').at(-1)], { inheritLock: true });
     if (!start.ok || start.stdout !== s.backupPendingId) {
@@ -656,7 +712,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   }
   checkpoint('quiesce');
   const fail = async (error) => {
-    if (s.schemaApplying && !(await schemaUntouched(cfg.schemaChange))) {
+    if (s.schemaApplying && !(await schemaUntouched(cfg.schemaChange, rollbackImage))) {
       // The database may already carry the approved DDL: never restart the prior image on it. Close publication and
       // stop the writer, prove both, and keep the journal; what cannot be proven is reported as such.
       let held = true;
@@ -668,14 +724,14 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
       ]);
       held = held && gateNow === 'closed' && !activeNow.ok;
       throw Error(error + (held
-        ? '; publication closed and API stopped; the database may carry the approved change. Restore explicitly; journal retained'
+        ? '; publication closed and API stopped; the database may carry part of the approved change. Plan and approve the residual change again, or restore explicitly; journal retained'
         : '; could not verify that publication is closed and the API stopped; journal retained'));
     }
     const restored = await checkpoint.measure('rollback_total', () => restorePrevious(s));
     if (!restored) throw Error(error + '; rollback is unverified and journal retained');
     throw Error(error);
   };
-  if (hadUnit) {
+  if (hadUnit && !held) {
     const artifact = await command(backupControl,['deploy-backup',s.backupPendingId],{inheritLock:true, timeout:600000});
     if (!artifact.ok) {
       await command(backupControl,['deploy-fail',s.backupPendingId,'backup_failed'],{inheritLock:true});

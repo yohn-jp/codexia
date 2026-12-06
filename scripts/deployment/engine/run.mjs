@@ -281,13 +281,14 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
         const verdict = phaseState('backend', fresh);
         if (verdict === 'unknown') throw new StateUnknown('backend state is unknown');
         if (verdict === 'converged' && settled === 'converged') throw new ExternalChange();
-        const priorImage = fresh.host.backend?.state === 'running' ? fresh.host.backend.writer.image : '';
+        const held = fresh.host.backend?.state === 'held' ? fresh.host.transaction?.schemaChange ?? null : null;
+        const priorImage = fresh.host.backend?.state === 'running' ? fresh.host.backend.writer.image : held ? held.priorImage : '';
         await withPrivateDirectory('codexia-certificate-', async directory => {
           const certificateFile = path.join(directory, 'certificate.json');
           fs.writeFileSync(certificateFile, JSON.stringify(admitted.certificate), { mode: 0o600, flag: 'wx' });
           await runAnsible('deploy', deployAnsibleVariables({ admitted, certificateFile, flags: input.flags, evidence: fresh.evidence,
             deployedUiEpoch: admitted.deployedUiEpoch, priorImage,
-            schemaPlan: fresh.host.database?.schemaPlan ?? null,
+            schemaPlan: fresh.host.database?.schemaPlan ?? null, heldSchemaChange: held,
             schemaChangeApproved: fresh.plan.requiredApprovals.includes('database-schema-change') }), null);
         });
         await settle('backend', fresh);

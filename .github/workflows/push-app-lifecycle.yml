@@ -147,7 +147,7 @@ jobs:
           python3 - <<'PY'
           import json, os
           keys = ['first_activation', 'same_digest_reapply', 'compatible_update', 'failed_candidate_rollback',
-                  'durable_interruption_recovery', 'database_volume_writer_quadlet_release_continuity', 'schema_change_update', 'schema_change_failure_hold',
+                  'durable_interruption_recovery', 'database_volume_writer_quadlet_release_continuity', 'schema_change_update', 'schema_change_failure_hold', 'schema_change_held_resume',
                   'backup_remote_filesystem', 'backup_host_lifecycle', 's3_restore_lifecycle', 'better_auth_activation', 'better_auth_same_digest',
                   'better_auth_compatible_update', 'better_auth_rollback', 'fixture_cleanup']
           value = {'schemaVersion': 1, 'sourceSha': os.environ['SOURCE_SHA'],

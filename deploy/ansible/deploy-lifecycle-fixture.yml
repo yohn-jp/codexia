@@ -5,7 +5,7 @@
       - ansible_facts.user_id == 'codexia'
       - codexia_service_user == 'codexia'
       - codexia_lifecycle_verification_file is string and codexia_lifecycle_verification_file is match('^/[^\r\n]+$')
-      - codexia_lifecycle_candidate_key is string and codexia_lifecycle_candidate_key in ['head', 'prior', 'failed', 'app-update', 'auth-primary', 'auth-update', 'auth-failed', 'schema-update', 'schema-failed']
+      - codexia_lifecycle_candidate_key is string and codexia_lifecycle_candidate_key in ['head', 'prior', 'failed', 'app-update', 'auth-primary', 'auth-update', 'auth-failed', 'schema-update', 'schema-failed', 'schema-resumed']
       - not ansible_check_mode
     fail_msg: Disposable lifecycle deployment requires the rootless codexia identity and verified image evidence.
 

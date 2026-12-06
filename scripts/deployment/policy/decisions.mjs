@@ -9,9 +9,9 @@ export const STATES = Object.freeze({
   H: Object.freeze(['absent', 'partial', 'ready', 'drift', 'unknown']),
   D: Object.freeze(['absent', 'pristine', 'compatible', 'incompatible', 'lost', 'unknown']),
   A: Object.freeze(['absent', 'pending', 'unprepared', 'ready', 'legacy', 'incompatible', 'recovery', 'unknown']),
-  B: Object.freeze(['absent', 'setup', 'compatible', 'incompatible', 'fault', 'unknown']),
+  B: Object.freeze(['absent', 'setup', 'compatible', 'held', 'incompatible', 'fault', 'unknown']),
   F: Object.freeze(['absent', 'compatible', 'incompatible', 'fault', 'unknown']),
-  T: Object.freeze(['none', 'resume', 'recover', 'unknown']),
+  T: Object.freeze(['none', 'resume', 'recover', 'held', 'unknown']),
 });
 const axes = Object.keys(STATES);
 const intents = ['install', 'adopt', 'update', 'maintenance', 'restore'];
@@ -36,9 +36,16 @@ export function selectRoute(state, intent, frontendAdmission, bootstrapResume = 
   'Invalid normalized deployment observation');
   const { M, H, D, A, B, F, T } = state;
   if (M !== 'ready' || T === 'unknown') return 'R0';
+  // An interrupted approved schema change keeps publication closed and the writer stopped. Its residual change is planned and
+  // approved again on the ordinary update path; every other interrupted transaction still needs protected recovery.
+  if (T === 'held') {
+    return intent === 'update' && B === 'held' && H === 'ready' && D === 'compatible' && A === 'ready' && F === 'compatible' &&
+      frontendAdmission === 'allowed' && !axes.some(key => state[key] === 'unknown') ? 'R8' : 'R0';
+  }
   if (T !== 'none') return 'R1';
   if (D === 'lost') return intent === 'restore' ? 'R2' : 'R0';
   if (axes.some(key => state[key] === 'unknown')) return 'R0';
+  if (B === 'held') return 'R0';
   if (intent === 'restore') {
     return restored && H === 'ready' && D === 'compatible' && A === 'ready' &&
       B === 'absent' && F === 'compatible' ? 'R3' : 'R0';

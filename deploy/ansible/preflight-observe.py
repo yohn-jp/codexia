@@ -468,7 +468,21 @@ def observe_transaction(state_dir):
                     ("hadUnit", "gateWasOpen", "apiLinkCreated", "gateHeldForActivation", "releasePresent")))
         require(not (not data["hadUnit"] and data["gateWasOpen"]) and
                 not (data["gateWasOpen"] and data["gateHeldForActivation"]))
-        return {"format": "codexia-deploy-transaction/v2", "phase": data["phase"], "sha256": digest(data)}
+        result = {"format": "codexia-deploy-transaction/v2", "phase": data["phase"], "sha256": digest(data)}
+        change = data.get("schemaChange")
+        if change is not None:
+            # An interrupted approved schema change: its certified prior release is the retained rollback snapshot, and the
+            # pre-change backup run is the one recorded before the DDL. Nothing here is a claim; the lifecycle re-proves it.
+            require(data["phase"] == "pending" and data["hadUnit"] and isinstance(change, dict)
+                    and re.fullmatch(r"sha256:" + RAW_HASH, change.get("from", ""))
+                    and re.fullmatch(r"sha256:" + RAW_HASH, change.get("target", ""))
+                    and re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", data.get("backupRunId", "")))
+            snapshot = private_text(state_dir / "rollback-api.container").splitlines()
+            images = [line[len("Image="):] for line in snapshot if line.startswith("Image=")]
+            require(len(images) == 1 and re.fullmatch(full_image_pattern(), images[0]))
+            result["schemaChange"] = {"from": change["from"], "target": change["target"],
+                                      "priorImage": images[0], "backupRunId": data["backupRunId"]}
+        return result
     # An orphan temporary journal or rollback snapshot is not proof of a clean slot.
     for name in ("deploy-transaction.json.tmp", "deployed-release.json.tmp",
                  "rollback-api.container", "rollback-release.json"):
@@ -787,7 +801,16 @@ def observe():
             if "Environment=CODEXIA_AUTH_MODE=setup-only" in unit.splitlines() and unit == private_text(setup_file):
                 setup_unit = unit
         backend = {"state": "unknown"}
-        if containers["codexia-api"]:
+        held_change = transaction and transaction.get("schemaChange")
+        if held_change:
+            # Held by an interrupted schema change: publication closed, the writer stopped and the prior release retained.
+            _, active = command(["systemctl", "--user", "is-active", "codexia-api.service"], (0, 3, 4))
+            info = (command(["podman", "inspect", "--format", "{{.Id}} {{.State.Running}} {{.ImageName}}",
+                             "codexia-api"])[1].split() if containers["codexia-api"] else [])
+            require(system_evidence["gateState"] == "closed" and active.strip() not in ("active", "activating", "reloading")
+                    and (not info or (len(info) == 3 and info[1] == "false")))
+            backend = {"state": "held", "priorImage": held_change["priorImage"]}
+        elif containers["codexia-api"]:
             info = command(["podman", "inspect", "--format",
                             "{{.Id}} {{.State.Running}} {{.ImageName}}", "codexia-api"])[1].split()
             require(len(info) == 3)

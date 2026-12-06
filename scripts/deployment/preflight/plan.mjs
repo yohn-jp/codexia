@@ -101,7 +101,7 @@ export function createDeploymentPlan({ observation, target, intent, window = nul
     observation.bootstrapResume !== undefined, restored);
   const { binding, state } = observation;
   const knownBlockers = ['unverified-installed-backend-publication', 'stale-backend-candidate',
-    'stale-or-conflicting-frontend-candidate', 'writer-ledger-identity-mismatch', 'recovery-plan-required',
+    'stale-or-conflicting-frontend-candidate', 'writer-ledger-identity-mismatch', 'recovery-plan-required', 'held-schema-change-mismatch',
     'unverified-fresh-installation'];
   requireCondition(Array.isArray(evidenceBlockers) && evidenceBlockers.every(reason => knownBlockers.includes(reason)) &&
     new Set(evidenceBlockers).size === evidenceBlockers.length, 'Invalid external evidence blockers');
