@@ -427,7 +427,7 @@ SQL
       for (const name of readdirSync(directory)) if (/^([a-z_]+\.sql|pgschema\.toml)$/.test(name)) files[name] = readFileSync(new URL(name, directory)).toString("base64");
       console.log(JSON.stringify(files));
     ')" || die 'Cannot read the certified prior declarations'
-    schema_mounts=(--volume "$plan_dir:/plan:Z")
+    schema_mounts=(--userns=keep-id:uid=1000,gid=1000 --volume "$plan_dir:/plan:Z")
     printf '%s' "$prior_files" | application_schema plan
     ;;
   apply-maintenance)
@@ -439,7 +439,7 @@ SQL
     fi
     plan_dir="$HOME/.local/state/codexia-deploy/schema-plan"
     [[ -d "$plan_dir/plans" && ! -L "$plan_dir" && -O "$plan_dir" ]] || die 'The approved schema plan is missing'
-    schema_mounts=(--volume "$plan_dir:/plan:ro,Z")
+    schema_mounts=(--userns=keep-id:uid=1000,gid=1000 --volume "$plan_dir:/plan:ro,Z")
     application_schema maintain "$4"
     ;;
   schema-receipt)
