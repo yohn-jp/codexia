@@ -152,9 +152,10 @@ application_schema(){
         // Read-only: whether the database still carries exactly the release of this image. The release receipt is written
         // last, so only a zero native diff against the image declarations proves that no approved DDL has been applied.
         const observed = await inspectPostgresSchema(connection);
+        let detail;
         const physical = observed.state === "converged"
-          ? await assertPostgresSchemaConverged(adminConnection()).then(() => true, () => false) : false;
-        console.log(JSON.stringify({ state: observed.state, fingerprint: observed.fingerprint ?? null, physical }));
+          ? await assertPostgresSchemaConverged(adminConnection()).then(() => true, error => { detail = String(error.message).slice(0, 300); return false; }) : false;
+        console.log(JSON.stringify({ state: observed.state, fingerprint: observed.fingerprint ?? null, physical, ...(detail ? { detail } : {}) }));
       } else if (operation === "apply") {
         // Schema initialization is a protected administrator action: the administrator creates every
         // object as the NOLOGIN owner, and the application login only receives DML afterwards.
