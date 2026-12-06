@@ -947,7 +947,7 @@ SQL
     echo 'SIGKILL test unexpectedly completed the schema transaction' >&2
     return 1
   fi
-  grep -Fq 'Approved schema maintenance failed' "$tmp/deploy-schema-real-sigkill.log"
+  grep -Fq 'Deployment transaction failed during approved schema maintenance' "$tmp/deploy-schema-real-sigkill.log"
   [[ "$(app_database_query <<<"SELECT to_regclass('public.lifecycle_schema_probe_c') IS NOT NULL")" == t ]]
   [[ "$(app_database_query <<<"SELECT to_regclass('codexia_job_history.lifecycle_history_probe_c') IS NULL")" == t ]]
   [[ "$(app_database_query <<<"SELECT obj_description('public'::regnamespace, 'pg_namespace') IS NULL")" == t ]]
