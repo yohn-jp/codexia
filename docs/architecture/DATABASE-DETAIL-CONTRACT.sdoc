@@ -108,13 +108,14 @@ TITLE: Migration・互換性・実行条件
 MID: 9c3b0a3b305318572efd232aa19dd79c
 STATEMENT: >>>
 - DDLの正本は schema/ の宣言的SQL（public、codexia_job_history、codexia_activity、codexia_speaker_state、backup/codexia_backup）だけである。番号付きmigration、適用台帳表、journal、独自のSQL列挙、独自の移行engineは持たない。差分算出・DDL生成・依存順・plan時点のDB状態照合は固定された pgschema v2.0.0 のネイティブ plan/apply（`--output-json`、`--plan`、fingerprint照合）が担い、src/schema.ts は呼び出し、advisory lock、検証用DBの隔離、承認planの照合、所有者・未管理objectの判定だけを統合する。単一トランザクションでの適用は要求しない。部分適用は許容するが、未収束状態を公開してはならず、正常状態として扱ってはならない。
-- 収束の受領印はfingerprintをpublic schemaのcommentに記録するだけで、全schemaの適用とplan差分ゼロの確認が済んだ後にだけ書く。適用を始める前に受領印を外すため、中断した状態は常に「受領印なし」の未収束として観測される。受領印の一致は物理schemaの一致を意味しない。runtimeは読取りだけで受領印を照合し、一致しなければ起動を拒否する。
+- 収束の受領印はfingerprintをpublic schemaのcommentに記録するだけで、全schemaの適用、plan差分ゼロの確認、実効権限（所有者roleとアプリケーションroleのACL）の確定が済んだ後にだけ書く。権限の確定に失敗した場合は受領印を発行せず未収束のままにする。適用を始める前に受領印を外すため、中断した状態は常に「受領印なし」の未収束として観測される。受領印の一致は物理schemaの一致を意味しない。runtimeは読取りだけで受領印を照合し、一致しなければ起動を拒否する。
 - 物理一致は管理者権限の assertPostgresSchemaConverged が、受領印の一致、全schemaのpgschema plan差分ゼロ、無効indexの不在で証明する。受領印が一致していても、未管理object、列・制約・indexの差異、削除されたobjectはdriftとして停止し、自動修復も採用もしない。
-- plan・検証は対象DBとは別の使い捨てDB（`codexia_plan_*`）で行う。対象DBへ一時schemaを作らない。使い捨てDBは実行ごとに作成・破棄し、異常終了で残ったものは次回実行が掃除する。CREATEDB権限は管理者だけが持つ。
+- plan・検証は対象DBとは別の使い捨てDB（`codexia_plan_*`）で行う。対象DBへ一時schemaを作らない。使い捨てDBは実行ごとに作成し、その実行が作ったものだけを破棄する。DB名は所有・生成・用途の証拠ではないため、既存の同名prefixのDBや異常終了で残ったDBを自動で削除せず、運用者の判断に委ねる。CREATEDB権限は管理者だけが持つ。
 - 初期化は、未収束かつ作品データを持たない状態だけを同一リリースとして再開できる。空のDB（拡張・event trigger・他schema・未管理objectなし）または同一fingerprintで中断した状態で、各schemaをネイティブplanで適用し、収束後に受領印を書く。別リリース、作品データのある未収束、未知objectを含む状態は無変更で拒否する。同時実行はadvisory lockで直列化され、適用は1回だけ行われる。
+- 未管理objectを含むDBの初期化拒否は、他のschemaを作る前に行い、拒否時に物理状態を変えない。backup/codexia_backup は、関係を1つも持たない管理者所有namespaceだけを初期化（またはその中断再実行）として扱う。journalのtableが既にある稼働状態でtableが欠損している場合は、createで再作成せず無変更で停止し、state singletonも黙って再作成しない。
 - 保守（既存DBのschema更新）は明示的な承認済みplanだけで行う。`planPostgresSchemaChange` が対象DBの現状と対象版の差を使い捨てDBで計算し、`{format, from, target, steps}` と SHA-256 のdigestを返す。適用側は同じdigestの承認をそのまま要求し、承認後にplanが変わった場合（stepの増減、対象版・前版の不一致）は再承認を求める。承認できるstepはtable、table.index、table.constraint、table.trigger、function のcreateだけで、drop・alter・rewrite・directive付き・権限stepは拒否する。データ保全、writer停止、公開gate閉鎖、事前backup、承認のbindingは既存のDeployment Engineが所有し、schema libraryは承認digestの検証と適用だけを担う。
 - 管理者は NOLOGIN 所有者を `PGOPTIONS=-c role=<owner>` のセッションroleとして使い、pgschemaが作成するobjectの所有者を所有者roleに保つ。所有者が単一であることは適用前に確認し、他roleが所有するobjectは検査できないため拒否する。ACLはpgschema管理外で privileges/application-privileges.sql が収束させる。backup/codexia_backup は同じネイティブplan/applyで収束し、宣言SQL内のGRANTはpgschemaが管理する。
-- 通常起動と通常のcompatible updateはschema変更を暗黙適用しない。受領印が対象版と異なる場合は更新を拒否し、上記の承認済み保守経路だけが変更できる。この経路は plan-maintenance（読取りのみ）と apply-maintenance（承認digest必須、API writer不在を要求）として protected な Ansible 操作に公開する。
+- 通常起動と通常のcompatible updateはschema変更を暗黙適用しない。受領印が対象版と異なる場合は更新を拒否し、上記の承認済み保守経路だけが変更できる。この経路は plan-maintenance（読取りのみ）と apply-maintenance（承認digest必須、API writerが稼働していないことを要求）として protected な Ansible 操作に公開する。
 - Better Authのcodexia_authは公式Better Auth migrationとCodexia revocation migrationが対象で、pgschemaの管理対象外。packages/api/src/auth-schema.ts はcatalog fingerprintを照合する。packages/api/src/migrate-auth.ts の適用は明示 --apply と専用role/schema identityを必要とする。
 - frontend/backendのAPI epochとpersistence formatは deploy/frontend-compatibility.json、deploy/update-compatibility.json と [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, Update flow] に従う。SQLの追加だけを互換宣言にしない。
 <<<

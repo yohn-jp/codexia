@@ -215,7 +215,12 @@ test('an unmanaged database is neither initialized nor adopted', async t => {
   await pool.query('DROP SCHEMA unmanaged');
   // An unmanaged table in a managed schema is a destructive plan, not a rerun of an initialization.
   await asOwner(pool, owner, 'CREATE TABLE public.foreign_table (id uuid PRIMARY KEY)');
+  const physical = async () =>
+    (await pool.query("SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg\\_%' AND nspname <> 'information_schema' ORDER BY 1"))
+      .rows;
+  const before = await physical();
   await assert.rejects(initializeFreshPostgresSchema(url, { ownerRole: owner }), /outside the additive policy: drop/);
+  assert.deepEqual(await physical(), before, 'a refusal creates no namespace');
   assert.equal(await binding(pool), 'standard public schema');
   assert.equal((await pool.query("SELECT to_regclass('public.foreign_table') IS NOT NULL AS present")).rows[0].present, true);
   await pool.query('DROP TABLE public.foreign_table');
@@ -254,15 +259,15 @@ test('concurrent initialization is serialized and applies exactly once', async t
   assert.equal(await assertPostgresSchemaConverged(url), await packagedSchemaFingerprint());
 });
 
-test('a leftover scratch planning database is swept and never reaches the target', async t => {
+test('an unknown database that merely shares the scratch prefix is never deleted', async t => {
   const { url, owner } = await fixture(t);
   const target = new URL(url).pathname.slice(1);
   const { createHash } = await import('node:crypto');
-  const leftover = `codexia_plan_${createHash('sha256').update(target).digest('hex').slice(0, 12)}_leftover`;
-  await admin.query(`CREATE DATABASE ${leftover}`);
-  t.after(() => admin.query(`DROP DATABASE IF EXISTS ${leftover}`));
+  const unknown = `codexia_plan_${createHash('sha256').update(target).digest('hex').slice(0, 12)}_unknown`;
+  await admin.query(`CREATE DATABASE ${unknown}`);
+  t.after(() => admin.query(`DROP DATABASE IF EXISTS ${unknown}`));
   await initializeFreshPostgresSchema(url, { ownerRole: owner });
-  assert.deepEqual((await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', [leftover])).rows, []);
+  assert.equal((await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', [unknown])).rowCount, 1);
 });
 
 test('pgschema refuses to apply a plan after the database changed', async t => {
@@ -339,4 +344,30 @@ test('the operational backup schema converges natively, keeps its singleton and 
   );
   await pool.query('ALTER TABLE codexia_backup.runs ADD COLUMN rogue integer');
   await assert.rejects(convergeBackupSchema(url), /outside the additive policy/);
+});
+
+test('existing backup state that lost a table is refused unchanged, while an interrupted initialization resumes', async t => {
+  const { url, pool } = await fixture(t);
+  await convergeBackupSchema(url);
+  await pool.query('DROP TABLE codexia_backup.credentials CASCADE');
+  await assert.rejects(convergeBackupSchema(url), /lost objects of codexia_backup/);
+  assert.equal((await pool.query("SELECT to_regclass('codexia_backup.credentials') AS t")).rows[0].t, null);
+  // The singleton is not silently recreated either.
+  await pool.query('DELETE FROM codexia_backup.state');
+  await assert.rejects(convergeBackupSchema(url), /lost objects|singleton/);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM codexia_backup.state')).rows[0].n, 0);
+
+  // Interrupted before any table existed: an empty administrator-owned namespace is an initialization to resume.
+  await pool.query('DROP SCHEMA codexia_backup CASCADE');
+  await pool.query('CREATE SCHEMA codexia_backup');
+  await convergeBackupSchema(url);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM codexia_backup.state')).rows[0].n, 1);
+});
+
+test('the convergence receipt is not issued while privileges are unsettled', async t => {
+  const { url, pool, owner } = await fixture(t);
+  await assert.rejects(initializeFreshPostgresSchema(url, { ownerRole: owner, applicationRole: 'codexia_missing_role' }));
+  assert.equal(await binding(pool), 'standard public schema');
+  assert.equal((await inspectPostgresSchema(url)).state, 'unconverged');
+  await assert.rejects(verifyPostgresSchema(url));
 });

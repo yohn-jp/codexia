@@ -132,7 +132,7 @@ application_schema(){
         if (approvalDigest(approval) !== fingerprint) throw new Error("Approved maintenance plan digest does not match");
         if (approval.target !== identity.migrationFingerprint) throw new Error("Packaged image and approved release differ");
         const administrator = adminConnection();
-        const applied = await convergeApplication(administrator, { ownerRole: "codexia_owner", approval });
+        const applied = await convergeApplication(administrator, { ownerRole: "codexia_owner", applicationRole: "codexia", approval });
         await reconcilePostgresPrivileges(administrator, { ownerRole: "codexia_owner", applicationRole: "codexia" });
         console.log(applied.length ? "MAINTAINED_SCHEMA" : "VERIFIED_EXACT_SCHEMA");
       } else if (operation === "apply") {
@@ -141,7 +141,7 @@ application_schema(){
         const adminPassword = readFileSync("/run/secrets/admin-password", "utf8").trim();
         if (!/^[a-fA-F0-9]{64}$/.test(adminPassword)) throw new Error("Database administrator secret is invalid");
         const administrator = `postgres://codexia_admin:${adminPassword}@codexia-db:5432/codexia`;
-        const applied = await initializeFreshPostgresSchema(administrator, { ownerRole: "codexia_owner" });
+        const applied = await initializeFreshPostgresSchema(administrator, { ownerRole: "codexia_owner", applicationRole: "codexia" });
         await reconcilePostgresPrivileges(administrator, { ownerRole: "codexia_owner", applicationRole: "codexia" });
         console.log(applied.length ? "INITIALIZED_FRESH_SCHEMA" : "VERIFIED_EXACT_SCHEMA");
       } else {
@@ -400,7 +400,11 @@ SQL
   apply-maintenance)
     # The Deployment Engine owns approval, writer stop, closed publication gate and the pre-change backup;
     # this operation only refuses to run unless no API writer is present, then applies exactly the approved plan.
-    "$HOME/.local/bin/codexia-require-clean-api-target"
+    # The initial-installation guard does not apply to an installed deployment, whose release and rollback
+    # records must stay intact. Maintenance only needs proof that no API writer is running.
+    if [[ "$(podman container inspect --format '{{.State.Running}}' codexia-api 2>/dev/null || true)" == true ]]; then
+      die 'Schema maintenance requires the API writer to be stopped'
+    fi
     application_schema maintain "$4"
     ;;
   verify-bootstrap-resume)

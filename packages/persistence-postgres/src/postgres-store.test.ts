@@ -76,8 +76,8 @@ function saveCommand(
 }
 
 before(async () => {
-  await initializeFreshPostgresSchema(connectionString);
-  assert.deepEqual(await initializeFreshPostgresSchema(connectionString), []);
+  // Ordinary persistence tests need a converged database; initialization and its repetition are proved by the dedicated tests.
+  if ((await inspectPostgresSchema(connectionString)).state !== 'converged') await initializeFreshPostgresSchema(connectionString);
 });
 
 after(async () => {

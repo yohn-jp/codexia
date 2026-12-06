@@ -57,6 +57,8 @@ END $$;`;
 
 export interface SchemaRoleOptions {
   readonly ownerRole?: string;
+  /** When set, its privileges are reconciled before the convergence receipt is written. */
+  readonly applicationRole?: string;
 }
 
 /** A reviewed set of create steps. `from` is the release binding observed when it was planned (null: unconverged). */
@@ -228,7 +230,8 @@ async function observeDatabase(client: PoolClient): Promise<string> {
 
 /**
  * pgschema validates the desired state in a database of its own. A disposable database keeps planning from
- * writing a temporary schema into the target; a crashed run leaves only a disposable database, swept by the next run.
+ * writing a temporary schema into the target. Only the database this run created is dropped; a crashed run may leave one
+ * behind, which is left for the operator and never deleted automatically.
  */
 async function withScratchDatabase<T>(
   client: PoolClient,
@@ -236,10 +239,8 @@ async function withScratchDatabase<T>(
   owner: string | undefined,
   work: (scratch: string) => Promise<T>,
 ): Promise<T> {
-  // Runs against one target are serialized by the schema lock, so only that target's own leftovers are swept.
+  // A database name is never evidence of ownership: nothing that already exists is touched, only this run's own scratch database is removed.
   const prefix = 'codexia_plan_' + createHash('sha256').update(database).digest('hex').slice(0, 12) + '_';
-  const stale = await client.query<{ datname: string }>('SELECT datname FROM pg_database WHERE starts_with(datname, $1)', [prefix]);
-  for (const { datname } of stale.rows) await client.query('DROP DATABASE IF EXISTS ' + quoteIdentifier(datname)).catch(() => undefined);
   const scratch = prefix + randomUUID().replaceAll('-', '');
   await client.query('CREATE DATABASE ' + scratch + ' TEMPLATE template0' + (owner ? ' OWNER ' + requireRoleName(owner) : ''));
   try {
@@ -455,11 +456,15 @@ export async function convergeApplication(
       if (initialization) {
         await requireNoForeignObjects(client);
         await requireNoApplicationData(client);
-        await createManagedSchemas(client, owner);
       }
       const database = await observeDatabase(client);
       return await withScratchDatabase(client, database, owner, async scratch => {
         const planner: Planner = { client, database, scratch, directory, ...(owner ? { owner } : {}) };
+        if (initialization) {
+          // Unmanaged content of public is refused before any other namespace is created, so a refusal changes nothing.
+          requireApprovableSteps(stepsOf(await planAll(planner, ['public'], temporary)));
+          await createManagedSchemas(client, owner);
+        }
         if (converged && !approval) {
           await requireZeroDiff(planner, temporary);
           return [];
@@ -475,6 +480,8 @@ export async function convergeApplication(
         // Native apply refuses a plan whose database fingerprint changed after planning.
         for (const plan of changing) await pgschemaCommand(planner, 'apply', plan.schema, plan.file);
         await requireZeroDiff(planner, temporary);
+        // The receipt is the last write: it is only issued once the effective privileges are settled as well.
+        if (owner && options.applicationRole) await applyPrivileges(client, owner, options.applicationRole);
         await setBinding(client, owner, target);
         return changing.map(plan => plan.schema);
       });
@@ -656,9 +663,16 @@ export async function convergeBackupSchema(config: PoolConfig | string, director
           throw error;
         }
       }
+      // Only a namespace without any relation is an initialization (or its interrupted rerun). Once the journal has
+      // tables it is operating state: a lost table is data loss to stop on, never a create step to apply.
+      const initializing =
+        (await client.query("SELECT 1 FROM pg_class WHERE relnamespace = to_regnamespace('codexia_backup') LIMIT 1")).rowCount === 0;
       await withScratchDatabase(client, database, undefined, async scratch => {
         const planner: Planner = { client, database, scratch, directory };
         const plan = await planSchema(planner, 'codexia_backup', temporary);
+        if (!initializing && plan.steps.some(step => step.type === 'table')) {
+          throw new Error('Existing backup state lost objects of codexia_backup; stopped without change');
+        }
         // The operational journal's grants converge with its tables; the application schemas' ACLs are separate.
         requireApprovableSteps(plan.steps, ['privilege', 'column_privilege']);
         if (plan.steps.length > 0) await pgschemaCommand(planner, 'apply', 'codexia_backup', plan.file);
@@ -666,7 +680,7 @@ export async function convergeBackupSchema(config: PoolConfig | string, director
           throw new Error('Physical schema drift detected in codexia_backup');
         }
       });
-      await client.query('INSERT INTO codexia_backup.state DEFAULT VALUES ON CONFLICT DO NOTHING');
+      if (initializing) await client.query('INSERT INTO codexia_backup.state DEFAULT VALUES ON CONFLICT DO NOTHING');
       const state = await client.query('SELECT singleton FROM codexia_backup.state WHERE singleton');
       if (state.rowCount !== 1) throw new Error('Backup state singleton is missing');
     } finally {
@@ -676,6 +690,22 @@ export async function convergeBackupSchema(config: PoolConfig | string, director
   } finally {
     await rm(temporary, { recursive: true, force: true });
     await pool.end();
+  }
+}
+
+async function applyPrivileges(client: PoolClient, ownerRole: string, applicationRole: string): Promise<void> {
+  const script = await readFile(privilegeScript, 'utf8');
+  await client.query('BEGIN');
+  try {
+    await client.query("SELECT set_config('codexia.owner_role', $1, true), set_config('codexia.application_role', $2, true)", [
+      requireRoleName(ownerRole),
+      requireRoleName(applicationRole),
+    ]);
+    await client.query(script);
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
   }
 }
 
