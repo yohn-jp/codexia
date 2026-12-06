@@ -55,7 +55,7 @@ STATEMENT: >>>
 | API 内部処理、Core read model、許可済み module のコード追加 | **許可** | Full digest、同一 API epoch、schema fingerprint、persistence format、auth schema 互換 |
 | 稼働中と同一 digest の再適用 | **安全な no-op** | image identity・release record・readiness を検証し、無条件の再起動を行わない |
 | 静的 UI のみの変更 | **別の Frontend lane** | 稼働 API epoch と Access / route の preflight を確認 |
-| PostgreSQL の物理 schema 差分（宣言的DDLとrelease binding） | **禁止** | 停止・バックアップ・隔離検証・承認済みplanの加算的schema更新（plan-maintenance／apply-maintenance、承認digest必須）・データ復旧の独立承認 |
+| PostgreSQL の物理 schema 差分（宣言的DDLとrelease binding） | **別承認の通常更新** | Preflight が pgschema の native JSON plan を保存し、その digest を Deployment plan と承認に束縛する。承認後に host lock・再観測・公開ゲート閉鎖・writer 停止・更新前バックアップを経て、承認済み plan をそのまま適用する。破壊的ステップと prior release が証明した構造の欠落は計画に含めず拒否する |
 | Better Auth の認証 schema 差分 | **通常更新では禁止** | 期待する catalog との読取検査が合致しなければ更新しない |
 | API epoch / persistence format の変更 | **禁止** | 無変更停止。必要な非互換移行は別途仕様・承認が必要。初回導入用の [LINK: DOC-ARCHITECTURE-API-CONTRACT-操作の追加変更廃止, API 契約是正] は既存稼働環境の更新許可ではない |
 | 再構築可能な cache/model データ | **条件付き** | 派生データとして再作成可能で、Core 執筆の妨げにならないこと |
@@ -80,7 +80,7 @@ STATEMENT: >>>
 
 移行後の writer quiesce は製品公開ゲートの listener/転送 service の閉鎖と API コンテナーの停止を確認する。基盤 Tunnel は管理接続のため稼働を維持する。バックアップは host lock を保持した状態で PostgreSQL と history を対象に作成し、age 暗号化後の checksum と manifest を確認する。失敗したら候補を起動しない。
 
-以前の Quadlet を戻すだけで **DB が元の内容に復元されたと判断しない**。通常更新は DB schema 変更を行わない設計であり、新版が行う書込みについても永続化契約に従う。schema/format の maintenance は暗号化バックアップ、隔離 restore drill、旧 writer 停止中の加算的 schema 更新、実データの確認を伴う独立作業である。
+以前の Quadlet を戻すだけで **DB が元の内容に復元されたと判断しない**。承認済み schema 変更を適用した後に失敗した場合は、公開を閉じ API を停止したまま journal を保持し、旧 image を変更後の DB で再起動しない。復旧は再計画・再承認による収束、または明示的な restore で行う。global transaction と Cutover は持たない。API epoch・persistence format の変更と Better Auth の schema 差分は引き続き通常更新の対象外である。
 
 runner や SSH が途中で消えた場合は、`~/.local/state/codexia-deploy` の durable transaction intent / release record / 実稼働 digest を再観測する。推測で新たな更新を開始しない。旧版 health と identity を確認できない間は製品公開ゲートを閉鎖し、管理接続は維持して明示的な復旧判断を待つ。
 <<<
