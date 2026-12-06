@@ -6,6 +6,7 @@ export {
   migratePostgresAdditiveSchema,
   migratePostgresDatabase,
   packagedSchemaFingerprint,
+  assertPostgresSchemaConverged,
   reconcilePostgresPrivileges,
   verifyPostgresSchema,
 } from './schema.js';

@@ -38,6 +38,6 @@ test('certified additive schema convergence preserves existing data and rejects 
   await pool.query("INSERT INTO maintenance_probe VALUES ('preserved')");
   assert.deepEqual(await convergeApplication(url.toString(), {}, target, target, directory), []);
   await writeFile(source, original);
-  await assert.rejects(convergeApplication(url.toString(), {}, target, prior, directory), /outside the atomic additive policy/);
+  await assert.rejects(convergeApplication(url.toString(), {}, target, prior, directory), /outside the additive policy/);
   assert.deepEqual((await pool.query('SELECT * FROM maintenance_probe')).rows, [{ value: 'preserved' }]);
 });

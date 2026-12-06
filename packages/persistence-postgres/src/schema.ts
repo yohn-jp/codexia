@@ -1,5 +1,4 @@
 import { execFile } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
 import { readFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -16,7 +15,27 @@ const fingerprintPattern = /^sha256:[a-f0-9]{64}$/u;
 const lock = "SELECT pg_advisory_lock(hashtext('codexia.persistence.schema'))";
 const unlock = "SELECT pg_advisory_unlock(hashtext('codexia.persistence.schema'))";
 const run = promisify(execFile);
-const bindingPrefix = 'codexia-schema:';
+const boundPrefix = 'codexia-schema:';
+const initializingPrefix = 'codexia-schema-init:';
+const backupRoles = `DO $$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'codexia_backup_api') THEN
+    CREATE ROLE codexia_backup_api NOLOGIN;
+  END IF;
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'codexia_backup_executor') THEN
+    CREATE ROLE codexia_backup_executor NOLOGIN;
+  END IF;
+  IF EXISTS (
+    SELECT FROM pg_roles
+    WHERE rolname IN ('codexia_backup_api', 'codexia_backup_executor')
+      AND (rolcanlogin OR rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls)
+  ) OR EXISTS (
+    SELECT FROM pg_auth_members
+    WHERE member IN ('codexia_backup_api'::regrole, 'codexia_backup_executor'::regrole)
+  ) THEN
+    RAISE EXCEPTION 'Backup roles must be unprivileged and independent';
+  END IF;
+END $$;`;
 
 export interface SchemaRoleOptions {
   readonly ownerRole?: string;
@@ -35,18 +54,23 @@ function poolFor(config: PoolConfig | string): Pool {
   return new Pool(typeof config === 'string' ? { connectionString: config } : config);
 }
 
-async function readBinding(client: PoolClient): Promise<string | null> {
+type Binding = { state: 'unbound' | 'initializing' | 'bound'; fingerprint?: string };
+
+async function readBinding(client: PoolClient): Promise<Binding> {
   const result = await client.query<{ binding: string | null }>(
     "SELECT obj_description('public'::regnamespace, 'pg_namespace') AS binding",
   );
   const binding = result.rows[0]?.binding;
-  if (binding == null || binding === 'standard public schema') return null;
-  if (!binding.startsWith(bindingPrefix) || !fingerprintPattern.test(binding.slice(bindingPrefix.length))) {
-    throw new Error('Unrecognized PostgreSQL schema release binding');
+  if (binding == null || binding === 'standard public schema') return { state: 'unbound' };
+  for (const [state, prefix] of [['bound', boundPrefix], ['initializing', initializingPrefix]] as const) {
+    if (binding.startsWith(prefix) && fingerprintPattern.test(binding.slice(prefix.length))) {
+      return { state, fingerprint: binding.slice(prefix.length) };
+    }
   }
-  return binding.slice(bindingPrefix.length);
+  throw new Error('Unrecognized PostgreSQL schema release binding');
 }
 
+/** An unbound database must contain nothing except what the declarative sources then create. */
 async function requirePristine(client: PoolClient): Promise<void> {
   const namespace = await client.query<{ valid: boolean }>("SELECT current_schema() = 'public' AS valid");
   if (!namespace.rows[0]?.valid) throw new Error('Fresh initialization requires the public schema');
@@ -72,16 +96,6 @@ async function requirePristine(client: PoolClient): Promise<void> {
   if (untracked.rows[0]?.present !== false) throw new Error('Fresh initialization refuses untracked database objects');
 }
 
-async function inspectFresh(client: PoolClient, fingerprint: string): Promise<boolean> {
-  const binding = await readBinding(client);
-  if (binding !== null) {
-    if (binding !== fingerprint) throw new Error('Installed schema differs from certified target');
-    return false;
-  }
-  await requirePristine(client);
-  return true;
-}
-
 export async function inspectFreshPostgresSchema(config: PoolConfig | string): Promise<{ pristine: boolean; fingerprint: string }> {
   const fingerprint = await packagedSchemaFingerprint();
   const pool = poolFor(config);
@@ -90,9 +104,15 @@ export async function inspectFreshPostgresSchema(config: PoolConfig | string): P
     try {
       await client.query('BEGIN READ ONLY');
       await client.query("SELECT pg_advisory_xact_lock(hashtext('codexia.persistence.schema'))");
-      const pristine = await inspectFresh(client, fingerprint);
+      const binding = await readBinding(client);
+      if (binding.state !== 'unbound') {
+        if (binding.fingerprint !== fingerprint) throw new Error('Installed schema differs from certified target');
+        await client.query('COMMIT');
+        return { pristine: false, fingerprint };
+      }
+      await requirePristine(client);
       await client.query('COMMIT');
-      return { pristine, fingerprint };
+      return { pristine: true, fingerprint };
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);
       throw error;
@@ -100,70 +120,100 @@ export async function inspectFreshPostgresSchema(config: PoolConfig | string): P
   } finally { await pool.end(); }
 }
 
-/** Release binding, not a migration history. Read-only, including for the runtime role. */
+/** Runtime-readable release binding. Physical equality is proven by `assertPostgresSchemaConverged`. */
 export async function verifyPostgresSchema(config: PoolConfig | string): Promise<string> {
   const fingerprint = await packagedSchemaFingerprint();
   const pool = poolFor(config);
   try {
     const client = await pool.connect();
     try {
-      if (await readBinding(client) !== fingerprint) throw new Error('Installed schema differs from certified target');
+      const binding = await readBinding(client);
+      if (binding.state !== 'bound' || binding.fingerprint !== fingerprint) throw new Error('Installed schema differs from certified target');
       return fingerprint;
     } finally { client.release(); }
   } finally { await pool.end(); }
 }
 
-interface PlanStep { sql: string; type?: string; operation?: string; directive?: unknown }
-interface SchemaPlan { source_fingerprint?: { hash?: string }; groups?: { steps?: PlanStep[] }[] }
+interface PlanStep { type?: string; operation?: string; directive?: unknown }
+interface SchemaPlan { source_fingerprint?: { hash?: string }; groups?: null | { steps?: PlanStep[] }[] }
+interface Planner { client: PoolClient; database: string; directory: string; owner?: string }
 
-function requireAdditivePlan(plan: SchemaPlan, backup: boolean): string[] {
-  if (!/^[a-f0-9]{64}$/u.test(plan.source_fingerprint?.hash ?? '') || !Array.isArray(plan.groups)) {
-    throw new Error('Invalid pgschema plan');
-  }
-  const ddl: string[] = [];
-  for (const group of plan.groups) {
-    if (!Array.isArray(group.steps)) throw new Error('Invalid pgschema execution group');
-    for (const step of group.steps) {
-      // Fail closed for rewrites, destructive operations, unknown metadata,
-      // transaction-external operations, and ACL changes outside the backup owner.
-      if (step.directive || step.operation !== 'create' || typeof step.sql !== 'string' ||
-          !(/^(?:CREATE (?:TABLE|(?:UNIQUE )?INDEX|(?:OR REPLACE )?FUNCTION|(?:OR REPLACE )?TRIGGER|SEQUENCE|TYPE|VIEW)\b|ALTER TABLE\s+.+?\s+ADD (?:COLUMN|CONSTRAINT)\b)/isu.test(step.sql) ||
-            (backup && ['privilege', 'column_privilege'].includes(step.type ?? '') && /^GRANT\s/u.test(step.sql))) ||
-          /\bCONCURRENTLY\b/u.test(step.sql)) {
-        throw new Error('pgschema plan contains an operation outside the atomic additive policy: ' + (step.type ?? 'unknown'));
-      }
-      ddl.push(step.sql);
-    }
-  }
-  return ddl;
-}
-
-async function planSchema(client: PoolClient, target: string, scratch: string, schema: string, directory: string): Promise<string[]> {
+/** pgschema owns diffing, DDL generation, ordering, transactions and the plan/state fingerprint. */
+async function pgschemaCommand(planner: Planner, command: 'plan' | 'apply', schema: string, plan: string): Promise<void> {
   // pg exposes resolved connection parameters on the connected client.
   // Credentials travel only in the child environment, never process arguments.
-  const connection = client as PoolClient & { host: string; port: number; user: string; password?: string; ssl?: unknown };
+  const connection = planner.client as PoolClient & { host: string; port: number; user: string; password?: string; ssl?: unknown };
   if (!connection.host || !connection.user || !Number.isInteger(connection.port)) throw new Error('Invalid planner connection');
+  if (connection.ssl) throw new Error('pgschema requires the protected local non-TLS database connection');
+  const endpoint = ['--host', connection.host, '--port', String(connection.port), '--user', connection.user,
+    '--db', planner.database, '--sslmode', 'disable', '--no-color'];
+  // The desired state is validated in a temporary schema of the target database itself.
+  const scratch = ['--plan-host', connection.host, '--plan-port', String(connection.port), '--plan-user', connection.user,
+    '--plan-db', planner.database, '--plan-sslmode', 'disable'];
+  const args = command === 'plan'
+    ? ['plan', ...endpoint, ...scratch, '--schema', schema, '--file', path.join(planner.directory, schema + '.sql'), '--output-json', plan]
+    : ['apply', ...endpoint, '--schema', schema, '--plan', plan, '--auto-approve', '--lock-timeout', '30s'];
+  const env = { ...process.env, PGPASSWORD: connection.password ?? '', PGSCHEMA_PLAN_PASSWORD: connection.password ?? '',
+    PGOPTIONS: planner.owner ? '-c role=' + requireRoleName(planner.owner) : '' };
+  try {
+    await run(pgschema, args, { cwd: planner.directory, env, timeout: 300_000, maxBuffer: 4 * 1024 * 1024 });
+  } catch (error) {
+    const detail = String((error as { stderr?: unknown }).stderr ?? '').trim().split('\n').at(-1) ?? '';
+    throw new Error('pgschema ' + command + ' failed for ' + schema + (detail ? ': ' + detail.slice(0, 300) : ''));
+  }
+}
+
+/** Plan one schema. Additive mode refuses every non-create operation, including drops of unmanaged objects. */
+async function planSchema(planner: Planner, schema: string, temporary: string, additive: boolean): Promise<string | null> {
+  const file = path.join(temporary, schema + '.json');
+  await pgschemaCommand(planner, 'plan', schema, file);
+  const plan = JSON.parse(await readFile(file, 'utf8')) as SchemaPlan;
+  if (!/^[a-f0-9]{64}$/u.test(plan.source_fingerprint?.hash ?? '') || !(plan.groups === null || Array.isArray(plan.groups))) throw new Error('Invalid pgschema plan');
+  const steps = (plan.groups ?? []).flatMap(group => group.steps ?? []);
+  const unsafe = steps.find(step => step.directive || step.operation !== 'create');
+  if (additive && unsafe) {
+    throw new Error('pgschema plan contains an operation outside the additive policy: ' + (unsafe.type ?? 'unknown'));
+  }
+  return steps.length === 0 ? null : file;
+}
+
+async function observeDatabase(client: PoolClient): Promise<string> {
+  const database = (await client.query<{ name: string }>('SELECT current_database() AS name')).rows[0]?.name;
+  if (!database) throw new Error('Cannot observe PostgreSQL target database');
+  return database;
+}
+
+async function applyPlans(planner: Planner, schemas: readonly string[], additive: boolean): Promise<string[]> {
   const temporary = await mkdtemp(path.join(tmpdir(), 'codexia-schema-'));
   try {
-    const output = path.join(temporary, 'plan.json');
-    const endpoint = ['--host', connection.host, '--port', String(connection.port), '--user', connection.user];
-    const planEndpoint = ['--plan-host', connection.host, '--plan-port', String(connection.port), '--plan-user', connection.user];
-    if (connection.ssl) throw new Error('pgschema planning requires the protected local non-TLS database connection');
-    const sslmode = 'disable';
-    const env = {
-      ...process.env,
-      PGPASSWORD: connection.password ?? '',
-      PGSCHEMA_PLAN_PASSWORD: connection.password ?? '',
-    };
-    await run(pgschema, ['plan', ...endpoint, '--db', target, '--sslmode', sslmode,
-      '--schema', schema, '--file', path.join(directory, schema + '.sql'),
-      ...planEndpoint, '--plan-db', scratch, '--plan-sslmode', sslmode, '--output-json', output], {
-      cwd: directory, env, timeout: 120_000, maxBuffer: 4 * 1024 * 1024,
-    }).catch(() => { throw new Error('pgschema failed to generate the declarative schema plan'); });
-    return requireAdditivePlan(JSON.parse(await readFile(output, 'utf8')) as SchemaPlan, schema === 'codexia_backup');
+    const plans: [string, string][] = [];
+    for (const schema of schemas) {
+      const file = await planSchema(planner, schema, temporary, additive);
+      if (file) plans.push([schema, file]);
+    }
+    // Native apply refuses a plan whose database fingerprint changed after planning.
+    for (const [schema, file] of plans) await pgschemaCommand(planner, 'apply', schema, file);
+    return plans.map(([schema]) => schema);
   } finally { await rm(temporary, { recursive: true, force: true }); }
 }
 
+async function setBinding(client: PoolClient, owner: string | undefined, binding: string): Promise<void> {
+  await client.query('BEGIN');
+  try {
+    if (owner) await client.query('SET LOCAL ROLE ' + requireRoleName(owner));
+    await client.query("COMMENT ON SCHEMA public IS '" + binding + "'");
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  }
+}
+
+/**
+ * Converge the four application schemas. Fresh initialization requires a pristine
+ * database, records its start, and may be resumed after an interrupted run; the
+ * release binding is written only after every schema has converged.
+ */
 export async function convergeApplication(config: PoolConfig | string, options: SchemaRoleOptions,
   expectedPrior?: string, expectedTarget?: string, directory = schemaDirectory): Promise<readonly string[]> {
   const fingerprint = await packagedSchemaFingerprint(directory);
@@ -175,62 +225,68 @@ export async function convergeApplication(config: PoolConfig | string, options: 
     const client = await pool.connect();
     try {
       await client.query(lock);
-      const installed = await readBinding(client);
-      const fresh = installed === null;
-      if (expectedPrior === undefined) {
-        if (!await inspectFresh(client, fingerprint)) return [];
-      } else {
-        if (fresh || (installed !== expectedPrior && installed !== fingerprint)) {
+      const binding = await readBinding(client);
+      const maintenance = expectedPrior !== undefined;
+      if (maintenance) {
+        if (binding.state !== 'bound' || (binding.fingerprint !== expectedPrior && binding.fingerprint !== fingerprint)) {
           throw new Error('Installed schema differs from certified prior state');
         }
-        if (installed === fingerprint) return [];
-      }
-      const database = (await client.query<{ name: string }>('SELECT current_database() AS name')).rows[0]?.name;
-      if (!database) throw new Error('Cannot observe PostgreSQL target database');
-      const scratch = 'codexia_schema_plan_' + randomUUID().replaceAll('-', '');
-      await client.query('CREATE DATABASE ' + quoteIdentifier(scratch) + ' TEMPLATE template0');
-      try {
-        await client.query('REVOKE CONNECT ON DATABASE ' + quoteIdentifier(scratch) + ' FROM PUBLIC');
-        // The source of a fresh plan is an empty isolated DB with the same
-        // namespaces. The target is pristine, checked under the advisory lock.
-        if (fresh) {
-          const connection = client as PoolClient & { host: string; port: number; user: string; password?: string; ssl?: PoolConfig['ssl'] };
-          const scratchPool = new Pool({ host: connection.host, port: connection.port, user: connection.user,
-            password: connection.password, ssl: connection.ssl, database: scratch });
-          try {
-            for (const schema of applicationSchemas.slice(1)) await scratchPool.query('CREATE SCHEMA ' + quoteIdentifier(schema));
-          } finally { await scratchPool.end(); }
-        }
-        const plans = [];
-        for (const schema of applicationSchemas) {
-          plans.push({ schema, statements: await planSchema(client, fresh ? scratch : database, scratch, schema, directory) });
-        }
+        if (binding.fingerprint === fingerprint) return [];
+      } else if (binding.state === 'bound') {
+        if (binding.fingerprint !== fingerprint) throw new Error('Installed schema differs from certified target');
+        return [];
+      } else if (binding.state === 'initializing') {
+        if (binding.fingerprint !== fingerprint) throw new Error('Interrupted initialization differs from certified target');
+      } else {
+        await requirePristine(client);
         await client.query('BEGIN');
         try {
           if (options.ownerRole) await client.query('SET LOCAL ROLE ' + requireRoleName(options.ownerRole));
-          if (fresh) {
-            for (const schema of applicationSchemas.slice(1)) await client.query('CREATE SCHEMA ' + quoteIdentifier(schema));
-          }
-          for (const { schema, statements } of plans) {
-            await client.query('SET LOCAL search_path TO ' + quoteIdentifier(schema) + ', pg_catalog');
-            for (const statement of statements) await client.query(statement);
-          }
-          await client.query('RESET ROLE');
-          // The exact desired state and its release binding become visible in
-          // the same transaction. The binding is protected by schema ownership.
-          await client.query("COMMENT ON SCHEMA public IS '" + bindingPrefix + fingerprint + "'");
+          for (const schema of applicationSchemas.slice(1)) await client.query('CREATE SCHEMA ' + quoteIdentifier(schema));
+          await client.query("COMMENT ON SCHEMA public IS '" + initializingPrefix + fingerprint + "'");
           await client.query('COMMIT');
-          return plans.filter(plan => plan.statements.length > 0).map(plan => plan.schema);
         } catch (error) {
           await client.query('ROLLBACK').catch(() => undefined);
           throw error;
         }
-      } finally { await client.query('DROP DATABASE ' + quoteIdentifier(scratch)); }
+      }
+      const planner = { client, database: await observeDatabase(client), directory, owner: options.ownerRole };
+      const changed = await applyPlans(planner, applicationSchemas, maintenance);
+      await setBinding(client, options.ownerRole, boundPrefix + fingerprint);
+      return changed;
     } finally {
       await client.query(unlock).catch(() => undefined);
       client.release();
     }
   } finally { await pool.end(); }
+}
+
+/** Administrator-side physical check: the bound release and a zero pgschema diff for every schema. */
+export async function assertPostgresSchemaConverged(config: PoolConfig | string, directory = schemaDirectory): Promise<string> {
+  const fingerprint = await packagedSchemaFingerprint(directory);
+  const pool = poolFor(config);
+  const temporary = await mkdtemp(path.join(tmpdir(), 'codexia-schema-'));
+  try {
+    const client = await pool.connect();
+    try {
+      await client.query(lock);
+      const binding = await readBinding(client);
+      if (binding.state !== 'bound' || binding.fingerprint !== fingerprint) throw new Error('Installed schema differs from certified target');
+      const planner = { client, database: await observeDatabase(client), directory };
+      for (const schema of applicationSchemas) {
+        if (await planSchema(planner, schema, temporary, true)) throw new Error('Physical schema drift detected in ' + schema);
+      }
+      const invalid = await client.query("SELECT 1 FROM pg_index WHERE NOT indisvalid LIMIT 1");
+      if (invalid.rowCount) throw new Error('Physical schema drift detected: invalid index');
+      return fingerprint;
+    } finally {
+      await client.query(unlock).catch(() => undefined);
+      client.release();
+    }
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+    await pool.end();
+  }
 }
 
 export function initializeFreshPostgresSchema(config: PoolConfig | string, options: SchemaRoleOptions = {}): Promise<readonly string[]> {
@@ -246,71 +302,43 @@ export function migratePostgresAdditiveSchema(config: PoolConfig | string, expec
   return convergeApplication(config, options, expectedPriorFingerprint, expectedTargetFingerprint);
 }
 
-/** Converge the separately administered operational backup namespace. */
+/** Converge the separately administered operational backup namespace owned by the connecting administrator. */
 export async function convergeBackupSchema(config: PoolConfig | string): Promise<void> {
   const pool = poolFor(config);
+  const temporary = await mkdtemp(path.join(tmpdir(), 'codexia-schema-'));
   try {
     const client = await pool.connect();
     try {
       await client.query(lock);
-      const database = (await client.query<{ name: string }>('SELECT current_database() AS name')).rows[0]?.name;
-      if (!database) throw new Error('Cannot observe PostgreSQL target database');
+      const database = await observeDatabase(client);
       const fresh = (await client.query<{ present: boolean }>("SELECT to_regnamespace('codexia_backup') IS NOT NULL AS present")).rows[0]?.present === false;
-      if (fresh) await client.query(`DO $
-BEGIN
-  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'codexia_backup_api') THEN
-    CREATE ROLE codexia_backup_api NOLOGIN;
-  END IF;
-  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'codexia_backup_executor') THEN
-    CREATE ROLE codexia_backup_executor NOLOGIN;
-  END IF;
-  IF EXISTS (
-    SELECT FROM pg_roles
-    WHERE rolname IN ('codexia_backup_api', 'codexia_backup_executor')
-      AND (rolcanlogin OR rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls)
-  ) OR EXISTS (
-    SELECT FROM pg_auth_members
-    WHERE member IN ('codexia_backup_api'::regrole, 'codexia_backup_executor'::regrole)
-  ) THEN
-    RAISE EXCEPTION 'Backup roles must be unprivileged and independent';
-  END IF;
-END $;`);
-      const scratch = 'codexia_schema_plan_' + randomUUID().replaceAll('-', '');
-      await client.query('CREATE DATABASE ' + quoteIdentifier(scratch) + ' TEMPLATE template0');
-      try {
-        await client.query('REVOKE CONNECT ON DATABASE ' + quoteIdentifier(scratch) + ' FROM PUBLIC');
-        if (fresh) {
-          const connection = client as PoolClient & { host: string; port: number; user: string; password?: string };
-          const scratchPool = new Pool({ host: connection.host, port: connection.port, user: connection.user,
-            password: connection.password, database: scratch });
-          try { await scratchPool.query('CREATE SCHEMA codexia_backup'); }
-          finally { await scratchPool.end(); }
-        }
-        const statements = await planSchema(client, fresh ? scratch : database, scratch, 'codexia_backup', path.join(schemaDirectory, 'backup'));
+      if (fresh) {
         await client.query('BEGIN');
         try {
-          if (fresh) {
-            await client.query('CREATE SCHEMA codexia_backup');
-            await client.query('REVOKE ALL ON SCHEMA codexia_backup FROM PUBLIC');
-            await client.query('GRANT USAGE ON SCHEMA codexia_backup TO codexia_backup_api, codexia_backup_executor');
-            await client.query('GRANT CONNECT ON DATABASE ' + quoteIdentifier(database) + ' TO codexia_backup_api, codexia_backup_executor');
-          }
-          await client.query('SET LOCAL search_path TO codexia_backup, pg_catalog');
-          for (const statement of statements) await client.query(statement);
-          if (fresh) await client.query('INSERT INTO codexia_backup.state DEFAULT VALUES');
-          const state = await client.query('SELECT singleton FROM codexia_backup.state WHERE singleton');
-          if (state.rowCount !== 1) throw new Error('Backup state singleton is missing');
+          await client.query(backupRoles);
+          await client.query('CREATE SCHEMA codexia_backup');
+          await client.query('REVOKE ALL ON SCHEMA codexia_backup FROM PUBLIC');
+          await client.query('GRANT USAGE ON SCHEMA codexia_backup TO codexia_backup_api, codexia_backup_executor');
+          await client.query('GRANT CONNECT ON DATABASE ' + quoteIdentifier(database) + ' TO codexia_backup_api, codexia_backup_executor');
           await client.query('COMMIT');
         } catch (error) {
           await client.query('ROLLBACK').catch(() => undefined);
           throw error;
         }
-      } finally { await client.query('DROP DATABASE ' + quoteIdentifier(scratch)); }
+      }
+      const planner = { client, database, directory: path.join(schemaDirectory, 'backup') };
+      await applyPlans(planner, ['codexia_backup'], true);
+      await client.query('INSERT INTO codexia_backup.state DEFAULT VALUES ON CONFLICT DO NOTHING');
+      const state = await client.query('SELECT singleton FROM codexia_backup.state WHERE singleton');
+      if (state.rowCount !== 1) throw new Error('Backup state singleton is missing');
     } finally {
       await client.query(unlock).catch(() => undefined);
       client.release();
     }
-  } finally { await pool.end(); }
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+    await pool.end();
+  }
 }
 
 export async function reconcilePostgresPrivileges(
