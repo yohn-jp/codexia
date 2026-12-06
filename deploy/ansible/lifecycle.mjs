@@ -191,6 +191,20 @@ async function schemaUntouched(change, priorImage) {
   const receipt = await schemaReceipt(priorImage);
   return receipt?.state === 'converged' && receipt.fingerprint === change.from && receipt.physical === true;
 }
+// A held DDL change keeps the prior unit definition, not a running prior API. The candidate may already have replaced
+// the Quadlet before failing, but it must never be restarted against the changed database.
+async function parkPriorQuadlet(priorImage) {
+  const snapshot = path.join(state, 'rollback-api.container');
+  requireState(regular(snapshot, false) && (!exists(active) || regular(active, false)),
+    'Cannot restore the retained prior Quadlet while the schema change is held');
+  requireState(only(read(snapshot), 'Image') === priorImage, 'Held prior Quadlet image differs from the journal');
+  if (!exists(active) || !fs.readFileSync(active).equals(fs.readFileSync(snapshot))) {
+    install(snapshot, active);
+    await sys('--user', 'daemon-reload');
+  }
+  requireState(!(await command('systemctl', ['--user', 'is-active', '--quiet', 'codexia-api.service'])).ok,
+    'The prior API must remain stopped while the schema change is held');
+}
 async function recover() {
   assertClosed();
   if (!exists(intent)) return;
@@ -224,8 +238,7 @@ async function recover() {
     // Held: publication closed and the writer stopped are proven above; the journal, the prior release snapshot and the
     // pre-change backup run stay as they are. The regular update path plans only the residual diff, asks for approval again
     // and converges; an explicit restore remains the only other way out.
-    requireState(!(await command('systemctl', ['--user', 'is-active', '--quiet', 'codexia-api.service'])).ok,
-      'API is still active while the schema change is held');
+    await parkPriorQuadlet(v.prior);
     console.log('HELD_SCHEMA_CHANGE');
     return;
   }
@@ -725,8 +738,12 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
         command('systemctl', ['--user', 'is-active', '--quiet', 'codexia-api.service']),
       ]);
       closed = closed && gateNow === 'closed' && !activeNow.ok;
+      if (closed) {
+        try { await parkPriorQuadlet(rollbackImage); }
+        catch { throw Error(error + '; prior Quadlet could not be parked safely; publication remains closed and journal retained'); }
+      }
       throw Error(error + (closed
-        ? '; publication closed and API stopped; the database may carry part of the approved change. Plan and approve the residual change again, or restore explicitly; journal retained'
+        ? '; publication closed, API stopped and prior Quadlet parked; the database may carry part of the approved change. Plan and approve the residual change again, or restore explicitly; journal retained'
         : '; could not verify that publication is closed and the API stopped; journal retained'));
     }
     const restored = await checkpoint.measure('rollback_total', () => restorePrevious(s));
