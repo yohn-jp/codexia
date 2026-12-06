@@ -452,7 +452,10 @@ test('the operational backup schema converges natively, keeps its singleton and 
 test('operating backup state that lost a table, its singleton or every relation is refused unchanged', async t => {
   const { url, pool } = await fixture(t);
   await convergeBackupSchema(url);
-  assert.equal((await pool.query("SELECT obj_description('codexia_backup'::regnamespace, 'pg_namespace') AS mark")).rows[0].mark, 'codexia-backup:initialized');
+  assert.equal(
+    (await pool.query("SELECT obj_description('codexia_backup'::regnamespace, 'pg_namespace') AS mark")).rows[0].mark,
+    'codexia-backup:initialized',
+  );
   await pool.query('DROP TABLE codexia_backup.credentials CASCADE');
   await assert.rejects(convergeBackupSchema(url), /lost objects of codexia_backup/);
   assert.equal((await pool.query("SELECT to_regclass('codexia_backup.credentials') AS t")).rows[0].t, null);
@@ -468,7 +471,10 @@ test('a namespace that lost every relation is lost state, not an initialization'
   await pool.query('DROP SCHEMA codexia_backup CASCADE');
   await pool.query('CREATE SCHEMA codexia_backup');
   await assert.rejects(convergeBackupSchema(url), /lost objects of codexia_backup|singleton/);
-  assert.equal((await pool.query("SELECT count(*)::int AS n FROM pg_class WHERE relnamespace = 'codexia_backup'::regnamespace")).rows[0].n, 0);
+  assert.equal(
+    (await pool.query("SELECT count(*)::int AS n FROM pg_class WHERE relnamespace = 'codexia_backup'::regnamespace")).rows[0].n,
+    0,
+  );
 });
 
 test('a backup initialization interrupted right after the DDL and before the singleton resumes', async t => {
@@ -479,7 +485,10 @@ test('a backup initialization interrupted right after the DDL and before the sin
   await pool.query("COMMENT ON SCHEMA codexia_backup IS 'codexia-backup:initializing'");
   await convergeBackupSchema(url);
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM codexia_backup.state')).rows[0].n, 1);
-  assert.equal((await pool.query("SELECT obj_description('codexia_backup'::regnamespace, 'pg_namespace') AS mark")).rows[0].mark, 'codexia-backup:initialized');
+  assert.equal(
+    (await pool.query("SELECT obj_description('codexia_backup'::regnamespace, 'pg_namespace') AS mark")).rows[0].mark,
+    'codexia-backup:initialized',
+  );
   // Interrupted before any table existed.
   await pool.query('DROP SCHEMA codexia_backup CASCADE');
   await pool.query('CREATE SCHEMA codexia_backup');
