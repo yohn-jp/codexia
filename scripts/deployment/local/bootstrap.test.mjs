@@ -572,3 +572,20 @@ test('without a terminal the prompt itself reports NEEDS_TERMINAL as the missing
     } finally { await deps.dispose(); }
   } finally { f.cleanup(); }
 });
+
+test('a stop request during the final cleanup is part of the result: exit, notice and diagnostics; an unconfirmed cleanup keeps exit 3', async () => {
+  for (const [removeFails, expected] of [[false, 130], [true, 3]]) {
+    const f = fixture(); const out = []; const file = path.join(f.home, `cleanup-${expected}.json`);
+    try {
+      const seams = { ...f.seams, createCredentialStore: options => {
+        const store = f.seams.createCredentialStore(options);
+        return { ...store, remove: () => { process.emit('SIGTERM'); if (removeFails) throw new Error('remove failed'); return store.remove?.(); } };
+      } };
+      assert.equal(await run(['plan', ...flags, '--service-home', f.home, '--diagnostics-file', file], seams, out), expected, out.join(''));
+      assert.match(out.join(''), /後始末中に中断要求を受けた/u);
+      const report = JSON.parse(fs.readFileSync(file, 'utf8'));
+      assert.equal(report.exit, expected);
+      assert.equal(report.records.find(entry => entry.id === 'cleanup.interrupted').reason, 'CLEANUP_INTERRUPTED');
+    } finally { f.cleanup(); }
+  }
+});

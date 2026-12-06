@@ -64,7 +64,7 @@ const defaultFs = () => ({
   lstat: file => fs.lstatSync(file, { throwIfNoEntry: false }),
   readdir: directory => fs.readdirSync(directory),
   readFile: file => fs.readFileSync(file, 'utf8'),
-  realpath: file => { try { return fs.realpathSync(file); } catch { return path.resolve(file); } },
+  realpath: file => fs.realpathSync(file),
 });
 
 const ownedBy = (stat, uid) => stat.uid === uid;
@@ -152,8 +152,23 @@ export async function checkEnvironment({
     if (typeof accountHome !== 'string' || !path.isAbsolute(accountHome)) {
       add('runtime.service-home', 'UNKNOWN', 'サービスアカウントの home を絶対パスで特定できません。', 'サービスアカウント codexia の home（passwd）を確認してください。');
     } else {
+      // Both homes must be observed as existing directories: an unresolvable path is never equal to another by its spelling.
       const real = files.realpath ?? defaultFs().realpath;
-      if (real(serviceHome ?? '') === real(accountHome)) add('runtime.service-home', 'OK', 'サービス home はサービスアカウントの実 home と一致しています。');
+      const observe = target => {
+        try {
+          const resolved = real(target);
+          return files.lstat(resolved)?.isDirectory() ? { path: resolved } : { missing: '通常のディレクトリではありません' };
+        } catch (error) {
+          if (error?.code === 'ENOENT' || error?.code === 'ENOTDIR') return { missing: '存在しません' };
+          return { unknown: redactText(error?.message ?? String(error)) };
+        }
+      };
+      const chosen = observe(serviceHome ?? '');
+      const account = observe(accountHome);
+      if (chosen.missing) add('runtime.service-home', 'MISSING', `サービス home ${serviceHome} が${chosen.missing}。`, '--service-home を外す（または実在する実 home を指定）して、サービスアカウント codexia で再実行してください。');
+      else if (chosen.unknown) add('runtime.service-home', 'UNKNOWN', `サービス home ${serviceHome} を確認できませんでした: ${chosen.unknown}`, 'ディレクトリの権限を確認してください。');
+      else if (account.missing || account.unknown) add('runtime.service-home', 'UNKNOWN', `サービスアカウントの home ${accountHome} を確認できませんでした: ${account.missing ?? account.unknown}`, 'サービスアカウント codexia の home（passwd）とディレクトリの状態を確認してください。');
+      else if (chosen.path === account.path) add('runtime.service-home', 'OK', 'サービス home はサービスアカウントの実 home と一致しています。');
       else add('runtime.service-home', 'MISSING', `--service-home ${serviceHome} がサービスアカウントの実 home ${accountHome} と異なります。観測・host lock は実 home だけを見ます。`,
         '--service-home を外す（または実 home を指定）して、サービスアカウント codexia で再実行してください。');
     }
@@ -269,6 +284,12 @@ export async function checkEnvironment({
     for (const check of [credentials, ...(socket?.status === 'MISSING' ? [socket] : []), ...(directory.status === 'MISSING' ? [directory] : [])]) {
       check.status = 'PENDING'; check.detail = `${check.detail} (初回配備: 配備段階で作成・再開されます)`;
     }
+  }
+  // A running PostgreSQL with no State is a suspected loss of State, never a fresh install: say so and do not offer to create it anew.
+  if (socket?.status === 'OK' && credentials?.absent && credentials.status === 'MISSING') {
+    const note = 'PostgreSQL は稼働していますが State（資格・host.lock の証拠）がありません。新規配備とは判断せず停止します（State 喪失の疑い）。';
+    const remedy = '既存 State の消失・移動・権限変更を調査し、バックアップからの復旧手順で復旧してください。host → secrets → base を新規に収束させて State を作り直さないでください（既存 DB の資格を失います）。';
+    for (const check of [credentials, ...(directory?.status === 'MISSING' ? [directory] : [])]) { check.detail = `${check.detail} ${note}`; check.remedy = remedy; }
   }
   for (const check of checks) { delete check.absent; delete check.initial; delete check.hasLock; }
   return checks;

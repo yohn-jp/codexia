@@ -100,6 +100,12 @@ describe('fresh VM state', () => {
       assert.equal(byId(checks, 'state.credentials').status, 'MISSING');
       assert.equal(byId(checks, 'state.directory').status, 'MISSING');
       assert.equal(environmentExit(checks), 2);
+      // lost State is investigated and restored, never rebuilt as a fresh install
+      for (const id of ['state.credentials', 'state.directory']) {
+        assert.match(byId(checks, id).detail, /State 喪失の疑い/u, id);
+        assert.match(byId(checks, id).remedy, /既存 State の消失・移動・権限変更を調査し、バックアップからの復旧/u, id);
+        assert.doesNotMatch(byId(checks, id).remedy, /base 段階で/u, id);
+      }
       // the same socket with the State directory holding only host.lock is the resumable interrupted first run
       fs.mkdirSync(options.stateDirectory, { mode: 0o700 });
       fs.writeFileSync(path.join(options.stateDirectory, 'host.lock'), '', { mode: 0o600 });
@@ -117,6 +123,7 @@ describe('fresh VM state', () => {
     try {
       const empty = await checkEnvironment(options);
       assert.equal(byId(empty, 'state.credentials').status, 'MISSING', 'empty State + running socket stops');
+      assert.match(byId(empty, 'state.credentials').remedy, /既存 State の消失・移動・権限変更を調査/u);
       assert.equal(environmentExit(empty), 2);
       fs.writeFileSync(path.join(options.stateDirectory, 'host.lock'), '', { mode: 0o600 });
       assert.equal(byId(await checkEnvironment(options), 'state.credentials').status, 'PENDING', 'host.lock + socket resumes');
@@ -512,5 +519,15 @@ describe('the service home is the real home of the service account', () => {
     assert.equal((await run(`${real}/../real`, real)).status, 'OK', 'normalized');
     assert.equal((await run(link, real)).status, 'OK', 'same directory through a symbolic link');
     assert.equal((await run(real, 'relative/home')).status, 'UNKNOWN');
+    // a spelling that matches but is not an observed directory is never OK
+    const absent = path.join(options, 'absent');
+    assert.equal((await run(absent, absent)).status, 'MISSING', 'the same non-existent path');
+    const regular = path.join(options, 'regular'); fs.writeFileSync(regular, 'x');
+    assert.equal((await run(regular, regular)).status, 'MISSING', 'a regular file');
+    assert.equal((await run(real, absent)).status, 'UNKNOWN', 'the account home cannot be observed');
+    const denied = await checkEnvironment({ repositoryRoot, serviceHome: real, stateDirectory: path.join(options, 'st'), socketDirectory: path.join(options, 's'), run: fakeRun,
+      fs: { ...defaultFs, realpath: () => { throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }); } },
+      os: { getuid: () => uid, arch: () => 'x64', nodeVersion: '24.1.0', userInfo: userInfo(real) } });
+    assert.equal(byId(denied, 'runtime.service-home').status, 'UNKNOWN');
   });
 });

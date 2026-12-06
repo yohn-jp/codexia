@@ -637,6 +637,7 @@ export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
   const signalHandlers = [];
   const terminalHandlers = [];
   let terminalEnded = false;
+  let signals = 0;
   const execute = async () => {
     try {
       if (cli.command === 'doctor' && !cli.values.repository) {
@@ -672,7 +673,6 @@ export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
       // A stop request does not abort the run: it closes the gates (lifecycle.mjs), the run reaches its safe end, and the
       // session's own `finally` revokes tokens, logs out and removes the credentials. A second signal stops waiting for a
       // deployment operation that does not finish (the host lock still protects it) and goes straight to cleanup.
-      let signals = 0;
       let force = () => {};
       const forced = new Promise(resolve => { force = () => resolve('FORCED'); });
       if (process.env.CODEXIA_LEASE_REQUEST_FD !== undefined && process.env.CODEXIA_LEASE_RESPONSE_FD !== undefined) {
@@ -713,10 +713,21 @@ export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
     }
   };
   const status = await execute();
+  const signalsAtStatus = signals;
   // Handlers stay until the cleanup is done: a signal during credential removal must not fall back to the default termination.
   const complete = await deps?.dispose?.();
   for (const [name, handler] of signalHandlers) process.removeListener(name, handler);
-  const exit = complete === false && (status === EXIT.OK || status === EXIT.NEEDS_ACTION) ? EXIT.UNKNOWN : status;
+  // A stop requested while the cleanup ran is part of the result. An unconfirmed cleanup (3) keeps priority over the interruption (130).
+  const interruptedInCleanup = signals > signalsAtStatus;
+  const settled = complete === false && (status === EXIT.OK || status === EXIT.NEEDS_ACTION) ? EXIT.UNKNOWN : status;
+  const exit = interruptedInCleanup ? finalExit(true, settled) : settled;
+  if (interruptedInCleanup) {
+    ui.notice('後始末中に中断要求を受けた。後始末は最後まで実行した');
+    try {
+      (deps?.diagnostics ?? standalone).record({ id: 'cleanup.interrupted', stage: 'cleanup', status: complete === false ? 'UNKNOWN' : 'NOT_RUN', reason: 'CLEANUP_INTERRUPTED',
+        detail: '後始末の最中に中断要求を受けた', impact: complete === false ? '資格・作業領域の消去を確認できない' : '後始末は完了した。段階の結果は保持される', next: '新しい実観測と別承認から再開する' });
+    } catch { /* recording must never mask the result */ }
+  }
   const file = cli.values['diagnostics-file'];
   const report = () => (deps?.diagnostics ?? standalone).report({ exit, cleanup: complete === false ? 'UNKNOWN' : deps ? 'VERIFIED' : 'NOT_RUN' });
   if (file) {
