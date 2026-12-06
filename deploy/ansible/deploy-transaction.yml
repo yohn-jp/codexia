@@ -168,8 +168,15 @@
 - name: Read the certified identity of the retained prior image of a held schema change
   ansible.builtin.command:
     argv: [podman, run, --rm, --pull=never, --entrypoint, cat, "{{ codexia_current_api_image_name.stdout }}", /app/update-identity.json]
-  register: codexia_current_identity_result
+  register: codexia_held_identity_result
   changed_when: false
+  when: codexia_held | bool
+
+- name: Use the held prior release identity as the installed identity
+  # A skipped task would overwrite a registered result, so the held read has its own name.
+  ansible.builtin.set_fact:
+    codexia_current_identity_result:
+      stdout: "{{ codexia_held_identity_result.stdout }}"
   when: codexia_held | bool
 
 - name: Resolve the immutable GHCR digest of the running API image
