@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
-import { createDeploymentEdge, runInitialWorkerUpload } from './initial-publication.mjs';
+import { createDeploymentEdge, protectedCloudflareTarget, runInitialWorkerUpload } from './initial-publication.mjs';
 import { publishInitialFrontend } from '../../deployment/bootstrap/publish-frontend.mjs';
 import { initialFrontendPublisher, normalFrontendPublisher } from '../../deployment/engine/ports.mjs';
 import { zipOf } from '../../deployment/engine/zip-fixture.mjs';
@@ -41,7 +41,7 @@ const controlsSha256 = Object.fromEntries(Object.entries(controls).map(([name, c
 const certifiedAssets = () => new Map(Object.entries({ ...controls, 'index.html': '<html>test</html>',
   'assets/app.js': 'export {};' }).map(([name, content]) => [name, Buffer.from(content)]));
 
-function fixture() {
+function fixture(overrides = {}) {
   const writes = [];
   const state = { preview: false, activeVersion: oldVersion, uploadTag: null, replyLost: false, alias: false,
     scriptAbsent: false, inventoryDenied: false, backendAbsent: false, frontendDenied: false,
@@ -57,6 +57,7 @@ function fixture() {
     authorPolicyId, ciPolicyId, sshHostname, sshPolicyId, tunnelTeamName: 'codexia-test', publicProtocolEnabled: false,
     readToken: 'read-secret', workerToken: 'worker-secret',
     accessEnv: { CODEXIA_PUBLIC_ORIGIN: origin, CODEXIA_ACCESS_CLIENT_ID: 'identity-id', CODEXIA_ACCESS_CLIENT_SECRET: 'identity-secret' },
+    ...overrides,
     uploadVersion: async ({ tag }) => {
       state.uploadCount++;
       state.uploadTag = tag;
@@ -92,6 +93,8 @@ function fixture() {
       }
       assert.equal(target.origin, 'https://api.cloudflare.com');
       const path = target.pathname;
+      const forced = await state.intercept?.(path, method, target);
+      if (forced) return forced;
       if (method === 'POST' || method === 'PATCH') {
         writes.push({ path, method, auth: init.headers.Authorization, body: JSON.parse(init.body) });
       } else {
@@ -669,4 +672,124 @@ test('first Worker upload refuses each malformed target, credential, archive and
   await refuse({}, /Cloudflare asset upload session failed/u, 'session HTTP error', async () => Response.json({ success: true, errors: [], result: {} }, { status: 500 }));
   await refuse({}, /Cloudflare asset upload session response could not be verified/u, 'network failure', async () => { throw new Error('private detail'); });
   await refuse({}, /Cloudflare asset upload session response could not be verified/u, 'non-JSON reply', async () => new Response('<html>', { status: 200 }));
+});
+
+test('edge observation refuses each Cloudflare transport, inventory and ingress defect by reason without writing', async () => {
+  const reply = (result, init) => Response.json({ success: true, errors: [], result }, init);
+  const refuse = async (label, intercept, pattern, call = client => client.observeIngress()) => {
+    const { client, state, writes } = fixture();
+    state.intercept = intercept;
+    await assert.rejects(call(client), error => {
+      assert.match(String(error.message).split('\n')[0], pattern, label);
+      return true;
+    }, label);
+    assert.deepEqual(writes, [], label + ': no write');
+  };
+  const when = (suffix, response) => path => path.endsWith(suffix) ? response(path) : undefined;
+  await refuse('transport failure', when('/dns_records', () => { throw new Error('private detail'); }), /Cloudflare proxied application DNS response could not be verified/u);
+  await refuse('non-JSON reply', when('/dns_records', () => new Response('<html>')), /response could not be verified/u);
+  await refuse('HTTP error', when('/dns_records', () => reply([], { status: 500 })), /Cloudflare proxied application DNS failed \(HTTP 500\)/u);
+  await refuse('unsuccessful envelope', when('/dns_records', () => Response.json({ success: false, errors: [{ code: 1 }], result: [] })), /failed \(HTTP 200\)/u);
+  await refuse('missing result', when('/dns_records', () => Response.json({ success: true, errors: [] })), /failed \(HTTP 200\)/u);
+  await refuse('list is not an array', when('/dns_records', () => reply({ not: 'a list' })), /Cloudflare proxied application DNS list is invalid/u);
+  await refuse('endless pagination', when('/access/apps', () => Response.json({ success: true, errors: [], result: Array.from({ length: 50 }, () => ({})), result_info: { total_pages: 1000 } })),
+    /Cloudflare Access applications pagination exceeded its bound/u);
+  await refuse('custom domains', when('/workers/domains', () => reply([{ hostname: 'alias.example.com', service: 'codexia-frontend' }])), /Worker custom domains permit alternate ingress/u);
+  await refuse('route inventory shape', when('/workers/routes', () => reply({ not: 'routes' })), /Cloudflare Worker route inventory is invalid/u);
+  await refuse('SSH hostname route', when('/workers/routes', () => reply([{ pattern: sshHostname + '/*', script: 'codexia-frontend' }])), /Worker routes overlap the SSH hostname/u);
+  await refuse('absent Worker is not an ingress observation', when('/workers/workers', () => reply([])), /Expected an existing normal Worker/u);
+  await refuse('Access policy count', path => /\/policies$/u.test(path) && path.includes(apps[0].id) ? reply([]) : undefined, /Access application policies differ from the intended boundary/u);
+  await refuse('Access policy decision', path => /\/policies$/u.test(path) && path.includes(apps[0].id)
+    ? reply([{ id: authorPolicyId, decision: 'deny', precedence: 1 }]) : undefined, /policy decision or identity changed/u);
+  await refuse('Access policy identity', path => /\/policies$/u.test(path) && path.includes(apps[0].id)
+    ? reply([{ id: ciPolicyId, decision: 'allow', precedence: 1 }]) : undefined, /policy decision or identity changed/u);
+  await refuse('lifecycle mode', undefined, /Lifecycle backend observation mode is invalid/u, client => client.observeLifecycle({ backendExpected: 'yes' }));
+  await refuse('lifecycle mode missing', undefined, /Lifecycle backend observation mode is invalid/u, client => client.observeLifecycle({}));
+});
+
+test('edge staging and promotion refuse unconfirmed, public or moved Worker versions by reason', async () => {
+  const reply = result => Response.json({ success: true, errors: [], result });
+  const refuse = async (label, change, pattern, call) => {
+    const { client, state, writes } = fixture();
+    change(state);
+    await assert.rejects(call(client, state), error => {
+      assert.match(String(error.message).split('\n')[0], pattern, label);
+      return true;
+    }, label);
+    return { state, writes };
+  };
+  const stage = (client, previousVersionId = oldVersion) => client.stage({ previousVersionId, artifactDigest });
+  await refuse('moved active version', () => {}, /Active Worker version changed before candidate upload/u, client => stage(client, newVersion));
+  await refuse('moved active version for a first upload', () => {}, /unused private Worker|Active Worker version changed/u, client => stage(client, null));
+  await refuse('version identity not confirmed', state => {
+    state.intercept = path => path === workerResourceById + '/versions/' + newVersion ? reply({ id: retriedVersion, urls: [] }) : undefined;
+  }, /Cloudflare did not confirm the exact Worker version UUID/u, client => stage(client));
+  await refuse('uploaded version id is not a UUID', () => {}, /Worker version UUID is invalid/u, async client => {
+    const { client: broken } = (() => {
+      const made = fixture();
+      return made;
+    })();
+    return broken.assertStaged({ versionId: 'not-a-uuid', artifactDigest });
+  });
+  await refuse('candidate has a public preview URL', state => {
+    state.intercept = path => path === workerResourceById + '/versions/' + newVersion
+      ? reply({ id: newVersion, urls: ['https://preview.example.com'], annotations: { 'workers/tag': 'frontend-' + artifactDigest.slice(7) } }) : undefined;
+  }, /Candidate Worker must not have a public preview/u, client => client.assertStaged({ versionId: newVersion, artifactDigest }));
+  await refuse('Worker resource identity changed', state => { state.workerId = 'f'.repeat(32); },
+    /Normal Worker resource identity changed|Worker version/u, client => client.assertWorkerArtifact({ versionId: newVersion, artifactDigest, initialWorkerId: workerId }));
+});
+
+test('edge client refuses unusable credentials, a moved origin, a live candidate and traffic that moved during upload or promotion', async () => {
+  const reply = result => Response.json({ success: true, errors: [], result });
+  for (const readToken of ['', ' read-secret', 'read-secret ', undefined]) {
+    const { client } = fixture({ readToken });
+    await assert.rejects(client.observeIngress(), /Missing Cloudflare credential for/u, 'read token ' + readToken);
+  }
+  for (const workerToken of ['', ' worker-secret', undefined]) {
+    const { client } = fixture({ workerToken });
+    await assert.rejects(client.stage({ previousVersionId: oldVersion, artifactDigest }), /Missing Cloudflare credential for candidate upload/u, 'worker token ' + workerToken);
+  }
+  const moved = fixture({ accessEnv: { CODEXIA_PUBLIC_ORIGIN: 'https://other.example.com', CODEXIA_ACCESS_CLIENT_ID: 'identity-id', CODEXIA_ACCESS_CLIENT_SECRET: 'identity-secret' } });
+  await assert.rejects(moved.client.observeLifecycle({ backendExpected: true }), /Protected identity origin differs from the pinned hostname/u);
+
+  const tag = 'frontend-' + artifactDigest.slice(7);
+  const live = fixture();
+  live.state.intercept = path => path === workerResourceById + '/versions/' + oldVersion
+    ? reply({ id: oldVersion, urls: [], annotations: { 'workers/tag': tag } }) : undefined;
+  await assert.rejects(live.client.assertStaged({ versionId: oldVersion, artifactDigest }), /Candidate Worker must be staged without live traffic/u);
+
+  const changing = fixture();
+  changing.state.intercept = (path, method) => path === workerPath + '/deployments' && method === 'GET' && changing.state.uploadCount > 0
+    ? reply({ deployments: [{ id: retriedVersion, created_on: '2026-11-23T12:00:00Z', strategy: 'percentage', versions: [{ version_id: oldVersion, percentage: 100 }] }] })
+    : undefined;
+  await assert.rejects(changing.client.stage({ previousVersionId: oldVersion, artifactDigest }), /Active Worker deployment changed during candidate upload/u);
+  assert.deepEqual(changing.writes, []);
+
+  const unconfirmed = fixture();
+  const observed = await unconfirmed.client.observeLifecycle({ backendExpected: true });
+  const staged = await unconfirmed.client.stage({ previousVersionId: oldVersion, artifactDigest });
+  unconfirmed.state.rejectPromotion = true;
+  await assert.rejects(unconfirmed.client.deployNormalVersion({ observed, staged, artifactDigest }), /Cloudflare did not confirm the requested Worker version at 100%/u);
+  assert.equal(unconfirmed.state.activeVersion, oldVersion, 'the active version is unchanged after a refused promotion');
+});
+
+test('the protected Cloudflare target must match the certified origin, SSH hostname and configuration identity', () => {
+  const identity = 'd'.repeat(64);
+  const target = { repository: 'yohn-jp/codexia', repositoryId: 100, ownerId: 50, origin: 'https://deploy.example.com', accountId, zoneId, tunnelId,
+    authorPolicyId, ciPolicyId, sshHostname: 'manage.example.com', sshPolicyId, tunnelTeamName: 'codexia-test', publicProtocolEnabled: false, configIdentity: identity };
+  const env = { GITHUB_REPOSITORY: 'yohn-jp/codexia', GITHUB_REPOSITORY_ID: '100', GITHUB_REPOSITORY_OWNER_ID: '50',
+    CODEXIA_PUBLIC_ORIGIN: target.origin, CODEXIA_MANAGEMENT_HOSTNAME: target.sshHostname, CODEXIA_DEPLOYMENT_CONFIG_IDENTITY: identity,
+    CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: JSON.stringify(target) };
+  assert.deepEqual(protectedCloudflareTarget(env), target, 'control');
+  const refuse = (change, pattern, label) => assert.throws(() => protectedCloudflareTarget({ ...env, ...change }), error => {
+    assert.match(String(error.message).split('\n')[0], pattern, label);
+    return true;
+  }, label);
+  refuse({ CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: undefined }, /Invalid protected Cloudflare target/u, 'missing target');
+  refuse({ CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: JSON.stringify({ ...target, extra: 1 }) }, /Invalid protected Cloudflare target/u, 'extra key');
+  refuse({ CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: JSON.stringify({ ...target, repositoryId: 101 }) }, /different repository or owner/u, 'repository');
+  refuse({ CODEXIA_PUBLIC_ORIGIN: 'https://other.example.com' }, /origin differs from the certified source/u, 'origin');
+  refuse({ CODEXIA_MANAGEMENT_HOSTNAME: 'other.example.com' }, /SSH hostname differs from the certified source/u, 'SSH hostname');
+  refuse({ CODEXIA_DEPLOYMENT_CONFIG_IDENTITY: 'e'.repeat(64) }, /configuration identity differs/u, 'configuration identity');
+  refuse({ CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: JSON.stringify({ ...target, configIdentity: 'short' }), CODEXIA_DEPLOYMENT_CONFIG_IDENTITY: 'short' }, /configuration identity differs/u, 'malformed identity');
 });
