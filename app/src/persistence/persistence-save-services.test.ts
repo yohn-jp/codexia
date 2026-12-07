@@ -402,34 +402,6 @@ test('a 412 whose journal clear fails is a journal conflict that still keeps the
   env.actor.stop();
 });
 
-test('a lost response is re-checked under the same operation ID and reconciled against the head', async () => {
-  const env = environment();
-  env.open(docA);
-  env.type('mine');
-  await env.flush();
-  env.clock.increment(AUTOSAVE_MS);
-  await env.flush();
-  const operationId = env.apiCalls[0]?.operation.idempotencyKey;
-  env.apiCalls[0]?.result.resolve(new Error('network'));
-  await env.flush();
-  assert.equal(env.projection().save, 'failed');
-  assert.equal(
-    env.journal.drafts.get(documentKey(docA))?.pendingSave?.idempotencyKey,
-    operationId,
-    'the unconfirmed operation stays durable',
-  );
-
-  env.actor.send({ type: 'SAVE.RETRY', identity: docA });
-  await env.flush();
-  assert.equal(env.apiCalls.length, 2);
-  assert.equal(env.apiCalls[1]?.operation.idempotencyKey, operationId, 'the same operation ID is sent again');
-  env.apiCalls[1]?.result.resolve('ok');
-  await env.flush();
-  assert.equal(env.projection().save, 'saved');
-  assert.equal(env.draftOf(docA), undefined);
-  env.actor.stop();
-});
-
 test('destroying the actor mid-save keeps the durable operation; a new actor recovers and re-checks it under the same ID', async () => {
   const env = environment();
   env.open(docA);

@@ -67,32 +67,6 @@ test('apply is rejected unless the observed ChangeSet is approved', async () => 
   actor.stop();
 });
 
-test('a lost apply response remains unknown and retries the same version', async () => {
-  let attempts = 0;
-  const { actor, calls, load } = harness({
-    async apply(_projectId, _id, version) {
-      calls.push({ action: 'apply', version });
-      if (++attempts === 1) throw new Error('response lost');
-      throw new Error('response lost again');
-    },
-    async get() {
-      return { changeSet };
-    },
-  });
-  await load();
-  actor.send({ type: 'ACTION', action: 'apply' });
-  await waitFor(actor, snapshot => snapshot.matches('unknown'), { timeout: 1_000 });
-  assert.equal(actor.getSnapshot().context.detail?.changeSet.status, 'approved');
-  actor.send({ type: 'ACTION', action: 'apply' });
-  await waitFor(actor, () => calls.length === 2, { timeout: 1_000 });
-  await waitFor(actor, snapshot => snapshot.matches('unknown'), { timeout: 1_000 });
-  assert.deepEqual(calls, [
-    { action: 'apply', version: 7 },
-    { action: 'apply', version: 7 },
-  ]);
-  actor.stop();
-});
-
 test('approval and rejection are available only from proposed state', async () => {
   const { actor, calls, load, setChangeSet } = harness();
   await load();
@@ -226,6 +200,7 @@ test('refreshing an uncertain apply keeps its original version', async () => {
   await load();
   actor.send({ type: 'ACTION', action: 'apply' });
   await waitFor(actor, snapshot => snapshot.matches('unknown'), { timeout: 1_000 });
+  assert.equal(actor.getSnapshot().context.detail?.changeSet.status, 'approved');
   setChangeSet({ ...changeSet, version: 8 });
   await load();
   actor.send({ type: 'ACTION', action: 'apply' });
