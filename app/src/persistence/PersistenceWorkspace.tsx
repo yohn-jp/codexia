@@ -365,8 +365,8 @@ export function PersistenceWorkspace({
   const onEditorChange = coordinator.editorChanged;
 
   const [journalAttempt, setJournalAttempt] = useState(0);
+  // The blocked/closed message stays until a journal is actually bound: no early unprotect while reopening.
   const retryJournal = useCallback(() => {
-    setJournalError('');
     setJournalAttempt(value => value + 1);
   }, []);
   const journalRecoverable = journalError !== '' && journalFailureRetryable(journalError);
@@ -1164,7 +1164,7 @@ export function PersistenceWorkspace({
   const conflictHead =
     active && saveProjection.conflictRevisionId && active.remoteHead?.id === saveProjection.conflictRevisionId ? active.remoteHead : null;
   const editorReadOnly =
-    Boolean(journalError) || legacyImportBusy || restoring || sessionBlocked || saveProjection.protection === 'other-tab';
+    Boolean(journalError) || journal === null || legacyImportBusy || restoring || sessionBlocked || saveProjection.protection === 'other-tab';
   const editor = (
     <EditorColumn>
       <RevisionConfirmationDialog

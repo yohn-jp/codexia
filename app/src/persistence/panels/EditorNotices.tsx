@@ -58,11 +58,11 @@ export function EditorNotices({
       {Boolean(journalError) && (
         <p className={`pg-alert ${noticeStyle.alert}`} role="alert">
           {journalError}
-          {onRetryJournal && (
+          {onRetryJournal ? (
             <Button tone="outline" size="control" type="button" onClick={onRetryJournal}>
               再試行
             </Button>
-          )}
+          ) : null}
         </p>
       )}
       {!project && !projectId && libraryPageReady && !libraryPageLoading && projectCount === 0 && !pageError && !libraryError && (

@@ -36,6 +36,11 @@ function install() {
     },
   });
 }
+function firstRequest(): FakeRequest {
+  const request = requests[0];
+  if (!request) throw new Error('indexedDB.open was not called');
+  return request;
+}
 afterEach(() => {
   requests.length = 0;
   if (original) Object.defineProperty(globalThis, 'indexedDB', original);
@@ -45,8 +50,10 @@ afterEach(() => {
 test('old tab held: blocked is reported, then release adopts the connection', async () => {
   install();
   let blocked = 0;
-  const opened = BrowserJournal.open({ onBlocked: () => (blocked += 1) });
-  const request = requests[0]!;
+  const opened = BrowserJournal.open({ onBlocked: () => {
+    blocked += 1;
+  } });
+  const request = firstRequest();
   request.onblocked?.();
   assert.equal(blocked, 1);
   request.onsuccess?.();
@@ -61,8 +68,10 @@ test('abandoned open: a late success is closed and never adopted, with no blocke
   install();
   const abort = new AbortController();
   let blocked = 0;
-  const opened = BrowserJournal.open({ signal: abort.signal, onBlocked: () => (blocked += 1) });
-  const request = requests[0]!;
+  const opened = BrowserJournal.open({ signal: abort.signal, onBlocked: () => {
+    blocked += 1;
+  } });
+  const request = firstRequest();
   abort.abort();
   request.onblocked?.();
   request.onsuccess?.();
@@ -74,8 +83,10 @@ test('abandoned open: a late success is closed and never adopted, with no blocke
 test('versionchange closes the connection once and notifies the owner', async () => {
   install();
   let closed = 0;
-  const opened = BrowserJournal.open({ onClosed: () => (closed += 1) });
-  const request = requests[0]!;
+  const opened = BrowserJournal.open({ onClosed: () => {
+    closed += 1;
+  } });
+  const request = firstRequest();
   request.onsuccess?.();
   const journal = await opened;
   const database = request.result;
@@ -90,8 +101,10 @@ test('versionchange closes the connection once and notifies the owner', async ()
 test('closing the journal ourselves does not report a host close', async () => {
   install();
   let closed = 0;
-  const opened = BrowserJournal.open({ onClosed: () => (closed += 1) });
-  const request = requests[0]!;
+  const opened = BrowserJournal.open({ onClosed: () => {
+    closed += 1;
+  } });
+  const request = firstRequest();
   request.onsuccess?.();
   const journal = await opened;
   journal.close();
