@@ -31,7 +31,7 @@ import { loadTypographySettings } from '../editor/typography';
 import { loadWritingResume } from '../resume/continueCandidates';
 import { useRecentActivityResume } from '../resume/useRecentActivityResume';
 import { DesktopShell } from '../shells/desktop/DesktopShell';
-import { BrowserJournal } from '../storage/journal';
+import { BrowserJournal, JOURNAL_BLOCKED_MESSAGE, JOURNAL_CLOSED_MESSAGE, journalFailureRetryable } from '../storage/journal';
 import { editorTypographyVars, readerMaxWidth, readerTypographyVars } from '../styles.css';
 import { applyThemeMode, loadThemeMode, persistThemeMode } from '../theme';
 import { Button } from '../ui/Button';
@@ -364,11 +364,29 @@ export function PersistenceWorkspace({
   // The editor reports a change synchronously; the coordinator takes the text and tells the machine.
   const onEditorChange = coordinator.editorChanged;
 
+  const [journalAttempt, setJournalAttempt] = useState(0);
+  // The blocked/closed message stays until a journal is actually bound: no early unprotect while reopening.
+  const retryJournal = useCallback(() => {
+    setJournalAttempt(value => value + 1);
+  }, []);
+  const journalRecoverable = journalError !== '' && journalFailureRetryable(journalError);
+
   useEffect(() => {
-    let open = true;
-    void BrowserJournal.open()
+    const abandon = new AbortController();
+    const release = (message: string) => {
+      if (abandon.signal.aborted) return;
+      coordinator.journal()?.close();
+      coordinator.bindJournal(null);
+      setJournal(null);
+      setJournalError(message);
+    };
+    void BrowserJournal.open({
+      signal: abandon.signal,
+      onBlocked: () => setJournalError(JOURNAL_BLOCKED_MESSAGE),
+      onClosed: () => release(JOURNAL_CLOSED_MESSAGE),
+    })
       .then(value => {
-        if (!open) {
+        if (abandon.signal.aborted) {
           value.close();
           return;
         }
@@ -377,15 +395,16 @@ export function PersistenceWorkspace({
         setJournalError('');
       })
       .catch((error: unknown) => {
-        if (!open) return;
+        if (abandon.signal.aborted) return;
         setJournalError(error instanceof Error ? error.message : 'IndexedDB回復Journalを開けませんでした。');
       });
     return () => {
-      open = false;
+      abandon.abort();
       coordinator.journal()?.close();
       coordinator.bindJournal(null);
+      setJournal(null);
     };
-  }, [coordinator]);
+  }, [coordinator, journalAttempt]);
 
   useEffect(() => {
     // The resume feature flushes its own position when the page is hidden; here only the return is observed.
@@ -1145,7 +1164,12 @@ export function PersistenceWorkspace({
   const conflictHead =
     active && saveProjection.conflictRevisionId && active.remoteHead?.id === saveProjection.conflictRevisionId ? active.remoteHead : null;
   const editorReadOnly =
-    Boolean(journalError) || legacyImportBusy || restoring || sessionBlocked || saveProjection.protection === 'other-tab';
+    Boolean(journalError) ||
+    journal === null ||
+    legacyImportBusy ||
+    restoring ||
+    sessionBlocked ||
+    saveProjection.protection === 'other-tab';
   const editor = (
     <EditorColumn>
       <RevisionConfirmationDialog
@@ -1159,6 +1183,7 @@ export function PersistenceWorkspace({
         libraryError={library.error}
         notice={notice}
         journalError={journalError}
+        onRetryJournal={journalRecoverable ? retryJournal : undefined}
         project={project}
         projectId={projectId}
         projectCount={projects.length}

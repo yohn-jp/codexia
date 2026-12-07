@@ -345,13 +345,39 @@ function storageMessage(error: unknown, operation: string): JournalError {
   return new JournalError(`${context}をブラウザーに記録・確認できませんでした。${action}`, error);
 }
 
+export const JOURNAL_BLOCKED_MESSAGE =
+  '回復Journalを開けません。別のタブが古い版のIndexedDB接続を保持しているため、更新を待っています。別のタブを閉じるか再読み込みしてから「再試行」を押してください。解消するまで入力は保護されません。';
+export const JOURNAL_CLOSED_MESSAGE =
+  '別のタブがIndexedDBを更新したため、このタブの回復Journal接続が閉じられました。入力と保存済み表示は無効です。別のタブを確認し、このタブを再読み込みするか「再試行」を押してください。';
+
+/** Blocked/closed states are recoverable by reopening; other failures keep their existing display. */
+export function journalFailureRetryable(message: string): boolean {
+  return message === JOURNAL_BLOCKED_MESSAGE || message === JOURNAL_CLOSED_MESSAGE;
+}
+
+export interface JournalOpenOptions {
+  signal?: AbortSignal;
+  onBlocked?: () => void;
+  onClosed?: () => void;
+}
+
 export class BrowserJournal {
   private constructor(private readonly database: IDBDatabase) {}
 
-  static async open(): Promise<BrowserJournal> {
+  /**
+   * Open the recovery journal.
+   * - `onBlocked` fires when another tab keeps an older connection open, so the upgrade waits.
+   * - `onClosed` fires once when an adopted connection is closed by the browser or by a newer tab's upgrade.
+   * - Aborting `signal` abandons the request: a later success closes the connection instead of adopting it.
+   */
+  static async open(options: JournalOpenOptions = {}): Promise<BrowserJournal> {
     if (typeof indexedDB === 'undefined') throw new JournalError('This browser does not provide IndexedDB recovery storage.');
+    const { signal, onBlocked, onClosed } = options;
     try {
       const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
+      request.onblocked = () => {
+        if (!signal?.aborted) onBlocked?.();
+      };
       request.onupgradeneeded = () => {
         const database = request.result;
         if (!database.objectStoreNames.contains(ENTRY_STORE)) {
@@ -379,14 +405,36 @@ export class BrowserJournal {
         }
       };
       const database = await requestValue(request);
-      database.onversionchange = () => database.close();
-      return new BrowserJournal(database);
+      request.onblocked = null;
+      if (signal?.aborted) {
+        database.close();
+        throw new JournalError('The recovery journal open request was abandoned.');
+      }
+      const journal = new BrowserJournal(database);
+      const closed = () => {
+        if (journal.closedByHost) return;
+        journal.closedByHost = true;
+        database.onversionchange = null;
+        database.onclose = null;
+        onClosed?.();
+      };
+      database.onversionchange = () => {
+        database.close();
+        closed();
+      };
+      database.onclose = closed;
+      return journal;
     } catch (error) {
       throw storageMessage(error, 'recovery journal');
     }
   }
 
+  /** True once the browser or a newer tab's schema upgrade closed this connection. */
+  closedByHost = false;
+
   close(): void {
+    this.database.onversionchange = null;
+    this.database.onclose = null;
     this.database.close();
   }
 
