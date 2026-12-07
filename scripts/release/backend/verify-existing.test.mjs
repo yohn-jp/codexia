@@ -195,3 +195,108 @@ test('a matching tag, image and SHA cannot replace repository identity for relea
   assert.throws(() => assertExistingBackendReleaseBinding(fixture.release, fixture.tagRef, expected,
     { ...context, ownerId: 500 }), /different repository or owner/);
 });
+
+const firstLine = error => String(error.message).split('\n')[0];
+const rejectsWith = (call, expected, label) => assert.throws(call, error => {
+  assert.ok(expected.test(firstLine(error)), label + ': ' + firstLine(error));
+  return true;
+}, label);
+
+test('an existing release binding refuses every tag, publication-state and metadata defect by reason', () => {
+  const fixture = promotedFixture();
+  const expected = { image: fixture.record.metadata.images.core, mainSha: fixture.mainSha, producerSha: fixture.sourceSha, version: fixture.version,
+    profile: 'core', event: 'pull_request', receipt: fixture.receipt, mainTree: fixture.receipt.sourceTree, compatibility };
+  const bind = (release = fixture.release, tagRef = fixture.tagRef, change = {}) => () => assertReleaseBinding(release, tagRef, { ...expected, ...change });
+  assert.ok(bind()(), 'control');
+  const body = metadata => 'Certified component release.\n\n```json\n' + JSON.stringify(metadata) + '\n```';
+  const parsed = JSON.parse(fixture.release.body.match(/```json\s*\n([\s\S]*?)\n```/u)[1]);
+  for (const [name, release, expectedMessage] of [
+    ['missing release', null, /Existing backend release tag mismatch/u],
+    ['tag', { ...fixture.release, tag_name: 'backend-v9.9.9' }, /Existing backend release tag mismatch/u],
+    ['draft', { ...fixture.release, draft: true }, /must be published/u],
+    ['prerelease', { ...fixture.release, prerelease: true }, /cannot be a prerelease/u],
+    ['no body', { ...fixture.release, body: undefined }, /metadata is missing/u],
+    ['no metadata block', { ...fixture.release, body: 'plain text' }, /metadata block is ambiguous/u],
+    ['two metadata blocks', { ...fixture.release, body: fixture.release.body + '\n' + fixture.release.body }, /metadata block is ambiguous/u],
+    ['other repository', { ...fixture.release, body: body({ ...parsed, repositoryId: 101 }) }, /different repository or owner/u],
+    ['image digest', { ...fixture.release, body: body({ ...parsed, images: { ...parsed.images, core: 'ghcr.io/yohn-jp/codexia-backend:latest' } }) }, /digest|image/iu],
+  ]) rejectsWith(bind(release), expectedMessage, name);
+  rejectsWith(bind(fixture.release, { object: { type: 'tag', sha: fixture.mainSha } }), /must directly name its source/u, 'annotated tag');
+  rejectsWith(bind(fixture.release, null), /must directly name its source/u, 'missing tag');
+  rejectsWith(bind(fixture.release, fixture.tagRef, { event: 'schedule' }), /Main backend producer event mismatch/u, 'event');
+});
+
+test('verifying an existing backend release refuses malformed arguments, environment and receipts before any publication lookup', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'codexia-release-existing-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const sourceSha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  const sourceTree = backendReleaseSourceTree(sourceSha);
+  const version = readComponentVersion('backend', '450');
+  const receipt = { ...context, format: 'codexia-backend-build/v1', event: 'workflow_run', sourceSha, sourceTree, version,
+    workflowRunId: 451, workflowRunNumber: 450,
+    artifacts: { core: { id: 452, digest: 'sha256:' + '1'.repeat(64), producerAttempt: 1, archiveSha256: '2'.repeat(64) },
+      full: { id: 453, digest: 'sha256:' + '3'.repeat(64), producerAttempt: 1, archiveSha256: '4'.repeat(64) } } };
+  const record = buildRecord('backend', sourceSha, null, { core: image('5'), full: image('6'), compatibility: publishedBackendCompatibility(sourceSha),
+    event: 'workflow_run', receipt, mainTree: sourceTree });
+  const release = { tag_name: record.tag, draft: false, prerelease: false, body: record.body, published_at: '2026-01-01T00:01:00Z' };
+  const tag = { ref: 'refs/tags/' + record.tag, object: { type: 'commit', sha: sourceSha } };
+  const writeManifest = async (name, value) => { const file = path.join(dir, name); await writeFile(file, JSON.stringify(value)); return file; };
+  const manifest = await writeManifest('build.json', receipt);
+  const calls = [];
+  let tagResponse = tag;
+  t.mock.method(globalThis, 'fetch', async input => {
+    const endpoint = decodeURIComponent(new URL(input).pathname).replace('/repos/yohn-jp/codexia/', '');
+    calls.push(endpoint);
+    if (endpoint === 'releases/tags/' + record.tag) return Response.json(release);
+    if (endpoint === 'git/ref/tags/' + record.tag) return Response.json(tagResponse);
+    return Response.json({ message: 'stop' }, { status: 404 });
+  });
+  const environment = { GITHUB_REPOSITORY: context.repository, GITHUB_REPOSITORY_ID: '100', GITHUB_REPOSITORY_OWNER_ID: '50',
+    GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_run', GITHUB_SHA: sourceSha, GITHUB_RUN_ID: '451', GITHUB_RUN_NUMBER: '450',
+    CODEXIA_BACKEND_ARTIFACT_MANIFEST: manifest, GH_TOKEN: 'fixture' };
+  const baseArgs = [image('6'), sourceSha, sourceSha, version, 'full', 'workflow_run'];
+  const verify = (change = {}, args = baseArgs, options = {}) => verifyExistingBackendRelease({ env: { ...environment, ...change }, args, usePublishedSourceCompatibility: true, ...options });
+  const refused = async (promise, expectedMessage, label) => assert.rejects(promise, error => {
+    assert.ok(expectedMessage.test(firstLine(error)), label + ': ' + firstLine(error));
+    return true;
+  }, label);
+
+  const noRequest = [
+    ['ref', verify({ GITHUB_REF: 'refs/heads/feature' }), /strictly equal|Expected values/u],
+    ['image', verify({}, [image('6').replace('ghcr.io', 'evil.example'), ...baseArgs.slice(1)]), /./u],
+    ['main SHA', verify({}, [baseArgs[0], 'A'.repeat(40), ...baseArgs.slice(2)]), /did not match|regular expression/u],
+    ['producer SHA', verify({}, [...baseArgs.slice(0, 2), 'z', ...baseArgs.slice(3)]), /did not match|regular expression/u],
+    ['version', verify({}, [...baseArgs.slice(0, 3), '01.2.3', ...baseArgs.slice(4)]), /did not match|regular expression/u],
+    ['profile', verify({}, [...baseArgs.slice(0, 4), 'standard', baseArgs[5]]), /falsy value|The expression/u],
+    ['event', verify({}, [...baseArgs.slice(0, 5), 'schedule']), /falsy value|The expression/u],
+    ['publication event', verify({ GITHUB_EVENT_NAME: 'pull_request' }), /Invalid main publication event/u],
+    ['token', verify({ GH_TOKEN: '' }), /GitHub Actions read token required/u],
+    ['repository identity', verify({ GITHUB_REPOSITORY_ID: '' }), /Missing Actions repository or owner ID/u],
+  ];
+  for (const [name, promise, expectedMessage] of noRequest) await refused(promise, expectedMessage, name);
+  assert.deepEqual(calls, [], 'argument and environment refusals make no GitHub request');
+
+  tagResponse = { ...tag, ref: 'refs/tags/backend-v9.9.9' };
+  await refused(verify(), /does not match the exact requested tag/u, 'tag ref');
+  tagResponse = { ...tag, object: { type: 'tag', sha: sourceSha } };
+  await refused(verify(), /must directly name its source/u, 'annotated tag');
+  tagResponse = { ...tag, object: { type: 'commit', sha: 'b'.repeat(40) } };
+  await refused(verify(), /tag\/main source mismatch/u, 'tag source');
+  tagResponse = tag;
+  for (const [name, change, expectedMessage] of [
+    ['manifest missing', { CODEXIA_BACKEND_ARTIFACT_MANIFEST: undefined }, /Backend build manifest path is invalid/u],
+    ['manifest relative', { CODEXIA_BACKEND_ARTIFACT_MANIFEST: 'build.json' }, /Backend build manifest path is invalid/u],
+    ['run id', { GITHUB_RUN_ID: '452' }, /build receipt run ID mismatch/u],
+    ['run number', { GITHUB_RUN_NUMBER: '451' }, /build receipt run number mismatch/u],
+  ]) await refused(verify(change), expectedMessage, name);
+  for (const [name, patch, expectedMessage] of [
+    ['source', { sourceSha: 'c'.repeat(40) }, /build receipt source mismatch/u],
+    ['version', { version: readComponentVersion('backend', '449') }, /build receipt version mismatch/u],
+    ['tree', { sourceTree: 'd'.repeat(40) }, /build receipt tree mismatch/u],
+  ]) await refused(verify({ CODEXIA_BACKEND_ARTIFACT_MANIFEST: await writeManifest(name + '.json', { ...receipt, ...patch }) }), expectedMessage, 'receipt ' + name);
+  await refused(verify({}, [...baseArgs.slice(0, 5), 'pull_request'], {}), /Backend promotion receipt directory is invalid/u, 'promotion directory');
+  await refused(verify({ CODEXIA_BACKEND_PROMOTION_DIR: 'relative' }, [...baseArgs.slice(0, 5), 'pull_request']), /Backend promotion receipt directory is invalid/u, 'relative promotion directory');
+  await refused(verify({}, [...baseArgs.slice(0, 2), 'e'.repeat(40), ...baseArgs.slice(3)]), /Main producer SHA mismatch/u, 'main producer SHA');
+  // Control: with the recorded publication run absent, the same inputs reach the final publication lookup.
+  await refused(verify(), /No successful main backend publication run binds the existing immutable digest|Unexpected|stop|Not Found/iu, 'control reaches the publication lookup');
+});
