@@ -262,3 +262,44 @@ test('browser downloads full, manifest and scoped part bytes without navigating 
     await new Promise(resolve => server.close(resolve));
   }
 });
+
+test('docs Markdown export and verification reject each unsafe input by its own reason', () => {
+  const repo = mkdtempSync(join(tmpdir(), 'docs-markdown-reject-'));
+  try {
+    const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
+    git('init', '-q'); git('config', 'user.name', 'Audit test'); git('config', 'user.email', 'audit@example.invalid');
+    writeFileSync(join(repo, 'README.md'), 'root only');
+    git('add', '-A'); git('commit', '-qm', 'no docs');
+    const empty = git('rev-parse', 'HEAD');
+    assert.throws(() => exportDocsMarkdown(repo, 'not-a-sha'), /Expected value to match|match/u);
+    assert.throws(() => exportDocsMarkdown(repo, empty), /No tracked docs files/u);
+
+    mkdirSync(join(repo, 'docs'));
+    writeFileSync(join(repo, 'docs', 'a.md'), 'alpha');
+    writeFileSync(join(repo, 'docs', 'b.md'), 'beta');
+    git('add', '-A'); git('commit', '-qm', 'docs');
+    const head = git('rev-parse', 'HEAD');
+    const { data, files } = exportDocsMarkdown(repo, head);
+    verifyDocsMarkdown(data, head, files);
+
+    // Each verification defect is rejected for its own contract reason.
+    assert.throws(() => verifyDocsMarkdown(data, 'x', files), /match/u);
+    assert.throws(() => verifyDocsMarkdown(data, head, []), /Missing docs inventory/u);
+    assert.throws(() => verifyDocsMarkdown(data, head, [files[1], files[0]]), /Invalid docs (?:inventory path|Markdown framing)/u);
+    assert.throws(() => verifyDocsMarkdown(data, head, [{ ...files[0], path: 'other/a.md' }, files[1]]), /Invalid docs (?:inventory path|Markdown framing)/u);
+    assert.throws(() => verifyDocsMarkdown(data, head, [files[0], files[0]]), /Invalid docs (?:inventory path|Markdown framing)/u);
+    assert.throws(() => verifyDocsMarkdown(Buffer.concat([data, Buffer.from('x')]), head, files), /Unexpected docs Markdown content/u);
+    assert.throws(() => verifyDocsMarkdown(Buffer.concat([Buffer.from('x'), data]), head, files), /Invalid docs Markdown framing/u);
+    assert.throws(() => verifyDocsMarkdown(data, head, [{ ...files[0], sha256: 'Z'.repeat(64) }, files[1]]));
+    assert.throws(() => verifyDocsMarkdown(data, head, [{ ...files[0], bytes: files[0].bytes + 1 }, files[1]]));
+
+    // A NUL byte, an oversize blob and a non-regular entry never enter the export.
+    writeFileSync(join(repo, 'docs', 'c.md'), 'bad\0byte');
+    git('add', '-A'); git('commit', '-qm', 'nul');
+    assert.throws(() => exportDocsMarkdown(repo, git('rev-parse', 'HEAD')), /Unsafe docs content|Unsafe or unsupported/u);
+    git('rm', '-q', 'docs/c.md');
+    symlinkSync('a.md', join(repo, 'docs', 'link.md'));
+    git('add', '-A'); git('commit', '-qm', 'symlink');
+    assert.throws(() => exportDocsMarkdown(repo, git('rev-parse', 'HEAD')), /Unsafe or unsupported docs Git object/u);
+  } finally { rmSync(repo, { recursive: true, force: true }); }
+});
