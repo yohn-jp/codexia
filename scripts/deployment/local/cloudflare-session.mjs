@@ -789,6 +789,9 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
         id: `cf-token:${role}`,
         title: 'Cloudflare 一時 Account API Token を発行',
         details: [
+          `目的: ${role === 'observation' ? '実観測（配備資源は変更しない。Read系の権限のみ）' : `配備（${role}）`}`,
+          'Cloudflare 上に Token を実際に作成し、終了時に失効します（認証資格の一時的な変更。配備資源の変更ではありません）',
+          `役割: ${role}`,
           `名前: ${name}`,
           `アカウント: ${accountId}`,
           `ゾーン: ${target.zoneName}`,

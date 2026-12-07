@@ -63,7 +63,7 @@ Bootstrap は対象の専用 VM 上で、権限を持つ運用者が独立認証
 
 TUI は入力・選択・承認・進捗・差分・理由コードを提供する。認定成果物の発行元repo ID/owner ID・source SHAと配備先Account/Zone/hostnameを独立に照合する。GitHub Appは初回の前提とせず、将来のActions設定時にのみ利用する。秘密、コード、token応答、登録キーを端末・ログ・URL・コマンド引数・CI artifactに出さない。結果は済・未実施・未知を区別する。
 
-初回 `doctor` / `plan` 相当は読取りのみであり、別の予備操作を新規 `init` の必須前提にしない。認証と独立な観測は並行できるが、依存関係と承認の前後関係は固定する。定数 sleep、無意味な再ログイン、Cloudflare API の subprocess 一呼出しごとの Node 起動、無制限 retry を避ける。
+初回 `doctor` 相当は読取りのみで、Cloudflare の資格を発行しない。`plan` 相当は配備資源を読取りのみで観測するが、観測用の一時 Account API Token の作成・検証・失効だけは、本書の「`plan` の観測用 Token」が定める承認付きの外部変更である。別の予備操作を新規 `init` の必須前提にしない。認証と独立な観測は並行できるが、依存関係と承認の前後関係は固定する。定数 sleep、無意味な再ログイン、Cloudflare API の subprocess 一呼出しごとの Node 起動、無制限 retry を避ける。
 <<<
 
 [TEXT]
@@ -411,8 +411,10 @@ STATEMENT: >>>
 | コマンド | 意味 |
 | --- | --- |
 | `run` | 対話では安全な停止境界まで段階ごとに再観測・別承認・実行を繰り返す。非対話では承認した単一段階を実行する。再実行は常に実観測から始まり、収束済みの段階をスキップする |
-| `plan` | 認定 Release 検証・実観測・Plan 提示まで。構成変更なし |
-| `doctor` | 読取りのみ。不足条件と次の操作を表示する |
+| `plan` | 認定 Release 検証・実観測・Plan 提示まで。配備資源（DNS・Tunnel・Access・Worker・Tofu State・VM 構成）は変更しない。ただし観測に必要な一時 Account API Token を Cloudflare 上に実際に作成し、終了時に失効する（下記「`plan` の観測用 Token」） |
+| `doctor` | 読取りのみ。Cloudflare に接続せず Token も発行しない。不足条件と次の操作を表示する |
+
+**`plan` の観測用 Token（承認付き例外）。** 「配備資源が読取りのみ」と「認証資格の一時変更」を混同しない。`plan` は実観測のため、観測 role（Read 系グループのみ、有限期限）の一時 Account API Token を**Cloudflare 上に実際に作成**し、検証して観測に使い、終了時に ID 単位で失効して事後確認する。作成の直前に、目的・対象 Account/Zone・観測 role と権限・期限・「Cloudflare 上に作成し終了時に失効する」ことを表示し、既定拒否の本人承認を得る。承認拒否・権限不足・発行結果不明のときは実観測を省略せず、「資源なし」「変更なし」と推定せず UNKNOWN/BLOCKED で停止する。発行応答の喪失や失効の未確認は正常な後始末と表現せず、残存リスク・Token 名・最終有効期限・安全な対処（Cloudflare の Account token 一覧で確認）を通知し、名前指定の削除や無断の再発行をしない。`plan` が発行できる role は観測 role だけで、インフラ変更・公開用 role は発行しない。この承認は `run` の承認・host lock・Plan digest・R4〜R6 の判断を代替せず、`run` の承認は別に取る。
 
 旧 CLI の `status`・`version`・`--json` という個別構文は継承しない。機械可読の診断要求は下記の意味契約として保持する。
 
@@ -662,7 +664,7 @@ MID: 131559357b98e22b0012a2a668b39a11
 STATEMENT: >>>
 **採用決定:** Cloudflare 認証・API 資格の発行は Cloudflare 公式 `cf`（固定版）を一時アダプターとして利用し、`cf auth login --device` による本人同意から、用途別・最小権限・有限期限の Account API Token の発行・検証・失効までを一貫して行う。Cloudflare 資源の作成・変更は OpenTofu と固定版 Provider が担い、Bootstrap は Cloudflare の独自 CRUD・State 管理・ロック・retry を持たない。自作 OAuth Client、PKCE callback server、SSH local forwarding、手動 API Token template/input fallback、OAuth 内部資格の読取りを採用しない。第三者の Device Authorization Grant は公式非対応であり、公式 cf の対応 flow と混同しない。`cf` は release candidate の例外採用であり、供給網検証が成立しなければ起動しない。固定された公式配布物の help、scope catalogue、実 grant、JSON schema を Phase F の実サービス適格性試験で照合する。
 
-`doctor` / `plan` は読取りのみの観測を行う。`run` は正常系で Device Flow を実行し、Account API Token の発行に公式の `account_api_tokens:create` と対象 account の権限、発行する全 permission group を包含する grant を要する。scope の具体的な名前は公式 cf の固定版が受理するものと実際の grant を照合して確定する。変更前に account、user authorization、token issuance interface、permission-group catalogue の名前/ID/scope/selectable、発行先 resource と grant を検証する。catalogue 未取得、権限不足、permission 名/スコープの不一致・複数候補、公式 cf schema 不適合、入力不正、ポリシー生成失敗を異なる理由で報告する。読取りで証明できない発行権限は未検証として明示し、承認前の試験 token 発行で代用しない。権限不足を広範な token で回避しない。認証プロファイル・HOME・XDG・keyring の影響を隔離し、既存利用者の資格情報を読まず、既存環境変数由来の API token を継承しない。OAuth 資格は tmpfs 限定の隔離領域だけに置く。実行結果の秘密を TTY、引数、CI 出力、永続的な設定ファイルに出さない。
+`doctor` は読取りのみで、Token を発行しない。`plan` は配備資源を読取りのみで観測し、観測 role の一時 Token の作成・失効だけを承認付きで行う。`run` は正常系で Device Flow を実行し、Account API Token の発行に公式の `account_api_tokens:create` と対象 account の権限、発行する全 permission group を包含する grant を要する。scope の具体的な名前は公式 cf の固定版が受理するものと実際の grant を照合して確定する。変更前に account、user authorization、token issuance interface、permission-group catalogue の名前/ID/scope/selectable、発行先 resource と grant を検証する。catalogue 未取得、権限不足、permission 名/スコープの不一致・複数候補、公式 cf schema 不適合、入力不正、ポリシー生成失敗を異なる理由で報告する。読取りで証明できない発行権限は未検証として明示し、承認前の試験 token 発行で代用しない。権限不足を広範な token で回避しない。認証プロファイル・HOME・XDG・keyring の影響を隔離し、既存利用者の資格情報を読まず、既存環境変数由来の API token を継承しない。OAuth 資格は tmpfs 限定の隔離領域だけに置く。実行結果の秘密を TTY、引数、CI 出力、永続的な設定ファイルに出さない。
 
 | 対象 | 公式 API / 責務 |
 | --- | --- |
@@ -672,7 +674,7 @@ STATEMENT: >>>
 
 Codexia 固有の Cloudflare edge 資源（単一 remotely managed Tunnel と ingress、製品・管理 hostname の DNS、Access application と専用 policy、空の通常 frontend Worker と routes）の唯一の構築・変更入口は、審査済み HCL による OpenTofu を承認付きで実行する Bootstrap の `run` とする。認定 source の `deploy/cloudflare/ui-routes.json`、`identity-probes.json`、`public-protocol-paths.json` を所望状態とし、同じ契約から実観測・計画・適用・再観測を行う。資源 ID の正本は Cloudflare の実状態であり、既存資源は実観測の後に承認付きの import で State に採用する。State は専用 PostgreSQL の pg Backend に暗号化して保持し（独立 State 台帳は持たない）、State 喪失・暗号化鍵喪失・同名/別 owner 候補・作成結果不明は同一 ID/AUD の採用または安全停止で扱う。アカウント共通 IdP、共有 reusable Allow/Service Auth policy の規則、zone/WAF、他 repo/hostname の資源は account owner の所有のまま読み取り・照合のみを行う。共有 policy への attachment と専用 policy は区別する。通常 Worker の asset/version/deployment は共通 Deployment Engine の正規 Frontend 公開処理が所有し、Bootstrap はその呼出し元とする。OpenTofu は通常のアプリ公開を所有しない。
 
-`doctor` / `plan` は変更を一切行わない。`run` は認定 source と owner/repo ID、account/zone、正確な hostname/path、既存 resource ID/AUD を照合し、具体的な差分（秘密値は伏せる）を表示して本人の承認を得た後に OpenTofu を実行する。承認は対象と保存 Plan の digest に拘束し、lock 下の再計算で不一致なら何も適用しない。宣言された Codexia 専用 Access application と専用 policy は所望状態に一致させる。専用 policy は repository ID から導出した宣言名で識別し、既存 application に紐づく別 policy は専用 policy と誤認しない。対象 application の policy 関連付けは宣言内容に置換し、不要な関連付けだけを外す。宣言外の policy 本体と Service Token は変更・削除しない。対象の重複や所有先が特定できない場合は安全停止する。差分適用後は API 応答と独立した再読取り・実アクセスを確認する。既存 Tunnel/Access app/Worker の ID、AUD、既存 version と有効資格、他サービスの route を維持し、全面再作成しない。管理 DNS/ingress は専用 Access が有効な状態で接続し、製品の公開は独立 gate と既存 R5/R6/R8 admission に従う。OAuth/MCP Bypass は既存の exact-path のみ、runtime 受入後に限り有効化し、解除時は先に origin の Access JWT 検証を復帰する。Worker routes と scriptless exclusions は既存契約を維持する。
+`doctor` は変更を一切行わない。`plan` は配備資源を変更せず、観測 role の一時 Account API Token の作成・失効だけを承認付きの例外として行う。`run` は認定 source と owner/repo ID、account/zone、正確な hostname/path、既存 resource ID/AUD を照合し、具体的な差分（秘密値は伏せる）を表示して本人の承認を得た後に OpenTofu を実行する。承認は対象と保存 Plan の digest に拘束し、lock 下の再計算で不一致なら何も適用しない。宣言された Codexia 専用 Access application と専用 policy は所望状態に一致させる。専用 policy は repository ID から導出した宣言名で識別し、既存 application に紐づく別 policy は専用 policy と誤認しない。対象 application の policy 関連付けは宣言内容に置換し、不要な関連付けだけを外す。宣言外の policy 本体と Service Token は変更・削除しない。対象の重複や所有先が特定できない場合は安全停止する。差分適用後は API 応答と独立した再読取り・実アクセスを確認する。既存 Tunnel/Access app/Worker の ID、AUD、既存 version と有効資格、他サービスの route を維持し、全面再作成しない。管理 DNS/ingress は専用 Access が有効な状態で接続し、製品の公開は独立 gate と既存 R5/R6/R8 admission に従う。OAuth/MCP Bypass は既存の exact-path のみ、runtime 受入後に限り有効化し、解除時は先に origin の Access JWT 検証を復帰する。Worker routes と scriptless exclusions は既存契約を維持する。
 
 旧 Terraform CLI の構成・provider lock・tfvars・初回 Worker version 用 module、cf による独自構成収束、Terraform を使う旧 release/CI/検証・運用経路は Phase E までに撤去した。ローカル R5・R8 の Frontend 公開は共通 Deployment Engine が認定 archive を公式 Worker Versions/Assets API へ直接渡す。後続 Actions の既存 Wrangler 経路は同じ公開・認定境界に従う。未配備 Worker の初回 version は共通 Engine の正規公開処理が未配備のまま作成し、認定資産・`_headers`/`_redirects`・tag・version ID・未配備状態を照合してから既存 admission で昇格する。初回 upload のための `wrangler deploy` による即時公開は不可。固定 cf の schema、必要 grant、作成・更新・再実行の挙動、既存資源の ID/AUD 維持、拒否と中断後の再開、認定前に公開されない初回 version は Phase F で対象 owner が承認した既存環境で検証する。未検証事項を合格にせず、統合実サービス受入・CI 認定が成功するまで正式公開しない。
 
