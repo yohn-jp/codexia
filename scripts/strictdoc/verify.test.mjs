@@ -421,3 +421,62 @@ test('[TEST-TRC-02-002] canonicalizes only StrictDoc search index object keys an
   assert.equal(normalizeSearchIndexJavascript(first), expected);
   assert.equal(normalizeSearchIndexJavascript(second), expected);
 });
+
+test('[TEST-TRC-05-001] rejects each malformed GitHub run identity field by its own reason', () => {
+  const valid = {
+    GITHUB_ACTIONS: 'true', GITHUB_SERVER_URL: 'https://github.com', GITHUB_REPOSITORY: 'yohn-jp/codexia',
+    GITHUB_RUN_ID: '12345', GITHUB_RUN_ATTEMPT: '1', GITHUB_JOB: 'verify', GITHUB_SHA: 'd'.repeat(40),
+    CODEXIA_CI_SOURCE_SHA: 'c'.repeat(40), CODEXIA_CI_TASK: 'requirements-trace',
+  };
+  assert.equal(resolveRunIdentity({ ...valid, GITHUB_SHA: 'D'.repeat(40) }).eventSha, 'd'.repeat(40));
+  const cases = [
+    ['GITHUB_SERVER_URL', 'http://github.com', /Invalid GitHub server URL/],
+    ['GITHUB_SERVER_URL', 'https://github.com/evil', /Invalid GitHub server URL/],
+    ['GITHUB_REPOSITORY', 'yohn-jp', /Invalid GitHub repository identity/],
+    ['GITHUB_REPOSITORY', 'a/b/c', /Invalid GitHub repository identity/],
+    ['GITHUB_RUN_ID', '0', /Invalid GitHub run ID/],
+    ['GITHUB_RUN_ID', '12a', /Invalid GitHub run ID/],
+    ['GITHUB_RUN_ATTEMPT', '0', /Invalid GitHub run attempt/],
+    ['GITHUB_RUN_ATTEMPT', '-1', /Invalid GitHub run attempt/],
+    ['GITHUB_SHA', 'd'.repeat(39), /Invalid GitHub event SHA/],
+    ['GITHUB_SHA', 'g'.repeat(40), /Invalid GitHub event SHA/],
+    ['CODEXIA_CI_SOURCE_SHA', 'c'.repeat(41), /Invalid Codexia exact-source SHA/],
+    ['GITHUB_JOB', 'two words', /Invalid GitHub job or task ID/],
+    ['CODEXIA_CI_TASK', 'two words', /Invalid GitHub job or task ID/],
+  ];
+  for (const [key, value, message] of cases) {
+    assert.throws(() => resolveRunIdentity({ ...valid, [key]: value }), message, `${key}=${value}`);
+  }
+  assert.throws(() => resolveRunIdentity({ ...valid, CODEXIA_CI_TASK: '' }), /missing CODEXIA_CI_TASK/);
+});
+
+test('[TEST-TRC-02-001] rejects ambiguous StrictDoc search timestamps', () => {
+  const meta = '<meta name="strictdoc-search-index-timestamp" content="1">';
+  assert.throws(() => normalizeHtml(`${meta}\n${meta}`), /at most one StrictDoc search timestamp, found 2/);
+});
+
+test('[TEST-TRC-02-002] rejects search index scripts that are not a plain JSON object assignment', () => {
+  const prefix = 'window.StrictDoc.search.index = ';
+  assert.throws(() => normalizeSearchIndexJavascript('window.other = {};'), /assignment was not found/);
+  assert.throws(() => normalizeSearchIndexJavascript(`${prefix}[1];`), /does not contain a JSON object/);
+  assert.throws(() => normalizeSearchIndexJavascript(`${prefix}{"a":[1]}`), /does not contain a JSON object/);
+  for (const members of ['"x"', '[0]', '[1.5]', '["1"]']) {
+    assert.throws(() => normalizeSearchIndexJavascript(`${prefix}{"a":${members}};`), /Invalid StrictDoc search index membership for a/, members);
+  }
+});
+
+test('[TEST-TRC-04-001] reports duplicate, blank, stale and unsupported inventory classifications separately', () => {
+  const discovered = { routes: ['GET /a'], tools: [], databaseObjects: [] };
+  const base = { kind: 'route', id: 'GET /a', classification: 'REQ-1' };
+  assert.deepEqual(validateInventory(discovered, [base]), []);
+  assert.ok(validateInventory(discovered, [base, base]).includes('Duplicate inventory classification for route GET /a'));
+  const blank = validateInventory(discovered, [{ ...base, classification: '  ' }]);
+  assert.ok(blank.includes('Missing classification for route GET /a'));
+  assert.ok(blank.includes('Unclassified route GET /a'));
+  assert.ok(validateInventory(discovered, [base, { kind: 'tool', id: 'gone', classification: 'REQ-1' }]).includes('Stale inventory classification for tool gone'));
+  assert.ok(validateInventory({ ...discovered, ansibleFiles: ['a.yml'] }, [base, { kind: 'ansibleSource', id: 'a.yml', classification: 'x' }], { surfaces: [{ id: 'a.yml' }], violations: [] })
+    .includes('Per-file ansibleSource classifications are not supported; classify Ansible source groups instead.'));
+  const projected = validateInventory(discovered, [base], { surfaces: [{ id: 'old.yml' }], violations: ['projection defect'] });
+  assert.ok(projected.includes('Stale Ansible source projection old.yml'));
+  assert.ok(projected.includes('projection defect'));
+});
