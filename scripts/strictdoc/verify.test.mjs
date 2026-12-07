@@ -422,7 +422,7 @@ test('[TEST-TRC-02-002] canonicalizes only StrictDoc search index object keys an
   assert.equal(normalizeSearchIndexJavascript(second), expected);
 });
 
-test('[TEST-TRC-05-001] rejects each malformed GitHub run identity field by its own reason', () => {
+test('rejects each malformed GitHub run identity field by its own reason', () => {
   const valid = {
     GITHUB_ACTIONS: 'true', GITHUB_SERVER_URL: 'https://github.com', GITHUB_REPOSITORY: 'yohn-jp/codexia',
     GITHUB_RUN_ID: '12345', GITHUB_RUN_ATTEMPT: '1', GITHUB_JOB: 'verify', GITHUB_SHA: 'd'.repeat(40),
@@ -450,12 +450,12 @@ test('[TEST-TRC-05-001] rejects each malformed GitHub run identity field by its 
   assert.throws(() => resolveRunIdentity({ ...valid, CODEXIA_CI_TASK: '' }), /missing CODEXIA_CI_TASK/);
 });
 
-test('[TEST-TRC-02-001] rejects ambiguous StrictDoc search timestamps', () => {
+test('rejects ambiguous StrictDoc search timestamps', () => {
   const meta = '<meta name="strictdoc-search-index-timestamp" content="1">';
   assert.throws(() => normalizeHtml(`${meta}\n${meta}`), /at most one StrictDoc search timestamp, found 2/);
 });
 
-test('[TEST-TRC-02-002] rejects search index scripts that are not a plain JSON object assignment', () => {
+test('rejects search index scripts that are not a plain JSON object assignment', () => {
   const prefix = 'window.StrictDoc.search.index = ';
   assert.throws(() => normalizeSearchIndexJavascript('window.other = {};'), /assignment was not found/);
   assert.throws(() => normalizeSearchIndexJavascript(`${prefix}[1];`), /does not contain a JSON object/);
@@ -465,7 +465,7 @@ test('[TEST-TRC-02-002] rejects search index scripts that are not a plain JSON o
   }
 });
 
-test('[TEST-TRC-04-001] reports duplicate, blank, stale and unsupported inventory classifications separately', () => {
+test('reports duplicate, blank, stale and unsupported inventory classifications separately', () => {
   const discovered = { routes: ['GET /a'], tools: [], databaseObjects: [] };
   const base = { kind: 'route', id: 'GET /a', classification: 'REQ-1' };
   assert.deepEqual(validateInventory(discovered, [base]), []);
