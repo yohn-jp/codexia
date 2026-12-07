@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { assertBackendImageIdentity, expectedBackendMigrationFingerprint } from './image-inspection.mjs';
-import { schemaSourceFingerprint, schemaSourceNames } from '../../../packages/persistence-postgres/src/schema-source.ts';
+import { createHash } from 'node:crypto';
+import { schemaSourceNames } from '../../../packages/persistence-postgres/src/schema-source.ts';
 import { verifyBuiltBackendImageIdentity } from './verify-image-identity.mjs';
 
 test('static backend image identity binds producer, profile, platform and compatibility',()=>{
@@ -131,7 +132,10 @@ test('historical release migration identity is computed from certified Git tree,
   git('add', '.'); git('commit', '-qm', 'certified source');
   const sha = git('rev-parse', 'HEAD');
   await writeFile(file, 'SELECT 2;\n');
-  const expected = schemaSourceFingerprint(schemaSourceNames.map(name => [name, original]));
+  // Independent oracle: the documented fingerprint format (sha256 over the name-sorted
+  // [name, sha256(sql)] list), computed here without the production helper.
+  const sha256 = text => createHash('sha256').update(text, 'utf8').digest('hex');
+  const expected = `sha256:${sha256(JSON.stringify([...schemaSourceNames].sort().map(name => [name, sha256(original)])))}`;
   assert.equal(await expectedBackendMigrationFingerprint(sha, { cwd: root }), expected);
   await assert.rejects(expectedBackendMigrationFingerprint('HEAD', { cwd: root }), /Invalid certified schema source/);
 });
