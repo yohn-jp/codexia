@@ -430,6 +430,17 @@ test('R5 refuses changed ingress before promotion and never records an unverifie
   assert.equal(f.records.length, 0);
 });
 
+test('R5 refuses a canonical ingress that changed while the frontend was being published', async () => {
+  const f = await enrollmentFixture();
+  const edge = {
+    stage: (...args) => f.client.stage(...args),
+    deployForOwnerEnrollment: (...args) => f.client.deployForOwnerEnrollment(...args),
+    observeLifecycle: async (...args) => ({ ...(await f.client.observeLifecycle(...args)), ingressDigest: 'sha256:changed' }),
+  };
+  await assert.rejects(f.publish({ edge }), error => error.message.split('\n')[0] === 'Canonical ingress changed during frontend publication');
+  assert.equal(f.records.length, 0);
+});
+
 test('first Worker upload registers certified assets and creates a version without deploying', async () => {
   const requests = [];
   let hashes;

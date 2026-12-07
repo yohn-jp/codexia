@@ -139,3 +139,71 @@ test('recorder consumes a JSON document, binds exact run evidence, and never rec
   assert.notEqual(run(golden['first-activation'].current).status, 0);
   assert.equal(readFileSync(reportPath, 'utf8'), saved);
 });
+
+test('a malformed continuity policy is refused at load time for its own reason', async t => {
+  const { copyFileSync } = await import('node:fs');
+  const { pathToFileURL } = await import('node:url');
+  const source = fileURLToPath(new URL('./', import.meta.url));
+  const base = JSON.parse(readFileSync(join(source, 'runtime-continuity.policy.json'), 'utf8'));
+  const checkpoint = Object.keys(base.checkpoints).find(name => base.checkpoints[name].previous === 'required');
+  const initial = Object.keys(base.checkpoints).find(name => base.checkpoints[name].previous === 'absent');
+  const clone = () => structuredClone(base);
+  const rename = (policy, from, to) => { policy.checkpoints[to] = policy.checkpoints[from]; delete policy.checkpoints[from]; return policy; };
+  const cases = [
+    ['wrong format', p => { p.format = 'other'; }, /Expected values to be strictly equal/u],
+    ['common drift', p => { p.common.apiWriterCount = 2; }, /Invalid common runtime invariant policy/u],
+    ['empty inventory', p => { p.checkpoints = {}; }, /Checkpoint policy inventory is empty/u],
+    ['checkpoint identity', p => rename(p, checkpoint, 'Bad Name'), /Invalid checkpoint identity/u],
+    ['previous policy', p => { p.checkpoints[checkpoint].previous = 'sometimes'; }, /invalid previous policy/u],
+    ['sentinel policy', p => { p.checkpoints[checkpoint].sentinel = 'lost'; }, /invalid sentinel policy/u],
+    ['dlv reference', p => { p.checkpoints[checkpoint].dlvIds = ['DLV-XX-01']; }, /invalid DLV contract reference/u],
+    ['dlv empty', p => { p.checkpoints[checkpoint].dlvIds = []; }, /invalid DLV contract reference/u],
+    ['unknown field', p => { p.checkpoints[checkpoint].compare.surprise = 'unchanged'; }, /invalid comparison operator/u],
+    ['unknown operator', p => { p.checkpoints[checkpoint].compare.dbImage = 'maybe'; }, /invalid comparison operator/u],
+    ['initial compares', p => { p.checkpoints[initial].compare = { dbImage: 'unchanged' }; }, /initial state cannot compare previous evidence/u],
+    ...['dbContainer', 'dbImage', 'volumes'].map(field => [`missing ${field}`, p => { delete p.checkpoints[checkpoint].compare[field]; }, new RegExp(`missing continuity of ${field}`, 'u')]),
+  ];
+  let index = 0;
+  const load = async mutate => {
+    const directory = mkdtempSync(join(tmpdir(), 'codexia-continuity-policy-'));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    copyFileSync(join(source, 'runtime-continuity.mjs'), join(directory, 'runtime-continuity.mjs'));
+    const policy = clone();
+    mutate(policy);
+    writeFileSync(join(directory, 'runtime-continuity.policy.json'), JSON.stringify(policy));
+    return import(pathToFileURL(join(directory, 'runtime-continuity.mjs')).href + '?case=' + index++);
+  };
+  await load(() => {});
+  for (const [label, mutate, expected] of cases) {
+    await assert.rejects(load(mutate), error => error.code === 'ERR_ASSERTION' && expected.test(error.message.split('\n')[0]), label);
+  }
+});
+
+test('recording refuses a report and image proof from different sources, runs or attempts', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'codexia-record-continuity-'));
+  try {
+    const tool = fileURLToPath(new URL('./record-runtime-continuity.mjs', import.meta.url));
+    const write = (name, value) => { const file = join(directory, name); writeFileSync(file, JSON.stringify(value)); return file; };
+    const identity = { sourceSha: 'a'.repeat(40), runId: '9', runAttempt: 1 };
+    const evidence = write('evidence.json', { ...identity, candidates: {} });
+    const run = (report, args = [report, evidence, 'first-activation', 'candidate']) =>
+      spawnSync(process.execPath, [tool, ...args], { input: '{}', encoding: 'utf8', timeout: 20000 });
+    const cases = [
+      [{ ...identity, sourceSha: 'b'.repeat(40) }, /Lifecycle report and image proof source mismatch/u],
+      [{ ...identity, runId: '10' }, /Lifecycle report and image proof run mismatch/u],
+      [{ ...identity, runAttempt: 2 }, /Lifecycle report and image proof attempt mismatch/u],
+    ];
+    for (const [report, expected] of cases) {
+      const result = run(write('report.json', report));
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, expected);
+    }
+    const result = run(write('report.json', identity), ['only-one']);
+    assert.match(result.stderr, /Expected report, evidence, checkpoint and run-bound candidate role/u);
+    const control = run(write('report.json', identity));
+    assert.notEqual(control.status, 0);
+    assert.doesNotMatch(control.stderr, /Lifecycle report and image proof/u);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

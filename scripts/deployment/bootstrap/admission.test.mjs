@@ -3,6 +3,7 @@ import test from 'node:test';
 import { createDeploymentPlan } from '../preflight/plan.mjs';
 import { planFromObservations as observeWithContext } from '../preflight/observe.mjs';
 import { admitBootstrap, ownerSetupFrontendBindings, initialFrontendNeedsPublication, assertInitialFrontendReady } from './admission.mjs';
+import { runProtectedBootstrap } from './protected-admission.mjs';
 
 const context = { repository: 'yohn-jp/codexia', owner: 'yohn-jp', repo: 'codexia', repositoryId: 1450072993, ownerId: 405 };
 const planFromObservations = evidence => observeWithContext({ ...evidence, context });
@@ -307,4 +308,40 @@ test('R5 normal frontend publication requires protected canonical ingress and an
     { routesReady: false }, { publicProtocolEnabled: true },
     { backend: {} }, { frontendState: 'unknown' },
   ]) assert.throws(() => initialFrontendNeedsPublication({ ...empty, ...changed }, candidate));
+});
+
+test('R5 initial frontend admission names its own reason for an unobserved absence or a different live identity', () => {
+  const candidate = { format: 'codexia-frontend-identity/v1', sourceSha: 'a'.repeat(40), version: '1.2.3', profile: 'full', apiEpoch: 3 };
+  const empty = { routesReady: true, publicProtocolEnabled: false, backend: null, frontendState: 'absent', deployment: null, frontend: null };
+  assert.throws(() => initialFrontendNeedsPublication({ ...empty, deployment: { versionId: 'version' } }, candidate),
+    error => error.message.split('\n')[0] === 'Frontend absence must be positively observed');
+  const deployed = { ...empty, frontendState: 'running', deployment: { versionId: 'version' }, frontend: candidate };
+  // Same release identity but an extra live field: no publication is needed, yet it is not the certified identity.
+  assert.throws(() => assertInitialFrontendReady({ ...deployed, frontend: { ...candidate, unexpected: true } }, candidate),
+    error => error.message.split('\n')[0] === 'Live frontend differs from the certified identity');
+});
+
+test('protected Frontend publication needs its own approval phrase, the install intent and the protected Worker credential', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const window = { id: 'r5', notBefore: observedAt, notAfter: '2026-11-24T07:00:00.000Z' };
+  const pending = fixture({ H: 'ready', D: 'compatible', A: 'pending' }, { window });
+  const image = 'registry.example.test/codexia@sha256:' + hash;
+  const binding = { repository: 'example-org/codexia', repositoryId: 321, ownerId: 123, sourceSha: 'a'.repeat(40), configIdentity: 'b'.repeat(64) };
+  const planSha256 = pending.planSha256;
+  const run = ({ env = {}, request = { intent: 'install' } } = {}) => runProtectedBootstrap({
+    bootstrapMode: 'publish-frontend',
+    env: { CODEXIA_BOOTSTRAP_PREFLIGHT_RUN_ID: '90', CODEXIA_BOOTSTRAP_PREFLIGHT_ATTEMPT: '2', CODEXIA_BOOTSTRAP_PLAN_SHA256: planSha256,
+      CODEXIA_INITIAL_FRONTEND_APPROVAL: 'PUBLISH_INITIAL_FRONTEND', ...env },
+    binding, context: {}, request, host: { database: { setupImage: image }, topology: {} }, edge: {}, edgeReader: {}, config: { accountId: 'a'.repeat(32) },
+    candidateBackend: { image }, candidateFrontend: { identity: {} },
+    reviewed: { ...binding, runId: 90, attempt: 2, planSha256, plan: pending.plan }, result: { plan: pending.current },
+    mainSource: async () => {}, onStage: () => {},
+  });
+  const reason = error => String(error.message).split('\n')[0];
+  const failure = await run().then(() => null, error => error);
+  assert.equal(reason(failure), 'Canonical Worker publication credential and account must match the protected target');
+  for (const over of [{ env: { CODEXIA_INITIAL_FRONTEND_APPROVAL: 'PUBLISH' } }, { env: { CODEXIA_INITIAL_FRONTEND_APPROVAL: undefined } }, { request: { intent: 'adopt' } }]) {
+    const refused = await run(over).then(() => null, error => error);
+    assert.match(reason(refused), /^Expected values to be strictly equal/u, JSON.stringify(over));
+  }
 });

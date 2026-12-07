@@ -86,3 +86,8 @@ test('fixture is explicit, confined to PR and cannot qualify as production', asy
   await assert.rejects(() => readDeploymentConfiguration({ ...fixture, GITHUB_EVENT_NAME: 'workflow_dispatch' }));
   await assert.rejects(() => readDeploymentConfiguration({ ...fixture, CODEXIA_CONFIGURATION_MODE: 'repository' }));
 });
+
+test('repository configuration is refused on a pull request run before any protected target is read', async () => {
+  await assert.rejects(readDeploymentConfiguration({ ...context, GITHUB_EVENT_NAME: 'pull_request' }),
+    error => error.message === 'PR runs cannot use production deployment configuration');
+});
