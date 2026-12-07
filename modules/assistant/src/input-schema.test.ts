@@ -115,3 +115,130 @@ test('synonym, sandbox zukan and dialogue previews validate their structure', ()
     rejects(topics, { participantEntityIds: ids }, /participantEntityIds must contain two to eight/);
   }
 });
+
+const snapshot = { projectId: 'p', projectVersion: 3 };
+const draft = {
+  sceneId: 's',
+  documentPath: 'manuscript/a.md',
+  documentRevision: null,
+  sceneRevision: 'r',
+  text: 't',
+  snapshot,
+  baseSnapshot: snapshot,
+  baseSceneRevision: null,
+};
+
+test('dialogue turn inputs choose exactly one of a speaker or a line count within the selected participants', () => {
+  const single = 'assistant.dialogue.turn.preview';
+  const bulk = 'assistant.dialogue.turns.preview';
+  const base = { participantEntityIds: ['a', 'b', 'a'] };
+  assert.deepEqual(parse(single, { ...base, speakerEntityId: 'a' }), {
+    participantEntityIds: ['a', 'b'],
+    precedingLines: [],
+    speakerEntityId: 'a',
+  });
+  assert.deepEqual(
+    parse(bulk, {
+      ...base,
+      lineCount: 30,
+      sketchId: 'k',
+      topic: 't',
+      situation: 's',
+      precedingLines: [{ speakerEntityId: 'a', text: 'x' }],
+    }),
+    {
+      participantEntityIds: ['a', 'b'],
+      precedingLines: [{ speakerEntityId: 'a', text: 'x' }],
+      lineCount: 30,
+      sketchId: 'k',
+      topic: 't',
+      situation: 's',
+    },
+  );
+  assert.deepEqual(parse(single, { participantEntityIds: ['a'], speakerEntityId: 'a' }), {
+    participantEntityIds: ['a'],
+    precedingLines: [],
+    speakerEntityId: 'a',
+  });
+  for (const ids of [[], 'a', Array.from({ length: 9 }, (_, index) => `p${index}`), ['a', ''], ['a', 5], ['a', 'x'.repeat(257)]]) {
+    rejects(single, { participantEntityIds: ids, speakerEntityId: 'a' }, 'participantEntityIds must contain one to eight entity IDs');
+  }
+  rejects(single, { ...base, speakerEntityId: 'a', precedingLines: 'x' }, 'precedingLines must contain at most 80 lines');
+  rejects(
+    single,
+    { ...base, speakerEntityId: 'a', precedingLines: Array.from({ length: 81 }, () => ({ speakerEntityId: 'a', text: 'x' })) },
+    'precedingLines must contain at most 80 lines',
+  );
+  rejects(single, { ...base, speakerEntityId: 'a', precedingLines: [null] }, 'precedingLines[0] must be an object');
+  rejects(
+    single,
+    { ...base, speakerEntityId: 'a', precedingLines: [{ speakerEntityId: 'a', text: '' }] },
+    /precedingLines\[0\]\.text must be a non-empty string of at most 2000/,
+  );
+  rejects(
+    single,
+    { ...base, speakerEntityId: 'a', precedingLines: [{ text: 'x' }] },
+    /precedingLines\[0\]\.speakerEntityId must be a non-empty string/,
+  );
+  for (const lineCount of [0, 31, 1.5, '2']) rejects(bulk, { ...base, lineCount }, 'lineCount must be an integer from 1 to 30');
+  rejects(single, base, 'choose exactly one of speakerEntityId or lineCount');
+  rejects(single, { ...base, speakerEntityId: 'a', lineCount: 2 }, 'choose exactly one of speakerEntityId or lineCount');
+  rejects(single, { ...base, speakerEntityId: 'ghost' }, 'speakerEntityId must be a selected participant');
+  rejects(bulk, { participantEntityIds: ['a', 'a'], lineCount: 2 }, 'bulk dialogue requires at least two participants');
+  rejects(single, { ...base, speakerEntityId: 'a', topic: 'x'.repeat(2001) }, /topic must be a non-empty string of at most 2000/);
+  rejects(single, { ...base, speakerEntityId: 'a', situation: 'x'.repeat(4001) }, /situation must be a non-empty string of at most 4000/);
+});
+
+test('continuation preview bounds sentences, retrieval size, token budget and the editor draft', () => {
+  const id = 'assistant.continuation.preview';
+  assert.deepEqual(parse(id, {}), { k: 8 });
+  assert.deepEqual(parse(id, { sceneId: 's', chapterId: 'c', recentSentences: [' a ', ' '], k: 0, tokenBudget: 200000 }), {
+    sceneId: 's',
+    chapterId: 'c',
+    recentSentences: ['a'],
+    k: 0,
+    tokenBudget: 200000,
+  });
+  assert.equal((parse(id, { k: 40 }) as { k: number }).k, 40);
+  for (const k of [-1, 41, 1.5, '8']) rejects(id, { k }, 'k must be between 0 and 40');
+  for (const tokenBudget of [0, 200001, 1.5, '10']) rejects(id, { tokenBudget }, 'tokenBudget must be an integer between 1 and 200000');
+  for (const recentSentences of ['x', Array.from({ length: 2001 }, () => 'a'), [5], ['x'.repeat(8001)]]) {
+    rejects(id, { recentSentences }, 'recentSentences must be an array of up to 2000 bounded strings');
+  }
+  rejects(id, { editorDraft: draft }, 'sceneId is required when editorDraft is provided');
+  const parsed = parse(id, { sceneId: 's', editorDraft: draft }) as { editorDraft: typeof draft };
+  assert.deepEqual(parsed.editorDraft, draft);
+});
+
+test('editor drafts bind identity, revisions, text and the recorded remote base', () => {
+  const id = 'assistant.continuation.preview';
+  const check = (patch: Record<string, unknown>, message: string | RegExp) =>
+    rejects(id, { sceneId: 's', editorDraft: { ...draft, ...patch } }, message);
+  check({ snapshot: null }, 'editorDraft.snapshot must be an object');
+  check({ baseSnapshot: 'x' }, 'editorDraft.baseSnapshot must be an object');
+  check({ snapshot: { projectId: '', projectVersion: 3 } }, /editorDraft\.snapshot\.projectId must be a non-empty string/);
+  for (const projectVersion of [-1, 1.5, '3']) {
+    check({ snapshot: { projectId: 'p', projectVersion } }, 'editorDraft.snapshot.projectVersion must be a non-negative safe integer');
+  }
+  check({ sceneId: ' ' }, /editorDraft\.sceneId must be a non-empty string/);
+  check({ documentPath: '' }, /editorDraft\.documentPath must be a non-empty string/);
+  check({ documentPath: '../x.md' }, 'editorDraft.documentPath must be a safe project path');
+  for (const documentRevision of ['', 5, 'x'.repeat(257), undefined]) {
+    check({ documentRevision }, 'editorDraft.documentRevision must be null or a bounded revision string');
+  }
+  for (const baseSceneRevision of ['', 5, 'x'.repeat(257), undefined]) {
+    check({ baseSceneRevision }, 'editorDraft.baseSceneRevision must be null or a bounded revision string');
+  }
+  for (const sceneRevision of [null, '', 5, 'x'.repeat(257)])
+    check({ sceneRevision }, 'editorDraft.sceneRevision must be a bounded revision string');
+  for (const text of [5, 'x'.repeat(256001)]) check({ text }, 'editorDraft.text must be a string of at most 256000 characters');
+  assert.doesNotThrow(() =>
+    parse(id, { sceneId: 's', editorDraft: { ...draft, documentRevision: 'd', baseSceneRevision: 'b', text: 'x'.repeat(256000) } }),
+  );
+  assert.throws(() => parse(id, { sceneId: 's', editorDraft: { ...draft, baseSnapshot: { projectId: 'p', projectVersion: 2 } } }), {
+    code: 'assistant_editor_draft_stale',
+  });
+  assert.throws(() => parse(id, { sceneId: 's', editorDraft: { ...draft, baseSnapshot: { projectId: 'q', projectVersion: 3 } } }), {
+    code: 'assistant_editor_draft_stale',
+  });
+});
