@@ -617,11 +617,12 @@ test('specification authority and native iOS and IaC sources select the existing
 });
 
 const firstLine = error => error.message.split('\n')[0];
-const rejectsWithReason = (fn, reason) => assert.throws(fn, error => {
-  assert.equal(error.code, 'ERR_ASSERTION');
-  assert.equal(firstLine(error), reason);
-  return true;
-});
+const rejectsWithReason = (fn, reason) =>
+  assert.throws(fn, error => {
+    assert.equal(error.code, 'ERR_ASSERTION');
+    assert.equal(firstLine(error), reason);
+    return true;
+  });
 
 test('task invocation and source capture reject each malformed request with its own reason', async t => {
   for (const task of ['', undefined, null, 7, {}]) rejectsWithReason(() => taskInvocation(task), 'Task name is required');
@@ -638,10 +639,16 @@ test('task invocation and source capture reject each malformed request with its 
   await git(root, 'read-tree', 'HEAD');
   await git(root, 'update-index', '--force-remove', 'package.json');
   const withoutManifest = await git(root, 'commit-tree', await git(root, 'write-tree'), '-m', 'x');
-  rejectsWithReason(() => captureTaskInputSource({ root, sha: withoutManifest, runtime }), 'Task proof requires a regular root package.json');
+  rejectsWithReason(
+    () => captureTaskInputSource({ root, sha: withoutManifest, runtime }),
+    'Task proof requires a regular root package.json',
+  );
   await git(root, 'update-index', '--add', '--cacheinfo', `120000,${manifestOid},package.json`);
   const symlinkManifest = await git(root, 'commit-tree', await git(root, 'write-tree'), '-m', 'x');
-  rejectsWithReason(() => captureTaskInputSource({ root, sha: symlinkManifest, runtime }), 'Task proof requires a regular root package.json');
+  rejectsWithReason(
+    () => captureTaskInputSource({ root, sha: symlinkManifest, runtime }),
+    'Task proof requires a regular root package.json',
+  );
   await git(root, 'update-index', '--force-remove', 'package.json');
   await git(root, 'update-index', '--add', '--cacheinfo', `100755,${manifestOid},package.json`);
   const executableManifest = await git(root, 'commit-tree', await git(root, 'write-tree'), '-m', 'x');
@@ -651,5 +658,8 @@ test('task invocation and source capture reject each malformed request with its 
   await git(root, 'update-index', '--add', '--cacheinfo', `100644,${manifestOid},package.json`);
   await git(root, 'update-index', '--add', '--cacheinfo', `160000,${sha},vendor/submodule`);
   const withSubmodule = await git(root, 'commit-tree', await git(root, 'write-tree'), '-m', 'x');
-  rejectsWithReason(() => captureTaskInputSource({ root, sha: withSubmodule, runtime }), 'Unsupported task input object type for vendor/submodule');
+  rejectsWithReason(
+    () => captureTaskInputSource({ root, sha: withSubmodule, runtime }),
+    'Unsupported task input object type for vendor/submodule',
+  );
 });
