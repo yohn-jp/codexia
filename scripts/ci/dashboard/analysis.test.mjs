@@ -507,3 +507,28 @@ test('browser JavaScript syntax is valid without requiring a DOM at test time', 
   const check = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });
   assert.equal(check.status, 0, check.stderr);
 });
+
+test('dashboard refuses unrecognized nested profile graphs, missing profile callers and malformed inventories for their own reason', async () => {
+  const caller = profile => ['  profile_' + profile + ':', '    name: profile-' + profile, '    needs:', '      - plan'];
+  const verify = callers => ['jobs:', '  plan:', '    name: plan', ...callers.flat(), '  certification:', '    name: certification', '    needs:', '      - plan'].join('\n');
+  const profile = (build = true, browser = true, needsBuild = true) => ['jobs:',
+    ...(build ? ['  build:', '    name: build-${{ inputs.profile }}'] : []),
+    ...(browser ? ['  browser:', '    name: browser-${{ matrix.group }}', ...(needsBuild ? ['    needs:', '      - build'] : [])] : []),
+  ].join('\n');
+  const both = verify([caller('core'), caller('full')]);
+  assert.doesNotThrow(() => readVerifyGraph({ verify: both, profile: profile() }));
+  for (const bad of [profile(false), profile(true, false), profile(true, true, false)])
+    assert.throws(() => readVerifyGraph({ verify: both, profile: bad }), error => error.message === 'Unrecognized Verify profile dependency graph');
+  for (const missing of [verify([caller('core')]), verify([caller('full')]), verify([])])
+    assert.throws(() => readVerifyGraph({ verify: missing, profile: profile() }), error => error.message === 'Verify profile callers are unavailable');
+
+  const group = { number: 7, sha: 'a'.repeat(40), runs: [{ id: 5, run_attempt: 1 }] };
+  const expectFailure = (promise, message) => assert.rejects(promise, error => error.message === message);
+  await expectFailure(collectInventoryPage(async () => ({ workflow_runs: Array(101).fill({}) })), 'Invalid workflow inventory');
+  await expectFailure(collectInventoryPage(async () => ({ workflow_runs: null })), 'Invalid workflow inventory');
+  await expectFailure(collectInventoryPage(async () => ({})), 'Invalid workflow inventory');
+  for (const run of [{ id: 0, run_attempt: 1 }, { id: 5, run_attempt: 0 }, { id: 5.5, run_attempt: 1 }, { id: 5, run_attempt: 'x' }])
+    await expectFailure(collectRevision(async () => ({ jobs: [] }), graph, { ...group, runs: [run] }), 'Invalid workflow run identity');
+  for (const data of [{ jobs: null }, {}, { jobs: Array(101).fill({}) }])
+    await expectFailure(collectRevision(async () => data, graph, group), 'Invalid workflow job inventory');
+});

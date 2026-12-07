@@ -38,3 +38,10 @@ test('single samples, reused attempts and high queue cannot turn into a CI perfo
   const rerun=revision(4,300,4,{attempt:2});
   assert.equal(compareObservedPerformance(rerun,[revision(1,100,1)]).status,'NOT_COMPARABLE');
 });
+
+test('comparison refuses a non-array history or a minimum below the statistical floor', () => {
+  for (const history of [null, undefined, {}, 'history'])
+    assert.throws(() => compareObservedPerformance({}, history), error => error.message === 'Invalid comparison parameters');
+  for (const minimum of [2, 0, -1, 3.5, '3', Number.NaN])
+    assert.throws(() => compareObservedPerformance({}, [], { minimum }), error => error.message === 'Invalid comparison parameters');
+});
