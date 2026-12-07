@@ -33,3 +33,13 @@ test('unresolved workspace references and cycles cannot produce a narrow closure
   data.get('api').peerDependencies = { '@fixture/app': 'workspace:*' };
   assert.throws(() => createWorkspaceGraph(data).closure(['app']), /cycle/u);
 });
+
+test('duplicate workspace IDs and unknown workspaces are refused for their own reason', () => {
+  const data = manifests();
+  assert.throws(() => createWorkspaceGraph(data, [...WORKSPACES, WORKSPACES[0]]),
+    error => error.code === 'ERR_ASSERTION' && error.message.split('\n')[0] === 'Duplicate workspace ID');
+  const graph = createWorkspaceGraph(data);
+  assert.ok(Array.isArray(graph.dependenciesOf('app')));
+  assert.throws(() => graph.dependenciesOf('missing-workspace'),
+    error => error.code === 'ERR_ASSERTION' && error.message === 'Unknown workspace: missing-workspace');
+});
