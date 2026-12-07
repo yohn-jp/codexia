@@ -515,10 +515,7 @@ test('projection authority documents are task inputs only for the simulator root
 });
 
 test('specification authority and native iOS and IaC sources select the existing trace proof', () => {
-  for (const file of [
-    'docs/architecture/DOCUMENTATION-AUTHORITY.sdoc',
-    'docs/verification/SPECIFICATION-TOOLING-ACCEPTANCE.sdoc',
-  ]) {
+  for (const file of ['docs/architecture/DOCUMENTATION-AUTHORITY.sdoc', 'docs/verification/SPECIFICATION-TOOLING-ACCEPTANCE.sdoc']) {
     assert.ok(isRequirementsTraceInput(file), file);
     assert.equal(isTaskInputDocument(file, 'requirements-trace'), true, file);
   }
