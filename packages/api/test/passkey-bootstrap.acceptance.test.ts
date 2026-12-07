@@ -7,7 +7,8 @@ import { createServer as createHttpServer, type Server as HttpServer } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { initializeFreshPostgresSchema, inspectPostgresSchema } from '@codexia/persistence-postgres';
+import { CoreStore } from '@codexia/core';
+import { createPostgresPersistence, initializeFreshPostgresSchema, inspectPostgresSchema } from '@codexia/persistence-postgres';
 import { type Browser, type BrowserContext, type CDPSession, chromium, expect, type Page } from '@playwright/test';
 import type { LightMyRequestResponse } from 'fastify';
 import { Pool } from 'pg';
@@ -1357,6 +1358,87 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
     assert.equal(signedIn.verifyStatus, 200, signedIn.verifyCode);
     assert.equal(signedIn.credentialId, credential.rows[0]?.credentialID);
     assert.deepEqual(await active.runtime.checkOwnerSession(await sessionHeaders()), { status: 200, ownerId: enrolledId });
+
+    // DEP-01 B4: the same owner's normal Cookie Session drives the real PostgreSQL manuscript path (project -> document -> body save
+    // -> reload -> database Revision) on the application schema that setup initialised. Cookie, origin and runtime are the ones above.
+    const ownerCookie = (await sessionHeaders()).get('cookie')!;
+    // The production topology is one origin: the author API (which also serves Better Auth) takes over the origin the setup fixture held.
+    await active.fixture.close();
+    const manuscriptPersistence = createPostgresPersistence(databaseUrl);
+    const manuscriptDatabase = new Pool({ connectionString: databaseUrl });
+    const manuscriptApi = createApiServer({
+      profile: 'core',
+      store: new CoreStore({ persistence: manuscriptPersistence }),
+      persistence: manuscriptPersistence,
+      staticDir: process.cwd(),
+      hostDatabase: manuscriptDatabase,
+      betterAuth: active.runtime,
+      oauthOwner: {
+        issuer: active.runtime.issuer,
+        audience: active.runtime.audience,
+        ownerSubject: enrolledId,
+        requiredScopes: [CODEXIA_OWNER_SCOPE],
+        allowedClientIds: [...config.ownerClientIds],
+        introspectAccessToken: active.runtime.introspectAccessToken,
+        allowInsecureLoopbackForTests: true,
+      },
+    });
+    try {
+      assert.equal(await listen(manuscriptApi, port), port);
+      const manuscriptOrigin = config.publicOrigin;
+      const manuscriptBase = `${manuscriptOrigin}/api/v1/persistence`;
+      const ownerHeaders = { cookie: ownerCookie, origin: manuscriptOrigin, 'content-type': 'application/json' };
+      assert.equal((await fetch(`${manuscriptBase}/projects`)).status, 401, 'no Cookie Session, no manuscript access');
+      const projectResponse = await fetch(`${manuscriptBase}/projects`, {
+        method: 'POST',
+        headers: ownerHeaders,
+        body: JSON.stringify({ title: 'Passkey first work', settings: { language: 'ja' } }),
+      });
+      assert.equal(projectResponse.status, 201, await projectResponse.clone().text());
+      const { project } = (await projectResponse.json()) as { project: { id: string } };
+      const initial = '最初の本文😀\n';
+      const documentResponse = await fetch(`${manuscriptBase}/projects/${project.id}/documents`, {
+        method: 'POST',
+        headers: { ...ownerHeaders, 'Idempotency-Key': `create-${randomUUID()}` },
+        body: JSON.stringify({ kind: 'scene', title: 'First scene', orderKey: '0001', markdown: initial }),
+      });
+      assert.equal(documentResponse.status, 201, await documentResponse.clone().text());
+      const created = (await documentResponse.json()) as { document: { id: string }; revision: { id: string } };
+      const saved = '追記 ' + initial;
+      const saveResponse = await fetch(`${manuscriptBase}/projects/${project.id}/documents/${created.document.id}`, {
+        method: 'PATCH',
+        headers: { ...ownerHeaders, 'Idempotency-Key': `edit-${randomUUID()}`, 'X-Client-Id': 'passkey-first-acceptance' },
+        body: JSON.stringify({
+          baseRevisionId: created.revision.id,
+          changes: [{ fromUtf16: 0, toUtf16: 0, insert: '追記 ' }],
+          resultingSha256: createHash('sha256').update(saved, 'utf8').digest('hex'),
+          clientId: 'passkey-first-acceptance',
+        }),
+      });
+      assert.equal(saveResponse.status, 200, await saveResponse.clone().text());
+      const savedRevision = ((await saveResponse.json()) as { revision: { id: string } }).revision.id;
+      // Reload: a fresh read through the same Cookie Session returns the saved body at the new head Revision.
+      const reloaded = (await (
+        await fetch(`${manuscriptBase}/projects/${project.id}/documents/${created.document.id}`, { headers: ownerHeaders })
+      ).json()) as { revision: { id: string; markdown: string } };
+      assert.equal(reloaded.revision.markdown, saved);
+      assert.equal(reloaded.revision.id, savedRevision);
+      // The database itself holds the same content as an immutable Revision chain: initial -> saved, head = saved.
+      const revisions = await database.query<{ id: string; parent: string | null; markdown: string; head: boolean }>(
+        `SELECT r.id, r.parent_revision_id AS parent, r.markdown, (d.head_revision_id = r.id) AS head
+           FROM document_revision r JOIN document d ON d.project_id = r.project_id AND d.id = r.document_id
+          WHERE r.project_id = $1 AND r.document_id = $2 ORDER BY r.created_at, r.id`,
+        [project.id, created.document.id],
+      );
+      assert.deepEqual(revisions.rows, [
+        { id: created.revision.id, parent: null, markdown: initial, head: false },
+        { id: savedRevision, parent: created.revision.id, markdown: saved, head: true },
+      ]);
+    } finally {
+      await close(manuscriptApi).catch(() => undefined);
+      await manuscriptDatabase.end().catch(() => undefined);
+      await manuscriptPersistence.close().catch(() => undefined);
+    }
     assert.equal((await database.query<{ identity: string }>(databaseIdentitySql)).rows[0]?.identity, databaseIdentity);
     assert.deepEqual(await inspectPostgresSchema(databaseUrl), applicationCheckpoint);
   });

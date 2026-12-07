@@ -74,3 +74,16 @@ test('import residue needs update approval; Secret rotation needs its own approv
 test('malformed input is refused rather than treated as an empty plan', () => {
   assert.equal(run({}).verdict, 'STOP');
 });
+
+test('an adopted Tunnel whose observed ingress differs (service host, missing management hostname) converges only as an approved in-place config update', () => {
+  const tunnel = 'cloudflare_zero_trust_tunnel_cloudflared.codexia';
+  const config = 'cloudflare_zero_trust_tunnel_cloudflared_config.codexia';
+  const before = { config: { ingress: [{ hostname: 'p.example', service: 'http://codexia-api:3000' }, { service: 'http_status:404' }] } };
+  const after = { config: { ingress: [{ hostname: 'p.example', service: 'http://127.0.0.1:18080' }, { hostname: 'm.example', service: 'ssh://127.0.0.1:22' }, { service: 'http_status:404' }] } };
+  const adopted = plan([tunnel, ['no-op']], [config, ['update'], before, after]);
+  assert.deepEqual(codes(run(adopted)), [`unapproved-update:${config}`]);
+  assert.equal(run(adopted, { allowUpdate: new Set([config]) }).verdict, 'PASS');
+  // The Tunnel identity is never traded for the ingress: replacing it stays refused even when the config update is approved.
+  const recreated = plan([tunnel, ['delete', 'create']], [config, ['update'], before, after]);
+  assert.deepEqual(codes(run(recreated, { allowCreate: new Set([tunnel]), allowUpdate: new Set([config, tunnel]) })), [`replacement:${tunnel}`]);
+});

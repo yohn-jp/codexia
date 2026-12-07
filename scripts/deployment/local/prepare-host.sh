@@ -110,18 +110,28 @@ install_distribution_packages() {
 }
 
 # Unpacks a verified tarball into a fresh versioned directory (never over an existing different one).
+# Unpacking happens in a private staging directory beside the destination (same filesystem, unique name) and is published
+# with one atomic rename, so a failed/interrupted run leaves neither a half-installed destination nor a residue that blocks
+# the retry. A residue of the retired fixed "<destination>.partial" name is only ever a staging leftover of this function
+# (the destination does not exist at that point), so it is removed before the retry.
 install_pinned_archive() (
   set -euo pipefail
-  local name="$1" url="$2" sha="$3" destination="$4" strip="$5" work
+  local name="$1" url="$2" sha="$3" destination="$4" strip="$5" work staging=""
   if [[ -d "$destination" ]]; then note "$name は導入済み（$destination）"; return; fi
-  work="$(mktemp -d)"; trap 'rm -rf -- "$work"' EXIT
+  work="$(mktemp -d)"
+  cleanup() { rm -rf -- "$work" ${staging:+"$staging"}; }
+  trap cleanup EXIT
+  trap 'exit 143' TERM; trap 'exit 130' INT; trap 'exit 129' HUP
   fetch "$url" "$work/archive"
   verify_sha256 "$work/archive" "$sha"
   mkdir -p "$(dirname "$destination")"
-  mkdir "$destination.partial"
-  tar -xf "$work/archive" -C "$destination.partial" --strip-components="$strip"
-  if [[ "$(id -u)" == 0 ]]; then chown -R root:root "$destination.partial"; fi
-  mv "$destination.partial" "$destination"
+  rm -rf -- "$destination.partial"
+  staging="$(mktemp -d "$destination.partial.XXXXXX")"
+  tar -xf "$work/archive" -C "$staging" --strip-components="$strip"
+  if [[ "$(id -u)" == 0 ]]; then chown -R root:root "$staging"; fi
+  chmod 0755 "$staging"
+  mv -T "$staging" "$destination"
+  staging=""
 )
 
 install_toolchain() {

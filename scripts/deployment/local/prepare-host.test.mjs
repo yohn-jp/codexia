@@ -103,6 +103,25 @@ describe('supply-chain verification before unpacking', () => {
     assert.equal(fs.existsSync(`${destination}.partial`), false);
   });
 
+  test('a stale fixed-name .partial residue or a failed unpack does not block the retry, and nothing half-installed is published', () => {
+    const { work, tarball, sha } = archive();
+    const destination = path.join(work, 'out/tool-1');
+    fs.mkdirSync(`${destination}.partial`, { recursive: true });
+    fs.writeFileSync(`${destination}.partial/leftover`, 'x');
+    const corrupt = path.join(work, 'corrupt.tar.gz');
+    fs.writeFileSync(corrupt, 'not a tar archive');
+    const corruptSha = createHash('sha256').update(fs.readFileSync(corrupt)).digest('hex');
+    const failed = bash(`install_pinned_archive tool ${JSON.stringify('file://' + corrupt)} ${corruptSha} ${JSON.stringify(destination)} 1`);
+    assert.notEqual(failed.status, 0);
+    assert.equal(fs.existsSync(destination), false);
+    assert.deepEqual(fs.readdirSync(path.dirname(destination)).filter((entry) => entry.startsWith('tool-1')), []);
+    fs.mkdirSync(`${destination}.partial`);
+    const retried = bash(`install_pinned_archive tool ${JSON.stringify('file://' + tarball)} ${sha} ${JSON.stringify(destination)} 1`);
+    assert.equal(retried.status, 0, retried.stderr);
+    assert.ok(fs.statSync(path.join(destination, 'bin/tool')).isFile());
+    assert.deepEqual(fs.readdirSync(path.dirname(destination)), ['tool-1']);
+  });
+
   test('an unavailable download is a failure, never a partial install', () => {
     const destination = path.join(scratch, 'never/tool-1');
     const result = bash(`install_pinned_archive tool file:///nonexistent/archive.tar.gz ${'1'.repeat(64)} ${JSON.stringify(destination)} 1`);
