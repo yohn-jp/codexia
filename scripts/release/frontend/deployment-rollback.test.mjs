@@ -106,3 +106,71 @@ test('frontend rollback refuses ambiguous traffic, missing identities, and exter
   assert.throws(() => selectRollback(previous,
     { ...candidate, versionId: previous.versionId }, expectedTag, expectedTag), /without a new version/u);
 });
+
+const firstLine = error => String(error.message).split('\n')[0];
+const rejectsWith = (call, expected, label) => assert.throws(call, error => {
+  assert.ok(expected.test(firstLine(error)), label + ': ' + firstLine(error));
+  return true;
+}, label);
+
+test('rollback identities, deployments and publication context reject each malformed field for its own reason', () => {
+  const environment = publicationEnvironment('yohn-jp', '100', '1000', 'codexia.yohn.jp');
+  for (const [name, change, expected] of [
+    ['run id', { GITHUB_RUN_ID: '0' }, /requires the certified source and current Actions run/u],
+    ['run attempt', { GITHUB_RUN_ATTEMPT: undefined }, /requires the certified source and current Actions run/u],
+    ['source SHA', { CODEXIA_SOURCE_SHA: 'A'.repeat(40) }, /requires the certified source and current Actions run/u],
+  ]) rejectsWith(() => frontendPublicationContext({ ...environment, ...change }), expected, name);
+  assert.deepEqual(frontendPublicationContext(environment).runId, '1234');
+
+  const single = { id: candidate.deploymentId, strategy: 'percentage', versions: [{ version_id: candidate.versionId, percentage: 100 }] };
+  for (const [name, change] of [
+    ['missing', null], ['deployment id', { ...single, id: 'x' }], ['strategy', { ...single, strategy: 'canary' }],
+    ['no versions', { ...single, versions: [] }], ['not an array', { ...single, versions: {} }],
+    ['version id', { ...single, versions: [{ version_id: 'x', percentage: 100 }] }],
+    ['percentage', { ...single, versions: [{ version_id: candidate.versionId, percentage: 99 }] }],
+  ]) rejectsWith(() => assertSingleDeployment(change), /exactly one pinned version at 100%/u, name);
+
+  const bad = { deploymentId: 'x', versionId: previous.versionId };
+  rejectsWith(() => selectRollback(null, candidate, expectedTag, expectedTag), /Missing pinned pre-deploy Worker identity/u, 'missing before');
+  rejectsWith(() => selectRollback(bad, candidate, expectedTag, expectedTag), /Missing pinned pre-deploy Worker identity/u, 'bad before');
+  rejectsWith(() => selectRollback(previous, undefined, expectedTag, expectedTag), /Missing observed post-deploy Worker identity/u, 'missing current');
+  rejectsWith(() => selectRollback(previous, { ...candidate, versionId: 'x' }, expectedTag, expectedTag), /Missing observed post-deploy Worker identity/u, 'bad current');
+});
+
+test('rollback reconciliation validates credentials, operation and the stored record before any Cloudflare request', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'codexia-frontend-rollback-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const env = publicationEnvironment('example-org', '101', '1001', 'codexia.example.org');
+  const state = join(directory, 'rollback.json');
+  env.CODEXIA_FRONTEND_ROLLBACK_STATE = state;
+  const calls = [];
+  const fetchImpl = async url => { calls.push(String(url)); throw new Error('network attempted'); };
+  const record = { format: 'codexia-frontend-rollback/v2', before: previous, expectedTag, context: frontendPublicationContext(env) };
+  const reconcile = (mode, change = {}) => reconcileFrontendDeployment(mode, { ...env, ...change }, fetchImpl);
+  const expectRejected = async (promise, expected, label) => assert.rejects(promise, error => {
+    assert.ok(expected.test(firstLine(error)), label + ': ' + firstLine(error));
+    return true;
+  }, label);
+
+  for (const [name, change] of [
+    ['token', { CLOUDFLARE_API_TOKEN: '' }], ['artifact digest', { CODEXIA_FRONTEND_ARTIFACT_DIGEST: 'sha256:' + 'e'.repeat(64) }],
+    ['state path', { CODEXIA_FRONTEND_ROLLBACK_STATE: 'relative.json' }],
+    ['missing state path', { CODEXIA_FRONTEND_ROLLBACK_STATE: undefined }],
+  ]) await expectRejected(reconcile('capture', change), /Rollback requires approved Worker account, credentials/u, name);
+  for (const mode of ['plan', undefined, 'Restore']) await expectRejected(reconcile(mode), /Unsupported frontend rollback operation/u, 'mode ' + mode);
+
+  for (const [name, stored, expected] of [
+    ['format', { ...record, format: 'codexia-frontend-rollback/v1' }, /strictly equal|Expected values/u],
+    ['expected tag', { ...record, expectedTag: 'frontend-' + 'f'.repeat(64) }, /strictly equal|Expected values/u],
+    ['context', { ...record, context: { ...record.context, runId: '1' } }, /different deployment target/u],
+  ]) {
+    await writeFile(state, JSON.stringify(stored));
+    await expectRejected(reconcile('restore'), expected, name);
+  }
+  assert.deepEqual(calls, [], 'a refused record causes zero Cloudflare requests');
+  await writeFile(state, JSON.stringify(record));
+  await assert.rejects(reconcile('restore'), error => {
+    assert.doesNotMatch(firstLine(error), /different deployment target|strictly equal|Unsupported|Rollback requires/u, 'control: a valid record passes every pre-network check: ' + firstLine(error));
+    return true;
+  });
+});
