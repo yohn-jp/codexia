@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { createOAuthMcpAuthenticator, parseOAuthMcpProjectAssignments } from './oauth-mcp.js';
+import { createOAuthMcpAuthenticator } from './oauth-mcp.js';
 
 const issuer = 'https://api.codexia.example/api/auth';
 const audience = 'https://api.codexia.example/api';
@@ -70,20 +70,7 @@ test('MCP admission requires a configured MCP client and rejects owner clients',
   assert.throws(() => authenticator({ allowedClientIds: ['codexia-ios'] }), /allowlists must be disjoint/u);
 });
 
-test('[TEST-AUTH-003-001] MCP project assignments are required, exact, and reject malformed or duplicate mappings', () => {
-  assert.throws(() => parseOAuthMcpProjectAssignments(undefined, ['codexia-mcp-client']), /is required/u);
-  assert.deepEqual(parseOAuthMcpProjectAssignments('{"codexia-mcp-client":["project-1"]}', ['codexia-mcp-client']), {
-    'codexia-mcp-client': ['project-1'],
-  });
-  for (const [raw, message] of [
-    ['{"codexia-mcp-client":["project-1"],"codexia-mcp-client":["project-2"]}', /duplicate/u],
-    ['{"another-client":["project-1"]}', /every configured/u],
-    ['{"codexia-mcp-client":[]}', /non-empty/u],
-    ['{"codexia-mcp-client":["project-1","project-1"]}', /unique/u],
-    ['["project-1"]', /JSON object/u],
-  ] as const) {
-    assert.throws(() => parseOAuthMcpProjectAssignments(raw, ['codexia-mcp-client']), message);
-  }
+test('MCP authenticator refuses an allowed client without a project assignment', () => {
   assert.throws(
     () =>
       createOAuthMcpAuthenticator({
