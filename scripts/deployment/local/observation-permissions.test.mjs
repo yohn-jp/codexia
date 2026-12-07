@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { createCloudflareObserver, loadContract } from './cloudflare-observer.mjs';
-import { catalog, cleanupRigs, rig } from './cf-rig.fixture.mjs';
+import { catalog, cleanupRigs, index, rig } from './cf-rig.fixture.mjs';
 
 afterEach(cleanupRigs);
 
@@ -84,6 +84,60 @@ describe('the observation role covers every GET of the first observation', () =>
       const names = new Map(catalog().map(group => [group.id, group.name]));
       const granted = tokens.flatMap(token => token.policies.flatMap(policy => policy.permission_groups.map(group => names.get(group.id))));
       assert.ok(granted.length > 0 && granted.every(name => /Read$/.test(name)), `only read groups: ${granted.join(', ')}`);
+    } finally { r.cleanup(); }
+  });
+});
+
+// Issue #1303: `plan` obtains its read-only observation credential by issuing a temporary Account API token, which is an
+// external Cloudflare mutation. Whatever contract wording is finally chosen, the mutation must never be silent, unapproved,
+// wider than the observation role, or left unrevoked, and a missing credential must never be read as "no resources".
+describe('plan token lifecycle (Cloudflare Account API token create/revoke)', () => {
+  const tokensOf = r => (fs.existsSync(r.ctlFile('tokens.json')) ? JSON.parse(fs.readFileSync(r.ctlFile('tokens.json'), 'utf8')) : []);
+
+  it('issues exactly one observation token only after its own approval and revokes it before exit', async () => {
+    const r = rig();
+    try {
+      r.release('login');
+      const status = await r.start();
+      assert.equal(status, 0, r.lines.join(''));
+      const events = r.events();
+      const created = events.filter(event => event.startsWith('create-start'));
+      assert.equal(created.length, 1, 'one token only');
+      assert.match(created[0], /-observation$/u, 'only the observation role is issued by plan');
+      assert.ok(r.approvals.includes('cf-token:observation'), 'the issuance was explicitly approved');
+      assert.deepEqual(r.approvals.filter(id => id.startsWith('cf-token:') && id !== 'cf-token:observation'), [], 'no other role is approved by plan');
+      assert.equal(events.filter(event => event.startsWith('delete ')).length, 1, 'the issued token is deleted');
+      assert.ok(index(events, /^create-done/u) < index(events, /^delete /u));
+      assert.ok(tokensOf(r).every(token => token.status === 'deleted'), 'nothing remains active after plan');
+    } finally { r.cleanup(); }
+  });
+
+  it('declined issuance creates nothing, stops, and is not read as absent resources', async () => {
+    const r = rig({ approver: async request => request.id !== 'cf-token:observation' });
+    try {
+      r.release('login');
+      const status = await r.start();
+      const text = r.lines.join('');
+      assert.notEqual(status, 0, text);
+      assert.equal(r.events().filter(event => event.startsWith('create-start')).length, 0, 'no token create call');
+      assert.equal(tokensOf(r).length, 0);
+      assert.doesNotMatch(text, /経路: .*R4/u, 'no plan is derived without observation');
+    } finally { r.cleanup(); }
+  });
+
+  it('a lost create response stops plan, is reported as a residual token, and nothing is deleted by name', async () => {
+    const r = rig();
+    try {
+      fs.writeFileSync(r.ctlFile('lose-create'), '');
+      r.release('login');
+      const status = await r.start();
+      const text = r.lines.join('');
+      assert.notEqual(status, 0, text);
+      assert.doesNotMatch(text, /経路: .*R4/u);
+      assert.match(text, /発行応答を失ったトークンが残存している可能性/u, 'the possibly-live token is reported to the operator');
+      assert.match(text, /不明 .*一時 Token の失効/u, 'the cleanup is reported as unknown, not success');
+      assert.equal(r.events().filter(event => event.startsWith('delete ')).length, 0, 'an unknown id is never deleted by name');
+      assert.equal(tokensOf(r).filter(token => token.status === 'active').length, 1, 'the residue stays visible rather than hidden');
     } finally { r.cleanup(); }
   });
 });
