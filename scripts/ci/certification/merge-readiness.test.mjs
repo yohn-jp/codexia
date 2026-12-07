@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { assessMergeReadiness, isMergeObservationCurrent } from './merge-readiness.mjs';
 import { createVerificationPlan } from '../impact/plan.mjs';
@@ -50,4 +51,26 @@ test('queue mode drops only the main-base requirement; direct merge keeps it', (
   assert.equal(isMergeObservationCurrent(moved), false);
   assert.equal(isMergeObservationCurrent({ ...moved, queue: true }), true);
   assert.equal(isMergeObservationCurrent({ ...moved, queue: true, currentPr: { ...pr, head: { ...pr.head, sha: 'e'.repeat(40) } } }), false);
+});
+
+test('merge readiness refuses a malformed main SHA and an invalid command line before any network use', () => {
+  const pr = { state: 'open', base: { ref: 'main' }, head: { sha: 'c'.repeat(40) } };
+  assert.throws(() => assessMergeReadiness({ pr, mainSha: 'zz', mergeBase: 'zz', runs: [], workflowId: 1 }),
+    error => error.code === 'ERR_ASSERTION' && /^The input did not match the regular expression/u.test(error.message));
+  const script = new URL('./merge-readiness.mjs', import.meta.url).pathname;
+  const run = (...args) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', timeout: 20000,
+    env: { PATH: process.env.PATH, HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9' } });
+  for (const [args, expected] of [
+    [[], /^Merge readiness unavailable: Usage: merge-readiness\.mjs PR_NUMBER \[--queue\]/u],
+    [['abc'], /^Merge readiness unavailable: Usage: merge-readiness\.mjs PR_NUMBER \[--queue\]/u],
+    [['0'], /^Merge readiness unavailable: Usage: merge-readiness\.mjs PR_NUMBER \[--queue\]/u],
+    [['--queue'], /^Merge readiness unavailable: Usage: merge-readiness\.mjs PR_NUMBER \[--queue\]/u],
+    [['7', '8'], /^Merge readiness unavailable: Expected values to be strictly equal/u],
+    [['7', '--queue', '8'], /^Merge readiness unavailable: Expected values to be strictly equal/u],
+  ]) {
+    const result = run(...args);
+    assert.equal(result.status, 1, args.join(' '));
+    assert.match(result.stderr.replace(/\s+/gu, ' '), expected, args.join(' '));
+    assert.equal(result.stdout, '', args.join(' '));
+  }
 });
