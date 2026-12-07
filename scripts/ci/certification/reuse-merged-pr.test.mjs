@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -534,4 +534,280 @@ test('main can revalidate original PR evidence after an explicitly successful co
   cert.steps[0].conclusion = 'skipped';
   queue.created_at = '2026-11-17T10:04:59Z';
   await assert.rejects(verifyReusableMainProof(options), /queue creation/u);
+});
+
+// Each rejection must come from its own guard: a message-only match shows which contract refused the proof.
+const GENERIC = { EQ: /^Expected values to be strictly equal/u, MATCH: /^The input did not match the regular expression/u, OK: /^The expression evaluated to a falsy value/u };
+const reasons = (error, expected) => {
+  const first = String(error?.message).split('\n')[0];
+  if (typeof expected === 'string' && Object.hasOwn(GENERIC, expected)) return GENERIC[expected].test(first);
+  return expected instanceof RegExp ? expected.test(first) : first === expected;
+};
+const PROBE = process.env.CODEXIA_PROBE_REASONS === '1';
+const expectReason = async (promise, expected, label) => {
+  await assert.rejects(promise, error => {
+    if (PROBE) { console.log(label, '=>', JSON.stringify(String(error?.message).split('\n')[0])); return true; }
+    assert.ok(reasons(error, expected), `${label}: ${String(error?.message).split('\n')[0]}`);
+    return true;
+  });
+};
+
+test('merged PR main proof refuses every single malformed identity field for its own reason', async () => {
+  const cases = [
+    ['bad before sha', 'MATCH', ({ args }) => { args.before = 'zz'; }],
+    ['bad checkout sha', 'MATCH', ({ args }) => { args.checkoutSha = 'zz'; }],
+    ['checkout differs', 'Checkout is not the expected exact source', ({ args }) => { args.checkoutSha = tree; }],
+    ['not a merge', 'Not a single two-parent merge commit', ({ args }) => { const git = args.git; args.git = c => c[0] === 'rev-list' ? sourceSha + ' ' + base + '\n' : git(c); }],
+    ['source parent order', 'EQ', ({ args }) => { const git = args.git; args.git = c => c[0] === 'rev-list' ? [tree, base, head].join(' ') + '\n' : git(c); }],
+    ['bad head parent', 'MATCH', ({ args }) => { const git = args.git; args.git = c => c[0] === 'rev-list' ? [sourceSha, base, 'zz'].join(' ') + '\n' : git(c); }],
+    ['head not based on base', 'PR head is not based on the merged parent', ({ args }) => { const git = args.git; args.git = c => c[0] === 'merge-base' ? tree + '\n' : git(c); }],
+    ['bad tree', 'MATCH', ({ args }) => { const git = args.git; args.git = c => c[0] === 'rev-parse' && c[1] === sourceSha + '^{tree}' ? 'zz\n' : git(c); }],
+    ['tree differs', 'Merged tree differs from tested PR head', ({ args }) => { const git = args.git; args.git = c => c[1] === head + '^{tree}' ? base + '\n' : git(c); }],
+    ['run id', 'Invalid run number', ({ state }) => { state.prRun.id = 0; }],
+    ['run number', 'Invalid run number', ({ state }) => { state.prRun.run_number = 0; }],
+    ['run attempt', 'Invalid workflow run identity', ({ state }) => { state.prRun.run_attempt = 0; }],
+    ['workflow id', 'No exact verification run', ({ state }) => { state.prRun.workflow_id = 99; }],
+    ['workflow path', 'No exact verification run', ({ state }) => { state.prRun.path = '.github/workflows/other.yml'; }],
+    ['no runs', 'No exact verification run', ({ state }) => { state.runs = []; }],
+    ['duplicate run id', 'Ambiguous workflow run inventory', ({ state }) => { state.runs.push({ ...state.prRun, run_number: 21 }); }],
+    ['duplicate run number', 'Ambiguous workflow run inventory', ({ state }) => { state.runs.push({ ...state.prRun, id: 21 }); }],
+    ['jobs empty', 'OK', ({ state }) => { state.jobs = []; }],
+    ['job source', 'Job source mismatch', ({ state }) => { state.jobs[0].head_sha = tree; }],
+    ['job run', 'Job run mismatch', ({ state }) => { state.jobs[0].run_id = 99; }],
+    ['job attempt zero', 'Job attempt mismatch', ({ state }) => { state.jobs[0].run_attempt = 0; }],
+    ['job attempt future', 'Job attempt mismatch', ({ state }) => { state.jobs[0].run_attempt = 2; }],
+    ['job unfinished', 'Unfinished job', ({ state }) => { state.jobs[0].status = 'in_progress'; }],
+    ['certification duplicate', 'Missing or duplicate certification job', ({ state }) => { state.jobs.push({ ...state.jobs.find(j => j.name === 'certification') }); }],
+    ['certification failed', 'Certification did not succeed', ({ state }) => { state.jobs.find(j => j.name === 'certification').conclusion = 'failure'; }],
+    ['certification attempt', 'Job attempt mismatch', ({ state }) => { state.jobs.find(j => j.name === 'certification').run_attempt = 0; }],
+    ['associations not array', 'OK', ({ state }) => { state.prRun.pull_requests = null; }],
+    ['association ambiguous', 'Missing or ambiguous PR association', ({ state }) => { state.prRun.pull_requests.push({ ...state.prRun.pull_requests[0] }); }],
+    ['association foreign head', 'Missing or ambiguous PR association', ({ state }) => { state.prRun.pull_requests[0] = { ...state.prRun.pull_requests[0], head: { ...state.pr.head, sha: tree } }; }],
+    ['association number', 'Invalid associated PR number', ({ state }) => { state.prRun.pull_requests[0] = { ...state.prRun.pull_requests[0], number: 0 }; }],
+    ['merged number mismatch', 'EQ', ({ state }) => { state.pr.number = 8; }],
+    ['merged state', 'EQ', ({ state }) => { state.pr.state = 'open'; }],
+    ['merged head', 'EQ', ({ state }) => { state.pr.head = { ...state.pr.head, sha: tree }; }],
+    ['merged base ref', 'EQ', ({ state }) => { state.pr.base = { ...state.pr.base, ref: 'dev' }; }],
+    ['merged timestamp', 'Invalid merge timestamp', ({ state }) => { state.pr.merged_at = 'never'; }],
+    ['merged flag', 'PR is not merged', ({ state }) => { state.pr.merged = false; }],
+    ['merge commit', 'PR does not identify this merge commit', ({ state }) => { state.pr.merge_commit_sha = base; }],
+    ['foreign merged PR', 'Foreign merged PR', ({ state }) => { state.pr.base = { ...state.pr.base, repo: { id: 999 } }; }],
+    ['current run repo id', 'OK', ({ args }) => { args.currentRun = { ...args.currentRun, repository: { ...repo, id: 0 } }; }],
+    ['current run owner id', 'OK', ({ args }) => { args.currentRun = { ...args.currentRun, repository: { ...repo, owner: { id: 0 } } }; }],
+    ['current run workflow id', 'OK', ({ args }) => { args.currentRun = { ...args.currentRun, workflow_id: 0 }; }],
+    ['current run source', 'Workflow source mismatch', ({ args }) => { args.currentRun = { ...args.currentRun, head_sha: tree }; }],
+    ['current run event', 'Workflow event mismatch', ({ args }) => { args.currentRun = { ...args.currentRun, event: 'workflow_dispatch' }; }],
+    ['current run branch', 'EQ', ({ args }) => { args.currentRun = { ...args.currentRun, head_branch: 'dev' }; }],
+    ['current run repo foreign', 'Foreign repository proof', ({ args }) => { args.currentRun = { ...args.currentRun, head_repository: { id: 999 } }; }],
+    ['model missing', 'Missing or duplicate Full-model job', ({ state }) => { state.jobs = state.jobs.filter(j => !j.name.startsWith('full-model-oci')); }],
+    ['model failed', 'Selected Full-model proof did not succeed', ({ state }) => { state.jobs.find(j => j.name.startsWith('full-model-oci')).conclusion = 'failure'; }],
+    ['model renamed', 'EQ', ({ state }) => { state.jobs.find(j => j.name.startsWith('full-model-oci')).name = 'full-model-oci'; }],
+  ];
+  for (const [label, expected, mutate] of cases) {
+    const f = fixture();
+    mutate(f);
+    await expectReason(readReusableMainEvidence(f.args), expected, label);
+  }
+});
+
+test('queue candidate proof refuses every single malformed field for its own reason', async () => {
+  const cases = [
+    ['queue ref names another base', 'Queue ref does not identify the exact base and PR', ({ args }) => { args.currentRun.head_branch = 'gh-readonly-queue/main/pr-7-' + tree; }],
+    ['queue ref not a queue ref', 'Queue ref does not identify the exact base and PR', ({ args }) => { args.currentRun.head_branch = 'main'; }],
+    ['queue ref missing', 'Queue ref does not identify the exact base and PR', ({ args }) => { args.currentRun.head_branch = undefined; }],
+    ['queue ref pr zero', 'Queue ref does not identify the exact base and PR', ({ args }) => { args.currentRun.head_branch = 'gh-readonly-queue/main/pr-0-' + base; }],
+    ['queue pr number', 'EQ', ({ state }) => { state.pr.number = 8; }],
+    ['queue pr closed', 'Queue PR is not open', ({ state }) => { state.pr.state = 'closed'; }],
+    ['queue pr merged', 'Queue PR is already merged', ({ state }) => { state.pr.merged = true; }],
+    ['queue pr head', 'Queue PR head mismatch', ({ state }) => { state.pr.head = { ...state.pr.head, sha: tree }; }],
+    ['queue pr base ref', 'EQ', ({ state }) => { state.pr.base = { ...state.pr.base, ref: 'dev' }; }],
+    ['queue pr base sha', 'Queue PR base mismatch', ({ state }) => { state.pr.base = { ...state.pr.base, sha: tree }; }],
+    ['queue pr foreign', 'Foreign queue PR', ({ state }) => { state.pr.head = { ...state.pr.head, repo: { id: 999 } }; }],
+    ['queue pr branch', 'Workflow branch does not identify the queue PR head', ({ state }) => { state.pr.head = { ...state.pr.head, ref: 'other' }; }],
+    ['queue associations not array', 'Invalid PR association inventory', ({ state }) => { state.prRun.pull_requests = null; }],
+    ['queue association ambiguous', 'Missing or ambiguous queue PR association', ({ state }) => { state.prRun.pull_requests.push({ ...state.prRun.pull_requests[0] }); }],
+    ['queue association other number', 'Missing or ambiguous queue PR association', ({ state }) => { state.prRun.pull_requests[0] = { ...state.prRun.pull_requests[0], number: 8 }; }],
+    ['queue created invalid', 'Invalid queue creation timestamp', ({ args }) => { args.currentRun.created_at = 'soon'; }],
+    ['queue job after cutoff', 'PR proof was completed after merge or queue creation', ({ state }) => { state.jobs[0].completed_at = '2026-11-17T10:06:00Z'; }],
+    ['queue job time invalid', 'PR proof was completed after merge or queue creation', ({ state }) => { state.jobs[0].completed_at = 'never'; }],
+    ['queue plan lacks obligations', 'Verification plan does not match canonical impact rules', ({ state }) => { const plan = structuredClone(state.contents.get(100)); plan.tasks = plan.tasks.slice(1); state.contents.set(100, plan); }],
+  ];
+  for (const [label, expected, mutate] of cases) {
+    const f = openQueueFixture();
+    mutate(f);
+    await expectReason(readReusableQueueEvidence(f.args), expected, label);
+  }
+});
+
+test('candidate and plan helpers refuse every single malformed argument for its own reason', () => {
+  const { git } = fixture(['package.json']);
+  const rejectsReason = (fn, expected) => assert.throws(fn, error => reasons(error, expected), fn.toString());
+  const MATCH = 'MATCH';
+  for (const candidate of [mergeCandidate, queueCandidate]) {
+    rejectsReason(() => candidate('zz', base, git), MATCH);
+    rejectsReason(() => candidate(sourceSha, 'zz', git), MATCH);
+    rejectsReason(() => candidate(sourceSha, base, git, 'zz'), MATCH);
+    rejectsReason(() => candidate(sourceSha, base, git, tree), 'Checkout is not the expected exact source');
+    rejectsReason(() => candidate(sourceSha, tree, git), 'Push must advance exactly one merge commit');
+    rejectsReason(() => candidate(sourceSha, base, c => c[0] === 'rev-list' ? [head, base, head].join(' ') : git(c)), 'EQ');
+    rejectsReason(() => candidate(sourceSha, base, c => c[0] === 'rev-list' ? [sourceSha, base, 'zz'].join(' ') : git(c)), MATCH);
+    rejectsReason(() => candidate(sourceSha, base, c => c[1] === sourceSha + '^{tree}' ? 'zz' : git(c)), MATCH);
+  }
+  const prPlan = createVerificationPlan({ files: ['package.json'], event: 'pull_request', sha: head, base });
+  const merge = mergeCandidate(sourceSha, base, git);
+  assert.doesNotThrow(() => assertCandidatePlan(prPlan, merge));
+  rejectsReason(() => assertCandidatePlan(createVerificationPlan({ files: ['package.json'], event: 'push', sha: head, base }), merge), 'EQ');
+  rejectsReason(() => assertCandidatePlan(createVerificationPlan({ files: ['package.json'], event: 'pull_request', sha: tree, base }), merge), 'PR plan source mismatch');
+  rejectsReason(() => assertCandidatePlan(createVerificationPlan({ files: ['package.json'], event: 'pull_request', sha: head, base: tree }), merge), 'PR was not verified against the merged base');
+  rejectsReason(() => assertCandidatePlan(createVerificationPlan({ files: ['docs/x.md'], event: 'pull_request', sha: head, base }), merge), 'PR impact does not cover actual merge diff');
+  const affected = fixture(['docs/README.md']);
+  rejectsReason(() => assertCandidatePlan(affected.plan, mergeCandidate(sourceSha, base, affected.git)), 'Affected PR proof cannot yet replace complete main verification');
+  assert.doesNotThrow(() => assertCandidatePlan(affected.plan, mergeCandidate(sourceSha, base, affected.git), { allowAffected: true }));
+  const names = ['plan', 'full_model_oci', 'biome', 'unit', 'types', 'profile_core', 'profile_full', 'oci'];
+  const needs = Object.fromEntries(names.map(name => [name, { result: name === 'plan' ? 'success' : 'skipped' }]));
+  rejectsReason(() => assertCompactNeeds({ ...needs, extra: { result: 'skipped' } }), 'Incomplete compact DAG outcomes');
+  rejectsReason(() => assertCompactNeeds(Object.fromEntries(Object.entries(needs).slice(1))), 'Incomplete compact DAG outcomes');
+  rejectsReason(() => assertCompactNeeds({ ...needs, plan: { result: 'failure' } }), 'EQ');
+  rejectsReason(() => assertCompactNeeds({ ...needs, oci: { result: 'success' } }), 'Compact certification requires every expensive group to be skipped');
+});
+
+test('dedicated proof refuses every single malformed workflow, job and step for its own reason', async () => {
+  const workflow = '.github/workflows/push-backup.yml';
+  const model = '.github/workflows/full-model-oci-acceptance.yml';
+  const cases = [
+    ['not dedicated', 'Not an independent verification workflow', () => dedicatedFixture(workflow, ['deploy/backup/backup.sh']), ({ args }) => { args.currentRun.path = '.github/workflows/other.yml'; }],
+    ['verify path', 'EQ', () => dedicatedFixture(model, ['package.json']), ({ args }) => { const request = args.request; args.request = e => e === 'actions/workflows/verify.yml' ? Promise.resolve({ id: workflow_id, path: 'x.yml' }) : request(e); args.request.paginate = request.paginate; }],
+    ['verify id', 'Invalid Verify workflow identity', () => dedicatedFixture(model, ['package.json']), ({ args }) => { const request = args.request; args.request = e => e === 'actions/workflows/verify.yml' ? Promise.resolve({ id: 0, path: '.github/workflows/verify.yml' }) : request(e); args.request.paginate = request.paginate; }],
+    ['extra job', 'Unexpected dedicated PR job inventory', () => dedicatedFixture(workflow, ['deploy/backup/backup.sh']), ({ state, job }) => { state.jobs.push({ ...job, id: 501, name: 'extra' }); }],
+    ['duplicate job', 'Unexpected dedicated PR job inventory', () => dedicatedFixture(workflow, ['deploy/backup/backup.sh']), ({ state, job }) => { state.jobs.push({ ...job, id: 501 }); }],
+    ['missing job', 'Missing or duplicate dedicated proof job', () => dedicatedFixture(workflow, ['deploy/backup/backup.sh']), ({ job }) => { job.name = 'other'; }],
+    ['job failed', 'Dedicated PR proof did not succeed', () => dedicatedFixture(workflow, ['deploy/backup/backup.sh']), ({ job }) => { job.conclusion = 'failure'; }],
+    ['job id', 'Dedicated PR proof did not succeed', () => dedicatedFixture(workflow, ['deploy/backup/backup.sh']), ({ job }) => { job.id = 0; }],
+    ['duplicate step', 'Missing or duplicate proof step: Check backup Bash and native lifecycle syntax', () => dedicatedFixture(workflow, ['deploy/backup/backup.sh']), ({ job }) => { job.steps.push({ ...job.steps[0] }); }],
+    ['missing step', 'Missing or duplicate proof step: Check backup Bash and native lifecycle syntax', () => dedicatedFixture(workflow, ['deploy/backup/backup.sh']), ({ job }) => { job.steps = job.steps.slice(1); }],
+    ['no steps', 'Missing or duplicate proof step: Check backup Bash and native lifecycle syntax', () => dedicatedFixture(workflow, ['deploy/backup/backup.sh']), ({ job }) => { delete job.steps; }],
+    ['step failed', 'Required proof step did not succeed: Check backup Bash and native lifecycle syntax', () => dedicatedFixture(workflow, ['deploy/backup/backup.sh']), ({ job }) => { job.steps[0].conclusion = 'failure'; }],
+  ];
+  for (const [label, expected, make, mutate] of cases) {
+    const f = make();
+    mutate(f);
+    await expectReason(verifyReusableDedicatedProof(f.args), expected, label);
+  }
+});
+
+test('proof commands refuse a wrong event, ref, identity or payload before trusting any run', async t => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'codexia-reuse-cli-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const script = new URL('./reuse-merged-pr.mjs', import.meta.url).pathname;
+  const queueRef = 'refs/heads/gh-readonly-queue/main/pr-7-' + base;
+  let counter = 0;
+  const run = async ({ command = 'plan', env = {}, payload = {} }) => {
+    const eventPath = path.join(directory, `event-${counter}.json`);
+    const output = path.join(directory, `output-${counter++}.txt`);
+    await writeFile(eventPath, JSON.stringify(payload));
+    await writeFile(output, '');
+    const result = spawnSync(process.execPath, [script, command], { encoding: 'utf8', timeout: 20000, env: {
+      PATH: process.env.PATH, GITHUB_REPOSITORY: repository, GITHUB_REPOSITORY_ID: '123', GITHUB_REPOSITORY_OWNER_ID: '10',
+      GITHUB_SHA: sourceSha, GITHUB_RUN_ID: '30', GH_TOKEN: 'token', GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main',
+      GITHUB_EVENT_PATH: eventPath, GITHUB_OUTPUT: output, HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', ...env } });
+    return { ...result, output: await readFile(output, 'utf8') };
+  };
+  const pushPayload = { ref: 'refs/heads/main', after: sourceSha, forced: false, deleted: false, before: base };
+  const queuePayload = { merge_group: { head_sha: sourceSha, head_ref: queueRef, base_ref: 'refs/heads/main', base_sha: base } };
+  const queueEnv = { GITHUB_EVENT_NAME: 'merge_group', GITHUB_REF: queueRef };
+  const refusedEarly = [
+    ['unknown command', { command: 'bogus' }, /falsy value/u],
+    ['queue cannot be dedicated', { command: 'dedicated', env: queueEnv, payload: queuePayload }, /strictly unequal/u],
+    ['queue ref', { env: { ...queueEnv, GITHUB_REF: 'refs/heads/main' }, payload: queuePayload }, /Not a main merge queue ref/u],
+    ['push on a branch', { env: { GITHUB_REF: 'refs/heads/dev' }, payload: pushPayload }, /strictly equal/u],
+    ['pull request event', { env: { GITHUB_EVENT_NAME: 'pull_request' }, payload: pushPayload }, /strictly equal/u],
+    ['bad sha', { env: { GITHUB_SHA: 'zz' }, payload: pushPayload }, /did not match/u],
+    ['no sha', { env: { GITHUB_SHA: '' }, payload: pushPayload }, /did not match/u],
+    ['bad run id', { env: { GITHUB_RUN_ID: '0' }, payload: pushPayload }, /did not match/u],
+    ['no token', { env: { GH_TOKEN: '' }, payload: pushPayload }, /falsy value/u],
+    ['no event path', { env: { GITHUB_EVENT_PATH: '' }, payload: pushPayload }, /falsy value/u],
+  ];
+  for (const [label, options, expected] of refusedEarly) {
+    const result = await run(options);
+    assert.notEqual(result.status, 0, label);
+    assert.match(result.stderr, expected, label);
+    assert.equal(result.output, '', label);
+  }
+  const unavailable = [
+    ['push ref', { payload: { ...pushPayload, ref: 'refs/heads/dev' } }, 'Expected values to be strictly equal:'],
+    ['push after', { payload: { ...pushPayload, after: base } }, 'Expected values to be strictly equal:'],
+    ['push forced', { payload: { ...pushPayload, forced: true } }, 'Expected values to be strictly equal:'],
+    ['push deleted', { payload: { ...pushPayload, deleted: true } }, 'Expected values to be strictly equal:'],
+    ['queue source', { env: queueEnv, payload: { merge_group: { ...queuePayload.merge_group, head_sha: base } } }, 'Queue event source mismatch'],
+    ['queue head ref', { env: queueEnv, payload: { merge_group: { ...queuePayload.merge_group, head_ref: 'other' } } }, 'Queue event ref mismatch'],
+    ['queue base ref', { env: queueEnv, payload: { merge_group: { ...queuePayload.merge_group, base_ref: 'refs/heads/dev' } } }, 'Queue event base ref mismatch'],
+    ['queue base sha', { env: queueEnv, payload: { merge_group: { ...queuePayload.merge_group, base_sha: 'zz' } } }, 'The input did not match the regular expression'],
+    ['queue no merge group', { env: queueEnv, payload: {} }, 'Queue event source mismatch'],
+  ];
+  for (const [label, options, expected] of unavailable) {
+    const result = await run(options);
+    assert.equal(result.status, 0, label + result.stderr);
+    const reason = result.stdout.split('\n')[0].replace('Source proof unavailable; execute full graph: ', '');
+    assert.ok(reason.startsWith(expected), `${label}: ${reason}`);
+    if (!expected.startsWith('Expected values')) assert.ok(!reason.startsWith('Expected values'), label);
+    assert.equal(result.output, 'eligible=false\n', label);
+  }
+});
+
+function compactQueueFixture() {
+  const f = fixture(['package.json']);
+  const queueRun = { ...f.state.prRun, id: 40, run_number: 40, head_sha: sourceSha, head_branch: 'gh-readonly-queue/main/pr-7-' + base,
+    event: 'merge_group', pull_requests: [], created_at: '2026-11-17T10:05:30Z' };
+  const certification = { name: 'certification', ...status, run_id: 40, run_attempt: 1, head_sha: sourceSha, started_at: start, completed_at: end,
+    steps: [{ name: 'Certify reused exact-tree queue proof', ...status },
+      { name: 'Certify every required exact-source matrix element', status: 'completed', conclusion: 'skipped' }] };
+  const state = { queueRun, queueRuns: [queueRun], queueJobs: [certification], certification };
+  const base_request = f.args.request;
+  const request = async endpoint => {
+    if (endpoint.startsWith('actions/workflows/') && endpoint.includes('event=merge_group'))
+      return { total_count: state.queueRuns.length, workflow_runs: state.queueRuns };
+    if (endpoint.startsWith('actions/runs/40/jobs?')) return { total_count: state.queueJobs.length, jobs: state.queueJobs };
+    return base_request(endpoint);
+  };
+  request.paginate = async (endpoint, parameters = {}, key = null) => {
+    if (parameters.event === 'merge_group') return state.queueRuns;
+    if (endpoint === 'actions/runs/40/jobs') return state.queueJobs;
+    return base_request.paginate(endpoint, parameters, key);
+  };
+  return { ...f, state: { ...f.state, ...state }, args: { ...f.args, request, allowQueue: true } };
+}
+
+test('compact queue certification revalidates the merged PR proof and refuses every conflicting certification state', async () => {
+  const ok = compactQueueFixture();
+  const evidence = await readReusableMainEvidence(ok.args);
+  assert.equal(evidence.receipt.prNumber, 7);
+  const cases = [
+    ['no full step', 'Missing full certification step', ({ state }) => { state.certification.steps = state.certification.steps.slice(0, 1); }],
+    ['duplicate full step', 'Missing full certification step', ({ state }) => { state.certification.steps.push({ ...state.certification.steps[1] }); }],
+    ['full step unfinished', 'EQ', ({ state }) => { state.certification.steps[1] = { ...state.certification.steps[1], status: 'in_progress' }; }],
+    ['both modes ran', 'Conflicting queue certification modes', ({ state }) => { state.certification.steps[1].conclusion = 'success'; }],
+    ['duplicate queue step', 'Missing or duplicate proof step: Certify reused exact-tree queue proof', ({ state }) => { state.certification.steps.push({ ...state.certification.steps[0] }); }],
+    ['queue names another PR', 'Merged PR differs from the compact queue candidate', ({ state }) => { state.queueRun.head_branch = 'gh-readonly-queue/main/pr-8-' + base; }],
+    ['main start invalid', 'Invalid main run start time', ({ args }) => { args.currentRun = { ...args.currentRun, run_started_at: 'never', created_at: 'never' }; }],
+    ['queue created invalid', 'Invalid queue creation timestamp', ({ state }) => { state.queueRun.created_at = 'never'; }],
+    ['queue job after main push', 'Queue proof was completed after the main push', ({ state }) => { state.certification.completed_at = '2026-11-17T10:08:00Z'; }],
+  ];
+  for (const [label, expected, mutate] of cases) {
+    const f = compactQueueFixture();
+    mutate(f);
+    await expectReason(readReusableMainEvidence(f.args), expected, label);
+  }
+});
+
+test('an unselected Full-model job must be the skipped placeholder', async () => {
+  const make = () => fixture(['docs/README.md']);
+  const ok = make();
+  assert.equal(ok.plan.full_model_oci, false);
+  await readReusableMainEvidence({ ...ok.args, allowAffected: true });
+  const renamed = make();
+  renamed.state.jobs.find(j => j.name === 'full-model-oci').name = 'full-model-oci / Run pinned Full model lifecycle on rootless Podman';
+  await expectReason(readReusableMainEvidence({ ...renamed.args, allowAffected: true }), 'EQ', 'unselected model renamed');
+  const executed = make();
+  executed.state.jobs.find(j => j.name === 'full-model-oci').conclusion = 'success';
+  await expectReason(readReusableMainEvidence({ ...executed.args, allowAffected: true }), 'EQ', 'unselected model executed');
 });
