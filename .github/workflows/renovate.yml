@@ -1,5 +1,11 @@
 name: Renovate dependency discovery
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/renovate.yml
+      - renovate.json
   schedule:
     - cron: "17 3 * * 1"
   workflow_dispatch:
