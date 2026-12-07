@@ -1,4 +1,9 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { selectTraceVerifyRun, summarizeObservedBrowser, summarizeObservedTrace, observeReceipt } from './trace-receipt.mjs';
 
@@ -213,4 +218,60 @@ test('browser observations never become evidence when missing, foreign, stale, s
   const retried = { ...observation, attempts: [{ status: 'failed' }, { status: 'passed' }] };
   assert.deepEqual(summarizeObservedBrowser({ ...base, reports: [{ ...report, tests: [retried] }] }), []);
   assert.deepEqual(summarizeObservedBrowser({ ...base, cases: [{ ...cases[0], result: 'PASSED' }] }), []);
+});
+
+/** Matches the contract message on the first line; `assert.equal` appends its own value diff after it. */
+const rejectsWith = message => error => error.message.split('\n')[0] === message;
+
+test('browser observations are rejected for another run source, an unknown schema, project or file', () => {
+  const file = 'tests/e2e/ui-v1.acceptance.spec.ts';
+  const browserTask = 'browser-core-ui-v1';
+  const observation = { file, line: 42, title: 'ui-v1.acceptance.spec.ts › [TEST-UI-001-001] opens Desktop', outcome: 'expected', attempts: [{ status: 'passed' }] };
+  const report = {
+    schemaVersion: 1, sourceSha, outcome: 'PASS', runStatus: 'passed', profile: 'core', shard: 'ui-v1', project: 'chromium',
+    file: 'ui-v1.acceptance.spec.ts', expected: 1, executed: 1, passed: 1, skipped: 0, failed: 0, notRun: 0, tests: [observation],
+  };
+  const browserInputs = {
+    ...inputs, producer: { ...job, run_attempt: 1, name: browserTask }, reports: [report],
+    group: { group: browserTask, sha: sourceSha, workflowRunId: run.id, workflowAttempt: 1, workflowJob: 'browser', results: [{ task: browserTask, status: 'passed' }] },
+    cases: [{ testId: 'TEST-UI-001-001', name: '[TEST-UI-001-001] opens Desktop', sourceRefs: [{ path: file, line: 42 }], result: 'NOT_RUN' }],
+  };
+  assert.equal(summarizeObservedBrowser(browserInputs).length, 1);
+  const cases = [
+    ['run source', { run: { ...run, head_sha: 'b'.repeat(40) } }, 'Verify run source mismatch'],
+    ['schema', { reports: [{ ...report, schemaVersion: 2 }] }, 'Unknown browser coverage schema'],
+    ['project', { reports: [{ ...report, project: 'firefox' }] }, 'Browser coverage project mismatch'],
+    ['file', { reports: [{ ...report, file: 'other.spec.ts' }] }, 'Browser coverage file mismatch'],
+  ];
+  for (const [label, change, message] of cases) assert.throws(() => summarizeObservedBrowser({ ...browserInputs, ...change }), rejectsWith(message), label);
+});
+
+test('the trace receipt entry point refuses a malformed source, event, repository identity, token or local inventory before any network read', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'codexia-trace-receipt-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const script = path.join(path.dirname(fileURLToPath(import.meta.url)), 'trace-receipt.mjs');
+  const reportPath = path.join(root, 'local-trace.json');
+  await writeFile(reportPath, JSON.stringify({ source: { sourceSha }, caseExecutions: [] }));
+  const environment = { GH_TOKEN: 'token', GITHUB_REPOSITORY: repository, GITHUB_REPOSITORY_ID: '81' };
+  const run = ({ args = [sourceSha, 'push', path.join(root, 'receipt.json'), reportPath], env = {} } = {}) => {
+    const result = spawnSync(process.execPath, [script, ...args], { env: { PATH: process.env.PATH, ...environment, ...env }, encoding: 'utf8' });
+    return { status: result.status, stderr: result.stderr };
+  };
+  const cases = [
+    ['source SHA', { args: ['abc', 'push', 'out', reportPath] }, /The input did not match the regular expression/u],
+    ['event', { args: [sourceSha, 'schedule', 'out', reportPath] }, /Usage: trace-receipt\.mjs/u],
+    ['extra argument', { args: [sourceSha, 'push', 'out', reportPath, 'extra'] }, /Usage: trace-receipt\.mjs/u],
+    ['repository ID', { env: { GITHUB_REPOSITORY_ID: '0' } }, /Missing repository ID/u],
+    ['token', { env: { GH_TOKEN: '' } }, /GitHub Actions read token is required/u],
+    ['local inventory source', { args: [sourceSha, 'push', path.join(root, 'receipt.json'), (() => { const other = path.join(root, 'other.json'); return other; })()] }, /ENOENT/u],
+  ];
+  for (const [label, options, message] of cases) {
+    const refused = run(options);
+    assert.notEqual(refused.status, 0, label);
+    assert.match(refused.stderr, message, label);
+  }
+  await writeFile(path.join(root, 'foreign.json'), JSON.stringify({ source: { sourceSha: 'b'.repeat(40) }, caseExecutions: [] }));
+  await writeFile(path.join(root, 'no-cases.json'), JSON.stringify({ source: { sourceSha } }));
+  assert.match(run({ args: [sourceSha, 'push', path.join(root, 'receipt.json'), path.join(root, 'foreign.json')] }).stderr, /Local case inventory source mismatch/u);
+  assert.match(run({ args: [sourceSha, 'push', path.join(root, 'receipt.json'), path.join(root, 'no-cases.json')] }).stderr, /Local case inventory is missing/u);
 });
