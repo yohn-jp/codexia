@@ -36,10 +36,14 @@ test('unresolved workspace references and cycles cannot produce a narrow closure
 
 test('duplicate workspace IDs and unknown workspaces are refused for their own reason', () => {
   const data = manifests();
-  assert.throws(() => createWorkspaceGraph(data, [...WORKSPACES, WORKSPACES[0]]),
-    error => error.code === 'ERR_ASSERTION' && error.message.split('\n')[0] === 'Duplicate workspace ID');
+  assert.throws(
+    () => createWorkspaceGraph(data, [...WORKSPACES, WORKSPACES[0]]),
+    error => error.code === 'ERR_ASSERTION' && error.message.split('\n')[0] === 'Duplicate workspace ID',
+  );
   const graph = createWorkspaceGraph(data);
   assert.ok(Array.isArray(graph.dependenciesOf('app')));
-  assert.throws(() => graph.dependenciesOf('missing-workspace'),
-    error => error.code === 'ERR_ASSERTION' && error.message === 'Unknown workspace: missing-workspace');
+  assert.throws(
+    () => graph.dependenciesOf('missing-workspace'),
+    error => error.code === 'ERR_ASSERTION' && error.message === 'Unknown workspace: missing-workspace',
+  );
 });
