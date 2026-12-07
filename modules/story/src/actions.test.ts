@@ -2943,3 +2943,71 @@ test('author context reports native projection bounds without revealing them in 
     assert.doesNotMatch(JSON.stringify(result.data), /knowledgeTruncated|inventory-limit|Secret inventory|bounded-node/u);
   }
 });
+
+test('Story actions reject each invalid or dangling reference with its own reason', async () => {
+  const scene = { type: 'scene', id: 'sc-9', title: 'T', volume: 'vol-main', chapter: 'ch-main-1' };
+  const cases: Array<[string, Record<string, unknown>, string]> = [
+    [
+      'story.entities.create',
+      { type: 'character', id: 'bad id!', name: 'X' },
+      '`id` must contain only letters, numbers, hyphens, and underscores',
+    ],
+    ['story.entities.create', { type: 'series', id: 'x' }, 'Unsupported entity type: series'],
+    [
+      'story.entities.create',
+      { type: 'chapter', id: 'ch-new', title: 'T', volume: 'nope' },
+      '`volume` must reference an existing volume id',
+    ],
+    ['story.entities.create', { ...scene, volume: 'nope' }, '`volume` must reference an existing volume id'],
+    ['story.entities.create', { ...scene, chapter: 'nope' }, '`chapter` must reference an existing chapter id'],
+    ['story.entities.create', { ...scene, characters: [1] }, 'characters must be a string array'],
+    ['story.entities.create', { ...scene, characters: ['nobody'] }, 'Character not found: nobody'],
+    ['story.entities.create', { ...scene, location: 'char-uma' }, 'location must reference an existing location'],
+    ['story.entities.create', { ...scene, position: 0 }, 'position must be a positive integer'],
+    ['story.entities.create', { ...scene, position: 1.5 }, 'position must be a positive integer'],
+    ['story.entities.update', { id: 'nobody', patch: { name: 'X' } }, 'Entity not found: nobody'],
+    ['story.entities.update', { id: 'char-uma', patch: { type: 'location' } }, "Cannot change an entity's `type`"],
+    ['story.entities.update', { id: 'char-uma', patch: { 'links[+]': 'x' } }, '`links[+]` requires one link object without `relations`'],
+    [
+      'story.entities.update',
+      { id: 'char-uma', patch: { 'links[+]': { to: 'loc-cafe' }, relations: [] } },
+      '`links[+]` requires one link object without `relations`',
+    ],
+    ['story.entities.update', { id: 'char-uma', patch: { 'links[+]': { to: 'nope' } } }, 'Link target not found'],
+    ['story.entities.update', { id: 'char-uma', patch: { 'links[+]': {} } }, 'Link target not found'],
+    ['story.scene.metadata.update', { sceneId: 'char-uma', patch: {} }, 'Scene not found'],
+    ['story.scenario.compare', { sceneId: 'nobody', alternatives: [] }, 'Scene not found'],
+    ['story.scenario.compare', { sceneId: 'sc-1', alternatives: [{ label: 'A', events: [] }] }, 'Provide exactly two alternatives'],
+    [
+      'story.scenario.compare',
+      {
+        sceneId: 'sc-1',
+        alternatives: [
+          { label: 'A', events: 1 },
+          { label: 'B', events: [] },
+        ],
+      },
+      'At most fifty hypothetical events per alternative',
+    ],
+    [
+      'story.scenario.compare',
+      {
+        sceneId: 'sc-1',
+        alternatives: [
+          { label: 'A', events: Array.from({ length: 51 }, () => ({})) },
+          { label: 'B', events: [] },
+        ],
+      },
+      'At most fifty hypothetical events per alternative',
+    ],
+    ['story.scenario.adopt', { id: 'nope', sourceFingerprint: 'x', alternativeIndex: 0 }, 'Scenario not found'],
+    ['story.state-proposals.approve', { id: 'nope' }, 'State proposal not found: nope'],
+    ['story.state-proposals.reject', { id: 'nope' }, 'State proposal not found: nope'],
+    ['story.state-proposals.update', { id: 'nope', event: {} }, 'State proposal not found: nope'],
+  ];
+  for (const [id, input, message] of cases) {
+    const result = await actionById(id).invoke(input, makeActionContext(makeReader(fixtureFiles())));
+    assert.equal(result.ok, false, `${id} ${JSON.stringify(input)}`);
+    if (!result.ok) assert.equal(result.error.message, message, `${id} ${JSON.stringify(input)}`);
+  }
+});
