@@ -50,7 +50,7 @@ jobs:
           # Bootstrap only the shared input selector; checkout uses blobless
           # history for sparse mode. The selector expands the exact tree inputs.
           sparse-checkout: scripts
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 24.22.3
       - name: Materialize exact evidence inputs
@@ -117,7 +117,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
           fetch-depth: 0 # checkout-history: Biome changed-file comparison requires the plan base Git object
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 24.22.3
       - name: Install frozen CI evidence dependencies
@@ -203,7 +203,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
           fetch-depth: ${{ matrix.group == 'core' && github.event_name == 'pull_request' && contains(fromJSON(needs.plan.outputs.plan).files, 'scripts/release/frontend/verify-mixed-version.mjs') && '0' || '1' }} # checkout-history: mixed-version verification conditionally inspects PR base
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 24.22.3
       - name: Prepare exact pnpm toolchain
@@ -423,7 +423,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
           fetch-depth: ${{ matrix.group == 'trace' && '0' || '1' }} # checkout-history: requirements trace conditionally reads base history
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 24.22.3
       - uses: actions/setup-python@v7.1.0
@@ -543,7 +543,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 24.22.3
       - name: Install frozen CI evidence dependencies
@@ -606,7 +606,7 @@ jobs:
           # Bootstrap only the shared input selector; checkout uses blobless
           # history for sparse mode. The selector expands the exact tree inputs.
           sparse-checkout: scripts
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 24.22.3
       - name: Materialize exact evidence inputs
@@ -706,7 +706,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 24.22.3
       - name: Install frozen CI evidence dependencies

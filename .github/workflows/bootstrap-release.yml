@@ -47,7 +47,7 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0 # checkout-history: release assembly resolves certified sources across main history
           persist-credentials: false
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: '24.22.3'
       - uses: docker/login-action@v4.8.0

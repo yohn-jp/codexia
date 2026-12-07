@@ -55,7 +55,7 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0 # checkout-history: protected handoff revalidates certified source and main ancestry
           persist-credentials: false
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: '24.22.3'
       - uses: docker/login-action@v4.8.0
@@ -168,7 +168,7 @@ jobs:
           ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || needs.verify-handoff.outputs.verified-main-sha }}
           fetch-depth: 0 # checkout-history: protected handoff revalidates certified source and main ancestry
           persist-credentials: false
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         if: steps.deployment-gate.outputs.enabled == 'true'
         with:
           node-version: '24.22.3'

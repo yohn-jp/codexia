@@ -26,7 +26,7 @@ jobs:
         with:
           persist-credentials: false
       # Deliberately exercise the upgrade from an old Cloud image, not a new runtime pin.
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: '22'
       - name: Verify cold and warm real installation, shell propagation and frozen inputs

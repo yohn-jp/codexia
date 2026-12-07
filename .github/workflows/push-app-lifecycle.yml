@@ -107,7 +107,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: '24.22.3'
       - name: Build and test SSHFS image with temporary SSH credentials
@@ -168,7 +168,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
           fetch-depth: 0 # checkout-history: lifecycle source checks include main merge provenance
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: '24.22.3'
       - name: Download source-bound prebuilt SSHFS archive

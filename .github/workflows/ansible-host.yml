@@ -42,7 +42,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
           fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }} # checkout-history: main-only merged-PR reuse validates merge ancestry
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
           node-version: '24.22.3'

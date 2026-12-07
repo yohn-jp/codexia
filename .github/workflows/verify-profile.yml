@@ -20,7 +20,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 24.22.3
       - name: Prepare exact pnpm toolchain
@@ -170,7 +170,7 @@ jobs:
           echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/chromium-mounted" >> "$GITHUB_ENV"
           echo "CODEXIA_CHROMIUM_SQUASHFS_SHA256=$EXPECTED_DIGEST" >> "$GITHUB_ENV"
           findmnt --mountpoint "$RUNNER_TEMP/chromium-mounted"
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 24.22.3
       - name: Prepare exact pnpm toolchain

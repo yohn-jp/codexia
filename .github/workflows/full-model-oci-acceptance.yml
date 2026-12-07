@@ -77,7 +77,7 @@ jobs:
           fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }} # checkout-history: main-only merged-PR reuse validates merge ancestry
           persist-credentials: false
       - name: Set up Node.js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: '24.22.3'
       - name: Install frozen CI evidence dependencies
