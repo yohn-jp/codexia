@@ -118,3 +118,22 @@ test('LikeC4 model export retains the approved native architecture view', () => 
   assert.throws(() => validateArchitectureView({ [LIKEC4_VIEW_ID]: view }), /operations-topology view title/u);
   assert.throws(() => validateArchitectureView({ [LIKEC4_VIEW_ID]: { ...view, edges: [] } }), /elements and relationships/u);
 });
+
+const firstLine = error => String(error.message).split('\n')[0];
+
+test('malformed architecture exports and threat-model sources are refused by reason', () => {
+  const refuse = (call, expected, label) => assert.throws(call, error => {
+    assert.ok(expected.test(firstLine(error)), label + ': ' + firstLine(error));
+    return true;
+  }, label);
+  for (const bad of [null, undefined, 'x', 5]) refuse(() => validateLikeC4Export(bad), /LikeC4 export must be an object/u, 'model ' + bad);
+  for (const bad of [undefined, null, 'x']) {
+    refuse(() => validateLikeC4Export({ elements: bad, relations: {} }), /LikeC4 export is missing elements/u, 'elements ' + bad);
+    refuse(() => validateLikeC4Export({ elements: {}, relations: bad }), /LikeC4 export is missing relationships/u, 'relations ' + bad);
+  }
+  refuse(() => validateLikeC4Export({ elements: {}, relations: {} }), /LikeC4 model is missing required element /u, 'empty model');
+  for (const bad of [undefined, null, {}, 'risks']) refuse(() => validateThreatRisks(bad), /Threagile risk output must be a JSON array/u, 'risks ' + bad);
+  refuse(() => validateThreatRisks([]), /Threagile output is missing required risk /u, 'no risks');
+  for (const bad of [undefined, null, 5, {}]) refuse(() => validateThreatModelCheckIds(bad), /Threagile source must be text/u, 'source ' + bad);
+  refuse(() => validateThreatModelCheckIds(''), /Threagile source is missing required risk /u, 'empty source');
+});

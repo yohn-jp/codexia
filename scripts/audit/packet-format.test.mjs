@@ -98,3 +98,27 @@ test('large markdown with many separate backtick runs does not exhaust call stac
   assert.ok(result.startsWith('```markdown\n'));
   assert.ok(result.endsWith('\n```'));
 });
+
+test('a review packet is refused for non-text fences, malformed previews, coverage gaps and incomplete files by reason', () => {
+  const refuse = (call, label) => assert.throws(call, error => {
+    assert.equal(error.code, 'ERR_ASSERTION', label);
+    return true;
+  }, label);
+  for (const bad of [undefined, null, 5, {}, ['x']]) refuse(() => codeFence(bad), 'fence ' + String(bad));
+  assert.equal(codeFence('x', 'js'), '```js\nx\n```', 'control');
+
+  const baseline = fixture();
+  assert.ok(renderReviewPacket(baseline).content, 'control');
+  const changed = patch => ({ ...fixture(), ...patch });
+  refuse(() => renderReviewPacket(changed({ preview: { ...preview, reviewable_files: undefined } })), 'reviewable files');
+  refuse(() => renderReviewPacket(changed({ preview: { ...preview, excluded_files: {} } })), 'excluded files');
+  refuse(() => renderReviewPacket(changed({ preview: { ...preview, reviewable_count: 3 } })), 'reviewable count above');
+  refuse(() => renderReviewPacket(changed({ preview: { ...preview, reviewable_count: 1 } })), 'reviewable count below');
+  refuse(() => renderReviewPacket(changed({ files: baseline.files.slice(0, 1) })), 'a reviewable file is neither included nor skipped');
+  assert.ok(renderReviewPacket(changed({ files: baseline.files.slice(0, 1), skipped: [{ path: 'src/b.ts', reason: 'binary' }] })).content, 'a skipped file keeps coverage consistent');
+  const withFile = patch => changed({ files: [{ ...baseline.files[0], ...patch }, baseline.files[1]] });
+  refuse(() => renderReviewPacket(withFile({ rule: undefined })), 'missing rule');
+  refuse(() => renderReviewPacket(withFile({ rule: { text: '', source: 'custom', pattern: '*' } })), 'empty rule text');
+  refuse(() => renderReviewPacket(withFile({ source: undefined })), 'missing source');
+  refuse(() => renderReviewPacket(withFile({ patch: 5 })), 'non-text patch');
+});

@@ -188,3 +188,22 @@ test('a fork token stays within its configured repository, including pagination'
   await assert.rejects(octokit.request('GET https://api.github.com/repositories/1450072993/releases'), /outside the canonical repository/u);
   assert.deepEqual(paths, ['/repos/fork-owner/codexia', '/repositories/888/releases']);
 });
+
+test('the repository-scoped Octokit refuses every unusable configuration by reason before any request', () => {
+  const requests = [];
+  const fetchImpl = async () => { requests.push('request'); throw new Error('no request is allowed'); };
+  const base = { token: 'token', repository: 'yohn-jp/codexia', repositoryId: '100', fetchImpl };
+  assert.ok(scopedOctokit(base), 'control');
+  const refuse = (change, pattern, label) => assert.throws(() => scopedOctokit({ ...base, ...change }), error => {
+    assert.match(String(error.message).split('\n')[0], pattern, label);
+    return true;
+  }, label);
+  for (const repositoryId of ['0', '01', 'abc', '-1', '1.5', '']) refuse({ repositoryId }, /Invalid GitHub repository ID/u, 'repository ID ' + repositoryId);
+  refuse({ repositoryId: '9'.repeat(20) }, /Invalid GitHub repository ID/u, 'unsafe repository ID');
+  for (const token of [undefined, '', 5]) refuse({ token }, /GitHub REST token is required/u, 'token ' + token);
+  for (const impl of ['fetch', null, 5]) refuse({ fetchImpl: impl }, /fetch implementation is invalid/u, 'fetch ' + impl);
+  for (const timeout of [0, -1, 1.5, 300_001, '15000', NaN]) refuse({ timeout }, /GitHub REST timeout is invalid/u, 'timeout ' + timeout);
+  assert.ok(scopedOctokit({ ...base, timeout: 300_000 }), 'the maximum timeout is accepted');
+  refuse({ repository: 'other/project' }, /Invalid Codexia repository identity/u, 'repository');
+  assert.deepEqual(requests, [], 'configuration refusals make no request');
+});
