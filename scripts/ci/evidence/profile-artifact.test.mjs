@@ -180,7 +180,7 @@ test('packing and restoring refuse unsafe producer output and existing consumer 
   await writeFile(path.join(output,'app/dist/bad name.js'),'x');
   await assert.rejects(packProfile(output,identity),{message:'Unsafe artifact path: app/dist/bad name.js'});
   await mkdir(path.join(consumer,'app/dist'),{recursive:true});
-  await assert.rejects(restoreProfile(consumer,bundle,identity),/^Error: Profile output already exists: |Profile output already exists: /);
+  await assert.rejects(restoreProfile(consumer,bundle,identity),/Profile output already exists: /);
   await assert.rejects(readFile(path.join(consumer,'packages/core/dist/index.js')),{code:'ENOENT'});
 });
 
