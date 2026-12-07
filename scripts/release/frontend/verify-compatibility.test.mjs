@@ -3,6 +3,10 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   assertBackendCompatibility,
+  assertBackendIdentity,
+  assertFrontendIdentity,
+  assertFrontendReleaseAdmission,
+  readFrontendReleaseConfiguration,
   assertCertifiedBackendFrontendCompatibility,
   frontendPreflightOutputs,
   probeLiveDeployment,
@@ -167,4 +171,92 @@ test('interactive edge challenges on identity paths are distinct from Access den
   await probeLiveDeployment({ env, checkBoundary: true, fetchImpl: async (url, options) =>
     !allowedPaths.includes(url.pathname) ? challenged() : normal(url, options)
   });
+});
+
+const firstLine = error => String(error.message).split('\n')[0];
+const rejectsWith = (call, expected, label) => assert.throws(call, error => {
+  assert.ok(expected.test(firstLine(error)), label + ': ' + firstLine(error));
+  return true;
+}, label);
+
+test('frontend and backend identities reject every malformed field for its own reason', () => {
+  assert.equal(assertFrontendIdentity(frontend), frontend);
+  assert.equal(assertBackendIdentity(backend), backend);
+  const configured = { ...frontend, deploymentConfigIdentity: 'a'.repeat(64), deploymentConfigMode: 'repository' };
+  assert.equal(assertFrontendIdentity(configured), configured, 'control: a complete configuration identity');
+  for (const bad of [null, undefined, 'x', [], 1]) rejectsWith(() => assertFrontendIdentity(bad), /Frontend identity is invalid/u, 'identity ' + bad);
+  const cases = [
+    [{ format: 'codexia-frontend-identity/v2' }, /Frontend identity format is invalid/u],
+    [{ version: '1.0' }, /Frontend version is invalid/u], [{ version: 1 }, /Frontend version is invalid/u],
+    [{ version: '01.0.0' }, /Frontend version is invalid/u],
+    [{ sourceSha: 'A'.repeat(40) }, /Frontend source SHA is invalid/u], [{ sourceSha: undefined }, /Frontend source SHA is invalid/u],
+    [{ profile: 'standard' }, /Frontend profile is invalid/u],
+    [{ apiEpoch: 0 }, /Frontend API epoch is invalid/u], [{ apiEpoch: 1.5 }, /Frontend API epoch is invalid/u], [{ apiEpoch: '1' }, /Frontend API epoch is invalid/u],
+    [{ deploymentConfigIdentity: 'a'.repeat(64) }, /deployment configuration identity is invalid/u],
+    [{ deploymentConfigMode: 'repository' }, /deployment configuration identity is invalid/u],
+    [{ deploymentConfigIdentity: 'a'.repeat(63), deploymentConfigMode: 'repository' }, /deployment configuration identity is invalid/u],
+    [{ deploymentConfigIdentity: 'a'.repeat(64), deploymentConfigMode: 'production' }, /deployment configuration identity is invalid/u],
+  ];
+  for (const [change, expected] of cases) rejectsWith(() => assertFrontendIdentity({ ...frontend, ...change }), expected, JSON.stringify(change));
+
+  for (const bad of [null, undefined, 'x', []]) rejectsWith(() => assertBackendIdentity(bad), /Live backend identity is invalid/u, 'backend ' + bad);
+  const backendCases = [
+    [{ name: 'other' }, /Live backend identity name is invalid/u],
+    [{ auth: ['oauth-owner'] }, /standalone OAuth identity/u],
+    [{ version: '1.0' }, /Live backend version is invalid/u],
+    [{ profile: 'standard' }, /Live backend profile is invalid/u],
+    [{ apiEpoch: 0 }, /Live backend API epoch is missing or invalid/u],
+    [{ apiEpoch: undefined }, /Live backend API epoch is missing or invalid/u],
+  ];
+  for (const [change, expected] of backendCases) rejectsWith(() => assertBackendIdentity({ ...backend, ...change }), expected, JSON.stringify(change));
+});
+
+test('release admission allows only newer versions and treats an equal version as an immutable identity', () => {
+  const configured = { ...frontend, deploymentConfigIdentity: 'a'.repeat(64), deploymentConfigMode: 'repository' };
+  assert.equal(assertFrontendReleaseAdmission(frontend, { ...frontend, version: '0.1.3', sourceSha: 'b'.repeat(40) }), true);
+  assert.equal(assertFrontendReleaseAdmission(configured, configured), false);
+  rejectsWith(() => assertFrontendReleaseAdmission(frontend, { ...frontend, version: '0.1.1' }), /is older than deployed frontend/u, 'older');
+  const immutable = [
+    [{ sourceSha: 'b'.repeat(40) }, /belongs to a different source/u],
+    [{ profile: 'core' }, /has a different profile/u],
+    [{ apiEpoch: 2 }, /has a different API epoch/u],
+    [{ deploymentConfigIdentity: 'b'.repeat(64) }, /different deployment configuration/u],
+    [{ deploymentConfigMode: 'fixture' }, /different configuration mode/u],
+  ];
+  for (const [change, expected] of immutable) rejectsWith(() => assertFrontendReleaseAdmission(configured, { ...configured, ...change }), expected, JSON.stringify(change));
+  rejectsWith(() => assertFrontendReleaseAdmission(configured, { ...frontend }), /different deployment configuration/u, 'candidate drops the configuration identity');
+  rejectsWith(() => assertFrontendReleaseAdmission(null, frontend), /Frontend identity is invalid/u, 'deployed');
+  rejectsWith(() => assertFrontendReleaseAdmission(frontend, null), /Frontend identity is invalid/u, 'candidate');
+});
+
+test('profile and epoch requirements and the public origin configuration are refused by reason', () => {
+  assertBackendCompatibility(backend, 'full', 1);
+  rejectsWith(() => assertBackendCompatibility(backend, 'standard', 1), /Required frontend profile is invalid/u, 'profile');
+  rejectsWith(() => assertBackendCompatibility(backend, 'full', 0), /Required frontend API epoch is invalid/u, 'epoch');
+  rejectsWith(() => assertBackendCompatibility(backend, 'core', 1), /Backend profile mismatch/u, 'profile mismatch');
+  rejectsWith(() => assertBackendCompatibility(backend, 'full', 2), /API epochs are incompatible/u, 'epoch mismatch');
+  assert.equal(assertCertifiedBackendFrontendCompatibility(frontend, 1), frontend);
+  rejectsWith(() => assertCertifiedBackendFrontendCompatibility({ ...frontend, profile: 'core' }, 1), /requires the Full frontend profile/u, 'core frontend');
+  rejectsWith(() => assertCertifiedBackendFrontendCompatibility(frontend, 0), /Certified backend API epoch is invalid/u, 'candidate epoch');
+
+  const configuration = readFrontendReleaseConfiguration(env);
+  assert.equal(configuration.origin.href, 'https://example.invalid/');
+  for (const origin of [undefined, '', ' https://example.invalid', 'https://example.invalid ', 'not a url', 'example.invalid']) {
+    rejectsWith(() => readFrontendReleaseConfiguration({ ...env, CODEXIA_PUBLIC_ORIGIN: origin }), /must be configured as the HTTPS application origin/u, 'origin ' + origin);
+  }
+  for (const origin of ['http://example.invalid', 'https://example.invalid/path', 'https://example.invalid/?q=1', 'https://example.invalid/#x']) {
+    rejectsWith(() => readFrontendReleaseConfiguration({ ...env, CODEXIA_PUBLIC_ORIGIN: origin }), /must be an HTTPS origin without a path, query, or fragment/u, 'origin ' + origin);
+  }
+  for (const change of [{ CODEXIA_ACCESS_CLIENT_ID: undefined }, { CODEXIA_ACCESS_CLIENT_ID: '' }, { CODEXIA_ACCESS_CLIENT_ID: ' id' },
+    { CODEXIA_ACCESS_CLIENT_SECRET: undefined }, { CODEXIA_ACCESS_CLIENT_SECRET: 'secret ' }]) {
+    rejectsWith(() => readFrontendReleaseConfiguration({ ...env, ...change }), /must both be configured for the live Access gate/u, JSON.stringify(change));
+  }
+});
+
+test('a frontend artifact must be the Full profile built from the exact producer source before any live request', async () => {
+  const never = () => { throw new Error('no live request is allowed'); };
+  await assert.rejects(verifyFrontendCompatibility({ frontend: { ...frontend, profile: 'core' }, env, fetchImpl: never }), /Production frontend artifact must use the Full profile/u);
+  await assert.rejects(verifyFrontendCompatibility({ frontend, env: { ...env, GITHUB_SHA: 'b'.repeat(40) }, fetchImpl: never }), /Frontend artifact source mismatch/u);
+  await assert.rejects(verifyFrontendCompatibility({ frontend, env: { ...env, CODEXIA_FRONTEND_PRODUCER_SHA: 'b'.repeat(40) }, fetchImpl: never }), /Frontend artifact source mismatch/u);
+  await assert.rejects(verifyFrontendCompatibility({ frontend: null, env, fetchImpl: never }), /Frontend identity is invalid/u);
 });
