@@ -336,6 +336,8 @@ jobs:
             if test -f "$base/scripts/ux-simulator/adapters/desktop.mjs" &&
               test -f "$base/scripts/ux-simulator/execution.mjs" &&
               cmp -s "$base/pnpm-lock.yaml" pnpm-lock.yaml; then
+              # The detached base needs root-resolved TSX and app-local runtime imports.
+              ln -s "$GITHUB_WORKSPACE/node_modules" "$base/node_modules"
               ln -s "$GITHUB_WORKSPACE/app/node_modules" "$base/app/node_modules"
               baseline_observation+=(--observe)
             fi
