@@ -31,3 +31,25 @@ test('runtime mismatches fail closed', () => {
     assert.throws(() => assertBackendIdentity(identity,identity,{...observation,...patch}));
   }
 });
+
+test('the identity command refuses a runtime for another profile and any malformed invocation', async t => {
+  const { spawnSync } = await import('node:child_process');
+  const { mkdtempSync, mkdirSync, rmSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const path = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const directory = mkdtempSync(path.join(tmpdir(), 'codexia-identity-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  mkdirSync(path.join(directory, 'runtime'));
+  writeFileSync(path.join(directory, 'runtime', 'package.json'), JSON.stringify({ name: '@codexia/profile-full' }));
+  const script = fileURLToPath(new URL('./update-identity.mjs', import.meta.url));
+  const run = (...args) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', timeout: 60_000 });
+  const mismatch = run('build', path.join(directory, 'runtime'), 'core', 'a'.repeat(40));
+  assert.equal(mismatch.status, 1);
+  assert.match(mismatch.stderr, /Packaged profile, version or architecture mismatch/u);
+  for (const args of [[], ['build'], ['build', directory, 'core'], ['verify', '{}'], ['publish', 'a', 'b', 'c']]) {
+    const usage = run(...args);
+    assert.equal(usage.status, 1, JSON.stringify(args));
+    assert.match(usage.stderr, /Usage: update-identity\.mjs build/u, JSON.stringify(args));
+  }
+});

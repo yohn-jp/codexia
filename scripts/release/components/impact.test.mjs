@@ -96,3 +96,17 @@ test('malformed release impact input cannot suppress release verification', () =
   }
   assert.throws(() => componentReleaseAffected('unknown', ['app/src/a.ts']));
 });
+
+test('release impact refuses an unknown component, each malformed changed-file entry and a missing policy by reason', () => {
+  const refuse = (component, files, pattern, label) => assert.throws(() => componentReleaseAffected(component, files), error => {
+    assert.match(String(error.message).split('\n')[0], pattern, label);
+    return true;
+  }, label);
+  refuse('mobile', ['app/src/a.ts'], /Unsupported release component/u, 'component');
+  refuse(undefined, ['app/src/a.ts'], /Unsupported release component/u, 'missing component');
+  for (const [name, files] of [['empty', []], ['absolute', ['/etc/passwd']], ['parent', ['a/../b']], ['backslash', ['a\\b']],
+    ['empty entry', ['']], ['number', [123]], ['null', null], ['mixed', ['app/src/a.ts', '../b']]]) {
+    refuse('frontend', files, /Invalid changed-file inventory/u, name);
+  }
+  assert.equal(componentReleaseAffected('backend', ['packages/api/src/server.ts']), true, 'control');
+});

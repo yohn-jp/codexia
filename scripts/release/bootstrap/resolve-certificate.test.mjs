@@ -31,3 +31,14 @@ test('a publication certified for another main commit, or a failed verification,
     assert.ok(!fs.existsSync(out));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('the certificate command requires a positive publisher run ID before it reads anything', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { fileURLToPath } = await import('node:url');
+  const script = fileURLToPath(new URL('./resolve-certificate.mjs', import.meta.url));
+  for (const args of [[], ['--publisher-run-id', '0'], ['--publisher-run-id', 'abc'], ['--publisher-run-id', '1234567890123456789']]) {
+    const result = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', timeout: 30_000 });
+    assert.notEqual(result.status, 0, JSON.stringify(args));
+    assert.match(result.stderr, /--publisher-run-id is required/u, JSON.stringify(args));
+  }
+});

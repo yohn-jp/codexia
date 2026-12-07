@@ -89,3 +89,13 @@ test('frontend live gate diagnoses Access rejection without exposing service cre
     return true;
   });
 });
+
+test('component version comparison refuses a malformed side by reason and orders valid versions', () => {
+  assert.equal(compareComponentVersions('0.1.9', '0.1.10'), -1);
+  assert.equal(compareComponentVersions('1.0.0', '0.99.99'), 1);
+  assert.equal(compareComponentVersions('1.2.3', '1.2.3'), 0);
+  for (const bad of ['1.2', '01.2.3', '1.2.3-rc1', 'v1.2.3', '', undefined, 123]) {
+    assert.throws(() => compareComponentVersions(bad, '1.2.3'), /Component version is invalid/u, 'left ' + bad);
+    assert.throws(() => compareComponentVersions('1.2.3', bad), /Component version is invalid/u, 'right ' + bad);
+  }
+});

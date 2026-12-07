@@ -624,3 +624,49 @@ test('engine adapter R5: the verified archive reaches the first-version upload a
   /protected canonical ingress|no ordinary API writer/u);
   assert.deepEqual(running.writes, []);
 });
+
+test('first Worker upload refuses each malformed target, credential, archive and session reply by reason', async () => {
+  const tag = 'frontend-' + artifactDigest.slice(7);
+  const base = { accountId, workerId, workerToken: 'worker-secret', tag, assets: certifiedAssets(), mimeLookup: () => 'text/plain' };
+  const none = () => assert.fail('a refused input must cause zero Cloudflare requests');
+  const refuse = (change, pattern, label, fetchImpl = none) => assert.rejects(runInitialWorkerUpload({ ...base, ...change, fetchImpl }), error => {
+    assert.match(String(error.message).split('\n')[0], pattern, label);
+    return true;
+  }, label);
+  await refuse({ accountId: 'A'.repeat(32) }, /Invalid initial Worker target/u, 'account');
+  for (const bad of ['', 'a/b', 'worker id', '..', 'a'.repeat(129)]) await refuse({ workerId: bad }, /Invalid initial Worker target/u, 'worker ' + bad);
+  for (const workerToken of [undefined, '', ' secret', 'secret ']) await refuse({ workerToken }, /Missing Worker publication credential/u, 'token ' + workerToken);
+  for (const bad of ['frontend-' + 'E'.repeat(64), 'frontend-abc', 'backend-' + 'e'.repeat(64), undefined]) {
+    await assert.rejects(runInitialWorkerUpload({ ...base, tag: bad, fetchImpl: none }), /did not match|must be of type string|regular expression/u, 'tag ' + bad);
+  }
+  await refuse({ assets: { 'index.html': Buffer.from('x') } }, /requires the certified frontend archive/u, 'archive type');
+  const controlsOnly = new Map([...certifiedAssets()].filter(([name]) => name.startsWith('_')));
+  await refuse({ assets: controlsOnly }, /No frontend assets to upload/u, 'controls only');
+
+  const session = (result, extra = {}) => async (url, init) => {
+    const path = new URL(url).pathname;
+    if (path.endsWith('/assets-upload-session')) return Response.json({ success: true, errors: [], result });
+    return extra.upload?.(url, init, path) ?? assert.fail('unexpected request ' + path);
+  };
+  for (const [name, result] of [
+    ['missing jwt', { buckets: [] }], ['padded jwt', { jwt: ' token', buckets: [] }], ['empty jwt', { jwt: '', buckets: [] }],
+    ['missing buckets', { jwt: 'token' }], ['bucket object', { jwt: 'token', buckets: {} }],
+  ]) await refuse({}, /Invalid asset upload session/u, name, session(result));
+  for (const [name, bucket] of [['not an array', 'x'], ['empty', []]]) {
+    await refuse({}, /Invalid asset upload bucket/u, name, session({ jwt: 'token', buckets: [bucket] }));
+  }
+  const manifestHashes = [];
+  const capture = async (url, init) => {
+    const path = new URL(url).pathname;
+    if (path.endsWith('/assets-upload-session')) {
+      manifestHashes.splice(0, manifestHashes.length, ...Object.values(JSON.parse(init.body).manifest).map(item => item.hash));
+      return Response.json({ success: true, errors: [], result: { jwt: 'token', buckets: [manifestHashes.slice(0, 1), manifestHashes.slice(1)] } });
+    }
+    return Response.json({ success: true, errors: [], result: { jwt: 'intermediate' } }, { status: 200 });
+  };
+  await refuse({}, /completed before all requested buckets/u, 'early completion token', capture);
+  await refuse({}, /Cloudflare asset upload session failed/u, 'session rejected', async () => Response.json({ success: false, errors: [{ code: 1 }], result: {} }));
+  await refuse({}, /Cloudflare asset upload session failed/u, 'session HTTP error', async () => Response.json({ success: true, errors: [], result: {} }, { status: 500 }));
+  await refuse({}, /Cloudflare asset upload session response could not be verified/u, 'network failure', async () => { throw new Error('private detail'); });
+  await refuse({}, /Cloudflare asset upload session response could not be verified/u, 'non-JSON reply', async () => new Response('<html>', { status: 200 }));
+});

@@ -110,3 +110,21 @@ test('the command line entry writes the release from the exact main checkout and
   assert.throws(() => run(repo.backend), /not the release main/u, 'a checkout other than the release main is refused');
   assert.match(run(main), /^manifest-sha256=[a-f0-9]{64}\n$/u);
 });
+
+test('each Backend certificate, release main and Frontend archive defect is refused for its own reason before anything is written', async () => {
+  const repo = repository();
+  const refuse = async (input, pattern, label) => {
+    await assert.rejects(assembleBootstrapRelease(input), error => {
+      assert.match(String(error.message).split('\n')[0], pattern, label);
+      return true;
+    }, label);
+    assert.ok(!fs.existsSync(input.outputDirectory), label + ': nothing is written');
+  };
+  await refuse(inputs(repo, { certificate: { format: 'codexia-backend-deployment-certificate/v2' } }), /The Backend certificate format is unknown/u, 'format');
+  await refuse({ ...inputs(repo), mainSha: 'A'.repeat(40) }, /The release main is invalid/u, 'main');
+  await refuse({ ...inputs(repo), mainSha: undefined }, /The release main is invalid/u, 'missing main');
+  await refuse(inputs(repo, { certificate: { verifiedMainSha: 'z'.repeat(40) } }), /The Backend certificate source is invalid/u, 'certificate source');
+  const noIdentity = inputs(repo);
+  fs.writeFileSync(noIdentity.archiveFile, zipOf({ 'index.html': 'x' }));
+  await refuse(noIdentity, /The Frontend archive carries no identity/u, 'identity file');
+});

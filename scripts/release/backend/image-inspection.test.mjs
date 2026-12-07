@@ -152,3 +152,29 @@ test('disposable cutover host can verify embedded image identity with its minima
   { cwd: root, encoding: 'utf8' });
   assert.equal(result.trim(), 'function');
 });
+
+test('a backend image identity is refused for each platform, revision, digest and compatibility mismatch by reason', () => {
+  const sourceSha = 'a'.repeat(40), version = '0.1.90', fingerprint = 'sha256:' + 'b'.repeat(64);
+  const image = 'ghcr.io/yohn-jp/codexia-backend@sha256:' + 'c'.repeat(64);
+  const identity = { format: 'codexia-backend-identity/v1', version, sourceSha, profile: 'full', platform: 'linux/amd64',
+    migrationFingerprint: fingerprint, apiEpoch: 1, persistenceFormat: 1 };
+  const observed = { Os: 'linux', Architecture: 'amd64', RepoDigests: [image], Config: { Labels: { 'org.opencontainers.image.revision': sourceSha } } };
+  const expected = { image, sourceSha, version, profile: 'full', migrationFingerprint: fingerprint, compatibility: { apiEpoch: 1, persistenceFormat: 1 } };
+  assert.equal(assertBackendImageIdentity(identity, observed, expected), identity, 'control');
+  const refuse = (observation, wanted, pattern, label) => assert.throws(() => assertBackendImageIdentity(identity, observation, wanted), error => {
+    assert.match(String(error.message).split('\n')[0], pattern, label);
+    return true;
+  }, label);
+  refuse({ ...observed, Architecture: 'arm64' }, expected, /platform differs from embedded identity/u, 'platform');
+  refuse({ ...observed, Os: 'windows' }, expected, /platform differs from embedded identity/u, 'os');
+  refuse({ ...observed, Config: { Labels: { 'org.opencontainers.image.revision': 'b'.repeat(40) } } }, expected, /OCI revision differs/u, 'revision');
+  refuse({ ...observed, Config: undefined }, expected, /OCI revision differs/u, 'missing label');
+  refuse({ ...observed, RepoDigests: [] }, expected, /does not bind its exact immutable digest/u, 'digest');
+  refuse(observed, { ...expected, sourceSha: 'b'.repeat(40) }, /producer SHA mismatch/u, 'source');
+  refuse(observed, { ...expected, version: '0.1.91' }, /producer version mismatch/u, 'version');
+  refuse(observed, { ...expected, profile: 'core' }, /profile mismatch/u, 'profile');
+  refuse(observed, { ...expected, migrationFingerprint: 'sha256:' + 'd'.repeat(64) }, /migration fingerprint mismatch/u, 'fingerprint');
+  refuse(observed, { ...expected, compatibility: { apiEpoch: 2, persistenceFormat: 1 } }, /API epoch mismatch/u, 'epoch');
+  refuse(observed, { ...expected, compatibility: { apiEpoch: 1, persistenceFormat: 2 } }, /persistence format mismatch/u, 'persistence format');
+  assert.equal(assertBackendImageIdentity(identity, { ...observed, RepoDigests: [] }, { ...expected, image: undefined }), identity, 'digest is optional when no image is expected');
+});

@@ -97,3 +97,31 @@ test('an explicit override must be a valid candidate of the selected source, nev
   await assert.rejects(resolveBootstrapSources({ main, git: h.git, github, context, backendPublisherRunId: 12 }), error => error.code === 'PRODUCER_MISMATCH');
   await assert.rejects(resolveBootstrapSources({ main, git: h.git, github, context, frontendArtifactId: 32 }), error => error.code === 'PRODUCER_MISMATCH');
 });
+
+test('source resolution refuses a malformed main, an unbound checkout and an override that is not a positive ID', async () => {
+  assert.throws(() => newestComponentSource('backend', 'A'.repeat(40), () => ''), /The release main is invalid/u);
+  assert.throws(() => newestComponentSource('backend', undefined, () => ''), /The release main is invalid/u);
+  const { spawnSync } = await import('node:child_process');
+  const { fileURLToPath } = await import('node:url');
+  const script = fileURLToPath(new URL('./resolve-sources.mjs', import.meta.url));
+  const cwd = path.dirname(script);
+  const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' }).trim();
+  const environment = { PATH: process.env.PATH, HOME: process.env.HOME, GITHUB_REPOSITORY: 'yohn-jp/codexia', GITHUB_REPOSITORY_ID: '100',
+    GITHUB_REPOSITORY_OWNER_ID: '50', GH_TOKEN: 'token' };
+  const run = args => spawnSync(process.execPath, [script, ...args], { cwd, env: environment, encoding: 'utf8', timeout: 30_000 });
+  for (const args of [[], ['--main-sha', 'A'.repeat(40)], ['--main-sha', 'abc']]) {
+    const result = run(args);
+    assert.notEqual(result.status, 0, JSON.stringify(args));
+    assert.match(result.stderr, /--main-sha is required/u, JSON.stringify(args));
+  }
+  const other = run(['--main-sha', 'b'.repeat(40)]);
+  assert.notEqual(other.status, 0);
+  assert.match(other.stderr, /The checkout is not the release main/u);
+  for (const option of ['--backend-publisher-run-id', '--frontend-artifact-id']) {
+    for (const value of ['0', 'abc', '01', '1234567890123456789']) {
+      const result = run(['--main-sha', head, option, value]);
+      assert.notEqual(result.status, 0, option + ' ' + value);
+      assert.match(result.stderr, /The override must be a positive ID/u, option + ' ' + value);
+    }
+  }
+});
