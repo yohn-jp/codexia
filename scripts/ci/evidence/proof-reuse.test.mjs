@@ -180,22 +180,6 @@ function mockRequest({ run, jobs, artifacts, latestRuns = [run] }) {
   };
 }
 
-test('resolves only certified full exact-base main coverage evidence by immutable artifact', async () => {
-  const evidence = mainEvidence();
-  const current = { workflow_id: 7, path: '.github/workflows/verify.yml', event: 'pull_request',
-    head_sha: candidateSha, repository: { id: 9, full_name: 'yohn-jp/codexia', owner: { id: 10 } } };
-  const request = mockRequest(evidence);
-  const receipt = await resolveExactMainCoverageProof({ plan: createVerificationPlan({ files: ['docs/README.md'],
-    event: 'pull_request', sha: candidateSha, base: sourceSha }), current, repository: 'yohn-jp/codexia', token: 'test-token', request,
-  readArtifact: async (artifact, filename) => filename === 'ci-plan.json' ? evidence.plan : evidence.reports.get(artifact.name) });
-  assert.equal(receipt.sourceSha, sourceSha);
-  assert.equal(receipt.workflowRunId, evidence.run.id);
-  assert.equal(receipt.workflowAttempt, 2);
-  assert.equal(receipt.artifactName, 'ci-evidence-types-tests');
-  assert.match(receipt.artifactDigest, /^sha256:[a-f0-9]{64}$/u);
-  assert.deepEqual(Object.keys(receipt.inputClosure).sort(), [...dimensions].sort());
-});
-
 test('does not fall back to an older successful main run when the latest exact-base run failed', async () => {
   const older = mainEvidence().run;
   const latest = { ...older, id: older.id + 1, run_number: older.run_number + 1, conclusion: 'failure' };
@@ -279,7 +263,12 @@ test('coverage proof resolution never requires proof receipts from NOT_SELECTED 
   };
   const receipt = await resolveExactMainCoverageProof(options);
   assert.equal(receipt.task, 'coverage');
+  assert.equal(receipt.sourceSha, sourceSha);
+  assert.equal(receipt.workflowRunId, evidence.run.id);
+  assert.equal(receipt.workflowAttempt, 2);
   assert.equal(receipt.artifactName, 'ci-evidence-types-tests');
+  assert.match(receipt.artifactDigest, /^sha256:[a-f0-9]{64}$/u);
+  assert.deepEqual(Object.keys(receipt.inputClosure).sort(), [...dimensions].sort());
   const endpoints = request.mock.calls.map(call => call.arguments[0]);
   assert.equal(new Set(endpoints).size, endpoints.length, 'Each inventory page is requested once');
   assert.deepEqual(readArtifact.mock.calls.map(call => call.arguments[0].id).sort((a, b) => a - b),

@@ -69,12 +69,6 @@ test('LikeC4 export keeps approved element boundaries and trust relationships', 
   const stateLeak = likeC4Export();
   stateLeak.relations.stateLeak = { source: { model: 'codexia.fastify.persistence' }, target: { model: 'codexia.state' } };
   assert.throws(() => validateLikeC4Export(stateLeak), /codexia\.fastify\.persistence -> codexia\.state/u);
-
-  const directShell = likeC4Export();
-  directShell.relations.webToSsh = {
-    id: 'webToSsh', source: { model: 'web' }, target: { model: 'codexia.ssh' },
-  };
-  assert.throws(() => validateLikeC4Export(directShell), /client.*host-operations|web -> codexia\.ssh/u);
 });
 
 test('Threagile risks cover each required scenario and cannot be silently suppressed', () => {

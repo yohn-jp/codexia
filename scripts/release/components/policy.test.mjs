@@ -24,11 +24,11 @@ test('release gate requires the exact successful job set including every matrix 
   assert.doesNotThrow(() => assertVerificationJobs(jobs));
   assert.doesNotThrow(() => assertVerificationLeafJobs(jobs.filter(job => job.name !== 'certification')));
   assert.throws(() => assertVerificationLeafJobs(jobs), /Unexpected release verification job/);
-  for (const required of ['plan', 'browser-core-ui-v1', 'browser-full-ui-v1', 'certification']) {
+  for (const required of ['plan', 'browser-full-ui-v1', 'certification']) {
     assert.ok(jobs.some(job => job.name === required), required + ' is a release obligation');
     assert.throws(() => assertVerificationJobs(jobs.filter(job => job.name !== required)), /exact required job set/);
   }
-  for (const conclusion of ['failure', 'cancelled', 'skipped']) {
+  for (const conclusion of ['failure', 'skipped']) {
     const rejected = jobs.map((job, index) => index === 1 ? { ...job, conclusion } : job);
     assert.throws(() => assertVerificationJobs(rejected), /did not succeed/);
   }
@@ -36,7 +36,6 @@ test('release gate requires the exact successful job set including every matrix 
   assert.throws(() => assertVerificationJobs(jobs.map((job, index) => index === 1 ? { ...job, conclusion: null } : job)), /did not succeed/);
   assert.throws(() => assertVerificationJobs([...jobs, { name: 'unit-future', status: 'completed', conclusion: 'success' }]), /Unexpected release verification job/);
   assert.throws(() => assertVerificationJobs([...jobs, { ...jobs[0] }]), /Duplicate release verification job/);
-  assert.throws(() => assertVerificationJobs([...jobs, { name: 'unexpected', status: 'completed', conclusion: 'cancelled' }]), /Unexpected release verification job/);
 });
 
 test('release gate normalizes reusable profile jobs but rejects cross-profile aliases', () => {

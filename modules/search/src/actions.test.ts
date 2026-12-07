@@ -193,63 +193,13 @@ test('terminology changes are emitted only as revision-guarded dictionary propos
   );
 });
 
-test('search.terms.resolve applies whole-string Unicode normalization and preserves original UTF-16 spans', async () => {
+async function resolveTermSpans(text: string, terms: Array<{ id: string; canonical: string }>) {
   const targetPath = 'manuscript/vol-main/ch-main-1/sc-1.md';
-  const text = 'ΟΣ / ος / 😀ΟΣ';
-  const original = text;
   const reader = makeReader({
     [targetPath]: text,
     [TERM_REGISTRY_PATH]: JSON.stringify({
       schemaVersion: 1,
-      terms: [{ id: 'greek-term', canonical: 'ΟΣ', aliases: [], targetPath }],
-    }),
-  });
-  const actions = createSearchActions(
-    moduleContext(async () => {
-      throw new Error('unused');
-    }),
-    new SnapshotIndexCache(),
-  );
-  const resolve = findAction(actions, 'search.terms.resolve');
-
-  const out = await resolve.invoke(resolve.inputSchema.parse({ text }), actionContext(reader));
-
-  assert.equal(out.ok, true);
-  if (out.ok) {
-    const data = out.data as { spans: Array<{ start: number; end: number; termId: string }>; ambiguities: unknown[] };
-    assert.deepEqual(
-      data.spans.map(({ start, end }) => ({ start, end })),
-      [
-        { start: 0, end: 2 },
-        { start: 5, end: 7 },
-        { start: 12, end: 14 },
-      ],
-    );
-    assert.deepEqual(
-      data.spans.map(({ start, end }) => text.slice(start, end)),
-      ['ΟΣ', 'ος', 'ΟΣ'],
-    );
-    assert.deepEqual(
-      data.spans.map(({ termId }) => termId),
-      ['greek-term', 'greek-term', 'greek-term'],
-    );
-    assert.deepEqual(data.ambiguities, []);
-  }
-  assert.equal(text, original);
-});
-
-test('search.terms.resolve preserves source spans after compatibility composition across graphemes', async () => {
-  const targetPath = 'manuscript/vol-main/ch-main-1/sc-1.md';
-  const text = 'ㄱㅏ / 東京 / 😀東京 / ㍿';
-  const reader = makeReader({
-    [targetPath]: text,
-    [TERM_REGISTRY_PATH]: JSON.stringify({
-      schemaVersion: 1,
-      terms: [
-        { id: 'hangul', canonical: '가', aliases: [], targetPath },
-        { id: 'tokyo', canonical: '東京', aliases: [], targetPath },
-        { id: 'company', canonical: '株式会社', aliases: [], targetPath },
-      ],
+      terms: terms.map(term => ({ ...term, aliases: [], targetPath })),
     }),
   });
   const actions = createSearchActions(
@@ -261,18 +211,47 @@ test('search.terms.resolve preserves source spans after compatibility compositio
   const resolve = findAction(actions, 'search.terms.resolve');
   const out = await resolve.invoke(resolve.inputSchema.parse({ text }), actionContext(reader));
   assert.ok(out.ok);
-  if (out.ok) {
-    const data = out.data as { spans: Array<{ start: number; end: number; termId: string }> };
-    assert.deepEqual(
-      data.spans.map(({ start, end, termId }) => [termId, text.slice(start, end)]),
-      [
-        ['hangul', 'ㄱㅏ'],
-        ['tokyo', '東京'],
-        ['tokyo', '東京'],
-        ['company', '㍿'],
-      ],
-    );
-  }
+  return out.data as { spans: Array<{ start: number; end: number; termId: string }>; ambiguities: unknown[] };
+}
+
+test('search.terms.resolve applies whole-string Unicode normalization and preserves original UTF-16 spans', async () => {
+  const text = 'ΟΣ / ος / 😀ΟΣ';
+  const data = await resolveTermSpans(text, [{ id: 'greek-term', canonical: 'ΟΣ' }]);
+  assert.deepEqual(
+    data.spans.map(({ start, end }) => ({ start, end })),
+    [
+      { start: 0, end: 2 },
+      { start: 5, end: 7 },
+      { start: 12, end: 14 },
+    ],
+  );
+  assert.deepEqual(
+    data.spans.map(({ start, end, termId }) => [termId, text.slice(start, end)]),
+    [
+      ['greek-term', 'ΟΣ'],
+      ['greek-term', 'ος'],
+      ['greek-term', 'ΟΣ'],
+    ],
+  );
+  assert.deepEqual(data.ambiguities, []);
+});
+
+test('search.terms.resolve preserves source spans after compatibility composition across graphemes', async () => {
+  const text = 'ㄱㅏ / 東京 / 😀東京 / ㍿';
+  const data = await resolveTermSpans(text, [
+    { id: 'hangul', canonical: '가' },
+    { id: 'tokyo', canonical: '東京' },
+    { id: 'company', canonical: '株式会社' },
+  ]);
+  assert.deepEqual(
+    data.spans.map(({ start, end, termId }) => [termId, text.slice(start, end)]),
+    [
+      ['hangul', 'ㄱㅏ'],
+      ['tokyo', '東京'],
+      ['tokyo', '東京'],
+      ['company', '㍿'],
+    ],
+  );
 });
 
 test('module disposal aborts and invalidates active index work', async () => {

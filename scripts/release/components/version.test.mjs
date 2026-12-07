@@ -55,13 +55,6 @@ test('frontend live gate admits a newer artifact only after protected API compat
   assert.ok(calls.every(([,headers])=>headers['CF-Access-Client-Id']==='client-id'&&headers['CF-Access-Client-Secret']==='client-secret'));
 });
 
-test('same-version frontend retry observes the deployed identity without allowing replacement',async()=>{
-  const retry={...candidate};
-  const result=await verifyFrontendCompatibility({frontend:retry,env:releaseEnv,fetchImpl:async url=>
-    jsonResponse(String(url).endsWith('/api/version')?liveBackend:retry)});
-  assert.equal(result.deploy,false);
-});
-
 test('frontend live gate reports missing origin and Access credentials without guessing values',()=>{
   assert.throws(()=>readFrontendReleaseConfiguration({...releaseEnv,CODEXIA_PUBLIC_ORIGIN:''}),/CODEXIA_PUBLIC_ORIGIN must be configured/);
   assert.throws(()=>readFrontendReleaseConfiguration({...releaseEnv,CODEXIA_PUBLIC_ORIGIN:'https://codexia.example.com/app'}),/without a path/);

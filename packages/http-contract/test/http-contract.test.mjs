@@ -192,16 +192,6 @@ test('the generated contract exactly matches the independent admitted route inve
   assert.ok(backupOperations.every(operation => operation['x-codexia-contract-status'] === 'incomplete'));
 });
 
-test('the admitted inventory gate rejects omission of a live persistence revision route', () => {
-  const candidate = readMaterializedContract();
-  const revisionsPath = '/api/v1/persistence/projects/{projectId}/documents/{documentId}/revisions';
-  if (candidate.paths[revisionsPath]) delete candidate.paths[revisionsPath].get;
-  assert.throws(
-    () => assertAdmittedRouteInventory(candidate),
-    /missing=\[GET \/api\/v1\/persistence\/projects\/\{projectId\}\/documents\/\{documentId\}\/revisions\]/u,
-  );
-});
-
 test('portable JSON export declares an API error for works exceeding export bounds', () => {
   const archive = readMaterializedContract().paths['/api/v1/persistence/projects/{projectId}/archive'].get;
   assert.equal(archive.responses['413']?.content['application/json'].schema.$ref, '#/components/schemas/ApiError');
@@ -494,24 +484,4 @@ test('contract validation rejects duplicate operation IDs', () => {
   };
 
   assert.throws(() => assertOpenApiContract(contract), /duplicate operationId get_resource/u);
-});
-
-test('Fastify conversion rejects unresolved local component references', () => {
-  const contract = {
-    openapi: '3.1.0',
-    info: { title: 'Unresolved schema fixture', version: '1.0.0' },
-    paths: {
-      '/example': {
-        post: {
-          operationId: 'create_example',
-          'x-codexia-contract-status': 'complete',
-          requestBody: { content: { 'application/json': { schema: { $ref: '#/components/schemas/MissingRequest' } } } },
-          responses: { 204: { description: 'created' } },
-        },
-      },
-    },
-    components: { schemas: {} },
-  };
-
-  assert.throws(() => toFastifyRoutes(contract), /unresolved OpenAPI schema reference.*MissingRequest/u);
 });

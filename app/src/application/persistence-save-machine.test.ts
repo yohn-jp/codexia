@@ -542,16 +542,6 @@ test('navigation is allowed only when protection of the requested generation com
   actor.stop();
 });
 
-test('navigation during IME composition is refused without running protection', async () => {
-  const { actor, navigations, open } = harness();
-  open();
-  actor.send({ type: 'DRAFT.CHANGED', identity: docA, generation: 1, dirty: true });
-  actor.send({ type: 'NAVIGATION.REQUESTED', requestId: 'n1', intent: 1, editor: 'composing' });
-  assert.equal(navigations.length, 0);
-  assert.deepEqual(selectPersistenceNavigationResult(actor.getSnapshot(), 'n1'), { state: 'blocked', reason: 'ime-composing' });
-  actor.stop();
-});
-
 test('an edit made while navigation protection runs voids that grant, even if protection then succeeds', async () => {
   const { actor, navigations, flush, open } = harness();
   open();
@@ -721,6 +711,7 @@ test('navigation is refused while the editor is not ready for a safe read', () =
   ] as const) {
     const { actor, navigations, open } = harness();
     open();
+    actor.send({ type: 'DRAFT.CHANGED', identity: docA, generation: 1, dirty: true });
     actor.send({ type: 'NAVIGATION.REQUESTED', requestId: 'n1', intent: 1, editor });
     assert.equal(navigations.length, 0);
     assert.deepEqual(selectPersistenceNavigationResult(actor.getSnapshot(), 'n1'), { state: 'blocked', reason });

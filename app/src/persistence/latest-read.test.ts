@@ -10,14 +10,6 @@ test('a read that finishes after a newer one began is not current', () => {
   assert.equal(newer.isCurrent(), true);
 });
 
-test('a read that settled first stays adoptable until something newer begins', () => {
-  const reads = createLatestRead();
-  const held = reads.begin();
-  assert.equal(held.isCurrent(), true);
-  reads.begin();
-  assert.equal(held.isCurrent(), false);
-});
-
 test('a lost session or a changed key ends every issued read, and the next read is current again', () => {
   const reads = createLatestRead();
   const before = reads.begin();

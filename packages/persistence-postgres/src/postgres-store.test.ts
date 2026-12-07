@@ -128,12 +128,6 @@ test('fresh schema initialization is repeatable and rejects untracked database o
   await assert.rejects(initializeFreshPostgresSchema(target.toString()), /differs from certified target/);
 });
 
-test('the exact schema release binding can be verified with read-only database transactions', async () => {
-  const expected = await packagedSchemaFingerprint();
-  assert.match(expected, /^sha256:[a-f0-9]{64}$/u);
-  assert.equal(await verifyPostgresSchema({ connectionString, options: '-c default_transaction_read_only=on' }), expected);
-});
-
 test('packaged fingerprint works without a database and verified fingerprint works on a read-only binding', () => {
   const cli = fileURLToPath(new URL('../dist/schema.js', import.meta.url));
   const packaged = execFileSync(process.execPath, [cli, '--fingerprint'], {

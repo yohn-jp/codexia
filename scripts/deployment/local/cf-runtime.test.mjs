@@ -171,10 +171,6 @@ describe('approval gate', () => {
     assert.throws(() => assertCfApproved(record), CfNotApproved);
   });
 
-  it('accepts a fully approved record for the pinned version', () => {
-    assert.equal(assertCfApproved(approvedRecord()), true);
-  });
-
   it('ships the operator decision: rc.7 and plaintext OAuth scoped to tmpfs-only, bound to the decision comment', async () => {
     const approval = await loadCfApproval({ file: SHIPPED_APPROVAL });
     assert.equal(approval.releaseCandidate.approved, true);

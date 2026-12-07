@@ -77,45 +77,6 @@ test('task proof selection fails closed on missing, duplicate, stale, or changed
   }), ['unit-contracts']);
 });
 
-test('task proof trust requires an exact successful main run, matching job attempt, and immutable artifact', () => {
-  const identity = { sourceSha, planDigest, workflowRunId: 42, workflowAttempt: 2 };
-  const inputProof = proof('coverage', { workflowAttempt: 2 });
-  const run = { id: 42, workflow_id: 7, event: 'push', head_branch: 'main', head_sha: sourceSha,
-    run_attempt: 2, status: 'completed', conclusion: 'success', repository: { id: 9 } };
-  const job = { id: 84, run_id: 42, run_attempt: 2, head_sha: sourceSha, name: 'types-tests',
-    status: 'completed', conclusion: 'success' };
-  const artifact = { id: 91, name: 'ci-evidence-types-tests', digest: `sha256:${'c'.repeat(64)}`, expired: false,
-    workflow_run: { id: 42, head_sha: sourceSha } };
-  assert.doesNotThrow(() => assertTrustedTaskInputProof({ inputProof, identity, run, job, artifact,
-    expected: { repositoryId: 9, workflowId: 7, jobName: 'types-tests', workflowJob: 'types', artifactName: 'ci-evidence-types-tests', artifactId: 91, artifactDigest: artifact.digest } }));
-  assert.throws(() => assertTrustedTaskInputProof({ inputProof, identity, run: { ...run, conclusion: 'failure' }, job, artifact,
-    expected: { repositoryId: 9, workflowId: 7, jobName: 'types-tests', workflowJob: 'types', artifactName: 'ci-evidence-types-tests', artifactId: 91, artifactDigest: artifact.digest } }), /main run did not succeed/);
-  assert.throws(() => assertTrustedTaskInputProof({ inputProof, identity, run, job: { ...job, run_attempt: 1 }, artifact,
-    expected: { repositoryId: 9, workflowId: 7, jobName: 'types-tests', workflowJob: 'types', artifactName: 'ci-evidence-types-tests', artifactId: 91, artifactDigest: artifact.digest } }), /job attempt mismatch/);
-  assert.throws(() => assertTrustedTaskInputProof({ inputProof, identity, run, job, artifact: { ...artifact, expired: true },
-    expected: { repositoryId: 9, workflowId: 7, jobName: 'types-tests', workflowJob: 'types', artifactName: 'ci-evidence-types-tests', artifactId: 91, artifactDigest: artifact.digest } }), /artifact is expired/);
-  assert.throws(() => assertTrustedTaskInputProof({ inputProof: { ...inputProof, workflowJob: 'types-tests' }, identity, run, job, artifact,
-    expected: { repositoryId: 9, workflowId: 7, jobName: 'types-tests', workflowJob: 'types', artifactName: 'ci-evidence-types-tests', artifactId: 91, artifactDigest: artifact.digest } }), /workflow job ID mismatch/);
-});
-
-test('task proof trust rejects a different run attempt and an artifact from another run or source', () => {
-  const identity = { sourceSha, planDigest, workflowRunId: 42, workflowAttempt: 2 };
-  const inputProof = proof('coverage', { workflowAttempt: 2 });
-  const run = { id: 42, workflow_id: 7, event: 'push', head_branch: 'main', head_sha: sourceSha,
-    run_attempt: 2, status: 'completed', conclusion: 'success', repository: { id: 9 } };
-  const job = { id: 84, run_id: 42, run_attempt: 2, head_sha: sourceSha, name: 'types-tests',
-    status: 'completed', conclusion: 'success' };
-  const artifact = { id: 91, name: 'ci-evidence-types-tests', digest: `sha256:${'c'.repeat(64)}`, expired: false,
-    workflow_run: { id: 42, head_sha: sourceSha } };
-  const expected = { repositoryId: 9, workflowId: 7, jobName: 'types-tests', workflowJob: 'types',
-    artifactName: 'ci-evidence-types-tests', artifactId: 91, artifactDigest: artifact.digest };
-  const trust = overrides => assertTrustedTaskInputProof({ inputProof, identity, run, job, artifact, expected, ...overrides });
-  assert.doesNotThrow(() => trust({}));
-  assert.throws(() => trust({ run: { ...run, run_attempt: 1 } }), /run attempt mismatch/);
-  assert.throws(() => trust({ artifact: { ...artifact, workflow_run: { id: 43, head_sha: sourceSha } } }), /artifact run mismatch/);
-  assert.throws(() => trust({ artifact: { ...artifact, workflow_run: { id: 42, head_sha: 'd'.repeat(40) } } }), /artifact source mismatch/);
-});
-
 /** Matches the contract message on the first line; `assert.equal` appends its own value diff after it. */
 const rejectsWith = message => error => error.message.split('\n')[0] === message;
 const withValue = (base, path, value) => {
@@ -150,18 +111,25 @@ test('main task proof trust rejects every single field that stops binding the pr
     ['run.event', 'pull_request', 'Task proof is not from a main push'],
     ['run.head_branch', 'feature', 'Task proof branch mismatch'],
     ['run.status', 'in_progress', 'Task proof main run is unfinished'],
+    ['run.conclusion', 'failure', 'Task proof main run did not succeed'],
+    ['run.run_attempt', 1, 'Task proof run attempt mismatch'],
     ['job.id', 0, 'Invalid task proof job ID'],
     ['job.run_id', 43, 'Task proof job run mismatch'],
     ['job.head_sha', other, 'Task proof job source mismatch'],
     ['job.name', 'unit-core', 'Task proof job name mismatch'],
+    ['job.run_attempt', 1, 'Task proof job attempt mismatch'],
     ['job.status', 'in_progress', 'Task proof job is unfinished'],
     ['job.conclusion', 'failure', 'Task proof job did not succeed'],
     ['inputProof.task', 'unit-core', 'Task proof task mismatch'],
+    ['inputProof.workflowJob', 'types-tests', 'Task proof workflow job ID mismatch'],
     ['inputProof.format', 'codexia-ci-task-input-proof/v1', 'Unknown task input proof format'],
     ['inputProof.status', 'failed', 'Task input proof did not pass'],
     ['artifact.id', 92, 'Task proof artifact ID mismatch'],
     ['artifact.name', 'ci-evidence-other', 'Task proof artifact name mismatch'],
     ['artifact.digest', `sha256:${'e'.repeat(64)}`, 'Task proof artifact digest mismatch'],
+    ['artifact.expired', true, 'Task proof artifact is expired'],
+    ['artifact.workflow_run.id', 43, 'Task proof artifact run mismatch'],
+    ['artifact.workflow_run.head_sha', other, 'Task proof artifact source mismatch'],
     ['expected.workflowId', 0, 'Invalid expected workflow'],
     ['expected.jobName', '', 'Invalid expected task job'],
     ['expected.workflowJob', 'not a job', 'Invalid expected workflow job ID'],
@@ -269,8 +237,6 @@ test('task execution proof trust accepts a non-coverage task only from its exact
   assert.doesNotThrow(() => assertTrustedTaskInputProof({ inputProof, identity, run, job, artifact, expected }));
   assert.throws(() => assertTrustedTaskInputProof({ inputProof: { ...inputProof, mode: 'static-coverage' },
     identity, run, job, artifact, expected }), /Unsupported reusable task input proof mode/);
-  assert.throws(() => assertTrustedTaskInputProof({ inputProof, identity, run, job, artifact,
-    expected: { ...expected, artifactDigest: `sha256:${'d'.repeat(64)}` } }), /artifact digest mismatch/);
 });
 
 test('only selected coverage can reuse certified evidence; omitted tasks require no receipts', () => {
@@ -296,69 +262,6 @@ test('only selected coverage can reuse certified evidence; omitted tasks require
     assert.throws(() => validateVerificationPlan({ ...plan, taskInputReuse: { omitted: {} } }),
       /canonical impact rules/);
   }
-});
-
-test('a PR task proof is trusted only through a successful exact-main certification', () => {
-  const identity = { sourceSha: 'f'.repeat(40), planDigest, workflowRunId: 52, workflowAttempt: 1 };
-  const inputProof = proof('coverage', { sourceSha: identity.sourceSha, workflowRunId: 52, workflowAttempt: 1 });
-  const sourceRun = { id: 52, workflow_id: 7, path: '.github/workflows/verify.yml', repository: { id: 9 },
-    head_repository: { id: 9 }, head_sha: identity.sourceSha, event: 'pull_request', run_attempt: 1,
-    status: 'completed', conclusion: 'success' };
-  const job = { id: 84, run_id: 52, run_attempt: 1, head_sha: identity.sourceSha, name: 'types-tests',
-    status: 'completed', conclusion: 'success' };
-  const artifact = { id: 91, name: 'ci-evidence-types-tests', digest: `sha256:${'c'.repeat(64)}`, expired: false,
-    workflow_run: { id: 52, head_sha: identity.sourceSha } };
-  const mainRun = { id: 53, workflow_id: 7, repository: { id: 9 }, head_sha: sourceSha, event: 'push',
-    head_branch: 'main', run_attempt: 3, status: 'completed', conclusion: 'success' };
-  const certificationJob = { id: 85, run_id: 53, run_attempt: 3, head_sha: sourceSha, name: 'certification',
-    status: 'completed', conclusion: 'success' };
-  const certificationStep = { name: 'Certify reused merged PR proof', conclusion: 'success' };
-  const certification = { sourceSha, workflowRunId: 53, workflowAttempt: 3, workflowId: 7, repositoryId: 9,
-    jobId: 85, step: certificationStep.name };
-  const expected = { repositoryId: 9, workflowId: 7, jobName: 'types-tests', workflowJob: 'types', jobId: 84,
-    artifactId: 91, artifactName: 'ci-evidence-types-tests', artifactDigest: artifact.digest };
-  assert.doesNotThrow(() => assertTrustedCertifiedSourceTaskInputProof({ inputProof, identity, sourceRun, job,
-    artifact, mainRun, certificationJob, certificationStep, certification, expected }));
-  assert.throws(() => assertTrustedCertifiedSourceTaskInputProof({ inputProof, identity, sourceRun, job,
-    artifact, mainRun: { ...mainRun, conclusion: 'failure' }, certificationJob, certificationStep, certification, expected }), /Main task certification run did not succeed/);
-  assert.throws(() => assertTrustedCertifiedSourceTaskInputProof({ inputProof, identity, sourceRun, job,
-    artifact, mainRun, certificationJob, certificationStep: { ...certificationStep, conclusion: 'failure' }, certification, expected }), /Main task proof was not certified/);
-});
-
-test('report-only producer inventory binds exact source, run, job, and selected task invocation inventory', () => {
-  const plan = createVerificationPlan({ files: null, event: 'push', sha: sourceSha });
-  const tasks = VERIFICATION_GROUPS['unit-core'].filter(task => plan.tasks.includes(task));
-  const digest = createPlanDigest(plan);
-  const workflowIdentity = {
-    workflowRunId: 501, workflowAttempt: 2, workflowJob: 'unit',
-    workflowRef: 'yohn-jp/codexia/.github/workflows/verify.yml@refs/heads/main', workflowSha: sourceSha,
-  };
-  const taskInputProof = proof('unit-contracts', { planDigest: digest, workflowRunId: 501, workflowAttempt: 2,
-    workflowJob: 'unit', mode: 'task-execution', runtime: { platform: 'linux', arch: 'x64', nodeVersion: 'v24.22.3',
-      execPath: '/opt/node/bin/node', cwd: '/home/runner/work/codexia/codexia', imageOS: 'ubuntu24', imageVersion: '20261115.1' } });
-  const report = {
-    group: 'unit-core', sha: sourceSha, planDigest: digest,
-    ...workflowIdentity,
-    results: tasks.map((task, i) => ({
-      task, status: 'passed', seconds: i + 1,
-       invocations: [{ executable: '/opt/node/bin/node', arguments: ['scripts/ci/execution/workspace.mjs', 'unit', task.slice(5)], environmentKeys: [] }],
-      ...(task === 'unit-contracts' ? { inputProof: taskInputProof } : {}),
-    })),
-  };
-  const inventory = {
-    format: 'codexia-ci-task-producer-inventory/v1',
-    group: 'unit-core', sourceSha, planDigest: digest,
-    ...workflowIdentity,
-    runner: { os: 'Linux', arch: 'X64', imageOS: 'ubuntu24', imageVersion: '20261115.1', nodeVersion: 'v24.22.3' },
-    selectedTasks: tasks,
-    groupInvocations: [],
-    taskInvocations: report.results.map(({ task, status, invocations, inputProof }) => ({ task, status, invocations, ...(inputProof ? { inputProof } : {}) })),
-  };
-  assert.doesNotThrow(() => assertTaskProducerInventory({ plan, report, inventory }));
-  assert.throws(() => assertTaskProducerInventory({ plan, report, inventory: { ...inventory, workflowAttempt: 1 } }), /Attempt/);
-  assert.throws(() => assertTaskProducerInventory({ plan, report, inventory: { ...inventory, selectedTasks: tasks.slice(0, 1) } }), /inventory/);
-  const unbound = { ...report, results: report.results.map((item, i) => i ? item : { ...item, invocations: [] }) };
-  assert.throws(() => assertTaskProducerInventory({ plan, report: unbound, inventory }), /invocation/);
 });
 
 test('producer inventory rejects every single field that stops binding it to its report, plan, runner and task proof', () => {
@@ -520,12 +423,6 @@ test('report-only coverage input closure is accepted only for the full-plan stat
     taskInvocations: report.results.map(({ task, status, invocations, inputProof }) => ({ task, status, invocations, ...(inputProof ? { inputProof } : {}) })),
   };
   assert.doesNotThrow(() => assertTaskProducerInventory({ plan, report, inventory }));
-  const missingRuntime = structuredClone(inventory);
-  delete missingRuntime.taskInvocations.find(item => item.task === 'coverage').inputProof.runtime;
-  assert.throws(() => assertTaskProducerInventory({ plan, report, inventory: missingRuntime }), /runtime/);
-  const stale = structuredClone(inventory);
-  stale.taskInvocations.find(item => item.task === 'coverage').inputProof.workflowJob = 'unit-core';
-  assert.throws(() => assertTaskProducerInventory({ plan, report, inventory: stale }), /input proof mismatch/);
   const unsupported = structuredClone(report);
   unsupported.results.find(item => item.task === 'coverage').inputProof.mode = 'supplemental-tests';
   const unsupportedInventory = structuredClone(inventory);

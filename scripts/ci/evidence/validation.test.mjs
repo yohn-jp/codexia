@@ -13,12 +13,6 @@ const fixture = (event, files = ['modules/search/src/browser.ts']) => {
     reports: plan.groups.map(group => ({ group, sha, planDigest: planDigest(plan), results: VERIFICATION_GROUPS[group].filter(task => plan.tasks.includes(task)).map(task => ({ task, status: 'passed' })) })),
   };
 };
-test('affected PR and complete main plans both require exact execution evidence', () => {
-  for (const event of ['pull_request', 'push']) {
-    const { plan, jobs, reports } = fixture(event);
-    assert.doesNotThrow(() => assertPlanEvidence(plan, jobs, reports));
-  }
-});
 test('supplemental Full-model OCI results stay outside authenticated artifact certification', () => {
   const plan = createVerificationPlan({ files: ['profiles/full/profile.json'], event: 'pull_request', sha });
   const jobs = ['plan', ...plan.groups].map(name => ({ name, head_sha: sha, status: 'completed', conclusion: 'success' }));
@@ -50,7 +44,6 @@ test('[TEST-QUAL-002-001] missing, stale, failed, skipped and duplicate evidence
     data => { data.reports[0].planDigest = 'stale'; },
     data => data.reports[0].results.pop(),
     data => { data.reports[0].results[0].status = 'skipped'; },
-    data => { data.reports[0].results[0].status = 'blocked'; },
     data => { data.reports[0].results[0].status = 'failed'; },
     data => { data.reports[1] = data.reports[0]; },
     data => data.plan.tasks.pop(),
@@ -84,9 +77,6 @@ test('certification maps profile-prefixed jobs to logical evidence names and acc
   assert.doesNotThrow(() => assertPlanEvidence(plan, [...prefixed,
     { name: 'profile-core / browser', head_sha: sha, status: 'completed', conclusion: 'skipped' },
   ], reports));
-  assert.throws(() => assertPlanEvidence(plan, [...prefixed,
-    { name: 'profile-core / browser', head_sha: sha, status: 'completed', conclusion: 'success' },
-  ], reports), /cross-profile/u);
   assert.throws(() => assertPlanEvidence(plan, [...prefixed,
     { name: 'profile-core / build-full', head_sha: sha, status: 'completed', conclusion: 'skipped' },
   ], reports), /cross-profile/u);

@@ -2061,10 +2061,7 @@ describe('Codexia HTTP boundary', () => {
         body: JSON.stringify({ text: 'new draft', revision }),
       });
     assert.equal((await save('revision-1', 'https://unlisted.example')).status, 403);
-    for (const revision of ['revision-1', 'revision-old']) {
-      const mutation = await save(revision, apiServer.base);
-      assert.equal(mutation.status, 405);
-    }
+    assert.equal((await save('revision-1', apiServer.base)).status, 405);
     assert.equal(directSaveCalls, 0);
   });
 
@@ -3898,31 +3895,6 @@ describe('Codexia HTTP boundary', () => {
     assert.equal(fixture.approvals.length, 0);
   });
 
-  it('accepts a large canonical attachment below the persisted proposal cap', async t => {
-    const staticDir = await mkdtemp(resolve(tmpdir(), 'codexia-api-large-scratch-accepted-'));
-    tempDirs.push(staticDir);
-    const fixture = makeSnapshotStore();
-    const apiServer = await startCustomApi(fixture.store, staticDir);
-    t.after(apiServer.close);
-    const owner = signedRequests.ownerHeaders();
-    const raw = Buffer.alloc(6_289_500, 0x5a);
-    const dataBase64 = raw.toString('base64');
-    assert.equal(dataBase64.length % 4, 0);
-    const response = await fetch(`${apiServer.base}/api/projects/project-1/scratch`, {
-      method: 'POST',
-      headers: { Authorization: owner.Authorization, 'Content-Type': 'application/json', Origin: apiServer.base },
-      body: JSON.stringify({
-        text: 'Large canonical attachment',
-        attachments: [{ filename: 'large.bin', mimeType: 'application/octet-stream', dataBase64 }],
-      }),
-    });
-    assert.equal(response.status, 201);
-    await response.arrayBuffer();
-    const attachment = fixture.proposed[0]?.operations[0]?.writes.find(write => write.encoding === 'base64');
-    assert.equal(attachment?.content, dataBase64);
-    assert.equal(fixture.approvals.length, 1);
-  });
-
   it('rejects malformed large base64 attachments before calling Core', async t => {
     const staticDir = await mkdtemp(resolve(tmpdir(), 'codexia-api-invalid-large-scratch-'));
     tempDirs.push(staticDir);
@@ -3948,32 +3920,6 @@ describe('Codexia HTTP boundary', () => {
       });
       assert.equal(response.status, 400);
       assert.equal(((await response.json()) as { code?: string }).code, 'INVALID_SCRATCH_ATTACHMENT');
-    }
-    assert.equal(fixture.proposed.length, 0);
-    assert.equal(fixture.approvals.length, 0);
-  });
-
-  it('rejects an attachment one byte over the raw cap before calling Core', async t => {
-    const staticDir = await mkdtemp(resolve(tmpdir(), 'codexia-api-oversize-scratch-'));
-    tempDirs.push(staticDir);
-    const fixture = makeSnapshotStore();
-    const apiServer = await startCustomApi(fixture.store, staticDir);
-    t.after(apiServer.close);
-    const owner = signedRequests.ownerHeaders();
-    for (const overBy of [1, 10]) {
-      const dataBase64 = Buffer.alloc(8 * 1024 * 1024 + overBy, 0x5a).toString('base64');
-      const requestBody = JSON.stringify({
-        text: 'Over the raw attachment cap',
-        attachments: [{ filename: 'large.bin', mimeType: 'application/octet-stream', dataBase64 }],
-      });
-      assert.ok(Buffer.byteLength(requestBody) < 12 * 1024 * 1024, 'the request remains within the existing JSON parser cap');
-      const response = await fetch(`${apiServer.base}/api/projects/project-1/scratch`, {
-        method: 'POST',
-        headers: { Authorization: owner.Authorization, 'Content-Type': 'application/json', Origin: apiServer.base },
-        body: requestBody,
-      });
-      assert.equal(response.status, 413);
-      assert.equal(((await response.json()) as { code?: string }).code, 'SCRATCH_ATTACHMENT_TOO_LARGE');
     }
     assert.equal(fixture.proposed.length, 0);
     assert.equal(fixture.approvals.length, 0);

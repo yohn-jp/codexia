@@ -45,7 +45,7 @@ test('rejects syntax outside strict JSON', () => {
   }
 });
 
-test('requires a flat assignment object with every configured client and unique non-empty project IDs', () => {
+test('[TEST-AUTH-003-001] requires a flat assignment object with every configured client and unique non-empty project IDs', () => {
   for (const raw of ['null', '["project"]', '"project"', '1', 'true']) {
     assert.throws(() => parseOAuthMcpProjectAssignments(raw, ['client']), /JSON object/u);
   }

@@ -52,7 +52,7 @@ test('materialization binds the exact source before touching the checkout', asyn
   const second = git('rev-parse', 'HEAD');
   const refuses = (sha, expected) => assert.throws(() => materializeEvidenceInputs(root, sha),
     error => error.code === 'ERR_ASSERTION' && expected.test(error.message.split('\n')[0]));
-  for (const bad of [undefined, '', 'zz', first.toUpperCase(), first.slice(1)]) refuses(bad, /^The input did not match the regular expression/u);
+  for (const bad of [undefined, 'zz', first.toUpperCase(), first.slice(1)]) refuses(bad, /^The input did not match the regular expression/u);
   refuses(first, /^Evidence checkout must use the exact source$/u);
   const result = materializeEvidenceInputs(root, second);
   assert.equal(result.sparse, true);

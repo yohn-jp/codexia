@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp,mkdir,readFile,rm,symlink,truncate,writeFile } from 'node:fs/promises';
+import { mkdtemp,mkdir,readFile,readdir,rm,symlink,truncate,writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { test } from 'node:test';
@@ -50,28 +50,6 @@ test('exact profile output round trips, with no optional modules in core',async 
     await assert.rejects(restoreProfile(consumer,bundle,identity),/already exists/);
   }
 });
-test('rejects stale or wrong profile, corruption, paths, duplicates and missing outputs before writing',async t=>{
-  const {consumer,identity,bundle}=await fixture(t);
-  for(const mutate of [
-    b=>{b.identity.sourceSha='b'.repeat(40);},
-    b=>{b.identity.profile='full';},
-    b=>{b.files[0].sha256='0'.repeat(64);},
-    b=>{b.files[0].data='!'+b.files[0].data.slice(1);},
-    b=>{b.files[0].path='app/dist/../../outside';},
-    b=>{b.files[0].path='modules/story/dist/index.js';},
-    b=>{b.files.push(b.files[0]);},
-    b=>{b.files=b.files.filter(file=>file.path!=='app/dist/desktop/index.html');},
-    b=>{b.files=b.files.filter(file=>file.path!=='packages/api/src/generated/http-contract.json');},
-    b=>{b.files=b.files.filter(file=>file.path!=='app/src/generated/http/client.operations.ts');},
-    b=>{b.files.push({...b.files[0],path:'packages/api/src/generated/other.json'});},
-    b=>{b.files.push({...b.files.find(file=>file.path==='app/dist/desktop/index.html'),path:'app/dist/mobile/index.html'});},
-  ]){
-    const invalid=structuredClone(bundle);mutate(invalid);
-    assert.throws(()=>validateBundle(invalid,identity));
-    await assert.rejects(restoreProfile(consumer,invalid,identity));
-  }
-  await assert.rejects(readFile(path.join(consumer,'app/dist/index.html')), {code:'ENOENT'});
-});
 test('producer and consumer reject symlinked output paths',async t=>{
   const {output,consumer,identity,bundle}=await fixture(t);
   await symlink(path.join(output,'app/dist/index.html'),path.join(output,'app/dist/alias'));
@@ -88,7 +66,6 @@ test('certification rejects missing, failed, stale or wrong producer evidence',(
   const reports=plan.groups.filter(g=>g.startsWith('browser-')).map(group=>({group,profileArtifact:{...receipt}}));
   assert.ok(reports.length>0);
   assert.doesNotThrow(()=>assertProfileArtifactEvidence(plan,[job],reports,[artifact],runId));
-  assert.throws(()=>assertProfileArtifactEvidence(plan,[job],reports.slice(1),[artifact],runId));
   assert.throws(()=>assertProfileArtifactEvidence(plan,[{...job,conclusion:'failure'}],reports,[artifact],runId));
   assert.throws(()=>assertProfileArtifactEvidence(plan,[job],reports,[{...artifact,id:11}],runId),/stale/);
   assert.throws(()=>assertProfileArtifactEvidence(plan,[{...job,run_attempt:2}],reports,[artifact],runId),/attempt/);
@@ -127,13 +104,15 @@ const withFile=(b,over,i=0)=>{b.files[i]={...b.files[i],...over};};
 const EQUAL=/strictly equal/;
 
 test('bundle validation names the exact reason for every single malformed field',async t=>{
-  const {identity,bundle}=await fixture(t);
+  const {consumer,identity,bundle}=await fixture(t);
   const index=bundle.files.findIndex(file=>file.path==='app/dist/index.html');
   const at=(over)=>b=>withFile(b,over,index);
   const cases=[
     ['Invalid profile artifact schema',b=>{b.schemaVersion=2;}],
     ['Invalid profile artifact schema',b=>{b.schemaVersion=undefined;}],
     ['Profile artifact identity mismatch',b=>{b.identity={...b.identity,producerAttempt:2};}],
+    ['Profile artifact identity mismatch',b=>{b.identity={...b.identity,sourceSha:'b'.repeat(40)};}],
+    ['Profile artifact identity mismatch',b=>{b.identity={...b.identity,profile:'full'};}],
     ['Invalid profile file inventory',b=>{b.files=[];}],
     ['Invalid profile file inventory',b=>{b.files=null;}],
     ['Unsafe profile artifact path',at({path:'app/dist/bad name.js'})],
@@ -158,6 +137,7 @@ test('bundle validation names the exact reason for every single malformed field'
     ['Missing profile output: app/src/generated/auth-methods',b=>{b.files=b.files.filter(f=>!f.path.startsWith('app/src/generated/auth-methods/'));}],
     ['Missing profile output: packages/core/dist',b=>{b.files=b.files.filter(f=>f.path!=='packages/core/dist/index.js');}],
     ['Missing profile entry: app/dist/desktop/index.html',b=>{b.files=b.files.filter(f=>f.path!=='app/dist/desktop/index.html');}],
+    ['Missing profile entry: packages/api/src/generated/http-contract.json',b=>{b.files=b.files.filter(f=>f.path!=='packages/api/src/generated/http-contract.json');}],
     ['Missing profile entry: profiles/core/generated/server.mjs',b=>{b.files=b.files.filter(f=>f.path!=='profiles/core/generated/server.mjs');}],
     ['Conflicting artifact paths',b=>{b.files.push({...b.files[index],path:'app/dist/index.html/child.js'});}],
   ];
@@ -167,6 +147,9 @@ test('bundle validation names the exact reason for every single malformed field'
     rejectsWith(()=>validateBundle(invalid,identity),message);
   }
   assert.throws(()=>validateBundle(null,identity),/schema/);
+  const corrupt=structuredClone(bundle);withFile(corrupt,{sha256:'0'.repeat(64)},index);
+  await assert.rejects(restoreProfile(consumer,corrupt,identity),/digest mismatch/);
+  assert.deepEqual(await readdir(consumer),[],'an invalid bundle is rejected before anything is written');
 });
 
 test('packing and restoring refuse unsafe producer output and existing consumer output',async t=>{
@@ -222,7 +205,6 @@ test('profile artifact command refuses bad usage, run identity and plan before t
     [['bogus','core',out],{},/Usage: profile-artifact\.mjs/],
     [['pack','core',out,'extra'],{},/Usage: profile-artifact\.mjs/],
     [['pack','bogus',out],ok,/Unknown profile/],
-    [['pack','core',out],{GITHUB_RUN_ATTEMPT:'1'},/did not match/],
     [['pack','core',out],{GITHUB_RUN_ID:'x1',GITHUB_RUN_ATTEMPT:'1'},/did not match/],
     [['pack','core',out],{GITHUB_RUN_ID:'1'},/did not match/],
     [['pack','core',out],{GITHUB_RUN_ID:'1',GITHUB_RUN_ATTEMPT:'0'},/did not match/],

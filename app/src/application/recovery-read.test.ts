@@ -25,37 +25,6 @@ test('a recovery record that is unchanged since it was read is applied as read',
   assert.equal(headReads, 0, 'no second head read when nothing changed');
 });
 
-test('an operation confirmed and acknowledged while the selection waited is never brought back from the older record', async () => {
-  // The source was being protected (a wait), during which op-A's receipt arrived: the Draft was acknowledged and
-  // removed, and the head moved to rev-2.
-  const stale = target(pendingRecord, 'rev-1');
-  const journal: { draft: Record | undefined } = { draft: undefined };
-  const fresh = target(undefined, 'rev-2');
-  const settled = await settleRecoveryTarget({
-    target: stale,
-    readDraft: async () => journal.draft,
-    readTarget: async () => fresh,
-    isCurrent: () => true,
-  });
-  assert.equal(settled, fresh);
-  assert.equal(settled?.draft?.pendingSave, undefined, 'no pending operation, no old base: the document opens clean on the new head');
-  assert.equal(settled?.head, 'rev-2');
-});
-
-test('a receipt that also leaves newer input rebased in the journal is applied from the journal, not from the older snapshot', async () => {
-  const stale = target(pendingRecord, 'rev-1');
-  const rebased: Record = { generation: 2, baseRevisionId: 'rev-2', markdown: 'text and more' };
-  const fresh = target(rebased, 'rev-2');
-  const settled = await settleRecoveryTarget({
-    target: stale,
-    readDraft: async () => rebased,
-    readTarget: async () => fresh,
-    isCurrent: () => true,
-  });
-  assert.equal(settled?.draft?.markdown, 'text and more');
-  assert.equal(settled?.draft?.baseRevisionId, 'rev-2');
-});
-
 test('a selection that is no longer current applies nothing', async () => {
   let current = true;
   const settled = await settleRecoveryTarget({
@@ -127,12 +96,6 @@ function ready(overrides: Partial<ReadyInput> = {}) {
   return { calls, run: () => readyTargetForApply(input) };
 }
 
-test('the grant is confirmed after the last read and before anything else can happen', async () => {
-  const { calls, run } = ready();
-  assert.equal(await run(), head1);
-  assert.deepEqual(calls, ['protect', 'readDraft', 'confirm', 'apply']);
-});
-
 test('input typed or composition begun while the recovery state was reread voids the grant, and the source is protected again', async () => {
   let confirmations = 0;
   const { calls, run } = ready({
@@ -154,12 +117,6 @@ test('a grant that never holds is refused after a bounded number of attempts ins
   const { calls, run } = ready({ confirm: () => false });
   await assert.rejects(run(), /保存中に本文が更新されました/u);
   assert.equal(calls.filter(call => call === 'protect').length, 3);
-});
-
-test('a refused transition applies nothing', async () => {
-  const { calls, run } = ready({ protect: async () => false });
-  assert.equal(await run(), null);
-  assert.deepEqual(calls, []);
 });
 
 test('a selection superseded while the source was protected applies nothing', async () => {

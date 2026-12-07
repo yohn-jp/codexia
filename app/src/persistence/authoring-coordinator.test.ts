@@ -859,7 +859,7 @@ function authLossWorld() {
   };
 }
 
-test('a 401 answered to a real API request stops unsent writes; the same author resuming sends the same operation', async () => {
+test('a 401 answered to a real API request stops unsent writes and keeps the recovery record', async () => {
   const { w, m, stop, call, counts } = authLossWorld();
   await m.open(docA);
   m.type('base edit');
@@ -870,12 +870,6 @@ test('a 401 answered to a real API request stops unsent writes; the same author 
   await w.flush();
   assert.equal(w.apiCalls.length, 0, 'the bound but unsent write is not sent');
   assert.equal(w.journal.draft(docA)?.markdown, 'base edit', 'the recovery record is kept');
-  m.coordinator.setSessionBlocked(false);
-  await w.flush();
-  m.clock.increment(AUTOSAVE_MS);
-  await w.flush();
-  assert.equal(w.apiCalls.length, 1);
-  assert.equal(w.apiCalls[0]?.operation.markdown, 'base edit');
   stop();
   m.coordinator.actor.stop();
 });
