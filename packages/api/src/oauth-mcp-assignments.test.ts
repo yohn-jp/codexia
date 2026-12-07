@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { parseOAuthMcpProjectAssignments } from './oauth-mcp.js';
+import { createOAuthMcpAuthenticator, parseOAuthMcpProjectAssignments } from './oauth-mcp.js';
 
 test('preserves assignments when client and project IDs contain JSON punctuation', () => {
   const assignments = { client: ['project":value'], ':next': ['shared', 'other'], ':last': ['shared'] };
@@ -118,4 +118,64 @@ test('standalone API startup rejects invalid assignments without logging inputs 
       assert.equal(result.stderr.includes(marker) || result.stdout.includes(marker), false);
     }
   }
+});
+
+test('each malformed assignment source is rejected with its own message', () => {
+  const rejects = (value: string | undefined, clients: string[], message: string) =>
+    assert.throws(() => parseOAuthMcpProjectAssignments(value, clients), { message });
+  for (const bad of ['{', '{"a":["p"],}', '// c\n{"a":["p"]}', 'not json']) {
+    rejects(bad, ['a'], 'CODEXIA_OAUTH_MCP_PROJECT_ASSIGNMENTS must be valid JSON');
+  }
+  rejects(undefined, ['a'], 'CODEXIA_OAUTH_MCP_PROJECT_ASSIGNMENTS is required when MCP clients are configured');
+  rejects('[]', ['a'], 'CODEXIA_OAUTH_MCP_PROJECT_ASSIGNMENTS must be a JSON object');
+  rejects('null', ['a'], 'CODEXIA_OAUTH_MCP_PROJECT_ASSIGNMENTS must be a JSON object');
+  rejects('{"a":["p"],"a":["q"]}', ['a'], 'CODEXIA_OAUTH_MCP_PROJECT_ASSIGNMENTS must not contain duplicate client mappings');
+  rejects('{"a":["p"]}', ['a', 'b'], 'CODEXIA_OAUTH_MCP_PROJECT_ASSIGNMENTS must assign every configured MCP client and no other client');
+  rejects(
+    '{"a":["p"],"c":["p"]}',
+    ['a'],
+    'CODEXIA_OAUTH_MCP_PROJECT_ASSIGNMENTS must assign every configured MCP client and no other client',
+  );
+  for (const bad of ['{"a":[]}', '{"a":[""]}', '{"a":[" p"]}', '{"a":["p","p"]}', '{"a":"p"}', '{"a":[1]}']) {
+    rejects(bad, ['a'], 'Each OAuth MCP client assignment must contain unique non-empty project IDs');
+  }
+  for (const clients of [[''], [' a'], ['a', 'a']]) {
+    rejects('{}', clients, 'OAuth MCP client IDs must contain unique, non-empty client IDs');
+  }
+  assert.deepEqual(parseOAuthMcpProjectAssignments('', []), {});
+});
+
+test('the authenticator rejects invalid client lists, assignments, owner subject and overlaps', () => {
+  const base = {
+    issuer: 'https://api.codexia.example/api/auth',
+    audience: 'https://api.codexia.example/api',
+    allowedClientIds: ['mcp'],
+    ownerClientIds: ['ios'],
+    projectIdsByClient: { mcp: ['p'] } as Record<string, unknown>,
+    ownerSubject: 'owner',
+    introspectAccessToken: async () => ({ active: false }),
+  };
+  const rejects = (overrides: Record<string, unknown>, message: string) =>
+    assert.throws(() => createOAuthMcpAuthenticator({ ...base, ...overrides } as never), { message });
+  createOAuthMcpAuthenticator(base as never);
+  rejects({ allowedClientIds: ['mcp', 'mcp'] }, 'OAuth MCP client IDs must contain unique, non-empty client IDs');
+  rejects({ ownerClientIds: [' '] }, 'OAuth owner client IDs must contain unique, non-empty client IDs');
+  for (const projectIdsByClient of [null, [], 'x']) {
+    rejects({ projectIdsByClient }, 'OAuth MCP client project assignments must be an object');
+  }
+  const mapping = 'OAuth MCP project assignments must map each configured MCP client to unique non-empty project IDs';
+  for (const projectIdsByClient of [
+    { mcp: [] },
+    { mcp: [''] },
+    { mcp: [' p'] },
+    { mcp: ['p', 'p'] },
+    { mcp: 'p' },
+    { mcp: [1] },
+    { mcp: ['p'], other: ['p'] },
+  ]) {
+    rejects({ projectIdsByClient }, mapping);
+  }
+  rejects({ allowedClientIds: ['mcp', 'second'] }, 'Every allowed OAuth MCP client must have an explicit project assignment');
+  rejects({ ownerSubject: ' ' }, 'OAuth MCP owner subject must be configured');
+  rejects({ ownerClientIds: ['mcp'] }, 'OAuth owner and MCP client allowlists must be disjoint');
 });
