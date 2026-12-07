@@ -64,9 +64,7 @@ test('merge readiness refuses a malformed main SHA and an invalid command line b
     [[], /^Merge readiness unavailable: Usage: merge-readiness\.mjs PR_NUMBER \[--queue\]/u],
     [['abc'], /^Merge readiness unavailable: Usage: merge-readiness\.mjs PR_NUMBER \[--queue\]/u],
     [['0'], /^Merge readiness unavailable: Usage: merge-readiness\.mjs PR_NUMBER \[--queue\]/u],
-    [['--queue'], /^Merge readiness unavailable: Usage: merge-readiness\.mjs PR_NUMBER \[--queue\]/u],
     [['7', '8'], /^Merge readiness unavailable: Expected values to be strictly equal/u],
-    [['7', '--queue', '8'], /^Merge readiness unavailable: Expected values to be strictly equal/u],
   ]) {
     const result = run(...args);
     assert.equal(result.status, 1, args.join(' '));

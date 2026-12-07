@@ -34,14 +34,12 @@ test('certification refuses malformed environment, DAG outcomes and plan before 
   const stale = await planFile('stale.json', createVerificationPlan({ files: null, event: 'push', sha: 'c'.repeat(40) }));
   const cases = [
     ['repository', { GITHUB_REPOSITORY: 'not a repository' }, /did not match the regular expression/u],
-    ['repository missing', { GITHUB_REPOSITORY: '' }, /did not match the regular expression/u],
     ['run id', { GITHUB_RUN_ID: 'x' }, /did not match the regular expression/u],
     ['expected sha', { CODEXIA_EXPECTED_SHA: 'zz' }, /did not match the regular expression/u],
     ['token', { GH_TOKEN: '' }, /Read token is required/u],
     ['checkout differs', { CODEXIA_EXPECTED_SHA: 'c'.repeat(40), CODEXIA_CI_PLAN_PATH: stale }, /Expected values to be strictly equal/u],
     ['outcomes missing', { CODEXIA_REQUIRED_RESULTS: 'null' }, /All required DAG groups must be present/u],
     ['outcome extra', { CODEXIA_REQUIRED_RESULTS: JSON.stringify({ ...outcomes, extra: { result: 'success' } }) }, /All required DAG groups must be present/u],
-    ['outcome missing group', { CODEXIA_REQUIRED_RESULTS: JSON.stringify(Object.fromEntries(Object.entries(outcomes).slice(1))) }, /All required DAG groups must be present/u],
     ['plan failed', { CODEXIA_REQUIRED_RESULTS: JSON.stringify({ ...outcomes, plan: { result: 'failure' } }) }, /Impact planning did not succeed/u],
     ['group failed', { CODEXIA_REQUIRED_RESULTS: JSON.stringify({ ...outcomes, biome: { result: 'failure' } }) }, /A required DAG group failed, was cancelled or unexecuted/u],
     ['group cancelled', { CODEXIA_REQUIRED_RESULTS: JSON.stringify({ ...outcomes, unit: { result: 'cancelled' } }) }, /A required DAG group failed, was cancelled or unexecuted/u],

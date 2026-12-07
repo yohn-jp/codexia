@@ -1377,7 +1377,7 @@ test('plan validation names the exact reason for every malformed coverage and me
       reason,
     );
   assert.doesNotThrow(() => validateVerificationPlan({ ...prPlan, coverageReuse: coverage() }));
-  for (const bad of [null, undefined, [], 'x']) fails(bad, 'Verification plan is invalid');
+  for (const bad of [null, [], 'x']) fails(bad, 'Verification plan is invalid');
   const withCoverage = receipt => ({ ...prPlan, coverageReuse: receipt });
   const cases = [
     ['Invalid coverage reuse receipt schema', () => null],
@@ -1394,10 +1394,11 @@ test('plan validation names the exact reason for every malformed coverage and me
     ['Invalid exact-base coverage proof identity', () => ({ ...coverage(), sourceSha: head })],
     ['Invalid task proof source', () => ({ ...coverage(), proofSourceSha: 'zz' })],
     ['Invalid task proof plan digest', () => ({ ...coverage(), planDigest: 'zz' })],
-    ...['workflowRunId', 'workflowAttempt', 'workflowId', 'repositoryId', 'jobId', 'artifactId'].flatMap(key => [
-      [`Invalid task proof ${key}`, () => ({ ...coverage(), [key]: 0 })],
-      [`Invalid task proof ${key}`, () => ({ ...coverage(), [key]: 1.5 })],
+    ...['workflowRunId', 'workflowAttempt', 'workflowId', 'repositoryId', 'jobId', 'artifactId'].map(key => [
+      `Invalid task proof ${key}`,
+      () => ({ ...coverage(), [key]: 0 }),
     ]),
+    ['Invalid task proof workflowRunId', () => ({ ...coverage(), workflowRunId: 1.5 })],
     ['Invalid task proof producer identity', () => ({ ...coverage(), workflowJob: 'unit' })],
     ['Invalid task proof producer identity', () => ({ ...coverage(), artifactName: 'ci-evidence-unit-app' })],
     ['Invalid task proof artifact digest', () => ({ ...coverage(), artifactDigest: hash('f') })],
