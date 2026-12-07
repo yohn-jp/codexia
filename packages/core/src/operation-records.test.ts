@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import type { ChangeOperation, ChangeProposal, ModuleId, SnapshotId } from "@codexia/contracts";
+import { MAX_PROPOSAL_EVIDENCE_BYTES, type ChangeOperation, type ChangeProposal, type ModuleId, type SnapshotId } from "@codexia/contracts";
 import {
   assertPersistedProposal,
+  assertUserOperationPaths,
   normalizedOperation,
   operationDigest,
   proposalDigest,
@@ -119,4 +120,48 @@ test("persisted proposal evidence accepts the Full profile module identities", a
   }
   const proposal = goldenProposal();
   assert.throws(() => assertPersistedProposal({ ...proposal, evidence: [{ ...proposal.evidence![0], module: "unknown-module" }] }), /Invalid proposal evidence record/);
+});
+
+test("persisted proposals are rejected for each distinct envelope, evidence, path and size defect", () => {
+  const proposal = goldenProposal();
+  const reject = (value: unknown, message: string) =>
+    assert.throws(() => assertPersistedProposal(value), { message });
+  for (const bad of [
+    null, [], { ...proposal, id: "bad id" }, { ...proposal, snapshot: { projectId: "", projectVersion: 7 } },
+    { ...proposal, snapshot: { projectId: "p", projectVersion: -1 } }, { ...proposal, operations: [] },
+    { ...proposal, operations: "x" }, { ...proposal, source: "user" },
+  ]) reject(bad, "Invalid proposal envelope");
+
+  reject({ ...proposal, evidence: "x" }, "Invalid proposal evidence");
+  reject({ ...proposal, evidence: [{ ...proposal.evidence![0]!, details: { value: Number.NaN } }] }, "Invalid proposal evidence");
+  reject({ ...proposal, evidence: [{ ...proposal.evidence![0]!, details: "x".repeat(MAX_PROPOSAL_EVIDENCE_BYTES) }] }, "Invalid proposal evidence");
+
+  const item = proposal.evidence![0]!;
+  for (const bad of [
+    null, { ...item, id: "bad id" }, { ...item, module: "ghost" }, { ...item, kind: " " }, { ...item, paths: "x" },
+    { ...item, snapshot: { projectId: "other", projectVersion: 7 } },
+  ]) reject({ ...proposal, evidence: [bad] }, "Invalid proposal evidence record");
+  const { details: _details, ...withoutDetails } = item;
+  reject({ ...proposal, evidence: [withoutDetails] }, "Invalid proposal evidence record");
+  reject({ ...proposal, evidence: [item, item] }, "Invalid proposal evidence record");
+
+  for (const bad of [null, { path: 5, revision: null }, { path: "manuscript/source.md", revision: "short" }, { path: "manuscript/source.md", revision: 5 }]) {
+    reject({ ...proposal, evidence: [{ ...item, paths: [bad] }] }, "Invalid proposal evidence path");
+  }
+  assert.throws(() => assertPersistedProposal({ ...proposal, evidence: [{ ...item, paths: [{ path: "../x", revision: null }] }] }));
+  reject({ ...proposal, evidence: [{ ...item, paths: [{ path: "manuscript/unbound.md", revision: null }] }] }, "Proposal evidence must be bound by exact operation read preconditions");
+
+  const large = (id: string, path: string): ChangeOperation => ({
+    ...goldenOperation(), id, evidenceIds: undefined, readScopes: undefined, readDocumentSets: undefined, reads: [],
+    writes: [{ path, revision: null, content: "x".repeat(5 * 1024 * 1024) }],
+  }) as ChangeOperation;
+  reject({ ...proposal, evidence: [], operations: [large("op-a", "manuscript/a.md"), large("op-b", "manuscript/b.md")] }, "Persisted proposal exceeds its size limit");
+  assert.doesNotThrow(() => assertPersistedProposal({ ...proposal, evidence: [], operations: [large("op-a", "manuscript/a.md")] }));
+});
+
+test("binary writes must use canonical base64", () => {
+  const operation = (content: string) => ({ ...goldenOperation(), writes: [{ path: "manuscript/blob.bin", revision: null, content, encoding: "base64" }] }) as ChangeOperation;
+  assert.doesNotThrow(() => assertUserOperationPaths(operation("AAEC")));
+  assert.throws(() => assertUserOperationPaths(operation("AAEC=")), { message: "Binary change content must use canonical base64 encoding" });
+  assert.throws(() => assertUserOperationPaths(operation("not base64!")), { message: "Binary change content must use canonical base64 encoding" });
 });
