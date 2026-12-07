@@ -1,4 +1,64 @@
 {
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "attribution": {
+    "commit": "",
+    "pr": "",
+    "sessionUrl": false
+  },
+  "permissions": {
+    "allow": [
+      "Bash(bash scripts/dev/exec.sh pnpm --version)",
+      "Bash(bash scripts/dev/exec.sh pnpm typecheck)",
+      "Bash(bash scripts/dev/exec.sh pnpm typecheck:tests)",
+      "Bash(bash scripts/dev/exec.sh pnpm test)",
+      "Bash(bash scripts/dev/exec.sh pnpm build)",
+      "Bash(bash scripts/dev/exec.sh pnpm audit:core)",
+      "Bash(bash scripts/dev/exec.sh pnpm verify:deployment)",
+      "Bash(rtk gain)",
+      "Bash(gh issue view *)",
+      "Bash(gh pr view *)",
+      "Bash(gh pr diff *)",
+      "Bash(gh run view *)"
+    ],
+    "ask": [
+      "Bash(git reset --hard *)",
+      "Bash(git clean *)",
+      "Bash(git branch -D *)",
+      "Bash(git push --force*)",
+      "Bash(git push * --force*)",
+      "Bash(git push -f *)",
+      "Bash(git push * -f *)",
+      "Bash(git push --delete *)",
+      "Bash(git push * --delete *)",
+      "Bash(git push --mirror *)",
+      "Bash(git push * --mirror *)",
+      "Bash(gh pr merge *)",
+      "Bash(gh release create *)",
+      "Bash(gh release edit *)",
+      "Bash(gh release delete *)",
+      "Bash(gh release upload *)",
+      "Bash(gh workflow run *)"
+    ],
+    "deny": [
+      "Bash(git commit --no-verify *)",
+      "Bash(git commit * --no-verify *)",
+      "Bash(git commit -n *)",
+      "Bash(git commit * -n *)",
+      "Bash(git -c core.hooksPath=*)",
+      "Bash(git push * main *)",
+      "Bash(git push * refs/heads/main *)",
+      "Bash(git push * *:main *)",
+      "Bash(git push * *:refs/heads/main *)",
+      "Read(/.env)",
+      "Edit(/.env)",
+      "Read(/.env.local)",
+      "Edit(/.env.local)",
+      "Read(~/.ssh/**)",
+      "Edit(~/.ssh/**)",
+      "Read(~/.config/gh/hosts.yml)",
+      "Edit(~/.config/gh/hosts.yml)"
+    ]
+  },
   "hooks": {
     "SessionStart": [
       {

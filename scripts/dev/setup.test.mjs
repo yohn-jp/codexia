@@ -14,7 +14,7 @@ function fixture(t) {
   const bin = join(root, 'bin');
   const dist = join(root, 'dist');
   for (const dir of [join(repo, 'scripts/dev/hooks'), join(repo, '.github/workflows'), home, bin, dist]) mkdirSync(dir, { recursive: true });
-  execFileSync('git', ['init', '-q'], { cwd: repo });
+  execFileSync('git', ['init', '-q', '-b', 'fixture-branch'], { cwd: repo });
   const write = (path, content, mode = 0o600) => writeFileSync(path, content, { mode });
   const pin = (version) => write(join(repo, '.github/workflows/verify.yml'), `jobs:\n  check:\n    steps:\n      - with:\n          node-version: '${version}'\n`);
   pin('24.1.2');
@@ -81,6 +81,13 @@ test('cold Node 22 setup, warm cache, lock refresh and new-shell environment', {
   assert.equal(execFileSync('git', ['config', '--local', 'core.hooksPath'], { cwd: f.repo, encoding: 'utf8' }).trim(), 'scripts/dev/hooks');
   const preCommit = join(f.repo, 'scripts/dev/hooks/pre-commit');
   successful(spawnSync('bash', [preCommit], { cwd: f.repo, env: f.env, encoding: 'utf8' }));
+  const beforeMain = readFileSync(f.trace, 'utf8');
+  execFileSync('git', ['symbolic-ref', 'HEAD', 'refs/heads/main'], { cwd: f.repo });
+  const mainCommit = spawnSync('bash', [preCommit], { cwd: f.repo, env: f.env, encoding: 'utf8' });
+  assert.equal(mainCommit.status, 1);
+  assert.match(mainCommit.stderr, /CODEXIA_GIT_BRANCH/u);
+  assert.equal(readFileSync(f.trace, 'utf8'), beforeMain);
+  execFileSync('git', ['symbolic-ref', 'HEAD', 'refs/heads/fixture-branch'], { cwd: f.repo });
   const invalidIdentity = spawnSync('bash', [preCommit], {
     cwd: f.repo, env: { ...f.env, GIT_AUTHOR_NAME: 'Unexpected name' }, encoding: 'utf8',
   });
