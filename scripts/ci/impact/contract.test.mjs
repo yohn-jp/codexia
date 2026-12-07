@@ -93,7 +93,7 @@ test('the retired Go CLI has no verification task, workflow or Go toolchain left
     assert.ok(!existsSync(new URL('../../../' + file, import.meta.url)), file);
   }
   assert.ok(!workflow.jobs.unit.steps.some(step => step.uses?.startsWith('actions/setup-go@')));
-  assert.ok(!readFileSync(new URL('../../../.github/dependabot.yml', import.meta.url), 'utf8').includes('gomod'));
+  assert.ok(!existsSync(new URL('../../../.github/dependabot.yml', import.meta.url)));
   const oci = parse(readFileSync(new URL('../../../.github/workflows/publish-oci.yml', import.meta.url), 'utf8'));
   assert.deepEqual(oci.on, { push: { tags: ['v*', '!v0.1.*'] } });
   assert.ok(oci.jobs.publish && !oci.jobs.release);
