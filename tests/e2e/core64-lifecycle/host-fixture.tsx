@@ -171,7 +171,8 @@ const journal = {
 };
 
 async function seedLegacyProposal(): Promise<void> {
-  const request = indexedDB.open('scriptorium-recovery', 5);
+  // The real journal has already upgraded this database; reopen it at its current version instead of pinning a number.
+  const request = indexedDB.open('scriptorium-recovery');
   const database = await new Promise<IDBDatabase>((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
@@ -318,7 +319,9 @@ async function startFixture(): Promise<void> {
     await seedLegacyProposal();
     await syncJournalRecords();
   }
-  createRoot(document.getElementById('root')!).render(<HostFixture />);
+  const mountPoint = document.getElementById('root');
+  if (!mountPoint) throw new Error('The host fixture page has no #root element.');
+  createRoot(mountPoint).render(<HostFixture />);
 }
 
 void startFixture();
