@@ -4,9 +4,11 @@ import { createRequire } from 'node:module';
 import { matchesGlob } from 'node:path';
 import { test } from 'node:test';
 import { componentReleaseAffected } from '../../release/components/impact.mjs';
-import { isTraceTestSource } from '../../strictdoc/test-source-path.mjs';
 import { isTaskInputDocument, UX_PROJECTION_DOCUMENTS } from '../evidence/task-inputs.mjs';
 import { PROFILES, VERIFICATION_TASKS } from './contract.mjs';
+
+// Independent of the production trace predicate: every registered test source in these fixtures is named *.test.<ext>.
+const isRegisteredTestFile = file => /\.test\.[cm]?[jt]sx?$/u.test(file);
 
 const { parse } = createRequire(new URL('../../../packages/core/package.json', import.meta.url))('yaml');
 
@@ -922,7 +924,7 @@ test('known operational inputs retain root proof and trace evidence for register
     if (file === 'scripts/ci/ansible/strategy_env.py' && !expected.includes('requirements-trace')) expected.push('requirements-trace');
     if (file.startsWith('deploy/cloudflare/') && file.endsWith('.json') && !expected.includes('requirements-trace'))
       expected.push('requirements-trace');
-    if (isTraceTestSource(file) && !expected.includes('requirements-trace')) expected.push('requirements-trace');
+    if (isRegisteredTestFile(file) && !expected.includes('requirements-trace')) expected.push('requirements-trace');
     if (SWIFT_LINUX_RECIPES.includes(file)) expected.push('swift-linux');
     assert.deepEqual(selected.tasks, expected, file);
     assert.equal(selected.full_model_oci, false, file);
@@ -1045,7 +1047,7 @@ test('CI contract-test changes select root, coverage, and trace for test sources
       result.tasks,
       file === 'scripts/ci/impact/plan.test.mjs'
         ? ['unit-root', 'coverage', 'biome-ci', 'requirements-trace']
-        : isTraceTestSource(file)
+        : isRegisteredTestFile(file)
           ? ['unit-root', 'coverage', 'requirements-trace']
           : ['unit-root', 'coverage'],
       file,
@@ -1097,7 +1099,7 @@ test('push backup changes and registered tests retain trace selection with indep
     ) {
       expected.push('requirements-trace');
     }
-    if (isTraceTestSource(file) && !expected.includes('requirements-trace')) expected.push('requirements-trace');
+    if (isRegisteredTestFile(file) && !expected.includes('requirements-trace')) expected.push('requirements-trace');
     assert.deepEqual((await plan([file])).tasks, expected, file);
     assert.equal((await plan([file])).full_model_oci, false, file);
     for (const event of ['pull_request', 'push']) {
@@ -1142,7 +1144,7 @@ test('the Passkey browser acceptance source selects its owner proofs and trace e
     ['packages/api/scripts/run-passkey-acceptance.mjs', true],
   ]) {
     const result = await plan([file]);
-    const expected = isTraceTestSource(file) ? [...baseExpected, 'requirements-trace'] : baseExpected;
+    const expected = isRegisteredTestFile(file) ? [...baseExpected, 'requirements-trace'] : baseExpected;
     assert.deepEqual(result.tasks, expected, file);
     assert.equal(result.mode, 'affected', file);
     assert.equal(result.full_model_oci, expectedModelOci, `Full-model OCI admission: ${file}`);
