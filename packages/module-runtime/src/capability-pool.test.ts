@@ -1,17 +1,24 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { SharedCapabilityPool, type CapabilityProvider } from './capability-pool.js';
+import { type CapabilityProvider, SharedCapabilityPool } from './capability-pool.js';
 import { ModuleRuntimeError } from './runtime-error.js';
 
 function provider(log: string[], name = 'p'): CapabilityProvider<{ name: string }> {
   return {
-    create: () => { log.push(`create:${name}`); return { name }; },
-    dispose: (value) => { log.push(`dispose:${value.name}`); },
+    create: () => {
+      log.push(`create:${name}`);
+      return { name };
+    },
+    dispose: value => {
+      log.push(`dispose:${value.name}`);
+    },
   };
 }
 
 async function code(action: () => unknown): Promise<{ code: string; retryable: boolean }> {
-  try { await action(); } catch (error) {
+  try {
+    await action();
+  } catch (error) {
     assert.ok(error instanceof ModuleRuntimeError, String(error));
     return { code: error.code, retryable: error.retryable };
   }
@@ -24,7 +31,10 @@ test('a capability id accepts one provider; only an identical registration is id
   const pool = new SharedCapabilityPool();
   pool.register('cap', '1', first, 'owner');
   pool.register('cap', '1', first, 'owner');
-  assert.deepEqual(await code(() => pool.register('cap', '1', provider(log, 'b'), 'owner')), { code: 'duplicate_capability_provider', retryable: false });
+  assert.deepEqual(await code(() => pool.register('cap', '1', provider(log, 'b'), 'owner')), {
+    code: 'duplicate_capability_provider',
+    retryable: false,
+  });
   assert.equal((await code(() => pool.register('cap', '2', first, 'owner'))).code, 'duplicate_capability_provider');
   assert.equal((await code(() => pool.register('cap', '1', first, 'other'))).code, 'duplicate_capability_provider');
   const lease = await pool.acquire<{ name: string }>('cap');
@@ -48,9 +58,20 @@ test('acquisition rejects a missing provider and an already cancelled request wi
 test('a request cancelled while the provider is creating disposes the unused value and rejects', async () => {
   const log: string[] = [];
   let finish!: () => void;
-  const gate = new Promise<void>((resolve) => { finish = resolve; });
+  const gate = new Promise<void>(resolve => {
+    finish = resolve;
+  });
   const pool = new SharedCapabilityPool({
-    cap: { create: async () => { await gate; log.push('created'); return { name: 'slow' }; }, dispose: () => { log.push('disposed'); } },
+    cap: {
+      create: async () => {
+        await gate;
+        log.push('created');
+        return { name: 'slow' };
+      },
+      dispose: () => {
+        log.push('disposed');
+      },
+    },
   });
   const controller = new AbortController();
   const pending = code(() => pool.acquire('cap', controller.signal));

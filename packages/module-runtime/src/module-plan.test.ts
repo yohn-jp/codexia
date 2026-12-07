@@ -4,17 +4,32 @@ import { CONTRACT_VERSION, type ModuleManifest } from '@codexia/contracts';
 import { resolveModulePlan } from './module-plan.js';
 import { ModuleRuntimeError } from './runtime-error.js';
 
-const manifest = (id: string, overrides: Record<string, unknown> = {}): ModuleManifest => ({
-  id, version: '1.0.0', contractVersion: CONTRACT_VERSION, dependencies: [], provides: [], requires: [],
-  statePaths: [], locality: 'local', ...overrides,
-}) as unknown as ModuleManifest;
+const manifest = (id: string, overrides: Record<string, unknown> = {}): ModuleManifest =>
+  ({
+    id,
+    version: '1.0.0',
+    contractVersion: CONTRACT_VERSION,
+    dependencies: [],
+    provides: [],
+    requires: [],
+    statePaths: [],
+    locality: 'local',
+    ...overrides,
+  }) as unknown as ModuleManifest;
 
 const http = (overrides: Record<string, unknown> = {}) => ({
-  id: 'route', path: 'items', methods: ['GET'], access: 'owner', effect: 'read', ...overrides,
+  id: 'route',
+  path: 'items',
+  methods: ['GET'],
+  access: 'owner',
+  effect: 'read',
+  ...overrides,
 });
 
 function reject(manifests: unknown[], requested: string[] = [], host: string[] = []): ModuleRuntimeError {
-  try { resolveModulePlan(manifests as ModuleManifest[], requested, host); } catch (error) {
+  try {
+    resolveModulePlan(manifests as ModuleManifest[], requested, host);
+  } catch (error) {
     assert.ok(error instanceof ModuleRuntimeError, String(error));
     return error;
   }
@@ -34,7 +49,12 @@ test('each malformed manifest field is rejected with its own code and message', 
     ['duplicate dependency', { dependencies: ['nlp', 'nlp'] }, 'invalid_manifest', /duplicate or self dependencies/],
     ['self dependency', { dependencies: ['story'] }, 'invalid_manifest', /duplicate or self dependencies/],
     ['bad provided capability', { provides: ['-bad'] }, 'invalid_manifest', /invalid provided capabilities/],
-    ['too many capabilities', { requires: Array.from({ length: 65 }, (_, index) => `c${index}`) }, 'invalid_manifest', /invalid required capabilities/],
+    [
+      'too many capabilities',
+      { requires: Array.from({ length: 65 }, (_, index) => `c${index}`) },
+      'invalid_manifest',
+      /invalid required capabilities/,
+    ],
     ['non-string capability', { optionalRequires: [1] }, 'invalid_manifest', /invalid optional capabilities/],
     ['duplicate capability', { provides: ['a', 'a'] }, 'invalid_manifest', /duplicate provided capabilities/],
     ['locality', { locality: 'remote' }, 'invalid_manifest', /invalid locality/],
@@ -42,9 +62,24 @@ test('each malformed manifest field is rejected with its own code and message', 
     ['parent state path', { statePaths: ['a/../b'] }, 'invalid_manifest', /unsafe state paths/],
     ['backslash state path', { statePaths: ['a\\b'] }, 'invalid_manifest', /unsafe state paths/],
     ['empty state path', { statePaths: [''] }, 'invalid_manifest', /unsafe state paths/],
-    ['too many state paths', { statePaths: Array.from({ length: 65 }, (_, index) => `p${index}`) }, 'invalid_manifest', /unsafe state paths/],
-    ['optional repeats required', { requires: ['a'], optionalRequires: ['a'] }, 'invalid_manifest', /repeats a provided, required, or optional capability/],
-    ['optional repeats provided', { provides: ['a'], optionalRequires: ['a'] }, 'invalid_manifest', /repeats a provided, required, or optional capability/],
+    [
+      'too many state paths',
+      { statePaths: Array.from({ length: 65 }, (_, index) => `p${index}`) },
+      'invalid_manifest',
+      /unsafe state paths/,
+    ],
+    [
+      'optional repeats required',
+      { requires: ['a'], optionalRequires: ['a'] },
+      'invalid_manifest',
+      /repeats a provided, required, or optional capability/,
+    ],
+    [
+      'optional repeats provided',
+      { provides: ['a'], optionalRequires: ['a'] },
+      'invalid_manifest',
+      /repeats a provided, required, or optional capability/,
+    ],
     ['server entry traversal', { serverEntry: '../x.js' }, 'invalid_manifest', /Unsafe story server entry/],
     ['browser entry backslash', { browserEntry: 'a\\b.js' }, 'invalid_manifest', /Unsafe story browser entry/],
     ['worker entry padded', { workerEntry: ' w.js' }, 'invalid_manifest', /Invalid story worker entry/],
@@ -92,24 +127,60 @@ test('HTTP contribution metadata is validated per rule', () => {
   }
   const duplicate = reject([manifest('story', { http: [http(), http({ id: 'second', methods: ['GET', 'POST'] })] })]);
   assert.match(duplicate.message, /duplicate HTTP registrations/);
-  const plan = resolveModulePlan([manifest('story', { http: [http({ methods: ['GET', 'HEAD'] }), http({ id: 'run', path: 'run', effect: 'compute', methods: ['POST'] })] })], []);
-  const stored = plan.manifests.get('story')!;
-  assert.deepEqual(stored.http?.map(item => [item.id, item.path, item.methods]), [['route', 'items', ['GET', 'HEAD']], ['run', 'run', ['POST']]]);
+  const plan = resolveModulePlan(
+    [
+      manifest('story', {
+        http: [http({ methods: ['GET', 'HEAD'] }), http({ id: 'run', path: 'run', effect: 'compute', methods: ['POST'] })],
+      }),
+    ],
+    [],
+  );
+  const stored = plan.manifests.get('story');
+  assert.ok(stored);
+  assert.deepEqual(
+    stored.http?.map(item => [item.id, item.path, item.methods]),
+    [
+      ['route', 'items', ['GET', 'HEAD']],
+      ['run', 'run', ['POST']],
+    ],
+  );
   assert.ok(Object.isFrozen(stored) && Object.isFrozen(stored.http));
 });
 
 test('plan resolution rejects set-level defects and orders dependencies before consumers', () => {
   assert.equal(reject(Array.from({ length: 10 }, () => manifest('story'))).code, 'invalid_manifest');
   assert.deepEqual([reject([manifest('story'), manifest('story')]).code], ['duplicate_module_id']);
-  assert.match(reject([manifest('story', { provides: ['cap'] }), manifest('nlp', { provides: ['cap'] })]).message, /Capability cap is provided by both story and nlp/);
+  assert.match(
+    reject([manifest('story', { provides: ['cap'] }), manifest('nlp', { provides: ['cap'] })]).message,
+    /Capability cap is provided by both story and nlp/,
+  );
   assert.match(reject([manifest('story', { dependencies: ['nlp'] })]).message, /Module story requires installed module nlp/);
   assert.equal(reject([manifest('story', { dependencies: ['nlp'] })]).code, 'missing_dependency');
   assert.equal(reject([manifest('story')], ['ghost']).code, 'unknown_module_id');
-  assert.deepEqual([reject([manifest('story')], ['nlp']).code, reject([manifest('story')], ['nlp']).message.includes('redeployment')], ['redeployment_required', true]);
-  assert.equal(reject([manifest('story', { dependencies: ['nlp'] }), manifest('nlp', { dependencies: ['story'] })]).code, 'dependency_cycle');
-  assert.equal(reject([manifest('story', { requires: ['x'] }), manifest('nlp', { provides: ['x'], requires: ['y'] }), manifest('semantic', { provides: ['y'], requires: ['x'] })], ['story', 'nlp', 'semantic']).code, 'dependency_cycle');
+  assert.deepEqual(
+    [reject([manifest('story')], ['nlp']).code, reject([manifest('story')], ['nlp']).message.includes('redeployment')],
+    ['redeployment_required', true],
+  );
+  assert.equal(
+    reject([manifest('story', { dependencies: ['nlp'] }), manifest('nlp', { dependencies: ['story'] })]).code,
+    'dependency_cycle',
+  );
+  assert.equal(
+    reject(
+      [
+        manifest('story', { requires: ['x'] }),
+        manifest('nlp', { provides: ['x'], requires: ['y'] }),
+        manifest('semantic', { provides: ['y'], requires: ['x'] }),
+      ],
+      ['story', 'nlp', 'semantic'],
+    ).code,
+    'dependency_cycle',
+  );
   for (const bad of ['', '-x', 5]) {
-    assert.deepEqual([reject([manifest('story')], [], [bad as string]).code, reject([manifest('story')], [], [bad as string]).message], ['invalid_capability', 'Host declares an invalid capability ID']);
+    assert.deepEqual(
+      [reject([manifest('story')], [], [bad as string]).code, reject([manifest('story')], [], [bad as string]).message],
+      ['invalid_capability', 'Host declares an invalid capability ID'],
+    );
   }
   assert.match(reject([manifest('story', { provides: ['host-cap'] })], [], ['host-cap']).message, /provided by both the host and story/);
   const missing = reject([manifest('story', { requires: ['a', 'b'] })], ['story'], ['a']);
