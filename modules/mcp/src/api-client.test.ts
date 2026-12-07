@@ -174,3 +174,52 @@ test('authorized Core action client preserves the SDK request cancellation signa
   await client.propose([] as ChangeOperation[], undefined, undefined, signal);
   assert.deepEqual(seen, [signal, signal, signal]);
 });
+
+test('API client rejects unsupported URLs, a missing project, invalid page requests and malformed catalogs', async () => {
+  const fetcher: typeof fetch = async input => {
+    if (String(input).endsWith('/actions')) return Response.json({ actions: 'nope' });
+    return Response.json({ projects: [], nextCursor: null });
+  };
+  assert.throws(() => new ApiClient({ baseUrl: 'ftp://codexia.test', token: 't', fetch: fetcher }), {
+    name: 'TypeError',
+    message: 'MCP API URL must use HTTP or HTTPS',
+  });
+  const unscoped = new ApiClient({ baseUrl: 'https://codexia.test', token: 't', fetch: fetcher });
+  await assert.rejects(unscoped.listActions(), {
+    name: 'McpApiError',
+    status: 400,
+    code: 'INVALID_PROJECT',
+    message: 'Set CODEXIA_PROJECT_ID or pass project_id',
+  });
+  const page = { status: 400, code: 'INVALID_INPUT', message: 'Project page limit or cursor is invalid' };
+  for (const [limit, cursor] of [
+    [0, undefined],
+    [201, undefined],
+    [1.5, undefined],
+    [10, ''],
+    [10, 'x'.repeat(513)],
+  ] as const) {
+    await assert.rejects(unscoped.listProjectPage(limit, cursor), page, `${limit} ${cursor?.length}`);
+  }
+  await unscoped.listProjectPage(200, 'x'.repeat(512));
+  await assert.rejects(unscoped.forProject('project-one').listActions(), {
+    status: 502,
+    code: 'INVALID_RESPONSE',
+    message: 'Action catalog response is invalid',
+  });
+});
+
+test('action clients bound to a context refuse another project', () => {
+  const client = actionClientFromContext({
+    projectId: 'project-one',
+    invoke: async () => ({ ok: true, snapshot, data: {} }) as never,
+    listActions: async () => [],
+    propose: async () => ({ id: 'p', snapshot, operations: [], source: 'mcp' }) as never,
+  });
+  assert.equal(client.forProject('project-one'), client);
+  assert.throws(() => client.forProject('project-two'), {
+    status: 403,
+    code: 'PROJECT_SCOPE_MISMATCH',
+    message: 'The requested project does not match the selected MCP project',
+  });
+});
