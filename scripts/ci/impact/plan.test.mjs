@@ -1322,3 +1322,250 @@ test('official product-site inputs stay in independent static delivery and retai
   assert.ok(workflow.jobs.publish.if.includes("github.ref == 'refs/heads/main'"));
   assert.ok(workflow.jobs.publish.if.includes("github.event_name != 'pull_request'"));
 });
+
+// Reuse receipts are an execution optimization: each malformed field must be refused for its own reason.
+test('plan validation names the exact reason for every malformed coverage and merged task reuse receipt', async () => {
+  const { createVerificationPlan, validateVerificationPlan, assertExactPrImpact, assertExactMergeGroupImpact } = await import('./plan.mjs');
+  const { taskWorkflowJob } = await import('../evidence/task-inputs.mjs');
+  const base = 'b'.repeat(40);
+  const head = 'c'.repeat(40);
+  const hash = char => char.repeat(64);
+  const closure = () =>
+    Object.fromEntries(['source', 'tests', 'dependencies', 'environment', 'toolchain', 'recipe', 'producers'].map(key => [key, hash('d')]));
+  const runtime = () => ({
+    platform: 'linux',
+    arch: 'x64',
+    nodeVersion: 'v24.0.0',
+    execPath: '/usr/bin/node',
+    cwd: '/work',
+    imageOS: 'ubuntu24',
+    imageVersion: '1',
+  });
+  const coverage = () => ({
+    task: 'coverage',
+    sourceSha: base,
+    proofSourceSha: head,
+    planDigest: hash('e'),
+    workflowRunId: 1,
+    workflowAttempt: 1,
+    workflowId: 2,
+    repositoryId: 3,
+    jobId: 4,
+    workflowJob: 'types',
+    artifactId: 5,
+    artifactName: 'ci-evidence-types-tests',
+    artifactDigest: 'sha256:' + hash('f'),
+    inputClosure: closure(),
+    runtime: runtime(),
+    certification: {
+      sourceSha: base,
+      step: 'Certify every required exact-source matrix element',
+      workflowRunId: 1,
+      workflowAttempt: 1,
+      workflowId: 2,
+      repositoryId: 3,
+      jobId: 4,
+    },
+  });
+  const prPlan = createVerificationPlan({ files: ['package.json'], event: 'pull_request', sha: head, base });
+  const fails = (plan, reason) =>
+    assert.throws(
+      () => validateVerificationPlan(plan),
+      error => error.message === reason,
+      reason,
+    );
+  assert.doesNotThrow(() => validateVerificationPlan({ ...prPlan, coverageReuse: coverage() }));
+  for (const bad of [null, undefined, [], 'x']) fails(bad, 'Verification plan is invalid');
+  const withCoverage = receipt => ({ ...prPlan, coverageReuse: receipt });
+  const cases = [
+    ['Invalid coverage reuse receipt schema', () => null],
+    ['Invalid coverage reuse receipt schema', () => []],
+    ['Invalid coverage reuse receipt schema', () => ({ ...coverage(), extra: 1 })],
+    [
+      'Invalid coverage reuse receipt schema',
+      () => {
+        const { jobId, ...rest } = coverage();
+        return rest;
+      },
+    ],
+    ['Invalid exact-base coverage proof identity', () => ({ ...coverage(), task: 'unit-app' })],
+    ['Invalid exact-base coverage proof identity', () => ({ ...coverage(), sourceSha: head })],
+    ['Invalid task proof source', () => ({ ...coverage(), proofSourceSha: 'zz' })],
+    ['Invalid task proof plan digest', () => ({ ...coverage(), planDigest: 'zz' })],
+    ...['workflowRunId', 'workflowAttempt', 'workflowId', 'repositoryId', 'jobId', 'artifactId'].flatMap(key => [
+      [`Invalid task proof ${key}`, () => ({ ...coverage(), [key]: 0 })],
+      [`Invalid task proof ${key}`, () => ({ ...coverage(), [key]: 1.5 })],
+    ]),
+    ['Invalid task proof producer identity', () => ({ ...coverage(), workflowJob: 'unit' })],
+    ['Invalid task proof producer identity', () => ({ ...coverage(), artifactName: 'ci-evidence-unit-app' })],
+    ['Invalid task proof artifact digest', () => ({ ...coverage(), artifactDigest: hash('f') })],
+    ['Incomplete task proof input closure', () => ({ ...coverage(), inputClosure: null })],
+    ['Incomplete task proof input closure', () => ({ ...coverage(), inputClosure: [] })],
+    [
+      'Incomplete task proof input closure',
+      () => {
+        const value = closure();
+        delete value.source;
+        return { ...coverage(), inputClosure: value };
+      },
+    ],
+    ['Incomplete task proof input closure', () => ({ ...coverage(), inputClosure: { ...closure(), source: 'zz' } })],
+    ['Missing task proof runtime', () => ({ ...coverage(), runtime: null })],
+    ['Missing task proof runtime', () => ({ ...coverage(), runtime: [] })],
+    ...['platform', 'arch', 'nodeVersion', 'execPath', 'cwd'].map(key => [
+      `Invalid task proof runtime ${key}`,
+      () => ({ ...coverage(), runtime: { ...runtime(), [key]: '' } }),
+    ]),
+    ['Task proof runtime paths must be absolute', () => ({ ...coverage(), runtime: { ...runtime(), execPath: 'node' } })],
+    ['Task proof runtime paths must be absolute', () => ({ ...coverage(), runtime: { ...runtime(), cwd: 'work' } })],
+    ['Invalid task proof runtime imageOS', () => ({ ...coverage(), runtime: { ...runtime(), imageOS: 5 } })],
+    ['Invalid task proof runtime imageVersion', () => ({ ...coverage(), runtime: { ...runtime(), imageVersion: 5 } })],
+    ['Invalid main task proof certification', () => ({ ...coverage(), certification: null })],
+    ['Invalid main task proof certification', () => ({ ...coverage(), certification: { ...coverage().certification, sourceSha: head } })],
+    ['Invalid main task proof certification', () => ({ ...coverage(), certification: { ...coverage().certification, step: 'other' } })],
+    ...['workflowRunId', 'workflowAttempt', 'workflowId', 'repositoryId', 'jobId'].map(key => [
+      `Invalid main task proof certification ${key}`,
+      () => ({ ...coverage(), certification: { ...coverage().certification, [key]: 0 } }),
+    ]),
+  ];
+  for (const [reason, make] of cases) fails(withCoverage(make()), reason);
+  assert.doesNotThrow(() =>
+    validateVerificationPlan(withCoverage({ ...coverage(), runtime: { ...runtime(), imageOS: null, imageVersion: null } })),
+  );
+  fails(
+    { ...createVerificationPlan({ files: null, event: 'push', sha: head, base }), coverageReuse: coverage() },
+    'Coverage proof reuse is only valid for a selected PR coverage task',
+  );
+
+  const pushPlan = createVerificationPlan({ files: null, event: 'push', sha: head, base });
+  const task = 'typecheck-app';
+  assert.ok(pushPlan.tasks.includes(task));
+  const receipt = () => ({
+    sourceSha: head,
+    baseSha: base,
+    mode: 'affected',
+    headSha: 'a'.repeat(40),
+    tree: 'e'.repeat(40),
+    planDigest: hash('1'),
+    runId: 7,
+    attempt: 1,
+  });
+  const proof = (over = {}) => ({
+    task,
+    format: 'codexia-ci-task-input-proof/v2',
+    mode: 'task-execution',
+    status: 'passed',
+    sourceSha: receipt().headSha,
+    planDigest: receipt().planDigest,
+    workflowRunId: 7,
+    workflowAttempt: 1,
+    workflowJob: taskWorkflowJob(task),
+    runtime: runtime(),
+    inputClosure: closure(),
+    ...over,
+  });
+  const reuse = (over = {}) => ({ receipt: receipt(), proofs: [proof()], ...over });
+  const withReuse = value => ({ ...pushPlan, mergedTaskReuse: value });
+  assert.doesNotThrow(() => validateVerificationPlan(withReuse(reuse())));
+  const merged = [
+    ['Invalid merged task reuse boundary', withReuse(undefined) && { ...prPlan, mergedTaskReuse: reuse() }],
+    ['Invalid merged task reuse boundary', withReuse(null)],
+    ['Invalid merged task reuse boundary', withReuse(reuse({ proofs: [] }))],
+    ['Invalid merged task reuse boundary', withReuse(reuse({ proofs: 'x' }))],
+    ['Invalid merged task reuse boundary', withReuse(reuse({ receipt: { ...receipt(), sourceSha: base } }))],
+    ['Invalid merged task reuse boundary', withReuse(reuse({ receipt: { ...receipt(), baseSha: head } }))],
+    ['Invalid merged task reuse boundary', withReuse(reuse({ receipt: { ...receipt(), mode: 'full' } }))],
+    ['Invalid merged task reuse identity', withReuse(reuse({ receipt: { ...receipt(), headSha: 'zz' } }))],
+    ['Invalid merged task reuse identity', withReuse(reuse({ receipt: { ...receipt(), tree: 'zz' } }))],
+    ['Invalid merged task reuse identity', withReuse(reuse({ receipt: { ...receipt(), planDigest: 'zz' } }))],
+    ['Invalid merged task reuse identity', withReuse(reuse({ receipt: { ...receipt(), runId: 0 } }))],
+    ['Invalid merged task reuse identity', withReuse(reuse({ receipt: { ...receipt(), attempt: 1.5 } }))],
+    ['Invalid merged task reuse proof', withReuse(reuse({ proofs: [null] }))],
+    ['Invalid merged task reuse proof', withReuse(reuse({ proofs: [proof({ task: 'unit-app' })] }))],
+    ['Invalid merged task reuse proof', withReuse(reuse({ proofs: [proof(), proof()] }))],
+    ['Invalid merged task reuse proof', withReuse(reuse({ proofs: [proof({ format: 'x' })] }))],
+    ['Invalid merged task reuse proof', withReuse(reuse({ proofs: [proof({ mode: 'static-coverage' })] }))],
+    ['Invalid merged task reuse proof', withReuse(reuse({ proofs: [proof({ status: 'failed' })] }))],
+    ['Invalid merged task reuse proof', withReuse(reuse({ proofs: [proof({ reusedFrom: {} })] }))],
+    ['Invalid merged task reuse proof', withReuse(reuse({ proofs: [proof({ sourceSha: base })] }))],
+    ['Invalid merged task reuse proof', withReuse(reuse({ proofs: [proof({ planDigest: hash('2') })] }))],
+    ['Invalid merged task reuse proof', withReuse(reuse({ proofs: [proof({ workflowRunId: 8 })] }))],
+    ['Invalid merged task reuse proof', withReuse(reuse({ proofs: [proof({ workflowAttempt: 2 })] }))],
+    ['Invalid merged task reuse proof', withReuse(reuse({ proofs: [proof({ workflowJob: 'unit' })] }))],
+    ['Invalid merged task reuse proof', withReuse(reuse({ proofs: [proof({ runtime: null })] }))],
+    ['Invalid merged task reuse proof', withReuse(reuse({ proofs: [proof({ inputClosure: null })] }))],
+    ['Invalid merged task reuse proof', withReuse(reuse({ proofs: [proof({ inputClosure: { ...closure(), source: 'zz' } })] }))],
+    ['Invalid merged task reuse proof', withReuse(reuse({ proofs: [proof({ inputClosure: { source: hash('d') } })] }))],
+  ];
+  for (const [reason, plan] of merged) fails(plan, reason);
+
+  const files = prPlan.files;
+  assert.throws(
+    () => assertExactPrImpact(pushPlan, base, files),
+    error => error.message === 'Exact PR impact verification requires a PR plan',
+  );
+  assert.throws(
+    () => assertExactPrImpact(prPlan, head, files),
+    error => error.message === 'Impact plan PR base does not match the event',
+  );
+  assert.throws(
+    () => assertExactPrImpact(prPlan, base, ['other']),
+    error => error.message === 'Impact plan does not match the exact PR diff',
+  );
+  const queuePlan = createVerificationPlan({ files: ['package.json'], event: 'merge_group', sha: head, base });
+  assert.throws(
+    () => assertExactMergeGroupImpact(prPlan, base, files),
+    error => error.message === 'Exact merge group verification requires a merge group plan',
+  );
+  assert.throws(
+    () => assertExactMergeGroupImpact(queuePlan, head, queuePlan.files),
+    error => error.message === 'Impact plan merge group base does not match the event',
+  );
+  assert.throws(
+    () => assertExactMergeGroupImpact(queuePlan, base, ['other']),
+    error => error.message === 'Impact plan does not match the exact merge group diff',
+  );
+  assert.doesNotThrow(() => assertExactMergeGroupImpact(queuePlan, base, queuePlan.files));
+});
+
+test('the plan command refuses manual configuration recertification outside protected main or with another identity', async t => {
+  const { spawnSync, execFileSync } = await import('node:child_process');
+  const { mkdtemp, rm, writeFile } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const path = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const script = fileURLToPath(new URL('./plan.mjs', import.meta.url));
+  const root = fileURLToPath(new URL('../../../', import.meta.url));
+  const head = execFileSync('git', ['-c', 'safe.directory=' + root.replace(/\/$/u, ''), 'rev-parse', 'HEAD'], {
+    cwd: root,
+    encoding: 'utf8',
+  }).trim();
+  const directory = await mkdtemp(path.join(tmpdir(), 'codexia-plan-cli-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const eventPath = path.join(directory, 'event.json');
+  await writeFile(eventPath, JSON.stringify({ inputs: { configuration_identity: 'a'.repeat(64) } }));
+  const run = env =>
+    spawnSync(process.execPath, [script], {
+      cwd: root,
+      encoding: 'utf8',
+      timeout: 30000,
+      env: {
+        PATH: process.env.PATH,
+        CODEXIA_EXPECTED_SHA: head,
+        GITHUB_EVENT_NAME: 'workflow_dispatch',
+        GITHUB_EVENT_PATH: eventPath,
+        GITHUB_REPOSITORY: 'yohn-jp/codexia',
+        GITHUB_REPOSITORY_ID: '123',
+        GITHUB_REPOSITORY_OWNER_ID: '10',
+        CODEXIA_PUBLIC_ORIGIN: 'https://codexia.example.test',
+        CODEXIA_MANAGEMENT_HOSTNAME: 'manage.example.test',
+        ...env,
+      },
+    });
+  const branch = run({ GITHUB_REF: 'refs/heads/feature' });
+  assert.notEqual(branch.status, 0);
+  assert.match(branch.stderr, /Only protected main may certify repository configuration/u);
+  const wrong = run({ GITHUB_REF: 'refs/heads/main' });
+  assert.notEqual(wrong.status, 0);
+  assert.match(wrong.stderr, /Manual Verify configuration input does not match the selected repository values/u);
+});
