@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -160,4 +160,62 @@ test('the actual manual Verify selector rejects a forged configuration input bef
   assert.throws(()=>execFileSync(process.execPath,
     [fileURLToPath(new URL('../../ci/impact/plan.mjs',import.meta.url))],{env,stdio:'pipe'}),
     /Manual Verify configuration input/u);
+});
+
+const firstLine = error => String(error.message).split('\n')[0];
+const rejectsWith = (call, expected, label) => assert.throws(call, error => {
+  assert.ok(expected.test(firstLine(error)), label + ': ' + firstLine(error));
+  return true;
+}, label);
+
+test('every field of the completed Verify event is refused for its own reason', () => {
+  const event = (change = {}, environment = env, checkout = sha, options) =>
+    () => verifiedReleaseEvent({ workflow_run: { ...run, ...change } }, environment, checkout, options);
+  assert.equal(event()().id, 123, 'control');
+  const cases = [
+    ['event name', event({}, { ...env, GITHUB_EVENT_NAME: 'push' }), /Release requires a completed Verify event/u],
+    ['ref', event({}, { ...env, GITHUB_REF: 'refs/heads/feature' }), /Release event must run on main/u],
+    ['repository identity', event({}, { ...env, GITHUB_REPOSITORY_ID: undefined }), /Missing Actions repository or owner ID/u],
+    ['workflow path', event({ path: '.github/workflows/other.yml' }), /Unexpected verification workflow/u],
+    ['run event', event({ event: 'pull_request' }), /Only exact main push verification/u],
+    ['dispatch without candidate', event({ event: 'workflow_dispatch' }), /Only exact main push verification/u],
+    ['branch', event({ head_branch: 'feature' }), /Release verification must come from main/u],
+    ['status', event({ status: 'in_progress' }), /Release verification is not complete/u],
+    ['conclusion', event({ conclusion: 'failure' }), /Unsuccessful verification cannot authorize release/u],
+    ['repository', event({ repository: { full_name: 'attacker/codexia', id: 100, owner: { id: 50 } } }), /Verification repository mismatch/u],
+    ['head repository', event({ head_repository: { full_name: 'fork/codexia', id: 101, owner: { id: 51 } } }), /Verification repository mismatch/u],
+    ['run id', event({ id: 0 }, { ...env, CODEXIA_VERIFY_RUN_ID: '0' }), /Invalid verification run ID/u],
+    ['fractional run id', event({ id: 1.5 }, { ...env, CODEXIA_VERIFY_RUN_ID: '1.5' }), /Invalid verification run ID/u],
+    ['attempt', event({ run_attempt: 0 }), /Invalid verification run attempt/u],
+    ['attempt type', event({ run_attempt: '1' }), /Invalid verification run attempt/u],
+    ['head SHA format', event({ head_sha: 'A'.repeat(40) }, { ...env, CODEXIA_SOURCE_SHA: 'A'.repeat(40) }, 'A'.repeat(40)), /Invalid verified commit/u],
+    ['source SHA', event({}, { ...env, CODEXIA_SOURCE_SHA: 'b'.repeat(40) }), /Release source SHA differs from verification event/u],
+    ['run id binding', event({}, { ...env, CODEXIA_VERIFY_RUN_ID: '124' }), /Release verification run ID mismatch/u],
+    ['checkout', event({}, env, 'b'.repeat(40)), /Release checkout differs from verification source/u],
+  ];
+  for (const [name, call, expected] of cases) rejectsWith(call, expected, name);
+  rejectsWith(() => verifiedReleaseEvent(undefined, env, sha), /Unexpected verification workflow/u, 'missing payload');
+  rejectsWith(() => verifiedReleaseEvent({}, env, sha), /Unexpected verification workflow/u, 'missing run');
+  assert.equal(event({ event: 'workflow_dispatch' }, env, sha, { allowFrontendCandidate: true })().event, 'workflow_dispatch', 'candidate control');
+});
+
+test('the release gate command refuses an unknown gate and an uncertified deployment checkout', () => {
+  const script = fileURLToPath(new URL('./source-gate.mjs', import.meta.url));
+  const run = (args, environment = {}) => spawnSync(process.execPath, [script, ...args], {
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, ...environment }, encoding: 'utf8', timeout: 60_000,
+  });
+  for (const args of [[], ['worker'], ['frontend', 'extra'], ['backend-deployment', 'extra']]) {
+    const result = run(args);
+    assert.equal(result.status, 1, JSON.stringify(args));
+    assert.match(result.stderr, /Specify a release gate/u, JSON.stringify(args));
+  }
+  const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: path.dirname(script), encoding: 'utf8' }).trim();
+  const wrong = run(['backend-deployment'], { CODEXIA_VERIFIED_MAIN_SHA: 'b'.repeat(40) });
+  assert.equal(wrong.status, 1);
+  assert.match(wrong.stderr, /Deployment checkout differs from the certified main revision/u);
+  const missing = run(['backend-deployment']);
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /Deployment checkout differs from the certified main revision/u);
+  const bound = run(['backend-deployment'], { CODEXIA_VERIFIED_MAIN_SHA: head });
+  assert.doesNotMatch(bound.stderr, /Deployment checkout differs|Specify a release gate/u, 'control: the matching checkout passes the binding check');
 });
