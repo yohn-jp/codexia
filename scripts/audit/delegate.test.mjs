@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, chmodSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { buildDelegation } from './delegate.mjs';
+import { fileURLToPath } from 'node:url';
 
 const git = (repo, ...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
 function fixture(featureContent = 'export const value = 2;\n') {
@@ -211,4 +212,124 @@ test('real OCR CLI resolves preview and rules into a verified packet', { skip: !
     assert.match(output, /END_OF_PACKET/u);
     assert.doesNotMatch(output, /do-not-leak/u);
   } finally { rmSync(f.base, { recursive: true, force: true }); }
+});
+
+function configurableOcr(f, { version = 'ocr version 1.13.13', preview = {}, rule = {} } = {}) {
+  writeFileSync(f.bin, `#!/usr/bin/env node
+import { execFileSync } from 'node:child_process';
+const a=process.argv.slice(2);
+const patch=(value,changes,paths)=>{
+  const merged={...value,...JSON.parse(JSON.stringify(changes).replace('"__PATHS__"',JSON.stringify(paths)))};
+  for(const [key,item] of Object.entries(merged)) if(item==='__delete__') delete merged[key];
+  return merged;
+};
+if(a[0]==='--version'){console.log(${JSON.stringify(version)});process.exit(0)}
+const from=a[a.indexOf('--from')+1],to=a[a.indexOf('--to')+1],repo=a[a.indexOf('--repo')+1];
+const merge_base=execFileSync('git',['merge-base',from,to],{cwd:repo,encoding:'utf8'}).trim();
+if(a[1]==='preview'){
+ console.log(JSON.stringify(patch({schema_version:'1',mode:'range',repository:repo,from,to,merge_base,
+  total_files:2,reviewable_count:2,excluded_count:0,total_insertions:2,total_deletions:2,
+  reviewable_files:[{path:'src/alpha.ts',status:'modified',insertions:1,deletions:1},{path:'.env',status:'modified',insertions:1,deletions:1}],excluded_files:[]},${JSON.stringify(preview)},[])));
+} else if(a[1]==='rule'){
+ const paths=a.slice(a.indexOf('--')+1);
+ console.log(JSON.stringify(patch({schema_version:'1',groups:[{group_id:1,source:'built-in',pattern:'*',files:paths,rule:'Check regressions'}]},${JSON.stringify(rule)},paths)));
+} else process.exit(1);
+`);
+  chmodSync(f.bin, 0o755);
+}
+
+test('every malformed OCR preview, rule or snapshot field blocks only that branch and publishes nothing for it', t => {
+  const entry = patch => ({ path: 'src/alpha.ts', status: 'modified', insertions: 1, deletions: 1, ...patch });
+  const dotenv = { path: '.env', status: 'modified', insertions: 1, deletions: 1 };
+  const cases = [
+    ['preview schema', { preview: { schema_version: '2' } }],
+    ['preview mode', { preview: { mode: 'working-tree' } }],
+    ['preview from', { preview: { from: 'f'.repeat(40) } }],
+    ['preview to', { preview: { to: 'f'.repeat(40) } }],
+    ['preview merge base', { preview: { merge_base: 'f'.repeat(40) } }],
+    ['reviewable list', { preview: { reviewable_files: 'x' } }],
+    ['excluded list', { preview: { excluded_files: {} } }],
+    ['reviewable count', { preview: { reviewable_count: 3, total_files: 3 } }],
+    ['excluded count', { preview: { excluded_count: 1, total_files: 3 } }],
+    ['total files', { preview: { total_files: 5 } }],
+    ['entry path', { preview: { reviewable_files: [entry({ path: 7 }), dotenv] } }],
+    ['entry status', { preview: { reviewable_files: [entry({ status: null }), dotenv] } }],
+    ['negative insertions', { preview: { reviewable_files: [entry({ insertions: -1 }), dotenv] } }],
+    ['fractional insertions', { preview: { reviewable_files: [entry({ insertions: 1.5 }), dotenv] } }],
+    ['negative deletions', { preview: { reviewable_files: [entry({ deletions: -1 }), dotenv] } }],
+    ['duplicate path', { preview: { reviewable_files: [entry(), entry()] }, message: /Duplicate OCR preview path/u }],
+    ['rule schema', { rule: { schema_version: '2' } }],
+    ['rule groups', { rule: { groups: 'x' }, message: /Invalid OCR rule groups/u }],
+    ['empty rule', { rule: { groups: [{ rule: '', files: ['__PATHS__'] }] } }],
+    ['group files', { rule: { groups: [{ rule: 'x', files: 'src/alpha.ts' }] } }],
+    ['unknown target', { rule: { groups: [{ rule: 'x', files: ['src/other.ts'] }] }, message: /Unexpected\/duplicate OCR rule target/u }],
+    ['duplicate target', { rule: { groups: [{ rule: 'x', files: ['src/alpha.ts'] }, { rule: 'y', files: ['src/alpha.ts'] }] }, message: /Unexpected\/duplicate OCR rule target/u }],
+    ['uncovered file', { rule: { groups: [] }, message: /OCR rules do not cover every eligible file/u }],
+  ];
+  for (const [name, { message, ...options }] of cases.map(([label, spec]) => [label, spec])) {
+    const f = fixture();
+    const errors = [];
+    t.mock.method(console, 'error', message => errors.push(String(message)));
+    try {
+      configurableOcr(f, options);
+      const result = buildDelegation(f);
+      assert.equal(result.reviews[f.feature].status, 'blocked', name);
+      assert.equal(result.reviews[f.feature].reason, 'delegate-export-failed', name);
+      assert.equal(existsSync(join(f.site, 'reviews', f.feature)), false, name + ': nothing published');
+      assert.equal(errors.length, 1, name);
+      if (message) assert.match(errors[0], message, name);
+    } finally { rmSync(f.base, { recursive: true, force: true }); t.mock.restoreAll(); }
+  }
+  // Control: the same generator with no change publishes the branch.
+  const control = fixture();
+  try {
+    configurableOcr(control, {});
+    assert.notEqual(buildDelegation(control).reviews[control.feature].status, 'blocked', 'control');
+  } finally { rmSync(control.base, { recursive: true, force: true }); }
+});
+
+test('delegation refuses a missing main, an unexpected OCR version, tampered snapshots and a malformed command line', () => {
+  const refuse = (change, pattern, label) => {
+    const f = fixture();
+    try {
+      change(f);
+      assert.throws(() => buildDelegation(f), error => {
+        assert.match(String(error.message).split('\n')[0], pattern, label);
+        return true;
+      }, label);
+    } finally { rmSync(f.base, { recursive: true, force: true }); }
+  };
+  refuse(f => configurableOcr(f, { version: 'ocr version 9.9.9' }), /Unexpected OCR version/u, 'version');
+  refuse(f => {
+    const manifest = JSON.parse(readFileSync(join(f.site, 'manifest.json'), 'utf8'));
+    manifest.branches = manifest.branches.filter(branch => branch.branch !== 'main');
+    writeFileSync(join(f.site, 'manifest.json'), JSON.stringify(manifest));
+  }, /Main branch not found/u, 'no main');
+  refuse(f => {
+    const manifest = JSON.parse(readFileSync(join(f.site, 'manifest.json'), 'utf8'));
+    manifest.branches[1].sha = 'not-a-sha';
+    writeFileSync(join(f.site, 'manifest.json'), JSON.stringify(manifest));
+  }, /Main branch not found/u, 'main SHA');
+  // A snapshot whose identity, producer or file list disagrees with its manifest blocks only the affected branch.
+  for (const [name, tamper] of [
+    ['manifest SHA', (folder, sha) => writeFileSync(join(folder, 'manifest.json'), JSON.stringify({ sourceSha: 'e'.repeat(40), files: [{ path: 'src/alpha.ts' }] }))],
+    ['pack SHA', (folder, sha) => writeFileSync(join(folder, 'repomix.json'), JSON.stringify({ audit: { sourceSha: 'e'.repeat(40) }, files: { 'src/alpha.ts': 'x' } }))],
+    ['file list', (folder, sha) => writeFileSync(join(folder, 'manifest.json'), JSON.stringify({ sourceSha: sha, files: [{ path: 'src/alpha.ts' }, { path: 'src/extra.ts' }] }))],
+  ]) {
+    const f = fixture();
+    const original = console.error;
+    console.error = () => {};
+    try {
+      tamper(join(f.site, 'snapshots', f.feature), f.feature);
+      const result = buildDelegation(f);
+      assert.equal(result.reviews[f.feature].status, 'blocked', name);
+      assert.notEqual(result.reviews[f.main].status, 'blocked', name + ': main is unaffected');
+    } finally { console.error = original; rmSync(f.base, { recursive: true, force: true }); }
+  }
+  const script = fileURLToPath(new URL('./delegate.mjs', import.meta.url));
+  for (const args of [[], ['site'], ['site', 'bin', 'extra']]) {
+    const result = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', timeout: 30_000 });
+    assert.notEqual(result.status, 0, JSON.stringify(args));
+    assert.match(result.stderr, /Usage: node scripts\/audit\/delegate\.mjs SITE OCR_BIN/u, JSON.stringify(args));
+  }
 });
