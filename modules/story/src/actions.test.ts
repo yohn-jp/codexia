@@ -3011,3 +3011,62 @@ test('Story actions reject each invalid or dangling reference with its own reaso
     if (!result.ok) assert.equal(result.error.message, message, `${id} ${JSON.stringify(input)}`);
   }
 });
+
+test('Story input schemas and state events reject each invalid shape with its own reason', async () => {
+  const files = fixtureFiles({
+    'bible/items/item-key.yaml': yaml({ id: 'item-key', name: 'Key', type: 'item' }),
+    'plot/volumes/vol-b/volume.yaml': yaml({ id: 'vol-b', title: 'B', type: 'volume', order: 2 }),
+  });
+  const run = (id: string, input: Record<string, unknown>) => actionById(id).invoke(input, makeActionContext(makeReader(files)));
+  const schema = (id: string, value: unknown) => actionById(id).inputSchema.parse(value);
+  assert.throws(() => schema('story.entities.create', {}), { name: 'TypeError', message: 'Missing required field: type' });
+  assert.throws(() => schema('story.entities.get', {}), { message: 'Missing required field: id' });
+  assert.throws(() => schema('story.entities.get', { id: 1 }), { message: 'id must be a string' });
+  assert.throws(() => schema('story.entities.list', { type: 1 }), { message: 'type must be a string' });
+  assert.throws(() => schema('story.entities.list', { tag: 1 }), { message: 'tag must be a string' });
+
+  const event = (kind: string, subject: string, object: string | null, payload?: Record<string, unknown>) => ({
+    sceneId: 'sc-1',
+    event: { kind, subject, object, ...(payload ? { payload } : {}) },
+  });
+  const attribute = { predicate: 'rank', value: 'captain' };
+  const cases: Array<[Record<string, unknown>, string]> = [
+    [{ sceneId: 'char-uma', event: {} }, 'Scene not found: char-uma'],
+    [event('bogus', 'char-uma', null), 'event.kind is invalid'],
+    [event('location', 'char-uma', 'loc-cafe', { layer: 'bogus' }), 'Invalid state layer'],
+    [
+      event('attribute', 'char-uma', null, { predicate: 'bogus', value: 'x' }),
+      'Attribute events require a supported predicate, value and null object',
+    ],
+    [
+      event('attribute', 'char-uma', null, { predicate: 'rank', value: '  ' }),
+      'Attribute events require a supported predicate, value and null object',
+    ],
+    [
+      event('attribute', 'char-uma', null, { predicate: 'rank', value: 1 }),
+      'Attribute events require a supported predicate, value and null object',
+    ],
+    [event('attribute', 'char-uma', 'loc-cafe', attribute), 'Attribute events require a supported predicate, value and null object'],
+    [event('location', 'nobody', 'loc-cafe'), 'State event subject must reference an existing entity'],
+    [event('location', 'char-uma', 'nobody'), 'State event object must reference an existing entity'],
+    [event('location', 'item-key', 'loc-cafe'), 'Location state subject must be a character'],
+    [event('location', 'char-uma', 'char-uma'), 'Location state object must be a location'],
+    [event('ownership', 'char-uma', null), 'Ownership state subject must be an item'],
+    [event('attribute', 'item-key', null, attribute), 'Attribute state subject must be a character'],
+    [event('knowledge', 'item-key', null), 'Knowledge subject must be a character'],
+  ];
+  for (const [input, message] of cases) {
+    const result = await run('story.state-proposals.create', input);
+    assert.equal(result.ok, false, JSON.stringify(input));
+    if (!result.ok) assert.equal(result.error.message, message, JSON.stringify(input));
+  }
+  const crossVolume = await run('story.entities.create', {
+    type: 'scene',
+    id: 'sc-9',
+    title: 'T',
+    volume: 'vol-b',
+    chapter: 'ch-main-1',
+  });
+  assert.equal(crossVolume.ok, false);
+  if (!crossVolume.ok) assert.equal(crossVolume.error.message, 'Scene chapter must belong to its volume');
+});
