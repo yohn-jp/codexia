@@ -209,6 +209,63 @@ test('does not fall back to an older successful main run when the latest exact-b
   }), /Latest exact-base main run failed/);
 });
 
+/** Matches the contract message on the first line; `assert.equal` appends its own value diff after it. */
+const rejectsWith = message => error => error.message.split('\n')[0] === message;
+
+test('exact-base coverage proof reuse is refused with a reason for every single plan, run, job and certification mismatch', async () => {
+  const pullPlan = createVerificationPlan({ files: ['docs/README.md'], event: 'pull_request', sha: candidateSha, base: sourceSha });
+  const baseCurrent = { workflow_id: 7, path: '.github/workflows/verify.yml', event: 'pull_request',
+    head_sha: candidateSha, repository: { id: 9, full_name: 'yohn-jp/codexia', owner: { id: 10 } } };
+  const resolve = async ({ plan = pullPlan, current = baseCurrent, token = 'test-token', change = () => {}, wrapRequest = request => request,
+    readPlan = evidence => evidence.plan } = {}) => {
+    const evidence = mainEvidence();
+    change(evidence);
+    const readArtifact = async (artifact, filename) => filename === 'ci-plan.json' ? readPlan(evidence) : evidence.reports.get(artifact.name);
+    return resolveExactMainCoverageProof({ plan, current, repository: 'yohn-jp/codexia', token,
+      request: wrapRequest(mockRequest({ ...evidence, latestRuns: evidence.latestRuns ?? [evidence.run] })), readArtifact });
+  };
+  const job = (evidence, name) => evidence.jobs.find(item => item.name === name);
+  const certification = evidence => job(evidence, 'certification');
+  assert.equal((await resolve()).task, 'coverage');
+  const cases = [
+    ['plan event', { plan: createVerificationPlan({ files: null, event: 'push', sha: candidateSha }) }, 'Task proof reuse is only available to pull requests'],
+    ['token', { token: '' }, 'GitHub read token is required'],
+    ['current repository', { current: { ...baseCurrent, repository: { ...baseCurrent.repository, full_name: 'foreign/codexia' } } }, 'Current run repository mismatch'],
+    ['current path', { current: { ...baseCurrent, path: '.github/workflows/other.yml' } }, 'Current workflow path mismatch'],
+    ['current event', { current: { ...baseCurrent, event: 'push' } }, 'Current run is not a pull request'],
+    ['current source', { current: { ...baseCurrent, head_sha: sourceSha } }, 'Current run source mismatch'],
+    ['current workflow identity', { current: { ...baseCurrent, workflow_id: undefined } }, 'Current workflow identity is incomplete'],
+    ['current workflow id', { current: { ...baseCurrent, workflow_id: 8 } }, 'Current run uses another workflow'],
+    ['no exact run', { change: evidence => { evidence.latestRuns = []; } }, 'No exact-base main verification run'],
+    ['ambiguous run numbers', { change: evidence => { evidence.latestRuns = [evidence.run, { ...evidence.run, id: 501 }]; } }, 'Ambiguous exact-base main run inventory'],
+    ['invalid run attempt', { change: evidence => { evidence.run.run_attempt = 0; } }, 'Invalid exact-main run identity'],
+    ['run unfinished', { change: evidence => { evidence.run.status = 'in_progress'; } }, 'Latest exact-base main run is unfinished'],
+    ['run failed', { change: evidence => { evidence.run.conclusion = 'failure'; } }, 'Latest exact-base main run failed'],
+    ['no certification job', { change: evidence => { evidence.jobs = evidence.jobs.filter(item => item.name !== 'certification'); } }, 'Missing or duplicate exact-main job certification'],
+    ['duplicate certification job', { change: evidence => { evidence.jobs.push({ ...certification(evidence), id: 999 }); } }, 'Missing or duplicate exact-main job certification'],
+    ['job source', { change: evidence => { certification(evidence).head_sha = candidateSha; } }, 'Task proof job source mismatch: certification'],
+    ['job run', { change: evidence => { certification(evidence).run_id = 1; } }, 'Task proof job run mismatch: certification'],
+    ['job attempt', { change: evidence => { certification(evidence).run_attempt = 1; } }, 'Task proof job attempt mismatch: certification'],
+    ['job unfinished', { change: evidence => { certification(evidence).status = 'in_progress'; } }, 'Task proof job is unfinished: certification'],
+    ['job failed', { change: evidence => { certification(evidence).conclusion = 'failure'; } }, 'Task proof job failed: certification'],
+    ['no full certification step', { change: evidence => { certification(evidence).steps = [certification(evidence).steps[1]]; } },
+      'Task proof source lacks full exact-main certification'],
+    ['duplicate full certification step', { change: evidence => { certification(evidence).steps.push(certification(evidence).steps[0]); } },
+      'Task proof source lacks full exact-main certification'],
+    ['full certification step failed', { change: evidence => { certification(evidence).steps[0].conclusion = 'failure'; } }, 'Task proof source certification failed'],
+    // This guard has no message of its own; the failed comparison itself identifies it.
+    ['main plan event', { readPlan: evidence => ({ ...evidence.plan, event: 'workflow_dispatch' }) },
+      error => error.actual === 'workflow_dispatch' && error.expected === 'push'],
+    ['coverage task failed', { change: evidence => {
+      const report = evidence.reports.get('ci-evidence-types-tests');
+      report.results.find(item => item.task === 'coverage').status = 'failed';
+      report.producerInventory.taskInvocations.find(item => item.task === 'coverage').status = 'failed';
+    } }, 'A selected validation failed, was blocked or skipped'],
+    ['coverage job missing', { change: evidence => { evidence.jobs = evidence.jobs.filter(item => item.name !== 'types-tests'); } }, 'Expected exactly one latest workflow job named types-tests'],
+  ];
+  for (const [label, options, message] of cases) await assert.rejects(resolve(options), typeof message === 'function' ? message : rejectsWith(message), label);
+});
+
 test('coverage proof resolution never requires proof receipts from NOT_SELECTED tasks', async t => {
   const evidence = mainEvidence();
   const request = t.mock.fn(mockRequest(evidence));
