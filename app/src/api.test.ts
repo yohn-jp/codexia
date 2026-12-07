@@ -35,19 +35,6 @@ test('browser version stays on the author application endpoint after denial, abs
   );
 });
 
-test('author API requests use the same-origin cookie without bearer credentials', async () => {
-  const originalFetch = globalThis.fetch;
-  let requestInit: RequestInit | undefined;
-  globalThis.fetch = async (_input, init) => {
-    requestInit = init;
-    return Response.json(runtimeVersion('core'));
-  };
-  await api.version();
-  assert.equal(new Headers(requestInit?.headers).has('Authorization'), false);
-  assert.equal(requestInit?.credentials, 'same-origin');
-  globalThis.fetch = originalFetch;
-});
-
 test('cookie API admission preserves 401, 403, and 503 without credential fallback', async () => {
   const originalFetch = globalThis.fetch;
   let requestCount = 0;

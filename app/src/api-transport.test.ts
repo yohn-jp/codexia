@@ -29,8 +29,9 @@ test('API transport preserves RequestInit and uses same-origin cookies without b
   assert.equal(seen?.credentials, 'same-origin');
 });
 
-test('same-origin and anonymous routes never forward explicit authorization headers', async () => {
+test('api, same-origin and anonymous routes never forward explicit authorization headers', async () => {
   for (const [path, auth, expectedCredentials] of [
+    ['/api/auth/codexia/owner-session', 'api', 'same-origin'],
     ['/api/auth/codexia/owner-session', 'same-origin', 'same-origin'],
     ['/api/auth/codexia/auth-methods', 'anonymous', 'omit'],
   ] as const) {
@@ -51,22 +52,6 @@ test('same-origin and anonymous routes never forward explicit authorization head
     assert.equal(headers.get('X-Request'), 'kept');
     assert.equal(seen?.credentials, expectedCredentials);
   }
-});
-
-test('author API policy strips bearer credentials and keeps same-origin cookies', async () => {
-  let seen: RequestInit | undefined;
-  await requestApi(
-    (value): value is unknown => true,
-    '/api/auth/codexia/owner-session',
-    { method: 'POST', headers: { Authorization: 'Bearer forbidden' } },
-    { auth: 'api' },
-    async (_input, init) => {
-      seen = init;
-      return Response.json({});
-    },
-  );
-  assert.equal(new Headers(seen?.headers).has('Authorization'), false);
-  assert.equal(seen?.credentials, 'same-origin');
 });
 
 test('no-content transport accepts only 204 and preserves other response errors', async () => {
