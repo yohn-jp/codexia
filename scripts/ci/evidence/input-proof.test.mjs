@@ -116,6 +116,145 @@ test('task proof trust rejects a different run attempt and an artifact from anot
   assert.throws(() => trust({ artifact: { ...artifact, workflow_run: { id: 42, head_sha: 'd'.repeat(40) } } }), /artifact source mismatch/);
 });
 
+/** Matches the contract message on the first line; `assert.equal` appends its own value diff after it. */
+const rejectsWith = message => error => error.message.split('\n')[0] === message;
+const withValue = (base, path, value) => {
+  const copy = structuredClone(base);
+  const keys = path.split('.');
+  const last = keys.pop();
+  keys.reduce((object, key) => object[key], copy)[last] = value;
+  return copy;
+};
+
+test('main task proof trust rejects every single field that stops binding the proof to its run, job and artifact', () => {
+  const identity = { sourceSha, planDigest, workflowRunId: 42, workflowAttempt: 2 };
+  const valid = {
+    inputProof: proof('coverage', { workflowAttempt: 2 }),
+    run: { id: 42, workflow_id: 7, event: 'push', head_branch: 'main', head_sha: sourceSha,
+      run_attempt: 2, status: 'completed', conclusion: 'success', repository: { id: 9 } },
+    job: { id: 84, run_id: 42, run_attempt: 2, head_sha: sourceSha, name: 'types-tests',
+      status: 'completed', conclusion: 'success' },
+    artifact: { id: 91, name: 'ci-evidence-types-tests', digest: `sha256:${'c'.repeat(64)}`, expired: false,
+      workflow_run: { id: 42, head_sha: sourceSha } },
+    expected: { repositoryId: 9, workflowId: 7, jobName: 'types-tests', workflowJob: 'types',
+      artifactName: 'ci-evidence-types-tests', artifactId: 91, artifactDigest: `sha256:${'c'.repeat(64)}` },
+  };
+  const trust = parts => assertTrustedTaskInputProof({ identity, ...parts });
+  assert.doesNotThrow(() => trust(valid));
+  const other = 'd'.repeat(40);
+  const cases = [
+    ['run.id', 43, 'Task proof run ID mismatch'],
+    ['run.workflow_id', 8, 'Task proof workflow mismatch'],
+    ['run.repository.id', 10, 'Task proof repository mismatch'],
+    ['run.head_sha', other, 'Task proof source mismatch'],
+    ['run.event', 'pull_request', 'Task proof is not from a main push'],
+    ['run.head_branch', 'feature', 'Task proof branch mismatch'],
+    ['run.status', 'in_progress', 'Task proof main run is unfinished'],
+    ['job.id', 0, 'Invalid task proof job ID'],
+    ['job.run_id', 43, 'Task proof job run mismatch'],
+    ['job.head_sha', other, 'Task proof job source mismatch'],
+    ['job.name', 'unit-core', 'Task proof job name mismatch'],
+    ['job.status', 'in_progress', 'Task proof job is unfinished'],
+    ['job.conclusion', 'failure', 'Task proof job did not succeed'],
+    ['inputProof.task', 'unit-core', 'Task proof task mismatch'],
+    ['inputProof.format', 'codexia-ci-task-input-proof/v1', 'Unknown task input proof format'],
+    ['inputProof.status', 'failed', 'Task input proof did not pass'],
+    ['artifact.id', 92, 'Task proof artifact ID mismatch'],
+    ['artifact.name', 'ci-evidence-other', 'Task proof artifact name mismatch'],
+    ['artifact.digest', `sha256:${'e'.repeat(64)}`, 'Task proof artifact digest mismatch'],
+    ['expected.workflowId', 0, 'Invalid expected workflow'],
+    ['expected.jobName', '', 'Invalid expected task job'],
+    ['expected.workflowJob', 'not a job', 'Invalid expected workflow job ID'],
+    ['expected.artifactName', '', 'Invalid expected proof artifact'],
+  ];
+  for (const [path, value, message] of cases) {
+    const [part, ...rest] = path.split('.');
+    assert.throws(() => trust({ ...valid, [part]: withValue(valid[part], rest.join('.'), value) }), rejectsWith(message), path);
+  }
+  const malformed = `sha256:${'z'.repeat(64)}`;
+  assert.throws(() => trust({ ...valid, artifact: { ...valid.artifact, digest: malformed },
+    expected: { ...valid.expected, artifactDigest: malformed } }), rejectsWith('Task proof artifact digest is invalid'));
+});
+
+test('certified PR task proof trust rejects every single field that stops binding the proof to its exact source and main certification', () => {
+  const identity = { sourceSha: 'f'.repeat(40), planDigest, workflowRunId: 52, workflowAttempt: 1 };
+  const certificationStep = { name: 'Certify reused merged PR proof', conclusion: 'success' };
+  const valid = {
+    inputProof: proof('coverage', { sourceSha: identity.sourceSha, workflowRunId: 52, workflowAttempt: 1 }),
+    sourceRun: { id: 52, workflow_id: 7, path: '.github/workflows/verify.yml', repository: { id: 9 },
+      head_repository: { id: 9 }, head_sha: identity.sourceSha, event: 'pull_request', run_attempt: 1,
+      status: 'completed', conclusion: 'success' },
+    job: { id: 84, run_id: 52, run_attempt: 1, head_sha: identity.sourceSha, name: 'types-tests',
+      status: 'completed', conclusion: 'success' },
+    artifact: { id: 91, name: 'ci-evidence-types-tests', digest: `sha256:${'c'.repeat(64)}`, expired: false,
+      workflow_run: { id: 52, head_sha: identity.sourceSha } },
+    mainRun: { id: 53, workflow_id: 7, repository: { id: 9 }, head_sha: sourceSha, event: 'push',
+      head_branch: 'main', run_attempt: 3, status: 'completed', conclusion: 'success' },
+    certificationJob: { id: 85, run_id: 53, run_attempt: 3, head_sha: sourceSha, name: 'certification',
+      status: 'completed', conclusion: 'success' },
+    certificationStep,
+    certification: { sourceSha, workflowRunId: 53, workflowAttempt: 3, workflowId: 7, repositoryId: 9,
+      jobId: 85, step: certificationStep.name },
+    expected: { repositoryId: 9, workflowId: 7, jobName: 'types-tests', workflowJob: 'types', jobId: 84,
+      artifactId: 91, artifactName: 'ci-evidence-types-tests', artifactDigest: `sha256:${'c'.repeat(64)}` },
+  };
+  const trust = parts => assertTrustedCertifiedSourceTaskInputProof({ identity, ...parts });
+  assert.doesNotThrow(() => trust(valid));
+  const other = 'd'.repeat(40);
+  const cases = [
+    ['inputProof.task', 'unit-core', 'Certified task proof task mismatch'],
+    ['inputProof.status', 'failed', 'Task input proof did not pass'],
+    ['inputProof.workflowJob', 'unit', 'Certified source proof workflow job ID mismatch'],
+    ['sourceRun.id', 53, 'Certified source proof run mismatch'],
+    ['sourceRun.workflow_id', 8, 'Certified source proof workflow mismatch'],
+    ['sourceRun.path', '.github/workflows/other.yml', 'Certified source proof workflow path mismatch'],
+    ['sourceRun.repository.id', 10, 'Certified source proof repository mismatch'],
+    ['sourceRun.head_repository.id', 10, 'Certified source proof is from a foreign repository'],
+    ['sourceRun.head_sha', other, 'Certified source proof SHA mismatch'],
+    ['sourceRun.event', 'push', 'Certified source proof is not from a pull request'],
+    ['sourceRun.status', 'in_progress', 'Certified source proof run is unfinished'],
+    ['sourceRun.conclusion', 'failure', 'Certified source proof run did not succeed'],
+    ['sourceRun.run_attempt', 2, 'Certified source proof attempt mismatch'],
+    ['job.id', 86, 'Certified task proof job ID mismatch'],
+    ['job.run_id', 53, 'Certified task proof job run mismatch'],
+    ['job.run_attempt', 2, 'Certified task proof job attempt mismatch'],
+    ['job.head_sha', other, 'Certified task proof job source mismatch'],
+    ['job.name', 'unit-core', 'Certified task proof job name mismatch'],
+    ['job.status', 'in_progress', 'Certified task proof job is unfinished'],
+    ['job.conclusion', 'failure', 'Certified task proof job did not succeed'],
+    ['artifact.id', 92, 'Certified task proof artifact ID mismatch'],
+    ['artifact.name', 'ci-evidence-other', 'Certified task proof artifact name mismatch'],
+    ['artifact.digest', `sha256:${'e'.repeat(64)}`, 'Certified task proof artifact digest mismatch'],
+    ['artifact.expired', true, 'Certified task proof artifact is expired'],
+    ['artifact.workflow_run.id', 53, 'Certified task proof artifact run mismatch'],
+    ['artifact.workflow_run.head_sha', other, 'Certified task proof artifact source mismatch'],
+    ['certification', null, 'Main certification identity missing from task proof'],
+    ['mainRun.id', 54, 'Main task certification run mismatch'],
+    ['mainRun.workflow_id', 8, 'Main task certification workflow mismatch'],
+    ['mainRun.repository.id', 10, 'Main task certification repository mismatch'],
+    ['mainRun.head_sha', other, 'Main task certification source mismatch'],
+    ['mainRun.event', 'pull_request', 'Task proof certification is not from a main push'],
+    ['mainRun.head_branch', 'feature', 'Task proof certification branch mismatch'],
+    ['mainRun.status', 'in_progress', 'Main task certification run is unfinished'],
+    ['mainRun.conclusion', 'failure', 'Main task certification run did not succeed'],
+    ['mainRun.run_attempt', 4, 'Main task certification attempt mismatch'],
+    ['certificationJob.id', 86, 'Main certification job ID mismatch'],
+    ['certificationJob.run_id', 54, 'Main certification job run mismatch'],
+    ['certificationJob.run_attempt', 4, 'Main certification job attempt mismatch'],
+    ['certificationJob.head_sha', other, 'Main certification job source mismatch'],
+    ['certificationJob.name', 'unit', 'Unexpected main certification job'],
+    ['certificationJob.status', 'in_progress', 'Main certification job is unfinished'],
+    ['certificationJob.conclusion', 'failure', 'Main certification job did not succeed'],
+    ['certificationStep.name', 'Another step', 'Unexpected main task certification step'],
+    ['certificationStep.conclusion', 'skipped', 'Main task proof was not certified'],
+  ];
+  for (const [path, value, message] of cases) {
+    const [part, ...rest] = path.split('.');
+    const next = rest.length === 0 ? value : withValue(valid[part], rest.join('.'), value);
+    assert.throws(() => trust({ ...valid, [part]: next }), rejectsWith(message), path);
+  }
+});
+
 test('task execution proof trust accepts a non-coverage task only from its exact main evidence artifact', () => {
   const identity = { sourceSha, planDigest, workflowRunId: 42, workflowAttempt: 2 };
   const inputProof = proof('unit-core', { workflowAttempt: 2, workflowJob: 'unit', mode: 'task-execution' });
