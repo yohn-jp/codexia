@@ -240,7 +240,8 @@ test('[TEST-MCPV-007-001] MCP HTTP serves modern per-request envelopes through t
 });
 
 test('[TEST-MCPV-007-002] MCP HTTP accepts the temporary stateless 2025 fallback', async () => {
-  const response = await createMcpHttpContribution().handle(
+  // The fallback window is wall-clock bound by contract; pin the clock inside it so the case does not expire with the cutoff.
+  const response = await createMcpHttpContribution({ now: () => Date.parse('2026-12-01T00:00:00Z') }).handle(
     request({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
     actionContext([]),
   );
