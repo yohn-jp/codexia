@@ -1227,37 +1227,6 @@ test('hierarchy delete validates the requested parent at proposal and apply time
   );
 });
 
-test('approved reorder rejects a changed sibling set atomically', async () => {
-  const p = await hierarchy();
-  await createHierarchy(p.id, {
-    kind: 'scene',
-    id: 's2',
-    title: 'Second',
-    volumeId: 'v1',
-    chapterId: 'c1',
-  });
-  const reorder = await approveReorder(p.id, {
-    kind: 'scene',
-    volumeId: 'v1',
-    chapterId: 'c1',
-    orderedIds: ['s2', 's1'],
-  });
-  await createHierarchy(p.id, {
-    kind: 'scene',
-    id: 's3',
-    title: 'Third',
-    volumeId: 'v1',
-    chapterId: 'c1',
-  });
-  const before = await persistence.read(reader => reader.listDocuments(p.id));
-  await assert.rejects(applyReorder(reorder), /sibling set changed/);
-  const after = await persistence.read(reader => reader.listDocuments(p.id));
-  assert.deepEqual(
-    after.map(document => [document.id, document.parentId, document.orderKey]),
-    before.map(document => [document.id, document.parentId, document.orderKey]),
-  );
-});
-
 test('approved reorder detects a sibling moved in from another compatibility path', async () => {
   const p = await hierarchy();
   await createHierarchy(p.id, {

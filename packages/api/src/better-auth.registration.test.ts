@@ -10,6 +10,32 @@ const config = {
   introspectionClientId: 'codexia-introspector',
 };
 
+const publicClient = (clientId: string, scopes: string[], patch: Record<string, unknown> = {}) => ({
+  clientId,
+  tokenEndpointAuthMethod: 'none',
+  grantTypes: ['authorization_code', 'refresh_token'],
+  responseTypes: ['code'],
+  requirePKCE: true,
+  scopes,
+  disabled: false,
+  ...patch,
+});
+const introspector = (patch: Record<string, unknown> = {}) => ({
+  clientId: 'codexia-introspector',
+  tokenEndpointAuthMethod: 'client_secret_post',
+  clientSecret: 'stored-hash',
+  grantTypes: ['authorization_code'],
+  responseTypes: ['code'],
+  disabled: false,
+  ...patch,
+});
+const validClients = (): Record<string, unknown> => ({
+  'codexia-web': publicClient('codexia-web', ['codexia:api']),
+  'codexia-ios': publicClient('codexia-ios', ['codexia:api']),
+  'codexia-mcp': publicClient('codexia-mcp', ['mcp:read']),
+  'codexia-introspector': introspector(),
+});
+
 function makeRegistry(
   overrides: Partial<{
     owner: unknown | null;
@@ -17,43 +43,7 @@ function makeRegistry(
     resources: Record<string, readonly unknown[]>;
   }> = {},
 ): BetterAuthClientRegistry {
-  const clients = overrides.clients ?? {
-    'codexia-web': {
-      clientId: 'codexia-web',
-      tokenEndpointAuthMethod: 'none',
-      grantTypes: ['authorization_code', 'refresh_token'],
-      responseTypes: ['code'],
-      requirePKCE: true,
-      scopes: ['codexia:api'],
-      disabled: false,
-    },
-    'codexia-ios': {
-      clientId: 'codexia-ios',
-      tokenEndpointAuthMethod: 'none',
-      grantTypes: ['authorization_code', 'refresh_token'],
-      responseTypes: ['code'],
-      requirePKCE: true,
-      scopes: ['codexia:api'],
-      disabled: false,
-    },
-    'codexia-mcp': {
-      clientId: 'codexia-mcp',
-      tokenEndpointAuthMethod: 'none',
-      grantTypes: ['authorization_code', 'refresh_token'],
-      responseTypes: ['code'],
-      requirePKCE: true,
-      scopes: ['mcp:read'],
-      disabled: false,
-    },
-    'codexia-introspector': {
-      clientId: 'codexia-introspector',
-      tokenEndpointAuthMethod: 'client_secret_post',
-      clientSecret: 'stored-hash',
-      grantTypes: ['authorization_code'],
-      responseTypes: ['code'],
-      disabled: false,
-    },
-  };
+  const clients = overrides.clients ?? validClients();
   const resources =
     overrides.resources ?? Object.fromEntries(Object.keys(clients).map(clientId => [clientId, [{ resourceId: config.audience }]]));
   return {
@@ -91,41 +81,8 @@ test('registration validation rejects duplicate client IDs instead of normalizin
 
 test('registration validation rejects a disabled or non-PKCE public client', async () => {
   const clients = {
-    'codexia-web': {
-      clientId: 'codexia-web',
-      tokenEndpointAuthMethod: 'none',
-      grantTypes: ['authorization_code', 'refresh_token'],
-      responseTypes: ['code'],
-      requirePKCE: true,
-      scopes: ['codexia:api'],
-      disabled: false,
-    },
-    'codexia-ios': {
-      clientId: 'codexia-ios',
-      tokenEndpointAuthMethod: 'none',
-      grantTypes: ['authorization_code'],
-      responseTypes: ['code'],
-      requirePKCE: false,
-      scopes: ['codexia:api'],
-      disabled: true,
-    },
-    'codexia-mcp': {
-      clientId: 'codexia-mcp',
-      tokenEndpointAuthMethod: 'none',
-      grantTypes: ['authorization_code', 'refresh_token'],
-      responseTypes: ['code'],
-      requirePKCE: true,
-      scopes: ['mcp:read'],
-      disabled: false,
-    },
-    'codexia-introspector': {
-      clientId: 'codexia-introspector',
-      tokenEndpointAuthMethod: 'client_secret_post',
-      clientSecret: 'stored-hash',
-      grantTypes: ['authorization_code'],
-      responseTypes: ['code'],
-      disabled: false,
-    },
+    ...validClients(),
+    'codexia-ios': publicClient('codexia-ios', ['codexia:api'], { grantTypes: ['authorization_code'], requirePKCE: false, disabled: true }),
   };
   await assert.rejects(
     assertBetterAuthClientRegistrations(config, makeRegistry({ clients })),
@@ -134,18 +91,8 @@ test('registration validation rejects a disabled or non-PKCE public client', asy
 });
 
 test('registration validation rejects a public client with ambiguous enabled state', async () => {
-  const registry = makeRegistry({
-    clients: {
-      'codexia-web': {
-        clientId: 'codexia-web',
-        tokenEndpointAuthMethod: 'none',
-        grantTypes: ['authorization_code', 'refresh_token'],
-        responseTypes: ['code'],
-        requirePKCE: true,
-        scopes: ['codexia:api'],
-      },
-    },
-  });
+  const { disabled: _enabled, ...ambiguous } = publicClient('codexia-web', ['codexia:api']);
+  const registry = makeRegistry({ clients: { 'codexia-web': ambiguous } });
   await assert.rejects(assertBetterAuthClientRegistrations(config, registry), /disabled or does not require Authorization Code with PKCE/u);
 });
 
@@ -158,84 +105,13 @@ test('registration validation rejects clients not linked to the configured API a
 });
 
 test('registration validation rejects a public introspection client', async () => {
-  const clients = {
-    'codexia-web': {
-      clientId: 'codexia-web',
-      tokenEndpointAuthMethod: 'none',
-      grantTypes: ['authorization_code', 'refresh_token'],
-      responseTypes: ['code'],
-      requirePKCE: true,
-      scopes: ['codexia:api'],
-      disabled: false,
-    },
-    'codexia-ios': {
-      clientId: 'codexia-ios',
-      tokenEndpointAuthMethod: 'none',
-      grantTypes: ['authorization_code', 'refresh_token'],
-      responseTypes: ['code'],
-      requirePKCE: true,
-      scopes: ['codexia:api'],
-      disabled: false,
-    },
-    'codexia-mcp': {
-      clientId: 'codexia-mcp',
-      tokenEndpointAuthMethod: 'none',
-      grantTypes: ['authorization_code', 'refresh_token'],
-      responseTypes: ['code'],
-      requirePKCE: true,
-      scopes: ['mcp:read'],
-      disabled: false,
-    },
-    'codexia-introspector': {
-      clientId: 'codexia-introspector',
-      tokenEndpointAuthMethod: 'none',
-      grantTypes: ['authorization_code'],
-      responseTypes: ['code'],
-      disabled: false,
-    },
-  };
+  const clients = { ...validClients(), 'codexia-introspector': introspector({ tokenEndpointAuthMethod: 'none', clientSecret: undefined }) };
   await assert.rejects(assertBetterAuthClientRegistrations(config, makeRegistry({ clients })), /confidential registered client/u);
 });
 
 test('registration validation rejects an owner public client with unapproved extra scopes', async () => {
   const registry = makeRegistry({
-    clients: {
-      'codexia-web': {
-        clientId: 'codexia-web',
-        tokenEndpointAuthMethod: 'none',
-        grantTypes: ['authorization_code', 'refresh_token'],
-        responseTypes: ['code'],
-        requirePKCE: true,
-        scopes: ['codexia:api', 'mcp:propose'],
-        disabled: false,
-      },
-      'codexia-ios': {
-        clientId: 'codexia-ios',
-        tokenEndpointAuthMethod: 'none',
-        grantTypes: ['authorization_code', 'refresh_token'],
-        responseTypes: ['code'],
-        requirePKCE: true,
-        scopes: ['codexia:api'],
-        disabled: false,
-      },
-      'codexia-mcp': {
-        clientId: 'codexia-mcp',
-        tokenEndpointAuthMethod: 'none',
-        grantTypes: ['authorization_code', 'refresh_token'],
-        responseTypes: ['code'],
-        requirePKCE: true,
-        scopes: ['mcp:read'],
-        disabled: false,
-      },
-      'codexia-introspector': {
-        clientId: 'codexia-introspector',
-        tokenEndpointAuthMethod: 'client_secret_post',
-        clientSecret: 'stored-hash',
-        grantTypes: ['authorization_code'],
-        responseTypes: ['code'],
-        disabled: false,
-      },
-    },
+    clients: { ...validClients(), 'codexia-web': publicClient('codexia-web', ['codexia:api', 'mcp:propose']) },
   });
   await assert.rejects(assertBetterAuthClientRegistrations(config, registry), /owner client has an unsupported scope/u);
 });
