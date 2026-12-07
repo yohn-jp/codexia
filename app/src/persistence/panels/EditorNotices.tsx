@@ -11,6 +11,7 @@ export function EditorNotices({
   libraryError,
   notice,
   journalError,
+  onRetryJournal,
   project,
   projectId,
   projectCount,
@@ -28,6 +29,7 @@ export function EditorNotices({
   libraryError: string;
   notice: string;
   journalError: string;
+  onRetryJournal?: (() => void) | undefined;
   project: { id: string; title: string } | null;
   projectId: string;
   projectCount: number;
@@ -56,6 +58,11 @@ export function EditorNotices({
       {Boolean(journalError) && (
         <p className={`pg-alert ${noticeStyle.alert}`} role="alert">
           {journalError}
+          {onRetryJournal && (
+            <Button tone="outline" size="control" type="button" onClick={onRetryJournal}>
+              再試行
+            </Button>
+          )}
         </p>
       )}
       {!project && !projectId && libraryPageReady && !libraryPageLoading && projectCount === 0 && !pageError && !libraryError && (
