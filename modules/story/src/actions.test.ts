@@ -3070,3 +3070,130 @@ test('Story input schemas and state events reject each invalid shape with its ow
   assert.equal(crossVolume.ok, false);
   if (!crossVolume.ok) assert.equal(crossVolume.error.message, 'Scene chapter must belong to its volume');
 });
+
+test('stored state proposals are rejected when malformed or not in a state that permits the action', async () => {
+  const row = (overrides: Record<string, unknown> = {}, eventOverrides: Record<string, unknown> = {}) => ({
+    id: 'sp-1',
+    scene_id: 'sc-1',
+    event_json: JSON.stringify({
+      sceneId: 'sc-1',
+      kind: 'location',
+      subject: 'char-uma',
+      object: 'loc-cafe',
+      payload: {},
+      ...eventOverrides,
+    }),
+    manuscript_hash: 'abc',
+    status: 'proposed',
+    conflict_event_ids_json: '[]',
+    duplicate_of_proposal_id: null,
+    history_json: '[]',
+    created_at: '2026-01-01T00:00:00.000Z',
+    updated_at: '2026-01-01T00:00:00.000Z',
+    ...overrides,
+  });
+  const run = async (id: string, input: Record<string, unknown>, content: string) => {
+    const files = fixtureFiles({ [STATE_PROPOSALS_PATH]: content });
+    return actionById(id).invoke(input, makeActionContext(makeReader(files)));
+  };
+  const lines = (...rows: unknown[]) => `${rows.map(value => JSON.stringify(value)).join('\n')}\n`;
+  const expectFailure = async (id: string, input: Record<string, unknown>, content: string, message: string) => {
+    const result = await run(id, input, content);
+    assert.equal(result.ok, false, `${id} ${message}`);
+    if (!result.ok) assert.equal(result.error.message, message);
+  };
+  const eventInput = { event: { kind: 'location', subject: 'char-uma', object: 'loc-cafe' } };
+
+  await expectFailure('story.state-proposals.list', {}, '{"no":"id"}\n', 'Story state proposal JSONL contains a row without a stable id');
+  await expectFailure('story.state-proposals.list', {}, '[1]\n', 'Story state proposal JSONL contains a row without a stable id');
+  await expectFailure('story.state-proposals.list', {}, lines(row(), row()), 'Story state proposal IDs are duplicated');
+  await expectFailure('story.state-proposals.list', {}, lines(row({ event_json: '5' })), 'Malformed state proposal row: sp-1');
+  await expectFailure('story.state-proposals.list', {}, lines(row({ history_json: '{}' })), 'Malformed state proposal row: sp-1');
+  await expectFailure(
+    'story.state-proposals.list',
+    {},
+    lines(row({ conflict_event_ids_json: '{}' })),
+    'Malformed state proposal row: sp-1',
+  );
+
+  await expectFailure(
+    'story.state-proposals.approve',
+    { id: 'sp-1' },
+    lines(row({ status: 'approved' })),
+    'State proposal is not approvable',
+  );
+  await expectFailure('story.state-proposals.approve', { id: 'sp-1' }, lines(row({ status: 'stale' })), 'State proposal is not approvable');
+  await expectFailure(
+    'story.state-proposals.approve',
+    { id: 'sp-1' },
+    lines(row({ conflict_event_ids_json: '["e1"]' })),
+    'State proposal has unresolved conflicts or duplicates',
+  );
+  await expectFailure(
+    'story.state-proposals.approve',
+    { id: 'sp-1' },
+    lines(row({ duplicate_of_proposal_id: 'sp-0' })),
+    'State proposal has unresolved conflicts or duplicates',
+  );
+  await expectFailure(
+    'story.state-proposals.approve',
+    { id: 'sp-1' },
+    lines(row({}, { sceneId: 'nope' })),
+    'State proposal scene not found',
+  );
+
+  await expectFailure(
+    'story.state-proposals.update',
+    { id: 'sp-1', ...eventInput },
+    lines(row({ status: 'approved' })),
+    'State proposal is not editable',
+  );
+  await expectFailure(
+    'story.state-proposals.update',
+    { id: 'sp-1', ...eventInput },
+    lines(row({ status: 'rejected' })),
+    'State proposal is not editable',
+  );
+  await expectFailure(
+    'story.state-proposals.update',
+    { id: 'sp-1', ...eventInput },
+    lines(row({}, { sceneId: 'nope' })),
+    'State proposal scene not found',
+  );
+
+  await expectFailure(
+    'story.state-proposals.reject',
+    { id: 'sp-1' },
+    lines(row({ status: 'approved' })),
+    'State proposal is not rejectable',
+  );
+  await expectFailure(
+    'story.state-proposals.reject',
+    { id: 'sp-1' },
+    lines(row({ status: 'rejected' })),
+    'State proposal is not rejectable',
+  );
+  await expectFailure('story.state-proposals.stale', { sceneId: 'nobody' }, '', 'Scene not found');
+});
+
+test('scenario save rejects unsafe scenario IDs and blank or oversized labels', async () => {
+  const context = makeActionContext(makeReader(fixtureFiles()));
+  const alternatives = [
+    { label: 'A', events: [] },
+    { label: 'B', events: [] },
+  ];
+  const comparison = await invoke<{ sourceFingerprint: string }>('story.scenario.compare', { sceneId: 'sc-1', alternatives }, context);
+  const base = { sceneId: 'sc-1', alternatives, sourceFingerprint: comparison.data.sourceFingerprint, operation_id: 'scenario-invalid' };
+  const cases: Array<[Record<string, unknown>, string]> = [
+    [{ ...base, label: 'Ok', id: 'bad id!' }, 'Invalid scenario id'],
+    [{ ...base, label: '   ' }, 'label must be a non-empty string'],
+    [{ ...base, label: 'x'.repeat(257) }, 'Invalid scenario label'],
+  ];
+  for (const [input, message] of cases) {
+    const result = await actionById('story.scenario.save').invoke(input, context);
+    assert.equal(result.ok, false, message);
+    if (!result.ok) assert.equal(result.error.message, message);
+  }
+  const accepted = await actionById('story.scenario.save').invoke({ ...base, label: 'x'.repeat(256) }, context);
+  assert.equal(accepted.ok, true);
+});
