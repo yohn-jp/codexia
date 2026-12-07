@@ -354,4 +354,27 @@ test('a partial rerun certifies reused coverage from its original successful pro
     [{ name: 'types-trace' }, /producer job mismatch/u],
     [{ conclusion: 'failure' }, /producer did not succeed/u],
   ]) await assert.rejects(assertReusedCoverageProof({ ...options, plan, report, candidateJob: { ...candidateJob, ...change } }), reason);
+  const reject = async (label, change, message, candidate = candidateJob) => {
+    const copy = structuredClone({ plan, report });
+    change(copy);
+    await assert.rejects(assertReusedCoverageProof({ ...options, plan: copy.plan, report: copy.report, candidateJob: candidate }), rejectsWith(message), label);
+  };
+  await reject('missing report', copy => { copy.report = null; }, 'Missing task proof consumer report');
+  await reject('consumer group', copy => { copy.report.group = 'types-trace'; }, 'Task proof was consumed by an unexpected job');
+  await reject('producer job unfinished', () => {}, 'Coverage producer is unfinished', { ...candidateJob, status: 'in_progress' });
+  await reject('producer attempt beyond the run', () => {}, 'Invalid coverage producer attempt', { ...candidateJob, run_attempt: current.run_attempt + 1 });
+  await reject('report run', copy => { copy.report.workflowRunId = 601; }, 'Coverage report run mismatch');
+  await reject('report workflow job', copy => { copy.report.workflowJob = 'unit'; }, 'Coverage report workflow job mismatch');
+  await reject('result not passed', copy => { copy.report.results[0].status = 'failed'; }, 'Input closure requires a passed task');
+  await reject('proof does not record consumption', copy => { delete copy.report.results[0].inputProof.reusedFrom; },
+    'Passed task has no coverage invocation');
+  await reject('plan reference changed', copy => { copy.plan.coverageReuse = { ...copy.plan.coverageReuse, artifactId: copy.plan.coverageReuse.artifactId + 1 }; },
+    'Task proof reuse receipt mismatch');
+  const runnerMatches = (copy, changes) => {
+    Object.assign(copy.report.results[0].inputProof.runtime, changes.runtime);
+    Object.assign(copy.report.producerInventory.runner, changes.runner);
+  };
+  await reject('checkout path', copy => runnerMatches(copy, { runtime: { cwd: '/home/runner/other' } }), 'Candidate proof checkout path mismatch');
+  await reject('platform', copy => runnerMatches(copy, { runtime: { platform: 'darwin' }, runner: { os: 'Darwin' } }), 'Candidate proof platform mismatch');
+  await reject('architecture', copy => runnerMatches(copy, { runtime: { arch: 'riscv64' }, runner: { arch: 'riscv64' } }), 'Candidate proof architecture mismatch');
 });
