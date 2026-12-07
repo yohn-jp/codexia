@@ -2,6 +2,14 @@
 # Cloud development only. Keep both Git identities and staged changes safe before committing.
 set -euo pipefail
 root="$(git rev-parse --show-toplevel)"
+branch="$(git symbolic-ref --quiet --short HEAD)" || {
+  echo 'CODEXIA_GIT_BRANCH: commit on an isolated named branch, not detached HEAD' >&2
+  exit 1
+}
+if [[ "$branch" == main ]]; then
+  echo 'CODEXIA_GIT_BRANCH: direct commits to main are prohibited; use an isolated branch' >&2
+  exit 1
+fi
 expected_name="${CODEXIA_GIT_NAME:-}"
 expected_email="${CODEXIA_GIT_EMAIL:-}"
 [[ "$expected_name" =~ ^[A-Za-z0-9-]+$ && "$expected_email" =~ ^[A-Za-z0-9._+-]+@users\.noreply\.github\.com$ ]] || {
