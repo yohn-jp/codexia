@@ -12,6 +12,8 @@ test('omitted and explicit Core profiles build the API and browser with a Core r
   const core = JSON.parse(await readFile(path.join(root, 'profiles/core.json'), 'utf8'));
   const full = JSON.parse(await readFile(path.join(root, 'profiles/full.json'), 'utf8'));
   const optionalPackages = new Set(full.modules.map(id => '@codexia/module-' + id));
+  // An empty Full registry would make the exclusion below pass without proving anything.
+  assert.ok(optionalPackages.size > 0, 'the Full profile must declare optional modules');
   for (const selection of [undefined, '', 'core']) {
     const commands = createRootBuildCommands(selection, core);
     const app = commands.findIndex(({ args }) => args.includes('@codexia/app'));

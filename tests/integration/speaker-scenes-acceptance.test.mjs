@@ -3,18 +3,22 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
+import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 
 import { CoreStore } from "../../packages/core/dist/index.js";
 import { ModuleRuntime } from "../../packages/module-runtime/dist/index.js";
+import { createPostgresSpeakerState } from "../../packages/api/dist/speaker-state-store.js";
 import { createPostgresPersistence, initializeFreshPostgresSchema } from "../../packages/persistence-postgres/dist/index.js";
+
+const { Pool } = createRequire(new URL("../../packages/persistence-postgres/package.json", import.meta.url))("pg");
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const databaseUrl = process.env.CODEXIA_TEST_DATABASE_URL;
 if (!databaseUrl) throw new Error("CODEXIA_TEST_DATABASE_URL is required for Speaker scene acceptance");
 
-async function makeRuntime(cacheDirectory) {
+async function makeRuntime(cacheDirectory, speakerState) {
   const manifests = [];
   const loaders = {};
   const moduleDirectories = {};
@@ -35,6 +39,7 @@ async function makeRuntime(cacheDirectory) {
     moduleDirectories,
     workerEntries,
     cacheDirectory,
+    speakerState,
   });
 }
 
@@ -48,9 +53,12 @@ test("Speaker scene picker and corpus use Story's canonical scene set in Postgre
   const rootDirectory = await mkdtemp(resolve(tmpdir(), "codexia-speaker-scenes-pg-"));
   const persistence = createPostgresPersistence(databaseUrl);
   const store = new CoreStore({ persistence });
+  // The API host hands Speaker its durable PostgreSQL state port; the acceptance must use the same one.
+  const speakerPool = new Pool({ connectionString: databaseUrl });
   let runtime;
   t.after(async () => {
     await runtime?.shutdown().catch(() => undefined);
+    await speakerPool.end();
     await persistence.close();
     await rm(rootDirectory, { recursive: true, force: true });
   });
@@ -86,7 +94,7 @@ test("Speaker scene picker and corpus use Story's canonical scene set in Postgre
     });
   });
 
-  runtime = await makeRuntime(resolve(rootDirectory, "module-cache"));
+  runtime = await makeRuntime(resolve(rootDirectory, "module-cache"), createPostgresSpeakerState(speakerPool));
   const reader = await store.reader(project.id);
   const host = { projectId: project.id, reader, signal: new AbortController().signal };
   const canonical = successfulData(await runtime.invokeAction("story", "story.entities.list", { type: "scene" }, host), "story.entities.list");

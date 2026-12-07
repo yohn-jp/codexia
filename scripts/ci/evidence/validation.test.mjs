@@ -111,3 +111,10 @@ test('Swift Linux evidence is required only for a selected task in the shared un
   }
 });
 
+
+test('a duplicated verification job is refused for its own reason', () => {
+  const data = fixture('pull_request');
+  data.jobs.push({ ...data.jobs[1] });
+  assert.throws(() => assertPlanEvidence(data.plan, data.jobs, data.reports),
+    error => error.message.split('\n')[0] === `Duplicate verification job: ${data.jobs[1].name}`);
+});
