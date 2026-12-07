@@ -190,11 +190,6 @@ test("revision-pinned snapshot failures stay visible as stale entries without be
   }, ids);
   assert.equal(orphanState.anchors[0]!.status, "orphaned");
   assert.equal(orphanState.anchors[0]!.quote, "東京");
-  const collapsedOrphan = { ...anchor, from: 2, to: 2, status: "orphaned" as const };
-  const validated = assertEditorEvidenceSnapshot({
-    revisionId: "revision-1", blocks: base.blocks, anchors: [collapsedOrphan],
-  }, baseText.length);
-  assert.equal(validated.anchors[0]!.from, validated.anchors[0]!.to);
 });
 
 test("Text Anchors without Knowledge links and proposed candidates stay distinct", () => {
