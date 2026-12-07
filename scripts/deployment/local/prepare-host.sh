@@ -126,9 +126,12 @@ install_pinned_archive() (
   verify_sha256 "$work/archive" "$sha"
   mkdir -p "$(dirname "$destination")"
   if [[ -e "$destination.partial" || -L "$destination.partial" ]]; then
-    local preserved; preserved="$(mktemp -u "$destination.partial.preserved.XXXXXX")"
-    mv -T -- "$destination.partial" "$preserved"
-    note "既存の $destination.partial は削除せず $preserved へ退避した"
+    local preserved; preserved="$(mktemp -d "$destination.partial.preserved.XXXXXX")"
+    if ! mv -T -- "$destination.partial" "$preserved/legacy"; then
+      rmdir -- "$preserved"
+      die "既存の $destination.partial を保全できないため停止した"
+    fi
+    note "既存の $destination.partial は削除せず $preserved/legacy へ退避した"
   fi
   staging="$(mktemp -d "$destination.partial.XXXXXX")"
   tar -xf "$work/archive" -C "$staging" --strip-components="$strip"

@@ -116,7 +116,7 @@ describe('supply-chain verification before unpacking', () => {
     assert.equal(fs.existsSync(destination), false);
     const preserved = fs.readdirSync(path.dirname(destination)).filter((entry) => entry.startsWith('tool-1.partial.preserved.'));
     assert.equal(preserved.length, 1);
-    assert.equal(fs.readFileSync(path.join(path.dirname(destination), preserved[0], 'operator-data'), 'utf8'), 'keep');
+    assert.equal(fs.readFileSync(path.join(path.dirname(destination), preserved[0], 'legacy', 'operator-data'), 'utf8'), 'keep');
     assert.deepEqual(fs.readdirSync(path.dirname(destination)).filter((entry) => entry !== preserved[0]), []);
     const retried = bash(`install_pinned_archive tool ${JSON.stringify('file://' + tarball)} ${sha} ${JSON.stringify(destination)} 1`);
     assert.equal(retried.status, 0, retried.stderr);
