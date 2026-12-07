@@ -1164,7 +1164,12 @@ export function PersistenceWorkspace({
   const conflictHead =
     active && saveProjection.conflictRevisionId && active.remoteHead?.id === saveProjection.conflictRevisionId ? active.remoteHead : null;
   const editorReadOnly =
-    Boolean(journalError) || journal === null || legacyImportBusy || restoring || sessionBlocked || saveProjection.protection === 'other-tab';
+    Boolean(journalError) ||
+    journal === null ||
+    legacyImportBusy ||
+    restoring ||
+    sessionBlocked ||
+    saveProjection.protection === 'other-tab';
   const editor = (
     <EditorColumn>
       <RevisionConfirmationDialog

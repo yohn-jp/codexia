@@ -50,9 +50,11 @@ afterEach(() => {
 test('old tab held: blocked is reported, then release adopts the connection', async () => {
   install();
   let blocked = 0;
-  const opened = BrowserJournal.open({ onBlocked: () => {
-    blocked += 1;
-  } });
+  const opened = BrowserJournal.open({
+    onBlocked: () => {
+      blocked += 1;
+    },
+  });
   const request = firstRequest();
   request.onblocked?.();
   assert.equal(blocked, 1);
@@ -68,9 +70,12 @@ test('abandoned open: a late success is closed and never adopted, with no blocke
   install();
   const abort = new AbortController();
   let blocked = 0;
-  const opened = BrowserJournal.open({ signal: abort.signal, onBlocked: () => {
-    blocked += 1;
-  } });
+  const opened = BrowserJournal.open({
+    signal: abort.signal,
+    onBlocked: () => {
+      blocked += 1;
+    },
+  });
   const request = firstRequest();
   abort.abort();
   request.onblocked?.();
@@ -83,9 +88,11 @@ test('abandoned open: a late success is closed and never adopted, with no blocke
 test('versionchange closes the connection once and notifies the owner', async () => {
   install();
   let closed = 0;
-  const opened = BrowserJournal.open({ onClosed: () => {
-    closed += 1;
-  } });
+  const opened = BrowserJournal.open({
+    onClosed: () => {
+      closed += 1;
+    },
+  });
   const request = firstRequest();
   request.onsuccess?.();
   const journal = await opened;
@@ -101,9 +108,11 @@ test('versionchange closes the connection once and notifies the owner', async ()
 test('closing the journal ourselves does not report a host close', async () => {
   install();
   let closed = 0;
-  const opened = BrowserJournal.open({ onClosed: () => {
-    closed += 1;
-  } });
+  const opened = BrowserJournal.open({
+    onClosed: () => {
+      closed += 1;
+    },
+  });
   const request = firstRequest();
   request.onsuccess?.();
   const journal = await opened;
