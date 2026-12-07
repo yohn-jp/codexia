@@ -51,7 +51,7 @@ sudo -u codexia -H /usr/local/bin/codexia-bootstrap plan \
   --management-hostname <ssh-host>
 ```
 
-`plan` はCloudflare認証を使う場合がありますが、配備資源は変更しません。Cloudflareで認証した一時資格は終了時に後始末されます。
+`plan` は配備資源（DNS・Tunnel・Access・Worker・State・VM構成）を変更しません。ただし観測のため、Cloudflare上に観測専用（Read系権限のみ・有限期限）の一時Account API Tokenを**実際に作成**し、終了時に失効します。作成の直前に目的・対象Account/Zone・権限・期限を表示し、既定拒否で承認を求めます。拒否・権限不足・発行結果不明のときは「資源なし」「変更なし」とは判断せず停止します。発行応答の喪失や失効を確認できない場合は、残存の可能性・Token名・最終有効期限・対処（Cloudflareのaccount token一覧で確認）を表示します。`doctor` はTokenを発行しません。`run` の承認は別です。
 
 ## 3. R4からOwnerへの引渡しまで実行する
 

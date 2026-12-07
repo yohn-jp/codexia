@@ -64,6 +64,8 @@ const plain = t => ({ id: t.id, name: t.name, status: t.status, expires_on: t.ex
     const id = require('node:crypto').randomBytes(16).toString('hex');
     const token = { id, name: flag('--name'), value: 'cfut_' + id, status: 'active', expires_on: flag('--expires-on'), not_before: new Date().toISOString(), policies: JSON.parse(flag('--policies')) };
     save([...tokens(), token]); ev('create-done ' + id);
+    // The token exists upstream but the response is lost: its id is unknown to the caller.
+    if (exists('lose-create')) return finish(1, '', 'HTTP 502 bad gateway');
     return finish(0, JSON.stringify({ ...plain(token), value: token.value }));
   }
   if (has('accounts', 'tokens', 'verify')) {

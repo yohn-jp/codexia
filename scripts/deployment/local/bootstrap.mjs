@@ -48,7 +48,8 @@ const optionSpec = {
 
 export const usage = `使い方: codexia-bootstrap <doctor|plan|run> [オプション]
   doctor  環境確認のみ（読取り）。不足条件と次の操作を表示
-  plan    認定Release検証・実観測・Plan提示まで（変更なし）
+  plan    認定Release検証・実観測・Plan提示まで（配備資源は変更しない。観測用の一時Account API Tokenを
+          承認の上でCloudflare上に作成し、終了時に失効する）
   run     初回配備を段階ごとに確認して実行（非対話は単一段階）
 必須(plan/run): --release-tag <tag> または --release-dir <dir>
 対象: checkout の GitHub origin と署名済み Release で確認。--repository / --repository-id / --owner-id は照合用
