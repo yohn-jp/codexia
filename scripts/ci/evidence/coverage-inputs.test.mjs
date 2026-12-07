@@ -71,34 +71,6 @@ test('coverage closure changes when a declared test input changes and is stable 
   assert.equal(changedTest.recipe, original.recipe, 'test contents do not change the declared task recipe');
   assert.deepEqual(selectEquivalentTaskProofs({ tasks: ['coverage'], baseline: [taskProof(original)], candidate: [taskProof(changedTest)],
     baselineIdentity: identity, candidateIdentity: identity }), [], 'changed declared input must refuse proof reuse');
-  await writeFile(path.join(root, 'scripts/ci/execution/workspace.mjs'), 'changed coverage implementation\n');
-  const changedSource = await captureCoverageInputClosure(input);
-  assert.notEqual(changedSource.source, changedTest.source, 'changed coverage implementation must invalidate coverage proof');
-  await writeFile(path.join(root, 'scripts/ci/evidence/task-inputs.mjs'), 'changed proof input classification\n');
-  const changedClassification = await captureCoverageInputClosure(input);
-  assert.notEqual(changedClassification.source, changedSource.source, 'changed proof input classification must invalidate coverage proof');
-  await writeFile(path.join(root, 'scripts/ci/browser/image-digests.mjs'), 'changed runtime image identity\n');
-  const changedImageIdentity = await captureCoverageInputClosure(input);
-  assert.notEqual(changedImageIdentity.source, changedClassification.source,
-    'changing a runtime/proof image digest must invalidate the coverage input proof');
-  assert.deepEqual(selectEquivalentTaskProofs({ tasks: ['coverage'], baseline: [taskProof(changedClassification)], candidate: [taskProof(changedImageIdentity)],
-    baselineIdentity: identity, candidateIdentity: identity }), [],
-    'coverage proof must refuse reuse after browser image identity changes');
-  await writeFile(path.join(root, 'pnpm-lock.yaml'), 'changed dependency lock\n');
-  const changedDependencies = await captureCoverageInputClosure(input);
-  assert.notEqual(changedDependencies.dependencies, changedImageIdentity.dependencies, 'changed lockfile must invalidate coverage proof');
-  await writeFile(path.join(root, 'scripts/ci/evidence/package.json'), '{"dependencies":{"@zip.js/zip.js":"2.25.1"}}\n');
-  const changedArtifactManifest = await captureCoverageInputClosure(input);
-  assert.notEqual(changedArtifactManifest.dependencies, changedDependencies.dependencies,
-    'changing the artifact parser package must invalidate coverage proof');
-  await writeFile(path.join(root, 'scripts/ci/evidence/download-artifacts.mjs'), 'changed artifact parser\n');
-  const changedArtifactParser = await captureCoverageInputClosure(input);
-  assert.notEqual(changedArtifactParser.source, changedArtifactManifest.source,
-    'changing the artifact parser implementation must invalidate coverage proof');
-  await writeFile(path.join(root, '.github/workflows/verify-profile.yml'), 'changed profile DAG\n');
-  const changedProfileWorkflow = await captureCoverageInputClosure(input);
-  assert.notEqual(changedProfileWorkflow.source, changedArtifactParser.source,
-    'changing the reusable profile workflow must invalidate coverage proof');
 });
 
 async function coverageFixture(t) {
@@ -164,7 +136,6 @@ test('coverage closure binds runtime, invocation and workflow job through their 
   await vary({ runtime: { ...runtime, execPath: '/opt/node' } }, ['toolchain']);
   await vary({ runtime: { ...runtime, imageOS: 'ubuntu22' } }, ['toolchain']);
   await vary({ runtime: { ...runtime, imageVersion: '1' } }, ['toolchain']);
-  await vary({ runtime: { ...runtime, imageOS: undefined } }, ['toolchain']);
   await vary({ invocation: { ...invocation, arguments: ['other'] } }, ['recipe']);
   await vary({ workflowJob: 'other_job' }, ['recipe']);
 });

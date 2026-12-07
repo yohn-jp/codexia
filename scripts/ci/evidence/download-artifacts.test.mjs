@@ -13,14 +13,6 @@ const digest = `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
 const artifact = { id: 10, name: 'ci-evidence-browser-full-ui-v1', workflow_run: { id: 123, head_sha: identity.sourceSha }, expired: false, digest, size_in_bytes: bytes.length };
 const inventory = { identity, artifacts: [artifact, { ...artifact, id: 20 }] };
 
-test('selected exact artifact ID is retained even when a same-name older artifact has a higher ID', () => {
-  assert.deepEqual(selectedArtifacts(inventory, [10], identity, 'evidence'), [artifact]);
-  for (const ids of [[10, 20], [10, 10], [99], [], [-1]]) assert.throws(() => selectedArtifacts(inventory, ids, identity, 'evidence'));
-  for (const change of [{ expired: true }, { digest: 'bad' }, { name: '../report' }, { size_in_bytes: 20000000 }, { workflow_run: { id: 456, head_sha: identity.sourceSha } }]) {
-    assert.throws(() => selectedArtifacts({ identity, artifacts: [{ ...artifact, ...change }] }, [10], identity, 'evidence'));
-  }
-});
-
 /** Matches the contract message on the first line; `assert.equal` appends its own value diff after it. */
 const rejectsWith = message => error => error.message.split('\n')[0] === message;
 
@@ -28,6 +20,7 @@ test('selected artifacts are rejected with a reason for every single mismatched 
   const pick = (artifacts, ids = [10], kind = 'evidence', inv = { identity, artifacts }) => () => selectedArtifacts(inv, ids, identity, kind);
   const planArtifact = { ...artifact, id: 11, name: 'ci-plan' };
   assert.deepEqual(pick([planArtifact], [11], 'plan')(), [planArtifact]);
+  assert.deepEqual(selectedArtifacts(inventory, [10], identity, 'evidence'), [artifact], 'the exact ID is retained beside a same-name artifact');
   const cases = [
     ['kind', pick([artifact], [10], 'other'), 'Invalid artifact kind'],
     ['inventory run', pick([artifact], [10], 'evidence', { identity: { ...identity, runId: '124' }, artifacts: [artifact] }), 'Inventory run mismatch'],
@@ -66,6 +59,8 @@ test('artifact download rejects every single malformed input, redirect, timeout,
     ['artifact size', download({ size_in_bytes: 0 }), /^The expression evaluated to a falsy value/],
     ['archive limit', download({}, { limits: { maxArchive: 3 } }), /^The expression evaluated to a falsy value/],
     ['redirect status', download({}, { request: async () => new Response(null, { status: 200 }) }), /^Artifact 10 redirect unavailable/],
+    ['redirect scheme', download({}, { request: async () => new Response(null, { status: 302, headers: { location: 'http://storage.example/archive' } }) }),
+      /^Invalid artifact download redirect/],
     ['redirect credentials', download({}, { request: async () => new Response(null, { status: 302, headers: { location: 'https://user:pass@storage.example/archive' } }) }),
       /^Invalid artifact download redirect/],
     ['download timeout', download({}, { limits: { downloadTimeoutMs: 0 } }), /^Invalid artifact download timeout/],
@@ -76,6 +71,7 @@ test('artifact download rejects every single malformed input, redirect, timeout,
     ['digest mismatch', download({}, { request: storage(() => new Response(Buffer.from('archivE'))) }), /^Artifact digest mismatch/],
   ];
   for (const [label, run, pattern] of cases) await assert.rejects(run(), error => pattern.test(error.message), label);
+  await assert.rejects(download({}, { request: async () => new Response(null, { status: 404 }) })(), error => error.status === 404, 'missing artifact');
 });
 
 test('Octokit artifact download validates bytes and isolates the GitHub read token', async () => {
@@ -90,15 +86,6 @@ test('Octokit artifact download validates bytes and isolates the GitHub read tok
   assert.equal(requests[0].options.redirect, 'manual');
   assert.equal(requests[1].options.headers, undefined);
   assert.equal(requests[1].options.redirect, 'error');
-});
-
-test('download rejects missing artifacts, invalid redirects, size and digest mismatches', async () => {
-  await assert.rejects(downloadArtifact(artifact, 'yohn-jp/codexia', 'token', async () => new Response(null, { status: 404 })), error => error.status === 404);
-  await assert.rejects(downloadArtifact(artifact, 'yohn-jp/codexia', 'token', async () => new Response(null, { status: 302, headers: { location: 'http://storage.example/archive' } })), /Invalid artifact download redirect/);
-  for (const bad of [Buffer.from('different'), Buffer.from('archivE'), Buffer.from('short')]) {
-    let call = 0;
-    await assert.rejects(downloadArtifact(artifact, 'yohn-jp/codexia', 'token', async () => ++call === 1 ? new Response(null, { status: 302, headers: { location: 'https://storage.example/archive' } }) : new Response(bad)), /size|digest/);
-  }
 });
 
 test('certification materializes only the selected plan and reports for one or many groups', async (t) => {
@@ -142,7 +129,6 @@ test('certification materializes only the selected plan and reports for one or m
   const browserCoverage = { profile: 'full', shard: 'ui-v1' };
   await fixture(6, artifact.name, 'report.json', browserGroup, { 'browser-full-ui-v1/browser-coverage.json': browserCoverage });
   await fixture(7, artifact.name, 'report.json', browserGroup);
-  assert.deepEqual(await readBrowserArtifact(archives.get(6), browserGroup.group), { group: browserGroup, reports: [browserCoverage] });
   await assert.rejects(extractJsonEntry(archives.get(6), 'browser-full-ui-v1/browser-coverage.json'), /Invalid evidence filename/);
   await assert.rejects(readBrowserArtifact(archives.get(7), browserGroup.group), /missing required json entry/iu);
   await assert.rejects(readBrowserArtifact(archives.get(6), 'browser-full-writing'), /browser evidence group mismatch/iu);
@@ -197,28 +183,6 @@ test('certification materializes only the selected plan and reports for one or m
     { code: 'EEXIST' }, 'A second writer cannot overwrite existing evidence');
 });
 
-test('trace proof rejects stale, foreign or skipped nested evidence in the selected artifact', () => {
-  const repository = 'yohn-jp/codexia';
-  const group = { group: 'types-trace', sha: identity.sourceSha, workflowRunId: 123, workflowAttempt: 2, workflowJob: 'types' };
-  const execution = { status: 'IN_PROGRESS', repository, sourceSha: identity.sourceSha, runId: '123',
-    runAttempt: 2, job: 'types', task: 'requirements-trace', runUrl: 'https://github.com/yohn-jp/codexia/actions/runs/123' };
-  const testId = 'TEST-TRC-01-001';
-  const run = { testId, repository, sourceSha: identity.sourceSha, runId: '123', attempt: 2,
-    job: 'types', task: 'requirements-trace', url: execution.runUrl, result: 'PASS' };
-  const report = { source: { sourceSha: identity.sourceSha, worktreeClean: true }, execution,
-    requiredCaseIds: [testId], caseExecutions: [{ testId, result: 'PASSED' }],
-    obligationTrace: { rows: [{ testIds: [testId], exactRuns: [run] }] } };
-  assert.doesNotThrow(() => assertTraceArtifact(report, group, identity, repository));
-  for (const altered of [
-    { ...report, execution: { ...execution, repository: 'foreign/repo' } },
-    { ...report, execution: { ...execution, runAttempt: 1 } },
-    { ...report, source: { ...report.source, sourceSha: 'b'.repeat(40) } },
-    { ...report, caseExecutions: [{ testId, result: 'SKIPPED' }] },
-    { ...report, obligationTrace: { rows: [{ testIds: [testId], exactRuns: [{ ...run, attempt: 1 }] }] } },
-    { ...report, obligationTrace: { rows: [{ testIds: [testId], exactRuns: [] }] } },
-  ]) assert.throws(() => assertTraceArtifact(altered, group, identity, repository));
-});
-
 test('trace proof is rejected with a reason for every single stale, foreign, skipped or unmapped field', () => {
   const repository = 'yohn-jp/codexia';
   const group = { group: 'types-trace', sha: identity.sourceSha, workflowRunId: 123, workflowAttempt: 2, workflowJob: 'types' };
@@ -242,6 +206,7 @@ test('trace proof is rejected with a reason for every single stale, foreign, ski
     ['report source', check({ ...report, source: { ...report.source, sourceSha: 'b'.repeat(40) } }), 'Trace report source mismatch'],
     ['dirty checkout', check({ ...report, source: { ...report.source, worktreeClean: false } }), 'Trace report must come from a clean checkout'],
     ['execution identity', check({ ...report, execution: { ...execution, runAttempt: 1 } }), 'Trace report execution identity mismatch'],
+    ['execution repository', check({ ...report, execution: { ...execution, repository: 'foreign/repo' } }), 'Trace report execution identity mismatch'],
     ['case executions', check({ ...report, caseExecutions: undefined }), 'Trace report lacks case execution evidence'],
     ['required cases', check({ ...report, requiredCaseIds: [] }), 'Trace report lacks case execution evidence'],
     ['duplicate case', check({ ...report, caseExecutions: [{ testId, result: 'PASSED' }, { testId, result: 'PASSED' }] }), 'Trace report contains duplicate TEST IDs'],

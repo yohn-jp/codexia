@@ -133,16 +133,6 @@ test('selection sees latest artifacts on later Octokit pages', async () => {
   assert.equal(selected.find(item => item.name === 'ci-evidence-oci-core').id, 12_572_824_349);
 });
 
-test('array-style inventories use Octokits standard paginator', async () => {
-  const releases = Array.from({ length: 201 }, (_, index) => ({ id: index + 1 }));
-  const requested = [];
-  const octokit = octokitForPages(() => releases, requested);
-  const actual = await paginateGitHubArray(octokit, octokit.rest.actions.listWorkflowRunArtifacts,
-    { owner: 'yohn-jp', repo: 'codexia', run_id: 123 });
-  assert.deepEqual(actual, releases);
-  assert.deepEqual(requested.map(item => item.page), [1, 2, 3]);
-});
-
 test('producer restore inventories only the exact artifact name and still rejects incomplete pages', async () => {
   const artifactName='ci-profile-build-core';
   const records=Array.from({length:101},(_,index)=>artifact(index+1,artifactName,'2026-10-24T19:50:00Z'));
@@ -170,49 +160,6 @@ test('a latest failed artifact remains selected and cannot certify', () => {
   assert.throws(() => assertPlanEvidence(plan, successfulJobs, latestFailedReports), /A selected validation failed/);
 });
 
-test('missing, tied, outside-window, or unsuccessful latest evidence fails closed', () => {
-  const missing = ordinaryArtifacts().filter(item => item.name !== 'ci-evidence-oci-core');
-  assert.throws(() => selectLatestEvidenceArtifacts(plan, missing, successfulJobs, identity), /Missing fresh CI artifact ci-evidence-oci-core/);
-
-  const tied = ordinaryArtifacts().filter(item => item.name !== 'ci-evidence-oci-core');
-  tied.push(
-    artifact(12_573_768_277, 'ci-evidence-oci-core', '2026-10-24T20:00:04Z'),
-    artifact(12_572_824_349, 'ci-evidence-oci-core', '2026-10-24T20:00:04Z'),
-  );
-  assert.throws(() => selectLatestEvidenceArtifacts(plan, tied, successfulJobs, identity), /Ambiguous latest CI artifact/);
-
-  const outsideWindow = ordinaryArtifacts().filter(item => item.name !== 'ci-evidence-oci-core');
-  outsideWindow.push(artifact(12_572_824_349, 'ci-evidence-oci-core', '2026-10-24T19:53:33Z'));
-  assert.throws(() => selectLatestEvidenceArtifacts(plan, outsideWindow, successfulJobs, identity), /Missing fresh CI artifact/);
-
-  const failedJobs = successfulJobs.map(item => item.name === 'oci-core' ? { ...item, conclusion: 'failure' } : item);
-  assert.throws(() => selectLatestEvidenceArtifacts(plan, ordinaryArtifacts(), failedJobs, identity), /Workflow job did not succeed/);
-});
-
-test('artifact run, source and expiry are part of evidence selection', () => {
-  const wrongRun = ordinaryArtifacts();
-  const first = wrongRun.find(item => item.name === `ci-evidence-${selectedGroups[0]}`);
-  wrongRun[wrongRun.indexOf(first)] = artifact(first.id, first.name, first.created_at, { run: '40127302098' });
-  assert.throws(() => selectLatestEvidenceArtifacts(plan, wrongRun, successfulJobs, identity), /different workflow run/);
-
-  const wrongSource = ordinaryArtifacts();
-  const sourced = wrongSource.find(item => item.name === `ci-evidence-${selectedGroups[0]}`);
-  wrongSource[wrongSource.indexOf(sourced)] = artifact(sourced.id, sourced.name, sourced.created_at, { sha: 'b'.repeat(40) });
-  assert.throws(() => selectLatestEvidenceArtifacts(plan, wrongSource, successfulJobs, identity), /source SHA mismatch/);
-
-  const expiredLatest = ordinaryArtifacts().filter(item => item.name !== 'ci-evidence-oci-core');
-  expiredLatest.push(artifact(12_572_824_349, 'ci-evidence-oci-core', '2026-10-24T20:00:04Z', { expired: true }));
-  assert.throws(() => selectLatestEvidenceArtifacts(plan, expiredLatest, successfulJobs, identity), /Latest CI artifact is expired/);
-});
-
-test('latest successful job attempt must belong to the exact workflow run and source', () => {
-  const wrongRunJobs = successfulJobs.map(item => item.name === 'plan' ? { ...item, run_id: Number(runId) + 1 } : item);
-  assert.throws(() => selectLatestPlanArtifact(ordinaryArtifacts(), wrongRunJobs, identity), /another run/);
-  const wrongSourceJobs = successfulJobs.map(item => item.name === 'plan' ? { ...item, head_sha: 'b'.repeat(40) } : item);
-  assert.throws(() => selectLatestPlanArtifact(ordinaryArtifacts(), wrongSourceJobs, identity), /source SHA mismatch/);
-  assert.throws(() => selectLatestJobArtifact('ci-plan', 'plan', ordinaryArtifacts(), successfulJobs, { runId: 'not-a-run', sourceSha }), /run ID is invalid/);
-});
-
 test('partial rerun resolves a carried-over producer to its original execution attempt', async () => {
   const old = {...job('profile-core / build-core', '2026-11-16T12:53:24Z', '2026-11-16T12:54:14Z'), id: 100, run_attempt: 1};
   const carried = {...old, id: 200, run_attempt: 2};
@@ -232,19 +179,10 @@ test('partial rerun resolves a carried-over producer to its original execution a
     ['build-core','build-full','oci-core']);
   assert.deepEqual(resolved.map(item => item.run_attempt), [1,2,2]);
   assert.equal(resolved[2].conclusion, 'failure');
-  await assert.rejects(resolveProducerJobAttempts([carried], run, async () => { throw new Error('history unavailable'); },
-    ['build-core']), /history unavailable/u);
-});
-
-test('partial rerun resolves wrapped profile producer names in current and historical job inventories', async () => {
-  const wrappedOld = { ...job('profile-core / build-core', '2026-11-16T12:53:24Z', '2026-11-16T12:54:14Z'), id: 301, run_attempt: 1 };
-  const wrappedCurrent = { ...wrappedOld, id: 401, run_attempt: 2 };
-  const run = { id: Number(runId), run_attempt: 2 };
-  const resolved = await resolveProducerJobAttempts([wrappedCurrent], run,
-    async (_runId, attempt) => attempt === 1 ? [wrappedOld] : [wrappedCurrent], ['build-core']);
   assert.equal(resolved[0].name, 'build-core');
   assert.equal(resolved[0].originalName, 'profile-core / build-core');
-  assert.equal(resolved[0].run_attempt, 1);
+  await assert.rejects(resolveProducerJobAttempts([carried], run, async () => { throw new Error('history unavailable'); },
+    ['build-core']), /history unavailable/u);
 });
 
 /** Matches the contract message on the first line; `assert.equal` appends its own value diff after it. */

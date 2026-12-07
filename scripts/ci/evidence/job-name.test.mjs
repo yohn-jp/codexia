@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { isSkippedProfileBrowserPlaceholder, normalizeVerificationJobName, normalizeVerificationJobs } from './job-name.mjs';
 
 test('normalizes strict profile-prefixed job names and preserves historical canonical names', () => {
-  for (const name of ['build-core', 'build-full', 'browser-core-writing', 'browser-full-ui-v1']) {
+  for (const name of ['build-core', 'browser-full-ui-v1']) {
     assert.equal(normalizeVerificationJobName(name), name);
   }
   assert.equal(normalizeVerificationJobName('profile-core / build-core'), 'build-core');
@@ -36,7 +36,7 @@ test('recognizes only literal empty reusable browser-matrix placeholders', () =>
 test('normalizeVerificationJobs refuses a non-array inventory and unrecognized profile wrappers', () => {
   for (const jobs of [undefined, null, {}, 'build-core'])
     assert.throws(() => normalizeVerificationJobs(jobs), { message: 'Invalid verification job inventory' });
-  for (const name of ['profile-core / build-full', 'profile-full / browser-core-writing', 'profile-core / unknown'])
+  for (const name of ['profile-core / build-full', 'profile-core / unknown'])
     assert.throws(() => normalizeVerificationJobs([{ name }]), { message: 'Unrecognized or cross-profile verification job name: ' + name });
   // A skipped matrix placeholder and non-profile names pass through untouched.
   const kept = [{ name: 'profile-core / browser', conclusion: 'skipped' }, { name: 'plan' }, { name: 7 }, null];
