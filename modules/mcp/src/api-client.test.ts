@@ -216,8 +216,8 @@ test('action clients bound to a context refuse another project', () => {
     listActions: async () => [],
     propose: async () => ({ id: 'p', snapshot, operations: [], source: 'mcp' }) as never,
   });
-  assert.equal(client.forProject('project-one'), client);
-  assert.throws(() => client.forProject('project-two'), {
+  assert.equal(client.forProject?.('project-one'), client);
+  assert.throws(() => client.forProject?.('project-two'), {
     status: 403,
     code: 'PROJECT_SCOPE_MISMATCH',
     message: 'The requested project does not match the selected MCP project',
