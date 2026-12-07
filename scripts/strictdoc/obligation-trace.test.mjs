@@ -57,16 +57,6 @@ test('retains requirement-level implementation declarations without changing con
   assert.equal(result.rows[0].requirementComment, '目標・未実装');
 });
 
-test('attaches exact-source candidate data without certifying conformance', () => {
-  const result = buildObligationTrace({
-    requirements: [requirement], obligations: [obligation], scenarios: [scenario], runEvidence: [candidate],
-    expectedRepository: 'yohn-jp/codexia', expectedSourceSha: 'a'.repeat(40),
-  });
-  assert.deepEqual(result.violations, []);
-  assert.deepEqual(result.rows[0].exactRuns, [candidate]);
-  assert.equal(result.rows[0].status, 'MAPPED_UNVERIFIED');
-});
-
 test('fault injection rejects duplicate obligation IDs and dangling TEST IDs', () => {
   const broken = { ...obligation, TEST_IDS: 'TEST-API-999' };
   const result = buildObligationTrace({

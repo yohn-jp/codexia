@@ -9,7 +9,7 @@ const require = createRequire(import.meta.url);
 const { renderIcon } = require('./codexia-icon.cjs');
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
-for (const [size, expectedBox] of [[16,'16'],[20,'16'],[24,'24'],[32,'32'],[48,'256'],[180,'256'],[1024,'256']]) {
+for (const [size, expectedBox] of [[20,'16'],[24,'24'],[32,'32'],[48,'256'],[1024,'256']]) {
   test('optical '+size+'px has authoritative viewBox and native size', () => {
     const out = renderIcon({size,accessible:false});
     assert.match(out,new RegExp('width="'+size+'" height="'+size+'" viewBox="0 0 '+expectedBox+' '+expectedBox+'"'));

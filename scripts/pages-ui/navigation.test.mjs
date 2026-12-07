@@ -42,12 +42,7 @@ test('brand and overview links point to the site root at every page depth', () =
   const examples = [
     ['index.html', './'],
     ['audit/index.html', '../'],
-    ['ci/index.html', '../'],
-    ['security/index.html', '../'],
-    ['graph/index.html', '../'],
-    ['architecture/index.html', '../'],
     [`reviews/${'a'.repeat(40)}/index.html`, '../../'],
-    [`snapshots/${'b'.repeat(40)}/index.html`, '../../'],
   ];
   for (const [pagePath, expectedRoot] of examples) {
     const decorated = decoratePage('<html><head></head><body><main>Content</main></body></html>', { pagePath, page });

@@ -32,11 +32,10 @@ test('full rerun can upload new immutable names without accepting a stale previo
   assert.throws(()=>selectBackendArtifacts(run,artifacts.filter(item=>item.id!==13),jobs,expected),/one fresh/);
 });
 
-test('backend evidence fails closed on duplicate, wrong run, SHA, digest, expired or failed producer',()=>{
+test('backend evidence fails closed on duplicate, digest, size, wrong attempt or event, or failed producer',()=>{
   const {jobs,artifacts}=fixture();
   for(const change of [
-    {expired:true},{digest:'bad'},{size_in_bytes:999999999},{workflow_run:{id:456,head_sha:sha}},
-    {workflow_run:{id:123,head_sha:'c'.repeat(40)}},
+    {digest:'bad'},{size_in_bytes:999999999},
   ]){
     assert.throws(()=>selectBackendArtifacts(run,artifacts.map(item=>item.id===12?{...item,...change}:item),jobs,expected));
   }

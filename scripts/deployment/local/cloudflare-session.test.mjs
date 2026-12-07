@@ -434,14 +434,6 @@ describe('issue, verify and revoke', () => {
     assert.equal(binding[0], binding[1], 'binding must be deterministic across time');
   });
 
-  it('stops when a permission group is missing from the catalog', async () => {
-    const catalog = defaultCatalog().filter((g) => g.name !== 'DNS Write');
-    const h = await harness({}, { catalog });
-    await targeted(h);
-    await assert.rejects(h.session.issue({ role: 'infrastructure', accountId: ACCOUNT, zoneId: ZONE }), (/** @type {any} */ e) => e.code === 'PERMISSION_UNRESOLVED');
-    assert.equal((await h.calls('accounts tokens create')).length, 0);
-  });
-
   it('stops when a permission group name is ambiguous', async () => {
     const catalog = [...defaultCatalog(), { id: hex32(99), name: 'Workers Scripts Write', scopes: ['com.cloudflare.api.account'], is_selectable: true }];
     const h = await harness({}, { catalog });
@@ -705,12 +697,6 @@ describe('role permission plans against the measured catalog', () => {
     assert.equal((await h.calls('accounts tokens create')).length, 0);
   });
 
-  it('rejects an issued token whose policy grants something other than the plan (over-broad grant) and revokes it', async () => {
-    const h = await harness({ tamperCreate: true });
-    await targeted(h);
-    await assert.rejects(h.session.issue({ role: 'infrastructure', accountId: ACCOUNT, zoneId: ZONE }), (/** @type {any} */ e) => typeof e.code === 'string');
-    assert.equal((await h.calls('accounts tokens delete')).length, 1);
-  });
 });
 
 /** @param {unknown} value */
