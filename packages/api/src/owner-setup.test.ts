@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createOwnerSetupApp } from './owner-setup.js';
+import { createOwnerSetupApp, readOwnerSetupConfig } from './owner-setup.js';
 
 const origin = 'https://codexia.example.test';
 const settings = {
@@ -99,4 +99,36 @@ test('setup endpoints require TLS through the configured origin and reject query
   });
   assert.equal(query.statusCode, 400);
   assert.deepEqual(query.json(), { code: 'SETUP_REQUEST_INVALID' });
+});
+
+test('setup construction rejects each identity, client and origin binding violation', () => {
+  const message = 'Setup requires the production origin, no existing owner, and distinct preapproved iOS and introspection clients';
+  const rejects = (overrides: Record<string, unknown>) =>
+    assert.throws(() => createOwnerSetupApp({ ...settings, ...overrides } as never), { message }, JSON.stringify(overrides));
+  createOwnerSetupApp(settings).close();
+  createOwnerSetupApp({ ...settings, apiAudience: `${origin}/api`, passkeyRpId: 'codexia.example.test' }).close();
+  rejects({ ownerClientIds: [] });
+  rejects({ ownerClientIds: ['a', 'b'] });
+  rejects({ oauthIntrospectionClientId: 'fixture-ios' });
+  rejects({ oauthIntrospectionClientSecret: 'short' });
+  rejects({ ownerSubject: 'owner' });
+  rejects({ passkeyBootstrap: {} });
+  rejects({ oidcIssuer: 'https://issuer.example.test' });
+  rejects({ mcpClientIds: ['mcp'] });
+  rejects({ apiAudience: 'https://other.example.test/api' });
+  rejects({ passkeyRpId: 'other.example.test' });
+});
+
+test('setup publication peers must be distinct IPv4 addresses', () => {
+  const name = 'CODEXIA_OWNER_SETUP_PUBLICATION_PEERS';
+  const original = process.env[name];
+  try {
+    for (const value of ['10.0.0.1,10.0.0.1', '::1', 'host.example.test', '10.0.0.1,']) {
+      process.env[name] = value;
+      assert.throws(() => readOwnerSetupConfig(), { message: 'Setup requires distinct IPv4 publication proxy peers' }, value);
+    }
+  } finally {
+    if (original === undefined) delete process.env[name];
+    else process.env[name] = original;
+  }
 });
