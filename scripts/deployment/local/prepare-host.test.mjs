@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -103,23 +103,53 @@ describe('supply-chain verification before unpacking', () => {
     assert.equal(fs.existsSync(`${destination}.partial`), false);
   });
 
-  test('a stale fixed-name .partial residue or a failed unpack does not block the retry, and nothing half-installed is published', () => {
+  test('a stale fixed-name .partial is preserved (never deleted) and a failed unpack does not block the retry or leave staging behind', () => {
     const { work, tarball, sha } = archive();
     const destination = path.join(work, 'out/tool-1');
     fs.mkdirSync(`${destination}.partial`, { recursive: true });
-    fs.writeFileSync(`${destination}.partial/leftover`, 'x');
+    fs.writeFileSync(`${destination}.partial/operator-data`, 'keep');
     const corrupt = path.join(work, 'corrupt.tar.gz');
     fs.writeFileSync(corrupt, 'not a tar archive');
     const corruptSha = createHash('sha256').update(fs.readFileSync(corrupt)).digest('hex');
     const failed = bash(`install_pinned_archive tool ${JSON.stringify('file://' + corrupt)} ${corruptSha} ${JSON.stringify(destination)} 1`);
     assert.notEqual(failed.status, 0);
     assert.equal(fs.existsSync(destination), false);
-    assert.deepEqual(fs.readdirSync(path.dirname(destination)).filter((entry) => entry.startsWith('tool-1')), []);
-    fs.mkdirSync(`${destination}.partial`);
+    const preserved = fs.readdirSync(path.dirname(destination)).filter((entry) => entry.startsWith('tool-1.partial.preserved.'));
+    assert.equal(preserved.length, 1);
+    assert.equal(fs.readFileSync(path.join(path.dirname(destination), preserved[0], 'operator-data'), 'utf8'), 'keep');
+    assert.deepEqual(fs.readdirSync(path.dirname(destination)).filter((entry) => entry !== preserved[0]), []);
     const retried = bash(`install_pinned_archive tool ${JSON.stringify('file://' + tarball)} ${sha} ${JSON.stringify(destination)} 1`);
     assert.equal(retried.status, 0, retried.stderr);
     assert.ok(fs.statSync(path.join(destination, 'bin/tool')).isFile());
-    assert.deepEqual(fs.readdirSync(path.dirname(destination)), ['tool-1']);
+    assert.deepEqual(fs.readdirSync(path.dirname(destination)).sort(), [preserved[0], 'tool-1'].sort());
+  });
+
+  test('SIGTERM during unpacking exits 143, publishes nothing, removes the staging directory, and the rerun succeeds', async () => {
+    const { work, tarball, sha } = archive();
+    const destination = path.join(work, 'out/tool-1');
+    const started = path.join(work, 'tar-started');
+    // The shadowed tar signals that staging exists and then blocks, so the signal arrives mid-unpack deterministically.
+    const status = path.join(work, 'status');
+    // The whole process group is signalled, as a terminal or service manager does; the caller records the function's own status.
+    const child = spawn('bash', ['-c', `set -uo pipefail
+source ${JSON.stringify(script)}
+trap : TERM
+tar() { : > ${JSON.stringify(started)}; sleep 30 & wait $!; }
+install_pinned_archive tool ${JSON.stringify('file://' + tarball)} ${sha} ${JSON.stringify(destination)} 1 || echo $? > ${JSON.stringify(status)}`], { stdio: 'ignore', detached: true });
+    const exited = new Promise((resolve) => child.once('exit', resolve));
+    for (let waited = 0; !fs.existsSync(started); waited += 20) {
+      assert.ok(waited < 15_000, 'tar never started');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.equal(fs.readdirSync(path.dirname(destination)).filter((entry) => entry.startsWith('tool-1.partial.')).length, 1, 'staging exists while unpacking');
+    process.kill(-child.pid, 'SIGTERM');
+    await exited;
+    assert.equal(fs.readFileSync(status, 'utf8').trim(), '143');
+    assert.equal(fs.existsSync(destination), false);
+    assert.deepEqual(fs.readdirSync(path.dirname(destination)), []);
+    const retried = bash(`install_pinned_archive tool ${JSON.stringify('file://' + tarball)} ${sha} ${JSON.stringify(destination)} 1`);
+    assert.equal(retried.status, 0, retried.stderr);
+    assert.ok(fs.statSync(path.join(destination, 'bin/tool')).isFile());
   });
 
   test('an unavailable download is a failure, never a partial install', () => {
