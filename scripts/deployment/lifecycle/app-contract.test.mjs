@@ -456,7 +456,8 @@ test('runtime verification uses a separate proof stage and shares the production
   assert.equal(transactionCommand.failed_when, false);
   const safeFailure = transaction.find(task => task.name === 'Report only an allowlisted deployment transaction failure stage');
   assert.ok(safeFailure, 'transaction failure diagnostics must not expose command output');
-  assert.match(safeFailure['ansible.builtin.fail'].msg, /fresh database schema initialization/u);
+  assert.match(safeFailure['ansible.builtin.fail'].msg, /fresh database schema verification/u);
+  assert.match(safeFailure['ansible.builtin.fail'].msg, /Could not close publication or stop API/u);
   const fixture = parse(readFileSync(new URL('../../../deploy/ansible/deploy-lifecycle-fixture.yml', import.meta.url), 'utf8'));
   const fixtureMode = fixture.findIndex(task => task['ansible.builtin.set_fact']?.codexia_lifecycle_fixture === true);
   const fixtureTransaction = fixture.findIndex(task => task['ansible.builtin.include_tasks'] === 'deploy-transaction.yml');

@@ -471,20 +471,19 @@
          'unrecognized rollback snapshot (retained for the owner)' if 'Unrecognized rollback snapshot without a deployment journal' in (codexia_deploy_transaction.stderr | default('')) else
          'stale admission' if 'Stale deployment admission' in (codexia_deploy_transaction.stderr | default('')) else
          'Better Auth settings snapshot' if 'Better Auth settings snapshot is invalid' in (codexia_deploy_transaction.stderr | default('')) else
-         'Better Auth migration' if 'Better Auth migrations failed' in (codexia_deploy_transaction.stderr | default('')) else
          'Better Auth client registration verification' if 'Better Auth schema or registered clients failed verification' in (codexia_deploy_transaction.stderr | default('')) else
          'base runtime admission (PostgreSQL)' if 'Deployment base runtime requires a healthy rootless PostgreSQL Quadlet' in (codexia_deploy_transaction.stderr | default('')) else
          'base runtime admission (Cloudflare connector)' if 'Deployment requires the independent host Cloudflare connector' in (codexia_deploy_transaction.stderr | default('')) else
          'base runtime admission (database unit)' if 'Deployment base runtime requires the canonical generated PostgreSQL unit' in (codexia_deploy_transaction.stderr | default('')) else
          'product publication gate admission' if 'Publication gate state is not canonical' in (codexia_deploy_transaction.stderr | default('')) else
          'off-VM backup admission' if 'Off-VM backup admission failed; candidate was not applied' in (codexia_deploy_transaction.stderr | default('')) else
-         'approved schema maintenance' if 'Approved schema maintenance failed' in (codexia_deploy_transaction.stderr | default('')) or 'Schema maintenance was interrupted' in (codexia_deploy_transaction.stderr | default('')) else
+         'approved schema maintenance' if 'Approved schema maintenance failed' in (codexia_deploy_transaction.stderr | default('')) else
          'encrypted backup' if 'Encrypted backup failed; candidate was not applied' in (codexia_deploy_transaction.stderr | default('')) else
-         'fresh database schema initialization' if 'Fresh database initialization failed' in (codexia_deploy_transaction.stderr | default('')) or 'Fresh database schema verification failed' in (codexia_deploy_transaction.stderr | default('')) else
+         'fresh database schema verification' if 'Fresh database schema verification failed' in (codexia_deploy_transaction.stderr | default('')) else
          'candidate API startup' if 'Candidate API failed to start' in (codexia_deploy_transaction.stderr | default('')) else
          'candidate API readiness' if 'Candidate API readiness failed' in (codexia_deploy_transaction.stderr | default('')) else
          'candidate image identity verification' if 'Candidate API image identity did not match' in (codexia_deploy_transaction.stderr | default('')) else
-         'product publication gate' if 'Product publication gate' in (codexia_deploy_transaction.stderr | default('')) else
+         'publication close or API stop' if 'Could not close publication or stop API' in (codexia_deploy_transaction.stderr | default('')) else
          'deployment record commit' if 'Could not commit the successful deployment record' in (codexia_deploy_transaction.stderr | default('')) else
          'an unclassified transaction command' }}
       (cause: {{ 'PostgreSQL authentication' if 'password authentication failed' in (codexia_deploy_transaction.stderr | default('')) else
