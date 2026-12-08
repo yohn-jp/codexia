@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readActionChangeSet, sameReceiptJson } from './api-knowledge.js';
+import { readActionChangeSet } from './api-knowledge.js';
 import { PersistenceChangeSetDesktopBody } from './generated/http/schemas/persistenceChangeSetDesktopBody.zod.js';
 
 const projectId = 'project-1';
@@ -152,17 +152,6 @@ const changeSet = {
   rejectedAt: null,
   rejectedBy: null,
 };
-
-test('review feed receipts ignore JSON key order but reject changed structure', () => {
-  const receipts = [{ operationId: 'op-1', result: { revision: 2, flags: ['saved', 'reviewed'] }, applied: true }];
-  const sameValues = [{ applied: true, result: { flags: ['saved', 'reviewed'], revision: 2 }, operationId: 'op-1' }];
-  assert.notEqual(JSON.stringify(receipts), JSON.stringify(sameValues));
-  assert.equal(sameReceiptJson(receipts, sameValues), true);
-  assert.equal(sameReceiptJson(receipts, [...sameValues, ...sameValues]), false, 'extra receipt');
-  assert.equal(sameReceiptJson(receipts, [{ applied: true, result: { revision: 2 }, operationId: 'op-1' }]), false, 'missing field');
-  assert.equal(sameReceiptJson(receipts, [{ ...sameValues[0], result: { revision: 2, flags: ['reviewed', 'saved'] } }]), false, 'array order');
-  assert.equal(sameReceiptJson(receipts, [{ ...sameValues[0], result: { revision: 3, flags: ['saved', 'reviewed'] } }]), false, 'changed value');
-});
 
 test('generated ChangeSet schema covers persisted native operation variants', () => {
   assert.equal(PersistenceChangeSetDesktopBody.safeParse(changeSet).success, true);

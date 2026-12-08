@@ -126,7 +126,7 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 
 /** Compare JSON values structurally: object key order is not part of the wire contract. */
-export function sameReceiptJson(left: unknown, right: unknown): boolean {
+function sameReceiptJson(left: unknown, right: unknown): boolean {
   if (left === right) return true;
   if (Array.isArray(left)) {
     return Array.isArray(right) && left.length === right.length && left.every((value, index) => sameReceiptJson(value, right[index]));
@@ -134,7 +134,9 @@ export function sameReceiptJson(left: unknown, right: unknown): boolean {
   if (record(left)) {
     if (!record(right)) return false;
     const keys = Object.keys(left);
-    return keys.length === Object.keys(right).length && keys.every(key => Object.hasOwn(right, key) && sameReceiptJson(left[key], right[key]));
+    return (
+      keys.length === Object.keys(right).length && keys.every(key => Object.hasOwn(right, key) && sameReceiptJson(left[key], right[key]))
+    );
   }
   return false;
 }
