@@ -77,11 +77,11 @@ const dbBaseRuntime = await read('deploy/ansible/base-runtime.yml');
 assert.ok(dbBaseRuntime.includes(`'Image=${databaseImage}'`),
   'the base runtime must admit the same PostgreSQL image as the canonical Quadlet');
 const dbVerifier = await read('deploy/ansible/verify-base-db-container.yml');
-const acceptedDbImages = [...dbVerifier.matchAll(/^\\s*'(docker\\.io\\/library\\/postgres(?::17-bookworm)?@sha256:[0-9a-f]{64})',?$/gmu)]
+const acceptedDbImages = [...dbVerifier.matchAll(/^\s*'(docker\.io\/library\/postgres(?::17-bookworm)?@sha256:[0-9a-f]{64})',?$/gmu)]
   .map(match => match[1]);
 assert.deepEqual(acceptedDbImages, [databaseImage, databaseImage.replace(':17-bookworm@', '@')],
   'database container verification must accept only canonical tagged/untagged image identities');
-const backupPostgresImage = /^readonly PG_IMAGE='([^'\\r\\n]+)'$/mu.exec(await read('deploy/backup/backup.sh'))?.[1];
+const backupPostgresImage = /^readonly PG_IMAGE='([^'\r\n]+)'$/mu.exec(await read('deploy/backup/backup.sh'))?.[1];
 assert.equal(backupPostgresImage, databaseImage,
   'offline backup and isolated restore must use the same pinned PostgreSQL image as production');
 const backendSmoke = await read('scripts/verification/runtime/backend-image.sh');
