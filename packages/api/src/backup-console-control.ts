@@ -256,10 +256,19 @@ export class BackupConsoleControl {
           verifiedAt: transfer.verifiedAt,
         };
       } catch (error) {
-        // Before invoking upload there can be no remote transfer outcome to reconcile.
-        const s3Failure = error instanceof S3TransferFailure
-          ? error
-          : new S3TransferFailure(transferAttempted ? 'transfer_failed' : 'credentials_unavailable', transferAttempted);
+        // A retry of an UNKNOWN run can already have an unresolved remote outcome.
+        // Credential failure is definitive only before the first transfer.
+        if (run.state === 'UNKNOWN' && !transferAttempted) {
+          await client.query(
+            "UPDATE codexia_backup.runs SET phase = 'recovery_required', observed_at = clock_timestamp() WHERE id = $1 AND state = 'UNKNOWN'",
+            [runId],
+          );
+          throw new RetryableControlError(run.reason_code ?? 'transfer_failed');
+        }
+        const s3Failure =
+          error instanceof S3TransferFailure
+            ? error
+            : new S3TransferFailure(transferAttempted ? 'transfer_failed' : 'credentials_unavailable', transferAttempted);
         const secondaryMount = revision.destination.offVmPolicy === 'secondary' ? this.options.independentMount : undefined;
         const independentVerified = secondaryMount && (await this.verifyIndependentArtifact(secondaryMount, artifactDirectory, sumsSha));
         if (!independentVerified) {
@@ -555,7 +564,6 @@ export class BackupConsoleControl {
         return openBackupCredential(pem, record.envelope, backupCredentialBinding(destination));
       } catch {
         // An unreadable or invalid key does not block a later matching key.
-        continue;
       }
     }
     return null;

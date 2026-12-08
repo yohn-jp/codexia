@@ -390,10 +390,10 @@ raise SystemExit(75)
   const invalidKeyRun = randomUUID();
   await control.deployStart(invalidKeyRun, sourceSha, sourceDigest, candidateSha, candidateDigest);
   await writeFile(privateKey, 'not a private key');
-  await assert.rejects(control.finish(invalidKeyRun, restoreDirectory, manifestSha, 'deploy'), /S3 backup failed/u);
-  const invalidKeyState = await workerPool.query(
-    'SELECT state, phase, reason_code FROM codexia_backup.runs WHERE id = $1', [invalidKeyRun],
-  );
+  await assert.rejects(control.finish(invalidKeyRun, restoreDirectory, manifestSha, 'deploy'), /Required S3 ciphertext readback failed/u);
+  const invalidKeyState = await workerPool.query('SELECT state, phase, reason_code FROM codexia_backup.runs WHERE id = $1', [
+    invalidKeyRun,
+  ]);
   assert.deepEqual(invalidKeyState.rows[0], { state: 'FAILED', phase: 'failed', reason_code: 'credentials_unavailable' });
   await writeFile(privateKey, rotated.privateKey);
   await admin.query('DELETE FROM codexia_backup.runs WHERE id = $1', [invalidKeyRun]);

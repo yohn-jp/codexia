@@ -262,11 +262,12 @@ export function registerBackupConsole(
       };
       if (!allowedBackupDestination(destination, configuration().policy)) return reject(422, 'BACKUP_DESTINATION_NOT_ALLOWED');
       const hasCredential = accessKeyId !== undefined || secretAccessKey !== undefined || sessionToken !== undefined;
+      if (hasCredential && (fields.credentialMode !== 'sealed-access-key' || !accessKeyId || !secretAccessKey)) return invalid();
       // Credential registration, replacement and mode changes require a fresh owner proof.
       // Inspect only the redacted mode; saveDraft still rechecks If-Match under its DB lock.
       const current = await store().config();
       const previousMode = current.draft?.credentialMode ?? current.active?.credentialMode;
-      if (hasCredential || (previousMode !== undefined && previousMode !== fields.credentialMode)) {
+      if (hasCredential || previousMode !== fields.credentialMode) {
         const freshOwner = await auth.checkOwnerSession(auth.toHeaders(request.raw.headers), { write: true, fresh: true });
         if (freshOwner.status !== 200) reject(freshOwner.status, 'BACKUP_OWNER_SESSION_REQUIRED');
       }
