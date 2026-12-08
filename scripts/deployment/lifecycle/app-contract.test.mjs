@@ -306,6 +306,93 @@ test('lifecycle readiness uses real conditions without time-based sleep loops', 
   assert.doesNotMatch(db, /^Tmpfs=\/var\/run\/postgresql:/mu);
 });
 
+test('off-VM receipt wait outlasts the transfer limit and orphan rollback copies are never cleared unproven', () => {
+  const lifecycle = readFileSync(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url), 'utf8');
+  const control = readFileSync(new URL('../../../packages/api/src/backup-console-control.ts', import.meta.url), 'utf8');
+  const inner = Number(control.match(/timeout: (\d+) \* 60_000/u)?.[1]);
+  const outer = Number(lifecycle.match(/OFF_VM_RECEIPT_TIMEOUT_MS = \((\d+) \+ (\d+)\) \* 60_000/u)?.slice(1).reduce((a, b) => a * 1 + b * 1));
+  assert.ok(inner >= 60 && outer > inner, 'the outer receipt wait must exceed the inner transfer kill limit');
+  assert.match(lifecycle, /'deploy-finish'[^\n]*\n[^\n]*timeout:OFF_VM_RECEIPT_TIMEOUT_MS/u);
+});
+
+test('orphan rollback copies are cleared only when proven and otherwise retained, which the next deploy can then reuse', async () => {
+  const { createHash } = await import('node:crypto');
+  const { mkdirSync, writeFileSync, existsSync } = await import('node:fs');
+  const lifecycleUrl = new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url).href;
+  const imageOf = n => `ghcr.io/yohn-jp/codexia-backend@sha256:${String(n).repeat(64)}`;
+  const quadletOf = (image, digest) => `[Container]\nImage=${image}\nEnvironment=CODEXIA_AUTH_MODE=better-auth\n` +
+    `Environment=CODEXIA_AUTH_SETTINGS_SHA256=${digest}\nEnvironmentFile=__HOME__/.config/codexia-auth/runtime-${digest}.env\n`;
+  const target = { repository: 'yohn-jp/codexia', repositoryId: 1, ownerId: 2 };
+  const run = async (arrange, verifiedPrevious = '') => {
+    const home = await mkdtemp(join(tmpdir(), 'codexia-orphan-'));
+    try {
+      const state = join(home, 'state'); const quadlet = join(home, 'quadlet'); const auth = join(home, '.config/codexia-auth');
+      for (const dir of [state, quadlet, auth]) mkdirSync(dir, { recursive: true, mode: 0o700 });
+      const settings = text => {
+        const digest = createHash('sha256').update(text).digest('hex');
+        writeFileSync(join(auth, `runtime-${digest}.env`), text, { mode: 0o600 });
+        return digest;
+      };
+      arrange({ state, quadlet, settings, write: (file, text) => writeFileSync(file, text.replaceAll('__HOME__', home), { mode: 0o600 }) });
+      const result = spawnSync(process.execPath, ['--input-type=module', '-e',
+        `const { clearOrphanRollbackCopies } = await import(${JSON.stringify(lifecycleUrl)}); console.log(JSON.stringify(clearOrphanRollbackCopies(process.env.VERIFIED_PREVIOUS || undefined)));`], {
+        encoding: 'utf8',
+        env: { PATH: process.env.PATH, HOME: home, VERIFIED_PREVIOUS: verifiedPrevious, CODEXIA_PUSH_STATE_DIR: state, CODEXIA_PUSH_QUADLET_DIR: quadlet,
+          CODEXIA_TARGET_REPOSITORY: target.repository, CODEXIA_TARGET_REPOSITORY_ID: '1', CODEXIA_TARGET_OWNER_ID: '2' },
+      });
+      return { result, left: ['rollback-api.container', 'rollback-release.json'].filter(name => existsSync(join(state, name))) };
+    } finally { await rm(home, { recursive: true, force: true }); }
+  };
+  const committed = ({ state, quadlet, settings, write }, { copyDigest, previous = imageOf(1) }) => {
+    const liveDigest = settings('live auth settings');
+    write(join(quadlet, 'codexia-api.container'), quadletOf(imageOf(2), liveDigest));
+    write(join(state, 'deployed-release.json'), JSON.stringify({ image: imageOf(2), previousImage: previous, ...target,
+      authMode: 'better-auth', authSettingsSha256: liveDigest }));
+    write(join(state, 'rollback-api.container'), quadletOf(imageOf(1), copyDigest(settings)));
+    write(join(state, 'rollback-release.json'), JSON.stringify({ image: imageOf(1), ...target, authMode: 'better-auth',
+      authSettingsSha256: copyDigest(settings) }));
+  };
+  // Proven: a truncated prefix of the live Quadlet.
+  let seen = await run(({ state, quadlet, settings, write }) => {
+    const digest = settings('live auth settings');
+    const live = quadletOf(imageOf(2), digest);
+    write(join(quadlet, 'codexia-api.container'), live);
+    write(join(state, 'rollback-api.container'), live.slice(0, 40));
+  });
+  assert.equal(seen.result.status, 0, seen.result.stderr);
+  assert.deepEqual(seen.left, []);
+  // Proven: the committed release's prior Quadlet and record, still agreeing with their retained Auth settings.
+  // The previous image is supplied only after locked admission verified the current release, identity and settings.
+  seen = await run(arranged => committed(arranged, { copyDigest: settings => settings('prior auth settings') }), imageOf(1));
+  assert.equal(seen.result.status, 0, seen.result.stderr);
+  assert.deepEqual(seen.left, []);
+  // Counterexample: the same consistent copies without a verified current release are never cleared on the record's word.
+  seen = await run(arranged => committed(arranged, { copyDigest: settings => settings('prior auth settings') }));
+  assert.notEqual(seen.result.status, 0);
+  assert.deepEqual(seen.left, ['rollback-api.container', 'rollback-release.json']);
+  // Counterexample: same previous image but the copy's Auth settings are not retained, so it cannot be proven.
+  seen = await run(arranged => committed(arranged, { copyDigest: () => 'f'.repeat(64) }), imageOf(1));
+  assert.notEqual(seen.result.status, 0);
+  assert.match(seen.result.stderr, /Unrecognized rollback snapshot without a deployment journal/u);
+  assert.deepEqual(seen.left, ['rollback-api.container', 'rollback-release.json'], 'unproven evidence is preserved');
+  // Counterexample: a different image than the committed record's previous image.
+  seen = await run(arranged => committed(arranged, { copyDigest: settings => settings('prior auth settings'), previous: imageOf(3) }), imageOf(3));
+  assert.notEqual(seen.result.status, 0);
+  assert.deepEqual(seen.left, ['rollback-api.container', 'rollback-release.json']);
+  // No orphan: nothing to clear.
+  seen = await run(() => {});
+  assert.equal(seen.result.status, 0, seen.result.stderr);
+  assert.equal(seen.result.stdout.trim(), '[]');
+});
+
+test('the unrecognized rollback snapshot diagnostic is a classified deployment failure stage', () => {
+  const transaction = readFileSync(new URL('../../../deploy/ansible/deploy-transaction.yml', import.meta.url), 'utf8');
+  const lifecycle = readFileSync(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url), 'utf8');
+  const message = lifecycle.match(/Error\('(Unrecognized rollback snapshot without a deployment journal)'\)/u)?.[1];
+  assert.ok(message);
+  assert.ok(transaction.includes(`'${message}' in (codexia_deploy_transaction.stderr`), 'classified before the unclassified fallback');
+});
+
 test('every selected lifecycle source also selects an exact-source backend artifact', () => {
   const consumerPaths = workflow.on.pull_request.paths;
   const producerPaths = backendWorkflow.on.pull_request.paths;

@@ -57,6 +57,9 @@ function snapshot(file, copy) {
   fs.chmodSync(copy, record.mode & 0o777);
 }
 function install(file, destination) { requireState(regular(file, false), 'Missing regular deployment snapshot'); fs.copyFileSync(file, destination); fs.chmodSync(destination, 0o600); }
+// deploy-finish owns the off-VM transfer, whose inner SIGKILL limit is 60 minutes (backup-console-control.ts);
+// the outer limit adds time for that kill and for the control to record the failure before the candidate is refused.
+const OFF_VM_RECEIPT_TIMEOUT_MS = (60 + 5) * 60_000;
 function remove(...files) { for (const file of files) fs.rmSync(file, { force: true }); }
 function durableWrite(file, data, exclusive = true) {
   const fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_CREAT | (exclusive ? fs.constants.O_EXCL : fs.constants.O_TRUNC), 0o600);
@@ -539,6 +542,52 @@ async function restorePrevious(s) {
   return !failed;
 }
 /**
+ * Without a journal no transaction is recoverable. An interruption between snapshot and intent creation, or during
+ * journal cleanup after commit, leaves rollback copies behind. Under the host lock only copies proven to be ours are
+ * cleared: a (possibly truncated) prefix of the live source, or the prior record of the committed release whose Quadlet
+ * and release record still agree with each other, with the previous image and with their retained Auth settings. Any
+ * other content, including a copy that cannot be proven, is an unknown state and stays for the owner.
+ */
+export function clearOrphanRollbackCopies(verifiedPreviousImage) {
+  const unitCopy = path.join(state, 'rollback-api.container');
+  const releaseCopy = path.join(state, 'rollback-release.json');
+  // The previous image comes only from a current release that locked admission already verified against the running
+  // Quadlet, identity and settings (priorRelease); this function never reads an unverified release record.
+  const previousImage = verifiedPreviousImage;
+  const refuse = () => { throw Error('Unrecognized rollback snapshot without a deployment journal'); };
+  for (const file of [unitCopy, releaseCopy]) if (exists(file) && !regular(file, false)) refuse();
+  // Each file is read once and compared from those bytes, so nothing is checked and then re-read.
+  const prefixOfLive = (file, live) => {
+    try {
+      const copy = fs.readFileSync(file);
+      return fs.readFileSync(live).subarray(0, copy.length).equals(copy);
+    } catch { return false; }
+  };
+  // The prior release as it was committed: both copies agree (reviewedRelease) and are the recorded previous image.
+  // Cleanup removes the Quadlet copy first, so a lone release copy is checked on the same Auth and owner facts.
+  const priorProven = () => {
+    if (previousImage === undefined) return false;
+    try {
+      if (exists(unitCopy) && exists(releaseCopy)) return reviewedRelease(unitCopy, releaseCopy, 'pending').image === previousImage;
+      if (exists(releaseCopy)) {
+        const record = json(releaseCopy);
+        const binding = ['repository', 'repositoryId', 'ownerId'].some(key => Object.hasOwn(record, key));
+        const envFile = path.join(HOME, '.config/codexia-auth', 'runtime-' + record.authSettingsSha256 + '.env');
+        return record.image === previousImage && record.authMode === 'better-auth' && hash64.test(record.authSettingsSha256) &&
+          (!binding || matchTarget(record)) && regular(envFile) && sha(fs.readFileSync(envFile)) === record.authSettingsSha256;
+      }
+    } catch { /* an unverifiable copy is not proven */ }
+    return false;
+  };
+  const present = [unitCopy, releaseCopy].filter(exists);
+  if (!present.length) return [];
+  const proven = priorProven() || (present.every((file, i) => prefixOfLive(file, file === unitCopy ? active : release)));
+  if (!proven) refuse();
+  remove(...present);
+  fsyncDirectory(state);
+  return present.map(file => path.basename(file));
+}
+/**
  * Resumption of a held schema change. The retained journal, the certified prior release, the database identity (release
  * receipt of the prior or of the target image) and the verified pre-change backup run must all agree with the exact change
  * the operator just approved; otherwise nothing is adopted and only an explicit restore remains.
@@ -654,6 +703,9 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     requireState((await runAuth(cfg, '/app/node_modules/@codexia/api/dist/verify-auth-clients.js')).ok,
       'Better Auth schema or registered clients failed verification before service changes');
   }
+  // Only now, with the current release, running identity and Auth settings verified under the host lock, can a leftover
+  // rollback copy be classified against the recorded previous image. A held resumption keeps its own retained snapshots.
+  if (!held) clearOrphanRollbackCopies(hadUnit && releasePresent ? json(release).previousImage : undefined);
   requireState(regular(cfg.candidateUnit), 'Staged candidate Quadlet is not protected');
   const unchanged = hadUnit && currentImage === cfg.image &&
     fs.readFileSync(active).equals(fs.readFileSync(cfg.candidateUnit));
@@ -764,7 +816,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     const fields = artifact.stdout.split(/\r?\n/u);
     if (fields.length < 2 ||
       !(await command(backupControl,['deploy-finish',s.backupPendingId,fields[0],fields[1]],
-        {inheritLock:true})).ok) return fail('Off-VM backup admission failed; candidate was not applied');
+        {inheritLock:true, timeout:OFF_VM_RECEIPT_TIMEOUT_MS})).ok) return fail('Off-VM backup admission failed; candidate was not applied');
   }
   checkpoint('backup');
   if (cfg.schemaChange) {
