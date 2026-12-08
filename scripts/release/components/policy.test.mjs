@@ -69,6 +69,23 @@ test('main release verification permits only a skipped supplemental Full-model O
   assert.throws(() => assertVerificationLeafJobs([...jobs.filter(job => job.name !== 'certification'), { name: 'full-model-oci', status: 'completed', conclusion: 'skipped' }]), /Unexpected release verification job/);
 });
 
+test('main release permits historical absence or a skipped Repowise coverage job, never a passed or failed one', () => {
+  const jobs = REQUIRED_VERIFICATION_JOBS.map(name => ({ name, status: 'completed', conclusion: 'success' }));
+  const optional = { name: 'repowise-coverage', status: 'completed', conclusion: 'skipped' };
+  assert.doesNotThrow(() => assertVerificationJobs(jobs));
+  assert.doesNotThrow(() => assertVerificationJobs([...jobs, optional]));
+  for (const coverage of [
+    { ...optional, conclusion: 'success' },
+    { ...optional, conclusion: 'failure' },
+    { ...optional, conclusion: 'cancelled' },
+    { ...optional, status: 'in_progress', conclusion: null },
+  ]) assert.throws(() => assertVerificationJobs([...jobs, coverage]), /must be skipped/);
+  assert.throws(() => assertVerificationJobs([...jobs, optional, optional]), /Duplicate release verification job/);
+  assert.throws(() => assertVerificationJobs([
+    ...jobs.filter(job => job.name !== 'certification'), optional,
+  ]), /exact required job set/);
+});
+
 test('OCI publication refuses existing image tags and fails closed on registry uncertainty', async () => {
   const { assertImageTagAbsent } = await import('./policy.mjs');
   for (const code of ['MANIFEST_UNKNOWN', 'NAME_UNKNOWN']) {
@@ -111,6 +128,12 @@ test('compact main release requires positive reuse certification and the exact s
     ] },
   ];
   assert.doesNotThrow(() => assertVerificationJobs(jobs));
+  const coverage = { name: 'repowise-coverage', status: 'completed', conclusion: 'skipped' };
+  assert.doesNotThrow(() => assertVerificationJobs([...jobs, coverage]));
+  for (const outcome of ['success', 'failure', 'cancelled']) {
+    assert.throws(() => assertVerificationJobs([...jobs, { ...coverage, conclusion: outcome }]), /must be skipped/);
+  }
+  assert.throws(() => assertVerificationJobs([...jobs, coverage, coverage]), /Duplicate release verification job/);
   assert.throws(() => assertVerificationJobs(jobs.slice(1)));
   assert.throws(() => assertVerificationJobs(jobs.filter(job => job.name !== 'full-model-oci')));
   assert.throws(() => assertVerificationJobs(jobs.map(job => job.name === 'plan' ? { ...job, conclusion: 'skipped' } : job)));
@@ -131,6 +154,7 @@ test('compact release reader retains the historical matrix-placeholder inventory
     ] },
   ];
   assert.doesNotThrow(() => assertVerificationJobs(jobs));
+  assert.doesNotThrow(() => assertVerificationJobs([...jobs, { name: 'repowise-coverage', status: 'completed', conclusion: 'skipped' }]));
   const mixed = jobs.map(job => job.name === 'build-${{ matrix.profile }}'
     ? { ...job, name: 'profile-core' } : job);
   assert.throws(() => assertVerificationJobs(mixed));
