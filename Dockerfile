@@ -38,7 +38,7 @@ ENV NODE_ENV=production \
     HOME=/data \
     TMPDIR=/tmp
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates git tini \
+ && apt-get install -y --no-install-recommends ca-certificates tini \
  && rm -rf /var/lib/apt/lists/* \
  && mkdir -p /data \
  && chown node:node /data
