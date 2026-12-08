@@ -119,7 +119,7 @@ const connectorPin = () => {
   return { version, sha256: binarySha, unitSha256: sha(fs.readFileSync(path.join(repositoryRoot, 'deploy/systemd/codexia-cloudflared.service'))) };
 };
 const PROBE_PURPOSES = ['probe'];
-const PROTOCOL_POLICY = 'cloudflare_zero_trust_access_policy.public_protocol';
+const PROTOCOL_POLICY = 'cloudflare_zero_trust_access_policy.public_protocol[0]';
 const protocolPaths = () => Object.values(JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'deploy/cloudflare/public-protocol-paths.json'), 'utf8'))).map(item => item.path).sort();
 /**
  * Whether the approved public-protocol transition has happened, from the real resources: the dedicated Bypass policy and
