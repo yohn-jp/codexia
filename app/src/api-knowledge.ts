@@ -125,6 +125,20 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** Compare JSON values structurally: object key order is not part of the wire contract. */
+export function sameReceiptJson(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (Array.isArray(left)) {
+    return Array.isArray(right) && left.length === right.length && left.every((value, index) => sameReceiptJson(value, right[index]));
+  }
+  if (record(left)) {
+    if (!record(right)) return false;
+    const keys = Object.keys(left);
+    return keys.length === Object.keys(right).length && keys.every(key => Object.hasOwn(right, key) && sameReceiptJson(left[key], right[key]));
+  }
+  return false;
+}
+
 function options(signal?: AbortSignal): { signal?: AbortSignal } {
   return signal ? { signal } : {};
 }
@@ -189,7 +203,7 @@ export const knowledgeApi = {
         item.status.proposal.id !== item.id ||
         item.status.proposal.snapshot.projectId !== item.projectId ||
         item.status.state !== item.state ||
-        JSON.stringify(item.receipts) !== JSON.stringify(item.status.applications)
+        !sameReceiptJson(item.receipts, item.status.applications)
       ) {
         return invalidResponse();
       }
