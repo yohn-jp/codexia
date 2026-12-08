@@ -1,25 +1,30 @@
-import { extractCompoundNouns, isEligibleTerm, suggestTermVariants, splitIntoSentences, splitIntoSentenceOffsets } from "@codexia/module-nlp";
-import { isDialogue } from "./dialogueDetection.js";
-import { extractEnding, normalizeEnding } from "./sentenceEnding.js";
+import {
+  extractCompoundNouns,
+  isEligibleTerm,
+  splitIntoSentenceOffsets,
+  splitIntoSentences,
+  suggestTermVariants,
+} from '@codexia/module-nlp';
+import { isDialogue } from './dialogueDetection.js';
+import { extractEnding, normalizeEnding } from './sentenceEnding.js';
 
-export { DIALOGUE_RE, isDialogue } from "./dialogueDetection.js";
-export type { SentenceOffset } from "@codexia/module-nlp";
-export { splitIntoSentenceOffsets, splitIntoSentences } from "@codexia/module-nlp";
+export type { SentenceOffset } from '@codexia/module-nlp';
+export { splitIntoSentenceOffsets, splitIntoSentences } from '@codexia/module-nlp';
+export { DIALOGUE_RE, isDialogue } from './dialogueDetection.js';
 
-import { evaluateLintRules } from "./linter/rulesEvaluator.js";
-import type { LintRule, LintWarning } from "./linter/types.js";
-import { DEFAULT_LINT_RULES } from "./linter/types.js";
-import type { HabitualPhraseWarning } from "./mining/index.js";
-import { mineContextualHabitualPhrases } from "./mining/index.js";
-import type { MorphologyAnalysis } from "@codexia/module-nlp";
-import { detectToneDeviation } from "./tone/deviationDetector.js";
-import type { ToneDeviationWarning, ToneLexiconConfig } from "./tone/types.js";
-import { DEFAULT_TONE_LEXICON } from "./tone/types.js";
-import type { FrequentPhrase } from "./phraseMining.js";
-import { mineFrequentPhrases } from "./phraseMining.js";
-import type { SentimentArc } from "./sentimentArc.js";
-import { computeSentimentArc } from "./sentimentArc.js";
-import type { TermVariantSuggestion } from "@codexia/module-nlp";
+import type { MorphologyAnalysis, TermVariantSuggestion } from '@codexia/module-nlp';
+import { evaluateLintRules } from './linter/rulesEvaluator.js';
+import type { LintRule, LintWarning } from './linter/types.js';
+import { DEFAULT_LINT_RULES } from './linter/types.js';
+import type { HabitualPhraseWarning } from './mining/index.js';
+import { mineContextualHabitualPhrases } from './mining/index.js';
+import type { FrequentPhrase } from './phraseMining.js';
+import { mineFrequentPhrases } from './phraseMining.js';
+import type { SentimentArc } from './sentimentArc.js';
+import { computeSentimentArc } from './sentimentArc.js';
+import { detectToneDeviation } from './tone/deviationDetector.js';
+import type { ToneDeviationWarning, ToneLexiconConfig } from './tone/types.js';
+import { DEFAULT_TONE_LEXICON } from './tone/types.js';
 
 export interface TextAnalysisResult {
   charCount: number;
@@ -62,12 +67,7 @@ const MIN_OCCURRENCE = 2;
 /** 文末表現の連続をこの回数以上で検知する。 */
 const RHYTHM_WARNING_THRESHOLD = 3;
 
-function flushRhythmStreak(
-  warnings: RhythmWarning[],
-  ending: string | null,
-  count: number,
-  startIndex: number,
-): void {
+function flushRhythmStreak(warnings: RhythmWarning[], ending: string | null, count: number, startIndex: number): void {
   if (count >= RHYTHM_WARNING_THRESHOLD && ending !== null) {
     warnings.push({
       ending,
@@ -129,7 +129,7 @@ export interface AnalyzeTextOptions {
 }
 
 function resolveMorphology(text: string, options: AnalyzeTextOptions): MorphologyAnalysis {
-  if (options.precomputed.text !== text) throw new TypeError("Precomputed morphology does not match the analyzed text");
+  if (options.precomputed.text !== text) throw new TypeError('Precomputed morphology does not match the analyzed text');
   return options.precomputed;
 }
 
@@ -164,11 +164,7 @@ export async function analyzeText(
   // トーン乖離チェック: intendedTone未指定（シーンに演出意図が設定されていない）なら行わない。
   const toneWarnings: ToneDeviationWarning[] = [];
   if (toneOptions?.intendedTone) {
-    const warning = detectToneDeviation(
-      tokens,
-      toneOptions.lexicon ?? DEFAULT_TONE_LEXICON,
-      toneOptions.intendedTone,
-    );
+    const warning = detectToneDeviation(tokens, toneOptions.lexicon ?? DEFAULT_TONE_LEXICON, toneOptions.intendedTone);
     if (warning) toneWarnings.push(warning);
   }
 
@@ -177,7 +173,7 @@ export async function analyzeText(
   return {
     charCount: text.length,
     // Blank segmentation spans preserve sentence indices for rhythm and sentiment; they are not prose sentences.
-    sentenceCount: sentences.filter((sentence) => sentence.text.trim().length > 0).length,
+    sentenceCount: sentences.filter(sentence => sentence.text.trim().length > 0).length,
     frequentNouns,
     unknownTermCandidates,
     rhythmWarnings: detectRhythmWarnings(text),

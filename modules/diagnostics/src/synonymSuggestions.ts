@@ -1,16 +1,16 @@
-import type { SnapshotId } from "@codexia/contracts";
-import type { NlpTokenizerCapability, MorphologyAnalysis, MorphToken, Token } from "@codexia/module-nlp";
-import { isAuxiliaryVerb, isParticle, isSymbol, isTaConjunctive, isUnknown, isVerb, splitIntoSentenceOffsets } from "@codexia/module-nlp";
-import { detectRhythmWarnings, isDialogue } from "./textAnalysis.js";
-import type { HabitualPhraseWarning } from "./mining/types.js";
-import type { RhythmWarning } from "./textAnalysis.js";
-import type { ToneLexiconConfig } from "./tone/types.js";
-import { candidatesFromToneLexicon, type SynonymCandidate, type SynonymSuggestion } from "./synonyms/types.js";
+import type { SnapshotId } from '@codexia/contracts';
+import type { MorphologyAnalysis, MorphToken, NlpTokenizerCapability, Token } from '@codexia/module-nlp';
+import { isAuxiliaryVerb, isParticle, isSymbol, isTaConjunctive, isUnknown, isVerb, splitIntoSentenceOffsets } from '@codexia/module-nlp';
+import type { HabitualPhraseWarning } from './mining/types.js';
+import { candidatesFromToneLexicon, type SynonymCandidate, type SynonymSuggestion } from './synonyms/types.js';
+import type { RhythmWarning } from './textAnalysis.js';
+import { detectRhythmWarnings, isDialogue } from './textAnalysis.js';
+import type { ToneLexiconConfig } from './tone/types.js';
 
-const SKIP_POS_EXTRA = new Set(["接続詞", "感動詞"]);
+const SKIP_POS_EXTRA = new Set(['接続詞', '感動詞']);
 
 export interface SynonymsConfig {
-  groups: Array<{ words: string[]; context?: "negative" | "positive" }>;
+  groups: Array<{ words: string[]; context?: 'negative' | 'positive' }>;
 }
 
 export interface TokenizerJob {
@@ -28,7 +28,13 @@ export interface SynonymSuggestionOptions {
   excludeSceneIds?: ReadonlySet<string>;
 }
 
-export interface CorpusNeighbor { entityId: string; sceneId: string; sentenceIndex: number; text: string; score: number }
+export interface CorpusNeighbor {
+  entityId: string;
+  sceneId: string;
+  sentenceIndex: number;
+  text: string;
+  score: number;
+}
 
 interface SentenceEndingToken {
   surface: string;
@@ -42,16 +48,18 @@ interface SentenceEndingToken {
 }
 
 function throwIfAborted(signal: AbortSignal): void {
-  if (signal.aborted) throw Object.assign(new Error("Synonym suggestion was cancelled"), { code: "job_cancelled" });
+  if (signal.aborted) throw Object.assign(new Error('Synonym suggestion was cancelled'), { code: 'job_cancelled' });
 }
 
 function sourceCandidatesFromProjectDict(warning: HabitualPhraseWarning, config: SynonymsConfig): SynonymCandidate[] {
-  const group = config.groups.find((candidate) => candidate.words.includes(warning.phrase) && (!candidate.context || candidate.context === warning.band));
+  const group = config.groups.find(
+    candidate => candidate.words.includes(warning.phrase) && (!candidate.context || candidate.context === warning.band),
+  );
   if (!group) return [];
-  return group.words.filter((word) => word !== warning.phrase).map((text) => ({ text, rewrittenSentence: "", source: "project-dict" }));
+  return group.words.filter(word => word !== warning.phrase).map(text => ({ text, rewrittenSentence: '', source: 'project-dict' }));
 }
 
-const CORPUS_SKIP_POS_EXTRA = new Set(["句点", "読点", "空白"]);
+const CORPUS_SKIP_POS_EXTRA = new Set(['句点', '読点', '空白']);
 function isCorpusSkipPos(token: Token): boolean {
   return isParticle(token) || isAuxiliaryVerb(token) || isSymbol(token) || CORPUS_SKIP_POS_EXTRA.has(token.pos);
 }
@@ -73,8 +81,8 @@ async function extractAlternatePhrasings(phrase: string, sentence: string, optio
     if (length > sentenceTokens.length) continue;
     for (let start = 0; start <= sentenceTokens.length - length; start += 1) {
       const span = sentenceTokens.slice(start, start + length);
-      if (!span.some((token) => !isCorpusSkipPos(token)) || span.at(-1)?.pos !== headPos) continue;
-      const surface = span.map((token) => token.surface).join("");
+      if (!span.some(token => !isCorpusSkipPos(token)) || span.at(-1)?.pos !== headPos) continue;
+      const surface = span.map(token => token.surface).join('');
       if (surface === trimmedPhrase || surface.length < 2 || surface.length > trimmedPhrase.length * 4 || seen.has(surface)) continue;
       seen.add(surface);
       output.push(surface);
@@ -95,14 +103,14 @@ async function candidatesFromCorpus(warning: HabitualPhraseWarning, options: Syn
     }
   }
   return [...scored.entries()]
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "ja"))
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ja'))
     .slice(0, 3)
-    .map(([text, score]) => ({ text, rewrittenSentence: "", score, source: "corpus" as const }));
+    .map(([text, score]) => ({ text, rewrittenSentence: '', score, source: 'corpus' as const }));
 }
 
 function dedupeCandidates(candidates: SynonymCandidate[]): SynonymCandidate[] {
   const seen = new Set<string>();
-  return candidates.filter((candidate) => {
+  return candidates.filter(candidate => {
     if (seen.has(candidate.text)) return false;
     seen.add(candidate.text);
     return true;
@@ -117,7 +125,7 @@ function findTextRange(text: string, needle: string, sentenceIndex: number): { s
 }
 
 function buildRewrittenSentence(text: string, range: { start: number; end: number }, replacement: string): string {
-  const sentence = splitIntoSentenceOffsets(text).find((span) => range.start >= span.start && range.end <= span.end);
+  const sentence = splitIntoSentenceOffsets(text).find(span => range.start >= span.start && range.end <= span.end);
   if (!sentence) return text.slice(0, range.start) + replacement + text.slice(range.end);
   const body = text.slice(sentence.start, sentence.end);
   const start = range.start - sentence.start;
@@ -125,8 +133,12 @@ function buildRewrittenSentence(text: string, range: { start: number; end: numbe
   return body.slice(0, start) + replacement + body.slice(end);
 }
 
-function isEndingPos(token: Token): boolean { return isVerb(token) || isAuxiliaryVerb(token); }
-function isSkipPos(token: Token): boolean { return isSymbol(token) || isParticle(token) || SKIP_POS_EXTRA.has(token.pos); }
+function isEndingPos(token: Token): boolean {
+  return isVerb(token) || isAuxiliaryVerb(token);
+}
+function isSkipPos(token: Token): boolean {
+  return isSymbol(token) || isParticle(token) || SKIP_POS_EXTRA.has(token.pos);
+}
 
 async function findSentenceEndingToken(
   text: string,
@@ -145,27 +157,37 @@ async function findSentenceEndingToken(
     searchFrom = index + token.surface.length;
     sentenceTokens.push({ ...token, charStart: index, charEnd: index + token.surface.length });
   }
-  const meaningful = sentenceTokens.filter((token) => !isSymbol(token));
+  const meaningful = sentenceTokens.filter(token => !isSymbol(token));
   for (let i = meaningful.length - 1; i >= 0; i--) {
     const token = meaningful[i];
     if (isSkipPos(token)) continue;
-    if (isAuxiliaryVerb(token) && (token.surface === "た" || token.surface === "だ") && i > 0) {
+    if (isAuxiliaryVerb(token) && (token.surface === 'た' || token.surface === 'だ') && i > 0) {
       const previous = meaningful[i - 1];
       if (isTaConjunctive(previous)) {
         const start = sentence.start + previous.charStart;
         const end = sentence.start + token.charEnd;
         return {
-          surface: text.slice(start, end), basicForm: previous.baseForm ?? previous.surface, pos: "動詞",
-          posDetail1: previous.posDetail?.[0] ?? "", conjugatedType: previous.conjugatedType ?? "",
-          conjugatedForm: "タ形", start, end,
+          surface: text.slice(start, end),
+          basicForm: previous.baseForm ?? previous.surface,
+          pos: '動詞',
+          posDetail1: previous.posDetail?.[0] ?? '',
+          conjugatedType: previous.conjugatedType ?? '',
+          conjugatedForm: 'タ形',
+          start,
+          end,
         };
       }
     }
     if (!isEndingPos(token)) continue;
     return {
-      surface: token.surface, basicForm: token.baseForm ?? token.surface, pos: token.pos,
-      posDetail1: token.posDetail?.[0] ?? "", conjugatedType: token.conjugatedType ?? "",
-      conjugatedForm: token.conjugatedForm ?? "", start: sentence.start + token.charStart, end: sentence.start + token.charEnd,
+      surface: token.surface,
+      basicForm: token.baseForm ?? token.surface,
+      pos: token.pos,
+      posDetail1: token.posDetail?.[0] ?? '',
+      conjugatedType: token.conjugatedType ?? '',
+      conjugatedForm: token.conjugatedForm ?? '',
+      start: sentence.start + token.charStart,
+      end: sentence.start + token.charEnd,
     };
   }
   return null;
@@ -176,51 +198,67 @@ function endingReplacementCandidates(ending: SentenceEndingToken): string[] {
   const candidates: string[] = [];
   const asToken = { surface, pos, start: 0, end: surface.length } satisfies Token;
   if (isVerb(asToken)) {
-    if (conjugatedForm === "タ形" || surface.endsWith("た") || surface.endsWith("だ")) {
+    if (conjugatedForm === 'タ形' || surface.endsWith('た') || surface.endsWith('だ')) {
       // The surface alone does not identify the verb class: e.g. 読んだ -> 読んでいる,
       // 書いた -> 書いている, and 走った -> 走っている. Use the tokenizer's basic form
       // and conjugation class; omit irregular or unproven forms instead of inventing words.
-      if (conjugatedType.includes("五段") && basicForm.length >= 2) {
+      if (conjugatedType.includes('五段') && basicForm.length >= 2) {
         const endings: Record<string, readonly [string, string]> = {
-          "う": ["った", "って"], "つ": ["った", "って"], "る": ["った", "って"],
-          "む": ["んだ", "んで"], "ぶ": ["んだ", "んで"], "ぬ": ["んだ", "んで"],
-          "く": ["いた", "いて"], "ぐ": ["いだ", "いで"], "す": ["した", "して"],
+          う: ['った', 'って'],
+          つ: ['った', 'って'],
+          る: ['った', 'って'],
+          む: ['んだ', 'んで'],
+          ぶ: ['んだ', 'んで'],
+          ぬ: ['んだ', 'んで'],
+          く: ['いた', 'いて'],
+          ぐ: ['いだ', 'いで'],
+          す: ['した', 'して'],
         };
         const stem = basicForm.slice(0, -1);
         const ending = endings[basicForm.slice(-1)];
-        if (ending && surface === stem + ending[0]) candidates.push(stem + ending[1] + "いる", basicForm);
-      } else if (basicForm.endsWith("る") && conjugatedType.includes("一段")) {
+        if (ending && surface === stem + ending[0]) candidates.push(stem + ending[1] + 'いる', basicForm);
+      } else if (basicForm.endsWith('る') && conjugatedType.includes('一段')) {
         const stem = basicForm.slice(0, -1);
-        if (surface === stem + "た") candidates.push(stem + "ている", basicForm);
+        if (surface === stem + 'た') candidates.push(stem + 'ている', basicForm);
       }
     }
-    if (conjugatedForm === "基本形" && surface.endsWith("る") && conjugatedType.includes("一段")) candidates.push(`${surface.slice(0, -1)}ている`);
+    if (conjugatedForm === '基本形' && surface.endsWith('る') && conjugatedType.includes('一段'))
+      candidates.push(`${surface.slice(0, -1)}ている`);
   }
   if (isAuxiliaryVerb(asToken)) {
-    if (surface === "だ" || surface === "だった") candidates.push("である", "だった");
-    if (surface === "です") candidates.push("である", "だ");
+    if (surface === 'だ' || surface === 'だった') candidates.push('である', 'だった');
+    if (surface === 'です') candidates.push('である', 'だ');
   }
-  return [...new Set(candidates.filter((candidate) => candidate && candidate !== surface))];
+  return [...new Set(candidates.filter(candidate => candidate && candidate !== surface))];
 }
 
 async function passesMorphValidation(sentence: string, options: SynonymSuggestionOptions): Promise<boolean> {
   const tokens = (await options.tokenizer.analyze(sentence, options.snapshot, options.signal)).tokens;
-  if (tokens.some((token) => isUnknown(token) || (token.surface.length > 1 && /(.)\1{2,}/.test(token.surface)))) return false;
-  return tokens.some((token) => isVerb(token)) || /[。！？]$/.test(sentence.trim());
+  if (tokens.some(token => isUnknown(token) || (token.surface.length > 1 && /(.)\1{2,}/.test(token.surface)))) return false;
+  return tokens.some(token => isVerb(token)) || /[。！？]$/.test(sentence.trim());
 }
 
 function applyEndingReplacement(text: string, range: { start: number; end: number }, replacement: string): string {
   return text.slice(0, range.start) + replacement + text.slice(range.end);
 }
 
-async function buildEndingCandidates(text: string, sentenceIndex: number, ending: SentenceEndingToken, options: SynonymSuggestionOptions): Promise<Array<{ text: string; rewrittenSentence: string }>> {
+async function buildEndingCandidates(
+  text: string,
+  sentenceIndex: number,
+  ending: SentenceEndingToken,
+  options: SynonymSuggestionOptions,
+): Promise<Array<{ text: string; rewrittenSentence: string }>> {
   const sentence = splitIntoSentenceOffsets(text)[sentenceIndex - 1];
   if (!sentence) return [];
   const sentenceText = text.slice(sentence.start, sentence.end);
   const candidates: Array<{ text: string; rewrittenSentence: string }> = [];
   for (const replacement of endingReplacementCandidates(ending)) {
     throwIfAborted(options.signal);
-    const rewrittenSentence = applyEndingReplacement(sentenceText, { start: ending.start - sentence.start, end: ending.end - sentence.start }, replacement);
+    const rewrittenSentence = applyEndingReplacement(
+      sentenceText,
+      { start: ending.start - sentence.start, end: ending.end - sentence.start },
+      replacement,
+    );
     if (await passesMorphValidation(rewrittenSentence, options)) candidates.push({ text: replacement, rewrittenSentence });
   }
   return candidates;
@@ -231,7 +269,10 @@ function pickRhythmTargetSentence(warning: RhythmWarning): number {
 }
 
 function resolvesRhythmStreak(fullText: string, warning: RhythmWarning, targetSentenceIndex: number, rewrittenFullText: string): boolean {
-  const isTargetStreak = (candidate: RhythmWarning) => candidate.startSentenceIndex <= targetSentenceIndex && targetSentenceIndex < candidate.startSentenceIndex + candidate.count && candidate.ending === warning.ending;
+  const isTargetStreak = (candidate: RhythmWarning) =>
+    candidate.startSentenceIndex <= targetSentenceIndex &&
+    targetSentenceIndex < candidate.startSentenceIndex + candidate.count &&
+    candidate.ending === warning.ending;
   if (!detectRhythmWarnings(fullText).some(isTargetStreak)) return true;
   return !detectRhythmWarnings(rewrittenFullText).some(isTargetStreak);
 }
@@ -257,11 +298,18 @@ export async function suggestSynonyms(
     if (warning.ending.length === 1 && ending.surface.length === 1 && ending.surface !== warning.ending) continue;
     const range = { start: ending.start, end: ending.end };
     const candidates = (await buildEndingCandidates(text, sentenceIndex, ending, options))
-      .filter((candidate) => resolvesRhythmStreak(text, warning, sentenceIndex, applyEndingReplacement(text, range, candidate.text)))
-      .map((candidate) => ({ ...candidate, source: "ending-rule" as const }));
+      .filter(candidate => resolvesRhythmStreak(text, warning, sentenceIndex, applyEndingReplacement(text, range, candidate.text)))
+      .map(candidate => ({ ...candidate, source: 'ending-rule' as const }));
     if (candidates.length === 0) continue;
     seen.add(key);
-    suggestions.push({ original: ending.surface, candidates, sentenceIndex, range, reason: "rhythm-ending", suggestion: candidates[0].text });
+    suggestions.push({
+      original: ending.surface,
+      candidates,
+      sentenceIndex,
+      range,
+      reason: 'rhythm-ending',
+      suggestion: candidates[0].text,
+    });
   }
 
   for (const warning of habitualWarnings) {
@@ -274,13 +322,20 @@ export async function suggestSynonyms(
       const project = sourceCandidatesFromProjectDict(warning, options.synonymsConfig);
       const corpus = await candidatesFromCorpus(warning, options);
       const tone = project.length > 0 ? [] : candidatesFromToneLexicon(warning.phrase, options.toneLexicon);
-      const candidates = dedupeCandidates([...project, ...corpus, ...tone]).map((candidate) => ({
+      const candidates = dedupeCandidates([...project, ...corpus, ...tone]).map(candidate => ({
         ...candidate,
         rewrittenSentence: buildRewrittenSentence(text, range, candidate.text),
       }));
       if (candidates.length === 0) continue;
       seen.add(key);
-      suggestions.push({ original: warning.phrase, candidates, sentenceIndex, range, reason: "habitual-phrase", suggestion: candidates[0].text });
+      suggestions.push({
+        original: warning.phrase,
+        candidates,
+        sentenceIndex,
+        range,
+        reason: 'habitual-phrase',
+        suggestion: candidates[0].text,
+      });
     }
   }
   return suggestions;
