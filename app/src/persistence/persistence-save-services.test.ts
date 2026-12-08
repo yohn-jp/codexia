@@ -12,7 +12,12 @@ import {
 } from '../application/persistence-save-machine';
 import type { ActiveDocument } from '../application/persistence-save-state';
 import { readyTargetForApply, settleRecoveryTarget } from '../application/recovery-read';
-import type { PersistenceDraftEntry, PersistenceDraftOperation } from '../storage/journal';
+import {
+  getStorageProtection,
+  type PersistenceDraftEntry,
+  type PersistenceDraftOperation,
+  resetStorageProtectionForTest,
+} from '../storage/journal';
 import { createPersistenceSaveServices, documentKey, type PersistenceDraftJournal } from './persistence-save-services';
 
 /**
@@ -1000,4 +1005,81 @@ test('a newer selection while the target is reread leaves the older one without 
   gate.resolve();
   assert.equal(await run, null);
   env.actor.stop();
+});
+
+for (const [name, persist, expected] of [
+  ['granted', async () => true, 'persistent'],
+  ['denied', async () => false, 'best-effort'],
+  ['unsupported', null, 'unsupported'],
+] as const) {
+  test(`the first journal write requests persistent storage once and records ${name} without blocking the save`, async () => {
+    resetStorageProtectionForTest();
+    let calls = 0;
+    const previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    const storage = persist
+      ? {
+          persist: async () => {
+            calls++;
+            return persist();
+          },
+        }
+      : {};
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { storage } });
+    try {
+      const env = environment();
+      env.open(docA);
+      env.type('one');
+      await env.flush();
+      env.type('one two');
+      await env.flush();
+      assert.equal(env.draftOf(docA)?.markdown, 'one two', 'the draft is kept whatever the browser answers');
+      assert.equal(getStorageProtection().protection, expected);
+      assert.equal(calls, persist ? 1 : 0, 'one request, not one per write');
+      env.actor.stop();
+    } finally {
+      if (previous) Object.defineProperty(globalThis, 'navigator', previous);
+      else Reflect.deleteProperty(globalThis, 'navigator');
+      resetStorageProtectionForTest();
+    }
+  });
+}
+
+test('the origin usage estimate is re-read on later journal writes while persist is requested once', async () => {
+  resetStorageProtectionForTest();
+  let persistCalls = 0;
+  let usage = 50;
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      storage: {
+        persist: async () => {
+          persistCalls++;
+          return true;
+        },
+        estimate: async () => ({ usage, quota: 100 }),
+      },
+    },
+  });
+  try {
+    const env = environment();
+    env.open(docA);
+    env.type('one');
+    await env.flush();
+    assert.equal(getStorageProtection().capacityLow, false);
+    usage = 95;
+    env.type('one two');
+    await env.flush();
+    assert.equal(getStorageProtection().capacityLow, true, 'a later write raises the warning');
+    usage = 10;
+    env.type('one two three');
+    await env.flush();
+    assert.equal(getStorageProtection().capacityLow, false, 'relief clears the warning');
+    assert.equal(persistCalls, 1);
+    env.actor.stop();
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'navigator', previous);
+    else Reflect.deleteProperty(globalThis, 'navigator');
+    resetStorageProtectionForTest();
+  }
 });

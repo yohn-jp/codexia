@@ -1210,3 +1210,76 @@ export async function requestPersistentStorage(): Promise<boolean | null> {
     return false;
   }
 }
+
+/** Best-effort protection of this browser's journal. It never says anything about PostgreSQL. */
+export type StorageProtection = 'unrequested' | 'requesting' | 'persistent' | 'best-effort' | 'unsupported';
+
+export interface StorageProtectionState {
+  protection: StorageProtection;
+  /** The browser estimates that most of this origin's storage quota is used (not the device's free disk space). An estimate, never a guarantee. */
+  capacityLow: boolean;
+}
+
+const CAPACITY_LOW_RATIO = 0.9;
+let storageProtectionState: StorageProtectionState = { protection: 'unrequested', capacityLow: false };
+const storageProtectionListeners = new Set<() => void>();
+
+function publishStorageProtection(next: StorageProtectionState): void {
+  storageProtectionState = next;
+  for (const listener of storageProtectionListeners) listener();
+}
+
+export function getStorageProtection(): StorageProtectionState {
+  return storageProtectionState;
+}
+
+export function subscribeStorageProtection(listener: () => void): () => void {
+  storageProtectionListeners.add(listener);
+  return () => storageProtectionListeners.delete(listener);
+}
+
+async function observeCapacityLow(): Promise<boolean> {
+  try {
+    const estimate = await navigator.storage?.estimate?.();
+    return Boolean(estimate?.quota && estimate.usage !== undefined && estimate.usage / estimate.quota >= CAPACITY_LOW_RATIO);
+  } catch {
+    return false;
+  }
+}
+
+let persistentStorageRequested = false;
+let capacityRefresh: Promise<void> | null = null;
+
+function refreshCapacityLow(): Promise<void> {
+  capacityRefresh ??= (async () => {
+    const capacityLow = await observeCapacityLow();
+    if (capacityLow !== storageProtectionState.capacityLow) publishStorageProtection({ ...storageProtectionState, capacityLow });
+  })().finally(() => {
+    capacityRefresh = null;
+  });
+  return capacityRefresh;
+}
+
+/**
+ * Requests persistent storage once per page session so a denial is not asked again on every keystroke, but
+ * re-reads the origin usage estimate on every call so the warning appears and clears as usage changes.
+ * The results only inform the display.
+ */
+export async function ensurePersistentStorageRequested(): Promise<void> {
+  if (!persistentStorageRequested) {
+    persistentStorageRequested = true;
+    publishStorageProtection({ ...storageProtectionState, protection: 'requesting' });
+    const granted = await requestPersistentStorage();
+    publishStorageProtection({
+      ...storageProtectionState,
+      protection: granted === null ? 'unsupported' : granted ? 'persistent' : 'best-effort',
+    });
+  }
+  await refreshCapacityLow();
+}
+
+export function resetStorageProtectionForTest(): void {
+  persistentStorageRequested = false;
+  capacityRefresh = null;
+  publishStorageProtection({ protection: 'unrequested', capacityLow: false });
+}

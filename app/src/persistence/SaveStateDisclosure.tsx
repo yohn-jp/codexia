@@ -1,9 +1,11 @@
 import { useSelector } from '@xstate/react';
+import { useSyncExternalStore } from 'react';
 import {
   type PersistenceSaveProjection,
   persistenceSaveProjectionEqual,
   selectPersistenceSaveProjection,
 } from '../application/persistence-save-machine';
+import { getStorageProtection, subscribeStorageProtection } from '../storage/journal';
 import { Button } from '../ui/Button';
 import type { WorkspaceAuthoringCoordinator } from './authoring-composition';
 import * as noticeStyle from './PersistenceNotice.css';
@@ -54,6 +56,29 @@ function desktopDurabilityFor(projection: PersistenceSaveProjection | null): Des
   if (projection.save === 'saving') return 'saving';
   if (projection.dirty) return 'draft';
   return projection.save === 'saved' && projection.protection === 'protected' ? 'saved' : 'uncertain';
+}
+
+function StorageProtectionNote() {
+  const { protection, capacityLow } = useSyncExternalStore(subscribeStorageProtection, getStorageProtection);
+  const text =
+    protection === 'persistent'
+      ? 'ブラウザーはこの端末の下書きを永続保存として扱います。ただしブラウザーデータの削除までは防げません。'
+      : protection === 'best-effort'
+        ? 'ブラウザーは永続保存を許可していません。容量不足やブラウザーデータの削除でこの端末の下書きが失われる場合があります。作品への保存は別に行われます。'
+        : protection === 'unsupported'
+          ? 'このブラウザーは永続保存の要求に対応していません。この端末の下書きは削除される場合があります。作品への保存は別に行われます。'
+          : null;
+  if (text === null && !capacityLow) return null;
+  return (
+    <>
+      {text === null ? null : <p className={saveState.detailText}>{text}</p>}
+      {capacityLow ? (
+        <p className={saveState.detailText}>
+          このブラウザーのこのサイトの保存領域が上限に近づいています（端末全体の空き容量ではありません）。下書きの記録に失敗する前に、このサイトのデータを整理してください。
+        </p>
+      ) : null}
+    </>
+  );
 }
 
 export function SaveStateDisclosure({
@@ -136,6 +161,7 @@ export function SaveStateDisclosure({
         {saveProjection.protection === 'protected' && saveProjection.dirty && (
           <p className={saveState.detailText}>このブラウザーに記録した後続入力は、別端末からはまだ開けません。</p>
         )}
+        <StorageProtectionNote />
         {saveProjection.explicitSaveRequired && !hasConflict && !pendingSaveForDisplay && (
           <p className={saveState.detailText}>復旧した下書きを作品に反映するには「今すぐ保存」を選んでください。</p>
         )}
