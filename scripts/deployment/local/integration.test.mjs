@@ -368,8 +368,8 @@ fs.appendFileSync(cwd + '/tofu.log', args.join(' ') + '\\n');
 if (args[0] === 'init') process.exit(0);
 if (args[0] === 'state' && args[1] === 'pull') { const state = read(); process.stdout.write(state.resources.length ? JSON.stringify({ ...state, serial: state.serial || 1 }) : ''); process.exit(0); }
 if (args[0] === 'import') {
-  const [address, id] = args.slice(-2); const match = /^([a-z0-9_]+)\\.([A-Za-z0-9_-]+)(?:\\["(.*)"\\])?$/.exec(address); const state = read();
-  state.resources.push({ mode: 'managed', type: match[1], name: match[2], instances: [{ ...(match[3] === undefined ? {} : { index_key: match[3] }), attributes: { id: id.split('/').at(-1) } }] });
+  const [address, id] = args.slice(-2); const match = /^([a-z0-9_]+)\\.([A-Za-z0-9_-]+)(?:\\["(.*)"\\]|\\[(\\d+)\\])?$/.exec(address); const state = read();
+  state.resources.push({ mode: 'managed', type: match[1], name: match[2], instances: [{ ...(match[3] !== undefined ? { index_key: match[3] } : match[4] !== undefined ? { index_key: Number(match[4]) } : {}), attributes: { id: id.split('/').at(-1) } }] });
   fs.writeFileSync(file, JSON.stringify(state)); process.exit(0);
 }
 if (args[0] === 'plan') process.exit(0);

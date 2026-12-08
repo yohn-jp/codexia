@@ -52,3 +52,7 @@ __pycache__/
 
 # Verified pgschema distribution, materialized at build time.
 /packages/persistence-postgres/bin/
+
+# Claude Code personal permissions and native worktree checkouts are not shared configuration.
+/.claude/settings.local.json
+/.claude/worktrees/
