@@ -262,7 +262,6 @@ export function registerBackupConsole(
       };
       if (!allowedBackupDestination(destination, configuration().policy)) return reject(422, 'BACKUP_DESTINATION_NOT_ALLOWED');
       const hasCredential = accessKeyId !== undefined || secretAccessKey !== undefined || sessionToken !== undefined;
-      if (hasCredential && (fields.credentialMode !== 'sealed-access-key' || !accessKeyId || !secretAccessKey)) return invalid();
       const authorizeCredentialChange = async () => {
         const freshOwner = await auth.checkOwnerSession(auth.toHeaders(request.raw.headers), { write: true, fresh: true });
         if (freshOwner.status !== 200) reject(freshOwner.status, 'BACKUP_OWNER_SESSION_REQUIRED');
