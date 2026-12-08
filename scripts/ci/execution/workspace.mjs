@@ -273,11 +273,18 @@ async function checkTestSourceCoverage() {
   const counts = { total: sources.length, unit: 0, browser: 0, ciOwned: 0, manual: 0 };
   const browserFiles = new Set(BROWSER_SHARDS.map(({ file }) => `tests/e2e/${file}`));
   const unclassified = new Map();
-  const executedByUnit = file => targetPatterns.some(({ patterns }) => patterns.some(pattern => testFilePattern(pattern, file)));
+  const unitOwners = file => targetPatterns.filter(({ patterns }) => patterns.some(pattern => testFilePattern(pattern, file))).map(({ target }) => target.id);
   for (const [file, owner] of Object.entries(CI_OWNED_TESTS)) {
     if (!sources.includes(file)) fail(`CI_OWNED_TESTS lists ${file}, which is not a test source`);
     const text = await readFile(path.join(root, owner), 'utf8').catch(() => fail(`CI owner ${owner} of ${file} does not exist`));
-    if (!text.includes(file) && !text.includes(path.posix.basename(file))) fail(`CI owner ${owner} no longer references ${file}`);
+    // A file named only in a workflow trigger or a comment is not execution evidence.
+    const executableSource = owner.endsWith('.yml') ? (text.split(/^jobs:\s*$/mu)[1] ?? '') : text;
+    const invocationLines = executableSource
+      .split(/\r?\n/u)
+      .filter(line => !/^\s*(?:#|\/\/)/u.test(line) && /\b(?:node|execFileSync|runProcess|execPath|run:)\b/u.test(line));
+    if (!invocationLines.some(line => line.includes(file) || line.includes(path.posix.basename(file)))) {
+      fail(`CI owner ${owner} does not invoke ${file}`);
+    }
     if (Object.hasOwn(MANUAL_ONLY_TESTS, file)) fail(`${file} is listed as both CI-owned and manual-only`);
   }
   for (const [file, { reason }] of Object.entries(MANUAL_ONLY_TESTS)) {
@@ -285,7 +292,9 @@ async function checkTestSourceCoverage() {
     if (!reason) fail(`${file} is manual-only without a reason`);
   }
   for (const file of sources) {
-    const executed = executedByUnit(file);
+    const owners = unitOwners(file);
+    if (owners.length > 1) fail(`${file} is selected by multiple unit targets: ${owners.join(', ')}`);
+    const executed = owners.length > 0;
     const classes = [
       executed && 'unit-target',
       browserFiles.has(file) && 'browser-shard',
