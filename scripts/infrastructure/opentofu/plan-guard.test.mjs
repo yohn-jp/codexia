@@ -20,6 +20,15 @@ test('replacement is never admitted and deletion only for declared transition re
   assert.equal(result.verdict, 'STOP');
 });
 
+test('enabling the public protocol creates the count-indexed policy only when observed absent', () => {
+  const policy = 'cloudflare_zero_trust_access_policy.public_protocol[0]';
+  const app = 'cloudflare_zero_trust_access_application.public_protocol["mcp"]';
+  const enable = plan([policy, ['create']], [app, ['create']]);
+  assert.equal(run(enable, { allowCreate: new Set([policy, app]) }).verdict, 'PASS');
+  assert.deepEqual(codes(run(enable, { allowCreate: new Set([app, 'cloudflare_zero_trust_access_policy.public_protocol']) })), [`unattested-create:${policy}`]);
+  assert.deepEqual(codes(run(plan([policy, ['delete', 'create']]), { allowCreate: new Set([policy]) })), [`replacement:${policy}`]);
+});
+
 test('disabling the public protocol may delete only its dedicated Bypass resources, and only when approved', () => {
   const policy = 'cloudflare_zero_trust_access_policy.public_protocol[0]';
   const app = 'cloudflare_zero_trust_access_application.public_protocol["mcp"]';

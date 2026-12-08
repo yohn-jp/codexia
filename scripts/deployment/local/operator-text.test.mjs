@@ -24,6 +24,7 @@ test('an approval window shows local time with its zone and the UTC evidence', (
 test('resources are shown by real name and kind, imports state that Cloudflare is not changed', () => {
   assert.deepEqual(describeResource('cloudflare_dns_record.product', names), { kind: 'DNS レコード', name: 'app.example.org' });
   assert.equal(describeResource('cloudflare_zero_trust_access_policy.ssh', names).name, 'Codexia SSH (42)');
+  assert.equal(describeResource('cloudflare_zero_trust_access_policy.public_protocol[0]', names).name, 'Codexia 42 public-protocol');
   assert.equal(describeResource('cloudflare_future_thing.x', names).name, 'cloudflare_future_thing.x');
   const [line] = describeImports([{ address: 'cloudflare_zero_trust_tunnel_cloudflared.codexia', importId: 'abc' }], names);
   assert.match(line, /既存の Tunnel「codexia」を State に取り込む（Cloudflare 側は変更しない） — ID abc/u);
