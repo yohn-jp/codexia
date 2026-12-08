@@ -23,7 +23,10 @@ test('stdio API client uses bearer actions and host-sourced proposals only', asy
     }
     if (url.endsWith('/observation')) return Response.json(observation);
     if (url.endsWith('/proposals')) {
-      return Response.json({ id: 'proposal-1', snapshot, operations: JSON.parse(String(init.body)).operations, source: 'mcp' }, { status: 201 });
+      return Response.json(
+        { id: 'proposal-1', snapshot, operations: JSON.parse(String(init.body)).operations, source: 'mcp' },
+        { status: 201 },
+      );
     }
     if (url.endsWith('/actions/core.status')) {
       return Response.json({ ok: true, snapshot, data: { status: 'ready' } });
@@ -104,7 +107,10 @@ test('empty stdio proposal retains the existing host observation path', async ()
       const body = JSON.parse(String(init?.body));
       assert.deepEqual(body.snapshot, { projectId: 'project-one', projectVersion: 13 });
       assert.deepEqual(body.operations, []);
-      return Response.json({ error: 'A proposal snapshot and at least one operation are required', code: 'INVALID_PROPOSAL' }, { status: 400 });
+      return Response.json(
+        { error: 'A proposal snapshot and at least one operation are required', code: 'INVALID_PROPOSAL' },
+        { status: 400 },
+      );
     },
   });
   await assert.rejects(client.propose([]), { status: 400, code: 'INVALID_PROPOSAL' });
