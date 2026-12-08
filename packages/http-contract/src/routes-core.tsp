@@ -229,7 +229,7 @@ op getWritingStats(@path projectId: string, @query snapshot?: string, @query pro
 @extension("x-codexia-runtime-response-deviation", "Runtime returns HTTP 201; the approved baseline success response is 200. The baseline 200 remains documented for API-epoch compatibility comparison.")
 op createScratch(@path projectId: string, @body body: JsonObject): ScratchCreateBody | { @statusCode _: 201; @body body: ScratchCreateBody; } | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 403; @body body: ApiError; } | { @statusCode _: 413; @body body: ApiError; };
 
-@tag("reviews") @extension("x-codexia-principal", "OWNER-API")
+@tag("reviews") @extension("x-codexia-principal", "OWNER-API | assigned MCP-CLIENT(mcp:read)")
 @route("/api/projects/{projectId}/review-queue") @get @operationId("project_review_queue_get")
 op getProjectReviewQueue(@path projectId: string): ProjectReviewQueueBody | { @statusCode _: 503; @body body: ApiError; };
 
