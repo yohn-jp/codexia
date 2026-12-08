@@ -10,7 +10,7 @@ Report suspected vulnerabilities through private GitHub Security Advisories. Do 
 
 ## Deployment boundary
 
-Codexia uses the embedded Better Auth OAuth provider with an enrolled owner, registered clients, and private PostgreSQL connections for application and authentication data. Authoring clients sign in with a Passkey or a configured OIDC provider, then obtain short-lived API access tokens through Authorization Code with PKCE. The API verifies the token and its scope, performs online introspection, and checks the configured owner and resource authorization. Provision secrets and enroll the owner through the [protected Better Auth procedure](docs/deployment/ANSIBLE-AUTH-RUNTIME.sdoc).
+Codexia uses Better Auth with an enrolled owner and private PostgreSQL connections for application and authentication data. Owner sign-in uses a Passkey or a configured upstream OIDC provider. Desktop Web authoring uses a same-origin, HttpOnly Better Auth Cookie Session; OAuth access and refresh tokens are not distributed to the browser. Native iOS and registered remote MCP clients use OAuth Authorization Code with PKCE to obtain opaque API access tokens. The API validates these credentials, performs online token introspection for OAuth clients, and enforces the applicable scopes and owner, client, project, and resource authorization. Provision secrets and enroll the owner through the [protected Better Auth procedure](docs/deployment/ANSIBLE-AUTH-RUNTIME.sdoc).
 
 Registered MCP clients can operate only within their assigned projects and OAuth scopes. Canonical changes require separate author approval and application. Cloudflare Access can protect static UI entry. The API applies its own authorization checks.
 
@@ -24,4 +24,4 @@ PostgreSQL is the canonical store for projects, documents, immutable revisions, 
 
 Browser drafts are local recovery copies and may contain private text. They remain on the browser after logout; use a trusted browser profile and clear it deliberately when retiring the device. Private browsing, storage limits or clearing site data can prevent recovery. The UI reports inability to store a draft; save or copy the text before leaving.
 
-Keep PostgreSQL backups: job history, recent activity and Speaker state are PostgreSQL rows inside the same backup. `/data` contains derived module caches and can be rebuilt. The API can import existing manuscript data through the explicit migration workflow; it does not read or publish a Git repository during normal operation.
+Keep PostgreSQL backups: job history, recent activity and Speaker state are PostgreSQL rows inside the same backup. `/data` contains derived module caches and can be rebuilt. Author-owned work archive import is a separate, explicitly authorized operation, not a migration or compatibility path for legacy Git persistence. The API does not read or publish a Git repository during normal operation.
