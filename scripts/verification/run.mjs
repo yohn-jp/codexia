@@ -1,36 +1,36 @@
 #!/usr/bin/env node
 /** Local verification only. Does not invoke CI, publish images, or deploy. */
 import { spawn } from 'node:child_process';
+import { MANUAL_ONLY_TESTS, PROFILES } from '../ci/impact/contract.mjs';
 
+// No test list lives here. `pnpm test` runs every unit target and root integration test; profiles come from the CI contract;
+// tests no CI task can run come from the ledger's manual-only table and fail, never skip, when their prerequisites are absent.
+const profileCommands = profile => {
+  const environment = { CODEXIA_PROFILE: profile };
+  return [
+    ['pnpm', ['build'], environment],
+    ...(profile === 'core' ? [['pnpm', ['audit:core'], environment]] : []),
+    ['pnpm', ['exec', 'playwright', 'test', '--config', 'tests/e2e/playwright.config.ts'], environment],
+    [
+      'bash',
+      ['scripts/verification/runtime/oci.sh'],
+      { ...environment, CODEXIA_OCI_IMAGE: process.env[`CODEXIA_OCI_${profile.toUpperCase()}_IMAGE`] ?? `codexia:verification-${profile}` },
+    ],
+  ];
+};
+const [coreCommands, fullCommands] = PROFILES.map(profileCommands);
 const commands = [
   ['pnpm', ['install', '--frozen-lockfile']],
   ['pnpm', ['typecheck']],
   ['pnpm', ['typecheck:tests']],
   ['pnpm', ['typecheck:safety']],
   ['pnpm', ['test']],
-  ['node', ['--test', 'tests/integration/story-range-evidence.test.mjs']],
-  ['node', ['--test', 'tests/integration/speaker-scenes-acceptance.test.mjs']],
-  ['pnpm', ['build'], { CODEXIA_PROFILE: 'core' }],
-  ['pnpm', ['audit:core'], { CODEXIA_PROFILE: 'core' }],
-  ['pnpm', ['exec', 'playwright', 'test', '--config', 'tests/e2e/playwright.config.ts'], { CODEXIA_PROFILE: 'core' }],
-  [
-    'bash',
-    ['scripts/verification/runtime/oci.sh'],
-    { CODEXIA_PROFILE: 'core', CODEXIA_OCI_IMAGE: process.env.CODEXIA_OCI_CORE_IMAGE ?? 'codexia:verification-core' },
-  ],
-  ['pnpm', ['build'], { CODEXIA_PROFILE: 'full' }],
-  ['pnpm', ['exec', 'playwright', 'test', '--config', 'tests/e2e/playwright.config.ts'], { CODEXIA_PROFILE: 'full' }],
-  [
-    'node',
-    ['--test', 'tests/integration/mcp-acceptance.test.mjs'],
-    { CODEXIA_MCP_ACCEPTANCE_MODULES: 'story,nlp,diagnostics,semantic,speaker,assistant,publishing,mcp' },
-  ],
-  ['node', ['--test', 'modules/diagnostics/tests/production.acceptance.mjs']],
-  [
-    'bash',
-    ['scripts/verification/runtime/oci.sh'],
-    { CODEXIA_PROFILE: 'full', CODEXIA_OCI_IMAGE: process.env.CODEXIA_OCI_FULL_IMAGE ?? 'codexia:verification-full' },
-  ],
+  ...coreCommands,
+  ...fullCommands.slice(0, -1),
+  ...Object.entries(MANUAL_ONLY_TESTS)
+    .filter(([, { verify }]) => verify)
+    .map(([file, { runner }]) => ['node', runner === 'node-test' ? ['--test', file] : [file]]),
+  fullCommands.at(-1),
 ];
 for (const [command, args, overrides = {}] of commands) {
   const profile = overrides.CODEXIA_PROFILE;

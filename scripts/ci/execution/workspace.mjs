@@ -4,7 +4,15 @@ import { readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { discoverWorkspacePaths, trackedHttpOutputs } from '../evidence/coverage-inputs.mjs';
-import { TEST_TYPECHECK_SCOPES, TYPECHECK_TARGETS, UNIT_TARGETS, WORKSPACES } from '../impact/contract.mjs';
+import {
+  BROWSER_SHARDS,
+  CI_OWNED_TESTS,
+  MANUAL_ONLY_TESTS,
+  TEST_TYPECHECK_SCOPES,
+  TYPECHECK_TARGETS,
+  UNIT_TARGETS,
+  WORKSPACES,
+} from '../impact/contract.mjs';
 import { createWorkspaceGraph } from '../impact/workspace-graph.mjs';
 import { runDependencyBuilds } from './parallel.mjs';
 
@@ -217,37 +225,94 @@ function sourcePatternFromRunnerPattern(pattern) {
   return normalized.replace(/^dist\//u, 'src/').replace(/\.js$/u, '.ts');
 }
 
-function runnerPatterns(script, label) {
-  const segments = script.split(/\s*&&\s*/u).filter(part => part.includes('--test'));
-  if (segments.length === 0) fail(`${label} has no Node test runner command`);
-  const patterns = segments.flatMap(segment => {
+function runnerPatterns(script, label, scripts = {}, seen = new Set()) {
+  const patterns = [];
+  for (const segment of script.split(/\s*&&\s*/u)) {
+    const nested = /^pnpm run ([\w:.-]+)$/u.exec(segment.trim())?.[1];
+    if (nested && scripts[nested] && !seen.has(nested)) {
+      seen.add(nested);
+      patterns.push(...runnerPatterns(scripts[nested], `${label} (${nested})`, scripts, seen));
+    }
+    if (!segment.includes('--test')) continue;
     const tokens = segment
       .slice(segment.indexOf('--test') + '--test'.length)
       .trim()
       .split(/\s+/u)
       .filter(Boolean);
-    return tokens.map(token => token.replace(/^['"]|['"]$/gu, '')).filter(token => !token.startsWith('--'));
-  });
-  if (patterns.length === 0) fail(`${label} has no explicit test file pattern`);
+    patterns.push(...tokens.map(token => token.replace(/^['"]|['"]$/gu, '')).filter(token => !token.startsWith('--')));
+  }
   return patterns.map(sourcePatternFromRunnerPattern);
 }
 
-function isUnitTestFile(filename) {
-  return /\.(?:test|spec)\.(?:mjs|cjs|js|mts|cts|ts|tsx|jsx)$/u.test(filename);
-}
-
-async function assertTestPatterns({ label, script, files, relativeTo }) {
-  const patterns = runnerPatterns(script, label);
-  const relativeFiles = files.map(filename => normalizePath(path.relative(relativeTo, filename)));
-  const missing = relativeFiles.filter(filename => !patterns.some(pattern => testFilePattern(pattern, filename)));
-  if (missing.length) fail(`${label} does not execute these test files: ${missing.join(', ')}`);
-  if (relativeFiles.length === 0) fail(`${label} has no test files`);
-  return relativeFiles.length;
+// Every test or acceptance source, wherever it lives: `*.test.*`, `*.spec.*`, `*.acceptance.*` and `*-acceptance.*`.
+function isTestSource(filename) {
+  return /(?:\.(?:test|spec|acceptance)|-acceptance)\.(?:mjs|cjs|js|mts|cts|ts|tsx|jsx)$/u.test(path.basename(filename));
 }
 
 function assertUnique(values, label) {
   const duplicate = values.find((value, index) => values.indexOf(value) !== index);
   if (duplicate) fail(`${label} contains duplicate ${duplicate}`);
+}
+
+async function checkTestSourceCoverage() {
+  const targetPatterns = [];
+  for (const target of UNIT_TARGETS) {
+    const manifest = target.path === '.' ? rootManifest : packageManifests.get(target.id);
+    const entry = target.path === '.' ? 'test:scripts' : 'test';
+    const script = manifest.scripts?.[entry];
+    if (!script) fail(`Unit target ${target.id} has no package.json ${entry} script`);
+    const label = `Unit target ${target.id}`;
+    const patterns = runnerPatterns(script, label, manifest.scripts);
+    if (patterns.length === 0) fail(`${label} has no explicit test file pattern`);
+    targetPatterns.push({ target, patterns: patterns.map(pattern => path.posix.join(target.path, pattern)) });
+  }
+  const sources = (await listFiles(root))
+    .map(filename => normalizePath(path.relative(root, filename)))
+    .filter(isTestSource)
+    .sort();
+  const counts = { total: sources.length, unit: 0, browser: 0, ciOwned: 0, manual: 0 };
+  const browserFiles = new Set(BROWSER_SHARDS.map(({ file }) => `tests/e2e/${file}`));
+  const unclassified = new Map();
+  const executedByUnit = file => targetPatterns.some(({ patterns }) => patterns.some(pattern => testFilePattern(pattern, file)));
+  for (const [file, owner] of Object.entries(CI_OWNED_TESTS)) {
+    if (!sources.includes(file)) fail(`CI_OWNED_TESTS lists ${file}, which is not a test source`);
+    const text = await readFile(path.join(root, owner), 'utf8').catch(() => fail(`CI owner ${owner} of ${file} does not exist`));
+    if (!text.includes(file) && !text.includes(path.posix.basename(file))) fail(`CI owner ${owner} no longer references ${file}`);
+    if (Object.hasOwn(MANUAL_ONLY_TESTS, file)) fail(`${file} is listed as both CI-owned and manual-only`);
+  }
+  for (const [file, { reason }] of Object.entries(MANUAL_ONLY_TESTS)) {
+    if (!sources.includes(file)) fail(`MANUAL_ONLY_TESTS lists ${file}, which is not a test source`);
+    if (!reason) fail(`${file} is manual-only without a reason`);
+  }
+  for (const file of sources) {
+    const executed = executedByUnit(file);
+    const classes = [
+      executed && 'unit-target',
+      browserFiles.has(file) && 'browser-shard',
+      Object.hasOwn(CI_OWNED_TESTS, file) && 'ci-owned',
+      Object.hasOwn(MANUAL_ONLY_TESTS, file) && 'manual-only',
+    ].filter(Boolean);
+    if (classes.length > 1) fail(`${file} is classified more than once (${classes.join(', ')}); a manual-only file must not be executed`);
+    if (classes.length === 0) {
+      const owner = [...UNIT_TARGETS]
+        .sort((a, b) => b.path.length - a.path.length)
+        .find(({ path: targetPath }) => targetPath === '.' || file.startsWith(`${targetPath}/`));
+      const label = `Unit target ${owner.id}`;
+      unclassified.set(label, [...(unclassified.get(label) ?? []), file]);
+    } else if (executed) counts.unit += 1;
+    else if (classes[0] === 'browser-shard') counts.browser += 1;
+    else if (classes[0] === 'ci-owned') counts.ciOwned += 1;
+    else counts.manual += 1;
+  }
+  const messages = [...unclassified].map(
+    ([label, files]) =>
+      `${label} does not execute these test files: ${files.join(', ')} (run them from the target script, or classify them in CI_OWNED_TESTS or MANUAL_ONLY_TESTS)`,
+  );
+  if (messages.length) fail(messages.join('; '));
+  for (const { target, patterns } of targetPatterns) {
+    if (!sources.some(file => patterns.some(pattern => testFilePattern(pattern, file)))) fail(`Unit target ${target.id} has no test files`);
+  }
+  return counts;
 }
 
 async function checkCoverage() {
@@ -295,24 +360,10 @@ async function checkCoverage() {
     fail(`Unexpected test typecheck scopes: ${TEST_TYPECHECK_SCOPES.join(', ')}`);
   }
 
-  let testFiles = 0;
-  for (const target of UNIT_TARGETS) {
-    const packageRoot = path.join(root, target.path);
-    const manifest = target.path === '.' ? rootManifest : packageManifests.get(target.id);
-    const testScript = target.path === '.' ? manifest.scripts?.['test:scripts'] : manifest.scripts?.test;
-    if (!testScript) fail(`Unit target ${target.id} has no package.json test script`);
-    const testDirectory = path.join(packageRoot, target.path === '.' ? 'scripts' : '.');
-    const selectedFiles = (await listFiles(testDirectory)).filter(isUnitTestFile);
-    testFiles += await assertTestPatterns({
-      label: `Unit target ${target.id}`,
-      script: testScript,
-      files: selectedFiles,
-      relativeTo: packageRoot,
-    });
-  }
+  const testFiles = await checkTestSourceCoverage();
 
   console.log(
-    `Coverage PASS: ${WORKSPACES.length} workspaces, ${UNIT_TARGETS.length} unit targets, ${TYPECHECK_TARGETS.length} production typecheck groups, ${TEST_TYPECHECK_SCOPES.length} test typecheck scopes, ${testFiles} test/spec files mapped to package scripts.`,
+    `Coverage PASS: ${WORKSPACES.length} workspaces, ${UNIT_TARGETS.length} unit targets, ${TYPECHECK_TARGETS.length} production typecheck groups, ${TEST_TYPECHECK_SCOPES.length} test typecheck scopes, ${testFiles.total} test/acceptance sources classified (${testFiles.unit} unit-target runs, ${testFiles.browser} browser shards, ${testFiles.ciOwned} other CI owners, ${testFiles.manual} manual-only).`,
   );
 }
 

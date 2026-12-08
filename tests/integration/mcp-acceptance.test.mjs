@@ -958,8 +958,8 @@ test("[TEST-MCP-CORE-001-001] stdio and Streamable HTTP enforce external Assista
   const bearerHttp = await apiRequest(host, `/api/projects/${encodeURIComponent(projectId)}/modules/assistant/rewrite/stream`, {
     method: "POST", accessToken: host.credentials.mcp, body: { sceneId: "missing-scene", sentenceIndex: 0 },
   });
-  assert.equal(bearerHttp.status, 403);
-  assert.equal((await responseJson(bearerHttp, "direct bearer Assistant HTTP route")).code, "OAUTH_MCP_MODULE_DENIED");
+  // The Assistant rewrite stream route is retired (absent from the HTTP contract), so it is unreachable rather than denied.
+  assert.equal(bearerHttp.status, 404);
 
   const proposal = success(await stdio.client.callTool({
     name: "invoke_action",

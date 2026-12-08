@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { CONFORMANCE_TASKS, TEST_TYPECHECK_SCOPES, TYPECHECK_TARGETS, WORKSPACES } from './contract.mjs';
+import { CONFORMANCE_TASKS, ROOT_INTEGRATION_WORKSPACES, TEST_TYPECHECK_SCOPES, TYPECHECK_TARGETS, WORKSPACES } from './contract.mjs';
 
 const sections = ['dependencies', 'optionalDependencies', 'devDependencies', 'peerDependencies'];
 
@@ -75,7 +75,8 @@ export function createWorkspaceGraph(manifests, workspaces = WORKSPACES) {
   // implicit inputs are deliberately retained by the caller.
   function taskRoots(task) {
     if (task === 'coverage') return { roots: [], buildRoots: [] };
-    if (task === 'unit-root' || task === 'db-contract' || Object.hasOwn(CONFORMANCE_TASKS, task) || task === 'safety') {
+    if (task === 'unit-root') return { roots: ROOT_INTEGRATION_WORKSPACES, buildRoots: ROOT_INTEGRATION_WORKSPACES };
+    if (task === 'db-contract' || Object.hasOwn(CONFORMANCE_TASKS, task) || task === 'safety') {
       return { roots: ['api'], buildRoots: ['api'] };
     }
     if (task.startsWith('unit-') && byId.has(task.slice(5))) return { roots: [task.slice(5)], buildRoots: [] };
