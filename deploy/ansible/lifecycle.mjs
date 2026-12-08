@@ -57,6 +57,9 @@ function snapshot(file, copy) {
   fs.chmodSync(copy, record.mode & 0o777);
 }
 function install(file, destination) { requireState(regular(file, false), 'Missing regular deployment snapshot'); fs.copyFileSync(file, destination); fs.chmodSync(destination, 0o600); }
+// deploy-finish owns the off-VM transfer, whose inner SIGKILL limit is 60 minutes (backup-console-control.ts);
+// the outer limit adds time for that kill and for the control to record the failure before the candidate is refused.
+const OFF_VM_RECEIPT_TIMEOUT_MS = (60 + 5) * 60_000;
 function remove(...files) { for (const file of files) fs.rmSync(file, { force: true }); }
 function durableWrite(file, data, exclusive = true) {
   const fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_CREAT | (exclusive ? fs.constants.O_EXCL : fs.constants.O_TRUNC), 0o600);
@@ -587,6 +590,33 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   // The held journal, prior release, backup and host lock have already been verified; do not let stale
   // scratch files block the next explicitly approved resumption.
   if (held) remove(intent + '.tmp', release + '.tmp');
+  else {
+    // Without a journal no transaction is recoverable. An interruption between snapshot and intent creation, or during
+    // journal cleanup after commit, leaves rollback copies behind. Under the host lock only copies proven to be ours are
+    // cleared: a (possibly truncated) prefix of the live source, or the prior record of the committed release. Any other
+    // content is an unknown state and stays for the owner.
+    let previousImage;
+    try { previousImage = json(release).previousImage; } catch { /* no committed release to compare */ }
+    const stale = (file, live, imageOf) => {
+      if (!exists(file)) return false;
+      requireState(regular(file, false), 'Unrecognized rollback snapshot without a deployment journal');
+      const copy = fs.readFileSync(file);
+      const source = exists(live) ? fs.readFileSync(live) : Buffer.alloc(0);
+      let image;
+      try { image = imageOf(copy.toString('utf8')); } catch { /* unparsable copy cannot match the prior image */ }
+      requireState(source.subarray(0, copy.length).equals(copy) && exists(live) ||
+        (image !== undefined && image === previousImage),
+      'Unrecognized rollback snapshot without a deployment journal');
+      return true;
+    };
+    const orphans = [
+      stale(path.join(state, 'rollback-api.container'), active, text => only(text, 'Image')) &&
+        path.join(state, 'rollback-api.container'),
+      stale(path.join(state, 'rollback-release.json'), release, text => JSON.parse(text).image) &&
+        path.join(state, 'rollback-release.json'),
+    ].filter(Boolean);
+    if (orphans.length) { remove(...orphans); fsyncDirectory(state); }
+  }
   const [dbActive, dbHealth, dbSource, connector, gateState, observed] = await Promise.all([
     command('systemctl', ['--user','is-active','--quiet','codexia-db.service']),
     command('podman', ['inspect','--format','{{.State.Health.Status}}','codexia-db']),
@@ -764,7 +794,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     const fields = artifact.stdout.split(/\r?\n/u);
     if (fields.length < 2 ||
       !(await command(backupControl,['deploy-finish',s.backupPendingId,fields[0],fields[1]],
-        {inheritLock:true})).ok) return fail('Off-VM backup admission failed; candidate was not applied');
+        {inheritLock:true, timeout:OFF_VM_RECEIPT_TIMEOUT_MS})).ok) return fail('Off-VM backup admission failed; candidate was not applied');
   }
   checkpoint('backup');
   if (cfg.schemaChange) {

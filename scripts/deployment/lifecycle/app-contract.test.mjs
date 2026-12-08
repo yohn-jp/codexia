@@ -306,6 +306,16 @@ test('lifecycle readiness uses real conditions without time-based sleep loops', 
   assert.doesNotMatch(db, /^Tmpfs=\/var\/run\/postgresql:/mu);
 });
 
+test('off-VM receipt wait outlasts the transfer limit and orphan rollback copies are never cleared unproven', () => {
+  const lifecycle = readFileSync(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url), 'utf8');
+  const control = readFileSync(new URL('../../../packages/api/src/backup-console-control.ts', import.meta.url), 'utf8');
+  const inner = Number(control.match(/timeout: (\d+) \* 60_000/u)?.[1]);
+  const outer = Number(lifecycle.match(/OFF_VM_RECEIPT_TIMEOUT_MS = \((\d+) \+ (\d+)\) \* 60_000/u)?.slice(1).reduce((a, b) => a * 1 + b * 1));
+  assert.ok(inner >= 60 && outer > inner, 'the outer receipt wait must exceed the inner transfer kill limit');
+  assert.match(lifecycle, /'deploy-finish'[^\n]*\n[^\n]*timeout:OFF_VM_RECEIPT_TIMEOUT_MS/u);
+  assert.match(lifecycle, /Unrecognized rollback snapshot without a deployment journal/u);
+});
+
 test('every selected lifecycle source also selects an exact-source backend artifact', () => {
   const consumerPaths = workflow.on.pull_request.paths;
   const producerPaths = backendWorkflow.on.pull_request.paths;

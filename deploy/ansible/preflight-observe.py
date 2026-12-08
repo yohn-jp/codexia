@@ -483,9 +483,13 @@ def observe_transaction(state_dir):
             result["schemaChange"] = {"from": change["from"], "target": change["target"],
                                       "priorImage": images[0], "backupRunId": data["backupRunId"]}
         return result
-    # An orphan temporary journal or rollback snapshot is not proof of a clean slot.
-    for name in ("deploy-transaction.json.tmp", "deployed-release.json.tmp",
-                 "rollback-api.container", "rollback-release.json"):
+    # An orphan temporary journal is not proof of a clean slot. Rollback copies left by an interruption around the
+    # journal are only classified and cleared by the lifecycle under the host lock, and only for an existing release;
+    # a clean slot must have none.
+    names = ["deploy-transaction.json.tmp", "deployed-release.json.tmp"]
+    if metadata(state_dir / "deployed-release.json") is None:
+        names += ["rollback-api.container", "rollback-release.json"]
+    for name in names:
         require(metadata(state_dir / name) is None)
     return None
 
