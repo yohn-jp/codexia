@@ -1900,7 +1900,10 @@ test('finite wait budgets: lock, pool saturation, idle transaction, statement an
   // Pool saturation: connection acquisition is bounded and the pool recovers after release.
   const held = await Promise.all([pool.connect(), pool.connect(), pool.connect()]);
   try {
-    await assert.rejects(bounded.transaction(async () => undefined), unavailable);
+    await assert.rejects(
+      bounded.transaction(async () => undefined),
+      unavailable,
+    );
   } finally {
     for (const client of held) client.release();
   }
@@ -1942,7 +1945,10 @@ test('finite wait budgets: lock, pool saturation, idle transaction, statement an
     };
     return client;
   };
-  await assert.rejects(bounded.transaction(transaction => transaction.createDocument(newDocument(first.id, lostKey))), unavailable);
+  await assert.rejects(
+    bounded.transaction(transaction => transaction.createDocument(newDocument(first.id, lostKey))),
+    unavailable,
+  );
   dropCommit = false;
   assert.equal(await activeDocuments(first.id), 2);
   const replay = await bounded.transaction(transaction => transaction.createDocument(newDocument(first.id, lostKey)));
