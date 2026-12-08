@@ -33,9 +33,6 @@
     "@codexia/module-runtime": "workspace:*",
     "@codexia/module-story": "workspace:*",
     "@codexia/module-nlp": "workspace:*",
-    "yaml": "catalog:production",
-    "react": "catalog:production",
-    "react-dom": "catalog:production",
     "@huggingface/transformers": "4.3.2"
   },
   "codexiaModule": {
@@ -59,5 +56,10 @@
       "meta/scriptorium/modules/semantic"
     ],
     "locality": "local"
+  },
+  "devDependencies": {
+    "react": "catalog:production",
+    "react-dom": "catalog:production",
+    "yaml": "catalog:production"
   }
 }
