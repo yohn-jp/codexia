@@ -20,7 +20,9 @@ import {
 } from '@codexia/persistence-contracts';
 import { Pool } from 'pg';
 import {
+  createHostDatabasePool,
   createPostgresPersistence,
+  POSTGRES_WAIT_BUDGET,
   initializeFreshPostgresSchema,
   inspectPostgresSchema,
   packagedSchemaFingerprint,
@@ -83,6 +85,17 @@ before(async () => {
 after(async () => {
   await persistence.close();
   await directPool.end();
+});
+
+test('runtime host pool uses bounded waits and handles idle client errors', async () => {
+  const pool = createHostDatabasePool(connectionString);
+  try {
+    assert.equal(pool.options.connectionTimeoutMillis, POSTGRES_WAIT_BUDGET.connectionTimeoutMillis);
+    assert.ok(pool.listenerCount('error') > 0, 'idle PostgreSQL disconnect must not be unhandled');
+    assert.equal((await pool.query('SELECT 1 AS healthy')).rows[0]?.healthy, 1);
+  } finally {
+    await pool.end();
+  }
 });
 
 test('fresh schema initialization is repeatable and rejects untracked database objects', async t => {

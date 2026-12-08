@@ -8,13 +8,14 @@ import type { CoreStore } from '@codexia/core';
 import { ModuleRuntime, type ModuleRuntimeOptions, type WorkerJobLifecycleSnapshot } from '@codexia/module-runtime';
 import { type Persistence, PersistenceError } from '@codexia/persistence-contracts';
 import {
+  createHostDatabasePool,
   createPostgresPersistence,
   initializeFreshPostgresSchema,
   type PostgresPersistence,
   verifyPostgresSchema,
 } from '@codexia/persistence-postgres';
 import Fastify, { type FastifyInstance, type FastifyRequest, type HTTPMethods } from 'fastify';
-import { Pool } from 'pg';
+import type { Pool } from 'pg';
 import { resolveBetterAuthOidcSettings } from './auth-mode.js';
 import { verifyAuthSchema } from './auth-schema.js';
 import { type BackupConsoleOptions, loadBackupConsole, registerBackupConsole } from './backup-console-routes.js';
@@ -1027,7 +1028,7 @@ async function postgresPersistenceOptions() {
     throw new Error('Codexia PostgreSQL is unavailable at startup', { cause: error });
   }
   startupMark('db_connected');
-  return { persistence, hostDatabase: new Pool({ connectionString }), closePersistenceOnShutdown: true };
+  return { persistence, hostDatabase: createHostDatabasePool(connectionString), closePersistenceOnShutdown: true };
 }
 
 async function loadProfileRuntimeOptions(profile: string): Promise<Omit<ModuleRuntimeOptions, 'cacheDirectory'>> {
