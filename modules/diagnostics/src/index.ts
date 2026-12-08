@@ -8,8 +8,6 @@ import type { WorkerService } from "@codexia/contracts";
 import YAML from "yaml";
 import { addSynonymDiagnosticIssues, DIAGNOSTICS_ENGINE_ID, DIAGNOSTICS_ENGINE_VERSION, DIAGNOSTICS_MODULE_VERSION, type DiagnosticsWorkerInput, type DiagnosticsWorkerOutput, type PlotSemanticWorkerInput, type StylometricDeviationWorkerInput, type VoiceDeviationWorkerInput, type VoiceWorkerInput } from "./analysis.js";
 import { loadLintRulesConfig, loadPlotLexiconConfig, loadToneLexiconConfig } from "./config.js";
-import { evaluateLintRules } from "./linter/rulesEvaluator.js";
-import { transformText } from "./linter/textTransformer.js";
 import { formatManuscript } from "./linter/manuscriptFormat.js";
 import { hashManuscriptText } from "./textHash.js";
 import type { LintRule, LintWarning } from "./linter/types.js";
@@ -638,8 +636,9 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
     action("diagnostics.lint", "compute", { parse: parseLint }, async (value, context) => {
       const { text } = value as ReturnType<typeof parseLint>;
       const config = await loadLintRulesConfig(context.reader);
-      const warnings: LintWarning[] = evaluateLintRules(text, config.rules);
-      const transformed = transformText(text, config.rules);
+      const { warnings, transformed } = await runDiagnosticsWorker<{ warnings: LintWarning[]; transformed: string }>(
+        moduleContext, context, "diagnostics.lint", { text, rules: config.rules },
+      );
       return { ok: true, snapshot: context.reader.snapshot, data: { warnings, fixed: transformed !== text, body: transformed } };
     }),
     action("diagnostics.proposeLintFix", "propose", { parse: parseFix }, async (value, context) => {
@@ -662,8 +661,9 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
       if (file.content.length > MAX_TEXT_LENGTH + 100_000) throw new TypeError("Manuscript exceeds the lint size limit");
       const config = await loadLintRulesConfig(context.reader);
       const { prefix, body } = splitManuscriptMarkdown(file.content);
-      const warnings = evaluateLintRules(body, config.rules);
-      const transformed = transformText(body, config.rules);
+      const { warnings, transformed } = await runDiagnosticsWorker<{ warnings: LintWarning[]; transformed: string }>(
+        moduleContext, context, "diagnostics.lint", { text: body, rules: config.rules },
+      );
       if (transformed === body) return { ok: true, snapshot: context.reader.snapshot, data: { path, warnings, fixed: false, body } };
       const updated = prefix + transformed;
       const proposedOperationId = operationId ?? randomUUID();

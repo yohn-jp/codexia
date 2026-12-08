@@ -241,6 +241,7 @@ test("native scene body formatting and lint fixes are revision-bound proposals a
     assert.equal(lintProposal.operations[0]?.writes[0]?.content, "---\n正体と真相……\n---\n星野は夜明けを待った……。\n\t「もう大丈夫だ。」");
     assert.equal(files.get(nativePath)?.content, original, "lint proposals do not change the selected snapshot");
     assert.deepEqual(lintReads, [nativePath, "meta/scriptorium/modules/diagnostics/lint-rules.yaml"]);
+    assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, [], "lint worker is released before proposing");
 
     const formatResult = await runtime.invokeAction("diagnostics", "diagnostics.formatManuscript", { sceneId: nativeSceneId }, host);
     assert.equal(formatResult.ok, true, JSON.stringify(formatResult));
