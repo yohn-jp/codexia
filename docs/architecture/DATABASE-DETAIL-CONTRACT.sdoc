@@ -413,6 +413,12 @@ TITLE: 書込トランザクションの有限待機
 MID: a6a77c6043f44791af8b00c19a0c1002
 STATEMENT: >>>
 作品単位の既存lock・advisory lockと冪等性を維持し、runtime接続のlock待機、statement実行、idle in transactionに有限の上限を設ける。値は正規の接続／トランザクション設定で所有し、保存・大規模apply・保守を区別した実PG17計測で決める。固定値の採用は計測前に宣言しない。timeout・abort・接続断でtransactionを確実にrollbackし、poolの接続を安全に解放する。DB確定前の成功receiptを返さない。同一projectのlock保持、別projectの並行保存、idle接続、timeout後の再試行、commit後応答喪失を実DBで検証する。HTTPエラーと再送は [LINK: DOC-ARCHITECTURE-API-CONTRACT, API contract] が所有する。
+
+採用した初期値は `packages/persistence-postgres` の `POSTGRES_WAIT_BUDGET` が所有し、runtime Poolの全接続へ適用する。connection取得5秒、lock_timeout 5秒、statement_timeout 8秒、idle_in_transaction_session_timeout 10秒である。呼出側が明示した値だけがこれを上書きでき、`read` の明示statement予算はtransaction内で優先される。保守CLIなど経路別の予算が必要になった場合は、同じ設定の所有者で明示的に上書きし、第二の設定経路を作らない。
+
+値は実PostgreSQL 17で、無制限設定のPoolを用いて次の経路を区別して計測し決めた。既存文書へのrevision保存（直列と並行）、ChangeSetの作成・承認後のapply（操作数を段階的に増加）、保守CLIが使う走査クエリ（多数のprojectに対するページ取得）、Pool飽和時の接続取得待ち、同一project lock待ちである。lock待ちは最長のapplyが完了する時間に余裕を持たせ、statementとidleは最長の1 transaction全体より長く1 statementよりはるかに長い値とした。単一ホストの合成計測であり、実運用の分布や全域性能は証明しない。[LINK: DOC-PERFORMANCE-PERFORMANCE-MEASUREMENT, 性能計測] に絶対閾値はないため、承認済み予算との衝突はない。観測で不足が示された場合は計測を添えて値を改訂する。測定コマンドと結果は検証を行うPull Requestに残し、この文書へ実行結果を置かない。
+
+lock_timeout（55P03）、statement_timeout（57014）、idle-in-transaction終了（25P03）、接続断・connection取得超過は `PersistenceError` の `unavailable` に写像し、既存のAPIは503 `PERSISTENCE_UNAVAILABLE` を返す。transactionがrollbackまたはサーバー側で終了した失敗と、COMMIT応答喪失のような結果不明を同じ型で返すため、利用者は同一Idempotency-Keyでのみ再送し、保存済みならreceiptの再生で確定する。ROLLBACKに失敗した接続とサーバーに切断された接続はPoolへ戻さず破棄する。
 <<<
 
 [[/SECTION]]

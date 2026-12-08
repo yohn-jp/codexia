@@ -442,6 +442,10 @@ function databaseUnavailable(): PersistenceError {
 
 function databaseError(error: unknown): unknown {
   if (error instanceof PersistenceError) return error;
+  // pg reports a socket closed by the server (idle-in-transaction termination, restart) without a SQLSTATE.
+  if (error instanceof Error && /^(Connection terminated|Client has encountered a connection error)/u.test(error.message)) {
+    return databaseUnavailable();
+  }
   if (!error || typeof error !== 'object' || !('code' in error)) return error;
   const code = (error as { code?: unknown }).code;
   if (
@@ -450,6 +454,7 @@ function databaseError(error: unknown): unknown {
   ) {
     return databaseUnavailable();
   }
+  if (code === '55P03' || code === '57014' || code === '25P03') return databaseUnavailable();
   if (code === '23505') return new PersistenceError('conflict', 'A persistence constraint rejected the write');
   if (code === '23503' || code === '23514' || code === '22P02') {
     return new PersistenceError('validation', 'A persistence constraint rejected the write');
@@ -2942,11 +2947,22 @@ function mapDatabaseError(error: unknown): never {
   throw databaseError(error);
 }
 
+/**
+ * Finite-wait budgets of the runtime pool (DATABASE-DETAIL-CONTRACT bounded-write-transactions).
+ * Values are derived from the PostgreSQL 17 measurement recorded in that contract; callers may only override them explicitly.
+ */
+export const POSTGRES_WAIT_BUDGET = {
+  connectionTimeoutMillis: 5_000,
+  lock_timeout: 5_000,
+  statement_timeout: 8_000,
+  idle_in_transaction_session_timeout: 10_000,
+} as const;
+
 export class PostgresPersistence implements Persistence {
   private readonly pool: Pool;
 
   constructor(config: PoolConfig | string) {
-    this.pool = new Pool(typeof config === 'string' ? { connectionString: config } : config);
+    this.pool = new Pool({ ...POSTGRES_WAIT_BUDGET, ...(typeof config === 'string' ? { connectionString: config } : config) });
   }
 
   async checkHealth(): Promise<void> {
@@ -3065,6 +3081,12 @@ export class PostgresPersistence implements Persistence {
     options?.signal.throwIfAborted();
     const client = options ? await this.acquireReadClient(options.signal) : await this.acquireClient();
     let released = false;
+    let connectionError: Error | undefined;
+    const onClientError = (error: Error) => {
+      connectionError = error;
+    };
+    client.on('error', onClientError);
+    let discard = false;
     const onAbort = () => {
       released = true;
       client.release(true);
@@ -3080,17 +3102,29 @@ export class PostgresPersistence implements Persistence {
       await client.query('COMMIT');
       return result;
     } catch (error) {
-      if (!released) await client.query('ROLLBACK').catch(() => undefined);
+      if (!released)
+        await client.query('ROLLBACK').catch(() => {
+          discard = true;
+        });
       options?.signal.throwIfAborted();
-      return mapDatabaseError(error);
+      return mapDatabaseError(connectionError ?? error);
     } finally {
       options?.signal.removeEventListener('abort', onAbort);
-      if (!released) client.release();
+      client.removeListener('error', onClientError);
+      if (!released) client.release(discard || connectionError ? true : undefined);
     }
   }
 
   async transaction<T>(work: (transaction: PersistenceTransaction) => Promise<T>): Promise<T> {
     const client = await this.acquireClient();
+    // A server-side termination (idle-in-transaction timeout, admin kill) arrives as a client 'error'
+    // event while no query is active; without a listener it would crash the process.
+    let connectionError: Error | undefined;
+    const onClientError = (error: Error) => {
+      connectionError = error;
+    };
+    client.on('error', onClientError);
+    let discard = false;
     try {
       await client.query('BEGIN');
       const transaction = new PostgresTransaction(client, false);
@@ -3099,10 +3133,14 @@ export class PostgresPersistence implements Persistence {
       await client.query('COMMIT');
       return result;
     } catch (error) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      mapDatabaseError(error);
+      // A failed ROLLBACK leaves the connection in an unknown state: destroy it instead of returning it to the pool.
+      await client.query('ROLLBACK').catch(() => {
+        discard = true;
+      });
+      return mapDatabaseError(connectionError ?? error);
     } finally {
-      client.release();
+      client.removeListener('error', onClientError);
+      client.release(discard || connectionError ? true : undefined);
     }
   }
 
