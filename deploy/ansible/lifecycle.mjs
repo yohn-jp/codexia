@@ -556,8 +556,13 @@ export function clearOrphanRollbackCopies(verifiedPreviousImage) {
   const previousImage = verifiedPreviousImage;
   const refuse = () => { throw Error('Unrecognized rollback snapshot without a deployment journal'); };
   for (const file of [unitCopy, releaseCopy]) if (exists(file) && !regular(file, false)) refuse();
-  const prefixOfLive = (file, live) => exists(live) && fs.readFileSync(live).subarray(0, fs.statSync(file).size)
-    .equals(fs.readFileSync(file));
+  // Each file is read once and compared from those bytes, so nothing is checked and then re-read.
+  const prefixOfLive = (file, live) => {
+    try {
+      const copy = fs.readFileSync(file);
+      return fs.readFileSync(live).subarray(0, copy.length).equals(copy);
+    } catch { return false; }
+  };
   // The prior release as it was committed: both copies agree (reviewedRelease) and are the recorded previous image.
   // Cleanup removes the Quadlet copy first, so a lone release copy is checked on the same Auth and owner facts.
   const priorProven = () => {
