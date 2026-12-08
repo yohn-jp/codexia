@@ -607,6 +607,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
    * transition is allowed for exactly this document, generation and selection intent. A grant is never reused.
    */
   async function protectTransition(options: { intent?: number; isCurrent?: () => boolean } = {}): Promise<TransitionProtection> {
+    lastGrant = null;
     const requestId = createId();
     view?.flushResume();
     let editor: 'ready' | 'composing' | 'unavailable' = 'ready';
@@ -614,6 +615,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     if (view) {
       try {
         observed = view.readForNavigation();
+        if (observed === undefined) editor = 'unavailable';
       } catch {
         editor = view.isComposing() ? 'composing' : 'unavailable';
       }
@@ -640,12 +642,29 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     return { allowed: false, reason: null };
   }
 
-  /** Acting on a grant asks the machine again, with the editor observed anew. */
+  /** Acting on a grant re-observes the editor; the machine owns the one-time decision. */
   function confirmTransition(): boolean {
     const requestId = lastGrant;
+    lastGrant = null;
     if (!requestId) return false;
-    machine.send({ type: 'NAVIGATION.CONSUME', requestId, editor: view?.isComposing() ? 'composing' : 'ready' });
-    return selectPersistenceNavigationResult(machine.getSnapshot(), requestId).state === 'allowed';
+    let editor: 'ready' | 'composing' | 'unavailable' = 'ready';
+    if (view) {
+      try {
+        const observed = view.readForNavigation();
+        if (observed === undefined) editor = 'unavailable';
+        else {
+          editor = view.isComposing() ? 'composing' : 'ready';
+          if (session && observed !== session.markdown) {
+            editorChanged(observed, minimalTextChanges(session.markdown, observed));
+          }
+        }
+      } catch {
+        editor = view.isComposing() ? 'composing' : 'unavailable';
+      }
+    }
+    const previous = selectPersistenceNavigationResult(machine.getSnapshot(), requestId);
+    machine.send({ type: 'NAVIGATION.CONSUME', requestId, editor });
+    return previous.state === 'allowed' && selectPersistenceNavigationResult(machine.getSnapshot(), requestId).state === 'consumed';
   }
 
   /** Resolves with the journal protection result of exactly this generation, read from the machine. */
