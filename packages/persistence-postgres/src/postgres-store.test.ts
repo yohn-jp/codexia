@@ -572,6 +572,59 @@ test('[TEST-DATA-002-002] UTF-16 edits, idempotency, revision restoration and st
   );
 });
 
+test('evidence anchor updates reject a different document without treating its version as stale', async () => {
+  const project = await createProject(`anchor-document-binding-${randomUUID()}`);
+  const first = await createDocument(project.id, 'ABCDEF');
+  const other = await createDocument(project.id, 'ABCDEF');
+  const evidenceId = randomUUID() as EvidenceId;
+  const original = await persistence.transaction(transaction =>
+    transaction.saveEvidenceAnchor({
+      projectId: project.id,
+      id: evidenceId,
+      documentId: first.document.id,
+      revisionId: first.revision.id,
+      fromUtf16: 1,
+      toUtf16: 3,
+      quoteSha256: sha256('BC'),
+      status: 'proposed',
+      expectedVersion: null,
+    }),
+  );
+  const changedDocument = {
+    projectId: project.id,
+    id: evidenceId,
+    documentId: other.document.id,
+    revisionId: other.revision.id,
+    fromUtf16: 1,
+    toUtf16: 3,
+    quoteSha256: sha256('BC'),
+    status: 'confirmed' as const,
+    expectedVersion: original.version,
+  };
+  await assert.rejects(
+    persistence.transaction(transaction => transaction.saveEvidenceAnchor(changedDocument)),
+    (error: unknown) => error instanceof PersistenceError && error.code === 'not_found',
+  );
+  assert.equal((await persistence.read(reader => reader.getEvidenceAnchor(project.id, evidenceId)))?.documentId, first.document.id);
+  assert.equal((await persistence.read(reader => reader.listEvidenceHistory(project.id, evidenceId))).length, 1);
+
+  const updated = await persistence.transaction(transaction =>
+    transaction.saveEvidenceAnchor({
+      ...changedDocument,
+      documentId: first.document.id,
+      revisionId: first.revision.id,
+    }),
+  );
+  assert.equal(updated.version, original.version + 1);
+  await assert.rejects(
+    persistence.transaction(transaction => transaction.saveEvidenceAnchor({
+      ...changedDocument, documentId: first.document.id, revisionId: first.revision.id,
+    })),
+    (error: unknown) => error instanceof PersistenceError && error.code === 'conflict',
+  );
+  assert.equal((await persistence.read(reader => reader.listEvidenceHistory(project.id, evidenceId))).length, 2);
+});
+
 test('native restore of identical text keeps confirmed evidence and mentions', async () => {
   const project = await createProject(`native-restore-anchor-${randomUUID()}`);
   const initial = await createDocument(project.id, 'ABCDEF');

@@ -2079,10 +2079,14 @@ class PostgresTransaction implements PersistenceTransaction {
         ],
       );
       if (!result.rows[0]) {
-        const current = await this.query('SELECT version FROM text_anchor WHERE project_id = $1 AND id = $2', [
+        const current = await this.query('SELECT document_id, version FROM text_anchor WHERE project_id = $1 AND id = $2', [
           command.projectId,
           command.id,
         ]);
+        // An existing anchor belongs to its original document. A mismatched document is not a version conflict.
+        if (current.rows[0] && current.rows[0].document_id !== command.documentId) {
+          throw notFound('evidence_anchor', command.id);
+        }
         throw conflict('evidence_anchor', command.id, command.expectedVersion, current.rows[0] ? asNumber(current.rows[0].version) : null);
       }
     }
