@@ -3,8 +3,8 @@ import test from 'node:test';
 import { consumeGrant, issueGrantToken, peekGrant } from './better-auth/grants.js';
 import { createLockedAuthHandler } from './better-auth/mutation-lock.js';
 import { createLegacyOidcPlugin } from './better-auth/oauth-provider.js';
-import { createSessionOperations } from './better-auth/session.js';
 import { requiresRegistrationSession, resolveAuthRuntimeMode } from './better-auth/runtime-policy.js';
+import { createSessionOperations } from './better-auth/session.js';
 import { type BetterAuthRuntimeConfig, createBetterAuthRuntime } from './better-auth.js';
 
 const baseConfig: BetterAuthRuntimeConfig = {
@@ -69,9 +69,15 @@ test('Better Auth supports Passkey-first bootstrap without upstream OIDC', async
 });
 
 test('legacy OIDC refuses sign-up in every serving runtime and only the pinned bootstrap may enroll the approved subject', () => {
-  const oidc = { issuer: 'https://idp.example.test', configuredIssuer: 'https://idp.example.test', clientId: 'codexia-web', clientSecret: 'x'.repeat(24) };
+  const oidc = {
+    issuer: 'https://idp.example.test',
+    configuredIssuer: 'https://idp.example.test',
+    clientId: 'codexia-web',
+    clientSecret: 'x'.repeat(24),
+  };
   const signUpDisabled = (subject: string | undefined) =>
-    (createLegacyOidcPlugin(oidc, subject) as unknown as { options: { config: { disableSignUp?: boolean }[] } }).options.config[0]?.disableSignUp;
+    (createLegacyOidcPlugin(oidc, subject) as unknown as { options: { config: { disableSignUp?: boolean }[] } }).options.config[0]
+      ?.disableSignUp;
   assert.equal(signUpDisabled(undefined), true);
   assert.equal(signUpDisabled('approved-subject'), false);
 });

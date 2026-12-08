@@ -3,7 +3,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 const dist = '/app/node_modules/@codexia/api/dist/';
-const { readBetterAuthMigrationConfig } = await import(dist + 'migrate-auth.js');
+const { migrateBetterAuth, readBetterAuthMigrationConfig } = await import(dist + 'migrate-auth.js');
 const { createBetterAuthRuntime } = await import(dist + 'better-auth.js');
 const { provisionSetupOAuthClients } = await import(dist + 'setup-oauth-clients.js');
 
@@ -11,6 +11,8 @@ const identity = { sub: 'codexia-fixture-owner', email: 'codexia-fixture-owner@e
 const config = readBetterAuthMigrationConfig(true);
 const ownerId = config.ownerSubject;
 const [iosClientId] = config.ownerClientIds;
+// The canonical Better Auth migration creates the user/account/session schema before any owner row exists.
+await migrateBetterAuth(config);
 const registrationId = new AsyncLocalStorage();
 const provisioningOwner = new AsyncLocalStorage();
 const runtime = createBetterAuthRuntime(config, {
