@@ -74,7 +74,7 @@ function StorageProtectionNote() {
       {text === null ? null : <p className={saveState.detailText}>{text}</p>}
       {capacityLow ? (
         <p className={saveState.detailText}>
-          この端末の空き容量が少なくなっています。下書きの記録に失敗する前に不要なデータを整理してください。
+          このブラウザーのこのサイトの保存領域が上限に近づいています（端末全体の空き容量ではありません）。下書きの記録に失敗する前に、このサイトのデータを整理してください。
         </p>
       ) : null}
     </>

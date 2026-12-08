@@ -1216,7 +1216,7 @@ export type StorageProtection = 'unrequested' | 'requesting' | 'persistent' | 'b
 
 export interface StorageProtectionState {
   protection: StorageProtection;
-  /** The browser reports that most of the origin quota is used. An estimate, never a guarantee. */
+  /** The browser estimates that most of this origin's storage quota is used (not the device's free disk space). An estimate, never a guarantee. */
   capacityLow: boolean;
 }
 
@@ -1247,23 +1247,39 @@ async function observeCapacityLow(): Promise<boolean> {
   }
 }
 
-/**
- * Requests persistent storage once per page session after the first journal write. Later calls reuse the
- * first request, so a denial is not asked again on every keystroke. The result only informs the display.
- */
-export function ensurePersistentStorageRequested(): Promise<void> {
-  if (storageProtectionState.protection !== 'unrequested') return Promise.resolve();
-  publishStorageProtection({ ...storageProtectionState, protection: 'requesting' });
-  return (async () => {
-    const granted = await requestPersistentStorage();
+let persistentStorageRequested = false;
+let capacityRefresh: Promise<void> | null = null;
+
+function refreshCapacityLow(): Promise<void> {
+  capacityRefresh ??= (async () => {
     const capacityLow = await observeCapacityLow();
+    if (capacityLow !== storageProtectionState.capacityLow) publishStorageProtection({ ...storageProtectionState, capacityLow });
+  })().finally(() => {
+    capacityRefresh = null;
+  });
+  return capacityRefresh;
+}
+
+/**
+ * Requests persistent storage once per page session so a denial is not asked again on every keystroke, but
+ * re-reads the origin usage estimate on every call so the warning appears and clears as usage changes.
+ * The results only inform the display.
+ */
+export async function ensurePersistentStorageRequested(): Promise<void> {
+  if (!persistentStorageRequested) {
+    persistentStorageRequested = true;
+    publishStorageProtection({ ...storageProtectionState, protection: 'requesting' });
+    const granted = await requestPersistentStorage();
     publishStorageProtection({
+      ...storageProtectionState,
       protection: granted === null ? 'unsupported' : granted ? 'persistent' : 'best-effort',
-      capacityLow,
     });
-  })();
+  }
+  await refreshCapacityLow();
 }
 
 export function resetStorageProtectionForTest(): void {
+  persistentStorageRequested = false;
+  capacityRefresh = null;
   publishStorageProtection({ protection: 'unrequested', capacityLow: false });
 }

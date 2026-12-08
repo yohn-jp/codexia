@@ -1043,3 +1043,43 @@ for (const [name, persist, expected] of [
     }
   });
 }
+
+test('the origin usage estimate is re-read on later journal writes while persist is requested once', async () => {
+  resetStorageProtectionForTest();
+  let persistCalls = 0;
+  let usage = 50;
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      storage: {
+        persist: async () => {
+          persistCalls++;
+          return true;
+        },
+        estimate: async () => ({ usage, quota: 100 }),
+      },
+    },
+  });
+  try {
+    const env = environment();
+    env.open(docA);
+    env.type('one');
+    await env.flush();
+    assert.equal(getStorageProtection().capacityLow, false);
+    usage = 95;
+    env.type('one two');
+    await env.flush();
+    assert.equal(getStorageProtection().capacityLow, true, 'a later write raises the warning');
+    usage = 10;
+    env.type('one two three');
+    await env.flush();
+    assert.equal(getStorageProtection().capacityLow, false, 'relief clears the warning');
+    assert.equal(persistCalls, 1);
+    env.actor.stop();
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'navigator', previous);
+    else Reflect.deleteProperty(globalThis, 'navigator');
+    resetStorageProtectionForTest();
+  }
+});
