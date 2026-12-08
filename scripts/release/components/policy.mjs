@@ -89,6 +89,9 @@ export const LEGACY_REUSED_MAIN_SKIPPED_JOBS = Object.freeze([
 export const ALLOWED_SKIPPED_VERIFICATION_JOBS = Object.freeze([
   ...REUSED_MAIN_SKIPPED_JOBS, ...LEGACY_REUSED_MAIN_SKIPPED_JOBS,
 ]);
+// Supplemental coverage is PR-only and must be skipped on a protected main push.
+// Its presence is optional for historical Verify runs; it is never a release prerequisite.
+const OPTIONAL_MAIN_COVERAGE_JOB = 'repowise-coverage';
 export const REUSED_MAIN_CERT_STEP = 'Certify reused merged PR proof';
 
 /** @param {unknown} jobs */
@@ -105,8 +108,9 @@ export function assertVerificationJobs(jobs) {
     const hasProfileCallers = jobs.some(job => record(job) &&
       (job.name === 'profile-core' || job.name === 'profile-full'));
     const placeholders = hasProfileCallers ? REUSED_MAIN_SKIPPED_JOBS : LEGACY_REUSED_MAIN_SKIPPED_JOBS;
-    assertNamedJobs(jobs, ['plan', 'certification'], [...placeholders, DEPLOYMENT_FIXTURE_CALLER]);
-    if (jobs.filter(job => !record(job) || job.name !== DEPLOYMENT_FIXTURE_CALLER).length !== 2 + placeholders.length) {
+    assertNamedJobs(jobs, ['plan', 'certification'], [...placeholders, DEPLOYMENT_FIXTURE_CALLER, OPTIONAL_MAIN_COVERAGE_JOB]);
+    const hasSkippedCoverage = jobs.some(job => record(job) && job.name === OPTIONAL_MAIN_COVERAGE_JOB);
+    if (jobs.filter(job => !record(job) || job.name !== DEPLOYMENT_FIXTURE_CALLER).length !== 2 + placeholders.length + Number(hasSkippedCoverage)) {
       throw new Error('Incomplete compact main verification inventory');
     }
     return;
@@ -114,7 +118,8 @@ export function assertVerificationJobs(jobs) {
   // Main Verify skips the PR-only call; the standalone workflow owns matching main pushes.
   const fixtureRan = jobs.some(job => record(job) && job.name === DEPLOYMENT_FIXTURE_JOB);
   const required = fixtureRan ? [...REQUIRED_VERIFICATION_JOBS, DEPLOYMENT_FIXTURE_JOB] : REQUIRED_VERIFICATION_JOBS;
-  const skipped = fixtureRan ? ['full-model-oci'] : ['full-model-oci', DEPLOYMENT_FIXTURE_CALLER];
+  const skipped = fixtureRan ? ['full-model-oci', OPTIONAL_MAIN_COVERAGE_JOB]
+    : ['full-model-oci', DEPLOYMENT_FIXTURE_CALLER, OPTIONAL_MAIN_COVERAGE_JOB];
   assertNamedJobs(jobs, required, skipped);
 }
 
