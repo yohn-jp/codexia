@@ -243,6 +243,29 @@ test("native scene body formatting and lint fixes are revision-bound proposals a
     assert.deepEqual(lintReads, [nativePath, "meta/scriptorium/modules/diagnostics/lint-rules.yaml"]);
     assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, [], "lint worker is released before proposing");
 
+    const controller = new AbortController();
+    let started = false;
+    const unsubscribe = runtime.subscribeJobLifecycle(job => {
+      if (job.module === "diagnostics" && job.task === "diagnostics.lint" && job.state === "running") {
+        started = true;
+        controller.abort();
+      }
+    });
+    try {
+      const cancelled = await runtime.invokeAction("diagnostics", "diagnostics.proposeLintFix", {
+        path: nativePath, baseRevision: "native-body-r1", operationId: "cancelled-lint",
+      }, { ...host, signal: controller.signal });
+      assert.equal(started, true, "lint uses a supervised child");
+      assert.equal(cancelled.ok, false, "cancelled lint cannot create a proposal");
+      assert.equal(proposals.length, 1);
+      assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, []);
+    } finally {
+      unsubscribe();
+    }
+    const recovered = await runtime.invokeAction("diagnostics", "diagnostics.lint", { text: "本文…" }, host);
+    assert.equal(recovered.ok, true, JSON.stringify(recovered));
+    assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, []);
+
     const formatResult = await runtime.invokeAction("diagnostics", "diagnostics.formatManuscript", { sceneId: nativeSceneId }, host);
     assert.equal(formatResult.ok, true, JSON.stringify(formatResult));
     if (!formatResult.ok) return;
