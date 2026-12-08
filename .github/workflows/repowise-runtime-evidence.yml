@@ -146,33 +146,8 @@ jobs:
             echo '::warning::Repowise: the GitHub OIDC response did not contain a token.'
             exit 0
           fi
-          # The evidence receiver validates token signatures; locally require the same
-          # repository/run/ref binding used by verify.yml before sending any payload.
-          if ! printf '%s' "$token" | node --input-type=commonjs -e '
-            let token = "";
-            process.stdin.setEncoding("utf8");
-            process.stdin.on("data", part => token += part);
-            process.stdin.on("end", () => {
-              const chunks = token.split(".");
-              if (chunks.length !== 3) throw new Error("Malformed OIDC JWT");
-              const claims = JSON.parse(Buffer.from(chunks[1], "base64url").toString("utf8"));
-              const expected = {
-                iss: "https://token.actions.githubusercontent.com",
-                aud: "repowise",
-                repository: process.env.GITHUB_REPOSITORY,
-                repository_id: process.env.GITHUB_REPOSITORY_ID,
-                repository_owner_id: process.env.GITHUB_REPOSITORY_OWNER_ID,
-                event_name: process.env.GITHUB_EVENT_NAME,
-                ref: process.env.GITHUB_REF,
-                run_id: process.env.GITHUB_RUN_ID,
-                run_attempt: process.env.GITHUB_RUN_ATTEMPT,
-              };
-              for (const [key, value] of Object.entries(expected)) {
-                if (String(claims[key]) !== String(value)) throw new Error("OIDC " + key + " mismatch");
-              }
-              if (claims.sha !== process.env.GITHUB_SHA) throw new Error("OIDC source mismatch");
-            });
-          '; then
+          # The receiver verifies the signature; the shared check binds the token to this run.
+          if ! printf '%s' "$token" | node scripts/ci/repowise-oidc.mjs; then
             echo '::warning::Repowise: OIDC claims did not match the runtime evidence source.'
             exit 0
           fi

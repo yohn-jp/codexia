@@ -111,6 +111,46 @@ test('Repowise coverage is optional, exact-head bound, and isolated behind succe
   assert.equal(checkout.with['persist-credentials'], false);
 });
 
+test('the shared Repowise OIDC context check rejects missing or mismatched identity', () => {
+  const env = {
+    GITHUB_REPOSITORY: 'owner/repo',
+    GITHUB_REPOSITORY_ID: '123',
+    GITHUB_REPOSITORY_OWNER_ID: '456',
+    GITHUB_EVENT_NAME: 'push',
+    GITHUB_REF: 'refs/heads/main',
+    GITHUB_RUN_ID: '789',
+    GITHUB_RUN_ATTEMPT: '1',
+    GITHUB_SHA: sourceSha,
+  };
+  const claims = {
+    iss: 'https://token.actions.githubusercontent.com',
+    aud: 'repowise',
+    repository: 'owner/repo',
+    repository_id: '123',
+    repository_owner_id: '456',
+    event_name: 'push',
+    ref: 'refs/heads/main',
+    run_id: '789',
+    run_attempt: '1',
+    sha: sourceSha,
+  };
+  const check = (value, environment = env) => execFileSync(
+    process.execPath, [path.join(ROOT, 'scripts/ci/repowise-oidc.mjs')],
+    { env: environment, input: 'e30.' + Buffer.from(JSON.stringify(value)).toString('base64url') + '.fixture', stdio: ['pipe', 'pipe', 'pipe'] },
+  );
+  assert.doesNotThrow(() => check(claims));
+  assert.doesNotThrow(() => check({ ...claims, event_name: 'pull_request', ref: 'refs/pull/12/merge' }, {
+    ...env, GITHUB_EVENT_NAME: 'pull_request', GITHUB_REF: 'refs/pull/12/merge',
+  }));
+  for (const invalid of [
+    { ...claims, iss: 'https://wrong.invalid' }, { ...claims, aud: 'wrong' },
+    { ...claims, repository: 'fork/repo' }, { ...claims, repository_owner_id: '777' },
+    { ...claims, ref: 'refs/heads/other' }, { ...claims, sha: undefined },
+    { ...claims, run_id: '999' }, { ...claims, run_attempt: '2' },
+  ]) assert.throws(() => check(invalid));
+  assert.throws(() => check(claims, { ...env, GITHUB_REPOSITORY_ID: '' }));
+});
+
 test('all five unit groups are distinct runtime shards, separate from the static coverage task', () => {
   assert.deepEqual(NODE_COVERAGE_GROUPS, ['unit-core', 'unit-api', 'unit-db', 'unit-modules', 'unit-architecture']);
   assert.ok(!NODE_COVERAGE_GROUPS.includes('types-tests'));
