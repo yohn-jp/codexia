@@ -219,7 +219,7 @@ export function registerBackupConsole(
       const write = request.method !== 'GET';
       const result = await auth.checkOwnerSession(auth.toHeaders(request.raw.headers), {
         write,
-        fresh: write && request.routeOptions.url !== path + '/config/probes',
+        fresh: write && request.routeOptions.url !== path + '/config/probes' && request.routeOptions.url !== path + '/config/draft',
       });
       if (result.status !== 200) reject(result.status, 'BACKUP_OWNER_SESSION_REQUIRED');
       if (write && request.headers['x-codexia-csrf'] !== '1') reject(403, 'BACKUP_CSRF_REQUIRED');
@@ -262,6 +262,14 @@ export function registerBackupConsole(
       };
       if (!allowedBackupDestination(destination, configuration().policy)) return reject(422, 'BACKUP_DESTINATION_NOT_ALLOWED');
       const hasCredential = accessKeyId !== undefined || secretAccessKey !== undefined || sessionToken !== undefined;
+      // Credential registration, replacement and mode changes require a fresh owner proof.
+      // Inspect only the redacted mode; saveDraft still rechecks If-Match under its DB lock.
+      const current = await store().config();
+      const previousMode = current.draft?.credentialMode ?? current.active?.credentialMode;
+      if (hasCredential || (previousMode !== undefined && previousMode !== fields.credentialMode)) {
+        const freshOwner = await auth.checkOwnerSession(auth.toHeaders(request.raw.headers), { write: true, fresh: true });
+        if (freshOwner.status !== 200) reject(freshOwner.status, 'BACKUP_OWNER_SESSION_REQUIRED');
+      }
       let envelope: SealedBackupCredential | undefined;
       if (hasCredential) {
         if (fields.credentialMode !== 'sealed-access-key' || !accessKeyId || !secretAccessKey) return invalid();

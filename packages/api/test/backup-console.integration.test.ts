@@ -386,6 +386,18 @@ raise SystemExit(75)
   const checksumManifest = 'backup manifest for an interrupted transfer';
   await writeFile(join(restoreDirectory, 'SHA256SUMS'), checksumManifest);
   const manifestSha = createHash('sha256').update(checksumManifest).digest('hex');
+  // Corrupted local key material is a definite failure before any S3 transfer begins.
+  const invalidKeyRun = randomUUID();
+  await control.deployStart(invalidKeyRun, sourceSha, sourceDigest, candidateSha, candidateDigest);
+  await writeFile(privateKey, 'not a private key');
+  await assert.rejects(control.finish(invalidKeyRun, restoreDirectory, manifestSha, 'deploy'), /S3 backup failed/u);
+  const invalidKeyState = await workerPool.query(
+    'SELECT state, phase, reason_code FROM codexia_backup.runs WHERE id = $1', [invalidKeyRun],
+  );
+  assert.deepEqual(invalidKeyState.rows[0], { state: 'FAILED', phase: 'failed', reason_code: 'credentials_unavailable' });
+  await writeFile(privateKey, rotated.privateKey);
+  await admin.query('DELETE FROM codexia_backup.runs WHERE id = $1', [invalidKeyRun]);
+
   const interruptedRun = randomUUID();
   await control.deployStart(interruptedRun, sourceSha, sourceDigest, candidateSha, candidateDigest);
   await assert.rejects(control.finish(interruptedRun, restoreDirectory, manifestSha, 'deploy'), {
@@ -525,7 +537,10 @@ raise SystemExit(75)
 
   await fixture.expireOwnerFreshProof();
   assert.equal((await get('/config')).status, 200);
-  assert.equal((await put(draft, '"4"')).status, 403);
+  // A non-credential draft remains writable with an ordinary owner session; secrets still require freshness.
+  const nonCredentialUpdate = await put(nonSecret, '"4"');
+  assert.equal(nonCredentialUpdate.status, 200);
+  assert.equal((await put(draft, '"5"')).status, 403);
   assert.equal((await post('disable', { revision: 2, confirmed: true })).status, 403);
   assert.equal((await post('activate', activation, activationRequest)).status, 403);
   assert.equal(
