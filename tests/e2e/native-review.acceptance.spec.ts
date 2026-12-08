@@ -565,7 +565,7 @@ test('a work record requested after applying a ChangeSet is not adopted once the
   expect(databaseUrl, 'native review browser checks require the disposable PostgreSQL fixture').toBeTruthy();
   await page.setViewportSize({ width: 1440, height: 900 });
   const title = `Late work record ${crypto.randomUUID()}`;
-  const { project, author } = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', title, originalMarkdown);
+  const { project, second, author } = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', title, originalMarkdown);
   const proposal = await proposeNode(author, project.id, '遅延reload対象');
   const recordResponse = await author.fetch(`/api/v1/persistence/projects/${project.id}`);
   const record = (await recordResponse.json()) as { project: { title: string } };
@@ -618,18 +618,15 @@ test('a work record requested after applying a ChangeSet is not adopted once the
   const apiUrl = (url: URL) =>
     url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/auth/') && !url.pathname.includes('/oauth') && !recordUrl(url);
   await page.route(apiUrl, expire);
-  // Background requests of the panels can observe the 401 first and hide the workspace; the click then has nothing to
-  // act on. Either request reaching the single receiver is the case under test.
+  // Select a different document: selecting the already-open document is a legitimate no-op.
+  // Background requests can observe the same 401 before the click, so synchronize on the actual HTTP response.
+  const rejected = page.waitForResponse(response => apiUrl(new URL(response.url())) && response.status() === 401);
+  await returnToEditor(page).catch(() => undefined);
   await page
-    .getByRole('toolbar', { name: 'ワークスペース配置' })
-    .getByRole('button', { name: '執筆', exact: true })
+    .locator(`[data-workspace-panel="outline"] .pg-outline-item[data-document-id="${second.id}"] > .pg-outline-row > .pg-outline-document`)
     .click({ timeout: 5_000 })
     .catch(() => undefined);
-  await page
-    .locator('[data-workspace-panel="outline"] .pg-outline-document')
-    .first()
-    .click({ timeout: 5_000 })
-    .catch(() => undefined);
+  await rejected;
   await expect(page.getByRole('heading', { name: '認証・接続を再確認してください' })).toBeVisible();
   await page.unroute(apiUrl, expire);
   await page.getByRole('button', { name: '再試行', exact: true }).click({ timeout: 15_000 });
