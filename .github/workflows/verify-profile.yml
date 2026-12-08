@@ -156,6 +156,7 @@ jobs:
           awk -v start="$started" -v end="$finished" -v bytes="$(stat -c %s "$RUNNER_TEMP/chromium-input/chromium.squashfs")" 'BEGIN { printf "SQUASHFS_TRANSFER seconds=%.6f bytes=%s\n", (end-start)/1e9, bytes }'
           echo "CODEXIA_CHROMIUM_SQUASHFS_REFERENCE=$BUNDLE_REFERENCE" >> "$GITHUB_ENV"
       - name: Verify and mount read-only Chromium SquashFS
+        id: chromium-input
         shell: bash
         env:
           EXPECTED_DIGEST: 794ab85bfcd72b1154fa8d07f7a904ff37e2bb6f7c536ce13e7f43c761202d5f
@@ -221,8 +222,10 @@ jobs:
         if: always() && !cancelled()
         continue-on-error: true
         run: node scripts/ci/dashboard/runner-observation.mjs before "${{ runner.temp }}/browser-runner-observation"
+      # Do not invoke any browser validation after an untrusted or absent Chromium image.
+      # Other prerequisite failures are still handled as blocked tasks by group.mjs.
       - name: Run selected validations
-        if: always() && !cancelled()
+        if: always() && !cancelled() && steps.chromium-input.outcome == 'success'
         env:
           CODEXIA_CI_REPORT_DIR: ${{ runner.temp }}/ci-evidence/browser-${{ matrix.group }}
           CODEXIA_UI_REVIEW_CAPTURE_DIR: ${{ runner.temp }}/ui-review-screens
