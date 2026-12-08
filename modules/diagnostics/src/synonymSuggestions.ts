@@ -177,19 +177,24 @@ function endingReplacementCandidates(ending: SentenceEndingToken): string[] {
   const asToken = { surface, pos, start: 0, end: surface.length } satisfies Token;
   if (isVerb(asToken)) {
     if (conjugatedForm === "タ形" || surface.endsWith("た") || surface.endsWith("だ")) {
-      const stemMatch = surface.match(/^(.+?)(った|いた|した|んだ|いだ|えた|した)$/);
-      if (stemMatch) {
-        candidates.push(`${stemMatch[1]}ている`, `${stemMatch[1]}る`);
-      } else if (conjugatedType.includes("五段")) {
-        const stem = surface.replace(/[いたえおう]た$/, "").replace(/んだ$/, "む");
-        if (stem && stem !== surface) candidates.push(`${stem}ている`, `${stem}う`);
-      }
-      if (basicForm.endsWith("る") && conjugatedType.includes("一段")) {
+      // The surface alone does not identify the verb class: e.g. 読んだ -> 読んでいる,
+      // 書いた -> 書いている, and 走った -> 走っている. Use the tokenizer's basic form
+      // and conjugation class; omit irregular or unproven forms instead of inventing words.
+      if (conjugatedType.includes("五段") && basicForm.length >= 2) {
+        const endings: Record<string, readonly [string, string]> = {
+          "う": ["った", "って"], "つ": ["った", "って"], "る": ["った", "って"],
+          "む": ["んだ", "んで"], "ぶ": ["んだ", "んで"], "ぬ": ["んだ", "んで"],
+          "く": ["いた", "いて"], "ぐ": ["いだ", "いで"], "す": ["した", "して"],
+        };
         const stem = basicForm.slice(0, -1);
-        candidates.push(`${stem}ている`, `${stem}る`);
+        const ending = endings[basicForm.slice(-1)];
+        if (ending && surface === stem + ending[0]) candidates.push(stem + ending[1] + "いる", basicForm);
+      } else if (basicForm.endsWith("る") && conjugatedType.includes("一段")) {
+        const stem = basicForm.slice(0, -1);
+        if (surface === stem + "た") candidates.push(stem + "ている", basicForm);
       }
     }
-    if (conjugatedForm === "基本形" && surface.endsWith("る")) candidates.push(`${surface.slice(0, -1)}ている`);
+    if (conjugatedForm === "基本形" && surface.endsWith("る") && conjugatedType.includes("一段")) candidates.push(`${surface.slice(0, -1)}ている`);
   }
   if (isAuxiliaryVerb(asToken)) {
     if (surface === "だ" || surface === "だった") candidates.push("である", "だった");

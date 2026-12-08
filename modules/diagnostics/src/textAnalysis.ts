@@ -176,7 +176,7 @@ export async function analyzeText(
 
   return {
     charCount: text.length,
-    sentenceCount: (text.match(/[。！？]/g) ?? []).length,
+    sentenceCount: sentences.length,
     frequentNouns,
     unknownTermCandidates,
     rhythmWarnings: detectRhythmWarnings(text),

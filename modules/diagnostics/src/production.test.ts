@@ -8,7 +8,7 @@ import { ModuleRuntime, type ActionHostContext } from "@codexia/module-runtime";
 import { createModule as createNlpModule } from "@codexia/module-nlp";
 import { createModule as createDiagnosticsModule } from "./index.js";
 import { evaluateLintRules } from "./linter/rulesEvaluator.js";
-import { detectRhythmWarnings } from "./textAnalysis.js";
+import { analyzeText, detectRhythmWarnings } from "./textAnalysis.js";
 
 const snapshot: SnapshotId = {
   projectId: "p06-production",
@@ -541,6 +541,15 @@ test("rhythm and lint compare full supplementary characters at sentence endings"
   assert.equal(warnings[0]?.length, repeated.length);
   // These three different characters share the same low surrogate.
   assert.deepEqual(evaluateLintRules("語尾は𠀀。語尾は𠐀。語尾は𠠀。", [rule]), []);
+});
+
+test("sentence count uses the same morphology boundaries as the sentiment arc", async () => {
+  const text = "句点のない本文";
+  const analysis = await analyzeText(text, new Set(), [], undefined, {
+    precomputed: { text, tokens: [], sentences: [{ text, tokens: [] }] },
+  });
+  assert.equal(analysis.sentenceCount, 1);
+  assert.equal(analysis.sentimentArc.points.length, 1);
 });
 
 test("configured global line-spacing rules fix every line flagged by diagnostics", async () => {
