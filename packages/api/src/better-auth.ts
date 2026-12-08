@@ -60,8 +60,7 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
           databaseHooks: {
             session: {
               create: {
-                before: async (session: { userId: string }) =>
-                  session.userId === normalOwnerId ? { data: session } : false,
+                before: async session => (session.userId === normalOwnerId ? { data: session } : false),
               },
             },
           },

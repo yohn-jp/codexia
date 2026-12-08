@@ -210,9 +210,7 @@ test('Better Auth PostgreSQL restart preserves opaque grants, session and refres
     }
     if (url.pathname === '/userinfo') {
       response.setHeader('content-type', 'application/json');
-      response.end(
-        JSON.stringify({ sub: idpIdentity.sub, email: idpIdentity.email, email_verified: true, name: idpIdentity.name }),
-      );
+      response.end(JSON.stringify({ sub: idpIdentity.sub, email: idpIdentity.email, email_verified: true, name: idpIdentity.name }));
       return;
     }
     response.writeHead(404).end();
@@ -395,7 +393,9 @@ test('Better Auth PostgreSQL restart preserves opaque grants, session and refres
       { method: 'fixture' },
     );
     await firstContext.internalAdapter.linkAccount({
-      userId: foreignId, providerId: 'workspace-oidc', accountId: 'fixture-foreign-subject',
+      userId: foreignId,
+      providerId: 'workspace-oidc',
+      accountId: 'fixture-foreign-subject',
     });
     idpIdentity = { sub: 'fixture-foreign-subject', email: 'fixture-foreign@example.test', name: 'Fixture Non-Owner' };
     try {
@@ -412,7 +412,8 @@ test('Better Auth PostgreSQL restart preserves opaque grants, session and refres
       const foreignCallback = foreignAuthorize.headers.get('location');
       assert.ok(foreignCallback);
       const foreignResult = await requestHandler(firstRuntime, foreignCallback, {
-        redirect: 'manual', headers: { cookie: foreignCookies.header() },
+        redirect: 'manual',
+        headers: { cookie: foreignCookies.header() },
       });
       foreignCookies.remember(foreignResult);
       const foreignSession = await requestHandler(firstRuntime, `${authBase}/get-session`, {
@@ -421,7 +422,8 @@ test('Better Auth PostgreSQL restart preserves opaque grants, session and refres
       const foreignBody = (await foreignSession.json()) as { session?: unknown } | null;
       assert.equal(foreignBody?.session ?? null, null, 'a linked non-owner must not obtain an OIDC session');
       const savedForeign = await firstRuntime.pool.query<{ count: string }>(
-        'SELECT count(*) AS count FROM codexia_auth."session" WHERE "userId" = $1', [foreignId],
+        'SELECT count(*) AS count FROM codexia_auth."session" WHERE "userId" = $1',
+        [foreignId],
       );
       assert.equal(Number(savedForeign.rows[0]?.count), 0, 'non-owner session creation must fail before persistence');
     } finally {
