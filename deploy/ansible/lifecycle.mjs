@@ -548,11 +548,12 @@ async function restorePrevious(s) {
  * and release record still agree with each other, with the previous image and with their retained Auth settings. Any
  * other content, including a copy that cannot be proven, is an unknown state and stays for the owner.
  */
-export function clearOrphanRollbackCopies() {
+export function clearOrphanRollbackCopies(verifiedPreviousImage) {
   const unitCopy = path.join(state, 'rollback-api.container');
   const releaseCopy = path.join(state, 'rollback-release.json');
-  let previousImage;
-  try { previousImage = json(release).previousImage; } catch { /* no committed release to compare */ }
+  // The previous image comes only from a current release that locked admission already verified against the running
+  // Quadlet, identity and settings (priorRelease); this function never reads an unverified release record.
+  const previousImage = verifiedPreviousImage;
   const refuse = () => { throw Error('Unrecognized rollback snapshot without a deployment journal'); };
   for (const file of [unitCopy, releaseCopy]) if (exists(file) && !regular(file, false)) refuse();
   const prefixOfLive = (file, live) => exists(live) && fs.readFileSync(live).subarray(0, fs.statSync(file).size)
@@ -630,7 +631,6 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   // The held journal, prior release, backup and host lock have already been verified; do not let stale
   // scratch files block the next explicitly approved resumption.
   if (held) remove(intent + '.tmp', release + '.tmp');
-  else clearOrphanRollbackCopies();
   const [dbActive, dbHealth, dbSource, connector, gateState, observed] = await Promise.all([
     command('systemctl', ['--user','is-active','--quiet','codexia-db.service']),
     command('podman', ['inspect','--format','{{.State.Health.Status}}','codexia-db']),
@@ -698,6 +698,9 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     requireState((await runAuth(cfg, '/app/node_modules/@codexia/api/dist/verify-auth-clients.js')).ok,
       'Better Auth schema or registered clients failed verification before service changes');
   }
+  // Only now, with the current release, running identity and Auth settings verified under the host lock, can a leftover
+  // rollback copy be classified against the recorded previous image. A held resumption keeps its own retained snapshots.
+  if (!held) clearOrphanRollbackCopies(hadUnit && releasePresent ? json(release).previousImage : undefined);
   requireState(regular(cfg.candidateUnit), 'Staged candidate Quadlet is not protected');
   const unchanged = hadUnit && currentImage === cfg.image &&
     fs.readFileSync(active).equals(fs.readFileSync(cfg.candidateUnit));

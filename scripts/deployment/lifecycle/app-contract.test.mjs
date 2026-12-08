@@ -323,7 +323,7 @@ test('orphan rollback copies are cleared only when proven and otherwise retained
   const quadletOf = (image, digest) => `[Container]\nImage=${image}\nEnvironment=CODEXIA_AUTH_MODE=better-auth\n` +
     `Environment=CODEXIA_AUTH_SETTINGS_SHA256=${digest}\nEnvironmentFile=__HOME__/.config/codexia-auth/runtime-${digest}.env\n`;
   const target = { repository: 'yohn-jp/codexia', repositoryId: 1, ownerId: 2 };
-  const run = async (arrange) => {
+  const run = async (arrange, verifiedPrevious = '') => {
     const home = await mkdtemp(join(tmpdir(), 'codexia-orphan-'));
     try {
       const state = join(home, 'state'); const quadlet = join(home, 'quadlet'); const auth = join(home, '.config/codexia-auth');
@@ -335,9 +335,9 @@ test('orphan rollback copies are cleared only when proven and otherwise retained
       };
       arrange({ state, quadlet, settings, write: (file, text) => writeFileSync(file, text.replaceAll('__HOME__', home), { mode: 0o600 }) });
       const result = spawnSync(process.execPath, ['--input-type=module', '-e',
-        `const { clearOrphanRollbackCopies } = await import(${JSON.stringify(lifecycleUrl)}); console.log(JSON.stringify(clearOrphanRollbackCopies()));`], {
+        `const { clearOrphanRollbackCopies } = await import(${JSON.stringify(lifecycleUrl)}); console.log(JSON.stringify(clearOrphanRollbackCopies(process.env.VERIFIED_PREVIOUS || undefined)));`], {
         encoding: 'utf8',
-        env: { PATH: process.env.PATH, HOME: home, CODEXIA_PUSH_STATE_DIR: state, CODEXIA_PUSH_QUADLET_DIR: quadlet,
+        env: { PATH: process.env.PATH, HOME: home, VERIFIED_PREVIOUS: verifiedPrevious, CODEXIA_PUSH_STATE_DIR: state, CODEXIA_PUSH_QUADLET_DIR: quadlet,
           CODEXIA_TARGET_REPOSITORY: target.repository, CODEXIA_TARGET_REPOSITORY_ID: '1', CODEXIA_TARGET_OWNER_ID: '2' },
       });
       return { result, left: ['rollback-api.container', 'rollback-release.json'].filter(name => existsSync(join(state, name))) };
@@ -362,16 +362,21 @@ test('orphan rollback copies are cleared only when proven and otherwise retained
   assert.equal(seen.result.status, 0, seen.result.stderr);
   assert.deepEqual(seen.left, []);
   // Proven: the committed release's prior Quadlet and record, still agreeing with their retained Auth settings.
-  seen = await run(arranged => committed(arranged, { copyDigest: settings => settings('prior auth settings') }));
+  // The previous image is supplied only after locked admission verified the current release, identity and settings.
+  seen = await run(arranged => committed(arranged, { copyDigest: settings => settings('prior auth settings') }), imageOf(1));
   assert.equal(seen.result.status, 0, seen.result.stderr);
   assert.deepEqual(seen.left, []);
+  // Counterexample: the same consistent copies without a verified current release are never cleared on the record's word.
+  seen = await run(arranged => committed(arranged, { copyDigest: settings => settings('prior auth settings') }));
+  assert.notEqual(seen.result.status, 0);
+  assert.deepEqual(seen.left, ['rollback-api.container', 'rollback-release.json']);
   // Counterexample: same previous image but the copy's Auth settings are not retained, so it cannot be proven.
-  seen = await run(arranged => committed(arranged, { copyDigest: () => 'f'.repeat(64) }));
+  seen = await run(arranged => committed(arranged, { copyDigest: () => 'f'.repeat(64) }), imageOf(1));
   assert.notEqual(seen.result.status, 0);
   assert.match(seen.result.stderr, /Unrecognized rollback snapshot without a deployment journal/u);
   assert.deepEqual(seen.left, ['rollback-api.container', 'rollback-release.json'], 'unproven evidence is preserved');
   // Counterexample: a different image than the committed record's previous image.
-  seen = await run(arranged => committed(arranged, { copyDigest: settings => settings('prior auth settings'), previous: imageOf(3) }));
+  seen = await run(arranged => committed(arranged, { copyDigest: settings => settings('prior auth settings'), previous: imageOf(3) }), imageOf(3));
   assert.notEqual(seen.result.status, 0);
   assert.deepEqual(seen.left, ['rollback-api.container', 'rollback-release.json']);
   // No orphan: nothing to clear.
