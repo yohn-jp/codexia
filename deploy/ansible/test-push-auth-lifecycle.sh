@@ -6,7 +6,7 @@ run_better_auth_lifecycle() {
   local auth_dir="$fixture_home/.config/codexia-auth"
   local origin=https://codexia-lifecycle-proxy:4443
   local ios=codexia-fixture-ios introspection=codexia-fixture-introspection
-  local base_image primary_image update_image failed_image launcher_pid owner token proof prior database_before enrollment_file
+  local base_image primary_image update_image failed_image owner=codexia-fixture-owner-id token proof prior database_before
 
   auth_fixture() {
     rootless_podman exec -i codexia-lifecycle-proxy node /fixture/push-auth-lifecycle-oidc.mjs "$@"
@@ -139,14 +139,6 @@ DOCKERFILE
   printf '%s' 'codexia-fixture-oidc-secret-32-characters' >"$tmp/auth-oidc-secret"
   printf '%s' 'codexia-fixture-introspection-secret-32-characters' >"$tmp/auth-introspection-secret"
   chmod 0600 "$tmp/auth-database-url" "$tmp/auth-secret" "$tmp/auth-oidc-secret" "$tmp/auth-introspection-secret"
-  install -d -m 0700 "$tmp/enrollment"
-  install -m 0600 "$tmp/auth-tls.crt" "$tmp/enrollment/tls.crt"
-  install -m 0600 "$tmp/auth-tls.key" "$tmp/enrollment/tls.key"
-  cat >"$tmp/enrollment/bootstrap.env" <<ENV
-CODEXIA_AUTH_BOOTSTRAP_ORIGIN=https://codexia-auth-registration:8443
-CODEXIA_AUTH_BOOTSTRAP_OWNER_OIDC_SUBJECT=codexia-fixture-owner
-ENV
-  chmod 0600 "$tmp/enrollment/bootstrap.env"
   cat > "$tmp/auth-stage.yml" <<YAML
 codexia_stage: bootstrap
 codexia_service_user: codexia
@@ -156,8 +148,7 @@ codexia_service_home: "$fixture_home"
 codexia_auth_runtime_approved: true
 codexia_database_initialization_approved: true
 codexia_auth_bootstrap_image: "$primary_image"
-codexia_auth_registration_pending: true
-codexia_auth_enrollment_files_dir: "$tmp/enrollment"
+codexia_oauth_owner_subject: "$owner"
 codexia_auth_database_url_file: "$tmp/auth-database-url"
 codexia_auth_secret_file: "$tmp/auth-secret"
 codexia_oidc_client_secret_file: "$tmp/auth-oidc-secret"
@@ -181,39 +172,33 @@ YAML
     'Require explicit approval and a reviewed immutable Full image before initializing application storage'
   [[ "$(observe_auth_database)" == "$database_before" ]]
   require_inactive_api
-  run_playbook "$tmp/auth-stage.yml" auth-stage-pending "$tmp/bootstrap.yml"
-  rootless "$fixture_home/.local/bin/codexia-register-auth" --apply "$primary_image" >"$tmp/auth-bootstrap.log" 2>&1 &
-  launcher_pid=$!
-  # Follow actual registration readiness output, bounded by a failure deadline.
-  if ! timeout 60s bash -c '(tail -n +1 -F -- "$1" || true) | grep -Fqm1 "Better Auth bootstrap is ready."' bash "$tmp/auth-bootstrap.log"; then
-    kill -0 "$launcher_pid" || { wait "$launcher_pid"; return 1; }
-    echo 'Better Auth registration did not become ready' >&2
-    return 1
-  fi
-  kill -0 "$launcher_pid" || { wait "$launcher_pid"; return 1; }
-  auth_fixture register >"$tmp/auth-registration.json"
-  owner=$(node - "$tmp/auth-registration.json" "$ios" "$introspection" <<'NODE'
+  run_playbook "$tmp/auth-stage.yml" auth-stage-owner "$tmp/bootstrap.yml"
+  # Seed the enrolled owner and reviewed clients; production owners enroll only through browser setup.
+  sudo install -o codexia -g codexia -m 0644 "$repo_root/scripts/deployment/lifecycle/seed-owner.mjs" "$auth_context/seed-owner.mjs"
+  rootless_podman run --rm --pull=missing --timeout=300 \
+    --userns=keep-id:uid=1000,gid=1000 --user 1000:1000 --network codexia --network codexia-data \
+    --read-only --cap-drop=all --security-opt=no-new-privileges \
+    --volume "$auth_context/seed-owner.mjs:/seed-owner.mjs:ro" \
+    --env-file "$auth_dir/runtime.env" \
+    --secret=codexia-auth-database-url,type=env,target=CODEXIA_AUTH_DATABASE_URL \
+    --secret=codexia-auth-secret,type=env,target=CODEXIA_AUTH_SECRET \
+    --secret=codexia-oidc-client-secret,type=env,target=CODEXIA_OIDC_CLIENT_SECRET \
+    --secret=codexia-oauth-introspection-client-secret,type=env,target=CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET \
+    --entrypoint=node "$primary_image" /seed-owner.mjs >"$tmp/auth-registration.json"
+  node - "$tmp/auth-registration.json" "$ios" "$introspection" "$owner" <<'NODE'
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const [file, ios, introspection] = process.argv.slice(2);
+const [file, ios, introspection, owner] = process.argv.slice(2);
 const record = JSON.parse(fs.readFileSync(file, 'utf8'));
-assert.deepEqual([record.iosClientId, record.introspectionClientId], [ios, introspection]);
-assert.match(record.ownerSubject, /^[a-zA-Z0-9._@:/|+-]+$/);
-process.stdout.write(record.ownerSubject);
+assert.deepEqual([record.iosClientId, record.introspectionClientId, record.ownerSubject], [ios, introspection, owner]);
 NODE
-)
-  rootless_podman stop --time 10 codexia-auth-registration >/dev/null
-  wait "$launcher_pid"
-  sed -i 's/codexia_auth_registration_pending: true/codexia_auth_registration_pending: false/' "$tmp/auth-stage.yml"
-  printf 'codexia_oauth_owner_subject: "%s"\n' "$owner" >>"$tmp/auth-stage.yml"
   sed 's/codexia_stage: bootstrap/codexia_stage: auth-runtime/' "$tmp/auth-stage.yml" > "$tmp/auth-final.yml"
   run_playbook "$tmp/auth-final.yml" auth-stage-final
-  for enrollment_file in bootstrap.env tls.crt tls.key; do rootless test ! -e "$auth_dir/$enrollment_file"; done
   if [[ "${1:-auth}" == auth ]]; then
     # Setup admission cannot reinterpret a genuine, initialized owner database
     # as a fresh installation, even with approval for an empty database.
     sed -e '/^codexia_.*oidc_client_secret_file:/d' -e '/^codexia_oidc_/d' \
-      -e '/^codexia_oauth_owner_subject:/d' -e '/^codexia_auth_enrollment_files_dir:/d' \
+      -e '/^codexia_oauth_owner_subject:/d' \
       "$tmp/auth-final.yml" >"$tmp/auth-existing-owner-setup.yml"
     cat >>"$tmp/auth-existing-owner-setup.yml" <<YAML
 codexia_owner_setup_install_intent: true

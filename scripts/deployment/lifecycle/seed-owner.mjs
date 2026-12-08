@@ -1,0 +1,49 @@
+// Disposable lifecycle fixture: seeds the already enrolled owner and its reviewed OAuth clients.
+// It replaces the retired OIDC registration launcher; production owners are enrolled only through browser setup.
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+const dist = '/app/node_modules/@codexia/api/dist/';
+const { readBetterAuthMigrationConfig } = await import(dist + 'migrate-auth.js');
+const { createBetterAuthRuntime } = await import(dist + 'better-auth.js');
+const { provisionSetupOAuthClients } = await import(dist + 'setup-oauth-clients.js');
+
+const identity = { sub: 'codexia-fixture-owner', email: 'codexia-fixture-owner@example.test', name: 'Codexia Fixture Owner' };
+const config = readBetterAuthMigrationConfig(true);
+const ownerId = config.ownerSubject;
+const [iosClientId] = config.ownerClientIds;
+const registrationId = new AsyncLocalStorage();
+const provisioningOwner = new AsyncLocalStorage();
+const runtime = createBetterAuthRuntime(config, {
+  setupProvisioningOwner: () => provisioningOwner.getStore(),
+  nextClientId() {
+    const id = registrationId.getStore();
+    if (!id) throw new Error('Client registration must select an approved client');
+    return id;
+  },
+});
+try {
+  const context = await runtime.auth.$context;
+  if (!(await context.internalAdapter.findUserById(ownerId))) {
+    await context.internalAdapter.createUser({ id: ownerId, name: identity.name, email: identity.email, emailVerified: true }, { method: 'fixture' });
+  }
+  if (!(await context.internalAdapter.findAccountByKey({ providerId: 'workspace-oidc', accountId: identity.sub }))) {
+    await context.internalAdapter.linkAccount({ userId: ownerId, providerId: 'workspace-oidc', accountId: identity.sub });
+  }
+  const session = await provisioningOwner.run(ownerId, () => runtime.auth.api.setupProvisioningSession({ returnHeaders: true }));
+  try {
+    const cookie = session.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
+    await provisionSetupOAuthClients(
+      runtime,
+      registrationId,
+      new Headers({ cookie, origin: config.publicOrigin }),
+      ownerId,
+      { ios: iosClientId, introspection: config.oauthIntrospectionClientId },
+      false,
+    );
+  } finally {
+    await context.internalAdapter.deleteSession(session.response.token);
+  }
+  process.stdout.write(JSON.stringify({ ownerSubject: ownerId, iosClientId, introspectionClientId: config.oauthIntrospectionClientId }) + '\n');
+} finally {
+  await runtime.pool.end();
+}
