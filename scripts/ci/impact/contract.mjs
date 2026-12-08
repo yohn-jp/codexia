@@ -63,6 +63,53 @@ export const BROWSER_SHARDS = [
     'ui-v1',
   ].map(id => ({ id, project: 'chromium', file: `${id}.acceptance.spec.ts` })),
 ];
+// Workspaces whose built output the root unit target's integration tests import (tests/integration and Story acceptance).
+export const ROOT_INTEGRATION_WORKSPACES = ['api', 'story', 'nlp', 'diagnostics', 'semantic', 'speaker', 'assistant', 'publishing', 'mcp'];
+// Test sources that no unit target's runner selects are owned by exactly one of the two tables below.
+// `coverage` verifies that every entry exists, that its owner still names it, and that no entry is also executed elsewhere.
+/** A named CI task or workflow other than a unit target executes the file; the owner must contain the file path or its basename. */
+export const CI_OWNED_TESTS = Object.freeze({
+  'edge/product-site/publish-contract.test.mjs': '.github/workflows/product-site.yml',
+  'tests/conformance/http/semantic-preconditions.test.mjs': 'tests/conformance/http/run.mjs',
+  'tests/conformance/mcp/product-profile.test.mjs': 'tests/conformance/mcp/run.mjs',
+  'packages/api/scripts/run-passkey-acceptance.mjs': 'tests/e2e/passkey-bootstrap.acceptance.spec.ts',
+  'scripts/verification/infrastructure/cf-runtime-acceptance.mjs': '.github/workflows/deployment-config.yml',
+  'scripts/verification/infrastructure/state-backend-acceptance.mjs': '.github/workflows/deployment-config.yml',
+  'tests/integration/model-oci-lifecycle.acceptance.mjs': '.github/workflows/full-model-oci-acceptance.yml',
+  'tests/integration/model-oci-lifecycle-arguments.test.mjs': '.github/workflows/full-model-oci-acceptance.yml',
+});
+/**
+ * Not executed by CI. `pnpm verify` runs each entry with `verify: true` in the operator's environment;
+ * a missing prerequisite fails there and is never reported as passed. Other entries follow their documented manual procedure.
+ * @type {Readonly<Record<string, { reason: string, runner: 'node' | 'node-test', verify: boolean }>>}
+ */
+export const MANUAL_ONLY_TESTS = Object.freeze({
+  'modules/diagnostics/tests/production.acceptance.mjs': {
+    runner: 'node-test',
+    verify: true,
+    reason: 'Needs an external pinned tokenizer cache (CODEXIA_TOKENIZER_MODELS_DIR); see docs/verification/INTEGRATION.sdoc',
+  },
+  'tests/integration/model-lifecycle.acceptance.mjs': {
+    runner: 'node-test',
+    verify: false,
+    reason: 'Needs the CPU model cache (CODEXIA_P13_MODEL_CACHE); the OCI sibling is owned by the Full-model workflow',
+  },
+  ...Object.fromEntries(
+    [
+      'modules/assistant/tests/browser-workflow.acceptance.mjs',
+      'modules/publishing/tests/browser-clear.acceptance.mjs',
+      'modules/semantic/tests/browser-workflow.acceptance.mjs',
+      'modules/speaker/tests/browser-workflow.acceptance.mjs',
+    ].map(file => [
+      file,
+      {
+        runner: 'node',
+        verify: true,
+        reason: 'Needs Chromium, which the unit lanes do not install; no browser lane owns Module UI mounts',
+      },
+    ]),
+  ),
+});
 export const VERIFICATION_TASKS = [
   ...UNIT_TARGETS.map(({ id }) => `unit-${id}`),
   'db-contract',

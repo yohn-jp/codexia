@@ -119,7 +119,6 @@ test('Biome selects shipped, E2E, active build/test/CI sources and policy inputs
     'edge/frontend/test/static-smoke.mjs',
     'app/index.html',
     'modules/assistant/tests/browser-workflow.html',
-    'tests/e2e/core64-lifecycle/host-fixture.html',
     'tests/e2e/core.acceptance.spec.ts',
     'scripts/build/root.mjs',
     'scripts/dev/test-changed-units.test.mjs',
@@ -628,9 +627,7 @@ test('every default browser spec is assigned exactly one Chromium shard', () => 
           ? [path.relative(directory, full)]
           : [];
     });
-  // This host acceptance requires a separate external lifecycle environment.
-  const hostOnly = 'core64-lifecycle.host.acceptance.spec.ts';
-  const specs = discover(directory).filter(file => file !== hostOnly);
+  const specs = discover(directory);
   assert.deepEqual(
     specs.toSorted(),
     BROWSER_SHARDS.filter(shard => shard.project === 'chromium')
@@ -639,7 +636,7 @@ test('every default browser spec is assigned exactly one Chromium shard', () => 
   );
   assert.deepEqual(new Set(BROWSER_SHARDS.map(shard => shard.project)), new Set(['chromium']));
   const config = readFileSync(new URL('../../../tests/e2e/playwright.config.ts', import.meta.url), 'utf8');
-  assert.match(config, /testIgnore: ['"]\*\*\/core64-lifecycle\.host\.acceptance\.spec\.ts['"]/);
+  assert.doesNotMatch(config, /testIgnore/u);
   assert.match(config, /fullyParallel: false/);
   assert.match(config, /workers: 1/);
 });
