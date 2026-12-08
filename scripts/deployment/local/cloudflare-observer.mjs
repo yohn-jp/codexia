@@ -188,7 +188,7 @@ export function createCloudflareObserver({ token, fetch: fetchImpl = globalThis.
       const policyNames = {
         'cloudflare_zero_trust_access_policy.probe': `Codexia ${repo} identity-probe`,
         'cloudflare_zero_trust_access_policy.ssh': `Codexia SSH (${repo})`,
-        'cloudflare_zero_trust_access_policy.public_protocol': `Codexia ${repo} public-protocol`,
+        'cloudflare_zero_trust_access_policy.public_protocol[0]': `Codexia ${repo} public-protocol`,
       };
       for (const [address, name] of Object.entries(policyNames)) {
         const matches = policies.filter(policy => policy.name === name);

@@ -398,7 +398,7 @@ test('the public protocol is observed enabled only when the dedicated policy and
   const { protocolObserved } = await import('./bootstrap.mjs');
   const paths = Object.keys(JSON.parse(fs.readFileSync(new URL('../../../deploy/cloudflare/public-protocol-paths.json', import.meta.url), 'utf8')));
   const apps = Object.fromEntries(paths.map(key => [`cloudflare_zero_trust_access_application.public_protocol["${key}"]`, key]));
-  const policy = { 'cloudflare_zero_trust_access_policy.public_protocol': 'p' };
+  const policy = { 'cloudflare_zero_trust_access_policy.public_protocol[0]': 'p' };
   assert.equal(protocolObserved({ existing: {} }), false);
   assert.equal(protocolObserved({ existing: { ...policy, ...apps } }), true);
   assert.equal(protocolObserved({ existing: { ...apps } }), false);

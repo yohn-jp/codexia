@@ -98,7 +98,7 @@ describe('observation of a complete, correctly owned world', () => {
     assert.equal(observation.existing['cloudflare_zero_trust_tunnel_cloudflared.codexia'], TUNNEL);
     assert.equal(observation.existing['cloudflare_zero_trust_tunnel_cloudflared_config.codexia'], TUNNEL);
     assert.equal(observation.existing['cloudflare_dns_record.product'], 'dns-product');
-    assert.equal(observation.existing['cloudflare_zero_trust_access_policy.public_protocol'], 'pol-public');
+    assert.equal(observation.existing['cloudflare_zero_trust_access_policy.public_protocol[0]'], 'pol-public');
     assert.equal(observation.existing['cloudflare_zero_trust_access_application.product'], 'app-product');
     assert.equal(observation.existing['cloudflare_zero_trust_access_application.probe["backend"]'], 'app-probe-backend');
     assert.equal(observation.existing['cloudflare_workers_route.codexia["codexia.example.com/*"]'], 'route-0');
@@ -110,9 +110,9 @@ describe('observation of a complete, correctly owned world', () => {
     const observation = await observer(fakeApi(world())).observe(target);
     assertObservationTarget({ approvedTarget: { accountId: ACCOUNT, zoneId: ZONE }, observation });
     const state = { serial: 3, resources: Object.entries(observation.existing).map(([address, id]) => {
-      const match = /^([a-z0-9_]+)\.([A-Za-z0-9_-]+)(?:\["(.*)"\])?$/u.exec(address);
+      const match = /^([a-z0-9_]+)\.([A-Za-z0-9_-]+)(?:\["(.*)"\]|\[(\d+)\])?$/u.exec(address);
       return { mode: 'managed', type: match[1], name: match[2],
-        instances: [{ attributes: { id }, ...(match[3] === undefined ? {} : { index_key: match[3] }) }] };
+        instances: [{ attributes: { id }, ...(match[3] !== undefined ? { index_key: match[3] } : match[4] !== undefined ? { index_key: Number(match[4]) } : {}) }] };
     }) };
     assertStateBoundToObservation({ state, observation });
     assertCreatesObservedAbsent({ allowCreate: new Set(), observation });
@@ -153,6 +153,7 @@ describe('absence is reported only from a complete, consistent observation', () 
     assert.ok(observation.absent.includes('cloudflare_zero_trust_tunnel_cloudflared.codexia'));
     assert.ok(observation.absent.includes('cloudflare_dns_record.management'));
     assert.ok(observation.absent.includes('cloudflare_worker.frontend'));
+    assert.ok(observation.absent.includes('cloudflare_zero_trust_access_policy.public_protocol[0]'));
     assert.equal(new Set(observation.absent).size, observation.absent.length);
     assertCreatesObservedAbsent({ allowCreate: new Set(observation.absent), observation });
   });
@@ -213,6 +214,13 @@ describe('ambiguous or foreign ownership stops the observation', () => {
     await assert.rejects(observer(fakeApi(data)).observe(target), error => error.code === 'AMBIGUOUS');
   });
 
+  test('the public-protocol policy name resolving to the shared author policy or to two policies is AMBIGUOUS, while disabled', async () => {
+    const name = `Codexia ${REPO} public-protocol`;
+    for (const policies of [[{ id: AUTHOR, name }], [{ id: 'pol-a', name }, { id: 'pol-b', name }]]) {
+      await assert.rejects(observer(fakeApi(world({ policies })), { public_protocol_enabled: false }).observe(target), error => error.code === 'AMBIGUOUS');
+    }
+  });
+
   test('a record with the product hostname that is not the tunnel CNAME is AMBIGUOUS', async () => {
     const data = world({ dns: { [PRODUCT]: [{ id: 'foreign', name: PRODUCT, type: 'A', content: '192.0.2.10', proxied: true }],
       [MANAGEMENT]: [] } });
@@ -251,7 +259,7 @@ describe('service tokens, optional resources and contract binding', () => {
 
   test('public-protocol resources are observed while disabled, so a State holding them can be reconciled', async () => {
     const observation = await observer(fakeApi(world()), { public_protocol_enabled: false }).observe(target);
-    assert.equal(observation.existing['cloudflare_zero_trust_access_policy.public_protocol'], 'pol-public');
+    assert.equal(observation.existing['cloudflare_zero_trust_access_policy.public_protocol[0]'], 'pol-public');
   });
 
   test('a contract that differs from the shipped HCL is refused before any request', async () => {

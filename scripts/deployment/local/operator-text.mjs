@@ -84,7 +84,7 @@ const KIND = {
  * tunnel and Worker names). Returns `{ kind, name }`; an address the table does not know is shown as-is, never hidden.
  */
 export function describeResource(address, names = {}) {
-  const [, type, local, key] = /^([a-z0-9_]+)\.([A-Za-z0-9_-]+)(?:\["([^"]+)"\])?$/u.exec(address) ?? [];
+  const [, type, local, key] = /^([a-z0-9_]+)\.([A-Za-z0-9_-]+)(?:\["([^"]+)"\]|\[(\d+)\])?$/u.exec(address) ?? [];
   const kind = KIND[type];
   if (!kind) return { kind: '資源', name: text(address) };
   const id = names.repositoryId;
