@@ -921,7 +921,7 @@ test('acting on a grant observes the editor again: input, composition or a newer
   await grant('g2', 3);
   actor.send({ type: 'DRAFT.CHANGED', identity: docA, generation: 1, dirty: true });
   actor.send({ type: 'NAVIGATION.CONSUME', requestId: 'g2', editor: 'ready' });
-  assert.notEqual(state('g2'), 'allowed', 'input after the grant voids it');
+  assert.equal(state('g2'), 'blocked', 'input after the grant must prevent consumption');
 
   await grant('g3', 4);
   await grant('g4', 5);
