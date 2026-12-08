@@ -39,6 +39,9 @@ export function createLegacyOidcPlugin(
             }
           : {}),
         pkce: true,
+        // Only the isolated bootstrap, which pins the account subject above, may create the approved owner.
+        // Every serving runtime signs in an already linked owner; an unapproved IdP user never creates a user, account or session.
+        disableSignUp: !approvedBootstrapOidcSubject,
         scopes: ['openid', 'email', 'profile'],
       },
     ],

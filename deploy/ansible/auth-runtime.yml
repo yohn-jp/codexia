@@ -46,20 +46,14 @@
       - codexia_oidc_issuer is not defined or codexia_oidc_issuer != codexia_public_origin + '/api/auth'
       - codexia_oidc_client_id is not defined or (codexia_oidc_client_id is string and codexia_oidc_client_id is match('^[a-zA-Z0-9._:/|+-]+$'))
       - codexia_oauth_introspection_client_id is string and codexia_oauth_introspection_client_id is match('^[a-zA-Z0-9._:/|+-]+$')
-      - codexia_auth_enrollment_files_dir is not defined or (codexia_auth_enrollment_files_dir is string and codexia_auth_enrollment_files_dir is match('^/[^\r\n]+\Z'))
-      - (codexia_auth_registration_pending | default(false)) is boolean
+      - codexia_auth_enrollment_files_dir is not defined
+      - codexia_auth_registration_pending is not defined
       - (codexia_owner_setup_install_intent | default(false)) is boolean
       - (codexia_owner_setup_approved | default(false)) is boolean
-      - (codexia_auth_registration_pending | default(false)) or owner_setup_requested or (codexia_oauth_owner_subject | default('')) is match('^[a-zA-Z0-9._@:/|+-]+$')
-      - not (codexia_auth_registration_pending | default(false)) or codexia_oauth_owner_subject is not defined
-      - >-
-        ((codexia_auth_passkey_bootstrap_owner_id is defined and codexia_auth_passkey_bootstrap_owner_email is defined and codexia_auth_passkey_bootstrap_owner_name is defined) or
-         (codexia_auth_passkey_bootstrap_owner_id is not defined and codexia_auth_passkey_bootstrap_owner_email is not defined and codexia_auth_passkey_bootstrap_owner_name is not defined))
-      - codexia_auth_passkey_bootstrap_owner_id is not defined or (codexia_auth_registration_pending | default(false))
-      - codexia_auth_passkey_bootstrap_owner_id is not defined or codexia_auth_passkey_bootstrap_owner_id is match('^[a-zA-Z0-9._@:/|+-]+$')
-      - codexia_auth_passkey_bootstrap_owner_email is not defined or codexia_auth_passkey_bootstrap_owner_email is match('^[!-~]+$')
-      - codexia_auth_passkey_bootstrap_owner_name is not defined or codexia_auth_passkey_bootstrap_owner_name is match('^[!-~]+$')
-      - not (codexia_auth_registration_pending | default(false)) or codexia_oauth_owner_client_ids.split(',') | length == 1
+      - owner_setup_requested or (codexia_oauth_owner_subject | default('')) is match('^[a-zA-Z0-9._@:/|+-]+$')
+      - codexia_auth_passkey_bootstrap_owner_id is not defined
+      - codexia_auth_passkey_bootstrap_owner_email is not defined
+      - codexia_auth_passkey_bootstrap_owner_name is not defined
       - codexia_oauth_owner_client_ids is string and codexia_oauth_owner_client_ids is match('^[a-zA-Z0-9._:/|+-]+(,[a-zA-Z0-9._:/|+-]+)*$')
       - codexia_api_audience is not defined or codexia_api_audience == codexia_public_origin + '/api'
     fail_msg: Better Auth provisioning requires explicit approval, the rootless Codexia account, protected secret files and validated public configuration.
@@ -73,7 +67,6 @@
         (codexia_database_initialization_approved | default(false) is sameas true) or
         (codexia_expected_bootstrap_resume is defined and
          codexia_auth_continuation_approved | default(false) is sameas true)
-      - not (codexia_auth_registration_pending | default(false))
       - codexia_auth_passkey_bootstrap_owner_id is not defined
       - codexia_oauth_owner_subject is not defined
       - codexia_oidc_issuer is not defined
@@ -101,7 +94,6 @@
   ansible.builtin.assert:
     that:
       - (codexia_oauth_mcp_client_ids is defined) == (codexia_oauth_mcp_project_assignments is defined)
-      - not (codexia_auth_registration_pending | default(false)) or codexia_oauth_mcp_client_ids is not defined
     fail_msg: Configure registered MCP clients and explicit project assignments together after owner enrollment.
 
 - name: Restrict MCP clients to their own registrations and explicit project assignments
@@ -186,7 +178,7 @@
       - codexia_auth_database_parts.fragment == ''
       - codexia_auth_secret_value | length >= 32 and codexia_auth_secret_value is match('^[!-~]+$')
       - codexia_oidc_client_secret_file is not defined or (codexia_oidc_client_secret_value | length >= 16 and codexia_oidc_client_secret_value is match('^[!-~]+$'))
-      - codexia_oauth_introspection_client_secret_value | length >= (32 if (codexia_auth_registration_pending | default(false) or owner_setup_requested) else 16)
+      - codexia_oauth_introspection_client_secret_value | length >= (32 if owner_setup_requested else 16)
       - codexia_oauth_introspection_client_secret_value is match('^[!-~]+$')
     fail_msg: The Better Auth URL must target codexia_auth_runtime on the existing codexia database; secret inputs must be nonempty printable values.
   no_log: true
@@ -199,12 +191,7 @@
     get_checksum: false
     get_mime: false
     get_attributes: false
-  loop: >-
-    {{ (codexia_auth_secret_sources | default({}) | dict2items)
-       + ([{'value': codexia_auth_enrollment_files_dir + '/bootstrap.env'},
-           {'value': codexia_auth_enrollment_files_dir + '/tls.crt'},
-           {'value': codexia_auth_enrollment_files_dir + '/tls.key'}]
-          if codexia_auth_enrollment_files_dir is defined and codexia_auth_registration_pending | default(false) else []) }}
+  loop: "{{ codexia_auth_secret_sources | default({}) | dict2items }}"
   register: codexia_auth_input_files
   delegate_to: localhost
   become: false
@@ -260,12 +247,6 @@
     owner: "{{ codexia_service_user }}"
     group: "{{ codexia_service_group | default(codexia_service_user) }}"
     mode: '0700'
-
-- name: Verify a clean target before staging initial owner registration
-  ansible.builtin.command:
-    argv: ["{{ repo_root }}/deploy/ansible/with-host-lock.sh", "{{ home }}/.local/state/codexia-deploy/host.lock", "{{ home }}/.local/bin/codexia-require-clean-api-target"]
-  changed_when: false
-  when: codexia_auth_registration_pending | default(false)
 
 - name: Install the locked auth database bootstrap helper
   ansible.builtin.copy:
@@ -464,51 +445,16 @@
     mode: '0600'
     force: "{{ not owner_setup_requested }}"
 
-- name: Stage the private enrollment inputs from the declared control-node directory
-  ansible.builtin.copy:
-    src: "{{ codexia_auth_enrollment_files_dir }}/{{ item }}"
-    dest: "{{ home }}/.config/codexia-auth/{{ item }}"
-    mode: '0600'
-  loop: [bootstrap.env, tls.crt, tls.key]
-  when: codexia_auth_enrollment_files_dir is defined and codexia_auth_registration_pending | default(false)
-  no_log: true
-  diff: false
-
-- name: Remove the staged enrollment inputs after registration
+- name: Remove retired first-owner launchers and staged enrollment inputs
   ansible.builtin.file:
-    path: "{{ home }}/.config/codexia-auth/{{ item }}"
-    state: absent
-  loop: [bootstrap.env, tls.crt, tls.key]
-  when: codexia_auth_enrollment_files_dir is defined and not (codexia_auth_registration_pending | default(false))
-
-- name: Install the isolated Better Auth registration launcher
-  ansible.builtin.copy:
-    src: "{{ repo_root }}/deploy/ansible/bootstrap-auth-registration.sh"
-    dest: "{{ home }}/.local/bin/codexia-register-auth"
-    owner: "{{ codexia_service_user }}"
-    group: "{{ codexia_service_group | default(codexia_service_user) }}"
-    mode: '0700'
-  when: codexia_auth_registration_pending | default(false)
-
-- name: Install the one-time Passkey owner grant launcher
-  ansible.builtin.copy:
-    src: "{{ repo_root }}/deploy/ansible/grant-passkey-owner.sh"
-    dest: "{{ home }}/.local/bin/codexia-grant-passkey-owner"
-    owner: "{{ codexia_service_user }}"
-    group: "{{ codexia_service_group | default(codexia_service_user) }}"
-    mode: '0700'
-  when:
-    - codexia_auth_registration_pending | default(false)
-    - codexia_auth_passkey_bootstrap_owner_id is defined
-
-- name: Remove superseded first-owner launchers
-  ansible.builtin.file:
-    path: "{{ home }}/.local/bin/{{ item.name }}"
+    path: "{{ item }}"
     state: absent
   loop:
-    - { name: codexia-register-auth, needed: "{{ codexia_auth_registration_pending | default(false) }}" }
-    - { name: codexia-grant-passkey-owner, needed: "{{ (codexia_auth_registration_pending | default(false)) and codexia_auth_passkey_bootstrap_owner_id is defined }}" }
-  when: not item.needed
+    - "{{ home }}/.local/bin/codexia-register-auth"
+    - "{{ home }}/.local/bin/codexia-grant-passkey-owner"
+    - "{{ home }}/.config/codexia-auth/bootstrap.env"
+    - "{{ home }}/.config/codexia-auth/tls.crt"
+    - "{{ home }}/.config/codexia-auth/tls.key"
 
 - name: Install the operator-mediated Passkey recovery grant launcher
   ansible.builtin.copy:

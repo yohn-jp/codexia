@@ -241,7 +241,7 @@ test('Better Auth PostgreSQL restart preserves opaque grants, session and refres
       authSecret: 'codexia-auth-persistence-fixture-secret-32-bytes-minimum',
       oauthIntrospectionClientId: 'codexia-persistence-introspection-client',
       oauthIntrospectionClientSecret: 'codexia-auth-persistence-introspection-secret',
-      ownerSubject: 'fixture-owner-subject',
+      ownerSubject: 'fixture-enrolled-owner-id',
       apiAudience,
       ownerClientIds: ['codexia-persistence-fixture-owner-client'],
       allowInsecureLoopbackForTests: true,
@@ -263,6 +263,17 @@ test('Better Auth PostgreSQL restart preserves opaque grants, session and refres
     await assert.rejects(verifyAuthSchema(firstRuntime.pool), /requires explicit maintenance/u);
     await firstRuntime.pool.query('ALTER TABLE codexia_auth.passkey DROP CONSTRAINT counter_nonnegative');
     await verifyAuthSchema(firstRuntime.pool);
+
+    // The serving runtime never signs up an IdP user: the already enrolled owner is linked beforehand.
+    const enrolledOwner = await firstContext.internalAdapter.createUser(
+      { id: 'fixture-enrolled-owner-id', email: 'fixture-owner@example.test', emailVerified: true, name: 'Fixture Owner' },
+      { method: 'fixture' },
+    );
+    await firstContext.internalAdapter.linkAccount({
+      userId: enrolledOwner.id,
+      providerId: 'workspace-oidc',
+      accountId: 'fixture-owner-subject',
+    });
 
     const authBase = `${publicOrigin}/api/auth`;
     // The composition root registers the public auth-methods plugin on the real handler.
@@ -377,9 +388,15 @@ test('Better Auth PostgreSQL restart preserves opaque grants, session and refres
     // Generic OAuth's provider sub is not Better Auth's persisted user ID.
     // Admission must compare the configured owner against that actual user ID.
     assert.ok(firstSessionBody.user?.id, 'the fixture must create a Better Auth user');
-    assert.deepEqual(await firstRuntime.checkOwnerSession(new Headers({ Origin: publicOrigin, Cookie: cookies.header() })), {
-      status: 403,
-    });
+    assert.equal(firstSessionBody.user.id, 'fixture-enrolled-owner-id', 'the linked owner signs in without a new user');
+    const subjectRuntime = createBetterAuthRuntime({ ...config, ownerSubject: 'fixture-owner-subject' });
+    try {
+      assert.deepEqual(await subjectRuntime.checkOwnerSession(new Headers({ Origin: publicOrigin, Cookie: cookies.header() })), {
+        status: 403,
+      });
+    } finally {
+      await subjectRuntime.pool.end();
+    }
     const ownerRuntime = createBetterAuthRuntime({ ...config, ownerSubject: firstSessionBody.user.id });
     try {
       assert.deepEqual(await ownerRuntime.checkOwnerSession(new Headers({ Origin: publicOrigin, Cookie: cookies.header() })), {

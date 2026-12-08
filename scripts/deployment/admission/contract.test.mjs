@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -321,114 +321,6 @@ test('auth configuration is staged before launch, with secret checks and canonic
   assert.match(quadlet, /^PublishPort=127\.0\.0\.1:18081:3000\/tcp$/mu);
   const socket = readFileSync(new URL('../../../deploy/systemd/codexia-api.socket', import.meta.url), 'utf8');
   assert.match(socket, /^ListenStream=127\.0\.0\.1:18080$/mu);
-});
-
-test('both first-owner launchers require a clean API target under the deployment lock', t => {
-  const home = mkdtempSync(path.join(tmpdir(), 'codexia-first-owner-'));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
-  const bin = path.join(home, '.local/bin');
-  const state = path.join(home, '.local/state/codexia-deploy');
-  const quadlet = path.join(home, '.config/containers/systemd');
-  const auth = path.join(home, '.config/codexia-auth');
-  for (const dir of [bin, state, quadlet, auth]) mkdirSync(dir, { recursive: true });
-  const guard = path.join(bin, 'codexia-require-clean-api-target');
-  copyFileSync(new URL('../../../deploy/ansible/require-clean-api-target.mjs', import.meta.url), guard);
-  chmodSync(guard, 0o700);
-  const mock = (name, body) => writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o700 });
-  mock('id', 'echo codexia');
-  mock('podman', `case "$1 $2" in
-    'info --format') echo true;;
-    'container exists') if [ "$3" = codexia-tunnel ]; then exit 1; else exit "$CONTAINER_STATUS"; fi;;
-    'inspect --format') echo healthy;;
-    'run --rm')
-      flock --nonblock "$HOME/.local/state/codexia-deploy/host.lock" true && exit 89
-      echo "STARTED $*";;
-    *) exit 90;;
-  esac`);
-  mock('sudo', `[ "$*" = '-n /usr/local/sbin/codexia-api-gate status' ] && echo "$GATE_STATE"`);
-  mock('systemctl', `case "$1 $2" in
-    'is-active codexia-cloudflared.service') echo "$MANAGEMENT_STATE";;
-    '--user show') printf '%s\\n' "$UNIT_STATE"; exit "$UNIT_STATUS";;
-    '--user is-active') exit 0;;
-    *) exit 90;;
-  esac`);
-  writeFileSync(path.join(auth, 'runtime.env'), [
-    'CODEXIA_AUTH_PASSKEY_BOOTSTRAP_OWNER_ID=owner',
-    'CODEXIA_AUTH_PASSKEY_BOOTSTRAP_OWNER_EMAIL=owner@example.test',
-    'CODEXIA_AUTH_PASSKEY_BOOTSTRAP_OWNER_NAME=Owner',
-  ].join('\n'), { mode: 0o600 });
-  writeFileSync(path.join(auth, 'bootstrap.env'), [
-    'CODEXIA_AUTH_BOOTSTRAP_ORIGIN=https://setup.example.test',
-  ].join('\n'), { mode: 0o600 });
-  for (const file of ['tls.crt', 'tls.key']) writeFileSync(path.join(auth, file), '', { mode: 0o600 });
-  const env = {
-    ...process.env, HOME: home, PATH: bin + path.delimiter + process.env.PATH,
-    CODEXIA_IMAGE_REPOSITORY: 'ghcr.io/yohn-jp/codexia-backend',
-    GATE_STATE: 'closed', MANAGEMENT_STATE: 'active',
-    CONTAINER_STATUS: '1', UNIT_STATUS: '4', UNIT_STATE: 'LoadState=not-found\nActiveState=inactive',
-  };
-  const image = 'ghcr.io/yohn-jp/codexia-backend@sha256:' + 'a'.repeat(64);
-  const unit = path.join(quadlet, 'codexia-api.container');
-  for (const [source, cli] of [
-    ['bootstrap-auth-registration.sh', 'bootstrap-auth.js'],
-    ['grant-passkey-owner.sh', 'grant-passkey-owner.js'],
-  ]) {
-    const script = new URL('../../../deploy/ansible/' + source, import.meta.url).pathname;
-    const run = (overrides = {}) => spawnSync('bash', [script, '--apply', image], {
-      env: { ...env, ...overrides }, encoding: 'utf8',
-    });
-    for (const missingUnitStatus of ['0', '4']) {
-      const fresh = run({ UNIT_STATUS: missingUnitStatus });
-      assert.equal(fresh.status, 0, fresh.stderr);
-      assert.ok(fresh.stdout.includes('STARTED ') && fresh.stdout.includes(cli));
-    }
-    const refused = overrides => {
-      const result = run(overrides);
-      assert.equal(result.status, 1, result.stderr);
-      assert.doesNotMatch(result.stdout, /STARTED/u);
-    };
-    refused({ CONTAINER_STATUS: '0' }); // Includes a stopped container with no remaining unit.
-    refused({ CONTAINER_STATUS: '125' });
-    refused({ GATE_STATE: 'open' });
-    refused({ GATE_STATE: 'closed ' }); // Noncanonical whitespace cannot bypass the publication gate.
-    refused({ MANAGEMENT_STATE: 'inactive' });
-    refused({ MANAGEMENT_STATE: 'active ' });
-    refused({ UNIT_STATE: '', UNIT_STATUS: '1' }); // Unreachable user manager.
-    refused({ UNIT_STATE: 'LoadState=loaded\nActiveState=inactive', UNIT_STATUS: '0' });
-    refused({ UNIT_STATE: 'LoadState=not-found\nActiveState=active', UNIT_STATUS: '0' });
-    writeFileSync(unit, 'Environment=CODEXIA_AUTH_TOKEN_FILE=/run/secrets/codexia-auth-token\n');
-    refused({ CONTAINER_STATUS: '0', UNIT_STATE: 'LoadState=loaded\nActiveState=active', UNIT_STATUS: '0' });
-    rmSync(unit);
-    for (const marker of [unit, ...['deploy-transaction.json', 'deployed-release.json', 'rollback-api.container'].map(name => path.join(state, name))]) {
-      symlinkSync('missing', marker);
-      refused({});
-      rmSync(marker);
-    }
-    // Preserve the prior clean-slot contract: unrelated temporary paths
-    // are not active recovery markers and must not block first enrollment.
-    for (const name of ['rollback-api.container.tmp', 'rollback-release.json.tmp', 'backup-transaction.tmp']) {
-      const extra = path.join(state, name);
-      writeFileSync(extra, 'unrelated');
-      const admitted = run();
-      assert.equal(admitted.status, 0, admitted.stderr);
-      rmSync(extra);
-    }
-  }
-});
-
-test('the isolated registration launcher admits only complete OIDC or Passkey bootstrap tuples', () => {
-  const launcher = readFileSync(new URL('../../../deploy/ansible/bootstrap-auth-registration.sh', import.meta.url), 'utf8');
-  const validTuple = launcher.match(/^\s*!\s*\{\s*(\[\[[\s\S]*?\]\]\s*\|\|\s*\[\[[\s\S]*?\]\])\s*;\s*\}; then$/m);
-  assert.ok(validTuple, 'the launcher must reject the valid-tuple predicate, not reject valid settings');
-  const check = (runtimeOidc, bootstrapSubject, passkeyFields) => spawnSync('bash', ['-euc',
-    `runtime_oidc=${runtimeOidc}; bootstrap_subject=${bootstrapSubject}; passkey_fields=${passkeyFields}; if { ${validTuple[1]}; }; then exit 0; else exit 1; fi`,
-  ], { encoding: 'utf8' });
-  for (const tuple of [['true', 'true', 0], ['false', 'false', 3]]) {
-    assert.equal(check(...tuple).status, 0, `valid registration tuple was rejected: ${tuple.join('/')}`);
-  }
-  for (const tuple of [['true', 'false', 0], ['false', 'false', 2], ['true', 'true', 3]]) {
-    assert.equal(check(...tuple).status, 1, `invalid registration tuple was accepted: ${tuple.join('/')}`);
-  }
 });
 
 test('the recovery launcher audits sanitized counts without sending its one-use grant to the host journal', () => {
