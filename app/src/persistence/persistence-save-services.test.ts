@@ -1016,10 +1016,15 @@ for (const [name, persist, expected] of [
     resetStorageProtectionForTest();
     let calls = 0;
     const previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
-    Object.defineProperty(globalThis, 'navigator', {
-      configurable: true,
-      value: { storage: persist ? { persist: async () => (calls++, persist()) } : {} },
-    });
+    const storage = persist
+      ? {
+          persist: async () => {
+            calls++;
+            return persist();
+          },
+        }
+      : {};
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { storage } });
     try {
       const env = environment();
       env.open(docA);

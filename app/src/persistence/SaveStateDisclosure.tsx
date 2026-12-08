@@ -68,11 +68,15 @@ function StorageProtectionNote() {
         : protection === 'unsupported'
           ? 'このブラウザーは永続保存の要求に対応していません。この端末の下書きは削除される場合があります。作品への保存は別に行われます。'
           : null;
-  if (!text && !capacityLow) return null;
+  if (text === null && !capacityLow) return null;
   return (
     <>
-      {text && <p className={saveState.detailText}>{text}</p>}
-      {capacityLow && <p className={saveState.detailText}>この端末の空き容量が少なくなっています。下書きの記録に失敗する前に不要なデータを整理してください。</p>}
+      {text === null ? null : <p className={saveState.detailText}>{text}</p>}
+      {capacityLow ? (
+        <p className={saveState.detailText}>
+          この端末の空き容量が少なくなっています。下書きの記録に失敗する前に不要なデータを整理してください。
+        </p>
+      ) : null}
     </>
   );
 }
