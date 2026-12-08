@@ -214,6 +214,13 @@ describe('ambiguous or foreign ownership stops the observation', () => {
     await assert.rejects(observer(fakeApi(data)).observe(target), error => error.code === 'AMBIGUOUS');
   });
 
+  test('the public-protocol policy name resolving to the shared author policy or to two policies is AMBIGUOUS, while disabled', async () => {
+    const name = `Codexia ${REPO} public-protocol`;
+    for (const policies of [[{ id: AUTHOR, name }], [{ id: 'pol-a', name }, { id: 'pol-b', name }]]) {
+      await assert.rejects(observer(fakeApi(world({ policies })), { public_protocol_enabled: false }).observe(target), error => error.code === 'AMBIGUOUS');
+    }
+  });
+
   test('a record with the product hostname that is not the tunnel CNAME is AMBIGUOUS', async () => {
     const data = world({ dns: { [PRODUCT]: [{ id: 'foreign', name: PRODUCT, type: 'A', content: '192.0.2.10', proxied: true }],
       [MANAGEMENT]: [] } });
