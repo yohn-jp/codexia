@@ -140,6 +140,8 @@ preparedAuthorTest(
     await setPersistenceDraftWritesFailing(page, false);
     await page.getByRole('button', { name: '下書きを再保護' }).click();
     await expectServerSaved(page);
+    // The first journal write requested persistent storage; whichever way the browser answered, the limit of device protection is disclosed apart from the server save.
+    await expect(await openProtectionDetails(page)).toContainText('永続保存');
     expect(remoteWrites).toBeGreaterThan(0);
     expect(await readSavedManuscript()).toBe(draft);
     expect(await readManuscriptMarkdown(page)).toBe(draft);
