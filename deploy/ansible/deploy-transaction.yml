@@ -468,6 +468,7 @@
       {{ 'host lock admission' if 'Another Codexia deployment or backup holds the host lock' in (codexia_deploy_transaction.stderr | default('')) else
          'first activation requires a clean API target' if 'first activation requires a clean API target' in (codexia_deploy_transaction.stderr | default('')) else
          'first activation approval window expired' if 'First activation approval window expired before publication' in (codexia_deploy_transaction.stderr | default('')) else
+         'unrecognized rollback snapshot (retained for the owner)' if 'Unrecognized rollback snapshot without a deployment journal' in (codexia_deploy_transaction.stderr | default('')) else
          'stale admission' if 'Stale deployment admission' in (codexia_deploy_transaction.stderr | default('')) else
          'Better Auth settings snapshot' if 'Better Auth settings snapshot is invalid' in (codexia_deploy_transaction.stderr | default('')) else
          'Better Auth migration' if 'Better Auth migrations failed' in (codexia_deploy_transaction.stderr | default('')) else

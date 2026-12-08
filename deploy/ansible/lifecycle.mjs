@@ -542,6 +542,46 @@ async function restorePrevious(s) {
   return !failed;
 }
 /**
+ * Without a journal no transaction is recoverable. An interruption between snapshot and intent creation, or during
+ * journal cleanup after commit, leaves rollback copies behind. Under the host lock only copies proven to be ours are
+ * cleared: a (possibly truncated) prefix of the live source, or the prior record of the committed release whose Quadlet
+ * and release record still agree with each other, with the previous image and with their retained Auth settings. Any
+ * other content, including a copy that cannot be proven, is an unknown state and stays for the owner.
+ */
+export function clearOrphanRollbackCopies() {
+  const unitCopy = path.join(state, 'rollback-api.container');
+  const releaseCopy = path.join(state, 'rollback-release.json');
+  let previousImage;
+  try { previousImage = json(release).previousImage; } catch { /* no committed release to compare */ }
+  const refuse = () => { throw Error('Unrecognized rollback snapshot without a deployment journal'); };
+  for (const file of [unitCopy, releaseCopy]) if (exists(file) && !regular(file, false)) refuse();
+  const prefixOfLive = (file, live) => exists(live) && fs.readFileSync(live).subarray(0, fs.statSync(file).size)
+    .equals(fs.readFileSync(file));
+  // The prior release as it was committed: both copies agree (reviewedRelease) and are the recorded previous image.
+  // Cleanup removes the Quadlet copy first, so a lone release copy is checked on the same Auth and owner facts.
+  const priorProven = () => {
+    if (previousImage === undefined) return false;
+    try {
+      if (exists(unitCopy) && exists(releaseCopy)) return reviewedRelease(unitCopy, releaseCopy, 'pending').image === previousImage;
+      if (exists(releaseCopy)) {
+        const record = json(releaseCopy);
+        const binding = ['repository', 'repositoryId', 'ownerId'].some(key => Object.hasOwn(record, key));
+        const envFile = path.join(HOME, '.config/codexia-auth', 'runtime-' + record.authSettingsSha256 + '.env');
+        return record.image === previousImage && record.authMode === 'better-auth' && hash64.test(record.authSettingsSha256) &&
+          (!binding || matchTarget(record)) && regular(envFile) && sha(fs.readFileSync(envFile)) === record.authSettingsSha256;
+      }
+    } catch { /* an unverifiable copy is not proven */ }
+    return false;
+  };
+  const present = [unitCopy, releaseCopy].filter(exists);
+  if (!present.length) return [];
+  const proven = priorProven() || (present.every((file, i) => prefixOfLive(file, file === unitCopy ? active : release)));
+  if (!proven) refuse();
+  remove(...present);
+  fsyncDirectory(state);
+  return present.map(file => path.basename(file));
+}
+/**
  * Resumption of a held schema change. The retained journal, the certified prior release, the database identity (release
  * receipt of the prior or of the target image) and the verified pre-change backup run must all agree with the exact change
  * the operator just approved; otherwise nothing is adopted and only an explicit restore remains.
@@ -590,33 +630,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   // The held journal, prior release, backup and host lock have already been verified; do not let stale
   // scratch files block the next explicitly approved resumption.
   if (held) remove(intent + '.tmp', release + '.tmp');
-  else {
-    // Without a journal no transaction is recoverable. An interruption between snapshot and intent creation, or during
-    // journal cleanup after commit, leaves rollback copies behind. Under the host lock only copies proven to be ours are
-    // cleared: a (possibly truncated) prefix of the live source, or the prior record of the committed release. Any other
-    // content is an unknown state and stays for the owner.
-    let previousImage;
-    try { previousImage = json(release).previousImage; } catch { /* no committed release to compare */ }
-    const stale = (file, live, imageOf) => {
-      if (!exists(file)) return false;
-      requireState(regular(file, false), 'Unrecognized rollback snapshot without a deployment journal');
-      const copy = fs.readFileSync(file);
-      const source = exists(live) ? fs.readFileSync(live) : Buffer.alloc(0);
-      let image;
-      try { image = imageOf(copy.toString('utf8')); } catch { /* unparsable copy cannot match the prior image */ }
-      requireState(source.subarray(0, copy.length).equals(copy) && exists(live) ||
-        (image !== undefined && image === previousImage),
-      'Unrecognized rollback snapshot without a deployment journal');
-      return true;
-    };
-    const orphans = [
-      stale(path.join(state, 'rollback-api.container'), active, text => only(text, 'Image')) &&
-        path.join(state, 'rollback-api.container'),
-      stale(path.join(state, 'rollback-release.json'), release, text => JSON.parse(text).image) &&
-        path.join(state, 'rollback-release.json'),
-    ].filter(Boolean);
-    if (orphans.length) { remove(...orphans); fsyncDirectory(state); }
-  }
+  else clearOrphanRollbackCopies();
   const [dbActive, dbHealth, dbSource, connector, gateState, observed] = await Promise.all([
     command('systemctl', ['--user','is-active','--quiet','codexia-db.service']),
     command('podman', ['inspect','--format','{{.State.Health.Status}}','codexia-db']),
