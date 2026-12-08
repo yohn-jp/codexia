@@ -1210,3 +1210,60 @@ export async function requestPersistentStorage(): Promise<boolean | null> {
     return false;
   }
 }
+
+/** Best-effort protection of this browser's journal. It never says anything about PostgreSQL. */
+export type StorageProtection = 'unrequested' | 'requesting' | 'persistent' | 'best-effort' | 'unsupported';
+
+export interface StorageProtectionState {
+  protection: StorageProtection;
+  /** The browser reports that most of the origin quota is used. An estimate, never a guarantee. */
+  capacityLow: boolean;
+}
+
+const CAPACITY_LOW_RATIO = 0.9;
+let storageProtectionState: StorageProtectionState = { protection: 'unrequested', capacityLow: false };
+const storageProtectionListeners = new Set<() => void>();
+
+function publishStorageProtection(next: StorageProtectionState): void {
+  storageProtectionState = next;
+  for (const listener of storageProtectionListeners) listener();
+}
+
+export function getStorageProtection(): StorageProtectionState {
+  return storageProtectionState;
+}
+
+export function subscribeStorageProtection(listener: () => void): () => void {
+  storageProtectionListeners.add(listener);
+  return () => storageProtectionListeners.delete(listener);
+}
+
+async function observeCapacityLow(): Promise<boolean> {
+  try {
+    const estimate = await navigator.storage?.estimate?.();
+    return Boolean(estimate?.quota && estimate.usage !== undefined && estimate.usage / estimate.quota >= CAPACITY_LOW_RATIO);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Requests persistent storage once per page session after the first journal write. Later calls reuse the
+ * first request, so a denial is not asked again on every keystroke. The result only informs the display.
+ */
+export function ensurePersistentStorageRequested(): Promise<void> {
+  if (storageProtectionState.protection !== 'unrequested') return Promise.resolve();
+  publishStorageProtection({ ...storageProtectionState, protection: 'requesting' });
+  return (async () => {
+    const granted = await requestPersistentStorage();
+    const capacityLow = await observeCapacityLow();
+    publishStorageProtection({
+      protection: granted === null ? 'unsupported' : granted ? 'persistent' : 'best-effort',
+      capacityLow,
+    });
+  })();
+}
+
+export function resetStorageProtectionForTest(): void {
+  publishStorageProtection({ protection: 'unrequested', capacityLow: false });
+}

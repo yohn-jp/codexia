@@ -17,7 +17,7 @@ import {
   runPersistenceSaveProtocol,
 } from '../application/persistence-save-protocol';
 import { type ActiveDocument, resolvePersistenceSaveSuccess, withRemoteHead } from '../application/persistence-save-state';
-import type { PersistenceDraftEntry } from '../storage/journal';
+import { ensurePersistentStorageRequested, type PersistenceDraftEntry } from '../storage/journal';
 
 /** The recovery journal the save services write through. `BrowserJournal` satisfies it. */
 export interface PersistenceDraftJournal extends PersistenceSaveJournal {
@@ -119,7 +119,11 @@ export function createPersistenceSaveServices<TEvidence>(ports: PersistenceSaveS
             generation: value.generation,
             ...(state.explicitSaveRequired && { requiresExplicitSave: true as const }),
           });
-          if (stored) ownedDrafts.set(key, ownership);
+          if (stored) {
+            ownedDrafts.set(key, ownership);
+            // Best-effort and not awaited: a denial must not delay or block the journal and server save.
+            void ensurePersistentStorageRequested();
+          }
           return stored;
         }
 

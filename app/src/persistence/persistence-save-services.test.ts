@@ -12,7 +12,12 @@ import {
 } from '../application/persistence-save-machine';
 import type { ActiveDocument } from '../application/persistence-save-state';
 import { readyTargetForApply, settleRecoveryTarget } from '../application/recovery-read';
-import type { PersistenceDraftEntry, PersistenceDraftOperation } from '../storage/journal';
+import {
+  getStorageProtection,
+  type PersistenceDraftEntry,
+  type PersistenceDraftOperation,
+  resetStorageProtectionForTest,
+} from '../storage/journal';
 import { createPersistenceSaveServices, documentKey, type PersistenceDraftJournal } from './persistence-save-services';
 
 /**
@@ -1001,3 +1006,35 @@ test('a newer selection while the target is reread leaves the older one without 
   assert.equal(await run, null);
   env.actor.stop();
 });
+
+for (const [name, persist, expected] of [
+  ['granted', async () => true, 'persistent'],
+  ['denied', async () => false, 'best-effort'],
+  ['unsupported', null, 'unsupported'],
+] as const) {
+  test(`the first journal write requests persistent storage once and records ${name} without blocking the save`, async () => {
+    resetStorageProtectionForTest();
+    let calls = 0;
+    const previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { storage: persist ? { persist: async () => (calls++, persist()) } : {} },
+    });
+    try {
+      const env = environment();
+      env.open(docA);
+      env.type('one');
+      await env.flush();
+      env.type('one two');
+      await env.flush();
+      assert.equal(env.draftOf(docA)?.markdown, 'one two', 'the draft is kept whatever the browser answers');
+      assert.equal(getStorageProtection().protection, expected);
+      assert.equal(calls, persist ? 1 : 0, 'one request, not one per write');
+      env.actor.stop();
+    } finally {
+      if (previous) Object.defineProperty(globalThis, 'navigator', previous);
+      else Reflect.deleteProperty(globalThis, 'navigator');
+      resetStorageProtectionForTest();
+    }
+  });
+}
