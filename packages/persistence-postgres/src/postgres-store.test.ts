@@ -617,9 +617,13 @@ test('evidence anchor updates reject a different document without treating its v
   );
   assert.equal(updated.version, original.version + 1);
   await assert.rejects(
-    persistence.transaction(transaction => transaction.saveEvidenceAnchor({
-      ...changedDocument, documentId: first.document.id, revisionId: first.revision.id,
-    })),
+    persistence.transaction(transaction =>
+      transaction.saveEvidenceAnchor({
+        ...changedDocument,
+        documentId: first.document.id,
+        revisionId: first.revision.id,
+      }),
+    ),
     (error: unknown) => error instanceof PersistenceError && error.code === 'conflict',
   );
   assert.equal((await persistence.read(reader => reader.listEvidenceHistory(project.id, evidenceId))).length, 2);
