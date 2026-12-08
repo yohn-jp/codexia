@@ -40,7 +40,7 @@ test('stdio API client uses bearer actions and host-sourced proposals only', asy
   assert.deepEqual(await client.listActions(), [{ id: 'core.status', module: 'core', effect: 'read' }]);
   assert.deepEqual(await client.forProject('project-two').listActions(), [{ id: 'core.status', module: 'core', effect: 'read' }]);
   assert.deepEqual(await client.invoke('core.status', {}), { ok: true, snapshot, data: { status: 'ready' } });
-  const operation = { id: 'op-one' } as ChangeOperation;
+  const operation = { id: 'op-one', projectId: snapshot.projectId, baseProjectVersion: snapshot.projectVersion } as ChangeOperation;
   const proposal = await client.propose([operation], undefined, 'source-change-set-1');
 
   assert.equal(proposal.source, 'mcp');
@@ -50,7 +50,6 @@ test('stdio API client uses bearer actions and host-sourced proposals only', asy
       '/api/projects/project-one/actions',
       '/api/projects/project-two/actions',
       '/api/projects/project-one/actions/core.status',
-      '/api/projects/project-one/observation',
       '/api/projects/project-one/proposals',
     ],
   );
@@ -60,6 +59,45 @@ test('stdio API client uses bearer actions and host-sourced proposals only', asy
   const body = JSON.parse(String(calls.at(-1)?.init.body)) as Record<string, unknown>;
   assert.deepEqual(body, { id: 'source-change-set-1', snapshot, operations: [operation] });
   assert.equal('source' in body, false);
+});
+
+test('stdio proposal preserves the originating snapshot when the host advances', async () => {
+  const calls: string[] = [];
+  const operation = { id: 'stale-operation', projectId: 'project-one', baseProjectVersion: 12 } as ChangeOperation;
+  const client = new ApiClient({
+    baseUrl: 'https://codexia.test',
+    token: 'test-token',
+    projectId: 'project-one',
+    fetch: async (url, init) => {
+      calls.push(new URL(String(url)).pathname);
+      if (String(url).endsWith('/observation')) return Response.json({ snapshot: { projectId: 'project-one', projectVersion: 13 } });
+      assert.deepEqual(JSON.parse(String(init?.body)).snapshot, { projectId: 'project-one', projectVersion: 12 });
+      return Response.json({ code: 'project_version_conflict', error: 'Project advanced' }, { status: 409 });
+    },
+  });
+  await assert.rejects(client.propose([operation]), { status: 409, code: 'project_version_conflict' });
+  assert.deepEqual(calls, ['/api/projects/project-one/proposals'], 'no silent head re-observation');
+});
+
+test('empty stdio proposal retains the existing host observation path', async () => {
+  const calls: string[] = [];
+  const client = new ApiClient({
+    baseUrl: 'https://codexia.test',
+    token: 'test-token',
+    projectId: 'project-one',
+    fetch: async (url, init) => {
+      calls.push(new URL(String(url)).pathname);
+      if (String(url).endsWith('/observation')) {
+        return Response.json({ snapshot: { projectId: 'project-one', projectVersion: 13 } });
+      }
+      const body = JSON.parse(String(init?.body));
+      assert.deepEqual(body.snapshot, { projectId: 'project-one', projectVersion: 13 });
+      assert.deepEqual(body.operations, []);
+      return Response.json({ id: 'empty-proposal', snapshot: body.snapshot, operations: [], source: 'mcp' });
+    },
+  });
+  await client.propose([]);
+  assert.deepEqual(calls, ['/api/projects/project-one/observation', '/api/projects/project-one/proposals']);
 });
 
 test('stdio API client follows bounded project pages', async () => {

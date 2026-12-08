@@ -171,13 +171,17 @@ export class ApiClient implements McpActionClient {
     proposalId?: string,
     signal?: AbortSignal,
   ): Promise<ChangeProposal> {
-    const observation = await this.request<ProjectObservation>('GET', '/observation', undefined, signal);
+    // Operations are bound to their generating snapshot. A fresh observation could silently rebase a stale proposal.
+    const first = operations[0];
+    const snapshot = first
+      ? { projectId: first.projectId, projectVersion: first.baseProjectVersion }
+      : (await this.request<ProjectObservation>('GET', '/observation', undefined, signal)).snapshot;
     return this.request<ChangeProposal>(
       'POST',
       '/proposals',
       {
         ...(proposalId ? { id: proposalId } : {}),
-        snapshot: observation.snapshot,
+        snapshot,
         operations,
         ...(evidence ? { evidence } : {}),
       },
