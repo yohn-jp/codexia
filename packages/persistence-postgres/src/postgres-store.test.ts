@@ -1841,3 +1841,111 @@ test('proposal review queue counts unresolved records without returning the unbo
     await directPool.query('DELETE FROM module_record WHERE project_id = ANY($1::uuid[])', [[first.id, second.id, outside.id]]);
   }
 });
+
+test('finite wait budgets: lock, pool saturation, idle transaction, statement and lost commit response recover safely', async t => {
+  const bounded = createPostgresPersistence({
+    connectionString,
+    max: 3,
+    connectionTimeoutMillis: 300,
+    lock_timeout: 300,
+    statement_timeout: 1_000,
+    idle_in_transaction_session_timeout: 500,
+  });
+  t.after(() => bounded.close());
+  const pool = (bounded as unknown as { pool: Pool }).pool;
+  const unavailable = (error: unknown) => error instanceof PersistenceError && error.code === 'unavailable';
+  const first = await createProject('Budget first');
+  const second = await createProject('Budget second');
+  const newDocument = (projectId: ProjectId, idempotencyKey = randomUUID()) => ({
+    projectId,
+    kind: 'scene' as const,
+    title: 'Budget',
+    orderKey: '0001',
+    markdown: 'budget',
+    authorId: 'author',
+    idempotencyKey,
+  });
+  const activeDocuments = async (projectId: ProjectId) =>
+    Number((await directPool.query('SELECT count(*) AS n FROM document WHERE project_id = $1', [projectId])).rows[0].n);
+
+  // Default runtime pool carries the finite budgets; the bounded pool above proves they are enforced.
+  const defaults = createPostgresPersistence(connectionString);
+  t.after(() => defaults.close());
+  const defaultPool = (defaults as unknown as { pool: Pool }).pool;
+  const settings = await defaultPool.query(
+    "SELECT current_setting('lock_timeout') AS lock, current_setting('statement_timeout') AS statement, current_setting('idle_in_transaction_session_timeout') AS idle",
+  );
+  assert.deepEqual(settings.rows[0], { lock: '5s', statement: '8s', idle: '10s' });
+
+  // Same-project lock holder: the waiter fails within the budget, another project and health stay available, retry succeeds once released.
+  const holder = await directPool.connect();
+  await holder.query('BEGIN');
+  await holder.query('SELECT id FROM project WHERE id = $1 FOR UPDATE', [first.id]);
+  try {
+    const started = Date.now();
+    const blocked = bounded.transaction(transaction => transaction.createDocument(newDocument(first.id)));
+    const other = await bounded.transaction(transaction => transaction.createDocument(newDocument(second.id)));
+    assert.ok(other.document.id);
+    await bounded.checkHealth();
+    await assert.rejects(blocked, unavailable);
+    assert.ok(Date.now() - started < 3_000);
+  } finally {
+    await holder.query('ROLLBACK');
+    holder.release();
+  }
+  assert.equal(await activeDocuments(first.id), 0);
+  await bounded.transaction(transaction => transaction.createDocument(newDocument(first.id)));
+  assert.equal(await activeDocuments(first.id), 1);
+
+  // Pool saturation: connection acquisition is bounded and the pool recovers after release.
+  const held = await Promise.all([pool.connect(), pool.connect(), pool.connect()]);
+  try {
+    await assert.rejects(bounded.transaction(async () => undefined), unavailable);
+  } finally {
+    for (const client of held) client.release();
+  }
+  await bounded.transaction(async () => undefined);
+
+  // Idle in transaction: the server terminates the session, nothing is committed and the broken connection leaves the pool.
+  await assert.rejects(
+    bounded.transaction(async transaction => {
+      await transaction.createDocument(newDocument(second.id));
+      await new Promise(resolve => setTimeout(resolve, 1_200));
+    }),
+    unavailable,
+  );
+  assert.equal(await activeDocuments(second.id), 1);
+  await bounded.transaction(async () => undefined);
+
+  // Statement timeout rolls back and releases a usable connection.
+  await assert.rejects(
+    bounded.transaction(async transaction => {
+      await transaction.createDocument(newDocument(second.id));
+      await (transaction as unknown as { query(sql: string): Promise<unknown> }).query('SELECT pg_sleep(3)');
+    }),
+    unavailable,
+  );
+  assert.equal(await activeDocuments(second.id), 1);
+  await bounded.transaction(async () => undefined);
+
+  // Lost COMMIT response: the commit is durable but the caller sees unavailable; the same idempotency key replays the receipt without a duplicate.
+  const lostKey = randomUUID();
+  const realConnect = pool.connect.bind(pool) as () => Promise<import('pg').PoolClient>;
+  let dropCommit = true;
+  (pool as unknown as { connect: () => Promise<import('pg').PoolClient> }).connect = async () => {
+    const client = await realConnect();
+    const query = client.query.bind(client) as (...args: unknown[]) => Promise<unknown>;
+    (client as unknown as { query: unknown }).query = async (...args: unknown[]) => {
+      const result = await query(...args);
+      if (dropCommit && args[0] === 'COMMIT') throw Object.assign(new Error('connection reset after commit'), { code: 'ECONNRESET' });
+      return result;
+    };
+    return client;
+  };
+  await assert.rejects(bounded.transaction(transaction => transaction.createDocument(newDocument(first.id, lostKey))), unavailable);
+  dropCommit = false;
+  assert.equal(await activeDocuments(first.id), 2);
+  const replay = await bounded.transaction(transaction => transaction.createDocument(newDocument(first.id, lostKey)));
+  assert.equal(replay.replayed, true);
+  assert.equal(await activeDocuments(first.id), 2);
+});
