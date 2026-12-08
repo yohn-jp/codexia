@@ -22,9 +22,9 @@ import { Pool } from 'pg';
 import {
   createHostDatabasePool,
   createPostgresPersistence,
-  POSTGRES_WAIT_BUDGET,
   initializeFreshPostgresSchema,
   inspectPostgresSchema,
+  POSTGRES_WAIT_BUDGET,
   packagedSchemaFingerprint,
   verifyPostgresSchema,
 } from './index.js';
@@ -87,12 +87,17 @@ after(async () => {
   await directPool.end();
 });
 
-test('runtime host pool uses bounded waits and handles idle client errors', async () => {
+test('runtime host pool uses bounded waits and handles idle client errors', { timeout: 15_000 }, async () => {
   const pool = createHostDatabasePool(connectionString);
   try {
     assert.equal(pool.options.connectionTimeoutMillis, POSTGRES_WAIT_BUDGET.connectionTimeoutMillis);
     assert.ok(pool.listenerCount('error') > 0, 'idle PostgreSQL disconnect must not be unhandled');
-    assert.equal((await pool.query('SELECT 1 AS healthy')).rows[0]?.healthy, 1);
+    const idle = await pool.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+    const disconnected = new Promise<void>(resolve => pool.once('error', () => resolve()));
+    assert.equal((await directPool.query('SELECT pg_terminate_backend($1) AS terminated', [idle.rows[0]?.pid])).rows[0]?.terminated, true);
+    await disconnected;
+    const recovered = await pool.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+    assert.notEqual(recovered.rows[0]?.pid, idle.rows[0]?.pid);
   } finally {
     await pool.end();
   }

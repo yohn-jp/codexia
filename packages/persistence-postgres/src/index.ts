@@ -1,4 +1,4 @@
-export { createPostgresPersistence, createRuntimePostgresPool, PostgresPersistence, POSTGRES_WAIT_BUDGET } from './postgres-store.js';
+export { createPostgresPersistence, createRuntimePostgresPool, POSTGRES_WAIT_BUDGET, PostgresPersistence } from './postgres-store.js';
 export type { SchemaConvergenceOptions, SchemaPlanOptions, SchemaRoleOptions } from './schema.js';
 export {
   assertPostgresSchemaConverged,
