@@ -121,8 +121,8 @@ STATEMENT: >>>
 
 | パッケージ | 直接依存宣言 | 所有・用途 | 判定／理由 |
 | --- | --- | --- | --- |
-| `react` | `^19.3.1`（Publishing peer `^19.1.0`） | app・Story・Semantic・Publishing | **連動**: React DOM・型と整合 |
-| `react-dom` | `^19.3.1`（Publishing peer `^19.1.0`） | app・Story・Semantic・Publishing | **連動**: Reactと整合 |
+| `react` | `^19.3.1`（Publishing peer `^19.1.0`） | app・Story・Publishing（Semantic の旧ブラウザー受入 fixture は開発時のみ） | **連動**: React DOM・型と整合 |
+| `react-dom` | `^19.3.1`（Publishing peer `^19.1.0`） | app・Story・Publishing（Semantic の旧ブラウザー受入 fixture は開発時のみ） | **連動**: Reactと整合 |
 | `react-resizable-panels` | `4.27.0` | app・パネル | **既存採用**: Desktop配置・ドラッグ・復元・popover下のseparatorをブラウザーで検証 |
 | `@codemirror/commands` | `6.11.1` | app・編集コマンド | **一時制約・連動**: `view`/`merge`と同一の旧検証版へ復元。再更新時はCore/Fullの原稿全文置換・末尾改行・保存/復帰を実ブラウザーで検証 |
 | `@codemirror/merge` | `6.12.3` | app・差分表示 | **一時制約・連動**: `commands`/`view`と組で検証する。単独更新せず差分画面・編集中の保存を確認 |

@@ -487,6 +487,7 @@ importers:
       '@huggingface/transformers':
         specifier: 4.3.2
         version: 4.3.2(@types/node@24.19.4)
+    devDependencies:
       react:
         specifier: catalog:production
         version: 19.3.1
