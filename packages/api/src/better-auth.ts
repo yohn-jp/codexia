@@ -53,6 +53,20 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     secret: config.authSecret,
     disabledPaths: ['/oauth2/get-consent', '/oauth2/get-consents', '/oauth2/update-consent', '/oauth2/delete-consent'],
     account: { accountLinking: { enabled: false } },
+    // A serving runtime must not mint a Better Auth session for an old non-owner account,
+    // even if that account was linked before legacy OIDC sign-up was disabled.
+    ...(normalOwnerId
+      ? {
+          databaseHooks: {
+            session: {
+              create: {
+                before: async (session: { userId: string }) =>
+                  session.userId === normalOwnerId ? { data: session } : false,
+              },
+            },
+          },
+        }
+      : {}),
     ...(mode.kind === 'setup-only'
       ? {
           logger: { disabled: true },

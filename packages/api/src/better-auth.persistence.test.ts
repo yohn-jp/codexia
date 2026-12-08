@@ -133,6 +133,8 @@ test('Better Auth PostgreSQL restart preserves opaque grants, session and refres
   const idpKeys = await generateKeyPair('RS256');
   const idpJwk = await exportJWK(idpKeys.publicKey);
   const idpIssuerHolder: { value: string } = { value: '' };
+  const ownerIdentity = { sub: 'fixture-owner-subject', email: 'fixture-owner@example.test', name: 'Fixture Owner' };
+  let idpIdentity = ownerIdentity;
   const states = new Map<string, { nonce: string; challenge: string }>();
   const codes = new Map<string, { nonce: string; challenge: string }>();
   const idp = createHttpServer(async (request, response) => {
@@ -188,15 +190,15 @@ test('Better Auth PostgreSQL restart preserves opaque grants, session and refres
         return;
       }
       const idToken = await new SignJWT({
-        email: 'fixture-owner@example.test',
+        email: idpIdentity.email,
         email_verified: true,
-        name: 'Fixture Owner',
+        name: idpIdentity.name,
         nonce: stored.nonce,
       })
         .setProtectedHeader({ alg: 'RS256', kid: 'codexia-persistence-fixture' })
         .setIssuer(idpIssuerHolder.value)
         .setAudience('codexia-persistence-fixture-client')
-        .setSubject('fixture-owner-subject')
+        .setSubject(idpIdentity.sub)
         .setIssuedAt()
         .setExpirationTime('5m')
         .sign(idpKeys.privateKey);
@@ -209,7 +211,7 @@ test('Better Auth PostgreSQL restart preserves opaque grants, session and refres
     if (url.pathname === '/userinfo') {
       response.setHeader('content-type', 'application/json');
       response.end(
-        JSON.stringify({ sub: 'fixture-owner-subject', email: 'fixture-owner@example.test', email_verified: true, name: 'Fixture Owner' }),
+        JSON.stringify({ sub: idpIdentity.sub, email: idpIdentity.email, email_verified: true, name: idpIdentity.name }),
       );
       return;
     }
@@ -384,6 +386,47 @@ test('Better Auth PostgreSQL restart preserves opaque grants, session and refres
     const firstSessionBody = (await firstSession.json()) as { user?: { id?: string; email?: string }; session?: { id?: string } };
     assert.equal(firstSessionBody.user?.email, 'fixture-owner@example.test');
     assert.ok(firstSessionBody.session?.id, 'OIDC callback must return a persisted session');
+
+    // An existing, already linked non-owner is not a new sign-up. The serving callback must
+    // reject its login before a session row or cookie can grant it a Better Auth session.
+    const foreignId = 'fixture-preexisting-non-owner';
+    await firstContext.internalAdapter.createUser(
+      { id: foreignId, email: 'fixture-foreign@example.test', emailVerified: true, name: 'Fixture Non-Owner' },
+      { method: 'fixture' },
+    );
+    await firstContext.internalAdapter.linkAccount({
+      userId: foreignId, providerId: 'workspace-oidc', accountId: 'fixture-foreign-subject',
+    });
+    idpIdentity = { sub: 'fixture-foreign-subject', email: 'fixture-foreign@example.test', name: 'Fixture Non-Owner' };
+    try {
+      const foreignCookies = cookieJar();
+      const foreignStart = await requestHandler(firstRuntime, `${authBase}/sign-in/social`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ provider: 'workspace-oidc', callbackURL: '/oauth/login', requestSignUp: true }),
+      });
+      foreignCookies.remember(foreignStart);
+      const foreignUrl = (await foreignStart.json()) as { url?: string };
+      assert.ok(foreignUrl.url);
+      const foreignAuthorize = await fetch(foreignUrl.url, { redirect: 'manual' });
+      const foreignCallback = foreignAuthorize.headers.get('location');
+      assert.ok(foreignCallback);
+      const foreignResult = await requestHandler(firstRuntime, foreignCallback, {
+        redirect: 'manual', headers: { cookie: foreignCookies.header() },
+      });
+      foreignCookies.remember(foreignResult);
+      const foreignSession = await requestHandler(firstRuntime, `${authBase}/get-session`, {
+        headers: { cookie: foreignCookies.header() },
+      });
+      const foreignBody = (await foreignSession.json()) as { session?: unknown } | null;
+      assert.equal(foreignBody?.session ?? null, null, 'a linked non-owner must not obtain an OIDC session');
+      const savedForeign = await firstRuntime.pool.query<{ count: string }>(
+        'SELECT count(*) AS count FROM codexia_auth."session" WHERE "userId" = $1', [foreignId],
+      );
+      assert.equal(Number(savedForeign.rows[0]?.count), 0, 'non-owner session creation must fail before persistence');
+    } finally {
+      idpIdentity = ownerIdentity;
+    }
 
     // Generic OAuth's provider sub is not Better Auth's persisted user ID.
     // Admission must compare the configured owner against that actual user ID.
