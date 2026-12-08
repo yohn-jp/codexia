@@ -546,7 +546,7 @@ test("rhythm and lint compare full supplementary characters at sentence endings"
 test("sentence count uses the same morphology boundaries as the sentiment arc", async () => {
   const text = "句点のない本文";
   const analysis = await analyzeText(text, new Set(), [], undefined, {
-    precomputed: { text, tokens: [], sentences: [{ text, tokens: [] }] },
+    precomputed: { text, tokens: [], sentences: [{ start: 0, end: text.length, text, tokens: [] }] },
   });
   assert.equal(analysis.sentenceCount, 1);
   assert.equal(analysis.sentimentArc.points.length, 1);
