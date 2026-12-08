@@ -615,7 +615,6 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     if (view) {
       try {
         observed = view.readForNavigation();
-        if (observed === undefined) editor = 'unavailable';
       } catch {
         editor = view.isComposing() ? 'composing' : 'unavailable';
       }
@@ -651,12 +650,10 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     if (view) {
       try {
         const observed = view.readForNavigation();
-        if (observed === undefined) editor = 'unavailable';
-        else {
-          editor = view.isComposing() ? 'composing' : 'ready';
-          if (session && observed !== session.markdown) {
-            editorChanged(observed, minimalTextChanges(session.markdown, observed));
-          }
+        editor = view.isComposing() ? 'composing' : 'ready';
+        // undefined means no mounted editor, not an unreadable mounted editor.
+        if (editor === 'ready' && session && observed !== undefined && observed !== session.markdown) {
+          editorChanged(observed, minimalTextChanges(session.markdown, observed));
         }
       } catch {
         editor = view.isComposing() ? 'composing' : 'unavailable';
