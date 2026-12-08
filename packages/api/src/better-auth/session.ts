@@ -90,6 +90,7 @@ export function createSessionOperations(
     async getConsentContext(headers: Headers, oauthQuery: string): Promise<OAuthConsentContext> {
       const session = await auth.api.getSession({ headers });
       if (!session) throw new Error('An active Codexia login is required to consent');
+      if (!ownerSubject || session.user.id !== ownerSubject) throw new Error('OAuth consent is limited to the configured owner');
       if (!(await verifyOAuthQueryParams(oauthQuery, authSecret))) throw new Error('OAuth consent request signature is invalid or expired');
       const params = new URLSearchParams(oauthQuery);
       const clientId = signedQueryParam(params, 'client_id');

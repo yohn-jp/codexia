@@ -688,6 +688,23 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
   // redirect belongs to the reviewed production HTTPS origin. The OAuth
   // acceptance exercises the code flow without navigating to that callback.
   const approvedIosRedirect = 'jp.yohn.codexia:/oauth2redirect';
+  // After the first owner exists, OAuth runs on the normal owner-bound runtime: consent is limited to the configured owner.
+  await apiFixture.close();
+  apiFixture = undefined;
+  await bootstrapRuntime.pool.end();
+  bootstrapRuntime = undefined;
+  const ownerBound = await startRuntimeHttpFixture(
+    { ...bootstrapConfig, ownerSubject: owner.id },
+    {
+      nextClientId() {
+        const id = registrationId.getStore();
+        if (!id) throw new Error('OAuth acceptance client creation omitted its approved ID');
+        return id;
+      },
+    },
+  );
+  bootstrapRuntime = ownerBound.runtime;
+  apiFixture = ownerBound.fixture;
   const oauthRuntime = bootstrapRuntime;
   const registerOAuthClient = async (
     clientId: string,

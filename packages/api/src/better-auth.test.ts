@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { consumeGrant, issueGrantToken, peekGrant } from './better-auth/grants.js';
 import { createLockedAuthHandler } from './better-auth/mutation-lock.js';
+import { createLegacyOidcPlugin } from './better-auth/oauth-provider.js';
 import { requiresRegistrationSession, resolveAuthRuntimeMode } from './better-auth/runtime-policy.js';
+import { createSessionOperations } from './better-auth/session.js';
 import { type BetterAuthRuntimeConfig, createBetterAuthRuntime } from './better-auth.js';
 
 const baseConfig: BetterAuthRuntimeConfig = {
@@ -64,6 +66,39 @@ test('Better Auth supports Passkey-first bootstrap without upstream OIDC', async
     },
   });
   await runtime.pool.end();
+});
+
+test('legacy OIDC refuses sign-up in every serving runtime and only the pinned bootstrap may enroll the approved subject', () => {
+  const oidc = {
+    issuer: 'https://idp.example.test',
+    configuredIssuer: 'https://idp.example.test',
+    clientId: 'codexia-web',
+    clientSecret: 'x'.repeat(24),
+  };
+  const signUpDisabled = (subject: string | undefined) =>
+    (createLegacyOidcPlugin(oidc, subject) as unknown as { options: { config: { disableSignUp?: boolean }[] } }).options.config[0]
+      ?.disableSignUp;
+  assert.equal(signUpDisabled(undefined), true);
+  assert.equal(signUpDisabled('approved-subject'), false);
+});
+
+test('OAuth consent context is denied to a session that is not the configured owner', async () => {
+  const auth = {
+    api: {
+      getSession: async () => ({ session: { createdAt: new Date() }, user: { id: 'not-the-owner' } }),
+      getOAuthClientPublicPrelogin: async () => assert.fail('a non-owner must not reach client lookup'),
+      getOAuthClient: async () => assert.fail('a non-owner must not reach client lookup'),
+    },
+    $context: Promise.reject(new Error('unused')),
+  };
+  auth.$context.catch(() => undefined);
+  const operations = createSessionOperations(auth as never, {
+    ownerSubject: 'the-owner',
+    origin: 'https://codexia.example.test',
+    authSecret: baseConfig.authSecret,
+    audience: 'https://codexia.example.test/api',
+  });
+  await assert.rejects(operations.getConsentContext(new Headers({ cookie: 'x=y' }), 'client_id=c'), /limited to the configured owner/u);
 });
 
 test('Better Auth refuses partial upstream OIDC settings', () => {

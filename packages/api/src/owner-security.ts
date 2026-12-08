@@ -106,6 +106,15 @@ export function ownerSecurityPolicy(options: OwnerSecurityPolicyOptions) {
     hooks: {
       before: [
         {
+          // Consent is owner-only: a session of any other user never reaches the provider's consent grant.
+          matcher: (ctx: { path?: string }) => ctx.path === '/oauth2/consent',
+          handler: createAuthMiddleware(async ctx => {
+            const result = await getAuthoritativeSessionFromCtx(ctx);
+            if (!result) reject('UNAUTHORIZED', 'OWNER_SECURITY_SESSION_REQUIRED');
+            if (result.user.id !== options.ownerId) reject('FORBIDDEN', 'OWNER_SECURITY_OWNER_REQUIRED');
+          }),
+        },
+        {
           matcher: (ctx: { path?: string }) => Boolean(ctx.path && protectedPaths.has(ctx.path)),
           handler: createAuthMiddleware(async ctx => {
             const path = ctx.path;

@@ -22,17 +22,18 @@ async function fixture(database?: Pool) {
     plugins: [
       testUtils(),
       passkey({ rpID: 'codexia.example.test', origin }),
-      oauthProvider({
-        loginPage: '/oauth/login',
-        consentPage: '/oauth/consent',
-        disableJwtPlugin: true,
-        scopes: ['codexia:api', 'mcp:read', 'offline_access'],
-      }),
+      // Production order: the owner guard precedes the provider's own consent validation.
       ownerSecurity({
         origin,
         ownerId,
         oauthClientIds: [iosClientId, mcpClientId],
         legacyOidcConfigured: true,
+      }),
+      oauthProvider({
+        loginPage: '/oauth/login',
+        consentPage: '/oauth/consent',
+        disableJwtPlugin: true,
+        scopes: ['codexia:api', 'mcp:read', 'offline_access'],
       }),
     ],
   });
@@ -86,6 +87,18 @@ test('owner management rejects cross-origin, missing-origin writes, bearer and f
   assert.equal((await request(path, { body, headers: foreign.headers })).status, 403);
   assert.equal((await request(path, { body, headers: new Headers() })).status, 401);
   assert.ok(await context.internalAdapter.findSession(other.token));
+});
+
+test('OAuth consent grant is limited to the configured owner session', async () => {
+  const { request, current, foreign } = await fixture();
+  const body = { accept: true, oauth_query: 'client_id=codexia-ios' };
+  const denied = await request('/oauth2/consent', { body, headers: foreign.headers });
+  const deniedBody = await denied.text();
+  assert.equal(denied.status, 403, deniedBody);
+  assert.match(deniedBody, /OWNER_SECURITY_OWNER_REQUIRED/u);
+  assert.equal((await request('/oauth2/consent', { body, headers: new Headers() })).status, 401);
+  const owner = await request('/oauth2/consent', { body, headers: current.headers });
+  assert.notEqual(((await owner.json()) as { code?: string }).code, 'OWNER_SECURITY_OWNER_REQUIRED');
 });
 
 test('the maintained session endpoints preserve the current session and enforce freshness for bulk revoke', async () => {
