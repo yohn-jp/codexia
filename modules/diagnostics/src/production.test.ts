@@ -8,7 +8,7 @@ import { ModuleRuntime, type ActionHostContext } from "@codexia/module-runtime";
 import { createModule as createNlpModule } from "@codexia/module-nlp";
 import { createModule as createDiagnosticsModule } from "./index.js";
 import { evaluateLintRules } from "./linter/rulesEvaluator.js";
-import { analyzeText, detectRhythmWarnings } from "./textAnalysis.js";
+import { analyzeText, detectRhythmWarnings, splitIntoSentenceOffsets } from "./textAnalysis.js";
 
 const snapshot: SnapshotId = {
   projectId: "p06-production",
@@ -112,6 +112,12 @@ test("production modules lazily run the real Lindera child and preserve snapshot
     assert.equal(data.diagnosticsEngine, "codexia-diagnostics-cpu");
     assert.equal(data.analysis.charCount, diagnosticsText.length);
     assert.equal(data.analysis.sentenceCount, 2);
+    const pastTense = await runtime.invokeAction("diagnostics", "diagnostics.analyze", { text: "本を読んだ。新聞を読んだ。記事を読んだ。" }, host);
+    assert.ok(pastTense.ok, JSON.stringify(pastTense));
+    const alternatives = (pastTense.data as { synonymSuggestions: Array<{ reason: string; original: string; candidates: Array<{ text: string }> }> }).synonymSuggestions;
+    const ending = alternatives.find((suggestion) => suggestion.reason === "rhythm-ending");
+    assert.equal(ending?.original, "読んだ");
+    assert.deepEqual(ending?.candidates.map(({ text }) => text), ["読んでいる", "読む"]);
     assert.ok(data.analysis.sentimentArc.points.length > 0);
     assert.ok(Array.isArray(data.plotSemanticWarnings));
     assert.ok(Array.isArray(data.synonymSuggestions));
@@ -543,13 +549,16 @@ test("rhythm and lint compare full supplementary characters at sentence endings"
   assert.deepEqual(evaluateLintRules("語尾は𠀀。語尾は𠐀。語尾は𠠀。", [rule]), []);
 });
 
-test("sentence count uses the same morphology boundaries as the sentiment arc", async () => {
-  const text = "句点のない本文";
-  const analysis = await analyzeText(text, new Set(), [], undefined, {
-    precomputed: { text, tokens: [], sentences: [{ start: 0, end: text.length, text, tokens: [] }] },
-  });
-  assert.equal(analysis.sentenceCount, 1);
-  assert.equal(analysis.sentimentArc.points.length, 1);
+test("sentence count uses nonblank canonical morphology spans without renumbering the sentiment arc", async () => {
+  for (const [text, expected] of [["", 0], ["句点のない本文", 1], ["一文！？二文。", 2], ["一文。\n\n二文。", 2]] as const) {
+    const sentences = splitIntoSentenceOffsets(text).map(({ start, end }) => ({ start, end, text: text.slice(start, end), tokens: [] }));
+    const analysis = await analyzeText(text, new Set(), [], undefined, {
+      precomputed: { text, tokens: [], sentences },
+    });
+    assert.equal(analysis.sentenceCount, expected, text);
+    assert.equal(analysis.sentimentArc.points.filter(({ text }) => text.trim()).length, expected);
+    assert.deepEqual(analysis.sentimentArc.points.map(({ text }) => text), sentences.map(({ text }) => text));
+  }
 });
 
 test("configured global line-spacing rules fix every line flagged by diagnostics", async () => {

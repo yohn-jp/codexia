@@ -176,7 +176,8 @@ export async function analyzeText(
 
   return {
     charCount: text.length,
-    sentenceCount: sentences.length,
+    // Blank segmentation spans preserve sentence indices for rhythm and sentiment; they are not prose sentences.
+    sentenceCount: sentences.filter((sentence) => sentence.text.trim().length > 0).length,
     frequentNouns,
     unknownTermCandidates,
     rhythmWarnings: detectRhythmWarnings(text),
