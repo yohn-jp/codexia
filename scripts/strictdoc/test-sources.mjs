@@ -90,8 +90,10 @@ function makeResolver(importBindings) {
 
   const resolveBinding = (binding) => {
     if (!binding) return undefined;
+    // Babel 8.1.5 marks non-namespace ES import bindings as non-constant (live bindings),
+    // so imports are judged by the absence of constant violations instead.
+    if (importBindings.has(binding)) return binding.constantViolations.length === 0 ? importBindings.get(binding) : undefined;
     if (!binding.constant) return undefined;
-    if (importBindings.has(binding)) return importBindings.get(binding);
     if (cache.has(binding)) return cache.get(binding);
     if (resolving.has(binding)) return undefined;
     resolving.add(binding);
