@@ -221,7 +221,6 @@ jobs:
           run-id: ${{ inputs.preflight_run_id }}
           management: bootstrap
       - uses: actions/setup-node@v7.1.0
-        if: inputs.mode != 'preflight'
         with:
           node-version: '24.22.3'
       - name: Load reviewed production OAuth settings
