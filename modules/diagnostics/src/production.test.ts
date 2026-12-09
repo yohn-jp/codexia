@@ -251,6 +251,44 @@ test('source manuscript formatter proposes a frontmatter-preserving edit without
   }
 });
 
+test('a catastrophic custom regex cannot stall the parent, is stopped by cancel, and leaves no proposal', { timeout: 60_000 }, async () => {
+  const files = new Map(initialFiles);
+  const rulesPath = 'meta/scriptorium/modules/diagnostics/lint-rules.yaml';
+  const rule = (pattern: string) =>
+    `rules:\n  - id: custom\n    kind: regex_sequence\n    pattern: '${pattern}'\n    flags: u\n    replacement: x\n    message: custom\n`;
+  files.set(rulesPath, { content: rule('(a+)+$'), revision: 'rules-r1' });
+  const proposals: ChangeProposal[] = [];
+  const { runtime, host } = await createRuntime(files, proposals);
+  const text = `${'a'.repeat(48)}!`;
+  const controller = new AbortController();
+  const unsubscribe = runtime.subscribeJobLifecycle(job => {
+    if (job.module === 'diagnostics' && job.task === 'diagnostics.lint' && job.state === 'running') controller.abort();
+  });
+  try {
+    // The parent event loop must keep serving timers while the Worker evaluates the exponential pattern.
+    let ticks = 0;
+    const heartbeat = setInterval(() => {
+      ticks++;
+    }, 20);
+    const startedAt = Date.now();
+    const cancelled = await runtime.invokeAction('diagnostics', 'diagnostics.lint', { text }, { ...host, signal: controller.signal });
+    clearInterval(heartbeat);
+    assert.equal(cancelled.ok, false, 'the stalled evaluation is cancelled, not reported as a result');
+    assert.ok(Date.now() - startedAt < 30_000, 'cancellation returns in bounded time');
+    assert.ok(ticks > 0, 'the parent event loop stayed responsive during evaluation');
+    assert.equal(proposals.length, 0, 'no proposal is registered');
+    assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, [], 'the stalled Worker is terminated and released');
+
+    files.set(rulesPath, { content: rule('a+!'), revision: 'rules-r2' });
+    const recovered = await runtime.invokeAction('diagnostics', 'diagnostics.lint', { text }, host);
+    assert.equal(recovered.ok, true, JSON.stringify(recovered));
+    assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, []);
+  } finally {
+    unsubscribe();
+    await runtime.shutdown();
+  }
+});
+
 test('native scene body formatting and lint fixes are revision-bound proposals and reject unlinked documents', async () => {
   const files = new Map(initialFiles);
   const nativeDocumentId = '123e4567-e89b-42d3-a456-426614174000';
