@@ -34,6 +34,7 @@ import { DesktopShell } from '../shells/desktop/DesktopShell';
 import { BrowserJournal, JOURNAL_BLOCKED_MESSAGE, JOURNAL_CLOSED_MESSAGE, journalFailureRetryable } from '../storage/journal';
 import { editorTypographyVars, readerMaxWidth, readerTypographyVars } from '../styles.css';
 import { applyThemeMode, loadThemeMode, persistThemeMode } from '../theme';
+import { themeVars } from '../theme.css';
 import { Button } from '../ui/Button';
 import { visuallyHidden } from '../ui/visually-hidden.css';
 import type { WorkspaceCommands, WorkspacePanel, WorkspacePanelRequest } from '../workspace/contracts';
@@ -1053,7 +1054,7 @@ export function PersistenceWorkspace({
     },
     [navigateReference],
   );
-  const editorFontFamily = typography.fontFamily === 'mincho' ? 'serif' : 'sans-serif';
+  const editorFontFamily = typography.fontFamily === 'mincho' ? themeVars.manuscriptSerif : themeVars.manuscriptSans;
   const typographyStyle = {
     fontSize: typography.fontSize,
     lineHeight: typography.lineHeight,

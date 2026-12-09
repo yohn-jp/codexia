@@ -25,6 +25,8 @@ try {
   }
   assert.ok(ready, 'Wrangler static asset server did not become ready');
   const basePolicy = (await fetch(`${base}/`)).headers.get('content-security-policy');
+  assert.match(basePolicy ?? '', /style-src 'self' 'unsafe-inline' https:\/\/fonts\.googleapis\.com/);
+  assert.match(basePolicy ?? '', /font-src 'self' https:\/\/fonts\.gstatic\.com/);
   for (const [path, prefix] of [
     ['/?utm_source=smoke', '/assets/'],
     ['/desktop', '/desktop/assets/'],
