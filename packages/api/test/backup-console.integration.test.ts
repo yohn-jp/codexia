@@ -398,6 +398,28 @@ raise SystemExit(75)
   await writeFile(privateKey, rotated.privateKey);
   await admin.query('DELETE FROM codexia_backup.runs WHERE id = $1', [invalidKeyRun]);
 
+  // If the failure result itself cannot be persisted, the run stays RUNNING and the existing interruption path recovers it.
+  const unpersistedRun = randomUUID();
+  await control.deployStart(unpersistedRun, sourceSha, sourceDigest, candidateSha, candidateDigest);
+  await writeFile(privateKey, 'not a private key');
+  await admin.query(`CREATE FUNCTION codexia_backup.reject_failed_result() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'injected result persistence failure'; END $$`);
+  await admin.query(`CREATE TRIGGER reject_failed_result BEFORE UPDATE ON codexia_backup.runs
+    FOR EACH ROW WHEN (NEW.state = 'FAILED') EXECUTE FUNCTION codexia_backup.reject_failed_result()`);
+  try {
+    await assert.rejects(control.finish(unpersistedRun, restoreDirectory, manifestSha, 'deploy'), /injected result persistence failure/u);
+  } finally {
+    await admin.query('DROP TRIGGER reject_failed_result ON codexia_backup.runs');
+    await admin.query('DROP FUNCTION codexia_backup.reject_failed_result()');
+    await writeFile(privateKey, rotated.privateKey);
+  }
+  const unpersisted = await workerPool.query('SELECT state, phase FROM codexia_backup.runs WHERE id = $1', [unpersistedRun]);
+  assert.deepEqual(unpersisted.rows[0], { state: 'RUNNING', phase: 'transferring' }, 'the unrecorded outcome is not reported as a result');
+  await control.deployInterrupted(unpersistedRun);
+  const recoveredRun = await workerPool.query('SELECT state, phase, reason_code FROM codexia_backup.runs WHERE id = $1', [unpersistedRun]);
+  assert.deepEqual(recoveredRun.rows[0], { state: 'UNKNOWN', phase: 'recovery_required', reason_code: 'deployment_interrupted' });
+  await admin.query('DELETE FROM codexia_backup.runs WHERE id = $1', [unpersistedRun]);
+
   const interruptedRun = randomUUID();
   await control.deployStart(interruptedRun, sourceSha, sourceDigest, candidateSha, candidateDigest);
   await assert.rejects(control.finish(interruptedRun, restoreDirectory, manifestSha, 'deploy'), {
