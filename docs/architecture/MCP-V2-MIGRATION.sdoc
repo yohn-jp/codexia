@@ -93,6 +93,8 @@ Existing Core / PostgreSQL snapshot / proposal
 ```
 
 **毎request認可が必須。** 旧session mapからprojectやprincipalを信頼してはならない。複数projectが割り当てられたclientは、既存設計どおり明示した対象projectを選ぶ。ID不一致、別project、scope不足、別clientの委譲、project/versionが古い操作を拒否する。MCPが永続正本を直接更新しない境界は不変。
+
+Proposalの送信ではoperation生成時のprojectとversionを維持する。新規ProposalのSnapshotが現行版と一致しない場合、Proposal作成APIは HTTP 409 と `project_version_conflict` を返す。MCPは再観測とoperationの再生成が必要であることを呼出元に通知し、自動rebaseや自動再送を行わない。同一ID・同一payloadの再送は既存の登録結果を返し、同一ID・異なるpayloadは `proposal_identity_conflict` として区別する。
 <<<
 
 [[/SECTION]]

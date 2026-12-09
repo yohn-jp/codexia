@@ -4,7 +4,7 @@ import type { ChangeOperation, ProjectObservation, SnapshotId } from '@codexia/c
 import { ApiClient, actionClientFromContext } from './api-client.js';
 
 const snapshot: SnapshotId = {
-  projectId: 'repo-one',
+  projectId: 'project-one',
   projectVersion: 12,
 };
 
@@ -23,7 +23,10 @@ test('stdio API client uses bearer actions and host-sourced proposals only', asy
     }
     if (url.endsWith('/observation')) return Response.json(observation);
     if (url.endsWith('/proposals')) {
-      return Response.json({ id: 'proposal-1', snapshot, operations: [], source: 'mcp' });
+      return Response.json(
+        { id: 'proposal-1', snapshot, operations: JSON.parse(String(init.body)).operations, source: 'mcp' },
+        { status: 201 },
+      );
     }
     if (url.endsWith('/actions/core.status')) {
       return Response.json({ ok: true, snapshot, data: { status: 'ready' } });
@@ -40,7 +43,16 @@ test('stdio API client uses bearer actions and host-sourced proposals only', asy
   assert.deepEqual(await client.listActions(), [{ id: 'core.status', module: 'core', effect: 'read' }]);
   assert.deepEqual(await client.forProject('project-two').listActions(), [{ id: 'core.status', module: 'core', effect: 'read' }]);
   assert.deepEqual(await client.invoke('core.status', {}), { ok: true, snapshot, data: { status: 'ready' } });
-  const operation = { id: 'op-one' } as ChangeOperation;
+  const operation: ChangeOperation = {
+    id: 'op-one',
+    projectId: snapshot.projectId,
+    baseProjectVersion: snapshot.projectVersion,
+    generation: 0,
+    effect: 'metadata',
+    reads: [],
+    writes: [{ path: 'meta/review.yaml', revision: null, content: 'status: proposed\n' }],
+    message: 'Review metadata',
+  };
   const proposal = await client.propose([operation], undefined, 'source-change-set-1');
 
   assert.equal(proposal.source, 'mcp');
@@ -50,7 +62,6 @@ test('stdio API client uses bearer actions and host-sourced proposals only', asy
       '/api/projects/project-one/actions',
       '/api/projects/project-two/actions',
       '/api/projects/project-one/actions/core.status',
-      '/api/projects/project-one/observation',
       '/api/projects/project-one/proposals',
     ],
   );
@@ -60,6 +71,65 @@ test('stdio API client uses bearer actions and host-sourced proposals only', asy
   const body = JSON.parse(String(calls.at(-1)?.init.body)) as Record<string, unknown>;
   assert.deepEqual(body, { id: 'source-change-set-1', snapshot, operations: [operation] });
   assert.equal('source' in body, false);
+});
+
+test('stdio proposal preserves the originating snapshot without re-observing the host', async () => {
+  const calls: string[] = [];
+  const operation: ChangeOperation = {
+    id: 'stale-operation',
+    projectId: 'project-one',
+    baseProjectVersion: 12,
+    generation: 0,
+    effect: 'metadata',
+    reads: [],
+    writes: [],
+    message: 'Generated before the version change',
+  };
+  const client = new ApiClient({
+    baseUrl: 'https://codexia.test',
+    token: 'test-token',
+    projectId: 'project-one',
+    fetch: async (url, init) => {
+      calls.push(new URL(String(url)).pathname);
+      if (String(url).endsWith('/observation')) return Response.json({ snapshot: { projectId: 'project-one', projectVersion: 13 } });
+      assert.deepEqual(JSON.parse(String(init?.body)).snapshot, { projectId: 'project-one', projectVersion: 12 });
+      return Response.json(
+        { code: 'project_version_conflict', error: 'Project version changed; observe the project again and regenerate the proposal' },
+        { status: 409 },
+      );
+    },
+  });
+  await assert.rejects(client.propose([operation]), {
+    name: 'McpApiError',
+    status: 409,
+    code: 'project_version_conflict',
+    message: 'Project version changed; observe the project again and regenerate the proposal',
+  });
+  assert.deepEqual(calls, ['/api/projects/project-one/proposals'], 'no silent head re-observation');
+});
+
+test('empty stdio proposal retains the existing host observation path', async () => {
+  const calls: string[] = [];
+  const client = new ApiClient({
+    baseUrl: 'https://codexia.test',
+    token: 'test-token',
+    projectId: 'project-one',
+    fetch: async (url, init) => {
+      calls.push(new URL(String(url)).pathname);
+      if (String(url).endsWith('/observation')) {
+        return Response.json({ snapshot: { projectId: 'project-one', projectVersion: 13 } });
+      }
+      const body = JSON.parse(String(init?.body));
+      assert.deepEqual(body.snapshot, { projectId: 'project-one', projectVersion: 13 });
+      assert.deepEqual(body.operations, []);
+      return Response.json(
+        { error: 'A proposal snapshot and at least one operation are required', code: 'INVALID_PROPOSAL' },
+        { status: 400 },
+      );
+    },
+  });
+  await assert.rejects(client.propose([]), { status: 400, code: 'INVALID_PROPOSAL' });
+  assert.deepEqual(calls, ['/api/projects/project-one/observation', '/api/projects/project-one/proposals']);
 });
 
 test('stdio API client follows bounded project pages', async () => {

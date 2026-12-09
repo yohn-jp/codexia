@@ -174,7 +174,7 @@ op getProjectObservation(@path projectId: string): ProjectObservationBody;
 
 @tag("proposals") @extension("x-codexia-principal", "OWNER-API | assigned MCP-CLIENT(mcp:propose)")
 @route("/api/projects/{projectId}/proposals") @post @operationId("project_proposals_create_post")
-op createProposal(@path projectId: string, @body body: JsonObject): { @statusCode _: 201; @body body: CoreChangeProposalBody; } | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 403; @body body: ApiError; };
+op createProposal(@path projectId: string, @body body: JsonObject): { @statusCode _: 201; @body body: CoreChangeProposalBody; } | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 403; @body body: ApiError; } | { @statusCode _: 409; @body body: ApiError; };
 
 @tag("proposals") @extension("x-codexia-principal", "OWNER-API | assigned MCP-CLIENT(mcp:read)")
 @route("/api/projects/{projectId}/proposals") @get @operationId("project_proposals_list_get")

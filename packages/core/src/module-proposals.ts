@@ -10,13 +10,14 @@ import {
   type ProposalStatus,
   type SnapshotId,
 } from '@codexia/contracts';
-import type {
-  ChangeSet,
-  ChangeSetApplicationResult,
-  JsonObject,
-  Persistence,
-  PersistenceReader,
-  ProposalReviewQueueOptions,
+import {
+  type ChangeSet,
+  type ChangeSetApplicationResult,
+  type JsonObject,
+  type Persistence,
+  PersistenceError,
+  type PersistenceReader,
+  type ProposalReviewQueueOptions,
 } from '@codexia/persistence-contracts';
 import { ApplyOperation, assertEvidenceRevisions, assertKnowledgeRevision, validateApplyPreconditions } from './apply-operation.js';
 import { fail, pid, RETIRED_PROJECT_SETTINGS_PATH } from './core-primitives.js';
@@ -201,7 +202,14 @@ export class ModuleProposals {
         return registered.status.proposal;
       }
 
-      await transaction.assertProjectVersion(pid(projectId), proposal.snapshot.projectVersion);
+      try {
+        await transaction.assertProjectVersion(pid(projectId), proposal.snapshot.projectVersion);
+      } catch (error) {
+        if (error instanceof PersistenceError && error.code === 'conflict') {
+          fail(409, 'project_version_conflict', 'Project version changed; observe the project again and regenerate the proposal');
+        }
+        throw error;
+      }
       const manifest = await constructCurrentManifest(transaction, projectId);
       for (const operation of proposal.operations) {
         assertCurrentOperationPaths(operation);
