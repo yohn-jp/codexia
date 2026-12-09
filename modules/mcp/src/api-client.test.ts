@@ -75,8 +75,16 @@ test('stdio API client uses bearer actions and host-sourced proposals only', asy
 
 test('stdio proposal preserves the originating snapshot without re-observing the host', async () => {
   const calls: string[] = [];
-  const transportStopped = new Error('Fixture stops after observing the outgoing request');
-  const operation = { id: 'stale-operation', projectId: 'project-one', baseProjectVersion: 12 } as ChangeOperation;
+  const operation: ChangeOperation = {
+    id: 'stale-operation',
+    projectId: 'project-one',
+    baseProjectVersion: 12,
+    generation: 0,
+    effect: 'metadata',
+    reads: [],
+    writes: [],
+    message: 'Generated before the version change',
+  };
   const client = new ApiClient({
     baseUrl: 'https://codexia.test',
     token: 'test-token',
@@ -85,11 +93,18 @@ test('stdio proposal preserves the originating snapshot without re-observing the
       calls.push(new URL(String(url)).pathname);
       if (String(url).endsWith('/observation')) return Response.json({ snapshot: { projectId: 'project-one', projectVersion: 13 } });
       assert.deepEqual(JSON.parse(String(init?.body)).snapshot, { projectId: 'project-one', projectVersion: 12 });
-      // The server conflict response is not part of this client-side oracle.
-      throw transportStopped;
+      return Response.json(
+        { code: 'project_version_conflict', error: 'Project version changed; observe the project again and regenerate the proposal' },
+        { status: 409 },
+      );
     },
   });
-  await assert.rejects(client.propose([operation]), error => error === transportStopped);
+  await assert.rejects(client.propose([operation]), {
+    name: 'McpApiError',
+    status: 409,
+    code: 'project_version_conflict',
+    message: 'Project version changed; observe the project again and regenerate the proposal',
+  });
   assert.deepEqual(calls, ['/api/projects/project-one/proposals'], 'no silent head re-observation');
 });
 

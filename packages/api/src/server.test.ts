@@ -3051,6 +3051,8 @@ describe('Codexia HTTP boundary', () => {
     });
     const selected = operation('recovery_selected_op', 'meta/recovery/selected.md', 'Selected and published.\n');
     const unselected = operation('recovery_unselected_op', 'meta/recovery/unselected.md', 'Still pending after recovery.\n');
+    const staleOperation = operation('stale_mcp_op', 'meta/recovery/stale.md', 'Generated before the version change.\n');
+    const staleProposal = { id: 'stale_mcp_proposal', snapshot, operations: [staleOperation] };
     const proposal: ChangeProposal = {
       id: 'recovery_mcp_batch',
       snapshot,
@@ -3113,6 +3115,31 @@ describe('Codexia HTTP boundary', () => {
     const receipt = (await applyResponse.json()) as { projectVersion: number; operationId: string };
     assert.equal(receipt.operationId, selected.id);
     assert.ok(receipt.projectVersion > snapshot.projectVersion);
+
+    // A new proposal generated before the applied change must retain its original version and fail closed.
+    const mcpHeaders = { Authorization: signedRequests.mcpHeaders().Authorization, 'Content-Type': 'application/json' };
+    const submit = (body: unknown) =>
+      fetch(`${apiServer!.base}/api/projects/${project.id}/proposals`, {
+        method: 'POST',
+        headers: mcpHeaders,
+        body: JSON.stringify(body),
+      });
+    const staleResponse = await submit(staleProposal);
+    assert.equal(staleResponse.status, 409);
+    const staleError = (await staleResponse.json()) as { code: string; error: string };
+    assert.equal(staleError.code, 'project_version_conflict');
+    assert.match(staleError.error, /observe.*regenerate/);
+    assert.equal(await store.getProposal(project.id, staleProposal.id), null);
+
+    const current = (await store.observe(project.id)).snapshot;
+    const invalidBinding = await submit({ ...staleProposal, snapshot: current });
+    assert.equal(invalidBinding.status, 400);
+    assert.equal(((await invalidBinding.json()) as { code: string }).code, 'invalid_proposal');
+
+    const regenerated = { ...staleOperation, baseProjectVersion: current.projectVersion };
+    const freshResponse = await submit({ ...staleProposal, snapshot: current, operations: [regenerated] });
+    assert.equal(freshResponse.status, 201);
+    assert.deepEqual(((await freshResponse.json()) as ChangeProposal).snapshot, current);
     await apiServer.close();
     apiServer = undefined;
     store = new CoreStore({ persistence });
