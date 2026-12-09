@@ -2962,11 +2962,23 @@ export const POSTGRES_WAIT_BUDGET = {
   idle_in_transaction_session_timeout: 10_000,
 } as const;
 
+/** Shared finite-wait runtime pool policy. Schema migrations and backups retain their separate budgets. */
+export function createRuntimePostgresPool(config: PoolConfig | string): Pool {
+  const pool = new Pool({ ...POSTGRES_WAIT_BUDGET, ...(typeof config === 'string' ? { connectionString: config } : config) });
+  // An idle client error is emitted by the pool after pg discards the dead connection.
+  // Do not expose the connection string, SQL or error message in operational logs.
+  pool.on('error', (error: Error & { code?: string }) => {
+    const code = typeof error.code === 'string' && /^[A-Z0-9]{2,8}$/u.test(error.code) ? error.code : 'unknown';
+    console.error(`Idle PostgreSQL connection failed (${code})`);
+  });
+  return pool;
+}
+
 export class PostgresPersistence implements Persistence {
   private readonly pool: Pool;
 
   constructor(config: PoolConfig | string) {
-    this.pool = new Pool({ ...POSTGRES_WAIT_BUDGET, ...(typeof config === 'string' ? { connectionString: config } : config) });
+    this.pool = createRuntimePostgresPool(config);
   }
 
   async checkHealth(): Promise<void> {

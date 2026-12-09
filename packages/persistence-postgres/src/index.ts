@@ -1,4 +1,4 @@
-export { createPostgresPersistence, PostgresPersistence } from './postgres-store.js';
+export { createPostgresPersistence, createRuntimePostgresPool, POSTGRES_WAIT_BUDGET, PostgresPersistence } from './postgres-store.js';
 export type { SchemaConvergenceOptions, SchemaPlanOptions, SchemaRoleOptions } from './schema.js';
 export {
   assertPostgresSchemaConverged,
@@ -13,9 +13,10 @@ export {
   verifyPostgresSchema,
 } from './schema.js';
 
-import { Pool, type PoolConfig } from 'pg';
+import type { Pool, PoolConfig } from 'pg';
+import { createRuntimePostgresPool } from './postgres-store.js';
 
 /** Pool for the host-state schemas (job history); the caller owns and ends it. */
 export function createHostDatabasePool(config: PoolConfig | string): Pool {
-  return new Pool(typeof config === 'string' ? { connectionString: config } : config);
+  return createRuntimePostgresPool(config);
 }

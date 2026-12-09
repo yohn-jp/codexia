@@ -1,9 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { oauthProviderAuthServerMetadata } from '@better-auth/oauth-provider';
 import { MCP_OAUTH_SCOPES } from '@codexia/contracts';
+import { createRuntimePostgresPool } from '@codexia/persistence-postgres';
 import { betterAuth } from 'better-auth';
 import { fromNodeHeaders } from 'better-auth/node';
-import { Pool } from 'pg';
 import { CODEXIA_AUTH_SCHEMA } from './auth-schema.js';
 import { codexiaAuthMethodsPlugin, setupProvisioningSessionPlugin } from './better-auth/auth-plugins.js';
 import { assertBetterAuthClientRegistrations } from './better-auth/client-registry.js';
@@ -43,7 +43,7 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     resolveRuntimeConfiguration(config);
   const mode = resolveAuthRuntimeMode(config, bootstrap);
   const normalOwnerId = mode.kind === 'normal-owner' ? mode.ownerId : undefined;
-  const pool = new Pool({
+  const pool = createRuntimePostgresPool({
     connectionString: config.databaseUrl,
     options: `-c search_path=${CODEXIA_AUTH_SCHEMA}${config.readOnlyDatabase ? ' -c default_transaction_read_only=on' : ''}`,
   });

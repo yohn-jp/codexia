@@ -823,3 +823,41 @@ for (const forceBackendClose of [true, false]) {
     }
   });
 }
+
+test('Better Auth fails closed within a bounded wait while its database refuses connections, then recovers', {
+  timeout: 60_000,
+}, async () => {
+  const { Pool } = await import('pg');
+  const databaseUrl = process.env.CODEXIA_AUTH_TEST_DATABASE_URL;
+  assert.ok(databaseUrl, 'CODEXIA_AUTH_TEST_DATABASE_URL must name an explicitly disposable PostgreSQL auth database');
+  const database = decodeURIComponent(new URL(databaseUrl).pathname.slice(1));
+  // ALLOW_CONNECTIONS cannot be changed from the database itself, so administer it through the maintenance database.
+  const maintenanceUrl = new URL(databaseUrl);
+  maintenanceUrl.pathname = '/postgres';
+  const admin = new Pool({ connectionString: maintenanceUrl.href, max: 1 });
+  admin.on('error', () => undefined);
+  const fixture = await startBetterAuthFixture({ databaseUrl });
+  let authorization = '';
+  const session = () => fetch(`${fixture.apiOrigin}/api/session`, { headers: { authorization } });
+  let refusing = false;
+  try {
+    authorization = `Bearer ${(await fixture.issueIosOAuthTokens()).accessToken}`;
+    assert.equal((await session()).status, 200, 'the owner session is valid while PostgreSQL is reachable');
+    // Refuse new connections and drop the pool's idle ones: the next lookup must wait on a dead database.
+    await admin.query(`ALTER DATABASE "${database}" ALLOW_CONNECTIONS false`);
+    refusing = true;
+    await admin.query('SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()', [database]);
+    const startedAt = Date.now();
+    const denied = await session();
+    assert.notEqual(denied.status, 200, 'authentication must not succeed without the database');
+    assert.ok(denied.status === 401 || denied.status === 503, `fail closed with 401/503, got ${denied.status}`);
+    assert.ok(Date.now() - startedAt < 30_000, 'the failed lookup returns within the finite wait budget');
+    await admin.query(`ALTER DATABASE "${database}" ALLOW_CONNECTIONS true`);
+    refusing = false;
+    assert.equal((await session()).status, 200, 'the pool reconnects after the database accepts connections again');
+  } finally {
+    if (refusing) await admin.query(`ALTER DATABASE "${database}" ALLOW_CONNECTIONS true`);
+    await fixture.close();
+    await admin.end();
+  }
+});
