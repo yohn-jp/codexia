@@ -12,10 +12,6 @@ const theme = loadThemeMode();
 applyThemeMode(theme);
 installNativeSelectCspCompatibility(document);
 createRoot(root).render(
-  window.location.pathname === '/console' || window.location.pathname.startsWith('/console/') ? (
-    <ConsoleEntry />
-  ) : (
-    <PersistenceEntry />
-  ),
+  window.location.pathname === '/console' || window.location.pathname.startsWith('/console/') ? <ConsoleEntry /> : <PersistenceEntry />,
 );
 loadProductWebFonts();
