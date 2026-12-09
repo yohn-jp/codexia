@@ -4,6 +4,7 @@ import { installNativeSelectCspCompatibility } from '../browser/nativeSelect';
 import { ConsoleEntry } from '../console/ConsoleEntry';
 import { PersistenceEntry } from '../persistence/PersistenceEntry';
 import { applyThemeMode, loadThemeMode } from '../theme';
+import { loadProductWebFonts } from '../web-fonts';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing React root');
@@ -17,3 +18,4 @@ createRoot(root).render(
     <PersistenceEntry />
   ),
 );
+loadProductWebFonts();
