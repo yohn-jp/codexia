@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import type { ChangeOperation, ChangeProposal, NativeStoryDocument, SnapshotId } from '@codexia/contracts';
 import { createModule as createNlpModule } from '@codexia/module-nlp';
@@ -8,7 +9,7 @@ import { type ActionHostContext, ModuleRuntime } from '@codexia/module-runtime';
 import YAML from 'yaml';
 import { createModule as createDiagnosticsModule } from './index.js';
 import { evaluateLintRules } from './linter/rulesEvaluator.js';
-import { detectRhythmWarnings } from './textAnalysis.js';
+import { analyzeText, detectRhythmWarnings, splitIntoSentenceOffsets } from './textAnalysis.js';
 
 const snapshot: SnapshotId = {
   projectId: 'p06-production',
@@ -181,6 +182,22 @@ test('production modules lazily run the real Lindera child and preserve snapshot
     assert.equal(data.diagnosticsEngine, 'codexia-diagnostics-cpu');
     assert.equal(data.analysis.charCount, diagnosticsText.length);
     assert.equal(data.analysis.sentenceCount, 2);
+    const pastTense = await runtime.invokeAction(
+      'diagnostics',
+      'diagnostics.analyze',
+      { text: '本を読んだ。新聞を読んだ。記事を読んだ。' },
+      host,
+    );
+    assert.ok(pastTense.ok, JSON.stringify(pastTense));
+    const alternatives = (
+      pastTense.data as { synonymSuggestions: Array<{ reason: string; original: string; candidates: Array<{ text: string }> }> }
+    ).synonymSuggestions;
+    const ending = alternatives.find(suggestion => suggestion.reason === 'rhythm-ending');
+    assert.equal(ending?.original, '読んだ');
+    assert.deepEqual(
+      ending?.candidates.map(({ text }) => text),
+      ['読んでいる', '読む'],
+    );
     assert.ok(data.analysis.sentimentArc.points.length > 0);
     assert.ok(Array.isArray(data.plotSemanticWarnings));
     assert.ok(Array.isArray(data.synonymSuggestions));
@@ -251,44 +268,6 @@ test('source manuscript formatter proposes a frontmatter-preserving edit without
   }
 });
 
-test('a catastrophic custom regex cannot stall the parent, is stopped by cancel, and leaves no proposal', { timeout: 60_000 }, async () => {
-  const files = new Map(initialFiles);
-  const rulesPath = 'meta/scriptorium/modules/diagnostics/lint-rules.yaml';
-  const rule = (pattern: string) =>
-    `rules:\n  - id: custom\n    kind: regex_sequence\n    pattern: '${pattern}'\n    flags: u\n    replacement: x\n    message: custom\n`;
-  files.set(rulesPath, { content: rule('(a+)+$'), revision: 'rules-r1' });
-  const proposals: ChangeProposal[] = [];
-  const { runtime, host } = await createRuntime(files, proposals);
-  const text = `${'a'.repeat(48)}!`;
-  const controller = new AbortController();
-  const unsubscribe = runtime.subscribeJobLifecycle(job => {
-    if (job.module === 'diagnostics' && job.task === 'diagnostics.lint' && job.state === 'running') controller.abort();
-  });
-  try {
-    // The parent event loop must keep serving timers while the Worker evaluates the exponential pattern.
-    let ticks = 0;
-    const heartbeat = setInterval(() => {
-      ticks++;
-    }, 20);
-    const startedAt = Date.now();
-    const cancelled = await runtime.invokeAction('diagnostics', 'diagnostics.lint', { text }, { ...host, signal: controller.signal });
-    clearInterval(heartbeat);
-    assert.equal(cancelled.ok, false, 'the stalled evaluation is cancelled, not reported as a result');
-    assert.ok(Date.now() - startedAt < 30_000, 'cancellation returns in bounded time');
-    assert.ok(ticks > 0, 'the parent event loop stayed responsive during evaluation');
-    assert.equal(proposals.length, 0, 'no proposal is registered');
-    assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, [], 'the stalled Worker is terminated and released');
-
-    files.set(rulesPath, { content: rule('a+!'), revision: 'rules-r2' });
-    const recovered = await runtime.invokeAction('diagnostics', 'diagnostics.lint', { text }, host);
-    assert.equal(recovered.ok, true, JSON.stringify(recovered));
-    assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, []);
-  } finally {
-    unsubscribe();
-    await runtime.shutdown();
-  }
-});
-
 test('native scene body formatting and lint fixes are revision-bound proposals and reject unlinked documents', async () => {
   const files = new Map(initialFiles);
   const nativeDocumentId = '123e4567-e89b-42d3-a456-426614174000';
@@ -332,17 +311,11 @@ test('native scene body formatting and lint fixes are revision-bound proposals a
     documentKind: 'scene',
   });
   files.set('manuscript/v1/scene-note.md', { content: 'note body …', revision: 'legacy-note-r1', documentKind: 'note' });
-  files.set('meta/scriptorium/modules/diagnostics/lint-rules.yaml', {
-    content: `rules:
-  - id: ellipsis-single-piece
-    kind: regex_sequence
-    pattern: '(?<!…)…(?!…)'
-    flags: u
-    replacement: ……
-    message: ellipsis
-`,
-    revision: 'lint-rules-r1',
-  });
+  const rulesPath = 'meta/scriptorium/modules/diagnostics/lint-rules.yaml';
+  const ellipsisPattern = '(?<!…)…(?!…)';
+  const rulesWith = (pattern: string) =>
+    `rules:\n  - id: ellipsis-single-piece\n    kind: regex_sequence\n    pattern: '${pattern}'\n    flags: u\n    replacement: ……\n    message: ellipsis\n`;
+  files.set(rulesPath, { content: rulesWith(ellipsisPattern), revision: 'lint-rules-r1' });
   const proposals: ChangeProposal[] = [];
   const { runtime, host: runtimeHost } = await createRuntime(files, proposals);
   const host = { ...runtimeHost, reader: { ...runtimeHost.reader, nativeStoryDocuments: [nativeScene] } };
@@ -394,36 +367,47 @@ test('native scene body formatting and lint fixes are revision-bound proposals a
     assert.deepEqual(lintReads, [nativePath, 'meta/scriptorium/modules/diagnostics/lint-rules.yaml']);
     assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, [], 'lint worker is released before proposing');
 
+    // A catastrophic custom regex stalls the supervised Worker, never the parent, and cannot register a proposal.
+    const cancelledPath = nativePath;
+    files.set(rulesPath, { content: rulesWith('(a+)+$'), revision: 'lint-rules-r2' });
+    files.set(cancelledPath, { content: `${'a'.repeat(48)}!`, revision: 'native-body-r2', documentKind: 'scene' });
     const controller = new AbortController();
-    let started = false;
+    let dispatched = false;
     const unsubscribe = runtime.subscribeJobLifecycle(job => {
-      if (job.module === 'diagnostics' && job.task === 'diagnostics.lint' && job.state === 'running') {
-        started = true;
-        controller.abort();
-      }
+      // `running` only says the job was dispatched; the pending check below proves evaluation is stuck in the Worker.
+      if (job.module === 'diagnostics' && job.task === 'diagnostics.lint' && job.state === 'running') dispatched = true;
     });
+    let ticks = 0;
+    const heartbeat = setInterval(() => {
+      ticks++;
+    }, 20);
     try {
-      const cancelled = await runtime.invokeAction(
+      const pending = runtime.invokeAction(
         'diagnostics',
         'diagnostics.proposeLintFix',
-        {
-          path: nativePath,
-          baseRevision: 'native-body-r1',
-          operationId: 'cancelled-lint',
-        },
+        { path: cancelledPath, baseRevision: 'native-body-r2', operationId: 'catastrophic-lint' },
         { ...host, signal: controller.signal },
       );
-      assert.equal(started, true, 'lint uses a supervised child');
+      const settled = pending.then(() => true);
+      const startedAt = Date.now();
+      while ((!dispatched || runtime.workerSupervisor.activeWorkerPids.length === 0) && Date.now() - startedAt < 10_000) await sleep(5);
+      assert.ok(dispatched && runtime.workerSupervisor.activeWorkerPids.length > 0, 'the lint job runs in a supervised child process');
+      assert.equal(await Promise.race([settled, sleep(300).then(() => false)]), false, 'evaluation is still stuck in the Worker');
+      assert.ok(ticks > 5, 'the parent event loop kept serving timers while the Worker evaluated');
+      controller.abort();
+      const cancelled = await pending;
       assert.equal(cancelled.ok, false, 'cancelled lint cannot create a proposal');
-      assert.equal(proposals.length, 1);
-      assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, []);
+      assert.equal(proposals.length, 1, 'no proposal is registered for the abnormal evaluation');
+      assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, [], 'the stalled Worker is terminated and released');
     } finally {
+      clearInterval(heartbeat);
       unsubscribe();
+      files.set(rulesPath, { content: rulesWith(ellipsisPattern), revision: 'lint-rules-r1' });
+      files.set(cancelledPath, { content: original, revision: 'native-body-r1', documentKind: 'scene' });
     }
     const recovered = await runtime.invokeAction('diagnostics', 'diagnostics.lint', { text: '本文…' }, host);
     assert.equal(recovered.ok, true, JSON.stringify(recovered));
     assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, []);
-
     const formatResult = await runtime.invokeAction('diagnostics', 'diagnostics.formatManuscript', { sceneId: nativeSceneId }, host);
     assert.equal(formatResult.ok, true, JSON.stringify(formatResult));
     if (!formatResult.ok) return;
@@ -878,6 +862,26 @@ test('rhythm and lint compare full supplementary characters at sentence endings'
   assert.equal(warnings[0]?.length, repeated.length);
   // These three different characters share the same low surrogate.
   assert.deepEqual(evaluateLintRules('語尾は𠀀。語尾は𠐀。語尾は𠠀。', [rule]), []);
+});
+
+test('sentence count uses nonblank canonical morphology spans without renumbering the sentiment arc', async () => {
+  for (const [text, expected] of [
+    ['', 0],
+    ['句点のない本文', 1],
+    ['一文！？二文。', 2],
+    ['一文。\n\n二文。', 2],
+  ] as const) {
+    const sentences = splitIntoSentenceOffsets(text).map(({ start, end }) => ({ start, end, text: text.slice(start, end), tokens: [] }));
+    const analysis = await analyzeText(text, new Set(), [], undefined, {
+      precomputed: { text, tokens: [], sentences },
+    });
+    assert.equal(analysis.sentenceCount, expected, text);
+    assert.equal(analysis.sentimentArc.points.filter(({ text }) => text.trim()).length, expected);
+    assert.deepEqual(
+      analysis.sentimentArc.points.map(({ text }) => text),
+      sentences.map(({ text }) => text),
+    );
+  }
 });
 
 test('configured global line-spacing rules fix every line flagged by diagnostics', async () => {

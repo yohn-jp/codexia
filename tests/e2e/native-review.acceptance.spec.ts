@@ -615,45 +615,33 @@ test('a work record requested after applying a ChangeSet is not adopted once the
       contentType: 'application/json',
       body: JSON.stringify({ error: 'Authentication required', code: 'UNAUTHORIZED' }),
     });
-  const apiUrl = (url: URL) =>
-    url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/auth/') && !url.pathname.includes('/oauth') && !recordUrl(url);
-  await page.route(apiUrl, expire);
-  // Background requests of the panels can observe the 401 first and hide the workspace; the click then has nothing to
-  // act on. Either request reaching the single receiver is the case under test.
-  await page
-    .getByRole('toolbar', { name: 'ワークスペース配置' })
-    .getByRole('button', { name: '執筆', exact: true })
-    .click({ timeout: 5_000 })
-    .catch(() => undefined);
-  await page
-    .locator('[data-workspace-panel="outline"] .pg-outline-document')
-    .first()
-    .click({ timeout: 5_000 })
-    .catch(() => undefined);
-  await expect(page.getByRole('heading', { name: '認証・接続を再確認してください' })).toBeVisible();
-  await page.unroute(apiUrl, expire);
-  await page.getByRole('button', { name: '再試行', exact: true }).click({ timeout: 15_000 });
-  await expect(page.getByRole('heading', { name: '認証・接続を再確認してください' })).toBeHidden();
+  const sessionUrl = (url: URL) => url.pathname === '/api/session';
+  await test.step('E2E phase: observe expired session and resume', async () => {
+    await page.route(sessionUrl, expire);
+    const rejected = page.waitForResponse(response => sessionUrl(new URL(response.url())) && response.status() === 401);
+    // Use the existing browser resume path rather than depending on incidental panel requests.
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    await rejected;
+    await expect(page.getByRole('heading', { name: '認証・接続を再確認してください' })).toBeVisible();
+    await page.unroute(sessionUrl, expire);
+    await page.getByRole('button', { name: '再試行', exact: true }).click({ timeout: 15_000 });
+    await expect(page.getByRole('heading', { name: '認証・接続を再確認してください' })).toBeHidden();
+  });
 
   await test.step('E2E phase: synchronize late record outcome', async () => {
-    const responseSeen = page
-      .waitForResponse(response => new URL(response.url()).pathname === recordPath && response.request().method() === 'GET')
-      .then(response => ({ kind: 'response-delivered' as const, response }));
-    const requestFailed = page
-      .waitForEvent('requestfailed', request => request === heldRequest)
-      .then(request => ({ kind: 'request-abandoned' as const, request }));
+    const request = heldRequest;
+    if (!request) throw new Error('The held work record request was not captured');
     release();
-    const outcome = await Promise.race([responseSeen, requestFailed]);
-    let terminalStateObserved: boolean;
-    if (outcome.kind === 'response-delivered') {
-      await outcome.response.finished();
-      terminalStateObserved = outcome.response.status() === 200;
-    } else {
-      terminalStateObserved = outcome.request.failure() !== null;
-    }
-    expect(terminalStateObserved, `late record outcome: ${outcome.kind}`).toBe(true);
-    test.info().annotations.push({ type: 'late-record-outcome', description: outcome.kind });
     await answerReceived;
+    // Query the original request; a failure may already have occurred during session invalidation.
+    const response = await request.response();
+    if (response) {
+      await response.finished();
+      expect(response.status()).toBe(200);
+    } else {
+      expect(request.failure()).not.toBeNull();
+    }
+    test.info().annotations.push({ type: 'late-record-outcome', description: response ? 'response-delivered' : 'request-abandoned' });
   });
   await page.unroute(recordUrl, holdRecord);
   await expect(page.getByText('STALE-WORK-TITLE')).toHaveCount(0);

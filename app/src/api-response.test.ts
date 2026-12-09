@@ -245,6 +245,31 @@ test('unified author review responses preserve the two receipt and approval mode
   const projectId = reviewSnapshot.projectId;
   respond({ items: [core, native] });
   assert.deepEqual(await api.authorReviewFeed(projectId), { items: [core, native] });
+  const revisions = [
+    { path: 'documents/a.md', revision: 'r2' },
+    { path: 'documents/b.md', revision: null },
+  ];
+  const receipt = { operationId: 'op-1', generation: 0, projectVersion: 2, revisions };
+  const sameReceipt = {
+    revisions: revisions.map(({ path, revision }) => ({ revision, path })),
+    projectVersion: 2,
+    generation: 0,
+    operationId: 'op-1',
+  };
+  const appliedCore = { ...core, status: { ...status, applications: [receipt] }, receipts: [sameReceipt] };
+  respond({ items: [appliedCore] });
+  assert.deepEqual(await api.authorReviewFeed(projectId), { items: [appliedCore] });
+  for (const receipts of [
+    [],
+    [sameReceipt, sameReceipt],
+    [{ ...sameReceipt, projectVersion: 3 }],
+    [{ ...sameReceipt, revisions: [...sameReceipt.revisions].reverse() }],
+    [{ ...sameReceipt, revisions: [{ path: 'documents/a.md' }, revisions[1]] }],
+    [{ ...sameReceipt, extra: true }],
+  ]) {
+    respond({ items: [{ ...appliedCore, receipts }] });
+    await assert.rejects(api.authorReviewFeed(projectId), invalidResponse);
+  }
   const operations = [
     { type: 'document.update', command: { projectId, documentId: 'doc-1', expectedVersion: 4, orderKey: '2000' } },
     { type: 'document.delete', command: { projectId, documentId: 'doc-1', expectedVersion: 4 } },

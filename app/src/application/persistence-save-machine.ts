@@ -321,15 +321,15 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
           allowed: {
             on: {
               'OBSERVED.EDIT': { target: 'idle' },
-              // Acting on a grant re-observes the editor. Unfinished composition ends the grant; a clean observation
-              // leaves it as it was. A grant of another request is untouched (its caller reads `superseded`).
-              'NAVIGATION.CONSUME': {
-                guard: and(['consumeMatches', 'consumeEditorNotReady']),
-                target: 'blocked',
-                actions: 'blockNavigationEditor',
-              },
+              // Consume a matching grant at most once; invalid editor readiness blocks it.
+              // A request with another ID leaves the current grant untouched.
+              'NAVIGATION.CONSUME': [
+                { guard: and(['consumeMatches', 'consumeEditorNotReady']), target: 'blocked', actions: 'blockNavigationEditor' },
+                { guard: 'consumeMatches', target: 'consumed' },
+              ],
             },
           },
+          consumed: {},
           blocked: {},
         },
       },
@@ -427,6 +427,7 @@ export function persistenceSaveProjectionEqual(left: PersistenceSaveProjection, 
 export type PersistenceNavigationResult =
   | { state: 'pending' }
   | { state: 'allowed' }
+  | { state: 'consumed' }
   | { state: 'blocked'; reason: PersistenceNavigationBlockReason };
 
 /**
@@ -438,6 +439,7 @@ export function selectPersistenceNavigationResult(snapshot: PersistenceSaveSnaps
   if (context.navigation?.requestId !== requestId) return { state: 'blocked', reason: 'superseded' };
   if (snapshot.matches({ navigation: 'protecting' })) return { state: 'pending' };
   if (snapshot.matches({ navigation: 'allowed' })) return { state: 'allowed' };
+  if (snapshot.matches({ navigation: 'consumed' })) return { state: 'consumed' };
   if (snapshot.matches({ navigation: 'blocked' })) return { state: 'blocked', reason: context.navigationBlock ?? 'superseded' };
   return { state: 'blocked', reason: 'superseded' };
 }
