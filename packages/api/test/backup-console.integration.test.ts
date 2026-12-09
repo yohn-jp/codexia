@@ -386,6 +386,40 @@ raise SystemExit(75)
   const checksumManifest = 'backup manifest for an interrupted transfer';
   await writeFile(join(restoreDirectory, 'SHA256SUMS'), checksumManifest);
   const manifestSha = createHash('sha256').update(checksumManifest).digest('hex');
+  // Corrupted local key material is a definite failure before any S3 transfer begins.
+  const invalidKeyRun = randomUUID();
+  await control.deployStart(invalidKeyRun, sourceSha, sourceDigest, candidateSha, candidateDigest);
+  await writeFile(privateKey, 'not a private key');
+  await assert.rejects(control.finish(invalidKeyRun, restoreDirectory, manifestSha, 'deploy'), /Required S3 ciphertext readback failed/u);
+  const invalidKeyState = await workerPool.query('SELECT state, phase, reason_code FROM codexia_backup.runs WHERE id = $1', [
+    invalidKeyRun,
+  ]);
+  assert.deepEqual(invalidKeyState.rows[0], { state: 'FAILED', phase: 'failed', reason_code: 'credentials_unavailable' });
+  await writeFile(privateKey, rotated.privateKey);
+  await admin.query('DELETE FROM codexia_backup.runs WHERE id = $1', [invalidKeyRun]);
+
+  // If the failure result itself cannot be persisted, the run stays RUNNING and the existing interruption path recovers it.
+  const unpersistedRun = randomUUID();
+  await control.deployStart(unpersistedRun, sourceSha, sourceDigest, candidateSha, candidateDigest);
+  await writeFile(privateKey, 'not a private key');
+  await admin.query(`CREATE FUNCTION codexia_backup.reject_failed_result() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'injected result persistence failure'; END $$`);
+  await admin.query(`CREATE TRIGGER reject_failed_result BEFORE UPDATE ON codexia_backup.runs
+    FOR EACH ROW WHEN (NEW.state = 'FAILED') EXECUTE FUNCTION codexia_backup.reject_failed_result()`);
+  try {
+    await assert.rejects(control.finish(unpersistedRun, restoreDirectory, manifestSha, 'deploy'), /injected result persistence failure/u);
+  } finally {
+    await admin.query('DROP TRIGGER reject_failed_result ON codexia_backup.runs');
+    await admin.query('DROP FUNCTION codexia_backup.reject_failed_result()');
+    await writeFile(privateKey, rotated.privateKey);
+  }
+  const unpersisted = await workerPool.query('SELECT state, phase FROM codexia_backup.runs WHERE id = $1', [unpersistedRun]);
+  assert.deepEqual(unpersisted.rows[0], { state: 'RUNNING', phase: 'transferring' }, 'the unrecorded outcome is not reported as a result');
+  await control.deployInterrupted(unpersistedRun);
+  const recoveredRun = await workerPool.query('SELECT state, phase, reason_code FROM codexia_backup.runs WHERE id = $1', [unpersistedRun]);
+  assert.deepEqual(recoveredRun.rows[0], { state: 'UNKNOWN', phase: 'recovery_required', reason_code: 'deployment_interrupted' });
+  await admin.query('DELETE FROM codexia_backup.runs WHERE id = $1', [unpersistedRun]);
+
   const interruptedRun = randomUUID();
   await control.deployStart(interruptedRun, sourceSha, sourceDigest, candidateSha, candidateDigest);
   await assert.rejects(control.finish(interruptedRun, restoreDirectory, manifestSha, 'deploy'), {
@@ -525,7 +559,10 @@ raise SystemExit(75)
 
   await fixture.expireOwnerFreshProof();
   assert.equal((await get('/config')).status, 200);
-  assert.equal((await put(draft, '"4"')).status, 403);
+  // A non-credential draft remains writable with an ordinary owner session; secrets still require freshness.
+  const nonCredentialUpdate = await put(nonSecret, '"4"');
+  assert.equal(nonCredentialUpdate.status, 200);
+  assert.equal((await put(draft, '"5"')).status, 403);
   assert.equal((await post('disable', { revision: 2, confirmed: true })).status, 403);
   assert.equal((await post('activate', activation, activationRequest)).status, 403);
   assert.equal(

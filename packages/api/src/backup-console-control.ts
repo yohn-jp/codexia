@@ -238,12 +238,14 @@ export class BackupConsoleControl {
         [runId, sumsSha],
       );
       if (pinned !== 1) throw new Error('Backup manifest digest could not be pinned');
-      const credential = await this.credential(client, revision);
       let evidence: Record<string, unknown>;
       let finalState: 'REMOTE_VERIFIED' | 'FAILED' = 'REMOTE_VERIFIED';
       let reasonCode: string | null = null;
+      let transferAttempted = false;
       try {
-        if (!credential) throw new Error('Pinned backup credential is unavailable');
+        const credential = await this.credential(client, revision);
+        if (!credential) throw new S3TransferFailure('credentials_unavailable', false);
+        transferAttempted = true;
         const transfer = await this.upload(runId, artifactDirectory, run.source_sha, sumsSha, revision, credential);
         evidence = {
           offVmMethod: 's3',
@@ -254,7 +256,19 @@ export class BackupConsoleControl {
           verifiedAt: transfer.verifiedAt,
         };
       } catch (error) {
-        const s3Failure = error instanceof S3TransferFailure ? error : new S3TransferFailure('transfer_failed', true);
+        // A retry of an UNKNOWN run can already have an unresolved remote outcome.
+        // Credential failure is definitive only before the first transfer.
+        if (run.state === 'UNKNOWN' && !transferAttempted) {
+          await client.query(
+            "UPDATE codexia_backup.runs SET phase = 'recovery_required', observed_at = clock_timestamp() WHERE id = $1 AND state = 'UNKNOWN'",
+            [runId],
+          );
+          throw new RetryableControlError(run.reason_code ?? 'transfer_failed');
+        }
+        const s3Failure =
+          error instanceof S3TransferFailure
+            ? error
+            : new S3TransferFailure(transferAttempted ? 'transfer_failed' : 'credentials_unavailable', transferAttempted);
         const secondaryMount = revision.destination.offVmPolicy === 'secondary' ? this.options.independentMount : undefined;
         const independentVerified = secondaryMount && (await this.verifyIndependentArtifact(secondaryMount, artifactDirectory, sumsSha));
         if (!independentVerified) {
@@ -542,13 +556,14 @@ export class BackupConsoleControl {
     } = await client.query<{ envelope: SealedBackupCredential }>('SELECT envelope FROM codexia_backup.credentials WHERE id = $1', [
       revision.credential_id,
     ]);
+    if (!record) return null;
     for (const file of this.options.config.privateKeyFiles) {
-      const pem = await readPrivateBackupFile(file);
-      if (backupCredentialKeyId(createPublicKey(pem).export({ type: 'spki', format: 'pem' }).toString()) !== revision.key_id) continue;
       try {
+        const pem = await readPrivateBackupFile(file);
+        if (backupCredentialKeyId(createPublicKey(pem).export({ type: 'spki', format: 'pem' }).toString()) !== revision.key_id) continue;
         return openBackupCredential(pem, record.envelope, backupCredentialBinding(destination));
       } catch {
-        return null;
+        // An unreadable or invalid key does not block a later matching key.
       }
     }
     return null;

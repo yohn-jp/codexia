@@ -244,11 +244,24 @@ export class BackupConsoleStore {
     };
   }
 
-  async saveDraft(expected: number, destination: BackupDestination, envelope?: { keyId: string }) {
+  async saveDraft(
+    expected: number,
+    destination: BackupDestination,
+    authorizeCredentialChange: () => Promise<void>,
+    envelope?: { keyId: string },
+  ) {
     return this.mutate(async client => {
       const state = await readBackupState(client);
       if ((state.draft_revision ?? 0) !== expected) throw stale();
       const previous = await readBackupRevision(client, state.draft_revision);
+      // Select the effective credential under the same revision check and mutation lock as the write.
+      if (
+        envelope ||
+        previous?.destination.credentialMode !== destination.credentialMode ||
+        (destination.credentialMode === 'operator-role' && previous?.destination.endpoint !== destination.endpoint)
+      ) {
+        await authorizeCredentialChange();
+      }
       let credentialId: string | null = null;
       let keyId: string | null = null;
       if (envelope) {

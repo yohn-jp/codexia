@@ -219,7 +219,7 @@ export function registerBackupConsole(
       const write = request.method !== 'GET';
       const result = await auth.checkOwnerSession(auth.toHeaders(request.raw.headers), {
         write,
-        fresh: write && request.routeOptions.url !== path + '/config/probes',
+        fresh: write && request.routeOptions.url !== path + '/config/probes' && request.routeOptions.url !== path + '/config/draft',
       });
       if (result.status !== 200) reject(result.status, 'BACKUP_OWNER_SESSION_REQUIRED');
       if (write && request.headers['x-codexia-csrf'] !== '1') reject(403, 'BACKUP_CSRF_REQUIRED');
@@ -262,6 +262,10 @@ export function registerBackupConsole(
       };
       if (!allowedBackupDestination(destination, configuration().policy)) return reject(422, 'BACKUP_DESTINATION_NOT_ALLOWED');
       const hasCredential = accessKeyId !== undefined || secretAccessKey !== undefined || sessionToken !== undefined;
+      const authorizeCredentialChange = async () => {
+        const freshOwner = await auth.checkOwnerSession(auth.toHeaders(request.raw.headers), { write: true, fresh: true });
+        if (freshOwner.status !== 200) reject(freshOwner.status, 'BACKUP_OWNER_SESSION_REQUIRED');
+      };
       let envelope: SealedBackupCredential | undefined;
       if (hasCredential) {
         if (fields.credentialMode !== 'sealed-access-key' || !accessKeyId || !secretAccessKey) return invalid();
@@ -273,7 +277,7 @@ export function registerBackupConsole(
           backupCredentialBinding(destination),
         );
       }
-      const config = await store().saveDraft(expected, destination, envelope);
+      const config = await store().saveDraft(expected, destination, authorizeCredentialChange, envelope);
       return reply.header('ETag', '"' + config.revision + '"').send(config);
     });
     app.get(path + '/config/probes/:probeId', wire('config_probe_get'), async request => {
