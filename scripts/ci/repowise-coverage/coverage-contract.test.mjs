@@ -151,6 +151,24 @@ test('the shared Repowise OIDC context check rejects missing or mismatched ident
   assert.throws(() => check(claims, { ...env, GITHUB_REPOSITORY_ID: '' }));
 });
 
+test('runtime evidence upload is main-only, rejects forks, keeps manual runs and checks OIDC before sending', () => {
+  const runtime = parse(readFileSync(new URL('../../../.github/workflows/repowise-runtime-evidence.yml', import.meta.url), 'utf8'));
+  const job = runtime.jobs['runtime-evidence'];
+  assert.match(job.if, /github\.ref == 'refs\/heads\/main'/u);
+  assert.match(job.if, /github\.event\.repository\.fork == false/u);
+  assert.match(job.if, /github\.event\.repository\.owner\.id == github\.repository_owner_id/u);
+  assert.deepEqual(job.permissions, { contents: 'read', 'id-token': 'write' });
+  // Only superseded push samples are cancelled; each manual run keeps its own evidence group.
+  assert.equal(runtime.concurrency['cancel-in-progress'], "${{ github.event_name == 'push' }}");
+  assert.match(runtime.concurrency.group, /github\.event_name == 'workflow_dispatch' && github\.run_id/u);
+  const upload = job.steps.find(step => step.run?.includes('api.repowise.dev/ci/evidence'));
+  assert.ok(upload.run.indexOf('scripts/ci/repowise-oidc.mjs') > 0);
+  assert.ok(upload.run.indexOf('scripts/ci/repowise-oidc.mjs') < upload.run.indexOf('api.repowise.dev/ci/evidence'));
+  // Optional integration: an identity or transfer failure only warns and never fails the product certification.
+  assert.equal(upload['continue-on-error'] ?? true, true);
+  assert.ok(!upload.run.includes('exit 1'));
+});
+
 test('all five unit groups are distinct runtime shards, separate from the static coverage task', () => {
   assert.deepEqual(NODE_COVERAGE_GROUPS, ['unit-core', 'unit-api', 'unit-db', 'unit-modules', 'unit-architecture']);
   assert.ok(!NODE_COVERAGE_GROUPS.includes('types-tests'));
