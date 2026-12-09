@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import type { ChangeOperation, ChangeProposal, NativeStoryDocument, SnapshotId } from '@codexia/contracts';
 import { createModule as createNlpModule } from '@codexia/module-nlp';
@@ -310,17 +311,11 @@ test('native scene body formatting and lint fixes are revision-bound proposals a
     documentKind: 'scene',
   });
   files.set('manuscript/v1/scene-note.md', { content: 'note body …', revision: 'legacy-note-r1', documentKind: 'note' });
-  files.set('meta/scriptorium/modules/diagnostics/lint-rules.yaml', {
-    content: `rules:
-  - id: ellipsis-single-piece
-    kind: regex_sequence
-    pattern: '(?<!…)…(?!…)'
-    flags: u
-    replacement: ……
-    message: ellipsis
-`,
-    revision: 'lint-rules-r1',
-  });
+  const rulesPath = 'meta/scriptorium/modules/diagnostics/lint-rules.yaml';
+  const ellipsisPattern = '(?<!…)…(?!…)';
+  const rulesWith = (pattern: string) =>
+    `rules:\n  - id: ellipsis-single-piece\n    kind: regex_sequence\n    pattern: '${pattern}'\n    flags: u\n    replacement: ……\n    message: ellipsis\n`;
+  files.set(rulesPath, { content: rulesWith(ellipsisPattern), revision: 'lint-rules-r1' });
   const proposals: ChangeProposal[] = [];
   const { runtime, host: runtimeHost } = await createRuntime(files, proposals);
   const host = { ...runtimeHost, reader: { ...runtimeHost.reader, nativeStoryDocuments: [nativeScene] } };
@@ -370,7 +365,49 @@ test('native scene body formatting and lint fixes are revision-bound proposals a
     assert.equal(lintProposal.operations[0]?.writes[0]?.content, '---\n正体と真相……\n---\n星野は夜明けを待った……。\n\t「もう大丈夫だ。」');
     assert.equal(files.get(nativePath)?.content, original, 'lint proposals do not change the selected snapshot');
     assert.deepEqual(lintReads, [nativePath, 'meta/scriptorium/modules/diagnostics/lint-rules.yaml']);
+    assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, [], 'lint worker is released before proposing');
 
+    // A catastrophic custom regex stalls the supervised Worker, never the parent, and cannot register a proposal.
+    const cancelledPath = nativePath;
+    files.set(rulesPath, { content: rulesWith('(a+)+$'), revision: 'lint-rules-r2' });
+    files.set(cancelledPath, { content: `${'a'.repeat(48)}!`, revision: 'native-body-r2', documentKind: 'scene' });
+    const controller = new AbortController();
+    let dispatched = false;
+    const unsubscribe = runtime.subscribeJobLifecycle(job => {
+      // `running` only says the job was dispatched; the pending check below proves evaluation is stuck in the Worker.
+      if (job.module === 'diagnostics' && job.task === 'diagnostics.lint' && job.state === 'running') dispatched = true;
+    });
+    let ticks = 0;
+    const heartbeat = setInterval(() => {
+      ticks++;
+    }, 20);
+    try {
+      const pending = runtime.invokeAction(
+        'diagnostics',
+        'diagnostics.proposeLintFix',
+        { path: cancelledPath, baseRevision: 'native-body-r2', operationId: 'catastrophic-lint' },
+        { ...host, signal: controller.signal },
+      );
+      const settled = pending.then(() => true);
+      const startedAt = Date.now();
+      while ((!dispatched || runtime.workerSupervisor.activeWorkerPids.length === 0) && Date.now() - startedAt < 10_000) await sleep(5);
+      assert.ok(dispatched && runtime.workerSupervisor.activeWorkerPids.length > 0, 'the lint job runs in a supervised child process');
+      assert.equal(await Promise.race([settled, sleep(300).then(() => false)]), false, 'evaluation is still stuck in the Worker');
+      assert.ok(ticks > 5, 'the parent event loop kept serving timers while the Worker evaluated');
+      controller.abort();
+      const cancelled = await pending;
+      assert.equal(cancelled.ok, false, 'cancelled lint cannot create a proposal');
+      assert.equal(proposals.length, 1, 'no proposal is registered for the abnormal evaluation');
+      assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, [], 'the stalled Worker is terminated and released');
+    } finally {
+      clearInterval(heartbeat);
+      unsubscribe();
+      files.set(rulesPath, { content: rulesWith(ellipsisPattern), revision: 'lint-rules-r1' });
+      files.set(cancelledPath, { content: original, revision: 'native-body-r1', documentKind: 'scene' });
+    }
+    const recovered = await runtime.invokeAction('diagnostics', 'diagnostics.lint', { text: '本文…' }, host);
+    assert.equal(recovered.ok, true, JSON.stringify(recovered));
+    assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, []);
     const formatResult = await runtime.invokeAction('diagnostics', 'diagnostics.formatManuscript', { sceneId: nativeSceneId }, host);
     assert.equal(formatResult.ok, true, JSON.stringify(formatResult));
     if (!formatResult.ok) return;
