@@ -198,6 +198,24 @@ test('merge identity uses actual Git ancestry and rejects missing history or alt
   git(['switch', '--quiet', 'main']);
   git(['merge', '--quiet', '--no-ff', '--no-edit', 'stale']);
   assert.throws(() => mergeCandidate(git(['rev-parse', 'HEAD']).trim(), originalMerge, git), /PR head is not based/u);
+
+  // Main push checkout is bounded to 32 commits: a PR within the bound keeps its proof, a longer one fails closed.
+  const mergeBranch = (name, commits) => {
+    const before = git(['rev-parse', 'main']).trim();
+    git(['switch', '--quiet', '-c', name, 'main']);
+    for (let index = 0; index < commits; index++) git(['commit', '--quiet', '--allow-empty', '-m', name + ' ' + index]);
+    git(['switch', '--quiet', 'main']);
+    git(['merge', '--quiet', '--no-ff', '--no-edit', name]);
+    return { before, merge: git(['rev-parse', 'HEAD']).trim() };
+  };
+  for (const [name, commits, accepted] of [['bounded-short', 3, true], ['bounded-long', 40, false]]) {
+    const { before, merge } = mergeBranch(name, commits);
+    const bounded = path.join(directory, name + '-clone');
+    git(['clone', '--quiet', '--depth=32', pathToFileURL(directory).href, bounded]);
+    const inspect = () => mergeCandidate(merge, before, args => runGit(args, bounded));
+    if (accepted) assert.equal(inspect().base, before);
+    else assert.throws(inspect);
+  }
 });
 
 test('rejected proof paths fail closed instead of accepting an older green or incomplete result', async () => {

@@ -484,6 +484,14 @@ test('browser groups retain immutable runtime and restore the exact producer bef
   assert.equal(mount.env.EXPECTED_DIGEST, CHROMIUM_SQUASHFS.sha256);
   assert.ok(browser.steps.indexOf(download) < browser.steps.indexOf(mount));
   assert.ok(mount.run.indexOf('sha256sum --check') < mount.run.indexOf('sudo mount'));
+  const selected = browser.steps.find(step => step.name === 'Run selected validations');
+  assert.equal(mount.id, 'chromium-input');
+  assert.ok(browser.steps.indexOf(mount) < browser.steps.indexOf(selected));
+  assert.match(
+    selected.if,
+    /steps\.chromium-input\.outcome == 'success'/u,
+    'no browser validation may start after a failed Chromium input',
+  );
   assert.match(mount.run, /loop,ro,nodev,nosuid/u);
   assert.deepEqual(browser.services.postgres.ports, ['127.0.0.1:5432:5432']);
   const alias = browser.steps.find(step => step.name === 'Bind canonical PostgreSQL fixture name to loopback');
