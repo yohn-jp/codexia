@@ -83,7 +83,7 @@ STATEMENT: >>>
 
 - 構築処理は呼出元が選択した同一のPersistenceReaderまたはPersistenceTransactionで観測した情報からManifestを組み立てる。読取・書込のトランザクションを暗黙に開き直さない。階層の正規ID、親子関係、パス、Revision Hash、Knowledge・Evidence、対象Module Recordの投影は同一Snapshotに拘束する。
 - Manifestの構築と現行版・固定版の選択を分ける。永続Manifestの検証、Fingerprint照合、同時生成、互換性証明、明示的な投影移行はライフサイクルの所有者に集約する。普通の読取が互換性移行やProject Versionの変更を開始してはならない。未取得・不整合の固定版を現行版で補わない。
-- ファイル読取はManifestが指定したRevisionのみに解決し、Hashとscopeを検証する。索引、Story投影、検索、統計は固定された入力から導出する。読取モデルごとに階層・論理ID・パス解決の第二実装を作らない。既存の衝突時の順序、拒否条件、Unicodeの位置・集計規則を維持する。
+- ファイル読取はManifestが指定したRevisionのみに解決し、Hashとscopeを検証する。索引、Story投影、検索、統計は固定された入力から導出する。読取モデルごとに階層・論理ID・パス解決の第二実装を作らない。公開参照の衝突時の順序、拒否条件、Unicodeの位置・集計規則を維持する。確定済み文書の同一性と統計の集計・投影は [LINK: DOC-ARCHITECTURE-BACKEND-READ-MODEL, Backend read model] の物理IDと論理IDの境界に従う。
 - キャッシュはCoreインスタンス内の派生状態とし、ProjectとSnapshotの識別、容量・件数の上限、Eviction、再検証を保持する。索引とStory投影の有効性判定を混同しない。同一の容量管理規則を共有する場合も、独立した資源予算とFingerprint検証を維持する。キャッシュを永続的な履歴・承認・Receiptの代替にしない。
 - 投影の変更は固定版の意味を暗黙に変更しない。互換性証明、Projection Epoch、既存の明示保守の契約を維持する。構造整理を理由とする永続形式・Fingerprint・保存キーの変更は禁止する。
 <<<
@@ -178,7 +178,9 @@ Document saves require the observed base revision, exact text changes, resulting
 
 Modules and MCP receive read and proposal ports. Only the authenticated author boundary may approve. Approved operations declare their read/write sets and scope guards; PostgreSQL transactions recheck preconditions and apply writes atomically. Durable proposal state and application receipts survive process or local-state replacement. Cancellation or a lost response does not imply that an accepted write was rolled back.
 
-Author-confirmed Knowledge merges and approved Knowledge merge ChangeSets share the Persistence planner and transaction implementation. Both check the project version and preview digest before transferring references and recording the merge audit.
+作者が確認した Knowledge マージと承認済み Knowledge マージ ChangeSet は、同じ Persistence の計画処理とトランザクション実装を使用する。参照の移管とマージ監査記録の前に、project version と preview digest を照合する。
+
+マージの取得上限は作品全体ではなく、操作対象に関係する完全な参照集合に適用する。Assertion は対象ノードの `proposition` と `narrativeTime` の任意深度にある値（配列要素を含む）、および `perspective` を漏れなく照合する。DB の抽出条件が上位集合を返す場合も、既存の参照判定で絞り込んだ後の集合の完全性を証明する。対象に無関係な Assertion の件数だけを理由に拒否しない。関連 Assertion の上限は 1,000 件とし、上限超過または完全性が証明できない場合は拒否する。取得上限に一致しただけの結果を完全とはみなさない。未対応の参照形式を検出した場合は従来どおり拒否し、Preview と Apply は同じ参照判定と競合判定を使用する。承認・digest・project fence・原子的な参照移管の境界は変更しない。
 
 Browser IndexedDB stores recoverable drafts and pending proposals separately from canonical records. Input and IME state remain immediately authoritative while editing. A save indicator requires the database result and the corresponding durable local journal transition. Conflicts, storage errors and uncertain responses preserve recovery data. Author/project scope and navigation generations fence late responses.
 <<<

@@ -84,7 +84,9 @@ Run the packaged `maintain-snapshot-projections --check [--project UUID]` comman
 
 For a cold version, obtain the projection and its document heads in one repeatable-read transaction. New retained manifests store the document ID, immutable revision ID and stored SHA-256 for each manuscript path. PostgreSQL remains the body authority. A body read resolves the exact project, document and revision tuple, checks the retained digest and uses bounded batches for multiple paths. Older pinned manifests retain their exact inline bytes. Hash-only validation uses retained path digests without materializing bodies. Persist the projection before promising durable availability. Concurrent builders reuse an equivalent result or fail on a discrepancy, and a later project version never changes the retained snapshot. Preserve missing-head errors and stale proposal rejection. Keep unrelated work outside the project writer lock.
 
-Derive a single request/snapshot-local index over document IDs, parent IDs, logical IDs, and metadata/body paths. Preserve collisions, order and lookup precedence; do not treat a same-name or duplicate logical ID as proof of identity. Share only immutable, bounded entries; account for memory, bytes and eviction. No unbounded process-global cache or new external cache service.
+文書 ID、親 ID、論理 ID、メタデータと本文のパスについて、要求または Snapshot に閉じた単一の索引を導出する。公開参照の衝突、順序、検索優先順位を維持し、同名・重複論理 ID を同一性の証拠にしない。対象文書が確定した後は物理 `document.id` と対応する Revision で本文・親子関係を解決し、論理 ID で逆引きし直さない。共有する索引要素は不変かつ有界とし、メモリ・バイト数・削除を管理する。無制限のプロセス全体キャッシュや外部キャッシュサービスを導入しない。
+
+執筆統計の内部集計は物理文書 ID をキーとし、各対象 Scene の実際の本文を一度ずつ集計する。階層集計も物理 ID の親子関係を使用し、既存の対象範囲・階層順・文字数・ページ換算規則を維持する。論理 ID の衝突により別種の文書の本文を集計したり、別 Scene の値を上書きしたりしてはならない。公開 DTO の `sceneById` は論理 ID をキーとする代表 Scene の投影であり、衝突時には既存の検索優先順位を Scene の候補に適用して決定的に一件を選ぶ。複数 Scene の集計値を合成しない。代表投影を階層合計や総文字数の計算に再利用しない。公開 DTO の形状・論理参照規則を変更せず、既存の重複論理 ID を含む Snapshot を扱う。
 <<<
 
 [[/SECTION]]
