@@ -906,12 +906,15 @@ function selectionThroughMachine(env: ReturnType<typeof environment>) {
     return allowed;
   };
   const confirm = () => {
+    const requestId = lastGrant;
+    lastGrant = '';
+    const previous = selectPersistenceNavigationResult(env.actor.getSnapshot(), requestId);
     env.actor.send({
       type: 'NAVIGATION.CONSUME',
-      requestId: lastGrant,
+      requestId,
       editor: env.editor.condition === 'composing' ? 'composing' : 'ready',
     });
-    return selectPersistenceNavigationResult(env.actor.getSnapshot(), lastGrant).state === 'allowed';
+    return previous.state === 'allowed' && selectPersistenceNavigationResult(env.actor.getSnapshot(), requestId).state === 'consumed';
   };
   return { protect, confirm, protections: () => sequence };
 }
