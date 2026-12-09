@@ -56,7 +56,13 @@
       "Read(~/.ssh/**)",
       "Edit(~/.ssh/**)",
       "Read(~/.config/gh/hosts.yml)",
-      "Edit(~/.config/gh/hosts.yml)"
+      "Edit(~/.config/gh/hosts.yml)",
+      "Bash(git push * main)",
+      "Bash(git push * refs/heads/main)",
+      "Bash(git push * *:main)",
+      "Bash(git push * *:refs/heads/main)",
+      "Bash(git commit * --no-verify)",
+      "Bash(git commit * -n)"
     ]
   },
   "hooks": {
