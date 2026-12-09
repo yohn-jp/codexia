@@ -748,28 +748,11 @@ jobs:
             echo "::warning::Repowise: GitHub OIDC token request failed; upload skipped."
             exit 0
           fi
-          printf '%s' "$token" | node --input-type=commonjs -e '
-            let input = "";
-            process.stdin.setEncoding("utf8");
-            process.stdin.on("data", chunk => input += chunk);
-            process.stdin.on("end", () => {
-              const claims = JSON.parse(Buffer.from(input.split(".")[1], "base64url").toString("utf8"));
-              const expected = {
-                aud: "repowise",
-                repository: process.env.GITHUB_REPOSITORY,
-                event_name: process.env.GITHUB_EVENT_NAME,
-                ref: process.env.GITHUB_REF,
-                run_id: process.env.GITHUB_RUN_ID,
-                run_attempt: "1",
-              };
-              for (const [key, value] of Object.entries(expected)) {
-                if (String(claims[key]) !== value) throw new Error(`GitHub OIDC ${key} claim mismatch`);
-              }
-              if (claims.sha && claims.sha !== process.env.GITHUB_SHA) throw new Error("GitHub OIDC sha claim mismatch");
-              if (process.env.GITHUB_REF !== `refs/pull/${process.env.PR_NUMBER}/merge`) throw new Error("PR ref does not match report PR number");
-              process.stdout.write(`Verified GitHub OIDC context for ${claims.repository} ${claims.event_name} ${claims.ref} run ${claims.run_id}.\\n`);
-            });
-          ' || { echo "::warning::Repowise: GitHub OIDC claims did not match the report context; upload skipped."; exit 0; }
+          if [[ "$GITHUB_REF" != "refs/pull/$PR_NUMBER/merge" || "$GITHUB_RUN_ATTEMPT" != '1' ]]; then
+            echo '::warning::Repowise: PR ref or run attempt does not match coverage; upload skipped.'
+            exit 0
+          fi
+          printf '%s' "$token" | node scripts/ci/repowise-oidc.mjs || { echo "::warning::Repowise: GitHub OIDC claims did not match the report context; upload skipped."; exit 0; }
           curl -sS --fail-with-body --max-time 60 \
             -H "Authorization: Bearer $token" \
             -F "report=@$REPORT_FILE" \
