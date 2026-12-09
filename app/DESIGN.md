@@ -55,7 +55,7 @@ Full: .impeccable/design-full.md (expanded rationale and requirements; read sect
 
 ## Colors
 
-Desktop WebでYAMLの3テーマを使用する。surface/status等は未決定。色変更時に再計算（文字4.5:1、操作表示3:1以上）。色だけで伝えず、飾り線を操作境界にしない。iOSネイティブ側の値は独立設計で定める。
+Desktop Webは合意済みのLight／Dark／Paperを使用する。YAMLは合意済みの色値を示し、未決定のsurface・状態色を確定するものではない。原稿を視覚的重心とし、ニュートラルな面を基調に、主要操作・現在位置・重要な状態に必要な色を配分する。既存の型付きセマンティックトークンを用い、部品ごとの色値や第二のパレットを追加しない。色の意味、各操作状態、テーマ別のコントラストおよび実画面での受入は [色とテーマの詳細](.impeccable/design-full.md#色とテーマ) に従う。iOSネイティブ側の値は独立設計で定める。
 
 ## Typography
 
