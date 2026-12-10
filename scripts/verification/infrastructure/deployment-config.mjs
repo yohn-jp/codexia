@@ -47,7 +47,7 @@ assert.deepEqual(uiRoutes.routes, ['/*']);
 assert.deepEqual(uiRoutes.originRoutes, ['/api*', '/health*', '/mcp*', '/.well-known/*']);
 assert.equal(uiRoutes.apiPrefix, '/api/');
 assert.match(staticHeaders, /script-src 'self';/u);
-assert.match(staticHeaders, /style-src 'self' 'unsafe-inline';/u);
+assert.match(staticHeaders, /style-src 'self' 'unsafe-inline' https:\/\/fonts\.googleapis\.com; font-src 'self' https:\/\/fonts\.gstatic\.com;/u);
 assert.match(staticHeaders, /X-Frame-Options: DENY/u);
 assert.match(staticHeaders, /X-Robots-Tag: noindex, nofollow/u);
 assert.ok(staticRedirects.split('\n').includes('/ /index.html 200'));

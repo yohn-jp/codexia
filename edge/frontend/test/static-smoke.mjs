@@ -25,6 +25,8 @@ try {
   }
   assert.ok(ready, 'Wrangler static asset server did not become ready');
   const basePolicy = (await fetch(`${base}/`)).headers.get('content-security-policy');
+  assert.match(basePolicy ?? '', /style-src 'self' 'unsafe-inline' https:\/\/fonts\.googleapis\.com/);
+  assert.match(basePolicy ?? '', /font-src 'self' https:\/\/fonts\.gstatic\.com/);
   for (const [path, prefix] of [
     ['/?utm_source=smoke', '/assets/'],
     ['/desktop', '/desktop/assets/'],
@@ -121,6 +123,12 @@ try {
           });
           assert.equal(width, 1, 'Desktop CSP must allow locally attached scratch image previews');
         }
+        assert.equal(await page.locator('link[data-codexia-web-fonts]').count(), 1, `${path} loads web fonts non-blockingly`);
+        assert.equal(
+          await page.evaluate(() => getComputedStyle(document.documentElement).fontFamily.includes('Noto Sans JP')),
+          true,
+          `${path} uses the product font stack`,
+        );
         assert.deepEqual(errors, [], `${path} browser exceptions`);
       } finally {
         await page.close();

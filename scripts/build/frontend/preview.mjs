@@ -262,7 +262,7 @@ async function serveSnapshots(htmlByMode, baseURL, id) {
           'content-type': 'text/html; charset=utf-8',
           'cache-control': 'no-store',
           'content-security-policy':
-            "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; script-src 'none'; connect-src 'none'; form-action 'none'; object-src 'none'",
+            "default-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data:; font-src 'self' data: https://fonts.gstatic.com; script-src 'none'; connect-src 'none'; form-action 'none'; object-src 'none'",
         })
         .end(htmlByMode[mode]);
       return;

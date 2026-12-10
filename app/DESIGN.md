@@ -59,7 +59,7 @@ Desktop Webは合意済みのLight／Dark／Paperを使用する。YAMLは合意
 
 ## Typography
 
-UIは和文sans。原稿は明朝／ゴシック選択可（16px・1.8・最大960px）、狭幅に適応。
+UIはNoto Sans JP、原稿はNoto Sans JP／Noto Serif JPを製品標準とする。原稿の明朝／ゴシック選択（16px・行高1.8・最大幅960px）を維持し、狭幅に適応する。Desktop Webでは画面描画を外部通信でブロックしないようGoogle Fonts CSS2を起動後に非同期読み込みし、可変ウェイト400〜700と文字範囲別配信を利用する。OS書体をフォールバックに残す。実行時のフォント取得は表示・編集・保存の必須条件にせず、CSPはスタイル取得先 `fonts.googleapis.com` とフォント取得先 `fonts.gstatic.com` だけを追加許可する。実際の日本語組版、フォント読み込み時のレイアウト変化、転送量、外部通信の可否をブラウザーで検証する。iOS NativeにはこのWeb配信方式を強制しない。
 
 ## Layout
 

@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { PublicModuleView, publicModuleIdForPath } from './contributions/PublicModuleView';
 import { applyThemeMode, loadThemeMode, persistThemeMode, type ThemeMode } from './theme';
+import { loadProductWebFonts } from './web-fonts';
 import './styles.css';
 import * as styles from './launcher.css';
 
@@ -25,6 +26,7 @@ if (!isReader && (remembered === 'desktop' || remembered === 'mobile')) {
   window.location.replace(`/desktop${search.size ? `?${search}` : ''}${window.location.hash}`);
 } else {
   createRoot(root).render(isReader ? <PublicReader initialTheme={theme} /> : <InterfaceChoice />);
+  loadProductWebFonts();
 }
 
 function PublicReader({ initialTheme }: { initialTheme: ThemeMode }) {
