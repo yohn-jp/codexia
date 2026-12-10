@@ -7,12 +7,14 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PLAYWRIGHT_IMAGE_DIGESTS } from '../browser/image-digests.mjs';
+import { WORKSPACES } from '../impact/contract.mjs';
 import { createVerificationPlan } from '../impact/plan.mjs';
 import {
   captureTaskInputSource,
   isNonExecutableDocumentation,
   isRequirementsTraceInput,
   isTaskInputDocument,
+  readImmutableTaskSource,
   taskInvocation,
   taskWorkflowJob,
   UX_PROJECTION_DOCUMENTS,
@@ -585,4 +587,93 @@ test('task invocation and source capture reject each malformed request with its 
     () => captureTaskInputSource({ root, sha: withSubmodule, runtime }),
     'Unsupported task input object type for vendor/submodule',
   );
+});
+
+test('a shared immutable Git source yields the same closures and rejects another root or SHA', async t => {
+  const root = await fixture(t);
+  const sha = await git(root, 'rev-parse', 'HEAD');
+  const source = readImmutableTaskSource({ root, sha });
+  for (const task of ['unit-core', 'unit-app', 'requirements-trace']) {
+    assert.deepEqual(
+      captureTaskInputSource({ root, sha, runtime, source })(task),
+      captureTaskInputSource({ root, sha, runtime })(task),
+      task,
+    );
+  }
+  const other = { ...runtime, nodeVersion: 'v0.0.0', arch: 'other' };
+  assert.notEqual(
+    captureTaskInputSource({ root, sha, runtime: other, source })('unit-core').toolchain,
+    captureTaskInputSource({ root, sha, runtime, source })('unit-core').toolchain,
+  );
+  const second = await git(root, 'commit-tree', 'HEAD^{tree}', '-m', 'second');
+  rejectsWithReason(
+    () => captureTaskInputSource({ root, sha: second, runtime, source }),
+    'Task input source belongs to another root or SHA',
+  );
+  assert.ok(Object.isFrozen(source) && Object.isFrozen(source.tree));
+});
+
+// A tree that carries every Workspace manifest, so the exact Workspace graph (not the
+// conservative whole-source closure) is resolvable from Git objects.
+async function completeWorkspaceCommit(root, extra = {}) {
+  await git(root, 'read-tree', 'HEAD');
+  for (const { id, path: dir } of WORKSPACES) {
+    const oid = execFileSync('git', ['hash-object', '-w', '--stdin'], {
+      cwd: root,
+      input: JSON.stringify({ name: `@fixture/${id}` }),
+      encoding: 'utf8',
+    }).trim();
+    await git(root, 'update-index', '--add', '--cacheinfo', `100644,${oid},${dir}/package.json`);
+  }
+  for (const [file, [mode, oid, ...flags]] of Object.entries(extra)) {
+    await git(root, 'update-index', '--add', ...flags, '--cacheinfo', `${mode},${oid},${file}`);
+  }
+  return git(root, 'commit-tree', await git(root, 'write-tree', '--missing-ok'), '-m', 'workspaces');
+}
+
+test('unreadable Workspace manifests degrade the exact graph to the conservative closure while a missing root manifest fails', async t => {
+  const root = await fixture(t);
+  const conservative = captureTaskInputSource({ root, sha: await git(root, 'rev-parse', 'HEAD'), runtime })('unit-app');
+  const complete = await completeWorkspaceCommit(root);
+  const exact = captureTaskInputSource({ root, sha: complete, runtime })('unit-app');
+  assert.notEqual(exact.producers, conservative.producers, 'a complete Workspace set must resolve the exact graph');
+
+  const invalid = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: root, input: '{', encoding: 'utf8' }).trim();
+  const cases = {
+    'missing object': await completeWorkspaceCommit(root, { 'app/package.json': ['100644', '1'.repeat(40), '--info-only'] }),
+    'invalid JSON': await completeWorkspaceCommit(root, { 'app/package.json': ['100644', invalid] }),
+    'not a regular file': await completeWorkspaceCommit(root, { 'app/package.json': ['120000', invalid] }),
+  };
+  for (const [name, sha] of Object.entries(cases)) {
+    assert.equal(captureTaskInputSource({ root, sha, runtime })('unit-app').producers, conservative.producers, name);
+  }
+  const missingRoot = await completeWorkspaceCommit(root, { 'package.json': ['100644', '2'.repeat(40), '--info-only'] });
+  assert.throws(() => captureTaskInputSource({ root, sha: missingRoot, runtime }), /Missing root manifest object/u);
+});
+
+test('a corrupt Git batch response for the Workspace manifests fails closed instead of falling back', async t => {
+  const root = await fixture(t);
+  const sha = await completeWorkspaceCommit(root);
+  // The first batch (root manifest) is genuine; only the Workspace batch is corrupted.
+  assert.equal(typeof captureTaskInputSource({ root, sha, runtime }), 'function');
+  const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  const shim = await mkdtemp(path.join(os.tmpdir(), 'codexia-git-shim-'));
+  t.after(() => rm(shim, { recursive: true, force: true }));
+  const counter = path.join(shim, 'batches');
+  const corrupt = { truncated: 'head -c -1', surplus: 'cat; printf "x\\n"', wrongHeader: "sed 's/ blob / tree /'" };
+  const original = process.env.PATH;
+  t.after(() => {
+    process.env.PATH = original;
+  });
+  for (const [name, filter] of Object.entries(corrupt)) {
+    await writeFile(counter, '');
+    await writeFile(
+      path.join(shim, 'git'),
+      `#!/bin/sh\ncase " $* " in *" --batch "*) echo x >> '${counter}'; if [ "$(wc -l < '${counter}')" -gt 1 ]; then ${realGit} "$@" | { ${filter}; }; else exec ${realGit} "$@"; fi ;; *) exec ${realGit} "$@" ;; esac\n`,
+      { mode: 0o755 },
+    );
+    process.env.PATH = `${shim}:${original}`;
+    assert.throws(() => captureTaskInputSource({ root, sha, runtime }), /Git batch response/u, name);
+    assert.equal((await readFile(counter, 'utf8')).split('\n').length - 1, 2, `${name}: the Workspace batch was reached`);
+  }
 });

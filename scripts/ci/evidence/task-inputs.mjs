@@ -252,36 +252,117 @@ function readGit(root, ...args) {
   });
 }
 
+const MAX_GIT_OUTPUT = 64 * 1024 * 1024;
+
 function treeEntries(root, sha) {
-  const raw = readGit(root, 'ls-tree', '-r', '-z', '--full-tree', sha);
+  const raw = readGit(root, 'ls-tree', '-r', '-z', '-l', '--full-tree', sha);
   return raw.split('\0').filter(Boolean).map(record => {
     const tab = record.indexOf('\t');
     assert.ok(tab > 0, 'Malformed Git tree record');
-    const [mode, type, oid] = record.slice(0, tab).split(' ');
+    const [mode, type, oid, size] = record.slice(0, tab).split(/ +/u);
     const file = record.slice(tab + 1);
     assert.equal(type, 'blob', `Unsupported task input object type for ${file}`);
-    return { mode, oid, file };
+    return { mode, oid, file, size: Number.isFinite(Number(size)) ? Number(size) : 0 };
   });
 }
 
-/** Capture the immutable inputs shared by all task proofs for one source and runner. */
-export function captureTaskInputSource({ root, sha, runtime }) {
+class BatchExecutionError extends Error {}
+class BatchProtocolError extends Error {}
+const protocol = (condition, message) => { if (!condition) throw new BatchProtocolError(message); };
+
+// Read immutable blobs with one `git cat-file --batch` per output-bounded chunk.
+// A `missing`/`ambiguous` response is a per-object result; a malformed stream
+// is a protocol failure and is never reinterpreted as an absent object.
+function readBlobBatch(root, objects) {
+  const results = new Map();
+  const unique = [...new Map(objects.map(item => [item.oid, item])).values()];
+  const chunks = [];
+  let chunk = [];
+  let bytes = 0;
+  for (const item of unique) {
+    const cost = item.size + 128;
+    if (chunk.length && bytes + cost > MAX_GIT_OUTPUT) { chunks.push(chunk); chunk = []; bytes = 0; }
+    chunk.push(item);
+    bytes += cost;
+  }
+  if (chunk.length) chunks.push(chunk);
+  for (const group of chunks) {
+    let output;
+    try {
+      output = execFileSync('git', ['-c', `safe.directory=${root}`, 'cat-file', '--batch'], {
+        cwd: root, input: group.map(({ oid }) => `${oid}\n`).join(''), maxBuffer: MAX_GIT_OUTPUT,
+      });
+    } catch (error) { throw new BatchExecutionError(error.message, { cause: error }); }
+    let offset = 0;
+    for (const { oid } of group) {
+      const eol = output.indexOf(0x0a, offset);
+      protocol(eol >= 0, 'Truncated Git batch response');
+      const header = output.toString('latin1', offset, eol);
+      offset = eol + 1;
+      if (header === `${oid} missing` || header === `${oid} ambiguous`) { results.set(oid, null); continue; }
+      const match = /^([0-9a-f]{40}) ([a-z]+) (0|[1-9][0-9]*)$/u.exec(header);
+      protocol(match && match[1] === oid && match[2] === 'blob', 'Malformed Git batch response');
+      const length = Number(match[3]);
+      protocol(offset + length < output.length && output[offset + length] === 0x0a, 'Truncated Git batch response');
+      results.set(oid, output.subarray(offset, offset + length));
+      offset += length + 1;
+    }
+    protocol(offset === output.length, 'Unexpected Git batch response');
+  }
+  return results;
+}
+
+/**
+ * Read the immutable Git objects shared by every task proof of one root and SHA:
+ * the tree, the root manifest and the Workspace manifests. The result is not
+ * cached across processes and never reads the worktree.
+ */
+export function readImmutableTaskSource({ root, sha }) {
   assert.match(sha ?? '', /^[a-f0-9]{40}$/u, 'Invalid task proof source SHA');
-  assert.ok(runtime && typeof runtime === 'object', 'Task proof runtime is required');
   const tree = treeEntries(root, sha);
-  const manifest = tree.find(({ file }) => file === 'package.json');
+  const manifestByPath = new Map(tree.map(entry => [entry.file, entry]));
+  const manifest = manifestByPath.get('package.json');
   assert.ok(manifest?.mode === '100644' || manifest?.mode === '100755', 'Task proof requires a regular root package.json');
-  const { packageManager } = JSON.parse(readGit(root, 'cat-file', 'blob', manifest.oid));
-  const entries = rows => rows.map(({ mode, file, oid }) => [mode, file, oid]);
-  // Resolve manifests from the requested immutable tree, not the worktree.
-  // Unknown graphs retain the conservative whole-source closure.
-  let graph;
+  const rootText = readBlobBatch(root, [manifest]).get(manifest.oid);
+  assert.ok(rootText, `Missing root manifest object ${manifest.oid}`);
+  const { packageManager } = JSON.parse(rootText.toString('utf8'));
+  // Unknown Workspace graphs retain the conservative whole-source closure.
+  let graphManifests;
   try {
-    const manifestByPath = new Map(tree.map(entry => [entry.file, entry]));
-    graph = createWorkspaceGraph(new Map(WORKSPACES.map(workspace => {
+    const entries = WORKSPACES.map(workspace => {
       const entry = manifestByPath.get(workspace.path + '/package.json');
       assert.ok(entry?.mode === '100644' || entry?.mode === '100755');
-      return [workspace.id, JSON.parse(readGit(root, 'cat-file', 'blob', entry.oid))];
+      return { workspace, entry };
+    });
+    const blobs = readBlobBatch(root, entries.map(({ entry }) => entry));
+    graphManifests = new Map(entries.map(({ workspace, entry }) => {
+      const text = blobs.get(entry.oid);
+      assert.ok(text);
+      return [workspace.path, text.toString('utf8')];
+    }));
+    for (const text of graphManifests.values()) JSON.parse(text);
+  } catch (error) {
+    if (error instanceof BatchProtocolError) throw error;
+    graphManifests = undefined;
+  }
+  const readonlyTree = Object.freeze(tree.map(entry => Object.freeze(entry)));
+  return Object.freeze({ root, sha, tree: readonlyTree, packageManager,
+    workspaceManifestText: path => graphManifests?.get(path) });
+}
+
+/** Capture the immutable inputs shared by all task proofs for one source and runner. */
+export function captureTaskInputSource({ root, sha, runtime, source = readImmutableTaskSource({ root, sha }) }) {
+  assert.match(sha ?? '', /^[a-f0-9]{40}$/u, 'Invalid task proof source SHA');
+  assert.ok(runtime && typeof runtime === 'object', 'Task proof runtime is required');
+  assert.ok(source.root === root && source.sha === sha, 'Task input source belongs to another root or SHA');
+  const { tree, packageManager } = source;
+  const entries = rows => rows.map(({ mode, file, oid }) => [mode, file, oid]);
+  let graph;
+  try {
+    graph = createWorkspaceGraph(new Map(WORKSPACES.map(workspace => {
+      const text = source.workspaceManifestText(workspace.path);
+      assert.ok(text !== undefined);
+      return [workspace.id, JSON.parse(text)];
     })));
   } catch { graph = undefined; }
   const toolchain = sha256({ nodeVersion: runtime.nodeVersion, platform: runtime.platform, arch: runtime.arch,
@@ -324,7 +405,7 @@ export function captureTaskInputSource({ root, sha, runtime }) {
 }
 
 /** Only read-only validation can omit execution. Generated/build outputs stay local to main. */
-export function isReadOnlyMergedTask(root, sha, task) {
+export function isReadOnlyMergedTask(root, sha, task, source) {
   if (task === 'test-types-modules') return true;
   if (!task.startsWith('typecheck-')) return false;
   const target = TYPECHECK_TARGETS.find(item => `typecheck-${item.id}` === task);
@@ -332,7 +413,8 @@ export function isReadOnlyMergedTask(root, sha, task) {
   return target.workspaces.every(id => {
     const workspace = WORKSPACES.find(item => item.id === id);
     if (!workspace) return false;
-    const manifest = JSON.parse(readGit(root, 'show', sha + ':' + workspace.path + '/package.json'));
+    const text = source?.root === root && source.sha === sha ? source.workspaceManifestText(workspace.path) : undefined;
+    const manifest = JSON.parse(text ?? readGit(root, 'show', sha + ':' + workspace.path + '/package.json'));
     const scripts = manifest.scripts ?? {};
     // Admit the existing plain no-emit TypeScript commands, not arbitrary shell
     // programs, lifecycle hooks, generators or build fallbacks.
