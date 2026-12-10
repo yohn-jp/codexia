@@ -10,10 +10,10 @@ import { PLAYWRIGHT_IMAGE_DIGESTS } from '../browser/image-digests.mjs';
 import { createVerificationPlan } from '../impact/plan.mjs';
 import {
   captureTaskInputSource,
-  readImmutableTaskSource,
   isNonExecutableDocumentation,
   isRequirementsTraceInput,
   isTaskInputDocument,
+  readImmutableTaskSource,
   taskInvocation,
   taskWorkflowJob,
   UX_PROJECTION_DOCUMENTS,
@@ -593,14 +593,22 @@ test('a shared immutable Git source yields the same closures and rejects another
   const sha = await git(root, 'rev-parse', 'HEAD');
   const source = readImmutableTaskSource({ root, sha });
   for (const task of ['unit-core', 'unit-app', 'requirements-trace']) {
-    assert.deepEqual(captureTaskInputSource({ root, sha, runtime, source })(task), captureTaskInputSource({ root, sha, runtime })(task), task);
+    assert.deepEqual(
+      captureTaskInputSource({ root, sha, runtime, source })(task),
+      captureTaskInputSource({ root, sha, runtime })(task),
+      task,
+    );
   }
   const other = { ...runtime, nodeVersion: 'v0.0.0', arch: 'other' };
-  assert.notEqual(captureTaskInputSource({ root, sha, runtime: other, source })('unit-core').toolchain,
-    captureTaskInputSource({ root, sha, runtime, source })('unit-core').toolchain);
+  assert.notEqual(
+    captureTaskInputSource({ root, sha, runtime: other, source })('unit-core').toolchain,
+    captureTaskInputSource({ root, sha, runtime, source })('unit-core').toolchain,
+  );
   const second = await git(root, 'commit-tree', 'HEAD^{tree}', '-m', 'second');
-  rejectsWithReason(() => captureTaskInputSource({ root, sha: second, runtime, source }),
-    'Task input source belongs to another root or SHA');
+  rejectsWithReason(
+    () => captureTaskInputSource({ root, sha: second, runtime, source }),
+    'Task input source belongs to another root or SHA',
+  );
   assert.ok(Object.isFrozen(source) && Object.isFrozen(source.tree));
 });
 
@@ -614,7 +622,11 @@ test('missing or invalid Workspace manifests keep the conservative closure while
     return git(root, 'commit-tree', await git(root, 'write-tree', '--missing-ok'), '-m', 'x');
   };
   const missingObject = await commitWith('100644', '1'.repeat(40), 'app/package.json', '--info-only');
-  const invalidJson = await commitWith('100644', execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: root, input: '{', encoding: 'utf8' }).trim(), 'app/package.json');
+  const invalidJson = await commitWith(
+    '100644',
+    execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: root, input: '{', encoding: 'utf8' }).trim(),
+    'app/package.json',
+  );
   for (const broken of [missingObject, invalidJson]) {
     // The fixture has an incomplete Workspace set, so the closure is already conservative; an unreadable
     // manifest must not turn that fallback into a failure.
@@ -636,9 +648,15 @@ test('a corrupt Git batch response fails closed instead of falling back', async 
     wrongHeader: "sed 's/ blob / tree /'",
   };
   const original = process.env.PATH;
-  t.after(() => { process.env.PATH = original; });
+  t.after(() => {
+    process.env.PATH = original;
+  });
   for (const [name, filter] of Object.entries(corrupt)) {
-    await writeFile(path.join(shim, 'git'), `#!/bin/sh\ncase " $* " in *" --batch "*) ${realGit} "$@" | { ${filter}; } ;; *) exec ${realGit} "$@" ;; esac\n`, { mode: 0o755 });
+    await writeFile(
+      path.join(shim, 'git'),
+      `#!/bin/sh\ncase " $* " in *" --batch "*) ${realGit} "$@" | { ${filter}; } ;; *) exec ${realGit} "$@" ;; esac\n`,
+      { mode: 0o755 },
+    );
     process.env.PATH = `${shim}:${original}`;
     assert.throws(() => captureTaskInputSource({ root, sha, runtime }), /Git batch response/u, name);
   }
