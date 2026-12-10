@@ -262,7 +262,7 @@ function treeEntries(root, sha) {
     const [mode, type, oid, size] = record.slice(0, tab).split(/ +/u);
     const file = record.slice(tab + 1);
     assert.equal(type, 'blob', `Unsupported task input object type for ${file}`);
-    return { mode, oid, file, size: Number(size) };
+    return { mode, oid, file, size: Number.isFinite(Number(size)) ? Number(size) : 0 };
   });
 }
 
