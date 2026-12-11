@@ -2130,8 +2130,7 @@ test('Knowledge merge preview and apply share one related set and reject a relat
   const current = await preview();
   const result = await apply(current.previewDigest, current.projectVersion);
   assert.equal(result.source.status, 'retired');
-  const movedSql =
-    "SELECT count(*)::int AS n FROM assertion WHERE project_id = $1 AND proposition->>'nodeId' = $2";
+  const movedSql = "SELECT count(*)::int AS n FROM assertion WHERE project_id = $1 AND proposition->>'nodeId' = $2";
   const moved = await directPool.query(movedSql, [project.id, targetId]);
   assert.equal(moved.rows[0].n, 2);
 });
