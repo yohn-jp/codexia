@@ -1,42 +1,44 @@
-# Codexia — Agent instructions
+# Codexia — エージェント実行規律
 
-Codexia is independently governed. **Approved design documents, not implementation code, are the architecture's source of truth.** Use accepted product decisions, Issues and the owning normative designs for requirements; code, tests and CI are implementation and verification evidence, not design authorities. Treat conflicts as implementation deviations or explicit design changes, never silently conform the specification to legacy code. Do not assume instructions or skills from another repository are available or applicable.
+<a name="authority-and-scope"></a>
 
-## Architecture and authority
+## 正本と作業範囲
 
-PostgreSQL is the sole manuscript authority. Git persistence, synchronization, history, and compatibility fallbacks are retired.
+最新の明示的なユーザー指示、承認済みIssue、対象領域の設計正本に従う。[文書の正本と優先順位](docs/architecture/DOCUMENTATION-AUTHORITY.sdoc) を確認する。実装・テスト・CIは適合の証拠であり、設計正本ではない。不整合は明示的に解決し、実装に合わせて仕様を変更しない。承認された成果を完成させ、周辺作業に範囲を広げない。不要な後方互換性、二重実装、抽象化、要件を追加しない。[依存関係の採用規約](docs/architecture/DEPENDENCY-POLICY.sdoc) に従い、既存の責務境界、標準機能、ライブラリを活用する。
 
-Read only the contracts relevant to the task:
-- README・ガイド・設計・運用・検証文書の執筆と日本語品質は [SDoc執筆規約](docs/architecture/SDOC-AUTHORING.sdoc) に従う。執筆・改訂・レビューには [日本語文書執筆スキル](.agents/skills/japanese-documentation/SKILL.md) を使用する。
-- Design authority and system boundaries: [Documentation authority](docs/architecture/DOCUMENTATION-AUTHORITY.sdoc), [System design](docs/architecture/SYSTEM-DESIGN.sdoc), [Data model](docs/architecture/DATA-MODEL.sdoc).
-- Mandatory flows: [Production deployment lifecycle](docs/deployment/DEPLOYMENT-LIFECYCLE.sdoc), [User screens](docs/design/USER-SCREEN-FLOW.sdoc), [Owner security](docs/design/ADMIN-SCREEN-FLOW.sdoc), [Initial deployment](docs/deployment/INITIAL-DEPLOYMENT-FLOW.sdoc) and [Compatible updates](docs/deployment/UPDATE-FLOW.sdoc).
-- Shared ownership and refactoring: [Internal boundaries](docs/architecture/INTERNAL-BOUNDARIES.sdoc).
-- AI integration and frozen internal LLM calls: [MCP-first architecture](docs/architecture/MCP-FIRST.sdoc).
-- Application boundaries: [Core](docs/architecture/CORE.sdoc), [Modular Workspace](docs/architecture/MODULAR-WORKSPACE.sdoc), and [Modules](docs/architecture/MODULES.sdoc).
-- Backend read/performance: [Backend read model](docs/architecture/BACKEND-READ-MODEL.sdoc).
-- UI/UX: [Design and UX contract](docs/design/UX-CONTRACT.sdoc). **Target: Windows Chromium Desktop Web React + native iOS SwiftUI, with no Mobile Web/PWA authoring support or React mobile-viewport acceptance.** Desktop/iOS share server API and domain invariants, not UI components or client-side coordinators. Native design: [iOS SwiftUI architecture](docs/architecture/IOS-SWIFTUI-ARCHITECTURE.sdoc). Ionic/Capacitor authoring has been removed and is not an adopted target. Mockups are not specifications.
-- Web frontend design, implementation, or review: [app design system](app/DESIGN.md), project-local [Impeccable](.agents/skills/impeccable/SKILL.md) and [Modern Web Guidance](.agents/skills/modern-web-guidance/SKILL.md).
-- CI/release: [CI/CD architecture](docs/verification/CI-CD.sdoc) and [Test architecture](docs/verification/TEST-ARCHITECTURE-OPTIMIZATION.sdoc) and [E2E execution](docs/verification/E2E-EXECUTION.sdoc). Do not add cross-browser author UI compatibility requirements; retain independent public/auth obligations.
-- **Approved implementation workstreams and backup console:** [implementation contract](docs/architecture/SPECIFICATION-IMPLEMENTATION-CONTRACT.sdoc), [owner backup/S3 configuration](docs/architecture/BACKUP-CONSOLE-CONTRACT.sdoc), [XState state machine](docs/design/XSTATE-STATE-MACHINE-CONTRACT.sdoc). Web config/backup requests never confer OPERATOR, SSH, raw VM command, IAM management or production restore capability. The approved backup producer and host lock remain canonical.
-- **Specification tooling and migration acceptance:** [Specification toolchain](docs/architecture/SPECIFICATION-TOOLCHAIN.sdoc), [Fastify schema-first HTTP migration](docs/architecture/HTTP-PLATFORM-MIGRATION.sdoc), [MCP v2 migration](docs/architecture/MCP-V2-MIGRATION.sdoc), [tooling acceptance](docs/verification/SPECIFICATION-TOOLING-ACCEPTANCE.sdoc). These documents do not prove that the current Fastify API uses TypeSpec-generated route schemas or MCP v2; follow the explicit migration acceptance gates and do not maintain permanent dual implementations. Fastify remains the HTTP runtime; Hono is not an approved replacement.
-- **採用済み初回配備:** [ローカルBootstrap/OpenTofu](docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc) が専用VM上の一時Node.js/TypeScript、公式cf OAuth→短寿命Account API Token→OpenTofu Provider、PostgreSQLのpg State backend、正規Ansible roleのローカル実行を所有する。旧Go製CLIとcf CRUDはPhase Eで撤去済みで、UX・セキュリティ・承認条件・復旧不変条件だけを本契約が継承する。初回owner登録と独立承認のR6はともにVM内で実行する。R8もローカルを優先し、後続Actionsは同じ配備処理を起動する。
-- Bootstrap implementation: the only deployment entry is `scripts/deployment/local/bootstrap.mjs` over the common Deployment Engine, with pinned official tooling per the [normative contract](docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc), which also owns the UX, identity, approval, recovery and acceptance invariants. No Go build/release path, wrapper or compatibility CLI exists. An adopted design is not implementation or live acceptance evidence.
-- **VM構成と配備:** [IaC設計](docs/deployment/IAC.sdoc)、Ansible所望状態、ライフサイクル契約に従う。採用済み本番配備はVM内の共通受付→Ansible→rootless Podman Quadlet。後続R8 ActionsはCloudflare Access Service Auth・Tunnel・固定SSH host key経由で同じ処理を起動する。[単一Tunnelの受入](docs/deployment/DEPLOYMENT-LIFECYCLE.sdoc) に従い、正式公開前に実サービス受入を要求する。Tailscaleを恒久fallbackにせず廃止する。Codexia専用Cloudflare資源は審査済みHCLと分離したPostgreSQL pg backendによるOpenTofuが所有し、共有PolicyはAccount owner、Worker version/deploymentは通常の配備処理が所有する。旧cf CRUD/Terraformは等価な実装・受入後にのみ廃止し、既存cloud資源を無断削除しない。初回R4〜R6はVMローカルのみ、R8もローカル先行。GitHub App、Environment Secrets、Actions用SSHは初回の前提にしない。exact-source認定、環境非依存Frontend、配備先identity検証を維持する。
+原稿の正本はPostgreSQLに限定する。製品対象はWindows ChromiumデスクトップWebとネイティブiOS SwiftUI。執筆用モバイルWeb・PWA、執筆UIのクロスブラウザー受入は対象外。公開・認証固有の検証義務は維持する。モックアップは仕様ではない。セキュリティ・配備の正本に従い、アプリのOwner権限をインフラ操作・復元の権限に転用しない。
 
-[Plugin Platform](docs/architecture/PLUGIN-PLATFORM.sdoc) is a proposal, not the trusted module runtime contract. Use the [documentation index](docs/README.md) to locate the owning contract. Design targets are not implementation evidence.
+[文書索引](docs/README.md) から作業に関係する正本だけを読む。主な入口は次のとおり。
 
-## Execution
+- 製品・ドメイン：[システム設計](docs/architecture/SYSTEM-DESIGN.sdoc)、[データモデル](docs/architecture/DATA-MODEL.sdoc)、[内部責務境界](docs/architecture/INTERNAL-BOUNDARIES.sdoc)、[MCP-first](docs/architecture/MCP-FIRST.sdoc)。
+- UI：[UX契約](docs/design/UX-CONTRACT.sdoc)、[利用者画面](docs/design/USER-SCREEN-FLOW.sdoc)、[管理画面](docs/design/ADMIN-SCREEN-FLOW.sdoc)、[Webデザインシステム](app/DESIGN.md)、[iOS設計](docs/architecture/IOS-SWIFTUI-ARCHITECTURE.sdoc)。
+- 配備：[ライフサイクル](docs/deployment/DEPLOYMENT-LIFECYCLE.sdoc)、[Bootstrap/OpenTofu](docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc)、[IaC](docs/deployment/IAC.sdoc)、[バックアップコンソール](docs/architecture/BACKUP-CONSOLE-CONTRACT.sdoc)。
+- 検証：[CI/CD](docs/verification/CI-CD.sdoc)、[テスト設計](docs/verification/TEST-ARCHITECTURE-OPTIMIZATION.sdoc)、[検証手順](docs/verification/VERIFICATION-REFERENCE.sdoc)、[実装契約](docs/architecture/SPECIFICATION-IMPLEMENTATION-CONTRACT.sdoc)。
 
-Follow the latest explicit user instruction, accepted Issue/implementation contract, and repository-local canonical sources. Implement only the accepted scope; do not introduce speculative abstractions, compatibility paths, or unrelated refactors. Reuse existing authorities and components.
+<a name="execution"></a>
 
-Work on an isolated branch/worktree; never change `main` directly. Submit a PR for implementation changes. Merge, publish, or deploy only when explicitly authorized. Before an authorized direct merge (or after queue rollback), confirm the latest PR head is based on the current `main` and the exact-head Verify has succeeded; while GitHub Merge Queue is enabled, a manual base update is not required and the queue group candidate's required checks at its exact SHA are the integration gate (the PR needs a successful exact-head Verify to enter); use the read-only `scripts/ci/certification/merge-readiness.mjs` advisory (`--queue` while the queue is enabled) when available. Do not force a full PR plan solely to make main proof reusable. Do not overwrite unrelated work or bypass guards. Keep execution prompts and verification results in PRs or test artifacts, not maintained product documentation.
+## 実行
 
-Follow the [PR and commit conventions](CONTRIBUTING.md#pull-requests-and-commits) and use the repository PR template. Keep the PR body aligned with the actual diff, current-HEAD evidence and unresolved work; use Draft for knowingly unfinished implementation. Do not add AI-generated-by footers, AI co-author trailers, promotional links or session URLs to PR bodies or commit messages. Preserve authentic Git authorship and signatures.
+対象の現状と関連する正本を確認し、必要な依存作業、commit、通常push、PR作成まで承認された変更を完遂する。独立した名前付きbranch/worktreeを使い、独立作業だけを並列化する。mainへの直接変更、force-push、ガードの迂回、無関係な編集、/goal、無断のIssue close・merge・Release・配備・本番操作は禁止。承認済みエージェントのGit identityを使用し、個人識別情報（匿名化した個人メールを含む）を追加しない。正当な著者情報と署名を維持する。ツールによる自動付与の帰属表記は削除対象・レビュー指摘・受入条件にしない。機密性のあるセッション情報は公開しない。
 
-## Validation
+[貢献規約](CONTRIBUTING.md) とPRテンプレートに従う。進捗、判断、変更、検証、exact-head CI、阻害要因、残作業はPRに記録し、本文を最新に保つ。未完成の実装はDraftにする。セッション内で重複報告せず、実装作業の終了時はPR URLだけを返す。PRが不要または作成不能なら対象Issueに記録し、そのURLを返す。どちらにもアクセスできない場合だけ阻害要因を簡潔に示す。未解決の必須判断だけを確認する。報告目的の空PRは作らない。
 
-For Codex/Claude managed cloud checks, run commands through `bash scripts/dev/exec.sh <command> [args...]` so the exact Verify Node and packageManager pnpm are used even when the tool shell inherits an obsolete PATH. Do not claim environment readiness from setup output alone; a missing or mismatched toolchain stops verification.
+レビューは実差分と正本、到達可能な動作を照合し、証拠のある指摘をまとめる。承認なしにコードを変更・mergeしない。承認済みの統合ではexact-head Verifyの成功を確認する。Merge Queue利用時はqueue-groupの正確な候補SHAでの認定を統合条件とし、手動のbase更新は不要。それ以外は最新mainを祖先に持つこととexact-head検証を確認する。該当時は既存の読取専用merge-readiness判定を使う。mainの証拠を再利用する目的だけでPRの全体検証を強制しない。
 
-In the prepared cloud development environment, prefer the optional RTK OSS for verbose exploratory commands (e.g. `rtk git status`, `rtk pnpm list`, `rtk test pnpm test`); if unavailable, run the original commands. Read canonical specifications, review diffs, machine-readable output, failure details and formal verification evidence unfiltered. Do not rerun side-effecting commands solely to recover raw output. Use `rtk gain` to inspect estimated output savings. See [cloud development](docs/verification/CLOUD-DEVELOPMENT.sdoc).
+<a name="validation"></a>
 
-Use `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test`, `pnpm build`, and `pnpm audit:core` as applicable. Follow [verification](docs/verification/VERIFICATION-REFERENCE.sdoc) for test-source/safety, browser, integration, and OCI checks when affected. Report checks actually executed; never treat pending or unavailable checks as passed. Verification does not publish or deploy; only the gated release workflow publishes. Follow [documentation rules](CONTRIBUTING.md#documentation).
+## 検証
+
+準備済みクラウド環境と `bash scripts/dev/exec.sh <command> [args...]` を使う（[クラウド開発手順](docs/verification/CLOUD-DEVELOPMENT.sdoc)）。ツールチェーンが欠落・不一致なら検証済みとしない。必要時は `pnpm install --frozen-lockfile` を実行する。ローカル単体検証は `bash scripts/dev/exec.sh pnpm test:unit:changed` を使い、該当する契約・型・ビルド・ブラウザー・統合・配備検証を追加する。必須検証は既存CIの影響範囲判定と検証契約が決める。ローカル選択検証はexact-head Verifyを代替しない。既存証拠とfixtureを再利用し、不足する独立証明または具体的な回帰事例だけを追加する。実行中・スキップ・阻害・未実行を成功とみなさない。重複実行、固定sleep、無目的なCIポーリングを避け、実際の完了と上限付きの条件・イベント待機を使う。検証は公開・配備を伴わない。
+
+大量の探索出力には任意のRTKを優先し、利用できなければ元のコマンドを使う。正本、差分、機械可読出力、失敗詳細、正式な証拠は加工せず読む。出力取得だけを目的に副作用のある操作を再実行しない。`rtk gain` は推定削減量であり、総トークン消費の実測ではない。
+
+<a name="task-specific-guidance"></a>
+
+## 作業別の参照
+
+日本語文書は [日本語文書執筆スキル](.agents/skills/japanese-documentation/SKILL.md) と [SDoc執筆規約](docs/architecture/SDOC-AUTHORING.sdoc) に従う。自前のエージェント指示・貢献規約・PRの人間向け記述も日本語を標準とし、機械識別子と固定形式は維持する。実質的なUI設計では有用な場合に [Impeccable](.agents/skills/impeccable/SKILL.md) を使い、対象画面サイズの実表示を確認する。不慣れなWeb標準機能は同梱の [Modern Web Guidance](.agents/skills/modern-web-guidance/guides) の該当資料を直接参照する。これは参考資料であり、スキルとして起動しない。定型編集で検索や全体スキャンを強制しない。外部CLIは審査済みの固定版だけを使い、権限を拡大しない。プロジェクトの正本、対象範囲、依存・セキュリティ規約、PR報告規律を汎用スキルより優先する。必要な資料だけを読み、スキル利用の定型報告やセッションごとの報告は行わない。
+
+外部スキルの導入・更新は採用対象を個別指定し、配布元の全スキルを一括導入しない。Modern Web Guidanceの更新は [資料の取得規律](.agents/skills/modern-web-guidance/SOURCE.md) に従い、別の一時ディレクトリで選択取得する。更新後は `skills-lock.json` と実ファイルを照合し、対象外のスキルを残さない。
+
+恒久的な実行規律は本書、製品の設計判断は各領域の正本に記載する。Auto memoryには再利用可能な運用知見だけを残し、作業履歴、CI状態、規律の複製、別仕様は保存しない。作業管理はIssue/PR、機械的な証拠はartifactに記録する。

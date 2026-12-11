@@ -33,7 +33,8 @@ const lock = "SELECT pg_advisory_lock(hashtext('codexia.persistence.schema'))";
 const unlock = "SELECT pg_advisory_unlock(hashtext('codexia.persistence.schema'))";
 const run = promisify(execFile);
 const boundPrefix = 'codexia-schema:';
-// Only creation of ordinary relational objects is ever approvable. An alter or a drop needs a new design decision.
+// Only creation of ordinary relational objects, and the non-destructive addition of a column to a declared table, is
+// ever approvable. A drop, a rewrite of an existing object or any other alter needs a new design decision.
 const approvableTypes: ReadonlySet<string> = new Set(['table', 'table.index', 'table.constraint', 'table.trigger', 'function']);
 const backupRoles = `DO $$
 BEGIN
@@ -359,10 +360,31 @@ function stepsOf(plans: readonly SchemaStepPlan[]): Step[] {
   return plans.flatMap(plan => plan.steps);
 }
 
-/** A conservative allow-list: creation only, of known relational object types. Never an alter or a drop. */
+/**
+ * pgschema plans a declared new column as one `ALTER TABLE ... ADD COLUMN`. It is approvable unless it rewrites the
+ * table (a generated or identity column, or a function or expression default) or carries more than that one statement.
+ * A NOT NULL column without a default needs no check here: PostgreSQL refuses it on a populated table and the plan's
+ * own transaction rolls back.
+ */
+function isAdditiveColumn(step: Step): boolean {
+  const sql = step.sql.trim().replace(/;$/u, '');
+  return (
+    step.type === 'table.column' &&
+    step.operation === 'create' &&
+    /^ALTER TABLE \S+\s+ADD COLUMN /u.test(sql) &&
+    !sql.includes(';') &&
+    !/\b(?:GENERATED|AS IDENTITY)\b/iu.test(sql) &&
+    !/\bDEFAULT\s+(?:[A-Za-z_][\w.]*\s*)?\(/iu.test(sql)
+  );
+}
+
+/** A conservative allow-list: creation of known relational object types and additive columns. Never a drop or other alter. */
 function requireApprovableSteps(steps: readonly Step[], extraTypes: readonly string[] = []): void {
   const unsafe = steps.find(
-    step => !step.wait && (step.operation !== 'create' || !(approvableTypes.has(step.type) || extraTypes.includes(step.type))),
+    step =>
+      !step.wait &&
+      !isAdditiveColumn(step) &&
+      (step.operation !== 'create' || !(approvableTypes.has(step.type) || extraTypes.includes(step.type))),
   );
   if (unsafe)
     throw new Error('pgschema plan contains an operation outside the additive policy: ' + (unsafe.operation + ' ' + unsafe.type).trim());
