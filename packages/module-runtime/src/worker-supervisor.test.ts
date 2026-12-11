@@ -607,3 +607,52 @@ test('an unresponsive cancel replaces only the service generation: other consume
     await supervisor.shutdown();
   }
 });
+
+test('timers and exit of a replaced generation cannot act on the new generation, and concurrent follow-ups share one new process', {
+  timeout: 15_000,
+}, async () => {
+  const grace = 100;
+  const supervisor = new WorkerSupervisor({
+    maxJobDurationMs: 5_000,
+    cancellationGraceMs: grace,
+    maxWorkerServices: 1,
+    maxConcurrentServiceJobs: 4,
+  });
+  const events: WorkerJobLifecycleSnapshot[] = [];
+  supervisor.subscribeJobLifecycle(event => {
+    events.push(event);
+  });
+  const service = await supervisor.createService('story', '0.1.0', workerServiceEntry);
+  const stubbornAbort = new AbortController();
+  const holdAbort = new AbortController();
+  const echoAborts = [new AbortController(), new AbortController()];
+  try {
+    const oldPid = await waitForPid(supervisor);
+    const stubborn = service.request(request('stubborn', {}, { id: 'old-stubborn' }), stubbornAbort.signal);
+    await waitForLifecycle(events, 'old-stubborn', 'running');
+    stubbornAbort.abort();
+    assert.equal((await within(stubborn, 2_000, 'stubborn cancellation')).ok, false);
+    // Two concurrent follow-ups arrive once the old generation is gone.
+    const followers = await Promise.all(
+      echoAborts.map((controller, index) =>
+        within(service.request(request('echo', { index }, { id: `follow-${index}` }), controller.signal), 3_000, `follow-up ${index}`),
+      ),
+    );
+    const pids = followers.map(outcome => (outcome.ok ? (outcome.result.output as { pid: number }).pid : undefined));
+    assert.ok(pids[0] !== undefined && pids[0] === pids[1] && pids[0] !== oldPid, 'concurrent follow-ups must share one new process');
+    assertGone(oldPid);
+
+    // A long job on the new generation must outlive every timer the old generation armed (cancel grace and SIGKILL).
+    const longJob = service.request(request('hold', {}, { id: 'new-hold' }), holdAbort.signal);
+    await waitForLifecycle(events, 'new-hold', 'running');
+    await new Promise(resolve => setTimeout(resolve, grace * 4));
+    assert.deepEqual(supervisor.activeWorkerPids, [pids[0]]);
+    assert.equal(supervisor.activeJobCount, 1);
+    holdAbort.abort();
+    const held = await within(longJob, 2_000, 'new generation cancellation');
+    assert.equal(held.ok, false);
+    if (!held.ok) assert.equal(held.error.code, 'job_cancelled');
+  } finally {
+    await supervisor.shutdown();
+  }
+});
