@@ -467,6 +467,39 @@ describe('PostgreSQL job history', () => {
     }
   });
 
+  it('commits a running job’s result from the same store while its cold admission is still measuring dense rows', async () => {
+    const dense = (index: number): string => `[${Array.from({ length: 750_000 }, (_, n) => `${1 + ((n + index) % 9)}e-7`).join(',')}]`;
+    for (let index = 1; index <= 4; index += 1) {
+      await insertJob({
+        id: `dense-${index}`,
+        finishedAt: new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString(),
+        rawResult: dense(index),
+      });
+    }
+    await insertJob({ id: 'racer', finishedAt: null, result: null });
+    const production = createRuntimePostgresPool(url);
+    try {
+      // One store, as the server shares one: no size is known yet, so the admission measures the four rows (seconds).
+      const store = new JobHistoryStore(production);
+      let admitted = false;
+      const admission = store.beginDomainJob({ id: 'admitted-1', type: 'speaker-eval', projectId: SNAPSHOT_PROJECT }).then(event => {
+        admitted = true;
+        return event;
+      });
+      await new Promise(resolve => setTimeout(resolve, 1_000));
+      assert.equal(admitted, false, 'the admission is still measuring');
+      const started = Date.now();
+      assert.equal((await store.finishDomainJob('racer', success({ ok: true }))).type, 'job-status');
+      assert.ok(Date.now() - started < 2_000, `finish waited ${Date.now() - started} ms`);
+      assert.equal(admitted, false, 'the result committed while the admission was still measuring');
+      assert.equal((await admission).type, 'job-status');
+      assert.equal((await store.getJob('racer'))?.status, 'done');
+      assert.equal((await store.getJob('admitted-1'))?.status, 'queued');
+    } finally {
+      await production.end();
+    }
+  });
+
   it('keeps notifications under an independent 200 item and 4 MiB budget, evicting the oldest first', async () => {
     const at = (second: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, second)).toISOString();
     const item = (index: number, body: string) =>
