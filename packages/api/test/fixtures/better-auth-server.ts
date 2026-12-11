@@ -68,7 +68,7 @@ export interface BetterAuthFixture {
   expireOwnerFreshProof(): Promise<void>;
   issueOwnerAccessToken(): Promise<string>;
   issueOwnerOAuthTokens(): Promise<{ accessToken: string; refreshToken: string }>;
-  prepareOwnerAuthorizationCode(): Promise<() => Promise<Response>>;
+  prepareOwnerAuthorizationCode(scopes?: string): Promise<() => Promise<Response>>;
   issueIosOAuthTokens(): Promise<{ accessToken: string; refreshToken: string }>;
   createFreshOwnerSession(): Promise<string>;
   ageOwnerSession(): Promise<void>;
@@ -748,7 +748,8 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
       },
       issueOwnerAccessToken: async () => (await issueAccessToken(registered.iosClientId, 'jp.yohn.codexia:/oauth2redirect')).accessToken,
       issueOwnerOAuthTokens: async () => issueAccessToken(registered.iosClientId, 'jp.yohn.codexia:/oauth2redirect'),
-      prepareOwnerAuthorizationCode: async () => prepareAuthorizationCode(registered.iosClientId, 'jp.yohn.codexia:/oauth2redirect'),
+      prepareOwnerAuthorizationCode: async scopes =>
+        prepareAuthorizationCode(registered.iosClientId, 'jp.yohn.codexia:/oauth2redirect', scopes),
       issueIosOAuthTokens: async () => issueAccessToken(registered.iosClientId, 'jp.yohn.codexia:/oauth2redirect'),
       async createFreshOwnerSession() {
         productionCookie = await signInFixtureOwner();
