@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
-import type { ActionResult } from '@codexia/contracts';
+import { fileURLToPath } from 'node:url';
+import type { ActionResult, JobRequest } from '@codexia/contracts';
+import { WorkerSupervisor } from '@codexia/module-runtime';
 import { createRuntimePostgresPool, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import { Pool } from 'pg';
 import { JobHistoryError, JobHistoryStore, jobBytesSql } from './job-history-store.js';
@@ -308,27 +310,9 @@ describe('PostgreSQL job history', () => {
       ) +
       1 +
       (row.id === 'q-num' ? storedNumbers.length - 1 : 0);
-    const newJob =
-      Buffer.byteLength(
-        JSON.stringify({
-          kind: 'domain',
-          ownerKey: 'a'.repeat(64),
-          projectKey: 'a'.repeat(64),
-          job: {
-            id: 'n-1',
-            type: 'speaker-eval',
-            status: 'queued',
-            progress: 0,
-            result: null,
-            error: null,
-            createdAt: at(0),
-            updatedAt: at(0),
-            finishedAt: null,
-          },
-        }),
-        'utf8',
-      ) + 1;
-    const fixed = rows.slice(1).reduce((sum, row) => sum + compact(row, row.result), 0) + reservation + newJob + reservation;
+    // An unfinished job is counted at its reservation alone (plus one separator), whatever its current record is.
+    const counted = (row: (typeof rows)[number]) => (row.finishedAt === null ? reservation + 1 : compact(row, row.result));
+    const fixed = rows.slice(1).reduce((sum, row) => sum + counted(row), 0) + reservation + 1;
     const tunerBase = compact(rows[0]!, { pad: '' });
     for (const [overBy, tunerRetained] of [
       [0, true],
@@ -338,10 +322,28 @@ describe('PostgreSQL job history', () => {
       for (const row of rows.slice(1)) await insertJob({ ...row, createdAt: at(0) });
       const pad = limit + overBy - fixed - tunerBase;
       await insertJob({ ...rows[0]!, createdAt: at(0), result: { pad: 'a'.repeat(pad) } });
-      await new JobHistoryStore(pool).beginDomainJob({ id: 'n-1', type: 'speaker-eval', projectId: SNAPSHOT_PROJECT });
+      const store = new JobHistoryStore(pool);
+      await store.beginDomainJob({ id: 'n-1', type: 'speaker-eval', projectId: SNAPSHOT_PROJECT });
       const left = (await pool.query('SELECT id FROM codexia_job_history.job')).rows.map(row => row.id as string);
       assert.equal(left.includes('q-tuner'), tunerRetained, `over by ${overBy} byte(s)`);
       assert.equal(left.length, tunerRetained ? 8 : 7);
+      if (tunerRetained) {
+        // The state fills the limit exactly. Running and progress updates of the admitted jobs cannot raise the counted size.
+        const counted = async () =>
+          Number(
+            (
+              await pool.query(
+                `SELECT sum(CASE WHEN j.finished_at IS NULL THEN ${reservation} ELSE ${jobBytesSql('j', true)} END + 1)::bigint AS n
+                 FROM codexia_job_history.job j`,
+              )
+            ).rows[0].n,
+          );
+        assert.equal(await counted(), limit);
+        await store.markDomainJobRunning('n-1');
+        await store.reportDomainJobProgress('n-1', 0.30000000000000004);
+        await store.reportDomainJobProgress('q-run', 0.30000000000000004);
+        assert.equal(await counted(), limit, 'transitions of admitted jobs never raise the counted size');
+      }
     }
   });
 
@@ -433,14 +435,7 @@ describe('PostgreSQL job history', () => {
     // Four results at the 8 MiB JSONB-text bound whose numbers all need exponent notation in JavaScript: the logical size is far
     // smaller, so the JSONB-text upper bound asks for eviction while every record fits. A regular-expression measure of each
     // row costs seconds, so measuring all rows in the admission statement exceeds the 8 s statement budget.
-    const dense = (index: number): string => `[${Array.from({ length: 750_000 }, (_, n) => `${1 + ((n + index) % 9)}e-7`).join(',')}]`;
-    for (let index = 1; index <= 4; index += 1) {
-      await insertJob({
-        id: `dense-${index}`,
-        finishedAt: new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString(),
-        rawResult: dense(index),
-      });
-    }
+    await insertDenseRows(4);
     const production = createRuntimePostgresPool(url);
     try {
       const store = new JobHistoryStore(production);
@@ -467,35 +462,93 @@ describe('PostgreSQL job history', () => {
     }
   });
 
-  it('commits a running job’s result from the same store while its cold admission is still measuring dense rows', async () => {
-    const dense = (index: number): string => `[${Array.from({ length: 750_000 }, (_, n) => `${1 + ((n + index) % 9)}e-7`).join(',')}]`;
-    for (let index = 1; index <= 4; index += 1) {
-      await insertJob({
-        id: `dense-${index}`,
-        finishedAt: new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString(),
-        rawResult: dense(index),
-      });
-    }
+  it('shares one measurement among concurrent cold admissions, commits a result meanwhile, and flush waits for all of them', async () => {
+    await insertDenseRows(3);
     await insertJob({ id: 'racer', finishedAt: null, result: null });
     const production = createRuntimePostgresPool(url);
+    const seen = { measurements: 0, connections: 0 };
+    const database = {
+      connect: async () => {
+        seen.connections += 1;
+        return production.connect();
+      },
+      query: (...args: unknown[]) => {
+        if (typeof args[0] === 'string' && args[0].includes('AS bytes')) seen.measurements += 1;
+        return (production.query as (...rest: unknown[]) => Promise<unknown>).apply(production, args);
+      },
+    } as unknown as ConstructorParameters<typeof JobHistoryStore>[0];
     try {
-      // One store, as the server shares one: no size is known yet, so the admission measures the four rows (seconds).
-      const store = new JobHistoryStore(production);
-      let admitted = false;
-      const admission = store.beginDomainJob({ id: 'admitted-1', type: 'speaker-eval', projectId: SNAPSHOT_PROJECT }).then(event => {
-        admitted = true;
-        return event;
-      });
+      // One store, as the server shares one: no size is known yet, so each admission needs the three dense rows measured (seconds).
+      const store = new JobHistoryStore(database);
+      let admitted = 0;
+      const admissions = ['admitted-1', 'admitted-2'].map(id =>
+        store.beginDomainJob({ id, type: 'speaker-eval', projectId: SNAPSHOT_PROJECT }).then(event => {
+          admitted += 1;
+          return event;
+        }),
+      );
+      for (const admission of admissions) admission.catch(() => undefined);
       await new Promise(resolve => setTimeout(resolve, 1_000));
-      assert.equal(admitted, false, 'the admission is still measuring');
+      assert.equal(admitted, 0, 'the admissions are still measuring');
       const started = Date.now();
       assert.equal((await store.finishDomainJob('racer', success({ ok: true }))).type, 'job-status');
       assert.ok(Date.now() - started < 2_000, `finish waited ${Date.now() - started} ms`);
-      assert.equal(admitted, false, 'the result committed while the admission was still measuring');
-      assert.equal((await admission).type, 'job-status');
+      assert.equal(admitted, 0, 'the result committed while the admissions were still measuring');
+      // flush resolves only once every accepted operation, including the retries outside the serial queue, has finished.
+      await store.flush();
+      assert.equal(admitted, 2);
+      assert.deepEqual(
+        (await Promise.all(admissions)).map(event => event.type),
+        ['job-status', 'job-status'],
+      );
+      assert.equal(seen.measurements, 3, 'each retained row is measured once however many admissions wait for it');
       assert.equal((await store.getJob('racer'))?.status, 'done');
-      assert.equal((await store.getJob('admitted-1'))?.status, 'queued');
+      assert.equal((await store.getJob('admitted-2'))?.status, 'queued');
     } finally {
+      await production.end();
+    }
+  });
+
+  it('keeps a worker history subscription and later jobs through a restart onto dense retained results', async () => {
+    // Five dense results: the cheap upper bound asks for eviction at every admission although all records fit.
+    await insertDenseRows(5);
+    const production = createRuntimePostgresPool(url);
+    const supervisor = new WorkerSupervisor();
+    try {
+      // The server's order: a startup recovery measures the retained records, then the lifecycle listener records worker jobs.
+      const store = new JobHistoryStore(production);
+      await store.recoverInterrupted();
+      const waits: number[] = [];
+      const unsubscribe = supervisor.subscribeJobLifecycle(async event => {
+        const began = Date.now();
+        try {
+          await store.record(event);
+        } finally {
+          waits.push(Date.now() - began);
+        }
+      });
+      const workerEntry = fileURLToPath(new URL('../../module-runtime/src/fixtures/worker.mjs', import.meta.url));
+      // Another project keeps the second job's unread notification from replacing the first one's.
+      const job = (id: string): JobRequest => ({
+        id,
+        module: 'story',
+        task: 'echo',
+        snapshot: { projectId: id === 'worker-1' ? SNAPSHOT_PROJECT : 'project-2', projectVersion: 1 },
+        model: 'test-model',
+        modelVersion: '1.0.0',
+        moduleVersion: '0.1.0',
+        deadline: Date.now() + 10_000,
+        input: { value: 'hello' },
+      });
+      for (const id of ['worker-1', 'worker-2']) assert.equal((await supervisor.run(job(id), workerEntry)).ok, true);
+      await store.flush();
+      for (const id of ['worker-1', 'worker-2']) assert.equal((await store.getJob(id))?.status, 'done', `${id} is retained and finished`);
+      assert.equal((await store.listInbox()).items.length, 2);
+      assert.equal(waits.length, 6, 'every lifecycle event of both jobs reached the store');
+      assert.ok(Math.max(...waits) < 1_500, `the slowest listener call took ${Math.max(...waits)} ms of the 2 s deadline`);
+      unsubscribe();
+    } finally {
+      await supervisor.shutdown();
       await production.end();
     }
   });
@@ -601,6 +654,29 @@ describe('PostgreSQL job history', () => {
       },
     });
     assert.ok(Buffer.byteLength(worker, 'utf8') <= 4096);
+    // An unfinished job is counted at its reservation alone, so its running record with the longest progress must stay below it too.
+    const running = (kind: 'domain' | 'worker', type: number) =>
+      Buffer.byteLength(
+        JSON.stringify({
+          kind,
+          ownerKey: 'a'.repeat(64),
+          projectKey: 'a'.repeat(64),
+          job: {
+            id: 'a'.repeat(128),
+            type: 'a'.repeat(type),
+            status: 'running',
+            progress: 0.30000000000000004,
+            result: null,
+            error: null,
+            createdAt: new Date(0).toISOString(),
+            updatedAt: new Date(0).toISOString(),
+            finishedAt: null,
+          },
+        }),
+        'utf8',
+      );
+    assert.ok(running('domain', 160) <= reservation);
+    assert.ok(running('worker', 160) <= 4096, `worker running ${running('worker', 160)}`);
   });
 
   it('admits exactly the jobs that fit when stores register concurrently, never exceeding capacity or reservations', async () => {
@@ -837,6 +913,17 @@ describe('PostgreSQL job history', () => {
     );
   });
 });
+
+/** `count` finished results at the 8 MiB JSONB-text bound whose numbers all need exponent notation in JavaScript. */
+async function insertDenseRows(count: number): Promise<void> {
+  for (let index = 1; index <= count; index += 1) {
+    await insertJob({
+      id: `dense-${index}`,
+      finishedAt: new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString(),
+      rawResult: `[${Array.from({ length: 750_000 }, (_, n) => `${1 + ((n + index) % 9)}e-7`).join(',')}]`,
+    });
+  }
+}
 
 async function insertJob(input: {
   id: string;
