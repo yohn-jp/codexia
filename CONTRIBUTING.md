@@ -11,7 +11,7 @@ For third-party dependencies, follow the [normative library selection policy](do
 - Keep work repositories, manuscripts, credentials, caches, embeddings and model artifacts out of source control.
 - Use the applicable organization agent governance for agent-assisted changes.
 
-Run `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test`, `pnpm build` and `pnpm audit:core`. Run test-source/safety type checks and the browser, integration or image checks appropriate to the changed paths; see [verification](docs/verification/VERIFICATION-REFERENCE.sdoc). Verification does not publish or deploy. Publication uses the [gated release workflow](docs/verification/OCI-RELEASE.sdoc).
+Install with `pnpm install --frozen-lockfile` when needed. Select local checks by affected contracts; use the existing `pnpm test:unit:changed` for unit feedback and run applicable type, build, audit, browser, integration and deployment checks. Follow [AGENTS.md](AGENTS.md#validation), [CI/CD](docs/verification/CI-CD.sdoc) and [verification](docs/verification/VERIFICATION-REFERENCE.sdoc); local selection never replaces required exact-head CI. Verification does not publish or deploy. Publication uses the [gated release workflow](docs/verification/OCI-RELEASE.sdoc).
 
 ## 共通クラウド開発環境
 
