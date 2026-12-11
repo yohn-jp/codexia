@@ -210,6 +210,22 @@ test('[TEST-OPS-004-001] [TEST-OPS-005-001] backup console requires owner proof,
       await response.text();
     }
   }
+  // The declared 413/415 ApiError responses are emitted by the real plugin for every write operation.
+  for (const [method, leaf, limit] of [
+    ['PUT', '/config/draft', 16_384],
+    ['POST', '/config/probes', 4096],
+    ['POST', '/config/activate', 4096],
+    ['POST', '/config/disable', 4096],
+    ['POST', '/runs', 4096],
+  ] as const) {
+    const headers = { ...writeHeaders, 'idempotency-key': randomUUID(), 'if-match': '"0"' };
+    const unsupported = await fetch(base + leaf, { method, headers: { ...headers, 'content-type': 'text/plain' }, body: '{}' });
+    assert.equal(unsupported.status, 415, `${method} ${leaf} media type`);
+    assert.deepEqual(await unsupported.json(), { error: 'JSON_REQUIRED', code: 'JSON_REQUIRED' });
+    const oversized = await fetch(base + leaf, { method, headers, body: JSON.stringify({ padding: 'x'.repeat(limit + 1) }) });
+    assert.equal(oversized.status, 413, `${method} ${leaf} body limit`);
+    assert.deepEqual(await oversized.json(), { error: 'BACKUP_INPUT_INVALID', code: 'BACKUP_INPUT_INVALID' });
+  }
   assert.equal((await put(draft, '"0"', { ...writeHeaders, origin: 'https://other.example.test' })).status, 403);
   assert.equal((await put(draft, '"0"', { ...writeHeaders, 'x-codexia-csrf': '' })).status, 403);
   assert.equal((await put({ ...draft, endpoint: 'https://169.254.169.254' })).status, 422);
