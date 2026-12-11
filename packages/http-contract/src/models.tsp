@@ -32,6 +32,10 @@ model ApiError {
   ...Record<never>;
 }
 
+alias JsonBodyRejected =
+  { @statusCode _: 413; @body body: ApiError; } |
+  { @statusCode _: 415; @body body: ApiError; };
+
 model Project {
   id: string;
   title: string;

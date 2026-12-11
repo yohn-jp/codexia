@@ -2565,6 +2565,12 @@ describe('Codexia HTTP boundary', () => {
     });
     assert.equal(computeAction.status, 200);
     const computeResult = (await computeAction.json()) as ActionResult;
+    const unknownAction = await send('/api/projects/project-1/actions/nlp.does-not-exist', computeToken, {
+      method: 'POST',
+      body: JSON.stringify({ input: {} }),
+    });
+    assert.equal(unknownAction.status, 404);
+    assert.equal(((await unknownAction.json()) as { code: string }).code, 'ACTION_NOT_FOUND');
     const operation: ChangeOperation = {
       id: 'mcp-scope-proposal',
       generation: 0,
@@ -2943,6 +2949,14 @@ describe('Codexia HTTP boundary', () => {
     });
     assert.equal(authorApproval.status, 204);
     assert.deepEqual(fixture.approvals, [{ proposalId: 'mcp-batch-1', operationIds: [operation.id], authorScope: 'owner' }]);
+    const invalidApproval = await fetch(`${apiServer.base}/api/projects/project-1/approvals`, {
+      method: 'POST',
+      headers: { Authorization: owner.Authorization, 'Content-Type': 'application/json', Origin: apiServer.base },
+      body: JSON.stringify({ operationIds: [operation.id] }),
+    });
+    assert.equal(invalidApproval.status, 400);
+    assert.equal(((await invalidApproval.json()) as { code: string }).code, 'INVALID_APPROVAL');
+    assert.equal(fixture.approvals.length, 1);
   });
 
   it('keeps a strict Core proposal after an owner request is aborted following its durable write', async t => {

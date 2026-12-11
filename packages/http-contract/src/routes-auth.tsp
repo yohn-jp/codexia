@@ -42,7 +42,7 @@ model OAuthConsentRowList is Array<OAuthConsentRow>;
 @extension("x-codexia-principal", "OWNER-SESSION; same-origin request")
 @useAuth(OwnerSessionCookie)
 @route("/api/auth/oauth2/consent-context") @post @operationId("auth_consent_context_post")
-op getOAuthConsentContext(@body body: OAuthConsentContextRequest): OAuthConsentContextBody | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 401; @body body: ApiError; } | { @statusCode _: 403; @body body: ApiError; } | { @statusCode _: 413; @body body: ApiError; } | { @statusCode _: 415; @body body: ApiError; };
+op getOAuthConsentContext(@body body: OAuthConsentContextRequest): OAuthConsentContextBody | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 401; @body body: ApiError; } | { @statusCode _: 403; @body body: ApiError; } | JsonBodyRejected;
 
 @tag("auth-adapter")
 @extension("x-codexia-contract-status", "incomplete")
