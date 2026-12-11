@@ -632,6 +632,17 @@ export interface PersistenceReader {
   listAllKnowledgeNodes(projectId: ProjectId, limit?: number): Promise<readonly KnowledgeNode[]>;
   /** Export-only project assertion inventory, including unlinked assertions. */
   listAssertions(projectId: ProjectId, limit?: number): Promise<readonly Assertion[]>;
+  /**
+   * Knowledge merge candidate read: Assertions whose proposition or narrativeTime holds the node id at any depth
+   * (including array elements) or whose perspective equals it, in id order after `afterId`. Callers re-check each row
+   * with their own reference rule and treat a full page as incomplete.
+   */
+  listAssertionsReferencingNode(
+    projectId: ProjectId,
+    nodeId: KnowledgeNodeId,
+    limit: number,
+    afterId?: string,
+  ): Promise<readonly Assertion[]>;
   listKnowledgeAliases(projectId: ProjectId, nodeId: KnowledgeNodeId, limit?: number): Promise<readonly KnowledgeAlias[]>;
   listKnowledgeRelations(projectId: ProjectId, nodeId: KnowledgeNodeId, limit?: number): Promise<readonly KnowledgeRelation[]>;
   /** Bounded set read for the immutable Knowledge/Evidence snapshot projection. */

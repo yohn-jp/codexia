@@ -1054,6 +1054,28 @@ class PostgresTransaction implements PersistenceTransaction {
     return result.rows.map(mapAssertion);
   }
 
+  async listAssertionsReferencingNode(
+    projectId: ProjectId,
+    nodeId: KnowledgeNodeId,
+    limit: number,
+    afterId?: string,
+  ): Promise<readonly Assertion[]> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 1001)
+      throw validationError('Assertion reference page size must be between 1 and 1001');
+    // Exact value match at any depth (array elements included; object keys excluded). Callers still re-check each row.
+    const result = await this.query(
+      `SELECT * FROM assertion
+       WHERE project_id = $1
+         AND ($4::uuid IS NULL OR id > $4::uuid)
+         AND (perspective = $2::text
+           OR jsonb_path_exists(proposition, 'strict $.** ? (@ == $node)', jsonb_build_object('node', $2::text))
+           OR jsonb_path_exists(narrative_time, 'strict $.** ? (@ == $node)', jsonb_build_object('node', $2::text)))
+       ORDER BY id LIMIT $3`,
+      [projectId, nodeId, limit, afterId ?? null],
+    );
+    return result.rows.map(mapAssertion);
+  }
+
   async listKnowledgeAliases(projectId: ProjectId, nodeId: KnowledgeNodeId, limit = 500): Promise<readonly KnowledgeAlias[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 1000)
       throw validationError('Knowledge alias page size must be between 1 and 1000');

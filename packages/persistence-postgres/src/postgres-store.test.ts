@@ -19,6 +19,7 @@ import {
   type SaveDocumentCommand,
 } from '@codexia/persistence-contracts';
 import { Pool } from 'pg';
+import { planKnowledgeMerge } from './knowledge-merge.js';
 import {
   createHostDatabasePool,
   createPostgresPersistence,
@@ -2029,4 +2030,52 @@ test('finite wait budgets: lock, pool saturation, idle transaction, statement an
   const replay = await bounded.transaction(transaction => transaction.createDocument(newDocument(first.id, lostKey)));
   assert.equal(replay.replayed, true);
   assert.equal(await activeDocuments(first.id), 2);
+});
+
+test('Knowledge merge reads the complete related Assertion set at any depth regardless of unrelated project volume', async () => {
+  const project = await createProject(`merge-assertions-${randomUUID()}`);
+  const other = await createProject(`merge-assertions-other-${randomUUID()}`);
+  const sourceId = randomUUID() as KnowledgeNodeId;
+  const targetId = randomUUID() as KnowledgeNodeId;
+  for (const [projectId, id, status] of [
+    [project.id, sourceId, 'proposed'],
+    [project.id, targetId, 'confirmed'],
+    [other.id, sourceId, 'proposed'],
+  ] as const)
+    await persistence.transaction(transaction =>
+      transaction.saveKnowledgeNode({ projectId, id, type: 'character', name: `n-${id}`, attributes: {}, status, expectedVersion: null }),
+    );
+  const insert = (projectId: string, proposition: unknown, narrativeTime: unknown, perspective: string) =>
+    directPool.query(
+      "INSERT INTO assertion (project_id, id, proposition, modality, perspective, narrative_time, status) VALUES ($1, $2, $3, 'certain', $4, $5, 'confirmed')",
+      [projectId, randomUUID(), JSON.stringify(proposition), perspective, JSON.stringify(narrativeTime)],
+    );
+  await insert(project.id, { nodeId: sourceId }, {}, 'author');
+  await insert(project.id, { nodeId: targetId, list: [{ deep: [sourceId] }] }, {}, 'author');
+  await insert(project.id, { nodeId: targetId }, { at: [[sourceId]] }, 'author');
+  await insert(project.id, { nodeId: targetId }, {}, sourceId);
+  await insert(project.id, { nodeId: targetId, [sourceId]: 'key only' }, {}, 'author');
+  await insert(other.id, { nodeId: sourceId }, {}, 'author');
+  await directPool.query(
+    `INSERT INTO assertion (project_id, id, proposition, modality, perspective, status)
+     SELECT $1, gen_random_uuid(), jsonb_build_object('nodeId', gen_random_uuid()::text), 'certain', 'author', 'confirmed' FROM generate_series(1, 1001)`,
+    [project.id],
+  );
+
+  const plan = await persistence.read(reader => planKnowledgeMerge(reader, project.id, sourceId, targetId));
+  assert.equal(plan.assertions.length, 4);
+  assert.deepEqual(plan.conflicts.filter(conflict => conflict.startsWith('Unsupported assertion reference')).length, 3);
+  assert.equal(plan.conflicts.includes('Inventory exceeds safe complete merge bound'), false);
+
+  await directPool.query(
+    `INSERT INTO assertion (project_id, id, proposition, modality, perspective, status)
+     SELECT $1, gen_random_uuid(), jsonb_build_object('nodeId', $2::text), 'certain', 'author', 'confirmed' FROM generate_series(1, 996)`,
+    [project.id, sourceId],
+  );
+  const exact = await persistence.read(reader => planKnowledgeMerge(reader, project.id, sourceId, targetId));
+  assert.equal(exact.assertions.length, 1000);
+  assert.equal(exact.conflicts.includes('Inventory exceeds safe complete merge bound'), false);
+  await insert(project.id, { nodeId: sourceId }, {}, 'author');
+  const over = await persistence.read(reader => planKnowledgeMerge(reader, project.id, sourceId, targetId));
+  assert.equal(over.conflicts.includes('Inventory exceeds safe complete merge bound'), true);
 });
