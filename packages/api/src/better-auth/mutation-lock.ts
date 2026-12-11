@@ -4,6 +4,8 @@ const oauthGrantQueues = new Map<string, Promise<void>>();
 
 // The sole normal API writer serializes provider grant changes and withdrawal.
 // The login callbacks may resume authorization from the provider's after hook.
+// Session deletion revokes its tokens from a snapshot taken before the row is removed, so it must not
+// interleave with a token issuance that is bound to the same session.
 const OAUTH_GRANT_MUTATION_PATHS = new Set([
   '/oauth2/authorize',
   '/oauth2/consent',
@@ -11,6 +13,10 @@ const OAUTH_GRANT_MUTATION_PATHS = new Set([
   '/oauth2/token',
   '/oauth2/revoke',
   '/codexia/owner-security/revoke-consent',
+  '/sign-out',
+  '/revoke-session',
+  '/revoke-sessions',
+  '/revoke-other-sessions',
   '/callback/workspace-oidc',
   '/sso/callback/codexia-owner-oidc',
   '/passkey/verify-authentication',

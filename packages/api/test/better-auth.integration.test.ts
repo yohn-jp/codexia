@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { getCACertificates, setDefaultCACertificates } from 'node:tls';
+import { CODEXIA_OWNER_SCOPE } from '../src/better-auth.js';
 import { assertDisposableAuthFixtureDatabaseUrl, startBetterAuthFixture } from './fixtures/better-auth-server.js';
 
 async function apiRequest(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
@@ -830,6 +831,54 @@ test('Better Auth writer locks key on spellings that the real Fastify and Better
   }
   // Provider end-session is not a served entrance; sign-out and revocation use the registered session routes.
   assert.deepEqual(await outcome('/oauth2/end-session'), { status: 404, notFound: true });
+});
+
+test('Better Auth sign-out racing a session-bound code exchange leaves no active access token', { timeout: 120_000 }, async t => {
+  const databaseUrl = process.env.CODEXIA_AUTH_TEST_DATABASE_URL;
+  assert.ok(databaseUrl, 'CODEXIA_AUTH_TEST_DATABASE_URL must name an explicitly disposable PostgreSQL auth database');
+  const fixture = await startBetterAuthFixture({ databaseUrl });
+  t.after(() => fixture.close());
+  const auth = `${fixture.apiOrigin}/api/auth`;
+  const introspect = async (token: string) => {
+    const response = await fetch(`${auth}/oauth2/introspect`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id: fixture.introspectionClientId, client_secret: fixture.introspectionClientSecret, token }),
+    });
+    return ((await response.json()) as { active: boolean }).active;
+  };
+  // Without offline_access a grant ends with its Session, but the provider revokes from a snapshot taken
+  // before the Session row is deleted. Stagger the requests to cover the interleavings in the issuer lock.
+  let survivors = 0;
+  let issued = 0;
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const cookie = await fixture.createFreshOwnerSession();
+    const exchange = await fixture.prepareOwnerAuthorizationCode(CODEXIA_OWNER_SCOPE);
+    const [signOut, exchanged] = await Promise.all([
+      new Promise<Response>(resolve =>
+        setTimeout(
+          () =>
+            resolve(
+              fetch(`${auth}/sign-out`, {
+                method: 'POST',
+                headers: { cookie, origin: fixture.apiOrigin, 'content-type': 'application/json' },
+                body: '{}',
+              }),
+            ),
+          attempt % 20,
+        ),
+      ),
+      exchange(),
+    ]);
+    assert.equal(signOut.status, 200);
+    // A sign-out that wins the race refuses the exchange; only an issued token can survive.
+    if (exchanged.status !== 200) continue;
+    issued += 1;
+    const { access_token: accessToken } = (await exchanged.json()) as { access_token: string };
+    if (await introspect(accessToken)) survivors += 1;
+  }
+  assert.ok(issued > 10, 'the race covers issued tokens');
+  assert.equal(survivors, 0, 'an access token issued while its Session was being deleted stays active after sign-out');
 });
 
 for (const forceBackendClose of [true, false]) {

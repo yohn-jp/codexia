@@ -210,6 +210,8 @@ test('Better Auth mutation locks serialize Passkey deletion per user and OAuth g
     serialized(request('/oauth2/token')),
     serialized(request('/oauth2/revoke')),
     serialized(request('/passkey/verify-registration')),
+    serialized(request('/sign-out')),
+    serialized(request('/revoke-other-sessions')),
   ]);
   assert.equal(overlap, false);
   overlap = false;
