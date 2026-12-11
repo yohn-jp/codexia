@@ -108,7 +108,7 @@ op getReviewQueue(): GlobalReviewQueueBody | { @statusCode _: 503; @body body: A
 
 @tag("projects") @extension("x-codexia-principal", "OWNER-API | assigned MCP-CLIENT(mcp:read)")
 @route("/api/projects/{projectId}") @get @operationId("project_get")
-op getProject(@path projectId: string): ProjectReadBody | { @statusCode _: 404; @body body: ApiError; };
+op getProject(@path projectId: string): ProjectReadBody | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; };
 
 @tag("projects") @extension("x-codexia-principal", "OWNER-API")
 @route("/api/projects/{projectId}/recent-activity") @get @operationId("project_recent_activity_get")
@@ -120,23 +120,23 @@ op putRecentActivity(@path projectId: string, @body body: JsonObject, @header("X
 
 @tag("projects") @extension("x-codexia-principal", "OWNER-API | assigned MCP-CLIENT(mcp:read)")
 @route("/api/projects/{projectId}/modules") @get @operationId("project_modules_get")
-op getProjectModules(@path projectId: string): DesktopModuleList;
+op getProjectModules(@path projectId: string): DesktopModuleList | { @statusCode _: 400; @body body: ApiError; };
 
 @tag("projects") @extension("x-codexia-principal", "OWNER-API | assigned MCP-CLIENT(mcp:read)")
 @route("/api/projects/{projectId}/contributions") @get @operationId("project_contributions_get")
-op getProjectContributions(@path projectId: string): DesktopContributionList;
+op getProjectContributions(@path projectId: string): DesktopContributionList | { @statusCode _: 400; @body body: ApiError; };
 
 @tag("projects") @extension("x-codexia-principal", "OWNER-API | assigned MCP-CLIENT(mcp:read)")
 @route("/api/projects/{projectId}/tree") @get @operationId("project_tree_get")
-op getProjectTree(@path projectId: string, @query snapshot?: string, @query projectVersion?: safeint): ProjectTreeResponse | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; };
+op getProjectTree(@path projectId: string, @query snapshot?: string, @query projectVersion?: safeint): ProjectTreeResponse | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; } | { @statusCode _: 409; @body body: ApiError; };
 
 @tag("projects") @extension("x-codexia-principal", "OWNER-API | assigned MCP-CLIENT(mcp:read)")
 @route("/api/projects/{projectId}/scenes/{sceneId}") @get @operationId("project_scene_get")
-op getProjectScene(@path projectId: string, @path sceneId: string, @query snapshot?: string, @query projectVersion?: safeint): ProjectSceneResponse | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; };
+op getProjectScene(@path projectId: string, @path sceneId: string, @query snapshot?: string, @query projectVersion?: safeint): ProjectSceneResponse | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; } | { @statusCode _: 409; @body body: ApiError; };
 
 @tag("projects") @extension("x-codexia-principal", "OWNER-API | assigned MCP-CLIENT(mcp:read)")
 @route("/api/projects/{projectId}/snapshot") @get @operationId("project_snapshot_get")
-op getProjectSnapshot(@path projectId: string, @query snapshot?: string, @query projectVersion?: safeint, @query("projection") editorProjection?: "editor", @query documentId?: string): ProjectSnapshotResponse | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; };
+op getProjectSnapshot(@path projectId: string, @query snapshot?: string, @query projectVersion?: safeint, @query("projection") editorProjection?: "editor", @query documentId?: string): ProjectSnapshotResponse | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; } | { @statusCode _: 409; @body body: ApiError; };
 
 @tag("projects") @extension("x-codexia-principal", "OWNER-API | assigned MCP-CLIENT(mcp:read)")
 @route("/api/projects/{projectId}/history") @get @operationId("project_history_get")
@@ -156,7 +156,7 @@ op createProposal(@path projectId: string, @body body: JsonObject): { @statusCod
 
 @tag("proposals") @extension("x-codexia-principal", "OWNER-API | assigned MCP-CLIENT(mcp:read)")
 @route("/api/projects/{projectId}/proposals") @get @operationId("project_proposals_list_get")
-op listProposals(@path projectId: string): ProposalListBody | { @statusCode _: 404; @body body: ApiError; };
+op listProposals(@path projectId: string): ProposalListBody | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; };
 
 @tag("proposals") @extension("x-codexia-principal", "OWNER-API | assigned MCP-CLIENT(mcp:read)")
 @route("/api/projects/{projectId}/proposals/{proposalId}") @get @operationId("project_proposal_get")
@@ -180,19 +180,19 @@ op invokeProjectAction(@path projectId: string, @path actionId: string, @body bo
 
 @tag("snapshots") @extension("x-codexia-principal", "OWNER-API | assigned MCP-CLIENT(mcp:read)")
 @route("/api/projects/{projectId}/manuscripts/{manuscriptId}/snapshots") @get @operationId("manuscript_snapshots_get")
-op listManuscriptSnapshots(@path projectId: string, @path manuscriptId: string, @query sceneId?: string, @query snapshot?: string, @query projectVersion?: safeint): ManuscriptSnapshotListBody | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; };
+op listManuscriptSnapshots(@path projectId: string, @path manuscriptId: string, @query sceneId?: string, @query snapshot?: string, @query projectVersion?: safeint): ManuscriptSnapshotListBody | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; } | { @statusCode _: 409; @body body: ApiError; };
 
 @tag("snapshots") @extension("x-codexia-principal", "OWNER-API | assigned MCP-CLIENT(mcp:read)")
 @route("/api/projects/{projectId}/manuscripts/{manuscriptId}/snapshots/{snapshotId}") @get @operationId("manuscript_snapshot_get")
-op getManuscriptSnapshot(@path projectId: string, @path manuscriptId: string, @path snapshotId: string, @query snapshot?: string, @query projectVersion?: safeint): ManuscriptSnapshotReadBody | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; };
+op getManuscriptSnapshot(@path projectId: string, @path manuscriptId: string, @path snapshotId: string, @query snapshot?: string, @query projectVersion?: safeint): ManuscriptSnapshotReadBody | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; } | { @statusCode _: 409; @body body: ApiError; };
 
 @tag("search") @extension("x-codexia-principal", "OWNER-API | assigned MCP-CLIENT(mcp:read)")
 @route("/api/projects/{projectId}/search") @get @operationId("project_search_get")
-op searchProject(@path projectId: string, @query q: string, @query limit?: int32, @query snapshot?: string, @query projectVersion?: safeint): ProjectSearchBody | { @statusCode _: 400; @body body: ApiError; };
+op searchProject(@path projectId: string, @query q: string, @query limit?: int32, @query snapshot?: string, @query projectVersion?: safeint): ProjectSearchBody | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 409; @body body: ApiError; };
 
 @tag("search") @extension("x-codexia-principal", "OWNER-API | assigned MCP-CLIENT(mcp:read)")
 @route("/api/projects/{projectId}/writing-stats") @get @operationId("project_writing_stats_get")
-op getWritingStats(@path projectId: string, @query snapshot?: string, @query projectVersion?: safeint): WritingStatsResponseBody | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; };
+op getWritingStats(@path projectId: string, @query snapshot?: string, @query projectVersion?: safeint): WritingStatsResponseBody | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; } | { @statusCode _: 409; @body body: ApiError; };
 
 @tag("projects") @extension("x-codexia-principal", "OWNER-API")
 @route("/api/projects/{projectId}/scratch") @post @operationId("project_scratch_post")
@@ -200,7 +200,7 @@ op createScratch(@path projectId: string, @body body: JsonObject): { @statusCode
 
 @tag("reviews") @extension("x-codexia-principal", "OWNER-API | assigned MCP-CLIENT(mcp:read)")
 @route("/api/projects/{projectId}/review-queue") @get @operationId("project_review_queue_get")
-op getProjectReviewQueue(@path projectId: string): ProjectReviewQueueBody | { @statusCode _: 503; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; };
+op getProjectReviewQueue(@path projectId: string): ProjectReviewQueueBody | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 503; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; };
 
 @tag("mcp") @extension("x-codexia-principal", "MCP-CLIENT + project assignment + scope")
 @useAuth(BearerAuth)
