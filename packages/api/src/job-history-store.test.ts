@@ -5,7 +5,7 @@ import type { ActionResult, JobRequest } from '@codexia/contracts';
 import { WorkerSupervisor } from '@codexia/module-runtime';
 import { createRuntimePostgresPool, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import { Pool } from 'pg';
-import { JobHistoryError, JobHistoryStore, jobBytesSql } from './job-history-store.js';
+import { JobHistoryError, JobHistoryStore } from './job-history-store.js';
 
 const url = process.env.CODEXIA_TEST_DATABASE_URL;
 if (!url) throw new Error('CODEXIA_TEST_DATABASE_URL is required for PostgreSQL job history tests');
@@ -121,12 +121,8 @@ describe('PostgreSQL job history', () => {
   it('enforces the retained-job limit by pruning only finished jobs', async () => {
     const store = new JobHistoryStore(pool);
     for (let index = 0; index < 500; index += 1) {
-      const id = `p-${String(index).padStart(3, '0')}`;
-      await pool.query(
-        `INSERT INTO codexia_job_history.job (id, kind, owner_key, project_key, type, status, progress, result, created_at, updated_at, finished_at)
-         VALUES ($1,'domain',$2,$2,'speaker-eval','done',1,'null'::jsonb,now(),now(),now() + ($3 || ' seconds')::interval)`,
-        [id, 'a'.repeat(64), String(index)],
-      );
+      const finishedAt = new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString();
+      await insertJob({ id: `p-${String(index).padStart(3, '0')}`, finishedAt });
     }
     await store.beginDomainJob({ id: 'p-new', type: 'speaker-eval', projectId: SNAPSHOT_PROJECT });
     const jobs = await store.listJobs();
@@ -255,7 +251,7 @@ describe('PostgreSQL job history', () => {
     assert.equal((await store.beginDomainJob({ id: 't-000', type: 'other-task', projectId: SNAPSHOT_PROJECT })).type, 'job-status');
   });
 
-  it('measures the 32 MiB logical size in SQL to the byte, equal to the compact JSON of each retained record', async () => {
+  it('keeps the 32 MiB logical size to the byte from each stored retained_bytes, with unfinished jobs counted at their reservation', async () => {
     const limit = 32 * 1024 * 1024;
     const reservation = 8 * 1024 * 1024 + 4096;
     const at = (second: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, second)).toISOString();
@@ -333,7 +329,7 @@ describe('PostgreSQL job history', () => {
           Number(
             (
               await pool.query(
-                `SELECT sum(CASE WHEN j.finished_at IS NULL THEN ${reservation} ELSE ${jobBytesSql('j', true)} END + 1)::bigint AS n
+                `SELECT sum(CASE WHEN j.finished_at IS NULL THEN ${reservation} ELSE j.retained_bytes END + 1)::bigint AS n
                  FROM codexia_job_history.job j`,
               )
             ).rows[0].n,
@@ -347,8 +343,7 @@ describe('PostgreSQL job history', () => {
     }
   });
 
-  it('measures every retained record exactly as JSON.stringify does, including exponent-range numbers and progress values', async () => {
-    const at = new Date(Date.UTC(2026, 0, 1)).toISOString();
+  it('stores each finished record’s exact JSON.stringify length, including exponent-range numbers and progress values', async () => {
     const randomNumber = (): number => {
       const sign = Math.random() < 0.3 ? -1 : 1;
       return sign * (1 + Math.random() * 9) * 10 ** Math.floor(-323 + Math.random() * 631);
@@ -392,132 +387,37 @@ describe('PostgreSQL job history', () => {
       Array.from({ length: 300 }, () => Math.random()),
     ];
     const progress = [0, 1, 0.5, 1e-7, 5e-5, 1e-6, 9.99e-7, 0.30000000000000004, 5e-324, 1 / 3, 1e-300, 0.0001, 0.00012345];
-    const oracle = (id: string, result: unknown, progressValue: number) =>
-      Buffer.byteLength(
-        JSON.stringify({
-          kind: 'domain',
-          ownerKey: 'a'.repeat(64),
-          projectKey: 'a'.repeat(64),
-          job: {
-            id,
-            type: 'speaker-eval',
-            status: 'done',
-            progress: progressValue,
-            result,
-            error: null,
-            createdAt: at,
-            updatedAt: at,
-            finishedAt: at,
-          },
-        }),
-        'utf8',
-      );
-    const expected = new Map<string, number>();
-    for (const [index, value] of values.entries()) {
-      const id = `v-${index}`;
-      await insertJob({ id, finishedAt: at, createdAt: at, rawResult: JSON.stringify(value), progress: 1 });
-      expected.set(id, oracle(id, JSON.parse(JSON.stringify(value)), 1));
-    }
-    for (const [index, value] of progress.entries()) {
-      const id = `g-${index}`;
-      await insertJob({ id, finishedAt: at, createdAt: at, result: null, progress: value });
-      expected.set(id, oracle(id, null, value));
-    }
-    const exact = await pool.query(`SELECT j.id, ${jobBytesSql('j', true)}::float8 AS bytes FROM codexia_job_history.job j`);
-    const bound = await pool.query(`SELECT j.id, ${jobBytesSql('j', false)}::float8 AS bytes FROM codexia_job_history.job j`);
-    assert.equal(exact.rows.length, expected.size);
-    for (const row of exact.rows) assert.equal(row.bytes, expected.get(row.id), `exact measure of ${row.id}`);
-    for (const row of bound.rows)
-      assert.ok(row.bytes >= expected.get(row.id)!, `the admission probe of ${row.id} must never be below the exact measure`);
-  });
-
-  it('admits a job and finishes a racing one within the production wait budget when retained results are dense exponent-range numbers', async () => {
-    // Four results at the 8 MiB JSONB-text bound whose numbers all need exponent notation in JavaScript: the logical size is far
-    // smaller, so the JSONB-text upper bound asks for eviction while every record fits. A regular-expression measure of each
-    // row costs seconds, so measuring all rows in the admission statement exceeds the 8 s statement budget.
-    await insertDenseRows(4);
-    const production = createRuntimePostgresPool(url);
-    try {
-      const store = new JobHistoryStore(production);
-      await store.beginDomainJob({ id: 'racer', type: 'speaker-eval', projectId: SNAPSHOT_PROJECT });
-      const [admitted, finished] = await Promise.all([
-        store.beginDomainJob({ id: 'admitted-1', type: 'speaker-eval', projectId: SNAPSHOT_PROJECT }),
-        store.finishDomainJob('racer', success({ ok: true })),
-      ]);
-      assert.equal(admitted.type, 'job-status');
-      assert.equal(finished.type, 'job-status');
-      assert.equal((await store.getJob('racer'))?.status, 'done');
-      const ids = (await pool.query('SELECT id FROM codexia_job_history.job ORDER BY id')).rows.map(row => row.id as string);
-      assert.deepEqual(
-        ids,
-        ['admitted-1', 'dense-1', 'dense-2', 'dense-3', 'dense-4', 'racer'],
-        'every record fits, so nothing is evicted',
-      );
-      // Sizes of finished rows are retained once measured, so the next admission at the same pressure is a cheap statement.
-      const warm = Date.now();
-      await store.beginDomainJob({ id: 'admitted-2', type: 'speaker-eval', projectId: SNAPSHOT_PROJECT });
-      assert.ok(Date.now() - warm < 3_000, `warm admission took ${Date.now() - warm} ms`);
-    } finally {
-      await production.end();
+    const store = new JobHistoryStore(pool);
+    const finishAs = async (id: string, result: ActionResult, progress?: number) => {
+      await store.beginDomainJob({ id, type: 'speaker-eval', projectId: SNAPSHOT_PROJECT });
+      await store.markDomainJobRunning(id);
+      if (progress !== undefined) await store.reportDomainJobProgress(id, progress);
+      await store.finishDomainJob(id, result);
+    };
+    const failure = { ok: false, error: { code: 'x', message: 'y', retryable: false } } as unknown as ActionResult;
+    for (const [index, value] of values.entries()) await finishAs(`v-${index}`, success(value));
+    for (const [index, value] of progress.entries()) await finishAs(`g-${index}`, failure, value);
+    const rows = await pool.query('SELECT id, owner_key, project_key, retained_bytes FROM codexia_job_history.job');
+    assert.equal(rows.rows.length, values.length + progress.length);
+    for (const row of rows.rows) {
+      const job = await store.getJob(row.id);
+      // The record as persisted, read back: JSONB may reorder keys and spell numbers differently, never change JSON.stringify's length.
+      const record = JSON.stringify({ kind: 'domain', ownerKey: row.owner_key, projectKey: row.project_key, job });
+      assert.equal(Number(row.retained_bytes), Buffer.byteLength(record, 'utf8'), `retained_bytes of ${row.id}`);
     }
   });
 
-  it('shares one measurement among concurrent cold admissions, commits a result meanwhile, and flush waits for all of them', async () => {
-    await insertDenseRows(3);
-    await insertJob({ id: 'racer', finishedAt: null, result: null });
-    const production = createRuntimePostgresPool(url);
-    const seen = { measurements: 0, connections: 0 };
-    const database = {
-      connect: async () => {
-        seen.connections += 1;
-        return production.connect();
-      },
-      query: (...args: unknown[]) => {
-        if (typeof args[0] === 'string' && args[0].includes('AS bytes')) seen.measurements += 1;
-        return (production.query as (...rest: unknown[]) => Promise<unknown>).apply(production, args);
-      },
-    } as unknown as ConstructorParameters<typeof JobHistoryStore>[0];
-    try {
-      // One store, as the server shares one: no size is known yet, so each admission needs the three dense rows measured (seconds).
-      const store = new JobHistoryStore(database);
-      let admitted = 0;
-      const admissions = ['admitted-1', 'admitted-2'].map(id =>
-        store.beginDomainJob({ id, type: 'speaker-eval', projectId: SNAPSHOT_PROJECT }).then(event => {
-          admitted += 1;
-          return event;
-        }),
-      );
-      for (const admission of admissions) admission.catch(() => undefined);
-      await new Promise(resolve => setTimeout(resolve, 1_000));
-      assert.equal(admitted, 0, 'the admissions are still measuring');
-      const started = Date.now();
-      assert.equal((await store.finishDomainJob('racer', success({ ok: true }))).type, 'job-status');
-      assert.ok(Date.now() - started < 2_000, `finish waited ${Date.now() - started} ms`);
-      assert.equal(admitted, 0, 'the result committed while the admissions were still measuring');
-      // flush resolves only once every accepted operation, including the retries outside the serial queue, has finished.
-      await store.flush();
-      assert.equal(admitted, 2);
-      assert.deepEqual(
-        (await Promise.all(admissions)).map(event => event.type),
-        ['job-status', 'job-status'],
-      );
-      assert.equal(seen.measurements, 3, 'each retained row is measured once however many admissions wait for it');
-      assert.equal((await store.getJob('racer'))?.status, 'done');
-      assert.equal((await store.getJob('admitted-2'))?.status, 'queued');
-    } finally {
-      await production.end();
-    }
-  });
-
-  it('keeps a worker history subscription and later jobs through a restart onto dense retained results', async () => {
-    // Five dense results: the cheap upper bound asks for eviction at every admission although all records fit.
-    await insertDenseRows(5);
+  it('starts, records worker jobs inside the listener deadline and admits and finishes a domain job with dense JSONB retained at the production budget', async () => {
+    // Twelve retained results at the 8 MiB JSONB-text bound (98 MB of JSONB text, 2 MB of logical JSON).
+    await insertDenseRows(12);
     const production = createRuntimePostgresPool(url);
     const supervisor = new WorkerSupervisor();
     try {
-      // The server's order: a startup recovery measures the retained records, then the lifecycle listener records worker jobs.
+      // The server's order: startup recovery, then the lifecycle listener records worker jobs. Nothing reads a retained result.
       const store = new JobHistoryStore(production);
+      const started = Date.now();
       await store.recoverInterrupted();
+      assert.ok(Date.now() - started < 1_000, `startup recovery took ${Date.now() - started} ms`);
       const waits: number[] = [];
       const unsubscribe = supervisor.subscribeJobLifecycle(async event => {
         const began = Date.now();
@@ -545,8 +445,17 @@ describe('PostgreSQL job history', () => {
       for (const id of ['worker-1', 'worker-2']) assert.equal((await store.getJob(id))?.status, 'done', `${id} is retained and finished`);
       assert.equal((await store.listInbox()).items.length, 2);
       assert.equal(waits.length, 6, 'every lifecycle event of both jobs reached the store');
-      assert.ok(Math.max(...waits) < 1_500, `the slowest listener call took ${Math.max(...waits)} ms of the 2 s deadline`);
+      assert.ok(Math.max(...waits) < 500, `the slowest listener call took ${Math.max(...waits)} ms of the 2 s deadline`);
       unsubscribe();
+      const admitted = Date.now();
+      await store.beginDomainJob({ id: 'domain-1', type: 'speaker-eval', projectId: SNAPSHOT_PROJECT });
+      await store.finishDomainJob('domain-1', success({ ok: true }));
+      assert.ok(Date.now() - admitted < 1_000, `domain admission and finish took ${Date.now() - admitted} ms`);
+      assert.equal(
+        (await pool.query('SELECT count(*)::int AS n FROM codexia_job_history.job')).rows[0].n,
+        15,
+        'every record fits, so nothing is evicted',
+      );
     } finally {
       await supervisor.shutdown();
       await production.end();
@@ -914,13 +823,17 @@ describe('PostgreSQL job history', () => {
   });
 });
 
-/** `count` finished results at the 8 MiB JSONB-text bound whose numbers all need exponent notation in JavaScript. */
+/**
+ * `count` finished results at the 8 MiB JSONB-text bound whose numbers all need exponent notation: 25,000 times 5e-324 is
+ * 8.2 MB of JSONB text but only 175 KB of logical JSON, the largest JSONB expansion a retained result can have.
+ */
 async function insertDenseRows(count: number): Promise<void> {
+  const rawResult = `[${Array.from({ length: 25_000 }, () => '5e-324').join(',')}]`;
   for (let index = 1; index <= count; index += 1) {
     await insertJob({
-      id: `dense-${index}`,
+      id: `dense-${String(index).padStart(3, '0')}`,
       finishedAt: new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString(),
-      rawResult: `[${Array.from({ length: 750_000 }, (_, n) => `${1 + ((n + index) % 9)}e-7`).join(',')}]`,
+      rawResult,
     });
   }
 }
@@ -938,20 +851,48 @@ async function insertJob(input: {
   createdAt?: string;
 }): Promise<void> {
   const status = input.status ?? (input.finishedAt === null ? 'running' : 'done');
+  const createdAt = input.createdAt ?? input.finishedAt ?? new Date().toISOString();
+  const rawResult = input.rawResult ?? JSON.stringify(input.result ?? null);
+  // The size the store records when it finishes a job: the compact JSON of the persisted record, computed in JavaScript.
+  const retainedBytes =
+    input.finishedAt === null
+      ? null
+      : Buffer.byteLength(
+          JSON.stringify({
+            kind: 'domain',
+            ownerKey: 'a'.repeat(64),
+            projectKey: 'a'.repeat(64),
+            job: {
+              id: input.id,
+              type: 'speaker-eval',
+              status,
+              progress: input.progress ?? 1,
+              result: JSON.parse(rawResult),
+              error: input.error ?? null,
+              ...(input.errorCode === undefined ? {} : { errorCode: input.errorCode }),
+              ...(input.retryable === undefined ? {} : { retryable: input.retryable }),
+              createdAt,
+              updatedAt: createdAt,
+              finishedAt: input.finishedAt,
+            },
+          }),
+          'utf8',
+        );
   await pool.query(
-    `INSERT INTO codexia_job_history.job (id, kind, owner_key, project_key, type, status, progress, result, error, error_code, retryable, created_at, updated_at, finished_at)
-     VALUES ($1,'domain',$2,$2,'speaker-eval',$3,$4,$5::jsonb,$6,$7,$8,$9,$9,$10)`,
+    `INSERT INTO codexia_job_history.job (id, kind, owner_key, project_key, type, status, progress, result, error, error_code, retryable, created_at, updated_at, finished_at, retained_bytes)
+     VALUES ($1,'domain',$2,$2,'speaker-eval',$3,$4,$5::jsonb,$6,$7,$8,$9,$9,$10,$11)`,
     [
       input.id,
       'a'.repeat(64),
       status,
       input.progress ?? 1,
-      input.rawResult ?? JSON.stringify(input.result ?? null),
+      rawResult,
       input.error ?? null,
       input.errorCode ?? null,
       input.retryable ?? null,
-      input.createdAt ?? input.finishedAt ?? new Date().toISOString(),
+      createdAt,
       input.finishedAt,
+      retainedBytes,
     ],
   );
 }
