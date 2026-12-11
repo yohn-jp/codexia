@@ -211,7 +211,7 @@ const INBOX_EVICT_SQL = `
   DELETE FROM codexia_job_history.inbox USING ranked, totals
   WHERE inbox.id = ranked.id AND (totals.total - ranked.before_cost > ${MAX_INBOX_BYTES} OR totals.n - ranked.before_n > ${MAX_RETAINED_INBOX})`;
 
-const NEXT_UPDATED_AT_SQL = `GREATEST(date_trunc('milliseconds', clock_timestamp()), updated_at + interval '1 millisecond')`;
+const NEXT_UPDATED_AT_SQL = `GREATEST(date_trunc('milliseconds', statement_timestamp()), updated_at + interval '1 millisecond')`;
 
 /** Durable owner-host history for real module-runtime jobs. Construction performs no I/O. */
 export class JobHistoryStore {
@@ -423,6 +423,9 @@ export class JobHistoryStore {
   /** Startup only: a restart cannot resume live work, so unfinished jobs converge to the interrupted state. */
   async recoverInterrupted(): Promise<number> {
     return this.exclusive(async client => {
+      // A read-only startup (preflight) must stay writable-free when nothing is unfinished, so probe before updating.
+      const unfinished = await client.query(`SELECT 1 FROM codexia_job_history.job WHERE finished_at IS NULL LIMIT 1`);
+      if (unfinished.rows.length === 0) return 0;
       const orphaned = await client.query(
         `UPDATE codexia_job_history.job SET status='error', error='worker_interrupted', error_code='worker_interrupted', retryable=true,
            updated_at=${NEXT_UPDATED_AT_SQL}, finished_at=${NEXT_UPDATED_AT_SQL}

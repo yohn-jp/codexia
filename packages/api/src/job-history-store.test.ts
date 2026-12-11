@@ -106,6 +106,16 @@ describe('PostgreSQL job history', () => {
     assert.equal((await pool.query('SELECT finished_at IS NOT NULL AS done FROM codexia_job_history.job')).rows[0].done, true);
   });
 
+  it('recovers on a read-only startup without writing when no job is unfinished', async () => {
+    const readOnly = new Pool({ connectionString: url, options: '-c default_transaction_read_only=on' });
+    try {
+      await insertJob({ id: 'ro-done', finishedAt: new Date().toISOString() });
+      assert.equal(await new JobHistoryStore(readOnly).recoverInterrupted(), 0);
+    } finally {
+      await readOnly.end();
+    }
+  });
+
   it('enforces the retained-job limit by pruning only finished jobs', async () => {
     const store = new JobHistoryStore(pool);
     for (let index = 0; index < 500; index += 1) {
