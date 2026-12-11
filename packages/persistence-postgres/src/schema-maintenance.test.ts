@@ -608,3 +608,50 @@ test('an unknown object in an existing managed schema refuses initialization bef
   await assert.rejects(initializeFreshPostgresSchema(url, { ownerRole: owner }), /outside the additive policy: drop/);
   assert.deepEqual(await physical(), before, 'no managed namespace was created by the refusal');
 });
+
+const projectTail = 'updated_at timestamptz NOT NULL DEFAULT clock_timestamp()\n);';
+async function declareProjectColumn(directory: string, column: string): Promise<void> {
+  const file = path.join(directory, 'public.sql');
+  await writeFile(
+    file,
+    (await readFile(file, 'utf8')).replace(projectTail, 'updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),\n  ' + column + '\n);'),
+  );
+}
+
+test('a declared new column and its constraints are an approved non-destructive addition that keeps data; table rewrites and lost prior columns are refused', async t => {
+  const { url, pool, owner, directory, projectId, target, plan } = await certifiedPrior(t, dir =>
+    declareProjectColumn(dir, 'extra bigint CHECK (extra IS NULL OR extra BETWEEN 1 AND 99),\n  CHECK ((extra IS NULL) = (version = 1))'),
+  );
+  const saved = await plan();
+  assert.deepEqual(
+    saved.changes.filter(change => change.steps > 0).map(change => change.schema),
+    ['public'],
+  );
+  assert.equal((await pool.query("SELECT to_regclass('public.project') AS t")).rows[0].t, 'project');
+  assert.deepEqual(
+    await convergeApplication(url, { ownerRole: owner, planDirectory: saved.directory, planDigest: saved.digest }, directory),
+    ['public'],
+  );
+  assert.equal(await binding(pool), 'codexia-schema:' + target);
+  assert.deepEqual((await pool.query('SELECT id, title, extra FROM public.project')).rows, [
+    { id: projectId, title: 'preserved', extra: null },
+  ]);
+  assert.equal(await assertPostgresSchemaConverged(url, directory), target);
+  // The added constraints are enforced from now on.
+  await assert.rejects(asOwner(pool, owner, 'UPDATE public.project SET extra = 100'), /extra_check|violates check constraint/);
+
+  // A column whose default rewrites the table, or a generated column, is not approvable.
+  for (const column of ['extra timestamptz DEFAULT clock_timestamp()', 'extra bigint GENERATED ALWAYS AS (version + 1) STORED']) {
+    const refused = await certifiedPrior(t, dir => declareProjectColumn(dir, column));
+    await assert.rejects(refused.plan(), /outside the additive policy: create table\.column/);
+    assert.equal(
+      (await refused.pool.query("SELECT 1 FROM information_schema.columns WHERE table_name = 'project' AND column_name = 'extra'"))
+        .rowCount,
+      0,
+    );
+  }
+  // A lost column of the certified prior release is lost structure, never an approved addition.
+  const lost = await certifiedPrior(t, dir => declareProjectColumn(dir, 'extra bigint'));
+  await lost.pool.query('ALTER TABLE public.project DROP COLUMN settings');
+  await assert.rejects(lost.plan(), /differs from the certified prior release/);
+});
