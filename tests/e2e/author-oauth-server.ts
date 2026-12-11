@@ -81,16 +81,16 @@ function compareAuthorAssets(producer: string, fixture: string, profile: string)
   );
 }
 
-export function buildAuthorBrowserAssets(profile: string, assets: string, frontendSource?: string): void {
-  const command = frontendSource ? 'pnpm' : process.execPath;
-  const args = frontendSource ? ['build:frontend'] : ['app/scripts/build-views.mjs'];
+export function buildAuthorBrowserAssets(profile: string, assets: string): void {
+  const command = process.execPath;
+  const args = ['app/scripts/build-views.mjs'];
   // The CI browser group has already validated the producer receipt and restored the generated clients.
-  if (!frontendSource && hasRestoredBrowserProfile(profile)) {
+  if (hasRestoredBrowserProfile(profile)) {
     args.push('--prepared');
   }
   const started = performance.now();
   const build = spawnSync(command, args, {
-    cwd: frontendSource ?? root,
+    cwd: root,
     encoding: 'utf8',
     env: {
       ...process.env,
@@ -101,14 +101,13 @@ export function buildAuthorBrowserAssets(profile: string, assets: string, fronte
       CODEXIA_PROFILE: profile,
       CODEXIA_VITE_BUILD_OUTPUT_ROOT: assets,
       // Only disposable CI fixture outputs may overlap; release builds stay serialized.
-      ...(!frontendSource && process.env.CI === 'true' ? { CODEXIA_E2E_PARALLEL_VITE: '1' } : {}),
+      ...(process.env.CI === 'true' ? { CODEXIA_E2E_PARALLEL_VITE: '1' } : {}),
     },
   });
   if (build.error) throw build.error;
   if (build.status !== 0) throw new Error(`Author browser fixture build failed:\n${build.stdout}\n${build.stderr}`);
   observePhase('vite-build', started, profile);
   if (
-    !frontendSource &&
     process.env.CI === 'true' &&
     process.env.CODEXIA_CI_PROFILE_RESTORE === 'success' &&
     process.env.CODEXIA_E2E_COMPARE_ASSETS === '1'
@@ -124,14 +123,12 @@ export async function startAuthorBrowserFixture({
   profile,
   apiPort,
   apiHostname,
-  frontendSource,
   preparedAuthorEntries = false,
 }: {
   databaseUrl: string;
   profile: string;
   apiPort?: number;
   apiHostname?: 'localhost' | '127.0.0.1';
-  frontendSource?: string;
   preparedAuthorEntries?: boolean;
 }): Promise<AuthorBrowserFixture> {
   const fixtureStarted = performance.now();
@@ -145,7 +142,7 @@ export async function startAuthorBrowserFixture({
     }
   };
   try {
-    const assets = frontendSource ? join(frontendSource, 'app/dist') : join(stateDirectory, 'assets');
+    const assets = join(stateDirectory, 'assets');
     const started = performance.now();
     server = await startBetterAuthFixture({
       databaseUrl,
@@ -156,9 +153,8 @@ export async function startAuthorBrowserFixture({
       appProfile: await browserServerProfile(profile, join(stateDirectory, 'module-cache')),
     });
     observePhase('api-db-auth-bootstrap', started, profile);
-    const usePreparedEntries = preparedAuthorEntries && !frontendSource;
-    buildAuthorBrowserAssets(profile, assets, frontendSource);
-    return { ...server, close, preparedAuthorEntries: usePreparedEntries, startupMs: Math.round(performance.now() - fixtureStarted) };
+    buildAuthorBrowserAssets(profile, assets);
+    return { ...server, close, preparedAuthorEntries, startupMs: Math.round(performance.now() - fixtureStarted) };
   } catch (error) {
     await close();
     throw error;
