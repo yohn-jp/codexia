@@ -56,3 +56,7 @@ __pycache__/
 # Claude Code personal permissions and native worktree checkouts are not shared configuration.
 /.claude/settings.local.json
 /.claude/worktrees/
+
+# 採用対象外のChrome拡張機能開発スキル（誤コミット防止）
+/.agents/skills/chrome-extensions
+/.claude/skills/chrome-extensions
