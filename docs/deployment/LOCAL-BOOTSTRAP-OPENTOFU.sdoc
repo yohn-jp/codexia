@@ -745,7 +745,8 @@ STATEMENT: >>>
 
 | operation | 現行の起動 | 承認 |
 | --- | --- | --- |
-| 環境・状態の観測 | `doctor` / `plan`（変更なし） | 不要。`plan` は具体的差分の提示まで |
+| 環境・状態の観測（`doctor`） | `doctor`（読取りのみ。Cloudflare に接続せず Token も発行しない） | 不要 |
+| 配備資源の観測（`plan`） | `plan`（配備資源は変更しない。観測 role の一時 Account API Token の作成・失効だけを例外として行う） | 一時 Token の作成前に既定拒否の明示肯定を得る（「`plan` の観測用 Token」）。Plan 提示自体は承認不要で、`run` の承認とは別 |
 | Cloudflare の採用・変更 | `run` の OpenTofu（`cloudflare-adopt`・`cloudflare-change`） | 操作ごとの明示肯定（対象と保存 Plan の digest に内部拘束） |
 | R4 | `run`（host・secrets・base → Cloudflare 収束 → connector） | 操作ごとの明示肯定 |
 | R5 Frontend | `run`（認定 Frontend archive の初回公開） | 操作ごとの明示肯定 |
