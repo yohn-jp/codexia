@@ -925,7 +925,7 @@ test('writing statistics include root scenes once without changing chapter and v
 
 test('writing statistics aggregate physical scenes once when logical identities collide', async () => {
   const project = await createProject();
-  await persistence.transaction(async tx => {
+  const created = await persistence.transaction(async tx => {
     const create = (kind: string, parentId: DocumentId | null, title: string, markdown: string, orderKey = '01') =>
       tx.createDocument({
         projectId: project.id,
@@ -955,8 +955,10 @@ test('writing statistics aggregate physical scenes once when logical identities 
         expectedVersion: null,
       });
     }
+    return { first, second };
   });
-  const { stats } = await core.writingStatsSnapshot(project.id);
+  const initial = await core.writingStatsSnapshot(project.id);
+  const { stats } = initial;
   const one = { sceneId: 'shared-logical', charCount: 3, pages400: 1 };
   const two = { sceneId: 'shared-logical', charCount: 5, pages400: 1 };
   // The representative follows the public first-match lookup among Scenes and is never merged with the Note or other Scene.
@@ -968,6 +970,32 @@ test('writing statistics aggregate physical scenes once when logical identities 
     [[{ charCount: 8, scenes: [one, two] }]],
   );
   assert.equal(stats.volumes[0]!.charCount, stats.totalCharCount);
+  // Update then delete keep an independent expectation per physical Scene, and a pinned Snapshot stays unchanged.
+  const edited = '一二三四';
+  await persistence.transaction(tx =>
+    tx.saveDocument({
+      projectId: project.id,
+      documentId: created.first.document.id,
+      baseRevisionId: created.first.revision.id,
+      changes: [{ fromUtf16: 0, toUtf16: 3, insert: edited }],
+      resultingSha256: createHash('sha256').update(edited).digest('hex'),
+      authorId: 'synthetic-author',
+      clientId: 'test',
+      idempotencyKey: randomUUID(),
+    }),
+  );
+  const updated = (await core.writingStatsSnapshot(project.id)).stats;
+  assert.deepEqual(updated.sceneById, { 'shared-logical': { sceneId: 'shared-logical', charCount: 4, pages400: 1 } });
+  assert.equal(updated.totalCharCount, 9);
+  const current = await persistence.read(reader => reader.getDocument(project.id, created.first.document.id));
+  await persistence.transaction(tx =>
+    tx.deleteDocument({ projectId: project.id, documentId: created.first.document.id, expectedVersion: current!.version }),
+  );
+  const deleted = (await core.writingStatsSnapshot(project.id)).stats;
+  assert.deepEqual(deleted.sceneById, { 'shared-logical': two });
+  assert.equal(deleted.totalCharCount, 5);
+  assert.deepEqual(deleted.volumes[0]!.chapters[0]!.scenes, [two]);
+  assert.deepEqual((await core.writingStatsSnapshot(project.id, initial.snapshot)).stats, stats);
 });
 
 test('native hierarchy deletion retains its ordered operations after restart', async () => {
