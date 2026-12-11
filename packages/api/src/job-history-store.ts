@@ -102,9 +102,9 @@ export type JobHistoryDatabase = Pick<Pool, 'connect' | 'query'>;
 const JOB_HISTORY_LOCK = "hashtext('codexia.job_history')";
 
 /**
- * Logical size = the UTF-8 length of the compact JSON of the stored record, where the result is the stored JSONB value (PostgreSQL
- * writes numbers canonically, so 1e-7 or 1e21 measure longer than in JavaScript; strings, escapes, Unicode and separators are equal).
- * SQL is the only measure of retained rows; the application measures only a new row, whose result is null and progress 0 or null.
+ * Logical size = the UTF-8 length of the compact JSON of the retained record, exactly as JSON.stringify writes it (the measure the
+ * contract has always used). SQL derives it without transferring the result; the one place PostgreSQL's JSONB text differs from
+ * JavaScript, numbers needing exponent notation, is re-measured in compactJsonbBytes and proven equal in the tests.
  *
  * Reservation held for every unfinished domain job. The table CHECK bounds the stored result's JSONB text, and so its compact
  * form, to 8 MiB; the remaining fields of the largest done record (maximum-length IDs, timestamps) add under 1 KiB, and the largest
@@ -143,20 +143,57 @@ const INBOX_BASE_BYTES = jsonOverhead(
 const ISO_TIMESTAMP_BYTES = 26;
 
 const jsonText = (column: string): string => `octet_length(to_jsonb(${column}::text)::text)`;
-/** Compact JSON bytes of a JSONB value: its spaced text form minus the space after every structural ':' and ','. */
-const compactJsonbBytes = (column: string): string =>
-  `(octet_length(${column}::text) - regexp_count(regexp_replace(${column}::text, '"(?:[^"\\\\]|\\\\.)*"', '""', 'g'), '[:,] '))`;
+/**
+ * Length of JavaScript's JSON.stringify of a finite double, from PostgreSQL's shortest round-trip text of it (`floatText` is SQL).
+ * It re-derives ECMAScript Number::toString from the significant digits (k of them) and the decimal point position n:
+ * plain digits for k <= n <= 21, a point for 0 < n <= 21, a leading "0." for -6 < n <= 0, else exponent notation with a sign.
+ */
+const jsNumberLengthSql = (floatText: string): string => `(SELECT CASE WHEN k = 0 THEN 1 ELSE neg + CASE
+      WHEN k <= n AND n <= 21 THEN n
+      WHEN 0 < n AND n <= 21 THEN k + 1
+      WHEN -6 < n AND n <= 0 THEN 2 - n + k
+      ELSE (CASE WHEN k = 1 THEN 1 ELSE k + 1 END) + 2 + length(abs(n - 1)::text) END END
+    FROM (SELECT neg, length(d) AS k, ex + length(ip) - lead AS n FROM (
+      SELECT neg, ip, ex, rtrim(ltrim(alld, '0'), '0') AS d, length(alld) - length(ltrim(alld, '0')) AS lead FROM (
+        SELECT neg, ip, ex, ip || fp AS alld FROM (
+          SELECT neg, split_part(split_part(u, 'e', 1), '.', 1) AS ip, split_part(split_part(u, 'e', 1), '.', 2) AS fp,
+            coalesce(nullif(split_part(u, 'e', 2), '')::int, 0) AS ex
+          FROM (SELECT (left(t, 1) = '-')::int AS neg, ltrim(t, '-') AS u FROM (SELECT lower(${floatText}) AS t) s0) s1
+        ) s2
+      ) s3
+    ) s4) s5)`;
+
+/**
+ * Numbers whose JavaScript text differs from JSONB's canonical decimal text: at least 1e21 (22 or more integer digits) and below
+ * 1e-6 (six or more zeros after the point). Everything else prints identically. Every value is written by this store from
+ * JSON.stringify output, so a stored number's digits are already the shortest round-trip digits and only its layout changes:
+ * the JavaScript length follows from the digit count k and the zero count alone, with no float conversion. Tokens are anchored by
+ * the separator before them (lookarounds make the regular expression several times slower). Counted repetitions of 100+ make PostgreSQL's regular expression engine ten times slower, so the zero run is open-ended.
+ */
+const TINY_NUMBER_PATTERN = `'[ [](-?)0\\.(0{6}0*)([1-9][0-9]*)'`;
+const HUGE_NUMBER_PATTERN = `'[ [](-?)([1-9][0-9]{21,})(?:[],} ]|$)'`;
+
+/**
+ * Compact JSON bytes of a JSONB value as JavaScript's JSON.stringify writes it: the spaced text form minus the space after every
+ * structural ':' and ',', with each exponent-range number re-measured in its JavaScript form (mantissa digits, sign, exponent).
+ */
+const compactJsonbBytes = (column: string): string => `(SELECT octet_length(${column}::text) - regexp_count(v.s, '[:,] ')
+    - coalesce((SELECT sum(length(m.g[2]) - (CASE WHEN length(m.g[3]) = 1 THEN 0 ELSE 1 END) - length((length(m.g[2]) + 1)::text))
+        FROM regexp_matches(v.s, ${TINY_NUMBER_PATTERN}, 'g') AS m(g)), 0)
+    - coalesce((SELECT sum(length(m.g[2]) - (CASE WHEN length(rtrim(m.g[2], '0')) = 1 THEN 1 ELSE length(rtrim(m.g[2], '0')) + 1 END) - 2 - length((length(m.g[2]) - 1)::text))
+        FROM regexp_matches(v.s, ${HUGE_NUMBER_PATTERN}, 'g') AS m(g)), 0)
+    FROM (SELECT ' ' || regexp_replace(${column}::text, '"(?:[^"\\\\]|\\\\.)*"', '""', 'g') AS s) v)`;
 
 /**
  * Logical size of one retained job: the UTF-8 length of its compact JSON record, derived in SQL without transferring
  * the result. With `exact` false the result is measured by its (never smaller) JSONB text, a cheap upper bound.
  */
-function jobBytesSql(row: string, exact: boolean): string {
+export function jobBytesSql(row: string, exact: boolean): string {
   const result = exact ? compactJsonbBytes(`${row}.result`) : `octet_length(${row}.result::text)`;
   return `(${JOB_BASE_BYTES}
     + ${jsonText(`${row}.kind`)} + ${jsonText(`${row}.owner_key`)} + ${jsonText(`${row}.project_key`)}
     + ${jsonText(`${row}.id`)} + ${jsonText(`${row}.type`)} + ${jsonText(`${row}.status`)}
-    + CASE WHEN ${row}.progress IS NULL THEN 4 ELSE length(${row}.progress::text) END
+    + CASE WHEN ${row}.progress IS NULL THEN 4 ELSE ${jsNumberLengthSql(`${row}.progress::text`)} END
     + CASE WHEN ${row}.result IS NULL THEN 4 ELSE ${result} END
     + CASE WHEN ${row}.error IS NULL THEN 4 ELSE ${jsonText(`${row}.error`)} END
     + CASE WHEN ${row}.error_code IS NULL THEN 0 ELSE ${JOB_ERROR_CODE_KEY_BYTES} + ${jsonText(`${row}.error_code`)} END
@@ -353,7 +390,8 @@ export class JobHistoryStore {
   /** Retain the exact final ActionResult data or machine error for an owner-visible domain job. */
   async finishDomainJob(id: string, result: ActionResult): Promise<JobEvent> {
     return this.exclusive(async client => {
-      const current = await findJob(client, id, JOB_ROW_SQL);
+      // FOR UPDATE: progress and running updates are lock-free single statements, so the finish holds the row from read to commit.
+      const current = await findJob(client, id, JOB_ROW_SQL, true);
       if (!current || current.kind !== 'domain') throw new JobHistoryError('job_not_found', 'Domain job was not registered');
       if (isFinalStatus(current.job.status)) {
         const expected = domainResultJob(current.job, result);
@@ -489,8 +527,9 @@ export class JobHistoryStore {
   }
 }
 
-async function findJob(database: Pick<PoolClient, 'query'>, id: string, select: string): Promise<StoredJob | undefined> {
-  const row = await database.query<JobRow>(`${select} WHERE id=$1`, [id]);
+/** `lock` takes the row lock so a lock-free progress or running update cannot commit between this read and the caller's write. */
+async function findJob(database: Pick<PoolClient, 'query'>, id: string, select: string, lock = false): Promise<StoredJob | undefined> {
+  const row = await database.query<JobRow>(`${select} WHERE id=$1${lock ? ' FOR UPDATE' : ''}`, [id]);
   return row.rows[0] ? decodeJobRow(row.rows[0]) : undefined;
 }
 

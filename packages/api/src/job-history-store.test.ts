@@ -3,7 +3,7 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 import type { ActionResult } from '@codexia/contracts';
 import { initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import { Pool } from 'pg';
-import { JobHistoryError, JobHistoryStore } from './job-history-store.js';
+import { JobHistoryError, JobHistoryStore, jobBytesSql } from './job-history-store.js';
 
 const url = process.env.CODEXIA_TEST_DATABASE_URL;
 if (!url) throw new Error('CODEXIA_TEST_DATABASE_URL is required for PostgreSQL job history tests');
@@ -282,8 +282,8 @@ describe('PostgreSQL job history', () => {
       },
       { id: 'q-run', finishedAt: null, result: null, status: 'running', progress: 0.5 },
     ];
-    // JSONB stores numbers canonically (no exponent, no trailing zero); the measure is the compact form of the stored value.
-    const storedNumbers = `[0.0000001,1${'0'.repeat(21)},1${'0'.repeat(300)}]`;
+    // The measure is JavaScript's own: JSONB's canonical decimal text of these exponent-range numbers is not counted.
+    const storedNumbers = JSON.stringify([1e-7, 1e21, 1e300]);
     const compact = (row: (typeof rows)[number], result: unknown) =>
       Buffer.byteLength(
         JSON.stringify({
@@ -343,6 +343,90 @@ describe('PostgreSQL job history', () => {
       assert.equal(left.includes('q-tuner'), tunerRetained, `over by ${overBy} byte(s)`);
       assert.equal(left.length, tunerRetained ? 8 : 7);
     }
+  });
+
+  it('measures every retained record exactly as JSON.stringify does, including exponent-range numbers and progress values', async () => {
+    const at = new Date(Date.UTC(2026, 0, 1)).toISOString();
+    const randomNumber = (): number => {
+      const sign = Math.random() < 0.3 ? -1 : 1;
+      return sign * (1 + Math.random() * 9) * 10 ** Math.floor(-323 + Math.random() * 631);
+    };
+    const edge = [
+      1e-7,
+      1e-6,
+      9.99e-7,
+      1.5e-7,
+      5e-324,
+      1e-300,
+      -1e-7,
+      0.000001,
+      0.00000123,
+      1e15,
+      1e20,
+      999999999999999900000,
+      1e21,
+      1.5e21,
+      -1e21,
+      1e22,
+      1.2345678901234568e25,
+      1e300,
+      Number.MAX_VALUE,
+      Number.MIN_VALUE,
+      123456789012345680000,
+      2 ** 53,
+      0.1 + 0.2,
+      0,
+      -0,
+      1,
+      1 / 3,
+    ];
+    const values: unknown[] = [
+      1e21,
+      -1e-7,
+      edge,
+      { n: edge, s: '1e-7: [1e21] {"k": 0.00000001}', 'k1e-9': [[], {}, null, true], nest: { a: [{ b: [1e-8, 'x"y\\z', '日本語😀'] }] } },
+      Array.from({ length: 300 }, randomNumber),
+      Array.from({ length: 300 }, randomNumber),
+      Array.from({ length: 300 }, () => Math.random()),
+    ];
+    const progress = [0, 1, 0.5, 1e-7, 5e-5, 1e-6, 9.99e-7, 0.30000000000000004, 5e-324, 1 / 3, 1e-300, 0.0001, 0.00012345];
+    const oracle = (id: string, result: unknown, progressValue: number) =>
+      Buffer.byteLength(
+        JSON.stringify({
+          kind: 'domain',
+          ownerKey: 'a'.repeat(64),
+          projectKey: 'a'.repeat(64),
+          job: {
+            id,
+            type: 'speaker-eval',
+            status: 'done',
+            progress: progressValue,
+            result,
+            error: null,
+            createdAt: at,
+            updatedAt: at,
+            finishedAt: at,
+          },
+        }),
+        'utf8',
+      );
+    const expected = new Map<string, number>();
+    for (const [index, value] of values.entries()) {
+      const id = `v-${index}`;
+      await insertJob({ id, finishedAt: at, createdAt: at, rawResult: JSON.stringify(value), progress: 1 });
+      expected.set(id, oracle(id, JSON.parse(JSON.stringify(value)), 1));
+    }
+    for (const [index, value] of progress.entries()) {
+      const id = `g-${index}`;
+      await insertJob({ id, finishedAt: at, createdAt: at, result: null, progress: value });
+      expected.set(id, oracle(id, null, value));
+    }
+    const exact = await pool.query(`SELECT j.id, ${jobBytesSql('j', true)}::float8 AS bytes FROM codexia_job_history.job j`);
+    const bound = await pool.query(`SELECT j.id, ${jobBytesSql('j', false)}::float8 AS bytes FROM codexia_job_history.job j`);
+    assert.equal(exact.rows.length, expected.size);
+    for (const row of exact.rows) assert.equal(row.bytes, expected.get(row.id), `exact measure of ${row.id}`);
+    for (const row of bound.rows)
+      assert.ok(row.bytes >= expected.get(row.id)!, `the admission probe of ${row.id} must never be below the exact measure`);
   });
 
   it('keeps notifications under an independent 200 item and 4 MiB budget, evicting the oldest first', async () => {
@@ -535,6 +619,65 @@ describe('PostgreSQL job history', () => {
       assert.equal(row.progress, 1, 'a late progress report never replaces the final progress');
       assert.deepEqual(row.result, { id: row.id });
       assert.equal(row.settled, true, 'nothing modified the job after it finished');
+    }
+  });
+
+  it('serializes a failing finish with a concurrent progress report: no acknowledged progress is rolled back and time never moves backwards', async () => {
+    const reader = new JobHistoryStore(pool);
+    await reader.beginDomainJob({ id: 'fp-1', type: 'speaker-eval', projectId: SNAPSHOT_PROJECT });
+    await reader.markDomainJobRunning('fp-1');
+    await reader.reportDomainJobProgress('fp-1', 0.4);
+    // Hold the finishing transaction right after it has read the job, then let a progress report race it.
+    let release!: () => void;
+    let readDone!: () => void;
+    const gate = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    const read = new Promise<void>(resolve => {
+      readDone = resolve;
+    });
+    const gated = new Pool({ connectionString: url });
+    const finishing = new JobHistoryStore({
+      query: gated.query.bind(gated),
+      connect: async () => {
+        const client = await gated.connect();
+        const query = client.query.bind(client) as (...args: unknown[]) => Promise<unknown>;
+        (client as unknown as { query: unknown }).query = async (...args: unknown[]) => {
+          const result = await query(...args);
+          if (typeof args[0] === 'string' && args[0].startsWith('SELECT id, kind, owner_key') && args[0].includes('WHERE id=$1')) {
+            readDone();
+            await gate;
+          }
+          return result;
+        };
+        return client;
+      },
+    } as never);
+    const failure = { ok: false, error: { code: 'boom', message: 'failed', retryable: false } } as unknown as ActionResult;
+    const finish = finishing.finishDomainJob('fp-1', failure);
+    await read;
+    const progress = reader.reportDomainJobProgress('fp-1', 0.7).then(
+      event => ({ event }),
+      (error: unknown) => ({ error }),
+    );
+    await new Promise(resolve => setTimeout(resolve, 300));
+    release();
+    const finished = await finish;
+    const reported = await progress;
+    await gated.end();
+    const job = await reader.getJob('fp-1');
+    assert.equal(job?.status, 'error');
+    assert.equal(job?.errorCode, 'boom');
+    assert.equal(finished.at, job?.finishedAt, 'the returned event describes exactly the committed record');
+    if ('event' in reported && reported.event) {
+      assert.equal(job?.progress, 0.7, 'an acknowledged progress report was rolled back by the finish');
+      assert.ok(Date.parse(job!.updatedAt) >= Date.parse(reported.event.at), 'updated_at moved backwards');
+    } else {
+      assert.ok(
+        'error' in reported && reported.error instanceof JobHistoryError && reported.error.code === 'job_lifecycle_conflict',
+        'a report that lost the race is rejected as a lifecycle conflict',
+      );
+      assert.equal(job?.progress, 0.4, 'the failure keeps the latest committed progress');
     }
   });
 
