@@ -673,7 +673,7 @@ test('late message, error and exit events replayed on a replaced generation chil
   });
   const service = await supervisor.createService('story', '0.1.0', workerServiceEntry);
   // Test-only inspection of the supervisor's private generation boundary; production behavior is untouched.
-  const generationOf = () => (service as unknown as { generation?: { child?: EventEmitter } }).generation;
+  const generationOf = () => (service as unknown as { generation?: { child?: EventEmitter; terminalError?: unknown } }).generation;
   const stubbornAbort = new AbortController();
   const holdAbort = new AbortController();
   try {
