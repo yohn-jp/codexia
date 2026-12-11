@@ -1,30 +1,30 @@
-import assert from "node:assert/strict";
-import { readFile, readdir, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { test } from "node:test";
-import { MAX_JOB_INPUT_BYTES, MAX_JOB_OUTPUT_BYTES, type JobRequest, type ModuleId, type SnapshotId } from "@codexia/contracts";
-import { WorkerSupervisor, type WorkerJobLifecycleSnapshot } from "./index.js";
+import assert from 'node:assert/strict';
+import { readdir, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { type JobRequest, MAX_JOB_INPUT_BYTES, MAX_JOB_OUTPUT_BYTES, type ModuleId, type SnapshotId } from '@codexia/contracts';
+import { type WorkerJobLifecycleSnapshot, WorkerSupervisor } from './index.js';
 
-const workerEntry = fileURLToPath(new URL("./fixtures/worker.mjs", import.meta.url));
-const workerServiceEntry = fileURLToPath(new URL("./fixtures/worker-service.mjs", import.meta.url));
-const unreadyWorkerServiceEntry = fileURLToPath(new URL("./fixtures/worker-service-unready.mjs", import.meta.url));
-const missingNodeExecutable = fileURLToPath(new URL("./fixtures/node-executable-missing", import.meta.url));
+const workerEntry = fileURLToPath(new URL('./fixtures/worker.mjs', import.meta.url));
+const workerServiceEntry = fileURLToPath(new URL('./fixtures/worker-service.mjs', import.meta.url));
+const unreadyWorkerServiceEntry = fileURLToPath(new URL('./fixtures/worker-service-unready.mjs', import.meta.url));
+const missingNodeExecutable = fileURLToPath(new URL('./fixtures/node-executable-missing', import.meta.url));
 const snapshot: SnapshotId = {
-  projectId: "repo-1",
+  projectId: 'repo-1',
   projectVersion: 12,
 };
 
-function request(task = "echo", input: unknown = { value: "hello" }, options: Partial<JobRequest> = {}): JobRequest {
+function request(task = 'echo', input: unknown = { value: 'hello' }, options: Partial<JobRequest> = {}): JobRequest {
   return {
     id: `job-${Math.random().toString(16).slice(2)}`,
-    module: "story" as ModuleId,
+    module: 'story' as ModuleId,
     task,
     snapshot,
-    model: "test-model",
-    modelVersion: "1.0.0",
-    moduleVersion: "0.1.0",
+    model: 'test-model',
+    modelVersion: '1.0.0',
+    moduleVersion: '0.1.0',
     deadline: Date.now() + 5_000,
     input,
     ...options,
@@ -35,27 +35,27 @@ async function waitForPid(supervisor: WorkerSupervisor): Promise<number> {
   for (let attempt = 0; attempt < 100; attempt += 1) {
     const pid = supervisor.activeWorkerPids[0];
     if (pid) return pid;
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await new Promise(resolve => setTimeout(resolve, 10));
   }
-  assert.fail("worker process did not start");
+  assert.fail('worker process did not start');
 }
 
 async function waitForJob(supervisor: WorkerSupervisor): Promise<void> {
   for (let attempt = 0; attempt < 100; attempt += 1) {
     if (supervisor.activeJobCount > 0) return;
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await new Promise(resolve => setTimeout(resolve, 10));
   }
-  assert.fail("worker service job did not start");
+  assert.fail('worker service job did not start');
 }
 
 async function waitForLifecycle(
   events: readonly WorkerJobLifecycleSnapshot[],
   jobId: string,
-  state: WorkerJobLifecycleSnapshot["state"],
+  state: WorkerJobLifecycleSnapshot['state'],
 ): Promise<void> {
   for (let attempt = 0; attempt < 100; attempt += 1) {
-    if (events.some((event) => event.jobId === jobId && event.state === state)) return;
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    if (events.some(event => event.jobId === jobId && event.state === state)) return;
+    await new Promise(resolve => setTimeout(resolve, 10));
   }
   assert.fail(`job ${jobId} did not reach lifecycle state ${state}`);
 }
@@ -65,7 +65,9 @@ async function within<T>(promise: Promise<T>, milliseconds: number, label: strin
   try {
     return await Promise.race([
       promise,
-      new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error(`${label} exceeded ${milliseconds} ms`)), milliseconds); }),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} exceeded ${milliseconds} ms`)), milliseconds);
+      }),
     ]);
   } finally {
     if (timer) clearTimeout(timer);
@@ -73,10 +75,13 @@ async function within<T>(promise: Promise<T>, milliseconds: number, label: strin
 }
 
 function assertGone(pid: number): void {
-  assert.throws(() => process.kill(pid, 0), (error: unknown) => (error as NodeJS.ErrnoException).code === "ESRCH");
+  assert.throws(
+    () => process.kill(pid, 0),
+    (error: unknown) => (error as NodeJS.ErrnoException).code === 'ESRCH',
+  );
 }
 
-test("child job uses isolated IPC, strips injected credentials, and exits after a matching result", async () => {
+test('child job uses isolated IPC, strips injected credentials, and exits after a matching result', async () => {
   const supervisor = new WorkerSupervisor();
   const prior = {
     GITHUB_TOKEN: process.env.GITHUB_TOKEN,
@@ -84,18 +89,21 @@ test("child job uses isolated IPC, strips injected credentials, and exits after 
     UNDECLARED_SECRET: process.env.UNDECLARED_SECRET,
     NODE_OPTIONS: process.env.NODE_OPTIONS,
   };
-  process.env.GITHUB_TOKEN = "worker-secret-test";
-  process.env.OPENAI_API_KEY = "provider-secret-test";
-  process.env.UNDECLARED_SECRET = "unknown-secret-test";
-  process.env.NODE_OPTIONS = "--require=/no/such/preload.js";
+  process.env.GITHUB_TOKEN = 'worker-secret-test';
+  process.env.OPENAI_API_KEY = 'provider-secret-test';
+  process.env.UNDECLARED_SECRET = 'unknown-secret-test';
+  process.env.NODE_OPTIONS = '--require=/no/such/preload.js';
   try {
-    const outcome = await supervisor.run<{ echo: unknown; pid: number; cwd: string; credentials: Record<string, string | null> }>(request(), workerEntry);
+    const outcome = await supervisor.run<{ echo: unknown; pid: number; cwd: string; credentials: Record<string, string | null> }>(
+      request(),
+      workerEntry,
+    );
     assert.equal(outcome.ok, true);
     if (outcome.ok) {
-      assert.deepEqual(outcome.result.output.echo, { value: "hello" });
+      assert.deepEqual(outcome.result.output.echo, { value: 'hello' });
       assert.deepEqual(outcome.result.snapshot, snapshot);
-      assert.equal(outcome.result.modelVersion, "1.0.0");
-      assert.equal(outcome.result.moduleVersion, "0.1.0");
+      assert.equal(outcome.result.modelVersion, '1.0.0');
+      assert.equal(outcome.result.moduleVersion, '0.1.0');
       assert.equal(outcome.result.output.credentials.github, null);
       assert.equal(outcome.result.output.credentials.openai, null);
       assert.equal(outcome.result.output.credentials.injected, null);
@@ -113,17 +121,21 @@ test("child job uses isolated IPC, strips injected credentials, and exits after 
   }
 });
 
-test("one-shot lifecycle subscription awaits ordered metadata and omits request and result payloads", async () => {
+test('one-shot lifecycle subscription awaits ordered metadata and omits request and result payloads', async () => {
   const supervisor = new WorkerSupervisor();
   const events: WorkerJobLifecycleSnapshot[] = [];
   let releaseQueued!: () => void;
   let markQueuedSeen!: () => void;
-  const queuedGate = new Promise<void>((resolve) => { releaseQueued = resolve; });
-  const queuedSeen = new Promise<void>((resolve) => { markQueuedSeen = resolve; });
-  const job = request("echo", { privateText: "never store this input" }, { id: "lifecycle-one-shot" });
-  const unsubscribe = supervisor.subscribeJobLifecycle(async (event) => {
+  const queuedGate = new Promise<void>(resolve => {
+    releaseQueued = resolve;
+  });
+  const queuedSeen = new Promise<void>(resolve => {
+    markQueuedSeen = resolve;
+  });
+  const job = request('echo', { privateText: 'never store this input' }, { id: 'lifecycle-one-shot' });
+  const unsubscribe = supervisor.subscribeJobLifecycle(async event => {
     events.push(event);
-    if (event.jobId === job.id && event.state === "queued") {
+    if (event.jobId === job.id && event.state === 'queued') {
       markQueuedSeen();
       await queuedGate;
     }
@@ -134,37 +146,49 @@ test("one-shot lifecycle subscription awaits ordered metadata and omits request 
     try {
       await Promise.race([
         queuedSeen,
-        new Promise<never>((_resolve, reject) => { timeout = setTimeout(() => reject(new Error("queued lifecycle event was not delivered")), 1000); }),
+        new Promise<never>((_resolve, reject) => {
+          timeout = setTimeout(() => reject(new Error('queued lifecycle event was not delivered')), 1000);
+        }),
       ]);
     } finally {
       if (timeout) clearTimeout(timeout);
     }
-    assert.equal(supervisor.activeWorkerPids.length, 0, "the child must not receive work before queued metadata is persisted");
+    assert.equal(supervisor.activeWorkerPids.length, 0, 'the child must not receive work before queued metadata is persisted');
     releaseQueued();
     const outcome = await running;
     assert.equal(outcome.ok, true);
-    const jobEvents = events.filter((event) => event.jobId === job.id);
-    assert.deepEqual(jobEvents.map((event) => event.state), ["queued", "running", "succeeded"]);
-    assert.equal(jobEvents[0]?.module, "story");
-    assert.equal(jobEvents[0]?.task, "echo");
+    const jobEvents = events.filter(event => event.jobId === job.id);
+    assert.deepEqual(
+      jobEvents.map(event => event.state),
+      ['queued', 'running', 'succeeded'],
+    );
+    assert.equal(jobEvents[0]?.module, 'story');
+    assert.equal(jobEvents[0]?.task, 'echo');
     assert.deepEqual(jobEvents[0]?.snapshot, snapshot);
     assert.ok(jobEvents[0]?.createdAt && jobEvents[0]?.updatedAt);
     assert.equal(jobEvents[0]?.startedAt, null);
     assert.ok(jobEvents[1]?.startedAt);
     assert.ok(jobEvents[2]?.finishedAt);
     for (const event of jobEvents) {
-      assert.ok(Object.keys(event).every((key) => ["jobId", "module", "task", "snapshot", "state", "createdAt", "updatedAt", "startedAt", "finishedAt", "errorCode"].includes(key)));
-      assert.equal("input" in event, false);
-      assert.equal("output" in event, false);
-      assert.equal("error" in event, false);
+      assert.ok(
+        Object.keys(event).every(key =>
+          ['jobId', 'module', 'task', 'snapshot', 'state', 'createdAt', 'updatedAt', 'startedAt', 'finishedAt', 'errorCode'].includes(key),
+        ),
+      );
+      assert.equal('input' in event, false);
+      assert.equal('output' in event, false);
+      assert.equal('error' in event, false);
     }
-    const failedRequest = request("echo", {}, { id: "lifecycle-one-shot-failed" });
-    const failed = await supervisor.run(failedRequest, fileURLToPath(new URL("./fixtures/worker-missing.mjs", import.meta.url)));
+    const failedRequest = request('echo', {}, { id: 'lifecycle-one-shot-failed' });
+    const failed = await supervisor.run(failedRequest, fileURLToPath(new URL('./fixtures/worker-missing.mjs', import.meta.url)));
     assert.equal(failed.ok, false);
-    const failedEvents = events.filter((event) => event.jobId === failedRequest.id);
-    assert.deepEqual(failedEvents.map((event) => event.state), ["queued", "failed"]);
-    assert.equal(failedEvents.at(-1)?.errorCode, "worker_entry_missing");
-    assert.equal("error" in (failedEvents.at(-1) ?? {}), false);
+    const failedEvents = events.filter(event => event.jobId === failedRequest.id);
+    assert.deepEqual(
+      failedEvents.map(event => event.state),
+      ['queued', 'failed'],
+    );
+    assert.equal(failedEvents.at(-1)?.errorCode, 'worker_entry_missing');
+    assert.equal('error' in (failedEvents.at(-1) ?? {}), false);
   } finally {
     releaseQueued();
     unsubscribe();
@@ -172,31 +196,43 @@ test("one-shot lifecycle subscription awaits ordered metadata and omits request 
   }
 });
 
-test("persistent worker requests publish successful and AbortSignal-cancelled lifecycle metadata", async () => {
+test('persistent worker requests publish successful and AbortSignal-cancelled lifecycle metadata', async () => {
   const supervisor = new WorkerSupervisor({ cancellationGraceMs: 50 });
   const events: WorkerJobLifecycleSnapshot[] = [];
-  const unsubscribe = supervisor.subscribeJobLifecycle((event) => { events.push(event); });
-  const service = await supervisor.createService("story", "0.1.0", workerServiceEntry);
+  const unsubscribe = supervisor.subscribeJobLifecycle(event => {
+    events.push(event);
+  });
+  const service = await supervisor.createService('story', '0.1.0', workerServiceEntry);
   try {
-    const successRequest = request("echo", { privateText: "service input" }, { id: "lifecycle-service-success" });
+    const successRequest = request('echo', { privateText: 'service input' }, { id: 'lifecycle-service-success' });
     const success = await service.request(successRequest, new AbortController().signal);
     assert.equal(success.ok, true);
-    assert.deepEqual(events.filter((event) => event.jobId === successRequest.id).map((event) => event.state), ["queued", "running", "succeeded"]);
+    assert.deepEqual(
+      events.filter(event => event.jobId === successRequest.id).map(event => event.state),
+      ['queued', 'running', 'succeeded'],
+    );
 
-    const cancelRequest = request("hold", { privateText: "service input" }, { id: "lifecycle-service-cancel", deadline: Date.now() + 4000 });
+    const cancelRequest = request(
+      'hold',
+      { privateText: 'service input' },
+      { id: 'lifecycle-service-cancel', deadline: Date.now() + 4000 },
+    );
     const controller = new AbortController();
     const cancelled = service.request(cancelRequest, controller.signal);
-    await waitForLifecycle(events, cancelRequest.id, "running");
+    await waitForLifecycle(events, cancelRequest.id, 'running');
     controller.abort();
     const cancelOutcome = await cancelled;
     assert.equal(cancelOutcome.ok, false);
-    if (!cancelOutcome.ok) assert.equal(cancelOutcome.error.code, "job_cancelled");
-    const cancelEvents = events.filter((event) => event.jobId === cancelRequest.id);
-    assert.deepEqual(cancelEvents.map((event) => event.state), ["queued", "running", "cancelled"]);
-    assert.equal(cancelEvents.at(-1)?.errorCode, "job_cancelled");
-    assert.equal("input" in (cancelEvents.at(-1) ?? {}), false);
-    assert.equal("output" in (cancelEvents.at(-1) ?? {}), false);
-    assert.equal("error" in (cancelEvents.at(-1) ?? {}), false);
+    if (!cancelOutcome.ok) assert.equal(cancelOutcome.error.code, 'job_cancelled');
+    const cancelEvents = events.filter(event => event.jobId === cancelRequest.id);
+    assert.deepEqual(
+      cancelEvents.map(event => event.state),
+      ['queued', 'running', 'cancelled'],
+    );
+    assert.equal(cancelEvents.at(-1)?.errorCode, 'job_cancelled');
+    assert.equal('input' in (cancelEvents.at(-1) ?? {}), false);
+    assert.equal('output' in (cancelEvents.at(-1) ?? {}), false);
+    assert.equal('error' in (cancelEvents.at(-1) ?? {}), false);
   } finally {
     unsubscribe();
     await service.dispose();
@@ -204,42 +240,46 @@ test("persistent worker requests publish successful and AbortSignal-cancelled li
   }
 });
 
-test("a non-cooperative queued listener cannot hold a short job deadline or shutdown", async () => {
+test('a non-cooperative queued listener cannot hold a short job deadline or shutdown', async () => {
   const supervisor = new WorkerSupervisor({ jobLifecycleListenerTimeoutMs: 250 });
   const never = new Promise<void>(() => {});
-  const states: WorkerJobLifecycleSnapshot["state"][] = [];
+  const states: WorkerJobLifecycleSnapshot['state'][] = [];
   let markQueued!: () => void;
-  const queued = new Promise<void>((resolve) => { markQueued = resolve; });
-  const job = request("hold", {}, { id: "lifecycle-never-queued", deadline: Date.now() + 200 });
-  const unsubscribe = supervisor.subscribeJobLifecycle(async (event) => {
+  const queued = new Promise<void>(resolve => {
+    markQueued = resolve;
+  });
+  const job = request('hold', {}, { id: 'lifecycle-never-queued', deadline: Date.now() + 200 });
+  const unsubscribe = supervisor.subscribeJobLifecycle(async event => {
     if (event.jobId !== job.id) return;
     states.push(event.state);
-    if (event.state === "queued") markQueued();
+    if (event.state === 'queued') markQueued();
     await never;
   });
   try {
     const running = supervisor.run(job, workerEntry);
-    await within(queued, 500, "queued lifecycle callback");
-    const outcome = await within(running, 1_000, "one-shot job promise");
-    await within(supervisor.shutdown(), 500, "supervisor shutdown");
+    await within(queued, 500, 'queued lifecycle callback');
+    const outcome = await within(running, 1_000, 'one-shot job promise');
+    await within(supervisor.shutdown(), 500, 'supervisor shutdown');
     assert.equal(outcome.ok, false);
-    if (!outcome.ok) assert.equal(outcome.error.code, "job_deadline_exceeded");
-    assert.deepEqual(states, ["queued", "failed"]);
+    if (!outcome.ok) assert.equal(outcome.error.code, 'job_deadline_exceeded');
+    assert.deepEqual(states, ['queued', 'failed']);
     assert.equal(supervisor.activeJobCount, 0);
   } finally {
     unsubscribe();
-    await within(supervisor.shutdown(), 500, "supervisor cleanup");
+    await within(supervisor.shutdown(), 500, 'supervisor cleanup');
   }
 });
 
-test("a non-cooperative running listener cannot hold a real one-shot child result", { timeout: 10_000 }, async () => {
+test('a non-cooperative running listener cannot hold a real one-shot child result', { timeout: 10_000 }, async () => {
   const supervisor = new WorkerSupervisor({ jobLifecycleListenerTimeoutMs: 25 });
   const never = new Promise<void>(() => {});
-  const job = request("echo", { privateText: "omitted" }, { id: "lifecycle-never-running" });
+  const job = request('echo', { privateText: 'omitted' }, { id: 'lifecycle-never-running' });
   let markRunning!: () => void;
-  const runningState = new Promise<void>((resolve) => { markRunning = resolve; });
-  const unsubscribe = supervisor.subscribeJobLifecycle(async (event) => {
-    if (event.jobId === job.id && event.state === "running") {
+  const runningState = new Promise<void>(resolve => {
+    markRunning = resolve;
+  });
+  const unsubscribe = supervisor.subscribeJobLifecycle(async event => {
+    if (event.jobId === job.id && event.state === 'running') {
       markRunning();
       await never;
     }
@@ -250,98 +290,103 @@ test("a non-cooperative running listener cannot hold a real one-shot child resul
     // throughout, regardless of how quickly the OS starts the child.
     const [outcome] = await Promise.all([running, runningState]);
     assert.equal(outcome.ok, true);
-    if (outcome.ok) assert.deepEqual(outcome.result.output.echo, { privateText: "omitted" });
+    if (outcome.ok) assert.deepEqual(outcome.result.output.echo, { privateText: 'omitted' });
     assert.equal(supervisor.activeJobCount, 0);
   } finally {
     unsubscribe();
-    await within(supervisor.shutdown(), 500, "supervisor cleanup");
+    await within(supervisor.shutdown(), 500, 'supervisor cleanup');
   }
 });
 
-test("a non-cooperative service listener cannot hold AbortSignal cancellation or service shutdown", async () => {
+test('a non-cooperative service listener cannot hold AbortSignal cancellation or service shutdown', async () => {
   const supervisor = new WorkerSupervisor({ jobLifecycleListenerTimeoutMs: 25, cancellationGraceMs: 50 });
   const never = new Promise<void>(() => {});
-  const service = await supervisor.createService("story", "0.1.0", workerServiceEntry);
+  const service = await supervisor.createService('story', '0.1.0', workerServiceEntry);
   const controller = new AbortController();
-  const job = request("hold", {}, { id: "lifecycle-service-never-running", deadline: Date.now() + 5_000 });
+  const job = request('hold', {}, { id: 'lifecycle-service-never-running', deadline: Date.now() + 5_000 });
   let markRunning!: () => void;
-  const runningState = new Promise<void>((resolve) => { markRunning = resolve; });
-  const unsubscribe = supervisor.subscribeJobLifecycle(async (event) => {
-    if (event.jobId === job.id && event.state === "running") {
+  const runningState = new Promise<void>(resolve => {
+    markRunning = resolve;
+  });
+  const unsubscribe = supervisor.subscribeJobLifecycle(async event => {
+    if (event.jobId === job.id && event.state === 'running') {
       markRunning();
       await never;
     }
   });
   try {
     const requestPromise = service.request(job, controller.signal);
-    await within(runningState, 1_000, "service running lifecycle callback");
+    await within(runningState, 1_000, 'service running lifecycle callback');
     controller.abort();
-    const outcome = await within(requestPromise, 500, "persistent worker cancellation");
+    const outcome = await within(requestPromise, 500, 'persistent worker cancellation');
     assert.equal(outcome.ok, false);
-    if (!outcome.ok) assert.equal(outcome.error.code, "job_cancelled");
+    if (!outcome.ok) assert.equal(outcome.error.code, 'job_cancelled');
     assert.equal(supervisor.activeJobCount, 0);
-    await within(supervisor.shutdown(), 1_000, "service shutdown");
+    await within(supervisor.shutdown(), 1_000, 'service shutdown');
   } finally {
     unsubscribe();
-    await within(supervisor.shutdown(), 1_000, "supervisor cleanup");
+    await within(supervisor.shutdown(), 1_000, 'supervisor cleanup');
   }
 });
 
-test("cancel and deadline terminate the actual child process", async () => {
+test('cancel and deadline terminate the actual child process', async () => {
   const supervisor = new WorkerSupervisor({ maxJobDurationMs: 5000, cancellationGraceMs: 50 });
-  const cancellationRequest = request("hold", {}, { deadline: Date.now() + 4000 });
+  const cancellationRequest = request('hold', {}, { deadline: Date.now() + 4000 });
   const running = supervisor.run(cancellationRequest, workerEntry);
   const pid = await waitForPid(supervisor);
   assert.equal(await supervisor.cancel(cancellationRequest.id), true);
   const result = await running;
   assert.equal(result.ok, false);
-  if (!result.ok) assert.equal(result.error.code, "job_cancelled");
+  if (!result.ok) assert.equal(result.error.code, 'job_cancelled');
   assertGone(pid);
-  assert.equal(await supervisor.cancel("missing"), false);
+  assert.equal(await supervisor.cancel('missing'), false);
 
-  const deadlineRequest = request("hold", {}, { deadline: Date.now() + 300 });
+  const deadlineRequest = request('hold', {}, { deadline: Date.now() + 300 });
   const deadlinePromise = supervisor.run(deadlineRequest, workerEntry);
   const deadlinePid = await waitForPid(supervisor);
   const deadline = await deadlinePromise;
   assert.equal(deadline.ok, false);
-  if (!deadline.ok) assert.equal(deadline.error.code, "job_deadline_exceeded");
+  if (!deadline.ok) assert.equal(deadline.error.code, 'job_deadline_exceeded');
   assertGone(deadlinePid);
 
   await supervisor.shutdown();
 });
 
-test("one-shot admission bounds child processes and queued requests, then drains on cancellation and disable", async () => {
+test('one-shot admission bounds child processes and queued requests, then drains on cancellation and disable', async () => {
   const supervisor = new WorkerSupervisor({ maxConcurrentJobs: 1, maxQueuedJobs: 1, cancellationGraceMs: 50 });
-  const activeRequest = request("hold", {}, { deadline: Date.now() + 4000 });
+  const activeRequest = request('hold', {}, { deadline: Date.now() + 4000 });
   const active = supervisor.run(activeRequest, workerEntry);
   const pid = await waitForPid(supervisor);
 
-  const queuedRequest = request("hold", {}, { deadline: Date.now() + 4000 });
+  const queuedRequest = request('hold', {}, { deadline: Date.now() + 4000 });
   const queuedController = new AbortController();
   const queued = supervisor.run(queuedRequest, workerEntry, queuedController.signal);
   const overloaded = await supervisor.run(request(), workerEntry);
   assert.equal(overloaded.ok, false);
   if (!overloaded.ok) {
-    assert.equal(overloaded.error.code, "worker_overloaded");
+    assert.equal(overloaded.error.code, 'worker_overloaded');
     assert.equal(overloaded.error.retryable, true);
   }
   assert.equal(supervisor.activeWorkerPids.length, 1);
   queuedController.abort();
   const queuedResult = await queued;
   assert.equal(queuedResult.ok, false);
-  if (!queuedResult.ok) assert.equal(queuedResult.error.code, "job_cancelled");
+  if (!queuedResult.ok) assert.equal(queuedResult.error.code, 'job_cancelled');
   assert.equal(supervisor.activeWorkerPids.length, 1);
 
-  await supervisor.cancelModule("story");
+  await supervisor.cancelModule('story');
   const activeResult = await active;
   assert.equal(activeResult.ok, false);
-  if (!activeResult.ok) assert.equal(activeResult.error.code, "job_cancelled");
-  assert.throws(() => process.kill(pid, 0), (error: unknown) => (error as NodeJS.ErrnoException).code === "ESRCH");
+  if (!activeResult.ok) assert.equal(activeResult.error.code, 'job_cancelled');
+  assert.throws(
+    () => process.kill(pid, 0),
+    (error: unknown) => (error as NodeJS.ErrnoException).code === 'ESRCH',
+  );
   assert.equal(supervisor.activeJobCount, 0);
   await supervisor.shutdown();
 });
 
-test("persistent service and per-service job admission are bounded and require consumer cancellation", async () => {
+test('persistent service and per-service job admission are bounded and require consumer cancellation', async () => {
   assert.throws(() => new WorkerSupervisor({ maxConcurrentJobs: Number.POSITIVE_INFINITY }), RangeError);
   const supervisor = new WorkerSupervisor({
     maxWorkerServices: 1,
@@ -349,41 +394,41 @@ test("persistent service and per-service job admission are bounded and require c
     maxQueuedServiceJobs: 1,
     cancellationGraceMs: 100,
   });
-  const service = await supervisor.createService("story", "0.1.0", workerServiceEntry);
+  const service = await supervisor.createService('story', '0.1.0', workerServiceEntry);
   await assert.rejects(
-    supervisor.createService("nlp", "0.1.0", workerServiceEntry),
-    (error: unknown) => (error as { code?: string }).code === "worker_overloaded",
+    supervisor.createService('nlp', '0.1.0', workerServiceEntry),
+    (error: unknown) => (error as { code?: string }).code === 'worker_overloaded',
   );
   // @ts-expect-error Missing cancellation is deliberately rejected at runtime.
   const noSignal = await service.request(request());
   assert.equal(noSignal.ok, false);
-  if (!noSignal.ok) assert.equal(noSignal.error.code, "job_cancellation_required");
+  if (!noSignal.ok) assert.equal(noSignal.error.code, 'job_cancellation_required');
 
-  const activeRequest = request("hold", {}, { deadline: Date.now() + 4000 });
+  const activeRequest = request('hold', {}, { deadline: Date.now() + 4000 });
   const activeController = new AbortController();
   const running = service.request<{ pid: number }>(activeRequest, activeController.signal);
   const pid = await waitForPid(supervisor);
   await waitForJob(supervisor);
 
-  const queuedRequest = request("hold", {}, { deadline: Date.now() + 4000 });
+  const queuedRequest = request('hold', {}, { deadline: Date.now() + 4000 });
   const queuedController = new AbortController();
   const queued = service.request(queuedRequest, queuedController.signal);
   const overloaded = await service.request(request(), new AbortController().signal);
   assert.equal(overloaded.ok, false);
-  if (!overloaded.ok) assert.equal(overloaded.error.code, "worker_overloaded");
+  if (!overloaded.ok) assert.equal(overloaded.error.code, 'worker_overloaded');
   assert.equal(supervisor.activeWorkerPids.length, 1);
 
   queuedController.abort();
   const queuedResult = await queued;
   assert.equal(queuedResult.ok, false);
-  if (!queuedResult.ok) assert.equal(queuedResult.error.code, "job_cancelled");
+  if (!queuedResult.ok) assert.equal(queuedResult.error.code, 'job_cancelled');
   activeController.abort();
   const outcome = await running;
   assert.equal(outcome.ok, false);
-  if (!outcome.ok) assert.equal(outcome.error.code, "job_cancelled");
+  if (!outcome.ok) assert.equal(outcome.error.code, 'job_cancelled');
   assert.doesNotThrow(() => process.kill(pid, 0));
 
-  const disableActiveRequest = request("hold", {}, { deadline: Date.now() + 4000 });
+  const disableActiveRequest = request('hold', {}, { deadline: Date.now() + 4000 });
   const disableActive = service.request(disableActiveRequest, new AbortController().signal);
   await waitForJob(supervisor);
   const disableQueuedRequest = request();
@@ -391,13 +436,16 @@ test("persistent service and per-service job admission are bounded and require c
   await service.dispose();
   for (const result of await Promise.all([disableActive, disableQueued])) {
     assert.equal(result.ok, false);
-    if (!result.ok) assert.equal(result.error.code, "job_cancelled");
+    if (!result.ok) assert.equal(result.error.code, 'job_cancelled');
   }
-  assert.throws(() => process.kill(pid, 0), (error: unknown) => (error as NodeJS.ErrnoException).code === "ESRCH");
+  assert.throws(
+    () => process.kill(pid, 0),
+    (error: unknown) => (error as NodeJS.ErrnoException).code === 'ESRCH',
+  );
   await supervisor.shutdown();
 });
 
-test("spawn errors close one-shot and persistent worker records and release their admission slots", async () => {
+test('spawn errors close one-shot and persistent worker records and release their admission slots', async () => {
   const supervisor = new WorkerSupervisor({
     workerExecPath: missingNodeExecutable,
     maxConcurrentJobs: 1,
@@ -408,15 +456,15 @@ test("spawn errors close one-shot and persistent worker records and release thei
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const outcome = await supervisor.run(request(), workerEntry);
       assert.equal(outcome.ok, false);
-      if (!outcome.ok) assert.equal(outcome.error.code, "worker_start_failed");
+      if (!outcome.ok) assert.equal(outcome.error.code, 'worker_start_failed');
       assert.equal(supervisor.activeJobCount, 0);
       assert.deepEqual(supervisor.activeWorkerPids, []);
     }
 
     for (let attempt = 0; attempt < 2; attempt += 1) {
       await assert.rejects(
-        supervisor.createService("nlp", "0.1.0", workerServiceEntry),
-        (error: unknown) => (error as { code?: string }).code === "worker_start_failed",
+        supervisor.createService('nlp', '0.1.0', workerServiceEntry),
+        (error: unknown) => (error as { code?: string }).code === 'worker_start_failed',
       );
       assert.deepEqual(supervisor.activeWorkerPids, []);
     }
@@ -425,13 +473,13 @@ test("spawn errors close one-shot and persistent worker records and release thei
   }
 });
 
-test("a timed-out unready service keeps its process slot until its resistant child exits", async () => {
+test('a timed-out unready service keeps its process slot until its resistant child exits', async () => {
   const supervisor = new WorkerSupervisor({ maxWorkerServices: 1, maxJobDurationMs: 1000, cancellationGraceMs: 250 });
   let pid: number | undefined;
   let startupFailure: Promise<unknown> | undefined;
   try {
     const startedAt = Date.now();
-    startupFailure = supervisor.createService("nlp", "0.1.0", unreadyWorkerServiceEntry).then(
+    startupFailure = supervisor.createService('nlp', '0.1.0', unreadyWorkerServiceEntry).then(
       () => undefined,
       (error: unknown) => error,
     );
@@ -442,89 +490,108 @@ test("a timed-out unready service keeps its process slot until its resistant chi
     let ready = false;
     try {
       while (Date.now() < readinessDeadline) {
-        const candidates = (await readdir(tmpdir())).filter((name) => name.startsWith(markerPrefix));
+        const candidates = (await readdir(tmpdir())).filter(name => name.startsWith(markerPrefix));
         for (const candidate of candidates) {
           const candidatePath = join(tmpdir(), candidate);
           try {
-            const marker = /^initialized:(\d+):(\d+)$/u.exec(await readFile(candidatePath, "utf8"));
+            const marker = /^initialized:(\d+):(\d+)$/u.exec(await readFile(candidatePath, 'utf8'));
             if (Number(marker?.[1]) === pid && Number(marker?.[2]) >= startedAt) {
               initialized = candidatePath;
               ready = true;
               break;
             }
-          } catch { /* The worker may not have installed its SIGTERM handler yet. */ }
+          } catch {
+            /* The worker may not have installed its SIGTERM handler yet. */
+          }
         }
         if (ready) break;
-        await new Promise((resolve) => setTimeout(resolve, 5));
+        await new Promise(resolve => setTimeout(resolve, 5));
       }
-      assert.ok(ready, "the child must report that its SIGTERM handler is installed before the startup timeout");
+      assert.ok(ready, 'the child must report that its SIGTERM handler is installed before the startup timeout');
     } finally {
       if (initialized) await rm(initialized, { force: true });
     }
-    await new Promise((resolve) => setTimeout(resolve, Math.max(0, 1025 - (Date.now() - startedAt))));
-    assert.doesNotThrow(() => process.kill(pid!, 0), "the startup timeout should still be draining the SIGTERM-resistant process");
+    await new Promise(resolve => setTimeout(resolve, Math.max(0, 1025 - (Date.now() - startedAt))));
+    assert.doesNotThrow(() => process.kill(pid!, 0), 'the startup timeout should still be draining the SIGTERM-resistant process');
 
-    const replacement = await supervisor.createService("story", "0.1.0", workerServiceEntry).then(
-      (service) => ({ service }),
+    const replacement = await supervisor.createService('story', '0.1.0', workerServiceEntry).then(
+      service => ({ service }),
       (error: unknown) => ({ error }),
     );
-    if ("service" in replacement) await replacement.service.dispose();
-    assert.ok("error" in replacement, "a replacement service must be rejected while the old process remains alive");
-    if ("error" in replacement) assert.equal((replacement.error as { code?: string }).code, "worker_overloaded");
+    if ('service' in replacement) await replacement.service.dispose();
+    assert.ok('error' in replacement, 'a replacement service must be rejected while the old process remains alive');
+    if ('error' in replacement) assert.equal((replacement.error as { code?: string }).code, 'worker_overloaded');
 
     const error = await startupFailure;
-    assert.equal((error as { code?: string } | undefined)?.code, "worker_service_start_timeout");
+    assert.equal((error as { code?: string } | undefined)?.code, 'worker_service_start_timeout');
     assertGone(pid);
   } finally {
     if (startupFailure) await startupFailure;
     await supervisor.shutdown();
     if (pid !== undefined) {
-      try { process.kill(pid, "SIGKILL"); } catch { /* The supervised child has already exited. */ }
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch {
+        /* The supervised child has already exited. */
+      }
     }
   }
 });
 
-test("worker IPC enforces the shared UTF-8 input and output byte limits and identity", async () => {
+test('worker IPC enforces the shared UTF-8 input and output byte limits and identity', async () => {
   const supervisor = new WorkerSupervisor();
-  const oversizedInput = request("echo", { text: "x".repeat(MAX_JOB_INPUT_BYTES) });
+  const oversizedInput = request('echo', { text: 'x'.repeat(MAX_JOB_INPUT_BYTES) });
   const inputResult = await supervisor.run(oversizedInput, workerEntry);
   assert.equal(inputResult.ok, false);
-  if (!inputResult.ok) assert.equal(inputResult.error.code, "job_input_too_large");
+  if (!inputResult.ok) assert.equal(inputResult.error.code, 'job_input_too_large');
   assert.equal(supervisor.activeJobCount, 0);
 
-  const outputResult = await supervisor.run(request("large", { size: MAX_JOB_OUTPUT_BYTES }), workerEntry);
+  const outputResult = await supervisor.run(request('large', { size: MAX_JOB_OUTPUT_BYTES }), workerEntry);
   assert.equal(outputResult.ok, false);
-  if (!outputResult.ok) assert.equal(outputResult.error.code, "job_output_too_large");
+  if (!outputResult.ok) assert.equal(outputResult.error.code, 'job_output_too_large');
 
-  const mismatch = await supervisor.run(request("echo", {}, { modelVersion: "wrong" }), workerEntry);
+  const mismatch = await supervisor.run(request('echo', {}, { modelVersion: 'wrong' }), workerEntry);
   assert.equal(mismatch.ok, false);
-  if (!mismatch.ok) assert.equal(mismatch.error.code, "worker_identity_mismatch");
+  if (!mismatch.ok) assert.equal(mismatch.error.code, 'worker_identity_mismatch');
   await supervisor.shutdown();
 });
 
-test("an unresponsive cancel replaces only the service generation: other consumers fail explicitly and later requests run on a new process", { timeout: 15_000 }, async () => {
-  const supervisor = new WorkerSupervisor({ maxJobDurationMs: 5_000, cancellationGraceMs: 100, maxWorkerServices: 1, maxConcurrentServiceJobs: 2 });
+test('an unresponsive cancel replaces only the service generation: other consumers fail explicitly and later requests run on a new process', {
+  timeout: 15_000,
+}, async () => {
+  const supervisor = new WorkerSupervisor({
+    maxJobDurationMs: 5_000,
+    cancellationGraceMs: 100,
+    maxWorkerServices: 1,
+    maxConcurrentServiceJobs: 2,
+  });
   const events: WorkerJobLifecycleSnapshot[] = [];
-  supervisor.subscribeJobLifecycle((event) => { events.push(event); });
-  const service = await supervisor.createService("story", "0.1.0", workerServiceEntry);
+  supervisor.subscribeJobLifecycle(event => {
+    events.push(event);
+  });
+  const service = await supervisor.createService('story', '0.1.0', workerServiceEntry);
   const cancelled = new AbortController();
   const bystander = new AbortController();
   const follower = new AbortController();
   try {
     const oldPid = await waitForPid(supervisor);
-    const stubborn = service.request(request("stubborn", {}, { id: "stubborn-job" }), cancelled.signal);
-    const other = service.request(request("hold", {}, { id: "bystander-job" }), bystander.signal);
-    await waitForLifecycle(events, "stubborn-job", "running");
-    await waitForLifecycle(events, "bystander-job", "running");
+    const stubborn = service.request(request('stubborn', {}, { id: 'stubborn-job' }), cancelled.signal);
+    const other = service.request(request('hold', {}, { id: 'bystander-job' }), bystander.signal);
+    await waitForLifecycle(events, 'stubborn-job', 'running');
+    await waitForLifecycle(events, 'bystander-job', 'running');
     cancelled.abort();
-    const cancelOutcome = await within(stubborn, 2_000, "stubborn cancellation");
+    const cancelOutcome = await within(stubborn, 2_000, 'stubborn cancellation');
     assert.equal(cancelOutcome.ok, false);
-    if (!cancelOutcome.ok) assert.equal(cancelOutcome.error.code, "job_cancelled");
-    const otherOutcome = await within(other, 2_000, "bystander failure");
+    if (!cancelOutcome.ok) assert.equal(cancelOutcome.error.code, 'job_cancelled');
+    const otherOutcome = await within(other, 2_000, 'bystander failure');
     assert.equal(otherOutcome.ok, false);
-    if (!otherOutcome.ok) assert.equal(otherOutcome.error.code, "worker_cancel_unresponsive");
+    if (!otherOutcome.ok) assert.equal(otherOutcome.error.code, 'worker_cancel_unresponsive');
     // The follow-up request is accepted while the old process may still be draining and is served by a new, single process.
-    const next = await within(service.request(request("echo", { value: "after" }, { id: "follower-job" }), follower.signal), 3_000, "follow-up request");
+    const next = await within(
+      service.request(request('echo', { value: 'after' }, { id: 'follower-job' }), follower.signal),
+      3_000,
+      'follow-up request',
+    );
     assert.equal(next.ok, true);
     if (next.ok) assert.notEqual((next.result.output as { pid: number }).pid, oldPid);
     assertGone(oldPid);
@@ -532,9 +599,9 @@ test("an unresponsive cancel replaces only the service generation: other consume
     assert.equal(supervisor.activeJobCount, 0);
     await service.dispose();
     assert.deepEqual(supervisor.activeWorkerPids, []);
-    const afterDispose = await service.request(request("echo", {}, { id: "after-dispose" }), new AbortController().signal);
+    const afterDispose = await service.request(request('echo', {}, { id: 'after-dispose' }), new AbortController().signal);
     assert.equal(afterDispose.ok, false);
-    if (!afterDispose.ok) assert.equal(afterDispose.error.code, "worker_service_disposed");
+    if (!afterDispose.ok) assert.equal(afterDispose.error.code, 'worker_service_disposed');
     assert.deepEqual(supervisor.activeWorkerPids, []);
   } finally {
     await supervisor.shutdown();
