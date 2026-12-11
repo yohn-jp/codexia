@@ -1018,6 +1018,10 @@ class SupervisedWorkerService implements WorkerService {
       generation.resolveExit();
       this.finishDispose();
     };
+    // A generation that lost its IPC channel can no longer serve requests; terminate it so it is replaced after exit.
+    child.once('disconnect', () => {
+      if (!this.disposed) this.killService(generation, machineError('worker_ipc_disconnected', 'Worker service IPC channel closed', true));
+    });
     child.once('exit', finish);
     child.once('close', finish);
     generation.readyTimer = setTimeout(
@@ -1066,6 +1070,10 @@ class SupervisedWorkerService implements WorkerService {
       }
       if (this.records.get(record.request.id) !== record || record.stopError) return;
       if (!generation.exitSeen && !generation.terminalError && generation.child?.connected) break;
+      // A live generation without an IPC channel cannot serve; terminate it so the retry waits for its exit and starts a new one.
+      if (!generation.exitSeen && !generation.terminalError) {
+        this.killService(generation, machineError('worker_ipc_disconnected', 'Worker service IPC channel closed', true));
+      }
       generation = undefined;
     }
     if (!generation) {
@@ -1108,7 +1116,8 @@ class SupervisedWorkerService implements WorkerService {
   }
 
   private receive(generation: ServiceGeneration, message: unknown): void {
-    if (generation.exitSeen) return;
+    // Once termination is decided, no response of that generation may complete a request; exit fails them explicitly.
+    if (generation.exitSeen || generation.terminalError) return;
     if (!message || typeof message !== 'object') {
       this.killService(generation, machineError('worker_protocol_error', 'Worker service returned an invalid message'));
       return;

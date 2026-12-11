@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { EventEmitter } from 'node:events';
-import { readdir, readFile, rm } from 'node:fs/promises';
+import { copyFile, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -738,5 +738,124 @@ test('late message, error and exit events replayed on a replaced generation chil
     if (!outcome.ok) assert.equal(outcome.error.code, 'job_cancelled');
   } finally {
     await supervisor.shutdown();
+  }
+});
+
+test('a result that arrives after the supervisor decided to terminate a generation never completes another consumer successfully', {
+  timeout: 15_000,
+}, async () => {
+  const supervisor = new WorkerSupervisor({
+    maxJobDurationMs: 5_000,
+    cancellationGraceMs: 300,
+    maxWorkerServices: 1,
+    maxConcurrentServiceJobs: 4,
+  });
+  const events: WorkerJobLifecycleSnapshot[] = [];
+  supervisor.subscribeJobLifecycle(event => {
+    events.push(event);
+  });
+  const service = await supervisor.createService('story', '0.1.0', workerServiceEntry);
+  const stubbornAbort = new AbortController();
+  const bystanderAbort = new AbortController();
+  try {
+    const oldPid = await waitForPid(supervisor);
+    const stubborn = service.request(request('stubborn', {}, { id: 'kill-trigger' }), stubbornAbort.signal);
+    const bystander = service.request(request('term-reply', {}, { id: 'bystander-term-reply' }), bystanderAbort.signal);
+    await waitForLifecycle(events, 'kill-trigger', 'running');
+    await waitForLifecycle(events, 'bystander-term-reply', 'running');
+    stubbornAbort.abort();
+    // After the grace period the supervisor sends SIGTERM; the child then answers the bystander before it exits.
+    const outcome = await within(bystander, 3_000, 'bystander outcome');
+    assert.equal(outcome.ok, false, 'a response racing a termination decision must not be accepted as success');
+    if (!outcome.ok) assert.equal(outcome.error.code, 'worker_cancel_unresponsive');
+    assert.equal((await within(stubborn, 3_000, 'stubborn outcome')).ok, false);
+    const next = await within(
+      service.request(request('echo', {}, { id: 'after-term-reply' }), new AbortController().signal),
+      3_000,
+      'follow-up',
+    );
+    assert.equal(next.ok, true);
+    if (next.ok) assert.notEqual((next.result.output as { pid: number }).pid, oldPid);
+    assertGone(oldPid);
+  } finally {
+    await supervisor.shutdown();
+  }
+});
+
+test('a live generation whose IPC channel closed is terminated and replaced instead of failing every later request', {
+  timeout: 15_000,
+}, async () => {
+  const supervisor = new WorkerSupervisor({ maxJobDurationMs: 5_000, cancellationGraceMs: 200, maxWorkerServices: 1 });
+  const service = await supervisor.createService('story', '0.1.0', workerServiceEntry);
+  const generationOf = () => (service as unknown as { generation?: { child?: { disconnect(): void; connected: boolean } } }).generation;
+  try {
+    const first = await within(
+      service.request(request('linger', {}, { id: 'linger-1' }), new AbortController().signal),
+      2_000,
+      'linger request',
+    );
+    assert.equal(first.ok, true);
+    const oldPid = first.ok ? (first.result.output as { pid: number }).pid : -1;
+    generationOf()?.child?.disconnect();
+    assert.doesNotThrow(() => process.kill(oldPid, 0), 'the lingering process outlives its IPC channel');
+    const next = await within(
+      service.request(request('echo', {}, { id: 'after-disconnect' }), new AbortController().signal),
+      3_000,
+      'request after IPC loss',
+    );
+    assert.equal(next.ok, true, 'the disconnected generation must be replaced');
+    if (next.ok) assert.notEqual((next.result.output as { pid: number }).pid, oldPid);
+    assertGone(oldPid);
+    assert.equal(supervisor.activeWorkerPids.length, 1);
+  } finally {
+    await supervisor.shutdown();
+  }
+});
+
+test('a failed regeneration start fails explicitly, holds no process or job slot, and the next request recovers', {
+  timeout: 15_000,
+}, async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'codexia-regeneration-'));
+  const entry = join(directory, 'worker-service.mjs');
+  await copyFile(workerServiceEntry, entry);
+  const supervisor = new WorkerSupervisor({ maxJobDurationMs: 5_000, cancellationGraceMs: 100, maxWorkerServices: 1 });
+  const events: WorkerJobLifecycleSnapshot[] = [];
+  supervisor.subscribeJobLifecycle(event => {
+    events.push(event);
+  });
+  const service = await supervisor.createService('story', '0.1.0', entry);
+  const stubbornAbort = new AbortController();
+  try {
+    const stubborn = service.request(request('stubborn', {}, { id: 'regen-trigger' }), stubbornAbort.signal);
+    await waitForLifecycle(events, 'regen-trigger', 'running');
+    stubbornAbort.abort();
+    assert.equal((await within(stubborn, 3_000, 'generation termination')).ok, false);
+    // The replacement generation cannot start: its entry point is gone.
+    await rm(entry);
+    const failed = await within(
+      service.request(request('echo', {}, { id: 'regen-fail' }), new AbortController().signal),
+      3_000,
+      'failed regeneration',
+    );
+    assert.equal(failed.ok, false);
+    if (!failed.ok) assert.equal(failed.error.code, 'worker_entry_missing');
+    assert.equal(supervisor.activeJobCount, 0);
+    assert.deepEqual(supervisor.activeWorkerPids, []);
+    // The lease is still valid: once the entry point exists again, the next request starts a healthy generation.
+    await copyFile(workerServiceEntry, entry);
+    const recovered = await within(
+      service.request(request('echo', {}, { id: 'regen-recovered' }), new AbortController().signal),
+      3_000,
+      'recovery',
+    );
+    assert.equal(recovered.ok, true);
+    assert.equal(supervisor.activeWorkerPids.length, 1);
+    await service.dispose();
+    assert.deepEqual(supervisor.activeWorkerPids, []);
+    const afterDispose = await service.request(request('echo', {}, { id: 'regen-after-dispose' }), new AbortController().signal);
+    assert.equal(afterDispose.ok, false);
+  } finally {
+    await supervisor.shutdown();
+    await rm(directory, { recursive: true, force: true });
   }
 });
