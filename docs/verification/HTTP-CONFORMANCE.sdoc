@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: d1835dc70082a803cc38ea2020950014
 STATEMENT: >>>
-`run.mjs` runs the official Schemathesis CLI against the generated OpenAPI and the current Fastify server backed by a dedicated disposable PostgreSQL database. It selects all generated persistence operations and the owner API `GET` operations whose contract status is complete. The owner API selection is derived independently from the generated OpenAPI (owner-principal reads under `/api/session`, `/api/inbox`, `/api/review-queue` and `/api/projects`, excluding event streams and operations marked incomplete) and is compared with the count Schemathesis selects. Auth, MCP, streaming, module, Backup Console, mutating owner API and incomplete operations are excluded from this G2 pass because they require their own fixture setup or independent evidence; they are not counted as covered here.
+`run.mjs` runs the official Schemathesis CLI against the generated OpenAPI and the current Fastify server backed by a dedicated disposable PostgreSQL database. It selects all generated persistence operations and the owner API `GET` operations. The owner API selection is derived independently from the generated OpenAPI (owner-principal reads under `/api/session`, `/api/inbox`, `/api/review-queue` and `/api/projects`, excluding event streams) and is compared with the count Schemathesis selects. Auth, MCP, streaming, module, Backup Console, and mutating owner API operations are excluded from this G2 pass because they require their own fixture setup or independent evidence; they are not counted as covered here.
 
 The harness runs four checks:
 

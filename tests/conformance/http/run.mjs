@@ -46,7 +46,7 @@ const report = {
     includePathRegex: '^/api/v1/persistence(?:/|$)',
     operations: [],
     excludedOperationCount: 0,
-    excludedReason: 'auth, MCP, streaming, module, Backup Console, mutating owner API and incomplete operations are outside this pass; they require their own fixture semantics or independent evidence',
+    excludedReason: 'auth, MCP, streaming, module, Backup Console, and mutating owner API operations are outside this pass; they require their own fixture semantics or independent evidence',
   },
   phases: [],
 };
@@ -105,8 +105,8 @@ try {
   if (!base.phase.gate.passed) failed = true;
   report.semanticControls = await verifySemanticControls(fixture.apiOrigin, token);
 
-  // Owner API reads share the fixture, bearer and state already prepared for persistence; mutation, SSE and
-  // operations still marked incomplete keep their dedicated evidence.
+  // Owner API reads share the fixture, bearer and state already prepared for persistence; mutation and SSE
+  // operations keep their dedicated evidence.
   const ownerRead = ownerReadOperations(openApiPath);
   report.target.operations.push(`${ownerRead.length} owner API GET operations outside persistence`);
   report.target.excludedOperationCount -= ownerRead.length;
@@ -435,7 +435,6 @@ function ownerReadOperations(openApiFile) {
     const operation = item.get;
     if (!operation?.operationId || path.startsWith('/api/v1/persistence') || path.endsWith('/events')) continue;
     if (!/^\/api\/(?:session|inbox|review-queue|projects)(?:\/|$)/u.test(path)) continue;
-    if (operation['x-codexia-contract-status'] === 'incomplete') continue;
     operations.push({ path, operationId: operation.operationId });
   }
   return operations;
