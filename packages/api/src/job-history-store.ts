@@ -96,6 +96,72 @@ export class JobHistoryError extends Error {
   }
 }
 
+/** Internal signal: finished rows whose exact size is not known yet, to be measured outside the history lock before admission retries. */
+class UnmeasuredRows extends Error {
+  constructor(readonly rows: readonly { id: string; finishedAt: string }[]) {
+    super('Finished job sizes are not measured yet');
+  }
+}
+
+const recordBytes = (entry: StoredJob): number => Buffer.byteLength(JSON.stringify(entry), 'utf8');
+
+/**
+ * Exact logical record sizes of finished rows. A finished row never changes, so its size, measured once or known when this
+ * process wrote it, stays exact; the SQL measure remains the authority for any row not listed here. Measuring a result of dense
+ * exponent-range numbers in SQL takes seconds, so admission must not repeat it for every retained row under the history lock.
+ */
+class FinishedSizes {
+  private static readonly LIMIT = 2048;
+  private readonly bytes = new Map<string, number>();
+  private staged: [string, number][] = [];
+
+  private static key(id: string, finishedAt: string): string {
+    return `${new Date(finishedAt).toISOString()}\n${id}`;
+  }
+
+  has(id: string, finishedAt: string): boolean {
+    return this.bytes.has(FinishedSizes.key(id, finishedAt));
+  }
+
+  remember(id: string, finishedAt: string, bytes: number): void {
+    this.set(FinishedSizes.key(id, finishedAt), bytes);
+  }
+
+  /** Remember a finished record written in the open transaction once it commits. */
+  stage(entry: StoredJob): void {
+    if (entry.job.finishedAt !== null) this.staged.push([FinishedSizes.key(entry.job.id, entry.job.finishedAt), recordBytes(entry)]);
+  }
+
+  commit(): void {
+    for (const [key, bytes] of this.staged) this.set(key, bytes);
+    this.staged = [];
+  }
+
+  discard(): void {
+    this.staged = [];
+  }
+
+  /** Parallel arrays for the eviction statement: id, finished_at, bytes. */
+  arrays(): [string[], string[], number[]] {
+    const ids: string[] = [];
+    const stamps: string[] = [];
+    const sizes: number[] = [];
+    for (const [key, bytes] of this.bytes) {
+      const split = key.indexOf('\n');
+      stamps.push(key.slice(0, split));
+      ids.push(key.slice(split + 1));
+      sizes.push(bytes);
+    }
+    return [ids, stamps, sizes];
+  }
+
+  private set(key: string, bytes: number): void {
+    this.bytes.delete(key);
+    this.bytes.set(key, bytes);
+    if (this.bytes.size > FinishedSizes.LIMIT) this.bytes.delete(this.bytes.keys().next().value!);
+  }
+}
+
 /** PostgreSQL handle shared with the API's persistence; the store never owns or closes it. */
 export type JobHistoryDatabase = Pick<Pool, 'connect' | 'query'>;
 
@@ -220,12 +286,15 @@ const JOB_ADMISSION_PROBE_SQL = `
 
 /**
  * Evict the oldest finished jobs, by (finished_at, id), until the new record and every reservation fit in the count and
- * logical-size bounds. Unfinished jobs are never candidates. $1 = new record cost, $2 = its reservation.
+ * logical-size bounds. Unfinished jobs are never candidates. $1 = new record cost, $2 = its reservation; $3..$5 = the exact record
+ * sizes already known for finished rows (id, finished_at, bytes), used instead of measuring those rows again.
  */
 const JOB_EVICT_SQL = `
   WITH sized AS (
-    SELECT j.id, j.finished_at, ${jobBytesSql('j', true)} + 1 AS cost, ${jobReservationSql('j')} AS reserve
+    SELECT j.id, j.finished_at, coalesce(k.bytes, ${jobBytesSql('j', true)}) + 1 AS cost, ${jobReservationSql('j')} AS reserve
     FROM codexia_job_history.job j
+    LEFT JOIN unnest($3::text[], $4::timestamptz[], $5::bigint[]) AS k(id, finished_at, bytes)
+      ON k.id = j.id AND k.finished_at = j.finished_at
   ), totals AS (
     SELECT count(*) + 1 AS n, coalesce(sum(cost + reserve), 0) + $1::bigint + $2::bigint AS total FROM sized
   ), ranked AS (
@@ -261,11 +330,12 @@ const NEXT_UPDATED_AT_SQL = `GREATEST(date_trunc('milliseconds', statement_times
 /** Durable owner-host history for real module-runtime jobs. Construction performs no I/O. */
 export class JobHistoryStore {
   private serial = Promise.resolve();
+  private readonly sizes = new FinishedSizes();
 
   constructor(private readonly database: JobHistoryDatabase) {}
 
   async record(lifecycle: WorkerJobLifecycle): Promise<JobEvent> {
-    return this.exclusive(async client => {
+    return this.exclusive(async (client, measured) => {
       const normalized = normalizeLifecycle(lifecycle);
       const ownerKey = hash('owner');
       const projectKey = projectKeyFor(normalized.projectId);
@@ -296,8 +366,9 @@ export class JobHistoryStore {
              updated_at=$8, finished_at=$9 WHERE id=$1`,
           [job.id, job.status, job.progress, JSON.stringify(job.result), job.error, null, null, job.updatedAt, job.finishedAt],
         );
+        this.sizes.stage({ kind: 'worker', ownerKey, projectKey, job });
       } else {
-        await admitJob(client, { kind: 'worker', ownerKey, projectKey, job });
+        await admitJob(client, { kind: 'worker', ownerKey, projectKey, job }, this.sizes, measured);
       }
       if (isTerminal(normalized.state) && current?.job.finishedAt == null) await addInboxItem(client, job, ownerKey, projectKey);
       return jobEvent(job);
@@ -306,7 +377,7 @@ export class JobHistoryStore {
 
   /** Register a source domain task before invoking its action. No action input is retained. */
   async beginDomainJob(input: { id: string; type: string; projectId: string }): Promise<JobEvent> {
-    return this.exclusive(async client => {
+    return this.exclusive(async (client, measured) => {
       const id = boundedText(input.id, 1, 128, /^[A-Za-z0-9_-]+$/u, 'job ID');
       const type = boundedText(input.type, 1, 64, /^[a-z][a-z0-9-]*$/u, 'domain job type');
       if (!isProjectId(input.projectId)) throw new JobHistoryError('job_identity_invalid', 'Domain job project identity is invalid');
@@ -336,7 +407,7 @@ export class JobHistoryStore {
         updatedAt: now,
         finishedAt: null,
       };
-      await admitJob(client, { kind: 'domain', ownerKey, projectKey, job });
+      await admitJob(client, { kind: 'domain', ownerKey, projectKey, job }, this.sizes, measured);
       return jobEvent(job);
     });
   }
@@ -420,6 +491,7 @@ export class JobHistoryStore {
           completed.finishedAt,
         ],
       );
+      this.sizes.stage({ kind: 'domain', ownerKey: current.ownerKey, projectKey: current.projectKey, job: completed });
       await addInboxItem(client, completed, current.ownerKey, current.projectKey);
       return jobEvent(completed);
     });
@@ -481,9 +553,14 @@ export class JobHistoryStore {
     });
   }
 
-  /** A mutation that changes retention, reservations or notifications: one transaction serialized in the database, committed before the caller publishes. */
-  private async exclusive<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
-    const run = async (): Promise<T> => {
+  /**
+   * A mutation that changes retention, reservations or notifications: one transaction serialized in the database, committed before
+   * the caller publishes. An admission that must evict first needs the exact size of every finished row. Rows of unknown size are
+   * measured one statement each, outside the history lock, so neither one slow measurement nor their sum can exceed the statement
+   * budget or hold up a competing result commit; the retry (`measured`) then evicts from known sizes.
+   */
+  private async exclusive<T>(work: (client: PoolClient, measured: boolean) => Promise<T>): Promise<T> {
+    const run = async (measured: boolean): Promise<T> => {
       let client: PoolClient;
       try {
         client = await this.database.connect();
@@ -492,23 +569,46 @@ export class JobHistoryStore {
       }
       try {
         await client.query(`BEGIN; SELECT pg_advisory_xact_lock(${JOB_HISTORY_LOCK})`);
-        const result = await work(client);
+        const result = await work(client, measured);
         await client.query('COMMIT');
+        this.sizes.commit();
         return result;
       } catch (error) {
+        this.sizes.discard();
         await client.query('ROLLBACK').catch(() => undefined);
-        if (error instanceof JobHistoryError) throw error;
+        if (error instanceof JobHistoryError || error instanceof UnmeasuredRows) throw error;
         throw new JobHistoryError('job_history_unavailable', 'Host job history database write failed');
       } finally {
         client.release();
       }
     };
-    const result = this.serial.then(run);
+    const attempt = async (): Promise<T> => {
+      try {
+        return await run(false);
+      } catch (error) {
+        if (!(error instanceof UnmeasuredRows)) throw error;
+        await this.measure(error.rows);
+        return run(true);
+      }
+    };
+    const result = this.serial.then(attempt);
     this.serial = result.then(
       () => undefined,
       () => undefined,
     );
     return result;
+  }
+
+  private async measure(rows: readonly { id: string; finishedAt: string }[]): Promise<void> {
+    await this.read(async database => {
+      for (const row of rows) {
+        const measured = await database.query<{ bytes: string }>(
+          `SELECT ${jobBytesSql('j', true)} AS bytes FROM codexia_job_history.job j WHERE j.id=$1 AND j.finished_at=$2`,
+          [row.id, row.finishedAt],
+        );
+        if (measured.rows[0]) this.sizes.remember(row.id, row.finishedAt, Number(measured.rows[0].bytes));
+      }
+    });
   }
 
   /** Single-statement reads: one consistent snapshot, no transaction, no lock, and only the rows and columns the contract returns. */
@@ -537,17 +637,27 @@ async function findJob(database: Pick<PoolClient, 'query'>, id: string, select: 
  * Insert a new job after making room: finished jobs are evicted oldest first until the record and every unfinished job's
  * reserved terminal record fit. Admission fails, leaving every row unchanged, only when unfinished work alone would not fit.
  */
-async function admitJob(client: PoolClient, entry: StoredJob): Promise<void> {
+async function admitJob(client: PoolClient, entry: StoredJob, sizes: FinishedSizes, measured: boolean): Promise<void> {
   const cost = Buffer.byteLength(JSON.stringify(entry), 'utf8') + 1;
   const reserve = isFinalStatus(entry.job.status) ? 0 : entry.kind === 'domain' ? DOMAIN_RESERVATION_BYTES : WORKER_RESERVATION_BYTES;
   const probe = (await client.query<{ n: number; total: number }>(JOB_ADMISSION_PROBE_SQL)).rows[0]!;
   if (probe.n + 1 > MAX_RETAINED_JOBS || probe.total + cost + reserve > MAX_STATE_BYTES) {
-    const left = (await client.query<{ n: number; total: number }>(JOB_EVICT_SQL, [cost, reserve])).rows[0]!;
+    if (!measured) {
+      const finished = await client.query<{ id: string; finished_at: Date }>(
+        'SELECT id, finished_at FROM codexia_job_history.job WHERE finished_at IS NOT NULL',
+      );
+      const unknown = finished.rows
+        .map(row => ({ id: row.id, finishedAt: row.finished_at.toISOString() }))
+        .filter(row => !sizes.has(row.id, row.finishedAt));
+      if (unknown.length > 0) throw new UnmeasuredRows(unknown);
+    }
+    const left = (await client.query<{ n: number; total: number }>(JOB_EVICT_SQL, [cost, reserve, ...sizes.arrays()])).rows[0]!;
     if (left.n > MAX_RETAINED_JOBS || left.total > MAX_STATE_BYTES) {
       throw new JobHistoryError('job_history_full', 'Host job history cannot retain another job beside unfinished work');
     }
   }
   const { job } = entry;
+  sizes.stage(entry);
   await client.query(
     `INSERT INTO codexia_job_history.job
        (id, kind, owner_key, project_key, type, status, progress, result, error, error_code, retryable, created_at, updated_at, finished_at)

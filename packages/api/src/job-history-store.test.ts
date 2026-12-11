@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import type { ActionResult } from '@codexia/contracts';
-import { initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
+import { createRuntimePostgresPool, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import { Pool } from 'pg';
 import { JobHistoryError, JobHistoryStore, jobBytesSql } from './job-history-store.js';
 
@@ -427,6 +427,36 @@ describe('PostgreSQL job history', () => {
     for (const row of exact.rows) assert.equal(row.bytes, expected.get(row.id), `exact measure of ${row.id}`);
     for (const row of bound.rows)
       assert.ok(row.bytes >= expected.get(row.id)!, `the admission probe of ${row.id} must never be below the exact measure`);
+  });
+
+  it('admits a job and finishes a racing one within the production wait budget when retained results are dense exponent-range numbers', async () => {
+    // Four results at the 8 MiB JSONB-text bound whose numbers all need exponent notation in JavaScript: the logical size is far
+    // smaller, so the JSONB-text upper bound asks for eviction while every record fits. A regular-expression measure of each
+    // row costs seconds, so measuring all rows in the admission statement exceeds the 8 s statement budget.
+    const dense = (index: number): string => `[${Array.from({ length: 750_000 }, (_, n) => `${1 + ((n + index) % 9)}e-7`).join(',')}]`;
+    for (let index = 1; index <= 4; index += 1) {
+      await insertJob({ id: `dense-${index}`, finishedAt: new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString(), rawResult: dense(index) });
+    }
+    const production = createRuntimePostgresPool(url);
+    try {
+      const store = new JobHistoryStore(production);
+      await store.beginDomainJob({ id: 'racer', type: 'speaker-eval', projectId: SNAPSHOT_PROJECT });
+      const [admitted, finished] = await Promise.all([
+        store.beginDomainJob({ id: 'admitted-1', type: 'speaker-eval', projectId: SNAPSHOT_PROJECT }),
+        store.finishDomainJob('racer', success({ ok: true })),
+      ]);
+      assert.equal(admitted.type, 'job-status');
+      assert.equal(finished.type, 'job-status');
+      assert.equal((await store.getJob('racer'))?.status, 'done');
+      const ids = (await pool.query('SELECT id FROM codexia_job_history.job ORDER BY id')).rows.map(row => row.id as string);
+      assert.deepEqual(ids, ['admitted-1', 'dense-1', 'dense-2', 'dense-3', 'dense-4', 'racer'], 'every record fits, so nothing is evicted');
+      // Sizes of finished rows are retained once measured, so the next admission at the same pressure is a cheap statement.
+      const warm = Date.now();
+      await store.beginDomainJob({ id: 'admitted-2', type: 'speaker-eval', projectId: SNAPSHOT_PROJECT });
+      assert.ok(Date.now() - warm < 3_000, `warm admission took ${Date.now() - warm} ms`);
+    } finally {
+      await production.end();
+    }
   });
 
   it('keeps notifications under an independent 200 item and 4 MiB budget, evicting the oldest first', async () => {
