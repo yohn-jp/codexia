@@ -1,4 +1,10 @@
-import { type Assertion, type KnowledgeNodeId, PersistenceError, type PersistenceReader, type ProjectId } from '@codexia/persistence-contracts';
+import {
+  type Assertion,
+  type KnowledgeNodeId,
+  PersistenceError,
+  type PersistenceReader,
+  type ProjectId,
+} from '@codexia/persistence-contracts';
 import { containsKnowledgeNodeReference } from './assertion-references.js';
 
 export const MAX_ALIAS_INVENTORY = 1_000;

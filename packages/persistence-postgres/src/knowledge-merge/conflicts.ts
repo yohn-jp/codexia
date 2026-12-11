@@ -1,10 +1,5 @@
 import { containsKnowledgeNodeReference } from './assertion-references.js';
-import {
-  type loadKnowledgeMergeInventory,
-  MAX_ALIAS_INVENTORY,
-  MAX_MENTION_INVENTORY,
-  MAX_RELATION_INVENTORY,
-} from './inventory.js';
+import { type loadKnowledgeMergeInventory, MAX_ALIAS_INVENTORY, MAX_MENTION_INVENTORY, MAX_RELATION_INVENTORY } from './inventory.js';
 
 type KnowledgeMergeInventory = Awaited<ReturnType<typeof loadKnowledgeMergeInventory>>;
 

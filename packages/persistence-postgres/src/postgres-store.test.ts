@@ -19,7 +19,6 @@ import {
   type SaveDocumentCommand,
 } from '@codexia/persistence-contracts';
 import { Pool } from 'pg';
-import { planKnowledgeMerge } from './knowledge-merge.js';
 import {
   createHostDatabasePool,
   createPostgresPersistence,
@@ -29,6 +28,7 @@ import {
   packagedSchemaFingerprint,
   verifyPostgresSchema,
 } from './index.js';
+import { planKnowledgeMerge } from './knowledge-merge.js';
 
 const connectionString = process.env.CODEXIA_TEST_DATABASE_URL;
 if (!connectionString) throw new Error('CODEXIA_TEST_DATABASE_URL is required for PostgreSQL integration tests');

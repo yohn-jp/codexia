@@ -229,7 +229,8 @@ function assertionReader(pages: (cursor?: string) => Assertion[]): PersistenceRe
   } as unknown as PersistenceReader;
 }
 
-const assertion = (id: string, nodeId: string) => ({ id, proposition: { nodeId }, narrativeTime: {}, perspective: 'p' }) as unknown as Assertion;
+const assertion = (id: string, nodeId: string) =>
+  ({ id, proposition: { nodeId }, narrativeTime: {}, perspective: 'p' }) as unknown as Assertion;
 const plan = (pages: (cursor?: string) => Assertion[]) =>
   planKnowledgeMerge(assertionReader(pages), 'project-1' as ProjectId, 'node-source' as KnowledgeNodeId, 'node-target' as KnowledgeNodeId);
 
