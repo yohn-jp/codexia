@@ -532,6 +532,13 @@ class TransactionTests(unittest.TestCase):
                     **{k: False for k in ("hadUnit", "gateWasOpen", "apiLinkCreated", "gateHeldForActivation", "releasePresent")}}
             path.write_text(json.dumps(data))
             self.assertEqual(observer.observe_transaction(directory)["sha256"], observer.digest(data))
+            data.update(hadUnit=True, releasePresent=True, gateWasOpen=True, backupAttach={"digest": "a" * 64, "wasInstalled": True})
+            path.write_text(json.dumps(data))
+            self.assertEqual(observer.observe_transaction(directory)["phase"], "pending")
+            data.update(phase="committed")
+            path.write_text(json.dumps(data))
+            with self.assertRaises(ValueError):
+                observer.observe_transaction(directory)
             path.write_text("{}")
             with self.assertRaises(ValueError):
                 observer.observe_transaction(directory)

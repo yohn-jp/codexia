@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { request as nodeHttpRequest } from 'node:http';
 import { request as nodeHttpsRequest } from 'node:https';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { getCACertificates, setDefaultCACertificates } from 'node:tls';
+import { CODEXIA_OWNER_SCOPE } from '../src/better-auth.js';
 import { assertDisposableAuthFixtureDatabaseUrl, startBetterAuthFixture } from './fixtures/better-auth-server.js';
 
 async function apiRequest(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
@@ -774,6 +776,109 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
     if (previousWindow === undefined) delete (globalThis as unknown as { window?: unknown }).window;
     else (globalThis as unknown as { window: unknown }).window = previousWindow;
   }
+});
+
+test('Better Auth writer locks key on spellings that the real Fastify and Better Auth routers accept only canonically', async t => {
+  const databaseUrl = process.env.CODEXIA_AUTH_TEST_DATABASE_URL;
+  assert.ok(databaseUrl, 'CODEXIA_AUTH_TEST_DATABASE_URL must name an explicitly disposable PostgreSQL auth database');
+  const fixture = await startBetterAuthFixture({ databaseUrl });
+  t.after(() => fixture.close());
+  const target = new URL(fixture.apiOrigin);
+  // A WHATWG URL would normalize dot segments and encodings, so send the raw request target.
+  const outcome = (path: string) =>
+    new Promise<{ status: number; notFound: boolean }>((resolve, reject) => {
+      const outgoing = nodeHttpRequest(
+        {
+          hostname: target.hostname,
+          port: target.port,
+          method: 'POST',
+          path: `/api/auth${path}`,
+          headers: { 'content-type': 'application/x-www-form-urlencoded', origin: fixture.apiOrigin, connection: 'close' },
+        },
+        response => {
+          const chunks: Buffer[] = [];
+          response.on('data', (chunk: Buffer) => chunks.push(chunk));
+          response.on('error', reject);
+          response.on('end', () =>
+            resolve({ status: response.statusCode ?? 0, notFound: Buffer.concat(chunks).toString('utf8').includes('"code":"NOT_FOUND"') }),
+          );
+        },
+      );
+      outgoing.on('error', reject);
+      outgoing.end('a=b');
+    });
+
+  // The lock set matches the pathname string, so each locked entrance must be reachable only by that spelling.
+  for (const canonical of ['/oauth2/token', '/oauth2/revoke', '/oauth2/consent', '/passkey/delete-passkey']) {
+    assert.notEqual((await outcome(canonical)).status, 404, `${canonical} is a registered Better Auth entrance`);
+  }
+  for (const alias of [
+    '/oauth2/token/',
+    '/oauth2//token',
+    '/OAuth2/token',
+    '/oauth2/./token',
+    '/oauth2/x/../token',
+    '/oauth2/token;a=b',
+    '/oauth2%2Ftoken',
+    '/passkey/delete-passkey/',
+    '/passkey/Delete-Passkey',
+  ]) {
+    assert.deepEqual(await outcome(alias), { status: 404, notFound: true }, `${alias} is refused by the Fastify router`);
+  }
+  // Fastify decodes percent-encoded unreserved characters, so the Better Auth router itself must refuse them.
+  for (const alias of ['/oauth2/%74oken', '/oauth2/%63onsent', '/passkey/%64elete-passkey']) {
+    assert.deepEqual(await outcome(alias), { status: 404, notFound: false }, `${alias} reaches and is refused by the Better Auth router`);
+  }
+  // Provider end-session is not a served entrance; sign-out and revocation use the registered session routes.
+  assert.deepEqual(await outcome('/oauth2/end-session'), { status: 404, notFound: true });
+});
+
+test('Better Auth sign-out racing a session-bound code exchange leaves no active access token', { timeout: 120_000 }, async t => {
+  const databaseUrl = process.env.CODEXIA_AUTH_TEST_DATABASE_URL;
+  assert.ok(databaseUrl, 'CODEXIA_AUTH_TEST_DATABASE_URL must name an explicitly disposable PostgreSQL auth database');
+  const fixture = await startBetterAuthFixture({ databaseUrl });
+  t.after(() => fixture.close());
+  const auth = `${fixture.apiOrigin}/api/auth`;
+  const introspect = async (token: string) => {
+    const response = await fetch(`${auth}/oauth2/introspect`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id: fixture.introspectionClientId, client_secret: fixture.introspectionClientSecret, token }),
+    });
+    return ((await response.json()) as { active: boolean }).active;
+  };
+  // Without offline_access a grant ends with its Session, but the provider revokes from a snapshot taken
+  // before the Session row is deleted. Stagger the requests to cover the interleavings in the issuer lock.
+  let survivors = 0;
+  let issued = 0;
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const cookie = await fixture.createFreshOwnerSession();
+    const exchange = await fixture.prepareOwnerAuthorizationCode(CODEXIA_OWNER_SCOPE);
+    const [signOut, exchanged] = await Promise.all([
+      new Promise<Response>(resolve =>
+        setTimeout(
+          () =>
+            resolve(
+              fetch(`${auth}/sign-out`, {
+                method: 'POST',
+                headers: { cookie, origin: fixture.apiOrigin, 'content-type': 'application/json' },
+                body: '{}',
+              }),
+            ),
+          attempt % 20,
+        ),
+      ),
+      exchange(),
+    ]);
+    assert.equal(signOut.status, 200);
+    // A sign-out that wins the race refuses the exchange; only an issued token can survive.
+    if (exchanged.status !== 200) continue;
+    issued += 1;
+    const { access_token: accessToken } = (await exchanged.json()) as { access_token: string };
+    if (await introspect(accessToken)) survivors += 1;
+  }
+  assert.ok(issued > 10, 'the race covers issued tokens');
+  assert.equal(survivors, 0, 'an access token issued while its Session was being deleted stays active after sign-out');
 });
 
 for (const forceBackendClose of [true, false]) {

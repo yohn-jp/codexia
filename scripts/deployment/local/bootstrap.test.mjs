@@ -55,6 +55,25 @@ test('plan through the canonical entry reaches the plan with a lazily-derived or
   } finally { f.cleanup(); }
 });
 
+test('plan asks for the observation role only and a declined token never becomes an absent-resource plan', async () => {
+  const granted = fixture(); const grantedLines = [];
+  try {
+    assert.equal(await run(['plan', ...flags, '--service-home', granted.home], granted.seams, grantedLines), 0, grantedLines.join(''));
+    assert.deepEqual(granted.calls.filter(call => call[0] === 'issue'), [['issue', 'observation']], 'plan issues no infrastructure or publication role');
+  } finally { granted.cleanup(); }
+
+  const declined = fixture(); const lines = [];
+  const create = declined.seams.createCloudflareSession;
+  declined.seams.createCloudflareSession = (...args) => ({ ...create(...args), issue: async ({ role }) => { declined.calls.push(['issue', role]); throw new Error('NOT_APPROVED'); } });
+  try {
+    const status = await run(['plan', ...flags, '--service-home', declined.home], declined.seams, lines);
+    assert.notEqual(status, 0, 'a declined observation token stops the plan');
+    assert.deepEqual(declined.calls.filter(call => call[0] === 'issue'), [['issue', 'observation']]);
+    assert.ok(!declined.calls.some(call => call[0] === 'observer' || call[0] === 'toolchain'), 'nothing is observed or changed without the token');
+    assert.doesNotMatch(lines.join(''), /変更なし|資源なし|経路: /u, 'the failure is never reported as an empty or unchanged world');
+  } finally { declined.cleanup(); }
+});
+
 test('interactive plan discovers team and policy through Device Flow and selects an observed candidate by digest', async () => {
   const f = fixture(); const lines = []; let choice;
   f.seams.createTerminalSelector = () => async request => { choice = request; return request.candidates[0]; };

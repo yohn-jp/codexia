@@ -53,8 +53,8 @@ test('Knowledge merge plan loads bounded inventories in order and hashes the pub
       calls.push(id === sourceId ? `source-mentions:${limit}` : `target-mentions:${limit}`);
       return [];
     },
-    listAssertions: async (_project: ProjectId, limit?: number) => {
-      calls.push(`assertions:${limit}`);
+    listAssertionsReferencingNode: async (_project: ProjectId, id: KnowledgeNodeId, limit: number, after?: string) => {
+      calls.push(`assertions:${id}:${limit}:${after}`);
       return [];
     },
   } as unknown as PersistenceReader;
@@ -71,7 +71,7 @@ test('Knowledge merge plan loads bounded inventories in order and hashes the pub
     'target-relations:1000',
     'source-mentions:500',
     'target-mentions:500',
-    'assertions:1000',
+    'assertions:node-source:1001:undefined',
   ]);
   assert.deepEqual(Object.keys(inventory), [
     'projectVersion',
@@ -161,12 +161,6 @@ function makeConflictReader(projectId: string, sourceId: string, targetId: strin
       narrativeTime: {},
       perspective: 'other-perspective',
     },
-    ...Array.from({ length: 999 }, (_, index) => ({
-      id: `assertion-${index}`,
-      proposition: { nodeId: `other-${index}` },
-      narrativeTime: {},
-      perspective: 'other-perspective',
-    })),
   ] as unknown as Assertion[];
   const nodes = new Map([
     [sourceId, source],
@@ -190,7 +184,7 @@ function makeConflictReader(projectId: string, sourceId: string, targetId: strin
     listKnowledgeAliases: async (_project: ProjectId, id: KnowledgeNodeId) => aliases.get(id) ?? [],
     listKnowledgeRelations: async (_project: ProjectId, id: KnowledgeNodeId) => relations.get(id) ?? [],
     listNodeMentions: async (_project: ProjectId, id: KnowledgeNodeId) => mentions.get(id) ?? [],
-    listAssertions: async (_project: ProjectId) => allAssertions,
+    listAssertionsReferencingNode: async (_project: ProjectId) => allAssertions,
   } as unknown as PersistenceReader;
 }
 
@@ -210,4 +204,55 @@ test('Knowledge merge conflicts preserve the established order and treat null an
     'Merge would create a self-relation: source-relation-0',
     'Duplicate relation requires author resolution: source-relation-0',
   ]);
+});
+
+function assertionReader(pages: (cursor?: string) => Assertion[]): PersistenceReader {
+  const node = {
+    projectId: 'project-1',
+    type: 'person',
+    name: 'Node',
+    attributes: {},
+    version: 1,
+    deletedAt: null,
+  };
+  return {
+    getProject: async () => ({ version: 7 }),
+    getKnowledgeNode: async (_project: ProjectId, id: KnowledgeNodeId) => ({
+      ...node,
+      id,
+      status: id === 'node-source' ? 'proposed' : 'confirmed',
+    }),
+    listKnowledgeAliases: async () => [],
+    listKnowledgeRelations: async () => [],
+    listNodeMentions: async () => [],
+    listAssertionsReferencingNode: async (_p: ProjectId, _n: KnowledgeNodeId, _l: number, after?: string) => pages(after),
+  } as unknown as PersistenceReader;
+}
+
+const assertion = (id: string, nodeId: string) =>
+  ({ id, proposition: { nodeId }, narrativeTime: {}, perspective: 'p' }) as unknown as Assertion;
+const plan = (pages: (cursor?: string) => Assertion[]) =>
+  planKnowledgeMerge(assertionReader(pages), 'project-1' as ProjectId, 'node-source' as KnowledgeNodeId, 'node-target' as KnowledgeNodeId);
+
+test('Knowledge merge judges the 1000 bound on reference-filtered Assertions: exactly 1000 pass and 1001 is rejected', async () => {
+  const exact = await plan(() => Array.from({ length: 1000 }, (_, i) => assertion(`a-${i}`, 'node-source')));
+  assert.equal(exact.assertions.length, 1000);
+  assert.deepEqual(exact.conflicts, []);
+  const over = await plan(() => Array.from({ length: 1001 }, (_, i) => assertion(`a-${i}`, 'node-source')));
+  assert.deepEqual(over.conflicts, ['Inventory exceeds safe complete merge bound']);
+});
+
+test('Knowledge merge pages past a full page of SQL false positives instead of truncating or rejecting', async () => {
+  const cursors: (string | undefined)[] = [];
+  const paged = await plan(after => {
+    cursors.push(after);
+    if (after === undefined) return Array.from({ length: 1001 }, (_, i) => assertion(`s-${i}`, 'node-other'));
+    return [assertion('z-1', 'node-source')];
+  });
+  assert.deepEqual(cursors, [undefined, 's-1000']);
+  assert.deepEqual(
+    paged.assertions.map(a => a.id),
+    ['z-1'],
+  );
+  assert.deepEqual(paged.conflicts, []);
 });

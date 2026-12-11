@@ -210,6 +210,8 @@ test('Better Auth mutation locks serialize Passkey deletion per user and OAuth g
     serialized(request('/oauth2/token')),
     serialized(request('/oauth2/revoke')),
     serialized(request('/passkey/verify-registration')),
+    serialized(request('/sign-out')),
+    serialized(request('/revoke-other-sessions')),
   ]);
   assert.equal(overlap, false);
   overlap = false;
@@ -221,6 +223,41 @@ test('Better Auth mutation locks serialize Passkey deletion per user and OAuth g
   assert.equal(overlap, true);
   const unsigned = createLockedAuthHandler({ handler, api: { getSession: async () => null } }, issuer, true);
   assert.equal((await unsigned(request('/passkey/delete-passkey'))).status, 200);
+  // Passkey deletion locks are per user: another user's deletion does not wait for this one.
+  const bySession = new Map<string, string>([
+    ['a', 'user-a'],
+    ['b', 'user-b'],
+  ]);
+  const perUser = createLockedAuthHandler(
+    {
+      handler,
+      api: { getSession: async ({ headers }) => ({ user: { id: bySession.get(headers.get('x-session') ?? '') ?? 'none' } }) },
+    },
+    issuer,
+    true,
+  );
+  const deletion = (session: string) =>
+    perUser(new Request(`${issuer}/passkey/delete-passkey`, { method: 'POST', headers: { 'x-session': session } }));
+  overlap = false;
+  await Promise.all([deletion('a'), deletion('b')]);
+  assert.equal(overlap, true);
+  // A rejected handler releases the lock so the next mutation for the same key still runs.
+  let attempts = 0;
+  const failing = createLockedAuthHandler(
+    {
+      handler: async () => {
+        attempts += 1;
+        if (attempts === 1) throw new Error('mutation failed');
+        return new Response('ok');
+      },
+      api: { getSession: async () => ({ user: { id: 'owner' } }) },
+    },
+    issuer,
+    true,
+  );
+  const [rejected, afterRejection] = await Promise.allSettled([failing(request('/oauth2/consent')), failing(request('/oauth2/consent'))]);
+  assert.equal(rejected.status, 'rejected');
+  assert.equal(afterRejection.status, 'fulfilled');
 });
 
 test('Better Auth one-time grants compare digests, honor expiry, and burn on a wrong token', async () => {

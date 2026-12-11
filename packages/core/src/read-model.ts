@@ -384,16 +384,10 @@ export class CoreReadModel {
   async writingStatsSnapshot(projectId: string, pinned?: SnapshotId): Promise<{ snapshot: SnapshotId; stats: WritingStats }> {
     const manifest = await this.snapshots.manifest(projectId, pinned);
     const index = this.snapshotIndex(manifest);
-    const sceneStats = new Map<string, SceneWritingStats>();
-    const scenes = manifest.documents
-      .filter(document => document.kind === 'scene')
-      .map(document => {
-        const sceneId = this.logicalId(index, document);
-        // A scene's logical ID can resolve to an earlier document of another kind.
-        return { sceneId, sourceId: this.findDocument(manifest, sceneId, index).id };
-      });
+    // Aggregate per physical scene document; logical IDs are only a public projection.
+    const physicalScenes = manifest.documents.filter(document => document.kind === 'scene');
     const counts = index.writingCharacterCountsByDocumentId;
-    const missing = [...new Set(scenes.map(({ sourceId }) => sourceId))].filter(sourceId => !counts.has(sourceId));
+    const missing = physicalScenes.map(document => document.id).filter(id => !counts.has(id));
     for (let start = 0; start < missing.length; start += SNAPSHOT_READ_MANY_LIMIT) {
       const documents = missing.slice(start, start + SNAPSHOT_READ_MANY_LIMIT);
       const files = documents.map(sourceId => {
@@ -405,20 +399,32 @@ export class CoreReadModel {
         counts.set(sourceId, manuscriptCharacterCount(bodies[position]?.content ?? ''));
       }
     }
+    const statsFor = (document: Document): SceneWritingStats => {
+      const charCount = counts.get(document.id) ?? 0;
+      return { sceneId: this.logicalId(index, document), charCount, pages400: Math.ceil(charCount / 400) };
+    };
     let totalCharCount = 0;
-    for (const { sceneId, sourceId } of scenes) {
-      const charCount = counts.get(sourceId) ?? 0;
-      sceneStats.set(sceneId, { sceneId, charCount, pages400: Math.ceil(charCount / 400) });
-      totalCharCount += charCount;
+    // sceneById picks one Scene per logical ID using the public lookup precedence (first match), never summing.
+    const firstSceneByLookupId = new Map<string, Document>();
+    for (const document of physicalScenes) {
+      totalCharCount += counts.get(document.id) ?? 0;
+      for (const key of [document.id, this.logicalId(index, document)]) {
+        if (!firstSceneByLookupId.has(key)) firstSceneByLookupId.set(key, document);
+      }
     }
-    const volumes = this.treeFor(manifest, index).volumes.map(volume => {
-      const chapters = volume.chapters.map(chapter => {
-        const scenes = chapter.scenes.map(scene => sceneStats.get(scene.id)!);
+    const sceneById = new Map<string, SceneWritingStats>();
+    for (const document of physicalScenes) {
+      const sceneId = this.logicalId(index, document);
+      if (!sceneById.has(sceneId)) sceneById.set(sceneId, { ...statsFor(firstSceneByLookupId.get(sceneId)!), sceneId });
+    }
+    const volumes = index.volumes.map(volume => {
+      const chapters = (index.chaptersByVolumeId.get(volume.id) ?? []).map(chapter => {
+        const scenes = (index.scenesByChapterId.get(chapter.id) ?? []).map(statsFor);
         const charCount = scenes.reduce((sum, scene) => sum + scene.charCount, 0);
-        return { chapterId: chapter.id, charCount, pages400: Math.ceil(charCount / 400), scenes };
+        return { chapterId: this.logicalId(index, chapter), charCount, pages400: Math.ceil(charCount / 400), scenes };
       });
       const charCount = chapters.reduce((sum, chapter) => sum + chapter.charCount, 0);
-      return { volumeId: volume.id, charCount, pages400: Math.ceil(charCount / 400), chapters };
+      return { volumeId: this.logicalId(index, volume), charCount, pages400: Math.ceil(charCount / 400), chapters };
     });
     return {
       snapshot: manifest.snapshot,
@@ -426,7 +432,7 @@ export class CoreReadModel {
         totalCharCount,
         totalPages400: Math.ceil(totalCharCount / 400),
         volumes,
-        sceneById: Object.fromEntries(sceneStats),
+        sceneById: Object.fromEntries(sceneById),
       },
     };
   }

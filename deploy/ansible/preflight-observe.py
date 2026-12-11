@@ -468,6 +468,14 @@ def observe_transaction(state_dir):
                     ("hadUnit", "gateWasOpen", "apiLinkCreated", "gateHeldForActivation", "releasePresent")))
         require(not (not data["hadUnit"] and data["gateWasOpen"]) and
                 not (data["gateWasOpen"] and data["gateHeldForActivation"]))
+        if "backupAttach" in data:
+            attachment = data["backupAttach"]
+            require(data["phase"] == "pending" and data["hadUnit"] and data["releasePresent"]
+                    and not data["apiLinkCreated"] and not data["gateHeldForActivation"]
+                    and not any(key in data for key in ("backupRunId", "schemaChange",
+                                                        "recoveryOperationId", "recoveryEvidenceSha256"))
+                    and isinstance(attachment, dict) and type(attachment.get("wasInstalled")) is bool
+                    and isinstance(attachment.get("digest"), str) and re.fullmatch(RAW_HASH, attachment["digest"]))
         result = {"format": "codexia-deploy-transaction/v2", "phase": data["phase"], "sha256": digest(data)}
         change = data.get("schemaChange")
         if change is not None:
