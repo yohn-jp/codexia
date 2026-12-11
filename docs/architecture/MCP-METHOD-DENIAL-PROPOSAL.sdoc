@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: c3e70631fc7463a9e8c76ba6f71b41ee
 STATEMENT: >>>
-**種別は承認済みの API epoch 5 設計。**
+**種別は承認済みの正式リリース前の契約収束設計。**
 HTTP ワイヤ契約と MCP transport の所有者を対象とする。
 この契約の対象は MCP HTTP の GET・DELETE の 405 応答である。
 既存の principal、作品割当、scope、POST の契約およびプロトコル移行期限は維持する。
@@ -59,7 +59,7 @@ Fastify は入場制御を行い、入場後の 405 は引き続き公式 SDK �
 
 公開済みの 405 本文からトップレベルの `code` を削除し、`error` を文字列からオブジェクトに置き換えるため、oasdiff はこれらの変更を `ERR` として検出する。
 対象は表の 4 操作の 405 応答に限る。
-実装前に初回本番導入前であることを確認し、基準 SHA と `ERR` の完全照合を行う。 [LINK: DOC-ARCHITECTURE-API-COMPATIBILITY-TRANSITION-PROPOSAL, API epoch 5 契約是正]
+実装前に正式リリース前であることを確認し、比較基準と `ERR` の扱いは [LINK: DOC-ARCHITECTURE-API-COMPATIBILITY-TRANSITION-PROPOSAL, 初回本番導入前の API 契約収束] に従う。
 <<<
 
 [[/SECTION]]

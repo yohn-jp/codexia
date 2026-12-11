@@ -22,7 +22,7 @@ export type PublicJob = wire.DesktopPublicJobBody;
 export type InboxItem = wire.InboxItemBody;
 export type InboxListResponse = wire.InboxListBody;
 export type Session = wire.ApiSessionBody & { ownerId: string };
-export type RuntimeVersion = wire.DesktopVersionResponse;
+export type RuntimeVersion = wire.VersionResponse;
 export type EditorSnapshotRead = wire.ProjectSnapshotResponse;
 export type JobEvent = {
   type: 'job-status' | 'job-progress';

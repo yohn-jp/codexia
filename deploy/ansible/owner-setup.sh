@@ -196,7 +196,7 @@ verify_setup_api() {
     for (let attempt = 0; attempt < 15 && !ready; attempt++) {
       try {
         const response = await get("/health/ready");
-        ready = response.ok && (await response.json()).status === "ready";
+        ready = response.ok && (await response.json()).ok === true;
       } catch { /* The Quadlet may still be starting. */ }
       if (!ready) await delay(500);
     }

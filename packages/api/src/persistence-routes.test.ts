@@ -17,9 +17,9 @@ test('persistence status reports database health and knowledge lists are bounded
           assert.equal(selectedProjectId, projectId);
           return { id: projectId, version: 1 };
         },
-        async listKnowledgeNodes(selectedProjectId: ProjectId, limit: number) {
+        async searchKnowledgeNodes(selectedProjectId: ProjectId, search: { limit: number }) {
           assert.equal(selectedProjectId, projectId);
-          requestedLimit = limit;
+          requestedLimit = search.limit;
           return [];
         },
       });
@@ -40,15 +40,15 @@ test('persistence status reports database health and knowledge lists are bounded
   const nodes = await handlePersistenceOperation('persistence_nodes_get', {
     ...base,
     params: { projectId },
-    query: new URLSearchParams(`limit=500`),
+    query: new URLSearchParams(`limit=100`),
   });
   assert.equal(nodes?.status, 200);
-  assert.deepEqual(nodes?.body, { nodes: [] });
-  assert.equal(requestedLimit, 500);
+  assert.deepEqual(nodes?.body, { nodes: [], nextCursor: null, projectVersion: 1 });
+  assert.equal(requestedLimit, 101);
   const overLimit = await handlePersistenceOperation('persistence_nodes_get', {
     ...base,
     params: { projectId },
-    query: new URLSearchParams(`limit=501`),
+    query: new URLSearchParams(`limit=101`),
   });
   assert.equal(overLimit?.status, 400);
 });

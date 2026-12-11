@@ -344,9 +344,9 @@ test('generated owner-session request, response, header, error and security sema
   assert.deepEqual(sessionOperation.security ?? contract.security, [{ BearerAuth: [] }, { ApiKeyAuth: [] }]);
   assert.ok(contract.components.schemas.ApiSessionBody.required.includes('ownerId'));
   assert.deepEqual(contract.paths['/mcp'].post.security, [{ BearerAuth: [] }]);
-  assert.match(consents['x-codexia-runtime-response-deviation'], /top-level array/u);
-  assert.equal(consents.responses['200'].content['application/json'].schema.type, 'object');
-  assert.equal(consents['x-codexia-desktop-response-schema'], '#/components/schemas/OAuthConsentRowList');
+  assert.equal(consents['x-codexia-runtime-response-deviation'], undefined);
+  assert.equal(consents['x-codexia-desktop-response-schema'], undefined);
+  assert.equal(consents.responses['200'].content['application/json'].schema.$ref, '#/components/schemas/OAuthConsentRowList');
   const consentRow = contract.components.schemas.OAuthConsentRow;
   assert.deepEqual(consentRow.required.sort(), ['clientId', 'id', 'scopes']);
   assert.equal(consentRow.properties.id.type, 'string');
