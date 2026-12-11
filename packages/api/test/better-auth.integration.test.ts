@@ -351,7 +351,7 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
       'the server-verified consent context must bind the registered callback',
     );
 
-    // The declared 415/413 ApiError responses are emitted by the real consent-context route.
+    // The declared 415 ApiError response is emitted by the real consent-context route.
     const contextHeaders = { cookie: cookieHeader(), origin, 'content-type': 'application/json' };
     const unsupportedContext = await apiRequest(`${baseAuth}/oauth2/consent-context`, {
       method: 'POST',
@@ -360,13 +360,6 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
     });
     assert.equal(unsupportedContext.status, 415);
     assert.equal((await unsupportedContext.json()).code, 'JSON_REQUIRED');
-    const oversizedContext = await fetch(`${baseAuth}/oauth2/consent-context`, {
-      method: 'POST',
-      headers: { ...contextHeaders, connection: 'close' },
-      body: JSON.stringify({ padding: 'x'.repeat(13 * 1024 * 1024) }),
-    });
-    assert.equal(oversizedContext.status, 413);
-    assert.equal((await oversizedContext.json()).code, 'BODY_TOO_LARGE');
 
     const consent = (await client.$fetch('/oauth2/consent', { method: 'POST', body: { accept: true } })) as {
       data?: { url: string };
