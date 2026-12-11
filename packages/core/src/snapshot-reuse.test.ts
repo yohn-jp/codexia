@@ -998,6 +998,47 @@ test('writing statistics aggregate physical scenes once when logical identities 
   assert.deepEqual((await core.writingStatsSnapshot(project.id, initial.snapshot)).stats, stats);
 });
 
+for (const aFirst of [true, false]) {
+  test(`writing statistics key sceneById by projection ID when a physical ID equals another Scene logical ID (${aFirst ? 'A first' : 'B first'})`, async () => {
+    const project = await createProject();
+    const { a } = await persistence.transaction(async tx => {
+      const create = (title: string, markdown: string, orderKey: string, parentId: DocumentId | null = null, kind = 'scene') =>
+        tx.createDocument({
+          projectId: project.id,
+          kind,
+          parentId,
+          title,
+          markdown,
+          orderKey,
+          authorId: 'synthetic-author',
+          idempotencyKey: randomUUID(),
+        });
+      const a = await create('A', '一二三', aFirst ? '01' : '02');
+      const b = await create('B', '四五六七八', aFirst ? '02' : '01');
+      // A keeps physical ID x and gets logical ID 'a'; B gets physical ID y and logical ID x.
+      for (const [document, logical] of [
+        [a.document, 'a'],
+        [b.document, a.document.id],
+      ] as const) {
+        await tx.saveModuleRecord({
+          projectId: project.id,
+          moduleId: 'core.document-paths',
+          key: document.id,
+          value: { metadataPath: `metadata/${logical}.yaml`, manuscriptPath: `manuscript/${logical}.md`, metadata: { id: logical } },
+          expectedVersion: null,
+        });
+      }
+      return { a: a.document.id };
+    });
+    const { stats } = await core.writingStatsSnapshot(project.id);
+    const three = (sceneId: string) => ({ sceneId, charCount: 3, pages400: 1 });
+    const five = (sceneId: string) => ({ sceneId, charCount: 5, pages400: 1 });
+    // The public lookup resolves x to the earlier Scene; its physical totals are kept while sceneId follows the projection key.
+    assert.deepEqual(stats.sceneById, aFirst ? { a: three('a'), [a]: three(a) } : { a: three('a'), [a]: five(a) });
+    assert.equal(stats.totalCharCount, 8);
+  });
+}
+
 test('native hierarchy deletion retains its ordered operations after restart', async () => {
   const project = await createProject();
   const { volume, chapter, scene } = await persistence.transaction(async tx => {

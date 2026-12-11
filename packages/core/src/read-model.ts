@@ -415,7 +415,7 @@ export class CoreReadModel {
     const sceneById = new Map<string, SceneWritingStats>();
     for (const document of physicalScenes) {
       const sceneId = this.logicalId(index, document);
-      if (!sceneById.has(sceneId)) sceneById.set(sceneId, statsFor(firstSceneByLookupId.get(sceneId)!));
+      if (!sceneById.has(sceneId)) sceneById.set(sceneId, { ...statsFor(firstSceneByLookupId.get(sceneId)!), sceneId });
     }
     const volumes = index.volumes.map(volume => {
       const chapters = (index.chaptersByVolumeId.get(volume.id) ?? []).map(chapter => {
