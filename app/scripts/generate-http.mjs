@@ -5,13 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { generate } from 'orval';
 import { parse } from 'yaml';
 import { generateFastify } from '../../packages/http-contract/scripts/generate-fastify.mjs';
-import {
-  authMethodsClientConfig,
-  authMethodsOperationIds,
-  httpClientConfig,
-  mainOperationIds,
-  operationIds,
-} from '../orval.config.mjs';
+import { authMethodsClientConfig, authMethodsOperationIds, httpClientConfig, mainOperationIds, operationIds } from '../orval.config.mjs';
 
 const appRoot = fileURLToPath(new URL('../', import.meta.url));
 const input = fileURLToPath(new URL('../../packages/http-contract/openapi/codexia.openapi.yaml', import.meta.url));
