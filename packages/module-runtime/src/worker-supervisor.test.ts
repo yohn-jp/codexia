@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import type { EventEmitter } from 'node:events';
 import { readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -652,6 +653,89 @@ test('timers and exit of a replaced generation cannot act on the new generation,
     const held = await within(longJob, 2_000, 'new generation cancellation');
     assert.equal(held.ok, false);
     if (!held.ok) assert.equal(held.error.code, 'job_cancelled');
+  } finally {
+    await supervisor.shutdown();
+  }
+});
+
+test('late message, error and exit events replayed on a replaced generation child cannot settle, kill or fail the new generation', {
+  timeout: 15_000,
+}, async () => {
+  const supervisor = new WorkerSupervisor({
+    maxJobDurationMs: 5_000,
+    cancellationGraceMs: 100,
+    maxWorkerServices: 1,
+    maxConcurrentServiceJobs: 4,
+  });
+  const events: WorkerJobLifecycleSnapshot[] = [];
+  supervisor.subscribeJobLifecycle(event => {
+    events.push(event);
+  });
+  const service = await supervisor.createService('story', '0.1.0', workerServiceEntry);
+  // Test-only inspection of the supervisor's private generation boundary; production behavior is untouched.
+  const generationOf = () => (service as unknown as { generation?: { child?: EventEmitter } }).generation;
+  const stubbornAbort = new AbortController();
+  const holdAbort = new AbortController();
+  try {
+    const oldPid = await waitForPid(supervisor);
+    const oldChild = generationOf()?.child;
+    assert.ok(oldChild, 'the first generation child must exist');
+    const stubborn = service.request(request('stubborn', {}, { id: 'old-stubborn' }), stubbornAbort.signal);
+    await waitForLifecycle(events, 'old-stubborn', 'running');
+    stubbornAbort.abort();
+    assert.equal((await within(stubborn, 2_000, 'stubborn cancellation')).ok, false);
+    assertGone(oldPid);
+
+    const holdRequest = request('hold', {}, { id: 'new-hold' });
+    const held = service.request(holdRequest, holdAbort.signal);
+    await waitForLifecycle(events, 'new-hold', 'running');
+    const newGeneration = generationOf();
+    assert.notEqual(newGeneration?.child, oldChild);
+    const newPid = supervisor.activeWorkerPids[0];
+    assert.ok(newPid !== undefined && newPid !== oldPid);
+
+    // (a) Responses from the old child for the live request ID, an unknown ID and a malformed envelope are discarded.
+    const forged = {
+      id: holdRequest.id,
+      snapshot: holdRequest.snapshot,
+      model: holdRequest.model,
+      modelVersion: holdRequest.modelVersion,
+      moduleVersion: holdRequest.moduleVersion,
+      output: { forged: true },
+    };
+    oldChild.emit('message', { type: 'result', result: forged });
+    oldChild.emit('message', {
+      type: 'error',
+      id: holdRequest.id,
+      snapshot: holdRequest.snapshot,
+      error: { code: 'forged', message: 'late', retryable: false },
+    });
+    oldChild.emit('message', { type: 'result', result: { ...forged, id: 'unknown-job' } });
+    oldChild.emit('message', 'not-an-envelope');
+    // (b) Late error and exit events of the old child do not kill the new child or fix its terminal error.
+    oldChild.emit('error', new Error('late spawn error'));
+    oldChild.emit('exit', 1, null);
+    oldChild.emit('close', 1, null);
+    await new Promise(resolve => setTimeout(resolve, 300));
+
+    assert.equal(supervisor.activeJobCount, 1, 'the new request must still be in flight');
+    assert.deepEqual(supervisor.activeWorkerPids, [newPid]);
+    assert.doesNotThrow(() => process.kill(newPid, 0));
+    assert.equal(generationOf()?.terminalError, undefined);
+    // (c) The old generation armed no timer that restarts or kills the new one: a fresh request still runs on the same process.
+    const echoAbort = new AbortController();
+    const echo = await within(
+      service.request(request('echo', {}, { id: 'after-late-events' }), echoAbort.signal),
+      2_000,
+      'request after late events',
+    );
+    assert.equal(echo.ok, true);
+    if (echo.ok) assert.equal((echo.result.output as { pid: number }).pid, newPid);
+
+    holdAbort.abort();
+    const outcome = await within(held, 2_000, 'new generation cancellation');
+    assert.equal(outcome.ok, false);
+    if (!outcome.ok) assert.equal(outcome.error.code, 'job_cancelled');
   } finally {
     await supervisor.shutdown();
   }
