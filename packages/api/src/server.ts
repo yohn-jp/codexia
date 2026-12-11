@@ -263,6 +263,8 @@ export function createServer(options: ApiServerOptions, profileStartup = false):
     if (isHttpFailure(error)) failure = error;
     else if (error instanceof PersistenceError && error.code === 'unavailable')
       failure = httpFailure(503, 'PERSISTENCE_UNAVAILABLE', error.message);
+    else if (error instanceof PersistenceError && error.code === 'validation')
+      failure = httpFailure(400, 'INVALID_ID', 'Request identifier does not match the persistence contract');
     else if (error.statusCode === 413) failure = httpFailure(413, 'BODY_TOO_LARGE', 'Request body is too large');
     else if (error.statusCode === 415) failure = httpFailure(415, 'JSON_REQUIRED', 'Send a JSON request body');
     else if (error.validationContext) {

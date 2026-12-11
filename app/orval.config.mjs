@@ -95,10 +95,6 @@ export const operationIds = [
 export const authMethodsOperationIds = ['auth_methods_get'];
 export const mainOperationIds = operationIds.filter(id => !authMethodsOperationIds.includes(id));
 
-// These are documented compatibility deviations, used by active Desktop
-// paths. Keep target-only operations excluded and review each ID deliberately.
-export const provisionalOperationIds = [...backupConsoleOperationIds];
-
 export function httpClientConfig(input, outputDirectory) {
   return {
     input: {

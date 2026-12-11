@@ -11,7 +11,6 @@ import {
   httpClientConfig,
   mainOperationIds,
   operationIds,
-  provisionalOperationIds,
 } from '../orval.config.mjs';
 
 const appRoot = fileURLToPath(new URL('../', import.meta.url));
@@ -37,20 +36,7 @@ for (const id of operationIds) {
   const operation = operations.get(id);
   assert.ok(operation, `Desktop client operation ${id} is absent from OpenAPI`);
   const status = operation.operation['x-codexia-contract-status'];
-  assert.notEqual(status, 'target', `Desktop client operation ${id} is target-only`);
-  if (status !== undefined) {
-    assert.equal(status, 'incomplete', `Desktop client operation ${id} has an unknown contract status`);
-    assert.ok(provisionalOperationIds.includes(id), `Desktop client operation ${id} is incomplete without an explicit Desktop exception`);
-  }
-}
-
-for (const id of provisionalOperationIds) {
-  assert.ok(operationIds.includes(id), `Provisional Desktop allowlist ${id} is not selected`);
-  assert.equal(
-    operations.get(id)?.operation['x-codexia-contract-status'],
-    'incomplete',
-    `Provisional Desktop allowlist ${id} is not marked incomplete`,
-  );
+  assert.equal(status, undefined, `Desktop client operation ${id} is not contract-complete (${status})`);
 }
 
 function generatedFiles(directory) {

@@ -967,7 +967,7 @@ it('registers every contracted backup console operation on the owner session bou
   const operations = httpContract.routes.filter(route => route.operationId.startsWith('backup_console_'));
   assert.equal(operations.length, 11);
   for (const route of operations) {
-    assert.equal(route.contractStatus, 'incomplete', route.operationId);
+    assert.equal(route.contractStatus, 'complete', route.operationId);
     const url = api.base + route.url.replace(/:\w+/gu, randomUUID());
     const mutation = route.method !== 'GET';
     const headers = { Origin: api.base, 'Content-Type': 'application/json', 'X-Codexia-Csrf': '1' };

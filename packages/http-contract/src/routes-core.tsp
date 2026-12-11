@@ -108,7 +108,7 @@ op getReviewQueue(): GlobalReviewQueueBody | { @statusCode _: 503; @body body: A
 
 @tag("projects") @extension("x-codexia-principal", "OWNER-API | assigned MCP-CLIENT(mcp:read)")
 @route("/api/projects/{projectId}") @get @operationId("project_get")
-op getProject(@path projectId: string): ProjectReadBody | { @statusCode _: 404; @body body: ApiError; };
+op getProject(@path projectId: string): ProjectReadBody | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; };
 
 @tag("projects") @extension("x-codexia-principal", "OWNER-API")
 @route("/api/projects/{projectId}/recent-activity") @get @operationId("project_recent_activity_get")
@@ -120,11 +120,11 @@ op putRecentActivity(@path projectId: string, @body body: JsonObject, @header("X
 
 @tag("projects") @extension("x-codexia-principal", "OWNER-API | assigned MCP-CLIENT(mcp:read)")
 @route("/api/projects/{projectId}/modules") @get @operationId("project_modules_get")
-op getProjectModules(@path projectId: string): DesktopModuleList;
+op getProjectModules(@path projectId: string): DesktopModuleList | { @statusCode _: 400; @body body: ApiError; };
 
 @tag("projects") @extension("x-codexia-principal", "OWNER-API | assigned MCP-CLIENT(mcp:read)")
 @route("/api/projects/{projectId}/contributions") @get @operationId("project_contributions_get")
-op getProjectContributions(@path projectId: string): DesktopContributionList;
+op getProjectContributions(@path projectId: string): DesktopContributionList | { @statusCode _: 400; @body body: ApiError; };
 
 @tag("projects") @extension("x-codexia-principal", "OWNER-API | assigned MCP-CLIENT(mcp:read)")
 @route("/api/projects/{projectId}/tree") @get @operationId("project_tree_get")

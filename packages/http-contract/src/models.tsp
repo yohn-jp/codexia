@@ -1754,7 +1754,7 @@ scalar BackupRegion extends string;
 @pattern("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
 scalar BackupBucket extends string;
 
-@maxLength(900)
+@maxLength(900) @pattern("^(?!.*\\.\\.)(?!(?:.*/)?\\.(?:/|$))(?!(?:.*/)?\\.codexia-probes(?:/|$))[A-Za-z0-9._-]{1,128}(?:/[A-Za-z0-9._-]{1,128})*$")
 scalar BackupPrefix extends string;
 
 @maxLength(300) @pattern("^https://[a-z0-9][a-z0-9.-]*\\.[a-z0-9]+$")

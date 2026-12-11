@@ -189,7 +189,7 @@ test('the generated contract exactly matches the independent admitted route inve
   assert.equal(new Set(ids).size, ids.length);
   const backupOperations = operations.filter(operation => operation.operationId.startsWith('backup_console_'));
   assert.equal(backupOperations.length, 11);
-  assert.ok(backupOperations.every(operation => operation['x-codexia-contract-status'] === 'incomplete'));
+  assert.ok(operations.every(operation => operation['x-codexia-contract-status'] === undefined));
 });
 
 test('the published contract keeps one response schema per operation and no runtime deviation projection', () => {
