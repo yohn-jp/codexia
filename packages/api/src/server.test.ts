@@ -1830,9 +1830,17 @@ describe('Codexia HTTP boundary', () => {
       createdAt: now,
     };
     await pool.query(
-      `INSERT INTO codexia_job_history.job (id, kind, owner_key, project_key, type, status, progress, result, created_at, updated_at, finished_at)
-       VALUES ($1,'domain',$2,$3,$4,'done',1,$5::jsonb,$6,$6,$6)`,
-      [job.id, 'b'.repeat(64), projectKey, job.type, JSON.stringify(job.result), now],
+      `INSERT INTO codexia_job_history.job (id, kind, owner_key, project_key, type, status, progress, result, created_at, updated_at, finished_at, retained_bytes)
+       VALUES ($1,'domain',$2,$3,$4,'done',1,$5::jsonb,$6,$6,$6,$7)`,
+      [
+        job.id,
+        'b'.repeat(64),
+        projectKey,
+        job.type,
+        JSON.stringify(job.result),
+        now,
+        Buffer.byteLength(JSON.stringify({ kind: 'domain', ownerKey: 'b'.repeat(64), projectKey, job }), 'utf8'),
+      ],
     );
     await pool.query(
       `INSERT INTO codexia_job_history.inbox (id, position, kind, job_id, job_type, title, body, status, read, user_id, project_key, created_at)

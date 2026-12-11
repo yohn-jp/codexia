@@ -8,6 +8,7 @@
   "permissions": {
     "allow": [
       "Bash(bash scripts/dev/exec.sh pnpm --version)",
+      "Bash(bash scripts/dev/exec.sh pnpm test:unit:changed)",
       "Bash(bash scripts/dev/exec.sh pnpm typecheck)",
       "Bash(bash scripts/dev/exec.sh pnpm typecheck:tests)",
       "Bash(bash scripts/dev/exec.sh pnpm test)",
@@ -78,5 +79,6 @@
         ]
       }
     ]
-  }
+  },
+  "includeGitInstructions": false
 }
