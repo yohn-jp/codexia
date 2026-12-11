@@ -385,6 +385,139 @@ test('orphan rollback copies are cleared only when proven and otherwise retained
   assert.equal(seen.result.stdout.trim(), '[]');
 });
 
+test('interrupted Backup API attachment restores its prior publication before same-image reapply', async t => {
+  const { createHash } = await import('node:crypto');
+  const { mkdir, symlink } = await import('node:fs/promises');
+  const home = await mkdtemp(join(tmpdir(), 'codexia-backup-attach-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const state = join(home, '.local/state/codexia-deploy');
+  const bin = join(home, '.local/bin');
+  const quadlet = join(home, '.config/containers/systemd');
+  const dropin = join(quadlet, 'codexia-api.container.d/10-backup-console.conf');
+  const auth = join(home, '.config/codexia-auth');
+  const backup = join(home, '.config/codexia-backup');
+  const intent = join(state, 'deploy-transaction.json');
+  const release = join(state, 'deployed-release.json');
+  const gate = join(state, 'fixture-gate');
+  const image = 'ghcr.io/yohn-jp/codexia-backend@sha256:' + 'a'.repeat(64);
+  const lifecycle = new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url).pathname;
+  await Promise.all([state, bin, quadlet, auth, backup].map(path => mkdir(path, { recursive: true })));
+  const settings = 'fixture auth settings';
+  const hash = createHash('sha256').update(settings).digest('hex');
+  const authFile = join(auth, 'runtime-' + hash + '.env');
+  const target = { repository: 'yohn-jp/codexia', repositoryId: 1, ownerId: 2 };
+  const identity = { format: 'codexia-backend-identity/v1', profile: 'full', sourceSha: 'c'.repeat(40) };
+  const releaseRecord = JSON.stringify({
+    ...target, format: 'codexia-push-deployment/v1', authMode: 'better-auth', authSettingsSha256: hash, image, identity,
+  });
+  const unit = '[Container]\nImage=' + image + '\nEnvironment=CODEXIA_AUTH_MODE=better-auth\n' +
+    'Environment=CODEXIA_AUTH_SETTINGS_SHA256=' + hash + '\nEnvironmentFile=' + authFile + '\n';
+  const files = [
+    [join(state, 'host.lock'), ''], [gate, 'open'], [release, releaseRecord], [authFile, settings],
+    [join(quadlet, 'codexia-api.container'), unit], [join(backup, 'api-quadlet.conf'), '[Container]\n'],
+  ];
+  await Promise.all(files.map(([path, value]) => writeFile(path, value, { mode: 0o600 })));
+  // Keep real processes and flock, substituting only host operations.
+  const fake = join(bin, 'fixture-command');
+  await writeFile(fake, '#!' + process.execPath + '\n' + `
+const { existsSync, fstatSync, readFileSync, writeFileSync, rmSync } = require('node:fs');
+const { basename, join } = require('node:path');
+const args = process.argv.slice(2);
+const state = ${JSON.stringify(state)};
+const gate = ${JSON.stringify(gate)};
+const attached = join(state, 'fixture-attached');
+const ready = join(state, 'fixture-ready');
+switch (basename(process.argv[1])) {
+  case 'sudo':
+    switch (args.at(-1)) {
+      case 'status': console.log(readFileSync(gate, 'utf8')); break;
+      case 'close':
+        if (!fstatSync(9).isFile()) process.exit(1);
+        writeFileSync(gate, 'closed');
+        break;
+      case 'open':
+        if (!fstatSync(9).isFile() || !existsSync(ready)) process.exit(1);
+        writeFileSync(gate, 'open');
+        break;
+      default: process.exit(1);
+    }
+    break;
+  case 'systemctl':
+    if (args.includes('show')) {
+      if (args.includes('--property=SourcePath')) console.log(${JSON.stringify(join(quadlet, 'codexia-api.container'))});
+      else console.log(args.includes('--property=LoadState') ? 'loaded' : 'inactive');
+    }
+    if (args.includes('stop')) rmSync(ready, { force: true });
+    if (args.includes('start') || args.includes('restart')) {
+      if (!fstatSync(9).isFile()) process.exit(1);
+      rmSync(ready, { force: true });
+      if (existsSync(${JSON.stringify(dropin)})) writeFileSync(attached, '');
+      else rmSync(attached, { force: true });
+      if (args.includes('restart') && process.env.INJECT_KILL) process.kill(process.ppid, 'SIGKILL');
+    }
+    break;
+  case 'podman':
+    if (args[0] === 'exec') {
+      if (args.includes('/app/update-identity.json')) console.log(${JSON.stringify(JSON.stringify(identity))});
+      else process.exit(existsSync(attached) ? 0 : 1);
+    } else if (args[0] === 'image') console.log('b'.repeat(64));
+    else if (args[2].includes('ImageName')) console.log('healthy ' + ${JSON.stringify(image)});
+    else console.log('b'.repeat(64) + ' healthy');
+    break;
+  case 'curl':
+    if (process.env.FAIL_READINESS) process.exit(1);
+    writeFileSync(ready, '');
+    break;
+  case 'codexia-backup-control': break;
+  default: process.exit(1);
+}
+`, { mode: 0o700 });
+  await Promise.all(['sudo', 'systemctl', 'podman', 'curl', 'codexia-backup-control']
+    .map(name => symlink(fake, join(bin, name))));
+  const run = (args, extra = {}) => spawnSync(process.execPath, [lifecycle, ...args], {
+    encoding: 'utf8', env: {
+      PATH: bin + ':' + process.env.PATH, HOME: home,
+      CODEXIA_TARGET_REPOSITORY: target.repository, CODEXIA_TARGET_REPOSITORY_ID: '1', CODEXIA_TARGET_OWNER_ID: '2', ...extra,
+    },
+  });
+
+  const interrupted = run(['attach-backup', image], { INJECT_KILL: '1' });
+  assert.equal(interrupted.signal, 'SIGKILL', interrupted.stderr);
+  assert.equal(await readFile(gate, 'utf8'), 'closed');
+  await readFile(intent);
+  await readFile(join(state, 'fixture-attached'));
+  const unhealthy = run(['recover'], { FAIL_READINESS: '1' });
+  assert.notEqual(unhealthy.status, 0);
+  assert.equal(await readFile(gate, 'utf8'), 'closed');
+  await readFile(intent);
+
+  const recovered = run(['recover']);
+  assert.equal(recovered.status, 0, recovered.stderr);
+  assert.equal(await readFile(gate, 'utf8'), 'open');
+  await assert.rejects(readFile(intent), { code: 'ENOENT' });
+  await assert.rejects(readFile(dropin), { code: 'ENOENT' });
+  assert.equal(await readFile(release, 'utf8'), releaseRecord);
+  const reapplied = run(['attach-backup', image]);
+  assert.equal(reapplied.status, 0, reapplied.stderr);
+  assert.equal(await readFile(gate, 'utf8'), 'open');
+  await readFile(join(state, 'fixture-attached'));
+
+  // An earlier attempt may have staged the reviewed file without restarting.
+  // A closed prior gate must stay closed and the original file must survive.
+  await rm(join(state, 'fixture-attached'));
+  const previousDropin = await readFile(dropin, 'utf8');
+  await writeFile(gate, 'closed');
+  await writeFile(join(state, 'backup-attach-intent.tmp'), '{"partial":', { mode: 0o600 });
+  await writeFile(join(state, 'rollback-api.container'), unit.slice(0, 30), { mode: 0o600 });
+  assert.equal(run(['attach-backup', image], { INJECT_KILL: '1' }).signal, 'SIGKILL');
+  const closed = run(['recover-backup']);
+  assert.equal(closed.status, 0, closed.stderr);
+  assert.equal(await readFile(gate, 'utf8'), 'closed');
+  assert.equal(await readFile(dropin, 'utf8'), previousDropin);
+  await assert.rejects(readFile(join(state, 'fixture-attached')), { code: 'ENOENT' });
+  await assert.rejects(readFile(intent), { code: 'ENOENT' });
+});
+
 test('the unrecognized rollback snapshot diagnostic is a classified deployment failure stage', () => {
   const transaction = readFileSync(new URL('../../../deploy/ansible/deploy-transaction.yml', import.meta.url), 'utf8');
   const lifecycle = readFileSync(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url), 'utf8');
