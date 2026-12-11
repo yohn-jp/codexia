@@ -435,7 +435,11 @@ describe('PostgreSQL job history', () => {
     // row costs seconds, so measuring all rows in the admission statement exceeds the 8 s statement budget.
     const dense = (index: number): string => `[${Array.from({ length: 750_000 }, (_, n) => `${1 + ((n + index) % 9)}e-7`).join(',')}]`;
     for (let index = 1; index <= 4; index += 1) {
-      await insertJob({ id: `dense-${index}`, finishedAt: new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString(), rawResult: dense(index) });
+      await insertJob({
+        id: `dense-${index}`,
+        finishedAt: new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString(),
+        rawResult: dense(index),
+      });
     }
     const production = createRuntimePostgresPool(url);
     try {
@@ -449,7 +453,11 @@ describe('PostgreSQL job history', () => {
       assert.equal(finished.type, 'job-status');
       assert.equal((await store.getJob('racer'))?.status, 'done');
       const ids = (await pool.query('SELECT id FROM codexia_job_history.job ORDER BY id')).rows.map(row => row.id as string);
-      assert.deepEqual(ids, ['admitted-1', 'dense-1', 'dense-2', 'dense-3', 'dense-4', 'racer'], 'every record fits, so nothing is evicted');
+      assert.deepEqual(
+        ids,
+        ['admitted-1', 'dense-1', 'dense-2', 'dense-3', 'dense-4', 'racer'],
+        'every record fits, so nothing is evicted',
+      );
       // Sizes of finished rows are retained once measured, so the next admission at the same pressure is a cheap statement.
       const warm = Date.now();
       await store.beginDomainJob({ id: 'admitted-2', type: 'speaker-eval', projectId: SNAPSHOT_PROJECT });
