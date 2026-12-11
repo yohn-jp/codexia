@@ -101,9 +101,17 @@ export type JobHistoryDatabase = Pick<Pool, 'connect' | 'query'>;
 
 const JOB_HISTORY_LOCK = "hashtext('codexia.job_history')";
 
-/** Reservation held for every unfinished domain job: its largest terminal record (8 MiB result plus metadata). */
+/**
+ * Logical size = the UTF-8 length of the compact JSON of the stored record, where the result is the stored JSONB value (PostgreSQL
+ * writes numbers canonically, so 1e-7 or 1e21 measure longer than in JavaScript; strings, escapes, Unicode and separators are equal).
+ * SQL is the only measure of retained rows; the application measures only a new row, whose result is null and progress 0 or null.
+ *
+ * Reservation held for every unfinished domain job. The table CHECK bounds the stored result's JSONB text, and so its compact
+ * form, to 8 MiB; the remaining fields of the largest done record (maximum-length IDs, timestamps) add under 1 KiB, and the largest
+ * error record (16384 control characters escaped to six bytes each) is under 100 KiB. Both are below 8 MiB + 4096 (tested).
+ */
 const DOMAIN_RESERVATION_BYTES = MAX_RESULT_BYTES + 4096;
-/** Reservation held for every unfinished worker job: its terminal record carries no result and only bounded metadata. */
+/** Reservation held for every unfinished worker job: its terminal record carries no result and is under 1 KiB at maximum field lengths (tested). */
 const WORKER_RESERVATION_BYTES = 4096;
 
 const JOB_COLUMNS = `id, kind, owner_key, project_key, type, status, progress, error, error_code, retryable, created_at, updated_at, finished_at`;

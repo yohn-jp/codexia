@@ -267,6 +267,7 @@ describe('PostgreSQL job history', () => {
     const rows = [
       { id: 'q-tuner', finishedAt: at(1), result: { pad: '' } },
       { id: 'q-1', finishedAt: at(2), result: tricky },
+      { id: 'q-num', finishedAt: at(6), result: null, rawResult: '[1e-7,1e21,1e300]' },
       { id: 'q-big1', finishedAt: at(4), result: { pad: 'a'.repeat(7_000_000) } },
       { id: 'q-big2', finishedAt: at(5), result: { pad: 'a'.repeat(7_000_000) } },
       {
@@ -281,6 +282,8 @@ describe('PostgreSQL job history', () => {
       },
       { id: 'q-run', finishedAt: null, result: null, status: 'running', progress: 0.5 },
     ];
+    // JSONB stores numbers canonically (no exponent, no trailing zero); the measure is the compact form of the stored value.
+    const storedNumbers = `[0.0000001,1${'0'.repeat(21)},1${'0'.repeat(300)}]`;
     const compact = (row: (typeof rows)[number], result: unknown) =>
       Buffer.byteLength(
         JSON.stringify({
@@ -292,7 +295,7 @@ describe('PostgreSQL job history', () => {
             type: 'speaker-eval',
             status: row.status ?? 'done',
             progress: row.progress ?? 1,
-            result,
+            result: row.id === 'q-num' ? 0 : result,
             error: row.error ?? null,
             ...(row.errorCode ? { errorCode: row.errorCode } : {}),
             ...(row.retryable === undefined ? {} : { retryable: row.retryable }),
@@ -302,7 +305,9 @@ describe('PostgreSQL job history', () => {
           },
         }),
         'utf8',
-      ) + 1;
+      ) +
+      1 +
+      (row.id === 'q-num' ? storedNumbers.length - 1 : 0);
     const newJob =
       Buffer.byteLength(
         JSON.stringify({
@@ -336,7 +341,7 @@ describe('PostgreSQL job history', () => {
       await new JobHistoryStore(pool).beginDomainJob({ id: 'n-1', type: 'speaker-eval', projectId: SNAPSHOT_PROJECT });
       const left = (await pool.query('SELECT id FROM codexia_job_history.job')).rows.map(row => row.id as string);
       assert.equal(left.includes('q-tuner'), tunerRetained, `over by ${overBy} byte(s)`);
-      assert.equal(left.length, tunerRetained ? 7 : 6);
+      assert.equal(left.length, tunerRetained ? 8 : 7);
     }
   });
 
@@ -381,6 +386,196 @@ describe('PostgreSQL job history', () => {
       inbox.some(entry => entry.id === 'i-099'),
       true,
     );
+  });
+
+  it('bounds a registered job’s largest terminal record by its reservation', () => {
+    const reservation = 8 * 1024 * 1024 + 4096;
+    // Largest done record: every identifier at its maximum length and a result at the 8 MiB JSONB-text ceiling.
+    const done = JSON.stringify({
+      kind: 'domain',
+      ownerKey: 'a'.repeat(64),
+      projectKey: 'a'.repeat(64),
+      job: {
+        id: 'a'.repeat(128),
+        type: 'a'.repeat(160),
+        status: 'done',
+        progress: 0.30000000000000004,
+        result: { x: 'a'.repeat(8 * 1024 * 1024 - 9) },
+        error: null,
+        createdAt: new Date(0).toISOString(),
+        updatedAt: new Date(0).toISOString(),
+        finishedAt: new Date(0).toISOString(),
+      },
+    });
+    // Largest error record: a 16384-character message of control characters (six bytes each once escaped) and every optional field.
+    const failed = JSON.stringify({
+      kind: 'domain',
+      ownerKey: 'a'.repeat(64),
+      projectKey: 'a'.repeat(64),
+      job: {
+        id: 'a'.repeat(128),
+        type: 'a'.repeat(160),
+        status: 'error',
+        progress: 0.30000000000000004,
+        result: null,
+        error: '\u0001'.repeat(16_384),
+        errorCode: 'a'.repeat(128),
+        retryable: false,
+        createdAt: new Date(0).toISOString(),
+        updatedAt: new Date(0).toISOString(),
+        finishedAt: new Date(0).toISOString(),
+      },
+    });
+    assert.ok(Buffer.byteLength(done, 'utf8') <= reservation, `done ${Buffer.byteLength(done, 'utf8')} > ${reservation}`);
+    assert.ok(Buffer.byteLength(failed, 'utf8') <= reservation, `error ${Buffer.byteLength(failed, 'utf8')} > ${reservation}`);
+    // A worker record has no result; its largest form is far below the 4096-byte worker reservation.
+    const worker = JSON.stringify({
+      kind: 'worker',
+      ownerKey: 'a'.repeat(64),
+      projectKey: 'a'.repeat(64),
+      job: {
+        id: 'a'.repeat(128),
+        type: 'a'.repeat(160),
+        status: 'error',
+        progress: null,
+        result: null,
+        error: 'a'.repeat(128),
+        createdAt: new Date(0).toISOString(),
+        updatedAt: new Date(0).toISOString(),
+        finishedAt: new Date(0).toISOString(),
+      },
+    });
+    assert.ok(Buffer.byteLength(worker, 'utf8') <= 4096);
+  });
+
+  it('admits exactly the jobs that fit when stores register concurrently, never exceeding capacity or reservations', async () => {
+    const at = (second: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, second)).toISOString();
+    for (let index = 1; index <= 3; index += 1)
+      await insertJob({ id: `f-${index}`, finishedAt: at(index), result: { x: 'a'.repeat(7_000_000) } });
+    const stores = Array.from({ length: 6 }, () => new JobHistoryStore(pool));
+    const outcomes = await Promise.allSettled(
+      stores.map((store, index) => store.beginDomainJob({ id: `r-${index}`, type: 'speaker-eval', projectId: SNAPSHOT_PROJECT })),
+    );
+    const accepted = outcomes.filter(outcome => outcome.status === 'fulfilled').length;
+    assert.equal(accepted, 3, 'three 8 MiB reservations fit; the other three are refused');
+    for (const outcome of outcomes) {
+      if (outcome.status === 'rejected') {
+        assert.ok(outcome.reason instanceof JobHistoryError && outcome.reason.code === 'job_history_full');
+      }
+    }
+    const rows = (await pool.query('SELECT id, finished_at IS NULL AS open FROM codexia_job_history.job')).rows;
+    assert.equal(rows.filter(row => row.open).length, 3);
+    assert.deepEqual(
+      rows.filter(row => !row.open).map(row => row.id),
+      ['f-3'],
+      'the two oldest finished results were evicted exactly once; refused registrations restored the rest',
+    );
+    // Every accepted job can still finish, concurrently, with the largest allowed result.
+    const open = rows.filter(row => row.open).map(row => row.id as string);
+    await Promise.all(open.map((id, index) => stores[index]!.finishDomainJob(id, success({ big: 'a'.repeat(7_900_000) }))));
+    assert.equal(
+      (await stores[0]!.listJobs()).filter(job => job.status === 'done').length,
+      4,
+      'three finished jobs plus the retained older result',
+    );
+  });
+
+  it('keeps exactly 500 jobs and evicts each oldest finished job once under concurrent registrations', async () => {
+    const same = new Date(Date.UTC(2026, 0, 1)).toISOString();
+    for (let index = 0; index < 500; index += 1) await insertJob({ id: `t-${String(index).padStart(3, '0')}`, finishedAt: same });
+    const worker = (index: number) => ({
+      jobId: `w-${String(index).padStart(2, '0')}`,
+      module: 'nlp',
+      task: 'analyze',
+      snapshot: { projectId: SNAPSHOT_PROJECT, projectVersion: 1 },
+      state: 'running',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      startedAt: new Date().toISOString(),
+      finishedAt: null,
+    });
+    await Promise.all(Array.from({ length: 20 }, (_, index) => new JobHistoryStore(pool).record(worker(index) as never)));
+    const ids = (await pool.query('SELECT id FROM codexia_job_history.job ORDER BY id')).rows.map(row => row.id as string);
+    assert.equal(ids.length, 500);
+    assert.deepEqual(
+      ids.filter(id => id.startsWith('t-')),
+      Array.from({ length: 480 }, (_, index) => `t-${String(index + 20).padStart(3, '0')}`),
+      'exactly the 20 oldest ids were evicted',
+    );
+  });
+
+  it('never loses a finish or lets late progress overwrite it when progress, running and finish race', async () => {
+    const stores = Array.from({ length: 4 }, () => new JobHistoryStore(pool));
+    const ids = Array.from({ length: 3 }, (_, index) => `x-${index}`);
+    await Promise.all(ids.map((id, index) => stores[index % 4]!.beginDomainJob({ id, type: 'speaker-eval', projectId: SNAPSHOT_PROJECT })));
+    const tolerated = (error: unknown) => error instanceof JobHistoryError && error.code === 'job_lifecycle_conflict';
+    await Promise.all(
+      ids.flatMap((id, index) => {
+        const store = stores[(index + 1) % 4]!;
+        const racing = Array.from({ length: 20 }, (_, step) =>
+          store.reportDomainJobProgress(id, (step + 1) / 25).catch(error => {
+            if (!tolerated(error)) throw error;
+          }),
+        );
+        return [
+          store.markDomainJobRunning(id).catch(error => {
+            if (!tolerated(error)) throw error;
+          }),
+          ...racing,
+          stores[index % 4]!.finishDomainJob(id, success({ id })),
+        ];
+      }),
+    );
+    const rows = (
+      await pool.query(`SELECT id, status, progress, result, updated_at = finished_at AS settled FROM codexia_job_history.job ORDER BY id`)
+    ).rows;
+    assert.equal(rows.length, 3);
+    for (const row of rows) {
+      assert.equal(row.status, 'done');
+      assert.equal(row.progress, 1, 'a late progress report never replaces the final progress');
+      assert.deepEqual(row.result, { id: row.id });
+      assert.equal(row.settled, true, 'nothing modified the job after it finished');
+    }
+  });
+
+  it('leaves no partial state or held lock when the connection dies inside a terminal transaction, and recovery converges it', async () => {
+    const reader = new JobHistoryStore(pool);
+    await reader.beginDomainJob({ id: 'die-1', type: 'speaker-eval', projectId: SNAPSHOT_PROJECT });
+    await reader.markDomainJobRunning('die-1');
+    const doomed = new Pool({ connectionString: url });
+    const dying = new JobHistoryStore({
+      query: doomed.query.bind(doomed),
+      connect: async () => {
+        const client = await doomed.connect();
+        const query = client.query.bind(client) as (...args: unknown[]) => Promise<unknown>;
+        (client as unknown as { query: unknown }).query = async (...args: unknown[]) => {
+          const result = await query(...args);
+          if (typeof args[0] === 'string' && args[0].startsWith('UPDATE codexia_job_history.job SET status=$2')) {
+            await pool.query('SELECT pg_terminate_backend($1)', [(client as unknown as { processID: number }).processID]);
+            throw new Error('connection lost after the terminal update');
+          }
+          return result;
+        };
+        return client;
+      },
+    } as never);
+    await assert.rejects(
+      dying.finishDomainJob('die-1', success({ n: 1 })),
+      (error: unknown) => error instanceof JobHistoryError && error.code === 'job_history_unavailable',
+    );
+    await doomed.end().catch(() => undefined);
+    assert.equal((await reader.getJob('die-1'))?.status, 'running', 'the uncommitted terminal update is not visible');
+    assert.equal((await reader.listInbox()).items.length, 0);
+    // The transaction-scoped advisory lock died with the connection: another writer proceeds immediately.
+    await Promise.race([
+      new JobHistoryStore(pool).beginDomainJob({ id: 'after-1', type: 'speaker-eval', projectId: SNAPSHOT_PROJECT }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('writer blocked by a dead transaction')), 5000)),
+    ]);
+    assert.equal(await new JobHistoryStore(pool).recoverInterrupted(), 2);
+    const job = await reader.getJob('die-1');
+    assert.equal(job?.status, 'error');
+    assert.equal(job?.errorCode, 'worker_interrupted');
+    assert.equal((await pool.query('SELECT count(*)::int AS n FROM codexia_job_history.job WHERE updated_at <> finished_at')).rows[0].n, 0);
   });
 
   it('touches only the rows and columns each operation needs, never transferring retained result bodies', async () => {
@@ -433,6 +628,7 @@ async function insertJob(input: {
   id: string;
   finishedAt: string | null;
   result?: unknown;
+  rawResult?: string;
   status?: string;
   progress?: number;
   error?: string;
@@ -449,7 +645,7 @@ async function insertJob(input: {
       'a'.repeat(64),
       status,
       input.progress ?? 1,
-      JSON.stringify(input.result ?? null),
+      input.rawResult ?? JSON.stringify(input.result ?? null),
       input.error ?? null,
       input.errorCode ?? null,
       input.retryable ?? null,
