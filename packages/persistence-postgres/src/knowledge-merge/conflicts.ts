@@ -1,11 +1,5 @@
 import { containsKnowledgeNodeReference } from './assertion-references.js';
-import {
-  type loadKnowledgeMergeInventory,
-  MAX_ALIAS_INVENTORY,
-  MAX_ASSERTION_INVENTORY,
-  MAX_MENTION_INVENTORY,
-  MAX_RELATION_INVENTORY,
-} from './inventory.js';
+import { type loadKnowledgeMergeInventory, MAX_ALIAS_INVENTORY, MAX_MENTION_INVENTORY, MAX_RELATION_INVENTORY } from './inventory.js';
 
 type KnowledgeMergeInventory = Awaited<ReturnType<typeof loadKnowledgeMergeInventory>>;
 
@@ -20,7 +14,7 @@ export function findKnowledgeMergeConflicts(inventory: KnowledgeMergeInventory):
     sourceMentions,
     targetMentions,
     assertions,
-    allAssertions,
+    assertionBoundExceeded,
   } = inventory;
   const sourceId = source.id;
   const targetId = target.id;
@@ -41,7 +35,7 @@ export function findKnowledgeMergeConflicts(inventory: KnowledgeMergeInventory):
     targetRelations.length === MAX_RELATION_INVENTORY ||
     sourceMentions.length === MAX_MENTION_INVENTORY ||
     targetMentions.length === MAX_MENTION_INVENTORY ||
-    allAssertions.length === MAX_ASSERTION_INVENTORY
+    assertionBoundExceeded
   )
     conflicts.push('Inventory exceeds safe complete merge bound');
   for (const [key, value] of Object.entries(source.attributes)) {

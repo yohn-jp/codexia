@@ -1,4 +1,10 @@
-import { type KnowledgeNodeId, PersistenceError, type PersistenceReader, type ProjectId } from '@codexia/persistence-contracts';
+import {
+  type Assertion,
+  type KnowledgeNodeId,
+  PersistenceError,
+  type PersistenceReader,
+  type ProjectId,
+} from '@codexia/persistence-contracts';
 import { containsKnowledgeNodeReference } from './assertion-references.js';
 
 export const MAX_ALIAS_INVENTORY = 1_000;
@@ -30,13 +36,27 @@ export async function loadKnowledgeMergeInventory(
   const targetRelations = await reader.listKnowledgeRelations(projectId, targetId, MAX_RELATION_INVENTORY);
   const sourceMentions = await reader.listNodeMentions(projectId, sourceId, MAX_MENTION_INVENTORY);
   const targetMentions = await reader.listNodeMentions(projectId, targetId, MAX_MENTION_INVENTORY);
-  const allAssertions = await reader.listAssertions(projectId, MAX_ASSERTION_INVENTORY);
-  const assertions = allAssertions.filter(
-    assertion =>
-      containsKnowledgeNodeReference(assertion.proposition, sourceId) ||
-      containsKnowledgeNodeReference(assertion.narrativeTime, sourceId) ||
-      assertion.perspective === sourceId,
-  );
+  // Each page is a SQL superset; completeness is judged on the rows that pass the shared reference rule.
+  const assertions: Assertion[] = [];
+  let afterId: string | undefined;
+  let assertionBoundExceeded = false;
+  for (;;) {
+    const page = await reader.listAssertionsReferencingNode(projectId, sourceId, MAX_ASSERTION_INVENTORY + 1, afterId);
+    for (const assertion of page) {
+      if (
+        containsKnowledgeNodeReference(assertion.proposition, sourceId) ||
+        containsKnowledgeNodeReference(assertion.narrativeTime, sourceId) ||
+        assertion.perspective === sourceId
+      )
+        assertions.push(assertion);
+    }
+    if (assertions.length > MAX_ASSERTION_INVENTORY) {
+      assertionBoundExceeded = true;
+      break;
+    }
+    if (page.length < MAX_ASSERTION_INVENTORY + 1) break;
+    afterId = page[page.length - 1]?.id;
+  }
 
   return {
     projectVersion: project.version,
@@ -49,6 +69,6 @@ export async function loadKnowledgeMergeInventory(
     sourceMentions,
     targetMentions,
     assertions,
-    allAssertions,
+    assertionBoundExceeded,
   };
 }

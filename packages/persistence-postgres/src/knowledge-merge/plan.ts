@@ -10,7 +10,7 @@ export async function planKnowledgeMerge(
   requestedTargetId: KnowledgeNodeId,
 ) {
   const loaded = await loadKnowledgeMergeInventory(reader, projectId, requestedSourceId, requestedTargetId);
-  const { allAssertions: _allAssertions, ...inventory } = loaded;
+  const { assertionBoundExceeded: _assertionBoundExceeded, ...inventory } = loaded;
   const conflicts = findKnowledgeMergeConflicts(loaded);
   return { ...inventory, conflicts, previewDigest: createHash('sha256').update(JSON.stringify(inventory)).digest('hex') };
 }

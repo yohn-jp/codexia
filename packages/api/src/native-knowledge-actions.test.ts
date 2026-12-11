@@ -59,7 +59,7 @@ test('merge Actions delegate preview and proposal through the selected native sn
         listKnowledgeAliases: async () => [],
         listKnowledgeRelations: async () => [],
         listNodeMentions: async () => [],
-        listAssertions: async () => [],
+        listAssertionsReferencingNode: async () => [],
       }),
     transaction: async (work: (transaction: unknown) => Promise<unknown>) =>
       work({

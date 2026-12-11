@@ -28,6 +28,7 @@ import {
   packagedSchemaFingerprint,
   verifyPostgresSchema,
 } from './index.js';
+import { applyKnowledgeMerge, planKnowledgeMerge } from './knowledge-merge.js';
 
 const connectionString = process.env.CODEXIA_TEST_DATABASE_URL;
 if (!connectionString) throw new Error('CODEXIA_TEST_DATABASE_URL is required for PostgreSQL integration tests');
@@ -2029,4 +2030,107 @@ test('finite wait budgets: lock, pool saturation, idle transaction, statement an
   const replay = await bounded.transaction(transaction => transaction.createDocument(newDocument(first.id, lostKey)));
   assert.equal(replay.replayed, true);
   assert.equal(await activeDocuments(first.id), 2);
+});
+
+test('Knowledge merge reads the complete related Assertion set at any depth regardless of unrelated project volume', async () => {
+  const project = await createProject(`merge-assertions-${randomUUID()}`);
+  const other = await createProject(`merge-assertions-other-${randomUUID()}`);
+  const sourceId = randomUUID() as KnowledgeNodeId;
+  const targetId = randomUUID() as KnowledgeNodeId;
+  for (const [projectId, id, status] of [
+    [project.id, sourceId, 'proposed'],
+    [project.id, targetId, 'confirmed'],
+    [other.id, sourceId, 'proposed'],
+  ] as const)
+    await persistence.transaction(transaction =>
+      transaction.saveKnowledgeNode({ projectId, id, type: 'character', name: `n-${id}`, attributes: {}, status, expectedVersion: null }),
+    );
+  const insert = (projectId: string, proposition: unknown, narrativeTime: unknown, perspective: string) =>
+    directPool.query(
+      "INSERT INTO assertion (project_id, id, proposition, modality, perspective, narrative_time, status) VALUES ($1, $2, $3, 'certain', $4, $5, 'confirmed')",
+      [projectId, randomUUID(), JSON.stringify(proposition), perspective, JSON.stringify(narrativeTime)],
+    );
+  await insert(project.id, { nodeId: sourceId }, {}, 'author');
+  await insert(project.id, { nodeId: targetId, list: [{ deep: [sourceId] }] }, {}, 'author');
+  await insert(project.id, { nodeId: targetId }, { at: [[sourceId]] }, 'author');
+  await insert(project.id, { nodeId: targetId }, {}, sourceId);
+  await insert(project.id, { nodeId: targetId, [sourceId]: 'key only' }, {}, 'author');
+  await insert(other.id, { nodeId: sourceId }, {}, 'author');
+  await directPool.query(
+    `INSERT INTO assertion (project_id, id, proposition, modality, perspective, status)
+     SELECT $1, gen_random_uuid(), jsonb_build_object('nodeId', gen_random_uuid()::text), 'certain', 'author', 'confirmed' FROM generate_series(1, 1001)`,
+    [project.id],
+  );
+
+  const plan = await persistence.read(reader => planKnowledgeMerge(reader, project.id, sourceId, targetId));
+  assert.equal(plan.assertions.length, 4);
+  assert.deepEqual(plan.conflicts.filter(conflict => conflict.startsWith('Unsupported assertion reference')).length, 3);
+  assert.equal(plan.conflicts.includes('Inventory exceeds safe complete merge bound'), false);
+
+  await directPool.query(
+    `INSERT INTO assertion (project_id, id, proposition, modality, perspective, status)
+     SELECT $1, gen_random_uuid(), jsonb_build_object('nodeId', $2::text), 'certain', 'author', 'confirmed' FROM generate_series(1, 996)`,
+    [project.id, sourceId],
+  );
+  const exact = await persistence.read(reader => planKnowledgeMerge(reader, project.id, sourceId, targetId));
+  assert.equal(exact.assertions.length, 1000);
+  assert.equal(exact.conflicts.includes('Inventory exceeds safe complete merge bound'), false);
+  await insert(project.id, { nodeId: sourceId }, {}, 'author');
+  const over = await persistence.read(reader => planKnowledgeMerge(reader, project.id, sourceId, targetId));
+  assert.equal(over.conflicts.includes('Inventory exceeds safe complete merge bound'), true);
+});
+
+test('Knowledge merge preview and apply share one related set and reject a related Assertion added or removed after preview', async () => {
+  const project = await createProject(`merge-race-${randomUUID()}`);
+  const sourceId = randomUUID() as KnowledgeNodeId;
+  const targetId = randomUUID() as KnowledgeNodeId;
+  for (const [id, status] of [
+    [sourceId, 'proposed'],
+    [targetId, 'confirmed'],
+  ] as const)
+    await persistence.transaction(transaction =>
+      transaction.saveKnowledgeNode({
+        projectId: project.id,
+        id,
+        type: 'character',
+        name: `n-${id}`,
+        attributes: {},
+        status,
+        expectedVersion: null,
+      }),
+    );
+  const insert = async (proposition: unknown) => {
+    const id = randomUUID();
+    await directPool.query(
+      "INSERT INTO assertion (project_id, id, proposition, modality, perspective, status) VALUES ($1, $2, $3, 'certain', 'author', 'confirmed')",
+      [project.id, id, JSON.stringify(proposition)],
+    );
+    return id;
+  };
+  await insert({ nodeId: sourceId });
+  const preview = () => persistence.read(reader => planKnowledgeMerge(reader, project.id, sourceId, targetId));
+  const apply = (digest: string, version: number) =>
+    persistence.transaction(transaction => applyKnowledgeMerge(transaction, project.id, sourceId, targetId, version, digest, 'author'));
+
+  const first = await preview();
+  assert.equal((await preview()).previewDigest, first.previewDigest);
+  assert.deepEqual(first.conflicts, []);
+
+  const added = await insert({ nodeId: sourceId, note: 'late' });
+  const afterAdd = await preview();
+  assert.notEqual(afterAdd.previewDigest, first.previewDigest);
+  await assert.rejects(apply(first.previewDigest, first.projectVersion), /Merge preview changed/);
+
+  await directPool.query('DELETE FROM assertion WHERE project_id = $1 AND id = $2', [project.id, added]);
+  const afterRemove = await preview();
+  assert.equal(afterRemove.previewDigest, first.previewDigest);
+  await insert({ nodeId: sourceId, other: 'second' });
+  await assert.rejects(apply(first.previewDigest, first.projectVersion), /Merge preview changed/);
+
+  const current = await preview();
+  const result = await apply(current.previewDigest, current.projectVersion);
+  assert.equal(result.source.status, 'retired');
+  const movedSql = "SELECT count(*)::int AS n FROM assertion WHERE project_id = $1 AND proposition->>'nodeId' = $2";
+  const moved = await directPool.query(movedSql, [project.id, targetId]);
+  assert.equal(moved.rows[0].n, 2);
 });
