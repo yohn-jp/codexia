@@ -13,7 +13,10 @@ CREATE TABLE job (
   created_at timestamptz NOT NULL,
   updated_at timestamptz NOT NULL,
   finished_at timestamptz,
-  CHECK ((status IN ('done', 'error')) = (finished_at IS NOT NULL))
+  -- Logical size of the retained record (compact JSON, UTF-8), computed once when the job finishes; unfinished jobs are counted at their reservation.
+  retained_bytes bigint CHECK (retained_bytes IS NULL OR retained_bytes BETWEEN 1 AND 8392704),
+  CHECK ((status IN ('done', 'error')) = (finished_at IS NOT NULL)),
+  CHECK ((finished_at IS NOT NULL) = (retained_bytes IS NOT NULL))
 );
 
 CREATE INDEX job_created_idx ON job (created_at DESC, id DESC);

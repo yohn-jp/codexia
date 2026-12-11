@@ -1,13 +1,13 @@
-<!-- Keep this description aligned with the current diff. Replace these comments with evidence; omit optional detail that does not apply. -->
+<!-- 本文を現行差分に合わせる。案内コメントを証拠に置き換え、該当しない補足は省略する。 -->
 
 ## Summary
-<!-- What problem is addressed, why, and which accepted Issue/design contract applies (when one exists)? -->
+<!-- 対象課題と目的、該当する承認済みIssueまたは設計契約を記載する。 -->
 
 ## Changes and scope
-<!-- What actually changed? Note significant preserved invariants or exclusions when relevant. -->
+<!-- 実際の変更を記載する。レビューに関係する不変条件や対象外を示す。 -->
 
 ## Validation
-<!-- Checks actually executed and results. Link relevant CI runs and distinguish passing, pending, failing, skipped and unrun checks. Use evidence for the current HEAD. For performance work, include comparable before/after measurements and caveats. -->
+<!-- 実行した検証と観測結果、関連CIを記載する。成功・実行中・失敗・スキップ・未実行を区別し、現行HEADの証拠を使う。性能変更は比較可能な変更前後の測定と制約を示す。 -->
 
 ## Risks and follow-up
-<!-- Known risks, unverified acceptance, deployment/release boundaries, and remaining work. Use "None identified" only if appropriate. -->
+<!-- 既知のリスク、未検証の受入条件、配備・Release境界、残作業を記載する。該当事項がない場合だけ "None identified" とする。 -->

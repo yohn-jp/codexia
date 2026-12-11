@@ -156,7 +156,7 @@ function resolveDataPath(child: string): string {
   return resolve(readCodexiaEnvironment('DATA_DIR') ?? process.env.CODEXIA_BUILD_DATA_DIR ?? './data', child);
 }
 
-export function createServer(options: ApiServerOptions, profileStartup = false): Server {
+export function createServer(options: ApiServerOptions, profileStartup = false, history?: JobHistoryStore): Server {
   if (!options.persistence) throw new Error('PostgreSQL persistence is required for Codexia authoring');
   if (!options.betterAuth) throw new Error('Standalone authentication requires Better Auth');
   if (
@@ -183,7 +183,7 @@ export function createServer(options: ApiServerOptions, profileStartup = false):
   const staticDir = options.staticDir ?? resolve(process.cwd(), 'app/dist');
   const trustProxy = options.trustProxy ?? false;
   if (!options.hostDatabase) throw new Error('PostgreSQL host database is required for job history');
-  const jobHistory = new JobHistoryStore(options.hostDatabase);
+  const jobHistory = history ?? new JobHistoryStore(options.hostDatabase);
   const recentActivity = new RecentActivityStore(options.hostDatabase);
   const requestScopes = createRequestScopes();
   const asyncDomainJobControllers = new Set<AbortController>();
@@ -1068,9 +1068,11 @@ async function loadProfileRuntimeOptions(profile: string): Promise<Omit<ModuleRu
 
 async function startServer(options: ApiServerOptions, profileStartup = false): Promise<Server> {
   if (!options.hostDatabase) throw new Error('PostgreSQL host database is required for job history');
-  await new JobHistoryStore(options.hostDatabase).recoverInterrupted();
+  // The server keeps this store: its recovery also measured the retained records, so no lifecycle listener ever waits for that.
+  const history = new JobHistoryStore(options.hostDatabase);
+  await history.recoverInterrupted();
   if (profileStartup) startupMark('history_verified');
-  const server = createServer(options, profileStartup);
+  const server = createServer(options, profileStartup, history);
   if (profileStartup) startupMark('server_created');
   const host = process.env.HOST ?? '127.0.0.1';
   const port = parsePositivePort(process.env.PORT);
