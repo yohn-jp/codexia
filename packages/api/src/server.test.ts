@@ -3250,8 +3250,18 @@ describe('Codexia HTTP boundary', () => {
     await expectError(`/api/projects/${pid}/apply`, post({}), 400, 'invalid_operation');
     await expectError(`/api/projects/${pid}/apply`, post({ ...selected, projectId: ghost }), 409, 'operation_scope_mismatch');
     await expectError(`/api/projects/${ghost}/apply`, post({ ...selected, projectId: ghost }), 404, 'project_not_found');
-    await expectError(`/api/projects/${pid}/approvals`, post({ proposalId: 'missing', operationIds: [selected.id] }), 404, 'proposal_not_found');
-    await expectError(`/api/projects/${pid}/approvals`, post({ proposalId: proposal.id, operationIds: ['outside'] }), 400, 'invalid_approval');
+    await expectError(
+      `/api/projects/${pid}/approvals`,
+      post({ proposalId: 'missing', operationIds: [selected.id] }),
+      404,
+      'proposal_not_found',
+    );
+    await expectError(
+      `/api/projects/${pid}/approvals`,
+      post({ proposalId: proposal.id, operationIds: ['outside'] }),
+      400,
+      'invalid_approval',
+    );
     await expectError(
       `/api/projects/${pid}/actions/core.projects.list`,
       post({ input: {}, snapshot: { projectId: pid, projectVersion: 999 } }),
