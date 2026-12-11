@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { request as nodeHttpRequest } from 'node:http';
 import { request as nodeHttpsRequest } from 'node:https';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -774,6 +775,61 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
     if (previousWindow === undefined) delete (globalThis as unknown as { window?: unknown }).window;
     else (globalThis as unknown as { window: unknown }).window = previousWindow;
   }
+});
+
+test('Better Auth writer locks key on spellings that the real Fastify and Better Auth routers accept only canonically', async t => {
+  const databaseUrl = process.env.CODEXIA_AUTH_TEST_DATABASE_URL;
+  assert.ok(databaseUrl, 'CODEXIA_AUTH_TEST_DATABASE_URL must name an explicitly disposable PostgreSQL auth database');
+  const fixture = await startBetterAuthFixture({ databaseUrl });
+  t.after(() => fixture.close());
+  const target = new URL(fixture.apiOrigin);
+  // A WHATWG URL would normalize dot segments and encodings, so send the raw request target.
+  const outcome = (path: string) =>
+    new Promise<{ status: number; notFound: boolean }>((resolve, reject) => {
+      const outgoing = nodeHttpRequest(
+        {
+          hostname: target.hostname,
+          port: target.port,
+          method: 'POST',
+          path: `/api/auth${path}`,
+          headers: { 'content-type': 'application/x-www-form-urlencoded', origin: fixture.apiOrigin, connection: 'close' },
+        },
+        response => {
+          const chunks: Buffer[] = [];
+          response.on('data', (chunk: Buffer) => chunks.push(chunk));
+          response.on('error', reject);
+          response.on('end', () =>
+            resolve({ status: response.statusCode ?? 0, notFound: Buffer.concat(chunks).toString('utf8').includes('"code":"NOT_FOUND"') }),
+          );
+        },
+      );
+      outgoing.on('error', reject);
+      outgoing.end('a=b');
+    });
+
+  // The lock set matches the pathname string, so each locked entrance must be reachable only by that spelling.
+  for (const canonical of ['/oauth2/token', '/oauth2/revoke', '/oauth2/consent', '/passkey/delete-passkey']) {
+    assert.notEqual((await outcome(canonical)).status, 404, `${canonical} is a registered Better Auth entrance`);
+  }
+  for (const alias of [
+    '/oauth2/token/',
+    '/oauth2//token',
+    '/OAuth2/token',
+    '/oauth2/./token',
+    '/oauth2/x/../token',
+    '/oauth2/token;a=b',
+    '/oauth2%2Ftoken',
+    '/passkey/delete-passkey/',
+    '/passkey/Delete-Passkey',
+  ]) {
+    assert.deepEqual(await outcome(alias), { status: 404, notFound: true }, `${alias} is refused by the Fastify router`);
+  }
+  // Fastify decodes percent-encoded unreserved characters, so the Better Auth router itself must refuse them.
+  for (const alias of ['/oauth2/%74oken', '/oauth2/%63onsent', '/passkey/%64elete-passkey']) {
+    assert.deepEqual(await outcome(alias), { status: 404, notFound: false }, `${alias} reaches and is refused by the Better Auth router`);
+  }
+  // Provider end-session is not a served entrance; sign-out and revocation use the registered session routes.
+  assert.deepEqual(await outcome('/oauth2/end-session'), { status: 404, notFound: true });
 });
 
 for (const forceBackendClose of [true, false]) {
