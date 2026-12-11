@@ -501,3 +501,42 @@ test("worker IPC enforces the shared UTF-8 input and output byte limits and iden
   if (!mismatch.ok) assert.equal(mismatch.error.code, "worker_identity_mismatch");
   await supervisor.shutdown();
 });
+
+test("an unresponsive cancel replaces only the service generation: other consumers fail explicitly and later requests run on a new process", { timeout: 15_000 }, async () => {
+  const supervisor = new WorkerSupervisor({ maxJobDurationMs: 5_000, cancellationGraceMs: 100, maxWorkerServices: 1, maxConcurrentServiceJobs: 2 });
+  const events: WorkerJobLifecycleSnapshot[] = [];
+  supervisor.subscribeJobLifecycle((event) => { events.push(event); });
+  const service = await supervisor.createService("story", "0.1.0", workerServiceEntry);
+  const cancelled = new AbortController();
+  const bystander = new AbortController();
+  const follower = new AbortController();
+  try {
+    const oldPid = await waitForPid(supervisor);
+    const stubborn = service.request(request("stubborn", {}, { id: "stubborn-job" }), cancelled.signal);
+    const other = service.request(request("hold", {}, { id: "bystander-job" }), bystander.signal);
+    await waitForLifecycle(events, "stubborn-job", "running");
+    await waitForLifecycle(events, "bystander-job", "running");
+    cancelled.abort();
+    const cancelOutcome = await within(stubborn, 2_000, "stubborn cancellation");
+    assert.equal(cancelOutcome.ok, false);
+    if (!cancelOutcome.ok) assert.equal(cancelOutcome.error.code, "job_cancelled");
+    const otherOutcome = await within(other, 2_000, "bystander failure");
+    assert.equal(otherOutcome.ok, false);
+    if (!otherOutcome.ok) assert.equal(otherOutcome.error.code, "worker_cancel_unresponsive");
+    // The follow-up request is accepted while the old process may still be draining and is served by a new, single process.
+    const next = await within(service.request(request("echo", { value: "after" }, { id: "follower-job" }), follower.signal), 3_000, "follow-up request");
+    assert.equal(next.ok, true);
+    if (next.ok) assert.notEqual((next.result.output as { pid: number }).pid, oldPid);
+    assertGone(oldPid);
+    assert.equal(supervisor.activeWorkerPids.length, 1);
+    assert.equal(supervisor.activeJobCount, 0);
+    await service.dispose();
+    assert.deepEqual(supervisor.activeWorkerPids, []);
+    const afterDispose = await service.request(request("echo", {}, { id: "after-dispose" }), new AbortController().signal);
+    assert.equal(afterDispose.ok, false);
+    if (!afterDispose.ok) assert.equal(afterDispose.error.code, "worker_service_disposed");
+    assert.deepEqual(supervisor.activeWorkerPids, []);
+  } finally {
+    await supervisor.shutdown();
+  }
+});

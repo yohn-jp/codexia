@@ -19,7 +19,7 @@ process.on("message", (message) => {
   }
   if (message.type === "cancel" && typeof message.id === "string") {
     const running = active.get(message.id);
-    if (running) {
+    if (running && running.request.task !== "stubborn") {
       clearTimeout(running.timer);
       const request = running.request;
       respond({ type: "error", id: request.id, snapshot: request.snapshot,
@@ -31,7 +31,7 @@ process.on("message", (message) => {
   const request = message.request;
   const running = { request, timer: undefined };
   active.set(request.id, running);
-  if (request.task === "hold") {
+  if (request.task === "hold" || request.task === "stubborn") {
     running.timer = setTimeout(() => {
       respond({ type: "result", result: {
         id: request.id,

@@ -631,11 +631,25 @@ interface ServiceJobRecord {
   resolve(value: JobOutcome): void;
   state: "queued" | "active";
   dispatched: boolean;
+  generation?: ServiceGeneration;
   stopError?: MachineError;
   deadlineTimer?: NodeJS.Timeout;
   graceTimer?: NodeJS.Timeout;
   abortSignal?: AbortSignal;
   abortListener?: () => void;
+}
+
+/** One child process of a persistent service; its events and timers never act on another generation. */
+interface ServiceGeneration {
+  child?: ChildProcess;
+  startPromise?: Promise<void>;
+  exitPromise: Promise<void>;
+  resolveExit: () => void;
+  terminalError?: MachineError;
+  exitSeen: boolean;
+  ready: boolean;
+  readyTimer?: NodeJS.Timeout;
+  killTimer?: NodeJS.Timeout;
 }
 
 /** One reusable child process owned by a capability provider and shared by its consumers. */
@@ -660,17 +674,9 @@ class SupervisedWorkerService implements WorkerService {
   private readonly jobs = new Map<string, ServiceJobRecord>();
   private readonly records = new Map<string, ServiceJobRecord>();
   private readonly jobQueue: ServiceJobRecord[] = [];
-  private child?: ChildProcess;
-  private startPromise?: Promise<void>;
-  private exitPromise?: Promise<void>;
-  private resolveExit?: () => void;
-  private terminalError?: MachineError;
+  private generation?: ServiceGeneration;
   private disposal?: Promise<void>;
   private disposed = false;
-  private exitSeen = false;
-  private ready = false;
-  private readyTimer?: NodeJS.Timeout;
-  private killTimer?: NodeJS.Timeout;
   private readonly disposeCallbacks: Array<() => void> = [];
 
   constructor(
@@ -706,7 +712,7 @@ class SupervisedWorkerService implements WorkerService {
     this.captureLifecycleListeners = captureLifecycleListeners;
   }
 
-  get pid(): number | undefined { return this.exited ? undefined : this.child?.pid; }
+  get pid(): number | undefined { return this.generation?.exitSeen ? undefined : this.generation?.child?.pid; }
   get activeJobCount(): number { return this.records.size; }
   hasJob(id: string): boolean { return this.records.has(id); }
 
@@ -717,8 +723,30 @@ class SupervisedWorkerService implements WorkerService {
 
   async start(): Promise<void> {
     if (this.disposed) throw new ModuleRuntimeError("worker_service_disposed", "Worker service is disposed");
-    if (!this.startPromise) this.startPromise = this.startChild();
-    return this.startPromise;
+    await this.ensureGeneration();
+  }
+
+  /** Returns the live generation, first awaiting confirmed exit of a failed one so process slots are never doubled. */
+  private async ensureGeneration(): Promise<ServiceGeneration> {
+    for (;;) {
+      if (this.disposed) throw new ModuleRuntimeError("worker_service_disposed", "Worker service is disposed");
+      const current = this.generation;
+      if (current && !current.terminalError && !current.exitSeen) {
+        await current.startPromise;
+        return current;
+      }
+      if (current && !current.exitSeen) {
+        await current.exitPromise;
+        continue;
+      }
+      let resolveExit!: () => void;
+      const exitPromise = new Promise<void>((resolve) => { resolveExit = resolve; });
+      const next: ServiceGeneration = { exitPromise, resolveExit, exitSeen: false, ready: false };
+      this.generation = next;
+      next.startPromise = this.startChild(next);
+      await next.startPromise;
+      return next;
+    }
   }
 
   async request<T = unknown>(request: JobRequest, signal?: AbortSignal): Promise<JobOutcome<T>> {
@@ -780,22 +808,23 @@ class SupervisedWorkerService implements WorkerService {
     this.disposed = true;
     this.disposal = (async () => {
       await this.cancelAllJobs("Worker service was released");
-      const child = this.child;
-      if (!child) {
+      const generation = this.generation;
+      const child = generation?.child;
+      if (!generation || !child) {
         this.finishDispose();
         return;
       }
       if (child.connected) {
         try { child.send({ type: "shutdown" }, () => {}); } catch { /* Process exit is awaited below. */ }
       }
-      const exited = this.exitPromise ?? Promise.resolve();
+      const exited = generation.exitPromise;
       let timer: NodeJS.Timeout | undefined;
       await Promise.race([
         exited,
         new Promise<void>((resolve) => { timer = setTimeout(resolve, this.cancellationGraceMs); }),
       ]);
       if (timer) clearTimeout(timer);
-      if (!this.exited) {
+      if (!generation.exitSeen) {
         child.kill("SIGTERM");
         await Promise.race([
           exited,
@@ -803,24 +832,24 @@ class SupervisedWorkerService implements WorkerService {
         ]);
         if (timer) clearTimeout(timer);
       }
-      if (!this.exited) child.kill("SIGKILL");
+      if (!generation.exitSeen) child.kill("SIGKILL");
       await exited;
       this.finishDispose();
     })();
     return this.disposal;
   }
 
-  private get exited(): boolean { return this.exitSeen; }
-
-  private async startChild(): Promise<void> {
+  private async startChild(generation: ServiceGeneration): Promise<void> {
+    const abandon = (error: MachineError) => {
+      generation.terminalError = error;
+      generation.exitSeen = true;
+      generation.resolveExit();
+      return new ModuleRuntimeError(error.code, error.message, true);
+    };
     let workerAvailable = false;
     try { workerAvailable = (await stat(this.workerEntry)).isFile(); } catch { workerAvailable = false; }
-    if (!workerAvailable) {
-      const error = machineError("worker_entry_missing", "Worker entry point is unavailable", true);
-      this.terminalError = error;
-      throw new ModuleRuntimeError(error.code, error.message, true);
-    }
-    if (this.disposed) throw new ModuleRuntimeError("worker_service_disposed", "Worker service is disposed");
+    if (!workerAvailable) throw abandon(machineError("worker_entry_missing", "Worker entry point is unavailable", true));
+    if (this.disposed) throw abandon(machineError("worker_service_disposed", "Worker service is disposed"));
     const child = fork(this.workerEntry, [], {
       cwd: path.dirname(this.workerEntry),
       env: workerEnvironment("service"),
@@ -828,52 +857,59 @@ class SupervisedWorkerService implements WorkerService {
       execPath: this.workerExecPath,
       stdio: ["ignore", "ignore", "inherit", "ipc"],
     });
-    this.child = child;
-    this.exitPromise = new Promise<void>((resolve) => { this.resolveExit = resolve; });
-    child.on("message", (message: unknown) => this.receive(message));
-    child.once("error", (error) => this.killService(machineError(
+    generation.child = child;
+    child.on("message", (message: unknown) => this.receive(generation, message));
+    child.once("error", (error) => this.killService(generation, machineError(
       child.pid === undefined ? "worker_start_failed" : "worker_service_failed",
       error.message || "Worker service failed",
       true,
     )));
     const finish = (code: number | null, signal: NodeJS.Signals | null) => {
-      if (this.exitSeen) return;
-      this.exitSeen = true;
-      if (this.readyTimer) clearTimeout(this.readyTimer);
-      if (this.killTimer) clearTimeout(this.killTimer);
-      this.terminalError ??= machineError("worker_service_exited", `Worker service exited (code ${String(code)}, signal ${String(signal)})`, true);
-      for (const record of [...this.records.values()]) this.finishJob(record, record.stopError ?? this.terminalError);
-      this.resolveExit?.();
+      if (generation.exitSeen) return;
+      generation.exitSeen = true;
+      if (generation.readyTimer) clearTimeout(generation.readyTimer);
+      if (generation.killTimer) clearTimeout(generation.killTimer);
+      generation.terminalError ??= machineError("worker_service_exited", `Worker service exited (code ${String(code)}, signal ${String(signal)})`, true);
+      for (const record of [...this.records.values()]) {
+        if (record.generation === generation) this.finishJob(record, record.stopError ?? generation.terminalError);
+      }
+      generation.resolveExit();
       this.finishDispose();
     };
     child.once("exit", finish);
     child.once("close", finish);
-    this.readyTimer = setTimeout(() => this.killService(machineError("worker_service_start_timeout", "Worker service did not become ready", true)), Math.min(this.maxJobDurationMs, 30_000));
+    generation.readyTimer = setTimeout(() => this.killService(generation, machineError("worker_service_start_timeout", "Worker service did not become ready", true)), Math.min(this.maxJobDurationMs, 30_000));
     await new Promise<void>((resolve, reject) => {
       const check = () => {
-        if (this.ready) resolve();
-        else if (this.terminalError || this.exited) reject(new ModuleRuntimeError(this.terminalError?.code ?? "worker_service_start_failed", this.terminalError?.message ?? "Worker service exited before becoming ready", true));
+        if (generation.ready) resolve();
+        else if (generation.terminalError || generation.exitSeen) reject(new ModuleRuntimeError(generation.terminalError?.code ?? "worker_service_start_failed", generation.terminalError?.message ?? "Worker service exited before becoming ready", true));
         else setTimeout(check, 5);
       };
       check();
     });
-    if (this.readyTimer) clearTimeout(this.readyTimer);
-    this.readyTimer = undefined;
+    if (generation.readyTimer) clearTimeout(generation.readyTimer);
+    generation.readyTimer = undefined;
   }
 
   private async dispatch(record: ServiceJobRecord): Promise<void> {
     if (this.records.get(record.request.id) !== record || record.state !== "active" || record.dispatched) return;
     await record.lifecycle.delivery;
     if (this.records.get(record.request.id) !== record || record.stopError) return;
-    try {
-      await this.start();
-    } catch (error) {
-      this.finishJob(record, this.terminalError ?? machineError("worker_start_failed", error instanceof Error ? error.message : "Worker service could not start", true));
-      return;
+    let generation: ServiceGeneration | undefined;
+    // An undispatched request has had no effect, so it may move to a new generation once; dispatched requests never do.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        generation = await this.ensureGeneration();
+      } catch (error) {
+        this.finishJob(record, this.generation?.terminalError ?? machineError(this.disposed ? "worker_service_disposed" : "worker_start_failed", error instanceof Error ? error.message : "Worker service could not start", true));
+        return;
+      }
+      if (this.records.get(record.request.id) !== record || record.stopError) return;
+      if (!generation.exitSeen && !generation.terminalError && generation.child?.connected) break;
+      generation = undefined;
     }
-    if (this.records.get(record.request.id) !== record || record.stopError) return;
-    if (this.disposed || !this.child?.connected) {
-      this.finishJob(record, this.terminalError ?? machineError("worker_service_disposed", "Worker service is unavailable", true));
+    if (!generation) {
+      this.finishJob(record, machineError(this.disposed ? "worker_service_disposed" : "worker_service_unavailable", "Worker service is unavailable", true));
       return;
     }
     if (record.request.deadline <= Date.now()) {
@@ -881,19 +917,20 @@ class SupervisedWorkerService implements WorkerService {
       return;
     }
     record.dispatched = true;
+    record.generation = generation;
     try {
-      this.child.send({ type: "job", request: record.request }, (error) => {
-        if (error && this.records.get(record.request.id) === record) this.killService(machineError("worker_ipc_failed", error.message, true));
+      generation.child!.send({ type: "job", request: record.request }, (error) => {
+        if (error && this.records.get(record.request.id) === record) this.killService(generation, machineError("worker_ipc_failed", error.message, true));
       });
     } catch (error) {
-      this.killService(machineError("worker_ipc_failed", error instanceof Error ? error.message : "Worker service IPC failed", true));
+      this.killService(generation, machineError("worker_ipc_failed", error instanceof Error ? error.message : "Worker service IPC failed", true));
       return;
     }
     await this.publishLifecycle(record.request, record.lifecycle, "running");
   }
 
   private pumpJobs(): void {
-    if (this.disposed || this.terminalError || this.exited) return;
+    if (this.disposed) return;
     while (this.jobs.size < this.maxConcurrentServiceJobs && this.jobQueue.length > 0) {
       const record = this.jobQueue.shift()!;
       if (this.records.get(record.request.id) !== record || record.state !== "queued") continue;
@@ -903,14 +940,15 @@ class SupervisedWorkerService implements WorkerService {
     }
   }
 
-  private receive(message: unknown): void {
+  private receive(generation: ServiceGeneration, message: unknown): void {
+    if (generation.exitSeen) return;
     if (!message || typeof message !== "object") {
-      this.killService(machineError("worker_protocol_error", "Worker service returned an invalid message"));
+      this.killService(generation, machineError("worker_protocol_error", "Worker service returned an invalid message"));
       return;
     }
     const envelope = message as { type?: unknown; result?: unknown; id?: unknown; snapshot?: unknown; error?: unknown };
     if (envelope.type === "ready") {
-      this.ready = true;
+      generation.ready = true;
       return;
     }
     if (envelope.type === "shutdown_ack") return;
@@ -918,32 +956,32 @@ class SupervisedWorkerService implements WorkerService {
       ? (envelope.result as { id?: unknown }).id
       : envelope.id;
     if (typeof responseId !== "string") {
-      this.killService(machineError("worker_protocol_error", "Worker service response has no job ID"));
+      this.killService(generation, machineError("worker_protocol_error", "Worker service response has no job ID"));
       return;
     }
     const record = this.jobs.get(responseId);
-    if (!record) {
-      this.killService(machineError("worker_protocol_error", "Worker service returned an unknown job ID"));
+    if (!record || record.generation !== generation) {
+      this.killService(generation, machineError("worker_protocol_error", "Worker service returned an unknown job ID"));
       return;
     }
     if (envelope.type === "error") {
       const error = workerError(envelope.error);
       if (!error || !sameSnapshot(envelope.snapshot, record.request.snapshot)) {
-        this.killService(machineError("worker_protocol_error", "Worker service returned a mismatched error response"));
+        this.killService(generation, machineError("worker_protocol_error", "Worker service returned a mismatched error response"));
         return;
       }
       this.finishJob(record, error);
       return;
     }
     if (envelope.type !== "result" || !envelope.result || typeof envelope.result !== "object") {
-      this.killService(machineError("worker_protocol_error", "Worker service returned an invalid result envelope"));
+      this.killService(generation, machineError("worker_protocol_error", "Worker service returned an invalid result envelope"));
       return;
     }
     const result = envelope.result as JobResult;
     if (result.id !== record.request.id || !sameSnapshot(result.snapshot, record.request.snapshot) ||
         result.model !== record.request.model || result.modelVersion !== record.request.modelVersion ||
         result.moduleVersion !== record.request.moduleVersion) {
-      this.killService(machineError("worker_identity_mismatch", "Worker service result does not match the requested snapshot or model version"));
+      this.killService(generation, machineError("worker_identity_mismatch", "Worker service result does not match the requested snapshot or model version"));
       return;
     }
     try {
@@ -968,13 +1006,15 @@ class SupervisedWorkerService implements WorkerService {
       this.finishJob(record, error);
       return;
     }
-    if (this.child?.connected) {
-      try { this.child.send({ type: "cancel", id: record.request.id }, () => {}); } catch { /* Grace timeout kills a broken service. */ }
+    const generation = record.generation;
+    if (!generation) return;
+    if (generation.child?.connected && !generation.exitSeen) {
+      try { generation.child.send({ type: "cancel", id: record.request.id }, () => {}); } catch { /* Grace timeout kills a broken service. */ }
       record.graceTimer = setTimeout(() => {
-        if (this.jobs.get(record.request.id) === record) this.killService(machineError("worker_cancel_unresponsive", "Worker service did not stop a cancelled job", true));
+        if (this.jobs.get(record.request.id) === record) this.killService(generation, machineError("worker_cancel_unresponsive", "Worker service did not stop a cancelled job", true));
       }, this.cancellationGraceMs);
     } else {
-      this.killService(error);
+      this.killService(generation, error);
     }
   }
 
@@ -995,18 +1035,18 @@ class SupervisedWorkerService implements WorkerService {
     this.pumpJobs();
   }
 
-  private killService(error: MachineError): void {
-    this.terminalError ??= error;
-    const child = this.child;
-    if (!child || this.exited) return;
-    if (this.readyTimer) clearTimeout(this.readyTimer);
-    this.readyTimer = undefined;
+  private killService(generation: ServiceGeneration, error: MachineError): void {
+    generation.terminalError ??= error;
+    const child = generation.child;
+    if (!child || generation.exitSeen) return;
+    if (generation.readyTimer) clearTimeout(generation.readyTimer);
+    generation.readyTimer = undefined;
     child.kill("SIGTERM");
-    this.killTimer ??= setTimeout(() => { if (!this.exited) child.kill("SIGKILL"); }, this.cancellationGraceMs);
+    generation.killTimer ??= setTimeout(() => { if (!generation.exitSeen) child.kill("SIGKILL"); }, this.cancellationGraceMs);
   }
 
   private finishDispose(): void {
-    if (!this.disposed || !this.exited && this.child) return;
+    if (!this.disposed || (this.generation?.child && !this.generation.exitSeen)) return;
     this.onRemoved();
     for (const callback of this.disposeCallbacks.splice(0)) callback();
   }
