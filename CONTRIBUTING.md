@@ -28,7 +28,7 @@ Use the [pull request template](.github/PULL_REQUEST_TEMPLATE.md) for every PR. 
 
 Include screenshots or interaction evidence for visual changes, and production/rollback or approval boundaries for deployment changes, **when applicable**; do not create empty mandatory subsections for unrelated work. A knowingly unfinished implementation belongs in a Draft PR; pending CI alone does not make an otherwise complete implementation a draft. A PR is not merge-ready merely because the description is complete; follow the exact-HEAD verification and authorization requirements in [AGENTS.md](AGENTS.md).
 
-Use clear, scoped commit subjects; prefer `type(scope): summary` where appropriate. Do not add AI-generated-by or promotional footers, AI co-author trailers, or AI session links to commit messages or PR bodies. Preserve accurate Git author/committer identities, legitimate human co-authors and cryptographic signatures.
+Use clear, scoped commit subjects; prefer `type(scope): summary` where appropriate. Preserve accurate Git author/committer identities, legitimate human co-authors and cryptographic signatures. Follow [AGENTS.md](AGENTS.md#execution) for tool-injected attribution and PR-only agent reporting.
 
 ## Documentation
 
