@@ -165,10 +165,11 @@ export class ModuleProposals {
   }
   async getProposal(projectId: string, proposalId: string): Promise<ProposalStatus | null> {
     return this.persistence.read(async reader => {
-      const found = await this.proposalStatus(reader, projectId, proposalId);
-      if (!found) return null;
+      // Resolve the project first so a malformed or unknown project ID is a missing proposal, not a storage error.
       const project = await reader.getProject(pid(projectId));
       if (!project) return null;
+      const found = await this.proposalStatus(reader, projectId, proposalId);
+      if (!found) return null;
       return { ...found.status, stale: found.status.proposal.snapshot.projectVersion !== project.version };
     });
   }
