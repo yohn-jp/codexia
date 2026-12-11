@@ -75,28 +75,97 @@ test('a missing binary, a timeout and a signal are distinct, typed failures', as
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('a signalled parent whose descendant keeps the pipes open is not finished until the descendant exits (host lock stays held)', async () => {
+test('a signalled parent whose descendant keeps the pipes open is not finished until the descendant exits (host lock stays held)', { timeout: 10_000 }, async context => {
   const dir = scratch();
+  let descendantPid;
+  const { promise: childReady, resolve: ready } = Promise.withResolvers();
   try {
-    const orphan = path.join(dir, 'orphan');
-    fs.writeFileSync(orphan, '#!/bin/sh\nsleep 1.5 &\nkill -TERM $$\n', { mode: 0o700 });
-    const started = Date.now();
-    await assert.rejects(runAnsibleProcess({ label: 'stage base', program: orphan, args: [], cwd: dir, env: closed }), error => error.code === 'ANSIBLE_SIGNALED');
-    assert.ok(Date.now() - started >= 1400, `settled after ${Date.now() - started} ms, before the descendant exited`);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    const orphan = path.join(dir, 'orphan.mjs');
+    fs.writeFileSync(orphan, `
+      import { spawn } from 'node:child_process';
+      spawn(process.execPath, ['-e', ${JSON.stringify(`
+        const watchdog = setTimeout(() => process.exit(41), 10_000);
+        process.on('SIGUSR2', () => {
+          console.log('TASK [Descendant released]');
+          clearTimeout(watchdog);
+        });
+        const parent = process.ppid;
+        process.stdout.write('TASK [Descendant ready ' + process.pid + ' ' + parent + ']\\n',
+          () => process.kill(parent, 'SIGTERM'));
+      `)}], { stdio: ['ignore', 'inherit', 'inherit'] });
+    `);
+    const run = runAnsibleProcess({ label: 'stage base', program: process.execPath, args: [orphan], cwd: dir, env: closed,
+      onProgress: ({ task }) => {
+        const match = /^Descendant ready (\d+) (\d+)$/u.exec(task);
+        if (match) { descendantPid = Number(match[1]); ready(Number(match[2])); }
+      } });
+    const rejected = assert.rejects(run, error => error.code === 'ANSIBLE_SIGNALED' && error.task === 'Descendant released');
+    const ended = aborted(context.signal);
+    const released = rejected.then(() => { throw new Error('Run settled before the release'); });
+    const parentPid = await Promise.race([childReady, released, ended]);
+    await Promise.race([waitForParentExit(parentPid, context.signal), released, ended]);
+    process.kill(descendantPid, 'SIGUSR2');
+    await Promise.race([rejected, ended]);
+  } finally {
+    if (descendantPid) stopTestProcess(descendantPid);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
-test('a timed-out run stops its whole process group, descendants included', async () => {
+test('a timed-out run stops its whole process group, descendants included', { timeout: 10_000 }, async context => {
   const dir = scratch();
+  let descendantPid;
+  const { promise: childReady, resolve: ready } = Promise.withResolvers();
+  const timeoutMs = 200;
+  context.mock.timers.enable({ apis: ['setTimeout'] });
   try {
-    const marker = path.join(dir, 'alive');
-    const tree = path.join(dir, 'tree');
-    fs.writeFileSync(tree, `#!/bin/sh\n(sleep 2; echo alive > '${marker}') &\nsleep 30\n`, { mode: 0o700 });
-    await assert.rejects(runAnsibleProcess({ label: 'observation', program: tree, args: [], cwd: dir, env: closed, timeoutMs: 200, readOnly: true }), error => error.code === 'ANSIBLE_TIMEOUT');
-    await new Promise(resolve => setTimeout(resolve, 2500));
-    assert.equal(fs.existsSync(marker), false, 'a descendant outlived the timeout');
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    const tree = path.join(dir, 'tree.mjs');
+    fs.writeFileSync(tree, `
+      import { spawn } from 'node:child_process';
+      spawn(process.execPath, ['-e', ${JSON.stringify(`
+        const watchdog = setTimeout(() => process.exit(41), 10_000);
+        process.on('SIGTERM', () => {
+          console.log('TASK [Descendant stopped]');
+          clearTimeout(watchdog);
+        });
+        console.log('TASK [Descendant ready ' + process.pid + ']');
+      `)}], { stdio: ['ignore', 'inherit', 'inherit'] });
+    `);
+    const run = runAnsibleProcess({ label: 'observation', program: process.execPath, args: [tree], cwd: dir, env: closed, timeoutMs,
+      readOnly: true, onProgress: ({ task }) => {
+        const match = /^Descendant ready (\d+)$/u.exec(task);
+        if (match) { descendantPid = Number(match[1]); ready(); }
+      } });
+    const rejected = assert.rejects(run, error => error.code === 'ANSIBLE_TIMEOUT' && error.task === 'Descendant stopped');
+    const ended = aborted(context.signal);
+    const prematureExit = rejected.then(() => { throw new Error('Run settled before the timeout'); });
+    await Promise.race([childReady, prematureExit, ended]);
+    context.mock.timers.tick(timeoutMs);
+    // Both inherited pipes must close. The child's task also proves it received the group signal.
+    await Promise.race([rejected, ended]);
+  } finally {
+    if (descendantPid) stopTestProcess(descendantPid);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
+
+function aborted(signal) {
+  return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+}
+
+async function waitForParentExit(pid, signal) {
+  for (;;) {
+    signal.throwIfAborted();
+    try { process.kill(pid, 0); }
+    catch (error) { if (error.code === 'ESRCH') return; throw error; }
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+}
+
+function stopTestProcess(pid) {
+  try { process.kill(pid, 'SIGKILL'); }
+  catch (error) { if (error.code !== 'ESRCH') throw error; }
+}
 
 test('real ansible-playbook: without the target environment the first assertion fails and is reported with its task and condition', real, async () => {
   const dir = scratch();

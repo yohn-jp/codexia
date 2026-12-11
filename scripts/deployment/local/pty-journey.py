@@ -35,19 +35,23 @@ def run(steps, *, cols=80, rows=50, env=None, term="xterm-256color", timeout=30)
         return True
     alive = True
     for pattern, keys in steps:
-        deadline = time.time() + timeout; found = False
-        while time.time() < deadline and alive:
+        deadline = time.monotonic() + timeout; found = False
+        while time.monotonic() < deadline and alive:
             alive = pump()
-            if re.search(pattern, re.sub(ANSI, b"", buf[mark:]).decode("utf-8", "replace").replace("\n", "")):
+            visible = re.sub(ANSI, b"", buf[mark:]).decode("utf-8", "replace")
+            # Narrow PTYs wrap the prompt across rows with a continuation gutter.
+            prompt_text = re.sub(r"\r?\n│ *", "", visible)
+            if re.search(pattern, prompt_text.replace("\r", "").replace("\n", "")):
                 found = True; break
         trace.append((pattern[:40], found))
         if not found: break
-        time.sleep(2.0)
-        for key in keys:
-            os.write(fd, key.encode("latin-1").decode("unicode_escape").encode("latin-1") if key.isascii() else key.encode()); time.sleep(0.15)
+        # The visible approval choices are emitted by the active input prompt.
+        # Advance the transcript boundary before sending input for that prompt.
         mark = len(buf)
-    end = time.time() + timeout
-    while time.time() < end and alive:
+        for key in keys:
+            os.write(fd, key.encode("latin-1").decode("unicode_escape").encode("latin-1") if key.isascii() else key.encode())
+    end = time.monotonic() + timeout
+    while time.monotonic() < end and alive:
         alive = pump()
         try:
             done, st = os.waitpid(pid, os.WNOHANG)

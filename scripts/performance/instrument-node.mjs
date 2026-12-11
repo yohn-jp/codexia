@@ -189,11 +189,9 @@ export async function startLockSampler(connectionString, intervalMs = 25) {
   const monitor = new Client({ connectionString });
   monitor.__codexiaMonitor = true;
   await monitor.connect();
-  let polling = false;
+  let inFlight;
   let stopped = false;
-  const poll = async () => {
-    if (polling || stopped) return;
-    polling = true;
+  const sample = async () => {
     counts.pgLockPolls++;
     try {
       const pids = [...activePids];
@@ -203,9 +201,24 @@ export async function startLockSampler(connectionString, intervalMs = 25) {
       counts.pgLockWaitObservations += result.rows.length;
       counts.pgLockWaitObservedMs += result.rows.length * intervalMs;
     } catch { counts.pgLockPollErrors++; }
-    finally { polling = false; }
   };
-  const timer = setInterval(() => { void poll(); }, intervalMs);
-  return { intervalMs, async flush() { while (polling) await new Promise(resolve => setTimeout(resolve, 1)); await poll(); },
-    async stop() { stopped = true; clearInterval(timer); while (polling) await new Promise(resolve => setTimeout(resolve, 1)); await monitor.end(); } };
+  const poll = () => {
+    if (stopped) return;
+    inFlight ??= sample().finally(() => { inFlight = undefined; });
+    return inFlight;
+  };
+  const timer = setInterval(poll, intervalMs);
+  return {
+    intervalMs,
+    async flush() {
+      await inFlight;
+      await poll();
+    },
+    async stop() {
+      stopped = true;
+      clearInterval(timer);
+      await inFlight;
+      await monitor.end();
+    },
+  };
 }
