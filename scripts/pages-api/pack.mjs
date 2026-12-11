@@ -131,7 +131,6 @@ export function prepareOpenApi(sourceText, admitted) {
         operation['x-codexia-contract-status'] && `**Contract status:** <code>${visibleText(operation['x-codexia-contract-status'])}</code>`,
         operation['x-codexia-security-deviation'] && `**Security deviation:** ${visibleText(operation['x-codexia-security-deviation'])}. This records a contract deviation; it does not prove the current runtime matches the declared principal.`,
         operation['x-codexia-validation-status'] && `**Runtime validation evidence:** ${visibleText(operation['x-codexia-validation-status'])}. This evidence is incomplete and is not an implementation claim.`,
-        operation['x-codexia-runtime-response-deviation'] && `**Runtime response deviation:** ${visibleText(operation['x-codexia-runtime-response-deviation'])}`,
       ].filter(Boolean);
       operation['x-codexia-pages-status'] = { routeState, verification: 'not-asserted-by-pages' };
       operation.description = [operation.description, `**Route state:** ${pageStatus} **Verification:** ${verificationStatus}`, ...details].filter(Boolean).join('\n\n');

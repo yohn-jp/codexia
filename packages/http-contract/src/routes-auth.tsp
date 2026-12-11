@@ -38,7 +38,6 @@ model OAuthConsentRow {
 model OAuthConsentRowList is Array<OAuthConsentRow>;
 
 @tag("auth-adapter")
-@extension("x-codexia-contract-status", "incomplete")
 @extension("x-codexia-principal", "OWNER-SESSION; same-origin request")
 @useAuth(OwnerSessionCookie)
 @route("/api/auth/oauth2/consent-context") @post @operationId("auth_consent_context_post")

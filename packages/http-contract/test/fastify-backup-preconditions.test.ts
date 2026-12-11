@@ -129,11 +129,11 @@ test('generated backup draft schema requires If-Match and serializes the stale r
   assert.equal(missing.json().code, 'FST_ERR_VALIDATION');
   assert.equal(calls, 0);
 
-  const stale = await app.inject({ method: 'PUT', url, headers: { 'If-Match': '"1"' }, payload });
+  const stale = await app.inject({ method: 'PUT', url, headers: { 'If-Match': '"1"', 'X-Codexia-Csrf': '1' }, payload });
   assert.equal(stale.statusCode, 412, stale.payload);
   assert.deepEqual(stale.json(), staleRevision);
 
-  const current = await app.inject({ method: 'PUT', url, headers: { 'If-Match': '"2"' }, payload });
+  const current = await app.inject({ method: 'PUT', url, headers: { 'If-Match': '"2"', 'X-Codexia-Csrf': '1' }, payload });
   assert.equal(current.statusCode, 200, current.payload);
   assert.deepEqual(current.json(), config);
 });
@@ -172,13 +172,14 @@ for (const { url, body, receipt } of acceptedBodies) {
     });
     const send = (headers: Record<string, string>, payload: unknown) =>
       app.inject({ method: 'POST', url, headers, payload: payload as object });
-    const headers = { 'Idempotency-Key': requestId };
+    const headers = { 'Idempotency-Key': requestId, 'X-Codexia-Csrf': '1' };
 
     for (const rejected of [
-      await send({}, body),
-      await send({ 'Idempotency-Key': 'short' }, body),
-      await send({ 'Idempotency-Key': 'a'.repeat(129) }, body),
-      await send({ 'Idempotency-Key': 'invalid key with spaces!' }, body),
+      await send({ 'X-Codexia-Csrf': '1' }, body),
+      await send({ 'Idempotency-Key': requestId }, body),
+      await send({ 'Idempotency-Key': 'short', 'X-Codexia-Csrf': '1' }, body),
+      await send({ 'Idempotency-Key': 'a'.repeat(129), 'X-Codexia-Csrf': '1' }, body),
+      await send({ 'Idempotency-Key': 'invalid key with spaces!', 'X-Codexia-Csrf': '1' }, body),
       await send(headers, {}),
       await send(headers, { ...body, unknown: true }),
       ...(Object.hasOwn(body, 'revision')

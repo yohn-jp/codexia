@@ -334,7 +334,7 @@ try {
         assert.match(body, /403[\s\S]*forbidden|forbidden[\s\S]*403/iu);
         await selectScalarOperation(page, '/api/public/projects/{projectId}/modules/publishing/share/{token}/scenes/{sceneId}', 'GET');
         body = await page.locator('body').innerText();
-        assert.match(body, /Runtime response deviation:[\s\S]*at 404/u);
+        assert.doesNotMatch(body, /Runtime response deviation:/u);
         assert.match(body, /404[\s\S]*cannot find/iu);
         await selectScalarOperation(page, '/api/v1/persistence/projects/{projectId}/documents/{documentId}/anchors', 'POST');
         body = await page.locator('body').innerText();

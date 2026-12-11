@@ -30,7 +30,6 @@ function source(overrides = {}) {
           security: [{ BearerAuth: [] }],
           requestBody: { content: { 'application/json': { schema: { type: 'object' }, example: { setupKey: 'private-example' } } } },
           responses: { '403': { description: 'Forbidden' }, '404': { description: 'Not found' }, '429': { description: 'Too many requests' } },
-          'x-codexia-runtime-response-deviation': 'The runtime reader returns a reduced 404 error body.',
         },
       },
       '/health/live': { get: { operationId: 'live_health_get', responses: { '200': { description: 'Alive' } } } },
@@ -61,7 +60,6 @@ test('publishes auth schemes and errors with per-operation state and no server o
   assert.match(output.paths['/health/live'].get.description, /does not establish full contract conformance/u);
   assert.match(auth.description, /no current runtime implementation is claimed/u);
   assert.match(auth.description, /does not assert behavioral verification/u);
-  assert.match(auth.description, /Runtime response deviation:[\s\S]*reduced 404 error body/u);
   assert.match(output.components.schemas.PersistenceAnchor.description, /Runtime validation evidence:[\s\S]*incomplete/u);
   assert.ok(output.components.securitySchemes.BearerAuth);
   const targetDescription = output.paths['/api/console/backups/status'].get.description;

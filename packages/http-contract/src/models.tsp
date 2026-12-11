@@ -168,7 +168,7 @@ model PublicJobBody {
   id: string;
   type: string;
   status: "queued" | "running" | "done" | "error";
-  progress: float64 | null;
+  progress: JobProgress | null;
   result: unknown;
   error: string | null;
   errorCode?: string;
@@ -250,12 +250,7 @@ model DesktopContributionResponseItem {
   ...Record<unknown>;
 }
 
-model DesktopPublicJobBody {
-  ...OmitProperties<PublicJobBody, "progress">;
-  progress: JobProgress | null;
-}
-
-model DesktopJobList is Array<DesktopPublicJobBody>;
+model DesktopJobList is Array<PublicJobBody>;
 model CommitRecord {
   hash: string;
   date: string;
@@ -441,16 +436,6 @@ model AssertionResponseBody {
 
 model AssertionEvidenceListBody {
   evidence?: JsonObject[];
-  ...Record<unknown>;
-}
-
-model PersistenceChangeSetBody {
-  id?: string; projectId?: string; authorId?: string;
-  status?: "proposed" | "approved" | "applied" | "rejected";
-  operations?: JsonObject[]; readSet?: JsonObject[]; writeSet?: JsonObject[]; provenance?: JsonObject;
-  version?: int32; idempotencyKey?: string; createdAt?: utcDateTime;
-  approvedAt?: utcDateTime | null; approvedBy?: string | null; appliedAt?: utcDateTime | null;
-  rejectedAt?: utcDateTime | null; rejectedBy?: string | null;
   ...Record<unknown>;
 }
 
@@ -709,33 +694,9 @@ model DesktopReviewFeedBody {
   items: DesktopReviewFeedItem[];
 }
 
-model PersistenceChangeSetListBody {
-  changeSets?: PersistenceChangeSetBody[];
-  ...Record<unknown>;
-}
-
-model PersistenceChangeSetResponseBody {
-  changeSet?: PersistenceChangeSetBody;
-  receipt?: JsonObject | null;
-  ...Record<unknown>;
-}
-
 model PersistenceChangeSetResultBody {
-  changeSet?: PersistenceChangeSetBody;
-  replayed?: boolean;
-  ...Record<unknown>;
-}
-
-model PersistenceChangeSetApplicationBody {
-  changeSet?: PersistenceChangeSetBody;
-  results?: JsonObject[];
-  replayed?: boolean;
-  ...Record<unknown>;
-}
-
-model PersistenceChangeSetApprovalBody {
-  changeSet?: PersistenceChangeSetBody;
-  ...Record<unknown>;
+  changeSet: PersistenceChangeSetDesktopBody;
+  replayed: boolean;
 }
 
 model KnowledgeMergePreviewBody {
@@ -917,25 +878,6 @@ model ProposalApplyReceiptBody {
   ...Record<unknown>;
 }
 
-model AuthorReviewItemBody {
-  kind?: "core-proposal" | "native-change-set";
-  id?: string; projectId?: string; createdAt?: utcDateTime;
-  state?: "proposed" | "partially_approved" | "approved" | "applied" | "rejected";
-  approvalModel?: "per-operation" | "whole-change-set";
-  applicationModel?: "per-operation" | "transaction";
-  status?: CoreProposalStatusBody;
-  receipts?: JsonObject[];
-  stale?: boolean;
-  changeSet?: PersistenceChangeSetBody;
-  receipt?: PersistenceChangeSetApplicationBody | null;
-  ...Record<unknown>;
-}
-
-model PersistenceReviewFeedBody {
-  items?: AuthorReviewItemBody[];
-  ...Record<unknown>;
-}
-
 model ScratchAttachmentBody {
   filename?: string; path?: string; mimeType?: string;
   ...Record<unknown>;
@@ -946,15 +888,6 @@ model ScratchCreateBody {
   source?: "voice" | "camera" | "text"; sceneId?: string | null;
   attachments?: ScratchAttachmentBody[];
   proposal?: JsonObject; receipt?: ProposalApplyReceiptBody;
-  ...Record<unknown>;
-}
-
-model ActionResultBody {
-  ok?: boolean;
-  snapshot?: JsonObject;
-  data?: unknown;
-  proposals?: JsonObject[];
-  error?: JsonObject;
   ...Record<unknown>;
 }
 
@@ -1586,10 +1519,6 @@ model McpAcceptedResponse {
   @body body?: JsonObject;
 }
 
-model JsonResponse {
-  @body body: JsonObject;
-}
-
 model SaveDocumentRequest {
   baseRevisionId: PersistenceId;
   changes: DocumentChange[];
@@ -1754,7 +1683,7 @@ scalar BackupRegion extends string;
 @pattern("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
 scalar BackupBucket extends string;
 
-@maxLength(900)
+@maxLength(900) @pattern("^(?!.*\\.\\.)(?!(?:.*/)?\\.(?:/|$))(?!(?:.*/)?\\.codexia-probes(?:/|$))[A-Za-z0-9._-]{1,128}(?:/[A-Za-z0-9._-]{1,128})*$")
 scalar BackupPrefix extends string;
 
 @maxLength(300) @pattern("^https://[a-z0-9][a-z0-9.-]*\\.[a-z0-9]+$")

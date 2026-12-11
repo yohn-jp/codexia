@@ -350,6 +350,7 @@ const handlers: Record<string, PersistenceHandler> = {
       query.length > 128 ||
       type.length > 64 ||
       Array.from(type).some(character => character < ' ' || character === '\x7f') ||
+      query.includes('\0') ||
       (status && !['proposed', 'confirmed', 'retired'].includes(status))
     )
       failure(400, 'INVALID_QUERY', 'Knowledge filters are invalid');

@@ -160,7 +160,8 @@ test('[TEST-CORE-002-001] desktop native author review keeps approval separate f
   const { changeSet: approvedChangeSet } = (await approved.json()) as { changeSet: { status: string; version: number } };
   expect(approvedChangeSet.status).toBe('approved');
   expect(Number.isInteger(approvedChangeSet.version)).toBe(true);
-  const beforeApply = await author.fetch(`/api/v1/persistence/projects/${project.id}/nodes?limit=500`);
+  const beforeApply = await author.fetch(`/api/v1/persistence/projects/${project.id}/nodes?limit=100`);
+  expect(beforeApply.status).toBe(200);
   expect(((await beforeApply.json()) as { nodes: Array<{ id: string }> }).nodes.some(node => node.id === proposal.id)).toBe(false);
 
   const applyPath = `**/api/v1/persistence/projects/${project.id}/changesets/${proposal.changeSetId}/apply`;
@@ -180,7 +181,8 @@ test('[TEST-CORE-002-001] desktop native author review keeps approval separate f
   await page.getByRole('button', { name: '承認済み提案を適用' }).click();
   await expect(page.getByRole('region', { name: '適用receipt' })).toBeVisible();
   expect(applyVersions).toEqual([approvedChangeSet.version, approvedChangeSet.version]);
-  const afterApply = await author.fetch(`/api/v1/persistence/projects/${project.id}/nodes?limit=500`);
+  const afterApply = await author.fetch(`/api/v1/persistence/projects/${project.id}/nodes?limit=100`);
+  expect(afterApply.status).toBe(200);
   expect(((await afterApply.json()) as { nodes: Array<{ id: string }> }).nodes.some(node => node.id === proposal.id)).toBe(true);
   await returnToEditor(page);
   await expect(editor).toBeVisible();
@@ -208,7 +210,8 @@ test('native rejection leaves canonical Knowledge unchanged and stale applicatio
   await page.locator('.native-changeset-select').filter({ hasText: rejected.changeSetId }).click();
   await page.getByRole('button', { name: '却下する' }).click();
   await expect(page.locator('.native-changeset-card')).toContainText('却下');
-  const unchanged = await author.fetch(`/api/v1/persistence/projects/${project.id}/nodes?limit=500`);
+  const unchanged = await author.fetch(`/api/v1/persistence/projects/${project.id}/nodes?limit=100`);
+  expect(unchanged.status).toBe(200);
   expect(((await unchanged.json()) as { nodes: Array<{ id: string }> }).nodes.some(node => node.id === rejected.id)).toBe(false);
 
   await page.locator('.native-changeset-select').filter({ hasText: stale.changeSetId }).click();
@@ -261,8 +264,10 @@ test('[TEST-UI-006-004] native apply reconciles a response lost after the databa
   expect(applyRequests).toBe(1);
   const [detail, nodes] = await Promise.all([
     author.fetch(`/api/v1/persistence/projects/${project.id}/changesets/${proposal.changeSetId}`),
-    author.fetch(`/api/v1/persistence/projects/${project.id}/nodes?limit=500`),
+    author.fetch(`/api/v1/persistence/projects/${project.id}/nodes?limit=100`),
   ]);
+  expect(detail.status).toBe(200);
+  expect(nodes.status).toBe(200);
   const applied = (await detail.json()) as { changeSet: { status: string }; receipt?: { changeSet: { id: string } } };
   expect(applied.changeSet.status).toBe('applied');
   expect(applied.receipt?.changeSet.id).toBe(proposal.changeSetId);
@@ -438,6 +443,7 @@ test('desktop author review presents exact native merge effects and refreshes ca
   await expect(card).toContainText('承認済み・未適用');
   const unchanged = await author.fetch(`/api/v1/persistence/projects/${project.id}/nodes/${merge.sourceId}`);
   expect(unchanged.ok(), await unchanged.text()).toBe(true);
+  expect(unchanged.status).toBe(200);
   expect(((await unchanged.json()) as { node: { status: string } }).node.status).toBe('confirmed');
   await page.getByRole('button', { name: '承認済み提案を適用' }).click();
   const receipt = page.getByRole('region', { name: '適用receipt' });
