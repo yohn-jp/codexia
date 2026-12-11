@@ -31,6 +31,8 @@ op putBackupConsoleConfigDraft(
   | BackupConfigResponse
   | BackupConsoleAdmissionFailure
   | { @statusCode _: 412; @body body: ApiError; }
+  | { @statusCode _: 413; @body body: ApiError; }
+  | { @statusCode _: 415; @body body: ApiError; }
   | BackupConsoleInvalidInput;
 
 @tag("backup-console") @useAuth(OwnerSessionCookie) @extension("x-codexia-contract-status", "incomplete") @extension("x-codexia-principal", "OWNER-SESSION")
@@ -40,6 +42,8 @@ op createBackupConsoleConfigProbe(@body body: JsonObject, @header("Idempotency-K
   | BackupConsoleAdmissionFailure
   | { @statusCode _: 409; @body body: ApiError; }
   | { @statusCode _: 412; @body body: ApiError; }
+  | { @statusCode _: 413; @body body: ApiError; }
+  | { @statusCode _: 415; @body body: ApiError; }
   | BackupConsoleInvalidInput;
 
 @tag("backup-console") @useAuth(OwnerSessionCookie) @extension("x-codexia-contract-status", "incomplete") @extension("x-codexia-principal", "OWNER-SESSION")
@@ -56,6 +60,8 @@ op activateBackupConsoleConfig(@body body: JsonObject, @header("Idempotency-Key"
   | BackupConsoleAdmissionFailure
   | { @statusCode _: 409; @body body: ApiError; }
   | { @statusCode _: 412; @body body: ApiError; }
+  | { @statusCode _: 413; @body body: ApiError; }
+  | { @statusCode _: 415; @body body: ApiError; }
   | BackupConsoleInvalidInput;
 
 @tag("backup-console") @useAuth(OwnerSessionCookie) @extension("x-codexia-contract-status", "incomplete") @extension("x-codexia-principal", "OWNER-SESSION")
@@ -65,6 +71,8 @@ op disableBackupConsoleConfig(@body body: JsonObject, @header("Idempotency-Key")
   | BackupConsoleAdmissionFailure
   | { @statusCode _: 409; @body body: ApiError; }
   | { @statusCode _: 412; @body body: ApiError; }
+  | { @statusCode _: 413; @body body: ApiError; }
+  | { @statusCode _: 415; @body body: ApiError; }
   | BackupConsoleInvalidInput;
 
 @tag("backup-console") @useAuth(OwnerSessionCookie) @extension("x-codexia-contract-status", "incomplete") @extension("x-codexia-principal", "OWNER-SESSION")
@@ -74,6 +82,8 @@ op createBackupConsoleRun(@body body: JsonObject, @header("Idempotency-Key") ide
   | BackupConsoleAdmissionFailure
   | { @statusCode _: 409; @body body: ApiError; }
   | { @statusCode _: 429; @body body: ApiError; }
+  | { @statusCode _: 413; @body body: ApiError; }
+  | { @statusCode _: 415; @body body: ApiError; }
   | BackupConsoleInvalidInput;
 
 @tag("backup-console") @useAuth(OwnerSessionCookie) @extension("x-codexia-contract-status", "incomplete") @extension("x-codexia-principal", "OWNER-SESSION")
