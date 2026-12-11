@@ -188,7 +188,7 @@ op getProposal(@path projectId: string, @path proposalId: string): CoreProposalS
 @route("/api/projects/{projectId}/approvals") @post @operationId("project_approvals_post")
 @extension("x-codexia-contract-status", "incomplete")
 @extension("x-codexia-runtime-response-deviation", "Runtime returns HTTP 204 with no body after approval; the approved baseline documents a JSON response. The status and body discrepancy remains tracked pending an approved compatibility correction.")
-op approveProposal(@path projectId: string, @body body: JsonObject): JsonResponse | { @statusCode _: 204; } | { @statusCode _: 403; @body body: ApiError; } | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; } | { @statusCode _: 409; @body body: ApiError; };
+op approveProposal(@path projectId: string, @body body: JsonObject): JsonResponse | { @statusCode _: 204; } | { @statusCode _: 403; @body body: ApiError; } | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; };
 
 @tag("proposals") @extension("x-codexia-principal", "OWNER-API")
 @route("/api/projects/{projectId}/apply") @post @operationId("project_apply_post")

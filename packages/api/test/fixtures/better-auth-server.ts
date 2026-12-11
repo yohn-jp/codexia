@@ -162,12 +162,17 @@ function proxyApiRequests(
   const headers = useTls
     ? { ...incoming.headers, 'x-forwarded-proto': 'https', ...(host ? { 'x-forwarded-host': host } : {}) }
     : incoming.headers;
+  let upstreamResponded = false;
   const upstream = nodeHttpRequest({ hostname: '127.0.0.1', port, method: incoming.method, path: incoming.url, headers }, response => {
+    upstreamResponded = true;
     outgoing.writeHead(response.statusCode ?? 502, response.headers);
     // Propagate interrupted backend streams so the proxy can close before its client is disposed.
     pipeline(response, outgoing, () => {});
   });
   upstream.on('error', () => {
+    // A backend may answer early (for example 413) and close while the request body is still streaming;
+    // that write error must not replace the response it already sent.
+    if (upstreamResponded) return;
     if (!outgoing.headersSent) outgoing.writeHead(502);
     outgoing.end();
   });

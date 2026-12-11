@@ -3235,6 +3235,29 @@ describe('Codexia HTTP boundary', () => {
       'author',
       'transport attribution still applies to new OAuth author proposals after recovery',
     );
+    // Reachable Core error responses declared by the HTTP contract, observed through the real owner wire.
+    const pid = recoveredProject.id;
+    const ghost = '11111111-2222-4333-8444-555555555555';
+    const expectError = async (path: string, init: RequestInit | undefined, status: number, code: string) => {
+      const response = await fetch(`${apiServer!.base}${path}`, { headers: ownerHeaders(), ...init });
+      assert.equal(response.status, status, `${init?.method ?? 'GET'} ${path}`);
+      assert.equal(((await response.json()) as { code: string }).code, code);
+    };
+    const post = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) });
+    await expectError(`/api/projects/${ghost}/history`, undefined, 404, 'project_not_found');
+    await expectError(`/api/projects/${pid}/history?snapshot=x`, undefined, 400, 'INVALID_SNAPSHOT');
+    await expectError(`/api/projects/${pid}/history?projectVersion=999`, undefined, 409, 'snapshot_unavailable');
+    await expectError(`/api/projects/${pid}/apply`, post({}), 400, 'invalid_operation');
+    await expectError(`/api/projects/${pid}/apply`, post({ ...selected, projectId: ghost }), 409, 'operation_scope_mismatch');
+    await expectError(`/api/projects/${ghost}/apply`, post({ ...selected, projectId: ghost }), 404, 'project_not_found');
+    await expectError(`/api/projects/${pid}/approvals`, post({ proposalId: 'missing', operationIds: [selected.id] }), 404, 'proposal_not_found');
+    await expectError(`/api/projects/${pid}/approvals`, post({ proposalId: proposal.id, operationIds: ['outside'] }), 400, 'invalid_approval');
+    await expectError(
+      `/api/projects/${pid}/actions/core.projects.list`,
+      post({ input: {}, snapshot: { projectId: pid, projectVersion: 999 } }),
+      409,
+      'snapshot_unavailable',
+    );
   });
 
   it('opens an existing PostgreSQL project outside the bounded project listing', async t => {
