@@ -173,7 +173,7 @@ STATEMENT: >>>
 **Fastify vs Honoの実装ベンチマークは選定条件としない。** Fastifyを維持した状態での性能回帰（p50/p95/p99、RSS、SSE、起動・drain）は別途確認する。仕様からの生成、認可、stream、response serializer、DB semanticsが成立しない場合は未完了と判定する。
 
 バージョン選定の根拠は [LINK: DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN, 仕様ツールチェーン] が所有する。
-TypeSpec、Redocly、Orval、Fastifyと間接依存のAjvは `pnpm-lock.yaml` で固定する。
+TypeSpec、Redocly、Orval、Fastifyと検証・シリアライズの依存は `pnpm-lock.yaml` で固定する。直接依存の役割と連動条件は [LINK: DOC-ARCHITECTURE-DEPENDENCY-INVENTORY-認証api永続化, 認証・API・永続化の依存台帳] を参照する。
 Swiftは `ios/CodexiaTransport/Package.resolved` を使用し、oasdiffは取得する公式バイナリのバージョンとSHA-256を検査する。
 <<<
 
