@@ -16,9 +16,9 @@ STATEMENT: >>>
 
 **種別: 維持管理する依存台帳。** [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 外部ライブラリ選定規約]の補助文書。実際のインストール版・integrityの機械的正本は各`package.json`、`pnpm-lock.yaml`、独立ツール用の`pnpm-lock.yaml`、SwiftPM指定、Ansible要件、Actions参照およびOCI digestであり、本書は採用理由・例外・更新時の検証責務を管理する。設計の正本は[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム設計]と[LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 選定規約]。依存パッケージの採用判断・固定理由・解除条件を変更するPRは本台帳を更新する。通常のバージョン更新ではマニフェストとlockfileを更新し、実際の版と依存範囲は機械生成レポートで確認する。歴史的な宣言値の手動転記を更新PRの義務とせず、正本間のずれを放置しない。
 
-以下の値は**台帳記載時点の直接依存マニフェスト指定のスナップショット**であり、現在版・npmレジストリの最新安定版とは限らない。最新の実宣言と採用分類の一覧は `node scripts/verification/dependencies/renovate-policy.mjs --report` から生成する。未列挙の直接依存にも [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY-6-renovate-governance, Renovate更新制御] の既定の最新安定版採用原則を適用し、例外は根拠と解除条件を台帳へ必ず記録する。`^`と`~`はSemVer範囲指定、数値のみはマニフェストの厳密指定である。いずれもlockfileは実際の依存ツリーを固定する。`workspace:*`、`file:`、推移依存は下表の外で管理する。検査対象には`edge/frontend`の独立したpnpm lockfile、SwiftPM、Python、GitHub Actions、OCIも含める。
+以下の値は**台帳記載時点の直接依存マニフェスト指定のスナップショット**であり、現在版・npmレジストリの最新安定版とは限らない。直接依存の宣言値・Catalog展開後の指定・宣言区分・採用分類は `node scripts/verification/dependencies/renovate-policy.mjs --report` で確認する。実解決版とpeerの組み合わせは、対応するlockfileで確認する。未列挙の直接依存にも [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY-6-renovate-governance, Renovate更新制御] の既定の最新安定版採用原則を適用し、例外は根拠と解除条件を台帳へ必ず記録する。`^`と`~`はSemVer範囲指定、数値のみはマニフェストの厳密指定である。いずれもlockfileは実際の依存ツリーを固定する。`workspace:*`、`file:`、推移依存は下表の外で管理する。検査対象には`edge/frontend`の独立したpnpm lockfile、SwiftPM、Python、GitHub Actions、OCIも含める。
 
-pnpmワークスペースで共有する直接依存は、各manifestの`catalog:production`／`catalog:development`が`pnpm-workspace.yaml`の`catalogs`に指定した版を参照する。下表の版・範囲はCatalog参照時もその解決前の宣言値を示す。**実行時／開発時の実際の依存分類は各package.jsonの`dependencies`／`devDependencies`で決まり、Catalog名だけでは本番配布から除外されない。** 独立pnpm workspaceのlockfileは別途管理する。
+pnpmワークスペースで共有する直接依存は、各manifestの`catalog:production`／`catalog:development`が`pnpm-workspace.yaml`の`catalogs`に指定した版を参照する。本書の表に版・範囲の記載がある場合は、Catalog展開後、lockfile解決前の宣言値を示す。**実行時／開発時の実際の依存分類は各package.jsonの`dependencies`／`devDependencies`で決まり、Catalog名だけでは本番配布から除外されない。** 独立pnpm workspaceのlockfileは別途管理する。
 <<<
 
 [[SECTION]]
@@ -89,15 +89,23 @@ TITLE: 認証・API・永続化
 [TEXT]
 MID: c8637f1567cf5e0668a8ba59ce64c019
 STATEMENT: >>>
+Better Auth本体と公式OAuth Provider・Passkeyプラグインは、APIとDesktop Webで共通の版をproduction Catalogから参照する。APIだけが直接宣言する `@better-auth/core` は、APIのマニフェストで本体と同じ版に固定する。更新時は本体とプラグインのpeer範囲を各パッケージのメタデータで確認し、lockfileで同じ本体・coreに解決されることを照合する。登録・検証、OAuth、Cookie認証、Core／Fullの実配布閉包を確認する。
+
+[LINK: DOC-ARCHITECTURE-HTTP-PLATFORM-MIGRATION, HTTP契約移行設計] に従い、Fastifyと公式コンパイラを組み合わせて、通常APIとsetup専用APIが読み込む検証関数・応答シリアライザをビルド時に生成する。更新時はAPIとHTTP契約ハーネスで解決版を揃え、Draft-07スキーマ、入力の変換設定、status・media別の応答、生成コードの実配布閉包を照合する。
+
+| パッケージ | 宣言元・区分 | 用途 |
+| --- | --- | --- |
+| `fastify` | API実行時、HTTP契約の開発時 | ルート登録とHTTP処理、隔離ハーネスでの契約照合 |
+| `@fastify/ajv-compiler` | APIの `dependencies` | ビルド時のStandaloneValidator生成と検証テスト。APIは生成済み関数を読み込む |
+| `@fastify/fast-json-stringify-compiler` | APIの `devDependencies` | ビルド時のStandaloneSerializer生成 |
+| `ajv`、`ajv-formats` | API実行時 | 生成済み検証関数が参照する検証ランタイムと書式。コンパイラが使う版との整合を確認する |
+| `fast-json-stringify` | API実行時 | 生成済み応答シリアライザが参照する実行時コード。コンパイラが使う版との整合を確認する |
+| `@fastify/rate-limit` | API実行時 | setup専用APIのreadinessルートにレート制限を適用し、ループバックprobe用の枠を分ける |
+
 | パッケージ | 直接依存宣言 | 所有・用途 | 判定／理由 |
 | --- | --- | --- | --- |
-| `better-auth` | `1.7.29` | app/API・認証の正本 | **連動**: Better Auth本体と公式プラグイン・coreを同系列の整合する版で更新 |
-| `@better-auth/core` | `1.7.29` | API・Better Auth | **連動**: Better Auth本体と同期 |
-| `@better-auth/oauth-provider` | `1.7.29` | app/API・OAuth Provider | **連動**: Better Auth本体と同期 |
-| `@better-auth/passkey` | `1.7.29` | app/API・Passkey | **連動**: Better Auth本体と同期、登録・検証の実証必須 |
-| `oauth4webapi` | `3.8.9` | app・Web公開クライアントのDiscovery、PKCE、認可応答およびトークン交換 | **既存採用**: 実行時依存とpeer依存を持たないESM。更新時はBetter Authとの認証フローをChromiumで実行し、公開面・移行期に別途必要なブラウザー証明は [LINK: DOC-VERIFICATION-E2E-EXECUTION, E2E execution] に従い、Core/Fullのビルドと依存閉包を検証 |
-| `@simplewebauthn/server` | `13.3.3` | API・WebAuthnの直接依存宣言 | **整理対象＋制約**: ソースに直接importの確認なし。14.1.0への更新はBetter Authの型推論に関するTS2742で失敗。直接依存が不要なら削除し、必要なら上流との整合を解決 |
-| `fastify` | API `^5.12.8` / HTTP contract `5.12.8` | API・単一認可境界、生成schemaの検証用Fastify harness | **連動**: contract harnessは本番APIと同じ実解決版でAjv/serializer方言を検査 |
+| `oauth4webapi` | appの実行時依存宣言 | Web公開クライアント向けの設計上の選定 | **採用範囲の確認対象**。利用経路と受入条件は [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY-ブラウザーoauthoauth4webapiを採用, ブラウザーOAuthの選定] を参照 |
+| `@simplewebauthn/server` | `13.3.3` | API・WebAuthnの直接依存宣言。Passkeyプラグインからも推移依存として解決される | **整理対象＋制約**。直接宣言の要否はBetter Authの型推論と実配布閉包を確認して判断する。14.1.0への更新でBetter Authの型推論がTS2742で失敗したため、更新時は再発を確認する |
 | `jose` | `6.2.18` | API・JWT検証 | **既存採用**: JWTプロファイル・失効判定・署名鍵と認可境界を更新時に検証 |
 | `pg` | API `8.23.1` / persistence `^8.23.1` | API/Auth・PostgreSQL | **連動**: 両接続主体の同系列を維持。Better Authの初期化・認証・Pool終了・PostgreSQL再起動と実OCIを確認 |
 | `@types/pg` | API `8.23.1` / persistence `^8.23.1` | PostgreSQL型 | **連動**: 両接続主体の`pg` 8.23系と型定義の整合を型検査で確認 |
@@ -247,7 +255,6 @@ STATEMENT: >>>
 | Swift HTTP Types | `ios/CodexiaEditor`・`ios/CodexiaTransport` の exact `1.8.0`、SwiftPM 3箇所で同じ revision | **連動**: OpenAPI runtime/generatorとの型互換、Swift contract・Simulatorの受入が必要。独立して旧版に戻さない |
 | Swift Crypto | `ios/CodexiaEditor/Package.swift` Linux用 exact `5.2.0` | **連動**: Swift 6.2以上が前提。CryptographyおよびLinux Swift test、`Package.resolved` の依存閉包を検査。iOSのCryptoKitへ二重導入しない |
 | OpenAPIKit | Swift OpenAPI Generator 1.14.4が`6.1.0`からの互換範囲を要求、解決版は`6.4.0` | **制約**: OpenAPIKit 7系は現行generatorのメジャー制約外。公式generatorが対応した場合に連動更新し、生成結果を比較 |
-| Ajv | Fastify 5.12.8の推移依存 `8.20.0`、`ajv-formats` `3.0.1` | **連動**: `pnpm-lock.yaml` に従い、FastifyのDraft-07検証とserializerを隔離routeで確認 |
 | pnpm | root `pnpm@12.21.0`、CIとBackend Dockerfileで一致 | **更新保留**: 最新安定12.23.0。root package-manager依存閉包と全workflow・Dockerfile・Corepackを同時更新し、lockfileとキャッシュの再現性を証明してから切り替える |
 | uv | `scripts/shared/python-env.sh`で公式Linux/macOSのx86-64/ARM64 release `0.13.10` と各配布SHA-256を固定 | **採用**: 全有効Python導入経路の共通標準。StrictDoc、Graphify、Ansible/Mitogen、S3 SDK、Hugging Face CLI、iOS PyYAMLの既存依存を維持し、実行環境別の受入と導入時間を確認する。旧StrictDoc OCI実験は凍結・廃止予定 |
 | RTK OSS | `scripts/dev/setup.sh` の公式release版とchecksum manifest SHA-256固定 | **任意の開発専用**: Apache-2.0、Linux x86-64/arm64。共通Cloud setupが更新を所有し、実配布物照合・キャッシュ・原文利用・失敗時の通常setup継続を確認する。本番・必須CI依存にしない |
@@ -301,9 +308,9 @@ STATEMENT: >>>
 1. **候補の事実**: package名、マニフェスト宣言、lockfile解決版、registryの`latest`、利用ランタイム、変更する依存範囲（peer／transitive含む）を特定する。`^`、`~`は既に最新版という証拠ではない。
 2. **判定**: 更新対象／連動／制約／整理対象／要検証を振り分ける。「今のビルドは通る」「過去から固定されている」だけで意図的なピンとしない。廃止予定の機能・不要な直接依存なら先に削除を評価する。
 3. **制約の証拠**: 固定する場合、対象パッケージ・許可範囲、最新候補、具体的な再現条件・失敗ログ・依存境界、解除条件をPRに記録する。期限なしの例外は設けない。代替案や上流の修正を評価する。
-4. **更新の単位**: 同期必須の現行依存（Better Auth群、React／型、Playwright／イメージ、Node／型）を揃える。Retired Mobile Web / Capacitor依存は削除済みで、製品runtime依存としては更新しない。異なる原因を混在させたDependabotグループのレッドは個別に切り分ける。
+4. **更新の単位**: 同期必須の現行依存（Better Auth群、React／型、Playwright／イメージ、Node／型）を揃える。Retired Mobile Web / Capacitor依存は削除済みで、製品runtime依存としては更新しない。Renovateの同一グループで異なる原因による失敗が発生した場合は、原因ごとに切り分ける。
 5. **受入**: main HEADに更新して差分・実行時依存・型／unit／E2E／OCI・CodeQL・GitHub Actionsを検証する。古いbranchのチェックを現在のmainの合格とみなさない。CodeQLの抑制、依存除外、セキュリティ規約の緩和で通さない。
-6. **台帳の同期**: マニフェスト変更に合わせ、該当行の宣言と判定・制約根拠を改訂する。異なるバージョンが正当に共存する場合は用途と移行基準を記録する。過去の失敗ログ、SHA、日付、個別PR番号等の経時証拠は**当該PR**に保存し、製品の規範文書へ混入させない。
+6. **台帳の同期**: 採用理由・連動条件・例外が変わる場合は、マニフェスト変更と同じPRで本台帳を改訂する。異なるバージョンが正当に共存する場合は用途と移行基準を記録する。過去の失敗ログ、SHA、日付、個別PR番号等の経時証拠は**当該PR**に保存し、製品の規範文書へ混入させない。
 <<<
 
 [[/SECTION]]
