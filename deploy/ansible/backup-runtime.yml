@@ -30,6 +30,11 @@
     PUBLIC_RECIPIENT: "{{ backup_vm_recipient.stdout }}"
   changed_when: false
 
+- name: Recover an interrupted backup attachment before observing the API
+  ansible.builtin.script: "{{ repo_root }}/deploy/ansible/lifecycle.mjs recover-backup"
+  register: backup_attachment_recovery
+  changed_when: "'RECOVERED_PREVIOUS_RELEASE' in backup_attachment_recovery.stdout"
+
 - name: Select the admitted executor from the running Full image
   ansible.builtin.include_tasks: backup-release.yml
 
@@ -285,7 +290,13 @@
   changed_when: false
   register: backup_start_time
 
-- name: Verify and activate the Console and worker under the deployment lock
+- name: Attach the Console using the common locked deployment transaction
+  ansible.builtin.script:
+    cmd: "{{ repo_root }}/deploy/ansible/lifecycle.mjs attach-backup {{ codexia_backup_release_image | quote }}"
+  register: backup_attachment
+  changed_when: "'API_CONFIGURED' in backup_attachment.stdout_lines"
+
+- name: Activate the worker for the attached API under the deployment lock
   ansible.builtin.shell: |
     set -euo pipefail
     umask 077
@@ -299,48 +310,7 @@
     expected="$(podman image inspect --format '{% raw %}{{.Id}}{% endraw %}' "$RELEASE_IMAGE")"
     live="$(podman inspect --format '{% raw %}{{.Image}} {{.State.Health.Status}}{% endraw %}' codexia-api)"
     [[ "${expected#sha256:}" =~ ^[0-9a-f]{64}$ && "${live#sha256:}" == "${expected#sha256:} healthy" ]]
-    "$HOME/.local/bin/codexia-backup-control" deploy-check
-    dropin="$HOME/.config/containers/systemd/codexia-api.container.d/10-backup-console.conf"
-    install -d -m 0700 "${dropin%/*}"
-    previous_dropin=false
-    if [[ -e "$dropin" || -L "$dropin" ]]; then
-      previous_dropin=true
-      [[ -f "$dropin" && ! -L "$dropin" ]] && cmp "$dropin" api-quadlet.conf
-    else
-      install -m 0600 api-quadlet.conf "$dropin"
-    fi
-    attached() { podman exec codexia-api sh -ec 'test -n "$CODEXIA_BACKUP_API_DATABASE_URL" && test -r "$CODEXIA_BACKUP_PUBLIC_KEY_FILE" && test -r "$CODEXIA_BACKUP_POLICY_FILE"'; }
-    if ! attached; then
-      gate_control() { sudo -n /usr/local/sbin/codexia-api-gate "$@"; }
-      systemctl is-active --quiet codexia-cloudflared.service
-      previous_gate="$(gate_control status)"
-      [[ "$previous_gate" == open || "$previous_gate" == closed ]]
-      gate_control close
-      [[ "$(gate_control status)" == closed ]]
-      restore_gate() {
-        local live
-        live="$(podman inspect --format '{% raw %}{{.Image}} {{.State.Health.Status}}{% endraw %}' codexia-api)" || return 1
-        [[ "${live#sha256:}" == "${expected#sha256:} healthy" ]] || return 1
-        if [[ "$previous_gate" == open ]]; then gate_control open || return 1; fi
-        [[ "$(gate_control status)" == "$previous_gate" ]]
-      }
-      systemctl --user daemon-reload
-      if ! systemctl --user restart codexia-api.service || ! attached; then
-        # Restore the previous running API. On a retry the desired drop-in may
-        # already have been on disk without ever reaching the running container.
-        rm -- "$dropin"
-        if [[ "$previous_dropin" == true ]]; then
-          trap 'install -m 0600 api-quadlet.conf "$dropin"' EXIT
-        fi
-        systemctl --user daemon-reload
-        systemctl --user reset-failed codexia-api.service
-        systemctl --user start codexia-api.service
-        restore_gate
-        exit 1
-      fi
-      restore_gate
-      echo API_CONFIGURED
-    fi
+    podman exec codexia-api sh -ec 'test -n "$CODEXIA_BACKUP_API_DATABASE_URL" && test -r "$CODEXIA_BACKUP_PUBLIC_KEY_FILE" && test -r "$CODEXIA_BACKUP_POLICY_FILE"'
     if jq -e '.recoveryOperationId != null' "$state/deployed-release.json" >/dev/null; then
       active="$(systemctl --user show codexia-backup-executor.service -p ActiveState --value)"
       enabled="$(systemctl --user show codexia-backup-executor.service -p UnitFileState --value)"
@@ -361,7 +331,7 @@
   environment:
     RELEASE_IMAGE: "{{ codexia_backup_release_image }}"
   register: backup_activation
-  changed_when: "'API_CONFIGURED' in backup_activation.stdout_lines or 'EXECUTOR_ENABLED' in backup_activation.stdout_lines"
+  changed_when: "'EXECUTOR_ENABLED' in backup_activation.stdout_lines"
 
 - name: Require a live executor heartbeat with the configured sealing key
   ansible.builtin.command:
