@@ -13,6 +13,7 @@ import { readStorySnapshot, type LoadedStorySnapshot } from "./snapshot.js";
 import { listRuleStateEvents } from "./domain/index.js";
 import type { StoryEntity, StoryEntityType } from "./domain/types.js";
 import { isRecord, readTextFile, type ObjectValue } from "./operations.js";
+import { entityCollectionRevision, manuscriptTextHash, sourceEntityRevision, STATE_PROPOSALS_PATH } from "./actions/support.js";
 
 type NarrativeOperation = ObjectValue & { id: string; kind: string; evidenceIds: string[]; assessment: ObjectValue };
 type NarrativeChangeSet = {
@@ -49,7 +50,6 @@ const ENTITY_PREFIX: Partial<Record<StoryEntityType, string>> = {
   event: "bible/timeline/events", lore: "bible/lore", thread: "plot/threads", arc: "plot/arcs",
   dialogue_sketch: "bible/dialogue_sketches",
 };
-const STATE_PROPOSALS_PATH = "meta/scriptorium/modules/story/state-proposals.jsonl";
 
 function fail(message: string, code = "invalid_input"): never {
   throw Object.assign(new TypeError(message), { code });
@@ -294,19 +294,6 @@ export function identifyNarrativeChangeSet(context: ModuleActionContext, rawInpu
     operationIds: changeSet.operations.map((operation) => operation.id),
   };
 }
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value as ObjectValue).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, canonical(item)]));
-  return value;
-}
-function entityRevision(entity: Pick<WorkEntity, "raw" | "body">): string {
-  return `\"sha256-${createHash("sha256").update(JSON.stringify(canonical({ raw: entity.raw, body: entity.body ?? null }))).digest("hex")}\"`;
-}
-function textHash(value: string): string {
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < value.length; index++) { hash ^= value.charCodeAt(index); hash = Math.imul(hash, 0x01000193); }
-  return (hash >>> 0).toString(16).padStart(8, "0");
-}
 function parseStateProposalFile(content: string): ObjectValue[] {
   const rows: ObjectValue[] = [];
   const ids = new Set<string>();
@@ -363,13 +350,9 @@ function assertPrecondition(entity: WorkEntity | undefined, condition: ObjectVal
   if (condition.kind === "absent") { if (entity) fail(`${label} already exists`, "operation_precondition_conflict"); return; }
   if (!entity) fail(`${label} does not exist`, "operation_precondition_conflict");
   const actual = condition.kind === "content-hash" && entity.type === "manuscript"
-    ? textHash(entity.body ?? "")
-    : entityRevision(entity);
+    ? manuscriptTextHash(entity.body ?? "")
+    : sourceEntityRevision(entity);
   if (actual !== condition.value) fail(`${label} revision does not match the selected Story snapshot`, "operation_precondition_conflict");
-}
-function collectionRevision(entities: Map<string, WorkEntity>): string {
-  const rows = [...entities.values()].map((entity) => [entity.id, entityRevision(entity)]).sort(([a], [b]) => String(a).localeCompare(String(b)));
-  return `\"sha256-${createHash("sha256").update(JSON.stringify(canonical(rows))).digest("hex")}\"`;
 }
 function entityReferenceIds(raw: ObjectValue): string[] {
   const ids = new Set<string>();
@@ -640,7 +623,7 @@ export async function buildNarrativeChangeProposal(context: ModuleActionContext,
       if (files.has(path)) fail(`Entity file already exists: ${path}`, "operation_precondition_conflict");
       validateNewRelationDirections([], raw.relations, { id, type: type as StoryEntityType, filePath: path, raw }, entities);
       if (op.kind === "scene.create" && op.collectionRevision !== undefined) {
-        if (collectionRevision(entities) !== op.collectionRevision) fail("Scene creation collection revision is stale", "operation_precondition_conflict");
+        if (entityCollectionRevision(entities.values()) !== op.collectionRevision) fail("Scene creation collection revision is stale", "operation_precondition_conflict");
         for (const entity of entities.values()) addEntityRead(entity);
       }
       if (op.kind === "scene.create") {
@@ -685,7 +668,7 @@ export async function buildNarrativeChangeProposal(context: ModuleActionContext,
       if (chapter.type !== "chapter" || scene.type !== "scene" || scene.raw.chapter !== chapterId) fail("scene.insert target does not belong to the named chapter", "operation_precondition_conflict");
       assertPrecondition(chapter, condition, `Chapter ${chapterId}`); addEntityRead(chapter);
       const expected = (op.expectedSiblings as ObjectValue[]).map((item) => ({ id: String(item.id), revision: String(item.revision) })).sort((a, b) => a.id.localeCompare(b.id));
-      const siblings = [...entities.values()].filter((entity) => entity.type === "scene" && entity.raw.chapter === chapterId && entity.id !== sceneId).map((entity) => ({ id: entity.id, revision: entityRevision(entity) })).sort((a, b) => a.id.localeCompare(b.id));
+      const siblings = [...entities.values()].filter((entity) => entity.type === "scene" && entity.raw.chapter === chapterId && entity.id !== sceneId).map((entity) => ({ id: entity.id, revision: sourceEntityRevision(entity) })).sort((a, b) => a.id.localeCompare(b.id));
       if (JSON.stringify(expected) !== JSON.stringify(siblings)) fail("Scene insertion sibling revisions are stale", "operation_precondition_conflict");
       for (const sibling of entities.values()) if (sibling.type === "scene" && sibling.raw.chapter === chapterId) addEntityRead(sibling);
       const ordered = [...entities.values()].filter((entity) => entity.type === "scene" && entity.raw.chapter === chapterId).sort((a, b) => Number(a.raw.order ?? 0) - Number(b.raw.order ?? 0) || a.id.localeCompare(b.id)).filter((entity) => entity.id !== sceneId).map((entity) => entity.id);
@@ -724,7 +707,7 @@ export async function buildNarrativeChangeProposal(context: ModuleActionContext,
         const manuscript = manuscriptPath
           ? [...story.entities.values()].find((entity) => entity.type === "manuscript" && entity.filePath === manuscriptPath)
           : undefined;
-        const manuscriptHash = manuscript?.body === undefined ? undefined : textHash(manuscript.body);
+        const manuscriptHash = manuscript?.body === undefined ? undefined : manuscriptTextHash(manuscript.body);
         if (
           proposal.status !== "proposed" ||
           conflicts.length > 0 ||
@@ -786,12 +769,12 @@ export async function buildNarrativeChangeProposal(context: ModuleActionContext,
     const targetEntityId = resultEntityId(op);
     const targetEntity = entities.get(targetEntityId);
     if (!targetEntity) fail(`Operation ${op.id} result entity is unavailable: ${targetEntityId}`);
-    resultRevisions[op.id] = entityRevision(targetEntity);
+    resultRevisions[op.id] = sourceEntityRevision(targetEntity);
     if (op.kind === "scene.insert") {
       const writtenPaths = new Set(resultPaths[op.id]);
       affectedEntities[op.id] = [...entities.values()]
         .filter((entity) => entity.type === "scene" && writtenPaths.has(entity.filePath))
-        .map((entity) => ({ id: entity.id, revision: entityRevision(entity) }))
+        .map((entity) => ({ id: entity.id, revision: sourceEntityRevision(entity) }))
         .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
     }
     operations.push(operation);
