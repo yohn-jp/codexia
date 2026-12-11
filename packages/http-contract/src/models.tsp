@@ -256,6 +256,14 @@ model DesktopPublicJobBody {
 }
 
 model DesktopJobList is Array<DesktopPublicJobBody>;
+model CommitRecord {
+  hash: string;
+  date: string;
+  message: string;
+  ...Record<unknown>;
+}
+
+model CommitRecordList is Array<CommitRecord>;
 model DesktopModuleList is Array<DesktopModuleResponseItem>;
 model DesktopContributionList is Array<DesktopContributionResponseItem>;
 
@@ -355,16 +363,7 @@ model KnowledgeRelationBody {
   ...Record<unknown>;
 }
 
-model PersistenceNodeListBody {
-  nodes?: KnowledgeNodeBody[];
-  nextCursor?: string | null;
-  projectVersion?: int32;
-  ...Record<unknown>;
-}
-
-// The public route serves both its legacy unfiltered node list and its newer
-// versioned browse page. Desktop only calls the browse form and validates the
-// stricter shape through the generated response projection.
+// Versioned browse page; every request, filtered or not, returns this shape.
 model DesktopPersistenceNodeListBody {
   nodes: KnowledgeNodeBody[];
   nextCursor: string | null;
@@ -1512,18 +1511,13 @@ model HeadJsonResponse {
 model VersionResponse {
   name: "codexia";
   version: string;
-  contractVersion: string;
+  contractVersion: int32;
   apiEpoch?: int32;
   profile: "core" | "full";
   auth: string[];
   runtime: JsonObject;
   modules: JsonObject[];
   ...Record<never>;
-}
-
-model DesktopVersionResponse {
-  ...OmitProperties<VersionResponse, "contractVersion">;
-  contractVersion: int32;
 }
 
 model EventStream {
@@ -1573,9 +1567,17 @@ model McpAdmissionUnavailable {
   @body body: ApiError;
 }
 
+model McpMethodDeniedError {
+  jsonrpc: "2.0";
+  id: null;
+  error: { code: -32000; message: string; };
+  ...Record<never>;
+}
+
 model McpMethodDenied {
   @statusCode statusCode: 405;
-  @body body: ApiError;
+  @header("Allow") allow: "POST";
+  @body body: McpMethodDeniedError;
 }
 
 model McpAcceptedResponse {
@@ -1746,48 +1748,72 @@ model BackupConfigResponse {
   @body body: BackupConfigView;
 }
 
+@pattern("^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$")
+scalar BackupRegion extends string;
+
+@pattern("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
+scalar BackupBucket extends string;
+
+@maxLength(900)
+scalar BackupPrefix extends string;
+
+@maxLength(300) @pattern("^https://[a-z0-9][a-z0-9.-]*\\.[a-z0-9]+$")
+scalar BackupEndpointOrigin extends string;
+
+model BackupRetentionRequest {
+  @minValue(1) @maxValue(3650) days?: int32;
+  @minValue(1) @maxValue(10000) generations?: int32;
+  ...Record<never>;
+}
+
 model AwsS3BackupConfigDraft {
   provider: "aws-s3";
-  region: string;
-  bucket: string;
-  prefix: string;
+  region: BackupRegion;
+  bucket: BackupBucket;
+  prefix: BackupPrefix;
   credentialMode: "operator-role" | "sealed-access-key";
-  addressing?: "path-style" | "virtual-hosted-style";
+  addressing?: "virtual-hosted-style";
   schedule?: "disabled";
   @extension("writeOnly", true)
   @extension("x-codexia-sensitive", "write-only; never return, persist in browser storage, or include in logs")
+  @minLength(1) @maxLength(128) @pattern("^[\\x21-\\x7e]+$")
   accessKeyId?: string;
   @extension("writeOnly", true)
   @extension("x-codexia-sensitive", "write-only; never return, persist in browser storage, or include in logs")
+  @minLength(1) @maxLength(256) @pattern("^[\\x21-\\x7e]+$")
   secretAccessKey?: string;
   @extension("writeOnly", true)
   @extension("x-codexia-sensitive", "write-only; never return, persist in browser storage, or include in logs")
+  @minLength(1) @maxLength(4096) @pattern("^[\\x21-\\x7e]+$")
   sessionToken?: string;
   offVmPolicy: "required" | "secondary";
-  retentionRequest?: JsonObject;
+  retentionRequest?: BackupRetentionRequest;
   ...Record<never>;
 }
 
 model CompatibleS3BackupConfigDraft {
   provider: "s3-compatible";
-  endpoint: string;
-  region?: string;
-  bucket: string;
-  prefix: string;
+  endpoint: BackupEndpointOrigin;
+  region?: BackupRegion;
+  bucket: BackupBucket;
+  prefix: BackupPrefix;
   credentialMode: "operator-role" | "sealed-access-key";
-  addressing?: "path-style" | "virtual-hosted-style";
+  addressing?: "path-style";
   schedule?: "disabled";
   @extension("writeOnly", true)
   @extension("x-codexia-sensitive", "write-only; never return, persist in browser storage, or include in logs")
+  @minLength(1) @maxLength(128) @pattern("^[\\x21-\\x7e]+$")
   accessKeyId?: string;
   @extension("writeOnly", true)
   @extension("x-codexia-sensitive", "write-only; never return, persist in browser storage, or include in logs")
+  @minLength(1) @maxLength(256) @pattern("^[\\x21-\\x7e]+$")
   secretAccessKey?: string;
   @extension("writeOnly", true)
   @extension("x-codexia-sensitive", "write-only; never return, persist in browser storage, or include in logs")
+  @minLength(1) @maxLength(4096) @pattern("^[\\x21-\\x7e]+$")
   sessionToken?: string;
   offVmPolicy: "required" | "secondary";
-  retentionRequest?: JsonObject;
+  retentionRequest?: BackupRetentionRequest;
   ...Record<never>;
 }
 
@@ -1910,4 +1936,37 @@ model BackupRecoveryView {
   lastVerifiedOffVmBackup: BackupVerificationReference | "unknown";
   missingConditions: string[];
   ...Record<unknown>;
+}
+
+@minValue(1) @maxValue(2147483647)
+scalar BackupRevision extends int32;
+
+@minLength(16) @maxLength(128) @pattern("^[A-Za-z0-9_-]{16,128}$")
+scalar BackupRequestId extends string;
+
+@minLength(1) @maxLength(64) @pattern("^[A-Za-z0-9_-]{1,64}$")
+scalar BackupMaintenanceWindowId extends string;
+
+model BackupProbeRequest {
+  revision: BackupRevision;
+  ...Record<never>;
+}
+
+model BackupActivateRequest {
+  revision: BackupRevision;
+  probeId: PersistenceId;
+  confirmed: true;
+  ...Record<never>;
+}
+
+model BackupDisableRequest {
+  revision: BackupRevision;
+  confirmed: true;
+  ...Record<never>;
+}
+
+model BackupRunRequest {
+  maintenanceWindowId: BackupMaintenanceWindowId;
+  confirmed: true;
+  ...Record<never>;
 }

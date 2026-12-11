@@ -3121,7 +3121,7 @@ IMPLEMENTATION_IDENTIFIERS: packages/http-contract/src/; packages/api/src/server
 TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 EXACT_RUN_REFERENCE: NOT_RUN
 COMMENT: Adopted target; implementation and independent execution evidence pending.
-STATEMENT: Codexia所有JSON成功応答のschema例外を廃止し、宣言外private fieldの不露出と正規生成clientとの整合を実APIで証明する。7操作の200応答是正を初回本番前のepoch 5に統合する。
+STATEMENT: Codexia所有JSON成功応答のschema例外を廃止し、宣言外private fieldの不露出と正規生成clientとの整合を実APIで証明する。7操作の200応答是正を含む全operationの契約収束を、正式リリース前の単一契約として行う。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-API-001

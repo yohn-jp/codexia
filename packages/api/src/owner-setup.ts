@@ -249,7 +249,7 @@ export function createOwnerSetupApp(config: BetterAuthRuntimeConfig, trustedPubl
       },
       async () => {
         await auth.pool.query('SELECT 1 FROM owner_setup LIMIT 1');
-        return { status: 'ready' };
+        return { ok: true };
       },
     );
   });

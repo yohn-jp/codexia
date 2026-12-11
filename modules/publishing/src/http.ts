@@ -2,7 +2,7 @@ import type { HttpContribution, ModuleActionContext } from '@codexia/contracts';
 import { constantTimeHashMatches, grantIsActive, hashShareToken, readShareGrants } from './grants.js';
 import { loadPublishingSceneBodies, type PublishingScene, readPublishingProject, resolveShareScope } from './project.js';
 
-const NOT_FOUND = { error: 'Share link is unavailable' };
+const NOT_FOUND = { error: 'Share link is unavailable', code: 'share_unavailable' };
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {

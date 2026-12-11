@@ -550,15 +550,6 @@ export function createServer(options: ApiServerOptions, profileStartup = false):
     ...createAuthHandlers({ betterAuth: options.betterAuth, trustProxy, oauthMcpMetadata }),
   };
   const publicHealth = new Set(['/api/health', '/api/ready', '/health/live', '/health/ready', '/health/startup', ...VERSION_PATHS]);
-  const responseDeviations = new Set([
-    'api_version_get',
-    'api_browser_version_get',
-    'jobs_list_get',
-    'project_modules_get',
-    'project_contributions_get',
-    'project_history_get',
-    'auth_list_consents_get',
-  ]);
   const pathMethods = new Map<string, Set<HTTPMethods>>();
   const knownMethods = new Set<HTTPMethods>();
   for (const schema of httpContract.schemas) app.addSchema(schema);
@@ -576,11 +567,6 @@ export function createServer(options: ApiServerOptions, profileStartup = false):
     knownMethods.add(method);
     pathMethods.set(url, methods);
     const schema = contract && { ...contract.schema };
-    if (schema && contract && responseDeviations.has(contract.operationId)) {
-      const responses = { ...(schema.response as Record<string, unknown>) };
-      delete responses['200'];
-      schema.response = responses;
-    }
     instance.route({
       method,
       url,
