@@ -322,7 +322,7 @@ const describeSummary = summary => (summary && typeof summary === 'object'
   : []);
 
 /**
- * One guided session. `command`: doctor (read-only environment), plan (read-only plan), run (one approved stage).
+ * One guided session. `command`: doctor (read-only environment), plan (no deployment-resource change; only the approved observation token is issued), run (one approved stage).
  * Returns the exit status; the reason and next action are always reported through `deps.ui`.
  */
 export async function runLocalBootstrap({ command, deps }) {

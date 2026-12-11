@@ -745,7 +745,8 @@ STATEMENT: >>>
 
 | operation | 現行の起動 | 承認 |
 | --- | --- | --- |
-| 環境・状態の観測 | `doctor` / `plan`（変更なし） | 不要。`plan` は具体的差分の提示まで |
+| 環境・状態の観測（`doctor`） | `doctor`（読取りのみ。Cloudflare に接続せず Token も発行しない） | 不要 |
+| 配備資源の観測（`plan`） | `plan`（配備資源は変更しない。観測 role の一時 Account API Token の作成・失効だけを例外として行う） | 一時 Token の作成前に既定拒否の明示肯定を得る（「`plan` の観測用 Token」）。Plan 提示自体は承認不要で、`run` の承認とは別 |
 | Cloudflare の採用・変更 | `run` の OpenTofu（`cloudflare-adopt`・`cloudflare-change`） | 操作ごとの明示肯定（対象と保存 Plan の digest に内部拘束） |
 | R4 | `run`（host・secrets・base → Cloudflare 収束 → connector） | 操作ごとの明示肯定 |
 | R5 Frontend | `run`（認定 Frontend archive の初回公開） | 操作ごとの明示肯定 |
@@ -799,7 +800,7 @@ Node.js の標準 crypto/https、Cloudflare 公式 `cf`（固定版）、OpenTof
 | ID | 必須証明（現行契約での読み替え） | 現行の検証 |
 | --- | --- | --- |
 | CLI-01 | 署名付き Release を SSH のみの新規 VM で取得・実行できる。Node/Ansible/OpenTofu 等の事前導入を前提とせず（固定配布物は供給検証して一時準備・清掃）、既存 SSH を失わない | `prepare-host.test.mjs`（固定SHA-256・衝突停止・明示承認）、`environment.test.mjs`（R4が作る資源とPENDINGの分離）、`bootstrap.test.mjs`・`toolchain`/`cf-runtime` の供給検証（単体）。空のUbuntu 26.04 VMでの実走は Phase F |
-| CLI-02 | 公式 cf Device Flow の実ブラウザー認証（正常系で 1 回）、必要 scope の取得と Account API Token の実発行・検証・失効、SSH 転送・callback listener・手動 token 入力の不在。拒否・期限・権限不足・誤 account・中断時は安全停止し資格を残さない | `cloudflare-session` の単体。実 Cloudflare は Phase F |
+| CLI-02 | 公式 cf Device Flow の実ブラウザー認証（正常系で 1 回）、必要 scope の取得と Account API Token の実発行・検証・失効、SSH 転送・callback listener・手動 token 入力の不在。拒否・期限・権限不足・誤 account・中断時は安全停止し資格を残さない | `cloudflare-session` の単体と、`bootstrap.test.mjs`（正規入口の `plan` は観測 role だけを承認付きで発行し、拒否時は観測・OpenTofu を起動せず「変更なし」と表示せず停止）。実 Cloudflare は Phase F |
 | CLI-03 | 既存 production の値を維持し、不足入力を整備。Secrets 読み出し不可、鍵分離、host pin、既存 Token の保持、provider token の分離、実 SSH/probe | 初回は GitHub Environment 登録を前提にしない（「入力の整備」節）。R8 の Environment 供給は Phase F |
 | CLI-04 | 新規 install で R4→R5→R5 Owner 登録開始の段階を順に実行し、毎回新しい観測と digest の承認を使う。Grant 引き渡しで終了し、Owner 登録を待たず R6 を起動しない。未実行・古い観測・拒否された承認を成功にしない | `approvals`/`session` の単体、段階承認の回帰。実 VM は Phase F |
 | CLI-05 | R4/R5 の各境界で切断/中断/応答喪失から再開。既存 owner/DB/有効鍵/資格を再生成しない。二重実行、別 VM、未知 DB、既存 writer、失われた age handoff を安全に処理 | host lock/State lock と再観測の単体。実中断は Phase F |
