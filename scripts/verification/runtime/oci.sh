@@ -1,21 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ -n "${OCI_ENGINE:-}" ]]; then
-  engine="$OCI_ENGINE"
-elif command -v podman >/dev/null 2>&1; then
-  engine=podman
-elif command -v docker >/dev/null 2>&1; then
-  engine=docker
-else
-  echo "Install Docker or Podman, or set OCI_ENGINE to an installed engine." >&2
+engine=podman
+if [[ "${OCI_ENGINE:-podman}" != podman ]]; then
+  echo 'Product OCI verification requires rootless Podman.' >&2
   exit 2
 fi
-
-command -v "$engine" >/dev/null 2>&1 || {
-  echo "OCI engine is not available: $engine" >&2
-  exit 2
-}
+command -v "$engine" >/dev/null 2>&1 || { echo 'Podman is required.' >&2; exit 2; }
+[[ "$("$engine" info --format '{{.Host.Security.Rootless}}')" == true ]] || { echo 'Rootless Podman is required.' >&2; exit 2; }
 command -v curl >/dev/null 2>&1 || {
   echo "curl is required for the HTTP startup check." >&2
   exit 2
@@ -72,11 +64,7 @@ umask 077
 printf '%s' "$database_password" > "$secret_directory/postgres-password"
 chmod 0444 "$secret_directory/postgres-password"
 
-if [[ "${engine##*/}" == podman ]]; then
-  "$engine" build --format oci --pull --build-arg "PROFILE=$profile" --tag "$image" .
-else
-  "$engine" build --pull --build-arg "PROFILE=$profile" --tag "$image" .
-fi
+"$engine" build --format oci --pull --build-arg "PROFILE=$profile" --tag "$image" .
 "$engine" network create "$verification_network" >/dev/null
 "$engine" run --detach --name "$database_container" --network "$verification_network" \
   --env POSTGRES_USER=codexia --env POSTGRES_DB=codexia_verify --env POSTGRES_PASSWORD_FILE=/run/secrets/postgres-password \
@@ -133,11 +121,7 @@ uid="$("$engine" exec "$container" node -p 'process.getuid()')"
 "$engine" exec "$container" node -e "require('node:fs').writeFileSync('/data/.oci-smoke', 'ok'); require('node:fs').unlinkSync('/data/.oci-smoke')"
 
 echo "OCI startup checks passed: production ${profile} profile, Better Auth owner session, HTTP probes, nonroot UID, and writable /data."
-if [[ "${engine##*/}" == podman ]]; then
-  "$engine" image inspect --format 'Image ID: {{.Id}}; manifest digest: {{.Digest}} ({{.Os}}/{{.Architecture}})' "$image"
-else
-  "$engine" image inspect --format 'Image ID: {{.Id}} ({{.Os}}/{{.Architecture}}); repo digests: {{json .RepoDigests}}' "$image"
-fi
+"$engine" image inspect --format 'Image ID: {{.Id}}; manifest digest: {{.Digest}} ({{.Os}}/{{.Architecture}})' "$image"
 
 "$engine" stats --no-stream --format 'Startup cgroup measurement: memory {{.MemUsage}}; PIDs {{.PIDs}}' "$container"
 "$engine" exec "$container" node -e '

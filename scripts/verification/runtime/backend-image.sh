@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-engine="${1:-docker}"
+engine=podman
+[[ "${1:-podman}" == podman ]] || { echo 'Backend OCI verification requires Podman.' >&2; exit 2; }
+[[ "$(podman info --format '{{.Host.Security.Rootless}}')" == true ]] || { echo 'Rootless Podman is required.' >&2; exit 2; }
 image="${2:-codexia-backend-ci}"
 expected_source="${3:-$(git rev-parse HEAD)}"
 expected_profile="${4:-core}"

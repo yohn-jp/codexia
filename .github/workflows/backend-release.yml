@@ -185,8 +185,10 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: '24.22.3'
-      - uses: docker/setup-buildx-action@v4.4.1
-        if: github.event_name == 'workflow_run'
+      - name: Verify local rootless Podman
+        run: |
+          test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
+          podman version
       - name: Install frozen CI evidence dependencies
         run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Resolve exact tested backend promotion or select main build
@@ -231,7 +233,11 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: '24.22.3'
-      # The backend build installs the locked dependencies inside Docker.
+      - name: Verify local rootless Podman
+        run: |
+          test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
+          podman version
+      # The backend build installs the locked dependencies inside rootless Podman.
       # Host identity and smoke probes use Node's standard library only.
       - name: Build API-only image
         env:
@@ -242,10 +248,8 @@ jobs:
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
           version="$(node scripts/release/components/version.mjs backend)"
           echo "CODEXIA_RELEASE_VERSION=$version" >> "$GITHUB_ENV"
-          # The Docker driver retains its local build cache and writes the
-          # result directly to the local image store. Avoid exporting large
-          # intermediate layers or a second docker-container builder tarball.
-          DOCKER_BUILDKIT=1 docker build --platform linux/amd64 \
+          # Build directly in the local rootless OCI store; retain the pinned input and cache mount.
+          podman build --format oci --platform linux/amd64 --ignorefile Dockerfile.backend.dockerignore \
             --build-arg "CODEXIA_RELEASE_VERSION=$version" \
             --build-arg "CODEXIA_PRODUCER_REVISION=$SOURCE_SHA" \
             --build-arg "PROFILE=$PROFILE" \
@@ -253,7 +257,7 @@ jobs:
       - name: Verify API image before publication
         env:
           PROFILE: ${{ matrix.profile }}
-        run: bash scripts/verification/runtime/backend-image.sh docker codexia-backend-ci "$(git rev-parse HEAD)" "$PROFILE"
+        run: bash scripts/verification/runtime/backend-image.sh podman codexia-backend-ci "$(git rev-parse HEAD)" "$PROFILE"
       - name: Verify embedded identity without starting image code
         env:
           SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.event.workflow_run.head_sha || github.sha }}
@@ -263,9 +267,9 @@ jobs:
         run: |
           set -o pipefail
           if command -v pigz >/dev/null 2>&1; then
-            docker save codexia-backend-ci | pigz -1 -p 2 > "$RUNNER_TEMP/codexia-backend-image.tar.gz"
+            podman save --format oci-archive codexia-backend-ci | pigz -1 -p 2 > "$RUNNER_TEMP/codexia-backend-image.tar.gz"
           else
-            docker save codexia-backend-ci | gzip -1 > "$RUNNER_TEMP/codexia-backend-image.tar.gz"
+            podman save --format oci-archive codexia-backend-ci | gzip -1 > "$RUNNER_TEMP/codexia-backend-image.tar.gz"
           fi
       - uses: actions/upload-artifact@v7.0.2
         with:
@@ -333,12 +337,15 @@ jobs:
             echo 'Post-selection promotion recheck failed. The build matrix was skipped, so this run will not fall back to rebuilding.' >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
-      - uses: docker/login-action@v4.8.0
+      - name: Verify local rootless Podman
+        run: |
+          test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
+          podman version
+      - name: Log in to GHCR with Podman
         if: steps.freshness.outputs.affected == 'true'
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       - name: Publish commit-addressed image
         id: push-image
         if: steps.freshness.outputs.affected == 'true'
@@ -368,26 +375,26 @@ jobs:
           export CODEXIA_RELEASE_VERSION="$PRODUCER_VERSION"
           for profile in core full; do
             if [[ "$PROMOTED" == true ]]; then
-              cat "$RUNNER_TEMP/backend-promotion/$profile-codexia-backend-image.tar.gz" | gzip -dc | docker load
+              cat "$RUNNER_TEMP/backend-promotion/$profile-codexia-backend-image.tar.gz" | gzip -dc | podman load
             else
-              gzip -dc "$RUNNER_TEMP/backend-images/$profile/codexia-backend-image.tar.gz" | docker load
+              gzip -dc "$RUNNER_TEMP/backend-images/$profile/codexia-backend-image.tar.gz" | podman load
             fi
             tag="sha-$MAIN_SHA"
             if [[ "$profile" == full ]]; then tag="$tag-full"; fi
-            tested_id="$(docker image inspect --format '{{.Id}}' codexia-backend-ci)"
+            tested_id="$(podman image inspect --format '{{.Id}}' codexia-backend-ci)"
             digest="$(node scripts/release/backend/registry-tag.mjs "$tag")"
             if [[ "$digest" == absent ]]; then
-              docker tag codexia-backend-ci "$IMAGE:$tag"
-              docker push "$IMAGE:$tag"
+              podman tag codexia-backend-ci "$IMAGE:$tag"
+              podman push "$IMAGE:$tag"
               digest="$(node scripts/release/backend/registry-tag.mjs "$tag")"
               [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
-              docker pull "$IMAGE@$digest"
-              test "$(docker image inspect --format '{{.Id}}' "$IMAGE@$digest")" = "$tested_id"
+              podman pull "$IMAGE@$digest"
+              test "$(podman image inspect --format '{{.Id}}' "$IMAGE@$digest")" = "$tested_id"
             else
               # Retry or partial publication: never replace an existing SHA tag.
               [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
-              docker pull "$IMAGE@$digest"
-              if [[ "$(docker image inspect --format '{{.Id}}' "$IMAGE@$digest")" != "$tested_id" ]]; then
+              podman pull "$IMAGE@$digest"
+              if [[ "$(podman image inspect --format '{{.Id}}' "$IMAGE@$digest")" != "$tested_id" ]]; then
                 node scripts/release/backend/verify-existing.mjs "$IMAGE@$digest" "$MAIN_SHA" "$PRODUCER_SHA" "$PRODUCER_VERSION" "$profile" "$PRODUCER_EVENT"
               fi
             fi
@@ -396,7 +403,7 @@ jobs:
             else
               echo "full-image=$IMAGE@$digest" >> "$GITHUB_OUTPUT"
             fi
-            docker buildx imagetools inspect "$IMAGE@$digest"
+            podman image inspect --format '{{.Digest}} {{.Os}}/{{.Architecture}}' "$IMAGE@$digest"
             echo "Published $IMAGE:$tag ($profile, $digest), producer $PRODUCER_SHA, main authority $MAIN_SHA" >> "$GITHUB_STEP_SUMMARY"
           done
 
