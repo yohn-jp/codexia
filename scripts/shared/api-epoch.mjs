@@ -7,7 +7,9 @@ export const apiEpochSource = 'packages/http-contract/src/main.tsp';
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 export function parseApiEpoch(text) {
-  const epoch = Number(/@extension\("x-codexia-api-epoch",\s*(\d+)\)/u.exec(text)?.[1]);
+  const declarations = [...text.matchAll(/@extension\("x-codexia-api-epoch",\s*(\d+)\)/gu)];
+  if (declarations.length !== 1) throw new Error(`${apiEpochSource} must declare exactly one positive API epoch`);
+  const epoch = Number(declarations[0][1]);
   if (!Number.isSafeInteger(epoch) || epoch < 1) throw new Error(`${apiEpochSource} is missing a positive API epoch`);
   return epoch;
 }
@@ -16,7 +18,12 @@ export const readApiEpoch = (root = repositoryRoot) => parseApiEpoch(readFileSyn
 
 // Backend compatibility is the API epoch plus the persistence format that remains in deploy/update-compatibility.json.
 export function backendCompatibility(manifestText, epoch) {
-  return { apiEpoch: epoch, ...JSON.parse(manifestText) };
+  const manifest = JSON.parse(manifestText);
+  if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest))
+    throw new Error('Backend compatibility manifest must be an object');
+  if (Object.hasOwn(manifest, 'apiEpoch'))
+    throw new Error('Backend compatibility manifest must not redefine the TypeSpec API epoch');
+  return { ...manifest, apiEpoch: epoch };
 }
 
 export const readBackendCompatibility = (root = repositoryRoot) =>
