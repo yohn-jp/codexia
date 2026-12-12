@@ -489,9 +489,8 @@ async function verifyEncryptedRestore({
   }
   await writeFile(path.join(negativeBackup, 'SHA256SUMS'), `${negativeChecksums.join('\n')}\n`, { mode: 0o600 });
 
-  // The source Docker engine and the local rootless Podman target are
-  // separate container stores. Use the same immutable PostgreSQL image;
-  // no nested privileged engine, tar transfer or substituted executable.
+  // Source and restore use the same local rootless Podman store and pinned
+  // PostgreSQL image, with independent containers and isolated restore data.
   assert.equal(process.platform, 'linux', 'Isolated restore requires a local Linux Podman host');
   assert.notEqual(process.getuid(), 0, 'Isolated restore must run as an unprivileged user');
   const env = {
@@ -618,6 +617,11 @@ async function main() {
     await chmod(agePath, 0o755);
     await chmod(path.join(ageDirectory, 'age/age-keygen'), 0o755);
 
+    // Materialize the pinned pgTAP input with the existing checksum-verified downloader.
+    // Only this archive is sent to the fixture image build context.
+    const buildContext = path.join(tempDirectory, 'pgtap-build');
+    await mkdir(buildContext);
+    await download({ url: toolchain.pgtap.archiveUrl, sha256: toolchain.pgtap.archiveSha256 }, buildContext, 'pgtap.tar.gz');
     invoke(
       'podman',
       [
@@ -633,12 +637,10 @@ async function main() {
         '--build-arg',
         `PGTAP_VERSION=${toolchain.pgtap.version}`,
         '--build-arg',
-        `PGTAP_ARCHIVE_SHA256=${toolchain.pgtap.archiveSha256}`,
-        '--build-arg',
         `MAKE_VERSION=${toolchain.buildPackages.make}`,
         '--build-arg',
         `PATCH_VERSION=${toolchain.buildPackages.patch}`,
-        '.',
+        buildContext,
       ],
       { maxBuffer: 4 * 1024 * 1024 },
     );

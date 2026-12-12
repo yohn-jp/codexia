@@ -28,6 +28,7 @@ For a standalone installation, initialize the application schema in private Post
 The production dependency audit rejects build/test tools in runtime closure. Core auditing additionally rejects optional NLP, model-provider, tokenizer, embedding, reranker and speaker dependencies in packages or compiled imports. The local `pnpm audit:core` command allows development tools installed for source work, so it does not substitute for the image's production audit.
 
 For immutable image publication, use [LINK: DOC-VERIFICATION-OCI-RELEASE, OCI releases].
-<<<
 
 The canonical local engine operations are defined in `scripts/shared/podman.sh`; workflow authentication and read-only runner admission use `.github/actions/product-podman/action.yml`. Callers own exact-source selection, independent validation and publication authority. Do not duplicate the engine policy or GHCR login in workflows, and do not create another job solely for setup. The shared build helper preserves the healthcheck-bearing image format and amd64 product platform.
+
+<<<
