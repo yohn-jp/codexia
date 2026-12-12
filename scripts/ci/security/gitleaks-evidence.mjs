@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -187,8 +187,13 @@ function readIdentity() {
   const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
   const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 15_000 }).trim();
   function file(name) {
-    assert.ok(lstatSync(name).isFile(), 'Expected a local regular file');
-    return readFileSync(name);
+    const fd = openSync(name, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      assert.ok(fstatSync(fd).isFile(), 'Expected a local regular file');
+      return readFileSync(fd);
+    } finally {
+      closeSync(fd);
+    }
   }
   return scanIdentity(env, event, git, file, name => !lstatSync(name, { throwIfNoEntry: false }));
 }
