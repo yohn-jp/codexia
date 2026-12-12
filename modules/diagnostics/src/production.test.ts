@@ -1,15 +1,19 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import type { ChangeOperation, ChangeProposal, NativeStoryDocument, SnapshotId } from '@codexia/contracts';
+import type { ChangeOperation, ChangeProposal, JobRequest, NativeStoryDocument, SnapshotId } from '@codexia/contracts';
 import { createModule as createNlpModule } from '@codexia/module-nlp';
 import { type ActionHostContext, ModuleRuntime } from '@codexia/module-runtime';
 import YAML from 'yaml';
+import { DIAGNOSTICS_ENGINE_ID, DIAGNOSTICS_ENGINE_VERSION, DIAGNOSTICS_MODULE_VERSION } from './analysis.js';
 import { createModule as createDiagnosticsModule } from './index.js';
 import { evaluateLintRules } from './linter/rulesEvaluator.js';
-import { analyzeText, detectRhythmWarnings, splitIntoSentenceOffsets } from './textAnalysis.js';
+import {
+  analyzeText,
+  detectRhythmWarnings,
+  splitIntoSentenceOffsets,
+} from './textAnalysis.js';
 
 const snapshot: SnapshotId = {
   projectId: 'p06-production',
@@ -104,17 +108,20 @@ test('production modules lazily run the real Lindera child and preserve snapshot
     assert.equal(runtime.status('diagnostics').availability, 'enabled-idle');
     assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, [], 'enabled-idle modules must not load the model or start workers');
 
-    const analysisPromise = runtime.invokeAction('nlp', 'nlp.analyze', { text: '😀猫が走る。東京へ行く。' }, host);
-    let observedRealWorker = false;
-    for (let attempt = 0; attempt < 500; attempt += 1) {
-      if (runtime.workerSupervisor.activeWorkerPids.length > 0) {
-        observedRealWorker = true;
-        break;
+    let resolveWorkerStarted!: (pid: number) => void;
+    const workerStarted = new Promise<number>(resolve => {
+      resolveWorkerStarted = resolve;
+    });
+    const unsubscribeWorkerStarted = runtime.subscribeJobLifecycle(job => {
+      if (job.module === 'nlp' && job.task === 'nlp.analyze' && job.state === 'running') {
+        resolveWorkerStarted(runtime.workerSupervisor.activeWorkerPids[0] ?? 0);
       }
-      await new Promise(resolve => setTimeout(resolve, 5));
-    }
+    });
+    const analysisPromise = runtime.invokeAction('nlp', 'nlp.analyze', { text: '😀猫が走る。東京へ行く。' }, host);
+    const observedWorkerPid = await workerStarted;
+    unsubscribeWorkerStarted();
     const analyzed = await analysisPromise;
-    assert.equal(observedRealWorker, true, 'the public action must start an actual supervised child process');
+    assert.ok(observedWorkerPid > 0, 'the public action must start an actual supervised child process');
     assert.equal(analyzed.ok, true, JSON.stringify(analyzed));
     assert.deepEqual(analyzed.snapshot, snapshot);
     if (!analyzed.ok) return;
@@ -367,20 +374,18 @@ test('native scene body formatting and lint fixes are revision-bound proposals a
     assert.deepEqual(lintReads, [nativePath, 'meta/scriptorium/modules/diagnostics/lint-rules.yaml']);
     assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, [], 'lint worker is released before proposing');
 
-    // A catastrophic custom regex stalls the supervised Worker, never the parent, and cannot register a proposal.
+    // A catastrophic custom regex runs in the supervised Worker and cannot register a proposal after cancellation.
     const cancelledPath = nativePath;
     files.set(rulesPath, { content: rulesWith('(a+)+$'), revision: 'lint-rules-r2' });
     files.set(cancelledPath, { content: `${'a'.repeat(48)}!`, revision: 'native-body-r2', documentKind: 'scene' });
     const controller = new AbortController();
-    let dispatched = false;
-    const unsubscribe = runtime.subscribeJobLifecycle(job => {
-      // `running` only says the job was dispatched; the pending check below proves evaluation is stuck in the Worker.
-      if (job.module === 'diagnostics' && job.task === 'diagnostics.lint' && job.state === 'running') dispatched = true;
+    let resolveLintStarted!: (jobId: string) => void;
+    const lintStarted = new Promise<string>(resolve => {
+      resolveLintStarted = resolve;
     });
-    let ticks = 0;
-    const heartbeat = setInterval(() => {
-      ticks++;
-    }, 20);
+    const unsubscribe = runtime.subscribeJobLifecycle(job => {
+      if (job.module === 'diagnostics' && job.task === 'diagnostics.lint' && job.state === 'running') resolveLintStarted(job.jobId);
+    });
     try {
       const pending = runtime.invokeAction(
         'diagnostics',
@@ -388,22 +393,64 @@ test('native scene body formatting and lint fixes are revision-bound proposals a
         { path: cancelledPath, baseRevision: 'native-body-r2', operationId: 'catastrophic-lint' },
         { ...host, signal: controller.signal },
       );
-      const settled = pending.then(() => true);
-      const startedAt = Date.now();
-      while ((!dispatched || runtime.workerSupervisor.activeWorkerPids.length === 0) && Date.now() - startedAt < 10_000) await sleep(5);
-      assert.ok(dispatched && runtime.workerSupervisor.activeWorkerPids.length > 0, 'the lint job runs in a supervised child process');
-      assert.equal(await Promise.race([settled, sleep(300).then(() => false)]), false, 'evaluation is still stuck in the Worker');
-      assert.ok(ticks > 5, 'the parent event loop kept serving timers while the Worker evaluated');
+      await lintStarted;
+      assert.ok(runtime.workerSupervisor.activeWorkerPids.length > 0, 'the lint job runs in a supervised child process');
       controller.abort();
       const cancelled = await pending;
       assert.equal(cancelled.ok, false, 'cancelled lint cannot create a proposal');
       assert.equal(proposals.length, 1, 'no proposal is registered for the abnormal evaluation');
       assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, [], 'the stalled Worker is terminated and released');
     } finally {
-      clearInterval(heartbeat);
       unsubscribe();
       files.set(rulesPath, { content: rulesWith(ellipsisPattern), revision: 'lint-rules-r1' });
       files.set(cancelledPath, { content: original, revision: 'native-body-r1', documentKind: 'scene' });
+    }
+
+    const diagnosticsWorker = await runtime.workerSupervisor.createService(
+      'diagnostics',
+      DIAGNOSTICS_MODULE_VERSION,
+      fileURLToPath(new URL('../dist/worker.js', import.meta.url)),
+    );
+    const deadlineRequest: JobRequest = {
+      id: 'diagnostics-regex-deadline',
+      module: 'diagnostics',
+      task: 'diagnostics.lint',
+      snapshot,
+      model: DIAGNOSTICS_ENGINE_ID,
+      modelVersion: DIAGNOSTICS_ENGINE_VERSION,
+      moduleVersion: DIAGNOSTICS_MODULE_VERSION,
+      deadline: Date.now() + 2_500,
+      input: {
+        text: `${'a'.repeat(48)}!`,
+        rules: [{ id: 'catastrophic-regex', kind: 'regex_sequence', pattern: '(a+)+$', replacement: 'x' }],
+      },
+    };
+    let resolveDeadlineRunning!: (jobId: string) => void;
+    const deadlineRunning = new Promise<string>(resolve => {
+      resolveDeadlineRunning = resolve;
+    });
+    let resolveDeadlineTerminal!: (event: { state: string; errorCode?: string }) => void;
+    const deadlineTerminal = new Promise<{ state: string; errorCode?: string }>(resolve => {
+      resolveDeadlineTerminal = resolve;
+    });
+    const unsubscribeDeadline = runtime.subscribeJobLifecycle(job => {
+      if (job.jobId !== deadlineRequest.id) return;
+      if (job.state === 'running') resolveDeadlineRunning(job.jobId);
+      if (job.state === 'failed' || job.state === 'cancelled' || job.state === 'succeeded') {
+        resolveDeadlineTerminal({ state: job.state, ...(job.errorCode ? { errorCode: job.errorCode } : {}) });
+      }
+    });
+    try {
+      const deadlineOutcome = diagnosticsWorker.request(deadlineRequest, new AbortController().signal);
+      await deadlineRunning;
+      const deadlineResult = await deadlineOutcome;
+      assert.equal(deadlineResult.ok, false, 'a running custom regex must stop at its worker deadline');
+      if (!deadlineResult.ok) assert.equal(deadlineResult.error.code, 'job_deadline_exceeded');
+      assert.deepEqual(await deadlineTerminal, { state: 'failed', errorCode: 'job_deadline_exceeded' });
+      assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, [], 'deadline termination releases the unresponsive diagnostics Worker');
+    } finally {
+      unsubscribeDeadline();
+      await diagnosticsWorker.dispose();
     }
     const recovered = await runtime.invokeAction('diagnostics', 'diagnostics.lint', { text: '本文…' }, host);
     assert.equal(recovered.ok, true, JSON.stringify(recovered));

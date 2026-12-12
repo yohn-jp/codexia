@@ -7,6 +7,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createServer as createNodeServer, request as httpRequest } from "node:http";
 import { spawn } from "node:child_process";
+import { performance } from "node:perf_hooks";
 import test from "node:test";
 
 import { CoreStore } from "../../packages/core/dist/index.js";
@@ -145,7 +146,7 @@ async function startAdmissionHost({ cacheDirectory, usageDirectory, assignedProj
   assert.ok(address && typeof address === "object");
   let closePromise;
   return {
-    base: `http://127.0.0.1:${address.port}`, runtime, store, credentials,
+    base: `http://127.0.0.1:${address.port}`, runtime, store, persistence, credentials,
     revokeToken: tokens.revoke,
     issueToken: tokens.issue,
     close() {
@@ -161,7 +162,7 @@ async function startAdmissionHost({ cacheDirectory, usageDirectory, assignedProj
   };
 }
 
-async function apiRequest(host, path, { method = "GET", body, accessToken } = {}) {
+async function apiRequest(host, path, { method = "GET", body, accessToken, signal } = {}) {
   const headers = {};
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
   if (body !== undefined) {
@@ -171,6 +172,7 @@ async function apiRequest(host, path, { method = "GET", body, accessToken } = {}
   return fetch(`${host.base}${path}`, {
     method,
     headers,
+    ...(signal ? { signal } : {}),
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 }
@@ -863,6 +865,175 @@ async function verifyHttpDrain(connection, host, projectId) {
   assert.ok("error" in outcome || outcome.result.isError === true, "shutdown must not return a successful in-flight result");
   assert.equal(host.runtime.status("nlp").activeJobs, 0, "shutdown must leave no real worker jobs active");
 }
+
+test("diagnostics custom regex stays isolated and cancellable through the owner Actions API", {
+  skip: !READY_MODULES.includes("diagnostics") || !READY_MODULES.includes("nlp"),
+  timeout: 120_000,
+}, async (t) => {
+  const rootDir = await mkdtemp(resolve(tmpdir(), "codexia-diagnostics-regex-api-"));
+  let host;
+  t.after(async () => {
+    await host?.close().catch(() => undefined);
+    await rm(rootDir, { recursive: true, force: true });
+  });
+
+  const normalProjectId = randomUUID();
+  const hostileProjectId = randomUUID();
+  host = await startAdmissionHost({
+    cacheDirectory: resolve(rootDir, "module-cache"), usageDirectory: resolve(rootDir, "host-history"),
+    assignedProjects: [
+      { id: normalProjectId, title: "Diagnostics regex normal API acceptance" },
+      { id: hostileProjectId, title: "Diagnostics regex cancellation API acceptance" },
+    ],
+  });
+
+  const normalDocumentId = randomUUID();
+  const hostileDocumentId = randomUUID();
+  const normalWrite = await host.persistence.transaction(async (tx) => {
+    const written = await tx.createDocument({
+      projectId: normalProjectId, documentId: normalDocumentId, kind: "scene", title: "Normal scene",
+      orderKey: "0001", markdown: "本文…", authorId: "diagnostics-regex-api-acceptance", idempotencyKey: randomUUID(),
+    });
+    await tx.saveModuleRecord({
+      projectId: normalProjectId, moduleId: "core.artifacts", key: "meta/scriptorium/modules/diagnostics/lint-rules.yaml",
+      value: { content: "rules:\n  - id: ellipsis\n    kind: regex_sequence\n    pattern: '…'\n    flags: u\n    replacement: '……'\n    message: ellipsis\n" },
+      expectedVersion: null,
+    });
+    return written;
+  });
+  const hostileWrite = await host.persistence.transaction(async (tx) => {
+    const written = await tx.createDocument({
+      projectId: hostileProjectId, documentId: hostileDocumentId, kind: "scene", title: "Hostile scene",
+      orderKey: "0001", markdown: `${"a".repeat(48)}!`, authorId: "diagnostics-regex-api-acceptance", idempotencyKey: randomUUID(),
+    });
+    await tx.saveModuleRecord({
+      projectId: hostileProjectId, moduleId: "core.artifacts", key: "meta/scriptorium/modules/diagnostics/lint-rules.yaml",
+      value: { content: "rules:\n  - id: catastrophic\n    kind: regex_sequence\n    pattern: '(a+)+$'\n    replacement: x\n    message: hostile\n" },
+      expectedVersion: null,
+    });
+    return written;
+  });
+
+  const normalText = "本文…";
+  const normalWarmup = await ownerAction(host, normalProjectId, "diagnostics.lint", { text: normalText });
+  assert.equal(normalWarmup.data.body, "本文……");
+  const normalLatencies = [];
+  for (let index = 0; index < 5; index += 1) {
+    const startedAt = performance.now();
+    const result = await ownerAction(host, normalProjectId, "diagnostics.lint", { text: normalText });
+    normalLatencies.push(performance.now() - startedAt);
+    assert.equal(result.data.fixed, true);
+    assert.equal(result.data.body, "本文……");
+    assert.equal(result.data.warnings.length, 1);
+    assert.equal(result.data.warnings[0].ruleId, "ellipsis");
+    assert.equal(result.snapshot.projectId, normalProjectId);
+    assert.ok(Number.isSafeInteger(result.snapshot.projectVersion));
+  }
+
+  const normalPath = `documents/${normalDocumentId}.md`;
+  const normalFix = await ownerAction(host, normalProjectId, "diagnostics.proposeLintFix", {
+    path: normalPath,
+    baseRevision: normalWrite.revision.sha256,
+    operationId: "diagnostics-api-regex-normal",
+  });
+  assert.equal(normalFix.data.fixed, true);
+  assert.equal(normalFix.data.body, "本文……");
+  assert.equal(normalFix.data.baseRevision, normalWrite.revision.sha256);
+  assert.equal(normalFix.proposals.length, 1);
+  assert.deepEqual(normalFix.proposals[0].operations[0].reads, [{ path: normalPath, revision: normalWrite.revision.sha256 }]);
+  assert.deepEqual(
+    { path: normalFix.proposals[0].operations[0].writes[0].path, content: normalFix.proposals[0].operations[0].writes[0].content },
+    { path: normalPath, content: "本文……" },
+  );
+  const unchangedSource = await host.persistence.read((reader) => reader.getRevision(normalProjectId, normalDocumentId, normalWrite.revision.id));
+  assert.equal(unchangedSource.markdown, "本文…", "the lint proposal leaves the selected revision unchanged");
+
+  let resolveHostileRunning;
+  const hostileRunning = new Promise((resolveRunning) => { resolveHostileRunning = resolveRunning; });
+  let resolveHostileTerminal;
+  const hostileTerminal = new Promise((resolveTerminal) => { resolveHostileTerminal = resolveTerminal; });
+  let hostileJobId;
+  const unsubscribeLifecycle = host.runtime.subscribeJobLifecycle((event) => {
+    if (event.module !== "diagnostics" || event.task !== "diagnostics.lint") return;
+    if (event.state === "running" && !hostileJobId) {
+      hostileJobId = event.jobId;
+      resolveHostileRunning({ jobId: event.jobId, pid: host.runtime.workerSupervisor.activeWorkerPids[0] ?? 0 });
+      return;
+    }
+    if (event.jobId === hostileJobId && ["succeeded", "failed", "cancelled"].includes(event.state)) resolveHostileTerminal(event);
+  });
+  const controller = new AbortController();
+  const hostileRequest = apiRequest(
+    host,
+    `/api/projects/${encodeURIComponent(hostileProjectId)}/actions/diagnostics.proposeLintFix`,
+    {
+      method: "POST",
+      body: { input: {
+        path: `documents/${hostileDocumentId}.md`,
+        baseRevision: hostileWrite.revision.sha256,
+        operationId: "diagnostics-api-regex-hostile",
+      } },
+      accessToken: host.credentials.owner,
+      signal: controller.signal,
+    },
+  );
+  let hostileRequestSettled = false;
+  const hostileOutcome = hostileRequest.then(
+    (response) => { hostileRequestSettled = true; return { response }; },
+    (error) => { hostileRequestSettled = true; return { error }; },
+  );
+
+  try {
+    const started = await hostileRunning;
+    assert.ok(started.pid > 0, "the actual owner API request dispatches the lint job to a supervised diagnostics Worker");
+
+    const diagnosticsStartedAt = performance.now();
+    const diagnosticsDuringRegex = ownerAction(host, normalProjectId, "diagnostics.lint", { text: normalText });
+    const nlpStartedAt = performance.now();
+    const nlpDuringRegex = ownerAction(host, normalProjectId, "nlp.analyze", { text: "😀猫が走る。東京へ行く。" });
+    const [diagnosticsResult, nlpResult] = await Promise.all([diagnosticsDuringRegex, nlpDuringRegex]);
+    const diagnosticsDuringLatency = performance.now() - diagnosticsStartedAt;
+    const nlpDuringLatency = performance.now() - nlpStartedAt;
+    assert.equal(diagnosticsResult.data.fixed, true);
+    assert.equal(diagnosticsResult.data.body, "本文……");
+    assert.equal(nlpResult.data.analysis.text, "😀猫が走る。東京へ行く。");
+    assert.ok(nlpResult.data.analysis.tokens.length > 0, "the shared NLP tokenizer Consumer completes during the hostile regex");
+    assert.equal(hostileRequestSettled, false, "the hostile API request remains pending while the regex is executing");
+    assert.ok(host.runtime.workerSupervisor.activeWorkerPids.includes(started.pid), "the hostile Worker remains isolated and cancellable during peer requests");
+
+    const pendingProposals = await ownerAction(host, hostileProjectId, "core.proposals.list", {});
+    assert.deepEqual(pendingProposals.data.proposals, [], "no proposal is visible before an abnormal lint evaluation returns");
+
+    controller.abort();
+    const ended = await hostileOutcome;
+    assert.ok("error" in ended, "aborting the owner request closes the client request without a result");
+    const terminal = await hostileTerminal;
+    assert.equal(terminal.state, "cancelled");
+    assert.equal(terminal.errorCode, "job_cancelled");
+    assert.ok(!host.runtime.workerSupervisor.activeWorkerPids.includes(started.pid), "cancellation releases the stalled diagnostics Worker");
+    assert.throws(
+      () => process.kill(started.pid, 0),
+      (error) => error?.code === "ESRCH",
+      "the cancelled Worker process exits",
+    );
+    const proposalsAfterCancel = await ownerAction(host, hostileProjectId, "core.proposals.list", {});
+    assert.deepEqual(proposalsAfterCancel.data.proposals, [], "cancellation cannot create a proposal");
+
+    const recovered = await ownerAction(host, normalProjectId, "diagnostics.lint", { text: normalText });
+    assert.equal(recovered.data.body, "本文……", "a normal lint API request succeeds after cancellation");
+    const sorted = normalLatencies.toSorted((left, right) => left - right);
+    const median = sorted[Math.floor(sorted.length / 2)];
+    const p95 = sorted[Math.ceil(sorted.length * 0.95) - 1];
+    t.diagnostic(
+      `owner Actions API diagnostics.lint latency (ms): normal p50=${median.toFixed(1)}, p95=${p95.toFixed(1)}; ` +
+      `while catastrophic regex ran: diagnostics=${diagnosticsDuringLatency.toFixed(1)}, ` +
+      `shared nlp.analyze=${nlpDuringLatency.toFixed(1)}, diagnostics/p95=${(diagnosticsDuringLatency / p95).toFixed(2)}x`,
+    );
+  } finally {
+    controller.abort();
+    unsubscribeLifecycle();
+  }
+});
 
 test("[TEST-MCPV-006-001] MCP cancellation stops real NLP worker jobs through stdio and Streamable HTTP", {
   skip: !READY_MODULES.includes("nlp"),
