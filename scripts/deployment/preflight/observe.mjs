@@ -225,7 +225,9 @@ function deriveContinuations(host, intent, window, target, candidateFrontend, ct
     blockers.push('writer-ledger-identity-mismatch');
   }
   const emptyAuthResume = database?.emptyAuthSchema === true;
-  const bootstrapResume = intent === 'install' && state.H === 'ready' && state.D === 'compatible' &&
+  // The R4 base and Auth stages precede connector installation on a fresh VM.
+  const hostReady = state.H === 'ready' || (state.H === 'partial' && host.topology?.hostReadyExceptConnector === true);
+  const bootstrapResume = intent === 'install' && hostReady && state.D === 'compatible' &&
     state.A === 'absent' && state.B === 'absent' && state.T === 'none' && matchesFreshInstallation &&
     (emptyAuthResume || database.emptyAuthSchema === undefined);
   return {

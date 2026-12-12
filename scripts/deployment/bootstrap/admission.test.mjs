@@ -101,10 +101,11 @@ const backendImage = 'ghcr.io/yohn-jp/codexia-backend@sha256:' + 'c'.repeat(64);
 const schemaFingerprint = 'sha256:' + 'd'.repeat(64);
 const installation = { clusterId: '123', databaseOid: '456', image: backendImage };
 
-function observedSetup(database, backend = { state: 'absent' }, intent = 'install', frontendReady = false) {
+function observedSetup(database, backend = { state: 'absent' }, intent = 'install', frontendReady = false, host = {}) {
   const origin = 'https://example.invalid';
   const topology = {
     hostReady: true,
+    hostReadyExceptConnector: host.hostReadyExceptConnector,
     secrets: {
       'codexia-postgres-admin-password': true,
       'codexia-postgres-app-password': true,
@@ -114,7 +115,7 @@ function observedSetup(database, backend = { state: 'absent' }, intent = 'instal
     now: new Date(at), intent, hostPinSha256: hash,
     window: { id: 'first-activation', notBefore: observedAt, notAfter: '2026-11-24T06:05:00.000Z' },
     host: {
-      format: 'codexia-lifecycle-host/v1', hostId: hash, M: 'ready', H: 'ready',
+      format: 'codexia-lifecycle-host/v1', hostId: hash, M: 'ready', H: host.H ?? 'ready',
       observedAt: at, topology, backend, transaction: null,
       database: { state: 'initialized', clusterId: installation.clusterId, schemaFingerprint, ...database },
     },
@@ -179,17 +180,20 @@ test('Preflight and R4 restart interrupted schema initialization only with exact
   assert.throws(() => admitBootstrap({ ...altered, mode: 'bootstrap', initializeDatabase: true }), /altered|Invalid/u);
 });
 
-test('R4 admits only the explicit empty-auth checkpoint and binds its distinct resume mode', () => {
-  const input = observedSetup({ ...schemaWithoutMarker, emptyAuthSchema: true,
-    bootstrapIntent: installation, authSchemaSha256: schema });
+test('R4 resumes an empty-auth checkpoint before connector installation, only if remaining host evidence is ready', () => {
+  const database = { ...schemaWithoutMarker, emptyAuthSchema: true,
+    bootstrapIntent: installation, authSchemaSha256: schema };
+  const input = observedSetup(database, undefined, 'install', false, { H: 'partial', hostReadyExceptConnector: true });
   assert.deepEqual(input.plan.observation.bootstrapResume, {
     ...installation, migrationFingerprint: schemaFingerprint, checkpoint: 'empty-auth-schema',
   });
   assert.equal(input.plan.candidateRoute, 'R4');
   assert.deepEqual(input.plan.requiredApprovals, ['bootstrap', 'database-initialization']);
-  assert.deepEqual(admitBootstrap({ ...input, mode: 'bootstrap', initializeDatabase: true }), {
+  assert.deepEqual(admitBootstrap({ ...input, mode: 'bootstrap', resumeAuthOnly: true }), {
     route: 'R4', stages: ['auth-runtime'], installIntent: true,
   });
+  const incomplete = observedSetup(database, undefined, 'install', false, { H: 'partial', hostReadyExceptConnector: false });
+  assert.equal(incomplete.plan.route, 'R0');
   const dirty = observedSetup({ ...schemaWithoutMarker, emptyAuthSchema: false,
     authState: 'unknown', bootstrapIntent: installation });
   assert.equal(dirty.plan.route, 'R0');

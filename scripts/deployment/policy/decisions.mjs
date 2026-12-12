@@ -60,7 +60,7 @@ export function selectRoute(state, intent, frontendAdmission, bootstrapResume = 
   if (['compatible', 'incompatible'].includes(B) && ['absent', 'pending', 'unprepared'].includes(A)) return 'R0';
   if (D === 'incompatible' || ['legacy', 'incompatible'].includes(A) || B === 'incompatible') return 'R0';
   if (H === 'drift' || A === 'recovery' || B === 'fault' || F === 'fault') return 'R3';
-  if (bootstrapResume && intent === 'install' && H === 'ready' && D === 'compatible' &&
+  if (bootstrapResume && intent === 'install' && ['ready', 'partial'].includes(H) && D === 'compatible' &&
       A === 'absent' && B === 'absent') return 'R4';
   if (['absent', 'partial'].includes(H) || ['absent', 'pristine'].includes(D) || A === 'absent') {
     if (!['install', 'adopt'].includes(intent)) return 'R0';
