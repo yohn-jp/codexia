@@ -266,7 +266,7 @@ Security alerts, static policy gates and CI certification are separate obligatio
 TrivyとGitleaksは定期実行でもそれぞれ全ファイルシステム検査と全履歴検査を行う。
 CodeQLの分析環境とTrivyの脆弱性DB・検査定義のsnapshotを証明できない場合は、既存の対象選択に従って毎回検査する。
 
-GitleaksがSARIFを再利用できるのは、同じActions run内のmain pushを再試行するときに限る。PRの差分履歴スキャンは短時間（実測2〜3秒）であり、再試行時の証拠復元はrunner時間を6秒増加させたため、PRでは再利用を試みず毎回検査・SARIF送信を実行する。直前のattemptで履歴を実際に検査し、SARIFを正常に送信したGitleaks jobのartifactを既存の証拠選択・検証処理で確認する。checkoutのcommitとtree、eventとref、完全な履歴範囲、固定のscanner imageとrunnerのアーキテクチャ、実行条件、設定とignoreファイルがすべて一致する場合に、検証済みartifactのSARIFを現在のattemptから送信する。証拠の欠落・不一致、履歴の不完全性や入力の不明点があれば通常の検査を行う。必須の履歴範囲を確定できない場合は既存の拒否を維持する。fork、merge queue、定期実行および新しいrunは従来どおり検査する。
+GitleaksがSARIFを再利用できるのは、同じActions run内のmain pushを再試行するときに限る。PRでは再利用を試みず毎回検査・SARIF送信を実行する。直前のattemptで履歴を実際に検査し、SARIFを正常に送信したGitleaks jobのartifactを既存の証拠選択・検証処理で確認する。checkoutのcommitとtree、eventとref、完全な履歴範囲、固定のscanner imageとrunnerのアーキテクチャ、実行条件、設定とignoreファイルがすべて一致する場合に、検証済みartifactのSARIFを現在のattemptから送信する。証拠の欠落・不一致、履歴の不完全性や入力の不明点があれば通常の検査を行う。必須の履歴範囲を確定できない場合は既存の拒否を維持する。fork、merge queue、定期実行および新しいrunは従来どおり検査する。
 
 **Main and delivery.** Every main source requires full exact-source verification or
 the already defined strictly validated same-tree merged-PR reuse. Direct pushes,

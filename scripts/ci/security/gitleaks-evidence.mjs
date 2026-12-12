@@ -37,37 +37,16 @@ export function scanIdentity(env, event, git, file, absent) {
   const localKeys = git('config', '--local', '--no-includes', '--name-only', '--list').split('\n');
   assert.ok(localKeys.every(key => checkoutKeys.test(key)), 'Unreviewed Git config');
 
-  let apiSource = source;
-  let scope = 'HEAD';
-  let pr = null;
-  let headBranch = 'main';
-  if (env.GITHUB_EVENT_NAME === 'pull_request') {
-    const { number, head, base } = event.pull_request;
-    assert.ok(Number.isSafeInteger(number) && number > 0);
-    assert.equal(env.GITHUB_REF, 'refs/pull/' + number + '/merge');
-    assert.equal(head.repo.id, repositoryId);
-    assert.equal(base.repo.id, repositoryId);
-    assert.equal(base.ref, 'main');
-    assert.match(base.sha, shaPattern);
-    assert.match(head.sha, shaPattern);
-    assert.equal(git('rev-list', '--parents', '-n', '1', source), [source, base.sha, head.sha].join(' '));
-    apiSource = head.sha;
-    scope = base.sha + '..' + head.sha;
-    pr = { number, base: base.sha };
-    headBranch = head.ref;
-  } else {
-    assert.equal(env.GITHUB_EVENT_NAME, 'push');
-    assert.equal(env.GITHUB_REF, 'refs/heads/main');
-    assert.equal(event.ref, env.GITHUB_REF);
-    assert.equal(event.after, source);
-    assert.equal(event.forced, false);
-    assert.equal(event.deleted, false);
-  }
-
+  assert.equal(env.GITHUB_EVENT_NAME, 'push');
+  assert.equal(env.GITHUB_REF, 'refs/heads/main');
+  assert.equal(event.ref, env.GITHUB_REF);
+  assert.equal(event.after, source);
+  assert.equal(event.forced, false);
+  assert.equal(event.deleted, false);
+  const scope = 'HEAD';
   assert.equal(env.GITLEAKS_LOG_OPTS, '--diff-merges=first-parent ' + scope);
-  // The commits and every referenced object must be available. Git's object
-  // identity binds their contents and ancestry, including excluded PR ancestry.
-  git('rev-list', '--objects', '--missing=error', source, apiSource);
+  // The commit and every reachable object must be available.
+  git('rev-list', '--objects', '--missing=error', source);
   assert.match(env.GITLEAKS_IMAGE, /^ghcr\.io\/gitleaks\/gitleaks:v[\w.]+@sha256:[0-9a-f]{64}$/u);
   assert.equal(env.RUNNER_OS, 'Linux');
   assert.equal(env.RUNNER_ARCH, 'X64');
@@ -76,7 +55,7 @@ export function scanIdentity(env, event, git, file, absent) {
   assert.equal(rules, reviewedRules, 'Gitleaks rule imports require review');
   const ignore = absent('.gitleaksignore') ? null : hash(file('.gitleaksignore'));
   const inputs = {
-    source, tree: git('rev-parse', 'HEAD^{tree}'), ref: env.GITHUB_REF, apiSource, scope, pr, headBranch,
+    source, tree: git('rev-parse', 'HEAD^{tree}'), ref: env.GITHUB_REF, scope,
     event: env.GITHUB_EVENT_NAME, workflow: hash(file(workflowPath)),
     runner: [env.RUNNER_OS, env.RUNNER_ARCH], image: env.GITLEAKS_IMAGE, rules, ignore,
     gitConfig: hash(file(git('rev-parse', '--git-path', 'config'))),
@@ -99,26 +78,15 @@ export function scanProducer(identity, run, jobs) {
   assert.equal(run.repository?.id, repositoryId);
   assert.equal(run.repository?.full_name, repository);
   assert.equal(run.head_repository?.id, repositoryId);
-  assert.equal(run.head_sha, inputs.apiSource);
-  assert.equal(run.head_branch, inputs.headBranch);
+  assert.equal(run.head_sha, inputs.source);
+  assert.equal(run.head_branch, 'main');
   assert.equal(run.run_attempt, attempt);
-  if (inputs.pr) {
-    const matches = run.pull_requests?.filter(pr => pr.number === inputs.pr.number);
-    assert.equal(matches?.length, 1);
-    const [pr] = matches;
-    assert.equal(pr.base.repo.id, repositoryId);
-    assert.equal(pr.base.ref, 'main');
-    assert.equal(pr.base.sha, inputs.pr.base);
-    assert.equal(pr.head.repo.id, repositoryId);
-    assert.equal(pr.head.sha, inputs.apiSource);
-    assert.equal(pr.head.ref, inputs.headBranch);
-  }
 
   const candidates = jobs.filter(job => job.name === jobName);
   assert.equal(candidates.length, 1);
   const [job] = candidates;
   assert.equal(job.run_attempt, attempt - 1);
-  assert.equal(job.head_branch, inputs.headBranch);
+  assert.equal(job.head_branch, 'main');
   assertSuccessfulStep(job, 'Scan Git history');
   assertSuccessfulStep(job, 'Upload Gitleaks SARIF');
   assertSuccessfulStep(job, 'Publish Gitleaks evidence');
@@ -162,7 +130,7 @@ async function restore(identity) {
   ]);
   const producer = scanProducer(identity, run, jobs);
   const artifact = selectLatestJobArtifact('gitleaks-evidence-' + producerAttempt, jobName, artifacts, [producer],
-    { runId, sourceSha: inputs.apiSource });
+    { runId, sourceSha: inputs.source });
   const archive = await downloadArtifact(artifact, repository, token);
   const files = await withArtifactZip(archive, { maxArchive: 16 * 1024 * 1024, maxUncompressed: 32 * 1024 * 1024, maxEntries: 2 },
     async (entries, readEntry) => {

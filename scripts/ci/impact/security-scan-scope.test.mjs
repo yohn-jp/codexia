@@ -104,32 +104,24 @@ test('Gitleaks PR scope includes renamed and prior committed secret additions; m
 
 function evidenceFixture() {
   const source = 'a'.repeat(40);
-  const base = 'b'.repeat(40);
-  const apiSource = 'c'.repeat(40);
   const repository = 'owner/repo';
   const repositoryId = 500;
-  const ref = 'refs/pull/12/merge';
+  const ref = 'refs/heads/main';
   const workflowPath = '.github/workflows/security-scans.yml';
   const image = workflow.jobs.gitleaks.env.GITLEAKS_IMAGE;
   const env = {
     GITHUB_REPOSITORY: repository, GITHUB_REPOSITORY_ID: String(repositoryId), GITHUB_RUN_ID: '876',
-    GITHUB_RUN_ATTEMPT: '2', GITHUB_EVENT_NAME: 'pull_request', GITHUB_SHA: source, GITHUB_REF: ref,
+    GITHUB_RUN_ATTEMPT: '2', GITHUB_EVENT_NAME: 'push', GITHUB_SHA: source, GITHUB_REF: ref,
     GITHUB_WORKFLOW_REF: repository + '/' + workflowPath + '@' + ref, GITHUB_WORKFLOW_SHA: source,
-    GITLEAKS_IMAGE: image, GITLEAKS_LOG_OPTS: '--diff-merges=first-parent ' + base + '..' + apiSource,
+    GITLEAKS_IMAGE: image, GITLEAKS_LOG_OPTS: '--diff-merges=first-parent HEAD',
     RUNNER_OS: 'Linux', RUNNER_ARCH: 'X64',
   };
-  const pullRequest = {
-    number: 12, head: { sha: apiSource, ref: 'feature', repo: { id: repositoryId } },
-    base: { sha: base, ref: 'main', repo: { id: repositoryId } },
-  };
-  const event = { repository: { id: repositoryId }, pull_request: pullRequest };
+  const event = { repository: { id: repositoryId }, ref, after: source, forced: false, deleted: false };
   const responses = new Map([
     ['rev-parse HEAD', source],
     ['rev-parse HEAD^{tree}', 'd'.repeat(40)],
     ['rev-parse --is-shallow-repository', 'false'],
-    ['rev-list --parents -n 1 ' + source, [source, base, apiSource].join(' ')],
-    ['rev-list --objects --missing=error ' + source + ' ' + apiSource, ''],
-    ['rev-list --objects --missing=error ' + source + ' ' + source, ''],
+    ['rev-list --objects --missing=error ' + source, ''],
     ['for-each-ref --format=%(refname) refs/replace/', ''],
     ['status --porcelain --untracked-files=normal', ''],
     ['config --local --no-includes --name-only --list', 'core.filemode\nremote.origin.url'],
@@ -153,12 +145,11 @@ function evidenceFixture() {
       return contents.get(name);
     }, name => !contents.has(name)),
     run: {
-      id: 876, path: workflowPath, event: 'pull_request', repository: { id: repositoryId, full_name: repository },
-      head_repository: { id: repositoryId }, head_sha: apiSource, head_branch: 'feature', run_attempt: 2,
-      pull_requests: [structuredClone(pullRequest)],
+      id: 876, path: workflowPath, event: 'push', repository: { id: repositoryId, full_name: repository },
+      head_repository: { id: repositoryId }, head_sha: source, head_branch: 'main', run_attempt: 2,
     },
     job: {
-      name: 'Gitleaks (Git history)', run_attempt: 1, head_branch: 'feature',
+      name: 'Gitleaks (Git history)', run_attempt: 1, head_branch: 'main',
       steps: ['Scan Git history', 'Upload Gitleaks SARIF', 'Publish Gitleaks evidence']
         .map(name => ({ name, status: 'completed', conclusion: 'success' })),
     },
@@ -167,35 +158,28 @@ function evidenceFixture() {
 
 test('Gitleaks exact-source evidence binds the complete event history and rejects unknown or altered Git inputs', () => {
   const good = evidenceFixture();
-  assert.equal(good.identity().inputs.scope, good.env.GITLEAKS_LOG_OPTS.split(' ')[1]);
+  assert.equal(good.identity().inputs.scope, 'HEAD');
   for (const change of [
     ({ env }) => { env.GITHUB_EVENT_NAME = 'merge_group'; },
     ({ env }) => { env.GITHUB_EVENT_NAME = 'schedule'; },
     ({ env }) => { delete env.GITHUB_WORKFLOW_SHA; },
-    ({ event }) => { event.pull_request.head.repo.id++; },
-    ({ event }) => { event.pull_request.head.sha = '1'.repeat(40); },
-    ({ event }) => { event.pull_request.base.sha = '2'.repeat(40); },
+    ({ env }) => { env.GITHUB_EVENT_NAME = 'pull_request'; },
+    ({ event }) => { event.repository.id++; },
+    ({ event }) => { event.after = '1'.repeat(40); },
+    ({ event }) => { event.ref = 'refs/heads/feature'; },
+    ({ event }) => { event.forced = true; },
+    ({ event }) => { event.deleted = true; },
     ({ responses }) => { responses.set('rev-parse --is-shallow-repository', 'true'); },
     ({ responses }) => { responses.set('for-each-ref --format=%(refname) refs/replace/', 'refs/replace/unexpected'); },
     ({ responses }) => { responses.set('config --local --no-includes --name-only --list', 'include.path'); },
     ({ contents }) => { contents.set('.git/info/grafts', Buffer.from('unexpected')); },
     ({ contents }) => { contents.set('.gitleaks.toml', Buffer.from('[extend]\npath = "/reports/rules.toml"\n')); },
-    ({ env }) => { env.GITLEAKS_LOG_OPTS = '--diff-merges=first-parent HEAD'; },
+    ({ env }) => { env.GITLEAKS_LOG_OPTS = '--diff-merges=first-parent ' + 'b'.repeat(40) + '..' + 'c'.repeat(40); },
   ]) {
     const fixture = evidenceFixture();
     change(fixture);
     assert.throws(() => fixture.identity());
   }
-
-  const { env, event, identity } = evidenceFixture();
-  env.GITHUB_EVENT_NAME = 'push';
-  env.GITHUB_REF = 'refs/heads/main';
-  env.GITHUB_WORKFLOW_REF = env.GITHUB_WORKFLOW_REF.replace('refs/pull/12/merge', env.GITHUB_REF);
-  env.GITLEAKS_LOG_OPTS = '--diff-merges=first-parent HEAD';
-  Object.assign(event, { ref: env.GITHUB_REF, after: env.GITHUB_SHA, forced: false, deleted: false });
-  assert.equal(identity().inputs.scope, 'HEAD');
-  event.forced = true;
-  assert.throws(() => identity());
 });
 
 test('Gitleaks evidence requires a real scan and SARIF delivery from the previous attempt', () => {
@@ -208,6 +192,8 @@ test('Gitleaks evidence requires a real scan and SARIF delivery from the previou
     ({ run }) => { run.path = '.github/workflows/verify.yml'; },
     ({ run }) => { run.head_sha = '9'.repeat(40); },
     ({ run }) => { run.head_repository.id++; },
+    ({ run }) => { run.event = 'pull_request'; },
+    ({ run }) => { run.head_branch = 'feature'; },
     ({ job }) => { job.run_attempt++; },
     ({ job }) => { job.steps[0].conclusion = 'skipped'; },
     ({ job }) => { job.steps[1].conclusion = 'failure'; },
