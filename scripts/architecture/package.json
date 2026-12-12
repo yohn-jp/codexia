@@ -1,6 +1,6 @@
 {
   "dependencies": {
-    "likec4": "1.61.0"
+    "likec4": "1.61.1"
   },
   "private": true,
   "name": "@codexia/architecture-tools",
