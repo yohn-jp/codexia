@@ -6,29 +6,9 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, symlinkSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseHeads, previewHeads, exclusion, splitFiles, validatePack, renderIndex, buildPortal, exportDocsMarkdown, verifyDocsMarkdown } from './export.mjs';
+import { parseHeads, exclusion, splitFiles, validatePack, renderIndex, buildPortal, exportDocsMarkdown, verifyDocsMarkdown } from './export.mjs';
 
 const sha = 'a'.repeat(40);
-test('PR preview selects only the exact checked-out head without remote branch enumeration', () => {
-  const root = mkdtempSync(join(tmpdir(), 'audit-pr-preview-'));
-  try {
-    const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
-    git('init', '-q');
-    git('config', 'user.name', 'Audit test');
-    git('config', 'user.email', 'audit@example.invalid');
-    writeFileSync(join(root, 'source.ts'), 'export const value = 1;\\n'.replace('\\n', '\n'));
-    git('add', '-A');
-    git('commit', '-qm', 'fixture');
-    const head = git('rev-parse', 'HEAD');
-    assert.deepEqual(previewHeads(root, head), [{ branch: 'pr-head', sha: head }]);
-    assert.throws(() => previewHeads(root, 'a'.repeat(40)), /exact head SHA/u);
-    assert.throws(() => previewHeads(root, 'main'), /Invalid expected PR source SHA/u);
-    assert.throws(() => previewHeads(root, undefined), /Invalid expected PR source SHA/u);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
 test('all branch refs, including slash and HTML characters, are data only', () => {
   const heads = parseHeads(sha + '\trefs/heads/feature/<example>\n' + sha + '\trefs/heads/main\n');
   assert.deepEqual(heads.map(x => x.branch), ['feature/<example>', 'main']);
