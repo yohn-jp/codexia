@@ -144,8 +144,6 @@ export function loadBackupConsole(): BackupConsoleOptions | undefined {
 }
 
 const path = '/api/console/backups';
-// GET path/cursor/limit constraints are not in the generated contract; tightening them needs an API epoch advance.
-const uuid = z.uuid();
 // Wire constraints (provider-specific shape, bucket/prefix/region/endpoint patterns, IDs) are owned by the generated TypeSpec schema.
 type DraftBody = Omit<BackupDestination, 'endpoint' | 'region' | 'addressing' | 'schedule'> & {
   endpoint?: string;
@@ -249,10 +247,9 @@ export function registerBackupConsole(
       const config = await store().saveDraft(expected, destination, authorizeCredentialChange, envelope);
       return reply.header('ETag', '"' + config.revision + '"').send(config);
     });
-    app.get(path + '/config/probes/:probeId', wire('config_probe_get'), async request => {
-      const params = z.object({ probeId: uuid }).safeParse(request.params);
-      if (!params.success) return reject(404, 'BACKUP_PROBE_NOT_FOUND');
-      return store().probe(params.data.probeId);
+    app.get<{ Params: { probeId: string } }>(path + '/config/probes/:probeId', wire('config_probe_get'), async request => {
+      if (request.validationError) return reject(404, 'BACKUP_PROBE_NOT_FOUND');
+      return store().probe(request.params.probeId);
     });
     for (const kind of ['probe', 'activate', 'disable'] as const) {
       const leaf = kind === 'probe' ? 'probes' : kind;
@@ -293,17 +290,13 @@ export function registerBackupConsole(
         return reply.code(202).send({ runId: run.id, state: 'queued', createdAt: run.created_at.toISOString() });
       },
     );
-    app.get(path + '/runs', wire('runs_get'), async request => {
-      const query = z
-        .strictObject({ cursor: uuid.optional(), limit: z.coerce.number().int().min(1).max(100).default(50) })
-        .safeParse(request.query);
-      if (!query.success) return invalid();
-      return store().listRuns(query.data.cursor, query.data.limit);
+    app.get<{ Querystring: { cursor?: string; limit?: number } }>(path + '/runs', wire('runs_get'), async request => {
+      if (request.validationError) return invalid();
+      return store().listRuns(request.query.cursor, request.query.limit);
     });
-    app.get(path + '/runs/:runId', wire('run_get'), async request => {
-      const params = z.object({ runId: uuid }).safeParse(request.params);
-      if (!params.success) return reject(404, 'BACKUP_RUN_NOT_FOUND');
-      return store().run(params.data.runId);
+    app.get<{ Params: { runId: string } }>(path + '/runs/:runId', wire('run_get'), async request => {
+      if (request.validationError) return reject(404, 'BACKUP_RUN_NOT_FOUND');
+      return store().run(request.params.runId);
     });
     app.get(path + '/recovery', wire('recovery_get'), async () => store().recovery());
   });
