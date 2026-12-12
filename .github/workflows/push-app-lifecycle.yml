@@ -15,6 +15,7 @@ on:
     branches: [main]
     paths:
       - 'scripts/shared/python-env.sh'
+      - scripts/shared/podman.sh
       - 'Dockerfile.backend'
       - '.dockerignore'
       - 'Dockerfile.backend.dockerignore'
