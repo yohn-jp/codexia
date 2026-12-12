@@ -14,7 +14,7 @@ Bootstrapは `--repository <owner>/codexia`（必須）と署名済みReleaseか
 
 ## 1. 導入して起動する
 
-空のVMでは、まず `sudo apt install gh` で検証ツールを導入し、公開Release（`bootstrap-vX.Y.Z`）から `install.sh` とそのAttestation bundleを取得して `gh attestation verify install.sh --bundle <bundle> --repo <owner>/codexia --signer-workflow <owner>/codexia/.github/workflows/bootstrap-package.yml --source-ref refs/heads/main` で検証します。検証できた `install.sh` を、独立確認したSSH host keyの接続で、運用者として端末付きで（`ssh -t`）実行します。mutable な `main` を `curl | sudo bash` で実行する経路は使いません。
+空のVMでは、まず `sudo apt install gh` で検証ツールを導入し、公開Release（`bootstrap-vX.Y.Z`）から `install.sh` とそのAttestation bundleを取得して `gh attestation verify install.sh --bundle <bundle> --repo <owner>/codexia --signer-workflow <owner>/codexia/.github/workflows/bootstrap-package-release.yml --source-ref refs/heads/main` で検証します。検証できた `install.sh` を、独立確認したSSH host keyの接続で、運用者として端末付きで（`ssh -t`）実行します。mutable な `main` を `curl | sudo bash` で実行する経路は使いません。
 
 ```bash
 sudo ./install.sh --repository <owner>/codexia

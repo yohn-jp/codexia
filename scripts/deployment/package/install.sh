@@ -120,7 +120,7 @@ download_and_verify() {
   status="$(api "repos/$repository/compare/$sha...main" | json status)"
   [[ "$status" == ahead || "$status" == identical ]] || die "Release のcommitが保護mainの履歴上にない"
   claims="$(gh attestation verify "$work/$name" --bundle "$work/$name.sigstore.json" --repo "$repository" \
-    --signer-workflow "$repository/.github/workflows/bootstrap-package.yml" --source-ref refs/heads/main --source-digest "$sha" \
+    --signer-workflow "$repository/.github/workflows/bootstrap-package-release.yml" --source-ref refs/heads/main --source-digest "$sha" \
     --deny-self-hosted-runners --format json)" || die "Attestation を検証できない。この成果物は導入しない"
   official_repo="$(api "repos/$repository")"
   official_id="$(printf '%s' "$official_repo" | json id)"; official_owner="$(printf '%s' "$official_repo" | json owner.id)"

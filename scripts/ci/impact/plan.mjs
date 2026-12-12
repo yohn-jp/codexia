@@ -159,6 +159,7 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   '.github/workflows/deployment-config.yml',
   '.github/workflows/bootstrap-release.yml',
   '.github/workflows/bootstrap-package.yml',
+  '.github/workflows/bootstrap-package-release.yml',
   'scripts/release/bootstrap/assemble-release.mjs',
   'scripts/release/bootstrap/resolve-certificate.mjs',
   'scripts/release/bootstrap/resolve-sources.mjs',
