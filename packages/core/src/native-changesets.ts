@@ -12,6 +12,7 @@ import {
   type SnapshotId,
 } from '@codexia/contracts';
 import {
+  type ChangeSet,
   type ChangeSetResult,
   type Document,
   type DocumentId,
@@ -67,6 +68,30 @@ function assertHierarchyOptions(projectVersion: number, actorId: string, idempot
   }
 }
 
+/** Single replay judgement: a stored ChangeSet is a replay only for the same actor, source and request digest. */
+async function replayedChangeSet(
+  tx: PersistenceTransaction,
+  projectId: ProjectId,
+  idempotencyKey: string,
+  actorId: string,
+  source: string,
+  requestDigest: string,
+): Promise<ChangeSet | undefined> {
+  const existing = await tx.getChangeSetByIdempotencyKey(projectId, idempotencyKey);
+  if (!existing) return undefined;
+  if (
+    existing.authorId !== actorId ||
+    existing.provenance.source !== source ||
+    existing.provenance.details.requestDigest !== requestDigest
+  ) {
+    throw new PersistenceError('idempotency_conflict', 'Idempotency key was already used for a different request', {
+      resource: 'idempotency_key',
+      id: idempotencyKey,
+    });
+  }
+  return existing;
+}
+
 export class NativeChangeSets {
   constructor(
     private readonly persistence: Persistence,
@@ -107,20 +132,8 @@ export class NativeChangeSets {
     requestDigest: string,
   ): Promise<ChangeSetResult | null> {
     await tx.assertProjectVersion(projectId);
-    const existing = await tx.getChangeSetByIdempotencyKey(projectId, idempotencyKey);
-    if (existing) {
-      if (
-        existing.authorId !== actorId ||
-        existing.provenance.source !== source ||
-        existing.provenance.details.requestDigest !== requestDigest
-      ) {
-        throw new PersistenceError('idempotency_conflict', 'Idempotency key was already used for a different request', {
-          resource: 'idempotency_key',
-          id: idempotencyKey,
-        });
-      }
-      return { changeSet: existing, replayed: true };
-    }
+    const existing = await replayedChangeSet(tx, projectId, idempotencyKey, actorId, source, requestDigest);
+    if (existing) return { changeSet: existing, replayed: true };
     await tx.assertProjectVersion(projectId, projectVersion);
     return null;
   }
@@ -490,20 +503,8 @@ export class NativeChangeSets {
     const requestDigest = hash(canonicalJson({ actorId, key, value: record, expectedVersion, ...actorOrigin }));
     return this.persistence.transaction(async tx => {
       await tx.assertProjectVersion(pid(projectId));
-      const existing = await tx.getChangeSetByIdempotencyKey(pid(projectId), idempotencyKey);
-      if (existing) {
-        if (
-          existing.authorId !== actorId ||
-          existing.provenance.source !== source ||
-          existing.provenance.details.requestDigest !== requestDigest
-        ) {
-          throw new PersistenceError('idempotency_conflict', 'Idempotency key was already used for a different request', {
-            resource: 'idempotency_key',
-            id: idempotencyKey,
-          });
-        }
-        return { id: existing.id, projectId: existing.projectId };
-      }
+      const existing = await replayedChangeSet(tx, pid(projectId), idempotencyKey, actorId, source, requestDigest);
+      if (existing) return { id: existing.id, projectId: existing.projectId };
       const { changeSet } = await tx.createChangeSet({
         projectId: pid(projectId),
         authorId: actorId,
