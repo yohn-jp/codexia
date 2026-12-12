@@ -73,8 +73,8 @@ if [[ -n "$prepared" ]]; then
   "$prepared/python-env/bin/python" -c 'import boto3, botocore; assert boto3.__version__ == "1.44.9"; assert botocore.__version__ == "1.44.9"'
 fi
 
-pg_image="$(sed -n "s/^readonly PG_IMAGE='\(.*\)'$/\1/p" "$backup_script")"
-[[ "$pg_image" == docker.io/library/postgres:17-bookworm@sha256:* ]] || die 'Backup helper does not declare the pinned PostgreSQL 17 image'
+pg_image="$(sed -n 's/^Image=//p' "$repo_root/deploy/quadlet/codexia-db.container")"
+[[ "$pg_image" == docker.io/library/postgres:17-bookworm@sha256:* && "$pg_image" != *$'\n'* ]] || die 'Database Quadlet does not declare the pinned PostgreSQL 17 image'
 
 work_root="$repo_root/work"
 mkdir -p -- "$work_root"

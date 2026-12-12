@@ -2,7 +2,13 @@
 # Offline encrypted backup and isolated restore verification. Never restores live data.
 set -euo pipefail
 umask 077
-readonly PG_IMAGE='docker.io/library/postgres:17-bookworm@sha256:40865bc877a289da75963d97d72b59633f639fc5af7a4e856bfa3714cae5b536'
+# The reviewed database Quadlet is the only PostgreSQL image pin. A repository checkout reads its own copy;
+# the installed helper reads the identical Quadlet that base-runtime admission installed for this identity.
+pg_quadlet="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../quadlet/codexia-db.container"
+[[ -f "$pg_quadlet" ]] || pg_quadlet="${XDG_CONFIG_HOME:-$HOME/.config}/containers/systemd/codexia-db.container"
+mapfile -t pg_images < <(sed -n 's/^Image=//p' "$pg_quadlet" 2>/dev/null)
+[[ ${#pg_images[@]} -eq 1 && "${pg_images[0]}" =~ ^docker\.io/library/postgres:17-bookworm@sha256:[a-f0-9]{64}$ ]] || { printf '%s\n' 'Cannot resolve the single pinned PostgreSQL image from the database Quadlet' >&2; exit 1; }
+readonly PG_IMAGE="${pg_images[0]}"
 die(){ printf '%s\n' "$*" >&2; exit 1; }
 require_commands(){
   local cmd
