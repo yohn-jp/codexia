@@ -672,18 +672,24 @@ test('a stop request during the final cleanup is part of the result: exit, notic
   }
 });
 
-test('signature refusal stops before Cloudflare and directs the operator to a verified replacement, not a retry', async () => {
-  const f = fixture(); const out = [];
-  try {
-    const file = path.join(f.home, 'signature.json');
-    const seams = { ...f.seams,
-      acquireBootstrapRelease: async () => { throw Object.assign(new Error('署名検証結果が一意ではない'), { code: 'RELEASE_SIGNATURE_INVALID' }); },
-      createCloudflareSession: () => assert.fail('Cloudflare must not start'),
-    };
-    assert.equal(await run(['run', ...flags, '--service-home', f.home, '--diagnostics-file', file], seams, out), 1);
-    const record = JSON.parse(fs.readFileSync(file, 'utf8')).records.find(entry => entry.reason === 'RELEASE_SIGNATURE_INVALID');
-    assert.match(record.next, /install\.sh/u);
-    assert.match(out.join(''), /RELEASE_SIGNATURE_INVALID/u);
-    assert.doesNotMatch(out.join(''), /codexia-bootstrap run/u);
-  } finally { f.cleanup(); }
-});
+for (const [code, message] of [
+  ['RELEASE_SIGNATURE_INVALID', '署名検証結果が一意ではない'],
+  ['CHECKOUT_MISMATCH', 'リポジトリの HEAD が Bootstrap Release の mainSha と一致しない'],
+]) {
+  test(`${code} stops before Cloudflare and directs the operator to installation`, async () => {
+    const f = fixture(); const out = [];
+    try {
+      const file = path.join(f.home, 'release-error.json');
+      const seams = { ...f.seams,
+        acquireBootstrapRelease: async () => { throw Object.assign(new Error(message), { code }); },
+        createCloudflareSession: () => assert.fail('Cloudflare must not start'),
+      };
+      assert.equal(await run(['run', ...flags, '--service-home', f.home, '--diagnostics-file', file], seams, out), 1);
+      const record = JSON.parse(fs.readFileSync(file, 'utf8')).records.find(entry => entry.reason === code);
+      assert.match(record.next, /install\.sh/u);
+      assert.match(out.join(''), new RegExp(code, 'u'));
+      assert.ok(out.join('').includes(`次の操作: ${record.next}`));
+      assert.doesNotMatch(out.join(''), /codexia-bootstrap run/u);
+    } finally { f.cleanup(); }
+  });
+}
