@@ -10,6 +10,8 @@ import { mergeCandidate, queueCandidate, assertQueuePlan, assertCandidatePlan, a
 import { createVerificationPlan, planDigest, validateVerificationPlan } from '../impact/plan.mjs';
 import { taskInvocation } from '../evidence/task-inputs.mjs';
 import { VERIFICATION_GROUPS, requiredBuildProfile } from '../impact/contract.mjs';
+const BOOTSTRAP_BUILD_JOB_NAME = 'bootstrap-package / Build the Bootstrap .deb';
+const BOOTSTRAP_INSTALL_JOB_NAME = 'bootstrap-package / Install the same .deb on clean Ubuntu';
 
 const sourceSha = 'a'.repeat(40), base = 'b'.repeat(40), head = 'c'.repeat(40), tree = 'd'.repeat(40);
 const repository = 'yohn-jp/codexia', repo = { id: 123, full_name: repository, owner: { id: 10 } }, workflow_id = 42;
@@ -42,6 +44,9 @@ function fixture(files = ['package.json'], { queue = false } = {}) {
     ...plan.groups.map(name => job(name, prRun)),
     job(plan.full_model_oci ? 'full-model-oci / Run pinned Full model lifecycle on rootless Podman' : 'full-model-oci', prRun,
       plan.full_model_oci ? {} : { conclusion: 'skipped' }),
+    ...(plan.bootstrap_package
+      ? [job(BOOTSTRAP_BUILD_JOB_NAME, prRun), job(BOOTSTRAP_INSTALL_JOB_NAME, prRun)]
+      : [job('bootstrap-package', prRun, { conclusion: 'skipped' })]),
     job('certification', prRun, { steps: [{ name: 'Certify every required exact-source matrix element', ...status }] }),
   ];
   const artifacts = [];
@@ -583,7 +588,7 @@ test('candidate and plan helpers refuse every single malformed argument for its 
   const affected = fixture(['docs/README.md']);
   rejectsReason(() => assertCandidatePlan(affected.plan, mergeCandidate(sourceSha, base, affected.git)), 'Affected PR proof cannot yet replace complete main verification');
   assert.doesNotThrow(() => assertCandidatePlan(affected.plan, mergeCandidate(sourceSha, base, affected.git), { allowAffected: true }));
-  const names = ['plan', 'full_model_oci', 'biome', 'unit', 'types', 'profile_core', 'profile_full', 'oci'];
+  const names = ['plan', 'full_model_oci', 'bootstrap_package', 'biome', 'unit', 'types', 'profile_core', 'profile_full', 'oci'];
   const needs = Object.fromEntries(names.map(name => [name, { result: name === 'plan' ? 'success' : 'skipped' }]));
   rejectsReason(() => assertCompactNeeds({ ...needs, extra: { result: 'skipped' } }), 'Incomplete compact DAG outcomes');
   rejectsReason(() => assertCompactNeeds(Object.fromEntries(Object.entries(needs).slice(1))), 'Incomplete compact DAG outcomes');

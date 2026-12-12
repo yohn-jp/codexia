@@ -169,6 +169,24 @@ export function assertCompactNeeds(needs) {
     'Compact certification requires every expensive group to be skipped');
 }
 
+const BOOTSTRAP_BUILD_JOB = 'bootstrap-package / Build the Bootstrap .deb';
+const BOOTSTRAP_INSTALL_JOB = 'bootstrap-package / Install the same .deb on clean Ubuntu';
+
+function assertBootstrapPackageJob(plan, jobs) {
+  const own = jobs.filter(job => job.name === 'bootstrap-package' || job.name.startsWith('bootstrap-package / '));
+  if (plan.bootstrap_package) {
+    for (const name of [BOOTSTRAP_BUILD_JOB, BOOTSTRAP_INSTALL_JOB]) {
+      assert.equal(own.filter(job => job.name === name).length, 1, `Missing or duplicate Bootstrap package job: ${name}`);
+      assert.ok(success(own.find(job => job.name === name)), 'Selected Bootstrap package proof did not succeed');
+    }
+    assert.ok(own.every(job => success(job) || job.conclusion === 'skipped'), 'Unexpected Bootstrap package job result');
+  } else {
+    assert.equal(own.length, 1, 'Missing or duplicate Bootstrap package job');
+    assert.equal(own[0].name, 'bootstrap-package');
+    assert.equal(own[0].conclusion, 'skipped');
+  }
+}
+
 function assertFullModelJob(plan, jobs) {
   const model = jobs.filter(job => job.name === 'full-model-oci' || job.name.startsWith('full-model-oci / '));
   assert.equal(model.length, 1, 'Missing or duplicate Full-model job');
@@ -353,6 +371,7 @@ async function readSourceEvidence({ candidate, proof, request, readArtifact, all
   if (queue) assertQueuePlan(plan, candidate);
   else assertCandidatePlan(plan, candidate, { allowAffected });
   assertFullModelJob(plan, jobs);
+  assertBootstrapPackageJob(plan, jobs);
   const evidence = selectLatestEvidenceArtifacts(plan, artifacts, jobs, identity);
   const selected = selectedArtifacts(inventory, evidence.map(item => item.id), identity, 'evidence');
   // Only digest-verified JSON is read. Never restore or execute code from a PR artifact.

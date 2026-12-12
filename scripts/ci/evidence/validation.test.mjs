@@ -31,7 +31,7 @@ test('supplemental Full-model OCI results stay outside authenticated artifact ce
   assert.throws(() => assertPlanEvidence(plan, [...jobs,
     { name: 'full-model-oci', head_sha: sha, status: 'completed', conclusion: 'success' },
     { name: 'full-model-oci', head_sha: sha, status: 'completed', conclusion: 'success' },
-  ], reports), /Duplicate supplemental Full-model OCI job/);
+  ], reports), /Duplicate supplemental reusable-workflow job/);
 });
 test('[TEST-QUAL-002-001] missing, stale, failed, skipped and duplicate evidence cannot certify selected work', () => {
   for (const mutate of [

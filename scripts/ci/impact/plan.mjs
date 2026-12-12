@@ -107,6 +107,36 @@ function isHttpContractRouteSource(file) {
   return HTTP_CONTRACT_ROUTE_SOURCE_PATHS.has(file) || HTTP_CONTRACT_ROUTE_SOURCE_DIRECTORIES.some(directory => file.startsWith(directory));
 }
 
+/**
+ * Bootstrap CLI（.deb）の入力閉包。Bootstrap配布の検証（bootstrap-package.yml）を選ぶ唯一の定義であり、
+ * 製品の再認定（build/oci/browser）は選ばない。workflow側にpaths定義は持たない。
+ */
+export const BOOTSTRAP_PACKAGE_PATHS = Object.freeze([
+  'scripts/deployment/**',
+  'deploy/**',
+  'packages/persistence-postgres/schema/**',
+  'packages/api/src/auth-schema.ts',
+  'packages/api/package.json',
+  'packages/http-contract/src/main.tsp',
+  'app/package.json',
+  'edge/frontend/package.json',
+  'edge/frontend/pnpm-lock.yaml',
+  'edge/frontend/wrangler.jsonc',
+  'scripts/release/frontend/**',
+  'scripts/ci/evidence/terminal-prompts.mjs',
+  'scripts/shared/python-env.sh',
+  '.node-version',
+  'package.json',
+  'pnpm-lock.yaml',
+  'pnpm-workspace.yaml',
+  '.github/workflows/bootstrap-package.yml',
+]);
+
+/** @param {string} file */
+export function matchesBootstrapPackagePath(file) {
+  return typeof file === 'string' && BOOTSTRAP_PACKAGE_PATHS.some(pattern => path.matchesGlob(file, pattern));
+}
+
 /** @param {string} file */
 export function matchesFullModelOciPath(file) {
   if (typeof file !== 'string') return false;
@@ -442,6 +472,9 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
   // An unavailable/invalid PR diff cannot prove that the real-model acceptance is irrelevant.
   let fullModelOci =
     event === 'pull_request' && (!Array.isArray(files) || files.some(file => !isChangedPath(file) || matchesFullModelOciPath(file)));
+  // Bootstrap配布の検証は、PRでその入力閉包（または不明な差分）に触れたときだけ選ぶ。製品のtaskは選ばない。
+  const bootstrapPackage =
+    event === 'pull_request' && (!Array.isArray(files) || files.some(file => !isChangedPath(file) || matchesBootstrapPackagePath(file)));
   const swiftLinux =
     !Array.isArray(files) ||
     files.some(
@@ -637,6 +670,7 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
     mode: full ? 'full' : 'affected',
     files: files ?? null,
     full_model_oci: fullModelOci,
+    bootstrap_package: bootstrapPackage,
     tasks,
     groups: Object.keys(VERIFICATION_GROUPS).filter(group => VERIFICATION_GROUPS[group].some(task => tasks.includes(task))),
     excluded: VERIFICATION_TASKS.filter(task => !tasks.includes(task)).map(task => ({
@@ -802,7 +836,7 @@ export function readVerificationFiles({ event, base, sha, cwd }) {
 
 // A changed shared workflow is normally a Swift execution input. Only a proven
 // unchanged Swift execution/admission recipe can narrow that obligation.
-const INDEPENDENT_VERIFY_JOBS = new Set(['biome', 'types', 'profile_core', 'profile_full', 'oci', 'full_model_oci', 'repowise_coverage']);
+const INDEPENDENT_VERIFY_JOBS = new Set(['biome', 'types', 'profile_core', 'profile_full', 'oci', 'full_model_oci', 'bootstrap_package', 'repowise_coverage']);
 
 export function readSwiftWorkflowUnchanged({ files, event, base, sha, cwd }) {
   if (
@@ -911,6 +945,7 @@ export function verificationPlanOutputs(plan) {
     browser_core: browserMatrix('core'),
     browser_full: browserMatrix('full'),
     full_model_oci: String(plan.full_model_oci),
+    bootstrap_package: String(plan.bootstrap_package),
   };
 }
 
@@ -973,6 +1008,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       process.env.GITHUB_STEP_SUMMARY,
       `Verification plan: **${plan.mode}**, ${plan.tasks.length}/${VERIFICATION_TASKS.length} validations in ${plan.groups.length} execution groups at ${sha}.\n\n` +
         `Full model OCI acceptance: **${plan.full_model_oci ? 'SELECTED' : 'NOT_SELECTED'}**.\n\n` +
+        `Bootstrap package verification: **${plan.bootstrap_package ? 'SELECTED' : 'NOT_SELECTED'}**.\n\n` +
         plan.excluded.map(item => `- NOT_SELECTED: ${item.task}: ${item.reason}\n`).join(''),
     );
   console.log(JSON.stringify(plan));

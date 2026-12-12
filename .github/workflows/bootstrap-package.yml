@@ -3,35 +3,7 @@ name: Codexia Bootstrap Package
 # Artifact（隔離検証VM用。本番認定ではない）として残す。正式公開はmainの手動実行だけで、Build一回→同一artifactの連続検証→
 # その同一バイト列のAttestation→GitHub Releases公開とし、公開時に再ビルドしない。
 on:
-  pull_request:
-    paths:
-      - scripts/deployment/**
-      - deploy/ansible/**
-      - deploy/backup/**
-      - deploy/postgres/**
-      - deploy/cloudflare/**
-      - deploy/opentofu/**
-      - deploy/quadlet/**
-      - deploy/systemd/**
-      - deploy/product-contract.json
-      - deploy/update-compatibility.json
-      - deploy/release-impact-paths.json
-      - packages/persistence-postgres/schema/**
-      - packages/api/src/auth-schema.ts
-      - packages/api/package.json
-      - packages/http-contract/src/main.tsp
-      - app/package.json
-      - edge/frontend/package.json
-      - edge/frontend/pnpm-lock.yaml
-      - edge/frontend/wrangler.jsonc
-      - scripts/release/frontend/**
-      - scripts/ci/evidence/terminal-prompts.mjs
-      - scripts/shared/python-env.sh
-      - .node-version
-      - package.json
-      - pnpm-lock.yaml
-      - pnpm-workspace.yaml
-      - .github/workflows/bootstrap-package.yml
+  workflow_call:
   workflow_dispatch:
     inputs:
       release_version:
@@ -42,7 +14,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: bootstrap-package-${{ github.ref }}
+  group: bootstrap-package-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: false
 jobs:
   build:
