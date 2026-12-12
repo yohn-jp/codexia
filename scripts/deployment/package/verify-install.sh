@@ -32,9 +32,15 @@ pinned="$(python3 -c "import json;print(json.load(open(\"/usr/lib/codexia-bootst
 # 稼働中の配備がhost.lockを保持している間は、更新が何も変えずに停止する。
 uid="$(id -u codexia)"
 lock="$(getent passwd codexia | cut -d: -f6)/.local/state/codexia-deploy/host.lock"
-setpriv --reuid="$uid" --regid="$uid" --init-groups flock --exclusive "$lock" sleep 60 &
+as_service() { setpriv --reuid="$uid" --regid="$uid" --init-groups "$@"; }
+as_service flock --exclusive "$lock" sleep 60 2>/logs/holder.log &
 holder=$!
-until ! setpriv --reuid="$uid" --regid="$uid" --init-groups flock --nonblock "$lock" true 2>/dev/null; do sleep 0.2; done
+for _ in $(seq 100); do
+  code=0; as_service flock --nonblock -E 75 "$lock" true 2>>/logs/holder.log || code=$?
+  [[ "$code" == 75 ]] && break
+  sleep 0.2
+done
+[[ "$code" == 75 ]] || { echo "host.lockを保持できなかった（code=$code）" >&2; cat /logs/holder.log >&2; ls -la "$lock" >&2; exit 1; }
 before="$(dpkg-query -W -f="\${Version}" codexia-bootstrap)"
 ! install_entry >/logs/locked.log 2>&1
 grep -q "host.lock" /logs/locked.log
