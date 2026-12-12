@@ -270,7 +270,6 @@ def main():
     if os.getuid() != 0 or os.environ.get("SUDO_USER") in (None, "", "root", "codexia"):
         raise RuntimeError("独立した運用者から sudo で起動する")
     service = service_identity()
-    require_timed_sudoers()
     fd = os.open(LOCK, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
     try:
         info = os.fstat(fd)
@@ -278,7 +277,8 @@ def main():
             raise RuntimeError("sudo lease lock が不正")
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         lease = Lease()
-        lease.prepare()
+        lease.prepare()  # reclaiming a verified expired fragment never needs NOTAFTER support, so it precedes the grant check
+        require_timed_sudoers()
         return supervise(sys.argv[1:], lease, service=service)
     finally:
         os.close(fd)
