@@ -43,7 +43,7 @@ jobs:
           node-version-file: .node-version
       - name: Install frozen dependencies of the package and the Frontend edge
         run: |
-          corepack pnpm --filter @codexia/bootstrap --fail-if-no-match install --frozen-lockfile --ignore-scripts
+          corepack pnpm --filter @codexia/bootstrap --filter @codexia/ci-evidence --fail-if-no-match install --frozen-lockfile --ignore-scripts
           corepack pnpm --dir edge/frontend install --frozen-lockfile --ignore-scripts
       - name: Build the package once
         id: build
