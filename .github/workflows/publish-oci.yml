@@ -47,6 +47,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+          fetch-depth: 0 # tag release promotion needs real merge ancestry / byte-identical tree
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: '24.22.3'
@@ -66,11 +67,18 @@ jobs:
           fi
           echo "name=ghcr.io/${GITHUB_REPOSITORY,,}/$PROFILE" >> "$GITHUB_OUTPUT"
           echo "tag=$REF_NAME" >> "$GITHUB_OUTPUT"
+      - name: Reuse complete, exact-main-certified Full OCI image if available
+        id: promotion
+        if: matrix.profile == 'full'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/oci/resolve-promotion.mjs
       - name: Build and verify the exact release image against PostgreSQL
         env:
           OCI_ENGINE: podman
           CODEXIA_PROFILE: ${{ matrix.profile }}
           CODEXIA_OCI_IMAGE: codexia-ci:${{ matrix.profile }}
+          CODEXIA_OCI_RELEASE_REUSED: ${{ steps.promotion.outputs.promoted == 'true' && 'true' || 'false' }}
         run: |
           bash scripts/verification/runtime/oci.sh
           test "$(podman image inspect --format '{{.Os}}/{{.Architecture}}' "$CODEXIA_OCI_IMAGE")" = linux/amd64

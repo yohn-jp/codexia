@@ -21,6 +21,9 @@ import { assertLoadedOciImage, OCI_IMAGE_ARTIFACT, OCI_IMAGE_TAG, verifyOciImage
 const MAX_ARCHIVE = 1024 * 1024 * 1024;
 const shaPattern = /^[a-f0-9]{40}$/u;
 const tagImage = 'codexia-ci:full';
+class SelectedOciArtifactError extends Error {
+  constructor(cause) { super('Selected OCI image artifact failed integrity/admission', { cause }); }
+}
 
 function git(...args) {
   return execFileSync('git', args, { encoding: 'utf8', timeout: 60_000 }).trim();
@@ -84,6 +87,7 @@ async function resolve({ env = process.env, fetchImpl = fetch } = {}) {
   });
   // No fallback after a verified producer has been selected: altered archives
   // or source mismatches must never become a successful publication.
+  try {
   const bytes = await downloadArtifact(selected, repository, env.GH_TOKEN, fetchImpl, {
     maxArchive: MAX_ARCHIVE, downloadTimeoutMs: 180_000,
   });
@@ -115,19 +119,19 @@ async function resolve({ env = process.env, fetchImpl = fetch } = {}) {
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }
+  } catch (error) {
+    throw new SelectedOciArtifactError(error);
+  }
 }
 
 async function main() {
   assert.ok(process.env.GITHUB_OUTPUT, 'GitHub step output path required');
   let selected = false;
   try {
-    // Distinguish no eligible original proof (safe build fallback) from a
-    // selected artifact with failed integrity (fail closed).
     selected = await resolve();
   } catch (error) {
     const reason = String(error instanceof Error ? error.message : error).replace(/[\r\n]/gu, ' ').slice(0, 300);
-    if (/archive|artifact.*(digest|checksum|source|tree|unexpected|mismatch)|Loaded OCI|image ID mismatch/iu.test(reason))
-      throw error;
+    if (error instanceof SelectedOciArtifactError) throw error;
     console.log('No promotable exact-tree Full OCI image: ' + reason + '. Building tagged source normally.');
     await appendFile(process.env.GITHUB_OUTPUT, 'promoted=false\n');
   }

@@ -51,7 +51,13 @@ trap 'status=$?; printf "OCI verification failed at line %s (exit %s)\\n" "$LINE
 secret_directory="$(mktemp -d "${TMPDIR:-/tmp}/codexia-oci-secrets.XXXXXX")"
 umask 077
 
-if [[ -n "${CODEXIA_OCI_PREBUILT_DIR:-}" ]]; then
+if [[ "${CODEXIA_OCI_RELEASE_REUSED:-}" == true ]]; then
+  [[ "$profile" == full && "$image" == 'codexia-ci:full' ]] || {
+    echo 'Only an independently selected Full release image may skip a tag build.' >&2; exit 2;
+  }
+  [[ "$(podman image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" == linux/amd64 ]] || exit 2
+  echo 'Using same-tree, previously tested OCI Full image for release-time smoke.'
+elif [[ -n "${CODEXIA_OCI_PREBUILT_DIR:-}" ]]; then
   [[ "$profile" == full && "$image" == 'codexia-verification:full' ]] || {
     echo 'Only the certified combined Full image can bypass the duplicate build.' >&2; exit 2;
   }
