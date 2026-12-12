@@ -351,7 +351,7 @@ case "$operation" in
     ;;
   container)
     [[ "${1:-}" == exists && "$#" == 2 ]] || exit 2
-    "${CODEXIA_FIXTURE_PODMAN:?}" inspect --type container "$(map_container "$2")" >/dev/null 2>&1
+    "${CODEXIA_FIXTURE_PODMAN:?}" container exists "$(map_container "$2")"
     ;;
   volume)
     subcommand="${1:-}"
@@ -361,7 +361,7 @@ case "$operation" in
       create) "${CODEXIA_FIXTURE_PODMAN:?}" volume create "$@";;
       exists)
         [[ "$#" == 1 ]] || exit 2
-        "${CODEXIA_FIXTURE_PODMAN:?}" volume inspect "$(map_volume "$1")" >/dev/null 2>&1
+        "${CODEXIA_FIXTURE_PODMAN:?}" volume exists "$(map_volume "$1")"
         ;;
       inspect)
         format=''
