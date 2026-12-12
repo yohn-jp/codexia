@@ -10,7 +10,7 @@ mkdir -p "$logs"
 exec docker run --rm -v "$debs:/pkg:ro" -v "$here:/installer:ro" -v "$logs:/logs" -e MODE="$mode" "$image" bash -euo pipefail -c '
 export DEBIAN_FRONTEND=noninteractive SUDO_USER=ops
 apt-get update -qq >/dev/null
-useradd --create-home ops
+useradd --uid 2000 --create-home ops
 install_entry() { bash /installer/install.sh --repository example/codexia --isolated-vm-deb /pkg/*.deb --no-start "$@"; }
 if [[ "$MODE" == expect-reject ]]; then
   ! install_entry --create-service-account >/logs/reject.log 2>&1
