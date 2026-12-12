@@ -10,7 +10,7 @@ import { StateUnknown, reconcileLifecycle, runPhases, selectPhases } from './pha
 import { changeInfrastructure, withPrivateDirectory } from './tofu.mjs';
 import { admitBootstrap, assertInitialFrontendReady, ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
-import { planFromObservations, publicFrontendEvidence } from '../preflight/observe.mjs';
+import { planFromObservations, publicFrontendEvidence, r4PublicationReady } from '../preflight/observe.mjs';
 import { assertDeploymentPlanApproval, assertDeploymentPlanBinding } from '../preflight/plan.mjs';
 
 const activationModes = Object.freeze({ activation: admitBackendActivation, adoption: admitBackendAdoption, recovery: admitBackendRecovery });
@@ -40,11 +40,23 @@ class ExternalChange extends Error {
   constructor() { super('The observed state differs from the last verified checkpoint: another operation changed it'); }
 }
 
-const retained = (observation, phase) => {
+const retained = ({ observation, host }, phase) => {
   const { state, binding } = observation;
+  const owned = PHASE_CHANGES[phase];
   const drop = (value, keys) => Object.fromEntries(Object.entries(value).filter(([key]) => !keys.includes(key)));
+  const retainedBinding = drop(binding, owned.binding);
+  // API transitions own the observed container slot and gate state. The plan and inter-phase checkpoint still bind
+  // the full topology; during this comparison, retain every other infrastructure fact, including the gate unit identity.
+  if (owned.state.includes('B')) {
+    const topology = host.topology ?? {};
+    retainedBinding.infrastructureSha256 = digestEvidence({ ...topology,
+      containers: drop(topology.containers ?? {}, ['codexia-api']),
+      containerHashes: drop(topology.containerHashes ?? {}, ['codexia-api']),
+      systemUnits: drop(topology.systemUnits ?? {}, ['gateState']),
+    });
+  }
   return JSON.stringify({ ...observation, observedAt: null, changeAxes: null, frontendAdmission: null,
-    state: drop(state, PHASE_CHANGES[phase].state), binding: drop(binding, PHASE_CHANGES[phase].binding) });
+    state: drop(state, owned.state), binding: retainedBinding });
 };
 
 /**
@@ -114,6 +126,9 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
         // R5 owner enrollment: the certified setup image and the certified product contract must match the live edge.
         assert.equal(fresh.host.database?.setupImage, admitted.certificate.image, 'Owner setup must use the certified installation image');
         ownerSetupFrontendBindings(candidateFrontend.identity, fresh.edge.origin);
+        if (route !== 'prepare-activation' && fresh.state.B === 'absent') {
+          assert.ok(r4PublicationReady(fresh.host, fresh.edge), 'Initial publication requires the verified closed gate and protected ingress');
+        }
         // Owner setup opens enrollment only behind the certified canonical Frontend that the earlier R5 operation published.
         if (route !== 'publish-frontend') assertInitialFrontendReady(fresh.edge, candidateFrontend.identity);
       }
@@ -124,6 +139,7 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
     }
     if (mode === 'activation') {
       assert.equal(fresh.host.database?.setupImage, admitted.certificate.image, 'First activation must use the certified owner setup image');
+      assert.equal(fresh.host.topology?.systemUnits?.gateState, 'closed', 'First activation requires the verified closed publication gate');
     }
     const evidence = activationModes[mode]({ deployment: approved, current: fresh.plan, host: fresh.host, flags, now: fresh.now });
     return { ...fresh, evidence: mode === 'activation' ? evidence : { ...evidence, authSchemaQuery: fresh.authSchemaQuery } };
@@ -148,6 +164,7 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
   };
   const phaseState = (phase, fresh) => {
     const { state, edge } = fresh;
+    const gate = fresh.host.topology?.systemUnits?.gateState;
     if (phase === 'host-config') {
       const verdicts = stageVerdicts(fresh);
       const wanted = admittedStages.map(stage => verdicts[stage]);
@@ -165,17 +182,22 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
       // setup-only API is the one running (the host's own observation of the grant and handoff, never a log line).
       const checkpoint = fresh.host.database?.ownerSetupCheckpoint;
       const issued = checkpoint?.encryptedHandoffPresent === true && checkpoint.pendingHandoff === false && /^[a-f0-9]{64}$/u.test(checkpoint.grantBindingSha256 ?? '');
-      return state.A === 'pending' && state.B === 'setup' && issued ? 'converged' : 'pending';
+      if (state.A === 'pending' && state.B === 'setup' && issued) return gate === 'open' ? 'converged' : 'unknown';
+      return 'pending';
     }
     if (phase === 'prepare-activation') {
       if (axisUnknown(state, ['A', 'B'])) return 'unknown';
       // Converged once the host itself observes the activation-ready owner marker with the setup-only writer closed.
-      return state.A === 'ready' && state.B === 'absent' ? 'converged' : 'pending';
+      if (state.A === 'ready' && state.B === 'absent') return gate === 'closed' ? 'converged' : 'unknown';
+      return 'pending';
     }
     if (phase === 'backend') {
       if (mode === 'activation' && state.A !== 'ready') return 'unknown';
       if (axisUnknown(state, ['B', 'T'])) return 'unknown';
-      return state.B === 'compatible' && fresh.host.backend?.writer?.image === admitted.certificate.image && state.T === 'none' ? 'converged' : 'pending';
+      if (state.B === 'compatible' && fresh.host.backend?.writer?.image === admitted.certificate.image && state.T === 'none') {
+        return gate === 'open' ? 'converged' : 'unknown';
+      }
+      return 'pending';
     }
     return 'pending';
   };
@@ -193,7 +215,7 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
   // After a change: the expected change is verified, and only then does the observation become the checkpoint.
   const settle = async (phase, before) => {
     const after = await observeState();
-    if (retained(before.observation, phase) !== retained(after.observation, phase)) throw new UnexpectedChange(phase);
+    if (retained(before, phase) !== retained(after, phase)) throw new UnexpectedChange(phase);
     // OpenTofu's own transaction already re-planned to no difference; the other phases have an observable condition.
     if (phase !== 'cloudflare' && phaseState(phase, after) !== 'converged') throw new StateUnknown(`${phase} did not reach its expected state`);
     checkpoint = JSON.stringify({ ...after.observation, observedAt: null });

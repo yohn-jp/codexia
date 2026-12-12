@@ -52,9 +52,12 @@ AUTH_SECRETS = ("codexia-auth-database-url", "codexia-auth-secret", "codexia-oau
 OPTIONAL_SECRET = "codexia-oidc-client-secret"
 LEGACY_TUNNEL_SECRET = "codexia-tunnel-token"
 LEGACY_TUNNEL_CONTAINER = "codexia-tunnel"
-SYSTEM_UNITS = {
+GATE_UNITS = {
     "codexia-api.socket": Path("/usr/local/lib/systemd/system/codexia-api.socket"),
     "codexia-api-gate.service": Path("/usr/local/lib/systemd/system/codexia-api-gate.service"),
+}
+SYSTEM_UNITS = {
+    **GATE_UNITS,
     "codexia-cloudflared.service": Path("/etc/systemd/system/codexia-cloudflared.service"),
 }
 
@@ -168,7 +171,8 @@ def system_unit_evidence(expected):
     except (OSError, subprocess.SubprocessError):
         ready = None
     connector_ready = connector_active and ready is not None and ready.returncode == 0 and ready.stdout.strip() == "200"
-    gate = publication_gate_state() if set(hashes) == set(SYSTEM_UNITS) and matches else "unknown"
+    # R4 verifies the closed gate before it can provision the separate management connector.
+    gate = publication_gate_state() if all(hashes.get(name) == expected[name] for name in GATE_UNITS) else "unknown"
     return {"unitHashes": hashes, "unitsMatch": matches and set(hashes) == set(SYSTEM_UNITS),
             "unitsDrift": drift,
             "gateState": gate, "connectorActive": connector_active, "connectorReady": connector_ready}
@@ -883,13 +887,13 @@ def observe():
         elif full:
             require(database.get("clusterId") == writer["database"]["clusterId"])
         base_unknown = facts["baseDrift"] or legacy_tunnel
-        gate_ready = system_evidence["unitsMatch"] and system_evidence["gateState"] in ("open", "closed")
+        connector_ready = bool(system_evidence["unitsMatch"] and system_evidence["connectorActive"] and system_evidence["connectorReady"])
+        gate_ready = system_evidence["gateState"] == "closed" or (connector_ready and system_evidence["gateState"] == "open")
         # Everything the host stage owns except the management connector, which the `connector` stage installs
         # only after the approved Cloudflare IaC produced its credential.
         core_ready = bool(facts["hostReady"] and gate_ready and all(networks.values()) and all(volumes.values())
                           and all(secrets.values()) and containers["codexia-db"] and facts["baseEvidence"]["database"]
                           and set(unit_hashes) == set(facts["quadlets"]))
-        connector_ready = bool(system_evidence["connectorActive"] and system_evidence["connectorReady"])
         h = "drift" if drift or system_evidence["unitsDrift"] else "unknown" if base_unknown else "ready" if core_ready and connector_ready else "partial"
         topology["hostReadyExceptConnector"] = core_ready and not drift and not system_evidence["unitsDrift"] and not base_unknown
         result = {**base, "H": h, "database": database, "backend": backend,

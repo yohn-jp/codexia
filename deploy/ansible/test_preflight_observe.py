@@ -4,8 +4,10 @@ import hashlib
 import importlib.util
 import json
 import os
+import stat
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -44,6 +46,33 @@ class AbsentHostIdentityTests(unittest.TestCase):
                     if str(path) == "/home/sophia/.local/state/codexia-deploy" else None):
             with self.assertRaises(ValueError):
                 observer.observe()
+
+
+class DeferredConnectorTests(unittest.TestCase):
+    def test_observe_canonical_gate_before_connector_is_installed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            units = {name: Path(folder) / name for name in observer.SYSTEM_UNITS}
+            expected = {name: hashlib.sha256(name.encode()).hexdigest() for name in units}
+            for name, path in units.items():
+                if name != "codexia-cloudflared.service":
+                    path.write_text(name)
+            installed = SimpleNamespace(st_uid=0, st_gid=0, st_mode=stat.S_IFREG | 0o644)
+            with patch.object(observer, "SYSTEM_UNITS", units), \
+                    patch.object(observer, "metadata", side_effect=lambda path: installed if path.exists() else None), \
+                    patch.object(observer.subprocess, "run", return_value=SimpleNamespace(returncode=1, stdout="")), \
+                    patch.object(observer, "publication_gate_state", return_value="closed") as gate:
+                evidence = observer.system_unit_evidence(expected)
+                self.assertEqual(evidence["gateState"], "closed")
+                self.assertFalse(evidence["unitsMatch"])
+                self.assertFalse(evidence["connectorReady"])
+                gate.assert_called_once_with()
+
+                units["codexia-api.socket"].write_text("drifted")
+                gate.reset_mock()
+                drift = observer.system_unit_evidence(expected)
+                self.assertTrue(drift["unitsDrift"])
+                self.assertEqual(drift["gateState"], "unknown")
+                gate.assert_not_called()
 
 
 class OwnerHandoffTests(unittest.TestCase):

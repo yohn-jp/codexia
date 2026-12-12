@@ -31,18 +31,29 @@ process.stdout.write('TASK [fixture: ' + stage + ']\\n');
 fs.appendFileSync(process.env.WORLD + '.calls', JSON.stringify({ stage, locked: fs.existsSync('/proc/self/fd/9'), vars }) + '\\n');
 const world = JSON.parse(fs.readFileSync(process.env.WORLD, 'utf8'));
 const schemaFingerprint = ${JSON.stringify(schemaFingerprint)};
+const apiRuntime = running => {
+  const topology = world.host.topology ??= {};
+  topology.containers = { ...topology.containers, 'codexia-api': running };
+  topology.containerHashes ??= {};
+  if (running) topology.containerHashes['codexia-api'] = 'e'.repeat(64);
+  else delete topology.containerHashes['codexia-api'];
+  topology.systemUnits = { ...topology.systemUnits, gateState: running ? 'open' : 'closed' };
+};
 if (stage === 'prepare-owner-activation.yml' && vars.codexia_owner_setup_operation === 'owner-setup' && !process.env.NO_HANDOFF) {
   world.host.database = { ...world.host.database, ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: 'a'.repeat(64), pendingHandoff: false, encryptedHandoffPresent: true } };
+  world.host.backend = { state: 'setup' };
+  apiRuntime(true);
 }
 if (stage === 'prepare-owner-activation.yml' && vars.codexia_owner_setup_operation === 'prepare-activation') {
   // The canonical operation closes the setup-only writer and fixes the owner subject; it never issues a grant.
   if (world.host.database.authState !== 'unprepared') process.exit(7);
   world.host.database = { ...world.host.database, authState: 'ready', settingsSha256: 'd'.repeat(64) }; world.host.backend = { state: 'absent' };
+  apiRuntime(false);
 }
 if (stage === 'connector') {
-  world.host = { ...world.host, H: 'ready' };
-  if (process.env.SETUP_IMAGE) { world.host.backend = { state: 'setup' }; world.host.topology = { ...world.host.topology, secretHashes: { 'codexia-auth-secret': 'a'.repeat(64) } };
-    world.edge = { ...world.edge, routesReady: true, publicProtocolEnabled: false }; }
+  world.host = { ...world.host, H: 'ready', topology: { ...world.host.topology, systemUnits: { gateState: 'closed' } } };
+  if (process.env.SETUP_IMAGE) world.host.topology.secretHashes = { 'codexia-auth-secret': 'a'.repeat(64) };
+  world.edge = { ...world.edge, routesReady: true, publicProtocolEnabled: false };
 }
 if (stage === 'bootstrap') {
   world.host = { ...world.host, H: 'partial', topology: { hostReadyExceptConnector: true, ...world.host.topology, secrets: { 'codexia-postgres-admin-password': true, 'codexia-postgres-app-password': true } },
@@ -55,6 +66,7 @@ if (stage === 'bootstrap') {
 if (stage === 'deploy') {
   const certificate = JSON.parse(fs.readFileSync(vars.codexia_deployment_certificate_file, 'utf8'));
   world.host.backend = { state: 'running', writer: { image: certificate.image, identity: certificate.identity, authMode: 'better-auth' } };
+  apiRuntime(true);
   world.edge.backend = { name: 'codexia', version: certificate.identity.version, profile: 'full', apiEpoch: 1, standaloneOAuth: true };
   fs.writeFileSync(process.env.STATE + '/deployed-release.json', JSON.stringify({ image: certificate.image }));
 }
@@ -85,12 +97,12 @@ export function scenario(kind) {
   const database = { state: 'initialized', clusterId: '123', schemaFingerprint, authState: 'ready', authSchemaSha256: schema, ownerBindingSha256: digest('d') };
   const old = { ...frontendIdentity, version: '0.1.1' };
   const worlds = {
-    r8: { host: { H: 'ready', database, backend: { state: 'running', writer: { image: installedImage, identity: oldIdentity, authMode: 'better-auth' } } },
+    r8: { host: { H: 'ready', database, backend: { state: 'running', writer: { image: installedImage, identity: oldIdentity, authMode: 'better-auth' } }, topology: { systemUnits: { gateState: 'open' } } },
       edge: { deployment: { versionId: 'v1' }, frontendState: 'running', frontend: old, backend: { name: 'codexia', version: '0.1.1', profile: 'full', apiEpoch: 1, standaloneOAuth: true } } },
     r5: { host: { H: 'ready', database: { ...database, authState: 'pending', setupImage: certificate.image, databaseOid: '456',
       bootstrapIntent: { clusterId: '123', databaseOid: '456', image: certificate.image },
       ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: null, pendingHandoff: false, encryptedHandoffPresent: false } },
-    backend: { state: 'setup' }, topology: { secretHashes: { 'codexia-auth-secret': h('1') } } },
+    backend: { state: 'setup' }, topology: { secretHashes: { 'codexia-auth-secret': h('1') }, systemUnits: { gateState: 'open' } } },
       edge: { deployment: null, frontendState: 'absent', frontend: null, backend: null, routesReady: true, publicProtocolEnabled: false } },
     r4: { host: { H: 'absent', database: { state: 'absent', authState: 'absent' }, backend: { state: 'absent' }, topology: {} },
       edge: { deployment: null, frontendState: 'absent', frontend: null, backend: null } },

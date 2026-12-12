@@ -124,6 +124,24 @@ describe('Release resolution', () => {
   });
 });
 
+test('first-stage APT only installs missing packages, including CA certificates', () => {
+  const result = bash(`
+    dpkg-query() {
+      case "$*" in *ca-certificates) return 1 ;; esac
+      printf 'install ok installed'
+    }
+    apt-get() { printf 'apt %s\\n' "$*"; }
+    ensure_download_packages
+    dpkg-query() { printf 'install ok installed'; }
+    ensure_download_packages
+  `);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.stdout.split('\n').filter(line => line.startsWith('apt ')), [
+    'apt update -qq',
+    'apt install -y -qq --no-install-recommends ca-certificates',
+  ]);
+});
+
 describe('the README one-liner', () => {
   test('a download failure ends non-zero even when the caller shell has no pipefail', () => {
     const readme = fs.readFileSync(path.join(here, 'README.md'), 'utf8');

@@ -30,7 +30,7 @@ export function validAxes(state) {
 
 // Ordered lifecycle decision table. Admission evidence and change details are
 // checked separately; no R0 result confers permission to mutate.
-export function selectRoute(state, intent, frontendAdmission, bootstrapResume = false, restored = false) {
+export function selectRoute(state, intent, frontendAdmission, bootstrapResume = false, restored = false, infrastructurePending = false) {
   requireCondition(validAxes(state) && intents.includes(intent) &&
     ['allowed', 'denied', 'not-applicable', 'unknown'].includes(frontendAdmission),
   'Invalid normalized deployment observation');
@@ -60,8 +60,11 @@ export function selectRoute(state, intent, frontendAdmission, bootstrapResume = 
   if (['compatible', 'incompatible'].includes(B) && ['absent', 'pending', 'unprepared'].includes(A)) return 'R0';
   if (D === 'incompatible' || ['legacy', 'incompatible'].includes(A) || B === 'incompatible') return 'R0';
   if (H === 'drift' || A === 'recovery' || B === 'fault' || F === 'fault') return 'R3';
-  if (bootstrapResume && intent === 'install' && H === 'ready' && D === 'compatible' &&
+  if (bootstrapResume && intent === 'install' && ['ready', 'partial'].includes(H) && D === 'compatible' &&
       A === 'absent' && B === 'absent') return 'R4';
+  // Preflight verified the initial base and found remaining protected-publication work.
+  if (infrastructurePending && intent === 'install' && H === 'ready' && D === 'compatible' &&
+      A === 'pending' && B === 'absent' && F === 'absent') return 'R4';
   if (['absent', 'partial'].includes(H) || ['absent', 'pristine'].includes(D) || A === 'absent') {
     if (!['install', 'adopt'].includes(intent)) return 'R0';
     if (intent === 'adopt' && ['absent', 'pristine'].includes(D)) return 'R0';

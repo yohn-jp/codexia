@@ -196,9 +196,14 @@ function deriveFrontend(edge, target, ctx) {
   return 'unknown';
 }
 
+// The local R4 connector completion and the next preflight must use the same publication evidence.
+export const r4PublicationReady = (host, edge) => host?.H === 'ready' &&
+  host.topology?.systemUnits?.gateState === 'closed' && host.backend?.state === 'absent' &&
+  edge?.routesReady === true && edge.publicProtocolEnabled === false && edge.backend === null;
+
 // Continuations that must be proven against the live database and recovery record:
 // a protected restoration and an interrupted fresh installation. Neither is inferred from state alone.
-function deriveContinuations(host, intent, window, target, candidateFrontend, ctx) {
+function deriveContinuations(host, edge, intent, window, target, candidateFrontend, ctx) {
   const { state, blockers } = ctx;
   const database = host?.database;
   const recovery = host?.recovery;
@@ -224,8 +229,26 @@ function deriveContinuations(host, intent, window, target, candidateFrontend, ct
       host.backend.writer.identity.migrationFingerprint !== host.database.schemaFingerprint) {
     blockers.push('writer-ledger-identity-mismatch');
   }
+  // A connector may be healthy locally while its protected route is still unconverged.
+  // Only the certified, pre-grant installation may return to the remaining R4 work.
+  if (intent === 'install' && state.H === 'ready' && state.D === 'compatible' &&
+      state.A === 'pending' && state.B === 'absent' && state.T === 'none' &&
+      database?.setupImage === target.image && host.topology?.hostReadyExceptConnector === true &&
+      !r4PublicationReady(host, edge)) {
+    const checkpoint = database.ownerSetupCheckpoint;
+    if (state.F === 'absent' && host.topology.systemUnits?.gateState === 'closed' &&
+        edge?.backend === null && edge.publicProtocolEnabled !== true &&
+        checkpoint?.grantBindingSha256 === null && checkpoint.pendingHandoff === false &&
+        checkpoint.encryptedHandoffPresent === false) {
+      ctx.changeAxes.push('infrastructure');
+    } else {
+      blockers.push('unverified-bootstrap-publication');
+    }
+  }
   const emptyAuthResume = database?.emptyAuthSchema === true;
-  const bootstrapResume = intent === 'install' && state.H === 'ready' && state.D === 'compatible' &&
+  // The R4 base and Auth stages precede connector installation on a fresh VM.
+  const hostReady = state.H === 'ready' || (state.H === 'partial' && host.topology?.hostReadyExceptConnector === true);
+  const bootstrapResume = intent === 'install' && hostReady && state.D === 'compatible' &&
     state.A === 'absent' && state.B === 'absent' && state.T === 'none' && matchesFreshInstallation &&
     (emptyAuthResume || database.emptyAuthSchema === undefined);
   return {
@@ -299,7 +322,7 @@ export function planFromObservations({ host, edge, hostPinSha256, candidateBacke
   const times = [host, edge].filter(value => value != null)
     .map(value => assertFreshObservationTime(value.observedAt, { now }));
   const observedAt = times.length ? new Date(Math.min(...times)).toISOString() : now.toISOString();
-  const continuation = deriveContinuations(host, intent, window, targetIdentity, candidateFrontend, ctx);
+  const continuation = deriveContinuations(host, edge, intent, window, targetIdentity, candidateFrontend, ctx);
   const { restored, ...continuationFields } = continuation;
   const observation = {
     state, observedAt, frontendAdmission, changeAxes: [...new Set(changeAxes)], ...continuationFields,

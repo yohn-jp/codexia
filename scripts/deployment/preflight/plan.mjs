@@ -98,11 +98,11 @@ export function createDeploymentPlan({ observation, target, intent, window = nul
   if (window !== null) validateWindow(window);
   const restored = intent === 'restore' && observation.recoveryOperationId !== undefined;
   const candidateRoute = selectRoute(observation.state, intent, observation.frontendAdmission,
-    observation.bootstrapResume !== undefined, restored);
+    observation.bootstrapResume !== undefined, restored, observation.changeAxes.includes('infrastructure'));
   const { binding, state } = observation;
   const knownBlockers = ['unverified-installed-backend-publication', 'stale-backend-candidate',
     'stale-or-conflicting-frontend-candidate', 'writer-ledger-identity-mismatch', 'recovery-plan-required', 'held-schema-change-mismatch',
-    'unverified-fresh-installation'];
+    'unverified-fresh-installation', 'unverified-bootstrap-publication'];
   requireCondition(Array.isArray(evidenceBlockers) && evidenceBlockers.every(reason => knownBlockers.includes(reason)) &&
     new Set(evidenceBlockers).size === evidenceBlockers.length, 'Invalid external evidence blockers');
   const blockers = [...evidenceBlockers].sort();
