@@ -1,4 +1,4 @@
-import type { HttpContributionDescriptor } from '@codexia/contracts';
+import { type HttpContributionDescriptor, isModuleIdentifier, MODULE_EFFECTS } from '@codexia/contracts';
 
 const HTTP_METHODS: readonly string[] = ['GET', 'HEAD', 'POST', 'DELETE'];
 
@@ -7,8 +7,7 @@ export function isValidHttpContributionDescriptor(value: unknown): value is Http
   if (!value || typeof value !== 'object') return false;
   const { id, path, methods, access, effect } = value as Partial<Record<keyof HttpContributionDescriptor, unknown>>;
   return (
-    typeof id === 'string' &&
-    /^[A-Za-z0-9._:-]{1,128}$/u.test(id) &&
+    isModuleIdentifier(id) &&
     typeof path === 'string' &&
     path.length > 0 &&
     path.length <= 512 &&
@@ -20,7 +19,7 @@ export function isValidHttpContributionDescriptor(value: unknown): value is Http
     methods.every(method => HTTP_METHODS.includes(method)) &&
     new Set(methods).size === methods.length &&
     (access === 'owner' || access === 'public') &&
-    (effect === 'read' || effect === 'compute' || effect === 'propose') &&
+    (MODULE_EFFECTS as readonly unknown[]).includes(effect) &&
     (access !== 'public' || effect === 'read') &&
     (effect !== 'compute' || !methods.some(method => method === 'GET' || method === 'HEAD'))
   );
