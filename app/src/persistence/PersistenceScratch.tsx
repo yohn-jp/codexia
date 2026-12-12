@@ -37,6 +37,8 @@ interface ProtectedScratch {
   imageIds: Set<string>;
   pendingNoteId?: string;
 }
+const SCRATCH_RECOVERY_UNVERIFIED = 'スクラッチの回復記録を確認できませんでした。元の記録は保持しています。';
+
 const empty = (): Scratch => ({ text: '', images: [], generation: 0, contentGeneration: 0 });
 
 export interface ScratchGuard {
@@ -71,11 +73,10 @@ function scratchMetadata(value: Scratch): string {
 function restoreScratch(snapshot: ScratchSnapshot | null): { draft: Scratch; protected: ProtectedScratch } {
   if (!snapshot) return { draft: empty(), protected: { revision: '', generation: 0, imageIds: new Set() } };
   const parsed: unknown = JSON.parse(snapshot.text);
-  if (!parsed || typeof parsed !== 'object') throw new Error('スクラッチの回復記録を確認できませんでした。元の記録は保持しています。');
+  if (!parsed || typeof parsed !== 'object') throw new Error(SCRATCH_RECOVERY_UNVERIFIED);
   const candidate = parsed as Record<string, unknown>;
   const payloadById = new Map(snapshot.payloads.map(payload => [`${payload.kind}\0${payload.id}`, payload.value]));
-  if (payloadById.size !== snapshot.payloads.length)
-    throw new Error('スクラッチの回復記録を確認できませんでした。元の記録は保持しています。');
+  if (payloadById.size !== snapshot.payloads.length) throw new Error(SCRATCH_RECOVERY_UNVERIFIED);
 
   if (candidate.format === 'codexia-scratch/v2') {
     if (
@@ -86,7 +87,7 @@ function restoreScratch(snapshot: ScratchSnapshot | null): { draft: Scratch; pro
       !Number.isSafeInteger(candidate.contentGeneration) ||
       (candidate.contentGeneration as number) < 0
     ) {
-      throw new Error('スクラッチの回復記録を確認できませんでした。元の記録は保持しています。');
+      throw new Error(SCRATCH_RECOVERY_UNVERIFIED);
     }
     const imageIds = new Set<string>();
     const images: ScratchImage[] = [];
@@ -101,7 +102,7 @@ function restoreScratch(snapshot: ScratchSnapshot | null): { draft: Scratch; pro
         typeof item.name !== 'string' ||
         imageIds.has(item.id)
       ) {
-        throw new Error('スクラッチの回復記録を確認できませんでした。元の記録は保持しています。');
+        throw new Error(SCRATCH_RECOVERY_UNVERIFIED);
       }
       const data = payloadById.get(`image\0${item.id}`);
       if (typeof data !== 'string' || !data.startsWith('data:image/')) {
@@ -126,7 +127,7 @@ function restoreScratch(snapshot: ScratchSnapshot | null): { draft: Scratch; pro
         !('contentGeneration' in pending) ||
         !Number.isSafeInteger(pending.contentGeneration)
       ) {
-        throw new Error('スクラッチの回復記録を確認できませんでした。元の記録は保持しています。');
+        throw new Error(SCRATCH_RECOVERY_UNVERIFIED);
       }
       const markdown = payloadById.get(`pending-note\0${pending.idempotencyKey}`);
       if (typeof markdown !== 'string')
@@ -173,7 +174,7 @@ function restoreScratch(snapshot: ScratchSnapshot | null): { draft: Scratch; pro
     !Number.isSafeInteger(legacy.generation) ||
     (legacy.generation as number) < 0
   ) {
-    throw new Error('スクラッチの回復記録を確認できませんでした。元の記録は保持しています。');
+    throw new Error(SCRATCH_RECOVERY_UNVERIFIED);
   }
   const images = (legacy.images as Array<{ name: string; data: string }>).map(item => ({ ...item, id: crypto.randomUUID() }));
   const generation = legacy.generation as number;
@@ -188,7 +189,7 @@ function restoreScratch(snapshot: ScratchSnapshot | null): { draft: Scratch; pro
       !pending.orderKey ||
       typeof pending.markdown !== 'string'
     ) {
-      throw new Error('スクラッチの回復記録を確認できませんでした。元の記録は保持しています。');
+      throw new Error(SCRATCH_RECOVERY_UNVERIFIED);
     }
     draft.pendingNoteRequest = {
       idempotencyKey: pending.idempotencyKey,

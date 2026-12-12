@@ -6,6 +6,7 @@ on:
     paths:
       - scripts/shared/python-env.sh
       - scripts/shared/podman.sh
+      - deploy/quadlet/codexia-db.container
       - .dockerignore
       - .github/workflows/full-model-oci-acceptance.yml
       - Dockerfile

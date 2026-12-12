@@ -37,9 +37,8 @@ function routeFor(pathname: string): ConsoleRoute {
 
 function routeTitle(route: ConsoleRoute): string {
   if (route === 'home') return '管理コンソール';
-  if (route === 'security') return 'セキュリティ';
-  if (route === 'identity') return '連携ID';
-  if (route === 'backups') return 'バックアップ';
+  const section = SECTIONS.find(candidate => candidate.path === `/console/${route}`);
+  if (section) return section.title;
   if (route === 'setup') return '初回所有者登録';
   return 'ページが見つかりません';
 }

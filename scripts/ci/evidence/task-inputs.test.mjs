@@ -75,6 +75,11 @@ async function fixture(t) {
             : file + '\n';
     await writeFile(target, content);
   }
+  await mkdir(path.join(root, 'deploy/quadlet'), { recursive: true });
+  await cp(
+    new URL('../../../deploy/quadlet/codexia-db.container', import.meta.url),
+    path.join(root, 'deploy/quadlet/codexia-db.container'),
+  );
   await git(root, 'add', '.');
   await git(root, 'commit', '-qm', 'fixture');
   return root;
@@ -129,7 +134,7 @@ test('task input closure binds source, test, dependency, environment, toolchain,
   assert.notEqual(changedRecipe.producers, original.producers);
 });
 
-test('a historical task closure uses the package manager from its requested Git tree', async t => {
+test('a historical task closure uses package manager and PostgreSQL pins from its requested Git tree', async t => {
   const root = await fixture(t);
   const input = { root, sha: await git(root, 'rev-parse', 'HEAD'), task: 'unit-core', runtime };
   const historical = captureTaskInputClosure(input);
@@ -139,6 +144,14 @@ test('a historical task closure uses the package manager from its requested Git 
   assert.deepEqual(captureTaskInputClosure(input), historical);
   const current = captureTaskInputClosure({ ...input, sha: await git(root, 'rev-parse', 'HEAD') });
   assert.notEqual(current.toolchain, historical.toolchain);
+  const quadlet = path.join(root, 'deploy/quadlet/codexia-db.container');
+  const original = await readFile(quadlet, 'utf8');
+  await writeFile(quadlet, original.replace(/^Image=.*$/mu, 'Image=docker.io/library/postgres:17-bookworm@sha256:' + '1'.repeat(64)));
+  await git(root, 'add', 'deploy/quadlet/codexia-db.container');
+  await git(root, 'commit', '-qm', 'new PostgreSQL pin');
+  assert.deepEqual(captureTaskInputClosure(input), historical);
+  const updated = captureTaskInputClosure({ ...input, sha: await git(root, 'rev-parse', 'HEAD') });
+  assert.notEqual(updated.producers, current.producers);
 });
 
 test('a deployment document checked by root tests is included in the task source closure', async t => {
