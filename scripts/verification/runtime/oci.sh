@@ -6,8 +6,8 @@ if [[ "${OCI_ENGINE:-podman}" != podman ]]; then
   echo 'Product OCI verification requires rootless Podman.' >&2
   exit 2
 fi
-command -v "$engine" >/dev/null 2>&1 || { echo 'Podman is required.' >&2; exit 2; }
-[[ "$("$engine" info --format '{{.Host.Security.Rootless}}')" == true ]] || { echo 'Rootless Podman is required.' >&2; exit 2; }
+source "$(dirname "$0")/../../shared/podman.sh"
+codexia_podman_require_local_rootless
 command -v curl >/dev/null 2>&1 || {
   echo "curl is required for the HTTP startup check." >&2
   exit 2
@@ -64,7 +64,7 @@ umask 077
 printf '%s' "$database_password" > "$secret_directory/postgres-password"
 chmod 0444 "$secret_directory/postgres-password"
 
-"$engine" build --format docker --pull --build-arg "PROFILE=$profile" --tag "$image" .
+codexia_podman_build_amd64 --pull --build-arg "PROFILE=$profile" --tag "$image" .
 "$engine" network create "$verification_network" >/dev/null
 "$engine" run --detach --name "$database_container" --network "$verification_network" \
   --env POSTGRES_USER=codexia --env POSTGRES_DB=codexia_verify --env POSTGRES_PASSWORD_FILE=/run/secrets/postgres-password \

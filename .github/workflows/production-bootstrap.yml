@@ -27,6 +27,8 @@ on:
       - scripts/shared/python-env.sh
       - .github/workflows/production-bootstrap.yml
       - .github/actions/reviewed-preflight/**
+      - scripts/shared/podman.sh
+      - .github/actions/product-podman/action.yml
       - deploy/product-contract.json
       - deploy/ansible/*managed*secret*
       - deploy/ansible/test_preflight_observe.py
@@ -236,11 +238,11 @@ jobs:
         run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Log in to GHCR with rootless Podman
         if: inputs.mode != 'preflight'
+        uses: ./.github/actions/product-podman
+        with:
+          registry-login: 'true'
         env:
           GHCR_TOKEN: ${{ github.token }}
-        run: |
-          test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
-          printf '%s' "$GHCR_TOKEN" | podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       - name: Verify candidate pair, Full OCI identity and current main before opening SSH
         if: inputs.mode != 'preflight'
         env:

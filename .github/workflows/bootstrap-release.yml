@@ -51,11 +51,11 @@ jobs:
         with:
           node-version: '24.22.3'
       - name: Log in to GHCR with rootless Podman
+        uses: ./.github/actions/product-podman
+        with:
+          registry-login: 'true'
         env:
           GHCR_TOKEN: ${{ github.token }}
-        run: |
-          test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
-          printf '%s' "$GHCR_TOKEN" | podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       - name: Install frozen CI evidence dependencies
         run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Select the certified component sources of this main and find their certified producers

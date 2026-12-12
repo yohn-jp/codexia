@@ -52,10 +52,6 @@ jobs:
           node-version: '24.22.3'
       - name: Install frozen CI evidence dependencies
         run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
-      - name: Verify local rootless Podman
-        run: |
-          test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
-          podman version
       - name: Validate release tag and determine image
         id: image
         shell: bash
@@ -82,10 +78,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release/components/verify-source.mjs
-      - name: Log in to GHCR with Podman
+      - name: Log in to GHCR with rootless Podman
+        uses: ./.github/actions/product-podman
+        with:
+          registry-login: 'true'
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: printf '%s' "$GHCR_TOKEN" | podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       - name: Publish verified image
         env:
           GH_TOKEN: ${{ github.token }}
@@ -94,11 +92,10 @@ jobs:
           PROFILE: ${{ matrix.profile }}
         run: |
           node scripts/verification/artifacts/unpublished-image.mjs
-          podman tag "codexia-ci:$PROFILE" "$IMAGE:$TAG"
+          source scripts/shared/podman.sh
           tested_id="$(podman image inspect --format '{{.Id}}' "codexia-ci:$PROFILE")"
-          podman push --digestfile "$RUNNER_TEMP/published-digest" "$IMAGE:$TAG"
+          codexia_podman_push_tag "codexia-ci:$PROFILE" "$IMAGE:$TAG" "$RUNNER_TEMP/published-digest"
           digest="$(cat "$RUNNER_TEMP/published-digest")"
           [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
-          podman pull "$IMAGE@$digest"
-          test "$(podman image inspect --format '{{.Id}}' "$IMAGE@$digest")" = "$tested_id"
+          test "$(codexia_podman_pull_digest_id "$IMAGE@$digest")" = "$tested_id"
           echo "Published $IMAGE:$TAG from $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"

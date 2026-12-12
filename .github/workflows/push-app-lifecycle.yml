@@ -15,6 +15,7 @@ on:
     branches: [main]
     paths:
       - 'scripts/shared/python-env.sh'
+      - scripts/shared/podman.sh
       - 'Dockerfile.backend'
       - '.dockerignore'
       - 'Dockerfile.backend.dockerignore'
@@ -110,10 +111,6 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: '24.22.3'
-      - name: Verify local rootless Podman
-        run: |
-          test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
-          podman version
       - name: Build and test SSHFS image with temporary SSH credentials
         env:
           CODEXIA_LIFECYCLE_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}

@@ -487,11 +487,11 @@ jobs:
       - name: Install pinned Wrangler
         run: corepack pnpm@12.21.0 --dir edge/frontend install --frozen-lockfile --ignore-scripts
       - name: Log in to GHCR with rootless Podman
+        uses: ./.github/actions/product-podman
+        with:
+          registry-login: 'true'
         env:
           GHCR_TOKEN: ${{ github.token }}
-        run: |
-          test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
-          printf '%s' "$GHCR_TOKEN" | podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       - name: Read certified source and candidate artifacts
         env:
           GH_TOKEN: ${{ github.token }}

@@ -3,7 +3,8 @@ set -euo pipefail
 
 engine=podman
 [[ "${1:-podman}" == podman ]] || { echo 'Backend OCI verification requires Podman.' >&2; exit 2; }
-[[ "$(podman info --format '{{.Host.Security.Rootless}}')" == true ]] || { echo 'Rootless Podman is required.' >&2; exit 2; }
+source "$(dirname "$0")/../../shared/podman.sh"
+codexia_podman_require_local_rootless
 image="${2:-codexia-backend-ci}"
 expected_source="${3:-$(git rev-parse HEAD)}"
 expected_profile="${4:-core}"

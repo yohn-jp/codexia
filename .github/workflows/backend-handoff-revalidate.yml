@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - .github/workflows/backend-handoff-revalidate.yml
+      - scripts/shared/podman.sh
+      - .github/actions/product-podman/action.yml
       - scripts/deployment/handoff/prepare-revalidation.mjs
       - scripts/deployment/handoff/run-revalidation.mjs
       - scripts/deployment/handoff/revalidation.test.mjs
@@ -87,11 +89,11 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
       - name: Log in to GHCR with rootless Podman
+        uses: ./.github/actions/product-podman
+        with:
+          registry-login: 'true'
         env:
           GHCR_TOKEN: ${{ github.token }}
-        run: |
-          test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
-          printf '%s' "$GHCR_TOKEN" | podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       - name: Verify exact certificate, producer receipt and immutable images
         env:
           GH_TOKEN: ${{ github.token }}

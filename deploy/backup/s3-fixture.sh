@@ -13,7 +13,8 @@ mc_url="https://github.com/minio/mc/releases/download/$mc_version/mc.linux-amd64
 die(){ printf '%s\n' "$*" >&2; exit 1; }
 export CODEXIA_FIXTURE_PODMAN="$(command -v podman)" || die 'Podman is required'
 [[ "$CODEXIA_FIXTURE_PODMAN" == /* ]] || die 'Podman executable must be an absolute path'
-[[ "$("$CODEXIA_FIXTURE_PODMAN" info --format '{{.Host.Security.Rootless}}')" == true && "$("$CODEXIA_FIXTURE_PODMAN" info --format '{{.Host.ServiceIsRemote}}')" == false ]] || die 'Local rootless Podman is required'
+source "$repo_root/scripts/shared/podman.sh"
+codexia_podman_require_local_rootless
 fetch_mc(){
   local destination="$1"
   curl --fail --silent --show-error --location --retry 3 --connect-timeout 10 --max-time 120 \

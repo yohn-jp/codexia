@@ -8,7 +8,8 @@ set -Eeuo pipefail
 cd "$GITHUB_WORKSPACE"
 work="$RUNNER_TEMP/lifecycle-sshfs"
 mkdir -p "$work"
-test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
+source "$GITHUB_WORKSPACE/scripts/shared/podman.sh"
+codexia_podman_require_local_rootless
 base='docker.io/library/debian:bookworm-slim'
 podman pull "$base"
 pinned_base="$(podman image inspect "$base" --format '{{json .RepoDigests}}' | node -e '
@@ -23,7 +24,7 @@ let raw="";process.stdin.on("data",c=>raw+=c).on("end",()=>{
 [[ "$pinned_base" =~ ^docker.io/library/debian@sha256:[0-9a-f]{64}$ ]]
 image="codexia-sshfs-fixture:ci-$CODEXIA_LIFECYCLE_SOURCE_SHA"
 context=deploy/fixtures/sshfs-server
-podman build --format docker --platform linux/amd64 --build-arg "BASE_IMAGE=$pinned_base" \
+codexia_podman_build_amd64 --build-arg "BASE_IMAGE=$pinned_base" \
   -t "$image" -f "$context/Dockerfile" "$context"
 test "$(podman image inspect "$image" --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
 ssh-keygen -q -t ed25519 -N '' -f "$work/key"
@@ -51,7 +52,7 @@ ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
   -o UserKnownHostsFile="$work/known_hosts" -o ConnectTimeout=10 \
   -i "$work/key" -p 2223 codexia-backup@127.0.0.1 true
 SSHFS_SMOKE_PASSED=true
-podman save --format docker-archive -o "$work/sshfs-fixture.tar" "$image"
+codexia_podman_save "$image" "$work/sshfs-fixture.tar"
 PINNED_BASE="$pinned_base" IMAGE="$image" python3 - <<'PY'
 import hashlib, json, os, pathlib, subprocess
 root = pathlib.Path(os.environ['GITHUB_WORKSPACE'])

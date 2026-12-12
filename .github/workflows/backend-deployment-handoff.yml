@@ -59,11 +59,11 @@ jobs:
         with:
           node-version: '24.22.3'
       - name: Log in to GHCR with rootless Podman
+        uses: ./.github/actions/product-podman
+        with:
+          registry-login: 'true'
         env:
           GHCR_TOKEN: ${{ github.token }}
-        run: |
-          test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
-          printf '%s' "$GHCR_TOKEN" | podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       - name: Install frozen CI evidence dependencies
         run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Verify main workflow, receipt, artifact digest and OCI identities
@@ -250,11 +250,11 @@ jobs:
           "$RUNNER_TEMP/codexia-ansible/bin/python" scripts/ci/ansible/strategy_env.py
       - name: Log in to GHCR with rootless Podman
         if: github.event_name == 'workflow_dispatch' && steps.freshness.outputs.current == 'true'
+        uses: ./.github/actions/product-podman
+        with:
+          registry-login: 'true'
         env:
           GHCR_TOKEN: ${{ github.token }}
-        run: |
-          test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
-          printf '%s' "$GHCR_TOKEN" | podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       - name: Read the immutable runtime Preflight receipt
         if: github.event_name == 'workflow_dispatch' && steps.freshness.outputs.current == 'true'
         uses: $/.github/actions/reviewed-preflight
