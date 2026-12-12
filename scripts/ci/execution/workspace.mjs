@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from 'node:child_process';
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { discoverWorkspacePaths, trackedHttpOutputs } from '../evidence/coverage-inputs.mjs';
+import { discoverTestSources, discoverWorkspacePaths, trackedHttpOutputs } from '../evidence/coverage-inputs.mjs';
 import {
   BROWSER_SHARDS,
   CI_OWNED_TESTS,
@@ -17,7 +17,6 @@ import { createWorkspaceGraph } from '../impact/workspace-graph.mjs';
 import { runDependencyBuilds } from './parallel.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-const generatedDirectoryNames = new Set(['.git', '.next', '.turbo', 'build', 'coverage', 'dist', 'node_modules', 'out', 'target']);
 const workspaceById = new Map(WORKSPACES.map(workspace => [workspace.id, workspace]));
 const rootManifest = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
 const packageManifests = new Map();
@@ -191,26 +190,6 @@ async function prepareSelectedGroup(filename) {
   await writeFile(filename, JSON.stringify(report));
 }
 
-async function listFiles(directory, { excludeGenerated = true } = {}) {
-  const files = [];
-  async function visit(current) {
-    let entries;
-    try {
-      entries = await readdir(current, { withFileTypes: true });
-    } catch (error) {
-      if (error.code === 'ENOENT') return;
-      throw error;
-    }
-    for (const entry of entries) {
-      const absolute = path.join(current, entry.name);
-      if (entry.isDirectory() && (!excludeGenerated || !generatedDirectoryNames.has(entry.name))) await visit(absolute);
-      else if (entry.isFile()) files.push(absolute);
-    }
-  }
-  await visit(directory);
-  return files;
-}
-
 function normalizePath(value) {
   return value.split(path.sep).join('/').replace(/^\.\//u, '');
 }
@@ -244,11 +223,6 @@ function runnerPatterns(script, label, scripts = {}, seen = new Set()) {
   return patterns.map(sourcePatternFromRunnerPattern);
 }
 
-// Every test or acceptance source, wherever it lives: `*.test.*`, `*.spec.*`, `*.acceptance.*` and `*-acceptance.*`.
-function isTestSource(filename) {
-  return /(?:\.(?:test|spec|acceptance)|-acceptance)\.(?:mjs|cjs|js|mts|cts|ts|tsx|jsx)$/u.test(path.basename(filename));
-}
-
 function assertUnique(values, label) {
   const duplicate = values.find((value, index) => values.indexOf(value) !== index);
   if (duplicate) fail(`${label} contains duplicate ${duplicate}`);
@@ -266,10 +240,7 @@ async function checkTestSourceCoverage() {
     if (patterns.length === 0) fail(`${label} has no explicit test file pattern`);
     targetPatterns.push({ target, patterns: patterns.map(pattern => path.posix.join(target.path, pattern)) });
   }
-  const sources = (await listFiles(root))
-    .map(filename => normalizePath(path.relative(root, filename)))
-    .filter(isTestSource)
-    .sort();
+  const sources = await discoverTestSources(root);
   const counts = { total: sources.length, unit: 0, browser: 0, ciOwned: 0, manual: 0 };
   const browserFiles = new Set(BROWSER_SHARDS.map(({ file }) => `tests/e2e/${file}`));
   const unclassified = new Map();

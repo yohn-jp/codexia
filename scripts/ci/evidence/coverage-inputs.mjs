@@ -1,32 +1,28 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
+import { lstat, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
-
-const generatedDirectories = new Set(['.git', '.next', '.turbo', 'build', 'coverage', 'dist', 'node_modules', 'out', 'target']);
-const testFilePattern = /\.(?:test|spec)\.(?:mjs|cjs|js|mts|cts|ts|tsx|jsx)$/u;
+import { testFilePattern } from '../impact/contract.mjs';
 
 function digest(value) {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
 
-async function walkTestFiles(root, directory) {
-  const output = [];
-  async function visit(current) {
-    let entries;
-    try { entries = await readdir(current, { withFileTypes: true }); }
-    catch (error) { if (error.code === 'ENOENT') return; throw error; }
-    for (const entry of entries) {
-      const absolute = path.join(current, entry.name);
-      if (entry.isDirectory() && !generatedDirectories.has(entry.name)) await visit(absolute);
-      else if (entry.isFile() && testFilePattern.test(entry.name)) {
-        const bytes = await readFile(absolute);
-        output.push([path.relative(root, absolute).split(path.sep).join('/'), createHash('sha256').update(bytes).digest('hex')]);
-      }
-    }
+function listFiles(root, ...args) {
+  return execFileSync('git', ['-c', 'safe.directory=' + path.resolve(root), 'ls-files', '-z', ...args], {
+    cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
+  }).split('\0').filter(Boolean);
+}
+
+// Tracked tests always count, including force-added files in ignored directories.
+// Local untracked inputs follow Git's ignore rules, including the scripts/build exception.
+export async function discoverTestSources(root) {
+  const files = listFiles(root, '--cached', '--others', '--exclude-standard')
+    .filter(file => testFilePattern.test(file)).sort();
+  for (const file of files) {
+    if (!(await lstat(path.join(root, file))).isFile()) throw new Error('Expected a regular test source: ' + file);
   }
-  await visit(directory);
-  return output.sort(([a], [b]) => a.localeCompare(b));
+  return files;
 }
 
 // Filter the Git index (also available in a sparse checkout). A force-added
@@ -40,9 +36,7 @@ export function trackedHttpOutputs(root) {
       ...['Headers', 'Parameters', 'RequestBodies', 'Responses', 'Schemas'].map(type => 'Types+Components+' + type),
     ].map(name => swiftRoot + name + '.swift'),
   ];
-  return execFileSync('git', ['-c', 'safe.directory=' + path.resolve(root), 'ls-files', '-z', '--', ...outputs], {
-    cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
-  }).split('\0').filter(Boolean);
+  return listFiles(root, '--', ...outputs);
 }
 
 export async function discoverWorkspacePaths(root) {
@@ -75,16 +69,13 @@ export async function captureCoverageInputClosure({ root, runtime, invocation, w
   const manifestPaths = ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'scripts/ci/evidence/package.json',
     'scripts/ci/repowise-coverage/package.json', 'scripts/ci/repowise-coverage/pnpm-lock.yaml',
     ...workspaceDirectories.map(directory => `${directory}/package.json`)];
-  const testDirectories = ['scripts', ...workspaceDirectories];
-  const tests = (await Promise.all(testDirectories.map(directory => walkTestFiles(root, path.join(root, directory)))))
-    .flat().sort(([a], [b]) => a.localeCompare(b));
   const fileDigests = async paths => Promise.all([...new Set(paths)].sort().map(async relativePath => {
     const bytes = await readFile(path.join(root, relativePath));
     return [relativePath, createHash('sha256').update(bytes).digest('hex')];
   }));
   const closure = {
     source: digest({ files: await fileDigests(sourcePaths), trackedHttpOutputs: trackedHttpOutputs(root) }),
-    tests: digest(tests),
+    tests: digest(await fileDigests(await discoverTestSources(root))),
     dependencies: digest(await fileDigests(manifestPaths)),
     environment: digest({ cwd: root, platform: runtime.platform, arch: runtime.arch }),
     toolchain: digest({ nodeVersion: runtime.nodeVersion, execPath: runtime.execPath, imageOS: runtime.imageOS ?? null, imageVersion: runtime.imageVersion ?? null }),

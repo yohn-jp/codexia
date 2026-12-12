@@ -10,7 +10,7 @@ test('evidence checkout retains the complete test and workspace manifest invento
     'packages/persistence-postgres/schema/001.sql',
     'modules/story/package.json', 'modules/story/src/deep/example.spec.tsx',
     'app/package.json', 'app/src/index.tsx', 'app/src/application/navigation.test.ts',
-    'profiles/core/package.json', 'profiles/core.json',
+    'tests/e2e/editor.spec.ts', 'other/flow-acceptance.mjs', 'profiles/core/package.json', 'profiles/core.json',
     'scripts/ci/impact/plan.mjs', 'scripts/ci/evidence/package.json',
     'deploy/quadlet/codexia-api.container', '.github/workflows/verify.yml',
     '.github/workflows/verify-profile.yml',

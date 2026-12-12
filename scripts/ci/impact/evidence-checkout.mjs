@@ -3,12 +3,12 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, lstatSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { testFilePattern } from './contract.mjs';
 
 // The coverage closure reads every workspace manifest and every discovered
 // test, not just the selected tasks. Keep that inventory intact. Whole scripts,
 // deploy and profile trees retain the independent compatibility/evidence logic
 // and every pnpm workspace importer. Git objects retain full ancestry.
-const testFile = /\.(?:test|spec)\.(?:mjs|cjs|js|mts|cts|ts|tsx|jsx)$/u;
 const workspaces = /^(?:packages|modules)\/[^/]+\/package\.json$/u;
 const exactPaths = new Set([
   '.github/workflows/verify.yml',
@@ -30,13 +30,13 @@ export function evidenceCheckoutInputs(tracked) {
     const workspace = /^(packages|modules)\/([^/]+)\//u.exec(file);
     if (workspace && !files.has(workspace[1] + '/' + workspace[2] + '/package.json')) return null;
   }
-  const literals = [...files].filter(file => exactPaths.has(file) || workspaces.test(file) ||
-    (/^(?:app|packages|modules)\//u.test(file) && testFile.test(file)));
-  if (literals.some(file => !safeLiteral(file))) return null;
+  const literals = new Set([...files].filter(file => exactPaths.has(file) || workspaces.test(file) ||
+    (testFilePattern.test(file) && !wholeTrees.some(prefix => file.startsWith(prefix)))));
+  if ([...literals].some(file => !safeLiteral(file))) return null;
   const required = [...files].filter(file => !file.includes('/') ||
-    wholeTrees.some(prefix => file.startsWith(prefix)) || literals.includes(file)).sort();
+    wholeTrees.some(prefix => file.startsWith(prefix)) || literals.has(file)).sort();
   return {
-    patterns: ['/*', '!/*/', ...wholeTrees.map(prefix => '/' + prefix), ...literals.sort().map(file => '/' + file)],
+    patterns: ['/*', '!/*/', ...wholeTrees.map(prefix => '/' + prefix), ...[...literals].sort().map(file => '/' + file)],
     required,
   };
 }
