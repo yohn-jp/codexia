@@ -45,9 +45,9 @@ const LOGIN_TIMEOUT_MS = 20 * 60 * 1000;
  *
  * infrastructure (OpenTofu apply/refresh and the observer's re-observation under the same token):
  *   Tunnel, Tunnel config, tunnel token data source ... Cloudflare One Connector: cloudflared Read/Write
- *   Access tag ......................................... Access Tags Read/Write
- *   Access policies and applications ................... Access Apps and Policies Read/Write
- *   Access service tokens .............................. Access Service Tokens Read/Write
+ *   Access tag ......................................... Access: Tags Read/Write
+ *   Access policies and applications ................... Access: Apps and Policies Read/Write
+ *   Access service tokens .............................. Access: Service Tokens Read/Write
  *   Worker (cloudflare_worker) ......................... Workers Scripts Read/Write
  *   DNS records (Zone) ................................. DNS Read/Write
  *   Worker routes (Zone) ............................... Workers Routes Read/Write
@@ -59,9 +59,9 @@ export const ROLE_PLANS = Object.freeze({
   infrastructure: {
     account: [
       'Cloudflare One Connector: cloudflared Read', 'Cloudflare One Connector: cloudflared Write',
-      'Access Apps and Policies Read', 'Access Apps and Policies Write',
-      'Access Tags Read', 'Access Tags Write',
-      'Access Service Tokens Read', 'Access Service Tokens Write',
+      'Access: Apps and Policies Read', 'Access: Apps and Policies Write',
+      'Access: Tags Read', 'Access: Tags Write',
+      'Access: Service Tokens Read', 'Access: Service Tokens Write',
       'Workers Scripts Read', 'Workers Scripts Write',
     ],
     zone: ['DNS Read', 'DNS Write', 'Workers Routes Read', 'Workers Routes Write'],
@@ -69,7 +69,7 @@ export const ROLE_PLANS = Object.freeze({
   // Every GET of `cloudflare-observer.mjs` and the Worker deployment read: cfd_tunnel list, access/tags, access/policies and access/apps,
   // access/service_tokens, workers/workers, then zone dns_records and workers/routes. Read groups only.
   observation: {
-    account: ['Cloudflare One Connector: cloudflared Read', 'Access Apps and Policies Read', 'Access Tags Read', 'Access Service Tokens Read', 'Workers Scripts Read'],
+    account: ['Cloudflare One Connector: cloudflared Read', 'Access: Apps and Policies Read', 'Access: Tags Read', 'Access: Service Tokens Read', 'Workers Scripts Read'],
     zone: ['DNS Read', 'Workers Routes Read'],
   },
   publication: { account: ['Workers Scripts Write'], zone: [] },

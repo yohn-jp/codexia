@@ -9,8 +9,8 @@ importers:
   .:
     devDependencies:
       '@alibaba-group/open-code-review':
-        specifier: 1.13.13
-        version: 1.13.13
+        specifier: 1.14.10
+        version: 1.14.10
       playwright-core:
         specifier: 1.64.1
         version: 1.64.1
@@ -20,38 +20,38 @@ importers:
 
 packages:
 
-  '@alibaba-group/ocr-darwin-arm64@1.13.13':
-    resolution: {integrity: sha512-39tt+4GKz4QA6tDmH5wzhh0ifenwTzJjMZu0FM8IqSeTRveIGH8BMIagODCyzVRd7CRJ6qsyfCSOSc+vFnwVKA==}
+  '@alibaba-group/ocr-darwin-arm64@1.14.10':
+    resolution: {integrity: sha512-YVrWP9vNrFHgBdmQcVAL75lzmEDYjocr3kHkaNSyuQSiCpsl7Z1FBsklppBKFO1IzjBU4yuLjvMMPaQf8jUs5Q==}
     cpu: [arm64]
     os: [darwin]
 
-  '@alibaba-group/ocr-darwin-x64@1.13.13':
-    resolution: {integrity: sha512-0zYPKJFA7BTx4bN8E/39USqVmFslD9HdDHWriBiGnbuO8Sa0WBMxFaYs4nK/EacElhkWMbH9wBJD978l9DO50A==}
+  '@alibaba-group/ocr-darwin-x64@1.14.10':
+    resolution: {integrity: sha512-29Do6RpVgyvk0szDsBtbgawcpK55vBy02N6Vg30zANz3aAB1r+6s+nZom25yAW7HO2MyUMAclDpsupG0JGX5FA==}
     cpu: [x64]
     os: [darwin]
 
-  '@alibaba-group/ocr-linux-arm64@1.13.13':
-    resolution: {integrity: sha512-/FJDE26WxvpG4FkkSIyyv7HLz/q/oTsgZLp2c+idhdgfbRUONFFjA0xtbG7NYEMqM5IVsdrsQOtI8T01MQvZJg==}
+  '@alibaba-group/ocr-linux-arm64@1.14.10':
+    resolution: {integrity: sha512-RSpLI3jnbW9CWt1nyREMuam3W3SRxbOqH1zmU+MxkK7J4DFsQo5H2xf4Yyt4MqCVGEmgwauOYmRS907xlkZfCw==}
     cpu: [arm64]
     os: [linux]
 
-  '@alibaba-group/ocr-linux-x64@1.13.13':
-    resolution: {integrity: sha512-Occ+Yra/2c+wMEHmBhFtVa6dZz7O6U17AAA2B9FICpnNhWskqgJ6nxfxHCEXQDfoC9eB2fS3WxPjpi4aW4s9tA==}
+  '@alibaba-group/ocr-linux-x64@1.14.10':
+    resolution: {integrity: sha512-GH/7cZTrYGIO6z3nxHtsEAO9s+GfPA7+z0GkAlCnIPP3M/ttR9zEAlk+r268/Oon8aUKS3AArpctrntqbDAZoA==}
     cpu: [x64]
     os: [linux]
 
-  '@alibaba-group/ocr-win32-arm64@1.13.13':
-    resolution: {integrity: sha512-uAWCRRylqgwGNj+eg0/Mf7O7/6mOpF+MH0SVuoqZYMzrlpAeVVWkhp1OrWsT0RV6nLMiJSa7KHj4ZU9xCX51KA==}
+  '@alibaba-group/ocr-win32-arm64@1.14.10':
+    resolution: {integrity: sha512-6DORYjxI1aMBfdwkmjxLzCm8Jjw49BFhJqN5cvGq6CQFzulIzBrwOABbPpE9h2By9a8XqsWjmbXsrhmHOTlhgA==}
     cpu: [arm64]
     os: [win32]
 
-  '@alibaba-group/ocr-win32-x64@1.13.13':
-    resolution: {integrity: sha512-CV1fU4cUS/Y891fd2e7OIm6IKGWzOpI+YvgjC/ARst8CcukbuXDeYkIcBZJoiAeV+BAskQ1U3UAux4ATPr56OA==}
+  '@alibaba-group/ocr-win32-x64@1.14.10':
+    resolution: {integrity: sha512-2dKjNp0oSOcwK6gJGdSEOoodG2FmGjjOXlwkS87Uzvw6CQ1DU//CRulkwEKZIo+SI27RwDI4ifwctlt4IZTgdA==}
     cpu: [x64]
     os: [win32]
 
-  '@alibaba-group/open-code-review@1.13.13':
-    resolution: {integrity: sha512-MjL3tgRFIGDj7QgQ91l3zRW1KImSdG15IucnvC2Qv/jJPks+Uf0UGyt0N070MB+co8ziF8C/syLvGnUK/aTwXw==}
+  '@alibaba-group/open-code-review@1.14.10':
+    resolution: {integrity: sha512-qGhmG6P+uHf7wtJm4nuTAmhmnaQfzKQZ0hkwqo2CJXNR0vjwQ8jglqCe9ZBHB/czGoZ1w2rM9beMPpMa8Q0COg==}
     engines: {node: '>=14'}
     hasBin: true
 
@@ -390,32 +390,32 @@ packages:
 
 snapshots:
 
-  '@alibaba-group/ocr-darwin-arm64@1.13.13':
+  '@alibaba-group/ocr-darwin-arm64@1.14.10':
     optional: true
 
-  '@alibaba-group/ocr-darwin-x64@1.13.13':
+  '@alibaba-group/ocr-darwin-x64@1.14.10':
     optional: true
 
-  '@alibaba-group/ocr-linux-arm64@1.13.13':
+  '@alibaba-group/ocr-linux-arm64@1.14.10':
     optional: true
 
-  '@alibaba-group/ocr-linux-x64@1.13.13':
+  '@alibaba-group/ocr-linux-x64@1.14.10':
     optional: true
 
-  '@alibaba-group/ocr-win32-arm64@1.13.13':
+  '@alibaba-group/ocr-win32-arm64@1.14.10':
     optional: true
 
-  '@alibaba-group/ocr-win32-x64@1.13.13':
+  '@alibaba-group/ocr-win32-x64@1.14.10':
     optional: true
 
-  '@alibaba-group/open-code-review@1.13.13':
+  '@alibaba-group/open-code-review@1.14.10':
     optionalDependencies:
-      '@alibaba-group/ocr-darwin-arm64': 1.13.13
-      '@alibaba-group/ocr-darwin-x64': 1.13.13
-      '@alibaba-group/ocr-linux-arm64': 1.13.13
-      '@alibaba-group/ocr-linux-x64': 1.13.13
-      '@alibaba-group/ocr-win32-arm64': 1.13.13
-      '@alibaba-group/ocr-win32-x64': 1.13.13
+      '@alibaba-group/ocr-darwin-arm64': 1.14.10
+      '@alibaba-group/ocr-darwin-x64': 1.14.10
+      '@alibaba-group/ocr-linux-arm64': 1.14.10
+      '@alibaba-group/ocr-linux-x64': 1.14.10
+      '@alibaba-group/ocr-win32-arm64': 1.14.10
+      '@alibaba-group/ocr-win32-x64': 1.14.10
 
   '@clack/core@0.5.0':
     dependencies:

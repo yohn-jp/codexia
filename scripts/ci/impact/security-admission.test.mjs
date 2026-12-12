@@ -59,7 +59,7 @@ test('PR diff is accepted only from the exact two-parent merged tree', () => {
   };
   assert.deepEqual(exactPullRequestFiles({ base, head, checkoutSha: merged, runGit }),
     ['ios/CodexiaApp/Sources/CodexiaApp.swift']);
-  assert.deepEqual(calls[1], ['diff', '--name-only', '--no-renames', '-z', base, merged]);
+  assert.deepEqual(calls[1], ['diff', '--name-only', '--no-renames', '-z', base, merged, '--']);
   assert.throws(() => exactPullRequestFiles({
     base, head, checkoutSha: merged, runGit: () => merged + ' ' + head + ' ' + base
   }), /exact two-parent PR merge/u);

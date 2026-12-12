@@ -2,7 +2,7 @@
 // Read-only certification of a merged PR's source tree; never promote PR bytes here.
 import { actionsRepository, assertArtifactRunRepository, deploymentRepository, matchesRunRepository } from '../../github/repository.mjs';
 import assert from 'node:assert/strict';
-import { CERTIFICATION_DEPENDENCIES } from '../impact/contract.mjs';
+import { CERTIFICATION_DEPENDENCIES, changedPaths } from '../impact/contract.mjs';
 import { execFileSync } from 'node:child_process';
 import { appendFile, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -42,7 +42,7 @@ export function mergeCandidate(sourceSha, before, git, checkoutSha = sourceSha) 
   const tree = git(['rev-parse', sourceSha + '^{tree}']).trim();
   assert.match(tree, shaPattern);
   assert.equal(git(['rev-parse', head + '^{tree}']).trim(), tree, 'Merged tree differs from tested PR head');
-  const files = git(['diff', '--name-only', '--no-renames', '-z', base, sourceSha, '--']).split('\0').filter(Boolean);
+  const files = changedPaths(git, base, sourceSha);
   return { sourceSha, base, head, tree, files };
 }
 
@@ -147,7 +147,7 @@ export function queueCandidate(sourceSha, before, git, checkoutSha = sourceSha) 
   assert.match(head, shaPattern);
   const tree = git(['rev-parse', sourceSha + '^{tree}']).trim();
   assert.match(tree, shaPattern);
-  const files = git(['diff', '--name-only', '--no-renames', '-z', base, sourceSha, '--']).split('\0').filter(Boolean);
+  const files = changedPaths(git, base, sourceSha);
   return { sourceSha, base, head, tree, files };
 }
 

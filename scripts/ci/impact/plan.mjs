@@ -22,6 +22,7 @@ import {
 import {
   BROWSER_SHARDS,
   CONFORMANCE_TASKS,
+  changedPaths,
   isFastifyGenerationInput,
   isOpenApiGenerationInput,
   PROFILES,
@@ -30,7 +31,7 @@ import {
   VERIFICATION_TASKS,
   WORKSPACES,
 } from './contract.mjs';
-import { createWorkspaceGraph } from './workspace-graph.mjs';
+import { createWorkspaceGraph, workspaceOwner } from './workspace-graph.mjs';
 
 export const FULL_MODEL_OCI_PATHS = Object.freeze([
   'scripts/shared/python-env.sh',
@@ -489,28 +490,16 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
       for (const { id } of BROWSER_SHARDS) add(`browser-${profile}-${id}`);
     }
   };
-  let graph;
-  if (event === 'pull_request' && Array.isArray(files)) {
-    try {
-      graph = currentWorkspaceGraph();
-    } catch {
-      full = true;
-    }
-  }
+  const typecheckInputs = new Set();
+  const runtimeInputs = new Set();
   for (const file of files ?? []) {
     if (!isChangedPath(file)) {
       full = true;
       break;
     }
-    // Use declared transitive workspace consumers in addition to the existing
-    // cross-boundary obligations; an unresolvable graph never narrows checks.
-    if (graph && typeof file === 'string' && graph.owner(file) && !/\.(?:test|spec)\.tsx?$/u.test(file)) {
-      try {
-        add(...graph.affectedTypechecks(file));
-      } catch {
-        full = true;
-      }
-    }
+    const workspace = workspaceOwner(file);
+    const testOnly = /\.(?:test|spec)\.tsx?$/u.test(file);
+    if (workspace && !testOnly) typecheckInputs.add(workspace.id);
     // Fail closed on changed JS/TS sources.
     if (isBiomeInput(file)) add('biome-ci');
     // The official product site has its own static-only CI and no application inputs.
@@ -605,7 +594,7 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
       continue;
     }
     // Workspace manifests/configuration, shared contracts and unknown files are global inputs.
-    const owner = WORKSPACES.find(item => file.startsWith(`${item.path}/src/`));
+    const owner = workspace && file.startsWith(`${workspace.path}/src/`) ? workspace : undefined;
     if (!owner || ['contracts', 'persistence-contracts', 'persistence-postgres', 'module-runtime', 'core', 'api'].includes(owner.id)) {
       const spec = BROWSER_SHARDS.find(item => file === `tests/e2e/${item.file}`);
       if (spec) {
@@ -625,28 +614,13 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
       full = true;
       continue;
     }
-    const testOnly = /\.(?:test|spec)\.tsx?$/u.test(file);
     add(
       `unit-${owner.id}`,
       `typecheck-${TYPECHECK_TARGETS.find(item => item.workspaces.includes(owner.id)).id}`,
       owner.id === 'app' ? 'test-types-app-e2e' : 'test-types-modules',
     );
     if (testOnly) continue;
-    // The same declared input closure drives workspace preparation and proof
-    // fingerprints. Only add actual transitive consumers here; cross-boundary
-    // runtime, generator and browser obligations remain explicitly selected.
-    if (graph) {
-      try {
-        add(
-          ...graph.affectedTasks(
-            file,
-            VERIFICATION_TASKS.filter(task => (task.startsWith('unit-') && task !== 'unit-root') || task.startsWith('test-types-')),
-          ),
-        );
-      } catch {
-        full = true;
-      }
-    }
+    runtimeInputs.add(owner.id);
     if (owner.id === 'app') {
       add('build-core', 'audit-core', 'build-full', 'safety');
       browser(PROFILES);
@@ -655,6 +629,18 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
       browser(['full']);
     } else {
       // Server modules can participate in runtime composition and other module capabilities.
+      full = true;
+    }
+  }
+  if (!full && typecheckInputs.size) {
+    try {
+      const graph = currentWorkspaceGraph();
+      add(...graph.affectedTypechecks(typecheckInputs));
+      const consumers = VERIFICATION_TASKS.filter(
+        task => (task.startsWith('unit-') && task !== 'unit-root') || task.startsWith('test-types-'),
+      );
+      if (runtimeInputs.size) add(...graph.affectedTasks(runtimeInputs, consumers));
+    } catch {
       full = true;
     }
   }
@@ -822,13 +808,7 @@ export function readVerificationFiles({ event, base, sha, cwd }) {
   if (!['pull_request', 'push', 'merge_group'].includes(event) || !/^[a-f0-9]{40}$/u.test(base ?? '')) return null;
   const range = event === 'pull_request' ? `${base}...${sha}` : `${base}..${sha}`;
   try {
-    return execFileSync('git', ['diff', '--name-only', '--no-renames', '-z', range, '--'], {
-      encoding: 'utf8',
-      maxBuffer: 16 * 1024 * 1024,
-      ...(cwd ? { cwd } : {}),
-    })
-      .split('\0')
-      .filter(Boolean);
+    return changedPaths(args => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, cwd }), range);
   } catch {
     // Missing history must run full verification, never an empty selection.
     return null;

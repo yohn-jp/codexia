@@ -1,4 +1,6 @@
 // Canonical verification inventory: workflow matrices, coverage and release eligibility share these names.
+export const testFilePattern = /(?:\.(?:test|spec|acceptance)|-acceptance)\.(?:mjs|cjs|js|mts|cts|ts|tsx|jsx)$/u;
+
 // These tracked inputs replace the generated YAML, Fastify map and client sources in impact decisions.
 const httpToolchainInputs = new Set(['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'packages/http-contract/package.json']);
 /** @param {string} file */
@@ -39,7 +41,13 @@ export const TYPECHECK_TARGETS = [
   { id: 'modules-a', workspaces: ['story', 'nlp', 'diagnostics', 'semantic', 'speaker'] },
   { id: 'modules-b', workspaces: ['assistant', 'publishing', 'mcp', 'search'] },
 ];
-export const TEST_TYPECHECK_SCOPES = ['app-e2e', 'packages', 'modules'];
+export const TEST_TYPECHECK_WORKSPACES = new Map([
+  ['app-e2e', ['app']],
+  ['packages', WORKSPACES.filter(({ path: workspacePath }) => workspacePath.startsWith('packages/')).map(({ id }) => id)],
+  ['modules', WORKSPACES.filter(({ path: workspacePath }) => workspacePath.startsWith('modules/')).map(({ id }) => id)],
+]);
+
+export const TEST_TYPECHECK_SCOPES = [...TEST_TYPECHECK_WORKSPACES.keys()];
 export const PROFILES = ['core', 'full'];
 export const CONFORMANCE_TASKS = Object.freeze({
   'http-conformance': 'tests/conformance/http/run.mjs',
@@ -242,4 +250,15 @@ export function requiresWorkspacePreparation(tasks) {
       task === 'db-contract' ||
       Object.hasOwn(CONFORMANCE_TASKS, task),
   );
+}
+
+// The caller owns revision identity, merge semantics and the failure policy.
+/**
+ * @param {(args: string[]) => string} git
+ * @param {...string} revisions
+ */
+export function changedPaths(git, ...revisions) {
+  return git(['diff', '--name-only', '--no-renames', '-z', ...revisions, '--'])
+    .split('\0')
+    .filter(Boolean);
 }

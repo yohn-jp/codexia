@@ -4,27 +4,14 @@ import { access, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TEST_TYPECHECK_SCOPES, WORKSPACES } from '../impact/contract.mjs';
+import { TEST_TYPECHECK_SCOPES, TEST_TYPECHECK_WORKSPACES, WORKSPACES } from '../impact/contract.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const compiler = createRequire(import.meta.url).resolve('typescript/package.json');
 const tsc = path.join(path.dirname(compiler), 'bin', 'tsc');
 const generatedDirectoryNames = new Set(['.git', '.next', '.turbo', 'build', 'coverage', 'dist', 'node_modules', 'out', 'target']);
-const scopeWorkspaces = new Map([
-  ['app-e2e', ['app']],
-  ['packages', WORKSPACES.filter(({ path: workspacePath }) => workspacePath.startsWith('packages/')).map(({ id }) => id)],
-  ['modules', WORKSPACES.filter(({ path: workspacePath }) => workspacePath.startsWith('modules/')).map(({ id }) => id)],
-]);
-
 function assertScopesAreComplete() {
-  const declared = [...scopeWorkspaces.keys()].sort();
-  const configured = [...TEST_TYPECHECK_SCOPES].sort();
-  if (new Set(configured).size !== configured.length || JSON.stringify(configured) !== JSON.stringify(declared)) {
-    throw new Error(
-      `Test typecheck scopes do not match executable scopes: declared [${configured.join(', ')}], available [${declared.join(', ')}]`,
-    );
-  }
-  const assigned = [...scopeWorkspaces.values()].flat();
+  const assigned = [...TEST_TYPECHECK_WORKSPACES.values()].flat();
   const duplicate = assigned.find((id, index) => assigned.indexOf(id) !== index);
   const missing = WORKSPACES.map(({ id }) => id).filter(id => !assigned.includes(id));
   const unknown = assigned.filter(id => !WORKSPACES.some(workspace => workspace.id === id));
@@ -115,7 +102,7 @@ async function checkDirectory(directory, { configDirectory = directory, include,
 
 async function checkScope(scopeId) {
   assertScopesAreComplete();
-  const workspaceIds = scopeWorkspaces.get(scopeId);
+  const workspaceIds = TEST_TYPECHECK_WORKSPACES.get(scopeId);
   if (!workspaceIds) throw new Error(`Unknown test typecheck scope ${scopeId}; expected one of ${TEST_TYPECHECK_SCOPES.join(', ')}`);
 
   const selected = workspaceIds.map(id => WORKSPACES.find(workspace => workspace.id === id));

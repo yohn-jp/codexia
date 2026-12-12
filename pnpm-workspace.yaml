@@ -12,9 +12,9 @@ catalogs:
     '@types/react-dom': ^19.3.0
   # Catalog ownership does not override package.json dependencies boundaries.
   production:
-    '@better-auth/oauth-provider': 1.7.29
-    '@better-auth/passkey': 1.7.29
-    better-auth: 1.7.29
+    '@better-auth/oauth-provider': 1.7.30
+    '@better-auth/passkey': 1.7.30
+    better-auth: 1.7.30
     react: ^19.3.1
     react-dom: ^19.3.1
     yaml: ^2.9.1
@@ -26,4 +26,4 @@ allowBuilds:
   sharp: false
 # Transformers uses sharp transitively; keep the native dependency on a patched release.
 overrides:
-  "@huggingface/transformers>sharp": 0.35.5
+  "@huggingface/transformers>sharp": 0.35.6

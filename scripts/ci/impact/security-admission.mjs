@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { isOpenApiGenerationInput } from './contract.mjs';
+import { changedPaths, isOpenApiGenerationInput } from './contract.mjs';
 
 const sha = /^[0-9a-f]{40}$/u;
 const compiledCode = /\.(?:mjs|cjs|js|jsx|mts|cts|ts|tsx|vue|svelte|html)$/iu;
@@ -56,7 +56,7 @@ export function exactPullRequestFiles({ base, head, checkoutSha, runGit = (...ar
   if (parents.length !== 3 || parents[0] !== checkoutSha || parents[1] !== base || parents[2] !== head) {
     throw new Error('Checkout is not the exact two-parent PR merge result');
   }
-  return runGit('diff', '--name-only', '--no-renames', '-z', base, checkoutSha).split('\0').filter(Boolean);
+  return changedPaths(args => runGit(...args), base, checkoutSha);
 }
 
 /** Merge Queue candidates are verified at their generated group head; reject anything else. */

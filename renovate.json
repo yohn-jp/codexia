@@ -8,8 +8,8 @@
   "automerge": false,
   "platformAutomerge": false,
   "automergeType": "pr",
-  "prConcurrentLimit": 3,
-  "branchConcurrentLimit": 3,
+  "prConcurrentLimit": 10,
+  "branchConcurrentLimit": 10,
   "minimumReleaseAge": "3 days",
   "labels": [
     "dependencies"
@@ -155,11 +155,11 @@
       "dependencyDashboardApproval": true
     },
     {
-      "description": "脆弱性対応: transformers経由のsharp overrideは修正版固定を証明するまで解除しない",
+      "description": "脆弱性対応: sharp overrideの修正版固定を維持した更新PRを生成し、native依存とlockfileを検証する",
       "matchPackageNames": [
         "sharp"
       ],
-      "dependencyDashboardApproval": true
+      "dependencyDashboardApproval": false
     },
     {
       "description": "Pythonのuv生成hash-lockと実行時受入を再生成できるまではrequirements.inの単独PRを禁止",
@@ -188,6 +188,27 @@
         "patch"
       ],
       "automerge": true
+    },
+    {
+      "description": "供給網制約: cfの独立npm lockfileは署名・provenance・SRIとの連動受入が必要",
+      "matchFileNames": [
+        "deploy/opentofu/supply/cf-runtime/**"
+      ],
+      "matchUpdateTypes": [
+        "lockFileMaintenance"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Renovate実行版の更新候補はAction lock・実行認定と合わせて受入",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchPackageNames": [
+        "renovatebot/renovate"
+      ],
+      "enabled": true,
+      "dependencyDashboardApproval": true
     }
   ],
   "ignorePaths": [
@@ -198,5 +219,32 @@
     "dependencyDashboardApproval": true
   },
   "automergeStrategy": "merge-commit",
-  "rebaseWhen": "behind-base-branch"
+  "rebaseWhen": "behind-base-branch",
+  "prHourlyLimit": 0,
+  "prCreation": "immediate",
+  "respectLatest": true,
+  "ignoreUnstable": true,
+  "minimumReleaseAgePackageManagerSync": true,
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "labels": [
+      "dependencies",
+      "security"
+    ],
+    "minimumReleaseAge": null,
+    "dependencyDashboardApproval": false,
+    "prCreation": "immediate",
+    "vulnerabilityFixStrategy": "highest",
+    "automerge": false,
+    "prConcurrentLimit": 0
+  },
+  "npm": {
+    "lockFileMaintenance": {
+      "enabled": true,
+      "schedule": [
+        "* 3-9 * * 1"
+      ],
+      "automerge": false
+    }
+  }
 }
