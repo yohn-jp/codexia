@@ -136,16 +136,24 @@ export const VERIFICATION_GROUPS = {
   biome: ['biome-ci'],
   // Keep the existing runner budget: move root integration to the module lane,
   // and the longer app/speaker suites to Core to balance the two lanes.
-  'unit-core': ['contracts', 'persistence-contracts', 'persistence-postgres', 'module-runtime', 'core', 'http-contract', 'app', 'speaker'].map(
-    id => `unit-${id}`,
-  ),
+  'unit-core': [
+    'unit-contracts',
+    'unit-persistence-contracts',
+    'unit-persistence-postgres',
+    'unit-module-runtime',
+    'unit-core',
+    'unit-http-contract',
+    'unit-app',
+    'unit-speaker',
+  ],
   // API unit tests and protocol proofs run on separate runners. The DB lane
   // shares their API build prerequisites and serializes its isolated fixtures.
   'unit-api': ['unit-api'],
   'unit-db': ['db-contract', ...Object.keys(CONFORMANCE_TASKS)],
-  'unit-modules': ['root', ...WORKSPACES.filter(item => item.path.startsWith('modules/') && item.id !== 'speaker').map(item => item.id)].map(
-    id => `unit-${id}`,
-  ),
+  'unit-modules': [
+    'unit-root',
+    ...WORKSPACES.filter(item => item.path.startsWith('modules/') && item.id !== 'speaker').map(item => `unit-${item.id}`),
+  ],
   'unit-architecture': ['architecture-g5', 'swift-linux'],
   'types-sources': [...TYPECHECK_TARGETS.map(item => `typecheck-${item.id}`), 'safety'],
   'types-tests': [...TEST_TYPECHECK_SCOPES.map(id => `test-types-${id}`), 'coverage'],

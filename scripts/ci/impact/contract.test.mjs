@@ -309,7 +309,7 @@ test('the certified graph covers every declared obligation and admits trace-owne
   assert.match(dbImage.run, /docker pull "\$image"/);
   assert.ok(apiUnitJob.steps.indexOf(dbImage) < apiUnitJob.steps.findIndex(step => step.name === 'Run selected validations'));
   const authDatabase = apiUnitJob.steps.find(step => step.name === 'Create isolated Better Auth persistence database');
-  assert.equal(authDatabase.if, "matrix.group == 'core' || matrix.group == 'api'");
+  assert.equal(authDatabase.if, "matrix.group == 'core' || matrix.group == 'modules' || matrix.group == 'api'");
   assert.equal(authDatabase.env.POSTGRES_CONTAINER, '${{ job.services.postgres.id }}');
   assert.match(authDatabase.run, /createdb -U codexia codexia_auth_test/u);
   const modelJobConfig = fullModelWorkflow.jobs['full-model-oci'];
