@@ -173,11 +173,12 @@ test('typing in the manuscript changes no other panel and reads nothing from the
   // workspace shows. Observation starts after that transition has settled, so what follows is the input path itself.
   await manuscriptEditor(page).press('ControlOrMeta+End');
   await page.keyboard.type('A');
-  await expectDeviceDraft(page);
   await manuscriptEditor(page).press('ControlOrMeta+End');
-  // `clock.install()` leaves time flowing. Freeze at the observed current time rather than jumping
-  // 1,000 ms forward and executing pending idle/outline timers during the observation setup.
-  await page.clock.pauseAt(await page.evaluate(() => Date.now()));
+  // The first edit must finish its journal/protection and deferred term work before observation.
+  // pauseAt advances pending callbacks once and then freezes subsequent timers; only after this
+  // transition do we observe subsequent typing, whose callbacks must remain stopped.
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
+  await expectDeviceDraft(page);
   await page.evaluate(() => (window as unknown as { __touchedPanels: Set<string> }).__touchedPanels.clear());
   requests.length = 0;
   await page.keyboard.type(' plain sentence typed one key at a time.', { delay: 5 });
