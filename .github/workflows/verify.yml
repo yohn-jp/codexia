@@ -70,6 +70,31 @@ jobs:
           CODEXIA_PUBLIC_ORIGIN: ${{ vars.CODEXIA_PUBLIC_ORIGIN }}
           CODEXIA_MANAGEMENT_HOSTNAME: ${{ vars.CODEXIA_MANAGEMENT_HOSTNAME }}
         run: node scripts/ci/impact/plan.mjs
+      # Draft-only measurement; never used to waive a verification obligation.
+      - name: Measure Nx lockfile affected on actual Renovate revisions
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 1470
+        env:
+          NX_DAEMON: "false"
+          NX_NO_CLOUD: "true"
+          NX_CACHE_PROJECT_GRAPH: "false"
+        run: |
+          set -euo pipefail
+          tool="$RUNNER_TEMP/nx-impact"
+          npm install --prefix "$tool" --ignore-scripts --no-audit --no-fund --save-exact nx@24.1.1 @nx/js@24.1.1
+          for entry in 1458:e956a79f9b9a007886336e133af487cfef8513f2 1459:4a09a8be542ee3fa49ed2f4886570eb66de83ae7 1460:b3e9258ae9df22193366284eaf6dd82d6da372dc 1461:6847d6c828b41b613239aabfa0316d494c7e7a63 1462:d070dc589ec436a4f0165fb53080a907bc286915 1463:4072155fee95e9d6ad40607baaea41aef55122be 1465:766adb04f2901c8fd38a552faeb94cc1eb88e051 1466:6cfc3c8a37f25416e1c51f550c4b5426d9f65209; do
+            number="${entry%%:*}"
+            revision="${entry#*:}"
+            git fetch --no-tags origin "refs/pull/$number/head"
+            git cat-file -e "$revision^{commit}"
+            base=$(git merge-base f80ddc9d8d79090e7b51dd82ce7fa68b88cf0821 "$revision")
+            work="$RUNNER_TEMP/nx-pr-$number"
+            git worktree add --detach "$work" "$revision"
+            ln -s "$tool/node_modules" "$work/node_modules"
+            printf '%s\n' '{"pluginsConfig":{"@nx/js":{"projectsAffectedByDependencyUpdates":"auto"}},"neverConnectToCloud":true}' > "$work/nx.json"
+            echo "PR #$number base=$base head=$revision"
+            (cd "$work" && time "$tool/node_modules/.bin/nx" show projects --affected --base="$base" --head="$revision" --json)
+            git worktree remove --force "$work"
+          done
       - name: Resolve exact-base task input proof
         id: taskproof
         if: github.event_name == 'pull_request'
