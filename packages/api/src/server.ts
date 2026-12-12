@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createServer as createHttpServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { type ActionDescriptor, protectedResourceMetadataUrl } from '@codexia/contracts';
+import { type ActionDescriptor, CODEXIA_OWNER_SCOPE, MCP_OAUTH_SCOPE_BY_EFFECT, protectedResourceMetadataUrl } from '@codexia/contracts';
 import type { CoreStore } from '@codexia/core';
 import { ModuleRuntime, type ModuleRuntimeOptions, type WorkerJobLifecycleSnapshot } from '@codexia/module-runtime';
 import { type Persistence, PersistenceError } from '@codexia/persistence-contracts';
@@ -25,14 +25,8 @@ import { EventStreams } from './event-streams.js';
 import { httpContract, httpContractSchemaController } from './http-contract.js';
 import { deriveModuleHttpRoutes } from './http-contributions.js';
 import { type JobEvent, JobHistoryError, JobHistoryStore } from './job-history-store.js';
-import {
-  createOAuthMcpAuthenticator,
-  OAUTH_MCP_SCOPE_BY_EFFECT,
-  type OAuthMcpOptions,
-  type OAuthMcpPrincipal,
-  parseOAuthMcpProjectAssignments,
-} from './oauth-mcp.js';
-import { CODEXIA_OWNER_SCOPE, createOAuthOwnerAuthenticator, type OAuthOwnerOptions } from './oauth-owner.js';
+import { createOAuthMcpAuthenticator, type OAuthMcpOptions, type OAuthMcpPrincipal, parseOAuthMcpProjectAssignments } from './oauth-mcp.js';
+import { createOAuthOwnerAuthenticator, type OAuthOwnerOptions } from './oauth-owner.js';
 import { OAuthAuthenticationError } from './oauth-token.js';
 import { RecentActivityStore } from './recent-activity-store.js';
 import { createActionHostFactory } from './server/action-host.js';
@@ -478,11 +472,11 @@ export function createServer(options: ApiServerOptions, profileStartup = false, 
     const canReviewPrivateChangeSets = isAuthor;
     const hasAuth = isAuthor || isBearer;
     const mcpAllowedEffects: readonly ActionDescriptor['effect'][] | undefined = admittedMcpClient
-      ? (['read', 'compute', 'propose'] as const).filter(effect => admittedMcpClient!.scopes.includes(OAUTH_MCP_SCOPE_BY_EFFECT[effect]))
+      ? (['read', 'compute', 'propose'] as const).filter(effect => admittedMcpClient!.scopes.includes(MCP_OAUTH_SCOPE_BY_EFFECT[effect]))
       : undefined;
     const requireMcpEffect = (effect: ActionDescriptor['effect']): void => {
       if (!admittedMcpClient) return;
-      const requiredScope = OAUTH_MCP_SCOPE_BY_EFFECT[effect];
+      const requiredScope = MCP_OAUTH_SCOPE_BY_EFFECT[effect];
       if (admittedMcpClient.scopes.includes(requiredScope)) return;
       if (oauthMcpMetadataUrl) response.setHeader('WWW-Authenticate', mcpChallenge(oauthMcpMetadataUrl, requiredScope));
       throw httpFailure(403, 'OAUTH_MCP_SCOPE_REQUIRED', `Access token does not grant ${requiredScope}`);

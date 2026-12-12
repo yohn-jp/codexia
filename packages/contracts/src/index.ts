@@ -20,10 +20,13 @@ export const BUILTIN_MODULE_IDS = Object.freeze([
 export type ModuleId = (typeof BUILTIN_MODULE_IDS)[number];
 export {
   buildMcpProtectedResourceMetadata,
+  CODEXIA_OWNER_SCOPE,
   createMcpProtectedResourceMetadataResponse,
+  MCP_OAUTH_SCOPE_BY_EFFECT,
   MCP_OAUTH_SCOPES,
   type McpProtectedResourceMetadata,
   type McpProtectedResourceOptions,
+  OFFLINE_ACCESS_SCOPE,
   protectedResourceMetadataUrl,
 } from './oauth-metadata.js';
 /** PostgreSQL project revision; never a Git object identity. */
