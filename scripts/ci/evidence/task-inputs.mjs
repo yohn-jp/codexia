@@ -87,14 +87,16 @@ export function isNonExecutableDocumentation(file) {
   return file === 'AGENTS.md' || file === 'CONTRIBUTING.md' || file === 'LICENSE' ||
     isNativeSpecification(file) || isDesignProjectionModel(file) || /^docs\/.*\.md$/u.test(file) || /^README(?:\.[a-z-]+)?\.md$/iu.test(file);
 }
+const documentInputs = new Map([
+  ['requirements-trace', isRequirementsTraceInput],
+  ['architecture-g5', file => file.startsWith('docs/architecture/') || isDesignProjectionModel(file)],
+  ['unit-root', file => uxProjectionDocuments.has(file) || isDesignProjectionModel(file)],
+  ...Object.keys(CONFORMANCE_TASKS).map(task => [task, file => file === 'AGENTS.md' ||
+    file === 'docs/verification/SPECIFICATION-TOOLING-ACCEPTANCE.sdoc' ||
+    file === (task === 'http-conformance' ? 'docs/architecture/HTTP-PLATFORM-MIGRATION.sdoc' : 'docs/architecture/MCP-V2-MIGRATION.sdoc')]),
+]);
 export function isTaskInputDocument(file, task) {
-  if (!isNonExecutableDocumentation(file)) return true;
-  if (Object.hasOwn(CONFORMANCE_TASKS, task) && (file === 'AGENTS.md' ||
-      file === 'docs/verification/SPECIFICATION-TOOLING-ACCEPTANCE.sdoc' ||
-      file === (task === 'http-conformance' ? 'docs/architecture/HTTP-PLATFORM-MIGRATION.sdoc' : 'docs/architecture/MCP-V2-MIGRATION.sdoc'))) return true;
-  if (task === 'requirements-trace' && isRequirementsTraceInput(file)) return true;
-  if (task === 'architecture-g5' && (file.startsWith('docs/architecture/') || isDesignProjectionModel(file))) return true;
-  return task === 'unit-root' && (uxProjectionDocuments.has(file) || isDesignProjectionModel(file));
+  return !isNonExecutableDocumentation(file) || (documentInputs.get(task)?.(file) ?? false);
 }
 const DB_CONTRACT_TOOLCHAIN = JSON.parse(readFileSync(new URL('../../../packages/persistence-postgres/tests/db-contract/toolchain.json', import.meta.url), 'utf8'));
 export function taskUsesPostgresFixture(task) {
@@ -370,13 +372,28 @@ export function captureTaskInputSource({ root, sha, runtime, source = readImmuta
   const toolchain = sha256({ nodeVersion: runtime.nodeVersion, platform: runtime.platform, arch: runtime.arch,
     imageOS: runtime.imageOS ?? null, imageVersion: runtime.imageVersion ?? null, packageManager: packageManager ?? null });
 
+  // Only identical document selectors and language rules share digests within this immutable snapshot.
+  const fingerprints = new Map();
   let postgresImage;
   return (task, invocations = taskInvocation(task, runtime.execPath)) => {
     if (taskUsesPostgresFixture(task) && postgresImage === undefined) {
       postgresImage = parsePostgresImage(readGit(root, 'show', sha + ':deploy/quadlet/codexia-db.container'));
     }
     const group = taskGroup(task);
-    const executable = tree.filter(({ file }) => isTaskInputDocument(file, task));
+    const swift = task === 'swift-linux';
+    const key = swift ? task : documentInputs.get(task);
+    if (!fingerprints.has(key)) {
+      const executable = tree.filter(({ file }) => isTaskInputDocument(file, task));
+      fingerprints.set(key, {
+        executable,
+        source: sha256(entries(executable)),
+        tests: sha256(entries(executable.filter(({ file }) => swift ? swiftTestPath.test(file) : testFilePattern.test(file)))),
+        dependencies: sha256(entries(executable.filter(({ file }) => swift
+          ? swiftDependencyPath.test(file) || (isOpenApiGenerationInput(file) && dependencyPath(file))
+          : dependencyPath(file)))),
+      });
+    }
+    const { executable, source, tests, dependencies } = fingerprints.get(key);
     // Record the resolved workspace input closure using the exact same graph
     // as execution and impact. Keep the conservative source fingerprint for
     // now: scripts and raw cross-package imports may have undeclared inputs.
@@ -388,15 +405,7 @@ export function captureTaskInputSource({ root, sha, runtime, source = readImmuta
         workspaceInputs = { ids, inputs: entries(executable.filter(({ file }) => owners.has(graph.owner(file)))) };
       }
     } catch { workspaceInputs = null; }
-    const source = sha256(entries(executable));
-    const swift = task === 'swift-linux';
     const swiftToolchain = swift ? JSON.parse(readGit(root, 'show', sha + ':' + SWIFT_LINUX_TOOLCHAIN_PATH)) : null;
-    const tests = sha256(entries(executable.filter(({ file }) => {
-      return swift ? swiftTestPath.test(file) : testFilePattern.test(file);
-    })));
-    const dependencies = sha256(entries(executable.filter(({ file }) => {
-      return swift ? swiftDependencyPath.test(file) || (isOpenApiGenerationInput(file) && dependencyPath(file)) : dependencyPath(file);
-    })));
     const normalizedInvocations = Array.isArray(invocations) ? invocations : [invocations];
     const canonicalInvocations = normalizedInvocations.map(invocation => ({ ...invocation,
       executable: invocation.executable === runtime.execPath ? 'node' : invocation.executable }));

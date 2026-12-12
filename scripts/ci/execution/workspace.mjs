@@ -26,7 +26,7 @@ for (const workspace of WORKSPACES) {
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
   packageManifests.set(workspace.id, manifest);
 }
-const { dependenciesOf, taskPrerequisites } = createWorkspaceGraph(packageManifests);
+let graph;
 
 function fail(message) {
   throw new Error(message);
@@ -42,7 +42,7 @@ function run(command, args, cwd = root) {
   }
 }
 
-function runWorkspaceScript(targets, script) {
+function runWorkspaceScript(targets, script, concurrency = 2) {
   for (const id of targets) {
     const manifest = packageManifests.get(id);
     if (!manifest.scripts?.[script]) fail(`Workspace ${manifest.name} has no ${script} script`);
@@ -52,7 +52,8 @@ function runWorkspaceScript(targets, script) {
   run('pnpm', [
     '--recursive',
     '--sort',
-    '--workspace-concurrency=2',
+    `--workspace-concurrency=${concurrency}`,
+    '--fail-if-no-match',
     ...targets.flatMap(id => ['--filter', packageManifests.get(id).name]),
     'run',
     script,
@@ -98,26 +99,13 @@ function typecheckWorkspaceIds(targetId) {
 
 async function runTypecheck(targetId) {
   const ids = typecheckWorkspaceIds(targetId);
-  for (const id of ids) {
-    const manifest = packageManifests.get(id);
-    if (manifest.scripts?.typecheck) run('pnpm', ['--filter', manifest.name, 'run', 'typecheck']);
-    else if (manifest.scripts?.build) run('pnpm', ['--filter', manifest.name, 'run', 'build']);
-    else fail(`Workspace ${manifest.name} has neither typecheck nor build script`);
-  }
-}
-
-function testTypecheckWorkspaceIds(scope) {
-  if (!TEST_TYPECHECK_SCOPES.includes(scope))
-    fail(`Unknown test typecheck scope ${scope}; expected one of ${TEST_TYPECHECK_SCOPES.join(', ')}`);
-  return scope === 'app-e2e'
-    ? ['app', 'api']
-    : WORKSPACES.filter(({ path: workspacePath }) =>
-        scope === 'packages' ? workspacePath.startsWith('packages/') : workspacePath.startsWith('modules/'),
-      ).map(({ id }) => id);
+  // One pnpm process per group. The outer scheduler already limits concurrent groups.
+  runWorkspaceScript(ids, 'typecheck', 1);
 }
 
 function runTestTypecheck(scope, { prepare = false } = {}) {
-  if (scope !== undefined) testTypecheckWorkspaceIds(scope);
+  if (scope !== undefined && !TEST_TYPECHECK_SCOPES.includes(scope))
+    fail(`Unknown test typecheck scope ${scope}; expected one of ${TEST_TYPECHECK_SCOPES.join(', ')}`);
   if (prepare) {
     const scopes = scope === undefined ? TEST_TYPECHECK_SCOPES : [scope];
     const targets = new Set(scopes.flatMap(id => prerequisiteIds(`test-types-${id}`)));
@@ -156,7 +144,8 @@ function typecheckWorkspace() {
 function prerequisiteIds(task) {
   if ((task === 'safety' || task === 'test-types-app-e2e') && rootManifest.devDependencies?.['@codexia/api'] !== 'workspace:*')
     fail('API workspace dependency is required');
-  return taskPrerequisites(task);
+  graph ??= createWorkspaceGraph(packageManifests);
+  return graph.taskPrerequisites(task);
 }
 
 async function prepareSelectedGroup(filename) {
@@ -177,14 +166,12 @@ async function prepareSelectedGroup(filename) {
     });
   };
   const limit = Number(process.env.CODEXIA_CI_CONCURRENCY ?? '2');
-  const builds = await runDependencyBuilds(targets, dependenciesOf, build, limit);
+  const builds = await runDependencyBuilds(targets, graph.dependenciesOf, build, limit);
   // These checks now materialize HTTP sources in the shared checkout before tsc.
   const httpWriters = new Set(['typecheck-app', 'typecheck-core-api', 'safety', 'test-types-app-e2e', 'test-types-packages']);
   const report = tasks.map(task => {
     const missing = requirements.get(task).filter(id => builds.get(id)?.status !== 'passed');
-    const exclusive =
-      httpWriters.has(task) ||
-      (task.startsWith('typecheck-') && typecheckWorkspaceIds(task.slice(10)).some(id => !packageManifests.get(id).scripts?.typecheck));
+    const exclusive = httpWriters.has(task);
     return { task, exclusive, ...(missing.length ? { error: 'Failed workspace prerequisites: ' + missing.join(', ') } : {}) };
   });
   await writeFile(filename, JSON.stringify(report));
@@ -318,6 +305,7 @@ async function checkCoverage() {
     const target = UNIT_TARGETS.find(({ id, path: workspacePath }) => id === workspace.id && workspacePath === workspace.path);
     if (!target) fail(`UNIT_TARGETS has no path-matched target for ${workspace.id} (${workspace.path})`);
     const manifest = packageManifests.get(workspace.id);
+    if (!manifest.scripts?.typecheck) fail(`Workspace ${workspace.id} lacks package.json scripts.typecheck`);
     if (!manifest.scripts?.test) fail(`Workspace ${workspace.id} lacks package.json scripts.test`);
   }
   const rootTarget = UNIT_TARGETS.find(({ id, path: workspacePath }) => id === 'root' && workspacePath === '.');
