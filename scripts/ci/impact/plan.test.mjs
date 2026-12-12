@@ -1011,8 +1011,8 @@ test('operational proof remains owned by one exact-head root task and matching i
   assert.ok(!Object.hasOwn(audit.on, 'delete'));
   assert.deepEqual(audit.on.push.branches, ['main']);
   assert.equal(Object.hasOwn(audit.on, 'schedule'), false);
-  assert.ok(Object.hasOwn(audit.on, 'workflow_dispatch'));
-  assert.ok(Object.hasOwn(audit.on, 'pull_request'));
+  assert.equal(Object.hasOwn(audit.on, 'workflow_dispatch'), false);
+  assert.equal(Object.hasOwn(audit.on, 'pull_request'), false);
 });
 
 test('Mitogen launcher changes select the rootless contract on PR and main', async () => {
