@@ -25,7 +25,7 @@ sudo bash -c 'set -o pipefail; curl -fsSL https://raw.githubusercontent.com/<own
 1. 公開Releaseの最新 `bootstrap-v*` を選び、`bootstrap-release.json` の認定 `mainSha` を読みます。`--release-tag <tag>` で固定できます。
 2. 運用者本人の権限で、HOME直下の `codexia` に認定checkoutを用意します。既存checkoutはclean・同一repositoryのときだけ更新し、dirtyや別repositoryなら変更せず停止します。`mainSha` が `main` の履歴上に無いcommitは、root権限のコードを実行する前に拒否します。Git操作は運用者として実行し、`safe.directory` は緩和しません。
 3. サービスアカウント `codexia` が無い場合だけ、作成してよいか既定Noで確認します。承認しなければ何も作成せず停止します。
-4. 認定checkoutの `prepare-host.sh` で、固定版Node.js・gh・Ansible環境、サービス側のcheckout、共通入口 `/usr/local/bin/codexia-bootstrap` を用意します。sshd、authorized_keys、firewall、既存unit、データ、State、秘密、sudoersは変更しません。Podman、PostgreSQL、Cloudflare資源、connectorはR4の配備段階が所有します。
+4. 認定checkoutの `prepare-host.sh` で、固定版Node.js・gh・Ansible環境、サービス側のcheckout、共通入口 `/usr/bin/codexia-bootstrap` を用意します。sshd、authorized_keys、firewall、既存unit、データ、State、秘密、sudoersは変更しません。Podman、PostgreSQL、Cloudflare資源、connectorはR4の配備段階が所有します。
 5. `codexia-bootstrap run --release-tag <tag>` を起動します。公開origin、管理hostname、Cloudflare Account/Zone、Access policyは対話で入力・選択します。`install.sh` に追加した引数（例: `--public-origin`、`--management-hostname`）は、そのまま `run` に渡ります。
 
 `HOME`、`XDG_RUNTIME_DIR`、`DBUS_SESSION_BUS_ADDRESS`、PATHを手で設定する必要はありません。入口がcontractとOS account databaseから導出します。
@@ -37,7 +37,7 @@ sudo bash -c 'set -o pipefail; curl -fsSL https://raw.githubusercontent.com/<own
 `install.sh` の実行後は、読取り専用の `doctor` と、構成を変更しない `plan` を単独で実行できます。
 
 ```bash
-sudo -u codexia -H /usr/local/bin/codexia-bootstrap doctor
+sudo -u codexia -H /usr/bin/codexia-bootstrap doctor
 ```
 
 `doctor` は読取り専用で、実行環境の不足と次の操作を表示します。端末では `✓ 済` `… 未実施` `✗ 要対応` `? 不明` と末尾の「次の操作」で示します（リダイレクト時は従来の `[OK]` 形式）。`… 未実施` は後続段階が作る状態である場合があります。`✗ 要対応` や `? 不明` があれば、表示された対応を済ませてから続けます。
@@ -45,7 +45,7 @@ sudo -u codexia -H /usr/local/bin/codexia-bootstrap doctor
 必要なら `plan` で現在の観測と差分を先に読み取れます。`run` 自体も各段階の直前に新しい観測とPlanを表示します。
 
 ```bash
-sudo -u codexia -H /usr/local/bin/codexia-bootstrap plan \
+sudo -u codexia -H /usr/bin/codexia-bootstrap plan \
   --release-tag <tag> \
   --public-origin https://<public-host> \
   --management-hostname <ssh-host>
@@ -58,7 +58,7 @@ sudo -u codexia -H /usr/local/bin/codexia-bootstrap plan \
 1の一行がこの段階まで起動します。中断後は同じ一行を再実行するか、運用者の SSH セッションから共通入口を sudo で直接起動できます。入口は事前準備で記録した認定 SHA と、双方の checkout が clean であることを確認します。
 
 ```bash
-sudo /usr/local/bin/codexia-bootstrap run \
+sudo /usr/bin/codexia-bootstrap run \
   --release-tag <tag> \
   --public-origin https://<public-host> \
   --management-hostname <ssh-host>
@@ -79,7 +79,7 @@ R5 Owner登録開始では、本人が確認した `age1…` 公開受信者鍵�
 OwnerがPasskey登録を完了した後、1の一行をもう一度実行するか、サービスアカウントで共通入口を起動します。
 
 ```bash
-sudo -u codexia -H /usr/local/bin/codexia-bootstrap run \
+sudo -u codexia -H /usr/bin/codexia-bootstrap run \
   --release-tag <tag> \
   --public-origin https://<public-host> \
   --management-hostname <ssh-host>
@@ -98,7 +98,7 @@ sudo -u codexia -H /usr/local/bin/codexia-bootstrap run \
 - `--diagnostics-file <new-path>` は保存先を指定して秘密を含まない診断JSONを新規作成します。既存fileは上書きしません。
 
 ```bash
-sudo -u codexia -H /usr/local/bin/codexia-bootstrap run \
+sudo -u codexia -H /usr/bin/codexia-bootstrap run \
   --release-tag <tag> \
   --public-origin https://<public-host> \
   --management-hostname <ssh-host> \
@@ -112,7 +112,7 @@ sudo -u codexia -H /usr/local/bin/codexia-bootstrap run \
 対話による配備承認を省く場合は `--non-interactive` と、実観測済みの `--author-policy-id`・`--team-name` を明示します。未承認で停止したときに表示する `--approve <gate>@<digest>` を確認します。現在の対象と差分に一致する承認だけが有効です。非対話の `run` は一回につき一段階だけです。公式 Device Flow が必要な実行では端末を割り当てます。包括承認、候補選択の推測、承認digestの使い回しはありません。
 
 ```bash
-sudo -u codexia -H /usr/local/bin/codexia-bootstrap run \
+sudo -u codexia -H /usr/bin/codexia-bootstrap run \
   --release-tag <tag> \
   --public-origin https://<public-host> \
   --management-hostname <ssh-host> \

@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -30,6 +29,7 @@ const assets = [
   'app/package.json',
   'edge/frontend/wrangler.jsonc',
   'scripts/deployment/local/prestart-pins.json',
+  'scripts/deployment/local/privilege-supervisor.py',
   'scripts/deployment/lifecycle/runtime-continuity.policy.json',
 ];
 
@@ -61,20 +61,31 @@ const { values } = parseArgs({ options: { version: { type: 'string' }, out: { ty
 if (!/^\d+\.\d+\.\d+$/.test(values.version ?? '') || !values.out) throw new Error('--version <SemVer> と --out <dir> が必要');
 
 const pins = JSON.parse(readFileSync(path.join(root, 'scripts/deployment/local/prestart-pins.json'), 'utf8'));
-const nodeCache = path.resolve(values['node-cache'] ?? path.join(tmpdir(), 'codexia-bootstrap-node-cache'));
+const out = path.resolve(values.out);
+mkdirSync(out, { recursive: true });
+// 固定版Node.jsは公式URLのみ受け付け、取得した全バイトのSHA-256を固定値と照合してから使う。
+const nodeUrl = `https://nodejs.org/dist/v${pins.node.version}/node-v${pins.node.version}-linux-x64.tar.xz`;
+if (pins.node.url !== nodeUrl || !/^[0-9a-f]{64}$/.test(pins.node.sha256))
+  throw new Error('prestart-pins.jsonのNode.js固定値が公式配布物の形式ではない');
+const nodeCache = path.resolve(values['node-cache'] ?? path.join(out, '.node-cache'));
 mkdirSync(nodeCache, { recursive: true });
 const archive = path.join(nodeCache, `node-${pins.node.version}-${pins.node.sha256}.tar.xz`);
-if (!existsSync(archive)) {
-  const response = await fetch(pins.node.url);
-  if (!response.ok) throw new Error(`Node.js取得失敗: ${response.status}`);
-  writeFileSync(archive, Buffer.from(await response.arrayBuffer()));
+const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+let nodeBytes;
+try {
+  nodeBytes = readFileSync(archive);
+} catch {
+  nodeBytes = undefined;
 }
-if (createHash('sha256').update(readFileSync(archive)).digest('hex') !== pins.node.sha256) {
-  rmSync(archive);
-  throw new Error('Node.js配布物のsha256が固定値と一致しない');
+if (nodeBytes === undefined || sha256(nodeBytes) !== pins.node.sha256) {
+  const response = await fetch(nodeUrl);
+  if (!response.ok) throw new Error(`Node.js取得失敗: ${response.status}`);
+  nodeBytes = Buffer.from(await response.arrayBuffer());
+  if (sha256(nodeBytes) !== pins.node.sha256) throw new Error('Node.js配布物のsha256が固定値と一致しない');
+  writeFileSync(archive, nodeBytes);
 }
 
-const stage = mkdtempSync(path.join(tmpdir(), 'codexia-deb-'));
+const stage = mkdtempSync(path.join(out, '.stage-'));
 const install = path.join(stage, prefix);
 mkdirSync(path.join(install, 'node'), { recursive: true });
 // cf-runtimeがnpm-cli.jsを使うためbin/nodeとlib/node_modules/npmだけを残す。
@@ -89,6 +100,7 @@ execFileSync('tar', [
   '*/lib/node_modules/npm',
   '*/LICENSE',
 ]);
+for (const asset of assets) cpSync(path.join(root, asset), path.join(install, asset), { recursive: true });
 for (const entry of entries) {
   await build({
     entryPoints: [path.join(root, entry)],
@@ -102,7 +114,6 @@ for (const entry of entries) {
     plugins: [disableMainGuards],
   });
 }
-for (const asset of assets) cpSync(path.join(root, asset), path.join(install, asset), { recursive: true });
 mkdirSync(path.join(stage, 'usr/bin'), { recursive: true });
 copyFileSync(path.join(here, 'bin/codexia-bootstrap'), path.join(stage, 'usr/bin/codexia-bootstrap'));
 chmodSync(path.join(stage, 'usr/bin/codexia-bootstrap'), 0o755);
@@ -124,8 +135,7 @@ writeFileSync(
     '',
   ].join('\n'),
 );
-mkdirSync(values.out, { recursive: true });
-const deb = path.join(path.resolve(values.out), `codexia-bootstrap_${values.version}_amd64.deb`);
+const deb = path.join(out, `codexia-bootstrap_${values.version}_amd64.deb`);
 // 所有者をrootに固定し、時刻をSOURCE_DATE_EPOCHで固定する。
 execFileSync('dpkg-deb', ['--root-owner-group', '-Zxz', '--build', stage, deb], {
   env: { ...process.env, SOURCE_DATE_EPOCH: process.env.SOURCE_DATE_EPOCH ?? '0' },

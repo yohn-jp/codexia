@@ -15,6 +15,7 @@ import sys
 import tempfile
 import time
 
+PACKAGE = "/usr/lib/codexia-bootstrap"
 TTL_SECONDS = 600
 POLICY = Path("/etc/sudoers.d/codexia-bootstrap")
 LOCK = "/run/codexia-bootstrap-sudo.lock"
@@ -186,8 +187,8 @@ def supervise(args, lease, *, service, launch=subprocess.Popen, confirm=approve)
         signal.signal(sig, stop)
     try:
         child = launch(
-            drop + ["/usr/local/bin/node", f"{service['home']}/codexia/scripts/deployment/local/bootstrap.mjs", "run", *args],
-            cwd=f"{service['home']}/codexia", env={**env, "CODEXIA_LEASE_REQUEST_FD": str(req_w), "CODEXIA_LEASE_RESPONSE_FD": str(res_r)},
+            drop + [f"{PACKAGE}/node/bin/node", f"{PACKAGE}/scripts/deployment/local/bootstrap.mjs", "run", *args],
+            cwd=service["home"], env={**env, "CODEXIA_LEASE_REQUEST_FD": str(req_w), "CODEXIA_LEASE_RESPONSE_FD": str(res_r)},
             pass_fds=(req_w, res_r))
         os.close(req_w)
         req_w = None
