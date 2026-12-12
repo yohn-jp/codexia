@@ -169,6 +169,8 @@ test('app lifecycle CI is isolated, path limited, manually runnable, and has no 
   assert.ok(Object.hasOwn(workflow.on, 'workflow_dispatch'));
   assert.ok(Array.isArray(workflow.on.pull_request.paths));
   assert.ok(selectsPath(workflow.on.pull_request.paths, 'packages/api/src/server.ts'));
+  assert.ok(selectsPath(workflow.on.pull_request.paths, 'scripts/ci/evidence/producer-artifact.mjs'));
+  assert.ok(selectsPath(workflow.on.pull_request.paths, 'scripts/ci/evidence/download-artifacts.mjs'));
   assert.ok(selectsPath(workflow.on.pull_request.paths, 'packages/api/src/server/lifecycle.ts'));
   assert.ok(selectsPath(workflow.on.pull_request.paths, 'deploy/ansible/site.yml'));
   assert.equal(selectsPath(workflow.on.pull_request.paths, 'packages/core/src/formatter.ts'), false);

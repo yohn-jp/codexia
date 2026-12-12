@@ -61,6 +61,8 @@ on:
       - 'scripts/verification/runtime/backend-image.sh'
       - 'scripts/verification/runtime/better-auth-fixture.sh'
       - 'scripts/verification/artifacts/sshfs-fixture*.mjs'
+      - 'scripts/ci/evidence/producer-artifact.mjs'
+      - 'scripts/ci/evidence/download-artifacts.mjs'
       - 'scripts/verification/artifacts/backend.mjs'
       - 'scripts/release/backend/update-identity*.mjs'
       - 'scripts/release/backend/verify-image-identity.mjs'
