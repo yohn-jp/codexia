@@ -67,3 +67,55 @@ export async function verifySemanticControls(origin, token) {
   await request('valid changeset proposal', root + '/changesets', 'POST', proposal, key(), 201);
   return outcomes;
 }
+
+// Owner API reads are generated from the schema with random identifiers, which mostly reach 4xx. This control reuses the
+// persistence fixture's real project and scene so each operation below is observed returning a normal 2xx response.
+// Operations absent here are reported as unproven by the caller, never counted as successes.
+export async function verifyOwnerReadSuccess(origin, token) {
+  const headers = { Authorization: 'Bearer ' + token };
+  const json = async (path, init = {}, status = 200) => {
+    const response = await fetch(origin + path, { ...init, headers: { ...headers, ...init.headers }, signal: AbortSignal.timeout(10_000) });
+    const body = await response.json();
+    assert.equal(response.status, status, path + ': ' + JSON.stringify(body).slice(0, 300));
+    return body;
+  };
+  const { project } = await json('/api/v1/persistence/projects', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: 'Owner read ' + randomUUID() }),
+  }, 201);
+  const { document } = await json(`/api/v1/persistence/projects/${project.id}/documents`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID() },
+    body: JSON.stringify({ title: 'Scene', kind: 'scene', markdown: 'owner read' }),
+  }, 201);
+  const base = `/api/projects/${project.id}`;
+  const history = await json(base + '/history');
+  assert.ok(history.length > 0, 'history must expose the real revision');
+  const targets = {
+    api_session_get: '/api/session',
+    inbox_list_get: '/api/inbox',
+    projects_list_get: '/api/projects',
+    review_queue_get: '/api/review-queue',
+    project_get: base,
+    project_actions_get: base + '/actions',
+    project_contributions_get: base + '/contributions',
+    project_history_get: base + '/history',
+    manuscript_snapshots_get: `${base}/manuscripts/${document.id}/snapshots`,
+    manuscript_snapshot_get: `${base}/manuscripts/${document.id}/snapshots/${history[0].hash}`,
+    project_modules_get: base + '/modules',
+    project_observation_get: base + '/observation',
+    project_proposals_list_get: base + '/proposals',
+    project_recent_activity_get: base + '/recent-activity',
+    project_review_queue_get: base + '/review-queue',
+    project_scene_get: `${base}/scenes/${document.id}`,
+    project_search_get: base + '/search?q=owner',
+    project_snapshot_get: `${base}/snapshot?projection=editor&documentId=${document.id}`,
+    project_status_get: base + '/status',
+    project_tree_get: base + '/tree',
+    project_writing_stats_get: base + '/writing-stats',
+  };
+  const proven = [];
+  for (const [operationId, path] of Object.entries(targets)) {
+    await json(path);
+    proven.push(operationId);
+  }
+  return proven;
+}

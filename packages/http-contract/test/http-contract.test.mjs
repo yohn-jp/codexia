@@ -165,8 +165,8 @@ test('TypeSpec emits deterministic OpenAPI 3.1 and explicit operation IDs', t =>
         openapi.paths[route].get.responses['200'].content['application/json'].schema.$ref,
         '#/components/schemas/ReadinessResponse',
       );
-      assert.equal(openapi.paths[route].get['x-codexia-contract-status'], 'incomplete');
-      assert.match(openapi.paths[route].get['x-codexia-runtime-response-deviation'], /status: "ready"/u);
+      assert.equal(openapi.paths[route].get['x-codexia-contract-status'], undefined);
+      assert.equal(openapi.paths[route].get['x-codexia-runtime-response-deviation'], undefined);
     } else {
       assert.equal(schema.$ref, '#/components/schemas/ReadinessResponse');
     }
@@ -189,7 +189,28 @@ test('the generated contract exactly matches the independent admitted route inve
   assert.equal(new Set(ids).size, ids.length);
   const backupOperations = operations.filter(operation => operation.operationId.startsWith('backup_console_'));
   assert.equal(backupOperations.length, 11);
-  assert.ok(backupOperations.every(operation => operation['x-codexia-contract-status'] === 'incomplete'));
+  assert.ok(operations.every(operation => operation['x-codexia-contract-status'] === undefined));
+});
+
+test('the published contract keeps one response schema per operation and no runtime deviation projection', () => {
+  const openapi = readMaterializedContract();
+  const operations = Object.entries(openapi.paths).flatMap(([route, pathItem]) =>
+    Object.entries(pathItem)
+      .filter(([method]) => ['delete', 'get', 'head', 'patch', 'post', 'put'].includes(method))
+      .map(([method, operation]) => ({ route, method, operation })),
+  );
+  for (const { route, method, operation } of operations) {
+    assert.equal(operation['x-codexia-runtime-response-deviation'], undefined, `${method} ${route} keeps a response deviation`);
+    assert.equal(operation['x-codexia-desktop-response-schema'], undefined, `${method} ${route} keeps a Desktop response projection`);
+  }
+  const mcpDenied = ['/mcp', '/api/projects/{projectId}/modules/mcp/streamable'].flatMap(route =>
+    ['get', 'delete'].map(method => openapi.paths[route][method].responses['405']),
+  );
+  for (const response of mcpDenied) {
+    assert.equal(response.headers.Allow.schema.enum[0], 'POST');
+    assert.equal(response.content['application/json'].schema.$ref, '#/components/schemas/McpMethodDeniedError');
+  }
+  assert.equal(openapi.components.schemas.VersionResponse.properties.contractVersion.type, 'integer');
 });
 
 test('portable JSON export declares an API error for works exceeding export bounds', () => {

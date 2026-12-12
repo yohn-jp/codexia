@@ -289,7 +289,7 @@ STATEMENT: >>>
 
 | 段階 | 目的と対象 |
 | --- | --- |
-| 1. 初回本番受入 | ローカル配備・OpenTofuのPostgreSQL State・API epoch 5・PostgreSQL単独バックアップの採用済み設計を完成させる。MCP期限と実クライアント、認証失効記録の定常保守、文書上限境界、Frontend切戻しは各領域の正本で受入する。 |
+| 1. 初回本番受入 | ローカル配備・OpenTofuのPostgreSQL State・正式リリース前に収束した単一HTTP契約・PostgreSQL単独バックアップの採用済み設計を完成させる。MCP期限と実クライアント、認証失効記録の定常保守、文書上限境界、Frontend切戻しは各領域の正本で受入する。 |
 | 2. 運用・性能基盤 | R8のローカル共通経路の受入後、GitHub Actions起動経路を復旧する。Read Modelの実測、全件materializationの削減、長編の対応規模を評価する。 |
 | 3. 創作循環 | Knowledge/Evidence統合とContext Engineを中核に、既存Story計算の可視化、MCP経由の着想キャプチャを設計・受入する。 |
 | 4. 創作体験拡張 | 版固定共有、創作メトリクス、設定資料画像、凍結解除後のNative iOSを検討する。 |

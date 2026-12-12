@@ -6,13 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { readApprovedOpenapi } from './approved-openapi.mjs';
 import { resolveBaseCommit, selectBaseReference } from './base-reference.mjs';
-import {
-  approvedEpochTransition,
-  assertBreakingComparison,
-  assertCandidateManifestEpoch,
-  assertComparisonManifestEpoch,
-  REVIEWED_EPOCH_FOUR_BASE_SHA,
-} from './breaking-policy.mjs';
+import { assertBreakingComparison, assertCandidateManifestEpoch, assertComparisonManifestEpoch } from './breaking-policy.mjs';
 import { resolveOasdiffBinary } from './oasdiff.mjs';
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -51,17 +45,6 @@ try {
   const base = parse(baseText);
   const baseUpdate = JSON.parse(readBaseFile(baseSha, 'deploy/update-compatibility.json'));
   const baseFrontend = JSON.parse(readBaseFile(baseSha, 'deploy/frontend-compatibility.json'));
-  // A newer main SHA does not require a new exception if its complete epoch-4
-  // contract is identical to the single immutable reviewed baseline.
-  let reviewedBase;
-  if (base['x-codexia-api-epoch'] === 4 && candidate['x-codexia-api-epoch'] === 5 && baseSha !== REVIEWED_EPOCH_FOUR_BASE_SHA) {
-    const anchor = resolveBaseCommit(REVIEWED_EPOCH_FOUR_BASE_SHA, git);
-    reviewedBase = {
-      spec: parse(readApprovedOpenapi(repositoryRoot, anchor).toString('utf8')),
-      update: JSON.parse(readBaseFile(anchor, 'deploy/update-compatibility.json')),
-      frontend: JSON.parse(readBaseFile(anchor, 'deploy/frontend-compatibility.json')),
-    };
-  }
   const epoch = assertComparisonManifestEpoch({
     baseSpec: base,
     candidateSpec: candidate,
@@ -69,15 +52,8 @@ try {
     baseFrontend,
     candidateUpdate,
     candidateFrontend,
-    baseSha,
-    reviewedBase,
   });
-  const transition = approvedEpochTransition(baseSha, base['x-codexia-api-epoch'], epoch, {
-    baseSpec: base,
-    baseUpdate,
-    baseFrontend,
-    reviewedBase,
-  });
+  const epochAdvanced = epoch > base['x-codexia-api-epoch'];
 
   const binary = await resolveOasdiffBinary();
   const comparison = run(binary, [
@@ -93,10 +69,10 @@ try {
   ]);
   process.stdout.write(comparison.stdout ?? '');
   process.stderr.write(comparison.stderr ?? '');
-  assertBreakingComparison({ stdout: comparison.stdout ?? '', status: comparison.status, transition });
+  const errors = assertBreakingComparison({ stdout: comparison.stdout ?? '', status: comparison.status, epochAdvanced });
   console.log(
-    transition
-      ? `oasdiff accepted only the reviewed ${transition.from} -> ${transition.to} contract correction from ${baseSha}.`
+    epochAdvanced
+      ? `API epoch advanced ${base['x-codexia-api-epoch']} -> ${epoch}; oasdiff reported ${errors.length} incompatible change(s) against ${baseSha}.`
       : `oasdiff found no breaking changes at API epoch ${epoch}, comparing approved ${packageContractPath} from ${baseSha}.`,
   );
 } finally {

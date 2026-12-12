@@ -18,11 +18,11 @@ import type * as wire from './generated/http/schemas';
 import * as generatedSchemas from './generated/http/schemas';
 
 export type JobStatus = PublicJob['status'];
-export type PublicJob = wire.DesktopPublicJobBody;
+export type PublicJob = wire.PublicJobBody;
 export type InboxItem = wire.InboxItemBody;
 export type InboxListResponse = wire.InboxListBody;
 export type Session = wire.ApiSessionBody & { ownerId: string };
-export type RuntimeVersion = wire.DesktopVersionResponse;
+export type RuntimeVersion = wire.VersionResponse;
 export type EditorSnapshotRead = wire.ProjectSnapshotResponse;
 export type JobEvent = {
   type: 'job-status' | 'job-progress';

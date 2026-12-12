@@ -13,8 +13,8 @@ using TypeSpec.OpenAPI;
 @summary("HTTP wire operations for Codexia. Authorization and product semantics remain owned by the accepted design contracts.")
 @info(#{ version: "2.0.0" })
 @server("https://api.codexia.example", "Codexia API")
-@extension("x-codexia-contract-status", "incomplete")
-@extension("x-codexia-api-epoch", 5)
+@extension("x-codexia-contract-status", "complete")
+@extension("x-codexia-api-epoch", 6)
 @extension("x-codexia-cors", #{
   originPolicy: "same-origin or exact configured HTTPS origin; wildcard origins are forbidden",
   credentials: false,

@@ -23,7 +23,6 @@ import {
   listNativeEvidenceForAssertion,
   listNativeEvidenceForDocument,
   listNativeEvidenceForNode,
-  listNativeKnowledgeNodes,
   NativeKnowledgeServiceError,
   proposeNativeKnowledgeChange,
   readCurrentNativeKnowledge,
@@ -347,16 +346,11 @@ const handlers: Record<string, PersistenceHandler> = {
     const type = input.query.get('type') ?? '';
     const status = input.query.get('status') ?? '';
     const suppliedCursor = parseKnowledgeCursor(input.query.get('cursor'));
-    const browsing = input.query.has('q') || input.query.has('type') || input.query.has('status') || suppliedCursor !== undefined;
-    if (!browsing) {
-      const limit = requestLimit(input.query.get('limit'), 100, 500);
-      const nodes = await listNativeKnowledgeNodes(persistence, projectId, limit, selectedProjectVersion(input.query));
-      return { status: 200, body: { nodes } };
-    }
     if (
       query.length > 128 ||
       type.length > 64 ||
       Array.from(type).some(character => character < ' ' || character === '\x7f') ||
+      query.includes('\0') ||
       (status && !['proposed', 'confirmed', 'retired'].includes(status))
     )
       failure(400, 'INVALID_QUERY', 'Knowledge filters are invalid');

@@ -1929,7 +1929,7 @@ test('a root-only public share renders selectable scenes without an owner sessio
         },
       });
     } else {
-      await route.fulfill({ status: 404, json: { error: 'Share link is unavailable' } });
+      await route.fulfill({ status: 404, json: { error: 'Share link is unavailable', code: 'share_unavailable' } });
     }
   });
   await page.goto(new URL(`/r/publishing/${projectId}/${token}`, authorServer.apiOrigin).href);

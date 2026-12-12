@@ -967,7 +967,7 @@ it('registers every contracted backup console operation on the owner session bou
   const operations = httpContract.routes.filter(route => route.operationId.startsWith('backup_console_'));
   assert.equal(operations.length, 11);
   for (const route of operations) {
-    assert.equal(route.contractStatus, 'incomplete', route.operationId);
+    assert.equal(route.contractStatus, 'complete', route.operationId);
     const url = api.base + route.url.replace(/:\w+/gu, randomUUID());
     const mutation = route.method !== 'GET';
     const headers = { Origin: api.base, 'Content-Type': 'application/json', 'X-Codexia-Csrf': '1' };
@@ -2573,6 +2573,12 @@ describe('Codexia HTTP boundary', () => {
     });
     assert.equal(computeAction.status, 200);
     const computeResult = (await computeAction.json()) as ActionResult;
+    const unknownAction = await send('/api/projects/project-1/actions/nlp.does-not-exist', computeToken, {
+      method: 'POST',
+      body: JSON.stringify({ input: {} }),
+    });
+    assert.equal(unknownAction.status, 404);
+    assert.equal(((await unknownAction.json()) as { code: string }).code, 'ACTION_NOT_FOUND');
     const operation: ChangeOperation = {
       id: 'mcp-scope-proposal',
       generation: 0,
@@ -2951,6 +2957,14 @@ describe('Codexia HTTP boundary', () => {
     });
     assert.equal(authorApproval.status, 204);
     assert.deepEqual(fixture.approvals, [{ proposalId: 'mcp-batch-1', operationIds: [operation.id], authorScope: 'owner' }]);
+    const invalidApproval = await fetch(`${apiServer.base}/api/projects/project-1/approvals`, {
+      method: 'POST',
+      headers: { Authorization: owner.Authorization, 'Content-Type': 'application/json', Origin: apiServer.base },
+      body: JSON.stringify({ operationIds: [operation.id] }),
+    });
+    assert.equal(invalidApproval.status, 400);
+    assert.equal(((await invalidApproval.json()) as { code: string }).code, 'INVALID_APPROVAL');
+    assert.equal(fixture.approvals.length, 1);
   });
 
   it('keeps a strict Core proposal after an owner request is aborted following its durable write', async t => {
@@ -3228,6 +3242,39 @@ describe('Codexia HTTP boundary', () => {
       ((await newAuthorProposal.json()) as ChangeProposal).source,
       'author',
       'transport attribution still applies to new OAuth author proposals after recovery',
+    );
+    // Reachable Core error responses declared by the HTTP contract, observed through the real owner wire.
+    const pid = recoveredProject.id;
+    const ghost = '11111111-2222-4333-8444-555555555555';
+    const expectError = async (path: string, init: RequestInit | undefined, status: number, code: string) => {
+      const response = await fetch(`${apiServer!.base}${path}`, { headers: ownerHeaders(), ...init });
+      assert.equal(response.status, status, `${init?.method ?? 'GET'} ${path}`);
+      assert.equal(((await response.json()) as { code: string }).code, code);
+    };
+    const post = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) });
+    await expectError(`/api/projects/${ghost}/history`, undefined, 404, 'project_not_found');
+    await expectError(`/api/projects/${pid}/history?snapshot=x`, undefined, 400, 'INVALID_SNAPSHOT');
+    await expectError(`/api/projects/${pid}/history?projectVersion=999`, undefined, 409, 'snapshot_unavailable');
+    await expectError(`/api/projects/${pid}/apply`, post({}), 400, 'invalid_operation');
+    await expectError(`/api/projects/${pid}/apply`, post({ ...selected, projectId: ghost }), 409, 'operation_scope_mismatch');
+    await expectError(`/api/projects/${ghost}/apply`, post({ ...selected, projectId: ghost }), 404, 'project_not_found');
+    await expectError(
+      `/api/projects/${pid}/approvals`,
+      post({ proposalId: 'missing', operationIds: [selected.id] }),
+      404,
+      'proposal_not_found',
+    );
+    await expectError(
+      `/api/projects/${pid}/approvals`,
+      post({ proposalId: proposal.id, operationIds: ['outside'] }),
+      400,
+      'invalid_approval',
+    );
+    await expectError(
+      `/api/projects/${pid}/actions/core.projects.list`,
+      post({ input: {}, snapshot: { projectId: pid, projectVersion: 999 } }),
+      409,
+      'snapshot_unavailable',
     );
   });
 

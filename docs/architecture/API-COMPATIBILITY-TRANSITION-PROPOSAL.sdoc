@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: bbeeb3a55bb22f6d33645869ac637ace
-TITLE: 初回本番導入前の API epoch 5 契約是正
+TITLE: 初回本番導入前の API 契約収束
 UID: DOC-ARCHITECTURE-API-COMPATIBILITY-TRANSITION-PROPOSAL
 OPTIONS:
   ENABLE_MID: True
@@ -13,7 +13,8 @@ IMPORT_FROM_FILE: @codexia
 MID: 4f1d59b2f54b35c7a5eaa089f089612a
 STATEMENT: >>>
 **種別は承認済みの規範的設計。**
-この文書は [LINK: DOC-ARCHITECTURE-API-CONTRACT-操作の追加変更廃止, HTTP API 契約] に基づき、初回本番導入前に一度だけ行う API epoch 4 → 5 の対象と受入条件を定める。
+この文書は [LINK: DOC-ARCHITECTURE-API-CONTRACT-操作の追加変更廃止, HTTP API 契約] に基づき、正式リリース前に行う HTTP 契約の収束の対象と受入条件を定める。
+旧 API・旧 OpenAPI との後方互換は維持しない。全 operation の公開契約、生成 Validator と Serializer、実ワイヤ、生成クライアントを、一つの正しい契約へ揃える。
 実装済みのワイヤ契約は TypeSpec と同一ソースから生成した OpenAPI で確認する。
 <<<
 
@@ -32,6 +33,8 @@ STATEMENT: >>>
 | 7 操作の HTTP 200 応答 | `jobs_list_get`、`project_modules_get`、`project_contributions_get`、`project_history_get`、`auth_list_consents_get`、`api_version_get`、`api_browser_version_get` の成功応答をTypeSpecで実際の承認済みDTO形状に揃え、応答乖離を解消する。不要になった `x-codexia-desktop-response-schema` / `x-codexia-runtime-response-deviation` を撤去し、生成Validator/Serializerとクライアントを一致させる |
 | PostgreSQL永続化JSON入力のU+0000禁止 | PersistenceのJSON書込22操作について、文字列値とobject keyにおけるU+0000を任意深度で禁止する。TypeSpecの操作宣言から再帰JSON Schemaを生成し、公開OpenAPIとFastify/Ajvを一致させる。値の削除・置換・独自エスケープ、Schemathesisの除外は禁止。日本語・絵文字・改行・タブは維持する。非永続化のJSONやレスポンスに禁止を拡張しない |
 | 親Documentが存在しない場合の404 | `persistence_documents_post` の実APIが返す `404 PERSISTENCE_NOT_FOUND` を明示的に応答契約へ追加する。存在しない親を暗黙に新規作成せず、DBの部分更新を起こさない |
+| 到達不能な旧応答 | `project_apply_post` と `project_scratch_post` の旧 200、`persistence_anchor_mentions_post` の旧 201、`project_approvals_post` の旧 JSON 200、Backup の `activate`/`disable` の 412 と `runs` の 429 を撤去する。実 API が返す応答だけを宣言する |
+| 永続化・Backup・公開入口の応答と入力 | `persistence_nodes_get` は常に版付き browse 形状（`nodes`、`nextCursor`、`projectVersion`、`limit` 1〜100）を返す。変更集合と review feed は厳密な DTO を公開応答とする。`health_ready_get` の setup 専用応答は `ReadinessResponse` に揃える。公開 share の 404 は `ApiError` を満たす。Backup draft は provider 別の addressing、region、bucket、credential 値、retentionRequest を契約へ宣言する |
 | MCP 4 操作の HTTP 405 応答 | `mcp_root_get`、`mcp_root_delete`、`project_mcp_stream_get`、`project_mcp_stream_delete` の入場後の 405 を、公式 SDK の JSON-RPC エラー本文と必須の `Allow: POST` に揃える |
 
 POST 本文の `revision` は1〜2147483647の整数、`probeId` は UUID とする。
@@ -51,11 +54,9 @@ TITLE: 比較基準と照合
 [TEXT]
 MID: d04abb474f98e93e2c7d5536fb659049
 STATEMENT: >>>
-1. 実装前に、保護された運用記録または既存 Preflight の読取証拠から、対象が初回本番導入前であることを確認する。本番導入済みまたは確認不能なら epoch を変更しない。OCI 成果物の発行や Access の疎通確認は本番の初回 Backend activation を証明しない。
-2. epoch 4 → 5 の承認済み比較基準は、審査した epoch 4 の基準コミットを不変のアンカーとして保持する。PR の `pull_request.base.sha` または main push の `before` を比較元として取得し、そのコミットから TypeSpec・依存ロック・生成手順に従い OpenAPI を生成する。イベントの比較元 SHA がアンカーと異なる場合は、比較元とアンカーそれぞれの生成 OpenAPI 全体および Backend・Frontend の互換マニフェストが完全に一致するときだけ、同じ承認を適用する。契約内容の違いは微小でも再審査を要し、SHA の追加列挙だけで承認しない。
-3. 固定版 `--flatten-allof` を使用して `allOf` 合成後のschemaを比較する。oasdiff の `breaking --format json --allow-external-refs=false --fail-on ERR` を実行する。基準と候補の SHA、完全な JSON、終了コード、生成 OpenAPI の差分を実装 PR に残す。承認済みの全対象（7操作の成功応答を含む）から差分を再生成し、正確なERR集合を確定する。旧暫定34件は固定条件ではない。
-4. epoch 4 → 5 の `ERR` は、承認時に記録した fingerprint・検出 ID・`operationId`・HTTP method・path の組を、欠落・重複・追加・入れ替わりのない集合の完全一致で照合する。oasdiff の終了コードもERR有無と一致させる。検出対象外の変更を許容するためにfingerprintだけを照合してはならない。oasdiff が `ERR` に分類しない差分を含め、生成 OpenAPI 全体を確認する。
-5. epoch 4 → 5 の例外は初回本番導入前に承認された契約内容に限る。比較元のコミット識別子は毎回固定して記録するが、承認の識別子はアンカーの契約内容であり、更新のたびにSHA許可一覧を伸ばさない。基準の生成不能、契約または互換マニフェストの不一致、承認済みERR集合との不一致は失敗とする。epoch 3 → 4 の歴史的承認は別の基準に従い、今回の契約同値性規則によって拡張しない。同一 epoch の `ERR` と承認外の遷移は引き続き拒否する。
+1. 比較元は PR の `pull_request.base.sha` または main push の `before` から取得し、そのコミットから TypeSpec・依存ロック・生成手順に従い OpenAPI を生成する。固定のアンカー SHA、承認済み `ERR` の fingerprint 一覧、SHA の許可一覧は持たない。
+2. 固定版 `--flatten-allof` を使用して `allOf` 合成後のschemaを比較する。oasdiff の `breaking --format json --allow-external-refs=false --fail-on ERR` を実行する。基準と候補の SHA、完全な JSON、終了コード、生成 OpenAPI の差分を実装 PR に残す。
+3. epoch が基準と同一なら `ERR` は 0 件でなければならない。epoch が基準からちょうど 1 進む変更では `ERR` を許容し、検出結果を PR に残す。このとき oasdiff の終了コードは `ERR` の有無と一致し、生成 OpenAPI、Backend・Frontend の互換マニフェストの epoch は同一の候補で一致しなければならない。epoch の後退と 2 以上の前進は拒否する。
 <<<
 
 [[/SECTION]]
@@ -69,8 +70,8 @@ TITLE: 切替と受入
 MID: a05391fcfeef7b7605edb06a8526ac1a
 STATEMENT: >>>
 - TypeSpec、Fastify の生成スキーマ、Desktop Web の Orval、Frontend と Backend の互換マニフェスト、配布契約を同じ候補 SHA で揃える。既存 iOS API 生成契約への影響を `ios/CodexiaTransport/generate.sh --check` で確認する。Native iOS 開発と IPA CI の凍結を継続する。
-- 生成の決定性、Redocly、oasdiff、実 API の認可、受付、7操作の200応答および405応答を同じ候補 SHA で検証する。移行後の比較では、イベントが示す新しい基準に対して同一 epoch の `ERR` を引き続き拒否する。
-- 初回導入では認定済みの互換 Frontend と Backend を使用する。既存稼働環境の epoch をまたぐ自動更新を拒否する。配備、復旧と再開は既存の [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 配備ライフサイクル] と [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 通常更新契約] に従う。
+- 生成の決定性、Redocly、oasdiff、実 API の認可、受付、収束した全 operation の応答および405応答を同じ候補 SHA で検証する。
+- 配備、復旧と再開は既存の [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 配備ライフサイクル] と [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 通常更新契約] に従う。
 <<<
 
 [[/SECTION]]

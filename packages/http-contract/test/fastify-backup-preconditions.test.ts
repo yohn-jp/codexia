@@ -129,36 +129,75 @@ test('generated backup draft schema requires If-Match and serializes the stale r
   assert.equal(missing.json().code, 'FST_ERR_VALIDATION');
   assert.equal(calls, 0);
 
-  const stale = await app.inject({ method: 'PUT', url, headers: { 'If-Match': '"1"' }, payload });
+  const stale = await app.inject({ method: 'PUT', url, headers: { 'If-Match': '"1"', 'X-Codexia-Csrf': '1' }, payload });
   assert.equal(stale.statusCode, 412, stale.payload);
   assert.deepEqual(stale.json(), staleRevision);
 
-  const current = await app.inject({ method: 'PUT', url, headers: { 'If-Match': '"2"' }, payload });
+  const current = await app.inject({ method: 'PUT', url, headers: { 'If-Match': '"2"', 'X-Codexia-Csrf': '1' }, payload });
   assert.equal(current.statusCode, 200, current.payload);
   assert.deepEqual(current.json(), config);
 });
 
-test('generated backup run schema requires Idempotency-Key and serializes the queued receipt', async t => {
-  const url = '/api/console/backups/runs';
-  const receipt = { runId: 'run-1', state: 'queued', createdAt: '2026-11-23T00:00:00.000Z' };
-  let calls = 0;
-  const app = registerBackupFixture(t, 'POST', url, async (request, reply) => {
-    calls++;
-    assert.equal(request.headers['idempotency-key'], 'backup-run-1');
-    return reply.code(202).send({ ...receipt, fixtureOnly: true });
-  });
+const probeId = '3f1c9a52-7d0e-4b86-9a31-5c2d8e4f6a10';
+const requestId = 'backup-request-0001';
+const acceptedBodies = [
+  {
+    url: '/api/console/backups/config/probes',
+    body: { revision: 3 },
+    receipt: { probeId: 'p-1', state: 'queued', createdAt: '2026-11-23T00:00:00.000Z' },
+  },
+  {
+    url: '/api/console/backups/config/activate',
+    body: { revision: 3, probeId, confirmed: true },
+    receipt: { operationId: 'op-1', state: 'queued', createdAt: '2026-11-23T00:00:00.000Z' },
+  },
+  {
+    url: '/api/console/backups/config/disable',
+    body: { revision: 3, confirmed: true },
+    receipt: { operationId: 'op-2', state: 'queued', createdAt: '2026-11-23T00:00:00.000Z' },
+  },
+  {
+    url: '/api/console/backups/runs',
+    body: { maintenanceWindowId: 'window_1', confirmed: true },
+    receipt: { runId: 'run-1', state: 'queued', createdAt: '2026-11-23T00:00:00.000Z' },
+  },
+];
 
-  const missing = await app.inject({ method: 'POST', url, payload: {} });
-  assert.equal(missing.statusCode, 400, missing.payload);
-  assert.equal(missing.json().code, 'FST_ERR_VALIDATION');
-  assert.equal(calls, 0);
+for (const { url, body, receipt } of acceptedBodies) {
+  test(`generated backup POST ${url} requires a typed closed body and a bounded Idempotency-Key`, async t => {
+    let calls = 0;
+    const app = registerBackupFixture(t, 'POST', url, async (_request, reply) => {
+      calls++;
+      return reply.code(202).send({ ...receipt, fixtureOnly: true });
+    });
+    const send = (headers: Record<string, string>, payload: unknown) =>
+      app.inject({ method: 'POST', url, headers, payload: payload as object });
+    const headers = { 'Idempotency-Key': requestId, 'X-Codexia-Csrf': '1' };
 
-  const accepted = await app.inject({
-    method: 'POST',
-    url,
-    headers: { 'Idempotency-Key': 'backup-run-1' },
-    payload: {},
+    for (const rejected of [
+      await send({ 'X-Codexia-Csrf': '1' }, body),
+      await send({ 'Idempotency-Key': requestId }, body),
+      await send({ 'Idempotency-Key': 'short', 'X-Codexia-Csrf': '1' }, body),
+      await send({ 'Idempotency-Key': 'a'.repeat(129), 'X-Codexia-Csrf': '1' }, body),
+      await send({ 'Idempotency-Key': 'invalid key with spaces!', 'X-Codexia-Csrf': '1' }, body),
+      await send(headers, {}),
+      await send(headers, { ...body, unknown: true }),
+      ...(Object.hasOwn(body, 'revision')
+        ? [await send(headers, { ...body, revision: 0 }), await send(headers, { ...body, revision: 2147483648 })]
+        : []),
+      ...(Object.hasOwn(body, 'confirmed') ? [await send(headers, { ...body, confirmed: false })] : []),
+      ...(Object.hasOwn(body, 'probeId') ? [await send(headers, { ...body, probeId: 'not-a-uuid' })] : []),
+      ...(Object.hasOwn(body, 'maintenanceWindowId')
+        ? [await send(headers, { ...body, maintenanceWindowId: '' }), await send(headers, { ...body, maintenanceWindowId: 'x'.repeat(65) })]
+        : []),
+    ]) {
+      assert.equal(rejected.statusCode, 400, rejected.payload);
+      assert.equal(rejected.json().code, 'FST_ERR_VALIDATION');
+    }
+    assert.equal(calls, 0);
+
+    const accepted = await send(headers, body);
+    assert.equal(accepted.statusCode, 202, accepted.payload);
+    assert.deepEqual(accepted.json(), receipt);
   });
-  assert.equal(accepted.statusCode, 202, accepted.payload);
-  assert.deepEqual(accepted.json(), receipt);
-});
+}

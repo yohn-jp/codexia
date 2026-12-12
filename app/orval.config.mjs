@@ -95,32 +95,6 @@ export const operationIds = [
 export const authMethodsOperationIds = ['auth_methods_get'];
 export const mainOperationIds = operationIds.filter(id => !authMethodsOperationIds.includes(id));
 
-// These are documented compatibility deviations, used by active Desktop
-// paths. Keep target-only operations excluded and review each ID deliberately.
-export const provisionalOperationIds = [
-  'api_browser_version_get',
-  'api_version_get',
-  'auth_list_consents_get',
-  ...backupConsoleOperationIds,
-  'job_get',
-  'jobs_list_get',
-  'persistence_anchor_mentions_post',
-  'persistence_changeset_apply_post',
-  'persistence_changeset_approve_post',
-  'persistence_changeset_get',
-  'persistence_changeset_reject_post',
-  'persistence_changesets_get',
-  'persistence_nodes_get',
-  'persistence_review_feed_get',
-  'project_action_post',
-  'project_apply_post',
-  'project_approvals_post',
-  'project_contributions_get',
-  'project_modules_get',
-  'public_share_get',
-  'public_share_scene_get',
-];
-
 export function httpClientConfig(input, outputDirectory) {
   return {
     input: {

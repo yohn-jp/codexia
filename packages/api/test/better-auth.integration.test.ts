@@ -351,6 +351,26 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
       'the server-verified consent context must bind the registered callback',
     );
 
+    // The declared 415 ApiError response is emitted by the real consent-context route.
+    const contextHeaders = { cookie: cookieHeader(), origin, 'content-type': 'application/json' };
+    const unsupportedContext = await apiRequest(`${baseAuth}/oauth2/consent-context`, {
+      method: 'POST',
+      headers: { ...contextHeaders, 'content-type': 'text/plain' },
+      body: '{}',
+    });
+    assert.equal(unsupportedContext.status, 415);
+    assert.equal((await unsupportedContext.json()).code, 'JSON_REQUIRED');
+
+    // The declared 413 ApiError response is emitted by the real route when the JSON body exceeds the Fastify limit.
+    // The fixture proxy cannot relay a rejection that closes before the body is read, so this request goes to the API itself.
+    const oversizedContext = await fetch(`${fixture.backendOrigin()}/api/auth/oauth2/consent-context`, {
+      method: 'POST',
+      headers: { ...contextHeaders, origin: fixture.backendOrigin() },
+      body: JSON.stringify({}).padEnd(12 * 1024 * 1024 + 1),
+    });
+    assert.equal(oversizedContext.status, 413);
+    assert.equal((await oversizedContext.json()).code, 'BODY_TOO_LARGE');
+
     const consent = (await client.$fetch('/oauth2/consent', { method: 'POST', body: { accept: true } })) as {
       data?: { url: string };
       error?: unknown;

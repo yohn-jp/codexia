@@ -165,10 +165,11 @@ export class ModuleProposals {
   }
   async getProposal(projectId: string, proposalId: string): Promise<ProposalStatus | null> {
     return this.persistence.read(async reader => {
-      const found = await this.proposalStatus(reader, projectId, proposalId);
-      if (!found) return null;
+      // Resolve the project first so a malformed or unknown project ID is a missing proposal, not a storage error.
       const project = await reader.getProject(pid(projectId));
       if (!project) return null;
+      const found = await this.proposalStatus(reader, projectId, proposalId);
+      if (!found) return null;
       return { ...found.status, stale: found.status.proposal.snapshot.projectVersion !== project.version };
     });
   }
@@ -275,7 +276,11 @@ export class ModuleProposals {
   }
 
   async apply(projectId: string, operation: ChangeOperation): Promise<ApplyReceipt> {
-    assertChangeOperation(operation);
+    try {
+      assertChangeOperation(operation);
+    } catch (error) {
+      fail(400, 'invalid_operation', error instanceof Error ? error.message : 'Invalid change operation');
+    }
     assertUserOperationPaths(operation);
     if (operation.projectId !== projectId) {
       fail(409, 'operation_scope_mismatch', 'Operation belongs to another project');
@@ -283,7 +288,10 @@ export class ModuleProposals {
 
     return this.persistence.transaction(async transaction => {
       // Serialize every project mutation before reading approval or precondition state.
-      await transaction.assertProjectVersion(pid(projectId));
+      await transaction.assertProjectVersion(pid(projectId)).catch((error: unknown) => {
+        if (error instanceof PersistenceError && error.code === 'not_found') fail(404, 'project_not_found', 'Project not found');
+        throw error;
+      });
       const proposalRecords = (await transaction.listModuleRecords(pid(projectId), AUTHORITY)).filter(record =>
         record.key.startsWith('proposal:'),
       );

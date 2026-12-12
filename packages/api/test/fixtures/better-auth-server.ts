@@ -52,6 +52,8 @@ export interface BootstrapRegistration {
 
 export interface BetterAuthFixture {
   readonly apiOrigin: string;
+  /** Loopback origin of the real API server behind the public proxy, for observing early rejections the proxy cannot relay. */
+  backendOrigin(): string;
   readonly tlsCaCertificate?: string;
   readonly issuer: string;
   readonly audience: string;
@@ -724,6 +726,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
 
     return {
       apiOrigin,
+      backendOrigin: () => `http://127.0.0.1:${apiBackendPort}`,
       ...(options.includeMcp ? { tlsCaCertificate: certificate.toString('utf8') } : {}),
       issuer,
       audience,

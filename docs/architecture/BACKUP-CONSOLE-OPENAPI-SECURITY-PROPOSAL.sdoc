@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: b97822c88a1dbc1ff27fc551fde01153
 STATEMENT: >>>
-**種別は承認済みの API epoch 5 設計。** HTTP ワイヤ契約と Backup Console の所有者を対象とする。
+**種別は承認済みの正式リリース前の契約収束設計。** HTTP ワイヤ契約と Backup Console の所有者を対象とする。
 扱う変更は、公開 OpenAPI の `security` 宣言の訂正である。
 <<<
 
@@ -61,7 +61,7 @@ STATEMENT: >>>
 
 全 11 操作の `security` に既存の `OwnerSessionCookie` を指定する。
 既存の認証方式の削除は oasdiff の `api-security-removed` に該当する。
-実装前に初回本番導入前であることを確認し、基準 SHA と `ERR` の完全照合を行う。 [LINK: DOC-ARCHITECTURE-API-COMPATIBILITY-TRANSITION-PROPOSAL, API epoch 5 契約是正]
+比較基準と `ERR` の扱いは [LINK: DOC-ARCHITECTURE-API-COMPATIBILITY-TRANSITION-PROPOSAL, 初回本番導入前の API 契約収束] に従う。
 <<<
 
 [[/SECTION]]

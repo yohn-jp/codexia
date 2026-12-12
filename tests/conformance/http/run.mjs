@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer as createHttpServer, request as httpRequest } from 'node:http';
 import { once } from 'node:events';
 import { spawn } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
-import { verifySemanticControls } from './semantic-controls.mjs';
+import { createRequire } from 'node:module';
+import { verifyOwnerReadSuccess, verifySemanticControls } from './semantic-controls.mjs';
 import { tmpdir } from 'node:os';
 import { format } from 'node:util';
 import { fileURLToPath } from 'node:url';
@@ -44,7 +46,7 @@ const report = {
     includePathRegex: '^/api/v1/persistence(?:/|$)',
     operations: [],
     excludedOperationCount: 0,
-    excludedReason: 'non-persistence paths are outside this Postgres persistence route pass; auth, MCP, streaming, module, and owner API groups require their own fixture semantics',
+    excludedReason: 'auth, MCP, streaming, module, Backup Console, and mutating owner API operations are outside this pass; they require their own fixture semantics or independent evidence',
   },
   phases: [],
 };
@@ -102,6 +104,35 @@ try {
   base.phase.gate = validatePhase(base.phase, { expectedExitCode: 0, selected: report.openapi.persistenceOperationCount });
   if (!base.phase.gate.passed) failed = true;
   report.semanticControls = await verifySemanticControls(fixture.apiOrigin, token);
+
+  // Owner API reads share the fixture, bearer and state already prepared for persistence; mutation and SSE
+  // operations keep their dedicated evidence.
+  const ownerRead = ownerReadOperations(openApiPath);
+  report.target.operations.push(`${ownerRead.length} owner API GET operations outside persistence`);
+  report.target.excludedOperationCount -= ownerRead.length;
+  const ownerReadPhase = await executeSchemathesis({
+    name: 'owner-api-read',
+    schema,
+    url: fixture.apiOrigin,
+    token,
+    reportDir,
+    includeOperationIds: ownerRead.map(({ operationId }) => operationId),
+    checks: 'not_a_server_error,status_code_conformance,content_type_conformance,response_headers_conformance,response_schema_conformance',
+    maxExamples: 3,
+    expectedFailure: false,
+  });
+  report.phases.push(ownerReadPhase.phase);
+  ownerReadPhase.phase.gate = validatePhase(ownerReadPhase.phase, { expectedExitCode: 0, selected: ownerRead.length });
+  if (!ownerReadPhase.phase.gate.passed) failed = true;
+  // Executing an operation is not proof of a normal response: record which selected operations were seen returning 2xx.
+  const successProven = await verifyOwnerReadSuccess(fixture.apiOrigin, token);
+  const selectedIds = ownerRead.map(({ operationId }) => operationId);
+  report.ownerReadSuccess = {
+    proven: successProven,
+    unproven: selectedIds.filter(operationId => !successProven.includes(operationId)),
+    outsideSelection: successProven.filter(operationId => !selectedIds.includes(operationId)),
+  };
+  if (report.ownerReadSuccess.outsideSelection.length || report.ownerReadSuccess.unproven.some(operationId => operationId !== 'project_proposal_get')) failed = true;
 
   controlProxy = await startResponseProxy(fixture.apiOrigin, false);
   const control = await executeSchemathesis({
@@ -170,7 +201,7 @@ await writeFile(resolve(reportDir, 'summary.json'), `${JSON.stringify(report, nu
 process.stdout.write(`${report.result}: HTTP Schemathesis conformance; evidence: ${resolve(reportDir, 'summary.json')}\n`);
 if (failed) process.exitCode = 1;
 
-async function executeSchemathesis({ name, schema, url, token, reportDir, includePathRegex, includeOperationId, checks, maxExamples, expectedFailure, recordHar = false }) {
+async function executeSchemathesis({ name, schema, url, token, reportDir, includePathRegex, includeOperationId, includeOperationIds = [], checks, maxExamples, expectedFailure, recordHar = false }) {
   const outputJsonPath = resolve(reportDir, `${name}.schemathesis.json`);
   const outputHarPath = resolve(reportDir, `${name}.har.json`);
   const logPath = resolve(reportDir, `${name}.log`);
@@ -192,6 +223,7 @@ async function executeSchemathesis({ name, schema, url, token, reportDir, includ
     '--checks', checks,
     ...(includePathRegex ? ['--include-path-regex', includePathRegex] : []),
     ...(includeOperationId ? ['--include-operation-id', includeOperationId] : []),
+    ...includeOperationIds.flatMap(operationId => ['--include-operation-id', operationId]),
     '--max-examples', String(maxExamples),
     '--seed', '654659',
     '--generation-deterministic',
@@ -401,4 +433,18 @@ function safeError(error) {
 
 function closeServer(server) {
   return new Promise((resolveClose, reject) => server.close(error => error ? reject(error) : resolveClose()));
+}
+
+// Independent selection from the generated contract: owner-principal GETs that are neither event streams nor MCP transport (MCP is covered by tests/conformance/mcp).
+function ownerReadOperations(openApiFile) {
+  const { parse } = createRequire(resolve(root, 'packages/http-contract/package.json'))('yaml');
+  const contract = parse(readFileSync(openApiFile, 'utf8'));
+  const operations = [];
+  for (const [path, item] of Object.entries(contract.paths)) {
+    const operation = item.get;
+    if (!operation?.operationId || path.startsWith('/api/v1/persistence') || path.endsWith('/events') || path.includes('/modules/mcp/')) continue;
+    if (!/^\/api\/(?:session|inbox|review-queue|projects)(?:\/|$)/u.test(path)) continue;
+    operations.push({ path, operationId: operation.operationId });
+  }
+  return operations;
 }

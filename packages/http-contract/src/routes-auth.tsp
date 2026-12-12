@@ -38,20 +38,16 @@ model OAuthConsentRow {
 model OAuthConsentRowList is Array<OAuthConsentRow>;
 
 @tag("auth-adapter")
-@extension("x-codexia-contract-status", "incomplete")
 @extension("x-codexia-principal", "OWNER-SESSION; same-origin request")
 @useAuth(OwnerSessionCookie)
 @route("/api/auth/oauth2/consent-context") @post @operationId("auth_consent_context_post")
-op getOAuthConsentContext(@body body: OAuthConsentContextRequest): OAuthConsentContextBody | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 401; @body body: ApiError; } | { @statusCode _: 403; @body body: ApiError; };
+op getOAuthConsentContext(@body body: OAuthConsentContextRequest): OAuthConsentContextBody | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 401; @body body: ApiError; } | { @statusCode _: 403; @body body: ApiError; } | JsonBodyRejected;
 
 @tag("auth-adapter")
-@extension("x-codexia-contract-status", "incomplete")
 @extension("x-codexia-principal", "OWNER-SESSION; same-origin request")
 @useAuth(OwnerSessionCookie)
-@extension("x-codexia-runtime-response-deviation", "Runtime serializes the consent list as a top-level array; the approved baseline response body is an object. Keep the published compatibility schema unchanged and use the Codexia desktop response projection metadata for the verified typed array shape until an approved compatibility correction.")
-@extension("x-codexia-desktop-response-schema", "#/components/schemas/OAuthConsentRowList")
 @route("/api/auth/oauth2/get-consents") @get @operationId("auth_list_consents_get")
-op listOAuthConsents(): JsonResponse | { @statusCode _: 401; @body body: ApiError; } | { @statusCode _: 403; @body body: ApiError; };
+op listOAuthConsents(): OAuthConsentRowList | { @statusCode _: 401; @body body: ApiError; } | { @statusCode _: 403; @body body: ApiError; };
 
 model OwnerSecurityIdentity {
   provider: { status: "not-configured" | "operator-configured-unverified"; };
