@@ -5,6 +5,7 @@ import {
   assertProjectPath,
   type ChangeOperation,
   type ChangeProposal,
+  isModulePreservationArchivePath,
   type JobRequest,
   MAX_JOB_INPUT_BYTES,
   type ModuleAction,
@@ -88,7 +89,6 @@ const MAX_VOICE_CORPUS_CHARACTERS = 20_000;
 const MAX_VOICE_ATTRIBUTIONS = 100;
 const LINT_PATH_PREFIX = 'manuscript/';
 const NATIVE_SCENE_BODY_PATH = /^documents\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.md$/u;
-const PRESERVATION_ARCHIVE_PATH = /^meta\/scriptorium\/modules\/[^/]+\/legacy(?:\/|$)/u;
 const MAX_WORKER_TIME_MS = 120_000;
 const LINT_CONFIG_PATH = 'meta/scriptorium/modules/diagnostics/lint-rules.yaml';
 const TONE_CONFIG_PATH = 'meta/scriptorium/modules/diagnostics/tone-lexicon.yaml';
@@ -975,7 +975,7 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
           document.kind === 'scene' &&
           manuscript === path &&
           (typeof type !== 'string' || type === 'scene') &&
-          !PRESERVATION_ARCHIVE_PATH.test(document.metadataPath)
+          !isModulePreservationArchivePath(document.metadataPath)
         );
       });
       if (!linkedScene) {

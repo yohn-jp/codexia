@@ -2,21 +2,7 @@ import { useId } from 'react';
 import type { PersistenceAnchorView } from '../api';
 import { Button } from '../ui/Button';
 import * as styles from './KnowledgeContextInspector.css';
-
-function statusLabel(status: string): string {
-  const labels: Record<string, string> = {
-    proposed: '候補',
-    confirmed: '確認済み',
-    ambiguous: '曖昧',
-    candidate: '候補',
-    needs_review: '要確認',
-    orphaned: '孤立',
-    stale: '古い状態',
-    rejected: '却下',
-    retired: '退役',
-  };
-  return `${status} · ${labels[status] ?? '状態を確認'}`;
-}
+import { knowledgeStatusLabel } from './knowledge-status-label';
 
 function revisionLabel(item: PersistenceAnchorView, documentId?: string, revisionId?: string, clean = false): string {
   if (item.anchor.documentId !== documentId || item.anchor.revisionId !== revisionId) return '過去または別文書の保存済みRevision';
@@ -84,7 +70,7 @@ export function KnowledgeEvidenceList({
                       {path ?? (documentsLoading ? '文書階層を照合中' : '文書名を取得できません')}
                     </strong>
                   </div>
-                  <span className={styles.evidenceStatus}>Anchor · {statusLabel(item.anchor.status)}</span>
+                  <span className={styles.evidenceStatus}>Anchor · {knowledgeStatusLabel(item.anchor.status)}</span>
                 </div>
                 <blockquote className={styles.quote}>
                   {item.quote || '引用本文を取得できません。保存された位置とRevisionを確認してください。'}
@@ -96,7 +82,7 @@ export function KnowledgeEvidenceList({
                   </div>
                   <div className={styles.factRow}>
                     <dt className={styles.factTerm}>Knowledgeリンク</dt>
-                    <dd className={styles.factValue}>{link ? statusLabel(link.status) : '状態を確認できません'}</dd>
+                    <dd className={styles.factValue}>{link ? knowledgeStatusLabel(link.status) : '状態を確認できません'}</dd>
                   </div>
                 </dl>
                 {item.anchor.id === selectedEvidenceId && <p className={styles.selectedNote}>原稿の根拠選択で選ばれています。</p>}
