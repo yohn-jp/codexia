@@ -175,9 +175,9 @@ test('typing in the manuscript changes no other panel and reads nothing from the
   await page.keyboard.type('A');
   await expectDeviceDraft(page);
   await manuscriptEditor(page).press('ControlOrMeta+End');
-  // `clock.install()` alone leaves time flowing, so the editor's 80 ms idle term resolution would fire in any pause between
-  // two keys on a loaded runner. Pausing the clock holds every timer, so what is observed is the key path itself.
-  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
+  // `clock.install()` leaves time flowing. Freeze at the observed current time rather than jumping
+  // 1,000 ms forward and executing pending idle/outline timers during the observation setup.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now()));
   await page.evaluate(() => (window as unknown as { __touchedPanels: Set<string> }).__touchedPanels.clear());
   requests.length = 0;
   await page.keyboard.type(' plain sentence typed one key at a time.', { delay: 5 });
