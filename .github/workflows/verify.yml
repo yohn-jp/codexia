@@ -62,7 +62,11 @@ jobs:
         run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Read the canonical PostgreSQL image
         id: postgres
-        run: echo "image=$(sed -n 's/^Image=//p' deploy/quadlet/codexia-db.container)" >> "$GITHUB_OUTPUT"
+        run: |
+          set -euo pipefail
+          image="$(sed -n 's/^Image=//p' deploy/quadlet/codexia-db.container)"
+          [[ "$image" =~ ^docker\.io/library/postgres:17-bookworm@sha256:[a-f0-9]{64}$ ]]
+          echo "image=$image" >> "$GITHUB_OUTPUT"
       - name: Select affected validations
         id: select
         env:
