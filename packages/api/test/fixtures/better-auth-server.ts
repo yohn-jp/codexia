@@ -165,11 +165,15 @@ function proxyApiRequests(
   const headers = useTls
     ? { ...incoming.headers, 'x-forwarded-proto': 'https', ...(host ? { 'x-forwarded-host': host } : {}) }
     : incoming.headers;
-  const upstream = nodeHttpRequest({ hostname: '127.0.0.1', port, method: incoming.method, path: incoming.url, headers }, response => {
-    outgoing.writeHead(response.statusCode ?? 502, response.headers);
-    // Propagate interrupted backend streams so the proxy can close before its client is disposed.
-    pipeline(response, outgoing, () => {});
-  });
+  // The backend is replaced on restartApi(); never reuse a pooled socket to the retired listener.
+  const upstream = nodeHttpRequest(
+    { hostname: '127.0.0.1', port, method: incoming.method, path: incoming.url, headers, agent: false },
+    response => {
+      outgoing.writeHead(response.statusCode ?? 502, response.headers);
+      // Propagate interrupted backend streams so the proxy can close before its client is disposed.
+      pipeline(response, outgoing, () => {});
+    },
+  );
   upstream.on('error', () => {
     if (!outgoing.headersSent) outgoing.writeHead(502);
     outgoing.end();
@@ -789,6 +793,9 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
         return { accessToken: token.access_token, refreshToken: token.refresh_token ?? refreshToken };
       },
       async restartApi() {
+        const previousPort = apiBackendPort;
+        // During restart, the public proxy must not forward requests to the retired listener.
+        apiBackendPort = undefined;
         if (apiServer) await close(apiServer);
         apiServer = undefined;
         const moduleCache = options.appProfile?.runtimeOptions?.cacheDirectory;
@@ -802,7 +809,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
         runtime = createBetterAuthRuntime(runtimeConfig);
         await runtime.assertRegisteredClients();
         apiServer = makeApi();
-        apiBackendPort = await listen(apiServer, apiBackendPort ?? 0);
+        apiBackendPort = await listen(apiServer, previousPort ?? 0);
       },
       async close() {
         try {
