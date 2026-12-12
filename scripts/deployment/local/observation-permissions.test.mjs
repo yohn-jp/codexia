@@ -14,9 +14,9 @@ afterEach(cleanupRigs);
 const READ_OR_WRITE = (read, write) => [read, write];
 const ENDPOINTS = [
   [/\/accounts\/[^/]+\/cfd_tunnel/, READ_OR_WRITE('Cloudflare One Connector: cloudflared Read', 'Cloudflare One Connector: cloudflared Write')],
-  [/\/accounts\/[^/]+\/access\/tags/, READ_OR_WRITE('Access Tags Read', 'Access Tags Write')],
-  [/\/accounts\/[^/]+\/access\/(policies|apps)/, READ_OR_WRITE('Access Apps and Policies Read', 'Access Apps and Policies Write')],
-  [/\/accounts\/[^/]+\/access\/service_tokens/, READ_OR_WRITE('Access Service Tokens Read', 'Access Service Tokens Write')],
+  [/\/accounts\/[^/]+\/access\/tags/, READ_OR_WRITE('Access: Tags Read', 'Access: Tags Write')],
+  [/\/accounts\/[^/]+\/access\/(policies|apps)/, READ_OR_WRITE('Access: Apps and Policies Read', 'Access: Apps and Policies Write')],
+  [/\/accounts\/[^/]+\/access\/service_tokens/, READ_OR_WRITE('Access: Service Tokens Read', 'Access: Service Tokens Write')],
   [/\/accounts\/[^/]+\/workers\/workers/, READ_OR_WRITE('Workers Scripts Read', 'Workers Scripts Write')],
   [/\/zones\/[^/]+\/workers\/routes/, READ_OR_WRITE('Workers Routes Read', 'Workers Routes Write')],
   [/\/zones\/[^/]+\/dns_records/, READ_OR_WRITE('DNS Read', 'DNS Write')],

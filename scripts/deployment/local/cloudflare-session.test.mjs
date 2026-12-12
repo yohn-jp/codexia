@@ -659,8 +659,8 @@ describe('role permission plans against the measured catalog', () => {
 
   it('gives the infrastructure role Read and Write for every resource family OpenTofu manages and the observer re-reads', () => {
     const families = [
-      ['Cloudflare One Connector: cloudflared', 'account'], ['Access Apps and Policies', 'account'], ['Access Tags', 'account'],
-      ['Access Service Tokens', 'account'], ['Workers Scripts', 'account'], ['DNS', 'zone'], ['Workers Routes', 'zone'],
+      ['Cloudflare One Connector: cloudflared', 'account'], ['Access: Apps and Policies', 'account'], ['Access: Tags', 'account'],
+      ['Access: Service Tokens', 'account'], ['Workers Scripts', 'account'], ['DNS', 'zone'], ['Workers Routes', 'zone'],
     ];
     for (const [family, kind] of families) {
       const names = ROLE_PLANS.infrastructure[/** @type {'account' | 'zone'} */ (kind)];

@@ -58,12 +58,12 @@ cf accounts tokens delete "<token-id>" --force
 | Account | Account Settings Read | c1fde68c7bcc44588cbb6ddbc16d6480 |
 | Account | Cloudflare One Connector: cloudflared Read | c1968d31028d4239976ec3bc4750bbf6 |
 | Account | Cloudflare One Connector: cloudflared Write | 037b9e348b3b42d4b46ea2fcb1cfb3e7 |
-| Account | Access Apps and Policies Read | 7ea222f6d5064cfa89ea366d7c1fee89 |
-| Account | Access Apps and Policies Write | 1e13c5124ca64b72b1969a67e8829049 |
-| Account | Access Service Tokens Read | 91f7ce32fa614d73b7e1fc8f0e78582b |
-| Account | Access Service Tokens Write | a1c0fec57cf94af79479a6d827fa518c |
-| Account | Access Tags Read | f6f99815bf8f4f7abffe6bc73873a5b9 |
-| Account | Access Tags Write | d320e35958c845c89e69098a4ea38f64 |
+| Account | Access: Apps and Policies Read | 7ea222f6d5064cfa89ea366d7c1fee89 |
+| Account | Access: Apps and Policies Write | 1e13c5124ca64b72b1969a67e8829049 |
+| Account | Access: Service Tokens Read | 91f7ce32fa614d73b7e1fc8f0e78582b |
+| Account | Access: Service Tokens Write | a1c0fec57cf94af79479a6d827fa518c |
+| Account | Access: Tags Read | f6f99815bf8f4f7abffe6bc73873a5b9 |
+| Account | Access: Tags Write | d320e35958c845c89e69098a4ea38f64 |
 | Account | Workers Scripts Read | 1a71c399035b4950a1bd1466bbe4f420 |
 | Account | Workers Scripts Write | e086da7e2179491d91ee5f35b3ca210a |
 | Zone | Zone Read | c8fed203ed3043cba015a93ad1616f1f |
@@ -71,6 +71,8 @@ cf accounts tokens delete "<token-id>" --force
 | Zone | DNS Write | 4755a26eedb94da69e1066d98aa820be |
 | Zone | Workers Routes Read | 2072033d694d415a936eaeb94e6405b8 |
 | Zone | Workers Routes Write | 28f4b596e7d643029c524985477ae49a |
+
+2026-12-12のAccount API Token権限カタログ再観測（GET `/accounts/{account_id}/tokens/permission_groups`、437件、ID重複なし）で、上表のAccess系6件の名称をコロン付きの現行名称へ訂正した。IDとscopeは従来の記録と一致。必要14件は全て一意に存在し、Workers Scripts WriteとDNS Writeのみ `is_selectable: false`。今回の再観測は読取のみで、Token発行・個別endpoint認可は未検証。
 
 発行時は `effect: allow` とし、Accountグループは `{"com.cloudflare.api.account.<account-id>":"*"}`、Zoneグループは `{"com.cloudflare.api.account.zone.<zone-id>":"*"}` の別ポリシーへ分離した。IDは観測時のcatalog値。実装の不変ハードコードを要求しない。
 
