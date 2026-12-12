@@ -64,7 +64,7 @@ umask 077
 printf '%s' "$database_password" > "$secret_directory/postgres-password"
 chmod 0444 "$secret_directory/postgres-password"
 
-"$engine" build --format oci --pull --build-arg "PROFILE=$profile" --tag "$image" .
+"$engine" build --format docker --pull --build-arg "PROFILE=$profile" --tag "$image" .
 "$engine" network create "$verification_network" >/dev/null
 "$engine" run --detach --name "$database_container" --network "$verification_network" \
   --env POSTGRES_USER=codexia --env POSTGRES_DB=codexia_verify --env POSTGRES_PASSWORD_FILE=/run/secrets/postgres-password \

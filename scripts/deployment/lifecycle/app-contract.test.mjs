@@ -275,7 +275,7 @@ test('real app and Better Auth transitions execute independently and missing sta
   assert.ok(fixture.includes('scripts/verification/artifacts/sshfs-fixture.mjs'));
   assert.ok(fixture.includes('authorized_keys:ro'));
   assert.doesNotMatch(fixture, /\b(?:docker|podman) (?:build|save|pull)\b/u);
-  assert.match(producer, /podman build --format oci --platform linux\/amd64/u);
+  assert.match(producer, /podman build --format docker --platform linux\/amd64/u);
   assert.ok(producer.includes('codexia-backup@127.0.0.1 true'));
   assert.doesNotMatch(image, /COPY.*authorized_keys/u, 'per-run keys must never be packaged into the image');
   assert.ok(entry.includes('test -s /home/codexia-backup/.ssh/authorized_keys'));

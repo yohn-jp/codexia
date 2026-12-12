@@ -249,7 +249,7 @@ jobs:
           version="$(node scripts/release/components/version.mjs backend)"
           echo "CODEXIA_RELEASE_VERSION=$version" >> "$GITHUB_ENV"
           # Build directly in the local rootless OCI store; retain the pinned input and cache mount.
-          podman build --format oci --platform linux/amd64 --ignorefile Dockerfile.backend.dockerignore \
+          podman build --format docker --platform linux/amd64 --ignorefile .dockerignore \
             --build-arg "CODEXIA_RELEASE_VERSION=$version" \
             --build-arg "CODEXIA_PRODUCER_REVISION=$SOURCE_SHA" \
             --build-arg "PROFILE=$PROFILE" \
@@ -267,9 +267,9 @@ jobs:
         run: |
           set -o pipefail
           if command -v pigz >/dev/null 2>&1; then
-            podman save --format oci-archive codexia-backend-ci | pigz -1 -p 2 > "$RUNNER_TEMP/codexia-backend-image.tar.gz"
+            podman save --format docker-archive codexia-backend-ci | pigz -1 -p 2 > "$RUNNER_TEMP/codexia-backend-image.tar.gz"
           else
-            podman save --format oci-archive codexia-backend-ci | gzip -1 > "$RUNNER_TEMP/codexia-backend-image.tar.gz"
+            podman save --format docker-archive codexia-backend-ci | gzip -1 > "$RUNNER_TEMP/codexia-backend-image.tar.gz"
           fi
       - uses: actions/upload-artifact@v7.0.2
         with:
