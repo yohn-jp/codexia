@@ -141,7 +141,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: '24.22.3'
+          node-version-file: .node-version
       - name: Install frozen CI evidence dependencies
         run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Verify completed source and select changed frontend paths
@@ -189,7 +189,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: '24.22.3'
+          node-version-file: .node-version
       - name: Load reviewed production OAuth settings
         env:
           CODEXIA_CONFIGURATION_MODE: ${{ github.event_name == 'pull_request' && 'fixture' || 'repository' }}
@@ -257,7 +257,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: '24.22.3'
+          node-version-file: .node-version
       - name: Load reviewed production OAuth settings
         env:
           CODEXIA_CONFIGURATION_MODE: ${{ github.event_name == 'pull_request' && 'fixture' || 'candidate' }}
@@ -356,7 +356,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: '24.22.3'
+          node-version-file: .node-version
       - name: Load reviewed production OAuth settings
         env:
           CODEXIA_CONFIGURATION_MODE: ${{ github.event_name == 'pull_request' && 'fixture' || 'repository' }}
@@ -473,7 +473,7 @@ jobs:
           management: runtime
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: '24.22.3'
+          node-version-file: .node-version
       - name: Load reviewed production OAuth settings
         env:
           CODEXIA_CONFIGURATION_MODE: ${{ github.event_name == 'pull_request' && 'fixture' || 'repository' }}

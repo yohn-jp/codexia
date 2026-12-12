@@ -49,7 +49,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: '24.22.3'
+          node-version-file: .node-version
       - uses: docker/login-action@v4.8.0
         with:
           registry: ghcr.io

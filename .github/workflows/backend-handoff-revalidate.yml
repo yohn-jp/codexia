@@ -37,7 +37,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: '24.22.3'
+          node-version-file: .node-version
       - name: Prepare frozen Node toolchain
         run: |
           set -euo pipefail
@@ -64,7 +64,7 @@ jobs:
           fetch-depth: 0 # checkout-history: release revalidation inspects merge provenance
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: '24.22.3'
+          node-version-file: .node-version
       - name: Prepare frozen Node toolchain
         run: |
           set -euo pipefail

@@ -73,7 +73,7 @@ jobs:
           fetch-depth: 0 # checkout-history: branch HEAD inventory and source audit export
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: 24.22.3
+          node-version-file: .node-version
       - name: Install frozen workspace dependencies
         run: |
           corepack enable
@@ -148,7 +148,7 @@ jobs:
           fetch-depth: 1
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: 24.22.3
+          node-version-file: .node-version
       - name: Prepare architecture output
         run: mkdir -p "$RUNNER_TEMP/site"
       - name: Detect the installed Chromium browser
@@ -204,7 +204,7 @@ jobs:
           fetch-depth: 0 # checkout-history: StrictDoc archives origin/main baseline requirements from Git history
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: 24.22.3
+          node-version-file: .node-version
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.12'
@@ -304,7 +304,7 @@ jobs:
           fetch-depth: 0 # checkout-history: PR base worktree comparison
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: 24.22.3
+          node-version-file: .node-version
       - name: Install frozen workspace dependencies
         run: |
           corepack enable
@@ -389,7 +389,7 @@ jobs:
           fetch-depth: 0 # checkout-history: Pages portal compares historical source snapshots and baseline inputs
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: 24.22.3
+          node-version-file: .node-version
       - name: Install frozen workspace dependencies
         run: |
           corepack enable

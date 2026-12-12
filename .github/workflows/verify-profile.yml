@@ -22,7 +22,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: 24.22.3
+          node-version-file: .node-version
       - name: Prepare exact pnpm toolchain
         id: pnpm
         run: |
@@ -173,7 +173,7 @@ jobs:
           findmnt --mountpoint "$RUNNER_TEMP/chromium-mounted"
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: 24.22.3
+          node-version-file: .node-version
       - name: Prepare exact pnpm toolchain
         id: pnpm
         run: |

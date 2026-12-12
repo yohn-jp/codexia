@@ -67,7 +67,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: '24.22.3'
+          node-version-file: .node-version
       - name: Install the frozen GitHub evidence reader
         run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Install pinned Ansible Python dependencies
@@ -222,7 +222,7 @@ jobs:
           management: bootstrap
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: '24.22.3'
+          node-version-file: .node-version
       - name: Load reviewed production OAuth settings
         env:
           CODEXIA_CONFIGURATION_MODE: repository
@@ -367,7 +367,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: '24.22.3'
+          node-version-file: .node-version
       - name: Load reviewed production OAuth settings
         env:
           CODEXIA_CONFIGURATION_MODE: repository
