@@ -170,14 +170,7 @@ export function loadBackupConsole(): BackupConsoleOptions | undefined {
 }
 
 const path = '/api/console/backups';
-const requestIdPattern = /^[A-Za-z0-9_-]{16,128}$/u;
 const uuid = z.uuid();
-const revision = z.number().int().positive().max(2147483647);
-const operationRequest = {
-  probe: z.strictObject({ revision }),
-  activate: z.strictObject({ revision, probeId: uuid, confirmed: z.literal(true) }),
-  disable: z.strictObject({ revision, confirmed: z.literal(true) }),
-};
 const reject = (status: number, code: string): never => {
   throw new BackupConsoleError(status, code);
 };
@@ -287,42 +280,45 @@ export function registerBackupConsole(
     });
     for (const kind of ['probe', 'activate', 'disable'] as const) {
       const leaf = kind === 'probe' ? 'probes' : kind;
-      app.post(path + '/config/' + leaf, { ...wire('config_' + leaf + '_post'), bodyLimit: 4096 }, async (request, reply) => {
-        if (request.validationError) return invalid();
-        const id = request.headers['idempotency-key'];
-        const body = operationRequest[kind].safeParse(request.body);
-        if (typeof id !== 'string' || !requestIdPattern.test(id) || !body.success) return invalid();
-        const operation = await store().enqueue(
-          kind,
-          id,
-          body.data.revision,
-          'probeId' in body.data && typeof body.data.probeId === 'string' ? body.data.probeId : undefined,
-        );
-        return reply.code(202).send({
-          [kind === 'probe' ? 'probeId' : 'operationId']: operation.id,
-          requestId: operation.request_id,
-          state: 'queued',
-          status: operation.state,
-          phase: kind,
-          createdAt: operation.created_at.toISOString(),
-          observedAt: operation.observed_at.toISOString(),
-          reasonCode: operation.reason_code,
-        });
-      });
+      app.post<{ Body: { revision: number; probeId?: string } }>(
+        path + '/config/' + leaf,
+        { ...wire('config_' + leaf + '_post'), bodyLimit: 4096 },
+        async (request, reply) => {
+          if (request.validationError) return invalid();
+          const id = request.headers['idempotency-key'];
+          if (typeof id !== 'string') return invalid();
+          const { revision, probeId } = request.body;
+          // Preserve the existing UUID admission until the generated format and Zod acceptance are proven equivalent.
+          if (kind === 'activate' && !uuid.safeParse(probeId).success) return invalid();
+          const operation = await store().enqueue(kind, id, revision, kind === 'activate' ? probeId : undefined);
+          return reply.code(202).send({
+            [kind === 'probe' ? 'probeId' : 'operationId']: operation.id,
+            requestId: operation.request_id,
+            state: 'queued',
+            status: operation.state,
+            phase: kind,
+            createdAt: operation.created_at.toISOString(),
+            observedAt: operation.observed_at.toISOString(),
+            reasonCode: operation.reason_code,
+          });
+        },
+      );
     }
-    app.post(path + '/runs', { ...wire('runs_post'), bodyLimit: 4096 }, async (request, reply) => {
-      if (request.validationError) return invalid();
-      const requestId = request.headers['idempotency-key'];
-      const input = z
-        .strictObject({ maintenanceWindowId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/u), confirmed: z.literal(true) })
-        .safeParse(request.body);
-      if (typeof requestId !== 'string' || !requestIdPattern.test(requestId) || !input.success) return invalid();
-      const previous = await store().existingRun(requestId, input.data.maintenanceWindowId);
-      if (!previous && !allowedBackupMaintenanceWindow(configuration().policy, input.data.maintenanceWindowId))
-        return reject(409, 'BACKUP_MAINTENANCE_WINDOW_CLOSED');
-      const run = await store().enqueueRun(requestId, input.data.maintenanceWindowId);
-      return reply.code(202).send({ runId: run.id, state: 'queued', createdAt: run.created_at.toISOString() });
-    });
+    app.post<{ Body: { maintenanceWindowId: string } }>(
+      path + '/runs',
+      { ...wire('runs_post'), bodyLimit: 4096 },
+      async (request, reply) => {
+        if (request.validationError) return invalid();
+        const requestId = request.headers['idempotency-key'];
+        if (typeof requestId !== 'string') return invalid();
+        const { maintenanceWindowId } = request.body;
+        const previous = await store().existingRun(requestId, maintenanceWindowId);
+        if (!previous && !allowedBackupMaintenanceWindow(configuration().policy, maintenanceWindowId))
+          return reject(409, 'BACKUP_MAINTENANCE_WINDOW_CLOSED');
+        const run = await store().enqueueRun(requestId, maintenanceWindowId);
+        return reply.code(202).send({ runId: run.id, state: 'queued', createdAt: run.created_at.toISOString() });
+      },
+    );
     app.get(path + '/runs', wire('runs_get'), async request => {
       const query = z
         .strictObject({ cursor: uuid.optional(), limit: z.coerce.number().int().min(1).max(100).default(50) })
