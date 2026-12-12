@@ -306,7 +306,7 @@ test('the certified graph covers every declared obligation and admits trace-owne
     );
   }
   assert.match(dbImage.run, /toolchain\.json/);
-  assert.match(dbImage.run, /docker pull "\$image"/);
+  assert.match(dbImage.run, /podman pull "\$image"/);
   assert.ok(apiUnitJob.steps.indexOf(dbImage) < apiUnitJob.steps.findIndex(step => step.name === 'Run selected validations'));
   const authDatabase = apiUnitJob.steps.find(step => step.name === 'Create isolated Better Auth persistence database');
   assert.equal(authDatabase.if, "matrix.group == 'core' || matrix.group == 'modules' || matrix.group == 'api'");

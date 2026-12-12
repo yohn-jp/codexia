@@ -11,6 +11,9 @@ mc_sha256='01f866e9c5f9b87c2b09116fa5d7c06695b106242d829a8bb32990c00312e891'
 mc_url="https://github.com/minio/mc/releases/download/$mc_version/mc.linux-amd64.$mc_version"
 
 die(){ printf '%s\n' "$*" >&2; exit 1; }
+export CODEXIA_FIXTURE_PODMAN="$(command -v podman)" || die 'Podman is required'
+[[ "$CODEXIA_FIXTURE_PODMAN" == /* ]] || die 'Podman executable must be an absolute path'
+[[ "$("$CODEXIA_FIXTURE_PODMAN" info --format '{{.Host.Security.Rootless}}')" == true && "$("$CODEXIA_FIXTURE_PODMAN" info --format '{{.Host.ServiceIsRemote}}')" == false ]] || die 'Local rootless Podman is required'
 fetch_mc(){
   local destination="$1"
   curl --fail --silent --show-error --location --retry 3 --connect-timeout 10 --max-time 120 \
@@ -29,7 +32,7 @@ if [[ "${1:-}" == --prepare-transfer ]]; then
   require_private_dir "$prepared"
   # Fetch only immutable prerequisites. No bucket, TLS key, database or backup
   # state exists until the ordinary transfer fixture runs.
-  docker pull "$silo_image" >/dev/null
+  "${CODEXIA_FIXTURE_PODMAN:?}" pull "$silo_image" >/dev/null
   fetch_mc "$prepared/mc"
   "$script_dir/install-s3-runtime.sh" "$prepared/python-env" >/dev/null
   printf '%s\n' "$silo_image" > "$prepared/ready"
@@ -57,7 +60,7 @@ if [[ "${1:-}" == --transfer-only ]]; then
 elif [[ $# != 0 ]]; then
   die 'Usage: s3-fixture.sh [--transfer-only /absolute/codexia-backup-artifact <source-sha> /absolute/private-output-dir]'
 fi
-for command in docker openssl curl sha256sum python3 tar git flock find grep sed cut basename cmp; do
+for command in podman openssl curl sha256sum python3 tar git flock find grep sed cut basename cmp; do
   command -v "$command" >/dev/null || die "Missing fixture dependency: $command"
 done
 [[ -f "$backup_script" && -x "$script_dir/install-s3-runtime.sh" ]] || die 'Backup helper or pinned runtime installer is missing'
@@ -66,7 +69,7 @@ if [[ -n "$prepared" ]]; then
   [[ "$transfer_only" == true ]] || die 'Prepared dependencies are only admitted for transfer-only mode'
   require_private_dir "$prepared"
   [[ -f "$prepared/ready" && ! -L "$prepared/ready" && "$(cat "$prepared/ready")" == "$silo_image" ]] || die 'Prepared S3 image identity mismatch'
-  docker image inspect "$silo_image" >/dev/null || die 'Prepared S3 image is missing'
+  "${CODEXIA_FIXTURE_PODMAN:?}" image inspect "$silo_image" >/dev/null || die 'Prepared S3 image is missing'
   [[ -f "$prepared/mc" && ! -L "$prepared/mc" && -x "$prepared/mc" ]] || die 'Prepared MinIO Client is missing'
   printf '%s  %s\n' "$mc_sha256" "$prepared/mc" | sha256sum --check --status || die 'Prepared MinIO Client checksum mismatch'
   require_private_dir "$prepared/python-env"
@@ -94,13 +97,13 @@ cleanup_fixture(){
   trap - EXIT
   set +e
   for resource in "$silo_container" "$source_db"; do
-    if docker inspect --type container "$resource" >/dev/null 2>&1; then
-      docker rm -f "$resource" >/dev/null 2>&1 || cleanup_failed=1
+    if "${CODEXIA_FIXTURE_PODMAN:?}" inspect --type container "$resource" >/dev/null 2>&1; then
+      "${CODEXIA_FIXTURE_PODMAN:?}" rm -f "$resource" >/dev/null 2>&1 || cleanup_failed=1
     fi
   done
   for resource in "$silo_volume" "$database_volume"; do
-    if docker volume inspect "$resource" >/dev/null 2>&1; then
-      docker volume rm "$resource" >/dev/null 2>&1 || cleanup_failed=1
+    if "${CODEXIA_FIXTURE_PODMAN:?}" volume inspect "$resource" >/dev/null 2>&1; then
+      "${CODEXIA_FIXTURE_PODMAN:?}" volume rm "$resource" >/dev/null 2>&1 || cleanup_failed=1
     fi
   done
   rm -rf -- "$work" || cleanup_failed=1
@@ -139,18 +142,18 @@ root_user="codexia657root$token"
 root_secret="$(openssl rand -hex 32)"
 writer_user="codexia657writer$token"
 writer_secret="$(openssl rand -hex 32)"
-docker volume create "$silo_volume" >/dev/null
-docker volume create "$database_volume" >/dev/null
+"${CODEXIA_FIXTURE_PODMAN:?}" volume create "$silo_volume" >/dev/null
+"${CODEXIA_FIXTURE_PODMAN:?}" volume create "$database_volume" >/dev/null
 pull_policy=missing
 [[ -z "$prepared" ]] || pull_policy=never
-docker run --pull="$pull_policy" -d --name "$silo_container" -p 127.0.0.1::9000 \
+"${CODEXIA_FIXTURE_PODMAN:?}" run --pull="$pull_policy" -d --name "$silo_container" -p 127.0.0.1::9000 \
   -e "MINIO_ROOT_USER=$root_user" -e "MINIO_ROOT_PASSWORD=$root_secret" \
   -v "$certs:/tmp/.silo/certs:ro" -v "$silo_volume:/data" \
   "$silo_image" --anonymous server /data --address ':9000' --console-address ':9001' >/dev/null
 
 silo_port=''
 for attempt in $(seq 1 30); do
-  silo_port="$(docker port "$silo_container" 9000/tcp 2>/dev/null | sed -n 's#^127\.0\.0\.1:\([0-9][0-9]*\)$#\1#p')"
+  silo_port="$("${CODEXIA_FIXTURE_PODMAN:?}" port "$silo_container" 9000/tcp 2>/dev/null | sed -n 's#^127\.0\.0\.1:\([0-9][0-9]*\)$#\1#p')"
   [[ -n "$silo_port" ]] && break
   sleep 1
 done
@@ -228,19 +231,19 @@ chmod 0600 "$profile_path"
 
 if [[ "$transfer_only" != true ]]; then
 command -v "${ANSIBLE_PLAYBOOK:-ansible-playbook}" >/dev/null || die 'Missing pinned Ansible runtime for the isolated restore receipt'
-docker run --pull=missing -d --name "$source_db" --network none \
+"${CODEXIA_FIXTURE_PODMAN:?}" run --pull=missing -d --name "$source_db" --network none \
   -e POSTGRES_DB=codexia -e POSTGRES_HOST_AUTH_METHOD=trust \
   -v "$database_volume:/var/lib/postgresql/data" "$pg_image" >/dev/null
 database_ready=false
 for attempt in $(seq 1 60); do
-  if docker exec "$source_db" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d codexia -c 'SELECT 1' >/dev/null 2>&1; then
+  if "${CODEXIA_FIXTURE_PODMAN:?}" exec "$source_db" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d codexia -c 'SELECT 1' >/dev/null 2>&1; then
     database_ready=true
     break
   fi
   sleep 1
 done
 [[ "$database_ready" == true ]] || die 'Isolated PostgreSQL 17 fixture did not become ready'
-docker exec -i "$source_db" psql -X -v ON_ERROR_STOP=1 -U postgres -d codexia <<'SQL' >/dev/null
+"${CODEXIA_FIXTURE_PODMAN:?}" exec -i "$source_db" psql -X -v ON_ERROR_STOP=1 -U postgres -d codexia <<'SQL' >/dev/null
 CREATE ROLE codexia LOGIN;
 CREATE ROLE codexia_admin LOGIN SUPERUSER;
 CREATE SCHEMA codexia_auth;
@@ -348,39 +351,39 @@ case "$operation" in
     ;;
   container)
     [[ "${1:-}" == exists && "$#" == 2 ]] || exit 2
-    docker inspect --type container "$(map_container "$2")" >/dev/null 2>&1
+    "${CODEXIA_FIXTURE_PODMAN:?}" inspect --type container "$(map_container "$2")" >/dev/null 2>&1
     ;;
   volume)
     subcommand="${1:-}"
     [[ -n "$subcommand" ]] || exit 2
     shift
     case "$subcommand" in
-      create) docker volume create "$@";;
+      create) "${CODEXIA_FIXTURE_PODMAN:?}" volume create "$@";;
       exists)
         [[ "$#" == 1 ]] || exit 2
-        docker volume inspect "$(map_volume "$1")" >/dev/null 2>&1
+        "${CODEXIA_FIXTURE_PODMAN:?}" volume inspect "$(map_volume "$1")" >/dev/null 2>&1
         ;;
       inspect)
         format=''
         if [[ "${1:-}" == --format ]]; then format="$2"; shift 2; fi
         [[ "$#" == 1 ]] || exit 2
         volume="$(map_volume "$1")"
-        if [[ -n "$format" ]]; then docker volume inspect --format "$format" "$volume"; else docker volume inspect "$volume"; fi
+        if [[ -n "$format" ]]; then "${CODEXIA_FIXTURE_PODMAN:?}" volume inspect --format "$format" "$volume"; else "${CODEXIA_FIXTURE_PODMAN:?}" volume inspect "$volume"; fi
         ;;
       rm)
         [[ "$#" == 1 ]] || exit 2
-        docker volume rm "$(map_volume "$1")"
+        "${CODEXIA_FIXTURE_PODMAN:?}" volume rm "$(map_volume "$1")"
         ;;
       export)
         [[ "$#" == 1 ]] || exit 2
         volume="$(map_volume "$1")"
-        docker run --rm --pull=never --network none -v "$volume:/fixture:ro" \
+        "${CODEXIA_FIXTURE_PODMAN:?}" run --rm --pull=never --network none -v "$volume:/fixture:ro" \
           --entrypoint /bin/bash "$fixture_pg_image" -c 'tar -C /fixture -cf - .'
         ;;
       import)
         [[ "$#" == 2 && "$2" == - ]] || exit 2
         volume="$(map_volume "$1")"
-        docker run --rm --pull=never --network none -i -v "$volume:/fixture" \
+        "${CODEXIA_FIXTURE_PODMAN:?}" run --rm --pull=never --network none -i -v "$volume:/fixture" \
           --entrypoint /bin/bash "$fixture_pg_image" -c 'tar -C /fixture -xf -'
         ;;
       *) exit 2;;
@@ -395,10 +398,10 @@ case "$operation" in
     [[ "$#" -ge 1 ]] || exit 2
     name="$(map_container "$1")"
     shift
-    docker exec "${exec_args[@]}" "$name" "$@"
+    "${CODEXIA_FIXTURE_PODMAN:?}" exec "${exec_args[@]}" "$name" "$@"
     if [[ "$name" == codexia-restore-drill-* && "$1" == pg_restore ]]; then
-      [[ "$(docker inspect --format '{{.HostConfig.NetworkMode}}' "$name")" == none ]]
-      docker exec -i "$name" psql -X -qAt -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d codexia \
+      [[ "$("${CODEXIA_FIXTURE_PODMAN:?}" inspect --format '{{.HostConfig.NetworkMode}}' "$name")" == none ]]
+      "${CODEXIA_FIXTURE_PODMAN:?}" exec -i "$name" psql -X -qAt -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d codexia \
         >"${CODEXIA_FIXTURE_RESTORED_ROWS:?}" <<'SQL'
 SELECT current_setting('server_version_num')::int / 10000;
 SELECT count(*) FROM public.s3_fixture_manuscript WHERE length(body) = 4096;
@@ -417,7 +420,7 @@ SQL
       else args+=("$(map_container "$1")"); shift
       fi
     done
-    docker inspect "${args[@]}"
+    "${CODEXIA_FIXTURE_PODMAN:?}" inspect "${args[@]}"
     ;;
   run)
     args=()
@@ -433,7 +436,7 @@ SQL
         shift
       fi
     done
-    docker run "${args[@]}"
+    "${CODEXIA_FIXTURE_PODMAN:?}" run "${args[@]}"
     ;;
   rm)
     args=()
@@ -442,7 +445,7 @@ SQL
       else args+=("$(map_container "$1")"); shift
       fi
     done
-    docker rm "${args[@]}"
+    "${CODEXIA_FIXTURE_PODMAN:?}" rm "${args[@]}"
     ;;
   *)
     printf '%s\n' 'Fixture rejected an unexpected Podman command' >&2
@@ -450,7 +453,7 @@ SQL
     ;;
 esac
 SH
-# Fixture-only adapter: the S3 functional test uses an isolated Docker
+# Fixture-only adapter: the S3 functional test uses an isolated rootless Podman
 # PostgreSQL instance, while the production code invokes host psql via Unix
 # Socket. The real rootless lifecycle CI separately verifies the actual socket.
 cat > "$work/shims/psql" <<'SH'
@@ -458,7 +461,7 @@ cat > "$work/shims/psql" <<'SH'
 set -euo pipefail
 [[ "${PGPASSWORD:-}" =~ ^[a-fA-F0-9]{64}$ ]] || exit 2
 [[ "$*" == *codexia-backup-postgres/socket* ]] || exit 2
-exec docker exec -i "$CODEXIA_FIXTURE_DB_CONTAINER" \
+exec "${CODEXIA_FIXTURE_PODMAN:?}" exec -i "$CODEXIA_FIXTURE_DB_CONTAINER" \
   psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d codexia
 SH
 chmod 0700 "$work/shims/systemctl" "$work/shims/sudo" "$work/shims/podman" "$work/shims/psql"
@@ -634,8 +637,8 @@ if [[ "$transfer_only" == true ]]; then
   exit 0
 fi
 # The recovery lane has only the downloaded ciphertext and the external identity.
-docker rm -f "$source_db" >/dev/null
-docker volume rm "$database_volume" >/dev/null
+"${CODEXIA_FIXTURE_PODMAN:?}" rm -f "$source_db" >/dev/null
+"${CODEXIA_FIXTURE_PODMAN:?}" volume rm "$database_volume" >/dev/null
 rm -- "$artifact/database.dump.age" "$artifact/manifest.age" "$artifact/SHA256SUMS"
 export CODEXIA_FIXTURE_RESTORED_ROWS="$work/restored-rows"
 mapfile -t manifest_fields < <("$age_dir/age" -d -i "$identity" "$restored_artifact/manifest.age")

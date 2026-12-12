@@ -262,7 +262,7 @@ jobs:
           set -euo pipefail
           image=$(node -p "require('./packages/persistence-postgres/tests/db-contract/toolchain.json').postgresImage")
           [[ "$image" =~ @sha256:[a-f0-9]{64}$ ]]
-          docker pull "$image"
+          podman pull "$image"
       - name: Create isolated Better Auth persistence database
         if: matrix.group == 'core' || matrix.group == 'modules' || matrix.group == 'api'
         env:
