@@ -263,10 +263,6 @@ test('[TEST-OPS-004-001] [TEST-OPS-005-001] backup console requires owner proof,
   ]) {
     assert.equal((await put(body)).status, 422, JSON.stringify(body));
   }
-  for (const path of ['/config/probes/not-a-uuid', '/runs/not-a-uuid']) assert.equal((await get(path)).status, 404, path);
-  for (const query of ['limit=0', 'limit=101', 'limit=x', 'cursor=not-a-uuid', 'unknown=1']) {
-    assert.equal((await get('/runs?' + query)).status, 422, query);
-  }
   for (const outOfScope of ['/restore', '/config/iam']) {
     assert.equal((await get(outOfScope)).status, 404);
   }

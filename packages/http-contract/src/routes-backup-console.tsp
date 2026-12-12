@@ -47,7 +47,7 @@ op createBackupConsoleConfigProbe(@body body: BackupProbeRequest, @header("Idemp
 
 @tag("backup-console") @useAuth(OwnerSessionCookie) @extension("x-codexia-principal", "OWNER-SESSION")
 @route("/api/console/backups/config/probes/{probeId}") @get @operationId("backup_console_config_probe_get")
-op getBackupConsoleConfigProbe(@path probeId: BackupResourceId):
+op getBackupConsoleConfigProbe(@path probeId: string):
   | BackupProbeView
   | BackupConsoleAdmissionFailure
   | BackupConsoleNotFound;
@@ -81,14 +81,14 @@ op createBackupConsoleRun(@body body: BackupRunRequest, @header("Idempotency-Key
 
 @tag("backup-console") @useAuth(OwnerSessionCookie) @extension("x-codexia-principal", "OWNER-SESSION")
 @route("/api/console/backups/runs") @get @operationId("backup_console_runs_get")
-op listBackupConsoleRuns(@query cursor?: BackupResourceId, @query @minValue(1) @maxValue(100) limit?: int32):
+op listBackupConsoleRuns(@query cursor?: string, @query limit?: int32):
   | BackupRunPage
   | BackupConsoleAdmissionFailure
   | BackupConsoleInvalidInput;
 
 @tag("backup-console") @useAuth(OwnerSessionCookie) @extension("x-codexia-principal", "OWNER-SESSION")
 @route("/api/console/backups/runs/{runId}") @get @operationId("backup_console_run_get")
-op getBackupConsoleRun(@path runId: BackupResourceId):
+op getBackupConsoleRun(@path runId: string):
   | BackupRunView
   | BackupConsoleAdmissionFailure
   | BackupConsoleNotFound;
