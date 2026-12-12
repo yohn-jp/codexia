@@ -218,7 +218,7 @@ describe('checkEnvironment', () => {
       : file === 'git' ? Promise.resolve({ code: 3, stdout: '', stderr: 'broken' }) : fakeRun(file, args));
     const checks = await check({ run });
     assert.equal(byId(checks, 'tool.gh').status, 'MISSING');
-    assert.match(byId(checks, 'tool.gh').remedy, /codexia-bootstrap/u);
+    assert.match(byId(checks, 'tool.gh').remedy, /install\.sh/u);
     assert.equal(byId(checks, 'tool.git').status, 'UNKNOWN');
   });
 
@@ -253,7 +253,7 @@ describe('checkEnvironment', () => {
     fs.mkdirSync(path.join(layout, 'bin'));
     const withoutNpm = await check({ os: { nodeExecutable: path.join(layout, 'bin/node') } });
     assert.equal(byId(withoutNpm, 'runtime.npm').status, 'MISSING');
-    assert.match(byId(withoutNpm, 'runtime.npm').remedy, /codexia-bootstrap/u);
+    assert.match(byId(withoutNpm, 'runtime.npm').remedy, /install\.sh/u);
     fs.mkdirSync(path.join(layout, 'lib/node_modules/npm/bin'), { recursive: true });
     fs.writeFileSync(path.join(layout, 'lib/node_modules/npm/bin/npm-cli.js'), '');
     assert.equal(byId(await check({ os: { nodeExecutable: path.join(layout, 'bin/node') } }), 'runtime.npm').status, 'OK');

@@ -20,7 +20,7 @@ export const SAFE_PATH = '/usr/lib/codexia-bootstrap/bin:/usr/local/bin:/usr/bin
 // the R4 host stage installs and verifies it, so its absence on an empty VM is PENDING, never a blocker for R4.
 export const REQUIRED_TOOLS = Object.freeze(['ansible-playbook', 'git', 'flock', 'gh']);
 export const R4_PROVIDED_TOOLS = Object.freeze(['podman']);
-export const PREPARE_HOST_REMEDY = 'codexia-bootstrap パッケージを再導入する（sudo apt install --reinstall codexia-bootstrap）';
+export const PREPARE_HOST_REMEDY = '導入入口（install.sh）を再実行する（署名確認・排他付きの標準回復）';
 const ANSIBLE_STAGES = SITE_STAGES;
 const REPOSITORY_CONTRACT_FILES = Object.freeze(['deploy/ansible/site.yml', 'deploy/opentofu/cloudflare/versions.tf',
   'deploy/opentofu/cloudflare/import-contract.json', 'deploy/opentofu/supply/manifest.json', 'deploy/cloudflare/ui-routes.json']);

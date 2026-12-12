@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, readdirSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -12,10 +12,13 @@ import { build } from 'esbuild';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const here = path.join(root, 'scripts/deployment/package');
 const prefix = 'usr/lib/codexia-bootstrap';
-const entries = ['scripts/deployment/local/bootstrap.mjs', 'deploy/ansible/lifecycle.mjs'];
+const entries = ['scripts/deployment/local/bootstrap.mjs', 'deploy/ansible/lifecycle.mjs', 'scripts/deployment/admission/validate.mjs'];
 // 実行時にrepositoryRoot相対で読む資産。JS以外の閉包はここだけが定義する。
 const assets = [
   'deploy/ansible',
+  'deploy/backup',
+  'deploy/postgres',
+  'packages/persistence-postgres/schema',
   'deploy/cloudflare',
   'deploy/opentofu',
   'deploy/quadlet',
@@ -105,6 +108,14 @@ for (const entry of entries) {
       logLevel: 'warning',
     plugins: [disableMainGuards],
   });
+}
+// Ansibleが repo_root 相対で読む資産が全て同梱されていることをビルド時に確認する（実行時の欠落を新規VMで初めて知らない）。
+for (const playbook of readdirSync(path.join(root, 'deploy/ansible')).filter(name => name.endsWith('.yml'))) {
+  const text = readFileSync(path.join(root, 'deploy/ansible', playbook), 'utf8');
+  for (const match of text.matchAll(/repo_root(?: \}\}|\s*\+\s*')\/([A-Za-z0-9_./-]+)/g)) {
+    const reference = match[1].replace(/\/$/, '');
+    if (!existsSync(path.join(install, reference))) throw new Error(`同梱されていない実行時資産: ${reference}（${playbook}）`);
+  }
 }
 mkdirSync(path.join(stage, 'usr/bin'), { recursive: true });
 copyFileSync(path.join(here, 'bin/codexia-bootstrap'), path.join(stage, 'usr/bin/codexia-bootstrap'));
