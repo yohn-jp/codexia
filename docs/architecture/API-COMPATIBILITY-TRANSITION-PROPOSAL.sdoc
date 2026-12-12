@@ -54,11 +54,9 @@ TITLE: 比較基準と照合
 [TEXT]
 MID: d04abb474f98e93e2c7d5536fb659049
 STATEMENT: >>>
-1. 実装前に、保護された運用記録または既存 Preflight の読取証拠から、対象が正式リリース前であることを確認する。本番導入済みまたは確認不能なら epoch を進めて互換性を壊す変更を承認しない。OCI 成果物の発行や Access の疎通確認は本番の初回 Backend activation を証明しない。
-2. 比較元は PR の `pull_request.base.sha` または main push の `before` から取得し、そのコミットから TypeSpec・依存ロック・生成手順に従い OpenAPI を生成する。固定のアンカー SHA、承認済み `ERR` の fingerprint 一覧、SHA の許可一覧は持たない。
-3. 固定版 `--flatten-allof` を使用して `allOf` 合成後のschemaを比較する。oasdiff の `breaking --format json --allow-external-refs=false --fail-on ERR` を実行する。基準と候補の SHA、完全な JSON、終了コード、生成 OpenAPI の差分を実装 PR に残す。
-4. epoch が基準と同一なら `ERR` は 0 件でなければならない。epoch が基準からちょうど 1 進む変更では `ERR` を許容し、検出結果を PR に残す。このとき oasdiff の終了コードは `ERR` の有無と一致し、生成 OpenAPI、Backend・Frontend の互換マニフェストの epoch は同一の候補で一致しなければならない。epoch の後退と 2 以上の前進は拒否する。
-5. 正式運用開始後は、この緩和を適用しない。後方互換を破る変更、承認外の epoch、既存稼働環境の epoch をまたぐ自動更新を拒否し、認可とデータ保護の要件は変更しない。
+1. 比較元は PR の `pull_request.base.sha` または main push の `before` から取得し、そのコミットから TypeSpec・依存ロック・生成手順に従い OpenAPI を生成する。固定のアンカー SHA、承認済み `ERR` の fingerprint 一覧、SHA の許可一覧は持たない。
+2. 固定版 `--flatten-allof` を使用して `allOf` 合成後のschemaを比較する。oasdiff の `breaking --format json --allow-external-refs=false --fail-on ERR` を実行する。基準と候補の SHA、完全な JSON、終了コード、生成 OpenAPI の差分を実装 PR に残す。
+3. epoch が基準と同一なら `ERR` は 0 件でなければならない。epoch が基準からちょうど 1 進む変更では `ERR` を許容し、検出結果を PR に残す。このとき oasdiff の終了コードは `ERR` の有無と一致し、生成 OpenAPI、Backend・Frontend の互換マニフェストの epoch は同一の候補で一致しなければならない。epoch の後退と 2 以上の前進は拒否する。
 <<<
 
 [[/SECTION]]
@@ -73,7 +71,7 @@ MID: a05391fcfeef7b7605edb06a8526ac1a
 STATEMENT: >>>
 - TypeSpec、Fastify の生成スキーマ、Desktop Web の Orval、Frontend と Backend の互換マニフェスト、配布契約を同じ候補 SHA で揃える。既存 iOS API 生成契約への影響を `ios/CodexiaTransport/generate.sh --check` で確認する。Native iOS 開発と IPA CI の凍結を継続する。
 - 生成の決定性、Redocly、oasdiff、実 API の認可、受付、収束した全 operation の応答および405応答を同じ候補 SHA で検証する。
-- 初回導入では認定済みの互換 Frontend と Backend を使用する。既存稼働環境の epoch をまたぐ自動更新を拒否する。配備、復旧と再開は既存の [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 配備ライフサイクル] と [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 通常更新契約] に従う。
+- 配備、復旧と再開は既存の [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 配備ライフサイクル] と [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 通常更新契約] に従う。
 <<<
 
 [[/SECTION]]

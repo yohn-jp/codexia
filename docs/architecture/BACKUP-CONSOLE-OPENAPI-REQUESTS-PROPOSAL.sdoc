@@ -53,7 +53,7 @@ MID: 63558c56cbeefb33821cc38ada29caaf
 STATEMENT: >>>
 oasdiff の検出対象には、本文の必須プロパティの追加、任意だったキーの必須化、およびキーパターンの追加が含まれる。
 実行時の受付条件は維持するが、生成クライアントで必須となるプロパティが増える。
-実装前に正式リリース前であることを確認し、比較基準と `ERR` の扱いは [LINK: DOC-ARCHITECTURE-API-COMPATIBILITY-TRANSITION-PROPOSAL, 初回本番導入前の API 契約収束] に従う。
+比較基準と `ERR` の扱いは [LINK: DOC-ARCHITECTURE-API-COMPATIBILITY-TRANSITION-PROPOSAL, 初回本番導入前の API 契約収束] に従う。
 <<<
 
 [[/SECTION]]

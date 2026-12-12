@@ -7,7 +7,7 @@ import { once } from 'node:events';
 import { spawn } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
 import { createRequire } from 'node:module';
-import { verifySemanticControls } from './semantic-controls.mjs';
+import { verifyOwnerReadSuccess, verifySemanticControls } from './semantic-controls.mjs';
 import { tmpdir } from 'node:os';
 import { format } from 'node:util';
 import { fileURLToPath } from 'node:url';
@@ -124,6 +124,15 @@ try {
   report.phases.push(ownerReadPhase.phase);
   ownerReadPhase.phase.gate = validatePhase(ownerReadPhase.phase, { expectedExitCode: 0, selected: ownerRead.length });
   if (!ownerReadPhase.phase.gate.passed) failed = true;
+  // Executing an operation is not proof of a normal response: record which selected operations were seen returning 2xx.
+  const successProven = await verifyOwnerReadSuccess(fixture.apiOrigin, token);
+  const selectedIds = ownerRead.map(({ operationId }) => operationId);
+  report.ownerReadSuccess = {
+    proven: successProven,
+    unproven: selectedIds.filter(operationId => !successProven.includes(operationId)),
+    outsideSelection: successProven.filter(operationId => !selectedIds.includes(operationId)),
+  };
+  if (report.ownerReadSuccess.outsideSelection.length || report.ownerReadSuccess.unproven.some(operationId => operationId !== 'project_proposal_get')) failed = true;
 
   controlProxy = await startResponseProxy(fixture.apiOrigin, false);
   const control = await executeSchemathesis({
@@ -426,14 +435,14 @@ function closeServer(server) {
   return new Promise((resolveClose, reject) => server.close(error => error ? reject(error) : resolveClose()));
 }
 
-// Independent selection from the generated contract: owner-principal GETs that are complete and not event streams.
+// Independent selection from the generated contract: owner-principal GETs that are neither event streams nor MCP transport (MCP is covered by tests/conformance/mcp).
 function ownerReadOperations(openApiFile) {
   const { parse } = createRequire(resolve(root, 'packages/http-contract/package.json'))('yaml');
   const contract = parse(readFileSync(openApiFile, 'utf8'));
   const operations = [];
   for (const [path, item] of Object.entries(contract.paths)) {
     const operation = item.get;
-    if (!operation?.operationId || path.startsWith('/api/v1/persistence') || path.endsWith('/events')) continue;
+    if (!operation?.operationId || path.startsWith('/api/v1/persistence') || path.endsWith('/events') || path.includes('/modules/mcp/')) continue;
     if (!/^\/api\/(?:session|inbox|review-queue|projects)(?:\/|$)/u.test(path)) continue;
     operations.push({ path, operationId: operation.operationId });
   }

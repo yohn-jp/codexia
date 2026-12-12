@@ -59,7 +59,7 @@ Fastify は入場制御を行い、入場後の 405 は引き続き公式 SDK �
 
 公開済みの 405 本文からトップレベルの `code` を削除し、`error` を文字列からオブジェクトに置き換えるため、oasdiff はこれらの変更を `ERR` として検出する。
 対象は表の 4 操作の 405 応答に限る。
-実装前に正式リリース前であることを確認し、比較基準と `ERR` の扱いは [LINK: DOC-ARCHITECTURE-API-COMPATIBILITY-TRANSITION-PROPOSAL, 初回本番導入前の API 契約収束] に従う。
+比較基準と `ERR` の扱いは [LINK: DOC-ARCHITECTURE-API-COMPATIBILITY-TRANSITION-PROPOSAL, 初回本番導入前の API 契約収束] に従う。
 <<<
 
 [[/SECTION]]

@@ -314,9 +314,7 @@ STATEMENT: >>>
    `pnpm --filter @codexia/app generate:http` と `pnpm --filter @codexia/app check-generated:http` でDesktop Webの生成クライアントとoperation照合を更新・検査する。
    iOS の API 生成契約への影響も確認する。Native iOS 開発と IPA CI の凍結はそのまま適用する。
 4. 廃止予定を告知する場合はTypeSpecに廃止予定を記載する。互換性を壊す削除や変更は、利用者の移行とAPI epochの切替を規定する互換手順で扱う。
-5. 初回本番導入の契約是正に限り、基準コミット `ed11a58d1c92f749d67e2d0db2c3d251c0bc5c87` からの epoch 3 → 4 を認める。oasdiff の実行・結果保存は必須で、許容対象は persistence 入力制約・アーカイブ形状と MCP POST の 400 応答の是正に限定する。この基準に対する許容範囲は当時の是正に限る。
-
-6. 正式リリース前であることを確認できた場合に限り、旧 API・旧 OpenAPI との後方互換を維持せず、全 operation の契約を一つの正しい契約へ収束させ、epoch を 1 進めて生成物と互換マニフェストを同時に更新する。対象、比較基準と検証義務は [LINK: DOC-ARCHITECTURE-API-COMPATIBILITY-TRANSITION-PROPOSAL, 初回本番導入前の API 契約収束] に従う。実装・生成・Schemathesisでの無損失検証を要し、一般的な入力制約の緩和、固定の `ERR` fingerprint 一覧、旧 schema の併存は認めない。同一 epoch の破壊的変更、2 以上の epoch 前進、正式運用後の非互換変更と既存稼働環境への非互換自動更新は拒否する。
+5. 互換性を壊す変更は API epoch を 1 進める場合に限り認める。epoch が基準と同一の破壊的変更、epoch の後退、2 以上の前進は拒否する。oasdiff は基準コミットから動的に生成して実行し、結果を保存する。固定の基準 SHA、承認済み `ERR` の fingerprint 一覧、旧 schema の併存は持たない。対象と手順は [LINK: DOC-ARCHITECTURE-API-COMPATIBILITY-TRANSITION-PROPOSAL, 初回本番導入前の API 契約収束] に従う。
 <<<
 
 [[/SECTION]]
