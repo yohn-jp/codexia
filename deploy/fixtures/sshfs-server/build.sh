@@ -108,4 +108,11 @@ value = {
 (folder / 'manifest.json').write_text(json.dumps(value, indent=2) + '\n')
 PY
 node scripts/verification/artifacts/sshfs-fixture.mjs "$work"
+# The cache action writes only after this fresh health/SSH smoke and source proof.
+# Cache entries contain no private keys; the run-specific artifact remains separate.
+if [[ -n "$cache_dir" && ! -e "$cache_dir/manifest.json" ]]; then
+  mkdir -p "$cache_dir"
+  cp --reflink=auto "$work/sshfs-fixture.tar" "$cache_dir/sshfs-fixture.tar"
+  cp "$work/manifest.json" "$cache_dir/manifest.json"
+fi
 echo "Prebuilt SSHFS fixture validated: $image (cached=$cache_reused)"
