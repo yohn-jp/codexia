@@ -51,7 +51,7 @@ jobs:
           VERSION: ${{ inputs.release_version || format('0.0.0+pr{0}', github.run_number) }}
         run: |
           set -euo pipefail
-          version="${VERSION/+/~}"
+          version="$(printf %s "$VERSION" | tr + "~")"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(~pr[0-9]+)?$ ]]
           SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" node scripts/deployment/package/build-deb.mjs --version "$version" --out "$RUNNER_TEMP/deb"
           rm -rf "$RUNNER_TEMP/deb/.node-cache"
