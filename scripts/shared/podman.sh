@@ -15,6 +15,7 @@ codexia_podman_login_ghcr() {
 
 # Docker v2 media format preserves HEALTHCHECK; the engine is Podman only.
 codexia_podman_build_amd64() {
+  podman version >&2
   podman build --format docker --platform linux/amd64 "$@"
 }
 

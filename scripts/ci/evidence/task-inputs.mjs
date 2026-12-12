@@ -239,11 +239,11 @@ function taskProducerRecipe(task, swiftToolchain) {
       ...Object.values(toolchain.tbls.archives).map(archive),
       ...Object.values(toolchain.restoreDrill.age.archives).map(archive));
   }
-  if (task.startsWith('oci-')) external.push('podman:ubuntu-24.04-host');
+  if (task.startsWith('oci-')) external.push('podman:ubuntu-26.04-host');
   if (task === 'architecture-g5') external.push(THREAGILE_IMAGE);
   if (swiftToolchain) external.push(`${swiftToolchain.url}#sha256=${swiftToolchain.sha256}`);
   return { group, task, prerequisites: [...new Set(prerequisites)].sort(), external,
-    runnerClass: group.startsWith('browser-') ? 'ubuntu-24.04-pinned-chromium-squashfs' : 'ubuntu-24.04' };
+    runnerClass: group.startsWith('browser-') ? 'ubuntu-24.04-pinned-chromium-squashfs' : group.startsWith('oci-') ? 'ubuntu-26.04' : 'ubuntu-24.04' };
 }
 
 function readGit(root, ...args) {

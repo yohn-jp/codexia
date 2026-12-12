@@ -211,7 +211,7 @@ jobs:
         run: echo 'Promotion handoff unavailable. The exact main-source backend build will run.' >> "$GITHUB_STEP_SUMMARY"
   build-test:
     name: Build and test backend OCI image (${{ matrix.profile }})
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     needs: [source, promotion]
     if: >-
