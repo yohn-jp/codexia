@@ -263,6 +263,11 @@ history span, or scan coverage cannot be verified, run the broader scan or fail.
 Preserve SARIF upload/category behavior and non-bypassed security controls.
 Security alerts, static policy gates and CI certification are separate obligations.
 
+TrivyとGitleaksは定期実行でもそれぞれ全ファイルシステム検査と全履歴検査を行う。
+CodeQLの分析環境とTrivyの脆弱性DB・検査定義のsnapshotを証明できない場合は、既存の対象選択に従って毎回検査する。
+
+GitleaksがSARIFを再利用できるのは、同じActions run内で同一リポジトリのPRまたはmain pushを再試行するときに限る。直前のattemptで履歴を実際に検査し、SARIFを正常に送信したGitleaks jobのartifactを既存の証拠選択・検証処理で確認する。checkoutのcommitとtree、eventとref、完全な履歴範囲、固定のscanner imageとrunnerのアーキテクチャ、実行条件、設定とignoreファイルがすべて一致する場合に、検証済みartifactのSARIFを現在のattemptから送信する。証拠の欠落・不一致、履歴の不完全性や入力の不明点があれば通常の検査を行う。必須の履歴範囲を確定できない場合は既存の拒否を維持する。fork、merge queue、定期実行および新しいrunは従来どおり検査する。
+
 **Main and delivery.** Every main source requires full exact-source verification or
 the already defined strictly validated same-tree merged-PR reuse. Direct pushes,
 manual runs and invalid reuse use full execution. Publication/deployment starts
