@@ -1,3 +1,6 @@
+/** Wording for a source that kept changing while protection was recorded; saveMessages shows the same text. */
+export const EDITED_DURING_PROTECTION_MESSAGE = '保存中に本文が更新されました。記録が完了してから、もう一度操作してください。';
+
 /** The parts of a stored recovery record that decide whether two reads describe the same state. */
 export interface RecoveryRecord {
   generation: number;
@@ -83,6 +86,6 @@ export async function readyTargetForApply<T extends { draft: RecoveryRecord | un
     if (input.confirm()) return input.apply(target);
     // Without a grant there is nothing to ask for again: the source changed, so the refresh is dropped.
     if (!input.protect) return null;
-    if (attempt + 1 >= attempts) throw new Error('保存中に本文が更新されました。記録が完了してから、もう一度操作してください。');
+    if (attempt + 1 >= attempts) throw new Error(EDITED_DURING_PROTECTION_MESSAGE);
   }
 }

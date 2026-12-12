@@ -1,4 +1,5 @@
 import type { PersistenceNavigationBlockReason, PersistenceSaveErrorKind } from '../application/persistence-save-machine';
+import { EDITED_DURING_PROTECTION_MESSAGE } from '../application/recovery-read';
 
 /** Display wording for the machine's typed error kinds. The machine never holds this text. */
 export function saveErrorMessage(kind: PersistenceSaveErrorKind): string {
@@ -42,7 +43,7 @@ export function navigationBlockMessage(reason: PersistenceNavigationBlockReason)
     case 'scratch-failed':
       return '作業メモを保護できませんでした。画面を切り替えませんでした。';
     case 'edited-during-protection':
-      return '保存中に本文が更新されました。記録が完了してから、もう一度操作してください。';
+      return EDITED_DURING_PROTECTION_MESSAGE;
     case 'superseded':
       return '';
   }
